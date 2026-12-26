@@ -26,22 +26,10 @@ type lpgData struct {
 	Tags          map[string]string
 }
 
-// LocalPeeringGateway is one end of a VCN-to-VCN peering. The portable driver
-// models the connection between two VCNs but neither gateway either side of
-// it, so the handler reads this.
-type LocalPeeringGateway struct {
-	ID                  string
-	VCNID               string
-	PeerID              string
-	PeeringStatus       string
-	PeerAdvertisedCIDRs []string
-	Tags                map[string]string
-}
-
 // CreateLocalPeeringGateway creates an unconnected gateway in a VCN.
 func (m *Mock) CreateLocalPeeringGateway(
 	_ context.Context, vcnID string, tags map[string]string,
-) (*LocalPeeringGateway, error) {
+) (*driver.OCILocalPeeringGateway, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -97,7 +85,7 @@ func (m *Mock) DeleteLocalPeeringGateway(_ context.Context, id string) error {
 
 // DescribeLocalPeeringGateways returns gateways matching the given OCIDs, or
 // all if empty.
-func (m *Mock) DescribeLocalPeeringGateways(_ context.Context, ids []string) ([]LocalPeeringGateway, error) {
+func (m *Mock) DescribeLocalPeeringGateways(_ context.Context, ids []string) ([]driver.OCILocalPeeringGateway, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -176,8 +164,8 @@ func lpgNotFound(id string) error {
 
 // toLPGInfo projects a gateway, resolving the CIDR blocks the far end
 // advertises across the peering.
-func (m *Mock) toLPGInfo(g *lpgData) LocalPeeringGateway {
-	out := LocalPeeringGateway{
+func (m *Mock) toLPGInfo(g *lpgData) driver.OCILocalPeeringGateway {
+	out := driver.OCILocalPeeringGateway{
 		ID:            g.ID,
 		VCNID:         g.VCNID,
 		PeerID:        g.PeerID,

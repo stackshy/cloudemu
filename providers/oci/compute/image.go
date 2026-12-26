@@ -22,24 +22,6 @@ const (
 // defaultImageSizeMBs is the size CloudEmu reports for a platform image.
 const defaultImageSizeMBs = 47_694
 
-// Image is OCI's view of a machine image: the attributes the portable
-// ImageInfo has no field for.
-type Image struct {
-	ID                     string
-	DisplayName            string
-	OperatingSystem        string
-	OperatingSystemVersion string
-	LaunchMode             string
-	SizeInMBs              int
-	BaseImageID            string
-	CompartmentID          string
-	// IsPlatform marks one of OCI's own images, which every compartment sees.
-	IsPlatform     bool
-	LifecycleState string
-	TimeCreated    string
-	Tags           map[string]string
-}
-
 type imageData struct {
 	ID          string
 	Name        string
@@ -159,7 +141,7 @@ func (m *Mock) DescribeImages(_ context.Context, ids []string) ([]driver.ImageIn
 }
 
 // GetImage returns OCI's view of one image.
-func (m *Mock) GetImage(_ context.Context, id string) (*Image, error) {
+func (m *Mock) GetImage(_ context.Context, id string) (*driver.OCIImage, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -176,11 +158,11 @@ func (m *Mock) GetImage(_ context.Context, id string) (*Image, error) {
 // ListImages returns the images visible in a compartment, narrowed by
 // operating system and version. OCI's own platform images are visible from
 // every compartment, so they are always included.
-func (m *Mock) ListImages(_ context.Context, compartmentID, operatingSystem, osVersion string) ([]Image, error) {
+func (m *Mock) ListImages(_ context.Context, compartmentID, operatingSystem, osVersion string) ([]driver.OCIImage, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	out := make([]Image, 0)
+	out := make([]driver.OCIImage, 0)
 
 	for _, img := range m.images.SortedValues() {
 		s, _ := m.scopes.Get(img.ID)
@@ -203,7 +185,7 @@ func (m *Mock) ListImages(_ context.Context, compartmentID, operatingSystem, osV
 }
 
 // UpdateImage changes an image's display name and tags.
-func (m *Mock) UpdateImage(_ context.Context, id string, upd Update) (*Image, error) {
+func (m *Mock) UpdateImage(_ context.Context, id string, upd driver.OCIUpdate) (*driver.OCIImage, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -235,10 +217,10 @@ func (m *Mock) UpdateImage(_ context.Context, id string, upd Update) (*Image, er
 }
 
 // toImage projects stored image data onto OCI's shape. The caller holds m.mu.
-func (m *Mock) toImage(img *imageData) Image {
+func (m *Mock) toImage(img *imageData) driver.OCIImage {
 	s, _ := m.scopes.Get(img.ID)
 
-	return Image{
+	return driver.OCIImage{
 		ID:                     img.ID,
 		DisplayName:            img.Name,
 		OperatingSystem:        orDefault(img.OS, "Custom"),

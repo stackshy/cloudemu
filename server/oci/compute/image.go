@@ -3,7 +3,6 @@ package compute
 import (
 	"net/http"
 
-	ocicompute "github.com/stackshy/cloudemu/v2/providers/oci/compute"
 	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
@@ -121,7 +120,7 @@ func (h *Handler) deleteImage(w http.ResponseWriter, r *http.Request, id string)
 	ocirest.WriteJSON(w, r, http.StatusNoContent, nil)
 }
 
-func toImageResponse(img *ocicompute.Image) imageResponse {
+func toImageResponse(img *computedriver.OCIImage) imageResponse {
 	return imageResponse{
 		ID:                     img.ID,
 		CompartmentID:          img.CompartmentID,

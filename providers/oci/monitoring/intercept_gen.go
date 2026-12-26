@@ -47,14 +47,14 @@ func (a *API) CreateNotificationChannel(ctx context.Context, cfg driver.Notifica
 		})
 }
 
-func (a *API) CreateOCIAlarm(ctx context.Context, spec OCIAlarmSpec) (*OCIAlarm, error) {
+func (a *API) CreateOCIAlarm(ctx context.Context, spec driver.OCIAlarmSpec) (*driver.OCIAlarm, error) {
 	if a.chain == nil {
 		return a.Mock.CreateOCIAlarm(ctx, spec)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "monitoring", Native: a.native, Operation: "CreateOCIAlarm", CanFail: true},
 		func() map[string]any { return map[string]any{"spec": spec} },
-		func(ctx context.Context) (*OCIAlarm, error) { return a.Mock.CreateOCIAlarm(ctx, spec) })
+		func(ctx context.Context) (*driver.OCIAlarm, error) { return a.Mock.CreateOCIAlarm(ctx, spec) })
 }
 
 func (a *API) DeleteAlarm(ctx context.Context, name string) error {
@@ -131,14 +131,14 @@ func (a *API) GetNotificationChannel(ctx context.Context, id string) (*driver.No
 		})
 }
 
-func (a *API) GetOCIAlarm(ctx context.Context, id string) (*OCIAlarm, error) {
+func (a *API) GetOCIAlarm(ctx context.Context, id string) (*driver.OCIAlarm, error) {
 	if a.chain == nil {
 		return a.Mock.GetOCIAlarm(ctx, id)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "monitoring", Native: a.native, Operation: "GetOCIAlarm", CanFail: true},
 		func() map[string]any { return map[string]any{"id": id} },
-		func(ctx context.Context) (*OCIAlarm, error) { return a.Mock.GetOCIAlarm(ctx, id) })
+		func(ctx context.Context) (*driver.OCIAlarm, error) { return a.Mock.GetOCIAlarm(ctx, id) })
 }
 
 func (a *API) ListMetrics(ctx context.Context, arg1 string) ([]string, error) {
@@ -163,24 +163,24 @@ func (a *API) ListNotificationChannels(ctx context.Context) ([]driver.Notificati
 		})
 }
 
-func (a *API) ListOCIAlarms(ctx context.Context, compartmentID string) ([]*OCIAlarm, error) {
+func (a *API) ListOCIAlarms(ctx context.Context, compartmentID string) ([]*driver.OCIAlarm, error) {
 	if a.chain == nil {
 		return a.Mock.ListOCIAlarms(ctx, compartmentID)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "monitoring", Native: a.native, Operation: "ListOCIAlarms", CanFail: true},
 		func() map[string]any { return map[string]any{"compartmentID": compartmentID} },
-		func(ctx context.Context) ([]*OCIAlarm, error) { return a.Mock.ListOCIAlarms(ctx, compartmentID) })
+		func(ctx context.Context) ([]*driver.OCIAlarm, error) { return a.Mock.ListOCIAlarms(ctx, compartmentID) })
 }
 
-func (a *API) ListOCIMetrics(ctx context.Context, compartmentID string, filter OCIMetricFilter) ([]OCIMetric, error) {
+func (a *API) ListOCIMetrics(ctx context.Context, compartmentID string, filter driver.OCIMetricFilter) ([]driver.OCIMetric, error) {
 	if a.chain == nil {
 		return a.Mock.ListOCIMetrics(ctx, compartmentID, filter)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "monitoring", Native: a.native, Operation: "ListOCIMetrics", CanFail: true},
 		func() map[string]any { return map[string]any{"compartmentID": compartmentID, "filter": filter} },
-		func(ctx context.Context) ([]OCIMetric, error) {
+		func(ctx context.Context) ([]driver.OCIMetric, error) {
 			return a.Mock.ListOCIMetrics(ctx, compartmentID, filter)
 		})
 }
@@ -239,24 +239,24 @@ func (a *API) SetAlarmState(ctx context.Context, name string, state string, reas
 		func(ctx context.Context) error { return a.Mock.SetAlarmState(ctx, name, state, reason) })
 }
 
-func (a *API) SummarizeOCIMetrics(ctx context.Context, compartmentID string, query OCIMetricQuery) ([]OCIMetric, error) {
+func (a *API) SummarizeOCIMetrics(ctx context.Context, compartmentID string, query driver.OCIMetricQuery) ([]driver.OCIMetric, error) {
 	if a.chain == nil {
 		return a.Mock.SummarizeOCIMetrics(ctx, compartmentID, query)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "monitoring", Native: a.native, Operation: "SummarizeOCIMetrics", CanFail: true},
 		func() map[string]any { return map[string]any{"compartmentID": compartmentID, "query": query} },
-		func(ctx context.Context) ([]OCIMetric, error) {
+		func(ctx context.Context) ([]driver.OCIMetric, error) {
 			return a.Mock.SummarizeOCIMetrics(ctx, compartmentID, query)
 		})
 }
 
-func (a *API) UpdateOCIAlarm(ctx context.Context, id string, spec OCIAlarmSpec) (*OCIAlarm, error) {
+func (a *API) UpdateOCIAlarm(ctx context.Context, id string, spec driver.OCIAlarmSpec) (*driver.OCIAlarm, error) {
 	if a.chain == nil {
 		return a.Mock.UpdateOCIAlarm(ctx, id, spec)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "monitoring", Native: a.native, Operation: "UpdateOCIAlarm", CanFail: true},
 		func() map[string]any { return map[string]any{"id": id, "spec": spec} },
-		func(ctx context.Context) (*OCIAlarm, error) { return a.Mock.UpdateOCIAlarm(ctx, id, spec) })
+		func(ctx context.Context) (*driver.OCIAlarm, error) { return a.Mock.UpdateOCIAlarm(ctx, id, spec) })
 }

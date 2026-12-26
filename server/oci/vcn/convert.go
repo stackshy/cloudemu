@@ -7,7 +7,6 @@ import (
 	"strconv"
 	"strings"
 
-	vcnprovider "github.com/stackshy/cloudemu/v2/providers/oci/vcn"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
@@ -44,7 +43,7 @@ const (
 
 // lifecycleAvailable is the state resources whose portable projection carries
 // none report; every CloudEmu mutation completes synchronously.
-const lifecycleAvailable = vcnprovider.StateAvailable
+const lifecycleAvailable = netdriver.OCIStateAvailable
 
 // Security rule vocabulary.
 const (
@@ -310,7 +309,8 @@ func toWireRoutes(routes []netdriver.Route) []routeRule {
 	return out
 }
 
-// toDriverRoutes converts OCI route rules into portable routes.
+// toDriverRoutes converts OCI route rules into portable routes. The provider
+// classifies each target from its OCID.
 func toDriverRoutes(rules []routeRule) []netdriver.Route {
 	out := make([]netdriver.Route, 0, len(rules))
 
@@ -323,7 +323,6 @@ func toDriverRoutes(rules []routeRule) []netdriver.Route {
 		out = append(out, netdriver.Route{
 			DestinationCIDR: dest,
 			TargetID:        rules[i].NetworkEntityID,
-			TargetType:      vcnprovider.TargetTypeOf(rules[i].NetworkEntityID),
 			State:           "active",
 		})
 	}

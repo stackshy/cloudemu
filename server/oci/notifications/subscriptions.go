@@ -7,6 +7,7 @@ import (
 
 	notifprovider "github.com/stackshy/cloudemu/v2/providers/oci/notifications"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
+	notifdriver "github.com/stackshy/cloudemu/v2/services/notification/driver"
 )
 
 // serveSubscriptions routes the subscription collection, a single
@@ -102,7 +103,7 @@ func (h *Handler) createSubscription(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	sub, err := h.extras.CreateSubscription(r.Context(), notifprovider.SubscriptionSpec{
+	sub, err := h.extras.CreateSubscription(r.Context(), notifdriver.OCISubscriptionSpec{
 		TopicID:       req.TopicID,
 		CompartmentID: req.CompartmentID,
 		Protocol:      req.Protocol,
@@ -130,7 +131,7 @@ func (h *Handler) getSubscription(w http.ResponseWriter, r *http.Request, id str
 
 // writeSubscription renders a single subscription in ONS's Subscription shape,
 // with the etag header the SDK reads.
-func writeSubscription(w http.ResponseWriter, r *http.Request, status int, sub *notifprovider.Subscription) {
+func writeSubscription(w http.ResponseWriter, r *http.Request, status int, sub *notifdriver.OCISubscription) {
 	setEtag(w, sub.Etag)
 	ocirest.WriteJSON(w, r, status, subscriptionWire(sub))
 }
@@ -174,7 +175,7 @@ func (h *Handler) updateSubscription(w http.ResponseWriter, r *http.Request, id 
 		return
 	}
 
-	sub, err := h.extras.UpdateSubscription(r.Context(), id, notifprovider.SubscriptionPatch{
+	sub, err := h.extras.UpdateSubscription(r.Context(), id, notifdriver.OCISubscriptionPatch{
 		DeliveryPolicy: toDriverPolicy(req.DeliveryPolicy),
 		FreeformTags:   req.FreeformTags,
 		IfMatch:        ifMatch(r),
@@ -325,7 +326,7 @@ func unsubscribeURL(r *http.Request, id, token, protocol string) string {
 
 // subscriptionWire renders ONS's Subscription, whose delivery policy is a
 // JSON-encoded string in deliverPolicy.
-func subscriptionWire(sub *notifprovider.Subscription) subscriptionResponse {
+func subscriptionWire(sub *notifdriver.OCISubscription) subscriptionResponse {
 	out := subscriptionResponse{subscriptionFields: subscriptionBase(sub)}
 
 	if p := toWirePolicy(sub.DeliveryPolicy); p != nil {
@@ -339,7 +340,7 @@ func subscriptionWire(sub *notifprovider.Subscription) subscriptionResponse {
 
 // subscriptionSummaryWire renders ONS's SubscriptionSummary, whose delivery
 // policy is an object in deliveryPolicy.
-func subscriptionSummaryWire(sub *notifprovider.Subscription) subscriptionSummary {
+func subscriptionSummaryWire(sub *notifdriver.OCISubscription) subscriptionSummary {
 	return subscriptionSummary{
 		subscriptionFields: subscriptionBase(sub),
 		DeliveryPolicy:     toWirePolicy(sub.DeliveryPolicy),
@@ -348,7 +349,7 @@ func subscriptionSummaryWire(sub *notifprovider.Subscription) subscriptionSummar
 
 // subscriptionBase fills the fields Subscription and SubscriptionSummary
 // share. The confirmation token rides along only while it is still needed.
-func subscriptionBase(sub *notifprovider.Subscription) subscriptionFields {
+func subscriptionBase(sub *notifdriver.OCISubscription) subscriptionFields {
 	out := subscriptionFields{
 		ID:             sub.ID,
 		TopicID:        sub.TopicID,
@@ -374,14 +375,14 @@ func subscriptionBase(sub *notifprovider.Subscription) subscriptionFields {
 	return out
 }
 
-func toDriverPolicy(p *deliveryPolicy) *notifprovider.DeliveryPolicy {
+func toDriverPolicy(p *deliveryPolicy) *notifdriver.OCIDeliveryPolicy {
 	if p == nil {
 		return nil
 	}
 
-	out := notifprovider.DeliveryPolicy{}
+	out := notifdriver.OCIDeliveryPolicy{}
 	if p.BackoffRetryPolicy != nil {
-		out.BackoffRetryPolicy = &notifprovider.BackoffRetryPolicy{
+		out.BackoffRetryPolicy = &notifdriver.OCIBackoffRetryPolicy{
 			MaxRetryDuration: p.BackoffRetryPolicy.MaxRetryDuration,
 			PolicyType:       p.BackoffRetryPolicy.PolicyType,
 		}
@@ -390,7 +391,7 @@ func toDriverPolicy(p *deliveryPolicy) *notifprovider.DeliveryPolicy {
 	return &out
 }
 
-func toWirePolicy(p *notifprovider.DeliveryPolicy) *deliveryPolicy {
+func toWirePolicy(p *notifdriver.OCIDeliveryPolicy) *deliveryPolicy {
 	if p == nil {
 		return nil
 	}

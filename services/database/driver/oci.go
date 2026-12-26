@@ -1,0 +1,114 @@
+package driver
+
+// OCITableLimits is OCI's throughput and storage allocation for a table.
+type OCITableLimits struct {
+	MaxReadUnits    int
+	MaxWriteUnits   int
+	MaxStorageInGBs int
+	CapacityMode    string
+}
+
+// OCIColumn is one column of a table schema, as declared in the DDL.
+type OCIColumn struct {
+	Name         string
+	Type         string
+	IsNullable   bool
+	DefaultValue string
+	HasDefault   bool
+}
+
+// OCITTL is OCI's table-level row expiry in days, set by USING TTL in the DDL.
+// OCI reports a table's TTL in days, so the DDL's HOURS unit is refused
+// rather than rounded into a value the schema could not report back.
+type OCITTL struct {
+	Days int
+}
+
+// OCISchema is what the create-table DDL declares. ShardKey and PrimaryKey are
+// the full OCI key lists; the portable projection takes the shard column as
+// the partition key and the remaining primary key column as the sort key.
+type OCISchema struct {
+	Columns    []OCIColumn
+	PrimaryKey []string
+	ShardKey   []string
+	TTL        OCITTL
+}
+
+// OCIIndexKey is one column an index is built on.
+type OCIIndexKey struct {
+	ColumnName string
+}
+
+// OCIIndex is a secondary index on a table.
+type OCIIndex struct {
+	Name           string
+	Keys           []OCIIndexKey
+	LifecycleState string
+}
+
+// OCITable is an OCI NoSQL table.
+type OCITable struct {
+	ID                string
+	Name              string
+	CompartmentID     string
+	DDLStatement      string
+	Schema            OCISchema
+	Limits            OCITableLimits
+	LifecycleState    string
+	TimeCreated       string
+	TimeUpdated       string
+	IsAutoReclaimable bool
+	FreeformTags      map[string]string
+}
+
+// OCITableSpec describes a table to create over the OCI surface. A non-empty
+// Name must match the table the DDL names.
+type OCITableSpec struct {
+	Name              string
+	CompartmentID     string
+	DDLStatement      string
+	Limits            OCITableLimits
+	IsAutoReclaimable bool
+	FreeformTags      map[string]string
+}
+
+// OCITableUpdate carries the mutable fields of UpdateTable. A nil field leaves
+// the stored value alone.
+type OCITableUpdate struct {
+	DDLStatement      string
+	Limits            *OCITableLimits
+	IsAutoReclaimable *bool
+	FreeformTags      map[string]string
+}
+
+// OCIIndexSpec describes an index to build.
+type OCIIndexSpec struct {
+	Name    string
+	Table   string
+	Columns []string
+}
+
+// OCIRow is a stored row plus the metadata OCI reports alongside its value.
+type OCIRow struct {
+	Value            map[string]any
+	TimeOfExpiration string
+	Version          string
+}
+
+// OCIWriteOptions are UpdateRow's per-write settings. Option is IF_ABSENT,
+// IF_PRESENT or empty. TTLDays, when set, replaces the table's TTL for the
+// row, zero meaning it never expires. ExactMatch refuses a column the table
+// does not declare instead of dropping it.
+type OCIWriteOptions struct {
+	Option     string
+	TTLDays    *int
+	ExactMatch bool
+}
+
+// OCIPutRowResult is the outcome of an OCI row write. A write refused by its
+// IF_ABSENT or IF_PRESENT option is not an error: Version is empty and the
+// row in the way, if any, is reported as Existing.
+type OCIPutRowResult struct {
+	Version  string
+	Existing *OCIRow
+}

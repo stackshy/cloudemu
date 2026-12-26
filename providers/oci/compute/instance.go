@@ -96,7 +96,7 @@ func (m *Mock) RunInstances(ctx context.Context, cfg driver.InstanceConfig, coun
 	for range count {
 		// The VNIC is created before m.mu is taken: the VCN mock locks itself
 		// and this must not hold Compute's lock across another service.
-		at, err := m.place(ctx, net, cfg.SubnetID, cfg.Tags[TagDisplayName], "", cfg.SecurityGroups, cfg.Tags)
+		at, err := m.place(ctx, net, cfg.SubnetID, cfg.Tags[driver.OCITagDisplayName], "", cfg.SecurityGroups, cfg.Tags)
 		if err != nil {
 			m.rollbackLaunch(ctx, net, created)
 
@@ -199,7 +199,7 @@ func validateLaunch(cfg driver.InstanceConfig) error {
 // launchBootVolumeSize reads the boot volume size a launch asked for, or
 // OCI's default when it named none.
 func launchBootVolumeSize(tags map[string]string) (int, error) {
-	raw, ok := tags[TagBootVolumeSizeInGBs]
+	raw, ok := tags[driver.OCITagBootVolumeSizeInGBs]
 	if !ok {
 		return defaultBootVolumeGBs, nil
 	}
@@ -272,7 +272,7 @@ func (m *Mock) storeInstance(cfg driver.InstanceConfig, at placement) (*instance
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	source := SourceDetails{SourceType: sourceImage, ID: cfg.ImageID}
+	source := driver.OCISourceDetails{SourceType: sourceImage, ID: cfg.ImageID}
 	imageID := cfg.ImageID
 
 	if isBootVolumeID(cfg.ImageID) {
@@ -281,7 +281,7 @@ func (m *Mock) storeInstance(cfg driver.InstanceConfig, at placement) (*instance
 		}
 
 		bv, _ := m.bootVolumes.Get(cfg.ImageID)
-		source = SourceDetails{SourceType: sourceBootVolume, ID: bv.ID}
+		source = driver.OCISourceDetails{SourceType: sourceBootVolume, ID: bv.ID}
 		imageID = bv.ImageID
 	}
 
@@ -291,8 +291,8 @@ func (m *Mock) storeInstance(cfg driver.InstanceConfig, at placement) (*instance
 	}
 
 	tags := copyTags(cfg.Tags)
-	delete(tags, TagBootVolumeSizeInGBs)
-	delete(tags, TagCompartmentID)
+	delete(tags, driver.OCITagBootVolumeSizeInGBs)
+	delete(tags, driver.OCITagCompartmentID)
 
 	id := m.newOCID(typeInstance)
 	ad := firstOr(cfg.Zones, m.defaultAD())
@@ -321,8 +321,8 @@ func (m *Mock) storeInstance(cfg driver.InstanceConfig, at placement) (*instance
 	m.instances.Set(id, inst)
 	m.record(id)
 
-	details := InstanceDetails{
-		DisplayName:        cfg.Tags[TagDisplayName],
+	details := driver.OCIInstanceDetails{
+		DisplayName:        cfg.Tags[driver.OCITagDisplayName],
 		AvailabilityDomain: ad,
 		Metadata:           launchMetadata(cfg.UserData),
 		SourceDetails:      source,
@@ -344,7 +344,7 @@ func (m *Mock) storeInstance(cfg driver.InstanceConfig, at placement) (*instance
 
 	m.details.Set(id, details)
 
-	if c := cfg.Tags[TagCompartmentID]; c != "" {
+	if c := cfg.Tags[driver.OCITagCompartmentID]; c != "" {
 		for _, rid := range append(m.launchedIDsLocked(id), id) {
 			m.scopes.Set(rid, scope.Scope{Compartment: c})
 		}
@@ -680,7 +680,7 @@ func (m *Mock) ModifyInstance(_ context.Context, instanceID string, input driver
 }
 
 // InstanceDetails returns the OCI-only attributes of an instance.
-func (m *Mock) InstanceDetails(id string) (InstanceDetails, bool) {
+func (m *Mock) InstanceDetails(id string) (driver.OCIInstanceDetails, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -693,7 +693,7 @@ func (m *Mock) InstanceDetails(id string) (InstanceDetails, bool) {
 // carried, which the portable InstanceConfig has no field for.
 //
 //nolint:gocritic // hugeParam: InstanceDetails is the value type being stored.
-func (m *Mock) SetInstanceDetails(id string, d InstanceDetails) error {
+func (m *Mock) SetInstanceDetails(id string, d driver.OCIInstanceDetails) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

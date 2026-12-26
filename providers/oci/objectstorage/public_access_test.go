@@ -10,6 +10,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/providers/oci/objectstorage"
+	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
 // TestAllowAnonymousRead: a public bucket serves anonymous reads by its
@@ -23,7 +24,7 @@ func TestAllowAnonymousRead(t *testing.T) {
 		"read":      objectstorage.AccessObjectRead,
 		"read-only": objectstorage.AccessObjectReadWithoutList,
 	} {
-		_, err := m.CreateBucketWith(ctx, objectstorage.BucketSpec{
+		_, err := m.CreateBucketWith(ctx, driver.OCIBucketSpec{
 			Name: name, CompartmentID: testCompartment, PublicAccessType: access,
 		})
 		require.NoError(t, err)
@@ -55,7 +56,7 @@ func TestAllowAnonymousRead(t *testing.T) {
 
 	// Making the bucket private again takes effect at once.
 	private := objectstorage.AccessNone
-	_, err := m.UpdateBucket(ctx, "read", objectstorage.BucketUpdate{PublicAccessType: &private})
+	_, err := m.UpdateBucket(ctx, "read", driver.OCIBucketUpdate{PublicAccessType: &private})
 	require.NoError(t, err)
 	assert.True(t, cerrors.IsNotFound(m.AllowAnonymousRead(ctx, "read", false)))
 }
@@ -68,12 +69,12 @@ func TestNotFoundCodes(t *testing.T) {
 	ctx := context.Background()
 
 	for name, access := range map[string]string{"private": objectstorage.AccessNone, "read": objectstorage.AccessObjectRead} {
-		_, err := m.CreateBucketWith(ctx, objectstorage.BucketSpec{Name: name, CompartmentID: testCompartment, PublicAccessType: access})
+		_, err := m.CreateBucketWith(ctx, driver.OCIBucketSpec{Name: name, CompartmentID: testCompartment, PublicAccessType: access})
 		require.NoError(t, err)
 	}
 
 	code := func(err error) string {
-		var se *objectstorage.ServiceError
+		var se *driver.OCIServiceError
 		if errors.As(err, &se) {
 			return se.Code
 		}

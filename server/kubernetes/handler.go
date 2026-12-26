@@ -18,11 +18,11 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
 )
 
-// Handler is the HTTP front of one APIServer. The AWS, Azure and GCP servers
-// and the Kubernetes listener each mount one over the same APIServer, so a
+// Handler is the HTTP front of one DataPlane. The AWS, Azure and GCP servers
+// and the Kubernetes listener each mount one over the same DataPlane, so a
 // kubeconfig from any provider reaches the same clusters.
 type Handler struct {
-	api *k8s.APIServer
+	api DataPlane
 	// listener is set for the Kubernetes listener, which also answers the
 	// prefix-less OpenAPI follow-ups.
 	listener bool
@@ -30,7 +30,7 @@ type Handler struct {
 
 // New returns the HTTP front of api for a cloud port, which serves it under
 // /k8s/.
-func New(api *k8s.APIServer) *Handler {
+func New(api DataPlane) *Handler {
 	return &Handler{api: api}
 }
 
@@ -38,7 +38,7 @@ func New(api *k8s.APIServer) *Handler {
 // serves what New serves, the /openapi/ documents kubectl fetches by the
 // server-relative URLs of the v3 discovery document, and a Kubernetes 404
 // Status for every other path.
-func NewListener(api *k8s.APIServer) *Handler {
+func NewListener(api DataPlane) *Handler {
 	return &Handler{api: api, listener: true}
 }
 

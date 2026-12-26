@@ -4,18 +4,18 @@ import (
 	"context"
 	"net/http"
 
-	identityprovider "github.com/stackshy/cloudemu/v2/providers/oci/identity"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
+	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
 // principalOps binds one of the two identical collections (users and groups)
 // so both are routed and served by the same code.
 type principalOps struct {
 	kind   string
-	create func(context.Context, identityprovider.PrincipalSpec) (*identityprovider.PrincipalInfo, error)
-	get    func(context.Context, string) (*identityprovider.PrincipalInfo, error)
-	list   func(context.Context, string) ([]identityprovider.PrincipalInfo, error)
-	update func(context.Context, string, identityprovider.Update) (*identityprovider.PrincipalInfo, error)
+	create func(context.Context, iamdriver.OCIPrincipalSpec) (*iamdriver.OCIPrincipalInfo, error)
+	get    func(context.Context, string) (*iamdriver.OCIPrincipalInfo, error)
+	list   func(context.Context, string) ([]iamdriver.OCIPrincipalInfo, error)
+	update func(context.Context, string, iamdriver.OCIUpdate) (*iamdriver.OCIPrincipalInfo, error)
 	remove func(context.Context, string) error
 }
 
@@ -72,7 +72,7 @@ func (o *principalOps) serveCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	info, err := o.create(r.Context(), identityprovider.PrincipalSpec{
+	info, err := o.create(r.Context(), iamdriver.OCIPrincipalSpec{
 		CompartmentID: body.CompartmentID,
 		Name:          body.Name,
 		Description:   body.Description,
@@ -98,7 +98,7 @@ func (o *principalOps) serveList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeNamedList(w, r, infos, func(p *identityprovider.PrincipalInfo) string { return p.Name },
+	writeNamedList(w, r, infos, func(p *iamdriver.OCIPrincipalInfo) string { return p.Name },
 		toPrincipalResource)
 }
 

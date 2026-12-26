@@ -11,7 +11,6 @@ import (
 	"fmt"
 
 	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	"github.com/stackshy/cloudemu/v2/server"
 	k8sserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
 	"github.com/stackshy/cloudemu/v2/server/oci/compute"
@@ -66,7 +65,7 @@ type Drivers struct {
 	// K8sAPI is the shared in-memory Kubernetes data-plane API server, shared
 	// with the AWS, Azure and GCP bundles so a kubeconfig issued by any
 	// control plane reaches the same backend. Leave nil to disable it.
-	K8sAPI *kubernetes.APIServer
+	K8sAPI k8sserver.DataPlane
 	// ResourceDiscovery backs OCI Resource Search. Leave nil to omit it.
 	ResourceDiscovery *resourcediscovery.Engine
 	// WorkRequests backs the shared work request poller. New creates one when

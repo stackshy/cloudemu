@@ -37,7 +37,6 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	notifprovider "github.com/stackshy/cloudemu/v2/providers/oci/notifications"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
@@ -83,7 +82,7 @@ const maxPathSegments = 5
 // *providers/oci/notifications.Mock satisfies it; any driver that does not is
 // served 501 for every path this handler claims.
 type Extras interface {
-	TopicDetails(id string) (notifprovider.TopicDetails, bool)
+	TopicDetails(id string) (notifdriver.OCITopicDetails, bool)
 	UpdateTopicIfMatch(
 		ctx context.Context, cfg notifdriver.TopicConfig, ifMatch string,
 	) (*notifdriver.TopicInfo, error)
@@ -93,22 +92,22 @@ type Extras interface {
 	DeleteTopicIfMatch(ctx context.Context, id, ifMatch string) error
 
 	CreateSubscription(
-		ctx context.Context, spec notifprovider.SubscriptionSpec,
-	) (*notifprovider.Subscription, error)
-	GetSubscription(ctx context.Context, id string) (*notifprovider.Subscription, error)
-	ListOCISubscriptions(ctx context.Context, compartmentID, topicID string) ([]notifprovider.Subscription, error)
+		ctx context.Context, spec notifdriver.OCISubscriptionSpec,
+	) (*notifdriver.OCISubscription, error)
+	GetSubscription(ctx context.Context, id string) (*notifdriver.OCISubscription, error)
+	ListOCISubscriptions(ctx context.Context, compartmentID, topicID string) ([]notifdriver.OCISubscription, error)
 	UpdateSubscription(
-		ctx context.Context, id string, patch notifprovider.SubscriptionPatch,
-	) (*notifprovider.Subscription, error)
-	ConfirmSubscription(ctx context.Context, id, token, protocol string) (*notifprovider.ConfirmationResult, error)
+		ctx context.Context, id string, patch notifdriver.OCISubscriptionPatch,
+	) (*notifdriver.OCISubscription, error)
+	ConfirmSubscription(ctx context.Context, id, token, protocol string) (*notifdriver.OCIConfirmationResult, error)
 	UnsubscribeByToken(ctx context.Context, id, token, protocol string) error
-	ResendSubscriptionConfirmation(ctx context.Context, id string) (*notifprovider.Subscription, error)
+	ResendSubscriptionConfirmation(ctx context.Context, id string) (*notifdriver.OCISubscription, error)
 	ChangeSubscriptionCompartment(ctx context.Context, id, compartmentID, ifMatch string) error
 	DeleteSubscription(ctx context.Context, id, ifMatch string) error
 
 	PublishMessage(
-		ctx context.Context, topicID string, spec notifprovider.MessageSpec,
-	) (*notifprovider.Message, error)
+		ctx context.Context, topicID string, spec notifdriver.OCIMessageSpec,
+	) (*notifdriver.OCIMessage, error)
 }
 
 // Handler serves OCI Notifications against a notification driver.
@@ -257,7 +256,7 @@ func refuseDefinedTags(w http.ResponseWriter, r *http.Request, tags definedTags)
 // into ONS's 412 NoEtagMatch. The provider compares the etag under the same
 // lock as the write, so exactly one of several racing writers wins.
 func writeError(w http.ResponseWriter, r *http.Request, err error) {
-	if errors.Is(err, notifprovider.ErrNoEtagMatch) {
+	if errors.Is(err, notifdriver.ErrOCINoEtagMatch) {
 		ocirest.WriteError(w, r, http.StatusPreconditionFailed, codeNoEtagMatch, cerrors.Message(err))
 		return
 	}

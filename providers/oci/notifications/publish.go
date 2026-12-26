@@ -23,23 +23,6 @@ const maxMessageBytes = 64 * 1024
 // snapshotted, per subscription. Older messages are dropped.
 const maxDeliveriesPerSubscription = 100
 
-// MessageSpec is a message to publish to a topic.
-type MessageSpec struct {
-	Title string
-	Body  string
-	Type  string
-}
-
-// Message is a published message as it was delivered.
-type Message struct {
-	ID        string
-	TopicID   string
-	Title     string
-	Body      string
-	Type      string
-	Timestamp string
-}
-
 // Publish publishes a message to a topic. It is the portable entry point onto
 // PublishMessage.
 //
@@ -52,7 +35,7 @@ func (m *Mock) Publish(ctx context.Context, input driver.PublishInput) (*driver.
 			"OCI Notifications does not carry message attributes")
 	}
 
-	msg, err := m.PublishMessage(ctx, input.TopicID, MessageSpec{
+	msg, err := m.PublishMessage(ctx, input.TopicID, driver.OCIMessageSpec{
 		Title: input.Subject,
 		Body:  input.Message,
 		Type:  MessageTypeRawText,
@@ -66,7 +49,7 @@ func (m *Mock) Publish(ctx context.Context, input driver.PublishInput) (*driver.
 
 // PublishMessage publishes a message to a topic, delivering it to every ACTIVE
 // subscription. A subscription still PENDING receives nothing.
-func (m *Mock) PublishMessage(_ context.Context, topicID string, spec MessageSpec) (*Message, error) {
+func (m *Mock) PublishMessage(_ context.Context, topicID string, spec driver.OCIMessageSpec) (*driver.OCIMessage, error) {
 	if spec.Body == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "message body is required")
 	}
@@ -97,8 +80,8 @@ func (m *Mock) PublishMessage(_ context.Context, topicID string, spec MessageSpe
 // deliver records a message against every ACTIVE subscription on the topic and
 // reports the topic's compartment and how many received it.
 func (m *Mock) deliver(
-	topicID string, spec MessageSpec, msgType string,
-) (msg *Message, compartmentID string, delivered int, err error) {
+	topicID string, spec driver.OCIMessageSpec, msgType string,
+) (msg *driver.OCIMessage, compartmentID string, delivered int, err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -107,7 +90,7 @@ func (m *Mock) deliver(
 		return nil, "", 0, cerrors.Newf(cerrors.NotFound, "topic %q not found", topicID)
 	}
 
-	sent := Message{
+	sent := driver.OCIMessage{
 		ID:        idgen.GenerateID("msg-"),
 		TopicID:   topicID,
 		Title:     spec.Title,
@@ -132,7 +115,7 @@ func (m *Mock) deliver(
 
 // keepRecent trims a delivery history to its last maxDeliveriesPerSubscription
 // messages, copying so the dropped ones do not stay pinned in memory.
-func keepRecent(history []Message) []Message {
+func keepRecent(history []driver.OCIMessage) []driver.OCIMessage {
 	if len(history) <= maxDeliveriesPerSubscription {
 		return history
 	}
@@ -142,7 +125,7 @@ func keepRecent(history []Message) []Message {
 
 // Deliveries returns the messages a subscription received. Real ONS pushes to
 // the endpoint; the emulator records them here instead.
-func (m *Mock) Deliveries(subscriptionID string) []Message {
+func (m *Mock) Deliveries(subscriptionID string) []driver.OCIMessage {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -151,7 +134,7 @@ func (m *Mock) Deliveries(subscriptionID string) []Message {
 		return nil
 	}
 
-	out := make([]Message, len(stored))
+	out := make([]driver.OCIMessage, len(stored))
 	copy(out, stored)
 
 	return out

@@ -58,9 +58,9 @@ func TestBootVolumeCreateAndUpdate(t *testing.T) {
 	f := newFixture(t)
 	source := f.bootVolumeOf(t, f.launch(t).ID)
 
-	clone, err := f.compute.CreateBootVolume(f.ctx, ocicompute.BootVolume{
+	clone, err := f.compute.CreateBootVolume(f.ctx, driver.OCIBootVolume{
 		DisplayName:   "clone",
-		SourceDetails: ocicompute.SourceDetails{SourceType: "bootVolume", ID: source},
+		SourceDetails: driver.OCISourceDetails{SourceType: "bootVolume", ID: source},
 		Tags:          map[string]string{"env": "dev"},
 	})
 	require.NoError(t, err)
@@ -74,37 +74,37 @@ func TestBootVolumeCreateAndUpdate(t *testing.T) {
 
 	tests := []struct {
 		name   string
-		source ocicompute.SourceDetails
+		source driver.OCISourceDetails
 		code   cerrors.Code
 	}{
-		{name: "no source", source: ocicompute.SourceDetails{}},
-		{name: "image", source: ocicompute.SourceDetails{SourceType: "image", ID: f.image}},
-		{name: "backup", source: ocicompute.SourceDetails{SourceType: "bootVolumeBackup", ID: backup.ID}},
+		{name: "no source", source: driver.OCISourceDetails{}},
+		{name: "image", source: driver.OCISourceDetails{SourceType: "image", ID: f.image}},
+		{name: "backup", source: driver.OCISourceDetails{SourceType: "bootVolumeBackup", ID: backup.ID}},
 		{
 			name:   "unknown boot volume",
-			source: ocicompute.SourceDetails{SourceType: "bootVolume", ID: missingBootVolume},
+			source: driver.OCISourceDetails{SourceType: "bootVolume", ID: missingBootVolume},
 			code:   cerrors.NotFound,
 		},
 		{
 			name:   "unknown backup",
-			source: ocicompute.SourceDetails{SourceType: "volumeBackup", ID: "ocid1.volumebackup.oc1.iad.x"},
+			source: driver.OCISourceDetails{SourceType: "volumeBackup", ID: "ocid1.volumebackup.oc1.iad.x"},
 			code:   cerrors.NotFound,
 		},
 		{
 			name:   "unknown image",
-			source: ocicompute.SourceDetails{SourceType: "image", ID: "ocid1.image.oc1.iad.x"},
+			source: driver.OCISourceDetails{SourceType: "image", ID: "ocid1.image.oc1.iad.x"},
 			code:   cerrors.NotFound,
 		},
 		{
 			name:   "unsupported type",
-			source: ocicompute.SourceDetails{SourceType: "volume", ID: "x"},
+			source: driver.OCISourceDetails{SourceType: "volume", ID: "x"},
 			code:   cerrors.InvalidArgument,
 		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := f.compute.CreateBootVolume(f.ctx, ocicompute.BootVolume{
+			_, err := f.compute.CreateBootVolume(f.ctx, driver.OCIBootVolume{
 				AvailabilityDomain: "cloudemu:US-ASHBURN-1-AD-2", SizeInGBs: 80, VpusPerGB: 20,
 				SourceDetails: tc.source,
 			})
@@ -112,7 +112,7 @@ func TestBootVolumeCreateAndUpdate(t *testing.T) {
 		})
 	}
 
-	updated, err := f.compute.UpdateBootVolume(f.ctx, clone.ID, ocicompute.Update{
+	updated, err := f.compute.UpdateBootVolume(f.ctx, clone.ID, driver.OCIUpdate{
 		DisplayName: ptr("renamed"), Tags: map[string]string{"team": "x"},
 	}, 100, 30)
 	require.NoError(t, err)
@@ -121,24 +121,24 @@ func TestBootVolumeCreateAndUpdate(t *testing.T) {
 	assert.Equal(t, 30, updated.VpusPerGB)
 	assert.Equal(t, map[string]string{"team": "x"}, updated.Tags, "an update replaces the tags")
 
-	kept, err := f.compute.UpdateBootVolume(f.ctx, clone.ID, ocicompute.Update{}, 0, 0)
+	kept, err := f.compute.UpdateBootVolume(f.ctx, clone.ID, driver.OCIUpdate{}, 0, 0)
 	require.NoError(t, err)
 	assert.Equal(t, 100, kept.SizeInGBs, "a zero size leaves it alone")
 
-	_, err = f.compute.UpdateBootVolume(f.ctx, clone.ID, ocicompute.Update{}, 60, 0)
+	_, err = f.compute.UpdateBootVolume(f.ctx, clone.ID, driver.OCIUpdate{}, 60, 0)
 	assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err))
 
-	_, err = f.compute.UpdateBootVolume(f.ctx, clone.ID, ocicompute.Update{}, 40000, 0)
+	_, err = f.compute.UpdateBootVolume(f.ctx, clone.ID, driver.OCIUpdate{}, 40000, 0)
 	assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err), "above OCI's 32768 GB cap")
 
 	for _, size := range []int{10, 40000} {
-		_, err = f.compute.CreateBootVolume(f.ctx, ocicompute.BootVolume{
-			SizeInGBs: size, SourceDetails: ocicompute.SourceDetails{SourceType: "bootVolume", ID: source},
+		_, err = f.compute.CreateBootVolume(f.ctx, driver.OCIBootVolume{
+			SizeInGBs: size, SourceDetails: driver.OCISourceDetails{SourceType: "bootVolume", ID: source},
 		})
 		assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err), "create at %d GB", size)
 	}
 
-	_, err = f.compute.UpdateBootVolume(f.ctx, missingBootVolume, ocicompute.Update{}, 0, 0)
+	_, err = f.compute.UpdateBootVolume(f.ctx, missingBootVolume, driver.OCIUpdate{}, 0, 0)
 	assert.Equal(t, cerrors.NotFound, cerrors.GetCode(err))
 
 	assert.Equal(t, cerrors.NotFound, cerrors.GetCode(f.compute.DeleteBootVolume(f.ctx, missingBootVolume)))
@@ -149,8 +149,8 @@ func TestBootVolumeAttachDetach(t *testing.T) {
 	inst := f.launch(t)
 	original := f.bootVolumeOf(t, inst.ID)
 
-	spare, err := f.compute.CreateBootVolume(f.ctx, ocicompute.BootVolume{
-		SourceDetails: ocicompute.SourceDetails{SourceType: "bootVolume", ID: original},
+	spare, err := f.compute.CreateBootVolume(f.ctx, driver.OCIBootVolume{
+		SourceDetails: driver.OCISourceDetails{SourceType: "bootVolume", ID: original},
 	})
 	require.NoError(t, err)
 
@@ -290,7 +290,7 @@ func TestInstanceMetricsReachMonitoring(t *testing.T) {
 
 	inst := f.launch(t)
 
-	metrics, err := mon.ListOCIMetrics(f.ctx, f.compartment, ocimonitoring.OCIMetricFilter{
+	metrics, err := mon.ListOCIMetrics(f.ctx, f.compartment, mondriver.OCIMetricFilter{
 		Namespace: "oci_computeagent", Dimensions: map[string]string{"resourceId": inst.ID},
 	})
 	require.NoError(t, err)
@@ -299,7 +299,7 @@ func TestInstanceMetricsReachMonitoring(t *testing.T) {
 	f.compute.SetScope(inst.ID, scope.Scope{Compartment: otherCompartment})
 	require.NoError(t, f.compute.StopInstances(f.ctx, []string{inst.ID}))
 
-	cpu, err := mon.SummarizeOCIMetrics(f.ctx, otherCompartment, ocimonitoring.OCIMetricQuery{
+	cpu, err := mon.SummarizeOCIMetrics(f.ctx, otherCompartment, mondriver.OCIMetricQuery{
 		Namespace: "oci_computeagent",
 		Query:     "CpuUtilization[1m].max()",
 		StartTime: now.Add(-time.Minute),
@@ -312,16 +312,16 @@ func TestInstanceMetricsReachMonitoring(t *testing.T) {
 
 	placed, err := f.compute.RunInstances(f.ctx, driver.InstanceConfig{
 		ImageID: f.image, InstanceType: shape, SubnetID: f.subnet,
-		Tags: map[string]string{ocicompute.TagCompartmentID: otherCompartment},
+		Tags: map[string]string{driver.OCITagCompartmentID: otherCompartment},
 	}, 1)
 	require.NoError(t, err)
-	assert.NotContains(t, placed[0].Tags, ocicompute.TagCompartmentID)
+	assert.NotContains(t, placed[0].Tags, driver.OCITagCompartmentID)
 
 	for _, id := range append(f.compute.LaunchedResourceIDs(placed[0].ID), placed[0].ID) {
 		assert.Equal(t, otherCompartment, f.compute.Scope(id).Compartment, id)
 	}
 
-	launchMetrics, err := mon.ListOCIMetrics(f.ctx, otherCompartment, ocimonitoring.OCIMetricFilter{
+	launchMetrics, err := mon.ListOCIMetrics(f.ctx, otherCompartment, mondriver.OCIMetricFilter{
 		Namespace: "oci_computeagent", Dimensions: map[string]string{"resourceId": placed[0].ID},
 	})
 	require.NoError(t, err)
@@ -366,55 +366,55 @@ func TestVolumeUpdateAndSource(t *testing.T) {
 	f := newFixture(t)
 	id := f.volume(t, 50)
 
-	updated, err := f.compute.UpdateBlockVolume(f.ctx, id, ocicompute.Update{
+	updated, err := f.compute.UpdateBlockVolume(f.ctx, id, driver.OCIUpdate{
 		DisplayName: ptr("data"), Tags: map[string]string{"env": "prod"},
 	}, 100, 20)
 	require.NoError(t, err)
 	assert.Equal(t, 100, updated.Size)
 	assert.Equal(t, 20, updated.IOPS)
-	assert.Equal(t, "data", updated.Tags[ocicompute.TagDisplayName])
+	assert.Equal(t, "data", updated.Tags[driver.OCITagDisplayName])
 	assert.Equal(t, "prod", updated.Tags["env"])
 
-	cleared, err := f.compute.UpdateBlockVolume(f.ctx, id, ocicompute.Update{DisplayName: ptr("")}, 0, 0)
+	cleared, err := f.compute.UpdateBlockVolume(f.ctx, id, driver.OCIUpdate{DisplayName: ptr("")}, 0, 0)
 	require.NoError(t, err)
-	assert.NotContains(t, cleared.Tags, ocicompute.TagDisplayName)
+	assert.NotContains(t, cleared.Tags, driver.OCITagDisplayName)
 	assert.Equal(t, 100, cleared.Size)
 
-	_, err = f.compute.UpdateBlockVolume(f.ctx, id, ocicompute.Update{}, 50, 0)
+	_, err = f.compute.UpdateBlockVolume(f.ctx, id, driver.OCIUpdate{}, 50, 0)
 	assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err))
 
-	_, err = f.compute.UpdateBlockVolume(f.ctx, "ocid1.volume.oc1.iad.x", ocicompute.Update{}, 0, 0)
+	_, err = f.compute.UpdateBlockVolume(f.ctx, "ocid1.volume.oc1.iad.x", driver.OCIUpdate{}, 0, 0)
 	assert.Equal(t, cerrors.NotFound, cerrors.GetCode(err))
 
 	source, vpus := f.compute.VolumeSource(id)
-	assert.Equal(t, ocicompute.SourceDetails{}, source)
+	assert.Equal(t, driver.OCISourceDetails{}, source)
 	assert.Equal(t, 20, vpus)
 
 	source, vpus = f.compute.VolumeSource("ocid1.volume.oc1.iad.x")
-	assert.Equal(t, ocicompute.SourceDetails{}, source)
+	assert.Equal(t, driver.OCISourceDetails{}, source)
 	assert.Zero(t, vpus)
 
 	clone, err := f.compute.CreateVolumeFrom(f.ctx, driver.VolumeConfig{},
-		ocicompute.SourceDetails{SourceType: "volume", ID: id})
+		driver.OCISourceDetails{SourceType: "volume", ID: id})
 	require.NoError(t, err)
 	assert.Equal(t, 100, clone.Size, "a clone without a size takes its source's")
 
 	source, _ = f.compute.VolumeSource(clone.ID)
-	assert.Equal(t, ocicompute.SourceDetails{SourceType: "volume", ID: id}, source)
+	assert.Equal(t, driver.OCISourceDetails{SourceType: "volume", ID: id}, source)
 
 	fromBoot, err := f.compute.CreateVolumeFrom(f.ctx, driver.VolumeConfig{},
-		ocicompute.SourceDetails{SourceType: "bootVolume", ID: f.bootVolumeOf(t, f.launch(t).ID)})
+		driver.OCISourceDetails{SourceType: "bootVolume", ID: f.bootVolumeOf(t, f.launch(t).ID)})
 	require.NoError(t, err)
 	assert.Equal(t, 50, fromBoot.Size)
 
 	for name, tc := range map[string]struct {
-		source ocicompute.SourceDetails
+		source driver.OCISourceDetails
 		code   cerrors.Code
 	}{
-		"unknown volume":      {ocicompute.SourceDetails{SourceType: "volume", ID: "x"}, cerrors.NotFound},
-		"unknown backup":      {ocicompute.SourceDetails{SourceType: "volumeBackup", ID: "x"}, cerrors.NotFound},
-		"unknown boot volume": {ocicompute.SourceDetails{SourceType: "bootVolume", ID: "x"}, cerrors.NotFound},
-		"unsupported":         {ocicompute.SourceDetails{SourceType: "image", ID: f.image}, cerrors.InvalidArgument},
+		"unknown volume":      {driver.OCISourceDetails{SourceType: "volume", ID: "x"}, cerrors.NotFound},
+		"unknown backup":      {driver.OCISourceDetails{SourceType: "volumeBackup", ID: "x"}, cerrors.NotFound},
+		"unknown boot volume": {driver.OCISourceDetails{SourceType: "bootVolume", ID: "x"}, cerrors.NotFound},
+		"unsupported":         {driver.OCISourceDetails{SourceType: "image", ID: f.image}, cerrors.InvalidArgument},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := f.compute.CreateVolumeFrom(f.ctx, driver.VolumeConfig{Size: 50}, tc.source)
@@ -431,7 +431,7 @@ func TestVolumeAttachmentLookup(t *testing.T) {
 	inst := f.launch(t)
 	vol := f.volume(t, 50)
 
-	att, err := f.compute.AttachVolumeToInstance(f.ctx, ocicompute.VolumeAttachment{
+	att, err := f.compute.AttachVolumeToInstance(f.ctx, driver.OCIVolumeAttachment{
 		InstanceID: inst.ID, VolumeID: vol, Device: "/dev/oracleoci/oraclevdb",
 	})
 	require.NoError(t, err)
@@ -453,7 +453,7 @@ func TestVolumeGroupGetAndUpdate(t *testing.T) {
 	second := f.volume(t, 100)
 	boot := f.bootVolumeOf(t, f.launch(t).ID)
 
-	group, err := f.compute.CreateVolumeGroup(f.ctx, ocicompute.VolumeGroup{
+	group, err := f.compute.CreateVolumeGroup(f.ctx, driver.OCIVolumeGroup{
 		DisplayName: "cg", VolumeIDs: []string{first, boot},
 	})
 	require.NoError(t, err)
@@ -463,7 +463,7 @@ func TestVolumeGroupGetAndUpdate(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{first, boot}, got.VolumeIDs)
 
-	updated, err := f.compute.UpdateVolumeGroup(f.ctx, group.ID, ocicompute.Update{
+	updated, err := f.compute.UpdateVolumeGroup(f.ctx, group.ID, driver.OCIUpdate{
 		DisplayName: ptr("cg2"), Tags: map[string]string{"app": "db"},
 	}, []string{first, second})
 	require.NoError(t, err)
@@ -472,14 +472,14 @@ func TestVolumeGroupGetAndUpdate(t *testing.T) {
 	assert.Equal(t, []string{first, second}, updated.VolumeIDs)
 	assert.Equal(t, map[string]string{"app": "db"}, updated.Tags)
 
-	renamed, err := f.compute.UpdateVolumeGroup(f.ctx, group.ID, ocicompute.Update{DisplayName: ptr("cg3")}, nil)
+	renamed, err := f.compute.UpdateVolumeGroup(f.ctx, group.ID, driver.OCIUpdate{DisplayName: ptr("cg3")}, nil)
 	require.NoError(t, err)
 	assert.Equal(t, []string{first, second}, renamed.VolumeIDs, "nil membership leaves it alone")
 
-	_, err = f.compute.UpdateVolumeGroup(f.ctx, group.ID, ocicompute.Update{}, []string{"ocid1.volume.oc1.iad.x"})
+	_, err = f.compute.UpdateVolumeGroup(f.ctx, group.ID, driver.OCIUpdate{}, []string{"ocid1.volume.oc1.iad.x"})
 	assert.Equal(t, cerrors.NotFound, cerrors.GetCode(err))
 
-	cloned, err := f.compute.CreateVolumeGroup(f.ctx, ocicompute.VolumeGroup{
+	cloned, err := f.compute.CreateVolumeGroup(f.ctx, driver.OCIVolumeGroup{
 		SourceType: "volumeGroup", SourceID: group.ID,
 	})
 	require.NoError(t, err)
@@ -487,13 +487,13 @@ func TestVolumeGroupGetAndUpdate(t *testing.T) {
 
 	const missing = "ocid1.volumegroup.oc1.iad.missing"
 
-	_, err = f.compute.CreateVolumeGroup(f.ctx, ocicompute.VolumeGroup{SourceType: "volumeGroup", SourceID: missing})
+	_, err = f.compute.CreateVolumeGroup(f.ctx, driver.OCIVolumeGroup{SourceType: "volumeGroup", SourceID: missing})
 	assert.Equal(t, cerrors.NotFound, cerrors.GetCode(err))
 
 	_, err = f.compute.GetVolumeGroup(f.ctx, missing)
 	assert.Equal(t, cerrors.NotFound, cerrors.GetCode(err))
 
-	_, err = f.compute.UpdateVolumeGroup(f.ctx, missing, ocicompute.Update{}, nil)
+	_, err = f.compute.UpdateVolumeGroup(f.ctx, missing, driver.OCIUpdate{}, nil)
 	assert.Equal(t, cerrors.NotFound, cerrors.GetCode(err))
 
 	assert.Equal(t, cerrors.NotFound, cerrors.GetCode(f.compute.DeleteVolumeGroup(f.ctx, missing)))
@@ -510,14 +510,14 @@ func TestVolumeBackupUpdate(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, ocicompute.BackupIncremental, backupType, "the type defaults to INCREMENTAL")
 
-	updated, err := f.compute.UpdateVolumeBackup(f.ctx, backup.ID, ocicompute.Update{
+	updated, err := f.compute.UpdateVolumeBackup(f.ctx, backup.ID, driver.OCIUpdate{
 		DisplayName: ptr("weekly"), Tags: map[string]string{"b": "2"},
 	})
 	require.NoError(t, err)
 	assert.Equal(t, "weekly", updated.Description)
 	assert.Equal(t, map[string]string{"b": "2"}, updated.Tags, "an update replaces the tags")
 
-	_, err = f.compute.UpdateVolumeBackup(f.ctx, "ocid1.volumebackup.oc1.iad.x", ocicompute.Update{})
+	_, err = f.compute.UpdateVolumeBackup(f.ctx, "ocid1.volumebackup.oc1.iad.x", driver.OCIUpdate{})
 	assert.Equal(t, cerrors.NotFound, cerrors.GetCode(err))
 
 	_, _, ok = f.compute.VolumeBackupDetails("ocid1.volumebackup.oc1.iad.x")
@@ -533,17 +533,17 @@ func TestImageUpdate(t *testing.T) {
 	custom, err := f.compute.CreateImage(f.ctx, driver.ImageConfig{InstanceID: f.launch(t).ID, Name: "golden"})
 	require.NoError(t, err)
 
-	updated, err := f.compute.UpdateImage(f.ctx, custom.ID, ocicompute.Update{
+	updated, err := f.compute.UpdateImage(f.ctx, custom.ID, driver.OCIUpdate{
 		DisplayName: ptr("golden-v2"), Tags: map[string]string{"tier": "web"},
 	})
 	require.NoError(t, err)
 	assert.Equal(t, "golden-v2", updated.DisplayName)
 	assert.Equal(t, "web", updated.Tags["tier"])
 
-	_, err = f.compute.UpdateImage(f.ctx, f.image, ocicompute.Update{DisplayName: ptr("mine")})
+	_, err = f.compute.UpdateImage(f.ctx, f.image, driver.OCIUpdate{DisplayName: ptr("mine")})
 	assert.Equal(t, cerrors.FailedPrecondition, cerrors.GetCode(err))
 
-	_, err = f.compute.UpdateImage(f.ctx, "ocid1.image.oc1.iad.x", ocicompute.Update{})
+	_, err = f.compute.UpdateImage(f.ctx, "ocid1.image.oc1.iad.x", driver.OCIUpdate{})
 	assert.Equal(t, cerrors.NotFound, cerrors.GetCode(err))
 
 	_, err = f.compute.GetImage(f.ctx, "ocid1.image.oc1.iad.x")
@@ -560,7 +560,7 @@ func TestInstanceDetailsAndModify(t *testing.T) {
 	assert.Contains(t, launched, held.BootVolumeID)
 	assert.Empty(t, f.compute.LaunchedResourceIDs(missingInstance))
 
-	require.NoError(t, f.compute.SetInstanceDetails(inst.ID, ocicompute.InstanceDetails{
+	require.NoError(t, f.compute.SetInstanceDetails(inst.ID, driver.OCIInstanceDetails{
 		DisplayName: "renamed", AvailabilityDomain: "cloudemu:US-ASHBURN-1-AD-3",
 	}))
 
@@ -575,7 +575,7 @@ func TestInstanceDetailsAndModify(t *testing.T) {
 	assert.Equal(t, []string{"cloudemu:US-ASHBURN-1-AD-3"}, got[0].Zones)
 
 	assert.Equal(t, cerrors.NotFound,
-		cerrors.GetCode(f.compute.SetInstanceDetails(missingInstance, ocicompute.InstanceDetails{})))
+		cerrors.GetCode(f.compute.SetInstanceDetails(missingInstance, driver.OCIInstanceDetails{})))
 
 	const other = "VM.Standard.E5.Flex"
 
@@ -615,7 +615,7 @@ func TestLaunchFromABootVolume(t *testing.T) {
 	d, ok := f.compute.InstanceDetails(out[0].ID)
 	require.True(t, ok)
 	assert.Equal(t, boot, d.BootVolumeID, "the named boot volume is attached, not a new one")
-	assert.Equal(t, ocicompute.SourceDetails{SourceType: "bootVolume", ID: boot}, d.SourceDetails)
+	assert.Equal(t, driver.OCISourceDetails{SourceType: "bootVolume", ID: boot}, d.SourceDetails)
 	assert.Equal(t, out[0].ID, func() string {
 		atts, err := f.compute.ListBootVolumeAttachments(f.ctx, f.compartment, "", boot)
 		require.NoError(t, err)
@@ -659,10 +659,10 @@ func TestSetTagsReachesEveryResource(t *testing.T) {
 	backup, err := f.compute.CreateVolumeBackup(f.ctx, vol, "", "", false, nil)
 	require.NoError(t, err)
 
-	group, err := f.compute.CreateVolumeGroup(f.ctx, ocicompute.VolumeGroup{VolumeIDs: []string{vol}})
+	group, err := f.compute.CreateVolumeGroup(f.ctx, driver.OCIVolumeGroup{VolumeIDs: []string{vol}})
 	require.NoError(t, err)
 
-	cfg, err := f.compute.CreateInstanceConfiguration(f.ctx, "tpl", ocicompute.LaunchSpec{
+	cfg, err := f.compute.CreateInstanceConfiguration(f.ctx, "tpl", driver.OCILaunchSpec{
 		Shape: shape, ImageID: f.image, SubnetID: f.subnet,
 	}, nil)
 	require.NoError(t, err)
@@ -747,12 +747,12 @@ func TestLaunchTemplatesAreInstanceConfigurations(t *testing.T) {
 func TestInstanceConfigurationUpdateAndOverrides(t *testing.T) {
 	f := newFixture(t)
 
-	cfg, err := f.compute.CreateInstanceConfiguration(f.ctx, "tpl", ocicompute.LaunchSpec{
+	cfg, err := f.compute.CreateInstanceConfiguration(f.ctx, "tpl", driver.OCILaunchSpec{
 		Shape: shape, ImageID: f.image, SubnetID: f.subnet, Tags: map[string]string{"base": "1"},
 	}, nil)
 	require.NoError(t, err)
 
-	updated, err := f.compute.UpdateInstanceConfiguration(f.ctx, cfg.ID, ocicompute.Update{
+	updated, err := f.compute.UpdateInstanceConfiguration(f.ctx, cfg.ID, driver.OCIUpdate{
 		DisplayName: ptr("tpl2"), Tags: map[string]string{"v": "2"},
 	})
 	require.NoError(t, err)
@@ -770,20 +770,20 @@ func TestInstanceConfigurationUpdateAndOverrides(t *testing.T) {
 
 	const ad = "cloudemu:US-ASHBURN-1-AD-2"
 
-	inst, err := f.compute.LaunchFromInstanceConfiguration(f.ctx, cfg.ID, &ocicompute.LaunchSpec{
+	inst, err := f.compute.LaunchFromInstanceConfiguration(f.ctx, cfg.ID, &driver.OCILaunchSpec{
 		AvailabilityDomain: ad,
 		DisplayName:        "override",
-		ShapeConfig:        &ocicompute.ShapeConfig{OCPUs: 2},
+		ShapeConfig:        &driver.OCIShapeConfig{OCPUs: 2},
 		Metadata:           map[string]string{"user_data": "aGk="},
 		Tags:               map[string]string{"extra": "y"},
 	})
 	require.NoError(t, err)
 	assert.Equal(t, []string{ad}, inst.Zones)
-	assert.Equal(t, "override", inst.Tags[ocicompute.TagDisplayName])
+	assert.Equal(t, "override", inst.Tags[driver.OCITagDisplayName])
 	assert.Equal(t, "1", inst.Tags["base"])
 	assert.Equal(t, "y", inst.Tags["extra"])
 
-	_, err = f.compute.CreateInstanceConfiguration(f.ctx, "", ocicompute.LaunchSpec{}, nil)
+	_, err = f.compute.CreateInstanceConfiguration(f.ctx, "", driver.OCILaunchSpec{}, nil)
 	assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err))
 
 	const missing = "ocid1.instanceconfiguration.oc1.iad.missing"
@@ -791,7 +791,7 @@ func TestInstanceConfigurationUpdateAndOverrides(t *testing.T) {
 	_, err = f.compute.GetInstanceConfiguration(f.ctx, missing)
 	assert.Equal(t, cerrors.NotFound, cerrors.GetCode(err))
 
-	_, err = f.compute.UpdateInstanceConfiguration(f.ctx, missing, ocicompute.Update{})
+	_, err = f.compute.UpdateInstanceConfiguration(f.ctx, missing, driver.OCIUpdate{})
 	assert.Equal(t, cerrors.NotFound, cerrors.GetCode(err))
 
 	assert.Equal(t, cerrors.NotFound, cerrors.GetCode(f.compute.DeleteInstanceConfiguration(f.ctx, missing)))
@@ -887,7 +887,7 @@ func TestAutoScalingGroupsArePools(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, pools, 1)
 
-	_, err = f.compute.InstancePoolAction(f.ctx, pools[0].ID, ocicompute.PoolActionStop)
+	_, err = f.compute.InstancePoolAction(f.ctx, pools[0].ID, driver.OCIPoolActionStop)
 	require.NoError(t, err)
 
 	stopped, err := f.compute.GetAutoScalingGroup(f.ctx, "asg")
@@ -906,7 +906,7 @@ func TestAutoScalingGroupsArePools(t *testing.T) {
 func TestInstancePoolPlacementAndErrors(t *testing.T) {
 	f := newFixture(t)
 
-	cfg, err := f.compute.CreateInstanceConfiguration(f.ctx, "tpl", ocicompute.LaunchSpec{
+	cfg, err := f.compute.CreateInstanceConfiguration(f.ctx, "tpl", driver.OCILaunchSpec{
 		Shape: shape, ImageID: f.image, SubnetID: f.subnet,
 	}, nil)
 	require.NoError(t, err)
@@ -914,7 +914,7 @@ func TestInstancePoolPlacementAndErrors(t *testing.T) {
 	const ad = "cloudemu:US-ASHBURN-1-AD-2"
 
 	pool, err := f.compute.CreateInstancePool(f.ctx, "", cfg.ID, 1,
-		[]ocicompute.PoolPlacement{{AvailabilityDomain: ad, PrimarySubnetID: f.subnet}}, map[string]string{"a": "1"})
+		[]driver.OCIPoolPlacement{{AvailabilityDomain: ad, PrimarySubnetID: f.subnet}}, map[string]string{"a": "1"})
 	require.NoError(t, err)
 	assert.Equal(t, cfg.ID, pool.DisplayName, "an unnamed pool takes its configuration's OCID")
 	assert.Equal(t, cfg.ID, pool.InstanceConfigurationID)
@@ -924,7 +924,7 @@ func TestInstancePoolPlacementAndErrors(t *testing.T) {
 	require.Len(t, members, 1)
 	assert.Equal(t, ad, members[0].AvailabilityDomain, "members land in the pool's placement")
 
-	updated, err := f.compute.UpdateInstancePool(f.ctx, pool.ID, ocicompute.Update{
+	updated, err := f.compute.UpdateInstancePool(f.ctx, pool.ID, driver.OCIUpdate{
 		DisplayName: ptr("web"), Tags: map[string]string{"b": "2"},
 	}, -1)
 	require.NoError(t, err)
@@ -932,10 +932,10 @@ func TestInstancePoolPlacementAndErrors(t *testing.T) {
 	assert.Equal(t, 1, updated.Size, "a negative size leaves it alone")
 	assert.Equal(t, map[string]string{"b": "2"}, updated.Tags, "an update replaces the tags")
 
-	_, err = f.compute.UpdateInstancePool(f.ctx, pool.ID, ocicompute.Update{}, 1001)
+	_, err = f.compute.UpdateInstancePool(f.ctx, pool.ID, driver.OCIUpdate{}, 1001)
 	assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err))
 
-	for _, action := range []string{ocicompute.PoolActionStart, ocicompute.PoolActionReset} {
+	for _, action := range []string{driver.OCIPoolActionStart, driver.OCIPoolActionReset} {
 		got, err := f.compute.InstancePoolAction(f.ctx, pool.ID, action)
 		require.NoError(t, err)
 		assert.Equal(t, "RUNNING", got.LifecycleState, action)
@@ -955,10 +955,10 @@ func TestInstancePoolPlacementAndErrors(t *testing.T) {
 	_, err = f.compute.GetInstancePool(f.ctx, missing)
 	assert.Equal(t, cerrors.NotFound, cerrors.GetCode(err))
 
-	_, err = f.compute.UpdateInstancePool(f.ctx, missing, ocicompute.Update{}, -1)
+	_, err = f.compute.UpdateInstancePool(f.ctx, missing, driver.OCIUpdate{}, -1)
 	assert.Equal(t, cerrors.NotFound, cerrors.GetCode(err))
 
-	_, err = f.compute.InstancePoolAction(f.ctx, missing, ocicompute.PoolActionStart)
+	_, err = f.compute.InstancePoolAction(f.ctx, missing, driver.OCIPoolActionStart)
 	assert.Equal(t, cerrors.NotFound, cerrors.GetCode(err))
 
 	_, err = f.compute.ListInstancePoolInstances(f.ctx, missing)

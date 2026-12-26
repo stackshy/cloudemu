@@ -10,6 +10,7 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/database/driver"
 )
 
 // Write options UpdateRow accepts.
@@ -20,7 +21,7 @@ const (
 
 // GetOCIRow returns one row by primary key. The key arrives as the wire's
 // column:value strings and is coerced to the column types the schema declares.
-func (m *Mock) GetOCIRow(_ context.Context, compartmentID, nameOrID string, key map[string]string) (*Row, error) {
+func (m *Mock) GetOCIRow(_ context.Context, compartmentID, nameOrID string, key map[string]string) (*driver.OCIRow, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -46,8 +47,8 @@ func (m *Mock) GetOCIRow(_ context.Context, compartmentID, nameOrID string, key 
 // the row's absence or presence, as OCI's IF_ABSENT and IF_PRESENT do; a write
 // the option refuses returns a result with no version rather than an error.
 func (m *Mock) PutOCIRow(
-	_ context.Context, compartmentID, nameOrID string, value map[string]any, opts WriteOptions,
-) (*PutRowResult, error) {
+	_ context.Context, compartmentID, nameOrID string, value map[string]any, opts driver.OCIWriteOptions,
+) (*driver.OCIPutRowResult, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -68,17 +69,17 @@ func (m *Mock) PutOCIRow(
 	case "":
 	case OptionIfAbsent:
 		if present {
-			return &PutRowResult{Existing: toRow(existing)}, nil
+			return &driver.OCIPutRowResult{Existing: toRow(existing)}, nil
 		}
 	case OptionIfPresent:
 		if !present {
-			return &PutRowResult{}, nil
+			return &driver.OCIPutRowResult{}, nil
 		}
 	default:
 		return nil, cerrors.Newf(cerrors.InvalidArgument, "option %q is not IF_ABSENT or IF_PRESENT", opts.Option)
 	}
 
-	return &PutRowResult{Version: toRow(m.putRow(t, row, opts.TTLDays)).Version}, nil
+	return &driver.OCIPutRowResult{Version: toRow(m.putRow(t, row, opts.TTLDays)).Version}, nil
 }
 
 // DeleteOCIRow removes one row, reporting whether it was there. OCI's
@@ -111,8 +112,8 @@ func (m *Mock) DeleteOCIRow(_ context.Context, compartmentID, nameOrID string, k
 
 // toRow projects a stored row onto the OCI shape, moving the internal expiry
 // out of the value and into the metadata OCI reports it as.
-func toRow(item map[string]any) *Row {
-	row := &Row{Value: visible(item)}
+func toRow(item map[string]any) *driver.OCIRow {
+	row := &driver.OCIRow{Value: visible(item)}
 	row.Version, _ = item[rowVersionColumn].(string)
 
 	if exp, ok := toUnix(item[ttlExpiryColumn]); ok && exp > 0 {
@@ -156,7 +157,7 @@ func coerceKey(t *tableData, key map[string]string) (map[string]any, error) {
 }
 
 // prepareRow checks a write's options and coerces its value.
-func prepareRow(t *tableData, value map[string]any, opts *WriteOptions) (map[string]any, error) {
+func prepareRow(t *tableData, value map[string]any, opts *driver.OCIWriteOptions) (map[string]any, error) {
 	if opts.TTLDays != nil && *opts.TTLDays < 0 {
 		return nil, cerrors.Newf(cerrors.InvalidArgument, "ttl %d is negative", *opts.TTLDays)
 	}
@@ -203,7 +204,7 @@ func coerceValue(t *tableData, value map[string]any, exactMatch bool) (map[strin
 
 // setField fits one value to its column and stores it under the declared
 // spelling, refusing a column given twice or a null primary key value.
-func setField(t *tableData, col *Column, v any, out map[string]any) error {
+func setField(t *tableData, col *driver.OCIColumn, v any, out map[string]any) error {
 	if _, dup := out[col.Name]; dup {
 		return cerrors.Newf(cerrors.InvalidArgument, "column %q is given twice", col.Name)
 	}
@@ -224,7 +225,7 @@ func setField(t *tableData, col *Column, v any, out map[string]any) error {
 
 // applyMissingColumn fills a column the caller left out, or reports why it
 // cannot be left out. exactMatch refuses any missing column.
-func applyMissingColumn(t *tableData, col *Column, out map[string]any, exactMatch bool) error {
+func applyMissingColumn(t *tableData, col *driver.OCIColumn, out map[string]any, exactMatch bool) error {
 	if isKeyColumn(t, col.Name) {
 		return cerrors.Newf(cerrors.InvalidArgument, "primary key column %q is missing from the row", col.Name)
 	}
@@ -253,7 +254,7 @@ func applyMissingColumn(t *tableData, col *Column, out map[string]any, exactMatc
 
 // parseTyped reads a column value from its string form, which is how key
 // values and DDL defaults arrive.
-func parseTyped(col *Column, raw string) (any, error) {
+func parseTyped(col *driver.OCIColumn, raw string) (any, error) {
 	switch col.Type {
 	case typeInteger, typeLong:
 		n, err := strconv.ParseInt(raw, 10, 64)
@@ -285,7 +286,7 @@ func parseTyped(col *Column, raw string) (any, error) {
 // arrives as a json.Number when the body was decoded with UseNumber, which
 // keeps a LONG above 2^53 exact, or as a float64 otherwise; an integer column
 // refuses a fractional one.
-func convertTyped(col *Column, v any) (any, error) {
+func convertTyped(col *driver.OCIColumn, v any) (any, error) {
 	if v == nil {
 		if !col.IsNullable {
 			return nil, cerrors.Newf(cerrors.InvalidArgument, "column %q is NOT NULL", col.Name)
@@ -319,7 +320,7 @@ func convertTyped(col *Column, v any) (any, error) {
 	return denumber(v), nil
 }
 
-func toInteger(col *Column, v any) (any, error) {
+func toInteger(col *driver.OCIColumn, v any) (any, error) {
 	switch n := v.(type) {
 	case json.Number:
 		i, err := strconv.ParseInt(n.String(), 10, 64)
@@ -348,7 +349,7 @@ func toInteger(col *Column, v any) (any, error) {
 }
 
 // floatToInteger accepts an integral float inside the int64 range.
-func floatToInteger(col *Column, f float64) (any, error) {
+func floatToInteger(col *driver.OCIColumn, f float64) (any, error) {
 	if f != math.Trunc(f) || f < math.MinInt64 || f >= math.MaxInt64 {
 		return nil, typeError(col, f)
 	}
@@ -357,7 +358,7 @@ func floatToInteger(col *Column, f float64) (any, error) {
 }
 
 // checkIntRange refuses an INTEGER value outside the int32 range.
-func checkIntRange(col *Column, n int64) (any, error) {
+func checkIntRange(col *driver.OCIColumn, n int64) (any, error) {
 	if col.Type == typeInteger && (n < math.MinInt32 || n > math.MaxInt32) {
 		return nil, typeError(col, n)
 	}
@@ -365,7 +366,7 @@ func checkIntRange(col *Column, n int64) (any, error) {
 	return n, nil
 }
 
-func toFloat(col *Column, v any) (any, error) {
+func toFloat(col *driver.OCIColumn, v any) (any, error) {
 	switch n := v.(type) {
 	case json.Number:
 		f, err := strconv.ParseFloat(n.String(), 64)
@@ -381,6 +382,6 @@ func toFloat(col *Column, v any) (any, error) {
 	return nil, typeError(col, v)
 }
 
-func typeError(col *Column, v any) error {
+func typeError(col *driver.OCIColumn, v any) error {
 	return cerrors.Newf(cerrors.InvalidArgument, "value %v does not fit column %q of type %s", v, col.Name, col.Type)
 }

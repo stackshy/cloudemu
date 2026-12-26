@@ -280,11 +280,11 @@ func columnValue(t *tableData, column string, v any) any {
 }
 
 // tableView is a table in primary key order.
-func tableView(s *Schema) itemindex.View { return itemindex.View{Fields: s.PrimaryKey} }
+func tableView(s *driver.OCISchema) itemindex.View { return itemindex.View{Fields: s.PrimaryKey} }
 
 // indexView is a secondary index in the order of its columns, then of the
 // primary key.
-func indexView(t *tableData, idx *Index) itemindex.View {
+func indexView(t *tableData, idx *driver.OCIIndex) itemindex.View {
 	v := itemindex.View{Name: idx.Name, Sparse: true}
 	for _, k := range idx.Keys {
 		v.Fields = append(v.Fields, k.ColumnName)

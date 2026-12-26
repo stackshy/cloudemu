@@ -6,7 +6,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/providers/openshift/ocm"
+	ocmdriver "github.com/stackshy/cloudemu/v2/services/ocm/driver"
 )
 
 // The OCM list call takes a `search` expression in a small SQL-like language.
@@ -30,12 +30,12 @@ import (
 var errSearchSyntax = errors.New("ocm: unsupported search expression")
 
 // searchFilter reports whether a cluster matches a parsed search.
-type searchFilter func(c *ocm.Cluster) bool
+type searchFilter func(c *ocmdriver.Cluster) bool
 
 // parseSearch compiles a search expression. An empty expression matches all.
 func parseSearch(expr string) (searchFilter, error) {
 	if strings.TrimSpace(expr) == "" {
-		return func(*ocm.Cluster) bool { return true }, nil
+		return func(*ocmdriver.Cluster) bool { return true }, nil
 	}
 
 	toks, err := tokenizeSearch(expr)
@@ -183,7 +183,7 @@ func (p *searchParser) parseOr() (searchFilter, error) {
 		}
 
 		l, r := left, right
-		left = func(c *ocm.Cluster) bool { return l(c) || r(c) }
+		left = func(c *ocmdriver.Cluster) bool { return l(c) || r(c) }
 	}
 
 	return left, nil
@@ -204,7 +204,7 @@ func (p *searchParser) parseAnd() (searchFilter, error) {
 		}
 
 		l, r := left, right
-		left = func(c *ocm.Cluster) bool { return l(c) && r(c) }
+		left = func(c *ocmdriver.Cluster) bool { return l(c) && r(c) }
 	}
 
 	return left, nil
@@ -256,12 +256,12 @@ func (p *searchParser) parseComparison() (searchFilter, error) {
 	if op.kind == 'o' {
 		want, negate := val.text, op.text == "!="
 
-		return func(c *ocm.Cluster) bool { return (get(c) == want) != negate }, nil
+		return func(c *ocmdriver.Cluster) bool { return (get(c) == want) != negate }, nil
 	}
 
 	like := likeRegexp(val.text, strings.EqualFold(op.text, "ilike"))
 
-	return func(c *ocm.Cluster) bool { return like.MatchString(get(c)) }, nil
+	return func(c *ocmdriver.Cluster) bool { return like.MatchString(get(c)) }, nil
 }
 
 // isSearchOperator reports whether t is =, != or the LIKE / ILIKE keyword.
@@ -299,10 +299,10 @@ func likeRegexp(pattern string, ignoreCase bool) *regexp.Regexp {
 // searchField returns the cluster value a search field compares. external_id is
 // empty because the emulator mints no external ids, so it never matches a
 // non-empty key.
-func searchField(name string) (func(*ocm.Cluster) string, bool) {
+func searchField(name string) (func(*ocmdriver.Cluster) string, bool) {
 	// Property keys are case-sensitive, like the map they index.
 	if key, ok := strings.CutPrefix(name, "properties."); ok && key != "" {
-		return func(c *ocm.Cluster) string { return c.Properties[key] }, true
+		return func(c *ocmdriver.Cluster) string { return c.Properties[key] }, true
 	}
 
 	get, ok := searchFields[strings.ToLower(name)]
@@ -314,15 +314,15 @@ func searchField(name string) (func(*ocm.Cluster) string, bool) {
 // compares.
 //
 //nolint:gochecknoglobals // fixed lookup table.
-var searchFields = map[string]func(*ocm.Cluster) string{
-	"id":                       func(c *ocm.Cluster) string { return c.ID },
-	"name":                     func(c *ocm.Cluster) string { return c.Name },
-	"external_id":              func(*ocm.Cluster) string { return "" },
-	"state":                    func(c *ocm.Cluster) string { return c.State },
-	"product.id":               func(c *ocm.Cluster) string { return c.Product },
-	"cloud_provider.id":        func(c *ocm.Cluster) string { return c.CloudProvider },
-	"region.id":                func(c *ocm.Cluster) string { return c.Region },
-	"version.id":               func(c *ocm.Cluster) string { return "openshift-v" + c.Version },
-	"aws.sts.role_arn":         func(c *ocm.Cluster) string { return c.STSRoleARN },
-	"aws.sts.support_role_arn": func(c *ocm.Cluster) string { return c.STSSupportRoleARN },
+var searchFields = map[string]func(*ocmdriver.Cluster) string{
+	"id":                       func(c *ocmdriver.Cluster) string { return c.ID },
+	"name":                     func(c *ocmdriver.Cluster) string { return c.Name },
+	"external_id":              func(*ocmdriver.Cluster) string { return "" },
+	"state":                    func(c *ocmdriver.Cluster) string { return c.State },
+	"product.id":               func(c *ocmdriver.Cluster) string { return c.Product },
+	"cloud_provider.id":        func(c *ocmdriver.Cluster) string { return c.CloudProvider },
+	"region.id":                func(c *ocmdriver.Cluster) string { return c.Region },
+	"version.id":               func(c *ocmdriver.Cluster) string { return "openshift-v" + c.Version },
+	"aws.sts.role_arn":         func(c *ocmdriver.Cluster) string { return c.STSRoleARN },
+	"aws.sts.support_role_arn": func(c *ocmdriver.Cluster) string { return c.STSSupportRoleARN },
 }

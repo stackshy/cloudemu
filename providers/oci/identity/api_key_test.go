@@ -37,7 +37,7 @@ func testPublicKey(t *testing.T, bits int) (der []byte, pemText string) {
 func newTestUser(t *testing.T, m *Mock) string {
 	t.Helper()
 
-	u, err := m.CreateOCIUser(t.Context(), PrincipalSpec{CompartmentID: config.DefaultTenancyOCID, Name: "signer", Description: "d"})
+	u, err := m.CreateOCIUser(t.Context(), driver.OCIPrincipalSpec{CompartmentID: config.DefaultTenancyOCID, Name: "signer", Description: "d"})
 	require.NoError(t, err)
 
 	return u.ID

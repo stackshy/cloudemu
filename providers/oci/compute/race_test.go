@@ -7,7 +7,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	ocicompute "github.com/stackshy/cloudemu/v2/providers/oci/compute"
 	driver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
@@ -77,7 +76,7 @@ func TestConcurrentOperationsDoNotDeadlock(t *testing.T) {
 func TestConcurrentPoolScalingDoesNotDeadlock(t *testing.T) {
 	f := newFixture(t)
 
-	cfg, err := f.compute.CreateInstanceConfiguration(f.ctx, "pool-tpl", ocicompute.LaunchSpec{
+	cfg, err := f.compute.CreateInstanceConfiguration(f.ctx, "pool-tpl", driver.OCILaunchSpec{
 		Shape: shape, ImageID: f.image, SubnetID: f.subnet,
 	}, nil)
 	require.NoError(t, err)
@@ -93,7 +92,7 @@ func TestConcurrentPoolScalingDoesNotDeadlock(t *testing.T) {
 		go func() {
 			defer wg.Done()
 
-			_, err := f.compute.UpdateInstancePool(f.ctx, pool.ID, ocicompute.Update{}, size)
+			_, err := f.compute.UpdateInstancePool(f.ctx, pool.ID, driver.OCIUpdate{}, size)
 			assert.NoError(t, err)
 		}()
 

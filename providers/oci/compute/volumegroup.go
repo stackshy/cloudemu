@@ -4,13 +4,14 @@ import (
 	"context"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
 // CreateVolumeGroup creates a consistency group over existing block and boot
 // volumes, or clones one from another group.
 //
 //nolint:gocritic // hugeParam: VolumeGroup is the value type being stored.
-func (m *Mock) CreateVolumeGroup(_ context.Context, spec VolumeGroup) (*VolumeGroup, error) {
+func (m *Mock) CreateVolumeGroup(_ context.Context, spec driver.OCIVolumeGroup) (*driver.OCIVolumeGroup, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -52,7 +53,7 @@ func (m *Mock) CreateVolumeGroup(_ context.Context, spec VolumeGroup) (*VolumeGr
 // volumes and total size. The caller holds m.mu.
 //
 //nolint:gocritic // hugeParam: mirrors CreateVolumeGroup.
-func (m *Mock) resolveGroupMembers(spec VolumeGroup) ([]string, int, error) {
+func (m *Mock) resolveGroupMembers(spec driver.OCIVolumeGroup) ([]string, int, error) {
 	members := spec.VolumeIDs
 
 	switch spec.SourceType {
@@ -95,7 +96,7 @@ func (m *Mock) resolveGroupMembers(spec VolumeGroup) ([]string, int, error) {
 }
 
 // GetVolumeGroup returns one volume group.
-func (m *Mock) GetVolumeGroup(_ context.Context, id string) (*VolumeGroup, error) {
+func (m *Mock) GetVolumeGroup(_ context.Context, id string) (*driver.OCIVolumeGroup, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -111,11 +112,11 @@ func (m *Mock) GetVolumeGroup(_ context.Context, id string) (*VolumeGroup, error
 }
 
 // ListVolumeGroups returns the volume groups in a compartment.
-func (m *Mock) ListVolumeGroups(_ context.Context, compartmentID string) ([]VolumeGroup, error) {
+func (m *Mock) ListVolumeGroups(_ context.Context, compartmentID string) ([]driver.OCIVolumeGroup, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	out := make([]VolumeGroup, 0)
+	out := make([]driver.OCIVolumeGroup, 0)
 
 	for _, g := range m.volGroups.SortedValues() {
 		if s, _ := m.scopes.Get(g.ID); s.Compartment != compartmentID {
@@ -131,7 +132,7 @@ func (m *Mock) ListVolumeGroups(_ context.Context, compartmentID string) ([]Volu
 }
 
 // UpdateVolumeGroup changes a volume group's display name, membership and tags.
-func (m *Mock) UpdateVolumeGroup(_ context.Context, id string, upd Update, volumeIDs []string) (*VolumeGroup, error) {
+func (m *Mock) UpdateVolumeGroup(_ context.Context, id string, upd driver.OCIUpdate, volumeIDs []string) (*driver.OCIVolumeGroup, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -142,7 +143,7 @@ func (m *Mock) UpdateVolumeGroup(_ context.Context, id string, upd Update, volum
 	size := 0
 
 	if volumeIDs != nil {
-		members, total, err := m.resolveGroupMembers(VolumeGroup{VolumeIDs: volumeIDs})
+		members, total, err := m.resolveGroupMembers(driver.OCIVolumeGroup{VolumeIDs: volumeIDs})
 		if err != nil {
 			return nil, err
 		}
@@ -150,7 +151,7 @@ func (m *Mock) UpdateVolumeGroup(_ context.Context, id string, upd Update, volum
 		volumeIDs, size = members, total
 	}
 
-	m.volGroups.Update(id, func(g *VolumeGroup) *VolumeGroup {
+	m.volGroups.Update(id, func(g *driver.OCIVolumeGroup) *driver.OCIVolumeGroup {
 		if upd.DisplayName != nil {
 			g.DisplayName = *upd.DisplayName
 		}

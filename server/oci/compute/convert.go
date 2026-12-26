@@ -3,7 +3,6 @@ package compute
 import (
 	"strings"
 
-	ocicompute "github.com/stackshy/cloudemu/v2/providers/oci/compute"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
@@ -14,7 +13,7 @@ const internalTagPrefix = "cloudemu:"
 
 // tagDisplayName is the display name of a resource whose portable projection
 // has no name field.
-const tagDisplayName = ocicompute.TagDisplayName
+const tagDisplayName = computedriver.OCITagDisplayName
 
 // sourceBootVolume is the source type of a launch from an existing boot volume.
 const sourceBootVolume = "bootVolume"
@@ -129,12 +128,12 @@ func tagOr(tags map[string]string, key, fallback string) string {
 }
 
 // toShapeConfig converts OCI's shape config onto the provider's.
-func toShapeConfig(w *shapeConfigWire) *ocicompute.ShapeConfig {
+func toShapeConfig(w *shapeConfigWire) *computedriver.OCIShapeConfig {
 	if w == nil {
 		return nil
 	}
 
-	return &ocicompute.ShapeConfig{
+	return &computedriver.OCIShapeConfig{
 		OCPUs:                     w.Ocpus,
 		MemoryInGBs:               w.MemoryInGBs,
 		NetworkingBandwidthInGbps: w.NetworkingBandwidthInGbps,
@@ -142,7 +141,7 @@ func toShapeConfig(w *shapeConfigWire) *ocicompute.ShapeConfig {
 }
 
 // toShapeConfigWire is toShapeConfig's inverse.
-func toShapeConfigWire(c *ocicompute.ShapeConfig) *shapeConfigWire {
+func toShapeConfigWire(c *computedriver.OCIShapeConfig) *shapeConfigWire {
 	if c == nil {
 		return nil
 	}
@@ -155,12 +154,12 @@ func toShapeConfigWire(c *ocicompute.ShapeConfig) *shapeConfigWire {
 }
 
 // toAgentConfig converts OCI's agent config onto the provider's.
-func toAgentConfig(w *agentConfigWire) *ocicompute.AgentConfig {
+func toAgentConfig(w *agentConfigWire) *computedriver.OCIAgentConfig {
 	if w == nil {
 		return nil
 	}
 
-	return &ocicompute.AgentConfig{
+	return &computedriver.OCIAgentConfig{
 		IsMonitoringDisabled:  w.IsMonitoringDisabled,
 		IsManagementDisabled:  w.IsManagementDisabled,
 		AreAllPluginsDisabled: w.AreAllPluginsDisabled,
@@ -168,7 +167,7 @@ func toAgentConfig(w *agentConfigWire) *ocicompute.AgentConfig {
 }
 
 // toAgentConfigWire is toAgentConfig's inverse.
-func toAgentConfigWire(c *ocicompute.AgentConfig) *agentConfigWire {
+func toAgentConfigWire(c *computedriver.OCIAgentConfig) *agentConfigWire {
 	if c == nil {
 		return nil
 	}
@@ -182,9 +181,9 @@ func toAgentConfigWire(c *ocicompute.AgentConfig) *agentConfigWire {
 
 // toSourceDetails converts OCI's source block onto the provider's, defaulting
 // the id to whichever typed field carried it.
-func toSourceDetails(w *sourceDetailsWire) ocicompute.SourceDetails {
+func toSourceDetails(w *sourceDetailsWire) computedriver.OCISourceDetails {
 	if w == nil {
-		return ocicompute.SourceDetails{}
+		return computedriver.OCISourceDetails{}
 	}
 
 	id := w.ID
@@ -192,7 +191,7 @@ func toSourceDetails(w *sourceDetailsWire) ocicompute.SourceDetails {
 		id = firstNonEmpty(w.ImageID, w.BootVolumeID)
 	}
 
-	return ocicompute.SourceDetails{
+	return computedriver.OCISourceDetails{
 		SourceType:          firstNonEmpty(w.SourceType, w.Type),
 		ID:                  id,
 		BootVolumeSizeInGBs: w.BootVolumeSizeInGBs,
@@ -201,7 +200,7 @@ func toSourceDetails(w *sourceDetailsWire) ocicompute.SourceDetails {
 
 // toVolumeSourceWire renders a volume or boot volume source, which OCI
 // discriminates by type rather than sourceType.
-func toVolumeSourceWire(s ocicompute.SourceDetails) *sourceDetailsWire {
+func toVolumeSourceWire(s computedriver.OCISourceDetails) *sourceDetailsWire {
 	if s.SourceType == "" {
 		return nil
 	}
@@ -210,7 +209,7 @@ func toVolumeSourceWire(s ocicompute.SourceDetails) *sourceDetailsWire {
 }
 
 // toSourceDetailsWire is toSourceDetails' inverse.
-func toSourceDetailsWire(s ocicompute.SourceDetails) *sourceDetailsWire {
+func toSourceDetailsWire(s computedriver.OCISourceDetails) *sourceDetailsWire {
 	if s.SourceType == "" {
 		return nil
 	}
@@ -249,8 +248,8 @@ func firstNonEmpty(values ...string) string {
 // displayNameUpdate is the partial update an OCI update body carries: a
 // display name and freeform tags, both optional. Tags sent replace the set;
 // tags omitted leave it alone.
-func displayNameUpdate(displayName string, tags map[string]string) ocicompute.Update {
-	upd := ocicompute.Update{DisplayName: optString(displayName)}
+func displayNameUpdate(displayName string, tags map[string]string) computedriver.OCIUpdate {
+	upd := computedriver.OCIUpdate{DisplayName: optString(displayName)}
 	if tags != nil {
 		upd.Tags = freeformOf(tags)
 	}

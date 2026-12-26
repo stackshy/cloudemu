@@ -7,8 +7,8 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
-	"github.com/stackshy/cloudemu/v2/providers/oci/objectstorage"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
+	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
 var updateErrorsGolden = flag.Bool("update", false, "rewrite testdata/errors.golden from what today's error writers answer")
@@ -44,22 +44,22 @@ func TestErrorsGolden(t *testing.T) {
 
 	codes("writeDriverError", func(w http.ResponseWriter, r *http.Request, err error) { writeDriverError(w, r, err) })
 	reason("writeDriverError ServiceError{Code=BucketNotFound Err=NotFound}", func(w http.ResponseWriter, r *http.Request) {
-		writeDriverError(w, r, &objectstorage.ServiceError{Code: "BucketNotFound", Err: cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage)})
+		writeDriverError(w, r, &driver.OCIServiceError{Code: "BucketNotFound", Err: cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage)})
 	})
 	reason("writeDriverError ServiceError{Code=ObjectNotFound Err=NotFound}", func(w http.ResponseWriter, r *http.Request) {
-		writeDriverError(w, r, &objectstorage.ServiceError{Code: "ObjectNotFound", Err: cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage)})
+		writeDriverError(w, r, &driver.OCIServiceError{Code: "ObjectNotFound", Err: cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage)})
 	})
 	reason("writeDriverError ServiceError{Code=BucketAlreadyExists Err=AlreadyExists}", func(w http.ResponseWriter, r *http.Request) {
-		writeDriverError(w, r, &objectstorage.ServiceError{Code: "BucketAlreadyExists", Err: cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage)})
+		writeDriverError(w, r, &driver.OCIServiceError{Code: "BucketAlreadyExists", Err: cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage)})
 	})
 	reason("writeDriverError ServiceError{Code=BucketNotEmpty Err=FailedPrecondition}", func(w http.ResponseWriter, r *http.Request) {
-		writeDriverError(w, r, &objectstorage.ServiceError{Code: "BucketNotEmpty", Err: cerrors.New(cerrors.FailedPrecondition, servetest.ErrorGoldenMessage)})
+		writeDriverError(w, r, &driver.OCIServiceError{Code: "BucketNotEmpty", Err: cerrors.New(cerrors.FailedPrecondition, servetest.ErrorGoldenMessage)})
 	})
 	reason("writeDriverError ServiceError{Code=IfMatchFailed Err=FailedPrecondition}", func(w http.ResponseWriter, r *http.Request) {
-		writeDriverError(w, r, &objectstorage.ServiceError{Code: "IfMatchFailed", Err: cerrors.New(cerrors.FailedPrecondition, servetest.ErrorGoldenMessage)})
+		writeDriverError(w, r, &driver.OCIServiceError{Code: "IfMatchFailed", Err: cerrors.New(cerrors.FailedPrecondition, servetest.ErrorGoldenMessage)})
 	})
 	reason("writeDriverError ServiceError{Code=IfNoneMatchFailed Err=FailedPrecondition}", func(w http.ResponseWriter, r *http.Request) {
-		writeDriverError(w, r, &objectstorage.ServiceError{Code: "IfNoneMatchFailed", Err: cerrors.New(cerrors.FailedPrecondition, servetest.ErrorGoldenMessage)})
+		writeDriverError(w, r, &driver.OCIServiceError{Code: "IfNoneMatchFailed", Err: cerrors.New(cerrors.FailedPrecondition, servetest.ErrorGoldenMessage)})
 	})
 	pair("methodNotAllowed", func(w http.ResponseWriter, r *http.Request) { methodNotAllowed(w, r) })
 	pair("ocirest.WriteError 400 InvalidParameter", func(w http.ResponseWriter, r *http.Request) {

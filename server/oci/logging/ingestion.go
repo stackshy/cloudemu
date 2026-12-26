@@ -3,8 +3,8 @@ package logging
 import (
 	"net/http"
 
-	logprovider "github.com/stackshy/cloudemu/v2/providers/oci/logging"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
+	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 )
 
 // servePush serves the loggingingestion plane: PutLogs, the only operation it
@@ -34,7 +34,7 @@ func (h *Handler) servePush(w http.ResponseWriter, r *http.Request, rt *route) {
 		return
 	}
 
-	batches := make([]logprovider.LogEntryBatch, 0, len(req.LogEntryBatches))
+	batches := make([]logdriver.OCILogEntryBatch, 0, len(req.LogEntryBatches))
 
 	for i := range req.LogEntryBatches {
 		batch, err := toProviderBatch(&req.LogEntryBatches[i])
@@ -55,9 +55,9 @@ func (h *Handler) servePush(w http.ResponseWriter, r *http.Request, rt *route) {
 }
 
 // toProviderBatch converts one wire batch, rejecting a timestamp it cannot read.
-func toProviderBatch(b *putLogsBatch) (logprovider.LogEntryBatch, error) {
-	out := logprovider.LogEntryBatch{
-		Entries: make([]logprovider.LogEntryItem, 0, len(b.Entries)),
+func toProviderBatch(b *putLogsBatch) (logdriver.OCILogEntryBatch, error) {
+	out := logdriver.OCILogEntryBatch{
+		Entries: make([]logdriver.OCILogEntryItem, 0, len(b.Entries)),
 		Source:  b.Source,
 		Type:    b.Type,
 		Subject: b.Subject,
@@ -65,7 +65,7 @@ func toProviderBatch(b *putLogsBatch) (logprovider.LogEntryBatch, error) {
 
 	defaultTime, err := parseTime(b.DefaultLogEntryTime, "defaultlogentrytime")
 	if err != nil {
-		return logprovider.LogEntryBatch{}, err
+		return logdriver.OCILogEntryBatch{}, err
 	}
 
 	out.DefaultLogEntryTime = defaultTime
@@ -73,10 +73,10 @@ func toProviderBatch(b *putLogsBatch) (logprovider.LogEntryBatch, error) {
 	for i := range b.Entries {
 		when, entryErr := parseTime(b.Entries[i].Time, "entry time")
 		if entryErr != nil {
-			return logprovider.LogEntryBatch{}, entryErr
+			return logdriver.OCILogEntryBatch{}, entryErr
 		}
 
-		out.Entries = append(out.Entries, logprovider.LogEntryItem{
+		out.Entries = append(out.Entries, logdriver.OCILogEntryItem{
 			ID:   b.Entries[i].ID,
 			Data: b.Entries[i].Data,
 			Time: when,

@@ -34,7 +34,6 @@ import (
 	"strconv"
 	"strings"
 
-	nosqlprovider "github.com/stackshy/cloudemu/v2/providers/oci/nosql"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
@@ -107,28 +106,28 @@ const maxPathSegments = 5
 // unique within a compartment only. *providers/oci/nosql.Mock satisfies it; any driver
 // that does not is served 501 for every path this handler claims.
 type Extras interface {
-	CreateOCITable(ctx context.Context, spec nosqlprovider.TableSpec) (*nosqlprovider.Table, error)
-	GetOCITable(ctx context.Context, compartmentID, nameOrID string) (*nosqlprovider.Table, error)
-	ListOCITables(ctx context.Context, compartmentID, name string) ([]nosqlprovider.Table, error)
+	CreateOCITable(ctx context.Context, spec dbdriver.OCITableSpec) (*dbdriver.OCITable, error)
+	GetOCITable(ctx context.Context, compartmentID, nameOrID string) (*dbdriver.OCITable, error)
+	ListOCITables(ctx context.Context, compartmentID, name string) ([]dbdriver.OCITable, error)
 	UpdateOCITable(
-		ctx context.Context, compartmentID, nameOrID string, upd nosqlprovider.TableUpdate,
-	) (*nosqlprovider.Table, error)
+		ctx context.Context, compartmentID, nameOrID string, upd dbdriver.OCITableUpdate,
+	) (*dbdriver.OCITable, error)
 	DeleteOCITable(ctx context.Context, compartmentID, nameOrID string) error
 	ChangeOCITableCompartment(ctx context.Context, compartmentID, nameOrID, toCompartmentID string) error
 
 	CreateOCIIndex(
-		ctx context.Context, compartmentID, nameOrID string, spec nosqlprovider.IndexSpec, ifNotExists bool,
-	) (*nosqlprovider.Index, error)
-	GetOCIIndex(ctx context.Context, compartmentID, nameOrID, indexName string) (*nosqlprovider.Index, error)
-	ListOCIIndexes(ctx context.Context, compartmentID, nameOrID, indexName string) ([]nosqlprovider.Index, error)
+		ctx context.Context, compartmentID, nameOrID string, spec dbdriver.OCIIndexSpec, ifNotExists bool,
+	) (*dbdriver.OCIIndex, error)
+	GetOCIIndex(ctx context.Context, compartmentID, nameOrID, indexName string) (*dbdriver.OCIIndex, error)
+	ListOCIIndexes(ctx context.Context, compartmentID, nameOrID, indexName string) ([]dbdriver.OCIIndex, error)
 	DeleteOCIIndex(ctx context.Context, compartmentID, nameOrID, indexName string, ifExists bool) error
 
 	GetOCIRow(
 		ctx context.Context, compartmentID, nameOrID string, key map[string]string,
-	) (*nosqlprovider.Row, error)
+	) (*dbdriver.OCIRow, error)
 	PutOCIRow(
-		ctx context.Context, compartmentID, nameOrID string, value map[string]any, opts nosqlprovider.WriteOptions,
-	) (*nosqlprovider.PutRowResult, error)
+		ctx context.Context, compartmentID, nameOrID string, value map[string]any, opts dbdriver.OCIWriteOptions,
+	) (*dbdriver.OCIPutRowResult, error)
 	DeleteOCIRow(ctx context.Context, compartmentID, nameOrID string, key map[string]string) (bool, error)
 	QueryOCI(ctx context.Context, compartmentID, statement, token string, limit int) (rows []map[string]any, next string, err error)
 }

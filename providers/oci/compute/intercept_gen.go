@@ -25,7 +25,7 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 	return &API{Mock: m, chain: chain, native: native}
 }
 
-func (a *API) AttachBootVolume(ctx context.Context, instanceID string, bootVolumeID string, displayName string) (*BootVolumeAttachment, error) {
+func (a *API) AttachBootVolume(ctx context.Context, instanceID string, bootVolumeID string, displayName string) (*driver.OCIBootVolumeAttachment, error) {
 	if a.chain == nil {
 		return a.Mock.AttachBootVolume(ctx, instanceID, bootVolumeID, displayName)
 	}
@@ -34,12 +34,12 @@ func (a *API) AttachBootVolume(ctx context.Context, instanceID string, bootVolum
 		func() map[string]any {
 			return map[string]any{"instanceID": instanceID, "bootVolumeID": bootVolumeID, "displayName": displayName}
 		},
-		func(ctx context.Context) (*BootVolumeAttachment, error) {
+		func(ctx context.Context) (*driver.OCIBootVolumeAttachment, error) {
 			return a.Mock.AttachBootVolume(ctx, instanceID, bootVolumeID, displayName)
 		})
 }
 
-func (a *API) AttachVNIC(ctx context.Context, instanceID string, subnetID string, displayName string, hostname string, nsgIDs []string) (*VNICAttachment, error) {
+func (a *API) AttachVNIC(ctx context.Context, instanceID string, subnetID string, displayName string, hostname string, nsgIDs []string) (*driver.OCIVNICAttachment, error) {
 	if a.chain == nil {
 		return a.Mock.AttachVNIC(ctx, instanceID, subnetID, displayName, hostname, nsgIDs)
 	}
@@ -48,7 +48,7 @@ func (a *API) AttachVNIC(ctx context.Context, instanceID string, subnetID string
 		func() map[string]any {
 			return map[string]any{"instanceID": instanceID, "subnetID": subnetID, "displayName": displayName, "hostname": hostname, "nsgIDs": nsgIDs}
 		},
-		func(ctx context.Context) (*VNICAttachment, error) {
+		func(ctx context.Context) (*driver.OCIVNICAttachment, error) {
 			return a.Mock.AttachVNIC(ctx, instanceID, subnetID, displayName, hostname, nsgIDs)
 		})
 }
@@ -65,14 +65,16 @@ func (a *API) AttachVolume(ctx context.Context, volumeID string, instanceID stri
 		func(ctx context.Context) error { return a.Mock.AttachVolume(ctx, volumeID, instanceID, device) })
 }
 
-func (a *API) AttachVolumeToInstance(ctx context.Context, spec VolumeAttachment) (*VolumeAttachment, error) {
+func (a *API) AttachVolumeToInstance(ctx context.Context, spec driver.OCIVolumeAttachment) (*driver.OCIVolumeAttachment, error) {
 	if a.chain == nil {
 		return a.Mock.AttachVolumeToInstance(ctx, spec)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "AttachVolumeToInstance", CanFail: true},
 		func() map[string]any { return map[string]any{"spec": spec} },
-		func(ctx context.Context) (*VolumeAttachment, error) { return a.Mock.AttachVolumeToInstance(ctx, spec) })
+		func(ctx context.Context) (*driver.OCIVolumeAttachment, error) {
+			return a.Mock.AttachVolumeToInstance(ctx, spec)
+		})
 }
 
 func (a *API) CancelSpotRequests(ctx context.Context, requestIDs []string) error {
@@ -97,14 +99,14 @@ func (a *API) CreateAutoScalingGroup(ctx context.Context, cfg driver.AutoScaling
 		})
 }
 
-func (a *API) CreateBootVolume(ctx context.Context, spec BootVolume) (*BootVolume, error) {
+func (a *API) CreateBootVolume(ctx context.Context, spec driver.OCIBootVolume) (*driver.OCIBootVolume, error) {
 	if a.chain == nil {
 		return a.Mock.CreateBootVolume(ctx, spec)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "CreateBootVolume", CanFail: true},
 		func() map[string]any { return map[string]any{"spec": spec} },
-		func(ctx context.Context) (*BootVolume, error) { return a.Mock.CreateBootVolume(ctx, spec) })
+		func(ctx context.Context) (*driver.OCIBootVolume, error) { return a.Mock.CreateBootVolume(ctx, spec) })
 }
 
 func (a *API) CreateImage(ctx context.Context, cfg driver.ImageConfig) (*driver.ImageInfo, error) {
@@ -117,7 +119,7 @@ func (a *API) CreateImage(ctx context.Context, cfg driver.ImageConfig) (*driver.
 		func(ctx context.Context) (*driver.ImageInfo, error) { return a.Mock.CreateImage(ctx, cfg) })
 }
 
-func (a *API) CreateInstanceConfiguration(ctx context.Context, displayName string, launch LaunchSpec, tags map[string]string) (*InstanceConfiguration, error) {
+func (a *API) CreateInstanceConfiguration(ctx context.Context, displayName string, launch driver.OCILaunchSpec, tags map[string]string) (*driver.OCIInstanceConfiguration, error) {
 	if a.chain == nil {
 		return a.Mock.CreateInstanceConfiguration(ctx, displayName, launch, tags)
 	}
@@ -126,12 +128,12 @@ func (a *API) CreateInstanceConfiguration(ctx context.Context, displayName strin
 		func() map[string]any {
 			return map[string]any{"displayName": displayName, "launch": launch, "tags": tags}
 		},
-		func(ctx context.Context) (*InstanceConfiguration, error) {
+		func(ctx context.Context) (*driver.OCIInstanceConfiguration, error) {
 			return a.Mock.CreateInstanceConfiguration(ctx, displayName, launch, tags)
 		})
 }
 
-func (a *API) CreateInstancePool(ctx context.Context, displayName string, configurationID string, size int, placements []PoolPlacement, tags map[string]string) (*InstancePool, error) {
+func (a *API) CreateInstancePool(ctx context.Context, displayName string, configurationID string, size int, placements []driver.OCIPoolPlacement, tags map[string]string) (*driver.OCIInstancePool, error) {
 	if a.chain == nil {
 		return a.Mock.CreateInstancePool(ctx, displayName, configurationID, size, placements, tags)
 	}
@@ -140,7 +142,7 @@ func (a *API) CreateInstancePool(ctx context.Context, displayName string, config
 		func() map[string]any {
 			return map[string]any{"displayName": displayName, "configurationID": configurationID, "size": size, "placements": placements, "tags": tags}
 		},
-		func(ctx context.Context) (*InstancePool, error) {
+		func(ctx context.Context) (*driver.OCIInstancePool, error) {
 			return a.Mock.CreateInstancePool(ctx, displayName, configurationID, size, placements, tags)
 		})
 }
@@ -201,7 +203,7 @@ func (a *API) CreateVolumeBackup(ctx context.Context, volumeID string, displayNa
 		})
 }
 
-func (a *API) CreateVolumeFrom(ctx context.Context, cfg driver.VolumeConfig, source SourceDetails) (*driver.VolumeInfo, error) {
+func (a *API) CreateVolumeFrom(ctx context.Context, cfg driver.VolumeConfig, source driver.OCISourceDetails) (*driver.VolumeInfo, error) {
 	if a.chain == nil {
 		return a.Mock.CreateVolumeFrom(ctx, cfg, source)
 	}
@@ -213,14 +215,14 @@ func (a *API) CreateVolumeFrom(ctx context.Context, cfg driver.VolumeConfig, sou
 		})
 }
 
-func (a *API) CreateVolumeGroup(ctx context.Context, spec VolumeGroup) (*VolumeGroup, error) {
+func (a *API) CreateVolumeGroup(ctx context.Context, spec driver.OCIVolumeGroup) (*driver.OCIVolumeGroup, error) {
 	if a.chain == nil {
 		return a.Mock.CreateVolumeGroup(ctx, spec)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "CreateVolumeGroup", CanFail: true},
 		func() map[string]any { return map[string]any{"spec": spec} },
-		func(ctx context.Context) (*VolumeGroup, error) { return a.Mock.CreateVolumeGroup(ctx, spec) })
+		func(ctx context.Context) (*driver.OCIVolumeGroup, error) { return a.Mock.CreateVolumeGroup(ctx, spec) })
 }
 
 func (a *API) DeleteAutoScalingGroup(ctx context.Context, name string, forceDelete bool) error {
@@ -453,24 +455,24 @@ func (a *API) GetAutoScalingGroup(ctx context.Context, name string) (*driver.Aut
 		})
 }
 
-func (a *API) GetBootVolume(ctx context.Context, id string) (*BootVolume, error) {
+func (a *API) GetBootVolume(ctx context.Context, id string) (*driver.OCIBootVolume, error) {
 	if a.chain == nil {
 		return a.Mock.GetBootVolume(ctx, id)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "GetBootVolume", CanFail: true},
 		func() map[string]any { return map[string]any{"id": id} },
-		func(ctx context.Context) (*BootVolume, error) { return a.Mock.GetBootVolume(ctx, id) })
+		func(ctx context.Context) (*driver.OCIBootVolume, error) { return a.Mock.GetBootVolume(ctx, id) })
 }
 
-func (a *API) GetBootVolumeAttachment(ctx context.Context, id string) (*BootVolumeAttachment, error) {
+func (a *API) GetBootVolumeAttachment(ctx context.Context, id string) (*driver.OCIBootVolumeAttachment, error) {
 	if a.chain == nil {
 		return a.Mock.GetBootVolumeAttachment(ctx, id)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "GetBootVolumeAttachment", CanFail: true},
 		func() map[string]any { return map[string]any{"id": id} },
-		func(ctx context.Context) (*BootVolumeAttachment, error) {
+		func(ctx context.Context) (*driver.OCIBootVolumeAttachment, error) {
 			return a.Mock.GetBootVolumeAttachment(ctx, id)
 		})
 }
@@ -485,36 +487,36 @@ func (a *API) GetConsoleOutput(ctx context.Context, instanceID string) ([]byte, 
 		func(ctx context.Context) ([]byte, error) { return a.Mock.GetConsoleOutput(ctx, instanceID) })
 }
 
-func (a *API) GetImage(ctx context.Context, id string) (*Image, error) {
+func (a *API) GetImage(ctx context.Context, id string) (*driver.OCIImage, error) {
 	if a.chain == nil {
 		return a.Mock.GetImage(ctx, id)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "GetImage", CanFail: true},
 		func() map[string]any { return map[string]any{"id": id} },
-		func(ctx context.Context) (*Image, error) { return a.Mock.GetImage(ctx, id) })
+		func(ctx context.Context) (*driver.OCIImage, error) { return a.Mock.GetImage(ctx, id) })
 }
 
-func (a *API) GetInstanceConfiguration(ctx context.Context, id string) (*InstanceConfiguration, error) {
+func (a *API) GetInstanceConfiguration(ctx context.Context, id string) (*driver.OCIInstanceConfiguration, error) {
 	if a.chain == nil {
 		return a.Mock.GetInstanceConfiguration(ctx, id)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "GetInstanceConfiguration", CanFail: true},
 		func() map[string]any { return map[string]any{"id": id} },
-		func(ctx context.Context) (*InstanceConfiguration, error) {
+		func(ctx context.Context) (*driver.OCIInstanceConfiguration, error) {
 			return a.Mock.GetInstanceConfiguration(ctx, id)
 		})
 }
 
-func (a *API) GetInstancePool(ctx context.Context, id string) (*InstancePool, error) {
+func (a *API) GetInstancePool(ctx context.Context, id string) (*driver.OCIInstancePool, error) {
 	if a.chain == nil {
 		return a.Mock.GetInstancePool(ctx, id)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "GetInstancePool", CanFail: true},
 		func() map[string]any { return map[string]any{"id": id} },
-		func(ctx context.Context) (*InstancePool, error) { return a.Mock.GetInstancePool(ctx, id) })
+		func(ctx context.Context) (*driver.OCIInstancePool, error) { return a.Mock.GetInstancePool(ctx, id) })
 }
 
 func (a *API) GetLaunchTemplate(ctx context.Context, name string) (*driver.LaunchTemplate, error) {
@@ -527,49 +529,51 @@ func (a *API) GetLaunchTemplate(ctx context.Context, name string) (*driver.Launc
 		func(ctx context.Context) (*driver.LaunchTemplate, error) { return a.Mock.GetLaunchTemplate(ctx, name) })
 }
 
-func (a *API) GetVNICAttachment(ctx context.Context, id string) (*VNICAttachment, error) {
+func (a *API) GetVNICAttachment(ctx context.Context, id string) (*driver.OCIVNICAttachment, error) {
 	if a.chain == nil {
 		return a.Mock.GetVNICAttachment(ctx, id)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "GetVNICAttachment", CanFail: true},
 		func() map[string]any { return map[string]any{"id": id} },
-		func(ctx context.Context) (*VNICAttachment, error) { return a.Mock.GetVNICAttachment(ctx, id) })
+		func(ctx context.Context) (*driver.OCIVNICAttachment, error) { return a.Mock.GetVNICAttachment(ctx, id) })
 }
 
-func (a *API) GetVolumeAttachment(ctx context.Context, attachmentID string) (*VolumeAttachment, error) {
+func (a *API) GetVolumeAttachment(ctx context.Context, attachmentID string) (*driver.OCIVolumeAttachment, error) {
 	if a.chain == nil {
 		return a.Mock.GetVolumeAttachment(ctx, attachmentID)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "GetVolumeAttachment", CanFail: true},
 		func() map[string]any { return map[string]any{"attachmentID": attachmentID} },
-		func(ctx context.Context) (*VolumeAttachment, error) {
+		func(ctx context.Context) (*driver.OCIVolumeAttachment, error) {
 			return a.Mock.GetVolumeAttachment(ctx, attachmentID)
 		})
 }
 
-func (a *API) GetVolumeGroup(ctx context.Context, id string) (*VolumeGroup, error) {
+func (a *API) GetVolumeGroup(ctx context.Context, id string) (*driver.OCIVolumeGroup, error) {
 	if a.chain == nil {
 		return a.Mock.GetVolumeGroup(ctx, id)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "GetVolumeGroup", CanFail: true},
 		func() map[string]any { return map[string]any{"id": id} },
-		func(ctx context.Context) (*VolumeGroup, error) { return a.Mock.GetVolumeGroup(ctx, id) })
+		func(ctx context.Context) (*driver.OCIVolumeGroup, error) { return a.Mock.GetVolumeGroup(ctx, id) })
 }
 
-func (a *API) InstancePoolAction(ctx context.Context, id string, action string) (*InstancePool, error) {
+func (a *API) InstancePoolAction(ctx context.Context, id string, action string) (*driver.OCIInstancePool, error) {
 	if a.chain == nil {
 		return a.Mock.InstancePoolAction(ctx, id, action)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "InstancePoolAction", CanFail: true},
 		func() map[string]any { return map[string]any{"id": id, "action": action} },
-		func(ctx context.Context) (*InstancePool, error) { return a.Mock.InstancePoolAction(ctx, id, action) })
+		func(ctx context.Context) (*driver.OCIInstancePool, error) {
+			return a.Mock.InstancePoolAction(ctx, id, action)
+		})
 }
 
-func (a *API) LaunchFromInstanceConfiguration(ctx context.Context, id string, overrides *LaunchSpec) (*driver.Instance, error) {
+func (a *API) LaunchFromInstanceConfiguration(ctx context.Context, id string, overrides *driver.OCILaunchSpec) (*driver.Instance, error) {
 	if a.chain == nil {
 		return a.Mock.LaunchFromInstanceConfiguration(ctx, id, overrides)
 	}
@@ -591,7 +595,7 @@ func (a *API) ListAutoScalingGroups(ctx context.Context) ([]driver.AutoScalingGr
 		func(ctx context.Context) ([]driver.AutoScalingGroup, error) { return a.Mock.ListAutoScalingGroups(ctx) })
 }
 
-func (a *API) ListBootVolumeAttachments(ctx context.Context, compartmentID string, instanceID string, bootVolumeID string) ([]BootVolumeAttachment, error) {
+func (a *API) ListBootVolumeAttachments(ctx context.Context, compartmentID string, instanceID string, bootVolumeID string) ([]driver.OCIBootVolumeAttachment, error) {
 	if a.chain == nil {
 		return a.Mock.ListBootVolumeAttachments(ctx, compartmentID, instanceID, bootVolumeID)
 	}
@@ -600,22 +604,24 @@ func (a *API) ListBootVolumeAttachments(ctx context.Context, compartmentID strin
 		func() map[string]any {
 			return map[string]any{"compartmentID": compartmentID, "instanceID": instanceID, "bootVolumeID": bootVolumeID}
 		},
-		func(ctx context.Context) ([]BootVolumeAttachment, error) {
+		func(ctx context.Context) ([]driver.OCIBootVolumeAttachment, error) {
 			return a.Mock.ListBootVolumeAttachments(ctx, compartmentID, instanceID, bootVolumeID)
 		})
 }
 
-func (a *API) ListBootVolumes(ctx context.Context, compartmentID string) ([]BootVolume, error) {
+func (a *API) ListBootVolumes(ctx context.Context, compartmentID string) ([]driver.OCIBootVolume, error) {
 	if a.chain == nil {
 		return a.Mock.ListBootVolumes(ctx, compartmentID)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "ListBootVolumes", CanFail: true},
 		func() map[string]any { return map[string]any{"compartmentID": compartmentID} },
-		func(ctx context.Context) ([]BootVolume, error) { return a.Mock.ListBootVolumes(ctx, compartmentID) })
+		func(ctx context.Context) ([]driver.OCIBootVolume, error) {
+			return a.Mock.ListBootVolumes(ctx, compartmentID)
+		})
 }
 
-func (a *API) ListImages(ctx context.Context, compartmentID string, operatingSystem string, osVersion string) ([]Image, error) {
+func (a *API) ListImages(ctx context.Context, compartmentID string, operatingSystem string, osVersion string) ([]driver.OCIImage, error) {
 	if a.chain == nil {
 		return a.Mock.ListImages(ctx, compartmentID, operatingSystem, osVersion)
 	}
@@ -624,41 +630,45 @@ func (a *API) ListImages(ctx context.Context, compartmentID string, operatingSys
 		func() map[string]any {
 			return map[string]any{"compartmentID": compartmentID, "operatingSystem": operatingSystem, "osVersion": osVersion}
 		},
-		func(ctx context.Context) ([]Image, error) {
+		func(ctx context.Context) ([]driver.OCIImage, error) {
 			return a.Mock.ListImages(ctx, compartmentID, operatingSystem, osVersion)
 		})
 }
 
-func (a *API) ListInstanceConfigurations(ctx context.Context, compartmentID string) ([]InstanceConfiguration, error) {
+func (a *API) ListInstanceConfigurations(ctx context.Context, compartmentID string) ([]driver.OCIInstanceConfiguration, error) {
 	if a.chain == nil {
 		return a.Mock.ListInstanceConfigurations(ctx, compartmentID)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "ListInstanceConfigurations", CanFail: true},
 		func() map[string]any { return map[string]any{"compartmentID": compartmentID} },
-		func(ctx context.Context) ([]InstanceConfiguration, error) {
+		func(ctx context.Context) ([]driver.OCIInstanceConfiguration, error) {
 			return a.Mock.ListInstanceConfigurations(ctx, compartmentID)
 		})
 }
 
-func (a *API) ListInstancePoolInstances(ctx context.Context, id string) ([]PoolInstance, error) {
+func (a *API) ListInstancePoolInstances(ctx context.Context, id string) ([]driver.OCIPoolInstance, error) {
 	if a.chain == nil {
 		return a.Mock.ListInstancePoolInstances(ctx, id)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "ListInstancePoolInstances", CanFail: true},
 		func() map[string]any { return map[string]any{"id": id} },
-		func(ctx context.Context) ([]PoolInstance, error) { return a.Mock.ListInstancePoolInstances(ctx, id) })
+		func(ctx context.Context) ([]driver.OCIPoolInstance, error) {
+			return a.Mock.ListInstancePoolInstances(ctx, id)
+		})
 }
 
-func (a *API) ListInstancePools(ctx context.Context, compartmentID string) ([]InstancePool, error) {
+func (a *API) ListInstancePools(ctx context.Context, compartmentID string) ([]driver.OCIInstancePool, error) {
 	if a.chain == nil {
 		return a.Mock.ListInstancePools(ctx, compartmentID)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "ListInstancePools", CanFail: true},
 		func() map[string]any { return map[string]any{"compartmentID": compartmentID} },
-		func(ctx context.Context) ([]InstancePool, error) { return a.Mock.ListInstancePools(ctx, compartmentID) })
+		func(ctx context.Context) ([]driver.OCIInstancePool, error) {
+			return a.Mock.ListInstancePools(ctx, compartmentID)
+		})
 }
 
 func (a *API) ListLaunchTemplates(ctx context.Context) ([]driver.LaunchTemplate, error) {
@@ -671,17 +681,17 @@ func (a *API) ListLaunchTemplates(ctx context.Context) ([]driver.LaunchTemplate,
 		func(ctx context.Context) ([]driver.LaunchTemplate, error) { return a.Mock.ListLaunchTemplates(ctx) })
 }
 
-func (a *API) ListShapes(ctx context.Context, imageID string) ([]Shape, error) {
+func (a *API) ListShapes(ctx context.Context, imageID string) ([]driver.OCIShape, error) {
 	if a.chain == nil {
 		return a.Mock.ListShapes(ctx, imageID)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "ListShapes", CanFail: true},
 		func() map[string]any { return map[string]any{"imageID": imageID} },
-		func(ctx context.Context) ([]Shape, error) { return a.Mock.ListShapes(ctx, imageID) })
+		func(ctx context.Context) ([]driver.OCIShape, error) { return a.Mock.ListShapes(ctx, imageID) })
 }
 
-func (a *API) ListVNICAttachments(ctx context.Context, compartmentID string, instanceID string, vnicID string) ([]VNICAttachment, error) {
+func (a *API) ListVNICAttachments(ctx context.Context, compartmentID string, instanceID string, vnicID string) ([]driver.OCIVNICAttachment, error) {
 	if a.chain == nil {
 		return a.Mock.ListVNICAttachments(ctx, compartmentID, instanceID, vnicID)
 	}
@@ -690,12 +700,12 @@ func (a *API) ListVNICAttachments(ctx context.Context, compartmentID string, ins
 		func() map[string]any {
 			return map[string]any{"compartmentID": compartmentID, "instanceID": instanceID, "vnicID": vnicID}
 		},
-		func(ctx context.Context) ([]VNICAttachment, error) {
+		func(ctx context.Context) ([]driver.OCIVNICAttachment, error) {
 			return a.Mock.ListVNICAttachments(ctx, compartmentID, instanceID, vnicID)
 		})
 }
 
-func (a *API) ListVolumeAttachments(ctx context.Context, compartmentID string, instanceID string, volumeID string) ([]VolumeAttachment, error) {
+func (a *API) ListVolumeAttachments(ctx context.Context, compartmentID string, instanceID string, volumeID string) ([]driver.OCIVolumeAttachment, error) {
 	if a.chain == nil {
 		return a.Mock.ListVolumeAttachments(ctx, compartmentID, instanceID, volumeID)
 	}
@@ -704,19 +714,21 @@ func (a *API) ListVolumeAttachments(ctx context.Context, compartmentID string, i
 		func() map[string]any {
 			return map[string]any{"compartmentID": compartmentID, "instanceID": instanceID, "volumeID": volumeID}
 		},
-		func(ctx context.Context) ([]VolumeAttachment, error) {
+		func(ctx context.Context) ([]driver.OCIVolumeAttachment, error) {
 			return a.Mock.ListVolumeAttachments(ctx, compartmentID, instanceID, volumeID)
 		})
 }
 
-func (a *API) ListVolumeGroups(ctx context.Context, compartmentID string) ([]VolumeGroup, error) {
+func (a *API) ListVolumeGroups(ctx context.Context, compartmentID string) ([]driver.OCIVolumeGroup, error) {
 	if a.chain == nil {
 		return a.Mock.ListVolumeGroups(ctx, compartmentID)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "ListVolumeGroups", CanFail: true},
 		func() map[string]any { return map[string]any{"compartmentID": compartmentID} },
-		func(ctx context.Context) ([]VolumeGroup, error) { return a.Mock.ListVolumeGroups(ctx, compartmentID) })
+		func(ctx context.Context) ([]driver.OCIVolumeGroup, error) {
+			return a.Mock.ListVolumeGroups(ctx, compartmentID)
+		})
 }
 
 func (a *API) ModifyInstance(ctx context.Context, instanceID string, input driver.ModifyInstanceInput) error {
@@ -845,7 +857,7 @@ func (a *API) UpdateAutoScalingGroup(ctx context.Context, name string, desired i
 		})
 }
 
-func (a *API) UpdateBlockVolume(ctx context.Context, id string, upd Update, sizeInGBs int, vpusPerGB int) (*driver.VolumeInfo, error) {
+func (a *API) UpdateBlockVolume(ctx context.Context, id string, upd driver.OCIUpdate, sizeInGBs int, vpusPerGB int) (*driver.VolumeInfo, error) {
 	if a.chain == nil {
 		return a.Mock.UpdateBlockVolume(ctx, id, upd, sizeInGBs, vpusPerGB)
 	}
@@ -859,7 +871,7 @@ func (a *API) UpdateBlockVolume(ctx context.Context, id string, upd Update, size
 		})
 }
 
-func (a *API) UpdateBootVolume(ctx context.Context, id string, upd Update, sizeInGBs int, vpusPerGB int) (*BootVolume, error) {
+func (a *API) UpdateBootVolume(ctx context.Context, id string, upd driver.OCIUpdate, sizeInGBs int, vpusPerGB int) (*driver.OCIBootVolume, error) {
 	if a.chain == nil {
 		return a.Mock.UpdateBootVolume(ctx, id, upd, sizeInGBs, vpusPerGB)
 	}
@@ -868,44 +880,46 @@ func (a *API) UpdateBootVolume(ctx context.Context, id string, upd Update, sizeI
 		func() map[string]any {
 			return map[string]any{"id": id, "upd": upd, "sizeInGBs": sizeInGBs, "vpusPerGB": vpusPerGB}
 		},
-		func(ctx context.Context) (*BootVolume, error) {
+		func(ctx context.Context) (*driver.OCIBootVolume, error) {
 			return a.Mock.UpdateBootVolume(ctx, id, upd, sizeInGBs, vpusPerGB)
 		})
 }
 
-func (a *API) UpdateImage(ctx context.Context, id string, upd Update) (*Image, error) {
+func (a *API) UpdateImage(ctx context.Context, id string, upd driver.OCIUpdate) (*driver.OCIImage, error) {
 	if a.chain == nil {
 		return a.Mock.UpdateImage(ctx, id, upd)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "UpdateImage", CanFail: true},
 		func() map[string]any { return map[string]any{"id": id, "upd": upd} },
-		func(ctx context.Context) (*Image, error) { return a.Mock.UpdateImage(ctx, id, upd) })
+		func(ctx context.Context) (*driver.OCIImage, error) { return a.Mock.UpdateImage(ctx, id, upd) })
 }
 
-func (a *API) UpdateInstanceConfiguration(ctx context.Context, id string, upd Update) (*InstanceConfiguration, error) {
+func (a *API) UpdateInstanceConfiguration(ctx context.Context, id string, upd driver.OCIUpdate) (*driver.OCIInstanceConfiguration, error) {
 	if a.chain == nil {
 		return a.Mock.UpdateInstanceConfiguration(ctx, id, upd)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "UpdateInstanceConfiguration", CanFail: true},
 		func() map[string]any { return map[string]any{"id": id, "upd": upd} },
-		func(ctx context.Context) (*InstanceConfiguration, error) {
+		func(ctx context.Context) (*driver.OCIInstanceConfiguration, error) {
 			return a.Mock.UpdateInstanceConfiguration(ctx, id, upd)
 		})
 }
 
-func (a *API) UpdateInstancePool(ctx context.Context, id string, upd Update, size int) (*InstancePool, error) {
+func (a *API) UpdateInstancePool(ctx context.Context, id string, upd driver.OCIUpdate, size int) (*driver.OCIInstancePool, error) {
 	if a.chain == nil {
 		return a.Mock.UpdateInstancePool(ctx, id, upd, size)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "UpdateInstancePool", CanFail: true},
 		func() map[string]any { return map[string]any{"id": id, "upd": upd, "size": size} },
-		func(ctx context.Context) (*InstancePool, error) { return a.Mock.UpdateInstancePool(ctx, id, upd, size) })
+		func(ctx context.Context) (*driver.OCIInstancePool, error) {
+			return a.Mock.UpdateInstancePool(ctx, id, upd, size)
+		})
 }
 
-func (a *API) UpdateVolumeBackup(ctx context.Context, id string, upd Update) (*driver.SnapshotInfo, error) {
+func (a *API) UpdateVolumeBackup(ctx context.Context, id string, upd driver.OCIUpdate) (*driver.SnapshotInfo, error) {
 	if a.chain == nil {
 		return a.Mock.UpdateVolumeBackup(ctx, id, upd)
 	}
@@ -917,14 +931,14 @@ func (a *API) UpdateVolumeBackup(ctx context.Context, id string, upd Update) (*d
 		})
 }
 
-func (a *API) UpdateVolumeGroup(ctx context.Context, id string, upd Update, volumeIDs []string) (*VolumeGroup, error) {
+func (a *API) UpdateVolumeGroup(ctx context.Context, id string, upd driver.OCIUpdate, volumeIDs []string) (*driver.OCIVolumeGroup, error) {
 	if a.chain == nil {
 		return a.Mock.UpdateVolumeGroup(ctx, id, upd, volumeIDs)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "UpdateVolumeGroup", CanFail: true},
 		func() map[string]any { return map[string]any{"id": id, "upd": upd, "volumeIDs": volumeIDs} },
-		func(ctx context.Context) (*VolumeGroup, error) {
+		func(ctx context.Context) (*driver.OCIVolumeGroup, error) {
 			return a.Mock.UpdateVolumeGroup(ctx, id, upd, volumeIDs)
 		})
 }

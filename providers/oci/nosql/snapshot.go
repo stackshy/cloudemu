@@ -92,15 +92,15 @@ type tableDump struct {
 	ID                string                    `json:"id"`
 	Name              string                    `json:"name"`
 	DDLStatement      string                    `json:"ddlStatement,omitempty"`
-	Schema            Schema                    `json:"schema"`
-	Limits            TableLimits               `json:"limits"`
+	Schema            driver.OCISchema          `json:"schema"`
+	Limits            driver.OCITableLimits     `json:"limits"`
 	LifecycleState    string                    `json:"lifecycleState,omitempty"`
 	TimeCreated       string                    `json:"timeCreated,omitempty"`
 	TimeUpdated       string                    `json:"timeUpdated,omitempty"`
 	IsAutoReclaimable bool                      `json:"isAutoReclaimable,omitempty"`
 	Scope             scope.Scope               `json:"scope"`
 	Tags              map[string]string         `json:"tags,omitempty"`
-	Indexes           []*Index                  `json:"indexes,omitempty"`
+	Indexes           []*driver.OCIIndex        `json:"indexes,omitempty"`
 	TTL               driver.TTLConfig          `json:"ttl"`
 	Items             map[string]map[string]any `json:"items,omitempty"`
 }
@@ -167,7 +167,7 @@ func (t *tableData) UnmarshalJSON(data []byte) error {
 // decode as json.Number, so an INTEGER or LONG column is parsed as an integer
 // and keeps all 64 bits; a value that no longer fits its column is left as it
 // decoded rather than dropped, so a restore never loses a row silently.
-func retypeRow(s *Schema, item map[string]any) map[string]any {
+func retypeRow(s *driver.OCISchema, item map[string]any) map[string]any {
 	declared := make(map[string]bool, len(s.Columns))
 
 	for i := range s.Columns {

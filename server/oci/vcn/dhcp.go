@@ -5,8 +5,8 @@ import (
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	vcnprovider "github.com/stackshy/cloudemu/v2/providers/oci/vcn"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
+	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
 // DHCP option discriminators.
@@ -67,7 +67,7 @@ func (h *Handler) listDHCPOptions(w http.ResponseWriter, r *http.Request) {
 	}
 
 	scopedList(h, w, r, compartmentID, infos,
-		func(v *vcnprovider.DHCPOptions) (string, string) { return v.ID, v.VCNID },
+		func(v *netdriver.OCIDHCPOptions) (string, string) { return v.ID, v.VCNID },
 		h.toDHCPResponse)
 }
 
@@ -131,7 +131,7 @@ func splitOptions(options []dhcpOption) (serverType string, customDNS, searchDom
 
 // findDHCPOptions reads one DHCP options set, reporting OCI's not-found for an
 // unknown OCID.
-func (h *Handler) findDHCPOptions(ctx context.Context, id string) (*vcnprovider.DHCPOptions, error) {
+func (h *Handler) findDHCPOptions(ctx context.Context, id string) (*netdriver.OCIDHCPOptions, error) {
 	infos, err := h.extras.DescribeDHCPOptions(ctx, []string{id})
 	if err != nil {
 		return nil, err
@@ -144,7 +144,7 @@ func (h *Handler) findDHCPOptions(ctx context.Context, id string) (*vcnprovider.
 	return &infos[0], nil
 }
 
-func (h *Handler) toDHCPResponse(info *vcnprovider.DHCPOptions) dhcpResponse {
+func (h *Handler) toDHCPResponse(info *netdriver.OCIDHCPOptions) dhcpResponse {
 	options := []dhcpOption{{
 		Type:             optionDomainNameServer,
 		ServerType:       info.ServerType,

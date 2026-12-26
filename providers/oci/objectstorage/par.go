@@ -30,32 +30,6 @@ const (
 // the portable caller names none; OCI itself requires timeExpires.
 const defaultPresignLifetime = 7 * hoursPerDay * time.Hour
 
-// PreauthenticatedRequest is OCI's presigned-URL equivalent: a first-class
-// resource with its own OCID and lifetime, listable and revocable, rather than
-// a signature baked into a URL.
-type PreauthenticatedRequest struct {
-	ID                  string
-	Name                string
-	Bucket              string
-	ObjectName          string
-	AccessType          string
-	BucketListingAction string
-	TimeCreated         string
-	TimeExpires         string
-	// AccessURI is the path the request is redeemed at. Real OCI returns it
-	// only from CreatePreauthenticatedRequest, never from a later Get.
-	AccessURI string
-}
-
-// PARSpec is a pre-authenticated request to create.
-type PARSpec struct {
-	Name                string
-	ObjectName          string
-	AccessType          string
-	BucketListingAction string
-	TimeExpires         time.Time
-}
-
 type parData struct {
 	ID                  string
 	Name                string
@@ -92,8 +66,8 @@ func parScopedToObject(accessType string) bool {
 // CreatePAR creates a pre-authenticated request against a bucket or one of its
 // objects.
 //
-//nolint:gocritic // PARSpec is a request shape, passed by value like the driver's own config structs.
-func (m *Mock) CreatePAR(_ context.Context, bucket string, spec PARSpec) (*PreauthenticatedRequest, error) {
+//nolint:gocritic // OCIPARSpec is a request shape, passed by value like the driver's own config structs.
+func (m *Mock) CreatePAR(_ context.Context, bucket string, spec driver.OCIPARSpec) (*driver.OCIPreauthenticatedRequest, error) {
 	if spec.Name == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "name is required")
 	}
@@ -227,7 +201,7 @@ func (m *Mock) accessURI(par *parData) string {
 
 // GetPAR returns one pre-authenticated request. Its access URI is not
 // repeated, as real OCI does not repeat it either.
-func (m *Mock) GetPAR(_ context.Context, bucket, parID string) (*PreauthenticatedRequest, error) {
+func (m *Mock) GetPAR(_ context.Context, bucket, parID string) (*driver.OCIPreauthenticatedRequest, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -246,7 +220,7 @@ func (m *Mock) GetPAR(_ context.Context, bucket, parID string) (*Preauthenticate
 
 // ListPARs returns a bucket's pre-authenticated requests, ordered by id and
 // optionally filtered to those whose name starts with prefix.
-func (m *Mock) ListPARs(_ context.Context, bucket, objectNamePrefix string) ([]PreauthenticatedRequest, error) {
+func (m *Mock) ListPARs(_ context.Context, bucket, objectNamePrefix string) ([]driver.OCIPreauthenticatedRequest, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -258,7 +232,7 @@ func (m *Mock) ListPARs(_ context.Context, bucket, objectNamePrefix string) ([]P
 	ids := bkt.pars.Keys()
 	sort.Strings(ids)
 
-	out := make([]PreauthenticatedRequest, 0, len(ids))
+	out := make([]driver.OCIPreauthenticatedRequest, 0, len(ids))
 
 	for _, id := range ids {
 		par, ok := bkt.pars.Get(id)
@@ -300,7 +274,7 @@ func (m *Mock) DeletePAR(_ context.Context, bucket, parID string) error {
 // ResolvePAR resolves a redemption token to the request it authorizes,
 // refusing one that has expired. It is what makes the access URI usable rather
 // than decorative.
-func (m *Mock) ResolvePAR(_ context.Context, token string) (*PreauthenticatedRequest, error) {
+func (m *Mock) ResolvePAR(_ context.Context, token string) (*driver.OCIPreauthenticatedRequest, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -338,7 +312,7 @@ func parGrantsWrite(accessType string) bool {
 // PARAllows reports whether a resolved request authorizes method on object.
 // An object-scoped PAR names one object; on the AnyObject types objectName is a
 // prefix, as OCI treats it.
-func PARAllows(par *PreauthenticatedRequest, method, object string) bool {
+func (*Mock) PARAllows(par *driver.OCIPreauthenticatedRequest, method, object string) bool {
 	if parScopedToObject(par.AccessType) {
 		if par.ObjectName != object {
 			return false
@@ -359,13 +333,13 @@ func PARAllows(par *PreauthenticatedRequest, method, object string) bool {
 
 // PARAllowsListing reports whether a resolved request lists its bucket: an
 // AnyObject read type created with bucketListingAction ListObjects.
-func PARAllowsListing(par *PreauthenticatedRequest) bool {
+func (*Mock) PARAllowsListing(par *driver.OCIPreauthenticatedRequest) bool {
 	return !parScopedToObject(par.AccessType) && parGrantsRead(par.AccessType) &&
 		par.BucketListingAction == PARListingListObjects
 }
 
-func projectPAR(par *parData) *PreauthenticatedRequest {
-	return &PreauthenticatedRequest{
+func projectPAR(par *parData) *driver.OCIPreauthenticatedRequest {
+	return &driver.OCIPreauthenticatedRequest{
 		ID:                  par.ID,
 		Name:                par.Name,
 		Bucket:              par.Bucket,
@@ -399,7 +373,7 @@ func (m *Mock) GeneratePresignedURL(ctx context.Context, req driver.PresignedURL
 
 	expires := m.opts.Clock.Now().UTC().Add(expiresIn)
 
-	par, err := m.CreatePAR(ctx, req.Bucket, PARSpec{
+	par, err := m.CreatePAR(ctx, req.Bucket, driver.OCIPARSpec{
 		Name:        "presigned-" + req.Key,
 		ObjectName:  req.Key,
 		AccessType:  accessType,

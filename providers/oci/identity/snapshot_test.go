@@ -22,16 +22,16 @@ func TestSnapshotRestoreRoundTripAllStores(t *testing.T) {
 
 	comp := newCompartment(t, src, tenancy, "team")
 
-	user, err := src.CreateOCIUser(ctx, PrincipalSpec{CompartmentID: comp, Name: "alice"})
+	user, err := src.CreateOCIUser(ctx, driver.OCIPrincipalSpec{CompartmentID: comp, Name: "alice"})
 	require.NoError(t, err)
 
-	group, err := src.CreateOCIGroup(ctx, PrincipalSpec{CompartmentID: comp, Name: adminName})
+	group, err := src.CreateOCIGroup(ctx, driver.OCIPrincipalSpec{CompartmentID: comp, Name: adminName})
 	require.NoError(t, err)
 
 	mem, err := src.CreateOCIGroupMembership(ctx, user.ID, group.ID)
 	require.NoError(t, err)
 
-	pol, err := src.CreateStatementPolicy(ctx, &PolicySpec{
+	pol, err := src.CreateStatementPolicy(ctx, &driver.OCIPolicySpec{
 		CompartmentID: comp,
 		Name:          "p1",
 		Statements:    []string{"Allow group Admins to manage all-resources in tenancy"},
@@ -39,7 +39,7 @@ func TestSnapshotRestoreRoundTripAllStores(t *testing.T) {
 	require.NoError(t, err)
 
 	// A second revision so the version history + counter must round-trip.
-	_, err = src.UpdateStatementPolicy(ctx, pol.ID, PolicyUpdate{
+	_, err = src.UpdateStatementPolicy(ctx, pol.ID, driver.OCIPolicyUpdate{
 		Statements: []string{"Allow group Admins to read all-resources in tenancy"},
 	})
 	require.NoError(t, err)
@@ -81,7 +81,7 @@ func TestSnapshotRestoreRoundTripAllStores(t *testing.T) {
 	assert.Equal(t, 2, rp.versionCounter)
 	assert.NotEmpty(t, rp.parsed, "parsed statements rebuilt on restore")
 
-	granted, err := dst.Evaluate(ctx, &AccessRequest{
+	granted, err := dst.Evaluate(ctx, &driver.OCIAccessRequest{
 		Groups: []string{adminName}, Verb: "read", ResourceType: "all-resources", CompartmentID: comp,
 	})
 	require.NoError(t, err)
@@ -110,6 +110,6 @@ func TestSnapshotRestoreEmptyNilSafe(t *testing.T) {
 	dst := newMock(t)
 	require.NoError(t, dst.Restore(ctx, data))
 
-	_, err = dst.CreateOCIUser(ctx, PrincipalSpec{CompartmentID: tenancy, Name: "bob"})
+	_, err = dst.CreateOCIUser(ctx, driver.OCIPrincipalSpec{CompartmentID: tenancy, Name: "bob"})
 	require.NoError(t, err)
 }

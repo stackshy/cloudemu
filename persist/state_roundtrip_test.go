@@ -798,7 +798,7 @@ func ociInstance(ctx context.Context, p *oci.Provider) (string, error) {
 }
 
 // iscsiAttach creates a volume and attaches it to instanceID over iSCSI.
-func iscsiAttach(ctx context.Context, p *oci.Provider, instanceID string) (*ocicompute.VolumeAttachment, error) {
+func iscsiAttach(ctx context.Context, p *oci.Provider, instanceID string) (*computedriver.OCIVolumeAttachment, error) {
 	c := p.Compute
 
 	vol, err := c.CreateVolume(ctx, computedriver.VolumeConfig{Size: 50})
@@ -806,7 +806,7 @@ func iscsiAttach(ctx context.Context, p *oci.Provider, instanceID string) (*ocic
 		return nil, err
 	}
 
-	return c.AttachVolumeToInstance(ctx, ocicompute.VolumeAttachment{
+	return c.AttachVolumeToInstance(ctx, computedriver.OCIVolumeAttachment{
 		InstanceID: instanceID, VolumeID: vol.ID, AttachmentType: ocicompute.AttachmentISCSI,
 	})
 }

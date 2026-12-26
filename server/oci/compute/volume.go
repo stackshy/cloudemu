@@ -5,7 +5,6 @@ import (
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	ocicompute "github.com/stackshy/cloudemu/v2/providers/oci/compute"
 	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
@@ -177,7 +176,7 @@ func (h *Handler) attachVolume(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	att, err := h.extras.AttachVolumeToInstance(r.Context(), ocicompute.VolumeAttachment{
+	att, err := h.extras.AttachVolumeToInstance(r.Context(), computedriver.OCIVolumeAttachment{
 		InstanceID:                     req.InstanceID,
 		VolumeID:                       req.VolumeID,
 		DisplayName:                    req.DisplayName,
@@ -237,7 +236,7 @@ func (h *Handler) detachVolume(w http.ResponseWriter, r *http.Request, id string
 	ocirest.WriteJSON(w, r, http.StatusNoContent, nil)
 }
 
-func (h *Handler) toVolumeAttachmentResponse(a *ocicompute.VolumeAttachment) volumeAttachmentResponse {
+func (h *Handler) toVolumeAttachmentResponse(a *computedriver.OCIVolumeAttachment) volumeAttachmentResponse {
 	return volumeAttachmentResponse{
 		ID:                             a.ID,
 		CompartmentID:                  h.compartmentOf(a.ID),

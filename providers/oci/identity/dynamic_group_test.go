@@ -21,10 +21,10 @@ const (
 // strPtr returns a pointer to s, for the optional fields of an update.
 func strPtr(s string) *string { return &s }
 
-func newDynamicGroup(t *testing.T, m *Mock) *DynamicGroupInfo {
+func newDynamicGroup(t *testing.T, m *Mock) *driver.OCIDynamicGroupInfo {
 	t.Helper()
 
-	dg, err := m.CreateOCIDynamicGroup(t.Context(), DynamicGroupSpec{
+	dg, err := m.CreateOCIDynamicGroup(t.Context(), driver.OCIDynamicGroupSpec{
 		CompartmentID: tenancy,
 		Name:          fleetName,
 		Description:   "every instance in dev",
@@ -61,13 +61,13 @@ func TestDynamicGroupLifecycle(t *testing.T) {
 	assert.Empty(t, other)
 
 	newRule := "ANY {resource.type = 'fnfunc'}"
-	upd, err := m.UpdateOCIDynamicGroup(ctx, dg.ID, DynamicGroupUpdate{MatchingRule: strPtr(newRule)})
+	upd, err := m.UpdateOCIDynamicGroup(ctx, dg.ID, driver.OCIDynamicGroupUpdate{MatchingRule: strPtr(newRule)})
 	require.NoError(t, err)
 	assert.Equal(t, newRule, upd.MatchingRule)
 	assert.Equal(t, "every instance in dev", upd.Description, "an absent field leaves the value alone")
 	assert.Equal(t, map[string]string{"team": "infra"}, upd.FreeformTags)
 
-	upd, err = m.UpdateOCIDynamicGroup(ctx, dg.ID, DynamicGroupUpdate{
+	upd, err = m.UpdateOCIDynamicGroup(ctx, dg.ID, driver.OCIDynamicGroupUpdate{
 		Description: strPtr("functions"), FreeformTags: map[string]string{},
 	})
 	require.NoError(t, err)
@@ -80,7 +80,7 @@ func TestDynamicGroupLifecycle(t *testing.T) {
 	assert.Equal(t, cerrors.NotFound, cerrors.GetCode(err))
 	assert.Equal(t, cerrors.NotFound, cerrors.GetCode(m.DeleteOCIDynamicGroup(ctx, dg.ID)))
 
-	_, err = m.UpdateOCIDynamicGroup(ctx, dg.ID, DynamicGroupUpdate{Description: strPtr("x")})
+	_, err = m.UpdateOCIDynamicGroup(ctx, dg.ID, driver.OCIDynamicGroupUpdate{Description: strPtr("x")})
 	assert.Equal(t, cerrors.NotFound, cerrors.GetCode(err))
 }
 
@@ -90,14 +90,14 @@ func TestCreateDynamicGroupRejects(t *testing.T) {
 
 	tests := []struct {
 		name string
-		spec DynamicGroupSpec
+		spec driver.OCIDynamicGroupSpec
 		want cerrors.Code
 	}{
-		{name: "no name", spec: DynamicGroupSpec{MatchingRule: fleetRule}, want: cerrors.InvalidArgument},
-		{name: "bad name", spec: DynamicGroupSpec{Name: "a b", MatchingRule: fleetRule}, want: cerrors.InvalidArgument},
-		{name: "no matching rule", spec: DynamicGroupSpec{Name: "other"}, want: cerrors.InvalidArgument},
-		{name: "duplicate name", spec: DynamicGroupSpec{Name: fleetName, MatchingRule: fleetRule}, want: cerrors.AlreadyExists},
-		{name: "duplicate ignoring case", spec: DynamicGroupSpec{Name: "FLEET", MatchingRule: fleetRule}, want: cerrors.AlreadyExists},
+		{name: "no name", spec: driver.OCIDynamicGroupSpec{MatchingRule: fleetRule}, want: cerrors.InvalidArgument},
+		{name: "bad name", spec: driver.OCIDynamicGroupSpec{Name: "a b", MatchingRule: fleetRule}, want: cerrors.InvalidArgument},
+		{name: "no matching rule", spec: driver.OCIDynamicGroupSpec{Name: "other"}, want: cerrors.InvalidArgument},
+		{name: "duplicate name", spec: driver.OCIDynamicGroupSpec{Name: fleetName, MatchingRule: fleetRule}, want: cerrors.AlreadyExists},
+		{name: "duplicate ignoring case", spec: driver.OCIDynamicGroupSpec{Name: "FLEET", MatchingRule: fleetRule}, want: cerrors.AlreadyExists},
 	}
 
 	for _, tc := range tests {
@@ -111,7 +111,7 @@ func TestCreateDynamicGroupRejects(t *testing.T) {
 func TestCreateDynamicGroupDefaultsCompartment(t *testing.T) {
 	m := newMock(t)
 
-	dg, err := m.CreateOCIDynamicGroup(t.Context(), DynamicGroupSpec{Name: fleetName, MatchingRule: fleetRule})
+	dg, err := m.CreateOCIDynamicGroup(t.Context(), driver.OCIDynamicGroupSpec{Name: fleetName, MatchingRule: fleetRule})
 	require.NoError(t, err)
 	assert.Equal(t, m.opts.CompartmentID, dg.CompartmentID)
 }
@@ -144,12 +144,12 @@ func TestDynamicGroupNameLengthBoundary(t *testing.T) {
 	m := newMock(t)
 	ctx := t.Context()
 
-	_, err := m.CreateOCIDynamicGroup(ctx, DynamicGroupSpec{
+	_, err := m.CreateOCIDynamicGroup(ctx, driver.OCIDynamicGroupSpec{
 		Name: strings.Repeat("a", maxNameLength), MatchingRule: fleetRule,
 	})
 	require.NoError(t, err, "a name of exactly the limit is accepted")
 
-	_, err = m.CreateOCIDynamicGroup(ctx, DynamicGroupSpec{
+	_, err = m.CreateOCIDynamicGroup(ctx, driver.OCIDynamicGroupSpec{
 		Name: strings.Repeat("b", maxNameLength+1), MatchingRule: fleetRule,
 	})
 	assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err))
@@ -159,7 +159,7 @@ func TestEmptyDynamicGroupUpdateChangesNothing(t *testing.T) {
 	m := newMock(t)
 	dg := newDynamicGroup(t, m)
 
-	got, err := m.UpdateOCIDynamicGroup(t.Context(), dg.ID, DynamicGroupUpdate{})
+	got, err := m.UpdateOCIDynamicGroup(t.Context(), dg.ID, driver.OCIDynamicGroupUpdate{})
 	require.NoError(t, err)
 	assert.Equal(t, dg, got)
 }
@@ -171,7 +171,7 @@ func TestDynamicGroupTagsAreCopied(t *testing.T) {
 	ctx := t.Context()
 
 	tags := map[string]string{"team": "infra"}
-	dg, err := m.CreateOCIDynamicGroup(ctx, DynamicGroupSpec{
+	dg, err := m.CreateOCIDynamicGroup(ctx, driver.OCIDynamicGroupSpec{
 		Name: fleetName, MatchingRule: fleetRule, FreeformTags: tags,
 	})
 	require.NoError(t, err)
@@ -187,7 +187,7 @@ func TestDynamicGroupTagsAreCopied(t *testing.T) {
 func TestDynamicGroupWithoutTagsHasAnEmptyMap(t *testing.T) {
 	m := newMock(t)
 
-	dg, err := m.CreateOCIDynamicGroup(t.Context(), DynamicGroupSpec{Name: fleetName, MatchingRule: fleetRule})
+	dg, err := m.CreateOCIDynamicGroup(t.Context(), driver.OCIDynamicGroupSpec{Name: fleetName, MatchingRule: fleetRule})
 	require.NoError(t, err)
 	assert.NotNil(t, dg.FreeformTags)
 	assert.Empty(t, dg.FreeformTags)
@@ -210,13 +210,13 @@ func TestListDynamicGroupsReturnsEveryGroupInTheCompartment(t *testing.T) {
 	dev := newCompartment(t, m, tenancy, devName)
 
 	for _, name := range []string{"charlie", "alpha", "bravo"} {
-		_, err := m.CreateOCIDynamicGroup(ctx, DynamicGroupSpec{
+		_, err := m.CreateOCIDynamicGroup(ctx, driver.OCIDynamicGroupSpec{
 			CompartmentID: tenancy, Name: name, MatchingRule: fleetRule,
 		})
 		require.NoError(t, err)
 	}
 
-	_, err := m.CreateOCIDynamicGroup(ctx, DynamicGroupSpec{CompartmentID: dev, Name: "indev", MatchingRule: fleetRule})
+	_, err := m.CreateOCIDynamicGroup(ctx, driver.OCIDynamicGroupSpec{CompartmentID: dev, Name: "indev", MatchingRule: fleetRule})
 	require.NoError(t, err)
 
 	list, err := m.ListOCIDynamicGroups(ctx, tenancy)
@@ -240,7 +240,7 @@ func TestDeleteCompartmentRefusedWhileAnOCIDynamicGroupIsInIt(t *testing.T) {
 	ctx := t.Context()
 	dev := newCompartment(t, m, tenancy, devName)
 
-	dg, err := m.CreateOCIDynamicGroup(ctx, DynamicGroupSpec{CompartmentID: dev, Name: fleetName, MatchingRule: fleetRule})
+	dg, err := m.CreateOCIDynamicGroup(ctx, driver.OCIDynamicGroupSpec{CompartmentID: dev, Name: fleetName, MatchingRule: fleetRule})
 	require.NoError(t, err)
 
 	err = m.DeleteCompartment(ctx, dev)
@@ -295,10 +295,10 @@ func TestGroupAndDynamicGroupNamesAreOneNamespace(t *testing.T) {
 
 	t.Run("dynamic group after group", func(t *testing.T) {
 		m := newMock(t)
-		_, err := m.CreateOCIGroup(ctx, PrincipalSpec{CompartmentID: tenancy, Name: "Ops"})
+		_, err := m.CreateOCIGroup(ctx, driver.OCIPrincipalSpec{CompartmentID: tenancy, Name: "Ops"})
 		require.NoError(t, err)
 
-		_, err = m.CreateOCIDynamicGroup(ctx, DynamicGroupSpec{Name: "ops", MatchingRule: fleetRule})
+		_, err = m.CreateOCIDynamicGroup(ctx, driver.OCIDynamicGroupSpec{Name: "ops", MatchingRule: fleetRule})
 		assert.Equal(t, cerrors.AlreadyExists, cerrors.GetCode(err))
 
 		_, err = m.CreateRole(ctx, driver.RoleConfig{Name: "OPS"})
@@ -309,7 +309,7 @@ func TestGroupAndDynamicGroupNamesAreOneNamespace(t *testing.T) {
 		m := newMock(t)
 		newDynamicGroup(t, m)
 
-		_, err := m.CreateOCIGroup(ctx, PrincipalSpec{CompartmentID: tenancy, Name: "Fleet"})
+		_, err := m.CreateOCIGroup(ctx, driver.OCIPrincipalSpec{CompartmentID: tenancy, Name: "Fleet"})
 		assert.Equal(t, cerrors.AlreadyExists, cerrors.GetCode(err))
 
 		_, err = m.CreateGroup(ctx, driver.GroupConfig{Name: "FLEET"})
@@ -320,13 +320,13 @@ func TestGroupAndDynamicGroupNamesAreOneNamespace(t *testing.T) {
 		m := newMock(t)
 		newDynamicGroup(t, m)
 
-		_, err := m.CreateOCIUser(ctx, PrincipalSpec{CompartmentID: tenancy, Name: fleetName})
+		_, err := m.CreateOCIUser(ctx, driver.OCIPrincipalSpec{CompartmentID: tenancy, Name: fleetName})
 		require.NoError(t, err)
 	})
 
 	t.Run("the name is free again once the holder is deleted", func(t *testing.T) {
 		m := newMock(t)
-		g, err := m.CreateOCIGroup(ctx, PrincipalSpec{CompartmentID: tenancy, Name: fleetName})
+		g, err := m.CreateOCIGroup(ctx, driver.OCIPrincipalSpec{CompartmentID: tenancy, Name: fleetName})
 		require.NoError(t, err)
 		require.NoError(t, m.DeleteOCIGroup(ctx, g.ID))
 
@@ -340,10 +340,10 @@ func TestWhitespaceMatchingRuleIsRejected(t *testing.T) {
 	dg := newDynamicGroup(t, m)
 
 	for _, rule := range []string{" ", "\t\n", "   "} {
-		_, err := m.CreateOCIDynamicGroup(ctx, DynamicGroupSpec{Name: "other", MatchingRule: rule})
+		_, err := m.CreateOCIDynamicGroup(ctx, driver.OCIDynamicGroupSpec{Name: "other", MatchingRule: rule})
 		assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err), "create %q", rule)
 
-		_, err = m.UpdateOCIDynamicGroup(ctx, dg.ID, DynamicGroupUpdate{
+		_, err = m.UpdateOCIDynamicGroup(ctx, dg.ID, driver.OCIDynamicGroupUpdate{
 			MatchingRule: strPtr(rule), Description: strPtr("changed"),
 		})
 		assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err), "update %q", rule)
@@ -361,7 +361,7 @@ func TestDynamicGroupUpdateCanClearTheDescription(t *testing.T) {
 	ctx := t.Context()
 	dg := newDynamicGroup(t, m)
 
-	upd, err := m.UpdateOCIDynamicGroup(ctx, dg.ID, DynamicGroupUpdate{Description: strPtr("")})
+	upd, err := m.UpdateOCIDynamicGroup(ctx, dg.ID, driver.OCIDynamicGroupUpdate{Description: strPtr("")})
 	require.NoError(t, err)
 	assert.Empty(t, upd.Description)
 	assert.Equal(t, fleetRule, upd.MatchingRule, "an absent rule is left alone")
@@ -370,6 +370,6 @@ func TestDynamicGroupUpdateCanClearTheDescription(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, got.Description)
 
-	_, err = m.UpdateOCIDynamicGroup(ctx, dg.ID, DynamicGroupUpdate{MatchingRule: strPtr("")})
+	_, err = m.UpdateOCIDynamicGroup(ctx, dg.ID, driver.OCIDynamicGroupUpdate{MatchingRule: strPtr("")})
 	assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err))
 }

@@ -16,36 +16,10 @@ import (
 // defaultListLimit is the page size OCI applies when the caller names none.
 const defaultListLimit = 1000
 
-// ObjectDetails is an object as OCI reports it in list and rename responses.
-type ObjectDetails struct {
-	Name         string
-	Size         int64
-	MD5          string
-	MultipartMD5 string
-	ETag         string
-	ContentType  string
-	TimeCreated  string
-	TimeModified string
-	StorageTier  string
-	Metadata     map[string]string
-	VersionID    string
-	DeleteMarker bool
-}
-
-// PutOptions carries the OCI-only fields that ride on a PutObject: the
-// storage tier the object lands in and its opc-meta- user metadata.
-type PutOptions struct {
-	ContentType string
-	StorageTier string
-	Metadata    map[string]string
-	IfMatch     string
-	IfNoneMatch string
-}
-
 func (m *Mock) PutObject(
 	ctx context.Context, bucket, key string, data []byte, contentType string, metadata map[string]string,
 ) error {
-	_, err := m.PutObjectWith(ctx, bucket, key, data, PutOptions{
+	_, err := m.PutObjectWith(ctx, bucket, key, data, driver.OCIPutOptions{
 		ContentType: contentType,
 		Metadata:    metadata,
 	})
@@ -56,8 +30,8 @@ func (m *Mock) PutObject(
 // PutObjectWith stores an object with OCI's per-object settings and returns
 // what OCI stamps on the response.
 func (m *Mock) PutObjectWith(
-	ctx context.Context, bucket, key string, data []byte, opts PutOptions,
-) (*ObjectDetails, error) {
+	ctx context.Context, bucket, key string, data []byte, opts driver.OCIPutOptions,
+) (*driver.OCIObjectDetails, error) {
 	if key == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "object name cannot be empty")
 	}
@@ -77,7 +51,9 @@ func (m *Mock) PutObjectWith(
 	return details, nil
 }
 
-func (m *Mock) storeNew(ctx context.Context, bucket, key string, data []byte, opts *PutOptions) (*ObjectDetails, error) {
+func (m *Mock) storeNew(
+	ctx context.Context, bucket, key string, data []byte, opts *driver.OCIPutOptions,
+) (*driver.OCIObjectDetails, error) {
 	release := m.bucketOps.HoldKeys(ctx, bucket)
 	defer release()
 
@@ -102,7 +78,7 @@ func (m *Mock) storeNew(ctx context.Context, bucket, key string, data []byte, op
 
 // planPut builds the object a put stores, once its preconditions and the
 // bucket's retention rules allow it.
-func (m *Mock) planPut(bucket, key string, data []byte, opts *PutOptions) (*bucketData, *objectData, error) {
+func (m *Mock) planPut(bucket, key string, data []byte, opts *driver.OCIPutOptions) (*bucketData, *objectData, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -218,7 +194,7 @@ func (m *Mock) HeadObject(_ context.Context, bucket, key string) (*driver.Object
 
 // ObjectDetailsOf returns the OCI projection of an object's current version,
 // carrying the fields the portable ObjectInfo has no room for.
-func (m *Mock) ObjectDetailsOf(_ context.Context, bucket, key string) (*ObjectDetails, error) {
+func (m *Mock) ObjectDetailsOf(_ context.Context, bucket, key string) (*driver.OCIObjectDetails, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -249,7 +225,7 @@ func (m *Mock) DeleteObject(ctx context.Context, bucket, key string) error {
 
 // RenameObject moves an object to a new name within the same bucket, OCI's
 // atomic rename action. newName must not already exist.
-func (m *Mock) RenameObject(ctx context.Context, bucket, sourceName, newName string) (*ObjectDetails, error) {
+func (m *Mock) RenameObject(ctx context.Context, bucket, sourceName, newName string) (*driver.OCIObjectDetails, error) {
 	if sourceName == "" || newName == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "sourceName and newName are required")
 	}
@@ -322,34 +298,17 @@ func (m *Mock) planRename(bucket, sourceName, newName string) (*bucketData, *obj
 // CopyObject copies an object between buckets in this namespace. OCI runs the
 // copy asynchronously; the wire layer records the work request.
 func (m *Mock) CopyObject(ctx context.Context, dstBucket, dstKey string, src driver.CopySource) error {
-	return m.CopyObjectWith(ctx, CopySpec{
+	return m.CopyObjectWith(ctx, driver.OCICopySpec{
 		SourceBucket: src.Bucket, SourceObject: src.Key,
 		DestinationBucket: dstBucket, DestinationObject: dstKey,
 	})
-}
-
-// CopySpec is OCI's CopyObjectDetails within one namespace and region. Nil
-// Metadata keeps the source's user metadata; an empty StorageTier keeps its
-// tier.
-type CopySpec struct {
-	SourceBucket       string
-	SourceObject       string
-	SourceVersionID    string
-	SourceIfMatch      string
-	DestinationBucket  string
-	DestinationObject  string
-	DestinationIfMatch string
-	// DestinationIfNoneMatch accepts only "*", as OCI's does.
-	DestinationIfNoneMatch string
-	Metadata               map[string]string
-	StorageTier            string
 }
 
 // CopyObjectWith copies an object, honoring the source version, both sides'
 // ETag preconditions, and a replacement metadata set and storage tier.
 //
 //nolint:gocritic // CopySpec is a request shape, passed by value like BucketSpec.
-func (m *Mock) CopyObjectWith(ctx context.Context, spec CopySpec) error {
+func (m *Mock) CopyObjectWith(ctx context.Context, spec driver.OCICopySpec) error {
 	if spec.StorageTier != "" && !validStorageTier(spec.StorageTier) {
 		return cerrors.Newf(cerrors.InvalidArgument, "unsupported storageTier %q", spec.StorageTier)
 	}
@@ -378,7 +337,7 @@ func (m *Mock) CopyObjectWith(ctx context.Context, spec CopySpec) error {
 // come from.
 //
 //nolint:gocritic // mirrors CopyObjectWith's by-value spec.
-func (m *Mock) planCopy(spec CopySpec) (*bucketData, *objectData, config.StorageRef, error) {
+func (m *Mock) planCopy(spec driver.OCICopySpec) (*bucketData, *objectData, config.StorageRef, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -429,7 +388,7 @@ func (m *Mock) planCopy(spec CopySpec) (*bucketData, *objectData, config.Storage
 // preconditions and the destination's retention hold. Callers hold mu.
 //
 //nolint:gocritic // mirrors CopyObjectWith's by-value spec.
-func (m *Mock) copyDestinationLocked(spec CopySpec, sourceETag string) (*bucketData, error) {
+func (m *Mock) copyDestinationLocked(spec driver.OCICopySpec, sourceETag string) (*bucketData, error) {
 	if err := checkETag(sourceETag, spec.SourceIfMatch, ""); err != nil {
 		return nil, err
 	}
@@ -455,7 +414,7 @@ func (m *Mock) copyDestinationLocked(spec CopySpec, sourceETag string) (*bucketD
 // version. Callers hold mu.
 //
 //nolint:gocritic // mirrors CopyObjectWith's by-value spec.
-func copySourceLocked(bkt *bucketData, spec CopySpec) (*objectVersion, error) {
+func copySourceLocked(bkt *bucketData, spec driver.OCICopySpec) (*objectVersion, error) {
 	if spec.SourceVersionID == "" {
 		obj, err := objectLocked(bkt, spec.SourceObject)
 		if err != nil {
@@ -561,7 +520,7 @@ func walkObjectsLocked(bkt *bucketData, opts driver.ListOptions, prefixes *[]str
 // and MD5 the portable ObjectInfo has no field for.
 func (m *Mock) ListObjectDetails(
 	_ context.Context, bucket string, opts driver.ListOptions,
-) (items []ObjectDetails, prefixes []string, nextPageToken string, err error) {
+) (items []driver.OCIObjectDetails, prefixes []string, nextPageToken string, err error) {
 	m.mu.RLock()
 
 	bkt, err := m.bucketLocked(bucket)
@@ -572,7 +531,7 @@ func (m *Mock) ListObjectDetails(
 
 	objects := walkObjectsLocked(bkt, opts, &prefixes)
 
-	matched := make([]ObjectDetails, 0, len(objects))
+	matched := make([]driver.OCIObjectDetails, 0, len(objects))
 	for _, obj := range objects {
 		matched = append(matched, detailsOf(obj))
 	}
@@ -604,8 +563,8 @@ func infoOf(obj *objectData) driver.ObjectInfo {
 	}
 }
 
-func detailsOf(obj *objectData) ObjectDetails {
-	return ObjectDetails{
+func detailsOf(obj *objectData) driver.OCIObjectDetails {
+	return driver.OCIObjectDetails{
 		Name:         obj.Name,
 		Size:         obj.Size,
 		MD5:          obj.ContentMD5,

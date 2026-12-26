@@ -47,7 +47,7 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	active, err := src.CreateSubscription(ctx, SubscriptionSpec{
+	active, err := src.CreateSubscription(ctx, driver.OCISubscriptionSpec{
 		TopicID: topic.ID, CompartmentID: snapCompartment,
 		Protocol: ProtocolEmail, Endpoint: "ops@example.com",
 	})
@@ -56,13 +56,13 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 	_, err = src.ConfirmSubscription(ctx, active.ID, active.ConfirmationToken, ProtocolEmail)
 	require.NoError(t, err)
 
-	pending, err := src.CreateSubscription(ctx, SubscriptionSpec{
+	pending, err := src.CreateSubscription(ctx, driver.OCISubscriptionSpec{
 		TopicID: other.ID, CompartmentID: snapCompartment,
 		Protocol: ProtocolEmail, Endpoint: "audit@example.com",
 	})
 	require.NoError(t, err)
 
-	_, err = src.PublishMessage(ctx, topic.ID, MessageSpec{Title: "deploy", Body: "shipped"})
+	_, err = src.PublishMessage(ctx, topic.ID, driver.OCIMessageSpec{Title: "deploy", Body: "shipped"})
 	require.NoError(t, err)
 
 	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
@@ -119,7 +119,7 @@ func TestSnapshotKeepsAPendingSubscriptionConfirmable(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	pending, err := src.CreateSubscription(ctx, SubscriptionSpec{
+	pending, err := src.CreateSubscription(ctx, driver.OCISubscriptionSpec{
 		TopicID: topic.ID, CompartmentID: snapCompartment,
 		Protocol: ProtocolEmail, Endpoint: "ops@example.com",
 	})
@@ -138,7 +138,7 @@ func TestSnapshotKeepsAPendingSubscriptionConfirmable(t *testing.T) {
 	assert.Equal(t, pending.ConfirmationToken, got.ConfirmationToken)
 
 	// Publishing before the confirmation still delivers to nobody.
-	_, err = dst.PublishMessage(ctx, topic.ID, MessageSpec{Body: "early"})
+	_, err = dst.PublishMessage(ctx, topic.ID, driver.OCIMessageSpec{Body: "early"})
 	require.NoError(t, err)
 	assert.Empty(t, dst.Deliveries(pending.ID))
 
@@ -147,7 +147,7 @@ func TestSnapshotKeepsAPendingSubscriptionConfirmable(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, pending.ID, result.SubscriptionID)
 
-	_, err = dst.PublishMessage(ctx, topic.ID, MessageSpec{Body: "later"})
+	_, err = dst.PublishMessage(ctx, topic.ID, driver.OCIMessageSpec{Body: "later"})
 	require.NoError(t, err)
 
 	delivered := dst.Deliveries(pending.ID)
