@@ -311,7 +311,7 @@ func resourceManagerAsyncCalls() []asyncCall {
 
 // TestAzureAsyncHeaderGoldens pins the long-running operation headers of every
 // ARM write that sends them. Operation ids are "{id}" and query strings are
-// left out; TestAzureOperationURLs covers both.
+// left out: TestAzureSDKPollers follows the URLs.
 func TestAzureAsyncHeaderGoldens(t *testing.T) {
 	_, h, _ := goldenAssemble(t)
 	setup := asyncCall{http.MethodPut, goldenRG, `{` + goldenLoc + `}`}
