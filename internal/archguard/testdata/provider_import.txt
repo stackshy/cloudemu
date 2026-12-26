@@ -118,13 +118,6 @@ server/oci/objectstorage/object.go:import providers/oci/objectstorage	debt	H1	WS
 server/oci/objectstorage/par.go:import providers/oci/objectstorage	debt	H1	WS4-02c
 server/oci/objectstorage/retention.go:import providers/oci/objectstorage	debt	H1	WS4-02c
 server/oci/oci.go:import providers/kubernetes	debt	H1	WS4-02c
-server/oci/vault/bundle.go:import providers/oci/vault	debt	H1	DEF-driver-oci-vault
-server/oci/vault/crypto.go:import providers/oci/vault	debt	H1	DEF-driver-oci-vault
-server/oci/vault/extras.go:import providers/oci/vault	debt	H1	DEF-driver-oci-vault
-server/oci/vault/handler.go:import providers/oci/vault	debt	H1	DEF-driver-oci-vault
-server/oci/vault/key.go:import providers/oci/vault	debt	H1	DEF-driver-oci-vault
-server/oci/vault/secret.go:import providers/oci/vault	debt	H1	DEF-driver-oci-vault
-server/oci/vault/vault.go:import providers/oci/vault	debt	H1	DEF-driver-oci-vault
 server/oci/vcn/convert.go:import providers/oci/vcn	debt	H1	WS4-02c
 server/oci/vcn/dhcp.go:import providers/oci/vcn	debt	H1	WS4-02c
 server/oci/vcn/handler.go:import providers/oci/vcn	debt	H1	WS4-02c

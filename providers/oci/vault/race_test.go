@@ -31,7 +31,7 @@ func TestConcurrentVersionWritesAndReads(t *testing.T) {
 	created, err := m.CreateSecret(ctx, driver.SecretConfig{Name: "hot"}, []byte("initial"))
 	require.NoError(t, err)
 
-	s, err := m.GetOCISecret(created.ID)
+	s, err := m.GetOCISecret(ctx, created.ID)
 	require.NoError(t, err)
 
 	var wg sync.WaitGroup
@@ -50,7 +50,7 @@ func TestConcurrentVersionWritesAndReads(t *testing.T) {
 		go func() {
 			defer wg.Done()
 
-			if _, err := m.GetSecretBundle(s.ID, BundleSelector{}); err != nil {
+			if _, err := m.GetSecretBundle(ctx, s.ID, driver.OCIBundleSelector{}); err != nil {
 				t.Errorf("GetSecretBundle: %v", err)
 			}
 		}()
@@ -58,7 +58,7 @@ func TestConcurrentVersionWritesAndReads(t *testing.T) {
 		go func() {
 			defer wg.Done()
 
-			if _, err := m.ListOCISecretVersions(s.ID); err != nil {
+			if _, err := m.ListOCISecretVersions(ctx, s.ID); err != nil {
 				t.Errorf("ListOCISecretVersions: %v", err)
 			}
 		}()
@@ -66,7 +66,7 @@ func TestConcurrentVersionWritesAndReads(t *testing.T) {
 		go func() {
 			defer wg.Done()
 
-			if _, err := m.ListOCISecrets(testCompartment, "", ""); err != nil {
+			if _, err := m.ListOCISecrets(ctx, testCompartment, "", ""); err != nil {
 				t.Errorf("ListOCISecrets: %v", err)
 			}
 		}()
@@ -74,7 +74,7 @@ func TestConcurrentVersionWritesAndReads(t *testing.T) {
 		go func() {
 			defer wg.Done()
 
-			if _, err := m.CreateKeyVersion(s.KeyID); err != nil {
+			if _, err := m.CreateKeyVersion(ctx, s.KeyID); err != nil {
 				t.Errorf("CreateKeyVersion: %v", err)
 			}
 		}()
@@ -82,7 +82,7 @@ func TestConcurrentVersionWritesAndReads(t *testing.T) {
 
 	wg.Wait()
 
-	versions, err := m.ListOCISecretVersions(s.ID)
+	versions, err := m.ListOCISecretVersions(ctx, s.ID)
 	require.NoError(t, err)
 	assert.Len(t, versions, raceGoroutines+1)
 }
@@ -124,7 +124,7 @@ func TestConcurrentCreateOfTheSameName(t *testing.T) {
 	assert.Equal(t, int64(raceGoroutines-1), conflict.Load())
 
 	// The default vault was minted exactly once despite the contention.
-	vaults, err := m.ListVaults(testCompartment)
+	vaults, err := m.ListVaults(ctx, testCompartment)
 	require.NoError(t, err)
 	assert.Len(t, vaults, 1)
 }
@@ -132,6 +132,8 @@ func TestConcurrentCreateOfTheSameName(t *testing.T) {
 // Scheduling and cancelling a deletion concurrently must leave the secret in
 // one of the two states, never a torn one.
 func TestConcurrentScheduleAndCancelDeletion(t *testing.T) {
+	ctx := t.Context()
+
 	t.Parallel()
 
 	m := newTestMock()
@@ -146,20 +148,20 @@ func TestConcurrentScheduleAndCancelDeletion(t *testing.T) {
 			defer wg.Done()
 
 			//nolint:errcheck // either order is legal; the test is for the race detector.
-			m.ScheduleOCISecretDeletion(s.ID, "", "")
+			m.ScheduleOCISecretDeletion(ctx, s.ID, "", "")
 		}()
 
 		go func() {
 			defer wg.Done()
 
 			//nolint:errcheck // either order is legal; the test is for the race detector.
-			m.CancelOCISecretDeletion(s.ID, "")
+			m.CancelOCISecretDeletion(ctx, s.ID, "")
 		}()
 
 		go func() {
 			defer wg.Done()
 
-			if _, err := m.GetOCISecret(s.ID); err != nil {
+			if _, err := m.GetOCISecret(ctx, s.ID); err != nil {
 				t.Errorf("GetOCISecret: %v", err)
 			}
 		}()
@@ -167,7 +169,7 @@ func TestConcurrentScheduleAndCancelDeletion(t *testing.T) {
 
 	wg.Wait()
 
-	got, err := m.GetOCISecret(s.ID)
+	got, err := m.GetOCISecret(ctx, s.ID)
 	require.NoError(t, err)
 	assert.Contains(t, []string{StateActive, StatePendingDeletion}, got.LifecycleState)
 }

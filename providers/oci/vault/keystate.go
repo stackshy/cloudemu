@@ -1,25 +1,28 @@
 package vault
 
 import (
+	"context"
+
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
+	"github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
 // EnableKey returns a DISABLED key to ENABLED. Under AsyncSettle the key
 // reports ENABLING first.
-func (m *Mock) EnableKey(id, ifMatch string) (*KeyInfo, error) {
+func (m *Mock) EnableKey(_ context.Context, id, ifMatch string) (*driver.OCIKeyInfo, error) {
 	return m.switchKey(id, ifMatch, StateDisabled, StateEnabling, StateEnabled)
 }
 
 // DisableKey takes an ENABLED key out of use. Under AsyncSettle the key
 // reports DISABLING first.
-func (m *Mock) DisableKey(id, ifMatch string) (*KeyInfo, error) {
+func (m *Mock) DisableKey(_ context.Context, id, ifMatch string) (*driver.OCIKeyInfo, error) {
 	return m.switchKey(id, ifMatch, StateEnabled, StateDisabling, StateDisabled)
 }
 
 // switchKey moves a key from one settled state to another, reporting the
 // transient state in between while the settle window lasts.
-func (m *Mock) switchKey(id, ifMatch, from, transient, to string) (*KeyInfo, error) {
+func (m *Mock) switchKey(id, ifMatch, from, transient, to string) (*driver.OCIKeyInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -100,7 +103,9 @@ func restoreKey(k *keyData) {
 // ScheduleKeyVersionDeletion marks one key version for deletion at the given
 // time, which must fall between 7 and 30 days out. The key's current version
 // is refused: the key would have nothing left to encrypt with.
-func (m *Mock) ScheduleKeyVersionDeletion(keyID, versionID, at, ifMatch string) (*KeyVersionInfo, error) {
+func (m *Mock) ScheduleKeyVersionDeletion(
+	_ context.Context, keyID, versionID, at, ifMatch string,
+) (*driver.OCIKeyVersionInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -145,7 +150,7 @@ func (m *Mock) setVersionDeletionLocked(id, when string) *KeyVersionInfo {
 
 // CancelKeyVersionDeletion returns a key version scheduled for deletion to
 // ENABLED.
-func (m *Mock) CancelKeyVersionDeletion(keyID, versionID, ifMatch string) (*KeyVersionInfo, error) {
+func (m *Mock) CancelKeyVersionDeletion(_ context.Context, keyID, versionID, ifMatch string) (*driver.OCIKeyVersionInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

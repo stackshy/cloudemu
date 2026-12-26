@@ -5,6 +5,7 @@
 package vault
 
 import (
+	"context"
 	"strings"
 	"sync"
 	"time"
@@ -18,9 +19,15 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
-// Compile-time check that Mock implements the portable driver. The OCI-shaped
-// capabilities live in server/oci/vault and are checked there.
-var _ driver.Secrets = (*Mock)(nil)
+// Compile-time checks that Mock implements the portable driver and the
+// OCI-shaped capabilities the portable interface has no room for.
+var (
+	_ driver.Secrets    = (*Mock)(nil)
+	_ driver.OCIVaults  = (*Mock)(nil)
+	_ driver.OCIKeys    = (*Mock)(nil)
+	_ driver.OCICrypto  = (*Mock)(nil)
+	_ driver.OCISecrets = (*Mock)(nil)
+)
 
 const timeFormat = time.RFC3339
 
@@ -70,45 +77,6 @@ const (
 	defaultVaultName = "cloudemu-default-vault"
 	defaultKeyName   = "cloudemu-default-key"
 )
-
-// VaultSpec describes a vault to create.
-//
-//nolint:revive // Spec alone would not distinguish it from KeySpec and SecretSpec.
-type VaultSpec struct {
-	CompartmentID string
-	DisplayName   string
-	// VaultType is DEFAULT or VIRTUAL_PRIVATE; empty means DEFAULT.
-	VaultType    string
-	FreeformTags map[string]string
-}
-
-// Update carries the mutable fields of a vault or a key. A nil field leaves
-// the stored value alone.
-type Update struct {
-	DisplayName  *string
-	FreeformTags map[string]string
-	// IfMatch, when set, must equal the stored etag.
-	IfMatch string
-}
-
-// VaultInfo describes a vault.
-//
-//nolint:revive // Info alone would not distinguish it from KeyInfo and SecretInfo.
-type VaultInfo struct {
-	ID            string
-	CompartmentID string
-	DisplayName   string
-	VaultType     string
-	WrappingKeyID string
-	// EndpointLabel is the short host label a vault's endpoints can lead
-	// with. The wire layer renders the endpoints against its own address.
-	EndpointLabel  string
-	LifecycleState string
-	TimeCreated    string
-	TimeOfDeletion string
-	Etag           string
-	FreeformTags   map[string]string
-}
 
 type vaultData struct {
 	ID             string
@@ -171,7 +139,7 @@ func (m *Mock) now() string {
 
 // CreateVault creates a vault. Real OCI runs this asynchronously; CloudEmu
 // completes it before returning and the wire layer records the work request.
-func (m *Mock) CreateVault(spec *VaultSpec) (*VaultInfo, error) {
+func (m *Mock) CreateVault(_ context.Context, spec *driver.OCIVaultSpec) (*driver.OCIVaultInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -197,7 +165,7 @@ func (m *Mock) CreateVault(spec *VaultSpec) (*VaultInfo, error) {
 }
 
 // newVaultLocked stores a vault built from spec.
-func (m *Mock) newVaultLocked(spec *VaultSpec, vaultType string) *vaultData {
+func (m *Mock) newVaultLocked(spec *driver.OCIVaultSpec, vaultType string) *vaultData {
 	id := m.newOCID(typeVault)
 	v := &vaultData{
 		ID:             id,
@@ -217,9 +185,7 @@ func (m *Mock) newVaultLocked(spec *VaultSpec, vaultType string) *vaultData {
 }
 
 // GetVault returns a vault by OCID.
-//
-//cloudemu:nointercept H1-def-driverless-providers: the Vault and key operations have no driver
-func (m *Mock) GetVault(id string) (*VaultInfo, error) {
+func (m *Mock) GetVault(_ context.Context, id string) (*driver.OCIVaultInfo, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -234,14 +200,12 @@ func (m *Mock) GetVault(id string) (*VaultInfo, error) {
 }
 
 // ListVaults returns the vaults in a compartment, ordered by OCID.
-//
-//cloudemu:nointercept H1-def-driverless-providers: the Vault and key operations have no driver
-func (m *Mock) ListVaults(compartmentID string) ([]VaultInfo, error) {
+func (m *Mock) ListVaults(_ context.Context, compartmentID string) ([]driver.OCIVaultInfo, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	filter := scope.Scope{Compartment: compartmentID}
-	out := make([]VaultInfo, 0, m.vaults.Len())
+	out := make([]driver.OCIVaultInfo, 0, m.vaults.Len())
 
 	for _, v := range m.vaults.SortedValues() {
 		if !v.Scope.Matches(filter) {
@@ -255,9 +219,7 @@ func (m *Mock) ListVaults(compartmentID string) ([]VaultInfo, error) {
 }
 
 // UpdateVault replaces a vault's display name and freeform tags.
-//
-//cloudemu:nointercept H1-def-driverless-providers: the Vault and key operations have no driver
-func (m *Mock) UpdateVault(id string, upd Update) (*VaultInfo, error) {
+func (m *Mock) UpdateVault(_ context.Context, id string, upd driver.OCIVaultUpdate) (*driver.OCIVaultInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -297,7 +259,7 @@ func (m *Mock) changeVaultLocked(id string, fn func(*vaultData)) *VaultInfo {
 // real OCI does. Every key in the vault not already pending deletion follows
 // it; a key already due after the vault is refused. Nothing reaps the vault:
 // it stays PENDING_DELETION until the deletion is canceled.
-func (m *Mock) ScheduleVaultDeletion(id, at, ifMatch string) (*VaultInfo, error) {
+func (m *Mock) ScheduleVaultDeletion(_ context.Context, id, at, ifMatch string) (*driver.OCIVaultInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -340,7 +302,7 @@ func (m *Mock) ScheduleVaultDeletion(id, at, ifMatch string) (*VaultInfo, error)
 
 // CancelVaultDeletion returns a vault scheduled for deletion to ACTIVE, and
 // restores the keys its scheduling moved to the states they were in.
-func (m *Mock) CancelVaultDeletion(id, ifMatch string) (*VaultInfo, error) {
+func (m *Mock) CancelVaultDeletion(_ context.Context, id, ifMatch string) (*driver.OCIVaultInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -368,7 +330,7 @@ func (m *Mock) CancelVaultDeletion(id, ifMatch string) (*VaultInfo, error) {
 // ChangeVaultCompartment moves a vault to another compartment. The keys and
 // secrets it holds keep the compartment they were created in, as in real OCI.
 // It returns the vault's new etag.
-func (m *Mock) ChangeVaultCompartment(id, compartmentID, ifMatch string) (string, error) {
+func (m *Mock) ChangeVaultCompartment(_ context.Context, id, compartmentID, ifMatch string) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -497,7 +459,9 @@ func EndpointLabel(vaultID string) string {
 }
 
 // VaultIDByLabel resolves an endpoint label back to its vault.
-func (m *Mock) VaultIDByLabel(label string) (string, bool) {
+//
+//cloudemu:nointercept a routing lookup on a vault's endpoint host; no OCI operation
+func (m *Mock) VaultIDByLabel(_ context.Context, label string) (string, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -511,8 +475,8 @@ func (m *Mock) VaultIDByLabel(label string) (string, bool) {
 }
 
 // toVaultInfo projects stored vault state.
-func (*Mock) toVaultInfo(v *vaultData) VaultInfo {
-	return VaultInfo{
+func (*Mock) toVaultInfo(v *vaultData) driver.OCIVaultInfo {
+	return driver.OCIVaultInfo{
 		ID:             v.ID,
 		CompartmentID:  v.Scope.Compartment,
 		DisplayName:    v.DisplayName,

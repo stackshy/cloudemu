@@ -26,6 +26,144 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 	return &API{Mock: m, chain: chain, native: native}
 }
 
+func (a *API) CancelKeyDeletion(ctx context.Context, id string, ifMatch string) (*driver.OCIKeyInfo, error) {
+	if a.chain == nil {
+		return a.Mock.CancelKeyDeletion(ctx, id, ifMatch)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "secrets", Native: a.native, Operation: "CancelKeyDeletion", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id, "ifMatch": ifMatch} },
+		func(ctx context.Context) (*driver.OCIKeyInfo, error) {
+			return a.Mock.CancelKeyDeletion(ctx, id, ifMatch)
+		})
+}
+
+func (a *API) CancelKeyVersionDeletion(ctx context.Context, keyID string, versionID string, ifMatch string) (*driver.OCIKeyVersionInfo, error) {
+	if a.chain == nil {
+		return a.Mock.CancelKeyVersionDeletion(ctx, keyID, versionID, ifMatch)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "secrets", Native: a.native, Operation: "CancelKeyVersionDeletion", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"keyID": keyID, "versionID": versionID, "ifMatch": ifMatch}
+		},
+		func(ctx context.Context) (*driver.OCIKeyVersionInfo, error) {
+			return a.Mock.CancelKeyVersionDeletion(ctx, keyID, versionID, ifMatch)
+		})
+}
+
+func (a *API) CancelOCISecretDeletion(ctx context.Context, id string, ifMatch string) (*driver.OCISecretInfo, error) {
+	if a.chain == nil {
+		return a.Mock.CancelOCISecretDeletion(ctx, id, ifMatch)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "secrets", Native: a.native, Operation: "CancelOCISecretDeletion", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id, "ifMatch": ifMatch} },
+		func(ctx context.Context) (*driver.OCISecretInfo, error) {
+			return a.Mock.CancelOCISecretDeletion(ctx, id, ifMatch)
+		})
+}
+
+func (a *API) CancelSecretVersionDeletion(ctx context.Context, secretID string, number int64, ifMatch string) (*driver.OCISecretVersionInfo, error) {
+	if a.chain == nil {
+		return a.Mock.CancelSecretVersionDeletion(ctx, secretID, number, ifMatch)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "secrets", Native: a.native, Operation: "CancelSecretVersionDeletion", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"secretID": secretID, "number": number, "ifMatch": ifMatch}
+		},
+		func(ctx context.Context) (*driver.OCISecretVersionInfo, error) {
+			return a.Mock.CancelSecretVersionDeletion(ctx, secretID, number, ifMatch)
+		})
+}
+
+func (a *API) CancelVaultDeletion(ctx context.Context, id string, ifMatch string) (*driver.OCIVaultInfo, error) {
+	if a.chain == nil {
+		return a.Mock.CancelVaultDeletion(ctx, id, ifMatch)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "secrets", Native: a.native, Operation: "CancelVaultDeletion", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id, "ifMatch": ifMatch} },
+		func(ctx context.Context) (*driver.OCIVaultInfo, error) {
+			return a.Mock.CancelVaultDeletion(ctx, id, ifMatch)
+		})
+}
+
+func (a *API) ChangeKeyCompartment(ctx context.Context, id string, compartmentID string, ifMatch string) (string, error) {
+	if a.chain == nil {
+		return a.Mock.ChangeKeyCompartment(ctx, id, compartmentID, ifMatch)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "secrets", Native: a.native, Operation: "ChangeKeyCompartment", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"id": id, "compartmentID": compartmentID, "ifMatch": ifMatch}
+		},
+		func(ctx context.Context) (string, error) {
+			return a.Mock.ChangeKeyCompartment(ctx, id, compartmentID, ifMatch)
+		})
+}
+
+func (a *API) ChangeSecretCompartment(ctx context.Context, id string, compartmentID string, ifMatch string) (string, error) {
+	if a.chain == nil {
+		return a.Mock.ChangeSecretCompartment(ctx, id, compartmentID, ifMatch)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "secrets", Native: a.native, Operation: "ChangeSecretCompartment", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"id": id, "compartmentID": compartmentID, "ifMatch": ifMatch}
+		},
+		func(ctx context.Context) (string, error) {
+			return a.Mock.ChangeSecretCompartment(ctx, id, compartmentID, ifMatch)
+		})
+}
+
+func (a *API) ChangeVaultCompartment(ctx context.Context, id string, compartmentID string, ifMatch string) (string, error) {
+	if a.chain == nil {
+		return a.Mock.ChangeVaultCompartment(ctx, id, compartmentID, ifMatch)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "secrets", Native: a.native, Operation: "ChangeVaultCompartment", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"id": id, "compartmentID": compartmentID, "ifMatch": ifMatch}
+		},
+		func(ctx context.Context) (string, error) {
+			return a.Mock.ChangeVaultCompartment(ctx, id, compartmentID, ifMatch)
+		})
+}
+
+func (a *API) CreateKey(ctx context.Context, spec *driver.OCIKeySpec) (*driver.OCIKeyInfo, error) {
+	if a.chain == nil {
+		return a.Mock.CreateKey(ctx, spec)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "secrets", Native: a.native, Operation: "CreateKey", CanFail: true},
+		func() map[string]any { return map[string]any{"spec": spec} },
+		func(ctx context.Context) (*driver.OCIKeyInfo, error) { return a.Mock.CreateKey(ctx, spec) })
+}
+
+func (a *API) CreateKeyVersion(ctx context.Context, keyID string) (*driver.OCIKeyVersionInfo, error) {
+	if a.chain == nil {
+		return a.Mock.CreateKeyVersion(ctx, keyID)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "secrets", Native: a.native, Operation: "CreateKeyVersion", CanFail: true},
+		func() map[string]any { return map[string]any{"keyID": keyID} },
+		func(ctx context.Context) (*driver.OCIKeyVersionInfo, error) {
+			return a.Mock.CreateKeyVersion(ctx, keyID)
+		})
+}
+
+func (a *API) CreateOCISecret(ctx context.Context, spec *driver.OCISecretSpec) (*driver.OCISecretInfo, error) {
+	if a.chain == nil {
+		return a.Mock.CreateOCISecret(ctx, spec)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "secrets", Native: a.native, Operation: "CreateOCISecret", CanFail: true},
+		func() map[string]any { return map[string]any{"spec": spec} },
+		func(ctx context.Context) (*driver.OCISecretInfo, error) { return a.Mock.CreateOCISecret(ctx, spec) })
+}
+
 func (a *API) CreateSecret(ctx context.Context, cfg driver.SecretConfig, value []byte) (*driver.SecretInfo, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -37,6 +175,26 @@ func (a *API) CreateSecret(ctx context.Context, cfg driver.SecretConfig, value [
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "secrets", Native: a.native, Operation: "CreateSecret", CanFail: true},
 		func() map[string]any { return map[string]any{"cfg": cfg, "value": value} },
 		func(ctx context.Context) (*driver.SecretInfo, error) { return a.Mock.CreateSecret(ctx, cfg, value) })
+}
+
+func (a *API) CreateVault(ctx context.Context, spec *driver.OCIVaultSpec) (*driver.OCIVaultInfo, error) {
+	if a.chain == nil {
+		return a.Mock.CreateVault(ctx, spec)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "secrets", Native: a.native, Operation: "CreateVault", CanFail: true},
+		func() map[string]any { return map[string]any{"spec": spec} },
+		func(ctx context.Context) (*driver.OCIVaultInfo, error) { return a.Mock.CreateVault(ctx, spec) })
+}
+
+func (a *API) Decrypt(ctx context.Context, in *driver.OCIDecryptInput) (*driver.OCIDecryptedData, error) {
+	if a.chain == nil {
+		return a.Mock.Decrypt(ctx, in)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "secrets", Native: a.native, Operation: "Decrypt", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in} },
+		func(ctx context.Context) (*driver.OCIDecryptedData, error) { return a.Mock.Decrypt(ctx, in) })
 }
 
 func (a *API) DeleteSecret(ctx context.Context, name string) error {
@@ -52,6 +210,90 @@ func (a *API) DeleteSecret(ctx context.Context, name string) error {
 		func(ctx context.Context) error { return a.Mock.DeleteSecret(ctx, name) })
 }
 
+func (a *API) DisableKey(ctx context.Context, id string, ifMatch string) (*driver.OCIKeyInfo, error) {
+	if a.chain == nil {
+		return a.Mock.DisableKey(ctx, id, ifMatch)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "secrets", Native: a.native, Operation: "DisableKey", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id, "ifMatch": ifMatch} },
+		func(ctx context.Context) (*driver.OCIKeyInfo, error) { return a.Mock.DisableKey(ctx, id, ifMatch) })
+}
+
+func (a *API) EnableKey(ctx context.Context, id string, ifMatch string) (*driver.OCIKeyInfo, error) {
+	if a.chain == nil {
+		return a.Mock.EnableKey(ctx, id, ifMatch)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "secrets", Native: a.native, Operation: "EnableKey", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id, "ifMatch": ifMatch} },
+		func(ctx context.Context) (*driver.OCIKeyInfo, error) { return a.Mock.EnableKey(ctx, id, ifMatch) })
+}
+
+func (a *API) Encrypt(ctx context.Context, in *driver.OCIEncryptInput) (*driver.OCIEncryptedData, error) {
+	if a.chain == nil {
+		return a.Mock.Encrypt(ctx, in)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "secrets", Native: a.native, Operation: "Encrypt", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in} },
+		func(ctx context.Context) (*driver.OCIEncryptedData, error) { return a.Mock.Encrypt(ctx, in) })
+}
+
+func (a *API) GenerateDataKey(ctx context.Context, in *driver.OCIDataKeyInput) (*driver.OCIDataKey, error) {
+	if a.chain == nil {
+		return a.Mock.GenerateDataKey(ctx, in)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "secrets", Native: a.native, Operation: "GenerateDataKey", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in} },
+		func(ctx context.Context) (*driver.OCIDataKey, error) { return a.Mock.GenerateDataKey(ctx, in) })
+}
+
+func (a *API) GetKey(ctx context.Context, id string) (*driver.OCIKeyInfo, error) {
+	if a.chain == nil {
+		return a.Mock.GetKey(ctx, id)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "secrets", Native: a.native, Operation: "GetKey", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id} },
+		func(ctx context.Context) (*driver.OCIKeyInfo, error) { return a.Mock.GetKey(ctx, id) })
+}
+
+func (a *API) GetKeyVersion(ctx context.Context, keyID string, versionID string) (*driver.OCIKeyVersionInfo, error) {
+	if a.chain == nil {
+		return a.Mock.GetKeyVersion(ctx, keyID, versionID)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "secrets", Native: a.native, Operation: "GetKeyVersion", CanFail: true},
+		func() map[string]any { return map[string]any{"keyID": keyID, "versionID": versionID} },
+		func(ctx context.Context) (*driver.OCIKeyVersionInfo, error) {
+			return a.Mock.GetKeyVersion(ctx, keyID, versionID)
+		})
+}
+
+func (a *API) GetOCISecret(ctx context.Context, id string) (*driver.OCISecretInfo, error) {
+	if a.chain == nil {
+		return a.Mock.GetOCISecret(ctx, id)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "secrets", Native: a.native, Operation: "GetOCISecret", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id} },
+		func(ctx context.Context) (*driver.OCISecretInfo, error) { return a.Mock.GetOCISecret(ctx, id) })
+}
+
+func (a *API) GetOCISecretVersion(ctx context.Context, secretID string, number int64) (*driver.OCISecretVersionInfo, error) {
+	if a.chain == nil {
+		return a.Mock.GetOCISecretVersion(ctx, secretID, number)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "secrets", Native: a.native, Operation: "GetOCISecretVersion", CanFail: true},
+		func() map[string]any { return map[string]any{"secretID": secretID, "number": number} },
+		func(ctx context.Context) (*driver.OCISecretVersionInfo, error) {
+			return a.Mock.GetOCISecretVersion(ctx, secretID, number)
+		})
+}
+
 func (a *API) GetSecret(ctx context.Context, name string) (*driver.SecretInfo, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -63,6 +305,30 @@ func (a *API) GetSecret(ctx context.Context, name string) (*driver.SecretInfo, e
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "secrets", Native: a.native, Operation: "GetSecret", CanFail: true},
 		func() map[string]any { return map[string]any{"name": name} },
 		func(ctx context.Context) (*driver.SecretInfo, error) { return a.Mock.GetSecret(ctx, name) })
+}
+
+func (a *API) GetSecretBundle(ctx context.Context, secretID string, sel driver.OCIBundleSelector) (*driver.OCISecretBundle, error) {
+	if a.chain == nil {
+		return a.Mock.GetSecretBundle(ctx, secretID, sel)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "secrets", Native: a.native, Operation: "GetSecretBundle", CanFail: true},
+		func() map[string]any { return map[string]any{"secretID": secretID, "sel": sel} },
+		func(ctx context.Context) (*driver.OCISecretBundle, error) {
+			return a.Mock.GetSecretBundle(ctx, secretID, sel)
+		})
+}
+
+func (a *API) GetSecretBundleByName(ctx context.Context, vaultID string, name string, sel driver.OCIBundleSelector) (*driver.OCISecretBundle, error) {
+	if a.chain == nil {
+		return a.Mock.GetSecretBundleByName(ctx, vaultID, name, sel)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "secrets", Native: a.native, Operation: "GetSecretBundleByName", CanFail: true},
+		func() map[string]any { return map[string]any{"vaultID": vaultID, "name": name, "sel": sel} },
+		func(ctx context.Context) (*driver.OCISecretBundle, error) {
+			return a.Mock.GetSecretBundleByName(ctx, vaultID, name, sel)
+		})
 }
 
 func (a *API) GetSecretValue(ctx context.Context, name string, versionID string) (*driver.SecretVersion, error) {
@@ -77,6 +343,78 @@ func (a *API) GetSecretValue(ctx context.Context, name string, versionID string)
 		func() map[string]any { return map[string]any{"name": name, "versionID": versionID} },
 		func(ctx context.Context) (*driver.SecretVersion, error) {
 			return a.Mock.GetSecretValue(ctx, name, versionID)
+		})
+}
+
+func (a *API) GetVault(ctx context.Context, id string) (*driver.OCIVaultInfo, error) {
+	if a.chain == nil {
+		return a.Mock.GetVault(ctx, id)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "secrets", Native: a.native, Operation: "GetVault", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id} },
+		func(ctx context.Context) (*driver.OCIVaultInfo, error) { return a.Mock.GetVault(ctx, id) })
+}
+
+func (a *API) ListKeyVersions(ctx context.Context, keyID string) ([]driver.OCIKeyVersionInfo, error) {
+	if a.chain == nil {
+		return a.Mock.ListKeyVersions(ctx, keyID)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "secrets", Native: a.native, Operation: "ListKeyVersions", CanFail: true},
+		func() map[string]any { return map[string]any{"keyID": keyID} },
+		func(ctx context.Context) ([]driver.OCIKeyVersionInfo, error) {
+			return a.Mock.ListKeyVersions(ctx, keyID)
+		})
+}
+
+func (a *API) ListKeys(ctx context.Context, compartmentID string, vaultID string) ([]driver.OCIKeyInfo, error) {
+	if a.chain == nil {
+		return a.Mock.ListKeys(ctx, compartmentID, vaultID)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "secrets", Native: a.native, Operation: "ListKeys", CanFail: true},
+		func() map[string]any { return map[string]any{"compartmentID": compartmentID, "vaultID": vaultID} },
+		func(ctx context.Context) ([]driver.OCIKeyInfo, error) {
+			return a.Mock.ListKeys(ctx, compartmentID, vaultID)
+		})
+}
+
+func (a *API) ListOCISecretVersions(ctx context.Context, secretID string) ([]driver.OCISecretVersionInfo, error) {
+	if a.chain == nil {
+		return a.Mock.ListOCISecretVersions(ctx, secretID)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "secrets", Native: a.native, Operation: "ListOCISecretVersions", CanFail: true},
+		func() map[string]any { return map[string]any{"secretID": secretID} },
+		func(ctx context.Context) ([]driver.OCISecretVersionInfo, error) {
+			return a.Mock.ListOCISecretVersions(ctx, secretID)
+		})
+}
+
+func (a *API) ListOCISecrets(ctx context.Context, compartmentID string, vaultID string, name string) ([]driver.OCISecretInfo, error) {
+	if a.chain == nil {
+		return a.Mock.ListOCISecrets(ctx, compartmentID, vaultID, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "secrets", Native: a.native, Operation: "ListOCISecrets", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"compartmentID": compartmentID, "vaultID": vaultID, "name": name}
+		},
+		func(ctx context.Context) ([]driver.OCISecretInfo, error) {
+			return a.Mock.ListOCISecrets(ctx, compartmentID, vaultID, name)
+		})
+}
+
+func (a *API) ListSecretBundleVersions(ctx context.Context, secretID string) ([]driver.OCISecretVersionInfo, error) {
+	if a.chain == nil {
+		return a.Mock.ListSecretBundleVersions(ctx, secretID)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "secrets", Native: a.native, Operation: "ListSecretBundleVersions", CanFail: true},
+		func() map[string]any { return map[string]any{"secretID": secretID} },
+		func(ctx context.Context) ([]driver.OCISecretVersionInfo, error) {
+			return a.Mock.ListSecretBundleVersions(ctx, secretID)
 		})
 }
 
@@ -106,6 +444,16 @@ func (a *API) ListSecrets(ctx context.Context) ([]driver.SecretInfo, error) {
 		func(ctx context.Context) ([]driver.SecretInfo, error) { return a.Mock.ListSecrets(ctx) })
 }
 
+func (a *API) ListVaults(ctx context.Context, compartmentID string) ([]driver.OCIVaultInfo, error) {
+	if a.chain == nil {
+		return a.Mock.ListVaults(ctx, compartmentID)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "secrets", Native: a.native, Operation: "ListVaults", CanFail: true},
+		func() map[string]any { return map[string]any{"compartmentID": compartmentID} },
+		func(ctx context.Context) ([]driver.OCIVaultInfo, error) { return a.Mock.ListVaults(ctx, compartmentID) })
+}
+
 func (a *API) PutSecretValue(ctx context.Context, name string, value []byte) (*driver.SecretVersion, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -119,4 +467,118 @@ func (a *API) PutSecretValue(ctx context.Context, name string, value []byte) (*d
 		func(ctx context.Context) (*driver.SecretVersion, error) {
 			return a.Mock.PutSecretValue(ctx, name, value)
 		})
+}
+
+func (a *API) ScheduleKeyDeletion(ctx context.Context, id string, at string, ifMatch string) (*driver.OCIKeyInfo, error) {
+	if a.chain == nil {
+		return a.Mock.ScheduleKeyDeletion(ctx, id, at, ifMatch)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "secrets", Native: a.native, Operation: "ScheduleKeyDeletion", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id, "at": at, "ifMatch": ifMatch} },
+		func(ctx context.Context) (*driver.OCIKeyInfo, error) {
+			return a.Mock.ScheduleKeyDeletion(ctx, id, at, ifMatch)
+		})
+}
+
+func (a *API) ScheduleKeyVersionDeletion(ctx context.Context, keyID string, versionID string, at string, ifMatch string) (*driver.OCIKeyVersionInfo, error) {
+	if a.chain == nil {
+		return a.Mock.ScheduleKeyVersionDeletion(ctx, keyID, versionID, at, ifMatch)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "secrets", Native: a.native, Operation: "ScheduleKeyVersionDeletion", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"keyID": keyID, "versionID": versionID, "at": at, "ifMatch": ifMatch}
+		},
+		func(ctx context.Context) (*driver.OCIKeyVersionInfo, error) {
+			return a.Mock.ScheduleKeyVersionDeletion(ctx, keyID, versionID, at, ifMatch)
+		})
+}
+
+func (a *API) ScheduleOCISecretDeletion(ctx context.Context, id string, at string, ifMatch string) (*driver.OCISecretInfo, error) {
+	if a.chain == nil {
+		return a.Mock.ScheduleOCISecretDeletion(ctx, id, at, ifMatch)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "secrets", Native: a.native, Operation: "ScheduleOCISecretDeletion", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id, "at": at, "ifMatch": ifMatch} },
+		func(ctx context.Context) (*driver.OCISecretInfo, error) {
+			return a.Mock.ScheduleOCISecretDeletion(ctx, id, at, ifMatch)
+		})
+}
+
+func (a *API) ScheduleSecretVersionDeletion(ctx context.Context, secretID string, number int64, at string, ifMatch string) (*driver.OCISecretVersionInfo, error) {
+	if a.chain == nil {
+		return a.Mock.ScheduleSecretVersionDeletion(ctx, secretID, number, at, ifMatch)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "secrets", Native: a.native, Operation: "ScheduleSecretVersionDeletion", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"secretID": secretID, "number": number, "at": at, "ifMatch": ifMatch}
+		},
+		func(ctx context.Context) (*driver.OCISecretVersionInfo, error) {
+			return a.Mock.ScheduleSecretVersionDeletion(ctx, secretID, number, at, ifMatch)
+		})
+}
+
+func (a *API) ScheduleVaultDeletion(ctx context.Context, id string, at string, ifMatch string) (*driver.OCIVaultInfo, error) {
+	if a.chain == nil {
+		return a.Mock.ScheduleVaultDeletion(ctx, id, at, ifMatch)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "secrets", Native: a.native, Operation: "ScheduleVaultDeletion", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id, "at": at, "ifMatch": ifMatch} },
+		func(ctx context.Context) (*driver.OCIVaultInfo, error) {
+			return a.Mock.ScheduleVaultDeletion(ctx, id, at, ifMatch)
+		})
+}
+
+func (a *API) Sign(ctx context.Context, in *driver.OCISignInput) (*driver.OCISignedData, error) {
+	if a.chain == nil {
+		return a.Mock.Sign(ctx, in)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "secrets", Native: a.native, Operation: "Sign", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in} },
+		func(ctx context.Context) (*driver.OCISignedData, error) { return a.Mock.Sign(ctx, in) })
+}
+
+func (a *API) UpdateKey(ctx context.Context, id string, upd driver.OCIVaultUpdate) (*driver.OCIKeyInfo, error) {
+	if a.chain == nil {
+		return a.Mock.UpdateKey(ctx, id, upd)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "secrets", Native: a.native, Operation: "UpdateKey", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id, "upd": upd} },
+		func(ctx context.Context) (*driver.OCIKeyInfo, error) { return a.Mock.UpdateKey(ctx, id, upd) })
+}
+
+func (a *API) UpdateOCISecret(ctx context.Context, id string, upd *driver.OCISecretUpdate) (*driver.OCISecretInfo, error) {
+	if a.chain == nil {
+		return a.Mock.UpdateOCISecret(ctx, id, upd)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "secrets", Native: a.native, Operation: "UpdateOCISecret", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id, "upd": upd} },
+		func(ctx context.Context) (*driver.OCISecretInfo, error) { return a.Mock.UpdateOCISecret(ctx, id, upd) })
+}
+
+func (a *API) UpdateVault(ctx context.Context, id string, upd driver.OCIVaultUpdate) (*driver.OCIVaultInfo, error) {
+	if a.chain == nil {
+		return a.Mock.UpdateVault(ctx, id, upd)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "secrets", Native: a.native, Operation: "UpdateVault", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id, "upd": upd} },
+		func(ctx context.Context) (*driver.OCIVaultInfo, error) { return a.Mock.UpdateVault(ctx, id, upd) })
+}
+
+func (a *API) Verify(ctx context.Context, in *driver.OCISignInput, signature []byte) (bool, error) {
+	if a.chain == nil {
+		return a.Mock.Verify(ctx, in, signature)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "secrets", Native: a.native, Operation: "Verify", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in, "signature": signature} },
+		func(ctx context.Context) (bool, error) { return a.Mock.Verify(ctx, in, signature) })
 }

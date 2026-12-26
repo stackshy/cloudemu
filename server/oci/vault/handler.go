@@ -47,13 +47,12 @@
 package vault
 
 import (
-	"errors"
+	"context"
 	"net/http"
 	"strconv"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	vaultprovider "github.com/stackshy/cloudemu/v2/providers/oci/vault"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
@@ -303,7 +302,7 @@ func isAction(rt route) bool {
 // writeDriverError writes a provider error, turning a failed if-match into 412
 // NoEtagMatch.
 func writeDriverError(w http.ResponseWriter, r *http.Request, err error) {
-	if errors.Is(err, vaultprovider.ErrNoEtagMatch) {
+	if cerrors.ReasonOf(err) == secretsdriver.OCINoEtagMatch {
 		ocirest.WriteError(w, r, http.StatusPreconditionFailed, codeNoEtagMatch, cerrors.Message(err))
 		return
 	}
@@ -367,7 +366,7 @@ func decodeDeletion(w http.ResponseWriter, r *http.Request) (string, bool) {
 // asynchronously and answers with nothing but the work request a waiter polls.
 func (h *Handler) changeCompartment(
 	w http.ResponseWriter, r *http.Request, id, operation, entity string,
-	move func(id, compartmentID, ifMatch string) (string, error),
+	move func(ctx context.Context, id, compartmentID, ifMatch string) (string, error),
 ) {
 	if h.work == nil {
 		ocirest.WriteError(w, r, http.StatusNotImplemented, codeNotImplemented, "work requests are not configured")
@@ -379,7 +378,7 @@ func (h *Handler) changeCompartment(
 		return
 	}
 
-	etag, err := move(id, compartmentID, ifMatch(r))
+	etag, err := move(r.Context(), id, compartmentID, ifMatch(r))
 	if err != nil {
 		writeDriverError(w, r, err)
 		return

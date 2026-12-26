@@ -1,59 +1,12 @@
 package vault
 
 import (
+	"context"
+
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/scope"
+	"github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
-
-// SecretSpec describes a secret to create in a vault.
-type SecretSpec struct {
-	CompartmentID string
-	VaultID       string
-	// KeyID is the master encryption key the secret is encrypted under. OCI
-	// requires one; the portable driver supplies the default vault's key.
-	KeyID       string
-	Name        string
-	Description string
-	Content     []byte
-	// ContentName labels the first version; OCI's secretContent.name.
-	ContentName  string
-	FreeformTags map[string]string
-}
-
-// SecretUpdate carries the mutable fields of a secret. A nil field leaves the
-// stored value alone.
-type SecretUpdate struct {
-	Description *string
-	// CurrentVersionNumber promotes an existing version to CURRENT, which is
-	// how OCI finishes a rotation staged as PENDING.
-	CurrentVersionNumber *int64
-	// Content adds a new version, entering Stage.
-	Content     []byte
-	ContentName string
-	Stage       string
-	// ContentGiven distinguishes an update carrying empty content from one
-	// carrying none, so an empty secret value is storable.
-	ContentGiven bool
-	FreeformTags map[string]string
-	// IfMatch, when set, must equal the stored etag.
-	IfMatch string
-}
-
-// SecretInfo describes a secret as the OCI Vault API reports it.
-type SecretInfo struct {
-	ID                   string
-	CompartmentID        string
-	VaultID              string
-	KeyID                string
-	Name                 string
-	Description          string
-	LifecycleState       string
-	CurrentVersionNumber int64
-	TimeCreated          string
-	TimeOfDeletion       string
-	Etag                 string
-	FreeformTags         map[string]string
-}
 
 type secretData struct {
 	ID             string
@@ -74,7 +27,7 @@ type secretData struct {
 }
 
 // CreateOCISecret creates a secret and its first version in a vault.
-func (m *Mock) CreateOCISecret(spec *SecretSpec) (*SecretInfo, error) {
+func (m *Mock) CreateOCISecret(_ context.Context, spec *driver.OCISecretSpec) (*driver.OCISecretInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -91,7 +44,7 @@ func (m *Mock) CreateOCISecret(spec *SecretSpec) (*SecretInfo, error) {
 
 // validateSecretSpecLocked checks a create against the vault, the key and the
 // names already taken.
-func (m *Mock) validateSecretSpecLocked(spec *SecretSpec) error {
+func (m *Mock) validateSecretSpecLocked(spec *driver.OCISecretSpec) error {
 	if spec.Name == "" {
 		return cerrors.New(cerrors.InvalidArgument, "secretName is required")
 	}
@@ -126,7 +79,7 @@ func (m *Mock) validateSecretSpecLocked(spec *SecretSpec) error {
 
 // newSecretLocked stores a secret built from spec, with its first version
 // staged CURRENT.
-func (m *Mock) newSecretLocked(spec *SecretSpec) *secretData {
+func (m *Mock) newSecretLocked(spec *driver.OCISecretSpec) *secretData {
 	id := m.newOCID(typeSecret)
 	s := &secretData{
 		ID:             id,
@@ -149,7 +102,7 @@ func (m *Mock) newSecretLocked(spec *SecretSpec) *secretData {
 }
 
 // GetOCISecret returns a secret by OCID.
-func (m *Mock) GetOCISecret(id string) (*SecretInfo, error) {
+func (m *Mock) GetOCISecret(_ context.Context, id string) (*driver.OCISecretInfo, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -165,12 +118,12 @@ func (m *Mock) GetOCISecret(id string) (*SecretInfo, error) {
 
 // ListOCISecrets returns the secrets in a compartment, further filtered to one
 // vault and one name when those are non-empty, ordered by OCID.
-func (m *Mock) ListOCISecrets(compartmentID, vaultID, name string) ([]SecretInfo, error) {
+func (m *Mock) ListOCISecrets(_ context.Context, compartmentID, vaultID, name string) ([]driver.OCISecretInfo, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	filter := scope.Scope{Compartment: compartmentID}
-	out := make([]SecretInfo, 0, m.secrets.Len())
+	out := make([]driver.OCISecretInfo, 0, m.secrets.Len())
 
 	for _, s := range m.secrets.SortedValues() {
 		if !s.Scope.Matches(filter) {
@@ -189,7 +142,7 @@ func (m *Mock) ListOCISecrets(compartmentID, vaultID, name string) ([]SecretInfo
 
 // UpdateOCISecret applies a secret update: a new description or tag set, a
 // re-key, a new version, or the promotion of an existing version to CURRENT.
-func (m *Mock) UpdateOCISecret(id string, upd *SecretUpdate) (*SecretInfo, error) {
+func (m *Mock) UpdateOCISecret(_ context.Context, id string, upd *driver.OCISecretUpdate) (*driver.OCISecretInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -247,7 +200,7 @@ func (m *Mock) changeSecretLocked(id string, fn func(*secretData) error) (*Secre
 // applySecretVersionUpdateLocked adds the version an update carries and
 // promotes the one it names. New content is encrypted under the secret's key, so
 // that key must be ENABLED, as it must be to create the secret.
-func (m *Mock) applySecretVersionUpdateLocked(s *secretData, upd *SecretUpdate) error {
+func (m *Mock) applySecretVersionUpdateLocked(s *secretData, upd *driver.OCISecretUpdate) error {
 	if upd.ContentGiven {
 		stage, err := newVersionStage(upd.Stage)
 		if err != nil {
@@ -277,7 +230,7 @@ func (m *Mock) applySecretVersionUpdateLocked(s *secretData, upd *SecretUpdate) 
 // which must fall between 1 and 30 days out. An empty time takes the far end,
 // as real OCI does. Nothing reaps the secret: it stays PENDING_DELETION, and
 // keeps its OCID and versions, until the deletion is canceled.
-func (m *Mock) ScheduleOCISecretDeletion(id, at, ifMatch string) (*SecretInfo, error) {
+func (m *Mock) ScheduleOCISecretDeletion(_ context.Context, id, at, ifMatch string) (*driver.OCISecretInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -308,7 +261,7 @@ func (m *Mock) scheduleSecretLocked(id, when string) (*SecretInfo, error) {
 }
 
 // CancelOCISecretDeletion returns a secret scheduled for deletion to ACTIVE.
-func (m *Mock) CancelOCISecretDeletion(id, ifMatch string) (*SecretInfo, error) {
+func (m *Mock) CancelOCISecretDeletion(_ context.Context, id, ifMatch string) (*driver.OCISecretInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -330,7 +283,7 @@ func (m *Mock) CancelOCISecretDeletion(id, ifMatch string) (*SecretInfo, error) 
 
 // ChangeSecretCompartment moves a secret to another compartment and returns
 // the secret's new etag.
-func (m *Mock) ChangeSecretCompartment(id, compartmentID, ifMatch string) (string, error) {
+func (m *Mock) ChangeSecretCompartment(_ context.Context, id, compartmentID, ifMatch string) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -353,20 +306,6 @@ func (m *Mock) ChangeSecretCompartment(id, compartmentID, ifMatch string) (strin
 	}
 
 	return info.Etag, nil
-}
-
-// SecretCompartment returns the compartment a secret lives in, for the work
-// request the wire layer records.
-func (m *Mock) SecretCompartment(id string) string {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	s, ok := m.secrets.Get(id)
-	if !ok {
-		return ""
-	}
-
-	return s.Scope.Compartment
 }
 
 // secretLocked reads a secret, reporting OCI's not-found for an unknown OCID.
@@ -421,8 +360,8 @@ func (m *Mock) secretByVaultAndNameLocked(vaultID, name string) (*secretData, er
 	return nil, cerrors.Newf(cerrors.NotFound, "secret %q not found in vault %s", name, vaultID)
 }
 
-func toSecretInfo(s *secretData) SecretInfo {
-	return SecretInfo{
+func toSecretInfo(s *secretData) driver.OCISecretInfo {
+	return driver.OCISecretInfo{
 		ID:                   s.ID,
 		CompartmentID:        s.Scope.Compartment,
 		VaultID:              s.VaultID,
