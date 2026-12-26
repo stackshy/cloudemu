@@ -402,16 +402,19 @@ type Drivers struct {
 	Filestore         *filestoreprov.Mock
 	CloudBilling      billingdriver.CloudBilling
 	ServiceNetworking *servicenetworkingprov.Mock
-	ProjectID         string
-	// Clock is the provider's clock: the auth gate, the token store and the
-	// time-stamped request observers (the Cloud Audit Log recorder) follow it.
+	// OAuth holds the access tokens of the OAuth2 token endpoint and
+	// generateAccessToken. Leave nil to omit both; the EnforceAuth gate then
+	// takes the admin token and self-signed JWTs only.
+	OAuth     iamdriver.AccessTokens
+	ProjectID string
+	// Clock is the provider's clock: the auth gate and the time-stamped request observers (the Cloud Audit Log recorder) follow it.
 	// Nil uses the default clock of config.NewOptions.
 	Clock config.Clock
 	// EnforceAuth turns on GCP request authentication: every request except the
 	// token endpoint, API discovery, signed URLs and /_cloudemu needs a valid
 	// bearer token, and the rest are rejected with Google's 401. The OAuth2 token
 	// endpoint is served either way. It needs IAM, which holds the service-account
-	// keys. The gRPC transport is not covered (real *_EMULATOR_HOST clients send
+	// keys, and OAuth. The gRPC transport is not covered (real *_EMULATOR_HOST clients send
 	// no credentials).
 	EnforceAuth bool
 	// AdminToken is the bearer token that authenticates as the admin bootstrap
@@ -444,7 +447,7 @@ func assemble(d Drivers) *server.Server {
 		d.Clock = config.NewOptions().Clock
 	}
 
-	hs, tokens, iamH := handlers(d)
+	hs, iamH := handlers(d)
 	srv := server.MustNew(server.Gates{Cloud: "gcp"}, hs...)
 
 	// An opt-in /<api>.googleapis.com/ path alias names the API for paths more
@@ -453,10 +456,10 @@ func assemble(d Drivers) *server.Server {
 		gcprest.WriteError(w, http.StatusNotImplemented, "notImplemented",
 			"cloudemu does not implement "+r.Method+" "+r.URL.Path+".")
 	})
-	srv.SetPreDispatch(newPreDispatch(&d, tokens, iamH))
+	srv.SetPreDispatch(newPreDispatch(&d, iamH))
 
 	if d.EnforceAuth && d.K8sVerifiers != nil {
-		d.K8sVerifiers.Register(kubernetes.DistributionGKE, gkeTokenVerifier(newAuthenticator(&d, tokens, iamH)))
+		d.K8sVerifiers.Register(kubernetes.DistributionGKE, gkeTokenVerifier(newAuthenticator(&d, iamH)))
 	}
 
 	// When Cloud Logging is present, observe every served request and write a
@@ -469,10 +472,10 @@ func assemble(d Drivers) *server.Server {
 }
 
 // handlers returns the GCP handlers for every non-nil driver in d, in
-// dispatch order, with the token store and IAM handler the auth gate uses.
+// dispatch order, with the IAM handler the auth gate uses.
 //
 //nolint:gocritic,gocyclo,gocognit,funlen // Drivers is all interface fields; one if-per-driver, grows with the bundle.
-func handlers(d Drivers) ([]server.Handler, *oauth.Store, *iam.Handler) {
+func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 	var hs []server.Handler
 
 	iamStore := d.ResourceIAM
@@ -485,12 +488,13 @@ func handlers(d Drivers) ([]server.Handler, *oauth.Store, *iam.Handler) {
 	// only exists under EnforceAuth. Both resolve keys through the IAM handler.
 	var iamH *iam.Handler
 
-	tokens := oauth.NewStore(d.Clock)
-
 	if d.IAM != nil {
-		iamH = iam.New(d.IAM, d.Clock, iam.WithTokenStore(tokens))
+		iamH = iam.New(d.IAM, d.Clock, iam.WithAccessTokens(d.OAuth))
 		iamH.SetIAMStore(iamStore)
-		hs = append(hs, oauth.NewHandler(tokens, iamH, d.Clock))
+
+		if d.OAuth != nil {
+			hs = append(hs, oauth.NewHandler(d.OAuth, iamH, d.Clock))
+		}
 	}
 
 	// Cloud Resource Manager (cloudresourcemanager.googleapis.com): v1 and v3
@@ -1321,7 +1325,7 @@ func handlers(d Drivers) ([]server.Handler, *oauth.Store, *iam.Handler) {
 		hs = append(hs, gcsHandler)
 	}
 
-	return hs, tokens, iamH
+	return hs, iamH
 }
 
 // installAuditObserver wires the Cloud Audit Log recorder when Cloud Logging

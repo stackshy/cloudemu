@@ -1,3 +1,6 @@
+// Package oauth implements GCP request authentication for the wire server:
+// the OAuth2 token endpoint and the bearer-token authenticator of the auth
+// gate. The tokens are state of the GCP provider (iamdriver.AccessTokens).
 package oauth
 
 import (
@@ -9,6 +12,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
 //nolint:gosec // G101: public OAuth2 grant-type and endpoint URLs, not credentials.
@@ -60,18 +64,15 @@ func TokenURI(r *http.Request) string {
 // Handler serves the OAuth2 token endpoint (jwt-bearer grant), the way
 // oauth2.googleapis.com does, for emulator-created service-account keys.
 type Handler struct {
-	store *Store
-	dir   Directory
-	clock config.Clock
+	tokens iamdriver.AccessTokens
+	dir    Directory
+	clock  config.Clock
 }
 
-// NewHandler builds the token endpoint handler.
-func NewHandler(store *Store, dir Directory, clock config.Clock) *Handler {
-	if clock == nil {
-		clock = config.RealClock{}
-	}
-
-	return &Handler{store: store, dir: dir, clock: clock}
+// NewHandler builds the token endpoint handler, which issues its tokens
+// through tokens. clock checks the times of an assertion.
+func NewHandler(tokens iamdriver.AccessTokens, dir Directory, clock config.Clock) *Handler {
+	return &Handler{tokens: tokens, dir: dir, clock: clock}
 }
 
 // Matches claims POSTs to the token endpoint paths.
@@ -145,32 +146,6 @@ func (h *Handler) jwtBearer(w http.ResponseWriter, r *http.Request, assertion st
 	}
 
 	h.issueVerifiedToken(w, r, j)
-}
-
-func (h *Handler) issueVerifiedToken(w http.ResponseWriter, r *http.Request, j *parsedJWT) {
-	token, _, err := h.store.Issue(j.claims.Iss, TokenLifetime)
-	if err != nil {
-		writeOAuthError(w, http.StatusInternalServerError, "server_error", "could not issue a token")
-		return
-	}
-
-	// Checked again: if the account was deleted and re-created since the first
-	// lookup, its tokens were revoked before this one was stored.
-	if keys, err := h.dir.VerificationKeys(r.Context(), j.claims.Iss, j.header.Kid); err != nil || !j.verify(keys) {
-		h.store.drop(token)
-		writeOAuthError(w, http.StatusBadRequest, "invalid_grant", badSignatureMsg)
-
-		return
-	}
-
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-
-	_ = json.NewEncoder(w).Encode(map[string]any{
-		"access_token": token,
-		"expires_in":   ExpiresIn,
-		"token_type":   "Bearer",
-	})
 }
 
 // timesValid applies Google's iat/exp rules: both present, at most an hour

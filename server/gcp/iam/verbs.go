@@ -238,9 +238,9 @@ func (h *Handler) generateAccessToken(w http.ResponseWriter, r *http.Request, em
 		return
 	}
 
-	token, expires, err := h.tokens.Issue(email, lifetime)
+	token, err := h.tokens.IssueAccessToken(r.Context(), email, lifetime)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "INTERNAL", "could not issue a token")
+		writeCErr(w, err)
 		return
 	}
 
@@ -248,12 +248,12 @@ func (h *Handler) generateAccessToken(w http.ResponseWriter, r *http.Request, em
 	// was issued, the token belongs to the old account: revoke it, as the
 	// replacing create would have.
 	if after, lookupErr := h.iam.GetUser(r.Context(), email); lookupErr != nil || after.ID != before.ID {
-		h.tokens.Revoke(email)
+		h.tokens.RevokeAccountTokens(r.Context(), email)
 	}
 
 	writeJSON(w, map[string]string{
-		"accessToken": token,
-		"expireTime":  expires.UTC().Format(time.RFC3339),
+		"accessToken": token.Token,
+		"expireTime":  token.Expires.Format(time.RFC3339),
 	})
 }
 

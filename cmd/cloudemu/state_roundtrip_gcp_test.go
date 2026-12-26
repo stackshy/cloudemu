@@ -97,7 +97,7 @@ func gcpRows() []servetest.Case {
 		},
 		{
 			Name: "gcp/oauth/token", EnforceAuth: true, Create: accessTokenCreate, Read: accessTokenRead, Check: accessTokenCheck,
-			Want: servetest.Observed{"bucket": s81Bucket}, Gap: &servetest.Gap{Issues: []string{"A7"}, Symptom: "401"},
+			Want: servetest.Observed{"bucket": s81Bucket},
 		},
 	}
 }
