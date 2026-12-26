@@ -1,3 +1,4 @@
-go build -o /tmp/cloudemu ./cmd/cloudemu
-CLOUDEMU_BIN=/tmp/cloudemu go test -count=1 -v -run '^TestDataPlaneIsARegularTarget$' ./cmd/cloudemu
+go test -count=1 ./providers/kubernetes/... ./server/serverkit ./persist ./internal/servetest
 go test -count=1 ./internal/archguard/...
+go test -count=1 -run 'TestGuardFormatBump|TestGuardSnapshotKeys' ./persist -update
+git diff --stat

@@ -9,6 +9,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/persist"
+	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 )
 
 // goldenSnapshot reads the golden state
@@ -31,8 +32,7 @@ func goldenSnapshot(t *testing.T) (*persist.Snapshot, config.Clock) {
 }
 
 // goldenTargets builds fresh AWS, Azure, GCP and OCI providers with opts and
-// returns their services, keyed as serve keys them. The shared Kubernetes data
-// plane is not a provider and is left out.
+// a Kubernetes data plane and returns their services, keyed as serve keys them.
 func goldenTargets(t *testing.T, snap *persist.Snapshot, opts ...config.Option) map[string]persist.Services {
 	t.Helper()
 
@@ -51,11 +51,17 @@ func goldenTargets(t *testing.T, snap *persist.Snapshot, opts ...config.Option) 
 		t.Fatal(err)
 	}
 
+	_, dataPlane, err := snapshot.Discover(kubernetes.Targets{DataPlane: kubernetes.NewAPIServer(opts...)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	targets := map[string]persist.Services{
 		"aws":           global,
 		"aws@us-east-1": regional,
 		"azure":         snapServices(t, azure),
 		"gcp":           snapServices(t, gcp),
+		"kubernetes":    dataPlane,
 		"oci":           snapServices(t, oci),
 	}
 

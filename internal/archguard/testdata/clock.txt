@@ -29,8 +29,6 @@ providers/gcp/bigquery/bigquery.go:Mock.now	debt	G2	WS3-16
 providers/gcp/cloudlogging/entries.go:newInsertID	debt	G2	WS3-16
 providers/gcp/kms/kms.go:New	debt	G2	WS3-16
 providers/gcp/resourcemanager/resourcemanager.go:New	debt	G2	WS2-13
-providers/kubernetes/apiserver.go:NewAPIServer	debt	G2	WS3-16
-providers/kubernetes/state.go:newClusterState	debt	G2	WS3-16
 providers/openshift/ocm/ocm.go:Mock.now	debt	G2	WS3-16
 server/aws/costexplorer/savingsplans.go:Handler.now	debt	G1	WS2-20
 server/aws/sts/operations.go:Handler.synthCredentials	debt	G1	WS2-39
