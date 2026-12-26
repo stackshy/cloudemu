@@ -92,3 +92,11 @@ func WithDataPlane(ctx context.Context, parent DataPlaneParent) context.Context 
 
 	return WithRequest(ctx, req)
 }
+
+// DataPlaneID returns the id of the data-plane parent on ctx. It is empty,
+// which providers take as their default parent, when none was stamped.
+func DataPlaneID(ctx context.Context) string {
+	req, _ := FromContext(ctx)
+
+	return req.DataPlane.ID
+}

@@ -21,7 +21,7 @@ func TestCurrentUserPerWorkspace(t *testing.T) {
 		ws, err := m.CreateWorkspace(ctx, cfg)
 		requireNoError(t, err)
 
-		u, err := m.CurrentUser(ctx, ws.WorkspaceURL+":443")
+		u, err := m.CurrentUser(ctx, ws.WorkspaceID)
 		requireNoError(t, err)
 
 		assertEqual(t, ws.WorkspaceID, strconv.FormatInt(u.WorkspaceID, 10))
@@ -31,25 +31,25 @@ func TestCurrentUserPerWorkspace(t *testing.T) {
 		seen[u.WorkspaceID] = true
 	}
 
-	local, err := m.CurrentUser(ctx, "127.0.0.1:4568")
+	local, err := m.CurrentUser(ctx, "")
 	requireNoError(t, err)
 
 	seen[local.WorkspaceID] = true
 
 	assertEqual(t, 3, len(seen))
 
-	_, err = m.CurrentUser(ctx, "adb-1.1.azuredatabricks.net")
+	_, err = m.CurrentUser(ctx, "1")
 	assertEqual(t, true, errors.IsNotFound(err))
 }
 
 func TestCurrentUserIsTheCaller(t *testing.T) {
 	m := newTestMock()
 
-	principal, err := m.CurrentUser(driver.WithCaller(context.Background(), driver.Caller{ObjectID: "oid-1", AppID: "app-1"}), "localhost")
+	principal, err := m.CurrentUser(driver.WithCaller(context.Background(), driver.Caller{ObjectID: "oid-1", AppID: "app-1"}), "")
 	requireNoError(t, err)
 	assertEqual(t, "app-1", principal.UserName)
 
-	user, err := m.CurrentUser(driver.WithCaller(context.Background(), driver.Caller{ObjectID: "oid-1"}), "localhost")
+	user, err := m.CurrentUser(driver.WithCaller(context.Background(), driver.Caller{ObjectID: "oid-1"}), "")
 	requireNoError(t, err)
 	assertEqual(t, "oid-1", user.UserName)
 	assertEqual(t, principal.ID, user.ID)

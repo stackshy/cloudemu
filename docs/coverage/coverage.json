@@ -8278,7 +8278,7 @@
         "operations": [
           {
             "name": "CurrentUser",
-            "doc": "CurrentUser returns the caller as a user of the workspace at a host."
+            "doc": "CurrentUser returns the caller as a user of a workspace."
           }
         ]
       },
@@ -8363,6 +8363,16 @@
           },
           {
             "name": "UpdateWorkspaceTags"
+          }
+        ]
+      },
+      {
+        "name": "WorkspaceResolver",
+        "doc": "WorkspaceResolver finds the workspace a data-plane request belongs to.",
+        "operations": [
+          {
+            "name": "ResolveWorkspace",
+            "doc": "ResolveWorkspace returns the workspace id the DataPlane methods take."
           }
         ]
       }

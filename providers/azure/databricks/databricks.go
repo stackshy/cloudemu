@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -42,7 +43,11 @@ const (
 // Mock is an in-memory mock implementation of the Azure Databricks service,
 // covering both ARM workspace management and the workspace data plane.
 type Mock struct {
-	workspaces  *memstore.Store[*driver.Workspace]
+	workspaces *memstore.Store[*driver.Workspace]
+
+	// The data plane, keyed by workspace (see workspaceKey). dataPlaneMu is held
+	// for reading by its calls and for writing while a workspace is deleted.
+	dataPlaneMu sync.RWMutex
 	pools       *memstore.Store[*driver.InstancePool]
 	clusters    *memstore.Store[*driver.Cluster]
 	jobs        *memstore.Store[*driver.Job]
@@ -169,37 +174,23 @@ func (m *Mock) GetWorkspace(_ context.Context, resourceGroup, name string) (*dri
 	return cloneWorkspace(ws), nil
 }
 
-// DeleteWorkspace deletes a workspace by resource group and name.
+// DeleteWorkspace deletes a workspace by resource group and name, with its
+// private endpoint connections, its VNet peerings and its data plane.
 func (m *Mock) DeleteWorkspace(_ context.Context, resourceGroup, name string) error {
-	if !m.workspaces.Delete(key(resourceGroup, name)) {
+	if !m.dropWorkspace(key(resourceGroup, name)) {
 		return errors.Newf(errors.NotFound, "workspace %q not found", name)
 	}
 
 	return nil
 }
 
-// PurgeResourceGroup deletes every workspace, with its private endpoint
-// connections and VNet peerings, and every access connector created in
+// PurgeResourceGroup deletes every workspace, as DeleteWorkspace does, and
+// every access connector created in
 // subscription/resourceGroup. It backs the ARM resource-group delete cascade.
 func (m *Mock) PurgeResourceGroup(_ context.Context, subscription, resourceGroup string) error {
 	for k, ws := range m.workspaces.All() {
-		if !(scope.Scope{Subscription: ws.Subscription, ResourceGroup: ws.ResourceGroup}).InResourceGroup(subscription, resourceGroup) {
-			continue
-		}
-
-		m.workspaces.Delete(k)
-
-		prefix := k + "/"
-		for _, ck := range m.privateEndpoints.Keys() {
-			if strings.HasPrefix(ck, prefix) {
-				m.privateEndpoints.Delete(ck)
-			}
-		}
-
-		for _, ck := range m.vnetPeerings.Keys() {
-			if strings.HasPrefix(ck, prefix) {
-				m.vnetPeerings.Delete(ck)
-			}
+		if (scope.Scope{Subscription: ws.Subscription, ResourceGroup: ws.ResourceGroup}).InResourceGroup(subscription, resourceGroup) {
+			m.dropWorkspace(k)
 		}
 	}
 

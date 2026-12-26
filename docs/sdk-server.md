@@ -160,6 +160,8 @@ w, _ := databricks.NewWorkspaceClient(&databricks.Config{
 w.InstancePools.Create(ctx, compute.CreateInstancePool{InstancePoolName: "pool-1"})
 ```
 
+Clusters, instance pools, jobs, runs, cluster policies, libraries and permissions belong to one workspace. A request names its workspace by the host in `properties.workspaceUrl` (`adb-<id>.<n>.azuredatabricks.net`) or, on any other host, by the `X-Databricks-Azure-Workspace-Resource-Id` header. A named workspace that does not exist answers 404. A request that names none, as above, uses a default workspace that needs no ARM resource. Deleting a workspace deletes its data. In the Go API every `DataPlane` method takes `Workspace.WorkspaceID`, or `""` for the default workspace.
+
 Region, credentials and tokens can be any dummy values. By default the server doesn't validate signatures or AAD tokens (see [Limitations](#limitations)).
 
 ## Supported operations

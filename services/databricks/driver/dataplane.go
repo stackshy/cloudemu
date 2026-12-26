@@ -204,58 +204,62 @@ type ClusterLibraryStatuses struct {
 // object permissions. It is separate from the ARM-level Databricks (workspace
 // management) interface.
 //
+// workspaceID is Workspace.WorkspaceID of the workspace that owns the data. The
+// empty string is the default workspace, which exists without an ARM resource
+// and has no entry in ListWorkspaces. An id no workspace has is NotFound.
+//
 //cloudemu:primary
 type DataPlane interface {
-	CreateInstancePool(ctx context.Context, cfg InstancePoolConfig) (*InstancePool, error)
-	GetInstancePool(ctx context.Context, id string) (*InstancePool, error)
-	ListInstancePools(ctx context.Context) ([]InstancePool, error)
-	EditInstancePool(ctx context.Context, id string, cfg InstancePoolConfig) error
-	DeleteInstancePool(ctx context.Context, id string) error
+	CreateInstancePool(ctx context.Context, workspaceID string, cfg InstancePoolConfig) (*InstancePool, error)
+	GetInstancePool(ctx context.Context, workspaceID, id string) (*InstancePool, error)
+	ListInstancePools(ctx context.Context, workspaceID string) ([]InstancePool, error)
+	EditInstancePool(ctx context.Context, workspaceID, id string, cfg InstancePoolConfig) error
+	DeleteInstancePool(ctx context.Context, workspaceID, id string) error
 
-	CreateCluster(ctx context.Context, cfg ClusterConfig) (*Cluster, error)
-	GetCluster(ctx context.Context, id string) (*Cluster, error)
-	ListClusters(ctx context.Context) ([]Cluster, error)
-	EditCluster(ctx context.Context, id string, cfg ClusterConfig) error
-	DeleteCluster(ctx context.Context, id string) error
-	PermanentDeleteCluster(ctx context.Context, id string) error
-	StartCluster(ctx context.Context, id string) error
-	RestartCluster(ctx context.Context, id string) error
-	ResizeCluster(ctx context.Context, id string, numWorkers, autoscaleMin, autoscaleMax int32) error
-	PinCluster(ctx context.Context, id string) error
-	UnpinCluster(ctx context.Context, id string) error
-	ListNodeTypes(ctx context.Context) ([]NodeType, error)
-	ListSparkVersions(ctx context.Context) ([]SparkVersion, error)
-	ListZones(ctx context.Context) (zones []string, defaultZone string, err error)
+	CreateCluster(ctx context.Context, workspaceID string, cfg ClusterConfig) (*Cluster, error)
+	GetCluster(ctx context.Context, workspaceID, id string) (*Cluster, error)
+	ListClusters(ctx context.Context, workspaceID string) ([]Cluster, error)
+	EditCluster(ctx context.Context, workspaceID, id string, cfg ClusterConfig) error
+	DeleteCluster(ctx context.Context, workspaceID, id string) error
+	PermanentDeleteCluster(ctx context.Context, workspaceID, id string) error
+	StartCluster(ctx context.Context, workspaceID, id string) error
+	RestartCluster(ctx context.Context, workspaceID, id string) error
+	ResizeCluster(ctx context.Context, workspaceID, id string, numWorkers, autoscaleMin, autoscaleMax int32) error
+	PinCluster(ctx context.Context, workspaceID, id string) error
+	UnpinCluster(ctx context.Context, workspaceID, id string) error
+	ListNodeTypes(ctx context.Context, workspaceID string) ([]NodeType, error)
+	ListSparkVersions(ctx context.Context, workspaceID string) ([]SparkVersion, error)
+	ListZones(ctx context.Context, workspaceID string) (zones []string, defaultZone string, err error)
 
-	CreateJob(ctx context.Context, cfg JobConfig) (int64, error)
-	GetJob(ctx context.Context, id int64) (*Job, error)
-	ListJobs(ctx context.Context) ([]Job, error)
-	UpdateJob(ctx context.Context, id int64, cfg JobConfig) error
-	ResetJob(ctx context.Context, id int64, cfg JobConfig) error
-	DeleteJob(ctx context.Context, id int64) error
-	RunJobNow(ctx context.Context, id int64) (int64, error)
+	CreateJob(ctx context.Context, workspaceID string, cfg JobConfig) (int64, error)
+	GetJob(ctx context.Context, workspaceID string, id int64) (*Job, error)
+	ListJobs(ctx context.Context, workspaceID string) ([]Job, error)
+	UpdateJob(ctx context.Context, workspaceID string, id int64, cfg JobConfig) error
+	ResetJob(ctx context.Context, workspaceID string, id int64, cfg JobConfig) error
+	DeleteJob(ctx context.Context, workspaceID string, id int64) error
+	RunJobNow(ctx context.Context, workspaceID string, id int64) (int64, error)
 
-	SubmitRun(ctx context.Context, runName string) (int64, error)
-	GetRun(ctx context.Context, runID int64) (*Run, error)
-	ListRuns(ctx context.Context, jobID int64) ([]Run, error)
-	CancelRun(ctx context.Context, runID int64) error
-	CancelAllRuns(ctx context.Context, jobID int64) error
-	DeleteRun(ctx context.Context, runID int64) error
-	RepairRun(ctx context.Context, runID int64) (int64, error)
-	GetRunOutput(ctx context.Context, runID int64) (*RunOutput, error)
+	SubmitRun(ctx context.Context, workspaceID, runName string) (int64, error)
+	GetRun(ctx context.Context, workspaceID string, runID int64) (*Run, error)
+	ListRuns(ctx context.Context, workspaceID string, jobID int64) ([]Run, error)
+	CancelRun(ctx context.Context, workspaceID string, runID int64) error
+	CancelAllRuns(ctx context.Context, workspaceID string, jobID int64) error
+	DeleteRun(ctx context.Context, workspaceID string, runID int64) error
+	RepairRun(ctx context.Context, workspaceID string, runID int64) (int64, error)
+	GetRunOutput(ctx context.Context, workspaceID string, runID int64) (*RunOutput, error)
 
-	CreateClusterPolicy(ctx context.Context, cfg ClusterPolicyConfig) (*ClusterPolicy, error)
-	GetClusterPolicy(ctx context.Context, policyID string) (*ClusterPolicy, error)
-	EditClusterPolicy(ctx context.Context, policyID string, cfg ClusterPolicyConfig) error
-	DeleteClusterPolicy(ctx context.Context, policyID string) error
-	ListClusterPolicies(ctx context.Context) ([]ClusterPolicy, error)
+	CreateClusterPolicy(ctx context.Context, workspaceID string, cfg ClusterPolicyConfig) (*ClusterPolicy, error)
+	GetClusterPolicy(ctx context.Context, workspaceID, policyID string) (*ClusterPolicy, error)
+	EditClusterPolicy(ctx context.Context, workspaceID, policyID string, cfg ClusterPolicyConfig) error
+	DeleteClusterPolicy(ctx context.Context, workspaceID, policyID string) error
+	ListClusterPolicies(ctx context.Context, workspaceID string) ([]ClusterPolicy, error)
 
-	InstallLibraries(ctx context.Context, clusterID string, libs []LibrarySpec) error
-	UninstallLibraries(ctx context.Context, clusterID string, libs []LibrarySpec) error
-	ClusterLibraryStatuses(ctx context.Context, clusterID string) ([]LibraryStatus, error)
-	AllClusterLibraryStatuses(ctx context.Context) ([]ClusterLibraryStatuses, error)
+	InstallLibraries(ctx context.Context, workspaceID, clusterID string, libs []LibrarySpec) error
+	UninstallLibraries(ctx context.Context, workspaceID, clusterID string, libs []LibrarySpec) error
+	ClusterLibraryStatuses(ctx context.Context, workspaceID, clusterID string) ([]LibraryStatus, error)
+	AllClusterLibraryStatuses(ctx context.Context, workspaceID string) ([]ClusterLibraryStatuses, error)
 
-	GetPermissions(ctx context.Context, objectType, objectID string) (*ObjectPermissions, error)
-	SetPermissions(ctx context.Context, objectType, objectID string, acl []AccessControl) (*ObjectPermissions, error)
-	UpdatePermissions(ctx context.Context, objectType, objectID string, acl []AccessControl) (*ObjectPermissions, error)
+	GetPermissions(ctx context.Context, workspaceID, objectType, objectID string) (*ObjectPermissions, error)
+	SetPermissions(ctx context.Context, workspaceID, objectType, objectID string, acl []AccessControl) (*ObjectPermissions, error)
+	UpdatePermissions(ctx context.Context, workspaceID, objectType, objectID string, acl []AccessControl) (*ObjectPermissions, error)
 }

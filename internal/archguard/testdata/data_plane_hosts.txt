@@ -5,8 +5,6 @@ server/azure/blobstorage/handler.go:Handler.ServeHTTP	allow	-	reads the storage 
 server/azure/cosmosaccount/handler.go:requestBaseURL	allow	-	writes the host into a URL of the response
 server/azure/cosmosdb/handler.go:Handler.accountProperties	allow	-	writes the host into a URL of the response
 server/azure/databricks/hostmeta/hostmeta.go:Handler.ServeHTTP	allow	-	writes the host into a URL of the response
-server/azure/databricks/hostmeta/hostmeta.go:Handler.workspaceID	debt	A5	WS2-30
-server/azure/databricks/scim/scim_me.go:Handler.serveMe	debt	A5	WS2-30
 server/azure/eventhub/handler.go:nextPageLink	allow	-	writes the host into a URL of the response
 server/azure/keyvault/types.go:vaultBaseURL	allow	-	writes the host into a URL of the response
 server/azure/kusto/dataplane_mgmt.go:DataPlaneHandler.serveMgmt	debt	A5	WS2-29

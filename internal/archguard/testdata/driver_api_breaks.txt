@@ -1,2 +1,48 @@
 # <old signature><TAB><decision><TAB><commit>: a driver method an owner decision allows to change or go.
+services/databricks/driver.DataPlane.AllClusterLibraryStatuses(context.Context) ([]ClusterLibraryStatuses, error)	OD-2	WS2-30
+services/databricks/driver.DataPlane.CancelAllRuns(context.Context, int64) error	OD-2	WS2-30
+services/databricks/driver.DataPlane.CancelRun(context.Context, int64) error	OD-2	WS2-30
+services/databricks/driver.DataPlane.ClusterLibraryStatuses(context.Context, string) ([]LibraryStatus, error)	OD-2	WS2-30
+services/databricks/driver.DataPlane.CreateCluster(context.Context, ClusterConfig) (*Cluster, error)	OD-2	WS2-30
+services/databricks/driver.DataPlane.CreateClusterPolicy(context.Context, ClusterPolicyConfig) (*ClusterPolicy, error)	OD-2	WS2-30
+services/databricks/driver.DataPlane.CreateInstancePool(context.Context, InstancePoolConfig) (*InstancePool, error)	OD-2	WS2-30
+services/databricks/driver.DataPlane.CreateJob(context.Context, JobConfig) (int64, error)	OD-2	WS2-30
+services/databricks/driver.DataPlane.DeleteCluster(context.Context, string) error	OD-2	WS2-30
+services/databricks/driver.DataPlane.DeleteClusterPolicy(context.Context, string) error	OD-2	WS2-30
+services/databricks/driver.DataPlane.DeleteInstancePool(context.Context, string) error	OD-2	WS2-30
+services/databricks/driver.DataPlane.DeleteJob(context.Context, int64) error	OD-2	WS2-30
+services/databricks/driver.DataPlane.DeleteRun(context.Context, int64) error	OD-2	WS2-30
+services/databricks/driver.DataPlane.EditCluster(context.Context, string, ClusterConfig) error	OD-2	WS2-30
+services/databricks/driver.DataPlane.EditClusterPolicy(context.Context, string, ClusterPolicyConfig) error	OD-2	WS2-30
+services/databricks/driver.DataPlane.EditInstancePool(context.Context, string, InstancePoolConfig) error	OD-2	WS2-30
+services/databricks/driver.DataPlane.GetCluster(context.Context, string) (*Cluster, error)	OD-2	WS2-30
+services/databricks/driver.DataPlane.GetClusterPolicy(context.Context, string) (*ClusterPolicy, error)	OD-2	WS2-30
+services/databricks/driver.DataPlane.GetInstancePool(context.Context, string) (*InstancePool, error)	OD-2	WS2-30
+services/databricks/driver.DataPlane.GetJob(context.Context, int64) (*Job, error)	OD-2	WS2-30
+services/databricks/driver.DataPlane.GetPermissions(context.Context, string, string) (*ObjectPermissions, error)	OD-2	WS2-30
+services/databricks/driver.DataPlane.GetRun(context.Context, int64) (*Run, error)	OD-2	WS2-30
+services/databricks/driver.DataPlane.GetRunOutput(context.Context, int64) (*RunOutput, error)	OD-2	WS2-30
+services/databricks/driver.DataPlane.InstallLibraries(context.Context, string, []LibrarySpec) error	OD-2	WS2-30
+services/databricks/driver.DataPlane.ListClusterPolicies(context.Context) ([]ClusterPolicy, error)	OD-2	WS2-30
+services/databricks/driver.DataPlane.ListClusters(context.Context) ([]Cluster, error)	OD-2	WS2-30
+services/databricks/driver.DataPlane.ListInstancePools(context.Context) ([]InstancePool, error)	OD-2	WS2-30
+services/databricks/driver.DataPlane.ListJobs(context.Context) ([]Job, error)	OD-2	WS2-30
+services/databricks/driver.DataPlane.ListNodeTypes(context.Context) ([]NodeType, error)	OD-2	WS2-30
+services/databricks/driver.DataPlane.ListRuns(context.Context, int64) ([]Run, error)	OD-2	WS2-30
+services/databricks/driver.DataPlane.ListSparkVersions(context.Context) ([]SparkVersion, error)	OD-2	WS2-30
+services/databricks/driver.DataPlane.ListZones(context.Context) ([]string, string, error)	OD-2	WS2-30
+services/databricks/driver.DataPlane.PermanentDeleteCluster(context.Context, string) error	OD-2	WS2-30
+services/databricks/driver.DataPlane.PinCluster(context.Context, string) error	OD-2	WS2-30
+services/databricks/driver.DataPlane.RepairRun(context.Context, int64) (int64, error)	OD-2	WS2-30
+services/databricks/driver.DataPlane.ResetJob(context.Context, int64, JobConfig) error	OD-2	WS2-30
+services/databricks/driver.DataPlane.ResizeCluster(context.Context, string, int32, int32, int32) error	OD-2	WS2-30
+services/databricks/driver.DataPlane.RestartCluster(context.Context, string) error	OD-2	WS2-30
+services/databricks/driver.DataPlane.RunJobNow(context.Context, int64) (int64, error)	OD-2	WS2-30
+services/databricks/driver.DataPlane.SetPermissions(context.Context, string, string, []AccessControl) (*ObjectPermissions, error)	OD-2	WS2-30
+services/databricks/driver.DataPlane.StartCluster(context.Context, string) error	OD-2	WS2-30
+services/databricks/driver.DataPlane.SubmitRun(context.Context, string) (int64, error)	OD-2	WS2-30
+services/databricks/driver.DataPlane.UninstallLibraries(context.Context, string, []LibrarySpec) error	OD-2	WS2-30
+services/databricks/driver.DataPlane.UnpinCluster(context.Context, string) error	OD-2	WS2-30
+services/databricks/driver.DataPlane.UpdateJob(context.Context, int64, JobConfig) error	OD-2	WS2-30
+services/databricks/driver.DataPlane.UpdatePermissions(context.Context, string, string, []AccessControl) (*ObjectPermissions, error)	OD-2	WS2-30
 services/monitoring/driver.ActivityLogRecorder.ListActivityLogEvents(ActivityLogQuery) []ActivityLogEvent	OWNER-DECISIONS 23	DEF-driver-azure-insights

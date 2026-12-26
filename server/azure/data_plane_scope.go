@@ -6,9 +6,11 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/azure/databricks"
 	eventgridsrv "github.com/stackshy/cloudemu/v2/server/azure/eventgrid"
 	keyvaultsrv "github.com/stackshy/cloudemu/v2/server/azure/keyvault"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	dbxdriver "github.com/stackshy/cloudemu/v2/services/databricks/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
@@ -108,6 +110,17 @@ type dataPlaneMember struct {
 	id func(ctx context.Context, key string) (string, error)
 	// writeError writes an error of id the way the service does.
 	writeError func(w http.ResponseWriter, err error)
+}
+
+// dataPlaneMembers returns the providers that resolve the parents of a kind.
+func dataPlaneMembers(d *Drivers) map[string]dataPlaneMember {
+	members := map[string]dataPlaneMember{}
+
+	if ws, ok := d.DatabricksDataPlane.(dbxdriver.WorkspaceResolver); ok {
+		members[scope.DataPlaneDatabricks] = dataPlaneMember{id: ws.ResolveWorkspace, writeError: databricks.WriteDataPlaneError}
+	}
+
+	return members
 }
 
 // dataPlaneScope finds the parent resource of data-plane calls. The scope stage

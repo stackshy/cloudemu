@@ -9,6 +9,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/authctx"
 	"github.com/stackshy/cloudemu/v2/services/databricks/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -34,7 +35,7 @@ func (h *Handler) serveMe(w http.ResponseWriter, r *http.Request) {
 		ctx = driver.WithCaller(ctx, driver.Caller{ObjectID: p.ObjectID, AppID: p.AppID})
 	}
 
-	u, err := h.callers.CurrentUser(ctx, r.Host)
+	u, err := h.callers.CurrentUser(ctx, scope.DataPlaneID(ctx))
 
 	switch {
 	case cerrors.IsNotFound(err):

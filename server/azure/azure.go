@@ -478,7 +478,7 @@ func assemble(d Drivers) http.Handler {
 	srv.SetPreDispatch(composePreDispatch(authGate, newAPIVersionGate(d.Clock),
 		newRegistrationGate(wired.providers), newResourceGroupGate(rgHandler),
 		newLockGate(locksHandler, srv.Resolve), stampSubscription,
-		newDataPlaneGate(dataPlaneScope{kinds: dataPlaneKinds()}, srv.Resolve)))
+		newDataPlaneGate(dataPlaneScope{kinds: dataPlaneKinds(), members: dataPlaneMembers(&d)}, srv.Resolve)))
 
 	// When the monitoring backend can record Activity Log events, observe every
 	// served ARM request and log a management event so the Activity Log API

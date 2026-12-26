@@ -13,7 +13,13 @@ import (
 // --- instance pools ---
 
 // CreateInstancePool creates an instance pool in the ACTIVE state.
-func (m *Mock) CreateInstancePool(_ context.Context, cfg driver.InstancePoolConfig) (*driver.InstancePool, error) {
+func (m *Mock) CreateInstancePool(_ context.Context, workspaceID string, cfg driver.InstancePoolConfig) (*driver.InstancePool, error) {
+	ws, done, err := m.openWorkspace(workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+
 	switch {
 	case cfg.Name == "":
 		return nil, errors.New(errors.InvalidArgument, "instance_pool_name is required")
@@ -32,7 +38,7 @@ func (m *Mock) CreateInstancePool(_ context.Context, cfg driver.InstancePoolConf
 		IdleInstanceAutoterminationMinutes: cfg.IdleInstanceAutoterminationMinutes,
 		CustomTags:                         cfg.CustomTags,
 	}
-	m.pools.Set(id, pool)
+	m.pools.Set(ws.key(id), pool)
 
 	result := *pool
 
@@ -40,8 +46,14 @@ func (m *Mock) CreateInstancePool(_ context.Context, cfg driver.InstancePoolConf
 }
 
 // GetInstancePool returns an instance pool by ID.
-func (m *Mock) GetInstancePool(_ context.Context, id string) (*driver.InstancePool, error) {
-	pool, ok := m.pools.Get(id)
+func (m *Mock) GetInstancePool(_ context.Context, workspaceID, id string) (*driver.InstancePool, error) {
+	ws, done, err := m.openWorkspace(workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+
+	pool, ok := m.pools.Get(ws.key(id))
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "instance pool %q not found", id)
 	}
@@ -52,22 +64,25 @@ func (m *Mock) GetInstancePool(_ context.Context, id string) (*driver.InstancePo
 }
 
 // ListInstancePools lists all instance pools.
-func (m *Mock) ListInstancePools(_ context.Context) ([]driver.InstancePool, error) {
-	all := m.pools.All()
-	out := make([]driver.InstancePool, 0, len(all))
-
-	for _, p := range all {
-		out = append(out, *p)
+func (m *Mock) ListInstancePools(_ context.Context, workspaceID string) ([]driver.InstancePool, error) {
+	ws, done, err := m.openWorkspace(workspaceID)
+	if err != nil {
+		return nil, err
 	}
+	defer done()
 
-	sort.SliceStable(out, func(i, j int) bool { return out[i].ID < out[j].ID })
-
-	return out, nil
+	return listWorkspace(m.pools, ws), nil
 }
 
 // EditInstancePool updates a pool's mutable fields.
-func (m *Mock) EditInstancePool(_ context.Context, id string, cfg driver.InstancePoolConfig) error {
-	pool, ok := m.pools.Get(id)
+func (m *Mock) EditInstancePool(_ context.Context, workspaceID, id string, cfg driver.InstancePoolConfig) error {
+	ws, done, err := m.openWorkspace(workspaceID)
+	if err != nil {
+		return err
+	}
+	defer done()
+
+	pool, ok := m.pools.Get(ws.key(id))
 	if !ok {
 		return errors.Newf(errors.NotFound, "instance pool %q not found", id)
 	}
@@ -79,14 +94,20 @@ func (m *Mock) EditInstancePool(_ context.Context, id string, cfg driver.Instanc
 	updated.MaxCapacity = cfg.MaxCapacity
 	updated.IdleInstanceAutoterminationMinutes = cfg.IdleInstanceAutoterminationMinutes
 	updated.CustomTags = cfg.CustomTags
-	m.pools.Set(id, &updated)
+	m.pools.Set(ws.key(id), &updated)
 
 	return nil
 }
 
 // DeleteInstancePool deletes an instance pool by ID.
-func (m *Mock) DeleteInstancePool(_ context.Context, id string) error {
-	if !m.pools.Delete(id) {
+func (m *Mock) DeleteInstancePool(_ context.Context, workspaceID, id string) error {
+	ws, done, err := m.openWorkspace(workspaceID)
+	if err != nil {
+		return err
+	}
+	defer done()
+
+	if !m.pools.Delete(ws.key(id)) {
 		return errors.Newf(errors.NotFound, "instance pool %q not found", id)
 	}
 
@@ -98,7 +119,13 @@ func (m *Mock) DeleteInstancePool(_ context.Context, id string) error {
 // CreateCluster creates a cluster in the RUNNING state.
 //
 //nolint:gocritic // cfg matches the driver.DataPlane interface signature (by value)
-func (m *Mock) CreateCluster(_ context.Context, cfg driver.ClusterConfig) (*driver.Cluster, error) {
+func (m *Mock) CreateCluster(_ context.Context, workspaceID string, cfg driver.ClusterConfig) (*driver.Cluster, error) {
+	ws, done, err := m.openWorkspace(workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+
 	switch {
 	case cfg.SparkVersion == "":
 		return nil, errors.New(errors.InvalidArgument, "spark_version is required")
@@ -123,7 +150,7 @@ func (m *Mock) CreateCluster(_ context.Context, cfg driver.ClusterConfig) (*driv
 		AzureAvailability: cfg.AzureAvailability,
 		ClusterSource:     driver.ClusterSourceAPI,
 	}
-	m.clusters.Set(id, cluster)
+	m.clusters.Set(ws.key(id), cluster)
 
 	result := *cluster
 
@@ -131,8 +158,14 @@ func (m *Mock) CreateCluster(_ context.Context, cfg driver.ClusterConfig) (*driv
 }
 
 // GetCluster returns a cluster by ID.
-func (m *Mock) GetCluster(_ context.Context, id string) (*driver.Cluster, error) {
-	cluster, ok := m.clusters.Get(id)
+func (m *Mock) GetCluster(_ context.Context, workspaceID, id string) (*driver.Cluster, error) {
+	ws, done, err := m.openWorkspace(workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+
+	cluster, ok := m.clusters.Get(ws.key(id))
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "cluster %q not found", id)
 	}
@@ -143,24 +176,27 @@ func (m *Mock) GetCluster(_ context.Context, id string) (*driver.Cluster, error)
 }
 
 // ListClusters lists all clusters.
-func (m *Mock) ListClusters(_ context.Context) ([]driver.Cluster, error) {
-	all := m.clusters.All()
-	out := make([]driver.Cluster, 0, len(all))
-
-	for _, c := range all {
-		out = append(out, *c)
+func (m *Mock) ListClusters(_ context.Context, workspaceID string) ([]driver.Cluster, error) {
+	ws, done, err := m.openWorkspace(workspaceID)
+	if err != nil {
+		return nil, err
 	}
+	defer done()
 
-	sort.SliceStable(out, func(i, j int) bool { return out[i].ID < out[j].ID })
-
-	return out, nil
+	return listWorkspace(m.clusters, ws), nil
 }
 
 // EditCluster updates a cluster's mutable fields.
 //
 //nolint:gocritic // cfg matches the driver.DataPlane interface signature (by value)
-func (m *Mock) EditCluster(_ context.Context, id string, cfg driver.ClusterConfig) error {
-	cluster, ok := m.clusters.Get(id)
+func (m *Mock) EditCluster(_ context.Context, workspaceID, id string, cfg driver.ClusterConfig) error {
+	ws, done, err := m.openWorkspace(workspaceID)
+	if err != nil {
+		return err
+	}
+	defer done()
+
+	cluster, ok := m.clusters.Get(ws.key(id))
 	if !ok {
 		return errors.Newf(errors.NotFound, "cluster %q not found", id)
 	}
@@ -177,43 +213,55 @@ func (m *Mock) EditCluster(_ context.Context, id string, cfg driver.ClusterConfi
 	updated.PolicyID = cfg.PolicyID
 	updated.InstancePoolID = cfg.InstancePoolID
 	updated.AzureAvailability = cfg.AzureAvailability
-	m.clusters.Set(id, &updated)
+	m.clusters.Set(ws.key(id), &updated)
 
 	return nil
 }
 
 // DeleteCluster terminates a cluster (it remains gettable in the TERMINATED
 // state, matching real Databricks).
-func (m *Mock) DeleteCluster(_ context.Context, id string) error {
-	return m.setClusterState(id, driver.ClusterTerminated)
+func (m *Mock) DeleteCluster(_ context.Context, workspaceID, id string) error {
+	return m.setClusterState(workspaceID, id, driver.ClusterTerminated)
 }
 
 // StartCluster moves a terminated cluster back to RUNNING.
-func (m *Mock) StartCluster(_ context.Context, id string) error {
-	return m.setClusterState(id, driver.ClusterRunning)
+func (m *Mock) StartCluster(_ context.Context, workspaceID, id string) error {
+	return m.setClusterState(workspaceID, id, driver.ClusterRunning)
 }
 
 // RestartCluster restarts a cluster (ends RUNNING).
-func (m *Mock) RestartCluster(_ context.Context, id string) error {
-	return m.setClusterState(id, driver.ClusterRunning)
+func (m *Mock) RestartCluster(_ context.Context, workspaceID, id string) error {
+	return m.setClusterState(workspaceID, id, driver.ClusterRunning)
 }
 
-func (m *Mock) setClusterState(id, state string) error {
-	cluster, ok := m.clusters.Get(id)
+func (m *Mock) setClusterState(workspaceID, id, state string) error {
+	ws, done, err := m.openWorkspace(workspaceID)
+	if err != nil {
+		return err
+	}
+	defer done()
+
+	cluster, ok := m.clusters.Get(ws.key(id))
 	if !ok {
 		return errors.Newf(errors.NotFound, "cluster %q not found", id)
 	}
 
 	updated := *cluster
 	updated.State = state
-	m.clusters.Set(id, &updated)
+	m.clusters.Set(ws.key(id), &updated)
 
 	return nil
 }
 
 // PermanentDeleteCluster removes a cluster entirely.
-func (m *Mock) PermanentDeleteCluster(_ context.Context, id string) error {
-	if !m.clusters.Delete(id) {
+func (m *Mock) PermanentDeleteCluster(_ context.Context, workspaceID, id string) error {
+	ws, done, err := m.openWorkspace(workspaceID)
+	if err != nil {
+		return err
+	}
+	defer done()
+
+	if !m.clusters.Delete(ws.key(id)) {
 		return errors.Newf(errors.NotFound, "cluster %q not found", id)
 	}
 
@@ -223,13 +271,19 @@ func (m *Mock) PermanentDeleteCluster(_ context.Context, id string) error {
 // --- jobs ---
 
 // CreateJob creates a job and returns its numeric ID.
-func (m *Mock) CreateJob(_ context.Context, cfg driver.JobConfig) (int64, error) {
+func (m *Mock) CreateJob(_ context.Context, workspaceID string, cfg driver.JobConfig) (int64, error) {
+	ws, done, err := m.openWorkspace(workspaceID)
+	if err != nil {
+		return 0, err
+	}
+	defer done()
+
 	if cfg.Name == "" {
 		return 0, errors.New(errors.InvalidArgument, "job name is required")
 	}
 
 	id := m.jobSeq.Add(1)
-	m.jobs.Set(jobKey(id), &driver.Job{
+	m.jobs.Set(ws.key(jobKey(id)), &driver.Job{
 		ID:              id,
 		Name:            cfg.Name,
 		CreatorUserName: "emulator@cloudemu.dev",
@@ -241,8 +295,14 @@ func (m *Mock) CreateJob(_ context.Context, cfg driver.JobConfig) (int64, error)
 }
 
 // GetJob returns a job by ID.
-func (m *Mock) GetJob(_ context.Context, id int64) (*driver.Job, error) {
-	job, ok := m.jobs.Get(jobKey(id))
+func (m *Mock) GetJob(_ context.Context, workspaceID string, id int64) (*driver.Job, error) {
+	ws, done, err := m.openWorkspace(workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+
+	job, ok := m.jobs.Get(ws.key(jobKey(id)))
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "job %d not found", id)
 	}
@@ -254,14 +314,16 @@ func (m *Mock) GetJob(_ context.Context, id int64) (*driver.Job, error) {
 }
 
 // ListJobs lists all jobs.
-func (m *Mock) ListJobs(_ context.Context) ([]driver.Job, error) {
-	all := m.jobs.All()
-	out := make([]driver.Job, 0, len(all))
+func (m *Mock) ListJobs(_ context.Context, workspaceID string) ([]driver.Job, error) {
+	ws, done, err := m.openWorkspace(workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
 
-	for _, j := range all {
-		job := *j
-		job.SettingsJSON = cloneBytes(j.SettingsJSON)
-		out = append(out, job)
+	out := listWorkspace(m.jobs, ws)
+	for i := range out {
+		out[i].SettingsJSON = cloneBytes(out[i].SettingsJSON)
 	}
 
 	sort.SliceStable(out, func(i, j int) bool { return out[i].ID < out[j].ID })
@@ -270,17 +332,23 @@ func (m *Mock) ListJobs(_ context.Context) ([]driver.Job, error) {
 }
 
 // UpdateJob applies partial settings to a job.
-func (m *Mock) UpdateJob(_ context.Context, id int64, cfg driver.JobConfig) error {
-	return m.mutateJob(id, cfg)
+func (m *Mock) UpdateJob(_ context.Context, workspaceID string, id int64, cfg driver.JobConfig) error {
+	return m.mutateJob(workspaceID, id, cfg)
 }
 
 // ResetJob overwrites a job's settings.
-func (m *Mock) ResetJob(_ context.Context, id int64, cfg driver.JobConfig) error {
-	return m.mutateJob(id, cfg)
+func (m *Mock) ResetJob(_ context.Context, workspaceID string, id int64, cfg driver.JobConfig) error {
+	return m.mutateJob(workspaceID, id, cfg)
 }
 
-func (m *Mock) mutateJob(id int64, cfg driver.JobConfig) error {
-	job, ok := m.jobs.Get(jobKey(id))
+func (m *Mock) mutateJob(workspaceID string, id int64, cfg driver.JobConfig) error {
+	ws, done, err := m.openWorkspace(workspaceID)
+	if err != nil {
+		return err
+	}
+	defer done()
+
+	job, ok := m.jobs.Get(ws.key(jobKey(id)))
 	if !ok {
 		return errors.Newf(errors.NotFound, "job %d not found", id)
 	}
@@ -294,14 +362,20 @@ func (m *Mock) mutateJob(id int64, cfg driver.JobConfig) error {
 		updated.SettingsJSON = cloneBytes(cfg.SettingsJSON)
 	}
 
-	m.jobs.Set(jobKey(id), &updated)
+	m.jobs.Set(ws.key(jobKey(id)), &updated)
 
 	return nil
 }
 
 // DeleteJob removes a job by ID.
-func (m *Mock) DeleteJob(_ context.Context, id int64) error {
-	if !m.jobs.Delete(jobKey(id)) {
+func (m *Mock) DeleteJob(_ context.Context, workspaceID string, id int64) error {
+	ws, done, err := m.openWorkspace(workspaceID)
+	if err != nil {
+		return err
+	}
+	defer done()
+
+	if !m.jobs.Delete(ws.key(jobKey(id))) {
 		return errors.Newf(errors.NotFound, "job %d not found", id)
 	}
 
@@ -310,15 +384,21 @@ func (m *Mock) DeleteJob(_ context.Context, id int64) error {
 
 // RunJobNow triggers a run and returns its run ID. The run completes
 // synchronously (TERMINATED / SUCCESS) so Get/List/Output are deterministic.
-func (m *Mock) RunJobNow(_ context.Context, id int64) (int64, error) {
-	job, ok := m.jobs.Get(jobKey(id))
+func (m *Mock) RunJobNow(_ context.Context, workspaceID string, id int64) (int64, error) {
+	ws, done, err := m.openWorkspace(workspaceID)
+	if err != nil {
+		return 0, err
+	}
+	defer done()
+
+	job, ok := m.jobs.Get(ws.key(jobKey(id)))
 	if !ok {
 		return 0, errors.Newf(errors.NotFound, "job %d not found", id)
 	}
 
 	runID := m.runSeq.Add(1)
 	now := m.opts.Clock.Now().UTC().UnixMilli()
-	m.runs.Set(jobKey(runID), &driver.Run{
+	m.runs.Set(ws.key(jobKey(runID)), &driver.Run{
 		RunID:          runID,
 		JobID:          id,
 		RunName:        job.Name,
@@ -336,8 +416,14 @@ func (m *Mock) RunJobNow(_ context.Context, id int64) (int64, error) {
 
 // GetPermissions returns the permissions on an object, or an empty set if none
 // have been assigned.
-func (m *Mock) GetPermissions(_ context.Context, objectType, objectID string) (*driver.ObjectPermissions, error) {
-	if p, ok := m.permissions.Get(permKey(objectType, objectID)); ok {
+func (m *Mock) GetPermissions(_ context.Context, workspaceID, objectType, objectID string) (*driver.ObjectPermissions, error) {
+	ws, done, err := m.openWorkspace(workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+
+	if p, ok := m.permissions.Get(ws.key(permKey(objectType, objectID))); ok {
 		return clonePermissions(p), nil
 	}
 
@@ -346,10 +432,16 @@ func (m *Mock) GetPermissions(_ context.Context, objectType, objectID string) (*
 
 // SetPermissions replaces the access-control list on an object.
 func (m *Mock) SetPermissions(
-	_ context.Context, objectType, objectID string, acl []driver.AccessControl,
+	_ context.Context, workspaceID, objectType, objectID string, acl []driver.AccessControl,
 ) (*driver.ObjectPermissions, error) {
+	ws, done, err := m.openWorkspace(workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+
 	p := &driver.ObjectPermissions{ObjectID: objectID, ObjectType: objectType, AccessControlList: cloneACL(acl)}
-	m.permissions.Set(permKey(objectType, objectID), p)
+	m.permissions.Set(ws.key(permKey(objectType, objectID)), p)
 
 	return clonePermissions(p), nil
 }
@@ -357,18 +449,23 @@ func (m *Mock) SetPermissions(
 // UpdatePermissions merges entries into an object's access-control list,
 // replacing any entry for the same principal.
 func (m *Mock) UpdatePermissions(
-	_ context.Context, objectType, objectID string, acl []driver.AccessControl,
+	_ context.Context, workspaceID, objectType, objectID string, acl []driver.AccessControl,
 ) (*driver.ObjectPermissions, error) {
-	k := permKey(objectType, objectID)
-
-	existing, ok := m.permissions.Get(k)
-	if !ok {
-		return m.SetPermissions(context.Background(), objectType, objectID, acl)
+	ws, done, err := m.openWorkspace(workspaceID)
+	if err != nil {
+		return nil, err
 	}
+	defer done()
 
-	merged := cloneACL(existing.AccessControlList)
-	for _, entry := range acl {
-		merged = upsertACL(merged, entry)
+	k := ws.key(permKey(objectType, objectID))
+
+	merged := cloneACL(acl)
+
+	if existing, ok := m.permissions.Get(k); ok {
+		merged = cloneACL(existing.AccessControlList)
+		for _, entry := range acl {
+			merged = upsertACL(merged, entry)
+		}
 	}
 
 	p := &driver.ObjectPermissions{ObjectID: objectID, ObjectType: objectType, AccessControlList: merged}

@@ -5,12 +5,10 @@ import "context"
 // CurrentUsers says who the caller of a workspace is.
 // It is an optional capability of a DataPlane, found by type assertion.
 type CurrentUsers interface {
-	// CurrentUser returns the caller as a user of the workspace at a host.
-	// The caller comes from WithCaller; without one it is a workspace admin.
-	// workspaceHost is the host the request was sent to, port allowed. An
-	// adb-<id>.<n>.azuredatabricks.net host no workspace has is NotFound. Any
-	// other host, such as 127.0.0.1, is the default workspace.
-	CurrentUser(ctx context.Context, workspaceHost string) (*CurrentUserInfo, error)
+	// CurrentUser returns the caller as a user of a workspace.
+	// workspaceID is the id the DataPlane methods take. The caller comes from
+	// WithCaller; without one it is a workspace admin.
+	CurrentUser(ctx context.Context, workspaceID string) (*CurrentUserInfo, error)
 }
 
 // CurrentUserInfo is a SCIM User and the workspace it was asked for in.

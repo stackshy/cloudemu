@@ -32,8 +32,8 @@ type Handler struct {
 	workspaces driver.CurrentUsers
 }
 
-// New returns a host-metadata handler. workspaces resolves the workspace id of
-// the requested host, the same number SCIM /Me reports; with nil the document
+// New returns a host-metadata handler. workspaces tells the workspace id of
+// the request, the same number SCIM /Me reports; with nil the document
 // has none.
 func New(workspaces driver.CurrentUsers) *Handler { return &Handler{workspaces: workspaces} }
 
@@ -89,13 +89,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// workspaceID returns the id of the workspace r's host names.
+// workspaceID returns the id of the workspace r belongs to.
 func (h *Handler) workspaceID(r *http.Request) (string, error) {
 	if h.workspaces == nil {
 		return "", nil
 	}
 
-	u, err := h.workspaces.CurrentUser(r.Context(), r.Host)
+	u, err := h.workspaces.CurrentUser(r.Context(), scope.DataPlaneID(r.Context()))
 	if err != nil {
 		return "", err
 	}

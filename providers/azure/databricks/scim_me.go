@@ -3,9 +3,7 @@ package databricks
 import (
 	"cmp"
 	"context"
-	"net"
 	"strconv"
-	"strings"
 
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/databricks/driver"
@@ -14,8 +12,6 @@ import (
 var _ driver.CurrentUsers = (*Mock)(nil)
 
 const (
-	workspaceDomain = ".azuredatabricks.net"
-
 	// The caller of an unauthenticated request, a workspace admin.
 	adminName  = "Workspace Admin"
 	adminEmail = "admin@example.com"
@@ -23,11 +19,17 @@ const (
 	adminsGroup = "admins"
 )
 
-// CurrentUser returns the caller of the workspace at workspaceHost.
-func (m *Mock) CurrentUser(ctx context.Context, workspaceHost string) (*driver.CurrentUserInfo, error) {
-	id, err := m.workspaceNumber(workspaceHost)
+// CurrentUser returns the caller as a user of a workspace.
+func (m *Mock) CurrentUser(ctx context.Context, workspaceID string) (*driver.CurrentUserInfo, error) {
+	ws, done, err := m.openWorkspace(workspaceID)
 	if err != nil {
 		return nil, err
+	}
+	defer done()
+
+	id, err := strconv.ParseInt(string(ws), 10, 64)
+	if err != nil {
+		return nil, errors.Newf(errors.Internal, "workspace id %s is not a number", ws)
 	}
 
 	u := &driver.CurrentUserInfo{
@@ -47,23 +49,4 @@ func (m *Mock) CurrentUser(ctx context.Context, workspaceHost string) (*driver.C
 	}
 
 	return u, nil
-}
-
-// workspaceNumber returns the numeric id of the workspace host names.
-func (m *Mock) workspaceNumber(host string) (int64, error) {
-	if h, _, err := net.SplitHostPort(host); err == nil {
-		host = h
-	}
-
-	if !strings.HasSuffix(strings.ToLower(host), workspaceDomain) {
-		return strconv.ParseInt(workspaceID(""), 10, 64)
-	}
-
-	for _, ws := range m.workspaces.All() {
-		if strings.EqualFold(ws.WorkspaceURL, host) {
-			return strconv.ParseInt(ws.WorkspaceID, 10, 64)
-		}
-	}
-
-	return 0, errors.Newf(errors.NotFound, "no workspace at %s", host)
 }

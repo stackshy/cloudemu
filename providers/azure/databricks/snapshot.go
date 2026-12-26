@@ -12,8 +12,8 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 
 // databricksSnapshot is the full serialized state of the Databricks mock. Every
 // store's value type is fully exported (driver.*), so each round-trips through
-// the generic memstore helper keyed by its resource id. The job/run sequence
-// counters are captured so ids minted after a restore do not collide with
+// the generic memstore helper, keyed by its resource id (data-plane objects by
+// workspace and id, see workspaceKey). The job/run sequence counters are captured so ids minted after a restore do not collide with
 // existing ones. The wired *config.Options is intentionally not serialized.
 type databricksSnapshot struct {
 	Workspaces       json.RawMessage `json:"workspaces,omitempty"`

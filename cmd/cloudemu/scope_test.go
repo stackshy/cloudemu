@@ -57,10 +57,7 @@ func TestServeScope(t *testing.T) {
 		{Name: "azure/scope/rg-move-with-extensions", Run: azureMoveWithExtensions},
 		{Name: "azure/scope/delete-removes-extensions", Run: azureDeleteRemovesExtensions},
 		{Name: "azure/scope/tags-api-patch", Run: azureTagsAPIPatch},
-		{
-			Name: "azure/databricks/workspace-compute-isolation", Run: dbxWorkspaceComputeIsolation,
-			Gap: &servetest.Gap{Issues: []string{"A5"}, Symptom: "cluster visible"},
-		},
+		{Name: "azure/databricks/workspace-compute-isolation", Run: dbxWorkspaceComputeIsolation},
 	})
 }
 

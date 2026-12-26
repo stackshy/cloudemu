@@ -239,6 +239,10 @@ func dpError(w http.ResponseWriter, status int, code, msg string) {
 	_ = json.NewEncoder(w).Encode(dpErrorBody{ErrorCode: code, Message: msg})
 }
 
+// WriteDataPlaneError answers with err as a Databricks error response. The
+// server uses it for a request whose workspace does not exist.
+func WriteDataPlaneError(w http.ResponseWriter, err error) { dpWriteErr(w, err) }
+
 // dpWriteErr maps a cloudemu canonical error to a Databricks error response.
 func dpWriteErr(w http.ResponseWriter, err error) {
 	azurearm.WriteJSONDataPlaneCErr(w, azurearm.DatabricksErrors(), err)

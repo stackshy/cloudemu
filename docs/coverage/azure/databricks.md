@@ -89,7 +89,7 @@ CurrentUsers says who the caller of a workspace is.
 
 | Operation | Description |
 | --- | --- |
-| `CurrentUser` | CurrentUser returns the caller as a user of the workspace at a host. |
+| `CurrentUser` | CurrentUser returns the caller as a user of a workspace. |
 
 ### Databricks
 
@@ -121,6 +121,14 @@ Databricks is the interface that workspace service implementations must
 | `PutPrivateEndpointConnection` | Private endpoint connections (workspaces/{w}/privateEndpointConnections). |
 | `UpdateAccessConnector` |  |
 | `UpdateWorkspaceTags` |  |
+
+### WorkspaceResolver
+
+WorkspaceResolver finds the workspace a data-plane request belongs to.
+
+| Operation | Description |
+| --- | --- |
+| `ResolveWorkspace` | ResolveWorkspace returns the workspace id the DataPlane methods take. |
 
 ## Not in scope
 
