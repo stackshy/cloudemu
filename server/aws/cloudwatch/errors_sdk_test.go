@@ -18,7 +18,6 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/features/inject"
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
-	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
 
@@ -28,26 +27,23 @@ var errInjectedShape = errors.New("wrong answer to an injected error")
 // as the status and code of
 // https://docs.aws.amazon.com/AmazonCloudWatch/latest/APIReference/CommonErrors.html.
 func TestErrorsInjected(t *testing.T) {
-	gap := &servetest.Gap{Issues: []string{"F1"}, Symptom: `status 500 Internal`}
-
 	for _, tt := range []struct {
 		code   cerrors.Code
 		status int
 		want   string
-		gap    *servetest.Gap
 	}{
-		{cerrors.Throttled, http.StatusBadRequest, "ThrottlingException", gap},
-		{cerrors.PermissionDenied, http.StatusForbidden, "AccessDeniedException", gap},
-		{cerrors.Unauthenticated, http.StatusForbidden, "UnrecognizedClientException", gap},
-		{cerrors.Unavailable, http.StatusServiceUnavailable, "ServiceUnavailable", gap},
-		{cerrors.Unimplemented, http.StatusBadRequest, "UnknownOperationException", gap},
-		{cerrors.InvalidArgument, http.StatusBadRequest, "InvalidParameterValue", nil},
-		{cerrors.Internal, http.StatusInternalServerError, "InternalServiceError", &servetest.Gap{Issues: []string{"F1"}, Symptom: `message ""`}},
+		{cerrors.Throttled, http.StatusBadRequest, "ThrottlingException"},
+		{cerrors.PermissionDenied, http.StatusForbidden, "AccessDeniedException"},
+		{cerrors.Unauthenticated, http.StatusForbidden, "UnrecognizedClientException"},
+		{cerrors.Unavailable, http.StatusServiceUnavailable, "ServiceUnavailable"},
+		{cerrors.Unimplemented, http.StatusBadRequest, "UnknownOperationException"},
+		{cerrors.InvalidArgument, http.StatusBadRequest, "InvalidParameterValue"},
+		{cerrors.Internal, http.StatusInternalServerError, "InternalServiceError"},
 	} {
 		t.Run(tt.code.String(), func(t *testing.T) {
-			servetest.Expect(t, tt.gap, tt.code.String(), func() error {
-				return injectedPutMetricData(t, tt.code, tt.status, tt.want)
-			})
+			if err := injectedPutMetricData(t, tt.code, tt.status, tt.want); err != nil {
+				t.Fatal(err)
+			}
 		})
 	}
 }
