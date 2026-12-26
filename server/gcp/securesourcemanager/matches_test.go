@@ -9,14 +9,14 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	ssmprovider "github.com/stackshy/cloudemu/v2/providers/gcp/securesourcemanager"
-	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
+	"github.com/stackshy/cloudemu/v2/providers/operations"
 	ssmdriver "github.com/stackshy/cloudemu/v2/services/securesourcemanager/driver"
 )
 
 func newHandler(t *testing.T) (*Handler, *ssmprovider.Mock) {
 	t.Helper()
 
-	mock := ssmprovider.New(config.NewOptions(config.WithProjectID("p")))
+	mock := ssmprovider.New(config.NewOptions(config.WithProjectID("p")), operations.New(config.RealClock{}, operations.Limits{}))
 
 	return New(mock), mock
 }
@@ -168,22 +168,12 @@ func TestMatchesForeignSpaces(t *testing.T) {
 	}
 }
 
-// TestMatchesOperationsYieldToPoller verifies the handler claims operation polls
-// only when it has no shared LRO registry, so it never regresses a sibling
-// service's operation into a 404 in an assembled server.
-func TestMatchesOperationsYieldToPoller(t *testing.T) {
-	standalone, _ := newHandler(t)
-
-	opPath := scope + "/operations/op-1"
-	if !standalone.Matches(request(t, http.MethodGet, opPath, "")) {
-		t.Fatalf("standalone handler should claim its own operation polls")
-	}
-
-	shared, _ := newHandler(t)
-	shared.SetOperationRegistry(lro.NewRegistry())
-
-	if shared.Matches(request(t, http.MethodGet, opPath, "")) {
-		t.Fatalf("handler with shared registry must yield operation polls to the poller")
+// TestMatchesLeavesOperationsToPoller: server/gcp/lro answers every operation
+// poll, also with 404 for a name nobody made, so this handler claims none.
+func TestMatchesLeavesOperationsToPoller(t *testing.T) {
+	h, _ := newHandler(t)
+	if h.Matches(request(t, http.MethodGet, scope+"/operations/op-1", "")) {
+		t.Fatal("handler claims an operation poll")
 	}
 }
 

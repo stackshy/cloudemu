@@ -20,8 +20,7 @@
 // Path sharing: /v1/projects/{p}/locations/{l}/clusters[/{c}] is byte-identical
 // to GKE's (container/v1) and AlloyDB's cluster paths, and a custom-endpoint
 // client sends the emulator's own Host, so URL alone cannot tell them apart. In
-// an assembled server (a shared LRO registry is wired) this handler registers
-// AHEAD of GKE/AlloyDB and is told which of them shares the path
+// an assembled server (SetSharedPath) this handler registers AHEAD of GKE/AlloyDB and is told which of them shares the path
 // (SetClusterSibling). It claims a cluster request only when it is genuinely
 // Managed Kafka traffic:
 //
@@ -43,10 +42,9 @@
 // in the location, since one of the two clusters would be unreachable. (Real
 // GCP keeps the services' namespaces apart by hostname; the emulator cannot.)
 //
-// Everything else falls through to GKE/AlloyDB. Operation polls are yielded to
-// the shared LRO poller. A standalone package server (no shared registry)
-// claims every clusters/topics/operations path and answers operation polls
-// from its own private registry.
+// Everything else falls through to GKE/AlloyDB. A standalone package server
+// claims every clusters and topics path. The shared poller (server/gcp/lro)
+// serves the operations.
 package managedkafka
 
 import (
@@ -56,7 +54,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
@@ -64,12 +61,11 @@ import (
 )
 
 const (
-	pathPrefix    = "/v1/projects/"
-	projectsSeg   = "projects"
-	locationsSeg  = "locations"
-	operationsSeg = "operations"
-	clustersSeg   = "clusters"
-	topicsSeg     = "topics"
+	pathPrefix   = "/v1/projects/"
+	projectsSeg  = "projects"
+	locationsSeg = "locations"
+	clustersSeg  = "clusters"
+	topicsSeg    = "topics"
 
 	scopeParts = 4 // [projects, {p}, locations, {l}]
 
@@ -115,36 +111,21 @@ type ClusterSibling interface {
 type Handler struct {
 	db mkdriver.ManagedKafka
 
-	// ops records created operations. It is the shared poller's registry in an
-	// assembled server, or a private one in a standalone package server.
-	ops *lro.Registry
-
-	// poller answers operation polls from ops in a standalone package server;
-	// nil once the shared registry is wired (the shared poller answers them).
-	poller *lro.Handler
+	// shared is set in an assembled server, where GKE and AlloyDB may use the
+	// same paths.
+	shared bool
 
 	// sibling is the service sharing the clusters path; nil when none is wired.
 	sibling ClusterSibling
 }
 
 // New returns a standalone Managed Kafka handler backed by db: it claims every
-// Managed Kafka path and answers operation polls itself.
-func New(db mkdriver.ManagedKafka) *Handler {
-	reg := lro.NewRegistry()
-	poller := lro.New(nil, nil)
-	poller.SetOperationRegistry(reg)
+// clusters and topics path.
+func New(db mkdriver.ManagedKafka) *Handler { return &Handler{db: db} }
 
-	return &Handler{db: db, ops: reg, poller: poller}
-}
-
-// SetOperationRegistry wires the shared LRO poller so created operations are
-// resolvable (with their response and metadata) through the full server's
-// operations route, and switches Matches to the content+ownership mode an
+// SetSharedPath switches Matches to the content and ownership rules an
 // assembled server needs.
-func (h *Handler) SetOperationRegistry(reg *lro.Registry) {
-	h.ops = reg
-	h.poller = nil
-}
+func (h *Handler) SetSharedPath() { h.shared = true }
 
 // SetClusterSibling wires the service (GKE or AlloyDB) that serves the same
 // clusters collection, so Matches and create route by ownership instead of
@@ -155,15 +136,14 @@ func (h *Handler) SetClusterSibling(s ClusterSibling) { h.sibling = s }
 type route struct {
 	project  string
 	location string
-	resource string // clusters | operations
-	cluster  string // cluster id, or operation id for an operations route
+	cluster  string // cluster id; empty for the collection
 	topics   bool   // path is under clusters/{c}/topics
 	topic    string // topic id; empty for the topics collection
 }
 
 // parseRoute extracts the components of a Managed Kafka v1 path. It recognizes
-// only the clusters (with nested topics) and operations resources under a
-// locations scope; a custom verb (clusters/{c}:promote, …) is not ours.
+// only the clusters resource (with nested topics) under a locations scope; a
+// custom verb (clusters/{c}:promote, …) is not ours.
 func parseRoute(urlPath string) (route, bool) {
 	if !strings.HasPrefix(urlPath, pathPrefix) || strings.Contains(urlPath, ":") {
 		return route{}, false
@@ -183,18 +163,15 @@ func parseRoute(urlPath string) (route, bool) {
 }
 
 // setRest fills the resource components from the segments after the location
-// scope: operations[/{op}] or clusters[/{c}[/topics[/{t}]]].
+// scope: clusters[/{c}[/topics[/{t}]]].
 func (rt *route) setRest(rest []string) bool {
 	switch {
-	case rest[0] == operationsSeg && len(rest) <= restItem:
 	case rest[0] == clustersSeg && len(rest) < restTopics:
 	case rest[0] == clustersSeg && len(rest) <= restTopic && rest[2] == topicsSeg:
 		rt.topics = true
 	default:
 		return false
 	}
-
-	rt.resource = rest[0]
 
 	if len(rest) >= restItem {
 		rt.cluster = rest[1]
@@ -210,21 +187,13 @@ func (rt *route) setRest(rest []string) bool {
 // Matches claims Managed Kafka paths. See the package doc for how it shares the
 // clusters path with GKE and AlloyDB in an assembled server.
 func (h *Handler) Matches(r *http.Request) bool {
-	if h.poller != nil && h.poller.Matches(r) {
-		return true
-	}
-
 	rt, ok := parseRoute(r.URL.Path)
 	if !ok {
 		return false
 	}
 
-	standalone := h.poller != nil
-
 	switch {
-	case rt.resource == operationsSeg:
-		return false
-	case standalone || rt.topics || sharedpath.Is(r, sharedpath.ManagedKafka):
+	case !h.shared || rt.topics || sharedpath.Is(r, sharedpath.ManagedKafka):
 		return true
 	case sharedpath.Yield(r, sharedpath.ManagedKafka, sharedpath.Container, sharedpath.AlloyDB):
 		return false
@@ -351,13 +320,8 @@ func foreignCreateID(r *http.Request, probe map[string]json.RawMessage) string {
 
 // ServeHTTP routes on the parsed path and method.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if h.poller != nil && h.poller.Matches(r) {
-		h.poller.ServeHTTP(w, r)
-		return
-	}
-
 	rt, ok := parseRoute(r.URL.Path)
-	if !ok || rt.resource == operationsSeg {
+	if !ok {
 		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unrecognized Managed Kafka path")
 		return
 	}

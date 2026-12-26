@@ -137,8 +137,6 @@ server/gcp/firestore.Handler.lastCommit	debt	G1	WS2-63
 server/gcp/firestore.Handler.timeMu	lock	G1	WS2-63
 server/gcp/firestore.transactionRegistry.mu	debt	G1	WS2-63
 server/gcp/firestore.transactionRegistry.state	debt	G1	WS2-63
-server/gcp/lro.Registry.mu	debt	C1	WS2-09
-server/gcp/lro.Registry.ops	debt	C1	WS2-09
 server/gcp/pubsub.Handler.closed	debt	I1	WS2-52
 server/gcp/pubsub.Handler.mu	debt	I1	WS2-52
 server/gcp/pubsub.Handler.retryAt	debt	I1	WS2-52

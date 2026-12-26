@@ -11,7 +11,10 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	mkprovider "github.com/stackshy/cloudemu/v2/providers/gcp/managedkafka"
+	"github.com/stackshy/cloudemu/v2/providers/operations"
 	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	mkdriver "github.com/stackshy/cloudemu/v2/services/managedkafka/driver"
 )
 
 const (
@@ -22,7 +25,18 @@ const (
 func standaloneServer(t *testing.T) *httptest.Server {
 	t.Helper()
 
-	ts := httptest.NewServer(New(mkprovider.New(config.NewOptions(config.WithProjectID("p")))))
+	ops := operations.New(config.RealClock{}, operations.Limits{})
+	h := New(mkprovider.New(config.NewOptions(config.WithProjectID("p")), ops))
+	poller := lro.New(ops, map[string]gcprest.ResultRenderer{mkdriver.OperationService: h})
+
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if poller.Matches(r) {
+			poller.ServeHTTP(w, r)
+			return
+		}
+
+		h.ServeHTTP(w, r)
+	}))
 	t.Cleanup(ts.Close)
 
 	return ts
@@ -138,10 +152,9 @@ func TestWireNumericEnumsAndOptionalFields(t *testing.T) {
 	}
 }
 
-// TestStandaloneOperationPoll: a standalone package server resolves its own
-// operation polls with the typed response and metadata, and 404s a name it
-// never issued (it used to answer done with no response for any name).
-func TestStandaloneOperationPoll(t *testing.T) {
+// TestOperationPoll: the poller answers with the typed response and metadata,
+// and 404s a name nobody made.
+func TestOperationPoll(t *testing.T) {
 	ts := standaloneServer(t)
 
 	code, op := call(t, ts, http.MethodPost, loc+"/clusters?clusterId=c1", wireCluster+`}`)
@@ -219,7 +232,7 @@ func TestWireRoutingErrors(t *testing.T) {
 		}
 	}
 
-	h := New(mkprovider.New(config.NewOptions()))
+	h := New(mkprovider.New(config.NewOptions(), operations.New(config.RealClock{}, operations.Limits{})))
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, request(http.MethodGet, "/v1/projects/p/regions/r/clusters", ""))
 
@@ -292,10 +305,7 @@ func TestSharedCreateRefusesTakenIDs(t *testing.T) {
 		}
 	}
 
-	// A fresh id with a wired shared registry registers its op there.
-	reg := lro.NewRegistry()
-	h.SetOperationRegistry(reg)
-
+	// A fresh id is created.
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, request(http.MethodPost, loc+"/clusters?clusterId=fresh", wireCluster+`}`))
 

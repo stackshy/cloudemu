@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
-	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpenum"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
@@ -254,5 +253,5 @@ func (h *Handler) deleteInstance(w http.ResponseWriter, r *http.Request, rt rout
 		return
 	}
 
-	opmeta.WriteRecorded(w, r, opmeta.Empty(), operationMetadata)
+	gcprest.WriteRecorded(w, r, gcprest.EmptyAny(), operationMetadata)
 }

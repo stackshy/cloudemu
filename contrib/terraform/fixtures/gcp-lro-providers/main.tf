@@ -28,3 +28,25 @@ resource "google_api_gateway_api" "api" {
   display_name = "cloudemu lifecycle"
   labels       = { env = var.tag_value }
 }
+
+resource "google_privateca_ca_pool" "pool" {
+  name     = "cloudemu-tf-lro-pool"
+  location = "us-central1"
+  tier     = "DEVOPS"
+  labels   = { env = var.tag_value }
+}
+
+resource "google_workflows_workflow" "workflow" {
+  name                = "cloudemu-tf-lro-workflow"
+  region              = "us-central1"
+  description         = "cloudemu lifecycle"
+  deletion_protection = false
+  labels              = { env = var.tag_value }
+
+  source_contents = <<-EOT
+    main:
+      steps:
+        - finish:
+            return: "done"
+  EOT
+}

@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"path"
 
-	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
@@ -27,7 +26,7 @@ type OperationRenderer struct{}
 func (OperationRenderer) RenderOperationResult(op *opdriver.Operation) (response, metadata json.RawMessage, err error) {
 	switch kind := path.Base(path.Dir(op.Target)); {
 	case op.Result == nil:
-		response = opmeta.Empty()
+		response = gcprest.EmptyAny()
 	case kind == subInstances:
 		response, err = renderResult(op, instanceTypeURL, func(r *rdsdriver.AlloyDBInstanceResult) any {
 			return toWireInstance(&r.Instance, &r.Info)
@@ -55,16 +54,16 @@ func renderResult[D any](op *opdriver.Operation, typeURL string, conv func(*D) a
 }
 
 func operationMetadata(op *opdriver.Operation) json.RawMessage {
-	return opmeta.Metadata(opMetaTypeURL, op.Ended, op.Target, op.Type)
+	return gcprest.OperationMetadata(opMetaTypeURL, op.Ended, op.Target, op.Type)
 }
 
 // writeDoneOp answers a finished call with its operation. res is the resource
 // it carries, nil for a delete.
 func writeDoneOp(w http.ResponseWriter, r *http.Request, res any, typeURL string) {
-	response := opmeta.Empty()
+	response := gcprest.EmptyAny()
 	if res != nil {
-		response = opmeta.Response(res, typeURL)
+		response = gcprest.AnyOrNil(res, typeURL)
 	}
 
-	opmeta.WriteRecorded(w, r, response, operationMetadata)
+	gcprest.WriteRecorded(w, r, response, operationMetadata)
 }
