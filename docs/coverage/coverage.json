@@ -8610,31 +8610,31 @@
   },
   {
     "service": "devcenter",
-    "interface": "provider-native",
+    "interface": "DevCenters",
     "operations": [
       {
-        "name": "ARMID"
+        "name": "CreateOrUpdate",
+        "doc": "CreateOrUpdate creates a new dev center or updates an existing one."
       },
       {
-        "name": "CreateOrUpdate"
+        "name": "Delete",
+        "doc": "Delete removes the resource, reporting whether it existed."
       },
       {
-        "name": "Delete"
+        "name": "Get",
+        "doc": "Get returns the resource, or a NotFound error."
       },
       {
-        "name": "DiscoverDevCenters"
+        "name": "ListByResourceGroup",
+        "doc": "ListByResourceGroup returns every resource in the group, sorted by name."
       },
       {
-        "name": "Get"
+        "name": "ListBySubscription",
+        "doc": "ListBySubscription returns every resource in the subscription, sorted by name."
       },
       {
-        "name": "ListByResourceGroup"
-      },
-      {
-        "name": "ListBySubscription"
-      },
-      {
-        "name": "PurgeResourceGroup"
+        "name": "PurgeResourceGroup",
+        "doc": "PurgeResourceGroup deletes every dev center under sub/rg, so a resource-group delete cascades into its dev centers."
       }
     ],
     "providers": {
@@ -8643,31 +8643,31 @@
   },
   {
     "service": "digitaltwins",
-    "interface": "provider-native",
+    "interface": "DigitalTwins",
     "operations": [
       {
-        "name": "ARMID"
+        "name": "CreateOrUpdate",
+        "doc": "CreateOrUpdate creates a new Digital Twins instance or updates an existing one."
       },
       {
-        "name": "CreateOrUpdate"
+        "name": "Delete",
+        "doc": "Delete removes the resource, reporting whether it existed."
       },
       {
-        "name": "Delete"
+        "name": "Get",
+        "doc": "Get returns the resource, or a NotFound error."
       },
       {
-        "name": "DiscoverInstances"
+        "name": "ListByResourceGroup",
+        "doc": "ListByResourceGroup returns every resource in the given resource group, sorted by name."
       },
       {
-        "name": "Get"
+        "name": "ListBySubscription",
+        "doc": "ListBySubscription returns every resource in the subscription, sorted by name."
       },
       {
-        "name": "ListByResourceGroup"
-      },
-      {
-        "name": "ListBySubscription"
-      },
-      {
-        "name": "PurgeResourceGroup"
+        "name": "PurgeResourceGroup",
+        "doc": "PurgeResourceGroup deletes every Digital Twins instance under sub/rg, so a resource-group delete cascades into its instances."
       }
     ],
     "providers": {
@@ -9354,31 +9354,31 @@
   },
   {
     "service": "elasticsan",
-    "interface": "provider-native",
+    "interface": "ElasticSans",
     "operations": [
       {
-        "name": "ARMID"
+        "name": "CreateOrUpdate",
+        "doc": "CreateOrUpdate creates a new Elastic SAN or updates an existing one."
       },
       {
-        "name": "CreateOrUpdate"
+        "name": "Delete",
+        "doc": "Delete removes the resource, reporting whether it existed."
       },
       {
-        "name": "Delete"
+        "name": "Get",
+        "doc": "Get returns the resource, or a NotFound error."
       },
       {
-        "name": "DiscoverElasticSans"
+        "name": "ListByResourceGroup",
+        "doc": "ListByResourceGroup returns every resource in the group, sorted by name."
       },
       {
-        "name": "Get"
+        "name": "ListBySubscription",
+        "doc": "ListBySubscription returns every resource in the subscription, sorted by name."
       },
       {
-        "name": "ListByResourceGroup"
-      },
-      {
-        "name": "ListBySubscription"
-      },
-      {
-        "name": "PurgeResourceGroup"
+        "name": "PurgeResourceGroup",
+        "doc": "PurgeResourceGroup deletes every Elastic SAN under sub/rg, so a resource-group delete cascades into its Elastic SANs."
       }
     ],
     "providers": {
@@ -11532,55 +11532,63 @@
   },
   {
     "service": "healthcareapis",
-    "interface": "provider-native",
+    "interface": "HealthcareAPIs",
     "operations": [
       {
-        "name": "ARMID"
+        "name": "CreateOrUpdateDicom",
+        "doc": "CreateOrUpdateDicom creates a new DICOM service or updates an existing one under its parent workspace."
       },
       {
-        "name": "CreateOrUpdateDicom"
+        "name": "CreateOrUpdateFhir",
+        "doc": "CreateOrUpdateFhir creates a new FHIR service or updates an existing one under its parent workspace."
       },
       {
-        "name": "CreateOrUpdateFhir"
+        "name": "CreateOrUpdateWorkspace",
+        "doc": "CreateOrUpdateWorkspace creates a new workspace or updates an existing one."
       },
       {
-        "name": "CreateOrUpdateWorkspace"
+        "name": "DeleteDicom",
+        "doc": "DeleteDicom removes the DICOM service, reporting whether it existed."
       },
       {
-        "name": "DeleteDicom"
+        "name": "DeleteFhir",
+        "doc": "DeleteFhir removes the FHIR service, reporting whether it existed."
       },
       {
-        "name": "DeleteFhir"
+        "name": "DeleteWorkspace",
+        "doc": "DeleteWorkspace removes the workspace and cascades to every FHIR and DICOM service under it, reporting whether the workspace existed."
       },
       {
-        "name": "DeleteWorkspace"
+        "name": "GetDicom",
+        "doc": "GetDicom returns the DICOM service, or a NotFound error."
       },
       {
-        "name": "DiscoverWorkspaces"
+        "name": "GetFhir",
+        "doc": "GetFhir returns the FHIR service, or a NotFound error."
       },
       {
-        "name": "GetDicom"
+        "name": "GetWorkspace",
+        "doc": "GetWorkspace returns the workspace, or a NotFound error."
       },
       {
-        "name": "GetFhir"
+        "name": "ListDicomByWorkspace",
+        "doc": "ListDicomByWorkspace returns every DICOM service under the workspace, sorted by name."
       },
       {
-        "name": "GetWorkspace"
+        "name": "ListFhirByWorkspace",
+        "doc": "ListFhirByWorkspace returns every FHIR service under the workspace, sorted by name."
       },
       {
-        "name": "ListDicomByWorkspace"
+        "name": "ListWorkspacesByResourceGroup",
+        "doc": "ListWorkspacesByResourceGroup returns every workspace in the group, sorted by name."
       },
       {
-        "name": "ListFhirByWorkspace"
+        "name": "ListWorkspacesBySubscription",
+        "doc": "ListWorkspacesBySubscription returns every workspace in the subscription, sorted by name."
       },
       {
-        "name": "ListWorkspacesByResourceGroup"
-      },
-      {
-        "name": "ListWorkspacesBySubscription"
-      },
-      {
-        "name": "PurgeResourceGroup"
+        "name": "PurgeResourceGroup",
+        "doc": "PurgeResourceGroup deletes every workspace and child service under sub/rg."
       }
     ],
     "providers": {
@@ -11780,6 +11788,32 @@
           {
             "name": "RevokeAccountTokens",
             "doc": "RevokeAccountTokens ends every token of the service account email."
+          }
+        ]
+      },
+      {
+        "name": "AzureRoleAssignments",
+        "doc": "AzureRoleAssignments is an optional capability: Azure RBAC role assignments,",
+        "operations": [
+          {
+            "name": "DeleteRoleAssignment",
+            "doc": "DeleteRoleAssignment removes an assignment and returns it, or NotFound."
+          },
+          {
+            "name": "GetRoleAssignment",
+            "doc": "GetRoleAssignment returns the assignment with the id, or NotFound."
+          },
+          {
+            "name": "ListRoleAssignments",
+            "doc": "ListRoleAssignments returns every assignment, ordered by id."
+          },
+          {
+            "name": "PurgeResourceGroup",
+            "doc": "PurgeResourceGroup deletes the assignments at or under a resource group."
+          },
+          {
+            "name": "PutRoleAssignment",
+            "doc": "PutRoleAssignment creates an assignment or updates the one with the id."
           }
         ]
       },
@@ -12172,52 +12206,55 @@
   },
   {
     "service": "iothub",
-    "interface": "provider-native",
+    "interface": "IoTHubs",
     "operations": [
       {
-        "name": "ARMID"
+        "name": "CreateOrUpdateConsumerGroup",
+        "doc": "CreateOrUpdateConsumerGroup creates a consumer group under a hub."
       },
       {
-        "name": "ARMType"
+        "name": "CreateOrUpdateHub",
+        "doc": "CreateOrUpdateHub creates a new hub or updates an existing one."
       },
       {
-        "name": "CreateOrUpdateConsumerGroup"
+        "name": "DeleteConsumerGroup",
+        "doc": "DeleteConsumerGroup removes the named consumer group, reporting whether it existed."
       },
       {
-        "name": "CreateOrUpdateHub"
+        "name": "DeleteHub",
+        "doc": "DeleteHub removes the hub and cascades to every consumer group under it, reporting whether the hub existed."
       },
       {
-        "name": "DeleteConsumerGroup"
+        "name": "GetConsumerGroup",
+        "doc": "GetConsumerGroup returns the named consumer group, or a NotFound error."
       },
       {
-        "name": "DeleteHub"
+        "name": "GetHub",
+        "doc": "GetHub returns the hub, or a NotFound error."
       },
       {
-        "name": "DiscoverHubs"
+        "name": "GetKeysForKeyName",
+        "doc": "GetKeysForKeyName returns a single shared-access policy by key name."
       },
       {
-        "name": "GetConsumerGroup"
+        "name": "ListConsumerGroups",
+        "doc": "ListConsumerGroups returns every consumer group under a hub, sorted by name."
       },
       {
-        "name": "GetHub"
+        "name": "ListHubsByResourceGroup",
+        "doc": "ListHubsByResourceGroup returns every hub in the group, sorted by name."
       },
       {
-        "name": "GetKeysForKeyName"
+        "name": "ListHubsBySubscription",
+        "doc": "ListHubsBySubscription returns every hub in the subscription, sorted by name."
       },
       {
-        "name": "ListConsumerGroups"
+        "name": "ListKeys",
+        "doc": "ListKeys returns every shared-access policy of a hub with its stable keys."
       },
       {
-        "name": "ListHubsByResourceGroup"
-      },
-      {
-        "name": "ListHubsBySubscription"
-      },
-      {
-        "name": "ListKeys"
-      },
-      {
-        "name": "PurgeResourceGroup"
+        "name": "PurgeResourceGroup",
+        "doc": "PurgeResourceGroup deletes every hub and consumer group under sub/rg, so a resource-group delete cascades into its IoT Hub resources."
       }
     ],
     "providers": {
@@ -14003,31 +14040,31 @@
   },
   {
     "service": "loadtesting",
-    "interface": "provider-native",
+    "interface": "LoadTests",
     "operations": [
       {
-        "name": "ARMID"
+        "name": "CreateOrUpdate",
+        "doc": "CreateOrUpdate creates a new load-test resource or updates an existing one."
       },
       {
-        "name": "CreateOrUpdate"
+        "name": "Delete",
+        "doc": "Delete removes the resource, reporting whether it existed."
       },
       {
-        "name": "Delete"
+        "name": "Get",
+        "doc": "Get returns the resource, or a NotFound error."
       },
       {
-        "name": "DiscoverLoadTests"
+        "name": "ListByResourceGroup",
+        "doc": "ListByResourceGroup returns every resource in the given resource group, sorted by name."
       },
       {
-        "name": "Get"
+        "name": "ListBySubscription",
+        "doc": "ListBySubscription returns every resource in the subscription, sorted by name."
       },
       {
-        "name": "ListByResourceGroup"
-      },
-      {
-        "name": "ListBySubscription"
-      },
-      {
-        "name": "PurgeResourceGroup"
+        "name": "PurgeResourceGroup",
+        "doc": "PurgeResourceGroup deletes every load-test resource under sub/rg, so a resource-group delete cascades into its load tests."
       }
     ],
     "providers": {
@@ -14305,6 +14342,48 @@
         ]
       },
       {
+        "name": "AzureLogging",
+        "doc": "AzureLogging is an optional capability: Log Analytics workspaces with the ARM",
+        "operations": [
+          {
+            "name": "CreateOrUpdateWorkspace",
+            "doc": "CreateOrUpdateWorkspace creates a workspace or updates the one in the scope."
+          },
+          {
+            "name": "DeleteWorkspace",
+            "doc": "DeleteWorkspace deletes a workspace with its child resources."
+          },
+          {
+            "name": "DeleteWorkspaceChild",
+            "doc": "DeleteWorkspaceChild deletes one child and reports whether it existed."
+          },
+          {
+            "name": "GetWorkspace",
+            "doc": "GetWorkspace returns one workspace."
+          },
+          {
+            "name": "GetWorkspaceChild",
+            "doc": "GetWorkspaceChild returns one child, or NotFound."
+          },
+          {
+            "name": "ListWorkspaceChildren",
+            "doc": "ListWorkspaceChildren returns the children of one kind, ordered by name."
+          },
+          {
+            "name": "ListWorkspaces",
+            "doc": "ListWorkspaces returns the workspaces in a scope."
+          },
+          {
+            "name": "PurgeResourceGroup",
+            "doc": "PurgeResourceGroup deletes every workspace of a resource group."
+          },
+          {
+            "name": "PutWorkspaceChild",
+            "doc": "PutWorkspaceChild creates or replaces a child of a workspace."
+          }
+        ]
+      },
+      {
         "name": "GCPLogging",
         "doc": "GCPLogging is an optional interface implemented by the GCP logging backend for",
         "operations": [
@@ -14425,49 +14504,47 @@
   },
   {
     "service": "logic",
-    "interface": "provider-native",
+    "interface": "Workflows",
     "operations": [
       {
-        "name": "ARMID"
+        "name": "CreateOrUpdate",
+        "doc": "CreateOrUpdate creates a new workflow or replaces an existing one."
       },
       {
-        "name": "CreateOrUpdate"
+        "name": "Delete",
+        "doc": "Delete removes the workflow, reporting whether it existed."
       },
       {
-        "name": "Delete"
+        "name": "Disable",
+        "doc": "Disable sets a workflow's state to Disabled (POST .../disable)."
       },
       {
-        "name": "Disable"
+        "name": "Enable",
+        "doc": "Enable sets a workflow's state to Enabled (POST .../enable)."
       },
       {
-        "name": "DiscoverWorkflows"
+        "name": "Get",
+        "doc": "Get returns the workflow, or a NotFound error."
       },
       {
-        "name": "Enable"
+        "name": "ListByResourceGroup",
+        "doc": "ListByResourceGroup returns every workflow in the given resource group, sorted by lowercased ARM id."
       },
       {
-        "name": "Endpoints"
+        "name": "ListBySubscription",
+        "doc": "ListBySubscription returns every workflow in the subscription, sorted by lowercased ARM id."
       },
       {
-        "name": "Get"
+        "name": "ListCallbackURL",
+        "doc": "ListCallbackURL returns the URL that starts a workflow through one trigger."
       },
       {
-        "name": "ListByResourceGroup"
+        "name": "PurgeResourceGroup",
+        "doc": "PurgeResourceGroup deletes every workflow under sub/rg, so a resource-group delete cascades into its workflows."
       },
       {
-        "name": "ListBySubscription"
-      },
-      {
-        "name": "ListCallbackURL"
-      },
-      {
-        "name": "PurgeResourceGroup"
-      },
-      {
-        "name": "Update"
-      },
-      {
-        "name": "Version"
+        "name": "Update",
+        "doc": "Update merge-patches an existing workflow in one atomic step."
       }
     ],
     "providers": {
@@ -14542,31 +14619,31 @@
   },
   {
     "service": "managedgrafana",
-    "interface": "provider-native",
+    "interface": "ManagedGrafana",
     "operations": [
       {
-        "name": "ARMID"
+        "name": "CreateOrUpdate",
+        "doc": "CreateOrUpdate creates a new grafana resource or updates an existing one."
       },
       {
-        "name": "CreateOrUpdate"
+        "name": "Delete",
+        "doc": "Delete removes the resource, reporting whether it existed."
       },
       {
-        "name": "Delete"
+        "name": "Get",
+        "doc": "Get returns the resource, or a NotFound error."
       },
       {
-        "name": "DiscoverGrafana"
+        "name": "ListByResourceGroup",
+        "doc": "ListByResourceGroup returns every resource in the group, sorted by name."
       },
       {
-        "name": "Get"
+        "name": "ListBySubscription",
+        "doc": "ListBySubscription returns every resource in the subscription, sorted by name."
       },
       {
-        "name": "ListByResourceGroup"
-      },
-      {
-        "name": "ListBySubscription"
-      },
-      {
-        "name": "PurgeResourceGroup"
+        "name": "PurgeResourceGroup",
+        "doc": "PurgeResourceGroup deletes every grafana resource under sub/rg, so a resource-group delete cascades into its grafana resources."
       }
     ],
     "providers": {
@@ -14575,43 +14652,47 @@
   },
   {
     "service": "managedidentity",
-    "interface": "provider-native",
+    "interface": "ManagedIdentities",
     "operations": [
       {
-        "name": "ARMID"
+        "name": "CreateOrUpdate",
+        "doc": "CreateOrUpdate creates a new identity or updates an existing one."
       },
       {
-        "name": "CreateOrUpdate"
+        "name": "CreateOrUpdateFIC",
+        "doc": "CreateOrUpdateFIC creates or replaces a credential under an existing identity, reporting whether it was created."
       },
       {
-        "name": "CreateOrUpdateFIC"
+        "name": "Delete",
+        "doc": "Delete removes the identity, reporting whether it existed."
       },
       {
-        "name": "Delete"
+        "name": "DeleteFIC",
+        "doc": "DeleteFIC removes a credential, reporting whether it existed."
       },
       {
-        "name": "DeleteFIC"
+        "name": "Get",
+        "doc": "Get returns the identity, or a NotFound error."
       },
       {
-        "name": "DiscoverIdentities"
+        "name": "GetFIC",
+        "doc": "GetFIC returns a credential, or NotFound."
       },
       {
-        "name": "Get"
+        "name": "ListByResourceGroup",
+        "doc": "ListByResourceGroup returns every identity in the given resource group, sorted by name."
       },
       {
-        "name": "GetFIC"
+        "name": "ListBySubscription",
+        "doc": "ListBySubscription returns every identity in the subscription, sorted by name."
       },
       {
-        "name": "ListByResourceGroup"
+        "name": "ListFICs",
+        "doc": "ListFICs returns an identity's credentials sorted by name; a missing identity is NotFound."
       },
       {
-        "name": "ListBySubscription"
-      },
-      {
-        "name": "ListFICs"
-      },
-      {
-        "name": "PurgeResourceGroup"
+        "name": "PurgeResourceGroup",
+        "doc": "PurgeResourceGroup deletes every identity under sub/rg, so a resource-group delete cascades into its identities."
       }
     ],
     "providers": {
@@ -14666,43 +14747,39 @@
   },
   {
     "service": "managedlustre",
-    "interface": "provider-native",
+    "interface": "ManagedLustre",
     "operations": [
       {
-        "name": "ARMID"
+        "name": "Archive",
+        "doc": "Archive records a synchronous HSM archive of filesystemPath."
       },
       {
-        "name": "Archive"
+        "name": "CancelArchive",
+        "doc": "CancelArchive cancels an in-progress archive, leaving a Canceled archiveStatus entry."
       },
       {
-        "name": "CancelArchive"
+        "name": "CreateOrUpdate",
+        "doc": "CreateOrUpdate creates a new amlFilesystem or updates an existing one."
       },
       {
-        "name": "CreateOrUpdate"
+        "name": "Delete",
+        "doc": "Delete removes the resource, reporting whether it existed."
       },
       {
-        "name": "Delete"
+        "name": "Get",
+        "doc": "Get returns the resource, or a NotFound error."
       },
       {
-        "name": "DiscoverAmlFilesystems"
+        "name": "ListByResourceGroup",
+        "doc": "ListByResourceGroup returns every resource in the group, sorted by name."
       },
       {
-        "name": "Get"
+        "name": "ListBySubscription",
+        "doc": "ListBySubscription returns every resource in the subscription, sorted by name."
       },
       {
-        "name": "ListByResourceGroup"
-      },
-      {
-        "name": "ListBySubscription"
-      },
-      {
-        "name": "LustreVersion"
-      },
-      {
-        "name": "MountCommand"
-      },
-      {
-        "name": "PurgeResourceGroup"
+        "name": "PurgeResourceGroup",
+        "doc": "PurgeResourceGroup deletes every amlFilesystem under sub/rg, so a resource-group delete cascades into its file systems."
       }
     ],
     "providers": {
@@ -15428,46 +15505,51 @@
   },
   {
     "service": "mongocluster",
-    "interface": "provider-native",
+    "interface": "MongoClusters",
     "operations": [
       {
-        "name": "ARMID"
+        "name": "CreateOrUpdateCluster",
+        "doc": "CreateOrUpdateCluster creates a new cluster or updates an existing one."
       },
       {
-        "name": "CreateOrUpdateCluster"
+        "name": "CreateOrUpdateFirewallRule",
+        "doc": "CreateOrUpdateFirewallRule stores a rule on an existing cluster, reporting whether it was created."
       },
       {
-        "name": "CreateOrUpdateFirewallRule"
+        "name": "DeleteCluster",
+        "doc": "DeleteCluster removes the cluster, reporting whether it existed."
       },
       {
-        "name": "DeleteCluster"
+        "name": "DeleteFirewallRule",
+        "doc": "DeleteFirewallRule removes a rule, reporting whether it existed."
       },
       {
-        "name": "DeleteFirewallRule"
+        "name": "GetCluster",
+        "doc": "GetCluster returns the cluster, or a NotFound error."
       },
       {
-        "name": "DiscoverClusters"
+        "name": "GetFirewallRule",
+        "doc": "GetFirewallRule returns one rule of a cluster."
       },
       {
-        "name": "GetCluster"
+        "name": "ListClustersByResourceGroup",
+        "doc": "ListClustersByResourceGroup returns every cluster in the group, sorted by name."
       },
       {
-        "name": "GetFirewallRule"
+        "name": "ListClustersBySubscription",
+        "doc": "ListClustersBySubscription returns every cluster in the subscription, sorted by name."
       },
       {
-        "name": "ListClustersByResourceGroup"
+        "name": "ListConnectionStrings",
+        "doc": "ListConnectionStrings returns the cluster's connection strings, the stable, minted default string."
       },
       {
-        "name": "ListClustersBySubscription"
+        "name": "ListFirewallRules",
+        "doc": "ListFirewallRules returns the rules of a cluster, sorted by name."
       },
       {
-        "name": "ListConnectionStrings"
-      },
-      {
-        "name": "ListFirewallRules"
-      },
-      {
-        "name": "PurgeResourceGroup"
+        "name": "PurgeResourceGroup",
+        "doc": "PurgeResourceGroup deletes every cluster under sub/rg, so a resource-group delete cascades into its mongo clusters."
       }
     ],
     "providers": {
@@ -21901,6 +21983,98 @@
     ],
     "optionalCapabilities": [
       {
+        "name": "AppServicePlans",
+        "doc": "AppServicePlans is an optional capability: Azure App Service plans.",
+        "operations": [
+          {
+            "name": "CreateAppServicePlan",
+            "doc": "CreateAppServicePlan creates or replaces a plan."
+          },
+          {
+            "name": "DeleteAppServicePlan",
+            "doc": "DeleteAppServicePlan deletes a plan that no site uses."
+          },
+          {
+            "name": "GetAppServicePlan",
+            "doc": "GetAppServicePlan returns one plan, or NotFound."
+          },
+          {
+            "name": "ListAppServicePlans",
+            "doc": "ListAppServicePlans returns a resource group's plans, or a subscription's when resourceGroup is empty."
+          }
+        ]
+      },
+      {
+        "name": "FunctionApps",
+        "doc": "FunctionApps is an optional capability: the Azure state of a function app",
+        "operations": [
+          {
+            "name": "CreateSiteFunction",
+            "doc": "CreateSiteFunction adds a function to a site or replaces it."
+          },
+          {
+            "name": "DeleteSiteFunction",
+            "doc": "DeleteSiteFunction removes a function from a site."
+          },
+          {
+            "name": "DeleteSiteMeta",
+            "doc": "DeleteSiteMeta deletes the metadata of a site. A missing site is no error."
+          },
+          {
+            "name": "FunctionKeys",
+            "doc": "FunctionKeys returns the keys of one function of a site."
+          },
+          {
+            "name": "GetSiteFunction",
+            "doc": "GetSiteFunction returns one function of a site, or NotFound."
+          },
+          {
+            "name": "GetSiteMeta",
+            "doc": "GetSiteMeta returns the metadata of a site, or NotFound."
+          },
+          {
+            "name": "IsSiteNameTaken",
+            "doc": "IsSiteNameTaken reports whether any site uses the name."
+          },
+          {
+            "name": "ListSiteFunctions",
+            "doc": "ListSiteFunctions returns the functions of a site, ordered by name."
+          },
+          {
+            "name": "ListSiteMeta",
+            "doc": "ListSiteMeta returns a resource group's sites, or a subscription's when resourceGroup is empty."
+          },
+          {
+            "name": "PatchSiteMeta",
+            "doc": "PatchSiteMeta changes only the fields the patch sets."
+          },
+          {
+            "name": "SetPublishingPolicy",
+            "doc": "SetPublishingPolicy allows or refuses basic-auth publishing on \"ftp\" or \"scm\"."
+          },
+          {
+            "name": "SetSiteConfigBlob",
+            "doc": "SetSiteConfigBlob replaces one config/{kind} document of a site. A nil raw removes it."
+          },
+          {
+            "name": "SetSiteState",
+            "doc": "SetSiteState sets the running state of a site."
+          },
+          {
+            "name": "SiteNameOwnedElsewhere",
+            "doc": "SiteNameOwnedElsewhere reports whether another resource group has a site of this name."
+          },
+          {
+            "name": "UpdateAppSettings",
+            "doc": "UpdateAppSettings replaces the app settings of a site and nothing else."
+          },
+          {
+            "name": "UpsertSiteMeta",
+            "doc": "UpsertSiteMeta creates the metadata of a site or replaces its settable part."
+          }
+        ]
+      },
+      {
         "name": "FunctionDocuments",
         "doc": "FunctionDocuments is an optional capability of a Cloud Functions backend. It",
         "operations": [
@@ -21939,6 +22113,20 @@
           {
             "name": "OpenLayerLocation",
             "doc": "OpenLayerLocation returns a copy of the zip loc links to. An altered or"
+          }
+        ]
+      },
+      {
+        "name": "ScopedFunctionApps",
+        "doc": "ScopedFunctionApps is an optional capability: a function app read or deleted",
+        "operations": [
+          {
+            "name": "DeleteFunctionScoped",
+            "doc": "DeleteFunctionScoped deletes the function and its site metadata, or returns NotFound."
+          },
+          {
+            "name": "GetFunctionScoped",
+            "doc": "GetFunctionScoped returns the function, or NotFound when it is in another resource group."
           }
         ]
       },

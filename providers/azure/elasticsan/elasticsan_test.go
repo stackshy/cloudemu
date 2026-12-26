@@ -9,6 +9,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/azure/elasticsan"
+	"github.com/stackshy/cloudemu/v2/services/elasticsan/driver"
 )
 
 func newMock() *elasticsan.Mock {
@@ -17,16 +18,16 @@ func newMock() *elasticsan.Mock {
 
 func i64(v int64) *int64 { return &v }
 
-func standardInput() *elasticsan.Input {
-	return &elasticsan.Input{
+func standardInput() *driver.Input {
+	return &driver.Input{
 		Tags:        map[string]string{"env": "dev"},
-		Sku:         &elasticsan.Sku{Name: "Premium_LRS"},
+		Sku:         &driver.Sku{Name: "Premium_LRS"},
 		Zones:       []string{"1"},
 		BaseSizeTiB: i64(1),
 	}
 }
 
-func createStd(t *testing.T, m *elasticsan.Mock) elasticsan.ElasticSan {
+func createStd(t *testing.T, m *elasticsan.Mock) driver.ElasticSan {
 	t.Helper()
 
 	s, isNew, err := m.CreateOrUpdate(context.Background(), "sub", "rg", "san1", "East US", standardInput())
@@ -126,7 +127,7 @@ func TestUpdateBaseSizeRecomputesTotals(t *testing.T) {
 	createStd(t, m)
 
 	// PATCH-style: only base size + tags supplied; sku/zones preserved.
-	patch := &elasticsan.Input{
+	patch := &driver.Input{
 		Tags:        map[string]string{"env": "prod"},
 		BaseSizeTiB: i64(2),
 	}
@@ -158,7 +159,7 @@ func TestLocationImmutableOnUpdate(t *testing.T) {
 	m := newMock()
 	createStd(t, m)
 
-	patch := &elasticsan.Input{BaseSizeTiB: i64(3)}
+	patch := &driver.Input{BaseSizeTiB: i64(3)}
 
 	s, _, err := m.CreateOrUpdate(context.Background(), "sub", "rg", "san1", "West Europe", patch)
 	if err != nil {
@@ -174,13 +175,13 @@ func TestCreateRequiresSkuAndBaseSize(t *testing.T) {
 	m := newMock()
 
 	_, _, err := m.CreateOrUpdate(context.Background(), "sub", "rg", "san1", "East US",
-		&elasticsan.Input{BaseSizeTiB: i64(1)})
+		&driver.Input{BaseSizeTiB: i64(1)})
 	if !cerrors.IsInvalidArgument(err) {
 		t.Errorf("missing sku: err=%v, want InvalidArgument", err)
 	}
 
 	_, _, err = m.CreateOrUpdate(context.Background(), "sub", "rg", "san1", "East US",
-		&elasticsan.Input{Sku: &elasticsan.Sku{Name: "Premium_LRS"}})
+		&driver.Input{Sku: &driver.Sku{Name: "Premium_LRS"}})
 	if !cerrors.IsInvalidArgument(err) {
 		t.Errorf("missing base size: err=%v, want InvalidArgument", err)
 	}

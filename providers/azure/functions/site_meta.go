@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
-	"encoding/json"
 	"maps"
 	"slices"
 	"sort"
@@ -14,6 +13,11 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/services/serverless/driver"
+)
+
+var (
+	_ driver.FunctionApps       = (*Mock)(nil)
+	_ driver.ScopedFunctionApps = (*Mock)(nil)
 )
 
 // keyBytes is the entropy of a generated function/host key before base64.
@@ -38,30 +42,10 @@ const (
 	siteStateStopped = "Stopped"
 )
 
-// SiteIdentity is the managed-service-identity attached to a function app
-// (Microsoft.Web/sites identity envelope). For a system-assigned identity the
-// PrincipalID/TenantID are synthesized on store; for each user-assigned
-// identity the per-identity PrincipalID/ClientID are synthesized. On input only
-// Type and the UserAssigned keys (the identities to attach) are meaningful.
-type SiteIdentity struct {
-	Type         string
-	PrincipalID  string
-	TenantID     string
-	UserAssigned map[string]UserAssignedIdentity
-}
-
-// UserAssignedIdentity is one entry of SiteIdentity.UserAssigned: the
-// synthesized principal/client id pair Azure reports for an attached
-// user-assigned identity.
-type UserAssignedIdentity struct {
-	PrincipalID string
-	ClientID    string
-}
-
 // identitySeed derives the deterministic system-assigned principal seed for a
 // site from its (resourceGroup, name), so the synthesized principalId is stable
 // across GET/List for the same site.
-func identitySeed(in *SiteMeta) string {
+func identitySeed(in *driver.SiteMeta) string {
 	return in.ResourceGroup + "/" + in.Name
 }
 
@@ -70,12 +54,12 @@ func identitySeed(in *SiteMeta) string {
 // pair, and for each user-assigned identity a deterministic principal/client
 // GUID pair, keyed by seed so the same site always reports the same identity
 // across GET/List. A nil or "None" identity resolves to nil (no identity).
-func resolveSiteIdentity(in *SiteIdentity, seed string) *SiteIdentity {
+func resolveSiteIdentity(in *driver.SiteIdentity, seed string) *driver.SiteIdentity {
 	if in == nil || in.Type == "" || strings.EqualFold(in.Type, identityTypeNone) {
 		return nil
 	}
 
-	out := &SiteIdentity{Type: in.Type}
+	out := &driver.SiteIdentity{Type: in.Type}
 
 	if strings.Contains(strings.ToLower(in.Type), "systemassigned") {
 		out.PrincipalID = idgen.SyntheticGUID("principal/site/" + seed)
@@ -83,9 +67,9 @@ func resolveSiteIdentity(in *SiteIdentity, seed string) *SiteIdentity {
 	}
 
 	if len(in.UserAssigned) > 0 {
-		out.UserAssigned = make(map[string]UserAssignedIdentity, len(in.UserAssigned))
+		out.UserAssigned = make(map[string]driver.UserAssignedIdentity, len(in.UserAssigned))
 		for id := range in.UserAssigned {
-			out.UserAssigned[id] = UserAssignedIdentity{
+			out.UserAssigned[id] = driver.UserAssignedIdentity{
 				PrincipalID: idgen.SyntheticGUID("principal/uai/" + id),
 				ClientID:    idgen.SyntheticGUID("client/uai/" + id),
 			}
@@ -95,77 +79,16 @@ func resolveSiteIdentity(in *SiteIdentity, seed string) *SiteIdentity {
 	return out
 }
 
-// SiteFunction is one function deployed to a function app
-// (Microsoft.Web/sites/functions). Azure discovers these from the deployed
-// code; here they are created explicitly via the ARM CreateFunction PUT.
-type SiteFunction struct {
-	Name       string
-	Config     map[string]any //clonegen:tree
-	Language   string
-	IsDisabled bool
-	Keys       map[string]string
-}
-
-// SiteMeta holds the Azure-specific state of a function app that the portable
-// serverless FunctionInfo does not model: the region it was created in, its
-// plan/HTTPS flags, the app settings (with values), and the host/function keys.
-// It is stored alongside the portable function so a Microsoft.Web/sites request
-// can reconstruct the full ARM site resource.
-type SiteMeta struct {
-	Name           string
-	Subscription   string
-	ResourceGroup  string
-	Location       string
-	Kind           string
-	ServerFarmID   string
-	HTTPSOnly      bool
-	Reserved       bool
-	LinuxFxVersion string
-	// AlwaysOn is the site_config always_on flag. It is a *bool so an explicit
-	// false round-trips distinctly from "never set" (nil), matching real Azure
-	// and Terraform's azurerm_linux_web_app.
-	AlwaysOn *bool
-	// FtpsState and MinTLSVersion are site_config knobs real Azure returns from
-	// GetConfiguration (config/web); stored here so they survive a round-trip.
-	FtpsState         string
-	MinTLSVersion     string
-	ProvisioningState string
-	// State is the running state reported on the ARM site ("Running" on create,
-	// "Stopped" after a stop). Start/stop toggle it; a plain update leaves it.
-	State string
-	// Identity is the resolved managed-service-identity, nil when the site has
-	// none attached. It is resolved (synthesized) on upsert.
-	Identity         *SiteIdentity
-	AppSettings      map[string]string
-	MasterKey        string
-	HostFunctionKeys map[string]string
-	SystemKeys       map[string]string
-	Functions        map[string]*SiteFunction
-	// SiteConfig is the raw properties.siteConfig of the last site PUT or
-	// config/web write. GET config/web overlays it on the service defaults.
-	SiteConfig json.RawMessage
-	// Configs holds the other config/{name} documents (connectionstrings,
-	// logs, authsettingsv2, ...) keyed by lowercase name, each the raw
-	// properties object last written.
-	Configs map[string]json.RawMessage
-	// PublishingPolicies maps "ftp"/"scm" to the basic-auth allow flag. A
-	// missing entry means allowed, the Azure default.
-	PublishingPolicies map[string]bool
-	// PublishingPassword is minted once at create and returned by
-	// config/publishingcredentials/list.
-	PublishingPassword string
-}
-
 // UpsertSiteMeta creates the site metadata on first call and updates the mutable
 // fields on subsequent calls, preserving generated keys and deployed functions.
 //
 //nolint:gocritic // in is the by-value request payload, cloned on store.
-func (m *Mock) UpsertSiteMeta(_ context.Context, in SiteMeta) (*SiteMeta, error) {
+func (m *Mock) UpsertSiteMeta(_ context.Context, in driver.SiteMeta) (*driver.SiteMeta, error) {
 	m.sitesMu.Lock()
 	defer m.sitesMu.Unlock()
 
 	if cur, ok := m.sites.Get(in.Name); ok {
-		if !cur.inScope(in.Subscription, in.ResourceGroup) {
+		if !siteInScope(cur, in.Subscription, in.ResourceGroup) {
 			return nil, siteNameTakenErr(in.Name)
 		}
 
@@ -213,36 +136,12 @@ func (m *Mock) UpsertSiteMeta(_ context.Context, in SiteMeta) (*SiteMeta, error)
 	meta.PublishingPassword = generateKey()
 
 	if meta.Functions == nil {
-		meta.Functions = map[string]*SiteFunction{}
+		meta.Functions = map[string]*driver.SiteFunction{}
 	}
 
 	m.sites.Set(in.Name, meta)
 
 	return meta.Clone(), nil
-}
-
-// SiteMetaPatch carries only the fields a PATCH (WebApps_Update) request
-// supplied. A nil field is left as stored. This is what distinguishes PATCH's
-// partial-update semantics from PUT's full replace: real Azure preserves any
-// property the PATCH body omits.
-type SiteMetaPatch struct {
-	Location       *string
-	Kind           *string
-	ServerFarmID   *string
-	HTTPSOnly      *bool
-	Reserved       *bool
-	LinuxFxVersion *string
-	// AlwaysOn/FtpsState/MinTLSVersion, when non-nil, replace the stored value;
-	// nil preserves it (PATCH partial-update semantics).
-	AlwaysOn      *bool
-	FtpsState     *string
-	MinTLSVersion *string
-	// Identity, when non-nil, replaces the attached identity (a Type of "None"
-	// detaches it, matching `az functionapp identity remove`); nil preserves the
-	// current identity.
-	Identity *SiteIdentity
-	// AppSettings, when non-nil, replaces the stored settings; nil preserves them.
-	AppSettings *map[string]string
 }
 
 // PatchSiteMeta applies a partial update to a site's metadata, scoped like
@@ -252,15 +151,15 @@ type SiteMetaPatch struct {
 //
 //nolint:gocritic // patch is the by-value request payload, applied under the lock.
 func (m *Mock) PatchSiteMeta(
-	_ context.Context, subscription, resourceGroup, name string, patch SiteMetaPatch,
-) (*SiteMeta, error) {
-	return m.mutateSite(subscription, resourceGroup, name, func(meta *SiteMeta) { applySiteMetaPatch(meta, patch) })
+	_ context.Context, subscription, resourceGroup, name string, patch driver.SiteMetaPatch,
+) (*driver.SiteMeta, error) {
+	return m.mutateSite(subscription, resourceGroup, name, func(meta *driver.SiteMeta) { applySiteMetaPatch(meta, patch) })
 }
 
 // applySiteMetaPatch overlays the supplied (non-nil) patch fields onto meta.
 //
 //nolint:gocritic // patch is the by-value request payload, applied under the lock.
-func applySiteMetaPatch(meta *SiteMeta, patch SiteMetaPatch) {
+func applySiteMetaPatch(meta *driver.SiteMeta, patch driver.SiteMetaPatch) {
 	if patch.Location != nil {
 		meta.Location = *patch.Location
 	}
@@ -301,7 +200,7 @@ func applySiteMetaPatch(meta *SiteMeta, patch SiteMetaPatch) {
 // nil. Split out of applySiteMetaPatch to keep that function's branch count low.
 //
 //nolint:gocritic // patch mirrors applySiteMetaPatch's by-value payload.
-func applySiteConfigPatch(meta *SiteMeta, patch SiteMetaPatch) {
+func applySiteConfigPatch(meta *driver.SiteMeta, patch driver.SiteMetaPatch) {
 	if patch.AlwaysOn != nil {
 		meta.AlwaysOn = cloneBoolPtr(patch.AlwaysOn)
 	}
@@ -317,8 +216,8 @@ func applySiteConfigPatch(meta *SiteMeta, patch SiteMetaPatch) {
 
 // SetSiteState toggles a site's running state (start/stop), scoped like
 // GetSiteMeta. It leaves every other field untouched.
-func (m *Mock) SetSiteState(_ context.Context, subscription, resourceGroup, name, state string) (*SiteMeta, error) {
-	return m.mutateSite(subscription, resourceGroup, name, func(meta *SiteMeta) { meta.State = state })
+func (m *Mock) SetSiteState(_ context.Context, subscription, resourceGroup, name, state string) (*driver.SiteMeta, error) {
+	return m.mutateSite(subscription, resourceGroup, name, func(meta *driver.SiteMeta) { meta.State = state })
 }
 
 // touchFunction moves the last-modified time of the function behind a site to
@@ -337,7 +236,7 @@ func (m *Mock) touchFunction(name string) {
 // that exists under a different subscription/resource group than requested is
 // NotFound here, exactly as real ARM answers a GET against the wrong
 // resourceGroups segment.
-func (m *Mock) GetSiteMeta(_ context.Context, subscription, resourceGroup, name string) (*SiteMeta, error) {
+func (m *Mock) GetSiteMeta(_ context.Context, subscription, resourceGroup, name string) (*driver.SiteMeta, error) {
 	m.sitesMu.RLock()
 	defer m.sitesMu.RUnlock()
 
@@ -375,8 +274,8 @@ func (m *Mock) DeleteSiteMeta(_ context.Context, subscription, resourceGroup, na
 // is scoped exactly like GetSiteMeta/DeleteSiteMeta.
 func (m *Mock) UpdateAppSettings(
 	_ context.Context, subscription, resourceGroup, name string, settings map[string]string,
-) (*SiteMeta, error) {
-	return m.mutateSite(subscription, resourceGroup, name, func(meta *SiteMeta) {
+) (*driver.SiteMeta, error) {
+	return m.mutateSite(subscription, resourceGroup, name, func(meta *driver.SiteMeta) {
 		meta.AppSettings = maps.Clone(settings)
 	})
 }
@@ -391,10 +290,12 @@ func (m *Mock) SiteNameOwnedElsewhere(_ context.Context, subscription, resourceG
 
 	meta, ok := m.sites.Get(name)
 
-	return ok && !meta.inScope(subscription, resourceGroup)
+	return ok && !siteInScope(meta, subscription, resourceGroup)
 }
 
-func (s *SiteMeta) inScope(subscription, resourceGroup string) bool {
+// siteInScope reports whether a site belongs to the subscription and resource
+// group.
+func siteInScope(s *driver.SiteMeta, subscription, resourceGroup string) bool {
 	return s.Subscription == subscription && strings.EqualFold(s.ResourceGroup, resourceGroup)
 }
 
@@ -443,12 +344,12 @@ func (m *Mock) DeleteFunctionScoped(ctx context.Context, subscription, resourceG
 
 // ListSiteMeta returns the sites in the given resource group, or all sites in
 // the subscription when resourceGroup is empty.
-func (m *Mock) ListSiteMeta(_ context.Context, subscription, resourceGroup string) ([]SiteMeta, error) {
+func (m *Mock) ListSiteMeta(_ context.Context, subscription, resourceGroup string) ([]driver.SiteMeta, error) {
 	m.sitesMu.RLock()
 	defer m.sitesMu.RUnlock()
 
 	all := m.sites.All()
-	out := make([]SiteMeta, 0, len(all))
+	out := make([]driver.SiteMeta, 0, len(all))
 
 	for _, meta := range all {
 		if subscription != "" && meta.Subscription != subscription {
@@ -473,7 +374,7 @@ func (m *Mock) ListSiteMeta(_ context.Context, subscription, resourceGroup strin
 // overwrite preserves the existing function's keys (unless the request supplies
 // its own), so a re-PUT with no keys (the shape the wire handler sends) never
 // silently rotates the caller's function key.
-func (m *Mock) CreateSiteFunction(_ context.Context, site string, fn SiteFunction) (*SiteFunction, bool, error) {
+func (m *Mock) CreateSiteFunction(_ context.Context, site string, fn driver.SiteFunction) (*driver.SiteFunction, bool, error) {
 	m.sitesMu.Lock()
 	defer m.sitesMu.Unlock()
 
@@ -495,7 +396,7 @@ func (m *Mock) CreateSiteFunction(_ context.Context, site string, fn SiteFunctio
 
 	meta := cur.Clone()
 	if meta.Functions == nil {
-		meta.Functions = map[string]*SiteFunction{}
+		meta.Functions = map[string]*driver.SiteFunction{}
 	}
 
 	meta.Functions[fn.Name] = stored
@@ -505,7 +406,7 @@ func (m *Mock) CreateSiteFunction(_ context.Context, site string, fn SiteFunctio
 }
 
 // GetSiteFunction returns one function of a site, or NotFound.
-func (m *Mock) GetSiteFunction(_ context.Context, site, name string) (*SiteFunction, error) {
+func (m *Mock) GetSiteFunction(_ context.Context, site, name string) (*driver.SiteFunction, error) {
 	m.sitesMu.RLock()
 	defer m.sitesMu.RUnlock()
 
@@ -519,7 +420,7 @@ func (m *Mock) GetSiteFunction(_ context.Context, site, name string) (*SiteFunct
 
 // ListSiteFunctions returns a site's functions sorted by name, or NotFound when
 // the site does not exist.
-func (m *Mock) ListSiteFunctions(_ context.Context, site string) ([]SiteFunction, error) {
+func (m *Mock) ListSiteFunctions(_ context.Context, site string) ([]driver.SiteFunction, error) {
 	m.sitesMu.RLock()
 	defer m.sitesMu.RUnlock()
 
@@ -528,7 +429,7 @@ func (m *Mock) ListSiteFunctions(_ context.Context, site string) ([]SiteFunction
 		return nil, cerrors.Newf(cerrors.NotFound, "site %s not found", site)
 	}
 
-	out := make([]SiteFunction, 0, len(meta.Functions))
+	out := make([]driver.SiteFunction, 0, len(meta.Functions))
 	for _, fn := range meta.Functions {
 		out = append(out, *fn.Clone())
 	}
@@ -573,7 +474,7 @@ func (m *Mock) FunctionKeys(_ context.Context, site, name string) (map[string]st
 }
 
 // lookupFunction resolves a function within a site under the caller's lock.
-func (m *Mock) lookupFunction(site, name string) (*SiteFunction, error) {
+func (m *Mock) lookupFunction(site, name string) (*driver.SiteFunction, error) {
 	meta, ok := m.sites.Get(site)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "site %s not found", site)

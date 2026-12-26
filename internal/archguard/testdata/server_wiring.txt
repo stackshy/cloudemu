@@ -2,7 +2,6 @@ server/aws/elasticache/events.go:parseEventFilter:providers/aws/elasticache.NewF
 server/aws/elasticache/paging.go:paramValueError:providers/aws/elasticache.NewFault	allow	-	builds a provider error value for request validation; it holds no state
 server/aws/emr/handler.go:New:providers/aws/emr.New	debt	G1	G1-def-server-rules
 server/azure/echo_properties.go:newPropertyOverlay:providers/azure.NewPropertyOverlay	debt	G1	G1-def-server-rules
-server/azure/loganalytics/handler.go:New:providers/azure/loganalytics.NewARMState	debt	G1	G1-def-server-rules
 server/azure/resourcegroups/handler.go:NewWithStore:providers/azure/resourcegroups.New	debt	G1	G1-def-server-rules
 server/gcp/cloudfunctions/handler.go:New:providers/gcp/cloudfunctions.NewDocuments	debt	G1	G1-def-server-rules
 server/serverkit/serverkit.go:App.buildAWSMux:providers/aws.NewRegional	allow	-	serve composition root: it builds the providers the listeners serve

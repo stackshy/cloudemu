@@ -8,13 +8,14 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
+	"github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
 func TestSiteConfigBlobsAndPolicies(t *testing.T) {
 	m := newMetaMock()
 	ctx := context.Background()
 
-	created, err := m.UpsertSiteMeta(ctx, SiteMeta{
+	created, err := m.UpsertSiteMeta(ctx, driver.SiteMeta{
 		Name: "app1", Subscription: "sub1", ResourceGroup: "rgA",
 		SiteConfig: json.RawMessage(`{"http20Enabled":true}`),
 	})
@@ -59,7 +60,7 @@ func TestSiteConfigBlobsAndPolicies(t *testing.T) {
 	}
 
 	// A re-PUT of the site keeps the generated password and the config documents.
-	if _, err := m.UpsertSiteMeta(ctx, SiteMeta{Name: "app1", Subscription: "sub1", ResourceGroup: "rgA"}); err != nil {
+	if _, err := m.UpsertSiteMeta(ctx, driver.SiteMeta{Name: "app1", Subscription: "sub1", ResourceGroup: "rgA"}); err != nil {
 		t.Fatalf("re-upsert: %v", err)
 	}
 
@@ -81,7 +82,7 @@ func TestIsSiteNameTaken(t *testing.T) {
 		t.Fatal("empty store reports name taken")
 	}
 
-	if _, err := m.UpsertSiteMeta(ctx, SiteMeta{Name: "app1", Subscription: "sub1", ResourceGroup: "rgA"}); err != nil {
+	if _, err := m.UpsertSiteMeta(ctx, driver.SiteMeta{Name: "app1", Subscription: "sub1", ResourceGroup: "rgA"}); err != nil {
 		t.Fatalf("upsert: %v", err)
 	}
 
@@ -96,7 +97,7 @@ func TestSiteConfigSnapshotRoundTrip(t *testing.T) {
 	m := newMetaMock()
 	ctx := context.Background()
 
-	if _, err := m.UpsertSiteMeta(ctx, SiteMeta{
+	if _, err := m.UpsertSiteMeta(ctx, driver.SiteMeta{
 		Name: "app1", Subscription: "sub1", ResourceGroup: "rgA",
 		SiteConfig: json.RawMessage(`{"http20Enabled":true}`),
 	}); err != nil {

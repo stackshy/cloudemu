@@ -3,60 +3,9 @@
 package functions
 
 import (
-	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"maps"
 	"slices"
 )
-
-// Clone returns a deep copy of x.
-func (x *SiteFunction) Clone() *SiteFunction {
-	if x == nil {
-		return nil
-	}
-
-	c := *x
-	c.Config, _ = memstore.CloneTree(c.Config).(map[string]any)
-	c.Keys = maps.Clone(c.Keys)
-
-	return &c
-}
-
-// Clone returns a deep copy of x.
-func (x *SiteMeta) Clone() *SiteMeta {
-	if x == nil {
-		return nil
-	}
-
-	c := *x
-	if c.AlwaysOn != nil {
-		p1 := *c.AlwaysOn
-		c.AlwaysOn = &p1
-	}
-	if c.Identity != nil {
-		p2 := *c.Identity
-		p2.UserAssigned = maps.Clone(p2.UserAssigned)
-		c.Identity = &p2
-	}
-	c.AppSettings = maps.Clone(c.AppSettings)
-	c.HostFunctionKeys = maps.Clone(c.HostFunctionKeys)
-	c.SystemKeys = maps.Clone(c.SystemKeys)
-	c.Functions = maps.Clone(c.Functions)
-	for k3, v4 := range c.Functions {
-		if v4 != nil {
-			v4 = v4.Clone()
-		}
-		c.Functions[k3] = v4
-	}
-	c.SiteConfig = slices.Clone(c.SiteConfig)
-	c.Configs = maps.Clone(c.Configs)
-	for k5, v6 := range c.Configs {
-		v6 = slices.Clone(v6)
-		c.Configs[k5] = v6
-	}
-	c.PublishingPolicies = maps.Clone(c.PublishingPolicies)
-
-	return &c
-}
 
 // Clone returns a deep copy of x.
 func (x *aliasData) Clone() *aliasData {

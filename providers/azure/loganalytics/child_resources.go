@@ -1,0 +1,131 @@
+package loganalytics
+
+import (
+	"context"
+	"sort"
+	"strings"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/services/logging/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
+)
+
+// PutWorkspaceChild creates or replaces a child of an existing workspace.
+func (m *Mock) PutWorkspaceChild(
+	ctx context.Context, subscription, resourceGroup, workspace string, child *driver.ChildResource,
+) (*driver.ChildResource, error) {
+	key, err := m.existingWorkspace(ctx, subscription, resourceGroup, workspace)
+	if err != nil {
+		return nil, err
+	}
+
+	stored := cloneChild(child)
+	stored.Workspace = key
+	m.arm.SetChild(stored)
+
+	return cloneChild(stored), nil
+}
+
+// GetWorkspaceChild returns one child of a workspace, or NotFound.
+func (m *Mock) GetWorkspaceChild(
+	ctx context.Context, subscription, resourceGroup, workspace, kind, name string,
+) (*driver.ChildResource, error) {
+	key, err := m.existingWorkspace(ctx, subscription, resourceGroup, workspace)
+	if err != nil {
+		return nil, err
+	}
+
+	c, ok := m.arm.Child(key, kind, name)
+	if !ok {
+		return nil, cerrors.Newf(cerrors.NotFound, "%s %s not found", kind, name)
+	}
+
+	return cloneChild(c), nil
+}
+
+// DeleteWorkspaceChild deletes one child of a workspace, reporting whether it
+// existed.
+func (m *Mock) DeleteWorkspaceChild(
+	ctx context.Context, subscription, resourceGroup, workspace, kind, name string,
+) (bool, error) {
+	key, err := m.existingWorkspace(ctx, subscription, resourceGroup, workspace)
+	if err != nil {
+		return false, err
+	}
+
+	return m.arm.DeleteChild(key, kind, name), nil
+}
+
+// ListWorkspaceChildren returns a workspace's children of one kind, ordered by
+// name.
+func (m *Mock) ListWorkspaceChildren(
+	ctx context.Context, subscription, resourceGroup, workspace, kind string,
+) ([]driver.ChildResource, error) {
+	key, err := m.existingWorkspace(ctx, subscription, resourceGroup, workspace)
+	if err != nil {
+		return nil, err
+	}
+
+	items := m.arm.Children(key, kind)
+	out := make([]driver.ChildResource, len(items))
+
+	for i, c := range items {
+		out[i] = *cloneChild(c)
+	}
+
+	return out, nil
+}
+
+// existingWorkspace returns the key of a workspace, or NotFound.
+func (m *Mock) existingWorkspace(ctx context.Context, subscription, resourceGroup, name string) (string, error) {
+	if _, err := m.GetLogGroupScoped(ctx, subscription, resourceGroup, name); err != nil {
+		return "", err
+	}
+
+	return m.groupKey(scope.Scope{Subscription: subscription, ResourceGroup: resourceGroup}, name), nil
+}
+
+// cloneChild returns a copy that shares nothing with c.
+func cloneChild(c *driver.ChildResource) *driver.ChildResource {
+	out := *c
+	out.Properties, _ = memstore.CloneTree(c.Properties).(map[string]any)
+
+	return &out
+}
+
+func childKey(workspace, kind, name string) string {
+	return workspace + "|" + kind + "|" + name
+}
+
+// SetChild stores a workspace child.
+func (s *ARMState) SetChild(res *driver.ChildResource) {
+	s.children.Set(childKey(res.Workspace, res.Kind, res.Name), res)
+}
+
+// Child returns a workspace child.
+func (s *ARMState) Child(workspace, kind, name string) (*driver.ChildResource, bool) {
+	return s.children.Get(childKey(workspace, kind, name))
+}
+
+// DeleteChild removes a workspace child, reporting whether it existed.
+func (s *ARMState) DeleteChild(workspace, kind, name string) bool {
+	return s.children.Delete(childKey(workspace, kind, name))
+}
+
+// Children returns a workspace's children of one kind sorted by name.
+func (s *ARMState) Children(workspace, kind string) []*driver.ChildResource {
+	prefix := workspace + "|" + kind + "|"
+
+	var out []*driver.ChildResource
+
+	for k, c := range s.children.All() {
+		if strings.HasPrefix(k, prefix) {
+			out = append(out, c)
+		}
+	}
+
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+
+	return out
+}

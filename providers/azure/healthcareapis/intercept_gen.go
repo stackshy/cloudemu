@@ -8,6 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
+	"github.com/stackshy/cloudemu/v2/services/healthcareapis/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
@@ -25,7 +26,7 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 	return &API{Mock: m, chain: chain, native: native}
 }
 
-func (a *API) CreateOrUpdateDicom(ctx context.Context, sub string, rg string, workspace string, name string, location string, in *DicomInput) (DicomService, bool, error) {
+func (a *API) CreateOrUpdateDicom(ctx context.Context, sub string, rg string, workspace string, name string, location string, in *driver.DicomInput) (driver.DicomService, bool, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -37,12 +38,12 @@ func (a *API) CreateOrUpdateDicom(ctx context.Context, sub string, rg string, wo
 		func() map[string]any {
 			return map[string]any{"sub": sub, "rg": rg, "workspace": workspace, "name": name, "location": location, "in": in}
 		},
-		func(ctx context.Context) (DicomService, bool, error) {
+		func(ctx context.Context) (driver.DicomService, bool, error) {
 			return a.Mock.CreateOrUpdateDicom(ctx, sub, rg, workspace, name, location, in)
 		})
 }
 
-func (a *API) CreateOrUpdateFhir(ctx context.Context, sub string, rg string, workspace string, name string, location string, in *FhirInput) (FhirService, bool, error) {
+func (a *API) CreateOrUpdateFhir(ctx context.Context, sub string, rg string, workspace string, name string, location string, in *driver.FhirInput) (driver.FhirService, bool, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -54,12 +55,12 @@ func (a *API) CreateOrUpdateFhir(ctx context.Context, sub string, rg string, wor
 		func() map[string]any {
 			return map[string]any{"sub": sub, "rg": rg, "workspace": workspace, "name": name, "location": location, "in": in}
 		},
-		func(ctx context.Context) (FhirService, bool, error) {
+		func(ctx context.Context) (driver.FhirService, bool, error) {
 			return a.Mock.CreateOrUpdateFhir(ctx, sub, rg, workspace, name, location, in)
 		})
 }
 
-func (a *API) CreateOrUpdateWorkspace(ctx context.Context, sub string, rg string, name string, location string, in *WorkspaceInput) (Workspace, bool, error) {
+func (a *API) CreateOrUpdateWorkspace(ctx context.Context, sub string, rg string, name string, location string, in *driver.WorkspaceInput) (driver.Workspace, bool, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -71,7 +72,7 @@ func (a *API) CreateOrUpdateWorkspace(ctx context.Context, sub string, rg string
 		func() map[string]any {
 			return map[string]any{"sub": sub, "rg": rg, "name": name, "location": location, "in": in}
 		},
-		func(ctx context.Context) (Workspace, bool, error) {
+		func(ctx context.Context) (driver.Workspace, bool, error) {
 			return a.Mock.CreateOrUpdateWorkspace(ctx, sub, rg, name, location, in)
 		})
 }
@@ -119,7 +120,7 @@ func (a *API) DeleteWorkspace(ctx context.Context, sub string, rg string, name s
 		func(ctx context.Context) (bool, error) { return a.Mock.DeleteWorkspace(ctx, sub, rg, name) })
 }
 
-func (a *API) DiscoverWorkspaces(ctx context.Context) ([]Workspace, error) {
+func (a *API) DiscoverWorkspaces(ctx context.Context) ([]driver.Workspace, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -129,10 +130,10 @@ func (a *API) DiscoverWorkspaces(ctx context.Context) ([]Workspace, error) {
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "healthcareapis", Native: a.native, Operation: "DiscoverWorkspaces", CanFail: true},
 		nil,
-		func(ctx context.Context) ([]Workspace, error) { return a.Mock.DiscoverWorkspaces(ctx) })
+		func(ctx context.Context) ([]driver.Workspace, error) { return a.Mock.DiscoverWorkspaces(ctx) })
 }
 
-func (a *API) GetDicom(ctx context.Context, sub string, rg string, workspace string, name string) (DicomService, error) {
+func (a *API) GetDicom(ctx context.Context, sub string, rg string, workspace string, name string) (driver.DicomService, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -144,10 +145,12 @@ func (a *API) GetDicom(ctx context.Context, sub string, rg string, workspace str
 		func() map[string]any {
 			return map[string]any{"sub": sub, "rg": rg, "workspace": workspace, "name": name}
 		},
-		func(ctx context.Context) (DicomService, error) { return a.Mock.GetDicom(ctx, sub, rg, workspace, name) })
+		func(ctx context.Context) (driver.DicomService, error) {
+			return a.Mock.GetDicom(ctx, sub, rg, workspace, name)
+		})
 }
 
-func (a *API) GetFhir(ctx context.Context, sub string, rg string, workspace string, name string) (FhirService, error) {
+func (a *API) GetFhir(ctx context.Context, sub string, rg string, workspace string, name string) (driver.FhirService, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -159,10 +162,12 @@ func (a *API) GetFhir(ctx context.Context, sub string, rg string, workspace stri
 		func() map[string]any {
 			return map[string]any{"sub": sub, "rg": rg, "workspace": workspace, "name": name}
 		},
-		func(ctx context.Context) (FhirService, error) { return a.Mock.GetFhir(ctx, sub, rg, workspace, name) })
+		func(ctx context.Context) (driver.FhirService, error) {
+			return a.Mock.GetFhir(ctx, sub, rg, workspace, name)
+		})
 }
 
-func (a *API) GetWorkspace(ctx context.Context, sub string, rg string, name string) (Workspace, error) {
+func (a *API) GetWorkspace(ctx context.Context, sub string, rg string, name string) (driver.Workspace, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -172,10 +177,10 @@ func (a *API) GetWorkspace(ctx context.Context, sub string, rg string, name stri
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "healthcareapis", Native: a.native, Operation: "GetWorkspace", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name} },
-		func(ctx context.Context) (Workspace, error) { return a.Mock.GetWorkspace(ctx, sub, rg, name) })
+		func(ctx context.Context) (driver.Workspace, error) { return a.Mock.GetWorkspace(ctx, sub, rg, name) })
 }
 
-func (a *API) ListDicomByWorkspace(ctx context.Context, sub string, rg string, workspace string) ([]DicomService, error) {
+func (a *API) ListDicomByWorkspace(ctx context.Context, sub string, rg string, workspace string) ([]driver.DicomService, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -185,12 +190,12 @@ func (a *API) ListDicomByWorkspace(ctx context.Context, sub string, rg string, w
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "healthcareapis", Native: a.native, Operation: "ListDicomByWorkspace", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "workspace": workspace} },
-		func(ctx context.Context) ([]DicomService, error) {
+		func(ctx context.Context) ([]driver.DicomService, error) {
 			return a.Mock.ListDicomByWorkspace(ctx, sub, rg, workspace)
 		})
 }
 
-func (a *API) ListFhirByWorkspace(ctx context.Context, sub string, rg string, workspace string) ([]FhirService, error) {
+func (a *API) ListFhirByWorkspace(ctx context.Context, sub string, rg string, workspace string) ([]driver.FhirService, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -200,12 +205,12 @@ func (a *API) ListFhirByWorkspace(ctx context.Context, sub string, rg string, wo
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "healthcareapis", Native: a.native, Operation: "ListFhirByWorkspace", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "workspace": workspace} },
-		func(ctx context.Context) ([]FhirService, error) {
+		func(ctx context.Context) ([]driver.FhirService, error) {
 			return a.Mock.ListFhirByWorkspace(ctx, sub, rg, workspace)
 		})
 }
 
-func (a *API) ListWorkspacesByResourceGroup(ctx context.Context, sub string, rg string) ([]Workspace, error) {
+func (a *API) ListWorkspacesByResourceGroup(ctx context.Context, sub string, rg string) ([]driver.Workspace, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -215,12 +220,12 @@ func (a *API) ListWorkspacesByResourceGroup(ctx context.Context, sub string, rg 
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "healthcareapis", Native: a.native, Operation: "ListWorkspacesByResourceGroup", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg} },
-		func(ctx context.Context) ([]Workspace, error) {
+		func(ctx context.Context) ([]driver.Workspace, error) {
 			return a.Mock.ListWorkspacesByResourceGroup(ctx, sub, rg)
 		})
 }
 
-func (a *API) ListWorkspacesBySubscription(ctx context.Context, sub string) ([]Workspace, error) {
+func (a *API) ListWorkspacesBySubscription(ctx context.Context, sub string) ([]driver.Workspace, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -230,7 +235,9 @@ func (a *API) ListWorkspacesBySubscription(ctx context.Context, sub string) ([]W
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "healthcareapis", Native: a.native, Operation: "ListWorkspacesBySubscription", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub} },
-		func(ctx context.Context) ([]Workspace, error) { return a.Mock.ListWorkspacesBySubscription(ctx, sub) })
+		func(ctx context.Context) ([]driver.Workspace, error) {
+			return a.Mock.ListWorkspacesBySubscription(ctx, sub)
+		})
 }
 
 func (a *API) PurgeResourceGroup(ctx context.Context, sub string, rg string) error {

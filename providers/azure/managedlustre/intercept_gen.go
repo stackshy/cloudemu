@@ -8,6 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
+	"github.com/stackshy/cloudemu/v2/services/managedlustre/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
@@ -53,7 +54,7 @@ func (a *API) CancelArchive(ctx context.Context, sub string, rg string, name str
 		func(ctx context.Context) error { return a.Mock.CancelArchive(ctx, sub, rg, name) })
 }
 
-func (a *API) CreateOrUpdate(ctx context.Context, sub string, rg string, name string, location string, in *Input) (AmlFilesystem, bool, error) {
+func (a *API) CreateOrUpdate(ctx context.Context, sub string, rg string, name string, location string, in *driver.Input) (driver.AmlFilesystem, bool, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -65,7 +66,7 @@ func (a *API) CreateOrUpdate(ctx context.Context, sub string, rg string, name st
 		func() map[string]any {
 			return map[string]any{"sub": sub, "rg": rg, "name": name, "location": location, "in": in}
 		},
-		func(ctx context.Context) (AmlFilesystem, bool, error) {
+		func(ctx context.Context) (driver.AmlFilesystem, bool, error) {
 			return a.Mock.CreateOrUpdate(ctx, sub, rg, name, location, in)
 		})
 }
@@ -83,7 +84,7 @@ func (a *API) Delete(ctx context.Context, sub string, rg string, name string) (b
 		func(ctx context.Context) (bool, error) { return a.Mock.Delete(ctx, sub, rg, name) })
 }
 
-func (a *API) DiscoverAmlFilesystems(ctx context.Context) ([]AmlFilesystem, error) {
+func (a *API) DiscoverAmlFilesystems(ctx context.Context) ([]driver.AmlFilesystem, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -93,10 +94,10 @@ func (a *API) DiscoverAmlFilesystems(ctx context.Context) ([]AmlFilesystem, erro
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "managedlustre", Native: a.native, Operation: "DiscoverAmlFilesystems", CanFail: true},
 		nil,
-		func(ctx context.Context) ([]AmlFilesystem, error) { return a.Mock.DiscoverAmlFilesystems(ctx) })
+		func(ctx context.Context) ([]driver.AmlFilesystem, error) { return a.Mock.DiscoverAmlFilesystems(ctx) })
 }
 
-func (a *API) Get(ctx context.Context, sub string, rg string, name string) (AmlFilesystem, error) {
+func (a *API) Get(ctx context.Context, sub string, rg string, name string) (driver.AmlFilesystem, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -106,10 +107,10 @@ func (a *API) Get(ctx context.Context, sub string, rg string, name string) (AmlF
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "managedlustre", Native: a.native, Operation: "Get", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name} },
-		func(ctx context.Context) (AmlFilesystem, error) { return a.Mock.Get(ctx, sub, rg, name) })
+		func(ctx context.Context) (driver.AmlFilesystem, error) { return a.Mock.Get(ctx, sub, rg, name) })
 }
 
-func (a *API) ListByResourceGroup(ctx context.Context, sub string, rg string) ([]AmlFilesystem, error) {
+func (a *API) ListByResourceGroup(ctx context.Context, sub string, rg string) ([]driver.AmlFilesystem, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -119,10 +120,12 @@ func (a *API) ListByResourceGroup(ctx context.Context, sub string, rg string) ([
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "managedlustre", Native: a.native, Operation: "ListByResourceGroup", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg} },
-		func(ctx context.Context) ([]AmlFilesystem, error) { return a.Mock.ListByResourceGroup(ctx, sub, rg) })
+		func(ctx context.Context) ([]driver.AmlFilesystem, error) {
+			return a.Mock.ListByResourceGroup(ctx, sub, rg)
+		})
 }
 
-func (a *API) ListBySubscription(ctx context.Context, sub string) ([]AmlFilesystem, error) {
+func (a *API) ListBySubscription(ctx context.Context, sub string) ([]driver.AmlFilesystem, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -132,7 +135,7 @@ func (a *API) ListBySubscription(ctx context.Context, sub string) ([]AmlFilesyst
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "managedlustre", Native: a.native, Operation: "ListBySubscription", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub} },
-		func(ctx context.Context) ([]AmlFilesystem, error) { return a.Mock.ListBySubscription(ctx, sub) })
+		func(ctx context.Context) ([]driver.AmlFilesystem, error) { return a.Mock.ListBySubscription(ctx, sub) })
 }
 
 func (a *API) PurgeResourceGroup(ctx context.Context, sub string, rg string) error {

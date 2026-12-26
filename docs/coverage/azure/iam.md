@@ -52,6 +52,18 @@ Azure's `iam` service · portable interface `driver.IAM` · [Azure index](./READ
 
 Discovered by type assertion; only some providers implement these.
 
+### AzureRoleAssignments
+
+AzureRoleAssignments is an optional capability: Azure RBAC role assignments,
+
+| Operation | Description |
+| --- | --- |
+| `DeleteRoleAssignment` | DeleteRoleAssignment removes an assignment and returns it, or NotFound. |
+| `GetRoleAssignment` | GetRoleAssignment returns the assignment with the id, or NotFound. |
+| `ListRoleAssignments` | ListRoleAssignments returns every assignment, ordered by id. |
+| `PurgeResourceGroup` | PurgeResourceGroup deletes the assignments at or under a resource group. |
+| `PutRoleAssignment` | PutRoleAssignment creates an assignment or updates the one with the id. |
+
 ### AzureRoleDefinitions
 
 AzureRoleDefinitions is an optional capability: Azure RBAC role definitions.

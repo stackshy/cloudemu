@@ -6,6 +6,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
 func TestPurgeResourceGroupSitesThenPlans(t *testing.T) {
@@ -13,12 +14,12 @@ func TestPurgeResourceGroupSitesThenPlans(t *testing.T) {
 	m := newTestMock()
 
 	for _, rg := range []string{"Cas1", "cas10"} {
-		if _, err := m.CreateAppServicePlan(ctx, AppServicePlan{Name: "plan", Subscription: "s1", ResourceGroup: rg}); err != nil {
+		if _, err := m.CreateAppServicePlan(ctx, driver.AppServicePlan{Name: "plan", Subscription: "s1", ResourceGroup: rg}); err != nil {
 			t.Fatal(err)
 		}
 
 		farm := idgen.AzureID("s1", rg, "Microsoft.Web", "serverfarms", "plan")
-		if _, err := m.UpsertSiteMeta(ctx, SiteMeta{Name: "site-" + rg, Subscription: "s1", ResourceGroup: rg,
+		if _, err := m.UpsertSiteMeta(ctx, driver.SiteMeta{Name: "site-" + rg, Subscription: "s1", ResourceGroup: rg,
 			ServerFarmID: farm}); err != nil {
 			t.Fatal(err)
 		}
@@ -52,12 +53,12 @@ func TestPurgeResourceGroupKeepsPlanUsedElsewhere(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	if _, err := m.CreateAppServicePlan(ctx, AppServicePlan{Name: "plan", Subscription: "s1", ResourceGroup: "rgA"}); err != nil {
+	if _, err := m.CreateAppServicePlan(ctx, driver.AppServicePlan{Name: "plan", Subscription: "s1", ResourceGroup: "rgA"}); err != nil {
 		t.Fatal(err)
 	}
 
 	farm := idgen.AzureID("s1", "rgA", "Microsoft.Web", "serverfarms", "plan")
-	if _, err := m.UpsertSiteMeta(ctx, SiteMeta{Name: "site", Subscription: "s1", ResourceGroup: "rgB",
+	if _, err := m.UpsertSiteMeta(ctx, driver.SiteMeta{Name: "site", Subscription: "s1", ResourceGroup: "rgB",
 		ServerFarmID: farm}); err != nil {
 		t.Fatal(err)
 	}

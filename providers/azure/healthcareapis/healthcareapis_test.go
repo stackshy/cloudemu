@@ -7,6 +7,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/providers/azure/healthcareapis"
+	"github.com/stackshy/cloudemu/v2/services/healthcareapis/driver"
 )
 
 func newMock() *healthcareapis.Mock {
@@ -16,11 +17,11 @@ func newMock() *healthcareapis.Mock {
 func sptr(v string) *string { return &v }
 func bptr(v bool) *bool     { return &v }
 
-func createWorkspace(t *testing.T, m *healthcareapis.Mock) healthcareapis.Workspace {
+func createWorkspace(t *testing.T, m *healthcareapis.Mock) driver.Workspace {
 	t.Helper()
 
 	w, isNew, err := m.CreateOrUpdateWorkspace(context.Background(), "sub", "rg", "ws1", "West US",
-		&healthcareapis.WorkspaceInput{Tags: map[string]string{"env": "dev"}})
+		&driver.WorkspaceInput{Tags: map[string]string{"env": "dev"}})
 	if err != nil || !isNew {
 		t.Fatalf("create workspace: err=%v isNew=%v", err, isNew)
 	}
@@ -68,7 +69,7 @@ func TestWorkspacePatchTagsReplace(t *testing.T) {
 
 	// A resource-level update REPLACES tags, not merges.
 	w, _, err := m.CreateOrUpdateWorkspace(context.Background(), "sub", "rg", "ws1", "West US",
-		&healthcareapis.WorkspaceInput{Tags: map[string]string{"team": "ops"}})
+		&driver.WorkspaceInput{Tags: map[string]string{"team": "ops"}})
 	if err != nil {
 		t.Fatalf("patch: %v", err)
 	}
@@ -87,7 +88,7 @@ func TestWorkspacePatchPreservesEtag(t *testing.T) {
 	orig := createWorkspace(t, m)
 
 	w, _, _ := m.CreateOrUpdateWorkspace(context.Background(), "sub", "rg", "ws1", "West US",
-		&healthcareapis.WorkspaceInput{PublicNetworkAccess: sptr("Disabled")})
+		&driver.WorkspaceInput{PublicNetworkAccess: sptr("Disabled")})
 
 	if w.Etag != orig.Etag {
 		t.Errorf("etag changed on update: %q -> %q", orig.Etag, w.Etag)
@@ -103,7 +104,7 @@ func TestFhirComputedFieldsAndAuthDefaults(t *testing.T) {
 	createWorkspace(t, m)
 
 	f, isNew, err := m.CreateOrUpdateFhir(context.Background(), "sub", "rg", "ws1", "fhir1", "West US",
-		&healthcareapis.FhirInput{Identity: &healthcareapis.Identity{Type: "SystemAssigned"}})
+		&driver.FhirInput{Identity: &driver.Identity{Type: "SystemAssigned"}})
 	if err != nil || !isNew {
 		t.Fatalf("create fhir: err=%v isNew=%v", err, isNew)
 	}
@@ -130,7 +131,7 @@ func TestFhirIdentityPrincipalIDStable(t *testing.T) {
 	createWorkspace(t, m)
 
 	_, _, _ = m.CreateOrUpdateFhir(context.Background(), "sub", "rg", "ws1", "fhir1", "West US",
-		&healthcareapis.FhirInput{Identity: &healthcareapis.Identity{Type: "SystemAssigned"}})
+		&driver.FhirInput{Identity: &driver.Identity{Type: "SystemAssigned"}})
 
 	first, _ := m.GetFhir(context.Background(), "sub", "rg", "ws1", "fhir1")
 	second, _ := m.GetFhir(context.Background(), "sub", "rg", "ws1", "fhir1")
@@ -143,7 +144,7 @@ func TestFhirIdentityPrincipalIDStable(t *testing.T) {
 
 	// A tags-only PATCH must not wipe the minted identity or auth.
 	patched, _, _ := m.CreateOrUpdateFhir(context.Background(), "sub", "rg", "ws1", "fhir1", "West US",
-		&healthcareapis.FhirInput{Tags: map[string]string{"k": "v"}})
+		&driver.FhirInput{Tags: map[string]string{"k": "v"}})
 	if patched.Identity == nil || patched.Identity.PrincipalID != first.Identity.PrincipalID {
 		t.Errorf("identity lost on tags-only patch: %+v", patched.Identity)
 	}
@@ -157,7 +158,7 @@ func TestFhirParentMustExist(t *testing.T) {
 	m := newMock()
 
 	_, _, err := m.CreateOrUpdateFhir(context.Background(), "sub", "rg", "ghost", "fhir1", "West US",
-		&healthcareapis.FhirInput{})
+		&driver.FhirInput{})
 	if !cerrors.IsNotFound(err) {
 		t.Errorf("create under missing workspace: err=%v, want NotFound", err)
 	}
@@ -190,7 +191,7 @@ func TestDicomComputedServiceURLAndAuth(t *testing.T) {
 	createWorkspace(t, m)
 
 	d, isNew, err := m.CreateOrUpdateDicom(context.Background(), "sub", "rg", "ws1", "dicom1", "West US",
-		&healthcareapis.DicomInput{Identity: &healthcareapis.Identity{Type: "SystemAssigned"}})
+		&driver.DicomInput{Identity: &driver.Identity{Type: "SystemAssigned"}})
 	if err != nil || !isNew {
 		t.Fatalf("create dicom: err=%v isNew=%v", err, isNew)
 	}
@@ -215,7 +216,7 @@ func TestDicomCorsRoundTrip(t *testing.T) {
 	m := newMock()
 	createWorkspace(t, m)
 
-	cors := &healthcareapis.Cors{
+	cors := &driver.Cors{
 		Origins:          []string{"*"},
 		Methods:          []string{"GET", "POST"},
 		MaxAge:           new(int),
@@ -223,7 +224,7 @@ func TestDicomCorsRoundTrip(t *testing.T) {
 	}
 
 	d, _, err := m.CreateOrUpdateDicom(context.Background(), "sub", "rg", "ws1", "dicom1", "West US",
-		&healthcareapis.DicomInput{Cors: cors})
+		&driver.DicomInput{Cors: cors})
 	if err != nil {
 		t.Fatalf("create dicom: %v", err)
 	}
@@ -238,8 +239,8 @@ func TestDeleteWorkspaceCascadesChildren(t *testing.T) {
 	m := newMock()
 	createWorkspace(t, m)
 
-	_, _, _ = m.CreateOrUpdateFhir(context.Background(), "sub", "rg", "ws1", "fhir1", "West US", &healthcareapis.FhirInput{})
-	_, _, _ = m.CreateOrUpdateDicom(context.Background(), "sub", "rg", "ws1", "dicom1", "West US", &healthcareapis.DicomInput{})
+	_, _, _ = m.CreateOrUpdateFhir(context.Background(), "sub", "rg", "ws1", "fhir1", "West US", &driver.FhirInput{})
+	_, _, _ = m.CreateOrUpdateDicom(context.Background(), "sub", "rg", "ws1", "dicom1", "West US", &driver.DicomInput{})
 
 	existed, _ := m.DeleteWorkspace(context.Background(), "sub", "rg", "ws1")
 	if !existed {
@@ -259,8 +260,8 @@ func TestPurgeResourceGroupKeepsSiblings(t *testing.T) {
 	m := newMock()
 	createWorkspace(t, m)
 
-	_, _, _ = m.CreateOrUpdateWorkspace(context.Background(), "sub", "other", "ws2", "West US", &healthcareapis.WorkspaceInput{})
-	_, _, _ = m.CreateOrUpdateFhir(context.Background(), "sub", "rg", "ws1", "fhir1", "West US", &healthcareapis.FhirInput{})
+	_, _, _ = m.CreateOrUpdateWorkspace(context.Background(), "sub", "other", "ws2", "West US", &driver.WorkspaceInput{})
+	_, _, _ = m.CreateOrUpdateFhir(context.Background(), "sub", "rg", "ws1", "fhir1", "West US", &driver.FhirInput{})
 
 	if err := m.PurgeResourceGroup(context.Background(), "sub", "rg"); err != nil {
 		t.Fatalf("purge: %v", err)
@@ -285,7 +286,7 @@ func TestListChildrenSortedAndScoped(t *testing.T) {
 
 	for _, n := range []string{"beta", "alpha"} {
 		if _, _, err := m.CreateOrUpdateFhir(context.Background(), "sub", "rg", "ws1", n, "West US",
-			&healthcareapis.FhirInput{}); err != nil {
+			&driver.FhirInput{}); err != nil {
 			t.Fatalf("create fhir %s: %v", n, err)
 		}
 	}
@@ -305,7 +306,7 @@ func TestReadsDoNotAliasStore(t *testing.T) {
 	createWorkspace(t, m)
 
 	_, _, _ = m.CreateOrUpdateFhir(context.Background(), "sub", "rg", "ws1", "fhir1", "West US",
-		&healthcareapis.FhirInput{Tags: map[string]string{"k": "v"}, Identity: &healthcareapis.Identity{Type: "SystemAssigned"}})
+		&driver.FhirInput{Tags: map[string]string{"k": "v"}, Identity: &driver.Identity{Type: "SystemAssigned"}})
 
 	got, _ := m.GetFhir(context.Background(), "sub", "rg", "ws1", "fhir1")
 	got.Tags["k"] = "mutated"

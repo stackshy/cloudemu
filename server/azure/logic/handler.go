@@ -22,9 +22,9 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
-	"github.com/stackshy/cloudemu/v2/providers/azure/logic"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/logic/driver"
 )
 
 const (
@@ -41,28 +41,13 @@ const (
 	codeInvalidQueryParam  = "InvalidQueryParameterValue"
 )
 
-// Store is the minimal Logic Apps backend the handler needs. *logic.Mock
-// satisfies it.
-type Store interface {
-	CreateOrUpdate(ctx context.Context, sub, rg, name string, in *logic.Input) (logic.Workflow, bool, error)
-	Update(ctx context.Context, sub, rg, name string, patch logic.Patch) (logic.Workflow, error)
-	Get(ctx context.Context, sub, rg, name string) (logic.Workflow, error)
-	Enable(ctx context.Context, sub, rg, name string) (logic.Workflow, error)
-	Disable(ctx context.Context, sub, rg, name string) (logic.Workflow, error)
-	Delete(ctx context.Context, sub, rg, name string) (bool, error)
-	ListByResourceGroup(ctx context.Context, sub, rg string) ([]logic.Workflow, error)
-	ListBySubscription(ctx context.Context, sub string) ([]logic.Workflow, error)
-	ListCallbackURL(ctx context.Context, sub, rg, name, trigger string) (logic.CallbackURL, error)
-	PurgeResourceGroup(ctx context.Context, sub, rg string) error
-}
-
 // Handler serves Microsoft.Logic/workflows ARM requests.
 type Handler struct {
-	store Store
+	store driver.Workflows
 }
 
 // New returns a Logic Apps workflows handler backed by store.
-func New(store Store) *Handler {
+func New(store driver.Workflows) *Handler {
 	return &Handler{store: store}
 }
 
@@ -163,7 +148,7 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp *azu
 		return
 	}
 
-	in := logic.Input{
+	in := driver.Input{
 		Location: req.Location,
 		Tags:     req.Tags,
 		Identity: toDriverIdentity(req.Identity),
@@ -294,7 +279,7 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, rp *azurearm.Reso
 	}
 
 	var (
-		items []logic.Workflow
+		items []driver.Workflow
 		err   error
 	)
 
@@ -376,7 +361,7 @@ func nextPageLink(r *http.Request, token string) string {
 // not a JSON object is Azure's InvalidRequestContent; everything else takes the
 // shared cerrors mapping.
 func writeErr(w http.ResponseWriter, err error) {
-	if errors.Is(err, logic.ErrInvalidDefinition) {
+	if errors.Is(err, driver.ErrInvalidDefinition) {
 		azurearm.WriteError(w, http.StatusBadRequest, codeInvalidRequestBody, cerrors.Message(err))
 		return
 	}

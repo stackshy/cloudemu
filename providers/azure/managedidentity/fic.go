@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/managedidentity/driver"
 )
 
 // ficSegment is the child type segment of a federated identity credential.
@@ -19,37 +20,18 @@ const maxFICsPerIdentity = 20
 // starting with a letter or digit, then letters, digits, '-' or '_'.
 var ficNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{2,119}$`)
 
-// FederatedCredential is a federated identity credential stored under a
-// user-assigned identity.
-type FederatedCredential struct {
-	Subscription  string   `json:"subscription"`
-	ResourceGroup string   `json:"resourceGroup"`
-	Identity      string   `json:"identity"`
-	Name          string   `json:"name"`
-	Issuer        string   `json:"issuer"`
-	Subject       string   `json:"subject"`
-	Audiences     []string `json:"audiences"`
-}
-
-// FICInput carries the writable properties of a credential.
-type FICInput struct {
-	Issuer    string
-	Subject   string
-	Audiences []string
-}
-
 func ficKey(sub, rg, identity, name string) string {
 	return key(sub, rg, identity) + ficSegment + strings.ToLower(name)
 }
 
-func cloneFIC(f *FederatedCredential) FederatedCredential {
+func cloneFIC(f *driver.FederatedCredential) driver.FederatedCredential {
 	out := *f
 	out.Audiences = append([]string(nil), f.Audiences...)
 
 	return out
 }
 
-func validateFIC(name string, in *FICInput) error {
+func validateFIC(name string, in *driver.FICInput) error {
 	switch {
 	case !ficNamePattern.MatchString(name):
 		return cerrors.Newf(cerrors.InvalidArgument,
@@ -70,10 +52,10 @@ func validateFIC(name string, in *FICInput) error {
 // identity, reporting whether it was created. A missing identity is NotFound;
 // a second credential with the same issuer and subject is AlreadyExists.
 func (m *Mock) CreateOrUpdateFIC(_ context.Context, sub, rg, identity, name string,
-	in FICInput,
-) (FederatedCredential, bool, error) {
+	in driver.FICInput,
+) (driver.FederatedCredential, bool, error) {
 	if err := validateFIC(name, &in); err != nil {
-		return FederatedCredential{}, false, err
+		return driver.FederatedCredential{}, false, err
 	}
 
 	m.mu.Lock()
@@ -81,7 +63,7 @@ func (m *Mock) CreateOrUpdateFIC(_ context.Context, sub, rg, identity, name stri
 
 	id, ok := m.store.Get(key(sub, rg, identity))
 	if !ok {
-		return FederatedCredential{}, false, cerrors.Newf(cerrors.NotFound, "managed identity %q not found", identity)
+		return driver.FederatedCredential{}, false, cerrors.Newf(cerrors.NotFound, "managed identity %q not found", identity)
 	}
 
 	k := ficKey(sub, rg, identity, name)
@@ -90,17 +72,17 @@ func (m *Mock) CreateOrUpdateFIC(_ context.Context, sub, rg, identity, name stri
 
 	for _, f := range siblings {
 		if !strings.EqualFold(f.Name, name) && f.Issuer == in.Issuer && f.Subject == in.Subject {
-			return FederatedCredential{}, false, cerrors.Newf(cerrors.AlreadyExists,
+			return driver.FederatedCredential{}, false, cerrors.Newf(cerrors.AlreadyExists,
 				"federated identity credential %q already uses this issuer and subject", f.Name)
 		}
 	}
 
 	if !existed && len(siblings) >= maxFICsPerIdentity {
-		return FederatedCredential{}, false, cerrors.Newf(cerrors.InvalidArgument,
+		return driver.FederatedCredential{}, false, cerrors.Newf(cerrors.InvalidArgument,
 			"identity %q already has the maximum of %d federated identity credentials", identity, maxFICsPerIdentity)
 	}
 
-	f := FederatedCredential{
+	f := driver.FederatedCredential{
 		Subscription: id.Subscription, ResourceGroup: id.ResourceGroup, Identity: id.Name, Name: name,
 		Issuer: in.Issuer, Subject: in.Subject, Audiences: append([]string(nil), in.Audiences...),
 	}
@@ -110,10 +92,10 @@ func (m *Mock) CreateOrUpdateFIC(_ context.Context, sub, rg, identity, name stri
 }
 
 // GetFIC returns a credential, or NotFound.
-func (m *Mock) GetFIC(_ context.Context, sub, rg, identity, name string) (FederatedCredential, error) {
+func (m *Mock) GetFIC(_ context.Context, sub, rg, identity, name string) (driver.FederatedCredential, error) {
 	f, ok := m.fics.Get(ficKey(sub, rg, identity, name))
 	if !ok {
-		return FederatedCredential{}, cerrors.Newf(cerrors.NotFound, "federated identity credential %q not found", name)
+		return driver.FederatedCredential{}, cerrors.Newf(cerrors.NotFound, "federated identity credential %q not found", name)
 	}
 
 	return cloneFIC(&f), nil
@@ -126,7 +108,7 @@ func (m *Mock) DeleteFIC(_ context.Context, sub, rg, identity, name string) bool
 
 // ListFICs returns an identity's credentials sorted by name; a missing
 // identity is NotFound.
-func (m *Mock) ListFICs(_ context.Context, sub, rg, identity string) ([]FederatedCredential, error) {
+func (m *Mock) ListFICs(_ context.Context, sub, rg, identity string) ([]driver.FederatedCredential, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -139,10 +121,10 @@ func (m *Mock) ListFICs(_ context.Context, sub, rg, identity string) ([]Federate
 
 // ficsUnder returns copies of the credentials of the identity at idKey. The
 // trailing segment bounds the prefix, so id1 never matches id10's credentials.
-func (m *Mock) ficsUnder(idKey string) []FederatedCredential {
+func (m *Mock) ficsUnder(idKey string) []driver.FederatedCredential {
 	prefix := idKey + ficSegment
 
-	var out []FederatedCredential
+	var out []driver.FederatedCredential
 
 	for k, f := range m.fics.All() {
 		if strings.HasPrefix(k, prefix) {

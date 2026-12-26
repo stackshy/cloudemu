@@ -64,7 +64,7 @@ func (m *Mock) UpsertRoleDefinition(
 	}
 
 	doc := newRoleDefinitionDoc(cfg)
-	path := CanonicalScope(cfg.Scope)
+	path := driver.CanonicalScope(cfg.Scope)
 
 	if err := checkAssignableScopes(path, doc.AssignableScopes); err != nil {
 		return nil, err
@@ -113,7 +113,7 @@ func newRoleDefinitionDoc(cfg *driver.AzureRoleDefinitionConfig) *roleDefinition
 	}
 
 	if len(doc.AssignableScopes) == 0 {
-		doc.AssignableScopes = []string{CanonicalScope(cfg.Scope)}
+		doc.AssignableScopes = []string{driver.CanonicalScope(cfg.Scope)}
 	}
 
 	for _, p := range cfg.Permissions {
@@ -193,7 +193,7 @@ func validAssignableScope(s string) bool {
 func (m *Mock) GetRoleDefinition(_ context.Context, at, id string) (*driver.AzureRoleDefinition, error) {
 	def, err := m.roleDefinition(id)
 	if err == nil && def.Scope == "" {
-		def.Scope = CanonicalScope(at)
+		def.Scope = driver.CanonicalScope(at)
 	}
 
 	return def, err
@@ -240,7 +240,7 @@ func roleDefinitionNotFound(code cerrors.Code, id string) error {
 func (m *Mock) ListRoleDefinitions(
 	_ context.Context, at string, filter driver.AzureRoleDefinitionFilter,
 ) ([]driver.AzureRoleDefinition, error) {
-	at = CanonicalScope(at)
+	at = driver.CanonicalScope(at)
 
 	out := builtinroles.List()
 	for i := range out {
@@ -248,7 +248,7 @@ func (m *Mock) ListRoleDefinitions(
 	}
 
 	for _, r := range m.roles.SortedValues() {
-		if path := CanonicalScope(r.Path); at != "/" && !scope.IDAtOrBelow(at, path) {
+		if path := driver.CanonicalScope(r.Path); at != "/" && !scope.IDAtOrBelow(at, path) {
 			continue
 		}
 
@@ -320,7 +320,7 @@ func (m *Mock) checkAssignable(roleDefinitionID, at string) error {
 // does too: CloudEmu does not model which subscriptions sit under which
 // group, so it cannot tell a scope outside the group from one inside it.
 func scopeCovers(assignable, at string) bool {
-	assignable = CanonicalScope(assignable)
+	assignable = driver.CanonicalScope(assignable)
 
 	return strings.HasPrefix(strings.ToLower(assignable), managementGroupScopePrefix) || scope.IDAtOrBelow(at, assignable)
 }
@@ -339,7 +339,7 @@ func toRoleDefinition(r *roleData) (*driver.AzureRoleDefinition, error) {
 
 	def := &driver.AzureRoleDefinition{
 		ID:               r.Name,
-		Scope:            CanonicalScope(r.Path),
+		Scope:            driver.CanonicalScope(r.Path),
 		RoleName:         doc.RoleName,
 		Description:      doc.Description,
 		Type:             cmp.Or(doc.Type, customRoleType),

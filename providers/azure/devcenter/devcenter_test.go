@@ -10,6 +10,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/azure/devcenter"
+	"github.com/stackshy/cloudemu/v2/services/devcenter/driver"
 )
 
 func newMock() *devcenter.Mock {
@@ -18,16 +19,16 @@ func newMock() *devcenter.Mock {
 
 func ptr(s string) *string { return &s }
 
-func standardInput() *devcenter.Input {
-	return &devcenter.Input{
+func standardInput() *driver.Input {
+	return &driver.Input{
 		Tags:                        map[string]string{"env": "dev"},
-		Identity:                    &devcenter.Identity{Type: "SystemAssigned"},
+		Identity:                    &driver.Identity{Type: "SystemAssigned"},
 		DisplayName:                 ptr("Contoso Dev Center"),
 		CatalogItemSyncEnableStatus: ptr("Enabled"),
 	}
 }
 
-func createStd(t *testing.T, m *devcenter.Mock) devcenter.DevCenter {
+func createStd(t *testing.T, m *devcenter.Mock) driver.DevCenter {
 	t.Helper()
 
 	s, isNew, err := m.CreateOrUpdate(context.Background(), "sub", "rg", "dc1", "Central US", standardInput())
@@ -66,7 +67,7 @@ func TestCreateComputesStableFields(t *testing.T) {
 }
 
 func TestDefaultCatalogSyncDisabled(t *testing.T) {
-	s, _, err := newMock().CreateOrUpdate(context.Background(), "sub", "rg", "dc0", "eastus", &devcenter.Input{})
+	s, _, err := newMock().CreateOrUpdate(context.Background(), "sub", "rg", "dc0", "eastus", &driver.Input{})
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -87,7 +88,7 @@ func TestGetStableAcrossReadsAndUpdates(t *testing.T) {
 	}
 
 	// A tag-only PATCH must not move any computed field.
-	updated, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "dc1", "Central US", &devcenter.Input{
+	updated, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "dc1", "Central US", &driver.Input{
 		Tags: map[string]string{"env": "prod"},
 	})
 	if err != nil {
@@ -131,7 +132,7 @@ func TestPatchMergesFields(t *testing.T) {
 	createStd(t, m)
 
 	// PATCH only the catalog toggle → displayName preserved.
-	updated, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "dc1", "Central US", &devcenter.Input{
+	updated, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "dc1", "Central US", &driver.Input{
 		CatalogItemSyncEnableStatus: ptr("Disabled"),
 	})
 	if err != nil {
@@ -152,8 +153,8 @@ func TestExplicitNoneClearsIdentity(t *testing.T) {
 	m := newMock()
 	createStd(t, m)
 
-	updated, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "dc1", "Central US", &devcenter.Input{
-		Identity: &devcenter.Identity{Type: "None"},
+	updated, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "dc1", "Central US", &driver.Input{
+		Identity: &driver.Identity{Type: "None"},
 	})
 	if err != nil {
 		t.Fatalf("patch: %v", err)
@@ -169,10 +170,10 @@ func TestUserAssignedIdentity(t *testing.T) {
 	m := newMock()
 
 	uaID := "/subscriptions/sub/resourceGroups/rg/providers/Microsoft.ManagedIdentity/userAssignedIdentities/uai1"
-	s, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "dc2", "eastus", &devcenter.Input{
-		Identity: &devcenter.Identity{
+	s, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "dc2", "eastus", &driver.Input{
+		Identity: &driver.Identity{
 			Type:         "UserAssigned",
-			UserAssigned: map[string]devcenter.UserAssignedValue{uaID: {}},
+			UserAssigned: map[string]driver.UserAssignedValue{uaID: {}},
 		},
 	})
 	if err != nil {
@@ -218,12 +219,12 @@ func TestListAndPurge(t *testing.T) {
 	m := newMock()
 
 	for _, n := range []string{"a", "b"} {
-		if _, _, err := m.CreateOrUpdate(ctx, "sub", "rg", n, "eastus", &devcenter.Input{}); err != nil {
+		if _, _, err := m.CreateOrUpdate(ctx, "sub", "rg", n, "eastus", &driver.Input{}); err != nil {
 			t.Fatalf("create %s: %v", n, err)
 		}
 	}
 
-	if _, _, err := m.CreateOrUpdate(ctx, "sub", "rg2", "c", "eastus", &devcenter.Input{}); err != nil {
+	if _, _, err := m.CreateOrUpdate(ctx, "sub", "rg2", "c", "eastus", &driver.Input{}); err != nil {
 		t.Fatalf("create c: %v", err)
 	}
 
@@ -276,7 +277,7 @@ func TestValidation(t *testing.T) {
 	ctx := context.Background()
 	m := newMock()
 
-	if _, _, err := m.CreateOrUpdate(ctx, "", "rg", "n", "eastus", &devcenter.Input{}); !cerrors.IsInvalidArgument(err) {
+	if _, _, err := m.CreateOrUpdate(ctx, "", "rg", "n", "eastus", &driver.Input{}); !cerrors.IsInvalidArgument(err) {
 		t.Errorf("empty sub err = %v, want InvalidArgument", err)
 	}
 }

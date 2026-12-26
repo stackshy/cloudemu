@@ -12,9 +12,9 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/providers/azure/elasticsan"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/elasticsan/driver"
 )
 
 const (
@@ -23,26 +23,13 @@ const (
 	armType      = providerName + "/" + resourceType
 )
 
-// Store is the minimal Elastic SAN backend the handler needs.
-// *elasticsan.Mock satisfies it.
-type Store interface {
-	CreateOrUpdate(
-		ctx context.Context, sub, rg, name, location string, in *elasticsan.Input,
-	) (elasticsan.ElasticSan, bool, error)
-	Get(ctx context.Context, sub, rg, name string) (elasticsan.ElasticSan, error)
-	Delete(ctx context.Context, sub, rg, name string) (bool, error)
-	ListByResourceGroup(ctx context.Context, sub, rg string) ([]elasticsan.ElasticSan, error)
-	ListBySubscription(ctx context.Context, sub string) ([]elasticsan.ElasticSan, error)
-	PurgeResourceGroup(ctx context.Context, sub, rg string) error
-}
-
 // Handler serves Microsoft.ElasticSan/elasticSans ARM requests.
 type Handler struct {
-	store Store
+	store driver.ElasticSans
 }
 
 // New returns an Elastic SAN handler backed by store.
-func New(store Store) *Handler {
+func New(store driver.ElasticSans) *Handler {
 	return &Handler{store: store}
 }
 
@@ -199,7 +186,7 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, rp *azurearm.Reso
 	}
 
 	var (
-		items []elasticsan.ElasticSan
+		items []driver.ElasticSan
 		err   error
 	)
 

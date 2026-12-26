@@ -19,51 +19,15 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/services/managedidentity/driver"
 )
-
-// providerNamespace is the ARM provider namespace, used when composing a
-// resource's fully-qualified id.
-const providerNamespace = "Microsoft.ManagedIdentity"
-
-// resourceType is the ARM resource type segment.
-const resourceType = "userAssignedIdentities"
-
-// Identity is a stored user-assigned managed identity. Subscription, Resource
-// Group and Name preserve the caller's original casing for the response; the
-// three ids are minted once at create time and never change.
-type Identity struct {
-	Subscription  string            `json:"subscription"`
-	ResourceGroup string            `json:"resourceGroup"`
-	Name          string            `json:"name"`
-	Location      string            `json:"location"`
-	Tags          map[string]string `json:"tags,omitempty"`
-	ClientID      string            `json:"clientId"`
-	PrincipalID   string            `json:"principalId"`
-	TenantID      string            `json:"tenantId"`
-}
-
-// ARMID returns the fully-qualified ARM resource id for the identity, with the
-// canonical provider/type casing real Azure emits.
-func (id *Identity) ARMID() string {
-	return "/subscriptions/" + id.Subscription +
-		"/resourceGroups/" + id.ResourceGroup +
-		"/providers/" + providerNamespace +
-		"/" + resourceType +
-		"/" + id.Name
-}
-
-// Input carries the mutable fields of a create/update request.
-type Input struct {
-	Location string
-	Tags     map[string]string
-}
 
 // Mock is the in-memory backend for user-assigned managed identities.
 type Mock struct {
 	mu    sync.RWMutex
-	store *memstore.Store[Identity]
+	store *memstore.Store[driver.Identity]
 	// fics holds federated identity credentials keyed by ficKey.
-	fics *memstore.Store[FederatedCredential]
+	fics *memstore.Store[driver.FederatedCredential]
 
 	// tenantID is the single AAD tenant this estate belongs to. Every identity
 	// reports it, matching real Azure where all identities in a subscription
@@ -74,8 +38,8 @@ type Mock struct {
 // New creates an empty managed-identity mock.
 func New(_ *config.Options) *Mock {
 	return &Mock{
-		store:    memstore.New[Identity](),
-		fics:     memstore.New[FederatedCredential](),
+		store:    memstore.New[driver.Identity](),
+		fics:     memstore.New[driver.FederatedCredential](),
 		tenantID: idgen.UUID(),
 	}
 }
@@ -84,8 +48,8 @@ func New(_ *config.Options) *Mock {
 func key(sub, rg, name string) string {
 	return strings.ToLower("/subscriptions/" + sub +
 		"/resourceGroups/" + rg +
-		"/providers/" + providerNamespace +
-		"/" + resourceType +
+		"/providers/" + driver.ProviderNamespace +
+		"/" + driver.ResourceType +
 		"/" + name)
 }
 
@@ -93,7 +57,7 @@ func key(sub, rg, name string) string {
 // ids are minted only on first create and preserved across updates; only
 // Location and Tags are mutable. It returns the stored identity and whether it
 // was newly created.
-func (m *Mock) CreateOrUpdate(_ context.Context, sub, rg, name string, in Input) (Identity, bool, error) {
+func (m *Mock) CreateOrUpdate(_ context.Context, sub, rg, name string, in driver.Input) (driver.Identity, bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -103,7 +67,7 @@ func (m *Mock) CreateOrUpdate(_ context.Context, sub, rg, name string, in Input)
 	created := !existed
 
 	if created {
-		id = Identity{
+		id = driver.Identity{
 			Subscription: sub, ResourceGroup: rg, Name: name,
 			ClientID:    idgen.UUID(),
 			PrincipalID: idgen.UUID(),
@@ -120,13 +84,13 @@ func (m *Mock) CreateOrUpdate(_ context.Context, sub, rg, name string, in Input)
 }
 
 // Get returns the identity, or a NotFound error.
-func (m *Mock) Get(_ context.Context, sub, rg, name string) (Identity, error) {
+func (m *Mock) Get(_ context.Context, sub, rg, name string) (driver.Identity, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	id, ok := m.store.Get(key(sub, rg, name))
 	if !ok {
-		return Identity{}, cerrors.Newf(cerrors.NotFound, "managed identity %q not found", name)
+		return driver.Identity{}, cerrors.Newf(cerrors.NotFound, "managed identity %q not found", name)
 	}
 
 	return id, nil
@@ -145,22 +109,22 @@ func (m *Mock) Delete(_ context.Context, sub, rg, name string) (bool, error) {
 
 // ListByResourceGroup returns every identity in the given resource group,
 // sorted by name.
-func (m *Mock) ListByResourceGroup(_ context.Context, sub, rg string) ([]Identity, error) {
-	return m.filter(func(id Identity) bool {
+func (m *Mock) ListByResourceGroup(_ context.Context, sub, rg string) ([]driver.Identity, error) {
+	return m.filter(func(id driver.Identity) bool {
 		return strings.EqualFold(id.Subscription, sub) && strings.EqualFold(id.ResourceGroup, rg)
 	}), nil
 }
 
 // ListBySubscription returns every identity in the subscription, sorted by name.
-func (m *Mock) ListBySubscription(_ context.Context, sub string) ([]Identity, error) {
-	return m.filter(func(id Identity) bool {
+func (m *Mock) ListBySubscription(_ context.Context, sub string) ([]driver.Identity, error) {
+	return m.filter(func(id driver.Identity) bool {
 		return strings.EqualFold(id.Subscription, sub)
 	}), nil
 }
 
 // DiscoverIdentities returns every stored identity, for the inventory walk.
-func (m *Mock) DiscoverIdentities(_ context.Context) ([]Identity, error) {
-	return m.filter(func(Identity) bool { return true }), nil
+func (m *Mock) DiscoverIdentities(_ context.Context) ([]driver.Identity, error) {
+	return m.filter(func(driver.Identity) bool { return true }), nil
 }
 
 // PurgeResourceGroup deletes every identity under sub/rg, so a resource-group
@@ -181,11 +145,11 @@ func (m *Mock) PurgeResourceGroup(_ context.Context, sub, rg string) error {
 
 // filter returns the identities matching pred, sorted by name for a stable
 // listing order.
-func (m *Mock) filter(pred func(Identity) bool) []Identity {
+func (m *Mock) filter(pred func(driver.Identity) bool) []driver.Identity {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	var out []Identity
+	var out []driver.Identity
 
 	for _, id := range m.store.All() {
 		if pred(id) {

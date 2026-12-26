@@ -7,39 +7,13 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/services/iothub/driver"
 )
 
 const (
-	// eventsEndpoint is the fixed built-in endpoint segment consumer groups nest
-	// under (.../IotHubs/{hub}/eventHubEndpoints/events/ConsumerGroups/{name}).
-	eventsEndpoint = "events"
-	// consumerGroupType is the ARM resource type of a consumer group.
-	consumerGroupType = ProviderNamespace + "/" + HubType + "/EventHubEndpoints/ConsumerGroups"
 	// defaultConsumerGroup is the built-in consumer group seeded at hub create.
 	defaultConsumerGroup = "$Default"
 )
-
-// ConsumerGroup is a stored event-hub consumer group nested under a hub's
-// built-in "events" endpoint. Its etag is minted once at create and stays stable.
-type ConsumerGroup struct {
-	Subscription  string `json:"subscription"`
-	ResourceGroup string `json:"resourceGroup"`
-	HubName       string `json:"hubName"`
-	Name          string `json:"name"`
-	Etag          string `json:"etag"`
-}
-
-// ARMID returns the fully-qualified ARM resource id of the consumer group nested
-// under its parent hub's events endpoint.
-func (c *ConsumerGroup) ARMID() string {
-	return idgen.AzureID(c.Subscription, c.ResourceGroup, ProviderNamespace, HubType, c.HubName) +
-		"/eventHubEndpoints/" + eventsEndpoint + "/ConsumerGroups/" + c.Name
-}
-
-// ARMType returns the consumer group's ARM resource type.
-func (*ConsumerGroup) ARMType() string {
-	return consumerGroupType
-}
 
 // consumerGroupKey is the case-insensitive store key for a consumer group under a
 // hub.
@@ -51,7 +25,7 @@ func consumerGroupKey(sub, rg, hub, name string) string {
 // freshly created hub. The caller holds the write lock.
 func (m *Mock) seedDefaultConsumerGroup(sub, rg, hub string) {
 	k := consumerGroupKey(sub, rg, hub, defaultConsumerGroup)
-	m.consumerGroups.Set(k, &ConsumerGroup{
+	m.consumerGroups.Set(k, &driver.ConsumerGroup{
 		Subscription:  sub,
 		ResourceGroup: rg,
 		HubName:       hub,
@@ -66,16 +40,16 @@ func (m *Mock) seedDefaultConsumerGroup(sub, rg, hub string) {
 // It returns the stored consumer group and whether it was newly created.
 func (m *Mock) CreateOrUpdateConsumerGroup(
 	_ context.Context, sub, rg, hub, name string,
-) (ConsumerGroup, bool, error) {
+) (driver.ConsumerGroup, bool, error) {
 	if err := validateConsumerGroup(sub, rg, hub, name); err != nil {
-		return ConsumerGroup{}, false, err
+		return driver.ConsumerGroup{}, false, err
 	}
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	if !m.hubs.Has(hubKey(sub, rg, hub)) {
-		return ConsumerGroup{}, false, cerrors.Newf(cerrors.NotFound, "iot hub %q not found", hub)
+		return driver.ConsumerGroup{}, false, cerrors.Newf(cerrors.NotFound, "iot hub %q not found", hub)
 	}
 
 	k := consumerGroupKey(sub, rg, hub, name)
@@ -83,7 +57,7 @@ func (m *Mock) CreateOrUpdateConsumerGroup(
 	existing, existed := m.consumerGroups.Get(k)
 	created := !existed
 
-	c := ConsumerGroup{Subscription: sub, ResourceGroup: rg, HubName: hub, Name: name}
+	c := driver.ConsumerGroup{Subscription: sub, ResourceGroup: rg, HubName: hub, Name: name}
 	if existed {
 		c.Etag = existing.Etag
 	} else {
@@ -96,13 +70,13 @@ func (m *Mock) CreateOrUpdateConsumerGroup(
 }
 
 // GetConsumerGroup returns the named consumer group, or a NotFound error.
-func (m *Mock) GetConsumerGroup(_ context.Context, sub, rg, hub, name string) (ConsumerGroup, error) {
+func (m *Mock) GetConsumerGroup(_ context.Context, sub, rg, hub, name string) (driver.ConsumerGroup, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	c, ok := m.consumerGroups.Get(consumerGroupKey(sub, rg, hub, name))
 	if !ok {
-		return ConsumerGroup{}, cerrors.Newf(cerrors.NotFound, "consumer group %q not found", name)
+		return driver.ConsumerGroup{}, cerrors.Newf(cerrors.NotFound, "consumer group %q not found", name)
 	}
 
 	return *c, nil
@@ -119,7 +93,7 @@ func (m *Mock) DeleteConsumerGroup(_ context.Context, sub, rg, hub, name string)
 
 // ListConsumerGroups returns every consumer group under a hub, sorted by name.
 // The parent hub must exist: otherwise it returns a NotFound error.
-func (m *Mock) ListConsumerGroups(_ context.Context, sub, rg, hub string) ([]ConsumerGroup, error) {
+func (m *Mock) ListConsumerGroups(_ context.Context, sub, rg, hub string) ([]driver.ConsumerGroup, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -129,7 +103,7 @@ func (m *Mock) ListConsumerGroups(_ context.Context, sub, rg, hub string) ([]Con
 
 	prefix := hubKey(sub, rg, hub) + "/"
 
-	var out []ConsumerGroup
+	var out []driver.ConsumerGroup
 
 	for k, c := range m.consumerGroups.All() {
 		if strings.HasPrefix(k, prefix) {

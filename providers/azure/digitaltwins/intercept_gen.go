@@ -8,6 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
+	"github.com/stackshy/cloudemu/v2/services/digitaltwins/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
@@ -25,7 +26,7 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 	return &API{Mock: m, chain: chain, native: native}
 }
 
-func (a *API) CreateOrUpdate(ctx context.Context, sub string, rg string, name string, in Input) (Instance, bool, error) {
+func (a *API) CreateOrUpdate(ctx context.Context, sub string, rg string, name string, in driver.Input) (driver.Instance, bool, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -35,7 +36,7 @@ func (a *API) CreateOrUpdate(ctx context.Context, sub string, rg string, name st
 
 	return intercept.Call2(ctx, a.chain, config.Op{Service: "digitaltwins", Native: a.native, Operation: "CreateOrUpdate", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name, "in": in} },
-		func(ctx context.Context) (Instance, bool, error) {
+		func(ctx context.Context) (driver.Instance, bool, error) {
 			return a.Mock.CreateOrUpdate(ctx, sub, rg, name, in)
 		})
 }
@@ -53,7 +54,7 @@ func (a *API) Delete(ctx context.Context, sub string, rg string, name string) (b
 		func(ctx context.Context) (bool, error) { return a.Mock.Delete(ctx, sub, rg, name) })
 }
 
-func (a *API) DiscoverInstances(ctx context.Context) ([]Instance, error) {
+func (a *API) DiscoverInstances(ctx context.Context) ([]driver.Instance, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -63,10 +64,10 @@ func (a *API) DiscoverInstances(ctx context.Context) ([]Instance, error) {
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "digitaltwins", Native: a.native, Operation: "DiscoverInstances", CanFail: true},
 		nil,
-		func(ctx context.Context) ([]Instance, error) { return a.Mock.DiscoverInstances(ctx) })
+		func(ctx context.Context) ([]driver.Instance, error) { return a.Mock.DiscoverInstances(ctx) })
 }
 
-func (a *API) Get(ctx context.Context, sub string, rg string, name string) (Instance, error) {
+func (a *API) Get(ctx context.Context, sub string, rg string, name string) (driver.Instance, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -76,10 +77,10 @@ func (a *API) Get(ctx context.Context, sub string, rg string, name string) (Inst
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "digitaltwins", Native: a.native, Operation: "Get", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name} },
-		func(ctx context.Context) (Instance, error) { return a.Mock.Get(ctx, sub, rg, name) })
+		func(ctx context.Context) (driver.Instance, error) { return a.Mock.Get(ctx, sub, rg, name) })
 }
 
-func (a *API) ListByResourceGroup(ctx context.Context, sub string, rg string) ([]Instance, error) {
+func (a *API) ListByResourceGroup(ctx context.Context, sub string, rg string) ([]driver.Instance, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -89,10 +90,10 @@ func (a *API) ListByResourceGroup(ctx context.Context, sub string, rg string) ([
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "digitaltwins", Native: a.native, Operation: "ListByResourceGroup", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg} },
-		func(ctx context.Context) ([]Instance, error) { return a.Mock.ListByResourceGroup(ctx, sub, rg) })
+		func(ctx context.Context) ([]driver.Instance, error) { return a.Mock.ListByResourceGroup(ctx, sub, rg) })
 }
 
-func (a *API) ListBySubscription(ctx context.Context, sub string) ([]Instance, error) {
+func (a *API) ListBySubscription(ctx context.Context, sub string) ([]driver.Instance, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -102,7 +103,7 @@ func (a *API) ListBySubscription(ctx context.Context, sub string) ([]Instance, e
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "digitaltwins", Native: a.native, Operation: "ListBySubscription", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub} },
-		func(ctx context.Context) ([]Instance, error) { return a.Mock.ListBySubscription(ctx, sub) })
+		func(ctx context.Context) ([]driver.Instance, error) { return a.Mock.ListBySubscription(ctx, sub) })
 }
 
 func (a *API) PurgeResourceGroup(ctx context.Context, sub string, rg string) error {

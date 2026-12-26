@@ -9,6 +9,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/azure/managedlustre"
+	"github.com/stackshy/cloudemu/v2/services/managedlustre/driver"
 )
 
 func newMock() *managedlustre.Mock {
@@ -19,18 +20,18 @@ func f64(v float64) *float64 { return &v }
 
 func str(v string) *string { return &v }
 
-func standardInput() *managedlustre.Input {
-	return &managedlustre.Input{
+func standardInput() *driver.Input {
+	return &driver.Input{
 		Tags:               map[string]string{"env": "dev"},
-		Sku:                &managedlustre.Sku{Name: "AMLFS-Durable-Premium-125"},
+		Sku:                &driver.Sku{Name: "AMLFS-Durable-Premium-125"},
 		Zones:              []string{"1"},
 		StorageCapacityTiB: f64(16),
 		FilesystemSubnet:   str("/subscriptions/sub/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet/subnets/fs"),
-		MaintenanceWindow:  &managedlustre.MaintenanceWindow{DayOfWeek: "Friday", TimeOfDayUTC: "22:00"},
+		MaintenanceWindow:  &driver.MaintenanceWindow{DayOfWeek: "Friday", TimeOfDayUTC: "22:00"},
 	}
 }
 
-func createStd(t *testing.T, m *managedlustre.Mock) managedlustre.AmlFilesystem {
+func createStd(t *testing.T, m *managedlustre.Mock) driver.AmlFilesystem {
 	t.Helper()
 
 	s, isNew, err := m.CreateOrUpdate(context.Background(), "sub", "rg", "fs1", "eastus", standardInput())
@@ -99,7 +100,7 @@ func TestUpdatePreservesComputedAndLocation(t *testing.T) {
 
 	// PATCH only tags: everything else preserved, computed unchanged.
 	patched, isNew, err := m.CreateOrUpdate(context.Background(), "sub", "rg", "fs1", "westus",
-		&managedlustre.Input{Tags: map[string]string{"env": "prod"}})
+		&driver.Input{Tags: map[string]string{"env": "prod"}})
 	if err != nil || isNew {
 		t.Fatalf("update: err=%v isNew=%v", err, isNew)
 	}
@@ -130,7 +131,7 @@ func TestUpdateRecomputesThroughput(t *testing.T) {
 	createStd(t, m)
 
 	updated, _, err := m.CreateOrUpdate(context.Background(), "sub", "rg", "fs1", "eastus",
-		&managedlustre.Input{StorageCapacityTiB: f64(32)})
+		&driver.Input{StorageCapacityTiB: f64(32)})
 	if err != nil {
 		t.Fatalf("update: %v", err)
 	}
@@ -146,9 +147,9 @@ func TestIdentityMintedOnceAndStable(t *testing.T) {
 	uaID := "/subscriptions/sub/resourceGroups/rg/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id1"
 
 	in := standardInput()
-	in.Identity = &managedlustre.Identity{
+	in.Identity = &driver.Identity{
 		Type:         "UserAssigned",
-		UserAssigned: map[string]managedlustre.UserAssignedValue{uaID: {}},
+		UserAssigned: map[string]driver.UserAssignedValue{uaID: {}},
 	}
 
 	created, _, err := m.CreateOrUpdate(context.Background(), "sub", "rg", "fs1", "eastus", in)
@@ -166,7 +167,7 @@ func TestIdentityMintedOnceAndStable(t *testing.T) {
 	}
 
 	// A subsequent update with the same identity keeps the minted ids stable.
-	in2 := &managedlustre.Input{Identity: in.Identity}
+	in2 := &driver.Input{Identity: in.Identity}
 
 	updated, _, err := m.CreateOrUpdate(context.Background(), "sub", "rg", "fs1", "eastus", in2)
 	if err != nil {
@@ -182,10 +183,10 @@ func TestIdentityMintedOnceAndStable(t *testing.T) {
 func TestCreateValidation(t *testing.T) {
 	m := newMock()
 
-	cases := map[string]*managedlustre.Input{
+	cases := map[string]*driver.Input{
 		"missing sku":      {StorageCapacityTiB: f64(16), FilesystemSubnet: str("subnet")},
-		"missing capacity": {Sku: &managedlustre.Sku{Name: "AMLFS-Durable-Premium-125"}, FilesystemSubnet: str("subnet")},
-		"missing subnet":   {Sku: &managedlustre.Sku{Name: "AMLFS-Durable-Premium-125"}, StorageCapacityTiB: f64(16)},
+		"missing capacity": {Sku: &driver.Sku{Name: "AMLFS-Durable-Premium-125"}, FilesystemSubnet: str("subnet")},
+		"missing subnet":   {Sku: &driver.Sku{Name: "AMLFS-Durable-Premium-125"}, StorageCapacityTiB: f64(16)},
 	}
 
 	for name, in := range cases {
@@ -200,7 +201,7 @@ func TestArchiveAndCancel(t *testing.T) {
 	m := newMock()
 
 	in := standardInput()
-	in.Hsm = &managedlustre.HsmSettings{Container: "c", LoggingContainer: "l"}
+	in.Hsm = &driver.HsmSettings{Container: "c", LoggingContainer: "l"}
 
 	if _, _, err := m.CreateOrUpdate(context.Background(), "sub", "rg", "fs1", "eastus", in); err != nil {
 		t.Fatalf("create: %v", err)

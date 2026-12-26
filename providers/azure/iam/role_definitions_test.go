@@ -411,7 +411,7 @@ func TestPutRoleAssignmentChecksTheRoleDefinition(t *testing.T) {
 
 	for i, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			_, _, err := m.PutRoleAssignment(ctx, &RoleAssignmentConfig{
+			_, _, err := m.PutRoleAssignment(ctx, &driver.RoleAssignmentConfig{
 				ID: fmt.Sprintf("0f0f0f0f-0000-0000-0000-0000000001%02d", i), RoleDefinitionID: tc.role,
 				PrincipalID: putTestUser, Scope: tc.scope,
 			})

@@ -18,9 +18,9 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/providers/azure/mongocluster"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/mongocluster/driver"
 )
 
 const (
@@ -31,33 +31,13 @@ const (
 	actionListConnectionStrings = "listConnectionStrings"
 )
 
-// Store is the minimal mongo-cluster backend the handler needs.
-// *mongocluster.Mock satisfies it.
-type Store interface {
-	CreateOrUpdateCluster(
-		ctx context.Context, sub, rg, name, location string, in *mongocluster.ClusterInput,
-	) (mongocluster.Cluster, bool, error)
-	GetCluster(ctx context.Context, sub, rg, name string) (mongocluster.Cluster, error)
-	DeleteCluster(ctx context.Context, sub, rg, name string) (bool, error)
-	ListClustersByResourceGroup(ctx context.Context, sub, rg string) ([]mongocluster.Cluster, error)
-	ListClustersBySubscription(ctx context.Context, sub string) ([]mongocluster.Cluster, error)
-	ListConnectionStrings(ctx context.Context, sub, rg, name string) ([]mongocluster.ConnectionStringEntry, error)
-	CreateOrUpdateFirewallRule(
-		ctx context.Context, sub, rg, cluster string, rule *mongocluster.FirewallRule,
-	) (mongocluster.FirewallRule, bool, error)
-	GetFirewallRule(ctx context.Context, sub, rg, cluster, name string) (mongocluster.FirewallRule, error)
-	ListFirewallRules(ctx context.Context, sub, rg, cluster string) ([]mongocluster.FirewallRule, error)
-	DeleteFirewallRule(ctx context.Context, sub, rg, cluster, name string) (bool, error)
-	PurgeResourceGroup(ctx context.Context, sub, rg string) error
-}
-
 // Handler serves Microsoft.DocumentDB/mongoClusters ARM requests.
 type Handler struct {
-	store Store
+	store driver.MongoClusters
 }
 
 // New returns a mongo-cluster handler backed by store.
-func New(store Store) *Handler {
+func New(store driver.MongoClusters) *Handler {
 	return &Handler{store: store}
 }
 
@@ -224,7 +204,7 @@ func (h *Handler) listClusters(w http.ResponseWriter, r *http.Request, rp *azure
 	}
 
 	var (
-		items []mongocluster.Cluster
+		items []driver.Cluster
 		err   error
 	)
 

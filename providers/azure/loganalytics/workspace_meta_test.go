@@ -8,6 +8,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
+	"github.com/stackshy/cloudemu/v2/services/logging/driver"
 )
 
 func TestValidateWorkspaceRetention(t *testing.T) {
@@ -43,9 +44,9 @@ func TestARMStateSurvivesSnapshot(t *testing.T) {
 	src := New(config.NewOptions())
 	quota := 2.5
 
-	meta := src.ARM().UpsertMeta("s/rg/ws", "/subscriptions/s/resourceGroups/rg/providers/Microsoft.OperationalInsights/workspaces/ws",
-		"westus2", "", WorkspaceSettings{DailyQuotaGb: &quota})
-	src.ARM().SetChild(&ChildResource{Workspace: "s/rg/ws", Kind: "savedSearches", Name: "q1", Properties: map[string]any{"query": "x"}})
+	meta := src.arm.UpsertMeta("s/rg/ws", "/subscriptions/s/resourceGroups/rg/providers/Microsoft.OperationalInsights/workspaces/ws",
+		"westus2", "", driver.WorkspaceSettings{DailyQuotaGb: &quota})
+	src.arm.SetChild(&driver.ChildResource{Workspace: "s/rg/ws", Kind: "savedSearches", Name: "q1", Properties: map[string]any{"query": "x"}})
 
 	snap, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	if err != nil {
@@ -57,39 +58,19 @@ func TestARMStateSurvivesSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got := dst.ARM().Meta("s/rg/ws", "ignored")
+	got := dst.arm.Meta("s/rg/ws", "ignored")
 	if got.CustomerID != meta.CustomerID || got.SKU != defaultSKUName || got.Settings.DailyQuota() != quota || got.Location != "westus2" {
 		t.Fatalf("meta after restore = %+v, want %+v", got, meta)
 	}
 
-	if c, ok := dst.ARM().Child("s/rg/ws", "savedSearches", "q1"); !ok || c.Properties["query"] != "x" {
+	if c, ok := dst.arm.Child("s/rg/ws", "savedSearches", "q1"); !ok || c.Properties["query"] != "x" {
 		t.Fatalf("child after restore = %+v %v", c, ok)
 	}
 
-	dst.ARM().DeleteWorkspace("s/rg/ws")
+	dst.arm.DeleteWorkspace("s/rg/ws")
 
-	if got := dst.ARM().Children("s/rg/ws", "savedSearches"); len(got) != 0 {
+	if got := dst.arm.Children("s/rg/ws", "savedSearches"); len(got) != 0 {
 		t.Fatalf("children after workspace delete = %d", len(got))
-	}
-}
-
-func TestWorkspaceSettingsDefaults(t *testing.T) {
-	var s WorkspaceSettings
-
-	f := s.EffectiveFeatures()
-	if f["enableLogAccessUsingOnlyResourcePermissions"] != true || s.DailyQuota() != noDailyQuota {
-		t.Fatalf("defaults = %v %v", f, s.DailyQuota())
-	}
-
-	quota := 2.5
-	s = WorkspaceSettings{Features: map[string]any{"enableLogAccessUsingOnlyResourcePermissions": false}, DailyQuotaGb: &quota}
-
-	if s.EffectiveFeatures()["enableLogAccessUsingOnlyResourcePermissions"] != false || s.DailyQuota() != quota {
-		t.Fatalf("overrides = %v %v", s.EffectiveFeatures(), s.DailyQuota())
-	}
-
-	if Access("") != accessEnabled || Access("Disabled") != "Disabled" {
-		t.Fatal("Access default")
 	}
 }
 
@@ -100,8 +81,8 @@ func TestARMStateChildrenAndSKU(t *testing.T) {
 		t.Fatal("SKU of a missing workspace")
 	}
 
-	s.SetChild(&ChildResource{Workspace: "ws", Kind: "savedSearches", Name: "q1"})
-	s.SetChild(&ChildResource{Workspace: "ws", Kind: "savedSearches", Name: "q2"})
+	s.SetChild(&driver.ChildResource{Workspace: "ws", Kind: "savedSearches", Name: "q1"})
+	s.SetChild(&driver.ChildResource{Workspace: "ws", Kind: "savedSearches", Name: "q2"})
 
 	if !s.DeleteChild("ws", "savedSearches", "q1") || s.DeleteChild("ws", "savedSearches", "q1") {
 		t.Fatal("DeleteChild")

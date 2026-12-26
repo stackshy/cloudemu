@@ -17,6 +17,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/providers/azure/logic"
 	logicsrv "github.com/stackshy/cloudemu/v2/server/azure/logic"
+	"github.com/stackshy/cloudemu/v2/services/logic/driver"
 )
 
 // deleteMidPatchStore makes a DELETE land in the middle of a PATCH: right after
@@ -30,7 +31,7 @@ type deleteMidPatchStore struct {
 	armed bool
 }
 
-func (s *deleteMidPatchStore) Get(ctx context.Context, sub, rg, name string) (logic.Workflow, error) {
+func (s *deleteMidPatchStore) Get(ctx context.Context, sub, rg, name string) (driver.Workflow, error) {
 	wf, err := s.Mock.Get(ctx, sub, rg, name)
 	s.fire(ctx, sub, rg, name)
 
@@ -38,7 +39,7 @@ func (s *deleteMidPatchStore) Get(ctx context.Context, sub, rg, name string) (lo
 }
 
 //nolint:gocritic // mirrors the Store signature.
-func (s *deleteMidPatchStore) Update(ctx context.Context, sub, rg, name string, p logic.Patch) (logic.Workflow, error) {
+func (s *deleteMidPatchStore) Update(ctx context.Context, sub, rg, name string, p driver.Patch) (driver.Workflow, error) {
 	s.fire(ctx, sub, rg, name)
 	return s.Mock.Update(ctx, sub, rg, name, p)
 }
@@ -101,7 +102,7 @@ type readBarrierStore struct {
 	release chan struct{}
 }
 
-func (s *readBarrierStore) Get(ctx context.Context, sub, rg, name string) (logic.Workflow, error) {
+func (s *readBarrierStore) Get(ctx context.Context, sub, rg, name string) (driver.Workflow, error) {
 	wf, err := s.Mock.Get(ctx, sub, rg, name)
 
 	s.mu.Lock()

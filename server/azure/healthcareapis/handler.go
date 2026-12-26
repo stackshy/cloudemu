@@ -15,9 +15,9 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/providers/azure/healthcareapis"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/healthcareapis/driver"
 )
 
 const (
@@ -30,41 +30,14 @@ const (
 	dicomArmType     = workspaceArmType + "/" + dicomSegment
 )
 
-// Store is the minimal healthcareapis backend the handler needs.
-// *healthcareapis.Mock satisfies it.
-type Store interface {
-	CreateOrUpdateWorkspace(
-		ctx context.Context, sub, rg, name, location string, in *healthcareapis.WorkspaceInput,
-	) (healthcareapis.Workspace, bool, error)
-	GetWorkspace(ctx context.Context, sub, rg, name string) (healthcareapis.Workspace, error)
-	DeleteWorkspace(ctx context.Context, sub, rg, name string) (bool, error)
-	ListWorkspacesByResourceGroup(ctx context.Context, sub, rg string) ([]healthcareapis.Workspace, error)
-	ListWorkspacesBySubscription(ctx context.Context, sub string) ([]healthcareapis.Workspace, error)
-	PurgeResourceGroup(ctx context.Context, sub, rg string) error
-
-	CreateOrUpdateFhir(
-		ctx context.Context, sub, rg, workspace, name, location string, in *healthcareapis.FhirInput,
-	) (healthcareapis.FhirService, bool, error)
-	GetFhir(ctx context.Context, sub, rg, workspace, name string) (healthcareapis.FhirService, error)
-	DeleteFhir(ctx context.Context, sub, rg, workspace, name string) (bool, error)
-	ListFhirByWorkspace(ctx context.Context, sub, rg, workspace string) ([]healthcareapis.FhirService, error)
-
-	CreateOrUpdateDicom(
-		ctx context.Context, sub, rg, workspace, name, location string, in *healthcareapis.DicomInput,
-	) (healthcareapis.DicomService, bool, error)
-	GetDicom(ctx context.Context, sub, rg, workspace, name string) (healthcareapis.DicomService, error)
-	DeleteDicom(ctx context.Context, sub, rg, workspace, name string) (bool, error)
-	ListDicomByWorkspace(ctx context.Context, sub, rg, workspace string) ([]healthcareapis.DicomService, error)
-}
-
 // Handler serves Microsoft.HealthcareApis/workspaces (and nested fhir/dicom
 // services) ARM requests.
 type Handler struct {
-	store Store
+	store driver.HealthcareAPIs
 }
 
 // New returns a healthcareapis handler backed by store.
-func New(store Store) *Handler {
+func New(store driver.HealthcareAPIs) *Handler {
 	return &Handler{store: store}
 }
 
@@ -211,7 +184,7 @@ func (h *Handler) deleteWorkspace(w http.ResponseWriter, r *http.Request, rp *az
 }
 
 func (h *Handler) listWorkspaces(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
-	serveList(w, r, func() ([]healthcareapis.Workspace, error) {
+	serveList(w, r, func() ([]driver.Workspace, error) {
 		if rp.ResourceGroup != "" {
 			return h.store.ListWorkspacesByResourceGroup(r.Context(), rp.Subscription, rp.ResourceGroup)
 		}
@@ -329,11 +302,11 @@ func (b childBinding[Req, T, R]) del(w http.ResponseWriter, r *http.Request, rp 
 // structural symmetry is inherent to the generic, not incidental duplication.
 //
 //nolint:dupl // fhirBinding and dicomBinding are parallel instantiations of the
-func (h *Handler) fhirBinding() childBinding[fhirRequest, healthcareapis.FhirService, fhirResponse] {
-	return childBinding[fhirRequest, healthcareapis.FhirService, fhirResponse]{
+func (h *Handler) fhirBinding() childBinding[fhirRequest, driver.FhirService, fhirResponse] {
+	return childBinding[fhirRequest, driver.FhirService, fhirResponse]{
 		create: func(
 			ctx context.Context, sub, rg, ws, name, location string, req *fhirRequest,
-		) (healthcareapis.FhirService, bool, error) {
+		) (driver.FhirService, bool, error) {
 			in := fhirInputFromRequest(req)
 
 			return h.store.CreateOrUpdateFhir(ctx, sub, rg, ws, name, location, &in)
@@ -341,14 +314,14 @@ func (h *Handler) fhirBinding() childBinding[fhirRequest, healthcareapis.FhirSer
 		get:            h.store.GetFhir,
 		remove:         h.store.DeleteFhir,
 		reqLocation:    func(req *fhirRequest) string { return req.Location },
-		storedLocation: func(f *healthcareapis.FhirService) string { return f.Location },
+		storedLocation: func(f *driver.FhirService) string { return f.Location },
 		project:        toFhirResponse,
 	}
 }
 
 func (h *Handler) serveFhir(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if rp.SubResourceName == "" && rp.SubResourceAction == "" {
-		serveList(w, r, func() ([]healthcareapis.FhirService, error) {
+		serveList(w, r, func() ([]driver.FhirService, error) {
 			return h.store.ListFhirByWorkspace(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName)
 		}, toFhirResponse)
 
@@ -366,11 +339,11 @@ func (h *Handler) serveFhir(w http.ResponseWriter, r *http.Request, rp *azurearm
 // structural symmetry is inherent to the generic, not incidental duplication.
 //
 //nolint:dupl // fhirBinding and dicomBinding are parallel instantiations of the
-func (h *Handler) dicomBinding() childBinding[dicomRequest, healthcareapis.DicomService, dicomResponse] {
-	return childBinding[dicomRequest, healthcareapis.DicomService, dicomResponse]{
+func (h *Handler) dicomBinding() childBinding[dicomRequest, driver.DicomService, dicomResponse] {
+	return childBinding[dicomRequest, driver.DicomService, dicomResponse]{
 		create: func(
 			ctx context.Context, sub, rg, ws, name, location string, req *dicomRequest,
-		) (healthcareapis.DicomService, bool, error) {
+		) (driver.DicomService, bool, error) {
 			in := dicomInputFromRequest(req)
 
 			return h.store.CreateOrUpdateDicom(ctx, sub, rg, ws, name, location, &in)
@@ -378,14 +351,14 @@ func (h *Handler) dicomBinding() childBinding[dicomRequest, healthcareapis.Dicom
 		get:            h.store.GetDicom,
 		remove:         h.store.DeleteDicom,
 		reqLocation:    func(req *dicomRequest) string { return req.Location },
-		storedLocation: func(d *healthcareapis.DicomService) string { return d.Location },
+		storedLocation: func(d *driver.DicomService) string { return d.Location },
 		project:        toDicomResponse,
 	}
 }
 
 func (h *Handler) serveDicom(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if rp.SubResourceName == "" && rp.SubResourceAction == "" {
-		serveList(w, r, func() ([]healthcareapis.DicomService, error) {
+		serveList(w, r, func() ([]driver.DicomService, error) {
 			return h.store.ListDicomByWorkspace(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName)
 		}, toDicomResponse)
 

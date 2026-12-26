@@ -3,7 +3,7 @@ package iothub
 import (
 	"encoding/json"
 
-	"github.com/stackshy/cloudemu/v2/providers/azure/iothub"
+	"github.com/stackshy/cloudemu/v2/services/iothub/driver"
 )
 
 // hubRequest is the ARM IoT Hub PUT/PATCH body. location, tags and sku are
@@ -121,8 +121,8 @@ type consumerGroupListResponse struct {
 // hubInputFromRequest builds a hub create/update Input from a request body.
 // Pointer fields are carried through so an absent field falls back to the stored
 // (or default) value in the driver, which makes a PATCH body merge on its own.
-func hubInputFromRequest(req *hubRequest) iothub.HubInput {
-	in := iothub.HubInput{Tags: req.Tags}
+func hubInputFromRequest(req *hubRequest) driver.HubInput {
+	in := driver.HubInput{Tags: req.Tags}
 
 	if req.Sku != nil {
 		if req.Sku.Name != "" {
@@ -140,7 +140,7 @@ func hubInputFromRequest(req *hubRequest) iothub.HubInput {
 
 // applyPropertiesToInput copies the writable properties block onto the driver
 // input.
-func applyPropertiesToInput(in *iothub.HubInput, p *hubPropertiesRequest) {
+func applyPropertiesToInput(in *driver.HubInput, p *hubPropertiesRequest) {
 	if p == nil {
 		return
 	}
@@ -161,14 +161,14 @@ func applyPropertiesToInput(in *iothub.HubInput, p *hubPropertiesRequest) {
 }
 
 // policiesToDriver maps the wire authorization policies onto the driver shape.
-func policiesToDriver(in []policyWire) []iothub.SharedAccessPolicy {
+func policiesToDriver(in []policyWire) []driver.SharedAccessPolicy {
 	if in == nil {
 		return nil
 	}
 
-	out := make([]iothub.SharedAccessPolicy, 0, len(in))
+	out := make([]driver.SharedAccessPolicy, 0, len(in))
 	for i := range in {
-		out = append(out, iothub.SharedAccessPolicy{
+		out = append(out, driver.SharedAccessPolicy{
 			KeyName:      in[i].KeyName,
 			PrimaryKey:   in[i].PrimaryKey,
 			SecondaryKey: in[i].SecondaryKey,
@@ -182,7 +182,7 @@ func policiesToDriver(in []policyWire) []iothub.SharedAccessPolicy {
 // toHubResponse projects a stored hub onto the ARM wire representation. The
 // shared-access-policy keys are deliberately omitted: only the listkeys actions
 // surface them.
-func toHubResponse(h *iothub.Hub) hubResponse {
+func toHubResponse(h *driver.Hub) hubResponse {
 	return hubResponse{
 		ID:       h.ARMID(),
 		Name:     h.Name,
@@ -207,7 +207,7 @@ func toHubResponse(h *iothub.Hub) hubResponse {
 }
 
 // toEventHubResp projects the stored built-in events endpoint onto the wire.
-func toEventHubResp(e *iothub.EventHubEndpoint) eventHubRespWire {
+func toEventHubResp(e *driver.EventHubEndpoint) eventHubRespWire {
 	return eventHubRespWire{
 		RetentionTimeInDays: e.RetentionTimeInDays,
 		PartitionCount:      e.PartitionCount,
@@ -218,7 +218,7 @@ func toEventHubResp(e *iothub.EventHubEndpoint) eventHubRespWire {
 }
 
 // toKeysList projects a hub's policies onto the paginated listkeys body.
-func toKeysList(policies []iothub.SharedAccessPolicy) keysListResponse {
+func toKeysList(policies []driver.SharedAccessPolicy) keysListResponse {
 	out := keysListResponse{Value: make([]policyWire, 0, len(policies))}
 	for i := range policies {
 		out.Value = append(out.Value, toPolicyWire(&policies[i]))
@@ -228,7 +228,7 @@ func toKeysList(policies []iothub.SharedAccessPolicy) keysListResponse {
 }
 
 // toPolicyWire projects one stored policy onto its wire shape.
-func toPolicyWire(p *iothub.SharedAccessPolicy) policyWire {
+func toPolicyWire(p *driver.SharedAccessPolicy) policyWire {
 	return policyWire{
 		KeyName:      p.KeyName,
 		PrimaryKey:   p.PrimaryKey,
@@ -239,7 +239,7 @@ func toPolicyWire(p *iothub.SharedAccessPolicy) policyWire {
 
 // toConsumerGroupResponse projects a stored consumer group onto its ARM wire
 // representation.
-func toConsumerGroupResponse(c *iothub.ConsumerGroup) consumerGroupResponse {
+func toConsumerGroupResponse(c *driver.ConsumerGroup) consumerGroupResponse {
 	return consumerGroupResponse{
 		ID:         c.ARMID(),
 		Name:       c.Name,

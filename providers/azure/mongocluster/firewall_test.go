@@ -7,14 +7,14 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
-	"github.com/stackshy/cloudemu/v2/providers/azure/mongocluster"
+	"github.com/stackshy/cloudemu/v2/services/mongocluster/driver"
 )
 
 func TestFirewallRuleLifecycle(t *testing.T) {
 	ctx := context.Background()
 	m := newMock()
 
-	rule := &mongocluster.FirewallRule{Name: "office", StartIPAddress: "10.0.0.1", EndIPAddress: "10.0.0.9"}
+	rule := &driver.FirewallRule{Name: "office", StartIPAddress: "10.0.0.1", EndIPAddress: "10.0.0.9"}
 
 	if _, _, err := m.CreateOrUpdateFirewallRule(ctx, "s", "rg", "mc", rule); !cerrors.IsNotFound(err) {
 		t.Fatalf("rule on missing cluster: got %v, want NotFound", err)
@@ -80,7 +80,7 @@ func TestFirewallRuleValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	tests := []mongocluster.FirewallRule{
+	tests := []driver.FirewallRule{
 		{Name: "", StartIPAddress: "1.1.1.1", EndIPAddress: "1.1.1.1"},
 		{Name: "r", StartIPAddress: "nope", EndIPAddress: "1.1.1.1"},
 		{Name: "r", StartIPAddress: "1.1.1.1", EndIPAddress: "::1"},

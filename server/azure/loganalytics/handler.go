@@ -3,15 +3,11 @@
 // Real
 // github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/operationalinsights/armoperationalinsights
 // clients configured with a custom endpoint hit this handler the same way they
-// hit management.azure.com, driving the shared logging driver.
+// hit management.azure.com, driving the logging driver.
 //
-// The workspace lifecycle (CreateOrUpdate / Get / List / Delete) maps onto the
-// logging driver's log-group lifecycle: a workspace is a log group. The
-// retention-in-days and tags carry across the driver; the Azure-only ARM fields
-// (provisioningState, customerId, sku, location) live in the wire handler's
-// per-workspace metadata. Workspace child resources (savedSearches, tables,
-// dataExports) have no portable equivalent; they and the metadata live in the
-// Log Analytics provider's persisted ARM state.
+// A workspace is a log group plus the ARM attributes and child resources
+// (savedSearches, tables, dataExports) a log group has no field for. The Azure
+// capability of the logging driver, logdriver.AzureLogging, holds both.
 //
 // Microsoft.OperationalInsights is a distinct ARM provider name from every
 // other Azure handler (compute, network, DNS, sql, …), so registration order is
@@ -36,7 +32,6 @@ import (
 	"net/http"
 	"strings"
 
-	laprov "github.com/stackshy/cloudemu/v2/providers/azure/loganalytics"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
@@ -59,32 +54,18 @@ const (
 	childMaxDepth = 3
 )
 
-// Handler serves Microsoft.OperationalInsights/workspaces ARM requests against
-// a logging driver.
+// Handler serves Microsoft.OperationalInsights/workspaces ARM requests.
 type Handler struct {
-	logs logdriver.Logging
-	arm  *laprov.ARMState
+	logs logdriver.AzureLogging // nil when the driver has no Azure workspaces
 }
 
-// armStateHolder is the Azure Log Analytics provider's persisted ARM state
-// (workspace metadata and child resources).
-type armStateHolder interface {
-	ARM() *laprov.ARMState
-}
-
-// New returns an Azure Log Analytics handler backed by l. When l is the Azure
-// Log Analytics provider, the workspace metadata and children persist with it;
-// any other logging driver gets private, unpersisted state.
+// New returns an Azure Log Analytics handler backed by l. A driver without the
+// logdriver.AzureLogging capability has no workspaces to serve, so every
+// request is answered 501.
 func New(l logdriver.Logging) *Handler {
-	h := &Handler{logs: l}
+	logs, _ := l.(logdriver.AzureLogging)
 
-	if holder, ok := l.(armStateHolder); ok && holder.ARM() != nil {
-		h.arm = holder.ARM()
-	} else {
-		h.arm = laprov.NewARMState()
-	}
-
-	return h
+	return &Handler{logs: logs}
 }
 
 // isWorkspacesType reports whether the ARM resource type is workspaces,
@@ -121,6 +102,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "malformed ARM path")
+		return
+	}
+
+	if h.logs == nil {
+		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented", "the logging driver has no Azure workspaces")
 		return
 	}
 

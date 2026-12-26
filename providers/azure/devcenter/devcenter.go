@@ -29,13 +29,10 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/services/devcenter/driver"
 )
 
 const (
-	// providerNamespace is the ARM provider namespace.
-	providerNamespace = "Microsoft.DevCenter"
-	// resourceType is the ARM resource type segment.
-	resourceType = "devcenters"
 	// stateSucceeded is the terminal provisioning state a synchronous ARM PUT
 	// reaches immediately.
 	stateSucceeded = "Succeeded"
@@ -47,62 +44,10 @@ const (
 	disabled = "Disabled"
 )
 
-// UserAssignedValue is the pair of ids Azure mints for a user-assigned identity
-// once it is attached to a resource.
-type UserAssignedValue struct {
-	PrincipalID string `json:"principalId"`
-	ClientID    string `json:"clientId"`
-}
-
-// Identity is a managed identity attached to a dev center. Type is one of
-// SystemAssigned, UserAssigned or "SystemAssigned,UserAssigned". PrincipalID and
-// TenantID are populated only for a system-assigned identity.
-type Identity struct {
-	Type         string                       `json:"type"`
-	PrincipalID  string                       `json:"principalId,omitempty"`
-	TenantID     string                       `json:"tenantId,omitempty"`
-	UserAssigned map[string]UserAssignedValue `json:"userAssignedIdentities,omitempty"`
-}
-
-// DevCenter is a stored Microsoft.DevCenter/devcenters resource. Subscription,
-// ResourceGroup and Name preserve the caller's casing; the computed fields are
-// minted at create and never regenerated on a read.
-type DevCenter struct {
-	Subscription  string            `json:"subscription"`
-	ResourceGroup string            `json:"resourceGroup"`
-	Name          string            `json:"name"`
-	Location      string            `json:"location"`
-	Tags          map[string]string `json:"tags,omitempty"`
-	Identity      *Identity         `json:"identity,omitempty"`
-
-	// Writable properties.
-	DisplayName                 string `json:"displayName,omitempty"`
-	CatalogItemSyncEnableStatus string `json:"catalogItemSyncEnableStatus"`
-
-	// Computed, stable fields.
-	ProvisioningState string `json:"provisioningState"`
-	DevCenterURI      string `json:"devCenterUri"`
-}
-
-// ARMID returns the fully-qualified ARM resource id.
-func (s *DevCenter) ARMID() string {
-	return idgen.AzureID(s.Subscription, s.ResourceGroup, providerNamespace, resourceType, s.Name)
-}
-
-// Input carries the mutable fields of a create/update request. The pointer
-// fields distinguish "not supplied" (nil, preserve existing) from an explicit
-// value, so a PATCH overlays only what it names.
-type Input struct {
-	Tags                        map[string]string
-	Identity                    *Identity
-	DisplayName                 *string
-	CatalogItemSyncEnableStatus *string
-}
-
 // Mock is the in-memory backend for dev center resources.
 type Mock struct {
 	mu    sync.RWMutex
-	store *memstore.Store[*DevCenter]
+	store *memstore.Store[*driver.DevCenter]
 
 	// tenantID is the single AAD tenant this estate belongs to; every
 	// system-assigned identity reports it. Deterministic, so it survives a
@@ -113,23 +58,23 @@ type Mock struct {
 // New creates an empty dev center mock.
 func New(_ *config.Options) *Mock {
 	return &Mock{
-		store:    memstore.New[*DevCenter](),
+		store:    memstore.New[*driver.DevCenter](),
 		tenantID: idgen.SyntheticGUID("cloudemu/azure/tenant"),
 	}
 }
 
 // key is the case-insensitive store key for a resource.
 func key(sub, rg, name string) string {
-	return strings.ToLower(idgen.AzureID(sub, rg, providerNamespace, resourceType, name))
+	return strings.ToLower(idgen.AzureID(sub, rg, driver.ProviderNamespace, driver.ResourceType, name))
 }
 
 // CreateOrUpdate creates a new dev center or updates an existing one. The
 // computed fields (devCenterUri, identity ids) are minted deterministically so
 // they stay stable across updates. Location is immutable and preserved on
 // update. It returns the stored resource and whether it was newly created.
-func (m *Mock) CreateOrUpdate(_ context.Context, sub, rg, name, location string, in *Input) (DevCenter, bool, error) {
+func (m *Mock) CreateOrUpdate(_ context.Context, sub, rg, name, location string, in *driver.Input) (driver.DevCenter, bool, error) {
 	if err := validate(sub, rg, name); err != nil {
-		return DevCenter{}, false, err
+		return driver.DevCenter{}, false, err
 	}
 
 	m.mu.Lock()
@@ -140,7 +85,7 @@ func (m *Mock) CreateOrUpdate(_ context.Context, sub, rg, name, location string,
 	existing, existed := m.store.Get(k)
 	created := !existed
 
-	var s DevCenter
+	var s driver.DevCenter
 	if existed {
 		s = *existing
 	} else {
@@ -164,8 +109,8 @@ func (m *Mock) CreateOrUpdate(_ context.Context, sub, rg, name, location string,
 
 // newDevCenter seeds a fresh resource with its immutable identity, location and
 // the ARM default toggle value.
-func newDevCenter(sub, rg, name, location string) DevCenter {
-	return DevCenter{
+func newDevCenter(sub, rg, name, location string) driver.DevCenter {
+	return driver.DevCenter{
 		Subscription:                sub,
 		ResourceGroup:               rg,
 		Name:                        name,
@@ -176,13 +121,13 @@ func newDevCenter(sub, rg, name, location string) DevCenter {
 }
 
 // Get returns the resource, or a NotFound error.
-func (m *Mock) Get(_ context.Context, sub, rg, name string) (DevCenter, error) {
+func (m *Mock) Get(_ context.Context, sub, rg, name string) (driver.DevCenter, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	s, ok := m.store.Get(key(sub, rg, name))
 	if !ok {
-		return DevCenter{}, cerrors.Newf(cerrors.NotFound, "dev center %q not found", name)
+		return driver.DevCenter{}, cerrors.Newf(cerrors.NotFound, "dev center %q not found", name)
 	}
 
 	return clone(s), nil
@@ -197,22 +142,22 @@ func (m *Mock) Delete(_ context.Context, sub, rg, name string) (bool, error) {
 }
 
 // ListByResourceGroup returns every resource in the group, sorted by name.
-func (m *Mock) ListByResourceGroup(_ context.Context, sub, rg string) ([]DevCenter, error) {
-	return m.filter(func(s *DevCenter) bool {
+func (m *Mock) ListByResourceGroup(_ context.Context, sub, rg string) ([]driver.DevCenter, error) {
+	return m.filter(func(s *driver.DevCenter) bool {
 		return strings.EqualFold(s.Subscription, sub) && strings.EqualFold(s.ResourceGroup, rg)
 	}), nil
 }
 
 // ListBySubscription returns every resource in the subscription, sorted by name.
-func (m *Mock) ListBySubscription(_ context.Context, sub string) ([]DevCenter, error) {
-	return m.filter(func(s *DevCenter) bool {
+func (m *Mock) ListBySubscription(_ context.Context, sub string) ([]driver.DevCenter, error) {
+	return m.filter(func(s *driver.DevCenter) bool {
 		return strings.EqualFold(s.Subscription, sub)
 	}), nil
 }
 
 // DiscoverDevCenters returns every stored resource, for the inventory walk.
-func (m *Mock) DiscoverDevCenters(_ context.Context) ([]DevCenter, error) {
-	return m.filter(func(*DevCenter) bool { return true }), nil
+func (m *Mock) DiscoverDevCenters(_ context.Context) ([]driver.DevCenter, error) {
+	return m.filter(func(*driver.DevCenter) bool { return true }), nil
 }
 
 // PurgeResourceGroup deletes every dev center under sub/rg, so a resource-group
@@ -231,11 +176,11 @@ func (m *Mock) PurgeResourceGroup(_ context.Context, sub, rg string) error {
 }
 
 // filter returns the resources matching pred, sorted by name for a stable order.
-func (m *Mock) filter(pred func(*DevCenter) bool) []DevCenter {
+func (m *Mock) filter(pred func(*driver.DevCenter) bool) []driver.DevCenter {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	var out []DevCenter
+	var out []driver.DevCenter
 
 	for _, s := range m.store.All() {
 		if pred(s) {
@@ -251,7 +196,7 @@ func (m *Mock) filter(pred func(*DevCenter) bool) []DevCenter {
 // applyInput overlays the mutable request fields onto s, leaving the computed
 // fields and the immutable location untouched. A nil pointer field means "not
 // supplied": the stored value is preserved.
-func applyInput(s *DevCenter, in *Input) {
+func applyInput(s *driver.DevCenter, in *driver.Input) {
 	if in.Tags != nil {
 		s.Tags = maps.Clone(in.Tags)
 	}
@@ -267,7 +212,7 @@ func applyInput(s *DevCenter, in *Input) {
 
 // mintComputed fills the stable, service-minted fields. Every value is derived
 // deterministically from the stored identity, so it never changes on a read.
-func mintComputed(s *DevCenter) {
+func mintComputed(s *driver.DevCenter) {
 	s.ProvisioningState = stateSucceeded
 	s.DevCenterURI = uriFor(s.Name, s.Location)
 }
@@ -307,23 +252,23 @@ func normalizeEnum(v string) string {
 // resolveIdentity normalizes an incoming managed identity, synthesizing the
 // deterministic ids Azure mints on assignment. A nil or "None" identity resolves
 // to nil.
-func (m *Mock) resolveIdentity(in *Identity, sub, rg, name string) *Identity {
+func (m *Mock) resolveIdentity(in *driver.Identity, sub, rg, name string) *driver.Identity {
 	if in == nil || in.Type == "" || strings.EqualFold(in.Type, "None") {
 		return nil
 	}
 
-	out := &Identity{Type: in.Type}
+	out := &driver.Identity{Type: in.Type}
 
 	if strings.Contains(strings.ToLower(in.Type), "systemassigned") {
-		id := strings.ToLower(idgen.AzureID(sub, rg, providerNamespace, resourceType, name))
+		id := strings.ToLower(idgen.AzureID(sub, rg, driver.ProviderNamespace, driver.ResourceType, name))
 		out.PrincipalID = idgen.SyntheticGUID("principal/" + id)
 		out.TenantID = m.tenantID
 	}
 
 	if len(in.UserAssigned) > 0 {
-		out.UserAssigned = make(map[string]UserAssignedValue, len(in.UserAssigned))
+		out.UserAssigned = make(map[string]driver.UserAssignedValue, len(in.UserAssigned))
 		for id := range in.UserAssigned {
-			out.UserAssigned[id] = UserAssignedValue{
+			out.UserAssigned[id] = driver.UserAssignedValue{
 				PrincipalID: idgen.SyntheticGUID("ua-principal/" + strings.ToLower(id)),
 				ClientID:    idgen.SyntheticGUID("ua-client/" + strings.ToLower(id)),
 			}
@@ -348,7 +293,7 @@ func validate(sub, rg, name string) error {
 }
 
 // clone deep-copies a stored resource so callers never alias the backing store.
-func clone(s *DevCenter) DevCenter {
+func clone(s *driver.DevCenter) driver.DevCenter {
 	out := *s
 	out.Tags = maps.Clone(s.Tags)
 

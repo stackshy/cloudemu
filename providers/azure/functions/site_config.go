@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
 // ConfigKindWeb names the config/web document, stored in SiteMeta.SiteConfig
@@ -17,8 +18,8 @@ const ConfigKindWeb = "web"
 // GetSiteMeta. kind is matched case-insensitively. A nil raw removes it.
 func (m *Mock) SetSiteConfigBlob(
 	_ context.Context, subscription, resourceGroup, name, kind string, raw json.RawMessage,
-) (*SiteMeta, error) {
-	return m.mutateSite(subscription, resourceGroup, name, func(meta *SiteMeta) {
+) (*driver.SiteMeta, error) {
+	return m.mutateSite(subscription, resourceGroup, name, func(meta *driver.SiteMeta) {
 		kind = strings.ToLower(kind)
 		if kind == ConfigKindWeb {
 			meta.SiteConfig = slices.Clone(raw)
@@ -42,8 +43,8 @@ func (m *Mock) SetSiteConfigBlob(
 // "ftp" or "scm" endpoint of a site.
 func (m *Mock) SetPublishingPolicy(
 	_ context.Context, subscription, resourceGroup, name, kind string, allow bool,
-) (*SiteMeta, error) {
-	return m.mutateSite(subscription, resourceGroup, name, func(meta *SiteMeta) {
+) (*driver.SiteMeta, error) {
+	return m.mutateSite(subscription, resourceGroup, name, func(meta *driver.SiteMeta) {
 		if meta.PublishingPolicies == nil {
 			meta.PublishingPolicies = map[string]bool{}
 		}
@@ -70,12 +71,12 @@ func (m *Mock) IsSiteNameTaken(_ context.Context, name string) bool {
 
 // mutateSite applies fn to the stored site under the write lock, scoped like
 // GetSiteMeta, and returns a copy of the result.
-func (m *Mock) mutateSite(subscription, resourceGroup, name string, fn func(*SiteMeta)) (*SiteMeta, error) {
+func (m *Mock) mutateSite(subscription, resourceGroup, name string, fn func(*driver.SiteMeta)) (*driver.SiteMeta, error) {
 	m.sitesMu.Lock()
 	defer m.sitesMu.Unlock()
 
 	cur, ok := m.sites.Get(name)
-	if !ok || !cur.inScope(subscription, resourceGroup) {
+	if !ok || !siteInScope(cur, subscription, resourceGroup) {
 		return nil, cerrors.Newf(cerrors.NotFound, "site %s not found", name)
 	}
 

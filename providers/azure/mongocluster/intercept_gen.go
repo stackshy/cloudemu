@@ -8,6 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
+	"github.com/stackshy/cloudemu/v2/services/mongocluster/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
@@ -25,7 +26,7 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 	return &API{Mock: m, chain: chain, native: native}
 }
 
-func (a *API) CreateOrUpdateCluster(ctx context.Context, sub string, rg string, name string, location string, in *ClusterInput) (Cluster, bool, error) {
+func (a *API) CreateOrUpdateCluster(ctx context.Context, sub string, rg string, name string, location string, in *driver.ClusterInput) (driver.Cluster, bool, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -37,12 +38,12 @@ func (a *API) CreateOrUpdateCluster(ctx context.Context, sub string, rg string, 
 		func() map[string]any {
 			return map[string]any{"sub": sub, "rg": rg, "name": name, "location": location, "in": in}
 		},
-		func(ctx context.Context) (Cluster, bool, error) {
+		func(ctx context.Context) (driver.Cluster, bool, error) {
 			return a.Mock.CreateOrUpdateCluster(ctx, sub, rg, name, location, in)
 		})
 }
 
-func (a *API) CreateOrUpdateFirewallRule(ctx context.Context, sub string, rg string, cluster string, rule *FirewallRule) (FirewallRule, bool, error) {
+func (a *API) CreateOrUpdateFirewallRule(ctx context.Context, sub string, rg string, cluster string, rule *driver.FirewallRule) (driver.FirewallRule, bool, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -52,7 +53,7 @@ func (a *API) CreateOrUpdateFirewallRule(ctx context.Context, sub string, rg str
 
 	return intercept.Call2(ctx, a.chain, config.Op{Service: "mongocluster", Native: a.native, Operation: "CreateOrUpdateFirewallRule", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "cluster": cluster, "rule": rule} },
-		func(ctx context.Context) (FirewallRule, bool, error) {
+		func(ctx context.Context) (driver.FirewallRule, bool, error) {
 			return a.Mock.CreateOrUpdateFirewallRule(ctx, sub, rg, cluster, rule)
 		})
 }
@@ -83,7 +84,7 @@ func (a *API) DeleteFirewallRule(ctx context.Context, sub string, rg string, clu
 		func(ctx context.Context) (bool, error) { return a.Mock.DeleteFirewallRule(ctx, sub, rg, cluster, name) })
 }
 
-func (a *API) DiscoverClusters(ctx context.Context) ([]Cluster, error) {
+func (a *API) DiscoverClusters(ctx context.Context) ([]driver.Cluster, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -93,10 +94,10 @@ func (a *API) DiscoverClusters(ctx context.Context) ([]Cluster, error) {
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "mongocluster", Native: a.native, Operation: "DiscoverClusters", CanFail: true},
 		nil,
-		func(ctx context.Context) ([]Cluster, error) { return a.Mock.DiscoverClusters(ctx) })
+		func(ctx context.Context) ([]driver.Cluster, error) { return a.Mock.DiscoverClusters(ctx) })
 }
 
-func (a *API) GetCluster(ctx context.Context, sub string, rg string, name string) (Cluster, error) {
+func (a *API) GetCluster(ctx context.Context, sub string, rg string, name string) (driver.Cluster, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -106,10 +107,10 @@ func (a *API) GetCluster(ctx context.Context, sub string, rg string, name string
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "mongocluster", Native: a.native, Operation: "GetCluster", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name} },
-		func(ctx context.Context) (Cluster, error) { return a.Mock.GetCluster(ctx, sub, rg, name) })
+		func(ctx context.Context) (driver.Cluster, error) { return a.Mock.GetCluster(ctx, sub, rg, name) })
 }
 
-func (a *API) GetFirewallRule(ctx context.Context, sub string, rg string, cluster string, name string) (FirewallRule, error) {
+func (a *API) GetFirewallRule(ctx context.Context, sub string, rg string, cluster string, name string) (driver.FirewallRule, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -119,12 +120,12 @@ func (a *API) GetFirewallRule(ctx context.Context, sub string, rg string, cluste
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "mongocluster", Native: a.native, Operation: "GetFirewallRule", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "cluster": cluster, "name": name} },
-		func(ctx context.Context) (FirewallRule, error) {
+		func(ctx context.Context) (driver.FirewallRule, error) {
 			return a.Mock.GetFirewallRule(ctx, sub, rg, cluster, name)
 		})
 }
 
-func (a *API) ListClustersByResourceGroup(ctx context.Context, sub string, rg string) ([]Cluster, error) {
+func (a *API) ListClustersByResourceGroup(ctx context.Context, sub string, rg string) ([]driver.Cluster, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -134,10 +135,12 @@ func (a *API) ListClustersByResourceGroup(ctx context.Context, sub string, rg st
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "mongocluster", Native: a.native, Operation: "ListClustersByResourceGroup", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg} },
-		func(ctx context.Context) ([]Cluster, error) { return a.Mock.ListClustersByResourceGroup(ctx, sub, rg) })
+		func(ctx context.Context) ([]driver.Cluster, error) {
+			return a.Mock.ListClustersByResourceGroup(ctx, sub, rg)
+		})
 }
 
-func (a *API) ListClustersBySubscription(ctx context.Context, sub string) ([]Cluster, error) {
+func (a *API) ListClustersBySubscription(ctx context.Context, sub string) ([]driver.Cluster, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -147,10 +150,12 @@ func (a *API) ListClustersBySubscription(ctx context.Context, sub string) ([]Clu
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "mongocluster", Native: a.native, Operation: "ListClustersBySubscription", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub} },
-		func(ctx context.Context) ([]Cluster, error) { return a.Mock.ListClustersBySubscription(ctx, sub) })
+		func(ctx context.Context) ([]driver.Cluster, error) {
+			return a.Mock.ListClustersBySubscription(ctx, sub)
+		})
 }
 
-func (a *API) ListConnectionStrings(ctx context.Context, sub string, rg string, name string) ([]ConnectionStringEntry, error) {
+func (a *API) ListConnectionStrings(ctx context.Context, sub string, rg string, name string) ([]driver.ConnectionStringEntry, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -160,12 +165,12 @@ func (a *API) ListConnectionStrings(ctx context.Context, sub string, rg string, 
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "mongocluster", Native: a.native, Operation: "ListConnectionStrings", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name} },
-		func(ctx context.Context) ([]ConnectionStringEntry, error) {
+		func(ctx context.Context) ([]driver.ConnectionStringEntry, error) {
 			return a.Mock.ListConnectionStrings(ctx, sub, rg, name)
 		})
 }
 
-func (a *API) ListFirewallRules(ctx context.Context, sub string, rg string, cluster string) ([]FirewallRule, error) {
+func (a *API) ListFirewallRules(ctx context.Context, sub string, rg string, cluster string) ([]driver.FirewallRule, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -175,7 +180,7 @@ func (a *API) ListFirewallRules(ctx context.Context, sub string, rg string, clus
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "mongocluster", Native: a.native, Operation: "ListFirewallRules", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "cluster": cluster} },
-		func(ctx context.Context) ([]FirewallRule, error) {
+		func(ctx context.Context) ([]driver.FirewallRule, error) {
 			return a.Mock.ListFirewallRules(ctx, sub, rg, cluster)
 		})
 }

@@ -10,6 +10,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/azure/iothub"
+	"github.com/stackshy/cloudemu/v2/services/iothub/driver"
 )
 
 func newMock() *iothub.Mock { return iothub.New(config.NewOptions()) }
@@ -18,10 +19,10 @@ func sptr(v string) *string { return &v }
 func i64ptr(v int64) *int64 { return &v }
 func bptr(v bool) *bool     { return &v }
 
-func createHub(t *testing.T, m *iothub.Mock) iothub.Hub {
+func createHub(t *testing.T, m *iothub.Mock) driver.Hub {
 	t.Helper()
 
-	in := &iothub.HubInput{
+	in := &driver.HubInput{
 		Tags:    map[string]string{"env": "dev"},
 		SkuName: sptr("S1"),
 	}
@@ -140,7 +141,7 @@ func TestUpdatePreservesComputedAndReplacesTags(t *testing.T) {
 	m := newMock()
 	orig := createHub(t, m)
 
-	in := &iothub.HubInput{Tags: map[string]string{"team": "iot"}}
+	in := &driver.HubInput{Tags: map[string]string{"team": "iot"}}
 	updated, isNew, err := m.CreateOrUpdateHub(context.Background(), "sub", "rg", "hub1", "West US", in)
 	if err != nil || isNew {
 		t.Fatalf("update: err=%v isNew=%v", err, isNew)
@@ -163,7 +164,7 @@ func TestPatchScalarPointersRoundTrip(t *testing.T) {
 	m := newMock()
 	createHub(t, m)
 
-	in := &iothub.HubInput{
+	in := &driver.HubInput{
 		DisableLocalAuth:              bptr(false),
 		EnableFileUploadNotifications: bptr(false),
 		PartitionCount:                i64ptr(8),
@@ -186,7 +187,7 @@ func TestRoutingRoundTripsVerbatim(t *testing.T) {
 	m := newMock()
 	routing := json.RawMessage(`{"routes":[{"name":"r1","source":"DeviceMessages"}],"fallbackRoute":{"name":"$fallback"}}`)
 
-	in := &iothub.HubInput{Routing: routing}
+	in := &driver.HubInput{Routing: routing}
 	h, _, err := m.CreateOrUpdateHub(context.Background(), "sub", "rg", "hubr", "West US", in)
 	if err != nil {
 		t.Fatalf("create: %v", err)
@@ -201,7 +202,7 @@ func TestGlobalNameUniqueness(t *testing.T) {
 	m := newMock()
 	createHub(t, m)
 
-	in := &iothub.HubInput{}
+	in := &driver.HubInput{}
 	_, _, err := m.CreateOrUpdateHub(context.Background(), "sub", "otherRG", "hub1", "West US", in)
 	if !cerrors.IsAlreadyExists(err) {
 		t.Errorf("duplicate name in other RG: want AlreadyExists, got %v", err)
@@ -213,7 +214,7 @@ func TestListByGroupAndSubscription(t *testing.T) {
 	createHub(t, m)
 
 	mk := func(rg, name string) {
-		if _, _, err := m.CreateOrUpdateHub(context.Background(), "sub", rg, name, "West US", &iothub.HubInput{}); err != nil {
+		if _, _, err := m.CreateOrUpdateHub(context.Background(), "sub", rg, name, "West US", &driver.HubInput{}); err != nil {
 			t.Fatalf("create %s: %v", name, err)
 		}
 	}
@@ -302,8 +303,8 @@ func TestConsumerGroupParentMustExist(t *testing.T) {
 func TestCustomPolicyMergedWithMintedKeys(t *testing.T) {
 	m := newMock()
 
-	in := &iothub.HubInput{
-		Policies: []iothub.SharedAccessPolicy{{KeyName: "custompolicy", Rights: "RegistryRead"}},
+	in := &driver.HubInput{
+		Policies: []driver.SharedAccessPolicy{{KeyName: "custompolicy", Rights: "RegistryRead"}},
 	}
 	if _, _, err := m.CreateOrUpdateHub(context.Background(), "sub", "rg", "hubc", "West US", in); err != nil {
 		t.Fatalf("create: %v", err)
@@ -323,7 +324,7 @@ func TestPurgeResourceGroup(t *testing.T) {
 	m := newMock()
 	createHub(t, m)
 
-	if _, _, err := m.CreateOrUpdateHub(context.Background(), "sub", "rg2", "hubkeep", "West US", &iothub.HubInput{}); err != nil {
+	if _, _, err := m.CreateOrUpdateHub(context.Background(), "sub", "rg2", "hubkeep", "West US", &driver.HubInput{}); err != nil {
 		t.Fatalf("create sibling: %v", err)
 	}
 
@@ -350,7 +351,7 @@ func TestValidation(t *testing.T) {
 	}
 
 	for _, c := range cases {
-		if _, _, err := m.CreateOrUpdateHub(context.Background(), c.sub, c.rg, c.name, c.loc, &iothub.HubInput{}); !cerrors.IsInvalidArgument(err) {
+		if _, _, err := m.CreateOrUpdateHub(context.Background(), c.sub, c.rg, c.name, c.loc, &driver.HubInput{}); !cerrors.IsInvalidArgument(err) {
 			t.Errorf("case %+v: want InvalidArgument, got %v", c, err)
 		}
 	}
