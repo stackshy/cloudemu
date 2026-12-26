@@ -1182,6 +1182,9 @@ func (a *API) StartResumableUpload(ctx context.Context, up *driver.ResumableUplo
 }
 
 func (a *API) StoredBytes(ctx context.Context, bucket string) (map[string]int64, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StoredBytes(ctx, bucket)
 	}

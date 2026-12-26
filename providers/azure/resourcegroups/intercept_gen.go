@@ -7,11 +7,12 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -25,6 +26,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CheckResourceGroupExistence(ctx context.Context, sub string, name string) (bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CheckResourceGroupExistence(ctx, sub, name)
 	}
@@ -35,6 +39,9 @@ func (a *API) CheckResourceGroupExistence(ctx context.Context, sub string, name 
 }
 
 func (a *API) CreateOrUpdateResourceGroup(ctx context.Context, sub string, name string, body map[string]any) (bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateOrUpdateResourceGroup(ctx, sub, name, body)
 	}
@@ -47,6 +54,9 @@ func (a *API) CreateOrUpdateResourceGroup(ctx context.Context, sub string, name 
 }
 
 func (a *API) DeleteResourceGroup(ctx context.Context, sub string, name string) (bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteResourceGroup(ctx, sub, name)
 	}
@@ -57,6 +67,9 @@ func (a *API) DeleteResourceGroup(ctx context.Context, sub string, name string) 
 }
 
 func (a *API) GetResourceGroup(ctx context.Context, sub string, name string) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetResourceGroup(ctx, sub, name)
 	}
@@ -67,6 +80,9 @@ func (a *API) GetResourceGroup(ctx context.Context, sub string, name string) (ma
 }
 
 func (a *API) ListResourceGroups(ctx context.Context, sub string) ([]map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListResourceGroups(ctx, sub)
 	}
@@ -77,6 +93,9 @@ func (a *API) ListResourceGroups(ctx context.Context, sub string) ([]map[string]
 }
 
 func (a *API) UpdateResourceGroup(ctx context.Context, sub string, name string, changes map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateResourceGroup(ctx, sub, name, changes)
 	}

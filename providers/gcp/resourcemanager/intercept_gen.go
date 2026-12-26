@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/resourcemanager/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateProject(ctx context.Context, in *driver.CreateProjectInput) (*driver.Project, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateProject(ctx, in)
 	}
@@ -36,6 +40,9 @@ func (a *API) CreateProject(ctx context.Context, in *driver.CreateProjectInput) 
 }
 
 func (a *API) DeleteProject(ctx context.Context, id string) (*driver.Project, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteProject(ctx, id)
 	}
@@ -46,6 +53,9 @@ func (a *API) DeleteProject(ctx context.Context, id string) (*driver.Project, er
 }
 
 func (a *API) GetAncestry(ctx context.Context, id string) ([]driver.ResourceID, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetAncestry(ctx, id)
 	}
@@ -56,6 +66,9 @@ func (a *API) GetAncestry(ctx context.Context, id string) ([]driver.ResourceID, 
 }
 
 func (a *API) GetOperation(ctx context.Context, name string) (driver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetOperation(ctx, name)
 	}
@@ -66,6 +79,9 @@ func (a *API) GetOperation(ctx context.Context, name string) (driver.Operation, 
 }
 
 func (a *API) GetProject(ctx context.Context, id string) (*driver.Project, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetProject(ctx, id)
 	}
@@ -76,6 +92,9 @@ func (a *API) GetProject(ctx context.Context, id string) (*driver.Project, error
 }
 
 func (a *API) ListProjects(ctx context.Context, in *driver.ListProjectsInput) ([]*driver.Project, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListProjects(ctx, in)
 	}
@@ -86,6 +105,9 @@ func (a *API) ListProjects(ctx context.Context, in *driver.ListProjectsInput) ([
 }
 
 func (a *API) MoveProject(ctx context.Context, id string, parent driver.ResourceID) (*driver.Project, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.MoveProject(ctx, id, parent)
 	}
@@ -96,6 +118,9 @@ func (a *API) MoveProject(ctx context.Context, id string, parent driver.Resource
 }
 
 func (a *API) SearchProjects(ctx context.Context, query string) ([]*driver.Project, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SearchProjects(ctx, query)
 	}
@@ -106,6 +131,9 @@ func (a *API) SearchProjects(ctx context.Context, query string) ([]*driver.Proje
 }
 
 func (a *API) UndeleteProject(ctx context.Context, id string) (*driver.Project, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UndeleteProject(ctx, id)
 	}
@@ -116,6 +144,9 @@ func (a *API) UndeleteProject(ctx context.Context, id string) (*driver.Project, 
 }
 
 func (a *API) UpdateProject(ctx context.Context, id string, in *driver.UpdateProjectInput) (*driver.Project, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateProject(ctx, id, in)
 	}

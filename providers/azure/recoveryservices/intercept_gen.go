@@ -8,12 +8,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/recoveryservices/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -27,6 +28,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateOrUpdatePolicy(ctx context.Context, sub string, rg string, vault string, name string, properties json.RawMessage) (driver.BackupPolicy, bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateOrUpdatePolicy(ctx, sub, rg, vault, name, properties)
 	}
@@ -41,6 +45,9 @@ func (a *API) CreateOrUpdatePolicy(ctx context.Context, sub string, rg string, v
 }
 
 func (a *API) CreateOrUpdateVault(ctx context.Context, sub string, rg string, name string, location string, in *driver.VaultInput) (driver.Vault, bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateOrUpdateVault(ctx, sub, rg, name, location, in)
 	}
@@ -55,6 +62,9 @@ func (a *API) CreateOrUpdateVault(ctx context.Context, sub string, rg string, na
 }
 
 func (a *API) DeletePolicy(ctx context.Context, sub string, rg string, vault string, name string) (bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeletePolicy(ctx, sub, rg, vault, name)
 	}
@@ -65,6 +75,9 @@ func (a *API) DeletePolicy(ctx context.Context, sub string, rg string, vault str
 }
 
 func (a *API) DeleteVault(ctx context.Context, sub string, rg string, name string) (bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteVault(ctx, sub, rg, name)
 	}
@@ -75,6 +88,9 @@ func (a *API) DeleteVault(ctx context.Context, sub string, rg string, name strin
 }
 
 func (a *API) DiscoverVaults(ctx context.Context) ([]driver.Vault, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DiscoverVaults(ctx)
 	}
@@ -85,6 +101,9 @@ func (a *API) DiscoverVaults(ctx context.Context) ([]driver.Vault, error) {
 }
 
 func (a *API) GetPolicy(ctx context.Context, sub string, rg string, vault string, name string) (driver.BackupPolicy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetPolicy(ctx, sub, rg, vault, name)
 	}
@@ -97,6 +116,9 @@ func (a *API) GetPolicy(ctx context.Context, sub string, rg string, vault string
 }
 
 func (a *API) GetStorageConfig(ctx context.Context, sub string, rg string, vault string) (driver.Config, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetStorageConfig(ctx, sub, rg, vault)
 	}
@@ -107,6 +129,9 @@ func (a *API) GetStorageConfig(ctx context.Context, sub string, rg string, vault
 }
 
 func (a *API) GetVault(ctx context.Context, sub string, rg string, name string) (driver.Vault, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetVault(ctx, sub, rg, name)
 	}
@@ -117,6 +142,9 @@ func (a *API) GetVault(ctx context.Context, sub string, rg string, name string) 
 }
 
 func (a *API) GetVaultConfig(ctx context.Context, sub string, rg string, vault string) (driver.Config, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetVaultConfig(ctx, sub, rg, vault)
 	}
@@ -127,6 +155,9 @@ func (a *API) GetVaultConfig(ctx context.Context, sub string, rg string, vault s
 }
 
 func (a *API) ListPolicies(ctx context.Context, sub string, rg string, vault string) ([]driver.BackupPolicy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListPolicies(ctx, sub, rg, vault)
 	}
@@ -139,6 +170,9 @@ func (a *API) ListPolicies(ctx context.Context, sub string, rg string, vault str
 }
 
 func (a *API) ListVaultsByResourceGroup(ctx context.Context, sub string, rg string) ([]driver.Vault, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListVaultsByResourceGroup(ctx, sub, rg)
 	}
@@ -151,6 +185,9 @@ func (a *API) ListVaultsByResourceGroup(ctx context.Context, sub string, rg stri
 }
 
 func (a *API) ListVaultsBySubscription(ctx context.Context, sub string) ([]driver.Vault, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListVaultsBySubscription(ctx, sub)
 	}
@@ -161,6 +198,9 @@ func (a *API) ListVaultsBySubscription(ctx context.Context, sub string) ([]drive
 }
 
 func (a *API) PurgeResourceGroup(ctx context.Context, sub string, rg string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PurgeResourceGroup(ctx, sub, rg)
 	}
@@ -171,6 +211,9 @@ func (a *API) PurgeResourceGroup(ctx context.Context, sub string, rg string) err
 }
 
 func (a *API) UpdateStorageConfig(ctx context.Context, sub string, rg string, vault string, props json.RawMessage) (driver.Config, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateStorageConfig(ctx, sub, rg, vault, props)
 	}
@@ -183,6 +226,9 @@ func (a *API) UpdateStorageConfig(ctx context.Context, sub string, rg string, va
 }
 
 func (a *API) UpdateVault(ctx context.Context, sub string, rg string, name string, in *driver.VaultInput) (driver.Vault, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateVault(ctx, sub, rg, name, in)
 	}
@@ -193,6 +239,9 @@ func (a *API) UpdateVault(ctx context.Context, sub string, rg string, name strin
 }
 
 func (a *API) UpdateVaultConfig(ctx context.Context, sub string, rg string, vault string, props json.RawMessage) (driver.Config, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateVaultConfig(ctx, sub, rg, vault, props)
 	}
