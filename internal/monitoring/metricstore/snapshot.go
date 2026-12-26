@@ -30,6 +30,16 @@ type pointSnapshot struct {
 	Stats  *statsSnapshot `json:"s,omitempty"`
 	Values []float64      `json:"values,omitempty"`
 	Counts []float64      `json:"counts,omitempty"`
+	Typed  *typedSnapshot `json:"typed,omitempty"`
+}
+
+// typedSnapshot is what a Cloud Monitoring point has besides its number.
+type typedSnapshot struct {
+	Start        time.Time      `json:"start"`
+	Bool         *bool          `json:"bool,omitempty"`
+	Int64        *int64         `json:"int64,omitempty"`
+	String       *string        `json:"string,omitempty"`
+	Distribution map[string]any `json:"distribution,omitempty"`
 }
 
 type statsSnapshot struct {
@@ -78,6 +88,12 @@ func pointOf(b *bucket) pointSnapshot {
 		p.Value = &d.Value
 	}
 
+	if g := d.GCP; g != nil {
+		p.Typed = &typedSnapshot{
+			Start: g.StartTime, Bool: g.BoolValue, Int64: g.Int64Value, String: g.StringValue, Distribution: g.Distribution,
+		}
+	}
+
 	return p
 }
 
@@ -90,6 +106,12 @@ func (p *pointSnapshot) datum() driver.MetricDatum {
 
 	if st := p.Stats; st != nil {
 		d.StatisticValues = &driver.StatisticSet{SampleCount: st.Count, Sum: st.Sum, Minimum: st.Min, Maximum: st.Max}
+	}
+
+	if g := p.Typed; g != nil {
+		d.GCP = &driver.GCPPointMeta{
+			StartTime: g.Start, BoolValue: g.Bool, Int64Value: g.Int64, StringValue: g.String, Distribution: g.Distribution,
+		}
 	}
 
 	return d
@@ -130,14 +152,14 @@ func (s *Store) Restore(raw json.RawMessage) error {
 func (s *Store) restoreSeries(saved *seriesSnapshot, now time.Time) {
 	k := KeyOf(saved.Namespace, saved.Name, saved.Dimensions)
 
-	ser := s.policy.emptySeries(saved.Dimensions)
+	ser := s.policy.emptySeries(saved.Namespace, saved.Dimensions)
 	ser.received = saved.Received
 	s.series[k] = ser
 
 	for j := range saved.Points {
 		d := saved.Points[j].datum()
 
-		i, at, ok := s.policy.place(d.Timestamp, now)
+		i, at, ok := place(ser.rules, d.Timestamp, now)
 		if !ok {
 			continue
 		}

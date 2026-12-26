@@ -22,11 +22,27 @@ type bucket struct {
 	values []weighted
 	// opaque means a statistic set hid its values, so the bucket has none.
 	opaque bool
+
+	// typed is the newest point of a bucket whose points have a Cloud
+	// Monitoring type. They are not aggregated: a string or a counter has no
+	// sum, and the point keeps its own time.
+	typed *driver.MetricDatum
+}
+
+// time is when the bucket starts, or the time of its typed point.
+func (b *bucket) time() time.Time {
+	if b.typed != nil {
+		return b.typed.Timestamp
+	}
+
+	return b.at
 }
 
 // fold adds one datum, with the three forms PutMetricData takes.
 func (b *bucket) fold(d *driver.MetricDatum, maxValues int) {
 	switch s := d.StatisticValues; {
+	case d.GCP != nil:
+		b.merge(&bucket{typed: typedPoint(d)}, maxValues)
 	case s != nil:
 		b.foldSet(s, maxValues)
 	case len(d.Values) > 0:
@@ -43,6 +59,12 @@ func (b *bucket) fold(d *driver.MetricDatum, maxValues int) {
 	}
 }
 
+// typedPoint copies what a bucket keeps of a typed datum. Its names and
+// dimensions are those of the series.
+func typedPoint(d *driver.MetricDatum) *driver.MetricDatum {
+	return &driver.MetricDatum{Timestamp: d.Timestamp, Unit: d.Unit, Value: d.Value, GCP: d.GCP}
+}
+
 // foldSet adds a statistic set. A set of equal values shows its value; any
 // other set makes the bucket opaque.
 func (b *bucket) foldSet(s *driver.StatisticSet, maxValues int) {
@@ -57,6 +79,10 @@ func (b *bucket) observe(v, count float64, maxValues int) {
 
 // merge adds the samples of o. An empty o changes nothing.
 func (b *bucket) merge(o *bucket, maxValues int) {
+	if o.typed != nil && (b.typed == nil || !o.typed.Timestamp.Before(b.typed.Timestamp)) {
+		b.typed = o.typed
+	}
+
 	if o.count <= 0 {
 		return
 	}
@@ -129,6 +155,10 @@ func (b *bucket) addValue(w weighted, maxValues int) {
 // datum is the bucket as one datum: a plain value for a single sample, else
 // the statistic set, with the values next to it when it does not show them.
 func (b *bucket) datum() driver.MetricDatum {
+	if b.typed != nil {
+		return *b.typed
+	}
+
 	d := driver.MetricDatum{Timestamp: b.at, Unit: b.unit}
 
 	if b.count == 1 && b.values == nil && !b.opaque && b.sum == b.min {
@@ -151,6 +181,10 @@ func (b *bucket) datum() driver.MetricDatum {
 
 // bucketOf is the inverse of datum.
 func bucketOf(d *driver.MetricDatum) bucket {
+	if d.GCP != nil {
+		return bucket{typed: typedPoint(d)}
+	}
+
 	b := bucket{count: 1, sum: d.Value, min: d.Value, max: d.Value}
 
 	if s := d.StatisticValues; s != nil {
