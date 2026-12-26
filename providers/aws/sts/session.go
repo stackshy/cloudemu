@@ -56,7 +56,7 @@ func (m *Mock) IssueSession(_ context.Context, lifetime time.Duration, owner dri
 
 	s := driver.Session{SecretAccessKey: secret, SessionToken: token, Expiration: now.Add(lifetime), Owner: owner}
 
-	if _, err := m.sessions.DeleteWhere(func(_ string, old driver.Session) (bool, error) {
+	if _, err = m.sessions.DeleteWhere(func(_ string, old driver.Session) (bool, error) {
 		return now.After(old.Expiration.Add(expiredRetention)), nil
 	}); err != nil {
 		return nil, err

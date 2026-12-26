@@ -91,7 +91,7 @@ const (
 
 // roundTripAdminToken is the admin token of the EnforceAuth rows. It is fixed
 // because the volume mode cannot read a generated one.
-const roundTripAdminToken = "servetest-admin-token" //nolint:gosec // a test instance's token
+const roundTripAdminToken = "servetest-admin-token"
 
 // Run runs every row through every mode: per mode, one subtest
 // <mode>/<Case.Name> per row. Without modes it runs the five non-Docker modes

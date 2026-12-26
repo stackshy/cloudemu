@@ -7,4 +7,9 @@ go build -o /tmp/cloudemu ./cmd/cloudemu || rc=1
 CLOUDEMU_REQUIRE_TOOLS=aws CLOUDEMU_BIN=/tmp/cloudemu go test -v -count=1 -run 'TestServeStateRoundTrip//aws/sts/session|TestCLIRestart/aws-assume-role|TestServeEnforceAuth//aws' ./cmd/cloudemu || rc=1
 go run ./internal/compatgen || rc=1
 git status --short docs/compat
+go test -count=1 -run TestRoundTrip ./internal/servetest || rc=1
+# without the wiring the library test has to fail
+sed -i '/p.CloudWatch.SetMetricSource/d;/^type ipamMetrics/i var _ = ipamMetrics{}' providers/aws/aws.go
+go build ./providers/aws || rc=1
+if go test -count=1 -run TestIPAMMetricsFromLibrary . ; then echo "NOT CAUGHT"; rc=1; else echo "caught as expected"; fi
 exit $rc

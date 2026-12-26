@@ -262,6 +262,7 @@ func (g *gateConfig) authorize(
 
 	ev := awsauthz.Evaluation{Principal: *p, CondCtx: awsauthz.ConditionContext(r, p, g.scope, g.clock.Now())}
 	awsauthz.MergeContext(ev.CondCtx, plan.cond, iamService(h))
+
 	strict := kind == iamdriver.SessionRole
 	shortcut := !strict && (isAdminPrincipal(*p) || !principalHasPolicies(r, *p, g.iam))
 
