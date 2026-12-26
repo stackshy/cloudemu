@@ -10,7 +10,7 @@
 //     cross-service-wiring-shaped Set<X> methods the underlying service mock
 //     exposes — a method named Set<Something> that takes exactly one
 //     interface-typed parameter (SetMonitoring(mondriver.Monitoring),
-//     SetLambdaInvoker(LambdaInvoker), SetNICAttacher(NICAttacher), ...).
+//     SetLambdaInvoker(LambdaInvoker), SetNetworkInterfaces(NetworkInterfaces), ...).
 //     This deliberately excludes plain resource-attribute setters such as
 //     SetAlarmState(ctx, ...) or SetBucketVersioning(ctx, ...): those take a
 //     context.Context and/or concrete scalar/struct arguments, not a single
