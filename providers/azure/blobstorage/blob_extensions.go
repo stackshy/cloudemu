@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -61,14 +62,21 @@ func (m *Mock) StageBlock(_ context.Context, container, blob, blockID string, da
 	dataCopy := make([]byte, len(data))
 	copy(dataCopy, data)
 
+	now := m.opts.Clock.Now()
+
 	// The block goes in while Update holds the staging record. A commit that
 	// deletes the record in between starts a new one, so no block is lost.
 	for !ctr.staging.Update(blob, func(stg *blockStaging) *blockStaging {
+		if stg.expired(now) {
+			stg.blocks = memstore.New[[]byte]()
+		}
+
 		stg.blocks.Set(blockID, dataCopy)
+		stg.stagedAt = now
 
 		return stg
 	}) {
-		ctr.staging.SetIfAbsent(blob, &blockStaging{blocks: memstore.New[[]byte]()})
+		ctr.staging.SetIfAbsent(blob, &blockStaging{blocks: memstore.New[[]byte](), stagedAt: now})
 	}
 
 	return nil
@@ -94,7 +102,7 @@ func (m *Mock) CommitBlockList(
 
 	existing, _ := ctr.objects.Get(blob)
 
-	data, blockInfos, committedData, err := assembleBlocks(ctr, blob, blocks, existing)
+	data, blockInfos, committedData, err := assembleBlocks(stagedBlocks(ctr, blob, m.opts.Clock.Now()), blob, blocks, existing)
 	if err != nil {
 		return nil, err
 	}
@@ -150,10 +158,8 @@ func (m *Mock) CommitBlockList(
 // id/size list for Get Block List, and the retained per-block bytes so a later
 // commit can re-reference these now-committed blocks.
 func assembleBlocks(
-	ctr *containerMeta, blob string, entries []driver.BlockListEntry, existing *blobObject,
+	staged map[string][]byte, blob string, entries []driver.BlockListEntry, existing *blobObject,
 ) (data []byte, blocks []driver.BlockInfo, committedData map[string][]byte, err error) {
-	staged := snapshotStagedBlocks(ctr, blob)
-
 	var committed map[string][]byte
 	if existing != nil {
 		committed = existing.committedBlockData
@@ -202,11 +208,12 @@ func resolveBlock(e driver.BlockListEntry, staged, committed map[string][]byte) 
 	}
 }
 
-// snapshotStagedBlocks returns a blob's staged blocks by id. The bytes of a
-// staged block never change, so block resolution reads them without a copy.
-func snapshotStagedBlocks(ctr *containerMeta, blob string) map[string][]byte {
+// stagedBlocks returns a blob's staged blocks by id, nil when it has none or
+// they expired. The bytes of a staged block never change, so block resolution
+// reads them without a copy.
+func stagedBlocks(ctr *containerMeta, blob string, now time.Time) map[string][]byte {
 	stg, ok := ctr.staging.Get(blob)
-	if !ok {
+	if !ok || stg.expired(now) {
 		return nil
 	}
 
@@ -547,9 +554,9 @@ func (m *Mock) GetBlockList(_ context.Context, container, blob string) (committe
 	}
 
 	obj, objOk := ctr.objects.Get(blob)
-	stg, stgOk := ctr.staging.Get(blob)
+	staged := stagedBlocks(ctr, blob, m.opts.Clock.Now())
 
-	if !objOk && !stgOk {
+	if !objOk && staged == nil {
 		return nil, nil, cerrors.Newf(cerrors.NotFound, "blob %q not found in container %q", blob, container)
 	}
 
@@ -557,14 +564,12 @@ func (m *Mock) GetBlockList(_ context.Context, container, blob string) (committe
 		committed = append(committed, obj.CommittedBlocks...)
 	}
 
-	if stgOk {
-		for id, data := range stg.blocks.All() {
-			uncommitted = append(uncommitted, driver.BlockInfo{Name: id, Size: int64(len(data))})
-		}
-
-		// Real Azure returns the uncommitted list in alphabetical order.
-		sort.Slice(uncommitted, func(i, j int) bool { return uncommitted[i].Name < uncommitted[j].Name })
+	for id, data := range staged {
+		uncommitted = append(uncommitted, driver.BlockInfo{Name: id, Size: int64(len(data))})
 	}
+
+	// Real Azure returns the uncommitted list in alphabetical order.
+	sort.Slice(uncommitted, func(i, j int) bool { return uncommitted[i].Name < uncommitted[j].Name })
 
 	return committed, uncommitted, nil
 }

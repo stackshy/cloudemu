@@ -11,6 +11,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 )
@@ -56,4 +57,22 @@ func (s Segment) Body(ref BodyRef) (b memstore.Body, omitted bool, err error) {
 	}
 
 	return b, false, err
+}
+
+// Pieces returns the pieces of an upload that Bodies.Pieces saved.
+func (s Segment) Pieces(refs map[string]*BodyRef) (*memstore.Store[[]byte], error) {
+	out := memstore.New[[]byte]()
+
+	for id, ref := range refs {
+		b, omitted, err := s.Body(*ref)
+		if err != nil {
+			return nil, fmt.Errorf("piece %s: %w", id, err)
+		}
+
+		if !omitted {
+			out.Set(id, b.Bytes())
+		}
+	}
+
+	return out, nil
 }
