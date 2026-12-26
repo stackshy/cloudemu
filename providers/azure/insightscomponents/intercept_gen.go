@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/insightscomponents/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateAPIKey(ctx context.Context, ref driver.ComponentRef, in *driver.APIKeyInput) (*driver.APIKey, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateAPIKey(ctx, ref, in)
 	}
@@ -36,6 +40,9 @@ func (a *API) CreateAPIKey(ctx context.Context, ref driver.ComponentRef, in *dri
 }
 
 func (a *API) CreateOrUpdateComponent(ctx context.Context, ref driver.ComponentRef, in *driver.ComponentInput) (*driver.Component, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateOrUpdateComponent(ctx, ref, in)
 	}
@@ -48,6 +55,9 @@ func (a *API) CreateOrUpdateComponent(ctx context.Context, ref driver.ComponentR
 }
 
 func (a *API) DeleteAPIKey(ctx context.Context, ref driver.ComponentRef, keyID string) (*driver.APIKey, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteAPIKey(ctx, ref, keyID)
 	}
@@ -58,6 +68,9 @@ func (a *API) DeleteAPIKey(ctx context.Context, ref driver.ComponentRef, keyID s
 }
 
 func (a *API) DeleteComponent(ctx context.Context, ref driver.ComponentRef) (bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteComponent(ctx, ref)
 	}
@@ -68,6 +81,9 @@ func (a *API) DeleteComponent(ctx context.Context, ref driver.ComponentRef) (boo
 }
 
 func (a *API) GetAPIKey(ctx context.Context, ref driver.ComponentRef, keyID string) (*driver.APIKey, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetAPIKey(ctx, ref, keyID)
 	}
@@ -78,6 +94,9 @@ func (a *API) GetAPIKey(ctx context.Context, ref driver.ComponentRef, keyID stri
 }
 
 func (a *API) GetBillingFeatures(ctx context.Context, ref driver.ComponentRef) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetBillingFeatures(ctx, ref)
 	}
@@ -88,6 +107,9 @@ func (a *API) GetBillingFeatures(ctx context.Context, ref driver.ComponentRef) (
 }
 
 func (a *API) GetComponent(ctx context.Context, ref driver.ComponentRef) (*driver.Component, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetComponent(ctx, ref)
 	}
@@ -98,6 +120,9 @@ func (a *API) GetComponent(ctx context.Context, ref driver.ComponentRef) (*drive
 }
 
 func (a *API) ListAPIKeys(ctx context.Context, ref driver.ComponentRef) ([]driver.APIKey, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListAPIKeys(ctx, ref)
 	}
@@ -108,6 +133,9 @@ func (a *API) ListAPIKeys(ctx context.Context, ref driver.ComponentRef) ([]drive
 }
 
 func (a *API) ListComponents(ctx context.Context, subscription string, resourceGroup string) ([]driver.Component, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListComponents(ctx, subscription, resourceGroup)
 	}
@@ -122,6 +150,9 @@ func (a *API) ListComponents(ctx context.Context, subscription string, resourceG
 }
 
 func (a *API) PurgeResourceGroup(ctx context.Context, subscription string, resourceGroup string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PurgeResourceGroup(ctx, subscription, resourceGroup)
 	}
@@ -134,6 +165,9 @@ func (a *API) PurgeResourceGroup(ctx context.Context, subscription string, resou
 }
 
 func (a *API) UpdateBillingFeatures(ctx context.Context, ref driver.ComponentRef, in *driver.BillingFeaturesInput) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateBillingFeatures(ctx, ref, in)
 	}
@@ -144,6 +178,9 @@ func (a *API) UpdateBillingFeatures(ctx context.Context, ref driver.ComponentRef
 }
 
 func (a *API) UpdateComponent(ctx context.Context, ref driver.ComponentRef, in *driver.ComponentInput) (*driver.Component, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateComponent(ctx, ref, in)
 	}

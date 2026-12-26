@@ -150,6 +150,9 @@ func (a *API) GetNotificationChannel(ctx context.Context, id string) (*driver.No
 }
 
 func (a *API) ListActivityLogEvents(ctx context.Context, q driver.ActivityLogQuery) ([]driver.ActivityLogEvent, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListActivityLogEvents(ctx, q)
 	}
@@ -162,6 +165,9 @@ func (a *API) ListActivityLogEvents(ctx context.Context, q driver.ActivityLogQue
 }
 
 func (a *API) ListMetricDefinitions(ctx context.Context, namespace string) ([]driver.MetricDefinition, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListMetricDefinitions(ctx, namespace)
 	}

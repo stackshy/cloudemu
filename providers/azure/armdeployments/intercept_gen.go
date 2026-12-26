@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/armdeployments/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateOrUpdateDeployment(ctx context.Context, d *driver.Deployment) (bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateOrUpdateDeployment(ctx, d)
 	}
@@ -36,6 +40,9 @@ func (a *API) CreateOrUpdateDeployment(ctx context.Context, d *driver.Deployment
 }
 
 func (a *API) DeleteDeployment(ctx context.Context, sub string, rg string, name string) (bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteDeployment(ctx, sub, rg, name)
 	}
@@ -46,6 +53,9 @@ func (a *API) DeleteDeployment(ctx context.Context, sub string, rg string, name 
 }
 
 func (a *API) GetDeployment(ctx context.Context, sub string, rg string, name string) (*driver.Deployment, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetDeployment(ctx, sub, rg, name)
 	}
@@ -56,6 +66,9 @@ func (a *API) GetDeployment(ctx context.Context, sub string, rg string, name str
 }
 
 func (a *API) ListDeployments(ctx context.Context, sub string, rg string) ([]driver.Deployment, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListDeployments(ctx, sub, rg)
 	}
@@ -66,6 +79,9 @@ func (a *API) ListDeployments(ctx context.Context, sub string, rg string) ([]dri
 }
 
 func (a *API) PurgeResourceGroup(ctx context.Context, sub string, rg string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PurgeResourceGroup(ctx, sub, rg)
 	}

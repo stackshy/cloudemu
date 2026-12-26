@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/predefinedtags/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateOrUpdateTagName(ctx context.Context, sub string, name string) (*driver.Name, bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateOrUpdateTagName(ctx, sub, name)
 	}
@@ -38,6 +42,9 @@ func (a *API) CreateOrUpdateTagName(ctx context.Context, sub string, name string
 }
 
 func (a *API) CreateOrUpdateTagValue(ctx context.Context, sub string, name string, value string) (*driver.Name, bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateOrUpdateTagValue(ctx, sub, name, value)
 	}
@@ -50,6 +57,9 @@ func (a *API) CreateOrUpdateTagValue(ctx context.Context, sub string, name strin
 }
 
 func (a *API) DeleteTagName(ctx context.Context, sub string, name string, inUse bool) (bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteTagName(ctx, sub, name, inUse)
 	}
@@ -60,6 +70,9 @@ func (a *API) DeleteTagName(ctx context.Context, sub string, name string, inUse 
 }
 
 func (a *API) DeleteTagValue(ctx context.Context, sub string, name string, value string, inUse bool) (bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteTagValue(ctx, sub, name, value, inUse)
 	}
@@ -70,6 +83,9 @@ func (a *API) DeleteTagValue(ctx context.Context, sub string, name string, value
 }
 
 func (a *API) ListTagNames(ctx context.Context, sub string) ([]driver.Name, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTagNames(ctx, sub)
 	}

@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/kms/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) AsymmetricDecrypt(ctx context.Context, ref *driver.GCPKeyRef, ct []byte) (driver.GCPCryptoResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AsymmetricDecrypt(ctx, ref, ct)
 	}
@@ -38,6 +42,9 @@ func (a *API) AsymmetricDecrypt(ctx context.Context, ref *driver.GCPKeyRef, ct [
 }
 
 func (a *API) AsymmetricSign(ctx context.Context, ref *driver.GCPKeyRef, digest *driver.GCPDigest, data []byte) (driver.GCPCryptoResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AsymmetricSign(ctx, ref, digest, data)
 	}
@@ -50,6 +57,9 @@ func (a *API) AsymmetricSign(ctx context.Context, ref *driver.GCPKeyRef, digest 
 }
 
 func (a *API) CreateCryptoKey(ctx context.Context, ref *driver.GCPKeyRef, cfg *driver.GCPKeyConfig) (driver.GCPCryptoKey, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateCryptoKey(ctx, ref, cfg)
 	}
@@ -60,6 +70,9 @@ func (a *API) CreateCryptoKey(ctx context.Context, ref *driver.GCPKeyRef, cfg *d
 }
 
 func (a *API) CreateCryptoKeyVersion(ctx context.Context, ref *driver.GCPKeyRef, state string) (driver.GCPKeyVersion, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateCryptoKeyVersion(ctx, ref, state)
 	}
@@ -72,6 +85,9 @@ func (a *API) CreateCryptoKeyVersion(ctx context.Context, ref *driver.GCPKeyRef,
 }
 
 func (a *API) CreateKeyRing(ctx context.Context, ref *driver.GCPKeyRef) (driver.GCPKeyRing, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateKeyRing(ctx, ref)
 	}
@@ -82,6 +98,9 @@ func (a *API) CreateKeyRing(ctx context.Context, ref *driver.GCPKeyRef) (driver.
 }
 
 func (a *API) Decrypt(ctx context.Context, ref *driver.GCPKeyRef, ct []byte, aad []byte) (driver.GCPCryptoResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Decrypt(ctx, ref, ct, aad)
 	}
@@ -92,6 +111,9 @@ func (a *API) Decrypt(ctx context.Context, ref *driver.GCPKeyRef, ct []byte, aad
 }
 
 func (a *API) DestroyCryptoKeyVersion(ctx context.Context, ref *driver.GCPKeyRef) (driver.GCPKeyVersion, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DestroyCryptoKeyVersion(ctx, ref)
 	}
@@ -104,6 +126,9 @@ func (a *API) DestroyCryptoKeyVersion(ctx context.Context, ref *driver.GCPKeyRef
 }
 
 func (a *API) Encrypt(ctx context.Context, ref *driver.GCPKeyRef, plaintext []byte, aad []byte) (driver.GCPCryptoResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Encrypt(ctx, ref, plaintext, aad)
 	}
@@ -116,6 +141,9 @@ func (a *API) Encrypt(ctx context.Context, ref *driver.GCPKeyRef, plaintext []by
 }
 
 func (a *API) GenerateRandomBytes(ctx context.Context, n int) ([]byte, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GenerateRandomBytes(ctx, n)
 	}
@@ -126,6 +154,9 @@ func (a *API) GenerateRandomBytes(ctx context.Context, n int) ([]byte, error) {
 }
 
 func (a *API) GetCryptoKey(ctx context.Context, ref *driver.GCPKeyRef) (driver.GCPCryptoKey, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetCryptoKey(ctx, ref)
 	}
@@ -136,6 +167,9 @@ func (a *API) GetCryptoKey(ctx context.Context, ref *driver.GCPKeyRef) (driver.G
 }
 
 func (a *API) GetCryptoKeyVersion(ctx context.Context, ref *driver.GCPKeyRef) (driver.GCPKeyVersion, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetCryptoKeyVersion(ctx, ref)
 	}
@@ -146,6 +180,9 @@ func (a *API) GetCryptoKeyVersion(ctx context.Context, ref *driver.GCPKeyRef) (d
 }
 
 func (a *API) GetKeyRing(ctx context.Context, ref *driver.GCPKeyRef) (driver.GCPKeyRing, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetKeyRing(ctx, ref)
 	}
@@ -156,6 +193,9 @@ func (a *API) GetKeyRing(ctx context.Context, ref *driver.GCPKeyRef) (driver.GCP
 }
 
 func (a *API) GetPublicKey(ctx context.Context, ref *driver.GCPKeyRef) (driver.GCPPublicKey, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetPublicKey(ctx, ref)
 	}
@@ -166,6 +206,9 @@ func (a *API) GetPublicKey(ctx context.Context, ref *driver.GCPKeyRef) (driver.G
 }
 
 func (a *API) ListCryptoKeyVersions(ctx context.Context, ref *driver.GCPKeyRef) ([]driver.GCPKeyVersion, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListCryptoKeyVersions(ctx, ref)
 	}
@@ -178,6 +221,9 @@ func (a *API) ListCryptoKeyVersions(ctx context.Context, ref *driver.GCPKeyRef) 
 }
 
 func (a *API) ListCryptoKeys(ctx context.Context, ref *driver.GCPKeyRef) ([]driver.GCPCryptoKey, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListCryptoKeys(ctx, ref)
 	}
@@ -188,6 +234,9 @@ func (a *API) ListCryptoKeys(ctx context.Context, ref *driver.GCPKeyRef) ([]driv
 }
 
 func (a *API) ListKeyRings(ctx context.Context, ref *driver.GCPKeyRef) ([]driver.GCPKeyRing, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListKeyRings(ctx, ref)
 	}
@@ -198,6 +247,9 @@ func (a *API) ListKeyRings(ctx context.Context, ref *driver.GCPKeyRef) ([]driver
 }
 
 func (a *API) MacSign(ctx context.Context, ref *driver.GCPKeyRef, data []byte) (driver.GCPCryptoResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.MacSign(ctx, ref, data)
 	}
@@ -208,6 +260,9 @@ func (a *API) MacSign(ctx context.Context, ref *driver.GCPKeyRef, data []byte) (
 }
 
 func (a *API) MacVerify(ctx context.Context, ref *driver.GCPKeyRef, data []byte, mac []byte) (driver.GCPCryptoResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.MacVerify(ctx, ref, data, mac)
 	}
@@ -220,6 +275,9 @@ func (a *API) MacVerify(ctx context.Context, ref *driver.GCPKeyRef, data []byte,
 }
 
 func (a *API) RestoreCryptoKeyVersion(ctx context.Context, ref *driver.GCPKeyRef) (driver.GCPKeyVersion, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RestoreCryptoKeyVersion(ctx, ref)
 	}
@@ -232,6 +290,9 @@ func (a *API) RestoreCryptoKeyVersion(ctx context.Context, ref *driver.GCPKeyRef
 }
 
 func (a *API) UpdateCryptoKey(ctx context.Context, ref *driver.GCPKeyRef, p *driver.GCPKeyPatch) (driver.GCPCryptoKey, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateCryptoKey(ctx, ref, p)
 	}
@@ -242,6 +303,9 @@ func (a *API) UpdateCryptoKey(ctx context.Context, ref *driver.GCPKeyRef, p *dri
 }
 
 func (a *API) UpdateCryptoKeyPrimaryVersion(ctx context.Context, ref *driver.GCPKeyRef, versionID string) (driver.GCPCryptoKey, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateCryptoKeyPrimaryVersion(ctx, ref, versionID)
 	}
@@ -254,6 +318,9 @@ func (a *API) UpdateCryptoKeyPrimaryVersion(ctx context.Context, ref *driver.GCP
 }
 
 func (a *API) UpdateCryptoKeyVersion(ctx context.Context, ref *driver.GCPKeyRef, state string) (driver.GCPKeyVersion, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateCryptoKeyVersion(ctx, ref, state)
 	}

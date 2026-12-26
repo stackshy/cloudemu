@@ -1535,6 +1535,9 @@ func (a *API) StageBlock(ctx context.Context, container string, blob string, blo
 }
 
 func (a *API) StoredBytes(ctx context.Context, bucket string) (map[string]int64, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StoredBytes(ctx, bucket)
 	}
