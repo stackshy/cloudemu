@@ -154,6 +154,7 @@ providers/azure/containerinstances.groupData.handle	transient	-	container handle
 providers/azure/devcenter.Mock.tenantID	static	-	set from options at construction
 providers/azure/digitaltwins.Mock.tenantID	static	-	set from options at construction
 providers/azure/eventgrid.Mock.deliveries	transient	-	deliveries in flight in this process
+providers/azure/eventgrid.Mock.resourceEvents	transient	-	publishes in flight in this process
 providers/azure/eventgrid.ruleData.dest	derived	-	restoreBus parses the saved rule description
 providers/azure/eventgrid.ruleData.filter	derived	-	restoreBus parses the saved rule description
 providers/azure/healthcareapis.Mock.tenantID	static	-	set from options at construction

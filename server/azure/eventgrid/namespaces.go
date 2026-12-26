@@ -7,6 +7,7 @@ import (
 
 	egprov "github.com/stackshy/cloudemu/v2/providers/azure/eventgrid"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 )
 
 const (
@@ -180,7 +181,7 @@ func (h *Handler) patchNamespace(w http.ResponseWriter, r *http.Request, np *nsP
 		cur.Identity = body.Identity
 	}
 
-	cur.Properties = mergeRawProperties(cur.Properties, body.Properties)
+	cur.Properties = ebdriver.MergeEventGridProperties(cur.Properties, body.Properties)
 
 	ns, _ := h.namespaces.PutNamespace(cur)
 	azurearm.WriteJSON(w, http.StatusOK, namespaceToJSON(ns))
@@ -208,12 +209,12 @@ func (h *Handler) serveNamespaceKeys(w http.ResponseWriter, r *http.Request, np 
 	case actionListKeys:
 		k1, k2, err = h.namespaces.NamespaceKeys(np.sub, np.rg, np.name)
 	case actionRegenerateKey:
-		var body topicRegenerateKeyRequest
+		var body regenerateKeyRequest
 		if !azurearm.DecodeJSON(w, r, &body) {
 			return
 		}
 
-		if _, gerr := h.namespaces.GetNamespace(np.sub, np.rg, np.name); gerr == nil && body.KeyName != keyName1 && body.KeyName != keyName2 {
+		if _, gerr := h.namespaces.GetNamespace(np.sub, np.rg, np.name); gerr == nil && body.KeyName != ebdriver.EventGridKey1 && body.KeyName != ebdriver.EventGridKey2 {
 			azurearm.WriteError(w, http.StatusBadRequest, "InvalidParameter", "keyName must be key1 or key2")
 			return
 		}

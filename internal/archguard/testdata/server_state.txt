@@ -129,11 +129,6 @@ server/azure/databricks/wsfs.Handler.objects	debt	A5	WS2-32
 server/azure/deployments.Handler.mu	lock	G1	WS2-65
 server/azure/deployments.Handler.whatIf	debt	C1	WS2-15
 server/azure/deployments.Handler.whatIfKeys	debt	C1	WS2-15
-server/azure/eventgrid.Handler.domains	debt	A1	WS2-45
-server/azure/eventgrid.Handler.mu	debt	A1	WS2-45
-server/azure/eventgrid.Handler.scopedSubs	debt	A1	WS2-45
-server/azure/eventgrid.Handler.systemTopics	debt	A1	WS2-45
-server/azure/eventgrid.Handler.topicKeyGens	debt	A1	WS2-45
 server/azure/kusto.Handler.clusters	debt	A2	WS2-19
 server/azure/kusto.Handler.mu	debt	A2	WS2-19
 server/azure/kusto.dataStore.mu	debt	A2	WS2-19

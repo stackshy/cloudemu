@@ -2,22 +2,13 @@ package eventgrid
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/base64"
 	"encoding/json"
 	"net/http"
-	"strconv"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 )
-
-// topicRegenerateKeyRequest is the Topics.RegenerateKey request body
-// (armeventgrid.TopicRegenerateKeyRequest).
-type topicRegenerateKeyRequest struct {
-	KeyName string `json:"keyName"`
-}
 
 // eventSubscriptionJSON is the ARM EventSubscription resource shape. The
 // properties are stored and echoed verbatim so the caller's destination/filter
@@ -31,84 +22,6 @@ type eventSubscriptionJSON struct {
 
 type eventSubscriptionListResult struct {
 	Value []eventSubscriptionJSON `json:"value"`
-}
-
-// topicKey derives a deterministic topic shared access key. gen bumps on each
-// regeneration so a rotated key differs from its predecessor.
-func topicKey(topicName, which string, gen int) string {
-	sum := sha256.Sum256([]byte("eventgrid" + "\x00" + topicName + "\x00" + which + "\x00" + strconv.Itoa(gen)))
-	return base64.StdEncoding.EncodeToString(sum[:])
-}
-
-// topicKeysFor returns the current key1/key2 for a topic at their present
-// generations. The caller must hold at least a read lock.
-func (h *Handler) topicKeysFor(rp *azurearm.ResourcePath) topicSharedAccessKeys {
-	gens := h.topicKeyGens[storeKey(rp.Subscription, rp.ResourceGroup, rp.ResourceName)]
-
-	g1, g2 := 0, 0
-	if gens != nil {
-		g1, g2 = gens.key1Gen, gens.key2Gen
-	}
-
-	return topicSharedAccessKeys{
-		Key1: topicKey(rp.ResourceName, keyName1, g1),
-		Key2: topicKey(rp.ResourceName, keyName2, g2),
-	}
-}
-
-// listTopicKeys serves Topics.ListSharedAccessKeys.
-func (h *Handler) listTopicKeys(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
-	if _, err := h.bus.GetEventBus(r.Context(), rp.ResourceName); err != nil {
-		azurearm.WriteCErr(w, err)
-		return
-	}
-
-	h.mu.RLock()
-	keys := h.topicKeysFor(rp)
-	h.mu.RUnlock()
-
-	azurearm.WriteJSON(w, http.StatusOK, keys)
-}
-
-// regenerateTopicKey serves Topics.RegenerateKey: it bumps the requested key's
-// generation (leaving the other untouched) and returns the refreshed keys.
-func (h *Handler) regenerateTopicKey(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
-	if _, err := h.bus.GetEventBus(r.Context(), rp.ResourceName); err != nil {
-		azurearm.WriteCErr(w, err)
-		return
-	}
-
-	var body topicRegenerateKeyRequest
-	if !azurearm.DecodeJSON(w, r, &body) {
-		return
-	}
-
-	h.mu.Lock()
-
-	key := storeKey(rp.Subscription, rp.ResourceGroup, rp.ResourceName)
-
-	gens := h.topicKeyGens[key]
-	if gens == nil {
-		gens = &topicKeyGens{}
-		h.topicKeyGens[key] = gens
-	}
-
-	switch body.KeyName {
-	case keyName1:
-		gens.key1Gen++
-	case keyName2:
-		gens.key2Gen++
-	default:
-		h.mu.Unlock()
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidParameter", "keyName must be key1 or key2")
-
-		return
-	}
-
-	keys := h.topicKeysFor(rp)
-	h.mu.Unlock()
-
-	azurearm.WriteJSON(w, http.StatusOK, keys)
 }
 
 // enrichSubscriptionProperties parses stored properties, stamps the read-only
@@ -253,40 +166,6 @@ func (h *Handler) createOrUpdateEventSubscription(w http.ResponseWriter, r *http
 	azurearm.WriteJSON(w, http.StatusCreated, toEventSubscriptionJSON(r, rp, rule))
 }
 
-// mergeRawProperties overlays the top-level keys of patch onto existing,
-// returning the merged properties JSON. Keys absent from patch are preserved
-// (partial-merge PATCH semantics, no nil-mask data loss); keys present in patch
-// replace their prior value. An empty patch leaves existing untouched. This
-// covers the EventSubscriptionUpdateParameters fields (destination, filter,
-// labels, deadLetterDestination, retryPolicy, eventDeliverySchema) without
-// enumerating them, and preserves any unknown fields the caller round-trips.
-func mergeRawProperties(existing, patch json.RawMessage) json.RawMessage {
-	if len(patch) == 0 {
-		return existing
-	}
-
-	base := map[string]json.RawMessage{}
-	if len(existing) > 0 {
-		_ = json.Unmarshal(existing, &base)
-	}
-
-	over := map[string]json.RawMessage{}
-	if err := json.Unmarshal(patch, &over); err != nil {
-		return existing
-	}
-
-	for k, v := range over {
-		base[k] = v
-	}
-
-	out, err := json.Marshal(base)
-	if err != nil {
-		return existing
-	}
-
-	return out
-}
-
 // updateEventSubscription maps TopicEventSubscriptions.Update (PATCH) onto the
 // rule model: it merges the supplied fields onto the stored properties,
 // preserving fields the caller omitted, and re-stores the subscription (200).
@@ -307,7 +186,7 @@ func (h *Handler) updateEventSubscription(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	merged := mergeRawProperties(json.RawMessage(existing.Description), patch)
+	merged := ebdriver.MergeEventGridProperties(json.RawMessage(existing.Description), patch)
 
 	cfg := &ebdriver.RuleConfig{
 		Name:        rp.SubResourceName,
@@ -366,21 +245,4 @@ func (h *Handler) listEventSubscriptions(w http.ResponseWriter, r *http.Request,
 	}
 
 	azurearm.WriteJSON(w, http.StatusOK, eventSubscriptionListResult{Value: out})
-}
-
-// topicPublishKeys returns the current shared access keys of the topic info
-// describes, for the data-plane publish endpoint.
-func (h *Handler) topicPublishKeys(info *ebdriver.EventBusInfo) []string {
-	rp, ok := azurearm.ParsePath(info.ARN)
-	if !ok {
-		rp = azurearm.ResourcePath{ResourceName: info.Name}
-	}
-
-	rp.ResourceName = info.Name
-
-	h.mu.RLock()
-	keys := h.topicKeysFor(&rp)
-	h.mu.RUnlock()
-
-	return []string{keys.Key1, keys.Key2}
 }

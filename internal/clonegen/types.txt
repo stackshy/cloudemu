@@ -140,7 +140,9 @@ github.com/stackshy/cloudemu/v2/providers/azure/blobstorage.*containerMeta
 github.com/stackshy/cloudemu/v2/providers/azure/containerapps.ContainerApp
 github.com/stackshy/cloudemu/v2/providers/azure/containerinstances.*groupData
 github.com/stackshy/cloudemu/v2/providers/azure/eventgrid.*busData
+github.com/stackshy/cloudemu/v2/providers/azure/eventgrid.*domainData
 github.com/stackshy/cloudemu/v2/providers/azure/eventgrid.*ruleData
+github.com/stackshy/cloudemu/v2/providers/azure/eventgrid.*systemTopicData
 github.com/stackshy/cloudemu/v2/providers/azure/eventhub.*namespaceData
 github.com/stackshy/cloudemu/v2/providers/azure/functions.*SiteFunction
 github.com/stackshy/cloudemu/v2/providers/azure/functions.*SiteMeta
@@ -278,6 +280,9 @@ github.com/stackshy/cloudemu/v2/services/efs/driver.*AccessPoint
 github.com/stackshy/cloudemu/v2/services/efs/driver.*MountTarget
 github.com/stackshy/cloudemu/v2/services/eventbus/driver.APIDestination
 github.com/stackshy/cloudemu/v2/services/eventbus/driver.Endpoint
+github.com/stackshy/cloudemu/v2/services/eventbus/driver.EventGridDomain
+github.com/stackshy/cloudemu/v2/services/eventbus/driver.EventGridScopedSubscription
+github.com/stackshy/cloudemu/v2/services/eventbus/driver.EventGridSystemTopic
 github.com/stackshy/cloudemu/v2/services/eventbus/driver.Replay
 github.com/stackshy/cloudemu/v2/services/eventbus/driver.Target
 github.com/stackshy/cloudemu/v2/services/eventhub/driver.AuthorizationRule
