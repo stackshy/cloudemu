@@ -308,23 +308,24 @@ Content-Type: application/json
 }
 
 ## writeAdminKeys PermissionDenied
-status: 500
+status: 403
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "AuthorizationFailed",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## writeAdminKeys Throttled
-status: 500
+status: 429
 Content-Type: application/json
+Retry-After: 1
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "TooManyRequests",
     "message": "golden \"msg\" & <tag>"
   }
 }
@@ -341,12 +342,12 @@ Content-Type: application/json
 }
 
 ## writeAdminKeys Unimplemented
-status: 500
+status: 501
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "NotImplemented",
     "message": "golden \"msg\" & <tag>"
   }
 }
@@ -363,34 +364,34 @@ Content-Type: application/json
 }
 
 ## writeAdminKeys Unavailable
-status: 500
+status: 503
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "ServiceUnavailable",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## writeAdminKeys Unauthenticated
-status: 500
+status: 401
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "InvalidAuthenticationToken",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## writeAdminKeys Aborted
-status: 500
+status: 412
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "PreconditionFailed",
     "message": "golden \"msg\" & <tag>"
   }
 }
@@ -440,23 +441,24 @@ Content-Type: application/json
 }
 
 ## writeQueryKeys PermissionDenied
-status: 500
+status: 403
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "AuthorizationFailed",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## writeQueryKeys Throttled
-status: 500
+status: 429
 Content-Type: application/json
+Retry-After: 1
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "TooManyRequests",
     "message": "golden \"msg\" & <tag>"
   }
 }
@@ -473,12 +475,12 @@ Content-Type: application/json
 }
 
 ## writeQueryKeys Unimplemented
-status: 500
+status: 501
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "NotImplemented",
     "message": "golden \"msg\" & <tag>"
   }
 }
@@ -495,34 +497,34 @@ Content-Type: application/json
 }
 
 ## writeQueryKeys Unavailable
-status: 500
+status: 503
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "ServiceUnavailable",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## writeQueryKeys Unauthenticated
-status: 500
+status: 401
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "InvalidAuthenticationToken",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## writeQueryKeys Aborted
-status: 500
+status: 412
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "PreconditionFailed",
     "message": "golden \"msg\" & <tag>"
   }
 }

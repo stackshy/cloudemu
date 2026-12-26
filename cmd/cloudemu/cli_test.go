@@ -32,10 +32,7 @@ func TestCLI(t *testing.T) {
 		{Name: "CL1", Leg: servetest.LegAWS, Run: cliAWS},
 		{Name: "CL2", Leg: servetest.LegOther, Opts: []servetest.Option{servetest.WithProviders(servetest.AWS, servetest.K8s)}, Run: cliKubectl},
 		{Name: "CL4", Leg: servetest.LegAzure, Run: cliAz},
-		{
-			Name: "CL4/vnet-show-unavailable", Leg: servetest.LegAzure, Run: cliAzVNetUnavailable,
-			Gap: &servetest.Gap{Issues: []string{"F1"}, Symptom: `"code": ?"InternalError"`},
-		},
+		{Name: "CL4/vnet-show-unavailable", Leg: servetest.LegAzure, Run: cliAzVNetUnavailable},
 		{Name: "CL5", Leg: servetest.LegGCP, Run: cliGcloud},
 	})
 }

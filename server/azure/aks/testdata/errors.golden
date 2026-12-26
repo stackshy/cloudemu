@@ -38,23 +38,24 @@ Content-Type: application/json
 }
 
 ## writeIdempotentDelete PermissionDenied
-status: 500
+status: 403
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "AuthorizationFailed",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## writeIdempotentDelete Throttled
-status: 500
+status: 429
 Content-Type: application/json
+Retry-After: 1
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "TooManyRequests",
     "message": "golden \"msg\" & <tag>"
   }
 }
@@ -71,12 +72,12 @@ Content-Type: application/json
 }
 
 ## writeIdempotentDelete Unimplemented
-status: 500
+status: 501
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "NotImplemented",
     "message": "golden \"msg\" & <tag>"
   }
 }
@@ -93,34 +94,34 @@ Content-Type: application/json
 }
 
 ## writeIdempotentDelete Unavailable
-status: 500
+status: 503
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "ServiceUnavailable",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## writeIdempotentDelete Unauthenticated
-status: 500
+status: 401
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "InvalidAuthenticationToken",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## writeIdempotentDelete Aborted
-status: 500
+status: 412
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "PreconditionFailed",
     "message": "golden \"msg\" & <tag>"
   }
 }

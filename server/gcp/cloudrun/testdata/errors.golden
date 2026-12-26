@@ -132,26 +132,13 @@ Content-Type: application/json
 }
 
 ## writeErr Aborted
-status: 500
-Content-Type: application/json
-
-{
-  "error": {
-    "code": 500,
-    "message": "golden \"msg\" & <tag>",
-    "status": "INTERNAL"
-  }
-}
-
-[reasons]
-## writeErr driver.ErrAborted
 status: 409
 Content-Type: application/json
 
 {
   "error": {
     "code": 409,
-    "message": "aborted",
+    "message": "golden \"msg\" & <tag>",
     "status": "ABORTED"
   }
 }

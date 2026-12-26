@@ -49,7 +49,6 @@ package cloudrun
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 	"slices"
@@ -789,7 +788,7 @@ func writeErr(w http.ResponseWriter, err error) {
 	msg := cerrors.Message(err)
 
 	switch {
-	case errors.Is(err, driver.ErrAborted):
+	case cerrors.GetCode(err) == cerrors.Aborted:
 		writeError(w, http.StatusConflict, "ABORTED", msg)
 	case cerrors.IsNotFound(err):
 		writeError(w, http.StatusNotFound, "NOT_FOUND", msg)

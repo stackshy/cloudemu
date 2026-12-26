@@ -55,12 +55,13 @@ Content-Type: application/json
 }
 
 ## writeCErr Throttled
-status: 500
+status: 429
 Content-Type: application/json
+Retry-After: 1
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "TooManyRequests",
     "message": "golden \"msg\" & <tag>"
   }
 }
@@ -77,12 +78,12 @@ Content-Type: application/json
 }
 
 ## writeCErr Unimplemented
-status: 500
+status: 501
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "NotImplemented",
     "message": "golden \"msg\" & <tag>"
   }
 }
@@ -99,34 +100,34 @@ Content-Type: application/json
 }
 
 ## writeCErr Unavailable
-status: 500
+status: 503
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "ServiceUnavailable",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## writeCErr Unauthenticated
-status: 500
+status: 401
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "InvalidAuthenticationToken",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## writeCErr Aborted
-status: 500
+status: 412
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "PreconditionFailed",
     "message": "golden \"msg\" & <tag>"
   }
 }
@@ -187,12 +188,13 @@ Content-Type: application/json
 }
 
 ## writeRoleAssignmentPutErr Throttled
-status: 500
+status: 429
 Content-Type: application/json
+Retry-After: 1
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "TooManyRequests",
     "message": "golden \"msg\" & <tag>"
   }
 }
@@ -209,12 +211,12 @@ Content-Type: application/json
 }
 
 ## writeRoleAssignmentPutErr Unimplemented
-status: 500
+status: 501
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "NotImplemented",
     "message": "golden \"msg\" & <tag>"
   }
 }
@@ -231,34 +233,34 @@ Content-Type: application/json
 }
 
 ## writeRoleAssignmentPutErr Unavailable
-status: 500
+status: 503
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "ServiceUnavailable",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## writeRoleAssignmentPutErr Unauthenticated
-status: 500
+status: 401
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "InvalidAuthenticationToken",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## writeRoleAssignmentPutErr Aborted
-status: 500
+status: 412
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "PreconditionFailed",
     "message": "golden \"msg\" & <tag>"
   }
 }

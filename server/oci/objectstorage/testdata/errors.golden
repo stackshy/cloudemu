@@ -100,22 +100,22 @@ Opc-Request-Id: {reqid}
 }
 
 ## writeDriverError Unauthenticated
-status: 500
+status: 401
 Content-Type: application/json
 Opc-Request-Id: {reqid}
 
 {
-  "code": "InternalServerError",
+  "code": "NotAuthenticated",
   "message": "golden \"msg\" & <tag>"
 }
 
 ## writeDriverError Aborted
-status: 500
+status: 412
 Content-Type: application/json
 Opc-Request-Id: {reqid}
 
 {
-  "code": "InternalServerError",
+  "code": "NoEtagMatch",
   "message": "golden \"msg\" & <tag>"
 }
 

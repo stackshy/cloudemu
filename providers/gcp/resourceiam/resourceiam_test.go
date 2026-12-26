@@ -2,7 +2,6 @@ package resourceiam
 
 import (
 	"context"
-	"errors"
 	"testing"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -50,8 +49,8 @@ func TestSetEtagContract(t *testing.T) {
 		t.Fatalf("set did not mint a new etag: %q", second.Etag)
 	}
 
-	if _, err := m.Set(res, Policy{Bindings: viewer("user:c"), Etag: first.Etag}, ""); !errors.Is(err, ErrAborted) {
-		t.Fatalf("stale etag: err = %v, want ErrAborted", err)
+	if _, err := m.Set(res, Policy{Bindings: viewer("user:c"), Etag: first.Etag}, ""); cerrors.GetCode(err) != cerrors.Aborted {
+		t.Fatalf("stale etag: err = %v, want Aborted", err)
 	}
 
 	if got := m.Get(res); got.Bindings[0].Members[0] != "user:b" {
@@ -185,7 +184,7 @@ func TestSnapshotRestore(t *testing.T) {
 		t.Fatalf("restored %+v, want %+v", got, set)
 	}
 
-	if _, err := restored.Set(res, Policy{Etag: InitialEtag()}, ""); !errors.Is(err, ErrAborted) {
+	if _, err := restored.Set(res, Policy{Etag: InitialEtag()}, ""); cerrors.GetCode(err) != cerrors.Aborted {
 		t.Fatalf("restored store accepted a stale etag: %v", err)
 	}
 }

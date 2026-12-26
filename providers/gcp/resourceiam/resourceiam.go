@@ -6,14 +6,13 @@
 // The store follows the real IAM contract
 // (https://cloud.google.com/iam/docs/policies#etag): an unset policy reads as
 // version 1 with a stable initial etag, every write mints a new etag, a write
-// carrying a stale etag is rejected with ErrAborted, an empty etag is a blind
+// carrying a stale etag is rejected with cerrors.Aborted, an empty etag is a blind
 // overwrite, and a conditional binding needs policy version 3.
 package resourceiam
 
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -26,10 +25,12 @@ import (
 // conditionalVersion is the lowest policy version that may carry conditions.
 const conditionalVersion = 3
 
-// ErrAborted reports a setIamPolicy whose etag no longer matches the stored
-// policy. Real GCP answers it with 409 ABORTED.
-var ErrAborted = errors.New("there were concurrent policy changes; " +
-	"please retry the whole read-modify-write with the new etag")
+// StaleEtag is the error of a setIamPolicy whose etag no longer matches the
+// stored policy. Real GCP answers it with 409 ABORTED.
+func StaleEtag() error {
+	return cerrors.New(cerrors.Aborted, "there were concurrent policy changes; "+
+		"please retry the whole read-modify-write with the new etag")
+}
 
 // Expr is a google.type.Expr binding condition.
 type Expr struct {
@@ -113,7 +114,7 @@ func (m *Mock) Set(name string, p Policy, updateMask string) (Policy, error) {
 	}
 
 	if p.Etag != "" && p.Etag != curEtag {
-		return Policy{}, ErrAborted
+		return Policy{}, StaleEtag()
 	}
 
 	fields := maskFields(updateMask)
