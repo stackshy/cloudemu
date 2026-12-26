@@ -22,6 +22,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 	sqstypes "github.com/aws/aws-sdk-go-v2/service/sqs/types"
 	"github.com/aws/smithy-go"
+	"google.golang.org/api/googleapi"
 	monitoring "google.golang.org/api/monitoring/v3"
 	pubsub "google.golang.org/api/pubsub/v1"
 
@@ -44,6 +45,7 @@ func TestServeMetrics(t *testing.T) {
 			// No condition of a policy made through the API is evaluated against its metric.
 			Gap: &servetest.Gap{Issues: []string{"J1"}, Symptom: "got no incident"},
 		},
+		{Name: "serve/gcp-createtimeseries-rate", Leg: servetest.LegGCP, Run: gcpTimeSeriesRate},
 	})
 }
 
@@ -306,14 +308,7 @@ func gcpAlertPolicyFires(t *testing.T, inst *servetest.Instance) error {
 		return fmt.Errorf("alert policy: %w", err)
 	}
 
-	value := 99.0
-	if _, err := mon.Projects.TimeSeries.Create(project, &monitoring.CreateTimeSeriesRequest{TimeSeries: []*monitoring.TimeSeries{{
-		Metric: &monitoring.Metric{Type: metricType}, Resource: &monitoring.MonitoredResource{Type: "global"},
-		Points: []*monitoring.Point{{
-			Interval: &monitoring.TimeInterval{EndTime: time.Now().UTC().Format(time.RFC3339)},
-			Value:    &monitoring.TypedValue{DoubleValue: &value},
-		}},
-	}}}).Do(); err != nil {
+	if err := gcpWritePoint(mon, metricType, 99, time.Now()); err != nil {
 		return fmt.Errorf("timeSeries.create: %w", err)
 	}
 
@@ -344,4 +339,50 @@ func gcpAlertPolicyFires(t *testing.T, inst *servetest.Instance) error {
 	}
 
 	return fmt.Errorf("%w: the notification channel got no incident within %v", errUnexpected, alertWait)
+}
+
+// gcpWritePoint writes one point of a custom metric on the global resource.
+func gcpWritePoint(mon *monitoring.Service, metricType string, value float64, at time.Time) error {
+	_, err := mon.Projects.TimeSeries.Create("projects/"+defaultProject, &monitoring.CreateTimeSeriesRequest{TimeSeries: []*monitoring.TimeSeries{{
+		Metric: &monitoring.Metric{Type: metricType}, Resource: &monitoring.MonitoredResource{Type: "global"},
+		Points: []*monitoring.Point{{
+			Interval: &monitoring.TimeInterval{EndTime: at.UTC().Format(time.RFC3339)},
+			Value:    &monitoring.TypedValue{DoubleValue: &value},
+		}},
+	}}}).Do()
+
+	return err
+}
+
+// gcpTimeSeriesRate writes two points of one custom series a second apart.
+// Cloud Monitoring takes one point per series in 5 seconds and refuses the
+// second.
+func gcpTimeSeriesRate(t *testing.T, inst *servetest.Instance) error {
+	const metricType = "custom.googleapis.com/app/rate"
+
+	mon, err := monitoring.NewService(t.Context(), sdkconfig.GCP(inst.URL[servetest.GCP]+"/", nil, "")...)
+	if err != nil {
+		return err
+	}
+
+	at := time.Now().Add(-time.Minute)
+	if err := gcpWritePoint(mon, metricType, 1, at); err != nil {
+		return fmt.Errorf("first point: %w", err)
+	}
+
+	err = gcpWritePoint(mon, metricType, 2, at.Add(time.Second))
+	if err == nil {
+		return fmt.Errorf("%w: second point accepted a second after the first", errUnexpected)
+	}
+
+	var api *googleapi.Error
+	if !errors.As(err, &api) || api.Code != http.StatusBadRequest || !strings.Contains(api.Body, "INVALID_ARGUMENT") {
+		return fmt.Errorf("%w: second point: %v, want INVALID_ARGUMENT 400", errUnexpected, err)
+	}
+
+	if err := gcpWritePoint(mon, metricType, 3, at.Add(5*time.Second)); err != nil {
+		return fmt.Errorf("point after 5 seconds: %w", err)
+	}
+
+	return nil
 }
