@@ -1,12 +1,31 @@
 // Package kql parses the parts of the Kusto Query Language the emulator reads:
-// column types and table schemas.
+// column types, table schemas, values and table names.
 package kql
 
 import (
+	"encoding/json"
+	"math"
+	"regexp"
+	"strconv"
 	"strings"
+	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/kusto/driver"
+)
+
+const (
+	bits32 = 32
+	bits64 = 64
+	base10 = 10
+)
+
+//nolint:gochecknoglobals // compiled once, read-only
+var (
+	tableName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_-]*$|^\[\s*(?:'[^']+'|"[^"]+")\s*\]$`)
+	decimal   = regexp.MustCompile(`^[+-]?\d+(\.\d+)?([eE][+-]?\d+)?$`)
+	guid      = regexp.MustCompile(`^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$`)
+	timespan  = regexp.MustCompile(`^-?(\d+\.)?\d{2}:\d{2}:\d{2}(\.\d{1,7})?$`)
 )
 
 // columnPartLen is the count of colon-separated parts in a "name:type" column
@@ -100,4 +119,104 @@ func parseColumn(raw string) (driver.Column, error) {
 	}
 
 	return driver.Column{Name: name, Type: typ}, nil
+}
+
+// TableName returns the table a query names when the query is nothing but a
+// table name, plain or as ['name'].
+func TableName(query string) (string, bool) {
+	query = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(query), ";"))
+	if !tableName.MatchString(query) {
+		return "", false
+	}
+
+	return strings.Trim(query, `[]'" `), true
+}
+
+// Value reads the text of a value of type t, in the form the query endpoint
+// sends it. A text that is not a value of the type is null, which is nil. A
+// string is never null.
+func Value(t driver.ColumnType, text string) any {
+	if t == driver.TypeString {
+		return text
+	}
+
+	text = strings.TrimSpace(text)
+
+	switch t {
+	case driver.TypeLong:
+		return integer(text, bits64)
+	case driver.TypeInt:
+		return integer(text, bits32)
+	case driver.TypeReal:
+		return realNumber(text)
+	case driver.TypeBool:
+		return boolean(text)
+	case driver.TypeDateTime:
+		return dateTime(text)
+	default:
+		return textValue(t, text)
+	}
+}
+
+func integer(text string, bits int) any {
+	n, err := strconv.ParseInt(text, base10, bits)
+	if err != nil {
+		return nil
+	}
+
+	return n
+}
+
+func realNumber(text string) any {
+	f, err := strconv.ParseFloat(text, bits64)
+	if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
+		return nil
+	}
+
+	return f
+}
+
+func boolean(text string) any {
+	switch strings.ToLower(text) {
+	case "true", "1":
+		return true
+	case "false", "0":
+		return false
+	default:
+		return nil
+	}
+}
+
+// dateTime reads the ISO 8601 forms. A time without a zone is UTC.
+func dateTime(text string) any {
+	for _, layout := range []string{time.RFC3339Nano, "2006-01-02T15:04:05.999999999", time.DateTime, "2006-01-02T15:04", time.DateOnly} {
+		if at, err := time.Parse(layout, text); err == nil {
+			return at.UTC().Format(time.RFC3339Nano)
+		}
+	}
+
+	return nil
+}
+
+// textValue reads the types the endpoint sends as text.
+func textValue(t driver.ColumnType, text string) any {
+	valid := false
+
+	switch t {
+	case driver.TypeGUID:
+		valid = guid.MatchString(text)
+		text = strings.ToLower(text)
+	case driver.TypeDecimal:
+		valid = decimal.MatchString(text)
+	case driver.TypeTimespan:
+		valid = timespan.MatchString(text)
+	case driver.TypeDynamic:
+		valid = json.Valid([]byte(text))
+	}
+
+	if !valid {
+		return nil
+	}
+
+	return text
 }
