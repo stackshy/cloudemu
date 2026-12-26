@@ -318,7 +318,7 @@ func TestMessagingNamespaceOperations(t *testing.T) {
 
 func TestSynapseOperations(t *testing.T) {
 	checkOperations(t, "Microsoft.Synapse", func(e opEnv) []opStep {
-		m := synapse.NewAPI(synapse.New(e.opts), e.chain, "synapse")
+		m := synapse.NewAPI(synapse.New(), e.chain, "synapse")
 		ws := synapsedriver.WorkspaceRef{Subscription: opSub, ResourceGroup: opRG, Name: "ws"}
 		step := func(verb, child string, call func(ctx context.Context) error) opStep {
 			return opStep{verb + child, call, verb, west, statusOnly, "/workspaces/ws" + child}

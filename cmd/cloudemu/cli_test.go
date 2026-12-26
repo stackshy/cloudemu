@@ -108,6 +108,18 @@ func TestCLIRestart(t *testing.T) {
 			want: `(?m)^https://clikusto\.eastus\.kusto\.windows\.net$`,
 		},
 		{
+			name: "az-disk-wait", leg: servetest.LegAzure, tools: []string{"az"},
+			before: [][]string{
+				{"az", "group", "create", "-n", "cli-disk-rg", "-l", "eastus"},
+				{"az", "disk", "create", "-g", "cli-disk-rg", "-n", "cli-disk", "--size-gb", "8", "--no-wait"},
+			},
+			after: [][]string{
+				{"az", "disk", "wait", "-g", "cli-disk-rg", "-n", "cli-disk", "--created"},
+				{"az", "disk", "show", "-g", "cli-disk-rg", "-n", "cli-disk", "--query", "provisioningState", "-o", "tsv"},
+			},
+			want: `(?m)^Succeeded$`,
+		},
+		{
 			name: "aws-transact-token", leg: servetest.LegAWS, tools: []string{"aws"},
 			before: [][]string{
 				{
@@ -126,6 +138,7 @@ func TestCLIRestart(t *testing.T) {
 			want: `(?m)^1$`,
 		},
 		cliLayerRow(t),
+		cliWhatIfRow(t),
 	})
 }
 
@@ -180,6 +193,38 @@ func cliLayerRow(t *testing.T) cliRestartRow {
 
 // cliKustoCluster is the cluster of the az-kusto-cluster row.
 const cliKustoCluster = "/subscriptions/" + azureSub + "/resourceGroups/cli-kusto-rg/providers/Microsoft.Kusto/clusters/clikusto"
+
+// cliWhatIfRow previews a deployment before and after a restart. az polls the
+// operation itself, so a restart between the start and the poll is left to the
+// state row azure/deployments/what-if.
+func cliWhatIfRow(t *testing.T) cliRestartRow {
+	t.Helper()
+
+	template := filepath.Join(t.TempDir(), "template.json")
+
+	if err := os.WriteFile(template, []byte(`{
+		"$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+		"contentVersion": "1.0.0.0",
+		"resources": [{
+			"type": "Microsoft.Network/virtualNetworks", "apiVersion": "2023-09-01", "name": "previewed", "location": "eastus",
+			"properties": {"addressSpace": {"addressPrefixes": ["10.70.0.0/16"]}}
+		}]
+	}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	whatIf := []string{
+		"az", "deployment", "group", "what-if", "-g", "cli-whatif-rg", "--template-file", template, "--no-pretty-print",
+		"--query", "changes[].changeType", "-o", "tsv",
+	}
+
+	return cliRestartRow{
+		name: "az-what-if", leg: servetest.LegAzure, tools: []string{"az"},
+		before: [][]string{{"az", "group", "create", "-n", "cli-whatif-rg", "-l", "eastus"}, whatIf},
+		after:  [][]string{whatIf},
+		want:   `(?m)^Create$`,
+	}
+}
 
 // cliTransactAddOne adds one to a counter in a transaction that always has
 // the same client request token, so only the first call writes.

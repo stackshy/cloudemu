@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/providers/azure/armdeployments"
 	"github.com/stackshy/cloudemu/v2/server/azure/deployments/template"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 )
@@ -49,8 +48,8 @@ func (h *Handler) startWhatIf(w http.ResponseWriter, r *http.Request, rt *route)
 	tree := h.flatten(r, p, 0)
 	h.registerProviders(tree)
 
-	res := armdeployments.WhatIfResult{Status: stateSucceeded}
-	res.Properties.Changes = make([]armdeployments.WhatIfChange, 0, len(tree))
+	res := whatIfResult{Status: stateSucceeded}
+	res.Properties.Changes = make([]whatIfChange, 0, len(tree))
 
 	for _, t := range tree {
 		// A nested deployment that expanded is reported through the
@@ -82,8 +81,8 @@ func (h *Handler) startWhatIf(w http.ResponseWriter, r *http.Request, rt *route)
 }
 
 // previewResource predicts the change to one template resource.
-func (h *Handler) previewResource(r *http.Request, p *prepared, planned *template.Resource) armdeployments.WhatIfChange {
-	change := armdeployments.WhatIfChange{ResourceID: planned.ID, ChangeType: changeCreate}
+func (h *Handler) previewResource(r *http.Request, p *prepared, planned *template.Resource) whatIfChange {
+	change := whatIfChange{ResourceID: planned.ID, ChangeType: changeCreate}
 
 	var before map[string]any
 
@@ -124,9 +123,9 @@ func (h *Handler) previewResource(r *http.Request, p *prepared, planned *templat
 // previewUndeclared reports the group's resources the deployment tree does
 // not declare: Delete in Complete mode, Ignore in Incremental mode or when a
 // lock keeps the resource.
-func (h *Handler) previewUndeclared(r *http.Request, rt *route, p *prepared, tree []planned) []armdeployments.WhatIfChange {
+func (h *Handler) previewUndeclared(r *http.Request, rt *route, p *prepared, tree []planned) []whatIfChange {
 	stray := undeclared(h.groupResources(r, rt), h.declaredIDs(tree))
-	out := make([]armdeployments.WhatIfChange, 0, len(stray))
+	out := make([]whatIfChange, 0, len(stray))
 
 	for _, g := range stray {
 		changeType := changeIgnore
@@ -134,7 +133,7 @@ func (h *Handler) previewUndeclared(r *http.Request, rt *route, p *prepared, tre
 			changeType = changeDelete
 		}
 
-		change := armdeployments.WhatIfChange{ResourceID: g.ID, ChangeType: changeType}
+		change := whatIfChange{ResourceID: g.ID, ChangeType: changeType}
 
 		if rec := h.call(r, http.MethodGet, g.ID, apiVersionFor(g.Type, tree), nil); rec.Code == http.StatusOK {
 			_ = json.Unmarshal(rec.Body.Bytes(), &change.Before)
@@ -147,7 +146,7 @@ func (h *Handler) previewUndeclared(r *http.Request, rt *route, p *prepared, tre
 }
 
 // keepWhatIf stores a result for polling, evicting the oldest past the bound.
-func (h *Handler) keepWhatIf(id string, res armdeployments.WhatIfResult) {
+func (h *Handler) keepWhatIf(id string, res whatIfResult) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 

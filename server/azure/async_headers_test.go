@@ -34,6 +34,8 @@ func computeAsyncCalls() []asyncCall {
 		vmss    = compute + "virtualMachineScaleSets/ss"
 		disk    = `{"location":"westus2","properties":{"creationData":{"createOption":"Empty"},"diskSizeGB":8}}`
 		vmBody  = `{"location":"westus2","properties":{"hardwareProfile":{"vmSize":"Standard_B1s"},` +
+			`"storageProfile":{"imageReference":{"publisher":"Canonical","offer":"0001-com-ubuntu-server-jammy","sku":"22_04-lts","version":"latest"}},` +
+			`"networkProfile":{"networkInterfaces":[]},` +
 			`"osProfile":{"computerName":"vm","adminUsername":"u","adminPassword":"Passw0rd!x"}}}`
 		ssBody = `{"location":"westus2","sku":{"name":"Standard_B1s","capacity":1},"properties":{"virtualMachineProfile":{}}}`
 		source = `{"location":"westus2","properties":{"creationData":{"createOption":"Copy","sourceResourceId":"` + goldenRP + compute + `disks/d"}}}`
@@ -210,7 +212,7 @@ func platformAsyncCalls() []asyncCall {
 		cassandra = "Microsoft.DocumentDB/cassandraClusters/cas"
 		citus     = "Microsoft.DBforPostgreSQL/serverGroupsv2/citus"
 		flex      = "Microsoft.DBforPostgreSQL/flexibleServers/pg"
-		vault     = "Microsoft.KeyVault/vaults/kv"
+		vault     = "Microsoft.KeyVault/vaults/golden-kv"
 		appEnv    = goldenRP + app + "managedEnvironments/env"
 		flexBody  = `{"location":"westus2","sku":{"name":"Standard_B1ms","tier":"Burstable"},` +
 			`"properties":{"administratorLogin":"u","administratorLoginPassword":"Passw0rd!x","version":"16","storage":{"storageSizeGB":32}}}`
@@ -269,7 +271,7 @@ func platformAsyncCalls() []asyncCall {
 				`"sku":{"family":"A","name":"standard"},"accessPolicies":[]}}`,
 		},
 		{http.MethodDelete, vault, ""},
-		{http.MethodPost, goldenSub + "/providers/Microsoft.KeyVault/locations/westus2/deletedVaults/kv/purge", ""},
+		{http.MethodPost, goldenSub + "/providers/Microsoft.KeyVault/locations/westus2/deletedVaults/golden-kv/purge", ""},
 	}
 }
 

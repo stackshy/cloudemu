@@ -52,6 +52,13 @@ const (
 	pageSize = 100
 )
 
+// The provider's what-if types.
+type (
+	whatIfResult   = armdeployments.WhatIfResult
+	whatIfChange   = armdeployments.WhatIfChange
+	propertyChange = armdeployments.PropertyChange
+)
+
 // Store keeps the deployment records and starts the operations of the calls
 // that run one. providers/azure/armdeployments implements it.
 type Store interface {
@@ -74,7 +81,7 @@ type Handler struct {
 	locked   func(resourceID string) bool
 
 	mu         sync.Mutex
-	whatIf     map[string]armdeployments.WhatIfResult
+	whatIf     map[string]whatIfResult
 	whatIfKeys []string
 }
 
@@ -85,7 +92,7 @@ func New(store Store, tenantID string) *Handler {
 		store = armdeployments.New()
 	}
 
-	return &Handler{store: store, tenant: tenantID, now: time.Now, whatIf: map[string]armdeployments.WhatIfResult{}}
+	return &Handler{store: store, tenant: tenantID, now: time.Now, whatIf: map[string]whatIfResult{}}
 }
 
 // SetRouter installs the ARM router that deployed resources are created
