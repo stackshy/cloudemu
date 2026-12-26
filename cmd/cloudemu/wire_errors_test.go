@@ -122,6 +122,11 @@ func TestServeWireErrors(t *testing.T) {
 		{Label: "injected-unauthenticated", Name: "oci/error/injected-unauthenticated", Code: "NotAuthenticated",
 			Status: http.StatusUnauthorized,
 			Opts:   []servetest.Option{servetest.WithProviders(servetest.OCI)}, Call: ociInjectedUnauthenticated},
+		{Label: "x14", Name: "k8s/error/not-found-message", Leg: servetest.LegOther, Code: "NotFound", Status: http.StatusNotFound,
+			Opts: []servetest.Option{servetest.WithProviders(servetest.AWS, servetest.K8s)},
+			Gap:  f1Gap(`carries the internal prefix "k8s api: "`), Call: k8sConfigMapNotFound},
+		{Label: "x15", Name: "aws/error/ocm-not-found", Code: "CLUSTERS-MGMT-404", Status: http.StatusNotFound,
+			Gap: f1Gap(`carries the internal prefix "NotFound: "`), Call: ocmClusterNotFound},
 	}
 
 	serveRows := make([]serveRow, 0, len(rows))
@@ -451,7 +456,8 @@ func (c *capture) lastResponse() *rawResponse {
 
 // wireCodeOf is the error code the SDK parsed: the AWS error code, the Azure
 // error code, the google.rpc status name (or the GCS reason) of a REST error,
-// the gRPC code name, the OCI service code, or the Kubernetes Status reason.
+// the gRPC code name, the OCI service code, the Kubernetes Status reason or the
+// OCM code.
 func wireCodeOf(err error) string {
 	var (
 		api  smithy.APIError
@@ -459,6 +465,7 @@ func wireCodeOf(err error) string {
 		gapi *googleapi.Error
 		oci  common.ServiceError
 		k8s  kerrors.APIStatus
+		ocm  *ocmError
 	)
 
 	switch {
@@ -486,6 +493,8 @@ func wireCodeOf(err error) string {
 		return oci.GetCode()
 	case errors.As(err, &k8s):
 		return string(k8s.Status().Reason)
+	case errors.As(err, &ocm):
+		return ocm.Code
 	}
 
 	if s, ok := status.FromError(err); ok {
@@ -525,7 +534,7 @@ func wireMessageOf(err error, resp *rawResponse) string {
 		return string(m[1])
 	}
 
-	for _, path := range []string{"error.message", "message", "Message"} {
+	for _, path := range []string{"error.message", "message", "Message", "reason"} {
 		if m, ok := resp.jsonField(path).(string); ok {
 			return m
 		}
@@ -1065,7 +1074,35 @@ func ociListBuckets(ctx context.Context, inst *servetest.Instance, c *capture) (
 }
 
 func k8sGetConfigMap(ctx context.Context, inst *servetest.Instance, c *capture) (func() error, error) {
-	endpoint, err := eksCluster(ctx, inst, "fault-eks")
+	cs, err := k8sCaptured(ctx, inst, "fault-eks", c)
+	if err != nil {
+		return nil, err
+	}
+
+	configMaps := cs.CoreV1().ConfigMaps("default")
+	_, err = configMaps.Create(ctx, &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "fault-config"}}, metav1.CreateOptions{})
+
+	return func() error {
+		_, err := configMaps.Get(ctx, "fault-config", metav1.GetOptions{})
+
+		return err
+	}, err
+}
+
+func k8sConfigMapNotFound(ctx context.Context, inst *servetest.Instance, c *capture) error {
+	cs, err := k8sCaptured(ctx, inst, "x14-eks", c)
+	if err != nil {
+		return fmt.Errorf("setup: %w", err)
+	}
+
+	_, err = cs.CoreV1().ConfigMaps("default").Get(ctx, "x", metav1.GetOptions{})
+
+	return err
+}
+
+// k8sCaptured is client-go for a new EKS cluster, with c on the wire.
+func k8sCaptured(ctx context.Context, inst *servetest.Instance, cluster string, c *capture) (*kubernetes.Clientset, error) {
+	endpoint, err := eksCluster(ctx, inst, cluster)
 	if err != nil {
 		return nil, err
 	}
@@ -1081,17 +1118,34 @@ func k8sGetConfigMap(ctx context.Context, inst *servetest.Instance, c *capture) 
 		return c
 	})
 
-	cs, err := kubernetes.NewForConfig(cfg)
+	return kubernetes.NewForConfig(cfg)
+}
+
+// ocmError is the error body of the OCM API. ocm-sdk-go is not in go.mod, so
+// the OCM row speaks plain HTTP.
+type ocmError struct {
+	Code   string `json:"code"`
+	Reason string `json:"reason"`
+}
+
+func (e *ocmError) Error() string { return e.Code + ": " + e.Reason }
+
+func ocmClusterNotFound(ctx context.Context, inst *servetest.Instance, c *capture) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, inst.URL[servetest.AWS]+ocmClustersPath+"/nope", http.NoBody)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
-	configMaps := cs.CoreV1().ConfigMaps("default")
-	_, err = configMaps.Create(ctx, &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "fault-config"}}, metav1.CreateOptions{})
-
-	return func() error {
-		_, err := configMaps.Get(ctx, "fault-config", metav1.GetOptions{})
-
+	resp, err := c.Do(req)
+	if err != nil {
 		return err
-	}, err
+	}
+	defer resp.Body.Close()
+
+	answer := new(ocmError)
+	if err := json.NewDecoder(resp.Body).Decode(answer); err != nil {
+		return err
+	}
+
+	return answer
 }
