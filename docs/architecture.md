@@ -491,6 +491,8 @@ Behaviour this PR changes on purpose, for the release notes. The commit that mak
 - Wire: `Microsoft.Insights/metrics` and metric alerts of a storage account see the metrics of its blob containers; both used to be empty (WS4-29).
 - Go library: `PutMetricData` of the Azure Monitor mock is a custom metric write with the Azure limits: more than 10 dimension keys, a name or dimension over 256 characters or a value that is not a number gets `InvalidArgument`, and a new series past 50,000 active ones (a value in the last 12 hours) gets `Throttled`. Metrics the emulator sends itself have no limits, but new ones are dropped once Azure Monitor holds 100,000 series (WS4-29).
 - Snapshots: the `metrics` of the Azure Monitor section hold one entry per series with its aggregated datapoints (WS4-29).
+- Wire: a Cosmos DB `_etag` has the shape of a real one and is never handed out twice, so an `If-Match` with an `_etag` from before a restore or restart answers 412. The counter used to restart and the stale write went through (WS2-37, A3).
+- Go library: every document write of the Cosmos DB mock (`PutItem`, `UpdateItem`, `BatchPutItems`, `TransactWriteItems`) sets `_etag` and `_ts` and enforces the unique keys of the container; a batch that breaks one returns `AlreadyExists` and stores nothing. `TransactWriteItems` fires function triggers too. The mock gains `WriteDocument`, `PatchDocument` and `DeleteDocument` with `If-Match` (`driver.CosmosDocuments`). `server/azure.Drivers.CosmosDB` and `server/azure/cosmosdb.New` take the `cosmosdb.Backend` interface, which the mock implements (WS2-37).
 
 ## Testing like a real user
 

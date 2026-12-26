@@ -67,10 +67,7 @@ func azureRows() []servetest.Case {
 		},
 		{Name: "azure/servicebus/namespace+queue", Create: azServiceBusCreate, Read: azServiceBusRead, Want: azServiceBusWant()},
 		{Name: "azure/cosmosdb/account+db+container+document", Create: azCosmosCreate, Read: azCosmosRead, Want: azCosmosWant()},
-		{
-			Name: "azure/cosmosdb/etag", Create: azEtagCreate, Read: azEtagRead, Check: azEtagCheck, Want: azEtagWant(),
-			Gap: &servetest.Gap{Issues: []string{"A3"}, Symptom: "412 not returned"},
-		},
+		{Name: "azure/cosmosdb/etag", Create: azEtagCreate, Read: azEtagRead, Check: azEtagCheck, Want: azEtagWant()},
 		{Name: "azure/async-operation", Create: azDiskCreate, Read: azDiskRead, Check: azDiskCheck, Want: azDiskWant()},
 		{Name: "azure/rg-delete-location", Create: azGroupDeleteCreate, Read: azGroupDeleteRead, Want: azGroupDeleteWant()},
 		{

@@ -126,7 +126,6 @@ import (
 	acidriver "github.com/stackshy/cloudemu/v2/services/containerinstances/driver"
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 	cpgdriver "github.com/stackshy/cloudemu/v2/services/cosmospostgresql/driver"
-	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 	dbxdriver "github.com/stackshy/cloudemu/v2/services/databricks/driver"
 	dfdriver "github.com/stackshy/cloudemu/v2/services/datafactory/driver"
 	dnsdriver "github.com/stackshy/cloudemu/v2/services/dns/driver"
@@ -173,7 +172,7 @@ type Drivers struct {
 	// TableStorage serves the Azure Table Storage data-plane REST API against
 	// the tablestorage driver.
 	TableStorage tabledriver.TableStorage
-	CosmosDB     dbdriver.Database
+	CosmosDB     cosmosdb.Backend
 	// ManagedCassandra serves Microsoft.DocumentDB/cassandraClusters (Azure
 	// Managed Instance for Apache Cassandra) via the ARM protocol.
 	ManagedCassandra mcdriver.ManagedCassandra

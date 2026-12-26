@@ -23,14 +23,10 @@ package cosmosdb
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
@@ -45,8 +41,6 @@ import (
 const (
 	contentTypeJSON = "application/json"
 	maxBodyBytes    = 5 << 20
-	// maxDocumentBytes is Cosmos's maximum item size.
-	maxDocumentBytes = 2 << 20
 	// idAttr is the Cosmos document id attribute, which also serves as the
 	// driver sort key so a document's identity is (partition key, id).
 	idAttr = "id"
@@ -55,9 +49,18 @@ const (
 	offersPathPrefix = "/offers/"
 )
 
-// Handler serves Cosmos DB SQL API requests against a database driver.
+// Backend is the Cosmos DB provider the handler serves.
+type Backend interface {
+	dbdriver.Database
+	dbdriver.CosmosDocuments
+
+	Clock() config.Clock
+	Meta() *cosmosprov.Meta
+}
+
+// Handler serves Cosmos DB SQL API requests against the provider.
 type Handler struct {
-	db dbdriver.Database
+	db Backend
 
 	// meta is the provider's Cosmos resource store: the databases that exist
 	// (keyed by their account-qualified identity, see dbNS), provisioned
@@ -73,57 +76,11 @@ type Handler struct {
 	// policy) through meta and keeps the per-item TTL expiry bookkeeping. See
 	// container_attrs.go.
 	attrs *attrsStore
-
-	// writeMu serializes item mutations and TTL reaping per container. A create's
-	// uniqueness check and its insert must be one uninterruptible step (see
-	// keyedMutex), and a lazy TTL sweep must not race a concurrent write.
-	writeMu *keyedMutex
-
-	// clock stamps write-time system properties (_ts) and drives container-TTL
-	// expiry, sourced from the backing driver when it exposes one (see
-	// clockProvider) so a FakeClock injected into the provider drives the wire
-	// layer too; a RealClock otherwise.
-	clock config.Clock
-
-	// etagSeq backs the rotating document _etag: every write increments it, so a
-	// document's etag changes on each mutation and an If-Match precondition can
-	// actually detect a stale write.
-	etagSeq atomic.Uint64
-}
-
-// clockProvider is the optional capability a backing driver exposes to share its
-// injected clock with the wire layer, so a FakeClock set on the provider drives
-// container-TTL expiry and write-time timestamps here too. The Azure cosmos
-// provider implements it; drivers that don't fall back to a RealClock.
-type clockProvider interface {
-	Clock() config.Clock
-}
-
-// metaProvider is the optional capability the Azure cosmos provider exposes to
-// share its Cosmos resource store. Other drivers get a private store.
-type metaProvider interface {
-	Meta() *cosmosprov.Meta
 }
 
 // New returns a Cosmos handler backed by db.
-func New(db dbdriver.Database) *Handler {
-	clock := config.Clock(config.RealClock{})
-	if cp, ok := db.(clockProvider); ok && cp.Clock() != nil {
-		clock = cp.Clock()
-	}
-
-	meta := cosmosprov.NewMeta(clock)
-	if mp, ok := db.(metaProvider); ok && mp.Meta() != nil {
-		meta = mp.Meta()
-	}
-
-	return &Handler{
-		db:      db,
-		meta:    meta,
-		attrs:   newAttrsStore(clock, meta),
-		writeMu: newKeyedMutex(),
-		clock:   clock,
-	}
+func New(db Backend) *Handler {
+	return &Handler{db: db, meta: db.Meta(), attrs: newAttrsStore(db.Clock(), db.Meta())}
 }
 
 // nsPrefix returns the driver-table namespace prefix for an account. The
@@ -846,362 +803,6 @@ func (h *Handler) containerResource(w http.ResponseWriter, r *http.Request, acco
 	}
 }
 
-func (h *Handler) documentCollection(w http.ResponseWriter, r *http.Request, account, db, coll string) {
-	table := qualify(account, db, coll)
-
-	switch r.Method {
-	case http.MethodPost:
-		// Cosmos overloads POST /docs for both create and query depending on
-		// the x-ms-documentdb-isquery header.
-		if isQuery(r) {
-			h.queryDocuments(w, r, table)
-			return
-		}
-
-		h.createDocument(w, r, table)
-	case http.MethodGet:
-		h.listDocuments(w, r, table)
-	default:
-		writeError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
-	}
-}
-
-func (h *Handler) createDocument(w http.ResponseWriter, r *http.Request, coll string) {
-	item, ok := decodeDocument(w, r)
-	if !ok {
-		return
-	}
-
-	if _, exists := item[idAttr]; !exists {
-		writeError(w, http.StatusBadRequest, "BadRequest", "item must contain an id field")
-		return
-	}
-
-	cfg, err := h.db.DescribeTable(r.Context(), coll)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	if partitionKeyMismatch(r, cfg, item) {
-		writeError(w, http.StatusBadRequest, "BadRequest",
-			"PartitionKey extracted from document doesn't match the one specified in the header")
-
-		return
-	}
-
-	etag, created, err := h.insertDocument(r.Context(), coll, cfg, item, isUpsert(r))
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	h.addSystemProps(item, newDocLocation(coll, cfg))
-	w.Header().Set("ETag", etag)
-
-	// An upsert that replaced an existing document answers 200; a create (or an
-	// upsert that created) answers 201.
-	status := http.StatusCreated
-	if !created {
-		status = http.StatusOK
-	}
-
-	writeJSON(w, status, item)
-}
-
-// insertDocument performs the duplicate-id check, unique-key check and PutItem
-// as one atomic step under the container's write lock, so two concurrent
-// creates carrying the same (partition, unique-key value) cannot both pass the
-// checks and both insert. On upsert the duplicate-id check is skipped (create
-// becomes create-or-replace). Conflicts are returned as AlreadyExists so the
-// wire layer maps them to a 409. created reports whether no document with the
-// same identity existed before.
-func (h *Handler) insertDocument(
-	ctx context.Context, coll string, cfg *dbdriver.TableConfig, item map[string]any, upsert bool,
-) (etag string, created bool, err error) {
-	unlock := h.writeMu.lock(coll)
-	defer unlock()
-
-	exists := h.documentExists(ctx, coll, cfg, item)
-
-	// A plain create (not an upsert) must fail if a document with the same
-	// (partition key, id) already exists, matching real Cosmos's 409 Conflict.
-	if !upsert && exists {
-		return "", false, cerrors.New(cerrors.AlreadyExists, "Resource with specified id or name already exists.")
-	}
-
-	if err := h.checkUniqueKeys(ctx, coll, cfg, item); err != nil {
-		return "", false, err
-	}
-
-	etag = h.stampWrite(item)
-
-	if err := h.db.PutItem(ctx, coll, item); err != nil {
-		return "", false, err
-	}
-
-	h.attrs.recordWrite(coll, cfg, item)
-
-	return etag, !exists, nil
-}
-
-// replaceDocument overwrites a document and refreshes its TTL bookkeeping under
-// the container's write lock, so a concurrent TTL reap cannot delete the item
-// between the write and the expiry update.
-func (h *Handler) replaceDocument(
-	ctx context.Context, coll string, cfg *dbdriver.TableConfig, item map[string]any, ifMatch string,
-) (string, error) {
-	unlock := h.writeMu.lock(coll)
-	defer unlock()
-
-	// A replace targets a document that already exists: real Cosmos returns 404
-	// for a replace of a missing id (creation is the upsert path). The existence
-	// check runs under the write lock already held, so the check and the PutItem
-	// stay atomic and no new race is introduced.
-	existing, err := h.db.GetItem(ctx, coll, docKey(cfg, item))
-	if err != nil {
-		return "", cerrors.New(cerrors.NotFound, "Entity with the specified id does not exist in the system.")
-	}
-
-	// Optimistic concurrency: a stale/mismatched If-Match is a 412 before any
-	// mutation, so the caller's overwrite is rejected rather than clobbering a
-	// newer write.
-	if cerr := checkIfMatch(ifMatch, existing); cerr != nil {
-		return "", cerr
-	}
-
-	if uerr := h.checkUniqueKeys(ctx, coll, cfg, item); uerr != nil {
-		return "", uerr
-	}
-
-	etag := h.stampWrite(item)
-
-	if perr := h.db.PutItem(ctx, coll, item); perr != nil {
-		return "", perr
-	}
-
-	h.attrs.recordWrite(coll, cfg, item)
-
-	return etag, nil
-}
-
-// deleteDocument removes a document and its TTL bookkeeping under the
-// container's write lock, keeping the delete and forget serialized against
-// creates, replaces and TTL reaps. A delete of a missing (id, partition key) is
-// a 404 (real Cosmos), and a stale If-Match precondition is a 412; both checked
-// under the same lock so they stay atomic with the delete.
-func (h *Handler) deleteDocument(
-	ctx context.Context, coll string, cfg *dbdriver.TableConfig, keyMap map[string]any, ifMatch string,
-) error {
-	unlock := h.writeMu.lock(coll)
-	defer unlock()
-
-	existing, err := h.db.GetItem(ctx, coll, keyMap)
-	if err != nil {
-		return cerrors.New(cerrors.NotFound, "Entity with the specified id does not exist in the system.")
-	}
-
-	if cerr := checkIfMatch(ifMatch, existing); cerr != nil {
-		return cerr
-	}
-
-	if derr := h.db.DeleteItem(ctx, coll, keyMap); derr != nil {
-		return derr
-	}
-
-	h.attrs.forget(coll, cfg, keyMap)
-
-	return nil
-}
-
-// documentExists reports whether a document with item's (partition key, id)
-// identity is already stored in coll.
-func (h *Handler) documentExists(
-	ctx context.Context, coll string, cfg *dbdriver.TableConfig, item map[string]any,
-) bool {
-	_, err := h.db.GetItem(ctx, coll, docKey(cfg, item))
-
-	return err == nil
-}
-
-// docKey builds the (partition key, id) lookup key for item.
-func docKey(cfg *dbdriver.TableConfig, item map[string]any) map[string]any {
-	key := map[string]any{idAttr: item[idAttr]}
-	if cfg != nil && cfg.PartitionKey != "" && cfg.PartitionKey != idAttr {
-		key[cfg.PartitionKey] = item[cfg.PartitionKey]
-	}
-
-	return key
-}
-
-// newETag returns a fresh, rotating entity tag. Each call yields a distinct
-// quoted token, so every write changes the document's _etag the way real Cosmos
-// rotates it on mutation, giving optimistic-concurrency preconditions something
-// to detect.
-func (h *Handler) newETag() string {
-	return `"` + strconv.FormatUint(h.etagSeq.Add(1), 10) + `"`
-}
-
-// stampWrite records the write-time system properties on item: a fresh rotating
-// _etag and the write timestamp _ts (from the injected clock, so both are
-// deterministic under a FakeClock). It returns the etag so the caller can echo
-// it in the ETag response header. Called on every create/replace/upsert so the
-// stored document, and later reads of it, reflect the last write, not the read.
-func (h *Handler) stampWrite(item map[string]any) string {
-	etag := h.newETag()
-	item["_etag"] = etag
-	item["_ts"] = h.clock.Now().Unix()
-
-	return etag
-}
-
-// checkIfMatch enforces an If-Match precondition against the stored document.
-// An empty header means no precondition; "*" matches any existing document;
-// otherwise the header must equal the document's current _etag, else real Cosmos
-// returns 412 PreconditionFailed (mapped from FailedPrecondition in writeErr).
-func checkIfMatch(ifMatch string, existing map[string]any) error {
-	if ifMatch == "" || ifMatch == "*" {
-		return nil
-	}
-
-	cur, _ := existing["_etag"].(string)
-	if ifMatch != cur {
-		return cerrors.New(cerrors.FailedPrecondition, "One of the specified pre-condition is not met.")
-	}
-
-	return nil
-}
-
-// readDocument serves the GET case of documentResource: a point read that
-// also enforces per-item TTL, lazily reaping an expired document the same way
-// a real Cosmos TTL background sweep would already have removed it.
-func (h *Handler) readDocument(w http.ResponseWriter, r *http.Request, coll string, cfg *dbdriver.TableConfig, keyMap map[string]any) {
-	item, expired, err := h.pointRead(r.Context(), coll, cfg, keyMap)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	if expired {
-		writeError(w, http.StatusNotFound, "NotFound", "item not found")
-		return
-	}
-
-	h.addSystemProps(item, newDocLocation(coll, cfg))
-
-	if etag, ok := item["_etag"].(string); ok {
-		w.Header().Set("ETag", etag)
-	}
-
-	writeJSON(w, http.StatusOK, item)
-}
-
-// pointRead fetches a document and, when its TTL has elapsed, reaps it under the
-// container's write lock (reporting expired=true) so the read-time expiry check
-// and the delete are atomic against a concurrent create/replace.
-func (h *Handler) pointRead(
-	ctx context.Context, coll string, cfg *dbdriver.TableConfig, keyMap map[string]any,
-) (item map[string]any, expired bool, err error) {
-	unlock := h.writeMu.lock(coll)
-	defer unlock()
-
-	item, err = h.db.GetItem(ctx, coll, keyMap)
-	if err != nil {
-		return nil, false, err
-	}
-
-	if h.attrs.expired(coll, cfg, item) {
-		h.reapExpired(ctx, coll, cfg, item)
-		return nil, true, nil
-	}
-
-	return item, false, nil
-}
-
-// dropExpired filters out items whose TTL has elapsed AND reaps them from the
-// store (deleting the document and forgetting its TTL bookkeeping), matching a
-// real Cosmos TTL background sweep, which does not merely hide expired items but
-// removes them. Reaping runs under the container's write lock so a document a
-// concurrent create/replace just wrote is never mistaken for the expired one
-// and deleted.
-func (h *Handler) dropExpired(ctx context.Context, coll string, items []map[string]any) []map[string]any {
-	cfg, err := h.db.DescribeTable(ctx, coll)
-	if err != nil || cfg == nil {
-		return items
-	}
-
-	unlock := h.writeMu.lock(coll)
-	defer unlock()
-
-	out := make([]map[string]any, 0, len(items))
-
-	for _, it := range items {
-		if h.attrs.expired(coll, cfg, it) {
-			h.reapExpired(ctx, coll, cfg, it)
-			continue
-		}
-
-		out = append(out, it)
-	}
-
-	return out
-}
-
-// reapExpired deletes an expired document from the store and forgets its TTL
-// bookkeeping. The caller must already hold the container's write lock.
-func (h *Handler) reapExpired(ctx context.Context, coll string, cfg *dbdriver.TableConfig, item map[string]any) {
-	key := map[string]any{idAttr: item[idAttr]}
-	if cfg.PartitionKey != "" && cfg.PartitionKey != idAttr {
-		key[cfg.PartitionKey] = item[cfg.PartitionKey]
-	}
-
-	_ = h.db.DeleteItem(ctx, coll, key)
-	h.attrs.forget(coll, cfg, item)
-}
-
-func (h *Handler) listDocuments(w http.ResponseWriter, r *http.Request, coll string) {
-	// Same paging contract as the query path: x-ms-max-item-count is the
-	// page size, x-ms-continuation round-trips the driver page token.
-	limit := 100
-
-	if v := r.Header.Get("X-Ms-Max-Item-Count"); v != "" {
-		if n, err := strconv.Atoi(v); err == nil && n > 0 {
-			limit = n
-		}
-	}
-
-	result, err := h.db.Scan(r.Context(), dbdriver.ScanInput{
-		Table:     coll,
-		Limit:     limit,
-		PageToken: r.Header.Get("X-Ms-Continuation"),
-	})
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	items := h.dropExpired(r.Context(), coll, result.Items)
-	cfg, _ := h.db.DescribeTable(r.Context(), coll)
-	loc := newDocLocation(coll, cfg)
-
-	docs := make([]any, 0, len(items))
-
-	for i := range items {
-		h.addSystemProps(items[i], loc)
-		docs = append(docs, items[i])
-	}
-
-	if result.NextPageToken != "" {
-		w.Header().Set("X-Ms-Continuation", result.NextPageToken)
-	}
-
-	writeJSON(w, http.StatusOK, documentsList{
-		RID:       "cloudemu",
-		Documents: docs,
-		Count:     len(docs),
-	})
-}
-
 func (h *Handler) queryDocuments(w http.ResponseWriter, r *http.Request, coll string) {
 	body, ok := decodeQueryBody(w, r)
 	if !ok {
@@ -1244,68 +845,6 @@ func (h *Handler) queryDocuments(w http.ResponseWriter, r *http.Request, coll st
 	writeJSON(w, http.StatusOK, documentsList{RID: "cloudemu", Documents: page, Count: len(page)})
 }
 
-func (h *Handler) documentResource(w http.ResponseWriter, r *http.Request, account, db, coll, id string) {
-	coll = qualify(account, db, coll)
-
-	cfg, derr := h.db.DescribeTable(r.Context(), coll)
-	if derr != nil {
-		writeErr(w, derr)
-		return
-	}
-
-	pk := docPartitionKey(r)
-	keyMap := buildKey(cfg.PartitionKey, pk, id)
-
-	switch r.Method {
-	case http.MethodGet:
-		h.readDocument(w, r, coll, cfg, keyMap)
-	case http.MethodPut:
-		// Replace document.
-		item, ok := decodeDocument(w, r)
-		if !ok {
-			return
-		}
-
-		if _, exists := item[idAttr]; !exists {
-			item[idAttr] = id
-		}
-
-		// The partition key is immutable: a replace whose body carries a
-		// different partition-key value than the one addressed by the request
-		// would land the document under a new partition and orphan the
-		// original. Real Cosmos rejects the mutation with 400 rather than
-		// writing the duplicate.
-		if partitionKeyMutated(cfg, pk, item) {
-			writeErr(w, cerrors.New(cerrors.InvalidArgument,
-				"Partition key provided either doesn't correspond to definition in the collection "+
-					"or doesn't match partition key field values specified in the document."))
-
-			return
-		}
-
-		etag, err := h.replaceDocument(r.Context(), coll, cfg, item, ifMatch(r))
-		if err != nil {
-			writeErr(w, err)
-			return
-		}
-
-		h.addSystemProps(item, newDocLocation(coll, cfg))
-		w.Header().Set("ETag", etag)
-		writeJSON(w, http.StatusOK, item)
-	case http.MethodPatch:
-		h.patchDocumentRequest(w, r, coll, cfg, keyMap)
-	case http.MethodDelete:
-		if err := h.deleteDocument(r.Context(), coll, cfg, keyMap, ifMatch(r)); err != nil {
-			writeErr(w, err)
-			return
-		}
-
-		w.WriteHeader(http.StatusNoContent)
-	default:
-		writeError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
-	}
-}
-
 // isQuery returns true when the request is a Cosmos query (POST /docs with
 // the documentdb-isquery flag).
 func isQuery(r *http.Request) bool {
@@ -1315,31 +854,6 @@ func isQuery(r *http.Request) bool {
 	// The SDK marks continuation-page requests with the query media type
 	// rather than repeating the isquery header.
 	return strings.HasPrefix(r.Header.Get("Content-Type"), "application/query+json")
-}
-
-// docPartitionKey extracts the partition-key value from the
-// x-ms-documentdb-partitionkey header. Real Cosmos requires this on every
-// per-document request. The header value is a JSON array, e.g. `["pk-value"]`.
-func docPartitionKey(r *http.Request) string {
-	raw := r.Header.Get("X-Ms-Documentdb-Partitionkey")
-	if raw == "" {
-		return ""
-	}
-
-	var parsed []any
-	if err := json.Unmarshal([]byte(raw), &parsed); err != nil {
-		return ""
-	}
-
-	if len(parsed) == 0 {
-		return ""
-	}
-
-	if s, ok := parsed[0].(string); ok {
-		return s
-	}
-
-	return fmt.Sprintf("%v", parsed[0])
 }
 
 // scopeToPartition narrows a query's candidate documents to a single logical
@@ -1373,78 +887,6 @@ func scopeToPartition(r *http.Request, cfg *dbdriver.TableConfig, items []map[st
 	}
 
 	return out
-}
-
-// buildKey constructs the key map the driver expects to look up a document by
-// its (partition key, id) identity. pkAttr is the container's declared
-// partition-key attribute name (e.g. "pk", "category"); pkVal is the value from
-// the x-ms-documentdb-partitionkey header. When the partition key is /id (or
-// unset) the id alone identifies the document.
-func buildKey(pkAttr, pkVal, id string) map[string]any {
-	key := map[string]any{idAttr: id}
-	if pkAttr != "" && pkAttr != idAttr {
-		key[pkAttr] = pkVal
-	}
-
-	return key
-}
-
-// partitionKeyMutated reports whether a replace body would move the document to
-// a different partition than the one addressed by the request. Cosmos treats the
-// partition key as immutable, so the body's partition-key value must match the
-// x-ms-documentdb-partitionkey header. Only meaningful for a custom partition
-// key: an /id (or unset) partition key is pinned by the request URL's document
-// id. A body omitting the partition-key attribute is left to the normal write
-// path (it stores under the same identity), so only a present-and-different
-// value is flagged.
-func partitionKeyMutated(cfg *dbdriver.TableConfig, headerPK string, item map[string]any) bool {
-	if cfg == nil || cfg.PartitionKey == "" || cfg.PartitionKey == idAttr {
-		return false
-	}
-
-	bodyPK, ok := item[cfg.PartitionKey]
-	if !ok {
-		return false
-	}
-
-	return fmt.Sprintf("%v", bodyPK) != headerPK
-}
-
-// partitionKeyMismatch reports whether a create names one logical partition
-// in the x-ms-documentdb-partitionkey header while the body carries another
-// value at the partition-key path. Real Cosmos rejects that with 400 rather
-// than storing the document under either value. A request without the header,
-// or a body without the attribute, is not a mismatch.
-func partitionKeyMismatch(r *http.Request, cfg *dbdriver.TableConfig, item map[string]any) bool {
-	if r.Header.Get("X-Ms-Documentdb-Partitionkey") == "" {
-		return false
-	}
-
-	pkAttr := idAttr
-	if cfg != nil && cfg.PartitionKey != "" {
-		pkAttr = cfg.PartitionKey
-	}
-
-	bodyPK, ok := item[pkAttr]
-	if !ok {
-		return false
-	}
-
-	return fmt.Sprintf("%v", bodyPK) != docPartitionKey(r)
-}
-
-// isUpsert reports whether a document write carries the Cosmos upsert flag,
-// which turns a create (POST /docs) into a create-or-replace and suppresses the
-// duplicate-id conflict.
-func isUpsert(r *http.Request) bool {
-	return strings.EqualFold(r.Header.Get("X-Ms-Documentdb-Is-Upsert"), "true")
-}
-
-// ifMatch returns the If-Match precondition etag a replace/delete carries, or ""
-// when none is set. The azcosmos SDK sends ItemOptions.IfMatchEtag as this
-// header; the value is compared verbatim against the document's stored _etag.
-func ifMatch(r *http.Request) string {
-	return r.Header.Get("If-Match")
 }
 
 func partitionKeyAttribute(pk *partitionKeyDef) string {
@@ -1528,34 +970,6 @@ func uniqueKeyPolicyFromDef(keys []uniqueKeyDef) *uniqueKeyPolicy {
 	return &uniqueKeyPolicy{UniqueKeys: keys}
 }
 
-// addSystemProps sets a document's system properties for a response: the
-// rid-based _rid and _self are always derived from where the document lives
-// (a client-sent value is ignored, as in real Cosmos); _etag and _ts come from
-// the last write. A document written through the Go library has no _ts, so it
-// answers with its container's.
-func (h *Handler) addSystemProps(item map[string]any, loc docLocation) {
-	if item == nil {
-		return
-	}
-
-	id, _ := item[idAttr].(string)
-	rid := loc.documentRID(item)
-	item[sysRID] = rid
-	item["_self"] = loc.selfLink(rid)
-
-	if _, ok := item["_etag"]; !ok {
-		item["_etag"] = `"` + id + `"`
-	}
-
-	if _, ok := item["_ts"]; !ok {
-		item["_ts"] = tsOf(h.meta.ContainerUpdatedAt(loc.table))
-	}
-
-	if _, ok := item["_attachments"]; !ok {
-		item["_attachments"] = "attachments/"
-	}
-}
-
 // JSON helpers.
 
 func decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
@@ -1567,29 +981,6 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	}
 
 	return true
-}
-
-// decodeDocument reads a document body, enforcing Cosmos's 2 MB item size
-// limit (413 RequestEntityTooLarge) before decoding it.
-func decodeDocument(w http.ResponseWriter, r *http.Request) (map[string]any, bool) {
-	raw, err := io.ReadAll(io.LimitReader(r.Body, maxDocumentBytes+1))
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "BadRequest", "read body: "+err.Error())
-		return nil, false
-	}
-
-	if len(raw) > maxDocumentBytes {
-		writeError(w, http.StatusRequestEntityTooLarge, "RequestEntityTooLarge", "Request size is too large")
-		return nil, false
-	}
-
-	out := map[string]any{}
-	if err := json.Unmarshal(raw, &out); err != nil {
-		writeError(w, http.StatusBadRequest, "BadRequest", "invalid JSON: "+err.Error())
-		return nil, false
-	}
-
-	return out, true
 }
 
 func decodeAnyJSON(w http.ResponseWriter, r *http.Request) (map[string]any, bool) {
@@ -1616,8 +1007,8 @@ func writeError(w http.ResponseWriter, status int, code, msg string) {
 
 func writeErr(w http.ResponseWriter, err error) {
 	switch {
-	case errors.Is(err, errDocumentTooLarge):
-		writeError(w, http.StatusRequestEntityTooLarge, "RequestEntityTooLarge", "Request size is too large")
+	case cerrors.ReasonOf(err) == dbdriver.CosmosDocumentTooLarge:
+		writeError(w, http.StatusRequestEntityTooLarge, dbdriver.CosmosDocumentTooLarge, cerrors.Message(err))
 	case cerrors.IsNotFound(err):
 		writeError(w, http.StatusNotFound, "NotFound", cerrors.Message(err))
 	case cerrors.IsAlreadyExists(err):
@@ -1625,7 +1016,7 @@ func writeErr(w http.ResponseWriter, err error) {
 	case cerrors.IsInvalidArgument(err):
 		writeError(w, http.StatusBadRequest, "BadRequest", cerrors.Message(err))
 	case cerrors.IsFailedPrecondition(err):
-		writeError(w, http.StatusPreconditionFailed, "PreconditionFailed", cerrors.Message(err))
+		writeError(w, http.StatusPreconditionFailed, dbdriver.CosmosPreconditionFailed, cerrors.Message(err))
 	default:
 		writeError(w, http.StatusInternalServerError, "InternalServerError", cerrors.Message(err))
 	}

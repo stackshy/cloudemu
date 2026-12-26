@@ -79,7 +79,7 @@ func (m *Mock) readPageLocked(table string, plan func(td *tableData) (*itemindex
 		return nil, err
 	}
 
-	page.ItemKey = func(key map[string]any) string { return itemKey(td.config, key) }
+	page.ItemKey = func(key map[string]any) string { return itemKey(&td.config, key) }
 
 	return itemindex.Read(td.items, page)
 }

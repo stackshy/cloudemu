@@ -36,6 +36,16 @@ Azure's `database` service · portable interface `driver.Database` · [Azure ind
 
 Discovered by type assertion; only some providers implement these.
 
+### CosmosDocuments
+
+CosmosDocuments is the Azure Cosmos DB document surface. Each call checks and
+
+| Operation | Description |
+| --- | --- |
+| `DeleteDocument` | DeleteDocument returns the document it deleted. |
+| `PatchDocument` | PatchDocument applies the operations in order, or none when one fails. |
+| `WriteDocument` | WriteDocument stores doc and returns it as stored. created reports that no |
+
 ### TableAttributes
 
 TableAttributes is an OPTIONAL capability, discovered by type assertion (like

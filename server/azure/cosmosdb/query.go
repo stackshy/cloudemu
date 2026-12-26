@@ -132,7 +132,7 @@ func (h *Handler) matchDocuments(
 
 	loc := newDocLocation(coll, cfg)
 	for _, it := range items {
-		h.addSystemProps(it, loc)
+		addSystemProps(it, loc)
 	}
 
 	return cosmosFilter(items, stmt.Where)

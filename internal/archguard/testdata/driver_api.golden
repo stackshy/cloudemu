@@ -1519,6 +1519,9 @@ services/database/driver.Backuper.RestoreTableToPointInTime(context.Context, str
 services/database/driver.ContributorInsighter.DescribeContributorInsights(context.Context, string, string) (string, float64, error)
 services/database/driver.ContributorInsighter.ListContributorInsights(context.Context, string) ([]ContributorInsightsSummary, error)
 services/database/driver.ContributorInsighter.UpdateContributorInsights(context.Context, string, string, bool) (string, error)
+services/database/driver.CosmosDocuments.DeleteDocument(context.Context, string, map[string]any, string) (map[string]any, error)
+services/database/driver.CosmosDocuments.PatchDocument(context.Context, string, map[string]any, *CosmosPatch, string) (map[string]any, error)
+services/database/driver.CosmosDocuments.WriteDocument(context.Context, string, map[string]any, CosmosWriteMode, string) (map[string]any, bool, error)
 services/database/driver.Database.BatchGetItems(context.Context, string, []map[string]any) ([]map[string]any, error)
 services/database/driver.Database.BatchPutItems(context.Context, string, []map[string]any) error
 services/database/driver.Database.CreateIndex(context.Context, string, GSIConfig) (*IndexInfo, error)

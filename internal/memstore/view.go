@@ -102,6 +102,14 @@ func newView[V any](entry func(key string, v V) (string, bool)) *view[V] {
 	return &view[V]{entryOf: entry, keys: map[string]string{}, entries: map[string]string{}}
 }
 
+// HasView reports whether the store has a view of that name.
+func (s *Store[V]) HasView(name string) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	return s.idx.views[name] != nil
+}
+
 // DropView removes a view.
 func (s *Store[V]) DropView(name string) {
 	s.mu.Lock()
