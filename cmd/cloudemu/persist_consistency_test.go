@@ -528,7 +528,7 @@ const (
 	eksWorkers       = 4
 	childExports     = 300
 	childWorkers     = 4
-	churnPause       = 20 * time.Millisecond // keeps the state of a long churn small
+	churnPause       = 5 * time.Millisecond // keeps the state of a long churn small
 	busyExportBudget = 10 * time.Second
 	instantBudget    = 10 * time.Minute
 )
