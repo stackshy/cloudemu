@@ -44,13 +44,13 @@ X-Amzn-Errortype: PreconditionFailedException
 }
 
 ## writeErr PermissionDenied
-status: 500
+status: 403
 Content-Type: application/json
-X-Amzn-Errortype: ServiceException
+X-Amzn-Errortype: AccessDeniedException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "Type": "ServiceException",
+  "Type": "AccessDeniedException",
   "message": "golden \"msg\" & <tag>"
 }
 
@@ -61,7 +61,7 @@ X-Amzn-Errortype: TooManyRequestsException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "Reason": "ReservedFunctionConcurrentInvocationLimitExceeded",
+  "Reason": "CallerRateLimitExceeded",
   "Type": "TooManyRequestsException",
   "message": "golden \"msg\" & <tag>"
 }
@@ -78,57 +78,57 @@ X-Amzn-Errortype: ServiceException
 }
 
 ## writeErr Unimplemented
-status: 500
+status: 404
 Content-Type: application/json
-X-Amzn-Errortype: ServiceException
+X-Amzn-Errortype: UnknownOperationException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "Type": "ServiceException",
+  "Type": "UnknownOperationException",
   "message": "golden \"msg\" & <tag>"
 }
 
 ## writeErr ResourceExhausted
-status: 500
+status: 400
 Content-Type: application/json
-X-Amzn-Errortype: ServiceException
+X-Amzn-Errortype: CodeStorageExceededException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "Type": "ServiceException",
+  "Type": "CodeStorageExceededException",
   "message": "golden \"msg\" & <tag>"
 }
 
 ## writeErr Unavailable
-status: 500
+status: 503
 Content-Type: application/json
-X-Amzn-Errortype: ServiceException
+X-Amzn-Errortype: ServiceUnavailable
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "Type": "ServiceException",
+  "Type": "ServiceUnavailable",
   "message": "golden \"msg\" & <tag>"
 }
 
 ## writeErr Unauthenticated
-status: 500
+status: 403
 Content-Type: application/json
-X-Amzn-Errortype: ServiceException
+X-Amzn-Errortype: UnrecognizedClientException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "Type": "ServiceException",
+  "Type": "UnrecognizedClientException",
   "message": "golden \"msg\" & <tag>"
 }
 
 ## writeErr Aborted
-status: 500
+status: 412
 Content-Type: application/json
-X-Amzn-Errortype: ServiceException
+X-Amzn-Errortype: PreconditionFailedException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "Type": "ServiceException",
+  "Type": "PreconditionFailedException",
   "message": "golden \"msg\" & <tag>"
 }
 

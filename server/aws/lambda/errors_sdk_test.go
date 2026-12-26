@@ -17,7 +17,6 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/features/inject"
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
-	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
 
@@ -27,25 +26,22 @@ var errInjectedShape = errors.New("wrong answer to an injected error")
 // as the status and code of
 // https://docs.aws.amazon.com/lambda/latest/api/API_Invoke.html and CommonErrors.html.
 func TestErrorsInjected(t *testing.T) {
-	gap := &servetest.Gap{Issues: []string{"F1"}, Symptom: `status 500 ServiceException`}
-
 	for _, tt := range []struct {
 		code   cerrors.Code
 		status int
 		want   string
-		gap    *servetest.Gap
 	}{
-		{cerrors.Throttled, http.StatusTooManyRequests, "TooManyRequestsException", nil},
-		{cerrors.PermissionDenied, http.StatusForbidden, "AccessDeniedException", gap},
-		{cerrors.Unauthenticated, http.StatusForbidden, "UnrecognizedClientException", gap},
-		{cerrors.Unavailable, http.StatusServiceUnavailable, "ServiceUnavailable", gap},
-		{cerrors.Aborted, http.StatusPreconditionFailed, "PreconditionFailedException", gap},
-		{cerrors.NotFound, http.StatusNotFound, "ResourceNotFoundException", nil},
+		{cerrors.Throttled, http.StatusTooManyRequests, "TooManyRequestsException"},
+		{cerrors.PermissionDenied, http.StatusForbidden, "AccessDeniedException"},
+		{cerrors.Unauthenticated, http.StatusForbidden, "UnrecognizedClientException"},
+		{cerrors.Unavailable, http.StatusServiceUnavailable, "ServiceUnavailable"},
+		{cerrors.Aborted, http.StatusPreconditionFailed, "PreconditionFailedException"},
+		{cerrors.NotFound, http.StatusNotFound, "ResourceNotFoundException"},
 	} {
 		t.Run(tt.code.String(), func(t *testing.T) {
-			servetest.Expect(t, tt.gap, tt.code.String(), func() error {
-				return injectedInvoke(t, tt.code, tt.status, tt.want)
-			})
+			if err := injectedInvoke(t, tt.code, tt.status, tt.want); err != nil {
+				t.Error(err)
+			}
 		})
 	}
 }
