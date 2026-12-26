@@ -1,6 +1,6 @@
 // Package synapse serves the Azure Synapse Analytics ARM control-plane API
-// (Microsoft.Synapse/workspaces and their sqlPools, bigDataPools and
-// integrationRuntimes). Real azure-sdk-for-go armsynapse clients drive this
+// (Microsoft.Synapse/workspaces and their sqlPools, bigDataPools,
+// integrationRuntimes and managedIdentitySqlControlSettings). Real azure-sdk-for-go armsynapse clients drive this
 // surface the same way they hit management.azure.com.
 //
 // Workspaces own their child pools and runtimes; deleting a workspace cascades
@@ -34,6 +34,7 @@ const (
 	childSQLPools   = "sqlPools"
 	childBigData    = "bigDataPools"
 	childIntRuntime = "integrationRuntimes"
+	childSQLControl = "managedIdentitySqlControlSettings"
 
 	actionPause  = "pause"
 	actionResume = "resume"
@@ -104,6 +105,8 @@ func (h *Handler) serveChild(w http.ResponseWriter, r *http.Request, rp *azurear
 		h.serveBigDataPool(w, r, rp)
 	case strings.EqualFold(rp.SubResource, childIntRuntime):
 		h.serveIntRuntime(w, r, rp)
+	case strings.EqualFold(rp.SubResource, childSQLControl):
+		h.serveSQLControl(w, r, rp)
 	default:
 		azurearm.WriteUnknownType(w, r, rp)
 	}

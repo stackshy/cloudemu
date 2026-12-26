@@ -1,6 +1,10 @@
 package synapse
 
-import "encoding/json"
+import (
+	"encoding/json"
+
+	"github.com/stackshy/cloudemu/v2/services/synapse/driver"
+)
 
 // ARM resource type strings reported in response bodies.
 const (
@@ -8,6 +12,7 @@ const (
 	armTypeSQLPool     = providerName + "/workspaces/sqlPools"
 	armTypeBigDataPool = providerName + "/workspaces/bigDataPools"
 	armTypeIntRuntime  = providerName + "/workspaces/integrationRuntimes"
+	armTypeSQLControl  = providerName + "/workspaces/managedIdentitySqlControlSettings"
 )
 
 // listEnvelope is the ARM {value:[...]} collection response. nextLink is omitted:
@@ -181,4 +186,30 @@ type integrationRuntimeStatusProps struct {
 	Type            string `json:"type"`
 	State           string `json:"state"`
 	DataFactoryName string `json:"dataFactoryName,omitempty"`
+}
+
+// --- Managed identity SQL control setting ---
+
+type sqlControlRequest struct {
+	Properties struct {
+		Grant struct {
+			DesiredState driver.SQLControlState `json:"desiredState"`
+		} `json:"grantSqlControlToManagedIdentity"`
+	} `json:"properties"`
+}
+
+type sqlControlResponse struct {
+	ID         string          `json:"id"`
+	Name       string          `json:"name"`
+	Type       string          `json:"type"`
+	Properties sqlControlProps `json:"properties"`
+}
+
+type sqlControlProps struct {
+	Grant sqlControlGrant `json:"grantSqlControlToManagedIdentity"`
+}
+
+type sqlControlGrant struct {
+	DesiredState driver.SQLControlState `json:"desiredState"`
+	ActualState  driver.SQLControlState `json:"actualState"`
 }
