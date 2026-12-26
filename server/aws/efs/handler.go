@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/efs/driver"
 )
 
@@ -47,9 +48,9 @@ const signingName = "elasticfilesystem"
 
 // Routes declares EFS's REST API, every path under its version prefix.
 func (*Handler) Routes() []server.Route {
-	return []server.Route{
+	return server.WithCodec(awsjson.REST(errorTable()), []server.Route{
 		{Service: signingName, Match: server.Match{PathPrefix: apiPrefix}, Owns: claimsRequest},
-	}
+	})
 }
 
 // claimsRequest reports whether r is a request this handler serves.

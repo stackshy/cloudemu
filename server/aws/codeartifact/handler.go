@@ -30,6 +30,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	"github.com/stackshy/cloudemu/v2/services/codeartifact/driver"
 )
@@ -92,7 +93,7 @@ func (h *Handler) Routes() []server.Route {
 		routes = append(routes, server.Route{Service: SigningName, Match: server.Match{Template: p}, Owns: h.claimsRequest})
 	}
 
-	return routes
+	return server.WithCodec(awsjson.REST(awsjson.RESTErrors()), routes)
 }
 
 // claimsRequest reports whether r is a request this handler serves.

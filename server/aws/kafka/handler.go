@@ -19,6 +19,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/kafka/driver"
 )
 
@@ -83,11 +84,11 @@ const signingName = "kafka"
 // other services, so a /v1/ call is a predicate the router tries in declared
 // order.
 func (*Handler) Routes() []server.Route {
-	return []server.Route{
+	return server.WithCodec(awsjson.REST(errorTable()), []server.Route{
 		{Service: signingName, Match: server.Match{PathPrefix: prefixReplication}, Owns: claimsRequest},
 		{Service: signingName, Match: server.Match{PathPrefix: prefixV2}, Owns: claimsRequest},
 		{Service: signingName, Owns: claimsRequest},
-	}
+	})
 }
 
 // claimsRequest reports whether r is a request this handler serves.

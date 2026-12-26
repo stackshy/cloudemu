@@ -23,6 +23,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsrestxml"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -141,9 +142,9 @@ func md5Sum(data []byte) []byte {
 // tried after every other route and declines requests of other protocols or
 // signed for another service.
 func (*Handler) Routes() []server.Route {
-	return []server.Route{
+	return server.WithCodec(awsrestxml.S3(awsrestxml.S3Errors()), []server.Route{
 		{Service: serviceName, Catchall: true, Owns: claimsRequest},
-	}
+	})
 }
 
 // claimsRequest reports whether r is a request this handler serves.

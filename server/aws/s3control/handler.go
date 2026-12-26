@@ -23,6 +23,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsauthz"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsrestxml"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -56,9 +57,9 @@ func New(b driver.Bucket) *Handler {
 // Routes declares the S3 Control tagging API, which carries the account in a
 // header.
 func (*Handler) Routes() []server.Route {
-	return []server.Route{
+	return server.WithCodec(awsrestxml.ErrorResponse("", errorTable()), []server.Route{
 		{Service: serviceName, Match: server.Match{PathPrefix: tagsPrefix}, Owns: claimsRequest},
-	}
+	})
 }
 
 // claimsRequest reports whether r is a request this handler serves.

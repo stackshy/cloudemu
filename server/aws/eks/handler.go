@@ -27,6 +27,7 @@ import (
 	eksdriver "github.com/stackshy/cloudemu/v2/providers/aws/eks/driver"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsidentity"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 )
 
 const (
@@ -92,13 +93,13 @@ const signingName = "eks"
 // before it claimed, so its tag route is a predicate the router tries in
 // declared order, after theirs.
 func (*Handler) Routes() []server.Route {
-	return []server.Route{
+	return server.WithCodec(awsjson.REST(errorTable()), []server.Route{
 		{Service: signingName, Match: server.Match{Template: pathPrefix + "/**"}, Owns: claimsRequest},
 		{Service: signingName, Match: server.Match{Template: pathAccessPolicies, Methods: []string{http.MethodGet}}, Owns: claimsRequest},
 		{Service: signingName, Match: server.Match{Template: pathAddonVersions, Methods: []string{http.MethodGet}}, Owns: claimsRequest},
 		{Service: signingName, Match: server.Match{Template: pathAddonSchemas, Methods: []string{http.MethodGet}}, Owns: claimsRequest},
 		{Service: signingName, Owns: claimsRequest},
-	}
+	})
 }
 
 // claimsRequest reports whether r is a request this handler serves.

@@ -18,6 +18,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/mwaa/driver"
 )
 
@@ -56,12 +57,12 @@ const signingName = "airflow"
 func (*Handler) Routes() []server.Route {
 	post := []string{http.MethodPost}
 
-	return []server.Route{
+	return server.WithCodec(awsjson.REST(errorTable()), []server.Route{
 		{Service: signingName, Match: server.Match{Template: "/" + rootEnvironments + "/**"}, Owns: claimsRequest},
 		{Service: signingName, Match: server.Match{Template: "/" + rootCliToken + "/{name}", Methods: post}, Owns: claimsRequest},
 		{Service: signingName, Match: server.Match{Template: "/" + rootWebToken + "/{name}", Methods: post}, Owns: claimsRequest},
 		{Service: signingName, Owns: claimsRequest},
-	}
+	})
 }
 
 // claimsRequest reports whether r is a request this handler serves.

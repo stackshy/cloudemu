@@ -51,6 +51,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	badriver "github.com/stackshy/cloudemu/v2/services/bedrockagent/driver"
 )
 
@@ -105,7 +106,7 @@ func (*Handler) Routes() []server.Route {
 		routes = append(routes, server.Route{Service: arnServiceBedrock, Match: server.Match{Template: p + "/**"}, Owns: claimsRequest})
 	}
 
-	return append(routes, server.Route{Service: arnServiceBedrock, Owns: claimsRequest})
+	return server.WithCodec(awsjson.REST(awsjson.RESTErrors()), append(routes, server.Route{Service: arnServiceBedrock, Owns: claimsRequest}))
 }
 
 // claimsRequest reports whether r is a request this handler serves.

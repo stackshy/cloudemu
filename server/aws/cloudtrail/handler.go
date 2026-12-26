@@ -116,10 +116,10 @@ const signingName = "cloudtrail"
 // Routes declares both X-Amz-Target forms of the JSON protocol: the short one
 // the Go SDK sends and the fully qualified one botocore sends.
 func (*Handler) Routes() []server.Route {
-	return []server.Route{
+	return server.WithCodec(awsjson.RPC(errorTable()), []server.Route{
 		{Service: signingName, Match: server.Match{TargetPrefix: targetPrefix}},
 		{Service: signingName, Match: server.Match{TargetPrefix: qualifiedTargetPrefix}},
-	}
+	})
 }
 
 // operationName extracts the operation name from an X-Amz-Target header,

@@ -19,6 +19,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/appsync/driver"
 )
 
@@ -78,11 +79,11 @@ const signingName = "appsync"
 // Routes declares the AppSync REST API. /v1/tags is shared with other
 // services, so a tag call is a predicate the router tries in declared order.
 func (*Handler) Routes() []server.Route {
-	return []server.Route{
+	return server.WithCodec(awsjson.REST(errorTable()), []server.Route{
 		{Service: signingName, Match: server.Match{Template: "/v1/" + rootAPIs + "/**"}, Owns: claimsRequest},
 		{Service: signingName, Match: server.Match{Template: "/v1/" + rootDomainNames + "/**"}, Owns: claimsRequest},
 		{Service: signingName, Owns: claimsRequest},
-	}
+	})
 }
 
 // claimsRequest reports whether r is a request this handler serves.

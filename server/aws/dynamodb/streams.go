@@ -57,7 +57,7 @@ func NewStreams(db dbdriver.Database) *StreamsHandler {
 
 // Routes declares the X-Amz-Target prefix of the service's JSON protocol.
 func (*StreamsHandler) Routes() []server.Route {
-	return []server.Route{{Service: iamServicePrefix, Match: server.Match{TargetPrefix: streamsTargetPrefix}}}
+	return server.WithCodec(awsjson.RPC(errorTable()), []server.Route{{Service: iamServicePrefix, Match: server.Match{TargetPrefix: streamsTargetPrefix}}})
 }
 
 // ServeHTTP dispatches DynamoDB Streams operations based on X-Amz-Target.

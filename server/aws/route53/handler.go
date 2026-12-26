@@ -22,6 +22,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsrestxml"
 	dnsdriver "github.com/stackshy/cloudemu/v2/services/dns/driver"
 )
 
@@ -60,9 +61,9 @@ func New(d dnsdriver.DNS) *Handler {
 
 // Routes declares the Route 53 REST API, every path under its version prefix.
 func (*Handler) Routes() []server.Route {
-	return []server.Route{
+	return server.WithCodec(awsrestxml.ErrorResponse(xmlns, errorTable()), []server.Route{
 		{Service: serviceName, Match: server.Match{PathPrefix: "/2013-04-01/"}, Owns: claimsRequest},
-	}
+	})
 }
 
 // claimsRequest reports whether r is a request this handler serves.

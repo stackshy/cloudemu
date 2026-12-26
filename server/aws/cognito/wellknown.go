@@ -8,6 +8,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	cognitodriver "github.com/stackshy/cloudemu/v2/services/cognito/driver"
 )
 
@@ -34,13 +35,13 @@ func NewWellKnown(keys cognitodriver.KeySetProvider) *WellKnown {
 // Routes declares the user pool's public OpenID documents, which callers
 // fetch unsigned.
 func (*WellKnown) Routes() []server.Route {
-	return []server.Route{
+	return server.WithCodec(awsjson.REST(awsjson.RESTErrors()), []server.Route{
 		{
 			Service: iamService,
 			Match:   server.Match{Template: "/{pool}/.well-known/{doc}", Methods: []string{http.MethodGet}},
 			Owns:    claimsRequest,
 		},
-	}
+	})
 }
 
 // claimsRequest reports whether r is a request this handler serves.

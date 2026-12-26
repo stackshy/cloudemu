@@ -21,6 +21,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/server/wire/sigv4"
 	"github.com/stackshy/cloudemu/v2/services/aps/driver"
 )
@@ -65,9 +66,9 @@ const signingName = "aps"
 // shared with Grafana and /tags with other services, so every call is a
 // predicate the router tries in declared order.
 func (*Handler) Routes() []server.Route {
-	return []server.Route{
+	return server.WithCodec(awsjson.REST(awsjson.RESTErrors()), []server.Route{
 		{Service: signingName, Owns: claimsRequest},
-	}
+	})
 }
 
 // claimsRequest reports whether r is a request this handler serves.

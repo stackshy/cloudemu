@@ -85,7 +85,7 @@ func (h *Handler) Routes() []server.Route {
 		})
 	}
 
-	return append(routes, server.Route{Service: signingName, Owns: h.claimsRequest})
+	return server.WithCodec(awsjson.REST(errorTable()), append(routes, server.Route{Service: signingName, Owns: h.claimsRequest}))
 }
 
 // isSharedTagPath reports whether p is a tag operation path Kinesis Video

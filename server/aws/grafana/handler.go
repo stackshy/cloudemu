@@ -18,6 +18,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/server/wire/sigv4"
 	"github.com/stackshy/cloudemu/v2/services/grafana/driver"
 )
@@ -146,14 +147,14 @@ func pathShape(segs []string) string {
 // APS and /tags with other services, so those calls are a predicate the
 // router tries in declared order.
 func (h *Handler) Routes() []server.Route {
-	return []server.Route{
+	return server.WithCodec(awsjson.REST(awsjson.RESTErrors()), []server.Route{
 		{
 			Service: sigV4ServiceGrafana,
 			Match:   server.Match{Template: "/" + rootVersions, Methods: []string{http.MethodGet}},
 			Owns:    h.claimsRequest,
 		},
 		{Service: sigV4ServiceGrafana, Owns: h.claimsRequest},
-	}
+	})
 }
 
 // claimsRequest reports whether r is a request this handler serves.

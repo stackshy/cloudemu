@@ -109,7 +109,7 @@ const signingName = "elasticloadbalancing"
 // which the query normalizer parses before routing, so the route is a
 // predicate the router tries in declared order.
 func (*Handler) Routes() []server.Route {
-	return []server.Route{{Service: signingName, Owns: claimsQuery}}
+	return server.WithCodec(awsquery.Query(Namespace, awsquery.QueryErrors()), []server.Route{{Service: signingName, Owns: claimsQuery}})
 }
 
 // claimsQuery reports whether r, a request whose form is parsed, is an Elastic Load Balancing v2 query call.

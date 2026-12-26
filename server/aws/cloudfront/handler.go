@@ -62,6 +62,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsrestxml"
 	cfdriver "github.com/stackshy/cloudemu/v2/services/cloudfront/driver"
 )
 
@@ -110,9 +111,9 @@ func New(d cfdriver.CloudFront, opts ...Option) *Handler {
 // Routes declares the CloudFront REST API, every path under its version
 // prefix.
 func (*Handler) Routes() []server.Route {
-	return []server.Route{
+	return server.WithCodec(awsrestxml.ErrorResponse(xmlns, awsrestxml.ErrorResponseErrors()), []server.Route{
 		{Service: serviceName, Match: server.Match{PathPrefix: apiPrefix + "/"}, Owns: claimsRequest},
-	}
+	})
 }
 
 // claimsRequest reports whether r is a request this handler serves.

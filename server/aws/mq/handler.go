@@ -20,6 +20,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	"github.com/stackshy/cloudemu/v2/services/mq/driver"
 )
@@ -66,10 +67,10 @@ func New(d driver.MQ) *Handler {
 // MSK and /v1/tags with other services, so those calls are a predicate the
 // router tries in declared order.
 func (*Handler) Routes() []server.Route {
-	return []server.Route{
+	return server.WithCodec(awsjson.REST(errorTable()), []server.Route{
 		{Service: credentialScopeMQ, Match: server.Match{Template: "/v1/" + rootBrokers + "/**"}, Owns: claimsRequest},
 		{Service: credentialScopeMQ, Owns: claimsRequest},
-	}
+	})
 }
 
 // claimsRequest reports whether r is a request this handler serves.

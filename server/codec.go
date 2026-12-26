@@ -13,3 +13,14 @@ type Codec interface {
 	// WriteNotImplemented answers an operation cloudemu does not have.
 	WriteNotImplemented(w http.ResponseWriter, r *http.Request)
 }
+
+// PickCodec is the codec of a route whose requests come in more than one
+// protocol. It returns the codec of the one r speaks.
+type PickCodec func(r *http.Request) Codec
+
+// WriteError writes err in the protocol of r.
+func (p PickCodec) WriteError(w http.ResponseWriter, r *http.Request, err error) { p(r).WriteError(w, r, err) }
+
+// WriteNotImplemented answers an operation cloudemu does not have, in the
+// protocol of r.
+func (p PickCodec) WriteNotImplemented(w http.ResponseWriter, r *http.Request) { p(r).WriteNotImplemented(w, r) }

@@ -131,13 +131,13 @@ func New(n notifdriver.Notification) *Handler {
 func (*Handler) Routes() []server.Route {
 	get := []string{http.MethodGet}
 
-	return []server.Route{
+	return server.WithCodec(awsquery.Query(Namespace, errorTable()), []server.Route{
 		{Service: serviceName, Match: server.Match{
 			Template: "/", Methods: get, Query: map[string]string{"Action": actionConfirmSubscription},
 		}},
 		{Service: serviceName, Match: server.Match{Template: "/{cert}", Methods: get}, Owns: isSigningCertRequest},
 		{Service: serviceName, Owns: claimsQuery},
-	}
+	})
 }
 
 // serviceName is the SigV4 signing name of SNS.

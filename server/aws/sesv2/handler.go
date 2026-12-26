@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/sesv2/driver"
 )
 
@@ -81,9 +82,9 @@ const signingName = "ses"
 
 // Routes declares the SES v2 REST API, every path under /v2/email/.
 func (h *Handler) Routes() []server.Route {
-	return []server.Route{
+	return server.WithCodec(awsjson.REST(errorTable()), []server.Route{
 		{Service: signingName, Match: server.Match{PathPrefix: apiPrefix}, Owns: h.claimsRequest},
-	}
+	})
 }
 
 // claimsRequest reports whether r is a request this handler serves.

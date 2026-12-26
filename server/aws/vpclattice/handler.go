@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/vpclattice/driver"
 )
 
@@ -67,7 +68,7 @@ func (h *Handler) Routes() []server.Route {
 		routes = append(routes, server.Route{Service: SigningName, Match: server.Match{Template: "/" + root + "/**"}, Owns: h.claimsRequest})
 	}
 
-	return append(routes, server.Route{Service: SigningName, Owns: h.claimsRequest})
+	return server.WithCodec(awsjson.REST(awsjson.RESTErrors()), append(routes, server.Route{Service: SigningName, Owns: h.claimsRequest}))
 }
 
 // claimsRequest reports whether r is a request this handler serves.
