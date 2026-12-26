@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/providers/azure/apimanagement"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/apimanagement/driver"
 )
 
 // Child collection path segments under .../service/{name}/.
@@ -28,28 +28,28 @@ const (
 
 // childStore is the child-resource half of Store.
 type childStore interface {
-	ListResources(ctx context.Context, sub, rg, svc, key string) ([]apimanagement.ChildResource, error)
-	GetResource(ctx context.Context, sub, rg, svc, key, name string) (apimanagement.ChildResource, error)
+	ListResources(ctx context.Context, sub, rg, svc, key string) ([]driver.ChildResource, error)
+	GetResource(ctx context.Context, sub, rg, svc, key, name string) (driver.ChildResource, error)
 	PutResource(
 		ctx context.Context, sub, rg, svc, key, name string, props json.RawMessage, ifMatch string, merge bool,
-	) (apimanagement.ChildResource, bool, error)
+	) (driver.ChildResource, bool, error)
 	DeleteResource(ctx context.Context, sub, rg, svc, key, name, ifMatch string) (bool, error)
 	ResourceSecrets(ctx context.Context, sub, rg, svc, key, name string) (json.RawMessage, error)
 
-	GetPolicy(ctx context.Context, sub, rg, svc string) (apimanagement.ChildResource, error)
-	PutPolicy(ctx context.Context, sub, rg, svc, value, format, ifMatch string) (apimanagement.ChildResource, bool, error)
+	GetPolicy(ctx context.Context, sub, rg, svc string) (driver.ChildResource, error)
+	PutPolicy(ctx context.Context, sub, rg, svc, value, format, ifMatch string) (driver.ChildResource, bool, error)
 	DeletePolicy(ctx context.Context, sub, rg, svc, ifMatch string) (bool, error)
 
-	GetPortalSetting(ctx context.Context, sub, rg, svc, name string) (apimanagement.ChildResource, error)
+	GetPortalSetting(ctx context.Context, sub, rg, svc, name string) (driver.ChildResource, error)
 	PutPortalSetting(
 		ctx context.Context, sub, rg, svc, name string, props json.RawMessage, ifMatch string,
-	) (apimanagement.ChildResource, error)
+	) (driver.ChildResource, error)
 	DelegationValidationKey(ctx context.Context, sub, rg, svc string) (string, error)
 
-	GetTenantAccess(ctx context.Context, sub, rg, svc, name string) (apimanagement.TenantAccess, error)
+	GetTenantAccess(ctx context.Context, sub, rg, svc, name string) (driver.TenantAccess, error)
 	UpdateTenantAccess(
 		ctx context.Context, sub, rg, svc, name string, enabled *bool, ifMatch string,
-	) (apimanagement.TenantAccess, error)
+	) (driver.TenantAccess, error)
 }
 
 // childSegments returns the path segments after .../service/{name}/. ParsePath
@@ -205,7 +205,7 @@ func (h *Handler) putPolicy(w http.ResponseWriter, r *http.Request, c *childScop
 // portalsettings/delegation/listSecrets.
 func (h *Handler) servePortal(w http.ResponseWriter, r *http.Request, c *childScope) {
 	switch {
-	case len(c.segs) == actionSegs && strings.EqualFold(c.segs[1], apimanagement.PortalDelegation) &&
+	case len(c.segs) == actionSegs && strings.EqualFold(c.segs[1], driver.PortalDelegation) &&
 		strings.EqualFold(c.segs[2], actListSecrets) && r.Method == http.MethodPost:
 		h.delegationSecrets(w, r, c)
 	case len(c.segs) != itemSegs:

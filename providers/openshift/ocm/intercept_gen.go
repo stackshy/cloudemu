@@ -65,6 +65,9 @@ func (a *API) GetCluster(ctx context.Context, id string) (*Cluster, error) {
 }
 
 func (a *API) Kubeconfig(ctx context.Context, id string) ([]byte, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Kubeconfig(ctx, id)
 	}
