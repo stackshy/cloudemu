@@ -1420,6 +1420,7 @@ jobs:
           echo "PR: concurrent writers on the migrated OCI, Kubernetes and OpenShift stores (A10)"
           go test -race -count=1 -run TestConcurrent ./providers/oci/compute ./providers/oci/identity ./providers/oci/logging ./providers/oci/monitoring ./providers/oci/nosql ./providers/oci/notifications ./providers/oci/objectstorage ./providers/oci/vault ./providers/oci/vcn ./providers/kubernetes ./providers/openshift/ocm
           go test -race -count=1 ./internal/lifecycle ./seed ./providers/aws/eventbridge ./providers/aws/lambda ./providers/aws/sns ./providers/aws/cloudwatchlogs ./providers/azure/eventgrid ./server/aws/cloudwatchlogs
+          go test -race -count=1 -run 'TestEngineIntercepted' ./providers/kubernetes
           go test -race -count=1 -run 'TestFailedSaveIsLoud|TestRebuildStopsBackgroundWork|TestEnginesKeptOnResetAndRestore' ./server/serverkit
       - name: disk space left
         if: ${{ always() }}
