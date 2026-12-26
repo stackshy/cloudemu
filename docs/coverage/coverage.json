@@ -17040,6 +17040,41 @@
     }
   },
   {
+    "service": "operations",
+    "interface": "Operations",
+    "operations": [
+      {
+        "name": "CancelOperation",
+        "doc": "CancelOperation marks the record canceled, or returns a NotFound error."
+      },
+      {
+        "name": "DeleteOperation",
+        "doc": "DeleteOperation removes the record, or returns a NotFound error."
+      },
+      {
+        "name": "GetOperation",
+        "doc": "GetOperation returns the record named name, or a NotFound error."
+      },
+      {
+        "name": "ListOperations",
+        "doc": "ListOperations returns the records of parent in creation order."
+      }
+    ],
+    "optionalCapabilities": [
+      {
+        "name": "Recorder",
+        "doc": "Recorder is the write side. The operation stage of the interceptor chain",
+        "operations": [
+          {
+            "name": "Record",
+            "doc": "Record stores the operation s describes and returns the record. A record"
+          }
+        ]
+      }
+    ],
+    "providers": {}
+  },
+  {
     "service": "parameterstore",
     "interface": "ParameterStore",
     "operations": [
