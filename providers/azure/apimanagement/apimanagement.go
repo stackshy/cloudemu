@@ -104,6 +104,8 @@ func serviceKey(sub, rg, name string) string {
 // names another location is ErrLocationMismatch. createdAtUtc is minted once;
 // the etag changes on every write. It returns the stored service and whether it
 // was newly created.
+//
+//cloudemu:operation arm
 func (m *Mock) CreateOrUpdateService(
 	_ context.Context, sub, rg, name, location string, in *driver.ServiceInput,
 ) (driver.Service, bool, error) {
@@ -226,6 +228,8 @@ func (m *Mock) nameTakenLocked(name string) error {
 // result is re-validated, so a PATCH cannot blank the publisher fields or leave
 // an invalid SKU/capacity/zones combination. A PATCH on a missing service is a
 // NotFound.
+//
+//cloudemu:operation arm
 func (m *Mock) UpdateService(_ context.Context, sub, rg, name string, in *driver.ServiceInput) (driver.Service, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -317,6 +321,8 @@ func (m *Mock) GetService(_ context.Context, sub, rg, name string) (driver.Servi
 
 // DeleteService soft-deletes the service, reporting whether it existed. It is
 // DeleteServiceIfMatch with no precondition.
+//
+//cloudemu:operation arm
 func (m *Mock) DeleteService(ctx context.Context, sub, rg, name string) (bool, error) {
 	return m.DeleteServiceIfMatch(ctx, sub, rg, name, "")
 }
@@ -328,6 +334,8 @@ func (m *Mock) DeleteService(ctx context.Context, sub, rg, name string) (bool, e
 // its 48-hour retention lapses. It reports whether the service existed; a
 // non-wildcard ifMatch that does not equal the stored etag is a
 // FailedPrecondition.
+//
+//cloudemu:operation arm
 func (m *Mock) DeleteServiceIfMatch(_ context.Context, sub, rg, name, ifMatch string) (bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

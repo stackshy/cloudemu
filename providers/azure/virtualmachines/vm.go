@@ -787,23 +787,31 @@ func isIdempotent(state string, idempotentStates []string) bool {
 }
 
 // StartInstances starts the specified stopped virtual machine instances.
+//
+//cloudemu:operation arm
 func (m *Mock) StartInstances(ctx context.Context, instanceIDs []string) error {
 	return m.transitionInstances(ctx, instanceIDs, &startTransition)
 }
 
 // StopInstances stops the specified running virtual machine instances.
+//
+//cloudemu:operation arm
 func (m *Mock) StopInstances(ctx context.Context, instanceIDs []string) error {
 	return m.transitionInstances(ctx, instanceIDs, &stopTransition)
 }
 
 // PowerOff stops the guest OS of an instance while keeping the VM allocated
 // (Azure PowerState/stopped). Unlike Deallocate, the compute is not released.
+//
+//cloudemu:operation arm
 func (m *Mock) PowerOff(ctx context.Context, instanceID string) error {
 	return m.transitionInstances(ctx, []string{instanceID}, &powerOffTransition)
 }
 
 // Deallocate stops the guest OS and releases the allocated compute of an
 // instance (Azure PowerState/deallocated).
+//
+//cloudemu:operation arm
 func (m *Mock) Deallocate(ctx context.Context, instanceID string) error {
 	return m.transitionInstances(ctx, []string{instanceID}, &deallocateTransition)
 }
@@ -965,11 +973,15 @@ func (m *Mock) GeneralizeInstance(_ context.Context, instanceID string) error {
 }
 
 // RebootInstances reboots the specified running virtual machine instances.
+//
+//cloudemu:operation arm
 func (m *Mock) RebootInstances(ctx context.Context, instanceIDs []string) error {
 	return m.transitionInstances(ctx, instanceIDs, &rebootTransition)
 }
 
 // TerminateInstances terminates the specified virtual machine instances.
+//
+//cloudemu:operation arm
 func (m *Mock) TerminateInstances(ctx context.Context, instanceIDs []string) error {
 	if err := m.transitionInstances(ctx, instanceIDs, &terminateTransition); err != nil {
 		return err
@@ -1089,6 +1101,8 @@ func (m *Mock) GetConsoleOutput(ctx context.Context, instanceID string) ([]byte,
 
 // AssessPatches runs a patch assessment on an instance and returns its start
 // time on the provider clock. No patches are modeled, so it finds none.
+//
+//cloudemu:operation arm
 func (m *Mock) AssessPatches(_ context.Context, instanceID string) (time.Time, error) {
 	if !m.instances.Has(instanceID) {
 		return time.Time{}, cerrors.Newf(cerrors.NotFound, "instance %q not found", instanceID)
@@ -1220,6 +1234,7 @@ func containsValue(values []string, target string) bool {
 	return false
 }
 
+//cloudemu:operation arm
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
 func (m *Mock) CreateVolume(_ context.Context, cfg driver.VolumeConfig) (*driver.VolumeInfo, error) {
 	id := fmt.Sprintf("/subscriptions/sub/resourceGroups/rg/providers/Microsoft.Compute/disks/disk-%d",
@@ -1259,6 +1274,7 @@ func (m *Mock) CreateVolume(_ context.Context, cfg driver.VolumeConfig) (*driver
 // VolumeType/Tier are applied; IOPS/Throughput and Tags are replaced from cfg
 // (PUT is a full resource replacement).
 //
+//cloudemu:operation arm
 //nolint:gocritic // hugeParam: cfg mirrors the driver-interface signature.
 func (m *Mock) UpdateVolume(_ context.Context, id string, cfg driver.VolumeConfig) (*driver.VolumeInfo, error) {
 	var result *driver.VolumeInfo
@@ -1317,6 +1333,7 @@ func applyVolumeUpdate(vol *driver.VolumeInfo, cfg *driver.VolumeConfig) error {
 	return nil
 }
 
+//cloudemu:operation arm
 func (m *Mock) DeleteVolume(_ context.Context, id string) error {
 	vol, ok := m.volumes.Get(id)
 	if !ok {
@@ -1474,6 +1491,7 @@ func sasPermission(access string) string {
 	return "r"
 }
 
+//cloudemu:operation arm
 func (m *Mock) CreateSnapshot(_ context.Context, cfg driver.SnapshotConfig) (*driver.SnapshotInfo, error) {
 	vol, ok := m.volumes.Get(cfg.VolumeID)
 	if !ok {
@@ -1495,6 +1513,7 @@ func (m *Mock) CreateSnapshot(_ context.Context, cfg driver.SnapshotConfig) (*dr
 	return &result, nil
 }
 
+//cloudemu:operation arm
 func (m *Mock) DeleteSnapshot(_ context.Context, id string) error {
 	if !m.snapshots.Delete(id) {
 		return cerrors.Newf(cerrors.NotFound, "snapshot %q not found", id)
@@ -1561,6 +1580,7 @@ func (m *Mock) UpdateImageTags(_ context.Context, id string, tags map[string]str
 	return &result, nil
 }
 
+//cloudemu:operation arm
 func (m *Mock) DeregisterImage(_ context.Context, id string) error {
 	if !m.images.Delete(id) {
 		return cerrors.Newf(cerrors.NotFound, "image %q not found", id)

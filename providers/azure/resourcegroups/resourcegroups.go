@@ -126,14 +126,6 @@ func (m *Mock) CheckResourceGroupExistence(_ context.Context, sub, name string) 
 	return m.Exists(sub, name), nil
 }
 
-// DeleteResourceGroup removes the group sub/name and reports whether it existed.
-func (m *Mock) DeleteResourceGroup(_ context.Context, sub, name string) (bool, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	return m.store.Delete(key(sub, name)), nil
-}
-
 // ListResourceGroups returns copies of every group in sub, ordered by lowercased
 // name.
 func (m *Mock) ListResourceGroups(_ context.Context, sub string) ([]map[string]any, error) {

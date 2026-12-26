@@ -52,6 +52,20 @@ func WithProject(ctx context.Context, project string) context.Context {
 	return WithRequest(ctx, req)
 }
 
+// WithSubscription returns a copy of ctx whose Request carries the Azure
+// subscription in its Scope and keeps every other field. An empty subscription
+// is not stored.
+func WithSubscription(ctx context.Context, subscription string) context.Context {
+	if subscription == "" {
+		return ctx
+	}
+
+	req, _ := FromContext(ctx)
+	req.Scope.Subscription = subscription
+
+	return WithRequest(ctx, req)
+}
+
 // WithAccount returns a copy of ctx whose Request carries account and keeps
 // every other field. An empty account is not stored.
 func WithAccount(ctx context.Context, account string) context.Context {
@@ -98,6 +112,16 @@ func WithRegion(ctx context.Context, region string) context.Context {
 func ProjectOr(ctx context.Context, fallback string) string {
 	if req, ok := FromContext(ctx); ok && req.Project != "" {
 		return req.Project
+	}
+
+	return fallback
+}
+
+// SubscriptionOr returns the Azure subscription on ctx, or fallback when none
+// was stamped. Azure providers pass their configured subscription.
+func SubscriptionOr(ctx context.Context, fallback string) string {
+	if req, ok := FromContext(ctx); ok && req.Scope.Subscription != "" {
+		return req.Scope.Subscription
 	}
 
 	return fallback

@@ -103,6 +103,9 @@ type Deployments interface {
 	DeleteDeployment(ctx context.Context, subscription, resourceGroup, name string) (bool, error)
 	// ListDeployments lists the deployments of one scope, newest first.
 	ListDeployments(ctx context.Context, subscription, resourceGroup string) ([]Deployment, error)
+	// RecordWhatIf takes the finished preview of the deployment at scope, its
+	// ARM path. A preview changes nothing; only its operation keeps the result.
+	RecordWhatIf(ctx context.Context, scope string, res WhatIfResult) (*WhatIfResult, error)
 	// PurgeResourceGroup deletes every deployment of a resource group.
 	PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error
 }

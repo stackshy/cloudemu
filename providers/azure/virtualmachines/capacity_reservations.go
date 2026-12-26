@@ -116,6 +116,7 @@ func (m *Mock) reservationsOf(subscription, resourceGroup, group string) []drive
 // group. The reservation sits in the group's location and, for a zonal group,
 // in exactly one of its zones. The SKU and zone are fixed at creation.
 //
+//cloudemu:operation arm
 //nolint:gocritic // res mirrors the interface's by-value request payload.
 func (m *Mock) PutCapacityReservation(
 	_ context.Context, res driver.AzureCapacityReservation,
@@ -232,6 +233,8 @@ func (m *Mock) ListCapacityReservations(
 }
 
 // DeleteCapacityReservation removes a reservation.
+//
+//cloudemu:operation arm
 func (m *Mock) DeleteCapacityReservation(_ context.Context, subscription, resourceGroup, group, name string) error {
 	m.treeMu.Lock()
 	defer m.treeMu.Unlock()

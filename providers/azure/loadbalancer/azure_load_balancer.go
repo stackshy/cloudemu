@@ -26,6 +26,7 @@ func azureLBKey(rg, name string) string {
 // replace: the payload becomes the complete state, so any child (pool, rule,
 // probe, frontend) omitted from it is dropped.
 //
+//cloudemu:operation arm
 //nolint:gocritic // hugeParam: value carries slices copied defensively below.
 func (m *Mock) CreateOrUpdateAzureLoadBalancer(ctx context.Context, rg, name string,
 	lb driver.AzureLoadBalancer,
@@ -137,6 +138,8 @@ func cloneAzureLB(lb driver.AzureLoadBalancer) driver.AzureLoadBalancer {
 
 // UpsertAzureLBBackendPool adds poolName to the load balancer's backend pools
 // if absent, leaving every other child untouched.
+//
+//cloudemu:operation arm
 func (m *Mock) UpsertAzureLBBackendPool(ctx context.Context, rg, name, poolName string) (*driver.AzureLoadBalancer, error) {
 	if poolName == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "backend address pool name is required")
@@ -228,6 +231,7 @@ func poolReferencedBy(lb *driver.AzureLoadBalancer, poolName string) string {
 // UpsertAzureLBNatRule creates or replaces a single inbound NAT rule by name,
 // leaving every other child untouched.
 //
+//cloudemu:operation arm
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
 func (m *Mock) UpsertAzureLBNatRule(
 	ctx context.Context, rg, name, natRuleName string, rule driver.AzureLBNatRule,
