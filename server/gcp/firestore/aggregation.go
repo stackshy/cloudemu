@@ -1,7 +1,7 @@
 package firestore
 
 import (
-	"math"
+	"math/big"
 	"net/http"
 	"strconv"
 	"strings"
@@ -221,48 +221,33 @@ func countValue(c *countAgg, n int) value {
 
 // sumValue sums the numeric values of a field across the documents, ignoring
 // documents where the field is absent or non-numeric. It returns an integer
-// when every summand is an integer and the total neither overflows int64 nor
-// involves a floating value; otherwise a double (NaN if any value is NaN). An
-// empty numeric set sums to integer 0, matching real Firestore.
+// when every summand is an integer and the total fits int64, otherwise a double
+// (NaN if any value is NaN). An empty numeric set sums to integer 0, matching
+// real Firestore.
 func sumValue(path string, docs []map[string]any) value {
-	intSum, floatSum, sawFloat, overflow, sawNaN := accumulateSum(path, docs)
+	var (
+		intSum   big.Int // exact, so only the final total can overflow int64
+		floatSum float64
+		sawFloat bool
+	)
 
-	switch {
-	case sawNaN:
-		return doubleValue(math.NaN())
-	case sawFloat || overflow:
-		return doubleValue(floatSum)
-	default:
-		return intValue(intSum)
-	}
-}
-
-func accumulateSum(path string, docs []map[string]any) (intSum int64, floatSum float64, sawFloat, overflow, sawNaN bool) {
 	for _, d := range docs {
-		f, isInt, ok := numericField(d, path)
-		if !ok {
-			continue
-		}
-
-		floatSum += f
-
-		if math.IsNaN(f) {
-			sawNaN = true
-		}
-
-		if !isInt {
+		switch v := resolveField(d, path).(type) {
+		case int64:
+			intSum.Add(&intSum, big.NewInt(v))
+		case float64:
+			floatSum += v
 			sawFloat = true
-			continue
-		}
-
-		if s, ok := addInt64(intSum, int64(f)); ok {
-			intSum = s
-		} else {
-			overflow = true
 		}
 	}
 
-	return intSum, floatSum, sawFloat, overflow, sawNaN
+	if !sawFloat && intSum.IsInt64() {
+		return intValue(intSum.Int64())
+	}
+
+	total, _ := intSum.Float64()
+
+	return doubleValue(total + floatSum)
 }
 
 // avgValue averages the numeric values of a field. It returns a double, or null
@@ -274,7 +259,7 @@ func avgValue(path string, docs []map[string]any) value {
 	count := 0
 
 	for _, d := range docs {
-		f, _, ok := numericField(d, path)
+		f, ok := numericField(d, path)
 		if !ok {
 			continue
 		}
@@ -291,26 +276,16 @@ func avgValue(path string, docs []map[string]any) value {
 }
 
 // numericField resolves a document field to a float, reporting whether the
-// stored value was an integer (int64) and whether it was numeric at all.
-func numericField(item map[string]any, path string) (f float64, isInt, ok bool) {
+// stored value was numeric.
+func numericField(item map[string]any, path string) (f float64, ok bool) {
 	switch v := resolveField(item, path).(type) {
 	case int64:
-		return float64(v), true, true
+		return float64(v), true
 	case float64:
-		return v, false, true
+		return v, true
 	default:
-		return 0, false, false
-	}
-}
-
-// addInt64 adds two int64 values, reporting false on signed overflow.
-func addInt64(a, b int64) (int64, bool) {
-	s := a + b
-	if (b > 0 && s < a) || (b < 0 && s > a) {
 		return 0, false
 	}
-
-	return s, true
 }
 
 func intValue(n int64) value {

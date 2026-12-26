@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 
 	gcpfirestore "cloud.google.com/go/firestore"
@@ -324,5 +325,42 @@ func TestAggregationCrossDatabaseIsolation(t *testing.T) {
 
 	if got := restAggregateCount(t, ts, project, "named1", "cities", ""); got != 3 {
 		t.Errorf("named1 db count = %d, want 3 (cross-database bleed)", got)
+	}
+}
+
+// runAggregations posts a raw :runAggregationQuery over coll with the given
+// aggregations JSON and returns the status code and the body.
+func runAggregations(t *testing.T, ts *httptest.Server, coll, aggregations string) (int, string) {
+	t.Helper()
+
+	return rest(t, ts, http.MethodPost, "/v1/projects/"+dbProject+"/databases/(default)/documents:runAggregationQuery",
+		`{"structuredAggregationQuery":{"structuredQuery":{"from":[{"collectionId":"`+coll+`"}]},"aggregations":[`+aggregations+`]}}`)
+}
+
+// TestDatabaseAggregationSumInt64 checks that an integer sum is exact while it
+// fits int64, also when an intermediate total does not, and is a double after.
+func TestDatabaseAggregationSumInt64(t *testing.T) {
+	_, ts, _ := newAggServer(t, dbProject)
+
+	for coll, tc := range map[string]struct {
+		values []string
+		want   string
+	}{
+		"overflow":     {[]string{"9223372036854775807", "1"}, `"total":{"doubleValue":9223372036854776000}`},
+		"underflow":    {[]string{"-9223372036854775808", "-1"}, `"total":{"doubleValue":-9223372036854776000}`},
+		"max":          {[]string{"9223372036854775806", "1"}, `"total":{"integerValue":"9223372036854775807"}`},
+		"intermediate": {[]string{"9223372036854775807", "1", "-1"}, `"total":{"integerValue":"9223372036854775807"}`},
+		"beyond2pow53": {[]string{"9007199254740993", "0"}, `"total":{"integerValue":"9007199254740993"}`},
+	} {
+		for i, v := range tc.values {
+			expectREST(t, ts, http.MethodPost,
+				"/v1/projects/"+dbProject+"/databases/(default)/documents/"+coll+"?documentId=d"+strconv.Itoa(i),
+				`{"fields":{"v":{"integerValue":"`+v+`"}}}`, http.StatusOK, "")
+		}
+
+		code, body := runAggregations(t, ts, coll, `{"alias":"total","sum":{"field":{"fieldPath":"v"}}}`)
+		if code != http.StatusOK || !strings.Contains(body, tc.want) {
+			t.Errorf("%s: sum = %d %s, want %s", coll, code, body, tc.want)
+		}
 	}
 }
