@@ -100,7 +100,8 @@ type OperationRenderer struct{}
 // deployed function, or Empty after a delete.
 func (OperationRenderer) RenderOperationResult(op *opdriver.Operation) (response, metadata json.RawMessage, err error) {
 	var detail sdrv.FunctionOperationDetail
-	if err = json.Unmarshal(op.Detail, &detail); err != nil {
+	err = json.Unmarshal(op.Detail, &detail)
+	if err != nil {
 		return nil, nil, err
 	}
 
