@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -44,16 +46,24 @@ func (m *Mock) evaluateDue(ctx context.Context, now time.Time) bool {
 	var (
 		notices []*alarmNotice
 		changed []string
+		watched []*alarmData
 	)
+
+	if len(m.sources) > 0 {
+		watched = slices.Collect(maps.Values(m.alarms.All()))
+	}
+
+	src := m.readAlarmSources(ctx, watched...)
 
 	m.alarmMu.Lock()
 
 	for _, a := range m.alarms.All() {
-		if !alarmeval.Due(a.LastEvaluatedAt, now, alarmeval.EvaluationInterval(alarmPeriod(a), a.EvaluationPeriods)) {
+		if !alarmeval.Due(a.LastEvaluatedAt, now, alarmeval.EvaluationInterval(alarmPeriod(a), a.EvaluationPeriods)) ||
+			!m.sourcesRead(&src, a) {
 			continue
 		}
 
-		if n := m.evaluateStoredLocked(a, now); n != nil {
+		if n := m.evaluateStoredLocked(a, &src, now); n != nil {
 			notices = append(notices, n)
 			changed = append(changed, a.Name)
 		}
@@ -80,17 +90,26 @@ func (m *Mock) evaluateMetricAlarms(ctx context.Context, metrics map[metricstore
 	var (
 		notices []*alarmNotice
 		changed []string
+		watched []*alarmData
 	)
+
+	for _, name := range m.metrics.Watchers(metrics) {
+		if a, ok := m.alarms.Get(name); ok {
+			watched = append(watched, a)
+		}
+	}
+
+	src := m.readAlarmSources(ctx, watched...)
 
 	m.alarmMu.Lock()
 
 	for _, name := range m.metrics.Watchers(metrics) {
 		a, ok := m.alarms.Get(name)
-		if !ok {
+		if !ok || !m.sourcesRead(&src, a) {
 			continue
 		}
 
-		if n := m.evaluateStoredLocked(a, now); n != nil {
+		if n := m.evaluateStoredLocked(a, &src, now); n != nil {
 			notices = append(notices, n)
 			changed = append(changed, a.Name)
 		}
@@ -138,11 +157,11 @@ func alarmParams(alarm *alarmData) alarmeval.Params {
 
 // evaluateLocked evaluates one alarm at now and applies the result. The
 // caller holds alarmMu. It returns the notice to publish, or nil.
-func (m *Mock) evaluateLocked(alarm *alarmData, now time.Time) *alarmNotice {
+func (m *Mock) evaluateLocked(alarm *alarmData, src *sourced, now time.Time) *alarmNotice {
 	params := alarmParams(alarm)
 	at := params.EvaluationTime(now)
 
-	filtered := m.alarmDatums(alarm, &params, at)
+	filtered := m.alarmDatums(alarm, src, &params, at)
 	out := alarmeval.EvaluateWindow(filtered, &params, at)
 
 	alarm.LastEvaluatedAt = now
@@ -156,9 +175,9 @@ func (m *Mock) evaluateLocked(alarm *alarmData, now time.Time) *alarmNotice {
 
 // evaluateStoredLocked evaluates a stored alarm on a private copy and stores
 // the copy. The caller holds alarmMu.
-func (m *Mock) evaluateStoredLocked(a *alarmData, now time.Time) *alarmNotice {
+func (m *Mock) evaluateStoredLocked(a *alarmData, src *sourced, now time.Time) *alarmNotice {
 	next := a.Clone()
-	n := m.evaluateLocked(next, now)
+	n := m.evaluateLocked(next, src, now)
 	m.alarms.Set(next.Name, next)
 
 	return n
