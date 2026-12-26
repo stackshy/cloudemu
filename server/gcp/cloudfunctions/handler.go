@@ -160,7 +160,8 @@ func New(fn sdrv.Serverless, opts ...Option) *Handler {
 }
 
 // Matches accepts /v1/projects/{p}/locations/{l}/functions[/...] paths and
-// their v2 counterparts; OperationsHandler serves the operation polls. The locations+functions segment guards us from shadowing Firestore's
+// their v2 counterparts; OperationsHandler serves the operation polls. The
+// locations+functions segment guards us from shadowing Firestore's
 // /v1/projects/{p}/databases/... URLs.
 func (*Handler) Matches(r *http.Request) bool {
 	path := canonicalPath(r.URL.Path)
@@ -450,7 +451,7 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request, p functionPath)
 	scope := p
 	scope.name = name
 
-	if err := h.putGen1Meta(r.Context(), scope.fullName(), newGen1Meta(&body, p.project)); err != nil {
+	if err = h.putGen1Meta(r.Context(), scope.fullName(), newGen1Meta(&body, p.project)); err != nil {
 		_ = h.fn.DeleteFunction(r.Context(), name)
 
 		writeErr(w, err)
@@ -636,7 +637,7 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request, p functionPath)
 	// A deploy bumps versionId and cuts a fresh build, matching real Cloud
 	// Functions, and applies the gen1 metadata carried in the PATCH body under the
 	// request's update mask (so a masked field can be cleared).
-	if err := h.bumpGen1Meta(r.Context(), p.fullName(), &body, p.project, parseUpdateMask(r.URL.Query())); err != nil {
+	if err = h.bumpGen1Meta(r.Context(), p.fullName(), &body, p.project, parseUpdateMask(r.URL.Query())); err != nil {
 		writeErr(w, err)
 		return
 	}

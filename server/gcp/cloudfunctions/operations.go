@@ -100,7 +100,7 @@ type OperationRenderer struct{}
 // deployed function, or Empty after a delete.
 func (OperationRenderer) RenderOperationResult(op *opdriver.Operation) (response, metadata json.RawMessage, err error) {
 	var detail sdrv.FunctionOperationDetail
-	if err := json.Unmarshal(op.Detail, &detail); err != nil {
+	if err = json.Unmarshal(op.Detail, &detail); err != nil {
 		return nil, nil, err
 	}
 
@@ -139,11 +139,12 @@ func gen1Response(op *opdriver.Operation) (json.RawMessage, error) {
 // deployStages are the stages of a deploy or delete of fn. gcloud reads them
 // to draw its progress display and fails on an operation that has none.
 func deployStages(fn *gen2Function) []string {
+	stages := []string{"BUILD", "SERVICE"}
 	if fn.EventTrigger != nil {
-		return []string{"BUILD", "SERVICE", "TRIGGER"}
+		stages = append(stages, "TRIGGER")
 	}
 
-	return []string{"BUILD", "SERVICE"}
+	return stages
 }
 
 // operationStage is one OperationMetadata.stages entry.

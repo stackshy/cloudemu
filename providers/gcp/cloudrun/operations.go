@@ -23,10 +23,12 @@ const (
 // returned. DeleteJob, DeleteService and DeleteRevision return no value to
 // report, so only their WithOptions forms leave a record.
 
+//nolint:gocritic // hugeParam: a describe function takes the parameters of its method.
 func (m *Mock) createJobOperation(_ context.Context, _ driver.JobConfig, out *driver.Job) (opdriver.Start, bool) {
 	return m.jobOperation(verbCreate, out)
 }
 
+//nolint:gocritic // hugeParam: a describe function takes the parameters of its method.
 func (m *Mock) updateJobOperation(_ context.Context, _ driver.JobConfig, out *driver.Job) (opdriver.Start, bool) {
 	return m.jobOperation(verbUpdate, out)
 }

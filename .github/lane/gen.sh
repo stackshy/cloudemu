@@ -1,6 +1,5 @@
 go generate ./...
 go run ./internal/compatgen
-go test ./internal/archguard/... -run "TestGuardDriver" -update >/dev/null 2>&1 || true
-git status --short | head -40
-echo ==PATCH
-git diff docs internal/archguard/testdata
+git diff --exit-code
+go test -count=1 ./persist -run TestGuard || true
+go test -race -count=1 ./providers/gcp/cloudrun ./providers/gcp/cloudfunctions ./server/gcp/cloudrun ./server/gcp/cloudfunctions
