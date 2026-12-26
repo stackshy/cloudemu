@@ -44,23 +44,23 @@ Content-Type: application/json
 }
 
 ## dpCErr PermissionDenied
-status: 500
+status: 403
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalServerError",
+    "code": "Forbidden",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## dpCErr Throttled
-status: 500
+status: 429
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalServerError",
+    "code": "TooManyRequests",
     "message": "golden \"msg\" & <tag>"
   }
 }
@@ -77,56 +77,56 @@ Content-Type: application/json
 }
 
 ## dpCErr Unimplemented
-status: 500
+status: 501
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalServerError",
+    "code": "NotImplemented",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## dpCErr ResourceExhausted
-status: 500
+status: 429
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalServerError",
+    "code": "TooManyRequests",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## dpCErr Unavailable
-status: 500
+status: 503
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalServerError",
+    "code": "ServiceUnavailable",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## dpCErr Unauthenticated
-status: 500
+status: 401
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalServerError",
+    "code": "Unauthorized",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## dpCErr Aborted
-status: 500
+status: 412
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalServerError",
+    "code": "PreconditionFailed",
     "message": "golden \"msg\" & <tag>"
   }
 }
@@ -176,23 +176,23 @@ Content-Type: application/json
 }
 
 ## dpDelete PermissionDenied
-status: 500
+status: 403
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalServerError",
+    "code": "Forbidden",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## dpDelete Throttled
-status: 500
+status: 429
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalServerError",
+    "code": "TooManyRequests",
     "message": "golden \"msg\" & <tag>"
   }
 }
@@ -209,56 +209,56 @@ Content-Type: application/json
 }
 
 ## dpDelete Unimplemented
-status: 500
+status: 501
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalServerError",
+    "code": "NotImplemented",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## dpDelete ResourceExhausted
-status: 500
+status: 429
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalServerError",
+    "code": "TooManyRequests",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## dpDelete Unavailable
-status: 500
+status: 503
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalServerError",
+    "code": "ServiceUnavailable",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## dpDelete Unauthenticated
-status: 500
+status: 401
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalServerError",
+    "code": "Unauthorized",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## dpDelete Aborted
-status: 500
+status: 412
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalServerError",
+    "code": "PreconditionFailed",
     "message": "golden \"msg\" & <tag>"
   }
 }

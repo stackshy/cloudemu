@@ -2,13 +2,11 @@ package tablestorage
 
 import (
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 	"strconv"
 	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	driver "github.com/stackshy/cloudemu/v2/services/tablestorage/driver"
 )
 
@@ -169,51 +167,4 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", contentTypeJSON+";odata=minimalmetadata;streaming=true;charset=utf-8")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
-}
-
-// tableError is the Azure Table Storage OData JSON error envelope.
-type tableError struct {
-	ODataError struct {
-		Code    string `json:"code"`
-		Message struct {
-			Lang  string `json:"lang"`
-			Value string `json:"value"`
-		} `json:"message"`
-	} `json:"odata.error"`
-}
-
-func writeError(w http.ResponseWriter, status int, code, msg string) {
-	var e tableError
-	e.ODataError.Code = code
-	e.ODataError.Message.Lang = "en-US"
-	e.ODataError.Message.Value = msg
-
-	w.Header().Set("Content-Type", contentTypeJSON)
-	w.Header().Set("X-Ms-Error-Code", code)
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(e)
-}
-
-// writeErr maps CloudEmu canonical errors to Azure Table HTTP errors.
-func writeErr(w http.ResponseWriter, err error) {
-	status, code := mapErr(err)
-	writeError(w, status, code, cerrors.Message(err))
-}
-
-// mapErr maps a CloudEmu canonical error to its Azure Table HTTP status + code.
-func mapErr(err error) (status int, code string) {
-	switch {
-	case errors.Is(err, driver.ErrTableNotFound):
-		return http.StatusNotFound, "TableNotFound"
-	case cerrors.IsNotFound(err):
-		return http.StatusNotFound, "EntityNotFound"
-	case cerrors.IsAlreadyExists(err):
-		return http.StatusConflict, "EntityAlreadyExists"
-	case cerrors.IsFailedPrecondition(err):
-		return http.StatusPreconditionFailed, "UpdateConditionNotSatisfied"
-	case cerrors.IsInvalidArgument(err):
-		return http.StatusBadRequest, "InvalidInput"
-	default:
-		return http.StatusInternalServerError, "InternalError"
-	}
 }
