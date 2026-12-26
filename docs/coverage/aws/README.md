@@ -60,7 +60,7 @@ Services cloudemu emulates for AWS, by native name. Back to the [cross-provider 
 | [OpenSearch](./opensearch.md) | `opensearch` | 96 |
 | [RDS](./rds.md) | (provider-native) | 21 |
 | [Redshift](./redshift.md) | `relationaldb` | 21 |
-| [ResourceExplorer](./resourceexplorer.md) | (provider-native) | 17 |
+| [ResourceExplorer](./resourceexplorer.md) | `resourceexplorer2` | 15 |
 | [Resourcegroupstaggingapi](./resourcegroupstaggingapi.md) | (provider-native) | 5 |
 | [Route53](./route53.md) | `dns` | 16 |
 | [Route53Resolver](./route53resolver.md) | `route53resolver` | 72 |

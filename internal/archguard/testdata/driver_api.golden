@@ -3574,6 +3574,24 @@ services/relationaldb/driver.VNetRules.CreateVNetRule(context.Context, VNetRuleC
 services/relationaldb/driver.VNetRules.DeleteVNetRule(context.Context, string, string) error
 services/relationaldb/driver.VNetRules.GetVNetRule(context.Context, string, string) (*VNetRule, error)
 services/relationaldb/driver.VNetRules.ListVNetRules(context.Context, string) ([]VNetRule, error)
+services/resourceexplorer2/driver.Indexes.CreateIndex(context.Context, map[string]string) (*Index, error)
+services/resourceexplorer2/driver.Indexes.DeleteIndex(context.Context, string) (*Index, time.Time, error)
+services/resourceexplorer2/driver.Indexes.GetIndex(context.Context) (*Index, error)
+services/resourceexplorer2/driver.Indexes.ListIndexes(context.Context) ([]Index, error)
+services/resourceexplorer2/driver.ResourceExplorer embeds Indexes
+services/resourceexplorer2/driver.ResourceExplorer embeds Tags
+services/resourceexplorer2/driver.ResourceExplorer embeds Views
+services/resourceexplorer2/driver.Tags.ListTagsForResource(context.Context, string) (map[string]string, error)
+services/resourceexplorer2/driver.Tags.TagResource(context.Context, string, map[string]string) error
+services/resourceexplorer2/driver.Tags.UntagResource(context.Context, string, []string) error
+services/resourceexplorer2/driver.Views.AssociateDefaultView(context.Context, string) error
+services/resourceexplorer2/driver.Views.CreateView(context.Context, ViewInput) (*View, error)
+services/resourceexplorer2/driver.Views.DeleteView(context.Context, string) error
+services/resourceexplorer2/driver.Views.DisassociateDefaultView(context.Context) error
+services/resourceexplorer2/driver.Views.GetDefaultView(context.Context) (string, error)
+services/resourceexplorer2/driver.Views.GetView(context.Context, string) (*View, error)
+services/resourceexplorer2/driver.Views.ListViews(context.Context) ([]string, error)
+services/resourceexplorer2/driver.Views.UpdateView(context.Context, string, ViewUpdate) (*View, error)
 services/route53resolver/driver.DnssecConfigs.GetResolverDnssecConfig(context.Context, string) (*ResolverDnssecConfig, error)
 services/route53resolver/driver.DnssecConfigs.ListResolverDnssecConfigs(context.Context, ListOptions) ([]ResolverDnssecConfig, string, error)
 services/route53resolver/driver.DnssecConfigs.UpdateResolverDnssecConfig(context.Context, string, string) (*ResolverDnssecConfig, error)
