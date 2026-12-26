@@ -5,7 +5,6 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"net"
-	"net/http"
 	"strconv"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -13,143 +12,12 @@ import (
 )
 
 const (
-	purposeVPCPeering        = "VPC_PEERING"
-	purposePSC               = "PRIVATE_SERVICE_CONNECT"
-	purposePassthroughGroup0 = "PASSTHROUGH_LOAD_BALANCER_AVAILABILITY_GROUP0"
-	purposePassthroughGroup1 = "PASSTHROUGH_LOAD_BALANCER_AVAILABILITY_GROUP1"
+	purposeVPCPeering = "VPC_PEERING"
 
-	networkTierStandard = "STANDARD"
-
-	minPeeringPrefix = 8
-	maxPeeringPrefix = 29
-	ipv4Bits         = 32
-	peeringPoolBase  = "10.0.0.0"
-	peeringPoolBits  = 8
+	ipv4Bits        = 32
+	peeringPoolBase = "10.0.0.0"
+	peeringPoolBits = 8
 )
-
-// validEnum reports whether v is one of the allowed values.
-func validEnum(v string, allowed ...string) bool {
-	for _, a := range allowed {
-		if v == a {
-			return true
-		}
-	}
-
-	return false
-}
-
-func addressEnumOK(field, v string) bool {
-	switch field {
-	case fieldAddressType:
-		return validEnum(v, addressTypeInternal, addressTypeExternal)
-	case fieldNetworkTier:
-		return validEnum(v, defaultNetworkTier, networkTierStandard)
-	case fieldIPVersion:
-		return validEnum(v, "IPV4", "IPV6")
-	}
-
-	return validEnum(v, "GCE_ENDPOINT", "DNS_RESOLVER", purposeVPCPeering, "NAT_AUTO", "IPSEC_INTERCONNECT",
-		"SHARED_LOADBALANCER_VIP", purposePSC, purposePassthroughGroup0, purposePassthroughGroup1)
-}
-
-const (
-	fieldAddressType = "addressType"
-	fieldNetworkTier = "networkTier"
-	fieldIPVersion   = "ipVersion"
-	fieldPurpose     = "purpose"
-)
-
-// checkAddressBody validates the name, IP address and enum fields of an
-// address insert.
-func checkAddressBody(w http.ResponseWriter, scope, name string, body map[string]any) bool {
-	if !checkResourceName(w, name) || !checkAddressIP(w, body) || !checkAddressEnums(w, body) {
-		return false
-	}
-
-	if p, ok := body["prefixLength"].(float64); ok && (p < 0 || p > 128) {
-		writeInvalidField(w, "resource.prefixLength", strconv.Itoa(int(p)), "Must be between 0 and 128.")
-		return false
-	}
-
-	return checkAddressScope(w, scope, body) && checkPeeringFields(w, body)
-}
-
-func checkAddressEnums(w http.ResponseWriter, body map[string]any) bool {
-	for _, field := range []string{fieldAddressType, fieldNetworkTier, fieldIPVersion, fieldPurpose} {
-		if val, ok := body[field].(string); ok && val != "" && !addressEnumOK(field, val) {
-			writeInvalidField(w, "resource."+field, val, "Not a valid value for this field.")
-			return false
-		}
-	}
-
-	return true
-}
-
-func checkAddressIP(w http.ResponseWriter, body map[string]any) bool {
-	if ip, _ := body["address"].(string); ip != "" && net.ParseIP(ip) == nil {
-		writeInvalidField(w, "resource.address", ip, "Must be a valid IPv4 or IPv6 address.")
-		return false
-	}
-
-	return true
-}
-
-// checkAddressScope rejects a networkTier or purpose the address cannot have
-// in its scope. Only a regional external address has a choice of tier: global
-// and internal addresses are always PREMIUM.
-func checkAddressScope(w http.ResponseWriter, scope string, body map[string]any) bool {
-	if body[fieldNetworkTier] == networkTierStandard {
-		if scope == gcprest.ScopeGlobal {
-			writeInvalidField(w, "resource."+fieldNetworkTier, networkTierStandard, "Global addresses must use PREMIUM.")
-			return false
-		}
-
-		if body[fieldAddressType] == addressTypeInternal {
-			writeInvalidField(w, "resource."+fieldNetworkTier, networkTierStandard, "Internal addresses must use PREMIUM.")
-			return false
-		}
-	}
-
-	purpose, _ := body[fieldPurpose].(string)
-	if purpose == "" || (scope == gcprest.ScopeGlobal) == globalPurpose(purpose) {
-		return true
-	}
-
-	detail := "This purpose is only valid for regional addresses."
-	if globalPurpose(purpose) {
-		detail = "This purpose is only valid for global addresses."
-	}
-
-	writeInvalidField(w, "resource."+fieldPurpose, purpose, detail)
-
-	return false
-}
-
-// globalPurpose reports whether a purpose belongs to global addresses. Every
-// other purpose belongs to regional ones.
-func globalPurpose(purpose string) bool {
-	return validEnum(purpose, purposeVPCPeering, purposePSC, purposePassthroughGroup0, purposePassthroughGroup1)
-}
-
-// checkPeeringFields requires a VPC_PEERING address to name its network and a
-// prefixLength the allocator can serve.
-func checkPeeringFields(w http.ResponseWriter, body map[string]any) bool {
-	if body[fieldPurpose] != purposeVPCPeering {
-		return true
-	}
-
-	if n, _ := body["network"].(string); n == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "required", "Required field 'resource.network' not specified")
-		return false
-	}
-
-	if p, ok := body["prefixLength"].(float64); !ok || p < minPeeringPrefix || p > maxPeeringPrefix {
-		writeInvalidField(w, "resource.prefixLength", "", "A VPC_PEERING range needs a prefixLength between 8 and 29.")
-		return false
-	}
-
-	return true
-}
 
 // assignPeeringRange gives a VPC_PEERING address the aligned range of its
 // prefixLength.

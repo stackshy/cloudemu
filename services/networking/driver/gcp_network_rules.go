@@ -65,6 +65,9 @@ type GCPNetworkRules interface {
 	// CheckGCPPeeringChange checks a request that updates or removes the peering
 	// it names.
 	CheckGCPPeeringChange(ctx context.Context, spec *GCPPeeringSpec) error
+
+	// CheckGCPAddressInsert checks the name and body of a new address.
+	CheckGCPAddressInsert(ctx context.Context, addr GCPAddress) error
 }
 
 // GCPRequiredFieldError reports a required field that a request leaves out.

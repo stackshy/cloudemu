@@ -26,8 +26,6 @@ const (
 	peeringStateActive   = "ACTIVE"
 	peeringStateInactive = "INACTIVE"
 
-	dualStackType = "IPV4_IPV6"
-
 	updateStrategyIndependent = "INDEPENDENT"
 	updateStrategyUnspecified = "UNSPECIFIED"
 )

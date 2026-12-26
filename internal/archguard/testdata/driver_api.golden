@@ -2886,6 +2886,7 @@ services/networking/driver.GCPNetResourceStore.PutGCPNetResource(context.Context
 services/networking/driver.GCPNetResourceStore.RemoveGCPPolicyAssociation(context.Context, GCPNetKey, string) error
 services/networking/driver.GCPNetResourceStore.RemoveGCPPolicyRule(context.Context, GCPPolicyRuleRef) error
 services/networking/driver.GCPNetResourceStore.SetGCPNetResourceLabels(context.Context, GCPNetKey, map[string]string, string) error
+services/networking/driver.GCPNetworkRules.CheckGCPAddressInsert(context.Context, GCPAddress) error
 services/networking/driver.GCPNetworkRules.CheckGCPFirewallActions(context.Context, *GCPFirewallSpec) error
 services/networking/driver.GCPNetworkRules.CheckGCPFirewallChange(context.Context, string, *GCPFirewallSpec, *GCPFirewallSpec) error
 services/networking/driver.GCPNetworkRules.CheckGCPFirewallInsert(context.Context, *GCPFirewallSpec) error

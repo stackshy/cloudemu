@@ -205,7 +205,11 @@ func (h *Handler) insertAddress(w http.ResponseWriter, r *http.Request, rp gcpre
 		return
 	}
 
-	if !checkAddressBody(w, rp.Scope, named.Name, body) {
+	if err := h.checkRules(func(rules netdriver.GCPNetworkRules) error {
+		return rules.CheckGCPAddressInsert(r.Context(),
+			netdriver.GCPAddress{Project: rp.Project, Scope: scopeOf(rp), Name: named.Name, Body: raw})
+	}); err != nil {
+		writeRuleError(w, err)
 		return
 	}
 
