@@ -136,7 +136,7 @@ func (h *Handler) deleteResource(w http.ResponseWriter, r *http.Request, rt rout
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op.Name, opmeta.Empty()))
+	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op, opmeta.Empty()))
 }
 
 // serveOperation resolves a (done) long-running operation poll for a standalone
@@ -156,7 +156,9 @@ func (h *Handler) serveOperation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true, Response: opmeta.PolledResponse(op.Type)})
+	gcprest.WriteJSON(w, http.StatusOK, operationJSON{
+		Name: op.Name, Done: true, Metadata: operationMetadata(op), Response: opmeta.PolledResponse(op.Type),
+	})
 }
 
 // writeResource renders a driver resource as gkebackup/v1 wire JSON.
@@ -183,18 +185,30 @@ func (h *Handler) writeResourceOperation(
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op.Name, col.responseAny(raw)))
+	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op, col.responseAny(raw)))
 }
 
 // doneOperation builds a completed google.longrunning.Operation and records it
 // with the shared LRO poller (a no-op on a nil registry) so a client polling the
-// returned name resolves the same done operation (with its response).
-func (h *Handler) doneOperation(name string, resp json.RawMessage) operationJSON {
+// returned name resolves the same done operation (with its response
+// and metadata).
+func (h *Handler) doneOperation(op *gkbdriver.Operation, resp json.RawMessage) operationJSON {
+	meta := operationMetadata(op)
+
 	if h.ops != nil {
-		h.ops.Register(name, resp)
+		h.ops.RegisterWithMetadata(op.Name, resp, meta)
 	}
 
-	return operationJSON{Name: name, Done: true, Response: resp}
+	return operationJSON{Name: op.Name, Done: true, Metadata: meta, Response: resp}
+}
+
+// opMetaTypeURL is the Any type URL of the service's OperationMetadata.
+const opMetaTypeURL = "type.googleapis.com/google.cloud.gkebackup.v1.OperationMetadata"
+
+// operationMetadata returns op's OperationMetadata as an Any, or nil for an
+// operation this server did not create.
+func operationMetadata(op *gkbdriver.Operation) json.RawMessage {
+	return opmeta.Metadata(opMetaTypeURL, op.CreateTime, op.TargetName, op.Type)
 }
 
 // parseMask splits a comma-separated updateMask query param into field paths.

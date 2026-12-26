@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 
+	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	vpcdriver "github.com/stackshy/cloudemu/v2/services/vpcaccess/driver"
 )
@@ -31,6 +32,7 @@ var outputKeys = map[string]bool{
 type operationJSON struct {
 	Name     string          `json:"name"`
 	Done     bool            `json:"done"`
+	Metadata json.RawMessage `json:"metadata,omitempty"`
 	Response json.RawMessage `json:"response,omitempty"`
 }
 
@@ -139,18 +141,67 @@ func (h *Handler) writeResourceOperation(w http.ResponseWriter, op *vpcdriver.Op
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op.Name, responseAny(raw)))
+	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op, responseAny(raw)))
 }
 
 // doneOperation builds a completed google.longrunning.Operation and records it
 // with the shared LRO poller (a no-op on a nil registry) so a client polling the
-// returned name resolves the same done operation (with its response).
-func (h *Handler) doneOperation(name string, resp json.RawMessage) operationJSON {
+// returned name resolves the same done operation (with its response
+// and metadata).
+func (h *Handler) doneOperation(op *vpcdriver.Operation, resp json.RawMessage) operationJSON {
+	meta := operationMetadata(op)
+
 	if h.ops != nil {
-		h.ops.Register(name, resp)
+		h.ops.RegisterWithMetadata(op.Name, resp, meta)
 	}
 
-	return operationJSON{Name: name, Done: true, Response: resp}
+	return operationJSON{Name: op.Name, Done: true, Metadata: meta, Response: resp}
+}
+
+// opMetaTypeURL is the Any type URL of Serverless VPC Access's
+// OperationMetadata, and connectorsMethodPrefix starts the method names it
+// reports.
+const (
+	opMetaTypeURL          = "type.googleapis.com/google.cloud.vpcaccess.v1.OperationMetadata"
+	connectorsMethodPrefix = "google.cloud.vpcaccess.v1.Connectors."
+)
+
+// operationMetadataJSON is Serverless VPC Access's own OperationMetadata
+// message: it names the method that ran instead of a verb.
+type operationMetadataJSON struct {
+	Method     string `json:"method"`
+	CreateTime string `json:"createTime"`
+	EndTime    string `json:"endTime"`
+	Target     string `json:"target"`
+}
+
+// operationMetadata returns op's OperationMetadata as an Any, or nil for an
+// operation this server did not create.
+func operationMetadata(op *vpcdriver.Operation) json.RawMessage {
+	if op.CreateTime.IsZero() {
+		return nil
+	}
+
+	ts := gcprest.FormatTime(op.CreateTime)
+
+	return opmeta.Response(operationMetadataJSON{
+		Method:     connectorsMethodPrefix + connectorMethod(op.Type),
+		CreateTime: ts,
+		EndTime:    ts,
+		Target:     op.TargetName,
+	}, opMetaTypeURL)
+}
+
+// connectorMethod returns the RPC name behind a driver operation type.
+func connectorMethod(opType string) string {
+	switch opType {
+	case "create":
+		return "CreateConnector"
+	case "update":
+		return "UpdateConnector"
+	default:
+		return "DeleteConnector"
+	}
 }
 
 // putJSON marshals val and stores it under key in m.

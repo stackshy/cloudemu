@@ -10,6 +10,7 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpenum"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	bdrdriver "github.com/stackshy/cloudemu/v2/services/backupdr/driver"
@@ -119,6 +120,7 @@ type listJSON struct {
 type operationJSON struct {
 	Name     string          `json:"name,omitempty"`
 	Done     bool            `json:"done"`
+	Metadata json.RawMessage `json:"metadata,omitempty"`
 	Response json.RawMessage `json:"response,omitempty"`
 }
 
@@ -188,26 +190,38 @@ func (h *Handler) writeVaultOperation(w http.ResponseWriter, op *bdrdriver.Opera
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op.Name, raw))
+	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op, raw))
 }
 
 // writeEmptyOperation writes a completed operation whose response is
 // google.protobuf.Empty (delete, and polls with no vault to return).
 func (h *Handler) writeEmptyOperation(w http.ResponseWriter, op *bdrdriver.Operation) {
-	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op.Name, emptyResponse))
+	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op, emptyResponse))
 }
 
 // doneOperation builds a completed google.longrunning.Operation and records it
 // with the shared LRO poller (a no-op on a nil registry) so a client polling
-// the returned name resolves the same done operation with the same response.
+// the returned name resolves the same done operation with the same response and
+// metadata.
 // A validateOnly operation has no name and is not registered: nothing was
 // mutated, so there is nothing to poll.
-func (h *Handler) doneOperation(name string, resp json.RawMessage) operationJSON {
-	if h.ops != nil && name != "" {
-		h.ops.Register(name, resp)
+func (h *Handler) doneOperation(op *bdrdriver.Operation, resp json.RawMessage) operationJSON {
+	meta := operationMetadata(op)
+
+	if h.ops != nil && op.Name != "" {
+		h.ops.RegisterWithMetadata(op.Name, resp, meta)
 	}
 
-	return operationJSON{Name: name, Done: true, Response: resp}
+	return operationJSON{Name: op.Name, Done: true, Metadata: meta, Response: resp}
+}
+
+// opMetaTypeURL is the Any type URL of the service's OperationMetadata.
+const opMetaTypeURL = "type.googleapis.com/google.cloud.backupdr.v1.OperationMetadata"
+
+// operationMetadata returns op's OperationMetadata as an Any, or nil for an
+// operation this server did not create.
+func operationMetadata(op *bdrdriver.Operation) json.RawMessage {
+	return opmeta.Metadata(opMetaTypeURL, op.CreateTime, op.TargetName, op.Type)
 }
 
 // writeErr maps a driver error onto the Google JSON error envelope, using the

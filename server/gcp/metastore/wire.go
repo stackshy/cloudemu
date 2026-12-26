@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	msdriver "github.com/stackshy/cloudemu/v2/services/metastore/driver"
 )
@@ -35,6 +36,7 @@ var outputKeys = map[string]bool{
 type operationJSON struct {
 	Name     string          `json:"name"`
 	Done     bool            `json:"done"`
+	Metadata json.RawMessage `json:"metadata,omitempty"`
 	Response json.RawMessage `json:"response,omitempty"`
 }
 
@@ -151,18 +153,30 @@ func (h *Handler) writeResourceOperation(w http.ResponseWriter, op *msdriver.Ope
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op.Name, responseAny(raw)))
+	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op, responseAny(raw)))
 }
 
 // doneOperation builds a completed google.longrunning.Operation and records it
 // with the shared LRO poller (a no-op on a nil registry) so a client polling the
-// returned name resolves the same done operation (with its response).
-func (h *Handler) doneOperation(name string, resp json.RawMessage) operationJSON {
+// returned name resolves the same done operation (with its response
+// and metadata).
+func (h *Handler) doneOperation(op *msdriver.Operation, resp json.RawMessage) operationJSON {
+	meta := operationMetadata(op)
+
 	if h.ops != nil {
-		h.ops.Register(name, resp)
+		h.ops.RegisterWithMetadata(op.Name, resp, meta)
 	}
 
-	return operationJSON{Name: name, Done: true, Response: resp}
+	return operationJSON{Name: op.Name, Done: true, Metadata: meta, Response: resp}
+}
+
+// opMetaTypeURL is the Any type URL of the service's OperationMetadata.
+const opMetaTypeURL = "type.googleapis.com/google.cloud.metastore.v1.OperationMetadata"
+
+// operationMetadata returns op's OperationMetadata as an Any, or nil for an
+// operation this server did not create.
+func operationMetadata(op *msdriver.Operation) json.RawMessage {
+	return opmeta.Metadata(opMetaTypeURL, op.CreateTime, op.TargetName, op.Type)
 }
 
 // putJSON marshals val and stores it under key in m.

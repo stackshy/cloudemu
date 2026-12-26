@@ -135,7 +135,7 @@ func (h *Handler) deleteEndpoint(w http.ResponseWriter, r *http.Request, rt rout
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op.Name, opmeta.Empty()))
+	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op, opmeta.Empty()))
 }
 
 // serveOperation resolves a (done) long-running operation poll for a standalone
@@ -155,7 +155,9 @@ func (h *Handler) serveOperation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true, Response: opmeta.PolledResponse(op.Type)})
+	gcprest.WriteJSON(w, http.StatusOK, operationJSON{
+		Name: op.Name, Done: true, Metadata: operationMetadata(op), Response: opmeta.PolledResponse(op.Type),
+	})
 }
 
 // parseMask splits a comma-separated updateMask query param into field paths.

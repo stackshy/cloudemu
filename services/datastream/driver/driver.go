@@ -62,8 +62,9 @@ type Config struct {
 type Operation struct {
 	Name       string // projects/{p}/locations/{loc}/operations/{op}
 	Done       bool
-	TargetName string // the resource the operation acted on
-	Type       string // create | update | delete
+	TargetName string    // the resource the operation acted on
+	Type       string    // create | update | delete
+	CreateTime time.Time // when the operation ran; it finished at the same moment
 }
 
 // Datastream is the control-plane interface a provider implements. The two

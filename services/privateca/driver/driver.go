@@ -72,8 +72,9 @@ type Config struct {
 type Operation struct {
 	Name       string // projects/{p}/locations/{loc}/operations/{op}
 	Done       bool
-	TargetName string // the resource the operation acted on
-	Type       string // create | update | delete | enable | disable | undelete | activate
+	TargetName string    // the resource the operation acted on
+	Type       string    // create | update | delete | enable | disable | undelete | activate
+	CreateTime time.Time // when the operation ran; it finished at the same moment
 }
 
 // PrivateCA is the control-plane interface a provider implements. The four

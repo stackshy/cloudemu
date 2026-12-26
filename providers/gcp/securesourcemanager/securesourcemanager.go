@@ -69,6 +69,7 @@ func (m *Mock) newOp(project, location, opType, target string) *ssmdriver.Operat
 		Done:       true,
 		TargetName: target,
 		Type:       opType,
+		CreateTime: m.opts.Clock.Now().UTC(),
 	}
 	m.operations.Set(op.Name, op)
 

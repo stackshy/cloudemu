@@ -8,6 +8,7 @@ import (
 
 	composer "google.golang.org/api/composer/v1"
 
+	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpenum"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	cdriver "github.com/stackshy/cloudemu/v2/services/composer/driver"
@@ -19,10 +20,11 @@ const maxBodyBytes = 8 << 20
 
 // operationJSON mirrors google.longrunning.Operation. Mutating ops complete
 // inline, so `done` is always true; `response` carries the resulting resource
-// (an environment Any for create/update, absent for delete).
+// (an environment Any for create/update, google.protobuf.Empty for delete).
 type operationJSON struct {
 	Name     string          `json:"name"`
 	Done     bool            `json:"done"`
+	Metadata json.RawMessage `json:"metadata,omitempty"`
 	Response json.RawMessage `json:"response,omitempty"`
 }
 
@@ -159,7 +161,7 @@ func (h *Handler) patchEnvironment(w http.ResponseWriter, r *http.Request, rt ro
 }
 
 // deleteEnvironment handles DELETE .../environments/{e}: Delete. The operation
-// completes inline, so a done=true Operation with no response is returned.
+// completes inline, so a done=true Operation with an empty response is returned.
 func (h *Handler) deleteEnvironment(w http.ResponseWriter, r *http.Request, rt route) {
 	op, err := h.db.DeleteEnvironment(r.Context(), rt.project, rt.location, rt.name)
 	if err != nil {
@@ -167,7 +169,7 @@ func (h *Handler) deleteEnvironment(w http.ResponseWriter, r *http.Request, rt r
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op.Name, emptyResponse))
+	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op, emptyResponse))
 }
 
 // writeEnvironment renders a driver environment as composer/v1 wire JSON.
@@ -192,17 +194,18 @@ func (h *Handler) writeEnvOperation(w http.ResponseWriter, op *cdriver.Operation
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op.Name, environmentResponseAny(raw)))
+	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op, environmentResponseAny(raw)))
 }
 
-// doneOperation builds a completed google.longrunning.Operation for the given
-// operation name and records it with the shared LRO poller (a no-op on a nil
-// registry) so a client polling the returned name resolves the same done
-// operation (with its response) in the full server.
-func (h *Handler) doneOperation(name string, resp json.RawMessage) operationJSON {
-	h.ops.Register(name, resp)
+// doneOperation builds a completed google.longrunning.Operation for op and
+// records it with the shared LRO poller (a no-op on a nil registry) so a client
+// polling the returned name resolves the same done operation (with its response
+// and metadata) in the full server.
+func (h *Handler) doneOperation(op *cdriver.Operation, resp json.RawMessage) operationJSON {
+	out := doneOperation(op, resp)
+	h.ops.RegisterWithMetadata(op.Name, out.Response, out.Metadata)
 
-	return operationJSON{Name: name, Done: true, Response: resp}
+	return out
 }
 
 // operationResponse re-fetches the environment an operation acted on so a
@@ -291,6 +294,40 @@ func normalizeMask(mask string) []string {
 
 // doneOperation (package-level, standalone poll) builds a completed operation
 // with the given response for a nil-registry server's own /operations poll.
-func doneOperation(name string, resp json.RawMessage) operationJSON {
-	return operationJSON{Name: name, Done: true, Response: resp}
+func doneOperation(op *cdriver.Operation, resp json.RawMessage) operationJSON {
+	return operationJSON{Name: op.Name, Done: true, Metadata: operationMetadata(op), Response: resp}
+}
+
+// opMetaTypeURL is the Any type URL of Composer's OperationMetadata, and
+// opStateSucceeded the state of an operation that completed successfully.
+const (
+	opMetaTypeURL    = "type.googleapis.com/google.cloud.orchestration.airflow.service.v1.OperationMetadata"
+	opStateSucceeded = "SUCCEEDED"
+)
+
+// operationMetadataJSON is Composer's own OperationMetadata message.
+type operationMetadataJSON struct {
+	State         string `json:"state"`
+	OperationType string `json:"operationType"`
+	Resource      string `json:"resource"`
+	CreateTime    string `json:"createTime"`
+	EndTime       string `json:"endTime"`
+}
+
+// operationMetadata returns op's OperationMetadata as an Any, or nil for an
+// operation this server did not create.
+func operationMetadata(op *cdriver.Operation) json.RawMessage {
+	if op.CreateTime.IsZero() {
+		return nil
+	}
+
+	ts := formatTime(op.CreateTime)
+
+	return opmeta.Response(operationMetadataJSON{
+		State:         opStateSucceeded,
+		OperationType: strings.ToUpper(op.Type),
+		Resource:      op.TargetName,
+		CreateTime:    ts,
+		EndTime:       ts,
+	}, opMetaTypeURL)
 }

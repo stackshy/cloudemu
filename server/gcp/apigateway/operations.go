@@ -212,7 +212,7 @@ func (h *Handler) deleteResource(w http.ResponseWriter, r *http.Request, rt *rou
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op.Name, opmeta.Empty()))
+	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op, rt.version, opmeta.Empty()))
 }
 
 // serveOperation resolves a (done) long-running operation poll. The google-beta
@@ -242,7 +242,9 @@ func (h *Handler) serveOperation(w http.ResponseWriter, r *http.Request, rt *rou
 		resp = opmeta.PolledResponse(op.Type)
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true, Response: resp})
+	gcprest.WriteJSON(w, http.StatusOK, operationJSON{
+		Name: op.Name, Done: true, Metadata: operationMetadata(op, rt.version), Response: resp,
+	})
 }
 
 // writeResource renders a driver resource as apigateway wire JSON.
@@ -269,24 +271,34 @@ func (h *Handler) writeResourceOperation(
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op.Name, col.responseAny(version, raw)))
+	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op, version, col.responseAny(version, raw)))
 }
 
 // doneOperation builds a completed google.longrunning.Operation and records it
 // with the shared LRO poller (a no-op on a nil registry) so a /v1/ client polling
-// the returned name resolves the same done operation (with its response).
-func (h *Handler) doneOperation(name string, resp json.RawMessage) operationJSON {
+// the returned name resolves the same done operation (with its response
+// and metadata).
+func (h *Handler) doneOperation(op *agdriver.Operation, version string, resp json.RawMessage) operationJSON {
+	meta := operationMetadata(op, version)
+
 	if h.ops != nil {
-		h.ops.Register(name, resp)
+		h.ops.RegisterWithMetadata(op.Name, resp, meta)
 	}
 
 	if resp != nil {
 		h.mu.Lock()
-		h.responses[name] = resp
+		h.responses[op.Name] = resp
 		h.mu.Unlock()
 	}
 
-	return operationJSON{Name: name, Done: true, Response: resp}
+	return operationJSON{Name: op.Name, Done: true, Metadata: meta, Response: resp}
+}
+
+// operationMetadata returns op's OperationMetadata as an Any of the request's
+// API version, or nil for an operation without a recorded time.
+func operationMetadata(op *agdriver.Operation, version string) json.RawMessage {
+	return opmeta.VersionedMetadata("type.googleapis.com/google.cloud.apigateway."+version+".OperationMetadata",
+		version, op.CreateTime, op.TargetName, op.Type)
 }
 
 // parseMask splits a comma-separated updateMask query param into field paths.

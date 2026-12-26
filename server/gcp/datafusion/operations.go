@@ -135,7 +135,7 @@ func (h *Handler) deleteInstance(w http.ResponseWriter, r *http.Request, rt *rou
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op.Name, opmeta.Empty()))
+	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op, opmeta.Empty()))
 }
 
 // restartInstance handles POST .../instances/{id}:restart. It runs the state
@@ -169,7 +169,9 @@ func (h *Handler) serveOperation(w http.ResponseWriter, r *http.Request, _ *rout
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true, Response: opmeta.PolledResponse(op.Type)})
+	gcprest.WriteJSON(w, http.StatusOK, operationJSON{
+		Name: op.Name, Done: true, Metadata: operationMetadata(op), Response: opmeta.PolledResponse(op.Type),
+	})
 }
 
 // writeInstance renders a driver resource as datafusion/v1 wire JSON.
@@ -194,18 +196,30 @@ func (h *Handler) writeInstanceOperation(w http.ResponseWriter, op *dfdriver.Ope
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op.Name, responseAny(raw)))
+	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op, responseAny(raw)))
 }
 
 // doneOperation builds a completed google.longrunning.Operation and records it
 // with the shared LRO poller (a no-op on a nil registry) so a client polling the
-// returned name resolves the same done operation (with its response).
-func (h *Handler) doneOperation(name string, resp json.RawMessage) operationJSON {
+// returned name resolves the same done operation (with its response
+// and metadata).
+func (h *Handler) doneOperation(op *dfdriver.Operation, resp json.RawMessage) operationJSON {
+	meta := operationMetadata(op)
+
 	if h.ops != nil {
-		h.ops.Register(name, resp)
+		h.ops.RegisterWithMetadata(op.Name, resp, meta)
 	}
 
-	return operationJSON{Name: name, Done: true, Response: resp}
+	return operationJSON{Name: op.Name, Done: true, Metadata: meta, Response: resp}
+}
+
+// opMetaTypeURL is the Any type URL of the service's OperationMetadata.
+const opMetaTypeURL = "type.googleapis.com/google.cloud.datafusion.v1.OperationMetadata"
+
+// operationMetadata returns op's OperationMetadata as an Any, or nil for an
+// operation this server did not create.
+func operationMetadata(op *dfdriver.Operation) json.RawMessage {
+	return opmeta.Metadata(opMetaTypeURL, op.CreateTime, op.TargetName, op.Type)
 }
 
 // parseMask splits a comma-separated updateMask query param into field paths.

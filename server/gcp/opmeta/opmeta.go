@@ -64,11 +64,21 @@ type metadata struct {
 }
 
 // Metadata returns an OperationMetadata Any of the given type URL for an
-// operation on target that started and finished at now.
+// operation of a v1 API on target that started and finished at now, or nil when
+// now is zero (the operation was never recorded).
 func Metadata(typeURL string, now time.Time, target, verb string) json.RawMessage {
+	return VersionedMetadata(typeURL, "v1", now, target, verb)
+}
+
+// VersionedMetadata is Metadata for an operation started through apiVersion.
+func VersionedMetadata(typeURL, apiVersion string, now time.Time, target, verb string) json.RawMessage {
+	if now.IsZero() {
+		return nil
+	}
+
 	ts := gcprest.FormatTime(now)
 
-	return Response(metadata{CreateTime: ts, EndTime: ts, Target: target, Verb: verb, APIVersion: "v1"}, typeURL)
+	return Response(metadata{CreateTime: ts, EndTime: ts, Target: target, Verb: verb, APIVersion: apiVersion}, typeURL)
 }
 
 // Response returns v as an Any of the given type URL, or nil when v cannot be

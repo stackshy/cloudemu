@@ -67,7 +67,7 @@ func resourceName(project, location, id string) string {
 // client resolves from the inline response without polling.
 func (m *Mock) newOp(project, location, opType, target string, validateOnly bool) *bdrdriver.Operation {
 	if validateOnly {
-		return &bdrdriver.Operation{Done: true, TargetName: target, Type: opType}
+		return &bdrdriver.Operation{Done: true, TargetName: target, Type: opType, CreateTime: m.opts.Clock.Now().UTC()}
 	}
 
 	scope := "projects/" + project + "/locations/" + location
@@ -76,6 +76,7 @@ func (m *Mock) newOp(project, location, opType, target string, validateOnly bool
 		Done:       true,
 		TargetName: target,
 		Type:       opType,
+		CreateTime: m.opts.Clock.Now().UTC(),
 	}
 	m.operations.Set(op.Name, op)
 

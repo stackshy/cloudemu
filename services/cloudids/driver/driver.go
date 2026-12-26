@@ -62,8 +62,9 @@ type Config struct {
 type Operation struct {
 	Name       string // projects/{p}/locations/{region}/operations/{op}
 	Done       bool
-	TargetName string // the endpoint the operation acted on
-	Type       string // create | update | delete
+	TargetName string    // the endpoint the operation acted on
+	Type       string    // create | update | delete
+	CreateTime time.Time // when the operation ran; it finished at the same moment
 }
 
 // CloudIDs is the control-plane interface a provider implements for the endpoints

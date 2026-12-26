@@ -4,9 +4,14 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
+	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	workflowssrv "github.com/stackshy/cloudemu/v2/server/gcp/workflows"
 )
 
@@ -166,4 +171,66 @@ func createLRO(t *testing.T, ts *httptest.Server, c *lroCase) lroOperation {
 	}
 
 	return callLRO(t, ts, http.MethodPost, c.createPath(), c.body)
+}
+
+// wantLROMetadata is what a service's OperationMetadata reports for one mutation.
+// Most services name a verb; Composer and Serverless VPC Access have their own
+// messages.
+func wantLROMetadata(c *lroCase, verb string) map[string]any {
+	want := map[string]any{"@type": "type.googleapis.com/google.cloud." + c.metaType + ".OperationMetadata"}
+
+	switch c.name {
+	case "composer":
+		want["operationType"], want["resource"], want["state"] = strings.ToUpper(verb), c.resource(), "SUCCEEDED"
+	case "vpcaccess":
+		method := map[string]string{"create": "CreateConnector", "update": "UpdateConnector", "delete": "DeleteConnector"}[verb]
+		want["method"], want["target"] = "google.cloud.vpcaccess.v1.Connectors."+method, c.resource()
+	default:
+		want["verb"], want["target"], want["apiVersion"] = verb, c.resource(), "v1"
+	}
+
+	return want
+}
+
+// TestOperationsCarryMetadata: every operation carries its service's
+// OperationMetadata with the emulator clock's create and end time, in the
+// mutating reply and in a poll.
+func TestOperationsCarryMetadata(t *testing.T) {
+	now := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
+
+	for _, tc := range lroCases() {
+		t.Run(tc.name, func(t *testing.T) {
+			ts := httptest.NewServer(gcpserver.New(gcpserver.DriversFrom(
+				cloudemu.NewGCP(config.WithClock(config.NewFakeClock(now))))))
+			t.Cleanup(ts.Close)
+
+			create := createLRO(t, ts, &tc)
+			// The delete runs last; the create's own operation must not change.
+			del := callLRO(t, ts, http.MethodDelete, "/v1/"+tc.resource(), "")
+
+			for verb, op := range map[string]lroOperation{"create": create, "delete": del} {
+				want := wantLROMetadata(&tc, verb)
+				want["createTime"], want["endTime"] = "2026-03-04T05:06:07Z", "2026-03-04T05:06:07Z"
+
+				if !reflect.DeepEqual(op.Metadata, want) {
+					t.Errorf("%s reply metadata = %v, want %v", verb, op.Metadata, want)
+				}
+
+				if got := callLRO(t, ts, http.MethodGet, "/v1/"+op.Name, "").Metadata; !reflect.DeepEqual(got, want) {
+					t.Errorf("%s poll metadata = %v, want %v", verb, got, want)
+				}
+			}
+		})
+	}
+
+	t.Run("apigateway v1beta", func(t *testing.T) {
+		ts := fullServer(t)
+		op := callLRO(t, ts, http.MethodPost, "/v1beta/"+lroGlobal+"apis?apiId=res1", `{}`)
+
+		got := callLRO(t, ts, http.MethodGet, "/v1beta/"+op.Name, "").Metadata
+		if !reflect.DeepEqual(got, op.Metadata) || got["apiVersion"] != "v1beta" ||
+			got["@type"] != "type.googleapis.com/google.cloud.apigateway.v1beta.OperationMetadata" {
+			t.Errorf("v1beta metadata: reply %v, poll %v", op.Metadata, got)
+		}
+	})
 }

@@ -182,7 +182,7 @@ func (h *Handler) serveOperation(w http.ResponseWriter, r *http.Request, _ route
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, doneOperation(op.Name, h.operationResponse(r, op)))
+	gcprest.WriteJSON(w, http.StatusOK, doneOperation(op, h.operationResponse(r, op)))
 }
 
 // environmentResourceName builds the full environment resource name.

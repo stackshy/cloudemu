@@ -80,7 +80,7 @@ func (h *Handler) writeBranchRuleOp(w http.ResponseWriter, op *ssmdriver.Operati
 	}
 
 	resp := (&collection{typeURL: branchRuleTypeURL}).responseAny(raw)
-	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op.Name, resp))
+	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op, resp))
 }
 
 func (h *Handler) createBranchRule(w http.ResponseWriter, r *http.Request, rt *route) {
@@ -185,5 +185,5 @@ func (h *Handler) deleteBranchRule(w http.ResponseWriter, r *http.Request, rt *r
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op.Name, opmeta.Empty()))
+	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op, opmeta.Empty()))
 }

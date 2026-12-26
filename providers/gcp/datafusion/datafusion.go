@@ -58,6 +58,7 @@ func (m *Mock) newOp(project, location, opType, target string) *dfdriver.Operati
 		Done:       true,
 		TargetName: target,
 		Type:       opType,
+		CreateTime: m.opts.Clock.Now().UTC(),
 	}
 	m.operations.Set(op.Name, op)
 
