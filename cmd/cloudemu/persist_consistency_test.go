@@ -528,6 +528,7 @@ const (
 	eksWorkers       = 4
 	childExports     = 300
 	childWorkers     = 4
+	churnPause       = 20 * time.Millisecond // keeps the state of a long churn small
 	busyExportBudget = 10 * time.Second
 	instantBudget    = 10 * time.Minute
 )
@@ -599,22 +600,51 @@ func exportState(ctx context.Context, inst *servetest.Instance) ([]byte, error) 
 	}
 }
 
-// churnedExports takes n snapshots of inst while steps run on workers.
-func churnedExports(ctx context.Context, inst *servetest.Instance, n, workers int, steps ...churnStep) ([][]byte, error) {
+// churnedExports takes n snapshots of inst while steps run on workers. It
+// returns the files in dir that hold them: together they are too large for the
+// memory of a CI machine.
+func churnedExports(ctx context.Context, dir string, inst *servetest.Instance, n, workers int, steps ...churnStep) ([]string, error) {
+	for i, step := range steps {
+		steps[i] = func(ctx context.Context, worker, round int) error {
+			time.Sleep(churnPause)
+
+			return step(ctx, worker, round)
+		}
+	}
+
 	stop := startChurn(ctx, workers, steps...)
 
-	states := make([][]byte, 0, n)
+	files := make([]string, 0, n)
 
-	for range n {
+	for i := range n {
 		b, err := exportState(ctx, inst)
+		if err == nil {
+			files = append(files, filepath.Join(dir, fmt.Sprintf("%04d.json", i)))
+			err = os.WriteFile(files[i], b, 0o600)
+		}
+
 		if err != nil {
 			return nil, errors.Join(err, stop())
 		}
-
-		states = append(states, b)
 	}
 
-	return states, stop()
+	return files, stop()
+}
+
+// eachSnapshot calls check with the snapshot in each file.
+func eachSnapshot(files []string, check func(state []byte) error) error {
+	for i, file := range files {
+		state, err := os.ReadFile(file)
+		if err == nil {
+			err = check(state)
+		}
+
+		if err != nil {
+			return fmt.Errorf("snapshot %d: %w", i, err)
+		}
+	}
+
+	return nil
 }
 
 // snapshotsUnderChurn returns the row of P10 and J09: snapshots taken while a
@@ -631,24 +661,20 @@ func snapshotsUnderChurn(pr, large int) func(t *testing.T, inst *servetest.Insta
 			return err
 		}
 
-		states, err := churnedExports(ctx, inst, servetest.Size(pr, large), p10Workers, vpcChurn(awsEC2(inst)), vnetChurn(azure))
+		files, err := churnedExports(ctx, t.TempDir(), inst, servetest.Size(pr, large), p10Workers, vpcChurn(awsEC2(inst)), vnetChurn(azure))
 		if err != nil {
 			return err
 		}
 
 		second := servetest.Start(t, servetest.WithLeg(servetest.LegOther), servetest.WithProviders(servetest.AWS, servetest.Azure))
 
-		for i, state := range states {
+		return eachSnapshot(files, func(state []byte) error {
 			if err := restoreState(ctx, second, state); err != nil {
-				return fmt.Errorf("snapshot %d: %w", i, err)
+				return err
 			}
 
-			if err := errors.Join(noOrphanSubnet(ctx, awsEC2(second)), noOrphanInGroups(ctx, second)); err != nil {
-				return fmt.Errorf("snapshot %d: %w", i, err)
-			}
-		}
-
-		return nil
+			return errors.Join(noOrphanSubnet(ctx, awsEC2(second)), noOrphanInGroups(ctx, second))
+		})
 	}
 }
 
@@ -940,18 +966,12 @@ func TestEKSClusterAndDataPlaneOneInstant(t *testing.T) {
 			return err
 		}
 
-		states, err := churnedExports(ctx, inst, eksExports, eksWorkers, churn)
+		files, err := churnedExports(ctx, t.TempDir(), inst, eksExports, eksWorkers, churn)
 		if err != nil {
 			return err
 		}
 
-		for i, state := range states {
-			if err := everyClusterHasDataPlane(state); err != nil {
-				return fmt.Errorf("snapshot %d: %w", i, err)
-			}
-		}
-
-		return nil
+		return eachSnapshot(files, everyClusterHasDataPlane)
 	})
 }
 
@@ -1021,24 +1041,20 @@ func childrenKeepParents(t *testing.T, inst *servetest.Instance, on servetest.Op
 		return err
 	}
 
-	states, err := churnedExports(ctx, inst, childExports, childWorkers, topics, mappings)
+	files, err := churnedExports(ctx, t.TempDir(), inst, childExports, childWorkers, topics, mappings)
 	if err != nil {
 		return err
 	}
 
 	second := servetest.Start(t, on)
 
-	for i, state := range states {
+	return eachSnapshot(files, func(state []byte) error {
 		if err := restoreState(ctx, second, state); err != nil {
-			return fmt.Errorf("snapshot %d: %w", i, err)
+			return err
 		}
 
-		if err := errors.Join(noOrphanInGroups(ctx, second), noOrphanMapping(ctx, second)); err != nil {
-			return fmt.Errorf("snapshot %d: %w", i, err)
-		}
-	}
-
-	return nil
+		return errors.Join(noOrphanInGroups(ctx, second), noOrphanMapping(ctx, second))
+	})
 }
 
 func topicChurn(ctx context.Context, inst *servetest.Instance) (churnStep, error) {
