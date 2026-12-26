@@ -10,6 +10,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	cfn "github.com/stackshy/cloudemu/v2/services/cloudformation"
+	cfndriver "github.com/stackshy/cloudemu/v2/services/cloudformation/driver"
 )
 
 // Error texts of DeleteStack, CreateStack's failure options and the
@@ -200,7 +201,8 @@ func (m *Mock) checkStackLimit() error {
 	}
 
 	if n >= limitStacks {
-		return cfn.NewException(cfn.ExceptionLimitExceeded, cerrors.New(cerrors.FailedPrecondition, msgStackLimit))
+		return cerrors.NewReason(cerrors.FailedPrecondition, cfndriver.ExceptionLimitExceeded,
+			msgStackLimit)
 	}
 
 	return nil

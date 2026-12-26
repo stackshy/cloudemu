@@ -8,7 +8,6 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
-	"github.com/stackshy/cloudemu/v2/services/cloudformation"
 )
 
 var updateErrorsGolden = flag.Bool("update", false, "rewrite testdata/errors.golden from what today's error writers answer")
@@ -43,23 +42,23 @@ func TestErrorsGolden(t *testing.T) {
 	}
 
 	codes("writeErr", func(w http.ResponseWriter, r *http.Request, err error) { writeErr(w, err) })
-	reason("writeErr NewException(AlreadyExistsException)", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, cloudformation.NewException("AlreadyExistsException", new(cerrors.Error)))
+	reason("writeErr reason(AlreadyExistsException)", func(w http.ResponseWriter, r *http.Request) {
+		writeErr(w, &cerrors.Error{Reason: "AlreadyExistsException"})
 	})
-	reason("writeErr NewException(ChangeSetNotFound)", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, cloudformation.NewException("ChangeSetNotFound", new(cerrors.Error)))
+	reason("writeErr reason(ChangeSetNotFound)", func(w http.ResponseWriter, r *http.Request) {
+		writeErr(w, &cerrors.Error{Reason: "ChangeSetNotFound"})
 	})
-	reason("writeErr NewException(InsufficientCapabilitiesException)", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, cloudformation.NewException("InsufficientCapabilitiesException", new(cerrors.Error)))
+	reason("writeErr reason(InsufficientCapabilitiesException)", func(w http.ResponseWriter, r *http.Request) {
+		writeErr(w, &cerrors.Error{Reason: "InsufficientCapabilitiesException"})
 	})
-	reason("writeErr NewException(InvalidChangeSetStatus)", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, cloudformation.NewException("InvalidChangeSetStatus", new(cerrors.Error)))
+	reason("writeErr reason(InvalidChangeSetStatus)", func(w http.ResponseWriter, r *http.Request) {
+		writeErr(w, &cerrors.Error{Reason: "InvalidChangeSetStatus"})
 	})
-	reason("writeErr NewException(LimitExceededException)", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, cloudformation.NewException("LimitExceededException", new(cerrors.Error)))
+	reason("writeErr reason(LimitExceededException)", func(w http.ResponseWriter, r *http.Request) {
+		writeErr(w, &cerrors.Error{Reason: "LimitExceededException"})
 	})
-	reason("writeErr NewException(TokenAlreadyExistsException)", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, cloudformation.NewException("TokenAlreadyExistsException", new(cerrors.Error)))
+	reason("writeErr reason(TokenAlreadyExistsException)", func(w http.ResponseWriter, r *http.Request) {
+		writeErr(w, &cerrors.Error{Reason: "TokenAlreadyExistsException"})
 	})
 	pair("awsquery.WriteQueryError 400 AlreadyExistsException", func(w http.ResponseWriter, r *http.Request) {
 		awsquery.WriteQueryError(w, Namespace, 400, "AlreadyExistsException", servetest.ErrorGoldenMessage)

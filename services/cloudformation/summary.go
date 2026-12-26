@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/cloudformation/driver"
 )
 
 // Capability values CloudFormation asks callers to acknowledge.
@@ -13,10 +14,6 @@ const (
 	CapabilityNamedIAM   = "CAPABILITY_NAMED_IAM"
 	CapabilityAutoExpand = "CAPABILITY_AUTO_EXPAND"
 )
-
-// ExceptionInsufficientCapabilities is the error CreateStack and UpdateStack
-// return when the caller did not acknowledge a required capability.
-const ExceptionInsufficientCapabilities = "InsufficientCapabilitiesException"
 
 // iamNameProps maps each IAM resource type to the property that gives it a
 // custom name. A type with "" has no such property.
@@ -116,8 +113,8 @@ func CheckCapabilities(t *Template, given []string) error {
 		return nil
 	}
 
-	return NewException(ExceptionInsufficientCapabilities,
-		cerrors.Newf(cerrors.InvalidArgument, "Requires capabilities : [%s]", strings.Join(missing, ", ")))
+	return cerrors.NewReasonf(cerrors.InvalidArgument, driver.ExceptionInsufficientCapabilities,
+		"Requires capabilities : [%s]", strings.Join(missing, ", "))
 }
 
 // transforms lists the macro names a Transform section declares, in order.

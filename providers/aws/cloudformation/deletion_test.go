@@ -2,13 +2,13 @@ package cloudformation
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 	"testing"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	cfn "github.com/stackshy/cloudemu/v2/services/cloudformation"
+	cfndriver "github.com/stackshy/cloudemu/v2/services/cloudformation/driver"
 )
 
 // stuckProv is a backend whose delete of a name in stuck fails, the way S3
@@ -380,8 +380,7 @@ func TestStackLimitIsEnforced(t *testing.T) {
 	_, err := m.CreateStack(context.Background(), &cfn.CreateStackInput{StackName: "one-more", TemplateBody: twoResourceTemplate})
 	assertErrorContains(t, err, "Limit for stacks has been exceeded")
 
-	var named *cfn.ExceptionError
-	if !errors.As(err, &named) || named.Exception() != cfn.ExceptionLimitExceeded {
+	if cerrors.ReasonOf(err) != cfndriver.ExceptionLimitExceeded {
 		t.Fatalf("want LimitExceededException, got %v", err)
 	}
 }
