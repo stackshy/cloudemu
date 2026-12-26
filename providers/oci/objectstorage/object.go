@@ -3,13 +3,10 @@ package objectstorage
 import (
 	"context"
 	"maps"
-	"sort"
-	"strings"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
-	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -473,123 +470,6 @@ func copySourceLocked(bkt *bucketData, spec CopySpec) (*objectVersion, error) {
 	}
 
 	return nil, cerrors.Newf(cerrors.NotFound, "version %q of %q not found", spec.SourceVersionID, spec.SourceObject)
-}
-
-func (m *Mock) ListObjects(_ context.Context, bucket string, opts driver.ListOptions) (*driver.ListResult, error) {
-	m.mu.RLock()
-
-	bkt, err := m.bucketLocked(bucket)
-	if err != nil {
-		m.mu.RUnlock()
-		return nil, err
-	}
-
-	matched, prefixes := matchObjectsLocked(bkt, opts)
-	m.mu.RUnlock()
-
-	limit := opts.MaxKeys
-	if limit <= 0 {
-		limit = defaultListLimit
-	}
-
-	page, err := pagination.Paginate(matched, opts.PageToken, limit)
-	if err != nil {
-		return nil, cerrors.Newf(cerrors.InvalidArgument, "invalid page token: %v", err)
-	}
-
-	m.emitMetric("ListRequests", 1, "Count", bucket)
-
-	return &driver.ListResult{
-		Objects:        page.Items,
-		CommonPrefixes: prefixes,
-		NextPageToken:  page.NextPageToken,
-		IsTruncated:    page.HasMore,
-	}, nil
-}
-
-// matchObjectsLocked applies prefix and delimiter to the bucket's current
-// objects, returning the matches in name order and the rolled-up prefixes.
-func matchObjectsLocked(bkt *bucketData, opts driver.ListOptions) (matched []driver.ObjectInfo, prefixes []string) {
-	for _, obj := range walkObjectsLocked(bkt, opts, &prefixes) {
-		matched = append(matched, infoOf(obj))
-	}
-
-	return matched, prefixes
-}
-
-// walkObjectsLocked returns the objects matching opts in name order, rolling
-// the delimiter-collapsed names into prefixes. Callers hold mu.
-func walkObjectsLocked(bkt *bucketData, opts driver.ListOptions, prefixes *[]string) []*objectData {
-	names := bkt.objects.Keys()
-	sort.Strings(names)
-
-	var matched []*objectData
-
-	prefixSet := make(map[string]struct{})
-
-	for _, n := range names {
-		if opts.Prefix != "" && !strings.HasPrefix(n, opts.Prefix) {
-			continue
-		}
-
-		if opts.Delimiter != "" {
-			rest := n[len(opts.Prefix):]
-			if idx := strings.Index(rest, opts.Delimiter); idx >= 0 {
-				prefixSet[opts.Prefix+rest[:idx+len(opts.Delimiter)]] = struct{}{}
-				continue
-			}
-		}
-
-		if obj, ok := bkt.objects.Get(n); ok {
-			matched = append(matched, obj)
-		}
-	}
-
-	out := make([]string, 0, len(prefixSet))
-	for p := range prefixSet {
-		out = append(out, p)
-	}
-
-	sort.Strings(out)
-
-	*prefixes = out
-
-	return matched
-}
-
-// ListObjectDetails is ListObjects in OCI's shape, carrying the storage tier
-// and MD5 the portable ObjectInfo has no field for.
-func (m *Mock) ListObjectDetails(
-	_ context.Context, bucket string, opts driver.ListOptions,
-) (items []ObjectDetails, prefixes []string, nextPageToken string, err error) {
-	m.mu.RLock()
-
-	bkt, err := m.bucketLocked(bucket)
-	if err != nil {
-		m.mu.RUnlock()
-		return nil, nil, "", err
-	}
-
-	objects := walkObjectsLocked(bkt, opts, &prefixes)
-
-	matched := make([]ObjectDetails, 0, len(objects))
-	for _, obj := range objects {
-		matched = append(matched, detailsOf(obj))
-	}
-
-	m.mu.RUnlock()
-
-	limit := opts.MaxKeys
-	if limit <= 0 {
-		limit = defaultListLimit
-	}
-
-	page, err := pagination.Paginate(matched, opts.PageToken, limit)
-	if err != nil {
-		return nil, nil, "", cerrors.Newf(cerrors.InvalidArgument, "invalid page token: %v", err)
-	}
-
-	return page.Items, prefixes, page.NextPageToken, nil
 }
 
 func infoOf(obj *objectData) driver.ObjectInfo {

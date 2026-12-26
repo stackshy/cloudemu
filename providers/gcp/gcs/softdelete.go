@@ -211,24 +211,6 @@ func unexpired(chain []*gcsObject, now time.Time) []*gcsObject {
 	return out
 }
 
-// ListSoftDeletedGCS lists the bucket's soft-deleted generations.
-func (m *Mock) ListSoftDeletedGCS(_ context.Context, bucket string, opts *driver.ListOptions) (*driver.ListResult, error) {
-	bkt, ok := m.buckets.Get(bucket)
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
-	}
-
-	now := m.opts.Clock.Now()
-
-	var all []*gcsObject
-
-	for _, chain := range bkt.softDeleted.All() {
-		all = append(all, unexpired(chain, now)...)
-	}
-
-	return listEntries(all, opts)
-}
-
 func (m *Mock) findSoftDeleted(bkt *bucketMeta, key string, generation int64) (*gcsObject, bool) {
 	chain, _ := bkt.softDeleted.Get(key)
 
@@ -253,7 +235,7 @@ func (m *Mock) HeadSoftDeletedGCS(_ context.Context, bucket, key string, generat
 		return nil, cerrors.Newf(cerrors.NotFound, "No such object: %s/%s", bucket, key)
 	}
 
-	info := toInfo(obj, true)
+	info := toInfo(obj)
 
 	return &info, nil
 }
