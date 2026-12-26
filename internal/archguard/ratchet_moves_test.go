@@ -67,7 +67,9 @@ func siteFile(key string) string {
 
 // isApproval reports whether l is an allow-class line: it approves a site
 // that stays, where a debt or lock line names an issue that will remove it.
-func isApproval(l debtLine) bool { return slices.Contains(allowClasses(), l.class) }
+func isApproval(l debtLine) bool {
+	return l.class == classBreak || slices.Contains(allowClasses(), l.class)
+}
 
 // payApproved calls pay for each new allow-class line of head whose site is a
 // site of base after a move or a rename: the base line is gone from head, has

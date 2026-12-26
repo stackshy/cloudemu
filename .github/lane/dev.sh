@@ -1,0 +1,1 @@
+CLOUDEMU_RATCHET_BASE=origin/development go test -count=1 -run "^(TestGuardCompatCellsOnlyGrow|TestGuardGuardsOnlyGrow|TestGuardLintConfigOnlyGrows|TestGuardRatchetsOnlyShrink|TestGuardRowFloorsOnlyRise)$" ./internal/archguard
