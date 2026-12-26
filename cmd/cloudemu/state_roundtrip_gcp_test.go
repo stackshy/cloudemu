@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"path"
 	"strings"
+	"time"
 
 	btadminpb "cloud.google.com/go/bigtable/admin/apiv2/adminpb"
 	gcpfirestore "cloud.google.com/go/firestore"
@@ -1683,7 +1684,14 @@ const timeSeriesRowBucket = "rt-metrics-gcs"
 // timeSeriesCreate reads an object twice, which sends request metrics, and
 // writes a point of a custom metric.
 func timeSeriesCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
-	b := gcpStorage(e.T, e.Inst).Bucket(timeSeriesRowBucket)
+	c, err := gcsClient(ctx, e.Inst)
+	if err != nil {
+		return nil, err
+	}
+
+	defer c.Close()
+
+	b := c.Bucket(timeSeriesRowBucket)
 	if err := b.Create(ctx, defaultProject, nil); err != nil {
 		return nil, err
 	}
@@ -1778,7 +1786,14 @@ func timeSeriesRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (ser
 // timeSeriesCheck reads the object once more, so the restored series goes on,
 // and writes the custom series too soon after its restored point.
 func timeSeriesCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) error {
-	if err := timeSeriesGet(ctx, gcpStorage(e.T, e.Inst).Bucket(timeSeriesRowBucket)); err != nil {
+	c, err := gcsClient(ctx, e.Inst)
+	if err != nil {
+		return err
+	}
+
+	defer c.Close()
+
+	if err := timeSeriesGet(ctx, c.Bucket(timeSeriesRowBucket)); err != nil {
 		return err
 	}
 

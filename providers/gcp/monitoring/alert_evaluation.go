@@ -39,7 +39,9 @@ type violation struct {
 	resource, metric string
 }
 
-func (v *violation) isOf(i *incident) bool { return i.Condition == v.condition.name && i.Series == v.series }
+func (v *violation) isOf(i *incident) bool {
+	return i.Condition == v.condition.name && i.Series == v.series
+}
 
 // watchLocked records which metrics an alarm reads, and the policy it follows,
 // in place of what was recorded before. The caller holds alarmMu.
