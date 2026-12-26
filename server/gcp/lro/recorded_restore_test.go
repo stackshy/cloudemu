@@ -362,7 +362,10 @@ func pathPLocationCalls() []pathPCall {
 		{
 			vpcdriver.OperationService, "connectors/r1", "vpcaccess.v1.Connector", false,
 			func(ctx context.Context, p *gcp.Provider) error {
-				_, _, err := p.VPCAccess.CreateConnector(ctx, &vpcdriver.Config{Project: "demo", Location: "us-central1", ID: "r1"})
+				_, _, err := p.VPCAccess.CreateConnector(ctx, &vpcdriver.Config{
+					Project: "demo", Location: "us-central1", ID: "r1",
+					Fields: map[string]json.RawMessage{"network": json.RawMessage(`"default"`), "ipCidrRange": json.RawMessage(`"10.8.0.0/28"`)},
+				})
 				return err
 			},
 			func(ctx context.Context, p *gcp.Provider) error {

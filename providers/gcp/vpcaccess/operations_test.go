@@ -17,7 +17,10 @@ func TestOperationsSharedStore(t *testing.T) {
 		m := New(o, ops)
 
 		return func(ctx context.Context) (*vpcdriver.Operation, string, error) {
-			_, op, err := m.CreateConnector(ctx, &vpcdriver.Config{Project: "p", Location: "us-central1", ID: "r"})
+			_, op, err := m.CreateConnector(ctx, &vpcdriver.Config{
+				Project: "p", Location: "us-central1", ID: "conn",
+				Fields: rawFields(map[string]string{"network": "default", "ipCidrRange": "10.8.0.0/28"}),
+			})
 			if err != nil {
 				return nil, "", err
 			}

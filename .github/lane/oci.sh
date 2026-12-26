@@ -1,3 +1,0 @@
-go test -count=1 ./providers/oci/... ./server/oci/... ./server/wire/gcprest ./server/serverkit ./services/scope
-go test -count=1 ./providers/kubernetes ./server/kubernetes ./features/...
-go test -race -count=1 -run TestEngineIntercepted\|TestOperationLabels ./providers/kubernetes

@@ -36,7 +36,7 @@ func TestWorkflowCRUD(t *testing.T) {
 		Project: "p", Location: "us-central1", ID: "wf",
 		Fields: fields(map[string]string{
 			"description":    "hello",
-			"sourceContents": "main:\n  steps: []",
+			"sourceContents": `main:\n  steps: []`,
 			"serviceAccount": "sa@p.iam.gserviceaccount.com",
 		}),
 	}
