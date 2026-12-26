@@ -1,6 +1,7 @@
 package compute
 
 import (
+	"context"
 	"encoding/json"
 	"reflect"
 
@@ -59,7 +60,8 @@ func (igm *InstanceGroupManager) Scope() string {
 // (google_compute_instance_group_manager / instanceGroupManagers.insert).
 //
 //nolint:gocritic // hugeParam: value struct is the natural record shape here.
-func (m *Mock) CreateInstanceGroupManagerGCP(igm InstanceGroupManager) error {
+//cloudemu:operation compute
+func (m *Mock) CreateInstanceGroupManagerGCP(_ context.Context, igm InstanceGroupManager) error {
 	if igm.Name == "" {
 		return cerrors.New(cerrors.InvalidArgument, "instance group manager name is required")
 	}
@@ -161,7 +163,9 @@ func (m *Mock) AllInstanceGroupManagersGCP(project string) []InstanceGroupManage
 // DeleteInstanceGroupManagerGCP removes a MIG. A missing group is a no-op for
 // GKE cleanup callers, but the wire delete route checks existence first and
 // returns 404 itself, so this never needs to surface NotFound.
-func (m *Mock) DeleteInstanceGroupManagerGCP(project, zone, name string) error {
+//
+//cloudemu:operation compute
+func (m *Mock) DeleteInstanceGroupManagerGCP(_ context.Context, project, zone, name string) error {
 	m.migs.Delete(migKey(m.orDefault(project), zone, name))
 	return nil
 }
@@ -174,7 +178,9 @@ func (m *Mock) DeleteInstanceGroupManagerGCP(project, zone, name string) error {
 // meantime, the update starts again from what is stored, so edit may run more
 // than once. edit must not call methods that take the template lock.
 // Returns NotFound when the group does not exist.
-func (m *Mock) UpdateInstanceGroupManagerGCP(project, scope, name string,
+//
+//cloudemu:operation compute
+func (m *Mock) UpdateInstanceGroupManagerGCP(_ context.Context, project, scope, name string,
 	edit func(InstanceGroupManager) (InstanceGroupManager, error)) error {
 	m.templateUse.Lock()
 	defer m.templateUse.Unlock()
@@ -236,7 +242,9 @@ func (m *Mock) editMIG(cur InstanceGroupManager,
 
 // ResizeInstanceGroupManagerGCP sets a MIG's targetSize (instanceGroupManagers.
 // resize / setTargetSize). Returns NotFound when the group does not exist.
-func (m *Mock) ResizeInstanceGroupManagerGCP(project, zone, name string, size int) error {
+//
+//cloudemu:operation compute
+func (m *Mock) ResizeInstanceGroupManagerGCP(_ context.Context, project, zone, name string, size int) error {
 	if size < 0 {
 		return cerrors.New(cerrors.InvalidArgument, "targetSize must be >= 0")
 	}

@@ -149,6 +149,8 @@ func computedFields() []string {
 }
 
 // CreateGCPNetResource validates and stores a new resource.
+//
+//cloudemu:operation compute
 func (m *Mock) CreateGCPNetResource(_ context.Context, key driver.GCPNetKey, body json.RawMessage,
 ) (*driver.GCPNetResource, error) {
 	spec, ok := netSpecFor(key.Collection)
@@ -237,6 +239,8 @@ func stampNewResource(key driver.GCPNetKey, spec netSpec, id, created string, ob
 // PutGCPNetResource stores body under key. The body keeps the
 // creationTimestamp of the resource it replaces; a new resource gets the
 // provider clock's time, whatever the caller sent.
+//
+//cloudemu:operation compute
 func (m *Mock) PutGCPNetResource(_ context.Context, key driver.GCPNetKey, body json.RawMessage) error {
 	obj, err := decodeObject(body)
 	if err != nil {
@@ -372,6 +376,8 @@ func childList(parent string, children []*driver.GCPNetResource) []any {
 }
 
 // PatchGCPNetResource merges patch into a resource.
+//
+//cloudemu:operation compute
 func (m *Mock) PatchGCPNetResource(_ context.Context, key driver.GCPNetKey, patch json.RawMessage,
 ) (*driver.GCPNetResource, error) {
 	spec, ok := netSpecFor(key.Collection)
@@ -511,6 +517,8 @@ func contentFingerprint(obj map[string]any) string {
 }
 
 // DeleteGCPNetResource removes a resource nothing else refers to.
+//
+//cloudemu:operation compute
 func (m *Mock) DeleteGCPNetResource(_ context.Context, key driver.GCPNetKey) error {
 	m.netMu.Lock()
 	defer m.netMu.Unlock()
@@ -593,6 +601,8 @@ func refers(v any, path string) bool {
 }
 
 // SetGCPNetResourceLabels replaces a resource's labels.
+//
+//cloudemu:operation compute
 func (m *Mock) SetGCPNetResourceLabels(_ context.Context, key driver.GCPNetKey,
 	labels map[string]string, fingerprint string,
 ) error {

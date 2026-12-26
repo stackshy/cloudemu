@@ -16,7 +16,10 @@ import (
 
 // gcpDiskNameTag is the tag key used to round-trip the GCP disk name through
 // the underlying compute driver, since the driver indexes by its own ID.
-const gcpDiskNameTag = "cloudemu:gcpDiskName"
+const gcpDiskNameTag = gcecompute.DiskNameTag
+
+// gcpSnapshotNameTag is the tag we round-trip the snapshot name through.
+const gcpSnapshotNameTag = gcecompute.SnapshotNameTag
 
 // gcpDiskSourceImageTag round-trips the sourceImage URL the caller created the
 // disk from, so a read echoes it (real GCP retains sourceImage/sourceImageId).
@@ -112,10 +115,7 @@ func (h *Handler) insertDisk(w http.ResponseWriter, r *http.Request, rp gcprest.
 		return
 	}
 
-	op := h.ops.RecordDone(hostFromRequest(r), rp.Project, rp.Scope, rp.ScopeName,
-		"disks", req.Name, "insert")
-
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	gcprest.WriteComputeOperation(w, r, hostFromRequest(r))
 }
 
 //nolint:gocritic // rp is a request-scoped value
@@ -198,10 +198,7 @@ func (h *Handler) deleteDisk(w http.ResponseWriter, r *http.Request, rp gcprest.
 
 	h.dropPolicy(r.Context(), rp)
 
-	op := h.ops.RecordDone(hostFromRequest(r), rp.Project, rp.Scope, rp.ScopeName,
-		"disks", rp.ResourceName, "delete")
-
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	gcprest.WriteComputeOperation(w, r, hostFromRequest(r))
 }
 
 // diskResizeRequest is the compute#disksResizeRequest body. sizeGb arrives as a
@@ -214,7 +211,7 @@ type diskResizeRequest struct {
 // volumeResizer is the GCP-local grow-a-disk capability the GCE Mock implements;
 // reached via a type assertion so the shared compute driver stays unchanged.
 type volumeResizer interface {
-	ResizeVolumeGCP(volumeID string, sizeGb int) error
+	ResizeVolumeGCP(ctx context.Context, volumeID string, sizeGb int) error
 }
 
 // resizeDisk handles POST .../disks/{name}/resize, growing the disk to the
@@ -245,24 +242,21 @@ func (h *Handler) resizeDisk(w http.ResponseWriter, r *http.Request, rp gcprest.
 		return
 	}
 
-	if err := resizer.ResizeVolumeGCP(vol.ID, newSize); err != nil {
+	if err := resizer.ResizeVolumeGCP(r.Context(), vol.ID, newSize); err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	op := h.ops.RecordDone(hostFromRequest(r), rp.Project, rp.Scope, rp.ScopeName,
-		"disks", rp.ResourceName, "resize")
-
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	gcprest.WriteComputeOperation(w, r, hostFromRequest(r))
 }
 
 // resourceLabelMutator is the GCP-local capability the GCE Mock implements to
 // replace user labels on disks, images, and snapshots (the setLabels verb).
 // Reached via a type assertion so the shared compute driver stays unchanged.
 type resourceLabelMutator interface {
-	SetVolumeLabelsGCP(id string, set map[string]string, remove []string) error
-	SetImageLabelsGCP(id string, set map[string]string, remove []string) error
-	SetSnapshotLabelsGCP(id string, set map[string]string, remove []string) error
+	SetVolumeLabelsGCP(ctx context.Context, id string, set map[string]string, remove []string) error
+	SetImageLabelsGCP(ctx context.Context, id string, set map[string]string, remove []string) error
+	SetSnapshotLabelsGCP(ctx context.Context, id string, set map[string]string, remove []string) error
 }
 
 // applyResourceSetLabels enforces the labelFingerprint optimistic-concurrency
@@ -270,11 +264,8 @@ type resourceLabelMutator interface {
 // existing user labels the new set drops, invokes mutate to replace the label
 // set on the underlying resource, and returns a DONE Operation. GCP setLabels
 // REPLACES the label set, so labels absent from body.Labels are removed.
-//
-//nolint:gocritic // rp is a request-scoped value
-func (h *Handler) applyResourceSetLabels(
-	w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath,
-	body setLabelsRequest, currentTags map[string]string, resourceType string,
+func (*Handler) applyResourceSetLabels(
+	w http.ResponseWriter, r *http.Request, body setLabelsRequest, currentTags map[string]string,
 	mutate func(set map[string]string, remove []string) error,
 ) {
 	if !fingerprintMatches(body.LabelFingerprint, labelFingerprintFor(userLabels(currentTags))) {
@@ -295,10 +286,7 @@ func (h *Handler) applyResourceSetLabels(
 		return
 	}
 
-	op := h.ops.RecordDone(hostFromRequest(r), rp.Project, rp.Scope, rp.ScopeName,
-		resourceType, rp.ResourceName, "setLabels")
-
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	gcprest.WriteComputeOperation(w, r, hostFromRequest(r))
 }
 
 // setDiskLabels handles POST .../zones/{z}/disks/{disk}/setLabels, replacing the
@@ -323,9 +311,9 @@ func (h *Handler) setDiskLabels(w http.ResponseWriter, r *http.Request, rp gcpre
 		return
 	}
 
-	h.applyResourceSetLabels(w, r, rp, body, vol.Tags, resourceDisks,
+	h.applyResourceSetLabels(w, r, body, vol.Tags,
 		func(set map[string]string, remove []string) error {
-			return labeler.SetVolumeLabelsGCP(vol.ID, set, remove)
+			return labeler.SetVolumeLabelsGCP(r.Context(), vol.ID, set, remove)
 		})
 }
 
@@ -369,10 +357,7 @@ func (h *Handler) createSnapshotFromDisk(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
-	op := h.ops.RecordDone(hostFromRequest(r), rp.Project, gcprest.ScopeZones, rp.ScopeName,
-		"disks", rp.ResourceName, "createSnapshot")
-
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	gcprest.WriteComputeOperation(w, r, hostFromRequest(r))
 }
 
 // disksScopedList is one zone's bucket in an aggregated disk list.

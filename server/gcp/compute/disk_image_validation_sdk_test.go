@@ -45,7 +45,7 @@ func restCall(t *testing.T, ts *httptest.Server, method, path, body string) (int
 
 func TestGCEDiskValidationAndSizes(t *testing.T) {
 	cloud := cloudemu.NewGCP()
-	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{Compute: cloud.GCE, Networking: cloud.VPC}))
+	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{Compute: cloud.GCE, Networking: cloud.VPC, Operations: cloud.Operations}))
 	t.Cleanup(ts.Close)
 
 	for body, want := range map[string]int{
@@ -81,7 +81,7 @@ func TestGCEDiskValidationAndSizes(t *testing.T) {
 
 func TestGCEImageValidationDeprecateAndPatch(t *testing.T) {
 	cloud := cloudemu.NewGCP()
-	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{Compute: cloud.GCE, Networking: cloud.VPC}))
+	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{Compute: cloud.GCE, Networking: cloud.VPC, Operations: cloud.Operations}))
 	t.Cleanup(ts.Close)
 
 	restCall(t, ts, http.MethodPost, zonesBase+"/disks", `{"name":"src","sizeGb":"20"}`)

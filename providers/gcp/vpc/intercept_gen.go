@@ -10,6 +10,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/features/intercept"
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
@@ -61,9 +62,12 @@ func (a *API) AddGCPPeering(ctx context.Context, project string, network string,
 		return a.Mock.AddGCPPeering(ctx, project, network, p)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "AddGCPPeering", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "AddGCPPeering", CanFail: true, OpKind: "compute"},
 		func() map[string]any { return map[string]any{"project": project, "network": network, "p": p} },
-		func(ctx context.Context) error { return a.Mock.AddGCPPeering(ctx, project, network, p) })
+		func(ctx context.Context) error { return a.Mock.AddGCPPeering(ctx, project, network, p) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.addGCPPeeringOperation(ctx, project, network, p)
+		})
 }
 
 func (a *API) AddGCPPolicyAssociation(ctx context.Context, key driver.GCPNetKey, body json.RawMessage, replace bool) error {
@@ -74,9 +78,12 @@ func (a *API) AddGCPPolicyAssociation(ctx context.Context, key driver.GCPNetKey,
 		return a.Mock.AddGCPPolicyAssociation(ctx, key, body, replace)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "AddGCPPolicyAssociation", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "AddGCPPolicyAssociation", CanFail: true, OpKind: "compute"},
 		func() map[string]any { return map[string]any{"key": key, "body": body, "replace": replace} },
-		func(ctx context.Context) error { return a.Mock.AddGCPPolicyAssociation(ctx, key, body, replace) })
+		func(ctx context.Context) error { return a.Mock.AddGCPPolicyAssociation(ctx, key, body, replace) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.addGCPPolicyAssociationOperation(ctx, key, body, replace)
+		})
 }
 
 func (a *API) AddGCPPolicyRule(ctx context.Context, ref driver.GCPPolicyRuleRef, body json.RawMessage) error {
@@ -87,9 +94,12 @@ func (a *API) AddGCPPolicyRule(ctx context.Context, ref driver.GCPPolicyRuleRef,
 		return a.Mock.AddGCPPolicyRule(ctx, ref, body)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "AddGCPPolicyRule", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "AddGCPPolicyRule", CanFail: true, OpKind: "compute"},
 		func() map[string]any { return map[string]any{"ref": ref, "body": body} },
-		func(ctx context.Context) error { return a.Mock.AddGCPPolicyRule(ctx, ref, body) })
+		func(ctx context.Context) error { return a.Mock.AddGCPPolicyRule(ctx, ref, body) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.addGCPPolicyRuleOperation(ctx, ref, body)
+		})
 }
 
 func (a *API) AddIngressRule(ctx context.Context, groupID string, rule driver.SecurityRule) error {
@@ -193,9 +203,12 @@ func (a *API) CloneGCPPolicyRules(ctx context.Context, dst driver.GCPNetKey, src
 		return a.Mock.CloneGCPPolicyRules(ctx, dst, src)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "CloneGCPPolicyRules", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "CloneGCPPolicyRules", CanFail: true, OpKind: "compute"},
 		func() map[string]any { return map[string]any{"dst": dst, "src": src} },
-		func(ctx context.Context) error { return a.Mock.CloneGCPPolicyRules(ctx, dst, src) })
+		func(ctx context.Context) error { return a.Mock.CloneGCPPolicyRules(ctx, dst, src) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.cloneGCPPolicyRulesOperation(ctx, dst, src)
+		})
 }
 
 func (a *API) CreateFlowLog(ctx context.Context, cfg driver.FlowLogConfig) (*driver.FlowLog, error) {
@@ -219,10 +232,13 @@ func (a *API) CreateGCPNetResource(ctx context.Context, key driver.GCPNetKey, bo
 		return a.Mock.CreateGCPNetResource(ctx, key, body)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "CreateGCPNetResource", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "CreateGCPNetResource", CanFail: true, OpKind: "compute"},
 		func() map[string]any { return map[string]any{"key": key, "body": body} },
 		func(ctx context.Context) (*driver.GCPNetResource, error) {
 			return a.Mock.CreateGCPNetResource(ctx, key, body)
+		},
+		func(ctx context.Context, out *driver.GCPNetResource) (opdriver.Start, bool) {
+			return a.Mock.createGCPNetResourceOperation(ctx, key, body, out)
 		})
 }
 
@@ -322,10 +338,13 @@ func (a *API) CreateSecurityGroup(ctx context.Context, cfg driver.SecurityGroupC
 		return a.Mock.CreateSecurityGroup(ctx, cfg)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "CreateSecurityGroup", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "CreateSecurityGroup", CanFail: true, OpKind: "compute"},
 		func() map[string]any { return map[string]any{"cfg": cfg} },
 		func(ctx context.Context) (*driver.SecurityGroupInfo, error) {
 			return a.Mock.CreateSecurityGroup(ctx, cfg)
+		},
+		func(ctx context.Context, out *driver.SecurityGroupInfo) (opdriver.Start, bool) {
+			return a.Mock.createSecurityGroupOperation(ctx, cfg, out)
 		})
 }
 
@@ -337,9 +356,12 @@ func (a *API) CreateSubnet(ctx context.Context, cfg driver.SubnetConfig) (*drive
 		return a.Mock.CreateSubnet(ctx, cfg)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "CreateSubnet", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "CreateSubnet", CanFail: true, OpKind: "compute"},
 		func() map[string]any { return map[string]any{"cfg": cfg} },
-		func(ctx context.Context) (*driver.SubnetInfo, error) { return a.Mock.CreateSubnet(ctx, cfg) })
+		func(ctx context.Context) (*driver.SubnetInfo, error) { return a.Mock.CreateSubnet(ctx, cfg) },
+		func(ctx context.Context, out *driver.SubnetInfo) (opdriver.Start, bool) {
+			return a.Mock.createSubnetOperation(ctx, cfg, out)
+		})
 }
 
 func (a *API) CreateVPC(ctx context.Context, cfg driver.VPCConfig) (*driver.VPCInfo, error) {
@@ -350,9 +372,12 @@ func (a *API) CreateVPC(ctx context.Context, cfg driver.VPCConfig) (*driver.VPCI
 		return a.Mock.CreateVPC(ctx, cfg)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "CreateVPC", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "CreateVPC", CanFail: true, OpKind: "compute"},
 		func() map[string]any { return map[string]any{"cfg": cfg} },
-		func(ctx context.Context) (*driver.VPCInfo, error) { return a.Mock.CreateVPC(ctx, cfg) })
+		func(ctx context.Context) (*driver.VPCInfo, error) { return a.Mock.CreateVPC(ctx, cfg) },
+		func(ctx context.Context, out *driver.VPCInfo) (opdriver.Start, bool) {
+			return a.Mock.createVPCOperation(ctx, cfg, out)
+		})
 }
 
 func (a *API) CreateVPCEndpoint(ctx context.Context, cfg driver.VPCEndpointConfig) (*driver.VPCEndpoint, error) {
@@ -389,9 +414,12 @@ func (a *API) DeleteGCPAddress(ctx context.Context, project string, addrScope st
 		return a.Mock.DeleteGCPAddress(ctx, project, addrScope, name)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DeleteGCPAddress", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DeleteGCPAddress", CanFail: true, OpKind: "compute"},
 		func() map[string]any { return map[string]any{"project": project, "addrScope": addrScope, "name": name} },
-		func(ctx context.Context) error { return a.Mock.DeleteGCPAddress(ctx, project, addrScope, name) })
+		func(ctx context.Context) error { return a.Mock.DeleteGCPAddress(ctx, project, addrScope, name) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.deleteGCPAddressOperation(ctx, project, addrScope, name)
+		})
 }
 
 func (a *API) DeleteGCPNetResource(ctx context.Context, key driver.GCPNetKey) error {
@@ -402,9 +430,12 @@ func (a *API) DeleteGCPNetResource(ctx context.Context, key driver.GCPNetKey) er
 		return a.Mock.DeleteGCPNetResource(ctx, key)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DeleteGCPNetResource", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DeleteGCPNetResource", CanFail: true, OpKind: "compute"},
 		func() map[string]any { return map[string]any{"key": key} },
-		func(ctx context.Context) error { return a.Mock.DeleteGCPNetResource(ctx, key) })
+		func(ctx context.Context) error { return a.Mock.DeleteGCPNetResource(ctx, key) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.deleteGCPNetResourceOperation(ctx, key)
+		})
 }
 
 func (a *API) DeleteInternetGateway(ctx context.Context, id string) error {
@@ -495,9 +526,10 @@ func (a *API) DeleteSecurityGroup(ctx context.Context, id string) error {
 		return a.Mock.DeleteSecurityGroup(ctx, id)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DeleteSecurityGroup", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DeleteSecurityGroup", CanFail: true, OpKind: "compute"},
 		func() map[string]any { return map[string]any{"id": id} },
-		func(ctx context.Context) error { return a.Mock.DeleteSecurityGroup(ctx, id) })
+		func(ctx context.Context) error { return a.Mock.DeleteSecurityGroup(ctx, id) },
+		func(ctx context.Context) (opdriver.Start, bool) { return a.Mock.deleteSecurityGroupOperation(ctx, id) })
 }
 
 func (a *API) DeleteSubnet(ctx context.Context, id string) error {
@@ -508,9 +540,10 @@ func (a *API) DeleteSubnet(ctx context.Context, id string) error {
 		return a.Mock.DeleteSubnet(ctx, id)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DeleteSubnet", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DeleteSubnet", CanFail: true, OpKind: "compute"},
 		func() map[string]any { return map[string]any{"id": id} },
-		func(ctx context.Context) error { return a.Mock.DeleteSubnet(ctx, id) })
+		func(ctx context.Context) error { return a.Mock.DeleteSubnet(ctx, id) },
+		func(ctx context.Context) (opdriver.Start, bool) { return a.Mock.deleteSubnetOperation(ctx, id) })
 }
 
 func (a *API) DeleteVPC(ctx context.Context, id string) error {
@@ -521,9 +554,10 @@ func (a *API) DeleteVPC(ctx context.Context, id string) error {
 		return a.Mock.DeleteVPC(ctx, id)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DeleteVPC", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DeleteVPC", CanFail: true, OpKind: "compute"},
 		func() map[string]any { return map[string]any{"id": id} },
-		func(ctx context.Context) error { return a.Mock.DeleteVPC(ctx, id) })
+		func(ctx context.Context) error { return a.Mock.DeleteVPC(ctx, id) },
+		func(ctx context.Context) (opdriver.Start, bool) { return a.Mock.deleteVPCOperation(ctx, id) })
 }
 
 func (a *API) DeleteVPCEndpoint(ctx context.Context, id string) error {
@@ -847,9 +881,10 @@ func (a *API) InsertGCPAddress(ctx context.Context, addr driver.GCPAddress) erro
 		return a.Mock.InsertGCPAddress(ctx, addr)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "InsertGCPAddress", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "InsertGCPAddress", CanFail: true, OpKind: "compute"},
 		func() map[string]any { return map[string]any{"addr": addr} },
-		func(ctx context.Context) error { return a.Mock.InsertGCPAddress(ctx, addr) })
+		func(ctx context.Context) error { return a.Mock.InsertGCPAddress(ctx, addr) },
+		func(ctx context.Context) (opdriver.Start, bool) { return a.Mock.insertGCPAddressOperation(ctx, addr) })
 }
 
 func (a *API) ListGCPAddresses(ctx context.Context, project string, addrScope string) ([]driver.GCPAddress, error) {
@@ -935,9 +970,12 @@ func (a *API) MoveGCPFirewallPolicy(ctx context.Context, key driver.GCPNetKey, p
 		return a.Mock.MoveGCPFirewallPolicy(ctx, key, parent)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "MoveGCPFirewallPolicy", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "MoveGCPFirewallPolicy", CanFail: true, OpKind: "compute"},
 		func() map[string]any { return map[string]any{"key": key, "parent": parent} },
-		func(ctx context.Context) error { return a.Mock.MoveGCPFirewallPolicy(ctx, key, parent) })
+		func(ctx context.Context) error { return a.Mock.MoveGCPFirewallPolicy(ctx, key, parent) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.moveGCPFirewallPolicyOperation(ctx, key, parent)
+		})
 }
 
 func (a *API) PatchGCPNetResource(ctx context.Context, key driver.GCPNetKey, patch json.RawMessage) (*driver.GCPNetResource, error) {
@@ -948,10 +986,13 @@ func (a *API) PatchGCPNetResource(ctx context.Context, key driver.GCPNetKey, pat
 		return a.Mock.PatchGCPNetResource(ctx, key, patch)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "PatchGCPNetResource", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "PatchGCPNetResource", CanFail: true, OpKind: "compute"},
 		func() map[string]any { return map[string]any{"key": key, "patch": patch} },
 		func(ctx context.Context) (*driver.GCPNetResource, error) {
 			return a.Mock.PatchGCPNetResource(ctx, key, patch)
+		},
+		func(ctx context.Context, out *driver.GCPNetResource) (opdriver.Start, bool) {
+			return a.Mock.patchGCPNetResourceOperation(ctx, key, patch, out)
 		})
 }
 
@@ -963,9 +1004,12 @@ func (a *API) PatchGCPPolicyRule(ctx context.Context, ref driver.GCPPolicyRuleRe
 		return a.Mock.PatchGCPPolicyRule(ctx, ref, body)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "PatchGCPPolicyRule", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "PatchGCPPolicyRule", CanFail: true, OpKind: "compute"},
 		func() map[string]any { return map[string]any{"ref": ref, "body": body} },
-		func(ctx context.Context) error { return a.Mock.PatchGCPPolicyRule(ctx, ref, body) })
+		func(ctx context.Context) error { return a.Mock.PatchGCPPolicyRule(ctx, ref, body) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.patchGCPPolicyRuleOperation(ctx, ref, body)
+		})
 }
 
 func (a *API) PatchGCPSubnet(ctx context.Context, id string, p driver.GCPSubnetPatch) error {
@@ -976,9 +1020,10 @@ func (a *API) PatchGCPSubnet(ctx context.Context, id string, p driver.GCPSubnetP
 		return a.Mock.PatchGCPSubnet(ctx, id, p)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "PatchGCPSubnet", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "PatchGCPSubnet", CanFail: true, OpKind: "compute"},
 		func() map[string]any { return map[string]any{"id": id, "p": p} },
-		func(ctx context.Context) error { return a.Mock.PatchGCPSubnet(ctx, id, p) })
+		func(ctx context.Context) error { return a.Mock.PatchGCPSubnet(ctx, id, p) },
+		func(ctx context.Context) (opdriver.Start, bool) { return a.Mock.patchGCPSubnetOperation(ctx, id, p) })
 }
 
 func (a *API) PutGCPNetResource(ctx context.Context, key driver.GCPNetKey, body json.RawMessage) error {
@@ -989,9 +1034,12 @@ func (a *API) PutGCPNetResource(ctx context.Context, key driver.GCPNetKey, body 
 		return a.Mock.PutGCPNetResource(ctx, key, body)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "PutGCPNetResource", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "PutGCPNetResource", CanFail: true, OpKind: "compute"},
 		func() map[string]any { return map[string]any{"key": key, "body": body} },
-		func(ctx context.Context) error { return a.Mock.PutGCPNetResource(ctx, key, body) })
+		func(ctx context.Context) error { return a.Mock.PutGCPNetResource(ctx, key, body) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.putGCPNetResourceOperation(ctx, key, body)
+		})
 }
 
 func (a *API) RejectPeeringConnection(ctx context.Context, peeringID string) error {
@@ -1056,9 +1104,12 @@ func (a *API) RemoveGCPPeering(ctx context.Context, project string, network stri
 		return a.Mock.RemoveGCPPeering(ctx, project, network, name)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "RemoveGCPPeering", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "RemoveGCPPeering", CanFail: true, OpKind: "compute"},
 		func() map[string]any { return map[string]any{"project": project, "network": network, "name": name} },
-		func(ctx context.Context) error { return a.Mock.RemoveGCPPeering(ctx, project, network, name) })
+		func(ctx context.Context) error { return a.Mock.RemoveGCPPeering(ctx, project, network, name) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.removeGCPPeeringOperation(ctx, project, network, name)
+		})
 }
 
 func (a *API) RemoveGCPPolicyAssociation(ctx context.Context, key driver.GCPNetKey, name string) error {
@@ -1069,9 +1120,12 @@ func (a *API) RemoveGCPPolicyAssociation(ctx context.Context, key driver.GCPNetK
 		return a.Mock.RemoveGCPPolicyAssociation(ctx, key, name)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "RemoveGCPPolicyAssociation", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "RemoveGCPPolicyAssociation", CanFail: true, OpKind: "compute"},
 		func() map[string]any { return map[string]any{"key": key, "name": name} },
-		func(ctx context.Context) error { return a.Mock.RemoveGCPPolicyAssociation(ctx, key, name) })
+		func(ctx context.Context) error { return a.Mock.RemoveGCPPolicyAssociation(ctx, key, name) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.removeGCPPolicyAssociationOperation(ctx, key, name)
+		})
 }
 
 func (a *API) RemoveGCPPolicyRule(ctx context.Context, ref driver.GCPPolicyRuleRef) error {
@@ -1082,9 +1136,10 @@ func (a *API) RemoveGCPPolicyRule(ctx context.Context, ref driver.GCPPolicyRuleR
 		return a.Mock.RemoveGCPPolicyRule(ctx, ref)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "RemoveGCPPolicyRule", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "RemoveGCPPolicyRule", CanFail: true, OpKind: "compute"},
 		func() map[string]any { return map[string]any{"ref": ref} },
-		func(ctx context.Context) error { return a.Mock.RemoveGCPPolicyRule(ctx, ref) })
+		func(ctx context.Context) error { return a.Mock.RemoveGCPPolicyRule(ctx, ref) },
+		func(ctx context.Context) (opdriver.Start, bool) { return a.Mock.removeGCPPolicyRuleOperation(ctx, ref) })
 }
 
 func (a *API) RemoveIngressRule(ctx context.Context, groupID string, rule driver.SecurityRule) error {
@@ -1123,9 +1178,12 @@ func (a *API) RemoveSecurityGroupTags(ctx context.Context, id string, keys []str
 		return a.Mock.RemoveSecurityGroupTags(ctx, id, keys)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "RemoveSecurityGroupTags", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "RemoveSecurityGroupTags", CanFail: true, OpKind: "compute"},
 		func() map[string]any { return map[string]any{"id": id, "keys": keys} },
-		func(ctx context.Context) error { return a.Mock.RemoveSecurityGroupTags(ctx, id, keys) })
+		func(ctx context.Context) error { return a.Mock.RemoveSecurityGroupTags(ctx, id, keys) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.removeSecurityGroupTagsOperation(ctx, id, keys)
+		})
 }
 
 func (a *API) RemoveSubnetTags(ctx context.Context, id string, keys []string) error {
@@ -1136,9 +1194,12 @@ func (a *API) RemoveSubnetTags(ctx context.Context, id string, keys []string) er
 		return a.Mock.RemoveSubnetTags(ctx, id, keys)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "RemoveSubnetTags", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "RemoveSubnetTags", CanFail: true, OpKind: "compute"},
 		func() map[string]any { return map[string]any{"id": id, "keys": keys} },
-		func(ctx context.Context) error { return a.Mock.RemoveSubnetTags(ctx, id, keys) })
+		func(ctx context.Context) error { return a.Mock.RemoveSubnetTags(ctx, id, keys) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.removeSubnetTagsOperation(ctx, id, keys)
+		})
 }
 
 func (a *API) RemoveVPCTags(ctx context.Context, id string, keys []string) error {
@@ -1149,9 +1210,10 @@ func (a *API) RemoveVPCTags(ctx context.Context, id string, keys []string) error
 		return a.Mock.RemoveVPCTags(ctx, id, keys)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "RemoveVPCTags", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "RemoveVPCTags", CanFail: true, OpKind: "compute"},
 		func() map[string]any { return map[string]any{"id": id, "keys": keys} },
-		func(ctx context.Context) error { return a.Mock.RemoveVPCTags(ctx, id, keys) })
+		func(ctx context.Context) error { return a.Mock.RemoveVPCTags(ctx, id, keys) },
+		func(ctx context.Context) (opdriver.Start, bool) { return a.Mock.removeVPCTagsOperation(ctx, id, keys) })
 }
 
 func (a *API) ReserveSubnetIP(ctx context.Context, subnet string, want string, holder string) (string, error) {
@@ -1175,12 +1237,15 @@ func (a *API) SetGCPAddressLabels(ctx context.Context, project string, scope str
 		return a.Mock.SetGCPAddressLabels(ctx, project, scope, name, labels, fingerprint)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "SetGCPAddressLabels", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "SetGCPAddressLabels", CanFail: true, OpKind: "compute"},
 		func() map[string]any {
 			return map[string]any{"project": project, "scope": scope, "name": name, "labels": labels, "fingerprint": fingerprint}
 		},
 		func(ctx context.Context) error {
 			return a.Mock.SetGCPAddressLabels(ctx, project, scope, name, labels, fingerprint)
+		},
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.setGCPAddressLabelsOperation(ctx, project, scope, name, labels, fingerprint)
 		})
 }
 
@@ -1192,9 +1257,12 @@ func (a *API) SetGCPNetResourceLabels(ctx context.Context, key driver.GCPNetKey,
 		return a.Mock.SetGCPNetResourceLabels(ctx, key, labels, fingerprint)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "SetGCPNetResourceLabels", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "SetGCPNetResourceLabels", CanFail: true, OpKind: "compute"},
 		func() map[string]any { return map[string]any{"key": key, "labels": labels, "fingerprint": fingerprint} },
-		func(ctx context.Context) error { return a.Mock.SetGCPNetResourceLabels(ctx, key, labels, fingerprint) })
+		func(ctx context.Context) error { return a.Mock.SetGCPNetResourceLabels(ctx, key, labels, fingerprint) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.setGCPNetResourceLabelsOperation(ctx, key, labels, fingerprint)
+		})
 }
 
 func (a *API) UpdateGCPPeering(ctx context.Context, project string, network string, p *driver.GCPNetworkPeering) error {
@@ -1205,9 +1273,12 @@ func (a *API) UpdateGCPPeering(ctx context.Context, project string, network stri
 		return a.Mock.UpdateGCPPeering(ctx, project, network, p)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "UpdateGCPPeering", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "UpdateGCPPeering", CanFail: true, OpKind: "compute"},
 		func() map[string]any { return map[string]any{"project": project, "network": network, "p": p} },
-		func(ctx context.Context) error { return a.Mock.UpdateGCPPeering(ctx, project, network, p) })
+		func(ctx context.Context) error { return a.Mock.UpdateGCPPeering(ctx, project, network, p) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.updateGCPPeeringOperation(ctx, project, network, p)
+		})
 }
 
 func (a *API) UpdateSecurityGroupTags(ctx context.Context, id string, tags map[string]string) error {
@@ -1218,9 +1289,12 @@ func (a *API) UpdateSecurityGroupTags(ctx context.Context, id string, tags map[s
 		return a.Mock.UpdateSecurityGroupTags(ctx, id, tags)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "UpdateSecurityGroupTags", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "UpdateSecurityGroupTags", CanFail: true, OpKind: "compute"},
 		func() map[string]any { return map[string]any{"id": id, "tags": tags} },
-		func(ctx context.Context) error { return a.Mock.UpdateSecurityGroupTags(ctx, id, tags) })
+		func(ctx context.Context) error { return a.Mock.UpdateSecurityGroupTags(ctx, id, tags) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.updateSecurityGroupTagsOperation(ctx, id, tags)
+		})
 }
 
 func (a *API) UpdateSubnetTags(ctx context.Context, id string, tags map[string]string) error {
@@ -1231,9 +1305,12 @@ func (a *API) UpdateSubnetTags(ctx context.Context, id string, tags map[string]s
 		return a.Mock.UpdateSubnetTags(ctx, id, tags)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "UpdateSubnetTags", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "UpdateSubnetTags", CanFail: true, OpKind: "compute"},
 		func() map[string]any { return map[string]any{"id": id, "tags": tags} },
-		func(ctx context.Context) error { return a.Mock.UpdateSubnetTags(ctx, id, tags) })
+		func(ctx context.Context) error { return a.Mock.UpdateSubnetTags(ctx, id, tags) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.updateSubnetTagsOperation(ctx, id, tags)
+		})
 }
 
 func (a *API) UpdateVPCTags(ctx context.Context, id string, tags map[string]string) error {
@@ -1244,7 +1321,8 @@ func (a *API) UpdateVPCTags(ctx context.Context, id string, tags map[string]stri
 		return a.Mock.UpdateVPCTags(ctx, id, tags)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "UpdateVPCTags", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "UpdateVPCTags", CanFail: true, OpKind: "compute"},
 		func() map[string]any { return map[string]any{"id": id, "tags": tags} },
-		func(ctx context.Context) error { return a.Mock.UpdateVPCTags(ctx, id, tags) })
+		func(ctx context.Context) error { return a.Mock.UpdateVPCTags(ctx, id, tags) },
+		func(ctx context.Context) (opdriver.Start, bool) { return a.Mock.updateVPCTagsOperation(ctx, id, tags) })
 }
