@@ -20373,6 +20373,18 @@
             "doc": "ApplyGen1Defaults fills unset v1 deployment settings on create or a masked patch."
           },
           {
+            "name": "CheckFunctionExists",
+            "doc": "CheckFunctionExists returns NotFound when a requested function does not exist."
+          },
+          {
+            "name": "CheckFunctionRevision",
+            "doc": "CheckFunctionRevision returns NotFound when a v2 get names a version a GEN_1 function does not have."
+          },
+          {
+            "name": "CheckRunServiceName",
+            "doc": "CheckRunServiceName returns AlreadyExists when another owner has the Cloud Run service name of a v2 deploy."
+          },
+          {
             "name": "FunctionOrderDescending",
             "doc": "FunctionOrderDescending validates one v2 orderBy term and returns its direction."
           }
