@@ -27,7 +27,7 @@ type Chain struct {
 // interceptor and no latency is configured and no option gives it work.
 // Interceptors are sorted stably by stage; one with no stage is StageObserve.
 func New(o *config.Options, cloud string, opts ...ChainOption) *Chain {
-	if o == nil || (len(o.Interceptors) == 0 && len(opts) == 0 && o.Latency <= 0) {
+	if o == nil || idle(o, opts) {
 		return nil
 	}
 
@@ -57,6 +57,11 @@ func New(o *config.Options, cloud string, opts ...ChainOption) *Chain {
 	c.list = list
 
 	return c
+}
+
+// idle reports whether the options give a chain nothing to do.
+func idle(o *config.Options, opts []ChainOption) bool {
+	return len(o.Interceptors) == 0 && len(opts) == 0 && o.Latency <= 0
 }
 
 func stageOf(in config.Interceptor) config.Stage {

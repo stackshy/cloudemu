@@ -28,7 +28,7 @@ func set(doc driver.FirestoreDocument, fields map[string]any) driver.FirestoreWr
 
 func commitWrites(m *Mock, tx string, writes ...driver.FirestoreWrite) (*driver.FirestoreCommitResult, error) {
 	return m.Commit(context.Background(), driver.FirestoreCommit{
-		Project: "p", Database: defaultDatabaseID, Transaction: tx, Writes: writes,
+		Project: "p", Database: driver.FirestoreDefaultDatabase, Transaction: tx, Writes: writes,
 	})
 }
 
@@ -36,7 +36,7 @@ func readDocs(t *testing.T, m *Mock, tx string, docs ...driver.FirestoreDocument
 	t.Helper()
 
 	res, err := m.ReadDocuments(context.Background(), driver.FirestoreRead{
-		Project: "p", Database: defaultDatabaseID, Transaction: tx, Documents: docs,
+		Project: "p", Database: driver.FirestoreDefaultDatabase, Transaction: tx, Documents: docs,
 	})
 	require.NoError(t, err)
 
@@ -46,7 +46,7 @@ func readDocs(t *testing.T, m *Mock, tx string, docs ...driver.FirestoreDocument
 func begin(t *testing.T, m *Mock) string {
 	t.Helper()
 
-	tx, err := m.BeginTransaction(context.Background(), "p", defaultDatabaseID)
+	tx, err := m.BeginTransaction(context.Background(), "p", driver.FirestoreDefaultDatabase)
 	require.NoError(t, err)
 
 	return tx
@@ -250,7 +250,7 @@ func TestBatchWriteFailsOneByOne(t *testing.T) {
 	yes := true
 	ok := driver.FirestoreDocument{Collection: "cities", ID: "ok"}
 
-	res, err := m.BatchWrite(ctx, "p", defaultDatabaseID, []driver.FirestoreWrite{
+	res, err := m.BatchWrite(ctx, "p", driver.FirestoreDefaultDatabase, []driver.FirestoreWrite{
 		{FirestoreDocument: testDoc, Precondition: &driver.FirestorePrecondition{Exists: &yes}}, set(ok, nil),
 	})
 	require.NoError(t, err)
@@ -261,7 +261,7 @@ func TestBatchWriteFailsOneByOne(t *testing.T) {
 	assert.Nil(t, items[0])
 	assert.NotNil(t, items[1])
 
-	_, err = m.BatchWrite(ctx, "p", defaultDatabaseID, []driver.FirestoreWrite{set(ok, nil), set(ok, nil)})
+	_, err = m.BatchWrite(ctx, "p", driver.FirestoreDefaultDatabase, []driver.FirestoreWrite{set(ok, nil), set(ok, nil)})
 	assert.True(t, cerrors.IsInvalidArgument(err), "%v", err)
 }
 
@@ -344,7 +344,7 @@ func TestTransactionEnds(t *testing.T) {
 			_, err := commitWrites(m, tx, set(testDoc, nil))
 			assert.True(t, cerrors.IsInvalidArgument(err), "commit: %v", err)
 
-			_, err = m.ReadDocuments(ctx, driver.FirestoreRead{Project: "p", Database: defaultDatabaseID, Transaction: tx})
+			_, err = m.ReadDocuments(ctx, driver.FirestoreRead{Project: "p", Database: driver.FirestoreDefaultDatabase, Transaction: tx})
 			assert.True(t, cerrors.IsInvalidArgument(err), "read: %v", err)
 			assert.Nil(t, readDocs(t, m, "", testDoc).Items[0])
 
@@ -364,7 +364,7 @@ func TestTransactionEnds(t *testing.T) {
 func TestCommitTTLAndListeners(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
-	table := tableName(databaseKey("p", defaultDatabaseID), testDoc.Collection)
+	table := tableName(databaseKey("p", driver.FirestoreDefaultDatabase), testDoc.Collection)
 	missing := false
 
 	create := set(testDoc, map[string]any{"ttl": int64(1)})

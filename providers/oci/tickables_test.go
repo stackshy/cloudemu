@@ -1,15 +1,20 @@
 package oci_test
 
 import (
+	"slices"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/providers/oci"
 )
 
-// TestTickOrder pins that no OCI service does time-driven work yet: one that
-// starts to is found by lifecycle.Discover and gets its place here.
+// TestTickOrder checks the serve ticker reaches Monitoring, so due alarms are
+// evaluated without a read.
 func TestTickOrder(t *testing.T) {
-	if got := oci.New().Tickables(); len(got) != 0 {
-		t.Fatalf("Tickables() = %v, want none", got)
+	p := oci.New()
+
+	want := []config.Tickable{p.Monitoring}
+	if got := p.Tickables(); !slices.Equal(got, want) {
+		t.Fatalf("Tickables() = %v, want %v", got, want)
 	}
 }
