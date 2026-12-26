@@ -36,6 +36,7 @@ func TestCLI(t *testing.T) {
 		{Name: "CL2", Leg: servetest.LegOther, Opts: []servetest.Option{servetest.WithProviders(servetest.AWS, servetest.K8s)}, Run: cliKubectl},
 		{Name: "CL4", Leg: servetest.LegAzure, Run: cliAz},
 		{Name: "CL4/vnet-show-unavailable", Leg: servetest.LegAzure, Run: cliAzVNetUnavailable},
+		{Name: "CL4/keyvault-secret-missing", Leg: servetest.LegAzure, Run: cliAzKeyVaultSecretMissing},
 		{Name: "CL5", Leg: servetest.LegGCP, Run: cliGcloud},
 	})
 }
@@ -793,6 +794,27 @@ func containsName(items []struct{ Name string }, name string) bool {
 	}
 
 	return false
+}
+
+// cliAzKeyVaultSecretMissing: az prints the Key Vault code of a missing secret.
+func cliAzKeyVaultSecretMissing(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+
+	az, err := azCLI(ctx, t, inst)
+	if err != nil {
+		return err
+	}
+
+	r, err := az.fails(ctx, "keyvault", "secret", "show", "--id", "https://cl4-vault.vault.azure.net/secrets/missing")
+	if err != nil {
+		return err
+	}
+
+	if !strings.Contains(r.errOut, "SecretNotFound") {
+		return fmt.Errorf("%w: az keyvault secret show of a missing secret: %s", errUnexpected, r.errOut)
+	}
+
+	return nil
 }
 
 // azCLI sets up az the way the kit's e2e.sh does: no instance discovery, the
