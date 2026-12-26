@@ -1,6 +1,7 @@
 package firestore
 
 import (
+	"encoding/json"
 	"net/http"
 	"strings"
 
@@ -202,30 +203,52 @@ func (h *AdminHandler) applyFieldPatch(
 // patchFieldRecord applies indexConfig and ttlConfig from body (guided by mask,
 // or all present fields when mask is nil) to a copy of cur and returns it.
 func patchFieldRecord(cur *fieldRecord, body map[string]any, mask map[string]bool) (fieldRecord, error) {
+	indexConfig, err := fieldConfigObject(body, jsonIndexConfig, "IndexConfig")
+	if err != nil {
+		return fieldRecord{}, err
+	}
+
+	ttlConfig, err := fieldConfigObject(body, jsonTTLConfig, "TtlConfig")
+	if err != nil {
+		return fieldRecord{}, err
+	}
+
 	next := *cur
 
 	if maskWants(mask, jsonIndexConfig, body) {
-		if cfg, ok := body[jsonIndexConfig].(map[string]any); ok {
-			idxs, err := parseFieldIndexes(cfg["indexes"])
-			if err != nil {
-				return fieldRecord{}, err
-			}
+		// A cleared indexConfig reverts to the ancestor (default) config.
+		next.hasIndexConfig = indexConfig != nil
 
-			next.hasIndexConfig = true
-			next.indexes = idxs
-		} else {
-			// Cleared indexConfig: revert to the ancestor (default) config.
-			next.hasIndexConfig = false
-			next.indexes = nil
+		if next.indexes, err = parseFieldIndexes(indexConfig["indexes"]); err != nil {
+			return fieldRecord{}, err
 		}
 	}
 
 	if maskWants(mask, jsonTTLConfig, body) {
-		raw, present := body[jsonTTLConfig]
-		next.ttlEnabled = present && raw != nil
+		next.ttlEnabled = ttlConfig != nil
 	}
 
 	return next, nil
+}
+
+// fieldConfigObject returns the message-typed Field property key of body, or
+// nil when it is absent or null. Proto3 JSON maps a message to an object, so
+// any other value fails with InvalidArgument, whether or not a mask names it.
+func fieldConfigObject(body map[string]any, key, message string) (map[string]any, error) {
+	raw := body[key]
+	if raw == nil {
+		return nil, nil
+	}
+
+	cfg, ok := raw.(map[string]any)
+	if !ok {
+		shown, _ := json.Marshal(raw) //nolint:errcheck // raw was decoded from JSON
+
+		return nil, cerrors.Newf(cerrors.InvalidArgument,
+			"Invalid value at 'field.%s' (google.firestore.admin.v1.Field.%s), %s", key, message, shown)
+	}
+
+	return cfg, nil
 }
 
 // parseFieldIndexes normalizes the indexes array of a field's IndexConfig. Each

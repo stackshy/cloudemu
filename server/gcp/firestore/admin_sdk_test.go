@@ -841,3 +841,35 @@ func TestSDKFirestoreOmitEmptyRepeatedFields(t *testing.T) {
 		}
 	}
 }
+
+// TestFirestoreAdminFieldConfigMustBeObject checks that fields.patch rejects a
+// ttlConfig or indexConfig that is not a JSON object, whatever the mask names,
+// and leaves the field alone, while an object and null still set and clear it.
+func TestFirestoreAdminFieldConfigMustBeObject(t *testing.T) {
+	ts, _ := newAdminTestServer(t)
+
+	const field = "/v1/projects/p1/databases/(default)/collectionGroups/c/fields/exp"
+
+	for _, tc := range []struct{ mask, body, want string }{
+		{"ttlConfig", `{"ttlConfig":"not-an-object"}`, `'field.ttlConfig' (google.firestore.admin.v1.Field.TtlConfig), \"not-an-object\"`},
+		{"ttlConfig", `{"ttlConfig":true}`, "field.ttlConfig"},
+		{"ttlConfig", `{"ttlConfig":[]}`, "field.ttlConfig"},
+		{"indexConfig", `{"indexConfig":{},"ttlConfig":7}`, "field.ttlConfig"},
+		{"indexConfig", `{"indexConfig":"x"}`, "field.indexConfig"},
+	} {
+		out := expectREST(t, ts, http.MethodPatch, field+"?updateMask="+tc.mask, tc.body, http.StatusBadRequest, "INVALID_ARGUMENT")
+		if !strings.Contains(out, tc.want) {
+			t.Errorf("PATCH %s: %s does not contain %s", tc.body, out, tc.want)
+		}
+	}
+
+	if out := expectREST(t, ts, http.MethodGet, field, "", http.StatusOK, ""); strings.Contains(out, "ttlConfig") {
+		t.Errorf("rejected patches turned TTL on: %s", out)
+	}
+
+	expectREST(t, ts, http.MethodPatch, field+"?updateMask=ttlConfig", `{"ttlConfig":{}}`, http.StatusOK, `"state":"ACTIVE"`)
+
+	if out := expectREST(t, ts, http.MethodPatch, field+"?updateMask=ttlConfig", `{"ttlConfig":null}`, http.StatusOK, ""); strings.Contains(out, "ttlConfig") {
+		t.Errorf("null ttlConfig did not turn TTL off: %s", out)
+	}
+}
