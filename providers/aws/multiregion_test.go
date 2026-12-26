@@ -51,6 +51,9 @@ func TestGlobalServicesShared(t *testing.T) {
 	if east.GlobalAccelerator != west.GlobalAccelerator {
 		t.Error("GlobalAccelerator is not shared across regions")
 	}
+	if east.STS != west.STS {
+		t.Error("STS is not shared across regions")
+	}
 	if east.S3.NameReservation() != west.S3.NameReservation() {
 		t.Error("S3 bucket-name namespace is not shared across regions")
 	}

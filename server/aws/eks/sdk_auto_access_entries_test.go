@@ -33,7 +33,7 @@ func identityServer(t *testing.T) (*httptest.Server, *awsprovider.Provider) {
 
 	cloud := cloudemu.NewAWS()
 	ts := httptest.NewServer(awsserver.New(awsserver.Drivers{
-		EKS: cloud.EKS, IAM: cloud.IAM, STS: true, AccountID: sdkAccountID, Region: "us-east-1",
+		EKS: cloud.EKS, IAM: cloud.IAM, STS: cloud.STS, AccountID: sdkAccountID, Region: "us-east-1",
 	}))
 	t.Cleanup(ts.Close)
 
