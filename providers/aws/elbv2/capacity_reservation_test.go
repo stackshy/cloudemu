@@ -7,7 +7,6 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/errors"
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 )
 
@@ -68,7 +67,7 @@ func TestCapacityReservationErrors(t *testing.T) {
 	gw, err := m.CreateLoadBalancer(ctx, driver.LBConfig{Name: "gw", Type: "gateway", Subnets: []string{"subnet-1"}})
 	requireNoError(t, err)
 
-	if _, err = m.DescribeCapacityReservation(ctx, "arn:nope"); cerrors.ReasonOf(err) != driver.ELBReasonLoadBalancerNotFound {
+	if _, err = m.DescribeCapacityReservation(ctx, "arn:nope"); errors.ReasonOf(err) != driver.ELBReasonLoadBalancerNotFound {
 		t.Fatalf("describe unknown: %v", err)
 	}
 
@@ -99,7 +98,7 @@ func TestCapacityReservationErrors(t *testing.T) {
 				return
 			}
 
-			if cerrors.ReasonOf(err) != tc.code {
+			if errors.ReasonOf(err) != tc.code {
 				t.Fatalf("err = %v, want %s", err, tc.code)
 			}
 		})
@@ -120,7 +119,7 @@ func TestCapacityReservationPendingAndDecreaseLimit(t *testing.T) {
 		t.Fatalf("zone state = %s, want pending", got.Zones[0].State)
 	}
 
-	if _, err = m.ModifyCapacityReservation(ctx, lb.ARN, i32(4000), false); cerrors.ReasonOf(err) != driver.ELBReasonCapacityReservationPending {
+	if _, err = m.ModifyCapacityReservation(ctx, lb.ARN, i32(4000), false); errors.ReasonOf(err) != driver.ELBReasonCapacityReservationPending {
 		t.Fatalf("modify while pending: %v", err)
 	}
 
@@ -136,7 +135,7 @@ func TestCapacityReservationPendingAndDecreaseLimit(t *testing.T) {
 
 	fc.Advance(time.Minute)
 
-	if _, err = m.ModifyCapacityReservation(ctx, lb.ARN, i32(units-1), false); cerrors.ReasonOf(err) != driver.ELBReasonCapacityDecreaseLimitExceeded {
+	if _, err = m.ModifyCapacityReservation(ctx, lb.ARN, i32(units-1), false); errors.ReasonOf(err) != driver.ELBReasonCapacityDecreaseLimitExceeded {
 		t.Fatalf("decrease limit err = %v", err)
 	}
 
@@ -188,7 +187,7 @@ func TestCapacityReservationLimitsByType(t *testing.T) {
 
 			got, err := m.ModifyCapacityReservation(ctx, tc.arn, i32(tc.units), false)
 			if tc.code != "" {
-				if cerrors.ReasonOf(err) != tc.code {
+				if errors.ReasonOf(err) != tc.code {
 					t.Fatalf("err = %v, want %s", err, tc.code)
 				}
 

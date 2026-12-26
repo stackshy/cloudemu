@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/errors"
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
@@ -48,7 +47,7 @@ func (m *Mock) mutateVersion(ctx context.Context, name, versionID, etag string,
 		}
 
 		if etagMismatch(etag, v.Etag) {
-			return cerrors.NewReasonf(cerrors.FailedPrecondition, driver.GCPReasonEtagMismatch,
+			return errors.NewReasonf(errors.FailedPrecondition, driver.GCPReasonEtagMismatch,
 				"etag mismatch for version %q of secret %q", v.VersionID, name)
 		}
 
@@ -211,7 +210,7 @@ func (m *Mock) PatchSecret(ctx context.Context, name string, patch driver.GCPSec
 
 	if err := m.edit(ctx, name, func(sd *secretData) error {
 		if etagMismatch(patch.Etag, sd.info.Etag) {
-			return cerrors.NewReasonf(cerrors.FailedPrecondition, driver.GCPReasonEtagMismatch, "etag mismatch for secret %q", name)
+			return errors.NewReasonf(errors.FailedPrecondition, driver.GCPReasonEtagMismatch, "etag mismatch for secret %q", name)
 		}
 
 		if err := patchInfo(&sd.info, &patch, m.opts.Clock.Now().UTC()); err != nil {

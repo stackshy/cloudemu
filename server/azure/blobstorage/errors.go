@@ -12,39 +12,52 @@ import (
 // errorTable holds the Blob Storage codes that differ from the shared ones.
 // https://learn.microsoft.com/en-us/rest/api/storageservices/blob-service-error-codes
 func errorTable() wire.Table[azurestorage.Entry] {
+	reasons := map[string]azurestorage.Entry{}
+
+	for status, names := range map[int][]string{
+		http.StatusBadRequest: {
+			storagedriver.BlobReasonInvalidBlockList,
+			storagedriver.BlobReasonInvalidHeaderValue,
+		},
+		http.StatusConflict: {
+			storagedriver.BlobReasonBlobArchived,
+			storagedriver.BlobReasonBlobImmutableDueToLegalHold,
+			storagedriver.BlobReasonBlobImmutableDueToPolicy,
+			storagedriver.BlobReasonContainerBeingDeleted,
+			storagedriver.BlobReasonInvalidBlobType,
+			storagedriver.BlobReasonLeaseAlreadyPresent,
+			storagedriver.BlobReasonLeaseIDMismatchWithLeaseOperation,
+			storagedriver.BlobReasonLeaseIsBreakingAndCannotBeAcquired,
+			storagedriver.BlobReasonLeaseIsBreakingAndCannotBeChanged,
+			storagedriver.BlobReasonLeaseIsBrokenAndCannotBeRenewed,
+			storagedriver.BlobReasonLeaseNotPresentWithLeaseOperation,
+			storagedriver.BlobReasonSnapshotsPresent,
+		},
+		http.StatusPreconditionFailed: {
+			storagedriver.BlobReasonAppendPositionConditionNotMet,
+			storagedriver.BlobReasonLeaseIDMismatchWithBlobOperation,
+			storagedriver.BlobReasonLeaseIDMismatchWithContainerOperation,
+			storagedriver.BlobReasonLeaseIDMissing,
+			storagedriver.BlobReasonLeaseNotPresentWithBlobOperation,
+			storagedriver.BlobReasonLeaseNotPresentWithContainerOperation,
+			storagedriver.BlobReasonMaxBlobSizeConditionNotMet,
+		},
+		http.StatusRequestedRangeNotSatisfiable: {
+			storagedriver.BlobReasonInvalidPageRange,
+		},
+	} {
+		for _, name := range names {
+			reasons[name] = azurestorage.Entry{Status: status, Code: name}
+		}
+	}
+
 	return azurestorage.Errors().With(wire.Table[azurestorage.Entry]{
 		Codes: map[cerrors.Code]azurestorage.Entry{
 			cerrors.NotFound:           {Status: http.StatusNotFound, Code: "BlobNotFound"},
 			cerrors.AlreadyExists:      {Status: http.StatusConflict, Code: "ContainerAlreadyExists"},
 			cerrors.FailedPrecondition: {Status: http.StatusConflict, Code: "Conflict"},
 		},
-		Reasons: map[string]azurestorage.Entry{
-			storagedriver.BlobReasonInvalidBlockList:   {Status: http.StatusBadRequest, Code: "InvalidBlockList"},
-			storagedriver.BlobReasonInvalidHeaderValue: {Status: http.StatusBadRequest, Code: "InvalidHeaderValue"},
-
-			storagedriver.BlobReasonBlobArchived:                       {Status: http.StatusConflict, Code: "BlobArchived"},
-			storagedriver.BlobReasonBlobImmutableDueToLegalHold:        {Status: http.StatusConflict, Code: "BlobImmutableDueToLegalHold"},
-			storagedriver.BlobReasonBlobImmutableDueToPolicy:           {Status: http.StatusConflict, Code: "BlobImmutableDueToPolicy"},
-			storagedriver.BlobReasonContainerBeingDeleted:              {Status: http.StatusConflict, Code: "ContainerBeingDeleted"},
-			storagedriver.BlobReasonInvalidBlobType:                    {Status: http.StatusConflict, Code: "InvalidBlobType"},
-			storagedriver.BlobReasonLeaseAlreadyPresent:                {Status: http.StatusConflict, Code: "LeaseAlreadyPresent"},
-			storagedriver.BlobReasonLeaseIDMismatchWithLeaseOperation:  {Status: http.StatusConflict, Code: "LeaseIdMismatchWithLeaseOperation"},
-			storagedriver.BlobReasonLeaseIsBreakingAndCannotBeAcquired: {Status: http.StatusConflict, Code: "LeaseIsBreakingAndCannotBeAcquired"},
-			storagedriver.BlobReasonLeaseIsBreakingAndCannotBeChanged:  {Status: http.StatusConflict, Code: "LeaseIsBreakingAndCannotBeChanged"},
-			storagedriver.BlobReasonLeaseIsBrokenAndCannotBeRenewed:    {Status: http.StatusConflict, Code: "LeaseIsBrokenAndCannotBeRenewed"},
-			storagedriver.BlobReasonLeaseNotPresentWithLeaseOperation:  {Status: http.StatusConflict, Code: "LeaseNotPresentWithLeaseOperation"},
-			storagedriver.BlobReasonSnapshotsPresent:                   {Status: http.StatusConflict, Code: "SnapshotsPresent"},
-
-			storagedriver.BlobReasonAppendPositionConditionNotMet:         {Status: http.StatusPreconditionFailed, Code: "AppendPositionConditionNotMet"},
-			storagedriver.BlobReasonLeaseIDMismatchWithBlobOperation:      {Status: http.StatusPreconditionFailed, Code: "LeaseIdMismatchWithBlobOperation"},
-			storagedriver.BlobReasonLeaseIDMismatchWithContainerOperation: {Status: http.StatusPreconditionFailed, Code: "LeaseIdMismatchWithContainerOperation"},
-			storagedriver.BlobReasonLeaseIDMissing:                        {Status: http.StatusPreconditionFailed, Code: "LeaseIdMissing"},
-			storagedriver.BlobReasonLeaseNotPresentWithBlobOperation:      {Status: http.StatusPreconditionFailed, Code: "LeaseNotPresentWithBlobOperation"},
-			storagedriver.BlobReasonLeaseNotPresentWithContainerOperation: {Status: http.StatusPreconditionFailed, Code: "LeaseNotPresentWithContainerOperation"},
-			storagedriver.BlobReasonMaxBlobSizeConditionNotMet:            {Status: http.StatusPreconditionFailed, Code: "MaxBlobSizeConditionNotMet"},
-
-			storagedriver.BlobReasonInvalidPageRange: {Status: http.StatusRequestedRangeNotSatisfiable, Code: "InvalidPageRange"},
-		},
+		Reasons: reasons,
 	})
 }
 

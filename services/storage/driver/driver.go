@@ -1135,6 +1135,16 @@ const (
 	PresignedMethodPut = "PUT"
 )
 
+// The answers of SetBlobTier, as Set Blob Tier documents them.
+// https://learn.microsoft.com/en-us/rest/api/storageservices/set-blob-tier
+const (
+	// BlobTierChanged is a tier change that took effect.
+	BlobTierChanged = 200
+	// BlobTierRehydrating is a move out of the archive tier, which goes on in
+	// the background.
+	BlobTierRehydrating = 202
+)
+
 // The access a request needs from an OCI pre-authenticated request.
 const (
 	PARAccessRead  = "read"

@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"maps"
-	"net/http"
 	"sort"
 	"strings"
 
@@ -268,11 +267,11 @@ func (m *Mock) SetBlobTier(_ context.Context, container, blob, tier string) (int
 		return 0, invalidTierError(tier)
 	}
 
-	status := http.StatusOK
+	status := driver.BlobTierChanged
 
 	err := m.mutateBlob(container, blob, func(_ *containerMeta, obj *blobObject) error {
 		if obj.AccessTier == accessTierArchive && tier != accessTierArchive {
-			status = http.StatusAccepted
+			status = driver.BlobTierRehydrating
 		}
 
 		obj.AccessTier = tier

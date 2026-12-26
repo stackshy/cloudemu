@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/errors"
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 )
 
@@ -73,7 +72,7 @@ func TestListenerMutualAuthentication(t *testing.T) {
 					t.Fatalf("err = %v, want InvalidArgument", err)
 				}
 			default:
-				if cerrors.ReasonOf(err) != tc.code {
+				if errors.ReasonOf(err) != tc.code {
 					t.Fatalf("err = %v, want %s", err, tc.code)
 				}
 			}
@@ -104,7 +103,7 @@ func TestListenerMutualAuthEchoAndModify(t *testing.T) {
 		t.Fatalf("after unrelated modify = %+v", got)
 	}
 
-	if err = m.DeleteTrustStore(ctx, ts.ARN); cerrors.ReasonOf(err) != driver.ELBReasonTrustStoreInUse {
+	if err = m.DeleteTrustStore(ctx, ts.ARN); errors.ReasonOf(err) != driver.ELBReasonTrustStoreInUse {
 		t.Fatalf("delete while in use: %v", err)
 	}
 
@@ -142,7 +141,7 @@ func TestListenerMutualAuthVerifyQuota(t *testing.T) {
 		LBARN: lb.ARN, Protocol: "HTTPS", Port: 9443, Certificates: testCerts,
 		MutualAuth: &driver.MutualAuth{Mode: "verify", TrustStoreARN: ts.ARN},
 	})
-	if cerrors.ReasonOf(err) != driver.ELBReasonInvalidConfigurationRequest {
+	if errors.ReasonOf(err) != driver.ELBReasonInvalidConfigurationRequest {
 		t.Fatalf("third verify listener err = %v", err)
 	}
 }
@@ -164,7 +163,7 @@ func TestListenerMutualAuthTrustStoreNotReady(t *testing.T) {
 		LBARN: lb.ARN, Protocol: "HTTPS", Port: 443, Certificates: testCerts,
 		MutualAuth: &driver.MutualAuth{Mode: "verify", TrustStoreARN: ts.ARN},
 	})
-	if cerrors.ReasonOf(err) != driver.ELBReasonTrustStoreNotReady {
+	if errors.ReasonOf(err) != driver.ELBReasonTrustStoreNotReady {
 		t.Fatalf("err = %v, want TrustStoreNotReady", err)
 	}
 }
@@ -302,7 +301,7 @@ func TestListenerMutualAuthNetworkLoadBalancer(t *testing.T) {
 		t.Fatalf("modify to tcp: %v", err)
 	}
 
-	if err = m.DeleteTrustStore(ctx, ts.ARN); cerrors.ReasonOf(err) != driver.ELBReasonTrustStoreInUse {
+	if err = m.DeleteTrustStore(ctx, ts.ARN); errors.ReasonOf(err) != driver.ELBReasonTrustStoreInUse {
 		t.Fatalf("delete in use by nlb listener: %v", err)
 	}
 }
@@ -327,7 +326,7 @@ func TestListenerReadsCopyMutualAuth(t *testing.T) {
 	requireNoError(t, err)
 	got.MutualAuth.TrustStoreARN = ""
 
-	if err = m.DeleteTrustStore(ctx, ts.ARN); cerrors.ReasonOf(err) != driver.ELBReasonTrustStoreInUse {
+	if err = m.DeleteTrustStore(ctx, ts.ARN); errors.ReasonOf(err) != driver.ELBReasonTrustStoreInUse {
 		t.Fatalf("delete after editing returned copies: %v", err)
 	}
 }

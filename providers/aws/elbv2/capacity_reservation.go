@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/errors"
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
 	"github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 )
@@ -90,11 +89,11 @@ func (m *Mock) capacityView(lb *driver.LBInfo, rec *capacityRec) *driver.Capacit
 }
 
 func lbNotFound(arn string) error {
-	return cerrors.NewReasonf(cerrors.NotFound, driver.ELBReasonLoadBalancerNotFound, "Load balancer '%s' not found", arn)
+	return errors.NewReasonf(errors.NotFound, driver.ELBReasonLoadBalancerNotFound, "Load balancer '%s' not found", arn)
 }
 
 func invalidConfig(format string, args ...any) error {
-	return cerrors.NewReasonf(cerrors.InvalidArgument, driver.ELBReasonInvalidConfigurationRequest, format, args...)
+	return errors.NewReasonf(errors.InvalidArgument, driver.ELBReasonInvalidConfigurationRequest, format, args...)
 }
 
 // DescribeCapacityReservation reports a load balancer's reserved capacity.
@@ -140,7 +139,7 @@ func (m *Mock) ModifyCapacityReservation(
 	}
 
 	if !m.capSettle.Settled(lbARN, now) {
-		return nil, cerrors.NewReason(cerrors.FailedPrecondition, driver.ELBReasonCapacityReservationPending,
+		return nil, errors.NewReason(errors.FailedPrecondition, driver.ELBReasonCapacityReservationPending,
 			"There is a pending capacity reservation")
 	}
 
@@ -191,7 +190,7 @@ func checkCapacityUnits(lbType string, zones int, units int32, set bool) error {
 	case int64(units) < minUnits:
 		return invalidConfig("The total capacity reservation must be at least %d LCU", minUnits)
 	case maxUnits > 0 && int64(units) > maxUnits:
-		return cerrors.NewReasonf(cerrors.ResourceExhausted, driver.ELBReasonCapacityUnitsLimitExceeded,
+		return errors.NewReasonf(errors.ResourceExhausted, driver.ELBReasonCapacityUnitsLimitExceeded,
 			"You cannot reserve more than %d capacity units for this load balancer", maxUnits)
 	}
 
@@ -207,7 +206,7 @@ func useDecrease(rec *capacityRec, now time.Time) error {
 	}
 
 	if rec.DecreaseUsed >= dailyCapacityDecreases {
-		return cerrors.NewReason(cerrors.ResourceExhausted, driver.ELBReasonCapacityDecreaseLimitExceeded,
+		return errors.NewReason(errors.ResourceExhausted, driver.ELBReasonCapacityDecreaseLimitExceeded,
 			"You have exceeded the daily capacity decrease limit for this reservation")
 	}
 

@@ -1851,9 +1851,6 @@
         "name": "DeleteCluster"
       },
       {
-        "name": "Error"
-      },
-      {
         "name": "GetCluster"
       },
       {
@@ -1870,9 +1867,6 @@
       },
       {
         "name": "PurgeResourceGroup"
-      },
-      {
-        "name": "Unwrap"
       },
       {
         "name": "UpdateCluster"
@@ -4894,6 +4888,9 @@
       },
       {
         "name": "SetStackPolicy"
+      },
+      {
+        "name": "TickPhase"
       },
       {
         "name": "UpdateStack"

@@ -17,6 +17,7 @@ const reasonConflict = "conflict"
 // Cloud Storage refuses to delete a bucket in use with 409, not 412.
 // https://cloud.google.com/storage/docs/json_api/v1/status-codes
 func errorTable() wire.Table[gcprest.Entry] {
+	shared := gcprest.Errors()
 	reasons := map[string]gcprest.Entry{}
 
 	for status, names := range map[int][]string{
@@ -28,7 +29,7 @@ func errorTable() wire.Table[gcprest.Entry] {
 			storagedriver.GCSReasonKeyFormatInvalid,
 			storagedriver.GCSReasonKeySHA256Invalid,
 		},
-		http.StatusForbidden: {
+		shared.Codes[cerrors.PermissionDenied].HTTP: {
 			storagedriver.GCSReasonForbidden,
 			storagedriver.GCSReasonRetentionPolicyNotMet,
 			storagedriver.GCSReasonObjectUnderActiveHold,
@@ -44,7 +45,7 @@ func errorTable() wire.Table[gcprest.Entry] {
 		}
 	}
 
-	return gcprest.Errors().With(wire.Table[gcprest.Entry]{
+	return shared.With(wire.Table[gcprest.Entry]{
 		Codes: map[cerrors.Code]gcprest.Entry{
 			cerrors.AlreadyExists:      {HTTP: http.StatusConflict, Reason: reasonConflict},
 			cerrors.FailedPrecondition: {HTTP: http.StatusConflict, Reason: reasonConflict},

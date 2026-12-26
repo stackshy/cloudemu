@@ -2,7 +2,6 @@ package blobstorage
 
 import (
 	"context"
-	"net/http"
 	"sync"
 	"testing"
 	"time"
@@ -46,7 +45,7 @@ func TestContainerLeaseLifecycle(t *testing.T) {
 	// Delete must name the lease; a wrong id is a container-operation mismatch.
 	requireOpError(t, m.CheckContainerLease(ctx, "ctr", "", true), cerrors.FailedPrecondition, "LeaseIdMissing")
 	requireOpError(t, m.CheckContainerLease(ctx, "ctr", "other", true),
-		http.StatusPreconditionFailed, "LeaseIdMismatchWithContainerOperation")
+		cerrors.FailedPrecondition, "LeaseIdMismatchWithContainerOperation")
 	require.NoError(t, m.CheckContainerLease(ctx, "ctr", res.LeaseID, true))
 	require.NoError(t, m.CheckContainerLease(ctx, "ctr", "", false))
 
@@ -67,7 +66,7 @@ func TestContainerLeaseLifecycle(t *testing.T) {
 	_, err = m.ReleaseContainerLease(ctx, "ctr", changed.LeaseID)
 	require.NoError(t, err)
 	requireOpError(t, m.CheckContainerLease(ctx, "ctr", changed.LeaseID, true),
-		http.StatusPreconditionFailed, "LeaseNotPresentWithContainerOperation")
+		cerrors.FailedPrecondition, "LeaseNotPresentWithContainerOperation")
 }
 
 func TestContainerLeaseBreakStates(t *testing.T) {

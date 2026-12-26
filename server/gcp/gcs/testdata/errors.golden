@@ -523,7 +523,7 @@ Content-Type: application/xml
 <?xml version="1.0" encoding="UTF-8"?>
 <Error><Code>NoSuchBucket</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
 
-## writeErr GCSAPIError{Cause=InvalidArgument Status=400}
+## writeErr GCSReasonEncryptedWithCustomerKey
 status: 400
 Content-Type: application/json
 
@@ -534,7 +534,43 @@ Content-Type: application/json
       {
         "domain": "global",
         "message": "golden \"msg\" & <tag>",
-        "reason": ""
+        "reason": "resourceIsEncryptedWithCustomerEncryptionKey"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeErr GCSReasonNotEncryptedWithCustomerKey
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 400,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "resourceNotEncryptedWithCustomerEncryptionKey"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeErr GCSReasonCustomerKeyIncorrect
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 400,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "customerEncryptionKeyIsIncorrect"
       }
     ],
     "message": "golden \"msg\" & <tag>"
@@ -667,7 +703,7 @@ Content-Type: application/json
   }
 }
 
-## writePreconditionOrErr GCSAPIError{Cause=InvalidArgument Status=400}
+## writePreconditionOrErr GCSReasonEncryptedWithCustomerKey
 status: 400
 Content-Type: application/json
 
@@ -678,7 +714,43 @@ Content-Type: application/json
       {
         "domain": "global",
         "message": "golden \"msg\" & <tag>",
-        "reason": ""
+        "reason": "resourceIsEncryptedWithCustomerEncryptionKey"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writePreconditionOrErr GCSReasonNotEncryptedWithCustomerKey
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 400,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "resourceNotEncryptedWithCustomerEncryptionKey"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writePreconditionOrErr GCSReasonCustomerKeyIncorrect
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 400,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "customerEncryptionKeyIsIncorrect"
       }
     ],
     "message": "golden \"msg\" & <tag>"

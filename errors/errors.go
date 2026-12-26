@@ -113,7 +113,7 @@ func (e *Error) WithDetails(d any) *Error {
 // Is reports whether target names the same documented reason, so a sentinel
 // error matches its copy that carries details.
 func (e *Error) Is(target error) bool {
-	t, ok := target.(*Error) //nolint:errorlint // errors.Is walks the chain and calls Is on each error of it
+	t, ok := target.(*Error)
 
 	return ok && t.Reason != "" && t.Reason == e.Reason && t.Code == e.Code
 }

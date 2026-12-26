@@ -17,7 +17,6 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/errors"
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
@@ -122,7 +121,7 @@ func TestTrustStoreLifecycle(t *testing.T) {
 		t.Fatalf("by name = %+v", byName)
 	}
 
-	if _, err = m.DescribeTrustStores(ctx, []string{ts.ARN + "x"}, nil); cerrors.ReasonOf(err) != driver.ELBReasonTrustStoreNotFound {
+	if _, err = m.DescribeTrustStores(ctx, []string{ts.ARN + "x"}, nil); errors.ReasonOf(err) != driver.ELBReasonTrustStoreNotFound {
 		t.Fatalf("unknown arn err = %v", err)
 	}
 
@@ -146,7 +145,7 @@ func TestTrustStoreLifecycle(t *testing.T) {
 
 	requireNoError(t, m.DeleteTrustStore(ctx, ts.ARN))
 
-	if err = m.DeleteTrustStore(ctx, ts.ARN); cerrors.ReasonOf(err) != driver.ELBReasonTrustStoreNotFound {
+	if err = m.DeleteTrustStore(ctx, ts.ARN); errors.ReasonOf(err) != driver.ELBReasonTrustStoreNotFound {
 		t.Fatalf("delete twice err = %v", err)
 	}
 }
@@ -179,7 +178,7 @@ func TestTrustStoreCreateValidation(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := m.CreateTrustStore(ctx, tc.ts, tc.src, nil)
-			if got := cerrors.ReasonOf(err); got != tc.want {
+			if got := errors.ReasonOf(err); got != tc.want {
 				t.Fatalf("code = %q (%v), want %q", got, err, tc.want)
 			}
 
@@ -212,7 +211,7 @@ func TestTrustStoreDuplicateAndQuota(t *testing.T) {
 	_, err := m.CreateTrustStore(ctx, "dup", bundleSrc, nil)
 	requireNoError(t, err)
 
-	if _, err = m.CreateTrustStore(ctx, "dup", bundleSrc, nil); cerrors.ReasonOf(err) != driver.ELBReasonDuplicateTrustStoreName {
+	if _, err = m.CreateTrustStore(ctx, "dup", bundleSrc, nil); errors.ReasonOf(err) != driver.ELBReasonDuplicateTrustStoreName {
 		t.Fatalf("dup err = %v", err)
 	}
 
@@ -221,7 +220,7 @@ func TestTrustStoreDuplicateAndQuota(t *testing.T) {
 		requireNoError(t, err)
 	}
 
-	if _, err = m.CreateTrustStore(ctx, "one-too-many", bundleSrc, nil); cerrors.ReasonOf(err) != driver.ELBReasonTooManyTrustStores {
+	if _, err = m.CreateTrustStore(ctx, "one-too-many", bundleSrc, nil); errors.ReasonOf(err) != driver.ELBReasonTooManyTrustStores {
 		t.Fatalf("quota err = %v", err)
 	}
 }
@@ -286,11 +285,11 @@ func TestTrustStoreRevocations(t *testing.T) {
 	}
 
 	// An invalid or missing file rejects the whole batch.
-	if _, err = m.AddTrustStoreRevocations(ctx, ts.ARN, []driver.BundleSource{{Bucket: "crl", Key: "a.pem"}, {Bucket: "crl", Key: "junk.pem"}}); cerrors.ReasonOf(err) != driver.ELBReasonInvalidRevocationContent {
+	if _, err = m.AddTrustStoreRevocations(ctx, ts.ARN, []driver.BundleSource{{Bucket: "crl", Key: "a.pem"}, {Bucket: "crl", Key: "junk.pem"}}); errors.ReasonOf(err) != driver.ELBReasonInvalidRevocationContent {
 		t.Fatalf("junk err = %v", err)
 	}
 
-	if _, err = m.AddTrustStoreRevocations(ctx, ts.ARN, []driver.BundleSource{{Bucket: "crl", Key: "gone.pem"}}); cerrors.ReasonOf(err) != driver.ELBReasonRevocationContentNotFound {
+	if _, err = m.AddTrustStoreRevocations(ctx, ts.ARN, []driver.BundleSource{{Bucket: "crl", Key: "gone.pem"}}); errors.ReasonOf(err) != driver.ELBReasonRevocationContentNotFound {
 		t.Fatalf("missing err = %v", err)
 	}
 
@@ -315,17 +314,17 @@ func TestTrustStoreRevocations(t *testing.T) {
 		t.Fatalf("content location = %+v", loc)
 	}
 
-	if err = m.RemoveTrustStoreRevocations(ctx, ts.ARN, []int64{1, 99}); cerrors.ReasonOf(err) != driver.ELBReasonRevocationIDNotFound {
+	if err = m.RemoveTrustStoreRevocations(ctx, ts.ARN, []int64{1, 99}); errors.ReasonOf(err) != driver.ELBReasonRevocationIDNotFound {
 		t.Fatalf("remove unknown err = %v", err)
 	}
 
 	requireNoError(t, m.RemoveTrustStoreRevocations(ctx, ts.ARN, []int64{1}))
 
-	if _, err = m.GetTrustStoreRevocationContent(ctx, ts.ARN, 1); cerrors.ReasonOf(err) != driver.ELBReasonRevocationIDNotFound {
+	if _, err = m.GetTrustStoreRevocationContent(ctx, ts.ARN, 1); errors.ReasonOf(err) != driver.ELBReasonRevocationIDNotFound {
 		t.Fatalf("removed content err = %v", err)
 	}
 
-	if _, err = m.AddTrustStoreRevocations(ctx, "nope", nil); cerrors.ReasonOf(err) != driver.ELBReasonTrustStoreNotFound {
+	if _, err = m.AddTrustStoreRevocations(ctx, "nope", nil); errors.ReasonOf(err) != driver.ELBReasonTrustStoreNotFound {
 		t.Fatalf("unknown store err = %v", err)
 	}
 }
@@ -345,7 +344,7 @@ func TestTrustStoreRevocationListLimit(t *testing.T) {
 		requireNoError(t, err)
 	}
 
-	if _, err = m.AddTrustStoreRevocations(ctx, ts.ARN, []driver.BundleSource{{Bucket: "crl", Key: "a.pem"}}); cerrors.ReasonOf(err) != driver.ELBReasonTooManyRevocationEntries {
+	if _, err = m.AddTrustStoreRevocations(ctx, ts.ARN, []driver.BundleSource{{Bucket: "crl", Key: "a.pem"}}); errors.ReasonOf(err) != driver.ELBReasonTooManyRevocationEntries {
 		t.Fatalf("limit err = %v", err)
 	}
 }
@@ -364,7 +363,7 @@ func TestTrustStoreRevocationListLimitBeforeRead(t *testing.T) {
 		srcs[i] = driver.BundleSource{Bucket: "crl", Key: "missing.pem"}
 	}
 
-	if _, err = m.AddTrustStoreRevocations(ctx, ts.ARN, srcs); cerrors.ReasonOf(err) != driver.ELBReasonTooManyRevocationEntries {
+	if _, err = m.AddTrustStoreRevocations(ctx, ts.ARN, srcs); errors.ReasonOf(err) != driver.ELBReasonTooManyRevocationEntries {
 		t.Fatalf("err = %v, want TooManyTrustStoreRevocationEntries", err)
 	}
 }
@@ -376,15 +375,15 @@ func TestTrustStoreResourcePolicyAndSharedAssociation(t *testing.T) {
 	ts, err := m.CreateTrustStore(ctx, "pol", bundleSrc, nil)
 	requireNoError(t, err)
 
-	if _, err = m.GetResourcePolicy(ctx, ts.ARN); cerrors.ReasonOf(err) != driver.ELBReasonResourceNotFound {
+	if _, err = m.GetResourcePolicy(ctx, ts.ARN); errors.ReasonOf(err) != driver.ELBReasonResourceNotFound {
 		t.Fatalf("policy err = %v", err)
 	}
 
-	if err = m.DeleteSharedTrustStoreAssociation(ctx, "nope", "x"); cerrors.ReasonOf(err) != driver.ELBReasonTrustStoreNotFound {
+	if err = m.DeleteSharedTrustStoreAssociation(ctx, "nope", "x"); errors.ReasonOf(err) != driver.ELBReasonTrustStoreNotFound {
 		t.Fatalf("unknown store err = %v", err)
 	}
 
-	if err = m.DeleteSharedTrustStoreAssociation(ctx, ts.ARN, "arn:other"); cerrors.ReasonOf(err) != driver.ELBReasonAssociationNotFound {
+	if err = m.DeleteSharedTrustStoreAssociation(ctx, ts.ARN, "arn:other"); errors.ReasonOf(err) != driver.ELBReasonAssociationNotFound {
 		t.Fatalf("not associated err = %v", err)
 	}
 
@@ -405,11 +404,11 @@ func TestTrustStoreResourcePolicyAndSharedAssociation(t *testing.T) {
 		t.Fatalf("associations = %v, want [%s]", assoc, lb.ARN)
 	}
 
-	if err = m.DeleteSharedTrustStoreAssociation(ctx, ts.ARN, lb.ARN); cerrors.ReasonOf(err) != driver.ELBReasonDeleteAssociationSameAccount {
+	if err = m.DeleteSharedTrustStoreAssociation(ctx, ts.ARN, lb.ARN); errors.ReasonOf(err) != driver.ELBReasonDeleteAssociationSameAccount {
 		t.Fatalf("same account err = %v", err)
 	}
 
-	if err = m.DeleteSharedTrustStoreAssociation(ctx, ts.ARN, li.ARN); cerrors.ReasonOf(err) != driver.ELBReasonAssociationNotFound {
+	if err = m.DeleteSharedTrustStoreAssociation(ctx, ts.ARN, li.ARN); errors.ReasonOf(err) != driver.ELBReasonAssociationNotFound {
 		t.Fatalf("listener arn err = %v", err)
 	}
 }
@@ -484,7 +483,7 @@ func TestTrustStoreSnapshotRoundTrip(t *testing.T) {
 		t.Fatalf("restored revocations = %+v", revs)
 	}
 
-	if err = m2.DeleteTrustStore(ctx, ts.ARN); cerrors.ReasonOf(err) != driver.ELBReasonTrustStoreInUse {
+	if err = m2.DeleteTrustStore(ctx, ts.ARN); errors.ReasonOf(err) != driver.ELBReasonTrustStoreInUse {
 		t.Fatalf("restored listener must still pin the store: %v", err)
 	}
 
@@ -524,7 +523,7 @@ func TestTrustStoreConcurrentCreateSameName(t *testing.T) {
 			switch {
 			case err == nil:
 				ok++
-			case cerrors.ReasonOf(err) == driver.ELBReasonDuplicateTrustStoreName:
+			case errors.ReasonOf(err) == driver.ELBReasonDuplicateTrustStoreName:
 				dups++
 			}
 		}()
@@ -578,9 +577,9 @@ func TestTrustStoreDeleteVersusListenerAttach(t *testing.T) {
 		switch {
 		case delErr == nil && attachErr == nil:
 			t.Fatalf("iter %d: delete and attach both succeeded", i)
-		case delErr != nil && cerrors.ReasonOf(delErr) != driver.ELBReasonTrustStoreInUse:
+		case delErr != nil && errors.ReasonOf(delErr) != driver.ELBReasonTrustStoreInUse:
 			t.Fatalf("iter %d: delete err = %v, want TrustStoreInUse", i, delErr)
-		case attachErr != nil && cerrors.ReasonOf(attachErr) != driver.ELBReasonTrustStoreNotFound:
+		case attachErr != nil && errors.ReasonOf(attachErr) != driver.ELBReasonTrustStoreNotFound:
 			t.Fatalf("iter %d: attach err = %v, want TrustStoreNotFound", i, attachErr)
 		case attachErr == nil && attached == nil:
 			t.Fatalf("iter %d: no listener", i)
