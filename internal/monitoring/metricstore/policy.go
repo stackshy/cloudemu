@@ -53,6 +53,21 @@ func CloudWatchPolicy() Policy {
 	}
 }
 
+// azureMonitorRetention is how long Azure Monitor keeps a metric.
+const azureMonitorRetention = 93 * day
+
+// AzureMonitorPolicy keeps metrics for 93 days at one minute, as Azure Monitor
+// does for platform and custom metrics. See
+// https://learn.microsoft.com/azure/azure-monitor/metrics/data-platform-metrics#retention-of-metrics.
+func AzureMonitorPolicy() Policy {
+	return Policy{
+		Service:            "azure/monitor",
+		Tiers:              []Tier{{MaxAge: azureMonitorRetention, Resolution: time.Minute}},
+		MaxValuesPerBucket: maxValuesPerBucket,
+		MaxSeries:          maxInternalSeries,
+	}
+}
+
 // place finds the tier that holds a datapoint of time at, and the start of its
 // bucket there: the finest tier whose bucket is still young enough. ok is
 // false for data older than the last tier.

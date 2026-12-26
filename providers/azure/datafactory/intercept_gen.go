@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/datafactory/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateOrUpdateFactory(ctx context.Context, cfg driver.FactoryConfig) (*driver.Factory, bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateOrUpdateFactory(ctx, cfg)
 	}
@@ -38,6 +42,9 @@ func (a *API) CreateOrUpdateFactory(ctx context.Context, cfg driver.FactoryConfi
 }
 
 func (a *API) DeleteFactory(ctx context.Context, resourceGroup string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteFactory(ctx, resourceGroup, name)
 	}
@@ -48,6 +55,9 @@ func (a *API) DeleteFactory(ctx context.Context, resourceGroup string, name stri
 }
 
 func (a *API) GetFactory(ctx context.Context, resourceGroup string, name string) (*driver.Factory, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetFactory(ctx, resourceGroup, name)
 	}
@@ -58,6 +68,9 @@ func (a *API) GetFactory(ctx context.Context, resourceGroup string, name string)
 }
 
 func (a *API) ListFactories(ctx context.Context) ([]driver.Factory, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListFactories(ctx)
 	}
@@ -68,6 +81,9 @@ func (a *API) ListFactories(ctx context.Context) ([]driver.Factory, error) {
 }
 
 func (a *API) ListFactoriesByResourceGroup(ctx context.Context, resourceGroup string) ([]driver.Factory, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListFactoriesByResourceGroup(ctx, resourceGroup)
 	}
@@ -80,6 +96,9 @@ func (a *API) ListFactoriesByResourceGroup(ctx context.Context, resourceGroup st
 }
 
 func (a *API) UpdateFactory(ctx context.Context, resourceGroup string, name string, tags map[string]string, identity *driver.ManagedIdentity) (*driver.Factory, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateFactory(ctx, resourceGroup, name, tags, identity)
 	}

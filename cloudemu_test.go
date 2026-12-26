@@ -3,8 +3,13 @@ package cloudemu
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"github.com/stackshy/cloudemu/v2/services/scope"
+	"net/http"
+	"net/http/httptest"
 	"sort"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -15,6 +20,8 @@ import (
 	"github.com/stackshy/cloudemu/v2/features/metrics"
 	"github.com/stackshy/cloudemu/v2/features/ratelimit"
 	"github.com/stackshy/cloudemu/v2/features/recorder"
+	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	"github.com/stackshy/cloudemu/v2/services/cost"
 	"github.com/stackshy/cloudemu/v2/services/database/driver"
@@ -34,6 +41,8 @@ import (
 	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 	loggingdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 	notifdriver "github.com/stackshy/cloudemu/v2/services/notification/driver"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
+	pddriver "github.com/stackshy/cloudemu/v2/services/privatedns/driver"
 	sagemakerdriver "github.com/stackshy/cloudemu/v2/services/sagemaker/driver"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
@@ -9566,3 +9575,177 @@ func TestSageMakerEndpointLifecycle(t *testing.T) {
 
 // weightPtr returns a pointer to a variant weight (the driver field is a pointer: nil means "omitted").
 func weightPtr(v float64) *float64 { return &v }
+
+// libraryOperation is one row of TestLibraryOperationsMatchServe.
+type libraryOperation struct {
+	name string
+	// start makes a long-running call through the Go library and returns the
+	// wire server of the same provider and the URL a client polls.
+	start func(t *testing.T) (srv http.Handler, poll string)
+	// want is part of the poll's answer.
+	want string
+}
+
+// TestLibraryOperationsMatchServe: a long-running call made through the
+// library leaves the operation a wire client polls, as the same call over the
+// wire does. Every service whose operations are records has a row.
+func TestLibraryOperationsMatchServe(t *testing.T) {
+	const gcpOp = "projects/p/locations/l/operations/op-1"
+
+	for _, tc := range []libraryOperation{
+		{
+			name: "gcp-registry",
+			start: func(t *testing.T) (http.Handler, string) {
+				t.Helper()
+
+				p := NewGCP()
+				if _, err := p.Operations.Record(opdriver.Start{Name: gcpOp, Kind: opdriver.KindLRO, Parent: "projects/p/locations/l"}); err != nil {
+					t.Fatal(err)
+				}
+
+				return gcpserver.NewFromProvider(p), "/v1/" + gcpOp
+			},
+			want: `"done":true,"name":"` + gcpOp + `"`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv, poll := tc.start(t)
+
+			w := httptest.NewRecorder()
+			srv.ServeHTTP(w, httptest.NewRequest(http.MethodGet, poll, nil))
+
+			if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), tc.want) {
+				t.Errorf("GET %s = %d %s, want 200 with %s", poll, w.Code, w.Body, tc.want)
+			}
+		})
+	}
+}
+
+// azureLinkRG is the resource group of the Azure network link tests below.
+const azureLinkRG = "rg-links"
+
+// azureNetworkID is the ARM id of a Microsoft.Network resource of azureLinkRG.
+func azureNetworkID(path string) string {
+	return "/subscriptions/sub-1/resourceGroups/" + azureLinkRG + "/providers/Microsoft.Network/" + path
+}
+
+// azureNICInPool is a NIC config whose one ipConfiguration joins poolID.
+func azureNICInPool(poolID string) netdriver.AzureNICConfig {
+	return netdriver.AzureNICConfig{Location: "eastus", IPConfigs: []netdriver.AzureIPConfig{{
+		Name: "ipc", PrivateIP: "10.0.1.9", AllocationMethod: "Static", LBBackendPoolIDs: []string{poolID},
+	}}}
+}
+
+// A private endpoint's DNS zone group writes the endpoint's A record for a
+// library user as it does over HTTP, and the record goes with the endpoint.
+func TestAzurePrivateEndpointWritesDNSFromLibrary(t *testing.T) {
+	const zone = "privatelink.blob.core.windows.net"
+
+	ctx := context.Background()
+	p := NewAzure()
+
+	vn, err := p.VNet.CreateVPC(ctx, netdriver.VPCConfig{CIDRBlock: "10.0.0.0/16"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	sub, err := p.VNet.CreateSubnet(ctx, netdriver.SubnetConfig{VPCID: vn.ID, CIDRBlock: "10.0.3.0/24"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, _, err := p.PrivateDNS.CreateOrUpdatePrivateZone(ctx, azureLinkRG, zone, pddriver.PrivateZone{Location: "global"}); err != nil {
+		t.Fatal(err)
+	}
+
+	p.VNet.PutAzurePrivateEndpoint(ctx, netdriver.AzurePrivateEndpoint{
+		Name: "pe", ResourceGroup: azureLinkRG, SubnetID: sub.ID,
+		PrivateLinkServiceConnections: []netdriver.AzurePrivateLinkServiceConnection{{
+			Name:                 "c",
+			PrivateLinkServiceID: "/subscriptions/sub-1/resourceGroups/rg-links/providers/Microsoft.Storage/storageAccounts/stlib",
+		}},
+	})
+
+	if _, _, err := p.VNet.PutAzurePrivateDNSZoneGroup(ctx, azureLinkRG, "pe", netdriver.AzurePrivateDNSZoneGroup{
+		Name: "default", Configs: []netdriver.AzurePrivateDNSZoneConfig{{
+			Name: "blob", PrivateDNSZoneID: azureNetworkID("privateDnsZones/" + zone),
+		}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	servetest.Expect(t, nil, "zone group record", func() error {
+		rs, rerr := p.PrivateDNS.GetRecordSet(ctx, azureLinkRG, zone, "A", "stlib")
+		if rerr != nil {
+			return fmt.Errorf("no A record for the endpoint: %w", rerr)
+		}
+
+		if got := fmt.Sprint(rs.RecordData["aRecords"]); got != "[map[ipv4Address:10.0.3.4]]" {
+			return fmt.Errorf("aRecords = %s, want 10.0.3.4", got)
+		}
+
+		return nil
+	})
+
+	p.VNet.DeleteAzurePrivateEndpoint(ctx, azureLinkRG, "pe")
+
+	if _, err := p.PrivateDNS.GetRecordSet(ctx, azureLinkRG, zone, "A", "stlib"); !cerrors.IsNotFound(err) {
+		t.Errorf("A record after the endpoint delete: %v, want NotFound", err)
+	}
+}
+
+// A load balancer read through the library lists the NIC ipConfigurations in
+// its backend pools.
+func TestAzureLoadBalancerListsNICMembersFromLibrary(t *testing.T) {
+	ctx := context.Background()
+	p := NewAzure()
+
+	if _, err := p.LB.CreateOrUpdateAzureLoadBalancer(ctx, azureLinkRG, "lb",
+		lbdriver.AzureLoadBalancer{Location: "eastus", BackendPools: []string{"pool"}}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := p.VNet.CreateOrUpdateNetworkInterface(ctx, azureLinkRG, "nic",
+		azureNICInPool(azureNetworkID("loadBalancers/lb/backendAddressPools/pool"))); err != nil {
+		t.Fatal(err)
+	}
+
+	servetest.Expect(t, nil, "pool members", func() error {
+		lb, err := p.LB.GetAzureLoadBalancer(ctx, azureLinkRG, "lb")
+		if err != nil {
+			return err
+		}
+
+		want := lbdriver.AzureLBPoolMember{ResourceGroup: azureLinkRG, NetworkInterface: "nic", IPConfiguration: "ipc"}
+		if got := lb.PoolMembers["pool"]; len(got) != 1 || got[0] != want {
+			return fmt.Errorf("pool members = %v, want %v", got, want)
+		}
+
+		return nil
+	})
+}
+
+// A NIC that names a backend pool that does not exist is refused in the
+// library with the reason ARM shows, and nothing is stored.
+func TestAzureNICRejectsMissingPoolFromLibrary(t *testing.T) {
+	ctx := context.Background()
+	p := NewAzure()
+
+	servetest.Expect(t, nil, "missing pool", func() error {
+		_, err := p.VNet.CreateOrUpdateNetworkInterface(ctx, azureLinkRG, "nic",
+			azureNICInPool(azureNetworkID("loadBalancers/ghost/backendAddressPools/pool")))
+		if err == nil {
+			return errors.New("accepted a missing pool")
+		}
+
+		if cerrors.ReasonOf(err) != "InvalidResourceReference" {
+			return fmt.Errorf("reason = %q (%w), want InvalidResourceReference", cerrors.ReasonOf(err), err)
+		}
+
+		if _, err = p.VNet.GetNetworkInterface(ctx, azureLinkRG, "nic"); !cerrors.IsNotFound(err) {
+			return fmt.Errorf("the refused NIC was stored: %w", err)
+		}
+
+		return nil
+	})
+}

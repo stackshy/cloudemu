@@ -1,0 +1,9 @@
+# These files decide what CI checks. A guard that is edited to check less still
+# passes, so the owner reviews every change here (docs/architecture.md, "Rules
+# and guards"). Keep in step with ownedPaths in internal/archguard.
+/.github/ @NitinKumar004
+/.golangci.yml @NitinKumar004
+/docs/architecture.md @NitinKumar004
+/internal/archguard/ @NitinKumar004
+/internal/servetest/runcheck/ @NitinKumar004
+/persist/testdata/ @NitinKumar004

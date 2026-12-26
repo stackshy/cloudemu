@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/bastion/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateOrUpdateBastionHost(ctx context.Context, rg string, name string, host driver.BastionHost) (*driver.BastionHost, bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateOrUpdateBastionHost(ctx, rg, name, host)
 	}
@@ -38,6 +42,9 @@ func (a *API) CreateOrUpdateBastionHost(ctx context.Context, rg string, name str
 }
 
 func (a *API) DeleteBastionHost(ctx context.Context, rg string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteBastionHost(ctx, rg, name)
 	}
@@ -48,6 +55,9 @@ func (a *API) DeleteBastionHost(ctx context.Context, rg string, name string) err
 }
 
 func (a *API) GetBastionHost(ctx context.Context, rg string, name string) (*driver.BastionHost, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetBastionHost(ctx, rg, name)
 	}
@@ -58,6 +68,9 @@ func (a *API) GetBastionHost(ctx context.Context, rg string, name string) (*driv
 }
 
 func (a *API) ListBastionHosts(ctx context.Context, rg string) ([]driver.BastionHost, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListBastionHosts(ctx, rg)
 	}

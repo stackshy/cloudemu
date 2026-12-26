@@ -42,7 +42,7 @@ func newTrustServer(t *testing.T) (*httptest.Server, *awsiam.Client) {
 	cloud := cloudemu.NewAWS()
 	ts := httptest.NewServer(awsserver.New(awsserver.Drivers{
 		IAM:       cloud.IAM,
-		STS:       true,
+		STS:       cloud.STS,
 		AccountID: testAccountID,
 		Region:    testRegion,
 	}))
@@ -116,7 +116,7 @@ func TestSDKAssumeRoleNonexistentRoleDenied(t *testing.T) {
 // IAM driver wired, AssumeRole still returns creds (init-creds behavior).
 func TestSDKAssumeRolePermissiveWithoutIAM(t *testing.T) {
 	ts := newServer(t, awsserver.Drivers{
-		STS:       true,
+		STS:       cloudemu.NewAWS().STS,
 		AccountID: testAccountID,
 		Region:    testRegion,
 	})

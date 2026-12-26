@@ -14,10 +14,9 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
-// The stores hand back pointers, so writing a version mutates the very record
-// a concurrent read is projecting. These tests fail under -race if the Mock's
-// mutex is dropped from either path, and the create test fails outright: the
-// duplicate-name check and the write are only atomic together.
+// Writing a version edits a clone of the stored record, so a concurrent read
+// never sees it half written. The create test fails if the Mock's mutex is
+// dropped: the duplicate-name check and the write are only atomic together.
 
 const raceGoroutines = 16
 

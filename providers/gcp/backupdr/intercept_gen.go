@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	bdrdriver "github.com/stackshy/cloudemu/v2/services/backupdr/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateBackupVault(ctx context.Context, cfg *bdrdriver.BackupVaultConfig) (*bdrdriver.BackupVault, *bdrdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateBackupVault(ctx, cfg)
 	}
@@ -38,6 +42,9 @@ func (a *API) CreateBackupVault(ctx context.Context, cfg *bdrdriver.BackupVaultC
 }
 
 func (a *API) DeleteBackupVault(ctx context.Context, req *bdrdriver.DeleteBackupVaultRequest) (*bdrdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteBackupVault(ctx, req)
 	}
@@ -48,6 +55,9 @@ func (a *API) DeleteBackupVault(ctx context.Context, req *bdrdriver.DeleteBackup
 }
 
 func (a *API) GetBackupVault(ctx context.Context, project string, location string, id string) (*bdrdriver.BackupVault, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetBackupVault(ctx, project, location, id)
 	}
@@ -60,6 +70,9 @@ func (a *API) GetBackupVault(ctx context.Context, project string, location strin
 }
 
 func (a *API) GetOperation(ctx context.Context, name string) (*bdrdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetOperation(ctx, name)
 	}
@@ -70,6 +83,9 @@ func (a *API) GetOperation(ctx context.Context, name string) (*bdrdriver.Operati
 }
 
 func (a *API) ListBackupVaults(ctx context.Context, project string, location string) ([]bdrdriver.BackupVault, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListBackupVaults(ctx, project, location)
 	}
@@ -82,6 +98,9 @@ func (a *API) ListBackupVaults(ctx context.Context, project string, location str
 }
 
 func (a *API) UpdateBackupVault(ctx context.Context, cfg *bdrdriver.BackupVaultConfig, mask []string) (*bdrdriver.BackupVault, *bdrdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateBackupVault(ctx, cfg, mask)
 	}

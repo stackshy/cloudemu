@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/cloudtasks/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateQueue(ctx context.Context, cfg driver.QueueConfig) (*driver.Queue, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateQueue(ctx, cfg)
 	}
@@ -36,6 +40,9 @@ func (a *API) CreateQueue(ctx context.Context, cfg driver.QueueConfig) (*driver.
 }
 
 func (a *API) CreateTask(ctx context.Context, queue string, cfg *driver.TaskConfig) (*driver.Task, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateTask(ctx, queue, cfg)
 	}
@@ -46,6 +53,9 @@ func (a *API) CreateTask(ctx context.Context, queue string, cfg *driver.TaskConf
 }
 
 func (a *API) DeleteQueue(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteQueue(ctx, name)
 	}
@@ -56,6 +66,9 @@ func (a *API) DeleteQueue(ctx context.Context, name string) error {
 }
 
 func (a *API) DeleteTask(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteTask(ctx, name)
 	}
@@ -66,6 +79,9 @@ func (a *API) DeleteTask(ctx context.Context, name string) error {
 }
 
 func (a *API) GetIamPolicy(ctx context.Context, name string) (*driver.IAMPolicy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetIamPolicy(ctx, name)
 	}
@@ -76,6 +92,9 @@ func (a *API) GetIamPolicy(ctx context.Context, name string) (*driver.IAMPolicy,
 }
 
 func (a *API) GetQueue(ctx context.Context, name string) (*driver.Queue, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetQueue(ctx, name)
 	}
@@ -86,6 +105,9 @@ func (a *API) GetQueue(ctx context.Context, name string) (*driver.Queue, error) 
 }
 
 func (a *API) GetTask(ctx context.Context, name string) (*driver.Task, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetTask(ctx, name)
 	}
@@ -96,6 +118,9 @@ func (a *API) GetTask(ctx context.Context, name string) (*driver.Task, error) {
 }
 
 func (a *API) ListQueues(ctx context.Context, parent string) ([]driver.Queue, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListQueues(ctx, parent)
 	}
@@ -106,6 +131,9 @@ func (a *API) ListQueues(ctx context.Context, parent string) ([]driver.Queue, er
 }
 
 func (a *API) ListTasks(ctx context.Context, queue string) ([]driver.Task, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTasks(ctx, queue)
 	}
@@ -116,6 +144,9 @@ func (a *API) ListTasks(ctx context.Context, queue string) ([]driver.Task, error
 }
 
 func (a *API) PatchQueue(ctx context.Context, cfg driver.QueueConfig, mask []string) (*driver.Queue, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PatchQueue(ctx, cfg, mask)
 	}
@@ -126,6 +157,9 @@ func (a *API) PatchQueue(ctx context.Context, cfg driver.QueueConfig, mask []str
 }
 
 func (a *API) PauseQueue(ctx context.Context, name string) (*driver.Queue, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PauseQueue(ctx, name)
 	}
@@ -136,6 +170,9 @@ func (a *API) PauseQueue(ctx context.Context, name string) (*driver.Queue, error
 }
 
 func (a *API) PurgeQueue(ctx context.Context, name string) (*driver.Queue, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PurgeQueue(ctx, name)
 	}
@@ -146,6 +183,9 @@ func (a *API) PurgeQueue(ctx context.Context, name string) (*driver.Queue, error
 }
 
 func (a *API) ResumeQueue(ctx context.Context, name string) (*driver.Queue, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ResumeQueue(ctx, name)
 	}
@@ -156,6 +196,9 @@ func (a *API) ResumeQueue(ctx context.Context, name string) (*driver.Queue, erro
 }
 
 func (a *API) RunTask(ctx context.Context, name string) (*driver.Task, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RunTask(ctx, name)
 	}
@@ -166,6 +209,9 @@ func (a *API) RunTask(ctx context.Context, name string) (*driver.Task, error) {
 }
 
 func (a *API) SetIamPolicy(ctx context.Context, name string, policy driver.IAMPolicy) (*driver.IAMPolicy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SetIamPolicy(ctx, name, policy)
 	}
@@ -176,6 +222,9 @@ func (a *API) SetIamPolicy(ctx context.Context, name string, policy driver.IAMPo
 }
 
 func (a *API) TestIamPermissions(ctx context.Context, name string, permissions []string) ([]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TestIamPermissions(ctx, name, permissions)
 	}

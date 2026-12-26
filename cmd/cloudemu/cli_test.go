@@ -38,8 +38,8 @@ func TestCLI(t *testing.T) {
 
 // cliRestartRow is one TestCLIRestart row: real CLI calls, a --persist
 // restart, then real CLI calls again. Each call starts with the name of its
-// tool, one of tools. want is a regexp the output of the last after call
-// must match.
+// tool, one of tools; the argument cliOutput stands for what the call before
+// it printed. want is a regexp the output of the last after call must match.
 type cliRestartRow struct {
 	name   string
 	leg    servetest.Leg
@@ -48,6 +48,13 @@ type cliRestartRow struct {
 	after  [][]string
 	want   string
 	gap    *servetest.Gap
+
+	// enforceAuth starts serve with --enforce-auth; the aws CLI then signs
+	// with seededAWSKey.
+	enforceAuth bool
+	// handOver may change the tools for the after calls, given the output of
+	// the last before call.
+	handOver func(out string, tools map[string]cli) error
 }
 
 // TestCLIRestart holds the rows that use a real CLI, restart serve with
@@ -79,6 +86,18 @@ func TestCLIRestart(t *testing.T) {
 			want: `(?m)^t3\.medium\s+active\s+2$`,
 		},
 		{
+			name: "aws-savings-plan", leg: servetest.LegAWS, tools: []string{"aws"},
+			before: [][]string{
+				{
+					"aws", "savingsplans", "create-savings-plan",
+					"--savings-plan-offering-id", "sp-offering-compute-1yr-no", "--commitment", "1.25",
+				},
+				cliSavingsPlansInOtherRegion(),
+			},
+			after: [][]string{cliSavingsPlansInOtherRegion()},
+			want:  `(?m)^Compute\s+active\s+1\.25$`,
+		},
+		{
 			name: "az-activity-log", leg: servetest.LegAzure, tools: []string{"az"},
 			before: [][]string{
 				{"az", "group", "create", "-n", "cli-activity-rg", "-l", "eastus"},
@@ -89,6 +108,23 @@ func TestCLIRestart(t *testing.T) {
 				"--query", "[?ends_with(resourceId, 'cli-activity-vnet')].operationName.value", "-o", "tsv",
 			}},
 			want: `(?m)^Microsoft\.Network/virtualNetworks/write$`,
+		},
+		{
+			// The az kusto commands are an extension, so the row uses the ARM
+			// resource commands of az itself.
+			name: "az-kusto-cluster", leg: servetest.LegAzure, tools: []string{"az"},
+			before: [][]string{
+				{"az", "group", "create", "-n", "cli-kusto-rg", "-l", "eastus"},
+				{
+					"az", "resource", "create", "--id", cliKustoCluster, "--api-version", "2023-08-15", "--is-full-object",
+					"--properties", `{"location":"eastus","sku":{"name":"Standard_D11_v2","tier":"Standard","capacity":2}}`,
+				},
+			},
+			after: [][]string{{
+				"az", "resource", "show", "--ids", cliKustoCluster, "--api-version", "2023-08-15",
+				"--query", "properties.uri", "-o", "tsv",
+			}},
+			want: `(?m)^https://clikusto\.eastus\.kusto\.windows\.net$`,
 		},
 		{
 			name: "aws-transact-token", leg: servetest.LegAWS, tools: []string{"aws"},
@@ -108,8 +144,80 @@ func TestCLIRestart(t *testing.T) {
 			},
 			want: `(?m)^1$`,
 		},
+		{
+			name: "aws-assume-role", leg: servetest.LegAWS, tools: []string{"aws"}, enforceAuth: true,
+			before: [][]string{
+				{"aws", "iam", "create-role", "--role-name", stsRowRole, "--assume-role-policy-document", stsRowTrust},
+				{
+					"aws", "sts", "assume-role", "--role-arn", stsRowRoleARN, "--role-session-name", "cli",
+					"--query", "Credentials", "--output", "json",
+				},
+			},
+			handOver: cliUseSession,
+			after:    [][]string{{"aws", "sts", "get-caller-identity", "--query", "Arn", "--output", "text"}},
+			want:     `(?m)^arn:aws:sts::000000000000:assumed-role/rt-sts-role/cli$`,
+		},
 		cliLayerRow(t),
+		cliLayerDownloadRow(t),
+		{
+			// gcloud has no endpoint override for budgets, so the row uses a
+			// project link; TestServeStateRoundTrip covers the budget.
+			name: "gcloud-billing-project", leg: servetest.LegGCP, tools: []string{"gcloud"},
+			before: [][]string{{"gcloud", "billing", "projects", "link", "cli-billing", "--billing-account=012345-567890-ABCDEF"}},
+			after: [][]string{{
+				"gcloud", "billing", "projects", "describe", "cli-billing", "--format=value(billingAccountName,billingEnabled)",
+			}},
+			want: `(?m)^billingAccounts/012345-567890-ABCDEF\s+True$`,
+		},
+		{
+			// The message acknowledged before the restart is not delivered again.
+			name: "gcloud-pubsub-pull", leg: servetest.LegGCP, tools: []string{"gcloud"},
+			before: [][]string{
+				{"gcloud", "pubsub", "topics", "create", "cli-pull-topic"},
+				{"gcloud", "pubsub", "subscriptions", "create", "cli-pull-sub", "--topic=cli-pull-topic"},
+				{"gcloud", "pubsub", "topics", "publish", "cli-pull-topic", "--message=before"},
+				cliPubSubPull(),
+				{"gcloud", "pubsub", "topics", "publish", "cli-pull-topic", "--message=kept"},
+			},
+			after: [][]string{cliPubSubPull()},
+			want:  `^kept\s*$`,
+		},
+		{
+			name: "aws-re2-default-view", leg: servetest.LegAWS, tools: []string{"aws"},
+			before: [][]string{
+				{
+					"aws", "resource-explorer-2", "create-view", "--view-name", "cli-default",
+					"--query", "View.ViewArn", "--output", "text",
+				},
+				{"aws", "resource-explorer-2", "associate-default-view", "--view-arn", cliPreviousOutput},
+			},
+			after: [][]string{{"aws", "resource-explorer-2", "get-default-view", "--query", "ViewArn", "--output", "text"}},
+			want:  `(?m)^arn:aws:resource-explorer-2:[^:]+:[0-9]{12}:view/cli-default/`,
+		},
 	})
+}
+
+// cliSavingsPlansInOtherRegion lists the plans through a region other than
+// the one they were bought in: Savings Plans belong to the account.
+func cliSavingsPlansInOtherRegion() []string {
+	return []string{
+		"aws", "savingsplans", "describe-savings-plans", "--region", "eu-west-1",
+		"--query", "savingsPlans[].[savingsPlanType,state,commitment]", "--output", "text",
+	}
+}
+
+// cliUseSession makes the aws CLI sign with the credentials assume-role
+// printed.
+func cliUseSession(out string, tools map[string]cli) error {
+	var creds struct{ AccessKeyId, SecretAccessKey, SessionToken string }
+	if err := json.Unmarshal([]byte(out), &creds); err != nil {
+		return fmt.Errorf("assume-role printed %q: %w", out, err)
+	}
+
+	tools["aws"] = tools["aws"].withEnv("AWS_ACCESS_KEY_ID="+creds.AccessKeyId,
+		"AWS_SECRET_ACCESS_KEY="+creds.SecretAccessKey, "AWS_SESSION_TOKEN="+creds.SessionToken)
+
+	return nil
 }
 
 // cliLayerRow publishes a layer, restarts, then creates and invokes a function
@@ -161,6 +269,58 @@ func cliLayerRow(t *testing.T) cliRestartRow {
 	}
 }
 
+// cliLayerDownloadRow publishes a layer, restarts, downloads the layer with
+// curl from the link GetLayerVersion returns, and publishes the download as
+// another layer: it has the hash of the first.
+func cliLayerDownloadRow(t *testing.T) cliRestartRow {
+	t.Helper()
+
+	b, err := layerDownloadZip()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	dir := t.TempDir()
+	layer, download := filepath.Join(dir, "layer.zip"), filepath.Join(dir, "download.zip")
+
+	if err := os.WriteFile(layer, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	sum := sha256.Sum256(b)
+
+	return cliRestartRow{
+		name: "aws-lambda-layer-download", leg: servetest.LegAWS, tools: []string{"aws", "curl"},
+		before: [][]string{{
+			"aws", "lambda", "publish-layer-version", "--layer-name", "cli-download", "--zip-file", "fileb://" + layer,
+		}},
+		after: [][]string{
+			{
+				"aws", "lambda", "get-layer-version", "--layer-name", "cli-download", "--version-number", "1",
+				"--query", "Content.Location", "--output", "text",
+			},
+			{"curl", "-q", "-fsS", "-o", download, cliOutput},
+			{
+				"aws", "lambda", "publish-layer-version", "--layer-name", "cli-download-copy", "--zip-file", "fileb://" + download,
+				"--query", "Content.CodeSha256", "--output", "text",
+			},
+		},
+		want: "^" + regexp.QuoteMeta(base64.StdEncoding.EncodeToString(sum[:])) + `\s*$`,
+	}
+}
+
+// cliKustoCluster is the cluster of the az-kusto-cluster row.
+const cliKustoCluster = "/subscriptions/" + azureSub + "/resourceGroups/cli-kusto-rg/providers/Microsoft.Kusto/clusters/clikusto"
+
+// cliPubSubPull pulls and acknowledges every message of the row's subscription
+// and prints their bodies.
+func cliPubSubPull() []string {
+	return []string{
+		"gcloud", "pubsub", "subscriptions", "pull", "cli-pull-sub", "--auto-ack", "--limit=10",
+		"--format=value(message.data.decode(base64))",
+	}
+}
+
 // cliTransactAddOne adds one to a counter in a transaction that always has
 // the same client request token, so only the first call writes.
 func cliTransactAddOne() []string {
@@ -194,7 +354,12 @@ func runCLIRestartRows(t *testing.T, rows []cliRestartRow) {
 				t.Fatal(err)
 			}
 
-			inst := servetest.Start(t, servetest.WithLeg(r.leg), servetest.WithProviders(clouds...), servetest.WithPersist("scheduled"))
+			opts := []servetest.Option{servetest.WithLeg(r.leg), servetest.WithProviders(clouds...), servetest.WithPersist("scheduled")}
+			if r.enforceAuth {
+				opts = append(opts, servetest.WithEnforceAuth(""))
+			}
+
+			inst := servetest.Start(t, opts...)
 
 			servetest.Expect(t, r.gap, r.name, func() error { return runCLIRestart(t, inst, r) })
 		})
@@ -210,8 +375,13 @@ type cliTool struct {
 
 func cliRestartTools() map[string]cliTool {
 	return map[string]cliTool{
-		"aws": {cloud: servetest.AWS, setup: func(_ context.Context, t *testing.T, inst *servetest.Instance) (cli, error) {
-			return awsCLI(t, inst), nil
+		"aws": {cloud: servetest.AWS, setup: func(ctx context.Context, t *testing.T, inst *servetest.Instance) (cli, error) {
+			c := awsCLI(t, inst)
+			if inst.AdminToken == "" {
+				return c, nil
+			}
+
+			return c.withEnv("AWS_ACCESS_KEY_ID="+seededAWSKey.id, "AWS_SECRET_ACCESS_KEY="+seededAWSKey.secret), seedAWSKey(ctx, inst)
 		}},
 		"az": {cloud: servetest.Azure, setup: func(ctx context.Context, t *testing.T, inst *servetest.Instance) (cli, error) {
 			if err := ensureAzureSubscription(ctx, inst, azureSub); err != nil {
@@ -220,6 +390,10 @@ func cliRestartTools() map[string]cliTool {
 
 			return azCLI(ctx, t, inst)
 		}},
+		"curl": {cloud: servetest.AWS, setup: func(_ context.Context, t *testing.T, inst *servetest.Instance) (cli, error) {
+			return cli{path: servetest.RequireTool(t, "curl"), env: servetest.CLIEnv(t, inst, servetest.AWS)}, nil
+		}},
+		"gcloud": {cloud: servetest.GCP, setup: gcloudCLI},
 	}
 }
 
@@ -235,7 +409,9 @@ func cliClouds(tools []string) ([]servetest.Cloud, error) {
 			return nil, fmt.Errorf("%w: TestCLIRestart has no setup for tool %q", errUnexpected, name)
 		}
 
-		clouds = append(clouds, tool.cloud)
+		if !slices.Contains(clouds, tool.cloud) {
+			clouds = append(clouds, tool.cloud)
+		}
 	}
 
 	return clouds, nil
@@ -267,13 +443,20 @@ func runCLIRestart(t *testing.T, inst *servetest.Instance, r cliRestartRow) erro
 		return err
 	}
 
-	if _, err := runCLISteps(ctx, tools, r.before); err != nil {
+	out, err := runCLISteps(ctx, tools, r.before)
+	if err != nil {
 		return err
+	}
+
+	if r.handOver != nil {
+		if err := r.handOver(out, tools); err != nil {
+			return err
+		}
 	}
 
 	inst.Restart(servetest.StopGraceful)
 
-	out, err := runCLISteps(ctx, tools, r.after)
+	out, err = runCLISteps(ctx, tools, r.after)
 	if err != nil {
 		return fmt.Errorf("after the restart: %w", err)
 	}
@@ -285,6 +468,14 @@ func runCLIRestart(t *testing.T, inst *servetest.Instance, r cliRestartRow) erro
 	return nil
 }
 
+// cliOutput, as an argument of a step, is replaced by the output of the step
+// before it.
+const cliOutput = "{output}"
+
+// cliPreviousOutput stands for the output of the call before it, for an id the
+// server makes up.
+const cliPreviousOutput = "{previous output}"
+
 // runCLISteps runs the calls in order and returns the output of the last.
 func runCLISteps(ctx context.Context, tools map[string]cli, steps [][]string) (string, error) {
 	var out string
@@ -295,8 +486,20 @@ func runCLISteps(ctx context.Context, tools map[string]cli, steps [][]string) (s
 			return "", fmt.Errorf("%w: step %v uses a tool the row does not list", errUnexpected, step)
 		}
 
+		args := slices.Clone(step[1:])
+		for i := range args {
+			if args[i] == cliOutput {
+				args[i] = strings.TrimSpace(out)
+			}
+		}
+
+		args := slices.Clone(step[1:])
+		for i := range args {
+			args[i] = strings.ReplaceAll(args[i], cliPreviousOutput, strings.TrimSpace(out))
+		}
+
 		var err error
-		if out, err = c.ok(ctx, step[1:]...); err != nil {
+		if out, err = c.ok(ctx, args...); err != nil {
 			return "", err
 		}
 	}
@@ -341,6 +544,11 @@ func runTool(ctx context.Context, env []string, path string, args ...string) (cl
 type cli struct {
 	path string
 	env  []string
+}
+
+// withEnv returns c with extra environment, which wins over what c has.
+func (c cli) withEnv(kv ...string) cli {
+	return cli{path: c.path, env: slices.Concat(c.env, kv)}
 }
 
 func (c cli) ok(ctx context.Context, args ...string) (string, error) {
@@ -567,10 +775,26 @@ spec:
         image: nginx:1.27
 `
 
+// cl2CRD is the crd.yaml of CL2.
+const cl2CRD = `apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: widgets.example.com
+spec:
+  group: example.com
+  scope: Namespaced
+  names: {plural: widgets, singular: widget, kind: Widget, listKind: WidgetList}
+  versions:
+  - name: v1
+    served: true
+    storage: true
+    schema:
+      openAPIV3Schema: {type: object, x-kubernetes-preserve-unknown-fields: true}
+`
+
 // cliKubectl is CL2: an EKS cluster from the aws CLI and `aws eks
 // update-kubeconfig`, then kubectl as a user runs it, one sub-case per
-// command. An explain sub-case waits for def-kubectl-explain in
-// docs/architecture.md.
+// command.
 func cliKubectl(t *testing.T, inst *servetest.Instance) error {
 	ctx := t.Context()
 	aws := awsCLI(t, inst)
@@ -592,12 +816,14 @@ func cliKubectl(t *testing.T, inst *servetest.Instance) error {
 		run  func(context.Context, *testing.T, cli) error
 	}{
 		{"apply-deploy-yaml", cliKubectlApply},
+		{"explain-deployment", cliKubectlExplain},
+		{"explain-crd", cliKubectlExplainCRD},
 	} {
 		t.Run(sc.name, func(t *testing.T) {
-			if err := sc.run(t.Context(), t, kubectl); err != nil {
-				failed = append(failed, sc.name)
+			servetest.Expect(t, nil, "CL2/"+sc.name, func() error { return sc.run(t.Context(), t, kubectl) })
 
-				t.Error(err)
+			if t.Failed() {
+				failed = append(failed, sc.name)
 			}
 		})
 	}
@@ -630,6 +856,51 @@ func cliKubectlApply(ctx context.Context, t *testing.T, kubectl cli) error {
 	}
 
 	return waitPhase(ctx, kubectl, "")
+}
+
+// cliKubectlExplain is CL2/explain-deployment: `kubectl explain` prints the
+// kind, its description and its fields.
+func cliKubectlExplain(ctx context.Context, _ *testing.T, kubectl cli) error {
+	return wantExplain(ctx, kubectl, "deployment",
+		`(?m)^GROUP: +apps$`, `(?m)^KIND: +Deployment$`, `(?m)^VERSION: +v1$`,
+		`Deployment enables declarative updates for Pods and ReplicaSets`,
+		`(?m)^  apiVersion\t<string>$`, `(?m)^  spec\t<Object>$`, `(?m)^  status\t<Object>$`)
+}
+
+// cliKubectlExplainCRD is CL2/explain-crd: a kind added by a CRD can be
+// explained too.
+func cliKubectlExplainCRD(ctx context.Context, t *testing.T, kubectl cli) error {
+	manifest := filepath.Join(t.TempDir(), "crd.yaml")
+	if err := os.WriteFile(manifest, []byte(cl2CRD), 0o600); err != nil {
+		return err
+	}
+
+	if _, err := kubectl.ok(ctx, "apply", "-f", manifest); err != nil {
+		return err
+	}
+
+	if _, err := kubectl.ok(ctx, "wait", "--for=condition=Established", "crd/widgets.example.com", "--timeout=30s"); err != nil {
+		return err
+	}
+
+	return wantExplain(ctx, kubectl, "widgets.example.com",
+		`(?m)^GROUP: +example\.com$`, `(?m)^KIND: +Widget$`, `(?m)^VERSION: +v1$`, `(?m)^  metadata\t<Object>$`)
+}
+
+// wantExplain runs `kubectl explain` and checks its output against patterns.
+func wantExplain(ctx context.Context, kubectl cli, resource string, patterns ...string) error {
+	out, err := kubectl.ok(ctx, "explain", resource)
+	if err != nil {
+		return err
+	}
+
+	for _, p := range patterns {
+		if !regexp.MustCompile(p).MatchString(out) {
+			return fmt.Errorf("%w: kubectl explain %s has no match for %s:\n%s", errUnexpected, resource, p, out)
+		}
+	}
+
+	return nil
 }
 
 // waitPhase polls the phases of the cl2 pods until they are want ("" means
@@ -761,27 +1032,41 @@ func azCLI(ctx context.Context, t *testing.T, inst *servetest.Instance) (cli, er
 	return az, nil
 }
 
-// cliGcloud is CL5: gcloud with a private config dir on every call, a fake
-// token and endpoint overrides creates and lists Pub/Sub topics and Cloud
-// Storage buckets in the default project, and updates a custom IAM role.
-func cliGcloud(t *testing.T, inst *servetest.Instance) error {
-	ctx := t.Context()
+// gcloudCLI returns gcloud aimed at inst: a private config dir on every call,
+// a fake token and an endpoint override per API the rows use.
+func gcloudCLI(ctx context.Context, t *testing.T, inst *servetest.Instance) (cli, error) {
+	t.Helper()
+
 	gcp := inst.URL[servetest.GCP]
 	gcloud := cli{path: servetest.RequireTool(t, "gcloud"), env: append(servetest.CLIEnv(t, inst, servetest.GCP),
 		"CLOUDSDK_API_ENDPOINT_OVERRIDES_PUBSUB="+gcp+"/",
 		"CLOUDSDK_API_ENDPOINT_OVERRIDES_STORAGE="+gcp+"/storage/v1/",
 		"CLOUDSDK_API_ENDPOINT_OVERRIDES_IAM="+gcp+"/",
+		"CLOUDSDK_API_ENDPOINT_OVERRIDES_CLOUDBILLING="+gcp+"/",
 		"CLOUDSDK_CORE_DISABLE_USAGE_REPORTING=true",
 		"CLOUDSDK_COMPONENT_MANAGER_DISABLE_UPDATE_CHECK=true")}
 
 	// The config dir is private, so it holds no account; stop if it does.
 	account, err := gcloud.ok(ctx, "config", "list", "--format=value(core.account)")
 	if err != nil {
-		return err
+		return cli{}, err
 	}
 
 	if strings.TrimSpace(account) != "" {
 		t.Fatalf("STOP: gcloud sees account %q in its private config", strings.TrimSpace(account))
+	}
+
+	return gcloud, nil
+}
+
+// cliGcloud is CL5: gcloud creates and lists Pub/Sub topics and Cloud Storage
+// buckets in the default project, and updates a custom IAM role.
+func cliGcloud(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+
+	gcloud, err := gcloudCLI(ctx, t, inst)
+	if err != nil {
+		return err
 	}
 
 	for _, args := range [][]string{
@@ -811,7 +1096,7 @@ func cliGcloud(t *testing.T, inst *servetest.Instance) error {
 		return fmt.Errorf("%w: storage ls = %q", errUnexpected, buckets)
 	}
 
-	if err := gcloudUpdatesRole(ctx, gcloud, gcp); err != nil {
+	if err := gcloudUpdatesRole(ctx, gcloud, inst.URL[servetest.GCP]); err != nil {
 		return err
 	}
 

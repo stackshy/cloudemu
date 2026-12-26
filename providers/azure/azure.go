@@ -47,6 +47,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/azure/insightscomponents"
 	"github.com/stackshy/cloudemu/v2/providers/azure/iothub"
 	"github.com/stackshy/cloudemu/v2/providers/azure/keyvault"
+	"github.com/stackshy/cloudemu/v2/providers/azure/kusto"
 	"github.com/stackshy/cloudemu/v2/providers/azure/loadbalancer"
 	"github.com/stackshy/cloudemu/v2/providers/azure/loadtesting"
 	"github.com/stackshy/cloudemu/v2/providers/azure/loganalytics"
@@ -198,6 +199,7 @@ type Provider struct {
 	EventGrid          *eventgrid.API           `snapshot:"eventgrid"`
 	EventHub           *eventhub.API            `snapshot:"eventhub"`
 	Synapse            *synapse.API             `snapshot:"synapse"`
+	Kusto              *kusto.API               `snapshot:"kusto"`
 	SQL                *sql.API                 `snapshot:"sql"`
 	PostgresFlex       *postgresflex.API        `snapshot:"postgresflex"`
 	MySQLFlex          *mysqlflex.API           `snapshot:"mysqlflex"`
@@ -295,6 +297,7 @@ func New(opts ...config.Option) *Provider {
 		EventGrid:          eventgrid.NewAPI(eventgrid.New(o), chain, "eventgrid"),
 		EventHub:           eventhub.NewAPI(eventhub.New(o), chain, "eventhub"),
 		Synapse:            synapse.NewAPI(synapse.New(), chain, "synapse"),
+		Kusto:              kusto.NewAPI(kusto.New(o), chain, "kusto"),
 		SQL:                sql.NewAPI(sql.New(o), chain, "sql"),
 		PostgresFlex:       postgresflex.NewAPI(postgresflex.New(o), chain, "postgresflex"),
 		MySQLFlex:          mysqlflex.NewAPI(mysqlflex.New(o), chain, "mysqlflex"),
@@ -409,20 +412,24 @@ func New(opts ...config.Option) *Provider {
 // sinks, native trigger delivery and event publishing) after every service has
 // been constructed.
 func wireCrossService(p *Provider) {
-	p.VirtualMachines.SetMonitoring(p.Monitor.Mock)
+	p.VirtualMachines.SetMonitoring(p.Monitor.Mock.AutoMetrics())
 	p.VirtualMachines.SetNICAttacher(p.VNet.Mock)
-	p.BlobStorage.SetMonitoring(p.Monitor.Mock)
-	p.CosmosDB.SetMonitoring(p.Monitor.Mock)
-	p.Functions.SetMonitoring(p.Monitor.Mock)
+	p.VNet.SetVMPower(p.VirtualMachines.Mock)
+	p.VNet.SetLoadBalancers(p.LB.Mock)
+	p.VNet.SetPrivateDNS(p.PrivateDNS.Mock)
+	p.LB.SetNetworkInterfaces(p.VNet.Mock)
+	p.BlobStorage.SetMonitoring(p.Monitor.Mock.AutoMetrics())
+	p.CosmosDB.SetMonitoring(p.Monitor.Mock.AutoMetrics())
+	p.Functions.SetMonitoring(p.Monitor.Mock.AutoMetrics())
 	// Azure Functions invocations write execution logs (and captured stdout/
 	// stderr on the real-engine path) to Log Analytics.
 	p.Functions.SetLogSink(p.LogAnalytics.Mock)
-	p.ServiceBus.SetMonitoring(p.Monitor.Mock)
-	p.Cache.SetMonitoring(p.Monitor.Mock)
-	p.LogAnalytics.SetMonitoring(p.Monitor.Mock)
-	p.NotificationHubs.SetMonitoring(p.Monitor.Mock)
-	p.ACR.SetMonitoring(p.Monitor.Mock)
-	p.EventGrid.SetMonitoring(p.Monitor.Mock)
+	p.ServiceBus.SetMonitoring(p.Monitor.Mock.AutoMetrics())
+	p.Cache.SetMonitoring(p.Monitor.Mock.AutoMetrics())
+	p.LogAnalytics.SetMonitoring(p.Monitor.Mock.AutoMetrics())
+	p.NotificationHubs.SetMonitoring(p.Monitor.Mock.AutoMetrics())
+	p.ACR.SetMonitoring(p.Monitor.Mock.AutoMetrics())
+	p.EventGrid.SetMonitoring(p.Monitor.Mock.AutoMetrics())
 	p.EventGrid.SetServiceBusDeliverer(p.ServiceBus.Mock)
 	p.EventGrid.SetFunctionInvoker(p.Functions.Mock)
 	p.EventGrid.SetStorageQueueDeliverer(p.QueueStorage.Mock)
@@ -439,12 +446,12 @@ func wireCrossService(p *Provider) {
 	// invokes any function whose function.json declares a cosmosDBTrigger
 	// binding on it, mirroring Cosmos's change feed.
 	p.CosmosDB.SetFunctionTriggerSink(p.Functions.Mock)
-	p.SQL.SetMonitoring(p.Monitor.Mock)
-	p.PostgresFlex.SetMonitoring(p.Monitor.Mock)
-	p.MySQLFlex.SetMonitoring(p.Monitor.Mock)
-	p.AKS.SetMonitoring(p.Monitor.Mock)
-	p.AI.SetMonitoring(p.Monitor.Mock)
-	p.Search.SetMonitoring(p.Monitor.Mock)
+	p.SQL.SetMonitoring(p.Monitor.Mock.AutoMetrics())
+	p.PostgresFlex.SetMonitoring(p.Monitor.Mock.AutoMetrics())
+	p.MySQLFlex.SetMonitoring(p.Monitor.Mock.AutoMetrics())
+	p.AKS.SetMonitoring(p.Monitor.Mock.AutoMetrics())
+	p.AI.SetMonitoring(p.Monitor.Mock.AutoMetrics())
+	p.Search.SetMonitoring(p.Monitor.Mock.AutoMetrics())
 }
 
 // Tickables returns the services that do time-driven work, found by

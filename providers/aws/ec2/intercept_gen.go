@@ -8,13 +8,14 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 	"github.com/stackshy/cloudemu/v2/services/cost"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -28,6 +29,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) AssociateIamInstanceProfile(ctx context.Context, instanceID string, profileARN string, profileName string) (*driver.IamInstanceProfileAssociation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AssociateIamInstanceProfile(ctx, instanceID, profileARN, profileName)
 	}
@@ -42,6 +46,9 @@ func (a *API) AssociateIamInstanceProfile(ctx context.Context, instanceID string
 }
 
 func (a *API) AttachVolume(ctx context.Context, volumeID string, instanceID string, device string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AttachVolume(ctx, volumeID, instanceID, device)
 	}
@@ -54,6 +61,9 @@ func (a *API) AttachVolume(ctx context.Context, volumeID string, instanceID stri
 }
 
 func (a *API) CancelSpotRequests(ctx context.Context, requestIDs []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CancelSpotRequests(ctx, requestIDs)
 	}
@@ -64,6 +74,9 @@ func (a *API) CancelSpotRequests(ctx context.Context, requestIDs []string) error
 }
 
 func (a *API) ConsoleOutput(ctx context.Context, instanceID string) (*driver.ConsoleOutput, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ConsoleOutput(ctx, instanceID)
 	}
@@ -74,6 +87,9 @@ func (a *API) ConsoleOutput(ctx context.Context, instanceID string) (*driver.Con
 }
 
 func (a *API) CopyImage(ctx context.Context, input driver.CopyImageInput) (*driver.ImageInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CopyImage(ctx, input)
 	}
@@ -84,6 +100,9 @@ func (a *API) CopyImage(ctx context.Context, input driver.CopyImageInput) (*driv
 }
 
 func (a *API) CopySnapshot(ctx context.Context, in driver.CopySnapshotInput) (*driver.SnapshotInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CopySnapshot(ctx, in)
 	}
@@ -94,6 +113,9 @@ func (a *API) CopySnapshot(ctx context.Context, in driver.CopySnapshotInput) (*d
 }
 
 func (a *API) CreateAutoScalingGroup(ctx context.Context, cfg driver.AutoScalingGroupConfig) (*driver.AutoScalingGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateAutoScalingGroup(ctx, cfg)
 	}
@@ -106,6 +128,9 @@ func (a *API) CreateAutoScalingGroup(ctx context.Context, cfg driver.AutoScaling
 }
 
 func (a *API) CreateImage(ctx context.Context, cfg driver.ImageConfig) (*driver.ImageInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateImage(ctx, cfg)
 	}
@@ -116,6 +141,9 @@ func (a *API) CreateImage(ctx context.Context, cfg driver.ImageConfig) (*driver.
 }
 
 func (a *API) CreateImageWithOptions(ctx context.Context, cfg driver.ImageConfig, noReboot bool, overrides []driver.ImageBlockDeviceMapping, noDevices []string, dotSetDevices []string) (*driver.ImageInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateImageWithOptions(ctx, cfg, noReboot, overrides, noDevices, dotSetDevices)
 	}
@@ -130,6 +158,9 @@ func (a *API) CreateImageWithOptions(ctx context.Context, cfg driver.ImageConfig
 }
 
 func (a *API) CreateKeyPair(ctx context.Context, cfg driver.KeyPairConfig) (*driver.KeyPairInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateKeyPair(ctx, cfg)
 	}
@@ -140,6 +171,9 @@ func (a *API) CreateKeyPair(ctx context.Context, cfg driver.KeyPairConfig) (*dri
 }
 
 func (a *API) CreateLaunchTemplate(ctx context.Context, cfg driver.LaunchTemplateConfig) (*driver.LaunchTemplate, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateLaunchTemplate(ctx, cfg)
 	}
@@ -152,6 +186,9 @@ func (a *API) CreateLaunchTemplate(ctx context.Context, cfg driver.LaunchTemplat
 }
 
 func (a *API) CreateLaunchTemplateVersion(ctx context.Context, input driver.CreateLaunchTemplateVersionInput) (*driver.LaunchTemplateVersion, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateLaunchTemplateVersion(ctx, input)
 	}
@@ -164,6 +201,9 @@ func (a *API) CreateLaunchTemplateVersion(ctx context.Context, input driver.Crea
 }
 
 func (a *API) CreatePlacementGroup(ctx context.Context, cfg driver.PlacementGroupConfig) (*driver.PlacementGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreatePlacementGroup(ctx, cfg)
 	}
@@ -176,6 +216,9 @@ func (a *API) CreatePlacementGroup(ctx context.Context, cfg driver.PlacementGrou
 }
 
 func (a *API) CreateSnapshot(ctx context.Context, cfg driver.SnapshotConfig) (*driver.SnapshotInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateSnapshot(ctx, cfg)
 	}
@@ -186,6 +229,9 @@ func (a *API) CreateSnapshot(ctx context.Context, cfg driver.SnapshotConfig) (*d
 }
 
 func (a *API) CreateVolume(ctx context.Context, cfg driver.VolumeConfig) (*driver.VolumeInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateVolume(ctx, cfg)
 	}
@@ -196,6 +242,9 @@ func (a *API) CreateVolume(ctx context.Context, cfg driver.VolumeConfig) (*drive
 }
 
 func (a *API) DeleteAutoScalingGroup(ctx context.Context, name string, forceDelete bool) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteAutoScalingGroup(ctx, name, forceDelete)
 	}
@@ -206,6 +255,9 @@ func (a *API) DeleteAutoScalingGroup(ctx context.Context, name string, forceDele
 }
 
 func (a *API) DeleteKeyPair(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteKeyPair(ctx, name)
 	}
@@ -216,6 +268,9 @@ func (a *API) DeleteKeyPair(ctx context.Context, name string) error {
 }
 
 func (a *API) DeleteLaunchTemplate(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteLaunchTemplate(ctx, name)
 	}
@@ -226,6 +281,9 @@ func (a *API) DeleteLaunchTemplate(ctx context.Context, name string) error {
 }
 
 func (a *API) DeletePlacementGroup(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeletePlacementGroup(ctx, name)
 	}
@@ -236,6 +294,9 @@ func (a *API) DeletePlacementGroup(ctx context.Context, name string) error {
 }
 
 func (a *API) DeleteScalingPolicy(ctx context.Context, asgName string, policyName string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteScalingPolicy(ctx, asgName, policyName)
 	}
@@ -246,6 +307,9 @@ func (a *API) DeleteScalingPolicy(ctx context.Context, asgName string, policyNam
 }
 
 func (a *API) DeleteSnapshot(ctx context.Context, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteSnapshot(ctx, id)
 	}
@@ -256,6 +320,9 @@ func (a *API) DeleteSnapshot(ctx context.Context, id string) error {
 }
 
 func (a *API) DeleteVolume(ctx context.Context, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteVolume(ctx, id)
 	}
@@ -266,6 +333,9 @@ func (a *API) DeleteVolume(ctx context.Context, id string) error {
 }
 
 func (a *API) DeregisterImage(ctx context.Context, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeregisterImage(ctx, id)
 	}
@@ -276,6 +346,9 @@ func (a *API) DeregisterImage(ctx context.Context, id string) error {
 }
 
 func (a *API) DescribeIamInstanceProfileAssociations(ctx context.Context, in driver.DescribeIamInstanceProfileAssociationsInput) ([]driver.IamInstanceProfileAssociation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeIamInstanceProfileAssociations(ctx, in)
 	}
@@ -288,6 +361,9 @@ func (a *API) DescribeIamInstanceProfileAssociations(ctx context.Context, in dri
 }
 
 func (a *API) DescribeImageLaunchPermissions(ctx context.Context, imageID string) ([]driver.ImageLaunchPermission, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeImageLaunchPermissions(ctx, imageID)
 	}
@@ -300,6 +376,9 @@ func (a *API) DescribeImageLaunchPermissions(ctx context.Context, imageID string
 }
 
 func (a *API) DescribeImages(ctx context.Context, ids []string) ([]driver.ImageInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeImages(ctx, ids)
 	}
@@ -310,6 +389,9 @@ func (a *API) DescribeImages(ctx context.Context, ids []string) ([]driver.ImageI
 }
 
 func (a *API) DescribeInstances(ctx context.Context, instanceIDs []string, filters []driver.DescribeFilter, opts ...driver.DescribeInstancesOptions) ([]driver.Instance, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeInstances(ctx, instanceIDs, filters, opts...)
 	}
@@ -324,6 +406,9 @@ func (a *API) DescribeInstances(ctx context.Context, instanceIDs []string, filte
 }
 
 func (a *API) DescribeKeyPairs(ctx context.Context, names []string) ([]driver.KeyPairInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeKeyPairs(ctx, names)
 	}
@@ -334,6 +419,9 @@ func (a *API) DescribeKeyPairs(ctx context.Context, names []string) ([]driver.Ke
 }
 
 func (a *API) DescribeLaunchTemplateVersions(ctx context.Context, input driver.DescribeLaunchTemplateVersionsInput) ([]driver.LaunchTemplateVersion, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeLaunchTemplateVersions(ctx, input)
 	}
@@ -346,6 +434,9 @@ func (a *API) DescribeLaunchTemplateVersions(ctx context.Context, input driver.D
 }
 
 func (a *API) DescribePlacementGroups(ctx context.Context, names []string, ids []string) ([]driver.PlacementGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribePlacementGroups(ctx, names, ids)
 	}
@@ -358,6 +449,9 @@ func (a *API) DescribePlacementGroups(ctx context.Context, names []string, ids [
 }
 
 func (a *API) DescribeReservedInstances(ctx context.Context) ([]driver.ReservedInstance, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeReservedInstances(ctx)
 	}
@@ -370,6 +464,9 @@ func (a *API) DescribeReservedInstances(ctx context.Context) ([]driver.ReservedI
 }
 
 func (a *API) DescribeReservedInstancesModifications(ctx context.Context, ids []string, clientTokens []string) ([]driver.ReservedInstancesModification, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeReservedInstancesModifications(ctx, ids, clientTokens)
 	}
@@ -382,6 +479,9 @@ func (a *API) DescribeReservedInstancesModifications(ctx context.Context, ids []
 }
 
 func (a *API) DescribeReservedInstancesOfferings(ctx context.Context) ([]driver.ReservedInstancesOffering, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeReservedInstancesOfferings(ctx)
 	}
@@ -394,6 +494,9 @@ func (a *API) DescribeReservedInstancesOfferings(ctx context.Context) ([]driver.
 }
 
 func (a *API) DescribeSnapshotVolumePermissions(ctx context.Context, snapshotID string) ([]driver.SnapshotCreateVolumePermission, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeSnapshotVolumePermissions(ctx, snapshotID)
 	}
@@ -406,6 +509,9 @@ func (a *API) DescribeSnapshotVolumePermissions(ctx context.Context, snapshotID 
 }
 
 func (a *API) DescribeSnapshots(ctx context.Context, ids []string) ([]driver.SnapshotInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeSnapshots(ctx, ids)
 	}
@@ -416,6 +522,9 @@ func (a *API) DescribeSnapshots(ctx context.Context, ids []string) ([]driver.Sna
 }
 
 func (a *API) DescribeSpotRequests(ctx context.Context, requestIDs []string) ([]driver.SpotInstanceRequest, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeSpotRequests(ctx, requestIDs)
 	}
@@ -428,6 +537,9 @@ func (a *API) DescribeSpotRequests(ctx context.Context, requestIDs []string) ([]
 }
 
 func (a *API) DescribeVolumes(ctx context.Context, ids []string) ([]driver.VolumeInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeVolumes(ctx, ids)
 	}
@@ -438,6 +550,9 @@ func (a *API) DescribeVolumes(ctx context.Context, ids []string) ([]driver.Volum
 }
 
 func (a *API) DetachVolume(ctx context.Context, volumeID string, instanceID string, device string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DetachVolume(ctx, volumeID, instanceID, device)
 	}
@@ -450,6 +565,9 @@ func (a *API) DetachVolume(ctx context.Context, volumeID string, instanceID stri
 }
 
 func (a *API) DisassociateIamInstanceProfile(ctx context.Context, associationID string) (*driver.IamInstanceProfileAssociation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DisassociateIamInstanceProfile(ctx, associationID)
 	}
@@ -462,6 +580,9 @@ func (a *API) DisassociateIamInstanceProfile(ctx context.Context, associationID 
 }
 
 func (a *API) ExecuteScalingPolicy(ctx context.Context, asgName string, policyName string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ExecuteScalingPolicy(ctx, asgName, policyName)
 	}
@@ -472,6 +593,9 @@ func (a *API) ExecuteScalingPolicy(ctx context.Context, asgName string, policyNa
 }
 
 func (a *API) GetAutoScalingGroup(ctx context.Context, name string) (*driver.AutoScalingGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetAutoScalingGroup(ctx, name)
 	}
@@ -484,6 +608,9 @@ func (a *API) GetAutoScalingGroup(ctx context.Context, name string) (*driver.Aut
 }
 
 func (a *API) GetConsoleOutput(ctx context.Context, instanceID string) ([]byte, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetConsoleOutput(ctx, instanceID)
 	}
@@ -494,6 +621,9 @@ func (a *API) GetConsoleOutput(ctx context.Context, instanceID string) ([]byte, 
 }
 
 func (a *API) GetInstanceAttribute(ctx context.Context, instanceID string, name string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetInstanceAttribute(ctx, instanceID, name)
 	}
@@ -504,6 +634,9 @@ func (a *API) GetInstanceAttribute(ctx context.Context, instanceID string, name 
 }
 
 func (a *API) GetLaunchTemplate(ctx context.Context, name string) (*driver.LaunchTemplate, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetLaunchTemplate(ctx, name)
 	}
@@ -514,6 +647,9 @@ func (a *API) GetLaunchTemplate(ctx context.Context, name string) (*driver.Launc
 }
 
 func (a *API) GetLaunchTemplateData(ctx context.Context, instanceID string) (*driver.InstanceConfig, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetLaunchTemplateData(ctx, instanceID)
 	}
@@ -526,6 +662,9 @@ func (a *API) GetLaunchTemplateData(ctx context.Context, instanceID string) (*dr
 }
 
 func (a *API) ImportKeyPair(ctx context.Context, in driver.ImportKeyPairInput) (*driver.KeyPairInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ImportKeyPair(ctx, in)
 	}
@@ -536,6 +675,9 @@ func (a *API) ImportKeyPair(ctx context.Context, in driver.ImportKeyPairInput) (
 }
 
 func (a *API) ListActive(ctx context.Context, at time.Time) ([]cost.Commitment, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListActive(ctx, at)
 	}
@@ -546,6 +688,9 @@ func (a *API) ListActive(ctx context.Context, at time.Time) ([]cost.Commitment, 
 }
 
 func (a *API) ListAutoScalingGroups(ctx context.Context) ([]driver.AutoScalingGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListAutoScalingGroups(ctx)
 	}
@@ -556,6 +701,9 @@ func (a *API) ListAutoScalingGroups(ctx context.Context) ([]driver.AutoScalingGr
 }
 
 func (a *API) ListLaunchTemplates(ctx context.Context) ([]driver.LaunchTemplate, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListLaunchTemplates(ctx)
 	}
@@ -566,6 +714,9 @@ func (a *API) ListLaunchTemplates(ctx context.Context) ([]driver.LaunchTemplate,
 }
 
 func (a *API) ModifyImageAttribute(ctx context.Context, input driver.ModifyImageAttributeInput) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ModifyImageAttribute(ctx, input)
 	}
@@ -576,6 +727,9 @@ func (a *API) ModifyImageAttribute(ctx context.Context, input driver.ModifyImage
 }
 
 func (a *API) ModifyInstance(ctx context.Context, instanceID string, input driver.ModifyInstanceInput) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ModifyInstance(ctx, instanceID, input)
 	}
@@ -586,6 +740,9 @@ func (a *API) ModifyInstance(ctx context.Context, instanceID string, input drive
 }
 
 func (a *API) ModifyInstanceMetadataOptions(ctx context.Context, instanceID string, update driver.MetadataOptions) (*driver.MetadataOptions, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ModifyInstanceMetadataOptions(ctx, instanceID, update)
 	}
@@ -598,6 +755,9 @@ func (a *API) ModifyInstanceMetadataOptions(ctx context.Context, instanceID stri
 }
 
 func (a *API) ModifyLaunchTemplate(ctx context.Context, input driver.ModifyLaunchTemplateInput) (*driver.LaunchTemplate, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ModifyLaunchTemplate(ctx, input)
 	}
@@ -610,6 +770,9 @@ func (a *API) ModifyLaunchTemplate(ctx context.Context, input driver.ModifyLaunc
 }
 
 func (a *API) ModifyReservedInstances(ctx context.Context, in driver.ModifyReservedInstancesInput) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ModifyReservedInstances(ctx, in)
 	}
@@ -620,6 +783,9 @@ func (a *API) ModifyReservedInstances(ctx context.Context, in driver.ModifyReser
 }
 
 func (a *API) ModifySnapshotAttribute(ctx context.Context, input driver.ModifySnapshotAttributeInput) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ModifySnapshotAttribute(ctx, input)
 	}
@@ -630,6 +796,9 @@ func (a *API) ModifySnapshotAttribute(ctx context.Context, input driver.ModifySn
 }
 
 func (a *API) ModifyVolume(ctx context.Context, in driver.ModifyVolumeInput) (*driver.VolumeModification, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ModifyVolume(ctx, in)
 	}
@@ -640,6 +809,9 @@ func (a *API) ModifyVolume(ctx context.Context, in driver.ModifyVolumeInput) (*d
 }
 
 func (a *API) PurchaseReservedInstancesOffering(ctx context.Context, in driver.PurchaseReservedInstancesOfferingInput) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PurchaseReservedInstancesOffering(ctx, in)
 	}
@@ -650,6 +822,9 @@ func (a *API) PurchaseReservedInstancesOffering(ctx context.Context, in driver.P
 }
 
 func (a *API) PutScalingPolicy(ctx context.Context, policy driver.ScalingPolicy) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutScalingPolicy(ctx, policy)
 	}
@@ -660,6 +835,9 @@ func (a *API) PutScalingPolicy(ctx context.Context, policy driver.ScalingPolicy)
 }
 
 func (a *API) RebootInstances(ctx context.Context, instanceIDs []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RebootInstances(ctx, instanceIDs)
 	}
@@ -670,6 +848,9 @@ func (a *API) RebootInstances(ctx context.Context, instanceIDs []string) error {
 }
 
 func (a *API) RegisterImage(ctx context.Context, in driver.RegisterImageInput) (*driver.ImageInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RegisterImage(ctx, in)
 	}
@@ -680,6 +861,9 @@ func (a *API) RegisterImage(ctx context.Context, in driver.RegisterImageInput) (
 }
 
 func (a *API) ReplaceIamInstanceProfileAssociation(ctx context.Context, associationID string, profileARN string, profileName string) (*driver.IamInstanceProfileAssociation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ReplaceIamInstanceProfileAssociation(ctx, associationID, profileARN, profileName)
 	}
@@ -694,6 +878,9 @@ func (a *API) ReplaceIamInstanceProfileAssociation(ctx context.Context, associat
 }
 
 func (a *API) RequestSpotInstances(ctx context.Context, cfg driver.SpotRequestConfig) ([]driver.SpotInstanceRequest, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RequestSpotInstances(ctx, cfg)
 	}
@@ -705,7 +892,20 @@ func (a *API) RequestSpotInstances(ctx context.Context, cfg driver.SpotRequestCo
 		})
 }
 
+func (a *API) ResolveInstance(ctx context.Context, ref string) (string, error) {
+	if a.chain == nil {
+		return a.Mock.ResolveInstance(ctx, ref)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "ResolveInstance", CanFail: true},
+		func() map[string]any { return map[string]any{"ref": ref} },
+		func(ctx context.Context) (string, error) { return a.Mock.ResolveInstance(ctx, ref) })
+}
+
 func (a *API) ResourceTags(ctx context.Context, id string) (map[string]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ResourceTags(ctx, id)
 	}
@@ -716,6 +916,9 @@ func (a *API) ResourceTags(ctx context.Context, id string) (map[string]string, e
 }
 
 func (a *API) RunInstances(ctx context.Context, cfg driver.InstanceConfig, count int) ([]driver.Instance, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RunInstances(ctx, cfg, count)
 	}
@@ -726,6 +929,9 @@ func (a *API) RunInstances(ctx context.Context, cfg driver.InstanceConfig, count
 }
 
 func (a *API) SetDesiredCapacity(ctx context.Context, name string, desired int) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SetDesiredCapacity(ctx, name, desired)
 	}
@@ -736,6 +942,9 @@ func (a *API) SetDesiredCapacity(ctx context.Context, name string, desired int) 
 }
 
 func (a *API) SetInstanceAttribute(ctx context.Context, instanceID string, name string, value string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SetInstanceAttribute(ctx, instanceID, name, value)
 	}
@@ -746,6 +955,9 @@ func (a *API) SetInstanceAttribute(ctx context.Context, instanceID string, name 
 }
 
 func (a *API) SetInstanceSecurityGroups(ctx context.Context, instanceID string, groupIDs []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SetInstanceSecurityGroups(ctx, instanceID, groupIDs)
 	}
@@ -756,6 +968,9 @@ func (a *API) SetInstanceSecurityGroups(ctx context.Context, instanceID string, 
 }
 
 func (a *API) StartInstances(ctx context.Context, instanceIDs []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StartInstances(ctx, instanceIDs)
 	}
@@ -766,6 +981,9 @@ func (a *API) StartInstances(ctx context.Context, instanceIDs []string) error {
 }
 
 func (a *API) StopInstances(ctx context.Context, instanceIDs []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StopInstances(ctx, instanceIDs)
 	}
@@ -776,6 +994,9 @@ func (a *API) StopInstances(ctx context.Context, instanceIDs []string) error {
 }
 
 func (a *API) TagResource(ctx context.Context, id string, tags map[string]string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TagResource(ctx, id, tags)
 	}
@@ -786,6 +1007,9 @@ func (a *API) TagResource(ctx context.Context, id string, tags map[string]string
 }
 
 func (a *API) TerminateInstances(ctx context.Context, instanceIDs []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TerminateInstances(ctx, instanceIDs)
 	}
@@ -796,6 +1020,9 @@ func (a *API) TerminateInstances(ctx context.Context, instanceIDs []string) erro
 }
 
 func (a *API) UntagResource(ctx context.Context, id string, keys []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UntagResource(ctx, id, keys)
 	}
@@ -806,6 +1033,9 @@ func (a *API) UntagResource(ctx context.Context, id string, keys []string) error
 }
 
 func (a *API) UpdateAutoScalingGroup(ctx context.Context, name string, desired int, minSize int, maxSize int) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateAutoScalingGroup(ctx, name, desired, minSize, maxSize)
 	}

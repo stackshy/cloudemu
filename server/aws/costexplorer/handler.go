@@ -9,7 +9,8 @@
 // the X-Amz-Target header, prefix "AWSInsightsIndexService."). It is a
 // read-only, wire-only handler: there is no Cost Explorer provider mock, and no
 // cost model of its own. The numbers come entirely from services/cost over the
-// resource-discovery inventory.
+// resource-discovery inventory, and the plans of the Savings Plans reports from
+// the Savings Plans driver.
 package costexplorer
 
 import (
@@ -23,15 +24,17 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/cost"
+	"github.com/stackshy/cloudemu/v2/services/savingsplans/driver"
 )
 
 const targetPrefix = "AWSInsightsIndexService."
 
 // Handler serves Cost Explorer JSON-RPC requests backed by a cost inventory.
 type Handler struct {
-	inv    cost.Inventory
-	sp     *spSource
-	routes map[string]http.HandlerFunc
+	inv       cost.Inventory
+	sp        driver.SavingsPlans // nil: no Savings Plans operations
+	accountID string
+	routes    map[string]http.HandlerFunc
 }
 
 // New returns a Cost Explorer handler backed by inv, the resource inventory the
@@ -48,10 +51,12 @@ func New(inv cost.Inventory, opts ...Option) *Handler {
 		"GetCostForecast":    h.getCostForecast,
 		"GetDimensionValues": h.getDimensionValues,
 		"GetTags":            h.getTags,
+	}
 
-		"GetSavingsPlansCoverage":           h.getSavingsPlansCoverage,
-		"GetSavingsPlansUtilization":        h.getSavingsPlansUtilization,
-		"GetSavingsPlansUtilizationDetails": h.getSavingsPlansUtilizationDetails,
+	if h.sp != nil {
+		h.routes["GetSavingsPlansCoverage"] = h.getSavingsPlansCoverage
+		h.routes["GetSavingsPlansUtilization"] = h.getSavingsPlansUtilization
+		h.routes["GetSavingsPlansUtilizationDetails"] = h.getSavingsPlansUtilizationDetails
 	}
 
 	return h

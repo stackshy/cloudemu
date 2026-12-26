@@ -31,9 +31,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/azure/resourcegroups"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
-	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
-	pddriver "github.com/stackshy/cloudemu/v2/services/privatedns/driver"
 )
 
 const (
@@ -121,20 +119,7 @@ const (
 
 // Handler serves Microsoft.Network ARM requests against a networking driver.
 type Handler struct {
-	net     netdriver.Networking
-	lbs     lbdriver.AzureLoadBalancers
-	vmPower VMPowerResolver
-	pdns    pddriver.PrivateDNS
-}
-
-// VMPowerResolver reports the power state of the VM with an ARM id, and
-// whether that VM exists.
-type VMPowerResolver func(ctx context.Context, vmID string) (string, bool)
-
-// SetVMPowerResolver wires the VM lookup effectiveRouteTable needs: Azure
-// returns effective routes only for a NIC attached to a running VM.
-func (h *Handler) SetVMPowerResolver(f VMPowerResolver) {
-	h.vmPower = f
+	net netdriver.Networking
 }
 
 // New returns a network handler.

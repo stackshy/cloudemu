@@ -134,6 +134,7 @@ import (
 	ehdriver "github.com/stackshy/cloudemu/v2/services/eventhub/driver"
 	fddriver "github.com/stackshy/cloudemu/v2/services/frontdoor/driver"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
+	kustodriver "github.com/stackshy/cloudemu/v2/services/kusto/driver"
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 	mcdriver "github.com/stackshy/cloudemu/v2/services/managedcassandra/driver"
@@ -218,7 +219,7 @@ type Drivers struct {
 	// state. Nil gives the providers handler a private store.
 	RPRegistration *rpregistration.Mock
 	// HandlerState persists the state of the handlers with no driver of their own
-	// (Kusto, diagnostic settings, Event Grid system topics and domains, alerts).
+	// (diagnostic settings, Event Grid system topics and domains, alerts).
 	// Nil leaves that state in memory only.
 	HandlerState *handlerstate.Mock
 	// ARMDeployments holds Microsoft.Resources/deployments records; nil gives the
@@ -317,6 +318,9 @@ type Drivers struct {
 	// Synapse serves Microsoft.Synapse/workspaces and their SQL pools, Spark
 	// pools and integration runtimes.
 	Synapse syndriver.Synapse
+	// Kusto serves Azure Data Explorer: the clusters and databases of
+	// Microsoft.Kusto and the query endpoint of each cluster.
+	Kusto kustodriver.Kusto
 	// LogAnalytics serves the Log Analytics
 	// (Microsoft.OperationalInsights/workspaces) ARM API against the logging
 	// driver. The workspace lifecycle maps onto the driver's log-group
@@ -435,7 +439,7 @@ func assemble(d Drivers) http.Handler {
 	tagsHandler, deploymentsHandler, iamHandler := wired.tags, wired.deployments, wired.iam
 	routed, scopeTags := wired.routed, wired.scopeTags
 
-	// Pre-dispatch chokepoint. Two hooks share the single slot, composed so both
+	// Pre-dispatch chokepoint. These hooks share the single slot, composed so all
 	// run before handler matching (and before the unmodeled-property overlay
 	// wraps the response):
 	//   - Opt-in claims-based bearer authentication (nil unless EnforceAuth), so
@@ -460,7 +464,11 @@ func assemble(d Drivers) http.Handler {
 		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented",
 			"cloudemu does not implement "+r.Method+" "+r.URL.Path+".")
 	})
-	srv.SetPreDispatch(composePreDispatch(authGate, newAPIVersionGate(d.Clock),
+
+	ops := newAsyncOps(srv, d.Clock)
+	persistHandlerState(d.HandlerState, "azure/asyncops", ops)
+
+	srv.SetPreDispatch(composePreDispatch(authGate, ops.poll, newAPIVersionGate(d.Clock),
 		newRegistrationGate(providersHandler), newResourceGroupGate(rgHandler),
 		newLockGate(locksHandler)))
 
@@ -475,9 +483,6 @@ func assemble(d Drivers) http.Handler {
 	rgHandler.SetPurgers(resourcegroups.SortPurgers(wired.purgers))
 	rgHandler.SetMovers(wired.movers)
 	rgHandler.SetLockChecker(locksHandler)
-
-	ops := newAsyncOps(srv, d.Clock)
-	persistHandlerState(d.HandlerState, "azure/asyncops", ops)
 
 	overlay := newPropertyOverlay(d.PropertyOverlay)
 
@@ -695,28 +700,10 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 
 	if d.Network != nil {
 		vnetHandler = vnet.New(d.Network)
-
-		if vmHandler != nil {
-			vnetHandler.SetVMPowerResolver(vmHandler.PowerState)
-		}
 	}
 
 	if d.LB != nil {
 		lbHandler = lbsrv.New(d.LB)
-
-		if vnetHandler != nil {
-			if az, ok := d.LB.(lbdriver.AzureLoadBalancers); ok {
-				vnetHandler.SetLBResolver(az)
-			}
-		}
-
-		// Project a backend address pool's read-only backendIPConfigurations from
-		// the NIC side of the association, so NIC↔LB pool membership reflects on
-		// both sides. Only wired when the networking driver exposes NICs.
-		if nics, ok := d.Network.(netdriver.AzureNetworkInterfaces); ok {
-			lbHandler.SetNICResolver(nics)
-		}
-
 	}
 
 	// Application Gateway is a resource-group-scoped Microsoft.Network resource,
@@ -750,10 +737,6 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 	// cascade. Registered further below.
 	if d.PrivateDNS != nil {
 		privateDNS = privatednssrv.New(d.PrivateDNS)
-
-		if vnetHandler != nil {
-			vnetHandler.SetPrivateDNS(d.PrivateDNS)
-		}
 
 		if vnetHandler != nil {
 			privateDNS.SetVNetResolver(vnetHandler.VNetExists)
@@ -1195,22 +1178,11 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 		hs = append(hs, joined.purging(eventhubsrv.New(d.EventHub)))
 	}
 
-	// Kusto (Azure Data Explorer) claims Microsoft.Kusto/clusters (and their
-	// databases): a distinct ARM provider name from every other Azure handler,
-	// so registration order is unconstrained. It is a self-contained control-plane
-	// handler with no backing driver (its state is cluster-scoped ARM containers),
-	// so it is always registered.
-	kustoHandler := kustosrv.New()
-	persistHandlerState(d.HandlerState, "azure/kusto", kustoHandler)
-	hs = append(hs, joined.purging(kustoHandler))
-
-	// Kusto query data plane serves the globally-unique /v1|v2/rest/{mgmt,query}
-	// paths clients POST to the cluster host. The paths collide with no other
-	// handler, so registration order is unconstrained; like the control plane it
-	// is driverless, holding the ingested tables in memory. This increment serves
-	// the control commands (.create/.show/.drop table); the KQL query evaluator
-	// arrives in a later increment.
-	hs = append(hs, kustosrv.NewDataPlane())
+	// Kusto claims Microsoft.Kusto and the query endpoint's /v1|v2/rest paths.
+	// No other handler serves them, so their registration order does not matter.
+	if d.Kusto != nil {
+		hs = append(hs, joined.purging(kustosrv.New(d.Kusto)), kustosrv.NewDataPlane(d.Kusto))
+	}
 
 	// Synapse claims Microsoft.Synapse, which no other handler serves, so its
 	// registration order does not matter.

@@ -660,9 +660,14 @@ func showsFailedTests(st ciStep) bool {
 const ratchetBaseRef = "origin/${{ github.base_ref || (github.event_name == 'workflow_dispatch' && " +
 	"github.ref_name != 'master' && 'development') || github.ref_name }}"
 
-// checkRatchetCI wants the Ratchets job to run TestGuardRatchetsOnlyShrink
-// on every event, with CLOUDEMU_RATCHET_BASE set to ratchetBaseRef and a
-// full-history checkout that has the base branch's ratchet files.
+// ratchetRun is the command that runs the guards of baseGuards.
+func ratchetRun() string {
+	return "go test -count=1 -run '^(" + strings.Join(baseGuards(), "|") + ")$' ./internal/archguard"
+}
+
+// checkRatchetCI wants the Ratchets job to run every guard of baseGuards on
+// every event, with CLOUDEMU_RATCHET_BASE set to ratchetBaseRef and a
+// full-history checkout that has the base branch's files.
 func checkRatchetCI(wf ciWorkflow) []string {
 	id := jobByName(wf, ratchetJobName)
 	if id == "" {
@@ -684,11 +689,9 @@ func checkRatchetCI(wf ciWorkflow) []string {
 	}
 
 	if !slices.ContainsFunc(j.Steps, func(st ciStep) bool {
-		return strings.Contains(st.Run, "go test -count=1") && strings.Contains(st.Run, "TestGuardRatchetsOnlyShrink") &&
-			strings.Contains(st.Run, "TestGuardRowFloorsOnlyRise") && st.Env[envRatchetBase] == ratchetBaseRef
+		return strings.TrimSpace(st.Run) == ratchetRun() && st.Env[envRatchetBase] == ratchetBaseRef
 	}) {
-		out = append(out, fmt.Sprintf("%q must run go test -count=1 -run TestGuardRatchetsOnlyShrink and TestGuardRowFloorsOnlyRise with %s set to %s",
-			ratchetJobName, envRatchetBase, ratchetBaseRef))
+		out = append(out, fmt.Sprintf("%q must run %s with %s set to %s", ratchetJobName, ratchetRun(), envRatchetBase, ratchetBaseRef))
 	}
 
 	return out
@@ -749,6 +752,14 @@ func checkLintPinned(wf ciWorkflow) []string {
 // lintRun matches a golangci-lint run command, quoted binary path or not.
 var lintRun = regexp.MustCompile(`golangci-lint"?\s+run\b`)
 
+// lintCommand is the one way CI runs golangci-lint: every package, every
+// finding of the lines the pull request changes, and a failing exit code.
+// lintBaseRef is the base branch it gets in BASE_REF.
+const (
+	lintCommand = `"$(go env GOPATH)/bin/golangci-lint" run --timeout=9m --new-from-rev="origin/${BASE_REF:-development}" ./...`
+	lintBaseRef = "${{ github.base_ref }}"
+)
+
 // realUserPackages are the packages a Real-user mode step runs whole.
 const realUserPackages = "./cmd/cloudemu ./internal/servetest"
 
@@ -800,8 +811,9 @@ func checkFailsThePR(wf ciWorkflow, imageID string) []string {
 	for id, j := range wf.Jobs {
 		for _, st := range j.Steps {
 			lint := lintRun.MatchString(st.Run)
-			if lint && (!strings.Contains(st.Run, "--new-from-rev") || strings.Contains(st.Run, "||")) {
-				out = append(out, fmt.Sprintf("%s: step %q must run golangci-lint --new-from-rev and fail on findings", id, st.Name))
+			if lint && (strings.TrimSpace(st.Run) != lintCommand || st.Env["BASE_REF"] != lintBaseRef) {
+				out = append(out, fmt.Sprintf("%s: step %q must run exactly %s with BASE_REF set to %s: other flags or packages would let "+
+					"findings pass", id, st.Name, lintCommand, lintBaseRef))
 			}
 
 			if truthy(st.ContinueOnError) || reportOnly.MatchString(st.Run) {
@@ -812,6 +824,12 @@ func checkFailsThePR(wf ciWorkflow, imageID string) []string {
 		if truthy(j.ContinueOnError) {
 			out = append(out, fmt.Sprintf("%s: job %q has continue-on-error", id, j.Name))
 		}
+	}
+
+	if !slices.ContainsFunc(wf.Jobs[jobByName(wf, "Lint")].Steps, func(st ciStep) bool {
+		return lintRun.MatchString(st.Run) && st.WorkingDirectory == ""
+	}) {
+		out = append(out, "the Lint job must lint the root module, from the root of the repository")
 	}
 
 	if !strings.Contains(runs(wf.Jobs[jobByName(wf, "Format")]), `test -z "$unformatted"`) {
@@ -1120,12 +1138,32 @@ func TestRealUserLegsCatches(t *testing.T) {
 		}, "report-only"},
 		"lint-report-only": {func(wf *ciWorkflow) {
 			editJob(wf, "Lint", func(j *ciJob) { editRunSteps(j, "--new-from-rev", func(st *ciStep) { st.Run += " || echo warn" }) })
-		}, "fail on findings"},
+		}, "must run exactly"},
+		"lint-exit-zero": {func(wf *ciWorkflow) {
+			editJob(wf, "Lint", func(j *ciJob) {
+				editRunSteps(j, "--new-from-rev", func(st *ciStep) { st.Run = strings.Replace(st.Run, " ./...", " --issues-exit-code=0 ./...", 1) })
+			})
+		}, "must run exactly"},
+		"lint-one-directory": {func(wf *ciWorkflow) {
+			editJob(wf, "Lint", func(j *ciJob) {
+				editRunSteps(j, "--new-from-rev", func(st *ciStep) { st.Run = strings.Replace(st.Run, " ./...", " ./server/...", 1) })
+			})
+		}, "must run exactly"},
+		"lint-own-base": {func(wf *ciWorkflow) {
+			editJob(wf, "Lint", func(j *ciJob) {
+				editRunSteps(j, "--new-from-rev", func(st *ciStep) { st.Env = map[string]string{"BASE_REF": "${{ github.head_ref }}"} })
+			})
+		}, "with BASE_REF set to"},
+		"lint-other-module": {func(wf *ciWorkflow) {
+			editJob(wf, "Lint", func(j *ciJob) {
+				editRunSteps(j, "--new-from-rev", func(st *ciStep) { st.WorkingDirectory = "examples" })
+			})
+		}, "must lint the root module"},
 		"contrib-lint-old-code": {func(wf *ciWorkflow) {
 			editJob(wf, terraformLegName, func(j *ciJob) {
 				editRunSteps(j, "--new-from-rev", func(st *ciStep) { st.Run = strings.Replace(st.Run, "--new-from-rev", "--fast", 1) })
 			})
-		}, "golangci-lint --new-from-rev"},
+		}, "must run exactly"},
 		"format-continue": {func(wf *ciWorkflow) {
 			editJob(wf, "Format", func(j *ciJob) { editRunSteps(j, "gofmt", func(st *ciStep) { st.ContinueOnError = true }) })
 		}, "report-only"},
@@ -1340,6 +1378,11 @@ func TestRealUserLegsCatches(t *testing.T) {
 		}, "use versions [v2.15.0 v2.16.0]"},
 		"ratchets-missing": {func(wf *ciWorkflow) { editJob(wf, ratchetJobName, func(j *ciJob) { j.Name = "Ratchet" }) },
 			"no job named \"Ratchets\""},
+		"ratchets-guard-dropped": {func(wf *ciWorkflow) {
+			editJob(wf, ratchetJobName, func(j *ciJob) {
+				editRunSteps(j, "go test", func(st *ciStep) { st.Run = strings.Replace(st.Run, "TestGuardGuardsOnlyGrow|", "", 1) })
+			})
+		}, "must run go test -count=1 -run"},
 		"ratchets-shallow": {func(wf *ciWorkflow) {
 			editJob(wf, ratchetJobName, func(j *ciJob) {
 				for i := range j.Steps {

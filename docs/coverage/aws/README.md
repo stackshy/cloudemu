@@ -19,7 +19,7 @@ Services cloudemu emulates for AWS, by native name. Back to the [cross-provider 
 | [Bedrock](./bedrock.md) | `bedrock` | 65 |
 | [BedrockAgent](./bedrockagent.md) | `bedrockagent` | 32 |
 | [BedrockAgentRuntime](./bedrockagentruntime.md) | `bedrockagentruntime` | 3 |
-| [CloudFormation](./cloudformation.md) | (provider-native) | 26 |
+| [CloudFormation](./cloudformation.md) | (provider-native) | 27 |
 | [CloudFront](./cloudfront.md) | `cloudfront` | 44 |
 | [CloudTrail](./cloudtrail.md) | `cloudtrail` | 60 |
 | [CloudWatch](./cloudwatch.md) | `monitoring` | 12 |
@@ -60,7 +60,7 @@ Services cloudemu emulates for AWS, by native name. Back to the [cross-provider 
 | [OpenSearch](./opensearch.md) | `opensearch` | 96 |
 | [RDS](./rds.md) | (provider-native) | 21 |
 | [Redshift](./redshift.md) | `relationaldb` | 21 |
-| [ResourceExplorer](./resourceexplorer.md) | (provider-native) | 17 |
+| [ResourceExplorer](./resourceexplorer.md) | `resourceexplorer2` | 15 |
 | [Resourcegroupstaggingapi](./resourcegroupstaggingapi.md) | (provider-native) | 5 |
 | [Route53](./route53.md) | `dns` | 16 |
 | [Route53Resolver](./route53resolver.md) | `route53resolver` | 72 |
@@ -73,7 +73,7 @@ Services cloudemu emulates for AWS, by native name. Back to the [cross-provider 
 | [SSM](./ssm.md) | `parameterstore` | 9 |
 | [STS](./sts.md) | (provider-native) | 8 |
 | [SageMaker](./sagemaker.md) | `sagemaker` | 207 |
-| [SavingsPlans](./savingsplans.md) | (provider-native) | 9 |
+| [SavingsPlans](./savingsplans.md) | `savingsplans` | 10 |
 | [Scheduler](./scheduler.md) | `eventbridgescheduler` | 12 |
 | [SecretsManager](./secretsmanager.md) | `secrets` | 7 |
 | [ServiceQuotas](./servicequotas.md) | (provider-native) | 6 |

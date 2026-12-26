@@ -192,17 +192,24 @@ func (s *ClusterState) do(req *Request) (*Result, error) {
 		return s.doSubjectAccessReview(req)
 	}
 
-	if req.deletes() {
-		if req.Options.DeleteInvalid != nil {
-			return nil, req.Options.DeleteInvalid
-		}
-
-		if err := validateDeleteOptions(&req.Options.Delete); err != nil {
-			return nil, err
-		}
+	if err := req.validateDelete(); err != nil {
+		return nil, err
 	}
 
 	return s.doResource(req)
+}
+
+// validateDelete checks the DeleteOptions of a request that carries them.
+func (r *Request) validateDelete() error {
+	if !r.deletes() {
+		return nil
+	}
+
+	if r.Options.DeleteInvalid != nil {
+		return r.Options.DeleteInvalid
+	}
+
+	return validateDeleteOptions(&r.Options.Delete)
 }
 
 // doResource serves a request on a resource or one of its subresources: a

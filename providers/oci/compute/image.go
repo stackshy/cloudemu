@@ -216,6 +216,8 @@ func (m *Mock) UpdateImage(_ context.Context, id string, upd Update) (*Image, er
 		return nil, cerrors.Newf(cerrors.FailedPrecondition, "platform image %q cannot be updated", id)
 	}
 
+	var out Image
+
 	m.images.Update(id, func(v *imageData) *imageData {
 		if upd.DisplayName != nil {
 			v.Name = *upd.DisplayName
@@ -225,11 +227,10 @@ func (m *Mock) UpdateImage(_ context.Context, id string, upd Update) (*Image, er
 			v.Tags = replaceTags(v.Tags, upd.Tags)
 		}
 
+		out = m.toImage(v)
+
 		return v
 	})
-
-	updated, _ := m.images.Get(id)
-	out := m.toImage(updated)
 
 	return &out, nil
 }

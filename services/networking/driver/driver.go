@@ -470,6 +470,9 @@ type AzureIPConfig struct {
 	// backendIPConfigurations by reverse-lookup against this field, so both
 	// sides of the association resolve consistently from one stored reference.
 	LBBackendPoolIDs []string
+	// LBInboundNatRuleIDs are the ARM resource ids of the inbound NAT rules that
+	// forward to this ipConfiguration (properties.loadBalancerInboundNatRules).
+	LBInboundNatRuleIDs []string `json:",omitempty"`
 	// ASGIDs are the ARM resource ids of the application security groups this
 	// ipConfiguration is a member of (properties.applicationSecurityGroups). Kept
 	// verbatim so a NIC GET round-trips the caller's references; empty when none

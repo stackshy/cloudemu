@@ -36,11 +36,6 @@ var nativeWireOperations = map[string][]string{ //nolint:gochecknoglobals // gen
 	"aws/resourcegroupstaggingapi": {
 		"GetResources", "GetTagKeys", "GetTagValues", "TagResources", "UntagResources",
 	},
-	"aws/resourceexplorer2": {
-		"AssociateDefaultView", "CreateIndex", "CreateView", "DeleteIndex", "DeleteView", "DisassociateDefaultView",
-		"GetDefaultView", "GetIndex", opListTagsForResource, opTagResource, opUntagResource, "UpdateView",
-		"GetView", "ListIndexes", "ListResources", "ListViews", "Search",
-	},
 	"aws/costexplorer": {
 		"GetCostAndUsage", "GetCostForecast", "GetDimensionValues", "GetSavingsPlansCoverage", "GetSavingsPlansUtilization",
 		"GetSavingsPlansUtilizationDetails", "GetTags",
@@ -52,12 +47,6 @@ var nativeWireOperations = map[string][]string{ //nolint:gochecknoglobals // gen
 	},
 	"aws/s3control": {
 		opListTagsForResource, opTagResource, opUntagResource,
-	},
-	"aws/savingsplans": {
-		"CreateSavingsPlan", "DeleteQueuedSavingsPlan", "DescribeSavingsPlanRates",
-		"DescribeSavingsPlans", "DescribeSavingsPlansOfferingRates",
-		"DescribeSavingsPlansOfferings", opListTagsForResource, opTagResource,
-		opUntagResource,
 	},
 
 	// Azure: ARM handlers, routed on HTTP method + resource path shape.
@@ -118,12 +107,6 @@ var nativeWireOperations = map[string][]string{ //nolint:gochecknoglobals // gen
 	"azure/queue": {
 		"Create", "Delete", "DeleteMessage", "DequeueMessages", "EnqueueMessage", "List",
 	},
-	"azure/kusto": {
-		"CreateOrUpdate", "Delete", "Get", "List", "ListByCluster",
-		"ListByResourceGroup", "Start", "Stop",
-		"CreateTable", "CreateMergeTable", "DropTable",
-		"ShowTables", "ShowTableSchema", "ShowDatabaseSchema",
-	},
 
 	// GCP: REST handlers, routed on method + resource path / custom verb.
 	"gcp/cloudasset": {
@@ -146,12 +129,6 @@ var nativeWireOperations = map[string][]string{ //nolint:gochecknoglobals // gen
 		"CreateProject", "DeleteProject", "GetAncestry", "GetIamPolicy", "GetOperation", "GetProject",
 		"ListProjects", "MoveProject", "SearchProjects", "SetIamPolicy", "TestIamPermissions",
 		"UndeleteProject", "UpdateProject",
-	},
-	"gcp/cloudbilling": {
-		"CreateBillingAccount", "CreateBudget", "DeleteBudget", "GetBillingAccount",
-		"GetBudget", "GetProjectBillingInfo", "ListBillingAccounts", "ListBudgets",
-		"ListProjectBillingInfo", "ListServices", "ListSkus", "PatchBillingAccount",
-		"PatchBudget", "UpdateProjectBillingInfo",
 	},
 
 	// OCI: REST work-request envelope.

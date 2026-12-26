@@ -953,6 +953,20 @@ services/certificatemanager/driver.CertificateManager.PatchCertificate(context.C
 services/certificatemanager/driver.CertificateManager.PatchCertificateMap(context.Context, *Config, []string) (*Resource, *Operation, error)
 services/certificatemanager/driver.CertificateManager.PatchCertificateMapEntry(context.Context, *Config, []string) (*Resource, *Operation, error)
 services/certificatemanager/driver.CertificateManager.PatchDNSAuthorization(context.Context, *Config, []string) (*Resource, *Operation, error)
+services/cloudbilling/driver.CloudBilling.CreateBillingAccount(context.Context, *BillingAccount) (*BillingAccount, error)
+services/cloudbilling/driver.CloudBilling.CreateBudget(context.Context, string, *Budget) (*Budget, error)
+services/cloudbilling/driver.CloudBilling.DeleteBudget(context.Context, string, string) error
+services/cloudbilling/driver.CloudBilling.GetBillingAccount(context.Context, string) (*BillingAccount, error)
+services/cloudbilling/driver.CloudBilling.GetBudget(context.Context, string, string) (*Budget, error)
+services/cloudbilling/driver.CloudBilling.GetProjectBillingInfo(context.Context, string) (*ProjectBillingInfo, error)
+services/cloudbilling/driver.CloudBilling.ListBillingAccounts(context.Context) ([]BillingAccount, error)
+services/cloudbilling/driver.CloudBilling.ListBudgets(context.Context, string) ([]Budget, error)
+services/cloudbilling/driver.CloudBilling.ListProjectBillingInfo(context.Context, string) ([]ProjectBillingInfo, error)
+services/cloudbilling/driver.CloudBilling.ListServices(context.Context) ([]Service, error)
+services/cloudbilling/driver.CloudBilling.ListSkus(context.Context, string) ([]SKU, error)
+services/cloudbilling/driver.CloudBilling.PatchBillingAccount(context.Context, string, string) (*BillingAccount, error)
+services/cloudbilling/driver.CloudBilling.PatchBudget(context.Context, string, string, *Budget) (*Budget, error)
+services/cloudbilling/driver.CloudBilling.UpdateProjectBillingInfo(context.Context, string, string) (*ProjectBillingInfo, error)
 services/clouddeploy/driver.CloudDeploy.CreatePipeline(context.Context, *Config) (*Resource, *Operation, error)
 services/clouddeploy/driver.CloudDeploy.CreateTarget(context.Context, *Config) (*Resource, *Operation, error)
 services/clouddeploy/driver.CloudDeploy.DeletePipeline(context.Context, string, string, string) (*Operation, error)
@@ -1290,6 +1304,7 @@ services/compute/driver.ImageCopier.CopyImage(context.Context, CopyImageInput) (
 services/compute/driver.ImageRegistrar.RegisterImage(context.Context, RegisterImageInput) (*ImageInfo, error)
 services/compute/driver.ImageTagUpdater.UpdateImageTags(context.Context, string, map[string]string) (*ImageInfo, error)
 services/compute/driver.InstanceMetadataModifier.ModifyInstanceMetadataOptions(context.Context, string, MetadataOptions) (*MetadataOptions, error)
+services/compute/driver.InstanceResolver.ResolveInstance(context.Context, string) (string, error)
 services/compute/driver.KeyPairGenerator.GenerateKeyPair(context.Context, string) (*KeyPairInfo, error)
 services/compute/driver.KeyPairImporter.ImportKeyPair(context.Context, ImportKeyPairInput) (*KeyPairInfo, error)
 services/compute/driver.LaunchTemplateModifier.ModifyLaunchTemplate(context.Context, ModifyLaunchTemplateInput) (*LaunchTemplate, error)
@@ -2163,6 +2178,9 @@ services/iam/driver.PermissionEvaluator.EvaluatePermission(context.Context, Eval
 services/iam/driver.PermissionEvaluator.EvaluateServiceWide(context.Context, string, string, map[string]string) Decision
 services/iam/driver.PolicyInspector.PrincipalHasPolicies(context.Context, string) bool
 services/iam/driver.RoleBoundaryEvaluator.EvaluateRoleBoundary(context.Context, EvalRequest) Decision
+services/iam/driver.Sessions.AuthenticateSession(context.Context, string, string) (*Session, error)
+services/iam/driver.Sessions.IssueSession(context.Context, time.Duration, SessionOwner) (*Session, error)
+services/iam/driver.Sessions.SessionOwner(context.Context, string) (SessionOwner, bool)
 services/iam/driver.TrustEvaluator.EvaluateTrust(context.Context, *TrustRequest) TrustResult
 services/kafka/driver.Kafka.BatchAssociateScramSecret(context.Context, string, []string) ([]json.RawMessage, error)
 services/kafka/driver.Kafka.BatchDisassociateScramSecret(context.Context, string, []string) ([]json.RawMessage, error)
@@ -2414,6 +2432,24 @@ services/kms/driver.Management.PutKeyPolicy(context.Context, string, string, str
 services/kms/driver.Management.RetireGrant(context.Context, string, string, string) error
 services/kms/driver.Management.RevokeGrant(context.Context, string, string) error
 services/kms/driver.Management.RotateKeyOnDemand(context.Context, string) error
+services/kusto/driver.Clusters.CreateOrUpdateCluster(context.Context, ClusterRef, ClusterInput) (*Cluster, bool, error)
+services/kusto/driver.Clusters.DeleteCluster(context.Context, ClusterRef) (bool, error)
+services/kusto/driver.Clusters.GetCluster(context.Context, ClusterRef) (*Cluster, error)
+services/kusto/driver.Clusters.ListClusters(context.Context, string, string) ([]Cluster, error)
+services/kusto/driver.Clusters.PurgeResourceGroup(context.Context, string, string) error
+services/kusto/driver.Clusters.StartCluster(context.Context, ClusterRef) error
+services/kusto/driver.Clusters.StopCluster(context.Context, ClusterRef) error
+services/kusto/driver.Clusters.UpdateCluster(context.Context, ClusterRef, ClusterInput) (*Cluster, error)
+services/kusto/driver.Databases.CreateOrUpdateDatabase(context.Context, ClusterRef, string, DatabaseInput) (*Database, bool, error)
+services/kusto/driver.Databases.DeleteDatabase(context.Context, ClusterRef, string) (bool, error)
+services/kusto/driver.Databases.GetDatabase(context.Context, ClusterRef, string) (*Database, error)
+services/kusto/driver.Databases.ListDatabases(context.Context, ClusterRef) ([]Database, error)
+services/kusto/driver.Databases.UpdateDatabase(context.Context, ClusterRef, string, DatabaseInput) (*Database, error)
+services/kusto/driver.Kusto embeds Clusters
+services/kusto/driver.Kusto embeds Databases
+services/kusto/driver.Kusto embeds Tables
+services/kusto/driver.Tables.RunControlCommand(context.Context, QueryDatabase, string) ([]Table, error)
+services/kusto/driver.Tables.RunQuery(context.Context, QueryDatabase, string) (*Table, error)
 services/loadbalancer/driver.AccountLimitsDescriber.DescribeAccountLimits(context.Context) ([]AccountLimit, error)
 services/loadbalancer/driver.AzureLoadBalancers.CreateOrUpdateAzureLoadBalancer(context.Context, string, string, AzureLoadBalancer) (*AzureLoadBalancer, error)
 services/loadbalancer/driver.AzureLoadBalancers.DeleteAzureLBBackendPool(context.Context, string, string, string) error
@@ -3326,6 +3362,11 @@ services/opensearch/driver.OpenSearch.UpdatePackageScope(context.Context, string
 services/opensearch/driver.OpenSearch.UpdateScheduledAction(context.Context, string, string, string, string, int64) (map[string]json.RawMessage, error)
 services/opensearch/driver.OpenSearch.UpdateVpcEndpoint(context.Context, string, VpcOptions) (*VpcEndpoint, error)
 services/opensearch/driver.OpenSearch.UpgradeDomain(context.Context, string, string, bool, map[string]string) (string, error)
+services/operations/driver.Operations.CancelOperation(context.Context, string) (*Operation, error)
+services/operations/driver.Operations.DeleteOperation(context.Context, string) error
+services/operations/driver.Operations.GetOperation(context.Context, string) (*Operation, error)
+services/operations/driver.Operations.ListOperations(context.Context, string, Filter) ([]Operation, error)
+services/operations/driver.Recorder.Record(Start) (Operation, error)
 services/parameterstore/driver.ParameterStore.DeleteParameter(context.Context, string) error
 services/parameterstore/driver.ParameterStore.DeleteParameters(context.Context, []string) ([]string, []string, error)
 services/parameterstore/driver.ParameterStore.DescribeParameters(context.Context) ([]ParameterMetadata, error)
@@ -3538,6 +3579,24 @@ services/relationaldb/driver.VNetRules.CreateVNetRule(context.Context, VNetRuleC
 services/relationaldb/driver.VNetRules.DeleteVNetRule(context.Context, string, string) error
 services/relationaldb/driver.VNetRules.GetVNetRule(context.Context, string, string) (*VNetRule, error)
 services/relationaldb/driver.VNetRules.ListVNetRules(context.Context, string) ([]VNetRule, error)
+services/resourceexplorer2/driver.Indexes.CreateIndex(context.Context, map[string]string) (*Index, error)
+services/resourceexplorer2/driver.Indexes.DeleteIndex(context.Context, string) (*Index, time.Time, error)
+services/resourceexplorer2/driver.Indexes.GetIndex(context.Context) (*Index, error)
+services/resourceexplorer2/driver.Indexes.ListIndexes(context.Context) ([]Index, error)
+services/resourceexplorer2/driver.ResourceExplorer embeds Indexes
+services/resourceexplorer2/driver.ResourceExplorer embeds Tags
+services/resourceexplorer2/driver.ResourceExplorer embeds Views
+services/resourceexplorer2/driver.Tags.ListTagsForResource(context.Context, string) (map[string]string, error)
+services/resourceexplorer2/driver.Tags.TagResource(context.Context, string, map[string]string) error
+services/resourceexplorer2/driver.Tags.UntagResource(context.Context, string, []string) error
+services/resourceexplorer2/driver.Views.AssociateDefaultView(context.Context, string) error
+services/resourceexplorer2/driver.Views.CreateView(context.Context, ViewInput) (*View, error)
+services/resourceexplorer2/driver.Views.DeleteView(context.Context, string) error
+services/resourceexplorer2/driver.Views.DisassociateDefaultView(context.Context) error
+services/resourceexplorer2/driver.Views.GetDefaultView(context.Context) (string, error)
+services/resourceexplorer2/driver.Views.GetView(context.Context, string) (*View, error)
+services/resourceexplorer2/driver.Views.ListViews(context.Context) ([]string, error)
+services/resourceexplorer2/driver.Views.UpdateView(context.Context, string, ViewUpdate) (*View, error)
 services/route53resolver/driver.DnssecConfigs.GetResolverDnssecConfig(context.Context, string) (*ResolverDnssecConfig, error)
 services/route53resolver/driver.DnssecConfigs.ListResolverDnssecConfigs(context.Context, ListOptions) ([]ResolverDnssecConfig, string, error)
 services/route53resolver/driver.DnssecConfigs.UpdateResolverDnssecConfig(context.Context, string, string) (*ResolverDnssecConfig, error)
@@ -3638,6 +3697,16 @@ services/sagemaker/driver.SageMaker embeds trialComponentAPI
 services/sagemaker/driver.SageMaker embeds workforceAPI
 services/sagemaker/driver.Service embeds Runtime
 services/sagemaker/driver.Service embeds SageMaker
+services/savingsplans/driver.SavingsPlans.CreateSavingsPlan(context.Context, *CreateInput) (string, error)
+services/savingsplans/driver.SavingsPlans.DeleteQueuedSavingsPlan(context.Context, string) error
+services/savingsplans/driver.SavingsPlans.DescribeSavingsPlanRates(context.Context, string) ([]Rate, error)
+services/savingsplans/driver.SavingsPlans.DescribeSavingsPlans(context.Context, *PlanFilter) ([]Plan, error)
+services/savingsplans/driver.SavingsPlans.DescribeSavingsPlansOfferingRates(context.Context, []string) ([]OfferingRate, error)
+services/savingsplans/driver.SavingsPlans.DescribeSavingsPlansOfferings(context.Context, *OfferingFilter) ([]Offering, error)
+services/savingsplans/driver.SavingsPlans.ListReportCommitments(context.Context, time.Time, time.Time) ([]cost.Commitment, error)
+services/savingsplans/driver.SavingsPlans.ListTagsForResource(context.Context, string) (map[string]string, error)
+services/savingsplans/driver.SavingsPlans.TagResource(context.Context, string, map[string]string) error
+services/savingsplans/driver.SavingsPlans.UntagResource(context.Context, string, []string) error
 services/scheduler/driver.Scheduler.CreateJob(context.Context, JobConfig) (*Job, error)
 services/scheduler/driver.Scheduler.DeleteJob(context.Context, string) error
 services/scheduler/driver.Scheduler.GetJob(context.Context, string) (*Job, error)
@@ -3748,6 +3817,7 @@ services/securesourcemanager/driver.SecureSourceManager.ListRepositories(context
 services/securesourcemanager/driver.SecureSourceManager.PatchBranchRule(context.Context, *Config, []string, bool) (*Resource, *Operation, error)
 services/securesourcemanager/driver.SecureSourceManager.PatchRepository(context.Context, *Config, []string) (*Resource, *Operation, error)
 services/serverless/driver.LayerContents.GetLayerVersionContent(context.Context, string, int) ([]byte, error)
+services/serverless/driver.LayerLocations.OpenLayerLocation(context.Context, LayerLocation) ([]byte, error)
 services/serverless/driver.Serverless.CreateAlias(context.Context, AliasConfig) (*Alias, error)
 services/serverless/driver.Serverless.CreateEventSourceMapping(context.Context, EventSourceMappingConfig) (*EventSourceMappingInfo, error)
 services/serverless/driver.Serverless.CreateFunction(context.Context, FunctionConfig) (*FunctionInfo, error)
@@ -4133,15 +4203,20 @@ services/synapse/driver.IntegrationRuntimes.GetIntegrationRuntime(context.Contex
 services/synapse/driver.IntegrationRuntimes.ListIntegrationRuntimes(context.Context, WorkspaceRef) ([]IntegrationRuntime, error)
 services/synapse/driver.IntegrationRuntimes.StartIntegrationRuntime(context.Context, WorkspaceRef, string) (*IntegrationRuntimeStatus, error)
 services/synapse/driver.IntegrationRuntimes.StopIntegrationRuntime(context.Context, WorkspaceRef, string) error
+services/synapse/driver.SQLControls.GetSQLControl(context.Context, WorkspaceRef) (*SQLControl, error)
+services/synapse/driver.SQLControls.SetSQLControl(context.Context, WorkspaceRef, SettingState) (*SQLControl, error)
 services/synapse/driver.SQLPools.CreateOrUpdateSQLPool(context.Context, WorkspaceRef, string, *SQLPoolInput) (*SQLPool, error)
 services/synapse/driver.SQLPools.DeleteSQLPool(context.Context, WorkspaceRef, string) (bool, error)
 services/synapse/driver.SQLPools.GetSQLPool(context.Context, WorkspaceRef, string) (*SQLPool, error)
 services/synapse/driver.SQLPools.ListSQLPools(context.Context, WorkspaceRef) ([]SQLPool, error)
 services/synapse/driver.SQLPools.PauseSQLPool(context.Context, WorkspaceRef, string) (*SQLPool, error)
 services/synapse/driver.SQLPools.ResumeSQLPool(context.Context, WorkspaceRef, string) (*SQLPool, error)
+services/synapse/driver.SQLPools.SetSQLPoolEncryption(context.Context, WorkspaceRef, string, SettingState) (*SQLPool, error)
+services/synapse/driver.SQLPools.SetSQLPoolGeoBackup(context.Context, WorkspaceRef, string, SettingState) (*SQLPool, error)
 services/synapse/driver.SQLPools.UpdateSQLPool(context.Context, WorkspaceRef, string, *SQLPoolInput) (*SQLPool, error)
 services/synapse/driver.Synapse embeds BigDataPools
 services/synapse/driver.Synapse embeds IntegrationRuntimes
+services/synapse/driver.Synapse embeds SQLControls
 services/synapse/driver.Synapse embeds SQLPools
 services/synapse/driver.Synapse embeds Workspaces
 services/synapse/driver.Workspaces.CreateOrUpdateWorkspace(context.Context, WorkspaceRef, *WorkspaceInput) (*Workspace, bool, error)

@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	dpdriver "github.com/stackshy/cloudemu/v2/services/dataplex/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateAsset(ctx context.Context, cfg *dpdriver.Config) (*dpdriver.Resource, *dpdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateAsset(ctx, cfg)
 	}
@@ -38,6 +42,9 @@ func (a *API) CreateAsset(ctx context.Context, cfg *dpdriver.Config) (*dpdriver.
 }
 
 func (a *API) CreateLake(ctx context.Context, cfg *dpdriver.Config) (*dpdriver.Resource, *dpdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateLake(ctx, cfg)
 	}
@@ -50,6 +57,9 @@ func (a *API) CreateLake(ctx context.Context, cfg *dpdriver.Config) (*dpdriver.R
 }
 
 func (a *API) CreateZone(ctx context.Context, cfg *dpdriver.Config) (*dpdriver.Resource, *dpdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateZone(ctx, cfg)
 	}
@@ -62,6 +72,9 @@ func (a *API) CreateZone(ctx context.Context, cfg *dpdriver.Config) (*dpdriver.R
 }
 
 func (a *API) DeleteAsset(ctx context.Context, project string, location string, lake string, zone string, asset string) (*dpdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteAsset(ctx, project, location, lake, zone, asset)
 	}
@@ -76,6 +89,9 @@ func (a *API) DeleteAsset(ctx context.Context, project string, location string, 
 }
 
 func (a *API) DeleteLake(ctx context.Context, project string, location string, lake string) (*dpdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteLake(ctx, project, location, lake)
 	}
@@ -88,6 +104,9 @@ func (a *API) DeleteLake(ctx context.Context, project string, location string, l
 }
 
 func (a *API) DeleteZone(ctx context.Context, project string, location string, lake string, zone string) (*dpdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteZone(ctx, project, location, lake, zone)
 	}
@@ -102,6 +121,9 @@ func (a *API) DeleteZone(ctx context.Context, project string, location string, l
 }
 
 func (a *API) GetAsset(ctx context.Context, project string, location string, lake string, zone string, asset string) (*dpdriver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetAsset(ctx, project, location, lake, zone, asset)
 	}
@@ -116,6 +138,9 @@ func (a *API) GetAsset(ctx context.Context, project string, location string, lak
 }
 
 func (a *API) GetLake(ctx context.Context, project string, location string, lake string) (*dpdriver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetLake(ctx, project, location, lake)
 	}
@@ -128,6 +153,9 @@ func (a *API) GetLake(ctx context.Context, project string, location string, lake
 }
 
 func (a *API) GetOperation(ctx context.Context, name string) (*dpdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetOperation(ctx, name)
 	}
@@ -138,6 +166,9 @@ func (a *API) GetOperation(ctx context.Context, name string) (*dpdriver.Operatio
 }
 
 func (a *API) GetZone(ctx context.Context, project string, location string, lake string, zone string) (*dpdriver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetZone(ctx, project, location, lake, zone)
 	}
@@ -152,6 +183,9 @@ func (a *API) GetZone(ctx context.Context, project string, location string, lake
 }
 
 func (a *API) ListAssets(ctx context.Context, project string, location string, lake string, zone string) ([]dpdriver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListAssets(ctx, project, location, lake, zone)
 	}
@@ -166,6 +200,9 @@ func (a *API) ListAssets(ctx context.Context, project string, location string, l
 }
 
 func (a *API) ListLakes(ctx context.Context, project string, location string) ([]dpdriver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListLakes(ctx, project, location)
 	}
@@ -178,6 +215,9 @@ func (a *API) ListLakes(ctx context.Context, project string, location string) ([
 }
 
 func (a *API) ListZones(ctx context.Context, project string, location string, lake string) ([]dpdriver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListZones(ctx, project, location, lake)
 	}
@@ -190,6 +230,9 @@ func (a *API) ListZones(ctx context.Context, project string, location string, la
 }
 
 func (a *API) PatchAsset(ctx context.Context, cfg *dpdriver.Config, mask []string) (*dpdriver.Resource, *dpdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PatchAsset(ctx, cfg, mask)
 	}
@@ -202,6 +245,9 @@ func (a *API) PatchAsset(ctx context.Context, cfg *dpdriver.Config, mask []strin
 }
 
 func (a *API) PatchLake(ctx context.Context, cfg *dpdriver.Config, mask []string) (*dpdriver.Resource, *dpdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PatchLake(ctx, cfg, mask)
 	}
@@ -214,6 +260,9 @@ func (a *API) PatchLake(ctx context.Context, cfg *dpdriver.Config, mask []string
 }
 
 func (a *API) PatchZone(ctx context.Context, cfg *dpdriver.Config, mask []string) (*dpdriver.Resource, *dpdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PatchZone(ctx, cfg, mask)
 	}

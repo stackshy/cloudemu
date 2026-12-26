@@ -122,11 +122,9 @@ func (h *Handler) trustCallers(ctx context.Context, p *authctx.Principal) (arns 
 		return []string{"arn:aws:iam::" + account + ":root"}, account
 	}
 
-	if h.sessions != nil {
-		if sess, ok := h.sessions.Lookup(p.AccessKeyID); ok && sess.Owner.Kind == KindRole && h.roles != nil {
-			if role, err := h.roles.GetRole(ctx, sess.Owner.PolicyEntity); err == nil && role != nil {
-				return []string{role.ARN, p.ARN}, account
-			}
+	if owner, ok := h.sessions.SessionOwner(ctx, p.AccessKeyID); ok && owner.Kind == iamdriver.SessionRole && h.roles != nil {
+		if role, err := h.roles.GetRole(ctx, owner.PolicyEntity); err == nil && role != nil {
+			return []string{role.ARN, p.ARN}, account
 		}
 	}
 

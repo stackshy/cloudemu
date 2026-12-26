@@ -133,6 +133,8 @@ func lifecycleRows() []lifecycleRow {
 		{Name: "azure-containers-events", Leg: legAzure, Backends: serve},
 		{Name: "azure-core", Leg: legAzure, Backends: serve},
 		{Name: "azure-eventhub", Leg: legAzure, Backends: serve},
+		{Name: "azure-synapse", Leg: legAzure, Backends: serve},
+		{Name: "azure-kusto", Leg: legAzure, Backends: serve},
 		{Name: "basic", Leg: legAWS, Backends: both},
 		{Name: "cloudwatch-alarms", Leg: legAWS, Backends: both},
 		{Name: "cloudwatch-logs", Leg: legAWS, Backends: both},
@@ -140,9 +142,11 @@ func lifecycleRows() []lifecycleRow {
 		{Name: "core-services", Leg: legAWS, Backends: both},
 		{Name: "databricks-core", Leg: legAzure, Backends: serve},
 		{Name: "ecr", Leg: legAWS, Backends: both},
+		{Name: "gcp-cloudbilling", Leg: legGCP, Backends: serve},
 		{Name: "gcp-core", Leg: legGCP, Backends: serve},
 		{Name: "gcp-filestore", Leg: legGCP, Backends: serve},
 		{Name: "gcp-services", Leg: legGCP, Backends: serve},
+		{Name: "gcp-pubsub", Leg: legGCP, Backends: serve},
 		{Name: "gcp-servicenetworking", Leg: legGCP, Backends: serve},
 		{Name: "k8s-core", Leg: legK8s, Backends: serve, Gaps: caChangesOnRestart()},
 		{Name: "networking", Leg: legAWS, Backends: both},
@@ -519,7 +523,10 @@ const ociKeyBits = 2048
 
 // ociClients are the oracle/oci SDK clients the oci leg's fixtures use.
 func ociClients() []string {
-	return []string{"oci_core.VirtualNetworkClient", "oci_identity.IdentityClient"}
+	return []string{
+		"oci_core.VirtualNetworkClient", "oci_identity.IdentityClient",
+		"oci_logging.LoggingManagementClient", "oci_object_storage.ObjectStorageClient", "oci_ons.NotificationControlPlaneClient",
+	}
 }
 
 // ociHostOverrides points every client the fixtures use at serve, in the
@@ -854,7 +861,9 @@ func importIgnore() map[string][]string {
 		"aws_redshift_cluster":             {"apply_immediately", "final_snapshot_identifier", "master_password", "skip_final_snapshot"},
 		"aws_secretsmanager_secret":        {"force_overwrite_replica_secret", "recovery_window_in_days"},
 		"azurerm_redhat_openshift_cluster": {"service_principal.0.client_secret"},
-		"google_container_cluster":         {"deletion_protection"},
+		"google_container_cluster":         {"deletion_protection", "resource_labels"}, // its labels argument has another name
+		"azurerm_synapse_workspace":        {"sql_administrator_login_password"},
+		"google_project":                   {"auto_create_network", "deletion_policy"},
 		"google_sql_database_instance":     {"deletion_protection"},
 		"google_storage_bucket":            {"force_destroy"},
 		"kubernetes_deployment_v1":         {"wait_for_rollout"},
@@ -1081,7 +1090,16 @@ func importMissingErrors() map[string]string {
 		// The databricks provider drops a missing object on a refresh only; an
 		// import reports the API's error, "job 1 not found".
 		"databricks_job": "not found",
+		// The importer reads the cluster's SKU first and reports the API's
+		// error. The resource group is destroyed too, and ARM checks it first.
+		"azurerm_kubernetes_cluster": "unexpected status 404 (404 Not Found) with error: ResourceGroupNotFound",
 	}
+}
+
+// outlivesDestroy lists the resource types a destroy only drops from the
+// state, because the cloud's API has no delete for them.
+func outlivesDestroy() []string {
+	return []string{"google_billing_subaccount"}
 }
 
 // importMissing imports every destroyed resource into an empty workdir; each
@@ -1099,6 +1117,10 @@ func (w *workdir) importMissing(ctx context.Context, t *testing.T) error {
 	var problems []string
 
 	for _, r := range w.resources {
+		if slices.Contains(outlivesDestroy(), r.Type) {
+			continue
+		}
+
 		want, ok := importMissingErrors()[r.Type]
 		if !ok {
 			want = errNonExistent

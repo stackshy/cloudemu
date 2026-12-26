@@ -250,8 +250,19 @@ cloudemu net can-connect i-app i-db --port 5432 --json # machine-readable, for C
 from an instance to a destination IP (route table → gateway / NAT / peering /
 local), or where it is dropped.
 
-This only works for AWS (VPC, security group and route concepts) and needs the
-`aws` provider and the `--admin` control plane (both on by default).
+The instance ids choose the cloud: pass the id that cloud's API returned. An id
+no running provider has is a 404 that names it, and the two ends of
+`can-connect` must be in the same cloud. Over HTTP
+(`/_cloudemu/net/can-connect`, `/_cloudemu/net/trace`) an optional `provider`
+parameter limits the search to one cloud. Both need the `--admin` control plane
+(on by default).
+
+| Cloud | Instance id |
+|---|---|
+| AWS | `i-...`, in the default region |
+| Azure | the VM's resource id, `/subscriptions/.../virtualMachines/<name>` |
+| GCP | the selfLink, `projects/<p>/zones/<z>/instances/<name>` or the numeric id |
+| OCI | the instance OCID |
 
 Note: unlike real AWS, a security group created in cloudemu has no implicit
 allow-all egress rule. `can-connect` needs an explicit egress rule on the source
@@ -560,6 +571,12 @@ depending on which port you POST it to:
 }
 ```
 
+### Making calls fail
+
+`/_cloudemu/inject` and `/_cloudemu/chaos` (or `cloudemu inject` and `cloudemu
+chaos`) make chosen API calls fail or slow down. `reset` clears them. See
+[Chaos](chaos.md#on-a-running-server).
+
 ### Under `--enforce-auth`
 
 With `--enforce-auth` every `/_cloudemu` endpoint except `health` needs the
@@ -567,8 +584,8 @@ admin token as `Authorization: Bearer <token>` and returns `401` without it, so
 nobody can dump state (IAM secret keys included) or replace it anonymously.
 Set the token with `--admin-token` or `CLOUDEMU_ADMIN_TOKEN`; otherwise serve
 generates one and prints it once on stderr. `cloudemu start` writes it to
-`~/.cloudemu/admin-token`, where `cloudemu snapshot`, `net` and `cost` pick it
-up (`CLOUDEMU_ADMIN_TOKEN` overrides the file).
+`~/.cloudemu/admin-token`, where `cloudemu snapshot`, `net`, `cost`, `inject` and `chaos`
+pick it up (`CLOUDEMU_ADMIN_TOKEN` overrides the file).
 
 ```sh
 curl -X POST http://127.0.0.1:4566/_cloudemu/reset -H "Authorization: Bearer $CLOUDEMU_ADMIN_TOKEN"

@@ -4730,7 +4730,7 @@
   },
   {
     "service": "cloudbilling",
-    "interface": "provider-native",
+    "interface": "CloudBilling",
     "operations": [
       {
         "name": "CreateBillingAccount"
@@ -4748,31 +4748,40 @@
         "name": "GetBudget"
       },
       {
-        "name": "GetProjectBillingInfo"
+        "name": "GetProjectBillingInfo",
+        "doc": "GetProjectBillingInfo reports a project with no link as a record with"
       },
       {
-        "name": "ListBillingAccounts"
+        "name": "ListBillingAccounts",
+        "doc": "ListBillingAccounts returns every account sorted by name."
       },
       {
-        "name": "ListBudgets"
+        "name": "ListBudgets",
+        "doc": "ListBudgets returns the budgets of an account sorted by name."
       },
       {
-        "name": "ListProjectBillingInfo"
+        "name": "ListProjectBillingInfo",
+        "doc": "ListProjectBillingInfo returns the links to an account sorted by project."
       },
       {
-        "name": "ListServices"
+        "name": "ListServices",
+        "doc": "ListServices returns the public service catalog."
       },
       {
-        "name": "ListSkus"
+        "name": "ListSkus",
+        "doc": "ListSkus returns the SKUs of one catalog service."
       },
       {
-        "name": "PatchBillingAccount"
+        "name": "PatchBillingAccount",
+        "doc": "PatchBillingAccount sets the display name; an empty one changes nothing."
       },
       {
-        "name": "PatchBudget"
+        "name": "PatchBudget",
+        "doc": "PatchBudget overlays the set fields of patch; its name and etag are"
       },
       {
-        "name": "UpdateProjectBillingInfo"
+        "name": "UpdateProjectBillingInfo",
+        "doc": "UpdateProjectBillingInfo links a project to the account named"
       }
     ],
     "providers": {
@@ -4894,6 +4903,9 @@
       },
       {
         "name": "SetStackPolicy"
+      },
+      {
+        "name": "TickPhase"
       },
       {
         "name": "UpdateStack"
@@ -6638,6 +6650,16 @@
         "operations": [
           {
             "name": "ModifyInstanceMetadataOptions"
+          }
+        ]
+      },
+      {
+        "name": "InstanceResolver",
+        "doc": "InstanceResolver is an optional capability: finding an instance by any id",
+        "operations": [
+          {
+            "name": "ResolveInstance",
+            "doc": "ResolveInstance returns the driver id of the instance ref names, for use"
           }
         ]
       },
@@ -11781,6 +11803,24 @@
         ]
       },
       {
+        "name": "Sessions",
+        "doc": "Sessions is an optional, AWS-only capability: the temporary security",
+        "operations": [
+          {
+            "name": "AuthenticateSession",
+            "doc": "AuthenticateSession returns the session of a temporary access key id that"
+          },
+          {
+            "name": "IssueSession",
+            "doc": "IssueSession returns new temporary credentials that act as owner and"
+          },
+          {
+            "name": "SessionOwner",
+            "doc": "SessionOwner returns who a temporary access key id acts as. It checks"
+          }
+        ]
+      },
+      {
         "name": "TrustEvaluator",
         "doc": "TrustEvaluator is an optional capability: an IAM implementation that",
         "operations": [
@@ -12989,49 +13029,147 @@
   },
   {
     "service": "kusto",
-    "interface": "provider-native",
+    "interface": "Kusto",
     "operations": [
       {
-        "name": "CreateMergeTable"
+        "name": "CreateOrUpdateCluster",
+        "doc": "CreateOrUpdateCluster creates a cluster, or replaces the settings of an"
       },
       {
-        "name": "CreateOrUpdate"
+        "name": "CreateOrUpdateDatabase",
+        "doc": "CreateOrUpdateDatabase creates or replaces a database."
       },
       {
-        "name": "CreateTable"
+        "name": "DeleteCluster",
+        "doc": "DeleteCluster deletes a cluster with its databases."
       },
       {
-        "name": "Delete"
+        "name": "DeleteDatabase",
+        "doc": "DeleteDatabase deletes a database."
       },
       {
-        "name": "DropTable"
+        "name": "GetCluster",
+        "doc": "GetCluster returns one cluster."
       },
       {
-        "name": "Get"
+        "name": "GetDatabase",
+        "doc": "GetDatabase returns one database."
       },
       {
-        "name": "List"
+        "name": "ListClusters",
+        "doc": "ListClusters returns the clusters of a subscription, or of one resource"
       },
       {
-        "name": "ListByCluster"
+        "name": "ListDatabases",
+        "doc": "ListDatabases returns the databases of a cluster, ordered by name."
       },
       {
-        "name": "ListByResourceGroup"
+        "name": "PurgeResourceGroup",
+        "doc": "PurgeResourceGroup deletes every cluster of a resource group."
       },
       {
-        "name": "ShowDatabaseSchema"
+        "name": "RunControlCommand",
+        "doc": "RunControlCommand runs a control command, such as .create table or"
       },
       {
-        "name": "ShowTableSchema"
+        "name": "RunQuery",
+        "doc": "RunQuery runs a query on a database. A query the emulator cannot run is"
       },
       {
-        "name": "ShowTables"
+        "name": "StartCluster",
+        "doc": "StartCluster sets a cluster to Running."
       },
       {
-        "name": "Start"
+        "name": "StopCluster",
+        "doc": "StopCluster sets a cluster to Stopped."
       },
       {
-        "name": "Stop"
+        "name": "UpdateCluster",
+        "doc": "UpdateCluster replaces the settings in given and keeps the others."
+      },
+      {
+        "name": "UpdateDatabase",
+        "doc": "UpdateDatabase replaces the settings in given and keeps the others."
+      }
+    ],
+    "optionalCapabilities": [
+      {
+        "name": "Clusters",
+        "doc": "Clusters manages Kusto clusters.",
+        "operations": [
+          {
+            "name": "CreateOrUpdateCluster",
+            "doc": "CreateOrUpdateCluster creates a cluster, or replaces the settings of an"
+          },
+          {
+            "name": "DeleteCluster",
+            "doc": "DeleteCluster deletes a cluster with its databases."
+          },
+          {
+            "name": "GetCluster",
+            "doc": "GetCluster returns one cluster."
+          },
+          {
+            "name": "ListClusters",
+            "doc": "ListClusters returns the clusters of a subscription, or of one resource"
+          },
+          {
+            "name": "PurgeResourceGroup",
+            "doc": "PurgeResourceGroup deletes every cluster of a resource group."
+          },
+          {
+            "name": "StartCluster",
+            "doc": "StartCluster sets a cluster to Running."
+          },
+          {
+            "name": "StopCluster",
+            "doc": "StopCluster sets a cluster to Stopped."
+          },
+          {
+            "name": "UpdateCluster",
+            "doc": "UpdateCluster replaces the settings in given and keeps the others."
+          }
+        ]
+      },
+      {
+        "name": "Databases",
+        "doc": "Databases manages the databases of a cluster.",
+        "operations": [
+          {
+            "name": "CreateOrUpdateDatabase",
+            "doc": "CreateOrUpdateDatabase creates or replaces a database."
+          },
+          {
+            "name": "DeleteDatabase",
+            "doc": "DeleteDatabase deletes a database."
+          },
+          {
+            "name": "GetDatabase",
+            "doc": "GetDatabase returns one database."
+          },
+          {
+            "name": "ListDatabases",
+            "doc": "ListDatabases returns the databases of a cluster, ordered by name."
+          },
+          {
+            "name": "UpdateDatabase",
+            "doc": "UpdateDatabase replaces the settings in given and keeps the others."
+          }
+        ]
+      },
+      {
+        "name": "Tables",
+        "doc": "Tables is the query data plane.",
+        "operations": [
+          {
+            "name": "RunControlCommand",
+            "doc": "RunControlCommand runs a control command, such as .create table or"
+          },
+          {
+            "name": "RunQuery",
+            "doc": "RunQuery runs a query on a database. A query the emulator cannot run is"
+          }
+        ]
       }
     ],
     "providers": {
@@ -17040,6 +17178,41 @@
     }
   },
   {
+    "service": "operations",
+    "interface": "Operations",
+    "operations": [
+      {
+        "name": "CancelOperation",
+        "doc": "CancelOperation marks the record canceled, or returns a NotFound error."
+      },
+      {
+        "name": "DeleteOperation",
+        "doc": "DeleteOperation removes the record, or returns a NotFound error."
+      },
+      {
+        "name": "GetOperation",
+        "doc": "GetOperation returns the record named name, or a NotFound error."
+      },
+      {
+        "name": "ListOperations",
+        "doc": "ListOperations returns the records of parent in creation order."
+      }
+    ],
+    "optionalCapabilities": [
+      {
+        "name": "Recorder",
+        "doc": "Recorder is the write side. The operation stage of the interceptor chain",
+        "operations": [
+          {
+            "name": "Record",
+            "doc": "Record stores the operation s describes and returns the record. A record"
+          }
+        ]
+      }
+    ],
+    "providers": {}
+  },
+  {
     "service": "parameterstore",
     "interface": "ParameterStore",
     "operations": [
@@ -18384,31 +18557,38 @@
   },
   {
     "service": "resourceexplorer2",
-    "interface": "provider-native",
+    "interface": "ResourceExplorer",
     "operations": [
       {
-        "name": "AssociateDefaultView"
+        "name": "AssociateDefaultView",
+        "doc": "AssociateDefaultView makes a view the default of the region."
       },
       {
-        "name": "CreateIndex"
+        "name": "CreateIndex",
+        "doc": "CreateIndex returns the index of the region, making it when it is"
       },
       {
-        "name": "CreateView"
+        "name": "CreateView",
+        "doc": "CreateView saves a view. A name is taken once per region"
       },
       {
-        "name": "DeleteIndex"
+        "name": "DeleteIndex",
+        "doc": "DeleteIndex deletes an index with every view of its region, and returns"
       },
       {
-        "name": "DeleteView"
+        "name": "DeleteView",
+        "doc": "DeleteView deletes a view. Deleting the default view leaves the region"
       },
       {
         "name": "DisassociateDefaultView"
       },
       {
-        "name": "GetDefaultView"
+        "name": "GetDefaultView",
+        "doc": "GetDefaultView returns the ARN of the default view, \"\" when the region"
       },
       {
-        "name": "GetIndex"
+        "name": "GetIndex",
+        "doc": "GetIndex returns the index of the region, NotFound when it was deleted."
       },
       {
         "name": "GetView"
@@ -18417,25 +18597,95 @@
         "name": "ListIndexes"
       },
       {
-        "name": "ListResources"
-      },
-      {
         "name": "ListTagsForResource"
       },
       {
-        "name": "ListViews"
+        "name": "ListViews",
+        "doc": "ListViews returns the ARNs of the views, sorted."
       },
       {
-        "name": "Search"
-      },
-      {
-        "name": "TagResource"
+        "name": "TagResource",
+        "doc": "TagResource adds tags, replacing the value of a key that exists."
       },
       {
         "name": "UntagResource"
       },
       {
         "name": "UpdateView"
+      }
+    ],
+    "optionalCapabilities": [
+      {
+        "name": "Indexes",
+        "doc": "Indexes manages the index of the region.",
+        "operations": [
+          {
+            "name": "CreateIndex",
+            "doc": "CreateIndex returns the index of the region, making it when it is"
+          },
+          {
+            "name": "DeleteIndex",
+            "doc": "DeleteIndex deletes an index with every view of its region, and returns"
+          },
+          {
+            "name": "GetIndex",
+            "doc": "GetIndex returns the index of the region, NotFound when it was deleted."
+          },
+          {
+            "name": "ListIndexes"
+          }
+        ]
+      },
+      {
+        "name": "Tags",
+        "doc": "Tags manages the tags of views and indexes, named by ARN. An ARN of neither",
+        "operations": [
+          {
+            "name": "ListTagsForResource"
+          },
+          {
+            "name": "TagResource",
+            "doc": "TagResource adds tags, replacing the value of a key that exists."
+          },
+          {
+            "name": "UntagResource"
+          }
+        ]
+      },
+      {
+        "name": "Views",
+        "doc": "Views manages the views of the region. An unknown view ARN is NotFound.",
+        "operations": [
+          {
+            "name": "AssociateDefaultView",
+            "doc": "AssociateDefaultView makes a view the default of the region."
+          },
+          {
+            "name": "CreateView",
+            "doc": "CreateView saves a view. A name is taken once per region"
+          },
+          {
+            "name": "DeleteView",
+            "doc": "DeleteView deletes a view. Deleting the default view leaves the region"
+          },
+          {
+            "name": "DisassociateDefaultView"
+          },
+          {
+            "name": "GetDefaultView",
+            "doc": "GetDefaultView returns the ARN of the default view, \"\" when the region"
+          },
+          {
+            "name": "GetView"
+          },
+          {
+            "name": "ListViews",
+            "doc": "ListViews returns the ARNs of the views, sorted."
+          },
+          {
+            "name": "UpdateView"
+          }
+        ]
       }
     ],
     "providers": {
@@ -20354,34 +20604,47 @@
   },
   {
     "service": "savingsplans",
-    "interface": "provider-native",
+    "interface": "SavingsPlans",
     "operations": [
       {
-        "name": "CreateSavingsPlan"
+        "name": "CreateSavingsPlan",
+        "doc": "CreateSavingsPlan buys a plan and returns its id. A purchase time in the"
       },
       {
-        "name": "DeleteQueuedSavingsPlan"
+        "name": "DeleteQueuedSavingsPlan",
+        "doc": "DeleteQueuedSavingsPlan cancels a plan that has not started yet."
       },
       {
-        "name": "DescribeSavingsPlanRates"
+        "name": "DescribeSavingsPlanRates",
+        "doc": "DescribeSavingsPlanRates returns the rates of one plan."
       },
       {
-        "name": "DescribeSavingsPlans"
+        "name": "DescribeSavingsPlans",
+        "doc": "DescribeSavingsPlans returns the matching plans, ordered by id, each with"
       },
       {
-        "name": "DescribeSavingsPlansOfferingRates"
+        "name": "DescribeSavingsPlansOfferingRates",
+        "doc": "DescribeSavingsPlansOfferingRates returns the rates of the named"
       },
       {
-        "name": "DescribeSavingsPlansOfferings"
+        "name": "DescribeSavingsPlansOfferings",
+        "doc": "DescribeSavingsPlansOfferings returns the matching offerings, ordered by"
       },
       {
-        "name": "ListTagsForResource"
+        "name": "ListReportCommitments",
+        "doc": "ListReportCommitments returns the plans in force at any time in"
       },
       {
-        "name": "TagResource"
+        "name": "ListTagsForResource",
+        "doc": "ListTagsForResource returns the tags of the plan with this ARN."
       },
       {
-        "name": "UntagResource"
+        "name": "TagResource",
+        "doc": "TagResource adds tags to a plan, replacing the values of keys it has."
+      },
+      {
+        "name": "UntagResource",
+        "doc": "UntagResource removes tag keys from a plan. A key it lacks is ignored."
       }
     ],
     "providers": {
@@ -20939,6 +21202,16 @@
           {
             "name": "GetLayerVersionContent",
             "doc": "GetLayerVersionContent returns a copy of the zip of a layer version."
+          }
+        ]
+      },
+      {
+        "name": "LayerLocations",
+        "doc": "LayerLocations opens the links in LayerVersion.Location. It is an optional",
+        "operations": [
+          {
+            "name": "OpenLayerLocation",
+            "doc": "OpenLayerLocation returns a copy of the zip loc links to. An altered or"
           }
         ]
       },
@@ -23039,7 +23312,7 @@
       },
       {
         "name": "CreateOrUpdateSQLPool",
-        "doc": "CreateOrUpdateSQLPool creates or replaces a SQL pool. A replace keeps its run state."
+        "doc": "CreateOrUpdateSQLPool creates or replaces a SQL pool."
       },
       {
         "name": "CreateOrUpdateWorkspace",
@@ -23068,6 +23341,10 @@
       {
         "name": "GetIntegrationRuntime",
         "doc": "GetIntegrationRuntime returns one integration runtime."
+      },
+      {
+        "name": "GetSQLControl",
+        "doc": "GetSQLControl returns the setting."
       },
       {
         "name": "GetSQLPool",
@@ -23104,6 +23381,18 @@
       {
         "name": "ResumeSQLPool",
         "doc": "ResumeSQLPool brings a paused SQL pool online."
+      },
+      {
+        "name": "SetSQLControl",
+        "doc": "SetSQLControl sets the desired state."
+      },
+      {
+        "name": "SetSQLPoolEncryption",
+        "doc": "SetSQLPoolEncryption turns transparent data encryption of a SQL pool on or off."
+      },
+      {
+        "name": "SetSQLPoolGeoBackup",
+        "doc": "SetSQLPoolGeoBackup turns geo backups of a SQL pool on or off."
       },
       {
         "name": "StartIntegrationRuntime",
@@ -23176,12 +23465,26 @@
         ]
       },
       {
+        "name": "SQLControls",
+        "doc": "SQLControls manages the managed identity SQL control setting: whether the",
+        "operations": [
+          {
+            "name": "GetSQLControl",
+            "doc": "GetSQLControl returns the setting."
+          },
+          {
+            "name": "SetSQLControl",
+            "doc": "SetSQLControl sets the desired state."
+          }
+        ]
+      },
+      {
         "name": "SQLPools",
         "doc": "SQLPools manages the dedicated SQL pools of a workspace.",
         "operations": [
           {
             "name": "CreateOrUpdateSQLPool",
-            "doc": "CreateOrUpdateSQLPool creates or replaces a SQL pool. A replace keeps its run state."
+            "doc": "CreateOrUpdateSQLPool creates or replaces a SQL pool."
           },
           {
             "name": "DeleteSQLPool",
@@ -23202,6 +23505,14 @@
           {
             "name": "ResumeSQLPool",
             "doc": "ResumeSQLPool brings a paused SQL pool online."
+          },
+          {
+            "name": "SetSQLPoolEncryption",
+            "doc": "SetSQLPoolEncryption turns transparent data encryption of a SQL pool on or off."
+          },
+          {
+            "name": "SetSQLPoolGeoBackup",
+            "doc": "SetSQLPoolGeoBackup turns geo backups of a SQL pool on or off."
           },
           {
             "name": "UpdateSQLPool",

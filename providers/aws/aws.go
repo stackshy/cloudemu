@@ -80,6 +80,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/aws/sns"
 	"github.com/stackshy/cloudemu/v2/providers/aws/sqs"
 	"github.com/stackshy/cloudemu/v2/providers/aws/ssm"
+	"github.com/stackshy/cloudemu/v2/providers/aws/sts"
 	"github.com/stackshy/cloudemu/v2/providers/aws/timestreamwrite"
 	"github.com/stackshy/cloudemu/v2/providers/aws/transfer"
 	"github.com/stackshy/cloudemu/v2/providers/aws/vpc"
@@ -249,9 +250,11 @@ type Provider struct {
 	CloudFront          *cloudfront.API           `snapshot:"cloudfront,global"`
 	// SavingsPlans holds the account's Savings Plans, shared by every region.
 	SavingsPlans *savingsplans.API `snapshot:"savingsplans,global"`
+	// STS holds the temporary credentials STS issued; they work in every region.
+	STS *sts.API `snapshot:"sts,global"`
 	// ResourceExplorer holds the region's Resource Explorer views, indexes and
 	// default view.
-	ResourceExplorer *resourceexplorer2.Mock `snapshot:"resourceexplorer"`
+	ResourceExplorer *resourceexplorer2.API `snapshot:"resourceexplorer"`
 	// OCM is the account-wide ROSA cluster manager the AWS endpoint serves.
 	OCM               *ocm.API `snapshot:"ocm,global"`
 	ResourceDiscovery *resourcediscovery.Engine
@@ -270,8 +273,8 @@ type Provider struct {
 // shared instance across every region rather than one per region. Real AWS
 // isolates regional services (EC2, DynamoDB, SQS, …) per region but serves these
 // from one global data plane: IAM users/roles, Route 53 hosted zones, CloudFront
-// distributions, Global Accelerator accelerators and the account's Savings
-// Plans are the same in every region, and the S3 bucket-name namespace
+// distributions, Global Accelerator accelerators, the account's Savings Plans
+// and STS sessions are the same in every region, and the S3 bucket-name namespace
 // (S3Names) is globally unique. OCM (ROSA clusters) is account-wide too.
 //
 // The multi-region region mux builds a fresh regional Provider per region but
@@ -288,6 +291,7 @@ type GlobalServices struct {
 	CloudFront        *cloudfront.API
 	GlobalAccelerator *globalaccelerator.API
 	SavingsPlans      *savingsplans.API
+	STS               *sts.API
 	OCM               *ocm.API
 	S3Names           *s3.NameReservation
 }
@@ -306,6 +310,7 @@ func newGlobalServices(o *config.Options) *GlobalServices {
 		CloudFront:        cloudfront.NewAPI(cloudfront.New(o), chain, "cloudfront"),
 		GlobalAccelerator: globalaccelerator.NewAPI(globalaccelerator.New(o), chain, "globalaccelerator"),
 		SavingsPlans:      savingsplans.NewAPI(savingsplans.New(o), chain, "savingsplans"),
+		STS:               sts.NewAPI(sts.New(o), chain, "sts"),
 		OCM:               ocm.NewAPI(ocm.New(o), intercept.New(o, ocmCloudName), "ocm"),
 		S3Names:           s3.NewNameReservation(),
 	}
@@ -320,6 +325,7 @@ func (p *Provider) Globals() *GlobalServices {
 		CloudFront:        p.CloudFront,
 		GlobalAccelerator: p.GlobalAccelerator,
 		SavingsPlans:      p.SavingsPlans,
+		STS:               p.STS,
 		OCM:               p.OCM,
 		S3Names:           p.S3.NameReservation(),
 	}
@@ -417,7 +423,8 @@ func newProviderMocks(o *config.Options, chain *intercept.Chain, g *GlobalServic
 		APIGatewayV2:        apigatewayv2.NewAPI(apigatewayv2.New(o), chain, "apigatewayv2"),
 		CloudFront:          g.CloudFront,
 		SavingsPlans:        g.SavingsPlans,
-		ResourceExplorer:    resourceexplorer2.New(o),
+		STS:                 g.STS,
+		ResourceExplorer:    resourceexplorer2.NewAPI(resourceexplorer2.New(o), chain, "resourceexplorer2"),
 		OCM:                 g.OCM,
 		AccountID:           o.AccountID,
 		Region:              o.Region,

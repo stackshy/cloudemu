@@ -4,6 +4,7 @@ aws/iam
 aws/ocm
 aws/route53
 aws/savingsplans
+aws/sts
 aws@<region>/acm
 aws@<region>/aoss
 aws@<region>/apigateway
@@ -107,6 +108,7 @@ azure/iam
 azure/insights
 azure/iothub
 azure/keyvault
+azure/kusto
 azure/lb
 azure/loadtesting
 azure/loganalytics
@@ -185,6 +187,7 @@ gcp/managedkafka
 gcp/memorystore
 gcp/metastore
 gcp/networkconnectivity
+gcp/operations
 gcp/privateca
 gcp/pubsub
 gcp/resourceiam
@@ -199,7 +202,7 @@ gcp/vertexai
 gcp/vpc
 gcp/vpcaccess
 gcp/workflows
-kubernetes
+kubernetes/dataplane
 oci/compute
 oci/identity
 oci/logging

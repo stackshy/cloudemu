@@ -150,7 +150,8 @@ guarantee on darwin.
 
 ### Kubernetes data-plane
 
-The shared Kubernetes data plane is persisted too. Everything a client created
+The shared Kubernetes data plane is persisted too, as the service `dataplane` of
+the provider `kubernetes`, next to the clouds under `providers`. Everything a client created
 through an EKS/AKS/GKE cluster's kubeconfig endpoint survives a stop/start and a
 crash: Namespaces, Pods, Deployments, Services and their Endpoints,
 ConfigMaps/Secrets, every registry-backed kind (ReplicaSets, Jobs, Ingresses, …),
@@ -278,7 +279,7 @@ _ = persist.RestoreAll(ctx, &loaded, map[string]persist.Services{"aws": targets}
 
 The key comes from the tag, not the field name, so renaming a field keeps older
 snapshots restoring. AWS tags its global services (IAM, Route 53, CloudFront,
-Global Accelerator and the ROSA cluster manager, OCM) `,global`; `cloudemu serve`
+Global Accelerator, Savings Plans, STS and the ROSA cluster manager, OCM) `,global`; `cloudemu serve`
 saves those once under `aws` and every region's other services under
 `aws@<region>`.
 

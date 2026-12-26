@@ -80,7 +80,8 @@ func (g *Gate) Server() *server.Server {
 // Unauthorized for a token the cluster does not accept, and for an anonymous
 // request 401 on EKS (anonymous access is limited to health endpoints there)
 // and 403 Forbidden elsewhere, where system:anonymous may read only the health
-// endpoints and /version.
+// endpoints and /version. For an unknown cluster an anonymous request gets
+// 401, and one with a token the data plane's 404.
 func (g *Gate) Authenticate(w http.ResponseWriter, r *http.Request) (*http.Request, bool) {
 	token, present := bearerToken(r)
 
@@ -95,12 +96,16 @@ func (g *Gate) Authenticate(w http.ResponseWriter, r *http.Request) (*http.Reque
 	}
 
 	cluster, known := g.api.Credentials(uid)
-	if !known || publicPath(r.Method, rest, cluster) {
+
+	switch {
+	case !known && !present:
+		// Refused as on any cluster: no path is open just because its cluster is gone.
+		writeStatus(w, http.StatusUnauthorized, metav1.StatusReasonUnauthorized, "Unauthorized")
+		return r, false
+	case !known, publicPath(r.Method, rest, cluster):
 		// An unknown cluster is answered 404 by the data plane.
 		return r, true
-	}
-
-	if !present {
+	case !present:
 		return r, g.anonymous(w, r, rest, cluster)
 	}
 

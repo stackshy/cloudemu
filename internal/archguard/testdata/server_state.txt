@@ -67,8 +67,6 @@ server/aws/globalaccelerator.Handler.routes	static	-	route table built once when
 server/aws/glue.Handler.routes	static	-	route table built once when the handler is assembled
 server/aws/healthlake.Handler.routes	static	-	route table built once when the handler is assembled
 server/aws/kendra.Handler.routes	static	-	route table built once when the handler is assembled
-server/aws/sts.SessionStore.mu	debt	A7	WS2-39
-server/aws/sts.SessionStore.sessions	debt	A7	WS2-39
 server/aws/timestreamwrite.Handler.routes	static	-	route table built once when the handler is assembled
 server/azure.asyncOps.mu	debt	C1	WS2-15
 server/azure.asyncOps.order	debt	C1	WS2-15
@@ -130,13 +128,6 @@ server/azure/eventgrid.Handler.mu	debt	A1	WS2-45
 server/azure/eventgrid.Handler.scopedSubs	debt	A1	WS2-45
 server/azure/eventgrid.Handler.systemTopics	debt	A1	WS2-45
 server/azure/eventgrid.Handler.topicKeyGens	debt	A1	WS2-45
-server/azure/kusto.Handler.clusters	debt	A2	WS2-19
-server/azure/kusto.Handler.mu	debt	A2	WS2-19
-server/azure/kusto.dataStore.mu	debt	A2	WS2-19
-server/azure/kusto.dataStore.stores	debt	A2	WS2-19
-server/azure/kusto.tableStore.mu	debt	A2	WS2-19
-server/azure/kusto.tableStore.tables	debt	A2	WS2-19
-server/azure/kusto/handler.go:New:memstore.New	debt	A2	WS2-19
 server/azure/managedcassandra.Handler.invokeResults	debt	C1	WS2-15
 server/azure/managedcassandra.Handler.opCounter	debt	C1	WS2-15
 server/azure/resourcegroups.Handler.moveMu	lock	G1	WS3-35c
@@ -168,14 +159,11 @@ server/gcp/lro.Registry.mu	debt	C1	WS2-09
 server/gcp/lro.Registry.ops	debt	C1	WS2-09
 server/gcp/oauth.Store.mu	debt	A7	WS2-40
 server/gcp/oauth.Store.tokens	debt	A7	WS2-40
-server/gcp/pubsub.Handler.ackCounter	debt	A1	WS2-49
 server/gcp/pubsub.Handler.closed	debt	I1	WS2-52
-server/gcp/pubsub.Handler.deadLetters	debt	I1	WS2-52
 server/gcp/pubsub.Handler.mu	debt	I1	WS2-52
 server/gcp/pubsub.Handler.retryAt	debt	I1	WS2-52
 server/gcp/pubsub.Handler.retryTimer	debt	I1	WS2-52
 server/gcp/pubsub.Handler.snapshots	debt	A1	WS2-50
-server/gcp/pubsub.Handler.subs	debt	A1	WS2-49
 server/gcp/pubsub.Handler.triggerCancel	debt	I1	WS2-52
 server/gcp/pubsub.Handler.triggerCtx	debt	I1	WS2-52
 server/gcp/pubsub.Handler.triggerGen	debt	I1	WS2-52
@@ -202,10 +190,10 @@ server/serverkit.flusher.wg	process	-	serve process: listeners, persistence sche
 server/serverkit.scheduler.cancel	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
 server/serverkit.scheduler.entries	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
 server/serverkit.scheduler.wg	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
+server/serverkit/serverkit.go:New:chaos.New	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
+server/serverkit/serverkit.go:New:inject.NewInjector	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
 server/serverkit/serverkit.go:New:snapshot.NewGate	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
 server/serverkit/serverkit.go:New:timetravel.New	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
-server/wire/awsidentity.Resolver.minted	debt	A7	WS2-39
-server/wire/awsidentity.Resolver.mu	debt	A7	WS2-39
 server/wire/gcprest.OperationRegistry.buckets	debt	C1	WS2-12
 server/wire/gcprest.OperationRegistry.mu	debt	C1	WS2-12
 server/wire/gcprest.OperationRegistry.ops	debt	C1	WS2-12

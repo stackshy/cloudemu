@@ -103,7 +103,7 @@ func (s *ClusterState) collectSecretsLocked(namespace string) []corev1.Secret {
 	return items
 }
 
-func (s *ClusterState) getSecret(req *Request, namespace, name string) (*Result, error) {
+func (s *ClusterState) getSecret(_ *Request, namespace, name string) (*Result, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 

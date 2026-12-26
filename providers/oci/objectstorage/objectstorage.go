@@ -13,7 +13,6 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
-	"maps"
 	"sort"
 	"strconv"
 	"sync"
@@ -141,11 +140,14 @@ type multipartUpload struct {
 	contentType string
 	metadata    map[string]string
 	storageTier string
-	parts       map[int][]byte
+	// parts holds each part's bytes by partKey. An upload is never edited, so
+	// clones share the store that takes its parts.
+	parts       *memstore.Store[[]byte] //clonegen:share
 	timeCreated string
 }
 
-// bucketData is a bucket and everything hanging off it.
+// bucketData is a bucket and everything hanging off it. Its own fields change
+// through changeBucketRecord; the stores under it are shared by every clone.
 type bucketData struct {
 	ID                  string
 	Name                string
@@ -164,23 +166,21 @@ type bucketData struct {
 	FreeformTags        map[string]string
 	DefinedTags         map[string]map[string]string
 
-	objects    *memstore.Store[*objectData]
-	multiparts *memstore.Store[*multipartUpload]
-	pars       *memstore.Store[*parData]
-	retention  *memstore.Store[*retentionRuleData]
+	objects    *memstore.Store[*objectData]        //clonegen:share
+	multiparts *memstore.Store[*multipartUpload]   //clonegen:share
+	pars       *memstore.Store[*parData]           //clonegen:share
+	retention  *memstore.Store[*retentionRuleData] //clonegen:share
 	lifecycle  *LifecyclePolicy
 	// versions maps an object name to its chain, oldest first. Only populated
 	// once versioning has been enabled on the bucket.
-	versions map[string][]*objectVersion
+	versions *memstore.Store[[]*objectVersion] //clonegen:share
 }
 
 // Mock is an in-memory mock implementation of OCI Object Storage.
 type Mock struct {
-	// mu guards the fields of stored values and spans the reads and writes a
-	// single operation makes across a bucket's stores. Each store locks its
-	// own map, but the pointers it hands back are mutated in place while list
-	// calls walk them, and a version chain is read before the current object
-	// is rewritten.
+	// mu spans the reads and writes a single operation makes across a bucket's
+	// stores: a version chain is read before the current object is replaced,
+	// and a rename moves the bucket and its PARs in one step.
 	mu sync.RWMutex
 
 	// bucketOps orders the operations that write a bucket or its objects, so
@@ -271,7 +271,7 @@ func (m *Mock) DeleteBucketIf(ctx context.Context, name, ifMatch string) error {
 		return err
 	}
 
-	if bkt.objects.Len() > 0 || len(bkt.versions) > 0 {
+	if bkt.objects.Len() > 0 || bkt.versions.Len() > 0 {
 		return serviceErrorf(CodeBucketNotEmpty, cerrors.FailedPrecondition, "bucket %q is not empty", name)
 	}
 
@@ -326,6 +326,17 @@ func (m *Mock) bucketLocked(name string) (*bucketData, error) {
 	}
 
 	return bkt, nil
+}
+
+// changeBucketRecord edits a stored bucket's own fields. A failed fn changes
+// nothing. Callers hold mu for writing.
+func (m *Mock) changeBucketRecord(name string, fn func(*bucketData) error) error {
+	found, err := m.buckets.Mutate(name, func(p **bucketData) error { return fn(*p) })
+	if !found {
+		return bucketNotFound(m.namespace, name)
+	}
+
+	return err
 }
 
 // objectLocked fetches an object's current version or the ObjectNotFound
@@ -398,14 +409,6 @@ func (m *Mock) emitMetric(name string, value float64, unit, bucket string) {
 		Dimensions: map[string]string{"bucketName": bucket, "resourceId": bucket},
 		Timestamp:  m.opts.Clock.Now(),
 	}})
-}
-
-func cloneMeta(in map[string]string) map[string]string {
-	if in == nil {
-		return nil
-	}
-
-	return maps.Clone(in)
 }
 
 func cloneBytes(in []byte) []byte {

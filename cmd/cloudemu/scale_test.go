@@ -23,13 +23,12 @@ import (
 )
 
 const (
-	cloudWatchKey  = "cloudwatch"
 	scaleBucket    = "scale-bucket"
 	scaleObjectKey = "k"
 
-	// j01Budget is the most the CloudWatch segment may take after j01's GETs,
-	// whatever their number.
-	j01Budget = 64 << 10
+	// scaleGetBudget is the most the monitoring segment of a cloud may take
+	// after the GETs of J01 and J04, whatever their number.
+	scaleGetBudget = 64 << 10
 
 	// j03History is how many requests the bucket of J03 has behind it, and
 	// j03MaxRatio how much an alarm on a request metric may slow a GET.
@@ -56,6 +55,7 @@ func TestServeScale(t *testing.T) {
 			Name: "J05", Leg: servetest.LegAWS, Run: scaleIdleQueues,
 			Opts: []servetest.Option{servetest.WithFlags("--tick-interval", j05Tick)},
 		},
+		{Name: "J04-blob", Leg: servetest.LegAzure, Run: scaleBlobMetricState},
 	})
 }
 
@@ -74,16 +74,70 @@ func scaleRequestMetricState(t *testing.T, inst *servetest.Instance) error {
 		return err
 	}
 
-	seg, err := cloudWatchSegment(ctx, inst)
+	return monitoringWithinBudget(t, inst, cloudWatchSegment, gets)
+}
+
+// monitoringWithinBudget checks the size of a monitoring segment after gets
+// reads of one object.
+func monitoringWithinBudget(
+	t *testing.T, inst *servetest.Instance, segment func(context.Context, *servetest.Instance) (string, error), gets int,
+) error {
+	seg, err := segment(t.Context(), inst)
 	if err != nil {
 		return err
 	}
 
-	t.Logf("CloudWatch segment after %d GETs: %d bytes", gets, len(seg))
+	t.Logf("monitoring segment after %d GETs: %d bytes", gets, len(seg))
 
-	if len(seg) > j01Budget {
-		return fmt.Errorf("%w: over budget: CloudWatch segment is %d bytes after %d GETs, want at most %d",
-			errUnexpected, len(seg), gets, j01Budget)
+	if len(seg) > scaleGetBudget {
+		return fmt.Errorf("%w: over budget: the monitoring segment is %d bytes after %d GETs, want at most %d",
+			errUnexpected, len(seg), gets, scaleGetBudget)
+	}
+
+	return nil
+}
+
+// scaleBlobMetricState is the Blob part of J04: every blob GET sends storage
+// metrics, and the Azure Monitor segment of a snapshot keeps a bounded size.
+func scaleBlobMetricState(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+
+	c, err := azBlobClient(inst)
+	if err != nil {
+		return err
+	}
+
+	if _, err := c.CreateContainer(ctx, scaleBucket, nil); err != nil {
+		return fmt.Errorf("CreateContainer: %w", err)
+	}
+
+	if _, err := c.UploadBuffer(ctx, scaleBucket, scaleObjectKey, []byte("body"), nil); err != nil {
+		return fmt.Errorf("UploadBuffer: %w", err)
+	}
+
+	gets := servetest.Size(2_000, 20_000)
+
+	for range gets {
+		out, err := c.DownloadStream(ctx, scaleBucket, scaleObjectKey, nil)
+		if err != nil {
+			return fmt.Errorf("DownloadStream: %w", err)
+		}
+
+		if err := drain(out.Body); err != nil {
+			return err
+		}
+	}
+
+	return monitoringWithinBudget(t, inst, azureMonitorSegment, gets)
+}
+
+// drain reads body to its end and closes it.
+func drain(body io.ReadCloser) error {
+	_, err := io.Copy(io.Discard, body)
+	body.Close()
+
+	if err != nil {
+		return fmt.Errorf("read the body: %w", err)
 	}
 
 	return nil
@@ -281,11 +335,8 @@ func timedGets(ctx context.Context, c *s3.Client, n int) (time.Duration, error) 
 			return 0, fmt.Errorf("GetObject: %w", err)
 		}
 
-		_, err = io.Copy(io.Discard, out.Body)
-		out.Body.Close()
-
-		if err != nil {
-			return 0, fmt.Errorf("GetObject body: %w", err)
+		if err := drain(out.Body); err != nil {
+			return 0, err
 		}
 
 		took = append(took, time.Since(start))
@@ -296,9 +347,17 @@ func timedGets(ctx context.Context, c *s3.Client, n int) (time.Duration, error) 
 	return took[n/2], nil
 }
 
-// cloudWatchSegment is the CloudWatch section of an export, without
-// indentation.
 func cloudWatchSegment(ctx context.Context, inst *servetest.Instance) (string, error) {
+	return exportSegment(ctx, inst, "aws", "cloudwatch")
+}
+
+func azureMonitorSegment(ctx context.Context, inst *servetest.Instance) (string, error) {
+	return exportSegment(ctx, inst, "azure", "monitor")
+}
+
+// exportSegment is the section of one service of a cloud in an export, without
+// indentation.
+func exportSegment(ctx context.Context, inst *servetest.Instance, cloud, service string) (string, error) {
 	b, err := inst.Admin().Export(ctx)
 	if err != nil {
 		return "", err
@@ -315,8 +374,8 @@ func cloudWatchSegment(ctx context.Context, inst *servetest.Instance) (string, e
 	}
 
 	for name, p := range doc.Providers {
-		seg, ok := p.Services[cloudWatchKey]
-		if !ok || !strings.HasPrefix(name, "aws") {
+		seg, ok := p.Services[service]
+		if !ok || !strings.HasPrefix(name, cloud) {
 			continue
 		}
 
@@ -330,7 +389,7 @@ func cloudWatchSegment(ctx context.Context, inst *servetest.Instance) (string, e
 		return string(out), err
 	}
 
-	return "", fmt.Errorf("%w: the export has no %s section", errUnexpected, cloudWatchKey)
+	return "", fmt.Errorf("%w: the export has no %s %s section", errUnexpected, cloud, service)
 }
 
 func awsCloudWatch(inst *servetest.Instance) *cloudwatch.Client {

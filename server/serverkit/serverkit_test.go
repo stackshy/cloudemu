@@ -70,6 +70,57 @@ func TestEnginesKeptOnResetAndRestore(t *testing.T) {
 	}
 }
 
+// TestResetClearsFaults: a reset ends injected errors and chaos scenarios with
+// the state they were set for. A restore and a rewind replace provider state
+// only, and work while a fault fails every call; the saved state holds none.
+func TestResetClearsFaults(t *testing.T) {
+	_, h := timeTravelApp(t)
+
+	do := func(method, path, body string) string {
+		t.Helper()
+
+		rec := ttDo(t, h, method, "/_cloudemu/"+path, body)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s %s = %d %s", method, path, rec.Code, rec.Body)
+		}
+
+		return strings.TrimSpace(rec.Body.String())
+	}
+
+	faults := func() string { return do(http.MethodGet, "inject", "") + do(http.MethodGet, "chaos", "") }
+	none := faults()
+
+	do(http.MethodPost, "seed", `{"buckets":[{"name":"kept"}]}`)
+	do(http.MethodPost, "inject", `{"cloud":"aws","code":"Internal","message":"fault-marker"}`)
+	do(http.MethodPost, "chaos", `{"scenario":"outage","cloud":"aws","duration":"1h"}`)
+
+	set := faults()
+
+	do(http.MethodPost, "snapshot/v1", "")
+	saved := do(http.MethodGet, "snapshot", "")
+
+	if strings.Contains(saved, "fault-marker") {
+		t.Error("the snapshot holds the injected rule")
+	}
+
+	do(http.MethodPost, "snapshot/v1/rewind", "")
+	do(http.MethodPost, "snapshot", saved)
+
+	if got := faults(); got != set {
+		t.Errorf("after rewind and restore: faults %s, want %s", got, set)
+	}
+
+	if !strings.Contains(do(http.MethodGet, "snapshot", ""), "kept") {
+		t.Error("the bucket did not survive the restore under the outage")
+	}
+
+	do(http.MethodPost, "reset", "")
+
+	if got := faults(); got != none {
+		t.Errorf("after reset: faults %s, want %s", got, none)
+	}
+}
+
 // TestRestoreIsDestructive locks the documented semantic: restore wipes to empty
 // before loading (no staging swap), so state present before the restore and
 // absent from the posted snapshot is gone afterwards.
@@ -84,10 +135,10 @@ func TestRestoreIsDestructive(t *testing.T) {
 	})
 
 	// Seed a bucket into the running provider.
-	if err := app.targets["aws"].Storage.CreateBucket(ctx, "pre-existing"); err != nil {
+	if err := app.backend("aws").Seed.Storage.CreateBucket(ctx, "pre-existing"); err != nil {
 		t.Fatalf("seed bucket: %v", err)
 	}
-	if b, _ := app.targets["aws"].Storage.ListBuckets(ctx); len(b) != 1 {
+	if b, _ := app.backend("aws").Seed.Storage.ListBuckets(ctx); len(b) != 1 {
 		t.Fatalf("precondition: want 1 bucket, got %d", len(b))
 	}
 
@@ -101,7 +152,7 @@ func TestRestoreIsDestructive(t *testing.T) {
 
 	// After the destructive restore the store is empty, and targets point at the
 	// freshly-rebuilt provider.
-	buckets, err := app.targets["aws"].Storage.ListBuckets(ctx)
+	buckets, err := app.backend("aws").Seed.Storage.ListBuckets(ctx)
 	if err != nil {
 		t.Fatalf("list after restore: %v", err)
 	}
@@ -132,7 +183,7 @@ func TestSnapshotOnShutdownBeforeClose(t *testing.T) {
 		Out:       io.Discard,
 	})
 
-	if err := app.targets["aws"].Storage.CreateBucket(ctx, "keep-me"); err != nil {
+	if err := app.backend("aws").Seed.Storage.CreateBucket(ctx, "keep-me"); err != nil {
 		t.Fatalf("seed bucket: %v", err)
 	}
 

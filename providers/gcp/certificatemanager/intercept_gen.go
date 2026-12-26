@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	cmdriver "github.com/stackshy/cloudemu/v2/services/certificatemanager/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateCertificate(ctx context.Context, cfg *cmdriver.Config) (*cmdriver.Resource, *cmdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateCertificate(ctx, cfg)
 	}
@@ -38,6 +42,9 @@ func (a *API) CreateCertificate(ctx context.Context, cfg *cmdriver.Config) (*cmd
 }
 
 func (a *API) CreateCertificateMap(ctx context.Context, cfg *cmdriver.Config) (*cmdriver.Resource, *cmdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateCertificateMap(ctx, cfg)
 	}
@@ -50,6 +57,9 @@ func (a *API) CreateCertificateMap(ctx context.Context, cfg *cmdriver.Config) (*
 }
 
 func (a *API) CreateCertificateMapEntry(ctx context.Context, cfg *cmdriver.Config) (*cmdriver.Resource, *cmdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateCertificateMapEntry(ctx, cfg)
 	}
@@ -62,6 +72,9 @@ func (a *API) CreateCertificateMapEntry(ctx context.Context, cfg *cmdriver.Confi
 }
 
 func (a *API) CreateDNSAuthorization(ctx context.Context, cfg *cmdriver.Config) (*cmdriver.Resource, *cmdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateDNSAuthorization(ctx, cfg)
 	}
@@ -74,6 +87,9 @@ func (a *API) CreateDNSAuthorization(ctx context.Context, cfg *cmdriver.Config) 
 }
 
 func (a *API) DeleteCertificate(ctx context.Context, project string, location string, id string) (*cmdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteCertificate(ctx, project, location, id)
 	}
@@ -86,6 +102,9 @@ func (a *API) DeleteCertificate(ctx context.Context, project string, location st
 }
 
 func (a *API) DeleteCertificateMap(ctx context.Context, project string, location string, id string) (*cmdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteCertificateMap(ctx, project, location, id)
 	}
@@ -98,6 +117,9 @@ func (a *API) DeleteCertificateMap(ctx context.Context, project string, location
 }
 
 func (a *API) DeleteCertificateMapEntry(ctx context.Context, project string, location string, mapID string, id string) (*cmdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteCertificateMapEntry(ctx, project, location, mapID, id)
 	}
@@ -112,6 +134,9 @@ func (a *API) DeleteCertificateMapEntry(ctx context.Context, project string, loc
 }
 
 func (a *API) DeleteDNSAuthorization(ctx context.Context, project string, location string, id string) (*cmdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteDNSAuthorization(ctx, project, location, id)
 	}
@@ -124,6 +149,9 @@ func (a *API) DeleteDNSAuthorization(ctx context.Context, project string, locati
 }
 
 func (a *API) GetCertificate(ctx context.Context, project string, location string, id string) (*cmdriver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetCertificate(ctx, project, location, id)
 	}
@@ -136,6 +164,9 @@ func (a *API) GetCertificate(ctx context.Context, project string, location strin
 }
 
 func (a *API) GetCertificateMap(ctx context.Context, project string, location string, id string) (*cmdriver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetCertificateMap(ctx, project, location, id)
 	}
@@ -148,6 +179,9 @@ func (a *API) GetCertificateMap(ctx context.Context, project string, location st
 }
 
 func (a *API) GetCertificateMapEntry(ctx context.Context, project string, location string, mapID string, id string) (*cmdriver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetCertificateMapEntry(ctx, project, location, mapID, id)
 	}
@@ -162,6 +196,9 @@ func (a *API) GetCertificateMapEntry(ctx context.Context, project string, locati
 }
 
 func (a *API) GetDNSAuthorization(ctx context.Context, project string, location string, id string) (*cmdriver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetDNSAuthorization(ctx, project, location, id)
 	}
@@ -174,6 +211,9 @@ func (a *API) GetDNSAuthorization(ctx context.Context, project string, location 
 }
 
 func (a *API) GetOperation(ctx context.Context, name string) (*cmdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetOperation(ctx, name)
 	}
@@ -184,6 +224,9 @@ func (a *API) GetOperation(ctx context.Context, name string) (*cmdriver.Operatio
 }
 
 func (a *API) ListCertificateMapEntries(ctx context.Context, project string, location string, mapID string) ([]cmdriver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListCertificateMapEntries(ctx, project, location, mapID)
 	}
@@ -196,6 +239,9 @@ func (a *API) ListCertificateMapEntries(ctx context.Context, project string, loc
 }
 
 func (a *API) ListCertificateMaps(ctx context.Context, project string, location string) ([]cmdriver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListCertificateMaps(ctx, project, location)
 	}
@@ -208,6 +254,9 @@ func (a *API) ListCertificateMaps(ctx context.Context, project string, location 
 }
 
 func (a *API) ListCertificates(ctx context.Context, project string, location string) ([]cmdriver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListCertificates(ctx, project, location)
 	}
@@ -220,6 +269,9 @@ func (a *API) ListCertificates(ctx context.Context, project string, location str
 }
 
 func (a *API) ListDNSAuthorizations(ctx context.Context, project string, location string) ([]cmdriver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListDNSAuthorizations(ctx, project, location)
 	}
@@ -232,6 +284,9 @@ func (a *API) ListDNSAuthorizations(ctx context.Context, project string, locatio
 }
 
 func (a *API) PatchCertificate(ctx context.Context, cfg *cmdriver.Config, mask []string) (*cmdriver.Resource, *cmdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PatchCertificate(ctx, cfg, mask)
 	}
@@ -244,6 +299,9 @@ func (a *API) PatchCertificate(ctx context.Context, cfg *cmdriver.Config, mask [
 }
 
 func (a *API) PatchCertificateMap(ctx context.Context, cfg *cmdriver.Config, mask []string) (*cmdriver.Resource, *cmdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PatchCertificateMap(ctx, cfg, mask)
 	}
@@ -256,6 +314,9 @@ func (a *API) PatchCertificateMap(ctx context.Context, cfg *cmdriver.Config, mas
 }
 
 func (a *API) PatchCertificateMapEntry(ctx context.Context, cfg *cmdriver.Config, mask []string) (*cmdriver.Resource, *cmdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PatchCertificateMapEntry(ctx, cfg, mask)
 	}
@@ -268,6 +329,9 @@ func (a *API) PatchCertificateMapEntry(ctx context.Context, cfg *cmdriver.Config
 }
 
 func (a *API) PatchDNSAuthorization(ctx context.Context, cfg *cmdriver.Config, mask []string) (*cmdriver.Resource, *cmdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PatchDNSAuthorization(ctx, cfg, mask)
 	}

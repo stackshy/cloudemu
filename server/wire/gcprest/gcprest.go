@@ -548,7 +548,7 @@ func NewDoneOperation(host, project, scope, scopeName, resourceType, name, opTyp
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	opName := newOpName()
 	op := Operation{
-		Kind:          "compute#operation",
+		Kind:          computeOperationKind,
 		ID:            strconv.FormatInt(time.Now().UnixNano(), 10),
 		Name:          opName,
 		OperationType: opType,

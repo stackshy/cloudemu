@@ -1,5 +1,4 @@
 server/aws/aws.go:import providers/aws/eks/driver	debt	H1	WS4-02c
-server/aws/aws.go:import providers/aws/resourceexplorer2	debt	H1	WS2-22
 server/aws/aws.go:import providers/kubernetes	debt	H1	WS4-02c
 server/aws/dynamodb/streams.go:import providers/aws/dynamodb	debt	H1	WS4-02c
 server/aws/eks/access_entries.go:import providers/aws/eks/driver	debt	H1	WS4-02c
@@ -17,11 +16,7 @@ server/aws/emr/handler.go:import providers/aws/emr	debt	H1	DEF-driver-aws-emr
 server/aws/redshift/event_subscription.go:import providers/aws/redshift	debt	H1	WS4-02c
 server/aws/redshift/handler.go:import providers/aws/redshift	debt	H1	WS4-02c
 server/aws/redshift/parameter_group.go:import providers/aws/redshift	debt	H1	WS4-02c
-server/aws/resourceexplorer2/handler.go:import providers/aws/resourceexplorer2	debt	H1	WS2-22
 server/aws/s3/notification.go:import providers/aws/s3	debt	H1	WS4-02c
-server/aws/savingsplans/handler.go:import providers/aws/savingsplans	debt	H1	WS2-20
-server/aws/savingsplans/rates.go:import providers/aws/savingsplans	debt	H1	WS2-20
-server/aws/savingsplans/types.go:import providers/aws/savingsplans	debt	H1	WS2-20
 server/aws/sqs/authz.go:import providers/aws/sqs	debt	H1	WS4-02c
 server/aws/sqs/query.go:import providers/aws/sqs	debt	H1	WS4-02c
 server/aws/ssm/documents.go:Handler.documents	debt	H1	WS4-02c
@@ -150,13 +145,7 @@ server/azure/webpubsub/types.go:import providers/azure/webpubsub	debt	H1	WS4-02c
 server/gcp/artifactregistry/handler.go:import providers/gcp/resourceiam	debt	H1	DEF-driver-gcp-mgmt
 server/gcp/bigquery/handler.go:import providers/gcp/resourceiam	debt	H1	DEF-driver-gcp-mgmt
 server/gcp/cloudasset/handler.go:import providers/gcp/cloudasset	debt	H1	WS2-27
-server/gcp/cloudbilling/accounts.go:import providers/gcp/cloudbilling	debt	H1	WS2-25
-server/gcp/cloudbilling/budgets.go:import providers/gcp/cloudbilling	debt	H1	WS2-25
-server/gcp/cloudbilling/catalog.go:import providers/gcp/cloudbilling	debt	H1	WS2-25
-server/gcp/cloudbilling/handler.go:import providers/gcp/cloudbilling	debt	H1	WS2-25
 server/gcp/cloudbilling/handler.go:import providers/gcp/resourceiam	debt	H1	DEF-driver-gcp-mgmt
-server/gcp/cloudbilling/projectinfo.go:import providers/gcp/cloudbilling	debt	H1	WS2-25
-server/gcp/cloudbilling/types.go:import providers/gcp/cloudbilling	debt	H1	WS2-25
 server/gcp/clouddns/handler.go:import providers/gcp/resourceiam	debt	H1	DEF-driver-gcp-mgmt
 server/gcp/clouddns/operations.go:import providers/gcp/clouddns	debt	H1	WS4-02c
 server/gcp/cloudfunctions/gen2.go:import providers/gcp/cloudfunctions	debt	H1	WS4-02c
@@ -187,7 +176,6 @@ server/gcp/filestore/handler.go:import providers/gcp/filestore	debt	H1	WS2-24
 server/gcp/filestore/operations.go:import providers/gcp/filestore	debt	H1	WS2-24
 server/gcp/firestore/admin_state.go:import providers/gcp/firestore	debt	H1	WS4-02c
 server/gcp/gcp.go:import providers/gcp/cloudasset	debt	H1	WS2-27
-server/gcp/gcp.go:import providers/gcp/cloudbilling	debt	H1	WS2-25
 server/gcp/gcp.go:import providers/gcp/filestore	debt	H1	WS2-24
 server/gcp/gcp.go:import providers/gcp/kms	debt	H1	DEF-driver-gcp-mgmt
 server/gcp/gcp.go:import providers/gcp/monitoring	debt	H1	WS4-02c

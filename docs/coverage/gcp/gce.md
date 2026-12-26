@@ -57,6 +57,14 @@ ConsoleReader is an optional capability a Compute implementation may provide
 | --- | --- |
 | `GetConsoleOutput` |  |
 
+### InstanceResolver
+
+InstanceResolver is an optional capability: finding an instance by any id
+
+| Operation | Description |
+| --- | --- |
+| `ResolveInstance` | ResolveInstance returns the driver id of the instance ref names, for use |
+
 ## Not in scope
 
 _Not documented yet. See the [emulator boundary](../../../README.md) for cloudemu-wide non-goals._

@@ -47,7 +47,7 @@ func (m *Mock) RequestSpotInstances(
 		id := m.newOCID(typeInstance) + "-preemption"
 		req := &driver.SpotInstanceRequest{
 			ID:             id,
-			InstanceConfig: launch,
+			InstanceConfig: launch.Clone(),
 			MaxPrice:       cfg.MaxPrice,
 			Status:         spotActive,
 			InstanceID:     instances[i].ID,
@@ -58,7 +58,7 @@ func (m *Mock) RequestSpotInstances(
 		m.spot.Set(id, req)
 		m.record(id)
 
-		out = append(out, *req)
+		out = append(out, *req.Clone())
 	}
 
 	return out, nil
@@ -127,5 +127,5 @@ func (m *Mock) DescribeSpotRequests(_ context.Context, requestIDs []string) ([]d
 	defer m.mu.RUnlock()
 
 	return describeResources(m.spot, requestIDs,
-		func(r *driver.SpotInstanceRequest) driver.SpotInstanceRequest { return *r }), nil
+		func(r *driver.SpotInstanceRequest) driver.SpotInstanceRequest { return *r.Clone() }), nil
 }

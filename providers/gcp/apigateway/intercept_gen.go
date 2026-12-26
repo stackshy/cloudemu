@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	agdriver "github.com/stackshy/cloudemu/v2/services/apigatewaygcp/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateAPI(ctx context.Context, cfg *agdriver.Config) (*agdriver.Resource, *agdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateAPI(ctx, cfg)
 	}
@@ -38,6 +42,9 @@ func (a *API) CreateAPI(ctx context.Context, cfg *agdriver.Config) (*agdriver.Re
 }
 
 func (a *API) CreateAPIConfig(ctx context.Context, cfg *agdriver.Config) (*agdriver.Resource, *agdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateAPIConfig(ctx, cfg)
 	}
@@ -50,6 +57,9 @@ func (a *API) CreateAPIConfig(ctx context.Context, cfg *agdriver.Config) (*agdri
 }
 
 func (a *API) CreateGateway(ctx context.Context, cfg *agdriver.Config) (*agdriver.Resource, *agdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateGateway(ctx, cfg)
 	}
@@ -62,6 +72,9 @@ func (a *API) CreateGateway(ctx context.Context, cfg *agdriver.Config) (*agdrive
 }
 
 func (a *API) DeleteAPI(ctx context.Context, project string, location string, id string) (*agdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteAPI(ctx, project, location, id)
 	}
@@ -74,6 +87,9 @@ func (a *API) DeleteAPI(ctx context.Context, project string, location string, id
 }
 
 func (a *API) DeleteAPIConfig(ctx context.Context, project string, location string, api string, id string) (*agdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteAPIConfig(ctx, project, location, api, id)
 	}
@@ -88,6 +104,9 @@ func (a *API) DeleteAPIConfig(ctx context.Context, project string, location stri
 }
 
 func (a *API) DeleteGateway(ctx context.Context, project string, location string, id string) (*agdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteGateway(ctx, project, location, id)
 	}
@@ -100,6 +119,9 @@ func (a *API) DeleteGateway(ctx context.Context, project string, location string
 }
 
 func (a *API) GetAPI(ctx context.Context, project string, location string, id string) (*agdriver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetAPI(ctx, project, location, id)
 	}
@@ -112,6 +134,9 @@ func (a *API) GetAPI(ctx context.Context, project string, location string, id st
 }
 
 func (a *API) GetAPIConfig(ctx context.Context, project string, location string, api string, id string) (*agdriver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetAPIConfig(ctx, project, location, api, id)
 	}
@@ -126,6 +151,9 @@ func (a *API) GetAPIConfig(ctx context.Context, project string, location string,
 }
 
 func (a *API) GetGateway(ctx context.Context, project string, location string, id string) (*agdriver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetGateway(ctx, project, location, id)
 	}
@@ -138,6 +166,9 @@ func (a *API) GetGateway(ctx context.Context, project string, location string, i
 }
 
 func (a *API) GetOperation(ctx context.Context, name string) (*agdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetOperation(ctx, name)
 	}
@@ -148,6 +179,9 @@ func (a *API) GetOperation(ctx context.Context, name string) (*agdriver.Operatio
 }
 
 func (a *API) ListAPIConfigs(ctx context.Context, project string, location string, api string) ([]agdriver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListAPIConfigs(ctx, project, location, api)
 	}
@@ -160,6 +194,9 @@ func (a *API) ListAPIConfigs(ctx context.Context, project string, location strin
 }
 
 func (a *API) ListAPIs(ctx context.Context, project string, location string) ([]agdriver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListAPIs(ctx, project, location)
 	}
@@ -170,6 +207,9 @@ func (a *API) ListAPIs(ctx context.Context, project string, location string) ([]
 }
 
 func (a *API) ListGateways(ctx context.Context, project string, location string) ([]agdriver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListGateways(ctx, project, location)
 	}
@@ -182,6 +222,9 @@ func (a *API) ListGateways(ctx context.Context, project string, location string)
 }
 
 func (a *API) PatchAPI(ctx context.Context, cfg *agdriver.Config, mask []string) (*agdriver.Resource, *agdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PatchAPI(ctx, cfg, mask)
 	}
@@ -194,6 +237,9 @@ func (a *API) PatchAPI(ctx context.Context, cfg *agdriver.Config, mask []string)
 }
 
 func (a *API) PatchAPIConfig(ctx context.Context, cfg *agdriver.Config, mask []string) (*agdriver.Resource, *agdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PatchAPIConfig(ctx, cfg, mask)
 	}
@@ -206,6 +252,9 @@ func (a *API) PatchAPIConfig(ctx context.Context, cfg *agdriver.Config, mask []s
 }
 
 func (a *API) PatchGateway(ctx context.Context, cfg *agdriver.Config, mask []string) (*agdriver.Resource, *agdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PatchGateway(ctx, cfg, mask)
 	}

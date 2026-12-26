@@ -142,8 +142,8 @@ func (m *Mock) newSecretLocked(spec *SecretSpec) *secretData {
 		FreeformTags:   copyTags(spec.FreeformTags),
 	}
 
-	m.secrets.Set(id, s)
 	m.addVersionLocked(s, spec.Content, spec.ContentName, StageCurrent)
+	m.secrets.Set(id, s)
 
 	return s
 }
@@ -202,22 +202,44 @@ func (m *Mock) UpdateOCISecret(id string, upd *SecretUpdate) (*SecretInfo, error
 		return nil, cerrors.Newf(cerrors.FailedPrecondition, "secret %s is %s", id, s.LifecycleState)
 	}
 
-	if err := m.applySecretVersionUpdateLocked(s, upd); err != nil {
+	return m.changeSecretLocked(id, func(s *secretData) error {
+		if err := m.applySecretVersionUpdateLocked(s, upd); err != nil {
+			return err
+		}
+
+		if upd.Description != nil {
+			s.Description = *upd.Description
+		}
+
+		if upd.FreeformTags != nil {
+			s.FreeformTags = copyTags(upd.FreeformTags)
+		}
+
+		s.TimeUpdated = m.now()
+
+		return nil
+	})
+}
+
+// changeSecretLocked edits the secret stored under id, gives it a new etag and
+// returns it. A failed fn changes nothing. Callers hold mu and have found the
+// secret.
+func (m *Mock) changeSecretLocked(id string, fn func(*secretData) error) (*SecretInfo, error) {
+	var info SecretInfo
+
+	_, err := m.secrets.Mutate(id, func(p **secretData) error {
+		if err := fn(*p); err != nil {
+			return err
+		}
+
+		(*p).Etag = newEtag()
+		info = toSecretInfo(*p)
+
+		return nil
+	})
+	if err != nil {
 		return nil, err
 	}
-
-	if upd.Description != nil {
-		s.Description = *upd.Description
-	}
-
-	if upd.FreeformTags != nil {
-		s.FreeformTags = copyTags(upd.FreeformTags)
-	}
-
-	s.TimeUpdated = m.now()
-	s.Etag = newEtag()
-
-	info := toSecretInfo(s)
 
 	return &info, nil
 }
@@ -259,8 +281,7 @@ func (m *Mock) ScheduleOCISecretDeletion(id, at, ifMatch string) (*SecretInfo, e
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	s, err := m.secretMatchLocked(id, ifMatch)
-	if err != nil {
+	if _, err := m.secretMatchLocked(id, ifMatch); err != nil {
 		return nil, err
 	}
 
@@ -269,26 +290,21 @@ func (m *Mock) ScheduleOCISecretDeletion(id, at, ifMatch string) (*SecretInfo, e
 		return nil, err
 	}
 
-	if err := scheduleSecret(s, when); err != nil {
-		return nil, err
-	}
-
-	info := toSecretInfo(s)
-
-	return &info, nil
+	return m.scheduleSecretLocked(id, when)
 }
 
-// scheduleSecret moves a secret into PENDING_DELETION.
-func scheduleSecret(s *secretData, when string) error {
-	if s.LifecycleState == StatePendingDeletion {
-		return cerrors.Newf(cerrors.FailedPrecondition, "secret %s is already scheduled for deletion", s.ID)
-	}
+// scheduleSecretLocked moves a secret into PENDING_DELETION.
+func (m *Mock) scheduleSecretLocked(id, when string) (*SecretInfo, error) {
+	return m.changeSecretLocked(id, func(s *secretData) error {
+		if s.LifecycleState == StatePendingDeletion {
+			return cerrors.Newf(cerrors.FailedPrecondition, "secret %s is already scheduled for deletion", id)
+		}
 
-	s.LifecycleState = StatePendingDeletion
-	s.TimeOfDeletion = when
-	s.Etag = newEtag()
+		s.LifecycleState = StatePendingDeletion
+		s.TimeOfDeletion = when
 
-	return nil
+		return nil
+	})
 }
 
 // CancelOCISecretDeletion returns a secret scheduled for deletion to ACTIVE.
@@ -296,22 +312,20 @@ func (m *Mock) CancelOCISecretDeletion(id, ifMatch string) (*SecretInfo, error) 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	s, err := m.secretMatchLocked(id, ifMatch)
-	if err != nil {
+	if _, err := m.secretMatchLocked(id, ifMatch); err != nil {
 		return nil, err
 	}
 
-	if s.LifecycleState != StatePendingDeletion {
-		return nil, cerrors.Newf(cerrors.FailedPrecondition, "secret %s is not scheduled for deletion", id)
-	}
+	return m.changeSecretLocked(id, func(s *secretData) error {
+		if s.LifecycleState != StatePendingDeletion {
+			return cerrors.Newf(cerrors.FailedPrecondition, "secret %s is not scheduled for deletion", id)
+		}
 
-	s.LifecycleState = StateActive
-	s.TimeOfDeletion = ""
-	s.Etag = newEtag()
+		s.LifecycleState = StateActive
+		s.TimeOfDeletion = ""
 
-	info := toSecretInfo(s)
-
-	return &info, nil
+		return nil
+	})
 }
 
 // ChangeSecretCompartment moves a secret to another compartment and returns
@@ -325,7 +339,20 @@ func (m *Mock) ChangeSecretCompartment(id, compartmentID, ifMatch string) (strin
 		return "", err
 	}
 
-	return moveCompartment(&s.Scope, &s.Etag, compartmentID, ifMatch)
+	if moveErr := checkMove(compartmentID, s.Etag, ifMatch); moveErr != nil {
+		return "", moveErr
+	}
+
+	info, err := m.changeSecretLocked(id, func(s *secretData) error {
+		s.Scope = scope.Scope{Compartment: compartmentID}
+
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+
+	return info.Etag, nil
 }
 
 // SecretCompartment returns the compartment a secret lives in, for the work

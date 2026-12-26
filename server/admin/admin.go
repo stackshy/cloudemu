@@ -23,6 +23,9 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+
+	"github.com/stackshy/cloudemu/v2/features/chaos"
+	"github.com/stackshy/cloudemu/v2/features/inject"
 )
 
 // Prefix is the reserved path space for the control plane. No emulated cloud
@@ -42,6 +45,9 @@ const healthEndpoint = "health"
 
 // errorKey is the JSON field every control-plane error body uses.
 const errorKey = "error"
+
+// statusKey is the JSON field that says what an endpoint did.
+const statusKey = "status"
 
 // Backend is a hot-swappable http.Handler. Requests read the current handler
 // under a read lock; Swap replaces it under a write lock. A zero Backend is not
@@ -93,6 +99,11 @@ type Control struct {
 	// tokenSum is the SHA-256 of the admin bearer token, or nil when the
 	// control plane is open. Set through RequireToken.
 	tokenSum []byte
+
+	// injector and chaos are the fault interceptors of the providers, or nil
+	// when the server has none. Set through SetFaults.
+	injector *inject.Injector
+	chaos    *chaos.Engine
 }
 
 // NewControl wraps backend with the control plane. reset must rebuild every
@@ -175,6 +186,10 @@ func (c *Control) serveControl(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if c.serveFaults(w, r, endpoint) {
+		return
+	}
+
 	switch endpoint {
 	case "reset":
 		if r.Method != http.MethodPost {
@@ -187,7 +202,7 @@ func (c *Control) serveControl(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		writeJSON(w, http.StatusOK, map[string]string{"status": "reset"})
+		writeJSON(w, http.StatusOK, map[string]string{statusKey: "reset"})
 	case healthEndpoint:
 		c.serveHealth(w)
 	case "seed":
@@ -216,7 +231,7 @@ func (c *Control) serveControl(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]string{errorKey: err.Error()})
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"status": "seeded", "applied": applied})
+		writeJSON(w, http.StatusOK, map[string]any{statusKey: "seeded", "applied": applied})
 	case "snapshot":
 		c.serveSnapshot(w, r)
 	default:
@@ -229,6 +244,23 @@ func (c *Control) serveControl(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// serveFaults answers the inject and chaos endpoints and reports whether
+// endpoint was one of them.
+func (c *Control) serveFaults(w http.ResponseWriter, r *http.Request, endpoint string) bool {
+	name, id, _ := strings.Cut(endpoint, "/")
+
+	switch {
+	case endpoint == injectEndpoint && c.injector != nil:
+		c.serveInject(w, r)
+	case name == chaosEndpoint && c.chaos != nil:
+		c.serveChaos(w, r, id)
+	default:
+		return false
+	}
+
+	return true
+}
+
 // serveHealth answers 200 {"status":"ok"}, or 503 with the health check's
 // fields while it reports a problem.
 func (c *Control) serveHealth(w http.ResponseWriter) {
@@ -238,12 +270,12 @@ func (c *Control) serveHealth(w http.ResponseWriter) {
 	}
 
 	if problem == nil {
-		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+		writeJSON(w, http.StatusOK, map[string]string{statusKey: "ok"})
 
 		return
 	}
 
-	body := map[string]string{"status": "unhealthy"}
+	body := map[string]string{statusKey: "unhealthy"}
 	maps.Copy(body, problem)
 	writeJSON(w, http.StatusServiceUnavailable, body)
 }
@@ -286,7 +318,7 @@ func (c *Control) serveSnapshot(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		writeJSON(w, http.StatusOK, map[string]string{"status": "restored"})
+		writeJSON(w, http.StatusOK, map[string]string{statusKey: "restored"})
 	default:
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{errorKey: "snapshot requires GET or POST"})
 	}

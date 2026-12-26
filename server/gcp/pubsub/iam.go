@@ -36,24 +36,30 @@ func (h *Handler) serveIam(w http.ResponseWriter, r *http.Request, resType, name
 }
 
 func (h *Handler) getIamPolicy(w http.ResponseWriter, r *http.Request, resType, name string) {
-	if resType == resTopics {
+	switch resType {
+	case resTopics:
 		pol, err := h.ps.GetTopicIAMPolicy(r.Context(), name)
+		writePolicy(w, pol, err)
+
+		return
+	case resSubscriptions:
+		pol, err := h.ps.GetSubscriptionIAMPolicy(r.Context(), name)
 		writePolicy(w, pol, err)
 
 		return
 	}
 
 	h.mu.RLock()
-	slot := h.policySlot(resType, h.key(r, name))
+	snap, ok := h.snapshots[h.key(r, name)]
 
 	var pol *iamPolicy
-	if slot != nil {
-		pol = *slot
+	if ok {
+		pol = snap.iam
 	}
 	h.mu.RUnlock()
 
-	if slot == nil {
-		writeError(w, http.StatusNotFound, reasonNotFound, resType+" "+name+" not found")
+	if !ok {
+		writeError(w, http.StatusNotFound, reasonNotFound, "snapshot "+name+" not found")
 		return
 	}
 
@@ -65,13 +71,21 @@ func (h *Handler) getIamPolicy(w http.ResponseWriter, r *http.Request, resType, 
 }
 
 func (h *Handler) setIamPolicy(w http.ResponseWriter, r *http.Request, resType, name string) {
-	if resType == resTopics {
-		h.setTopicIamPolicy(w, r, name)
+	var req setIamPolicyRequest
+	if !decodeJSON(w, r, &req) {
 		return
 	}
 
-	var req setIamPolicyRequest
-	if !decodeJSON(w, r, &req) {
+	switch resType {
+	case resTopics:
+		pol, err := h.ps.SetTopicIAMPolicy(r.Context(), name, req.Policy.toDriver())
+		writePolicy(w, pol, err)
+
+		return
+	case resSubscriptions:
+		pol, err := h.ps.SetSubscriptionIAMPolicy(r.Context(), name, req.Policy.toDriver())
+		writePolicy(w, pol, err)
+
 		return
 	}
 
@@ -84,15 +98,15 @@ func (h *Handler) setIamPolicy(w http.ResponseWriter, r *http.Request, resType, 
 	// the same policy one fails.
 	h.mu.Lock()
 
-	slot := h.policySlot(resType, h.key(r, name))
-	if slot == nil {
+	snap, ok := h.snapshots[h.key(r, name)]
+	if !ok {
 		h.mu.Unlock()
-		writeError(w, http.StatusNotFound, reasonNotFound, resType+" "+name+" not found")
+		writeError(w, http.StatusNotFound, reasonNotFound, "snapshot "+name+" not found")
 
 		return
 	}
 
-	currentEtag := policyEtag(*slot)
+	currentEtag := policyEtag(snap.iam)
 	if req.Policy.Etag != "" && req.Policy.Etag != currentEtag {
 		h.mu.Unlock()
 		writeError(w, http.StatusConflict, reasonAborted,
@@ -103,26 +117,20 @@ func (h *Handler) setIamPolicy(w http.ResponseWriter, r *http.Request, resType, 
 	}
 
 	pol.Etag = resourceiam.NextEtag(currentEtag)
-	*slot = &pol
+	snap.iam = &pol
 
 	h.mu.Unlock()
 
 	writeJSON(w, http.StatusOK, pol)
 }
 
-func (h *Handler) setTopicIamPolicy(w http.ResponseWriter, r *http.Request, name string) {
-	var req setIamPolicyRequest
-	if !decodeJSON(w, r, &req) {
-		return
+func (p *iamPolicy) toDriver() *mqdriver.PubSubIAMPolicy {
+	out := &mqdriver.PubSubIAMPolicy{Version: p.Version, Etag: p.Etag}
+	for _, b := range p.Bindings {
+		out.Bindings = append(out.Bindings, mqdriver.PubSubIAMBinding(b))
 	}
 
-	in := &mqdriver.PubSubIAMPolicy{Version: req.Policy.Version, Etag: req.Policy.Etag}
-	for _, b := range req.Policy.Bindings {
-		in.Bindings = append(in.Bindings, mqdriver.PubSubIAMBinding(b))
-	}
-
-	pol, err := h.ps.SetTopicIAMPolicy(r.Context(), name, in)
-	writePolicy(w, pol, err)
+	return out
 }
 
 func writePolicy(w http.ResponseWriter, pol *mqdriver.PubSubIAMPolicy, err error) {
@@ -153,23 +161,6 @@ func testIamPermissions(w http.ResponseWriter, r *http.Request) {
 	// The emulator grants every requested permission (no policy enforcement on
 	// the wire), so echo the request back as the held subset.
 	writeJSON(w, http.StatusOK, testIamPermissionsResponse(req))
-}
-
-// policySlot is where a subscription or snapshot with store key key keeps its
-// policy, nil when there is none of that name. The caller holds h.mu.
-func (h *Handler) policySlot(resType, key string) **iamPolicy {
-	switch resType {
-	case resSubscriptions:
-		if s, ok := h.subs[key]; ok {
-			return &s.iam
-		}
-	case resSnapshots:
-		if s, ok := h.snapshots[key]; ok {
-			return &s.iam
-		}
-	}
-
-	return nil
 }
 
 // policyEtag returns pol's etag, or the initial etag when no policy was set.

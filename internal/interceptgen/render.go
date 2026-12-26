@@ -20,9 +20,13 @@ const (
 	contextPath   = "context"
 	configPath    = driverscan.ModulePath + "/config"
 	interceptPath = driverscan.ModulePath + "/features/intercept"
+	lifecyclePath = driverscan.ModulePath + "/internal/lifecycle"
 
 	// recv is the receiver name of every generated method.
 	recv = "a"
+
+	// flush is the local every generated method calls last.
+	flush = "done"
 
 	errorType = "error"
 
@@ -69,7 +73,12 @@ func generate(t target) ([]byte, error) {
 		}
 	}
 
-	return render(pkg, t.service, methods)
+	ops, err := operationMethods(t.dir, methods)
+	if err != nil {
+		return nil, err
+	}
+
+	return render(pkg, t.service, methods, ops)
 }
 
 // pkgInfo is what rendering needs to know about the target package.
@@ -168,7 +177,7 @@ func newImportSet(scope map[string]bool) *importSet {
 	}
 
 	for _, p := range []struct{ path, name string }{
-		{contextPath, "context"}, {configPath, "config"}, {interceptPath, "intercept"},
+		{contextPath, "context"}, {configPath, "config"}, {interceptPath, "intercept"}, {lifecyclePath, "lifecycle"},
 	} {
 		s.add(p.path, p.name)
 	}
@@ -251,6 +260,7 @@ type method struct {
 	params  []param // without the leading context
 	results []string
 	helper  string
+	op      *operation // nil when the method is not marked //cloudemu:operation
 }
 
 type param struct {
@@ -258,7 +268,7 @@ type param struct {
 	variadic       bool
 }
 
-func render(pkg pkgInfo, service string, methods []driverscan.Method) ([]byte, error) {
+func render(pkg pkgInfo, service string, methods []driverscan.Method, ops map[string]opMethod) ([]byte, error) {
 	imports := newImportSet(pkg.scope)
 
 	prepared := make([]method, 0, len(methods))
@@ -267,6 +277,12 @@ func render(pkg pkgInfo, service string, methods []driverscan.Method) ([]byte, e
 		pm, err := prepare(&m, imports)
 		if err != nil {
 			return nil, err
+		}
+
+		if om, marked := ops[m.Name]; marked {
+			if pm.op, err = prepareOperation(&m, &pm, &om, imports); err != nil {
+				return nil, err
+			}
 		}
 
 		prepared = append(prepared, pm)
@@ -286,7 +302,7 @@ func render(pkg pkgInfo, service string, methods []driverscan.Method) ([]byte, e
 	fmt.Fprintf(&out, "%s\n\npackage %s\n\n%s\n", header, pkg.name, imports.source())
 	fmt.Fprintf(&out, `// API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *%[1]s.Chain
@@ -390,7 +406,7 @@ func rewriteType(text string, local map[string]string, imports *importSet) (stri
 // nameParams gives each parameter a name the body can use: unnamed, blank
 // and clashing names become argN. The Args key keeps the declared name.
 func nameParams(pm *method, taken map[string]bool) {
-	used := map[string]bool{recv: true, "ctx": true}
+	used := map[string]bool{recv: true, "ctx": true, flush: true}
 
 	for i := range pm.params {
 		p := &pm.params[i]
@@ -438,6 +454,8 @@ func writeMethod(b *bytes.Buffer, pm *method, service string, imports *importSet
 
 	fmt.Fprintf(b, "\nfunc (%s *API) %s(%s)%s {\n", recv, pm.name, strings.Join(sig, ", "), results)
 
+	fmt.Fprintf(b, "\tctx, %s := %s.Boundary(ctx)\n\tdefer %s()\n\n", flush, imports.byPath[lifecyclePath], flush)
+
 	ret := "return "
 	if len(pm.results) == 0 {
 		ret = ""
@@ -461,10 +479,21 @@ func writeMethod(b *bytes.Buffer, pm *method, service string, imports *importSet
 		canFail = ", CanFail: true"
 	}
 
-	fmt.Fprintf(b, "\t%s%s.%s(ctx, %s.chain, %s.Op{Service: %q, Native: %s.native, Operation: %q%s},\n",
-		ret, imports.byPath[interceptPath], pm.helper, recv, imports.byPath[configPath], service, recv, pm.name, canFail)
+	fn, opKind := pm.helper, ""
+	if pm.op != nil {
+		fn, opKind = pm.op.helper, fmt.Sprintf(", OpKind: %q", pm.op.kind)
+	}
+
+	fmt.Fprintf(b, "\t%s%s.%s(ctx, %s.chain, %s.Op{Service: %q, Native: %s.native, Operation: %q%s%s},\n",
+		ret, imports.byPath[interceptPath], fn, recv, imports.byPath[configPath], service, recv, pm.name, canFail, opKind)
 	fmt.Fprintf(b, "\t\t%s,\n", argsFn)
-	fmt.Fprintf(b, "\t\tfunc(ctx %s.Context)%s { %s%s })\n}\n", ctxPkg, results, ret, inner)
+	fmt.Fprintf(b, "\t\tfunc(ctx %s.Context)%s { %s%s }", ctxPkg, results, ret, inner)
+
+	if pm.op != nil {
+		writeDescribe(b, pm, call, imports)
+	}
+
+	b.WriteString(")\n}\n")
 }
 
 func resultList(results []string) string {

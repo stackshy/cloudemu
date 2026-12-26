@@ -58,7 +58,7 @@ func TestGoldenStateRestores(t *testing.T) {
 
 // freshGoldenState reads the golden without its meta, which an export of the
 // admin endpoint does not have, and with its times moved from meta.createdAt to
-// now.
+// now, by whole minutes: metric points are kept at the start of a minute.
 func freshGoldenState(t *testing.T) []byte {
 	t.Helper()
 
@@ -83,7 +83,7 @@ func freshGoldenState(t *testing.T) []byte {
 		t.Fatal(err)
 	}
 
-	fresh, err := servetest.ShiftTimes(b, taken, time.Now())
+	fresh, err := servetest.ShiftTimes(b, taken, taken.Add(time.Since(taken).Truncate(time.Minute)))
 	if err != nil {
 		t.Fatal(err)
 	}

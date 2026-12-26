@@ -11,6 +11,7 @@ import (
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/persist"
+	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 )
 
 //nolint:gochecknoglobals // a test flag, read once per run.
@@ -21,8 +22,7 @@ const snapshotKeysGolden = "testdata/snapshot_keys.golden"
 // TestGuardSnapshotKeys pins the name of every section a snapshot file
 // holds, because a renamed key silently drops that data on the next restore
 // of an older file. Lines are <provider>/<service> ("aws" for the global AWS
-// services and OCM, "aws@<region>" for the regional ones) plus the top-level
-// "kubernetes" section. A change fails until the golden is rewritten with
+// services and OCM, "aws@<region>" for the regional ones). A change fails until the golden is rewritten with
 // go test -run TestGuardSnapshotKeys ./persist -update, so it shows in review.
 func TestGuardSnapshotKeys(t *testing.T) {
 	got := strings.Join(snapshotKeys(t), "\n") + "\n"
@@ -70,8 +70,8 @@ func TestGuardSnapshotKeys(t *testing.T) {
 // snapshotKeys derives the keys the way serve writes them, from the snapshot
 // tags on the provider structs: the AWS global services (OCM among them) under
 // "aws" and the regional ones under "aws@<region>", as the region mux splits
-// them, the Azure, GCP and OCI services, and the top-level sections of
-// persist.Snapshot other than the header and the provider map.
+// them, the Azure, GCP and OCI services, the Kubernetes data plane, and the
+// top-level sections of persist.Snapshot other than the header and the provider map.
 func snapshotKeys(t *testing.T) []string {
 	t.Helper()
 
@@ -93,6 +93,13 @@ func snapshotKeys(t *testing.T) []string {
 	add("azure", snapServices(t, cloudemu.NewAzure()))
 	add("gcp", snapServices(t, cloudemu.NewGCP()))
 	add("oci", snapServices(t, cloudemu.NewOCI()))
+
+	_, dataPlane, err := snapshot.Discover(kubernetes.Targets{DataPlane: kubernetes.NewAPIServer()})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	add("kubernetes", dataPlane)
 
 	st := reflect.TypeFor[persist.Snapshot]()
 	for i := range st.NumField() {

@@ -27,7 +27,7 @@ func azureLBKey(rg, name string) string {
 // probe, frontend) omitted from it is dropped.
 //
 //nolint:gocritic // hugeParam: value carries slices copied defensively below.
-func (m *Mock) CreateOrUpdateAzureLoadBalancer(_ context.Context, rg, name string,
+func (m *Mock) CreateOrUpdateAzureLoadBalancer(ctx context.Context, rg, name string,
 	lb driver.AzureLoadBalancer,
 ) (*driver.AzureLoadBalancer, error) {
 	if name == "" {
@@ -41,25 +41,44 @@ func (m *Mock) CreateOrUpdateAzureLoadBalancer(_ context.Context, rg, name strin
 
 	m.azureLBs.Set(azureLBKey(rg, name), stored)
 
-	out := cloneAzureLB(stored)
-
-	return &out, nil
+	return m.readAzureLB(ctx, stored), nil
 }
 
 // GetAzureLoadBalancer returns the stored ARM load balancer.
-func (m *Mock) GetAzureLoadBalancer(_ context.Context, rg, name string) (*driver.AzureLoadBalancer, error) {
+func (m *Mock) GetAzureLoadBalancer(ctx context.Context, rg, name string) (*driver.AzureLoadBalancer, error) {
 	lb, ok := m.azureLBs.Get(azureLBKey(rg, name))
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "load balancer %q not found", name)
 	}
 
-	out := cloneAzureLB(lb)
-
-	return &out, nil
+	return m.readAzureLB(ctx, lb), nil
 }
 
-// DeleteAzureLoadBalancer removes the stored ARM load balancer.
-func (m *Mock) DeleteAzureLoadBalancer(_ context.Context, rg, name string) error {
+// readAzureLB returns a copy of lb with its backend pool members.
+//
+//nolint:gocritic // hugeParam: a stored value, copied by the clone.
+func (m *Mock) readAzureLB(ctx context.Context, lb driver.AzureLoadBalancer) *driver.AzureLoadBalancer {
+	out := cloneAzureLB(lb)
+	withMembers(&out, m.attachments(ctx))
+
+	return &out
+}
+
+// DeleteAzureLoadBalancer removes the stored ARM load balancer, unless a
+// network interface still references it.
+func (m *Mock) DeleteAzureLoadBalancer(ctx context.Context, rg, name string) error {
+	if m.azureLBs.Has(azureLBKey(rg, name)) {
+		if err := m.checkNotInUse(ctx, rg, name); err != nil {
+			return err
+		}
+	}
+
+	return m.PurgeAzureLoadBalancer(ctx, rg, name)
+}
+
+// PurgeAzureLoadBalancer removes the stored ARM load balancer whether or not a
+// network interface references it.
+func (m *Mock) PurgeAzureLoadBalancer(_ context.Context, rg, name string) error {
 	if !m.azureLBs.Delete(azureLBKey(rg, name)) {
 		return cerrors.Newf(cerrors.NotFound, "load balancer %q not found", name)
 	}
@@ -69,8 +88,10 @@ func (m *Mock) DeleteAzureLoadBalancer(_ context.Context, rg, name string) error
 
 // ListAzureLoadBalancers returns the stored ARM load balancers in rg, or all
 // when rg is empty (subscription-wide list).
-func (m *Mock) ListAzureLoadBalancers(_ context.Context, rg string) ([]driver.AzureLoadBalancer, error) {
+func (m *Mock) ListAzureLoadBalancers(ctx context.Context, rg string) ([]driver.AzureLoadBalancer, error) {
 	all := m.azureLBs.SortedValues()
+
+	refs := m.attachments(ctx)
 
 	out := make([]driver.AzureLoadBalancer, 0, len(all))
 
@@ -79,18 +100,23 @@ func (m *Mock) ListAzureLoadBalancers(_ context.Context, rg string) ([]driver.Az
 			continue
 		}
 
-		out = append(out, cloneAzureLB(all[i]))
+		lb := cloneAzureLB(all[i])
+		withMembers(&lb, refs)
+
+		out = append(out, lb)
 	}
 
 	return out, nil
 }
 
 // cloneAzureLB deep-copies the nested slices so stored and returned values
-// never alias a caller's slices.
+// never alias a caller's slices. The members of the pools are left out: they
+// are computed on read.
 //
 //nolint:gocritic // hugeParam: clone by value is the intent.
 func cloneAzureLB(lb driver.AzureLoadBalancer) driver.AzureLoadBalancer {
 	out := lb
+	out.PoolMembers = nil
 	out.Frontends = append([]driver.AzureLBFrontend(nil), lb.Frontends...)
 	out.BackendPools = append([]string(nil), lb.BackendPools...)
 	out.Rules = append([]driver.AzureLBRule(nil), lb.Rules...)
@@ -111,7 +137,7 @@ func cloneAzureLB(lb driver.AzureLoadBalancer) driver.AzureLoadBalancer {
 
 // UpsertAzureLBBackendPool adds poolName to the load balancer's backend pools
 // if absent, leaving every other child untouched.
-func (m *Mock) UpsertAzureLBBackendPool(_ context.Context, rg, name, poolName string) (*driver.AzureLoadBalancer, error) {
+func (m *Mock) UpsertAzureLBBackendPool(ctx context.Context, rg, name, poolName string) (*driver.AzureLoadBalancer, error) {
 	if poolName == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "backend address pool name is required")
 	}
@@ -131,9 +157,7 @@ func (m *Mock) UpsertAzureLBBackendPool(_ context.Context, rg, name, poolName st
 		return nil, cerrors.Newf(cerrors.NotFound, "load balancer %q not found", name)
 	}
 
-	out := cloneAzureLB(updated)
-
-	return &out, nil
+	return m.readAzureLB(ctx, updated), nil
 }
 
 // DeleteAzureLBBackendPool removes a single backend pool by name, leaving
@@ -206,7 +230,7 @@ func poolReferencedBy(lb *driver.AzureLoadBalancer, poolName string) string {
 //
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
 func (m *Mock) UpsertAzureLBNatRule(
-	_ context.Context, rg, name, natRuleName string, rule driver.AzureLBNatRule,
+	ctx context.Context, rg, name, natRuleName string, rule driver.AzureLBNatRule,
 ) (*driver.AzureLoadBalancer, error) {
 	if natRuleName == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "inbound NAT rule name is required")
@@ -258,9 +282,7 @@ func (m *Mock) UpsertAzureLBNatRule(
 		return nil, valErr
 	}
 
-	out := cloneAzureLB(updated)
-
-	return &out, nil
+	return m.readAzureLB(ctx, updated), nil
 }
 
 // DeleteAzureLBNatRule removes a single inbound NAT rule by name, leaving

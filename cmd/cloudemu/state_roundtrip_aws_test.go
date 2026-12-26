@@ -37,7 +37,9 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/savingsplans"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 	sqstypes "github.com/aws/aws-sdk-go-v2/service/sqs/types"
+	"github.com/aws/aws-sdk-go-v2/service/sts"
 
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 )
 
@@ -58,7 +60,19 @@ func awsRows() []servetest.Case {
 		{Name: "aws/ec2/reserved-instance", Create: riCreate, Read: riRead, Want: riWant()},
 		{Name: "aws/savingsplans/plan", Create: spCreate, Read: spRead, Check: spCheckOtherRegion, Want: spWant()},
 		{Name: "aws/resourceexplorer2/view", Create: rxCreate, Read: rxRead, Want: rxWant()},
+		{
+			Name: "aws/resourceexplorer2/default-view", Create: rxDefaultViewCreate, Read: rxDefaultViewRead,
+			Want: rxDefaultViewWant(),
+		},
+		{
+			Name: "aws/sts/session", EnforceAuth: true, Create: stsSessionCreate, Read: stsSessionRead, Check: stsSessionCheck,
+			Want: stsSessionWant(),
+		},
 		{Name: "aws/lambda/layer-bytes", Create: layerCreate, Read: layerRead, Check: layerCheck, Want: layerWant()},
+		{
+			Name: "aws/lambda/layer-download", Create: layerDownloadCreate, Read: layerDownloadRead, Check: layerDownloadCheck,
+			Want: layerDownloadWant(),
+		},
 	}
 }
 
@@ -977,12 +991,7 @@ func rxCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
 		return nil, err
 	}
 
-	viewARN := aws.ToString(view.View.ViewArn)
-	if _, err := c.AssociateDefaultView(ctx, &resourceexplorer2.AssociateDefaultViewInput{ViewArn: aws.String(viewARN)}); err != nil {
-		return nil, err
-	}
-
-	return servetest.Ref{"index": aws.ToString(idx.Arn), "view": viewARN}, nil
+	return servetest.Ref{"index": aws.ToString(idx.Arn), "view": aws.ToString(view.View.ViewArn)}, nil
 }
 
 // rxWant is what rxCreate wrote, as rxRead reports it.
@@ -1017,14 +1026,57 @@ func rxRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.O
 	obs["index.state"] = string(idx.State)
 	obs["index.createdAt"] = aws.ToTime(idx.CreatedAt).UTC().String()
 
-	def, err := c.GetDefaultView(ctx, &resourceexplorer2.GetDefaultViewInput{})
-	if err != nil {
-		return nil, fmt.Errorf("default view: %w", err)
+	return obs, nil
+}
+
+// rxDefaultViewCreate makes two views and moves the default from the first to
+// the second. A region has one default view, so no other row sets it.
+func rxDefaultViewCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	c := awsResourceExplorer(e.Inst)
+
+	var last string
+
+	for _, name := range []string{"rt-first", "rt-default"} {
+		view, err := c.CreateView(ctx, &resourceexplorer2.CreateViewInput{ViewName: aws.String(name)})
+		if err != nil {
+			return nil, err
+		}
+
+		last = aws.ToString(view.View.ViewArn)
+		if _, err := c.AssociateDefaultView(ctx, &resourceexplorer2.AssociateDefaultViewInput{ViewArn: aws.String(last)}); err != nil {
+			return nil, err
+		}
 	}
 
-	obs["defaultView"] = aws.ToString(def.ViewArn)
+	return servetest.Ref{"view": last}, nil
+}
 
-	return obs, nil
+// rxDefaultViewWant is what rxDefaultViewCreate wrote, as rxDefaultViewRead
+// reports it.
+func rxDefaultViewWant() servetest.Observed {
+	return servetest.Observed{"defaultView": "rt-default"}
+}
+
+func rxDefaultViewRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	c := awsResourceExplorer(e.Inst)
+
+	def, err := c.GetDefaultView(ctx, &resourceexplorer2.GetDefaultViewInput{})
+	if err != nil {
+		return nil, err
+	}
+
+	if arn := aws.ToString(def.ViewArn); arn != r["view"] {
+		return nil, fmt.Errorf("%w: default view is %q, want %s", servetest.ErrNotFound, arn, r["view"])
+	}
+
+	view, err := c.GetView(ctx, &resourceexplorer2.GetViewInput{ViewArn: def.ViewArn})
+	if err != nil {
+		return nil, notFound(err, "ResourceNotFoundException")
+	}
+
+	return servetest.Observed{
+		"defaultView": aws.ToString(view.View.ViewName), "arn": aws.ToString(view.View.ViewArn),
+	}, nil
 }
 
 const (
@@ -1111,7 +1163,8 @@ func layerRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetes
 
 	obs := servetest.Observed{}
 
-	if err := observe(obs, "layer", out, "ResultMetadata"); err != nil {
+	// Every read signs a new link to the zip.
+	if err := observe(obs, "layer", out, "ResultMetadata", "Content.Location"); err != nil {
 		return nil, err
 	}
 
@@ -1174,4 +1227,160 @@ func layerCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) error {
 	}
 
 	return nil
+}
+
+const layerDownloadName = "rt-layer-download"
+
+func layerDownloadZip() ([]byte, error) {
+	return zipOf("python/downloaded.py", "def greet():\n    return 'downloaded'\n")
+}
+
+func layerDownloadCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	content, err := layerDownloadZip()
+	if err != nil {
+		return nil, err
+	}
+
+	_, err = awsLambda(e.Inst).PublishLayerVersion(ctx, &lambda.PublishLayerVersionInput{
+		LayerName: aws.String(layerDownloadName), Content: &lambdatypes.LayerVersionContentInput{ZipFile: content},
+	})
+
+	return servetest.Ref{}, err
+}
+
+func layerDownloadWant() servetest.Observed { return servetest.Observed{"layer.Version": "1"} }
+
+// layerDownloadRead leaves out the link: every read signs a new one.
+func layerDownloadRead(ctx context.Context, e *servetest.Env, _ servetest.Ref) (servetest.Observed, error) {
+	out, err := layerDownloadVersion(ctx, e.Inst)
+	if err != nil {
+		return nil, err
+	}
+
+	obs := servetest.Observed{}
+
+	return obs, observe(obs, "layer", out, "ResultMetadata", "Content.Location")
+}
+
+func layerDownloadVersion(ctx context.Context, inst *servetest.Instance) (*lambda.GetLayerVersionOutput, error) {
+	out, err := awsLambda(inst).GetLayerVersion(ctx, &lambda.GetLayerVersionInput{
+		LayerName: aws.String(layerDownloadName), VersionNumber: aws.Int64(1),
+	})
+
+	return out, notFound(err, "ResourceNotFoundException")
+}
+
+// layerDownloadCheck downloads the layer the way a user does, with a plain GET
+// of Content.Location.
+func layerDownloadCheck(ctx context.Context, e *servetest.Env, _ servetest.Ref) error {
+	out, err := layerDownloadVersion(ctx, e.Inst)
+	if err != nil {
+		return err
+	}
+
+	return wantLayerDownload(ctx, e.Inst, out.Content)
+}
+
+// wantLayerDownload fetches the link of a layer version without credentials
+// and compares the zip with the hash Lambda reports.
+func wantLayerDownload(ctx context.Context, inst *servetest.Instance, content *lambdatypes.LayerVersionContentOutput) error {
+	resp, err := rawCall(ctx, inst, http.MethodGet, aws.ToString(content.Location), "", nil)
+	if err != nil {
+		return err
+	}
+
+	if err := resp.want("GET Content.Location", http.StatusOK); err != nil {
+		return err
+	}
+
+	sum := sha256.Sum256(resp.Body)
+	if got := base64.StdEncoding.EncodeToString(sum[:]); got != aws.ToString(content.CodeSha256) {
+		return fmt.Errorf("%w: the %d bytes at Content.Location hash to %s, want CodeSha256 %s",
+			errMismatch, len(resp.Body), got, aws.ToString(content.CodeSha256))
+	}
+
+	return nil
+}
+
+const (
+	stsRowRole    = "rt-sts-role"
+	stsRowRoleARN = "arn:aws:iam::" + rowAccount + ":role/" + stsRowRole
+	stsRowTrust   = `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"AWS":"arn:aws:iam::` + rowAccount +
+		`:root"},"Action":"sts:AssumeRole"}]}`
+)
+
+// stsSessionCreate assumes a role as a seeded IAM user and keeps the temporary
+// credentials.
+func stsSessionCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	if err := seedAWSKey(ctx, e.Inst); err != nil {
+		return nil, err
+	}
+
+	cfg := awsConfig(e.Inst, awsRegion, seededAWSKey)
+
+	if _, err := iam.NewFromConfig(cfg).CreateRole(ctx, &iam.CreateRoleInput{
+		RoleName: aws.String(stsRowRole), AssumeRolePolicyDocument: aws.String(stsRowTrust),
+	}); err != nil {
+		return nil, err
+	}
+
+	out, err := sts.NewFromConfig(cfg).AssumeRole(ctx, &sts.AssumeRoleInput{
+		RoleArn: aws.String(stsRowRoleARN), RoleSessionName: aws.String("rt"),
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{
+		"id":     aws.ToString(out.Credentials.AccessKeyId),
+		"secret": aws.ToString(out.Credentials.SecretAccessKey),
+		"token":  aws.ToString(out.Credentials.SessionToken),
+		"userID": aws.ToString(out.AssumedRoleUser.AssumedRoleId),
+	}, nil
+}
+
+// stsSessionWant is the assumed role, as stsSessionRead reports it.
+func stsSessionWant() servetest.Observed {
+	return servetest.Observed{
+		"account": rowAccount,
+		"arn":     "arn:aws:sts::" + rowAccount + ":assumed-role/" + stsRowRole + "/rt",
+	}
+}
+
+func stsSessionRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	return stsCallerIdentity(ctx, e, awsRegion, r["id"], r["secret"], r["token"])
+}
+
+func stsCallerIdentity(ctx context.Context, e *servetest.Env, region, id, secret, token string) (servetest.Observed, error) {
+	out, err := sts.NewFromConfig(sdkconfig.AWS(e.Inst.URL[servetest.AWS], region, id, secret, token)).
+		GetCallerIdentity(ctx, &sts.GetCallerIdentityInput{})
+	if err != nil {
+		return nil, notFound(err, "InvalidClientTokenId")
+	}
+
+	return servetest.Observed{
+		"account": aws.ToString(out.Account), "arn": aws.ToString(out.Arn), "userId": aws.ToString(out.UserId),
+	}, nil
+}
+
+// stsSessionCheck uses the session in another region, and with a wrong secret
+// and a wrong token.
+func stsSessionCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) error {
+	got, err := stsCallerIdentity(ctx, e, "eu-west-1", r["id"], r["secret"], r["token"])
+	if err != nil {
+		return err
+	}
+
+	if got["userId"] != r["userID"] {
+		return fmt.Errorf("%w: UserId %s in eu-west-1, AssumeRole returned %s", errMismatch, got["userId"], r["userID"])
+	}
+
+	_, err = stsCallerIdentity(ctx, e, awsRegion, r["id"], "not-the-secret", r["token"])
+	if err := wantAPIError("GetCallerIdentity with a wrong secret", err, http.StatusForbidden, "SignatureDoesNotMatch"); err != nil {
+		return err
+	}
+
+	_, err = stsCallerIdentity(ctx, e, awsRegion, r["id"], r["secret"], "not-the-token")
+
+	return wantAPIError("GetCallerIdentity with a wrong session token", err, http.StatusForbidden, "InvalidClientTokenId")
 }

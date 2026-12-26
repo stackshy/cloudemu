@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/scheduler/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateJob(ctx context.Context, cfg driver.JobConfig) (*driver.Job, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateJob(ctx, cfg)
 	}
@@ -36,6 +40,9 @@ func (a *API) CreateJob(ctx context.Context, cfg driver.JobConfig) (*driver.Job,
 }
 
 func (a *API) DeleteJob(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteJob(ctx, name)
 	}
@@ -46,6 +53,9 @@ func (a *API) DeleteJob(ctx context.Context, name string) error {
 }
 
 func (a *API) GetJob(ctx context.Context, name string) (*driver.Job, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetJob(ctx, name)
 	}
@@ -56,6 +66,9 @@ func (a *API) GetJob(ctx context.Context, name string) (*driver.Job, error) {
 }
 
 func (a *API) ListJobs(ctx context.Context, parent string) ([]driver.Job, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListJobs(ctx, parent)
 	}
@@ -66,6 +79,9 @@ func (a *API) ListJobs(ctx context.Context, parent string) ([]driver.Job, error)
 }
 
 func (a *API) PatchJob(ctx context.Context, cfg driver.JobConfig, mask []string) (*driver.Job, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PatchJob(ctx, cfg, mask)
 	}
@@ -76,6 +92,9 @@ func (a *API) PatchJob(ctx context.Context, cfg driver.JobConfig, mask []string)
 }
 
 func (a *API) PauseJob(ctx context.Context, name string) (*driver.Job, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PauseJob(ctx, name)
 	}
@@ -86,6 +105,9 @@ func (a *API) PauseJob(ctx context.Context, name string) (*driver.Job, error) {
 }
 
 func (a *API) ResumeJob(ctx context.Context, name string) (*driver.Job, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ResumeJob(ctx, name)
 	}
@@ -96,6 +118,9 @@ func (a *API) ResumeJob(ctx context.Context, name string) (*driver.Job, error) {
 }
 
 func (a *API) RunJob(ctx context.Context, name string) (*driver.Job, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RunJob(ctx, name)
 	}

@@ -55,6 +55,8 @@ const (
 	opAddLayerVersionPermission    opID = "AddLayerVersionPermission"
 	opGetLayerVersionPolicy        opID = "GetLayerVersionPolicy"
 	opRemoveLayerVersionPermission opID = "RemoveLayerVersionPermission"
+	// opDownloadLayerVersion is a GET of Content.Location: S3's GetObject on AWS.
+	opDownloadLayerVersion opID = "DownloadLayerVersion"
 
 	opCreateFunctionURLConfig opID = "CreateFunctionUrlConfig"
 	opGetFunctionURLConfig    opID = "GetFunctionUrlConfig"
@@ -101,6 +103,7 @@ const (
 	routeTags
 	routeEventSourceMappings
 	routeLayers
+	routeLayerLocation
 	routeFunctionURL
 	routeEventInvokeConfig
 	routeProvisionedConcurrency
@@ -176,11 +179,18 @@ const (
 
 // classify returns the operation r runs and its arguments. It reads only the
 // Host, the URL path and query, and the method, and follows the dispatch
-// order: a Function URL host first, then each version-prefixed sub-API, then
-// the /2015-03-31/functions tree. It does not modify r.
+// order: a Function URL host first, then a layer link, then each
+// version-prefixed sub-API, then the /2015-03-31/functions tree. It does not
+// modify r.
 func classify(r *http.Request) (opID, opArgs) {
 	if isFunctionURLHost(r.Host) {
 		return opInvokeFunctionURL, opArgs{route: routeFunctionURLInvoke}
+	}
+
+	if parts, ok := layerLocationPath(r); ok {
+		return methodOp(r.Method, map[string]opID{
+			http.MethodGet: opDownloadLayerVersion, http.MethodHead: opDownloadLayerVersion,
+		}), opArgs{route: routeLayerLocation, parts: parts}
 	}
 
 	path := r.URL.Path

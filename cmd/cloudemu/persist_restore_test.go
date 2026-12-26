@@ -18,8 +18,11 @@ import (
 	"cloud.google.com/go/storage"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
+	"github.com/stackshy/cloudemu/v2/persist"
 )
 
 // TestPersistRestorePolicy holds the rows that restore a bundle into a running
@@ -108,15 +111,12 @@ func TestRestoreEmptyDataPlaneSection(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var shape struct {
-		Kubernetes json.RawMessage `json:"kubernetes"`
-	}
-
-	if err := json.Unmarshal(bundle, &shape); err != nil {
+	snap, err := persist.Decode(bundle)
+	if err != nil {
 		t.Fatal(err)
 	}
 
-	if len(shape.Kubernetes) == 0 {
+	if len(snap.Providers["kubernetes"].Services["dataplane"]) == 0 {
 		t.Fatal("the export of a server with the data plane has no kubernetes section; the test needs one")
 	}
 
@@ -134,6 +134,80 @@ func TestRestoreEmptyDataPlaneSection(t *testing.T) {
 	if _, err := awsS3(dst).HeadBucket(ctx, &s3.HeadBucketInput{Bucket: aws.String(emptyDataPlaneBucket)}); err != nil {
 		t.Fatalf("bucket after the restore: %v", err)
 	}
+}
+
+const dataPlaneConfigMap = "in-the-data-plane"
+
+// TestDataPlaneIsARegularTarget: the Kubernetes data plane is in the bundle
+// as the service dataplane of the provider kubernetes, next to the clouds, and
+// a bundle where only that section is broken answers 400 and names it.
+func TestDataPlaneIsARegularTarget(t *testing.T) {
+	servetest.SkipInShort(t, "builds and execs a binary")
+
+	servetest.Expect(t, nil, "data-plane-target", func() error {
+		return dataPlaneIsARegularTarget(t)
+	})
+}
+
+func dataPlaneIsARegularTarget(t *testing.T) error {
+	t.Helper()
+
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+
+	inst := servetest.Start(t, servetest.WithLeg(servetest.LegOther), servetest.WithProviders(servetest.AWS, servetest.K8s))
+
+	endpoint, err := eksCluster(ctx, inst, "data-plane-target")
+	if err != nil {
+		return err
+	}
+
+	cs, err := k8sClientset(ctx, inst, endpoint, "")
+	if err != nil {
+		return err
+	}
+
+	if _, err := cs.CoreV1().ConfigMaps(metav1.NamespaceDefault).Create(ctx, &corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Name: dataPlaneConfigMap},
+	}, metav1.CreateOptions{}); err != nil {
+		return err
+	}
+
+	bundle, err := inst.Admin().Export(ctx)
+	if err != nil {
+		return err
+	}
+
+	snap, err := persist.Decode(bundle)
+	if err != nil {
+		return err
+	}
+
+	section, ok := snap.Providers["kubernetes"].Services["dataplane"]
+	if !ok {
+		return fmt.Errorf("%w: providers.kubernetes.dataplane missing", errMismatch)
+	}
+
+	if !bytes.Contains(section, []byte(dataPlaneConfigMap)) {
+		return fmt.Errorf("%w: providers.kubernetes.dataplane does not hold the ConfigMap", errMismatch)
+	}
+
+	snap.Providers["kubernetes"].Services["dataplane"] = json.RawMessage(`{"clusters":{"broken":{}}}`)
+
+	if bundle, err = json.Marshal(snap); err != nil {
+		return err
+	}
+
+	code, body, err := inst.Admin().Restore(ctx, bundle)
+	if err != nil {
+		return err
+	}
+
+	if code != http.StatusBadRequest || !strings.Contains(string(body), "restore kubernetes: restore dataplane") {
+		return fmt.Errorf("%w: restore of a broken data plane = %d: %s, want 400 naming kubernetes and dataplane", errStatus, code, body)
+	}
+
+	return nil
 }
 
 const (

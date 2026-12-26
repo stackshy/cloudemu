@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/apprunner/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) AssociateCustomDomain(ctx context.Context, serviceArn string, domainName string, enableWWW *bool) (*driver.CustomDomainResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AssociateCustomDomain(ctx, serviceArn, domainName, enableWWW)
 	}
@@ -40,6 +44,9 @@ func (a *API) AssociateCustomDomain(ctx context.Context, serviceArn string, doma
 }
 
 func (a *API) CreateAutoScalingConfiguration(ctx context.Context, in *driver.CreateAutoScalingConfigurationInput) (*driver.AutoScalingConfiguration, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateAutoScalingConfiguration(ctx, in)
 	}
@@ -52,6 +59,9 @@ func (a *API) CreateAutoScalingConfiguration(ctx context.Context, in *driver.Cre
 }
 
 func (a *API) CreateConnection(ctx context.Context, in *driver.CreateConnectionInput) (*driver.Connection, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateConnection(ctx, in)
 	}
@@ -62,6 +72,9 @@ func (a *API) CreateConnection(ctx context.Context, in *driver.CreateConnectionI
 }
 
 func (a *API) CreateObservabilityConfiguration(ctx context.Context, in *driver.CreateObservabilityConfigurationInput) (*driver.ObservabilityConfiguration, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateObservabilityConfiguration(ctx, in)
 	}
@@ -74,6 +87,9 @@ func (a *API) CreateObservabilityConfiguration(ctx context.Context, in *driver.C
 }
 
 func (a *API) CreateService(ctx context.Context, in *driver.CreateServiceInput) (*driver.ServiceResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateService(ctx, in)
 	}
@@ -84,6 +100,9 @@ func (a *API) CreateService(ctx context.Context, in *driver.CreateServiceInput) 
 }
 
 func (a *API) CreateVpcConnector(ctx context.Context, in *driver.CreateVpcConnectorInput) (*driver.VpcConnector, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateVpcConnector(ctx, in)
 	}
@@ -94,6 +113,9 @@ func (a *API) CreateVpcConnector(ctx context.Context, in *driver.CreateVpcConnec
 }
 
 func (a *API) CreateVpcIngressConnection(ctx context.Context, in *driver.CreateVpcIngressConnectionInput) (*driver.VpcIngressConnection, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateVpcIngressConnection(ctx, in)
 	}
@@ -106,6 +128,9 @@ func (a *API) CreateVpcIngressConnection(ctx context.Context, in *driver.CreateV
 }
 
 func (a *API) DeleteAutoScalingConfiguration(ctx context.Context, arn string, deleteAllRevisions bool) (*driver.AutoScalingConfiguration, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteAutoScalingConfiguration(ctx, arn, deleteAllRevisions)
 	}
@@ -118,6 +143,9 @@ func (a *API) DeleteAutoScalingConfiguration(ctx context.Context, arn string, de
 }
 
 func (a *API) DeleteConnection(ctx context.Context, arn string) (*driver.Connection, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteConnection(ctx, arn)
 	}
@@ -128,6 +156,9 @@ func (a *API) DeleteConnection(ctx context.Context, arn string) (*driver.Connect
 }
 
 func (a *API) DeleteObservabilityConfiguration(ctx context.Context, arn string) (*driver.ObservabilityConfiguration, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteObservabilityConfiguration(ctx, arn)
 	}
@@ -140,6 +171,9 @@ func (a *API) DeleteObservabilityConfiguration(ctx context.Context, arn string) 
 }
 
 func (a *API) DeleteService(ctx context.Context, serviceArn string) (*driver.ServiceResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteService(ctx, serviceArn)
 	}
@@ -150,6 +184,9 @@ func (a *API) DeleteService(ctx context.Context, serviceArn string) (*driver.Ser
 }
 
 func (a *API) DeleteVpcConnector(ctx context.Context, arn string) (*driver.VpcConnector, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteVpcConnector(ctx, arn)
 	}
@@ -160,6 +197,9 @@ func (a *API) DeleteVpcConnector(ctx context.Context, arn string) (*driver.VpcCo
 }
 
 func (a *API) DeleteVpcIngressConnection(ctx context.Context, arn string) (*driver.VpcIngressConnection, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteVpcIngressConnection(ctx, arn)
 	}
@@ -172,6 +212,9 @@ func (a *API) DeleteVpcIngressConnection(ctx context.Context, arn string) (*driv
 }
 
 func (a *API) DescribeAutoScalingConfiguration(ctx context.Context, arn string) (*driver.AutoScalingConfiguration, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeAutoScalingConfiguration(ctx, arn)
 	}
@@ -184,6 +227,9 @@ func (a *API) DescribeAutoScalingConfiguration(ctx context.Context, arn string) 
 }
 
 func (a *API) DescribeCustomDomains(ctx context.Context, serviceArn string, page driver.Page) (*driver.CustomDomainResult, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeCustomDomains(ctx, serviceArn, page)
 	}
@@ -196,6 +242,9 @@ func (a *API) DescribeCustomDomains(ctx context.Context, serviceArn string, page
 }
 
 func (a *API) DescribeObservabilityConfiguration(ctx context.Context, arn string) (*driver.ObservabilityConfiguration, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeObservabilityConfiguration(ctx, arn)
 	}
@@ -208,6 +257,9 @@ func (a *API) DescribeObservabilityConfiguration(ctx context.Context, arn string
 }
 
 func (a *API) DescribeService(ctx context.Context, serviceArn string) (*driver.Service, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeService(ctx, serviceArn)
 	}
@@ -218,6 +270,9 @@ func (a *API) DescribeService(ctx context.Context, serviceArn string) (*driver.S
 }
 
 func (a *API) DescribeVpcConnector(ctx context.Context, arn string) (*driver.VpcConnector, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeVpcConnector(ctx, arn)
 	}
@@ -228,6 +283,9 @@ func (a *API) DescribeVpcConnector(ctx context.Context, arn string) (*driver.Vpc
 }
 
 func (a *API) DescribeVpcIngressConnection(ctx context.Context, arn string) (*driver.VpcIngressConnection, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeVpcIngressConnection(ctx, arn)
 	}
@@ -240,6 +298,9 @@ func (a *API) DescribeVpcIngressConnection(ctx context.Context, arn string) (*dr
 }
 
 func (a *API) DisassociateCustomDomain(ctx context.Context, serviceArn string, domainName string) (*driver.CustomDomainResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DisassociateCustomDomain(ctx, serviceArn, domainName)
 	}
@@ -252,6 +313,9 @@ func (a *API) DisassociateCustomDomain(ctx context.Context, serviceArn string, d
 }
 
 func (a *API) ListAutoScalingConfigurations(ctx context.Context, name string, latestOnly bool, page driver.Page) ([]*driver.AutoScalingConfiguration, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListAutoScalingConfigurations(ctx, name, latestOnly, page)
 	}
@@ -264,6 +328,9 @@ func (a *API) ListAutoScalingConfigurations(ctx context.Context, name string, la
 }
 
 func (a *API) ListConnections(ctx context.Context, name string, page driver.Page) ([]*driver.Connection, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListConnections(ctx, name, page)
 	}
@@ -276,6 +343,9 @@ func (a *API) ListConnections(ctx context.Context, name string, page driver.Page
 }
 
 func (a *API) ListObservabilityConfigurations(ctx context.Context, name string, latestOnly bool, page driver.Page) ([]*driver.ObservabilityConfiguration, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListObservabilityConfigurations(ctx, name, latestOnly, page)
 	}
@@ -288,6 +358,9 @@ func (a *API) ListObservabilityConfigurations(ctx context.Context, name string, 
 }
 
 func (a *API) ListOperations(ctx context.Context, serviceArn string, page driver.Page) ([]driver.Operation, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListOperations(ctx, serviceArn, page)
 	}
@@ -300,6 +373,9 @@ func (a *API) ListOperations(ctx context.Context, serviceArn string, page driver
 }
 
 func (a *API) ListServices(ctx context.Context, page driver.Page) ([]*driver.Service, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListServices(ctx, page)
 	}
@@ -310,6 +386,9 @@ func (a *API) ListServices(ctx context.Context, page driver.Page) ([]*driver.Ser
 }
 
 func (a *API) ListServicesForAutoScalingConfiguration(ctx context.Context, arn string, page driver.Page) ([]string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListServicesForAutoScalingConfiguration(ctx, arn, page)
 	}
@@ -322,6 +401,9 @@ func (a *API) ListServicesForAutoScalingConfiguration(ctx context.Context, arn s
 }
 
 func (a *API) ListTagsForResource(ctx context.Context, resourceArn string) ([]driver.Tag, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTagsForResource(ctx, resourceArn)
 	}
@@ -332,6 +414,9 @@ func (a *API) ListTagsForResource(ctx context.Context, resourceArn string) ([]dr
 }
 
 func (a *API) ListVpcConnectors(ctx context.Context, page driver.Page) ([]*driver.VpcConnector, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListVpcConnectors(ctx, page)
 	}
@@ -344,6 +429,9 @@ func (a *API) ListVpcConnectors(ctx context.Context, page driver.Page) ([]*drive
 }
 
 func (a *API) ListVpcIngressConnections(ctx context.Context, filter driver.ListVpcIngressConnectionsFilter, page driver.Page) ([]driver.VpcIngressConnectionSummary, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListVpcIngressConnections(ctx, filter, page)
 	}
@@ -356,6 +444,9 @@ func (a *API) ListVpcIngressConnections(ctx context.Context, filter driver.ListV
 }
 
 func (a *API) PauseService(ctx context.Context, serviceArn string) (*driver.ServiceResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PauseService(ctx, serviceArn)
 	}
@@ -366,6 +457,9 @@ func (a *API) PauseService(ctx context.Context, serviceArn string) (*driver.Serv
 }
 
 func (a *API) ResumeService(ctx context.Context, serviceArn string) (*driver.ServiceResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ResumeService(ctx, serviceArn)
 	}
@@ -376,6 +470,9 @@ func (a *API) ResumeService(ctx context.Context, serviceArn string) (*driver.Ser
 }
 
 func (a *API) StartDeployment(ctx context.Context, serviceArn string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StartDeployment(ctx, serviceArn)
 	}
@@ -386,6 +483,9 @@ func (a *API) StartDeployment(ctx context.Context, serviceArn string) (string, e
 }
 
 func (a *API) TagResource(ctx context.Context, resourceArn string, tags []driver.Tag) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TagResource(ctx, resourceArn, tags)
 	}
@@ -396,6 +496,9 @@ func (a *API) TagResource(ctx context.Context, resourceArn string, tags []driver
 }
 
 func (a *API) UntagResource(ctx context.Context, resourceArn string, tagKeys []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UntagResource(ctx, resourceArn, tagKeys)
 	}
@@ -406,6 +509,9 @@ func (a *API) UntagResource(ctx context.Context, resourceArn string, tagKeys []s
 }
 
 func (a *API) UpdateDefaultAutoScalingConfiguration(ctx context.Context, arn string) (*driver.AutoScalingConfiguration, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateDefaultAutoScalingConfiguration(ctx, arn)
 	}
@@ -418,6 +524,9 @@ func (a *API) UpdateDefaultAutoScalingConfiguration(ctx context.Context, arn str
 }
 
 func (a *API) UpdateService(ctx context.Context, in *driver.UpdateServiceInput) (*driver.ServiceResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateService(ctx, in)
 	}
@@ -428,6 +537,9 @@ func (a *API) UpdateService(ctx context.Context, in *driver.UpdateServiceInput) 
 }
 
 func (a *API) UpdateVpcIngressConnection(ctx context.Context, arn string, cfg driver.IngressVpcConfiguration) (*driver.VpcIngressConnection, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateVpcIngressConnection(ctx, arn, cfg)
 	}

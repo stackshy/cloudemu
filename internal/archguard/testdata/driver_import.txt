@@ -1,5 +1,4 @@
 server/aws/cloudformation	debt	G1	G1-def-server-rules
-server/aws/costexplorer	debt	G1	WS2-20
 server/aws/resourcegroupstaggingapi	allow	-	reads every resource through the services/resourcediscovery engine, which holds the drivers
 server/aws/servicequotas	debt	G1	WS2-54
 server/azure/costmanagement	debt	G1	G1-def-server-rules
@@ -16,11 +15,8 @@ server/azure/databricks/ucstorage	debt	G1	WS2-31..36
 server/azure/databricks/unitycatalog	debt	G1	WS2-31..36
 server/azure/databricks/wsfs	debt	G1	WS2-31..36
 server/azure/deployments/template	debt	G1	WS2-65
-server/azure/kusto	debt	G1	WS2-19
-server/azure/kusto/kql	allow	-	Kusto column, table and scalar-type values: a codec with no state
 server/azure/subscriptions	debt	G1	WS3-36
 server/azure/tenants	debt	G1	WS3-36
-server/gcp/lro	debt	G1	WS2-06a
 server/gcp/oauth	debt	G1	WS2-40
 server/gcp/opmeta	allow	-	builds google.longrunning.Operation pieces: a codec with no state
 server/gcp/sharedpath	allow	-	an API hint for shared GCP REST paths: a codec with no state

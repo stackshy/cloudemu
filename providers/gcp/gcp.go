@@ -66,6 +66,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/gcp/vpc"
 	vpcaccessprov "github.com/stackshy/cloudemu/v2/providers/gcp/vpcaccess"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/workflows"
+	"github.com/stackshy/cloudemu/v2/providers/operations"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
 
@@ -152,7 +153,7 @@ type Provider struct {
 	GKEHub               *gkehubprov.API              `snapshot:"gkehub"`
 	DataFusion           *datafusionprov.API          `snapshot:"datafusion"`
 	Filestore            *filestoreprov.Mock          `snapshot:"filestore"`
-	CloudBilling         *cloudbillingprov.Mock       `snapshot:"cloudbilling"`
+	CloudBilling         *cloudbillingprov.API        `snapshot:"cloudbilling"`
 	ServiceNetworking    *servicenetworkingprov.Mock  `snapshot:"servicenetworking"`
 	// CloudAsset holds the Cloud Asset Inventory feeds; asset search reads
 	// the other services through ResourceDiscovery.
@@ -163,6 +164,9 @@ type Provider struct {
 	// ResourceManager holds Cloud Resource Manager projects and their
 	// operations.
 	ResourceManager *resourcemanagerprov.Mock `snapshot:"resourcemanager"`
+	// Operations holds the records of the long-running operations the services
+	// started, which a client polls.
+	Operations *operations.API `snapshot:"operations"`
 
 	ResourceDiscovery *resourcediscovery.Engine
 
@@ -184,7 +188,8 @@ type Provider struct {
 // New creates a new GCP provider with all mock services.
 func New(opts ...config.Option) *Provider {
 	o := config.NewOptions(opts...)
-	chain := intercept.New(o, "gcp")
+	ops := operations.New(o.Clock, operations.Limits{})
+	chain := intercept.New(o, "gcp", intercept.WithOperations(ops))
 	p := &Provider{
 		GCS:                  gcs.NewAPI(gcs.New(o), chain, "gcs"),
 		GCE:                  compute.NewAPI(compute.New(o), chain, "compute"),
@@ -238,11 +243,12 @@ func New(opts ...config.Option) *Provider {
 		GKEHub:               gkehubprov.NewAPI(gkehubprov.New(o), chain, "gkehub"),
 		DataFusion:           datafusionprov.NewAPI(datafusionprov.New(o), chain, "datafusion"),
 		Filestore:            filestoreprov.New(o),
-		CloudBilling:         cloudbillingprov.New(),
+		CloudBilling:         cloudbillingprov.NewAPI(cloudbillingprov.New(), chain, "cloudbilling"),
 		ServiceNetworking:    servicenetworkingprov.New(),
 		CloudAsset:           cloudassetprov.New(),
 		ResourceIAM:          resourceiam.New(),
 		ResourceManager:      resourcemanagerprov.New(),
+		Operations:           operations.NewAPI(ops, chain, "operations"),
 		ProjectID:            o.ProjectID,
 		Region:               o.Region,
 		Clock:                o.Clock,

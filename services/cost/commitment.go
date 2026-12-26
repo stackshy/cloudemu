@@ -111,13 +111,6 @@ type Commitments interface {
 	ListActive(ctx context.Context, at time.Time) ([]Commitment, error)
 }
 
-// RangeCommitments is a Commitments source that can also list every commitment
-// whose term overlaps a time window, so a report over a past period sees plans
-// that started or expired inside it.
-type RangeCommitments interface {
-	ListOverlapping(ctx context.Context, start, end time.Time) ([]Commitment, error)
-}
-
 // AvailableCommitment is the dollar commitment the given commitments offer over
 // [start,end): the hourly commitment of every one active at start, scaled by the
 // window length in hours.

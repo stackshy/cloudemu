@@ -16,6 +16,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Azure/azure-kusto-go/kusto"
+	kustoerrors "github.com/Azure/azure-kusto-go/kusto/data/errors"
+	"github.com/Azure/azure-kusto-go/kusto/data/table"
+	"github.com/Azure/azure-kusto-go/kusto/kql"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/runtime"
@@ -46,10 +50,8 @@ import (
 // azureRows are the Azure state round-trip rows (plan 6.1). Every row first
 // makes sure its subscription exists. The Databricks data-plane rows are in
 // databricksRows. The default-parent rows G25a (Databricks secret scope on a
-// host that names no workspace) and G26a (Kusto table) are not here: G25a
-// belongs with WS2-31t, and G26a loses its state in every mode today, because
-// the Kusto data plane keeps it outside the providers (A2); it belongs with
-// WS2-29t.
+// host that names no workspace) and G26a (Kusto table) are not here: they
+// belong with WS2-31t and WS2-29t.
 func azureRows() []servetest.Case {
 	return []servetest.Case{
 		{Name: "azure/resources/group+identity", Create: azGroupIdentityCreate, Read: azGroupIdentityRead, Want: azGroupIdentityWant()},
@@ -71,9 +73,11 @@ func azureRows() []servetest.Case {
 			Want: azEventGridWant(),
 		},
 		{Name: "azure/kusto/cluster+database", Create: azKustoCreate, Read: azKustoRead, Want: azKustoWant()},
+		{Name: "azure/kusto/table", Create: azKustoTableCreate, Read: azKustoTableRead, Want: azKustoTableWant()},
 		{Name: "azure/vnet/network+subnet", Create: azVNetCreate, Read: azVNetRead, Want: azVNetWant()},
 		{Name: "azure/sql/server+database", Create: azSQLCreate, Read: azSQLRead, Want: azSQLWant()},
 		{Name: "azure/keyvault/vault+secret", Create: azKeyVaultCreate, Read: azKeyVaultRead, Want: azKeyVaultWant()},
+		{Name: "azure/monitor/metrics", Create: azMetricsCreate, Read: azMetricsRead, Check: azMetricsCheck, Want: azMetricsWant()},
 		{Name: "azure/monitor/diagnostic-setting", Create: azDiagnosticCreate, Read: azDiagnosticRead, Want: azDiagnosticWant()},
 		{Name: "azure/monitor/metric-alert+action-group+autoscale", Create: azAlertsCreate, Read: azAlertsRead, Want: azAlertsWant()},
 		{
@@ -90,6 +94,7 @@ func azureRows() []servetest.Case {
 			Create: azSynapseCreate, Read: azSynapseRead,
 			Want: azSynapseWant(),
 		},
+		{Name: "azure/synapse/msi-sql-control", Create: azSQLControlCreate, Read: azSQLControlRead, Want: azSQLControlWant()},
 		{Name: "azure/iam/role-definition", Create: azRoleCreate, Read: azRoleRead, Check: azRoleCheck, Want: azRoleWant()},
 	}
 }
@@ -931,7 +936,13 @@ const (
 )
 
 func azKustoCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
-	if err := azGroup(ctx, e.Inst, s45Group, nil); err != nil {
+	return azKustoDatabase(ctx, e, s45Group, s45Cluster, s45Database)
+}
+
+// azKustoDatabase creates resource group rg with a cluster that has one
+// database.
+func azKustoDatabase(ctx context.Context, e *servetest.Env, rg, cluster, database string) (servetest.Ref, error) {
+	if err := azGroup(ctx, e.Inst, rg, nil); err != nil {
 		return nil, err
 	}
 
@@ -940,7 +951,7 @@ func azKustoCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error)
 		return nil, err
 	}
 
-	cl, err := f.NewClustersClient().BeginCreateOrUpdate(ctx, s45Group, s45Cluster, armkusto.Cluster{
+	cl, err := f.NewClustersClient().BeginCreateOrUpdate(ctx, rg, cluster, armkusto.Cluster{
 		Location: to.Ptr(azLocation),
 		SKU: &armkusto.AzureSKU{
 			Name: to.Ptr(armkusto.AzureSKUNameStandardD11V2), Tier: to.Ptr(armkusto.AzureSKUTierStandard), Capacity: to.Ptr[int32](2),
@@ -954,7 +965,7 @@ func azKustoCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error)
 		return nil, err
 	}
 
-	db, err := f.NewDatabasesClient().BeginCreateOrUpdate(ctx, s45Group, s45Cluster, s45Database, &armkusto.ReadWriteDatabase{
+	db, err := f.NewDatabasesClient().BeginCreateOrUpdate(ctx, rg, cluster, database, &armkusto.ReadWriteDatabase{
 		Kind: to.Ptr(armkusto.KindReadWrite), Location: to.Ptr(azLocation),
 		Properties: &armkusto.ReadWriteDatabaseProperties{SoftDeletePeriod: to.Ptr("P30D"), HotCachePeriod: to.Ptr("P7D")},
 	}, nil)
@@ -966,7 +977,7 @@ func azKustoCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error)
 		return nil, err
 	}
 
-	return servetest.Ref{"group": s45Group}, nil
+	return servetest.Ref{"group": rg}, nil
 }
 
 // azKustoWant is what azKustoCreate wrote, as azKustoRead reports it.
@@ -1007,6 +1018,122 @@ func azKustoRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servet
 	}
 
 	return obs, observe(obs, "database", db.DatabaseClassification)
+}
+
+const (
+	s46Group    = "rt-rg-kusto-table"
+	s46Cluster  = "rtkustotables"
+	s46Database = "rttables"
+	s46Host     = s46Cluster + "." + azLocation + ".kusto.windows.net"
+)
+
+func azKustoTableCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	if _, err := azKustoDatabase(ctx, e, s46Group, s46Cluster, s46Database); err != nil {
+		return nil, err
+	}
+
+	for _, command := range []string{
+		".create table Events (id:long, name:string, ts:datetime)",
+		".ingest inline into table Events <| 1,first,2026-03-01T10:00:00Z\n9007199254740993,second,2026-03-01T11:00:00Z",
+	} {
+		if _, err := azKustoMgmt(ctx, e.Inst, command); err != nil {
+			return nil, err
+		}
+	}
+
+	return servetest.Ref{}, nil
+}
+
+// azKustoTableWant is what azKustoTableCreate wrote, as azKustoTableRead
+// reports it.
+func azKustoTableWant() servetest.Observed {
+	return servetest.Observed{
+		"schema": "id:long,name:string,ts:datetime",
+		"rows":   "1 first 2026-03-01T10:00:00Z; 9007199254740993 second 2026-03-01T11:00:00Z",
+	}
+}
+
+func azKustoTableRead(ctx context.Context, e *servetest.Env, _ servetest.Ref) (servetest.Observed, error) {
+	tables, err := azKustoMgmt(ctx, e.Inst, ".show tables")
+	if err != nil {
+		return nil, err
+	}
+
+	if len(tables) != 1 || tables[0]["TableName"] != "Events" {
+		return nil, fmt.Errorf("%w: table missing: .show tables = %v", servetest.ErrNotFound, tables)
+	}
+
+	schema, err := azKustoMgmt(ctx, e.Inst, ".show table Events cslschema")
+	if err != nil {
+		return nil, err
+	}
+
+	if len(schema) != 1 {
+		return nil, fmt.Errorf("%w: .show table = %v", errUnexpected, schema)
+	}
+
+	events, err := azKustoRun(e.Inst, func(c *kusto.Client) (*kusto.RowIterator, error) {
+		return c.Query(ctx, s46Database, kql.New("Events"))
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	rows := make([]string, len(events))
+	for i, ev := range events {
+		rows[i] = ev["id"] + " " + ev["name"] + " " + ev["ts"]
+	}
+
+	return servetest.Observed{"schema": schema[0]["Schema"], "rows": strings.Join(rows, "; ")}, nil
+}
+
+// azKustoMgmt runs a control command and returns its rows by column name.
+func azKustoMgmt(ctx context.Context, inst *servetest.Instance, command string) ([]map[string]string, error) {
+	return azKustoRun(inst, func(c *kusto.Client) (*kusto.RowIterator, error) {
+		return c.Mgmt(ctx, s46Database, kql.New("").AddUnsafe(command))
+	})
+}
+
+// azKustoRun makes one call on the query endpoint and returns its rows by
+// column name.
+func azKustoRun(inst *servetest.Instance, call func(*kusto.Client) (*kusto.RowIterator, error)) ([]map[string]string, error) {
+	c, err := kustoClient(inst, s46Host)
+	if err != nil {
+		return nil, err
+	}
+
+	defer c.Close()
+
+	it, err := call(c)
+	if err != nil {
+		return nil, err
+	}
+
+	defer it.Stop()
+
+	return kustoRows(it)
+}
+
+// kustoRows drains it into one map of column name to value per row.
+func kustoRows(it *kusto.RowIterator) ([]map[string]string, error) {
+	var rows []map[string]string
+
+	err := it.DoOnRowOrError(func(r *table.Row, inline *kustoerrors.Error) error {
+		if inline != nil {
+			return inline
+		}
+
+		row := map[string]string{}
+		for i, col := range r.ColumnTypes {
+			row[col.Name] = r.Values[i].String()
+		}
+
+		rows = append(rows, row)
+
+		return nil
+	})
+
+	return rows, err
 }
 
 const (
@@ -1700,6 +1827,76 @@ func azSynapseRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (serv
 }
 
 const (
+	sqlControlGroup     = "rt-rg-synapse-sqlctl"
+	sqlControlWorkspace = "rtsqlctlws"
+)
+
+// azSQLControlCreate makes a workspace and lets its managed identity control
+// the SQL pools, which a new workspace does not.
+func azSQLControlCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	if err := azGroup(ctx, e.Inst, sqlControlGroup, nil); err != nil {
+		return nil, err
+	}
+
+	f, err := armsynapse.NewClientFactory(azureSubscription, sdkCred(), azureOpts(e.Inst))
+	if err != nil {
+		return nil, err
+	}
+
+	ws, err := f.NewWorkspacesClient().BeginCreateOrUpdate(ctx, sqlControlGroup, sqlControlWorkspace, armsynapse.Workspace{
+		Location: to.Ptr(azLocation),
+		Identity: &armsynapse.ManagedIdentity{Type: to.Ptr(armsynapse.ResourceIdentityTypeSystemAssigned)},
+	}, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := ws.PollUntilDone(ctx, azPollOpts()); err != nil {
+		return nil, err
+	}
+
+	set, err := f.NewWorkspaceManagedIdentitySQLControlSettingsClient().BeginCreateOrUpdate(ctx, sqlControlGroup, sqlControlWorkspace,
+		armsynapse.ManagedIdentitySQLControlSettingsModel{
+			Properties: &armsynapse.ManagedIdentitySQLControlSettingsModelProperties{
+				GrantSQLControlToManagedIdentity: &armsynapse.ManagedIdentitySQLControlSettingsModelPropertiesGrantSQLControlToManagedIdentity{
+					DesiredState: to.Ptr(armsynapse.DesiredStateEnabled),
+				},
+			},
+		}, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := set.PollUntilDone(ctx, azPollOpts()); err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"group": sqlControlGroup, "workspace": sqlControlWorkspace}, nil
+}
+
+// azSQLControlWant is what azSQLControlCreate wrote, as azSQLControlRead
+// reports it. The actual state follows the desired one.
+func azSQLControlWant() servetest.Observed {
+	return servetest.Observed{
+		"setting.name": `"default"`,
+		"setting.properties.grantSqlControlToManagedIdentity.actualState":  `"Enabled"`,
+		"setting.properties.grantSqlControlToManagedIdentity.desiredState": `"Enabled"`,
+	}
+}
+
+func azSQLControlRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	f, err := armsynapse.NewClientFactory(azureSubscription, sdkCred(), azureOpts(e.Inst))
+	if err != nil {
+		return nil, err
+	}
+
+	return observeAll([]modelRead{{"setting", func() (any, error) {
+		v, err := f.NewWorkspaceManagedIdentitySQLControlSettingsClient().Get(ctx, r["group"], r["workspace"], nil)
+		return v.ManagedIdentitySQLControlSettingsModel, err
+	}}})
+}
+
+const (
 	vnetGroup  = "rt-rg-vnet"
 	vnetName   = "rt-vnet"
 	vnetSubnet = "rt-subnet"
@@ -1970,6 +2167,128 @@ func azKeyVaultRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (ser
 	}
 
 	return obs, nil
+}
+
+const (
+	metricsRowGroup     = "rt-rg-metrics"
+	metricsRowAccount   = "rtmetricsacct"
+	metricsRowContainer = "rt-metrics"
+)
+
+// azMetricsCreate writes one blob of an own storage account and reads it
+// twice: the blob service sends the metrics of each call.
+func azMetricsCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	if err := azGroup(ctx, e.Inst, metricsRowGroup, nil); err != nil {
+		return nil, err
+	}
+
+	id, err := azStorageAccount(ctx, e.Inst, metricsRowGroup, metricsRowAccount)
+	if err != nil {
+		return nil, err
+	}
+
+	c, err := azMetricsBlobs(e.Inst)
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := c.CreateContainer(ctx, metricsRowContainer, nil); err != nil {
+		return nil, err
+	}
+
+	if _, err := c.UploadBuffer(ctx, metricsRowContainer, blobRowKey, []byte(blobRowBody), nil); err != nil {
+		return nil, err
+	}
+
+	for range 2 {
+		if err := azMetricsGet(ctx, c); err != nil {
+			return nil, err
+		}
+	}
+
+	return servetest.Ref{"account": id}, nil
+}
+
+func azMetricsBlobs(inst *servetest.Instance) (*azblob.Client, error) {
+	return azblob.NewClientWithNoCredential(inst.URL[servetest.Azure]+"/"+metricsRowAccount+"/",
+		&azblob.ClientOptions{ClientOptions: azureOpts(inst).ClientOptions})
+}
+
+func azMetricsGet(ctx context.Context, c *azblob.Client) error {
+	out, err := c.DownloadStream(ctx, metricsRowContainer, blobRowKey, nil)
+	if err != nil {
+		return err
+	}
+
+	return drain(out.Body)
+}
+
+// azMetricsWant is what azMetricsCreate's calls sent, as azMetricsRead reports it.
+func azMetricsWant() servetest.Observed {
+	return servetest.Observed{"Ingress": "36 Bytes", "Egress": "72 Bytes"}
+}
+
+func azMetricsRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	c, err := armmonitor.NewMetricsClient(azureSubscription, sdkCred(), azureOpts(e.Inst))
+	if err != nil {
+		return nil, err
+	}
+
+	now := time.Now().UTC()
+
+	res, err := c.List(ctx, r["account"], &armmonitor.MetricsClientListOptions{
+		Metricnames: to.Ptr("Ingress,Egress"), Aggregation: to.Ptr("total"), Interval: to.Ptr("FULL"),
+		Timespan: to.Ptr(now.Add(-24*time.Hour).Format(time.RFC3339) + "/" + now.Add(time.Hour).Format(time.RFC3339)),
+	})
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	obs := servetest.Observed{}
+
+	for _, m := range res.Value {
+		for _, series := range m.Timeseries {
+			for _, p := range series.Data {
+				if p.Total != nil && m.Unit != nil {
+					obs[deref(m.Name.Value)] = fmt.Sprintf("%v %s", *p.Total, *m.Unit)
+				}
+			}
+		}
+	}
+
+	if len(obs) == 0 {
+		return nil, fmt.Errorf("metrics of %s: %w", r["account"], servetest.ErrNotFound)
+	}
+
+	return obs, nil
+}
+
+// azMetricsCheck reads the blob once more: the restored series goes on.
+func azMetricsCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) error {
+	before, err := azMetricsRead(ctx, e, r)
+	if err != nil {
+		return err
+	}
+
+	c, err := azMetricsBlobs(e.Inst)
+	if err != nil {
+		return err
+	}
+
+	if err := azMetricsGet(ctx, c); err != nil {
+		return err
+	}
+
+	after, err := azMetricsRead(ctx, e, r)
+	if err != nil {
+		return err
+	}
+
+	if before["Egress"] != "72 Bytes" || after["Egress"] != "108 Bytes" {
+		return fmt.Errorf("%w: Egress is %q before one more read and %q after it", errMismatch, before["Egress"], after["Egress"])
+	}
+
+	return nil
 }
 
 const (

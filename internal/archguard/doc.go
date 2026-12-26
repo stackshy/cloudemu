@@ -22,7 +22,10 @@
 // declaration that already has a line raises its site count past the line's
 // and fails. go test -update removes stale lines and lowers counts, and never
 // adds a line or raises a count. TestGuardRatchetsOnlyShrink fails a new
-// debt, lock or drift line, or a higher count, against the base branch.
+// debt, lock or drift line, or a higher count, against the base branch. An
+// allow-class line pays only for its own site after a move or a rename. The
+// other guards of baseGuards compare with the base branch as well: guards,
+// lint settings, proven compat cells and row minimums only grow.
 //
 // The layering scanners match by name: a .Go call is taken as a goroutine
 // whatever its receiver, an error constructor is a call whose name contains
@@ -31,7 +34,10 @@
 //
 // The state scanners know the same shapes. Snapshot coverage counts a field
 // as saved when any selector with its name is read in the Snapshot call
-// graph, so a same-named field of another type hides a miss. The lock scanner
+// graph, so a same-named field of another type hides a miss. The server state
+// scanner reports a write through a promoted field under the embedded struct
+// when the same package declares it; a struct embedded from another package
+// is not seen. The lock scanner
 // follows only top-level Lock and Unlock statements of one function, and
 // calls through the receiver's own methods; a lock taken in a helper is not
 // seen. Operation stores are found by type and field names.

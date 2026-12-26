@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/azurefirewall/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateOrUpdateAzureFirewall(ctx context.Context, rg string, name string, fw driver.AzureFirewall) (*driver.AzureFirewall, bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateOrUpdateAzureFirewall(ctx, rg, name, fw)
 	}
@@ -38,6 +42,9 @@ func (a *API) CreateOrUpdateAzureFirewall(ctx context.Context, rg string, name s
 }
 
 func (a *API) CreateOrUpdateFirewallPolicy(ctx context.Context, rg string, name string, pol driver.FirewallPolicy) (*driver.FirewallPolicy, bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateOrUpdateFirewallPolicy(ctx, rg, name, pol)
 	}
@@ -50,6 +57,9 @@ func (a *API) CreateOrUpdateFirewallPolicy(ctx context.Context, rg string, name 
 }
 
 func (a *API) CreateOrUpdateRuleCollectionGroup(ctx context.Context, rg string, policy string, name string, g driver.RuleCollectionGroup) (*driver.RuleCollectionGroup, bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateOrUpdateRuleCollectionGroup(ctx, rg, policy, name, g)
 	}
@@ -62,6 +72,9 @@ func (a *API) CreateOrUpdateRuleCollectionGroup(ctx context.Context, rg string, 
 }
 
 func (a *API) DeleteAzureFirewall(ctx context.Context, rg string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteAzureFirewall(ctx, rg, name)
 	}
@@ -72,6 +85,9 @@ func (a *API) DeleteAzureFirewall(ctx context.Context, rg string, name string) e
 }
 
 func (a *API) DeleteFirewallPolicy(ctx context.Context, rg string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteFirewallPolicy(ctx, rg, name)
 	}
@@ -82,6 +98,9 @@ func (a *API) DeleteFirewallPolicy(ctx context.Context, rg string, name string) 
 }
 
 func (a *API) DeleteRuleCollectionGroup(ctx context.Context, rg string, policy string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteRuleCollectionGroup(ctx, rg, policy, name)
 	}
@@ -92,6 +111,9 @@ func (a *API) DeleteRuleCollectionGroup(ctx context.Context, rg string, policy s
 }
 
 func (a *API) GetAzureFirewall(ctx context.Context, rg string, name string) (*driver.AzureFirewall, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetAzureFirewall(ctx, rg, name)
 	}
@@ -104,6 +126,9 @@ func (a *API) GetAzureFirewall(ctx context.Context, rg string, name string) (*dr
 }
 
 func (a *API) GetFirewallPolicy(ctx context.Context, rg string, name string) (*driver.FirewallPolicy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetFirewallPolicy(ctx, rg, name)
 	}
@@ -116,6 +141,9 @@ func (a *API) GetFirewallPolicy(ctx context.Context, rg string, name string) (*d
 }
 
 func (a *API) GetRuleCollectionGroup(ctx context.Context, rg string, policy string, name string) (*driver.RuleCollectionGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetRuleCollectionGroup(ctx, rg, policy, name)
 	}
@@ -128,6 +156,9 @@ func (a *API) GetRuleCollectionGroup(ctx context.Context, rg string, policy stri
 }
 
 func (a *API) ListAzureFirewalls(ctx context.Context, rg string) ([]driver.AzureFirewall, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListAzureFirewalls(ctx, rg)
 	}
@@ -138,6 +169,9 @@ func (a *API) ListAzureFirewalls(ctx context.Context, rg string) ([]driver.Azure
 }
 
 func (a *API) ListFirewallPolicies(ctx context.Context, rg string) ([]driver.FirewallPolicy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListFirewallPolicies(ctx, rg)
 	}
@@ -150,6 +184,9 @@ func (a *API) ListFirewallPolicies(ctx context.Context, rg string) ([]driver.Fir
 }
 
 func (a *API) ListRuleCollectionGroups(ctx context.Context, rg string, policy string) ([]driver.RuleCollectionGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListRuleCollectionGroups(ctx, rg, policy)
 	}

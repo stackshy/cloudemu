@@ -48,7 +48,7 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `cloudasset` | - | - | [CloudAsset](./gcp/cloudasset.md) | - | 11 |
 | `cloudbilling` | - | - | [CloudBilling](./gcp/cloudbilling.md) | - | 14 |
 | `clouddeploy` | - | - | [CloudDeploy](./gcp/clouddeploy.md) | - | 11 |
-| `cloudformation` | [CloudFormation](./aws/cloudformation.md) | - | - | - | 26 |
+| `cloudformation` | [CloudFormation](./aws/cloudformation.md) | - | - | - | 27 |
 | `cloudfront` | [CloudFront](./aws/cloudfront.md) | - | - | - | 44 |
 | `cloudids` | - | - | [CloudIDS](./gcp/cloudids.md) | - | 6 |
 | `cloudrun` | - | - | [CloudRun](./gcp/cloudrun.md) | - | 25 |
@@ -112,7 +112,7 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `kinesisvideo` | [KinesisVideo](./aws/kinesisvideo.md) | - | - | - | 17 |
 | `kms` | [KMS](./aws/kms.md) | - | - | - | 54 |
 | `kms-gcp` | - | - | [KMS](./gcp/kms.md) | - | 22 |
-| `kusto` | - | [Kusto](./azure/kusto.md) | - | - | 14 |
+| `kusto` | - | [Kusto](./azure/kusto.md) | - | - | 15 |
 | `loadbalancer` | [ELB](./aws/elb.md) | [LB](./azure/lb.md) | [LB](./gcp/lb.md) | - | 19 |
 | `loadtesting` | - | [LoadTesting](./azure/loadtesting.md) | - | - | 8 |
 | `location` | [Location](./aws/location.md) | - | - | - | 28 |
@@ -138,6 +138,7 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `notification` | [SNS](./aws/sns.md) | [NotificationHubs](./azure/notificationhubs.md) | [FCM](./gcp/fcm.md) | [Notifications](./oci/notifications.md) | 9 |
 | `oauth` | - | - | [OAuth](./gcp/oauth.md) | - | 1 |
 | `opensearch` | [OpenSearch](./aws/opensearch.md) | - | - | - | 96 |
+| `operations` | - | - | - | - | 4 |
 | `parameterstore` | [SSM](./aws/ssm.md) | - | - | - | 9 |
 | `postgresflex` | - | [PostgresFlex](./azure/postgresflex.md) | - | - | 21 |
 | `privateca` | - | - | [PrivateCA](./gcp/privateca.md) | - | 26 |
@@ -149,7 +150,7 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `recoveryservices` | - | [RecoveryServices](./azure/recoveryservices.md) | - | - | 18 |
 | `redisenterprise` | - | [RedisEnterprise](./azure/redisenterprise.md) | - | - | 12 |
 | `relationaldb` | [Redshift](./aws/redshift.md) | [MySQLFlex](./azure/mysqlflex.md) | [AlloyDB](./gcp/alloydb.md) | - | 21 |
-| `resourceexplorer2` | [ResourceExplorer](./aws/resourceexplorer.md) | - | - | - | 17 |
+| `resourceexplorer2` | [ResourceExplorer](./aws/resourceexplorer.md) | - | - | - | 15 |
 | `resourcegraph` | - | [Resourcegraph](./azure/resourcegraph.md) | - | - | 3 |
 | `resourcegroups` | - | [ResourceGroups](./azure/resourcegroups.md) | - | - | 7 |
 | `resourcegroupstaggingapi` | [Resourcegroupstaggingapi](./aws/resourcegroupstaggingapi.md) | - | - | - | 5 |
@@ -157,7 +158,7 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `route53resolver` | [Route53Resolver](./aws/route53resolver.md) | - | - | - | 72 |
 | `s3control` | [S3Control](./aws/s3control.md) | - | - | - | 3 |
 | `sagemaker` | [SageMaker](./aws/sagemaker.md) | - | - | - | 207 |
-| `savingsplans` | [SavingsPlans](./aws/savingsplans.md) | - | - | - | 9 |
+| `savingsplans` | [SavingsPlans](./aws/savingsplans.md) | - | - | - | 10 |
 | `scheduler` | - | - | [Scheduler](./gcp/scheduler.md) | - | 8 |
 | `secrets` | [SecretsManager](./aws/secretsmanager.md) | [KeyVault](./azure/keyvault.md) | [SecretManager](./gcp/secretmanager.md) | [Vault](./oci/vault.md) | 7 |
 | `securesourcemanager` | - | - | [SecureSourceManager](./gcp/securesourcemanager.md) | - | 15 |
@@ -178,7 +179,7 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `streamanalytics` | - | [StreamAnalytics](./azure/streamanalytics.md) | - | - | 19 |
 | `sts` | [STS](./aws/sts.md) | - | - | - | 8 |
 | `subscriptions` | - | [Subscriptions](./azure/subscriptions.md) | - | - | 3 |
-| `synapse` | - | [Synapse](./azure/synapse.md) | - | - | 23 |
+| `synapse` | - | [Synapse](./azure/synapse.md) | - | - | 27 |
 | `tablestorage` | - | [TableStorage](./azure/tablestorage.md) | - | - | 9 |
 | `tags` | - | [Tags](./azure/tags.md) | - | - | 4 |
 | `tenants` | - | [Tenants](./azure/tenants.md) | - | - | 1 |

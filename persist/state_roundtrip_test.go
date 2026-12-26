@@ -134,9 +134,9 @@ func mustWire(t *testing.T, h http.Handler, calls []wireCall) {
 	}
 }
 
-// TestPubSubHandlerStateSurvivesRestore covers GPS-N1: subscriptions, their
-// config and Pub/Sub snapshots live in the wire handler, so a restart used to
-// drop them and Terraform recreated the subscriptions.
+// TestPubSubHandlerStateSurvivesRestore covers GPS-N1: a restart used to drop
+// the subscriptions, their config and the Pub/Sub snapshots, which the wire
+// handler holds, and Terraform recreated the subscriptions.
 // Both orders are covered: restore into a running server (serve --persist) and
 // a server attached after the restore.
 func TestPubSubHandlerStateSurvivesRestore(t *testing.T) {
@@ -301,8 +301,8 @@ func TestAzureDeploymentSnapshotHoldsNoSecureParameter(t *testing.T) {
 }
 
 // TestAzureDriverlessHandlerStateSurvivesRestore covers the handlers that keep
-// their state with no driver behind them: Kusto clusters and databases,
-// diagnostic settings, Event Grid system topics, domains and scope-bound event
+// their state with no driver behind them, and Kusto clusters and databases,
+// which used to be one of them: diagnostic settings, Event Grid system topics, domains and scope-bound event
 // subscriptions, and Azure Monitor action groups. Both restore orders run: into
 // a server that already exists and into one built afterwards.
 func TestAzureDriverlessHandlerStateSurvivesRestore(t *testing.T) {

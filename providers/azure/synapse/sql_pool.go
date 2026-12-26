@@ -12,13 +12,16 @@ func sqlPools() childKind[driver.SQLPool] {
 		noun: "SQL pool", segment: "sqlPools",
 		in: func(d *workspaceData) map[string]driver.SQLPool { return d.SQLPools },
 		fresh: func(id, name string) driver.SQLPool {
-			return driver.SQLPool{ID: id, Name: name, ProvisioningState: provisioningSucceeded, Status: driver.SQLPoolOnline}
+			return driver.SQLPool{
+				ID: id, Name: name, ProvisioningState: provisioningSucceeded, Status: driver.SQLPoolOnline,
+				Encryption: driver.SettingDisabled, GeoBackup: driver.SettingEnabled,
+			}
 		},
 	}
 }
 
 // CreateOrUpdateSQLPool creates or replaces a SQL pool. A replace keeps its
-// run state.
+// run state, encryption and geo backup setting.
 func (m *Mock) CreateOrUpdateSQLPool(
 	_ context.Context, ws driver.WorkspaceRef, name string, in *driver.SQLPoolInput,
 ) (*driver.SQLPool, error) {
@@ -80,6 +83,31 @@ func (m *Mock) PauseSQLPool(_ context.Context, ws driver.WorkspaceRef, name stri
 // ResumeSQLPool brings a paused SQL pool online.
 func (m *Mock) ResumeSQLPool(_ context.Context, ws driver.WorkspaceRef, name string) (*driver.SQLPool, error) {
 	return editChild(m, sqlPools(), ws, name, func(p *driver.SQLPool) { p.Status = driver.SQLPoolOnline })
+}
+
+// SetSQLPoolEncryption turns transparent data encryption of a SQL pool on or
+// off.
+func (m *Mock) SetSQLPoolEncryption(
+	_ context.Context, ws driver.WorkspaceRef, name string, state driver.SettingState,
+) (*driver.SQLPool, error) {
+	state, err := settingState("status", state)
+	if err != nil {
+		return nil, err
+	}
+
+	return editChild(m, sqlPools(), ws, name, func(p *driver.SQLPool) { p.Encryption = state })
+}
+
+// SetSQLPoolGeoBackup turns geo backups of a SQL pool on or off.
+func (m *Mock) SetSQLPoolGeoBackup(
+	_ context.Context, ws driver.WorkspaceRef, name string, state driver.SettingState,
+) (*driver.SQLPool, error) {
+	state, err := settingState("state", state)
+	if err != nil {
+		return nil, err
+	}
+
+	return editChild(m, sqlPools(), ws, name, func(p *driver.SQLPool) { p.GeoBackup = state })
 }
 
 func cloneSKU(in *driver.SKU) *driver.SKU {
