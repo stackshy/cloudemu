@@ -117,7 +117,7 @@ Details:
 
 A snapshot keeps the operations of the GCP services that record them in the
 provider: Compute Engine (with its networks and load balancers), Cloud Run,
-Cloud Functions, Cloud SQL and Resource Manager so far.
+Cloud Functions, Cloud SQL, Resource Manager and the Firestore Admin API so far.
 A client that started one before a restart can still poll it afterwards, and
 list it where the API has a list.
 

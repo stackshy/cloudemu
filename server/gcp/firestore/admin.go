@@ -11,7 +11,6 @@
 //	GET    /v1/projects/{p}/databases/{db}                                : get database
 //	PATCH  /v1/projects/{p}/databases/{db}?updateMask=...                 : patch database (LRO)
 //	DELETE /v1/projects/{p}/databases/{db}?etag=...                       : delete database (LRO)
-//	GET/DELETE /v1/projects/{p}/databases/{db}/operations/{op}            : poll/delete LRO
 //	POST   /v1/projects/{p}/databases/{db}/collectionGroups/{cg}/indexes  : create index (LRO)
 //	GET    /v1/projects/{p}/databases/{db}/collectionGroups/{cg}/indexes[/{i}] : list/get index
 //	DELETE /v1/projects/{p}/databases/{db}/collectionGroups/{cg}/indexes/{i}   : delete index
@@ -25,87 +24,36 @@
 package firestore
 
 import (
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"net/http"
-	"strconv"
 	"strings"
-	"sync/atomic"
-	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
 // Admin API path segments.
 const (
-	keyType             = "@type"
-	defaultDatabaseID   = "(default)"
 	segCollectionGroups = "collectionGroups"
 	segIndexes          = "indexes"
 	segFields           = "fields"
-	segOperations       = "operations"
 )
 
-// Version-retention windows a database reports, in seconds: 7 days when
-// point-in-time recovery is enabled, otherwise 1 hour, matching real Firestore.
-const (
-	retentionDisabledSeconds = 3600
-	retentionEnabledSeconds  = 604800
-)
-
-// dbRecord is the stored metadata for one Firestore database. It carries only
-// admin-plane configuration; document data lives in the separate data-plane
-// driver and is unaffected by these records.
-type dbRecord struct {
-	project             string
-	databaseID          string
-	locationID          string
-	dbType              string
-	concurrencyMode     string
-	appEngineMode       string
-	pointInTimeRecovery string
-	deleteProtection    string
-	uid                 string
-	etag                string
-	createTime          time.Time
-	updateTime          time.Time
-}
-
-// operationRec is a completed long-running operation: the typed response a poll
-// replays (already carrying its Any @type) plus its typed metadata (some
-// clients read the created resource name out of metadata, e.g. the Terraform
-// firestore_index resource reads metadata.index), keyed by the operation
-// resource name.
-type operationRec struct {
-	response map[string]any
-	metadata map[string]any
-}
-
-// AdminHandler serves the Firestore Admin API against in-memory metadata
-// stores. It is wire-only (no driver): a database/index resource is a control-
-// plane record, so the handler owns its own stores rather than delegating to a
-// driver.
+// AdminHandler serves the Firestore Admin API over the driver's
+// dbdriver.FirestoreAdmin.
 type AdminHandler struct {
-	databases *memstore.Store[dbRecord]
-	indexes   *memstore.Store[indexRecord]
-	fields    *memstore.Store[fieldRecord]
-	ops       *memstore.Store[operationRec]
-
-	opSeq atomic.Uint64
-
-	data    *Handler             // document plane, for database lifecycle and export/import
-	objects storagedriver.Bucket // destination of exports, source of imports
+	admin   dbdriver.FirestoreAdmin // nil when the driver has no admin API
+	data    *Handler                // document plane, source and target of export/import
+	objects storagedriver.Bucket    // destination of exports, source of imports
 }
 
 // AdminOption configures an AdminHandler.
 type AdminOption func(*AdminHandler)
 
-// WithData connects the admin API to the document data plane, so databases it
-// creates are served and can be exported and imported.
+// WithData connects the admin API to the document data plane, whose driver
+// holds the databases, indexes and fields.
 func WithData(data *Handler) AdminOption { return func(h *AdminHandler) { h.data = data } }
 
 // WithObjectStore sets the Cloud Storage backend that export and import use.
@@ -113,64 +61,33 @@ func WithObjectStore(objects storagedriver.Bucket) AdminOption {
 	return func(h *AdminHandler) { h.objects = objects }
 }
 
-// NewAdmin returns a Firestore Admin API handler with empty stores.
+// NewAdmin returns a Firestore Admin API handler. Without a driver that has an
+// admin API every call is 501.
 func NewAdmin(opts ...AdminOption) *AdminHandler {
-	h := &AdminHandler{
-		databases: memstore.New[dbRecord](),
-		indexes:   memstore.New[indexRecord](),
-		fields:    memstore.New[fieldRecord](),
-		ops:       memstore.New[operationRec](),
-	}
+	h := &AdminHandler{}
 
 	for _, o := range opts {
 		o(h)
 	}
 
 	if h.data != nil {
-		if holder, ok := h.data.db.(adminStateHolder); ok {
-			holder.RegisterAdminState(h)
-		}
+		h.admin, _ = h.data.db.(dbdriver.FirestoreAdmin)
 	}
 
 	return h
 }
 
-// registry returns the data plane's database registry, when it keeps one.
-func (h *AdminHandler) registry() (databaseRegistry, bool) {
-	if h.data == nil {
-		return nil, false
-	}
-
-	reg, ok := h.data.db.(databaseRegistry)
-
-	return reg, ok
-}
-
-// databaseExists reports whether index and field operations may target a
-// database: the (default) one, or any created through this API or restored.
-func (h *AdminHandler) databaseExists(project, database string) bool {
-	if database == defaultDatabaseID || h.databases.Has(dbKey(project, database)) {
-		return true
-	}
-
-	reg, ok := h.registry()
-
-	return ok && reg.DatabaseExists(project, database)
-}
-
 // adminPath is a parsed Firestore Admin URL.
 type adminPath struct {
-	project      string
-	database     string // "" for the databases collection
-	operation    string // set for .../operations/{op}
-	collGroup    string // set for .../collectionGroups/{cg}
-	index        string // set for .../collectionGroups/{cg}/indexes/{i}
-	field        string // set for .../collectionGroups/{cg}/fields/{f}
-	isIndexColl  bool   // .../collectionGroups/{cg}/indexes (collection)
-	isFieldColl  bool   // .../collectionGroups/{cg}/fields (collection)
-	isDatabase   bool   // .../databases/{db} (resource, no sub-collection)
-	isDatabases  bool   // .../databases (collection)
-	isOperations bool   // .../operations/{op}
+	project     string
+	database    string // "" for the databases collection
+	collGroup   string // set for .../collectionGroups/{cg}
+	index       string // set for .../collectionGroups/{cg}/indexes/{i}
+	field       string // set for .../collectionGroups/{cg}/fields/{f}
+	isIndexColl bool   // .../collectionGroups/{cg}/indexes (collection)
+	isFieldColl bool   // .../collectionGroups/{cg}/fields (collection)
+	isDatabase  bool   // .../databases/{db} (resource, no sub-collection)
+	isDatabases bool   // .../databases (collection)
 }
 
 // parseAdminPath splits an admin URL into its components. It returns ok=false
@@ -206,33 +123,14 @@ func parseAdminPath(urlPath string) (adminPath, bool) {
 	return p, true
 }
 
-// parseAdminSubPath handles paths below databases/{db}: operations and
-// collectionGroups/.../indexes. It returns false for documents (data-plane) and
-// any other unrecognized sub-resource.
+// parseAdminSubPath handles paths below databases/{db}/collectionGroups. It
+// returns false for documents (data-plane) and any other sub-resource.
 func parseAdminSubPath(parts []string, p *adminPath) bool {
 	p.database = parts[3]
 
-	const (
-		idxSub    = 4
-		opNameLen = 6 // projects/p/databases/db/operations/op
-	)
+	const idxSub = 4
 
-	switch parts[idxSub] {
-	case segOperations:
-		if len(parts) != opNameLen {
-			return false
-		}
-
-		p.operation = parts[5]
-		p.isOperations = true
-
-		return true
-	case segCollectionGroups:
-		return parseCollectionGroupPath(parts, p)
-	default:
-		// documents (data-plane) and anything else: not ours.
-		return false
-	}
+	return parts[idxSub] == segCollectionGroups && parseCollectionGroupPath(parts, p)
 }
 
 // parseCollectionGroupPath dispatches a .../collectionGroups/{cg}/... path to the
@@ -283,6 +181,11 @@ func lastSegment(urlPath string) string {
 
 // ServeHTTP dispatches an admin request by parsed shape and method.
 func (h *AdminHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if h.admin == nil {
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "this backend has no Firestore Admin API"))
+		return
+	}
+
 	if target, verb, ok := parseTransferPath(r.URL.Path); ok {
 		h.serveTransfer(w, r, &target, verb)
 		return
@@ -299,8 +202,6 @@ func (h *AdminHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.serveDatabasesCollection(w, r, &p)
 	case p.isDatabase:
 		h.serveDatabaseResource(w, r, &p)
-	case p.isOperations:
-		h.serveOperation(w, r, &p)
 	case p.isIndexColl:
 		h.serveIndexCollection(w, r, &p)
 	case p.isFieldColl:
@@ -319,7 +220,7 @@ func (h *AdminHandler) serveDatabasesCollection(w http.ResponseWriter, r *http.R
 	case http.MethodPost:
 		h.createDatabase(w, r, p)
 	case http.MethodGet:
-		h.listDatabases(w, p)
+		h.listDatabases(w, r, p)
 	default:
 		gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
 	}
@@ -329,7 +230,7 @@ func (h *AdminHandler) serveDatabasesCollection(w http.ResponseWriter, r *http.R
 func (h *AdminHandler) serveDatabaseResource(w http.ResponseWriter, r *http.Request, p *adminPath) {
 	switch r.Method {
 	case http.MethodGet:
-		h.getDatabase(w, p)
+		h.getDatabase(w, r, p)
 	case http.MethodPatch:
 		h.patchDatabase(w, r, p)
 	case http.MethodDelete:
@@ -337,11 +238,6 @@ func (h *AdminHandler) serveDatabaseResource(w http.ResponseWriter, r *http.Requ
 	default:
 		gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
 	}
-}
-
-// dbKey is the store key for a database resource name.
-func dbKey(project, databaseID string) string {
-	return "projects/" + project + "/databases/" + databaseID
 }
 
 // createDatabase implements FirestoreAdmin.CreateDatabase (an LRO). The
@@ -358,57 +254,46 @@ func (h *AdminHandler) createDatabase(w http.ResponseWriter, r *http.Request, p 
 		databaseID = stringField(body, "name") // fall back to a name segment if present
 	}
 
-	if databaseID == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "databaseId is required")
-		return
-	}
-
-	rec, err := buildDBRecord(p.project, databaseID, body)
+	cfg, err := databaseConfig(p.project, databaseID, body)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	if !h.databases.SetIfAbsent(dbKey(p.project, databaseID), rec) {
-		gcprest.WriteCErr(w, cerrors.Newf(cerrors.AlreadyExists, "database %q already exists", databaseID))
-		return
-	}
-
-	if reg, ok := h.registry(); ok {
-		reg.RegisterDatabase(p.project, databaseID)
-	}
-
-	h.writeDoneOperation(w, p.project, databaseID, databaseAnyResponse(&rec))
+	db, err := h.admin.CreateFirestoreDatabase(r.Context(), cfg)
+	writeDatabaseOperation(w, r, db, err)
 }
 
 // getDatabase implements FirestoreAdmin.GetDatabase.
-func (h *AdminHandler) getDatabase(w http.ResponseWriter, p *adminPath) {
-	rec, ok := h.databases.Get(dbKey(p.project, p.database))
-	if !ok {
-		gcprest.WriteCErr(w, cerrors.Newf(cerrors.NotFound, "database %q not found", p.database))
+func (h *AdminHandler) getDatabase(w http.ResponseWriter, r *http.Request, p *adminPath) {
+	db, err := h.admin.GetFirestoreDatabase(r.Context(), p.project, p.database)
+	if err != nil {
+		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, renderDatabase(&rec))
+	gcprest.WriteJSON(w, http.StatusOK, renderDatabase(db))
 }
 
 // listDatabases implements FirestoreAdmin.ListDatabases.
-func (h *AdminHandler) listDatabases(w http.ResponseWriter, p *adminPath) {
-	prefix := "projects/" + p.project + "/databases/"
+func (h *AdminHandler) listDatabases(w http.ResponseWriter, r *http.Request, p *adminPath) {
+	dbs, err := h.admin.ListFirestoreDatabases(r.Context(), p.project)
+	writeList(w, "databases", dbs, err, renderDatabase)
+}
 
-	var out []map[string]any
-
-	for _, key := range h.databases.Keys() {
-		if !strings.HasPrefix(key, prefix) {
-			continue
-		}
-
-		if rec, ok := h.databases.Get(key); ok {
-			out = append(out, renderDatabase(&rec))
-		}
+// writeList answers a list call with items under key.
+func writeList[T any](w http.ResponseWriter, key string, items []T, err error, render func(*T) map[string]any) {
+	if err != nil {
+		gcprest.WriteCErr(w, err)
+		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, map[string]any{"databases": out})
+	var out []map[string]any
+	for i := range items {
+		out = append(out, render(&items[i]))
+	}
+
+	gcprest.WriteJSON(w, http.StatusOK, map[string]any{key: out})
 }
 
 // patchDatabase implements FirestoreAdmin.UpdateDatabase (an LRO). Fields named
@@ -420,152 +305,30 @@ func (h *AdminHandler) patchDatabase(w http.ResponseWriter, r *http.Request, p *
 		return
 	}
 
-	mask := splitMask(r.URL.Query().Get("updateMask"))
-
-	key := dbKey(p.project, p.database)
-
-	updated, applyErr := h.applyDatabasePatch(key, body, mask)
-	if applyErr != nil {
-		gcprest.WriteCErr(w, applyErr)
-		return
-	}
-
-	h.writeDoneOperation(w, p.project, p.database, databaseAnyResponse(&updated))
-}
-
-// applyDatabasePatch mutates the stored record under key per body+mask and
-// returns the new record. It is a single store Update so concurrent patches
-// don't lose writes.
-func (h *AdminHandler) applyDatabasePatch(key string, body map[string]any, mask map[string]bool) (dbRecord, error) {
-	current, ok := h.databases.Get(key)
-	if !ok {
-		return dbRecord{}, cerrors.Newf(cerrors.NotFound, "database %q not found", current.databaseID)
-	}
-
-	next, err := patchDBRecord(&current, body, mask)
+	update, err := databaseUpdate(body, splitMask(r.URL.Query().Get("updateMask")))
 	if err != nil {
-		return dbRecord{}, err
+		gcprest.WriteCErr(w, err)
+		return
 	}
 
-	h.databases.Set(key, next)
-
-	return next, nil
+	db, err := h.admin.UpdateFirestoreDatabase(r.Context(), p.project, p.database, update)
+	writeDatabaseOperation(w, r, db, err)
 }
 
-// deleteDatabase implements FirestoreAdmin.DeleteDatabase (an LRO). A database
-// with delete protection enabled cannot be deleted; a supplied etag must match.
+// deleteDatabase implements FirestoreAdmin.DeleteDatabase (an LRO), whose
+// response is the deleted Database.
 func (h *AdminHandler) deleteDatabase(w http.ResponseWriter, r *http.Request, p *adminPath) {
-	key := dbKey(p.project, p.database)
+	db, err := h.admin.DeleteFirestoreDatabase(r.Context(), p.project, p.database, r.URL.Query().Get("etag"))
+	writeDatabaseOperation(w, r, db, err)
+}
 
-	rec, ok := h.databases.Get(key)
-	if !ok {
-		gcprest.WriteCErr(w, cerrors.Newf(cerrors.NotFound, "database %q not found", p.database))
+func writeDatabaseOperation(w http.ResponseWriter, r *http.Request, db *dbdriver.FirestoreDatabase, err error) {
+	if err != nil {
+		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	if etag := r.URL.Query().Get("etag"); etag != "" && etag != rec.etag {
-		gcprest.WriteCErr(w, cerrors.New(cerrors.FailedPrecondition, "etag mismatch"))
-		return
-	}
-
-	if rec.deleteProtection == deleteProtectionEnabled {
-		gcprest.WriteCErr(w, cerrors.Newf(cerrors.FailedPrecondition,
-			"database %q has delete protection enabled", p.database))
-
-		return
-	}
-
-	h.databases.Delete(key)
-	h.dropDatabaseRecords(key)
-
-	if reg, ok := h.registry(); ok {
-		reg.DropDatabase(p.project, p.database)
-	}
-
-	// DeleteDatabase's LRO response is the deleted Database.
-	h.writeDoneOperation(w, p.project, p.database, databaseAnyResponse(&rec))
-}
-
-// dropDatabaseRecords removes the index and field records of a deleted
-// database, so a database recreated under the same id starts without them.
-func (h *AdminHandler) dropDatabaseRecords(database string) {
-	prefix := database + "/" + segCollectionGroups + "/"
-
-	for _, key := range h.indexes.Keys() {
-		if strings.HasPrefix(key, prefix) {
-			h.indexes.Delete(key)
-		}
-	}
-
-	for _, key := range h.fields.Keys() {
-		if strings.HasPrefix(key, prefix) {
-			h.fields.Delete(key)
-		}
-	}
-}
-
-// serveOperation handles GET (poll) and DELETE on an admin operation name.
-func (h *AdminHandler) serveOperation(w http.ResponseWriter, r *http.Request, p *adminPath) {
-	name := "projects/" + p.project + "/databases/" + p.database + "/operations/" + p.operation
-
-	switch r.Method {
-	case http.MethodGet:
-		rec, ok := h.ops.Get(name)
-		if !ok {
-			gcprest.WriteError(w, http.StatusNotFound, "notFound", "operation "+name+" not found")
-			return
-		}
-
-		gcprest.WriteJSON(w, http.StatusOK, doneOperationJSON(name, rec.response, rec.metadata))
-	case http.MethodDelete:
-		if !h.ops.Delete(name) {
-			gcprest.WriteError(w, http.StatusNotFound, "notFound", "operation "+name+" not found")
-			return
-		}
-
-		gcprest.WriteJSON(w, http.StatusOK, map[string]any{})
-	default:
-		gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
-	}
-}
-
-// writeDoneOperation records a completed operation whose Any response is
-// resp (already carrying its @type) and writes the operation envelope. Because
-// every CloudEmu mutation completes synchronously the operation is returned
-// already done; it is also stored so a client that polls the operation name
-// resolves the same done result.
-func (h *AdminHandler) writeDoneOperation(w http.ResponseWriter, project, database string, resp map[string]any) {
-	h.writeDoneOperationMeta(w, project, database, resp, nil)
-}
-
-// writeDoneOperationMeta is writeDoneOperation with typed operation metadata
-// (nil when the operation carries none).
-func (h *AdminHandler) writeDoneOperationMeta(
-	w http.ResponseWriter, project, database string, resp, metadata map[string]any,
-) {
-	name := "projects/" + project + "/databases/" + database + "/operations/" + h.nextOpID()
-	h.ops.Set(name, operationRec{response: resp, metadata: metadata})
-	gcprest.WriteJSON(w, http.StatusOK, doneOperationJSON(name, resp, metadata))
-}
-
-// nextOpID returns a unique operation id.
-func (h *AdminHandler) nextOpID() string {
-	return strconv.FormatUint(h.opSeq.Add(1), 10) + "-" + randHex()
-}
-
-// doneOperationJSON builds a completed google.longrunning.Operation envelope.
-func doneOperationJSON(name string, response, metadata map[string]any) map[string]any {
-	out := map[string]any{
-		"name":     name,
-		"done":     true,
-		"response": response,
-	}
-
-	if metadata != nil {
-		out["metadata"] = metadata
-	}
-
-	return out
+	writeOperation(w, r, renderDatabase(db), typeDatabase)
 }
 
 // decodeAdminBody reads a JSON object body into a generic map. An empty body is
@@ -612,15 +375,4 @@ func splitMask(raw string) map[string]bool {
 	}
 
 	return out
-}
-
-// randHex returns 8 random hex characters for operation/uid suffixes.
-func randHex() string {
-	var b [4]byte
-
-	if _, err := rand.Read(b[:]); err != nil {
-		return "0"
-	}
-
-	return hex.EncodeToString(b[:])
 }
