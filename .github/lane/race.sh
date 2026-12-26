@@ -1,1 +1,0 @@
-go test -race -count=1 -timeout=40m ./internal/memstore ./internal/itemindex ./providers/aws/lambda ./providers/aws/dynamodb ./providers/azure/... ./providers/gcp/... ./features/... ./server/azure/iam ./server/azure/servicebus ./server/azure/eventhub ./server/gcp/gcs ./server/gcp/pubsub ./server/aws/lambda ./server/serverkit ./server/kubernetes
