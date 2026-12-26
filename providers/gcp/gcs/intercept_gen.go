@@ -1181,6 +1181,16 @@ func (a *API) StartResumableUpload(ctx context.Context, up *driver.ResumableUplo
 		func(ctx context.Context) (string, error) { return a.Mock.StartResumableUpload(ctx, up) })
 }
 
+func (a *API) StoredBytes(ctx context.Context, bucket string) (map[string]int64, error) {
+	if a.chain == nil {
+		return a.Mock.StoredBytes(ctx, bucket)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "StoredBytes", CanFail: true},
+		func() map[string]any { return map[string]any{"bucket": bucket} },
+		func(ctx context.Context) (map[string]int64, error) { return a.Mock.StoredBytes(ctx, bucket) })
+}
+
 func (a *API) TakeResumableUpload(ctx context.Context, id string) (*driver.ResumableUpload, []byte, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
