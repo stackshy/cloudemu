@@ -10,6 +10,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/monitoring/alarmeval"
 	"github.com/stackshy/cloudemu/v2/internal/monitoring/metricstore"
@@ -86,12 +87,14 @@ type Mock struct {
 	activityMu       sync.Mutex
 	activityLog      []driver.ActivityLogEvent
 	opts             *config.Options
+	// webhooks runs the webhook deliveries; Close and Restore stop them.
+	webhooks *lifecycle.Pool
 }
 
 // New creates a new Azure Monitor mock with the given configuration options.
 // It installs a real-HTTP webhook deliverer by default so an alert breach that
 // fires an action group with webhook receivers actually POSTs to them in
-// production (mirroring eventgrid.New wiring a real httpClient). Tests may swap
+// production (as eventgrid.New does). Tests may swap
 // it via SetWebhookDeliverer.
 func New(opts *config.Options) *Mock {
 	return &Mock{
@@ -100,6 +103,7 @@ func New(opts *config.Options) *Mock {
 		channels:         memstore.New[*driver.NotificationChannelInfo](),
 		actionGroups:     memstore.New[*actionGroupData](),
 		webhookDeliverer: newHTTPWebhookDeliverer(),
+		webhooks:         lifecycle.NewPool(opts, "monitor action group webhook", maxDeliveries, lifecycle.DefaultQueue),
 		opts:             opts,
 	}
 }

@@ -79,6 +79,16 @@ func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resource
 	return h.store.PurgeResourceGroup(ctx, subscription, resourceGroup)
 }
 
+// EvictTree drops the tag sets at and under a deleted ARM id.
+func (h *Handler) EvictTree(id string) {
+	h.store.EvictTree(id)
+}
+
+// MoveTree re-keys the tag sets of a resource that moved to another group.
+func (h *Handler) MoveTree(mv armscope.Move) {
+	h.store.MoveTree(mv)
+}
+
 // Matches reports whether the handler serves r.
 func (h *Handler) Matches(r *http.Request) bool {
 	return h.claims(r)

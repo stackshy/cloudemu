@@ -39,7 +39,11 @@ internal/monitoring/metricstore.Store.series	building-block	-	storage building b
 internal/monitoring/metricstore.Store.watchers	building-block	-	storage building block; the provider that holds it saves it
 internal/settle.Set.m	building-block	-	storage building block; the provider that holds it saves it
 internal/settle.Set.mu	building-block	-	storage building block; the provider that holds it saves it
+internal/snapshot.Gate.paused	building-block	-	writer gate: the running pause of the writers; it holds no saved state
 internal/snapshot.Gate.scopes	building-block	-	writer gate: the live write scopes of the process; it holds no saved state
+internal/snapshot.pause.changed	building-block	-	writer gate: the running pause of the writers; it holds no saved state
+internal/snapshot.pause.over	building-block	-	writer gate: the running pause of the writers; it holds no saved state
+internal/snapshot.pause.retired	building-block	-	writer gate: the running pause of the writers; it holds no saved state
 internal/statemachine.Machine.callbacks	building-block	-	storage building block; the provider that holds it saves it
 internal/statemachine.Machine.mu	building-block	-	storage building block; the provider that holds it saves it
 internal/statemachine.Machine.states	building-block	-	storage building block; the provider that holds it saves it
@@ -135,7 +139,6 @@ server/gcp/apigateway.Handler.responses	debt	C1	WS2-08
 server/gcp/cloudasset.Handler.mu	debt	C1	WS2-27
 server/gcp/cloudasset.Handler.operations	debt	C1	WS2-27
 server/gcp/clouddns.Handler.opSeq	debt	A3	WS2-10
-server/gcp/cloudfunctions.Handler.mu	lock	G1	WS2-64
 server/gcp/cloudsql.Handler.mu	debt	C1	WS2-13
 server/gcp/cloudsql.Handler.opSeq	debt	C1	WS2-13
 server/gcp/cloudsql.Handler.ops	debt	C1	WS2-13
@@ -144,11 +147,6 @@ server/gcp/firestore.AdminHandler.fields	debt	A1	WS2-47
 server/gcp/firestore.AdminHandler.indexes	debt	A1	WS2-47
 server/gcp/firestore.AdminHandler.opSeq	debt	C1	WS2-47
 server/gcp/firestore.AdminHandler.ops	debt	C1	WS2-47
-server/gcp/firestore.Handler.commitMu	lock	G1	WS2-63
-server/gcp/firestore.Handler.lastCommit	debt	G1	WS2-63
-server/gcp/firestore.Handler.timeMu	lock	G1	WS2-63
-server/gcp/firestore.transactionRegistry.mu	debt	G1	WS2-63
-server/gcp/firestore.transactionRegistry.state	debt	G1	WS2-63
 server/gcp/firestore/admin.go:NewAdmin:memstore.New	debt	A1	WS2-47	4
 server/gcp/lro.Registry.mu	debt	C1	WS2-09
 server/gcp/lro.Registry.ops	debt	C1	WS2-09
@@ -168,6 +166,8 @@ server/oci/workrequest.Store.requests	debt	C1	WS2-14
 server/oci/workrequest/workrequest.go:New:memstore.New	debt	C1	WS2-14
 server/serverkit.App.adminToken	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
 server/serverkit.App.exportMu	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
+server/serverkit.App.installMu	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
+server/serverkit.App.installWarnings	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
 server/serverkit.App.providerSet	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
 server/serverkit.App.rebuildMu	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
 server/serverkit.App.vcr	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
@@ -183,6 +183,7 @@ server/serverkit.flusher.wg	process	-	serve process: listeners, persistence sche
 server/serverkit.scheduler.cancel	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
 server/serverkit.scheduler.entries	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
 server/serverkit.scheduler.wg	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
+server/serverkit/install.go:startStep:lifecycle.NewGroup	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
 server/serverkit/serverkit.go:New:chaos.New	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
 server/serverkit/serverkit.go:New:inject.NewInjector	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
 server/serverkit/serverkit.go:New:snapshot.NewGate	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring

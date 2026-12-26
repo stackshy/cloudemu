@@ -1,0 +1,17 @@
+# https://cloud.google.com/storage/docs/json_api/v1/status-codes
+status: 429
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 429,
+    "errors": [
+      {
+        "domain": "usageLimits",
+        "message": "injected throttle",
+        "reason": "rateLimitExceeded"
+      }
+    ],
+    "message": "injected throttle"
+  }
+}

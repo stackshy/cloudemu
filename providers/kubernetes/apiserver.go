@@ -16,10 +16,10 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"net/http"
 	"sync"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/outbound"
 )
 
 // PathPrefix is the URL segment that namespaces every cluster's data plane.
@@ -49,7 +49,7 @@ type APIServer struct {
 	// each ClusterState at RegisterCluster time, the same way the rest of
 	// this server's options are threaded down.
 	admissionEnabled bool
-	admissionClient  *http.Client
+	admissionClient  outbound.Client
 
 	// lifecycleProgression turns on KWOK-style staged Pod lifecycle for clusters
 	// registered after the call (see SetLifecycleProgression). Default false keeps
@@ -199,7 +199,7 @@ func (s *APIServer) SetAdmissionEnabled(enabled bool) {
 // webhooks for clusters registered after the call. Tests use this to inject
 // a client that trusts an httptest.NewTLSServer's certificate instead of
 // wiring up real TLS trust for a fake webhook endpoint.
-func (s *APIServer) SetAdmissionHTTPClient(c *http.Client) {
+func (s *APIServer) SetAdmissionHTTPClient(c outbound.Client) {
 	s.mu.Lock()
 	s.admissionClient = c
 	s.mu.Unlock()

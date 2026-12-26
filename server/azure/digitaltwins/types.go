@@ -3,7 +3,7 @@ package digitaltwins
 import (
 	"encoding/json"
 
-	"github.com/stackshy/cloudemu/v2/providers/azure/digitaltwins"
+	"github.com/stackshy/cloudemu/v2/services/digitaltwins/driver"
 )
 
 // instanceRequest is the ARM PUT/PATCH body. location, tags and identity are
@@ -70,7 +70,7 @@ type listResponse struct {
 }
 
 // toResponse projects a stored resource onto its ARM wire representation.
-func toResponse(inst *digitaltwins.Instance) instanceResponse {
+func toResponse(inst *driver.Instance) instanceResponse {
 	return instanceResponse{
 		ID:       inst.ARMID(),
 		Name:     inst.Name,
@@ -88,7 +88,7 @@ func toResponse(inst *digitaltwins.Instance) instanceResponse {
 	}
 }
 
-func toIdentityResponse(in *digitaltwins.Identity) *identityResponse {
+func toIdentityResponse(in *driver.Identity) *identityResponse {
 	if in == nil {
 		return nil
 	}
@@ -107,17 +107,17 @@ func toIdentityResponse(in *digitaltwins.Identity) *identityResponse {
 
 // toDriverIdentity maps a wire identity request onto the driver identity. Only
 // the type and the user-assigned id keys are carried; the mock mints the ids.
-func toDriverIdentity(in *identityRequest) *digitaltwins.Identity {
+func toDriverIdentity(in *identityRequest) *driver.Identity {
 	if in == nil {
 		return nil
 	}
 
-	out := &digitaltwins.Identity{Type: in.Type}
+	out := &driver.Identity{Type: in.Type}
 
 	if len(in.UserAssigned) > 0 {
-		out.UserAssigned = make(map[string]digitaltwins.UserAssignedValue, len(in.UserAssigned))
+		out.UserAssigned = make(map[string]driver.UserAssignedValue, len(in.UserAssigned))
 		for id := range in.UserAssigned {
-			out.UserAssigned[id] = digitaltwins.UserAssignedValue{}
+			out.UserAssigned[id] = driver.UserAssignedValue{}
 		}
 	}
 

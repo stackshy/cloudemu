@@ -1,19 +1,171 @@
 package serverkit
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/rds"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/enginetest"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 )
+
+// keptDatabases is a DatabaseEngine that holds the ids it provisioned until
+// ResetEngine drops them. Provision of the id slow waits for release.
+type keptDatabases struct {
+	slow    string
+	entered chan struct{}
+	release chan struct{}
+
+	mu     sync.Mutex
+	ids    map[string]bool
+	resets int
+}
+
+func newKeptDatabases(slow string) *keptDatabases {
+	return &keptDatabases{slow: slow, entered: make(chan struct{}), release: make(chan struct{}), ids: map[string]bool{}}
+}
+
+func (e *keptDatabases) Provision(_ context.Context, req config.ProvisionRequest) (config.ProvisionResult, error) {
+	if req.InstanceID == e.slow {
+		close(e.entered)
+		<-e.release
+	}
+
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	e.ids[req.InstanceID] = true
+
+	return config.ProvisionResult{Host: "127.0.0.1", Port: 5432}, nil
+}
+
+func (e *keptDatabases) Deprovision(_ context.Context, id string) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	delete(e.ids, id)
+
+	return nil
+}
+
+func (e *keptDatabases) ResetEngine(context.Context) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	clear(e.ids)
+	e.resets++
+
+	return nil
+}
+
+func (e *keptDatabases) resetCount() int {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	return e.resets
+}
+
+func (e *keptDatabases) holds(id string) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	return e.ids[id]
+}
+
+var errDatabaseDropped = errors.New("CreateDBInstance(fresh) succeeded on the new set, but the reset then dropped its database")
+
+// TestResetKeepsDatabasesOfFreshSet: a reset waits for an engine call of the
+// old set before it empties the engine. A database created in that time is
+// not lost: the create waits until the reset is done.
+func TestResetKeepsDatabasesOfFreshSet(t *testing.T) {
+	engine := newKeptDatabases("old")
+	app := newTestApp(t, Config{
+		Providers: []string{"aws"}, Host: "127.0.0.1", Ports: map[string]string{"aws": "0"}, Admin: true,
+		Engines: Engines{Database: engine},
+	})
+
+	srv := httptest.NewServer(app.handlerFor(app.backends["aws"], nil))
+	defer srv.Close()
+
+	client := rdsClientFor(t, srv.URL)
+
+	var wg sync.WaitGroup
+
+	wg.Go(func() { createDBInstance(t, client, "old") })
+	<-engine.entered
+
+	wg.Go(func() {
+		if code, body := postAdmin(t, srv, "reset", nil); code != http.StatusOK {
+			t.Errorf("reset = %d %s, want 200", code, body)
+		}
+	})
+	time.Sleep(200 * time.Millisecond) // the reset now waits for the old call
+
+	created := make(chan struct{})
+
+	wg.Go(func() {
+		defer close(created)
+
+		createDBInstance(t, client, "fresh")
+	})
+
+	select {
+	case <-created:
+	case <-time.After(200 * time.Millisecond):
+	}
+
+	close(engine.release)
+	wg.Wait()
+
+	servetest.Expect(t, nil, "fresh database", func() error {
+		if !engine.holds("fresh") {
+			return errDatabaseDropped
+		}
+
+		return nil
+	})
+
+	out, err := client.DescribeDBInstances(t.Context(), &rds.DescribeDBInstancesInput{})
+	if err != nil || len(out.DBInstances) != 1 || aws.ToString(out.DBInstances[0].DBInstanceIdentifier) != "fresh" {
+		t.Fatalf("instances after the reset = %+v, %v; want only fresh", out, err)
+	}
+}
+
+// postAdmin posts body to a /_cloudemu endpoint of srv.
+func postAdmin(t *testing.T, srv *httptest.Server, endpoint string, body []byte) (status int, answer string) {
+	t.Helper()
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL+"/_cloudemu/"+endpoint, bytes.NewReader(body))
+	if err != nil {
+		t.Error(err)
+
+		return 0, ""
+	}
+
+	resp, err := srv.Client().Do(req)
+	if err != nil {
+		t.Error(err)
+
+		return 0, ""
+	}
+	defer resp.Body.Close()
+
+	b, _ := io.ReadAll(resp.Body)
+
+	return resp.StatusCode, string(b)
+}
 
 func rdsClientFor(t *testing.T, url string) *rds.Client {
 	t.Helper()
@@ -40,7 +192,7 @@ func createDBInstance(t *testing.T, client *rds.Client, id string) {
 		MasterUsername:       aws.String("appuser"),
 		MasterUserPassword:   aws.String("app-secret-pw"),
 	}); err != nil {
-		t.Fatalf("CreateDBInstance %s: %v", id, err)
+		t.Errorf("CreateDBInstance %s: %v", id, err)
 	}
 }
 

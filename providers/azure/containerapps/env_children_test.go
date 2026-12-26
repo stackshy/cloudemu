@@ -8,13 +8,14 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/azure/containerapps"
+	"github.com/stackshy/cloudemu/v2/services/containerapps/driver"
 )
 
 func mustNamedEnv(t *testing.T, m *containerapps.Mock, name string) {
 	t.Helper()
 
 	if _, _, err := m.CreateOrUpdateEnvironment(context.Background(), sub, rg, name,
-		containerapps.EnvironmentInput{Location: region}); err != nil {
+		driver.EnvironmentInput{Location: region}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -24,15 +25,15 @@ func mustChildren(t *testing.T, m *containerapps.Mock, env string) {
 
 	ctx := context.Background()
 
-	if _, err := m.PutDaprComponent(ctx, sub, rg, env, &containerapps.DaprComponent{
+	if _, err := m.PutDaprComponent(ctx, sub, rg, env, &driver.DaprComponent{
 		Name: "d1", ComponentType: "state.redis", Version: "v1",
-		Secrets: []containerapps.DaprSecret{{Name: "k", Value: "v"}},
+		Secrets: []driver.DaprSecret{{Name: "k", Value: "v"}},
 	}); err != nil {
 		t.Fatal(err)
 	}
 
-	if _, err := m.PutEnvStorage(ctx, sub, rg, env, &containerapps.EnvStorage{
-		Name: "s1", AzureFile: &containerapps.AzureFileStorage{
+	if _, err := m.PutEnvStorage(ctx, sub, rg, env, &driver.EnvStorage{
+		Name: "s1", AzureFile: &driver.AzureFileStorage{
 			AccountName: "a", AccountKey: "k", ShareName: "sh", AccessMode: "ReadWrite",
 		},
 	}); err != nil {
@@ -61,7 +62,7 @@ func TestEnvChildrenValidation(t *testing.T) {
 	ctx := context.Background()
 	m := newMock()
 
-	if _, err := m.PutDaprComponent(ctx, sub, rg, "missing", &containerapps.DaprComponent{
+	if _, err := m.PutDaprComponent(ctx, sub, rg, "missing", &driver.DaprComponent{
 		Name: "d1", ComponentType: "state.redis", Version: "v1",
 	}); !cerrors.IsNotFound(err) {
 		t.Errorf("dapr under a missing env: %v, want NotFound", err)
@@ -74,16 +75,16 @@ func TestEnvChildrenValidation(t *testing.T) {
 		put  func() error
 	}{
 		{"dapr without version", func() error {
-			_, err := m.PutDaprComponent(ctx, sub, rg, envNm, &containerapps.DaprComponent{Name: "d", ComponentType: "x"})
+			_, err := m.PutDaprComponent(ctx, sub, rg, envNm, &driver.DaprComponent{Name: "d", ComponentType: "x"})
 			return err
 		}},
 		{"storage bad accessMode", func() error {
-			_, err := m.PutEnvStorage(ctx, sub, rg, envNm, &containerapps.EnvStorage{Name: "s",
-				AzureFile: &containerapps.AzureFileStorage{AccountName: "a", ShareName: "s", AccessMode: "Write"}})
+			_, err := m.PutEnvStorage(ctx, sub, rg, envNm, &driver.EnvStorage{Name: "s",
+				AzureFile: &driver.AzureFileStorage{AccountName: "a", ShareName: "s", AccessMode: "Write"}})
 			return err
 		}},
 		{"storage without azureFile", func() error {
-			_, err := m.PutEnvStorage(ctx, sub, rg, envNm, &containerapps.EnvStorage{Name: "s"})
+			_, err := m.PutEnvStorage(ctx, sub, rg, envNm, &driver.EnvStorage{Name: "s"})
 			return err
 		}},
 	}

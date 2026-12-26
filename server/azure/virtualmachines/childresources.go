@@ -7,6 +7,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
@@ -37,23 +38,12 @@ func writePutErr(w http.ResponseWriter, err error) {
 		return
 	}
 
-	azurearm.WriteCErr(w, err)
-}
-
-// writeDeleteResult answers a delete: 200 when it removed the resource, 204
-// when there was nothing to remove (ARM deletes are idempotent), and 409 with
-// conflictCode when the resource still has children.
-func writeDeleteResult(w http.ResponseWriter, err error, conflictCode string) {
-	switch {
-	case err == nil:
-		w.WriteHeader(http.StatusOK)
-	case cerrors.IsNotFound(err):
-		w.WriteHeader(http.StatusNoContent)
-	case cerrors.IsFailedPrecondition(err):
-		azurearm.WriteError(w, http.StatusConflict, conflictCode, cerrors.Message(err))
-	default:
-		azurearm.WriteCErr(w, err)
+	if cerrors.ReasonOf(err) == computedriver.AzureCodeNetworkInterfaceNotFound {
+		azurearm.WriteError(w, http.StatusBadRequest, computedriver.AzureCodeNetworkInterfaceNotFound, cerrors.Message(err))
+		return
 	}
+
+	azurearm.WriteCErr(w, err)
 }
 
 // writeAsyncPut answers a long-running PUT or PATCH the way ARM does: the
@@ -98,8 +88,8 @@ func childID(subscription, resourceGroup, parentType, parentName string, segs ..
 }
 
 // writeVMPutErr answers a failed VM create or update. A network interface
-// already attached to another VM is ARM's 400 NicInUse; anything else maps by
-// its canonical code.
+// already attached to another VM is ARM's 400 NicInUse and a missing one 400
+// NetworkInterfaceNotFound; anything else maps by its canonical code.
 func writeVMPutErr(w http.ResponseWriter, subscription string, err error) {
 	var inUse *netdriver.AzureNICInUseError
 	if errors.As(err, &inUse) {
@@ -108,6 +98,11 @@ func writeVMPutErr(w http.ResponseWriter, subscription string, err error) {
 			" is used by existing resource "+inUse.VMID+". In order to delete the network interface, it must be"+
 			" dissociated from the resource. To learn more, see aka.ms/deletenic.")
 
+		return
+	}
+
+	if cerrors.ReasonOf(err) == computedriver.AzureCodeNetworkInterfaceNotFound {
+		azurearm.WriteError(w, http.StatusBadRequest, computedriver.AzureCodeNetworkInterfaceNotFound, cerrors.Message(err))
 		return
 	}
 

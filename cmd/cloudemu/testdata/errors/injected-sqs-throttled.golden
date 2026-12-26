@@ -1,0 +1,10 @@
+# https://docs.aws.amazon.com/AWSSimpleQueueService/latest/APIReference/API_SendMessage.html
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: RequestThrottled
+X-Amzn-Query-Error: RequestThrottled;Sender
+
+{
+  "Message": "injected throttle",
+  "__type": "RequestThrottled"
+}

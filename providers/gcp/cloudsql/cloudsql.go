@@ -1,6 +1,6 @@
 // Package cloudsql provides an in-memory mock of GCP Cloud SQL. It
 // implements relationaldb/driver.RelationalDB so the same backend serves both
-// the portable API (relationaldb.DB) and the SDK-compat HTTP layer.
+// the typed Go API and the SDK-compat HTTP layer.
 //
 // Cloud SQL has no Aurora-style cluster concept: the cluster methods on the
 // driver interface return InvalidArgument. Instances and snapshots (a.k.a.

@@ -36,7 +36,6 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	cosmosprov "github.com/stackshy/cloudemu/v2/providers/azure/cosmosdb"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
@@ -87,29 +86,25 @@ type AccountPurger interface {
 // Handler serves Microsoft.DocumentDB/databaseAccounts ARM requests against a
 // database driver.
 type Handler struct {
-	db     dbdriver.Database
+	db     Store
 	attrs  attrBackend   // nil when the driver doesn't expose account attributes
 	purger AccountPurger // tears down an account's data-plane footprint on delete
-	meta   *cosmosprov.Meta
 }
 
-// metaProvider is the optional capability the Azure cosmos provider exposes to
-// share its Cosmos resource store (RBAC lives there).
-type metaProvider interface {
-	Meta() *cosmosprov.Meta
+// Store is the Cosmos backend the handler needs: the accounts' tables and the
+// Cosmos resource state (RBAC lives there).
+type Store interface {
+	dbdriver.Database
+	Meta() dbdriver.CosmosMeta
 }
 
 // New returns a Cosmos-account handler backed by db. purger is the cosmos
 // data-plane handler, to which account DELETE is delegated so an account is torn
 // down fully (tables, attributes and data-plane bookkeeping), not shallowly.
-func New(db dbdriver.Database, purger AccountPurger) *Handler {
-	h := &Handler{db: db, purger: purger, meta: cosmosprov.NewMeta(nil)}
+func New(db Store, purger AccountPurger) *Handler {
+	h := &Handler{db: db, purger: purger}
 	if a, ok := db.(attrBackend); ok {
 		h.attrs = a
-	}
-
-	if mp, ok := db.(metaProvider); ok && mp.Meta() != nil {
-		h.meta = mp.Meta()
 	}
 
 	return h

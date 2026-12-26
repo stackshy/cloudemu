@@ -10,10 +10,6 @@ import (
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
-// gen2UploadBucketPrefix starts the name of the bucket a gen2 upload URL's
-// storageSource names; the project id follows.
-const gen2UploadBucketPrefix = "gcf-v2-uploads-"
-
 // generateUploadURL answers functions:generateUploadUrl, the first step of a
 // source-upload deploy.
 func (h *Handler) generateUploadURL(w http.ResponseWriter, r *http.Request, p functionPath) {

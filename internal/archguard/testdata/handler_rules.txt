@@ -26,12 +26,12 @@ server/aws/kinesis	debt	G1	G1-def-server-rules
 server/aws/kinesisvideo	debt	G1	G1-def-server-rules
 server/aws/kms	debt	G1	G1-def-server-rules	5
 server/aws/lambda	debt	G1	G1-def-server-rules	19
-server/aws/networkfirewall	debt	G1	G1-def-server-rules	2
+server/aws/networkfirewall	debt	G1	G1-def-server-rules
 server/aws/rds	debt	G1	G1-def-server-rules	16
 server/aws/redshift	debt	G1	G1-def-server-rules	5
 server/aws/resourceexplorer2	debt	G1	G1-def-server-rules	3
 server/aws/resourcegroupstaggingapi	debt	G1	G1-def-server-rules	4
-server/aws/route53	debt	G1	G1-def-server-rules	21
+server/aws/route53	debt	G1	G1-def-server-rules	20
 server/aws/s3	debt	G1	G1-def-server-rules	35
 server/aws/s3control	debt	G1	G1-def-server-rules
 server/aws/sagemaker	debt	G1	G1-def-server-rules
@@ -82,7 +82,7 @@ server/azure/images	debt	G1	G1-def-server-rules	12
 server/azure/keyvault	debt	G1	G1-def-server-rules	15
 server/azure/kusto	debt	G1	G1-def-server-rules
 server/azure/loadbalancer	debt	G1	G1-def-server-rules	16
-server/azure/loganalytics	debt	G1	G1-def-server-rules	3
+server/azure/loganalytics	debt	G1	G1-def-server-rules
 server/azure/logic	debt	G1	G1-def-server-rules
 server/azure/monitor	debt	G1	G1-def-server-rules	6
 server/azure/mysqlflex	debt	G1	G1-def-server-rules	4
@@ -103,7 +103,7 @@ server/azure/subscriptions	debt	G1	G1-def-server-rules
 server/azure/synapse	debt	G1	G1-def-server-rules
 server/azure/tablestorage	debt	G1	G1-def-server-rules	9
 server/azure/tags	debt	G1	G1-def-server-rules	2
-server/azure/virtualmachines	debt	G1	G1-def-server-rules	67
+server/azure/virtualmachines	debt	G1	G1-def-server-rules	62
 server/azure/vnet	debt	G1	G1-def-server-rules	74
 server/gcp/accesscontextmanager	debt	G1	G1-def-server-rules	2
 server/gcp/alloydb	debt	G1	G1-def-server-rules	4
@@ -116,7 +116,7 @@ server/gcp/certificatemanager	debt	G1	G1-def-server-rules	4
 server/gcp/cloudasset	debt	G1	G1-def-server-rules	4
 server/gcp/clouddeploy	debt	G1	G1-def-server-rules	3
 server/gcp/clouddns	debt	G1	G1-def-server-rules	17
-server/gcp/cloudfunctions	debt	G1	G1-def-server-rules	30
+server/gcp/cloudfunctions	debt	G1	G1-def-server-rules	9
 server/gcp/cloudids	debt	G1	G1-def-server-rules	2
 server/gcp/cloudlogging	debt	G1	G1-def-server-rules	3
 server/gcp/cloudrun	debt	G1	G1-def-server-rules	7
@@ -131,7 +131,7 @@ server/gcp/datastream	debt	G1	G1-def-server-rules	2
 server/gcp/eventarc	debt	G1	G1-def-server-rules	31
 server/gcp/fcm	debt	G1	G1-def-server-rules	4
 server/gcp/filestore	debt	G1	G1-def-server-rules	4
-server/gcp/firestore	debt	G1	G1-def-server-rules	58
+server/gcp/firestore	debt	G1	G1-def-server-rules	44
 server/gcp/gcs	debt	G1	G1-def-server-rules	37
 server/gcp/gke	debt	G1	G1-def-server-rules	6
 server/gcp/gkebackup	debt	G1	G1-def-server-rules	2

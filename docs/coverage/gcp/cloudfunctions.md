@@ -39,16 +39,22 @@ GCP's `serverless` service · portable interface `driver.Serverless` · [GCP ind
 
 Discovered by type assertion; only some providers implement these.
 
-### FunctionDocuments
+### GCPFunctions
 
-FunctionDocuments is an optional capability of a Cloud Functions backend. It
+GCPFunctions is an optional capability only GCP Cloud Functions has: the
 
 | Operation | Description |
 | --- | --- |
-| `DeleteFunctionDocument` | DeleteFunctionDocument removes the document of a function. A function |
-| `Document` | Document returns the document stored under key (DocumentKey). |
-| `DocumentKeys` | DocumentKeys returns the keys that start with prefix, in order. |
-| `WriteFunctionDocument` | WriteFunctionDocument stores the document of a function, replacing any |
+| `BumpGen1Metadata` | BumpGen1Metadata is the last step of a 1st gen update: it merges meta |
+| `CreateGen2Function` | CreateGen2Function deploys fn and the Cloud Run service behind it. Source |
+| `DeleteGen1Metadata` | DeleteGen1Metadata is the last step of a 1st gen delete. A function |
+| `DeleteGen2Function` | DeleteGen2Function removes a function and its Cloud Run service, and |
+| `Gen1Metadata` | Gen1Metadata returns the metadata of a function. One created through the |
+| `GetGen2Function` |  |
+| `ListGen1Metadata` | ListGen1Metadata returns the stored metadata, ordered by name. |
+| `ListGen2Functions` | ListGen2Functions returns every 2nd gen function, ordered by name. |
+| `PutGen1Metadata` | PutGen1Metadata is the last step of a 1st gen create. It fills in what the |
+| `UpdateGen2Function` | UpdateGen2Function merges fn into the function under mask and redeploys |
 
 ### SourceUploads
 

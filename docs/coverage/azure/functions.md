@@ -35,6 +35,53 @@ Azure's `serverless` service · portable interface `driver.Serverless` · [Azure
 | `UpdateEventSourceMapping` |  |
 | `UpdateFunction` |  |
 
+## Optional capabilities
+
+Discovered by type assertion; only some providers implement these.
+
+### AppServicePlans
+
+AppServicePlans is an optional capability: Azure App Service plans.
+
+| Operation | Description |
+| --- | --- |
+| `CreateAppServicePlan` | CreateAppServicePlan creates or replaces a plan. |
+| `DeleteAppServicePlan` | DeleteAppServicePlan deletes a plan that no site uses. |
+| `GetAppServicePlan` | GetAppServicePlan returns one plan, or NotFound. |
+| `ListAppServicePlans` | ListAppServicePlans returns a resource group's plans, or a subscription's when resourceGroup is empty. |
+
+### FunctionApps
+
+FunctionApps is an optional capability: the Azure state of a function app
+
+| Operation | Description |
+| --- | --- |
+| `CreateSiteFunction` | CreateSiteFunction adds a function to a site or replaces it. |
+| `DeleteSiteFunction` | DeleteSiteFunction removes a function from a site. |
+| `DeleteSiteMeta` | DeleteSiteMeta deletes the metadata of a site. A missing site is no error. |
+| `FunctionKeys` | FunctionKeys returns the keys of one function of a site. |
+| `GetSiteFunction` | GetSiteFunction returns one function of a site, or NotFound. |
+| `GetSiteMeta` | GetSiteMeta returns the metadata of a site, or NotFound. |
+| `IsSiteNameTaken` | IsSiteNameTaken reports whether any site uses the name. |
+| `ListSiteFunctions` | ListSiteFunctions returns the functions of a site, ordered by name. |
+| `ListSiteMeta` | ListSiteMeta returns a resource group's sites, or a subscription's when resourceGroup is empty. |
+| `PatchSiteMeta` | PatchSiteMeta changes only the fields the patch sets. |
+| `SetPublishingPolicy` | SetPublishingPolicy allows or refuses basic-auth publishing on "ftp" or "scm". |
+| `SetSiteConfigBlob` | SetSiteConfigBlob replaces one config/{kind} document of a site. A nil raw removes it. |
+| `SetSiteState` | SetSiteState sets the running state of a site. |
+| `SiteNameOwnedElsewhere` | SiteNameOwnedElsewhere reports whether another resource group has a site of this name. |
+| `UpdateAppSettings` | UpdateAppSettings replaces the app settings of a site and nothing else. |
+| `UpsertSiteMeta` | UpsertSiteMeta creates the metadata of a site or replaces its settable part. |
+
+### ScopedFunctionApps
+
+ScopedFunctionApps is an optional capability: a function app read or deleted
+
+| Operation | Description |
+| --- | --- |
+| `DeleteFunctionScoped` | DeleteFunctionScoped deletes the function and its site metadata, or returns NotFound. |
+| `GetFunctionScoped` | GetFunctionScoped returns the function, or NotFound when it is in another resource group. |
+
 ## Not in scope
 
 _Not documented yet. See the [emulator boundary](../../../README.md) for cloudemu-wide non-goals._

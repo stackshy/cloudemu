@@ -70,52 +70,52 @@ X-Amzn-Errortype: InternalServerException
 }
 
 ## writeErr Unimplemented
-status: 500
+status: 404
 Content-Type: application/json
-X-Amzn-Errortype: InternalServerException
+X-Amzn-Errortype: UnknownOperationException
 
 {
-  "__type": "InternalServerException",
+  "__type": "UnknownOperationException",
   "message": "golden \"msg\" & <tag>"
 }
 
 ## writeErr ResourceExhausted
-status: 500
+status: 402
 Content-Type: application/json
-X-Amzn-Errortype: InternalServerException
+X-Amzn-Errortype: ServiceQuotaExceededException
 
 {
-  "__type": "InternalServerException",
+  "__type": "ServiceQuotaExceededException",
   "message": "golden \"msg\" & <tag>"
 }
 
 ## writeErr Unavailable
-status: 500
+status: 503
 Content-Type: application/json
-X-Amzn-Errortype: InternalServerException
+X-Amzn-Errortype: ServiceUnavailableException
 
 {
-  "__type": "InternalServerException",
+  "__type": "ServiceUnavailableException",
   "message": "golden \"msg\" & <tag>"
 }
 
 ## writeErr Unauthenticated
-status: 500
+status: 403
 Content-Type: application/json
-X-Amzn-Errortype: InternalServerException
+X-Amzn-Errortype: UnrecognizedClientException
 
 {
-  "__type": "InternalServerException",
+  "__type": "UnrecognizedClientException",
   "message": "golden \"msg\" & <tag>"
 }
 
 ## writeErr Aborted
-status: 500
+status: 409
 Content-Type: application/json
-X-Amzn-Errortype: InternalServerException
+X-Amzn-Errortype: ConflictException
 
 {
-  "__type": "InternalServerException",
+  "__type": "ConflictException",
   "message": "golden \"msg\" & <tag>"
 }
 

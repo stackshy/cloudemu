@@ -26,7 +26,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
@@ -71,24 +70,11 @@ const (
 	actionSetIamPolicy = "setIamPolicy"
 	// actionTestIamPermissions returns the caller's held permission subset.
 	actionTestIamPermissions = "testIamPermissions"
-	// gen1 defaults populated onto a v1 function's output-only metadata.
-	defaultIngress        = "ALLOW_ALL"
-	defaultDockerRegistry = "ARTIFACT_REGISTRY"
 	// gen1DefaultMemoryMb / gen1DefaultTimeoutSeconds are the values real gen1
 	// Cloud Functions assigns when create omits availableMemoryMb / timeout, so a
 	// client's Get reflects them (256MB, 60s) rather than a missing field.
 	gen1DefaultMemoryMb       = 256
 	gen1DefaultTimeoutSeconds = 60
-	// gen2ServiceAccountSuffix / gen1ServiceAccountSuffix are the default runtime
-	// service accounts real GCP assigns (compute default SA for gen2, App Engine
-	// default SA for gen1).
-	gen2DefaultMemory      = "256M"
-	gen2DefaultCPU         = "0.1666"
-	gen2DefaultTimeout     = 60
-	gen2DefaultConcurrency = 1
-	buildIDBytes           = 8
-	mebibyte               = 1 << 20
-	triggerSuffixLen       = 6
 )
 
 // ObjectStore is the slice of the in-process GCS backend the handler needs to
@@ -108,19 +94,11 @@ type Handler struct {
 	// in-process GCS backend. Nil when no GCS backend is wired; an archive deploy
 	// then fails loudly rather than silently falling back to the echo stub.
 	objects ObjectStore
-	// mu guards read-modify-write of docs.
-	mu sync.RWMutex
-	// run deploys the Cloud Run service behind a gen2 function; nil leaves
-	// serviceConfig's service and uri synthesized.
-	run RunServices
 	// iam stores function IAM policies keyed by canonical resource name (the
 	// standard way to grant roles/cloudfunctions.invoker to allUsers).
 	iam gcpiam.Store
-	// docs holds the resources with no portable-driver representation: gen1
-	// metadata and gen2 (v2 API) functions, which are an entirely different
-	// shape (buildConfig/serviceConfig/eventTrigger, Cloud Run-backed). The
-	// backend keeps them so snapshots carry them.
-	docs sdrv.FunctionDocuments
+	// gcp is fn's gen2 functions and gen1 metadata, nil when it has none.
+	gcp sdrv.GCPFunctions
 }
 
 // SetIAMStore wires the shared resource IAM store.
@@ -138,17 +116,12 @@ func WithObjectStore(s ObjectStore) Option {
 // New returns a Cloud Functions handler backed by fn.
 func New(fn sdrv.Serverless, opts ...Option) *Handler {
 	uploads, _ := fn.(sdrv.SourceUploads)
+	gcp, _ := fn.(sdrv.GCPFunctions)
 	h := &Handler{
 		fn:      fn,
 		uploads: uploads,
+		gcp:     gcp,
 	}
-
-	docs, ok := fn.(sdrv.FunctionDocuments)
-	if !ok {
-		docs = cfprov.NewDocuments()
-	}
-
-	h.docs = docs
 
 	for _, opt := range opts {
 		opt(h)
@@ -228,6 +201,11 @@ func canonicalPath(path string) string {
 
 // ServeHTTP routes requests by URL shape.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if h.gcp == nil {
+		writeError(w, http.StatusNotImplemented, "UNIMPLEMENTED", "the serverless driver does not serve Cloud Functions")
+		return
+	}
+
 	if path := canonicalPath(r.URL.Path); path != r.URL.Path {
 		r = r.Clone(r.Context())
 		r.URL.Path, r.URL.RawPath = path, ""
@@ -446,10 +424,9 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request, p functionPath)
 		return
 	}
 
-	scope := p
-	scope.name = name
+	p.name = name
 
-	if err = h.putGen1Meta(r.Context(), scope.fullName(), newGen1Meta(&body, p.project)); err != nil {
+	if err = h.gcp.PutGen1Metadata(r.Context(), p.fullName(), body.metadata()); err != nil {
 		_ = h.fn.DeleteFunction(r.Context(), name)
 
 		writeErr(w, err)
@@ -457,8 +434,7 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request, p functionPath)
 		return
 	}
 
-	response, err := gcprest.TypedAny(h.toCloudFunction(info, p), gen1FunctionTypeURL)
-	writeOp(w, r, response, err)
+	h.writeGen1Op(w, r, info, p)
 }
 
 // validateGen1Create applies the v1 create rules before any source is staged
@@ -491,8 +467,7 @@ func applyGen1CreateDefaults(cfg *sdrv.FunctionConfig) {
 }
 
 func (h *Handler) get(w http.ResponseWriter, r *http.Request, p functionPath) {
-	if h.isGen2(p.fullName()) {
-		writeError(w, http.StatusNotFound, "NOT_FOUND", "function "+p.name+" not found")
+	if !h.checkGen1(w, r, p) {
 		return
 	}
 
@@ -502,7 +477,25 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request, p functionPath) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, h.toCloudFunction(info, p))
+	cf, err := h.toCloudFunction(r.Context(), info, p)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, cf)
+}
+
+// writeGen1Op answers a finished gen1 create or update.
+func (h *Handler) writeGen1Op(w http.ResponseWriter, r *http.Request, info *sdrv.FunctionInfo, p functionPath) {
+	cf, err := h.toCloudFunction(r.Context(), info, p)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	response, err := gcprest.TypedAny(cf, gen1FunctionTypeURL)
+	writeOp(w, r, response, err)
 }
 
 func (h *Handler) list(w http.ResponseWriter, r *http.Request, p functionPath) {
@@ -521,7 +514,12 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, p functionPath) {
 	// calls (the provider store iterates a map in unspecified order).
 	sort.Slice(infos, func(i, j int) bool { return infos[i].Name < infos[j].Name })
 
-	matched := h.gen1Functions(p, infos)
+	matched, err := h.gen1Functions(r.Context(), p, infos)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
 	matched = slices.DeleteFunc(matched, func(cf cloudFunction) bool { return !filter.Match(cf) })
 
 	page, next := paginate(len(matched), r.URL.Query())
@@ -534,8 +532,11 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, p functionPath) {
 // project and location asked for, where location "-" spans all of them. A
 // function created through the Go library has no recorded location, so it is
 // listed wherever it is asked for.
-func (h *Handler) gen1Functions(p functionPath, infos []sdrv.FunctionInfo) []cloudFunction {
-	gen2, recorded := h.recordedScopes()
+func (h *Handler) gen1Functions(ctx context.Context, p functionPath, infos []sdrv.FunctionInfo) ([]cloudFunction, error) {
+	gen2, recorded, err := h.recordedMetadata(ctx)
+	if err != nil {
+		return nil, err
+	}
 
 	out := make([]cloudFunction, 0, len(infos))
 
@@ -544,42 +545,64 @@ func (h *Handler) gen1Functions(p functionPath, infos []sdrv.FunctionInfo) []clo
 			continue
 		}
 
-		scopes := recorded[infos[i].Name]
-		if len(scopes) == 0 {
-			scopes = []functionPath{h.unrecordedScope(p)}
+		metas := recorded[infos[i].Name]
+		if len(metas) == 0 {
+			scope := h.unrecordedScope(p)
+			scope.name = infos[i].Name
+
+			meta, err := h.gcp.Gen1Metadata(ctx, scope.fullName())
+			if err != nil {
+				return nil, err
+			}
+
+			metas = []sdrv.Gen1Metadata{*meta}
 		}
 
-		for _, scope := range scopes {
-			if scope.project == p.project && (p.location == anyLocation || scope.location == p.location) {
-				out = append(out, h.toCloudFunction(&infos[i], scope))
+		for j := range metas {
+			if scope, ok := gen1ScopeIn(p, metas[j].Name); ok {
+				out = append(out, cloudFunctionOf(&infos[i], scope, &metas[j]))
 				break
 			}
 		}
 	}
 
-	return out
+	return out, nil
 }
 
-// recordedScopes returns, by function id, which functions are gen2 and where
-// the gen1 ones were created.
-func (h *Handler) recordedScopes() (gen2 map[string]bool, gen1 map[string][]functionPath) {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
+// gen1ScopeIn returns the scope of the gen1 function name, and whether a list of
+// p shows it.
+func gen1ScopeIn(p functionPath, name string) (functionPath, bool) {
+	scope, ok := parseFunctionsPath("/v1/" + name)
+
+	return scope, ok && scope.project == p.project && (p.location == anyLocation || scope.location == p.location)
+}
+
+// recordedMetadata returns, by function id, which functions are gen2 and the
+// metadata of the gen1 ones.
+func (h *Handler) recordedMetadata(ctx context.Context) (gen2 map[string]bool, gen1 map[string][]sdrv.Gen1Metadata, err error) {
+	fns, err := h.gcp.ListGen2Functions(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
 
 	gen2 = map[string]bool{}
-	for _, name := range h.gen2Names() {
-		gen2[lastSegment(name)] = true
+	for i := range fns {
+		gen2[lastSegment(fns[i].Name)] = true
 	}
 
-	gen1 = map[string][]functionPath{}
-
-	for _, name := range h.gen1Names() {
-		if scope, ok := parseFunctionsPath("/v1/" + name); ok {
-			gen1[scope.name] = append(gen1[scope.name], scope)
-		}
+	metas, err := h.gcp.ListGen1Metadata(ctx)
+	if err != nil {
+		return nil, nil, err
 	}
 
-	return gen2, gen1
+	gen1 = map[string][]sdrv.Gen1Metadata{}
+
+	for i := range metas {
+		id := lastSegment(metas[i].Name)
+		gen1[id] = append(gen1[id], metas[i])
+	}
+
+	return gen2, gen1, nil
 }
 
 // unrecordedScope places a function with no recorded location in the location
@@ -596,8 +619,7 @@ func (h *Handler) unrecordedScope(p functionPath) functionPath {
 }
 
 func (h *Handler) update(w http.ResponseWriter, r *http.Request, p functionPath) {
-	if h.isGen2(p.fullName()) {
-		writeError(w, http.StatusNotFound, "NOT_FOUND", "function "+p.name+" not found")
+	if !h.checkGen1(w, r, p) {
 		return
 	}
 
@@ -635,18 +657,16 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request, p functionPath)
 	// A deploy bumps versionId and cuts a fresh build, matching real Cloud
 	// Functions, and applies the gen1 metadata carried in the PATCH body under the
 	// request's update mask (so a masked field can be cleared).
-	if err = h.bumpGen1Meta(r.Context(), p.fullName(), &body, p.project, parseUpdateMask(r.URL.Query())); err != nil {
+	if err = h.gcp.BumpGen1Metadata(r.Context(), p.fullName(), body.metadata(), parseUpdateMask(r.URL.Query())); err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	response, err := gcprest.TypedAny(h.toCloudFunction(info, p), gen1FunctionTypeURL)
-	writeOp(w, r, response, err)
+	h.writeGen1Op(w, r, info, p)
 }
 
 func (h *Handler) delete(w http.ResponseWriter, r *http.Request, p functionPath) {
-	if h.isGen2(p.fullName()) {
-		writeError(w, http.StatusNotFound, "NOT_FOUND", "function "+p.name+" not found")
+	if !h.checkGen1(w, r, p) {
 		return
 	}
 
@@ -658,7 +678,7 @@ func (h *Handler) delete(w http.ResponseWriter, r *http.Request, p functionPath)
 	key := p.fullName()
 	gcpiam.DeletePolicies(r.Context(), h.iam, key)
 
-	if err := h.removeDocument(r.Context(), sdrv.FunctionDocumentDelete{Generation: sdrv.FunctionGen1, Name: key}); err != nil {
+	if err := h.gcp.DeleteGen1Metadata(r.Context(), key); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -674,8 +694,7 @@ func (h *Handler) serveCall(w http.ResponseWriter, r *http.Request, p functionPa
 
 	// The v1 :call invokes gen1 functions only; a gen2 function uses the v2
 	// invoke path even though both share the driver store.
-	if h.isGen2(p.fullName()) {
-		writeError(w, http.StatusNotFound, "NOT_FOUND", "function "+p.name+" not found")
+	if !h.checkGen1(w, r, p) {
 		return
 	}
 
@@ -802,18 +821,20 @@ func parseTimeoutSeconds(t string) int {
 	return n
 }
 
-func (h *Handler) toCloudFunction(info *sdrv.FunctionInfo, p functionPath) cloudFunction {
-	scope := p
-	scope.name = info.Name
+func (h *Handler) toCloudFunction(ctx context.Context, info *sdrv.FunctionInfo, p functionPath) (cloudFunction, error) {
+	p.name = info.Name
 
-	return cloudFunctionOf(info, scope, h.gen1MetaFor(scope.fullName(), p.project))
+	meta, err := h.gcp.Gen1Metadata(ctx, p.fullName())
+	if err != nil {
+		return cloudFunction{}, err
+	}
+
+	return cloudFunctionOf(info, p, meta), nil
 }
 
 // cloudFunctionOf renders the v1 resource at scope from the function and its
 // metadata.
-//
-//nolint:gocritic // hugeParam: meta is the caller's own copy.
-func cloudFunctionOf(info *sdrv.FunctionInfo, scope functionPath, meta gen1Meta) cloudFunction {
+func cloudFunctionOf(info *sdrv.FunctionInfo, scope functionPath, meta *sdrv.Gen1Metadata) cloudFunction {
 	cf := cloudFunction{
 		Name:                       scope.fullName(),
 		Status:                     "ACTIVE",
@@ -823,26 +844,28 @@ func cloudFunctionOf(info *sdrv.FunctionInfo, scope functionPath, meta gen1Meta)
 		Labels:                     info.Tags,
 		EnvVariables:               info.Environment,
 		UpdateTime:                 info.LastModified,
-		VersionID:                  strconv.FormatInt(meta.versionID, 10),
-		ServiceAccountEmail:        meta.serviceAccountEmail,
-		IngressSettings:            meta.ingressSettings,
-		DockerRegistry:             meta.dockerRegistry,
-		BuildID:                    meta.buildID,
-		Description:                meta.description,
-		SourceArchiveURL:           meta.sourceArchiveURL,
-		SourceUploadURL:            meta.sourceUploadURL,
-		SourceRepository:           meta.sourceRepository,
-		MaxInstances:               meta.maxInstances,
-		MinInstances:               meta.minInstances,
-		VPCConnector:               meta.vpcConnector,
-		VPCConnectorEgressSettings: meta.vpcConnectorEgressSettings,
+		VersionID:                  strconv.FormatInt(meta.Version, 10),
+		ServiceAccountEmail:        meta.ServiceAccountEmail,
+		IngressSettings:            meta.IngressSettings,
+		DockerRegistry:             meta.DockerRegistry,
+		BuildID:                    meta.BuildID,
+		Description:                meta.Description,
+		SourceArchiveURL:           meta.SourceArchiveURL,
+		SourceUploadURL:            meta.SourceUploadURL,
+		SourceRepository:           (*sourceRepository)(meta.SourceRepository),
+		MaxInstances:               meta.MaxInstances,
+		MinInstances:               meta.MinInstances,
+		VPCConnector:               meta.VPCConnector,
+		VPCConnectorEgressSettings: meta.VPCConnectorEgressSettings,
 	}
 
 	// gen1 functions carry exactly one trigger: an event-driven function created
 	// with an eventTrigger echoes it (and NO httpsTrigger); otherwise real Cloud
 	// Functions advertises the HTTPS trigger URL clients invoke through.
-	if meta.eventTrigger != nil {
-		cf.EventTrigger = meta.eventTrigger
+	if et := meta.EventTrigger; et != nil {
+		cf.EventTrigger = &eventTrigger{
+			EventType: et.EventType, Resource: et.Resource, Service: et.Service, FailurePolicy: (*failurePolicy)(et.FailurePolicy),
+		}
 	} else {
 		cf.HTTPSTrigger = &httpsTrigger{
 			URL: "https://" + scope.location + "-" + scope.project + ".cloudfunctions.net/" + scope.name,
@@ -900,16 +923,6 @@ func writeError(w http.ResponseWriter, status int, reason, msg string) {
 }
 
 func writeErr(w http.ResponseWriter, err error) {
-	msg := cerrors.Message(err)
-
-	switch {
-	case cerrors.IsNotFound(err):
-		writeError(w, http.StatusNotFound, "NOT_FOUND", msg)
-	case cerrors.IsAlreadyExists(err):
-		writeError(w, http.StatusConflict, "ALREADY_EXISTS", msg)
-	case cerrors.IsInvalidArgument(err):
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", msg)
-	default:
-		writeError(w, http.StatusInternalServerError, "INTERNAL", msg)
-	}
+	e := gcprest.RPCErrors().Resolve(err)
+	writeError(w, e.HTTP, e.Status, cerrors.Message(err))
 }

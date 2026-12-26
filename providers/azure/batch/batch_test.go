@@ -10,6 +10,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/azure/batch"
+	"github.com/stackshy/cloudemu/v2/services/azurebatch/driver"
 )
 
 func newMock() *batch.Mock { return batch.New(config.NewOptions()) }
@@ -17,11 +18,11 @@ func newMock() *batch.Mock { return batch.New(config.NewOptions()) }
 func iptr(v int) *int       { return &v }
 func sptr(v string) *string { return &v }
 
-func standardAccount() *batch.AccountInput {
-	return &batch.AccountInput{Tags: map[string]string{"env": "dev"}}
+func standardAccount() *driver.AccountInput {
+	return &driver.AccountInput{Tags: map[string]string{"env": "dev"}}
 }
 
-func createAccount(t *testing.T, m *batch.Mock) batch.Account {
+func createAccount(t *testing.T, m *batch.Mock) driver.Account {
 	t.Helper()
 
 	a, isNew, err := m.CreateOrUpdateAccount(context.Background(), "sub", "rg", "acct1", "West US", standardAccount())
@@ -153,7 +154,7 @@ func TestAccountPatchMergesAndLocationImmutable(t *testing.T) {
 	m := newMock()
 	created := createAccount(t, m)
 
-	patch := &batch.AccountInput{Tags: map[string]string{"env": "prod"}}
+	patch := &driver.AccountInput{Tags: map[string]string{"env": "prod"}}
 
 	a, isNew, err := m.CreateOrUpdateAccount(context.Background(), "sub", "rg", "acct1", "East US", patch)
 	if err != nil || isNew {
@@ -173,8 +174,8 @@ func TestAccountPatchMergesAndLocationImmutable(t *testing.T) {
 	}
 }
 
-func standardPool() *batch.PoolInput {
-	return &batch.PoolInput{
+func standardPool() *driver.PoolInput {
+	return &driver.PoolInput{
 		VMSize:                  sptr("STANDARD_D1_V2"),
 		TargetDedicatedNodes:    iptr(3),
 		TargetLowPriorityNodes:  iptr(1),
@@ -182,7 +183,7 @@ func standardPool() *batch.PoolInput {
 	}
 }
 
-func createPool(t *testing.T, m *batch.Mock) batch.Pool {
+func createPool(t *testing.T, m *batch.Mock) driver.Pool {
 	t.Helper()
 
 	p, isNew, err := m.CreateOrUpdatePool(context.Background(), "sub", "rg", "acct1", "pool1", standardPool())
@@ -327,7 +328,7 @@ func TestPoolPatchMergesTagsReplace(t *testing.T) {
 
 	// PATCH tags only: REPLACE, and vmSize/targets preserved.
 	patched, _, err := m.CreateOrUpdatePool(ctx, "sub", "rg", "acct1", "pool1",
-		&batch.PoolInput{Tags: map[string]string{"team": "b"}})
+		&driver.PoolInput{Tags: map[string]string{"team": "b"}})
 	if err != nil {
 		t.Fatalf("patch: %v", err)
 	}

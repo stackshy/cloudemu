@@ -53,10 +53,12 @@ type layerData struct {
 type funcData struct {
 	info         driver.FunctionInfo
 	engineBacked bool // real code deployed to the configured FunctionEngine
-	versions     []*versionData
-	nextVersion  int
-	aliases      *memstore.Store[*aliasData] //clonegen:share
-	concurrency  *driver.ConcurrencyConfig
+	// code is the deployed package, kept to deploy it again after a restore.
+	code        memstore.Body
+	versions    []*versionData
+	nextVersion int
+	aliases     *memstore.Store[*aliasData] //clonegen:share
+	concurrency *driver.ConcurrencyConfig
 }
 
 // Mock is an in-memory mock implementation of Azure Functions.
@@ -64,8 +66,8 @@ type Mock struct {
 	funcs      *memstore.Store[funcData]
 	layers     *memstore.Store[*layerData]
 	mappings   *memstore.Store[*driver.EventSourceMappingInfo]
-	plans      *memstore.Store[*AppServicePlan]
-	sites      *memstore.Store[*SiteMeta]
+	plans      *memstore.Store[*driver.AppServicePlan]
+	sites      *memstore.Store[*driver.SiteMeta]
 	opts       *config.Options
 	handlersMu sync.RWMutex
 	handlers   map[string]driver.HandlerFunc
@@ -118,8 +120,8 @@ func New(opts *config.Options) *Mock {
 		funcs:    memstore.New[funcData](),
 		layers:   memstore.New[*layerData](),
 		mappings: memstore.New[*driver.EventSourceMappingInfo](),
-		plans:    memstore.New[*AppServicePlan](),
-		sites:    memstore.New[*SiteMeta](),
+		plans:    memstore.New[*driver.AppServicePlan](),
+		sites:    memstore.New[*driver.SiteMeta](),
 		opts:     opts,
 		handlers: make(map[string]driver.HandlerFunc),
 	}
@@ -149,11 +151,16 @@ func (m *Mock) CreateFunction(ctx context.Context, cfg driver.FunctionConfig) (*
 		return nil, cerrors.Newf(cerrors.InvalidArgument, "deploy function %s: %v", cfg.Name, err)
 	}
 
-	m.funcs.Set(cfg.Name, funcData{
+	fd := funcData{
 		info: info, engineBacked: engineBacked,
 		nextVersion: initialVersion,
 		aliases:     memstore.New[*aliasData](),
-	})
+	}
+	if engineBacked {
+		fd.code = memstore.NewBody(cfg.Code)
+	}
+
+	m.funcs.Set(cfg.Name, fd)
 
 	result := info
 	result.Environment = maps.Clone(info.Environment)
@@ -252,6 +259,11 @@ func (m *Mock) UpdateFunction(ctx context.Context, name string, cfg driver.Funct
 		applyConfigUpdates(&cur.info, cfg)
 		cur.info.LastModified = info.LastModified
 		cur.engineBacked = engineBacked
+
+		if engineBacked && len(cfg.Code) > 0 {
+			cur.code = memstore.NewBody(cfg.Code)
+		}
+
 		result = cur.Clone().info
 
 		return cur

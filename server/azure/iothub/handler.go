@@ -17,9 +17,9 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/providers/azure/iothub"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/iothub/driver"
 )
 
 const (
@@ -49,34 +49,14 @@ const (
 	keysTailLen = 3
 )
 
-// Store is the minimal IoT Hub backend the handler needs. *iothub.Mock
-// satisfies it.
-type Store interface {
-	CreateOrUpdateHub(
-		ctx context.Context, sub, rg, name, location string, in *iothub.HubInput,
-	) (iothub.Hub, bool, error)
-	GetHub(ctx context.Context, sub, rg, name string) (iothub.Hub, error)
-	DeleteHub(ctx context.Context, sub, rg, name string) (bool, error)
-	ListHubsByResourceGroup(ctx context.Context, sub, rg string) ([]iothub.Hub, error)
-	ListHubsBySubscription(ctx context.Context, sub string) ([]iothub.Hub, error)
-	ListKeys(ctx context.Context, sub, rg, name string) ([]iothub.SharedAccessPolicy, error)
-	GetKeysForKeyName(ctx context.Context, sub, rg, name, keyName string) (iothub.SharedAccessPolicy, error)
-	PurgeResourceGroup(ctx context.Context, sub, rg string) error
-
-	CreateOrUpdateConsumerGroup(ctx context.Context, sub, rg, hub, name string) (iothub.ConsumerGroup, bool, error)
-	GetConsumerGroup(ctx context.Context, sub, rg, hub, name string) (iothub.ConsumerGroup, error)
-	DeleteConsumerGroup(ctx context.Context, sub, rg, hub, name string) (bool, error)
-	ListConsumerGroups(ctx context.Context, sub, rg, hub string) ([]iothub.ConsumerGroup, error)
-}
-
 // Handler serves Microsoft.Devices/IotHubs (and nested consumer-group) ARM
 // requests.
 type Handler struct {
-	store Store
+	store driver.IoTHubs
 }
 
 // New returns an IoT Hub handler backed by store.
-func New(store Store) *Handler {
+func New(store driver.IoTHubs) *Handler {
 	return &Handler{store: store}
 }
 
@@ -245,7 +225,7 @@ func (h *Handler) listHubs(w http.ResponseWriter, r *http.Request, rp *azurearm.
 	}
 
 	var (
-		items []iothub.Hub
+		items []driver.Hub
 		err   error
 	)
 

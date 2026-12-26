@@ -11,9 +11,7 @@ import (
 	"net/http"
 
 	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/providers/azure/handlerstate"
-	"github.com/stackshy/cloudemu/v2/providers/azure/tagsatscope"
-	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/azure/aad"
 	"github.com/stackshy/cloudemu/v2/server/azure/acr"
@@ -123,18 +121,29 @@ import (
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 	dbxdriver "github.com/stackshy/cloudemu/v2/services/databricks/driver"
 	dfdriver "github.com/stackshy/cloudemu/v2/services/datafactory/driver"
+	dcdriver "github.com/stackshy/cloudemu/v2/services/devcenter/driver"
+	dtdriver "github.com/stackshy/cloudemu/v2/services/digitaltwins/driver"
 	dnsdriver "github.com/stackshy/cloudemu/v2/services/dns/driver"
+	esandriver "github.com/stackshy/cloudemu/v2/services/elasticsan/driver"
 	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 	ehdriver "github.com/stackshy/cloudemu/v2/services/eventhub/driver"
 	fddriver "github.com/stackshy/cloudemu/v2/services/frontdoor/driver"
+	hcdriver "github.com/stackshy/cloudemu/v2/services/healthcareapis/driver"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 	insightsdriver "github.com/stackshy/cloudemu/v2/services/insights/driver"
 	appinsightsdriver "github.com/stackshy/cloudemu/v2/services/insightscomponents/driver"
+	iotdriver "github.com/stackshy/cloudemu/v2/services/iothub/driver"
 	kustodriver "github.com/stackshy/cloudemu/v2/services/kusto/driver"
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
+	ltdriver "github.com/stackshy/cloudemu/v2/services/loadtesting/driver"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
+	logicdriver "github.com/stackshy/cloudemu/v2/services/logic/driver"
 	mcdriver "github.com/stackshy/cloudemu/v2/services/managedcassandra/driver"
+	mgdriver "github.com/stackshy/cloudemu/v2/services/managedgrafana/driver"
+	midriver "github.com/stackshy/cloudemu/v2/services/managedidentity/driver"
+	mldriver "github.com/stackshy/cloudemu/v2/services/managedlustre/driver"
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
+	mongodriver "github.com/stackshy/cloudemu/v2/services/mongocluster/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 	notifdriver "github.com/stackshy/cloudemu/v2/services/notification/driver"
@@ -177,7 +186,9 @@ type Drivers struct {
 	// TableStorage serves the Azure Table Storage data-plane REST API against
 	// the tablestorage driver.
 	TableStorage tabledriver.TableStorage
-	CosmosDB     dbdriver.Database
+	// CosmosDB must also carry the Cosmos resource state (cosmosdb.Store), as
+	// the provider's CosmosDB does; a driver without it is not served.
+	CosmosDB dbdriver.Database
 	// ManagedCassandra serves Microsoft.DocumentDB/cassandraClusters (Azure
 	// Managed Instance for Apache Cassandra) via the ARM protocol.
 	ManagedCassandra mcdriver.ManagedCassandra
@@ -193,9 +204,9 @@ type Drivers struct {
 	MySQLFlex        rdbdriver.RelationalDB
 	AKS              aksserver.Backend
 	// ManagedIdentity serves Microsoft.ManagedIdentity/userAssignedIdentities.
-	ManagedIdentity managedidentitysrv.Store
+	ManagedIdentity midriver.ManagedIdentities
 	// LoadTesting serves Microsoft.LoadTestService/loadTests.
-	LoadTesting loadtestingsrv.Store
+	LoadTesting ltdriver.LoadTests
 	// SignalR serves Microsoft.SignalRService/signalR.
 	SignalR signalrdriver.SignalRService
 	// WebPubSub serves Microsoft.SignalRService/webPubSub.
@@ -203,9 +214,9 @@ type Drivers struct {
 	// Communication serves Microsoft.Communication/communicationServices.
 	Communication communicationsrv.Store
 	// DigitalTwins serves Microsoft.DigitalTwins/digitalTwinsInstances.
-	DigitalTwins digitaltwinssrv.Store
+	DigitalTwins dtdriver.DigitalTwins
 	// ManagedGrafana serves Microsoft.Dashboard/grafana.
-	ManagedGrafana managedgrafanasrv.Store
+	ManagedGrafana mgdriver.ManagedGrafana
 	// AppInsights serves Microsoft.Insights/components.
 	AppInsights appinsightsdriver.Components
 	// ManagementLocks serves Microsoft.Authorization/locks and the lock checks on
@@ -215,8 +226,8 @@ type Drivers struct {
 	// autoscale, query rules, data collection rules, web tests, solutions) and
 	// diagnostic settings.
 	Insights insightsdriver.Insights
-	// ScopeTags is the persisted store behind the always-on tags-at-scope handler.
-	// Nil gives the handler a private, unpersisted one.
+	// ScopeTags is the persisted store behind the tags-at-scope handler. Leave nil
+	// to omit it.
 	ScopeTags tagssrv.Backend
 	// PredefinedTags serves the subscription's predefined tag names and values
 	// (PUT/DELETE tagNames).
@@ -227,19 +238,19 @@ type Drivers struct {
 	// HandlerState persists the state of the handlers with no driver of their own
 	// (diagnostic settings, Event Grid system topics and domains, alerts).
 	// Nil leaves that state in memory only.
-	HandlerState *handlerstate.Mock
+	HandlerState HandlerStateStore
 	// ARMDeployments serves Microsoft.Resources/deployments.
 	ARMDeployments deploymentssrv.Backend
 	// DevCenter serves Microsoft.DevCenter/devcenters.
-	DevCenter devcentersrv.Store
+	DevCenter dcdriver.DevCenters
 	// Purview serves Microsoft.Purview/accounts.
 	Purview purviewdriver.Purview
 	// ChaosStudio serves Microsoft.Chaos/experiments.
 	ChaosStudio chaosstudiosrv.Store
 	// ElasticSan serves Microsoft.ElasticSan/elasticSans.
-	ElasticSan elasticsansrv.Store
+	ElasticSan esandriver.ElasticSans
 	// ManagedLustre serves Microsoft.StorageCache/amlFilesystems.
-	ManagedLustre managedlustresrv.Store
+	ManagedLustre mldriver.ManagedLustre
 	// AppConfiguration serves Microsoft.AppConfiguration/configurationStores.
 	AppConfiguration appconfigsrv.Store
 	// RedisEnterprise serves Microsoft.Cache/redisEnterprise plus its nested
@@ -247,10 +258,10 @@ type Drivers struct {
 	RedisEnterprise redisentdriver.RedisEnterprise
 	// HealthcareApis serves Microsoft.HealthcareApis/workspaces plus its nested
 	// fhirservices and dicomservices child resources.
-	HealthcareApis healthcareapissrv.Store
+	HealthcareApis hcdriver.HealthcareAPIs
 	// MongoCluster serves Microsoft.DocumentDB/mongoClusters (Cosmos DB for
 	// MongoDB, vCore), plus its listConnectionStrings action.
-	MongoCluster mongoclustersrv.Store
+	MongoCluster mongodriver.MongoClusters
 	// Batch serves Microsoft.Batch/batchAccounts plus its nested pools child
 	// resource and the account-key / pool-resize actions.
 	Batch batchsrv.Store
@@ -264,14 +275,14 @@ type Drivers struct {
 	RecoveryServices rsvdriver.RecoveryServices
 	// IoTHub serves Microsoft.Devices/IotHubs plus its listkeys /
 	// getKeysForKeyName actions and the nested event-hub consumer groups.
-	IoTHub iothubsrv.Store
+	IoTHub iotdriver.IoTHubs
 	// APIManagement serves Microsoft.ApiManagement: the service control plane,
 	// its soft-deleted services, checkNameAvailability and the child resources
 	// around a service's create, refresh and destroy.
 	APIManagement apimanagementsrv.Store
 	// Logic serves Microsoft.Logic/workflows (Consumption Logic Apps) plus the
 	// enable / disable actions.
-	Logic logicsrv.Store
+	Logic logicdriver.Workflows
 	// SQLVirtualMachine serves Microsoft.SqlVirtualMachine/sqlVirtualMachines:
 	// the SQL-management overlay on a compute VM.
 	SQLVirtualMachine sqlvmdriver.SQLVirtualMachines
@@ -351,7 +362,7 @@ type Drivers struct {
 	// shared with awsserver.Drivers.K8sAPI and gcpserver.Drivers.K8sAPI so a
 	// kubeconfig issued by any provider's control plane (EKS/AKS/GKE) reaches
 	// the same backend. Leave nil to disable Kubernetes data-plane support.
-	K8sAPI *kubernetes.APIServer
+	K8sAPI k8sserver.API
 	// ResourceGroups stores ARM resource groups. Leave nil for a private
 	// in-memory store that is not part of any snapshot.
 	ResourceGroups resourcegroups.Backend
@@ -396,6 +407,12 @@ type Drivers struct {
 // verifying an account always sees a well-formed tenant GUID.
 const defaultTenantID = "11111111-1111-1111-1111-111111111111"
 
+// HandlerStateStore keeps the state of the wire handlers in the provider's
+// snapshot. The provider's *handlerstate.Mock satisfies it.
+type HandlerStateStore interface {
+	Register(name string, p snapshot.Persister) error
+}
+
 // New returns a server that speaks the Azure ARM JSON wire protocol for every
 // non-nil driver in d. Routing is path-based on
 //
@@ -426,8 +443,6 @@ func assemble(d Drivers) http.Handler {
 
 	hs, wired := handlers(d)
 	rgHandler, locksHandler := wired.rg, wired.locks
-	tagsHandler, iamHandler := wired.tags, wired.iam
-	routed, scopeTags := wired.routed, wired.scopeTags
 
 	// Pre-dispatch chokepoint. These hooks share the single slot, composed so all
 	// run before handler matching (and before the unmodeled-property overlay
@@ -483,35 +498,40 @@ func assemble(d Drivers) http.Handler {
 	// unmodeled properties, its management locks and its scope tags.
 	rgHandler.SetMoveObserver(func(mv scope.Move) {
 		overlay.moveTree(mv)
-		scopeTags.MoveTree(mv)
 
 		for _, k := range wired.rekeyers {
 			k.MoveTree(mv)
 		}
 	})
 
-	router := echoUnmodeledProperties(ops, overlay,
-		append([]treeEvicter{scopeTags}, wired.evicters...), wired.observers)
+	router := echoUnmodeledProperties(ops, overlay, wired.evicters, wired.observers)
 
+	wireRouter(&wired, router)
+
+	return router
+}
+
+// wireRouter hands the router to the handlers that call other resources.
+func wireRouter(wired *wiring, router http.Handler) {
 	// The Tags API reads and writes resource and resource-group tags on the
 	// resource itself, through the full router so locks and overlays apply.
-	tagsHandler.SetRouter(router)
+	if wired.tags != nil {
+		wired.tags.SetRouter(router)
+	}
 
 	if wired.deployments != nil {
-		wireDeployments(&wired, router)
+		wireDeployments(wired, router)
 	}
 
 	// Role assignments confirm their scope resource exists by reading it through
 	// the same router, so every resource type the server serves is covered.
-	if iamHandler != nil {
-		iamHandler.SetRouter(router)
+	if wired.iam != nil {
+		wired.iam.SetRouter(router)
 	}
 
-	for _, h := range routed {
+	for _, h := range wired.routed {
 		h.SetRouter(router)
 	}
-
-	return router
 }
 
 // wireDeployments connects the deployment engine to the router its resources
@@ -541,7 +561,6 @@ type wiring struct {
 	deployments *deploymentssrv.Handler
 	iam         *iam.Handler
 	routed      []interface{ SetRouter(router http.Handler) }
-	scopeTags   tagssrv.Backend
 	hooks
 }
 
@@ -707,9 +726,7 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 	// virtualMachine back-reference, so the vnet purger's NIC delete is not
 	// blocked by the attached-NIC guard.
 	if d.VirtualMachines != nil {
-		vmHandler = virtualmachines.New(d.VirtualMachines, d.Network)
-		// A disk encryption set's activeKey is validated against Key Vault.
-		vmHandler.SetKeyVault(d.KeyVault)
+		vmHandler = virtualmachines.New(d.VirtualMachines, d.Network != nil)
 	}
 
 	if d.Network != nil {
@@ -963,13 +980,13 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 	// /providers/Microsoft.Resources/tags/default is disjoint from the
 	// resource-group paths above and the Microsoft.ResourceGraph/generic-resources
 	// listings, so registration order is unconstrained.
-	scopeTags := d.ScopeTags
-	if scopeTags == nil {
-		scopeTags = tagsatscope.New()
+	var tagsHandler *tagssrv.Handler
+	if d.ScopeTags != nil {
+		tagsHandler = tagssrv.New(d.ScopeTags)
+		hs = append(hs, joined.purging(tagsHandler))
+		joined.evicters = append(joined.evicters, tagsHandler)
+		joined.rekeyers = append(joined.rekeyers, tagsHandler)
 	}
-
-	tagsHandler := tagssrv.New(scopeTags)
-	hs = append(hs, joined.purging(tagsHandler))
 
 	// ARM deployments (Microsoft.Resources/deployments) at resource-group and subscription scope.
 	// The path is disjoint from every other handler's; deployed resources are
@@ -1026,8 +1043,8 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 
 	// Cosmos DB matches on /dbs/* paths; register before the catch-all
 	// blob handler.
-	if d.CosmosDB != nil {
-		cosmosDataPlane := cosmosdb.New(d.CosmosDB)
+	if cosmosDB, ok := d.CosmosDB.(cosmosdb.Store); ok {
+		cosmosDataPlane := cosmosdb.New(cosmosDB)
 		hs = append(hs, cosmosDataPlane)
 		// Cosmos SQL-API ARM control plane (sqlDatabases / containers /
 		// throughputSettings). Shares cosmosDataPlane's state so a control-plane
@@ -1049,7 +1066,7 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 		// managedcassandra (cassandraClusters), so order is unconstrained. Account
 		// DELETE is delegated to the data-plane handler so the account is torn
 		// down fully (tables, attributes and data-plane bookkeeping).
-		hs = append(hs, joined.purging(cosmosaccount.New(d.CosmosDB, cosmosDataPlane)))
+		hs = append(hs, joined.purging(cosmosaccount.New(cosmosDB, cosmosDataPlane)))
 	}
 
 	// Managed Cassandra matches ARM Microsoft.DocumentDB/cassandraClusters paths
@@ -1554,7 +1571,6 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 		deployments: deploymentsHandler,
 		iam:         iamHandler,
 		routed:      routed,
-		scopeTags:   scopeTags,
 		hooks:       joined,
 	}
 }
@@ -1619,7 +1635,7 @@ func databricksDataPlane(d *Drivers) []server.Handler {
 // persistHandlerState registers h with the handler-state store so a snapshot
 // carries its state. A nil store leaves h in memory only; a restore that cannot
 // be applied leaves h empty rather than failing server construction.
-func persistHandlerState(store *handlerstate.Mock, name string, h handlerstate.Persister) {
+func persistHandlerState(store HandlerStateStore, name string, h snapshot.Persister) {
 	if store == nil {
 		return
 	}

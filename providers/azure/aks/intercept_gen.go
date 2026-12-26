@@ -8,6 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
+	"github.com/stackshy/cloudemu/v2/services/aks/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
@@ -25,7 +26,7 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 	return &API{Mock: m, chain: chain, native: native}
 }
 
-func (a *API) CreateOrUpdateAgentPool(ctx context.Context, rg string, cluster string, in AgentPoolInput) (*AgentPool, error) {
+func (a *API) CreateOrUpdateAgentPool(ctx context.Context, rg string, cluster string, in driver.AgentPoolInput) (*driver.AgentPool, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -35,12 +36,12 @@ func (a *API) CreateOrUpdateAgentPool(ctx context.Context, rg string, cluster st
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "aks", Native: a.native, Operation: "CreateOrUpdateAgentPool", CanFail: true},
 		func() map[string]any { return map[string]any{"rg": rg, "cluster": cluster, "in": in} },
-		func(ctx context.Context) (*AgentPool, error) {
+		func(ctx context.Context) (*driver.AgentPool, error) {
 			return a.Mock.CreateOrUpdateAgentPool(ctx, rg, cluster, in)
 		})
 }
 
-func (a *API) CreateOrUpdateCluster(ctx context.Context, input ClusterInput) (*ManagedCluster, error) {
+func (a *API) CreateOrUpdateCluster(ctx context.Context, input driver.ClusterInput) (*driver.ManagedCluster, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -50,10 +51,12 @@ func (a *API) CreateOrUpdateCluster(ctx context.Context, input ClusterInput) (*M
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "aks", Native: a.native, Operation: "CreateOrUpdateCluster", CanFail: true},
 		func() map[string]any { return map[string]any{"input": input} },
-		func(ctx context.Context) (*ManagedCluster, error) { return a.Mock.CreateOrUpdateCluster(ctx, input) })
+		func(ctx context.Context) (*driver.ManagedCluster, error) {
+			return a.Mock.CreateOrUpdateCluster(ctx, input)
+		})
 }
 
-func (a *API) CreateOrUpdateMaintenanceConfig(ctx context.Context, rg string, cluster string, name string, props map[string]any) (*MaintenanceConfig, error) {
+func (a *API) CreateOrUpdateMaintenanceConfig(ctx context.Context, rg string, cluster string, name string, props map[string]any) (*driver.MaintenanceConfig, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -65,7 +68,7 @@ func (a *API) CreateOrUpdateMaintenanceConfig(ctx context.Context, rg string, cl
 		func() map[string]any {
 			return map[string]any{"rg": rg, "cluster": cluster, "name": name, "props": props}
 		},
-		func(ctx context.Context) (*MaintenanceConfig, error) {
+		func(ctx context.Context) (*driver.MaintenanceConfig, error) {
 			return a.Mock.CreateOrUpdateMaintenanceConfig(ctx, rg, cluster, name, props)
 		})
 }
@@ -109,7 +112,7 @@ func (a *API) DeleteMaintenanceConfig(ctx context.Context, rg string, cluster st
 		func(ctx context.Context) error { return a.Mock.DeleteMaintenanceConfig(ctx, rg, cluster, name) })
 }
 
-func (a *API) GetAgentPool(ctx context.Context, rg string, cluster string, pool string) (*AgentPool, error) {
+func (a *API) GetAgentPool(ctx context.Context, rg string, cluster string, pool string) (*driver.AgentPool, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -119,10 +122,12 @@ func (a *API) GetAgentPool(ctx context.Context, rg string, cluster string, pool 
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "aks", Native: a.native, Operation: "GetAgentPool", CanFail: true},
 		func() map[string]any { return map[string]any{"rg": rg, "cluster": cluster, "pool": pool} },
-		func(ctx context.Context) (*AgentPool, error) { return a.Mock.GetAgentPool(ctx, rg, cluster, pool) })
+		func(ctx context.Context) (*driver.AgentPool, error) {
+			return a.Mock.GetAgentPool(ctx, rg, cluster, pool)
+		})
 }
 
-func (a *API) GetCluster(ctx context.Context, rg string, name string) (*ManagedCluster, error) {
+func (a *API) GetCluster(ctx context.Context, rg string, name string) (*driver.ManagedCluster, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -132,10 +137,10 @@ func (a *API) GetCluster(ctx context.Context, rg string, name string) (*ManagedC
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "aks", Native: a.native, Operation: "GetCluster", CanFail: true},
 		func() map[string]any { return map[string]any{"rg": rg, "name": name} },
-		func(ctx context.Context) (*ManagedCluster, error) { return a.Mock.GetCluster(ctx, rg, name) })
+		func(ctx context.Context) (*driver.ManagedCluster, error) { return a.Mock.GetCluster(ctx, rg, name) })
 }
 
-func (a *API) GetMaintenanceConfig(ctx context.Context, rg string, cluster string, name string) (*MaintenanceConfig, error) {
+func (a *API) GetMaintenanceConfig(ctx context.Context, rg string, cluster string, name string) (*driver.MaintenanceConfig, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -145,12 +150,12 @@ func (a *API) GetMaintenanceConfig(ctx context.Context, rg string, cluster strin
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "aks", Native: a.native, Operation: "GetMaintenanceConfig", CanFail: true},
 		func() map[string]any { return map[string]any{"rg": rg, "cluster": cluster, "name": name} },
-		func(ctx context.Context) (*MaintenanceConfig, error) {
+		func(ctx context.Context) (*driver.MaintenanceConfig, error) {
 			return a.Mock.GetMaintenanceConfig(ctx, rg, cluster, name)
 		})
 }
 
-func (a *API) ListAgentPools(ctx context.Context, rg string, cluster string) ([]AgentPool, error) {
+func (a *API) ListAgentPools(ctx context.Context, rg string, cluster string) ([]driver.AgentPool, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -160,10 +165,10 @@ func (a *API) ListAgentPools(ctx context.Context, rg string, cluster string) ([]
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "aks", Native: a.native, Operation: "ListAgentPools", CanFail: true},
 		func() map[string]any { return map[string]any{"rg": rg, "cluster": cluster} },
-		func(ctx context.Context) ([]AgentPool, error) { return a.Mock.ListAgentPools(ctx, rg, cluster) })
+		func(ctx context.Context) ([]driver.AgentPool, error) { return a.Mock.ListAgentPools(ctx, rg, cluster) })
 }
 
-func (a *API) ListClusters(ctx context.Context) ([]ManagedCluster, error) {
+func (a *API) ListClusters(ctx context.Context) ([]driver.ManagedCluster, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -173,10 +178,10 @@ func (a *API) ListClusters(ctx context.Context) ([]ManagedCluster, error) {
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "aks", Native: a.native, Operation: "ListClusters", CanFail: true},
 		nil,
-		func(ctx context.Context) ([]ManagedCluster, error) { return a.Mock.ListClusters(ctx) })
+		func(ctx context.Context) ([]driver.ManagedCluster, error) { return a.Mock.ListClusters(ctx) })
 }
 
-func (a *API) ListClustersByResourceGroup(ctx context.Context, rg string) ([]ManagedCluster, error) {
+func (a *API) ListClustersByResourceGroup(ctx context.Context, rg string) ([]driver.ManagedCluster, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -186,12 +191,12 @@ func (a *API) ListClustersByResourceGroup(ctx context.Context, rg string) ([]Man
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "aks", Native: a.native, Operation: "ListClustersByResourceGroup", CanFail: true},
 		func() map[string]any { return map[string]any{"rg": rg} },
-		func(ctx context.Context) ([]ManagedCluster, error) {
+		func(ctx context.Context) ([]driver.ManagedCluster, error) {
 			return a.Mock.ListClustersByResourceGroup(ctx, rg)
 		})
 }
 
-func (a *API) ListMaintenanceConfigs(ctx context.Context, rg string, cluster string) ([]MaintenanceConfig, error) {
+func (a *API) ListMaintenanceConfigs(ctx context.Context, rg string, cluster string) ([]driver.MaintenanceConfig, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -201,7 +206,7 @@ func (a *API) ListMaintenanceConfigs(ctx context.Context, rg string, cluster str
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "aks", Native: a.native, Operation: "ListMaintenanceConfigs", CanFail: true},
 		func() map[string]any { return map[string]any{"rg": rg, "cluster": cluster} },
-		func(ctx context.Context) ([]MaintenanceConfig, error) {
+		func(ctx context.Context) ([]driver.MaintenanceConfig, error) {
 			return a.Mock.ListMaintenanceConfigs(ctx, rg, cluster)
 		})
 }
@@ -234,7 +239,7 @@ func (a *API) RotateClusterCertificates(ctx context.Context, rg string, name str
 		func(ctx context.Context) error { return a.Mock.RotateClusterCertificates(ctx, rg, name) })
 }
 
-func (a *API) StartCluster(ctx context.Context, rg string, name string) (*ManagedCluster, error) {
+func (a *API) StartCluster(ctx context.Context, rg string, name string) (*driver.ManagedCluster, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -244,10 +249,10 @@ func (a *API) StartCluster(ctx context.Context, rg string, name string) (*Manage
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "aks", Native: a.native, Operation: "StartCluster", CanFail: true},
 		func() map[string]any { return map[string]any{"rg": rg, "name": name} },
-		func(ctx context.Context) (*ManagedCluster, error) { return a.Mock.StartCluster(ctx, rg, name) })
+		func(ctx context.Context) (*driver.ManagedCluster, error) { return a.Mock.StartCluster(ctx, rg, name) })
 }
 
-func (a *API) StopCluster(ctx context.Context, rg string, name string) (*ManagedCluster, error) {
+func (a *API) StopCluster(ctx context.Context, rg string, name string) (*driver.ManagedCluster, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -257,10 +262,10 @@ func (a *API) StopCluster(ctx context.Context, rg string, name string) (*Managed
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "aks", Native: a.native, Operation: "StopCluster", CanFail: true},
 		func() map[string]any { return map[string]any{"rg": rg, "name": name} },
-		func(ctx context.Context) (*ManagedCluster, error) { return a.Mock.StopCluster(ctx, rg, name) })
+		func(ctx context.Context) (*driver.ManagedCluster, error) { return a.Mock.StopCluster(ctx, rg, name) })
 }
 
-func (a *API) UpdateClusterTags(ctx context.Context, rg string, name string, tags map[string]string) (*ManagedCluster, error) {
+func (a *API) UpdateClusterTags(ctx context.Context, rg string, name string, tags map[string]string) (*driver.ManagedCluster, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -270,7 +275,7 @@ func (a *API) UpdateClusterTags(ctx context.Context, rg string, name string, tag
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "aks", Native: a.native, Operation: "UpdateClusterTags", CanFail: true},
 		func() map[string]any { return map[string]any{"rg": rg, "name": name, "tags": tags} },
-		func(ctx context.Context) (*ManagedCluster, error) {
+		func(ctx context.Context) (*driver.ManagedCluster, error) {
 			return a.Mock.UpdateClusterTags(ctx, rg, name, tags)
 		})
 }

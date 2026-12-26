@@ -184,10 +184,13 @@ type instanceData struct {
 	// instance, so Terminate deprovisions it and console output is read from
 	// the engine rather than synthesized.
 	engineBacked bool
+	// bootScript is what the engine ran at launch, to run it again after a
+	// restore. Set only with an engine.
+	bootScript string
 	// NICRefs are the network interfaces this instance was attached to at
 	// launch (networkProfile.networkInterfaces), so Terminate knows which NICs
 	// to detach (clearing their properties.virtualMachine back-reference).
-	// Empty when no NICAttacher is wired or the VM referenced no NICs.
+	// Empty when the network interfaces are not wired or the VM referenced no NICs.
 	NICRefs []driver.AzureNICRef
 }
 
@@ -235,12 +238,11 @@ type Mock struct {
 	snapCounter atomic.Int64
 	imgCounter  atomic.Int64
 	monitoring  mondriver.Monitoring
-	// nicAttacher keeps a network interface's virtualMachine back-reference in
-	// sync with the VM lifecycle (attach on create, detach on terminate). nil
-	// until wired by the provider factory, in which case NIC attachment is
-	// silently skipped (matching the pre-wiring behavior of every other
-	// optional cross-service hook in this package).
-	nicAttacher NICAttacher
+	// nics is where a VM's network interfaces are looked up and attached, and
+	// keyVault where a disk encryption set's key is. Each is nil until the
+	// provider factory wires it, and its checks are skipped until then.
+	nics     NetworkInterfaces
+	keyVault KeyVault
 }
 
 // SetMonitoring sets the monitoring backend for auto-metric generation.
@@ -458,6 +460,11 @@ func (m *Mock) RunInstances(ctx context.Context, cfg driver.InstanceConfig, coun
 		return nil, cerrors.Newf(cerrors.InvalidArgument, "count %d exceeds the maximum of %d per call", count, maxRunInstances)
 	}
 
+	vmID := m.armResourceID(&instanceData{ResourceGroup: cfg.ResourceGroup, Tags: cfg.Tags})
+	if err := m.checkNICs(ctx, cfg.NetworkInterfaces, vmID); err != nil {
+		return nil, err
+	}
+
 	results := make([]driver.Instance, 0, count)
 
 	// created tracks the instances already fully provisioned in this batch, so a
@@ -496,22 +503,7 @@ func (m *Mock) RunInstances(ctx context.Context, cfg driver.InstanceConfig, coun
 		inst.Identity = resolveIdentity(cfg.Identity, id)
 		inst.Plan = copyPlan(cfg.Plan)
 
-		// Back the instance with a real compute engine when one is configured.
-		// The engine runs the decoded customData as the boot script and may
-		// surface a reachable IP that overrides the synthetic private IP.
-		if engine := m.opts.ComputeEngine; engine != nil {
-			di := driver.Instance{ID: inst.ID, ImageID: inst.ImageID, PrivateIP: inst.PrivateIP}
-			if err := computeengine.Provision(ctx, engine, &di, &cfg); err != nil {
-				m.rollbackInstances(ctx, created)
-
-				return nil, err
-			}
-
-			inst.PrivateIP = di.PrivateIP
-			inst.engineBacked = true
-		}
-
-		if err := m.attachNICs(ctx, inst, cfg.NetworkInterfaces); err != nil {
+		if err := m.provisionInstance(ctx, inst, &cfg); err != nil {
 			m.rollbackInstances(ctx, created)
 
 			return nil, err
@@ -532,15 +524,40 @@ func (m *Mock) RunInstances(ctx context.Context, cfg driver.InstanceConfig, coun
 	return results, nil
 }
 
+// provisionInstance backs inst with a real compute engine when one is
+// configured and attaches the network interfaces cfg references. A failure
+// leaves nothing of inst behind. The engine runs the decoded customData as the
+// boot script and may surface a reachable IP that overrides the synthetic one.
+func (m *Mock) provisionInstance(ctx context.Context, inst *instanceData, cfg *driver.InstanceConfig) error {
+	if engine := m.opts.ComputeEngine; engine != nil {
+		di := driver.Instance{ID: inst.ID, ImageID: inst.ImageID, PrivateIP: inst.PrivateIP}
+		if err := computeengine.Provision(ctx, engine, &di, cfg); err != nil {
+			return err
+		}
+
+		inst.PrivateIP = di.PrivateIP
+		inst.engineBacked = true
+		inst.bootScript = cfg.UserData
+	}
+
+	if err := m.attachNICs(ctx, inst, cfg.NetworkInterfaces); err != nil {
+		m.rollbackInstances(ctx, []*instanceData{inst})
+
+		return err
+	}
+
+	return nil
+}
+
 // attachNICs attaches each of refs to inst, setting the NIC's
 // properties.virtualMachine back-reference to inst's ARM resource id, and
 // records what was attached on inst.NICRefs so a later Terminate knows what
-// to detach. It is a no-op when no NICAttacher is wired. A failure partway
+// to detach. It is a no-op when the network interfaces are not wired. A failure partway
 // through (e.g. a NIC already attached to a different VM) rolls back the NICs
 // already attached during this call before returning the error, so a failed
 // RunInstances never leaves a NIC dangling on a VM that was never created.
 func (m *Mock) attachNICs(ctx context.Context, inst *instanceData, refs []driver.AzureNICRef) error {
-	if m.nicAttacher == nil || len(refs) == 0 {
+	if m.nics == nil || len(refs) == 0 {
 		return nil
 	}
 
@@ -548,9 +565,9 @@ func (m *Mock) attachNICs(ctx context.Context, inst *instanceData, refs []driver
 	attached := make([]driver.AzureNICRef, 0, len(refs))
 
 	for _, ref := range refs {
-		if err := m.nicAttacher.AttachNetworkInterface(ctx, ref.ResourceGroup, ref.Name, vmID); err != nil {
+		if err := m.attachNIC(ctx, ref, vmID); err != nil {
 			for _, done := range attached {
-				_ = m.nicAttacher.DetachNetworkInterface(ctx, done.ResourceGroup, done.Name, vmID)
+				_ = m.nics.DetachNetworkInterface(ctx, done.ResourceGroup, done.Name, vmID)
 			}
 
 			return err
@@ -567,10 +584,10 @@ func (m *Mock) attachNICs(ctx context.Context, inst *instanceData, refs []driver
 // detachNICs clears the virtualMachine back-reference of every NIC inst was
 // attached to at launch, best-effort: every ref is attempted and failures are
 // aggregated rather than stopping partway, so a Terminate always releases
-// every NIC it can. It is a no-op when no NICAttacher is wired. It only reads
+// every NIC it can. It is a no-op when the network interfaces are not wired. It only reads
 // inst; the caller drops inst.NICRefs through the store.
 func (m *Mock) detachNICs(ctx context.Context, inst *instanceData) error {
-	if m.nicAttacher == nil || len(inst.NICRefs) == 0 {
+	if m.nics == nil || len(inst.NICRefs) == 0 {
 		return nil
 	}
 
@@ -579,7 +596,7 @@ func (m *Mock) detachNICs(ctx context.Context, inst *instanceData) error {
 	var errs []error
 
 	for _, ref := range inst.NICRefs {
-		if err := m.nicAttacher.DetachNetworkInterface(ctx, ref.ResourceGroup, ref.Name, vmID); err != nil {
+		if err := m.nics.DetachNetworkInterface(ctx, ref.ResourceGroup, ref.Name, vmID); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -598,10 +615,14 @@ func (m *Mock) detachNICs(ctx context.Context, inst *instanceData) error {
 // attach (e.g. a NIC already attached to another VM) leaves the VM's existing
 // attachments untouched. It only reads inst; the caller stores the desired
 // set as inst.NICRefs, whose first entry stays the primary NIC. A no-op when
-// no NICAttacher is wired.
+// the network interfaces are not wired.
 func (m *Mock) reconcileNICs(ctx context.Context, inst *instanceData, desired []driver.AzureNICRef) error {
 	vmID := m.armResourceID(inst)
 	desiredSet := nicRefSet(desired)
+
+	if err := m.checkNICs(ctx, desired, vmID); err != nil {
+		return err
+	}
 
 	if err := m.attachNewNICs(ctx, vmID, nicRefSet(inst.NICRefs), desired); err != nil {
 		return err
@@ -640,9 +661,9 @@ func (m *Mock) attachNewNICs(
 
 		seen[ref] = true
 
-		if err := m.nicAttacher.AttachNetworkInterface(ctx, ref.ResourceGroup, ref.Name, vmID); err != nil {
+		if err := m.attachNIC(ctx, ref, vmID); err != nil {
 			for _, done := range attached {
-				_ = m.nicAttacher.DetachNetworkInterface(ctx, done.ResourceGroup, done.Name, vmID)
+				_ = m.nics.DetachNetworkInterface(ctx, done.ResourceGroup, done.Name, vmID)
 			}
 
 			return err
@@ -667,7 +688,7 @@ func (m *Mock) detachRemovedNICs(
 			continue
 		}
 
-		if err := m.nicAttacher.DetachNetworkInterface(ctx, ref.ResourceGroup, ref.Name, vmID); err != nil {
+		if err := m.nics.DetachNetworkInterface(ctx, ref.ResourceGroup, ref.Name, vmID); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -822,7 +843,7 @@ func (m *Mock) UpdateInstance(ctx context.Context, instanceID string, cfg driver
 	// supplied a networkProfile (>=1 NIC): an omitted/empty set on a PUT leaves
 	// the existing NICs untouched (no wipe), mirroring applyDataDisks'
 	// present-vs-omitted discriminator for data disks.
-	setNICs := len(cfg.NetworkInterfaces) > 0 && m.nicAttacher != nil
+	setNICs := len(cfg.NetworkInterfaces) > 0 && m.nics != nil
 	if setNICs {
 		if err := m.reconcileNICs(ctx, inst, cfg.NetworkInterfaces); err != nil {
 			return err

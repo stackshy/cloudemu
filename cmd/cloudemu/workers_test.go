@@ -19,6 +19,7 @@ import (
 	awseb "github.com/aws/aws-sdk-go-v2/service/eventbridge"
 	ebtypes "github.com/aws/aws-sdk-go-v2/service/eventbridge/types"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	ocimon "github.com/oracle/oci-go-sdk/v65/monitoring"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
@@ -62,7 +63,62 @@ func TestServeWorkers(t *testing.T) {
 			},
 			Run: serveK8sTicksIndependent,
 		},
+		{
+			Name: "serve/oci-alarm-ticks", Leg: servetest.LegOther,
+			Opts: []servetest.Option{servetest.WithProviders(servetest.OCI), servetest.WithFlags("--tick-interval", "5s")},
+			Run:  serveOCIAlarmTicks,
+		},
 	})
+}
+
+// The OCI alarm row: how long the alarm may take to fire after its one minute
+// of pending time, and how often its status is read.
+const (
+	ociAlarmPending = time.Minute
+	ociAlarmTimeout = 90 * time.Second
+	ociAlarmPoll    = 2 * time.Second
+)
+
+// serveOCIAlarmTicks is W08: an OCI alarm with a pending duration of one
+// minute gets one breaching datapoint and nothing after it. The alarm waits its
+// pending duration and then fires, because serve evaluates it on every tick.
+func serveOCIAlarmTicks(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+
+	c, err := ociMonitoring(inst)
+	if err != nil {
+		return err
+	}
+
+	if err := ociCreateAlarm(ctx, &c, "w08", "PT1M"); err != nil {
+		return fmt.Errorf("CreateAlarm: %w", err)
+	}
+
+	start := time.Now()
+
+	if err := ociPostMetric(ctx, inst, 95); err != nil {
+		return fmt.Errorf("PostMetricData: %w", err)
+	}
+
+	var status ocimon.AlarmStatusSummaryStatusEnum
+
+	for time.Since(start) < ociAlarmTimeout {
+		if status, err = ociAlarmStatus(ctx, &c, "w08"); err != nil {
+			return err
+		}
+
+		if status == ocimon.AlarmStatusSummaryStatusFiring {
+			if took := time.Since(start); took < ociAlarmPending {
+				return fmt.Errorf("%w: the alarm fired after %v, before its pending duration", errUnexpected, took)
+			}
+
+			return nil
+		}
+
+		time.Sleep(ociAlarmPoll)
+	}
+
+	return fmt.Errorf("%w: the alarm is %s after %v, not FIRING", errUnexpected, status, ociAlarmTimeout)
 }
 
 // serveK8sTicksIndependent runs serve with the service ticks off: a pod made

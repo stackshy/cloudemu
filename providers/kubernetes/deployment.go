@@ -53,7 +53,7 @@ func (s *ClusterState) createDeployment(req *Request, namespace string) (*Result
 // holds s.mu. Shared by the POST create path and server-side apply-create.
 func (s *ClusterState) createDeploymentLocked(req *Request, namespace string, in *appsv1.Deployment) (*Result, error) {
 	if in.Name == "" {
-		return nil, badRequest("k8s api: deployment: metadata.name is required")
+		return nil, badRequest("deployment: metadata.name is required")
 	}
 
 	if err := urlMismatch("", in.Namespace, "", namespace); err != nil {
@@ -65,7 +65,7 @@ func (s *ClusterState) createDeploymentLocked(req *Request, namespace string, in
 	key := deploymentKey(namespace, in.Name)
 
 	if _, ok := s.deployments[key]; ok {
-		return nil, alreadyExists("k8s api: deployment already exists: " + key)
+		return nil, objectAlreadyExists(apiGroupApps, resourceDeployments, in.Name)
 	}
 
 	s.stamp(&in.ObjectMeta, req)
@@ -131,7 +131,7 @@ func (s *ClusterState) getDeployment(_ *Request, namespace, name string) (*Resul
 
 	dep, ok := s.deployments[deploymentKey(namespace, name)]
 	if !ok {
-		return nil, notFound("k8s api: deployment not found: " + namespace + "/" + name)
+		return nil, objectNotFound(apiGroupApps, resourceDeployments, name)
 	}
 
 	return typedObject(dep.DeepCopy()), nil
@@ -156,7 +156,7 @@ func (s *ClusterState) updateDeployment(req *Request, namespace, name string) (*
 
 	cur, ok := s.deployments[key]
 	if !ok {
-		return nil, notFound("k8s api: deployment not found: " + key)
+		return nil, objectNotFound(apiGroupApps, resourceDeployments, name)
 	}
 
 	in.Namespace = namespace
@@ -210,7 +210,7 @@ func (s *ClusterState) patchDeployment(req *Request, namespace, name string) (*R
 			return s.createDeploymentLocked(req, namespace, in)
 		}
 
-		return nil, notFound("k8s api: deployment not found: " + key)
+		return nil, objectNotFound(apiGroupApps, resourceDeployments, name)
 	}
 
 	patched, err := applyOrPatch(s, req, apiVersionAppsV1, cur)
@@ -270,7 +270,7 @@ func (s *ClusterState) deleteDeployment(req *Request, namespace, name string) (*
 
 	dep, ok := s.deployments[key]
 	if !ok {
-		return nil, notFound("k8s api: deployment not found: " + key)
+		return nil, objectNotFound(apiGroupApps, resourceDeployments, name)
 	}
 
 	if err := preconditionsError(&req.Options.Delete, req.Group, "Deployment", dep); err != nil {

@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/stackshy/cloudemu/v2/providers/azure/digitaltwins"
+	"github.com/stackshy/cloudemu/v2/services/digitaltwins/driver"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
 
@@ -23,7 +24,7 @@ func (d digitalTwinsDiscovery) DiscoverResources(
 		return nil, err
 	}
 
-	return projectDiscovery(items, func(i *digitaltwins.Instance) resourcediscovery.DiscoveredResource {
+	return projectDiscovery(items, func(i *driver.Instance) resourcediscovery.DiscoveredResource {
 		return resourcediscovery.DiscoveredResource{
 			Service: resourcediscovery.ServiceDigitalTwins,
 			Type:    resourcediscovery.TypeDigitalTwinsInstance,
@@ -39,7 +40,7 @@ func (d digitalTwinsDiscovery) DiscoverResources(
 // digitalTwinsProps projects a Digital Twins instance's provisioning state into
 // its inventory row's properties bag. Returns nil when unset so an empty
 // properties block is omitted.
-func digitalTwinsProps(i *digitaltwins.Instance) map[string]any {
+func digitalTwinsProps(i *driver.Instance) map[string]any {
 	if i.ProvisioningState == "" {
 		return nil
 	}

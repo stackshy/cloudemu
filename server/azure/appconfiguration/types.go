@@ -3,7 +3,7 @@ package appconfiguration
 import (
 	"encoding/json"
 
-	"github.com/stackshy/cloudemu/v2/providers/azure/appconfiguration"
+	"github.com/stackshy/cloudemu/v2/services/appconfiguration/driver"
 )
 
 // configStoreRequest is the ARM PUT/PATCH body. location, tags, sku and identity
@@ -115,7 +115,7 @@ type listResponse struct {
 }
 
 // toResponse projects a stored resource onto its ARM wire representation.
-func toResponse(s *appconfiguration.ConfigurationStore) configStoreResponse {
+func toResponse(s *driver.ConfigurationStore) configStoreResponse {
 	return configStoreResponse{
 		ID:         s.ARMID(),
 		Name:       s.Name,
@@ -128,7 +128,7 @@ func toResponse(s *appconfiguration.ConfigurationStore) configStoreResponse {
 	}
 }
 
-func toPropertiesResponse(s *appconfiguration.ConfigurationStore) propertiesResponse {
+func toPropertiesResponse(s *driver.ConfigurationStore) propertiesResponse {
 	return propertiesResponse{
 		ProvisioningState:         s.ProvisioningState,
 		CreationDate:              s.CreationDate,
@@ -143,7 +143,7 @@ func toPropertiesResponse(s *appconfiguration.ConfigurationStore) propertiesResp
 }
 
 // toKeyWire projects one stored key onto its ARM apiKeyWire representation.
-func toKeyWire(s *appconfiguration.ConfigurationStore, k *appconfiguration.AccessKey) apiKeyWire {
+func toKeyWire(s *driver.ConfigurationStore, k *driver.AccessKey) apiKeyWire {
 	return apiKeyWire{
 		ID:               k.ID,
 		Name:             k.Name,
@@ -154,7 +154,7 @@ func toKeyWire(s *appconfiguration.ConfigurationStore, k *appconfiguration.Acces
 	}
 }
 
-func toKeysResponse(s *appconfiguration.ConfigurationStore) keysResponse {
+func toKeysResponse(s *driver.ConfigurationStore) keysResponse {
 	out := keysResponse{Value: make([]apiKeyWire, 0, len(s.Keys))}
 
 	for i := range s.Keys {
@@ -164,7 +164,7 @@ func toKeysResponse(s *appconfiguration.ConfigurationStore) keysResponse {
 	return out
 }
 
-func toSkuWire(in *appconfiguration.Sku) *skuWire {
+func toSkuWire(in *driver.Sku) *skuWire {
 	if in == nil {
 		return nil
 	}
@@ -172,7 +172,7 @@ func toSkuWire(in *appconfiguration.Sku) *skuWire {
 	return &skuWire{Name: in.Name}
 }
 
-func toIdentityResponse(in *appconfiguration.Identity) *identityResponse {
+func toIdentityResponse(in *driver.Identity) *identityResponse {
 	if in == nil {
 		return nil
 	}
@@ -189,7 +189,7 @@ func toIdentityResponse(in *appconfiguration.Identity) *identityResponse {
 	return out
 }
 
-func toEncryptionWire(in *appconfiguration.Encryption) *encryptionWire {
+func toEncryptionWire(in *driver.Encryption) *encryptionWire {
 	if in == nil {
 		return nil
 	}
@@ -205,7 +205,7 @@ func toEncryptionWire(in *appconfiguration.Encryption) *encryptionWire {
 	return out
 }
 
-func toDataPlaneProxyWire(in *appconfiguration.DataPlaneProxy) *dataPlaneProxyWire {
+func toDataPlaneProxyWire(in *driver.DataPlaneProxy) *dataPlaneProxyWire {
 	if in == nil {
 		return nil
 	}
@@ -217,41 +217,41 @@ func toDataPlaneProxyWire(in *appconfiguration.DataPlaneProxy) *dataPlaneProxyWi
 }
 
 // toDriverSku maps a wire sku onto the driver sku.
-func toDriverSku(in *skuWire) *appconfiguration.Sku {
+func toDriverSku(in *skuWire) *driver.Sku {
 	if in == nil {
 		return nil
 	}
 
-	return &appconfiguration.Sku{Name: in.Name}
+	return &driver.Sku{Name: in.Name}
 }
 
 // toDriverIdentity maps a wire identity request onto the driver identity. Only
 // the type and the user-assigned id keys are carried; the mock mints the ids.
-func toDriverIdentity(in *identityRequest) *appconfiguration.Identity {
+func toDriverIdentity(in *identityRequest) *driver.Identity {
 	if in == nil {
 		return nil
 	}
 
-	out := &appconfiguration.Identity{Type: in.Type}
+	out := &driver.Identity{Type: in.Type}
 
 	if len(in.UserAssigned) > 0 {
-		out.UserAssigned = make(map[string]appconfiguration.UserAssignedValue, len(in.UserAssigned))
+		out.UserAssigned = make(map[string]driver.UserAssignedValue, len(in.UserAssigned))
 		for id := range in.UserAssigned {
-			out.UserAssigned[id] = appconfiguration.UserAssignedValue{}
+			out.UserAssigned[id] = driver.UserAssignedValue{}
 		}
 	}
 
 	return out
 }
 
-func toDriverEncryption(in *encryptionWire) *appconfiguration.Encryption {
+func toDriverEncryption(in *encryptionWire) *driver.Encryption {
 	if in == nil {
 		return nil
 	}
 
-	out := &appconfiguration.Encryption{}
+	out := &driver.Encryption{}
 	if in.KeyVaultProperties != nil {
-		out.KeyVaultProperties = &appconfiguration.KeyVaultProperties{
+		out.KeyVaultProperties = &driver.KeyVaultProperties{
 			KeyIdentifier:    in.KeyVaultProperties.KeyIdentifier,
 			IdentityClientID: in.KeyVaultProperties.IdentityClientID,
 		}
@@ -260,12 +260,12 @@ func toDriverEncryption(in *encryptionWire) *appconfiguration.Encryption {
 	return out
 }
 
-func toDriverDataPlaneProxy(in *dataPlaneProxyWire) *appconfiguration.DataPlaneProxy {
+func toDriverDataPlaneProxy(in *dataPlaneProxyWire) *driver.DataPlaneProxy {
 	if in == nil {
 		return nil
 	}
 
-	return &appconfiguration.DataPlaneProxy{
+	return &driver.DataPlaneProxy{
 		AuthenticationMode:    in.AuthenticationMode,
 		PrivateLinkDelegation: in.PrivateLinkDelegation,
 	}

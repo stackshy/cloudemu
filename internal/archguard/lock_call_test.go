@@ -13,7 +13,8 @@ import (
 // TestGuardNoServiceCallUnderLock keeps calls into other services outside a
 // provider's lock: after a top-level Lock or RLock (on the receiver's mutex
 // or on the mutex of a value the method holds) and before its Unlock (or to the end of the method after a deferred Unlock),
-// no call on a receiver field typed as a services/*/driver interface, no call
+// no call on a receiver field typed as a services/*/driver interface or as
+// outbound.Client, no call
 // of a real engine (engineCall), no snapshot.Park or EnterContext of the
 // writer Gate, no HoldKeys or ShareKey of an idempotency.Keys, and no call of
 // a method of the same receiver that makes one. A
@@ -51,11 +52,12 @@ func TestNoServiceCallUnderLockFixtures(t *testing.T) {
 }
 
 // driverInterfaces maps each services/*/driver import path to the names of
-// the interfaces it declares.
+// the interfaces it declares, and internal/outbound to its Client, whose calls
+// leave the process.
 func driverInterfaces(t *testing.T, s *source) map[string]map[string]bool {
 	t.Helper()
 
-	out := map[string]map[string]bool{}
+	out := map[string]map[string]bool{modulePath + "/internal/outbound": {"Client": true}}
 
 	for _, rel := range prodFiles(s.files, []string{"services/"}) {
 		ip := modulePath + "/" + path.Dir(rel)
@@ -272,7 +274,7 @@ func (o outsideNames) call(sel *ast.SelectorExpr) bool { return o.gateCall(sel) 
 // they have to wait.
 func (o outsideNames) gateCall(sel *ast.SelectorExpr) bool {
 	switch sel.Sel.Name {
-	case "EnterContext", "HoldKeys", "ShareKey":
+	case "EnterContext", "EnterOwned", "HoldKeys", "ShareKey":
 		return true
 	}
 

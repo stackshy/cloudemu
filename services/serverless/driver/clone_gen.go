@@ -3,6 +3,7 @@
 package driver
 
 import (
+	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"maps"
 	"slices"
 )
@@ -32,9 +33,123 @@ func (x *LayerVersion) Clone() *LayerVersion {
 }
 
 // Clone returns a deep copy of x.
+func (x *SiteFunction) Clone() *SiteFunction {
+	if x == nil {
+		return nil
+	}
+
+	c := *x
+	c.Config, _ = memstore.CloneTree(c.Config).(map[string]any)
+	c.Keys = maps.Clone(c.Keys)
+
+	return &c
+}
+
+// Clone returns a deep copy of x.
+func (x *SiteMeta) Clone() *SiteMeta {
+	if x == nil {
+		return nil
+	}
+
+	c := *x
+	if c.AlwaysOn != nil {
+		p1 := *c.AlwaysOn
+		c.AlwaysOn = &p1
+	}
+	if c.Identity != nil {
+		p2 := *c.Identity
+		p2.UserAssigned = maps.Clone(p2.UserAssigned)
+		c.Identity = &p2
+	}
+	c.AppSettings = maps.Clone(c.AppSettings)
+	c.HostFunctionKeys = maps.Clone(c.HostFunctionKeys)
+	c.SystemKeys = maps.Clone(c.SystemKeys)
+	c.Functions = maps.Clone(c.Functions)
+	for k3, v4 := range c.Functions {
+		if v4 != nil {
+			v4 = v4.Clone()
+		}
+		c.Functions[k3] = v4
+	}
+	c.SiteConfig = slices.Clone(c.SiteConfig)
+	c.Configs = maps.Clone(c.Configs)
+	for k5, v6 := range c.Configs {
+		v6 = slices.Clone(v6)
+		c.Configs[k5] = v6
+	}
+	c.PublishingPolicies = maps.Clone(c.PublishingPolicies)
+
+	return &c
+}
+
+// Clone returns a deep copy of x.
 func (x CodeSigningConfig) Clone() CodeSigningConfig {
 	x.SigningProfileVersionARNs = slices.Clone(x.SigningProfileVersionARNs)
 	x.Tags = maps.Clone(x.Tags)
+
+	return x
+}
+
+// Clone returns a deep copy of x.
+func (x Gen1FailurePolicy) Clone() Gen1FailurePolicy {
+	x.Retry, _ = memstore.CloneTree(x.Retry).(map[string]any)
+
+	return x
+}
+
+// Clone returns a deep copy of x.
+func (x Gen1Metadata) Clone() Gen1Metadata {
+	if x.EventTrigger != nil {
+		p1 := *x.EventTrigger
+		if p1.FailurePolicy != nil {
+			p2 := p1.FailurePolicy.Clone()
+			p1.FailurePolicy = &p2
+		}
+		x.EventTrigger = &p1
+	}
+	if x.SourceRepository != nil {
+		p3 := *x.SourceRepository
+		x.SourceRepository = &p3
+	}
+
+	return x
+}
+
+// Clone returns a deep copy of x.
+func (x Gen2Function) Clone() Gen2Function {
+	x.Labels = maps.Clone(x.Labels)
+	if x.BuildConfig != nil {
+		p1 := *x.BuildConfig
+		if p1.Source != nil {
+			p2 := *p1.Source
+			if p2.StorageSource != nil {
+				p3 := *p2.StorageSource
+				p2.StorageSource = &p3
+			}
+			p1.Source = &p2
+		}
+		p1.EnvironmentVariables = maps.Clone(p1.EnvironmentVariables)
+		x.BuildConfig = &p1
+	}
+	if x.ServiceConfig != nil {
+		p4 := *x.ServiceConfig
+		p4.EnvironmentVariables = maps.Clone(p4.EnvironmentVariables)
+		if p4.AllTrafficOnLatestRevision != nil {
+			p5 := *p4.AllTrafficOnLatestRevision
+			p4.AllTrafficOnLatestRevision = &p5
+		}
+		p4.SecretEnvironmentVariables = slices.Clone(p4.SecretEnvironmentVariables)
+		p4.SecretVolumes = slices.Clone(p4.SecretVolumes)
+		for i6 := range p4.SecretVolumes {
+			p4.SecretVolumes[i6].Versions = slices.Clone(p4.SecretVolumes[i6].Versions)
+		}
+		x.ServiceConfig = &p4
+	}
+	if x.EventTrigger != nil {
+		p7 := *x.EventTrigger
+		p7.EventFilters = slices.Clone(p7.EventFilters)
+		x.EventTrigger = &p7
+	}
 
 	return x
 }

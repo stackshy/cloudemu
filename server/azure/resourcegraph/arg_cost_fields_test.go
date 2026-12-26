@@ -20,14 +20,14 @@ import (
 
 	"github.com/stackshy/cloudemu/v2"
 	azureprovider "github.com/stackshy/cloudemu/v2/providers/azure"
-	"github.com/stackshy/cloudemu/v2/providers/azure/aks"
-	"github.com/stackshy/cloudemu/v2/providers/azure/functions"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
+	aksdriver "github.com/stackshy/cloudemu/v2/services/aks/driver"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 	dbxdriver "github.com/stackshy/cloudemu/v2/services/databricks/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
+	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -362,12 +362,12 @@ func TestARGCostFields_AKS(t *testing.T) {
 	ctx := context.Background()
 	cloudP := cloudemu.NewAzure()
 
-	_, err := cloudP.AKS.CreateOrUpdateCluster(ctx, aks.ClusterInput{
+	_, err := cloudP.AKS.CreateOrUpdateCluster(ctx, aksdriver.ClusterInput{
 		ResourceGroup: "rg-1",
 		Name:          "aks-cost",
 		Location:      "eastus",
 		Tier:          "Standard",
-		AgentPools: []aks.AgentPoolInput{
+		AgentPools: []aksdriver.AgentPoolInput{
 			{
 				Name:             "spotpool",
 				Count:            to.Ptr[int32](2),
@@ -574,7 +574,7 @@ func TestARGCostFields_AppServicePlan(t *testing.T) {
 	ctx := context.Background()
 	cloudP := cloudemu.NewAzure()
 
-	_, err := cloudP.Functions.CreateAppServicePlan(ctx, functions.AppServicePlan{
+	_, err := cloudP.Functions.CreateAppServicePlan(ctx, sdrv.AppServicePlan{
 		Name:     "plan1",
 		SKUName:  "P1v3",
 		SKUTier:  "PremiumV3",

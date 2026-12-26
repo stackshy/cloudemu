@@ -261,6 +261,7 @@ func TestChainNilWhenNothingConfigured(t *testing.T) {
 	assert.Nil(t, New(config.NewOptions(), "aws"))
 	assert.Nil(t, New(config.NewOptions(config.WithInterceptors()), "aws"))
 	assert.Nil(t, New(config.NewOptions(config.WithInterceptors(nil, nil)), "aws"))
+	assert.NotNil(t, New(config.NewOptions(config.WithLatency(time.Millisecond)), "aws"))
 	assert.NotNil(t, New(config.NewOptions(config.WithInterceptors(nil, &spy{})), "aws"))
 }
 
