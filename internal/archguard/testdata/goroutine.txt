@@ -1,11 +1,3 @@
-internal/lifecycle/group.go:Group.goLocked	allow	-	the lifecycle package: every goroutine runs under its Group context, and Close cancels it and waits
-providers/aws/sfn/asl/service_task.go:callWithTimeout	debt	I1	WS4-10
-providers/aws/sfn/background.go:Mock.launch	debt	I1	WS4-10
-providers/aws/sns/http_dispatch.go:Mock.requeueAfter	debt	I1	WS4-10
-providers/aws/sns/http_dispatch.go:Mock.sendHTTP	debt	I1	WS4-10
-providers/kubernetes/pod_exec.go:runSyntheticExecSession	debt	I1	WS4-10	2
-providers/kubernetes/watch.go:subscriber.push	debt	I1	WS4-10
-server/aws/cloudwatchlogs/live_tail.go:endOnShutdown	debt	I1	WS4-10
 server/gcp/pubsub/eventarc.go:Handler.scheduleRetryLocked	debt	I1	WS2-52
 server/gcp/pubsub/eventarc.go:Handler.startTriggerWorkersLocked	debt	I1	WS2-52
 server/serverkit/flusher.go:flusher.Start	allow	-	serve's persist save loop: joined by a WaitGroup and stopped at shutdown before the final save	2

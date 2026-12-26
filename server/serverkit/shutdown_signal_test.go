@@ -10,14 +10,14 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/wire"
 )
 
-// TestWithShutdownSignalEndsLongLivedHandlers: a handler holding a response
+// TestWithShutdownEndsLongLivedHandlers: a handler holding a response
 // open until the server shuts down (as a SubscribeToShard event stream does)
-// sees wire.ShutdownSignal fire as soon as Shutdown begins, so a graceful
+// sees wire.Shutdown end as soon as Shutdown begins, so a graceful
 // shutdown completes promptly rather than waiting out its timeout.
-func TestWithShutdownSignalEndsLongLivedHandlers(t *testing.T) {
+func TestWithShutdownEndsLongLivedHandlers(t *testing.T) {
 	entered := make(chan struct{})
 
-	srv := withShutdownSignal(&http.Server{
+	srv := withShutdown(&http.Server{
 		ReadHeaderTimeout: time.Second,
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusOK)
@@ -25,7 +25,7 @@ func TestWithShutdownSignalEndsLongLivedHandlers(t *testing.T) {
 			close(entered)
 
 			select {
-			case <-wire.ShutdownSignal(r.Context()):
+			case <-wire.Shutdown(r.Context()).Done():
 			case <-time.After(30 * time.Second):
 			}
 		}),
@@ -65,6 +65,6 @@ func TestWithShutdownSignalEndsLongLivedHandlers(t *testing.T) {
 	}
 
 	if took := time.Since(start); took > 3*time.Second {
-		t.Fatalf("Shutdown took %v; the long-lived handler did not see the shutdown signal", took)
+		t.Fatalf("Shutdown took %v; the long-lived handler did not see the shutdown", took)
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 )
 
@@ -102,6 +103,8 @@ func (m *Mock) fetchOAuthToken(ctx context.Context, o *driver.ConnectionOAuth) (
 	if err != nil {
 		return cachedToken{}, err
 	}
+
+	defer snapshot.Park(ctx)()
 
 	resp, err := m.httpClient.Do(req)
 	if err != nil {

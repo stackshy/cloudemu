@@ -15,6 +15,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
@@ -325,6 +326,9 @@ type subscriber struct {
 	// rather than running with a silently-divergent cache.
 	overflow chan struct{}
 
+	// pumps runs the goroutine that moves the backlog into ch.
+	pumps *lifecycle.Group
+
 	// mu guards the fields below. backlog holds, in order, the events ch had no
 	// room for; pumping is set while a goroutine is moving them into ch.
 	mu      sync.Mutex
@@ -360,9 +364,7 @@ func (sub *subscriber) push(ev Event) {
 	sub.backlog = append(sub.backlog, ev)
 
 	if !sub.pumping {
-		sub.pumping = true
-
-		go sub.pump()
+		sub.pumping = sub.pumps.Start(func(context.Context) { sub.pump() })
 	}
 }
 
@@ -447,6 +449,7 @@ func (b *broadcaster) subscribe(namespace string) *subscriber {
 		ch:        make(chan Event, watchSubscriberBuffer),
 		done:      make(chan struct{}),
 		overflow:  make(chan struct{}, 1),
+		pumps:     lifecycle.NewGroup(),
 	}
 
 	b.mu.Lock()
@@ -521,6 +524,7 @@ func (w *watchStream[T]) Kind() schema.GroupKind { return w.kind }
 func (w *watchStream[T]) Close() {
 	w.cancel()
 	close(w.sub.done)
+	_ = w.sub.pumps.Close()
 }
 
 func (w *watchStream[T]) Next() (Event, bool) {

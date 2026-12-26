@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/monitoring/alarmeval"
 )
 
@@ -21,6 +22,9 @@ type incidentFire struct {
 func (m *Mock) Tick(_ context.Context, now time.Time) bool {
 	return m.evaluateDue(now)
 }
+
+// TickPhase runs the alert policies after the services that publish metrics in the same tick.
+func (*Mock) TickPhase() int { return config.TickPhaseMonitor }
 
 // evaluateDue evaluates each alert policy whose evaluation interval has
 // passed since it was last evaluated. It reports whether any policy changed.

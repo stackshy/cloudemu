@@ -12,13 +12,20 @@ func goroutineScope() []string {
 	return []string{"server/", "providers/", "services/", "features/", "internal/"}
 }
 
-// TestGuardGoroutines finds every place that starts background work: a go
-// statement, time.AfterFunc, or a .Go call (sync.WaitGroup.Go,
-// errgroup.Group.Go). The gRPC transport (server/grpc/grpc.go) and the test
-// support are outside the rule.
+// goroutineOwners are the places that may start one: internal/lifecycle,
+// whose Group and Pool cancel their goroutines and wait for them, and the gRPC
+// transport.
+func goroutineOwners() []string {
+	return []string{"internal/lifecycle/", "server/grpc/grpc.go"}
+}
+
+// TestGuardGoroutines finds every place outside goroutineOwners that starts
+// background work: a go statement, time.AfterFunc, or a .Go call
+// (sync.WaitGroup.Go, errgroup.Group.Go). The test support is outside the
+// rule.
 func TestGuardGoroutines(t *testing.T) {
 	s := repo(t)
-	files := prodFiles(s.files, goroutineScope(), append([]string{"server/grpc/grpc.go"}, testSupport()...)...)
+	files := prodFiles(s.files, goroutineScope(), append(goroutineOwners(), testSupport()...)...)
 
 	checkRatchet(t, "goroutine", s.ruleSites(t, files, "", goroutineSites))
 }

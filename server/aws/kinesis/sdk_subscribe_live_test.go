@@ -37,10 +37,10 @@ func newLiveFixture(t *testing.T, lifetime time.Duration) *liveFixture {
 }
 
 // newLiveFixtureWith is newLiveFixture plus an optional provider clock and an
-// optional shutdown notifier stamped onto every request's base context, the
+// optional shutdown context stamped onto every request's base context, the
 // way cloudemu serve does.
 func newLiveFixtureWith(
-	t *testing.T, lifetime time.Duration, clock config.Clock, shutdown *wire.ShutdownNotifier,
+	t *testing.T, lifetime time.Duration, clock config.Clock, shutdown context.Context,
 ) *liveFixture {
 	t.Helper()
 
@@ -65,7 +65,7 @@ func newLiveFixtureWith(
 	}))
 
 	if shutdown != nil {
-		ts.Config.BaseContext = func(net.Listener) context.Context { return shutdown.Context(context.Background()) }
+		ts.Config.BaseContext = func(net.Listener) context.Context { return wire.WithShutdown(context.Background(), shutdown) }
 	}
 
 	ts.Start()
@@ -334,7 +334,9 @@ func TestSDKSubscribeToShardHeartbeatsWhenIdle(t *testing.T) {
 // a graceful shutdown, open subscriptions end promptly instead of holding the
 // shutdown open until its timeout (the subscription lifetime here is a minute).
 func TestSDKSubscribeToShardEndsOnServerShutdown(t *testing.T) {
-	shutdown := wire.NewShutdownNotifier()
+	shutdown, begin := context.WithCancel(context.Background())
+	defer begin()
+
 	f := newLiveFixtureWith(t, time.Minute, nil, shutdown)
 
 	stream, _ := f.subscribe(t, "shutdown", kinesistypes.ShardIteratorTypeLatest)
@@ -344,7 +346,7 @@ func TestSDKSubscribeToShardEndsOnServerShutdown(t *testing.T) {
 		t.Fatal("want the initial event")
 	}
 
-	shutdown.Notify()
+	begin()
 
 	if ev := nextEvent(t, stream); ev != nil {
 		t.Fatalf("want the stream to end on shutdown, got event %+v", ev)

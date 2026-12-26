@@ -5,8 +5,14 @@ import (
 	"slices"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/services/serverless/funcengine"
 )
+
+// maxDrains is how many removals wait for a running invocation at once. Later
+// ones queue; one that finds the queue full is left to the function's next
+// code update or delete.
+const maxDrains = 64
 
 // Draining removes engine deployments no function serves any more, once the
 // invocations still running on them finish. An invocation can run for the
@@ -73,13 +79,24 @@ func (m *Mock) drainDeployments(ctx context.Context, keys []string) {
 		}
 
 		// The request that retired the deployment ends before the removal runs,
-		// so the removal waits on the provider's drain group, which Close ends.
-		m.drains.Start(func(ctx context.Context) {
-			if m.pins.wait(ctx, key) && !m.keepRestored(key) {
+		// so the removal waits on the provider's drain pool, which Close ends.
+		queued := m.drains.Submit(func(ctx context.Context) {
+			if m.awaitIdle(ctx, key) && !m.keepRestored(key) {
 				m.removeDrained(ctx, key)
 			}
 		})
+		if !queued {
+			m.endDrain(key, true)
+		}
 	}
+}
+
+// awaitIdle waits, with the job's write scope parked, until no invocation runs
+// on key. It reports false when ctx ends first.
+func (m *Mock) awaitIdle(ctx context.Context, key string) bool {
+	defer snapshot.Park(ctx)()
+
+	return m.pins.wait(ctx, key)
 }
 
 // Close stops the removals still waiting for invocations to finish. The
@@ -110,13 +127,19 @@ func (m *Mock) keepRestored(key string) bool {
 func (m *Mock) removeDrained(ctx context.Context, key string) {
 	err := m.removeRecovered(ctx, key)
 
+	m.endDrain(key, err != nil)
+}
+
+// endDrain ends the drain of key. With retry set the deployment is still
+// there, so the key goes back to the function's retired list.
+func (m *Mock) endDrain(key string, retry bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	name := m.draining[key]
 	delete(m.draining, key)
 
-	if fd, ok := m.funcs.Get(name); ok && err != nil {
+	if fd, ok := m.funcs.Get(name); ok && retry {
 		fd.retired = retireEngineKey(fd.retired, key, fd.engineKey())
 		m.funcs.Set(name, fd)
 	}

@@ -119,7 +119,7 @@ type Mock struct {
 	tokens     tokenCache
 	limiter    rateLimiter
 	// deliveries runs API destination calls in the background, at most
-	// maxAPIDestinationDeliveries at once; Close stops them.
+	// maxAPIDestinationDeliveries at once; Close and Restore stop them.
 	deliveries *lifecycle.Pool
 	replays    *memstore.Store[driver.Replay]
 	// activeReplays counts replays currently delivering, bounded by
@@ -180,7 +180,7 @@ func New(opts *config.Options) *Mock {
 		partnerSources:  memstore.New[partnerSource](),
 		endpointSettle:  settle.NewSet(),
 		httpClient:      defaultHTTPClient(),
-		deliveries:      lifecycle.NewPool(maxAPIDestinationDeliveries, lifecycle.DefaultQueue),
+		deliveries:      lifecycle.NewPool(opts, "eventbridge api destination", maxAPIDestinationDeliveries, lifecycle.DefaultQueue),
 	}
 
 	// Create the default event bus automatically.
