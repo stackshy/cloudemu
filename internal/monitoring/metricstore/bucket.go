@@ -79,9 +79,7 @@ func (b *bucket) observe(v, count float64, maxValues int) {
 
 // merge adds the samples of o. An empty o changes nothing.
 func (b *bucket) merge(o *bucket, maxValues int) {
-	if o.typed != nil && (b.typed == nil || !o.typed.Timestamp.Before(b.typed.Timestamp)) {
-		b.typed = o.typed
-	}
+	b.typed = newestTyped(b.typed, o.typed)
 
 	if o.count <= 0 {
 		return
@@ -90,6 +88,7 @@ func (b *bucket) merge(o *bucket, maxValues int) {
 	switch {
 	case b.count <= 0:
 		b.values, b.opaque = slices.Clone(o.values), o.opaque
+		b.min, b.max = o.min, o.max
 	case b.opaque || o.opaque:
 		b.values, b.opaque = nil, true
 	case b.values == nil && o.values == nil && b.min == o.min:
@@ -98,13 +97,18 @@ func (b *bucket) merge(o *bucket, maxValues int) {
 		b.addValues(o, maxValues)
 	}
 
-	if b.count <= 0 {
-		b.min, b.max = o.min, o.max
-	}
-
 	b.min, b.max = min(b.min, o.min), max(b.max, o.max)
 	b.count += o.count
 	b.sum += o.sum
+}
+
+// newestTyped returns the typed point with the later timestamp, next on a tie.
+func newestTyped(have, next *driver.MetricDatum) *driver.MetricDatum {
+	if next == nil || (have != nil && next.Timestamp.Before(have.Timestamp)) {
+		return have
+	}
+
+	return next
 }
 
 // addValues adds the distinct values of o. The caller has not added its
