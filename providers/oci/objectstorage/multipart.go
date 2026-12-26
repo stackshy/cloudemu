@@ -2,7 +2,11 @@ package objectstorage
 
 import (
 	"context"
+	"fmt"
+	"maps"
+	"slices"
 	"sort"
+	"strconv"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
@@ -61,9 +65,9 @@ func (m *Mock) CreateMultipartUploadWith(
 		id:          uploadID,
 		object:      spec.Object,
 		contentType: orDefault(spec.ContentType, "application/octet-stream"),
-		metadata:    cloneMeta(spec.Metadata),
+		metadata:    maps.Clone(spec.Metadata),
 		storageTier: orDefault(spec.StorageTier, bkt.StorageTier),
-		parts:       make(map[int][]byte),
+		parts:       memstore.New[[]byte](),
 		timeCreated: now,
 	})
 
@@ -88,12 +92,16 @@ func (m *Mock) UploadPart(
 		return nil, err
 	}
 
-	mp.parts[partNumber] = cloneBytes(data)
+	mp.parts.Set(partKey(partNumber), cloneBytes(data))
 
 	return &driver.UploadPart{
 		PartNumber: partNumber, ETag: objectETag(data), Size: int64(len(data)),
 	}, nil
 }
+
+// partKey is the key of a part in its upload's store. The padding keeps the
+// keys in part-number order.
+func partKey(partNumber int) string { return fmt.Sprintf("%05d", partNumber) }
 
 // ListParts returns the parts buffered so far, ordered by part number.
 func (m *Mock) ListParts(_ context.Context, bucket, key, uploadID string) ([]driver.UploadPart, error) {
@@ -105,18 +113,17 @@ func (m *Mock) ListParts(_ context.Context, bucket, key, uploadID string) ([]dri
 		return nil, err
 	}
 
-	nums := make([]int, 0, len(mp.parts))
-	for n := range mp.parts {
-		nums = append(nums, n)
-	}
+	parts := mp.parts.All()
+	out := make([]driver.UploadPart, 0, len(parts))
 
-	sort.Ints(nums)
+	for _, key := range slices.Sorted(maps.Keys(parts)) {
+		n, err := strconv.Atoi(key)
+		if err != nil {
+			return nil, err
+		}
 
-	out := make([]driver.UploadPart, 0, len(nums))
-
-	for _, n := range nums {
 		out = append(out, driver.UploadPart{
-			PartNumber: n, ETag: objectETag(mp.parts[n]), Size: int64(len(mp.parts[n])),
+			PartNumber: n, ETag: objectETag(parts[key]), Size: int64(len(parts[key])),
 		})
 	}
 
@@ -192,7 +199,7 @@ func (m *Mock) planCommit(
 		ETag:         newETag(),
 		TimeCreated:  now,
 		TimeModified: now,
-		Metadata:     cloneMeta(mp.metadata),
+		Metadata:     maps.Clone(mp.metadata),
 		StorageTier:  mp.storageTier,
 	}
 	stampVersionLocked(bkt, obj)
@@ -214,7 +221,7 @@ func assembleParts(mp *multipartUpload, parts []driver.UploadPart) (data []byte,
 			return nil, "", cerrors.Newf(cerrors.InvalidArgument, "part %d is listed more than once", p.PartNumber)
 		}
 
-		buf, exists := mp.parts[p.PartNumber]
+		buf, exists := mp.parts.Get(partKey(p.PartNumber))
 		if !exists {
 			return nil, "", cerrors.Newf(cerrors.InvalidArgument, "part %d was never uploaded to %q", p.PartNumber, mp.id)
 		}

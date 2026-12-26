@@ -2,6 +2,7 @@ package vcn
 
 import (
 	"context"
+	"slices"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
@@ -206,14 +207,14 @@ func addRule(
 		}
 	}
 
-	return appendItem(rules, rule), nil
+	return append(rules, rule), nil
 }
 
 // dropRule removes the first rule equal to want, reporting whether it was there.
 func dropRule(rules []driver.SecurityRule, want driver.SecurityRule) ([]driver.SecurityRule, bool) {
 	for i, r := range rules {
 		if r.Equal(&want) {
-			return removeAt(rules, i), true
+			return slices.Delete(rules, i, i+1), true
 		}
 	}
 

@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/binary"
 	"net"
+	"slices"
 	"sync"
 	"time"
 
@@ -73,11 +74,9 @@ type vcnData struct {
 
 // Mock is an in-memory mock implementation of the OCI VCN service.
 type Mock struct {
-	// mu guards the fields of stored values and spans the reads and writes a
-	// single operation makes across stores. Each store locks its own map, but
-	// the pointers it hands back are mutated in place while Describe calls
-	// walk them, and checks such as AssociateAddress's 1:1 guard read one
-	// store before writing another.
+	// mu spans the reads and writes a single operation makes across stores:
+	// checks such as AssociateAddress's 1:1 guard read one store before writing
+	// another.
 	mu sync.RWMutex
 
 	vcns          *memstore.Store[*vcnData]
@@ -318,9 +317,7 @@ func (m *Mock) ModifyVPCAttribute(_ context.Context, id string, update driver.VP
 	return nil
 }
 
-// UpdateVPCTags merges freeform tags into the VCN's tag map. The mutation
-// runs under memstore.Update's lock; a fresh map is swapped in so concurrent
-// readers iterating the old map are unaffected.
+// UpdateVPCTags merges freeform tags into the VCN's tag map.
 func (m *Mock) UpdateVPCTags(_ context.Context, id string, tags map[string]string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -397,10 +394,10 @@ func (m *Mock) AddVCNCIDR(_ context.Context, vcnID, cidr string) error {
 		}
 	}
 
-	m.vcns.Update(vcnID, func(v *vcnData) *vcnData {
-		v.CIDRBlocks = appendItem(v.CIDRBlocks, cidr)
+	m.vcns.Update(vcnID, func(edit *vcnData) *vcnData {
+		edit.CIDRBlocks = append(edit.CIDRBlocks, cidr)
 
-		return v
+		return edit
 	})
 
 	return nil
@@ -433,10 +430,10 @@ func (m *Mock) RemoveVCNCIDR(_ context.Context, vcnID, cidr string) error {
 		}
 	}
 
-	m.vcns.Update(vcnID, func(v *vcnData) *vcnData {
-		v.CIDRBlocks = removeAt(v.CIDRBlocks, at)
+	m.vcns.Update(vcnID, func(edit *vcnData) *vcnData {
+		edit.CIDRBlocks = slices.Delete(edit.CIDRBlocks, at, at+1)
 
-		return v
+		return edit
 	})
 
 	return nil
@@ -512,17 +509,15 @@ func describeResources[T any, R any](store *memstore.Store[T], ids []string, toI
 	return result
 }
 
-// mutate applies fn to a stored resource under the store's write lock, so a
+// mutate applies fn to a clone of a stored resource and stores it, so a
 // read-modify-write never races another writer. It reports notFound when the
-// OCID is unknown, and otherwise whatever fn returns.
-func mutate[T any](store *memstore.Store[T], id string, notFound error, fn func(T) error) error {
-	err := notFound
-
-	store.Update(id, func(v T) T {
-		err = fn(v)
-
-		return v
-	})
+// OCID is unknown, and otherwise whatever fn returns; a failed fn changes
+// nothing.
+func mutate[T any](store *memstore.Store[*T], id string, notFound error, fn func(*T) error) error {
+	found, err := store.Mutate(id, func(p **T) error { return fn(*p) })
+	if !found {
+		return notFound
+	}
 
 	return err
 }
@@ -702,22 +697,4 @@ func anyIn[T any](store *memstore.Store[T], match func(T) bool) bool {
 	}
 
 	return false
-}
-
-// appendItem returns a fresh slice with v appended. Mutation under a store's
-// lock swaps whole slices rather than growing one in place, so a reader
-// holding the old slice keeps a consistent view of it.
-func appendItem[T any](src []T, v T) []T {
-	out := make([]T, len(src), len(src)+1)
-	copy(out, src)
-
-	return append(out, v)
-}
-
-// removeAt returns a fresh slice with index i removed.
-func removeAt[T any](src []T, i int) []T {
-	out := make([]T, 0, len(src)-1)
-	out = append(out, src[:i]...)
-
-	return append(out, src[i+1:]...)
 }
