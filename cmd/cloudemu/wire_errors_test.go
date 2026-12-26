@@ -39,6 +39,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/aws/aws-sdk-go-v2/service/sns"
+	"github.com/aws/aws-sdk-go-v2/service/sqs"
 	"github.com/aws/smithy-go"
 	"github.com/oracle/oci-go-sdk/v65/common"
 	"github.com/oracle/oci-go-sdk/v65/core"
@@ -90,6 +91,10 @@ func TestServeWireErrors(t *testing.T) {
 			Call: iamUserNotFound},
 		{Label: "injected-sns-throttled", Name: "aws/error/sns-throttled", Code: "Throttled", Status: http.StatusTooManyRequests,
 			Call: snsInjectedThrottled},
+		{Label: "injected-sqs-throttled", Name: "aws/error/sqs-throttled", Code: "RequestThrottled", Status: http.StatusBadRequest,
+			Gap: f1Gap(`SDK code "InternalError"`), Call: sqsInjectedThrottled},
+		{Label: "injected-dynamodb-unavailable", Name: "aws/error/dynamodb-unavailable", Code: "ServiceUnavailable",
+			Status: http.StatusServiceUnavailable, Gap: f1Gap(`SDK code "InternalServerError"`), Call: dynamoDBInjectedUnavailable},
 		{Label: "x05", Name: "aws/error/s3-nosuchkey", Code: "NoSuchKey", Status: http.StatusNotFound, Call: s3NoSuchKey},
 		{Label: "x06a", Name: "aws/error/s3-bucket-already-owned", Code: "BucketAlreadyOwnedByYou", Status: http.StatusConflict,
 			Call: s3BucketAlreadyOwned},
@@ -131,6 +136,11 @@ func TestServeWireErrors(t *testing.T) {
 	}
 
 	runServeRows(t, serveRows)
+}
+
+// f1Gap marks a row whose codec does not answer as documented yet.
+func f1Gap(symptom string) *servetest.Gap {
+	return &servetest.Gap{Issues: []string{"F1"}, Symptom: symptom}
 }
 
 func (r wireErrorRow) serveRow() serveRow {
@@ -946,6 +956,36 @@ func snsInjectedThrottled(ctx context.Context, inst *servetest.Instance, c *capt
 	}
 
 	return call()
+}
+
+func sqsInjectedThrottled(ctx context.Context, inst *servetest.Instance, c *capture) error {
+	client := sqs.NewFromConfig(awsCaptured(inst, awsRegion, c))
+
+	queue, err := client.CreateQueue(ctx, &sqs.CreateQueueInput{QueueName: aws.String("throttled")})
+	if err != nil {
+		return fmt.Errorf("setup: %w", err)
+	}
+
+	if err := inst.Admin().Inject(ctx, &servetest.Fault{Native: "sqs", Code: "Throttled", Message: "injected throttle"}); err != nil {
+		return err
+	}
+
+	_, err = client.SendMessage(ctx, &sqs.SendMessageInput{QueueUrl: queue.QueueUrl, MessageBody: aws.String("m")})
+
+	return err
+}
+
+func dynamoDBInjectedUnavailable(ctx context.Context, inst *servetest.Instance, c *capture) error {
+	err := inst.Admin().Inject(ctx, &servetest.Fault{Native: "dynamodb", Code: "Unavailable", Message: "injected outage"})
+	if err != nil {
+		return err
+	}
+
+	_, err = dynamodb.NewFromConfig(awsCaptured(inst, awsRegion, c)).GetItem(ctx, &dynamodb.GetItemInput{
+		TableName: aws.String("t"), Key: map[string]ddbtypes.AttributeValue{"pk": &ddbtypes.AttributeValueMemberS{Value: "a"}},
+	})
+
+	return err
 }
 
 func snsPublish(ctx context.Context, inst *servetest.Instance, c *capture) (func() error, error) {
