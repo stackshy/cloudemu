@@ -1279,6 +1279,11 @@ func (h *Handler) initResumable(w http.ResponseWriter, r *http.Request, bucket s
 		return
 	}
 
+	if !h.bucketExists(r, bucket) {
+		writeError(w, http.StatusNotFound, "notFound", "bucket "+bucket+" not found")
+		return
+	}
+
 	h.resumableMu.Lock()
 	h.resumable[sessionID] = &resumableSession{
 		bucket:      bucket,

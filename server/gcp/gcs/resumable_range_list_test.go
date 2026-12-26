@@ -331,3 +331,29 @@ func TestSDKGCSDeleteBucketWithNoncurrentVersions(t *testing.T) {
 		t.Errorf("bucket.Delete succeeded but noncurrent versions remain; expected not-empty error")
 	}
 }
+
+// TestResumableInitUnknownBucket: a session cannot be started in a bucket that
+// does not exist, on the plain upload path or gcloud's.
+func TestResumableInitUnknownBucket(t *testing.T) {
+	g := newRawGCS(t)
+	g.createBucket("real-bucket")
+
+	for _, prefix := range []string{"", "/resumable"} {
+		path := func(bucket string) string {
+			return prefix + "/upload/storage/v1/b/" + bucket + "/o?uploadType=resumable&name=x.txt"
+		}
+
+		status, hdr, body := g.do(http.MethodPost, path("no-such-bucket"), "{}")
+		if status != http.StatusNotFound || hdr.Get("Location") != "" {
+			t.Errorf("unknown bucket: %d, Location %q; want 404 and none", status, hdr.Get("Location"))
+		}
+
+		if !strings.Contains(body, `"reason":"notFound"`) || !strings.Contains(body, "no-such-bucket") {
+			t.Errorf("unknown bucket: body %s", body)
+		}
+
+		if status, hdr, _ = g.do(http.MethodPost, path("real-bucket"), "{}"); status != http.StatusOK || hdr.Get("Location") == "" {
+			t.Errorf("existing bucket: %d, Location %q; want 200 and a session", status, hdr.Get("Location"))
+		}
+	}
+}
