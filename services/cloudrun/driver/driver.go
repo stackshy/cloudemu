@@ -264,6 +264,9 @@ type EnvVar struct {
 type ContainerPort struct {
 	Name          string
 	ContainerPort int
+	// Unset marks a port the caller gave no number, as opposed to an explicit 0.
+	// The provider fills in the default and clears it, so a stored port never has it.
+	Unset bool
 }
 
 // ResourceRequirements is a container's compute allocation: the limits map

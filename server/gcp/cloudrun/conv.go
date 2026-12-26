@@ -50,10 +50,6 @@ func toDriverContainers(in []container) []driver.Container {
 	return out
 }
 
-// defaultPort is the port Cloud Run sends requests to when a container port
-// names only its protocol.
-const defaultPort = 8080
-
 func toDriverPorts(in []containerPort) []driver.ContainerPort {
 	if len(in) == 0 {
 		return nil
@@ -62,12 +58,12 @@ func toDriverPorts(in []containerPort) []driver.ContainerPort {
 	out := make([]driver.ContainerPort, 0, len(in))
 
 	for _, p := range in {
-		port := defaultPort
+		port := driver.ContainerPort{Name: p.Name, Unset: p.ContainerPort == nil}
 		if p.ContainerPort != nil {
-			port = *p.ContainerPort
+			port.ContainerPort = *p.ContainerPort
 		}
 
-		out = append(out, driver.ContainerPort{Name: p.Name, ContainerPort: port})
+		out = append(out, port)
 	}
 
 	return out

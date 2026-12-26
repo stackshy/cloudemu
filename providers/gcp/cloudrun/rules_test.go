@@ -144,6 +144,56 @@ func TestContainerFieldRules(t *testing.T) {
 	}
 }
 
+// TestUnsetPortDefaults covers a container port that names only its protocol, on
+// every call that stores containers.
+func TestUnsetPortDefaults(t *testing.T) {
+	m := newMock(t, nil)
+	ctx := context.Background()
+
+	cs := []driver.Container{{Image: "i", Ports: []driver.ContainerPort{{Name: "h2c", Unset: true}}}}
+	want := driver.ContainerPort{Name: "h2c", ContainerPort: 8080}
+	check := func(call string, got []driver.Container, err error) {
+		t.Helper()
+		requireNoError(t, err)
+
+		if len(got) != 1 || len(got[0].Ports) != 1 || got[0].Ports[0] != want {
+			t.Errorf("%s: containers = %+v, want port %+v", call, got, want)
+		}
+	}
+
+	svc, err := m.CreateService(ctx, driver.ServiceConfig{Name: "s", Containers: cs})
+	requireNoError(t, err)
+	check("create service", svc.Containers, err)
+
+	revision := svc.LatestReadyRevision
+
+	for call, mask := range map[string][]string{"replace service": nil, "patch service": {"template.containers"}} {
+		svc, err = m.UpdateService(ctx, driver.ServiceConfig{Name: "s", Containers: cs, UpdateMask: mask})
+		requireNoError(t, err)
+		check(call, svc.Containers, err)
+
+		if svc.LatestReadyRevision != revision {
+			t.Errorf("%s: an unchanged template cut revision %s", call, svc.LatestReadyRevision)
+		}
+	}
+
+	job, err := m.CreateJob(ctx, driver.JobConfig{Name: "j", Containers: cs})
+	requireNoError(t, err)
+	check("create job", job.Containers, err)
+
+	job, err = m.UpdateJob(ctx, driver.JobConfig{Name: "j", Containers: cs})
+	requireNoError(t, err)
+	check("update job", job.Containers, err)
+
+	job, err = m.UpdateJob(ctx, driver.JobConfig{Name: "j2", Containers: cs, AllowMissing: true})
+	requireNoError(t, err)
+	check("update missing job", job.Containers, err)
+
+	if !cs[0].Ports[0].Unset {
+		t.Error("the caller's containers were changed")
+	}
+}
+
 func TestListPageSize(t *testing.T) {
 	m := newMock(t, nil)
 

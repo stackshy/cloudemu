@@ -104,6 +104,8 @@ func (m *Mock) CreateJob(ctx context.Context, cfg driver.JobConfig) (*driver.Job
 }
 
 func (m *Mock) createJobLocked(ref resourceRef, cfg *driver.JobConfig) (*driver.Job, error) {
+	cfg.Containers = configContainers(cfg.Containers)
+
 	if err := validateJobConfig(cfg); err != nil {
 		return nil, err
 	}
@@ -193,6 +195,8 @@ func (m *Mock) UpdateJob(ctx context.Context, cfg driver.JobConfig) (*driver.Job
 	}
 
 	applyJobDefaults(&cfg)
+	cfg.Containers = configContainers(cfg.Containers)
+
 	if err := validateJobConfig(&cfg); err != nil {
 		return nil, err
 	}
@@ -384,6 +388,22 @@ func cloneContainers(in []driver.Container) []driver.Container {
 			Env:       append([]driver.EnvVar(nil), in[i].Env...),
 			Ports:     append([]driver.ContainerPort(nil), in[i].Ports...),
 			Resources: cloneResources(in[i].Resources),
+		}
+	}
+
+	return out
+}
+
+// configContainers copies the containers of a config, filling in the port number
+// of a container port that has none.
+func configContainers(in []driver.Container) []driver.Container {
+	out := cloneContainers(in)
+
+	for i := range out {
+		for j := range out[i].Ports {
+			if p := &out[i].Ports[j]; p.Unset {
+				p.ContainerPort, p.Unset = defaultPort, false
+			}
 		}
 	}
 

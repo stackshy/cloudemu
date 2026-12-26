@@ -23,6 +23,7 @@ const (
 	maxMaxRetries      = 10
 	minPort            = 1
 	maxPort            = 65535
+	defaultPort        = 8080 // where Cloud Run sends requests when a port names only its protocol
 	defaultPageSize    = 100
 	portNameHTTP1      = "http1"
 	portNameH2C        = "h2c"

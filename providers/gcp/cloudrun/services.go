@@ -494,7 +494,7 @@ func applyServiceConfig(svc *driver.Service, cfg *driver.ServiceConfig) {
 	svc.Description = cfg.Description
 	svc.Ingress = orDefault(cfg.Ingress, ingressDefault)
 	svc.LaunchStage = orDefault(cfg.LaunchStage, launchStageGA)
-	svc.Containers = cloneContainers(cfg.Containers)
+	svc.Containers = configContainers(cfg.Containers)
 	svc.ServiceAccount = cfg.ServiceAccount
 	svc.Timeout = cfg.Timeout
 	svc.ExecutionEnvironment = cfg.ExecutionEnvironment
@@ -873,7 +873,7 @@ func maskMergers() map[string]maskMerger {
 		"scaling.minInstanceCount": func(s *driver.Service, c *driver.ServiceConfig) { s.MinInstances = c.MinInstances },
 
 		"template.revision":       func(s *driver.Service, c *driver.ServiceConfig) { s.Revision = c.Revision },
-		"template.containers":     func(s *driver.Service, c *driver.ServiceConfig) { s.Containers = cloneContainers(c.Containers) },
+		"template.containers":     func(s *driver.Service, c *driver.ServiceConfig) { s.Containers = configContainers(c.Containers) },
 		"template.serviceAccount": func(s *driver.Service, c *driver.ServiceConfig) { s.ServiceAccount = c.ServiceAccount },
 		"template.timeout":        func(s *driver.Service, c *driver.ServiceConfig) { s.Timeout = c.Timeout },
 		"template.executionEnvironment": func(s *driver.Service, c *driver.ServiceConfig) {
