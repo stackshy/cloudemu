@@ -596,32 +596,26 @@ func libraryRows() []libraryRow {
 		{
 			name: "aws/s3/multipart-upload",
 			run:  awsLeg(multipartWrite(func(p *aws.Provider) storagedriver.Bucket { return p.S3 })),
-			gap:  &servetest.Gap{Issues: []string{"A6"}, Symptom: "NoSuchUpload|not found"},
 		},
 		{
 			name: "azure/blob/staged-blocks",
 			run:  azureLeg(stagedBlocksWrite),
-			gap:  &servetest.Gap{Issues: []string{"A6"}, Symptom: "NoSuchUpload|not found"},
 		},
 		{
 			name: "gcp/gcs/xml-multipart",
 			run:  gcpLeg(multipartWrite(func(p *gcp.Provider) storagedriver.Bucket { return p.GCS })),
-			gap:  &servetest.Gap{Issues: []string{"A6"}, Symptom: "NoSuchUpload|not found"},
 		},
 		{
 			name: "oci/objectstorage/multipart",
 			run:  ociLeg(multipartWrite(func(p *oci.Provider) storagedriver.Bucket { return p.ObjectStorage })),
-			gap:  &servetest.Gap{Issues: []string{"A6"}, Symptom: "NoSuchUpload|not found"},
 		},
 		{
 			name: "aws/ecr/layer-upload",
 			run:  awsLeg(ecrLayerWrite),
-			gap:  &servetest.Gap{Issues: []string{"A6"}, Symptom: "NoSuchUpload|not found"},
 		},
 		{
 			name: "aws/kms/import-token",
 			run:  awsLeg(kmsImportWrite),
-			gap:  &servetest.Gap{Issues: []string{"A6"}, Symptom: "invalid or expired import token"},
 		},
 		{
 			// The shared router polls only operations its handler registered,

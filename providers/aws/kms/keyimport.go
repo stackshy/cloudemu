@@ -80,11 +80,14 @@ func (m *Mock) GetParametersForImport(
 
 	token := []byte("import-token-" + idgen.GenerateID(""))
 
+	validTo := m.now().Add(importParamsValidHours * time.Hour)
+
 	var keyID string
 
 	err = m.mutateKey(in.KeyID, func(kd *keyData) error {
 		kd.importWrappingKey = wrapKey
 		kd.importToken = token
+		kd.importExpiresAt = validTo
 		keyID = kd.meta.KeyID
 
 		return nil
@@ -97,7 +100,7 @@ func (m *Mock) GetParametersForImport(
 		KeyID:             keyID,
 		ImportToken:       token,
 		PublicKey:         pubDER,
-		ParametersValidTo: m.now().Add(importParamsValidHours * time.Hour),
+		ParametersValidTo: validTo,
 	}, nil
 }
 
@@ -107,7 +110,13 @@ func (m *Mock) GetParametersForImport(
 func (m *Mock) ImportKeyMaterial(_ context.Context, in driver.ImportKeyMaterialInput) error {
 	return m.mutateKey(in.KeyID, func(kd *keyData) error {
 		if kd.importWrappingKey == nil || string(kd.importToken) != string(in.ImportToken) {
-			return errors.New(errors.InvalidArgument, "invalid or expired import token; call GetParametersForImport first")
+			return driver.NewAPIError(driver.ExInvalidImportToken, errors.InvalidArgument,
+				"the import token is invalid or belongs to a different KMS key; call GetParametersForImport first")
+		}
+
+		if !m.now().Before(kd.importExpiresAt) {
+			return driver.NewAPIError(driver.ExExpiredImportToken, errors.InvalidArgument,
+				"the import token expired; call GetParametersForImport again")
 		}
 
 		// The wrapping algorithm is inferred from what the material decrypts
@@ -124,6 +133,7 @@ func (m *Mock) ImportKeyMaterial(_ context.Context, in driver.ImportKeyMaterialI
 		kd.meta.KeyState = driver.StateEnabled
 		kd.importWrappingKey = nil
 		kd.importToken = nil
+		kd.importExpiresAt = time.Time{}
 
 		if in.ExpirationModel == driver.ExpirationKeyMaterialExpires {
 			kd.meta.ValidTo = in.ValidTo
