@@ -133,6 +133,7 @@ func lifecycleRows() []lifecycleRow {
 		{Name: "azure-containers-events", Leg: legAzure, Backends: serve},
 		{Name: "azure-core", Leg: legAzure, Backends: serve},
 		{Name: "azure-eventhub", Leg: legAzure, Backends: serve},
+		{Name: "azure-synapse", Leg: legAzure, Backends: serve, Steps: []step{stepInit, stepApply}, Gaps: noSQLControlSetting()},
 		{Name: "basic", Leg: legAWS, Backends: both},
 		{Name: "cloudwatch-alarms", Leg: legAWS, Backends: both},
 		{Name: "cloudwatch-logs", Leg: legAWS, Backends: both},
@@ -149,6 +150,14 @@ func lifecycleRows() []lifecycleRow {
 		{Name: "networking", Leg: legAWS, Backends: both},
 		{Name: "oci-core", Leg: legOCI, Backends: serve},
 	}
+}
+
+// noSQLControlSetting is def-synapse-msi-sql-control: azurerm writes the
+// managed identity SQL control setting on every workspace apply.
+func noSQLControlSetting() map[step]*servetest.Gap {
+	gap := &servetest.Gap{Issues: []string{"def-synapse-msi-sql-control"}, Symptom: `InvalidResourceType`}
+
+	return map[step]*servetest.Gap{stepApply: gap}
 }
 
 // layerSteps are the steps of the aws-lambda-layer row. An import cannot read
@@ -859,6 +868,7 @@ func importIgnore() map[string][]string {
 		"aws_secretsmanager_secret":        {"force_overwrite_replica_secret", "recovery_window_in_days"},
 		"azurerm_redhat_openshift_cluster": {"service_principal.0.client_secret"},
 		"google_container_cluster":         {"deletion_protection", "resource_labels"}, // its labels argument has another name
+		"azurerm_synapse_workspace":        {"sql_administrator_login_password"},
 		"google_project":                   {"auto_create_network", "deletion_policy"},
 		"google_sql_database_instance":     {"deletion_protection"},
 		"google_storage_bucket":            {"force_destroy"},
