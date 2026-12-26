@@ -176,26 +176,26 @@ func TestErrorsGolden(t *testing.T) {
 	reason("writeErr Fault{code=ResourceExhausted code=UserQuotaExceeded}", func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, &errorsGoldenAWSFault{code: cerrors.ResourceExhausted, r0: "UserQuotaExceeded"})
 	})
-	pair("awsquery.WriteXMLError 400 CacheClusterAlreadyExists", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 400, "CacheClusterAlreadyExists", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteQueryError 400 CacheClusterAlreadyExists", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteQueryError(w, Namespace, 400, "CacheClusterAlreadyExists", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 400 InvalidAction", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 400, "InvalidAction", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteQueryError 400 InvalidAction", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteQueryError(w, Namespace, 400, "InvalidAction", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 400 InvalidCacheClusterState", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 400, "InvalidCacheClusterState", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteQueryError 400 InvalidCacheClusterState", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteQueryError(w, Namespace, 400, "InvalidCacheClusterState", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 400 InvalidParameterValue", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 400, "InvalidParameterValue", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteQueryError 400 InvalidParameterValue", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteQueryError(w, Namespace, 400, "InvalidParameterValue", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 400 MissingParameter", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 400, "MissingParameter", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteQueryError 400 MissingParameter", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteQueryError(w, Namespace, 400, "MissingParameter", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 404 CacheClusterNotFound", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 404, "CacheClusterNotFound", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteQueryError 404 CacheClusterNotFound", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteQueryError(w, Namespace, 404, "CacheClusterNotFound", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 500 InternalFailure", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 500, "InternalFailure", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteQueryError 500 InternalFailure", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteQueryError(w, Namespace, 500, "InternalFailure", servetest.ErrorGoldenMessage)
 	})
 	pair("writeUnsupported", func(w http.ResponseWriter, r *http.Request) { writeUnsupported(w, "what") })
 

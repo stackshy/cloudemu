@@ -350,131 +350,131 @@ func TestErrorsGolden(t *testing.T) {
 	pair("awsquery.WriteErrorResponse 400 http://autoscaling.amazonaws.com/doc/2011-01-01/ Sender InvalidAction", func(w http.ResponseWriter, r *http.Request) {
 		awsquery.WriteErrorResponse(w, 400, "http://autoscaling.amazonaws.com/doc/2011-01-01/", "Sender", "InvalidAction", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 400 Client.CannotDelete", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 400, "Client.CannotDelete", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteEC2Error 400 Client.CannotDelete", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteEC2Error(w, 400, "Client.CannotDelete", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 400 IncorrectInstanceState", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 400, "IncorrectInstanceState", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteEC2Error 400 IncorrectInstanceState", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteEC2Error(w, 400, "IncorrectInstanceState", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 400 InvalidAMIName.Duplicate", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 400, "InvalidAMIName.Duplicate", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteEC2Error 400 InvalidAMIName.Duplicate", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteEC2Error(w, 400, "InvalidAMIName.Duplicate", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 400 InvalidAction", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 400, "InvalidAction", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteEC2Error 400 InvalidAction", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteEC2Error(w, 400, "InvalidAction", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 400 InvalidAllocationID.NotFound", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 400, "InvalidAllocationID.NotFound", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteEC2Error 400 InvalidAllocationID.NotFound", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteEC2Error(w, 400, "InvalidAllocationID.NotFound", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 400 InvalidAttachment.NotFound", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 400, "InvalidAttachment.NotFound", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteEC2Error 400 InvalidAttachment.NotFound", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteEC2Error(w, 400, "InvalidAttachment.NotFound", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 400 InvalidGroup.Duplicate", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 400, "InvalidGroup.Duplicate", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteEC2Error 400 InvalidGroup.Duplicate", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteEC2Error(w, 400, "InvalidGroup.Duplicate", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 400 InvalidInstanceID.NotFound", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 400, "InvalidInstanceID.NotFound", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteEC2Error 400 InvalidInstanceID.NotFound", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteEC2Error(w, 400, "InvalidInstanceID.NotFound", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 400 InvalidInstanceType", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 400, "InvalidInstanceType", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteEC2Error 400 InvalidInstanceType", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteEC2Error(w, 400, "InvalidInstanceType", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 400 InvalidKeyPair.Duplicate", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 400, "InvalidKeyPair.Duplicate", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteEC2Error 400 InvalidKeyPair.Duplicate", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteEC2Error(w, 400, "InvalidKeyPair.Duplicate", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 400 InvalidLaunchTemplateName.AlreadyExistsException", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 400, "InvalidLaunchTemplateName.AlreadyExistsException", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteEC2Error 400 InvalidLaunchTemplateName.AlreadyExistsException", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteEC2Error(w, 400, "InvalidLaunchTemplateName.AlreadyExistsException", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 400 InvalidNetworkAclEntry.NotFound", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 400, "InvalidNetworkAclEntry.NotFound", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteEC2Error 400 InvalidNetworkAclEntry.NotFound", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteEC2Error(w, 400, "InvalidNetworkAclEntry.NotFound", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 400 InvalidNetworkAclID.NotFound", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 400, "InvalidNetworkAclID.NotFound", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteEC2Error 400 InvalidNetworkAclID.NotFound", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteEC2Error(w, 400, "InvalidNetworkAclID.NotFound", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 400 InvalidNetworkInterface.InUse", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 400, "InvalidNetworkInterface.InUse", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteEC2Error 400 InvalidNetworkInterface.InUse", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteEC2Error(w, 400, "InvalidNetworkInterface.InUse", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 400 InvalidNetworkInterfaceID.NotFound", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 400, "InvalidNetworkInterfaceID.NotFound", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteEC2Error 400 InvalidNetworkInterfaceID.NotFound", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteEC2Error(w, 400, "InvalidNetworkInterfaceID.NotFound", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 400 InvalidParameterCombination", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 400, "InvalidParameterCombination", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteEC2Error 400 InvalidParameterCombination", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteEC2Error(w, 400, "InvalidParameterCombination", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 400 InvalidParameterValue", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 400, "InvalidParameterValue", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteEC2Error 400 InvalidParameterValue", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteEC2Error(w, 400, "InvalidParameterValue", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 400 InvalidPermission.Duplicate", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 400, "InvalidPermission.Duplicate", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteEC2Error 400 InvalidPermission.Duplicate", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteEC2Error(w, 400, "InvalidPermission.Duplicate", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 400 InvalidPlacementGroup.Duplicate", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 400, "InvalidPlacementGroup.Duplicate", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteEC2Error 400 InvalidPlacementGroup.Duplicate", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteEC2Error(w, 400, "InvalidPlacementGroup.Duplicate", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 400 InvalidRequest", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 400, "InvalidRequest", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteEC2Error 400 InvalidRequest", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteEC2Error(w, 400, "InvalidRequest", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 400 InvalidRoute.NotFound", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 400, "InvalidRoute.NotFound", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteEC2Error 400 InvalidRoute.NotFound", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteEC2Error(w, 400, "InvalidRoute.NotFound", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 400 InvalidRouteTableID.NotFound", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 400, "InvalidRouteTableID.NotFound", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteEC2Error 400 InvalidRouteTableID.NotFound", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteEC2Error(w, 400, "InvalidRouteTableID.NotFound", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 400 InvalidSecurityGroupRuleId.NotFound", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 400, "InvalidSecurityGroupRuleId.NotFound", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteEC2Error 400 InvalidSecurityGroupRuleId.NotFound", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteEC2Error(w, 400, "InvalidSecurityGroupRuleId.NotFound", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 400 InvalidSnapshot.InUse", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 400, "InvalidSnapshot.InUse", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteEC2Error 400 InvalidSnapshot.InUse", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteEC2Error(w, 400, "InvalidSnapshot.InUse", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 400 InvalidSubnet.Conflict", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 400, "InvalidSubnet.Conflict", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteEC2Error 400 InvalidSubnet.Conflict", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteEC2Error(w, 400, "InvalidSubnet.Conflict", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 400 InvalidSubnet.Range", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 400, "InvalidSubnet.Range", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteEC2Error 400 InvalidSubnet.Range", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteEC2Error(w, 400, "InvalidSubnet.Range", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 400 InvalidSubnetID.NotFound", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 400, "InvalidSubnetID.NotFound", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteEC2Error 400 InvalidSubnetID.NotFound", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteEC2Error(w, 400, "InvalidSubnetID.NotFound", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 400 InvalidVolume.ZoneMismatch", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 400, "InvalidVolume.ZoneMismatch", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteEC2Error 400 InvalidVolume.ZoneMismatch", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteEC2Error(w, 400, "InvalidVolume.ZoneMismatch", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 400 InvalidVpcID.NotFound", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 400, "InvalidVpcID.NotFound", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteEC2Error 400 InvalidVpcID.NotFound", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteEC2Error(w, 400, "InvalidVpcID.NotFound", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 400 InvalidVpcRange", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 400, "InvalidVpcRange", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteEC2Error 400 InvalidVpcRange", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteEC2Error(w, 400, "InvalidVpcRange", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 400 MissingParameter", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 400, "MissingParameter", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteEC2Error 400 MissingParameter", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteEC2Error(w, 400, "MissingParameter", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 400 NetworkAclEntryAlreadyExists", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 400, "NetworkAclEntryAlreadyExists", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteEC2Error 400 NetworkAclEntryAlreadyExists", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteEC2Error(w, 400, "NetworkAclEntryAlreadyExists", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 400 OperationNotPermitted", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 400, "OperationNotPermitted", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteEC2Error 400 OperationNotPermitted", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteEC2Error(w, 400, "OperationNotPermitted", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 400 Resource.AlreadyAssociated", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 400, "Resource.AlreadyAssociated", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteEC2Error 400 Resource.AlreadyAssociated", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteEC2Error(w, 400, "Resource.AlreadyAssociated", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 400 ResourceAlreadyExists", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 400, "ResourceAlreadyExists", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteEC2Error 400 ResourceAlreadyExists", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteEC2Error(w, 400, "ResourceAlreadyExists", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 400 RouteAlreadyExists", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 400, "RouteAlreadyExists", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteEC2Error 400 RouteAlreadyExists", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteEC2Error(w, 400, "RouteAlreadyExists", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 400 TagLimitExceeded", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 400, "TagLimitExceeded", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteEC2Error 400 TagLimitExceeded", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteEC2Error(w, 400, "TagLimitExceeded", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 400 ValidationError", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 400, "ValidationError", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteEC2Error 400 ValidationError", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteEC2Error(w, 400, "ValidationError", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 400 VolumeInUse", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 400, "VolumeInUse", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteEC2Error 400 VolumeInUse", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteEC2Error(w, 400, "VolumeInUse", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 403 AccessDenied", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 403, "AccessDenied", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteEC2Error 403 AccessDenied", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteEC2Error(w, 403, "AccessDenied", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 403 UnauthorizedOperation", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 403, "UnauthorizedOperation", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteEC2Error 403 UnauthorizedOperation", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteEC2Error(w, 403, "UnauthorizedOperation", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 500 InternalError", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 500, "InternalError", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteEC2Error 500 InternalError", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteEC2Error(w, 500, "InternalError", servetest.ErrorGoldenMessage)
 	})
 	pair("writeUnsupportedENI", func(w http.ResponseWriter, r *http.Request) { writeUnsupportedENI(w) })
 

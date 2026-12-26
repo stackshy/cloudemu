@@ -17,7 +17,6 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/features/inject"
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
-	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
 
@@ -27,25 +26,22 @@ var errInjectedShape = errors.New("wrong answer to an injected error")
 // as the status and code of
 // https://docs.aws.amazon.com/sns/latest/api/API_Publish.html and CommonErrors.html.
 func TestErrorsInjected(t *testing.T) {
-	gap := &servetest.Gap{Issues: []string{"F1"}, Symptom: `status 500 InternalError`}
-
 	for _, tt := range []struct {
 		code   cerrors.Code
 		status int
 		want   string
-		gap    *servetest.Gap
 	}{
-		{cerrors.Throttled, http.StatusTooManyRequests, "Throttled", gap},
-		{cerrors.PermissionDenied, http.StatusForbidden, "AuthorizationError", gap},
-		{cerrors.Unauthenticated, http.StatusForbidden, "InvalidClientTokenId", gap},
-		{cerrors.Unavailable, http.StatusServiceUnavailable, "ServiceUnavailable", gap},
-		{cerrors.Unimplemented, http.StatusBadRequest, "InvalidAction", gap},
-		{cerrors.NotFound, http.StatusNotFound, "NotFound", nil},
+		{cerrors.Throttled, http.StatusTooManyRequests, "Throttled"},
+		{cerrors.PermissionDenied, http.StatusForbidden, "AuthorizationError"},
+		{cerrors.Unauthenticated, http.StatusForbidden, "InvalidClientTokenId"},
+		{cerrors.Unavailable, http.StatusServiceUnavailable, "ServiceUnavailable"},
+		{cerrors.Unimplemented, http.StatusBadRequest, "InvalidAction"},
+		{cerrors.NotFound, http.StatusNotFound, "NotFound"},
 	} {
 		t.Run(tt.code.String(), func(t *testing.T) {
-			servetest.Expect(t, tt.gap, tt.code.String(), func() error {
-				return injectedPublish(t, tt.code, tt.status, tt.want)
-			})
+			if err := injectedPublish(t, tt.code, tt.status, tt.want); err != nil {
+				t.Fatal(err)
+			}
 		})
 	}
 }

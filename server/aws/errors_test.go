@@ -36,11 +36,11 @@ func TestErrorsGolden(t *testing.T) {
 	pair("awsjson.WriteError 404 UnknownOperationException", func(w http.ResponseWriter, r *http.Request) {
 		awsjson.WriteError(w, 404, "UnknownOperationException", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 400 InvalidAction", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 400, "InvalidAction", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteRequestError 400 InvalidAction", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteRequestError(w, r, 400, "InvalidAction", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 403 AccessDenied", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 403, "AccessDenied", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteRequestError 403 AccessDenied", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteRequestError(w, r, 403, "AccessDenied", servetest.ErrorGoldenMessage)
 	})
 	pair("writeAccessDenied", func(w http.ResponseWriter, r *http.Request) {
 		writeAccessDenied(w, r, nil, servetest.ErrorGoldenMessage)

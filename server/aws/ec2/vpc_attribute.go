@@ -43,7 +43,7 @@ func (h *Handler) describeVpcAttribute(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if len(vpcs) == 0 {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidVpcID.NotFound",
+		awsquery.WriteEC2Error(w, http.StatusBadRequest, "InvalidVpcID.NotFound",
 			"The vpc ID '"+id+"' does not exist")
 
 		return
@@ -57,7 +57,7 @@ func (h *Handler) describeVpcAttribute(w http.ResponseWriter, r *http.Request) {
 
 	attr := r.Form.Get("Attribute")
 	if attr == "" {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "MissingParameter",
+		awsquery.WriteEC2Error(w, http.StatusBadRequest, "MissingParameter",
 			"The request must contain the parameter Attribute")
 
 		return
@@ -72,7 +72,7 @@ func (h *Handler) describeVpcAttribute(w http.ResponseWriter, r *http.Request) {
 		// Not modeled; the resource default is off.
 		resp.EnableNetworkAddressUsageMetrics = &vpcAttributeBoolXML{Value: false}
 	default:
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidParameterValue",
+		awsquery.WriteEC2Error(w, http.StatusBadRequest, "InvalidParameterValue",
 			"Invalid value for VPC attribute")
 
 		return
@@ -93,7 +93,7 @@ func (h *Handler) modifyVpcAttribute(w http.ResponseWriter, r *http.Request) {
 
 	attrs, ok := h.vpc.(netdriver.VPCAttributes)
 	if !ok {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidAction",
+		awsquery.WriteEC2Error(w, http.StatusBadRequest, "InvalidAction",
 			"this driver does not model VPC attributes")
 
 		return
