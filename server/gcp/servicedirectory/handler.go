@@ -36,6 +36,8 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	sddriver "github.com/stackshy/cloudemu/v2/services/servicedirectory/driver"
 )
@@ -179,13 +181,26 @@ func parseEndpointTail(rt *route, rest []string) bool {
 	return len(rest) == 0 // endpoint item, else trailing junk
 }
 
-// Matches claims the Service Directory namespaces/services/endpoints hierarchy.
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts the Service Directory namespaces/services/endpoints hierarchy.
 // The namespaces resource-segment guard keeps it disjoint from every other
 // /v1/projects/ handler.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	_, ok := parseRoute(r.URL.Path)
 
 	return ok
+}
+
+// Routes declares the namespaces on both API versions.
+func (h *Handler) Routes() []server.Route {
+	return sharedpath.Routes("servicedirectory", h.claims,
+		"/"+apiV1+"/projects/{project}/locations/{location}/"+namespacesSeg+"/**",
+		"/"+apiV1Beta1+"/projects/{project}/locations/{location}/"+namespacesSeg+"/**",
+	)
 }
 
 // rpcSet bundles the five collection/item handlers for one resource level so a

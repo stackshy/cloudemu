@@ -28,7 +28,9 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
@@ -154,13 +156,21 @@ func parseRoute(urlPath string) (route, bool) {
 	return rt, ok
 }
 
-// Matches claims Eventarc v1 paths. Their collection names are disjoint from
+// serviceLabel is the googleapis host label of the API.
+const serviceLabel = "eventarc"
+
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts Eventarc v1 paths. Their collection names are disjoint from
 // the other /v1/projects/ GCP handlers, so registration order is unconstrained.
 //
 // An operations path is claimed only without a shared LRO registry (a
 // standalone package server, which must answer its own polls): an assembled
 // server registers the shared poller ahead of this handler.
-func (h *Handler) Matches(r *http.Request) bool {
+func (h *Handler) claims(r *http.Request) bool {
 	rt, ok := parseRoute(r.URL.Path)
 
 	switch {
@@ -173,6 +183,17 @@ func (h *Handler) Matches(r *http.Request) bool {
 	default:
 		return h.resources != nil
 	}
+}
+
+// Routes declares the Eventarc collections and, shared, the operations.
+func (h *Handler) Routes() []server.Route {
+	return append(sharedpath.LocationRoutes(serviceLabel, h.claims,
+		triggersSeg, providersSeg, ebdriver.EventarcGoogleChannelConfig, ebdriver.EventarcChannel,
+		ebdriver.EventarcChannelConnection, ebdriver.EventarcMessageBus, ebdriver.EventarcEnrollment,
+		ebdriver.EventarcPipeline, ebdriver.EventarcGoogleAPISource,
+	),
+		sharedpath.LocationOperations().Choose(serviceLabel, h.claims),
+	)
 }
 
 // ServeHTTP dispatches on method and path shape.

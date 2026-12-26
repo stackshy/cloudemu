@@ -7,7 +7,9 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
@@ -33,13 +35,27 @@ type OperationsHandler struct {
 // NewOperations returns the Cloud Functions operations handler over ops.
 func NewOperations(ops opdriver.Operations) *OperationsHandler { return &OperationsHandler{ops: ops} }
 
-// Matches claims /v1/operations/{op} and
+// Matches reports whether the handler serves r.
+func (h *OperationsHandler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts /v1/operations/{op} and
 // /v2/projects/{p}/locations/{l}/operations/{op} for an op with the v2 prefix.
 // The other v2 operations are Cloud Run's.
-func (*OperationsHandler) Matches(r *http.Request) bool {
+func (*OperationsHandler) claims(r *http.Request) bool {
 	_, ok := operationName(r.URL.Path)
 
 	return ok
+}
+
+// Routes declares the operations of both generations, shared with other
+// services.
+func (h *OperationsHandler) Routes() []server.Route {
+	return []server.Route{
+		sharedpath.RootOperations().Choose(serviceLabel, h.claims),
+		sharedpath.LocationOperations().Choose(serviceLabel, h.claims),
+	}
 }
 
 // operationName is the name of the operation a poll path addresses.

@@ -34,6 +34,8 @@ import (
 	"sync"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
@@ -161,14 +163,19 @@ func New(ops opdriver.Operations, renderers map[string]gcprest.ResultRenderer) *
 // records yet. The handler asks reg for a name that has no record.
 func (h *Handler) SetOperationRegistry(reg *Registry) { h.reg = reg }
 
-// Matches claims GET, POST /v1/projects/{p}/locations/{l}/operations/{op}:cancel,
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts GET, POST /v1/projects/{p}/locations/{l}/operations/{op}:cancel,
 // and DELETE /v1/projects/{p}/locations/{l}/operations/{op}, every verb the
 // google.longrunning.Operations service exposes on a location-scoped
 // operation. Claiming all three verbs (not just GET) is what keeps the
 // operations-minting handlers (artifactregistry, eventarc, memorystore,
 // alloydb) from greedily answering a cancel/delete on an operation they never
 // created; see the package doc.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	_, _, op, cancel, ok := parse(r.URL.Path)
 	if !ok {
 		return false
@@ -181,6 +188,13 @@ func (*Handler) Matches(r *http.Request) bool {
 		return op != "" && cancel
 	default:
 		return false
+	}
+}
+
+// Routes declares the location operations no other member serves.
+func (h *Handler) Routes() []server.Route {
+	return []server.Route{
+		sharedpath.LocationOperations().Choose("longrunning", h.claims),
 	}
 }
 

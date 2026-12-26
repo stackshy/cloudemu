@@ -6,7 +6,9 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 	"github.com/stackshy/cloudemu/v2/services/servicenetworking/driver"
@@ -26,9 +28,21 @@ type OperationsHandler struct{ ops opdriver.Operations }
 // NewOperations returns the Service Networking operations handler over ops.
 func NewOperations(ops opdriver.Operations) *OperationsHandler { return &OperationsHandler{ops: ops} }
 
-// Matches claims GET /v1/operations/sn-{id}.
-func (*OperationsHandler) Matches(r *http.Request) bool {
+// Matches reports whether the handler serves r.
+func (h *OperationsHandler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts GET /v1/operations/sn-{id}.
+func (*OperationsHandler) claims(r *http.Request) bool {
 	return r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, apiPrefix+driver.OperationPrefix)
+}
+
+// Routes declares the operations, shared with other services.
+func (h *OperationsHandler) Routes() []server.Route {
+	return []server.Route{
+		sharedpath.RootOperations().Choose(serviceLabel, h.claims),
+	}
 }
 
 // ServeHTTP answers a poll with the recorded operation, or 404 for a name that

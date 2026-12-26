@@ -12,6 +12,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/services/cloudasset/driver"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
@@ -65,10 +67,18 @@ func New(engine *resourcediscovery.Engine, assets driver.CloudAsset, projectID s
 	return &Handler{engine: engine, projectID: projectID, clock: clock, assets: assets}
 }
 
-// Matches accepts paths that are unambiguously Cloud Asset. We match
+// serviceLabel is the googleapis host label of the API.
+const serviceLabel = "cloudasset"
+
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts paths that are unambiguously Cloud Asset. We match
 // narrowly to avoid shadowing other GCP REST handlers (firestore claims
 // /v1/projects/ broadly), so registration order is forgiving.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	p := r.URL.Path
 	if !strings.HasPrefix(p, apiPrefix) {
 		return false
@@ -83,6 +93,15 @@ func (*Handler) Matches(r *http.Request) bool {
 
 	// /v1/{parent}/assets or /v1/{parent}/feeds[/{id}]
 	return pathHasSegment(p, "assets") || pathHasSegment(p, "feeds")
+}
+
+// Routes declares the assets, the feeds and the custom methods on a scope.
+func (h *Handler) Routes() []server.Route {
+	return sharedpath.Routes(serviceLabel, h.claims,
+		apiPrefix+"{scopeType}/{scope}",
+		apiPrefix+"{scopeType}/{scope}/assets/**",
+		apiPrefix+"{scopeType}/{scope}/feeds/**",
+	)
 }
 
 func pathHasSegment(p, seg string) bool {

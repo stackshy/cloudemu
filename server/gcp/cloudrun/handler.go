@@ -47,7 +47,6 @@
 package cloudrun
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -58,6 +57,8 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
@@ -94,7 +95,7 @@ type Handler struct {
 	iam gcpiam.Store
 	// iamRival reports whether another service that shares the v1
 	// services/{s}:verb path shape holds that exact resource.
-	iamRival func(ctx context.Context, project, location, id string) bool
+	iamRival func(project, location, id string) bool
 }
 
 // New returns a Cloud Run handler backed by cr.
@@ -107,15 +108,20 @@ func (h *Handler) SetIAMStore(s gcpiam.Store) { h.iam = s }
 
 // SetServiceIAMRival makes unhinted v1 service IAM calls yield to another
 // service (Dataproc Metastore) that holds a same-named resource.
-func (h *Handler) SetServiceIAMRival(f func(ctx context.Context, project, location, id string) bool) {
+func (h *Handler) SetServiceIAMRival(f func(project, location, id string) bool) {
 	h.iamRival = f
 }
 
-// Matches claims Cloud Run v2 job and service paths, plus
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts Cloud Run v2 job and service paths, plus
 // any request addressed to a deployed service's generated *.run.app host. The
 // locations+{jobs,services} guard keeps the Admin API paths
 // disjoint from Cloud Logging's /v2/projects/{p}/logs paths.
-func (h *Handler) Matches(r *http.Request) bool {
+func (h *Handler) claims(r *http.Request) bool {
 	if isServiceHost(r.Host) {
 		return true
 	}
@@ -127,6 +133,19 @@ func (h *Handler) Matches(r *http.Request) bool {
 	p, ok := parsePath(r.URL.Path)
 
 	return ok && p.kind != operationsSeg // OperationsHandler
+}
+
+// Routes declares the hosts of the deployed services, the Knative API and,
+// shared, the services, jobs and locations.
+func (h *Handler) Routes() []server.Route {
+	return []server.Route{
+		{Service: sharedpath.CloudRun, Match: server.Match{Hosts: []string{"*" + serviceHostMarker}}, Owns: h.claims},
+		{Service: sharedpath.CloudRun, Match: server.Match{PathPrefix: servingPrefix}, Owns: h.claims},
+		{Service: sharedpath.CloudRun, Match: server.Match{PathPrefix: runPrefix}, Owns: h.claims},
+		sharedpath.Shared(servicesSeg).Choose(sharedpath.CloudRun, h.claims),
+		sharedpath.Shared(jobsSeg).Choose(sharedpath.CloudRun, h.claims),
+		sharedpath.Locations().Choose(sharedpath.CloudRun, h.claims),
+	}
 }
 
 // ServeHTTP routes by URL shape, or to a service invoke when the request

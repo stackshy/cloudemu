@@ -26,27 +26,18 @@ func (h *Handler) matchesShared(r *http.Request, rt *route) bool {
 		return false
 	}
 
-	ctx := r.Context()
-
 	if rt.name != "" {
-		_, err := h.db.GetEndpoint(ctx, rt.project, rt.location, rt.name)
-
-		return err == nil
+		return h.db.OwnsEndpoint(rt.project, rt.location, rt.name)
 	}
 
 	switch r.Method {
 	case http.MethodPost:
-		if id := r.URL.Query().Get(endpointIDParam); id != "" {
-			if _, err := h.db.GetEndpoint(ctx, rt.project, rt.location, id); err == nil {
-				return true // an IDS-owned id, so IDS answers 409
-			}
-		}
+		id := r.URL.Query().Get(endpointIDParam)
 
-		return bodyLooksLikeEndpoint(r)
+		// IDS answers 409 for an id it owns.
+		return (id != "" && h.db.OwnsEndpoint(rt.project, rt.location, id)) || bodyLooksLikeEndpoint(r)
 	case http.MethodGet:
-		all, err := h.db.ListEndpoints(ctx, rt.project, rt.location)
-
-		return err == nil && len(all) > 0
+		return h.db.HasEndpoints(rt.project, rt.location)
 	default:
 		return false
 	}

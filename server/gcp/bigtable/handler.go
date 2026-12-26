@@ -14,6 +14,8 @@ import (
 
 	bt "google.golang.org/api/bigtableadmin/v2"
 
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	btdriver "github.com/stackshy/cloudemu/v2/services/bigtable/driver"
 )
@@ -30,9 +32,17 @@ func New(db btdriver.Admin) *Handler {
 	return &Handler{db: db}
 }
 
-// Matches claims /v2 Bigtable Admin paths (instances and their sub-resources,
+// serviceLabel is the googleapis host label of the API.
+const serviceLabel = "bigtableadmin"
+
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts /v2 Bigtable Admin paths (instances and their sub-resources,
 // plus the operations collection).
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	p := r.URL.Path
 	if !strings.HasPrefix(p, basePrefix) {
 		return false
@@ -48,6 +58,15 @@ func (*Handler) Matches(r *http.Request) bool {
 	return strings.Contains(p, "/instances/") ||
 		strings.HasSuffix(base, "/instances") ||
 		strings.HasPrefix(p, basePrefix+"operations/")
+}
+
+// Routes declares the instances and, shared, the operations.
+func (h *Handler) Routes() []server.Route {
+	return append(sharedpath.Routes(serviceLabel, h.claims,
+		basePrefix+"projects/{project}/instances/**",
+	),
+		sharedpath.RootOperations().Choose(serviceLabel, h.claims),
+	)
 }
 
 // route is a parsed Bigtable Admin request path.

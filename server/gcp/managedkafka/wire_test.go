@@ -1,7 +1,6 @@
 package managedkafka
 
 import (
-	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -231,9 +230,9 @@ func TestWireRoutingErrors(t *testing.T) {
 // fakeSibling is a ClusterSibling owning a fixed set of cluster ids.
 type fakeSibling struct{ ids map[string]bool }
 
-func (f fakeSibling) HasClusters(context.Context, string, string) bool { return len(f.ids) > 0 }
+func (f fakeSibling) HasClusters(string, string) bool { return len(f.ids) > 0 }
 
-func (f fakeSibling) OwnsCluster(_ context.Context, _, _, id string) bool { return f.ids[id] }
+func (f fakeSibling) OwnsCluster(_, _, id string) bool { return f.ids[id] }
 
 // TestMatchesWithSibling covers ownership routing against a wired sibling.
 func TestMatchesWithSibling(t *testing.T) {

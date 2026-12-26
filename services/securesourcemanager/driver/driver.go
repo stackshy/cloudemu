@@ -131,4 +131,12 @@ type SecureSourceManager interface {
 	// GetOperation resolves a (done) long-running operation by name, for a
 	// standalone package server's own operations poll.
 	GetOperation(ctx context.Context, name string) (*Operation, error)
+
+	// The Owns methods report whether the named resource exists and the Has
+	// methods whether the project and location hold one. The server routes the
+	// instances and repositories paths, shared with other services, by them.
+	OwnsInstance(project, location, id string) bool
+	HasInstances(project, location string) bool
+	OwnsRepository(project, location, id string) bool
+	HasRepositories(project, location string) bool
 }

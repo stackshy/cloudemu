@@ -132,6 +132,8 @@ func (m *Mock) GetOperation(_ context.Context, name string) (*acmdriver.Operatio
 }
 
 // HasOperation reports whether name was minted by this backend.
+//
+//cloudemu:nointercept route probe
 func (m *Mock) HasOperation(_ context.Context, name string) bool {
 	m.mu.RLock()
 	defer m.mu.RUnlock()

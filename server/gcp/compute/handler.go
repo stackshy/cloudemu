@@ -25,6 +25,8 @@ import (
 
 	gcecompute "github.com/stackshy/cloudemu/v2/providers/gcp/compute"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
@@ -77,9 +79,14 @@ func New(c computedriver.Compute, net netdriver.Networking) *Handler {
 	return &Handler{compute: c, net: net, iam: resourceiam.New()}
 }
 
-// Matches returns true for /compute/v1/projects/... URLs targeting instances. Other resource types fall through so future
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims returns true for /compute/v1/projects/... URLs targeting instances. Other resource types fall through so future
 // handlers (disks, networks) can register independently.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	if _, _, ok := isScopeList(r.URL.Path); ok {
 		return true
 	}
@@ -107,6 +114,23 @@ func (*Handler) Matches(r *http.Request) bool {
 	}
 
 	return false
+}
+
+// projectTemplate is the path template of a project.
+const projectTemplate = gcprest.BasePrefix + segProjects + "/{project}"
+
+// Routes declares the project, its zones and regions, and the instance, disk,
+// image and template resources.
+func (h *Handler) Routes() []server.Route {
+	return append(sharedpath.ComputeRoutes(h.claims,
+		resourceInstances, resourceDisks, resourceSnapshots, resourceImages,
+		resourceMachineTyp, resourceDiskTypes, resourceMIGs, resourceTemplates,
+	), sharedpath.Routes(sharedpath.Compute, h.claims,
+		projectTemplate,
+		projectTemplate+"/{method}",
+		projectTemplate+"/"+gcprest.ScopeZones+"/{zone?}",
+		projectTemplate+"/"+gcprest.ScopeRegions+"/{region?}",
+	)...)
 }
 
 // isScopeResource reports whether rp addresses a zone or region resource

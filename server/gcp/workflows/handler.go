@@ -29,7 +29,9 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	wdriver "github.com/stackshy/cloudemu/v2/services/workflows/driver"
 )
@@ -104,12 +106,20 @@ func knownResource(seg string) bool {
 	return seg == workflowsColl || seg == operationsSeg
 }
 
-// Matches claims /v1/projects/{p}/locations/{l}/{workflows|operations}[/…]
+// serviceLabel is the googleapis host label of the API.
+const serviceLabel = "workflows"
+
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts /v1/projects/{p}/locations/{l}/{workflows|operations}[/…]
 // paths. The workflows guard keeps it disjoint from the other /v1/projects/
 // handlers. An operations path is claimed only when this handler has no shared
 // LRO registry (a standalone package server); in an assembled server the shared
 // poller owns it.
-func (h *Handler) Matches(r *http.Request) bool {
+func (h *Handler) claims(r *http.Request) bool {
 	rt, ok := parseRoute(r.URL.Path)
 	if !ok {
 		return false
@@ -120,6 +130,13 @@ func (h *Handler) Matches(r *http.Request) bool {
 	}
 
 	return true
+}
+
+// Routes declares the workflows and, shared, the operations.
+func (h *Handler) Routes() []server.Route {
+	return append(sharedpath.LocationRoutes(serviceLabel, h.claims, workflowsColl),
+		sharedpath.LocationOperations().Choose(serviceLabel, h.claims),
+	)
 }
 
 // ServeHTTP routes on the parsed path and method.

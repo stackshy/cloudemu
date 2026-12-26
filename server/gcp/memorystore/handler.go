@@ -36,6 +36,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
@@ -159,7 +160,12 @@ func splitVerb(segment string) (name, verb string) {
 	return segment, ""
 }
 
-// Matches claims /v1/projects/{p}/locations/{l}/{instances|operations}[/...]
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts /v1/projects/{p}/locations/{l}/{instances|operations}[/...]
 // paths. The {instances|operations} guard keeps it disjoint from the other
 // /v1/projects/ handlers (functions, clusters, secrets, databases, …).
 //
@@ -170,7 +176,7 @@ func splitVerb(segment string) (name, verb string) {
 // wins first-match-wins routing for every verb (GET/cancel/DELETE) on every
 // operation name, known or not. This handler never needs to (and, per this
 // guard, no longer does) answer for operations it didn't create.
-func (h *Handler) Matches(r *http.Request) bool {
+func (h *Handler) claims(r *http.Request) bool {
 	rt, ok := parseRoute(r.URL.Path)
 	if !ok {
 		return false
@@ -181,6 +187,14 @@ func (h *Handler) Matches(r *http.Request) bool {
 	}
 
 	return !sharedpath.Yield(r, sharedpath.Redis, sharedpath.File, sharedpath.SecureSourceManager, sharedpath.DataFusion)
+}
+
+// Routes declares the instances and operations, shared with other services.
+func (h *Handler) Routes() []server.Route {
+	return []server.Route{
+		sharedpath.Shared(instancesSeg).Choose(sharedpath.Redis, h.claims),
+		sharedpath.LocationOperations().Choose(sharedpath.Redis, h.claims),
+	}
 }
 
 // ServeHTTP routes on the parsed path and method.

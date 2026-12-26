@@ -50,12 +50,12 @@
 package managedkafka
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"slices"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire"
@@ -104,10 +104,10 @@ var kafkaOnlyKeys = []string{
 type ClusterSibling interface {
 	// HasClusters reports whether the sibling serves any cluster for a list of
 	// project+location.
-	HasClusters(ctx context.Context, project, location string) bool
+	HasClusters(project, location string) bool
 	// OwnsCluster reports whether the sibling serves cluster id at
 	// project+location.
-	OwnsCluster(ctx context.Context, project, location, id string) bool
+	OwnsCluster(project, location, id string) bool
 }
 
 // Handler serves managedkafka.googleapis.com v1 requests against a ManagedKafka
@@ -207,9 +207,14 @@ func (rt *route) setRest(rest []string) bool {
 	return true
 }
 
-// Matches claims Managed Kafka paths. See the package doc for how it shares the
-// clusters path with GKE and AlloyDB in an assembled server.
+// Matches reports whether the handler serves r.
 func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts Managed Kafka paths. See the package doc for how it shares the
+// clusters path with GKE and AlloyDB in an assembled server.
+func (h *Handler) claims(r *http.Request) bool {
 	if h.poller != nil && h.poller.Matches(r) {
 		return true
 	}
@@ -233,14 +238,21 @@ func (h *Handler) Matches(r *http.Request) bool {
 	case r.Method == http.MethodPost:
 		probe := probeBody(r)
 
-		return isKafkaBody(probe) || h.owns(r.Context(), &rt, foreignCreateID(r, probe))
+		return isKafkaBody(probe) || h.owns(&rt, foreignCreateID(r, probe))
 	case r.Method == http.MethodGet:
-		all, err := h.db.ListClusters(r.Context(), rt.project, rt.location)
-
-		return err == nil && len(all) > 0 &&
-			(h.sibling == nil || !h.sibling.HasClusters(r.Context(), rt.project, rt.location))
+		return h.db.HasClusters(rt.project, rt.location) &&
+			(h.sibling == nil || !h.sibling.HasClusters(rt.project, rt.location))
 	default:
 		return false
+	}
+}
+
+// Routes declares the clusters with their topics and the operations, shared
+// with other services.
+func (h *Handler) Routes() []server.Route {
+	return []server.Route{
+		sharedpath.Shared(clustersSeg).Choose(sharedpath.ManagedKafka, h.claims),
+		sharedpath.LocationOperations().Choose(sharedpath.ManagedKafka, h.claims),
 	}
 }
 
@@ -248,11 +260,11 @@ func (h *Handler) Matches(r *http.Request) bool {
 // cluster this store owns is Kafka's, one the sibling owns is not, and for an
 // id nobody owns a Kafka-shaped PATCH is claimed so it gets Kafka's 404.
 func (h *Handler) claimsItem(r *http.Request, rt *route) bool {
-	if h.owns(r.Context(), rt, rt.cluster) {
+	if h.owns(rt, rt.cluster) {
 		return true
 	}
 
-	if h.siblingOwns(r.Context(), rt, rt.cluster) || r.Method != http.MethodPatch ||
+	if h.siblingOwns(rt, rt.cluster) || r.Method != http.MethodPatch ||
 		r.URL.Query().Has(allowMissingParam) {
 		return false
 	}
@@ -261,20 +273,14 @@ func (h *Handler) claimsItem(r *http.Request, rt *route) bool {
 }
 
 // owns reports whether this store has cluster id at rt's project+location.
-func (h *Handler) owns(ctx context.Context, rt *route, id string) bool {
-	if id == "" {
-		return false
-	}
-
-	_, err := h.db.GetCluster(ctx, rt.project, rt.location, id)
-
-	return err == nil
+func (h *Handler) owns(rt *route, id string) bool {
+	return id != "" && h.db.OwnsCluster(rt.project, rt.location, id)
 }
 
 // siblingOwns reports whether the wired sibling serves cluster id at rt's
 // project+location.
-func (h *Handler) siblingOwns(ctx context.Context, rt *route, id string) bool {
-	return h.sibling != nil && h.sibling.OwnsCluster(ctx, rt.project, rt.location, id)
+func (h *Handler) siblingOwns(rt *route, id string) bool {
+	return h.sibling != nil && h.sibling.OwnsCluster(rt.project, rt.location, id)
 }
 
 // probeBody reads a request body's top-level JSON object and restores the body
