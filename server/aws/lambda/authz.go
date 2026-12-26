@@ -92,12 +92,18 @@ func writeForeignRef(w http.ResponseWriter, ref string) {
 // serves.
 func (*Handler) IAMService() string { return serviceName }
 
-// PublicRequest reports whether r is a call through a function URL whose
+// PublicRequest reports whether r is a layer download, whose link carries its
+// own proof that the provider checks, or a call through a function URL whose
 // AuthType is NONE. Lambda does not authenticate those calls (Lambda
 // Developer Guide, "Control access to Lambda function URLs"), so the gate lets
 // them through unsigned; the handler then requires the public grant.
 func (h *Handler) PublicRequest(r *http.Request) bool {
-	if op, _ := classify(r); op != opInvokeFunctionURL {
+	op, _ := classify(r)
+	if op == opDownloadLayerVersion {
+		return true
+	}
+
+	if op != opInvokeFunctionURL {
 		return false
 	}
 

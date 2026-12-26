@@ -47,6 +47,14 @@ LayerContents reads back the zip a layer version was published with.
 | --- | --- |
 | `GetLayerVersionContent` | GetLayerVersionContent returns a copy of the zip of a layer version. |
 
+### LayerLocations
+
+LayerLocations opens the links in LayerVersion.Location. It is an optional
+
+| Operation | Description |
+| --- | --- |
+| `OpenLayerLocation` | OpenLayerLocation returns a copy of the zip loc links to. An altered or |
+
 ## Not in scope
 
 _Not documented yet. See the [emulator boundary](../../../README.md) for cloudemu-wide non-goals._
