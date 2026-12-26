@@ -26,7 +26,6 @@ func TestErrorsGolden(t *testing.T) {
 	}
 
 	pair("methodNotAllowed", func(w http.ResponseWriter, r *http.Request) { methodNotAllowed(w) })
-	pair("notFound", func(w http.ResponseWriter, r *http.Request) { notFound(w, "kind", "id") })
 	pair("writeError 400 INVALID_PARAMETER_VALUE", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "INVALID_PARAMETER_VALUE", servetest.ErrorGoldenMessage)
 	})
@@ -36,14 +35,8 @@ func TestErrorsGolden(t *testing.T) {
 	pair("writeError 404 ENDPOINT_NOT_FOUND", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 404, "ENDPOINT_NOT_FOUND", servetest.ErrorGoldenMessage)
 	})
-	pair("writeError 404 RESOURCE_DOES_NOT_EXIST", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 404, "RESOURCE_DOES_NOT_EXIST", servetest.ErrorGoldenMessage)
-	})
 	pair("writeError 405 INVALID_PARAMETER_VALUE", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 405, "INVALID_PARAMETER_VALUE", servetest.ErrorGoldenMessage)
-	})
-	pair("writeError 409 RESOURCE_ALREADY_EXISTS", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 409, "RESOURCE_ALREADY_EXISTS", servetest.ErrorGoldenMessage)
 	})
 
 	servetest.CheckErrorsGolden(t, "testdata/errors.golden", *updateErrorsGolden, cases)

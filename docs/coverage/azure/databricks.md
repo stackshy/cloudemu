@@ -122,6 +122,19 @@ Databricks is the interface that workspace service implementations must
 | `UpdateAccessConnector` |  |
 | `UpdateWorkspaceTags` |  |
 
+### Identities
+
+Identities holds the users, groups and service principals of a workspace.
+
+| Operation | Description |
+| --- | --- |
+| `CreatePrincipal` |  |
+| `DeletePrincipal` |  |
+| `GetPrincipal` |  |
+| `ListPrincipals` |  |
+| `PatchPrincipal` | PatchPrincipal applies every change or none. |
+| `ReplacePrincipal` | ReplacePrincipal overwrites everything but the id and the groups. |
+
 ### Metastores
 
 Metastores manages the Unity Catalog metastores of the account and which

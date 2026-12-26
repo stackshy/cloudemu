@@ -123,14 +123,12 @@ func TestHostMetadataNamesTheSameWorkspace(t *testing.T) {
 // token and not the admin of an open server.
 func TestMeIsTheAuthenticatedCaller(t *testing.T) {
 	db := cloudemu.NewAzure().Databricks
-	callers, ok := any(db).(dbxdriver.CurrentUsers)
-	require.True(t, ok)
 
 	req := httptest.NewRequest(http.MethodGet, mePath, http.NoBody)
 	req = req.WithContext(authctx.WithAzurePrincipal(req.Context(), authctx.AzurePrincipal{ObjectID: "oid-1", AppID: "app-1"}))
 	rec := httptest.NewRecorder()
 
-	scim.New(callers).ServeHTTP(rec, req)
+	scim.New(db).ServeHTTP(rec, req)
 
 	var me iam.User
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &me))

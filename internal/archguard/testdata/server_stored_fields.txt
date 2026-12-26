@@ -1,11 +1,6 @@
 server/azure/databricks/gitcredentials.credential	debt	A5	WS2-31	4
 server/azure/databricks/pipelines.pipeline	debt	A5	WS2-36	12
 server/azure/databricks/repos.repo	debt	A5	WS2-32	7
-server/azure/databricks/scim.complexValue	debt	A5	WS2-35	5
-server/azure/databricks/scim.groupJSON	debt	A5	WS2-35	8
-server/azure/databricks/scim.name	debt	A5	WS2-35	2
-server/azure/databricks/scim.servicePrincipalJSON	debt	A5	WS2-35	9
-server/azure/databricks/scim.userJSON	debt	A5	WS2-35	11
 server/azure/databricks/secrets.scope	debt	A5	WS2-31	3
 server/azure/databricks/secrets.secretEntry	debt	A5	WS2-31	2
 server/azure/databricks/serving.endpoint	debt	A5	WS2-36	10

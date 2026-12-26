@@ -60,7 +60,7 @@ server/azure/databricks/dbfs	debt	G1	G1-def-server-rules	20
 server/azure/databricks/gitcredentials	debt	G1	G1-def-server-rules	5
 server/azure/databricks/pipelines	debt	G1	G1-def-server-rules	6
 server/azure/databricks/repos	debt	G1	G1-def-server-rules	5
-server/azure/databricks/scim	debt	G1	G1-def-server-rules	7
+server/azure/databricks/scim	debt	G1	G1-def-server-rules
 server/azure/databricks/secrets	debt	G1	G1-def-server-rules	10
 server/azure/databricks/serving	debt	G1	G1-def-server-rules	6
 server/azure/databricks/sqlwarehouses	debt	G1	G1-def-server-rules	8

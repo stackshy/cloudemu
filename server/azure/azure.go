@@ -1432,13 +1432,14 @@ func databricksDataPlane(d *Drivers) []server.Handler {
 	servingHandler := serving.New()
 	persistHandlerState(d.HandlerState, "azure/databricks/serving", servingHandler)
 
-	scimHandler := scim.New(callers)
-	persistHandlerState(d.HandlerState, "azure/databricks/scim", scimHandler)
-
 	hs := []server.Handler{
 		databricks.NewDataPlane(d.DatabricksDataPlane), hostmeta.New(callers), queryhistory.New(),
 		secretsHandler, tokenHandler, gitCredHandler, reposHandler, dbfsHandler, wsfsHandler,
-		warehousesHandler, pipelinesHandler, servingHandler, scimHandler,
+		warehousesHandler, pipelinesHandler, servingHandler,
+	}
+
+	if ids, ok := d.DatabricksDataPlane.(scim.Backend); ok {
+		hs = append(hs, scim.New(ids))
 	}
 
 	if uc, ok := d.DatabricksDataPlane.(dbxdriver.UnityCatalogs); ok {

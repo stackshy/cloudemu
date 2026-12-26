@@ -8367,6 +8367,32 @@
         ]
       },
       {
+        "name": "Identities",
+        "doc": "Identities holds the users, groups and service principals of a workspace.",
+        "operations": [
+          {
+            "name": "CreatePrincipal"
+          },
+          {
+            "name": "DeletePrincipal"
+          },
+          {
+            "name": "GetPrincipal"
+          },
+          {
+            "name": "ListPrincipals"
+          },
+          {
+            "name": "PatchPrincipal",
+            "doc": "PatchPrincipal applies every change or none."
+          },
+          {
+            "name": "ReplacePrincipal",
+            "doc": "ReplacePrincipal overwrites everything but the id and the groups."
+          }
+        ]
+      },
+      {
         "name": "Metastores",
         "doc": "Metastores manages the Unity Catalog metastores of the account and which",
         "operations": [

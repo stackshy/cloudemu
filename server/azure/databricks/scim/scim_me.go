@@ -1,13 +1,11 @@
 package scim
 
 import (
-	"encoding/json"
 	"net/http"
 	"strconv"
 	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/server/authctx"
+	"github.com/stackshy/cloudemu/v2/server/azure/databricks"
 	"github.com/stackshy/cloudemu/v2/services/databricks/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -18,8 +16,6 @@ const (
 	// orgIDHeader carries the workspace id: the SDK's CurrentWorkspaceID and the
 	// Terraform provider read it from the answer of /Me.
 	orgIDHeader = "X-Databricks-Org-Id"
-
-	userSchema = "urn:ietf:params:scim:schemas:core:2.0:User"
 )
 
 // serveMe answers GET /Me with the caller as a SCIM User.
@@ -30,25 +26,16 @@ func (h *Handler) serveMe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx := r.Context()
-	if p, ok := authctx.AzurePrincipalFrom(ctx); ok {
-		ctx = driver.WithCaller(ctx, driver.Caller{ObjectID: p.ObjectID, AppID: p.AppID})
-	}
+	ctx := databricks.CallerContext(r.Context())
 
-	u, err := h.callers.CurrentUser(ctx, scope.DataPlaneID(ctx))
-
-	switch {
-	case cerrors.IsNotFound(err):
-		writeError(w, http.StatusNotFound, codeNotFound, cerrors.Message(err))
-
-		return
-	case err != nil:
-		writeError(w, http.StatusInternalServerError, codeInternal, cerrors.Message(err))
+	u, err := h.dp.CurrentUser(ctx, scope.DataPlaneID(ctx))
+	if err != nil {
+		databricks.WriteDataPlaneError(w, err)
 
 		return
 	}
 
-	body, err := selectAttributes(currentUserJSON(u), r.URL.Query().Get("attributes"), r.URL.Query().Get("excludedAttributes"))
+	body, err := selected(r, currentUserJSON(u))
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, codeInternal, err.Error())
 
@@ -59,9 +46,9 @@ func (h *Handler) serveMe(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, body)
 }
 
-func currentUserJSON(u *driver.CurrentUserInfo) *userJSON {
-	out := &userJSON{
-		Schemas: []string{userSchema}, ID: u.ID, UserName: u.UserName, DisplayName: u.DisplayName, Active: u.Active,
+func currentUserJSON(u *driver.CurrentUserInfo) *principalJSON {
+	out := &principalJSON{
+		Schemas: []string{userSchema}, ID: u.ID, UserName: u.UserName, DisplayName: u.DisplayName, Active: &u.Active,
 	}
 
 	if u.Email != "" {
@@ -71,7 +58,9 @@ func currentUserJSON(u *driver.CurrentUserInfo) *userJSON {
 	}
 
 	for _, g := range u.Groups {
-		out.Groups = append(out.Groups, complexValue{Display: g.DisplayName, Type: "direct", Value: g.ID, Ref: resGroups + "/" + g.ID})
+		out.Groups = append(out.Groups, complexValue{
+			Display: g.DisplayName, Type: "direct", Value: g.ID, Ref: refOf(driver.PrincipalGroup, g.ID),
+		})
 	}
 
 	for _, e := range u.Entitlements {
@@ -79,46 +68,4 @@ func currentUserJSON(u *driver.CurrentUserInfo) *userJSON {
 	}
 
 	return out
-}
-
-// selectAttributes keeps the top-level attributes a comma-separated list names
-// (all without a list) and drops the excluded ones. SCIM compares attribute
-// names without case and always returns schemas and id (RFC 7644, 3.9).
-func selectAttributes(u *userJSON, attributes, excluded string) (map[string]json.RawMessage, error) {
-	b, err := json.Marshal(u)
-	if err != nil {
-		return nil, err
-	}
-
-	var out map[string]json.RawMessage
-	if err := json.Unmarshal(b, &out); err != nil {
-		return nil, err
-	}
-
-	keep, drop := attributeSet(attributes), attributeSet(excluded)
-
-	for k := range out {
-		attr := strings.ToLower(k)
-		if attr == "schemas" || attr == "id" {
-			continue
-		}
-
-		if drop[attr] || len(keep) > 0 && !keep[attr] {
-			delete(out, k)
-		}
-	}
-
-	return out, nil
-}
-
-func attributeSet(list string) map[string]bool {
-	set := map[string]bool{}
-
-	for a := range strings.SplitSeq(list, ",") {
-		if a = strings.ToLower(strings.TrimSpace(a)); a != "" {
-			set[a] = true
-		}
-	}
-
-	return set
 }

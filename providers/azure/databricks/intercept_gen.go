@@ -224,6 +224,19 @@ func (a *API) CreateOrUpdateVNetPeering(ctx context.Context, resourceGroup strin
 		})
 }
 
+func (a *API) CreatePrincipal(ctx context.Context, arg1 string, p driver.Principal) (*driver.Principal, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CreatePrincipal(ctx, arg1, p)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "databricks", Native: a.native, Operation: "CreatePrincipal", CanFail: true},
+		func() map[string]any { return map[string]any{"workspaceID": arg1, "p": p} },
+		func(ctx context.Context) (*driver.Principal, error) { return a.Mock.CreatePrincipal(ctx, arg1, p) })
+}
+
 func (a *API) CreateSchema(ctx context.Context, arg1 string, cfg driver.SchemaConfig) (*driver.Schema, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -421,6 +434,19 @@ func (a *API) DeleteMetastore(ctx context.Context, arg1 string, id string, force
 	return intercept.CallE(ctx, a.chain, config.Op{Service: "databricks", Native: a.native, Operation: "DeleteMetastore", CanFail: true},
 		func() map[string]any { return map[string]any{"workspaceID": arg1, "id": id, "force": force} },
 		func(ctx context.Context) error { return a.Mock.DeleteMetastore(ctx, arg1, id, force) })
+}
+
+func (a *API) DeletePrincipal(ctx context.Context, arg1 string, kind driver.PrincipalKind, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeletePrincipal(ctx, arg1, kind, id)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "databricks", Native: a.native, Operation: "DeletePrincipal", CanFail: true},
+		func() map[string]any { return map[string]any{"workspaceID": arg1, "kind": kind, "id": id} },
+		func(ctx context.Context) error { return a.Mock.DeletePrincipal(ctx, arg1, kind, id) })
 }
 
 func (a *API) DeletePrivateEndpointConnection(ctx context.Context, resourceGroup string, workspace string, name string) error {
@@ -699,6 +725,19 @@ func (a *API) GetPermissions(ctx context.Context, arg1 string, objectType string
 		func(ctx context.Context) (*driver.ObjectPermissions, error) {
 			return a.Mock.GetPermissions(ctx, arg1, objectType, objectID)
 		})
+}
+
+func (a *API) GetPrincipal(ctx context.Context, arg1 string, kind driver.PrincipalKind, id string) (*driver.Principal, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetPrincipal(ctx, arg1, kind, id)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "databricks", Native: a.native, Operation: "GetPrincipal", CanFail: true},
+		func() map[string]any { return map[string]any{"workspaceID": arg1, "kind": kind, "id": id} },
+		func(ctx context.Context) (*driver.Principal, error) { return a.Mock.GetPrincipal(ctx, arg1, kind, id) })
 }
 
 func (a *API) GetPrivateEndpointConnection(ctx context.Context, resourceGroup string, workspace string, name string) (*driver.PrivateEndpointConnection, error) {
@@ -1026,6 +1065,19 @@ func (a *API) ListOutboundNetworkDependencies(ctx context.Context, resourceGroup
 		})
 }
 
+func (a *API) ListPrincipals(ctx context.Context, arg1 string, kind driver.PrincipalKind) ([]driver.Principal, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListPrincipals(ctx, arg1, kind)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "databricks", Native: a.native, Operation: "ListPrincipals", CanFail: true},
+		func() map[string]any { return map[string]any{"workspaceID": arg1, "kind": kind} },
+		func(ctx context.Context) ([]driver.Principal, error) { return a.Mock.ListPrincipals(ctx, arg1, kind) })
+}
+
 func (a *API) ListPrivateEndpointConnections(ctx context.Context, resourceGroup string, workspace string) ([]driver.PrivateEndpointConnection, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -1213,6 +1265,23 @@ func (a *API) MetastoreSummary(ctx context.Context, arg1 string) (*driver.Metast
 		func(ctx context.Context) (*driver.Metastore, error) { return a.Mock.MetastoreSummary(ctx, arg1) })
 }
 
+func (a *API) PatchPrincipal(ctx context.Context, arg1 string, kind driver.PrincipalKind, id string, changes []driver.PrincipalChange) (*driver.Principal, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.PatchPrincipal(ctx, arg1, kind, id, changes)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "databricks", Native: a.native, Operation: "PatchPrincipal", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"workspaceID": arg1, "kind": kind, "id": id, "changes": changes}
+		},
+		func(ctx context.Context) (*driver.Principal, error) {
+			return a.Mock.PatchPrincipal(ctx, arg1, kind, id, changes)
+		})
+}
+
 func (a *API) PermanentDeleteCluster(ctx context.Context, arg1 string, id string) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -1282,6 +1351,19 @@ func (a *API) RepairRun(ctx context.Context, arg1 string, runID int64) (int64, e
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "databricks", Native: a.native, Operation: "RepairRun", CanFail: true},
 		func() map[string]any { return map[string]any{"workspaceID": arg1, "runID": runID} },
 		func(ctx context.Context) (int64, error) { return a.Mock.RepairRun(ctx, arg1, runID) })
+}
+
+func (a *API) ReplacePrincipal(ctx context.Context, arg1 string, p driver.Principal) (*driver.Principal, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ReplacePrincipal(ctx, arg1, p)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "databricks", Native: a.native, Operation: "ReplacePrincipal", CanFail: true},
+		func() map[string]any { return map[string]any{"workspaceID": arg1, "p": p} },
+		func(ctx context.Context) (*driver.Principal, error) { return a.Mock.ReplacePrincipal(ctx, arg1, p) })
 }
 
 func (a *API) ResetJob(ctx context.Context, arg1 string, id int64, cfg driver.JobConfig) error {
