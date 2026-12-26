@@ -92,9 +92,9 @@ func TestServeWireErrors(t *testing.T) {
 		{Label: "injected-sns-throttled", Name: "aws/error/sns-throttled", Code: "Throttled", Status: http.StatusTooManyRequests,
 			Call: snsInjectedThrottled},
 		{Label: "injected-sqs-throttled", Name: "aws/error/sqs-throttled", Code: "RequestThrottled", Status: http.StatusBadRequest,
-			Gap: f1Gap(`SDK code "InternalError"`), Call: sqsInjectedThrottled},
+			Call: sqsInjectedThrottled},
 		{Label: "injected-dynamodb-unavailable", Name: "aws/error/dynamodb-unavailable", Code: "ServiceUnavailable",
-			Status: http.StatusServiceUnavailable, Gap: f1Gap(`SDK code "InternalServerError"`), Call: dynamoDBInjectedUnavailable},
+			Status: http.StatusServiceUnavailable, Call: dynamoDBInjectedUnavailable},
 		{Label: "x05", Name: "aws/error/s3-nosuchkey", Code: "NoSuchKey", Status: http.StatusNotFound, Call: s3NoSuchKey},
 		{Label: "x06a", Name: "aws/error/s3-bucket-already-owned", Code: "BucketAlreadyOwnedByYou", Status: http.StatusConflict,
 			Call: s3BucketAlreadyOwned},
@@ -136,11 +136,6 @@ func TestServeWireErrors(t *testing.T) {
 	}
 
 	runServeRows(t, serveRows)
-}
-
-// f1Gap marks a row whose codec does not answer as documented yet.
-func f1Gap(symptom string) *servetest.Gap {
-	return &servetest.Gap{Issues: []string{"F1"}, Symptom: symptom}
 }
 
 func (r wireErrorRow) serveRow() serveRow {
@@ -267,8 +262,8 @@ func faultCells() []faultCell {
 			wireAnswer{"AccessDenied", http.StatusForbidden, ""},
 		},
 		"dynamodb": {
-			wireAnswer{"ThrottlingException", http.StatusBadRequest, `SDK code "InternalServerError"`},
-			wireAnswer{"AccessDeniedException", http.StatusBadRequest, `SDK code "InternalServerError"`},
+			wireAnswer{"ThrottlingException", http.StatusBadRequest, ""},
+			wireAnswer{"AccessDeniedException", http.StatusBadRequest, ""},
 		},
 		"sns-query": {
 			wireAnswer{"Throttled", http.StatusTooManyRequests, ""},
