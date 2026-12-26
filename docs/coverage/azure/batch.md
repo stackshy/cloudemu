@@ -3,7 +3,7 @@
 
 provider-native `batch-azure` wire service (Azure-only) · no portable driver · [Azure index](./README.md)
 
-## Operations (16)
+## Operations (17)
 
 | Operation | Description |
 | --- | --- |
@@ -15,11 +15,12 @@ provider-native `batch-azure` wire service (Azure-only) · no portable driver ·
 | `DiscoverAccounts` |  |
 | `GetAccount` |  |
 | `GetPool` |  |
+| `Holds` |  |
 | `ListAccountsByResourceGroup` |  |
 | `ListAccountsBySubscription` |  |
 | `ListKeys` |  |
 | `ListPoolsByAccount` |  |
-| `PurgeResourceGroup` |  |
+| `Purge` |  |
 | `RegenerateKey` |  |
 | `Resize` |  |
 | `StopResize` |  |

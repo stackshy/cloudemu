@@ -106,8 +106,6 @@ type Deployments interface {
 	// RecordWhatIf takes the finished preview of the deployment at scope, its
 	// ARM path. A preview changes nothing; only its operation keeps the result.
 	RecordWhatIf(ctx context.Context, scope string, res WhatIfResult) (*WhatIfResult, error)
-	// PurgeResourceGroup deletes every deployment of a resource group.
-	PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error
 }
 
 // History is what the template engine reads while it runs another operation. It

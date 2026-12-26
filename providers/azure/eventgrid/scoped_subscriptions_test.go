@@ -126,7 +126,7 @@ func TestDeleteScopedSubscriptionsUnder(t *testing.T) {
 
 	assert.True(t, errors.IsInvalidArgument(m.DeleteScopedSubscriptionsUnder(ctx, "/")))
 
-	require.NoError(t, m.PurgeResourceGroup(ctx, "s1", "rg1"))
+	require.NoError(t, m.Purge(ctx, scope.Scope{Subscription: "s1", ResourceGroup: "rg1"}))
 	assert.Empty(t, scopesOf(t, m))
 }
 

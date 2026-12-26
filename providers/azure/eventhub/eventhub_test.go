@@ -15,6 +15,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/eventhub/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 var (
@@ -188,7 +189,7 @@ func TestListAndPurgeByResourceGroup(t *testing.T) {
 	assertEqual(t, "subscription list", names("SUB", ""), "a,b,c")
 	assertEqual(t, "group list", names("sub", "RG1"), "a,b")
 
-	requireNoError(t, m.PurgeResourceGroup(ctx, "sub", "RG1"))
+	requireNoError(t, m.Purge(ctx, scope.Scope{Subscription: "sub", ResourceGroup: "RG1"}))
 	assertEqual(t, "after the purge", names("sub", ""), "c")
 	assertEqual(t, "other subscription after the purge", names("sub2", ""), "d")
 }

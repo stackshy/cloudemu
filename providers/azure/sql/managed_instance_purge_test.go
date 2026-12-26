@@ -28,7 +28,7 @@ func TestPurgeResourceGroupManagedInstances(t *testing.T) {
 	_, err := m.CreateManagedDatabase(ctx, rdsdriver.ManagedDatabaseConfig{Instance: "mi-gone", Name: "db1"})
 	requireNoError(t, err)
 
-	requireNoError(t, m.PurgeResourceGroup(ctx, "S1", "rg1"))
+	requireNoError(t, m.Purge(ctx, scope.Scope{Subscription: "S1", ResourceGroup: "rg1"}))
 
 	tests := []struct {
 		name string

@@ -96,8 +96,6 @@ type Components interface {
 	// ListComponents lists a subscription's components, narrowed to one resource
 	// group when resourceGroup is not empty.
 	ListComponents(ctx context.Context, subscription, resourceGroup string) ([]Component, error)
-	// PurgeResourceGroup deletes every component of a resource group.
-	PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error
 
 	GetBillingFeatures(ctx context.Context, ref ComponentRef) (map[string]any, error)
 	UpdateBillingFeatures(ctx context.Context, ref ComponentRef, in *BillingFeaturesInput) (map[string]any, error)

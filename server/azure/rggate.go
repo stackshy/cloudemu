@@ -32,8 +32,9 @@ func newResourceGroupGate(rg *resourcegroups.Handler) preDispatch {
 			return r, true
 		}
 
-		if rg.Exists(rp.Subscription, rp.ResourceGroup) {
-			return r, true
+		st, exists := rg.State(r.Context(), rp.Subscription, rp.ResourceGroup)
+		if exists {
+			return r, admitContainerWrite(w, r, rp.ResourceGroup, st)
 		}
 
 		azurearm.WriteError(w, http.StatusNotFound, "ResourceGroupNotFound",

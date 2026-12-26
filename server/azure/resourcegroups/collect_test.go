@@ -8,67 +8,49 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/containers"
+	azrg "github.com/stackshy/cloudemu/v2/providers/azure/resourcegroups"
 	"github.com/stackshy/cloudemu/v2/server/azure/resourcegroups"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
-// stubPurger records its calls into a shared log.
-type stubPurger struct {
-	name  string
-	phase int
-	err   error
-	log   *[]string
+// stubMember records its calls into a shared log.
+type stubMember struct {
+	name string
+	err  error
+	log  *[]string
 }
 
-func (s *stubPurger) PurgeResourceGroup(_ context.Context, _, rg string) error {
-	*s.log = append(*s.log, s.name+":"+rg)
+func (*stubMember) Holds(context.Context, scope.Scope) (string, error) { return "", nil }
+
+func (s *stubMember) Purge(_ context.Context, in scope.Scope) error {
+	*s.log = append(*s.log, s.name+":"+in.ResourceGroup)
+
 	return s.err
 }
 
-type phasedPurger struct{ stubPurger }
-
-func (p *phasedPurger) PurgePhase() int { return p.phase }
-
-func TestSortPurgersOrdersByPhase(t *testing.T) {
-	var log []string
-
-	given := []resourcegroups.ResourceGroupPurger{
-		&stubPurger{name: "default-a", log: &log},
-		&phasedPurger{stubPurger{name: "network", phase: resourcegroups.PhaseNetwork, log: &log}},
-		&phasedPurger{stubPurger{name: "consumer", phase: resourcegroups.PhaseNetworkConsumers, log: &log}},
-		&phasedPurger{stubPurger{name: "compute", phase: resourcegroups.PhaseCompute, log: &log}},
-		&stubPurger{name: "default-b", log: &log},
-	}
-
-	purgers := resourcegroups.SortPurgers(given)
-	if len(purgers) != 5 {
-		t.Fatalf("sorted %d purgers, want 5", len(purgers))
-	}
-
-	for _, p := range purgers {
-		_ = p.PurgeResourceGroup(context.Background(), "s", "g")
-	}
-
-	if first := given[0].(*stubPurger); first.name != "default-a" {
-		t.Errorf("SortPurgers reordered its argument: %s is first", first.name)
-	}
-
-	want := "compute:g,default-a:g,default-b:g,consumer:g,network:g"
-	if got := strings.Join(log, ","); got != want {
-		t.Errorf("purge order = %s, want %s", got, want)
-	}
+type phasedMember struct {
+	stubMember
+	phase int
 }
 
-// TestCascadeContinuesPastFailingPurger pins that one failing purger (for
-// example a handler whose driver lacks the purge capability) neither fails
-// the group delete nor stops the purgers after it.
-func TestCascadeContinuesPastFailingPurger(t *testing.T) {
-	var log []string
+func (p *phasedMember) PurgePhase() int { return p.phase }
 
-	h := resourcegroups.New(nil)
-	h.SetPurgers([]resourcegroups.ResourceGroupPurger{
-		&stubPurger{name: "broken", err: errors.New("driver cannot purge"), log: &log},
-		&stubPurger{name: "ok", log: &log},
-	})
+// deleteGroup deletes the group g1 over the wire, with members registered, and
+// returns the status.
+func deleteGroup(t *testing.T, members ...scope.Member) int {
+	t.Helper()
+
+	store := azrg.New(nil)
+	r := containers.NewRegistry(containers.Cascade)
+
+	for _, m := range members {
+		r.Register(m)
+	}
+
+	store.SetMembers(r)
+
+	h := resourcegroups.NewWithStore(store, nil)
 
 	put := httptest.NewRequest(http.MethodPut, "/subscriptions/s/resourceGroups/g1", strings.NewReader(`{"location":"eastus"}`))
 	h.ServeHTTP(httptest.NewRecorder(), put)
@@ -76,11 +58,40 @@ func TestCascadeContinuesPastFailingPurger(t *testing.T) {
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, "/subscriptions/s/resourceGroups/g1", http.NoBody))
 
-	if rec.Code != http.StatusAccepted {
-		t.Fatalf("DELETE status = %d, want 202", rec.Code)
+	return rec.Code
+}
+
+func TestSortPurgersOrdersByPhase(t *testing.T) {
+	var log []string
+
+	deleteGroup(t,
+		&stubMember{name: "default-a", log: &log},
+		&phasedMember{stubMember{name: "network", log: &log}, scope.PurgePhaseNetwork},
+		&phasedMember{stubMember{name: "consumer", log: &log}, scope.PurgePhaseNetworkUsers},
+		&phasedMember{stubMember{name: "compute", log: &log}, scope.PurgePhaseCompute},
+		&stubMember{name: "default-b", log: &log},
+	)
+
+	want := "compute:g1,default-a:g1,default-b:g1,consumer:g1,network:g1"
+	if got := strings.Join(log, ","); got != want {
+		t.Errorf("purge order = %s, want %s", got, want)
+	}
+}
+
+// TestCascadeContinuesPastFailingPurger pins that a member that fails neither
+// fails the request nor stops the members after it.
+func TestCascadeContinuesPastFailingPurger(t *testing.T) {
+	var log []string
+
+	code := deleteGroup(t,
+		&stubMember{name: "broken", err: errors.New("cannot purge"), log: &log},
+		&stubMember{name: "ok", log: &log},
+	)
+	if code != http.StatusAccepted {
+		t.Fatalf("DELETE status = %d, want 202", code)
 	}
 
 	if got := strings.Join(log, ","); got != "broken:g1,ok:g1" {
-		t.Errorf("purgers run = %s, want broken:g1,ok:g1", got)
+		t.Errorf("members run = %s, want broken:g1,ok:g1", got)
 	}
 }

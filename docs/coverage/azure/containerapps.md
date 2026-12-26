@@ -3,7 +3,7 @@
 
 provider-native `containerapps` wire service (Azure-only) · no portable driver · [Azure index](./README.md)
 
-## Operations (42)
+## Operations (43)
 
 | Operation | Description |
 | --- | --- |
@@ -27,6 +27,7 @@ provider-native `containerapps` wire service (Azure-only) · no portable driver 
 | `GetJob` |  |
 | `GetJobExecution` |  |
 | `GetRevision` |  |
+| `Holds` |  |
 | `ListAppSecrets` |  |
 | `ListAppsByResourceGroup` |  |
 | `ListAppsBySubscription` |  |
@@ -39,7 +40,7 @@ provider-native `containerapps` wire service (Azure-only) · no portable driver 
 | `ListJobsByResourceGroup` |  |
 | `ListJobsBySubscription` |  |
 | `ListRevisions` |  |
-| `PurgeResourceGroup` |  |
+| `Purge` |  |
 | `PutDaprComponent` |  |
 | `PutEnvStorage` |  |
 | `RestartRevision` |  |

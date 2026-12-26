@@ -9,6 +9,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/eventbus/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 func ref(name string) driver.EventGridRef {
@@ -99,7 +100,7 @@ func TestListDomainsByScope(t *testing.T) {
 	assert.Equal(t, []string{"b"}, names("s1", "RG1"))
 	assert.Empty(t, names("s3", ""))
 
-	require.NoError(t, m.PurgeResourceGroup(ctx, "s1", "rg1"))
+	require.NoError(t, m.Purge(ctx, scope.Scope{Subscription: "s1", ResourceGroup: "rg1"}))
 	assert.Equal(t, []string{"a"}, names("s1", ""))
 	assert.Equal(t, []string{"c"}, names("s2", ""))
 }

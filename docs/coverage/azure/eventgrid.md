@@ -55,7 +55,6 @@ EventGrid is what Azure Event Grid adds to the portable driver: the resources
 | `ListSystemTopics` | ListSystemTopics returns a resource group's system topics, or a |
 | `MoveScopedSubscriptions` | MoveScopedSubscriptions moves the event subscriptions of a resource that |
 | `PublishResourceEvents` | PublishResourceEvents raises the event of a completed Resource Manager |
-| `PurgeResourceGroup` | PurgeResourceGroup deletes everything a resource group holds. |
 | `PutDomainTopic` | PutDomainTopic makes sure the domain has a topic of that name. |
 | `PutScopedSubscription` | PutScopedSubscription creates or replaces an event subscription. |
 | `PutSystemTopicSubscription` | PutSystemTopicSubscription creates or replaces an event subscription. From |

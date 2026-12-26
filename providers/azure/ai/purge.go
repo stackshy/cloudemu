@@ -5,36 +5,37 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
-// PurgeResourceGroup deletes every Cognitive Services account and Machine
+// Purge deletes every Cognitive Services account and Machine
 // Learning workspace or registry in resourceGroup, with all their children. It
 // backs the ARM resource-group delete cascade. The stores key on resource
 // group and name without the subscription, so one record answers for that
 // group in every subscription; the purge follows the same rule and matches on
 // the group alone.
-func (m *Mock) PurgeResourceGroup(_ context.Context, _, resourceGroup string) error {
-	if resourceGroup == "" {
+func (m *Mock) Purge(_ context.Context, in scope.Scope) error {
+	if in.ResourceGroup == "" {
 		return nil
 	}
 
-	purgeGroupKeys(m.accounts, resourceGroup)
-	purgeGroupKeys(m.accountKeys, resourceGroup)
-	purgeGroupKeys(m.deployments, resourceGroup)
-	purgeGroupKeys(m.projects, resourceGroup)
-	purgeGroupKeys(m.raiPolicies, resourceGroup)
-	purgeGroupKeys(m.commitmentPlans, resourceGroup)
-	purgeGroupKeys(m.privateEndpoints, resourceGroup)
-	purgeGroupKeys(m.mlWorkspaces, resourceGroup)
-	purgeGroupKeys(m.computes, resourceGroup)
-	purgeGroupKeys(m.mlEndpoints, resourceGroup)
-	purgeGroupKeys(m.mlDeploys, resourceGroup)
-	purgeGroupKeys(m.jobs, resourceGroup)
-	purgeGroupKeys(m.assets, resourceGroup)
-	purgeGroupKeys(m.datastores, resourceGroup)
-	purgeGroupKeys(m.connections, resourceGroup)
-	purgeGroupKeys(m.mlSchedules, resourceGroup)
-	purgeGroupKeys(m.registries, resourceGroup)
+	purgeGroupKeys(m.accounts, in.ResourceGroup)
+	purgeGroupKeys(m.accountKeys, in.ResourceGroup)
+	purgeGroupKeys(m.deployments, in.ResourceGroup)
+	purgeGroupKeys(m.projects, in.ResourceGroup)
+	purgeGroupKeys(m.raiPolicies, in.ResourceGroup)
+	purgeGroupKeys(m.commitmentPlans, in.ResourceGroup)
+	purgeGroupKeys(m.privateEndpoints, in.ResourceGroup)
+	purgeGroupKeys(m.mlWorkspaces, in.ResourceGroup)
+	purgeGroupKeys(m.computes, in.ResourceGroup)
+	purgeGroupKeys(m.mlEndpoints, in.ResourceGroup)
+	purgeGroupKeys(m.mlDeploys, in.ResourceGroup)
+	purgeGroupKeys(m.jobs, in.ResourceGroup)
+	purgeGroupKeys(m.assets, in.ResourceGroup)
+	purgeGroupKeys(m.datastores, in.ResourceGroup)
+	purgeGroupKeys(m.connections, in.ResourceGroup)
+	purgeGroupKeys(m.mlSchedules, in.ResourceGroup)
+	purgeGroupKeys(m.registries, in.ResourceGroup)
 
 	return nil
 }

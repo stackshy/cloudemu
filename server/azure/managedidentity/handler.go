@@ -32,7 +32,6 @@ type Store interface {
 	Delete(ctx context.Context, sub, rg, name string) (bool, error)
 	ListByResourceGroup(ctx context.Context, sub, rg string) ([]managedidentity.Identity, error)
 	ListBySubscription(ctx context.Context, sub string) ([]managedidentity.Identity, error)
-	PurgeResourceGroup(ctx context.Context, sub, rg string) error
 	CreateOrUpdateFIC(ctx context.Context, sub, rg, identity, name string,
 		in managedidentity.FICInput) (managedidentity.FederatedCredential, bool, error)
 	GetFIC(ctx context.Context, sub, rg, identity, name string) (managedidentity.FederatedCredential, error)
@@ -108,12 +107,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
 	}
-}
-
-// PurgeResourceGroup deletes every identity under sub/rg so a resource-group
-// delete cascades into its identities (resourcegroups.ResourceGroupPurger).
-func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	return h.store.PurgeResourceGroup(ctx, subscription, resourceGroup)
 }
 
 func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {

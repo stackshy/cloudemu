@@ -33,7 +33,6 @@ type Store interface {
 	Delete(ctx context.Context, sub, rg, name string) (bool, error)
 	ListByResourceGroup(ctx context.Context, sub, rg string) ([]elasticsan.ElasticSan, error)
 	ListBySubscription(ctx context.Context, sub string) ([]elasticsan.ElasticSan, error)
-	PurgeResourceGroup(ctx context.Context, sub, rg string) error
 }
 
 // Handler serves Microsoft.ElasticSan/elasticSans ARM requests.
@@ -102,12 +101,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
 	}
-}
-
-// PurgeResourceGroup deletes every Elastic SAN under sub/rg so a resource-group
-// delete cascades into its Elastic SANs.
-func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	return h.store.PurgeResourceGroup(ctx, subscription, resourceGroup)
 }
 
 func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {

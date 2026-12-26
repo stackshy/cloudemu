@@ -10015,3 +10015,41 @@ func TestIPAMMetricsFromLibrary(t *testing.T) {
 		t.Errorf("DescribeAlarms = %+v, %v, want vpc-full in ALARM", alarms, err)
 	}
 }
+
+// A library user who deletes a resource group loses what is in it, as over
+// HTTP, and nothing of another group.
+func TestAzureResourceGroupCascade(t *testing.T) {
+	ctx := context.Background()
+	p := NewAzure()
+
+	for _, rg := range []string{"rg-gone", "rg-kept"} {
+		p.ResourceGroups.Put(p.SubscriptionID, rg, map[string]any{"location": "eastus"})
+
+		if _, _, err := p.PrivateDNS.CreateOrUpdatePrivateZone(ctx, rg, "cascade.test", pddriver.PrivateZone{Location: "global"}); err != nil {
+			t.Fatal(err)
+		}
+
+		if _, err := p.VNet.CreateVPC(ctx, netdriver.VPCConfig{
+			CIDRBlock: "10.0.0.0/16", Tags: map[string]string{"cloudemu:azureVNetResourceGroup": rg},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if _, err := p.ResourceGroups.DeleteResourceGroup(ctx, p.SubscriptionID, "rg-gone"); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := p.PrivateDNS.GetPrivateZone(ctx, "rg-gone", "cascade.test"); !cerrors.IsNotFound(err) {
+		t.Errorf("zone of the deleted group: %v, want NotFound", err)
+	}
+
+	if _, err := p.PrivateDNS.GetPrivateZone(ctx, "rg-kept", "cascade.test"); err != nil {
+		t.Errorf("zone of the other group: %v", err)
+	}
+
+	vnets, err := p.VNet.DescribeVPCs(ctx, nil)
+	if err != nil || len(vnets) != 1 || vnets[0].Tags["cloudemu:azureVNetResourceGroup"] != "rg-kept" {
+		t.Errorf("networks after the delete = %+v, %v; want the one of rg-kept", vnets, err)
+	}
+}

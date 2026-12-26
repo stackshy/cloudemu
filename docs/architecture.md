@@ -213,7 +213,7 @@ The architecture audit found the issues below. `internal/servetest` parses this 
 | A6 | fixed | - | WS2-42 | Uploads in progress dropped |
 | A7 | fixed | - | WS2-40 | STS and GCP OAuth credentials die on restart |
 | A8 | fixed | - | WS2-20 | Savings Plans per region |
-| A9 | open | - | WS3-35 | Handler-held data missing from resource lists |
+| A9 | fixed | - | WS3-35 | Handler-held data missing from resource lists |
 | A10 | fixed | - | WS4-26 | Store hands out shared pointers |
 | A11 | fixed | - | WS1-P05 | Counters and locks survive reset |
 | A12 | open | - | WS1-P15a | Kubernetes serving CA changes on every start |
@@ -285,6 +285,7 @@ Ratchet guards read a file in `internal/archguard/testdata/` (`TestGuardSnapshot
 |---|---|---|---|
 | `TestGuardAWSQueryRoutesByService` | an AWS query request (an `Action` parameter) reaches the handler of the service its SigV4 credential scope names, whatever its `Action`, and an unsigned one the handler of the API its `Version` names; a scope or `Version` of a query API no handler serves gets the not-implemented answer | `server/aws/query_router_test.go` | CRIT-E2 |
 | `TestGuardAzureAsyncHeaders` | only `server/wire/azurearm/operation.go` names the headers of an accepted ARM call (`Azure-AsyncOperation`, `Operation-Location`) | `internal/archguard/operation_test.go` | WS2-15 |
+| `TestGuardAzureMembersRegistered` | every service of the Azure `Provider` that has `Holds` and `Purge` (`scope.Member`) is in `members()` in `providers/azure/azure.go`, the one table behind the resource group delete, the group's resource list and Resource Graph, and says how its resources are listed | `providers/azure/container_test.go` | WS3-35 |
 | `TestGuardAzureOperationPolls` | only `server/azure/operations` and the codec name the path segments of an operation poll URL; the role catalog `server/azure/iam/builtins*.go` is left out | `internal/archguard/operation_test.go` | WS2-15 |
 | `TestGuardBucketSubresourcesNeverHitBucketCRUD` | no S3 bucket-level operation other than CreateBucket, DeleteBucket, ListObjects and ListObjectsV2 deletes an empty bucket, creates a missing one or answers a `ListBucketResult`. It reflects over every `*s3.Client` method named `DeleteBucket*`, `PutBucket*` or `GetBucket*`, or whose input names a bucket and no key, and sends each with a zero input and the bucket name, so a new SDK operation is covered without editing the test | `server/aws/s3/subresource_sdk_test.go` | WS4-27 |
 | `TestGuardCLIEnvHasNoRealCloudSettings` | `servetest.CLIEnv` builds a real CLI's environment from scratch: no `AWS_*`, `AZURE_*`, `ARM_*`, `GOOGLE_*`, `OCI_*` or `CLOUDSDK_*` value from the parent, and always a private `CLOUDSDK_CONFIG` | `internal/servetest/servetest_test.go` | W0-03 |
@@ -416,7 +417,7 @@ Guards that later commits add. This list is not parsed. Each guard moves to the 
 - W0-Z1: `TestGuardOneFakeCredential`. W0-Z2: `TestGuardIssueTableClosed`, `TestGuardRowsRunInEveryMode`.
 - WS1: `TestGuardEncodeIsDeterministic`, `TestGuardNoWholeSnapshotBuffering`, `TestGuardBrokenStateNeverLoadsOrChanges`, `TestGuardReferenceNeverOverwritten`, `TestGuardVersionedHoldsOnlyTrackedState`, `TestGuardVersionedGenerationTracksEveryChange`.
 - WS2: `TestGuardDataPlaneHostResolution`, `TestGuardDatabricksRoutesUseWorkspace`.
-- WS3: `TestGuardErrorStatusThroughCodec`, `TestGuardServerErrorsAsLocal`, `TestGuardStagesPerCloud`, `TestGuardGatesHoldNoServiceKnowledge`, `TestGuardAzureMembersRegistered`, `TestGuardContainersPerCloud`.
+- WS3: `TestGuardErrorStatusThroughCodec`, `TestGuardServerErrorsAsLocal`, `TestGuardStagesPerCloud`, `TestGuardGatesHoldNoServiceKnowledge`, `TestGuardContainersPerCloud`.
 - The PR 1 guards that go are in [Guard replacements](#guard-replacements). `TestGuardRoutesDeclared` extends the `TestGuardNoCatchAll<Cloud>` probes, `TestGuardOneLatencyStep` (WS4-08) takes over the latency rule that is left in `TestGuardInterceptorsOncePerDriver`, and `TestGuardServerWiringPassesAPI` takes `TestGuardServerImportsNoProvider` to zero lines.
 - WS4: `TestGuardNoPortableWrappers`, `TestGuardOneLatencyStep`, `TestGuardNoBackgroundContextInProviders`, `TestGuardNoJSONInTags`, `TestGuardTopologyHasNoCloudRules`, `TestGuardMetricsThroughStore`.
 
@@ -538,6 +539,10 @@ Behaviour this PR changes on purpose, for the release notes. The commit that mak
 - Wire: threshold and absence conditions of an alert policy are evaluated, and its notification channels get one message when a time series starts to violate the policy and one with the same `incident_id` when it stops. No condition was evaluated before. `policy_name` and `condition_name` are the display names, and a closed incident has `ended_at`. Snoozes, `combiner`, `trigger`, `evaluationMissingData` and `alertStrategy.autoClose` are applied. Log, query, ratio and forecast conditions are still not evaluated (WS4-30).
 - Cloud Monitoring: once it holds 100,000 series, new series of the metrics the emulator sends itself are dropped, with one log line (WS4-30).
 - Snapshots: the `metrics` of the Cloud Monitoring section hold one entry per series with its points, and an alarm lists its open `Incidents` (WS4-30).
+- Azure: a resource group is `Deleting` until everything in it is gone. A create, update or action on a resource in it, or on the group, gets 409 `ResourceGroupBeingDeleted` meanwhile; it used to succeed and leave a resource without a group (WS3-35, D3).
+- Azure: the resource list of a group and Resource Graph also show Service Bus, Event Hubs and Event Grid namespaces, topics and domains, Synapse, Kusto, Data Factory, Search, container groups, Cassandra and PostgreSQL clusters, Application Insights and Azure Monitor resources, Front Door, application gateways, firewalls, bastion hosts, private DNS zones, VPN gateways, private endpoints and private link services (WS3-35, A9).
+- Go library: deleting an Azure resource group deletes what is in it, without a server. `DeleteResourceGroup(ctx, subscription, name)` runs the services that `SetMembers` named. A server built from a partial `Drivers` needs `Drivers.ResourceGroups` of the same provider for the cascade (WS3-35).
+- Go library: the `PurgeResourceGroup(ctx, subscription, resourceGroup)` methods of the Azure services, and `PurgeComputeResourceGroup`, are now `Purge(ctx, scope.Scope)`, and the driver interfaces no longer have them. `resourcegroups.ResourceGroupPurger` and `Handler.SetPurgers` are gone (WS3-35).
 
 ## Testing like a real user
 

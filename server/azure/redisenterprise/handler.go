@@ -15,7 +15,6 @@
 package redisenterprise
 
 import (
-	"context"
 	"net/http"
 	"strings"
 
@@ -89,12 +88,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	h.serveCluster(w, r, &rp)
-}
-
-// PurgeResourceGroup deletes every redisEnterprise cluster and database under
-// sub/rg so a resource-group delete cascades into them.
-func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	return h.store.PurgeResourceGroup(ctx, subscription, resourceGroup)
 }
 
 // serveCluster routes the top-level cluster surface.

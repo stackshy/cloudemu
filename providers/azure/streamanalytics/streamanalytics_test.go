@@ -11,6 +11,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/azure/streamanalytics"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 	"github.com/stackshy/cloudemu/v2/services/streamanalytics/driver"
 )
 
@@ -311,7 +312,7 @@ func TestPurgeResourceGroupSparesSiblings(t *testing.T) {
 		t.Fatalf("create child: %v", err)
 	}
 
-	requireNoErr(t, m.PurgeResourceGroup(ctx, "sub", "rg1"))
+	requireNoErr(t, m.Purge(ctx, scope.Scope{Subscription: "sub", ResourceGroup: "rg1"}))
 
 	if m.JobExists(ctx, "sub", "rg1", "j1") {
 		t.Errorf("rg1 job survived purge")

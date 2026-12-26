@@ -3,7 +3,7 @@
 
 Azure's `insights` service · portable interface `driver.Insights` · [Azure index](./README.md)
 
-## Operations (13)
+## Operations (12)
 
 | Operation | Description |
 | --- | --- |
@@ -18,7 +18,6 @@ Azure's `insights` service · portable interface `driver.Insights` · [Azure ind
 | `ListDiagnosticSettings` |  |
 | `ListDiagnosticSettingsCategories` | ListDiagnosticSettingsCategories lists the categories the type of |
 | `ListResources` | ListResources lists one type in a subscription, narrowed to one resource |
-| `PurgeResourceGroup` | PurgeResourceGroup deletes every resource and diagnostic setting of a |
 | `UpdateResource` | UpdateResource merges update over the stored resource and stores the |
 
 ## Optional capabilities
@@ -47,7 +46,6 @@ Resources is the ARM resource surface.
 | `DeleteResource` | DeleteResource reports whether the resource existed. An action group that |
 | `GetResource` |  |
 | `ListResources` | ListResources lists one type in a subscription, narrowed to one resource |
-| `PurgeResourceGroup` | PurgeResourceGroup deletes every resource and diagnostic setting of a |
 | `UpdateResource` | UpdateResource merges update over the stored resource and stores the |
 
 ### TestNotifications

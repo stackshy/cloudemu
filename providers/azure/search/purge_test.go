@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/services/azuresearch/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 func seedSearchService(t *testing.T, m *Mock, rg, name string) {
@@ -61,7 +62,7 @@ func TestPurgeResourceGroupBoundsByGroup(t *testing.T) {
 	seedSearchService(t, m, "Cas1", "a")
 	seedSearchService(t, m, "cas10", "ab")
 
-	if err := m.PurgeResourceGroup(ctx, "sub-1", "cas1"); err != nil {
+	if err := m.Purge(ctx, scope.Scope{Subscription: "sub-1", ResourceGroup: "cas1"}); err != nil {
 		t.Fatal(err)
 	}
 

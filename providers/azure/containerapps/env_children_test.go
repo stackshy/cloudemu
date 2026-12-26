@@ -9,6 +9,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/azure/containerapps"
 	"github.com/stackshy/cloudemu/v2/services/containerapps/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 func mustNamedEnv(t *testing.T, m *containerapps.Mock, name string) {
@@ -119,7 +120,7 @@ func TestEnvDeleteCascadeIsBounded(t *testing.T) {
 		t.Errorf("env10 has %d children after env1 delete, want 2", n)
 	}
 
-	if err := m.PurgeResourceGroup(ctx, sub, rg); err != nil {
+	if err := m.Purge(ctx, scope.Scope{Subscription: sub, ResourceGroup: rg}); err != nil {
 		t.Fatal(err)
 	}
 

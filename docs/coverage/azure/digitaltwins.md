@@ -3,7 +3,7 @@
 
 provider-native `digitaltwins` wire service (Azure-only) · no portable driver · [Azure index](./README.md)
 
-## Operations (8)
+## Operations (9)
 
 | Operation | Description |
 | --- | --- |
@@ -12,9 +12,10 @@ provider-native `digitaltwins` wire service (Azure-only) · no portable driver �
 | `Delete` |  |
 | `DiscoverInstances` |  |
 | `Get` |  |
+| `Holds` |  |
 | `ListByResourceGroup` |  |
 | `ListBySubscription` |  |
-| `PurgeResourceGroup` |  |
+| `Purge` |  |
 
 ## Not in scope
 

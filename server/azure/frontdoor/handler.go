@@ -35,12 +35,10 @@
 package frontdoor
 
 import (
-	"context"
 	"net/http"
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server"
-	"github.com/stackshy/cloudemu/v2/server/azure/resourcegroups"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	fddriver "github.com/stackshy/cloudemu/v2/services/frontdoor/driver"
 )
@@ -132,31 +130,6 @@ func (h *Handler) serveProfile(w http.ResponseWriter, r *http.Request, rp *azure
 	default:
 		writeMethodNotAllowed(w)
 	}
-}
-
-// PurgePhase orders this purger in the resource-group cascade: Front Door is a
-// network consumer, so it goes before the virtual network purge.
-func (*Handler) PurgePhase() int { return resourcegroups.PhaseNetworkConsumers }
-
-// PurgeResourceGroup deletes every Front Door profile (cascading its endpoints and
-// origin groups) stored under the given resource group, backing the resource-group
-// cascade delete. Best-effort: a single failure is returned but does not stop the
-// remaining teardown. The subscription is unused (the emulator is single-estate).
-func (h *Handler) PurgeResourceGroup(ctx context.Context, _, resourceGroup string) error {
-	profiles, err := h.fd.ListProfiles(ctx, resourceGroup)
-	if err != nil {
-		return err
-	}
-
-	var firstErr error
-
-	for i := range profiles {
-		if derr := h.fd.DeleteProfile(ctx, profiles[i].ResourceGroup, profiles[i].Name); derr != nil && firstErr == nil {
-			firstErr = derr
-		}
-	}
-
-	return firstErr
 }
 
 func writeMethodNotAllowed(w http.ResponseWriter) {

@@ -3,7 +3,7 @@
 
 provider-native `managedidentity` wire service (Azure-only) · no portable driver · [Azure index](./README.md)
 
-## Operations (12)
+## Operations (13)
 
 | Operation | Description |
 | --- | --- |
@@ -15,10 +15,11 @@ provider-native `managedidentity` wire service (Azure-only) · no portable drive
 | `DiscoverIdentities` |  |
 | `Get` |  |
 | `GetFIC` |  |
+| `Holds` |  |
 | `ListByResourceGroup` |  |
 | `ListBySubscription` |  |
 | `ListFICs` |  |
-| `PurgeResourceGroup` |  |
+| `Purge` |  |
 
 ## Not in scope
 

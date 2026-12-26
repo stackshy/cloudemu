@@ -1,7 +1,6 @@
 package vnet
 
 import (
-	"context"
 	"net/http"
 	"strings"
 
@@ -612,24 +611,4 @@ func refsOf(ids []string) []armIDRef {
 	}
 
 	return out
-}
-
-// purgePrivateLink deletes every private endpoint and private link service in
-// the resource group, part of the PurgeResourceGroup cascade. Private endpoints
-// are removed first as they reference the services.
-func (h *Handler) purgePrivateLink(ctx context.Context, resourceGroup string) {
-	svc, ok := h.privateLinkCap()
-	if !ok {
-		return
-	}
-
-	pes := svc.ListAzurePrivateEndpoints(ctx, resourceGroup)
-	for i := range pes {
-		svc.DeleteAzurePrivateEndpoint(ctx, pes[i].ResourceGroup, pes[i].Name)
-	}
-
-	svcs := svc.ListAzurePrivateLinkServices(ctx, resourceGroup)
-	for i := range svcs {
-		svc.DeleteAzurePrivateLinkService(ctx, svcs[i].ResourceGroup, svcs[i].Name)
-	}
 }

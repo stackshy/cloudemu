@@ -1,0 +1,156 @@
+// Package containers deletes containers (Azure resource groups, GCP projects,
+// OCI compartments) together with what the services keep in them.
+package containers
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/scope"
+)
+
+// Policy is what a cloud does with the resources of a container it deletes.
+type Policy int
+
+const (
+	// Cascade deletes them, as Azure does with a resource group.
+	Cascade Policy = iota
+	// BlockIfNonEmpty refuses the delete, as OCI does with a compartment.
+	BlockIfNonEmpty
+	// SoftDelete keeps them until the container is purged, as GCP does with a
+	// project.
+	SoftDelete
+)
+
+// Registry holds the services that keep resources in one kind of container.
+type Registry struct {
+	policy Policy
+
+	mu         sync.RWMutex
+	members    []scope.Member
+	validators []scope.Validator
+	owner      scope.Containers
+}
+
+// NewRegistry returns a registry without members.
+func NewRegistry(p Policy) *Registry { return &Registry{policy: p} }
+
+// Register adds m in every role it implements: the owner of the containers
+// (scope.Containers), a scope.Member or a scope.Validator.
+func (r *Registry) Register(m any) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if o, ok := m.(scope.Containers); ok {
+		r.owner = o
+	}
+
+	if v, ok := m.(scope.Validator); ok {
+		r.validators = append(r.validators, v)
+	}
+
+	if mb, ok := m.(scope.Member); ok {
+		r.members = append(r.members, mb)
+		// Stable, so members of one phase run in the order they joined.
+		slices.SortStableFunc(r.members, func(a, b scope.Member) int { return cmp.Compare(phase(a), phase(b)) })
+	}
+}
+
+func phase(m scope.Member) int {
+	if p, ok := m.(scope.PurgePhaser); ok {
+		return p.PurgePhase()
+	}
+
+	return scope.PurgePhaseDefault
+}
+
+func (r *Registry) list() []scope.Member {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	return slices.Clone(r.members)
+}
+
+// Delete deletes the container s by the policy. mark stores a state of the
+// container; it takes and releases the owner's lock itself, because the members
+// are called between two marks and may read the container. When a member fails
+// the container is marked active again and the error is returned.
+func (r *Registry) Delete(ctx context.Context, s scope.Scope, mark func(scope.State) error) error {
+	if r.policy == SoftDelete {
+		return mark(scope.StateDeleteRequested)
+	}
+
+	if err := mark(scope.StateDeleting); err != nil {
+		return err
+	}
+
+	run := r.purge
+	if r.policy == BlockIfNonEmpty {
+		run = r.empty
+	}
+
+	if err := run(ctx, s); err != nil {
+		return errors.Join(err, mark(scope.StateActive))
+	}
+
+	return mark(scope.StateDeleted)
+}
+
+// purge runs every member, also after one fails: what can be deleted is.
+func (r *Registry) purge(ctx context.Context, s scope.Scope) error {
+	var errs []error
+
+	for _, m := range r.list() {
+		if err := m.Purge(ctx, s); err != nil {
+			errs = append(errs, err)
+		}
+	}
+
+	return errors.Join(errs...)
+}
+
+func (r *Registry) empty(ctx context.Context, s scope.Scope) error {
+	for _, m := range r.list() {
+		id, err := m.Holds(ctx, s)
+		if err != nil {
+			return fmt.Errorf("read the resources of the container: %w", err)
+		}
+
+		if id != "" {
+			return cerrors.Newf(cerrors.FailedPrecondition, "the container still holds %s", id)
+		}
+	}
+
+	return nil
+}
+
+// Validate returns an error that names every resource in a container that does
+// not exist.
+func (r *Registry) Validate(ctx context.Context) error {
+	r.mu.RLock()
+	owner, validators := r.owner, slices.Clone(r.validators)
+	r.mu.RUnlock()
+
+	if owner == nil {
+		return nil
+	}
+
+	var orphans []string
+	for _, v := range validators {
+		orphans = append(orphans, v.Orphans(ctx, owner)...)
+	}
+
+	if len(orphans) == 0 {
+		return nil
+	}
+
+	slices.Sort(orphans)
+
+	return cerrors.Newf(cerrors.FailedPrecondition, "resources without a container: %s", strings.Join(orphans, ", "))
+}

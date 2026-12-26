@@ -23,12 +23,6 @@ import (
 // Compile-time check that Mock implements driver.ContainerInstances.
 var _ driver.ContainerInstances = (*Mock)(nil)
 
-// Compile-time check for the resource-group purge the ARM wire handler reaches
-// by type assertion.
-var _ interface {
-	PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error
-} = (*Mock)(nil)
-
 const (
 	// ACI restart policies. Never runs the containers to completion once;
 	// OnFailure re-runs them while a container exits non-zero; Always (the ACI
@@ -277,13 +271,13 @@ func (m *Mock) removeGroup(ctx context.Context, key string) bool {
 	return m.groups.Delete(key)
 }
 
-// PurgeResourceGroup deletes every container group recorded under the given
+// Purge deletes every container group recorded under the given
 // subscription and resource group, tearing down any engine workload. It backs
 // the ARM resource-group delete cascade. An unscoped group (created through
 // the portable API) is never selected.
-func (m *Mock) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
+func (m *Mock) Purge(ctx context.Context, in scope.Scope) error {
 	for key, data := range m.groups.All() {
-		if data.group.Scope.InResourceGroup(subscription, resourceGroup) {
+		if data.group.Scope.InResourceGroup(in.Subscription, in.ResourceGroup) {
 			m.removeGroup(ctx, key)
 		}
 	}

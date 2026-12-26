@@ -3,7 +3,7 @@
 
 Azure's `eventhub` service · portable interface `driver.EventHub` · [Azure index](./README.md)
 
-## Operations (23)
+## Operations (22)
 
 | Operation | Description |
 | --- | --- |
@@ -26,7 +26,6 @@ Azure's `eventhub` service · portable interface `driver.EventHub` · [Azure ind
 | `ListEventHubs` | ListEventHubs returns the event hubs of a namespace, ordered by name. |
 | `ListKeys` | ListKeys returns the keys and connection strings of a rule. |
 | `ListNamespaces` | ListNamespaces returns a resource group's namespaces, or a subscription's when resourceGroup is empty. |
-| `PurgeResourceGroup` | PurgeResourceGroup deletes every namespace of a resource group. |
 | `PutNetworkRuleSet` | PutNetworkRuleSet replaces the network rule set of a namespace. |
 | `RegenerateKeys` | RegenerateKeys replaces one key of a rule, with key or with a random one when key is empty. |
 | `UpdateNamespace` | UpdateNamespace changes only the fields the input sets. |
@@ -82,7 +81,6 @@ Namespaces manages the namespaces and their network rule sets.
 | `GetNamespace` | GetNamespace returns one namespace. |
 | `GetNetworkRuleSet` | GetNetworkRuleSet returns the network rule set of a namespace. |
 | `ListNamespaces` | ListNamespaces returns a resource group's namespaces, or a subscription's when resourceGroup is empty. |
-| `PurgeResourceGroup` | PurgeResourceGroup deletes every namespace of a resource group. |
 | `PutNetworkRuleSet` | PutNetworkRuleSet replaces the network rule set of a namespace. |
 | `UpdateNamespace` | UpdateNamespace changes only the fields the input sets. |
 

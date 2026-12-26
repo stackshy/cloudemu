@@ -7,6 +7,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 	"github.com/stackshy/cloudemu/v2/services/storage/storageengine"
 )
@@ -141,13 +142,13 @@ func (m *Mock) dropAccount(name string) ([]config.StorageRef, error) {
 	return blobs, nil
 }
 
-// PurgeResourceGroup deletes every account recorded under the resource group,
+// Purge deletes every account recorded under the resource group,
 // backing the resource-group cascade delete. The group matches
 // case-insensitively; an account with no recorded subscription (created by a
 // Go library caller that sent none) matches any subscription.
-func (m *Mock) PurgeResourceGroup(ctx context.Context, sub, rg string) error {
+func (m *Mock) Purge(ctx context.Context, in scope.Scope) error {
 	for _, a := range m.accounts.All() {
-		if !strings.EqualFold(a.ResourceGroup, rg) || !subscriptionsCompatible(a.Subscription, sub) {
+		if !strings.EqualFold(a.ResourceGroup, in.ResourceGroup) || !subscriptionsCompatible(a.Subscription, in.Subscription) {
 			continue
 		}
 

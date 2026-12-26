@@ -428,31 +428,6 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, rp *azurearm.Reso
 	azurearm.WriteJSON(w, http.StatusOK, out)
 }
 
-// PurgeResourceGroup deletes every account recorded under the resource group,
-// with its SQL and Mongo databases, containers and collections, backing the
-// resource-group cascade. An account recorded without a subscription is
-// matched on its group alone.
-func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	if h.attrs == nil || h.purger == nil {
-		return cerrors.Newf(cerrors.Unimplemented, "cosmos driver %T cannot purge a resource group", h.db)
-	}
-
-	for _, name := range h.attrs.AccountTables() {
-		attrs, err := h.attrs.TableAttributes(ctx, name)
-		if err != nil || attrs.ResourceGroup == "" || !strings.EqualFold(attrs.ResourceGroup, resourceGroup) {
-			continue
-		}
-
-		if attrs.Subscription != "" && !strings.EqualFold(attrs.Subscription, subscription) {
-			continue
-		}
-
-		h.purger.PurgeAccount(ctx, name)
-	}
-
-	return nil
-}
-
 func (h *Handler) deleteAccount(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	// A shallow DeleteTable(account) would leave the account visible in List (its
 	// discovery attributes linger) and its databases/containers live for a

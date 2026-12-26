@@ -85,19 +85,6 @@ func (a *API) ListDeployments(ctx context.Context, sub string, rg string) ([]dri
 		func(ctx context.Context) ([]driver.Deployment, error) { return a.Mock.ListDeployments(ctx, sub, rg) })
 }
 
-func (a *API) PurgeResourceGroup(ctx context.Context, sub string, rg string) error {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
-	if a.chain == nil {
-		return a.Mock.PurgeResourceGroup(ctx, sub, rg)
-	}
-
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "armdeployments", Native: a.native, Operation: "PurgeResourceGroup", CanFail: true},
-		func() map[string]any { return map[string]any{"sub": sub, "rg": rg} },
-		func(ctx context.Context) error { return a.Mock.PurgeResourceGroup(ctx, sub, rg) })
-}
-
 func (a *API) RecordWhatIf(ctx context.Context, arg1 string, res driver.WhatIfResult) (*driver.WhatIfResult, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

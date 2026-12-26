@@ -61,7 +61,6 @@ type Store interface {
 	ListHubsBySubscription(ctx context.Context, sub string) ([]iothub.Hub, error)
 	ListKeys(ctx context.Context, sub, rg, name string) ([]iothub.SharedAccessPolicy, error)
 	GetKeysForKeyName(ctx context.Context, sub, rg, name, keyName string) (iothub.SharedAccessPolicy, error)
-	PurgeResourceGroup(ctx context.Context, sub, rg string) error
 
 	CreateOrUpdateConsumerGroup(ctx context.Context, sub, rg, hub, name string) (iothub.ConsumerGroup, bool, error)
 	GetConsumerGroup(ctx context.Context, sub, rg, hub, name string) (iothub.ConsumerGroup, error)
@@ -138,12 +137,6 @@ func (h *Handler) serveSubResource(w http.ResponseWriter, r *http.Request, rp *a
 		azurearm.WriteError(w, http.StatusNotFound, "InvalidResourceType",
 			"unknown sub-resource "+strings.Join(tail, "/"))
 	}
-}
-
-// PurgeResourceGroup deletes every hub and consumer group under sub/rg so a
-// resource-group delete cascades into them.
-func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	return h.store.PurgeResourceGroup(ctx, subscription, resourceGroup)
 }
 
 // serveHub routes the top-level hub CRUD surface.

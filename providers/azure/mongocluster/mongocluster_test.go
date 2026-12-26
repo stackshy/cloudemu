@@ -8,6 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/providers/azure/mongocluster"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 func newMock() *mongocluster.Mock {
@@ -268,7 +269,7 @@ func TestPurgeResourceGroup(t *testing.T) {
 	m := newMock()
 	createCluster(t, m)
 
-	if err := m.PurgeResourceGroup(context.Background(), "sub", "rg"); err != nil {
+	if err := m.Purge(context.Background(), scope.Scope{Subscription: "sub", ResourceGroup: "rg"}); err != nil {
 		t.Fatalf("purge: %v", err)
 	}
 

@@ -181,12 +181,12 @@ func (m *Mock) softDelete(name string) error {
 	return nil
 }
 
-// PurgeResourceGroup soft-deletes every vault recorded under the resource group, with
+// Purge soft-deletes every vault recorded under the resource group, with
 // its access policies and data-plane contents. It backs the ARM resource-group
 // delete cascade. An unscoped vault is never selected.
-func (m *Mock) PurgeResourceGroup(_ context.Context, subscription, resourceGroup string) error {
+func (m *Mock) Purge(_ context.Context, in scope.Scope) error {
 	for name, info := range m.armVaults.All() {
-		if info.Scope.InResourceGroup(subscription, resourceGroup) {
+		if info.Scope.InResourceGroup(in.Subscription, in.ResourceGroup) {
 			if err := m.softDelete(name); err != nil {
 				return err
 			}

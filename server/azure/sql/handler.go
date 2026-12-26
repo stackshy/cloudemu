@@ -21,7 +21,6 @@
 package sql
 
 import (
-	"context"
 	"net/http"
 
 	"github.com/stackshy/cloudemu/v2/server"
@@ -73,12 +72,6 @@ type Handler struct {
 // New returns an Azure SQL handler backed by db.
 func New(db rdsdriver.RelationalDB) *Handler {
 	return &Handler{db: db}
-}
-
-// PurgeResourceGroup deletes every logical server in the resource group, with
-// its databases and child resources, backing the resource-group cascade.
-func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	return azurearm.PurgeVia(ctx, h.db, subscription, resourceGroup)
 }
 
 // Matches reports whether the handler serves r.

@@ -11,6 +11,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/features/intercept"
 	"github.com/stackshy/cloudemu/v2/providers/operations"
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // TestDeleteResourceGroupOperation: a failed delete puts the group back and
@@ -23,15 +24,17 @@ func TestDeleteResourceGroupOperation(t *testing.T) {
 	reg := operations.New(opts.Clock, operations.Limits{Total: 10})
 	m := NewAPI(New(opts), intercept.New(opts, "azure", intercept.WithOperations(reg)), "resourcegroups")
 
-	if _, err := m.DeleteResourceGroup(t.Context(), "sub-1", "RG-1", nil); !cerrors.IsNotFound(err) {
+	if _, err := m.DeleteResourceGroup(t.Context(), "sub-1", "RG-1"); !cerrors.IsNotFound(err) {
 		t.Fatalf("delete of a missing group = %v, want NotFound", err)
 	}
 
 	m.Put("sub-1", "RG-1", map[string]any{"location": "eastus"})
 
-	out, err := m.DeleteResourceGroup(t.Context(), "sub-1", "RG-1", func(context.Context) error { return errors.New("disk busy") })
-	if err != nil || out.Failure == nil {
-		t.Fatalf("delete = %+v, %v; want a failure in the result", out, err)
+	busy := errors.New("disk busy")
+	setMembers(m.Mock, func(context.Context, scope.Scope) error { return busy })
+
+	if existed, err := m.DeleteResourceGroup(t.Context(), "sub-1", "RG-1"); err != nil || !existed {
+		t.Fatalf("delete = %v, %v; want it accepted", existed, err)
 	}
 
 	if !m.Exists("sub-1", "rg-1") {
@@ -43,7 +46,9 @@ func TestDeleteResourceGroupOperation(t *testing.T) {
 		t.Fatalf("operation = %+v, %v; want ResourceGroupDeletionBlocked", op, err)
 	}
 
-	if _, err := m.DeleteResourceGroup(t.Context(), "sub-1", "RG-1", func(context.Context) error { return nil }); err != nil {
+	busy = nil
+
+	if _, err := m.DeleteResourceGroup(t.Context(), "sub-1", "RG-1"); err != nil {
 		t.Fatal(err)
 	}
 

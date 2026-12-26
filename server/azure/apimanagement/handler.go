@@ -53,7 +53,6 @@ type Store interface {
 	DeleteServiceIfMatch(ctx context.Context, sub, rg, name, ifMatch string) (bool, error)
 	ListServicesByResourceGroup(ctx context.Context, sub, rg string) ([]driver.Service, error)
 	ListServicesBySubscription(ctx context.Context, sub string) ([]driver.Service, error)
-	PurgeResourceGroup(ctx context.Context, sub, rg string) error
 	CheckNameAvailability(ctx context.Context, name string) driver.NameAvailability
 
 	GetDeletedService(ctx context.Context, sub, location, name string) (driver.DeletedService, error)
@@ -137,12 +136,6 @@ func (h *Handler) serveServiceTree(w http.ResponseWriter, r *http.Request, rp *a
 	default:
 		h.serveChild(w, r, rp, childSegments(r.URL.Path))
 	}
-}
-
-// PurgeResourceGroup soft-deletes every service under sub/rg so a
-// resource-group delete cascades into them.
-func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	return h.store.PurgeResourceGroup(ctx, subscription, resourceGroup)
 }
 
 // writeErr maps a provider error onto APIM's ARM error codes: validation

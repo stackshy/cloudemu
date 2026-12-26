@@ -1,7 +1,6 @@
 package servicebus
 
 import (
-	"context"
 	"net/http"
 	"strconv"
 
@@ -99,12 +98,6 @@ func (h *Handler) updateNamespace(w http.ResponseWriter, r *http.Request, sp sbP
 	}
 
 	azurearm.WriteJSON(w, http.StatusOK, toNamespaceResource(ns))
-}
-
-// PurgeResourceGroup deletes the namespaces of a resource group, backing the
-// resource-group cascade.
-func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	return h.sb.PurgeResourceGroup(ctx, subscription, resourceGroup)
 }
 
 func (h *Handler) listNamespaces(w http.ResponseWriter, r *http.Request, sp sbPath) {

@@ -185,19 +185,6 @@ func (a *API) ListResources(ctx context.Context, arg1 string, arg2 string, typ s
 		})
 }
 
-func (a *API) PurgeResourceGroup(ctx context.Context, arg1 string, arg2 string) error {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
-	if a.chain == nil {
-		return a.Mock.PurgeResourceGroup(ctx, arg1, arg2)
-	}
-
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "insights", Native: a.native, Operation: "PurgeResourceGroup", CanFail: true},
-		func() map[string]any { return map[string]any{"sub": arg1, "rg": arg2} },
-		func(ctx context.Context) error { return a.Mock.PurgeResourceGroup(ctx, arg1, arg2) })
-}
-
 func (a *API) UpdateResource(ctx context.Context, arg1 driver.ResourceRef, update *driver.ResourceUpdate, apiVersion string) (*driver.Resource, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

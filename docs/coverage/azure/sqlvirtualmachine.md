@@ -3,7 +3,7 @@
 
 Azure's `sqlvirtualmachine` service · portable interface `driver.SQLVirtualMachines` · [Azure index](./README.md)
 
-## Operations (7)
+## Operations (6)
 
 | Operation | Description |
 | --- | --- |
@@ -12,7 +12,6 @@ Azure's `sqlvirtualmachine` service · portable interface `driver.SQLVirtualMach
 | `Get` | Get returns the SQL virtual machine, or a NotFound error. |
 | `ListByResourceGroup` | ListByResourceGroup returns every SQL virtual machine in the resource group, sorted by name. |
 | `ListBySubscription` | ListBySubscription returns every SQL virtual machine in the subscription, sorted by name. |
-| `PurgeResourceGroup` | PurgeResourceGroup deletes every record under sub/rg. |
 | `UpdateTags` | UpdateTags replaces the record's whole tag set and leaves the properties untouched. |
 
 ## Not in scope
