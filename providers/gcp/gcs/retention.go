@@ -23,96 +23,68 @@ var _ interface {
 // bucket removes the policy. effectiveTime is stamped once, when the policy is
 // first established, and preserved across later increases.
 func (m *Mock) SetBucketRetentionPolicyGCS(_ context.Context, bucket string, periodSeconds int64) error {
-	bkt, ok := m.buckets.Get(bucket)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
-	}
-
-	bkt.mu.Lock()
-	defer bkt.mu.Unlock()
-
-	if bkt.retentionLocked && periodSeconds < bkt.retentionPeriod {
-		return &driver.GCSImmutableError{
-			Reason:  "retentionPolicyNotMet",
-			Message: "cannot shorten or remove a locked retention policy",
+	return m.editSettings(bucket, func(s *bucketSettings) error {
+		if s.retentionLocked && periodSeconds < s.retentionPeriod {
+			return &driver.GCSImmutableError{
+				Reason:  reasonRetentionNotMet,
+				Message: "cannot shorten or remove a locked retention policy",
+			}
 		}
-	}
 
-	if periodSeconds <= 0 {
-		bkt.retentionPeriod = 0
-		bkt.retentionEffectiveTime = ""
+		if periodSeconds <= 0 {
+			s.retentionPeriod = 0
+			s.retentionEffectiveTime = ""
+
+			return nil
+		}
+
+		if s.retentionEffectiveTime == "" {
+			s.retentionEffectiveTime = m.opts.Clock.Now().UTC().Format(gcsTimeFormat)
+		}
+
+		s.retentionPeriod = periodSeconds
 
 		return nil
-	}
-
-	if bkt.retentionEffectiveTime == "" {
-		bkt.retentionEffectiveTime = m.opts.Clock.Now().UTC().Format(gcsTimeFormat)
-	}
-
-	bkt.retentionPeriod = periodSeconds
-
-	return nil
+	})
 }
 
 // LockBucketRetentionPolicyGCS makes the bucket's current retention policy
 // permanent. Locking a bucket without a retention policy is rejected.
 func (m *Mock) LockBucketRetentionPolicyGCS(_ context.Context, bucket string) error {
-	bkt, ok := m.buckets.Get(bucket)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
-	}
+	return m.editSettings(bucket, func(s *bucketSettings) error {
+		if s.retentionPeriod <= 0 {
+			return cerrors.Newf(cerrors.FailedPrecondition, "bucket %q has no retention policy to lock", bucket)
+		}
 
-	bkt.mu.Lock()
-	defer bkt.mu.Unlock()
+		s.retentionLocked = true
 
-	if bkt.retentionPeriod <= 0 {
-		return cerrors.Newf(cerrors.FailedPrecondition, "bucket %q has no retention policy to lock", bucket)
-	}
-
-	bkt.retentionLocked = true
-
-	return nil
+		return nil
+	})
 }
 
 // BucketRetentionPolicyGCS returns the bucket's retention policy, or nil when no
 // policy is set.
 func (m *Mock) BucketRetentionPolicyGCS(_ context.Context, bucket string) (*driver.GCSRetentionPolicy, error) {
-	bkt, ok := m.buckets.Get(bucket)
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
+	s, err := m.settingsOf(bucket)
+	if err != nil {
+		return nil, err
 	}
 
-	bkt.mu.Lock()
-	defer bkt.mu.Unlock()
-
-	if bkt.retentionPeriod <= 0 {
+	if s.retentionPeriod <= 0 {
 		return nil, nil //nolint:nilnil // no policy is a valid, non-error state
 	}
 
 	return &driver.GCSRetentionPolicy{
-		RetentionPeriod: bkt.retentionPeriod,
-		EffectiveTime:   bkt.retentionEffectiveTime,
-		IsLocked:        bkt.retentionLocked,
+		RetentionPeriod: s.retentionPeriod,
+		EffectiveTime:   s.retentionEffectiveTime,
+		IsLocked:        s.retentionLocked,
 	}, nil
 }
 
-// objectImmutable takes bkt.mu and delegates to immutableLocked. Callers that
-// do not already hold bkt.mu use this variant. It returns a
-// *driver.GCSImmutableError when the object is protected, else nil.
-func objectImmutable(m *Mock, bkt *bucketMeta, obj *gcsObject, archiving bool) error {
-	bkt.mu.Lock()
-	defer bkt.mu.Unlock()
-
-	return m.immutableLocked(bkt, obj, archiving)
-}
-
-// immutableLocked reports whether obj is protected by an active hold or an
-// unelapsed retention period. The caller MUST hold bkt.mu. Object hold flags are
-// immutable per generation (written copy-on-write), so reading them without the
-// lock is safe; the retention period/effectiveTime are bkt.mu-guarded. archiving
-// means the generation is only becoming noncurrent, which object retention
-// permits.
-func (m *Mock) immutableLocked(bkt *bucketMeta, obj *gcsObject, archiving bool) error {
+// objectImmutable returns a *driver.GCSImmutableError when obj is protected by
+// an active hold or an unelapsed retention period. archiving means the
+// generation is only becoming noncurrent, which object retention permits.
+func (m *Mock) objectImmutable(bkt *bucketMeta, obj *gcsObject, archiving bool) error {
 	if obj.TemporaryHold {
 		return &driver.GCSImmutableError{
 			Reason:  "objectUnderActiveHold",
@@ -129,21 +101,21 @@ func (m *Mock) immutableLocked(bkt *bucketMeta, obj *gcsObject, archiving bool) 
 
 	if until, ok := parseTime(obj.RetainUntil); ok && !archiving && m.opts.Clock.Now().Before(until) {
 		return &driver.GCSImmutableError{
-			Reason:  "retentionPolicyNotMet",
+			Reason:  reasonRetentionNotMet,
 			Message: "object is under a retention configuration and cannot be deleted or overwritten until " + obj.RetainUntil,
 		}
 	}
 
-	if bkt.retentionPeriod <= 0 {
+	period := bkt.settings.Load().retentionPeriod
+	if period <= 0 {
 		return nil
 	}
 
-	ref := retentionRefTime(obj)
-	expiry := ref.Add(time.Duration(bkt.retentionPeriod) * time.Second)
+	expiry := retentionRefTime(obj).Add(time.Duration(period) * time.Second)
 
 	if m.opts.Clock.Now().UTC().Before(expiry) {
 		return &driver.GCSImmutableError{
-			Reason: "retentionPolicyNotMet",
+			Reason: reasonRetentionNotMet,
 			Message: "object is subject to the bucket's retention policy and cannot be deleted or " +
 				"overwritten until " + expiry.UTC().Format(gcsTimeFormat),
 		}
@@ -154,16 +126,13 @@ func (m *Mock) immutableLocked(bkt *bucketMeta, obj *gcsObject, archiving bool) 
 
 // retentionExpiration returns the object's retentionExpirationTime under the
 // bucket's current retention policy, or "" when the bucket has no policy or an
-// event-based hold is currently pinning the object (its clock is paused). It
-// acquires bkt.mu to read the retention period.
+// event-based hold is currently pinning the object (its clock is paused).
 func retentionExpiration(bkt *bucketMeta, obj *gcsObject) string {
-	bkt.mu.Lock()
-	defer bkt.mu.Unlock()
-
+	period := bkt.settings.Load().retentionPeriod
 	until, hasUntil := parseTime(obj.RetainUntil)
 
-	if bkt.retentionPeriod > 0 && !obj.EventBasedHold {
-		bucketUntil := retentionRefTime(obj).Add(time.Duration(bkt.retentionPeriod) * time.Second)
+	if period > 0 && !obj.EventBasedHold {
+		bucketUntil := retentionRefTime(obj).Add(time.Duration(period) * time.Second)
 		if !hasUntil || bucketUntil.After(until) {
 			return bucketUntil.UTC().Format(gcsTimeFormat)
 		}

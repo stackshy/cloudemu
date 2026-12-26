@@ -132,12 +132,12 @@ func (m *Mock) create(store *memstore.Store[nccdriver.Resource], coll string, cf
 		State:      activeState,
 		CreateTime: now,
 		UpdateTime: now,
-		Fields:     cloneRawMap(cfg.Fields),
+		Fields:     cfg.Fields,
 	}
-	store.Set(key, res)
+	store.Set(key, res.Clone())
 
 	op := m.newOp(cfg.Project, cfg.Location, "create", key)
-	out := cloneResource(&res)
+	out := res.Clone()
 
 	return &out, op, nil
 }
@@ -154,7 +154,7 @@ func (m *Mock) get(store *memstore.Store[nccdriver.Resource], coll, project, loc
 		return nil, notFoundErr(coll, project, location, id)
 	}
 
-	out := cloneResource(&r)
+	out := r.Clone()
 
 	return &out, nil
 }
@@ -173,7 +173,7 @@ func (m *Mock) list(store *memstore.Store[nccdriver.Resource], coll, project, lo
 	for i := range all {
 		key := resourceName(coll, all[i].Project, all[i].Location, all[i].ID)
 		if strings.HasPrefix(key, prefix) {
-			out = append(out, cloneResource(&all[i]))
+			out = append(out, all[i].Clone())
 		}
 	}
 
@@ -198,12 +198,13 @@ func (m *Mock) patch(store *memstore.Store[nccdriver.Resource], coll string, cfg
 		return nil, nil, notFoundErr(coll, cfg.Project, cfg.Location, cfg.ID)
 	}
 
+	r = r.Clone()
 	applyMask(&r, cfg.Fields, mask)
 	r.UpdateTime = m.opts.Clock.Now().UTC()
 	store.Set(key, r)
 
 	op := m.newOp(cfg.Project, cfg.Location, "update", key)
-	out := cloneResource(&r)
+	out := r.Clone()
 
 	return &out, op, nil
 }

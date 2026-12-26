@@ -38,7 +38,7 @@ func applyScalarMask(job *driver.Job, cfg driver.JobConfig, mask []string) {
 	}
 
 	if maskHas(mask, "retryConfig") {
-		job.RetryConfig = cloneRetryConfig(cfg.RetryConfig)
+		job.RetryConfig = cfg.RetryConfig.Clone()
 	}
 }
 
@@ -47,15 +47,15 @@ func applyScalarMask(job *driver.Job, cfg driver.JobConfig, mask []string) {
 //nolint:gocritic // hugeParam: cfg mirrors the driver interface's value semantics.
 func applyTargetMask(job *driver.Job, cfg driver.JobConfig, mask []string) {
 	if maskHas(mask, "httpTarget") {
-		job.HTTPTarget = cloneHTTPTarget(cfg.HTTPTarget)
+		job.HTTPTarget = cfg.HTTPTarget.Clone()
 	}
 
 	if maskHas(mask, "pubsubTarget") {
-		job.PubsubTarget = clonePubsubTarget(cfg.PubsubTarget)
+		job.PubsubTarget = cfg.PubsubTarget.Clone()
 	}
 
 	if maskHas(mask, "appEngineHttpTarget") {
-		job.AppEngineHTTPTarget = cloneAppEngineTarget(cfg.AppEngineHTTPTarget)
+		job.AppEngineHTTPTarget = cfg.AppEngineHTTPTarget.Clone()
 	}
 }
 

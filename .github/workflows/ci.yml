@@ -1214,9 +1214,8 @@ jobs:
           set -o pipefail
           go test -count=1 -json -timeout 40m ./cmd/cloudemu | tee "$RUNNER_TEMP/nightly-image.json" > /dev/null
           go -C "$GITHUB_WORKSPACE" run ./internal/servetest/runcheck -rows "nightly-image/$CLOUDEMU_LEG" "$RUNNER_TEMP/nightly-image.json"
-      # TestServeLoad has rows in the aws, azure and other legs only.
+      # Every leg has a row of TestServeLoad here.
       - name: load rows on a race-built serve
-        if: matrix.leg == 'aws' || matrix.leg == 'azure' || matrix.leg == 'other'
         env:
           CLOUDEMU_SERVE_RACE: "1"
         run: |
@@ -1352,6 +1351,8 @@ jobs:
           go test -race -count=1 -run 'TestCreateDeleteDataCatalogRaceLeavesNoTags|TestCatalogSeamReentrantConcurrent' ./providers/aws/athena
           echo "PR: concurrent writers on the migrated Azure stores (A10)"
           go test -race -count=1 -run TestConcurrent ./providers/azure/acr ./providers/azure/apimanagement ./providers/azure/blobstorage ./providers/azure/containerapps ./providers/azure/containerinstances ./providers/azure/cosmospostgresql ./providers/azure/eventgrid ./providers/azure/functions ./providers/azure/iam ./providers/azure/keyvault ./providers/azure/loganalytics ./providers/azure/monitor ./providers/azure/mysqlflex ./providers/azure/notificationhubs ./providers/azure/predefinedtags ./providers/azure/servicebus ./providers/azure/virtualmachines
+          echo "PR: concurrent writers on the migrated GCP stores (A10)"
+          go test -race -count=1 -run TestConcurrent ./providers/gcp/artifactregistry ./providers/gcp/bigquery ./providers/gcp/cloudfunctions ./providers/gcp/cloudrun ./providers/gcp/compute ./providers/gcp/eventarc ./providers/gcp/fcm ./providers/gcp/gcs ./providers/gcp/iam ./providers/gcp/memorystore ./providers/gcp/monitoring ./providers/gcp/pubsub ./providers/gcp/secretmanager ./providers/gcp/vertexai ./providers/gcp/vpc
           go test -race -count=1 ./internal/lifecycle ./providers/aws/eventbridge ./providers/aws/lambda ./providers/aws/cloudwatchlogs ./providers/azure/eventgrid
           go test -race -count=1 -run 'TestFailedSaveIsLoud|TestRebuildStopsBackgroundWork|TestEnginesKeptOnResetAndRestore' ./server/serverkit
       # PRs only restore; development pushes and the nightly run save a fresh

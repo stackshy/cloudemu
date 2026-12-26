@@ -345,8 +345,8 @@ func (m *Mock) putAlarm(cfg driver.AlarmConfig) (*incidentFire, error) {
 	}
 
 	m.alarmMu.Lock()
-	m.alarms.Set(cfg.Name, alarm)
 	fire := m.evaluateLocked(alarm, now)
+	m.alarms.Set(cfg.Name, alarm)
 	m.alarmMu.Unlock()
 
 	return fire, nil
@@ -407,18 +407,22 @@ func (m *Mock) SetAlarmState(_ context.Context, name, state, reason string) erro
 
 	m.alarmMu.Lock()
 
-	a, ok := m.alarms.Get(name)
-	if !ok {
-		m.alarmMu.Unlock()
+	var fire *incidentFire
 
+	found, _ := m.alarms.Mutate(name, func(p **alarmData) error {
+		// The forced state holds for one evaluation interval.
+		(*p).LastEvaluatedAt = now
+		fire = m.transitionLocked(*p, state, reason, now)
+		(*p).StateReason = reason
+
+		return nil
+	})
+
+	m.alarmMu.Unlock()
+
+	if !found {
 		return cerrors.Newf(cerrors.NotFound, "alert policy %q not found", name)
 	}
-
-	// The forced state holds for one evaluation interval.
-	a.LastEvaluatedAt = now
-	fire := m.transitionLocked(a, state, reason, now)
-	a.StateReason = reason
-	m.alarmMu.Unlock()
 
 	m.deliver([]*incidentFire{fire})
 
@@ -435,12 +439,14 @@ func (m *Mock) SetAlarmActions(_ context.Context, name string, actions []string)
 	m.alarmMu.Lock()
 	defer m.alarmMu.Unlock()
 
-	a, ok := m.alarms.Get(name)
-	if !ok {
+	found, _ := m.alarms.Mutate(name, func(p **alarmData) error {
+		(*p).AlarmActions = append([]string{}, actions...)
+
+		return nil
+	})
+	if !found {
 		return cerrors.Newf(cerrors.NotFound, "alert policy %q not found", name)
 	}
-
-	a.AlarmActions = append([]string{}, actions...)
 
 	return nil
 }

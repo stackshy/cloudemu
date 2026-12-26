@@ -60,6 +60,7 @@ func (m *Mock) DeleteCertificateAuthority(_ context.Context, project, location, 
 		return nil, cerrors.Newf(cerrors.FailedPrecondition, "certificate authority %q is already DELETED", key)
 	}
 
+	r = r.Clone()
 	setState(&r, stateDeleted)
 	r.UpdateTime = m.opts.Clock.Now().UTC()
 	m.authorities.Set(key, r)
@@ -152,6 +153,8 @@ func (m *Mock) transitionCA(
 			"certificate authority %q is in state %s; cannot %s", key, cur, opType)
 	}
 
+	r = r.Clone()
+
 	if mutate != nil {
 		mutate(&r)
 	}
@@ -161,7 +164,7 @@ func (m *Mock) transitionCA(
 	m.authorities.Set(key, r)
 
 	op := m.newOp(project, location, opType, key)
-	out := cloneResource(&r)
+	out := r.Clone()
 
 	return &out, op, nil
 }

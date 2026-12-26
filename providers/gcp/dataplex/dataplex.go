@@ -97,10 +97,9 @@ func (m *Mock) storeResource(store *memstore.Store[dpdriver.Resource], key strin
 	now := m.opts.Clock.Now().UTC()
 	res.CreateTime = now
 	res.UpdateTime = now
-	res.Fields = cloneRawMap(res.Fields)
-	store.Set(key, *res)
+	store.Set(key, res.Clone())
 
-	return cloneResource(res)
+	return res.Clone()
 }
 
 // CreateLake provisions a new lake.
@@ -303,12 +302,13 @@ func (m *Mock) patch(
 		return nil, nil, notFound(coll, key)
 	}
 
+	r = r.Clone()
 	applyMask(&r, cfg.Fields, mask)
 	r.UpdateTime = m.opts.Clock.Now().UTC()
 	store.Set(key, r)
 
 	op := m.newOp(cfg.Project, cfg.Location, "update", key)
-	out := cloneResource(&r)
+	out := r.Clone()
 
 	return &out, op, nil
 }
@@ -337,7 +337,7 @@ func getFrom(store *memstore.Store[dpdriver.Resource], coll, key string) (*dpdri
 		return nil, notFound(coll, key)
 	}
 
-	out := cloneResource(&r)
+	out := r.Clone()
 
 	return &out, nil
 }
@@ -350,7 +350,7 @@ func listPrefixed(store *memstore.Store[dpdriver.Resource], prefix string) []dpd
 
 	for i := range all {
 		if strings.HasPrefix(fullName(&all[i]), prefix) {
-			out = append(out, cloneResource(&all[i]))
+			out = append(out, all[i].Clone())
 		}
 	}
 

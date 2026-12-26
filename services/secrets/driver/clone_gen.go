@@ -8,6 +8,44 @@ import (
 )
 
 // Clone returns a deep copy of x.
+func (x *GCPIAMPolicy) Clone() *GCPIAMPolicy {
+	if x == nil {
+		return nil
+	}
+
+	c := *x
+	c.Bindings = slices.Clone(c.Bindings)
+	for i1 := range c.Bindings {
+		c.Bindings[i1].Members = slices.Clone(c.Bindings[i1].Members)
+	}
+
+	return &c
+}
+
+// Clone returns a deep copy of x.
+func (x *GCPReplication) Clone() *GCPReplication {
+	if x == nil {
+		return nil
+	}
+
+	c := *x
+	c.UserManaged = slices.Clone(c.UserManaged)
+
+	return &c
+}
+
+// Clone returns a deep copy of x.
+func (x *GCPRotation) Clone() *GCPRotation {
+	if x == nil {
+		return nil
+	}
+
+	c := *x
+
+	return &c
+}
+
+// Clone returns a deep copy of x.
 func (x *KVCertificateIssuer) Clone() *KVCertificateIssuer {
 	if x == nil {
 		return nil
@@ -23,14 +61,11 @@ func (x *KVCertificateIssuer) Clone() *KVCertificateIssuer {
 func (x SecretInfo) Clone() SecretInfo {
 	x.Tags = maps.Clone(x.Tags)
 	if x.Replication != nil {
-		p1 := *x.Replication
-		p1.UserManaged = slices.Clone(p1.UserManaged)
-		x.Replication = &p1
+		x.Replication = x.Replication.Clone()
 	}
 	x.Annotations = maps.Clone(x.Annotations)
 	if x.Rotation != nil {
-		p2 := *x.Rotation
-		x.Rotation = &p2
+		x.Rotation = x.Rotation.Clone()
 	}
 	x.Topics = slices.Clone(x.Topics)
 	x.VersionAliases = maps.Clone(x.VersionAliases)

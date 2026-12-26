@@ -67,13 +67,13 @@ type cacheItem struct {
 
 type cacheData struct {
 	info  driver.CacheInfo
-	items *memstore.Store[cacheItem]
+	items *memstore.Store[cacheItem] //clonegen:share
 }
 
 // Mock is an in-memory mock implementation of GCP Memorystore.
 type Mock struct {
-	// mu guards the info held by each cache, which updates and instance verbs
-	// rewrite in place.
+	// mu makes each create, update and instance verb one step with the checks
+	// it reads.
 	mu sync.RWMutex
 
 	// engineOps holds an instance while its real Redis is removed,
@@ -310,12 +310,10 @@ func (m *Mock) GetCache(_ context.Context, name string) (*driver.CacheInfo, erro
 // view returns a copy of a cache's info with the settle window applied. The
 // caller holds mu.
 func (m *Mock) view(cd *cacheData) *driver.CacheInfo {
-	result := cd.info
-	result.Status = m.settleStatus(cd.info.Name, result.Status)
-	result.MaintenancePolicy = clonePolicy(cd.info.MaintenancePolicy)
-	result.Redis = cloneSpec(cd.info.Redis)
+	result := cd.Clone()
+	result.info.Status = m.settleStatus(cd.info.Name, result.info.Status)
 
-	return &result
+	return &result.info
 }
 
 // ListCaches lists all Memorystore instances.
@@ -365,6 +363,8 @@ func (m *Mock) UpdateCache(_ context.Context, cfg driver.CacheConfig) (*driver.C
 		allocateSecondaryRange(spec, cfg.Name)
 	}
 
+	cd = cd.Clone()
+
 	if cfg.MaintenancePolicy != nil {
 		policy, err := m.maintenancePolicy(cfg.MaintenancePolicy, cd.info.MaintenancePolicy)
 		if err != nil {
@@ -385,6 +385,7 @@ func (m *Mock) UpdateCache(_ context.Context, cfg driver.CacheConfig) (*driver.C
 	}
 
 	setAuth(&cd.info, cfg.AuthEnabled)
+	m.caches.Set(cfg.Name, cd)
 
 	// Under AsyncSettle an updated instance briefly reports UPDATING before
 	// settling back to READY, matching real Memorystore (instances.patch →

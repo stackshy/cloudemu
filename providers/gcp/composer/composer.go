@@ -97,14 +97,14 @@ func (m *Mock) CreateEnvironment(
 		CreateTime:    now,
 		UpdateTime:    now,
 		Labels:        copyLabels(cfg.Labels),
-		Config:        cloneConfig(&cfg.Config),
+		Config:        cfg.Config.Clone(),
 		StorageBucket: generatedBucket(cfg.Location, cfg.EnvironmentID, cfg.Project),
 	}
 	deriveComputed(&env)
 	m.environments.Set(key, env)
 
 	op := m.newOp(cfg.Project, cfg.Location, "create", key)
-	out := cloneEnvironment(&env)
+	out := env.Clone()
 
 	return &out, op, nil
 }
@@ -119,7 +119,7 @@ func (m *Mock) GetEnvironment(_ context.Context, project, location, id string) (
 		return nil, notFoundErr(project, location, id)
 	}
 
-	out := cloneEnvironment(&e)
+	out := e.Clone()
 
 	return &out, nil
 }
@@ -137,7 +137,7 @@ func (m *Mock) ListEnvironments(_ context.Context, project, location string) ([]
 	for i := range all {
 		key := environmentName(all[i].Project, all[i].Location, all[i].EnvironmentID)
 		if strings.HasPrefix(key, prefix) {
-			out = append(out, cloneEnvironment(&all[i]))
+			out = append(out, all[i].Clone())
 		}
 	}
 
@@ -161,6 +161,7 @@ func (m *Mock) UpdateEnvironment(
 		return nil, nil, notFoundErr(project, location, id)
 	}
 
+	e = e.Clone()
 	applyUpdate(&e, desired, labels, mask)
 	e.UpdateTime = m.opts.Clock.Now().UTC()
 	e.State = cdriver.StateRunning
@@ -168,7 +169,7 @@ func (m *Mock) UpdateEnvironment(
 	m.environments.Set(key, e)
 
 	op := m.newOp(project, location, "update", key)
-	out := cloneEnvironment(&e)
+	out := e.Clone()
 
 	return &out, op, nil
 }

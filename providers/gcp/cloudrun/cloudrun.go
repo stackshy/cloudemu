@@ -141,7 +141,7 @@ func (m *Mock) CreateJob(_ context.Context, cfg driver.JobConfig) (*driver.Job, 
 		m.jobs.Set(name, job)
 	}
 
-	return cloneJob(job), nil
+	return job.Clone(), nil
 }
 
 // UpdateJob applies an in-place update to an existing job, bumping its
@@ -178,7 +178,7 @@ func (m *Mock) UpdateJob(_ context.Context, cfg driver.JobConfig) (*driver.Job, 
 	}
 
 	// Work on a copy so a validate-only update persists nothing.
-	job = cloneJob(job)
+	job = job.Clone()
 
 	now := m.opts.Clock.Now()
 	job.Generation++
@@ -200,7 +200,7 @@ func (m *Mock) UpdateJob(_ context.Context, cfg driver.JobConfig) (*driver.Job, 
 		m.jobs.Set(name, job)
 	}
 
-	return cloneJob(job), nil
+	return job.Clone(), nil
 }
 
 // ListExecutions returns every stored execution of the named job.
@@ -215,7 +215,7 @@ func (m *Mock) ListExecutions(_ context.Context, jobName string) ([]driver.Execu
 	}
 
 	return collectByParent(m.executions.SortedValues(), id,
-		func(e *driver.Execution) string { return e.JobName }, cloneExecution), nil
+		func(e *driver.Execution) string { return e.JobName }, (*driver.Execution).Clone), nil
 }
 
 // collectByParent returns clones of every value whose parent id matches.
@@ -241,7 +241,7 @@ func (m *Mock) GetJob(_ context.Context, name string) (*driver.Job, error) {
 		return nil, cerrors.Newf(cerrors.NotFound, "job %q not found", lastSegment(name))
 	}
 
-	return cloneJob(job), nil
+	return job.Clone(), nil
 }
 
 // ListJobs returns every stored job.
@@ -253,7 +253,7 @@ func (m *Mock) ListJobs(_ context.Context) ([]driver.Job, error) {
 	out := make([]driver.Job, 0, len(jobs))
 
 	for _, j := range jobs {
-		out = append(out, *cloneJob(j))
+		out = append(out, *j.Clone())
 	}
 
 	return out, nil
@@ -288,7 +288,7 @@ func (m *Mock) DeleteJobWithOptions(
 		return nil, err
 	}
 
-	removed := cloneJob(job)
+	removed := job.Clone()
 
 	if opts.ValidateOnly {
 		m.mu.Unlock()
@@ -324,7 +324,7 @@ func (m *Mock) GetExecution(_ context.Context, name string) (*driver.Execution, 
 		return nil, cerrors.Newf(cerrors.NotFound, "execution %q not found", lastSegment(name))
 	}
 
-	return cloneExecution(exec), nil
+	return exec.Clone(), nil
 }
 
 // lastSegment returns the trailing path segment of a resource name, so callers
@@ -402,27 +402,6 @@ func cloneMap(in map[string]string) map[string]string {
 	return out
 }
 
-func cloneJob(j *driver.Job) *driver.Job {
-	cp := *j
-	cp.Containers = cloneContainers(j.Containers)
-	cp.Labels = cloneMap(j.Labels)
-	cp.Annotations = cloneMap(j.Annotations)
-	cp.Conditions = append([]driver.Condition(nil), j.Conditions...)
-	cp.VPCAccess = cloneVPCAccess(j.VPCAccess)
-
-	if j.TerminalCondition != nil {
-		tc := *j.TerminalCondition
-		cp.TerminalCondition = &tc
-	}
-
-	if j.LatestCreatedExecution != nil {
-		ref := *j.LatestCreatedExecution
-		cp.LatestCreatedExecution = &ref
-	}
-
-	return &cp
-}
-
 // cloneVPCAccess deep-copies a VPC access config, or returns nil.
 func cloneVPCAccess(in *driver.VpcAccess) *driver.VpcAccess {
 	if in == nil {
@@ -444,18 +423,4 @@ func cloneVPCAccess(in *driver.VpcAccess) *driver.VpcAccess {
 // newEtag returns a stable, opaque etag for a resource state.
 func newEtag(t time.Time, generation int64) string {
 	return `"` + strconv.FormatInt(t.UnixNano(), 36) + "-" + strconv.FormatInt(generation, 10) + `"`
-}
-
-func cloneExecution(e *driver.Execution) *driver.Execution {
-	cp := *e
-	cp.Containers = cloneContainers(e.Containers)
-	cp.Conditions = append([]driver.Condition(nil), e.Conditions...)
-	cp.Tasks = make([]driver.Task, len(e.Tasks))
-
-	for i := range e.Tasks {
-		cp.Tasks[i] = e.Tasks[i]
-		cp.Tasks[i].Containers = append([]driver.ContainerStatus(nil), e.Tasks[i].Containers...)
-	}
-
-	return &cp
 }

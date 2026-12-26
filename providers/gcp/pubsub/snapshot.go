@@ -17,8 +17,8 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 // topic+subscription queue keyed by its URL, the message logs and the schemas,
 // plus the attached handler's native wire state. queueData is built from unexported
 // fields, so it is promoted to an exported snapshot form (its message elements,
-// pubsubMessage, are already all-exported and serialize directly). The mutexes,
-// the wired function triggers, the monitoring backend, and *config.Options are
+// pubsubMessage, are already all-exported and serialize directly). The wired
+// function triggers, the monitoring backend, and *config.Options are
 // intentionally not captured.
 type pubsubSnapshot struct {
 	Queues        map[string]*queueSnapshot `json:"queues,omitempty"`
@@ -102,8 +102,7 @@ func (l *topicLogs) replace(logs map[string]topicLog, lastID uint64) {
 }
 
 func snapshotQueue(qd *queueData) *queueSnapshot {
-	qd.mu.Lock()
-	defer qd.mu.Unlock()
+	rt := qd.rt.Load()
 
 	topic := qd.topic.Load()
 	info := qd.info
@@ -113,12 +112,11 @@ func snapshotQueue(qd *queueData) *queueSnapshot {
 		Info: info, DelaySeconds: qd.delaySeconds, VisibilityTimeout: qd.visibilityTimeout,
 		MaxMessageSize: qd.maxMessageSize, MessageRetention: qd.messageRetention,
 		CreatedAt: qd.createdAt, LastModifiedAt: qd.lastModifiedAt,
-		DeduplicationIndex: qd.deduplicationIndex, DLQConfig: qd.dlqConfig, Topic: topic,
+		DeduplicationIndex: rt.deduplicationIndex, DLQConfig: qd.dlqConfig, Topic: topic,
 	}
 
-	if len(qd.messages) > 0 {
-		qs.Messages = make([]*pubsubMessage, len(qd.messages))
-		copy(qs.Messages, qd.messages)
+	if len(rt.messages) > 0 {
+		qs.Messages = rt.messages
 	}
 
 	return qs
@@ -169,21 +167,11 @@ func restoreQueue(qs *queueSnapshot) *queueData {
 	info, topic := qs.Info, qs.Topic
 	info.Tags, topic.Settings.Labels = nil, info.Tags
 
-	qd := &queueData{
+	return &queueData{
 		info: info, delaySeconds: qs.DelaySeconds, visibilityTimeout: qs.VisibilityTimeout,
 		maxMessageSize: qs.MaxMessageSize, messageRetention: qs.MessageRetention,
 		createdAt: qs.CreatedAt, lastModifiedAt: qs.LastModifiedAt,
-		deduplicationIndex: qs.DeduplicationIndex, dlqConfig: qs.DLQConfig, topic: memstore.NewCell(topic),
+		dlqConfig: qs.DLQConfig, topic: memstore.NewCell(topic),
+		rt: memstore.NewCell(queueRuntime{messages: qs.Messages, deduplicationIndex: qs.DeduplicationIndex}),
 	}
-
-	if qd.deduplicationIndex == nil {
-		qd.deduplicationIndex = make(map[string]time.Time)
-	}
-
-	if len(qs.Messages) > 0 {
-		qd.messages = make([]*pubsubMessage, len(qs.Messages))
-		copy(qd.messages, qs.Messages)
-	}
-
-	return qd
 }

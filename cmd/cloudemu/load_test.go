@@ -21,6 +21,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
 	compute "google.golang.org/api/compute/v1"
+	storagev1 "google.golang.org/api/storage/v1"
 
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
@@ -54,7 +55,7 @@ func TestServeLoad(t *testing.T) {
 	runServeRows(t, rows)
 }
 
-// raceLoadRows are L01a-c: L01's load for one cloud's write against a
+// raceLoadRows are L01a-c: L01's load for one cloud's writes against a
 // race-built serve.
 func raceLoadRows() []serveRow {
 	return []serveRow{
@@ -67,6 +68,11 @@ func raceLoadRows() []serveRow {
 			Name: "serve/concurrent-mutation-race-azure", Leg: servetest.LegAzure,
 			Opts: []servetest.Option{servetest.WithProviders(servetest.Azure)},
 			Run:  serveRaceMutation(azureVMTagMutation),
+		},
+		{
+			Name: "serve/concurrent-mutation-race-gcp", Leg: servetest.LegGCP,
+			Opts: []servetest.Option{servetest.WithProviders(servetest.GCP)},
+			Run:  serveRaceMutation(gcpLabelMutation, gcsLabelMutation),
 		},
 	}
 }
@@ -83,7 +89,7 @@ type mutation struct {
 // 200 ms. Serve never dies with a fatal error, every kind of write keeps
 // succeeding and every export works. It also runs on the race-built serve of
 // the nightly race step, which keeps a row in the other leg; L01a-c run one
-// cloud's write each there.
+// cloud's writes each there.
 func serveConcurrentMutation(t *testing.T, inst *servetest.Instance) error {
 	muts, err := loadMutations(t.Context(), inst)
 	if err != nil {
@@ -93,21 +99,32 @@ func serveConcurrentMutation(t *testing.T, inst *servetest.Instance) error {
 	return mutationLoad(t.Context(), inst, muts)
 }
 
-// serveRaceMutation is L01a-c: L01 for one cloud's write against a
+// serveRaceMutation is L01a-c: L01 for one cloud's writes against a
 // race-built serve (CLOUDEMU_SERVE_RACE=1), which must report no data race.
-func serveRaceMutation(write func(context.Context, *servetest.Instance) (*mutation, error)) func(*testing.T, *servetest.Instance) error {
+func serveRaceMutation(
+	writes ...func(context.Context, *servetest.Instance) (*mutation, error),
+) func(*testing.T, *servetest.Instance) error {
 	return func(t *testing.T, inst *servetest.Instance) error {
-		m, err := write(t.Context(), inst)
-		if err != nil {
-			return err
+		var (
+			muts  []*mutation
+			names []string
+		)
+
+		for _, write := range writes {
+			m, err := write(t.Context(), inst)
+			if err != nil {
+				return err
+			}
+
+			muts, names = append(muts, m), append(names, m.name)
 		}
 
-		if err := mutationLoad(t.Context(), inst, []*mutation{m}); err != nil {
+		if err := mutationLoad(t.Context(), inst, muts); err != nil {
 			return err
 		}
 
 		if log := inst.Log(); strings.Contains(log, "WARNING: DATA RACE") {
-			return fmt.Errorf("%w: serve reported a DATA RACE under %s", errUnexpected, m.name)
+			return fmt.Errorf("%w: serve reported a DATA RACE under %s", errUnexpected, strings.Join(names, " and "))
 		}
 
 		return nil
@@ -347,6 +364,24 @@ func gcpLabelMutation(ctx context.Context, inst *servetest.Instance) (*mutation,
 		_, err = svc.Instances.SetLabels(defaultProject, gcpZone, "l01-vm", &compute.InstancesSetLabelsRequest{
 			Labels: map[string]string{"n": fmt.Sprint(n)}, LabelFingerprint: cur.LabelFingerprint,
 		}).Context(ctx).Do()
+
+		return err
+	}}, nil
+}
+
+// gcsLabelMutation creates a bucket and returns the write of its labels.
+func gcsLabelMutation(ctx context.Context, inst *servetest.Instance) (*mutation, error) {
+	svc, err := storagev1.NewService(ctx, sdkconfig.GCP(inst.URL[servetest.GCP]+"/storage/v1/", nil, "")...)
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := svc.Buckets.Insert(defaultProject, &storagev1.Bucket{Name: "l01-bucket"}).Context(ctx).Do(); err != nil {
+		return nil, fmt.Errorf("insert bucket: %w", err)
+	}
+
+	return &mutation{name: "GCS bucket labels", do: func(ctx context.Context, n int) error {
+		_, err := svc.Buckets.Patch("l01-bucket", &storagev1.Bucket{Labels: map[string]string{"n": fmt.Sprint(n)}}).Context(ctx).Do()
 
 		return err
 	}}, nil

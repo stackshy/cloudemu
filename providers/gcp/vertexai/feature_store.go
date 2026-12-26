@@ -2,6 +2,7 @@ package vertexai
 
 import (
 	"context"
+	"maps"
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/errors"
@@ -215,11 +216,11 @@ func (m *Mock) CreateFeaturestore(_ context.Context, cfg driver.FeaturestoreConf
 	name := m.resName(cfg.Location, "featurestores", orID(cfg.FeaturestoreID, m.newID()))
 	fs := &driver.Featurestore{
 		Name: name, State: "STABLE", OnlineNodeCount: cfg.OnlineNodeCount,
-		Labels: copyLabels(cfg.Labels), CreateTime: now, UpdateTime: now, Etag: m.newEtag(),
+		Labels: maps.Clone(cfg.Labels), CreateTime: now, UpdateTime: now, Etag: m.newEtag(),
 	}
 	m.featurestores.Set(name, fs)
 
-	return m.doneOp(cfg.Location, name), cloneFeaturestore(fs), nil
+	return m.doneOp(cfg.Location, name), fs.Clone(), nil
 }
 
 func (m *Mock) GetFeaturestore(_ context.Context, name string) (*driver.Featurestore, error) {
@@ -228,7 +229,7 @@ func (m *Mock) GetFeaturestore(_ context.Context, name string) (*driver.Features
 		return nil, errors.Newf(errors.NotFound, "featurestore %q not found", name)
 	}
 
-	return cloneFeaturestore(fs), nil
+	return fs.Clone(), nil
 }
 
 func (m *Mock) ListFeaturestores(_ context.Context, location string) ([]driver.Featurestore, error) {
@@ -236,7 +237,7 @@ func (m *Mock) ListFeaturestores(_ context.Context, location string) ([]driver.F
 
 	for _, fs := range m.featurestores.All() {
 		if location == "" || locationOf(fs.Name) == location {
-			out = append(out, *cloneFeaturestore(fs))
+			out = append(out, *fs.Clone())
 		}
 	}
 
@@ -249,26 +250,31 @@ func (m *Mock) ListFeaturestores(_ context.Context, location string) ([]driver.F
 func (m *Mock) PatchFeaturestore(
 	_ context.Context, name string, upd driver.FeaturestoreUpdate,
 ) (*driver.Operation, *driver.Featurestore, error) {
-	fs, ok := m.featurestores.Get(name)
-	if !ok {
+	var out *driver.Featurestore
+
+	// Only fields the update mask named are touched.
+	found, _ := m.featurestores.Mutate(name, func(p **driver.Featurestore) error {
+		fs := *p
+
+		if upd.OnlineNodeCount != nil {
+			fs.OnlineNodeCount = *upd.OnlineNodeCount
+		}
+
+		if upd.SetLabels {
+			fs.Labels = maps.Clone(upd.Labels)
+		}
+
+		fs.UpdateTime = m.now()
+		fs.Etag = m.newEtag()
+		out = fs.Clone()
+
+		return nil
+	})
+	if !found {
 		return nil, nil, errors.Newf(errors.NotFound, "featurestore %q not found", name)
 	}
 
-	// Copy-then-Set: only fields the update mask named are touched.
-	updated := cloneFeaturestore(fs)
-	if upd.OnlineNodeCount != nil {
-		updated.OnlineNodeCount = *upd.OnlineNodeCount
-	}
-
-	if upd.SetLabels {
-		updated.Labels = copyLabels(upd.Labels)
-	}
-
-	updated.UpdateTime = m.now()
-	updated.Etag = m.newEtag()
-	m.featurestores.Set(name, updated)
-
-	return m.doneOp(locationOf(name), name), cloneFeaturestore(updated), nil
+	return m.doneOp(locationOf(name), name), out, nil
 }
 
 func (m *Mock) DeleteFeaturestore(_ context.Context, name string) (*driver.Operation, error) {

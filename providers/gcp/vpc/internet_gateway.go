@@ -80,31 +80,37 @@ func (m *Mock) DescribeInternetGateways(
 func (m *Mock) AttachInternetGateway(
 	_ context.Context, igwID, vpcID string,
 ) error {
-	igw, ok := m.igws.Get(igwID)
-	if !ok {
+	vpcExists := m.vpcs.Has(vpcID)
+
+	found, err := m.igws.Mutate(igwID, func(p **igwData) error {
+		igw := *p
+
+		if igw.State == IGWStateAttached {
+			return cerrors.Newf(
+				cerrors.FailedPrecondition,
+				"internet gateway %q is already attached", igwID,
+			)
+		}
+
+		if !vpcExists {
+			return cerrors.Newf(
+				cerrors.NotFound, "VPC %q not found", vpcID,
+			)
+		}
+
+		igw.VpcID = vpcID
+		igw.State = IGWStateAttached
+
+		return nil
+	})
+	if !found {
 		return cerrors.Newf(
 			cerrors.NotFound,
 			"internet gateway %q not found", igwID,
 		)
 	}
 
-	if igw.State == IGWStateAttached {
-		return cerrors.Newf(
-			cerrors.FailedPrecondition,
-			"internet gateway %q is already attached", igwID,
-		)
-	}
-
-	if !m.vpcs.Has(vpcID) {
-		return cerrors.Newf(
-			cerrors.NotFound, "VPC %q not found", vpcID,
-		)
-	}
-
-	igw.VpcID = vpcID
-	igw.State = IGWStateAttached
-
-	return nil
+	return err
 }
 
 // DetachInternetGateway detaches an internet gateway
@@ -112,26 +118,30 @@ func (m *Mock) AttachInternetGateway(
 func (m *Mock) DetachInternetGateway(
 	_ context.Context, igwID, vpcID string,
 ) error {
-	igw, ok := m.igws.Get(igwID)
-	if !ok {
+	found, err := m.igws.Mutate(igwID, func(p **igwData) error {
+		igw := *p
+
+		if igw.State != IGWStateAttached || igw.VpcID != vpcID {
+			return cerrors.Newf(
+				cerrors.FailedPrecondition,
+				"internet gateway %q is not attached to VPC %q",
+				igwID, vpcID,
+			)
+		}
+
+		igw.VpcID = ""
+		igw.State = IGWStateDetached
+
+		return nil
+	})
+	if !found {
 		return cerrors.Newf(
 			cerrors.NotFound,
 			"internet gateway %q not found", igwID,
 		)
 	}
 
-	if igw.State != IGWStateAttached || igw.VpcID != vpcID {
-		return cerrors.Newf(
-			cerrors.FailedPrecondition,
-			"internet gateway %q is not attached to VPC %q",
-			igwID, vpcID,
-		)
-	}
-
-	igw.VpcID = ""
-	igw.State = IGWStateDetached
-
-	return nil
+	return err
 }
 
 func toIGWInfo(igw *igwData) driver.InternetGateway {

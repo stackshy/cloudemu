@@ -137,6 +137,7 @@ func (m *Mock) PatchJob(_ context.Context, cfg driver.JobConfig, mask []string) 
 		return nil, err
 	}
 
+	job = job.Clone()
 	applyMask(job, cfg, mask)
 	job.UserUpdateTime = m.opts.Clock.Now()
 	applyDefaults(job)
@@ -180,6 +181,7 @@ func (m *Mock) setState(_ context.Context, name, state string) (*driver.Job, err
 		return nil, cerrors.Newf(cerrors.NotFound, "job %q not found", name)
 	}
 
+	job = job.Clone()
 	job.State = state
 	m.jobs.Set(name, job)
 
@@ -197,6 +199,8 @@ func (m *Mock) RunJob(_ context.Context, name string) (*driver.Job, error) {
 		return nil, cerrors.Newf(cerrors.NotFound, "job %q not found", name)
 	}
 
+	job = job.Clone()
+
 	// Firing is out of scope, so the forced attempt is recorded as having
 	// succeeded: an OK google.rpc.Status, which renders as {} on the wire.
 	job.LastAttemptTime = m.opts.Clock.Now()
@@ -210,7 +214,7 @@ func (m *Mock) RunJob(_ context.Context, name string) (*driver.Job, error) {
 // scheduleTime computed from the clock: the next time the job's schedule fires.
 // It is derived on read rather than stored, so it always reflects "now".
 func (m *Mock) view(j *driver.Job) *driver.Job {
-	cp := cloneJob(j)
+	cp := j.Clone()
 	cp.ScheduleTime = nextScheduleTime(cp, m.opts.Clock.Now())
 
 	return cp
@@ -318,10 +322,10 @@ func jobFromConfig(cfg driver.JobConfig) *driver.Job {
 		Description:         cfg.Description,
 		Schedule:            cfg.Schedule,
 		TimeZone:            cfg.TimeZone,
-		HTTPTarget:          cloneHTTPTarget(cfg.HTTPTarget),
-		PubsubTarget:        clonePubsubTarget(cfg.PubsubTarget),
-		AppEngineHTTPTarget: cloneAppEngineTarget(cfg.AppEngineHTTPTarget),
-		RetryConfig:         cloneRetryConfig(cfg.RetryConfig),
+		HTTPTarget:          cfg.HTTPTarget.Clone(),
+		PubsubTarget:        cfg.PubsubTarget.Clone(),
+		AppEngineHTTPTarget: cfg.AppEngineHTTPTarget.Clone(),
+		RetryConfig:         cfg.RetryConfig.Clone(),
 		AttemptDeadline:     cfg.AttemptDeadline,
 	}
 }

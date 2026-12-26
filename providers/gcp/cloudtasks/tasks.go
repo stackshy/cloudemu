@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -43,8 +44,8 @@ func (m *Mock) CreateTask(_ context.Context, queue string, cfg *driver.TaskConfi
 		Name:                 name,
 		CreateTime:           now.Truncate(time.Second),
 		DispatchDeadline:     cfg.DispatchDeadline,
-		HTTPRequest:          cloneBytes(cfg.HTTPRequest),
-		AppEngineHTTPRequest: cloneBytes(cfg.AppEngineHTTPRequest),
+		HTTPRequest:          slices.Clone(cfg.HTTPRequest),
+		AppEngineHTTPRequest: slices.Clone(cfg.AppEngineHTTPRequest),
 		ScheduleTime:         cfg.ScheduleTime,
 	}
 
@@ -71,7 +72,7 @@ func (m *Mock) CreateTask(_ context.Context, queue string, cfg *driver.TaskConfi
 
 	m.tasks.Set(name, t)
 
-	return cloneTask(t), nil
+	return t.Clone(), nil
 }
 
 // taskName resolves the full task name, generating an id when none is given and
@@ -168,7 +169,7 @@ func (m *Mock) GetTask(_ context.Context, name string) (*driver.Task, error) {
 		return nil, taskNotFound()
 	}
 
-	return cloneTask(t), nil
+	return t.Clone(), nil
 }
 
 // ListTasks returns the tasks of a queue in name order.
@@ -185,7 +186,7 @@ func (m *Mock) ListTasks(_ context.Context, queue string) ([]driver.Task, error)
 
 	for _, t := range m.tasks.SortedValues() {
 		if strings.HasPrefix(t.Name, prefix) {
-			out = append(out, *cloneTask(t))
+			out = append(out, *t.Clone())
 		}
 	}
 
@@ -217,6 +218,8 @@ func (m *Mock) RunTask(_ context.Context, name string) (*driver.Task, error) {
 		return nil, taskNotFound()
 	}
 
+	t = t.Clone()
+
 	now := m.opts.Clock.Now()
 	if t.FirstAttemptTime.IsZero() {
 		t.FirstAttemptTime = now
@@ -228,7 +231,7 @@ func (m *Mock) RunTask(_ context.Context, name string) (*driver.Task, error) {
 
 	m.tasks.Set(name, t)
 
-	return cloneTask(t), nil
+	return t.Clone(), nil
 }
 
 func taskNotFound() error {
@@ -247,12 +250,4 @@ func (m *Mock) dropQueueTasks(queue string) {
 			m.taskTombs[k] = now
 		}
 	}
-}
-
-func cloneTask(t *driver.Task) *driver.Task {
-	cp := *t
-	cp.HTTPRequest = cloneBytes(t.HTTPRequest)
-	cp.AppEngineHTTPRequest = cloneBytes(t.AppEngineHTTPRequest)
-
-	return &cp
 }

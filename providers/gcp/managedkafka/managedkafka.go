@@ -150,7 +150,7 @@ func opSeqOf(name string) uint64 {
 
 // observe returns a clone of stored with its settle window overlaid on State.
 func (m *Mock) observe(key string, stored *mkdriver.Cluster) mkdriver.Cluster {
-	out := cloneCluster(stored)
+	out := stored.Clone()
 	out.State = m.creating.State(key, m.opts.Clock.Now(), out.State)
 
 	return out
@@ -164,7 +164,7 @@ func (m *Mock) CreateCluster(_ context.Context, c *mkdriver.Cluster) (*mkdriver.
 		return nil, nil, err
 	}
 
-	stored := cloneCluster(c)
+	stored := c.Clone()
 	applyClusterDefaults(&stored)
 
 	if err := validateCluster(&stored); err != nil {
@@ -244,7 +244,7 @@ func (m *Mock) UpdateCluster(_ context.Context, c *mkdriver.Cluster, mask []stri
 		return nil, nil, clusterNotFound(c.Project, c.Location, c.ID)
 	}
 
-	next := cloneCluster(&stored)
+	next := stored.Clone()
 	if err := applyClusterMask(&next, c, mask); err != nil {
 		return nil, nil, err
 	}

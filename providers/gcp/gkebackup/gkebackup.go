@@ -11,6 +11,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"sort"
 	"strings"
 	"sync"
@@ -165,7 +166,7 @@ func (m *Mock) create(
 	}
 
 	now := m.opts.Clock.Now().UTC()
-	fields := cloneRawMap(cfg.Fields)
+	fields := maps.Clone(cfg.Fields)
 	state := stateFn(fields)
 	uid := deterministicUID(key)
 	res := gkbdriver.Resource{
@@ -179,10 +180,10 @@ func (m *Mock) create(
 		UpdateTime: now,
 		Fields:     fields,
 	}
-	store.Set(key, res)
+	store.Set(key, res.Clone())
 
 	op := m.newOp(cfg.Project, cfg.Location, "create", key)
-	out := cloneResource(&res)
+	out := res.Clone()
 
 	return &out, op, nil
 }
@@ -199,7 +200,7 @@ func (m *Mock) get(store *memstore.Store[gkbdriver.Resource], coll, project, loc
 		return nil, notFoundErr(coll, project, location, id)
 	}
 
-	out := cloneResource(&r)
+	out := r.Clone()
 
 	return &out, nil
 }
@@ -218,7 +219,7 @@ func (m *Mock) list(store *memstore.Store[gkbdriver.Resource], coll, project, lo
 	for i := range all {
 		key := resourceName(coll, all[i].Project, all[i].Location, all[i].ID)
 		if strings.HasPrefix(key, prefix) {
-			out = append(out, cloneResource(&all[i]))
+			out = append(out, all[i].Clone())
 		}
 	}
 
@@ -243,6 +244,7 @@ func (m *Mock) patch(
 		return nil, nil, notFoundErr(coll, cfg.Project, cfg.Location, cfg.ID)
 	}
 
+	r = r.Clone()
 	applyMask(&r, cfg.Fields, mask)
 	r.State = stateFn(r.Fields)
 	r.Etag = computeEtag(r.UID, r.State, r.Fields)
@@ -250,7 +252,7 @@ func (m *Mock) patch(
 	store.Set(key, r)
 
 	op := m.newOp(cfg.Project, cfg.Location, "update", key)
-	out := cloneResource(&r)
+	out := r.Clone()
 
 	return &out, op, nil
 }

@@ -3,8 +3,25 @@
 package pubsub
 
 import (
+	"maps"
 	"slices"
 )
+
+// Clone returns a deep copy of x.
+func (x *queueData) Clone() *queueData {
+	if x == nil {
+		return nil
+	}
+
+	c := *x
+	c.info.Tags = maps.Clone(c.info.Tags)
+	if c.dlqConfig != nil {
+		p1 := *c.dlqConfig
+		c.dlqConfig = &p1
+	}
+
+	return &c
+}
 
 // Clone returns a deep copy of x.
 func (x *schemaState) Clone() *schemaState {
@@ -16,4 +33,10 @@ func (x *schemaState) Clone() *schemaState {
 	c.Revisions = slices.Clone(c.Revisions)
 
 	return &c
+}
+
+// Clone returns a deep copy of x.
+func (x queueRuntime) Clone() queueRuntime {
+
+	return x
 }

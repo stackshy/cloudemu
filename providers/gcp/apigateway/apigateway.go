@@ -105,10 +105,9 @@ func (m *Mock) store(s *memstore.Store[agdriver.Resource], key string, res *agdr
 	now := m.opts.Clock.Now().UTC()
 	res.CreateTime = now
 	res.UpdateTime = now
-	res.Fields = cloneRawMap(res.Fields)
-	s.Set(key, *res)
+	s.Set(key, res.Clone())
 
-	return cloneResource(res)
+	return res.Clone()
 }
 
 // getFrom returns a resource by key, cloned.
@@ -121,7 +120,7 @@ func (m *Mock) getFrom(s *memstore.Store[agdriver.Resource], kind, key string) (
 		return nil, notFoundErr(kind, key)
 	}
 
-	out := cloneResource(&r)
+	out := r.Clone()
 
 	return &out, nil
 }
@@ -138,7 +137,7 @@ func (m *Mock) listPrefixed(s *memstore.Store[agdriver.Resource], prefix string)
 	for i := range all {
 		key := m.keyOf(s, &all[i])
 		if strings.HasPrefix(key, prefix) {
-			out = append(out, cloneResource(&all[i]))
+			out = append(out, all[i].Clone())
 		}
 	}
 
@@ -172,12 +171,13 @@ func (m *Mock) patchIn(
 		return nil, nil, notFoundErr(kind, key)
 	}
 
+	r = r.Clone()
 	applyMask(&r, cfg.Fields, mask)
 	r.UpdateTime = m.opts.Clock.Now().UTC()
 	s.Set(key, r)
 
 	op := m.newOp(cfg.Project, cfg.Location, "update", key)
-	out := cloneResource(&r)
+	out := r.Clone()
 
 	return &out, op, nil
 }
@@ -367,12 +367,13 @@ func (m *Mock) PatchGateway(_ context.Context, cfg *agdriver.Config, mask []stri
 		return nil, nil, notFoundErr("gateway", key)
 	}
 
+	r = r.Clone()
 	applyMask(&r, cfg.Fields, mask)
 	r.UpdateTime = m.opts.Clock.Now().UTC()
 	m.gateways.Set(key, r)
 
 	op := m.newOp(cfg.Project, cfg.Location, "update", key)
-	out := cloneResource(&r)
+	out := r.Clone()
 
 	return &out, op, nil
 }

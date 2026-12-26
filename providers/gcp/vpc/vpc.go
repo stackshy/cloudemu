@@ -384,14 +384,18 @@ func (m *Mock) AddIngressRule(_ context.Context, groupID string, rule driver.Sec
 		return err
 	}
 
-	sg, ok := m.securityGroups.Get(groupID)
-	if !ok {
+	found, err := m.securityGroups.Mutate(groupID, func(p **sgData) error {
+		sg := *p
+
+		sg.IngressRules = append(sg.IngressRules, rule)
+
+		return nil
+	})
+	if !found {
 		return cerrors.Newf(cerrors.NotFound, "firewall rule %q not found", groupID)
 	}
 
-	sg.IngressRules = append(sg.IngressRules, rule)
-
-	return nil
+	return err
 }
 
 // AddEgressRule adds an egress rule to the specified firewall rule group.
@@ -400,50 +404,62 @@ func (m *Mock) AddEgressRule(_ context.Context, groupID string, rule driver.Secu
 		return err
 	}
 
-	sg, ok := m.securityGroups.Get(groupID)
-	if !ok {
+	found, err := m.securityGroups.Mutate(groupID, func(p **sgData) error {
+		sg := *p
+
+		sg.EgressRules = append(sg.EgressRules, rule)
+
+		return nil
+	})
+	if !found {
 		return cerrors.Newf(cerrors.NotFound, "firewall rule %q not found", groupID)
 	}
 
-	sg.EgressRules = append(sg.EgressRules, rule)
-
-	return nil
+	return err
 }
 
 // RemoveIngressRule removes a matching ingress rule from the specified firewall rule group.
 func (m *Mock) RemoveIngressRule(_ context.Context, groupID string, rule driver.SecurityRule) error {
-	sg, ok := m.securityGroups.Get(groupID)
-	if !ok {
+	found, err := m.securityGroups.Mutate(groupID, func(p **sgData) error {
+		sg := *p
+
+		for i := range sg.IngressRules {
+			if sg.IngressRules[i].Equal(&rule) {
+				sg.IngressRules = append(sg.IngressRules[:i], sg.IngressRules[i+1:]...)
+
+				return nil
+			}
+		}
+
+		return cerrors.Newf(cerrors.NotFound, "ingress rule not found in firewall rule %q", groupID)
+	})
+	if !found {
 		return cerrors.Newf(cerrors.NotFound, "firewall rule %q not found", groupID)
 	}
 
-	for i, r := range sg.IngressRules {
-		if r.Equal(&rule) {
-			sg.IngressRules = append(sg.IngressRules[:i], sg.IngressRules[i+1:]...)
-
-			return nil
-		}
-	}
-
-	return cerrors.Newf(cerrors.NotFound, "ingress rule not found in firewall rule %q", groupID)
+	return err
 }
 
 // RemoveEgressRule removes a matching egress rule from the specified firewall rule group.
 func (m *Mock) RemoveEgressRule(_ context.Context, groupID string, rule driver.SecurityRule) error {
-	sg, ok := m.securityGroups.Get(groupID)
-	if !ok {
+	found, err := m.securityGroups.Mutate(groupID, func(p **sgData) error {
+		sg := *p
+
+		for i := range sg.EgressRules {
+			if sg.EgressRules[i].Equal(&rule) {
+				sg.EgressRules = append(sg.EgressRules[:i], sg.EgressRules[i+1:]...)
+
+				return nil
+			}
+		}
+
+		return cerrors.Newf(cerrors.NotFound, "egress rule not found in firewall rule %q", groupID)
+	})
+	if !found {
 		return cerrors.Newf(cerrors.NotFound, "firewall rule %q not found", groupID)
 	}
 
-	for i, r := range sg.EgressRules {
-		if r.Equal(&rule) {
-			sg.EgressRules = append(sg.EgressRules[:i], sg.EgressRules[i+1:]...)
-
-			return nil
-		}
-	}
-
-	return cerrors.Newf(cerrors.NotFound, "egress rule not found in firewall rule %q", groupID)
+	return err
 }
 
 // UpdateVPCTags merges the given labels into the network's label map. GCP

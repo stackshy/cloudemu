@@ -14,6 +14,7 @@ package binaryauthorization
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"sync"
 
@@ -69,19 +70,19 @@ func (m *Mock) GetPolicy(_ context.Context, project string) (*driver.Policy, err
 	defer m.mu.Unlock()
 
 	if p, ok := m.policies.Get(project); ok {
-		return clonePolicy(p), nil
+		return p.Clone(), nil
 	}
 
 	seeded := &driver.Policy{
 		Name:                       policyName(project),
 		GlobalPolicyEvaluationMode: driver.GlobalPolicyEvaluationModeEnable,
-		DefaultAdmissionRule:       cloneBytes(defaultAdmissionRule),
+		DefaultAdmissionRule:       slices.Clone(defaultAdmissionRule),
 		Etag:                       newEtag(),
 		UpdateTime:                 m.opts.Clock.Now(),
 	}
 	m.policies.Set(project, seeded)
 
-	return clonePolicy(seeded), nil
+	return seeded.Clone(), nil
 }
 
 // UpdatePolicy fully replaces the project's policy and returns it.
@@ -97,15 +98,15 @@ func (m *Mock) UpdatePolicy(_ context.Context, project string, cfg *driver.Polic
 		Name:                       policyName(project),
 		Description:                cfg.Description,
 		GlobalPolicyEvaluationMode: cfg.GlobalPolicyEvaluationMode,
-		AdmissionWhitelistPatterns: cloneBytes(cfg.AdmissionWhitelistPatterns),
-		DefaultAdmissionRule:       cloneBytes(cfg.DefaultAdmissionRule),
-		ClusterAdmissionRules:      cloneBytes(cfg.ClusterAdmissionRules),
+		AdmissionWhitelistPatterns: slices.Clone(cfg.AdmissionWhitelistPatterns),
+		DefaultAdmissionRule:       slices.Clone(cfg.DefaultAdmissionRule),
+		ClusterAdmissionRules:      slices.Clone(cfg.ClusterAdmissionRules),
 		Etag:                       newEtag(),
 		UpdateTime:                 m.opts.Clock.Now(),
 	}
 	m.policies.Set(project, p)
 
-	return clonePolicy(p), nil
+	return p.Clone(), nil
 }
 
 // CreateAttestor stores a new attestor, failing with AlreadyExists on a taken id.
@@ -134,7 +135,7 @@ func (m *Mock) CreateAttestor(
 	}
 	m.attestors.Set(name, a)
 
-	return cloneAttestor(a), nil
+	return a.Clone(), nil
 }
 
 // GetAttestor returns an attestor by its full resource name.
@@ -147,7 +148,7 @@ func (m *Mock) GetAttestor(_ context.Context, name string) (*driver.Attestor, er
 		return nil, cerrors.Newf(cerrors.NotFound, "attestor %q not found", name)
 	}
 
-	return cloneAttestor(a), nil
+	return a.Clone(), nil
 }
 
 // ListAttestors returns every attestor under a project, in deterministic order.
@@ -162,7 +163,7 @@ func (m *Mock) ListAttestors(_ context.Context, project string) ([]driver.Attest
 
 	for _, a := range all {
 		if strings.HasPrefix(a.Name, prefix) {
-			out = append(out, *cloneAttestor(a))
+			out = append(out, *a.Clone())
 		}
 	}
 
@@ -189,7 +190,7 @@ func (m *Mock) UpdateAttestor(_ context.Context, cfg driver.AttestorConfig) (*dr
 	}
 	m.attestors.Set(cfg.Name, a)
 
-	return cloneAttestor(a), nil
+	return a.Clone(), nil
 }
 
 // DeleteAttestor removes an attestor by its full resource name.
@@ -216,7 +217,7 @@ func noteWithDelegation(in *driver.UserOwnedGrafeasNote, project string) *driver
 
 	return &driver.UserOwnedGrafeasNote{
 		NoteReference:                 in.NoteReference,
-		PublicKeys:                    cloneBytes(in.PublicKeys),
+		PublicKeys:                    slices.Clone(in.PublicKeys),
 		DelegationServiceAccountEmail: delegationEmail(project),
 	}
 }
