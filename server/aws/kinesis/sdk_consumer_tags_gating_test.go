@@ -178,10 +178,6 @@ func TestSDKSubscribeToShardSecondWithinFiveSecondsRejected(t *testing.T) {
 // TestSDKLiveSubscriptionOutlivesCooldown proves the 5-second rule applies only
 // to opening a subscription, not to the push loop that keeps one alive.
 func TestSDKLiveSubscriptionOutlivesCooldown(t *testing.T) {
-	if testing.Short() {
-		t.Skip("waits past the 5s subscription cooldown")
-	}
-
 	f := newLiveFixture(t, time.Minute)
 	stream, _ := f.subscribe(t, "outlive", kinesistypes.ShardIteratorTypeLatest)
 	defer stream.Close()

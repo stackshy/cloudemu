@@ -8,8 +8,10 @@
 # CI run 51803638312 measured them. For the terraform and realuser-terraform
 # steps runcheck counts only TestTerraformLifecycle rows (countedTests), so
 # the module's guard and unit tests cannot hide a fixture that lost steps.
-# Raise a minimum when rows are added. A minimum never goes down:
-# TestGuardRowFloorsOnlyRise compares this file with the base branch.
+# The names of the rows are in rows/<step>/<leg>.txt, and runcheck wants exactly
+# those to pass, so a new row needs a line there and no change here. A minimum
+# catches rows that nobody listed yet. It may go down only as far as the number
+# of listed rows: TestGuardRowFloorsOnlyRise compares it with the base branch.
 
 # Real-user (<leg>): ./cmd/cloudemu and ./internal/servetest on the binary.
 realuser-binary/aws 534
@@ -55,8 +57,9 @@ nightly-race/aws 2
 nightly-race/azure 1
 nightly-race/other 1
 
-# Contrib (realengine) and Contrib (dockerengine): every test of the module,
-# with the real engines and real Docker containers. A step without a matrix
-# names its leg "all".
+# Contrib (<module>): every test of the module, with the real engines and real
+# Docker containers. A step without a matrix names its leg "all".
 contrib-realengine/all 31
 contrib-dockerengine/all 17
+contrib-server/all 53
+contrib-testcontainers/all 4

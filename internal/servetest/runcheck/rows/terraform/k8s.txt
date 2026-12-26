@@ -1,0 +1,10 @@
+contrib/terraform:TestTerraformLifecycle/k8s-core/serve/apply
+contrib/terraform:TestTerraformLifecycle/k8s-core/serve/destroy
+contrib/terraform:TestTerraformLifecycle/k8s-core/serve/import
+contrib/terraform:TestTerraformLifecycle/k8s-core/serve/import-missing
+contrib/terraform:TestTerraformLifecycle/k8s-core/serve/init
+contrib/terraform:TestTerraformLifecycle/k8s-core/serve/persist-restart
+contrib/terraform:TestTerraformLifecycle/k8s-core/serve/plan
+contrib/terraform:TestTerraformLifecycle/k8s-core/serve/plan-after-update
+contrib/terraform:TestTerraformLifecycle/k8s-core/serve/snapshot-restore
+contrib/terraform:TestTerraformLifecycle/k8s-core/serve/update

@@ -7,6 +7,7 @@ import (
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/contrib/realengine/functions"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
@@ -15,7 +16,7 @@ const gcfRequestHandler = `def main(request):
 `
 
 func TestPythonHTTPHandlerSeesRequest(t *testing.T) {
-	requireBinary(t, "python3")
+	servetest.RequireTool(t, "python3")
 
 	eng := functions.New()
 	defer func() { _ = eng.Close() }()
