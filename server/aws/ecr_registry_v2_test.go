@@ -240,8 +240,8 @@ func TestRegistryV2UnderEnforceAuth(t *testing.T) {
 		"X-Amz-Target": "AmazonEC2ContainerRegistry_V20150921.DescribeRepositories",
 		"Content-Type": "application/x-amz-json-1.1",
 	})
-	if code != http.StatusForbidden || !strings.Contains(string(body), "MissingAuthenticationToken") {
-		t.Fatalf("unsigned JSON call = %d %s, want 403 MissingAuthenticationToken", code, body)
+	if code != http.StatusBadRequest || !strings.Contains(string(body), "MissingAuthenticationTokenException") {
+		t.Fatalf("unsigned JSON call = %d %s, want 400 MissingAuthenticationTokenException", code, body)
 	}
 }
 

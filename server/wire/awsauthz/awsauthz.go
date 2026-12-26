@@ -1,9 +1,8 @@
 // Package awsauthz is the contract between the AWS auth gate and the service
 // handlers for IAM authorization. A handler says which IAM actions a request
-// needs (Resolver), or at least which IAM service it belongs to
-// (ServiceNamer), and may render the 403 in its own wire format (DenyWriter).
-// The gate does the policy evaluation; this package holds only the shared
-// types and helpers, so handlers can depend on it without importing the gate.
+// needs (Resolver), or at least which IAM service it belongs to (ServiceNamer).
+// The gate evaluates the policies and writes a denial with the codec of the
+// route; this package holds only the shared types and helpers, so handlers can depend on it without importing the gate.
 package awsauthz
 
 import (

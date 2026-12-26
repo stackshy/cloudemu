@@ -138,11 +138,10 @@ func codecFor(route *server.Route) server.Codec {
 // verifyTempCredential authenticates an STS temporary (ASIA) credential. It
 // resolves the secret STS recorded for the presented access key id, rejects an
 // unknown key or one sent without its session token (InvalidClientTokenId) or an
-// expired session (ExpiredToken), then
-// SigV4-verifies the signature against that secret. When no session store is
-// wired the credential is unverifiable, so it fails closed. The principal is
-// the session's owner (see stssrv.SessionOwner), and kind is the
-// kind of session.
+// expired session (ExpiredToken), then SigV4-verifies the signature against that
+// secret. When no session store is wired the credential is unverifiable, so it
+// fails closed. The principal is the session's owner (see stssrv.SessionOwner),
+// and kind is the kind of session.
 func verifyTempCredential(
 	r *http.Request, body []byte, akid, accountID string, sessions *stssrv.SessionStore, clock config.Clock,
 ) (principal authctx.Principal, kind stssrv.SessionKind, err error) {

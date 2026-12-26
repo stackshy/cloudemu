@@ -34,7 +34,7 @@ import (
 // The emulator does not authenticate registry requests: without --enforce-auth
 // every request is served, with or without the Basic credential
 // GetAuthorizationToken issues. Under --enforce-auth the SigV4 gate rejects
-// them with an OCI 401 (WriteAuthError), since docker sends Basic auth.
+// them with an OCI 401 and a Basic challenge, since docker sends Basic auth.
 
 // Registry v2 header names and values.
 const (

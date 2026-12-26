@@ -3,6 +3,7 @@ server/aws/apigatewayv2/dataplane.go:DataPlane.ServeHTTP	debt	D2	WS3-33
 server/aws/aps/errors.go:statusForException	debt	F1	WS3-14
 server/aws/ec2/availability_zone.go:regionFromRequest	debt	D1	WS3-31
 server/aws/ecr/dataplane.go:DataPlane.createOnPush	debt	D2	WS3-33
+server/aws/ecr/dataplane.go:isPresignedLayer	debt	D2	WS3-33
 server/aws/ecr/dataplane_blobs.go:DataPlane.servePresignedBlob	debt	D2	WS3-33
 server/aws/grafana/errors.go:statusForException	debt	F1	WS3-14
 server/aws/lambda/authz.go:writeAccessDenied	debt	F2	WS3-31

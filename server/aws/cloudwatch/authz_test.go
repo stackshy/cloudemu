@@ -19,6 +19,7 @@ func cwRequest(path, ctype, body string, header map[string]string) *http.Request
 	r := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
 	r.Header.Set("Content-Type", ctype)
 	r.Header.Set("Authorization", monitoringAuth)
+	r.Header.Set("X-Amz-Date", "20260101T000000Z")
 
 	for k, v := range header {
 		r.Header.Set(k, v)
@@ -47,7 +48,7 @@ func TestIAMChecksFollowsDispatch(t *testing.T) {
 		req  *http.Request
 		want string
 	}{
-		{"cbor", cwRequest(pathPrefix+"GraniteServiceVersion20100801/operation/PutMetricData", "application/cbor", "", cbor),
+		{"cbor", cwRequest("/service/GraniteServiceVersion20100801/operation/PutMetricData", "application/cbor", "", cbor),
 			"cloudwatch:PutMetricData"},
 		{"cbor with a query Action", cwRequest(pathPrefix+"GraniteServiceVersion20100801/operation/PutMetricData?Action=DescribeAlarms",
 			"application/cbor", "", cbor), "cloudwatch:PutMetricData"},
@@ -78,10 +79,6 @@ func TestIAMChecksFollowsDispatch(t *testing.T) {
 	}
 }
 
-// signature is the Authorization header of a signed query request, the only kind
-// the gate can deny.
-const signature = "AWS4-HMAC-SHA256 Credential=AK/20260101/us-east-1/monitoring/aws4_request, SignedHeaders=host, Signature=x"
-
 // TestDenialPerProtocol: an IAM denial answers in the protocol of the request.
 func TestDenialPerProtocol(t *testing.T) {
 	h := New(nil)
@@ -92,11 +89,11 @@ func TestDenialPerProtocol(t *testing.T) {
 		ctype  string
 		code   string
 	}{
-		"query": {cwRequest("/", formContentTypeForTest, "Action=PutMetricData", map[string]string{"Authorization": signature}),
+		"query": {cwRequest("/", formContentTypeForTest, "Action=PutMetricData", nil),
 			http.StatusForbidden, "text/xml", "<Code>AccessDenied</Code>"},
 		"json": {cwRequest("/", "application/x-amz-json-1.0", "{}", map[string]string{jsonTargetHeader: jsonTargetPrefix + "PutMetricData"}),
 			http.StatusBadRequest, jsonContentType, "AccessDeniedException"},
-		"cbor": {cwRequest(pathPrefix+"GraniteServiceVersion20100801/operation/PutMetricData", "application/cbor", "",
+		"cbor": {cwRequest("/service/GraniteServiceVersion20100801/operation/PutMetricData", "application/cbor", "",
 			map[string]string{awscbor.ProtocolHeader: awscbor.Protocol}), http.StatusForbidden, "application/cbor", "AccessDeniedException"},
 	} {
 		rec := servetest.Deny(h, tc.req, "denied")

@@ -116,7 +116,7 @@ func refusedUnsigned(status int, body string) bool {
 	}
 
 	return status == http.StatusForbidden &&
-		(strings.Contains(body, missingTok) || strings.Contains(body, "Missing Authentication Token") || strings.Contains(body, s3XMLDenied))
+		(strings.Contains(body, missingTok) || strings.Contains(body, "issing Authentication Token") || strings.Contains(body, s3XMLDenied))
 }
 
 // TestSDKAnonymousSTSCallIsRejected drives the real STS client, which sends

@@ -43,16 +43,6 @@ Content-Type: text/xml
 <?xml version="1.0" encoding="UTF-8"?>
 <ErrorResponse><Error><Type>Sender</Type><Code>AccessDenied</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
-## writeAccessDenied
-status: 403
-Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: AccessDeniedException
-
-{
-  "Message": "golden \"msg\" & <tag>",
-  "__type": "AccessDeniedException"
-}
-
 ## awsrestxml.WriteNotImplemented
 status: 501
 Content-Type: application/xml
