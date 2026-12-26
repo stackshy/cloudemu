@@ -322,6 +322,19 @@ func (a *API) ModifyListener(ctx context.Context, input driver.ModifyListenerInp
 		func(ctx context.Context) error { return a.Mock.ModifyListener(ctx, input) })
 }
 
+func (a *API) PurgeAzureLoadBalancer(ctx context.Context, rg string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.PurgeAzureLoadBalancer(ctx, rg, name)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "PurgeAzureLoadBalancer", CanFail: true},
+		func() map[string]any { return map[string]any{"rg": rg, "name": name} },
+		func(ctx context.Context) error { return a.Mock.PurgeAzureLoadBalancer(ctx, rg, name) })
+}
+
 func (a *API) PutLBAttributes(ctx context.Context, lbARN string, attrs driver.LBAttributes) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

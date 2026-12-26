@@ -134,6 +134,9 @@ func (a *API) DeleteRevision(ctx context.Context, name string) error {
 }
 
 func (a *API) DeleteRevisionWithOptions(ctx context.Context, name string, opts driver.DeleteOptions) (*driver.Revision, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteRevisionWithOptions(ctx, name, opts)
 	}

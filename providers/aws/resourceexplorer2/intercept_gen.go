@@ -8,12 +8,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/resourceexplorer2/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -27,6 +28,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) AssociateDefaultView(ctx context.Context, arn string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AssociateDefaultView(ctx, arn)
 	}
@@ -37,6 +41,9 @@ func (a *API) AssociateDefaultView(ctx context.Context, arn string) error {
 }
 
 func (a *API) CreateIndex(ctx context.Context, tags map[string]string) (*driver.Index, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateIndex(ctx, tags)
 	}
@@ -47,6 +54,9 @@ func (a *API) CreateIndex(ctx context.Context, tags map[string]string) (*driver.
 }
 
 func (a *API) CreateView(ctx context.Context, in driver.ViewInput) (*driver.View, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateView(ctx, in)
 	}
@@ -57,6 +67,9 @@ func (a *API) CreateView(ctx context.Context, in driver.ViewInput) (*driver.View
 }
 
 func (a *API) DeleteIndex(ctx context.Context, arn string) (*driver.Index, time.Time, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteIndex(ctx, arn)
 	}
@@ -67,6 +80,9 @@ func (a *API) DeleteIndex(ctx context.Context, arn string) (*driver.Index, time.
 }
 
 func (a *API) DeleteView(ctx context.Context, arn string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteView(ctx, arn)
 	}
@@ -77,6 +93,9 @@ func (a *API) DeleteView(ctx context.Context, arn string) error {
 }
 
 func (a *API) DisassociateDefaultView(ctx context.Context) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DisassociateDefaultView(ctx)
 	}
@@ -87,6 +106,9 @@ func (a *API) DisassociateDefaultView(ctx context.Context) error {
 }
 
 func (a *API) GetDefaultView(ctx context.Context) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetDefaultView(ctx)
 	}
@@ -97,6 +119,9 @@ func (a *API) GetDefaultView(ctx context.Context) (string, error) {
 }
 
 func (a *API) GetIndex(ctx context.Context) (*driver.Index, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetIndex(ctx)
 	}
@@ -107,6 +132,9 @@ func (a *API) GetIndex(ctx context.Context) (*driver.Index, error) {
 }
 
 func (a *API) GetView(ctx context.Context, arn string) (*driver.View, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetView(ctx, arn)
 	}
@@ -117,6 +145,9 @@ func (a *API) GetView(ctx context.Context, arn string) (*driver.View, error) {
 }
 
 func (a *API) ListIndexes(ctx context.Context) ([]driver.Index, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListIndexes(ctx)
 	}
@@ -127,6 +158,9 @@ func (a *API) ListIndexes(ctx context.Context) ([]driver.Index, error) {
 }
 
 func (a *API) ListTagsForResource(ctx context.Context, arn string) (map[string]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTagsForResource(ctx, arn)
 	}
@@ -137,6 +171,9 @@ func (a *API) ListTagsForResource(ctx context.Context, arn string) (map[string]s
 }
 
 func (a *API) ListViews(ctx context.Context) ([]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListViews(ctx)
 	}
@@ -147,6 +184,9 @@ func (a *API) ListViews(ctx context.Context) ([]string, error) {
 }
 
 func (a *API) TagResource(ctx context.Context, arn string, tags map[string]string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TagResource(ctx, arn, tags)
 	}
@@ -157,6 +197,9 @@ func (a *API) TagResource(ctx context.Context, arn string, tags map[string]strin
 }
 
 func (a *API) UntagResource(ctx context.Context, arn string, keys []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UntagResource(ctx, arn, keys)
 	}
@@ -167,6 +210,9 @@ func (a *API) UntagResource(ctx context.Context, arn string, keys []string) erro
 }
 
 func (a *API) UpdateView(ctx context.Context, arn string, in driver.ViewUpdate) (*driver.View, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateView(ctx, arn, in)
 	}

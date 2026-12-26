@@ -7,13 +7,14 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -27,6 +28,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) Create(ctx context.Context, cfg dbdriver.TableConfig) (*Item, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Create(ctx, cfg)
 	}
@@ -40,6 +44,9 @@ func (a *API) Create(ctx context.Context, cfg dbdriver.TableConfig) (*Item, erro
 }
 
 func (a *API) Delete(ctx context.Context, id string, force ...bool) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Delete(ctx, id, force...)
 	}
@@ -51,6 +58,9 @@ func (a *API) Delete(ctx context.Context, id string, force ...bool) error {
 }
 
 func (a *API) Get(ctx context.Context, id string) (*Item, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Get(ctx, id)
 	}
@@ -61,6 +71,9 @@ func (a *API) Get(ctx context.Context, id string) (*Item, error) {
 }
 
 func (a *API) Purge(ctx context.Context) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		a.Mock.Purge(ctx)
 
@@ -74,6 +87,9 @@ func (a *API) Purge(ctx context.Context) {
 }
 
 func (a *API) Swap(ctx context.Context, out string) (*Item, *Item, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Swap(ctx, out)
 	}
@@ -87,6 +103,9 @@ func (a *API) Swap(ctx context.Context, out string) (*Item, *Item, error) {
 }
 
 func (a *API) Update(ctx context.Context, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Update(ctx, id)
 	}
