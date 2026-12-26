@@ -781,6 +781,7 @@ func timestreamWant() servetest.Observed {
 		"table.Table.RetentionProperties.MagneticStoreRetentionPeriodInDays":   `73`,
 		store + "EnableMagneticStoreWrites":                                    `true`,
 		store + "MagneticStoreRejectedDataLocation.S3Configuration.BucketName": `"rt-rejected"`,
+
 		"tags.Tags.0.Value": `"metrics"`,
 	}
 }
