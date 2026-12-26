@@ -108,17 +108,17 @@ func (m *Mock) UpdateGroup(_ context.Context, id string, u LogGroupUpdate) (*Log
 		}
 	}
 
-	return m.changeGroup(id, func(g *LogGroup) {
+	return m.changeGroup(id, func(edit *LogGroup) {
 		if u.DisplayName != nil {
-			g.DisplayName = *u.DisplayName
+			edit.DisplayName = *u.DisplayName
 		}
 
 		if u.Description != nil {
-			g.Description = *u.Description
+			edit.Description = *u.Description
 		}
 
 		if u.FreeformTags != nil {
-			g.FreeformTags = copyTags(u.FreeformTags)
+			edit.FreeformTags = copyTags(u.FreeformTags)
 		}
 	}), nil
 }
@@ -179,7 +179,7 @@ func (m *Mock) MoveGroup(_ context.Context, id, compartmentID string) error {
 			"log group %q already exists in compartment %s", g.DisplayName, compartmentID)
 	}
 
-	m.changeGroup(id, func(g *LogGroup) { g.CompartmentID = compartmentID })
+	m.changeGroup(id, func(edit *LogGroup) { edit.CompartmentID = compartmentID })
 	m.moveLogsOf(id, compartmentID)
 
 	return nil

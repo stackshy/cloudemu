@@ -146,22 +146,22 @@ func (m *Mock) UpdateCompartment(
 
 	var out *CompartmentInfo
 
-	m.compartments.Update(id, func(c *compartment) *compartment {
+	m.compartments.Update(id, func(edit *compartment) *compartment {
 		if upd.Name != "" {
-			c.Name = upd.Name
+			edit.Name = upd.Name
 		}
 
 		if upd.Description != "" {
-			c.Description = upd.Description
+			edit.Description = upd.Description
 		}
 
 		if upd.FreeformTags != nil {
-			c.FreeformTags = copyTags(upd.FreeformTags)
+			edit.FreeformTags = copyTags(upd.FreeformTags)
 		}
 
-		out = toCompartmentInfo(c)
+		out = toCompartmentInfo(edit)
 
-		return c
+		return edit
 	})
 
 	return out, nil

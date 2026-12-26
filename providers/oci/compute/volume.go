@@ -496,26 +496,26 @@ func (m *Mock) UpdateBlockVolume(_ context.Context, id string, upd Update, sizeI
 
 	var info driver.VolumeInfo
 
-	m.volumes.Update(id, func(v *volumeData) *volumeData {
+	m.volumes.Update(id, func(vol *volumeData) *volumeData {
 		if sizeInGBs != 0 {
-			v.Size = sizeInGBs
+			vol.Size = sizeInGBs
 		}
 
 		if vpusPerGB != 0 {
-			v.VpusPerGB = vpusPerGB
+			vol.VpusPerGB = vpusPerGB
 		}
 
 		if upd.DisplayName != nil {
-			v.Tags = withTag(v.Tags, TagDisplayName, *upd.DisplayName)
+			vol.Tags = withTag(vol.Tags, TagDisplayName, *upd.DisplayName)
 		}
 
 		if upd.Tags != nil {
-			v.Tags = replaceTags(v.Tags, upd.Tags)
+			vol.Tags = replaceTags(vol.Tags, upd.Tags)
 		}
 
-		info = toVolumeInfo(v)
+		info = toVolumeInfo(vol)
 
-		return v
+		return vol
 	})
 
 	return &info, nil

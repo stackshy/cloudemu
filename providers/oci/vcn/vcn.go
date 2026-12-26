@@ -394,10 +394,10 @@ func (m *Mock) AddVCNCIDR(_ context.Context, vcnID, cidr string) error {
 		}
 	}
 
-	m.vcns.Update(vcnID, func(v *vcnData) *vcnData {
-		v.CIDRBlocks = append(v.CIDRBlocks, cidr)
+	m.vcns.Update(vcnID, func(edit *vcnData) *vcnData {
+		edit.CIDRBlocks = append(edit.CIDRBlocks, cidr)
 
-		return v
+		return edit
 	})
 
 	return nil
@@ -430,10 +430,10 @@ func (m *Mock) RemoveVCNCIDR(_ context.Context, vcnID, cidr string) error {
 		}
 	}
 
-	m.vcns.Update(vcnID, func(v *vcnData) *vcnData {
-		v.CIDRBlocks = slices.Delete(v.CIDRBlocks, at, at+1)
+	m.vcns.Update(vcnID, func(edit *vcnData) *vcnData {
+		edit.CIDRBlocks = slices.Delete(edit.CIDRBlocks, at, at+1)
 
-		return v
+		return edit
 	})
 
 	return nil

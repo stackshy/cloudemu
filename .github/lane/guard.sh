@@ -1,1 +1,2 @@
-go test -count=1 ./internal/archguard/... -run "Guard|Fixtures"
+go test -count=1 ./internal/archguard/... ./internal/clonegen/...
+go test -count=1 ./persist -run TestGuard

@@ -303,10 +303,10 @@ func (m *Mock) clearBreach(id string) {
 		return
 	}
 
-	m.alarms.Update(id, func(rec *alarmRecord) *alarmRecord {
-		rec.breachSince = time.Time{}
+	m.alarms.Update(id, func(edit *alarmRecord) *alarmRecord {
+		edit.breachSince = time.Time{}
 
-		return rec
+		return edit
 	})
 }
 
@@ -316,12 +316,12 @@ func (m *Mock) transition(id, status, reason string) {
 		return
 	}
 
-	m.alarms.Update(id, func(rec *alarmRecord) *alarmRecord {
-		if rec.status != status {
-			rec.moveTo(status, reason, m.opts.Clock.Now().UTC())
+	m.alarms.Update(id, func(edit *alarmRecord) *alarmRecord {
+		if edit.status != status {
+			edit.moveTo(status, reason, m.opts.Clock.Now().UTC())
 		}
 
-		return rec
+		return edit
 	})
 }
 
