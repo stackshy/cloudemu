@@ -6,6 +6,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/enginetest"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	driver "github.com/stackshy/cloudemu/v2/services/cache/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -39,4 +40,26 @@ func TestEngineCallDoesNotHoldServiceLock(t *testing.T) {
 			})
 		})
 	}
+}
+
+// TestDeleteDespiteEngineFailure: a delete is accepted before the server is
+// gone, so an engine that cannot stop it fails no delete.
+func TestDeleteDespiteEngineFailure(t *testing.T) {
+	ctx := context.Background()
+	rec := &enginetest.Recorder{}
+	m := New(config.NewOptions(config.WithCacheEngine(rec.Cache())))
+
+	if _, err := m.CreateCache(ctx, driver.CacheConfig{Name: "c1", Engine: "redis"}); err != nil {
+		t.Fatal(err)
+	}
+
+	gap := &servetest.Gap{Issues: []string{"B3"}, Symptom: "the delete failed with its engine"}
+
+	servetest.Expect(t, gap, "delete despite an engine failure", func() error {
+		return rec.DeleteDespiteFailure(t, func() error { return m.DeleteCache(ctx, "c1") }, func() bool {
+			_, err := m.GetCache(ctx, "c1")
+
+			return err == nil
+		})
+	})
 }
