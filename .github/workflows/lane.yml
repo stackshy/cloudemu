@@ -12,8 +12,8 @@
   "actions": "read"
  },
  "jobs": {
-  "azall": {
-   "name": "azall",
+  "cmd": {
+   "name": "cmd",
    "runs-on": "ubuntu-latest",
    "timeout-minutes": 75,
    "steps": [
@@ -38,7 +38,7 @@
      "with": {
       "name": "gomod",
       "path": "/tmp/seed",
-      "run-id": "51916309101",
+      "run-id": "51930107456",
       "github-token": "${{ github.token }}"
      }
     },
@@ -49,7 +49,7 @@
      "with": {
       "name": "gocache",
       "path": "/tmp/seed",
-      "run-id": "51916309101",
+      "run-id": "51930107456",
       "github-token": "${{ github.token }}"
      }
     },
@@ -63,7 +63,7 @@
     },
     {
      "name": "run",
-     "run": "export PATH=\"$(go env GOPATH)/bin:$PATH\"\nbash \"$RUNNER_TEMP/lane/run.sh\" lines \"$RUNNER_TEMP/lane/azall.sh\""
+     "run": "export PATH=\"$(go env GOPATH)/bin:$PATH\"\nbash \"$RUNNER_TEMP/lane/run.sh\" lines \"$RUNNER_TEMP/lane/cmd.sh\""
     }
    ]
   }
