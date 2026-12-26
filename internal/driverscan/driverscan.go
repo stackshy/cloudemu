@@ -13,8 +13,11 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 const (
@@ -680,6 +683,12 @@ type Method struct {
 // MockMethodsWithSignatures returns the exported methods of the Mock type
 // declared in dir, sorted by name.
 func MockMethodsWithSignatures(dir string) ([]Method, error) {
+	return mockMethods(dir, ast.IsExported)
+}
+
+// mockMethods returns the methods of the Mock type declared in dir whose name
+// keep accepts, sorted by name.
+func mockMethods(dir string, keep func(name string) bool) ([]Method, error) {
 	fset := token.NewFileSet()
 
 	files, err := ParseDir(fset, dir, 0)
@@ -694,7 +703,7 @@ func MockMethodsWithSignatures(dir string) ([]Method, error) {
 
 		for _, decl := range file.Decls {
 			fn, ok := decl.(*ast.FuncDecl)
-			if !ok || !fn.Name.IsExported() {
+			if !ok || !keep(fn.Name.Name) {
 				continue
 			}
 
@@ -850,6 +859,43 @@ func MethodMarkers(dir string) ([]Marker, error) {
 	}
 
 	return out, nil
+}
+
+// MarkerOperation is the //cloudemu:operation <kind> marker kind. It makes the
+// interceptor chain record an operation of that codec family for every call of
+// the method that succeeds.
+const MarkerOperation = "operation"
+
+// OperationMarkers returns the //cloudemu:operation markers on the methods of
+// dir, in file and line order.
+func OperationMarkers(dir string) ([]Marker, error) {
+	all, err := MethodMarkers(dir)
+	if err != nil {
+		return nil, err
+	}
+
+	return slices.DeleteFunc(all, func(mk Marker) bool { return mk.Kind != MarkerOperation }), nil
+}
+
+// DescribeName is the name of the Mock method that describes the operation of
+// the marked method: CreateInstance has createInstanceOperation.
+func DescribeName(method string) string {
+	first, size := utf8.DecodeRuneInString(method)
+
+	return string(unicode.ToLower(first)) + method[size:] + "Operation"
+}
+
+// DescribeMethod returns the method that describes the operation of the
+// marked Mock method of dir; ok is false when there is none.
+func DescribeMethod(dir, method string) (m Method, ok bool, err error) {
+	name := DescribeName(method)
+
+	found, err := mockMethods(dir, func(n string) bool { return n == name })
+	if err != nil || len(found) == 0 {
+		return Method{}, false, err
+	}
+
+	return found[0], true, nil
 }
 
 func declDoc(gd *ast.GenDecl, ts *ast.TypeSpec) string {
