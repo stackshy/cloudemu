@@ -47,6 +47,13 @@ type cliRestartRow struct {
 	after  [][]string
 	want   string
 	gap    *servetest.Gap
+
+	// enforceAuth starts serve with --enforce-auth; the aws CLI then signs
+	// with seededAWSKey, and gcloud sends an access token of a service account.
+	enforceAuth bool
+	// handOver may change the tools for the after calls, given the output of
+	// the last before call.
+	handOver func(out string, tools map[string]cli) error
 }
 
 // TestCLIRestart holds the rows that use a real CLI, restart serve with
@@ -117,6 +124,13 @@ func TestCLIRestart(t *testing.T) {
 				"gcloud", "billing", "projects", "describe", "cli-billing", "--format=value(billingAccountName,billingEnabled)",
 			}},
 			want: `(?m)^billingAccounts/012345-567890-ABCDEF\s+True$`,
+		},
+		{
+			name: "gcloud-access-token", leg: servetest.LegGCP, tools: []string{"gcloud"}, enforceAuth: true,
+			before: [][]string{{"gcloud", "storage", "buckets", "create", "gs://cli-token-bucket"}},
+			after:  [][]string{{"gcloud", "storage", "ls"}},
+			want:   `(?m)^gs://cli-token-bucket/$`,
+			gap:    &servetest.Gap{Issues: []string{"A7"}, Symptom: "401"},
 		},
 	})
 }
@@ -203,7 +217,12 @@ func runCLIRestartRows(t *testing.T, rows []cliRestartRow) {
 				t.Fatal(err)
 			}
 
-			inst := servetest.Start(t, servetest.WithLeg(r.leg), servetest.WithProviders(clouds...), servetest.WithPersist("scheduled"))
+			opts := []servetest.Option{servetest.WithLeg(r.leg), servetest.WithProviders(clouds...), servetest.WithPersist("scheduled")}
+			if r.enforceAuth {
+				opts = append(opts, servetest.WithEnforceAuth(""))
+			}
+
+			inst := servetest.Start(t, opts...)
 
 			servetest.Expect(t, r.gap, r.name, func() error { return runCLIRestart(t, inst, r) })
 		})
@@ -219,8 +238,13 @@ type cliTool struct {
 
 func cliRestartTools() map[string]cliTool {
 	return map[string]cliTool{
-		"aws": {cloud: servetest.AWS, setup: func(_ context.Context, t *testing.T, inst *servetest.Instance) (cli, error) {
-			return awsCLI(t, inst), nil
+		"aws": {cloud: servetest.AWS, setup: func(ctx context.Context, t *testing.T, inst *servetest.Instance) (cli, error) {
+			c := awsCLI(t, inst)
+			if inst.AdminToken == "" {
+				return c, nil
+			}
+
+			return c.withEnv("AWS_ACCESS_KEY_ID="+seededAWSKey.id, "AWS_SECRET_ACCESS_KEY="+seededAWSKey.secret), seedAWSKey(ctx, inst)
 		}},
 		"az": {cloud: servetest.Azure, setup: func(ctx context.Context, t *testing.T, inst *servetest.Instance) (cli, error) {
 			if err := ensureAzureSubscription(ctx, inst, azureSub); err != nil {
@@ -229,7 +253,16 @@ func cliRestartTools() map[string]cliTool {
 
 			return azCLI(ctx, t, inst)
 		}},
-		"gcloud": {cloud: servetest.GCP, setup: gcloudCLI},
+		"gcloud": {cloud: servetest.GCP, setup: func(ctx context.Context, t *testing.T, inst *servetest.Instance) (cli, error) {
+			c, err := gcloudCLI(ctx, t, inst)
+			if err != nil || inst.AdminToken == "" {
+				return c, err
+			}
+
+			token, err := gcpAccessToken(ctx, inst, "cli-token")
+
+			return c.withEnv("CLOUDSDK_AUTH_ACCESS_TOKEN=" + token), err
+		}},
 	}
 }
 
@@ -277,13 +310,20 @@ func runCLIRestart(t *testing.T, inst *servetest.Instance, r cliRestartRow) erro
 		return err
 	}
 
-	if _, err := runCLISteps(ctx, tools, r.before); err != nil {
+	out, err := runCLISteps(ctx, tools, r.before)
+	if err != nil {
 		return err
+	}
+
+	if r.handOver != nil {
+		if err := r.handOver(out, tools); err != nil {
+			return err
+		}
 	}
 
 	inst.Restart(servetest.StopGraceful)
 
-	out, err := runCLISteps(ctx, tools, r.after)
+	out, err = runCLISteps(ctx, tools, r.after)
 	if err != nil {
 		return fmt.Errorf("after the restart: %w", err)
 	}
@@ -351,6 +391,11 @@ func runTool(ctx context.Context, env []string, path string, args ...string) (cl
 type cli struct {
 	path string
 	env  []string
+}
+
+// withEnv returns c with extra environment, which wins over what c has.
+func (c cli) withEnv(kv ...string) cli {
+	return cli{path: c.path, env: slices.Concat(c.env, kv)}
 }
 
 func (c cli) ok(ctx context.Context, args ...string) (string, error) {
