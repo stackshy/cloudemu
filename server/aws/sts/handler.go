@@ -3,9 +3,10 @@
 // handler and GetCallerIdentity / AssumeRole / GetSessionToken work against
 // cloudemu's configured identity.
 //
-// STS has no backing driver: identity is derived from the AccountID and Region
-// the AWS server was configured with. This exists so SDK code paths that call
-// sts:GetCallerIdentity or sts:AssumeRole on init succeed against cloudemu.
+// The sessions live in the iamdriver.Sessions driver; identity is derived from
+// the AccountID and Region the AWS server was configured with. This exists so SDK
+// code paths that call sts:GetCallerIdentity or sts:AssumeRole on init succeed
+// against cloudemu.
 //
 // STS shares the AWS query wire shape with EC2, RDS, Redshift, IAM, and the
 // other query-protocol handlers (POST + form-encoded body, XML response). To
@@ -57,9 +58,9 @@ type roleTrustEvaluator interface {
 }
 
 // Handler serves STS query-protocol requests. It carries the account and region
-// the AWS server was configured with. It has no backing driver of its own, but
-// when an IAM driver that can evaluate trust policies is wired, AssumeRole
-// enforces the target role's trust policy and existence.
+// the AWS server was configured with. When an IAM driver that can evaluate trust
+// policies is wired, AssumeRole enforces the target role's trust policy and
+// existence.
 type Handler struct {
 	accountID string
 	region    string
@@ -73,32 +74,19 @@ type Handler struct {
 	// roles resolves the role an AssumeRole-family call will assume, so its
 	// stored ARN is the resource the gate authorizes. Nil without IAM.
 	roles roleGetter
-	// sessions, when set, records the temporary credentials this handler mints
-	// so the SigV4 authentication gate can verify signatures made with them. It
-	// is wired only when EnforceAuth is on; left nil the handler returns the
-	// fixed synthetic credentials it always has (auth-off byte-for-byte).
-	sessions *SessionStore
-
-	// identities resolves the caller and remembers the identity behind each
-	// temporary access key this handler mints, so a later GetCallerIdentity
-	// made with that key reflects the call that minted it. With EnforceAuth
-	// off every mint shares one fixed access key id (see synthCredentials),
-	// so only the latest mint is remembered. That is a known limitation of
-	// the unauthenticated default.
+	// sessions issues the temporary credentials and knows who they act as.
+	sessions iamdriver.Sessions
+	// identities resolves the caller, also one that signs with a session of
+	// this STS.
 	identities *awsidentity.Resolver
 }
-
-// SetSessions wires the temporary-credential store. When set, AssumeRole /
-// GetSessionToken / GetFederationToken (and the other credential-minting
-// operations) issue unique, verifiable credentials recorded in the store.
-func (h *Handler) SetSessions(s *SessionStore) { h.sessions = s }
 
 // New returns an STS handler that reports the given accountID and region. Empty
 // values fall back to sensible defaults so a well-formed identity is always
 // returned. When iam is non-nil and can evaluate trust policies, AssumeRole
 // checks the target role's trust policy (and existence); otherwise AssumeRole
-// stays permissive.
-func New(accountID, region string, iam iamdriver.IAM) *Handler {
+// stays permissive. sessions issues the credentials.
+func New(accountID, region string, iam iamdriver.IAM, sessions iamdriver.Sessions) *Handler {
 	if accountID == "" {
 		accountID = defaultAccountID
 	}
@@ -107,7 +95,9 @@ func New(accountID, region string, iam iamdriver.IAM) *Handler {
 		region = defaultRegion
 	}
 
-	h := &Handler{accountID: accountID, region: region, identities: awsidentity.New(accountID, iam)}
+	h := &Handler{
+		accountID: accountID, region: region, sessions: sessions, identities: awsidentity.New(accountID, iam, sessions),
+	}
 	if te, ok := iam.(roleTrustEvaluator); ok {
 		h.trust = te
 	}
@@ -127,8 +117,8 @@ func New(accountID, region string, iam iamdriver.IAM) *Handler {
 	return h
 }
 
-// SetIdentities replaces the handler's identity resolver with a shared one,
-// so other handlers resolve the sessions this handler mints.
+// SetIdentities replaces the handler's identity resolver with the one the
+// other handlers use.
 func (h *Handler) SetIdentities(r *awsidentity.Resolver) { h.identities = r }
 
 const (

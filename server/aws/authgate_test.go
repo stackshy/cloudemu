@@ -19,7 +19,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/authctx"
-	stssrv "github.com/stackshy/cloudemu/v2/server/aws/sts"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsauthz"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
@@ -54,10 +53,6 @@ func (principalProbe) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func newProbeServer(d Drivers) *server.Server {
 	if d.Clock == nil {
 		d.Clock = config.RealClock{}
-	}
-
-	if d.STSSessions == nil && d.EnforceAuth {
-		d.STSSessions = stssrv.NewSessionStore(d.Clock)
 	}
 
 	hs, sets := handlers(d)

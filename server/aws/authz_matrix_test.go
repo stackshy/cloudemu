@@ -16,6 +16,7 @@ import (
 	"github.com/fxamacker/cbor/v2"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
@@ -95,9 +96,8 @@ const (
 func matrixServer(t *testing.T, mutate func(*Drivers)) (*httptest.Server, *awsprovider.Provider) {
 	t.Helper()
 
-	cloud := cloudemu.NewAWS()
+	cloud := cloudemu.NewAWS(config.WithEnforceAuth())
 	d := DriversFrom(cloud)
-	d.EnforceAuth = true
 	d.K8sAPI = kubernetes.NewAPIServer()
 
 	if mutate != nil {
