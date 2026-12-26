@@ -368,6 +368,36 @@ func TestQueryGrantableRolesMatchesResourceType(t *testing.T) {
 			[]string{"roles/securitycenter.externalSystemsEditor", "roles/securitycenter.findingsStateSetter"},
 			[]string{"roles/securitycenter.muteConfigsViewer"},
 		},
+		{
+			"//cloudresourcemanager.googleapis.com/tagKeys/281480000000001",
+			[]string{"roles/resourcemanager.tagHoldAdmin", "roles/resourcemanager.tagUser"},
+			[]string{"roles/resourcemanager.folderCreator"},
+		},
+		{
+			"//cloudresourcemanager.googleapis.com/tagValues/281480000000002",
+			[]string{"roles/resourcemanager.tagHoldAdmin", "roles/resourcemanager.tagUser"},
+			[]string{"roles/resourcemanager.folderCreator"},
+		},
+		{
+			"//gkehub.googleapis.com/" + parent + "/locations/global/memberships/m",
+			[]string{"roles/gkehub.scopeViewer", "roles/gkehub.viewer"},
+			[]string{objectViewer},
+		},
+		{
+			"//apigee.googleapis.com/organizations/" + testProject + "/environments/prod",
+			[]string{"roles/apigee.deploymentInvoker"},
+			[]string{"roles/apigee.portalAdmin"},
+		},
+		{
+			"//aiplatform.googleapis.com/" + parent + "/locations/us-central1/featureGroups/g",
+			[]string{"roles/aiplatform.featurestoreUser"},
+			[]string{"roles/aiplatform.tensorboardWebAppUser"},
+		},
+		{
+			"//proximitybeacon.googleapis.com/beacons/3!0123",
+			[]string{"roles/proximitybeacon.attachmentViewer"},
+			[]string{objectViewer},
+		},
 	} {
 		got := grantableOn(t, svc, tc.resource)
 

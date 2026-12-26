@@ -39,10 +39,14 @@ func permissionService(api string) string {
 // https://cloud.google.com/iam/docs/resource-types-with-policies
 func childTypes() map[string]string {
 	return map[string]string{
+		"aiplatform.featureGroups": "featureMonitors features",
 		"aiplatform.reasoningEngines": "memories memoryRevisions reasoningEngineRuntimeRevisions " +
 			"sandboxEnvironments sessionEvents sessions",
 		"analyticshub.dataExchanges": "listings queryTemplates",
 		"apigateway.apis":            "apiconfigs",
+		"apigee.environments": "archivedeployments caches deployments flowhooks keystorealiases keystores " +
+			"keyvaluemapentries keyvaluemaps queries references resourcefiles targetservers traceconfig " +
+			"traceconfigoverrides tracesessions",
 		"artifactregistry.repositories": "aptartifacts attachments dockerimages files kfpartifacts mavenartifacts " +
 			"npmpackages packages pythonpackages rules tags versions yumartifacts",
 		"beyondcorp.securityGateways": "sgApplications",
@@ -69,6 +73,7 @@ func childTypes() map[string]string {
 		"dataplex.zones":      "assetActions assets entities partitions zoneActions",
 		"datastore.databases": allChildTypes,
 		"dns.managedZones":    "changes dnsKeys managedZoneOperations resourceRecordSets",
+		"gkehub.memberships":  "membershipbindings membershipfeatures rbacrolebindings",
 		"healthcare.datasets": allChildTypes,
 		"iam.serviceAccounts": "serviceAccountApiKeyBindings serviceAccountKeys",
 		"iam.workforcePools": "workforcePoolInstalledApps workforcePoolProviderKeys " +
@@ -79,6 +84,9 @@ func childTypes() map[string]string {
 		"metastore.services":          "backups databases imports migrations tables",
 		"networkconnectivity.hubs":    "groups hubRouteTables hubRoutes",
 		"privateca.caPools":           "certificateAuthorities certificateRevocationLists certificates",
+		"proximitybeacon.beacons":     "attachments",
+		"resourcemanager.tagKeys":     "tagHolds tagValueBindings tagValues",
+		"resourcemanager.tagValues":   "tagHolds tagValueBindings",
 		"run.jobs":                    "executions tasks",
 		"run.services":                "configurations revisions routes",
 		"secretmanager.secrets":       "versions",
