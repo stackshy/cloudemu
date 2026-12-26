@@ -35,7 +35,6 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	cosmosprov "github.com/stackshy/cloudemu/v2/providers/azure/cosmosdb"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
@@ -57,17 +56,14 @@ const (
 
 // Handler serves Cosmos DB SQL API requests against a database driver.
 type Handler struct {
-	db dbdriver.Database
-
-	// meta is the provider's Cosmos resource store: the databases that exist
-	// (keyed by their account-qualified identity, see dbNS), provisioned
+	// db also carries the Cosmos resource state (Meta): the databases that
+	// exist (keyed by their account-qualified identity, see dbNS), provisioned
 	// throughput keyed by resource id ("_rid"), container and collection
 	// settings, RBAC and scripts. The generic driver has a flat table namespace
 	// with no account or database grouping, so the handler records databases
 	// there and qualifies every container's driver-table name by its account
-	// and database (see qualify). Keeping it in the provider puts it in the
-	// snapshot.
-	meta *cosmosprov.Meta
+	// and database (see qualify).
+	db Store
 
 	// attrs reads container settings (default TTL, unique keys, indexing
 	// policy) through meta and keeps the per-item TTL expiry bookkeeping. See
@@ -99,28 +95,23 @@ type clockProvider interface {
 	Clock() config.Clock
 }
 
-// metaProvider is the optional capability the Azure cosmos provider exposes to
-// share its Cosmos resource store. Other drivers get a private store.
-type metaProvider interface {
-	Meta() *cosmosprov.Meta
+// Store is the Cosmos backend the handler needs: the item tables and the
+// Cosmos resource state beside them.
+type Store interface {
+	dbdriver.Database
+	Meta() dbdriver.CosmosMeta
 }
 
 // New returns a Cosmos handler backed by db.
-func New(db dbdriver.Database) *Handler {
+func New(db Store) *Handler {
 	clock := config.Clock(config.RealClock{})
 	if cp, ok := db.(clockProvider); ok && cp.Clock() != nil {
 		clock = cp.Clock()
 	}
 
-	meta := cosmosprov.NewMeta(clock)
-	if mp, ok := db.(metaProvider); ok && mp.Meta() != nil {
-		meta = mp.Meta()
-	}
-
 	return &Handler{
 		db:      db,
-		meta:    meta,
-		attrs:   newAttrsStore(clock, meta),
+		attrs:   newAttrsStore(clock, db.Meta()),
 		writeMu: newKeyedMutex(),
 		clock:   clock,
 	}
@@ -159,7 +150,7 @@ func dbNS(account, db string) string {
 
 // databaseExists reports whether database db has been created in account.
 func (h *Handler) databaseExists(account, db string) bool {
-	return h.meta.DatabaseExists(dbNS(account, db))
+	return h.db.Meta().DatabaseExists(dbNS(account, db))
 }
 
 // registerDatabase records that database (account, db) exists, returning false
@@ -168,7 +159,7 @@ func (h *Handler) databaseExists(account, db string) bool {
 // planes share this one databases set, so a database created through either is
 // visible to the other.
 func (h *Handler) registerDatabase(account, db string) bool {
-	return h.meta.RegisterDatabase(dbNS(account, db))
+	return h.db.Meta().RegisterDatabase(dbNS(account, db))
 }
 
 // tsOf renders a stored write time as a _ts; 0, which the wire shapes omit,
@@ -214,7 +205,7 @@ func (h *Handler) cascadeDeleteDatabase(ctx context.Context, account, db string)
 	}
 
 	// Forget the database and its own shared-throughput offer, if any.
-	h.meta.DeleteDatabase(ns)
+	h.db.Meta().DeleteDatabase(ns)
 
 	return nil
 }
@@ -222,7 +213,7 @@ func (h *Handler) cascadeDeleteDatabase(ctx context.Context, account, db string)
 // dropContainer forgets everything recorded beside a container's table: its
 // settings, offer, scripts and per-item TTL bookkeeping.
 func (h *Handler) dropContainer(table string) {
-	h.meta.DeleteContainer(table)
+	h.db.Meta().DeleteContainer(table)
 	h.attrs.delete(table)
 }
 
@@ -700,7 +691,7 @@ func (h *Handler) PurgeAccount(ctx context.Context, account string) {
 
 	// Drop the account's databases, container settings, offers, scripts and
 	// RBAC records in one step.
-	h.meta.PurgeAccount(account)
+	h.db.Meta().PurgeAccount(account)
 
 	// Tear down the driver namespace in one step: the account's own table, its
 	// "{account}/…" container tables, and its discovery attributes.
@@ -1474,7 +1465,7 @@ func (h *Handler) makeDatabaseResource(account, id string) databaseResource {
 			RID:   rid,
 			Self:  "dbs/" + rid + "/",
 			ETag:  `"` + rid + `"`,
-			TS:    tsOf(h.meta.DatabaseUpdatedAt(key)),
+			TS:    tsOf(h.db.Meta().DatabaseUpdatedAt(key)),
 			Attac: "attachments/",
 		},
 		Colls: "colls/",
@@ -1501,7 +1492,7 @@ func (h *Handler) makeContainerResource(
 			RID:   rid,
 			Self:  "dbs/" + resourceRID(dbNS(account, db)) + "/colls/" + rid + "/",
 			ETag:  `"` + rid + `"`,
-			TS:    tsOf(h.meta.ContainerUpdatedAt(table)),
+			TS:    tsOf(h.db.Meta().ContainerUpdatedAt(table)),
 			Attac: "attachments/",
 		},
 		Docs:            "docs/",
@@ -1548,7 +1539,7 @@ func (h *Handler) addSystemProps(item map[string]any, loc docLocation) {
 	}
 
 	if _, ok := item["_ts"]; !ok {
-		item["_ts"] = tsOf(h.meta.ContainerUpdatedAt(loc.table))
+		item["_ts"] = tsOf(h.db.Meta().ContainerUpdatedAt(loc.table))
 	}
 
 	if _, ok := item["_attachments"]; !ok {

@@ -5,8 +5,8 @@ import (
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/providers/azure/aro"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/aro/driver"
 )
 
 // kubeadminPassword is the fixed kubeadmin password listAdminCredentials
@@ -19,7 +19,7 @@ func (h *Handler) createOrUpdateCluster(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 
-	in := aro.ClusterInput{
+	in := driver.ClusterInput{
 		Subscription:  rp.Subscription,
 		ResourceGroup: rp.ResourceGroup,
 		Name:          rp.ResourceName,
@@ -72,7 +72,7 @@ func (h *Handler) updateCluster(w http.ResponseWriter, r *http.Request, rp *azur
 		return
 	}
 
-	upd := aro.ClusterUpdate{Tags: fromPtrTags(body.Tags)}
+	upd := driver.ClusterUpdate{Tags: fromPtrTags(body.Tags)}
 	upd.Version, upd.APIServerVisibility = sentProfile(body.Properties)
 
 	cluster, err := h.be.UpdateCluster(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName, upd)
@@ -108,7 +108,7 @@ func (h *Handler) deleteCluster(w http.ResponseWriter, r *http.Request, rp *azur
 }
 
 func (h *Handler) listClusters(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
-	var clusters []aro.OpenShiftCluster
+	var clusters []driver.OpenShiftCluster
 	if rp.ResourceGroup == "" {
 		clusters = h.be.ListClusters(r.Context(), rp.Subscription)
 	} else {
@@ -156,7 +156,7 @@ func (h *Handler) listCredentials(w http.ResponseWriter, r *http.Request, rp *az
 // writeErr renders a provider error: a change to an immutable property is 400
 // PropertyChangeNotAllowed (the ARO RP code); anything else maps as usual.
 func writeErr(w http.ResponseWriter, err error) {
-	var pc *aro.PropertyChangeError
+	var pc *driver.PropertyChangeError
 	if errors.As(err, &pc) {
 		azurearm.WriteError(w, http.StatusBadRequest, "PropertyChangeNotAllowed", pc.Error())
 

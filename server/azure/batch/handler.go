@@ -16,9 +16,9 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/providers/azure/batch"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/azurebatch/driver"
 )
 
 const (
@@ -39,27 +39,27 @@ const (
 // Store is the minimal batch backend the handler needs. *batch.Mock satisfies it.
 type Store interface {
 	CreateOrUpdateAccount(
-		ctx context.Context, sub, rg, name, location string, in *batch.AccountInput,
-	) (batch.Account, bool, error)
-	GetAccount(ctx context.Context, sub, rg, name string) (batch.Account, error)
+		ctx context.Context, sub, rg, name, location string, in *driver.AccountInput,
+	) (driver.Account, bool, error)
+	GetAccount(ctx context.Context, sub, rg, name string) (driver.Account, error)
 	DeleteAccount(ctx context.Context, sub, rg, name string) (bool, error)
-	ListAccountsByResourceGroup(ctx context.Context, sub, rg string) ([]batch.Account, error)
-	ListAccountsBySubscription(ctx context.Context, sub string) ([]batch.Account, error)
-	ListKeys(ctx context.Context, sub, rg, name string) (batch.AccountKeys, error)
-	RegenerateKey(ctx context.Context, sub, rg, name, keyName string) (batch.AccountKeys, error)
+	ListAccountsByResourceGroup(ctx context.Context, sub, rg string) ([]driver.Account, error)
+	ListAccountsBySubscription(ctx context.Context, sub string) ([]driver.Account, error)
+	ListKeys(ctx context.Context, sub, rg, name string) (driver.AccountKeys, error)
+	RegenerateKey(ctx context.Context, sub, rg, name, keyName string) (driver.AccountKeys, error)
 	AccountExists(ctx context.Context, sub, rg, name string) bool
 	PurgeResourceGroup(ctx context.Context, sub, rg string) error
 
 	CreateOrUpdatePool(
-		ctx context.Context, sub, rg, account, name string, in *batch.PoolInput,
-	) (batch.Pool, bool, error)
-	GetPool(ctx context.Context, sub, rg, account, name string) (batch.Pool, error)
+		ctx context.Context, sub, rg, account, name string, in *driver.PoolInput,
+	) (driver.Pool, bool, error)
+	GetPool(ctx context.Context, sub, rg, account, name string) (driver.Pool, error)
 	DeletePool(ctx context.Context, sub, rg, account, name string) (bool, error)
-	ListPoolsByAccount(ctx context.Context, sub, rg, account string) ([]batch.Pool, error)
+	ListPoolsByAccount(ctx context.Context, sub, rg, account string) ([]driver.Pool, error)
 	Resize(
 		ctx context.Context, sub, rg, account, name string, targetDedicated, targetLowPriority *int,
-	) (batch.Pool, error)
-	StopResize(ctx context.Context, sub, rg, account, name string) (batch.Pool, error)
+	) (driver.Pool, error)
+	StopResize(ctx context.Context, sub, rg, account, name string) (driver.Pool, error)
 }
 
 // Handler serves Microsoft.Batch/batchAccounts (and nested pools) ARM requests.
@@ -273,7 +273,7 @@ func (h *Handler) listAccounts(w http.ResponseWriter, r *http.Request, rp *azure
 	}
 
 	var (
-		items []batch.Account
+		items []driver.Account
 		err   error
 	)
 
