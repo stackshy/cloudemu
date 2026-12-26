@@ -926,3 +926,67 @@ func TestKnownBodyFieldsAccepted(t *testing.T) {
 		t.Fatalf("run = %d %s, want 200 with 3 tasks", code, body)
 	}
 }
+
+// TestListPageParameters pins GCP-148: a list call rejects a page size that is
+// no integer or is negative, and a page token that this list did not return.
+func TestListPageParameters(t *testing.T) {
+	svc, url := newRunWithURL(t)
+	ctx := context.Background()
+	base := url + "/v2/" + parent
+
+	createTwoRevisions(t, svc, "web")
+
+	if _, err := svc.Projects.Locations.Services.Create(parent, sdkService()).ServiceId("web-2").Context(ctx).Do(); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := svc.Projects.Locations.Jobs.Create(parent, jobWith(2, 0, "busybox")).JobId("batch").Context(ctx).Do(); err != nil {
+		t.Fatal(err)
+	}
+
+	op, err := svc.Projects.Locations.Jobs.Run(parent+"/jobs/batch", &run.GoogleCloudRunV2RunJobRequest{}).Context(ctx).Do()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var exec run.GoogleCloudRunV2Execution
+	decodeOpResponse(t, op, &exec)
+
+	execs := "/jobs/batch/executions"
+	first, err := svc.Projects.Locations.Services.List(parent).PageSize(1).Context(ctx).Do()
+
+	if err != nil || first.NextPageToken == "" {
+		t.Fatalf("first page = %+v err=%v, want a next page token", first, err)
+	}
+
+	for _, list := range []string{
+		"/services", "/services/web/revisions", "/services/-/revisions", "/jobs", execs,
+		execs + "/" + lastSeg(exec.Name) + "/tasks", execs + "/-/tasks", "/operations",
+	} {
+		bad := map[string]string{
+			"pageToken=garbage": "page_token", "pageToken=1": "page_token", "pageSize=abc": "page_size",
+			"pageSize=-1": "page_size", "pageSize=99999999999": "page_size",
+		}
+		if list != "/services" {
+			bad["pageToken="+first.NextPageToken] = "page_token" // a token of another list
+		}
+
+		for query, field := range bad {
+			code, body := rawCall(t, http.MethodGet, base+list+"?"+query, "")
+			if code != http.StatusBadRequest || !strings.Contains(body, `"INVALID_ARGUMENT"`) || !strings.Contains(body, field) {
+				t.Errorf("GET %s?%s = %d %.300s, want 400 INVALID_ARGUMENT naming %s", list, query, code, body, field)
+			}
+		}
+
+		for _, query := range []string{"", "pageSize=0", "pageSize=1", "pageToken="} {
+			if code, body := rawCall(t, http.MethodGet, base+list+"?"+query, ""); code != http.StatusOK {
+				t.Errorf("GET %s?%s = %d %.300s, want 200", list, query, code, body)
+			}
+		}
+	}
+
+	second, err := svc.Projects.Locations.Services.List(parent).PageSize(5).PageToken(first.NextPageToken).Context(ctx).Do()
+	if err != nil || len(second.Services) != 1 || second.Services[0].Name == first.Services[0].Name {
+		t.Fatalf("second page = %+v err=%v, want the other service", second, err)
+	}
+}

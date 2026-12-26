@@ -256,7 +256,11 @@ func (h *Handler) listServices(w http.ResponseWriter, r *http.Request, p *crPath
 		return
 	}
 
-	items, next := pageInScope(r, p, svcs, serviceScope, toServiceResource)
+	items, next, err := pageInScope(r, p, svcs, serviceScope, toServiceResource)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
 
 	writeJSON(w, http.StatusOK, listServicesResponse{Services: items, NextPageToken: next})
 }

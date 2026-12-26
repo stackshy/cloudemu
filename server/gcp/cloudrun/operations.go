@@ -41,7 +41,12 @@ func (h *Handler) listOperations(w http.ResponseWriter, r *http.Request, parent 
 		return strings.HasPrefix(typeURL, runTypePrefix)
 	})
 
-	items, next := pageConvert(r, ops, func(o *map[string]any) map[string]any { return *o })
+	items, next, err := pageConvert(r, ops, func(o *map[string]any) map[string]any { return *o })
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
 	out := map[string]any{"operations": items}
 
 	if next != "" {

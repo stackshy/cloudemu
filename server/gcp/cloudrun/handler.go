@@ -48,6 +48,7 @@ package cloudrun
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -299,7 +300,11 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, p *crPath) {
 		return
 	}
 
-	items, next := pageInScope(r, p, jobs, jobScope, toJobResource)
+	items, next, err := pageInScope(r, p, jobs, jobScope, toJobResource)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
 
 	writeJSON(w, http.StatusOK, listJobsResponse{Jobs: items, NextPageToken: next})
 }
@@ -308,7 +313,7 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, p *crPath) {
 // addressing each one under its own location.
 func pageInScope[S, W any](
 	r *http.Request, p *crPath, items []S, scope func(*S) (project, location string), conv func(*S, *crPath) W,
-) (page []W, next string) {
+) (page []W, next string, err error) {
 	items = slices.DeleteFunc(items, func(v S) bool {
 		project, location := scope(&v)
 
@@ -467,7 +472,11 @@ func (h *Handler) listTasks(w http.ResponseWriter, r *http.Request, p *crPath) {
 		return
 	}
 
-	items, next := pageConvert(r, tasks, func(t *driver.Task) taskResource { return toTaskResource(t, exec, p) })
+	items, next, err := pageConvert(r, tasks, func(t *driver.Task) taskResource { return toTaskResource(t, exec, p) })
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
 
 	writeJSON(w, http.StatusOK, listTasksResponse{Tasks: items, NextPageToken: next})
 }
@@ -496,7 +505,11 @@ func (h *Handler) listTasksWildcard(w http.ResponseWriter, r *http.Request, p *c
 		}
 	}
 
-	items, next := pageConvert(r, all, func(t *taskResource) taskResource { return *t })
+	items, next, err := pageConvert(r, all, func(t *taskResource) taskResource { return *t })
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
 
 	writeJSON(w, http.StatusOK, listTasksResponse{Tasks: items, NextPageToken: next})
 }
@@ -659,26 +672,20 @@ func (p *crPath) serviceName(id string) string {
 
 // paginate resolves pageSize / pageToken query params into the indices of the
 // requested page over a total-length slice, plus the next page token (empty on
-// the last page). Tokens are 1-based start offsets rendered as decimal strings.
-func paginate(total int, r *http.Request) (indices []int, next string) {
-	size := defaultPageSize
-	if v, err := strconv.Atoi(r.URL.Query().Get("pageSize")); err == nil && v > 0 {
-		size = v
+// the last page).
+func paginate(total int, r *http.Request) (indices []int, next string, err error) {
+	size, err := pageSize(r)
+	if err != nil {
+		return nil, "", err
 	}
 
-	start := 0
-	if v, err := strconv.Atoi(r.URL.Query().Get("pageToken")); err == nil && v > 0 {
-		start = v
+	start, err := pageStart(r)
+	if err != nil {
+		return nil, "", err
 	}
 
-	if start > total {
-		start = total
-	}
-
-	end := start + size
-	if end > total {
-		end = total
-	}
+	start = min(start, total)
+	end := min(start+size, total)
 
 	indices = make([]int, 0, end-start)
 	for i := start; i < end; i++ {
@@ -686,10 +693,68 @@ func paginate(total int, r *http.Request) (indices []int, next string) {
 	}
 
 	if end < total {
-		next = strconv.Itoa(end)
+		next = encodePageToken(end, r.URL.Path)
 	}
 
-	return indices, next
+	return indices, next, nil
+}
+
+// pageSize reads the pageSize parameter, an int32. Absent or 0 means the default.
+func pageSize(r *http.Request) (int, error) {
+	raw := r.URL.Query().Get("pageSize")
+	if raw == "" {
+		return defaultPageSize, nil
+	}
+
+	const decimal, int32Bits = 10, 32
+
+	n, err := strconv.ParseInt(raw, decimal, int32Bits)
+
+	switch {
+	case err != nil:
+		return 0, cerrors.Newf(cerrors.InvalidArgument, "Invalid value at 'page_size' (TYPE_INT32), %q", raw)
+	case n < 0:
+		return 0, cerrors.Newf(cerrors.InvalidArgument, "page_size: must not be negative, got %d.", n)
+	case n == 0:
+		return defaultPageSize, nil
+	default:
+		return int(n), nil
+	}
+}
+
+// pageStart reads the start offset from the pageToken parameter.
+func pageStart(r *http.Request) (int, error) {
+	token := r.URL.Query().Get("pageToken")
+	if token == "" {
+		return 0, nil
+	}
+
+	start, ok := decodePageToken(token, r.URL.Path)
+	if !ok {
+		return 0, cerrors.Newf(cerrors.InvalidArgument,
+			"page_token: %q is not a token returned by a previous call that lists this collection.", token)
+	}
+
+	return start, nil
+}
+
+// encodePageToken returns the opaque token for the page of the collection at
+// path that starts at offset. It carries the path because a token is valid only
+// for the list that returned it.
+func encodePageToken(offset int, path string) string {
+	return base64.RawURLEncoding.EncodeToString([]byte(strconv.Itoa(offset) + " " + path))
+}
+
+func decodePageToken(token, path string) (offset int, ok bool) {
+	raw, err := base64.RawURLEncoding.DecodeString(token)
+	if err != nil {
+		return 0, false
+	}
+
+	start, listed, _ := strings.Cut(string(raw), " ")
+	offset, err = strconv.Atoi(start)
+
+	return offset, err == nil && offset > 0 && listed == path
 }
 
 // listPaged serves a GET sub-collection endpoint (revisions, executions): it
@@ -714,21 +779,29 @@ func listPaged[D, W, R any](
 		return
 	}
 
-	items, next := pageConvert(r, ds, conv)
+	items, next, err := pageConvert(r, ds, conv)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
 	writeJSON(w, http.StatusOK, wrap(items, next))
 }
 
 // pageConvert selects the requested page over items and maps each element to
 // its wire shape, returning the converted page and the next page token.
-func pageConvert[S, W any](r *http.Request, items []S, conv func(*S) W) (page []W, next string) {
-	idx, next := paginate(len(items), r)
+func pageConvert[S, W any](r *http.Request, items []S, conv func(*S) W) (page []W, next string, err error) {
+	idx, next, err := paginate(len(items), r)
+	if err != nil {
+		return nil, "", err
+	}
 
 	page = make([]W, 0, len(idx))
 	for _, i := range idx {
 		page = append(page, conv(&items[i]))
 	}
 
-	return page, next
+	return page, next, nil
 }
 
 // asResponse marshals a wire resource into the {@type, ...fields} map an LRO
