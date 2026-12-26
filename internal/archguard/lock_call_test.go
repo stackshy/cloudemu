@@ -272,7 +272,7 @@ func (o outsideNames) call(sel *ast.SelectorExpr) bool { return o.gateCall(sel) 
 // they have to wait.
 func (o outsideNames) gateCall(sel *ast.SelectorExpr) bool {
 	switch sel.Sel.Name {
-	case "EnterContext", "HoldKeys", "ShareKey":
+	case "EnterContext", "EnterOwned", "HoldKeys", "ShareKey":
 		return true
 	}
 
