@@ -11,6 +11,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/providers/oci"
 	"github.com/stackshy/cloudemu/v2/providers/oci/vault"
+	"github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
 // vaultFault records every driver call and fails the operation it names.
@@ -33,32 +34,33 @@ func (f *vaultFault) Intercept(ctx context.Context, c *config.Call, next func(co
 // error stops, a read and a write of the vault, key, crypto and secret
 // operations of the provider's Vault field.
 func TestVaultOperationsRunTheInterceptorChain(t *testing.T) {
+	ctx := t.Context()
 	fault := &vaultFault{}
 	api := oci.New(config.WithInterceptors(fault)).Vault
 
-	v, err := api.CreateVault(&vault.VaultSpec{DisplayName: "v"})
+	v, err := api.CreateVault(ctx, &driver.OCIVaultSpec{DisplayName: "v"})
 	require.NoError(t, err)
 
-	k, err := api.CreateKey(&vault.KeySpec{
-		VaultID: v.ID, DisplayName: "k", Shape: vault.KeyShape{Algorithm: vault.AlgorithmAES, Length: 32},
+	k, err := api.CreateKey(ctx, &driver.OCIKeySpec{
+		VaultID: v.ID, DisplayName: "k", Shape: driver.OCIKeyShape{Algorithm: vault.AlgorithmAES, Length: 32},
 	})
 	require.NoError(t, err)
 
-	s, err := api.CreateOCISecret(&vault.SecretSpec{VaultID: v.ID, KeyID: k.ID, Name: "s"})
+	s, err := api.CreateOCISecret(ctx, &driver.OCISecretSpec{VaultID: v.ID, KeyID: k.ID, Name: "s"})
 	require.NoError(t, err)
 
 	calls := []struct {
 		op   string
 		call func() error
 	}{
-		{"GetVault", func() error { _, err := api.GetVault(v.ID); return err }},
-		{"UpdateVault", func() error { _, err := api.UpdateVault(v.ID, vault.Update{}); return err }},
-		{"GetKey", func() error { _, err := api.GetKey(k.ID); return err }},
-		{"CreateKeyVersion", func() error { _, err := api.CreateKeyVersion(k.ID); return err }},
-		{"Encrypt", func() error { _, err := api.Encrypt(&vault.EncryptInput{KeyID: k.ID}); return err }},
-		{"GetOCISecret", func() error { _, err := api.GetOCISecret(s.ID); return err }},
-		{"UpdateOCISecret", func() error { _, err := api.UpdateOCISecret(s.ID, &vault.SecretUpdate{}); return err }},
-		{"GetSecretBundle", func() error { _, err := api.GetSecretBundle(s.ID, vault.BundleSelector{}); return err }},
+		{"GetVault", func() error { _, err := api.GetVault(ctx, v.ID); return err }},
+		{"UpdateVault", func() error { _, err := api.UpdateVault(ctx, v.ID, driver.OCIVaultUpdate{}); return err }},
+		{"GetKey", func() error { _, err := api.GetKey(ctx, k.ID); return err }},
+		{"CreateKeyVersion", func() error { _, err := api.CreateKeyVersion(ctx, k.ID); return err }},
+		{"Encrypt", func() error { _, err := api.Encrypt(ctx, &driver.OCIEncryptInput{KeyID: k.ID}); return err }},
+		{"GetOCISecret", func() error { _, err := api.GetOCISecret(ctx, s.ID); return err }},
+		{"UpdateOCISecret", func() error { _, err := api.UpdateOCISecret(ctx, s.ID, &driver.OCISecretUpdate{}); return err }},
+		{"GetSecretBundle", func() error { _, err := api.GetSecretBundle(ctx, s.ID, driver.OCIBundleSelector{}); return err }},
 	}
 
 	for _, tc := range calls {

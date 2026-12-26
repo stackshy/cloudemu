@@ -1005,145 +1005,153 @@ type failingExtras struct {
 
 var errDriver = cerrors.New(cerrors.NotFound, "driver is unavailable")
 
-func (failingExtras) CreateVault(*vaultprovider.VaultSpec) (*vaultprovider.VaultInfo, error) {
+func (failingExtras) CreateVault(context.Context, *secretsdriver.OCIVaultSpec) (*secretsdriver.OCIVaultInfo, error) {
 	return nil, errDriver
 }
-func (failingExtras) GetVault(string) (*vaultprovider.VaultInfo, error) { return nil, errDriver }
-func (failingExtras) ListVaults(string) ([]vaultprovider.VaultInfo, error) {
+func (failingExtras) GetVault(context.Context, string) (*secretsdriver.OCIVaultInfo, error) {
+	return nil, errDriver
+}
+func (failingExtras) ListVaults(context.Context, string) ([]secretsdriver.OCIVaultInfo, error) {
 	return nil, errDriver
 }
 
-func (failingExtras) UpdateVault(string, vaultprovider.Update) (*vaultprovider.VaultInfo, error) {
+func (failingExtras) UpdateVault(context.Context, string, secretsdriver.OCIVaultUpdate) (*secretsdriver.OCIVaultInfo, error) {
 	return nil, errDriver
 }
 
-func (failingExtras) ScheduleVaultDeletion(string, string, string) (*vaultprovider.VaultInfo, error) {
+func (failingExtras) ScheduleVaultDeletion(context.Context, string, string, string) (*secretsdriver.OCIVaultInfo, error) {
 	return nil, errDriver
 }
-func (failingExtras) CancelVaultDeletion(string, string) (*vaultprovider.VaultInfo, error) {
+func (failingExtras) CancelVaultDeletion(context.Context, string, string) (*secretsdriver.OCIVaultInfo, error) {
 	return nil, errDriver
 }
-func (failingExtras) ChangeVaultCompartment(string, string, string) (string, error) {
+func (failingExtras) ChangeVaultCompartment(context.Context, string, string, string) (string, error) {
 	return "", errDriver
 }
-func (failingExtras) VaultIDByLabel(string) (string, bool) { return "", false }
-func (failingExtras) CreateKey(*vaultprovider.KeySpec) (*vaultprovider.KeyInfo, error) {
+func (failingExtras) VaultIDByLabel(context.Context, string) (string, bool) { return "", false }
+func (failingExtras) KeyVaultID(context.Context, string) (string, bool)     { return "", false }
+func (failingExtras) CreateKey(context.Context, *secretsdriver.OCIKeySpec) (*secretsdriver.OCIKeyInfo, error) {
 	return nil, errDriver
 }
-func (failingExtras) GetKey(string) (*vaultprovider.KeyInfo, error) { return nil, errDriver }
-func (failingExtras) ListKeys(string, string) ([]vaultprovider.KeyInfo, error) {
+func (failingExtras) GetKey(context.Context, string) (*secretsdriver.OCIKeyInfo, error) {
+	return nil, errDriver
+}
+func (failingExtras) ListKeys(context.Context, string, string) ([]secretsdriver.OCIKeyInfo, error) {
 	return nil, errDriver
 }
 
-func (failingExtras) UpdateKey(string, vaultprovider.Update) (*vaultprovider.KeyInfo, error) {
+func (failingExtras) UpdateKey(context.Context, string, secretsdriver.OCIVaultUpdate) (*secretsdriver.OCIKeyInfo, error) {
 	return nil, errDriver
 }
 
-func (failingExtras) ScheduleKeyDeletion(string, string, string) (*vaultprovider.KeyInfo, error) {
+func (failingExtras) ScheduleKeyDeletion(context.Context, string, string, string) (*secretsdriver.OCIKeyInfo, error) {
 	return nil, errDriver
 }
-func (failingExtras) CancelKeyDeletion(string, string) (*vaultprovider.KeyInfo, error) {
+func (failingExtras) CancelKeyDeletion(context.Context, string, string) (*secretsdriver.OCIKeyInfo, error) {
 	return nil, errDriver
 }
-func (failingExtras) ChangeKeyCompartment(string, string, string) (string, error) {
+func (failingExtras) ChangeKeyCompartment(context.Context, string, string, string) (string, error) {
 	return "", errDriver
 }
-func (failingExtras) EnableKey(string, string) (*vaultprovider.KeyInfo, error) {
+func (failingExtras) EnableKey(context.Context, string, string) (*secretsdriver.OCIKeyInfo, error) {
 	return nil, errDriver
 }
-func (failingExtras) DisableKey(string, string) (*vaultprovider.KeyInfo, error) {
+func (failingExtras) DisableKey(context.Context, string, string) (*secretsdriver.OCIKeyInfo, error) {
 	return nil, errDriver
 }
-func (failingExtras) ScheduleKeyVersionDeletion(string, string, string, string) (
-	*vaultprovider.KeyVersionInfo, error) {
+func (failingExtras) ScheduleKeyVersionDeletion(context.Context, string, string, string, string) (
+	*secretsdriver.OCIKeyVersionInfo, error) {
 	return nil, errDriver
 }
-func (failingExtras) CancelKeyVersionDeletion(string, string, string) (*vaultprovider.KeyVersionInfo, error) {
+func (failingExtras) CancelKeyVersionDeletion(context.Context, string, string, string) (*secretsdriver.OCIKeyVersionInfo, error) {
 	return nil, errDriver
 }
-func (failingExtras) CreateKeyVersion(string) (*vaultprovider.KeyVersionInfo, error) {
-	return nil, errDriver
-}
-
-func (failingExtras) GetKeyVersion(string, string) (*vaultprovider.KeyVersionInfo, error) {
-	return nil, errDriver
-}
-func (failingExtras) ListKeyVersions(string) ([]vaultprovider.KeyVersionInfo, error) {
+func (failingExtras) CreateKeyVersion(context.Context, string) (*secretsdriver.OCIKeyVersionInfo, error) {
 	return nil, errDriver
 }
 
-func (failingExtras) CreateOCISecret(*vaultprovider.SecretSpec) (*vaultprovider.SecretInfo, error) {
+func (failingExtras) GetKeyVersion(context.Context, string, string) (*secretsdriver.OCIKeyVersionInfo, error) {
 	return nil, errDriver
 }
-func (failingExtras) GetOCISecret(string) (*vaultprovider.SecretInfo, error) { return nil, errDriver }
-func (failingExtras) ListOCISecrets(string, string, string) ([]vaultprovider.SecretInfo, error) {
-	return nil, errDriver
-}
-
-func (failingExtras) UpdateOCISecret(string, *vaultprovider.SecretUpdate) (
-	*vaultprovider.SecretInfo, error) {
+func (failingExtras) ListKeyVersions(context.Context, string) ([]secretsdriver.OCIKeyVersionInfo, error) {
 	return nil, errDriver
 }
 
-func (failingExtras) ScheduleOCISecretDeletion(string, string, string) (*vaultprovider.SecretInfo, error) {
+func (failingExtras) CreateOCISecret(context.Context, *secretsdriver.OCISecretSpec) (*secretsdriver.OCISecretInfo, error) {
 	return nil, errDriver
 }
-func (failingExtras) CancelOCISecretDeletion(string, string) (*vaultprovider.SecretInfo, error) {
+func (failingExtras) GetOCISecret(context.Context, string) (*secretsdriver.OCISecretInfo, error) {
 	return nil, errDriver
 }
-func (failingExtras) ChangeSecretCompartment(string, string, string) (string, error) {
+func (failingExtras) ListOCISecrets(context.Context, string, string, string) ([]secretsdriver.OCISecretInfo, error) {
+	return nil, errDriver
+}
+
+func (failingExtras) UpdateOCISecret(context.Context, string, *secretsdriver.OCISecretUpdate) (
+	*secretsdriver.OCISecretInfo, error) {
+	return nil, errDriver
+}
+
+func (failingExtras) ScheduleOCISecretDeletion(context.Context, string, string, string) (*secretsdriver.OCISecretInfo, error) {
+	return nil, errDriver
+}
+func (failingExtras) CancelOCISecretDeletion(context.Context, string, string) (*secretsdriver.OCISecretInfo, error) {
+	return nil, errDriver
+}
+func (failingExtras) ChangeSecretCompartment(context.Context, string, string, string) (string, error) {
 	return "", errDriver
 }
-func (failingExtras) SecretCompartment(string) string { return "" }
-func (failingExtras) ListOCISecretVersions(string) ([]vaultprovider.SecretVersionInfo, error) {
+func (failingExtras) ListOCISecretVersions(context.Context, string) ([]secretsdriver.OCISecretVersionInfo, error) {
 	return nil, errDriver
 }
 
-func (failingExtras) GetOCISecretVersion(string, int64) (*vaultprovider.SecretVersionInfo, error) {
+func (failingExtras) GetOCISecretVersion(context.Context, string, int64) (*secretsdriver.OCISecretVersionInfo, error) {
 	return nil, errDriver
 }
 
-func (failingExtras) ScheduleSecretVersionDeletion(string, int64, string, string) (
-	*vaultprovider.SecretVersionInfo, error) {
+func (failingExtras) ScheduleSecretVersionDeletion(context.Context, string, int64, string, string) (
+	*secretsdriver.OCISecretVersionInfo, error) {
 	return nil, errDriver
 }
 
-func (failingExtras) CancelSecretVersionDeletion(string, int64, string) (
-	*vaultprovider.SecretVersionInfo, error) {
+func (failingExtras) CancelSecretVersionDeletion(context.Context, string, int64, string) (
+	*secretsdriver.OCISecretVersionInfo, error) {
 	return nil, errDriver
 }
 
-func (failingExtras) GetSecretBundle(string, vaultprovider.BundleSelector) (
-	*vaultprovider.SecretBundle, error) {
+func (failingExtras) GetSecretBundle(context.Context, string, secretsdriver.OCIBundleSelector) (
+	*secretsdriver.OCISecretBundle, error) {
 	return nil, errDriver
 }
 
-func (failingExtras) GetSecretBundleByName(string, string, vaultprovider.BundleSelector) (
-	*vaultprovider.SecretBundle, error) {
+func (failingExtras) GetSecretBundleByName(context.Context, string, string, secretsdriver.OCIBundleSelector) (
+	*secretsdriver.OCISecretBundle, error) {
 	return nil, errDriver
 }
 
-func (failingExtras) ListSecretBundleVersions(string) ([]vaultprovider.SecretVersionInfo, error) {
+func (failingExtras) ListSecretBundleVersions(context.Context, string) ([]secretsdriver.OCISecretVersionInfo, error) {
 	return nil, errDriver
 }
 
-func (failingExtras) Encrypt(*vaultprovider.EncryptInput) (*vaultprovider.EncryptedData, error) {
+func (failingExtras) Encrypt(context.Context, *secretsdriver.OCIEncryptInput) (*secretsdriver.OCIEncryptedData, error) {
 	return nil, errDriver
 }
 
-func (failingExtras) Decrypt(*vaultprovider.DecryptInput) (*vaultprovider.DecryptedData, error) {
+func (failingExtras) Decrypt(context.Context, *secretsdriver.OCIDecryptInput) (*secretsdriver.OCIDecryptedData, error) {
 	return nil, errDriver
 }
 
-func (failingExtras) GenerateDataKey(*vaultprovider.DataKeyInput) (*vaultprovider.DataKey, error) {
+func (failingExtras) GenerateDataKey(context.Context, *secretsdriver.OCIDataKeyInput) (*secretsdriver.OCIDataKey, error) {
 	return nil, errDriver
 }
 
-func (failingExtras) Sign(*vaultprovider.SignInput) (*vaultprovider.SignedData, error) {
+func (failingExtras) Sign(context.Context, *secretsdriver.OCISignInput) (*secretsdriver.OCISignedData, error) {
 	return nil, errDriver
 }
 
-func (failingExtras) Verify(*vaultprovider.SignInput, []byte) (bool, error) { return false, errDriver }
+func (failingExtras) Verify(context.Context, *secretsdriver.OCISignInput, []byte) (bool, error) {
+	return false, errDriver
+}
 
 // Every route surfaces a driver failure rather than swallowing it or writing a
 // half-formed success.

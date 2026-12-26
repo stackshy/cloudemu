@@ -1,17 +1,11 @@
 package vault
 
 import (
-	"errors"
-	"fmt"
-
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/services/scope"
+	"github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
-
-// ErrNoEtagMatch marks an if-match precondition that did not hold. It wraps a
-// FailedPrecondition, so a portable caller still sees that code.
-var ErrNoEtagMatch = errors.New("no etag match")
 
 // newEtag mints the etag a resource carries until its next mutation.
 func newEtag() string { return idgen.GenerateID("etag-") }
@@ -23,8 +17,8 @@ func checkEtag(current, want string) error {
 		return nil
 	}
 
-	return fmt.Errorf("%w: %w", ErrNoEtagMatch,
-		cerrors.Newf(cerrors.FailedPrecondition, "if-match %s does not match the current etag", want))
+	return cerrors.NewReasonf(cerrors.FailedPrecondition, driver.OCINoEtagMatch,
+		"if-match %s does not match the current etag", want)
 }
 
 // vaultMatchLocked is vaultLocked under an if-match precondition.

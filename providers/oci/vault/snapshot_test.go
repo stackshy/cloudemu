@@ -19,27 +19,27 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 	ctx := t.Context()
 	src := newTestMock()
 
-	v, err := src.CreateVault(&VaultSpec{
+	v, err := src.CreateVault(ctx, &driver.OCIVaultSpec{
 		CompartmentID: testCompartment,
 		DisplayName:   "prod",
 		FreeformTags:  map[string]string{"env": "prod"},
 	})
 	require.NoError(t, err)
 
-	k, err := src.CreateKey(&KeySpec{
+	k, err := src.CreateKey(ctx, &driver.OCIKeySpec{
 		CompartmentID: testCompartment,
 		VaultID:       v.ID,
 		DisplayName:   "master",
-		Shape:         KeyShape{Algorithm: AlgorithmAES, Length: 32},
+		Shape:         driver.OCIKeyShape{Algorithm: AlgorithmAES, Length: 32},
 		FreeformTags:  map[string]string{"owner": "platform"},
 	})
 	require.NoError(t, err)
 
 	// Rotate, so the key-versions store holds more than the create-time one.
-	rotated, err := src.CreateKeyVersion(k.ID)
+	rotated, err := src.CreateKeyVersion(ctx, k.ID)
 	require.NoError(t, err)
 
-	s, err := src.CreateOCISecret(&SecretSpec{
+	s, err := src.CreateOCISecret(ctx, &driver.OCISecretSpec{
 		CompartmentID: testCompartment,
 		VaultID:       v.ID,
 		KeyID:         k.ID,
@@ -53,7 +53,7 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 
 	// A second version, so the restored secret must carry stages, not just one
 	// blob: version 2 becomes CURRENT and version 1 becomes PREVIOUS.
-	_, err = src.UpdateOCISecret(s.ID, &SecretUpdate{
+	_, err = src.UpdateOCISecret(ctx, s.ID, &driver.OCISecretUpdate{
 		Content: []byte("v2-value"), ContentName: "two", ContentGiven: true,
 	})
 	require.NoError(t, err)
@@ -65,7 +65,7 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 	require.NoError(t, dst.Restore(ctx, data))
 
 	// The vault store.
-	gotVault, err := dst.GetVault(v.ID)
+	gotVault, err := dst.GetVault(ctx, v.ID)
 	require.NoError(t, err)
 	assert.Equal(t, "prod", gotVault.DisplayName)
 	assert.Equal(t, StateActive, gotVault.LifecycleState)
@@ -73,16 +73,16 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 	assert.Equal(t, v.WrappingKeyID, gotVault.WrappingKeyID)
 
 	// The key store, still pointing at its vault.
-	gotKey, err := dst.GetKey(k.ID)
+	gotKey, err := dst.GetKey(ctx, k.ID)
 	require.NoError(t, err)
 	assert.Equal(t, v.ID, gotKey.VaultID)
 	assert.Equal(t, "master", gotKey.DisplayName)
-	assert.Equal(t, KeyShape{Algorithm: AlgorithmAES, Length: 32}, gotKey.Shape)
+	assert.Equal(t, driver.OCIKeyShape{Algorithm: AlgorithmAES, Length: 32}, gotKey.Shape)
 	assert.Equal(t, "platform", gotKey.FreeformTags["owner"])
 	assert.Equal(t, rotated.ID, gotKey.CurrentKeyVersion)
 
 	// The key-version store: both versions survive, keyed to their key.
-	versions, err := dst.ListKeyVersions(k.ID)
+	versions, err := dst.ListKeyVersions(ctx, k.ID)
 	require.NoError(t, err)
 	require.Len(t, versions, 2)
 
@@ -91,12 +91,12 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 		assert.Equal(t, v.ID, kv.VaultID)
 	}
 
-	gotKV, err := dst.GetKeyVersion(k.ID, rotated.ID)
+	gotKV, err := dst.GetKeyVersion(ctx, k.ID, rotated.ID)
 	require.NoError(t, err)
 	assert.Equal(t, rotated.ID, gotKV.ID)
 
 	// The secret store, still pointing at its vault and key.
-	gotSecret, err := dst.GetOCISecret(s.ID)
+	gotSecret, err := dst.GetOCISecret(ctx, s.ID)
 	require.NoError(t, err)
 	assert.Equal(t, v.ID, gotSecret.VaultID)
 	assert.Equal(t, k.ID, gotSecret.KeyID)
@@ -106,12 +106,12 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 	assert.Equal(t, "db", gotSecret.FreeformTags["tier"])
 
 	// getByName still resolves inside the restored vault.
-	byName, err := dst.GetSecretBundleByName(v.ID, "db-password", BundleSelector{})
+	byName, err := dst.GetSecretBundleByName(ctx, v.ID, "db-password", driver.OCIBundleSelector{})
 	require.NoError(t, err)
 	assert.Equal(t, s.ID, byName.SecretID)
 
 	// Secret versions and their stages survive.
-	secretVersions, err := dst.ListOCISecretVersions(s.ID)
+	secretVersions, err := dst.ListOCISecretVersions(ctx, s.ID)
 	require.NoError(t, err)
 	require.Len(t, secretVersions, 2)
 	assert.Equal(t, "one", secretVersions[0].Name)
@@ -120,13 +120,13 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 	assert.Contains(t, secretVersions[1].Stages, StageCurrent)
 
 	// The values themselves round-trip through the data plane.
-	bundle, err := dst.GetSecretBundle(s.ID, BundleSelector{})
+	bundle, err := dst.GetSecretBundle(ctx, s.ID, driver.OCIBundleSelector{})
 	require.NoError(t, err)
 	assert.Equal(t, []byte("v2-value"), bundle.Content)
 
 	one := int64(1)
 
-	bundle, err = dst.GetSecretBundle(s.ID, BundleSelector{VersionNumber: &one})
+	bundle, err = dst.GetSecretBundle(ctx, s.ID, driver.OCIBundleSelector{VersionNumber: &one})
 	require.NoError(t, err)
 	assert.Equal(t, []byte("v1-value"), bundle.Content)
 }
@@ -139,21 +139,21 @@ func TestSnapshotPreservesScheduledDeletion(t *testing.T) {
 
 	s := newSecret(t, src, testCompartment, "doomed", "v")
 
-	scheduled, err := src.ScheduleOCISecretDeletion(s.ID, "", "")
+	scheduled, err := src.ScheduleOCISecretDeletion(ctx, s.ID, "", "")
 	require.NoError(t, err)
 	require.Equal(t, StatePendingDeletion, scheduled.LifecycleState)
 
 	// A vault-level deletion too, so both lifecycles are covered.
-	otherVault, err := src.CreateVault(&VaultSpec{CompartmentID: testCompartment, DisplayName: "going"})
+	otherVault, err := src.CreateVault(ctx, &driver.OCIVaultSpec{CompartmentID: testCompartment, DisplayName: "going"})
 	require.NoError(t, err)
 
-	cascaded, err := src.CreateKey(&KeySpec{
+	cascaded, err := src.CreateKey(ctx, &driver.OCIKeySpec{
 		CompartmentID: testCompartment, VaultID: otherVault.ID, DisplayName: "k",
-		Shape: KeyShape{Algorithm: AlgorithmAES, Length: 32},
+		Shape: driver.OCIKeyShape{Algorithm: AlgorithmAES, Length: 32},
 	})
 	require.NoError(t, err)
 
-	_, err = src.ScheduleVaultDeletion(otherVault.ID, "", "")
+	_, err = src.ScheduleVaultDeletion(ctx, otherVault.ID, "", "")
 	require.NoError(t, err)
 
 	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
@@ -162,26 +162,26 @@ func TestSnapshotPreservesScheduledDeletion(t *testing.T) {
 	dst := newTestMock()
 	require.NoError(t, dst.Restore(ctx, data))
 
-	got, err := dst.GetOCISecret(s.ID)
+	got, err := dst.GetOCISecret(ctx, s.ID)
 	require.NoError(t, err)
 	assert.Equal(t, StatePendingDeletion, got.LifecycleState)
 	assert.Equal(t, scheduled.TimeOfDeletion, got.TimeOfDeletion)
 
-	gotVault, err := dst.GetVault(otherVault.ID)
+	gotVault, err := dst.GetVault(ctx, otherVault.ID)
 	require.NoError(t, err)
 	assert.Equal(t, StatePendingDeletion, gotVault.LifecycleState)
 
 	// The restored secret is still restorable, which proves the pending state
 	// came back as state rather than as a frozen projection.
-	restored, err := dst.CancelOCISecretDeletion(s.ID, "")
+	restored, err := dst.CancelOCISecretDeletion(ctx, s.ID, "")
 	require.NoError(t, err)
 	assert.Equal(t, StateActive, restored.LifecycleState)
 
 	// The keys the vault's deletion moved are still known as moved.
-	_, err = dst.CancelVaultDeletion(otherVault.ID, "")
+	_, err = dst.CancelVaultDeletion(ctx, otherVault.ID, "")
 	require.NoError(t, err)
 
-	gotKey, err := dst.GetKey(cascaded.ID)
+	gotKey, err := dst.GetKey(ctx, cascaded.ID)
 	require.NoError(t, err)
 	assert.Equal(t, StateEnabled, gotKey.LifecycleState)
 }
@@ -215,7 +215,7 @@ func TestSnapshotPreservesThePortableDefaultVault(t *testing.T) {
 	_, err = dst.CreateSecret(ctx, driver.SecretConfig{Name: "another"}, []byte("v"))
 	require.NoError(t, err)
 
-	vaults, err := dst.ListVaults(testCompartment)
+	vaults, err := dst.ListVaults(ctx, testCompartment)
 	require.NoError(t, err)
 	assert.Len(t, vaults, 1)
 }
@@ -234,22 +234,22 @@ func TestSnapshotRestoreDeepCopies(t *testing.T) {
 	dst := newTestMock()
 	require.NoError(t, dst.Restore(ctx, data))
 
-	_, err = dst.UpdateOCISecret(s.ID, &SecretUpdate{
+	_, err = dst.UpdateOCISecret(ctx, s.ID, &driver.OCISecretUpdate{
 		Content: []byte("changed"), ContentGiven: true,
 		FreeformTags: map[string]string{"touched": "yes"},
 	})
 	require.NoError(t, err)
 
 	// The source still has one version, its original value and no new tag.
-	srcVersions, err := src.ListOCISecretVersions(s.ID)
+	srcVersions, err := src.ListOCISecretVersions(ctx, s.ID)
 	require.NoError(t, err)
 	assert.Len(t, srcVersions, 1)
 
-	bundle, err := src.GetSecretBundle(s.ID, BundleSelector{})
+	bundle, err := src.GetSecretBundle(ctx, s.ID, driver.OCIBundleSelector{})
 	require.NoError(t, err)
 	assert.Equal(t, []byte("original"), bundle.Content)
 
-	srcSecret, err := src.GetOCISecret(s.ID)
+	srcSecret, err := src.GetOCISecret(ctx, s.ID)
 	require.NoError(t, err)
 	assert.NotContains(t, srcSecret.FreeformTags, "touched")
 }
@@ -265,7 +265,7 @@ func TestSnapshotRestoreEdgeCases(t *testing.T) {
 	dst := newTestMock()
 	require.NoError(t, dst.Restore(ctx, empty))
 
-	vaults, err := dst.ListVaults(testCompartment)
+	vaults, err := dst.ListVaults(ctx, testCompartment)
 	require.NoError(t, err)
 	assert.Empty(t, vaults)
 
