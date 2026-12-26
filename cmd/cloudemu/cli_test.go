@@ -97,7 +97,7 @@ func TestCLIRestart(t *testing.T) {
 				"--service-code", "lambda", "--quota-code", "L-B99A9384", "--desired-value", "2500",
 			}},
 			after: [][]string{{"aws", "service-quotas", "list-requested-service-quota-change-history", "--service-code", "lambda"}},
-			want:  `"DesiredValue": 2500\.0`,
+			want:  `"DesiredValue": 2500\b`,
 		},
 		{
 			name: "az-activity-log", leg: servetest.LegAzure, tools: []string{"az"},
