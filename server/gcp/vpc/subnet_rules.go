@@ -24,6 +24,11 @@ const (
 	purposeRegionalManagedProxy = "REGIONAL_MANAGED_PROXY"
 	purposeGlobalManagedProxy   = "GLOBAL_MANAGED_PROXY"
 	purposeInternalHTTPSLB      = "INTERNAL_HTTPS_LOAD_BALANCER"
+	purposePrivateRFC1918       = "PRIVATE_RFC_1918"
+	purposePrivateNAT           = "PRIVATE_NAT"
+	purposePeerMigration        = "PEER_MIGRATION"
+
+	ipv6OnlyStackType = "IPV6_ONLY"
 )
 
 // subnetGeneration returns the mutation counter of a subnetwork: it starts at
@@ -67,7 +72,7 @@ func subnetRole(tags map[string]string) string {
 }
 
 // checkSubnetBody validates the fields of a subnetwork insert that do not
-// depend on other resources: range syntax and role.
+// depend on other resources: range syntax, purpose, stack type and role.
 func checkSubnetBody(w http.ResponseWriter, req *subnetworkRequest) bool {
 	if req.IPCIDRRange != "" {
 		if _, ok := parseCIDR(req.IPCIDRRange); !ok {
@@ -76,7 +81,32 @@ func checkSubnetBody(w http.ResponseWriter, req *subnetworkRequest) bool {
 		}
 	}
 
-	return checkSubnetRole(w, req.Role, req.Purpose)
+	return checkSubnetEnums(w, req) && checkSubnetRole(w, req.Role, req.Purpose)
+}
+
+// checkSubnetEnums rejects a purpose or stackType that the compute API does not
+// define.
+func checkSubnetEnums(w http.ResponseWriter, req *subnetworkRequest) bool {
+	switch req.Purpose {
+	case "", defaultSubnetPurpose, purposePrivateRFC1918, purposePrivateNAT, purposePSC, purposePeerMigration:
+	default:
+		if !isProxyPurpose(req.Purpose) {
+			writeInvalidField(w, "resource.purpose", req.Purpose,
+				"Must be PRIVATE, PRIVATE_RFC_1918, PRIVATE_NAT, PRIVATE_SERVICE_CONNECT, PEER_MIGRATION, "+
+					"REGIONAL_MANAGED_PROXY, GLOBAL_MANAGED_PROXY or INTERNAL_HTTPS_LOAD_BALANCER.")
+
+			return false
+		}
+	}
+
+	switch req.StackType {
+	case "", defaultStackType, dualStackType, ipv6OnlyStackType:
+	default:
+		writeInvalidField(w, "resource.stackType", req.StackType, "Must be IPV4_ONLY, IPV4_IPV6 or IPV6_ONLY.")
+		return false
+	}
+
+	return true
 }
 
 func checkSubnetRole(w http.ResponseWriter, role, purpose string) bool {

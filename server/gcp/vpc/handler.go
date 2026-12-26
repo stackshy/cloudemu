@@ -893,8 +893,8 @@ func (h *Handler) patchSubnetwork(w http.ResponseWriter, r *http.Request, rp gcp
 }
 
 // checkSubnetPatch validates a subnetwork patch against the live resource: the
-// fingerprint must be current (412 otherwise), the role valid for the purpose,
-// and any new secondary ranges free of overlap.
+// fingerprint must be current (412 otherwise), the purpose and stack type known,
+// the role valid for the purpose, and any new secondary ranges free of overlap.
 func (h *Handler) checkSubnetPatch(w http.ResponseWriter, r *http.Request, s *netdriver.SubnetInfo, req *subnetworkRequest) bool {
 	if req.Fingerprint == "" {
 		gcprest.WriteError(w, http.StatusPreconditionFailed, "conditionNotMet",
@@ -908,7 +908,7 @@ func (h *Handler) checkSubnetPatch(w http.ResponseWriter, r *http.Request, s *ne
 		return false
 	}
 
-	if !checkSubnetRole(w, req.Role, s.Tags[subnetPurposeTag]) {
+	if !checkSubnetEnums(w, req) || !checkSubnetRole(w, req.Role, s.Tags[subnetPurposeTag]) {
 		return false
 	}
 

@@ -423,3 +423,62 @@ func TestRouteGatewayAndRangeValidation(t *testing.T) {
 	st, b = insert("ok-v6", "2001:db8::/32", gw)
 	wantCode(t, "IPv6 range", st, 200, b)
 }
+
+// TestSubnetEnumValidation (GCP-110): a subnetwork takes only the documented
+// purpose and stackType values.
+func TestSubnetEnumValidation(t *testing.T) {
+	ts := newGCPNetServer(t)
+
+	st, b := rawCall(t, ts, "POST", "global/networks", `{"name":"se-n","autoCreateSubnetworks":false}`)
+	wantCode(t, "seed", st, 200, b)
+
+	const subnets = "regions/us-central1/subnetworks"
+
+	insert := func(name string, third int, field, value string) (int, map[string]any) {
+		return rawCall(t, ts, "POST", subnets, `{"name":"`+name+`","network":"global/networks/se-n","ipCidrRange":"10.26.`+
+			strconv.Itoa(third)+`.0/24","`+field+`":"`+value+`"}`)
+	}
+
+	reject := func(what, field string, st int, b map[string]any) {
+		t.Helper()
+		wantCode(t, what+" "+field, st, 400, b)
+
+		if want := "'resource." + field + "': 'BOGUS'"; !strings.Contains(errMessage(b), want) {
+			t.Errorf("%s: message %q, want it to contain %q", what, errMessage(b), want)
+		}
+	}
+
+	third := 0
+
+	for field, values := range map[string][]string{
+		"purpose": {
+			"PRIVATE", "PRIVATE_RFC_1918", "PRIVATE_NAT", "PRIVATE_SERVICE_CONNECT", "PEER_MIGRATION",
+			"REGIONAL_MANAGED_PROXY", "GLOBAL_MANAGED_PROXY", "INTERNAL_HTTPS_LOAD_BALANCER",
+		},
+		"stackType": {"IPV4_ONLY", "IPV4_IPV6", "IPV6_ONLY"},
+	} {
+		st, b := insert("bad", third, field, "BOGUS")
+		reject("insert", field, st, b)
+
+		for _, v := range values {
+			name := "ok" + strconv.Itoa(third)
+
+			st, b := insert(name, third, field, v)
+			wantCode(t, field+" "+v, st, 200, b)
+
+			if _, got := rawCall(t, ts, "GET", subnets+"/"+name, ""); got[field] != v {
+				t.Errorf("%s = %v, want %s", field, got[field], v)
+			}
+
+			third++
+		}
+	}
+
+	_, got := rawCall(t, ts, "GET", subnets+"/ok0", "")
+	fingerprint, _ := got["fingerprint"].(string)
+
+	for _, field := range []string{"purpose", "stackType"} {
+		st, b := rawCall(t, ts, "PATCH", subnets+"/ok0", `{"fingerprint":"`+fingerprint+`","`+field+`":"BOGUS"}`)
+		reject("patch", field, st, b)
+	}
+}
