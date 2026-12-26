@@ -75,11 +75,6 @@ server/azure/synapse.workspaceReqProps	debt	A1	WS2-18	6
 server/azure/synapse.workspaceState	debt	A1	WS2-18	11
 server/gcp/cloudfunctions.stagedUpload	debt	A6	WS2-43	2
 server/gcp/cloudsql.operation	debt	C1	WS2-13	12
-server/gcp/firestore.dbRecord	debt	A1	WS2-47	12
-server/gcp/firestore.fieldIndexRec	debt	A1	WS2-47	2
-server/gcp/firestore.fieldRecord	debt	A1	WS2-47	7
-server/gcp/firestore.indexFieldRec	debt	A1	WS2-47	3
-server/gcp/firestore.indexRecord	debt	A1	WS2-47	7
 server/gcp/firestore.operationRec	debt	C1	WS2-47	2
 server/gcp/firestore.txnRead	debt	G1	WS2-63	2
 server/gcp/firestore.txnState	debt	G1	WS2-63	3

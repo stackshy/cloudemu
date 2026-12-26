@@ -60,12 +60,12 @@ func (h *AdminHandler) serveTransfer(w http.ResponseWriter, r *http.Request, p *
 		return
 	}
 
-	if h.data == nil || h.objects == nil {
+	if h.objects == nil {
 		gcprest.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "export and import need a Cloud Storage backend"))
 		return
 	}
 
-	if !h.databaseExists(p.project, p.database) {
+	if !h.databaseExists(r.Context(), p.project, p.database) {
 		gcprest.WriteCErr(w, cerrors.Newf(cerrors.NotFound, "database %q not found", p.database))
 		return
 	}

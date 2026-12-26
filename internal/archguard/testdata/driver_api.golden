@@ -1522,6 +1522,19 @@ services/database/driver.Database.UntagResource(context.Context, string, []strin
 services/database/driver.Database.UpdateItem(context.Context, UpdateItemInput) (map[string]any, error)
 services/database/driver.Database.UpdateStreamConfig(context.Context, string, StreamConfig) error
 services/database/driver.Database.UpdateTTL(context.Context, string, TTLConfig) error
+services/database/driver.DocumentAdmin.CreateDocumentDatabase(context.Context, string, string, map[string]any) (*DocumentDatabase, error)
+services/database/driver.DocumentAdmin.CreateDocumentIndex(context.Context, DocumentCollectionGroup, map[string]any) (*DocumentIndex, error)
+services/database/driver.DocumentAdmin.DeleteDocumentDatabase(context.Context, string, string, string) (*DocumentDatabase, error)
+services/database/driver.DocumentAdmin.DeleteDocumentIndex(context.Context, DocumentCollectionGroup, string) error
+services/database/driver.DocumentAdmin.DocumentDatabaseChanges(string, string, []string, map[string]any) (map[string]any, error)
+services/database/driver.DocumentAdmin.GetDocumentDatabase(context.Context, string, string) (*DocumentDatabase, error)
+services/database/driver.DocumentAdmin.GetDocumentField(context.Context, DocumentCollectionGroup, string) (*DocumentField, error)
+services/database/driver.DocumentAdmin.GetDocumentIndex(context.Context, DocumentCollectionGroup, string) (*DocumentIndex, error)
+services/database/driver.DocumentAdmin.ListDocumentDatabases(context.Context, string) ([]DocumentDatabase, error)
+services/database/driver.DocumentAdmin.ListDocumentFields(context.Context, DocumentCollectionGroup) ([]DocumentField, error)
+services/database/driver.DocumentAdmin.ListDocumentIndexes(context.Context, DocumentCollectionGroup) ([]DocumentIndex, error)
+services/database/driver.DocumentAdmin.UpdateDocumentDatabase(context.Context, string, string, map[string]any, bool) (*DocumentDatabase, error)
+services/database/driver.DocumentAdmin.UpdateDocumentField(context.Context, DocumentCollectionGroup, string, []string, map[string]any) (*DocumentField, error)
 services/database/driver.DocumentValidator.ValidateAggregations([]Aggregation) error
 services/database/driver.DocumentValidator.ValidateDocument(map[string]any) error
 services/database/driver.DocumentValidator.ValidateFieldTransforms([]FieldTransform) error

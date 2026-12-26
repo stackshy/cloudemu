@@ -345,8 +345,6 @@ func checkWriteNames(scope firestorePath, writes []writeOp) *apiError {
 // databaseRegistry is implemented by a backing store that tracks which named
 // databases exist.
 type databaseRegistry interface {
-	RegisterDatabase(project, database string)
-	DropDatabase(project, database string)
 	DatabaseExists(project, database string) bool
 }
 

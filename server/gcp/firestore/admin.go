@@ -34,13 +34,13 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
-	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpfilter"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -54,36 +54,6 @@ const (
 	segOperations       = "operations"
 )
 
-// Version-retention windows a database reports, in seconds: 7 days when
-// point-in-time recovery is enabled, otherwise 1 hour, matching real Firestore.
-const (
-	retentionDisabledSeconds = 3600
-	retentionEnabledSeconds  = 604800
-)
-
-// dbRecord is the stored metadata for one Firestore database. It carries only
-// admin-plane configuration; document data lives in the separate data-plane
-// driver and is unaffected by these records.
-type dbRecord struct {
-	project             string
-	databaseID          string
-	locationID          string
-	dbType              string
-	concurrencyMode     string
-	appEngineMode       string
-	pointInTimeRecovery string
-	deleteProtection    string
-	uid                 string
-	etag                string
-	createTime          time.Time
-	updateTime          time.Time
-
-	// Empty when never set; the database then reports no value for them.
-	realtimeUpdates   string
-	firestoreAccess   string
-	mongodbDataAccess string
-}
-
 // operationRec is a completed long-running operation: the typed response a poll
 // replays (already carrying its Any @type) plus its typed metadata (some
 // clients read the created resource name out of metadata, e.g. the Terraform
@@ -94,15 +64,11 @@ type operationRec struct {
 	metadata map[string]any
 }
 
-// AdminHandler serves the Firestore Admin API against in-memory metadata
-// stores. It is wire-only (no driver): a database/index resource is a control-
-// plane record, so the handler owns its own stores rather than delegating to a
-// driver.
+// AdminHandler serves the Firestore Admin API. Databases, indexes and field
+// settings live in the backing store of the document plane, behind
+// dbdriver.DocumentAdmin; only the long-running operations are kept here.
 type AdminHandler struct {
-	databases *memstore.Store[dbRecord]
-	indexes   *memstore.Store[indexRecord]
-	fields    *memstore.Store[fieldRecord]
-	ops       *memstore.Store[operationRec]
+	ops *memstore.Store[operationRec]
 
 	opSeq atomic.Uint64
 
@@ -122,54 +88,44 @@ func WithObjectStore(objects storagedriver.Bucket) AdminOption {
 	return func(h *AdminHandler) { h.objects = objects }
 }
 
-// NewAdmin returns a Firestore Admin API handler with empty stores.
+// NewAdmin returns a Firestore Admin API handler without operations.
 func NewAdmin(opts ...AdminOption) *AdminHandler {
-	h := &AdminHandler{
-		databases: memstore.New[dbRecord](),
-		indexes:   memstore.New[indexRecord](),
-		fields:    memstore.New[fieldRecord](),
-		ops:       memstore.New[operationRec](),
-	}
+	h := &AdminHandler{ops: memstore.New[operationRec]()}
 
 	for _, o := range opts {
 		o(h)
 	}
 
-	if h.data != nil {
-		if holder, ok := h.data.db.(adminStateHolder); ok {
-			holder.RegisterAdminState(h)
-		}
-	}
-
 	return h
 }
 
-// registry returns the data plane's database registry, when it keeps one.
-func (h *AdminHandler) registry() (databaseRegistry, bool) {
+// store returns the part of the backing store that manages databases, or nil
+// when it has none.
+func (h *AdminHandler) store() dbdriver.DocumentAdmin {
 	if h.data == nil {
-		return nil, false
+		return nil
 	}
 
-	reg, ok := h.data.db.(databaseRegistry)
+	admin, _ := h.data.db.(dbdriver.DocumentAdmin)
 
-	return reg, ok
+	return admin
 }
 
 // databaseExists reports whether index and field operations may target a
 // database: the (default) one, or any created through this API or restored.
-func (h *AdminHandler) databaseExists(project, database string) bool {
-	if database == defaultDatabaseID || h.databases.Has(dbKey(project, database)) {
+func (h *AdminHandler) databaseExists(ctx context.Context, project, database string) bool {
+	if database == defaultDatabaseID {
 		return true
 	}
 
-	reg, ok := h.registry()
+	if _, err := h.store().GetDocumentDatabase(ctx, project, database); err == nil {
+		return true
+	}
+
+	reg, ok := h.data.db.(databaseRegistry)
 
 	return ok && reg.DatabaseExists(project, database)
 }
-
-// allCollGroups is the collection group id that lists every group of a
-// database, as gcloud does when no --collection-group is given.
-const allCollGroups = "-"
 
 // adminPath is a parsed Firestore Admin URL.
 type adminPath struct {
@@ -302,6 +258,11 @@ func lastSegment(urlPath string) string {
 
 // ServeHTTP dispatches an admin request by parsed shape and method.
 func (h *AdminHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if h.store() == nil {
+		gcprest.WriteError(w, http.StatusNotImplemented, "notImplemented", "the database backend has no Firestore Admin API")
+		return
+	}
+
 	if target, verb, ok := parseTransferPath(r.URL.Path); ok {
 		h.serveTransfer(w, r, &target, verb)
 		return
@@ -340,7 +301,7 @@ func (h *AdminHandler) serveDatabasesCollection(w http.ResponseWriter, r *http.R
 	case http.MethodPost:
 		h.createDatabase(w, r, p)
 	case http.MethodGet:
-		h.listDatabases(w, p)
+		h.listDatabases(w, r, p)
 	default:
 		gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
 	}
@@ -350,7 +311,7 @@ func (h *AdminHandler) serveDatabasesCollection(w http.ResponseWriter, r *http.R
 func (h *AdminHandler) serveDatabaseResource(w http.ResponseWriter, r *http.Request, p *adminPath) {
 	switch r.Method {
 	case http.MethodGet:
-		h.getDatabase(w, p)
+		h.getDatabase(w, r, p)
 	case http.MethodPatch:
 		h.patchDatabase(w, r, p)
 	case http.MethodDelete:
@@ -360,8 +321,8 @@ func (h *AdminHandler) serveDatabaseResource(w http.ResponseWriter, r *http.Requ
 	}
 }
 
-// dbKey is the store key for a database resource name.
-func dbKey(project, databaseID string) string {
+// dbName is the resource name of a database.
+func dbName(project, databaseID string) string {
 	return "projects/" + project + "/databases/" + databaseID
 }
 
@@ -384,49 +345,37 @@ func (h *AdminHandler) createDatabase(w http.ResponseWriter, r *http.Request, p 
 		return
 	}
 
-	rec, err := buildDBRecord(p.project, databaseID, body)
+	rec, err := h.store().CreateDocumentDatabase(r.Context(), p.project, databaseID, body)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	if !h.databases.SetIfAbsent(dbKey(p.project, databaseID), rec) {
-		gcprest.WriteCErr(w, cerrors.Newf(cerrors.AlreadyExists, "database %q already exists", databaseID))
-		return
-	}
-
-	if reg, ok := h.registry(); ok {
-		reg.RegisterDatabase(p.project, databaseID)
-	}
-
-	h.writeDoneOperation(w, p.project, databaseID, databaseAnyResponse(&rec))
+	h.writeDoneOperation(w, p.project, databaseID, databaseAnyResponse(rec))
 }
 
 // getDatabase implements FirestoreAdmin.GetDatabase.
-func (h *AdminHandler) getDatabase(w http.ResponseWriter, p *adminPath) {
-	rec, ok := h.databases.Get(dbKey(p.project, p.database))
-	if !ok {
-		gcprest.WriteCErr(w, cerrors.Newf(cerrors.NotFound, "database %q not found", p.database))
+func (h *AdminHandler) getDatabase(w http.ResponseWriter, r *http.Request, p *adminPath) {
+	rec, err := h.store().GetDocumentDatabase(r.Context(), p.project, p.database)
+	if err != nil {
+		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, renderDatabase(&rec))
+	gcprest.WriteJSON(w, http.StatusOK, renderDatabase(rec))
 }
 
 // listDatabases implements FirestoreAdmin.ListDatabases.
-func (h *AdminHandler) listDatabases(w http.ResponseWriter, p *adminPath) {
-	prefix := "projects/" + p.project + "/databases/"
+func (h *AdminHandler) listDatabases(w http.ResponseWriter, r *http.Request, p *adminPath) {
+	databases, err := h.store().ListDocumentDatabases(r.Context(), p.project)
+	if err != nil {
+		gcprest.WriteCErr(w, err)
+		return
+	}
 
-	var out []map[string]any
-
-	for _, key := range h.databases.Keys() {
-		if !strings.HasPrefix(key, prefix) {
-			continue
-		}
-
-		if rec, ok := h.databases.Get(key); ok {
-			out = append(out, renderDatabase(&rec))
-		}
+	out := make([]map[string]any, 0, len(databases))
+	for i := range databases {
+		out = append(out, renderDatabase(&databases[i]))
 	}
 
 	resp := map[string]any{}
@@ -446,37 +395,29 @@ func (h *AdminHandler) patchDatabase(w http.ResponseWriter, r *http.Request, p *
 		return
 	}
 
-	mask, err := parseUpdateMask(r.URL.Query()["updateMask"], databaseMaskFields, databaseMaskReadOnly, databaseMaskSupported)
+	changes, err := h.store().DocumentDatabaseChanges(p.project, p.database, r.URL.Query()["updateMask"], body)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
-		return
-	}
-
-	// gcloud includes the resource name in updateMask even though it cannot change.
-	// The URL already names the database, so the body may leave the name out.
-	if name := stringField(body, jsonName); mask[jsonName] && name != "" && name != dbKey(p.project, p.database) {
-		gcprest.WriteCErr(w, cerrors.Newf(cerrors.InvalidArgument,
-			"cannot update field %q: resource name %q must match %q", jsonName, name, dbKey(p.project, p.database)))
 		return
 	}
 
 	// Only a type change depends on the documents, so scan them only then.
 	empty := false
 
-	if maskWants(mask, jsonType, body) {
+	if _, ok := changes[jsonType]; ok {
 		if empty, err = h.databaseEmpty(r.Context(), p); err != nil {
 			gcprest.WriteCErr(w, err)
 			return
 		}
 	}
 
-	updated, applyErr := h.applyDatabasePatch(p, body, mask, empty)
-	if applyErr != nil {
-		writeAdminErr(w, applyErr)
+	updated, err := h.store().UpdateDocumentDatabase(r.Context(), p.project, p.database, changes, empty)
+	if err != nil {
+		writeAdminErr(w, err)
 		return
 	}
 
-	h.writeDoneOperation(w, p.project, p.database, databaseAnyResponse(&updated))
+	h.writeDoneOperation(w, p.project, p.database, databaseAnyResponse(updated))
 }
 
 // writeAdminErr writes a Firestore Admin error response. FailedPrecondition
@@ -493,98 +434,22 @@ func writeAdminErr(w http.ResponseWriter, err error) {
 
 // databaseEmpty reports whether a database holds no documents.
 func (h *AdminHandler) databaseEmpty(ctx context.Context, p *adminPath) (bool, error) {
-	if h.data == nil {
-		return true, nil
-	}
-
 	docs, err := h.data.exportedDocuments(ctx, p, nil)
 
 	return len(docs) == 0, err
 }
 
-// applyDatabasePatch mutates the stored record of p's database per body+mask
-// and returns the new record; empty says whether it holds no documents. It is
-// a single store Update so concurrent patches don't lose writes.
-func (h *AdminHandler) applyDatabasePatch(
-	p *adminPath, body map[string]any, mask map[string]bool, empty bool,
-) (dbRecord, error) {
-	var (
-		next     dbRecord
-		patchErr error
-	)
-
-	found := h.databases.Update(dbKey(p.project, p.database), func(cur dbRecord) dbRecord {
-		updated, err := patchDBRecord(&cur, body, mask, empty)
-		if err != nil {
-			patchErr = err
-			return cur
-		}
-
-		next = updated
-
-		return updated
-	})
-	if !found {
-		return dbRecord{}, cerrors.Newf(cerrors.NotFound, "database %q not found", p.database)
-	}
-
-	if patchErr != nil {
-		return dbRecord{}, patchErr
-	}
-
-	return next, nil
-}
-
 // deleteDatabase implements FirestoreAdmin.DeleteDatabase (an LRO). A database
 // with delete protection enabled cannot be deleted; a supplied etag must match.
 func (h *AdminHandler) deleteDatabase(w http.ResponseWriter, r *http.Request, p *adminPath) {
-	key := dbKey(p.project, p.database)
-
-	rec, ok := h.databases.Get(key)
-	if !ok {
-		gcprest.WriteCErr(w, cerrors.Newf(cerrors.NotFound, "database %q not found", p.database))
+	rec, err := h.store().DeleteDocumentDatabase(r.Context(), p.project, p.database, r.URL.Query().Get("etag"))
+	if err != nil {
+		gcprest.WriteCErr(w, err)
 		return
-	}
-
-	if etag := r.URL.Query().Get("etag"); etag != "" && etag != rec.etag {
-		gcprest.WriteCErr(w, cerrors.New(cerrors.FailedPrecondition, "etag mismatch"))
-		return
-	}
-
-	if rec.deleteProtection == deleteProtectionEnabled {
-		gcprest.WriteCErr(w, cerrors.Newf(cerrors.FailedPrecondition,
-			"database %q has delete protection enabled", p.database))
-
-		return
-	}
-
-	h.databases.Delete(key)
-	h.dropDatabaseRecords(key)
-
-	if reg, ok := h.registry(); ok {
-		reg.DropDatabase(p.project, p.database)
 	}
 
 	// DeleteDatabase's LRO response is the deleted Database.
-	h.writeDoneOperation(w, p.project, p.database, databaseAnyResponse(&rec))
-}
-
-// dropDatabaseRecords removes the index and field records of a deleted
-// database, so a database recreated under the same id starts without them.
-func (h *AdminHandler) dropDatabaseRecords(database string) {
-	prefix := database + "/" + segCollectionGroups + "/"
-
-	for _, key := range h.indexes.Keys() {
-		if strings.HasPrefix(key, prefix) {
-			h.indexes.Delete(key)
-		}
-	}
-
-	for _, key := range h.fields.Keys() {
-		if strings.HasPrefix(key, prefix) {
-			h.fields.Delete(key)
-		}
-	}
+	h.writeDoneOperation(w, p.project, p.database, databaseAnyResponse(rec))
 }
 
 // serveOperationsCollection handles GET on a database's operations collection
@@ -776,134 +641,6 @@ func decodeAdminBody(w http.ResponseWriter, r *http.Request) (map[string]any, bo
 	}
 
 	return body, true
-}
-
-const (
-	databaseMaskSupported = "name, type, concurrencyMode, appEngineIntegrationMode, pointInTimeRecoveryEnablement, " +
-		"deleteProtectionState, realtimeUpdatesMode, firestoreDataAccessMode, mongodbCompatibleDataAccessMode, etag"
-	fieldMaskSupported = "indexConfig, ttlConfig"
-
-	maskReasonOutputOnly = "output-only"
-	maskReasonImmutable  = "immutable"
-	maskReasonIdentifier = "resource name cannot be changed"
-)
-
-//nolint:gochecknoglobals // static updateMask lookup tables mapping camelCase and snake_case paths to canonical camelCase.
-var (
-	databaseMaskFields = map[string]string{
-		jsonName:                              jsonName,
-		jsonType:                              jsonType,
-		jsonConcurrencyMode:                   jsonConcurrencyMode,
-		"concurrency_mode":                    jsonConcurrencyMode,
-		jsonAppEngineIntegrationMode:          jsonAppEngineIntegrationMode,
-		"app_engine_integration_mode":         jsonAppEngineIntegrationMode,
-		jsonPointInTimeRecovery:               jsonPointInTimeRecovery,
-		"point_in_time_recovery_enablement":   jsonPointInTimeRecovery,
-		jsonDeleteProtectionState:             jsonDeleteProtectionState,
-		"delete_protection_state":             jsonDeleteProtectionState,
-		jsonRealtimeUpdatesMode:               jsonRealtimeUpdatesMode,
-		"realtime_updates_mode":               jsonRealtimeUpdatesMode,
-		jsonFirestoreDataAccessMode:           jsonFirestoreDataAccessMode,
-		"firestore_data_access_mode":          jsonFirestoreDataAccessMode,
-		jsonMongodbDataAccessMode:             jsonMongodbDataAccessMode,
-		"mongodb_compatible_data_access_mode": jsonMongodbDataAccessMode,
-		jsonEtag:                              jsonEtag,
-	}
-
-	// Known Database schema fields that cannot be updated via databases.patch.
-	// cmekConfig is fixed at creation: "You can't enable CMEK on existing
-	// databases" (https://cloud.google.com/firestore/native/docs/cmek).
-	databaseMaskReadOnly = map[string]string{
-		jsonLocationID:             maskReasonImmutable,
-		"location_id":              maskReasonImmutable,
-		"databaseEdition":          maskReasonImmutable,
-		"database_edition":         maskReasonImmutable,
-		"tags":                     maskReasonImmutable,
-		"cmekConfig":               maskReasonImmutable,
-		"cmek_config":              maskReasonImmutable,
-		jsonUID:                    maskReasonOutputOnly,
-		jsonCreateTime:             maskReasonOutputOnly,
-		"create_time":              maskReasonOutputOnly,
-		jsonUpdateTime:             maskReasonOutputOnly,
-		"update_time":              maskReasonOutputOnly,
-		"deleteTime":               maskReasonOutputOnly,
-		"delete_time":              maskReasonOutputOnly,
-		jsonVersionRetentionPeriod: maskReasonOutputOnly,
-		"version_retention_period": maskReasonOutputOnly,
-		jsonEarliestVersionTime:    maskReasonOutputOnly,
-		"earliest_version_time":    maskReasonOutputOnly,
-		"keyPrefix":                maskReasonOutputOnly,
-		"key_prefix":               maskReasonOutputOnly,
-		"previousId":               maskReasonOutputOnly,
-		"previous_id":              maskReasonOutputOnly,
-		"sourceInfo":               maskReasonOutputOnly,
-		"source_info":              maskReasonOutputOnly,
-		"freeTier":                 maskReasonOutputOnly,
-		"free_tier":                maskReasonOutputOnly,
-	}
-
-	fieldMaskFields = map[string]string{
-		jsonIndexConfig: jsonIndexConfig,
-		"index_config":  jsonIndexConfig,
-		jsonTTLConfig:   jsonTTLConfig,
-		"ttl_config":    jsonTTLConfig,
-	}
-
-	fieldMaskReadOnly = map[string]string{
-		jsonName: maskReasonIdentifier,
-	}
-)
-
-// parseUpdateMask parses updateMask query values (comma-separated or repeated)
-// against allowed field names (camelCase and snake_case), normalizing each to
-// its canonical camelCase name. An empty mask returns nil, which patch treats
-// as "apply every supported field present in the body". Known output-only or
-// immutable paths fail with InvalidArgument explaining why they cannot be
-// updated; unknown paths fail with InvalidArgument as invalid per
-// google.protobuf.FieldMask rules.
-func parseUpdateMask(values []string, allowed, readOnly map[string]string, supported string) (map[string]bool, error) {
-	var out map[string]bool
-
-	for _, raw := range values {
-		for _, f := range strings.Split(raw, ",") {
-			f = strings.TrimSpace(f)
-			if f == "" {
-				continue
-			}
-
-			canonical, err := resolveMaskField(f, allowed, readOnly, supported)
-			if err != nil {
-				return nil, err
-			}
-
-			if out == nil {
-				out = map[string]bool{}
-			}
-
-			out[canonical] = true
-		}
-	}
-
-	return out, nil
-}
-
-// resolveMaskField maps one updateMask path to its canonical name, returning a
-// descriptive InvalidArgument error for known non-updatable schema fields or an
-// invalid-path error for unknown ones.
-func resolveMaskField(field string, allowed, readOnly map[string]string, supported string) (string, error) {
-	if canonical, ok := allowed[field]; ok {
-		return canonical, nil
-	}
-
-	// A nested path (cmekConfig.kmsKeyName) is as fixed as the field that holds it.
-	root, _, _ := strings.Cut(field, ".")
-	if reason, ok := readOnly[root]; ok {
-		return "", cerrors.Newf(cerrors.InvalidArgument,
-			"cannot update field %q: %s; supported paths: %s", field, reason, supported)
-	}
-
-	return "", cerrors.Newf(cerrors.InvalidArgument,
-		"invalid updateMask path %q; supported paths: %s", field, supported)
 }
 
 // randHex returns 8 random hex characters for operation/uid suffixes.

@@ -20,5 +20,4 @@ server/azure/azure.go:registerDatabricksDataPlane:azure/databricks/token	debt	A5
 server/azure/azure.go:registerDatabricksDataPlane:azure/databricks/ucstorage	debt	A5	WS2-34	2
 server/azure/azure.go:registerDatabricksDataPlane:azure/databricks/unitycatalog	debt	A5	WS2-34	2
 server/azure/azure.go:registerDatabricksDataPlane:azure/databricks/wsfs	debt	A5	WS2-32	2
-server/gcp/firestore/admin.go:NewAdmin:RegisterAdminState	debt	A1	WS2-47
 server/gcp/pubsub/model.go:New:AttachWireState	debt	A1	WS2-51

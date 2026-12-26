@@ -196,7 +196,26 @@ type chaosDatabase struct {
 
 // WrapDatabase returns a database driver that consults engine on item ops.
 func WrapDatabase(inner dbdriver.Database, engine *Engine) dbdriver.Database {
-	return &chaosDatabase{Database: inner, engine: engine}
+	wrapped := &chaosDatabase{Database: inner, engine: engine}
+
+	if docs, ok := inner.(documentStore); ok {
+		return &chaosDocumentStore{chaosDatabase: wrapped, documentStore: docs}
+	}
+
+	return wrapped
+}
+
+// documentStore is what a Firestore backend offers next to driver.Database.
+type documentStore interface {
+	dbdriver.DocumentValidator
+	dbdriver.DocumentAdmin
+}
+
+// chaosDocumentStore keeps the document rules and the admin operations of a
+// Firestore backend visible through the wrapper, without chaos.
+type chaosDocumentStore struct {
+	*chaosDatabase
+	documentStore
 }
 
 func (c *chaosDatabase) PutItem(ctx context.Context, table string, item map[string]any) error {
