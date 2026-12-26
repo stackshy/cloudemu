@@ -35,6 +35,8 @@ import (
 	awseks "github.com/aws/aws-sdk-go-v2/service/eks"
 	ekstypes "github.com/aws/aws-sdk-go-v2/service/eks/types"
 	"github.com/aws/aws-sdk-go-v2/service/iam"
+	"github.com/aws/aws-sdk-go-v2/service/lambda"
+	lambdatypes "github.com/aws/aws-sdk-go-v2/service/lambda/types"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 	sqstypes "github.com/aws/aws-sdk-go-v2/service/sqs/types"
@@ -71,6 +73,10 @@ func enforceAuthRows() []serveRow {
 		{Name: "aws/auth/bad-signature", Opts: auth, Run: awsBadSignature},
 		{Name: "aws/auth/dynamodb-shape", Opts: auth, Run: awsDynamoDBAuthShape},
 		{Name: "aws/auth/query-forms", Opts: auth, Run: awsQueryFormsAuthorized},
+		{
+			Name: "aws/auth/lambda-layer-download", Opts: auth, Run: awsLayerDownloadUnsigned,
+			Gap: &servetest.Gap{Issues: []string{"def-lambda-layer-location"}, Symptom: layerDownloadSymptom},
+		},
 		{Name: "azure/auth/bearer", Opts: auth, Run: azureBearer},
 		{Name: "gcp/auth/bearer", Opts: auth, Run: gcpBearer},
 		{
@@ -417,6 +423,56 @@ func queryFormAuthz(ctx context.Context, inst *servetest.Instance, c queryAuthCa
 	}
 
 	return resp.want(op+" with "+c.iamAction, http.StatusOK)
+}
+
+// awsLayerDownloadUnsigned checks that the link to a layer version's zip is its
+// own proof: it works without credentials, and an altered or missing signature
+// is refused.
+func awsLayerDownloadUnsigned(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+	if err := seedAWSKey(ctx, inst); err != nil {
+		return err
+	}
+
+	content, err := layerDownloadZip()
+	if err != nil {
+		return err
+	}
+
+	out, err := lambda.NewFromConfig(awsConfig(inst, "us-east-1", seededAWSKey)).PublishLayerVersion(ctx, &lambda.PublishLayerVersionInput{
+		LayerName: aws.String(layerDownloadName), Content: &lambdatypes.LayerVersionContentInput{ZipFile: content},
+	})
+	if err != nil {
+		return err
+	}
+
+	if err := wantLayerDownload(ctx, inst, out.Content); err != nil {
+		return err
+	}
+
+	link, err := url.Parse(aws.ToString(out.Content.Location))
+	if err != nil {
+		return err
+	}
+
+	for name, sig := range map[string]string{"an altered": strings.Repeat("0", 64), "an empty": ""} {
+		q := link.Query()
+		q.Set("X-Amz-Signature", sig)
+
+		altered := *link
+		altered.RawQuery = q.Encode()
+
+		resp, err := rawCall(ctx, inst, http.MethodGet, altered.String(), "", nil)
+		if err != nil {
+			return err
+		}
+
+		if err := resp.want("GET Content.Location with "+name+" signature", http.StatusForbidden); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 // iamUserWithPolicy creates an IAM user whose one inline policy allows
