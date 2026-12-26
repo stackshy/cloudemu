@@ -18,7 +18,6 @@ import (
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
-	stssrv "github.com/stackshy/cloudemu/v2/server/aws/sts"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
@@ -97,11 +96,11 @@ func TestAuthGateRejectsCounterGuessedSecret(t *testing.T) {
 func TestVerifyTempCredentialBindsSessionToken(t *testing.T) {
 	now := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
 	clock := config.NewFakeClock(now)
-	store := stssrv.NewSessionStore(clock)
+	store := enforcedSTS(clock)
 
-	issued, err := store.Mint(time.Hour, stssrv.SessionOwner{})
+	issued, err := store.IssueSession(t.Context(), time.Hour, iamdriver.SessionOwner{})
 	if err != nil {
-		t.Fatalf("Mint: %v", err)
+		t.Fatalf("IssueSession: %v", err)
 	}
 
 	cases := []struct {

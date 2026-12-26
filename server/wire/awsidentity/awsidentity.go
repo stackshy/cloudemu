@@ -1,7 +1,7 @@
 // Package awsidentity works out which AWS principal sent a request. STS uses
-// it for GetCallerIdentity and to remember the sessions it mints. Other
-// handlers, such as EKS for the cluster creator, share the same Resolver so
-// they see the caller the way STS reports it.
+// it for GetCallerIdentity. Other handlers, such as EKS for the cluster
+// creator, share the same Resolver so they see the caller the way STS reports
+// it.
 package awsidentity
 
 import (
@@ -9,7 +9,6 @@ import (
 	"encoding/hex"
 	"net/http"
 	"strings"
-	"sync"
 
 	"github.com/stackshy/cloudemu/v2/server/authctx"
 	"github.com/stackshy/cloudemu/v2/server/wire/sigv4"
@@ -41,52 +40,27 @@ type Identity struct {
 type Resolver struct {
 	accountID string
 	keys      iamdriver.AccessKeyResolver
-
-	mu sync.RWMutex
-	// minted maps a temporary access key id STS issued to the identity it
-	// stands for.
-	minted map[string]Identity
+	sessions  iamdriver.Sessions
 }
 
 // New returns a Resolver for accountID. When iam can map access keys to
 // users (iamdriver.AccessKeyResolver), long-term keys resolve to the IAM user
-// that owns them. iam may be nil.
-func New(accountID string, iam iamdriver.IAM) *Resolver {
+// that owns them. Temporary keys resolve through sessions. Both may be nil.
+func New(accountID string, iam iamdriver.IAM, sessions iamdriver.Sessions) *Resolver {
 	if accountID == "" {
 		accountID = defaultAccountID
 	}
 
 	keys, _ := iam.(iamdriver.AccessKeyResolver)
 
-	return &Resolver{accountID: accountID, keys: keys, minted: make(map[string]Identity)}
-}
-
-// Remember records the identity a temporary access key id stands for. A blank
-// key or an empty identity is ignored.
-func (r *Resolver) Remember(accessKeyID string, id Identity) {
-	if accessKeyID == "" || (id.ARN == "" && id.UserID == "") {
-		return
-	}
-
-	r.mu.Lock()
-	r.minted[accessKeyID] = id
-	r.mu.Unlock()
-}
-
-func (r *Resolver) lookup(accessKeyID string) (Identity, bool) {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-
-	id, ok := r.minted[accessKeyID]
-
-	return id, ok
+	return &Resolver{accountID: accountID, keys: keys, sessions: sessions}
 }
 
 // Resolve returns the caller of req, in this order:
 //
 //  1. A principal the SigV4 authentication gate verified (EnforceAuth on).
 //  2. No credentials at all: the default identity.
-//  3. A temporary access key id STS minted: the identity recorded for it.
+//  3. A temporary access key id STS issued: the owner of its session.
 //  4. A long-term access key id the IAM driver knows: the user that owns it.
 //  5. Otherwise a stable identity derived from the access key id, so two
 //     callers never collapse onto one fake identity.
@@ -103,8 +77,10 @@ func (r *Resolver) Resolve(req *http.Request) Identity {
 		return r.defaultIdentity()
 	}
 
-	if id, ok := r.lookup(akid); ok {
-		return id
+	if r.sessions != nil {
+		if owner, ok := r.sessions.SessionOwner(req.Context(), akid); ok {
+			return Identity{ARN: owner.ARN, UserID: owner.UserID}
+		}
 	}
 
 	if r.keys != nil {

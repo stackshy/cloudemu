@@ -139,7 +139,6 @@ func TestCLIRestart(t *testing.T) {
 			handOver: cliUseSession,
 			after:    [][]string{{"aws", "sts", "get-caller-identity", "--query", "Arn", "--output", "text"}},
 			want:     `(?m)^arn:aws:sts::000000000000:assumed-role/rt-sts-role/cli$`,
-			gap:      &servetest.Gap{Issues: []string{"A7"}, Symptom: "InvalidClientTokenId"},
 		},
 		cliLayerRow(t),
 		cliLayerDownloadRow(t),

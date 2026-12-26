@@ -1,0 +1,231 @@
+package sts
+
+import (
+	"context"
+	"regexp"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
+	"github.com/stackshy/cloudemu/v2/services/iam/driver"
+)
+
+func newSTS(t *testing.T, opts ...config.Option) (*Mock, *config.FakeClock) {
+	t.Helper()
+
+	clock := config.NewFakeClock(time.Date(2026, time.March, 4, 5, 6, 7, 0, time.UTC))
+
+	return New(config.NewOptions(append(opts, config.WithClock(clock))...)), clock
+}
+
+func issue(t *testing.T, m *Mock, lifetime time.Duration, owner driver.SessionOwner) *driver.Session {
+	t.Helper()
+
+	s, err := m.IssueSession(t.Context(), lifetime, owner)
+	if err != nil {
+		t.Fatalf("IssueSession: %v", err)
+	}
+
+	return s
+}
+
+func wantCode(t *testing.T, what string, err error, code cerrors.Code) {
+	t.Helper()
+
+	if err == nil || cerrors.GetCode(err) != code {
+		t.Errorf("%s: err = %v, want %s", what, err, code)
+	}
+}
+
+func testOwner() driver.SessionOwner {
+	return driver.SessionOwner{
+		ARN: "arn:aws:sts::123456789012:assumed-role/ops/s1", UserID: "AROA:s1", PolicyEntity: "ops", Kind: driver.SessionRole,
+	}
+}
+
+// TestIssueSessionShape checks that a session has the shape real STS returns,
+// and that two sessions share nothing a caller could guess from the other.
+func TestIssueSessionShape(t *testing.T) {
+	m, _ := newSTS(t, config.WithEnforceAuth())
+	a, b := issue(t, m, time.Hour, testOwner()), issue(t, m, time.Hour, testOwner())
+
+	for _, c := range []struct{ name, got, other, want string }{
+		{"AccessKeyID", a.AccessKeyID, b.AccessKeyID, `^ASIA[A-Z2-7]{16}$`},
+		{"SecretAccessKey", a.SecretAccessKey, b.SecretAccessKey, `^[A-Za-z0-9+/]{40}$`},
+		{"SessionToken", a.SessionToken, b.SessionToken, `^[A-Za-z0-9+/]{300,}$`},
+	} {
+		if !regexp.MustCompile(c.want).MatchString(c.got) {
+			t.Errorf("%s = %q, want shape %s", c.name, c.got, c.want)
+		}
+
+		if c.got == c.other {
+			t.Errorf("two sessions have the same %s", c.name)
+		}
+	}
+}
+
+// TestSessionExpiry: a session is accepted with its own token until it
+// expires, is refused as expired after that, and is forgotten a day later.
+func TestSessionExpiry(t *testing.T) {
+	ctx := t.Context()
+	m, clock := newSTS(t, config.WithEnforceAuth())
+	s := issue(t, m, 15*time.Minute, testOwner())
+
+	if want := clock.Now().Add(15 * time.Minute); !s.Expiration.Equal(want) {
+		t.Errorf("Expiration = %v, want %v", s.Expiration, want)
+	}
+
+	clock.Advance(15 * time.Minute)
+
+	got, err := m.AuthenticateSession(ctx, s.AccessKeyID, s.SessionToken)
+	if err != nil || *got != *s {
+		t.Fatalf("AuthenticateSession before the expiry = %+v, %v, want %+v", got, err, s)
+	}
+
+	for name, c := range map[string][2]string{
+		"unknown key": {"ASIAUNKNOWN000000000", s.SessionToken},
+		"no token":    {s.AccessKeyID, ""},
+		"wrong token": {s.AccessKeyID, s.SessionToken + "x"},
+	} {
+		_, err := m.AuthenticateSession(ctx, c[0], c[1])
+		wantCode(t, name, err, cerrors.NotFound)
+	}
+
+	clock.Advance(time.Second)
+
+	_, err = m.AuthenticateSession(ctx, s.AccessKeyID, s.SessionToken)
+	wantCode(t, "expired session", err, cerrors.FailedPrecondition)
+
+	clock.Advance(expiredRetention)
+	issue(t, m, time.Hour, testOwner())
+
+	_, err = m.AuthenticateSession(ctx, s.AccessKeyID, s.SessionToken)
+	wantCode(t, "session that expired a day ago", err, cerrors.NotFound)
+
+	if n := m.sessions.Len(); n != 1 {
+		t.Errorf("%d sessions kept, want only the new one", n)
+	}
+}
+
+func TestIssueSessionDefaultLifetime(t *testing.T) {
+	m, clock := newSTS(t, config.WithEnforceAuth())
+
+	if s := issue(t, m, 0, testOwner()); !s.Expiration.Equal(clock.Now().Add(defaultLifetime)) {
+		t.Errorf("Expiration = %v, want %v after now", s.Expiration, defaultLifetime)
+	}
+}
+
+// TestFixedSessionNeverAuthenticates: without --enforce-auth every session has
+// the same well-known credentials. They name their latest owner, but never pass
+// the auth gate, also not after a restore into an STS that enforces auth.
+func TestFixedSessionNeverAuthenticates(t *testing.T) {
+	ctx := t.Context()
+	open, clock := newSTS(t)
+	owner := testOwner()
+
+	issue(t, open, time.Hour, driver.SessionOwner{ARN: "first"})
+
+	s := issue(t, open, time.Hour, owner)
+	if s.AccessKeyID != fixedAccessKeyID || !s.Expiration.Equal(clock.Now().Add(time.Hour)) {
+		t.Fatalf("session without auth = %+v, want the fixed key and the clock's expiry", s)
+	}
+
+	enforced, _ := newSTS(t, config.WithEnforceAuth())
+	copySTS(t, open, enforced)
+
+	for name, m := range map[string]*Mock{"open": open, "enforced": enforced} {
+		_, err := m.AuthenticateSession(ctx, s.AccessKeyID, s.SessionToken)
+		wantCode(t, name, err, cerrors.NotFound)
+
+		if got, ok := m.SessionOwner(ctx, s.AccessKeyID); !ok || got != owner {
+			t.Errorf("%s: SessionOwner = %+v, %v, want %+v", name, got, ok, owner)
+		}
+	}
+}
+
+func copySTS(t *testing.T, from, to *Mock) {
+	t.Helper()
+
+	seg, err := snapshottest.Take(t.Context(), from, snapshot.Options{})
+	if err != nil {
+		t.Fatalf("Snapshot: %v", err)
+	}
+
+	if err := to.Restore(t.Context(), seg); err != nil {
+		t.Fatalf("Restore: %v", err)
+	}
+}
+
+// TestSessionSnapshot: a session authenticates after a restore until its own
+// expiry, and a restore drops the sessions the snapshot does not hold.
+func TestSessionSnapshot(t *testing.T) {
+	ctx := t.Context()
+	src, _ := newSTS(t, config.WithEnforceAuth())
+	dst, clock := newSTS(t, config.WithEnforceAuth())
+	kept, dropped := issue(t, src, time.Hour, testOwner()), issue(t, dst, time.Hour, testOwner())
+
+	copySTS(t, src, dst)
+
+	got, err := dst.AuthenticateSession(ctx, kept.AccessKeyID, kept.SessionToken)
+	if err != nil || *got != *kept {
+		t.Fatalf("restored session = %+v, %v, want %+v", got, err, kept)
+	}
+
+	if owner, ok := dst.SessionOwner(ctx, kept.AccessKeyID); !ok || owner != testOwner() {
+		t.Errorf("restored owner = %+v, %v", owner, ok)
+	}
+
+	if _, ok := dst.SessionOwner(ctx, dropped.AccessKeyID); ok {
+		t.Error("a session from before the restore is still known")
+	}
+
+	clock.Advance(time.Hour + time.Second)
+
+	_, err = dst.AuthenticateSession(ctx, kept.AccessKeyID, kept.SessionToken)
+	wantCode(t, "restored session past its expiry", err, cerrors.FailedPrecondition)
+
+	if err := dst.Restore(ctx, snapshot.Segment{State: []byte("{")}); err == nil {
+		t.Error("Restore accepted a broken segment")
+	}
+}
+
+// TestSessionsConcurrent issues, checks and snapshots sessions at once.
+func TestSessionsConcurrent(t *testing.T) {
+	m, _ := newSTS(t, config.WithEnforceAuth())
+	ctx := context.Background()
+
+	var wg sync.WaitGroup
+
+	for range 16 {
+		wg.Go(func() {
+			s, err := m.IssueSession(ctx, time.Hour, testOwner())
+			if err != nil {
+				t.Errorf("IssueSession: %v", err)
+
+				return
+			}
+
+			if _, err := m.AuthenticateSession(ctx, s.AccessKeyID, s.SessionToken); err != nil {
+				t.Errorf("AuthenticateSession: %v", err)
+			}
+
+			if _, ok := m.SessionOwner(ctx, s.AccessKeyID); !ok {
+				t.Error("SessionOwner does not know the session")
+			}
+
+			if _, err := snapshottest.Take(ctx, m, snapshot.Options{}); err != nil {
+				t.Errorf("Snapshot: %v", err)
+			}
+		})
+	}
+
+	wg.Wait()
+
+	if n := m.sessions.Len(); n != 16 {
+		t.Errorf("%d sessions, want 16", n)
+	}
+}

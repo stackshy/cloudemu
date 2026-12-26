@@ -390,10 +390,11 @@ type Drivers struct {
 	// "AWSStepFunctions.") against the sfn driver.
 	SFN sfndriver.SFN
 	// STS serves the AWS STS query protocol (GetCallerIdentity, AssumeRole,
-	// GetSessionToken). It has no backing driver; identity is derived from
-	// AccountID and Region, so it is gated on this bool. Enable it so SDK code
-	// paths that call sts:GetCallerIdentity or sts:AssumeRole on init succeed.
-	STS bool
+	// GetSessionToken). The driver holds the temporary credentials STS issues.
+	// Every region of a provider shares one, so credentials issued in one region
+	// work in all of them. It issues credentials the EnforceAuth gate can verify
+	// only when it was built with config.WithEnforceAuth.
+	STS iamdriver.Sessions
 	// EMR serves the Amazon EMR JSON 1.1 protocol (X-Amz-Target prefix
 	// "ElasticMapReduce.") against the emr driver.
 	EMR emrdriver.EMR
@@ -476,21 +477,9 @@ type Drivers struct {
 	// aws:CurrentTime; Cost Explorer's Savings Plans read it too. Nil
 	// uses the default clock of config.NewOptions.
 	Clock config.Clock
-	// STSSessions is a shared STS temporary-credential session store. In a
-	// multi-region deployment the region mux constructs ONE store and injects it
-	// into every region's Drivers, so an ASIA credential minted via AssumeRole in
-	// one region verifies in another; real STS tokens are global. Leave nil (the
-	// default, e.g. NewFromProvider) and New creates a per-server store when
-	// EnforceAuth is on, as before.
-	STSSessions *stssrv.SessionStore
-	// Identities resolves the caller of a request and remembers the sessions
-	// STS mints. The region mux shares one across regions, like STSSessions,
-	// so credentials minted in one region resolve in all of them. Leave nil
-	// and New creates one for this server.
-	Identities *awsidentity.Resolver
 	// Authorizer is the IAM backend the EnforceAuth gate resolves access keys
-	// and evaluates policies with. serve passes the raw IAM mock, so a gate
-	// check is never a recorded, injected or throttled IAM call. Nil uses IAM.
+	// and evaluates policies with, and identity lookups read. serve passes the
+	// raw IAM mock, so a gate check is never a recorded, injected or throttled IAM call. Nil uses IAM.
 	Authorizer iamdriver.IAM
 	// ResourceExplorerLister overrides the inventory the Resource Explorer 2
 	// handler queries. The region mux sets it to a cross-region aggregator so
@@ -504,9 +493,7 @@ type Drivers struct {
 
 // DriversFrom builds a Drivers bundle wiring every service handler to the
 // matching mock on p, so a standalone binary can serve a fully-constructed
-// provider without hand-mapping each field. STS is enabled (identity is
-// derived from AccountID/Region and is safe in standalone). K8sAPI is left
-// nil for the caller to inject when a shared cluster is desired.
+// provider without hand-mapping each field. K8sAPI is left nil for the caller to inject when a shared cluster is desired.
 func DriversFrom(p *awsprovider.Provider) Drivers {
 	return Drivers{
 		S3:                  p.S3,
@@ -578,7 +565,7 @@ func DriversFrom(p *awsprovider.Provider) Drivers {
 		NetworkFirewall:     p.NetworkFirewall,
 		SNS:                 p.SNS,
 		SFN:                 p.SFN,
-		STS:                 true,
+		STS:                 p.STS,
 		EMR:                 p.EMR,
 		SavingsPlans:        p.SavingsPlans,
 		K8sAPI:              nil, // injected by the caller when a shared cluster is desired
@@ -630,22 +617,10 @@ func New(d Drivers) *server.Server {
 // becomes the default clock here, the only default; the gate and every
 // handler take d.Clock.
 //
-// When EnforceAuth is on, STS records the temporary credentials it mints in a
-// session store so the auth gate can verify signatures made with them (and
-// reject expired sessions). Off, the store stays nil and STS returns its fixed
-// synthetic credentials unchanged.
-//
 //nolint:gocritic // by-value Drivers for ergonomics.
 func assemble(d Drivers) *server.Server {
 	if d.Clock == nil {
 		d.Clock = config.NewOptions().Clock
-	}
-
-	// Prefer the injected shared session store (multi-region: one store across all
-	// regions so ASIA credentials are global). Fall back to a per-server store
-	// when auth is on and none was injected: the single-server library path.
-	if d.STSSessions == nil && d.EnforceAuth {
-		d.STSSessions = stssrv.NewSessionStore(d.Clock)
 	}
 
 	hs, sets := handlers(d)
@@ -677,15 +652,10 @@ func newServer(d Drivers, hs []server.Handler, sets authzSets) *server.Server {
 	var authGate func(http.ResponseWriter, *http.Request) (*http.Request, bool)
 
 	if d.EnforceAuth {
-		authorizer := d.Authorizer
-		if authorizer == nil {
-			authorizer = d.IAM
-		}
-
 		authGate = newAuthGate(&gateConfig{
-			iam:       authorizer,
+			iam:       d.authorizer(),
 			scope:     serverScope(&d),
-			sessions:  d.STSSessions,
+			sessions:  d.STS,
 			clock:     d.Clock,
 			match:     srv.Match,
 			jsonRPC:   sets.jsonRPC,
@@ -698,6 +668,15 @@ func newServer(d Drivers, hs []server.Handler, sets authzSets) *server.Server {
 	srv.SetPreDispatch(composePreDispatch(newRegionStamp(), authGate))
 
 	return srv
+}
+
+// authorizer is the IAM backend identity lookups and the auth gate read.
+func (d *Drivers) authorizer() iamdriver.IAM {
+	if d.Authorizer != nil {
+		return d.Authorizer
+	}
+
+	return d.IAM
 }
 
 // authzSets are the handler sets the server hooks need beyond the handlers'
@@ -716,13 +695,9 @@ type authzSets struct {
 func handlers(d Drivers) ([]server.Handler, authzSets) {
 	var hs []server.Handler
 
-	// STS records the sessions it mints here; EKS reads the cluster creator and
-	// SQS the message SenderId from it, so all of them see the caller the same
-	// way.
-	identities := d.Identities
-	if identities == nil {
-		identities = awsidentity.New(d.AccountID, d.IAM)
-	}
+	// STS, EKS (the cluster creator) and SQS (the message SenderId) see the
+	// caller the same way.
+	identities := awsidentity.New(d.AccountID, d.authorizer(), d.STS)
 
 	// The auth gate reads X-Amz-Target only for the handlers registered
 	// through rpc, which route on that header.
@@ -1277,18 +1252,14 @@ func handlers(d Drivers) ([]server.Handler, authzSets) {
 
 	// STS also speaks the AWS query protocol; its action set (GetCallerIdentity,
 	// AssumeRole, GetSessionToken) is disjoint from RDS, Redshift, IAM, ELBv2,
-	// ElastiCache, SNS, and EC2, so no shadowing occurs. It has no driver, so
-	// it's gated on the STS bool. Registered before the EC2 catch-all.
-	if d.STS {
+	// ElastiCache, SNS, and EC2, so no shadowing occurs. Registered before the
+	// EC2 catch-all.
+	if d.STS != nil {
 		// Pass the IAM driver so AssumeRole can enforce the target role's trust
 		// policy and existence. d.IAM may be nil (standalone STS-only), in which
 		// case AssumeRole stays permissive.
-		stsHandler := stssrv.New(d.AccountID, d.Region, d.IAM)
+		stsHandler := stssrv.New(d.AccountID, d.Region, d.IAM, d.STS)
 		stsHandler.SetIdentities(identities)
-
-		if d.STSSessions != nil {
-			stsHandler.SetSessions(d.STSSessions)
-		}
 
 		hs = append(hs, query(stsHandler, querySTS))
 	}
