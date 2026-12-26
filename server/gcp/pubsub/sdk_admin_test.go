@@ -352,3 +352,24 @@ func TestSDKPubSubTopicSnapshotsPagination(t *testing.T) {
 		t.Fatalf("paged names = %v, %v; want %v", got, err, want)
 	}
 }
+
+// TestSDKPubSubSnapshotRequiresSubscription guards that snapshots.create
+// without the required subscription is INVALID_ARGUMENT, while one that names a
+// missing subscription stays NOT_FOUND.
+func TestSDKPubSubSnapshotRequiresSubscription(t *testing.T) {
+	svc := newSDKService(t)
+
+	for sub, code := range map[string]int{
+		"":                             http.StatusBadRequest,
+		"projects/demo/subscriptions/": http.StatusBadRequest,
+		"projects/demo/subscriptions/missing-sub": http.StatusNotFound,
+	} {
+		_, err := svc.Projects.Snapshots.Create("projects/demo/snapshots/no-sub",
+			&pubsubv1.CreateSnapshotRequest{Subscription: sub}).Do()
+		requireStatus(t, err, code, "snapshot of subscription "+sub)
+
+		if !strings.Contains(err.Error(), "subscription") {
+			t.Errorf("subscription %q: error %v does not name the field", sub, err)
+		}
+	}
+}

@@ -3,6 +3,7 @@ package pubsub
 import (
 	"net/http"
 	"sort"
+	"strconv"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/internal/projectctx"
@@ -41,6 +42,13 @@ func (h *Handler) createSnapshot(w http.ResponseWriter, r *http.Request, project
 	}
 
 	subShort := shortName(body.Subscription)
+	if subShort == "" {
+		writeError(w, http.StatusBadRequest, reasonInvalidArgument, "invalid subscription "+strconv.Quote(body.Subscription)+
+			": it is required, in the form projects/{project}/subscriptions/{subscription}")
+
+		return
+	}
+
 	key := h.keyFor(project, name)
 
 	if err := checkLabels(body.Labels); err != nil {
