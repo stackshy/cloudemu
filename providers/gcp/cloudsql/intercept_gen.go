@@ -8,6 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
@@ -34,10 +35,13 @@ func (a *API) CloneInstance(ctx context.Context, sourceID string, destID string)
 		return a.Mock.CloneInstance(ctx, sourceID, destID)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "cloudsql", Native: a.native, Operation: "CloneInstance", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "cloudsql", Native: a.native, Operation: "CloneInstance", CanFail: true, OpKind: "sqladmin"},
 		func() map[string]any { return map[string]any{"sourceID": sourceID, "destID": destID} },
 		func(ctx context.Context) (*rdsdriver.Instance, error) {
 			return a.Mock.CloneInstance(ctx, sourceID, destID)
+		},
+		func(ctx context.Context, out *rdsdriver.Instance) (opdriver.Start, bool) {
+			return a.Mock.cloneInstanceOperation(ctx, sourceID, destID, out)
 		})
 }
 
@@ -77,9 +81,12 @@ func (a *API) CreateDatabase(ctx context.Context, cfg rdsdriver.DatabaseConfig) 
 		return a.Mock.CreateDatabase(ctx, cfg)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "cloudsql", Native: a.native, Operation: "CreateDatabase", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "cloudsql", Native: a.native, Operation: "CreateDatabase", CanFail: true, OpKind: "sqladmin"},
 		func() map[string]any { return map[string]any{"cfg": cfg} },
-		func(ctx context.Context) (*rdsdriver.Database, error) { return a.Mock.CreateDatabase(ctx, cfg) })
+		func(ctx context.Context) (*rdsdriver.Database, error) { return a.Mock.CreateDatabase(ctx, cfg) },
+		func(ctx context.Context, out *rdsdriver.Database) (opdriver.Start, bool) {
+			return a.Mock.createDatabaseOperation(ctx, cfg, out)
+		})
 }
 
 func (a *API) CreateInstance(ctx context.Context, cfg rdsdriver.InstanceConfig) (*rdsdriver.Instance, error) {
@@ -90,9 +97,12 @@ func (a *API) CreateInstance(ctx context.Context, cfg rdsdriver.InstanceConfig) 
 		return a.Mock.CreateInstance(ctx, cfg)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "cloudsql", Native: a.native, Operation: "CreateInstance", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "cloudsql", Native: a.native, Operation: "CreateInstance", CanFail: true, OpKind: "sqladmin"},
 		func() map[string]any { return map[string]any{"cfg": cfg} },
-		func(ctx context.Context) (*rdsdriver.Instance, error) { return a.Mock.CreateInstance(ctx, cfg) })
+		func(ctx context.Context) (*rdsdriver.Instance, error) { return a.Mock.CreateInstance(ctx, cfg) },
+		func(ctx context.Context, out *rdsdriver.Instance) (opdriver.Start, bool) {
+			return a.Mock.createInstanceOperation(ctx, cfg, out)
+		})
 }
 
 func (a *API) CreateSnapshot(ctx context.Context, cfg rdsdriver.SnapshotConfig) (*rdsdriver.Snapshot, error) {
@@ -103,9 +113,12 @@ func (a *API) CreateSnapshot(ctx context.Context, cfg rdsdriver.SnapshotConfig) 
 		return a.Mock.CreateSnapshot(ctx, cfg)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "cloudsql", Native: a.native, Operation: "CreateSnapshot", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "cloudsql", Native: a.native, Operation: "CreateSnapshot", CanFail: true, OpKind: "sqladmin"},
 		func() map[string]any { return map[string]any{"cfg": cfg} },
-		func(ctx context.Context) (*rdsdriver.Snapshot, error) { return a.Mock.CreateSnapshot(ctx, cfg) })
+		func(ctx context.Context) (*rdsdriver.Snapshot, error) { return a.Mock.CreateSnapshot(ctx, cfg) },
+		func(ctx context.Context, out *rdsdriver.Snapshot) (opdriver.Start, bool) {
+			return a.Mock.createSnapshotOperation(ctx, cfg, out)
+		})
 }
 
 func (a *API) CreateSslCert(ctx context.Context, cfg rdsdriver.SslCertConfig) (*rdsdriver.SslCert, error) {
@@ -116,9 +129,12 @@ func (a *API) CreateSslCert(ctx context.Context, cfg rdsdriver.SslCertConfig) (*
 		return a.Mock.CreateSslCert(ctx, cfg)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "cloudsql", Native: a.native, Operation: "CreateSslCert", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "cloudsql", Native: a.native, Operation: "CreateSslCert", CanFail: true, OpKind: "sqladmin"},
 		func() map[string]any { return map[string]any{"cfg": cfg} },
-		func(ctx context.Context) (*rdsdriver.SslCert, error) { return a.Mock.CreateSslCert(ctx, cfg) })
+		func(ctx context.Context) (*rdsdriver.SslCert, error) { return a.Mock.CreateSslCert(ctx, cfg) },
+		func(ctx context.Context, out *rdsdriver.SslCert) (opdriver.Start, bool) {
+			return a.Mock.createSslCertOperation(ctx, cfg, out)
+		})
 }
 
 func (a *API) CreateUser(ctx context.Context, cfg rdsdriver.UserConfig) (*rdsdriver.User, error) {
@@ -129,9 +145,28 @@ func (a *API) CreateUser(ctx context.Context, cfg rdsdriver.UserConfig) (*rdsdri
 		return a.Mock.CreateUser(ctx, cfg)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "cloudsql", Native: a.native, Operation: "CreateUser", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "cloudsql", Native: a.native, Operation: "CreateUser", CanFail: true, OpKind: "sqladmin"},
 		func() map[string]any { return map[string]any{"cfg": cfg} },
-		func(ctx context.Context) (*rdsdriver.User, error) { return a.Mock.CreateUser(ctx, cfg) })
+		func(ctx context.Context) (*rdsdriver.User, error) { return a.Mock.CreateUser(ctx, cfg) },
+		func(ctx context.Context, out *rdsdriver.User) (opdriver.Start, bool) {
+			return a.Mock.createUserOperation(ctx, cfg, out)
+		})
+}
+
+func (a *API) DeleteBackupRun(ctx context.Context, instanceID string, backupRunID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteBackupRun(ctx, instanceID, backupRunID)
+	}
+
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "cloudsql", Native: a.native, Operation: "DeleteBackupRun", CanFail: true, OpKind: "sqladmin"},
+		func() map[string]any { return map[string]any{"instanceID": instanceID, "backupRunID": backupRunID} },
+		func(ctx context.Context) error { return a.Mock.DeleteBackupRun(ctx, instanceID, backupRunID) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.deleteBackupRunOperation(ctx, instanceID, backupRunID)
+		})
 }
 
 func (a *API) DeleteCluster(ctx context.Context, arg1 string) error {
@@ -168,9 +203,12 @@ func (a *API) DeleteDatabase(ctx context.Context, instance string, name string) 
 		return a.Mock.DeleteDatabase(ctx, instance, name)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "cloudsql", Native: a.native, Operation: "DeleteDatabase", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "cloudsql", Native: a.native, Operation: "DeleteDatabase", CanFail: true, OpKind: "sqladmin"},
 		func() map[string]any { return map[string]any{"instance": instance, "name": name} },
-		func(ctx context.Context) error { return a.Mock.DeleteDatabase(ctx, instance, name) })
+		func(ctx context.Context) error { return a.Mock.DeleteDatabase(ctx, instance, name) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.deleteDatabaseOperation(ctx, instance, name)
+		})
 }
 
 func (a *API) DeleteInstance(ctx context.Context, id string) error {
@@ -181,9 +219,10 @@ func (a *API) DeleteInstance(ctx context.Context, id string) error {
 		return a.Mock.DeleteInstance(ctx, id)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "cloudsql", Native: a.native, Operation: "DeleteInstance", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "cloudsql", Native: a.native, Operation: "DeleteInstance", CanFail: true, OpKind: "sqladmin"},
 		func() map[string]any { return map[string]any{"id": id} },
-		func(ctx context.Context) error { return a.Mock.DeleteInstance(ctx, id) })
+		func(ctx context.Context) error { return a.Mock.DeleteInstance(ctx, id) },
+		func(ctx context.Context) (opdriver.Start, bool) { return a.Mock.deleteInstanceOperation(ctx, id) })
 }
 
 func (a *API) DeleteSnapshot(ctx context.Context, id string) error {
@@ -207,9 +246,12 @@ func (a *API) DeleteSslCert(ctx context.Context, instance string, sha1FP string)
 		return a.Mock.DeleteSslCert(ctx, instance, sha1FP)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "cloudsql", Native: a.native, Operation: "DeleteSslCert", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "cloudsql", Native: a.native, Operation: "DeleteSslCert", CanFail: true, OpKind: "sqladmin"},
 		func() map[string]any { return map[string]any{"instance": instance, "sha1FP": sha1FP} },
-		func(ctx context.Context) error { return a.Mock.DeleteSslCert(ctx, instance, sha1FP) })
+		func(ctx context.Context) error { return a.Mock.DeleteSslCert(ctx, instance, sha1FP) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.deleteSslCertOperation(ctx, instance, sha1FP)
+		})
 }
 
 func (a *API) DeleteUser(ctx context.Context, instance string, name string) error {
@@ -220,9 +262,12 @@ func (a *API) DeleteUser(ctx context.Context, instance string, name string) erro
 		return a.Mock.DeleteUser(ctx, instance, name)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "cloudsql", Native: a.native, Operation: "DeleteUser", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "cloudsql", Native: a.native, Operation: "DeleteUser", CanFail: true, OpKind: "sqladmin"},
 		func() map[string]any { return map[string]any{"instance": instance, "name": name} },
-		func(ctx context.Context) error { return a.Mock.DeleteUser(ctx, instance, name) })
+		func(ctx context.Context) error { return a.Mock.DeleteUser(ctx, instance, name) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.deleteUserOperation(ctx, instance, name)
+		})
 }
 
 func (a *API) DescribeClusterSnapshots(ctx context.Context, arg1 []string, arg2 string) ([]rdsdriver.ClusterSnapshot, error) {
@@ -289,9 +334,10 @@ func (a *API) FailoverInstance(ctx context.Context, id string) error {
 		return a.Mock.FailoverInstance(ctx, id)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "cloudsql", Native: a.native, Operation: "FailoverInstance", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "cloudsql", Native: a.native, Operation: "FailoverInstance", CanFail: true, OpKind: "sqladmin"},
 		func() map[string]any { return map[string]any{"id": id} },
-		func(ctx context.Context) error { return a.Mock.FailoverInstance(ctx, id) })
+		func(ctx context.Context) error { return a.Mock.FailoverInstance(ctx, id) },
+		func(ctx context.Context) (opdriver.Start, bool) { return a.Mock.failoverInstanceOperation(ctx, id) })
 }
 
 func (a *API) GetDatabase(ctx context.Context, instance string, name string) (*rdsdriver.Database, error) {
@@ -393,9 +439,12 @@ func (a *API) ModifyInstance(ctx context.Context, id string, input rdsdriver.Mod
 		return a.Mock.ModifyInstance(ctx, id, input)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "cloudsql", Native: a.native, Operation: "ModifyInstance", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "cloudsql", Native: a.native, Operation: "ModifyInstance", CanFail: true, OpKind: "sqladmin"},
 		func() map[string]any { return map[string]any{"id": id, "input": input} },
-		func(ctx context.Context) (*rdsdriver.Instance, error) { return a.Mock.ModifyInstance(ctx, id, input) })
+		func(ctx context.Context) (*rdsdriver.Instance, error) { return a.Mock.ModifyInstance(ctx, id, input) },
+		func(ctx context.Context, out *rdsdriver.Instance) (opdriver.Start, bool) {
+			return a.Mock.modifyInstanceOperation(ctx, id, input, out)
+		})
 }
 
 func (a *API) PromoteReplica(ctx context.Context, id string) error {
@@ -406,9 +455,10 @@ func (a *API) PromoteReplica(ctx context.Context, id string) error {
 		return a.Mock.PromoteReplica(ctx, id)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "cloudsql", Native: a.native, Operation: "PromoteReplica", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "cloudsql", Native: a.native, Operation: "PromoteReplica", CanFail: true, OpKind: "sqladmin"},
 		func() map[string]any { return map[string]any{"id": id} },
-		func(ctx context.Context) error { return a.Mock.PromoteReplica(ctx, id) })
+		func(ctx context.Context) error { return a.Mock.PromoteReplica(ctx, id) },
+		func(ctx context.Context) (opdriver.Start, bool) { return a.Mock.promoteReplicaOperation(ctx, id) })
 }
 
 func (a *API) RebootInstance(ctx context.Context, id string) error {
@@ -419,9 +469,10 @@ func (a *API) RebootInstance(ctx context.Context, id string) error {
 		return a.Mock.RebootInstance(ctx, id)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "cloudsql", Native: a.native, Operation: "RebootInstance", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "cloudsql", Native: a.native, Operation: "RebootInstance", CanFail: true, OpKind: "sqladmin"},
 		func() map[string]any { return map[string]any{"id": id} },
-		func(ctx context.Context) error { return a.Mock.RebootInstance(ctx, id) })
+		func(ctx context.Context) error { return a.Mock.RebootInstance(ctx, id) },
+		func(ctx context.Context) (opdriver.Start, bool) { return a.Mock.rebootInstanceOperation(ctx, id) })
 }
 
 func (a *API) RestoreBackup(ctx context.Context, targetInstanceID string, backupRunID string) (*rdsdriver.Instance, error) {
@@ -432,12 +483,15 @@ func (a *API) RestoreBackup(ctx context.Context, targetInstanceID string, backup
 		return a.Mock.RestoreBackup(ctx, targetInstanceID, backupRunID)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "cloudsql", Native: a.native, Operation: "RestoreBackup", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "cloudsql", Native: a.native, Operation: "RestoreBackup", CanFail: true, OpKind: "sqladmin"},
 		func() map[string]any {
 			return map[string]any{"targetInstanceID": targetInstanceID, "backupRunID": backupRunID}
 		},
 		func(ctx context.Context) (*rdsdriver.Instance, error) {
 			return a.Mock.RestoreBackup(ctx, targetInstanceID, backupRunID)
+		},
+		func(ctx context.Context, out *rdsdriver.Instance) (opdriver.Start, bool) {
+			return a.Mock.restoreBackupOperation(ctx, targetInstanceID, backupRunID, out)
 		})
 }
 
@@ -464,10 +518,13 @@ func (a *API) RestoreInstanceFromSnapshot(ctx context.Context, input rdsdriver.R
 		return a.Mock.RestoreInstanceFromSnapshot(ctx, input)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "cloudsql", Native: a.native, Operation: "RestoreInstanceFromSnapshot", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "cloudsql", Native: a.native, Operation: "RestoreInstanceFromSnapshot", CanFail: true, OpKind: "sqladmin"},
 		func() map[string]any { return map[string]any{"input": input} },
 		func(ctx context.Context) (*rdsdriver.Instance, error) {
 			return a.Mock.RestoreInstanceFromSnapshot(ctx, input)
+		},
+		func(ctx context.Context, out *rdsdriver.Instance) (opdriver.Start, bool) {
+			return a.Mock.restoreInstanceFromSnapshotOperation(ctx, input, out)
 		})
 }
 
@@ -492,9 +549,24 @@ func (a *API) StartInstance(ctx context.Context, id string) error {
 		return a.Mock.StartInstance(ctx, id)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "cloudsql", Native: a.native, Operation: "StartInstance", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "cloudsql", Native: a.native, Operation: "StartInstance", CanFail: true, OpKind: "sqladmin"},
 		func() map[string]any { return map[string]any{"id": id} },
-		func(ctx context.Context) error { return a.Mock.StartInstance(ctx, id) })
+		func(ctx context.Context) error { return a.Mock.StartInstance(ctx, id) },
+		func(ctx context.Context) (opdriver.Start, bool) { return a.Mock.startInstanceOperation(ctx, id) })
+}
+
+func (a *API) StartReplica(ctx context.Context, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.StartReplica(ctx, id)
+	}
+
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "cloudsql", Native: a.native, Operation: "StartReplica", CanFail: true, OpKind: "sqladmin"},
+		func() map[string]any { return map[string]any{"id": id} },
+		func(ctx context.Context) error { return a.Mock.StartReplica(ctx, id) },
+		func(ctx context.Context) (opdriver.Start, bool) { return a.Mock.startReplicaOperation(ctx, id) })
 }
 
 func (a *API) StopCluster(ctx context.Context, arg1 string) error {
@@ -518,9 +590,24 @@ func (a *API) StopInstance(ctx context.Context, id string) error {
 		return a.Mock.StopInstance(ctx, id)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "cloudsql", Native: a.native, Operation: "StopInstance", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "cloudsql", Native: a.native, Operation: "StopInstance", CanFail: true, OpKind: "sqladmin"},
 		func() map[string]any { return map[string]any{"id": id} },
-		func(ctx context.Context) error { return a.Mock.StopInstance(ctx, id) })
+		func(ctx context.Context) error { return a.Mock.StopInstance(ctx, id) },
+		func(ctx context.Context) (opdriver.Start, bool) { return a.Mock.stopInstanceOperation(ctx, id) })
+}
+
+func (a *API) StopReplica(ctx context.Context, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.StopReplica(ctx, id)
+	}
+
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "cloudsql", Native: a.native, Operation: "StopReplica", CanFail: true, OpKind: "sqladmin"},
+		func() map[string]any { return map[string]any{"id": id} },
+		func(ctx context.Context) error { return a.Mock.StopReplica(ctx, id) },
+		func(ctx context.Context) (opdriver.Start, bool) { return a.Mock.stopReplicaOperation(ctx, id) })
 }
 
 func (a *API) UpdateDatabase(ctx context.Context, cfg rdsdriver.DatabaseConfig) (*rdsdriver.Database, error) {
@@ -531,9 +618,12 @@ func (a *API) UpdateDatabase(ctx context.Context, cfg rdsdriver.DatabaseConfig) 
 		return a.Mock.UpdateDatabase(ctx, cfg)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "cloudsql", Native: a.native, Operation: "UpdateDatabase", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "cloudsql", Native: a.native, Operation: "UpdateDatabase", CanFail: true, OpKind: "sqladmin"},
 		func() map[string]any { return map[string]any{"cfg": cfg} },
-		func(ctx context.Context) (*rdsdriver.Database, error) { return a.Mock.UpdateDatabase(ctx, cfg) })
+		func(ctx context.Context) (*rdsdriver.Database, error) { return a.Mock.UpdateDatabase(ctx, cfg) },
+		func(ctx context.Context, out *rdsdriver.Database) (opdriver.Start, bool) {
+			return a.Mock.updateDatabaseOperation(ctx, cfg, out)
+		})
 }
 
 func (a *API) UpdateUser(ctx context.Context, cfg rdsdriver.UserConfig) (*rdsdriver.User, error) {
@@ -544,7 +634,10 @@ func (a *API) UpdateUser(ctx context.Context, cfg rdsdriver.UserConfig) (*rdsdri
 		return a.Mock.UpdateUser(ctx, cfg)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "cloudsql", Native: a.native, Operation: "UpdateUser", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "cloudsql", Native: a.native, Operation: "UpdateUser", CanFail: true, OpKind: "sqladmin"},
 		func() map[string]any { return map[string]any{"cfg": cfg} },
-		func(ctx context.Context) (*rdsdriver.User, error) { return a.Mock.UpdateUser(ctx, cfg) })
+		func(ctx context.Context) (*rdsdriver.User, error) { return a.Mock.UpdateUser(ctx, cfg) },
+		func(ctx context.Context, out *rdsdriver.User) (opdriver.Start, bool) {
+			return a.Mock.updateUserOperation(ctx, cfg, out)
+		})
 }

@@ -1,5 +1,5 @@
-// Package resourcemanager holds the Cloud Resource Manager project records and
-// the completed long-running operations that produced them.
+// Package resourcemanager holds the Cloud Resource Manager project records.
+// The operations of project changes go to the provider's operation registry.
 //
 // A project id nobody created is implicit: it reads ACTIVE, because every
 // other GCP service in the emulator accepts any project id. A lifecycle change
@@ -12,13 +12,16 @@ import (
 	"fmt"
 	"maps"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 	"github.com/stackshy/cloudemu/v2/services/resourcemanager/driver"
 )
 
@@ -26,43 +29,39 @@ const (
 	// numberBase seeds generated project numbers so they look like real
 	// 12-digit numbers and never collide with the implicit project's number.
 	numberBase = 549260000000
-
-	opIDBase = 1000000000
 )
 
 var _ driver.ResourceManager = (*Mock)(nil)
 
 type state struct {
-	Projects map[string]*driver.Project  `json:"projects"`
-	Ops      map[string]driver.Operation `json:"ops"`
-	Seq      int64                       `json:"seq"`
+	Projects map[string]*driver.Project `json:"projects"`
 }
 
 // Mock is the project store.
 type Mock struct {
-	mu  sync.RWMutex
-	st  state
-	now func() time.Time
+	clock config.Clock
+	ops   opdriver.Store
+
+	mu sync.RWMutex
+	st state
 }
 
-// New returns an empty store.
-func New() *Mock {
-	return &Mock{st: newState(), now: time.Now}
+// New returns an empty store that stamps projects with clock and keeps the
+// operations of project changes in ops.
+func New(clock config.Clock, ops opdriver.Store) *Mock {
+	return &Mock{clock: clock, ops: ops, st: newState()}
 }
 
 func newState() state {
-	return state{Projects: map[string]*driver.Project{}, Ops: map[string]driver.Operation{}}
+	return state{Projects: map[string]*driver.Project{}}
 }
 
-// SetClock makes timestamps follow clk.
-func (m *Mock) SetClock(clk config.Clock) {
-	if clk == nil {
-		return
-	}
+// nextNumber returns the next number after base. It counts on the shared id
+// counter, which a snapshot saves, so a number is never handed out twice.
+func nextNumber(base uint64) string {
+	n, _ := strconv.ParseUint(idgen.NumericID(), 10, 64)
 
-	m.mu.Lock()
-	m.now = clk.Now
-	m.mu.Unlock()
+	return strconv.FormatUint(base+n, 10)
 }
 
 func copyProject(p *driver.Project) *driver.Project {
@@ -84,7 +83,7 @@ func copyProject(p *driver.Project) *driver.Project {
 }
 
 func (m *Mock) implicit(id string) *driver.Project {
-	t := m.now()
+	t := m.clock.Now()
 
 	return &driver.Project{ID: id, Number: driver.ImplicitProjectNumber, Name: id, State: driver.StateActive, Created: t, Updated: t}
 }
@@ -153,6 +152,8 @@ func (m *Mock) IDForNumber(number string) (string, bool) {
 
 // CreateProject registers a new ACTIVE project. The id stays reserved after
 // deletion.
+//
+//cloudemu:operation lro
 func (m *Mock) CreateProject(_ context.Context, in *driver.CreateProjectInput) (*driver.Project, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -161,8 +162,7 @@ func (m *Mock) CreateProject(_ context.Context, in *driver.CreateProjectInput) (
 		return nil, cerrors.New(cerrors.AlreadyExists, "project "+in.ID+" already exists")
 	}
 
-	m.st.Seq++
-	t := m.now()
+	t := m.clock.Now()
 
 	name := in.Name
 	if name == "" {
@@ -170,7 +170,7 @@ func (m *Mock) CreateProject(_ context.Context, in *driver.CreateProjectInput) (
 	}
 
 	p := &driver.Project{
-		ID: in.ID, Number: fmt.Sprintf("%d", numberBase+m.st.Seq), Name: name, Parent: in.Parent, Labels: in.Labels,
+		ID: in.ID, Number: nextNumber(numberBase), Name: name, Parent: in.Parent, Labels: in.Labels,
 		State: driver.StateActive, Created: t, Updated: t,
 	}
 	m.st.Projects[in.ID] = copyProject(p)
@@ -189,6 +189,8 @@ func (m *Mock) materialize(id string) *driver.Project {
 }
 
 // UpdateProject changes the name and labels of an ACTIVE project.
+//
+//cloudemu:operation lro
 func (m *Mock) UpdateProject(_ context.Context, id string, in *driver.UpdateProjectInput) (*driver.Project, error) {
 	return m.change(id, func(p *driver.Project) {
 		if in.Name != nil {
@@ -202,6 +204,8 @@ func (m *Mock) UpdateProject(_ context.Context, id string, in *driver.UpdateProj
 }
 
 // MoveProject puts an ACTIVE project under parent.
+//
+//cloudemu:operation lro
 func (m *Mock) MoveProject(_ context.Context, id string, parent driver.ResourceID) (*driver.Project, error) {
 	return m.change(id, func(p *driver.Project) { p.Parent = &parent })
 }
@@ -217,12 +221,14 @@ func (m *Mock) change(id string, apply func(*driver.Project)) (*driver.Project, 
 	}
 
 	apply(p)
-	p.Updated = m.now()
+	p.Updated = m.clock.Now()
 
 	return copyProject(p), nil
 }
 
 // DeleteProject moves the project to DELETE_REQUESTED. It is idempotent.
+//
+//cloudemu:operation lro
 func (m *Mock) DeleteProject(_ context.Context, id string) (*driver.Project, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -230,7 +236,7 @@ func (m *Mock) DeleteProject(_ context.Context, id string) (*driver.Project, err
 	p := m.materialize(id)
 	if p.State == driver.StateActive {
 		p.State = driver.StateDeleteRequested
-		p.Deleted = m.now()
+		p.Deleted = m.clock.Now()
 		p.Updated = p.Deleted
 	}
 
@@ -238,6 +244,8 @@ func (m *Mock) DeleteProject(_ context.Context, id string) (*driver.Project, err
 }
 
 // UndeleteProject restores a DELETE_REQUESTED project to ACTIVE.
+//
+//cloudemu:operation lro
 func (m *Mock) UndeleteProject(_ context.Context, id string) (*driver.Project, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -248,7 +256,7 @@ func (m *Mock) UndeleteProject(_ context.Context, id string) (*driver.Project, e
 	}
 
 	p.State, p.Deleted = driver.StateActive, time.Time{}
-	p.Updated = m.now()
+	p.Updated = m.clock.Now()
 
 	return copyProject(p), nil
 }
@@ -295,37 +303,7 @@ func (m *Mock) list(keep func(*driver.Project) bool) []*driver.Project {
 	return out
 }
 
-// RecordOperation stores a completed operation and returns its resource name.
-//
-//cloudemu:nointercept records the outcome of the intercepted project write; no Resource Manager operation
-func (m *Mock) RecordOperation(_ context.Context, op driver.Operation) string {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	m.st.Seq++
-	name := fmt.Sprintf("operations/%s.%d", op.Kind, opIDBase+m.st.Seq)
-	op.Project = copyProject(op.Project)
-	m.st.Ops[name] = op
-
-	return name
-}
-
-// GetOperation returns a recorded operation by resource name.
-func (m *Mock) GetOperation(_ context.Context, name string) (driver.Operation, error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	op, ok := m.st.Ops[name]
-	if !ok {
-		return driver.Operation{}, cerrors.New(cerrors.NotFound, "operation "+name+" not found")
-	}
-
-	op.Project = copyProject(op.Project)
-
-	return op, nil
-}
-
-// Snapshot serializes every project and operation.
+// Snapshot serializes every project.
 func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -342,10 +320,6 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 
 	if st.Projects == nil {
 		st.Projects = map[string]*driver.Project{}
-	}
-
-	if st.Ops == nil {
-		st.Ops = map[string]driver.Operation{}
 	}
 
 	m.mu.Lock()

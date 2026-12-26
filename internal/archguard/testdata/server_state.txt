@@ -138,9 +138,6 @@ server/gcp/apigateway.Handler.mu	debt	C1	WS2-08
 server/gcp/apigateway.Handler.responses	debt	C1	WS2-08
 server/gcp/clouddns.Handler.opSeq	debt	A3	WS2-10
 server/gcp/cloudfunctions.Handler.mu	lock	G1	WS2-64
-server/gcp/cloudsql.Handler.mu	debt	C1	WS2-13
-server/gcp/cloudsql.Handler.opSeq	debt	C1	WS2-13
-server/gcp/cloudsql.Handler.ops	debt	C1	WS2-13
 server/gcp/firestore.AdminHandler.databases	debt	A1	WS2-47
 server/gcp/firestore.AdminHandler.fields	debt	A1	WS2-47
 server/gcp/firestore.AdminHandler.indexes	debt	A1	WS2-47

@@ -7,13 +7,14 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 	"github.com/stackshy/cloudemu/v2/services/servicenetworking/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -27,6 +28,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) Connect(ctx context.Context, cfg driver.ConnectionConfig) (*driver.Connection, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Connect(ctx, cfg)
 	}
@@ -40,6 +44,9 @@ func (a *API) Connect(ctx context.Context, cfg driver.ConnectionConfig) (*driver
 }
 
 func (a *API) DeleteConnection(ctx context.Context, network string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteConnection(ctx, network)
 	}
@@ -53,6 +60,9 @@ func (a *API) DeleteConnection(ctx context.Context, network string) error {
 }
 
 func (a *API) ListConnections(ctx context.Context, network string) ([]driver.Connection, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListConnections(ctx, network)
 	}
@@ -63,6 +73,9 @@ func (a *API) ListConnections(ctx context.Context, network string) ([]driver.Con
 }
 
 func (a *API) UpdateConnection(ctx context.Context, cfg driver.ConnectionConfig) (*driver.Connection, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateConnection(ctx, cfg)
 	}
