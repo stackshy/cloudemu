@@ -1015,12 +1015,15 @@ services/cloudids/driver.CloudIDs.GetOperation(context.Context, string) (*Operat
 services/cloudids/driver.CloudIDs.ListEndpoints(context.Context, string, string) ([]Resource, error)
 services/cloudids/driver.CloudIDs.PatchEndpoint(context.Context, *Config, []string) (*Resource, *Operation, error)
 services/cloudrun/driver.CloudRun.CancelExecution(context.Context, string) (*Execution, error)
+services/cloudrun/driver.CloudRun.CancelExecutionWithOptions(context.Context, string, CancelOptions) (*Execution, error)
 services/cloudrun/driver.CloudRun.CreateJob(context.Context, JobConfig) (*Job, error)
 services/cloudrun/driver.CloudRun.CreateService(context.Context, ServiceConfig) (*Service, error)
 services/cloudrun/driver.CloudRun.DeleteExecution(context.Context, string) (*Execution, error)
+services/cloudrun/driver.CloudRun.DeleteExecutionWithOptions(context.Context, string, DeleteOptions) (*Execution, error)
 services/cloudrun/driver.CloudRun.DeleteJob(context.Context, string) error
 services/cloudrun/driver.CloudRun.DeleteJobWithOptions(context.Context, string, DeleteOptions) (*Job, error)
 services/cloudrun/driver.CloudRun.DeleteRevision(context.Context, string) error
+services/cloudrun/driver.CloudRun.DeleteRevisionWithOptions(context.Context, string, DeleteOptions) (*Revision, error)
 services/cloudrun/driver.CloudRun.DeleteService(context.Context, string) error
 services/cloudrun/driver.CloudRun.DeleteServiceWithOptions(context.Context, string, DeleteOptions) (*Service, error)
 services/cloudrun/driver.CloudRun.GetExecution(context.Context, string) (*Execution, error)

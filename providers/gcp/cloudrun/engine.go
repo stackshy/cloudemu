@@ -89,6 +89,7 @@ func (m *Mock) RunJobWithOptions(ctx context.Context, name string, opts driver.R
 
 	m.mu.Lock()
 	exec.CompletionTime = m.opts.Clock.Now()
+	exec.Etag = executionEtag(exec)
 	nameTasks(exec)
 	m.executions.Set(executionKey(exec), exec)
 

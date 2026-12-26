@@ -138,16 +138,38 @@ func nameTasks(exec *driver.Execution) {
 	}
 }
 
+// executionEtag is the etag of exec's current state. An execution changes last
+// when it completes, and canceling moves its completion time.
+func executionEtag(exec *driver.Execution) string {
+	return newEtag(exec.CompletionTime, exec.Generation)
+}
+
 // CancelExecution marks every task that has not finished as canceled and
 // records the canceled count. Tasks that already succeeded or failed keep
 // their outcome, so canceling a finished execution changes nothing.
 func (m *Mock) CancelExecution(ctx context.Context, name string) (*driver.Execution, error) {
+	return m.CancelExecutionWithOptions(ctx, name, driver.CancelOptions{})
+}
+
+// CancelExecutionWithOptions is CancelExecution with an etag precondition and
+// validateOnly.
+func (m *Mock) CancelExecutionWithOptions(
+	ctx context.Context, name string, opts driver.CancelOptions,
+) (*driver.Execution, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	exec, _, ok := find(ctx, m, m.executions, name)
 	if !ok || !parentMatchesName(name, parentKindJobs, exec.JobName) {
 		return nil, cerrors.Newf(cerrors.NotFound, "execution %q not found", lastSegment(name))
+	}
+
+	if err := checkEtag(opts.Etag, exec.Etag); err != nil {
+		return nil, err
+	}
+
+	if opts.ValidateOnly {
+		return cloneExecution(exec), nil
 	}
 
 	canceled := 0
@@ -166,6 +188,7 @@ func (m *Mock) CancelExecution(ctx context.Context, name string) (*driver.Execut
 			Type: condCompleted, State: stateFailed, Reason: reasonCancel, Message: msgCanceled,
 		}}
 		exec.CompletionTime = m.opts.Clock.Now()
+		exec.Etag = executionEtag(exec)
 	}
 
 	return cloneExecution(exec), nil
@@ -173,6 +196,14 @@ func (m *Mock) CancelExecution(ctx context.Context, name string) (*driver.Execut
 
 // DeleteExecution removes an execution and returns the removed value.
 func (m *Mock) DeleteExecution(ctx context.Context, name string) (*driver.Execution, error) {
+	return m.DeleteExecutionWithOptions(ctx, name, driver.DeleteOptions{})
+}
+
+// DeleteExecutionWithOptions is DeleteExecution with an etag precondition and
+// validateOnly.
+func (m *Mock) DeleteExecutionWithOptions(
+	ctx context.Context, name string, opts driver.DeleteOptions,
+) (*driver.Execution, error) {
 	id := lastSegment(name)
 
 	m.mu.Lock()
@@ -183,7 +214,13 @@ func (m *Mock) DeleteExecution(ctx context.Context, name string) (*driver.Execut
 		return nil, cerrors.Newf(cerrors.NotFound, "execution %q not found", id)
 	}
 
-	m.executions.Delete(key)
+	if err := checkEtag(opts.Etag, exec.Etag); err != nil {
+		return nil, err
+	}
+
+	if !opts.ValidateOnly {
+		m.executions.Delete(key)
+	}
 
 	return cloneExecution(exec), nil
 }

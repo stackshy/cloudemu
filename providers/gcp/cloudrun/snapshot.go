@@ -97,9 +97,14 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 
 	m.rekeyLegacy()
 
-	// A snapshot written before tasks stored their uid carries none.
+	// A snapshot written before tasks stored their uid, or executions their
+	// etag, carries none.
 	for _, exec := range m.executions.All() {
 		nameTasks(exec)
+
+		if exec.Etag == "" {
+			exec.Etag = executionEtag(exec)
+		}
 	}
 
 	return nil

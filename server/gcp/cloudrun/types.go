@@ -120,6 +120,7 @@ type executionResource struct {
 	LogURI         string       `json:"logUri,omitempty"`
 	Template       taskTemplate `json:"template,omitempty"`
 	Conditions     []condition  `json:"conditions,omitempty"`
+	Etag           string       `json:"etag,omitempty"`
 }
 
 // listJobsResponse is the {jobs: [...]} envelope from jobs.list.

@@ -395,24 +395,16 @@ func (h *Handler) serveExecutionAction(w http.ResponseWriter, r *http.Request, p
 	}
 
 	var body struct {
-		ValidateOnly bool `json:"validateOnly"`
+		Etag         string `json:"etag"`
+		ValidateOnly bool   `json:"validateOnly"`
 	}
 
 	if !decodeOptionalJSON(w, r, &body) {
 		return
 	}
 
-	var (
-		exec *driver.Execution
-		err  error
-	)
-
-	if body.ValidateOnly || validateOnly(r) {
-		exec, err = h.cr.GetExecution(r.Context(), p.executionName())
-	} else {
-		exec, err = h.cr.CancelExecution(r.Context(), p.executionName())
-	}
-
+	exec, err := h.cr.CancelExecutionWithOptions(r.Context(), p.executionName(),
+		driver.CancelOptions{Etag: body.Etag, ValidateOnly: body.ValidateOnly || validateOnly(r)})
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -422,17 +414,10 @@ func (h *Handler) serveExecutionAction(w http.ResponseWriter, r *http.Request, p
 }
 
 func (h *Handler) deleteExecution(w http.ResponseWriter, r *http.Request, p *crPath) {
-	exec, err := h.cr.GetExecution(r.Context(), p.executionName())
+	exec, err := h.cr.DeleteExecutionWithOptions(r.Context(), p.executionName(), deleteOptions(r))
 	if err != nil {
 		writeErr(w, err)
 		return
-	}
-
-	if !validateOnly(r) {
-		if exec, err = h.cr.DeleteExecution(r.Context(), p.executionName()); err != nil {
-			writeErr(w, err)
-			return
-		}
 	}
 
 	h.writeDoneOp(w, p, asResponse(toExecutionResource(exec, p), execTypeURL))

@@ -412,6 +412,16 @@ func (m *Mock) GetRevision(ctx context.Context, name string) (*driver.Revision, 
 // at a revision that no longer exists. See
 // https://docs.cloud.google.com/run/docs/managing/revisions.
 func (m *Mock) DeleteRevision(ctx context.Context, name string) error {
+	_, err := m.DeleteRevisionWithOptions(ctx, name, driver.DeleteOptions{})
+
+	return err
+}
+
+// DeleteRevisionWithOptions is DeleteRevision with an etag precondition and
+// validateOnly.
+func (m *Mock) DeleteRevisionWithOptions(
+	ctx context.Context, name string, opts driver.DeleteOptions,
+) (*driver.Revision, error) {
 	id := lastSegment(name)
 
 	m.mu.Lock()
@@ -419,7 +429,11 @@ func (m *Mock) DeleteRevision(ctx context.Context, name string) error {
 
 	rev, key, ok := find(ctx, m, m.revisions, name)
 	if !ok || !parentMatchesName(name, parentKindServices, rev.Service) {
-		return cerrors.Newf(cerrors.NotFound, "revision %q not found", id)
+		return nil, cerrors.Newf(cerrors.NotFound, "revision %q not found", id)
+	}
+
+	if err := checkEtag(opts.Etag, rev.Etag); err != nil {
+		return nil, err
 	}
 
 	if svc, ok := m.services.Get(revisionServiceKey(rev)); ok {
@@ -432,13 +446,15 @@ func (m *Mock) DeleteRevision(ctx context.Context, name string) error {
 		}
 
 		if err := checkRevisionDeletable(svc, id, siblings); err != nil {
-			return err
+			return nil, err
 		}
 	}
 
-	m.revisions.Delete(key)
+	if !opts.ValidateOnly {
+		m.revisions.Delete(key)
+	}
 
-	return nil
+	return cloneRevision(rev), nil
 }
 
 // checkRevisionDeletable returns a FailedPrecondition error naming why id

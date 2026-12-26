@@ -27,6 +27,12 @@ type DeleteOptions struct {
 	ValidateOnly bool
 }
 
+// CancelOptions carries the cancel request's concurrency and dry-run controls.
+type CancelOptions struct {
+	Etag         string // when set it must match the stored etag
+	ValidateOnly bool
+}
+
 // CloudRun is the control-plane surface for Cloud Run Jobs and Services.
 //
 // Every resource belongs to one project and location, so the same id may exist
@@ -72,8 +78,16 @@ type CloudRun interface {
 	// finished and returns the execution.
 	CancelExecution(ctx context.Context, name string) (*Execution, error)
 
+	// CancelExecutionWithOptions is CancelExecution with an etag precondition
+	// and validateOnly.
+	CancelExecutionWithOptions(ctx context.Context, name string, opts CancelOptions) (*Execution, error)
+
 	// DeleteExecution removes an execution and returns the removed value.
 	DeleteExecution(ctx context.Context, name string) (*Execution, error)
+
+	// DeleteExecutionWithOptions is DeleteExecution with an etag precondition
+	// and validateOnly.
+	DeleteExecutionWithOptions(ctx context.Context, name string, opts DeleteOptions) (*Execution, error)
 
 	// ListTasks returns the tasks of the named execution.
 	ListTasks(ctx context.Context, executionName string) ([]Task, error)
@@ -120,6 +134,10 @@ type CloudRun interface {
 
 	// DeleteRevision removes a single revision of a service.
 	DeleteRevision(ctx context.Context, name string) error
+
+	// DeleteRevisionWithOptions is DeleteRevision with an etag precondition and
+	// validateOnly, returning the revision as it was.
+	DeleteRevisionWithOptions(ctx context.Context, name string, opts DeleteOptions) (*Revision, error)
 
 	// Invoke executes the named service (bare id or fully qualified name)
 	// against req and returns its HTTP response. Cloud Run services run
@@ -329,6 +347,7 @@ type Execution struct {
 	Containers     []Container
 	Conditions     []Condition
 	LogURI         string
+	Etag           string
 }
 
 // Task is a single task instance within an execution. Cloud Run runs TaskCount

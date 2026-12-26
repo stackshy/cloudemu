@@ -2,9 +2,11 @@ package cloudrun
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -204,5 +206,88 @@ func TestRunOverrideReplacesEnvSource(t *testing.T) {
 
 	if got := job.Containers[0].Env[0]; got.Value != "lit" || got.Secret != "" {
 		t.Fatalf("override changed the job: %+v", got)
+	}
+}
+
+func TestExecutionEtagPreconditions(t *testing.T) {
+	clock := config.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	m := New(config.NewOptions(config.WithClock(clock)))
+	ctx := context.Background()
+
+	if _, err := m.CreateJob(ctx, driver.JobConfig{
+		Name: "j", Containers: []driver.Container{{Image: "img"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	exec, err := m.RunJob(ctx, "j")
+	if err != nil || exec.Etag == "" {
+		t.Fatalf("execution = %+v err=%v, want an etag", exec, err)
+	}
+
+	m.mu.Lock()
+	stored, _ := m.executions.Get(executionKey(exec))
+	stored.Tasks[0].State = taskRunning
+	m.mu.Unlock()
+	clock.Advance(time.Second)
+
+	_, err = m.CancelExecutionWithOptions(ctx, exec.Name, driver.CancelOptions{Etag: "stale"})
+	if !errors.Is(err, driver.ErrAborted) {
+		t.Fatalf("cancel with a stale etag = %v, want ErrAborted", err)
+	}
+
+	got, err := m.CancelExecutionWithOptions(ctx, exec.Name, driver.CancelOptions{Etag: exec.Etag, ValidateOnly: true})
+	if err != nil || got.CancelledCount != 0 || got.Etag != exec.Etag {
+		t.Fatalf("validateOnly cancel = %+v err=%v, want the execution unchanged", got, err)
+	}
+
+	got, err = m.CancelExecutionWithOptions(ctx, exec.Name, driver.CancelOptions{Etag: exec.Etag})
+	if err != nil || got.CancelledCount != 1 || got.Etag == exec.Etag {
+		t.Fatalf("cancel = %+v err=%v, want 1 canceled task and a new etag", got, err)
+	}
+
+	_, err = m.DeleteExecutionWithOptions(ctx, exec.Name, driver.DeleteOptions{Etag: exec.Etag})
+	if !errors.Is(err, driver.ErrAborted) {
+		t.Fatalf("delete with the etag from before the cancel = %v, want ErrAborted", err)
+	}
+
+	if _, err = m.DeleteExecutionWithOptions(ctx, exec.Name, driver.DeleteOptions{ValidateOnly: true}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err = m.DeleteExecutionWithOptions(ctx, exec.Name, driver.DeleteOptions{Etag: got.Etag}); err != nil {
+		t.Fatalf("delete with the current etag after a validateOnly delete = %v", err)
+	}
+}
+
+// A snapshot written before executions stored their etag must not make every
+// precondition fail against an empty one.
+func TestRestoreFillsExecutionEtag(t *testing.T) {
+	m := newMockWithJob(t)
+	ctx := context.Background()
+
+	exec, err := m.RunJob(ctx, "j")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	m.mu.Lock()
+	stored, _ := m.executions.Get(executionKey(exec))
+	stored.Etag = ""
+	m.mu.Unlock()
+
+	data, err := m.Snapshot(ctx, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	restored := New(config.NewOptions())
+	if err = restored.Restore(ctx, data); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := restored.GetExecution(ctx, exec.Name)
+	if err != nil || got.Etag != exec.Etag {
+		t.Fatalf("restored execution = %+v err=%v, want etag %q", got, err, exec.Etag)
 	}
 }

@@ -688,3 +688,102 @@ func TestSDKJobPatchAllowMissing(t *testing.T) {
 		t.Fatalf("get after update = %+v, err=%v", got, err)
 	}
 }
+
+// TestSDKChildEtagPreconditions pins GCP-134: a stale etag fails an execution
+// cancel, an execution delete and a revision delete with 409 ABORTED and changes
+// nothing; the current etag is accepted.
+func TestSDKChildEtagPreconditions(t *testing.T) {
+	svc := newRun(t, nil)
+	ctx := context.Background()
+	execs, revs := svc.Projects.Locations.Jobs.Executions, svc.Projects.Locations.Services.Revisions
+
+	if _, err := svc.Projects.Locations.Jobs.Create(parent, jobWith(1, 0, "busybox")).JobId("etag-job").Context(ctx).Do(); err != nil {
+		t.Fatal(err)
+	}
+
+	op, err := svc.Projects.Locations.Jobs.Run(parent+"/jobs/etag-job", &run.GoogleCloudRunV2RunJobRequest{}).Context(ctx).Do()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var exec run.GoogleCloudRunV2Execution
+	decodeOpResponse(t, op, &exec)
+
+	_, err = execs.Cancel(exec.Name, &run.GoogleCloudRunV2CancelExecutionRequest{Etag: "stale"}).Context(ctx).Do()
+	wantAborted(t, err)
+
+	_, err = execs.Cancel(exec.Name, &run.GoogleCloudRunV2CancelExecutionRequest{Etag: "stale", ValidateOnly: true}).Context(ctx).Do()
+	wantAborted(t, err)
+
+	_, err = execs.Delete(exec.Name).Etag("stale").Context(ctx).Do()
+	wantAborted(t, err)
+
+	got, err := execs.Get(exec.Name).Context(ctx).Do()
+	if err != nil || got.Etag == "" || got.Etag != exec.Etag {
+		t.Fatalf("execution after stale calls = %+v err=%v, want etag %q", got, err, exec.Etag)
+	}
+
+	if _, err = execs.Cancel(exec.Name, &run.GoogleCloudRunV2CancelExecutionRequest{Etag: got.Etag}).Context(ctx).Do(); err != nil {
+		t.Fatalf("cancel with the current etag: %v", err)
+	}
+
+	if _, err = execs.Delete(exec.Name).Etag(got.Etag).Context(ctx).Do(); err != nil {
+		t.Fatalf("delete with the current etag: %v", err)
+	}
+
+	old := createTwoRevisions(t, svc, "etag-svc")
+
+	_, err = revs.Delete(old.Name).Etag("stale").Context(ctx).Do()
+	wantAborted(t, err)
+
+	_, err = revs.Delete(old.Name).Etag("stale").ValidateOnly(true).Context(ctx).Do()
+	wantAborted(t, err)
+
+	if _, err = revs.Delete(old.Name).Etag(old.Etag).ValidateOnly(true).Context(ctx).Do(); err != nil {
+		t.Fatalf("validateOnly delete with the current etag: %v", err)
+	}
+
+	if _, err = revs.Delete(old.Name).Etag(old.Etag).Context(ctx).Do(); err != nil {
+		t.Fatalf("delete revision with the current etag: %v", err)
+	}
+}
+
+func wantAborted(t *testing.T, err error) {
+	t.Helper()
+	wantAPIError(t, err, http.StatusConflict, "etag")
+
+	if !strings.Contains(err.(*googleapi.Error).Body, `"ABORTED"`) { //nolint:errorlint // wantAPIError checked the type
+		t.Fatalf("err = %v, want status ABORTED", err)
+	}
+}
+
+// createTwoRevisions deploys a service twice and returns its first revision,
+// which is deletable because it no longer serves traffic.
+func createTwoRevisions(t *testing.T, svc *run.Service, id string) *run.GoogleCloudRunV2Revision {
+	t.Helper()
+
+	ctx := context.Background()
+	svcs := svc.Projects.Locations.Services
+
+	op, err := svcs.Create(parent, sdkService()).ServiceId(id).Context(ctx).Do()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var created run.GoogleCloudRunV2Service
+	decodeOpResponse(t, op, &created)
+
+	next := sdkService()
+	next.Template.Containers[0].Image = "gcr.io/demo/next:v2"
+
+	if _, err = svcs.Patch(parent+"/services/"+id, next).Context(ctx).Do(); err != nil {
+		t.Fatal(err)
+	}
+
+	rev, err := svcs.Revisions.Get(created.LatestReadyRevision).Context(ctx).Do()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return rev
+}

@@ -291,6 +291,7 @@ func toExecutionResource(e *driver.Execution, p *crPath) executionResource {
 		LogURI:         e.LogURI,
 		Template:       taskTemplate{Containers: toContainers(e.Containers), Timeout: e.Timeout},
 		Conditions:     toConditions(e.Conditions),
+		Etag:           e.Etag,
 	}
 }
 

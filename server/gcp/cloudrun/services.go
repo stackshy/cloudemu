@@ -300,17 +300,10 @@ func (h *Handler) getRevision(w http.ResponseWriter, r *http.Request, p *crPath)
 // real Cloud Run's Revisions.Delete (whose operation resolves to the removed
 // Revision, as the GAPIC DeleteRevisionOperation.Wait expects).
 func (h *Handler) deleteRevision(w http.ResponseWriter, r *http.Request, p *crPath) {
-	rev, err := h.cr.GetRevision(r.Context(), revName(p, p.name, p.subName))
+	rev, err := h.cr.DeleteRevisionWithOptions(r.Context(), revName(p, p.name, p.subName), deleteOptions(r))
 	if err != nil {
 		writeErr(w, err)
 		return
-	}
-
-	if !validateOnly(r) {
-		if err := h.cr.DeleteRevision(r.Context(), revName(p, p.name, p.subName)); err != nil {
-			writeErr(w, err)
-			return
-		}
 	}
 
 	h.writeDoneOp(w, p, asResponse(toRevisionResource(rev, p), revisionTypeURL))
