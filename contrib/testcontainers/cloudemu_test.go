@@ -2,7 +2,6 @@ package cloudemu_test
 
 import (
 	"context"
-	"flag"
 	"io"
 	"net/http"
 	"os"
@@ -18,27 +17,17 @@ import (
 // on a published image. Override with CLOUDEMU_TEST_IMAGE to use another tag.
 const testImage = "cloudemu:tctest"
 
-// dockerOK is set by TestMain when the container tests can run. Tests that need
-// no Docker run either way.
-var dockerOK bool //nolint:gochecknoglobals // set once in TestMain, read by tests
-
+// requireDocker fails a container test on a host without Docker. It does not
+// skip: a skipped test would leave the CI job green with no container started.
 func requireDocker(t *testing.T) {
 	t.Helper()
-	if !dockerOK {
-		t.Skip("needs Docker (skipped in -short, with CLOUDEMU_SKIP_DOCKER, or when docker is missing)")
+	if _, err := exec.LookPath("docker"); err != nil {
+		t.Fatalf("this test needs Docker: %v. Without it, run only go test -run TestWithEnforceAuth", err)
 	}
 }
 
 func TestMain(m *testing.M) {
-	flag.Parse() // so testing.Short() is readable here
-	if testing.Short() || os.Getenv("CLOUDEMU_SKIP_DOCKER") != "" {
-		os.Exit(m.Run())
-	}
-	if _, err := exec.LookPath("docker"); err != nil {
-		os.Exit(m.Run()) // no docker → only the Docker-free tests run
-	}
-	dockerOK = true
-	if os.Getenv("CLOUDEMU_TEST_IMAGE") == "" {
+	if _, err := exec.LookPath("docker"); err == nil && os.Getenv("CLOUDEMU_TEST_IMAGE") == "" {
 		build := exec.Command("docker", "build", "-t", testImage, "../..")
 		build.Stdout, build.Stderr = os.Stderr, os.Stderr
 		if err := build.Run(); err != nil {
