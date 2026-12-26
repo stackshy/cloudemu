@@ -31,6 +31,9 @@ func TestGuardCodecCoversEveryCode(t *testing.T) {
 		name  string
 		write func(w http.ResponseWriter, r *http.Request, err error)
 	}{
+		{"awsjson-rest", func(w http.ResponseWriter, _ *http.Request, err error) {
+			awsjson.WriteRESTCErr(w, awsjson.RESTErrors(), err)
+		}},
 		{"awsjson", func(w http.ResponseWriter, _ *http.Request, err error) { awsjson.WriteCErr(w, awsjson.Errors(), err) }},
 		{"awscbor", func(w http.ResponseWriter, _ *http.Request, err error) {
 			awscbor.WriteCErr(w, awscbor.Errors(), err)

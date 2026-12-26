@@ -11,8 +11,10 @@ import (
 // registryErrors holds the registry answers that differ from the shared ones.
 func registryErrors() wire.Table[distribution.Entry] {
 	return distribution.Errors().With(wire.Table[distribution.Entry]{Codes: map[cerrors.Code]distribution.Entry{
-		cerrors.InvalidArgument: {Status: http.StatusBadRequest, Code: "INVALID_REQUEST"},
-		cerrors.Internal:        {Status: http.StatusInternalServerError, Code: "INTERNAL"},
+		cerrors.InvalidArgument:   {Status: http.StatusBadRequest, Code: "INVALID_REQUEST"},
+		cerrors.Internal:          {Status: http.StatusInternalServerError, Code: "INTERNAL"},
+		cerrors.ResourceExhausted: {Status: http.StatusTooManyRequests, Code: distribution.CodeTooManyRequests},
+		cerrors.Aborted:           {Status: http.StatusConflict, Code: distribution.CodeDenied},
 	}})
 }
 

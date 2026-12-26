@@ -40,22 +40,22 @@ X-Amzn-Errortype: InvalidRequestException
 }
 
 ## writeErr PermissionDenied
-status: 500
+status: 403
 Content-Type: application/json
-X-Amzn-Errortype: ServerException
+X-Amzn-Errortype: AccessDeniedException
 
 {
-  "code": "ServerException",
+  "code": "AccessDeniedException",
   "message": "golden \"msg\" & <tag>"
 }
 
 ## writeErr Throttled
-status: 500
+status: 429
 Content-Type: application/json
-X-Amzn-Errortype: ServerException
+X-Amzn-Errortype: ThrottlingException
 
 {
-  "code": "ServerException",
+  "code": "ThrottlingException",
   "message": "golden \"msg\" & <tag>"
 }
 
@@ -70,57 +70,57 @@ X-Amzn-Errortype: ServerException
 }
 
 ## writeErr Unimplemented
-status: 500
+status: 404
 Content-Type: application/json
-X-Amzn-Errortype: ServerException
+X-Amzn-Errortype: UnknownOperationException
 
 {
-  "code": "ServerException",
+  "code": "UnknownOperationException",
   "message": "golden \"msg\" & <tag>"
 }
 
 ## writeErr ResourceExhausted
-status: 500
+status: 400
 Content-Type: application/json
-X-Amzn-Errortype: ServerException
+X-Amzn-Errortype: ResourceLimitExceededException
 
 {
-  "code": "ServerException",
+  "code": "ResourceLimitExceededException",
   "message": "golden \"msg\" & <tag>"
 }
 
 ## writeErr Unavailable
-status: 500
+status: 503
 Content-Type: application/json
-X-Amzn-Errortype: ServerException
+X-Amzn-Errortype: ServiceUnavailableException
 
 {
-  "code": "ServerException",
+  "code": "ServiceUnavailableException",
   "message": "golden \"msg\" & <tag>"
 }
 
 ## writeErr Unauthenticated
-status: 500
+status: 403
 Content-Type: application/json
-X-Amzn-Errortype: ServerException
+X-Amzn-Errortype: UnrecognizedClientException
 
 {
-  "code": "ServerException",
+  "code": "UnrecognizedClientException",
   "message": "golden \"msg\" & <tag>"
 }
 
 ## writeErr Aborted
-status: 500
+status: 409
 Content-Type: application/json
-X-Amzn-Errortype: ServerException
+X-Amzn-Errortype: ResourceInUseException
 
 {
-  "code": "ServerException",
+  "code": "ResourceInUseException",
   "message": "golden \"msg\" & <tag>"
 }
 
 [reasons]
-## writeErr apiError{code=FailedPrecondition exception=InvalidStateException status=400}
+## writeErr apiError{code=FailedPrecondition exception=InvalidStateException}
 status: 400
 Content-Type: application/json
 X-Amzn-Errortype: InvalidStateException
@@ -130,7 +130,7 @@ X-Amzn-Errortype: InvalidStateException
   "message": "golden \"msg\" & <tag>"
 }
 
-## writeErr apiError{code=FailedPrecondition exception=ResourceInUseException status=409}
+## writeErr apiError{code=FailedPrecondition exception=ResourceInUseException}
 status: 409
 Content-Type: application/json
 X-Amzn-Errortype: ResourceInUseException

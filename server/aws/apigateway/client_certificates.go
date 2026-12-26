@@ -99,7 +99,7 @@ func pageInput(w http.ResponseWriter, r *http.Request) (driver.PageInput, bool) 
 	if raw := q.Get("limit"); raw != "" {
 		n, err := strconv.Atoi(raw)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, "BadRequestException", "Invalid limit specified: "+raw)
+			writeError(w, http.StatusBadRequest, excBadRequest, "Invalid limit specified: "+raw)
 			return in, false
 		}
 
