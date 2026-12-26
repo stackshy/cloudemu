@@ -104,6 +104,25 @@ type FunctionEngine interface {
 	Remove(ctx context.Context, name string) error
 }
 
+// FunctionSettingsInvoker is an optional interface for a FunctionEngine that can
+// run a deployment with settings other than the ones it was deployed with. The
+// functions services use it so that a configuration update, which carries no
+// code, applies to the next invocation. An engine without it keeps running each
+// function with the settings of its last Deploy.
+type FunctionSettingsInvoker interface {
+	// InvokeWithSettings is Invoke with the function's settings taken from
+	// settings instead of from the deployment.
+	InvokeWithSettings(ctx context.Context, name string, settings FunctionSettings, event []byte) (FunctionResult, error)
+}
+
+// FunctionSettings are the settings an invocation runs the deployed code with.
+type FunctionSettings struct {
+	Runtime string            // "" = the runtime it was deployed with
+	Handler string            // "" = the handler it was deployed with
+	Env     map[string]string // replaces the deployed environment; read only
+	Timeout int               // max seconds; 0 = engine default
+}
+
 // FunctionDeployment describes the code and runtime contract a FunctionEngine
 // must be able to execute.
 type FunctionDeployment struct {

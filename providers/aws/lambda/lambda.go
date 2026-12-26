@@ -896,7 +896,7 @@ func (m *Mock) invokeEngine(
 
 	defer m.pins.unpin(engineKey)
 
-	out, err := funcengine.Invoke(ctx, m.opts.FunctionEngine, engineKey, input.Payload)
+	out, err := funcengine.InvokeWithSettings(ctx, m.opts.FunctionEngine, engineKey, fd.engineSettings(executedVersion), input.Payload)
 	duration := m.durationMillis(start)
 
 	if err != nil {
