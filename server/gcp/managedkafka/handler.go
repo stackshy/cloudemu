@@ -235,11 +235,21 @@ func (h *Handler) claims(r *http.Request) bool {
 		return false
 	case rt.cluster != "":
 		return h.claimsItem(r, &rt)
-	case r.Method == http.MethodPost:
+	default:
+		return h.claimsCollection(r, &rt)
+	}
+}
+
+// claimsCollection decides a request for the clusters collection in an
+// assembled server: a create by its body, and a list when only this store holds
+// clusters there.
+func (h *Handler) claimsCollection(r *http.Request, rt *route) bool {
+	switch r.Method {
+	case http.MethodPost:
 		probe := probeBody(r)
 
-		return isKafkaBody(probe) || h.owns(&rt, foreignCreateID(r, probe))
-	case r.Method == http.MethodGet:
+		return isKafkaBody(probe) || h.owns(rt, foreignCreateID(r, probe))
+	case http.MethodGet:
 		return h.db.HasClusters(rt.project, rt.location) &&
 			(h.sibling == nil || !h.sibling.HasClusters(rt.project, rt.location))
 	default:

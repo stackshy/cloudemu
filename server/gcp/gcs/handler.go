@@ -45,6 +45,7 @@ import (
 const (
 	contentTypeJSON   = "application/json"
 	contentTypeBinary = "application/octet-stream"
+	serviceName       = "storage"
 	jsonAPIPrefix     = "/storage/v1/"
 	uploadAPIPrefix   = "/upload/storage/v1/"
 
@@ -253,14 +254,14 @@ func (*Handler) claims(r *http.Request) bool {
 // Routes declares the JSON API and, after every other route, the direct media
 // paths /{bucket}/{object}.
 func (h *Handler) Routes() []server.Route {
-	routes := sharedpath.Routes("storage", h.claims,
+	routes := sharedpath.Routes(serviceName, h.claims,
 		jsonAPIPrefix+"**",
 		downloadAPIPrefix+"**",
 		uploadAPIPrefix+"**",
 		resumablePathPrefix+uploadAPIPrefix+"**",
 	)
 
-	return append(routes, server.Route{Service: "storage", Catchall: true, Owns: h.claims})
+	return append(routes, server.Route{Service: serviceName, Catchall: true, Owns: h.claims})
 }
 
 // isReservedAPIPrefix reports whether a first path segment is a Google API
@@ -268,7 +269,7 @@ func (h *Handler) Routes() []server.Route {
 // are lowercase and never collide with these in practice.
 func isReservedAPIPrefix(seg string) bool {
 	switch seg {
-	case "sql", "compute", "dns", "upload", "storage", "download", "batch", "_cloudemu":
+	case "sql", "compute", "dns", "upload", serviceName, "download", "batch", "_cloudemu":
 		return true
 	}
 

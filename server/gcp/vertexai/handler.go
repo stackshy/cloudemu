@@ -41,6 +41,8 @@ const (
 	v1beta1Prefix    = "/v1beta1/projects/"
 	publishersColl   = "publishers"
 	endpointsColl    = "endpoints"
+	datasetsColl     = "datasets"
+	modelsColl       = "models"
 	locationsSeg     = "locations"
 	maxBodyBytes     = 6 << 20
 
@@ -56,7 +58,7 @@ const (
 //
 //nolint:gochecknoglobals // immutable routing set shared by Matches and dispatch
 var vertexCollections = map[string]bool{
-	"datasets": true, "models": true, endpointsColl: true,
+	datasetsColl: true, modelsColl: true, endpointsColl: true,
 	"customJobs": true, "batchPredictionJobs": true,
 	"hyperparameterTuningJobs": true, "trainingPipelines": true,
 	"pipelineJobs": true, "tuningJobs": true, "cachedContents": true,
@@ -79,9 +81,9 @@ type Handler struct {
 func New(svc driver.VertexAI) *Handler {
 	h := &Handler{svc: svc}
 	h.routes = map[string]collectionHandler{
-		"models":                   h.serveModels,
+		modelsColl:                 h.serveModels,
 		endpointsColl:              h.serveEndpoints,
-		"datasets":                 h.serveDatasets,
+		datasetsColl:               h.serveDatasets,
 		"customJobs":               h.serveCustomJobs,
 		"batchPredictionJobs":      h.serveBatchPredictionJobs,
 		"hyperparameterTuningJobs": h.serveHyperparameterTuningJobs,

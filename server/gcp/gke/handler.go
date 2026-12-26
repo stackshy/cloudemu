@@ -219,15 +219,19 @@ func isZonalPath(r *http.Request) bool {
 // Routes declares the server config and the zonal paths and, shared, the
 // clusters and operations.
 func (h *Handler) Routes() []server.Route {
-	return append(sharedpath.Routes(sharedpath.Container, h.claims,
+	routes := sharedpath.Routes(sharedpath.Container, h.claims,
 		pathPrefix+"{project}/locations/{location}/"+resourceServerConfig,
 		betaPathPrefix+"{project}/locations/{location}/"+resourceServerConfig,
-	),
+	)
+	zonal := sharedpath.Routes(sharedpath.Container, isZonalPath,
+		pathPrefix+"{project}/"+zonesSeg+"/**",
+		betaPathPrefix+"{project}/"+zonesSeg+"/**",
+	)
+
+	return append(append(routes, zonal...),
 		sharedpath.Shared(resourceClusters).Choose(sharedpath.Container, h.claims),
 		sharedpath.CollectionVerbs().Choose(sharedpath.Container, h.claims),
 		sharedpath.LocationOperations().Choose(sharedpath.Container, h.claims),
-		server.Route{Service: sharedpath.Container, Match: server.Match{Template: pathPrefix + "{project}/" + zonesSeg + "/**"}, Owns: isZonalPath},
-		server.Route{Service: sharedpath.Container, Match: server.Match{Template: betaPathPrefix + "{project}/" + zonesSeg + "/**"}, Owns: isZonalPath},
 	)
 }
 

@@ -188,11 +188,15 @@ func (h *Handler) claims(r *http.Request) bool {
 // Routes declares the networking resource types and the firewall policies of an
 // organization.
 func (h *Handler) Routes() []server.Route {
-	types := []string{
+	own := []string{
 		resourceNetworks, resourceSubnetworks, resourceFirewalls, resourceRouters, resourceAddresses, resourceRoutes,
 	}
+	collections := netCollections()
 
-	for _, k := range netCollections() {
+	types := make([]string, 0, len(own)+len(collections))
+	types = append(types, own...)
+
+	for _, k := range collections {
 		types = append(types, k[0])
 	}
 

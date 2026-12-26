@@ -48,5 +48,5 @@ func (m *Mock) anyCluster(match func(*Cluster) bool) bool {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	return m.clusters.Any(func(_ string, c Cluster) bool { return match(&c) }) //nolint:gocritic // Any passes the stored value
+	return m.clusters.Any(func(_ string, c Cluster) bool { return match(&c) })
 }
