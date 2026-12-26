@@ -6,15 +6,17 @@ package bigtable
 
 import (
 	"context"
-	"fmt"
+	"encoding/json"
 	"strings"
 	"sync"
-	"sync/atomic"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/providers/operations"
 	btdriver "github.com/stackshy/cloudemu/v2/services/bigtable/driver"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
 const (
@@ -35,40 +37,57 @@ type Mock struct {
 	tables      *memstore.Store[btdriver.Table]
 	appProfiles *memstore.Store[btdriver.AppProfile]
 	backups     *memstore.Store[btdriver.Backup]
-	operations  *memstore.Store[btdriver.Operation]
 
 	policies map[string]btdriver.Policy
 
-	opSeq atomic.Uint64
-	opts  *config.Options
+	opts *config.Options
+	// ops holds the operations the mutating calls return.
+	ops opdriver.Store
 }
 
-// New creates a new Bigtable Admin mock.
-func New(opts *config.Options) *Mock {
+// New creates a new Bigtable Admin mock. The operations it returns are recorded
+// in ops and read back from it.
+func New(opts *config.Options, ops opdriver.Store) *Mock {
 	return &Mock{
 		instances:   memstore.New[btdriver.Instance](),
 		clusters:    memstore.New[btdriver.Cluster](),
 		tables:      memstore.New[btdriver.Table](),
 		appProfiles: memstore.New[btdriver.AppProfile](),
 		backups:     memstore.New[btdriver.Backup](),
-		operations:  memstore.New[btdriver.Operation](),
 		policies:    make(map[string]btdriver.Policy),
 		opts:        opts,
+		ops:         ops,
 	}
 }
 
-// newOp records a done long-running operation targeting a resource and returns
-// it. The caller holds the write lock.
-func (m *Mock) newOp(opType, target string) *btdriver.Operation {
-	op := btdriver.Operation{
-		Name:       fmt.Sprintf("operations/bigtable-%s-%d", opType, m.opSeq.Add(1)),
-		Done:       true,
-		TargetName: target,
-		Type:       opType,
-	}
-	m.operations.Set(op.Name, op)
+// newOp records a done long-running operation that left target as result and
+// returns it. The caller holds the write lock.
+func (m *Mock) newOp(opType, target string, result btdriver.OperationResult) (*btdriver.Operation, error) {
+	project, _, _ := strings.Cut(target, "/instances/")
 
-	return &op
+	rec, err := operations.RecordResult(m.ops, opdriver.Start{
+		Name:    idgen.GenerateID("operations/bigtable-" + opType + "-"),
+		Kind:    opdriver.KindLRO,
+		Service: btdriver.OperationService,
+		Parent:  project,
+		Type:    opType,
+		Target:  target,
+	}, &result)
+	if err != nil {
+		return nil, err
+	}
+
+	return toOperation(&rec)
+}
+
+// toOperation is a record in the driver's shape.
+func toOperation(rec *opdriver.Operation) (*btdriver.Operation, error) {
+	op := btdriver.Operation{Name: rec.Name, Done: rec.Done, TargetName: rec.Target, Type: rec.Type}
+	if err := json.Unmarshal(rec.Result, &op.OperationResult); err != nil {
+		return nil, cerrors.Newf(cerrors.Internal, "operation %s: %v", rec.Name, err)
+	}
+
+	return &op, nil
 }
 
 func copyLabels(src map[string]string) map[string]string {
@@ -141,7 +160,11 @@ func (m *Mock) CreateInstance(_ context.Context, cfg btdriver.CreateInstanceConf
 		}
 	}
 
-	op := m.newOp("create-instance", cfg.Name)
+	op, err := m.newOp("create-instance", cfg.Name, btdriver.OperationResult{Instance: &inst})
+	if err != nil {
+		return nil, nil, err
+	}
+
 	out := cloneInstance(&inst)
 
 	return &out, op, nil
@@ -261,7 +284,11 @@ func (m *Mock) PartialUpdateInstance(
 		return nil, nil, err
 	}
 
-	op := m.newOp("update-instance", name)
+	op, err := m.newOp("update-instance", name, btdriver.OperationResult{Instance: &inst})
+	if err != nil {
+		return nil, nil, err
+	}
+
 	out := cloneInstance(&inst)
 
 	return &out, op, nil
@@ -306,18 +333,13 @@ func deletePrefixed[T any](store *memstore.Store[T], prefix string) {
 
 // GetOperation returns a recorded (done) long-running operation by name. An
 // operation that was never created is NOT_FOUND, matching real GCP.
-func (m *Mock) GetOperation(_ context.Context, name string) (*btdriver.Operation, error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	op, ok := m.operations.Get(name)
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "operation %q not found", name)
+func (m *Mock) GetOperation(ctx context.Context, name string) (*btdriver.Operation, error) {
+	rec, err := operations.Owned(ctx, m.ops, btdriver.OperationService, name)
+	if err != nil {
+		return nil, err
 	}
 
-	out := op
-
-	return &out, nil
+	return toOperation(rec)
 }
 
 // ---- IAM ----

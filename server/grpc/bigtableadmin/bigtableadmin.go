@@ -17,7 +17,6 @@ package bigtableadmin
 
 import (
 	"context"
-	"strings"
 
 	adminpb "cloud.google.com/go/bigtable/admin/apiv2/adminpb"
 	longrunningpb "cloud.google.com/go/longrunning/autogen/longrunningpb"
@@ -73,10 +72,10 @@ func Register(reg Registrar, resolve AdminFunc) []string {
 }
 
 // operationsServer answers google.longrunning.Operations. The store completes
-// every operation synchronously, so GetOperation returns a done operation and
-// reconstructs the typed response from the target resource for any client that
-// still polls (the idiomatic admin clients do not, since create already returns
-// a done op with the response embedded).
+// every operation synchronously, so GetOperation returns a done operation with
+// the resource as the operation left it, for any client that still polls (the
+// idiomatic admin clients do not, since create already returns a done op with
+// the response embedded).
 type operationsServer struct {
 	longrunningpb.UnimplementedOperationsServer
 
@@ -86,51 +85,29 @@ type operationsServer struct {
 func (s *operationsServer) GetOperation(
 	ctx context.Context, req *longrunningpb.GetOperationRequest,
 ) (*longrunningpb.Operation, error) {
-	db := s.resolve()
-
-	op, err := db.GetOperation(ctx, req.GetName())
+	op, err := s.resolve().GetOperation(ctx, req.GetName())
 	if err != nil {
 		return nil, toStatus(err)
 	}
 
-	out := &longrunningpb.Operation{Name: op.Name, Done: op.Done}
-
-	if op.Done && op.TargetName != "" {
-		if resp := reconstructResponse(ctx, db, op); resp != nil {
-			if err := setResponse(out, resp); err != nil {
-				return nil, err
-			}
-		}
-	}
-
-	return out, nil
+	return doneOp(op, operationResponse(op))
 }
 
-// reconstructResponse re-fetches the resource an operation targeted so a poll of
-// a done operation carries the same typed response the create RPC returned. A
-// missing target (already deleted, or an unknown op) yields nil, and GetOperation
-// then returns a done operation without a response.
-func reconstructResponse(ctx context.Context, db btdriver.Admin, op *btdriver.Operation) proto.Message {
+// operationResponse is the resource op's record holds, nil for a kind the gRPC
+// surface does not serve.
+func operationResponse(op *btdriver.Operation) proto.Message {
 	switch {
-	case strings.Contains(op.Type, "instance"):
-		if inst, err := db.GetInstance(ctx, op.TargetName); err == nil {
-			return toProtoInstance(inst)
-		}
-	case strings.Contains(op.Type, "cluster"):
-		if c, err := db.GetCluster(ctx, op.TargetName); err == nil {
-			return toProtoCluster(c)
-		}
-	case strings.Contains(op.Type, "table"):
-		if t, err := db.GetTable(ctx, op.TargetName); err == nil {
-			return toProtoTable(t)
-		}
-	case strings.Contains(op.Type, "appprofile"):
-		if a, err := db.GetAppProfile(ctx, op.TargetName); err == nil {
-			return toProtoAppProfile(a)
-		}
+	case op.Instance != nil:
+		return toProtoInstance(op.Instance)
+	case op.Cluster != nil:
+		return toProtoCluster(op.Cluster)
+	case op.Table != nil:
+		return toProtoTable(op.Table)
+	case op.AppProfile != nil:
+		return toProtoAppProfile(op.AppProfile)
+	default:
+		return nil
 	}
-
-	return nil
 }
 
 // doneOp builds a completed long-running operation carrying resp as its typed

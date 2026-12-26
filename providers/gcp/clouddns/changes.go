@@ -2,17 +2,19 @@ package clouddns
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"slices"
 	"strconv"
+	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/dns/driver"
 )
 
 // AppendChange appends a change to the zone's log. Its id is its index in the
-// log, starting at "0".
+// log, starting at "0", and its StartTime is now unless change has one.
 func (m *Mock) AppendChange(_ context.Context, zoneID string, change *driver.GCPChange) (*driver.GCPChange, error) {
 	m.extMu.Lock()
 	defer m.extMu.Unlock()
@@ -25,6 +27,7 @@ func (m *Mock) AppendChange(_ context.Context, zoneID string, change *driver.GCP
 
 	rec := *change
 	rec.ID = strconv.Itoa(len(log))
+	rec.StartTime = cmp.Or(change.StartTime, m.opts.Clock.Now().UTC().Format(time.RFC3339))
 	rec.Additions = cloneRecords(change.Additions)
 	rec.Deletions = cloneRecords(change.Deletions)
 

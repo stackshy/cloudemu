@@ -62,7 +62,11 @@ func (m *Mock) CreateBackup(_ context.Context, cfg btdriver.CreateBackupConfig) 
 	}
 	m.backups.Set(name, b)
 
-	op := m.newOp("create-backup", name)
+	op, err := m.newOp("create-backup", name, btdriver.OperationResult{Backup: &b})
+	if err != nil {
+		return nil, nil, err
+	}
+
 	out := cloneBackup(&b)
 
 	return &out, op, nil
@@ -170,7 +174,11 @@ func (m *Mock) CopyBackup(_ context.Context, cfg btdriver.CopyBackupConfig) (*bt
 	}
 	m.backups.Set(name, b)
 
-	op := m.newOp("copy-backup", name)
+	op, err := m.newOp("copy-backup", name, btdriver.OperationResult{Backup: &b})
+	if err != nil {
+		return nil, nil, err
+	}
+
 	out := cloneBackup(&b)
 
 	return &out, op, nil

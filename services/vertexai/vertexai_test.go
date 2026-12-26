@@ -14,6 +14,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/features/metrics"
 	"github.com/stackshy/cloudemu/v2/features/recorder"
 	gcpvertex "github.com/stackshy/cloudemu/v2/providers/gcp/vertexai"
+	"github.com/stackshy/cloudemu/v2/providers/operations"
 	"github.com/stackshy/cloudemu/v2/services/vertexai"
 	"github.com/stackshy/cloudemu/v2/services/vertexai/driver"
 )
@@ -21,7 +22,7 @@ import (
 func newPortable(opts ...vertexai.Option) *vertexai.VertexAI {
 	o := config.NewOptions(config.WithProjectID("test-project"))
 
-	return vertexai.New(gcpvertex.New(o), opts...)
+	return vertexai.New(gcpvertex.New(o, operations.New(o.Clock, operations.Limits{})), opts...)
 }
 
 func TestPortableRecordsAndCountsCalls(t *testing.T) {
