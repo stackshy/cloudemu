@@ -315,6 +315,7 @@ cmd/cloudemu:TestServeScope/azure/scope/delete-removes-extensions
 cmd/cloudemu:TestServeScope/azure/scope/rg-move-with-extensions
 cmd/cloudemu:TestServeScope/azure/scope/subscription
 cmd/cloudemu:TestServeScope/azure/scope/tags-api-patch
+cmd/cloudemu:TestServeScope/azure/scope/unknown-subscription
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/acr/registry+webhook+replication
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/ai/account+deployment
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/aks/cluster+agent-pool+maintenance

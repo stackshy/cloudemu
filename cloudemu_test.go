@@ -10053,3 +10053,23 @@ func TestAzureResourceGroupCascade(t *testing.T) {
 		t.Errorf("networks after the delete = %+v, %v; want the one of rg-kept", vnets, err)
 	}
 }
+
+// A library user who names a subscription that does not exist gets ARM's
+// error, as over HTTP.
+func TestAzureUnknownSubscriptionRejected(t *testing.T) {
+	gap := &servetest.Gap{Issues: []string{"D3"}, Symptom: "created"}
+
+	servetest.Expect(t, gap, "resource group in an unknown subscription", func() error {
+		_, err := NewAzure().ResourceGroups.CreateOrUpdateResourceGroup(context.Background(),
+			"unknown-subscription", "rg", map[string]any{"location": "eastus"})
+		if err == nil {
+			return errors.New("the group was created")
+		}
+
+		if !cerrors.IsNotFound(err) || cerrors.ReasonOf(err) != "SubscriptionNotFound" {
+			return fmt.Errorf("got %w, want SubscriptionNotFound", err)
+		}
+
+		return nil
+	})
+}
