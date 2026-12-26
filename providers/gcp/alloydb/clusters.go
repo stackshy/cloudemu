@@ -113,12 +113,14 @@ func (m *Mock) ModifyCluster(
 		return nil, cerrors.Newf(cerrors.NotFound, "AlloyDB cluster %q not found", id)
 	}
 
+	extra := m.clusterExtra[id]
+	if err := applyBackupUpdate(&extra, input.AutomatedBackup, m.clusterLocation(id)); err != nil {
+		return nil, err
+	}
+
 	if input.EngineVersion != "" {
 		c.EngineVersion = input.EngineVersion
-
-		extra := m.clusterExtra[id]
 		extra.DatabaseVersion = input.EngineVersion
-		m.clusterExtra[id] = extra
 	}
 
 	if input.DBClusterParameterGroupName != "" {
@@ -129,7 +131,6 @@ func (m *Mock) ModifyCluster(
 		c.Tags = copyTags(input.Tags)
 	}
 
-	extra := m.clusterExtra[id]
 	extra.UpdatedAt = m.opts.Clock.Now().UTC()
 	m.clusterExtra[id] = extra
 
@@ -267,6 +268,8 @@ func (*Mock) StopCluster(_ context.Context, _ string) error {
 }
 
 // CreateClusterSnapshot creates an on-demand backup of a cluster.
+//
+//nolint:gocritic // cfg matches the driver interface signature.
 func (m *Mock) CreateClusterSnapshot(
 	_ context.Context, cfg rdsdriver.ClusterSnapshotConfig,
 ) (*rdsdriver.ClusterSnapshot, error) {
@@ -293,6 +296,8 @@ func (m *Mock) CreateClusterSnapshot(
 		Engine:        cluster.Engine,
 		EngineVersion: cluster.EngineVersion,
 		State:         rdsdriver.SnapshotAvailable,
+		Description:   cfg.Description,
+		DisplayName:   cfg.DisplayName,
 		CreatedAt:     m.opts.Clock.Now().UTC(),
 		Tags:          copyTags(cfg.Tags),
 	}
@@ -336,6 +341,37 @@ func (m *Mock) DescribeClusterSnapshots(
 	}
 
 	return out, nil
+}
+
+// UpdateAlloyDBBackup changes the description, display name and labels of a backup.
+func (m *Mock) UpdateAlloyDBBackup(
+	_ context.Context, id string, update rdsdriver.AlloyDBBackupUpdate,
+) (*rdsdriver.ClusterSnapshot, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	snap, ok := m.backups.Get(id)
+	if !ok {
+		return nil, cerrors.Newf(cerrors.NotFound, "AlloyDB backup %q not found", id)
+	}
+
+	if update.Description != nil {
+		snap.Description = *update.Description
+	}
+
+	if update.DisplayName != nil {
+		snap.DisplayName = *update.DisplayName
+	}
+
+	if update.Tags != nil {
+		snap.Tags = copyTags(update.Tags)
+	}
+
+	m.backups.Set(id, snap)
+
+	out := cloneClusterSnapshot(snap)
+
+	return &out, nil
 }
 
 // DeleteClusterSnapshot removes a backup.

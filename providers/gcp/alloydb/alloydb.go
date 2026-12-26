@@ -81,6 +81,8 @@ type clusterExtra struct {
 	// the portable API) means the default region.
 	Location         string
 	AllocatedIPRange string
+	// AutomatedBackupPolicy is nil when the caller sent no policy.
+	AutomatedBackupPolicy *rdsdriver.AlloyDBAutomatedBackupPolicy
 	// UpdatedAt is the last-modification time; zero until the first modify, in
 	// which case the cluster's CreatedAt stands in as the update time.
 	UpdatedAt time.Time
@@ -95,6 +97,7 @@ type instanceExtra struct {
 	AvailabilityType string
 	IPAddress        string
 	GceZone          string
+	DatabaseFlags    map[string]string
 	// UpdatedAt is the last-modification time; zero until the first modify, in
 	// which case the instance's CreatedAt stands in as the update time.
 	UpdatedAt time.Time
@@ -252,6 +255,13 @@ func cloneClusterSnapshot(s rdsdriver.ClusterSnapshot) rdsdriver.ClusterSnapshot
 	s.Tags = copyTags(s.Tags)
 
 	return s
+}
+
+//nolint:gocritic // value copy is intentional: the result must not alias the store.
+func cloneUser(u rdsdriver.User) rdsdriver.User {
+	u.DatabaseRoles = cloneStrings(u.DatabaseRoles)
+
+	return u
 }
 
 // validName rejects an identifier containing '/', which would collide with the

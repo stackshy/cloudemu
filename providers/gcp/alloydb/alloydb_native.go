@@ -2,6 +2,7 @@ package alloydb
 
 import (
 	"context"
+	"maps"
 	"slices"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -110,6 +111,11 @@ func (m *Mock) CreateAlloyDBCluster(
 
 	location := m.locationOr(cfg.Location)
 
+	policy, err := newBackupPolicy(cfg.AutomatedBackupPolicy, location)
+	if err != nil {
+		return nil, err
+	}
+
 	cluster := rdsdriver.Cluster{
 		ID:              cfg.ID,
 		ARN:             m.clusterNameIn(location, cfg.ID),
@@ -135,6 +141,7 @@ func (m *Mock) CreateAlloyDBCluster(
 		DisplayName:            cfg.DisplayName,
 		Location:               cfg.Location,
 		AllocatedIPRange:       cfg.AllocatedIPRange,
+		AutomatedBackupPolicy:  policy,
 	}
 
 	if cfg.InitialUser != "" {
@@ -304,7 +311,30 @@ func (m *Mock) planInstance(cfg *rdsdriver.AlloyDBInstanceConfig, instType strin
 		AvailabilityType: availability,
 		IPAddress:        syntheticInstanceIP,
 		GceZone:          zone,
+		DatabaseFlags:    m.newInstanceFlags(cfg, instType),
 	}, nil
+}
+
+// newInstanceFlags is the database flags a new instance starts with: a
+// SECONDARY copies those of the primary cluster's PRIMARY instance, and the
+// flags of cfg override them. Caller holds m.mu.
+func (m *Mock) newInstanceFlags(cfg *rdsdriver.AlloyDBInstanceConfig, instType string) map[string]string {
+	if instType != instanceTypeSecondary {
+		return copyTags(cfg.DatabaseFlags)
+	}
+
+	flags := map[string]string{}
+	prefix := m.clusterExtra[cfg.ClusterID].PrimaryCluster + "/"
+
+	for key, extra := range m.instanceExtra {
+		if hasPrefix(key, prefix) && extra.InstanceType == instanceTypePrimary {
+			maps.Copy(flags, extra.DatabaseFlags)
+		}
+	}
+
+	maps.Copy(flags, cfg.DatabaseFlags)
+
+	return flags
 }
 
 // addInstance stores a new instance in its cluster. With an engine wired it is
@@ -421,6 +451,7 @@ func (m *Mock) AlloyDBClusterInfo(_ context.Context, id string) (*rdsdriver.Allo
 		MaintenanceDay:         e.MaintenanceDay,
 		PrimaryCluster:         e.PrimaryCluster,
 		AllocatedIPRange:       e.AllocatedIPRange,
+		AutomatedBackupPolicy:  cloneBackupPolicy(e.AutomatedBackupPolicy),
 		UID:                    idgen.SyntheticGUID(c.ARN),
 		DisplayName:            e.DisplayName,
 		CreateTime:             c.CreatedAt,
@@ -456,6 +487,7 @@ func (m *Mock) AlloyDBInstanceInfo(
 		AvailabilityType: e.AvailabilityType,
 		IPAddress:        e.IPAddress,
 		GceZone:          e.GceZone,
+		DatabaseFlags:    copyTags(e.DatabaseFlags),
 		CreateTime:       inst.CreatedAt,
 		UpdateTime:       updated,
 	}, nil

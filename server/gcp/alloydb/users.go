@@ -5,6 +5,7 @@ import (
 
 	alloydb "google.golang.org/api/alloydb/v1"
 
+	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
@@ -46,11 +47,18 @@ func (*Handler) patchUser(w http.ResponseWriter, r *http.Request, p *alloyPath, 
 		return
 	}
 
-	u, err := users.UpdateUser(r.Context(), rdsdriver.UserConfig{
-		Instance: p.clusterID,
-		Name:     p.subID,
-		Password: body.Password,
-	})
+	cfg := rdsdriver.UserConfig{
+		Instance:       p.clusterID,
+		Name:           p.subID,
+		Password:       body.Password,
+		KeepExtraRoles: body.KeepExtraRoles,
+	}
+
+	if _, ok := gcprest.MaskedField(r.URL.Query().Get("updateMask"), "databaseRoles"); ok {
+		cfg.DatabaseRoles = append([]string{}, body.DatabaseRoles...)
+	}
+
+	u, err := users.UpdateUser(r.Context(), cfg)
 	if err != nil {
 		writeCErr(w, err)
 		return
@@ -66,9 +74,10 @@ func (*Handler) createUser(w http.ResponseWriter, r *http.Request, p *alloyPath,
 	}
 
 	u, err := users.CreateUser(r.Context(), rdsdriver.UserConfig{
-		Instance: p.clusterID,
-		Name:     r.URL.Query().Get("userId"),
-		Password: body.Password,
+		Instance:      p.clusterID,
+		Name:          r.URL.Query().Get("userId"),
+		Password:      body.Password,
+		DatabaseRoles: body.DatabaseRoles,
 	})
 	if err != nil {
 		writeCErr(w, err)

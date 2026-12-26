@@ -28,6 +28,8 @@ func (h *Handler) serveBackups(w http.ResponseWriter, r *http.Request, p *alloyP
 	switch r.Method {
 	case http.MethodGet:
 		h.getBackup(w, r, p)
+	case http.MethodPatch:
+		h.patchBackup(w, r, p)
 	case http.MethodDelete:
 		h.deleteBackup(w, r, p)
 	default:
@@ -42,9 +44,11 @@ func (h *Handler) createBackup(w http.ResponseWriter, r *http.Request, p *alloyP
 	}
 
 	snap, err := h.db.CreateClusterSnapshot(r.Context(), rdsdriver.ClusterSnapshotConfig{
-		ID:        r.URL.Query().Get("backupId"),
-		ClusterID: lastSegment(body.ClusterName),
-		Tags:      body.Labels,
+		ID:          r.URL.Query().Get("backupId"),
+		ClusterID:   lastSegment(body.ClusterName),
+		Tags:        body.Labels,
+		Description: body.Description,
+		DisplayName: body.DisplayName,
 	})
 	if err != nil {
 		writeCErr(w, err)
@@ -83,6 +87,33 @@ func (h *Handler) getBackup(w http.ResponseWriter, r *http.Request, p *alloyPath
 	}
 
 	writeJSON(w, http.StatusOK, toWireBackup(&snaps[0], defaultBackupType))
+}
+
+func (h *Handler) patchBackup(w http.ResponseWriter, r *http.Request, p *alloyPath) {
+	adb, ok := h.alloyCap()
+	if !ok {
+		writeError(w, http.StatusNotImplemented, "UNIMPLEMENTED", "AlloyDB capability not wired")
+		return
+	}
+
+	var body alloydb.Backup
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+
+	mask := r.URL.Query().Get("updateMask")
+
+	snap, err := adb.UpdateAlloyDBBackup(r.Context(), p.backupID, rdsdriver.AlloyDBBackupUpdate{
+		Description: maskedString(mask, "description", body.Description),
+		DisplayName: maskedString(mask, "displayName", body.DisplayName),
+		Tags:        maskedMap(mask, "labels", body.Labels),
+	})
+	if err != nil {
+		writeCErr(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, h.doneOperation(p, "update-backup", backupTypeURL, toWireBackup(snap, defaultBackupType)))
 }
 
 func (h *Handler) deleteBackup(w http.ResponseWriter, r *http.Request, p *alloyPath) {
