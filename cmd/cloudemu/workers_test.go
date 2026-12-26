@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	awscw "github.com/aws/aws-sdk-go-v2/service/cloudwatch"
+	cwtypes "github.com/aws/aws-sdk-go-v2/service/cloudwatch/types"
 	awseb "github.com/aws/aws-sdk-go-v2/service/eventbridge"
 	ebtypes "github.com/aws/aws-sdk-go-v2/service/eventbridge/types"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
@@ -41,6 +43,10 @@ func TestServeWorkers(t *testing.T) {
 		{
 			Name: "serve/workers-stop-on-repeated-reset", Leg: servetest.LegAWS,
 			Run: serveWorkersStopOnRepeatedReset,
+		},
+		{
+			Name: "serve/workers-full-queue-counts-drops", Leg: servetest.LegAWS,
+			Run: serveWorkersFullQueueCountsDrops,
 		},
 	})
 }
@@ -181,13 +187,104 @@ func serveWorkersStopOnRepeatedReset(t *testing.T, inst *servetest.Instance) err
 	return sink.checkPeak()
 }
 
+// The full queue row: every event has overflowTargets API destination targets,
+// so overflowEvents of them ask for more calls than the 64 workers and the
+// queue of 10,000 hold.
+const (
+	overflowRules   = 2
+	overflowTargets = 10
+	overflowEvents  = 1200
+)
+
+// serveWorkersFullQueueCountsDrops sends more API destination calls than the
+// bounded queue holds, to an endpoint that answers after 4 s. The calls that
+// find the queue full count as FailedInvocations of their rule, and the
+// endpoint never sees more than 64 calls at once.
+func serveWorkersFullQueueCountsDrops(t *testing.T, inst *servetest.Instance) error {
+	inst.SkipInDocker(t, "the API destination endpoint listens on the test's 127.0.0.1")
+
+	ctx := t.Context()
+	sink := newSlowSink(t, sinkHoldLong)
+	eb := awsEventBridge(inst)
+
+	dest, err := createAPIDestination(ctx, eb, sink.url())
+	if err != nil {
+		return err
+	}
+
+	for r := range overflowRules {
+		if err := putAPIDestinationRule(ctx, eb, fmt.Sprintf("w01-%d", r), dest, overflowTargets/overflowRules); err != nil {
+			return err
+		}
+	}
+
+	if err := putWorkerEvents(ctx, eb, overflowEvents); err != nil {
+		return err
+	}
+
+	failed, err := failedInvocations(ctx, inst, "w01-0", "w01-1")
+	if err != nil {
+		return err
+	}
+
+	// At most two rounds of 64 calls finish while the events are sent.
+	if want := overflowEvents*overflowTargets - 10_000 - 3*maxSinkConcurrency; failed < float64(want) {
+		return fmt.Errorf("%w: %v FailedInvocations for %d calls, want at least %d", errUnexpected, failed,
+			overflowEvents*overflowTargets, want)
+	}
+
+	return sink.checkPeak()
+}
+
+// failedInvocations sums the AWS/Events FailedInvocations metric of the rules.
+func failedInvocations(ctx context.Context, inst *servetest.Instance, rules ...string) (float64, error) {
+	cw := awscw.NewFromConfig(sdkconfig.AWS(inst.URL[servetest.AWS], "us-east-1", "test", "test", ""))
+	sum := 0.0
+
+	for _, rule := range rules {
+		out, err := cw.GetMetricStatistics(ctx, &awscw.GetMetricStatisticsInput{
+			Namespace: aws.String("AWS/Events"), MetricName: aws.String("FailedInvocations"),
+			Dimensions: []cwtypes.Dimension{
+				{Name: aws.String("RuleName"), Value: aws.String(rule)},
+				{Name: aws.String("EventBusName"), Value: aws.String("default")},
+			},
+			StartTime: aws.Time(time.Now().Add(-time.Hour)), EndTime: aws.Time(time.Now().Add(time.Hour)),
+			Period: aws.Int32(3600), Statistics: []cwtypes.Statistic{cwtypes.StatisticSum},
+		})
+		if err != nil {
+			return 0, fmt.Errorf("GetMetricStatistics: %w", err)
+		}
+
+		for i := range out.Datapoints {
+			sum += aws.ToFloat64(out.Datapoints[i].Sum)
+		}
+	}
+
+	return sum, nil
+}
+
 func awsEventBridge(inst *servetest.Instance) *awseb.Client {
 	return awseb.NewFromConfig(sdkconfig.AWS(inst.URL[servetest.AWS], "us-east-1", "test", "test", ""))
 }
 
-// putToAPIDestination creates an API key connection, an API destination for
-// url, a rule and its target, then puts n matching events.
+// putToAPIDestination creates an API destination for url, a rule and its
+// target, then puts n matching events.
 func putToAPIDestination(ctx context.Context, eb *awseb.Client, url string, n int) error {
+	dest, err := createAPIDestination(ctx, eb, url)
+	if err != nil {
+		return err
+	}
+
+	if err := putAPIDestinationRule(ctx, eb, "w01", dest, 1); err != nil {
+		return err
+	}
+
+	return putWorkerEvents(ctx, eb, n)
+}
+
+// createAPIDestination creates an API key connection and an API destination
+// for url, and returns the destination's ARN.
+func createAPIDestination(ctx context.Context, eb *awseb.Client, url string) (string, error) {
 	conn, err := eb.CreateConnection(ctx, &awseb.CreateConnectionInput{
 		Name: aws.String("w01"), AuthorizationType: ebtypes.ConnectionAuthorizationTypeApiKey,
 		AuthParameters: &ebtypes.CreateConnectionAuthRequestParameters{
@@ -197,7 +294,7 @@ func putToAPIDestination(ctx context.Context, eb *awseb.Client, url string, n in
 		},
 	})
 	if err != nil {
-		return fmt.Errorf("CreateConnection: %w", err)
+		return "", fmt.Errorf("CreateConnection: %w", err)
 	}
 
 	dest, err := eb.CreateApiDestination(ctx, &awseb.CreateApiDestinationInput{
@@ -205,19 +302,33 @@ func putToAPIDestination(ctx context.Context, eb *awseb.Client, url string, n in
 		InvocationEndpoint: aws.String(url), HttpMethod: ebtypes.ApiDestinationHttpMethodPost,
 	})
 	if err != nil {
-		return fmt.Errorf("CreateApiDestination: %w", err)
+		return "", fmt.Errorf("CreateApiDestination: %w", err)
 	}
 
-	if _, err := eb.PutRule(ctx, &awseb.PutRuleInput{Name: aws.String("w01"), EventPattern: aws.String(`{"source":["w01"]}`)}); err != nil {
+	return aws.ToString(dest.ApiDestinationArn), nil
+}
+
+// putAPIDestinationRule creates a rule for the worker events with n targets
+// that all call the API destination dest.
+func putAPIDestinationRule(ctx context.Context, eb *awseb.Client, name, dest string, n int) error {
+	if _, err := eb.PutRule(ctx, &awseb.PutRuleInput{Name: aws.String(name), EventPattern: aws.String(`{"source":["w01"]}`)}); err != nil {
 		return fmt.Errorf("PutRule: %w", err)
 	}
 
-	if _, err := eb.PutTargets(ctx, &awseb.PutTargetsInput{
-		Rule: aws.String("w01"), Targets: []ebtypes.Target{{Id: aws.String("d"), Arn: dest.ApiDestinationArn}},
-	}); err != nil {
+	targets := make([]ebtypes.Target, n)
+	for i := range targets {
+		targets[i] = ebtypes.Target{Id: aws.String(fmt.Sprintf("d%d", i)), Arn: aws.String(dest)}
+	}
+
+	if _, err := eb.PutTargets(ctx, &awseb.PutTargetsInput{Rule: aws.String(name), Targets: targets}); err != nil {
 		return fmt.Errorf("PutTargets: %w", err)
 	}
 
+	return nil
+}
+
+// putWorkerEvents puts n events that match the worker rules.
+func putWorkerEvents(ctx context.Context, eb *awseb.Client, n int) error {
 	entries := make([]ebtypes.PutEventsRequestEntry, eventsPerPut)
 	for i := range entries {
 		entries[i] = ebtypes.PutEventsRequestEntry{Source: aws.String("w01"), DetailType: aws.String("t"), Detail: aws.String(`{}`)}

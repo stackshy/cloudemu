@@ -12,13 +12,13 @@
 # TestGuardRowFloorsOnlyRise compares this file with the base branch.
 
 # Real-user (<leg>): ./cmd/cloudemu and ./internal/servetest on the binary.
-realuser-binary/aws 553
+realuser-binary/aws 556
 realuser-binary/azure 553
 realuser-binary/gcp 412
 realuser-binary/other 246
 
 # Real-user (<leg>): the same packages on the Docker image.
-realuser-image/aws 415
+realuser-image/aws 417
 realuser-image/azure 399
 realuser-image/gcp 310
 realuser-image/other 232
