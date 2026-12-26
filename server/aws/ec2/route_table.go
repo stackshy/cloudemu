@@ -537,8 +537,8 @@ func routeTargetNotFoundCode(err error) (string, bool) {
 	}
 
 	for _, code := range []string{
-		"InvalidInternetGatewayID.NotFound",
-		"InvalidNatGatewayID.NotFound",
+		codeInternetGatewayNotFound,
+		codeNatGatewayNotFound,
 		"InvalidVpcPeeringConnectionID.NotFound",
 	} {
 		if strings.Contains(err.Error(), code+":") {

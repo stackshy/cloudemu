@@ -218,7 +218,7 @@ func (h *Handler) toInternetGatewayXML(igw *netdriver.InternetGateway) internetG
 }
 
 func writeIGWErr(w http.ResponseWriter, err error) {
-	writeErrWithNotFound(w, err, "InvalidInternetGatewayID.NotFound", "DependencyViolation")
+	writeErrWithNotFound(w, err, codeInternetGatewayNotFound, "DependencyViolation")
 }
 
 // writeAttachIGWErr maps AttachInternetGateway errors. A gateway that is already
@@ -239,5 +239,5 @@ func writeAttachIGWErr(w http.ResponseWriter, err error) {
 // code (Gateway.NotAttached), not the DependencyViolation used for delete-while-
 // attached. Both are 400 client errors.
 func writeDetachIGWErr(w http.ResponseWriter, err error) {
-	writeErrWithNotFound(w, err, "InvalidInternetGatewayID.NotFound", "Gateway.NotAttached")
+	writeErrWithNotFound(w, err, codeInternetGatewayNotFound, "Gateway.NotAttached")
 }

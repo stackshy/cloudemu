@@ -29,6 +29,16 @@ func errorTable(notFoundCode, preconditionCode string) wire.Table[awsquery.Entry
 	}, Reasons: requestReasons()})
 }
 
+// Codes that several handlers pick.
+const (
+	codeAllocationNotFound        = "InvalidAllocationID.NotFound"
+	codeInternetGatewayNotFound   = "InvalidInternetGatewayID.NotFound"
+	codeNatGatewayNotFound        = "InvalidNatGatewayID.NotFound"
+	codeSecurityGroupRuleNotFound = "InvalidSecurityGroupRuleId.NotFound"
+	codeSubnetNotFound            = "InvalidSubnetID.NotFound"
+	codeVpcNotFound               = "InvalidVpcID.NotFound"
+)
+
 // requestReasons holds the codes a handler picks itself: it knows which resource
 // or parameter of the request is wrong.
 func requestReasons() map[string]awsquery.Entry {
@@ -37,13 +47,13 @@ func requestReasons() map[string]awsquery.Entry {
 	return awsquery.Reasons(map[int][]string{
 		http.StatusBadRequest: {
 			codeInvalidInstanceID, codeTagLengthExceeded, codeTagLimitExceeded, "Client.CannotDelete", "InvalidAMIName.Duplicate",
-			"InvalidAllocationID.NotFound", "InvalidAttachment.NotFound", "InvalidGroup.Duplicate", "InvalidInstanceType",
-			"InvalidInternetGatewayID.NotFound", "InvalidKeyPair.Duplicate", "InvalidLaunchTemplateName.AlreadyExistsException",
-			"InvalidNatGatewayID.NotFound", "InvalidNetworkInterface.InUse", "InvalidNetworkInterfaceID.NotFound",
+			codeAllocationNotFound, "InvalidAttachment.NotFound", "InvalidGroup.Duplicate", "InvalidInstanceType",
+			codeInternetGatewayNotFound, "InvalidKeyPair.Duplicate", "InvalidLaunchTemplateName.AlreadyExistsException",
+			codeNatGatewayNotFound, "InvalidNetworkInterface.InUse", "InvalidNetworkInterfaceID.NotFound",
 			"InvalidParameterCombination", "InvalidPermission.Duplicate", "InvalidPlacementGroup.Duplicate", "InvalidRequest",
-			"InvalidRoute.NotFound", "InvalidRouteTableID.NotFound", "InvalidSecurityGroupRuleId.NotFound", "InvalidSnapshot.InUse",
-			"InvalidSubnet.Conflict", "InvalidSubnet.Range", "InvalidSubnetID.NotFound", "InvalidTagKey.Malformed",
-			"InvalidVolume.ZoneMismatch", "InvalidVpcID.NotFound", "InvalidVpcPeeringConnectionID.NotFound", "InvalidVpcRange",
+			"InvalidRoute.NotFound", "InvalidRouteTableID.NotFound", codeSecurityGroupRuleNotFound, "InvalidSnapshot.InUse",
+			"InvalidSubnet.Conflict", "InvalidSubnet.Range", codeSubnetNotFound, "InvalidTagKey.Malformed",
+			"InvalidVolume.ZoneMismatch", codeVpcNotFound, "InvalidVpcPeeringConnectionID.NotFound", "InvalidVpcRange",
 			"MissingParameter", "OperationNotPermitted", "Resource.AlreadyAssociated", "RouteAlreadyExists", "VolumeInUse",
 		},
 		denied: {"AccessDenied"},

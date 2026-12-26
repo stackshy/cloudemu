@@ -253,5 +253,5 @@ func writeVPCErr(w http.ResponseWriter, err error) {
 		return
 	}
 
-	writeErrWithNotFound(w, err, "InvalidVpcID.NotFound", "DependencyViolation")
+	writeErrWithNotFound(w, err, codeVpcNotFound, "DependencyViolation")
 }

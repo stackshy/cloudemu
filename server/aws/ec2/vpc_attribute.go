@@ -44,7 +44,7 @@ func (h *Handler) describeVpcAttribute(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if len(vpcs) == 0 {
-		writeErr(w, cerrors.NewReason(cerrors.NotFound, "InvalidVpcID.NotFound", "The vpc ID '"+id+"' does not exist"))
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, codeVpcNotFound, "The vpc ID '"+id+"' does not exist"))
 
 		return
 	}

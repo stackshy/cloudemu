@@ -1369,7 +1369,7 @@ func parseRuleDescriptions(form url.Values) []ruleDescription {
 // group-level SG error mapping for everything else.
 func writeSGRuleErr(w http.ResponseWriter, err error) {
 	if cerrors.IsNotFound(err) && strings.Contains(err.Error(), "rule") {
-		writeErr(w, cerrors.NewReason(cerrors.NotFound, "InvalidSecurityGroupRuleId.NotFound", cerrors.Message(err)))
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, codeSecurityGroupRuleNotFound, cerrors.Message(err)))
 		return
 	}
 

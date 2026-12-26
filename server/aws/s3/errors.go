@@ -12,8 +12,12 @@ import (
 )
 
 const (
-	codeInvalidObjectState = "InvalidObjectState"
-	codeNoSuchBucket       = "NoSuchBucket"
+	codeInvalidObjectState        = "InvalidObjectState"
+	codeInvalidRequest            = "InvalidRequest"
+	codeNoSuchBucket              = "NoSuchBucket"
+	codeNoSuchBucketPolicy        = "NoSuchBucketPolicy"
+	codeNoSuchPublicAccessBlock   = "NoSuchPublicAccessBlockConfiguration"
+	codeOwnershipControlsNotFound = "OwnershipControlsNotFoundError"
 )
 
 // errorTable holds the S3 answers and the codes of the errors a handler finds
@@ -25,13 +29,13 @@ func errorTable() wire.Table[awsrestxml.Entry] {
 	return base.With(wire.Table[awsrestxml.Entry]{Reasons: awsrestxml.Reasons(map[int][]string{
 		http.StatusBadRequest: {
 			"BadDigest", "BadRequest", "IllegalVersioningConfigurationException", "IncompleteBody", "InvalidBucketName", "InvalidDigest",
-			"InvalidRequest", "InvalidTag", "MalformedXML",
+			codeInvalidRequest, "InvalidTag", "MalformedXML",
 		},
 		denied: {codeInvalidObjectState, "ObjectAlreadyInActiveTierError"},
 		http.StatusNotFound: {
-			codeNoSuchBucket, "NoSuchBucketPolicy", "NoSuchCORSConfiguration", "NoSuchLifecycleConfiguration", "NoSuchObjectLockConfiguration",
-			"NoSuchPublicAccessBlockConfiguration", "NoSuchTagSet", "NoSuchWebsiteConfiguration", "ObjectLockConfigurationNotFoundError",
-			"OwnershipControlsNotFoundError", "ReplicationConfigurationNotFoundError",
+			codeNoSuchBucket, codeNoSuchBucketPolicy, "NoSuchCORSConfiguration", "NoSuchLifecycleConfiguration", "NoSuchObjectLockConfiguration",
+			codeNoSuchPublicAccessBlock, "NoSuchTagSet", "NoSuchWebsiteConfiguration", "ObjectLockConfigurationNotFoundError",
+			codeOwnershipControlsNotFound, "ReplicationConfigurationNotFoundError",
 		},
 		http.StatusMethodNotAllowed:             {"MethodNotAllowed"},
 		http.StatusConflict:                     {"InvalidBucketState", "RestoreAlreadyInProgress"},
@@ -68,7 +72,7 @@ func completeMultipartErrorTable() wire.Table[awsrestxml.Entry] {
 // operations: a bucket created without Object Lock is an InvalidRequest.
 func objectLockErrorTable() wire.Table[awsrestxml.Entry] {
 	return errorTable().With(wire.Table[awsrestxml.Entry]{Codes: map[cerrors.Code]awsrestxml.Entry{
-		cerrors.FailedPrecondition: {Status: http.StatusBadRequest, Code: "InvalidRequest"},
+		cerrors.FailedPrecondition: {Status: http.StatusBadRequest, Code: codeInvalidRequest},
 	}})
 }
 

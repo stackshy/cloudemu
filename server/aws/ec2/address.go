@@ -111,7 +111,7 @@ func (h *Handler) releaseAddress(w http.ResponseWriter, r *http.Request) {
 		// released; real EC2 answers InvalidIPAddress.InUse. An unknown allocation
 		// id is InvalidAllocationID.NotFound, not the VPC code the generic mapper
 		// would emit.
-		writeErrWithNotFound(w, err, "InvalidAllocationID.NotFound", "InvalidIPAddress.InUse")
+		writeErrWithNotFound(w, err, codeAllocationNotFound, "InvalidIPAddress.InUse")
 
 		return
 	}
@@ -327,7 +327,7 @@ func writeAssociateAddressErr(w http.ResponseWriter, err error) {
 		return
 	}
 
-	writeErrWithNotFound(w, err, "InvalidAllocationID.NotFound", "DependencyViolation")
+	writeErrWithNotFound(w, err, codeAllocationNotFound, "DependencyViolation")
 }
 
 // parseOptionalBool returns nil when the query field is absent and otherwise the

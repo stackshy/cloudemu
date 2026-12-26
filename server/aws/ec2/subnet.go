@@ -239,7 +239,7 @@ func subnetFilterMatch(s *netdriver.SubnetInfo, f awsquery.Filter) (matched, kno
 }
 
 func writeSubnetErr(w http.ResponseWriter, err error) {
-	writeErrWithNotFound(w, err, "InvalidSubnetID.NotFound", "DependencyViolation")
+	writeErrWithNotFound(w, err, codeSubnetNotFound, "DependencyViolation")
 }
 
 // writeCreateSubnetErr adds the CreateSubnet-only codes: InvalidSubnet.Conflict

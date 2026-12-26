@@ -1304,7 +1304,7 @@ func (h *Handler) copyObject(w http.ResponseWriter, r *http.Request, bucket, key
 	// Copying an object onto itself with the default COPY directive, the current
 	// version, and no metadata change is illegal; S3 answers 400 InvalidRequest.
 	if isIllegalSelfCopy(r.Header, replace, srcVersionID, srcBucket, srcKey, bucket, key) {
-		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidRequest",
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, codeInvalidRequest,
 			"This copy request is illegal because it is trying to copy an object to itself without "+
 				"changing the object's metadata, storage class, website redirect location or encryption attributes."))
 
