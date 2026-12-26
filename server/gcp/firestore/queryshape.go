@@ -232,7 +232,9 @@ func cursorKeeps(c int, before, isStart bool) bool {
 	}
 }
 
-func applyOffsetLimit(items []map[string]any, offset, limit int) []map[string]any {
+// applyOffsetLimit skips offset documents, then keeps at most limit of the rest.
+// A nil limit keeps them all.
+func applyOffsetLimit(items []map[string]any, offset int, limit *int) []map[string]any {
 	if offset > 0 {
 		if offset >= len(items) {
 			return nil
@@ -241,8 +243,8 @@ func applyOffsetLimit(items []map[string]any, offset, limit int) []map[string]an
 		items = items[offset:]
 	}
 
-	if limit > 0 && limit < len(items) {
-		items = items[:limit]
+	if limit != nil && *limit < len(items) {
+		items = items[:*limit]
 	}
 
 	return items

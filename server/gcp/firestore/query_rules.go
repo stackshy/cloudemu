@@ -86,7 +86,7 @@ func fieldDisjunctions(ff *fieldFilter) int {
 
 // validateQuery rejects the structured queries Firestore refuses.
 func validateQuery(q *structuredQuery) *apiError {
-	if q.Limit < 0 || q.Offset < 0 {
+	if (q.Limit != nil && *q.Limit < 0) || q.Offset < 0 {
 		return invalidArgument("limit and offset must not be negative")
 	}
 

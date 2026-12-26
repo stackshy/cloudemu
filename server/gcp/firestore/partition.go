@@ -78,7 +78,7 @@ func validatePartitionQuery(req *partitionQueryRequest) *apiError {
 }
 
 func hasUnpartitionableClause(q *structuredQuery) bool {
-	bounded := q.StartAt != nil || q.EndAt != nil || q.Limit != 0 || q.Offset != 0
+	bounded := q.StartAt != nil || q.EndAt != nil || q.Limit != nil || q.Offset != 0
 
 	return bounded || q.Where != nil || q.Select != nil
 }

@@ -697,7 +697,7 @@ type structuredQuery struct {
 	} `json:"from"`
 	Where   *queryFilter    `json:"where"`
 	OrderBy []orderByClause `json:"orderBy"`
-	Limit   int             `json:"limit"`
+	Limit   *int            `json:"limit"` // nil means no limit; zero returns no documents
 	Offset  int             `json:"offset"`
 	StartAt *queryCursor    `json:"startAt"`
 	EndAt   *queryCursor    `json:"endAt"`
@@ -1085,7 +1085,18 @@ func filterDocuments(items []map[string]any, node expr.Node) ([]map[string]any, 
 	return out, nil
 }
 
+// writeEmptyQueryResult answers a query that matched nothing: one entry with
+// the time the query ran and no document.
+func writeEmptyQueryResult(w http.ResponseWriter, now string) {
+	writeJSON(w, http.StatusOK, []runQueryResponseEntry{{ReadTime: now}})
+}
+
 func streamQueryResults(w http.ResponseWriter, items []map[string]any, p firestorePath, now string) {
+	if len(items) == 0 {
+		writeEmptyQueryResult(w, now)
+		return
+	}
+
 	w.Header().Set("Content-Type", contentTypeJSON)
 	w.WriteHeader(http.StatusOK)
 	w.Write([]byte("[")) //nolint:errcheck // best-effort streaming response
@@ -1109,6 +1120,11 @@ func streamQueryResults(w http.ResponseWriter, items []map[string]any, p firesto
 // so every document's resource name is rebuilt from its own subcollection
 // rather than a single shared collection.
 func streamGroupResults(w http.ResponseWriter, items []map[string]any, project, database, now string) {
+	if len(items) == 0 {
+		writeEmptyQueryResult(w, now)
+		return
+	}
+
 	w.Header().Set("Content-Type", contentTypeJSON)
 	w.WriteHeader(http.StatusOK)
 	w.Write([]byte("[")) //nolint:errcheck // best-effort streaming response
