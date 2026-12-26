@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"net/netip"
 	"net/url"
 	"path"
+	"strconv"
 	"strings"
 
 	btadminpb "cloud.google.com/go/bigtable/admin/apiv2/adminpb"
@@ -53,6 +55,13 @@ func gcpRows() []servetest.Case {
 	return []servetest.Case{
 		{Name: "gcp/gcs/bucket+object", Create: gcsCreate, Read: gcsRead, Check: gcsCheck, Want: gcsWant()},
 		{Name: "gcp/pubsub/topic+subscription", Create: pubsubCreate, Read: pubsubRead, Want: pubsubWant()},
+		{Name: "gcp/pubsub/schema", Create: schemaCreate, Read: schemaRead, Check: schemaCheck, Want: schemaWant()},
+		{
+			// Its own project, so its own instance: Check restores the server.
+			Name: "gcp/pubsub/ack-id-after-restore", Flags: []string{"--project-id", ackProject},
+			Create: ackIDCreate, Read: ackIDRead, Check: ackIDCheck, Want: ackIDWant(),
+			Gap: &servetest.Gap{Issues: []string{"A1"}, Symptom: "ack id reused"},
+		},
 		{Name: "gcp/firestore/database+document", Create: firestoreCreate, Read: firestoreRead, Want: firestoreWant()},
 		{Name: "gcp/sql/instance", Create: sqlCreate, Read: sqlRead, Want: sqlWant()},
 		{Name: "gcp/compute/network", Create: networkCreate, Read: networkRead, Want: networkWant()},
@@ -307,6 +316,211 @@ func pubsubRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servete
 	}
 
 	return obs, observe(obs, "subscription", s)
+}
+
+const (
+	rtSchema    = "projects/" + gcpProject + "/schemas/rt-schema"
+	rtSchemaDef = `{"type":"record","name":"Order","fields":[{"name":"id","type":"string"}]}`
+)
+
+func pubsubClient(ctx context.Context, e *servetest.Env) (*pubsub.Service, error) {
+	return pubsub.NewService(ctx, gcpOpts(e.Inst, "/")...)
+}
+
+func schemaCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	if err := gcpEnsureProject(ctx, e.Inst, gcpProject); err != nil {
+		return nil, err
+	}
+
+	svc, err := pubsubClient(ctx, e)
+	if err != nil {
+		return nil, err
+	}
+
+	sc, err := svc.Projects.Schemas.Create("projects/"+gcpProject, &pubsub.Schema{Type: "AVRO", Definition: rtSchemaDef}).
+		SchemaId("rt-schema").Context(ctx).Do()
+	if err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"schema": sc.Name}, nil
+}
+
+// schemaWant is what schemaCreate wrote, as schemaRead reports it.
+func schemaWant() servetest.Observed {
+	return servetest.Observed{
+		"schema.definition": strconv.Quote(rtSchemaDef),
+		"schema.name":       strconv.Quote(rtSchema),
+		"schema.type":       `"AVRO"`,
+	}
+}
+
+func schemaRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	svc, err := pubsubClient(ctx, e)
+	if err != nil {
+		return nil, err
+	}
+
+	sc, err := svc.Projects.Schemas.Get(r["schema"]).View("FULL").Context(ctx).Do()
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	obs := servetest.Observed{}
+
+	return obs, observe(obs, "schema", sc)
+}
+
+// schemaCheck runs after the round trip: a topic that uses the schema accepts a
+// message that conforms to it and rejects one that does not.
+func schemaCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) error {
+	svc, err := pubsubClient(ctx, e)
+	if err != nil {
+		return err
+	}
+
+	const topic = "projects/" + gcpProject + "/topics/rt-schema-topic"
+
+	if _, err := svc.Projects.Topics.Create(topic, &pubsub.Topic{
+		SchemaSettings: &pubsub.SchemaSettings{Schema: r["schema"], Encoding: "JSON"},
+	}).Context(ctx).Do(); err != nil {
+		return err
+	}
+
+	for body, ok := range map[string]bool{`{"id":"7"}`: true, `{"id":7}`: false} {
+		if err := pubsubPublish(ctx, svc, topic, body); (err == nil) != ok {
+			return fmt.Errorf("%w: publish %s: %v, want accepted %t", errMismatch, body, err, ok)
+		}
+	}
+
+	return nil
+}
+
+func pubsubPublish(ctx context.Context, svc *pubsub.Service, topic, body string) error {
+	_, err := svc.Projects.Topics.Publish(topic, &pubsub.PublishRequest{
+		Messages: []*pubsub.PubsubMessage{{Data: base64.StdEncoding.EncodeToString([]byte(body))}},
+	}).Context(ctx).Do()
+
+	return err
+}
+
+const (
+	ackProject = "cloudemu-ack-ids"
+	ackTopic   = "projects/" + ackProject + "/topics/rt-ack-topic"
+	ackSub     = "projects/" + ackProject + "/subscriptions/rt-ack-subscription"
+)
+
+func ackIDCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	if err := gcpEnsureProject(ctx, e.Inst, ackProject); err != nil {
+		return nil, err
+	}
+
+	svc, err := pubsubClient(ctx, e)
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := svc.Projects.Topics.Create(ackTopic, &pubsub.Topic{}).Context(ctx).Do(); err != nil {
+		return nil, err
+	}
+
+	if _, err := svc.Projects.Subscriptions.Create(ackSub, &pubsub.Subscription{Topic: ackTopic, AckDeadlineSeconds: 600}).
+		Context(ctx).Do(); err != nil {
+		return nil, err
+	}
+
+	if err := pubsubPublish(ctx, svc, ackTopic, "first"); err != nil {
+		return nil, err
+	}
+
+	id, err := ackPull(ctx, svc)
+	if err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"subscription": ackSub, "ackId": id}, nil
+}
+
+// ackPull pulls the one message the subscription should have ready and returns
+// its ack id.
+func ackPull(ctx context.Context, svc *pubsub.Service) (string, error) {
+	resp, err := svc.Projects.Subscriptions.Pull(ackSub, &pubsub.PullRequest{MaxMessages: 10}).Context(ctx).Do()
+	if err != nil {
+		return "", err
+	}
+
+	if len(resp.ReceivedMessages) != 1 {
+		return "", fmt.Errorf("%w: pulled %d messages, want 1", errMismatch, len(resp.ReceivedMessages))
+	}
+
+	return resp.ReceivedMessages[0].AckId, nil
+}
+
+// ackIDWant is what ackIDCreate wrote, as ackIDRead reports it.
+func ackIDWant() servetest.Observed {
+	return servetest.Observed{
+		"subscription.ackDeadlineSeconds": "600",
+		"subscription.name":               strconv.Quote(ackSub),
+		"subscription.topic":              strconv.Quote(ackTopic),
+	}
+}
+
+func ackIDRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	svc, err := pubsubClient(ctx, e)
+	if err != nil {
+		return nil, err
+	}
+
+	s, err := svc.Projects.Subscriptions.Get(r["subscription"]).Context(ctx).Do()
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	obs := servetest.Observed{}
+
+	return obs, observe(obs, "subscription", s)
+}
+
+// ackIDCheck runs after the round trip. The message pulled before it is
+// delivered again under a new ack id. Then the server goes back to a state
+// saved before more pulls: an ack id handed out since must not name another
+// message, or a late acknowledge would drop it.
+func ackIDCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) error {
+	svc, err := pubsubClient(ctx, e)
+	if err != nil {
+		return err
+	}
+
+	saved, err := e.Inst.Admin().Export(ctx)
+	if err != nil {
+		return err
+	}
+
+	seen := map[string]bool{r["ackId"]: true}
+
+	for range 2 {
+		id, err := ackPull(ctx, svc)
+		if err != nil {
+			return err
+		}
+
+		if seen[id] {
+			return fmt.Errorf("%w: ack id reused: %s", errMismatch, id)
+		}
+
+		seen[id] = true
+
+		code, body, err := e.Inst.Admin().Restore(ctx, saved)
+		if err != nil {
+			return err
+		}
+
+		if code != http.StatusOK {
+			return fmt.Errorf("%w: restore: HTTP %d %s", errMismatch, code, body)
+		}
+	}
+
+	return nil
 }
 
 const (
