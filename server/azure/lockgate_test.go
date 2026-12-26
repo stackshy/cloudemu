@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/providers/azure/managementlocks"
 	"github.com/stackshy/cloudemu/v2/server/azure/locks"
 )
 
@@ -85,7 +86,7 @@ func TestLockGate(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			h := locks.New(nil)
+			h := locks.New(managementlocks.New())
 			if tc.lockLevel != "" {
 				seedGateLock(t, h, gateRG, "lk", tc.lockLevel)
 			}
@@ -116,7 +117,7 @@ func TestLockGate(t *testing.T) {
 // scope, so a caller can delete a lock to unlock, even a DELETE of a lock
 // living under a ReadOnly-locked scope.
 func TestLockGateSelfExemption(t *testing.T) {
-	h := locks.New(nil)
+	h := locks.New(managementlocks.New())
 	seedGateLock(t, h, gateRG, "ro", "ReadOnly")
 
 	gate := newLockGate(h)

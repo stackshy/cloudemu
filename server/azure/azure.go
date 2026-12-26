@@ -11,11 +11,7 @@ import (
 	"net/http"
 
 	"github.com/stackshy/cloudemu/v2/config"
-	armdeployprov "github.com/stackshy/cloudemu/v2/providers/azure/armdeployments"
 	"github.com/stackshy/cloudemu/v2/providers/azure/handlerstate"
-	lockprov "github.com/stackshy/cloudemu/v2/providers/azure/managementlocks"
-	"github.com/stackshy/cloudemu/v2/providers/azure/predefinedtags"
-	"github.com/stackshy/cloudemu/v2/providers/azure/rpregistration"
 	"github.com/stackshy/cloudemu/v2/providers/azure/tagsatscope"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	"github.com/stackshy/cloudemu/v2/server"
@@ -142,6 +138,7 @@ import (
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 	notifdriver "github.com/stackshy/cloudemu/v2/services/notification/driver"
+	predefinedtagsdriver "github.com/stackshy/cloudemu/v2/services/predefinedtags/driver"
 	pddriver "github.com/stackshy/cloudemu/v2/services/privatedns/driver"
 	purviewdriver "github.com/stackshy/cloudemu/v2/services/purview/driver"
 	rsvdriver "github.com/stackshy/cloudemu/v2/services/recoveryservices/driver"
@@ -211,28 +208,28 @@ type Drivers struct {
 	ManagedGrafana managedgrafanasrv.Store
 	// AppInsights serves Microsoft.Insights/components.
 	AppInsights appinsightsdriver.Components
-	// ManagementLocks and ScopeTags are the persisted stores behind the always-on
-	// locks and tags-at-scope handlers. A nil store gives that handler a private,
-	// unpersisted one.
-	ManagementLocks *lockprov.Mock
+	// ManagementLocks serves Microsoft.Authorization/locks and the lock checks on
+	// every other write.
+	ManagementLocks locks.Backend
 	// Insights serves the Azure Monitor ARM resources (alerts, action groups,
 	// autoscale, query rules, data collection rules, web tests, solutions) and
 	// diagnostic settings.
-	Insights  insightsdriver.Insights
+	Insights insightsdriver.Insights
+	// ScopeTags is the persisted store behind the always-on tags-at-scope handler.
+	// Nil gives the handler a private, unpersisted one.
 	ScopeTags tagssrv.Backend
-	// PredefinedTags holds the subscription's predefined tag names and values
-	// (PUT/DELETE tagNames). Nil gives the handler a private store.
-	PredefinedTags *predefinedtags.Mock
-	// RPRegistration holds each subscription's resource-provider registration
-	// state. Nil gives the providers handler a private store.
-	RPRegistration *rpregistration.Mock
+	// PredefinedTags serves the subscription's predefined tag names and values
+	// (PUT/DELETE tagNames).
+	PredefinedTags predefinedtagsdriver.PredefinedTags
+	// RPRegistration serves the resource providers of a subscription and the
+	// registration check on every other write.
+	RPRegistration providerssrv.Backend
 	// HandlerState persists the state of the handlers with no driver of their own
 	// (diagnostic settings, Event Grid system topics and domains, alerts).
 	// Nil leaves that state in memory only.
 	HandlerState *handlerstate.Mock
-	// ARMDeployments holds Microsoft.Resources/deployments records; nil gives the
-	// deployments handler a private, unpersisted store.
-	ARMDeployments *armdeployprov.Mock
+	// ARMDeployments serves Microsoft.Resources/deployments.
+	ARMDeployments deploymentssrv.Backend
 	// DevCenter serves Microsoft.DevCenter/devcenters.
 	DevCenter devcentersrv.Store
 	// Purview serves Microsoft.Purview/accounts.
@@ -357,7 +354,7 @@ type Drivers struct {
 	K8sAPI *kubernetes.APIServer
 	// ResourceGroups stores ARM resource groups. Leave nil for a private
 	// in-memory store that is not part of any snapshot.
-	ResourceGroups resourcegroups.Store
+	ResourceGroups resourcegroups.Backend
 	// PropertyOverlay stores the request properties echoed back although no
 	// handler models them. Leave nil for a private in-memory store that is not
 	// part of any snapshot.
@@ -428,8 +425,8 @@ func assemble(d Drivers) http.Handler {
 	}
 
 	hs, wired := handlers(d)
-	providersHandler, rgHandler, locksHandler := wired.providers, wired.rg, wired.locks
-	tagsHandler, deploymentsHandler, iamHandler := wired.tags, wired.deployments, wired.iam
+	rgHandler, locksHandler := wired.rg, wired.locks
+	tagsHandler, iamHandler := wired.tags, wired.iam
 	routed, scopeTags := wired.routed, wired.scopeTags
 
 	// Pre-dispatch chokepoint. These hooks share the single slot, composed so all
@@ -462,7 +459,7 @@ func assemble(d Drivers) http.Handler {
 	persistHandlerState(d.HandlerState, "azure/asyncops", ops)
 
 	srv.SetPreDispatch(composePreDispatch(authGate, ops.poll, newAPIVersionGate(d.Clock),
-		newRegistrationGate(providersHandler), newResourceGroupGate(rgHandler),
+		newRegistrationGate(wired.providers), newResourceGroupGate(rgHandler),
 		newLockGate(locksHandler)))
 
 	// When the monitoring backend can record Activity Log events, observe every
@@ -475,7 +472,10 @@ func assemble(d Drivers) http.Handler {
 
 	rgHandler.SetPurgers(resourcegroups.SortPurgers(wired.purgers))
 	rgHandler.SetMovers(wired.movers)
-	rgHandler.SetLockChecker(locksHandler)
+
+	if locksHandler != nil {
+		rgHandler.SetLockChecker(locksHandler)
+	}
 
 	overlay := newPropertyOverlay(d.PropertyOverlay)
 
@@ -496,12 +496,10 @@ func assemble(d Drivers) http.Handler {
 	// The Tags API reads and writes resource and resource-group tags on the
 	// resource itself, through the full router so locks and overlays apply.
 	tagsHandler.SetRouter(router)
-	deploymentsHandler.SetRouter(router)
-	deploymentsHandler.SetRegistrar(providersHandler.Register)
-	deploymentsHandler.SetLockCheck(func(id string) bool {
-		_, _, blocked := locksHandler.Enforce(id, http.MethodDelete)
-		return blocked
-	})
+
+	if wired.deployments != nil {
+		wireDeployments(&wired, router)
+	}
 
 	// Role assignments confirm their scope resource exists by reading it through
 	// the same router, so every resource type the server serves is covered.
@@ -514,6 +512,23 @@ func assemble(d Drivers) http.Handler {
 	}
 
 	return router
+}
+
+// wireDeployments connects the deployment engine to the router its resources
+// are created through, the provider registration and the lock check.
+func wireDeployments(wired *wiring, router http.Handler) {
+	wired.deployments.SetRouter(router)
+
+	if wired.providers != nil {
+		wired.deployments.SetRegistrar(wired.providers.Register)
+	}
+
+	if wired.locks != nil {
+		wired.deployments.SetLockCheck(func(id string) bool {
+			_, _, blocked := wired.locks.Enforce(id, http.MethodDelete)
+			return blocked
+		})
+	}
 }
 
 // wiring holds the handlers New connects to the dispatcher, the router and
@@ -567,7 +582,10 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 	// Management locks are constructed once and shared: the same instance is
 	// registered as the CRUD handler and handed to the enforcement gate below,
 	// so the gate reads the exact store callers write to.
-	locksHandler := locks.New(d.ManagementLocks)
+	var locksHandler *locks.Handler
+	if d.ManagementLocks != nil {
+		locksHandler = locks.New(d.ManagementLocks)
+	}
 
 	tenantID := d.TenantID
 	if tenantID == "" {
@@ -589,8 +607,11 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 	// early so its strict path match wins; its Matches never claims the deeper
 	// /providers/{namespace}/{resourceType}/... paths owned by the service
 	// handlers, so it does not shadow them.
-	providersHandler := providerssrv.New(d.RPRegistration)
-	hs = append(hs, providersHandler)
+	var providersHandler *providerssrv.Handler
+	if d.RPRegistration != nil {
+		providersHandler = providerssrv.New(d.RPRegistration)
+		hs = append(hs, providersHandler)
+	}
 
 	// AAD bootstrap endpoints so an unmodified Terraform azurerm provider (and
 	// other SDKs resolving a custom cloud via ARM_METADATA_HOSTNAME) can discover
@@ -620,12 +641,12 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 	// segment), so the locks handler must register BEFORE the per-resource-type
 	// handlers to win first-match dispatch. Its Matches is a scope-agnostic
 	// substring test on /providers/microsoft.authorization/locks, a path no
-	// resource handler produces, so registering it early shadows nothing. Locks
-	// are a pure management-plane concept with no backing driver, so the handler
-	// is always registered (like subscriptions/tenants). This same instance
-	// backs the always-on enforcement gate wired via SetPreDispatch below.
-	hs = append(hs, locksHandler)
-	joined.rekeyers = append(joined.rekeyers, locksHandler)
+	// resource handler produces, so registering it early shadows nothing. This
+	// same instance backs the enforcement gate wired via SetPreDispatch below.
+	if locksHandler != nil {
+		hs = append(hs, locksHandler)
+		joined.rekeyers = append(joined.rekeyers, locksHandler)
+	}
 
 	// IAM matches /providers/Microsoft.Authorization/role{Definitions,Assignments}
 	// and denyAssignments at any scope, including the extension form under an
@@ -927,8 +948,8 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 		dataFactoryHandler = datafactorysrv.New(d.DataFactory)
 	}
 
-	// Resource groups have no driver of their own: they are containers, and the
-	// emulator tracks membership by the ids resources already carry. The
+	// Resource groups are containers: the emulator tracks membership by the ids
+	// resources already carry. The
 	// discovery engine (nil-safe) lets exportTemplate enumerate that membership;
 	// the purgers (complete once every handler is listed) cascade a group
 	// delete into its resources.
@@ -954,8 +975,11 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 	// The path is disjoint from every other handler's; deployed resources are
 	// created through the router (wired at the end), and the handler joins the
 	// purge cascade so a group delete drops its deployment history.
-	deploymentsHandler := deploymentssrv.New(d.ARMDeployments, tenantID)
-	hs = append(hs, joined.purging(deploymentsHandler))
+	var deploymentsHandler *deploymentssrv.Handler
+	if d.ARMDeployments != nil {
+		deploymentsHandler = deploymentssrv.New(d.ARMDeployments, tenantID)
+		hs = append(hs, joined.purging(deploymentsHandler))
+	}
 
 	// microsoft.insights extension resources (metrics, metricDefinitions,
 	// diagnosticSettings) hang off an arbitrary resource URI, so they must claim
@@ -1292,7 +1316,10 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 		hs = append(hs, resourcesHandler)
 		// Unregister is refused while the subscription has resources of the
 		// namespace.
-		providersHandler.SetInventory(resourcesHandler.HasNamespace)
+		if providersHandler != nil {
+			providersHandler.SetInventory(resourcesHandler.HasNamespace)
+		}
+
 		// Cost Management query matches any scope ending in
 		// /providers/Microsoft.CostManagement/query: a distinct ARM provider
 		// name from every other handler, so registration order is unconstrained.

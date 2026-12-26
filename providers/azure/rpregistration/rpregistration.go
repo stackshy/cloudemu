@@ -6,84 +6,100 @@
 package rpregistration
 
 import (
+	"context"
+	"sort"
 	"strings"
 	"sync"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/services/rpregistration/driver"
 )
 
-// Registration states ARM reports: NotRegistered for a namespace never
-// registered, Unregistered once a registration has been removed.
-const (
-	StateRegistered    = "Registered"
-	StateNotRegistered = "NotRegistered"
-	StateUnregistered  = "Unregistered"
+var (
+	_ driver.Registrations = (*Mock)(nil)
+	_ driver.Admission     = (*Mock)(nil)
 )
-
-// Registration is the stored state of one namespace in one subscription.
-// Explicit marks a state a caller set with register or unregister, as opposed
-// to a namespace registered on first use.
-type Registration struct {
-	Subscription string `json:"subscription"`
-	Namespace    string `json:"namespace"`
-	State        string `json:"state"`
-	Explicit     bool   `json:"explicit,omitempty"`
-}
 
 // Mock is the registration store keyed by subscription and lower-cased
 // namespace.
-//
-//cloudemu:nointercept H1-def-driverless-providers: no driver interface
 type Mock struct {
 	mu    sync.Mutex
-	store *memstore.Store[Registration]
+	store *memstore.Store[driver.Registration]
 }
 
 // New returns an empty store.
 func New() *Mock {
-	return &Mock{store: memstore.New[Registration]()}
+	return &Mock{store: memstore.New[driver.Registration]()}
 }
 
 func key(sub, ns string) string {
 	return strings.ToLower(sub) + "\x00" + strings.ToLower(ns)
 }
 
-// State returns the registration state of a namespace, or initial when the
+// GetRegistration returns the state of a namespace, or NotFound when the
 // subscription has never changed it.
-func (m *Mock) State(sub, ns, initial string) string {
-	if r, ok := m.store.Get(key(sub, ns)); ok {
-		return r.State
+func (m *Mock) GetRegistration(_ context.Context, sub, ns string) (*driver.Registration, error) {
+	r, ok := m.store.Get(key(sub, ns))
+	if !ok {
+		return nil, cerrors.Newf(cerrors.NotFound, "The resource provider '%s' has no registration.", ns)
 	}
 
-	return initial
+	return &r, nil
 }
 
-// Register marks a namespace Registered.
-func (m *Mock) Register(sub, ns string) {
-	m.set(sub, ns, StateRegistered, true)
+// ListRegistrations returns the namespaces whose state the subscription has
+// changed, ordered by namespace.
+func (m *Mock) ListRegistrations(_ context.Context, sub string) ([]driver.Registration, error) {
+	prefix := key(sub, "")
+
+	var out []driver.Registration
+
+	for k, r := range m.store.All() {
+		if strings.HasPrefix(k, prefix) {
+			out = append(out, r)
+		}
+	}
+
+	sort.Slice(out, func(i, j int) bool { return strings.ToLower(out[i].Namespace) < strings.ToLower(out[j].Namespace) })
+
+	return out, nil
 }
 
-// Unregister marks a namespace Unregistered. Writes into it then fail with
-// FailedPrecondition until it is registered again. inUse reports whether the
-// subscription still has resources of the namespace; ARM refuses to
+// RegisterProvider marks a namespace Registered.
+func (m *Mock) RegisterProvider(_ context.Context, sub, ns string) (*driver.Registration, error) {
+	return m.set(sub, ns, driver.StateRegistered), nil
+}
+
+// RegisterForDeployment marks a namespace a template deployment uses Registered.
+//
+//cloudemu:nointercept part of a deployment, not a registration call
+func (m *Mock) RegisterForDeployment(sub, ns string) {
+	m.set(sub, ns, driver.StateRegistered)
+}
+
+// UnregisterProvider marks a namespace Unregistered. Writes into it then fail
+// with FailedPrecondition until it is registered again. inUse reports whether
+// the subscription still has resources of the namespace; ARM refuses to
 // unregister it then.
-func (m *Mock) Unregister(sub, ns string, inUse bool) error {
+func (m *Mock) UnregisterProvider(_ context.Context, sub, ns string, inUse bool) (*driver.Registration, error) {
 	if inUse {
-		return cerrors.Newf(cerrors.FailedPrecondition,
+		return nil, cerrors.Newf(cerrors.FailedPrecondition,
 			"The resource provider '%s' cannot be unregistered because the subscription still has resource types from it.", ns)
 	}
 
-	m.set(sub, ns, StateUnregistered, true)
-
-	return nil
+	return m.set(sub, ns, driver.StateUnregistered), nil
 }
 
-func (m *Mock) set(sub, ns, state string, explicit bool) {
+// set stores a state the caller chose.
+func (m *Mock) set(sub, ns, state string) *driver.Registration {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	m.store.Set(key(sub, ns), Registration{Subscription: sub, Namespace: ns, State: state, Explicit: explicit})
+	r := driver.Registration{Subscription: sub, Namespace: ns, State: state, Explicit: true}
+	m.store.Set(key(sub, ns), r)
+
+	return &r
 }
 
 // AdmitWrite decides whether a create, update or action may run in a
@@ -92,6 +108,8 @@ func (m *Mock) set(sub, ns, state string, explicit bool) {
 // touched is registered on first use, the way az, Terraform and the portal
 // register a provider before they create into it, so clients that never call
 // register keep working.
+//
+//cloudemu:nointercept the registration gate runs it on every write; a registration fault must not break other operations
 func (m *Mock) AdmitWrite(sub, ns, initial string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -99,12 +117,12 @@ func (m *Mock) AdmitWrite(sub, ns, initial string) error {
 	r, ok := m.store.Get(key(sub, ns))
 
 	switch {
-	case ok && r.Explicit && r.State != StateRegistered:
+	case ok && r.Explicit && r.State != driver.StateRegistered:
 		return cerrors.Newf(cerrors.FailedPrecondition,
 			"The subscription is not registered to use namespace '%s'. See https://aka.ms/rps-not-found for how to register subscriptions.",
 			r.Namespace)
-	case !ok && initial != StateRegistered:
-		m.store.Set(key(sub, ns), Registration{Subscription: sub, Namespace: ns, State: StateRegistered})
+	case !ok && initial != driver.StateRegistered:
+		m.store.Set(key(sub, ns), driver.Registration{Subscription: sub, Namespace: ns, State: driver.StateRegistered})
 	}
 
 	return nil
