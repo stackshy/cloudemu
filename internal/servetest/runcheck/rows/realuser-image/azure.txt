@@ -38,6 +38,7 @@ cmd/cloudemu:TestServeAccountIDValueIsNotAnEngineFlag
 cmd/cloudemu:TestServeContainers/azure/container/missing-parent
 cmd/cloudemu:TestServeContainers/azure/container/missing-rg
 cmd/cloudemu:TestServeContainers/azure/container/rg-cascade
+cmd/cloudemu:TestServeContainers/azure/container/rg-lists
 cmd/cloudemu:TestServeEnforceAuth/azure/auth/bearer
 cmd/cloudemu:TestServeEngineFlagSyntaxes
 cmd/cloudemu:TestServeEngineFlagsPointToEnginesImage/all-real
