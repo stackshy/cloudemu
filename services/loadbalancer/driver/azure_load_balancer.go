@@ -12,6 +12,10 @@ import "context"
 // same pattern as AzureNetworkInterfaces / AzureNetworkMetadata). AWS and GCP
 // do not implement it.
 
+// AzureCodeLoadBalancerInUse is the ARM code, carried as the error reason, of
+// deleting a load balancer a network interface still references.
+const AzureCodeLoadBalancerInUse = "InUseLoadBalancerCannotBeDeleted"
+
 // AzureLBFrontend is one frontendIPConfiguration on an Azure load balancer.
 type AzureLBFrontend struct {
 	Name             string
@@ -140,7 +144,13 @@ type AzureLoadBalancer struct {
 type AzureLoadBalancers interface {
 	CreateOrUpdateAzureLoadBalancer(ctx context.Context, rg, name string, lb AzureLoadBalancer) (*AzureLoadBalancer, error)
 	GetAzureLoadBalancer(ctx context.Context, rg, name string) (*AzureLoadBalancer, error)
+	// DeleteAzureLoadBalancer removes the load balancer. While a network
+	// interface references one of its backend pools or inbound NAT rules it is
+	// refused with the reason AzureCodeLoadBalancerInUse.
 	DeleteAzureLoadBalancer(ctx context.Context, rg, name string) error
+	// PurgeAzureLoadBalancer removes the load balancer even while a network
+	// interface references it, for the resource group cascade.
+	PurgeAzureLoadBalancer(ctx context.Context, rg, name string) error
 	ListAzureLoadBalancers(ctx context.Context, rg string) ([]AzureLoadBalancer, error)
 
 	// UpsertAzureLBBackendPool adds poolName to the load balancer's backend
