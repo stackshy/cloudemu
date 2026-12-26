@@ -127,5 +127,3 @@ func configSet(raw json.RawMessage) bool {
 
 	return true
 }
-
-const deliveryConflictMsg = "Only one of push_config, bigquery_config, cloud_storage_config or bigtable_config may be set."

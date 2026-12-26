@@ -8,6 +8,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/projectctx"
+	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 )
 
 // ---------- Subscriptions ----------
@@ -71,8 +72,8 @@ func (h *Handler) createSubscription(w http.ResponseWriter, r *http.Request, pro
 		return
 	}
 
-	if deliveryConfigCount(&body) > 1 {
-		writeError(w, http.StatusBadRequest, reasonInvalidArgument, deliveryConflictMsg)
+	if err := h.checkDelivery(&body); err != nil {
+		writeErr(w, err)
 		return
 	}
 
@@ -193,7 +194,7 @@ func (h *Handler) updateSubscription(r *http.Request, name string, src *subscrip
 		return next, cerrors.Newf(cerrors.NotFound, "subscription %s not found", name)
 	}
 
-	if err := applySubMask(&next, src, masks); err != nil {
+	if err := h.mergeSubscription(&next, src, masks); err != nil {
 		return next, err
 	}
 
@@ -216,7 +217,7 @@ func (h *Handler) updateSubscription(r *http.Request, name string, src *subscrip
 
 	// The subscription may have changed since the check above.
 	next = sub.cfg
-	if err := applySubMask(&next, src, masks); err != nil {
+	if err := h.mergeSubscription(&next, src, masks); err != nil {
 		return next, err
 	}
 
@@ -236,10 +237,62 @@ func (h *Handler) subViewLocked(s *subState) subscription {
 	return cfg
 }
 
+// mergeSubscription merges the masked fields of src into dst and checks the
+// delivery configs of the result.
+func (h *Handler) mergeSubscription(dst, src *subscription, masks []string) error {
+	if err := applySubMask(dst, src, masks); err != nil {
+		return err
+	}
+
+	return h.checkDelivery(dst)
+}
+
+// gcpExtras is the backend's own Pub/Sub surface.
+func (h *Handler) gcpExtras() (mqdriver.GCPExtras, error) {
+	x, ok := h.mq.(mqdriver.GCPExtras)
+	if !ok {
+		return nil, cerrors.New(cerrors.Unimplemented, "the message queue backend has no Pub/Sub subscriptions")
+	}
+
+	return x, nil
+}
+
+// checkDelivery asks the backend whether cfg may have the delivery configs it
+// sets.
+func (h *Handler) checkDelivery(cfg *subscription) error {
+	x, err := h.gcpExtras()
+	if err != nil {
+		return err
+	}
+
+	return x.CheckDelivery(gcpSubscription(cfg))
+}
+
+// checkPull asks the backend whether the subscription called name may be
+// pulled. sub is nil when there is none.
+func (h *Handler) checkPull(name string, sub *subState) error {
+	x, err := h.gcpExtras()
+	if err != nil {
+		return err
+	}
+
+	if sub == nil {
+		return x.CheckPull(name, nil)
+	}
+
+	facts := gcpSubscription(&sub.cfg)
+
+	return x.CheckPull(name, &facts)
+}
+
+func gcpSubscription(cfg *subscription) mqdriver.GCPSubscription {
+	return mqdriver.GCPSubscription{Detached: cfg.Detached, DeliveryConfigs: deliveryConfigCount(cfg)}
+}
+
 // applySubMask merges the masked fields of src into dst. Naming a field that is
 // fixed after creation is rejected (detached changes only through
-// subscriptions.detach), and so is a result with more than one delivery config;
-// subscription fields the emulator does not model are ignored.
+// subscriptions.detach); subscription fields the emulator does not model are
+// ignored.
 func applySubMask(dst, src *subscription, masks []string) error {
 	setters := subMaskSetters()
 
@@ -256,10 +309,6 @@ func applySubMask(dst, src *subscription, masks []string) error {
 		if set, ok := setters[m]; ok {
 			set(dst, src)
 		}
-	}
-
-	if deliveryConfigCount(dst) > 1 {
-		return cerrors.New(cerrors.InvalidArgument, deliveryConflictMsg)
 	}
 
 	return nil
@@ -443,19 +492,10 @@ func (h *Handler) pull(w http.ResponseWriter, r *http.Request, name string) {
 
 	h.mu.Lock()
 
-	sub, ok := h.subs[h.key(r, name)]
-	if !ok {
+	sub := h.subs[h.key(r, name)]
+	if err := h.checkPull(name, sub); err != nil {
 		h.mu.Unlock()
-		writeError(w, http.StatusNotFound, reasonNotFound, "subscription "+name+" not found")
-
-		return
-	}
-
-	// A detached subscription drops its backlog and rejects further Pull/
-	// StreamingPull requests with FAILED_PRECONDITION, matching real Pub/Sub.
-	if sub.cfg.Detached {
-		h.mu.Unlock()
-		writeError(w, http.StatusBadRequest, reasonFailedPrecondition, "subscription "+name+" is detached")
+		writeErr(w, err)
 
 		return
 	}
@@ -502,8 +542,8 @@ func (h *Handler) setPushConfig(key, name string, push json.RawMessage) error {
 	next := sub.cfg
 	next.PushConfig = push
 
-	if deliveryConfigCount(&next) > 1 {
-		return cerrors.New(cerrors.InvalidArgument, deliveryConflictMsg)
+	if err := h.checkDelivery(&next); err != nil {
+		return err
 	}
 
 	sub.cfg = next

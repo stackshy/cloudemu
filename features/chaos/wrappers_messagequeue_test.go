@@ -119,3 +119,23 @@ func TestWrapMessageQueueDeleteMessageBatchChaos(t *testing.T) {
 		t.Error("expected chaos error on DeleteMessageBatch")
 	}
 }
+
+// TestWrapMessageQueueKeepsPubSubExtras guards that a wrapped Pub/Sub backend
+// still answers the subscription rules, and that other clouds gain none.
+func TestWrapMessageQueueKeepsPubSubExtras(t *testing.T) {
+	e := chaos.New(config.RealClock{})
+	t.Cleanup(e.Stop)
+
+	x, ok := chaos.WrapMessageQueue(cloudemu.NewGCP().PubSub, e).(mqdriver.GCPExtras)
+	if !ok {
+		t.Fatal("wrapped Pub/Sub backend lost GCPExtras")
+	}
+
+	if err := x.CheckDelivery(mqdriver.GCPSubscription{DeliveryConfigs: 2}); err == nil {
+		t.Error("two delivery configs passed through the wrapper")
+	}
+
+	if _, ok := chaos.WrapMessageQueue(cloudemu.NewAWS().SQS, e).(mqdriver.GCPExtras); ok {
+		t.Error("wrapped SQS backend claims GCPExtras")
+	}
+}

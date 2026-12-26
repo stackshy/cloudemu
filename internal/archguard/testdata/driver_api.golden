@@ -2642,6 +2642,8 @@ services/messagequeue/driver.AzureSessionQueue.GetSessionState(context.Context, 
 services/messagequeue/driver.AzureSessionQueue.ReceiveSession(context.Context, string, string, string, int, int, bool) (string, []Message, error)
 services/messagequeue/driver.AzureSessionQueue.RenewSessionLock(context.Context, string, string, string, int) error
 services/messagequeue/driver.AzureSessionQueue.SetSessionState(context.Context, string, string, string) error
+services/messagequeue/driver.GCPExtras.CheckDelivery(GCPSubscription) error
+services/messagequeue/driver.GCPExtras.CheckPull(string, *GCPSubscription) error
 services/messagequeue/driver.MessageQueue.ChangeVisibility(context.Context, string, string, int) error
 services/messagequeue/driver.MessageQueue.CreateQueue(context.Context, QueueConfig) (*QueueInfo, error)
 services/messagequeue/driver.MessageQueue.DeleteMessage(context.Context, string, string) error

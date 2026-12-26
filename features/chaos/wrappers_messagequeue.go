@@ -15,9 +15,22 @@ type chaosMessageQueue struct {
 }
 
 // WrapMessageQueue returns a message queue driver that consults engine on
-// queue and message data-plane calls.
+// queue and message data-plane calls. The Pub/Sub extras of inner stay
+// available on the result.
 func WrapMessageQueue(inner mqdriver.MessageQueue, engine *Engine) mqdriver.MessageQueue {
-	return &chaosMessageQueue{MessageQueue: inner, engine: engine}
+	wrapped := &chaosMessageQueue{MessageQueue: inner, engine: engine}
+	if x, ok := inner.(mqdriver.GCPExtras); ok {
+		return &chaosGCPMessageQueue{chaosMessageQueue: wrapped, GCPExtras: x}
+	}
+
+	return wrapped
+}
+
+// chaosGCPMessageQueue is chaosMessageQueue over a driver with the Pub/Sub
+// extras, which delegate through.
+type chaosGCPMessageQueue struct {
+	*chaosMessageQueue
+	mqdriver.GCPExtras
 }
 
 func (c *chaosMessageQueue) CreateQueue(
