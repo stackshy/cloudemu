@@ -659,8 +659,8 @@ func (h *Handler) createKey(w http.ResponseWriter, r *http.Request, project, ema
 
 // requestedKeyAlgorithm validates the requested key format and algorithm and
 // returns the keyAlgorithm to record. It writes the error and returns false for
-// a bad request. KEY_ALG_RSA_1024 is accepted and reported back, but the key
-// material is always 2048-bit.
+// a bad request. KEY_ALG_RSA_1024 is refused because cloudemu only generates
+// 2048-bit RSA keys.
 func requestedKeyAlgorithm(w http.ResponseWriter, in *createKeyRequest) (string, bool) {
 	switch in.PrivateKeyType {
 	case "", "TYPE_UNSPECIFIED", privateKeyTypeJSON:
@@ -676,7 +676,9 @@ func requestedKeyAlgorithm(w http.ResponseWriter, in *createKeyRequest) (string,
 	case "", "KEY_ALG_UNSPECIFIED", keyAlgRSA2048:
 		return keyAlgRSA2048, true
 	case keyAlgRSA1024:
-		return keyAlgRSA1024, true
+		writeError(w, http.StatusNotImplemented, "UNIMPLEMENTED",
+			"cloudemu does not issue 1024-bit RSA keys (KEY_ALG_RSA_1024); use KEY_ALG_RSA_2048")
+		return "", false
 	default:
 		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Invalid value for keyAlgorithm: "+in.KeyAlgorithm)
 		return "", false

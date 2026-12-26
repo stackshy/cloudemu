@@ -15,8 +15,9 @@ import (
 )
 
 const (
-	rsaKeyBits = 2048
-	keyIDBytes = 20 // 40 hex characters, like a Google key id
+	rsaKeyBits  = 2048
+	rsa1024Bits = 1024
+	keyIDBytes  = 20 // 40 hex characters, like a Google key id
 
 	keyTypeUserManaged   = "USER_MANAGED"
 	keyTypeSystemManaged = "SYSTEM_MANAGED"
@@ -160,9 +161,18 @@ func keyByID(keys []iamdriver.AccessKeyInfo, keyID string) *iamdriver.AccessKeyI
 	return nil
 }
 
-// keyAlgorithmOf returns the keyAlgorithm a stored key was requested with. Keys
-// without the header are KEY_ALG_RSA_2048.
+// keyAlgorithmOf returns the keyAlgorithm matching a stored key's actual RSA
+// modulus size. For legacy non-PEM records it falls back to the recorded
+// Key-Algorithm header, then KEY_ALG_RSA_2048.
 func keyAlgorithmOf(secret string) string {
+	if priv := privateKeyFromPEM(secret); priv != nil {
+		if priv.N.BitLen() == rsa1024Bits {
+			return keyAlgRSA1024
+		}
+
+		return keyAlgRSA2048
+	}
+
 	if block, _ := pem.Decode([]byte(secret)); block != nil && block.Headers[keyAlgorithmHeader] != "" {
 		return block.Headers[keyAlgorithmHeader]
 	}
