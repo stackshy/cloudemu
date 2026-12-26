@@ -142,82 +142,82 @@ func TestErrorsGolden(t *testing.T) {
 		new(Handler).WriteAccessDenied(w, r, servetest.ErrorGoldenMessage)
 	})
 	pair("writeError 400 BadDigest", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 400, "BadDigest", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "BadDigest", servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 400 IllegalVersioningConfigurationException", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 400, "IllegalVersioningConfigurationException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "IllegalVersioningConfigurationException", servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 400 IncompleteBody", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 400, "IncompleteBody", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "IncompleteBody", servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 400 InvalidArgument", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 400, "InvalidArgument", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 400 InvalidBucketName", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 400, "InvalidBucketName", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidBucketName", servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 400 InvalidDigest", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 400, "InvalidDigest", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidDigest", servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 400 InvalidPart", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 400, "InvalidPart", servetest.ErrorGoldenMessage)
+		writeCompleteMultipartErr(w, cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 400 InvalidRequest", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 400, "InvalidRequest", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidRequest", servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 400 MalformedXML", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 400, "MalformedXML", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "MalformedXML", servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 403 AccessDenied", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 403, "AccessDenied", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.PermissionDenied, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 403 ObjectAlreadyInActiveTierError", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 403, "ObjectAlreadyInActiveTierError", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.PermissionDenied, "ObjectAlreadyInActiveTierError", servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 404 NoSuchBucket", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 404, "NoSuchBucket", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "NoSuchBucket", servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 404 NoSuchKey", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 404, "NoSuchKey", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 404 NoSuchObjectLockConfiguration", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 404, "NoSuchObjectLockConfiguration", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "NoSuchObjectLockConfiguration", servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 404 NoSuchTagSet", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 404, "NoSuchTagSet", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "NoSuchTagSet", servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 404 NoSuchUpload", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 404, "NoSuchUpload", servetest.ErrorGoldenMessage)
+		writeMultipartErr(w, cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 404 ObjectLockConfigurationNotFoundError", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 404, "ObjectLockConfigurationNotFoundError", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "ObjectLockConfigurationNotFoundError", servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 405 MethodNotAllowed", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 405, "MethodNotAllowed", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, "MethodNotAllowed", servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 409 BucketAlreadyOwnedByYou", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 409, "BucketAlreadyOwnedByYou", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 409 BucketNotEmpty", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 409, "BucketNotEmpty", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.FailedPrecondition, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 409 InvalidBucketState", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 409, "InvalidBucketState", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "InvalidBucketState", servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 409 RestoreAlreadyInProgress", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 409, "RestoreAlreadyInProgress", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "RestoreAlreadyInProgress", servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 412 PreconditionFailed", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 412, "PreconditionFailed", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "PreconditionFailed", servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 416 InvalidRange", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 416, "InvalidRange", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidRange", servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 500 InternalError", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 500, "InternalError", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.Internal, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 501 NotImplemented", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 501, "NotImplemented", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.Unimplemented, servetest.ErrorGoldenMessage))
 	})
 
 	servetest.CheckErrorsGolden(t, "testdata/errors.golden", *updateErrorsGolden, cases)

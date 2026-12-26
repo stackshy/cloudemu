@@ -4,12 +4,16 @@ import (
 	"errors"
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsrestxml"
 	cfdriver "github.com/stackshy/cloudemu/v2/services/cloudfront/driver"
 )
 
 // codeIllegalUpdate is the XML code of an update the API does not allow.
 const codeIllegalUpdate = "IllegalUpdate"
+
+const codeMethodNotAllowed = "MethodNotAllowed"
 
 // errTable maps each driver sentinel error to its CloudFront XML code and HTTP
 // status, in match order.
@@ -67,9 +71,15 @@ var errTable = []struct {
 	{errMalformedXML, http.StatusBadRequest, "MalformedXML"},
 }
 
-// writeError writes a CloudFront XML error response with the given status.
-func writeError(w http.ResponseWriter, status int, code, msg string) {
-	awsrestxml.WriteErrorResponse(w, xmlns, status, code, msg)
+// errorTable holds the CloudFront answers: the shared codes, the codes of
+// errTable and those of a request no driver sees.
+func errorTable() wire.Table[awsrestxml.Entry] {
+	reasons := map[string]awsrestxml.Entry{codeMethodNotAllowed: {Status: http.StatusMethodNotAllowed, Code: codeMethodNotAllowed}}
+	for _, e := range errTable {
+		reasons[e.code] = awsrestxml.Entry{Status: e.status, Code: e.code}
+	}
+
+	return awsrestxml.ErrorResponseErrors().With(wire.Table[awsrestxml.Entry]{Reasons: reasons})
 }
 
 // writeErr writes a driver sentinel with its own code and any other error as
@@ -77,10 +87,10 @@ func writeError(w http.ResponseWriter, status int, code, msg string) {
 func writeErr(w http.ResponseWriter, err error) {
 	for _, e := range errTable {
 		if errors.Is(err, e.err) {
-			writeError(w, e.status, e.code, err.Error())
-			return
+			err = cerrors.NewReason(cerrors.GetCode(err), e.code, err.Error())
+			break
 		}
 	}
 
-	awsrestxml.WriteErrorResponseCErr(w, xmlns, awsrestxml.ErrorResponseErrors(), err)
+	awsrestxml.WriteErrorResponseCErr(w, xmlns, errorTable(), err)
 }

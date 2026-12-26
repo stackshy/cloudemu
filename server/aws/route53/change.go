@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	dnsdriver "github.com/stackshy/cloudemu/v2/services/dns/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -41,7 +42,7 @@ func (h *Handler) newChangeInfo(ctx context.Context) changeInfoXML {
 func (h *Handler) getChange(w http.ResponseWriter, r *http.Request, id string) {
 	tracker, ok := h.dns.(changeTracker)
 	if !ok {
-		writeError(w, http.StatusInternalServerError, "InternalError", "GetChange is not supported by this backend")
+		writeErr(w, cerrors.New(cerrors.Internal, "GetChange is not supported by this backend"))
 		return
 	}
 

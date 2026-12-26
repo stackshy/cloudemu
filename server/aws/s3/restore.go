@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsrestxml"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
@@ -48,7 +49,7 @@ const msgMalformedXML = "The XML you provided was not well-formed or did not val
 func (h *Handler) restoreObject(w http.ResponseWriter, r *http.Request, bucket, key string) {
 	restorer, ok := h.bucket.(driver.ObjectRestorer)
 	if !ok {
-		writeError(w, http.StatusNotImplemented, "NotImplemented", "RestoreObject is not supported")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "RestoreObject is not supported"))
 		return
 	}
 
@@ -78,14 +79,14 @@ func (h *Handler) restoreObject(w http.ResponseWriter, r *http.Request, bucket, 
 func parseRestoreRequest(w http.ResponseWriter, r *http.Request) (driver.RestoreRequest, bool) {
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxConfigBody))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "MalformedXML", msgMalformedXML)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "MalformedXML", msgMalformedXML))
 		return driver.RestoreRequest{}, false
 	}
 
 	var doc restoreRequestXML
 	if len(body) > 0 {
 		if err := xml.Unmarshal(body, &doc); err != nil {
-			writeError(w, http.StatusBadRequest, "MalformedXML", msgMalformedXML)
+			writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "MalformedXML", msgMalformedXML))
 			return driver.RestoreRequest{}, false
 		}
 	}
@@ -93,13 +94,13 @@ func parseRestoreRequest(w http.ResponseWriter, r *http.Request) (driver.Restore
 	// S3 Select restores and restores to an output location are closed to new
 	// customers and not modeled.
 	if strings.EqualFold(doc.Type, "SELECT") || doc.OutputBucket != "" || doc.OutputPrefix != "" {
-		writeError(w, http.StatusNotImplemented, "NotImplemented", "SELECT restore requests are not supported")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "SELECT restore requests are not supported"))
 		return driver.RestoreRequest{}, false
 	}
 
 	tier, ok := restoreTier(&doc)
 	if !ok {
-		writeError(w, http.StatusBadRequest, "MalformedXML", msgMalformedXML)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "MalformedXML", msgMalformedXML))
 		return driver.RestoreRequest{}, false
 	}
 
@@ -107,7 +108,7 @@ func parseRestoreRequest(w http.ResponseWriter, r *http.Request) (driver.Restore
 	if doc.Days != nil {
 		req.Days = *doc.Days
 		if req.Days <= 0 {
-			writeError(w, http.StatusBadRequest, "InvalidArgument", "Days must be a positive integer")
+			writeErr(w, cerrors.New(cerrors.InvalidArgument, "Days must be a positive integer"))
 			return driver.RestoreRequest{}, false
 		}
 	}
@@ -136,11 +137,12 @@ func writeRestoreErr(w http.ResponseWriter, err error, versionID string) {
 	switch {
 	case writeDeleteMarker(w, err, versionID):
 	case errors.Is(err, driver.ErrRestoreAlreadyInProgress):
-		writeError(w, http.StatusConflict, "RestoreAlreadyInProgress", "Object restore is already in progress")
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "RestoreAlreadyInProgress", "Object restore is already in progress"))
 	case errors.Is(err, driver.ErrObjectAlreadyInActiveTier):
-		writeError(w, http.StatusForbidden, "ObjectAlreadyInActiveTierError", "This action is not allowed against this storage tier.")
+		writeErr(w, cerrors.NewReason(cerrors.PermissionDenied, "ObjectAlreadyInActiveTierError",
+			"This action is not allowed against this storage tier."))
 	case errors.Is(err, driver.ErrRestoreDaysRequired):
-		writeError(w, http.StatusBadRequest, "MalformedXML", msgMalformedXML)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "MalformedXML", msgMalformedXML))
 	default:
 		writeErr(w, err)
 	}
@@ -154,14 +156,15 @@ func writeInvalidObjectState(w http.ResponseWriter, err error) bool {
 		return false
 	}
 
-	doc := invalidObjectStateXML{Code: "InvalidObjectState", Message: driver.ErrInvalidObjectState.Message}
+	doc := invalidObjectStateXML{Code: codeInvalidObjectState, Message: driver.ErrInvalidObjectState.Message}
 
 	var se *driver.InvalidObjectStateError
 	if errors.As(err, &se) {
 		doc.StorageClass = se.StorageClass
 	}
 
-	awsrestxml.WriteErrorBody(w, http.StatusForbidden, doc.Code, doc.Message, doc)
+	denied := errorTable().Resolve(cerrors.NewReason(cerrors.PermissionDenied, doc.Code, doc.Message))
+	awsrestxml.WriteErrorBody(w, denied, doc.Message, doc)
 
 	return true
 }
