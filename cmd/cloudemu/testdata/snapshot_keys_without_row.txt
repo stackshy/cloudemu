@@ -136,7 +136,6 @@ gcp/gkebackup T1
 gcp/gkehub T1
 gcp/iam T1
 gcp/kms T1
-gcp/lb T1
 gcp/managedkafka T1
 gcp/memorystore T1
 gcp/metastore T1
