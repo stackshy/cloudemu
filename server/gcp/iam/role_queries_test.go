@@ -147,3 +147,44 @@ func TestPageTokenIsBoundToItsRequest(t *testing.T) {
 		t.Errorf("queryGrantableRoles with another view's token = HTTP %d %v", code, got)
 	}
 }
+
+// TestMalformedFullResourceNameIsRejected pins GCP-080.
+func TestMalformedFullResourceNameIsRejected(t *testing.T) {
+	svc := newSDKService(t)
+
+	for _, path := range []string{"/v1/roles:queryGrantableRoles", "/v1/permissions:queryTestablePermissions"} {
+		call := func(name string) (int, map[string]any) {
+			return iamCall(t, svc, http.MethodPost, path, `{"fullResourceName":"`+name+`","pageSize":1}`, "")
+		}
+
+		for _, name := range []string{
+			"not-a-resource",
+			"projects/" + testProject,
+			"cloudresourcemanager.googleapis.com/projects/" + testProject,
+			"https://cloudresourcemanager.googleapis.com/projects/" + testProject,
+			"//projects/" + testProject,
+			"//cloudresourcemanager.googleapis.com",
+			"//cloudresourcemanager.googleapis.com/",
+			"//cloudresourcemanager.googleapis.com/projects",
+			"//cloudresourcemanager.googleapis.com/projects/",
+			"//compute.googleapis.com/projects//zones/z/instances/i",
+			"///projects/" + testProject,
+		} {
+			code, out := call(name)
+			requireErrorBody(t, code, out, `Invalid value for full_resource_name: "`+name+`". It must be a full resource name, `+
+				"for example //cloudresourcemanager.googleapis.com/projects/my-project.")
+		}
+
+		for _, name := range []string{
+			"//cloudresourcemanager.googleapis.com/projects/example.com:my-project",
+			"//cloudresourcemanager.googleapis.com/organizations/123",
+			"//cloudbilling.googleapis.com/billingAccounts/012345-567890-ABCDEF",
+			"//storage.googleapis.com/projects/_/buckets/media/objects/a//b.txt",
+			"//iap.googleapis.com/projects/123/iap_web/compute/services/web",
+		} {
+			if code, out := call(name); code != http.StatusOK {
+				t.Errorf("%s %s = HTTP %d %v", path, name, code, out)
+			}
+		}
+	}
+}

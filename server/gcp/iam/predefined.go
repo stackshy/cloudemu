@@ -142,8 +142,8 @@ func (h *Handler) queryGrantableRoles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if in.FullResourceName == "" {
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Invalid argument: "+fullResourceNameField+" is required.")
+	resource, ok := requireResourceName(w, in.FullResourceName)
+	if !ok {
 		return
 	}
 
@@ -166,7 +166,7 @@ func (h *Handler) queryGrantableRoles(w http.ResponseWriter, r *http.Request) {
 		items = append(items, predefinedRoleJSON(&all[i], full))
 	}
 
-	if scope := scopeOfResourceName(in.FullResourceName); scope != "" {
+	if scope := resource.customRoleScope(); scope != "" {
 		items = append(items, h.customRolesOf(r, scope, full)...)
 	}
 
@@ -174,31 +174,6 @@ func (h *Handler) queryGrantableRoles(w http.ResponseWriter, r *http.Request) {
 
 	page, next := paginate(items, window)
 	writeJSON(w, listRolesResponse{Roles: page, NextPageToken: next})
-}
-
-// scopeOfResourceName maps a full resource name such as
-// //cloudresourcemanager.googleapis.com/projects/p to the role scope that
-// holds its custom roles, or "" when the resource is neither a project nor an
-// organization (or lives below one, which inherits the same roles).
-func scopeOfResourceName(full string) string {
-	path := strings.TrimPrefix(full, "//")
-	if _, rest, ok := strings.Cut(path, "/"); ok {
-		path = rest
-	}
-
-	parts := strings.Split(path, "/")
-	if len(parts) < 2 || parts[1] == "" {
-		return ""
-	}
-
-	switch parts[0] {
-	case "projects":
-		return parts[1]
-	case "organizations":
-		return orgScope(parts[1])
-	}
-
-	return ""
 }
 
 type permission struct {
@@ -232,8 +207,7 @@ func (*Handler) queryTestablePermissions(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	if in.FullResourceName == "" {
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Invalid argument: "+fullResourceNameField+" is required.")
+	if _, ok := requireResourceName(w, in.FullResourceName); !ok {
 		return
 	}
 
