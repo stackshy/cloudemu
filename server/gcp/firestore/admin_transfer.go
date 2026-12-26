@@ -7,10 +7,10 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
 
 const (
@@ -21,9 +21,6 @@ const (
 	exportMetadataSuffix = ".overall_export_metadata"
 	exportOutputObject   = "/all_namespaces/all_kinds/output-0"
 	exportTimeLayout     = "2006-01-02T15:04:05_00000"
-
-	adminTypePrefix = "type.googleapis.com/google.firestore.admin.v1."
-	stateSuccessful = "SUCCESSFUL"
 )
 
 // parseTransferPath recognizes projects/{p}/databases/{db}:exportDocuments and
@@ -65,7 +62,7 @@ func (h *AdminHandler) serveTransfer(w http.ResponseWriter, r *http.Request, p *
 		return
 	}
 
-	if !h.databaseExists(p.project, p.database) {
+	if !h.data.databaseExists(p.project, p.database) {
 		gcprest.WriteCErr(w, cerrors.Newf(cerrors.NotFound, "database %q not found", p.database))
 		return
 	}
@@ -80,13 +77,22 @@ func (h *AdminHandler) serveTransfer(w http.ResponseWriter, r *http.Request, p *
 		run = h.importDocuments
 	}
 
-	response, metadata, err := run(r.Context(), p, &req)
+	uri, err := run(r.Context(), p, &req)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	h.writeDoneOperationMeta(w, p.project, p.database, response, metadata)
+	t := dbdriver.FirestoreTransfer{
+		Project: p.project, Database: p.database, Import: verb == verbImport, URI: uri, CollectionIDs: req.CollectionIDs,
+	}
+	if err := h.admin().FinishFirestoreTransfer(r.Context(), t); err != nil {
+		gcprest.WriteCErr(w, err)
+		return
+	}
+
+	response, typeURL := transferResponse(&t)
+	writeOperation(w, r, response, typeURL)
 }
 
 // splitGCSPrefix splits gs://bucket/path into its bucket and object prefix.
@@ -101,27 +107,27 @@ func splitGCSPrefix(uri, field string) (bucket, prefix string, err error) {
 	return bucket, strings.TrimSuffix(prefix, "/"), nil
 }
 
+// exportDocuments writes the documents to Cloud Storage and returns where.
 func (h *AdminHandler) exportDocuments(
 	ctx context.Context, p *adminPath, req *transferRequest,
-) (response, metadata map[string]any, err error) {
-	bucket, prefix, err := splitGCSPrefix(req.OutputURIPrefix, "outputUriPrefix")
+) (string, error) {
+	bucket, prefix, err := splitGCSPrefix(req.OutputURIPrefix, keyOutputURI)
 	if err != nil {
-		return nil, nil, err
+		return "", err
 	}
 
-	start := h.data.clock.Now().UTC()
 	if prefix == "" {
-		prefix = start.Format(exportTimeLayout)
+		prefix = h.data.clock.Now().UTC().Format(exportTimeLayout)
 	}
 
 	docs, err := h.data.exportedDocuments(ctx, p, req.CollectionIDs)
 	if err != nil {
-		return nil, nil, err
+		return "", err
 	}
 
 	payload, err := json.Marshal(docs)
 	if err != nil {
-		return nil, nil, err
+		return "", err
 	}
 
 	name := prefix[strings.LastIndex(prefix, "/")+1:]
@@ -132,58 +138,37 @@ func (h *AdminHandler) exportDocuments(
 
 	for key, data := range objects {
 		if err := h.objects.PutObject(ctx, bucket, key, data, contentTypeJSON, nil); err != nil {
-			return nil, nil, err
+			return "", err
 		}
 	}
 
-	uri := gcsScheme + bucket + "/" + prefix
-	response = map[string]any{keyType: adminTypePrefix + "ExportDocumentsResponse", "outputUriPrefix": uri}
-	metadata = transferMetadata("ExportDocumentsMetadata", "outputUriPrefix", uri, req.CollectionIDs, start)
-
-	return response, metadata, nil
+	return gcsScheme + bucket + "/" + prefix, nil
 }
 
+// importDocuments reads an export back and returns where it was.
 func (h *AdminHandler) importDocuments(
 	ctx context.Context, p *adminPath, req *transferRequest,
-) (response, metadata map[string]any, err error) {
+) (string, error) {
 	bucket, prefix, err := splitGCSPrefix(req.InputURIPrefix, "inputUriPrefix")
 	if err != nil {
-		return nil, nil, err
+		return "", err
 	}
-
-	start := h.data.clock.Now().UTC()
 
 	obj, err := h.objects.GetObject(ctx, bucket, prefix+exportOutputObject)
 	if err != nil {
-		return nil, nil, cerrors.Newf(cerrors.NotFound, "no export found at %s", req.InputURIPrefix)
+		return "", cerrors.Newf(cerrors.NotFound, "no export found at %s", req.InputURIPrefix)
 	}
 
 	var docs []exportedDocument
 	if err := json.Unmarshal(obj.Data, &docs); err != nil {
-		return nil, nil, cerrors.Newf(cerrors.InvalidArgument, "%s is not a readable export", req.InputURIPrefix)
+		return "", cerrors.Newf(cerrors.InvalidArgument, "%s is not a readable export", req.InputURIPrefix)
 	}
 
 	if err := h.data.importDocuments(ctx, p, docs, req.CollectionIDs); err != nil {
-		return nil, nil, err
+		return "", err
 	}
 
-	response = map[string]any{keyType: "type.googleapis.com/google.protobuf.Empty"}
-	metadata = transferMetadata("ImportDocumentsMetadata", "inputUriPrefix", req.InputURIPrefix, req.CollectionIDs, start)
-
-	return response, metadata, nil
-}
-
-func transferMetadata(kind, uriField, uri string, collections []string, start time.Time) map[string]any {
-	stamp := start.Format(time.RFC3339Nano)
-
-	return map[string]any{
-		keyType:          adminTypePrefix + kind,
-		uriField:         uri,
-		"collectionIds":  collections,
-		"operationState": stateSuccessful,
-		"startTime":      stamp,
-		"endTime":        stamp,
-	}
+	return req.InputURIPrefix, nil
 }
 
 func wantCollection(ids []string, collection string) bool {

@@ -119,7 +119,6 @@ server/gcp/eventarc/transport.go:import providers/gcp/eventarc	debt	H1	WS4-02c
 server/gcp/eventarc/validate.go:import providers/gcp/eventarc	debt	H1	WS4-02c
 server/gcp/filestore/handler.go:import providers/gcp/filestore	debt	H1	WS2-24
 server/gcp/filestore/operations.go:import providers/gcp/filestore	debt	H1	WS2-24
-server/gcp/firestore/admin_state.go:import providers/gcp/firestore	debt	H1	WS4-02c
 server/gcp/gcp.go:import providers/gcp/filestore	debt	H1	WS2-24
 server/gcp/gcp.go:import providers/gcp/monitoring	debt	H1	WS4-02c
 server/gcp/gcp.go:import providers/kubernetes	debt	H1	WS4-02c
