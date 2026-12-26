@@ -1,6 +1,7 @@
 package iam
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -590,8 +591,21 @@ func (h *Handler) loadRoleProps(w http.ResponseWriter, r *http.Request, roleID s
 }
 
 // staleRoleEtag reports whether a request etag is set and no longer matches.
+// Etags are proto bytes fields, so standard and URL-safe base64 encodings with
+// or without padding are compared by their decoded bytes.
 func staleRoleEtag(etag, project, roleID string, props *roleProps) bool {
-	return etag != "" && etag != roleEtag(project, roleID, props)
+	if etag == "" {
+		return false
+	}
+
+	got, err := decodeProtoBytes(etag)
+	if err != nil {
+		return true
+	}
+
+	want, _ := base64.StdEncoding.DecodeString(roleEtag(project, roleID, props))
+
+	return !bytes.Equal(got, want)
 }
 
 // roleTombstoned reports whether the custom role is soft-deleted.

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -437,6 +438,73 @@ func TestDeleteRejectsNonEmptyBody(t *testing.T) {
 		if delCode, delOut := call(h, http.MethodDelete, path, ""); delCode != http.StatusOK {
 			t.Errorf("DELETE %s with empty body = %d %s, want 200", path, delCode, delOut)
 		}
+	}
+}
+
+// TestRoleEtagAcceptsEquivalentBase64 pins GCP-061: role etags are proto bytes
+// fields, so equivalent standard and URL-safe base64 encodings match on delete,
+// undelete and patch while differing bytes or invalid base64 are rejected.
+func TestRoleEtagAcceptsEquivalentBase64(t *testing.T) {
+	h := iam.New(cloudemu.NewGCP().IAM)
+
+	var roleID, tag, safe string
+	for i := range 100 {
+		id := fmt.Sprintf("EtagProbe_%d", i)
+		code, out := call(h, http.MethodPost, "/v1/projects/demo/roles",
+			`{"roleId":"`+id+`","role":{"title":"Reader","includedPermissions":["storage.objects.get"]}}`)
+		if code != http.StatusOK {
+			t.Fatalf("create %s = %d %s", id, code, out)
+		}
+
+		var r struct {
+			Etag string `json:"etag"`
+		}
+		if err := json.Unmarshal([]byte(out), &r); err != nil {
+			t.Fatal(err)
+		}
+
+		s := strings.NewReplacer("+", "-", "/", "_").Replace(r.Etag)
+		if s != r.Etag {
+			roleID, tag, safe = id, r.Etag, s
+			break
+		}
+	}
+
+	if roleID == "" {
+		t.Fatal("could not find a role etag containing + or /")
+	}
+
+	rolePath := "/v1/projects/demo/roles/" + roleID
+
+	if code, out := call(h, http.MethodDelete, rolePath+"?etag=not-valid!!!", ""); code != http.StatusConflict {
+		t.Errorf("DELETE invalid base64 etag = %d %s, want 409", code, out)
+	}
+
+	if code, out := call(h, http.MethodDelete, rolePath+"?etag=c3RhbGU=", ""); code != http.StatusConflict {
+		t.Errorf("DELETE stale etag = %d %s, want 409", code, out)
+	}
+
+	if code, out := call(h, http.MethodDelete, rolePath+"?etag="+url.QueryEscape(safe), ""); code != http.StatusOK {
+		t.Fatalf("DELETE with URL-safe etag %q (std %q) = %d %s, want 200", safe, tag, code, out)
+	}
+
+	if code, out := call(h, http.MethodPost, rolePath+":undelete", `{"etag":"`+safe+`"}`); code != http.StatusOK {
+		t.Fatalf("undelete with URL-safe etag %q = %d %s, want 200", safe, code, out)
+	}
+
+	if code, out := call(h, http.MethodPatch, rolePath+"?updateMask=title", `{"title":"Updated","etag":"`+safe+`"}`); code != http.StatusOK {
+		t.Fatalf("patch with URL-safe etag %q = %d %s, want 200", safe, code, out)
+	}
+
+	var updated struct {
+		Etag string `json:"etag"`
+	}
+	if code, out := call(h, http.MethodGet, rolePath, ""); code != http.StatusOK || json.Unmarshal([]byte(out), &updated) != nil {
+		t.Fatalf("get updated role = %d %s", code, out)
+	}
+
+	if code, out := call(h, http.MethodDelete, rolePath+"?etag="+url.QueryEscape(updated.Etag), ""); code != http.StatusOK {
+		t.Fatalf("DELETE with percent-encoded standard etag %q = %d %s, want 200", updated.Etag, code, out)
 	}
 }
 
