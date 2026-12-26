@@ -1941,6 +1941,11 @@ func (h *Handler) downloadObject(w http.ResponseWriter, r *http.Request, bucket,
 		return
 	}
 
+	// Decompression comes first: GCS ignores a Range header when it transcodes.
+	if servesDecompressed(r, &obj.Info) && writeDecompressed(w, obj) {
+		return
+	}
+
 	if rangeHeader := r.Header.Get("Range"); rangeHeader != "" {
 		h.writeRangedObject(w, obj, rangeHeader)
 		return
@@ -1949,14 +1954,14 @@ func (h *Handler) downloadObject(w http.ResponseWriter, r *http.Request, bucket,
 	w.Header().Set("Content-Type", obj.Info.ContentType)
 	w.Header().Set("Content-Length", strconv.FormatInt(int64(len(obj.Data)), 10))
 	setObjectHeaders(w, &obj.Info)
-	w.Header().Set("Accept-Ranges", "bytes")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(obj.Data) //nolint:gosec // raw object bytes
 }
 
-// setObjectHeaders writes the object identity headers real GCS sends on a
-// download: etag, the x-goog-hash digests, generation, metageneration and the
-// stored (pre-decompression) length and content encoding.
+// setObjectHeaders writes the object headers real GCS sends on a download or
+// HEAD: etag, the x-goog-hash digests, generation, metageneration, the stored
+// (pre-decompression) length and content encoding, the last modification and
+// the system properties the object was stored with.
 func setObjectHeaders(w http.ResponseWriter, info *storagedriver.ObjectInfo) {
 	h := w.Header()
 	h.Set("ETag", info.ETag)
@@ -1984,6 +1989,22 @@ func setObjectHeaders(w http.ResponseWriter, info *storagedriver.ObjectInfo) {
 	}
 
 	h.Set("X-Goog-Stored-Content-Encoding", encoding)
+	h.Set("Accept-Ranges", "bytes")
+
+	if modified, err := time.Parse(time.RFC3339, info.LastModified); err == nil {
+		h.Set("Last-Modified", modified.UTC().Format(http.TimeFormat))
+	}
+
+	for name, value := range map[string]string{
+		"Cache-Control":       info.CacheControl,
+		"Content-Disposition": info.ContentDisposition,
+		"Content-Encoding":    info.ContentEncoding,
+		"Content-Language":    info.ContentLanguage,
+	} {
+		if value != "" {
+			h.Set(name, value)
+		}
+	}
 }
 
 // writeRangedObject serves an alt=media download carrying a Range header: 206
@@ -2004,14 +2025,12 @@ func (*Handler) writeRangedObject(w http.ResponseWriter, obj *storagedriver.Obje
 		setObjectHeaders(w, &obj.Info)
 		w.Header().Set("Content-Range", "bytes "+strconv.FormatInt(start, 10)+"-"+
 			strconv.FormatInt(end, 10)+"/"+strconv.FormatInt(total, 10))
-		w.Header().Set("Accept-Ranges", "bytes")
 		w.WriteHeader(http.StatusPartialContent)
 		_, _ = w.Write(obj.Data[start : end+1]) //nolint:gosec // bounded slice of object bytes
 	case rangeIgnore:
 		w.Header().Set("Content-Type", obj.Info.ContentType)
 		w.Header().Set("Content-Length", strconv.FormatInt(total, 10))
 		setObjectHeaders(w, &obj.Info)
-		w.Header().Set("Accept-Ranges", "bytes")
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write(obj.Data) //nolint:gosec // raw object bytes
 	}
@@ -2205,6 +2224,13 @@ func (h *Handler) headMedia(w http.ResponseWriter, r *http.Request, bucket, key 
 
 	if err := h.hideHashesWithoutKey(r, info); err != nil {
 		writeErr(w, err)
+		return
+	}
+
+	if servesDecompressed(r, info) {
+		setDecompressedHeaders(w, info)
+		w.WriteHeader(http.StatusOK)
+
 		return
 	}
 
