@@ -91,6 +91,16 @@ func TestCLIRestart(t *testing.T) {
 			want:  `(?m)^Compute\s+active\s+1\.25$`,
 		},
 		{
+			name: "aws-quota-request", leg: servetest.LegAWS, tools: []string{"aws"},
+			before: [][]string{{
+				"aws", "service-quotas", "request-service-quota-increase",
+				"--service-code", "lambda", "--quota-code", "L-B99A9384", "--desired-value", "2500",
+			}},
+			after: [][]string{{"aws", "service-quotas", "list-requested-service-quota-change-history", "--service-code", "lambda"}},
+			want:  `"DesiredValue": 2500\b`,
+			gap:   &servetest.Gap{Issues: []string{"A2"}, Symptom: `RequestedQuotas\\*": \[\]`},
+		},
+		{
 			name: "az-activity-log", leg: servetest.LegAzure, tools: []string{"az"},
 			before: [][]string{
 				{"az", "group", "create", "-n", "cli-activity-rg", "-l", "eastus"},
