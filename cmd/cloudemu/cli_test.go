@@ -44,6 +44,7 @@ func TestCLI(t *testing.T) {
 		{Name: "CL4/keyvault-secret-missing", Leg: servetest.LegAzure, Run: cliAzKeyVaultSecretMissing},
 		{Name: "CL5", Leg: servetest.LegGCP, Run: cliGcloud},
 		{Name: "CL5/storage-ls-missing", Leg: servetest.LegGCP, Run: cliGcloudMissingBucket},
+		{Name: "CL5/disk-delete-attached", Leg: servetest.LegGCP, Run: cliGcloudDeleteAttachedDisk},
 	})
 }
 
@@ -920,6 +921,7 @@ func gcloudCLI(t *testing.T, inst *servetest.Instance) cli {
 		"CLOUDSDK_API_ENDPOINT_OVERRIDES_PUBSUB="+gcp+"/",
 		"CLOUDSDK_API_ENDPOINT_OVERRIDES_STORAGE="+gcp+"/storage/v1/",
 		"CLOUDSDK_API_ENDPOINT_OVERRIDES_IAM="+gcp+"/",
+		"CLOUDSDK_API_ENDPOINT_OVERRIDES_COMPUTE="+gcp+"/compute/v1/",
 		"CLOUDSDK_CORE_DISABLE_USAGE_REPORTING=true",
 		"CLOUDSDK_COMPONENT_MANAGER_DISABLE_UPDATE_CHECK=true")}
 }
@@ -934,6 +936,28 @@ func cliGcloudMissingBucket(t *testing.T, inst *servetest.Instance) error {
 
 	if !strings.Contains(r.errOut, "gs://nope not found: 404") {
 		return fmt.Errorf("%w: gcloud storage ls exited %d: %s", errUnexpected, r.code, r.errOut)
+	}
+
+	return nil
+}
+
+// cliGcloudDeleteAttachedDisk deletes a disk an instance still uses: gcloud
+// names the reason Compute documents for it.
+func cliGcloudDeleteAttachedDisk(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+
+	if err := attachDisk(ctx, inst, nil); err != nil {
+		return err
+	}
+
+	r, err := gcloudCLI(t, inst).fails(ctx, "compute", "disks", "delete", conflictDisk, "--zone="+conflictZone, "--quiet",
+		"--log-http", "--project="+defaultProject)
+	if err != nil {
+		return err
+	}
+
+	if out := r.out + r.errOut; !strings.Contains(out, "resourceInUseByAnotherResource") {
+		return fmt.Errorf("%w: gcloud compute disks delete exited %d: %s", errUnexpected, r.code, out)
 	}
 
 	return nil
