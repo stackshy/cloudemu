@@ -195,3 +195,46 @@ func TestUniqueWriterIdentityUsesProjectNumber(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "serviceAccount:service-4242@gcp-sa-logging.iam.gserviceaccount.com", s.WriterIdentity)
 }
+
+func TestBucketIndexConfigValidation(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+	valid := []driver.LogIndexConfig{
+		{FieldPath: "jsonPayload.status", Type: "INDEX_TYPE_INTEGER"},
+		{FieldPath: "jsonPayload.user", Type: "INDEX_TYPE_STRING"},
+	}
+
+	b, err := m.CreateBucket(ctx, testProject, "global", &driver.LogBucket{Name: "ok", IndexConfigs: valid})
+	require.NoError(t, err)
+	assert.Equal(t, valid, b.IndexConfigs)
+
+	for name, tc := range map[string]struct {
+		index driver.LogIndexConfig
+		want  string
+	}{
+		"empty path":       {driver.LogIndexConfig{Type: "INDEX_TYPE_STRING"}, "index_configs[1].field_path"},
+		"no type":          {driver.LogIndexConfig{FieldPath: "jsonPayload.a"}, "index_configs[1].type"},
+		"unspecified type": {driver.LogIndexConfig{FieldPath: "jsonPayload.a", Type: "INDEX_TYPE_UNSPECIFIED"}, "index_configs[1].type"},
+		"unknown type":     {driver.LogIndexConfig{FieldPath: "jsonPayload.a", Type: "BOGUS_INDEX_TYPE"}, "BOGUS_INDEX_TYPE"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			bad := []driver.LogIndexConfig{valid[0], tc.index}
+
+			_, err := m.CreateBucket(ctx, testProject, "global", &driver.LogBucket{Name: "bad", IndexConfigs: bad})
+			assert.True(t, errors.IsInvalidArgument(err), "create: %v", err)
+			assert.ErrorContains(t, err, tc.want)
+
+			_, err = m.UpdateBucket(ctx, testProject, "global", "ok", &driver.BucketUpdate{IndexConfigs: bad, SetIndexConfigs: true})
+			assert.True(t, errors.IsInvalidArgument(err), "update: %v", err)
+			assert.ErrorContains(t, err, tc.want)
+		})
+	}
+
+	b, err = m.GetBucket(ctx, testProject, "global", "ok")
+	require.NoError(t, err)
+	assert.Equal(t, valid, b.IndexConfigs, "a rejected update must not change the bucket")
+
+	b, err = m.UpdateBucket(ctx, testProject, "global", "ok", &driver.BucketUpdate{SetIndexConfigs: true})
+	require.NoError(t, err)
+	assert.Empty(t, b.IndexConfigs)
+}

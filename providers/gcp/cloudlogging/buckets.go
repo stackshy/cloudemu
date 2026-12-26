@@ -29,6 +29,10 @@ const (
 
 	minRetentionDays = 1
 	maxRetentionDays = 3650
+
+	indexTypeUnspecified = "INDEX_TYPE_UNSPECIFIED"
+	indexTypeString      = "INDEX_TYPE_STRING"
+	indexTypeInteger     = "INDEX_TYPE_INTEGER"
 )
 
 var bucketNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_\-.]{0,99}$`)
@@ -100,6 +104,10 @@ func (m *Mock) CreateBucket(_ context.Context, project, location string, bucket 
 		return nil, err
 	}
 
+	if err := checkIndexConfigs(bucket.IndexConfigs); err != nil {
+		return nil, err
+	}
+
 	m.ensureDefaultBuckets(project, location)
 
 	now := m.opts.Clock.Now().UTC()
@@ -124,6 +132,27 @@ func checkRetention(days int32) error {
 	if days < minRetentionDays || days > maxRetentionDays {
 		return errors.Newf(errors.InvalidArgument,
 			"retention_days must be between %d and %d, got %d", minRetentionDays, maxRetentionDays, days)
+	}
+
+	return nil
+}
+
+// checkIndexConfigs requires a field path and an index type on every index.
+func checkIndexConfigs(configs []driver.LogIndexConfig) error {
+	for i, c := range configs {
+		if c.FieldPath == "" {
+			return errors.Newf(errors.InvalidArgument, "index_configs[%d].field_path is required", i)
+		}
+
+		switch c.Type {
+		case indexTypeString, indexTypeInteger:
+		case "", indexTypeUnspecified:
+			return errors.Newf(errors.InvalidArgument,
+				"index_configs[%d].type is required; use %s or %s", i, indexTypeString, indexTypeInteger)
+		default:
+			return errors.Newf(errors.InvalidArgument,
+				"Invalid value at 'bucket.index_configs[%d].type' (type.googleapis.com/google.logging.v2.IndexType), %q", i, c.Type)
+		}
 	}
 
 	return nil
@@ -230,8 +259,8 @@ func applyBucketUpdate(existing *driver.LogBucket, update *driver.BucketUpdate, 
 	return &updated, nil
 }
 
-// checkBucketUpdate enforces that _Required is immutable and that a lock and
-// log analytics are one way.
+// checkBucketUpdate enforces that _Required is immutable, that a lock and log
+// analytics are one way, and that the new field values are valid.
 func checkBucketUpdate(existing *driver.LogBucket, update *driver.BucketUpdate, name string) error {
 	if existing.Name == requiredBucketID {
 		return errors.Newf(errors.FailedPrecondition, "bucket %q cannot be modified", name)
@@ -239,6 +268,12 @@ func checkBucketUpdate(existing *driver.LogBucket, update *driver.BucketUpdate, 
 
 	if update.SetAnalytics && existing.AnalyticsEnabled && !update.AnalyticsEnabled {
 		return errors.Newf(errors.FailedPrecondition, "log analytics of bucket %q cannot be disabled", name)
+	}
+
+	if update.SetIndexConfigs {
+		if err := checkIndexConfigs(update.IndexConfigs); err != nil {
+			return err
+		}
 	}
 
 	if existing.Locked {
