@@ -115,6 +115,10 @@ func gcpRows() []servetest.Case {
 			Want: uploadURLWant(),
 		},
 		{
+			Name: "gcp/cloudfunctions/gen2-function", Create: gen2Create, Read: gen2Read, Check: gen2Check,
+			Want: gen2Want(),
+		},
+		{
 			Name: "gcp/gcs/resumable-session", Create: resumableCreate, Read: resumableRead, Check: resumableCheck,
 			Want: resumableWant(),
 		},
@@ -1850,6 +1854,102 @@ const (
 	s70Uploaded = s70Parent + "/functions/rt-upload-before"
 	s70Zip      = "source zip kept across the round trip"
 )
+
+const gen2Name = s70Parent + "/functions/rt-gen2"
+
+func gen2Client(ctx context.Context, e *servetest.Env) (*functionsv2.ProjectsLocationsFunctionsService, error) {
+	svc, err := functionsv2.NewService(ctx, gcpOpts(e.Inst, "/")...)
+	if err != nil {
+		return nil, err
+	}
+
+	return svc.Projects.Locations.Functions, nil
+}
+
+func gen2Create(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	if err := gcpEnsureProject(ctx, e.Inst, gcpProject); err != nil {
+		return nil, err
+	}
+
+	fns, err := gen2Client(ctx, e)
+	if err != nil {
+		return nil, err
+	}
+
+	op, err := fns.Create(s70Parent, &functionsv2.Function{
+		Labels:        map[string]string{"env": "prod"},
+		BuildConfig:   &functionsv2.BuildConfig{Runtime: "python312", EntryPoint: "hello"},
+		ServiceConfig: &functionsv2.ServiceConfig{EnvironmentVariables: map[string]string{"MODE": "live"}},
+	}).FunctionId(path.Base(gen2Name)).Context(ctx).Do()
+	if err != nil {
+		return nil, err
+	}
+
+	if !op.Done || op.Error != nil {
+		return nil, fmt.Errorf("%w: create %s: done %v, error %+v", errStatus, gen2Name, op.Done, op.Error)
+	}
+
+	fn, err := fns.Get(gen2Name).Context(ctx).Do()
+	if err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"revision": fn.ServiceConfig.Revision, "uri": fn.ServiceConfig.Uri}, nil
+}
+
+// gen2Want is what gen2Create set. The round trip also compares the generated
+// fields gen2Read reports: the uri, the revision, the build and the times.
+func gen2Want() servetest.Observed {
+	return servetest.Observed{
+		"function.buildConfig.entryPoint":                  `"hello"`,
+		"function.buildConfig.runtime":                     `"python312"`,
+		"function.labels.env":                              `"prod"`,
+		"function.name":                                    `"` + gen2Name + `"`,
+		"function.serviceConfig.environmentVariables.MODE": `"live"`,
+		"function.state":                                   `"ACTIVE"`,
+	}
+}
+
+func gen2Read(ctx context.Context, e *servetest.Env, _ servetest.Ref) (servetest.Observed, error) {
+	fns, err := gen2Client(ctx, e)
+	if err != nil {
+		return nil, err
+	}
+
+	fn, err := fns.Get(gen2Name).Context(ctx).Do()
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	obs := servetest.Observed{}
+
+	return obs, observe(obs, "function", fn)
+}
+
+// gen2Check patches the function after the round trip: that deploys a new
+// revision of the same service.
+func gen2Check(ctx context.Context, e *servetest.Env, r servetest.Ref) error {
+	fns, err := gen2Client(ctx, e)
+	if err != nil {
+		return err
+	}
+
+	if _, err := fns.Patch(gen2Name, &functionsv2.Function{Description: "patched"}).UpdateMask("description").Context(ctx).Do(); err != nil {
+		return fmt.Errorf("patch after the round trip: %w", err)
+	}
+
+	fn, err := fns.Get(gen2Name).Context(ctx).Do()
+	if err != nil {
+		return err
+	}
+
+	if sc := fn.ServiceConfig; fn.Description != "patched" || sc.Revision == r["revision"] || sc.Uri != r["uri"] {
+		return fmt.Errorf("%w: patched function %q has revision %s at %s, want another one than %s at %s",
+			errMismatch, fn.Description, sc.Revision, sc.Uri, r["revision"], r["uri"])
+	}
+
+	return nil
+}
 
 func functionsClient(ctx context.Context, e *servetest.Env) (*cloudfunctions.ProjectsLocationsFunctionsService, error) {
 	svc, err := cloudfunctions.NewService(ctx, gcpOpts(e.Inst, "/")...)
