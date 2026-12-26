@@ -241,6 +241,29 @@ func (h *Handler) validateTransforms(transforms []fieldTransform) *apiError {
 	return nil
 }
 
+// validateAggregations asks the backing store whether it accepts the
+// aggregations of a query, named by aliases.
+func (h *Handler) validateAggregations(aggs []aggregation, aliases []string) *apiError {
+	v, ok := h.db.(dbdriver.DocumentValidator)
+	if !ok {
+		return nil
+	}
+
+	native := make([]dbdriver.Aggregation, len(aggs))
+	for i := range aggs {
+		native[i].Alias = aliases[i]
+		if c := aggs[i].Count; c != nil {
+			native[i].CountUpTo = (*int64)(c.UpTo)
+		}
+	}
+
+	if err := v.ValidateAggregations(native); err != nil {
+		return errFromDriver(err)
+	}
+
+	return nil
+}
+
 // autoID returns a random 20 character document id, the form Firestore assigns.
 func autoID() string {
 	buf := make([]byte, autoIDLength)

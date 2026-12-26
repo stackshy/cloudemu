@@ -1,7 +1,6 @@
 package firestore
 
 import (
-	"fmt"
 	"math/big"
 	"net/http"
 	"strconv"
@@ -95,8 +94,8 @@ func (h *Handler) runAggregationQuery(w http.ResponseWriter, r *http.Request, ba
 		return
 	}
 
-	aliases, aerr := aggregateAliases(saq.Aggregations)
-	if aerr != nil {
+	aliases := aggregateAliases(saq.Aggregations)
+	if aerr := h.validateAggregations(saq.Aggregations, aliases); aerr != nil {
 		aerr.write(w)
 		return
 	}
@@ -194,34 +193,22 @@ func computeAggregates(aggs []aggregation, aliases []string, docs []map[string]a
 }
 
 // aggregateAliases returns the result name of every aggregation: its alias, or
-// "field_<n>" where n counts the aggregations without one. It rejects a
-// count.upTo that is not positive and a name used twice.
-func aggregateAliases(aggs []aggregation) ([]string, *apiError) {
+// "field_<n>" where n counts the aggregations without one.
+func aggregateAliases(aggs []aggregation) []string {
 	aliases := make([]string, 0, len(aggs))
-	seen := make(map[string]bool, len(aggs))
 	unnamed := 0
 
 	for i := range aggs {
-		if c := aggs[i].Count; c != nil && c.UpTo != nil && *c.UpTo <= 0 {
-			return nil, invalidArgument(fmt.Sprintf("aggregations[%d].count.upTo must be greater than zero, got %d", i, *c.UpTo))
-		}
-
 		alias := aggs[i].Alias
 		if alias == "" {
 			unnamed++
 			alias = "field_" + strconv.Itoa(unnamed)
 		}
 
-		if seen[alias] {
-			return nil, invalidArgument(fmt.Sprintf("aggregations[%d]: alias %q is not unique across all aggregation aliases", i, alias))
-		}
-
-		seen[alias] = true
-
 		aliases = append(aliases, alias)
 	}
 
-	return aliases, nil
+	return aliases
 }
 
 func computeOne(a aggregation, docs []map[string]any) (value, error) {

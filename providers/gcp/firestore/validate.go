@@ -57,6 +57,28 @@ func (*Mock) ValidateFieldTransforms(transforms []driver.FieldTransform) error {
 	return nil
 }
 
+// ValidateAggregations rejects a count bound that is not positive and an alias
+// used twice.
+func (*Mock) ValidateAggregations(aggregations []driver.Aggregation) error {
+	seen := make(map[string]bool, len(aggregations))
+
+	for i, a := range aggregations {
+		if a.CountUpTo != nil && *a.CountUpTo <= 0 {
+			return cerrors.Newf(cerrors.InvalidArgument,
+				"aggregations[%d].count.upTo must be greater than zero, got %d", i, *a.CountUpTo)
+		}
+
+		if seen[a.Alias] {
+			return cerrors.Newf(cerrors.InvalidArgument,
+				"aggregations[%d]: alias %q is not unique across all aggregation aliases", i, a.Alias)
+		}
+
+		seen[a.Alias] = true
+	}
+
+	return nil
+}
+
 func validateTransform(ft *driver.FieldTransform) error {
 	for _, name := range ft.Segments {
 		if err := validateFieldName("", name); err != nil {

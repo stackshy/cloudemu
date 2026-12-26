@@ -84,3 +84,26 @@ func TestValidateFieldTransforms(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateAggregations(t *testing.T) {
+	m := New(config.NewOptions())
+	count := func(alias string, upTo int64) driver.Aggregation {
+		return driver.Aggregation{Alias: alias, CountUpTo: &upTo}
+	}
+
+	for _, tc := range []struct {
+		aggregations []driver.Aggregation
+		want         string
+	}{
+		{[]driver.Aggregation{{Alias: "a"}, count("b", 0)}, "aggregations[1].count.upTo must be greater than zero, got 0"},
+		{[]driver.Aggregation{count("a", -3)}, "aggregations[0].count.upTo must be greater than zero, got -3"},
+		{[]driver.Aggregation{{Alias: "a"}, {Alias: "a"}}, `aggregations[1]: alias "a" is not unique across all aggregation aliases`},
+		{[]driver.Aggregation{{Alias: "a"}, count("a", 0)}, "must be greater than zero"}, // the bound is checked first
+	} {
+		assertInvalid(t, m.ValidateAggregations(tc.aggregations), tc.want)
+	}
+
+	if err := m.ValidateAggregations([]driver.Aggregation{{Alias: "a"}, count("b", 1)}); err != nil {
+		t.Errorf("valid aggregations: %v", err)
+	}
+}
