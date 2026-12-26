@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"strconv"
+	"strings"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/databricks/armdatabricks"
@@ -70,6 +71,11 @@ func databricksRows() []servetest.Case {
 			Want: dbxStorageWant(),
 		},
 		{Name: "azure/databricks/scim/user+group+service-principal", Create: dbxSCIMCreate, Read: dbxSCIMRead, Want: dbxSCIMWant()},
+		{
+			Name: "azure/databricks/current-user", Create: dbxCurrentUserCreate, Read: dbxCurrentUserRead,
+			Want: dbxCurrentUserWant(),
+			Gap:  &servetest.Gap{Issues: []string{"def-databricks-scim-me"}, Symptom: `unknown resource: Me`},
+		},
 	}
 }
 
@@ -784,4 +790,47 @@ func dbxSCIMRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servet
 			{"servicePrincipal", func() (any, error) { return w.ServicePrincipals.GetById(ctx, r["sp"]) }},
 		}
 	})
+}
+
+// dbxCurrentUserCreate makes the workspace only: the current user is the
+// caller, which nobody creates.
+func dbxCurrentUserCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	return dbxCreate(ctx, e, func(*databricks.WorkspaceClient) (servetest.Ref, error) { return servetest.Ref{}, nil })
+}
+
+// dbxCurrentUserWant is the caller of a request without a checked identity.
+func dbxCurrentUserWant() servetest.Observed {
+	return servetest.Observed{
+		"me.active":           "true",
+		"me.emails.0.value":   `"admin@example.com"`,
+		"me.groups.0.display": `"admins"`,
+		"me.userName":         `"admin@example.com"`,
+	}
+}
+
+// dbxCurrentUserRead asks who the caller is and which workspace it talks to,
+// which must be the one the workspace URL names.
+func dbxCurrentUserRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	obs, err := dbxRead(e, r, func(w *databricks.WorkspaceClient) []modelRead {
+		return []modelRead{{"me", func() (any, error) { return w.CurrentUser.Me(ctx, iam.MeRequest{}) }}}
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	w, err := databricksClient(e.Inst, r["host"])
+	if err != nil {
+		return nil, err
+	}
+
+	id, err := w.CurrentWorkspaceID(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	if want := fmt.Sprintf("adb-%d.", id); !strings.HasPrefix(r["host"], want) {
+		return nil, fmt.Errorf("%w: the workspace id is %d, the workspace URL is %s", errMismatch, id, r["host"])
+	}
+
+	return obs, nil
 }

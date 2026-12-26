@@ -13,13 +13,13 @@
 
 # Real-user (<leg>): ./cmd/cloudemu and ./internal/servetest on the binary.
 realuser-binary/aws 359
-realuser-binary/azure 294
+realuser-binary/azure 299
 realuser-binary/gcp 287
 realuser-binary/other 211
 
 # Real-user (<leg>): the same packages on the Docker image.
 realuser-image/aws 291
-realuser-image/azure 242
+realuser-image/azure 245
 realuser-image/gcp 233
 realuser-image/other 205
 
