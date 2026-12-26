@@ -25,6 +25,8 @@ type Recorder struct {
 	mu    sync.Mutex
 	calls []string
 	held  *held
+
+	failDeprovision bool
 }
 
 func (r *Recorder) record(name string) {
@@ -107,7 +109,7 @@ func (e *Database) Provision(context.Context, config.ProvisionRequest) (config.P
 func (e *Database) Deprovision(context.Context, string) error {
 	e.r.record("database.Deprovision")
 
-	return nil
+	return e.r.deprovisionErr()
 }
 
 // ResetEngine records the call.
@@ -136,7 +138,7 @@ func (e *Cache) Provision(context.Context, config.CacheProvisionRequest) (config
 func (e *Cache) Deprovision(context.Context, string) error {
 	e.r.record("cache.Deprovision")
 
-	return nil
+	return e.r.deprovisionErr()
 }
 
 // ResetEngine records the call.
