@@ -95,7 +95,7 @@ func TestServeWireErrors(t *testing.T) {
 		{Label: "x07", Name: "aws/error/lambda-not-found", Code: "ResourceNotFoundException", Status: http.StatusNotFound, Call: lambdaNotFound},
 		{Label: "x08", Name: "aws/error/lambda-conflict", Code: "ResourceConflictException", Status: http.StatusConflict, Call: lambdaConflict},
 		{Label: "injected-lambda-throttled", Name: "aws/error/lambda-throttled", Code: "TooManyRequestsException",
-			Status: http.StatusTooManyRequests, Gap: f1Gap(`"Reason": "ReservedFunctionConcurrentInvocationLimitExceeded"`), Call: lambdaInjectedThrottled},
+			Status: http.StatusTooManyRequests, Call: lambdaInjectedThrottled},
 		{Label: "ecr-manifest-unknown", Name: "aws/error/ecr-registry-manifest-unknown", Code: "MANIFEST_UNKNOWN", Status: http.StatusNotFound,
 			Call: ecrManifestUnknown},
 		{Label: "x05", Name: "aws/error/s3-nosuchkey", Code: "NoSuchKey", Status: http.StatusNotFound, Call: s3NoSuchKey},
@@ -139,11 +139,6 @@ func TestServeWireErrors(t *testing.T) {
 	}
 
 	runServeRows(t, serveRows)
-}
-
-// f1Gap marks a row whose codec does not answer as documented yet.
-func f1Gap(symptom string) *servetest.Gap {
-	return &servetest.Gap{Issues: []string{"F1"}, Symptom: symptom}
 }
 
 func (r wireErrorRow) serveRow() serveRow {
@@ -278,10 +273,7 @@ func faultCells() []faultCell {
 			wireAnswer{"AuthorizationError", http.StatusForbidden, ""},
 		},
 		"lambda-restjson": {
-			throttled: wireAnswer{
-				"TooManyRequestsException", http.StatusTooManyRequests,
-				`"Reason": "ReservedFunctionConcurrentInvocationLimitExceeded"`,
-			},
+			throttled: wireAnswer{"TooManyRequestsException", http.StatusTooManyRequests, ""},
 		},
 		"cbor": {
 			throttled: wireAnswer{"ThrottlingException", http.StatusBadRequest, `SDK code "InternalServiceError"`},

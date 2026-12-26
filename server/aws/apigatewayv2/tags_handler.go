@@ -12,7 +12,7 @@ import (
 func (h *Handler) serveTags(w http.ResponseWriter, r *http.Request) {
 	arn, err := url.PathUnescape(strings.TrimPrefix(r.URL.EscapedPath(), tagsPrefix))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "BadRequestException", "Invalid resource ARN specified")
+		writeError(w, http.StatusBadRequest, excBadRequest, "Invalid resource ARN specified")
 		return
 	}
 
