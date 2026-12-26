@@ -24,7 +24,8 @@ type SecretConfig struct {
 	Tags        map[string]string
 	// KMSKeyID is the customer KMS key (ARN, key id, or alias) the secret is
 	// encrypted with (AWS Secrets Manager). Empty means the default
-	// aws/secretsmanager key. Ignored by Azure/GCP.
+	// aws/secretsmanager key. GCP takes it as the CMEK key of a regional
+	// secret and rejects it on a global one. Ignored by Azure.
 	KMSKeyID string
 	// ClientRequestToken pins the initial version's id (AWS Secrets Manager uses
 	// the token as the VersionId, a UUID). Empty means the provider generates

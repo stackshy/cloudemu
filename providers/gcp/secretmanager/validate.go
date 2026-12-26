@@ -222,10 +222,6 @@ func checkDestroyTTL(info *driver.SecretInfo) error {
 // checkReplication validates the replica list and CMEK keys. An automatic
 // policy takes a global key, a replica takes a key in its own location.
 func checkReplication(info *driver.SecretInfo) error {
-	if info.KMSKeyID != "" && !matches(kmsKeyExpr, info.KMSKeyID) {
-		return invalid("invalid kmsKeyName %q", info.KMSKeyID)
-	}
-
 	rep := info.Replication
 	if rep == nil {
 		return nil
@@ -250,6 +246,23 @@ func checkReplication(info *driver.SecretInfo) error {
 	}
 
 	return nil
+}
+
+// checkSecretKey validates the CMEK key set on the secret itself. Only regional
+// secrets take one, and it must be in the secret's location:
+// https://cloud.google.com/secret-manager/docs/reference/rest/v1/projects.secrets
+func checkSecretKey(scope, key string) error {
+	if key == "" {
+		return nil
+	}
+
+	_, location := splitScope(scope)
+	if location == "" {
+		return invalid("customerManagedEncryption applies only to regional secrets: " +
+			"set the key of a global secret in its replication policy")
+	}
+
+	return checkKeyLocation(key, location)
 }
 
 func checkKeyLocation(key, location string) error {

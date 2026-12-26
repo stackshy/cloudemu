@@ -230,6 +230,12 @@ func (m *Mock) PatchSecret(ctx context.Context, name string, patch driver.GCPSec
 		return nil, err
 	}
 
+	if patch.SetKMSKeyName {
+		if err := checkSecretKey(m.project(ctx), next.KMSKeyID); err != nil {
+			return nil, err
+		}
+	}
+
 	next.UpdatedAt = now.Format(time.RFC3339Nano)
 	next.Etag = newEtag()
 	sd.info = next

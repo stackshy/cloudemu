@@ -260,6 +260,10 @@ func (m *Mock) newInfo(ctx context.Context, cfg *driver.SecretConfig) (*driver.S
 		return nil, err
 	}
 
+	if err := checkSecretKey(m.project(ctx), info.KMSKeyID); err != nil {
+		return nil, err
+	}
+
 	if err := validateRotation(now, info.Rotation, info.Topics); err != nil {
 		return nil, err
 	}

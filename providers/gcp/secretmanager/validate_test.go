@@ -274,3 +274,36 @@ func TestVersionAliasRules(t *testing.T) {
 		assert.NoError(t, set(alias, "10"), alias)
 	}
 }
+
+// TestSecretKeyLocation: the secret's own CMEK key is for regional secrets and
+// must be in the secret's location (GCP-218).
+func TestSecretKeyLocation(t *testing.T) {
+	const key = "projects/p/locations/us-central1/keyRings/r/cryptoKeys/k"
+
+	m, _ := newClockMock()
+	global := context.Background()
+	regional := projectctx.WithProject(global, "p@us-central1")
+	elsewhere := projectctx.WithProject(global, "p@europe-west1")
+
+	for name, ctx := range map[string]context.Context{"global": global, "other location": elsewhere} {
+		_, err := m.CreateSecret(ctx, driver.SecretConfig{Name: "s", KMSKeyID: key}, nil)
+		assert.True(t, cerrors.IsInvalidArgument(err), "create %s: %v", name, err)
+
+		_, err = m.CreateSecret(ctx, driver.SecretConfig{Name: "s"}, nil)
+		require.NoError(t, err)
+
+		_, err = m.PatchSecret(ctx, "s", driver.GCPSecretPatch{SetKMSKeyName: true, KMSKeyName: key})
+		assert.True(t, cerrors.IsInvalidArgument(err), "patch %s: %v", name, err)
+
+		got, err := m.GetSecret(ctx, "s")
+		require.NoError(t, err)
+		assert.Empty(t, got.KMSKeyID, name)
+	}
+
+	_, err := m.CreateSecret(regional, driver.SecretConfig{Name: "s", KMSKeyID: key}, nil)
+	require.NoError(t, err)
+
+	got, err := m.PatchSecret(regional, "s", driver.GCPSecretPatch{SetKMSKeyName: true})
+	require.NoError(t, err, "clearing the key")
+	assert.Empty(t, got.KMSKeyID)
+}

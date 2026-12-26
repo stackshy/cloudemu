@@ -161,9 +161,8 @@ func (h *Handler) createSecret(w http.ResponseWriter, r *http.Request, rt *route
 
 	id := r.URL.Query().Get("secretId")
 
-	// customerManagedEncryption on the secret itself is the regional form.
 	var kmsKey string
-	if isRegional(rt.project) && req.CustomerManagedEncryption != nil {
+	if req.CustomerManagedEncryption != nil {
 		kmsKey = req.CustomerManagedEncryption.KmsKeyName
 	}
 
