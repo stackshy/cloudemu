@@ -12,8 +12,15 @@ import (
 )
 
 const (
-	defaultPageSize = 500
-	maxPageSize     = 500
+	defaultPageSize         = 500
+	maxPageSize             = 500
+	revisionDefaultPageSize = 20
+	revisionMaxPageSize     = 100
+)
+
+const (
+	workflowsField   = "workflows"
+	nextPageTokenKey = "nextPageToken"
 )
 
 // createWorkflow handles POST .../workflows?workflowId=. The id is the query
@@ -87,8 +94,41 @@ func (h *Handler) listWorkflows(w http.ResponseWriter, r *http.Request, rt route
 	}
 
 	gcprest.WriteJSON(w, http.StatusOK, map[string]any{
-		"workflows":     items,
-		"nextPageToken": page.NextPageToken,
+		workflowsField:   items,
+		nextPageTokenKey: page.NextPageToken,
+	})
+}
+
+// listWorkflowRevisions handles GET .../workflows/{id}:listRevisions, scoped to the
+// request's project and location and ordered newest revision first.
+func (h *Handler) listWorkflowRevisions(w http.ResponseWriter, r *http.Request, rt route) {
+	all, err := h.db.ListWorkflowRevisions(r.Context(), rt.project, rt.location, rt.name)
+	if err != nil {
+		gcprest.WriteCErr(w, err)
+		return
+	}
+
+	page, err := pagination.Paginate(all, r.URL.Query().Get("pageToken"), revisionPageSize(r))
+	if err != nil {
+		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid pageToken")
+		return
+	}
+
+	items := make([]json.RawMessage, 0, len(page.Items))
+
+	for i := range page.Items {
+		raw, mErr := toResourceJSON(&page.Items[i])
+		if mErr != nil {
+			gcprest.WriteError(w, http.StatusInternalServerError, "internalError", mErr.Error())
+			return
+		}
+
+		items = append(items, raw)
+	}
+
+	gcprest.WriteJSON(w, http.StatusOK, map[string]any{
+		workflowsField:   items,
+		nextPageTokenKey: page.NextPageToken,
 	})
 }
 
@@ -209,16 +249,25 @@ func lastSegment(name string) string {
 	return name
 }
 
-// pageSize reads ?pageSize, clamping to a sane default and ceiling.
-func pageSize(r *http.Request) int {
+func clampPageSize(r *http.Request, defaultSize, maxSize int) int {
 	n, err := strconv.Atoi(r.URL.Query().Get("pageSize"))
 	if err != nil || n <= 0 {
-		return defaultPageSize
+		return defaultSize
 	}
 
-	if n > maxPageSize {
-		return maxPageSize
+	if n > maxSize {
+		return maxSize
 	}
 
 	return n
+}
+
+// pageSize reads ?pageSize, clamping to a sane default and ceiling.
+func pageSize(r *http.Request) int {
+	return clampPageSize(r, defaultPageSize, maxPageSize)
+}
+
+// revisionPageSize reads ?pageSize, clamping to a sane listRevisions default and ceiling.
+func revisionPageSize(r *http.Request) int {
+	return clampPageSize(r, revisionDefaultPageSize, revisionMaxPageSize)
 }

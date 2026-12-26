@@ -41,12 +41,19 @@ const (
 	revisionSuffixLen = 3
 )
 
+// workflowRecord is one stored workflow plus its superseded revisions.
+// History is oldest-first; Resource is always the current (latest) revision.
+type workflowRecord struct {
+	wdriver.Resource
+	History []wdriver.Resource
+}
+
 // Mock is the in-memory Cloud Workflows control-plane implementation. The single
 // resource collection is keyed by its full GCP resource name.
 type Mock struct {
 	mu sync.RWMutex
 
-	items      *memstore.Store[wdriver.Resource]
+	items      *memstore.Store[workflowRecord]
 	operations *memstore.Store[wdriver.Operation]
 
 	opSeq atomic.Uint64
@@ -56,7 +63,7 @@ type Mock struct {
 // New creates a new Cloud Workflows mock.
 func New(opts *config.Options) *Mock {
 	return &Mock{
-		items:      memstore.New[wdriver.Resource](),
+		items:      memstore.New[workflowRecord](),
 		operations: memstore.New[wdriver.Operation](),
 		opts:       opts,
 	}
@@ -120,7 +127,7 @@ func (m *Mock) CreateWorkflow(_ context.Context, cfg *wdriver.Config) (*wdriver.
 		Fields:             cloneRawMap(cfg.Fields),
 	}
 	res.RevisionID = mintRevisionID(res.Revision, revisionSignature(res.Fields))
-	m.items.Set(key, res)
+	m.items.Set(key, workflowRecord{Resource: res})
 
 	op := m.newOp(cfg.Project, cfg.Location, "create", key)
 	out := cloneResource(&res)
@@ -138,7 +145,7 @@ func (m *Mock) GetWorkflow(_ context.Context, project, location, id string) (*wd
 		return nil, notFoundErr(project, location, id)
 	}
 
-	out := cloneResource(&r)
+	out := cloneResource(&r.Resource)
 
 	return &out, nil
 }
@@ -155,7 +162,7 @@ func (m *Mock) ListWorkflows(_ context.Context, project, location string) ([]wdr
 	for i := range all {
 		key := resourceName(all[i].Project, all[i].Location, all[i].ID)
 		if strings.HasPrefix(key, prefix) {
-			out = append(out, cloneResource(&all[i]))
+			out = append(out, cloneResource(&all[i].Resource))
 		}
 	}
 
@@ -174,24 +181,29 @@ func (m *Mock) PatchWorkflow(_ context.Context, cfg *wdriver.Config, mask []stri
 
 	key := resourceName(cfg.Project, cfg.Location, cfg.ID)
 
-	r, ok := m.items.Get(key)
+	rec, ok := m.items.Get(key)
 	if !ok {
 		return nil, nil, notFoundErr(cfg.Project, cfg.Location, cfg.ID)
 	}
 
+	r := rec.Resource
+	prev := cloneResource(&r) // snapshot of the revision being replaced
 	oldSig := revisionSignature(r.Fields)
+
 	applyMask(&r, cfg.Fields, mask)
 
 	now := m.opts.Clock.Now().UTC()
 	r.UpdateTime = now
 
 	if revisionSignature(r.Fields) != oldSig {
+		rec.History = append(rec.History, prev)
 		r.Revision++
 		r.RevisionID = mintRevisionID(r.Revision, revisionSignature(r.Fields))
 		r.RevisionCreateTime = now
 	}
 
-	m.items.Set(key, r)
+	rec.Resource = r
+	m.items.Set(key, rec)
 
 	op := m.newOp(cfg.Project, cfg.Location, "update", key)
 	out := cloneResource(&r)
@@ -212,6 +224,28 @@ func (m *Mock) DeleteWorkflow(_ context.Context, project, location, id string) (
 	m.items.Delete(key)
 
 	return m.newOp(project, location, "delete", key), nil
+}
+
+func (m *Mock) ListWorkflowRevisions(_ context.Context, project, location, id string) ([]wdriver.Resource, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	key := resourceName(project, location, id)
+	rec, ok := m.items.Get(key)
+
+	if !ok {
+		return nil, notFoundErr(project, location, id)
+	}
+
+	out := make([]wdriver.Resource, 0, len(rec.History)+1)
+	current := cloneResource(&rec.Resource)
+	out = append(out, current)
+
+	for i := len(rec.History) - 1; i >= 0; i-- {
+		out = append(out, cloneResource(&rec.History[i]))
+	}
+
+	return out, nil
 }
 
 // GetOperation returns a (done) long-running operation by name. An unknown name

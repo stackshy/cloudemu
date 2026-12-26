@@ -3,7 +3,7 @@
 
 GCP's `workflows` service · portable interface `driver.Workflows` · [GCP index](./README.md)
 
-## Operations (6)
+## Operations (7)
 
 | Operation | Description |
 | --- | --- |
@@ -11,6 +11,7 @@ GCP's `workflows` service · portable interface `driver.Workflows` · [GCP index
 | `DeleteWorkflow` |  |
 | `GetOperation` | GetOperation resolves a (done) long-running operation by name, for a |
 | `GetWorkflow` |  |
+| `ListWorkflowRevisions` |  |
 | `ListWorkflows` |  |
 | `PatchWorkflow` |  |
 

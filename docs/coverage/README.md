@@ -189,5 +189,5 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `vpclattice` | [VPCLattice](./aws/vpclattice.md) | - | - | - | 73 |
 | `wafv2` | [WAFv2](./aws/wafv2.md) | - | - | - | 40 |
 | `webpubsub` | - | [WebPubSub](./azure/webpubsub.md) | - | - | 10 |
-| `workflows` | - | - | [Workflows](./gcp/workflows.md) | - | 6 |
+| `workflows` | - | - | [Workflows](./gcp/workflows.md) | - | 7 |
 | `workrequest` | - | - | - | [Workrequest](./oci/workrequest.md) | 4 |

@@ -25,6 +25,30 @@ func fields(kv map[string]string) map[string]json.RawMessage {
 	return out
 }
 
+// fieldString decodes a stored string field from a resource's verbatim body.
+func fieldString(t *testing.T, r *wdriver.Resource, key string) string {
+	t.Helper()
+
+	var out string
+	if err := json.Unmarshal(r.Fields[key], &out); err != nil {
+		t.Fatalf("decode %s: %v", key, err)
+	}
+
+	return out
+}
+
+// mustListRevisions lists a workflow's revisions, failing the test on error.
+func mustListRevisions(t *testing.T, m *Mock, project, location, id string) []wdriver.Resource {
+	t.Helper()
+
+	revs, err := m.ListWorkflowRevisions(context.Background(), project, location, id)
+	if err != nil {
+		t.Fatalf("ListWorkflowRevisions: %v", err)
+	}
+
+	return revs
+}
+
 func TestWorkflowCRUD(t *testing.T) {
 	m := newMock(t)
 	ctx := context.Background()
@@ -239,5 +263,209 @@ func TestSnapshotRoundTrip(t *testing.T) {
 
 	if got.RevisionID != orig.RevisionID || got.Revision != orig.Revision || !got.CreateTime.Equal(orig.CreateTime) {
 		t.Fatalf("restored resource differs: %+v vs %+v", got, orig)
+	}
+}
+
+// TestListWorkflowRevisions covers the retained-revision history :listRevisions
+// returns: the current revision first, then superseded revisions newest-first,
+// with a new entry only when a revision-defining field changes.
+func TestListWorkflowRevisions(t *testing.T) {
+	m := newMock(t)
+	ctx := context.Background()
+
+	res, _, err := m.CreateWorkflow(ctx, &wdriver.Config{
+		Project: "p", Location: "us-central1", ID: "wf",
+		Fields: fields(map[string]string{
+			"description":    "v1",
+			"sourceContents": "SOURCE-A",
+			"serviceAccount": "sa-a@p.iam.gserviceaccount.com",
+		}),
+	})
+	if err != nil {
+		t.Fatalf("CreateWorkflow: %v", err)
+	}
+
+	rev1 := res.RevisionID
+
+	revs := mustListRevisions(t, m, "p", "us-central1", "wf")
+	if len(revs) != 1 {
+		t.Fatalf("revisions after create = %d, want 1", len(revs))
+	}
+
+	if revs[0].RevisionID != rev1 || revs[0].Revision != 1 {
+		t.Fatalf("current revision = %+v, want revision 1 / %q", revs[0], rev1)
+	}
+
+	if got := fieldString(t, &revs[0], "sourceContents"); got != "SOURCE-A" {
+		t.Fatalf("current sourceContents = %q, want SOURCE-A", got)
+	}
+
+	// A description-only patch is not a revision-defining change.
+	if _, _, err := m.PatchWorkflow(ctx, &wdriver.Config{
+		Project: "p", Location: "us-central1", ID: "wf",
+		Fields: fields(map[string]string{"description": "v2"}),
+	}, []string{"description"}); err != nil {
+		t.Fatalf("PatchWorkflow(description): %v", err)
+	}
+
+	revs = mustListRevisions(t, m, "p", "us-central1", "wf")
+	if len(revs) != 1 {
+		t.Fatalf("revisions after description patch = %d, want 1", len(revs))
+	}
+
+	// Changing sourceContents supersedes revision 1 and adds revision 2.
+	if _, _, err := m.PatchWorkflow(ctx, &wdriver.Config{
+		Project: "p", Location: "us-central1", ID: "wf",
+		Fields: fields(map[string]string{"sourceContents": "SOURCE-B"}),
+	}, []string{"sourceContents"}); err != nil {
+		t.Fatalf("PatchWorkflow(sourceContents): %v", err)
+	}
+
+	revs = mustListRevisions(t, m, "p", "us-central1", "wf")
+	if len(revs) != 2 {
+		t.Fatalf("revisions after source patch = %d, want 2", len(revs))
+	}
+
+	newest, oldest := revs[0], revs[1]
+
+	if newest.Revision != 2 || oldest.Revision != 1 {
+		t.Fatalf("revision order = [%d %d], want [2 1]", newest.Revision, oldest.Revision)
+	}
+
+	if newest.RevisionID == rev1 || oldest.RevisionID != rev1 {
+		t.Fatalf("revision ids = [%q %q], want new then %q", newest.RevisionID, oldest.RevisionID, rev1)
+	}
+
+	if got := fieldString(t, &newest, "sourceContents"); got != "SOURCE-B" {
+		t.Fatalf("newest sourceContents = %q, want SOURCE-B", got)
+	}
+
+	if got := fieldString(t, &oldest, "sourceContents"); got != "SOURCE-A" {
+		t.Fatalf("oldest sourceContents = %q, want SOURCE-A", got)
+	}
+
+	if !newest.CreateTime.Equal(oldest.CreateTime) {
+		t.Fatalf("createTime differs across revisions: %v vs %v", newest.CreateTime, oldest.CreateTime)
+	}
+
+	// Changing serviceAccount adds a third revision and preserves history.
+	if _, _, err := m.PatchWorkflow(ctx, &wdriver.Config{
+		Project: "p", Location: "us-central1", ID: "wf",
+		Fields: fields(map[string]string{"serviceAccount": "sa-b@p.iam.gserviceaccount.com"}),
+	}, []string{"serviceAccount"}); err != nil {
+		t.Fatalf("PatchWorkflow(serviceAccount): %v", err)
+	}
+
+	revs = mustListRevisions(t, m, "p", "us-central1", "wf")
+	if len(revs) != 3 {
+		t.Fatalf("revisions after serviceAccount patch = %d, want 3", len(revs))
+	}
+
+	if revs[0].Revision != 3 || revs[1].Revision != 2 || revs[2].Revision != 1 {
+		t.Fatalf("revision order = [%d %d %d], want [3 2 1]",
+			revs[0].Revision, revs[1].Revision, revs[2].Revision)
+	}
+
+	if got := fieldString(t, &revs[0], "serviceAccount"); got != "sa-b@p.iam.gserviceaccount.com" {
+		t.Fatalf("newest serviceAccount = %q", got)
+	}
+
+	if got := fieldString(t, &revs[2], "serviceAccount"); got != "sa-a@p.iam.gserviceaccount.com" {
+		t.Fatalf("oldest serviceAccount = %q", got)
+	}
+
+	if got := fieldString(t, &revs[2], "sourceContents"); got != "SOURCE-A" {
+		t.Fatalf("oldest sourceContents = %q, want SOURCE-A", got)
+	}
+
+	// Re-patching the same revision-defining value is idempotent.
+	if _, _, err := m.PatchWorkflow(ctx, &wdriver.Config{
+		Project: "p", Location: "us-central1", ID: "wf",
+		Fields: fields(map[string]string{"sourceContents": "SOURCE-B"}),
+	}, []string{"sourceContents"}); err != nil {
+		t.Fatalf("PatchWorkflow(same source): %v", err)
+	}
+
+	if revs = mustListRevisions(t, m, "p", "us-central1", "wf"); len(revs) != 3 {
+		t.Fatalf("revisions after idempotent patch = %d, want 3", len(revs))
+	}
+
+	// The list returns copies: mutating one must not change stored state.
+	revs[0].Fields["sourceContents"] = json.RawMessage(`"MUTATED"`)
+
+	fresh, err := m.GetWorkflow(ctx, "p", "us-central1", "wf")
+	if err != nil {
+		t.Fatalf("GetWorkflow after mutation: %v", err)
+	}
+
+	if got := fieldString(t, fresh, "sourceContents"); got != "SOURCE-B" {
+		t.Fatalf("stored sourceContents changed through a returned revision: %q", got)
+	}
+}
+
+// TestListWorkflowRevisionsNotFound proves a missing workflow reports NOT_FOUND
+// rather than an empty revision list.
+func TestListWorkflowRevisionsNotFound(t *testing.T) {
+	m := newMock(t)
+
+	_, err := m.ListWorkflowRevisions(context.Background(), "p", "us-central1", "nope")
+	if !cerrors.IsNotFound(err) {
+		t.Fatalf("ListWorkflowRevisions(missing) err = %v, want NotFound", err)
+	}
+}
+
+// TestSnapshotRoundTripPreservesRevisions proves superseded revisions survive
+// the generic store snapshot, so `cloudemu serve --persist` does not lose
+// :listRevisions history.
+func TestSnapshotRoundTripPreservesRevisions(t *testing.T) {
+	m := newMock(t)
+	ctx := context.Background()
+
+	if _, _, err := m.CreateWorkflow(ctx, &wdriver.Config{
+		Project: "p", Location: "us-central1", ID: "wf",
+		Fields: fields(map[string]string{"sourceContents": "SOURCE-A"}),
+	}); err != nil {
+		t.Fatalf("CreateWorkflow: %v", err)
+	}
+
+	if _, _, err := m.PatchWorkflow(ctx, &wdriver.Config{
+		Project: "p", Location: "us-central1", ID: "wf",
+		Fields: fields(map[string]string{"sourceContents": "SOURCE-B"}),
+	}, []string{"sourceContents"}); err != nil {
+		t.Fatalf("PatchWorkflow: %v", err)
+	}
+
+	before := mustListRevisions(t, m, "p", "us-central1", "wf")
+	if len(before) != 2 {
+		t.Fatalf("pre-snapshot revisions = %d, want 2", len(before))
+	}
+
+	blob, err := m.Snapshot(ctx, false)
+	if err != nil {
+		t.Fatalf("Snapshot: %v", err)
+	}
+
+	restored := newMock(t)
+	if err := restored.Restore(ctx, blob); err != nil {
+		t.Fatalf("Restore: %v", err)
+	}
+
+	after := mustListRevisions(t, restored, "p", "us-central1", "wf")
+	if len(after) != len(before) {
+		t.Fatalf("restored revisions = %d, want %d", len(after), len(before))
+	}
+
+	for i := range before {
+		if after[i].RevisionID != before[i].RevisionID || after[i].Revision != before[i].Revision {
+			t.Fatalf("revision %d differs after restore: %+v vs %+v", i, after[i], before[i])
+		}
+
+		if !after[i].RevisionCreateTime.Equal(before[i].RevisionCreateTime) {
+			t.Fatalf("revision %d revisionCreateTime differs after restore", i)
+		}
+
+		if got, want := fieldString(t, &after[i], "sourceContents"), fieldString(t, &before[i], "sourceContents"); got != want {
+			t.Fatalf("revision %d sourceContents = %q, want %q", i, got, want)
+		}
 	}
 }

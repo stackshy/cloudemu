@@ -62,4 +62,4 @@ Services cloudemu emulates for GCP, by native name. Back to the [cross-provider 
 | [VPC](./vpc.md) | `networking` | 57 |
 | [VPCAccess](./vpcaccess.md) | `vpcaccess` | 6 |
 | [VertexAI](./vertexai.md) | `vertexai` | 127 |
-| [Workflows](./workflows.md) | `workflows` | 6 |
+| [Workflows](./workflows.md) | `workflows` | 7 |
