@@ -178,3 +178,14 @@ func (m *multiEngine) Deprovision(ctx context.Context, instanceID string) error 
 
 	return engine.Deprovision(ctx, instanceID)
 }
+
+// Release is Deprovision for a resource whose record is already deleted: the
+// delete stands whatever the engine does, so a failure goes to failed (see
+// config.Options.EngineTeardownFailed) and not to the caller. It runs after the
+// provider lock is released and also when the client of the delete is gone. The
+// caller holds the resource's engine key, so a create of the same name waits.
+func Release(ctx context.Context, engine config.DatabaseEngine, inst *rdsdriver.Instance, failed func(id string, err error)) {
+	if err := Deprovision(context.WithoutCancel(ctx), engine, inst); err != nil {
+		failed(inst.ID, err)
+	}
+}

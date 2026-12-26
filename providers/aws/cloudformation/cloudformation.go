@@ -20,6 +20,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	cfn "github.com/stackshy/cloudemu/v2/services/cloudformation"
 )
 
@@ -38,10 +39,10 @@ type Mock struct {
 	// stacks cannot claim one export name and an export cannot lose its
 	// last guard while a stack starts importing it.
 	exportMu sync.Mutex
-	// stackLocks holds one lock per stack ID, held from the start of a stack
-	// operation, or of its last phase, until that has returned.
-	stackLocks   map[string]*sync.Mutex
-	stackLocksMu sync.Mutex
+	// stackOps orders the operations of each stack, by stack ID. stackOpsMu
+	// guards the map and the running and before fields of its values.
+	stackOps   map[string]*stackOp
+	stackOpsMu sync.Mutex
 	// settleWindow is how long a stack operation stays *_IN_PROGRESS under
 	// AsyncSettle. Zero runs every operation to its end at once.
 	settleWindow time.Duration
@@ -121,22 +122,109 @@ func (m *Mock) activeRef(nameOrID string) (*stackRef, error) {
 	return m.ref(sd), nil
 }
 
-// lockOp serializes the operations of the stack and returns the unlock
-// function. It is held across the calls an operation makes, unlike the store
-// lock of an edit.
-func (sd *stackRef) lockOp() (unlock func()) {
-	sd.m.stackLocksMu.Lock()
+// stackOp orders the operations of one stack. mu is held from the start of an
+// operation, or of its last phase, until that has returned. That includes the
+// calls it makes to other services and through them to real engines, which can
+// take seconds, so a read or a snapshot never waits for it.
+type stackOp struct {
+	mu sync.Mutex
 
-	mu, ok := sd.m.stackLocks[sd.id]
-	if !ok {
-		mu = &sync.Mutex{}
-		sd.m.stackLocks[sd.id] = mu
+	// running is set while an operation holds mu, and before is then the
+	// stack as it was when the operation started, nil for a create.
+	running bool
+	before  *stackData
+}
+
+// lockOp waits until no other operation of the stack runs, starts one and
+// returns the function that ends it.
+func (sd *stackRef) lockOp(ctx context.Context) (unlock func()) {
+	op := sd.op()
+
+	if !op.mu.TryLock() {
+		resume := snapshot.Park(ctx)
+
+		op.mu.Lock()
+		resume()
 	}
 
-	sd.m.stackLocksMu.Unlock()
-	mu.Lock()
+	return sd.startOp(op)
+}
 
-	return mu.Unlock
+// tryLockOp is lockOp for a caller that does not wait: ok is false while
+// another operation runs.
+func (sd *stackRef) tryLockOp() (unlock func(), ok bool) {
+	op := sd.op()
+	if !op.mu.TryLock() {
+		return nil, false
+	}
+
+	return sd.startOp(op), true
+}
+
+func (sd *stackRef) op() *stackOp {
+	sd.m.stackOpsMu.Lock()
+	defer sd.m.stackOpsMu.Unlock()
+
+	op, ok := sd.m.stackOps[sd.id]
+	if !ok {
+		op = &stackOp{}
+		sd.m.stackOps[sd.id] = op
+	}
+
+	return op
+}
+
+// startOp records the stack as it is before the operation. The caller holds
+// op.mu.
+func (sd *stackRef) startOp(op *stackOp) (unlock func()) {
+	sd.m.stackOpsMu.Lock()
+	defer sd.m.stackOpsMu.Unlock()
+
+	op.running = true
+	if cur, ok := sd.m.stacks.Get(sd.name); ok && cur.stack.ID == sd.id {
+		op.before = cur
+	}
+
+	return func() {
+		sd.m.stackOpsMu.Lock()
+		op.running, op.before = false, nil
+		sd.m.stackOpsMu.Unlock()
+
+		op.mu.Unlock()
+	}
+}
+
+// wholeStack returns the stack called name in a state an operation can go on
+// from, never halfway through one: while an operation runs, the stack as it
+// was before it. A stack still being created has no such state, so it is
+// returned as a create that failed, and a DeleteStack removes what it made.
+func (m *Mock) wholeStack(name string) (*stackData, bool) {
+	m.stackOpsMu.Lock()
+	defer m.stackOpsMu.Unlock()
+
+	sd, ok := m.stacks.Get(name)
+	if !ok {
+		return nil, false
+	}
+
+	op := m.stackOps[sd.stack.ID]
+
+	switch {
+	case op == nil || !op.running || sd.pending != nil: // pending: only its last phase is left
+		return sd, true
+	case op.before != nil:
+		return op.before, true
+	}
+
+	next, stranded := strandedOutcome(sd.stack.Status)
+	if !stranded {
+		return sd, true
+	}
+
+	cut := sd.Clone()
+	cut.stack.Status, cut.stack.StatusReason = next, reasonInterrupted
+
+	return cut, true
 }
 
 // read returns the stack as stored. A stored value is never changed in
@@ -336,12 +424,12 @@ func (sd *stackRef) takeRetained(id, rtype, nameProp, name string) (old liveReso
 // (the provider factory) wire the AWS registry with SetRegistry.
 func New(opts *config.Options) *Mock {
 	return &Mock{
-		stacks:     memstore.New[*stackData](),
-		stackLocks: map[string]*sync.Mutex{},
-		registry:   cfn.Registry{},
-		clock:      opts.Clock,
-		accountID:  opts.AccountID,
-		region:     opts.Region,
+		stacks:    memstore.New[*stackData](),
+		stackOps:  map[string]*stackOp{},
+		registry:  cfn.Registry{},
+		clock:     opts.Clock,
+		accountID: opts.AccountID,
+		region:    opts.Region,
 
 		settleWindow: opts.SettleDuration(settle.DefaultStackSettle),
 	}

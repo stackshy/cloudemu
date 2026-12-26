@@ -1,6 +1,9 @@
 package config
 
-import "context"
+import (
+	"context"
+	"log/slog"
+)
 
 // EngineResetter is an optional capability of an engine. ResetEngine drops
 // everything the engine holds for the resources it backs (databases, cache
@@ -9,6 +12,15 @@ import "context"
 // engine after a reset; providers never check for it.
 type EngineResetter interface {
 	ResetEngine(ctx context.Context) error
+}
+
+// EngineTeardownFailed logs that an engine could not remove the server behind
+// a deleted resource, with the number of such failures so far. The delete
+// itself succeeded: in the clouds it is accepted before the server is gone, so
+// its caller never sees this failure.
+func (o *Options) EngineTeardownFailed(id string, err error) {
+	slog.Warn("engine teardown failed: the resource is deleted, its server may still run",
+		"id", id, "err", err, "failures", o.teardownFailures.Add(1))
 }
 
 // DatabaseEngine optionally backs relational-database instances with a real

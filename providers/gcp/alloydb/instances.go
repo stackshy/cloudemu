@@ -229,13 +229,7 @@ func (m *Mock) DeleteInstance(ctx context.Context, id string) error {
 		return cerrors.Newf(cerrors.NotFound, "AlloyDB instance %q not found", id)
 	}
 
-	if err := m.deprovisionInstanceEngine(ctx, key, inst.EngineVersion); err != nil {
-		return err
-	}
-
 	m.mu.Lock()
-	defer m.mu.Unlock()
-
 	m.instances.Delete(key)
 	delete(m.instanceExtra, key)
 
@@ -243,6 +237,9 @@ func (m *Mock) DeleteInstance(ctx context.Context, id string) error {
 		cluster.Members = removeStr(cluster.Members, inst.ID)
 		m.clusters.Set(inst.ClusterID, cluster)
 	}
+	m.mu.Unlock()
+
+	m.deprovisionInstanceEngine(ctx, key, inst.EngineVersion)
 
 	return nil
 }

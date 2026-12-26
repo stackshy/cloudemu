@@ -121,9 +121,7 @@ func TestSnapshotDuringSettle(t *testing.T) {
 
 	<-p.entered
 
-	gap := &servetest.Gap{Issues: []string{"B3"}, Symptom: "blocked"}
-
-	servetest.Expect(t, gap, "snapshot during a settling phase", func() error {
+	servetest.Expect(t, nil, "snapshot during a settling phase", func() error {
 		var saved snapshot.Segment
 
 		snapErr := within("Snapshot", func() (err error) {
