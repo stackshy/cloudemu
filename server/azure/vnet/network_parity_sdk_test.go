@@ -21,7 +21,7 @@ func newParityServer(t *testing.T) *httptest.Server {
 	t.Helper()
 
 	p := cloudemu.NewAzure()
-	ts := httptest.NewTLSServer(azureserver.New(azureserver.Drivers{Network: p.VNet, LB: p.LB}))
+	ts := httptest.NewTLSServer(azureserver.New(azureserver.Drivers{Network: p.VNet, LB: p.LB, PrivateDNS: p.PrivateDNS}))
 	t.Cleanup(ts.Close)
 
 	ensureRG(t, ts, "sub-1", "rg-1")
