@@ -107,6 +107,7 @@ azure/iam
 azure/insights
 azure/iothub
 azure/keyvault
+azure/kusto
 azure/lb
 azure/loadtesting
 azure/loganalytics

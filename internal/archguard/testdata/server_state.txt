@@ -130,13 +130,6 @@ server/azure/eventgrid.Handler.mu	debt	A1	WS2-45
 server/azure/eventgrid.Handler.scopedSubs	debt	A1	WS2-45
 server/azure/eventgrid.Handler.systemTopics	debt	A1	WS2-45
 server/azure/eventgrid.Handler.topicKeyGens	debt	A1	WS2-45
-server/azure/kusto.Handler.clusters	debt	A2	WS2-19
-server/azure/kusto.Handler.mu	debt	A2	WS2-19
-server/azure/kusto.dataStore.mu	debt	A2	WS2-19
-server/azure/kusto.dataStore.stores	debt	A2	WS2-19
-server/azure/kusto.tableStore.mu	debt	A2	WS2-19
-server/azure/kusto.tableStore.tables	debt	A2	WS2-19
-server/azure/kusto/handler.go:New:memstore.New	debt	A2	WS2-19
 server/azure/managedcassandra.Handler.invokeResults	debt	C1	WS2-15
 server/azure/managedcassandra.Handler.opCounter	debt	C1	WS2-15
 server/azure/resourcegroups.Handler.moveMu	lock	G1	WS3-35c

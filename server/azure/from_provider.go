@@ -85,6 +85,7 @@ func DriversFrom(p *azureprovider.Provider) Drivers {
 		EventGrid:          p.EventGrid,
 		EventHub:           p.EventHub,
 		Synapse:            p.Synapse,
+		Kusto:              p.Kusto,
 		LogAnalytics:       p.LogAnalytics,
 		Cache:              p.Cache,
 

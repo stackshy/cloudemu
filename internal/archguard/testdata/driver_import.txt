@@ -16,8 +16,6 @@ server/azure/databricks/ucstorage	debt	G1	WS2-31..36
 server/azure/databricks/unitycatalog	debt	G1	WS2-31..36
 server/azure/databricks/wsfs	debt	G1	WS2-31..36
 server/azure/deployments/template	debt	G1	WS2-65
-server/azure/kusto	debt	G1	WS2-19
-server/azure/kusto/kql	allow	-	Kusto column, table and scalar-type values: a codec with no state
 server/azure/subscriptions	debt	G1	WS3-36
 server/azure/tenants	debt	G1	WS3-36
 server/gcp/oauth	debt	G1	WS2-40

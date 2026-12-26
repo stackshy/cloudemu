@@ -134,6 +134,7 @@ import (
 	ehdriver "github.com/stackshy/cloudemu/v2/services/eventhub/driver"
 	fddriver "github.com/stackshy/cloudemu/v2/services/frontdoor/driver"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
+	kustodriver "github.com/stackshy/cloudemu/v2/services/kusto/driver"
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 	mcdriver "github.com/stackshy/cloudemu/v2/services/managedcassandra/driver"
@@ -218,7 +219,7 @@ type Drivers struct {
 	// state. Nil gives the providers handler a private store.
 	RPRegistration *rpregistration.Mock
 	// HandlerState persists the state of the handlers with no driver of their own
-	// (Kusto, diagnostic settings, Event Grid system topics and domains, alerts).
+	// (diagnostic settings, Event Grid system topics and domains, alerts).
 	// Nil leaves that state in memory only.
 	HandlerState *handlerstate.Mock
 	// ARMDeployments holds Microsoft.Resources/deployments records; nil gives the
@@ -317,6 +318,9 @@ type Drivers struct {
 	// Synapse serves Microsoft.Synapse/workspaces and their SQL pools, Spark
 	// pools and integration runtimes.
 	Synapse syndriver.Synapse
+	// Kusto serves Azure Data Explorer: the clusters and databases of
+	// Microsoft.Kusto and the query endpoint of each cluster.
+	Kusto kustodriver.Kusto
 	// LogAnalytics serves the Log Analytics
 	// (Microsoft.OperationalInsights/workspaces) ARM API against the logging
 	// driver. The workspace lifecycle maps onto the driver's log-group
@@ -1195,22 +1199,11 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 		hs = append(hs, joined.purging(eventhubsrv.New(d.EventHub)))
 	}
 
-	// Kusto (Azure Data Explorer) claims Microsoft.Kusto/clusters (and their
-	// databases): a distinct ARM provider name from every other Azure handler,
-	// so registration order is unconstrained. It is a self-contained control-plane
-	// handler with no backing driver (its state is cluster-scoped ARM containers),
-	// so it is always registered.
-	kustoHandler := kustosrv.New()
-	persistHandlerState(d.HandlerState, "azure/kusto", kustoHandler)
-	hs = append(hs, joined.purging(kustoHandler))
-
-	// Kusto query data plane serves the globally-unique /v1|v2/rest/{mgmt,query}
-	// paths clients POST to the cluster host. The paths collide with no other
-	// handler, so registration order is unconstrained; like the control plane it
-	// is driverless, holding the ingested tables in memory. This increment serves
-	// the control commands (.create/.show/.drop table); the KQL query evaluator
-	// arrives in a later increment.
-	hs = append(hs, kustosrv.NewDataPlane())
+	// Kusto claims Microsoft.Kusto and the query endpoint's /v1|v2/rest paths.
+	// No other handler serves them, so their registration order does not matter.
+	if d.Kusto != nil {
+		hs = append(hs, joined.purging(kustosrv.New(d.Kusto)), kustosrv.NewDataPlane(d.Kusto))
+	}
 
 	// Synapse claims Microsoft.Synapse, which no other handler serves, so its
 	// registration order does not matter.
