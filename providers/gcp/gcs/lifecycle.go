@@ -3,6 +3,7 @@ package gcs
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -60,38 +61,29 @@ type gcsLifecycleCondition struct {
 // GCS JSON, {"rule":[...]}), preserving every condition. It also derives the
 // portable age-only subset so GetLifecycleConfig stays coherent.
 func (m *Mock) SetLifecycleGCS(_ context.Context, bucket string, doc []byte) error {
-	bkt, ok := m.buckets.Get(bucket)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
-	}
-
 	raw := append([]byte(nil), doc...)
 	derived := deriveLifecycleConfig(raw)
 
-	bkt.mu.Lock()
-	bkt.gcsLifecycleRaw = raw
-	bkt.lifecycle = derived
-	bkt.mu.Unlock()
+	return m.editSettings(bucket, func(s *bucketSettings) error {
+		s.gcsLifecycleRaw, s.lifecycle = raw, derived
 
-	return nil
+		return nil
+	})
 }
 
 // GetLifecycleGCS returns the verbatim lifecycle JSON for a bucket, reporting
 // ok=false when none is set.
 func (m *Mock) GetLifecycleGCS(_ context.Context, bucket string) (doc []byte, ok bool, err error) {
-	bkt, found := m.buckets.Get(bucket)
-	if !found {
-		return nil, false, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
+	s, err := m.settingsOf(bucket)
+	if err != nil {
+		return nil, false, err
 	}
 
-	bkt.mu.Lock()
-	defer bkt.mu.Unlock()
-
-	if len(bkt.gcsLifecycleRaw) == 0 {
+	if len(s.gcsLifecycleRaw) == 0 {
 		return nil, false, nil
 	}
 
-	return append([]byte(nil), bkt.gcsLifecycleRaw...), true, nil
+	return append([]byte(nil), s.gcsLifecycleRaw...), true, nil
 }
 
 // deriveLifecycleConfig projects the verbatim GCS lifecycle onto the portable
@@ -136,38 +128,28 @@ func deriveLifecycleConfig(raw []byte) *driver.LifecycleConfig {
 // PutLifecycleConfig sets the portable (age-only) lifecycle configuration. It
 // clears any verbatim GCS config so the portable rules become authoritative.
 func (m *Mock) PutLifecycleConfig(_ context.Context, bucket string, cfg driver.LifecycleConfig) error {
-	bkt, ok := m.buckets.Get(bucket)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
-	}
-
-	cfgCopy := driver.LifecycleConfig{Rules: make([]driver.LifecycleRule, len(cfg.Rules))}
+	cfgCopy := &driver.LifecycleConfig{Rules: make([]driver.LifecycleRule, len(cfg.Rules))}
 	copy(cfgCopy.Rules, cfg.Rules)
 
-	bkt.mu.Lock()
-	bkt.lifecycle = &cfgCopy
-	bkt.gcsLifecycleRaw = nil
-	bkt.mu.Unlock()
+	return m.editSettings(bucket, func(s *bucketSettings) error {
+		s.lifecycle, s.gcsLifecycleRaw = cfgCopy, nil
 
-	return nil
+		return nil
+	})
 }
 
 // GetLifecycleConfig returns the portable lifecycle configuration.
 func (m *Mock) GetLifecycleConfig(_ context.Context, bucket string) (*driver.LifecycleConfig, error) {
-	bkt, ok := m.buckets.Get(bucket)
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
+	s, err := m.settingsOf(bucket)
+	if err != nil {
+		return nil, err
 	}
 
-	bkt.mu.Lock()
-	cfg := bkt.lifecycle
-	bkt.mu.Unlock()
-
-	if cfg == nil {
+	if s.lifecycle == nil {
 		return nil, cerrors.Newf(cerrors.NotFound, "no lifecycle configuration for bucket %q", bucket)
 	}
 
-	return cfg, nil
+	return &driver.LifecycleConfig{Rules: slices.Clone(s.lifecycle.Rules)}, nil
 }
 
 // EvaluateLifecycle reports the live-object keys eligible for a Delete action
@@ -183,10 +165,8 @@ func (m *Mock) EvaluateLifecycle(_ context.Context, bucket string) ([]string, er
 
 	now := m.opts.Clock.Now().UTC()
 
-	bkt.mu.Lock()
-	raw := bkt.gcsLifecycleRaw
-	portable := bkt.lifecycle
-	bkt.mu.Unlock()
+	s := bkt.settings.Load()
+	raw, portable := s.gcsLifecycleRaw, s.lifecycle
 
 	if len(raw) > 0 {
 		return evaluateRichLive(bkt, raw, now), nil
@@ -389,21 +369,22 @@ func (m *Mock) ApplyLifecycleGCS(_ context.Context, bucket string) ([]string, er
 
 	now := m.opts.Clock.Now().UTC()
 
-	bkt.mu.Lock()
-	defer bkt.mu.Unlock()
-
-	if len(bkt.gcsLifecycleRaw) == 0 {
+	raw := bkt.settings.Load().gcsLifecycleRaw
+	if len(raw) == 0 {
 		return nil, nil
 	}
 
 	var doc gcsLifecycleDoc
-	if err := json.Unmarshal(bkt.gcsLifecycleRaw, &doc); err != nil {
+	if err := json.Unmarshal(raw, &doc); err != nil {
 		return nil, nil
 	}
 
+	unlock := m.lockWrites(bucket)
+	defer unlock()
+
 	var deleted []string
 
-	for key := range bkt.versions {
+	for _, key := range bkt.versions.Keys() {
 		liveExists := bkt.objects.Has(key)
 		deleted = append(deleted, m.pruneKeyVersions(bkt, key, liveExists, doc.Rule, now)...)
 	}
@@ -414,10 +395,10 @@ func (m *Mock) ApplyLifecycleGCS(_ context.Context, bucket string) ([]string, er
 }
 
 // pruneKeyVersions deletes the noncurrent versions of one key that match a
-// Delete rule, keeping the survivors in archival order. bkt.mu is held by the
-// caller.
+// Delete rule, keeping the survivors in archival order. The caller holds the
+// record lock.
 func (m *Mock) pruneKeyVersions(bkt *bucketMeta, key string, liveExists bool, rules []gcsLifecycleRule, now time.Time) []string {
-	versions := bkt.versions[key]
+	versions, _ := bkt.versions.Get(key)
 	total := len(versions)
 
 	live := 0
@@ -425,9 +406,10 @@ func (m *Mock) pruneKeyVersions(bkt *bucketMeta, key string, liveExists bool, ru
 		live = 1
 	}
 
-	kept := versions[:0:0]
-
-	var deleted []string
+	var (
+		kept    []*gcsObject
+		deleted []string
+	)
 
 	for i, v := range versions {
 		// Versions newer than v: the archived ones after it (total-1-i) plus the
@@ -435,7 +417,7 @@ func (m *Mock) pruneKeyVersions(bkt *bucketMeta, key string, liveExists bool, ru
 		newer := (total - 1 - i) + live
 		if noncurrentVersionMatches(v, rules, newer, now) {
 			deleted = append(deleted, key+"#"+strconv.FormatInt(v.Generation, 10))
-			m.softDeleteLocked(bkt, v)
+			m.softDelete(bkt, v)
 
 			continue
 		}
@@ -443,10 +425,8 @@ func (m *Mock) pruneKeyVersions(bkt *bucketMeta, key string, liveExists bool, ru
 		kept = append(kept, v)
 	}
 
-	if len(kept) == 0 {
-		delete(bkt.versions, key)
-	} else {
-		bkt.versions[key] = kept
+	if len(deleted) > 0 {
+		setChain(bkt.versions, key, kept)
 	}
 
 	return deleted

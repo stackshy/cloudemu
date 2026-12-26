@@ -30,14 +30,15 @@ var _ driver.EventBus = (*Mock)(nil)
 
 type ruleData struct {
 	rule    driver.Rule
-	targets *memstore.Store[driver.Target]
+	targets *memstore.Store[driver.Target] //clonegen:share
 }
 
 type busData struct {
-	info   driver.EventBusInfo
-	rules  *memstore.Store[*ruleData]
-	mu     sync.RWMutex
-	events []driver.Event
+	info  driver.EventBusInfo
+	rules *memstore.Store[*ruleData] //clonegen:share
+	// events is append-only: a writer appends past the length every published
+	// copy sees, so clones share the array.
+	events []driver.Event //clonegen:share
 }
 
 // Mock is an in-memory mock implementation of GCP Eventarc.
@@ -310,14 +311,14 @@ func (m *Mock) setRuleState(eventBus, ruleName, state string) error {
 		return errors.Newf(errors.NotFound, "channel %q not found", eventBus)
 	}
 
-	rd, ok := bd.rules.Get(ruleName)
-	if !ok {
+	found, _ := bd.rules.Mutate(ruleName, func(p **ruleData) error {
+		(*p).rule.State = state
+
+		return nil
+	})
+	if !found {
 		return errors.Newf(errors.NotFound, "trigger %q not found on channel %q", ruleName, eventBus)
 	}
-
-	next := *rd
-	next.rule.State = state
-	bd.rules.Set(ruleName, &next)
 
 	return nil
 }
@@ -342,10 +343,7 @@ func (m *Mock) PutTargets(_ context.Context, eventBus, ruleName string, targets 
 		rd.targets.Set(t.ID, t)
 	}
 
-	// A stored rule is never changed in place: deliveries read it unlocked.
-	next := *rd
-	next.rule.Targets = targetsFromStore(rd.targets)
-	bd.rules.Set(ruleName, &next)
+	syncRuleTargets(bd, ruleName)
 
 	return nil
 }
@@ -370,9 +368,7 @@ func (m *Mock) RemoveTargets(_ context.Context, eventBus, ruleName string, targe
 		rd.targets.Delete(id)
 	}
 
-	next := *rd
-	next.rule.Targets = targetsFromStore(rd.targets)
-	bd.rules.Set(ruleName, &next)
+	syncRuleTargets(bd, ruleName)
 
 	return nil
 }
@@ -424,7 +420,7 @@ func (m *Mock) PutEvents(ctx context.Context, events []driver.Event) (*driver.Pu
 			continue
 		}
 
-		m.storeEvent(bd, &events[i])
+		m.storeEvent(busName, &events[i])
 		m.dispatchEvent(ctx, bd, &events[i])
 
 		result.SuccessCount++
@@ -481,9 +477,6 @@ func (m *Mock) GetEventHistory(_ context.Context, eventBus string, limit int) ([
 		return nil, errors.Newf(errors.NotFound, "channel %q not found", eventBus)
 	}
 
-	bd.mu.RLock()
-	defer bd.mu.RUnlock()
-
 	history := bd.events
 	if limit > 0 && limit < len(history) {
 		history = history[len(history)-limit:]
@@ -495,14 +488,26 @@ func (m *Mock) GetEventHistory(_ context.Context, eventBus string, limit int) ([
 	return result, nil
 }
 
-func (*Mock) storeEvent(bd *busData, event *driver.Event) {
-	bd.mu.Lock()
-	defer bd.mu.Unlock()
+func (m *Mock) storeEvent(busName string, event *driver.Event) {
+	_, _ = m.buses.Mutate(busName, func(p **busData) error {
+		bd := *p
 
-	bd.events = append(bd.events, *event)
-	if len(bd.events) > maxEventHistory {
-		bd.events = bd.events[len(bd.events)-maxEventHistory:]
-	}
+		bd.events = append(bd.events, *event)
+		if len(bd.events) > maxEventHistory {
+			bd.events = bd.events[len(bd.events)-maxEventHistory:]
+		}
+
+		return nil
+	})
+}
+
+// syncRuleTargets copies a rule's target store into the rule it reports.
+func syncRuleTargets(bd *busData, ruleName string) {
+	_, _ = bd.rules.Mutate(ruleName, func(p **ruleData) error {
+		(*p).rule.Targets = targetsFromStore((*p).targets)
+
+		return nil
+	})
 }
 
 func targetsFromStore(store *memstore.Store[driver.Target]) []driver.Target {
@@ -567,21 +572,26 @@ func matchesField(value string, allowed any) bool {
 // CreateOrUpdate-on-existing semantics (tags come from the request; identity
 // and CreatedAt are preserved).
 func (m *Mock) UpdateEventBus(_ context.Context, cfg driver.EventBusConfig) (*driver.EventBusInfo, error) {
-	bd, ok := m.buses.Get(cfg.Name)
-	if !ok {
+	var result driver.EventBusInfo
+
+	found, _ := m.buses.Mutate(cfg.Name, func(p **busData) error {
+		bd := *p
+
+		if cfg.Tags != nil {
+			bd.info.Tags = maps.Clone(cfg.Tags)
+		}
+
+		if !cfg.Scope.IsZero() {
+			bd.info.Scope = cfg.Scope
+		}
+
+		result = bd.Clone().info
+
+		return nil
+	})
+	if !found {
 		return nil, errors.Newf(errors.NotFound, "channel %q not found", cfg.Name)
 	}
-
-	if cfg.Tags != nil {
-		bd.info.Tags = maps.Clone(cfg.Tags)
-	}
-	if !cfg.Scope.IsZero() {
-		bd.info.Scope = cfg.Scope
-	}
-
-	m.buses.Set(cfg.Name, bd)
-
-	result := bd.info
 
 	return &result, nil
 }

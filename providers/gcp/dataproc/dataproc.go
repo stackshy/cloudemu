@@ -109,10 +109,10 @@ func (m *Mock) CreateCluster(
 			{State: dpdriver.StateCreating, StateStartTime: now},
 		},
 	}
-	m.clusters.Set(key, cluster)
+	m.clusters.Set(key, cluster.Clone())
 
 	op := m.newOp(cfg.ProjectID, cfg.Region, "create", key)
-	out := cloneCluster(&cluster)
+	out := cluster.Clone()
 
 	return &out, op, nil
 }
@@ -127,7 +127,7 @@ func (m *Mock) GetCluster(_ context.Context, project, region, name string) (*dpd
 		return nil, cerrors.Newf(cerrors.NotFound, "cluster %q not found in region %q", name, region)
 	}
 
-	out := cloneCluster(&c)
+	out := c.Clone()
 
 	return &out, nil
 }
@@ -144,7 +144,7 @@ func (m *Mock) ListClusters(_ context.Context, project, region string) ([]dpdriv
 	for i := range all {
 		key := clusterName(all[i].ProjectID, all[i].Region, all[i].ClusterName)
 		if strings.HasPrefix(key, prefix) {
-			out = append(out, cloneCluster(&all[i]))
+			out = append(out, all[i].Clone())
 		}
 	}
 
@@ -165,11 +165,12 @@ func (m *Mock) UpdateCluster(
 		return nil, nil, cerrors.Newf(cerrors.NotFound, "cluster %q not found in region %q", name, region)
 	}
 
+	c = c.Clone()
 	applyUpdate(&c, cfg, project, region)
 	m.clusters.Set(key, c)
 
 	op := m.newOp(project, region, "update", key)
-	out := cloneCluster(&c)
+	out := c.Clone()
 
 	return &out, op, nil
 }

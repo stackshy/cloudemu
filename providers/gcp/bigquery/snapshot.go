@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/services/bigquery/driver"
 )
@@ -28,19 +29,7 @@ func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen,
 	snap := bqSnapshot{Datasets: make(map[string]*datasetSnapshot)}
 
 	for key, entry := range m.datasets.All() {
-		entry.mu.RLock()
-
-		tables := make(map[string]*driver.Table, len(entry.tables))
-		for id, tbl := range entry.tables {
-			tables[id] = cloneTable(tbl)
-		}
-
-		snap.Datasets[key] = &datasetSnapshot{
-			Info:   *cloneDataset(&entry.info),
-			Tables: tables,
-		}
-
-		entry.mu.RUnlock()
+		snap.Datasets[key] = &datasetSnapshot{Info: entry.info, Tables: entry.tables.All()}
 	}
 
 	return snapshot.Encoded(snap)
@@ -54,15 +43,12 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	}
 
 	for key, ds := range snap.Datasets {
-		tables := make(map[string]*driver.Table, len(ds.Tables))
+		tables := memstore.New[*driver.Table]()
 		for id, tbl := range ds.Tables {
-			tables[id] = cloneTable(tbl)
+			tables.Set(id, tbl)
 		}
 
-		m.datasets.Set(key, &datasetEntry{
-			info:   *cloneDataset(&ds.Info),
-			tables: tables,
-		})
+		m.datasets.Set(key, &datasetEntry{info: ds.Info, tables: tables})
 	}
 
 	return nil

@@ -2,6 +2,8 @@ package vertexai
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/errors"
@@ -21,7 +23,7 @@ func (m *Mock) CreateEndpoint(_ context.Context, cfg driver.EndpointConfig) (*dr
 		Description:  cfg.Description,
 		Network:      cfg.Network,
 		TrafficSplit: map[string]int{},
-		Labels:       copyLabels(cfg.Labels),
+		Labels:       maps.Clone(cfg.Labels),
 		CreateTime:   now,
 		UpdateTime:   now,
 		Etag:         m.newEtag(),
@@ -29,38 +31,30 @@ func (m *Mock) CreateEndpoint(_ context.Context, cfg driver.EndpointConfig) (*dr
 	m.endpoints.Set(name, ep)
 	m.emitMetric("endpoint/count", 1, map[string]string{"location": orLocation(cfg.Location)})
 
-	return m.doneOp(cfg.Location, name), cloneEndpoint(ep), nil
+	return m.doneOp(cfg.Location, name), ep.Clone(), nil
 }
 
 func (m *Mock) PatchEndpoint(_ context.Context, name string, upd driver.EndpointUpdate) (*driver.Endpoint, error) {
-	ep, ok := m.endpoints.Get(name)
-	if !ok {
-		return nil, errors.Newf(errors.NotFound, "endpoint %q not found", name)
-	}
+	// Only fields the update mask named are touched.
+	return m.editEndpoint(name, func(ep *driver.Endpoint) {
+		if upd.DisplayName != nil {
+			ep.DisplayName = *upd.DisplayName
+		}
 
-	// Copy-then-Set: only fields the update mask named are touched.
-	updated := cloneEndpoint(ep)
-	if upd.DisplayName != nil {
-		updated.DisplayName = *upd.DisplayName
-	}
+		if upd.Description != nil {
+			ep.Description = *upd.Description
+		}
 
-	if upd.Description != nil {
-		updated.Description = *upd.Description
-	}
+		if upd.Network != nil {
+			ep.Network = *upd.Network
+		}
 
-	if upd.Network != nil {
-		updated.Network = *upd.Network
-	}
+		if upd.SetLabels {
+			ep.Labels = maps.Clone(upd.Labels)
+		}
 
-	if upd.SetLabels {
-		updated.Labels = copyLabels(upd.Labels)
-	}
-
-	updated.UpdateTime = m.now()
-	updated.Etag = m.newEtag()
-	m.endpoints.Set(name, updated)
-
-	return cloneEndpoint(updated), nil
+		ep.Etag = m.newEtag()
+	})
 }
 
 func (m *Mock) GetEndpoint(_ context.Context, name string) (*driver.Endpoint, error) {
@@ -69,7 +63,7 @@ func (m *Mock) GetEndpoint(_ context.Context, name string) (*driver.Endpoint, er
 		return nil, errors.Newf(errors.NotFound, "endpoint %q not found", name)
 	}
 
-	return cloneEndpoint(ep), nil
+	return ep.Clone(), nil
 }
 
 func (m *Mock) ListEndpoints(_ context.Context, location string) ([]driver.Endpoint, error) {
@@ -77,7 +71,7 @@ func (m *Mock) ListEndpoints(_ context.Context, location string) ([]driver.Endpo
 
 	for _, ep := range m.endpoints.All() {
 		if location == "" || locationOf(ep.Name) == location {
-			out = append(out, *cloneEndpoint(ep))
+			out = append(out, *ep.Clone())
 		}
 	}
 
@@ -96,8 +90,7 @@ func (m *Mock) DeleteEndpoint(_ context.Context, name string) (*driver.Operation
 
 //nolint:gocritic // dm matches the driver signature; copied on entry.
 func (m *Mock) DeployModel(_ context.Context, endpoint string, dm driver.DeployedModel) (*driver.Operation, *driver.Endpoint, error) {
-	ep, ok := m.endpoints.Get(endpoint)
-	if !ok {
+	if !m.endpoints.Has(endpoint) {
 		return nil, nil, errors.Newf(errors.NotFound, "endpoint %q not found", endpoint)
 	}
 
@@ -118,17 +111,37 @@ func (m *Mock) DeployModel(_ context.Context, endpoint string, dm driver.Deploye
 		dm.CreateTime = m.now()
 	}
 
-	// Deep-copy working set so the stored endpoint is never mutated in place.
-	updated := cloneEndpoint(ep)
-	updated.DeployedModels = append(updated.DeployedModels, dm)
-	// Rebalance traffic evenly across every deployed model so each keeps a
-	// split entry and the total stays at 100 (real multi-model endpoints never
-	// drop a deployed model from the split).
-	updated.TrafficSplit = evenTrafficSplit(updated.DeployedModels)
-	updated.UpdateTime = m.now()
-	m.endpoints.Set(endpoint, updated)
+	out, err := m.editEndpoint(endpoint, func(ep *driver.Endpoint) {
+		ep.DeployedModels = append(ep.DeployedModels, dm)
+		// Rebalance traffic evenly across every deployed model so each keeps a
+		// split entry and the total stays at 100 (real multi-model endpoints
+		// never drop a deployed model from the split).
+		ep.TrafficSplit = evenTrafficSplit(ep.DeployedModels)
+	})
+	if err != nil {
+		return nil, nil, err
+	}
 
-	return m.doneOp(locationOf(endpoint), endpoint), cloneEndpoint(updated), nil
+	return m.doneOp(locationOf(endpoint), endpoint), out, nil
+}
+
+// editEndpoint applies edit to an endpoint, stamps its update time and returns
+// a copy of the result.
+func (m *Mock) editEndpoint(name string, edit func(ep *driver.Endpoint)) (*driver.Endpoint, error) {
+	var out *driver.Endpoint
+
+	found, _ := m.endpoints.Mutate(name, func(p **driver.Endpoint) error {
+		edit(*p)
+		(*p).UpdateTime = m.now()
+		out = (*p).Clone()
+
+		return nil
+	})
+	if !found {
+		return nil, errors.Newf(errors.NotFound, "endpoint %q not found", name)
+	}
+
+	return out, nil
 }
 
 // evenTrafficSplit distributes 100% as evenly as possible across the deployed
@@ -156,27 +169,15 @@ func evenTrafficSplit(models []driver.DeployedModel) map[string]int {
 }
 
 func (m *Mock) UndeployModel(_ context.Context, endpoint, deployedModelID string) (*driver.Operation, *driver.Endpoint, error) {
-	ep, ok := m.endpoints.Get(endpoint)
-	if !ok {
-		return nil, nil, errors.Newf(errors.NotFound, "endpoint %q not found", endpoint)
+	out, err := m.editEndpoint(endpoint, func(ep *driver.Endpoint) {
+		ep.DeployedModels = slices.DeleteFunc(ep.DeployedModels, func(d driver.DeployedModel) bool { return d.ID == deployedModelID })
+		ep.TrafficSplit = evenTrafficSplit(ep.DeployedModels)
+	})
+	if err != nil {
+		return nil, nil, err
 	}
 
-	updated := cloneEndpoint(ep)
-
-	kept := make([]driver.DeployedModel, 0, len(updated.DeployedModels))
-
-	for _, d := range updated.DeployedModels {
-		if d.ID != deployedModelID {
-			kept = append(kept, d)
-		}
-	}
-
-	updated.DeployedModels = kept
-	updated.TrafficSplit = evenTrafficSplit(kept)
-	updated.UpdateTime = m.now()
-	m.endpoints.Set(endpoint, updated)
-
-	return m.doneOp(locationOf(endpoint), endpoint), cloneEndpoint(updated), nil
+	return m.doneOp(locationOf(endpoint), endpoint), out, nil
 }
 
 // Predict echoes the request instances back as predictions, which is

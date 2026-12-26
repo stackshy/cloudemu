@@ -31,10 +31,10 @@ func (m *Mock) CreateTopic(_ context.Context, t *mkdriver.Topic) (*mkdriver.Topi
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "topic %q already exists", key)
 	}
 
-	stored := cloneTopic(t)
+	stored := t.Clone()
 	m.topics.Set(key, stored)
 
-	out := cloneTopic(&stored)
+	out := stored.Clone()
 
 	return &out, nil
 }
@@ -54,7 +54,7 @@ func (m *Mock) GetTopic(_ context.Context, project, location, clusterID, id stri
 		return nil, topicNotFound(project, location, clusterID, id)
 	}
 
-	out := cloneTopic(&t)
+	out := t.Clone()
 
 	return &out, nil
 }
@@ -75,7 +75,7 @@ func (m *Mock) ListTopics(_ context.Context, project, location, clusterID string
 
 	for i := range all {
 		if strings.HasPrefix(topicName(all[i].Project, all[i].Location, all[i].ClusterID, all[i].ID), prefix) {
-			out = append(out, cloneTopic(&all[i]))
+			out = append(out, all[i].Clone())
 		}
 	}
 
@@ -99,7 +99,7 @@ func (m *Mock) UpdateTopic(_ context.Context, t *mkdriver.Topic, mask []string) 
 		return nil, topicNotFound(t.Project, t.Location, t.ClusterID, t.ID)
 	}
 
-	next := cloneTopic(&stored)
+	next := stored.Clone()
 	if err := applyTopicMask(&next, t, mask); err != nil {
 		return nil, err
 	}
@@ -115,7 +115,7 @@ func (m *Mock) UpdateTopic(_ context.Context, t *mkdriver.Topic, mask []string) 
 
 	m.topics.Set(key, next)
 
-	out := cloneTopic(&next)
+	out := next.Clone()
 
 	return &out, nil
 }

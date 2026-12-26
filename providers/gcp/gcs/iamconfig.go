@@ -35,48 +35,44 @@ func (m *Mock) SetBucketIAMConfigGCS(_ context.Context, bucket string, ublaEnabl
 		return cerrors.Newf(cerrors.InvalidArgument, "Invalid value for publicAccessPrevention: %s", publicAccessPrevention)
 	}
 
-	bkt, ok := m.buckets.Get(bucket)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
-	}
-
-	bkt.mu.Lock()
-	defer bkt.mu.Unlock()
-
-	if ublaEnabled != nil {
-		if *ublaEnabled {
-			bkt.ublaEnabled = true
-			// Preserve an existing lock window across a redundant enable; stamp a
-			// fresh one only on the enable transition.
-			if bkt.ublaLockedTime == "" {
-				lock := m.opts.Clock.Now().UTC().Add(ublaLockDays * gcsHoursPerDay * time.Hour)
-				bkt.ublaLockedTime = lock.Format(gcsTimeFormat)
-			}
-		} else {
-			bkt.ublaEnabled = false
-			bkt.ublaLockedTime = ""
+	return m.editSettings(bucket, func(s *bucketSettings) error {
+		if ublaEnabled != nil {
+			m.setUBLA(s, *ublaEnabled)
 		}
+
+		if publicAccessPrevention != "" {
+			s.publicAccessPrevention = publicAccessPrevention
+		}
+
+		return nil
+	})
+}
+
+// setUBLA toggles uniform bucket-level access. A redundant enable keeps the
+// lock window it has; only the enable transition stamps a fresh one.
+func (m *Mock) setUBLA(s *bucketSettings, on bool) {
+	s.ublaEnabled = on
+
+	if !on {
+		s.ublaLockedTime = ""
+		return
 	}
 
-	if publicAccessPrevention != "" {
-		bkt.publicAccessPrevention = publicAccessPrevention
+	if s.ublaLockedTime == "" {
+		lock := m.opts.Clock.Now().UTC().Add(ublaLockDays * gcsHoursPerDay * time.Hour)
+		s.ublaLockedTime = lock.Format(gcsTimeFormat)
 	}
-
-	return nil
 }
 
 // BucketIAMConfigGCS returns the bucket's UBLA enablement, its lockedTime (empty
 // when UBLA is off), and its public-access-prevention setting.
 func (m *Mock) BucketIAMConfigGCS(_ context.Context, bucket string) (enabled bool, lockedTime, publicAccessPrevention string, err error) {
-	bkt, ok := m.buckets.Get(bucket)
-	if !ok {
-		return false, "", "", cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
+	s, err := m.settingsOf(bucket)
+	if err != nil {
+		return false, "", "", err
 	}
 
-	bkt.mu.Lock()
-	defer bkt.mu.Unlock()
-
-	return bkt.ublaEnabled, bkt.ublaLockedTime, bkt.publicAccessPrevention, nil
+	return s.ublaEnabled, s.ublaLockedTime, s.publicAccessPrevention, nil
 }
 
 const papEnforced = "enforced"
@@ -97,9 +93,8 @@ func publicEntity(entity string) bool {
 }
 
 // publicACLBlocked rejects public ACL entries under public access prevention.
-// The caller holds bkt.mu.
-func publicACLBlocked(bkt *bucketMeta, entries []aclEntry) error {
-	if bkt.publicAccessPrevention != papEnforced {
+func publicACLBlocked(s *bucketSettings, entries []aclEntry) error {
+	if s.publicAccessPrevention != papEnforced {
 		return nil
 	}
 
@@ -113,9 +108,9 @@ func publicACLBlocked(bkt *bucketMeta, entries []aclEntry) error {
 }
 
 // publicPolicyBlocked rejects an IAM policy granting a public principal under
-// public access prevention. The caller holds bkt.mu.
-func publicPolicyBlocked(bkt *bucketMeta, policyJSON []byte) error {
-	if bkt.publicAccessPrevention != papEnforced {
+// public access prevention.
+func publicPolicyBlocked(s *bucketSettings, policyJSON []byte) error {
+	if s.publicAccessPrevention != papEnforced {
 		return nil
 	}
 

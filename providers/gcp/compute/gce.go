@@ -134,7 +134,7 @@ type instanceData struct {
 
 type asgData struct {
 	config   driver.AutoScalingGroup
-	policies *memstore.Store[driver.ScalingPolicy]
+	policies *memstore.Store[driver.ScalingPolicy] //clonegen:share
 }
 
 // Mock is an in-memory mock implementation of Google Compute Engine.

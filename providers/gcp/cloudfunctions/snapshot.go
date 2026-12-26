@@ -19,7 +19,7 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 // invisible to json.Marshal, so both are promoted to exported forms keyed by
 // their resource name. The mappings store holds a fully-exported
 // *EventSourceMappingInfo and round-trips through the generic memstore helper.
-// The registered Go handlers (funcData.handler and m.handlers), the wired
+// The registered Go handlers (m.handlers), the wired
 // monitoring/opts deps, and the mutex are intentionally not serialized: a
 // restored function reports its stored config and versions, and a Go handler is
 // re-registered by the host process. The bytes of a deployed package are not

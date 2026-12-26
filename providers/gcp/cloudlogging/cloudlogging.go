@@ -27,16 +27,17 @@ const (
 var _ driver.Logging = (*Mock)(nil)
 
 type logStream struct {
-	info   driver.LogStreamInfo
-	events []driver.LogEvent
-	mu     sync.RWMutex
+	info driver.LogStreamInfo
+	// events is append-only: a writer appends past the length every published
+	// copy sees, so clones share the array.
+	events []driver.LogEvent //clonegen:share
 }
 
 type logGroup struct {
 	info          driver.LogGroupInfo
-	streams       *memstore.Store[*logStream]
-	metricFilters *memstore.Store[*driver.MetricFilterInfo]
-	subFilters    *memstore.Store[*driver.SubscriptionFilterInfo]
+	streams       *memstore.Store[*logStream]                     //clonegen:share
+	metricFilters *memstore.Store[*driver.MetricFilterInfo]       //clonegen:share
+	subFilters    *memstore.Store[*driver.SubscriptionFilterInfo] //clonegen:share
 }
 
 // Mock is an in-memory mock implementation of GCP Cloud Logging.
@@ -177,7 +178,7 @@ func (m *Mock) GetLogGroup(ctx context.Context, name string) (*driver.LogGroupIn
 		return nil, errors.Newf(errors.NotFound, "log group %q not found", name)
 	}
 
-	result := g.info
+	result := g.Clone().info
 
 	return &result, nil
 }
@@ -201,7 +202,7 @@ func (m *Mock) ListLogGroups(ctx context.Context, filter scope.Scope) ([]driver.
 			continue
 		}
 
-		groups = append(groups, g.info)
+		groups = append(groups, g.Clone().info)
 	}
 
 	return groups, nil
@@ -277,9 +278,7 @@ func (m *Mock) ListLogStreams(ctx context.Context, logGroup string) ([]driver.Lo
 	streams := make([]driver.LogStreamInfo, 0, len(all))
 
 	for _, s := range all {
-		s.mu.RLock()
 		streams = append(streams, s.info)
-		s.mu.RUnlock()
 	}
 
 	return streams, nil
@@ -292,21 +291,18 @@ func (m *Mock) PutLogEvents(ctx context.Context, groupName, streamName string, e
 		return errors.Newf(errors.NotFound, "log group %q not found", groupName)
 	}
 
-	s, ok := g.streams.Get(streamName)
-	if !ok {
+	found, _ := g.streams.Mutate(streamName, func(p **logStream) error {
+		s := *p
+		s.events = append(s.events, events...)
+
+		if len(events) > 0 {
+			s.info.LastEvent = events[len(events)-1].Timestamp.UTC().Format(time.RFC3339)
+		}
+
+		return nil
+	})
+	if !found {
 		return errors.Newf(errors.NotFound, "log stream %q not found in group %q", streamName, groupName)
-	}
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	copied := make([]driver.LogEvent, len(events))
-	copy(copied, events)
-
-	s.events = append(s.events, copied...)
-
-	if len(events) > 0 {
-		s.info.LastEvent = events[len(events)-1].Timestamp.UTC().Format(time.RFC3339)
 	}
 
 	var totalBytes int64
@@ -314,14 +310,10 @@ func (m *Mock) PutLogEvents(ctx context.Context, groupName, streamName string, e
 		totalBytes += int64(len(e.Message))
 	}
 
-	// Copy-on-write: never mutate the stored *logGroup's info in place, or a
-	// concurrent GetLogGroup/ListLogGroups reading g.info without the store
-	// lock could observe a torn write.
-	m.groups.Update(m.gkey(ctx, groupName), func(lg *logGroup) *logGroup {
-		updated := *lg
-		updated.info.StoredBytes += totalBytes
+	_, _ = m.groups.Mutate(m.gkey(ctx, groupName), func(p **logGroup) error {
+		(*p).info.StoredBytes += totalBytes
 
-		return &updated
+		return nil
 	})
 
 	dims := map[string]string{"log_group": groupName}
@@ -383,9 +375,6 @@ func (*Mock) filterEvents(
 	input *driver.LogQueryInput,
 	retentionCutoff time.Time,
 ) []driver.LogEvent {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
 	var results []driver.LogEvent
 
 	for _, e := range s.events {
@@ -468,9 +457,6 @@ func (*Mock) matchEvents(
 	streamName string,
 	input *driver.FilterLogEventsInput,
 ) []driver.FilteredLogEvent {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
 	var results []driver.FilteredLogEvent
 
 	for _, e := range s.events {
@@ -636,36 +622,33 @@ func (m *Mock) DescribeSubscriptionFilters(ctx context.Context, logGroup string)
 
 // UpdateLogGroup replaces the mutable fields of an existing log group, using
 // ARM CreateOrUpdate-on-existing semantics (retention and tags come from
-// the request; identity and CreatedAt are preserved). The read-modify-write
-// runs under the store's lock (via Update) rather than mutating the stored
-// *logGroup's info in place, so a concurrent GetLogGroup can never observe a
-// torn write.
+// the request; identity and CreatedAt are preserved).
 //
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
 func (m *Mock) UpdateLogGroup(ctx context.Context, cfg driver.LogGroupConfig) (*driver.LogGroupInfo, error) {
 	var result driver.LogGroupInfo
 
-	found := m.groups.Update(m.gkey(ctx, cfg.Name), func(g *logGroup) *logGroup {
-		updated := *g
+	found, _ := m.groups.Mutate(m.gkey(ctx, cfg.Name), func(p **logGroup) error {
+		g := *p
 
 		if cfg.RetentionDays != 0 {
-			updated.info.RetentionDays = cfg.RetentionDays
+			g.info.RetentionDays = cfg.RetentionDays
 		}
 
 		if cfg.Tags != nil {
-			updated.info.Tags = maps.Clone(cfg.Tags)
+			g.info.Tags = maps.Clone(cfg.Tags)
 		}
 
 		if !cfg.Scope.IsZero() {
-			updated.info.Scope = cfg.Scope
-			updated.info.Scope.Project = g.info.Scope.Project
+			project := g.info.Scope.Project
+			g.info.Scope = cfg.Scope
+			g.info.Scope.Project = project
 		}
 
-		result = updated.info
+		result = g.Clone().info
 
-		return &updated
+		return nil
 	})
-
 	if !found {
 		return nil, errors.Newf(errors.NotFound, "log group %q not found", cfg.Name)
 	}

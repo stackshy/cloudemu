@@ -14,6 +14,7 @@ package datacatalog
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"sync"
 
@@ -222,7 +223,7 @@ func (m *Mock) CreateEntry(_ context.Context, cfg *dcdriver.EntryConfig) (*dcdri
 	entry := entryFromConfig(cfg)
 	m.entries.Set(key, entry)
 
-	out := cloneEntry(&entry)
+	out := entry.Clone()
 
 	return &out, nil
 }
@@ -239,7 +240,7 @@ func (m *Mock) GetEntry(_ context.Context, project, location, entryGroup, id str
 		return nil, notFound("entry", key)
 	}
 
-	out := cloneEntry(&entry)
+	out := entry.Clone()
 
 	return &out, nil
 }
@@ -256,7 +257,7 @@ func (m *Mock) ListEntries(_ context.Context, project, location, entryGroup stri
 	for i := range all {
 		key := entryName(all[i].Project, all[i].Location, all[i].EntryGroup, all[i].ID)
 		if strings.HasPrefix(key, prefix) {
-			out = append(out, cloneEntry(&all[i]))
+			out = append(out, all[i].Clone())
 		}
 	}
 
@@ -278,7 +279,7 @@ func (m *Mock) PatchEntry(_ context.Context, cfg *dcdriver.EntryConfig, mask []s
 	applyEntryMask(&entry, cfg, mask)
 	m.entries.Set(key, entry)
 
-	out := cloneEntry(&entry)
+	out := entry.Clone()
 
 	return &out, nil
 }
@@ -309,8 +310,8 @@ func entryFromConfig(cfg *dcdriver.EntryConfig) dcdriver.Entry {
 		UserSpecifiedType:   cfg.UserSpecifiedType,
 		UserSpecifiedSystem: cfg.UserSpecifiedSystem,
 		LinkedResource:      cfg.LinkedResource,
-		Schema:              cloneRaw(cfg.Schema),
-		GcsFilesetSpec:      cloneRaw(cfg.GcsFilesetSpec),
+		Schema:              slices.Clone(cfg.Schema),
+		GcsFilesetSpec:      slices.Clone(cfg.GcsFilesetSpec),
 	}
 }
 
@@ -329,7 +330,7 @@ func applyEntryMask(entry *dcdriver.Entry, cfg *dcdriver.EntryConfig, mask []str
 	}
 
 	if masked(mask, "schema") {
-		entry.Schema = cloneRaw(cfg.Schema)
+		entry.Schema = slices.Clone(cfg.Schema)
 	}
 }
 

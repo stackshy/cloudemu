@@ -71,48 +71,38 @@ func (m *Mock) CreatePeeringConnection(
 
 // AcceptPeeringConnection accepts a pending VPC network peering.
 func (m *Mock) AcceptPeeringConnection(_ context.Context, peeringID string) error {
-	p, ok := m.peerings.Get(peeringID)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "peering %q not found", peeringID)
-	}
-
-	if p.Status != PeeringStatusPending {
-		return cerrors.Newf(cerrors.FailedPrecondition, "peering %q is in state %q, expected %q",
-			peeringID, p.Status, PeeringStatusPending)
-	}
-
-	p.Status = PeeringStatusActive
-
-	return nil
+	return m.settlePeering(peeringID, PeeringStatusActive)
 }
 
 // RejectPeeringConnection rejects a pending VPC network peering.
 func (m *Mock) RejectPeeringConnection(_ context.Context, peeringID string) error {
-	p, ok := m.peerings.Get(peeringID)
-	if !ok {
+	return m.settlePeering(peeringID, PeeringStatusRejected)
+}
+
+// settlePeering moves a pending peering to status.
+func (m *Mock) settlePeering(peeringID, status string) error {
+	found, err := m.peerings.Mutate(peeringID, func(p **peeringData) error {
+		if (*p).Status != PeeringStatusPending {
+			return cerrors.Newf(cerrors.FailedPrecondition, "peering %q is in state %q, expected %q",
+				peeringID, (*p).Status, PeeringStatusPending)
+		}
+
+		(*p).Status = status
+
+		return nil
+	})
+	if !found {
 		return cerrors.Newf(cerrors.NotFound, "peering %q not found", peeringID)
 	}
 
-	if p.Status != PeeringStatusPending {
-		return cerrors.Newf(cerrors.FailedPrecondition, "peering %q is in state %q, expected %q",
-			peeringID, p.Status, PeeringStatusPending)
-	}
-
-	p.Status = PeeringStatusRejected
-
-	return nil
+	return err
 }
 
 // DeletePeeringConnection deletes a VPC network peering.
 func (m *Mock) DeletePeeringConnection(_ context.Context, peeringID string) error {
-	p, ok := m.peerings.Get(peeringID)
-	if !ok {
+	if !m.peerings.Delete(peeringID) {
 		return cerrors.Newf(cerrors.NotFound, "peering %q not found", peeringID)
 	}
-
-	p.Status = PeeringStatusDeleted
-
-	m.peerings.Delete(peeringID)
 
 	return nil
 }

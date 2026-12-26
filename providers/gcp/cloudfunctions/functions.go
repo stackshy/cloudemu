@@ -44,17 +44,16 @@ type aliasData struct {
 }
 
 type layerData struct {
-	versions *memstore.Store[*driver.LayerVersion]
+	versions *memstore.Store[*driver.LayerVersion] //clonegen:share
 	nextVer  int
 }
 
 type funcData struct {
 	info         driver.FunctionInfo
-	handler      driver.HandlerFunc
 	engineBacked bool // real code deployed to the configured FunctionEngine
 	versions     []*versionData
 	nextVersion  int
-	aliases      *memstore.Store[*aliasData]
+	aliases      *memstore.Store[*aliasData] //clonegen:share
 	concurrency  *driver.ConcurrencyConfig
 }
 
@@ -162,12 +161,8 @@ func (m *Mock) CreateFunction(ctx context.Context, cfg driver.FunctionConfig) (*
 		LastModified: m.opts.Clock.Now().UTC().Format(time.RFC3339),
 	}
 
-	m.handlersMu.RLock()
-	h := m.handlers[cfg.Name]
-	m.handlersMu.RUnlock()
-
 	fd := funcData{
-		info: info, handler: h,
+		info:        info,
 		nextVersion: initialVersion,
 		aliases:     memstore.New[*aliasData](),
 	}
@@ -205,7 +200,7 @@ func (m *Mock) CreateFunction(ctx context.Context, cfg driver.FunctionConfig) (*
 		_ = funcengine.Remove(ctx, m.opts.FunctionEngine, cfg.Name)
 	}
 
-	result := info
+	result := fd.Clone().info
 
 	return &result, nil
 }
@@ -233,9 +228,7 @@ func (m *Mock) GetFunction(_ context.Context, name string) (*driver.FunctionInfo
 		return nil, cerrors.Newf(cerrors.NotFound, "function %s not found", name)
 	}
 
-	info := fd.info
-	info.Environment = maps.Clone(info.Environment)
-	info.Tags = maps.Clone(info.Tags)
+	info := fd.Clone().info
 
 	return &info, nil
 }
@@ -245,7 +238,7 @@ func (m *Mock) ListFunctions(_ context.Context) ([]driver.FunctionInfo, error) {
 	infos := make([]driver.FunctionInfo, 0, len(all))
 
 	for i := range all {
-		infos = append(infos, all[i].info)
+		infos = append(infos, all[i].Clone().info)
 	}
 
 	return infos, nil
@@ -288,11 +281,17 @@ func (m *Mock) UpdateFunction(ctx context.Context, name string, cfg driver.Funct
 	// write: either the delete lands first and this reports NotFound (below),
 	// leaving the entry gone, or this write lands first and the delete then
 	// removes it cleanly, never a stale resurrection of a deleted entry.
+	var result driver.FunctionInfo
+
 	ok = m.funcs.Update(name, func(cur funcData) funcData {
-		cur.info = info
+		applyConfigUpdates(&cur.info, cfg)
+		cur.info.LastModified = info.LastModified
+
 		if deployed {
 			cur.engineBacked = backed
 		}
+
+		result = cur.Clone().info
 
 		return cur
 	})
@@ -307,8 +306,6 @@ func (m *Mock) UpdateFunction(ctx context.Context, name string, cfg driver.Funct
 		return nil, cerrors.Newf(cerrors.NotFound, "function %s not found", name)
 	}
 
-	result := info
-
 	return &result, nil
 }
 
@@ -318,12 +315,9 @@ func (m *Mock) Invoke(ctx context.Context, input driver.InvokeInput) (*driver.In
 		return nil, cerrors.Newf(cerrors.NotFound, "function %s not found", input.FunctionName)
 	}
 
-	h := fd.handler
-	if h == nil {
-		m.handlersMu.RLock()
-		h = m.handlers[input.FunctionName]
-		m.handlersMu.RUnlock()
-	}
+	m.handlersMu.RLock()
+	h := m.handlers[input.FunctionName]
+	m.handlersMu.RUnlock()
 
 	if h == nil && fd.engineBacked {
 		return m.invokeEngine(ctx, input)
@@ -395,11 +389,6 @@ func (m *Mock) RegisterHandler(name string, handler driver.HandlerFunc) {
 	m.handlersMu.Lock()
 	m.handlers[name] = handler
 	m.handlersMu.Unlock()
-
-	if fd, ok := m.funcs.Get(name); ok {
-		fd.handler = handler
-		m.funcs.Set(name, fd)
-	}
 }
 
 // applyConfigUpdates applies non-zero config fields to the function info.

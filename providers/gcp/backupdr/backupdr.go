@@ -9,6 +9,7 @@ package backupdr
 import (
 	"context"
 	"fmt"
+	"maps"
 	"sync"
 	"sync/atomic"
 
@@ -106,13 +107,13 @@ func (m *Mock) CreateBackupVault(_ context.Context, cfg *bdrdriver.BackupVaultCo
 		Location:                               cfg.Location,
 		ID:                                     cfg.ID,
 		Description:                            cfg.Description,
-		Labels:                                 cloneStrMap(cfg.Labels),
-		Annotations:                            cloneStrMap(cfg.Annotations),
+		Labels:                                 maps.Clone(cfg.Labels),
+		Annotations:                            maps.Clone(cfg.Annotations),
 		BackupMinimumEnforcedRetentionDuration: cfg.BackupMinimumEnforcedRetentionDuration,
 		BackupRetentionInheritance:             cfg.BackupRetentionInheritance,
 		EffectiveTime:                          cfg.EffectiveTime,
 		AccessRestriction:                      defaultAccessRestriction(cfg.AccessRestriction),
-		EncryptionConfig:                       cloneEncryption(cfg.EncryptionConfig),
+		EncryptionConfig:                       cfg.EncryptionConfig.Clone(),
 		State:                                  stateActive,
 		ServiceAccount:                         serviceAccount(cfg.Project),
 		UID:                                    idgen.UUID(),
@@ -127,7 +128,7 @@ func (m *Mock) CreateBackupVault(_ context.Context, cfg *bdrdriver.BackupVaultCo
 	}
 
 	op := m.newOp(cfg.Project, cfg.Location, opCreate, key, cfg.ValidateOnly)
-	out := cloneVault(&v)
+	out := v.Clone()
 
 	return &out, op, nil
 }
@@ -142,7 +143,7 @@ func (m *Mock) GetBackupVault(_ context.Context, project, location, id string) (
 		return nil, notFoundErr(project, location, id)
 	}
 
-	out := cloneVault(&v)
+	out := v.Clone()
 
 	return &out, nil
 }
@@ -161,7 +162,7 @@ func (m *Mock) ListBackupVaults(_ context.Context, project, location string) ([]
 			continue
 		}
 
-		out = append(out, cloneVault(&all[i]))
+		out = append(out, all[i].Clone())
 	}
 
 	return out, nil
@@ -208,7 +209,7 @@ func (m *Mock) UpdateBackupVault(_ context.Context, cfg *bdrdriver.BackupVaultCo
 	}
 
 	op := m.newOp(cfg.Project, cfg.Location, opUpdate, key, cfg.ValidateOnly)
-	out := cloneVault(&v)
+	out := v.Clone()
 
 	return &out, op, nil
 }

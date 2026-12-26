@@ -92,12 +92,12 @@ func (m *Mock) CreateEndpoint(_ context.Context, cfg *idsdriver.Config) (
 		ID:         cfg.ID,
 		CreateTime: now,
 		UpdateTime: now,
-		Fields:     cloneRawMap(cfg.Fields),
+		Fields:     cfg.Fields,
 	}
-	m.endpoints.Set(key, res)
+	m.endpoints.Set(key, res.Clone())
 
 	op := m.newOp(cfg.Project, cfg.Location, "create", key)
-	out := cloneResource(&res)
+	out := res.Clone()
 
 	return &out, op, nil
 }
@@ -112,7 +112,7 @@ func (m *Mock) GetEndpoint(_ context.Context, project, location, id string) (*id
 		return nil, notFoundErr(project, location, id)
 	}
 
-	out := cloneResource(&r)
+	out := r.Clone()
 
 	return &out, nil
 }
@@ -130,7 +130,7 @@ func (m *Mock) ListEndpoints(_ context.Context, project, location string) ([]ids
 	for i := range all {
 		key := resourceName(all[i].Project, all[i].Location, all[i].ID)
 		if strings.HasPrefix(key, prefix) {
-			out = append(out, cloneResource(&all[i]))
+			out = append(out, all[i].Clone())
 		}
 	}
 
@@ -153,12 +153,13 @@ func (m *Mock) PatchEndpoint(_ context.Context, cfg *idsdriver.Config, mask []st
 		return nil, nil, notFoundErr(cfg.Project, cfg.Location, cfg.ID)
 	}
 
+	r = r.Clone()
 	applyMask(&r, cfg.Fields, mask)
 	r.UpdateTime = m.opts.Clock.Now().UTC()
 	m.endpoints.Set(key, r)
 
 	op := m.newOp(cfg.Project, cfg.Location, "update", key)
-	out := cloneResource(&r)
+	out := r.Clone()
 
 	return &out, op, nil
 }

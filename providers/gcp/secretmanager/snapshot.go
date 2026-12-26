@@ -32,14 +32,12 @@ func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen,
 	snap := secretsSnapshot{Secrets: make(map[string]*secretSnapshot)}
 
 	for name, sd := range m.secrets.All() {
-		sd.mu.RLock()
 		snap.Secrets[name] = &secretSnapshot{
 			Info:       sd.info,
 			Versions:   sd.versions,
 			VerCounter: sd.verCounter,
 			IAM:        sd.iam,
 		}
-		sd.mu.RUnlock()
 	}
 
 	return snapshot.Encoded(snap)

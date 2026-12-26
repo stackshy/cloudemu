@@ -165,52 +165,19 @@ func (m *Mock) CreateCachedContent(_ context.Context, cfg driver.CachedContentCo
 		Name:              name,
 		Model:             cfg.Model,
 		DisplayName:       cfg.DisplayName,
-		Contents:          cloneContents(cfg.Contents),
-		SystemInstruction: cloneContent(cfg.SystemInstruction),
+		Contents:          cfg.Contents,
+		SystemInstruction: cfg.SystemInstruction.Clone(),
 		CreateTime:        created.Format(time.RFC3339),
 		ExpireTime:        expire.Format(time.RFC3339),
 	}
-	m.cachedContent.Set(name, cc)
+	m.cachedContent.Set(name, cc.Clone())
 
-	return cloneCachedContent(cc), nil
+	return cc.Clone(), nil
 }
 
 // defaultCacheTTLSeconds matches Vertex's default context-cache lifetime (1h)
 // when the caller omits an explicit TTL.
 const defaultCacheTTLSeconds = 3600
-
-func cloneContents(in []driver.Content) []driver.Content {
-	if in == nil {
-		return nil
-	}
-
-	out := make([]driver.Content, len(in))
-	for i := range in {
-		out[i] = in[i]
-		out[i].Parts = append([]driver.Part(nil), in[i].Parts...)
-	}
-
-	return out
-}
-
-func cloneContent(in *driver.Content) *driver.Content {
-	if in == nil {
-		return nil
-	}
-
-	out := *in
-	out.Parts = append([]driver.Part(nil), in.Parts...)
-
-	return &out
-}
-
-func cloneCachedContent(in *driver.CachedContent) *driver.CachedContent {
-	out := *in
-	out.Contents = cloneContents(in.Contents)
-	out.SystemInstruction = cloneContent(in.SystemInstruction)
-
-	return &out
-}
 
 func (m *Mock) GetCachedContent(_ context.Context, name string) (*driver.CachedContent, error) {
 	cc, ok := m.cachedContent.Get(name)
@@ -218,7 +185,7 @@ func (m *Mock) GetCachedContent(_ context.Context, name string) (*driver.CachedC
 		return nil, errors.Newf(errors.NotFound, "cached content %q not found", name)
 	}
 
-	return cloneCachedContent(cc), nil
+	return cc.Clone(), nil
 }
 
 func (m *Mock) ListCachedContents(_ context.Context, location string) ([]driver.CachedContent, error) {
@@ -226,7 +193,7 @@ func (m *Mock) ListCachedContents(_ context.Context, location string) ([]driver.
 
 	for _, cc := range m.cachedContent.All() {
 		if location == "" || locationOf(cc.Name) == location {
-			out = append(out, *cloneCachedContent(cc))
+			out = append(out, *cc.Clone())
 		}
 	}
 

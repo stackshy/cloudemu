@@ -95,37 +95,45 @@ func (m *Mock) DescribeNetworkACLs(_ context.Context, ids []string) ([]driver.Ne
 
 // AddNetworkACLRule adds a rule to the specified firewall policy, keeping rules sorted.
 func (m *Mock) AddNetworkACLRule(_ context.Context, aclID string, rule *driver.NetworkACLRule) error {
-	acl, ok := m.networkACLs.Get(aclID)
-	if !ok {
+	found, err := m.networkACLs.Mutate(aclID, func(p **networkACLData) error {
+		acl := *p
+
+		acl.Rules = append(acl.Rules, *rule)
+		sort.Slice(acl.Rules, func(i, j int) bool {
+			return acl.Rules[i].RuleNumber < acl.Rules[j].RuleNumber
+		})
+
+		return nil
+	})
+	if !found {
 		return cerrors.Newf(cerrors.NotFound, "firewall policy %q not found", aclID)
 	}
 
-	acl.Rules = append(acl.Rules, *rule)
-	sort.Slice(acl.Rules, func(i, j int) bool {
-		return acl.Rules[i].RuleNumber < acl.Rules[j].RuleNumber
-	})
-
-	return nil
+	return err
 }
 
 // RemoveNetworkACLRule removes a rule by rule number and direction.
 func (m *Mock) RemoveNetworkACLRule(
 	_ context.Context, aclID string, ruleNumber int, egress bool,
 ) error {
-	acl, ok := m.networkACLs.Get(aclID)
-	if !ok {
+	found, err := m.networkACLs.Mutate(aclID, func(p **networkACLData) error {
+		acl := *p
+
+		for i, r := range acl.Rules {
+			if r.RuleNumber == ruleNumber && r.Egress == egress {
+				acl.Rules = append(acl.Rules[:i], acl.Rules[i+1:]...)
+				return nil
+			}
+		}
+
+		return cerrors.Newf(cerrors.NotFound,
+			"rule %d not found in firewall policy %q", ruleNumber, aclID)
+	})
+	if !found {
 		return cerrors.Newf(cerrors.NotFound, "firewall policy %q not found", aclID)
 	}
 
-	for i, r := range acl.Rules {
-		if r.RuleNumber == ruleNumber && r.Egress == egress {
-			acl.Rules = append(acl.Rules[:i], acl.Rules[i+1:]...)
-			return nil
-		}
-	}
-
-	return cerrors.Newf(cerrors.NotFound,
-		"rule %d not found in firewall policy %q", ruleNumber, aclID)
+	return err
 }
 
 func toNetworkACLInfo(acl *networkACLData) driver.NetworkACL {

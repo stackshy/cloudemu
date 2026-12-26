@@ -2,7 +2,7 @@ package bigquery
 
 import (
 	"context"
-	"sort"
+	"slices"
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -29,7 +29,7 @@ func (m *Mock) InsertTable(_ context.Context, project, datasetID string, tbl *dr
 	}
 
 	now := m.now()
-	stored := cloneTable(tbl)
+	stored := tbl.Clone()
 	stored.ProjectID = project
 	stored.DatasetID = datasetID
 	stored.Type = tableType(tbl)
@@ -37,16 +37,11 @@ func (m *Mock) InsertTable(_ context.Context, project, datasetID string, tbl *dr
 	stored.CreationTime = now
 	stored.LastModifiedTime = now
 
-	entry.mu.Lock()
-	defer entry.mu.Unlock()
-
-	if _, exists := entry.tables[tbl.TableID]; exists {
+	if !entry.tables.SetIfAbsent(tbl.TableID, stored) {
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "table %s:%s.%s already exists", project, datasetID, tbl.TableID)
 	}
 
-	entry.tables[tbl.TableID] = stored
-
-	return cloneTable(stored), nil
+	return stored.Clone(), nil
 }
 
 // GetTable returns the table, or NotFound.
@@ -56,15 +51,12 @@ func (m *Mock) GetTable(_ context.Context, project, datasetID, tableID string) (
 		return nil, notFoundDataset(project, datasetID)
 	}
 
-	entry.mu.RLock()
-	defer entry.mu.RUnlock()
-
-	tbl, ok := entry.tables[tableID]
+	tbl, ok := entry.tables.Get(tableID)
 	if !ok {
 		return nil, notFoundTable(project, datasetID, tableID)
 	}
 
-	return cloneTable(tbl), nil
+	return tbl.Clone(), nil
 }
 
 // ListTables returns every table in the dataset ordered by tableId.
@@ -74,15 +66,12 @@ func (m *Mock) ListTables(_ context.Context, project, datasetID string) ([]*driv
 		return nil, notFoundDataset(project, datasetID)
 	}
 
-	entry.mu.RLock()
-	defer entry.mu.RUnlock()
+	tables := entry.tables.SortedValues()
+	out := make([]*driver.Table, 0, len(tables))
 
-	out := make([]*driver.Table, 0, len(entry.tables))
-	for _, tbl := range entry.tables {
-		out = append(out, cloneTable(tbl))
+	for _, tbl := range tables {
+		out = append(out, tbl.Clone())
 	}
-
-	sort.Slice(out, func(i, j int) bool { return out[i].TableID < out[j].TableID })
 
 	return out, nil
 }
@@ -114,24 +103,28 @@ func (m *Mock) applyTable(
 		return nil, notFoundDataset(project, datasetID)
 	}
 
-	entry.mu.Lock()
-	defer entry.mu.Unlock()
+	var out *driver.Table
 
-	tbl, ok := entry.tables[tableID]
-	if !ok {
+	found, err := entry.tables.Mutate(tableID, func(p **driver.Table) error {
+		tbl := *p
+
+		if patch.Etag != "" && patch.Etag != tbl.Etag {
+			return cerrors.Newf(cerrors.FailedPrecondition, "etag mismatch for table %s:%s.%s", project, datasetID, tableID)
+		}
+
+		applyTableFields(tbl, patch, replace)
+		tbl.Type = tableType(tbl)
+		tbl.Etag = newEtag()
+		tbl.LastModifiedTime = m.now()
+		out = tbl.Clone()
+
+		return nil
+	})
+	if !found {
 		return nil, notFoundTable(project, datasetID, tableID)
 	}
 
-	if patch.Etag != "" && patch.Etag != tbl.Etag {
-		return nil, cerrors.Newf(cerrors.FailedPrecondition, "etag mismatch for table %s:%s.%s", project, datasetID, tableID)
-	}
-
-	applyTableFields(tbl, patch, replace)
-	tbl.Type = tableType(tbl)
-	tbl.Etag = newEtag()
-	tbl.LastModifiedTime = m.now()
-
-	return cloneTable(tbl), nil
+	return out, err
 }
 
 // applyTableFields mutates tbl per patch. In replace mode an omitted field is
@@ -150,7 +143,7 @@ func applyTableFields(tbl *driver.Table, patch *driver.TablePatch, replace bool)
 	}
 
 	if patch.SchemaSet {
-		tbl.Schema = cloneFields(patch.Schema)
+		tbl.Schema = (&driver.Table{Schema: patch.Schema}).Clone().Schema
 	} else if replace {
 		tbl.Schema = nil
 	}
@@ -171,7 +164,7 @@ func applyTableSubResources(tbl *driver.Table, patch *driver.TablePatch, replace
 	}
 
 	if patch.ClusteringSet {
-		tbl.Clustering = cloneStrings(patch.Clustering)
+		tbl.Clustering = slices.Clone(patch.Clustering)
 	} else if replace {
 		tbl.Clustering = nil
 	}
@@ -211,14 +204,9 @@ func (m *Mock) DeleteTable(_ context.Context, project, datasetID, tableID string
 		return notFoundDataset(project, datasetID)
 	}
 
-	entry.mu.Lock()
-	defer entry.mu.Unlock()
-
-	if _, ok := entry.tables[tableID]; !ok {
+	if !entry.tables.Delete(tableID) {
 		return notFoundTable(project, datasetID, tableID)
 	}
-
-	delete(entry.tables, tableID)
 
 	return nil
 }

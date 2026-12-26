@@ -27,7 +27,6 @@ providers/azure/sql/sql.go:Mock.transitionInstance	debt	I2	WS4-13
 providers/azure/sql/subresources.go:Mock.CreateElasticPool	debt	I2	WS4-13
 providers/gcp/artifactregistry/artifactregistry.go:Mock.GetImage	debt	I2	WS4-14
 providers/gcp/artifactregistry/artifactregistry.go:Mock.PutImage	debt	I2	WS4-14
-providers/gcp/cloudlogging/cloudlogging.go:Mock.PutLogEvents	debt	I2	WS4-14	2
 providers/gcp/cloudsql/cloudsql.go:Mock.ModifyInstance	debt	I2	WS4-14
 providers/gcp/cloudsql/cloudsql.go:Mock.RebootInstance	debt	I2	WS4-14
 providers/gcp/cloudsql/cloudsql.go:Mock.RestoreBackup	debt	I2	WS4-14
@@ -35,7 +34,3 @@ providers/gcp/cloudsql/cloudsql.go:Mock.StartInstance	debt	I2	WS4-14
 providers/gcp/cloudsql/cloudsql.go:Mock.StopInstance	debt	I2	WS4-14
 providers/gcp/cloudsql/subresources.go:Mock.FailoverInstance	debt	I2	WS4-14
 providers/gcp/gke/gke.go:Mock.CreateCluster	debt	I2	WS4-14
-providers/gcp/pubsub/pubsub.go:Mock.DeleteMessage	debt	I2	WS4-14
-providers/gcp/pubsub/pubsub.go:Mock.ReceiveMessages	debt	I2	WS4-14	2
-providers/gcp/pubsub/pubsub.go:Mock.ReceiveMessagesWithOptions	debt	I2	WS4-14	2
-providers/gcp/pubsub/pubsub.go:Mock.SendMessage	debt	I2	WS4-14	2

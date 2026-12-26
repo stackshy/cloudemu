@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
@@ -107,7 +106,7 @@ func (m *Mock) Snapshot(_ context.Context, o snapshot.Options) (snapshot.Frozen,
 	bodies := &snapshot.Bodies{Options: o}
 
 	for name, bkt := range m.buckets.All() {
-		snap.Buckets[name] = snapshotBucket(bkt, bodies)
+		snap.Buckets[name] = m.snapshotBucket(bkt, bodies)
 	}
 
 	if keys := m.hmacKeys.All(); len(keys) > 0 {
@@ -124,53 +123,43 @@ func (m *Mock) Snapshot(_ context.Context, o snapshot.Options) (snapshot.Frozen,
 	return bodies.Frozen(snap), nil
 }
 
-func snapshotBucket(bkt *bucketMeta, bodies *snapshot.Bodies) *bucketSnapshot {
+// snapshotBucket captures one bucket. It takes the record lock, so a generation
+// on its way from live to noncurrent or soft-deleted is captured exactly once.
+func (m *Mock) snapshotBucket(bkt *bucketMeta, bodies *snapshot.Bodies) *bucketSnapshot {
+	unlock := m.lockWrites(bkt.Name)
+	defer unlock()
+
+	s := bkt.settings.Load()
 	bs := &bucketSnapshot{
 		Name: bkt.Name, Region: bkt.Region, Project: bkt.Project, CreatedAt: bkt.CreatedAt,
-		Versioning: bkt.versioning, VersioningSet: bkt.versioningSet,
-		Lifecycle: bkt.lifecycle, LifecycleRaw: bkt.gcsLifecycleRaw, Policy: bkt.policy,
-		CORS: bkt.corsConfig, Encryption: bkt.encryption, Tags: bkt.tags,
-		Location: bkt.location, StorageClass: bkt.storageClass,
-		Metageneration: bkt.metageneration, Updated: bkt.updated, IAMPolicy: bkt.iamPolicy,
-		UBLAEnabled: bkt.ublaEnabled, UBLALockedTime: bkt.ublaLockedTime,
-		PublicAccessPrevention: bkt.publicAccessPrevention,
-		RetentionPeriod:        bkt.retentionPeriod,
-		RetentionEffectiveTime: bkt.retentionEffectiveTime,
-		RetentionLocked:        bkt.retentionLocked,
+		Versioning: s.versioning, VersioningSet: s.versioningSet,
+		Lifecycle: s.lifecycle, LifecycleRaw: s.gcsLifecycleRaw, Policy: s.policy,
+		CORS: s.corsConfig, Encryption: s.encryption, Tags: s.tags,
+		Location: s.location, StorageClass: s.storageClass,
+		Metageneration: s.metageneration, Updated: s.updated, IAMPolicy: s.iamPolicy,
+		UBLAEnabled: s.ublaEnabled, UBLALockedTime: s.ublaLockedTime,
+		PublicAccessPrevention: s.publicAccessPrevention,
+		RetentionPeriod:        s.retentionPeriod,
+		RetentionEffectiveTime: s.retentionEffectiveTime,
+		RetentionLocked:        s.retentionLocked,
 		Objects:                make(map[string]*objectSnapshot, bkt.objects.Len()),
+		Versions:               snapshotChains(bkt.versions.All(), bodies),
+		Notifications:          s.notifications,
+		ACL:                    s.acl,
+		DefaultObjectACL:       s.defaultObjectACL,
+		SoftDeleteSeconds:      s.softDeleteSeconds,
+		SoftDeleteEffective:    s.softDeleteEffective,
+		SoftDeleted:            snapshotChains(bkt.softDeleted.All(), bodies),
+		ObjectRetention:        s.objectRetention,
+		DefaultEventBasedHold:  s.defaultEventBasedHold,
+		Extras:                 s.extras,
 	}
 
 	for key, obj := range bkt.objects.All() {
 		bs.Objects[key] = objectToSnapshot(obj, bodies)
 	}
 
-	snapshotBucketVersionsAndNotifications(bkt, bs, bodies)
-
 	return bs
-}
-
-// snapshotBucketVersionsAndNotifications captures the archived (noncurrent)
-// object generations and the bucket's Pub/Sub notification configs, both guarded
-// by bkt.mu.
-func snapshotBucketVersionsAndNotifications(bkt *bucketMeta, bs *bucketSnapshot, bodies *snapshot.Bodies) {
-	bkt.mu.Lock()
-	defer bkt.mu.Unlock()
-
-	bs.Versions = snapshotChains(bkt.versions, bodies)
-	bs.SoftDeleted = snapshotChains(bkt.softDeleted, bodies)
-	bs.SoftDeleteSeconds, bs.SoftDeleteEffective = bkt.softDeleteSeconds, bkt.softDeleteEffective
-	bs.ObjectRetention, bs.DefaultEventBasedHold = bkt.objectRetention, bkt.defaultEventBasedHold
-	bs.Extras = bkt.extras
-
-	bs.ACL = bkt.acl
-	bs.DefaultObjectACL = bkt.defaultObjectACL
-
-	if len(bkt.notifications) > 0 {
-		bs.Notifications = make(map[string]driver.GCSNotificationConfig, len(bkt.notifications))
-		for id, cfg := range bkt.notifications {
-			bs.Notifications[id] = cfg
-		}
-	}
 }
 
 // snapshotChains serializes per-key generation chains, nil when there are none.
@@ -251,20 +240,7 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 }
 
 func restoreBucket(seg snapshot.Segment, bs *bucketSnapshot) (*bucketMeta, error) {
-	versions, err := restoreVersions(seg, bs.Versions)
-	if err != nil {
-		return nil, err
-	}
-
-	softDeleted, err := restoreVersions(seg, bs.SoftDeleted)
-	if err != nil {
-		return nil, err
-	}
-
-	bkt := &bucketMeta{
-		Name: bs.Name, Region: bs.Region, Project: bs.Project, CreatedAt: bs.CreatedAt,
-		objects:    memstore.New[*gcsObject](),
-		multiparts: memstore.New[*gcsMultipartUpload](),
+	s := &bucketSettings{
 		versioning: bs.Versioning, versioningSet: bs.VersioningSet,
 		lifecycle: bs.Lifecycle, gcsLifecycleRaw: bs.LifecycleRaw, policy: bs.Policy, corsConfig: bs.CORS,
 		encryption: bs.Encryption, tags: bs.Tags,
@@ -275,16 +251,13 @@ func restoreBucket(seg snapshot.Segment, bs *bucketSnapshot) (*bucketMeta, error
 		retentionPeriod:        bs.RetentionPeriod,
 		retentionEffectiveTime: bs.RetentionEffectiveTime,
 		retentionLocked:        bs.RetentionLocked,
-		versions:               versions,
-		notifications:          bs.Notifications,
-		acl:                    bs.ACL,
-		defaultObjectACL:       bs.DefaultObjectACL,
-		softDeleteSeconds:      bs.SoftDeleteSeconds,
-		softDeleteEffective:    bs.SoftDeleteEffective,
-		objectRetention:        bs.ObjectRetention,
-		defaultEventBasedHold:  bs.DefaultEventBasedHold,
-		extras:                 bs.Extras,
 	}
+	s.notifications, s.acl, s.defaultObjectACL = bs.Notifications, bs.ACL, bs.DefaultObjectACL
+	s.softDeleteSeconds, s.softDeleteEffective = bs.SoftDeleteSeconds, bs.SoftDeleteEffective
+	s.objectRetention, s.defaultEventBasedHold, s.extras = bs.ObjectRetention, bs.DefaultEventBasedHold, bs.Extras
+
+	bkt := newBucketMeta(s)
+	bkt.Name, bkt.Region, bkt.Project, bkt.CreatedAt = bs.Name, bs.Region, bs.Project, bs.CreatedAt
 
 	for key, os := range bs.Objects {
 		obj, err := snapshotToObject(seg, os)
@@ -295,36 +268,29 @@ func restoreBucket(seg snapshot.Segment, bs *bucketSnapshot) (*bucketMeta, error
 		bkt.objects.Set(key, obj)
 	}
 
-	for _, chain := range softDeleted {
-		for _, obj := range chain {
-			addSoftDeletedLocked(bkt, obj)
-		}
-	}
-
-	return bkt, nil
-}
-
-// restoreVersions rebuilds the archived (noncurrent) generation chains,
-// preserving order. An empty history yields a fresh, non-nil map so the write
-// path can append without a nil check.
-func restoreVersions(seg snapshot.Segment, snap map[string][]*objectSnapshot) (map[string][]*gcsObject, error) {
-	versions := make(map[string][]*gcsObject, len(snap))
-
-	for key, chain := range snap {
-		out := make([]*gcsObject, 0, len(chain))
+	for key, chain := range bs.Versions {
 		for _, os := range chain {
 			obj, err := snapshotToObject(seg, os)
 			if err != nil {
 				return nil, err
 			}
 
-			out = append(out, obj)
+			appendGeneration(bkt.versions, key, obj)
 		}
-
-		versions[key] = out
 	}
 
-	return versions, nil
+	for _, chain := range bs.SoftDeleted {
+		for _, os := range chain {
+			obj, err := snapshotToObject(seg, os)
+			if err != nil {
+				return nil, err
+			}
+
+			addSoftDeleted(bkt, obj)
+		}
+	}
+
+	return bkt, nil
 }
 
 // snapshotToObject reconstructs a stored gcsObject from its serialized form. An

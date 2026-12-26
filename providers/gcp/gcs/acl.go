@@ -216,86 +216,126 @@ func ublaACLError(verb, scope string) error {
 		"Cannot %s legacy ACL for %s when uniform bucket-level access is enabled. Read more at %s", verb, noun, ublaDocsLink)
 }
 
-// aclView returns the effective ACL for a scope; the caller holds bkt.mu.
-func aclView(bkt *bucketMeta, scope string, obj *gcsObject) []aclEntry {
+// aclView returns the effective ACL for a scope.
+func aclView(s *bucketSettings, scope string, obj *gcsObject) []aclEntry {
 	switch scope {
 	case aclScopeBucket:
-		return bkt.acl
+		return s.acl
 	case aclScopeDefaultObject:
-		return bkt.defaultObjectACL
+		return s.defaultObjectACL
 	}
 
 	return obj.ACL
 }
 
-// aclTarget resolves the bucket (and object for the object scope) an ACL call
-// addresses and rejects it with 400 when UBLA is on. On success it returns with
-// bkt.mu held; the caller unlocks it.
-func (m *Mock) aclTarget(bucket, scope, object, verb string) (*bucketMeta, *gcsObject, error) {
+// readACL returns the scope's current ACL, shared and read-only. It answers 400
+// when UBLA is on.
+func (m *Mock) readACL(bucket, scope, object, verb string) ([]aclEntry, error) {
 	bkt, ok := m.buckets.Get(bucket)
 	if !ok {
-		return nil, nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
+		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
 	var obj *gcsObject
 
 	if scope == aclScopeObject {
 		if obj, ok = bkt.objects.Get(object); !ok {
-			return nil, nil, cerrors.Newf(cerrors.NotFound, "No such object: %s/%s", bucket, object)
+			return nil, noSuchObject(bucket, object)
 		}
 	}
 
-	bkt.mu.Lock()
-
-	if bkt.ublaEnabled {
-		bkt.mu.Unlock()
-		return nil, nil, ublaACLError(verb, scope)
+	s := bkt.settings.Load()
+	if s.ublaEnabled {
+		return nil, ublaACLError(verb, scope)
 	}
 
-	return bkt, obj, nil
+	return aclView(s, scope, obj), nil
 }
 
-// putACL stores entries for the scope; the caller holds bkt.mu. Object ACLs are
-// copy-on-write so a concurrent reader never sees a half-updated object.
-func putACL(bkt *bucketMeta, scope string, obj *gcsObject, entries []aclEntry) {
-	if entries == nil {
-		entries = []aclEntry{}
+func noSuchObject(bucket, object string) error {
+	return cerrors.Newf(cerrors.NotFound, "No such object: %s/%s", bucket, object)
+}
+
+// editACL replaces the scope's ACL with what fn makes of a copy of the current
+// one, as one step. fn also gets the settings that restrict the result.
+func (m *Mock) editACL(
+	ctx context.Context, bucket, scope, object, verb string, fn func(s *bucketSettings, cur []aclEntry) ([]aclEntry, error),
+) error {
+	if scope == aclScopeObject {
+		return m.editObjectACL(ctx, bucket, object, verb, fn)
 	}
 
-	switch scope {
-	case aclScopeBucket:
-		bkt.acl = entries
-	case aclScopeDefaultObject:
-		bkt.defaultObjectACL = entries
-	default:
-		next := *obj
-		next.ACL = entries
-		bkt.objects.Set(obj.Key, &next)
+	return m.editSettings(bucket, func(s *bucketSettings) error {
+		if s.ublaEnabled {
+			return ublaACLError(verb, scope)
+		}
+
+		next, err := fn(s, cloneACL(aclView(s, scope, nil)))
+		if err != nil {
+			return err
+		}
+
+		if scope == aclScopeBucket {
+			s.acl = next
+		} else {
+			s.defaultObjectACL = next
+		}
+
+		return nil
+	})
+}
+
+func (m *Mock) editObjectACL(
+	ctx context.Context, bucket, object, verb string, fn func(s *bucketSettings, cur []aclEntry) ([]aclEntry, error),
+) error {
+	bkt, ok := m.buckets.Get(bucket)
+	if !ok {
+		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
+
+	release := m.objectOps.HoldKeys(ctx, objectOp(bucket, object))
+	defer release()
+
+	found, err := bkt.objects.Mutate(object, func(p **gcsObject) error {
+		s := bkt.settings.Load()
+		if s.ublaEnabled {
+			return ublaACLError(verb, aclScopeObject)
+		}
+
+		next, err := fn(s, cloneACL((*p).ACL))
+		if err != nil {
+			return err
+		}
+
+		(*p).ACL = next
+
+		return nil
+	})
+	if !found {
+		return noSuchObject(bucket, object)
+	}
+
+	return err
 }
 
 // ListACLGCS returns the scope's ACL entries as a JSON array.
 func (m *Mock) ListACLGCS(_ context.Context, bucket, scope, object string) ([]byte, error) {
-	bkt, obj, err := m.aclTarget(bucket, scope, object, "list")
+	acl, err := m.readACL(bucket, scope, object, "list")
 	if err != nil {
 		return nil, err
 	}
 
-	defer bkt.mu.Unlock()
-
-	return json.Marshal(cloneACL(aclView(bkt, scope, obj)))
+	return json.Marshal(cloneACL(acl))
 }
 
 // GetACLGCS returns one entry by entity, or NotFound.
 func (m *Mock) GetACLGCS(_ context.Context, bucket, scope, object, entity string) ([]byte, error) {
-	bkt, obj, err := m.aclTarget(bucket, scope, object, "get")
+	acl, err := m.readACL(bucket, scope, object, "get")
 	if err != nil {
 		return nil, err
 	}
 
-	defer bkt.mu.Unlock()
-
-	for _, e := range aclView(bkt, scope, obj) {
+	for _, e := range acl {
 		if e.Entity == entity {
 			return json.Marshal(e)
 		}
@@ -326,7 +366,7 @@ func checkEntry(scope string, e *aclEntry, requireRole bool) error {
 
 // SetACLGCS inserts, updates or patches one entry, creating it when absent;
 // patch keeps the current role when none is sent.
-func (m *Mock) SetACLGCS(_ context.Context, bucket, scope, object, mode string, entry []byte) ([]byte, error) {
+func (m *Mock) SetACLGCS(ctx context.Context, bucket, scope, object, mode string, entry []byte) ([]byte, error) {
 	var in aclEntry
 	if err := json.Unmarshal(entry, &in); err != nil {
 		return nil, cerrors.New(cerrors.InvalidArgument, err.Error())
@@ -336,46 +376,46 @@ func (m *Mock) SetACLGCS(_ context.Context, bucket, scope, object, mode string, 
 		return nil, err
 	}
 
-	bkt, obj, err := m.aclTarget(bucket, scope, object, mode)
+	var out aclEntry
+
+	err := m.editACL(ctx, bucket, scope, object, mode, func(s *bucketSettings, cur []aclEntry) ([]aclEntry, error) {
+		idx := slices.IndexFunc(cur, func(e aclEntry) bool { return e.Entity == in.Entity })
+
+		// Insert, update and patch all upsert, as real GCS does: the Go client's
+		// ACLHandle.Set is an update on an entity that does not exist yet.
+		role := in.Role
+		if idx >= 0 && role == "" {
+			role = cur[idx].Role
+		}
+
+		if role == "" {
+			return nil, cerrors.New(cerrors.InvalidArgument, "Required: role")
+		}
+
+		out = newEntry(in.Entity, role)
+
+		if err := publicACLBlocked(s, []aclEntry{out}); err != nil {
+			return nil, err
+		}
+
+		if idx < 0 {
+			return append(cur, out), nil
+		}
+
+		cur[idx] = out
+
+		return cur, nil
+	})
 	if err != nil {
 		return nil, err
 	}
-
-	defer bkt.mu.Unlock()
-
-	cur := cloneACL(aclView(bkt, scope, obj))
-	idx := slices.IndexFunc(cur, func(e aclEntry) bool { return e.Entity == in.Entity })
-
-	// Insert, update and patch all upsert, as real GCS does: the Go client's
-	// ACLHandle.Set is an update on an entity that does not exist yet.
-	if idx >= 0 && in.Role == "" {
-		in.Role = cur[idx].Role
-	}
-
-	if in.Role == "" {
-		return nil, cerrors.New(cerrors.InvalidArgument, "Required: role")
-	}
-
-	out := newEntry(in.Entity, in.Role)
-
-	if err := publicACLBlocked(bkt, []aclEntry{out}); err != nil {
-		return nil, err
-	}
-
-	if idx >= 0 {
-		cur[idx] = out
-	} else {
-		cur = append(cur, out)
-	}
-
-	putACL(bkt, scope, obj, cur)
 
 	return json.Marshal(out)
 }
 
 // ReplaceACLGCS overwrites the scope's whole ACL, as a buckets.insert or
 // objects.insert body carrying `acl` / `defaultObjectAcl` does.
-func (m *Mock) ReplaceACLGCS(_ context.Context, bucket, scope, object string, entries []byte) error {
+func (m *Mock) ReplaceACLGCS(ctx context.Context, bucket, scope, object string, entries []byte) error {
 	var in []aclEntry
 	if err := json.Unmarshal(entries, &in); err != nil {
 		return cerrors.New(cerrors.InvalidArgument, err.Error())
@@ -386,20 +426,18 @@ func (m *Mock) ReplaceACLGCS(_ context.Context, bucket, scope, object string, en
 		return err
 	}
 
-	bkt, obj, err := m.aclTarget(bucket, scope, object, "insert")
-	if err != nil {
-		return err
-	}
+	return m.replaceACL(ctx, bucket, scope, object, out)
+}
 
-	defer bkt.mu.Unlock()
+// replaceACL stores entries as the scope's whole ACL.
+func (m *Mock) replaceACL(ctx context.Context, bucket, scope, object string, entries []aclEntry) error {
+	return m.editACL(ctx, bucket, scope, object, aclModeInsert, func(s *bucketSettings, _ []aclEntry) ([]aclEntry, error) {
+		if err := publicACLBlocked(s, entries); err != nil {
+			return nil, err
+		}
 
-	if err := publicACLBlocked(bkt, out); err != nil {
-		return err
-	}
-
-	putACL(bkt, scope, obj, out)
-
-	return nil
+		return entries, nil
+	})
 }
 
 // buildACL validates and normalizes a caller-supplied entry list, the last
@@ -428,30 +466,15 @@ func buildACL(scope string, in []aclEntry) ([]aclEntry, error) {
 }
 
 // DeleteACLGCS removes one entry, or NotFound when the entity has no entry.
-func (m *Mock) DeleteACLGCS(_ context.Context, bucket, scope, object, entity string) error {
-	bkt, obj, err := m.aclTarget(bucket, scope, object, "delete")
-	if err != nil {
-		return err
-	}
-
-	defer bkt.mu.Unlock()
-
-	cur := aclView(bkt, scope, obj)
-	out := make([]aclEntry, 0, len(cur))
-
-	for _, e := range cur {
-		if e.Entity != entity {
-			out = append(out, e)
+func (m *Mock) DeleteACLGCS(ctx context.Context, bucket, scope, object, entity string) error {
+	return m.editACL(ctx, bucket, scope, object, "delete", func(_ *bucketSettings, cur []aclEntry) ([]aclEntry, error) {
+		idx := slices.IndexFunc(cur, func(e aclEntry) bool { return e.Entity == entity })
+		if idx < 0 {
+			return nil, cerrors.Newf(cerrors.NotFound, "No such entity: %s", entity)
 		}
-	}
 
-	if len(out) == len(cur) {
-		return cerrors.Newf(cerrors.NotFound, "No such entity: %s", entity)
-	}
-
-	putACL(bkt, scope, obj, out)
-
-	return nil
+		return slices.DeleteFunc(cur, func(e aclEntry) bool { return e.Entity == entity }), nil
+	})
 }
 
 // ValidatePredefinedACLGCS checks, without writing anything, that predefined is a
@@ -461,42 +484,26 @@ func (m *Mock) ValidatePredefinedACLGCS(_ context.Context, bucket, scope, predef
 		return cerrors.Newf(cerrors.InvalidArgument, "Invalid Value: %s", predefined)
 	}
 
-	bkt, ok := m.buckets.Get(bucket)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
+	s, err := m.settingsOf(bucket)
+	if err != nil {
+		return err
 	}
 
-	bkt.mu.Lock()
-	defer bkt.mu.Unlock()
-
-	if bkt.ublaEnabled {
-		return ublaACLError("insert", scope)
+	if s.ublaEnabled {
+		return ublaACLError(aclModeInsert, scope)
 	}
 
 	return nil
 }
 
 // ApplyPredefinedACLGCS replaces the scope's ACL with a predefined set.
-func (m *Mock) ApplyPredefinedACLGCS(_ context.Context, bucket, scope, object, predefined string) error {
+func (m *Mock) ApplyPredefinedACLGCS(ctx context.Context, bucket, scope, object, predefined string) error {
 	entries, ok := predefinedACL(scope, predefined)
 	if !ok {
 		return cerrors.Newf(cerrors.InvalidArgument, "Invalid Value: %s", predefined)
 	}
 
-	bkt, obj, err := m.aclTarget(bucket, scope, object, "insert")
-	if err != nil {
-		return err
-	}
-
-	defer bkt.mu.Unlock()
-
-	if err := publicACLBlocked(bkt, entries); err != nil {
-		return err
-	}
-
-	putACL(bkt, scope, obj, entries)
-
-	return nil
+	return m.replaceACL(ctx, bucket, scope, object, entries)
 }
 
 // newObjectACL computes the ACL a freshly written object starts with: the
@@ -504,12 +511,10 @@ func (m *Mock) ApplyPredefinedACLGCS(_ context.Context, bucket, scope, object, p
 // bucket's default object ACL taken now. A bucket with UBLA enabled has no
 // legacy ACLs, so an explicit ACL request is rejected and nothing is stored.
 func newObjectACL(bkt *bucketMeta, attrs *driver.GCSObjectAttrs) ([]aclEntry, error) {
-	bkt.mu.Lock()
-	defer bkt.mu.Unlock()
+	s := bkt.settings.Load()
+	requested := attrs.PredefinedACL != "" || len(attrs.ACLJSON) > 0
 
-	requested := attrs != nil && (attrs.PredefinedACL != "" || len(attrs.ACLJSON) > 0)
-
-	if bkt.ublaEnabled {
+	if s.ublaEnabled {
 		if requested {
 			return nil, ublaACLError("insert", aclScopeObject)
 		}
@@ -518,7 +523,7 @@ func newObjectACL(bkt *bucketMeta, attrs *driver.GCSObjectAttrs) ([]aclEntry, er
 	}
 
 	if !requested {
-		return cloneACL(aclView(bkt, aclScopeDefaultObject, nil)), nil
+		return cloneACL(s.defaultObjectACL), nil
 	}
 
 	entries, err := requestedObjectACL(attrs)
@@ -526,7 +531,7 @@ func newObjectACL(bkt *bucketMeta, attrs *driver.GCSObjectAttrs) ([]aclEntry, er
 		return nil, err
 	}
 
-	if err := publicACLBlocked(bkt, entries); err != nil {
+	if err := publicACLBlocked(s, entries); err != nil {
 		return nil, err
 	}
 
