@@ -46,6 +46,8 @@ AlloyDB is an OPTIONAL capability for AlloyDB-specific cluster/instance
 | `CreateSecondaryCluster` |  |
 | `DeleteAlloyDBCluster` | DeleteAlloyDBCluster deletes a cluster; without force it fails with |
 | `FailoverInstance` |  |
+| `HasClusters` |  |
+| `OwnsCluster` | OwnsCluster reports whether the named cluster exists and HasClusters whether |
 | `PromoteCluster` |  |
 | `RestartInstance` |  |
 

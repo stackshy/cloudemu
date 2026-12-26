@@ -67,6 +67,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire"
@@ -237,13 +238,18 @@ func knownResource(seg string) bool {
 	return seg == instancesColl || seg == repositoriesColl || seg == operationsSeg
 }
 
-// Matches claims /v1/projects/{p}/locations/{l}/{instances|repositories|
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts /v1/projects/{p}/locations/{l}/{instances|repositories|
 // operations}[/…] paths. Operations are claimed only when this handler has no
 // shared LRO registry (a standalone package server); in an assembled server the
 // shared poller owns them. Both instances (shared with Filestore/Memorystore)
 // and repositories (shared with Artifact Registry) are claimed selectively by
 // content (create) and ownership (item/list): see the package doc.
-func (h *Handler) Matches(r *http.Request) bool {
+func (h *Handler) claims(r *http.Request) bool {
 	rt, ok := parseRoute(r.URL.Path)
 	if !ok {
 		return false
@@ -269,6 +275,16 @@ func (h *Handler) Matches(r *http.Request) bool {
 	}
 }
 
+// Routes declares the instances, repositories and operations, shared with
+// other services.
+func (h *Handler) Routes() []server.Route {
+	return []server.Route{
+		sharedpath.Shared(instancesColl).Choose(sharedpath.SecureSourceManager, h.claims),
+		sharedpath.Shared(repositoriesColl).Choose(sharedpath.SecureSourceManager, h.claims),
+		sharedpath.LocationOperations().Choose(sharedpath.SecureSourceManager, h.claims),
+	}
+}
+
 // matchesRepository claims only genuinely-Secure-Source-Manager traffic on the
 // /repositories path it shares with Artifact Registry (the greedy fall-through
 // registered after it): an item request only when this store owns the
@@ -277,31 +293,17 @@ func (h *Handler) Matches(r *http.Request) bool {
 // `instance` reference (an Artifact Registry repository has none).
 func (h *Handler) matchesRepository(r *http.Request, rt route) bool {
 	if rt.name != "" {
-		return h.ownsRepository(r.Context(), rt.project, rt.location, rt.name)
+		return h.db.OwnsRepository(rt.project, rt.location, rt.name)
 	}
 
 	switch r.Method {
 	case http.MethodPost:
 		return bodyHasInstanceRef(r)
 	case http.MethodGet:
-		return h.ownsAnyRepositoryIn(r.Context(), rt.project, rt.location)
+		return h.db.HasRepositories(rt.project, rt.location)
 	default:
 		return false
 	}
-}
-
-// ownsRepository reports whether this store holds the named repository.
-func (h *Handler) ownsRepository(ctx context.Context, project, location, id string) bool {
-	_, err := h.db.GetRepository(ctx, project, location, id)
-
-	return err == nil
-}
-
-// ownsAnyRepositoryIn reports whether this store holds any repository in scope.
-func (h *Handler) ownsAnyRepositoryIn(ctx context.Context, project, location string) bool {
-	list, err := h.db.ListRepositories(ctx, project, location)
-
-	return err == nil && len(list) > 0
 }
 
 // bodyHasInstanceRef reports whether a POST /repositories body carries a
@@ -338,31 +340,17 @@ func bodyHasInstanceRef(r *http.Request) bool {
 // Filestore or Memorystore signal.
 func (h *Handler) matchesInstance(r *http.Request, rt route) bool {
 	if rt.name != "" {
-		return h.ownsInstance(r.Context(), rt.project, rt.location, rt.name)
+		return h.db.OwnsInstance(rt.project, rt.location, rt.name)
 	}
 
 	switch r.Method {
 	case http.MethodPost:
 		return bodyLooksLikeSSMInstance(r)
 	case http.MethodGet:
-		return h.ownsAnyInstanceIn(r.Context(), rt.project, rt.location)
+		return h.db.HasInstances(rt.project, rt.location)
 	default:
 		return false
 	}
-}
-
-// ownsInstance reports whether this store holds the named instance.
-func (h *Handler) ownsInstance(ctx context.Context, project, location, id string) bool {
-	_, err := h.db.GetInstance(ctx, project, location, id)
-
-	return err == nil
-}
-
-// ownsAnyInstanceIn reports whether this store holds any instance in the scope.
-func (h *Handler) ownsAnyInstanceIn(ctx context.Context, project, location string) bool {
-	list, err := h.db.ListInstances(ctx, project, location)
-
-	return err == nil && len(list) > 0
 }
 
 // bodyLooksLikeSSMInstance reports whether a POST /instances body is a Secure

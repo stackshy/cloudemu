@@ -29,21 +29,15 @@ func (h *Handler) matchesV1(r *http.Request, rt *route) bool {
 		return true
 	}
 
-	ctx := r.Context()
-
 	if rt.repo != "" {
-		_, err := h.db.GetRepository(ctx, rt.project, rt.location, rt.repo)
-
-		return err == nil
+		return h.db.OwnsRepository(rt.project, rt.location, rt.repo)
 	}
 
 	switch r.Method {
 	case http.MethodPost:
 		return bodyLooksLikeDataform(r)
 	case http.MethodGet:
-		all, err := h.db.ListRepositories(ctx, rt.project, rt.location)
-
-		return err == nil && len(all) > 0
+		return h.db.HasRepositories(rt.project, rt.location)
 	default:
 		return false
 	}

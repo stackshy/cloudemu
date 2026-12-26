@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	"github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
@@ -23,11 +25,23 @@ type OperationsHandler struct {
 // NewOperations returns the Cloud Run operations handler over ops.
 func NewOperations(ops opdriver.Operations) *OperationsHandler { return &OperationsHandler{ops: ops} }
 
-// Matches claims /v2/projects/{p}/locations/{l}/operations[/{op}[:wait]].
-func (*OperationsHandler) Matches(r *http.Request) bool {
+// Matches reports whether the handler serves r.
+func (h *OperationsHandler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts /v2/projects/{p}/locations/{l}/operations[/{op}[:wait]].
+func (*OperationsHandler) claims(r *http.Request) bool {
 	p, ok := parsePath(r.URL.Path)
 
 	return ok && p.kind == operationsSeg
+}
+
+// Routes declares the v2 operations, shared with other services.
+func (h *OperationsHandler) Routes() []server.Route {
+	return []server.Route{
+		sharedpath.LocationOperations().Choose(sharedpath.CloudRun, h.claims),
+	}
 }
 
 // ServeHTTP answers one operations call. Every operation is done when its call

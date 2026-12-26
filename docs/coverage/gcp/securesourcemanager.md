@@ -3,7 +3,7 @@
 
 GCP's `securesourcemanager` service · portable interface `driver.SecureSourceManager` · [GCP index](./README.md)
 
-## Operations (15)
+## Operations (19)
 
 | Operation | Description |
 | --- | --- |
@@ -17,9 +17,13 @@ GCP's `securesourcemanager` service · portable interface `driver.SecureSourceMa
 | `GetInstance` | GetInstance returns an instance by identity. |
 | `GetOperation` | GetOperation resolves a (done) long-running operation by name, for a |
 | `GetRepository` | GetRepository returns a repository by identity. |
+| `HasInstances` |  |
+| `HasRepositories` |  |
 | `ListBranchRules` | ListBranchRules returns the branch rules of one repository. |
 | `ListInstances` | ListInstances returns every instance in a project+location. |
 | `ListRepositories` | ListRepositories returns every repository in a project+location. |
+| `OwnsInstance` | The Owns methods report whether the named resource exists and the Has |
+| `OwnsRepository` |  |
 | `PatchBranchRule` | PatchBranchRule applies a masked update. A body etag that differs from the |
 | `PatchRepository` | PatchRepository applies a masked update to a repository (the one real |
 

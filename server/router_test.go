@@ -20,6 +20,7 @@ import (
 	ocmprovider "github.com/stackshy/cloudemu/v2/providers/openshift/ocm"
 	"github.com/stackshy/cloudemu/v2/server"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
+	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	k8sserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
 	ociserver "github.com/stackshy/cloudemu/v2/server/oci"
 	ocmserver "github.com/stackshy/cloudemu/v2/server/openshift/ocm"
@@ -481,6 +482,7 @@ func declaredServers(t *testing.T) map[string][]server.Handler {
 
 	return map[string][]server.Handler{
 		"aws":                 server.HandlersOf(awsserver.New(awsserver.DriversFrom(cloudemu.NewAWS()))),
+		"gcp":                 server.HandlersOf(gcpserver.New(gcpserver.DriversFrom(cloudemu.NewGCP()))),
 		"oci":                 server.HandlersOf(ociserver.New(d)),
 		"ocm":                 {ocmserver.New(ocmprovider.New(config.NewOptions()))},
 		"kubernetes":          {k8sserver.New(k8s)},

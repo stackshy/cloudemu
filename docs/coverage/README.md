@@ -50,8 +50,8 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `clouddeploy` | - | - | [CloudDeploy](./gcp/clouddeploy.md) | - | 11 |
 | `cloudformation` | [CloudFormation](./aws/cloudformation.md) | - | - | - | 26 |
 | `cloudfront` | [CloudFront](./aws/cloudfront.md) | - | - | - | 44 |
-| `cloudids` | - | - | [CloudIDS](./gcp/cloudids.md) | - | 6 |
-| `cloudrun` | - | - | [CloudRun](./gcp/cloudrun.md) | - | 26 |
+| `cloudids` | - | - | [CloudIDS](./gcp/cloudids.md) | - | 8 |
+| `cloudrun` | - | - | [CloudRun](./gcp/cloudrun.md) | - | 28 |
 | `cloudsql` | - | - | [CloudSQL](./gcp/cloudsql.md) | - | 21 |
 | `cloudtasks` | - | - | [CloudTasks](./gcp/cloudtasks.md) | - | 16 |
 | `cloudtrail` | [CloudTrail](./aws/cloudtrail.md) | - | - | - | 60 |
@@ -72,7 +72,7 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `databricks` | - | [Databricks](./azure/databricks.md) | - | - | 46 |
 | `datacatalog` | - | - | [DataCatalog](./gcp/datacatalog.md) | - | 21 |
 | `datafactory` | - | [DataFactory](./azure/datafactory.md) | - | - | 6 |
-| `dataform` | - | - | [Dataform](./gcp/dataform.md) | - | 5 |
+| `dataform` | - | - | [Dataform](./gcp/dataform.md) | - | 7 |
 | `datafusion` | - | - | [DataFusion](./gcp/datafusion.md) | - | 9 |
 | `dataplex` | - | - | [Dataplex](./gcp/dataplex.md) | - | 16 |
 | `dataproc` | - | - | [Dataproc](./gcp/dataproc.md) | - | 6 |
@@ -93,7 +93,7 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `filestore` | - | - | [Filestore](./gcp/filestore.md) | - | 5 |
 | `fis` | [FIS](./aws/fis.md) | - | - | - | 12 |
 | `frontdoor` | - | [FrontDoor](./azure/frontdoor.md) | - | - | 12 |
-| `gke` | - | - | [GKE](./gcp/gke.md) | - | 32 |
+| `gke` | - | - | [GKE](./gcp/gke.md) | - | 35 |
 | `gkebackup` | - | - | [GKEBackup](./gcp/gkebackup.md) | - | 11 |
 | `gkehub` | - | - | [GKEHub](./gcp/gkehub.md) | - | 16 |
 | `globalaccelerator` | [GlobalAccelerator](./aws/globalaccelerator.md) | - | - | - | 20 |
@@ -123,11 +123,11 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `managedcassandra` | - | [ManagedCassandra](./azure/managedcassandra.md) | - | - | 15 |
 | `managedgrafana` | - | [ManagedGrafana](./azure/managedgrafana.md) | - | - | 8 |
 | `managedidentity` | - | [ManagedIdentity](./azure/managedidentity.md) | - | - | 12 |
-| `managedkafka` | - | - | [ManagedKafka](./gcp/managedkafka.md) | - | 11 |
+| `managedkafka` | - | - | [ManagedKafka](./gcp/managedkafka.md) | - | 13 |
 | `managedlustre` | - | [ManagedLustre](./azure/managedlustre.md) | - | - | 12 |
 | `memorydb` | [MemoryDB](./aws/memorydb.md) | - | - | - | 33 |
 | `messagequeue` | [SQS](./aws/sqs.md) | [QueueStorage](./azure/queuestorage.md) | [PubSub](./gcp/pubsub.md) | - | 14 |
-| `metastore` | - | - | [Metastore](./gcp/metastore.md) | - | 6 |
+| `metastore` | - | - | [Metastore](./gcp/metastore.md) | - | 7 |
 | `mongocluster` | - | [MongoCluster](./azure/mongocluster.md) | - | - | 13 |
 | `monitoring` | [CloudWatch](./aws/cloudwatch.md) | [Monitor](./azure/monitor.md) | [CloudMonitoring](./gcp/cloudmonitoring.md) | [Monitoring](./oci/monitoring.md) | 12 |
 | `mq` | [MQ](./aws/mq.md) | - | - | - | 19 |
@@ -161,7 +161,7 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `savingsplans` | [SavingsPlans](./aws/savingsplans.md) | - | - | - | 9 |
 | `scheduler` | - | - | [Scheduler](./gcp/scheduler.md) | - | 8 |
 | `secrets` | [SecretsManager](./aws/secretsmanager.md) | [KeyVault](./azure/keyvault.md) | [SecretManager](./gcp/secretmanager.md) | [Vault](./oci/vault.md) | 7 |
-| `securesourcemanager` | - | - | [SecureSourceManager](./gcp/securesourcemanager.md) | - | 15 |
+| `securesourcemanager` | - | - | [SecureSourceManager](./gcp/securesourcemanager.md) | - | 19 |
 | `serverless` | [Lambda](./aws/lambda.md) | [Functions](./azure/functions.md) | [CloudFunctions](./gcp/cloudfunctions.md) | - | 27 |
 | `servicedirectory` | - | - | [ServiceDirectory](./gcp/servicedirectory.md) | - | 15 |
 | `servicenetworking` | - | - | [ServiceNetworking](./gcp/servicenetworking.md) | - | 4 |
@@ -170,7 +170,7 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `sfn` | [SFN](./aws/sfn.md) | - | - | - | 37 |
 | `signalr` | - | [SignalR](./azure/signalr.md) | - | - | 10 |
 | `snapshots` | - | [Snapshots](./azure/snapshots.md) | - | - | 5 |
-| `spanner` | - | - | [Spanner](./gcp/spanner.md) | - | 25 |
+| `spanner` | - | - | [Spanner](./gcp/spanner.md) | - | 27 |
 | `sql` | - | [SQL](./azure/sql.md) | - | - | 21 |
 | `sqlvirtualmachine` | - | [SQLVirtualMachine](./azure/sqlvirtualmachine.md) | - | - | 9 |
 | `sshpublickeys` | - | [Sshpublickeys](./azure/sshpublickeys.md) | - | - | 7 |

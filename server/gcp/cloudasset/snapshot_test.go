@@ -120,7 +120,7 @@ func TestCreateFeedIDInQuery(t *testing.T) {
 func TestFeedByProjectNumber(t *testing.T) {
 	p := cloudemu.NewGCP()
 
-	made, err := p.ResourceManager.Create(&resourcemanager.Project{ID: "made"})
+	made, _, err := p.ResourceManager.Create(&resourcemanager.Project{ID: "made"}, "op-made")
 	if err != nil {
 		t.Fatal(err)
 	}

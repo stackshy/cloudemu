@@ -3,7 +3,7 @@
 
 GCP's `managedkafka` service · portable interface `driver.ManagedKafka` · [GCP index](./README.md)
 
-## Operations (11)
+## Operations (13)
 
 | Operation | Description |
 | --- | --- |
@@ -14,8 +14,10 @@ GCP's `managedkafka` service · portable interface `driver.ManagedKafka` · [GCP
 | `GetCluster` |  |
 | `GetOperation` | GetOperation returns an operation this driver created; unknown is NOT_FOUND. |
 | `GetTopic` |  |
+| `HasClusters` |  |
 | `ListClusters` |  |
 | `ListTopics` |  |
+| `OwnsCluster` | OwnsCluster reports whether the named cluster exists and HasClusters whether |
 | `UpdateCluster` | UpdateCluster applies the fields of c named by mask (field-mask paths |
 | `UpdateTopic` | UpdateTopic applies the fields of t named by mask ("*" means every mutable |
 

@@ -35,6 +35,8 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -113,13 +115,18 @@ func trimProjectsPrefix(urlPath string) (string, bool) {
 	return "", false
 }
 
-// Matches accepts /v1/projects/{p}/{instances|tiers}/... and the
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts /v1/projects/{p}/{instances|tiers}/... and the
 // equivalent /sql/v1beta4/projects/... paths (used by gcloud and the Terraform
 // google provider), plus the project-less flags catalog on either surface.
 // Other resource types under /v1/projects/ (locations, topics, subscriptions,
 // databases) belong to Cloud Functions, Pub/Sub, or Firestore respectively and
 // must fall through.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	if isFlagsPath(r.URL.Path) {
 		return true
 	}
@@ -143,6 +150,22 @@ func (*Handler) Matches(r *http.Request) bool {
 	}
 
 	return false
+}
+
+// Routes declares the instances, shared with Cloud Spanner on v1, the tiers and
+// the flags on every surface of the API.
+func (h *Handler) Routes() []server.Route {
+	return append(sharedpath.Routes(sharedpath.SQLAdmin, h.claims,
+		pathFlags,
+		pathFlagsBeta,
+		pathPrefix+"{project}/"+resourceTiers+"/**",
+		pathPrefixBeta+"{project}/"+resourceTiers+"/**",
+		pathPrefixBeta+"{project}/"+resourceInstances+"/**",
+		pathPrefixBare+"{project}/"+resourceTiers+"/**",
+		pathPrefixBare+"{project}/"+resourceInstances+"/**",
+	),
+		sharedpath.ProjectInstances().Choose(sharedpath.SQLAdmin, h.claims),
+	)
 }
 
 // path components parsed out of the URL.

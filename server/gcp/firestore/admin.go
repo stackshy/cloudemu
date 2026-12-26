@@ -29,6 +29,8 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
@@ -158,9 +160,14 @@ func parseCollectionGroupPath(parts []string, p *adminPath) bool {
 	}
 }
 
-// Matches claims exactly the Firestore Admin shapes and defers everything else
+// Matches reports whether the handler serves r.
+func (h *AdminHandler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts exactly the Firestore Admin shapes and defers everything else
 // (including the data-plane's .../documents paths) to the document handler.
-func (*AdminHandler) Matches(r *http.Request) bool {
+func (*AdminHandler) claims(r *http.Request) bool {
 	if _, _, ok := parseTransferPath(r.URL.Path); ok {
 		return true
 	}
@@ -174,6 +181,17 @@ func (*AdminHandler) Matches(r *http.Request) bool {
 	_, ok := parseAdminPath(r.URL.Path)
 
 	return ok
+}
+
+// Routes declares the databases with their indexes and fields. The routes are
+// more exact than the data plane's.
+func (h *AdminHandler) Routes() []server.Route {
+	return sharedpath.Routes(serviceLabel, h.claims,
+		databasesTemplate,
+		databasesTemplate+"/{database}",
+		databasesTemplate+"/{database}/"+segCollectionGroups+"/**",
+		databasesTemplate+"/{database}/"+segOperations+"/**",
+	)
 }
 
 // lastSegment returns the final /-delimited segment of a URL path.

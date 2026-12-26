@@ -32,6 +32,8 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	"github.com/stackshy/cloudemu/v2/services/bigquery/driver"
@@ -123,10 +125,22 @@ func parseTablesTail(parts []string, rt route) (route, bool) {
 	}
 }
 
-// Matches claims /bigquery/v2/projects/{p}/datasets[...] paths.
-func (*Handler) Matches(r *http.Request) bool {
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts /bigquery/v2/projects/{p}/datasets[...] paths.
+func (*Handler) claims(r *http.Request) bool {
 	rt, ok := parseRoute(r.URL.Path)
 	return ok && rt.project != ""
+}
+
+// Routes declares the datasets and everything below them.
+func (h *Handler) Routes() []server.Route {
+	return sharedpath.Routes("bigquery", h.claims,
+		pathPrefix+"{project}/"+segDatasets+"/**",
+	)
 }
 
 // ServeHTTP routes on the parsed path and method.

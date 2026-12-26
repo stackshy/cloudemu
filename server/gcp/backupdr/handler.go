@@ -39,7 +39,9 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	bdrdriver "github.com/stackshy/cloudemu/v2/services/backupdr/driver"
 )
@@ -126,11 +128,16 @@ func unemulatedColl(seg string) bool {
 	}
 }
 
-// Matches claims /v1/projects/{p}/locations/{l}/{backupVaults|operations}[/…]
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts /v1/projects/{p}/locations/{l}/{backupVaults|operations}[/…]
 // paths. An operations path is claimed only when this handler has no shared LRO
 // registry (a standalone package server); in an assembled server the shared
 // poller owns it.
-func (h *Handler) Matches(r *http.Request) bool {
+func (h *Handler) claims(r *http.Request) bool {
 	rt, ok := parseRoute(r.URL.Path)
 	if !ok {
 		return false
@@ -141,6 +148,15 @@ func (h *Handler) Matches(r *http.Request) bool {
 	}
 
 	return true
+}
+
+// Routes declares the Backup and DR collections and, shared, the backup plans and operations.
+func (h *Handler) Routes() []server.Route {
+	return append(sharedpath.LocationRoutes(sharedpath.BackupDR, h.claims, vaultsColl, "backupPlanAssociations", "managementServers",
+		"dataSourceReferences", "resourceBackupConfigs", "serviceConfig"),
+		sharedpath.Shared("backupPlans").Choose(sharedpath.BackupDR, h.claims),
+		sharedpath.LocationOperations().Choose(sharedpath.BackupDR, h.claims),
+	)
 }
 
 // ServeHTTP routes on the parsed path and method.

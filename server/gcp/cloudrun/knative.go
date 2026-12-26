@@ -248,32 +248,18 @@ func (h *Handler) matchesProjectsV1(r *http.Request) bool {
 		return false
 	}
 
-	return h.holds(r, &p)
+	return h.holds(&p)
 }
 
 // holds reports whether p names a Run resource. A service that Dataproc
 // Metastore also holds stays with Metastore, the path's earlier owner.
-func (h *Handler) holds(r *http.Request, p *crPath) bool {
+func (h *Handler) holds(p *crPath) bool {
 	if p.kind == jobsSeg {
-		j, err := h.cr.GetJob(r.Context(), p.name)
-
-		return err == nil && sameScope(p, j.Project, j.Location, j.LocationDefaulted)
+		return h.cr.OwnsJob(p.project, p.location, p.name)
 	}
 
-	s, err := h.cr.GetService(r.Context(), p.name)
-	if err != nil || !sameScope(p, s.Project, s.Location, s.LocationDefaulted) {
-		return false
-	}
-
-	return h.iamRival == nil || !h.iamRival(r.Context(), p.project, p.location, p.name)
-}
-
-// sameScope compares a path's scope with a resource's. A resource created
-// through the library may carry no project. A v1 create with no regional host
-// or location label (Terraform behind an endpoint override) names no region, so
-// such a resource matches any location.
-func sameScope(p *crPath, project, location string, defaulted bool) bool {
-	return (project == "" || project == p.project) && (defaulted || location == p.location)
+	return h.cr.OwnsService(p.project, p.location, p.name) &&
+		(h.iamRival == nil || !h.iamRival(p.project, p.location, p.name))
 }
 
 // parseProjectsV1 parses /v1/projects/{p}/locations[/{l}/{services|jobs}[/{name}[:verb]]].

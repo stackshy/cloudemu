@@ -134,6 +134,12 @@ type CloudRun interface {
 	// of returning the echo stub. Registering nil clears a previously
 	// registered handler.
 	RegisterHandler(name string, handler HandlerFunc)
+
+	// OwnsJob and OwnsService report whether the project and location hold the
+	// named job or service. The server routes the v1 jobs and services paths,
+	// shared with Cloud Scheduler and Dataproc Metastore, by them.
+	OwnsJob(project, location, id string) bool
+	OwnsService(project, location, id string) bool
 }
 
 // OperationService is the Service of a Cloud Run operation record.

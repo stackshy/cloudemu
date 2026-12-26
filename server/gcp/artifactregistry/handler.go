@@ -35,7 +35,9 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
@@ -183,7 +185,12 @@ func splitVerb(seg string) (resource, verb string) {
 	return seg, ""
 }
 
-// Matches claims artifactregistry v1 repository paths. Disjoint from the IAM
+// Matches reports whether the handler serves r.
+func (h *Handler) Matches(r *http.Request) bool {
+	return h.claims(r)
+}
+
+// claims accepts artifactregistry v1 repository paths. Disjoint from the IAM
 // handler (which matches serviceAccounts|roles at the same prefix).
 //
 // An /operations/{op} path is claimed only when this handler has no shared
@@ -193,7 +200,7 @@ func splitVerb(seg string) (resource, verb string) {
 // wins first-match-wins routing for every verb (GET/cancel/DELETE) on every
 // operation name, known or not. This handler never needs to (and, per this
 // guard, no longer does) answer for operations it didn't create.
-func (h *Handler) Matches(r *http.Request) bool {
+func (h *Handler) claims(r *http.Request) bool {
 	rt, ok := parseRoute(r.URL.Path)
 	if !ok {
 		return false
@@ -204,6 +211,14 @@ func (h *Handler) Matches(r *http.Request) bool {
 	}
 
 	return true
+}
+
+// Routes declares the repositories and operations, shared with other services.
+func (h *Handler) Routes() []server.Route {
+	return []server.Route{
+		sharedpath.Shared(repositoriesSeg).Choose(sharedpath.ArtifactRegistry, h.claims),
+		sharedpath.LocationOperations().Choose(sharedpath.ArtifactRegistry, h.claims),
+	}
 }
 
 // ServeHTTP dispatches on method and path shape.
