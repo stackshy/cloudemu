@@ -663,12 +663,12 @@ Content-Type: application/json
     "code": 400,
     "errors": [
       {
+        "domain": "global",
         "message": "golden \"msg\" & <tag>",
         "reason": "invalid"
       }
     ],
-    "message": "golden \"msg\" & <tag>",
-    "status": "INVALID_ARGUMENT"
+    "message": "golden \"msg\" & <tag>"
   }
 }
 
@@ -681,12 +681,12 @@ Content-Type: application/json
     "code": 400,
     "errors": [
       {
+        "domain": "global",
         "message": "golden \"msg\" & <tag>",
         "reason": "required"
       }
     ],
-    "message": "golden \"msg\" & <tag>",
-    "status": "INVALID_ARGUMENT"
+    "message": "golden \"msg\" & <tag>"
   }
 }
 
@@ -699,12 +699,12 @@ Content-Type: application/json
     "code": 400,
     "errors": [
       {
+        "domain": "global",
         "message": "golden \"msg\" & <tag>",
         "reason": "resourceInUseByAnotherResource"
       }
     ],
-    "message": "golden \"msg\" & <tag>",
-    "status": "FAILED_PRECONDITION"
+    "message": "golden \"msg\" & <tag>"
   }
 }
 
@@ -717,12 +717,12 @@ Content-Type: application/json
     "code": 404,
     "errors": [
       {
+        "domain": "global",
         "message": "golden \"msg\" & <tag>",
         "reason": "notFound"
       }
     ],
-    "message": "golden \"msg\" & <tag>",
-    "status": "NOT_FOUND"
+    "message": "golden \"msg\" & <tag>"
   }
 }
 
@@ -735,6 +735,7 @@ Content-Type: application/json
     "code": 405,
     "errors": [
       {
+        "domain": "global",
         "message": "golden \"msg\" & <tag>",
         "reason": "methodNotAllowed"
       }
@@ -752,12 +753,12 @@ Content-Type: application/json
     "code": 409,
     "errors": [
       {
+        "domain": "global",
         "message": "golden \"msg\" & <tag>",
         "reason": "alreadyExists"
       }
     ],
-    "message": "golden \"msg\" & <tag>",
-    "status": "ALREADY_EXISTS"
+    "message": "golden \"msg\" & <tag>"
   }
 }
 
@@ -770,12 +771,12 @@ Content-Type: application/json
     "code": 412,
     "errors": [
       {
+        "domain": "global",
         "message": "golden \"msg\" & <tag>",
         "reason": "conditionNotMet"
       }
     ],
-    "message": "golden \"msg\" & <tag>",
-    "status": "FAILED_PRECONDITION"
+    "message": "golden \"msg\" & <tag>"
   }
 }
 
@@ -788,12 +789,12 @@ Content-Type: application/json
     "code": 501,
     "errors": [
       {
+        "domain": "global",
         "message": "golden \"msg\" & <tag>",
         "reason": "notImplemented"
       }
     ],
-    "message": "golden \"msg\" & <tag>",
-    "status": "UNIMPLEMENTED"
+    "message": "golden \"msg\" & <tag>"
   }
 }
 

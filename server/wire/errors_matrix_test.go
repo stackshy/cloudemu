@@ -1,11 +1,15 @@
 package wire_test
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
@@ -17,6 +21,8 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/wire/azurestorage"
 	"github.com/stackshy/cloudemu/v2/server/wire/distribution"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcsxml"
+	"github.com/stackshy/cloudemu/v2/server/wire/grpcstatus"
 	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocmrest"
@@ -71,6 +77,9 @@ func TestGuardCodecCoversEveryCode(t *testing.T) {
 		}},
 		{"gcprest", func(w http.ResponseWriter, _ *http.Request, err error) { gcprest.WriteCErr(w, err) }},
 		{"k8sstatus", func(w http.ResponseWriter, _ *http.Request, err error) { k8sstatus.WriteError(w, err) }},
+		{"gcprest-legacy", func(w http.ResponseWriter, _ *http.Request, err error) { gcprest.WriteCErr(gcprest.Legacy(w), err) }},
+		{"gcsxml", func(w http.ResponseWriter, _ *http.Request, err error) { gcsxml.WriteCErr(w, err) }},
+		{"grpcstatus", writeGRPCStatus},
 		{"ocirest", ocirest.WriteDriverError},
 		{"ocmrest", func(w http.ResponseWriter, _ *http.Request, err error) { ocmrest.WriteCErr(w, err) }},
 	}
@@ -95,6 +104,20 @@ func TestGuardCodecCoversEveryCode(t *testing.T) {
 			servetest.CheckErrorsGolden(t, path, *updateErrorsGolden, cases)
 		})
 	}
+}
+
+// writeGRPCStatus writes the gRPC status of err as text. gRPC has no HTTP
+// status, so an Internal one is a 500 and any other a 400.
+func writeGRPCStatus(w http.ResponseWriter, _ *http.Request, err error) {
+	s := status.Convert(grpcstatus.FromError(grpcstatus.Errors(), err))
+
+	if s.Code() == codes.Internal {
+		w.WriteHeader(http.StatusInternalServerError)
+	} else {
+		w.WriteHeader(http.StatusBadRequest)
+	}
+
+	fmt.Fprintf(w, "grpc-code: %s\nmessage: %s\n", s.Code(), s.Message())
 }
 
 // checkCodecAnswer writes one error of code and checks that only Internal is a
