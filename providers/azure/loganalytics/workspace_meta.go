@@ -13,6 +13,8 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
+var _ driver.AzureLogging = (*Mock)(nil)
+
 // Workspace retention bounds (Configure data retention): 30 to 730 days, and a
 // fixed 7 days on the legacy Free tier.
 const (
@@ -167,8 +169,7 @@ func (s *ARMState) UpsertMeta(key, resourceID, location, sku string, settings dr
 	meta := &driver.WorkspaceMeta{CustomerID: workspaceGUID(resourceID)}
 
 	if old, ok := s.meta.Get(key); ok {
-		clone := *old
-		meta = &clone
+		meta = cloneMeta(old)
 	}
 
 	if location != "" {
@@ -182,11 +183,17 @@ func (s *ARMState) UpsertMeta(key, resourceID, location, sku string, settings dr
 	}
 
 	meta.Settings = settings
-	s.meta.Set(key, meta)
+	s.meta.Set(key, cloneMeta(meta))
 
-	clone := *meta
+	return meta
+}
 
-	return &clone
+// cloneMeta returns a copy that shares no map with meta.
+func cloneMeta(meta *driver.WorkspaceMeta) *driver.WorkspaceMeta {
+	out := *meta
+	out.Settings.Features, _ = memstore.CloneTree(meta.Settings.Features).(map[string]any)
+
+	return &out
 }
 
 // Meta returns a workspace's metadata, synthesizing defaults for one created
@@ -194,9 +201,7 @@ func (s *ARMState) UpsertMeta(key, resourceID, location, sku string, settings dr
 // SKU, and no location.
 func (s *ARMState) Meta(key, resourceID string) *driver.WorkspaceMeta {
 	if meta, ok := s.meta.Get(key); ok {
-		clone := *meta
-
-		return &clone
+		return cloneMeta(meta)
 	}
 
 	return &driver.WorkspaceMeta{CustomerID: workspaceGUID(resourceID), SKU: defaultSKUName}

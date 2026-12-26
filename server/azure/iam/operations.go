@@ -118,12 +118,12 @@ func writeRoleAssignmentPutErr(w http.ResponseWriter, err error) {
 	}
 }
 
-// findRoleAssignment returns the assignment named id when it lives at scope.
+// findRoleAssignment returns the assignment named id when its scope is at.
 // Role assignments are addressed by scope and name, so the same name asked
 // for at another scope is not found.
-func (h *Handler) findRoleAssignment(ctx context.Context, scope, id string) (*iamdriver.RoleAssignmentInfo, bool) {
+func (h *Handler) findRoleAssignment(ctx context.Context, at, id string) (*iamdriver.RoleAssignmentInfo, bool) {
 	info, err := h.iam.GetRoleAssignment(ctx, id)
-	if err != nil || !strings.EqualFold(normalizeScope(info.Scope), scope) {
+	if err != nil || !strings.EqualFold(normalizeScope(info.Scope), at) {
 		return nil, false
 	}
 

@@ -10,6 +10,8 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
+var _ driver.AzureRoleAssignments = (*Mock)(nil)
+
 const (
 	// defaultPrincipalType is what Azure records when principalType is omitted.
 	defaultPrincipalType = "User"
@@ -46,6 +48,8 @@ func (m *Mock) PutRoleAssignment(_ context.Context, cfg *driver.RoleAssignmentCo
 //
 // Deprecated: use PutRoleAssignment, which follows Azure's create-or-update
 // semantics and GUID naming rule.
+//
+//nolint:gocritic // the signature stays as library callers know it.
 func (m *Mock) CreateRoleAssignment(_ context.Context, cfg driver.RoleAssignmentConfig) (*driver.RoleAssignmentInfo, error) {
 	if cfg.ID == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "role assignment id is required")

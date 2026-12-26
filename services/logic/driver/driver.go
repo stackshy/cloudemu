@@ -29,8 +29,11 @@ const (
 	// versionWidth is the zero-padded digit count of a workflow version string;
 	// real versions are 20-digit numeric tokens.
 	versionWidth = 20
-	// Workflow states a caller may set. Real Azure additionally reports Completed,
-	// Deleted and NotSpecified, which are service-owned and rejected on write.
+)
+
+// Workflow states a caller may set. Real Azure additionally reports Completed,
+// Deleted and NotSpecified, which are service-owned and rejected on write.
+const (
 	StateEnabled   = "Enabled"
 	StateDisabled  = "Disabled"
 	StateSuspended = "Suspended"

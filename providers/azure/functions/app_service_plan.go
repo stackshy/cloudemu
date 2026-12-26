@@ -12,6 +12,8 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
+var _ driver.AppServicePlans = (*Mock)(nil)
+
 // App Service plan pricing tiers, the tier real Azure derives from a SKU name
 // when the caller omits it (azurerm sends only the SKU name + capacity).
 const (

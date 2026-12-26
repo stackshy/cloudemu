@@ -15,6 +15,11 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
+var (
+	_ driver.FunctionApps       = (*Mock)(nil)
+	_ driver.ScopedFunctionApps = (*Mock)(nil)
+)
+
 // keyBytes is the entropy of a generated function/host key before base64.
 const keyBytes = 32
 
