@@ -12,7 +12,6 @@ import (
 	"math/big"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/errors"
@@ -51,7 +50,6 @@ type certData struct {
 	scheduledPurge time.Time
 	// cancelRequested is the cancellation flag of the latest create operation.
 	cancelRequested bool
-	mu              sync.RWMutex
 }
 
 func (v *certVersion) toKV(name string) driver.KVCertificate {
@@ -79,15 +77,32 @@ func liveCert(store *memstore.Store[*certData], name string) *certData {
 		return nil
 	}
 
-	cd.mu.RLock()
-	deleted := !cd.deletedAt.IsZero()
-	cd.mu.RUnlock()
-
-	if deleted {
+	if !cd.deletedAt.IsZero() {
 		return nil
 	}
 
 	return cd
+}
+
+func certNotFound(name string) error {
+	return errors.Newf(errors.NotFound, "certificate %q not found", name)
+}
+
+// editLiveCert changes a stored certificate. One that is missing or
+// soft-deleted is not found, and an error from fn leaves it as it was.
+func editLiveCert(store *memstore.Store[*certData], name string, fn func(*certData) error) error {
+	found, err := store.Mutate(name, func(p **certData) error {
+		if !(*p).deletedAt.IsZero() {
+			return certNotFound(name)
+		}
+
+		return fn(*p)
+	})
+	if !found {
+		return certNotFound(name)
+	}
+
+	return err
 }
 
 func findCertVersion(cd *certData, version string) *certVersion {
@@ -229,14 +244,15 @@ func (m *Mock) issueCertVersion(
 	}
 
 	vd := m.vault(vault)
-	vd.certMu.Lock()
-	defer vd.certMu.Unlock()
+
+	m.certMu.Lock()
+	defer m.certMu.Unlock()
 
 	if err := nameHeldOutsideCert(vd, name); err != nil {
 		return err
 	}
 
-	if err := m.storeCertVersion(vault, name, v); err != nil {
+	if err := storeCertVersion(vd.certs, name, v); err != nil {
 		return err
 	}
 
@@ -267,7 +283,7 @@ func nameHeldOutsideCert(vd *vaultData, name string) error {
 
 // certOwnsName reports a conflict when name belongs to a certificate, live or
 // soft-deleted: its secret and key change only through the certificate.
-// The caller holds vd.certMu.
+// A caller that then stores the name holds m.certMu.
 func certOwnsName(vd *vaultData, kind, name string) error {
 	if _, ok := vd.certs.Get(name); ok {
 		return errors.Newf(errors.AlreadyExists,
@@ -279,14 +295,10 @@ func certOwnsName(vd *vaultData, kind, name string) error {
 
 // storeCertVersion appends v as the current version of name, creating the
 // certificate if it does not yet exist. A soft-deleted name cannot be reused
-// until recovered.
-func (m *Mock) storeCertVersion(vault, name string, v *certVersion) error {
-	store := m.vault(vault).certs
-
-	if cd, ok := store.Get(name); ok {
-		cd.mu.Lock()
-		defer cd.mu.Unlock()
-
+// until recovered. The caller holds m.certMu.
+func storeCertVersion(store *memstore.Store[*certData], name string, v *certVersion) error {
+	found, err := store.Mutate(name, func(p **certData) error {
+		cd := *p
 		if !cd.deletedAt.IsZero() {
 			return errors.Newf(errors.AlreadyExists, "certificate %q is in a deleted but recoverable state", name)
 		}
@@ -299,11 +311,12 @@ func (m *Mock) storeCertVersion(vault, name string, v *certVersion) error {
 		cd.cancelRequested = false
 
 		return nil
+	})
+	if !found {
+		store.Set(name, &certData{name: name, versions: []certVersion{*v}})
 	}
 
-	store.Set(name, &certData{name: name, versions: []certVersion{*v}})
-
-	return nil
+	return err
 }
 
 // mintCertSecret inserts the managed addressable secret backing a certificate
@@ -325,10 +338,8 @@ func (m *Mock) mintCertSecret(vault, name string, v *certVersion, value []byte) 
 
 	store := m.vault(vault).secrets
 
-	if sd, ok := store.Get(name); ok {
-		sd.mu.Lock()
-		defer sd.mu.Unlock()
-
+	if found, _ := store.Mutate(name, func(p **secretData) error {
+		sd := *p
 		for i := range sd.versions {
 			sd.versions[i].current = false
 		}
@@ -336,6 +347,8 @@ func (m *Mock) mintCertSecret(vault, name string, v *certVersion, value []byte) 
 		sd.versions = append(sd.versions, sv)
 		sd.info.UpdatedAt = v.updated.Format(time.RFC3339)
 
+		return nil
+	}); found {
 		return
 	}
 
@@ -377,16 +390,11 @@ func (m *Mock) mintCertKey(vault, name string, v *certVersion, key crypto.Privat
 
 	store := m.vault(vault).keys
 
-	if kd, ok := store.Get(name); ok {
-		kd.mu.Lock()
-		defer kd.mu.Unlock()
+	if found, _ := store.Mutate(name, func(p **keyData) error {
+		(*p).appendVersion(&kvv)
 
-		for i := range kd.versions {
-			kd.versions[i].current = false
-		}
-
-		kd.versions = append(kd.versions, kvv)
-
+		return nil
+	}); found {
 		return
 	}
 
@@ -400,9 +408,6 @@ func (m *Mock) GetCertificate(_ context.Context, vault, name, version string) (*
 	if cd == nil {
 		return nil, errors.Newf(errors.NotFound, "certificate %q not found", name)
 	}
-
-	cd.mu.RLock()
-	defer cd.mu.RUnlock()
 
 	v := findCertVersion(cd, version)
 	if v == nil {
@@ -418,23 +423,22 @@ func (m *Mock) GetCertificate(_ context.Context, vault, name, version string) (*
 // CancelCertificateOperation records a cancellation request on the latest
 // create operation and returns the current version.
 func (m *Mock) CancelCertificateOperation(_ context.Context, vault, name string, cancel bool) (*driver.KVCertificate, error) {
-	cd := liveCert(m.vault(vault).certs, name)
-	if cd == nil {
-		return nil, errors.Newf(errors.NotFound, "certificate %q not found", name)
+	var kv driver.KVCertificate
+
+	if err := editLiveCert(m.vault(vault).certs, name, func(cd *certData) error {
+		v := findCertVersion(cd, "")
+		if v == nil {
+			return certNotFound(name)
+		}
+
+		cd.cancelRequested = cancel
+		kv = v.toKV(name)
+		kv.CancellationRequested = cancel
+
+		return nil
+	}); err != nil {
+		return nil, err
 	}
-
-	cd.mu.Lock()
-	defer cd.mu.Unlock()
-
-	v := findCertVersion(cd, "")
-	if v == nil {
-		return nil, errors.Newf(errors.NotFound, "certificate %q not found", name)
-	}
-
-	cd.cancelRequested = cancel
-
-	kv := v.toKV(name)
-	kv.CancellationRequested = cancel
 
 	return &kv, nil
 }
@@ -446,13 +450,11 @@ func (m *Mock) ListCertificates(_ context.Context, vault string) ([]driver.KVCer
 	out := make([]driver.KVCertificate, 0, len(all))
 
 	for _, cd := range all {
-		cd.mu.RLock()
 		if cd.deletedAt.IsZero() {
 			if v := findCertVersion(cd, ""); v != nil {
 				out = append(out, v.toKV(cd.name))
 			}
 		}
-		cd.mu.RUnlock()
 	}
 
 	sort.Slice(out, func(a, b int) bool { return out[a].Name < out[b].Name })
@@ -467,9 +469,6 @@ func (m *Mock) ListCertificateVersions(_ context.Context, vault, name string) ([
 		return nil, errors.Newf(errors.NotFound, "certificate %q not found", name)
 	}
 
-	cd.mu.RLock()
-	defer cd.mu.RUnlock()
-
 	out := make([]driver.KVCertificate, len(cd.versions))
 	for i := range cd.versions {
 		out[i] = cd.versions[i].toKV(name)
@@ -481,24 +480,28 @@ func (m *Mock) ListCertificateVersions(_ context.Context, vault, name string) ([
 // DeleteCertificate soft-deletes a certificate and returns its deleted view.
 func (m *Mock) DeleteCertificate(_ context.Context, vault, name string) (*driver.KVDeletedCertificate, error) {
 	vd := m.vault(vault)
-	vd.certMu.Lock()
-	defer vd.certMu.Unlock()
 
-	cd := liveCert(vd.certs, name)
-	if cd == nil {
-		return nil, errors.Newf(errors.NotFound, "certificate %q not found", name)
-	}
+	m.certMu.Lock()
+	defer m.certMu.Unlock()
 
-	cd.mu.Lock()
-	defer cd.mu.Unlock()
+	var view *driver.KVDeletedCertificate
 
 	now := m.opts.Clock.Now().UTC()
-	cd.deletedAt = now
-	cd.scheduledPurge = now.AddDate(0, 0, purgeWindowDays)
+	purgeAt := now.AddDate(0, 0, purgeWindowDays)
 
-	m.setManagedDeleted(vault, name, cd.deletedAt, cd.scheduledPurge)
+	if err := editLiveCert(vd.certs, name, func(cd *certData) error {
+		cd.deletedAt = now
+		cd.scheduledPurge = purgeAt
+		view = deletedCertView(cd)
 
-	return deletedCertView(cd), nil
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+
+	setManagedDeleted(vd, name, now, purgeAt)
+
+	return view, nil
 }
 
 func deletedCertView(cd *certData) *driver.KVDeletedCertificate {
@@ -526,9 +529,6 @@ func (m *Mock) GetDeletedCertificate(_ context.Context, vault, name string) (*dr
 		return nil, errors.Newf(errors.NotFound, "deleted certificate %q not found", name)
 	}
 
-	cd.mu.RLock()
-	defer cd.mu.RUnlock()
-
 	if cd.deletedAt.IsZero() {
 		return nil, errors.Newf(errors.NotFound, "deleted certificate %q not found", name)
 	}
@@ -543,11 +543,9 @@ func (m *Mock) ListDeletedCertificates(_ context.Context, vault string) ([]drive
 	out := make([]driver.KVDeletedCertificate, 0, len(all))
 
 	for _, cd := range all {
-		cd.mu.RLock()
 		if !cd.deletedAt.IsZero() {
 			out = append(out, *deletedCertView(cd))
 		}
-		cd.mu.RUnlock()
 	}
 
 	sort.Slice(out, func(a, b int) bool { return out[a].Name < out[b].Name })
@@ -558,32 +556,36 @@ func (m *Mock) ListDeletedCertificates(_ context.Context, vault string) ([]drive
 // RecoverDeletedCertificate clears the soft-delete state of a certificate.
 func (m *Mock) RecoverDeletedCertificate(_ context.Context, vault, name string) (*driver.KVCertificate, error) {
 	vd := m.vault(vault)
-	vd.certMu.Lock()
-	defer vd.certMu.Unlock()
 
-	cd, ok := vd.certs.Get(name)
-	if !ok {
-		return nil, errors.Newf(errors.NotFound, "deleted certificate %q not found", name)
-	}
-
-	cd.mu.Lock()
-	defer cd.mu.Unlock()
-
-	if cd.deletedAt.IsZero() {
-		return nil, errors.Newf(errors.NotFound, "deleted certificate %q not found", name)
-	}
-
-	cd.deletedAt = time.Time{}
-	cd.scheduledPurge = time.Time{}
-
-	m.setManagedDeleted(vault, name, time.Time{}, time.Time{})
-
-	v := findCertVersion(cd, "")
+	m.certMu.Lock()
+	defer m.certMu.Unlock()
 
 	var kv driver.KVCertificate
-	if v != nil {
-		kv = v.toKV(name)
+
+	found, err := vd.certs.Mutate(name, func(p **certData) error {
+		cd := *p
+		if cd.deletedAt.IsZero() {
+			return errors.Newf(errors.NotFound, "deleted certificate %q not found", name)
+		}
+
+		cd.deletedAt = time.Time{}
+		cd.scheduledPurge = time.Time{}
+
+		if v := findCertVersion(cd, ""); v != nil {
+			kv = v.toKV(name)
+		}
+
+		return nil
+	})
+	if !found {
+		return nil, errors.Newf(errors.NotFound, "deleted certificate %q not found", name)
 	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	setManagedDeleted(vd, name, time.Time{}, time.Time{})
 
 	return &kv, nil
 }
@@ -591,8 +593,9 @@ func (m *Mock) RecoverDeletedCertificate(_ context.Context, vault, name string) 
 // PurgeDeletedCertificate permanently removes a soft-deleted certificate.
 func (m *Mock) PurgeDeletedCertificate(_ context.Context, vault, name string) error {
 	vd := m.vault(vault)
-	vd.certMu.Lock()
-	defer vd.certMu.Unlock()
+
+	m.certMu.Lock()
+	defer m.certMu.Unlock()
 
 	store := vd.certs
 
@@ -601,11 +604,7 @@ func (m *Mock) PurgeDeletedCertificate(_ context.Context, vault, name string) er
 		return errors.Newf(errors.NotFound, "deleted certificate %q not found", name)
 	}
 
-	cd.mu.RLock()
-	deleted := !cd.deletedAt.IsZero()
-	cd.mu.RUnlock()
-
-	if !deleted {
+	if cd.deletedAt.IsZero() {
 		return errors.Newf(errors.NotFound, "deleted certificate %q not found", name)
 	}
 
@@ -640,24 +639,22 @@ func hasManagedKey(kd *keyData) bool {
 // setManagedDeleted soft-deletes (zero deletedAt recovers) the secret and key
 // that back a certificate, which Key Vault deletes and recovers together with
 // the certificate.
-func (m *Mock) setManagedDeleted(vault, name string, deletedAt, purgeAt time.Time) {
-	vd := m.vault(vault)
-
-	if sd, ok := vd.secrets.Get(name); ok {
-		sd.mu.Lock()
-		if hasManagedSecret(sd) {
-			sd.deletedAt, sd.scheduledPurge = deletedAt, purgeAt
+func setManagedDeleted(vd *vaultData, name string, deletedAt, purgeAt time.Time) {
+	_, _ = vd.secrets.Mutate(name, func(p **secretData) error {
+		if hasManagedSecret(*p) {
+			(*p).deletedAt, (*p).scheduledPurge = deletedAt, purgeAt
 		}
-		sd.mu.Unlock()
-	}
 
-	if kd, ok := vd.keys.Get(name); ok {
-		kd.mu.Lock()
-		if hasManagedKey(kd) {
-			kd.deletedAt, kd.scheduledPurge = deletedAt, purgeAt
+		return nil
+	})
+
+	_, _ = vd.keys.Mutate(name, func(p **keyData) error {
+		if hasManagedKey(*p) {
+			(*p).deletedAt, (*p).scheduledPurge = deletedAt, purgeAt
 		}
-		kd.mu.Unlock()
-	}
+
+		return nil
+	})
 }
 
 // purgeManaged removes the soft-deleted secret and key that backed a purged
@@ -666,21 +663,13 @@ func (m *Mock) purgeManaged(vault, name string) {
 	vd := m.vault(vault)
 
 	if sd, ok := vd.secrets.Get(name); ok {
-		sd.mu.RLock()
-		drop := hasManagedSecret(sd) && !sd.deletedAt.IsZero()
-		sd.mu.RUnlock()
-
-		if drop {
+		if hasManagedSecret(sd) && !sd.deletedAt.IsZero() {
 			vd.secrets.Delete(name)
 		}
 	}
 
 	if kd, ok := vd.keys.Get(name); ok {
-		kd.mu.RLock()
-		drop := hasManagedKey(kd) && !kd.deletedAt.IsZero()
-		kd.mu.RUnlock()
-
-		if drop {
+		if hasManagedKey(kd) && !kd.deletedAt.IsZero() {
 			vd.keys.Delete(name)
 		}
 	}

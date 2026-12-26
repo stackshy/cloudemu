@@ -4,6 +4,8 @@ package servicebus
 import (
 	"context"
 	"fmt"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -62,36 +64,26 @@ type sbMessage struct {
 
 // queueData holds the internal state of a single Service Bus queue.
 type queueData struct {
-	info     driver.QueueInfo
-	messages []*sbMessage
-	mu       sync.Mutex
+	info driver.QueueInfo
 
-	delaySeconds       int
-	visibilityTimeout  int
-	maxMessageSize     int
-	messageRetention   int
-	createdAt          time.Time
-	lastModifiedAt     time.Time
-	deduplicationIndex map[string]time.Time
+	delaySeconds      int
+	visibilityTimeout int
+	maxMessageSize    int
+	messageRetention  int
+	createdAt         time.Time
+	lastModifiedAt    time.Time
 	// requiresDupDetection enables Azure Service Bus MessageId-based duplicate
-	// detection; dedupByMessageID tracks the last-seen time per MessageId and
-	// dupDetectionWindow is the look-back window.
+	// detection; dupDetectionWindow is the look-back window.
 	requiresDupDetection bool
 	dupDetectionWindow   time.Duration
-	dedupByMessageID     map[string]time.Time
 	dlqConfig            *driver.DeadLetterConfig
 	// deadLetterOnExpiration routes an expired message to the dead-letter queue
 	// instead of dropping it (Service Bus deadLetteringOnMessageExpiration).
 	deadLetterOnExpiration bool
 	metadata               map[string]string
 	// requiresSession enables Service Bus sessions on the entity: every message
-	// must carry a SessionId, and messages are consumed per session. sessions
-	// tracks each session's lock and state, keyed by SessionId; it is allocated
-	// only for a session entity.
+	// must carry a SessionId, and messages are consumed per session.
 	requiresSession bool
-	sessions        map[string]*sessionState
-	// lastSequence is the SequenceNumber of the most recently enqueued message.
-	lastSequence int64
 	// peekLock marks a Service Bus entity or its dead-letter sub-queue, whose
 	// locks end when they expire or are released. A Queue Storage store leaves
 	// it false: its pop receipts stay valid until the next dequeue. Like
@@ -99,6 +91,45 @@ type queueData struct {
 	peekLock bool
 	// deadLetterSources are the URLs of the stores that dead-letter into this one.
 	deadLetterSources []string
+
+	// rt holds the state that changes with message traffic. It locks itself,
+	// so a send or receive does not copy the queue's configuration. No other
+	// lock is taken while it is held.
+	rt *memstore.Cell[queueRuntime] //clonegen:share
+}
+
+// queueRuntime is the part of a queue that changes on every send and receive.
+type queueRuntime struct {
+	// messages is copy-on-write: a writer that removes or changes messages
+	// works on its own slice (ownMessages) and replaces each message it changes
+	// (updateMessage); a send appends past the length every published copy
+	// sees. So clones share it.
+	messages []*sbMessage //clonegen:share
+	// deduplicationIndex and dedupByMessageID are copy-on-write like messages.
+	// The first tracks FIFO DeduplicationIDs, the second the last-seen time per
+	// Service Bus MessageId.
+	deduplicationIndex map[string]time.Time //clonegen:share
+	dedupByMessageID   map[string]time.Time //clonegen:share
+	// sessions tracks each session's lock and state, keyed by SessionId.
+	sessions map[string]*sessionState
+	// lastSequence is the SequenceNumber of the most recently enqueued message.
+	lastSequence int64
+}
+
+// ownMessages gives r a private message slice, so the caller may remove or
+// replace entries without touching a clone that shares the old one.
+func (r *queueRuntime) ownMessages() {
+	r.messages = slices.Clone(r.messages)
+}
+
+// updateMessage replaces message i with a copy changed by fn and returns the
+// copy. The caller has called ownMessages.
+func (r *queueRuntime) updateMessage(i int, fn func(*sbMessage)) *sbMessage {
+	c := *r.messages[i]
+	fn(&c)
+	r.messages[i] = &c
+
+	return &c
 }
 
 // sessionState tracks a single Service Bus session's lock ownership and its
@@ -306,31 +337,29 @@ func (m *Mock) CreateQueue(_ context.Context, cfg driver.QueueConfig) (*driver.Q
 
 	qd := &queueData{
 		info:                   info,
-		messages:               make([]*sbMessage, 0),
 		delaySeconds:           cfg.DelaySeconds,
 		visibilityTimeout:      visibilityTimeout,
 		maxMessageSize:         cfg.MaxMessageSize,
 		messageRetention:       cfg.MessageRetention,
 		createdAt:              now,
 		lastModifiedAt:         now,
-		deduplicationIndex:     make(map[string]time.Time),
 		requiresDupDetection:   cfg.RequiresDuplicateDetection,
 		dupDetectionWindow:     dupWindow,
-		dedupByMessageID:       make(map[string]time.Time),
 		dlqConfig:              cloneDeadLetterConfig(cfg.DeadLetterQueue),
 		deadLetterOnExpiration: cfg.DeadLetterOnExpiration,
 		metadata:               metadata,
 		requiresSession:        cfg.RequiresSession,
+		peekLock:               cfg.DeadLetterQueue != nil,
+		rt:                     memstore.NewCell(queueRuntime{}),
 	}
 
-	if cfg.RequiresSession {
-		qd.sessions = make(map[string]*sessionState)
+	if !m.queues.SetIfAbsent(url, qd) {
+		return nil, cerrors.Newf(cerrors.AlreadyExists, "queue %q already exists", cfg.Name)
 	}
 
 	m.linkDeadLetter(qd)
-	m.queues.Set(url, qd)
 
-	result := info
+	result := qd.Clone().info
 
 	return &result, nil
 }
@@ -351,21 +380,11 @@ func (m *Mock) GetQueueInfo(_ context.Context, url string) (*driver.QueueInfo, e
 		return nil, cerrors.Newf(cerrors.NotFound, "queue %q not found", url)
 	}
 
-	qd.mu.Lock()
-	defer qd.mu.Unlock()
+	// Only visible messages count towards the approximate message count.
+	visible, _ := countMessages(qd.rt.Load().messages, m.opts.Clock.Now())
 
-	// Count visible messages for the approximate message count.
-	now := m.opts.Clock.Now()
-	count := 0
-
-	for _, msg := range qd.messages {
-		if !msg.VisibleAt.After(now) {
-			count++
-		}
-	}
-
-	info := qd.info
-	info.ApproxMessageCount = count
+	info := qd.Clone().info
+	info.ApproxMessageCount = visible
 
 	return &info, nil
 }
@@ -379,7 +398,7 @@ func (m *Mock) ListQueues(_ context.Context, prefix string) ([]driver.QueueInfo,
 
 	for _, qd := range all {
 		if prefix == "" || strings.HasPrefix(qd.info.Name, prefix) {
-			results = append(results, qd.info)
+			results = append(results, qd.Clone().info)
 		}
 	}
 
@@ -395,7 +414,7 @@ func (m *Mock) SendMessage(ctx context.Context, input driver.SendMessageInput) (
 		return nil, cerrors.Newf(cerrors.NotFound, "queue %q not found", input.QueueURL)
 	}
 
-	res, err := m.enqueueLocked(qd, &input)
+	res, err := m.enqueue(qd, &input)
 	if err != nil {
 		return nil, err
 	}
@@ -406,9 +425,9 @@ func (m *Mock) SendMessage(ctx context.Context, input driver.SendMessageInput) (
 		return &driver.SendMessageOutput{MessageID: res.dupID}, nil
 	}
 
-	// Triggers run AFTER the queue lock is released: a function invoked by a
-	// trigger may re-enqueue to this same queue, which would deadlock on the
-	// non-reentrant qd.mu if fired while it is still held. The recursion guard
+	// Triggers run after the queue's runtime lock is released: a function
+	// invoked by a trigger may re-enqueue to this same queue, which would
+	// deadlock if fired while the lock is still held. The recursion guard
 	// threaded through ctx bounds any self-referential enqueue→invoke→enqueue
 	// chain (see dispatchFunctionTrigger / lambda.InvokeExternal).
 	m.fireTrigger(input.QueueURL, res.msg)
@@ -428,7 +447,7 @@ func (m *Mock) SendMessage(ctx context.Context, input driver.SendMessageInput) (
 }
 
 // enqueueResult carries what SendMessage needs after the queue lock is released:
-// a copy of the stored message and the queue's name for trigger dispatch. A nil msg with a
+// the stored message, which is read-only, and the queue's name for trigger dispatch. A nil msg with a
 // non-empty dupID means the send was a silently-accepted duplicate that was not
 // re-enqueued (so it fires no trigger).
 type enqueueResult struct {
@@ -437,11 +456,8 @@ type enqueueResult struct {
 	dupID     string
 }
 
-// enqueueLocked validates and appends one message under the queue lock.
-func (m *Mock) enqueueLocked(qd *queueData, input *driver.SendMessageInput) (enqueueResult, error) {
-	qd.mu.Lock()
-	defer qd.mu.Unlock()
-
+// enqueue validates and appends one message.
+func (m *Mock) enqueue(qd *queueData, input *driver.SendMessageInput) (enqueueResult, error) {
 	if err := validateFIFORequirements(qd, input); err != nil {
 		return enqueueResult{}, err
 	}
@@ -455,21 +471,29 @@ func (m *Mock) enqueueLocked(qd *queueData, input *driver.SendMessageInput) (enq
 
 	now := m.opts.Clock.Now()
 
-	// A repeat DeduplicationID (FIFO) or MessageId (Service Bus dup-detection)
-	// inside the window is silently accepted but not re-enqueued.
-	if existingID, found := findSendDuplicate(qd, input, now); found {
-		return enqueueResult{queueName: qd.info.Name, dupID: existingID}, nil
-	}
+	res := enqueueResult{queueName: qd.info.Name}
 
-	msg := buildSendMessage(input, sessionID, now, qd.delaySeconds)
-	qd.lastSequence++
-	msg.SequenceNumber = qd.lastSequence
-	qd.messages = append(qd.messages, msg)
-	recordSendDedup(qd, input, now)
+	_ = qd.rt.Mutate(func(r *queueRuntime) error {
+		// A repeat DeduplicationID (FIFO) or MessageId (Service Bus dup-detection)
+		// inside the window is silently accepted but not re-enqueued.
+		if existingID, found := findSendDuplicate(qd, r, input, now); found {
+			res.dupID = existingID
 
-	sent := *msg
+			return nil
+		}
 
-	return enqueueResult{msg: &sent, queueName: qd.info.Name}, nil
+		msg := buildSendMessage(input, sessionID, now, qd.delaySeconds)
+		r.lastSequence++
+		msg.SequenceNumber = r.lastSequence
+		r.messages = append(r.messages, msg)
+		recordSendDedup(qd, r, input, now)
+
+		res.msg = msg
+
+		return nil
+	})
+
+	return res, nil
 }
 
 // dispatchFunctionTrigger forwards a just-enqueued message to the Azure Functions
@@ -525,12 +549,12 @@ func subscriptionEntity(name string) (topic, sub string, ok bool) {
 
 // findSendDuplicate reports an already-accepted message id when input is a FIFO
 // (DeduplicationID) or Service Bus (MessageId) duplicate within the dedup window.
-func findSendDuplicate(qd *queueData, input *driver.SendMessageInput, now time.Time) (string, bool) {
-	if id, found := findDuplicate(qd, input, now); found {
+func findSendDuplicate(qd *queueData, r *queueRuntime, input *driver.SendMessageInput, now time.Time) (string, bool) {
+	if id, found := findDuplicate(qd, r, input, now); found {
 		return id, true
 	}
 
-	return findMessageIDDuplicate(qd, input, now)
+	return findMessageIDDuplicate(qd, r, input, now)
 }
 
 // buildSendMessage constructs the stored message from a send, copying the caller
@@ -578,16 +602,28 @@ func buildSendMessage(input *driver.SendMessageInput, sessionID string, now time
 
 // recordSendDedup updates the FIFO and Service Bus duplicate-detection indexes
 // for a just-enqueued message.
-func recordSendDedup(qd *queueData, input *driver.SendMessageInput, now time.Time) {
+func recordSendDedup(qd *queueData, r *queueRuntime, input *driver.SendMessageInput, now time.Time) {
 	if qd.info.FIFO && input.DeduplicationID != "" {
-		qd.deduplicationIndex[input.DeduplicationID] = now
+		r.deduplicationIndex = withSeen(r.deduplicationIndex, input.DeduplicationID, now)
 	}
 
 	if qd.requiresDupDetection {
 		if mid := messageIDOf(input); mid != "" {
-			qd.dedupByMessageID[mid] = now
+			r.dedupByMessageID = withSeen(r.dedupByMessageID, mid, now)
 		}
 	}
+}
+
+// withSeen returns a copy of index with id last seen at now.
+func withSeen(index map[string]time.Time, id string, now time.Time) map[string]time.Time {
+	out := maps.Clone(index)
+	if out == nil {
+		out = map[string]time.Time{}
+	}
+
+	out[id] = now
+
+	return out
 }
 
 // fireTrigger invokes any registered Function trigger for the queue.
@@ -637,7 +673,9 @@ func messageIDOf(input *driver.SendMessageInput) string {
 // findMessageIDDuplicate reports whether a send repeats a MessageId already seen
 // within the duplicate-detection window on a RequiresDuplicateDetection queue,
 // returning the driver id of the surviving message when it is still enqueued.
-func findMessageIDDuplicate(qd *queueData, input *driver.SendMessageInput, now time.Time) (string, bool) {
+func findMessageIDDuplicate(
+	qd *queueData, r *queueRuntime, input *driver.SendMessageInput, now time.Time,
+) (string, bool) {
 	if !qd.requiresDupDetection {
 		return "", false
 	}
@@ -647,12 +685,12 @@ func findMessageIDDuplicate(qd *queueData, input *driver.SendMessageInput, now t
 		return "", false
 	}
 
-	seenAt, ok := qd.dedupByMessageID[mid]
+	seenAt, ok := r.dedupByMessageID[mid]
 	if !ok || now.Sub(seenAt) >= qd.dupDetectionWindow {
 		return "", false
 	}
 
-	for _, existing := range qd.messages {
+	for _, existing := range r.messages {
 		if existing.SystemProps["MessageId"] == mid {
 			return existing.ID, true
 		}
@@ -663,12 +701,12 @@ func findMessageIDDuplicate(qd *queueData, input *driver.SendMessageInput, now t
 	return mid, true
 }
 
-func findDuplicate(qd *queueData, input *driver.SendMessageInput, now time.Time) (string, bool) {
+func findDuplicate(qd *queueData, r *queueRuntime, input *driver.SendMessageInput, now time.Time) (string, bool) {
 	if !qd.info.FIFO || input.DeduplicationID == "" {
 		return "", false
 	}
 
-	sentAt, ok := qd.deduplicationIndex[input.DeduplicationID]
+	sentAt, ok := r.deduplicationIndex[input.DeduplicationID]
 	if !ok {
 		return "", false
 	}
@@ -677,7 +715,7 @@ func findDuplicate(qd *queueData, input *driver.SendMessageInput, now time.Time)
 		return "", false
 	}
 
-	for _, existing := range qd.messages {
+	for _, existing := range r.messages {
 		if existing.DeduplicationID == input.DeduplicationID {
 			return existing.ID, true
 		}
@@ -696,31 +734,45 @@ func (m *Mock) ReceiveMessages(_ context.Context, input driver.ReceiveMessageInp
 
 	m.sweepDeadLetterSources(qd)
 
-	qd.mu.Lock()
-	defer qd.mu.Unlock()
+	return m.receive(qd, clampMaxMessages(input.MaxMessages), input.VisibilityTimeout, plainReceiveAccept(qd)), nil
+}
 
-	maxMsgs := clampMaxMessages(input.MaxMessages)
-
-	visibilityTimeout := input.VisibilityTimeout
+// receive takes up to maxMessages visible messages that accept allows (nil
+// allows all) and locks each for visibilityTimeout seconds, the queue's own
+// timeout when 0.
+func (m *Mock) receive(
+	qd *queueData, maxMessages, visibilityTimeout int, accept func(*sbMessage) bool,
+) []driver.Message {
 	if visibilityTimeout == 0 {
 		visibilityTimeout = qd.visibilityTimeout
 	}
 
-	now := m.opts.Clock.Now()
-	results, toRemove := m.collectVisibleMessages(qd, maxMsgs, visibilityTimeout, now, plainReceiveAccept(qd))
-
-	removeByIndices(qd, toRemove)
-
-	if results == nil {
-		results = []driver.Message{}
+	dlq := m.deadLetterStore(qd)
+	req := receiveRequest{
+		maxMessages: maxMessages, visibilityTimeout: visibilityTimeout, now: m.opts.Clock.Now(),
+		accept: accept, hasDLQ: dlq != nil,
 	}
 
-	remaining := len(qd.messages)
+	var (
+		results   []driver.Message
+		toDLQ     []deadLetter
+		remaining int
+	)
+
+	_ = qd.rt.Mutate(func(r *queueRuntime) error {
+		results, toDLQ = collectVisibleMessages(qd, r, &req)
+		remaining = len(r.messages)
+
+		return nil
+	})
+
+	m.moveToDLQ(dlq, toDLQ)
+
 	m.emitMetric(qd.info.Name, map[string]float64{
 		"OutgoingMessages": float64(len(results)), "ActiveMessages": float64(remaining),
 	})
 
-	return results, nil
+	return results
 }
 
 // plainReceiveAccept is the predicate for a plain (non-session) receive. On a
@@ -748,90 +800,127 @@ func clampMaxMessages(maxMessages int) int {
 	return maxMessages
 }
 
-// collectVisibleMessages gathers up to maxMessages visible messages that pass
-// the accept predicate (nil accepts every message), reaping expired ones and
-// dead-lettering exhausted ones. The predicate lets the plain and session
-// receive paths share one collector: the plain path skips session messages on a
+// receiveRequest is what one receive call asks of a queue. The accept
+// predicate (nil accepts every message) lets the plain and session receive
+// paths share one collector: the plain path skips session messages on a
 // session entity, the session path selects a single SessionId.
-func (m *Mock) collectVisibleMessages(
-	qd *queueData, maxMessages, visibilityTimeout int, now time.Time, accept func(*sbMessage) bool,
-) (messages []driver.Message, dlqIndices []int) {
-	var results []driver.Message
-
-	var toRemove []int
-
-	for i, msg := range qd.messages {
-		if len(results) >= maxMessages {
-			break
-		}
-
-		if accept != nil && !accept(msg) {
-			continue
-		}
-
-		// Expiry does not touch a message that is locked for delivery.
-		if qd.peekLock && msg.VisibleAt.After(now) {
-			continue
-		}
-
-		if m.reapExpired(qd, msg, now) {
-			toRemove = append(toRemove, i)
-			continue
-		}
-
-		if msg.VisibleAt.After(now) {
-			continue
-		}
-
-		msg.ReceiveCount++
-
-		if exceeded, moved := m.deadLetterExhausted(qd, msg); exceeded {
-			if moved {
-				toRemove = append(toRemove, i)
-			}
-
-			continue
-		}
-
-		results = append(results, buildReceivedMessage(msg, visibilityTimeout, now))
-	}
-
-	return results, toRemove
+type receiveRequest struct {
+	maxMessages       int
+	visibilityTimeout int
+	now               time.Time
+	accept            func(*sbMessage) bool
+	// hasDLQ reports that the queue's dead-letter store exists. Without it an
+	// exhausted message stays on the queue instead of being lost.
+	hasDLQ bool
 }
 
-// reapExpired handles an expired message (Azure Queue Storage's per-message
-// messagettl / Service Bus defaultMessageTimeToLive), mirroring the Cosmos DB
-// mock's on-read TTL check: it routes the message to the DLQ when
-// dead-lettering-on-expiration is enabled and reports whether it was reaped so
-// the caller drops it.
-func (m *Mock) reapExpired(qd *queueData, msg *sbMessage, now time.Time) bool {
-	if !isMessageExpired(msg, now) {
-		return false
-	}
-
-	if qd.deadLetterOnExpiration && qd.dlqConfig != nil {
-		m.moveToDLQ(qd.dlqConfig.TargetQueueURL, msg, ReasonTTLExpired, descTTLExpired)
-	}
-
-	return true
+// deadLetter is a message taken off a queue to go to its dead-letter queue.
+type deadLetter struct {
+	msg                 *sbMessage
+	reason, description string
 }
 
-// deadLetterExhausted reports whether msg has exhausted its delivery attempts,
-// and whether it was successfully moved to the DLQ. Only when moved may the
-// caller drop it from the main queue -- a missing DLQ store must not silently
-// lose the message.
-func (m *Mock) deadLetterExhausted(qd *queueData, msg *sbMessage) (exceeded, moved bool) {
-	if qd.dlqConfig == nil || qd.dlqConfig.MaxReceiveCount <= 0 || msg.ReceiveCount <= qd.dlqConfig.MaxReceiveCount {
-		return false, false
+// collectVisibleMessages gathers up to maxMessages visible messages, dropping
+// expired ones and the ones past the delivery limit. It returns the messages
+// the caller must move to the dead-letter queue.
+func collectVisibleMessages(
+	qd *queueData, r *queueRuntime, req *receiveRequest,
+) (messages []driver.Message, toDLQ []deadLetter) {
+	messages = []driver.Message{}
+
+	r.ownMessages()
+
+	kept := r.messages[:0]
+
+	for i, msg := range r.messages {
+		if len(messages) >= req.maxMessages || (req.accept != nil && !req.accept(msg)) {
+			kept = append(kept, msg)
+
+			continue
+		}
+
+		fate, letters := qd.triage(msg, req)
+		toDLQ = append(toDLQ, letters...)
+
+		switch fate {
+		case fateKept:
+			kept = append(kept, msg)
+		case fateRemoved:
+		case fateDelivered:
+			kept = append(kept, r.updateMessage(i, func(c *sbMessage) {
+				c.ReceiveCount++
+				messages = append(messages, buildReceivedMessage(c, req.visibilityTimeout, req.now))
+			}))
+		}
 	}
 
-	desc := fmt.Sprintf(descMaxDeliveryFmt, qd.dlqConfig.MaxReceiveCount)
+	r.messages = kept
 
-	// The attempt that crossed the limit was never delivered, so the
+	return messages, toDLQ
+}
+
+// messageFate is what a receive does with a message.
+type messageFate int
+
+const (
+	fateDelivered messageFate = iota
+	fateKept                  // stays on the queue, undelivered
+	fateRemoved               // leaves the queue, undelivered
+)
+
+// triage decides the fate of a message that a receive looks at, and returns
+// what a removed one leaves for the dead-letter queue.
+func (qd *queueData) triage(msg *sbMessage, req *receiveRequest) (messageFate, []deadLetter) {
+	locked := msg.VisibleAt.After(req.now)
+
+	switch {
+	// Expiry does not touch a message that is locked for delivery.
+	case isMessageExpired(msg, req.now) && (!qd.peekLock || !locked):
+		return fateRemoved, qd.expiredLetters(msg)
+	case locked || (qd.exhausted(msg) && !req.hasDLQ):
+		return fateKept, nil
+	// The attempt that crossed the limit is never delivered, so the
 	// dead-lettered copy carries the count of real deliveries.
-	msg.ReceiveCount--
+	case qd.exhausted(msg):
+		return fateRemoved, []deadLetter{qd.exhaustedLetter(msg)}
+	default:
+		return fateDelivered, nil
+	}
+}
 
-	return true, m.moveToDLQ(qd.dlqConfig.TargetQueueURL, msg, ReasonMaxDeliveryCountExceeded, desc)
+// expiredLetters is what an expired message (Azure Queue Storage's per-message
+// messagettl / Service Bus defaultMessageTimeToLive) leaves for the dead-letter
+// queue: itself when dead-lettering-on-expiration is enabled, else nothing.
+func (qd *queueData) expiredLetters(msg *sbMessage) []deadLetter {
+	if !qd.deadLetterOnExpiration || qd.dlqConfig == nil {
+		return nil
+	}
+
+	return []deadLetter{{msg: msg, reason: ReasonTTLExpired, description: descTTLExpired}}
+}
+
+// exhausted reports whether msg has used up its delivery attempts.
+func (qd *queueData) exhausted(msg *sbMessage) bool {
+	return qd.dlqConfig != nil && qd.dlqConfig.MaxReceiveCount > 0 && msg.ReceiveCount >= qd.dlqConfig.MaxReceiveCount
+}
+
+func (qd *queueData) exhaustedLetter(msg *sbMessage) deadLetter {
+	return deadLetter{
+		msg: msg, reason: ReasonMaxDeliveryCountExceeded,
+		description: fmt.Sprintf(descMaxDeliveryFmt, qd.dlqConfig.MaxReceiveCount),
+	}
+}
+
+// deadLetterStore returns the store qd dead-letters into, nil when it has none
+// or the store does not exist.
+func (m *Mock) deadLetterStore(qd *queueData) *queueData {
+	if qd.dlqConfig == nil {
+		return nil
+	}
+
+	dlq, _ := m.queues.Get(qd.dlqConfig.TargetQueueURL)
+
+	return dlq
 }
 
 // sweepDeadLetters dead-letters every unlocked message that has used up its
@@ -839,30 +928,40 @@ func (m *Mock) deadLetterExhausted(qd *queueData, msg *sbMessage) (exceeded, mov
 // its last delivery is abandoned or its lock lapses, without waiting for
 // another receive, so counts read after that must already show it. Entities
 // without a dead-letter queue are left to the receive path.
-func (m *Mock) sweepDeadLetters(qd *queueData, now time.Time) {
+func (m *Mock) sweepDeadLetters(qd *queueData) {
 	if qd.dlqConfig == nil {
 		return
 	}
 
-	limit := qd.dlqConfig.MaxReceiveCount
-	desc := fmt.Sprintf(descMaxDeliveryFmt, limit)
+	var toDLQ []deadLetter
 
-	var toRemove []int
+	dlq := m.deadLetterStore(qd)
+	now := m.opts.Clock.Now()
 
-	for i, msg := range qd.messages {
-		switch {
-		case msg.VisibleAt.After(now):
-		case m.reapExpired(qd, msg, now):
-			toRemove = append(toRemove, i)
-		case limit > 0 && msg.ReceiveCount >= limit &&
-			m.moveToDLQ(qd.dlqConfig.TargetQueueURL, msg, ReasonMaxDeliveryCountExceeded, desc):
-			toRemove = append(toRemove, i)
-		}
-	}
+	_ = qd.rt.Mutate(func(r *queueRuntime) error {
+		r.ownMessages()
+		r.messages = slices.DeleteFunc(r.messages, func(msg *sbMessage) bool {
+			switch {
+			case msg.VisibleAt.After(now):
+				return false
+			case isMessageExpired(msg, now):
+				toDLQ = append(toDLQ, qd.expiredLetters(msg)...)
+				return true
+			case dlq != nil && qd.exhausted(msg):
+				toDLQ = append(toDLQ, qd.exhaustedLetter(msg))
+				return true
+			default:
+				return false
+			}
+		})
 
-	removeByIndices(qd, toRemove)
+		return nil
+	})
+
+	m.moveToDLQ(dlq, toDLQ)
 }
 
+// buildReceivedMessage locks msg for this receive and returns the caller's view.
 func buildReceivedMessage(msg *sbMessage, visibilityTimeout int, now time.Time) driver.Message {
 	// Generate a new receipt handle (lock token) for this receive.
 	receiptHandle := idgen.SyntheticGUID(idgen.GenerateID("sb-lock-"))
@@ -922,33 +1021,23 @@ const (
 	descTTLExpired     = "The message expired and was dead lettered."
 )
 
-// moveToDLQ copies a message into the dead-letter queue with its dead-letter
-// reason, reporting whether the move succeeded. A missing DLQ store yields
-// false so the caller can keep the message on the main queue rather than
-// dropping (and losing) it. Dead-lettered messages do not carry the source TTL
+// deadLettered is the copy of a message a dead-letter queue stores, with its
+// dead-letter reason. Dead-lettered messages do not carry the source TTL
 // (ExpiresAt stays zero), matching Service Bus, where the DLQ has its own
 // retention. The original SequenceNumber, EnqueuedTime and delivery count are
 // kept, as Service Bus does.
-func (m *Mock) moveToDLQ(dlqURL string, msg *sbMessage, reason, description string) bool {
-	dlq, ok := m.queues.Get(dlqURL)
-	if !ok {
-		return false
-	}
-
-	now := m.opts.Clock.Now()
+func deadLettered(l *deadLetter, now time.Time) *sbMessage {
+	msg := l.msg
 
 	attrs := make(map[string]string, len(msg.Attributes)+2) //nolint:mnd // reason + description
 	for k, v := range msg.Attributes {
 		attrs[k] = v
 	}
 
-	attrs[AttrDeadLetterReason] = reason
-	attrs[AttrDeadLetterErrorDescription] = description
+	attrs[AttrDeadLetterReason] = l.reason
+	attrs[AttrDeadLetterErrorDescription] = l.description
 
-	dlq.mu.Lock()
-	defer dlq.mu.Unlock()
-
-	dlq.messages = append(dlq.messages, &sbMessage{
+	return &sbMessage{
 		ID:             msg.ID,
 		Body:           msg.Body,
 		GroupID:        msg.GroupID,
@@ -959,9 +1048,25 @@ func (m *Mock) moveToDLQ(dlqURL string, msg *sbMessage, reason, description stri
 		ReceiveCount:   msg.ReceiveCount,
 		VisibleAt:      now,
 		SentAt:         now,
-	})
+	}
+}
 
-	return true
+// moveToDLQ adds messages taken off a queue to its dead-letter queue. The
+// caller has released the source's runtime lock.
+func (m *Mock) moveToDLQ(dlq *queueData, letters []deadLetter) {
+	if dlq == nil || len(letters) == 0 {
+		return
+	}
+
+	now := m.opts.Clock.Now()
+
+	_ = dlq.rt.Mutate(func(r *queueRuntime) error {
+		for i := range letters {
+			r.messages = append(r.messages, deadLettered(&letters[i], now))
+		}
+
+		return nil
+	})
 }
 
 // lockHeld reports whether a message's peek-lock can still settle it. A Service
@@ -978,22 +1083,37 @@ func (m *Mock) DeleteMessage(_ context.Context, queueURL, receiptHandle string) 
 		return cerrors.Newf(cerrors.NotFound, "queue %q not found", queueURL)
 	}
 
-	qd.mu.Lock()
-	defer qd.mu.Unlock()
-
-	now := m.opts.Clock.Now()
-
-	for i, msg := range qd.messages {
-		if msg.ReceiptHandle == receiptHandle && lockHeld(qd, msg, now) {
-			qd.messages = append(qd.messages[:i], qd.messages[i+1:]...)
-
-			m.emitMetric(qd.info.Name, map[string]float64{"CompletedMessages": 1})
-
-			return nil
+	if err := qd.rt.Mutate(func(r *queueRuntime) error {
+		i, err := m.lockedMessage(qd, r, receiptHandle)
+		if err != nil {
+			return err
 		}
+
+		r.ownMessages()
+		r.messages = slices.Delete(r.messages, i, i+1)
+
+		return nil
+	}); err != nil {
+		return err
 	}
 
-	return cerrors.Newf(cerrors.NotFound, "message with receipt handle %q not found", receiptHandle)
+	m.emitMetric(qd.info.Name, map[string]float64{"CompletedMessages": 1})
+
+	return nil
+}
+
+// lockedMessage returns the index of the message receiptHandle can settle.
+func (m *Mock) lockedMessage(qd *queueData, r *queueRuntime, receiptHandle string) (int, error) {
+	now := m.opts.Clock.Now()
+
+	i := slices.IndexFunc(r.messages, func(msg *sbMessage) bool {
+		return msg.ReceiptHandle == receiptHandle && lockHeld(qd, msg, now)
+	})
+	if i < 0 {
+		return 0, cerrors.Newf(cerrors.NotFound, "message with receipt handle %q not found", receiptHandle)
+	}
+
+	return i, nil
 }
 
 // ChangeVisibility changes the lock duration (visibility timeout) of a message in the specified queue.
@@ -1003,21 +1123,25 @@ func (m *Mock) ChangeVisibility(_ context.Context, queueURL, receiptHandle strin
 		return cerrors.Newf(cerrors.NotFound, "queue %q not found", queueURL)
 	}
 
-	qd.mu.Lock()
-	defer qd.mu.Unlock()
-
-	now := m.opts.Clock.Now()
-
-	for _, msg := range qd.messages {
-		if msg.ReceiptHandle == receiptHandle && lockHeld(qd, msg, now) {
-			msg.VisibleAt = now.Add(seconds(timeout))
-			m.sweepDeadLetters(qd, now)
-
-			return nil
+	if err := qd.rt.Mutate(func(r *queueRuntime) error {
+		i, err := m.lockedMessage(qd, r, receiptHandle)
+		if err != nil {
+			return err
 		}
+
+		r.ownMessages()
+		r.updateMessage(i, func(msg *sbMessage) {
+			msg.VisibleAt = m.opts.Clock.Now().Add(seconds(timeout))
+		})
+
+		return nil
+	}); err != nil {
+		return err
 	}
 
-	return cerrors.Newf(cerrors.NotFound, "message with receipt handle %q not found", receiptHandle)
+	m.sweepDeadLetters(qd)
+
+	return nil
 }
 
 // SendMessageBatch sends up to 10 messages to the specified Service Bus queue.
@@ -1102,31 +1226,7 @@ func (m *Mock) ReceiveMessagesWithOptions(
 
 	m.sweepDeadLetterSources(qd)
 
-	qd.mu.Lock()
-	defer qd.mu.Unlock()
-
-	maxMsgs := clampMaxMessages(opts.MaxMessages)
-
-	visTimeout := opts.VisibilityTimeout
-	if visTimeout == 0 {
-		visTimeout = qd.visibilityTimeout
-	}
-
-	now := m.opts.Clock.Now()
-	results, toRemove := m.collectVisibleMessages(qd, maxMsgs, visTimeout, now, plainReceiveAccept(qd))
-
-	removeByIndices(qd, toRemove)
-
-	if results == nil {
-		results = []driver.Message{}
-	}
-
-	remaining := len(qd.messages)
-	m.emitMetric(qd.info.Name, map[string]float64{
-		"OutgoingMessages": float64(len(results)), "ActiveMessages": float64(remaining),
-	})
-
-	return results, nil
+	return m.receive(qd, clampMaxMessages(opts.MaxMessages), opts.VisibilityTimeout, plainReceiveAccept(qd)), nil
 }
 
 // GetQueueAttributes returns detailed attributes of the specified queue.
@@ -1140,16 +1240,14 @@ func (m *Mock) GetQueueAttributes(
 
 	m.sweepDeadLetterSources(qd)
 
-	qd.mu.Lock()
-	defer qd.mu.Unlock()
+	m.sweepDeadLetters(qd)
 
 	now := m.opts.Clock.Now()
-	m.sweepDeadLetters(qd, now)
-
-	visible, notVisible := countMessages(qd, now)
+	messages := qd.rt.Load().messages
+	visible, notVisible := countMessages(messages, now)
 
 	return &driver.QueueAttributes{
-		ApproximateDelayedCount:    countScheduled(qd, now),
+		ApproximateDelayedCount:    countScheduled(messages, now),
 		DelaySeconds:               qd.delaySeconds,
 		MaximumMessageSize:         qd.maxMessageSize,
 		MessageRetentionPeriod:     qd.messageRetention,
@@ -1166,16 +1264,22 @@ func (m *Mock) GetQueueAttributes(
 func (m *Mock) SetQueueAttributes(
 	_ context.Context, queue string, attrs map[string]int,
 ) error {
-	qd, ok := m.queues.Get(queue)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "queue %q not found", queue)
+	return m.editQueue(queue, func(qd *queueData) {
+		applyQueueAttributes(qd, attrs)
+		qd.lastModifiedAt = m.opts.Clock.Now()
+	})
+}
+
+// editQueue changes the configuration of the queue at url.
+func (m *Mock) editQueue(url string, fn func(*queueData)) error {
+	found, _ := m.queues.Mutate(url, func(p **queueData) error {
+		fn(*p)
+
+		return nil
+	})
+	if !found {
+		return cerrors.Newf(cerrors.NotFound, "queue %q not found", url)
 	}
-
-	qd.mu.Lock()
-	defer qd.mu.Unlock()
-
-	applyQueueAttributes(qd, attrs)
-	qd.lastModifiedAt = m.opts.Clock.Now()
 
 	return nil
 }
@@ -1230,22 +1334,19 @@ func applyEntityAttributes(qd *queueData, attrs map[string]int) {
 
 // PurgeQueue removes all messages from the specified queue.
 func (m *Mock) PurgeQueue(_ context.Context, queue string) error {
-	qd, ok := m.queues.Get(queue)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "queue %q not found", queue)
-	}
+	return m.editQueue(queue, func(qd *queueData) {
+		_ = qd.rt.Mutate(func(r *queueRuntime) error {
+			r.messages = nil
 
-	qd.mu.Lock()
-	defer qd.mu.Unlock()
+			return nil
+		})
 
-	qd.messages = make([]*sbMessage, 0)
-	qd.lastModifiedAt = m.opts.Clock.Now()
-
-	return nil
+		qd.lastModifiedAt = m.opts.Clock.Now()
+	})
 }
 
-func countMessages(qd *queueData, now time.Time) (visible, notVisible int) {
-	for _, msg := range qd.messages {
+func countMessages(messages []*sbMessage, now time.Time) (visible, notVisible int) {
+	for _, msg := range messages {
 		if msg.VisibleAt.After(now) {
 			notVisible++
 		} else {
@@ -1259,21 +1360,14 @@ func countMessages(qd *queueData, now time.Time) (visible, notVisible int) {
 // countScheduled counts messages not yet enqueued: scheduled or delayed ones
 // that have never been delivered. A locked message is also invisible but has a
 // delivery count, so it stays active.
-func countScheduled(qd *queueData, now time.Time) int {
+func countScheduled(messages []*sbMessage, now time.Time) int {
 	n := 0
 
-	for _, msg := range qd.messages {
+	for _, msg := range messages {
 		if msg.ReceiveCount == 0 && msg.VisibleAt.After(now) {
 			n++
 		}
 	}
 
 	return n
-}
-
-func removeByIndices(qd *queueData, indices []int) {
-	for i := len(indices) - 1; i >= 0; i-- {
-		idx := indices[i]
-		qd.messages = append(qd.messages[:idx], qd.messages[idx+1:]...)
-	}
 }

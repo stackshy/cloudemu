@@ -93,65 +93,72 @@ func (m *Mock) CreatePageBlob(
 func (m *Mock) PutPage(
 	_ context.Context, container, blob string, start, end int64, data []byte,
 ) (*driver.ObjectInfo, error) {
-	ctr, obj, err := m.pageBlob(container, blob)
-	if err != nil {
-		return nil, err
-	}
-
-	obj.mu.Lock()
-	defer obj.mu.Unlock()
-
-	// Immutable storage (WORM): writing pages over a protected blob is blocked.
-	if berr := immutabilityBlock(obj, m.opts.Clock.Now().UTC()); berr != nil {
-		return nil, berr
-	}
-
-	if err := validatePageRange(start, end, obj.Size); err != nil {
-		return nil, err
-	}
-
-	if int64(len(data)) != end-start+1 {
-		return nil, &driver.BlobOpError{
-			Status: http.StatusBadRequest, Code: codeInvalidHeaderValue,
-			Message: "Content-Length does not match the x-ms-range span",
+	return m.writePages(container, blob, start, end, int64(len(data)), func(obj *blobObject) error {
+		if int64(len(data)) != end-start+1 {
+			return &driver.BlobOpError{
+				Status: http.StatusBadRequest, Code: codeInvalidHeaderValue,
+				Message: "Content-Length does not match the x-ms-range span",
+			}
 		}
-	}
 
-	obj.Data = obj.Data.WriteAt(data, start)
-	setPages(obj, start, end, true)
+		obj.Data = obj.Data.WriteAt(data, start)
+		setPages(obj, start, end, true)
 
-	m.finishPageWrite(ctr, container, obj, int64(len(data)))
-
-	out := objectInfo(obj)
-
-	return &out, nil
+		return nil
+	})
 }
 
 // ClearPage zeroes the inclusive byte range [start,end] of a page blob.
 func (m *Mock) ClearPage(_ context.Context, container, blob string, start, end int64) (*driver.ObjectInfo, error) {
-	ctr, obj, err := m.pageBlob(container, blob)
+	return m.writePages(container, blob, start, end, 0, func(obj *blobObject) error {
+		obj.Data = obj.Data.Zero(start, end-start+1)
+		setPages(obj, start, end, false)
+
+		return nil
+	})
+}
+
+// writePages runs a Put Page or Clear Page edit on the inclusive range
+// [start,end] of a page blob. It stamps the
+// blob's last-modified and ETag, records a version and emits a transaction
+// metric.
+func (m *Mock) writePages(
+	container, blob string, start, end, ingress int64, edit func(obj *blobObject) error,
+) (*driver.ObjectInfo, error) {
+	var out driver.ObjectInfo
+
+	err := m.mutateBlob(container, blob, func(ctr *containerMeta, obj *blobObject) error {
+		if err := m.pageBlob(obj); err != nil {
+			return err
+		}
+
+		// Immutable storage (WORM): changing pages of a protected blob is blocked.
+		if err := immutabilityBlock(obj, m.opts.Clock.Now().UTC()); err != nil {
+			return err
+		}
+
+		if err := validatePageRange(start, end, obj.Size); err != nil {
+			return err
+		}
+
+		if err := edit(obj); err != nil {
+			return err
+		}
+
+		obj.LastModified = m.opts.Clock.Now().UTC().Format(blobTimeFormat)
+		obj.ETag = computeBlobETag(obj)
+
+		m.recordVersion(ctr, obj)
+
+		out = objectInfo(obj)
+
+		return nil
+	})
 	if err != nil {
 		return nil, err
 	}
 
-	obj.mu.Lock()
-	defer obj.mu.Unlock()
-
-	// Immutable storage (WORM): clearing pages of a protected blob is blocked.
-	if berr := immutabilityBlock(obj, m.opts.Clock.Now().UTC()); berr != nil {
-		return nil, berr
-	}
-
-	if err := validatePageRange(start, end, obj.Size); err != nil {
-		return nil, err
-	}
-
-	obj.Data = obj.Data.Zero(start, end-start+1)
-	setPages(obj, start, end, false)
-
-	m.finishPageWrite(ctr, container, obj, 0)
-
-	out := objectInfo(obj)
+	m.emitMetric(container, map[string]float64{metricTransactions: 1, metricIngress: float64(ingress)})
 
 	return &out, nil
 }
@@ -159,44 +166,29 @@ func (m *Mock) ClearPage(_ context.Context, container, blob string, start, end i
 // GetPageRanges returns the page blob's written ranges (ordered, coalesced) and
 // its total size.
 func (m *Mock) GetPageRanges(_ context.Context, container, blob string) ([]driver.PageRange, int64, error) {
-	_, obj, err := m.pageBlob(container, blob)
+	obj, err := m.getBlobObject(container, blob)
 	if err != nil {
 		return nil, 0, err
 	}
 
-	obj.mu.Lock()
-	defer obj.mu.Unlock()
+	if err := m.pageBlob(obj); err != nil {
+		return nil, 0, err
+	}
 
 	return coalescePages(obj.pages), obj.Size, nil
 }
 
-// pageBlob fetches a container and one of its live page blobs, erroring if the
-// container or blob is absent or the blob is not a page blob.
-func (m *Mock) pageBlob(container, blob string) (*containerMeta, *blobObject, error) {
-	ctr, obj, err := m.getContainerBlob(container, blob)
-	if err != nil {
-		return nil, nil, err
-	}
-
+// pageBlob is the 409 InvalidBlobType a page operation gets on a blob
+// that is not a page blob.
+func (*Mock) pageBlob(obj *blobObject) error {
 	if obj.BlobType != blobTypePage {
-		return nil, nil, &driver.BlobOpError{
+		return &driver.BlobOpError{
 			Status: http.StatusConflict, Code: codeInvalidBlobType,
 			Message: msgInvalidBlobType,
 		}
 	}
 
-	return ctr, obj, nil
-}
-
-// finishPageWrite stamps the blob's last-modified/ETag, records a version, and
-// emits a transaction metric after a Put Page / Clear Page mutation. The caller
-// must hold obj.mu.
-func (m *Mock) finishPageWrite(ctr *containerMeta, container string, obj *blobObject, ingress int64) {
-	obj.LastModified = m.opts.Clock.Now().UTC().Format(blobTimeFormat)
-	obj.ETag = computeBlobETag(obj)
-
-	m.recordVersion(ctr, obj)
-	m.emitMetric(container, map[string]float64{"Transactions": 1, "Ingress": float64(ingress)})
+	return nil
 }
 
 // validatePageRange enforces the Azure page-range rules: start/end aligned to
@@ -213,7 +205,7 @@ func validatePageRange(start, end, size int64) error {
 }
 
 // setPages marks (or clears) every page index covered by the inclusive byte
-// range [start,end] in obj.pages. The caller must hold obj.mu.
+// range [start,end] in obj.pages. obj is the caller's private copy.
 func setPages(obj *blobObject, start, end int64, written bool) {
 	for page := start / pageSize; page <= end/pageSize; page++ {
 		if written {

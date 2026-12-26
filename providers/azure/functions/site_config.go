@@ -74,14 +74,15 @@ func (m *Mock) mutateSite(subscription, resourceGroup, name string, fn func(*Sit
 	m.sitesMu.Lock()
 	defer m.sitesMu.Unlock()
 
-	meta, ok := m.sites.Get(name)
-	if !ok || meta.Subscription != subscription || !strings.EqualFold(meta.ResourceGroup, resourceGroup) {
+	cur, ok := m.sites.Get(name)
+	if !ok || !cur.inScope(subscription, resourceGroup) {
 		return nil, cerrors.Newf(cerrors.NotFound, "site %s not found", name)
 	}
 
+	meta := cur.Clone()
 	fn(meta)
 	m.sites.Set(name, meta)
 	m.touchFunction(name)
 
-	return meta.clone(), nil
+	return meta.Clone(), nil
 }

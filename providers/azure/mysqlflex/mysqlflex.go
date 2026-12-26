@@ -358,11 +358,12 @@ func (m *Mock) ModifyInstance(
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	inst, ok := m.instances.Get(id)
+	stored, ok := m.instances.Get(id)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "MySQL Flexible Server %q not found", id)
 	}
 
+	inst := stored.Clone()
 	applyModify(&inst, &input)
 
 	m.instances.Set(id, inst)

@@ -85,9 +85,6 @@ func snapshotBuses(store *memstore.Store[*busData]) (map[string]*busSnapshot, er
 }
 
 func snapshotBus(bd *busData) (*busSnapshot, error) {
-	bd.mu.RLock()
-	defer bd.mu.RUnlock()
-
 	bs := &busSnapshot{Info: bd.info}
 
 	if len(bd.events) > 0 {

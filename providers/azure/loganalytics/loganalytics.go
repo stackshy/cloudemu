@@ -7,7 +7,6 @@ import (
 	"maps"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
@@ -27,16 +26,17 @@ const (
 var _ driver.Logging = (*Mock)(nil)
 
 type logStream struct {
-	info   driver.LogStreamInfo
-	events []driver.LogEvent
-	mu     sync.RWMutex
+	info driver.LogStreamInfo
+	// events is append-only: a writer appends past the length every published
+	// copy sees, so clones share the array.
+	events []driver.LogEvent //clonegen:share
 }
 
 type logGroup struct {
 	info          driver.LogGroupInfo
-	streams       *memstore.Store[*logStream]
-	metricFilters *memstore.Store[*driver.MetricFilterInfo]
-	subFilters    *memstore.Store[*driver.SubscriptionFilterInfo]
+	streams       *memstore.Store[*logStream]                     //clonegen:share
+	metricFilters *memstore.Store[*driver.MetricFilterInfo]       //clonegen:share
+	subFilters    *memstore.Store[*driver.SubscriptionFilterInfo] //clonegen:share
 }
 
 // Mock is an in-memory mock implementation of Azure Log Analytics.
@@ -176,7 +176,7 @@ func (m *Mock) GetLogGroup(_ context.Context, name string) (*driver.LogGroupInfo
 		return nil, errors.Newf(errors.NotFound, "log group %q not found", name)
 	}
 
-	result := g.info
+	result := g.Clone().info
 
 	return &result, nil
 }
@@ -190,7 +190,7 @@ func (m *Mock) GetLogGroupScoped(_ context.Context, subscription, resourceGroup,
 		return nil, errors.Newf(errors.NotFound, "log group %q not found", name)
 	}
 
-	result := g.info
+	result := g.Clone().info
 
 	return &result, nil
 }
@@ -235,7 +235,8 @@ func (m *Mock) ListLogGroups(_ context.Context, filter scope.Scope) ([]driver.Lo
 		if !g.info.Scope.Matches(filter) {
 			continue
 		}
-		groups = append(groups, g.info)
+
+		groups = append(groups, g.Clone().info)
 	}
 
 	return groups, nil
@@ -299,9 +300,7 @@ func (m *Mock) ListLogStreams(_ context.Context, logGroup string) ([]driver.LogS
 	streams := make([]driver.LogStreamInfo, 0, len(all))
 
 	for _, s := range all {
-		s.mu.RLock()
 		streams = append(streams, s.info)
-		s.mu.RUnlock()
 	}
 
 	return streams, nil
@@ -314,21 +313,18 @@ func (m *Mock) PutLogEvents(_ context.Context, groupName, streamName string, eve
 		return errors.Newf(errors.NotFound, "log group %q not found", groupName)
 	}
 
-	s, ok := g.streams.Get(streamName)
-	if !ok {
+	found, _ := g.streams.Mutate(streamName, func(p **logStream) error {
+		s := *p
+		s.events = append(s.events, events...)
+
+		if len(events) > 0 {
+			s.info.LastEvent = events[len(events)-1].Timestamp.UTC().Format(time.RFC3339)
+		}
+
+		return nil
+	})
+	if !found {
 		return errors.Newf(errors.NotFound, "log stream %q not found in group %q", streamName, groupName)
-	}
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	copied := make([]driver.LogEvent, len(events))
-	copy(copied, events)
-
-	s.events = append(s.events, copied...)
-
-	if len(events) > 0 {
-		s.info.LastEvent = events[len(events)-1].Timestamp.UTC().Format(time.RFC3339)
 	}
 
 	var totalBytes int64
@@ -336,9 +332,10 @@ func (m *Mock) PutLogEvents(_ context.Context, groupName, streamName string, eve
 		totalBytes += int64(len(e.Message))
 	}
 
-	m.groups.Update(key, func(lg *logGroup) *logGroup {
-		lg.info.StoredBytes += totalBytes
-		return lg
+	_, _ = m.groups.Mutate(key, func(p **logGroup) error {
+		(*p).info.StoredBytes += totalBytes
+
+		return nil
 	})
 
 	m.emitMetric(groupName, map[string]float64{
@@ -400,9 +397,6 @@ func (*Mock) filterEvents(
 	input *driver.LogQueryInput,
 	retentionCutoff time.Time,
 ) []driver.LogEvent {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
 	var results []driver.LogEvent
 
 	for _, e := range s.events {
@@ -485,9 +479,6 @@ func (*Mock) matchEvents(
 	streamName string,
 	input *driver.FilterLogEventsInput,
 ) []driver.FilteredLogEvent {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
 	var results []driver.FilteredLogEvent
 
 	for _, e := range s.events {
@@ -655,29 +646,35 @@ func (m *Mock) DescribeSubscriptionFilters(_ context.Context, logGroup string) (
 // ARM CreateOrUpdate-on-existing semantics (retention and tags come from
 // the request; identity and CreatedAt are preserved).
 func (m *Mock) UpdateLogGroup(_ context.Context, cfg driver.LogGroupConfig) (*driver.LogGroupInfo, error) {
-	key, g, ok := m.find(cfg.Name)
+	key, _, _ := m.find(cfg.Name)
 	if !cfg.Scope.IsZero() {
 		key = m.groupKey(cfg.Scope, cfg.Name)
-		g, ok = m.groups.Get(key)
 	}
 
-	if !ok {
+	var result driver.LogGroupInfo
+
+	found, _ := m.groups.Mutate(key, func(p **logGroup) error {
+		g := *p
+
+		if cfg.RetentionDays != 0 {
+			g.info.RetentionDays = cfg.RetentionDays
+		}
+
+		if cfg.Tags != nil {
+			g.info.Tags = maps.Clone(cfg.Tags)
+		}
+
+		if !cfg.Scope.IsZero() {
+			g.info.Scope = cfg.Scope
+		}
+
+		result = g.Clone().info
+
+		return nil
+	})
+	if !found {
 		return nil, errors.Newf(errors.NotFound, "log group %q not found", cfg.Name)
 	}
-
-	if cfg.RetentionDays != 0 {
-		g.info.RetentionDays = cfg.RetentionDays
-	}
-	if cfg.Tags != nil {
-		g.info.Tags = maps.Clone(cfg.Tags)
-	}
-	if !cfg.Scope.IsZero() {
-		g.info.Scope = cfg.Scope
-	}
-
-	m.groups.Set(key, g)
-
-	result := g.info
 
 	return &result, nil
 }

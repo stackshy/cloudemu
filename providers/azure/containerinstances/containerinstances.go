@@ -213,10 +213,12 @@ func (m *Mock) UpdateContainerGroupTags(
 
 	key := groupKey(subscription, resourceGroup, name)
 
-	data, ok := m.groups.Get(key)
+	stored, ok := m.groups.Get(key)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "container group %q not found", name)
 	}
+
+	data := stored.Clone()
 
 	merged := make(map[string]string, len(data.group.Tags)+len(tags))
 	maps.Copy(merged, data.group.Tags)

@@ -10,7 +10,6 @@ import (
 	"math/big"
 	"regexp"
 	"strconv"
-	"sync"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/errors"
@@ -50,8 +49,8 @@ type keyVersion struct {
 	kty       string
 	curve     string
 	keyOps    []string
-	rsaKey    *rsa.PrivateKey
-	ecKey     *ecdsa.PrivateKey
+	rsaKey    *rsa.PrivateKey   //clonegen:share
+	ecKey     *ecdsa.PrivateKey //clonegen:share
 	octKey    []byte
 	tags      map[string]string
 	enabled   bool
@@ -72,7 +71,6 @@ type keyData struct {
 	// point Key Vault starts returning it verbatim; GetKeyRotationPolicy
 	// synthesizes an empty default policy while it is nil.
 	rotationPolicy *driver.KVRotationPolicy
-	mu             sync.RWMutex
 }
 
 func hexVersion() string {
@@ -141,8 +139,9 @@ func (m *Mock) CreateKey(_ context.Context, vault, name string, params *driver.K
 	}
 
 	vd := m.vault(vault)
-	vd.certMu.Lock()
-	defer vd.certMu.Unlock()
+
+	m.certMu.Lock()
+	defer m.certMu.Unlock()
 
 	if err := certOwnsName(vd, "key", name); err != nil {
 		return nil, err
@@ -236,32 +235,37 @@ func generateEC(v *keyVersion, params *driver.KVCreateKeyParams) error {
 
 // storeVersion appends v as the current version of name in store, creating
 // the key if it does not yet exist. A soft-deleted name cannot be reused
-// until recovered.
+// until recovered. The caller holds m.certMu.
 func storeVersion(store *memstore.Store[*keyData], name string, v *keyVersion) (*driver.KVKey, error) {
-	if kd, ok := store.Get(name); ok {
-		kd.mu.Lock()
-		defer kd.mu.Unlock()
-
-		if !kd.deletedAt.IsZero() {
-			return nil, errors.Newf(errors.AlreadyExists, "key %q is in a deleted but recoverable state", name)
+	found, err := store.Mutate(name, func(p **keyData) error {
+		if !(*p).deletedAt.IsZero() {
+			return errors.Newf(errors.AlreadyExists, "key %q is in a deleted but recoverable state", name)
 		}
 
-		for i := range kd.versions {
-			kd.versions[i].current = false
-		}
+		(*p).appendVersion(v)
 
-		kd.versions = append(kd.versions, *v)
-		kv := toKVKey(name, &kd.versions[len(kd.versions)-1])
-
-		return &kv, nil
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 
-	kd := &keyData{name: name, versions: []keyVersion{*v}}
-	store.Set(name, kd)
+	if !found {
+		store.Set(name, &keyData{name: name, versions: []keyVersion{*v}})
+	}
 
-	kv := toKVKey(name, &kd.versions[0])
+	kv := toKVKey(name, v)
 
 	return &kv, nil
+}
+
+// appendVersion adds v as the current version.
+func (kd *keyData) appendVersion(v *keyVersion) {
+	for i := range kd.versions {
+		kd.versions[i].current = false
+	}
+
+	kd.versions = append(kd.versions, *v)
 }
 
 // RotateKey generates a new current version of an existing key, reusing its key
@@ -270,20 +274,14 @@ func storeVersion(store *memstore.Store[*keyData], name string, v *keyVersion) (
 // the new version's exp attribute is set from it (Key Vault's rotate actuator).
 func (m *Mock) RotateKey(_ context.Context, vault, name string) (*driver.KVKey, error) {
 	vd := m.vault(vault)
-	vd.certMu.Lock()
-	defer vd.certMu.Unlock()
-
 	if err := certOwnsName(vd, "key", name); err != nil {
 		return nil, err
 	}
 
 	kd := liveKey(vd.keys, name)
 	if kd == nil {
-		return nil, errors.Newf(errors.NotFound, "key %q not found", name)
+		return nil, keyNotFound(name)
 	}
-
-	kd.mu.Lock()
-	defer kd.mu.Unlock()
 
 	cur := findKeyVersion(kd, "")
 	if cur == nil {
@@ -303,12 +301,24 @@ func (m *Mock) RotateKey(_ context.Context, vault, name string) (*driver.KVKey, 
 		return nil, err
 	}
 
-	for i := range kd.versions {
-		kd.versions[i].current = false
+	// The key is generated first: a large RSA key takes seconds, and the lock is
+	// shared by every vault. A certificate may have taken the name meanwhile.
+	m.certMu.Lock()
+	defer m.certMu.Unlock()
+
+	if err := certOwnsName(vd, "key", name); err != nil {
+		return nil, err
 	}
 
-	kd.versions = append(kd.versions, *v)
-	kv := toKVKey(name, &kd.versions[len(kd.versions)-1])
+	if err := editLiveKey(vd.keys, name, func(kd *keyData) error {
+		kd.appendVersion(v)
+
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+
+	kv := toKVKey(name, v)
 
 	return &kv, nil
 }
@@ -394,8 +404,9 @@ func (m *Mock) ImportKey(_ context.Context, vault, name string, params *driver.K
 	}
 
 	vd := m.vault(vault)
-	vd.certMu.Lock()
-	defer vd.certMu.Unlock()
+
+	m.certMu.Lock()
+	defer m.certMu.Unlock()
 
 	if err := certOwnsName(vd, "key", name); err != nil {
 		return nil, err

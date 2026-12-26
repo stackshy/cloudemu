@@ -16,7 +16,7 @@ var _ driver.AzureImmutableBlob = (*Mock)(nil)
 // immutabilityBlock reports the WORM error blocking a delete or overwrite of
 // obj, or nil when the blob is not currently protected. A legal hold protects
 // the blob unconditionally; a time-based policy protects it until its
-// retain-until instant elapses. The caller must hold obj.mu.
+// retain-until instant elapses.
 func immutabilityBlock(obj *blobObject, now time.Time) error {
 	if obj.legalHold {
 		return &driver.BlobOpError{
@@ -38,17 +38,12 @@ func immutabilityBlock(obj *blobObject, now time.Time) error {
 }
 
 // enforceImmutable returns the WORM error blocking a delete/overwrite of the
-// named blob, or nil when it is absent or not currently protected. It takes the
-// blob's own lock for the read so it never races an in-flight policy/legal-hold
-// change on the same blob.
+// named blob, or nil when it is absent or not currently protected.
 func (m *Mock) enforceImmutable(ctr *containerMeta, key string) error {
 	obj, ok := ctr.objects.Get(key)
 	if !ok {
 		return nil
 	}
-
-	obj.mu.Lock()
-	defer obj.mu.Unlock()
 
 	return immutabilityBlock(obj, m.opts.Clock.Now().UTC())
 }
@@ -70,77 +65,75 @@ func (m *Mock) SetBlobImmutabilityPolicy(
 			"invalid immutability policy mode %q: must be Unlocked or Locked", policy.Mode)
 	}
 
-	obj, err := m.getBlobObject(container, blob)
+	err := m.mutateBlob(container, blob, func(_ *containerMeta, obj *blobObject) error {
+		if !policy.ExpiryTime.After(m.opts.Clock.Now().UTC()) {
+			return cerrors.New(cerrors.InvalidArgument,
+				"immutability policy retain-until date must be in the future")
+		}
+
+		if err := checkLockedPolicy(obj, mode, policy.ExpiryTime); err != nil {
+			return err
+		}
+
+		obj.immutabilityMode = mode
+		obj.immutabilityExpiry = policy.ExpiryTime
+
+		return nil
+	})
 	if err != nil {
 		return driver.BlobImmutabilityPolicy{}, err
 	}
 
-	if !policy.ExpiryTime.After(m.opts.Clock.Now().UTC()) {
-		return driver.BlobImmutabilityPolicy{}, cerrors.New(cerrors.InvalidArgument,
-			"immutability policy retain-until date must be in the future")
+	return driver.BlobImmutabilityPolicy{ExpiryTime: policy.ExpiryTime, Mode: mode}, nil
+}
+
+// checkLockedPolicy refuses a change that weakens a Locked policy.
+func checkLockedPolicy(obj *blobObject, mode string, expiry time.Time) error {
+	if obj.immutabilityMode != driver.BlobImmutabilityLocked {
+		return nil
 	}
 
-	obj.mu.Lock()
-	defer obj.mu.Unlock()
-
-	if obj.immutabilityMode == driver.BlobImmutabilityLocked {
-		if mode != driver.BlobImmutabilityLocked {
-			return driver.BlobImmutabilityPolicy{}, cerrors.New(cerrors.FailedPrecondition,
-				"a locked immutability policy cannot be changed to unlocked")
-		}
-
-		if policy.ExpiryTime.Before(obj.immutabilityExpiry) {
-			return driver.BlobImmutabilityPolicy{}, cerrors.New(cerrors.FailedPrecondition,
-				"a locked immutability policy retain-until date can only be extended")
-		}
+	if mode != driver.BlobImmutabilityLocked {
+		return cerrors.New(cerrors.FailedPrecondition,
+			"a locked immutability policy cannot be changed to unlocked")
 	}
 
-	obj.immutabilityMode = mode
-	obj.immutabilityExpiry = policy.ExpiryTime
+	if expiry.Before(obj.immutabilityExpiry) {
+		return cerrors.New(cerrors.FailedPrecondition,
+			"a locked immutability policy retain-until date can only be extended")
+	}
 
-	return driver.BlobImmutabilityPolicy{ExpiryTime: obj.immutabilityExpiry, Mode: obj.immutabilityMode}, nil
+	return nil
 }
 
 // DeleteBlobImmutabilityPolicy implements driver.AzureImmutableBlob, removing an
 // Unlocked immutability policy. A Locked policy can never be deleted. Removing a
 // policy that was never set is a no-op success.
 func (m *Mock) DeleteBlobImmutabilityPolicy(_ context.Context, container, blob string) error {
-	obj, err := m.getBlobObject(container, blob)
-	if err != nil {
-		return err
-	}
-
-	obj.mu.Lock()
-	defer obj.mu.Unlock()
-
-	if obj.immutabilityMode == driver.BlobImmutabilityLocked {
-		return &driver.BlobOpError{
-			Status:  http.StatusConflict,
-			Code:    "BlobImmutableDueToPolicy",
-			Message: "This operation is not permitted as the blob is immutable due to a policy.",
+	return m.mutateBlob(container, blob, func(_ *containerMeta, obj *blobObject) error {
+		if obj.immutabilityMode == driver.BlobImmutabilityLocked {
+			return &driver.BlobOpError{
+				Status:  http.StatusConflict,
+				Code:    "BlobImmutableDueToPolicy",
+				Message: "This operation is not permitted as the blob is immutable due to a policy.",
+			}
 		}
-	}
 
-	obj.immutabilityMode = ""
-	obj.immutabilityExpiry = time.Time{}
+		obj.immutabilityMode = ""
+		obj.immutabilityExpiry = time.Time{}
 
-	return nil
+		return nil
+	})
 }
 
 // SetBlobLegalHold implements driver.AzureImmutableBlob, setting or clearing the
 // blob's legal hold.
 func (m *Mock) SetBlobLegalHold(_ context.Context, container, blob string, hold bool) error {
-	obj, err := m.getBlobObject(container, blob)
-	if err != nil {
-		return err
-	}
+	return m.mutateBlob(container, blob, func(_ *containerMeta, obj *blobObject) error {
+		obj.legalHold = hold
 
-	obj.mu.Lock()
-	defer obj.mu.Unlock()
-
-	obj.legalHold = hold
-
-	return nil
+		return nil
+	})
 }
 
 // BlobImmutability implements driver.AzureImmutableBlob, reporting the blob's
@@ -152,9 +145,6 @@ func (m *Mock) BlobImmutability(
 	if err != nil {
 		return driver.BlobImmutabilityPolicy{}, false, err
 	}
-
-	obj.mu.Lock()
-	defer obj.mu.Unlock()
 
 	return driver.BlobImmutabilityPolicy{ExpiryTime: obj.immutabilityExpiry, Mode: obj.immutabilityMode}, obj.legalHold, nil
 }

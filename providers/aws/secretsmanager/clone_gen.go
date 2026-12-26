@@ -14,23 +14,10 @@ func (x *secretData) Clone() *secretData {
 	}
 
 	c := *x
-	c.info.Tags = maps.Clone(c.info.Tags)
-	if c.info.Replication != nil {
-		p1 := *c.info.Replication
-		p1.UserManaged = slices.Clone(p1.UserManaged)
-		c.info.Replication = &p1
-	}
-	c.info.Annotations = maps.Clone(c.info.Annotations)
-	if c.info.Rotation != nil {
-		p2 := *c.info.Rotation
-		c.info.Rotation = &p2
-	}
-	c.info.Topics = slices.Clone(c.info.Topics)
-	c.info.VersionAliases = maps.Clone(c.info.VersionAliases)
-	c.info.ReplicationStatus = slices.Clone(c.info.ReplicationStatus)
+	c.info = c.info.Clone()
 	c.versions = slices.Clone(c.versions)
-	for i3 := range c.versions {
-		c.versions[i3].Value = slices.Clone(c.versions[i3].Value)
+	for i1 := range c.versions {
+		c.versions[i1].Value = slices.Clone(c.versions[i1].Value)
 	}
 	c.stages = maps.Clone(c.stages)
 

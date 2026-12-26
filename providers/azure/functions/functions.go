@@ -46,17 +46,16 @@ type aliasData struct {
 }
 
 type layerData struct {
-	versions *memstore.Store[*driver.LayerVersion]
+	versions *memstore.Store[*driver.LayerVersion] //clonegen:share
 	nextVer  int
 }
 
 type funcData struct {
 	info         driver.FunctionInfo
-	handler      driver.HandlerFunc
 	engineBacked bool // real code deployed to the configured FunctionEngine
 	versions     []*versionData
 	nextVersion  int
-	aliases      *memstore.Store[*aliasData]
+	aliases      *memstore.Store[*aliasData] //clonegen:share
 	concurrency  *driver.ConcurrencyConfig
 }
 
@@ -72,7 +71,6 @@ type Mock struct {
 	handlers   map[string]driver.HandlerFunc
 	monitoring mondriver.Monitoring
 	logs       logdriver.Logging // optional: Log Analytics sink for invocation logs
-	mu         sync.Mutex        // guards PublishVersion read-modify-write on funcData
 	sitesMu    sync.RWMutex      // guards SiteMeta read-modify-write
 
 	// engineOps holds a function while its code is deployed to or removed from a
@@ -146,22 +144,20 @@ func (m *Mock) CreateFunction(ctx context.Context, cfg driver.FunctionConfig) (*
 		LastModified: m.opts.Clock.Now().UTC().Format(time.RFC3339),
 	}
 
-	m.handlersMu.RLock()
-	h := m.handlers[cfg.Name]
-	m.handlersMu.RUnlock()
-
 	engineBacked, err := funcengine.Deploy(ctx, m.opts.FunctionEngine, &cfg)
 	if err != nil {
 		return nil, cerrors.Newf(cerrors.InvalidArgument, "deploy function %s: %v", cfg.Name, err)
 	}
 
 	m.funcs.Set(cfg.Name, funcData{
-		info: info, handler: h, engineBacked: engineBacked,
+		info: info, engineBacked: engineBacked,
 		nextVersion: initialVersion,
 		aliases:     memstore.New[*aliasData](),
 	})
 
 	result := info
+	result.Environment = maps.Clone(info.Environment)
+	result.Tags = maps.Clone(info.Tags)
 
 	return &result, nil
 }
@@ -200,9 +196,7 @@ func (m *Mock) GetFunction(_ context.Context, name string) (*driver.FunctionInfo
 		return nil, cerrors.Newf(cerrors.NotFound, "function %s not found", name)
 	}
 
-	info := fd.info
-	info.Environment = maps.Clone(info.Environment)
-	info.Tags = maps.Clone(info.Tags)
+	info := fd.Clone().info
 
 	return &info, nil
 }
@@ -213,7 +207,7 @@ func (m *Mock) ListFunctions(_ context.Context) ([]driver.FunctionInfo, error) {
 	infos := make([]driver.FunctionInfo, 0, len(all))
 
 	for i := range all {
-		infos = append(infos, all[i].info)
+		infos = append(infos, all[i].Clone().info)
 	}
 
 	return infos, nil
@@ -234,7 +228,8 @@ func (m *Mock) UpdateFunction(ctx context.Context, name string, cfg driver.Funct
 	info := fd.info
 	applyConfigUpdates(&info, cfg)
 	info.LastModified = m.opts.Clock.Now().UTC().Format(time.RFC3339)
-	fd.info = info
+
+	engineBacked := fd.engineBacked
 
 	// A code update (e.g. a Kudu zipdeploy PUT) re-deploys to the engine using
 	// the post-merge runtime/handler so the function runs the new code, not the
@@ -248,12 +243,21 @@ func (m *Mock) UpdateFunction(ctx context.Context, name string, cfg driver.Funct
 			return nil, cerrors.Newf(cerrors.InvalidArgument, "deploy function %s: %v", name, err)
 		}
 
-		fd.engineBacked = backed
+		engineBacked = backed
 	}
 
-	m.funcs.Set(name, fd)
+	var result driver.FunctionInfo
 
-	result := info
+	if !m.funcs.Update(name, func(cur funcData) funcData {
+		applyConfigUpdates(&cur.info, cfg)
+		cur.info.LastModified = info.LastModified
+		cur.engineBacked = engineBacked
+		result = cur.Clone().info
+
+		return cur
+	}) {
+		return nil, cerrors.Newf(cerrors.NotFound, "function %s not found", name)
+	}
 
 	return &result, nil
 }
@@ -265,12 +269,9 @@ func (m *Mock) Invoke(ctx context.Context, input driver.InvokeInput) (*driver.In
 		return nil, cerrors.Newf(cerrors.NotFound, "function %s not found", input.FunctionName)
 	}
 
-	h := fd.handler
-	if h == nil {
-		m.handlersMu.RLock()
-		h = m.handlers[input.FunctionName]
-		m.handlersMu.RUnlock()
-	}
+	m.handlersMu.RLock()
+	h := m.handlers[input.FunctionName]
+	m.handlersMu.RUnlock()
 
 	if h == nil && fd.engineBacked {
 		return m.invokeEngine(ctx, input)
@@ -378,11 +379,6 @@ func (m *Mock) RegisterHandler(name string, handler driver.HandlerFunc) {
 	m.handlersMu.Lock()
 	m.handlers[name] = handler
 	m.handlersMu.Unlock()
-
-	if fd, ok := m.funcs.Get(name); ok {
-		fd.handler = handler
-		m.funcs.Set(name, fd)
-	}
 }
 
 // applyConfigUpdates applies non-zero config fields to the function info.

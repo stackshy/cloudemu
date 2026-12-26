@@ -60,7 +60,7 @@ type containerSnapshot struct {
 
 // blobObjectSnapshot mirrors blobObject, promoting its meaningful unexported
 // fields (append count and the full Lease Blob state) to exported ones so they
-// survive JSON. The mutex is deliberately excluded. Body is nil when the
+// survive JSON. Body is nil when the
 // StorageEngine holds the bytes; Size is then the size of the blob.
 type blobObjectSnapshot struct {
 	Key                   string             `json:"key"`
@@ -152,7 +152,6 @@ func snapshotContainer(c *containerMeta, bodies *snapshot.Bodies) *containerSnap
 		SoftDeleted: make(map[string]*blobObjectSnapshot, c.softDeleted.Len()),
 	}
 
-	c.mu.Lock()
 	cs.SnapshotSeq = c.snapshotSeq
 	cs.VersionSeq = c.versionSeq
 	cs.Lease = c.lease.snapshot()
@@ -161,7 +160,6 @@ func snapshotContainer(c *containerMeta, bodies *snapshot.Bodies) *containerSnap
 		scope := c.encryptionScope
 		cs.EncryptionScope = &scope
 	}
-	c.mu.Unlock()
 
 	for key, obj := range c.objects.All() {
 		cs.Objects[key] = snapshotBlob(obj, bodies)
@@ -183,9 +181,6 @@ func snapshotContainer(c *containerMeta, bodies *snapshot.Bodies) *containerSnap
 }
 
 func snapshotBlob(obj *blobObject, bodies *snapshot.Bodies) *blobObjectSnapshot {
-	obj.mu.Lock()
-	defer obj.mu.Unlock()
-
 	var body *snapshot.BodyRef
 	if obj.Data.Len() == obj.Size {
 		body = bodies.Ref(obj.Data)

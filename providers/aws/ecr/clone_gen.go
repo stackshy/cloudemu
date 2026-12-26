@@ -3,7 +3,6 @@
 package ecr
 
 import (
-	"maps"
 	"slices"
 )
 
@@ -14,7 +13,7 @@ func (x *imageData) Clone() *imageData {
 	}
 
 	c := *x
-	c.detail.Tags = slices.Clone(c.detail.Tags)
+	c.detail = *c.detail.Clone()
 	c.layers = slices.Clone(c.layers)
 
 	return &c
@@ -27,7 +26,7 @@ func (x *repoData) Clone() *repoData {
 	}
 
 	c := *x
-	c.info.Tags = maps.Clone(c.info.Tags)
+	c.info = *c.info.Clone()
 	if c.policy != nil {
 		p1 := *c.policy
 		p1.Rules = slices.Clone(p1.Rules)

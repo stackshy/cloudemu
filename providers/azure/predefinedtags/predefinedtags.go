@@ -114,8 +114,10 @@ func (m *Mock) CreateValue(sub, name, value string) (Name, bool, error) {
 		}
 	}
 
-	n.Values = append(append([]string(nil), n.Values...), value)
-	sort.Strings(n.Values)
+	values := append(append([]string(nil), n.Values...), value)
+	sort.Strings(values)
+
+	n.Values = values
 	m.store.Set(key(sub, name), n)
 
 	return n, true, nil

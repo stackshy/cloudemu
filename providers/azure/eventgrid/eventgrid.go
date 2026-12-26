@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
-	"sync"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
@@ -40,7 +39,7 @@ var _ driver.EventBus = (*Mock)(nil)
 
 type ruleData struct {
 	rule    driver.Rule
-	targets *memstore.Store[driver.Target]
+	targets *memstore.Store[driver.Target] //clonegen:share
 	// filter and dest are parsed from rule.Description (the raw ARM
 	// EventSubscription properties JSON): Event Grid's subscription filter
 	// and destination shapes have no equivalent in the portable eventbus
@@ -50,10 +49,11 @@ type ruleData struct {
 }
 
 type busData struct {
-	info   driver.EventBusInfo
-	rules  *memstore.Store[*ruleData]
-	mu     sync.RWMutex
-	events []driver.Event
+	info  driver.EventBusInfo
+	rules *memstore.Store[*ruleData] //clonegen:share
+	// events is append-only: a writer appends past the length every published
+	// copy sees, so clones share the array.
+	events []driver.Event //clonegen:share
 }
 
 // ServiceBusDeliverer enqueues an Event Grid event envelope into a Service Bus
@@ -221,11 +221,15 @@ func (m *Mock) DeleteSystemDeliveryRule(busName, ruleName string) error {
 // resolves against the user-facing store. This routing keeps a same-named
 // custom topic and system delivery bus from ever cross-delivering.
 func (m *Mock) lookupBus(event *driver.Event) (*busData, bool) {
+	return m.busStore(event).Get(event.EventBus)
+}
+
+func (m *Mock) busStore(event *driver.Event) *memstore.Store[*busData] {
 	if event.Topic != "" {
-		return m.systemBuses.Get(event.EventBus)
+		return m.systemBuses
 	}
 
-	return m.buses.Get(event.EventBus)
+	return m.buses
 }
 
 // CreateEventBus creates a new Event Grid topic.
@@ -475,13 +479,14 @@ func (m *Mock) setRuleState(eventBus, ruleName, state string) error {
 		return errors.Newf(errors.NotFound, "topic %q not found", eventBus)
 	}
 
-	rd, ok := bd.rules.Get(ruleName)
-	if !ok {
+	found, _ := bd.rules.Mutate(ruleName, func(p **ruleData) error {
+		(*p).rule.State = state
+
+		return nil
+	})
+	if !found {
 		return errors.Newf(errors.NotFound, "subscription %q not found on topic %q", ruleName, eventBus)
 	}
-
-	rd.rule.State = state
-	bd.rules.Set(ruleName, rd)
 
 	return nil
 }
@@ -506,8 +511,7 @@ func (m *Mock) PutTargets(_ context.Context, eventBus, ruleName string, targets 
 		rd.targets.Set(t.ID, t)
 	}
 
-	rd.rule.Targets = targetsFromStore(rd.targets)
-	bd.rules.Set(ruleName, rd)
+	syncRuleTargets(bd, ruleName)
 
 	return nil
 }
@@ -532,8 +536,7 @@ func (m *Mock) RemoveTargets(_ context.Context, eventBus, ruleName string, targe
 		rd.targets.Delete(id)
 	}
 
-	rd.rule.Targets = targetsFromStore(rd.targets)
-	bd.rules.Set(ruleName, rd)
+	syncRuleTargets(bd, ruleName)
 
 	return nil
 }
@@ -589,7 +592,7 @@ func (m *Mock) PutEvents(ctx context.Context, events []driver.Event) (*driver.Pu
 			continue
 		}
 
-		m.storeEvent(bd, &events[i])
+		m.storeEvent(&events[i])
 
 		matched := m.matchedRuleData(bd, &events[i])
 		m.deliverToTargets(ctx, matched, &events[i], bd.info.ARN)
@@ -616,9 +619,6 @@ func (m *Mock) GetEventHistory(_ context.Context, eventBus string, limit int) ([
 		return nil, errors.Newf(errors.NotFound, "topic %q not found", eventBus)
 	}
 
-	bd.mu.RLock()
-	defer bd.mu.RUnlock()
-
 	history := bd.events
 	if limit > 0 && limit < len(history) {
 		history = history[len(history)-limit:]
@@ -630,14 +630,26 @@ func (m *Mock) GetEventHistory(_ context.Context, eventBus string, limit int) ([
 	return result, nil
 }
 
-func (*Mock) storeEvent(bd *busData, event *driver.Event) {
-	bd.mu.Lock()
-	defer bd.mu.Unlock()
+func (m *Mock) storeEvent(event *driver.Event) {
+	_, _ = m.busStore(event).Mutate(event.EventBus, func(p **busData) error {
+		bd := *p
 
-	bd.events = append(bd.events, *event)
-	if len(bd.events) > maxEventHistory {
-		bd.events = bd.events[len(bd.events)-maxEventHistory:]
-	}
+		bd.events = append(bd.events, *event)
+		if len(bd.events) > maxEventHistory {
+			bd.events = bd.events[len(bd.events)-maxEventHistory:]
+		}
+
+		return nil
+	})
+}
+
+// syncRuleTargets copies a rule's target store into the rule it reports.
+func syncRuleTargets(bd *busData, ruleName string) {
+	_, _ = bd.rules.Mutate(ruleName, func(p **ruleData) error {
+		(*p).rule.Targets = targetsFromStore((*p).targets)
+
+		return nil
+	})
 }
 
 func targetsFromStore(store *memstore.Store[driver.Target]) []driver.Target {
@@ -702,31 +714,25 @@ func matchesField(value string, allowed any) bool {
 // CreateOrUpdate-on-existing semantics (tags come from the request; identity
 // and CreatedAt are preserved).
 func (m *Mock) UpdateEventBus(_ context.Context, cfg driver.EventBusConfig) (*driver.EventBusInfo, error) {
-	bd, ok := m.buses.Get(cfg.Name)
-	if !ok {
-		return nil, errors.Newf(errors.NotFound, "topic %q not found", cfg.Name)
-	}
+	return m.editBus(cfg.Name, func(info *driver.EventBusInfo) {
+		if cfg.Tags != nil {
+			info.Tags = maps.Clone(cfg.Tags)
+		}
 
-	if cfg.Tags != nil {
-		bd.info.Tags = maps.Clone(cfg.Tags)
-	}
-	if !cfg.Scope.IsZero() {
-		bd.info.Scope = cfg.Scope
-	}
-	if cfg.Region != "" {
-		bd.info.Region = cfg.Region
-	}
-	// InputSchema is immutable after creation, so it is intentionally not
-	// updated here; PublicNetworkAccess is mutable and applied when supplied.
-	if cfg.PublicNetworkAccess != "" {
-		bd.info.PublicNetworkAccess = cfg.PublicNetworkAccess
-	}
+		if !cfg.Scope.IsZero() {
+			info.Scope = cfg.Scope
+		}
 
-	m.buses.Set(cfg.Name, bd)
+		if cfg.Region != "" {
+			info.Region = cfg.Region
+		}
 
-	result := bd.info
-
-	return &result, nil
+		// InputSchema is immutable after creation, so it is intentionally not
+		// updated here; PublicNetworkAccess is mutable and applied when supplied.
+		if cfg.PublicNetworkAccess != "" {
+			info.PublicNetworkAccess = cfg.PublicNetworkAccess
+		}
+	})
 }
 
 // SetEventBusTags replaces a topic's tag set outright, including to empty.
@@ -737,15 +743,22 @@ func (m *Mock) UpdateEventBus(_ context.Context, cfg driver.EventBusConfig) (*dr
 // is an Azure-specific capability (server/azure/eventgrid type-asserts for
 // it), not part of the shared driver.EventBus contract used by AWS/GCP.
 func (m *Mock) SetEventBusTags(_ context.Context, name string, tags map[string]string) (*driver.EventBusInfo, error) {
-	bd, ok := m.buses.Get(name)
-	if !ok {
+	return m.editBus(name, func(info *driver.EventBusInfo) { info.Tags = maps.Clone(tags) })
+}
+
+// editBus changes a topic's record and returns a copy of the result.
+func (m *Mock) editBus(name string, fn func(info *driver.EventBusInfo)) (*driver.EventBusInfo, error) {
+	var result driver.EventBusInfo
+
+	found, _ := m.buses.Mutate(name, func(p **busData) error {
+		fn(&(*p).info)
+		result = (*p).Clone().info
+
+		return nil
+	})
+	if !found {
 		return nil, errors.Newf(errors.NotFound, "topic %q not found", name)
 	}
-
-	bd.info.Tags = maps.Clone(tags)
-	m.buses.Set(name, bd)
-
-	result := bd.info
 
 	return &result, nil
 }
