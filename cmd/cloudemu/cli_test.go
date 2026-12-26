@@ -30,6 +30,8 @@ import (
 func TestCLI(t *testing.T) {
 	runServeRows(t, []serveRow{
 		{Name: "CL1", Leg: servetest.LegAWS, Run: cliAWS},
+		{Name: "CL1/ec2-missing-vpc", Leg: servetest.LegAWS, Run: cliAWSError("InvalidVpcID.NotFound", "ec2", "describe-vpcs", "--vpc-ids", "vpc-nope")},
+		{Name: "CL1/iam-missing-user", Leg: servetest.LegAWS, Run: cliAWSError("NoSuchEntity", "iam", "get-user", "--user-name", "nope")},
 		{Name: "CL2", Leg: servetest.LegOther, Opts: []servetest.Option{servetest.WithProviders(servetest.AWS, servetest.K8s)}, Run: cliKubectl},
 		{Name: "CL4", Leg: servetest.LegAzure, Run: cliAz},
 		{Name: "CL4/vnet-show-unavailable", Leg: servetest.LegAzure, Run: cliAzVNetUnavailable},
@@ -619,6 +621,22 @@ func cliAWS(t *testing.T, inst *servetest.Instance) error {
 	}
 
 	return nil
+}
+
+// cliAWSError is an aws CLI call that fails with the service error code.
+func cliAWSError(code string, args ...string) func(t *testing.T, inst *servetest.Instance) error {
+	return func(t *testing.T, inst *servetest.Instance) error {
+		r, err := awsCLI(t, inst).fails(t.Context(), args...)
+		if err != nil {
+			return err
+		}
+
+		if r.code != 254 || !strings.Contains(r.errOut, "("+code+")") {
+			return fmt.Errorf("%w: aws %s exited %d: %s", errUnexpected, strings.Join(args, " "), r.code, r.errOut)
+		}
+
+		return nil
+	}
 }
 
 func cliS3(ctx context.Context, t *testing.T, aws cli) error {

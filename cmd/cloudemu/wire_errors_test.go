@@ -33,6 +33,8 @@ import (
 	cwtypes "github.com/aws/aws-sdk-go-v2/service/cloudwatch/types"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	ddbtypes "github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
+	"github.com/aws/aws-sdk-go-v2/service/ec2"
+	"github.com/aws/aws-sdk-go-v2/service/iam"
 	"github.com/aws/aws-sdk-go-v2/service/lambda"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
@@ -83,6 +85,12 @@ type wireErrorRow struct {
 func TestServeWireErrors(t *testing.T) {
 	rows := []wireErrorRow{
 		{Label: "x03", Name: "aws/error/dynamodb-not-found", Code: "ResourceNotFoundException", Status: http.StatusBadRequest, Call: dynamoDBNotFound},
+		{Label: "x01", Name: "aws/error/ec2-query", Code: "InvalidVpcID.NotFound", Status: http.StatusBadRequest,
+			Gap: f1Gap(`golden diff`), Call: ec2VPCNotFound},
+		{Label: "x02", Name: "aws/error/iam-query", Code: "NoSuchEntity", Status: http.StatusNotFound,
+			Gap: f1Gap(`golden diff`), Call: iamUserNotFound},
+		{Label: "injected-sns-throttled", Name: "aws/error/sns-throttled", Code: "Throttled", Status: http.StatusTooManyRequests,
+			Gap: f1Gap(`SDK code "InternalError"`), Call: snsInjectedThrottled},
 		{Label: "x05", Name: "aws/error/s3-nosuchkey", Code: "NoSuchKey", Status: http.StatusNotFound, Call: s3NoSuchKey},
 		{Label: "x06a", Name: "aws/error/s3-bucket-already-owned", Code: "BucketAlreadyOwnedByYou", Status: http.StatusConflict,
 			Call: s3BucketAlreadyOwned},
@@ -124,6 +132,11 @@ func TestServeWireErrors(t *testing.T) {
 	}
 
 	runServeRows(t, serveRows)
+}
+
+// f1Gap marks a row whose codec does not answer as documented yet.
+func f1Gap(symptom string) *servetest.Gap {
+	return &servetest.Gap{Issues: []string{"F1"}, Symptom: symptom}
 }
 
 func (r wireErrorRow) serveRow() serveRow {
@@ -914,6 +927,31 @@ func dynamoDBPutItem(ctx context.Context, inst *servetest.Instance, c *capture) 
 
 		return err
 	}, err
+}
+
+func ec2VPCNotFound(ctx context.Context, inst *servetest.Instance, c *capture) error {
+	_, err := ec2.NewFromConfig(awsCaptured(inst, awsRegion, c)).DescribeVpcs(ctx, &ec2.DescribeVpcsInput{VpcIds: []string{"vpc-nope"}})
+
+	return err
+}
+
+func iamUserNotFound(ctx context.Context, inst *servetest.Instance, c *capture) error {
+	_, err := iam.NewFromConfig(awsCaptured(inst, awsRegion, c)).GetUser(ctx, &iam.GetUserInput{UserName: aws.String("nope")})
+
+	return err
+}
+
+func snsInjectedThrottled(ctx context.Context, inst *servetest.Instance, c *capture) error {
+	call, err := snsPublish(ctx, inst, c)
+	if err != nil {
+		return fmt.Errorf("setup: %w", err)
+	}
+
+	if err := inst.Admin().Inject(ctx, servetest.Fault{Native: "sns", Code: "Throttled", Message: "injected throttle"}); err != nil {
+		return err
+	}
+
+	return call()
 }
 
 func snsPublish(ctx context.Context, inst *servetest.Instance, c *capture) (func() error, error) {
