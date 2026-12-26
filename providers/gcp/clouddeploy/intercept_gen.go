@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	cdriver "github.com/stackshy/cloudemu/v2/services/clouddeploy/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreatePipeline(ctx context.Context, cfg *cdriver.Config) (*cdriver.Resource, *cdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreatePipeline(ctx, cfg)
 	}
@@ -38,6 +42,9 @@ func (a *API) CreatePipeline(ctx context.Context, cfg *cdriver.Config) (*cdriver
 }
 
 func (a *API) CreateTarget(ctx context.Context, cfg *cdriver.Config) (*cdriver.Resource, *cdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateTarget(ctx, cfg)
 	}
@@ -50,6 +57,9 @@ func (a *API) CreateTarget(ctx context.Context, cfg *cdriver.Config) (*cdriver.R
 }
 
 func (a *API) DeletePipeline(ctx context.Context, project string, location string, id string) (*cdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeletePipeline(ctx, project, location, id)
 	}
@@ -62,6 +72,9 @@ func (a *API) DeletePipeline(ctx context.Context, project string, location strin
 }
 
 func (a *API) DeleteTarget(ctx context.Context, project string, location string, id string) (*cdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteTarget(ctx, project, location, id)
 	}
@@ -74,6 +87,9 @@ func (a *API) DeleteTarget(ctx context.Context, project string, location string,
 }
 
 func (a *API) GetOperation(ctx context.Context, name string) (*cdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetOperation(ctx, name)
 	}
@@ -84,6 +100,9 @@ func (a *API) GetOperation(ctx context.Context, name string) (*cdriver.Operation
 }
 
 func (a *API) GetPipeline(ctx context.Context, project string, location string, id string) (*cdriver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetPipeline(ctx, project, location, id)
 	}
@@ -96,6 +115,9 @@ func (a *API) GetPipeline(ctx context.Context, project string, location string, 
 }
 
 func (a *API) GetTarget(ctx context.Context, project string, location string, id string) (*cdriver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetTarget(ctx, project, location, id)
 	}
@@ -108,6 +130,9 @@ func (a *API) GetTarget(ctx context.Context, project string, location string, id
 }
 
 func (a *API) ListPipelines(ctx context.Context, project string, location string) ([]cdriver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListPipelines(ctx, project, location)
 	}
@@ -120,6 +145,9 @@ func (a *API) ListPipelines(ctx context.Context, project string, location string
 }
 
 func (a *API) ListTargets(ctx context.Context, project string, location string) ([]cdriver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTargets(ctx, project, location)
 	}
@@ -132,6 +160,9 @@ func (a *API) ListTargets(ctx context.Context, project string, location string) 
 }
 
 func (a *API) PatchPipeline(ctx context.Context, cfg *cdriver.Config, mask []string) (*cdriver.Resource, *cdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PatchPipeline(ctx, cfg, mask)
 	}
@@ -144,6 +175,9 @@ func (a *API) PatchPipeline(ctx context.Context, cfg *cdriver.Config, mask []str
 }
 
 func (a *API) PatchTarget(ctx context.Context, cfg *cdriver.Config, mask []string) (*cdriver.Resource, *cdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PatchTarget(ctx, cfg, mask)
 	}

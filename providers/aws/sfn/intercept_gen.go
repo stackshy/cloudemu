@@ -8,12 +8,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/sfn/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -27,6 +28,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateActivity(ctx context.Context, name string, tags map[string]string) (string, time.Time, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateActivity(ctx, name, tags)
 	}
@@ -37,6 +41,9 @@ func (a *API) CreateActivity(ctx context.Context, name string, tags map[string]s
 }
 
 func (a *API) CreateStateMachine(ctx context.Context, in driver.CreateStateMachineInput) (string, string, time.Time, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateStateMachine(ctx, in)
 	}
@@ -49,6 +56,9 @@ func (a *API) CreateStateMachine(ctx context.Context, in driver.CreateStateMachi
 }
 
 func (a *API) CreateStateMachineAlias(ctx context.Context, name string, description string, routing []driver.RouteEntry) (string, time.Time, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateStateMachineAlias(ctx, name, description, routing)
 	}
@@ -63,6 +73,9 @@ func (a *API) CreateStateMachineAlias(ctx context.Context, name string, descript
 }
 
 func (a *API) DeleteActivity(ctx context.Context, arn string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteActivity(ctx, arn)
 	}
@@ -73,6 +86,9 @@ func (a *API) DeleteActivity(ctx context.Context, arn string) error {
 }
 
 func (a *API) DeleteStateMachine(ctx context.Context, arn string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteStateMachine(ctx, arn)
 	}
@@ -83,6 +99,9 @@ func (a *API) DeleteStateMachine(ctx context.Context, arn string) error {
 }
 
 func (a *API) DeleteStateMachineAlias(ctx context.Context, arn string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteStateMachineAlias(ctx, arn)
 	}
@@ -93,6 +112,9 @@ func (a *API) DeleteStateMachineAlias(ctx context.Context, arn string) error {
 }
 
 func (a *API) DeleteStateMachineVersion(ctx context.Context, versionArn string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteStateMachineVersion(ctx, versionArn)
 	}
@@ -103,6 +125,9 @@ func (a *API) DeleteStateMachineVersion(ctx context.Context, versionArn string) 
 }
 
 func (a *API) DescribeActivity(ctx context.Context, arn string) (*driver.Activity, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeActivity(ctx, arn)
 	}
@@ -113,6 +138,9 @@ func (a *API) DescribeActivity(ctx context.Context, arn string) (*driver.Activit
 }
 
 func (a *API) DescribeExecution(ctx context.Context, arn string) (*driver.Execution, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeExecution(ctx, arn)
 	}
@@ -123,6 +151,9 @@ func (a *API) DescribeExecution(ctx context.Context, arn string) (*driver.Execut
 }
 
 func (a *API) DescribeMapRun(ctx context.Context, mapRunArn string) (*driver.MapRun, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeMapRun(ctx, mapRunArn)
 	}
@@ -133,6 +164,9 @@ func (a *API) DescribeMapRun(ctx context.Context, mapRunArn string) (*driver.Map
 }
 
 func (a *API) DescribeStateMachine(ctx context.Context, arn string) (*driver.StateMachine, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeStateMachine(ctx, arn)
 	}
@@ -143,6 +177,9 @@ func (a *API) DescribeStateMachine(ctx context.Context, arn string) (*driver.Sta
 }
 
 func (a *API) DescribeStateMachineAlias(ctx context.Context, arn string) (*driver.Alias, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeStateMachineAlias(ctx, arn)
 	}
@@ -153,6 +190,9 @@ func (a *API) DescribeStateMachineAlias(ctx context.Context, arn string) (*drive
 }
 
 func (a *API) DescribeStateMachineForExecution(ctx context.Context, executionArn string) (*driver.StateMachine, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeStateMachineForExecution(ctx, executionArn)
 	}
@@ -165,6 +205,9 @@ func (a *API) DescribeStateMachineForExecution(ctx context.Context, executionArn
 }
 
 func (a *API) GetActivityTask(ctx context.Context, activityArn string, arg2 string) (string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetActivityTask(ctx, activityArn, arg2)
 	}
@@ -177,6 +220,9 @@ func (a *API) GetActivityTask(ctx context.Context, activityArn string, arg2 stri
 }
 
 func (a *API) GetExecutionHistory(ctx context.Context, arn string, reverse bool) ([]driver.HistoryEvent, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetExecutionHistory(ctx, arn, reverse)
 	}
@@ -189,6 +235,9 @@ func (a *API) GetExecutionHistory(ctx context.Context, arn string, reverse bool)
 }
 
 func (a *API) ListActivities(ctx context.Context) ([]driver.Activity, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListActivities(ctx)
 	}
@@ -199,6 +248,9 @@ func (a *API) ListActivities(ctx context.Context) ([]driver.Activity, error) {
 }
 
 func (a *API) ListExecutions(ctx context.Context, stateMachineArn string, statusFilter string) ([]driver.Execution, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListExecutions(ctx, stateMachineArn, statusFilter)
 	}
@@ -213,6 +265,9 @@ func (a *API) ListExecutions(ctx context.Context, stateMachineArn string, status
 }
 
 func (a *API) ListMapRuns(ctx context.Context, executionArn string) ([]driver.MapRun, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListMapRuns(ctx, executionArn)
 	}
@@ -223,6 +278,9 @@ func (a *API) ListMapRuns(ctx context.Context, executionArn string) ([]driver.Ma
 }
 
 func (a *API) ListStateMachineAliases(ctx context.Context, stateMachineArn string) ([]driver.Alias, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListStateMachineAliases(ctx, stateMachineArn)
 	}
@@ -235,6 +293,9 @@ func (a *API) ListStateMachineAliases(ctx context.Context, stateMachineArn strin
 }
 
 func (a *API) ListStateMachineVersions(ctx context.Context, arn string) ([]driver.Version, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListStateMachineVersions(ctx, arn)
 	}
@@ -245,6 +306,9 @@ func (a *API) ListStateMachineVersions(ctx context.Context, arn string) ([]drive
 }
 
 func (a *API) ListStateMachines(ctx context.Context) ([]driver.StateMachine, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListStateMachines(ctx)
 	}
@@ -255,6 +319,9 @@ func (a *API) ListStateMachines(ctx context.Context) ([]driver.StateMachine, err
 }
 
 func (a *API) ListTagsForResource(ctx context.Context, arn string) (map[string]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTagsForResource(ctx, arn)
 	}
@@ -265,6 +332,9 @@ func (a *API) ListTagsForResource(ctx context.Context, arn string) (map[string]s
 }
 
 func (a *API) PublishStateMachineVersion(ctx context.Context, arn string, description string) (string, time.Time, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PublishStateMachineVersion(ctx, arn, description)
 	}
@@ -277,6 +347,9 @@ func (a *API) PublishStateMachineVersion(ctx context.Context, arn string, descri
 }
 
 func (a *API) RedriveExecution(ctx context.Context, arn string) (*driver.RedriveResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RedriveExecution(ctx, arn)
 	}
@@ -287,6 +360,9 @@ func (a *API) RedriveExecution(ctx context.Context, arn string) (*driver.Redrive
 }
 
 func (a *API) SendTaskFailure(ctx context.Context, taskToken string, errCode string, cause string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SendTaskFailure(ctx, taskToken, errCode, cause)
 	}
@@ -299,6 +375,9 @@ func (a *API) SendTaskFailure(ctx context.Context, taskToken string, errCode str
 }
 
 func (a *API) SendTaskHeartbeat(ctx context.Context, taskToken string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SendTaskHeartbeat(ctx, taskToken)
 	}
@@ -309,6 +388,9 @@ func (a *API) SendTaskHeartbeat(ctx context.Context, taskToken string) error {
 }
 
 func (a *API) SendTaskSuccess(ctx context.Context, taskToken string, output string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SendTaskSuccess(ctx, taskToken, output)
 	}
@@ -319,6 +401,9 @@ func (a *API) SendTaskSuccess(ctx context.Context, taskToken string, output stri
 }
 
 func (a *API) StartExecution(ctx context.Context, in driver.StartExecutionInput) (*driver.Execution, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StartExecution(ctx, in)
 	}
@@ -329,6 +414,9 @@ func (a *API) StartExecution(ctx context.Context, in driver.StartExecutionInput)
 }
 
 func (a *API) StartExternal(ctx context.Context, stateMachineARN string, input string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StartExternal(ctx, stateMachineARN, input)
 	}
@@ -339,6 +427,9 @@ func (a *API) StartExternal(ctx context.Context, stateMachineARN string, input s
 }
 
 func (a *API) StartSyncExecution(ctx context.Context, in driver.StartExecutionInput) (*driver.Execution, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StartSyncExecution(ctx, in)
 	}
@@ -349,6 +440,9 @@ func (a *API) StartSyncExecution(ctx context.Context, in driver.StartExecutionIn
 }
 
 func (a *API) StopExecution(ctx context.Context, arn string, errCode string, cause string) (time.Time, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StopExecution(ctx, arn, errCode, cause)
 	}
@@ -359,6 +453,9 @@ func (a *API) StopExecution(ctx context.Context, arn string, errCode string, cau
 }
 
 func (a *API) TagResource(ctx context.Context, arn string, tags map[string]string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TagResource(ctx, arn, tags)
 	}
@@ -369,6 +466,9 @@ func (a *API) TagResource(ctx context.Context, arn string, tags map[string]strin
 }
 
 func (a *API) TestState(ctx context.Context, in driver.TestStateInput) (*driver.TestStateResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TestState(ctx, in)
 	}
@@ -379,6 +479,9 @@ func (a *API) TestState(ctx context.Context, in driver.TestStateInput) (*driver.
 }
 
 func (a *API) UntagResource(ctx context.Context, arn string, tagKeys []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UntagResource(ctx, arn, tagKeys)
 	}
@@ -389,6 +492,9 @@ func (a *API) UntagResource(ctx context.Context, arn string, tagKeys []string) e
 }
 
 func (a *API) UpdateMapRun(ctx context.Context, in driver.UpdateMapRunInput) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateMapRun(ctx, in)
 	}
@@ -399,6 +505,9 @@ func (a *API) UpdateMapRun(ctx context.Context, in driver.UpdateMapRunInput) err
 }
 
 func (a *API) UpdateStateMachine(ctx context.Context, in driver.UpdateStateMachineInput) (*driver.UpdateStateMachineResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateStateMachine(ctx, in)
 	}
@@ -411,6 +520,9 @@ func (a *API) UpdateStateMachine(ctx context.Context, in driver.UpdateStateMachi
 }
 
 func (a *API) UpdateStateMachineAlias(ctx context.Context, arn string, description string, routing []driver.RouteEntry) (time.Time, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateStateMachineAlias(ctx, arn, description, routing)
 	}
@@ -425,6 +537,9 @@ func (a *API) UpdateStateMachineAlias(ctx context.Context, arn string, descripti
 }
 
 func (a *API) ValidateStateMachineDefinition(ctx context.Context, definition string, arg2 string) (*driver.ValidationResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ValidateStateMachineDefinition(ctx, definition, arg2)
 	}

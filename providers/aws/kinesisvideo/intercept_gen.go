@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/kinesisvideo/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateSignalingChannel(ctx context.Context, in *driver.CreateChannelInput) (*driver.ChannelInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateSignalingChannel(ctx, in)
 	}
@@ -36,6 +40,9 @@ func (a *API) CreateSignalingChannel(ctx context.Context, in *driver.CreateChann
 }
 
 func (a *API) CreateStream(ctx context.Context, in *driver.CreateStreamInput) (*driver.StreamInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateStream(ctx, in)
 	}
@@ -46,6 +53,9 @@ func (a *API) CreateStream(ctx context.Context, in *driver.CreateStreamInput) (*
 }
 
 func (a *API) DeleteSignalingChannel(ctx context.Context, arn string, currentVersion string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteSignalingChannel(ctx, arn, currentVersion)
 	}
@@ -56,6 +66,9 @@ func (a *API) DeleteSignalingChannel(ctx context.Context, arn string, currentVer
 }
 
 func (a *API) DeleteStream(ctx context.Context, ref driver.StreamRef, currentVersion string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteStream(ctx, ref, currentVersion)
 	}
@@ -66,6 +79,9 @@ func (a *API) DeleteStream(ctx context.Context, ref driver.StreamRef, currentVer
 }
 
 func (a *API) DescribeSignalingChannel(ctx context.Context, ref driver.ChannelRef) (*driver.ChannelInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeSignalingChannel(ctx, ref)
 	}
@@ -78,6 +94,9 @@ func (a *API) DescribeSignalingChannel(ctx context.Context, ref driver.ChannelRe
 }
 
 func (a *API) DescribeStream(ctx context.Context, ref driver.StreamRef) (*driver.StreamInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeStream(ctx, ref)
 	}
@@ -88,6 +107,9 @@ func (a *API) DescribeStream(ctx context.Context, ref driver.StreamRef) (*driver
 }
 
 func (a *API) ListSignalingChannels(ctx context.Context, page driver.Page) ([]driver.ChannelInfo, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListSignalingChannels(ctx, page)
 	}
@@ -100,6 +122,9 @@ func (a *API) ListSignalingChannels(ctx context.Context, page driver.Page) ([]dr
 }
 
 func (a *API) ListStreams(ctx context.Context, page driver.Page) ([]driver.StreamInfo, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListStreams(ctx, page)
 	}
@@ -110,6 +135,9 @@ func (a *API) ListStreams(ctx context.Context, page driver.Page) ([]driver.Strea
 }
 
 func (a *API) ListTagsForResource(ctx context.Context, resourceARN string, arg2 string) (map[string]string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTagsForResource(ctx, resourceARN, arg2)
 	}
@@ -122,6 +150,9 @@ func (a *API) ListTagsForResource(ctx context.Context, resourceARN string, arg2 
 }
 
 func (a *API) ListTagsForStream(ctx context.Context, ref driver.StreamRef, arg2 string) (map[string]string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTagsForStream(ctx, ref, arg2)
 	}
@@ -134,6 +165,9 @@ func (a *API) ListTagsForStream(ctx context.Context, ref driver.StreamRef, arg2 
 }
 
 func (a *API) TagResource(ctx context.Context, resourceARN string, tags map[string]string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TagResource(ctx, resourceARN, tags)
 	}
@@ -144,6 +178,9 @@ func (a *API) TagResource(ctx context.Context, resourceARN string, tags map[stri
 }
 
 func (a *API) TagStream(ctx context.Context, ref driver.StreamRef, tags map[string]string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TagStream(ctx, ref, tags)
 	}
@@ -154,6 +191,9 @@ func (a *API) TagStream(ctx context.Context, ref driver.StreamRef, tags map[stri
 }
 
 func (a *API) UntagResource(ctx context.Context, resourceARN string, tagKeys []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UntagResource(ctx, resourceARN, tagKeys)
 	}
@@ -164,6 +204,9 @@ func (a *API) UntagResource(ctx context.Context, resourceARN string, tagKeys []s
 }
 
 func (a *API) UntagStream(ctx context.Context, ref driver.StreamRef, tagKeys []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UntagStream(ctx, ref, tagKeys)
 	}
@@ -174,6 +217,9 @@ func (a *API) UntagStream(ctx context.Context, ref driver.StreamRef, tagKeys []s
 }
 
 func (a *API) UpdateDataRetention(ctx context.Context, in *driver.UpdateDataRetentionInput) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateDataRetention(ctx, in)
 	}
@@ -184,6 +230,9 @@ func (a *API) UpdateDataRetention(ctx context.Context, in *driver.UpdateDataRete
 }
 
 func (a *API) UpdateSignalingChannel(ctx context.Context, in *driver.UpdateChannelInput) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateSignalingChannel(ctx, in)
 	}
@@ -194,6 +243,9 @@ func (a *API) UpdateSignalingChannel(ctx context.Context, in *driver.UpdateChann
 }
 
 func (a *API) UpdateStream(ctx context.Context, in *driver.UpdateStreamInput) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateStream(ctx, in)
 	}

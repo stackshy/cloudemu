@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	sddriver "github.com/stackshy/cloudemu/v2/services/servicedirectory/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateEndpoint(ctx context.Context, cfg *sddriver.EndpointConfig) (*sddriver.Endpoint, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateEndpoint(ctx, cfg)
 	}
@@ -36,6 +40,9 @@ func (a *API) CreateEndpoint(ctx context.Context, cfg *sddriver.EndpointConfig) 
 }
 
 func (a *API) CreateNamespace(ctx context.Context, cfg *sddriver.NamespaceConfig) (*sddriver.Namespace, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateNamespace(ctx, cfg)
 	}
@@ -46,6 +53,9 @@ func (a *API) CreateNamespace(ctx context.Context, cfg *sddriver.NamespaceConfig
 }
 
 func (a *API) CreateService(ctx context.Context, cfg *sddriver.ServiceConfig) (*sddriver.Service, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateService(ctx, cfg)
 	}
@@ -56,6 +66,9 @@ func (a *API) CreateService(ctx context.Context, cfg *sddriver.ServiceConfig) (*
 }
 
 func (a *API) DeleteEndpoint(ctx context.Context, project string, location string, namespace string, service string, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteEndpoint(ctx, project, location, namespace, service, id)
 	}
@@ -70,6 +83,9 @@ func (a *API) DeleteEndpoint(ctx context.Context, project string, location strin
 }
 
 func (a *API) DeleteNamespace(ctx context.Context, project string, location string, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteNamespace(ctx, project, location, id)
 	}
@@ -80,6 +96,9 @@ func (a *API) DeleteNamespace(ctx context.Context, project string, location stri
 }
 
 func (a *API) DeleteService(ctx context.Context, project string, location string, namespace string, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteService(ctx, project, location, namespace, id)
 	}
@@ -92,6 +111,9 @@ func (a *API) DeleteService(ctx context.Context, project string, location string
 }
 
 func (a *API) GetEndpoint(ctx context.Context, project string, location string, namespace string, service string, id string) (*sddriver.Endpoint, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetEndpoint(ctx, project, location, namespace, service, id)
 	}
@@ -106,6 +128,9 @@ func (a *API) GetEndpoint(ctx context.Context, project string, location string, 
 }
 
 func (a *API) GetNamespace(ctx context.Context, project string, location string, id string) (*sddriver.Namespace, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetNamespace(ctx, project, location, id)
 	}
@@ -118,6 +143,9 @@ func (a *API) GetNamespace(ctx context.Context, project string, location string,
 }
 
 func (a *API) GetService(ctx context.Context, project string, location string, namespace string, id string) (*sddriver.Service, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetService(ctx, project, location, namespace, id)
 	}
@@ -132,6 +160,9 @@ func (a *API) GetService(ctx context.Context, project string, location string, n
 }
 
 func (a *API) ListEndpoints(ctx context.Context, project string, location string, namespace string, service string) ([]sddriver.Endpoint, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListEndpoints(ctx, project, location, namespace, service)
 	}
@@ -146,6 +177,9 @@ func (a *API) ListEndpoints(ctx context.Context, project string, location string
 }
 
 func (a *API) ListNamespaces(ctx context.Context, project string, location string) ([]sddriver.Namespace, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListNamespaces(ctx, project, location)
 	}
@@ -158,6 +192,9 @@ func (a *API) ListNamespaces(ctx context.Context, project string, location strin
 }
 
 func (a *API) ListServices(ctx context.Context, project string, location string, namespace string) ([]sddriver.Service, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListServices(ctx, project, location, namespace)
 	}
@@ -172,6 +209,9 @@ func (a *API) ListServices(ctx context.Context, project string, location string,
 }
 
 func (a *API) PatchEndpoint(ctx context.Context, cfg *sddriver.EndpointConfig, mask []string) (*sddriver.Endpoint, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PatchEndpoint(ctx, cfg, mask)
 	}
@@ -182,6 +222,9 @@ func (a *API) PatchEndpoint(ctx context.Context, cfg *sddriver.EndpointConfig, m
 }
 
 func (a *API) PatchNamespace(ctx context.Context, cfg *sddriver.NamespaceConfig, mask []string) (*sddriver.Namespace, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PatchNamespace(ctx, cfg, mask)
 	}
@@ -192,6 +235,9 @@ func (a *API) PatchNamespace(ctx context.Context, cfg *sddriver.NamespaceConfig,
 }
 
 func (a *API) PatchService(ctx context.Context, cfg *sddriver.ServiceConfig, mask []string) (*sddriver.Service, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PatchService(ctx, cfg, mask)
 	}

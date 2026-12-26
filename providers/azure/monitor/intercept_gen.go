@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateAlarm(ctx context.Context, cfg driver.AlarmConfig) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateAlarm(ctx, cfg)
 	}
@@ -36,6 +40,9 @@ func (a *API) CreateAlarm(ctx context.Context, cfg driver.AlarmConfig) error {
 }
 
 func (a *API) CreateAlarmAllOf(ctx context.Context, cfgs []driver.AlarmConfig) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateAlarmAllOf(ctx, cfgs)
 	}
@@ -46,6 +53,9 @@ func (a *API) CreateAlarmAllOf(ctx context.Context, cfgs []driver.AlarmConfig) e
 }
 
 func (a *API) CreateNotificationChannel(ctx context.Context, cfg driver.NotificationChannelConfig) (*driver.NotificationChannelInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateNotificationChannel(ctx, cfg)
 	}
@@ -58,6 +68,9 @@ func (a *API) CreateNotificationChannel(ctx context.Context, cfg driver.Notifica
 }
 
 func (a *API) DeleteAlarm(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteAlarm(ctx, name)
 	}
@@ -68,6 +81,9 @@ func (a *API) DeleteAlarm(ctx context.Context, name string) error {
 }
 
 func (a *API) DeleteNotificationChannel(ctx context.Context, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteNotificationChannel(ctx, id)
 	}
@@ -78,6 +94,9 @@ func (a *API) DeleteNotificationChannel(ctx context.Context, id string) error {
 }
 
 func (a *API) DescribeAlarms(ctx context.Context, names []string) ([]driver.AlarmInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeAlarms(ctx, names)
 	}
@@ -88,6 +107,9 @@ func (a *API) DescribeAlarms(ctx context.Context, names []string) ([]driver.Alar
 }
 
 func (a *API) GetAlarmHistory(ctx context.Context, alarmName string, limit int) ([]driver.AlarmHistoryEntry, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetAlarmHistory(ctx, alarmName, limit)
 	}
@@ -100,6 +122,9 @@ func (a *API) GetAlarmHistory(ctx context.Context, alarmName string, limit int) 
 }
 
 func (a *API) GetMetricData(ctx context.Context, input driver.GetMetricInput) (*driver.MetricDataResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetMetricData(ctx, input)
 	}
@@ -110,6 +135,9 @@ func (a *API) GetMetricData(ctx context.Context, input driver.GetMetricInput) (*
 }
 
 func (a *API) GetNotificationChannel(ctx context.Context, id string) (*driver.NotificationChannelInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetNotificationChannel(ctx, id)
 	}
@@ -122,6 +150,9 @@ func (a *API) GetNotificationChannel(ctx context.Context, id string) (*driver.No
 }
 
 func (a *API) ListMetrics(ctx context.Context, namespace string) ([]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListMetrics(ctx, namespace)
 	}
@@ -132,6 +163,9 @@ func (a *API) ListMetrics(ctx context.Context, namespace string) ([]string, erro
 }
 
 func (a *API) ListNotificationChannels(ctx context.Context) ([]driver.NotificationChannelInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListNotificationChannels(ctx)
 	}
@@ -144,6 +178,9 @@ func (a *API) ListNotificationChannels(ctx context.Context) ([]driver.Notificati
 }
 
 func (a *API) PutMetricData(ctx context.Context, data []driver.MetricDatum) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutMetricData(ctx, data)
 	}
@@ -154,6 +191,9 @@ func (a *API) PutMetricData(ctx context.Context, data []driver.MetricDatum) erro
 }
 
 func (a *API) SetAlarmState(ctx context.Context, name string, state string, reason string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SetAlarmState(ctx, name, state, reason)
 	}

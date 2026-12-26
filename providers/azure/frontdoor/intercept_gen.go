@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/frontdoor/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateOrUpdateEndpoint(ctx context.Context, rg string, profile string, name string, e driver.AzureFrontDoorEndpoint) (*driver.AzureFrontDoorEndpoint, bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateOrUpdateEndpoint(ctx, rg, profile, name, e)
 	}
@@ -38,6 +42,9 @@ func (a *API) CreateOrUpdateEndpoint(ctx context.Context, rg string, profile str
 }
 
 func (a *API) CreateOrUpdateOriginGroup(ctx context.Context, rg string, profile string, name string, g driver.AzureFrontDoorOriginGroup) (*driver.AzureFrontDoorOriginGroup, bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateOrUpdateOriginGroup(ctx, rg, profile, name, g)
 	}
@@ -50,6 +57,9 @@ func (a *API) CreateOrUpdateOriginGroup(ctx context.Context, rg string, profile 
 }
 
 func (a *API) CreateOrUpdateProfile(ctx context.Context, rg string, name string, p driver.AzureFrontDoorProfile) (*driver.AzureFrontDoorProfile, bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateOrUpdateProfile(ctx, rg, name, p)
 	}
@@ -62,6 +72,9 @@ func (a *API) CreateOrUpdateProfile(ctx context.Context, rg string, name string,
 }
 
 func (a *API) DeleteEndpoint(ctx context.Context, rg string, profile string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteEndpoint(ctx, rg, profile, name)
 	}
@@ -72,6 +85,9 @@ func (a *API) DeleteEndpoint(ctx context.Context, rg string, profile string, nam
 }
 
 func (a *API) DeleteOriginGroup(ctx context.Context, rg string, profile string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteOriginGroup(ctx, rg, profile, name)
 	}
@@ -82,6 +98,9 @@ func (a *API) DeleteOriginGroup(ctx context.Context, rg string, profile string, 
 }
 
 func (a *API) DeleteProfile(ctx context.Context, rg string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteProfile(ctx, rg, name)
 	}
@@ -92,6 +111,9 @@ func (a *API) DeleteProfile(ctx context.Context, rg string, name string) error {
 }
 
 func (a *API) GetEndpoint(ctx context.Context, rg string, profile string, name string) (*driver.AzureFrontDoorEndpoint, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetEndpoint(ctx, rg, profile, name)
 	}
@@ -104,6 +126,9 @@ func (a *API) GetEndpoint(ctx context.Context, rg string, profile string, name s
 }
 
 func (a *API) GetOriginGroup(ctx context.Context, rg string, profile string, name string) (*driver.AzureFrontDoorOriginGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetOriginGroup(ctx, rg, profile, name)
 	}
@@ -116,6 +141,9 @@ func (a *API) GetOriginGroup(ctx context.Context, rg string, profile string, nam
 }
 
 func (a *API) GetProfile(ctx context.Context, rg string, name string) (*driver.AzureFrontDoorProfile, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetProfile(ctx, rg, name)
 	}
@@ -128,6 +156,9 @@ func (a *API) GetProfile(ctx context.Context, rg string, name string) (*driver.A
 }
 
 func (a *API) ListEndpoints(ctx context.Context, rg string, profile string) ([]driver.AzureFrontDoorEndpoint, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListEndpoints(ctx, rg, profile)
 	}
@@ -140,6 +171,9 @@ func (a *API) ListEndpoints(ctx context.Context, rg string, profile string) ([]d
 }
 
 func (a *API) ListOriginGroups(ctx context.Context, rg string, profile string) ([]driver.AzureFrontDoorOriginGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListOriginGroups(ctx, rg, profile)
 	}
@@ -152,6 +186,9 @@ func (a *API) ListOriginGroups(ctx context.Context, rg string, profile string) (
 }
 
 func (a *API) ListProfiles(ctx context.Context, rg string) ([]driver.AzureFrontDoorProfile, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListProfiles(ctx, rg)
 	}

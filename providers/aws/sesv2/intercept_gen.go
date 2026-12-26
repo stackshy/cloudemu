@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/sesv2/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) BatchGetMetricData(ctx context.Context, queryIDs []string) (map[string][]int64, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.BatchGetMetricData(ctx, queryIDs)
 	}
@@ -36,6 +40,9 @@ func (a *API) BatchGetMetricData(ctx context.Context, queryIDs []string) (map[st
 }
 
 func (a *API) CancelExportJob(ctx context.Context, jobID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CancelExportJob(ctx, jobID)
 	}
@@ -46,6 +53,9 @@ func (a *API) CancelExportJob(ctx context.Context, jobID string) error {
 }
 
 func (a *API) CreateConfigurationSet(ctx context.Context, in driver.CreateConfigurationSetInput) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateConfigurationSet(ctx, in)
 	}
@@ -56,6 +66,9 @@ func (a *API) CreateConfigurationSet(ctx context.Context, in driver.CreateConfig
 }
 
 func (a *API) CreateConfigurationSetEventDestination(ctx context.Context, in driver.EventDestinationInput) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateConfigurationSetEventDestination(ctx, in)
 	}
@@ -66,6 +79,9 @@ func (a *API) CreateConfigurationSetEventDestination(ctx context.Context, in dri
 }
 
 func (a *API) CreateContact(ctx context.Context, in driver.ContactInput) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateContact(ctx, in)
 	}
@@ -76,6 +92,9 @@ func (a *API) CreateContact(ctx context.Context, in driver.ContactInput) error {
 }
 
 func (a *API) CreateContactList(ctx context.Context, in driver.ContactListInput) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateContactList(ctx, in)
 	}
@@ -86,6 +105,9 @@ func (a *API) CreateContactList(ctx context.Context, in driver.ContactListInput)
 }
 
 func (a *API) CreateCustomVerificationEmailTemplate(ctx context.Context, in driver.CustomVerificationEmailTemplateInput) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateCustomVerificationEmailTemplate(ctx, in)
 	}
@@ -96,6 +118,9 @@ func (a *API) CreateCustomVerificationEmailTemplate(ctx context.Context, in driv
 }
 
 func (a *API) CreateDedicatedIPPool(ctx context.Context, name string, scalingMode string, tags map[string]string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateDedicatedIPPool(ctx, name, scalingMode, tags)
 	}
@@ -106,6 +131,9 @@ func (a *API) CreateDedicatedIPPool(ctx context.Context, name string, scalingMod
 }
 
 func (a *API) CreateDeliverabilityTestReport(ctx context.Context, in driver.DeliverabilityTestReportInput) (*driver.DeliverabilityTestReport, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateDeliverabilityTestReport(ctx, in)
 	}
@@ -118,6 +146,9 @@ func (a *API) CreateDeliverabilityTestReport(ctx context.Context, in driver.Deli
 }
 
 func (a *API) CreateEmailIdentity(ctx context.Context, in driver.CreateIdentityInput) (*driver.Identity, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateEmailIdentity(ctx, in)
 	}
@@ -128,6 +159,9 @@ func (a *API) CreateEmailIdentity(ctx context.Context, in driver.CreateIdentityI
 }
 
 func (a *API) CreateEmailIdentityPolicy(ctx context.Context, identity string, policyName string, policy string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateEmailIdentityPolicy(ctx, identity, policyName, policy)
 	}
@@ -142,6 +176,9 @@ func (a *API) CreateEmailIdentityPolicy(ctx context.Context, identity string, po
 }
 
 func (a *API) CreateEmailTemplate(ctx context.Context, in driver.TemplateInput) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateEmailTemplate(ctx, in)
 	}
@@ -152,6 +189,9 @@ func (a *API) CreateEmailTemplate(ctx context.Context, in driver.TemplateInput) 
 }
 
 func (a *API) CreateExportJob(ctx context.Context) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateExportJob(ctx)
 	}
@@ -162,6 +202,9 @@ func (a *API) CreateExportJob(ctx context.Context) (string, error) {
 }
 
 func (a *API) CreateImportJob(ctx context.Context) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateImportJob(ctx)
 	}
@@ -172,6 +215,9 @@ func (a *API) CreateImportJob(ctx context.Context) (string, error) {
 }
 
 func (a *API) CreateMultiRegionEndpoint(ctx context.Context, in driver.MultiRegionEndpointInput) (*driver.MultiRegionEndpoint, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateMultiRegionEndpoint(ctx, in)
 	}
@@ -184,6 +230,9 @@ func (a *API) CreateMultiRegionEndpoint(ctx context.Context, in driver.MultiRegi
 }
 
 func (a *API) CreateTenant(ctx context.Context, name string, tags map[string]string) (*driver.Tenant, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateTenant(ctx, name, tags)
 	}
@@ -194,6 +243,9 @@ func (a *API) CreateTenant(ctx context.Context, name string, tags map[string]str
 }
 
 func (a *API) CreateTenantResourceAssociation(ctx context.Context, tenantName string, resourceARN string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateTenantResourceAssociation(ctx, tenantName, resourceARN)
 	}
@@ -206,6 +258,9 @@ func (a *API) CreateTenantResourceAssociation(ctx context.Context, tenantName st
 }
 
 func (a *API) DeleteConfigurationSet(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteConfigurationSet(ctx, name)
 	}
@@ -216,6 +271,9 @@ func (a *API) DeleteConfigurationSet(ctx context.Context, name string) error {
 }
 
 func (a *API) DeleteConfigurationSetEventDestination(ctx context.Context, configSet string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteConfigurationSetEventDestination(ctx, configSet, name)
 	}
@@ -228,6 +286,9 @@ func (a *API) DeleteConfigurationSetEventDestination(ctx context.Context, config
 }
 
 func (a *API) DeleteContact(ctx context.Context, listName string, addr string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteContact(ctx, listName, addr)
 	}
@@ -238,6 +299,9 @@ func (a *API) DeleteContact(ctx context.Context, listName string, addr string) e
 }
 
 func (a *API) DeleteContactList(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteContactList(ctx, name)
 	}
@@ -248,6 +312,9 @@ func (a *API) DeleteContactList(ctx context.Context, name string) error {
 }
 
 func (a *API) DeleteCustomVerificationEmailTemplate(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteCustomVerificationEmailTemplate(ctx, name)
 	}
@@ -258,6 +325,9 @@ func (a *API) DeleteCustomVerificationEmailTemplate(ctx context.Context, name st
 }
 
 func (a *API) DeleteDedicatedIPPool(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteDedicatedIPPool(ctx, name)
 	}
@@ -268,6 +338,9 @@ func (a *API) DeleteDedicatedIPPool(ctx context.Context, name string) error {
 }
 
 func (a *API) DeleteEmailIdentity(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteEmailIdentity(ctx, name)
 	}
@@ -278,6 +351,9 @@ func (a *API) DeleteEmailIdentity(ctx context.Context, name string) error {
 }
 
 func (a *API) DeleteEmailIdentityPolicy(ctx context.Context, identity string, policyName string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteEmailIdentityPolicy(ctx, identity, policyName)
 	}
@@ -288,6 +364,9 @@ func (a *API) DeleteEmailIdentityPolicy(ctx context.Context, identity string, po
 }
 
 func (a *API) DeleteEmailTemplate(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteEmailTemplate(ctx, name)
 	}
@@ -298,6 +377,9 @@ func (a *API) DeleteEmailTemplate(ctx context.Context, name string) error {
 }
 
 func (a *API) DeleteMultiRegionEndpoint(ctx context.Context, name string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteMultiRegionEndpoint(ctx, name)
 	}
@@ -308,6 +390,9 @@ func (a *API) DeleteMultiRegionEndpoint(ctx context.Context, name string) (strin
 }
 
 func (a *API) DeleteSuppressedDestination(ctx context.Context, addr string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteSuppressedDestination(ctx, addr)
 	}
@@ -318,6 +403,9 @@ func (a *API) DeleteSuppressedDestination(ctx context.Context, addr string) erro
 }
 
 func (a *API) DeleteTenant(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteTenant(ctx, name)
 	}
@@ -328,6 +416,9 @@ func (a *API) DeleteTenant(ctx context.Context, name string) error {
 }
 
 func (a *API) DeleteTenantResourceAssociation(ctx context.Context, tenantName string, resourceARN string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteTenantResourceAssociation(ctx, tenantName, resourceARN)
 	}
@@ -340,6 +431,9 @@ func (a *API) DeleteTenantResourceAssociation(ctx context.Context, tenantName st
 }
 
 func (a *API) GetAccount(ctx context.Context) (*driver.Account, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetAccount(ctx)
 	}
@@ -350,6 +444,9 @@ func (a *API) GetAccount(ctx context.Context) (*driver.Account, error) {
 }
 
 func (a *API) GetBlacklistReports(ctx context.Context, ips []string) (map[string][]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetBlacklistReports(ctx, ips)
 	}
@@ -360,6 +457,9 @@ func (a *API) GetBlacklistReports(ctx context.Context, ips []string) (map[string
 }
 
 func (a *API) GetConfigurationSet(ctx context.Context, name string) (*driver.ConfigurationSet, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetConfigurationSet(ctx, name)
 	}
@@ -372,6 +472,9 @@ func (a *API) GetConfigurationSet(ctx context.Context, name string) (*driver.Con
 }
 
 func (a *API) GetConfigurationSetEventDestinations(ctx context.Context, configSet string) ([]driver.EventDestination, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetConfigurationSetEventDestinations(ctx, configSet)
 	}
@@ -384,6 +487,9 @@ func (a *API) GetConfigurationSetEventDestinations(ctx context.Context, configSe
 }
 
 func (a *API) GetContact(ctx context.Context, listName string, addr string) (*driver.Contact, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetContact(ctx, listName, addr)
 	}
@@ -394,6 +500,9 @@ func (a *API) GetContact(ctx context.Context, listName string, addr string) (*dr
 }
 
 func (a *API) GetContactList(ctx context.Context, name string) (*driver.ContactList, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetContactList(ctx, name)
 	}
@@ -404,6 +513,9 @@ func (a *API) GetContactList(ctx context.Context, name string) (*driver.ContactL
 }
 
 func (a *API) GetCustomVerificationEmailTemplate(ctx context.Context, name string) (*driver.CustomVerificationEmailTemplate, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetCustomVerificationEmailTemplate(ctx, name)
 	}
@@ -416,6 +528,9 @@ func (a *API) GetCustomVerificationEmailTemplate(ctx context.Context, name strin
 }
 
 func (a *API) GetDedicatedIP(ctx context.Context, ip string) (*driver.DedicatedIP, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetDedicatedIP(ctx, ip)
 	}
@@ -426,6 +541,9 @@ func (a *API) GetDedicatedIP(ctx context.Context, ip string) (*driver.DedicatedI
 }
 
 func (a *API) GetDedicatedIPPool(ctx context.Context, name string) (*driver.DedicatedIPPool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetDedicatedIPPool(ctx, name)
 	}
@@ -438,6 +556,9 @@ func (a *API) GetDedicatedIPPool(ctx context.Context, name string) (*driver.Dedi
 }
 
 func (a *API) GetDedicatedIPs(ctx context.Context, poolName string) ([]driver.DedicatedIP, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetDedicatedIPs(ctx, poolName)
 	}
@@ -448,6 +569,9 @@ func (a *API) GetDedicatedIPs(ctx context.Context, poolName string) ([]driver.De
 }
 
 func (a *API) GetDeliverabilityDashboardOptions(ctx context.Context) (bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetDeliverabilityDashboardOptions(ctx)
 	}
@@ -458,6 +582,9 @@ func (a *API) GetDeliverabilityDashboardOptions(ctx context.Context) (bool, erro
 }
 
 func (a *API) GetDeliverabilityTestReport(ctx context.Context, reportID string) (*driver.DeliverabilityTestReport, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetDeliverabilityTestReport(ctx, reportID)
 	}
@@ -470,6 +597,9 @@ func (a *API) GetDeliverabilityTestReport(ctx context.Context, reportID string) 
 }
 
 func (a *API) GetDomainDeliverabilityCampaign(ctx context.Context, campaignID string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetDomainDeliverabilityCampaign(ctx, campaignID)
 	}
@@ -482,6 +612,9 @@ func (a *API) GetDomainDeliverabilityCampaign(ctx context.Context, campaignID st
 }
 
 func (a *API) GetDomainStatisticsReport(ctx context.Context, domain string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetDomainStatisticsReport(ctx, domain)
 	}
@@ -492,6 +625,9 @@ func (a *API) GetDomainStatisticsReport(ctx context.Context, domain string) (str
 }
 
 func (a *API) GetEmailAddressInsights(ctx context.Context, emailAddress string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetEmailAddressInsights(ctx, emailAddress)
 	}
@@ -502,6 +638,9 @@ func (a *API) GetEmailAddressInsights(ctx context.Context, emailAddress string) 
 }
 
 func (a *API) GetEmailIdentity(ctx context.Context, name string) (*driver.Identity, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetEmailIdentity(ctx, name)
 	}
@@ -512,6 +651,9 @@ func (a *API) GetEmailIdentity(ctx context.Context, name string) (*driver.Identi
 }
 
 func (a *API) GetEmailIdentityPolicies(ctx context.Context, identity string) (map[string]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetEmailIdentityPolicies(ctx, identity)
 	}
@@ -524,6 +666,9 @@ func (a *API) GetEmailIdentityPolicies(ctx context.Context, identity string) (ma
 }
 
 func (a *API) GetEmailTemplate(ctx context.Context, name string) (*driver.Template, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetEmailTemplate(ctx, name)
 	}
@@ -534,6 +679,9 @@ func (a *API) GetEmailTemplate(ctx context.Context, name string) (*driver.Templa
 }
 
 func (a *API) GetExportJob(ctx context.Context, jobID string) (*driver.Job, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetExportJob(ctx, jobID)
 	}
@@ -544,6 +692,9 @@ func (a *API) GetExportJob(ctx context.Context, jobID string) (*driver.Job, erro
 }
 
 func (a *API) GetImportJob(ctx context.Context, jobID string) (*driver.Job, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetImportJob(ctx, jobID)
 	}
@@ -554,6 +705,9 @@ func (a *API) GetImportJob(ctx context.Context, jobID string) (*driver.Job, erro
 }
 
 func (a *API) GetMessageInsights(ctx context.Context, messageID string) (*driver.SentMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetMessageInsights(ctx, messageID)
 	}
@@ -566,6 +720,9 @@ func (a *API) GetMessageInsights(ctx context.Context, messageID string) (*driver
 }
 
 func (a *API) GetMultiRegionEndpoint(ctx context.Context, name string) (*driver.MultiRegionEndpoint, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetMultiRegionEndpoint(ctx, name)
 	}
@@ -578,6 +735,9 @@ func (a *API) GetMultiRegionEndpoint(ctx context.Context, name string) (*driver.
 }
 
 func (a *API) GetReputationEntity(ctx context.Context, entityType string, reference string) (*driver.ReputationEntity, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetReputationEntity(ctx, entityType, reference)
 	}
@@ -590,6 +750,9 @@ func (a *API) GetReputationEntity(ctx context.Context, entityType string, refere
 }
 
 func (a *API) GetSuppressedDestination(ctx context.Context, addr string) (*driver.SuppressedDestination, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetSuppressedDestination(ctx, addr)
 	}
@@ -602,6 +765,9 @@ func (a *API) GetSuppressedDestination(ctx context.Context, addr string) (*drive
 }
 
 func (a *API) GetTenant(ctx context.Context, name string) (*driver.Tenant, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetTenant(ctx, name)
 	}
@@ -612,6 +778,9 @@ func (a *API) GetTenant(ctx context.Context, name string) (*driver.Tenant, error
 }
 
 func (a *API) ListConfigurationSets(ctx context.Context) ([]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListConfigurationSets(ctx)
 	}
@@ -622,6 +791,9 @@ func (a *API) ListConfigurationSets(ctx context.Context) ([]string, error) {
 }
 
 func (a *API) ListContactLists(ctx context.Context) ([]driver.ContactList, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListContactLists(ctx)
 	}
@@ -632,6 +804,9 @@ func (a *API) ListContactLists(ctx context.Context) ([]driver.ContactList, error
 }
 
 func (a *API) ListContacts(ctx context.Context, listName string) ([]driver.Contact, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListContacts(ctx, listName)
 	}
@@ -642,6 +817,9 @@ func (a *API) ListContacts(ctx context.Context, listName string) ([]driver.Conta
 }
 
 func (a *API) ListCustomVerificationEmailTemplates(ctx context.Context) ([]driver.CustomVerificationEmailTemplate, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListCustomVerificationEmailTemplates(ctx)
 	}
@@ -654,6 +832,9 @@ func (a *API) ListCustomVerificationEmailTemplates(ctx context.Context) ([]drive
 }
 
 func (a *API) ListDedicatedIPPools(ctx context.Context) ([]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListDedicatedIPPools(ctx)
 	}
@@ -664,6 +845,9 @@ func (a *API) ListDedicatedIPPools(ctx context.Context) ([]string, error) {
 }
 
 func (a *API) ListDeliverabilityTestReports(ctx context.Context) ([]driver.DeliverabilityTestReport, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListDeliverabilityTestReports(ctx)
 	}
@@ -676,6 +860,9 @@ func (a *API) ListDeliverabilityTestReports(ctx context.Context) ([]driver.Deliv
 }
 
 func (a *API) ListDomainDeliverabilityCampaigns(ctx context.Context, arg1 string) ([]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListDomainDeliverabilityCampaigns(ctx, arg1)
 	}
@@ -688,6 +875,9 @@ func (a *API) ListDomainDeliverabilityCampaigns(ctx context.Context, arg1 string
 }
 
 func (a *API) ListEmailIdentities(ctx context.Context) ([]driver.Identity, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListEmailIdentities(ctx)
 	}
@@ -698,6 +888,9 @@ func (a *API) ListEmailIdentities(ctx context.Context) ([]driver.Identity, error
 }
 
 func (a *API) ListEmailTemplates(ctx context.Context) ([]driver.Template, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListEmailTemplates(ctx)
 	}
@@ -708,6 +901,9 @@ func (a *API) ListEmailTemplates(ctx context.Context) ([]driver.Template, error)
 }
 
 func (a *API) ListExportJobs(ctx context.Context) ([]driver.Job, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListExportJobs(ctx)
 	}
@@ -718,6 +914,9 @@ func (a *API) ListExportJobs(ctx context.Context) ([]driver.Job, error) {
 }
 
 func (a *API) ListImportJobs(ctx context.Context) ([]driver.Job, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListImportJobs(ctx)
 	}
@@ -728,6 +927,9 @@ func (a *API) ListImportJobs(ctx context.Context) ([]driver.Job, error) {
 }
 
 func (a *API) ListMultiRegionEndpoints(ctx context.Context) ([]driver.MultiRegionEndpoint, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListMultiRegionEndpoints(ctx)
 	}
@@ -740,6 +942,9 @@ func (a *API) ListMultiRegionEndpoints(ctx context.Context) ([]driver.MultiRegio
 }
 
 func (a *API) ListRecommendations(ctx context.Context) ([]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListRecommendations(ctx)
 	}
@@ -750,6 +955,9 @@ func (a *API) ListRecommendations(ctx context.Context) ([]string, error) {
 }
 
 func (a *API) ListReputationEntities(ctx context.Context) ([]driver.ReputationEntity, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListReputationEntities(ctx)
 	}
@@ -762,6 +970,9 @@ func (a *API) ListReputationEntities(ctx context.Context) ([]driver.ReputationEn
 }
 
 func (a *API) ListResourceTenants(ctx context.Context, resourceARN string) ([]driver.Tenant, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListResourceTenants(ctx, resourceARN)
 	}
@@ -774,6 +985,9 @@ func (a *API) ListResourceTenants(ctx context.Context, resourceARN string) ([]dr
 }
 
 func (a *API) ListSentMessages(ctx context.Context) []driver.SentMessage {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListSentMessages(ctx)
 	}
@@ -784,6 +998,9 @@ func (a *API) ListSentMessages(ctx context.Context) []driver.SentMessage {
 }
 
 func (a *API) ListSuppressedDestinations(ctx context.Context) ([]driver.SuppressedDestination, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListSuppressedDestinations(ctx)
 	}
@@ -796,6 +1013,9 @@ func (a *API) ListSuppressedDestinations(ctx context.Context) ([]driver.Suppress
 }
 
 func (a *API) ListTagsForResource(ctx context.Context, arn string) (map[string]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTagsForResource(ctx, arn)
 	}
@@ -806,6 +1026,9 @@ func (a *API) ListTagsForResource(ctx context.Context, arn string) (map[string]s
 }
 
 func (a *API) ListTenantResources(ctx context.Context, tenantName string) ([]driver.TenantResource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTenantResources(ctx, tenantName)
 	}
@@ -818,6 +1041,9 @@ func (a *API) ListTenantResources(ctx context.Context, tenantName string) ([]dri
 }
 
 func (a *API) ListTenants(ctx context.Context) ([]driver.Tenant, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTenants(ctx)
 	}
@@ -828,6 +1054,9 @@ func (a *API) ListTenants(ctx context.Context) ([]driver.Tenant, error) {
 }
 
 func (a *API) PutAccountDedicatedIPWarmupAttributes(ctx context.Context, autoWarmupEnabled bool) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutAccountDedicatedIPWarmupAttributes(ctx, autoWarmupEnabled)
 	}
@@ -840,6 +1069,9 @@ func (a *API) PutAccountDedicatedIPWarmupAttributes(ctx context.Context, autoWar
 }
 
 func (a *API) PutAccountDetails(ctx context.Context, in driver.PutAccountDetailsInput) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutAccountDetails(ctx, in)
 	}
@@ -850,6 +1082,9 @@ func (a *API) PutAccountDetails(ctx context.Context, in driver.PutAccountDetails
 }
 
 func (a *API) PutAccountPricingAttributes(ctx context.Context) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutAccountPricingAttributes(ctx)
 	}
@@ -860,6 +1095,9 @@ func (a *API) PutAccountPricingAttributes(ctx context.Context) error {
 }
 
 func (a *API) PutAccountSendingAttributes(ctx context.Context, sendingEnabled bool) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutAccountSendingAttributes(ctx, sendingEnabled)
 	}
@@ -870,6 +1108,9 @@ func (a *API) PutAccountSendingAttributes(ctx context.Context, sendingEnabled bo
 }
 
 func (a *API) PutAccountSuppressionAttributes(ctx context.Context, suppressedReasons []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutAccountSuppressionAttributes(ctx, suppressedReasons)
 	}
@@ -880,6 +1121,9 @@ func (a *API) PutAccountSuppressionAttributes(ctx context.Context, suppressedRea
 }
 
 func (a *API) PutAccountVdmAttributes(ctx context.Context, attrs driver.VdmAttributes) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutAccountVdmAttributes(ctx, attrs)
 	}
@@ -890,6 +1134,9 @@ func (a *API) PutAccountVdmAttributes(ctx context.Context, attrs driver.VdmAttri
 }
 
 func (a *API) PutConfigurationSetArchivingOptions(ctx context.Context, configSet string, archiveARN string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutConfigurationSetArchivingOptions(ctx, configSet, archiveARN)
 	}
@@ -902,6 +1149,9 @@ func (a *API) PutConfigurationSetArchivingOptions(ctx context.Context, configSet
 }
 
 func (a *API) PutConfigurationSetDeliveryOptions(ctx context.Context, configSet string, tlsPolicy string, sendingPool string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutConfigurationSetDeliveryOptions(ctx, configSet, tlsPolicy, sendingPool)
 	}
@@ -916,6 +1166,9 @@ func (a *API) PutConfigurationSetDeliveryOptions(ctx context.Context, configSet 
 }
 
 func (a *API) PutConfigurationSetReputationOptions(ctx context.Context, configSet string, reputationEnabled bool) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutConfigurationSetReputationOptions(ctx, configSet, reputationEnabled)
 	}
@@ -930,6 +1183,9 @@ func (a *API) PutConfigurationSetReputationOptions(ctx context.Context, configSe
 }
 
 func (a *API) PutConfigurationSetSendingOptions(ctx context.Context, configSet string, sendingEnabled bool) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutConfigurationSetSendingOptions(ctx, configSet, sendingEnabled)
 	}
@@ -942,6 +1198,9 @@ func (a *API) PutConfigurationSetSendingOptions(ctx context.Context, configSet s
 }
 
 func (a *API) PutConfigurationSetSuppressionOptions(ctx context.Context, configSet string, suppressedReasons []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutConfigurationSetSuppressionOptions(ctx, configSet, suppressedReasons)
 	}
@@ -956,6 +1215,9 @@ func (a *API) PutConfigurationSetSuppressionOptions(ctx context.Context, configS
 }
 
 func (a *API) PutConfigurationSetTrackingOptions(ctx context.Context, configSet string, customRedirectDomain string, httpsPolicy string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutConfigurationSetTrackingOptions(ctx, configSet, customRedirectDomain, httpsPolicy)
 	}
@@ -970,6 +1232,9 @@ func (a *API) PutConfigurationSetTrackingOptions(ctx context.Context, configSet 
 }
 
 func (a *API) PutConfigurationSetVdmOptions(ctx context.Context, configSet string, engagementMetrics string, optimizedSharedDelivery string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutConfigurationSetVdmOptions(ctx, configSet, engagementMetrics, optimizedSharedDelivery)
 	}
@@ -984,6 +1249,9 @@ func (a *API) PutConfigurationSetVdmOptions(ctx context.Context, configSet strin
 }
 
 func (a *API) PutDedicatedIPInPool(ctx context.Context, ip string, destinationPool string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutDedicatedIPInPool(ctx, ip, destinationPool)
 	}
@@ -994,6 +1262,9 @@ func (a *API) PutDedicatedIPInPool(ctx context.Context, ip string, destinationPo
 }
 
 func (a *API) PutDedicatedIPPoolScalingAttributes(ctx context.Context, poolName string, scalingMode string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutDedicatedIPPoolScalingAttributes(ctx, poolName, scalingMode)
 	}
@@ -1006,6 +1277,9 @@ func (a *API) PutDedicatedIPPoolScalingAttributes(ctx context.Context, poolName 
 }
 
 func (a *API) PutDedicatedIPWarmupAttributes(ctx context.Context, ip string, warmupPct int32) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutDedicatedIPWarmupAttributes(ctx, ip, warmupPct)
 	}
@@ -1016,6 +1290,9 @@ func (a *API) PutDedicatedIPWarmupAttributes(ctx context.Context, ip string, war
 }
 
 func (a *API) PutDeliverabilityDashboardOption(ctx context.Context, enabled bool) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutDeliverabilityDashboardOption(ctx, enabled)
 	}
@@ -1026,6 +1303,9 @@ func (a *API) PutDeliverabilityDashboardOption(ctx context.Context, enabled bool
 }
 
 func (a *API) PutEmailIdentityConfigurationSetAttributes(ctx context.Context, identity string, configSet string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutEmailIdentityConfigurationSetAttributes(ctx, identity, configSet)
 	}
@@ -1038,6 +1318,9 @@ func (a *API) PutEmailIdentityConfigurationSetAttributes(ctx context.Context, id
 }
 
 func (a *API) PutEmailIdentityDkimAttributes(ctx context.Context, name string, signingEnabled bool) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutEmailIdentityDkimAttributes(ctx, name, signingEnabled)
 	}
@@ -1050,6 +1333,9 @@ func (a *API) PutEmailIdentityDkimAttributes(ctx context.Context, name string, s
 }
 
 func (a *API) PutEmailIdentityDkimSigningAttributes(ctx context.Context, identity string, origin string) ([]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutEmailIdentityDkimSigningAttributes(ctx, identity, origin)
 	}
@@ -1062,6 +1348,9 @@ func (a *API) PutEmailIdentityDkimSigningAttributes(ctx context.Context, identit
 }
 
 func (a *API) PutEmailIdentityFeedbackAttributes(ctx context.Context, identity string, forwardingEnabled bool) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutEmailIdentityFeedbackAttributes(ctx, identity, forwardingEnabled)
 	}
@@ -1076,6 +1365,9 @@ func (a *API) PutEmailIdentityFeedbackAttributes(ctx context.Context, identity s
 }
 
 func (a *API) PutEmailIdentityMailFromAttributes(ctx context.Context, name string, mailFromDomain string, behaviorOnMxFail string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutEmailIdentityMailFromAttributes(ctx, name, mailFromDomain, behaviorOnMxFail)
 	}
@@ -1090,6 +1382,9 @@ func (a *API) PutEmailIdentityMailFromAttributes(ctx context.Context, name strin
 }
 
 func (a *API) PutSuppressedDestination(ctx context.Context, in driver.PutSuppressedInput) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutSuppressedDestination(ctx, in)
 	}
@@ -1100,6 +1395,9 @@ func (a *API) PutSuppressedDestination(ctx context.Context, in driver.PutSuppres
 }
 
 func (a *API) PutTenantSuppressionAttributes(ctx context.Context, tenantName string, arg2 []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutTenantSuppressionAttributes(ctx, tenantName, arg2)
 	}
@@ -1110,6 +1408,9 @@ func (a *API) PutTenantSuppressionAttributes(ctx context.Context, tenantName str
 }
 
 func (a *API) SendBulkEmail(ctx context.Context, in driver.SendBulkEmailInput) ([]driver.BulkEmailResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SendBulkEmail(ctx, in)
 	}
@@ -1120,6 +1421,9 @@ func (a *API) SendBulkEmail(ctx context.Context, in driver.SendBulkEmailInput) (
 }
 
 func (a *API) SendCustomVerificationEmail(ctx context.Context, templateName string, emailAddress string, configSet string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SendCustomVerificationEmail(ctx, templateName, emailAddress, configSet)
 	}
@@ -1134,6 +1438,9 @@ func (a *API) SendCustomVerificationEmail(ctx context.Context, templateName stri
 }
 
 func (a *API) SendEmail(ctx context.Context, in driver.SendEmailInput) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SendEmail(ctx, in)
 	}
@@ -1144,6 +1451,9 @@ func (a *API) SendEmail(ctx context.Context, in driver.SendEmailInput) (string, 
 }
 
 func (a *API) TagResource(ctx context.Context, arn string, tags map[string]string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TagResource(ctx, arn, tags)
 	}
@@ -1154,6 +1464,9 @@ func (a *API) TagResource(ctx context.Context, arn string, tags map[string]strin
 }
 
 func (a *API) TestRenderEmailTemplate(ctx context.Context, name string, arg2 string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TestRenderEmailTemplate(ctx, name, arg2)
 	}
@@ -1164,6 +1477,9 @@ func (a *API) TestRenderEmailTemplate(ctx context.Context, name string, arg2 str
 }
 
 func (a *API) UntagResource(ctx context.Context, arn string, tagKeys []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UntagResource(ctx, arn, tagKeys)
 	}
@@ -1174,6 +1490,9 @@ func (a *API) UntagResource(ctx context.Context, arn string, tagKeys []string) e
 }
 
 func (a *API) UpdateConfigurationSetEventDestination(ctx context.Context, in driver.EventDestinationInput) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateConfigurationSetEventDestination(ctx, in)
 	}
@@ -1184,6 +1503,9 @@ func (a *API) UpdateConfigurationSetEventDestination(ctx context.Context, in dri
 }
 
 func (a *API) UpdateContact(ctx context.Context, in driver.ContactInput) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateContact(ctx, in)
 	}
@@ -1194,6 +1516,9 @@ func (a *API) UpdateContact(ctx context.Context, in driver.ContactInput) error {
 }
 
 func (a *API) UpdateContactList(ctx context.Context, in driver.ContactListInput) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateContactList(ctx, in)
 	}
@@ -1204,6 +1529,9 @@ func (a *API) UpdateContactList(ctx context.Context, in driver.ContactListInput)
 }
 
 func (a *API) UpdateCustomVerificationEmailTemplate(ctx context.Context, in driver.CustomVerificationEmailTemplateInput) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateCustomVerificationEmailTemplate(ctx, in)
 	}
@@ -1214,6 +1542,9 @@ func (a *API) UpdateCustomVerificationEmailTemplate(ctx context.Context, in driv
 }
 
 func (a *API) UpdateEmailIdentityPolicy(ctx context.Context, identity string, policyName string, policy string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateEmailIdentityPolicy(ctx, identity, policyName, policy)
 	}
@@ -1228,6 +1559,9 @@ func (a *API) UpdateEmailIdentityPolicy(ctx context.Context, identity string, po
 }
 
 func (a *API) UpdateEmailTemplate(ctx context.Context, in driver.TemplateInput) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateEmailTemplate(ctx, in)
 	}
@@ -1238,6 +1572,9 @@ func (a *API) UpdateEmailTemplate(ctx context.Context, in driver.TemplateInput) 
 }
 
 func (a *API) UpdateReputationEntityCustomerManagedStatus(ctx context.Context, entityType string, reference string, status string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateReputationEntityCustomerManagedStatus(ctx, entityType, reference, status)
 	}
@@ -1252,6 +1589,9 @@ func (a *API) UpdateReputationEntityCustomerManagedStatus(ctx context.Context, e
 }
 
 func (a *API) UpdateReputationEntityPolicy(ctx context.Context, entityType string, reference string, policy string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateReputationEntityPolicy(ctx, entityType, reference, policy)
 	}

@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	ksdriver "github.com/stackshy/cloudemu/v2/services/keyspaces/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateKeyspace(ctx context.Context, cfg ksdriver.CreateKeyspaceConfig) (*ksdriver.Keyspace, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateKeyspace(ctx, cfg)
 	}
@@ -36,6 +40,9 @@ func (a *API) CreateKeyspace(ctx context.Context, cfg ksdriver.CreateKeyspaceCon
 }
 
 func (a *API) CreateTable(ctx context.Context, cfg ksdriver.CreateTableConfig) (*ksdriver.Table, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateTable(ctx, cfg)
 	}
@@ -46,6 +53,9 @@ func (a *API) CreateTable(ctx context.Context, cfg ksdriver.CreateTableConfig) (
 }
 
 func (a *API) CreateType(ctx context.Context, keyspace string, name string, fields []ksdriver.FieldDefinition) (*ksdriver.UDT, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateType(ctx, keyspace, name, fields)
 	}
@@ -58,6 +68,9 @@ func (a *API) CreateType(ctx context.Context, keyspace string, name string, fiel
 }
 
 func (a *API) DeleteKeyspace(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteKeyspace(ctx, name)
 	}
@@ -68,6 +81,9 @@ func (a *API) DeleteKeyspace(ctx context.Context, name string) error {
 }
 
 func (a *API) DeleteTable(ctx context.Context, keyspace string, table string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteTable(ctx, keyspace, table)
 	}
@@ -78,6 +94,9 @@ func (a *API) DeleteTable(ctx context.Context, keyspace string, table string) er
 }
 
 func (a *API) DeleteType(ctx context.Context, keyspace string, name string) (*ksdriver.UDT, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteType(ctx, keyspace, name)
 	}
@@ -88,6 +107,9 @@ func (a *API) DeleteType(ctx context.Context, keyspace string, name string) (*ks
 }
 
 func (a *API) GetKeyspace(ctx context.Context, name string) (*ksdriver.Keyspace, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetKeyspace(ctx, name)
 	}
@@ -98,6 +120,9 @@ func (a *API) GetKeyspace(ctx context.Context, name string) (*ksdriver.Keyspace,
 }
 
 func (a *API) GetTable(ctx context.Context, keyspace string, table string) (*ksdriver.Table, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetTable(ctx, keyspace, table)
 	}
@@ -108,6 +133,9 @@ func (a *API) GetTable(ctx context.Context, keyspace string, table string) (*ksd
 }
 
 func (a *API) GetTableAutoScalingSettings(ctx context.Context, keyspace string, table string) (*ksdriver.Table, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetTableAutoScalingSettings(ctx, keyspace, table)
 	}
@@ -120,6 +148,9 @@ func (a *API) GetTableAutoScalingSettings(ctx context.Context, keyspace string, 
 }
 
 func (a *API) GetType(ctx context.Context, keyspace string, name string) (*ksdriver.UDT, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetType(ctx, keyspace, name)
 	}
@@ -130,6 +161,9 @@ func (a *API) GetType(ctx context.Context, keyspace string, name string) (*ksdri
 }
 
 func (a *API) ListKeyspaces(ctx context.Context) ([]ksdriver.Keyspace, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListKeyspaces(ctx)
 	}
@@ -140,6 +174,9 @@ func (a *API) ListKeyspaces(ctx context.Context) ([]ksdriver.Keyspace, error) {
 }
 
 func (a *API) ListTables(ctx context.Context, keyspace string) ([]ksdriver.Table, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTables(ctx, keyspace)
 	}
@@ -150,6 +187,9 @@ func (a *API) ListTables(ctx context.Context, keyspace string) ([]ksdriver.Table
 }
 
 func (a *API) ListTagsForResource(ctx context.Context, arn string) ([]ksdriver.Tag, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTagsForResource(ctx, arn)
 	}
@@ -160,6 +200,9 @@ func (a *API) ListTagsForResource(ctx context.Context, arn string) ([]ksdriver.T
 }
 
 func (a *API) ListTypes(ctx context.Context, keyspace string) ([]ksdriver.UDT, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTypes(ctx, keyspace)
 	}
@@ -170,6 +213,9 @@ func (a *API) ListTypes(ctx context.Context, keyspace string) ([]ksdriver.UDT, e
 }
 
 func (a *API) RestoreTable(ctx context.Context, cfg ksdriver.RestoreTableConfig) (*ksdriver.Table, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RestoreTable(ctx, cfg)
 	}
@@ -180,6 +226,9 @@ func (a *API) RestoreTable(ctx context.Context, cfg ksdriver.RestoreTableConfig)
 }
 
 func (a *API) TagResource(ctx context.Context, arn string, tags map[string]string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TagResource(ctx, arn, tags)
 	}
@@ -190,6 +239,9 @@ func (a *API) TagResource(ctx context.Context, arn string, tags map[string]strin
 }
 
 func (a *API) UntagResource(ctx context.Context, arn string, keys []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UntagResource(ctx, arn, keys)
 	}
@@ -200,6 +252,9 @@ func (a *API) UntagResource(ctx context.Context, arn string, keys []string) erro
 }
 
 func (a *API) UpdateKeyspace(ctx context.Context, name string, addRegions []string) (*ksdriver.Keyspace, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateKeyspace(ctx, name, addRegions)
 	}
@@ -212,6 +267,9 @@ func (a *API) UpdateKeyspace(ctx context.Context, name string, addRegions []stri
 }
 
 func (a *API) UpdateTable(ctx context.Context, cfg ksdriver.UpdateTableConfig) (*ksdriver.Table, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateTable(ctx, cfg)
 	}

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
@@ -107,8 +108,9 @@ func (s *scheduler) tickOne(ctx context.Context, t config.Tickable, now time.Tim
 	return safeTick(ctx, t, now)
 }
 
-// safeTick runs one Tick and recovers a panic, so a bug in one service's
-// background work cannot take the whole server down.
+// safeTick runs one Tick and then the effects it deferred, and recovers a
+// panic of either, so a bug in one service's background work cannot take the
+// whole server down. A Tick that panicked drops its effects.
 func safeTick(ctx context.Context, t config.Tickable, now time.Time) (changed bool) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -118,7 +120,12 @@ func safeTick(ctx context.Context, t config.Tickable, now time.Time) (changed bo
 		}
 	}()
 
-	return t.Tick(ctx, now)
+	ctx, done := lifecycle.Boundary(ctx)
+	changed = t.Tick(ctx, now)
+
+	done()
+
+	return changed
 }
 
 // stop halts every entry and waits for its goroutine to exit. It is safe to

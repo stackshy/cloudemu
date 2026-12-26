@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) ChangeVisibility(ctx context.Context, queueURL string, receiptHandle string, timeout int) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ChangeVisibility(ctx, queueURL, receiptHandle, timeout)
 	}
@@ -38,6 +42,9 @@ func (a *API) ChangeVisibility(ctx context.Context, queueURL string, receiptHand
 }
 
 func (a *API) CheckNamespaceName(ctx context.Context, name string) (*driver.AzureNameAvailability, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CheckNamespaceName(ctx, name)
 	}
@@ -50,6 +57,9 @@ func (a *API) CheckNamespaceName(ctx context.Context, name string) (*driver.Azur
 }
 
 func (a *API) CreateQueue(ctx context.Context, cfg driver.QueueConfig) (*driver.QueueInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateQueue(ctx, cfg)
 	}
@@ -60,6 +70,9 @@ func (a *API) CreateQueue(ctx context.Context, cfg driver.QueueConfig) (*driver.
 }
 
 func (a *API) DeleteAuthorizationRule(ctx context.Context, scope *driver.AzureAuthorizationScope, name string) (bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteAuthorizationRule(ctx, scope, name)
 	}
@@ -70,6 +83,9 @@ func (a *API) DeleteAuthorizationRule(ctx context.Context, scope *driver.AzureAu
 }
 
 func (a *API) DeleteMessage(ctx context.Context, queueURL string, receiptHandle string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteMessage(ctx, queueURL, receiptHandle)
 	}
@@ -80,6 +96,9 @@ func (a *API) DeleteMessage(ctx context.Context, queueURL string, receiptHandle 
 }
 
 func (a *API) DeleteMessageBatch(ctx context.Context, queue string, entries []driver.BatchDeleteEntry) (*driver.BatchDeleteResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteMessageBatch(ctx, queue, entries)
 	}
@@ -92,6 +111,9 @@ func (a *API) DeleteMessageBatch(ctx context.Context, queue string, entries []dr
 }
 
 func (a *API) DeleteNamespace(ctx context.Context, ref driver.AzureNamespaceRef) (bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteNamespace(ctx, ref)
 	}
@@ -102,6 +124,9 @@ func (a *API) DeleteNamespace(ctx context.Context, ref driver.AzureNamespaceRef)
 }
 
 func (a *API) DeleteNamespaceQueue(ctx context.Context, ns driver.AzureNamespaceRef, name string) (bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteNamespaceQueue(ctx, ns, name)
 	}
@@ -112,6 +137,9 @@ func (a *API) DeleteNamespaceQueue(ctx context.Context, ns driver.AzureNamespace
 }
 
 func (a *API) DeleteQueue(ctx context.Context, url string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteQueue(ctx, url)
 	}
@@ -122,6 +150,9 @@ func (a *API) DeleteQueue(ctx context.Context, url string) error {
 }
 
 func (a *API) DeleteRule(ctx context.Context, sub *driver.AzureSubscriptionRef, name string) (bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteRule(ctx, sub, name)
 	}
@@ -132,6 +163,9 @@ func (a *API) DeleteRule(ctx context.Context, sub *driver.AzureSubscriptionRef, 
 }
 
 func (a *API) DeleteSubscription(ctx context.Context, ns driver.AzureNamespaceRef, topic string, name string) (bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteSubscription(ctx, ns, topic, name)
 	}
@@ -142,6 +176,9 @@ func (a *API) DeleteSubscription(ctx context.Context, ns driver.AzureNamespaceRe
 }
 
 func (a *API) DeleteTopic(ctx context.Context, ns driver.AzureNamespaceRef, name string) (bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteTopic(ctx, ns, name)
 	}
@@ -152,6 +189,9 @@ func (a *API) DeleteTopic(ctx context.Context, ns driver.AzureNamespaceRef, name
 }
 
 func (a *API) DeliverExternal(ctx context.Context, name string, body string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeliverExternal(ctx, name, body)
 	}
@@ -162,6 +202,9 @@ func (a *API) DeliverExternal(ctx context.Context, name string, body string) err
 }
 
 func (a *API) DequeueMessages(ctx context.Context, queueURL string, maxMessages int, visibilityTimeout int) ([]driver.Message, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DequeueMessages(ctx, queueURL, maxMessages, visibilityTimeout)
 	}
@@ -176,6 +219,9 @@ func (a *API) DequeueMessages(ctx context.Context, queueURL string, maxMessages 
 }
 
 func (a *API) GetAuthorizationRule(ctx context.Context, scope *driver.AzureAuthorizationScope, name string) (*driver.AzureAuthorizationRule, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetAuthorizationRule(ctx, scope, name)
 	}
@@ -188,6 +234,9 @@ func (a *API) GetAuthorizationRule(ctx context.Context, scope *driver.AzureAutho
 }
 
 func (a *API) GetNamespace(ctx context.Context, ref driver.AzureNamespaceRef) (*driver.AzureNamespace, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetNamespace(ctx, ref)
 	}
@@ -198,6 +247,9 @@ func (a *API) GetNamespace(ctx context.Context, ref driver.AzureNamespaceRef) (*
 }
 
 func (a *API) GetNamespaceQueue(ctx context.Context, ns driver.AzureNamespaceRef, name string) (*driver.AzureQueue, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetNamespaceQueue(ctx, ns, name)
 	}
@@ -208,6 +260,9 @@ func (a *API) GetNamespaceQueue(ctx context.Context, ns driver.AzureNamespaceRef
 }
 
 func (a *API) GetQueueAttributes(ctx context.Context, queue string) (*driver.QueueAttributes, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetQueueAttributes(ctx, queue)
 	}
@@ -220,6 +275,9 @@ func (a *API) GetQueueAttributes(ctx context.Context, queue string) (*driver.Que
 }
 
 func (a *API) GetQueueInfo(ctx context.Context, url string) (*driver.QueueInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetQueueInfo(ctx, url)
 	}
@@ -230,6 +288,9 @@ func (a *API) GetQueueInfo(ctx context.Context, url string) (*driver.QueueInfo, 
 }
 
 func (a *API) GetQueueMetadata(ctx context.Context, queueURL string) (driver.AzureQueueMetadata, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetQueueMetadata(ctx, queueURL)
 	}
@@ -242,6 +303,9 @@ func (a *API) GetQueueMetadata(ctx context.Context, queueURL string) (driver.Azu
 }
 
 func (a *API) GetRule(ctx context.Context, sub *driver.AzureSubscriptionRef, name string) (*driver.AzureRule, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetRule(ctx, sub, name)
 	}
@@ -252,6 +316,9 @@ func (a *API) GetRule(ctx context.Context, sub *driver.AzureSubscriptionRef, nam
 }
 
 func (a *API) GetSessionState(ctx context.Context, queueURL string, sessionID string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetSessionState(ctx, queueURL, sessionID)
 	}
@@ -262,6 +329,9 @@ func (a *API) GetSessionState(ctx context.Context, queueURL string, sessionID st
 }
 
 func (a *API) GetSubscription(ctx context.Context, ns driver.AzureNamespaceRef, topic string, name string) (*driver.AzureSubscription, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetSubscription(ctx, ns, topic, name)
 	}
@@ -274,6 +344,9 @@ func (a *API) GetSubscription(ctx context.Context, ns driver.AzureNamespaceRef, 
 }
 
 func (a *API) GetTopic(ctx context.Context, ns driver.AzureNamespaceRef, name string) (*driver.AzureTopic, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetTopic(ctx, ns, name)
 	}
@@ -284,6 +357,9 @@ func (a *API) GetTopic(ctx context.Context, ns driver.AzureNamespaceRef, name st
 }
 
 func (a *API) ListAuthorizationRules(ctx context.Context, scope *driver.AzureAuthorizationScope) ([]driver.AzureAuthorizationRule, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListAuthorizationRules(ctx, scope)
 	}
@@ -296,6 +372,9 @@ func (a *API) ListAuthorizationRules(ctx context.Context, scope *driver.AzureAut
 }
 
 func (a *API) ListNamespaceQueues(ctx context.Context, ns driver.AzureNamespaceRef) ([]driver.AzureQueue, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListNamespaceQueues(ctx, ns)
 	}
@@ -306,6 +385,9 @@ func (a *API) ListNamespaceQueues(ctx context.Context, ns driver.AzureNamespaceR
 }
 
 func (a *API) ListNamespaces(ctx context.Context, subscription string, resourceGroup string) ([]driver.AzureNamespace, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListNamespaces(ctx, subscription, resourceGroup)
 	}
@@ -320,6 +402,9 @@ func (a *API) ListNamespaces(ctx context.Context, subscription string, resourceG
 }
 
 func (a *API) ListQueues(ctx context.Context, prefix string) ([]driver.QueueInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListQueues(ctx, prefix)
 	}
@@ -330,6 +415,9 @@ func (a *API) ListQueues(ctx context.Context, prefix string) ([]driver.QueueInfo
 }
 
 func (a *API) ListRules(ctx context.Context, sub *driver.AzureSubscriptionRef) ([]driver.AzureRule, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListRules(ctx, sub)
 	}
@@ -340,6 +428,9 @@ func (a *API) ListRules(ctx context.Context, sub *driver.AzureSubscriptionRef) (
 }
 
 func (a *API) ListSubscriptions(ctx context.Context, ns driver.AzureNamespaceRef, topic string) ([]driver.AzureSubscription, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListSubscriptions(ctx, ns, topic)
 	}
@@ -352,6 +443,9 @@ func (a *API) ListSubscriptions(ctx context.Context, ns driver.AzureNamespaceRef
 }
 
 func (a *API) ListTopics(ctx context.Context, ns driver.AzureNamespaceRef) ([]driver.AzureTopic, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTopics(ctx, ns)
 	}
@@ -362,6 +456,9 @@ func (a *API) ListTopics(ctx context.Context, ns driver.AzureNamespaceRef) ([]dr
 }
 
 func (a *API) PeekMessages(ctx context.Context, queueURL string, maxMessages int) ([]driver.AzureQueueMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PeekMessages(ctx, queueURL, maxMessages)
 	}
@@ -374,6 +471,9 @@ func (a *API) PeekMessages(ctx context.Context, queueURL string, maxMessages int
 }
 
 func (a *API) PublishToTopic(ctx context.Context, namespace string, topic string, input *driver.SendMessageInput) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PublishToTopic(ctx, namespace, topic, input)
 	}
@@ -384,6 +484,9 @@ func (a *API) PublishToTopic(ctx context.Context, namespace string, topic string
 }
 
 func (a *API) PurgeQueue(ctx context.Context, queue string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PurgeQueue(ctx, queue)
 	}
@@ -394,6 +497,9 @@ func (a *API) PurgeQueue(ctx context.Context, queue string) error {
 }
 
 func (a *API) PurgeResourceGroup(ctx context.Context, subscription string, resourceGroup string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PurgeResourceGroup(ctx, subscription, resourceGroup)
 	}
@@ -406,6 +512,9 @@ func (a *API) PurgeResourceGroup(ctx context.Context, subscription string, resou
 }
 
 func (a *API) PutAuthorizationRule(ctx context.Context, scope *driver.AzureAuthorizationScope, name string, rights []string) (*driver.AzureAuthorizationRule, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutAuthorizationRule(ctx, scope, name, rights)
 	}
@@ -418,6 +527,9 @@ func (a *API) PutAuthorizationRule(ctx context.Context, scope *driver.AzureAutho
 }
 
 func (a *API) PutNamespace(ctx context.Context, ref driver.AzureNamespaceRef, in *driver.AzureNamespaceInput) (*driver.AzureNamespace, bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutNamespace(ctx, ref, in)
 	}
@@ -430,6 +542,9 @@ func (a *API) PutNamespace(ctx context.Context, ref driver.AzureNamespaceRef, in
 }
 
 func (a *API) PutNamespaceQueue(ctx context.Context, ns driver.AzureNamespaceRef, name string, in *driver.AzureQueueSettings) (*driver.AzureQueue, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutNamespaceQueue(ctx, ns, name, in)
 	}
@@ -442,6 +557,9 @@ func (a *API) PutNamespaceQueue(ctx context.Context, ns driver.AzureNamespaceRef
 }
 
 func (a *API) PutRule(ctx context.Context, sub *driver.AzureSubscriptionRef, name string, in *driver.AzureRuleSettings) (*driver.AzureRule, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutRule(ctx, sub, name, in)
 	}
@@ -452,6 +570,9 @@ func (a *API) PutRule(ctx context.Context, sub *driver.AzureSubscriptionRef, nam
 }
 
 func (a *API) PutSubscription(ctx context.Context, ns driver.AzureNamespaceRef, topic string, name string, in *driver.AzureSubscriptionSettings) (*driver.AzureSubscription, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutSubscription(ctx, ns, topic, name, in)
 	}
@@ -464,6 +585,9 @@ func (a *API) PutSubscription(ctx context.Context, ns driver.AzureNamespaceRef, 
 }
 
 func (a *API) PutTopic(ctx context.Context, ns driver.AzureNamespaceRef, name string, in *driver.AzureTopicSettings) (*driver.AzureTopic, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutTopic(ctx, ns, name, in)
 	}
@@ -474,6 +598,9 @@ func (a *API) PutTopic(ctx context.Context, ns driver.AzureNamespaceRef, name st
 }
 
 func (a *API) ReceiveMessages(ctx context.Context, input driver.ReceiveMessageInput) ([]driver.Message, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ReceiveMessages(ctx, input)
 	}
@@ -484,6 +611,9 @@ func (a *API) ReceiveMessages(ctx context.Context, input driver.ReceiveMessageIn
 }
 
 func (a *API) ReceiveMessagesWithOptions(ctx context.Context, queue string, opts driver.ReceiveOptions) ([]driver.Message, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ReceiveMessagesWithOptions(ctx, queue, opts)
 	}
@@ -496,6 +626,9 @@ func (a *API) ReceiveMessagesWithOptions(ctx context.Context, queue string, opts
 }
 
 func (a *API) ReceiveSession(ctx context.Context, queueURL string, sessionID string, lockOwner string, maxMessages int, lockSecs int, peekLock bool) (string, []driver.Message, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ReceiveSession(ctx, queueURL, sessionID, lockOwner, maxMessages, lockSecs, peekLock)
 	}
@@ -510,6 +643,9 @@ func (a *API) ReceiveSession(ctx context.Context, queueURL string, sessionID str
 }
 
 func (a *API) RegenerateAuthorizationKey(ctx context.Context, scope *driver.AzureAuthorizationScope, name string, keyType string, key string) (*driver.AzureAuthorizationRule, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RegenerateAuthorizationKey(ctx, scope, name, keyType, key)
 	}
@@ -524,6 +660,9 @@ func (a *API) RegenerateAuthorizationKey(ctx context.Context, scope *driver.Azur
 }
 
 func (a *API) RenewSessionLock(ctx context.Context, queueURL string, sessionID string, lockOwner string, lockSecs int) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RenewSessionLock(ctx, queueURL, sessionID, lockOwner, lockSecs)
 	}
@@ -538,6 +677,9 @@ func (a *API) RenewSessionLock(ctx context.Context, queueURL string, sessionID s
 }
 
 func (a *API) SendMessage(ctx context.Context, input driver.SendMessageInput) (*driver.SendMessageOutput, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SendMessage(ctx, input)
 	}
@@ -548,6 +690,9 @@ func (a *API) SendMessage(ctx context.Context, input driver.SendMessageInput) (*
 }
 
 func (a *API) SendMessageBatch(ctx context.Context, queue string, entries []driver.BatchSendEntry) (*driver.BatchSendResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SendMessageBatch(ctx, queue, entries)
 	}
@@ -560,6 +705,9 @@ func (a *API) SendMessageBatch(ctx context.Context, queue string, entries []driv
 }
 
 func (a *API) SetNetworkRuleSet(ctx context.Context, ref driver.AzureNamespaceRef, rules *driver.AzureNetworkRuleSet) (*driver.AzureNamespace, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SetNetworkRuleSet(ctx, ref, rules)
 	}
@@ -572,6 +720,9 @@ func (a *API) SetNetworkRuleSet(ctx context.Context, ref driver.AzureNamespaceRe
 }
 
 func (a *API) SetQueueAttributes(ctx context.Context, queue string, attrs map[string]int) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SetQueueAttributes(ctx, queue, attrs)
 	}
@@ -582,6 +733,9 @@ func (a *API) SetQueueAttributes(ctx context.Context, queue string, attrs map[st
 }
 
 func (a *API) SetQueueMetadata(ctx context.Context, queueURL string, metadata map[string]string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SetQueueMetadata(ctx, queueURL, metadata)
 	}
@@ -592,6 +746,9 @@ func (a *API) SetQueueMetadata(ctx context.Context, queueURL string, metadata ma
 }
 
 func (a *API) SetSessionState(ctx context.Context, queueURL string, sessionID string, state string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SetSessionState(ctx, queueURL, sessionID, state)
 	}
@@ -604,6 +761,9 @@ func (a *API) SetSessionState(ctx context.Context, queueURL string, sessionID st
 }
 
 func (a *API) UpdateMessage(ctx context.Context, queueURL string, messageID string, popReceipt string, visibilityTimeout int, body *string) (driver.AzureUpdateMessageResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateMessage(ctx, queueURL, messageID, popReceipt, visibilityTimeout, body)
 	}
@@ -618,6 +778,9 @@ func (a *API) UpdateMessage(ctx context.Context, queueURL string, messageID stri
 }
 
 func (a *API) UpdateNamespace(ctx context.Context, ref driver.AzureNamespaceRef, in *driver.AzureNamespaceInput) (*driver.AzureNamespace, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateNamespace(ctx, ref, in)
 	}

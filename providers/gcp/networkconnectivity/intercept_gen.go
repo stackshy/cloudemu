@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	nccdriver "github.com/stackshy/cloudemu/v2/services/networkconnectivity/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateHub(ctx context.Context, cfg *nccdriver.Config) (*nccdriver.Resource, *nccdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateHub(ctx, cfg)
 	}
@@ -38,6 +42,9 @@ func (a *API) CreateHub(ctx context.Context, cfg *nccdriver.Config) (*nccdriver.
 }
 
 func (a *API) CreateSpoke(ctx context.Context, cfg *nccdriver.Config) (*nccdriver.Resource, *nccdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateSpoke(ctx, cfg)
 	}
@@ -50,6 +57,9 @@ func (a *API) CreateSpoke(ctx context.Context, cfg *nccdriver.Config) (*nccdrive
 }
 
 func (a *API) DeleteHub(ctx context.Context, project string, location string, id string) (*nccdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteHub(ctx, project, location, id)
 	}
@@ -62,6 +72,9 @@ func (a *API) DeleteHub(ctx context.Context, project string, location string, id
 }
 
 func (a *API) DeleteSpoke(ctx context.Context, project string, location string, id string) (*nccdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteSpoke(ctx, project, location, id)
 	}
@@ -74,6 +87,9 @@ func (a *API) DeleteSpoke(ctx context.Context, project string, location string, 
 }
 
 func (a *API) GetHub(ctx context.Context, project string, location string, id string) (*nccdriver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetHub(ctx, project, location, id)
 	}
@@ -86,6 +102,9 @@ func (a *API) GetHub(ctx context.Context, project string, location string, id st
 }
 
 func (a *API) GetOperation(ctx context.Context, name string) (*nccdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetOperation(ctx, name)
 	}
@@ -96,6 +115,9 @@ func (a *API) GetOperation(ctx context.Context, name string) (*nccdriver.Operati
 }
 
 func (a *API) GetSpoke(ctx context.Context, project string, location string, id string) (*nccdriver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetSpoke(ctx, project, location, id)
 	}
@@ -108,6 +130,9 @@ func (a *API) GetSpoke(ctx context.Context, project string, location string, id 
 }
 
 func (a *API) ListHubs(ctx context.Context, project string, location string) ([]nccdriver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListHubs(ctx, project, location)
 	}
@@ -120,6 +145,9 @@ func (a *API) ListHubs(ctx context.Context, project string, location string) ([]
 }
 
 func (a *API) ListSpokes(ctx context.Context, project string, location string) ([]nccdriver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListSpokes(ctx, project, location)
 	}
@@ -132,6 +160,9 @@ func (a *API) ListSpokes(ctx context.Context, project string, location string) (
 }
 
 func (a *API) PatchHub(ctx context.Context, cfg *nccdriver.Config, mask []string) (*nccdriver.Resource, *nccdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PatchHub(ctx, cfg, mask)
 	}
@@ -144,6 +175,9 @@ func (a *API) PatchHub(ctx context.Context, cfg *nccdriver.Config, mask []string
 }
 
 func (a *API) PatchSpoke(ctx context.Context, cfg *nccdriver.Config, mask []string) (*nccdriver.Resource, *nccdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PatchSpoke(ctx, cfg, mask)
 	}

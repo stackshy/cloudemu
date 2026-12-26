@@ -7,11 +7,12 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -25,6 +26,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateOrUpdateCluster(ctx context.Context, input ClusterInput) (*OpenShiftCluster, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateOrUpdateCluster(ctx, input)
 	}
@@ -35,6 +39,9 @@ func (a *API) CreateOrUpdateCluster(ctx context.Context, input ClusterInput) (*O
 }
 
 func (a *API) DeleteCluster(ctx context.Context, subscription string, rg string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteCluster(ctx, subscription, rg, name)
 	}
@@ -45,6 +52,9 @@ func (a *API) DeleteCluster(ctx context.Context, subscription string, rg string,
 }
 
 func (a *API) GetCluster(ctx context.Context, subscription string, rg string, name string) (*OpenShiftCluster, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetCluster(ctx, subscription, rg, name)
 	}
@@ -57,6 +67,9 @@ func (a *API) GetCluster(ctx context.Context, subscription string, rg string, na
 }
 
 func (a *API) ListAllClusters(ctx context.Context) []OpenShiftCluster {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListAllClusters(ctx)
 	}
@@ -67,6 +80,9 @@ func (a *API) ListAllClusters(ctx context.Context) []OpenShiftCluster {
 }
 
 func (a *API) ListClusters(ctx context.Context, subscription string) []OpenShiftCluster {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListClusters(ctx, subscription)
 	}
@@ -77,6 +93,9 @@ func (a *API) ListClusters(ctx context.Context, subscription string) []OpenShift
 }
 
 func (a *API) ListClustersByResourceGroup(ctx context.Context, subscription string, rg string) []OpenShiftCluster {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListClustersByResourceGroup(ctx, subscription, rg)
 	}
@@ -89,6 +108,9 @@ func (a *API) ListClustersByResourceGroup(ctx context.Context, subscription stri
 }
 
 func (a *API) PurgeResourceGroup(ctx context.Context, subscription string, resourceGroup string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PurgeResourceGroup(ctx, subscription, resourceGroup)
 	}
@@ -101,6 +123,9 @@ func (a *API) PurgeResourceGroup(ctx context.Context, subscription string, resou
 }
 
 func (a *API) UpdateCluster(ctx context.Context, subscription string, rg string, name string, upd ClusterUpdate) (*OpenShiftCluster, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateCluster(ctx, subscription, rg, name, upd)
 	}

@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	dfdriver "github.com/stackshy/cloudemu/v2/services/datafusion/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateInstance(ctx context.Context, arg1 *dfdriver.Config) (*dfdriver.Resource, *dfdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateInstance(ctx, arg1)
 	}
@@ -38,6 +42,9 @@ func (a *API) CreateInstance(ctx context.Context, arg1 *dfdriver.Config) (*dfdri
 }
 
 func (a *API) DeleteInstance(ctx context.Context, project string, location string, id string) (*dfdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteInstance(ctx, project, location, id)
 	}
@@ -50,6 +57,9 @@ func (a *API) DeleteInstance(ctx context.Context, project string, location strin
 }
 
 func (a *API) GetInstance(ctx context.Context, project string, location string, id string) (*dfdriver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetInstance(ctx, project, location, id)
 	}
@@ -62,6 +72,9 @@ func (a *API) GetInstance(ctx context.Context, project string, location string, 
 }
 
 func (a *API) GetOperation(ctx context.Context, name string) (*dfdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetOperation(ctx, name)
 	}
@@ -72,6 +85,9 @@ func (a *API) GetOperation(ctx context.Context, name string) (*dfdriver.Operatio
 }
 
 func (a *API) ListInstances(ctx context.Context, project string, location string) ([]dfdriver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListInstances(ctx, project, location)
 	}
@@ -84,6 +100,9 @@ func (a *API) ListInstances(ctx context.Context, project string, location string
 }
 
 func (a *API) PatchInstance(ctx context.Context, arg1 *dfdriver.Config, mask []string) (*dfdriver.Resource, *dfdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PatchInstance(ctx, arg1, mask)
 	}
@@ -96,6 +115,9 @@ func (a *API) PatchInstance(ctx context.Context, arg1 *dfdriver.Config, mask []s
 }
 
 func (a *API) RestartInstance(ctx context.Context, project string, location string, id string) (*dfdriver.Resource, *dfdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RestartInstance(ctx, project, location, id)
 	}

@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/kms/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CancelKeyDeletion(ctx context.Context, keyID string) (*driver.KeyMetadata, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CancelKeyDeletion(ctx, keyID)
 	}
@@ -36,6 +40,9 @@ func (a *API) CancelKeyDeletion(ctx context.Context, keyID string) (*driver.KeyM
 }
 
 func (a *API) ConnectCustomKeyStore(ctx context.Context, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ConnectCustomKeyStore(ctx, id)
 	}
@@ -46,6 +53,9 @@ func (a *API) ConnectCustomKeyStore(ctx context.Context, id string) error {
 }
 
 func (a *API) CreateAlias(ctx context.Context, aliasName string, targetKeyID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateAlias(ctx, aliasName, targetKeyID)
 	}
@@ -56,6 +66,9 @@ func (a *API) CreateAlias(ctx context.Context, aliasName string, targetKeyID str
 }
 
 func (a *API) CreateCustomKeyStore(ctx context.Context, in driver.CreateCustomKeyStoreInput) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateCustomKeyStore(ctx, in)
 	}
@@ -66,6 +79,9 @@ func (a *API) CreateCustomKeyStore(ctx context.Context, in driver.CreateCustomKe
 }
 
 func (a *API) CreateGrant(ctx context.Context, in driver.CreateGrantInput) (string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateGrant(ctx, in)
 	}
@@ -76,6 +92,9 @@ func (a *API) CreateGrant(ctx context.Context, in driver.CreateGrantInput) (stri
 }
 
 func (a *API) CreateKey(ctx context.Context, in driver.CreateKeyInput) (*driver.KeyMetadata, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateKey(ctx, in)
 	}
@@ -86,6 +105,9 @@ func (a *API) CreateKey(ctx context.Context, in driver.CreateKeyInput) (*driver.
 }
 
 func (a *API) Decrypt(ctx context.Context, in driver.DecryptInput) (*driver.DecryptOutput, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Decrypt(ctx, in)
 	}
@@ -96,6 +118,9 @@ func (a *API) Decrypt(ctx context.Context, in driver.DecryptInput) (*driver.Decr
 }
 
 func (a *API) DeleteAlias(ctx context.Context, aliasName string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteAlias(ctx, aliasName)
 	}
@@ -106,6 +131,9 @@ func (a *API) DeleteAlias(ctx context.Context, aliasName string) error {
 }
 
 func (a *API) DeleteCustomKeyStore(ctx context.Context, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteCustomKeyStore(ctx, id)
 	}
@@ -116,6 +144,9 @@ func (a *API) DeleteCustomKeyStore(ctx context.Context, id string) error {
 }
 
 func (a *API) DeleteImportedKeyMaterial(ctx context.Context, keyID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteImportedKeyMaterial(ctx, keyID)
 	}
@@ -126,6 +157,9 @@ func (a *API) DeleteImportedKeyMaterial(ctx context.Context, keyID string) error
 }
 
 func (a *API) DeriveSharedSecret(ctx context.Context, in driver.DeriveSharedSecretInput) (*driver.DeriveSharedSecretOutput, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeriveSharedSecret(ctx, in)
 	}
@@ -138,6 +172,9 @@ func (a *API) DeriveSharedSecret(ctx context.Context, in driver.DeriveSharedSecr
 }
 
 func (a *API) DescribeCustomKeyStores(ctx context.Context, id string, name string) ([]driver.CustomKeyStore, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeCustomKeyStores(ctx, id, name)
 	}
@@ -150,6 +187,9 @@ func (a *API) DescribeCustomKeyStores(ctx context.Context, id string, name strin
 }
 
 func (a *API) DescribeKey(ctx context.Context, keyID string) (*driver.KeyMetadata, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeKey(ctx, keyID)
 	}
@@ -160,6 +200,9 @@ func (a *API) DescribeKey(ctx context.Context, keyID string) (*driver.KeyMetadat
 }
 
 func (a *API) DisableKey(ctx context.Context, keyID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DisableKey(ctx, keyID)
 	}
@@ -170,6 +213,9 @@ func (a *API) DisableKey(ctx context.Context, keyID string) error {
 }
 
 func (a *API) DisableKeyRotation(ctx context.Context, keyID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DisableKeyRotation(ctx, keyID)
 	}
@@ -180,6 +226,9 @@ func (a *API) DisableKeyRotation(ctx context.Context, keyID string) error {
 }
 
 func (a *API) DisconnectCustomKeyStore(ctx context.Context, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DisconnectCustomKeyStore(ctx, id)
 	}
@@ -190,6 +239,9 @@ func (a *API) DisconnectCustomKeyStore(ctx context.Context, id string) error {
 }
 
 func (a *API) EnableKey(ctx context.Context, keyID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.EnableKey(ctx, keyID)
 	}
@@ -200,6 +252,9 @@ func (a *API) EnableKey(ctx context.Context, keyID string) error {
 }
 
 func (a *API) EnableKeyRotation(ctx context.Context, keyID string, rotationPeriodDays int32) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.EnableKeyRotation(ctx, keyID, rotationPeriodDays)
 	}
@@ -210,6 +265,9 @@ func (a *API) EnableKeyRotation(ctx context.Context, keyID string, rotationPerio
 }
 
 func (a *API) Encrypt(ctx context.Context, in driver.EncryptInput) (*driver.EncryptOutput, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Encrypt(ctx, in)
 	}
@@ -220,6 +278,9 @@ func (a *API) Encrypt(ctx context.Context, in driver.EncryptInput) (*driver.Encr
 }
 
 func (a *API) GenerateDataKey(ctx context.Context, in driver.GenerateDataKeyInput) (*driver.GenerateDataKeyOutput, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GenerateDataKey(ctx, in)
 	}
@@ -232,6 +293,9 @@ func (a *API) GenerateDataKey(ctx context.Context, in driver.GenerateDataKeyInpu
 }
 
 func (a *API) GenerateDataKeyPair(ctx context.Context, in driver.GenerateDataKeyPairInput) (*driver.GenerateDataKeyPairOutput, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GenerateDataKeyPair(ctx, in)
 	}
@@ -244,6 +308,9 @@ func (a *API) GenerateDataKeyPair(ctx context.Context, in driver.GenerateDataKey
 }
 
 func (a *API) GenerateDataKeyPairWithoutPlaintext(ctx context.Context, in driver.GenerateDataKeyPairInput) (*driver.GenerateDataKeyPairOutput, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GenerateDataKeyPairWithoutPlaintext(ctx, in)
 	}
@@ -256,6 +323,9 @@ func (a *API) GenerateDataKeyPairWithoutPlaintext(ctx context.Context, in driver
 }
 
 func (a *API) GenerateDataKeyWithoutPlaintext(ctx context.Context, in driver.GenerateDataKeyInput) (*driver.GenerateDataKeyOutput, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GenerateDataKeyWithoutPlaintext(ctx, in)
 	}
@@ -268,6 +338,9 @@ func (a *API) GenerateDataKeyWithoutPlaintext(ctx context.Context, in driver.Gen
 }
 
 func (a *API) GenerateMac(ctx context.Context, in driver.GenerateMacInput) (*driver.GenerateMacOutput, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GenerateMac(ctx, in)
 	}
@@ -278,6 +351,9 @@ func (a *API) GenerateMac(ctx context.Context, in driver.GenerateMacInput) (*dri
 }
 
 func (a *API) GenerateRandom(ctx context.Context, numberOfBytes int32) ([]byte, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GenerateRandom(ctx, numberOfBytes)
 	}
@@ -288,6 +364,9 @@ func (a *API) GenerateRandom(ctx context.Context, numberOfBytes int32) ([]byte, 
 }
 
 func (a *API) GenerateRandomInCustomKeyStore(ctx context.Context, id string, numberOfBytes int32) ([]byte, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GenerateRandomInCustomKeyStore(ctx, id, numberOfBytes)
 	}
@@ -300,6 +379,9 @@ func (a *API) GenerateRandomInCustomKeyStore(ctx context.Context, id string, num
 }
 
 func (a *API) GetKeyPolicy(ctx context.Context, keyID string, policyName string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetKeyPolicy(ctx, keyID, policyName)
 	}
@@ -310,6 +392,9 @@ func (a *API) GetKeyPolicy(ctx context.Context, keyID string, policyName string)
 }
 
 func (a *API) GetKeyRotationStatus(ctx context.Context, keyID string) (*driver.RotationStatus, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetKeyRotationStatus(ctx, keyID)
 	}
@@ -322,6 +407,9 @@ func (a *API) GetKeyRotationStatus(ctx context.Context, keyID string) (*driver.R
 }
 
 func (a *API) GetParametersForImport(ctx context.Context, in driver.GetParametersForImportInput) (*driver.GetParametersForImportOutput, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetParametersForImport(ctx, in)
 	}
@@ -334,6 +422,9 @@ func (a *API) GetParametersForImport(ctx context.Context, in driver.GetParameter
 }
 
 func (a *API) GetPublicKey(ctx context.Context, in driver.GetPublicKeyInput) (*driver.GetPublicKeyOutput, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetPublicKey(ctx, in)
 	}
@@ -344,6 +435,9 @@ func (a *API) GetPublicKey(ctx context.Context, in driver.GetPublicKeyInput) (*d
 }
 
 func (a *API) ImportKeyMaterial(ctx context.Context, in driver.ImportKeyMaterialInput) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ImportKeyMaterial(ctx, in)
 	}
@@ -354,6 +448,9 @@ func (a *API) ImportKeyMaterial(ctx context.Context, in driver.ImportKeyMaterial
 }
 
 func (a *API) ListAliases(ctx context.Context, keyID string) ([]driver.Alias, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListAliases(ctx, keyID)
 	}
@@ -364,6 +461,9 @@ func (a *API) ListAliases(ctx context.Context, keyID string) ([]driver.Alias, er
 }
 
 func (a *API) ListGrants(ctx context.Context, keyID string) ([]driver.Grant, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListGrants(ctx, keyID)
 	}
@@ -374,6 +474,9 @@ func (a *API) ListGrants(ctx context.Context, keyID string) ([]driver.Grant, err
 }
 
 func (a *API) ListKeyPolicies(ctx context.Context, keyID string) ([]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListKeyPolicies(ctx, keyID)
 	}
@@ -384,6 +487,9 @@ func (a *API) ListKeyPolicies(ctx context.Context, keyID string) ([]string, erro
 }
 
 func (a *API) ListKeyRotations(ctx context.Context, keyID string) ([]driver.RotationEvent, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListKeyRotations(ctx, keyID)
 	}
@@ -394,6 +500,9 @@ func (a *API) ListKeyRotations(ctx context.Context, keyID string) ([]driver.Rota
 }
 
 func (a *API) ListKeys(ctx context.Context) ([]driver.KeyMetadata, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListKeys(ctx)
 	}
@@ -404,6 +513,9 @@ func (a *API) ListKeys(ctx context.Context) ([]driver.KeyMetadata, error) {
 }
 
 func (a *API) ListResourceTags(ctx context.Context, keyID string) (map[string]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListResourceTags(ctx, keyID)
 	}
@@ -414,6 +526,9 @@ func (a *API) ListResourceTags(ctx context.Context, keyID string) (map[string]st
 }
 
 func (a *API) ListRetirableGrants(ctx context.Context, retiringPrincipal string) ([]driver.Grant, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListRetirableGrants(ctx, retiringPrincipal)
 	}
@@ -426,6 +541,9 @@ func (a *API) ListRetirableGrants(ctx context.Context, retiringPrincipal string)
 }
 
 func (a *API) PutKeyPolicy(ctx context.Context, keyID string, policyName string, policy string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutKeyPolicy(ctx, keyID, policyName, policy)
 	}
@@ -438,6 +556,9 @@ func (a *API) PutKeyPolicy(ctx context.Context, keyID string, policyName string,
 }
 
 func (a *API) ReEncrypt(ctx context.Context, in driver.ReEncryptInput) (*driver.ReEncryptOutput, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ReEncrypt(ctx, in)
 	}
@@ -448,6 +569,9 @@ func (a *API) ReEncrypt(ctx context.Context, in driver.ReEncryptInput) (*driver.
 }
 
 func (a *API) ReplicateKey(ctx context.Context, in driver.ReplicateKeyInput) (*driver.ReplicateKeyOutput, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ReplicateKey(ctx, in)
 	}
@@ -458,6 +582,9 @@ func (a *API) ReplicateKey(ctx context.Context, in driver.ReplicateKeyInput) (*d
 }
 
 func (a *API) RetireGrant(ctx context.Context, grantToken string, keyID string, grantID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RetireGrant(ctx, grantToken, keyID, grantID)
 	}
@@ -470,6 +597,9 @@ func (a *API) RetireGrant(ctx context.Context, grantToken string, keyID string, 
 }
 
 func (a *API) RevokeGrant(ctx context.Context, keyID string, grantID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RevokeGrant(ctx, keyID, grantID)
 	}
@@ -480,6 +610,9 @@ func (a *API) RevokeGrant(ctx context.Context, keyID string, grantID string) err
 }
 
 func (a *API) RotateKeyOnDemand(ctx context.Context, keyID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RotateKeyOnDemand(ctx, keyID)
 	}
@@ -490,6 +623,9 @@ func (a *API) RotateKeyOnDemand(ctx context.Context, keyID string) error {
 }
 
 func (a *API) ScheduleKeyDeletion(ctx context.Context, keyID string, pendingWindowDays int32) (*driver.KeyMetadata, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ScheduleKeyDeletion(ctx, keyID, pendingWindowDays)
 	}
@@ -502,6 +638,9 @@ func (a *API) ScheduleKeyDeletion(ctx context.Context, keyID string, pendingWind
 }
 
 func (a *API) Sign(ctx context.Context, in driver.SignInput) (*driver.SignOutput, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Sign(ctx, in)
 	}
@@ -512,6 +651,9 @@ func (a *API) Sign(ctx context.Context, in driver.SignInput) (*driver.SignOutput
 }
 
 func (a *API) TagResource(ctx context.Context, keyID string, tags map[string]string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TagResource(ctx, keyID, tags)
 	}
@@ -522,6 +664,9 @@ func (a *API) TagResource(ctx context.Context, keyID string, tags map[string]str
 }
 
 func (a *API) UntagResource(ctx context.Context, keyID string, tagKeys []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UntagResource(ctx, keyID, tagKeys)
 	}
@@ -532,6 +677,9 @@ func (a *API) UntagResource(ctx context.Context, keyID string, tagKeys []string)
 }
 
 func (a *API) UpdateAlias(ctx context.Context, aliasName string, targetKeyID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateAlias(ctx, aliasName, targetKeyID)
 	}
@@ -542,6 +690,9 @@ func (a *API) UpdateAlias(ctx context.Context, aliasName string, targetKeyID str
 }
 
 func (a *API) UpdateCustomKeyStore(ctx context.Context, in driver.UpdateCustomKeyStoreInput) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateCustomKeyStore(ctx, in)
 	}
@@ -552,6 +703,9 @@ func (a *API) UpdateCustomKeyStore(ctx context.Context, in driver.UpdateCustomKe
 }
 
 func (a *API) UpdateKeyDescription(ctx context.Context, keyID string, description string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateKeyDescription(ctx, keyID, description)
 	}
@@ -562,6 +716,9 @@ func (a *API) UpdateKeyDescription(ctx context.Context, keyID string, descriptio
 }
 
 func (a *API) UpdatePrimaryRegion(ctx context.Context, keyID string, primaryRegion string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdatePrimaryRegion(ctx, keyID, primaryRegion)
 	}
@@ -572,6 +729,9 @@ func (a *API) UpdatePrimaryRegion(ctx context.Context, keyID string, primaryRegi
 }
 
 func (a *API) Verify(ctx context.Context, in driver.VerifyInput) (*driver.VerifyOutput, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Verify(ctx, in)
 	}
@@ -582,6 +742,9 @@ func (a *API) Verify(ctx context.Context, in driver.VerifyInput) (*driver.Verify
 }
 
 func (a *API) VerifyMac(ctx context.Context, in driver.VerifyMacInput) (*driver.VerifyMacOutput, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.VerifyMac(ctx, in)
 	}

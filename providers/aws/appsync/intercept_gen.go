@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/appsync/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) AssociateAPI(ctx context.Context, domainName string, apiID string) (*driver.APIAssociation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AssociateAPI(ctx, domainName, apiID)
 	}
@@ -38,6 +42,9 @@ func (a *API) AssociateAPI(ctx context.Context, domainName string, apiID string)
 }
 
 func (a *API) CreateAPICache(ctx context.Context, in *driver.APICacheInput) (*driver.APICache, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateAPICache(ctx, in)
 	}
@@ -48,6 +55,9 @@ func (a *API) CreateAPICache(ctx context.Context, in *driver.APICacheInput) (*dr
 }
 
 func (a *API) CreateAPIKey(ctx context.Context, in *driver.CreateAPIKeyInput) (*driver.APIKey, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateAPIKey(ctx, in)
 	}
@@ -58,6 +68,9 @@ func (a *API) CreateAPIKey(ctx context.Context, in *driver.CreateAPIKeyInput) (*
 }
 
 func (a *API) CreateDataSource(ctx context.Context, in *driver.CreateDataSourceInput) (*driver.DataSource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateDataSource(ctx, in)
 	}
@@ -68,6 +81,9 @@ func (a *API) CreateDataSource(ctx context.Context, in *driver.CreateDataSourceI
 }
 
 func (a *API) CreateDomainName(ctx context.Context, in *driver.DomainNameInput) (*driver.DomainName, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateDomainName(ctx, in)
 	}
@@ -78,6 +94,9 @@ func (a *API) CreateDomainName(ctx context.Context, in *driver.DomainNameInput) 
 }
 
 func (a *API) CreateFunction(ctx context.Context, in *driver.FunctionInput) (*driver.Function, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateFunction(ctx, in)
 	}
@@ -88,6 +107,9 @@ func (a *API) CreateFunction(ctx context.Context, in *driver.FunctionInput) (*dr
 }
 
 func (a *API) CreateGraphqlAPI(ctx context.Context, in *driver.CreateGraphqlAPIInput) (*driver.GraphqlAPI, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateGraphqlAPI(ctx, in)
 	}
@@ -98,6 +120,9 @@ func (a *API) CreateGraphqlAPI(ctx context.Context, in *driver.CreateGraphqlAPII
 }
 
 func (a *API) CreateResolver(ctx context.Context, in *driver.ResolverInput) (*driver.Resolver, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateResolver(ctx, in)
 	}
@@ -108,6 +133,9 @@ func (a *API) CreateResolver(ctx context.Context, in *driver.ResolverInput) (*dr
 }
 
 func (a *API) CreateType(ctx context.Context, in *driver.TypeInput) (*driver.Type, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateType(ctx, in)
 	}
@@ -118,6 +146,9 @@ func (a *API) CreateType(ctx context.Context, in *driver.TypeInput) (*driver.Typ
 }
 
 func (a *API) DeleteAPICache(ctx context.Context, apiID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteAPICache(ctx, apiID)
 	}
@@ -128,6 +159,9 @@ func (a *API) DeleteAPICache(ctx context.Context, apiID string) error {
 }
 
 func (a *API) DeleteAPIKey(ctx context.Context, apiID string, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteAPIKey(ctx, apiID, id)
 	}
@@ -138,6 +172,9 @@ func (a *API) DeleteAPIKey(ctx context.Context, apiID string, id string) error {
 }
 
 func (a *API) DeleteDataSource(ctx context.Context, apiID string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteDataSource(ctx, apiID, name)
 	}
@@ -148,6 +185,9 @@ func (a *API) DeleteDataSource(ctx context.Context, apiID string, name string) e
 }
 
 func (a *API) DeleteDomainName(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteDomainName(ctx, name)
 	}
@@ -158,6 +198,9 @@ func (a *API) DeleteDomainName(ctx context.Context, name string) error {
 }
 
 func (a *API) DeleteFunction(ctx context.Context, apiID string, functionID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteFunction(ctx, apiID, functionID)
 	}
@@ -168,6 +211,9 @@ func (a *API) DeleteFunction(ctx context.Context, apiID string, functionID strin
 }
 
 func (a *API) DeleteGraphqlAPI(ctx context.Context, apiID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteGraphqlAPI(ctx, apiID)
 	}
@@ -178,6 +224,9 @@ func (a *API) DeleteGraphqlAPI(ctx context.Context, apiID string) error {
 }
 
 func (a *API) DeleteResolver(ctx context.Context, apiID string, typeName string, fieldName string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteResolver(ctx, apiID, typeName, fieldName)
 	}
@@ -190,6 +239,9 @@ func (a *API) DeleteResolver(ctx context.Context, apiID string, typeName string,
 }
 
 func (a *API) DeleteType(ctx context.Context, apiID string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteType(ctx, apiID, name)
 	}
@@ -200,6 +252,9 @@ func (a *API) DeleteType(ctx context.Context, apiID string, name string) error {
 }
 
 func (a *API) DisassociateAPI(ctx context.Context, domainName string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DisassociateAPI(ctx, domainName)
 	}
@@ -210,6 +265,9 @@ func (a *API) DisassociateAPI(ctx context.Context, domainName string) error {
 }
 
 func (a *API) FlushAPICache(ctx context.Context, apiID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.FlushAPICache(ctx, apiID)
 	}
@@ -220,6 +278,9 @@ func (a *API) FlushAPICache(ctx context.Context, apiID string) error {
 }
 
 func (a *API) GetAPIAssociation(ctx context.Context, domainName string) (*driver.APIAssociation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetAPIAssociation(ctx, domainName)
 	}
@@ -232,6 +293,9 @@ func (a *API) GetAPIAssociation(ctx context.Context, domainName string) (*driver
 }
 
 func (a *API) GetAPICache(ctx context.Context, apiID string) (*driver.APICache, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetAPICache(ctx, apiID)
 	}
@@ -242,6 +306,9 @@ func (a *API) GetAPICache(ctx context.Context, apiID string) (*driver.APICache, 
 }
 
 func (a *API) GetDataSource(ctx context.Context, apiID string, name string) (*driver.DataSource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetDataSource(ctx, apiID, name)
 	}
@@ -252,6 +319,9 @@ func (a *API) GetDataSource(ctx context.Context, apiID string, name string) (*dr
 }
 
 func (a *API) GetDomainName(ctx context.Context, name string) (*driver.DomainName, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetDomainName(ctx, name)
 	}
@@ -262,6 +332,9 @@ func (a *API) GetDomainName(ctx context.Context, name string) (*driver.DomainNam
 }
 
 func (a *API) GetFunction(ctx context.Context, apiID string, functionID string) (*driver.Function, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetFunction(ctx, apiID, functionID)
 	}
@@ -272,6 +345,9 @@ func (a *API) GetFunction(ctx context.Context, apiID string, functionID string) 
 }
 
 func (a *API) GetGraphqlAPI(ctx context.Context, apiID string) (*driver.GraphqlAPI, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetGraphqlAPI(ctx, apiID)
 	}
@@ -282,6 +358,9 @@ func (a *API) GetGraphqlAPI(ctx context.Context, apiID string) (*driver.GraphqlA
 }
 
 func (a *API) GetIntrospectionSchema(ctx context.Context, apiID string, format string) ([]byte, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetIntrospectionSchema(ctx, apiID, format)
 	}
@@ -292,6 +371,9 @@ func (a *API) GetIntrospectionSchema(ctx context.Context, apiID string, format s
 }
 
 func (a *API) GetResolver(ctx context.Context, apiID string, typeName string, fieldName string) (*driver.Resolver, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetResolver(ctx, apiID, typeName, fieldName)
 	}
@@ -306,6 +388,9 @@ func (a *API) GetResolver(ctx context.Context, apiID string, typeName string, fi
 }
 
 func (a *API) GetSchemaCreationStatus(ctx context.Context, apiID string) (*driver.SchemaStatus, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetSchemaCreationStatus(ctx, apiID)
 	}
@@ -318,6 +403,9 @@ func (a *API) GetSchemaCreationStatus(ctx context.Context, apiID string) (*drive
 }
 
 func (a *API) GetType(ctx context.Context, apiID string, name string, format string) (*driver.Type, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetType(ctx, apiID, name, format)
 	}
@@ -328,6 +416,9 @@ func (a *API) GetType(ctx context.Context, apiID string, name string, format str
 }
 
 func (a *API) ListAPIKeys(ctx context.Context, apiID string, page driver.Page) ([]driver.APIKey, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListAPIKeys(ctx, apiID, page)
 	}
@@ -340,6 +431,9 @@ func (a *API) ListAPIKeys(ctx context.Context, apiID string, page driver.Page) (
 }
 
 func (a *API) ListDataSources(ctx context.Context, apiID string, page driver.Page) ([]driver.DataSource, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListDataSources(ctx, apiID, page)
 	}
@@ -352,6 +446,9 @@ func (a *API) ListDataSources(ctx context.Context, apiID string, page driver.Pag
 }
 
 func (a *API) ListDomainNames(ctx context.Context, page driver.Page) ([]driver.DomainName, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListDomainNames(ctx, page)
 	}
@@ -364,6 +461,9 @@ func (a *API) ListDomainNames(ctx context.Context, page driver.Page) ([]driver.D
 }
 
 func (a *API) ListFunctions(ctx context.Context, apiID string, page driver.Page) ([]driver.Function, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListFunctions(ctx, apiID, page)
 	}
@@ -376,6 +476,9 @@ func (a *API) ListFunctions(ctx context.Context, apiID string, page driver.Page)
 }
 
 func (a *API) ListGraphqlAPIs(ctx context.Context, page driver.Page) ([]driver.GraphqlAPI, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListGraphqlAPIs(ctx, page)
 	}
@@ -388,6 +491,9 @@ func (a *API) ListGraphqlAPIs(ctx context.Context, page driver.Page) ([]driver.G
 }
 
 func (a *API) ListResolvers(ctx context.Context, apiID string, typeName string, page driver.Page) ([]driver.Resolver, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListResolvers(ctx, apiID, typeName, page)
 	}
@@ -400,6 +506,9 @@ func (a *API) ListResolvers(ctx context.Context, apiID string, typeName string, 
 }
 
 func (a *API) ListResolversByFunction(ctx context.Context, apiID string, functionID string, page driver.Page) ([]driver.Resolver, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListResolversByFunction(ctx, apiID, functionID, page)
 	}
@@ -412,6 +521,9 @@ func (a *API) ListResolversByFunction(ctx context.Context, apiID string, functio
 }
 
 func (a *API) ListTagsForResource(ctx context.Context, resourceArn string) (map[string]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTagsForResource(ctx, resourceArn)
 	}
@@ -424,6 +536,9 @@ func (a *API) ListTagsForResource(ctx context.Context, resourceArn string) (map[
 }
 
 func (a *API) ListTypes(ctx context.Context, apiID string, format string, page driver.Page) ([]driver.Type, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTypes(ctx, apiID, format, page)
 	}
@@ -436,6 +551,9 @@ func (a *API) ListTypes(ctx context.Context, apiID string, format string, page d
 }
 
 func (a *API) StartSchemaCreation(ctx context.Context, apiID string, definition []byte) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StartSchemaCreation(ctx, apiID, definition)
 	}
@@ -446,6 +564,9 @@ func (a *API) StartSchemaCreation(ctx context.Context, apiID string, definition 
 }
 
 func (a *API) TagResource(ctx context.Context, resourceArn string, tags map[string]string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TagResource(ctx, resourceArn, tags)
 	}
@@ -456,6 +577,9 @@ func (a *API) TagResource(ctx context.Context, resourceArn string, tags map[stri
 }
 
 func (a *API) UntagResource(ctx context.Context, resourceArn string, tagKeys []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UntagResource(ctx, resourceArn, tagKeys)
 	}
@@ -466,6 +590,9 @@ func (a *API) UntagResource(ctx context.Context, resourceArn string, tagKeys []s
 }
 
 func (a *API) UpdateAPICache(ctx context.Context, in *driver.APICacheInput) (*driver.APICache, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateAPICache(ctx, in)
 	}
@@ -476,6 +603,9 @@ func (a *API) UpdateAPICache(ctx context.Context, in *driver.APICacheInput) (*dr
 }
 
 func (a *API) UpdateAPIKey(ctx context.Context, in *driver.UpdateAPIKeyInput) (*driver.APIKey, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateAPIKey(ctx, in)
 	}
@@ -486,6 +616,9 @@ func (a *API) UpdateAPIKey(ctx context.Context, in *driver.UpdateAPIKeyInput) (*
 }
 
 func (a *API) UpdateDataSource(ctx context.Context, in *driver.UpdateDataSourceInput) (*driver.DataSource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateDataSource(ctx, in)
 	}
@@ -496,6 +629,9 @@ func (a *API) UpdateDataSource(ctx context.Context, in *driver.UpdateDataSourceI
 }
 
 func (a *API) UpdateDomainName(ctx context.Context, in *driver.DomainNameInput) (*driver.DomainName, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateDomainName(ctx, in)
 	}
@@ -506,6 +642,9 @@ func (a *API) UpdateDomainName(ctx context.Context, in *driver.DomainNameInput) 
 }
 
 func (a *API) UpdateFunction(ctx context.Context, in *driver.FunctionInput) (*driver.Function, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateFunction(ctx, in)
 	}
@@ -516,6 +655,9 @@ func (a *API) UpdateFunction(ctx context.Context, in *driver.FunctionInput) (*dr
 }
 
 func (a *API) UpdateGraphqlAPI(ctx context.Context, in *driver.UpdateGraphqlAPIInput) (*driver.GraphqlAPI, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateGraphqlAPI(ctx, in)
 	}
@@ -526,6 +668,9 @@ func (a *API) UpdateGraphqlAPI(ctx context.Context, in *driver.UpdateGraphqlAPII
 }
 
 func (a *API) UpdateResolver(ctx context.Context, in *driver.ResolverInput) (*driver.Resolver, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateResolver(ctx, in)
 	}
@@ -536,6 +681,9 @@ func (a *API) UpdateResolver(ctx context.Context, in *driver.ResolverInput) (*dr
 }
 
 func (a *API) UpdateType(ctx context.Context, in *driver.TypeInput) (*driver.Type, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateType(ctx, in)
 	}

@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/codeartifact/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) AssociateExternalConnection(ctx context.Context, domain string, domainOwner string, repository string, externalConnection string) (*driver.Repository, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AssociateExternalConnection(ctx, domain, domainOwner, repository, externalConnection)
 	}
@@ -40,6 +44,9 @@ func (a *API) AssociateExternalConnection(ctx context.Context, domain string, do
 }
 
 func (a *API) CopyPackageVersions(ctx context.Context, in *driver.CopyInput) (*driver.VersionsResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CopyPackageVersions(ctx, in)
 	}
@@ -50,6 +57,9 @@ func (a *API) CopyPackageVersions(ctx context.Context, in *driver.CopyInput) (*d
 }
 
 func (a *API) CreateDomain(ctx context.Context, in *driver.CreateDomainInput) (*driver.Domain, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateDomain(ctx, in)
 	}
@@ -60,6 +70,9 @@ func (a *API) CreateDomain(ctx context.Context, in *driver.CreateDomainInput) (*
 }
 
 func (a *API) CreatePackageGroup(ctx context.Context, in *driver.CreatePackageGroupInput) (*driver.PackageGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreatePackageGroup(ctx, in)
 	}
@@ -70,6 +83,9 @@ func (a *API) CreatePackageGroup(ctx context.Context, in *driver.CreatePackageGr
 }
 
 func (a *API) CreateRepository(ctx context.Context, in *driver.CreateRepositoryInput) (*driver.Repository, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateRepository(ctx, in)
 	}
@@ -80,6 +96,9 @@ func (a *API) CreateRepository(ctx context.Context, in *driver.CreateRepositoryI
 }
 
 func (a *API) DeleteDomain(ctx context.Context, domain string, domainOwner string) (*driver.Domain, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteDomain(ctx, domain, domainOwner)
 	}
@@ -92,6 +111,9 @@ func (a *API) DeleteDomain(ctx context.Context, domain string, domainOwner strin
 }
 
 func (a *API) DeleteDomainPermissionsPolicy(ctx context.Context, ref driver.DomainRef, revision string) (*driver.ResourcePolicy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteDomainPermissionsPolicy(ctx, ref, revision)
 	}
@@ -104,6 +126,9 @@ func (a *API) DeleteDomainPermissionsPolicy(ctx context.Context, ref driver.Doma
 }
 
 func (a *API) DeletePackage(ctx context.Context, ref driver.PackageRef) (*driver.Package, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeletePackage(ctx, ref)
 	}
@@ -114,6 +139,9 @@ func (a *API) DeletePackage(ctx context.Context, ref driver.PackageRef) (*driver
 }
 
 func (a *API) DeletePackageGroup(ctx context.Context, ref driver.DomainRef, pattern string) (*driver.PackageGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeletePackageGroup(ctx, ref, pattern)
 	}
@@ -126,6 +154,9 @@ func (a *API) DeletePackageGroup(ctx context.Context, ref driver.DomainRef, patt
 }
 
 func (a *API) DeletePackageVersions(ctx context.Context, in *driver.VersionsInput) (*driver.VersionsResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeletePackageVersions(ctx, in)
 	}
@@ -138,6 +169,9 @@ func (a *API) DeletePackageVersions(ctx context.Context, in *driver.VersionsInpu
 }
 
 func (a *API) DeleteRepository(ctx context.Context, domain string, domainOwner string, repository string) (*driver.Repository, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteRepository(ctx, domain, domainOwner, repository)
 	}
@@ -152,6 +186,9 @@ func (a *API) DeleteRepository(ctx context.Context, domain string, domainOwner s
 }
 
 func (a *API) DeleteRepositoryPermissionsPolicy(ctx context.Context, ref driver.RepositoryRef, revision string) (*driver.ResourcePolicy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteRepositoryPermissionsPolicy(ctx, ref, revision)
 	}
@@ -164,6 +201,9 @@ func (a *API) DeleteRepositoryPermissionsPolicy(ctx context.Context, ref driver.
 }
 
 func (a *API) DescribeDomain(ctx context.Context, domain string, domainOwner string) (*driver.Domain, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeDomain(ctx, domain, domainOwner)
 	}
@@ -176,6 +216,9 @@ func (a *API) DescribeDomain(ctx context.Context, domain string, domainOwner str
 }
 
 func (a *API) DescribePackage(ctx context.Context, ref driver.PackageRef) (*driver.Package, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribePackage(ctx, ref)
 	}
@@ -186,6 +229,9 @@ func (a *API) DescribePackage(ctx context.Context, ref driver.PackageRef) (*driv
 }
 
 func (a *API) DescribePackageGroup(ctx context.Context, ref driver.DomainRef, pattern string) (*driver.PackageGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribePackageGroup(ctx, ref, pattern)
 	}
@@ -198,6 +244,9 @@ func (a *API) DescribePackageGroup(ctx context.Context, ref driver.DomainRef, pa
 }
 
 func (a *API) DescribePackageVersion(ctx context.Context, ref driver.PackageRef, version string) (*driver.PackageVersion, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribePackageVersion(ctx, ref, version)
 	}
@@ -210,6 +259,9 @@ func (a *API) DescribePackageVersion(ctx context.Context, ref driver.PackageRef,
 }
 
 func (a *API) DescribeRepository(ctx context.Context, domain string, domainOwner string, repository string) (*driver.Repository, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeRepository(ctx, domain, domainOwner, repository)
 	}
@@ -224,6 +276,9 @@ func (a *API) DescribeRepository(ctx context.Context, domain string, domainOwner
 }
 
 func (a *API) DisassociateExternalConnection(ctx context.Context, domain string, domainOwner string, repository string, externalConnection string) (*driver.Repository, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DisassociateExternalConnection(ctx, domain, domainOwner, repository, externalConnection)
 	}
@@ -238,6 +293,9 @@ func (a *API) DisassociateExternalConnection(ctx context.Context, domain string,
 }
 
 func (a *API) DisposePackageVersions(ctx context.Context, in *driver.VersionsInput) (*driver.VersionsResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DisposePackageVersions(ctx, in)
 	}
@@ -250,6 +308,9 @@ func (a *API) DisposePackageVersions(ctx context.Context, in *driver.VersionsInp
 }
 
 func (a *API) GetAssociatedPackageGroup(ctx context.Context, ref driver.DomainRef, format string, namespace string, pkg string) (*driver.PackageGroup, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetAssociatedPackageGroup(ctx, ref, format, namespace, pkg)
 	}
@@ -264,6 +325,9 @@ func (a *API) GetAssociatedPackageGroup(ctx context.Context, ref driver.DomainRe
 }
 
 func (a *API) GetAuthorizationToken(ctx context.Context, ref driver.DomainRef, durationSeconds int64) (*driver.AuthorizationToken, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetAuthorizationToken(ctx, ref, durationSeconds)
 	}
@@ -276,6 +340,9 @@ func (a *API) GetAuthorizationToken(ctx context.Context, ref driver.DomainRef, d
 }
 
 func (a *API) GetDomainPermissionsPolicy(ctx context.Context, ref driver.DomainRef) (*driver.ResourcePolicy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetDomainPermissionsPolicy(ctx, ref)
 	}
@@ -288,6 +355,9 @@ func (a *API) GetDomainPermissionsPolicy(ctx context.Context, ref driver.DomainR
 }
 
 func (a *API) GetPackageVersionAsset(ctx context.Context, ref driver.PackageRef, version string, asset string, revision string) (*driver.AssetContent, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetPackageVersionAsset(ctx, ref, version, asset, revision)
 	}
@@ -302,6 +372,9 @@ func (a *API) GetPackageVersionAsset(ctx context.Context, ref driver.PackageRef,
 }
 
 func (a *API) GetPackageVersionReadme(ctx context.Context, ref driver.PackageRef, version string) (*driver.VersionIdentity, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetPackageVersionReadme(ctx, ref, version)
 	}
@@ -314,6 +387,9 @@ func (a *API) GetPackageVersionReadme(ctx context.Context, ref driver.PackageRef
 }
 
 func (a *API) GetRepositoryEndpoint(ctx context.Context, ref driver.RepositoryRef, format string, endpointType string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetRepositoryEndpoint(ctx, ref, format, endpointType)
 	}
@@ -328,6 +404,9 @@ func (a *API) GetRepositoryEndpoint(ctx context.Context, ref driver.RepositoryRe
 }
 
 func (a *API) GetRepositoryPermissionsPolicy(ctx context.Context, ref driver.RepositoryRef) (*driver.ResourcePolicy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetRepositoryPermissionsPolicy(ctx, ref)
 	}
@@ -340,6 +419,9 @@ func (a *API) GetRepositoryPermissionsPolicy(ctx context.Context, ref driver.Rep
 }
 
 func (a *API) ListAllowedRepositoriesForGroup(ctx context.Context, ref driver.DomainRef, pattern string, restrictionType string, page driver.Page) ([]string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListAllowedRepositoriesForGroup(ctx, ref, pattern, restrictionType, page)
 	}
@@ -354,6 +436,9 @@ func (a *API) ListAllowedRepositoriesForGroup(ctx context.Context, ref driver.Do
 }
 
 func (a *API) ListAssociatedPackages(ctx context.Context, ref driver.DomainRef, pattern string, preview bool, page driver.Page) ([]driver.AssociatedPackage, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListAssociatedPackages(ctx, ref, pattern, preview, page)
 	}
@@ -368,6 +453,9 @@ func (a *API) ListAssociatedPackages(ctx context.Context, ref driver.DomainRef, 
 }
 
 func (a *API) ListDomains(ctx context.Context, page driver.Page) ([]*driver.Domain, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListDomains(ctx, page)
 	}
@@ -378,6 +466,9 @@ func (a *API) ListDomains(ctx context.Context, page driver.Page) ([]*driver.Doma
 }
 
 func (a *API) ListPackageGroups(ctx context.Context, ref driver.DomainRef, prefix string, page driver.Page) ([]*driver.PackageGroup, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListPackageGroups(ctx, ref, prefix, page)
 	}
@@ -390,6 +481,9 @@ func (a *API) ListPackageGroups(ctx context.Context, ref driver.DomainRef, prefi
 }
 
 func (a *API) ListPackageVersionAssets(ctx context.Context, ref driver.PackageRef, version string, page driver.Page) (*driver.AssetList, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListPackageVersionAssets(ctx, ref, version, page)
 	}
@@ -402,6 +496,9 @@ func (a *API) ListPackageVersionAssets(ctx context.Context, ref driver.PackageRe
 }
 
 func (a *API) ListPackageVersionDependencies(ctx context.Context, ref driver.PackageRef, version string) (*driver.VersionIdentity, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListPackageVersionDependencies(ctx, ref, version)
 	}
@@ -414,6 +511,9 @@ func (a *API) ListPackageVersionDependencies(ctx context.Context, ref driver.Pac
 }
 
 func (a *API) ListPackageVersions(ctx context.Context, in *driver.ListPackageVersionsInput) (*driver.PackageVersionList, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListPackageVersions(ctx, in)
 	}
@@ -426,6 +526,9 @@ func (a *API) ListPackageVersions(ctx context.Context, in *driver.ListPackageVer
 }
 
 func (a *API) ListPackages(ctx context.Context, in *driver.ListPackagesInput) ([]*driver.Package, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListPackages(ctx, in)
 	}
@@ -436,6 +539,9 @@ func (a *API) ListPackages(ctx context.Context, in *driver.ListPackagesInput) ([
 }
 
 func (a *API) ListRepositories(ctx context.Context, prefix string, page driver.Page) ([]*driver.Repository, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListRepositories(ctx, prefix, page)
 	}
@@ -448,6 +554,9 @@ func (a *API) ListRepositories(ctx context.Context, prefix string, page driver.P
 }
 
 func (a *API) ListRepositoriesInDomain(ctx context.Context, domain string, domainOwner string, prefix string, page driver.Page) ([]*driver.Repository, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListRepositoriesInDomain(ctx, domain, domainOwner, prefix, page)
 	}
@@ -462,6 +571,9 @@ func (a *API) ListRepositoriesInDomain(ctx context.Context, domain string, domai
 }
 
 func (a *API) ListRepositoriesInDomainByAdministrator(ctx context.Context, ref driver.DomainRef, administrator string, prefix string, page driver.Page) ([]*driver.Repository, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListRepositoriesInDomainByAdministrator(ctx, ref, administrator, prefix, page)
 	}
@@ -476,6 +588,9 @@ func (a *API) ListRepositoriesInDomainByAdministrator(ctx context.Context, ref d
 }
 
 func (a *API) ListSubPackageGroups(ctx context.Context, ref driver.DomainRef, pattern string, page driver.Page) ([]*driver.PackageGroup, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListSubPackageGroups(ctx, ref, pattern, page)
 	}
@@ -488,6 +603,9 @@ func (a *API) ListSubPackageGroups(ctx context.Context, ref driver.DomainRef, pa
 }
 
 func (a *API) ListTagsForResource(ctx context.Context, resourceArn string) (map[string]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTagsForResource(ctx, resourceArn)
 	}
@@ -500,6 +618,9 @@ func (a *API) ListTagsForResource(ctx context.Context, resourceArn string) (map[
 }
 
 func (a *API) PublishPackageVersion(ctx context.Context, in *driver.PublishInput) (*driver.PublishResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PublishPackageVersion(ctx, in)
 	}
@@ -510,6 +631,9 @@ func (a *API) PublishPackageVersion(ctx context.Context, in *driver.PublishInput
 }
 
 func (a *API) PutDomainPermissionsPolicy(ctx context.Context, ref driver.DomainRef, revision string, document string) (*driver.ResourcePolicy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutDomainPermissionsPolicy(ctx, ref, revision, document)
 	}
@@ -522,6 +646,9 @@ func (a *API) PutDomainPermissionsPolicy(ctx context.Context, ref driver.DomainR
 }
 
 func (a *API) PutPackageOriginConfiguration(ctx context.Context, ref driver.PackageRef, restrictions driver.OriginRestrictions) (*driver.Package, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutPackageOriginConfiguration(ctx, ref, restrictions)
 	}
@@ -534,6 +661,9 @@ func (a *API) PutPackageOriginConfiguration(ctx context.Context, ref driver.Pack
 }
 
 func (a *API) PutRepositoryPermissionsPolicy(ctx context.Context, ref driver.RepositoryRef, revision string, document string) (*driver.ResourcePolicy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutRepositoryPermissionsPolicy(ctx, ref, revision, document)
 	}
@@ -546,6 +676,9 @@ func (a *API) PutRepositoryPermissionsPolicy(ctx context.Context, ref driver.Rep
 }
 
 func (a *API) TagResource(ctx context.Context, resourceArn string, tags map[string]string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TagResource(ctx, resourceArn, tags)
 	}
@@ -556,6 +689,9 @@ func (a *API) TagResource(ctx context.Context, resourceArn string, tags map[stri
 }
 
 func (a *API) UntagResource(ctx context.Context, resourceArn string, tagKeys []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UntagResource(ctx, resourceArn, tagKeys)
 	}
@@ -566,6 +702,9 @@ func (a *API) UntagResource(ctx context.Context, resourceArn string, tagKeys []s
 }
 
 func (a *API) UpdatePackageGroup(ctx context.Context, in *driver.UpdatePackageGroupInput) (*driver.PackageGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdatePackageGroup(ctx, in)
 	}
@@ -576,6 +715,9 @@ func (a *API) UpdatePackageGroup(ctx context.Context, in *driver.UpdatePackageGr
 }
 
 func (a *API) UpdatePackageGroupOriginConfiguration(ctx context.Context, in *driver.UpdateGroupOriginInput) (*driver.GroupOriginUpdate, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdatePackageGroupOriginConfiguration(ctx, in)
 	}
@@ -588,6 +730,9 @@ func (a *API) UpdatePackageGroupOriginConfiguration(ctx context.Context, in *dri
 }
 
 func (a *API) UpdatePackageVersionsStatus(ctx context.Context, in *driver.UpdateStatusInput) (*driver.VersionsResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdatePackageVersionsStatus(ctx, in)
 	}
@@ -600,6 +745,9 @@ func (a *API) UpdatePackageVersionsStatus(ctx context.Context, in *driver.Update
 }
 
 func (a *API) UpdateRepository(ctx context.Context, in *driver.UpdateRepositoryInput) (*driver.Repository, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateRepository(ctx, in)
 	}

@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	nfdriver "github.com/stackshy/cloudemu/v2/services/networkfirewall/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) AssociateAvailabilityZones(ctx context.Context, firewallName string, zones []string, updateToken string) (*nfdriver.Firewall, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AssociateAvailabilityZones(ctx, firewallName, zones, updateToken)
 	}
@@ -40,6 +44,9 @@ func (a *API) AssociateAvailabilityZones(ctx context.Context, firewallName strin
 }
 
 func (a *API) AssociateFirewallPolicy(ctx context.Context, firewallName string, policyARN string, updateToken string) (*nfdriver.Firewall, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AssociateFirewallPolicy(ctx, firewallName, policyARN, updateToken)
 	}
@@ -54,6 +61,9 @@ func (a *API) AssociateFirewallPolicy(ctx context.Context, firewallName string, 
 }
 
 func (a *API) AssociateSubnets(ctx context.Context, firewallName string, subnets []nfdriver.SubnetMapping, updateToken string) (*nfdriver.Firewall, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AssociateSubnets(ctx, firewallName, subnets, updateToken)
 	}
@@ -68,6 +78,9 @@ func (a *API) AssociateSubnets(ctx context.Context, firewallName string, subnets
 }
 
 func (a *API) CreateFirewall(ctx context.Context, cfg nfdriver.CreateFirewallConfig) (*nfdriver.Firewall, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateFirewall(ctx, cfg)
 	}
@@ -78,6 +91,9 @@ func (a *API) CreateFirewall(ctx context.Context, cfg nfdriver.CreateFirewallCon
 }
 
 func (a *API) CreateFirewallPolicy(ctx context.Context, cfg nfdriver.CreateFirewallPolicyConfig) (*nfdriver.FirewallPolicy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateFirewallPolicy(ctx, cfg)
 	}
@@ -90,6 +106,9 @@ func (a *API) CreateFirewallPolicy(ctx context.Context, cfg nfdriver.CreateFirew
 }
 
 func (a *API) CreateRuleGroup(ctx context.Context, cfg nfdriver.CreateRuleGroupConfig) (*nfdriver.RuleGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateRuleGroup(ctx, cfg)
 	}
@@ -100,6 +119,9 @@ func (a *API) CreateRuleGroup(ctx context.Context, cfg nfdriver.CreateRuleGroupC
 }
 
 func (a *API) CreateTLSInspectionConfiguration(ctx context.Context, cfg nfdriver.CreateTLSInspectionConfig) (*nfdriver.TLSInspectionConfig, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateTLSInspectionConfiguration(ctx, cfg)
 	}
@@ -112,6 +134,9 @@ func (a *API) CreateTLSInspectionConfiguration(ctx context.Context, cfg nfdriver
 }
 
 func (a *API) CreateVpcEndpointAssociation(ctx context.Context, cfg nfdriver.CreateVPCEndpointAssociationConfig) (*nfdriver.VPCEndpointAssociation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateVpcEndpointAssociation(ctx, cfg)
 	}
@@ -124,6 +149,9 @@ func (a *API) CreateVpcEndpointAssociation(ctx context.Context, cfg nfdriver.Cre
 }
 
 func (a *API) DeleteFirewall(ctx context.Context, name string, arn string) (*nfdriver.Firewall, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteFirewall(ctx, name, arn)
 	}
@@ -134,6 +162,9 @@ func (a *API) DeleteFirewall(ctx context.Context, name string, arn string) (*nfd
 }
 
 func (a *API) DeleteFirewallPolicy(ctx context.Context, name string, arn string) (*nfdriver.FirewallPolicy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteFirewallPolicy(ctx, name, arn)
 	}
@@ -146,6 +177,9 @@ func (a *API) DeleteFirewallPolicy(ctx context.Context, name string, arn string)
 }
 
 func (a *API) DeleteResourcePolicy(ctx context.Context, resourceARN string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteResourcePolicy(ctx, resourceARN)
 	}
@@ -156,6 +190,9 @@ func (a *API) DeleteResourcePolicy(ctx context.Context, resourceARN string) erro
 }
 
 func (a *API) DeleteRuleGroup(ctx context.Context, name string, arn string, ruleType string) (*nfdriver.RuleGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteRuleGroup(ctx, name, arn, ruleType)
 	}
@@ -168,6 +205,9 @@ func (a *API) DeleteRuleGroup(ctx context.Context, name string, arn string, rule
 }
 
 func (a *API) DeleteTLSInspectionConfiguration(ctx context.Context, name string, arn string) (*nfdriver.TLSInspectionConfig, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteTLSInspectionConfiguration(ctx, name, arn)
 	}
@@ -180,6 +220,9 @@ func (a *API) DeleteTLSInspectionConfiguration(ctx context.Context, name string,
 }
 
 func (a *API) DeleteVpcEndpointAssociation(ctx context.Context, arn string) (*nfdriver.VPCEndpointAssociation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteVpcEndpointAssociation(ctx, arn)
 	}
@@ -192,6 +235,9 @@ func (a *API) DeleteVpcEndpointAssociation(ctx context.Context, arn string) (*nf
 }
 
 func (a *API) DescribeFirewall(ctx context.Context, name string, arn string) (*nfdriver.Firewall, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeFirewall(ctx, name, arn)
 	}
@@ -202,6 +248,9 @@ func (a *API) DescribeFirewall(ctx context.Context, name string, arn string) (*n
 }
 
 func (a *API) DescribeFirewallMetadata(ctx context.Context, firewallARN string) (*nfdriver.FirewallMetadata, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeFirewallMetadata(ctx, firewallARN)
 	}
@@ -214,6 +263,9 @@ func (a *API) DescribeFirewallMetadata(ctx context.Context, firewallARN string) 
 }
 
 func (a *API) DescribeFirewallPolicy(ctx context.Context, name string, arn string) (*nfdriver.FirewallPolicy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeFirewallPolicy(ctx, name, arn)
 	}
@@ -226,6 +278,9 @@ func (a *API) DescribeFirewallPolicy(ctx context.Context, name string, arn strin
 }
 
 func (a *API) DescribeFlowOperation(ctx context.Context, scope nfdriver.FlowOperationScope, id string) (*nfdriver.FlowOperation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeFlowOperation(ctx, scope, id)
 	}
@@ -238,6 +293,9 @@ func (a *API) DescribeFlowOperation(ctx context.Context, scope nfdriver.FlowOper
 }
 
 func (a *API) DescribeLoggingConfiguration(ctx context.Context, firewallName string) (*nfdriver.LoggingConfiguration, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeLoggingConfiguration(ctx, firewallName)
 	}
@@ -250,6 +308,9 @@ func (a *API) DescribeLoggingConfiguration(ctx context.Context, firewallName str
 }
 
 func (a *API) DescribeResourcePolicy(ctx context.Context, resourceARN string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeResourcePolicy(ctx, resourceARN)
 	}
@@ -260,6 +321,9 @@ func (a *API) DescribeResourcePolicy(ctx context.Context, resourceARN string) (s
 }
 
 func (a *API) DescribeRuleGroup(ctx context.Context, name string, arn string, ruleType string) (*nfdriver.RuleGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeRuleGroup(ctx, name, arn, ruleType)
 	}
@@ -272,6 +336,9 @@ func (a *API) DescribeRuleGroup(ctx context.Context, name string, arn string, ru
 }
 
 func (a *API) DescribeRuleGroupMetadata(ctx context.Context, name string, arn string, ruleType string) (*nfdriver.RuleGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeRuleGroupMetadata(ctx, name, arn, ruleType)
 	}
@@ -284,6 +351,9 @@ func (a *API) DescribeRuleGroupMetadata(ctx context.Context, name string, arn st
 }
 
 func (a *API) DescribeRuleGroupSummary(ctx context.Context, name string, arn string, ruleType string) (*nfdriver.RuleGroup, []nfdriver.RuleSummary, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeRuleGroupSummary(ctx, name, arn, ruleType)
 	}
@@ -296,6 +366,9 @@ func (a *API) DescribeRuleGroupSummary(ctx context.Context, name string, arn str
 }
 
 func (a *API) DescribeTLSInspectionConfiguration(ctx context.Context, name string, arn string) (*nfdriver.TLSInspectionConfig, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeTLSInspectionConfiguration(ctx, name, arn)
 	}
@@ -308,6 +381,9 @@ func (a *API) DescribeTLSInspectionConfiguration(ctx context.Context, name strin
 }
 
 func (a *API) DescribeVpcEndpointAssociation(ctx context.Context, arn string) (*nfdriver.VPCEndpointAssociation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeVpcEndpointAssociation(ctx, arn)
 	}
@@ -320,6 +396,9 @@ func (a *API) DescribeVpcEndpointAssociation(ctx context.Context, arn string) (*
 }
 
 func (a *API) DisassociateAvailabilityZones(ctx context.Context, firewallName string, zones []string, updateToken string) (*nfdriver.Firewall, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DisassociateAvailabilityZones(ctx, firewallName, zones, updateToken)
 	}
@@ -334,6 +413,9 @@ func (a *API) DisassociateAvailabilityZones(ctx context.Context, firewallName st
 }
 
 func (a *API) DisassociateSubnets(ctx context.Context, firewallName string, subnetIDs []string, updateToken string) (*nfdriver.Firewall, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DisassociateSubnets(ctx, firewallName, subnetIDs, updateToken)
 	}
@@ -348,6 +430,9 @@ func (a *API) DisassociateSubnets(ctx context.Context, firewallName string, subn
 }
 
 func (a *API) GetAnalysisReport(ctx context.Context, firewallName string, firewallARN string, reportID string) (*nfdriver.AnalysisReport, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetAnalysisReport(ctx, firewallName, firewallARN, reportID)
 	}
@@ -362,6 +447,9 @@ func (a *API) GetAnalysisReport(ctx context.Context, firewallName string, firewa
 }
 
 func (a *API) ListAnalysisReports(ctx context.Context, firewallName string, firewallARN string, opts nfdriver.ListOptions) ([]nfdriver.AnalysisReport, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListAnalysisReports(ctx, firewallName, firewallARN, opts)
 	}
@@ -376,6 +464,9 @@ func (a *API) ListAnalysisReports(ctx context.Context, firewallName string, fire
 }
 
 func (a *API) ListFirewallPolicies(ctx context.Context, opts nfdriver.ListOptions) ([]nfdriver.FirewallPolicy, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListFirewallPolicies(ctx, opts)
 	}
@@ -388,6 +479,9 @@ func (a *API) ListFirewallPolicies(ctx context.Context, opts nfdriver.ListOption
 }
 
 func (a *API) ListFirewalls(ctx context.Context, vpcIDs []string, opts nfdriver.ListOptions) ([]nfdriver.Firewall, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListFirewalls(ctx, vpcIDs, opts)
 	}
@@ -400,6 +494,9 @@ func (a *API) ListFirewalls(ctx context.Context, vpcIDs []string, opts nfdriver.
 }
 
 func (a *API) ListFlowOperationResults(ctx context.Context, scope nfdriver.FlowOperationScope, id string, opts nfdriver.ListOptions) (*nfdriver.FlowOperation, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListFlowOperationResults(ctx, scope, id, opts)
 	}
@@ -412,6 +509,9 @@ func (a *API) ListFlowOperationResults(ctx context.Context, scope nfdriver.FlowO
 }
 
 func (a *API) ListFlowOperations(ctx context.Context, scope nfdriver.FlowOperationScope, opType string, opts nfdriver.ListOptions) ([]nfdriver.FlowOperation, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListFlowOperations(ctx, scope, opType, opts)
 	}
@@ -424,6 +524,9 @@ func (a *API) ListFlowOperations(ctx context.Context, scope nfdriver.FlowOperati
 }
 
 func (a *API) ListRuleGroups(ctx context.Context, filter nfdriver.RuleGroupFilter, opts nfdriver.ListOptions) ([]nfdriver.RuleGroup, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListRuleGroups(ctx, filter, opts)
 	}
@@ -436,6 +539,9 @@ func (a *API) ListRuleGroups(ctx context.Context, filter nfdriver.RuleGroupFilte
 }
 
 func (a *API) ListTLSInspectionConfigurations(ctx context.Context, opts nfdriver.ListOptions) ([]nfdriver.TLSInspectionConfig, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTLSInspectionConfigurations(ctx, opts)
 	}
@@ -448,6 +554,9 @@ func (a *API) ListTLSInspectionConfigurations(ctx context.Context, opts nfdriver
 }
 
 func (a *API) ListTagsForResource(ctx context.Context, arn string) (map[string]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTagsForResource(ctx, arn)
 	}
@@ -458,6 +567,9 @@ func (a *API) ListTagsForResource(ctx context.Context, arn string) (map[string]s
 }
 
 func (a *API) ListVpcEndpointAssociations(ctx context.Context, firewallARN string, opts nfdriver.ListOptions) ([]nfdriver.VPCEndpointAssociation, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListVpcEndpointAssociations(ctx, firewallARN, opts)
 	}
@@ -470,6 +582,9 @@ func (a *API) ListVpcEndpointAssociations(ctx context.Context, firewallARN strin
 }
 
 func (a *API) PutResourcePolicy(ctx context.Context, resourceARN string, policy string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutResourcePolicy(ctx, resourceARN, policy)
 	}
@@ -480,6 +595,9 @@ func (a *API) PutResourcePolicy(ctx context.Context, resourceARN string, policy 
 }
 
 func (a *API) StartAnalysisReport(ctx context.Context, firewallName string, firewallARN string, analysisType string) (*nfdriver.AnalysisReport, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StartAnalysisReport(ctx, firewallName, firewallARN, analysisType)
 	}
@@ -494,6 +612,9 @@ func (a *API) StartAnalysisReport(ctx context.Context, firewallName string, fire
 }
 
 func (a *API) StartFlowCapture(ctx context.Context, req nfdriver.FlowOperationRequest) (*nfdriver.FlowOperation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StartFlowCapture(ctx, req)
 	}
@@ -504,6 +625,9 @@ func (a *API) StartFlowCapture(ctx context.Context, req nfdriver.FlowOperationRe
 }
 
 func (a *API) StartFlowFlush(ctx context.Context, req nfdriver.FlowOperationRequest) (*nfdriver.FlowOperation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StartFlowFlush(ctx, req)
 	}
@@ -514,6 +638,9 @@ func (a *API) StartFlowFlush(ctx context.Context, req nfdriver.FlowOperationRequ
 }
 
 func (a *API) TagResource(ctx context.Context, arn string, tags map[string]string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TagResource(ctx, arn, tags)
 	}
@@ -524,6 +651,9 @@ func (a *API) TagResource(ctx context.Context, arn string, tags map[string]strin
 }
 
 func (a *API) UntagResource(ctx context.Context, arn string, keys []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UntagResource(ctx, arn, keys)
 	}
@@ -534,6 +664,9 @@ func (a *API) UntagResource(ctx context.Context, arn string, keys []string) erro
 }
 
 func (a *API) UpdateAvailabilityZoneChangeProtection(ctx context.Context, firewallName string, enabled bool, updateToken string) (*nfdriver.Firewall, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateAvailabilityZoneChangeProtection(ctx, firewallName, enabled, updateToken)
 	}
@@ -548,6 +681,9 @@ func (a *API) UpdateAvailabilityZoneChangeProtection(ctx context.Context, firewa
 }
 
 func (a *API) UpdateFirewallAnalysisSettings(ctx context.Context, firewallName string, types []string, updateToken string) (*nfdriver.Firewall, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateFirewallAnalysisSettings(ctx, firewallName, types, updateToken)
 	}
@@ -562,6 +698,9 @@ func (a *API) UpdateFirewallAnalysisSettings(ctx context.Context, firewallName s
 }
 
 func (a *API) UpdateFirewallDeleteProtection(ctx context.Context, firewallName string, enabled bool, updateToken string) (*nfdriver.Firewall, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateFirewallDeleteProtection(ctx, firewallName, enabled, updateToken)
 	}
@@ -576,6 +715,9 @@ func (a *API) UpdateFirewallDeleteProtection(ctx context.Context, firewallName s
 }
 
 func (a *API) UpdateFirewallDescription(ctx context.Context, firewallName string, description string, updateToken string) (*nfdriver.Firewall, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateFirewallDescription(ctx, firewallName, description, updateToken)
 	}
@@ -590,6 +732,9 @@ func (a *API) UpdateFirewallDescription(ctx context.Context, firewallName string
 }
 
 func (a *API) UpdateFirewallPolicy(ctx context.Context, name string, arn string, cfg nfdriver.UpdateFirewallPolicyConfig) (*nfdriver.FirewallPolicy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateFirewallPolicy(ctx, name, arn, cfg)
 	}
@@ -602,6 +747,9 @@ func (a *API) UpdateFirewallPolicy(ctx context.Context, name string, arn string,
 }
 
 func (a *API) UpdateFirewallPolicyChangeProtection(ctx context.Context, firewallName string, enabled bool, updateToken string) (*nfdriver.Firewall, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateFirewallPolicyChangeProtection(ctx, firewallName, enabled, updateToken)
 	}
@@ -616,6 +764,9 @@ func (a *API) UpdateFirewallPolicyChangeProtection(ctx context.Context, firewall
 }
 
 func (a *API) UpdateLoggingConfiguration(ctx context.Context, firewallName string, cfg *nfdriver.LoggingConfiguration) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateLoggingConfiguration(ctx, firewallName, cfg)
 	}
@@ -626,6 +777,9 @@ func (a *API) UpdateLoggingConfiguration(ctx context.Context, firewallName strin
 }
 
 func (a *API) UpdateRuleGroup(ctx context.Context, name string, arn string, ruleType string, cfg nfdriver.UpdateRuleGroupConfig) (*nfdriver.RuleGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateRuleGroup(ctx, name, arn, ruleType, cfg)
 	}
@@ -640,6 +794,9 @@ func (a *API) UpdateRuleGroup(ctx context.Context, name string, arn string, rule
 }
 
 func (a *API) UpdateSubnetChangeProtection(ctx context.Context, firewallName string, enabled bool, updateToken string) (*nfdriver.Firewall, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateSubnetChangeProtection(ctx, firewallName, enabled, updateToken)
 	}
@@ -654,6 +811,9 @@ func (a *API) UpdateSubnetChangeProtection(ctx context.Context, firewallName str
 }
 
 func (a *API) UpdateTLSInspectionConfiguration(ctx context.Context, name string, arn string, cfg nfdriver.UpdateTLSInspectionConfig) (*nfdriver.TLSInspectionConfig, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateTLSInspectionConfiguration(ctx, name, arn, cfg)
 	}

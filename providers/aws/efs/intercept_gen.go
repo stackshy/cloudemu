@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/efs/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateAccessPoint(ctx context.Context, in driver.CreateAccessPointInput) (*driver.AccessPoint, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateAccessPoint(ctx, in)
 	}
@@ -36,6 +40,9 @@ func (a *API) CreateAccessPoint(ctx context.Context, in driver.CreateAccessPoint
 }
 
 func (a *API) CreateFileSystem(ctx context.Context, in driver.CreateFileSystemInput) (*driver.FileSystem, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateFileSystem(ctx, in)
 	}
@@ -46,6 +53,9 @@ func (a *API) CreateFileSystem(ctx context.Context, in driver.CreateFileSystemIn
 }
 
 func (a *API) CreateMountTarget(ctx context.Context, in driver.CreateMountTargetInput) (*driver.MountTarget, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateMountTarget(ctx, in)
 	}
@@ -56,6 +66,9 @@ func (a *API) CreateMountTarget(ctx context.Context, in driver.CreateMountTarget
 }
 
 func (a *API) CreateReplicationConfiguration(ctx context.Context, sourceFileSystemID string, dests []driver.DestinationToCreate) (*driver.ReplicationConfiguration, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateReplicationConfiguration(ctx, sourceFileSystemID, dests)
 	}
@@ -68,6 +81,9 @@ func (a *API) CreateReplicationConfiguration(ctx context.Context, sourceFileSyst
 }
 
 func (a *API) DeleteAccessPoint(ctx context.Context, accessPointID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteAccessPoint(ctx, accessPointID)
 	}
@@ -78,6 +94,9 @@ func (a *API) DeleteAccessPoint(ctx context.Context, accessPointID string) error
 }
 
 func (a *API) DeleteFileSystem(ctx context.Context, fileSystemID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteFileSystem(ctx, fileSystemID)
 	}
@@ -88,6 +107,9 @@ func (a *API) DeleteFileSystem(ctx context.Context, fileSystemID string) error {
 }
 
 func (a *API) DeleteFileSystemPolicy(ctx context.Context, fileSystemID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteFileSystemPolicy(ctx, fileSystemID)
 	}
@@ -98,6 +120,9 @@ func (a *API) DeleteFileSystemPolicy(ctx context.Context, fileSystemID string) e
 }
 
 func (a *API) DeleteMountTarget(ctx context.Context, mountTargetID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteMountTarget(ctx, mountTargetID)
 	}
@@ -108,6 +133,9 @@ func (a *API) DeleteMountTarget(ctx context.Context, mountTargetID string) error
 }
 
 func (a *API) DeleteReplicationConfiguration(ctx context.Context, fileSystemID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteReplicationConfiguration(ctx, fileSystemID)
 	}
@@ -118,6 +146,9 @@ func (a *API) DeleteReplicationConfiguration(ctx context.Context, fileSystemID s
 }
 
 func (a *API) DescribeAccessPoints(ctx context.Context, fileSystemID string, accessPointID string) ([]driver.AccessPoint, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeAccessPoints(ctx, fileSystemID, accessPointID)
 	}
@@ -132,6 +163,9 @@ func (a *API) DescribeAccessPoints(ctx context.Context, fileSystemID string, acc
 }
 
 func (a *API) DescribeAccountPreferences(ctx context.Context) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeAccountPreferences(ctx)
 	}
@@ -142,6 +176,9 @@ func (a *API) DescribeAccountPreferences(ctx context.Context) (string, error) {
 }
 
 func (a *API) DescribeBackupPolicy(ctx context.Context, fileSystemID string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeBackupPolicy(ctx, fileSystemID)
 	}
@@ -152,6 +189,9 @@ func (a *API) DescribeBackupPolicy(ctx context.Context, fileSystemID string) (st
 }
 
 func (a *API) DescribeFileSystemPolicy(ctx context.Context, fileSystemID string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeFileSystemPolicy(ctx, fileSystemID)
 	}
@@ -162,6 +202,9 @@ func (a *API) DescribeFileSystemPolicy(ctx context.Context, fileSystemID string)
 }
 
 func (a *API) DescribeFileSystems(ctx context.Context, fileSystemID string, creationToken string) ([]driver.FileSystem, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeFileSystems(ctx, fileSystemID, creationToken)
 	}
@@ -176,6 +219,9 @@ func (a *API) DescribeFileSystems(ctx context.Context, fileSystemID string, crea
 }
 
 func (a *API) DescribeLifecycleConfiguration(ctx context.Context, fileSystemID string) ([]driver.LifecyclePolicy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeLifecycleConfiguration(ctx, fileSystemID)
 	}
@@ -188,6 +234,9 @@ func (a *API) DescribeLifecycleConfiguration(ctx context.Context, fileSystemID s
 }
 
 func (a *API) DescribeMountTargetSecurityGroups(ctx context.Context, mountTargetID string) ([]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeMountTargetSecurityGroups(ctx, mountTargetID)
 	}
@@ -200,6 +249,9 @@ func (a *API) DescribeMountTargetSecurityGroups(ctx context.Context, mountTarget
 }
 
 func (a *API) DescribeMountTargets(ctx context.Context, fileSystemID string, mountTargetID string, accessPointID string) ([]driver.MountTarget, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeMountTargets(ctx, fileSystemID, mountTargetID, accessPointID)
 	}
@@ -214,6 +266,9 @@ func (a *API) DescribeMountTargets(ctx context.Context, fileSystemID string, mou
 }
 
 func (a *API) DescribeReplicationConfigurations(ctx context.Context, fileSystemID string) ([]driver.ReplicationConfiguration, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeReplicationConfigurations(ctx, fileSystemID)
 	}
@@ -226,6 +281,9 @@ func (a *API) DescribeReplicationConfigurations(ctx context.Context, fileSystemI
 }
 
 func (a *API) ListTagsForResource(ctx context.Context, resourceID string) (map[string]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTagsForResource(ctx, resourceID)
 	}
@@ -238,6 +296,9 @@ func (a *API) ListTagsForResource(ctx context.Context, resourceID string) (map[s
 }
 
 func (a *API) ModifyMountTargetSecurityGroups(ctx context.Context, mountTargetID string, securityGroups []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ModifyMountTargetSecurityGroups(ctx, mountTargetID, securityGroups)
 	}
@@ -252,6 +313,9 @@ func (a *API) ModifyMountTargetSecurityGroups(ctx context.Context, mountTargetID
 }
 
 func (a *API) PutAccountPreferences(ctx context.Context, resourceIDType string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutAccountPreferences(ctx, resourceIDType)
 	}
@@ -262,6 +326,9 @@ func (a *API) PutAccountPreferences(ctx context.Context, resourceIDType string) 
 }
 
 func (a *API) PutBackupPolicy(ctx context.Context, fileSystemID string, status string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutBackupPolicy(ctx, fileSystemID, status)
 	}
@@ -272,6 +339,9 @@ func (a *API) PutBackupPolicy(ctx context.Context, fileSystemID string, status s
 }
 
 func (a *API) PutFileSystemPolicy(ctx context.Context, fileSystemID string, policy string, arg3 bool) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutFileSystemPolicy(ctx, fileSystemID, policy, arg3)
 	}
@@ -286,6 +356,9 @@ func (a *API) PutFileSystemPolicy(ctx context.Context, fileSystemID string, poli
 }
 
 func (a *API) PutLifecycleConfiguration(ctx context.Context, fileSystemID string, policies []driver.LifecyclePolicy) ([]driver.LifecyclePolicy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutLifecycleConfiguration(ctx, fileSystemID, policies)
 	}
@@ -298,6 +371,9 @@ func (a *API) PutLifecycleConfiguration(ctx context.Context, fileSystemID string
 }
 
 func (a *API) TagResource(ctx context.Context, resourceID string, tags map[string]string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TagResource(ctx, resourceID, tags)
 	}
@@ -308,6 +384,9 @@ func (a *API) TagResource(ctx context.Context, resourceID string, tags map[strin
 }
 
 func (a *API) UntagResource(ctx context.Context, resourceID string, tagKeys []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UntagResource(ctx, resourceID, tagKeys)
 	}
@@ -318,6 +397,9 @@ func (a *API) UntagResource(ctx context.Context, resourceID string, tagKeys []st
 }
 
 func (a *API) UpdateFileSystem(ctx context.Context, in driver.UpdateFileSystemInput) (*driver.FileSystem, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateFileSystem(ctx, in)
 	}
@@ -328,6 +410,9 @@ func (a *API) UpdateFileSystem(ctx context.Context, in driver.UpdateFileSystemIn
 }
 
 func (a *API) UpdateFileSystemProtection(ctx context.Context, fileSystemID string, protection string) (*driver.FileSystemProtection, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateFileSystemProtection(ctx, fileSystemID, protection)
 	}

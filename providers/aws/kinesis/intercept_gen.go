@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/kinesis/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) AddTagsToStream(ctx context.Context, name string, arn string, tags map[string]string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AddTagsToStream(ctx, name, arn, tags)
 	}
@@ -36,6 +40,9 @@ func (a *API) AddTagsToStream(ctx context.Context, name string, arn string, tags
 }
 
 func (a *API) CreateStream(ctx context.Context, in driver.CreateStreamInput) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateStream(ctx, in)
 	}
@@ -46,6 +53,9 @@ func (a *API) CreateStream(ctx context.Context, in driver.CreateStreamInput) err
 }
 
 func (a *API) DecreaseStreamRetentionPeriod(ctx context.Context, name string, arn string, hours int32) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DecreaseStreamRetentionPeriod(ctx, name, arn, hours)
 	}
@@ -56,6 +66,9 @@ func (a *API) DecreaseStreamRetentionPeriod(ctx context.Context, name string, ar
 }
 
 func (a *API) DeleteResourcePolicy(ctx context.Context, resourceARN string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteResourcePolicy(ctx, resourceARN)
 	}
@@ -66,6 +79,9 @@ func (a *API) DeleteResourcePolicy(ctx context.Context, resourceARN string) erro
 }
 
 func (a *API) DeleteStream(ctx context.Context, name string, arn string, enforceConsumerDeletion bool) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteStream(ctx, name, arn, enforceConsumerDeletion)
 	}
@@ -78,6 +94,9 @@ func (a *API) DeleteStream(ctx context.Context, name string, arn string, enforce
 }
 
 func (a *API) DeregisterStreamConsumer(ctx context.Context, streamARN string, consumerName string, consumerARN string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeregisterStreamConsumer(ctx, streamARN, consumerName, consumerARN)
 	}
@@ -92,6 +111,9 @@ func (a *API) DeregisterStreamConsumer(ctx context.Context, streamARN string, co
 }
 
 func (a *API) DescribeAccountSettings(ctx context.Context) (*driver.AccountSettings, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeAccountSettings(ctx)
 	}
@@ -102,6 +124,9 @@ func (a *API) DescribeAccountSettings(ctx context.Context) (*driver.AccountSetti
 }
 
 func (a *API) DescribeLimits(ctx context.Context) (*driver.Limits, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeLimits(ctx)
 	}
@@ -112,6 +137,9 @@ func (a *API) DescribeLimits(ctx context.Context) (*driver.Limits, error) {
 }
 
 func (a *API) DescribeStream(ctx context.Context, name string, arn string, limit int32, exclusiveStartShardID string) (*driver.StreamDescription, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeStream(ctx, name, arn, limit, exclusiveStartShardID)
 	}
@@ -126,6 +154,9 @@ func (a *API) DescribeStream(ctx context.Context, name string, arn string, limit
 }
 
 func (a *API) DescribeStreamConsumer(ctx context.Context, streamARN string, consumerName string, consumerARN string) (*driver.Consumer, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeStreamConsumer(ctx, streamARN, consumerName, consumerARN)
 	}
@@ -140,6 +171,9 @@ func (a *API) DescribeStreamConsumer(ctx context.Context, streamARN string, cons
 }
 
 func (a *API) DescribeStreamSummary(ctx context.Context, name string, arn string) (*driver.StreamSummary, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeStreamSummary(ctx, name, arn)
 	}
@@ -152,6 +186,9 @@ func (a *API) DescribeStreamSummary(ctx context.Context, name string, arn string
 }
 
 func (a *API) DisableEnhancedMonitoring(ctx context.Context, name string, arn string, metrics []string) ([]string, []string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DisableEnhancedMonitoring(ctx, name, arn, metrics)
 	}
@@ -164,6 +201,9 @@ func (a *API) DisableEnhancedMonitoring(ctx context.Context, name string, arn st
 }
 
 func (a *API) EnableEnhancedMonitoring(ctx context.Context, name string, arn string, metrics []string) ([]string, []string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.EnableEnhancedMonitoring(ctx, name, arn, metrics)
 	}
@@ -176,6 +216,9 @@ func (a *API) EnableEnhancedMonitoring(ctx context.Context, name string, arn str
 }
 
 func (a *API) GetRecords(ctx context.Context, shardIterator string, limit int32) (*driver.GetRecordsOutput, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetRecords(ctx, shardIterator, limit)
 	}
@@ -188,6 +231,9 @@ func (a *API) GetRecords(ctx context.Context, shardIterator string, limit int32)
 }
 
 func (a *API) GetResourcePolicy(ctx context.Context, resourceARN string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetResourcePolicy(ctx, resourceARN)
 	}
@@ -198,6 +244,9 @@ func (a *API) GetResourcePolicy(ctx context.Context, resourceARN string) (string
 }
 
 func (a *API) GetShardIterator(ctx context.Context, in driver.GetShardIteratorInput) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetShardIterator(ctx, in)
 	}
@@ -208,6 +257,9 @@ func (a *API) GetShardIterator(ctx context.Context, in driver.GetShardIteratorIn
 }
 
 func (a *API) IncreaseStreamRetentionPeriod(ctx context.Context, name string, arn string, hours int32) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.IncreaseStreamRetentionPeriod(ctx, name, arn, hours)
 	}
@@ -218,6 +270,9 @@ func (a *API) IncreaseStreamRetentionPeriod(ctx context.Context, name string, ar
 }
 
 func (a *API) ListShards(ctx context.Context, in driver.ListShardsInput) (*driver.ListShardsOutput, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListShards(ctx, in)
 	}
@@ -228,6 +283,9 @@ func (a *API) ListShards(ctx context.Context, in driver.ListShardsInput) (*drive
 }
 
 func (a *API) ListStreamConsumers(ctx context.Context, streamARN string, nextToken string, maxResults int32) ([]driver.Consumer, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListStreamConsumers(ctx, streamARN, nextToken, maxResults)
 	}
@@ -242,6 +300,9 @@ func (a *API) ListStreamConsumers(ctx context.Context, streamARN string, nextTok
 }
 
 func (a *API) ListStreams(ctx context.Context, nextToken string, exclusiveStartStreamName string, limit int32) (*driver.ListStreamsOutput, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListStreams(ctx, nextToken, exclusiveStartStreamName, limit)
 	}
@@ -256,6 +317,9 @@ func (a *API) ListStreams(ctx context.Context, nextToken string, exclusiveStartS
 }
 
 func (a *API) ListTagsForResource(ctx context.Context, resourceARN string) (map[string]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTagsForResource(ctx, resourceARN)
 	}
@@ -268,6 +332,9 @@ func (a *API) ListTagsForResource(ctx context.Context, resourceARN string) (map[
 }
 
 func (a *API) ListTagsForStream(ctx context.Context, name string, arn string, exclusiveStartTagKey string, limit int32) (map[string]string, bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTagsForStream(ctx, name, arn, exclusiveStartTagKey, limit)
 	}
@@ -282,6 +349,9 @@ func (a *API) ListTagsForStream(ctx context.Context, name string, arn string, ex
 }
 
 func (a *API) MergeShards(ctx context.Context, name string, arn string, shardToMerge string, adjacentShardToMerge string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.MergeShards(ctx, name, arn, shardToMerge, adjacentShardToMerge)
 	}
@@ -296,6 +366,9 @@ func (a *API) MergeShards(ctx context.Context, name string, arn string, shardToM
 }
 
 func (a *API) PutRecord(ctx context.Context, in driver.PutRecordInput) (*driver.PutRecordResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutRecord(ctx, in)
 	}
@@ -306,6 +379,9 @@ func (a *API) PutRecord(ctx context.Context, in driver.PutRecordInput) (*driver.
 }
 
 func (a *API) PutRecords(ctx context.Context, name string, arn string, entries []driver.PutRecordsRequestEntry) ([]driver.PutRecordsResultEntry, int32, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutRecords(ctx, name, arn, entries)
 	}
@@ -318,6 +394,9 @@ func (a *API) PutRecords(ctx context.Context, name string, arn string, entries [
 }
 
 func (a *API) PutResourcePolicy(ctx context.Context, resourceARN string, policy string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutResourcePolicy(ctx, resourceARN, policy)
 	}
@@ -328,6 +407,9 @@ func (a *API) PutResourcePolicy(ctx context.Context, resourceARN string, policy 
 }
 
 func (a *API) RegisterStreamConsumer(ctx context.Context, streamARN string, consumerName string, tags map[string]string) (*driver.Consumer, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RegisterStreamConsumer(ctx, streamARN, consumerName, tags)
 	}
@@ -342,6 +424,9 @@ func (a *API) RegisterStreamConsumer(ctx context.Context, streamARN string, cons
 }
 
 func (a *API) RemoveTagsFromStream(ctx context.Context, name string, arn string, keys []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RemoveTagsFromStream(ctx, name, arn, keys)
 	}
@@ -352,6 +437,9 @@ func (a *API) RemoveTagsFromStream(ctx context.Context, name string, arn string,
 }
 
 func (a *API) SplitShard(ctx context.Context, name string, arn string, shardToSplit string, newStartingHashKey string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SplitShard(ctx, name, arn, shardToSplit, newStartingHashKey)
 	}
@@ -366,6 +454,9 @@ func (a *API) SplitShard(ctx context.Context, name string, arn string, shardToSp
 }
 
 func (a *API) StartStreamEncryption(ctx context.Context, name string, arn string, encryptionType string, keyID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StartStreamEncryption(ctx, name, arn, encryptionType, keyID)
 	}
@@ -380,6 +471,9 @@ func (a *API) StartStreamEncryption(ctx context.Context, name string, arn string
 }
 
 func (a *API) StopStreamEncryption(ctx context.Context, name string, arn string, encryptionType string, keyID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StopStreamEncryption(ctx, name, arn, encryptionType, keyID)
 	}
@@ -394,6 +488,9 @@ func (a *API) StopStreamEncryption(ctx context.Context, name string, arn string,
 }
 
 func (a *API) SubscribeToShard(ctx context.Context, in driver.SubscribeToShardInput) (*driver.SubscribeToShardResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SubscribeToShard(ctx, in)
 	}
@@ -406,6 +503,9 @@ func (a *API) SubscribeToShard(ctx context.Context, in driver.SubscribeToShardIn
 }
 
 func (a *API) TagResource(ctx context.Context, resourceARN string, tags map[string]string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TagResource(ctx, resourceARN, tags)
 	}
@@ -416,6 +516,9 @@ func (a *API) TagResource(ctx context.Context, resourceARN string, tags map[stri
 }
 
 func (a *API) UntagResource(ctx context.Context, resourceARN string, keys []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UntagResource(ctx, resourceARN, keys)
 	}
@@ -426,6 +529,9 @@ func (a *API) UntagResource(ctx context.Context, resourceARN string, keys []stri
 }
 
 func (a *API) UpdateAccountSettings(ctx context.Context, in driver.AccountSettings) (*driver.AccountSettings, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateAccountSettings(ctx, in)
 	}
@@ -438,6 +544,9 @@ func (a *API) UpdateAccountSettings(ctx context.Context, in driver.AccountSettin
 }
 
 func (a *API) UpdateMaxRecordSize(ctx context.Context, name string, arn string, maxRecordSizeInKiB int32) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateMaxRecordSize(ctx, name, arn, maxRecordSizeInKiB)
 	}
@@ -450,6 +559,9 @@ func (a *API) UpdateMaxRecordSize(ctx context.Context, name string, arn string, 
 }
 
 func (a *API) UpdateShardCount(ctx context.Context, name string, arn string, targetCount int32, arg4 string) (int32, int32, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateShardCount(ctx, name, arn, targetCount, arg4)
 	}
@@ -464,6 +576,9 @@ func (a *API) UpdateShardCount(ctx context.Context, name string, arn string, tar
 }
 
 func (a *API) UpdateStreamMode(ctx context.Context, arn string, mode string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateStreamMode(ctx, arn, mode)
 	}
@@ -474,6 +589,9 @@ func (a *API) UpdateStreamMode(ctx context.Context, arn string, mode string) err
 }
 
 func (a *API) UpdateStreamWarmThroughput(ctx context.Context, name string, arn string, warmThroughputMiBps int32) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateStreamWarmThroughput(ctx, name, arn, warmThroughputMiBps)
 	}

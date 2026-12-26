@@ -7,13 +7,14 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/notification/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -27,6 +28,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateRegistration(ctx context.Context, hubKey string, reg driver.AzureRegistration) (driver.AzureRegistration, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateRegistration(ctx, hubKey, reg)
 	}
@@ -39,6 +43,9 @@ func (a *API) CreateRegistration(ctx context.Context, hubKey string, reg driver.
 }
 
 func (a *API) CreateTopic(ctx context.Context, cfg driver.TopicConfig) (*driver.TopicInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateTopic(ctx, cfg)
 	}
@@ -49,6 +56,9 @@ func (a *API) CreateTopic(ctx context.Context, cfg driver.TopicConfig) (*driver.
 }
 
 func (a *API) DeleteRegistration(ctx context.Context, hubKey string, registrationID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteRegistration(ctx, hubKey, registrationID)
 	}
@@ -59,6 +69,9 @@ func (a *API) DeleteRegistration(ctx context.Context, hubKey string, registratio
 }
 
 func (a *API) DeleteSASRule(ctx context.Context, resourceKey string, ruleName string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteSASRule(ctx, resourceKey, ruleName)
 	}
@@ -69,6 +82,9 @@ func (a *API) DeleteSASRule(ctx context.Context, resourceKey string, ruleName st
 }
 
 func (a *API) DeleteTopic(ctx context.Context, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteTopic(ctx, id)
 	}
@@ -79,6 +95,9 @@ func (a *API) DeleteTopic(ctx context.Context, id string) error {
 }
 
 func (a *API) GetNamespaceMeta(ctx context.Context, namespace string) (driver.AzureNamespaceMeta, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetNamespaceMeta(ctx, namespace)
 	}
@@ -91,6 +110,9 @@ func (a *API) GetNamespaceMeta(ctx context.Context, namespace string) (driver.Az
 }
 
 func (a *API) GetPnsCredentials(ctx context.Context, hubKey string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetPnsCredentials(ctx, hubKey)
 	}
@@ -101,6 +123,9 @@ func (a *API) GetPnsCredentials(ctx context.Context, hubKey string) (string, err
 }
 
 func (a *API) GetRegistration(ctx context.Context, hubKey string, registrationID string) (driver.AzureRegistration, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetRegistration(ctx, hubKey, registrationID)
 	}
@@ -113,6 +138,9 @@ func (a *API) GetRegistration(ctx context.Context, hubKey string, registrationID
 }
 
 func (a *API) GetSASRule(ctx context.Context, resourceKey string, ruleName string) (driver.AzureSASRule, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetSASRule(ctx, resourceKey, ruleName)
 	}
@@ -125,6 +153,9 @@ func (a *API) GetSASRule(ctx context.Context, resourceKey string, ruleName strin
 }
 
 func (a *API) GetTopic(ctx context.Context, id string) (*driver.TopicInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetTopic(ctx, id)
 	}
@@ -135,6 +166,9 @@ func (a *API) GetTopic(ctx context.Context, id string) (*driver.TopicInfo, error
 }
 
 func (a *API) ListRegistrations(ctx context.Context, hubKey string) ([]driver.AzureRegistration, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListRegistrations(ctx, hubKey)
 	}
@@ -147,6 +181,9 @@ func (a *API) ListRegistrations(ctx context.Context, hubKey string) ([]driver.Az
 }
 
 func (a *API) ListSASRules(ctx context.Context, resourceKey string) (map[string]driver.AzureSASRule, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListSASRules(ctx, resourceKey)
 	}
@@ -159,6 +196,9 @@ func (a *API) ListSASRules(ctx context.Context, resourceKey string) (map[string]
 }
 
 func (a *API) ListSubscriptions(ctx context.Context, topicID string) ([]driver.SubscriptionInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListSubscriptions(ctx, topicID)
 	}
@@ -171,6 +211,9 @@ func (a *API) ListSubscriptions(ctx context.Context, topicID string) ([]driver.S
 }
 
 func (a *API) ListTopics(ctx context.Context, filter scope.Scope) ([]driver.TopicInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTopics(ctx, filter)
 	}
@@ -181,6 +224,9 @@ func (a *API) ListTopics(ctx context.Context, filter scope.Scope) ([]driver.Topi
 }
 
 func (a *API) Publish(ctx context.Context, input driver.PublishInput) (*driver.PublishOutput, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Publish(ctx, input)
 	}
@@ -191,6 +237,9 @@ func (a *API) Publish(ctx context.Context, input driver.PublishInput) (*driver.P
 }
 
 func (a *API) PurgeResourceGroup(ctx context.Context, subscription string, resourceGroup string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PurgeResourceGroup(ctx, subscription, resourceGroup)
 	}
@@ -203,6 +252,9 @@ func (a *API) PurgeResourceGroup(ctx context.Context, subscription string, resou
 }
 
 func (a *API) PutSASRule(ctx context.Context, resourceKey string, ruleName string, rule driver.AzureSASRule) (driver.AzureSASRule, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutSASRule(ctx, resourceKey, ruleName, rule)
 	}
@@ -217,6 +269,9 @@ func (a *API) PutSASRule(ctx context.Context, resourceKey string, ruleName strin
 }
 
 func (a *API) RegenerateSASKey(ctx context.Context, resourceKey string, ruleName string, policyKey string) (driver.AzureSASRule, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RegenerateSASKey(ctx, resourceKey, ruleName, policyKey)
 	}
@@ -231,6 +286,9 @@ func (a *API) RegenerateSASKey(ctx context.Context, resourceKey string, ruleName
 }
 
 func (a *API) SetNamespaceMeta(ctx context.Context, namespace string, meta driver.AzureNamespaceMeta) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SetNamespaceMeta(ctx, namespace, meta)
 	}
@@ -241,6 +299,9 @@ func (a *API) SetNamespaceMeta(ctx context.Context, namespace string, meta drive
 }
 
 func (a *API) SetPnsCredentials(ctx context.Context, hubKey string, credentialsJSON string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SetPnsCredentials(ctx, hubKey, credentialsJSON)
 	}
@@ -251,6 +312,9 @@ func (a *API) SetPnsCredentials(ctx context.Context, hubKey string, credentialsJ
 }
 
 func (a *API) Subscribe(ctx context.Context, cfg driver.SubscriptionConfig) (*driver.SubscriptionInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Subscribe(ctx, cfg)
 	}
@@ -261,6 +325,9 @@ func (a *API) Subscribe(ctx context.Context, cfg driver.SubscriptionConfig) (*dr
 }
 
 func (a *API) Unsubscribe(ctx context.Context, subscriptionID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Unsubscribe(ctx, subscriptionID)
 	}
@@ -271,6 +338,9 @@ func (a *API) Unsubscribe(ctx context.Context, subscriptionID string) error {
 }
 
 func (a *API) UpdateTopic(ctx context.Context, cfg driver.TopicConfig) (*driver.TopicInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateTopic(ctx, cfg)
 	}

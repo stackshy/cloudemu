@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/mq/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateBroker(ctx context.Context, in *driver.CreateBrokerInput) (*driver.Broker, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateBroker(ctx, in)
 	}
@@ -36,6 +40,9 @@ func (a *API) CreateBroker(ctx context.Context, in *driver.CreateBrokerInput) (*
 }
 
 func (a *API) CreateConfiguration(ctx context.Context, in *driver.CreateConfigurationInput) (*driver.Configuration, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateConfiguration(ctx, in)
 	}
@@ -46,6 +53,9 @@ func (a *API) CreateConfiguration(ctx context.Context, in *driver.CreateConfigur
 }
 
 func (a *API) CreateTags(ctx context.Context, resourceArn string, tags map[string]string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateTags(ctx, resourceArn, tags)
 	}
@@ -56,6 +66,9 @@ func (a *API) CreateTags(ctx context.Context, resourceArn string, tags map[strin
 }
 
 func (a *API) CreateUser(ctx context.Context, brokerID string, user *driver.User) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateUser(ctx, brokerID, user)
 	}
@@ -66,6 +79,9 @@ func (a *API) CreateUser(ctx context.Context, brokerID string, user *driver.User
 }
 
 func (a *API) DeleteBroker(ctx context.Context, brokerID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteBroker(ctx, brokerID)
 	}
@@ -76,6 +92,9 @@ func (a *API) DeleteBroker(ctx context.Context, brokerID string) error {
 }
 
 func (a *API) DeleteTags(ctx context.Context, resourceArn string, tagKeys []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteTags(ctx, resourceArn, tagKeys)
 	}
@@ -86,6 +105,9 @@ func (a *API) DeleteTags(ctx context.Context, resourceArn string, tagKeys []stri
 }
 
 func (a *API) DeleteUser(ctx context.Context, brokerID string, username string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteUser(ctx, brokerID, username)
 	}
@@ -96,6 +118,9 @@ func (a *API) DeleteUser(ctx context.Context, brokerID string, username string) 
 }
 
 func (a *API) DescribeBroker(ctx context.Context, brokerID string) (*driver.Broker, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeBroker(ctx, brokerID)
 	}
@@ -106,6 +131,9 @@ func (a *API) DescribeBroker(ctx context.Context, brokerID string) (*driver.Brok
 }
 
 func (a *API) DescribeConfiguration(ctx context.Context, configurationID string) (*driver.Configuration, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeConfiguration(ctx, configurationID)
 	}
@@ -118,6 +146,9 @@ func (a *API) DescribeConfiguration(ctx context.Context, configurationID string)
 }
 
 func (a *API) DescribeConfigurationRevision(ctx context.Context, configurationID string, revision int32) (*driver.ConfigurationRevision, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeConfigurationRevision(ctx, configurationID, revision)
 	}
@@ -130,6 +161,9 @@ func (a *API) DescribeConfigurationRevision(ctx context.Context, configurationID
 }
 
 func (a *API) DescribeUser(ctx context.Context, brokerID string, username string) (*driver.User, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeUser(ctx, brokerID, username)
 	}
@@ -140,6 +174,9 @@ func (a *API) DescribeUser(ctx context.Context, brokerID string, username string
 }
 
 func (a *API) ListBrokers(ctx context.Context, page driver.Page) ([]*driver.Broker, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListBrokers(ctx, page)
 	}
@@ -150,6 +187,9 @@ func (a *API) ListBrokers(ctx context.Context, page driver.Page) ([]*driver.Brok
 }
 
 func (a *API) ListConfigurations(ctx context.Context, page driver.Page) ([]*driver.Configuration, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListConfigurations(ctx, page)
 	}
@@ -162,6 +202,9 @@ func (a *API) ListConfigurations(ctx context.Context, page driver.Page) ([]*driv
 }
 
 func (a *API) ListTags(ctx context.Context, resourceArn string) (map[string]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTags(ctx, resourceArn)
 	}
@@ -172,6 +215,9 @@ func (a *API) ListTags(ctx context.Context, resourceArn string) (map[string]stri
 }
 
 func (a *API) ListUsers(ctx context.Context, brokerID string, page driver.Page) ([]driver.User, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListUsers(ctx, brokerID, page)
 	}
@@ -182,6 +228,9 @@ func (a *API) ListUsers(ctx context.Context, brokerID string, page driver.Page) 
 }
 
 func (a *API) RebootBroker(ctx context.Context, brokerID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RebootBroker(ctx, brokerID)
 	}
@@ -192,6 +241,9 @@ func (a *API) RebootBroker(ctx context.Context, brokerID string) error {
 }
 
 func (a *API) UpdateBroker(ctx context.Context, in *driver.UpdateBrokerInput) (*driver.Broker, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateBroker(ctx, in)
 	}
@@ -202,6 +254,9 @@ func (a *API) UpdateBroker(ctx context.Context, in *driver.UpdateBrokerInput) (*
 }
 
 func (a *API) UpdateConfiguration(ctx context.Context, in *driver.UpdateConfigurationInput) (*driver.Configuration, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateConfiguration(ctx, in)
 	}
@@ -212,6 +267,9 @@ func (a *API) UpdateConfiguration(ctx context.Context, in *driver.UpdateConfigur
 }
 
 func (a *API) UpdateUser(ctx context.Context, brokerID string, user *driver.User) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateUser(ctx, brokerID, user)
 	}
