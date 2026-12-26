@@ -28,13 +28,14 @@
 package providers
 
 import (
+	"cmp"
 	"net/http"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/providers/azure/rpregistration"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/rpregistration/driver"
 )
 
 const (
@@ -89,12 +90,19 @@ type providerEntry struct {
 	state         string
 }
 
+// Backend is what the handler needs of the registration provider: the
+// registration operations, and the rule the server applies to other requests.
+type Backend interface {
+	driver.Registrations
+	driver.Admission
+}
+
 // Handler serves the resource-providers endpoints over a persisted
 // registration store.
 type Handler struct {
 	order []string // lowercased keys, stable list order
 	byKey map[string]*providerEntry
-	store *rpregistration.Mock
+	store Backend
 	// inventory reports whether a subscription has resources of a namespace.
 	// Nil counts none.
 	inventory func(r *http.Request, sub, namespace string) bool
@@ -115,17 +123,13 @@ func (h *Handler) inUse(r *http.Request, sub, namespace string) bool {
 // the catalog are not tracked.
 func (h *Handler) Register(sub, namespace string) {
 	if e, ok := h.byKey[strings.ToLower(namespace)]; ok {
-		h.store.Register(sub, e.namespace)
+		h.store.RegisterForDeployment(sub, e.namespace)
 	}
 }
 
 // New returns a providers handler over store, seeded with the namespaces
-// cloudemu emulates. A nil store gives the handler a private one.
-func New(store *rpregistration.Mock) *Handler {
-	if store == nil {
-		store = rpregistration.New()
-	}
-
+// cloudemu emulates.
+func New(store Backend) *Handler {
 	entries := defaultProviders()
 
 	h := &Handler{
@@ -263,7 +267,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	sub := subscriptionID(r.URL.Path)
 
 	if k == kindList || k == kindTenantList {
-		h.serveList(w, sub)
+		h.serveList(w, r, sub)
 		return
 	}
 
@@ -285,22 +289,64 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if k == kindRegister {
-		h.store.Register(sub, e.namespace)
-	} else if k == kindUnregister {
-		if err := h.store.Unregister(sub, e.namespace, h.inUse(r, sub, e.namespace)); err != nil {
-			azurearm.WriteCErr(w, err)
-			return
+	state, err := h.stateFor(r, k, sub, e)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
+
+	azurearm.WriteJSON(w, http.StatusOK, render(sub, e, state))
+}
+
+// stateFor runs a register, unregister or get and returns the state the
+// namespace is in after it.
+func (h *Handler) stateFor(r *http.Request, k kind, sub string, e *providerEntry) (string, error) {
+	var (
+		reg *driver.Registration
+		err error
+	)
+
+	switch k { //nolint:exhaustive // the other kinds are answered before
+	case kindTenantGet:
+		return "", nil
+	case kindRegister:
+		reg, err = h.store.RegisterProvider(r.Context(), sub, e.namespace)
+	case kindUnregister:
+		reg, err = h.store.UnregisterProvider(r.Context(), sub, e.namespace, h.inUse(r, sub, e.namespace))
+	default:
+		reg, err = h.store.GetRegistration(r.Context(), sub, e.namespace)
+		if cerrors.IsNotFound(err) {
+			return e.state, nil
 		}
 	}
 
-	azurearm.WriteJSON(w, http.StatusOK, h.render(sub, e))
+	if err != nil {
+		return "", err
+	}
+
+	return reg.State, nil
 }
 
-func (h *Handler) serveList(w http.ResponseWriter, sub string) {
+func (h *Handler) serveList(w http.ResponseWriter, r *http.Request, sub string) {
+	states := map[string]string{}
+
+	if sub != "" {
+		regs, err := h.store.ListRegistrations(r.Context(), sub)
+		if err != nil {
+			azurearm.WriteCErr(w, err)
+			return
+		}
+
+		for i := range regs {
+			states[strings.ToLower(regs[i].Namespace)] = regs[i].State
+		}
+	}
+
 	value := make([]map[string]any, 0, len(h.order))
+
 	for _, key := range h.order {
-		value = append(value, h.render(sub, h.byKey[key]))
+		e := h.byKey[key]
+		value = append(value, render(sub, e, cmp.Or(states[key], e.state)))
 	}
 
 	azurearm.WriteJSON(w, http.StatusOK, map[string]any{valueKey: value})
@@ -324,7 +370,7 @@ func (h *Handler) AdmitWrite(sub, namespace string) (ok bool, message string) {
 
 // render builds the ARM Provider JSON object for one entry. At tenant scope
 // (sub == "") a provider carries no registration state.
-func (h *Handler) render(sub string, e *providerEntry) map[string]any {
+func render(sub string, e *providerEntry, state string) map[string]any {
 	out := map[string]any{
 		"id":            "/providers/" + e.namespace,
 		"namespace":     e.namespace,
@@ -333,7 +379,7 @@ func (h *Handler) render(sub string, e *providerEntry) map[string]any {
 
 	if sub != "" {
 		out["id"] = "/subscriptions/" + sub + "/providers/" + e.namespace
-		out["registrationState"] = h.store.State(sub, e.namespace, e.state)
+		out["registrationState"] = state
 		out["registrationPolicy"] = registrationPolicy
 	}
 

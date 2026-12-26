@@ -69,14 +69,13 @@ func TestProviderNativeServicesSynthesized(t *testing.T) {
 		prov, native string
 		wantOps      bool
 	}{
-		"eks":            {"aws", "EKS", true},
-		"aks":            {"azure", "AKS", true},
-		"gke":            {"gcp", "GKE", true},
-		"sts":            {"aws", "STS", true}, // wire-only, ops from nativeWireOperations
-		"rds":            {"aws", "RDS", true},
-		"redshift":       {"", "", false}, // Redshift is the relationaldb native, not a synth service
-		"resourcegroups": {"azure", "ResourceGroups", true},
-		"workrequest":    {"oci", "Workrequest", true},
+		"eks":         {"aws", "EKS", true},
+		"aks":         {"azure", "AKS", true},
+		"gke":         {"gcp", "GKE", true},
+		"sts":         {"aws", "STS", true}, // wire-only, ops from nativeWireOperations
+		"rds":         {"aws", "RDS", true},
+		"redshift":    {"", "", false}, // Redshift is the relationaldb native, not a synth service
+		"workrequest": {"oci", "Workrequest", true},
 	}
 
 	for name, want := range cases {

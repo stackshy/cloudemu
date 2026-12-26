@@ -6,12 +6,14 @@
 package predefinedtags
 
 import (
+	"context"
 	"sort"
 	"strings"
 	"sync"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/services/predefinedtags/driver"
 )
 
 const (
@@ -22,26 +24,18 @@ const (
 // reservedPrefixes are the tag-name prefixes ARM keeps for its own use.
 func reservedPrefixes() []string { return []string{"microsoft", "azure", "windows"} }
 
-// Name is a predefined tag name with its predefined values, in the casing
-// first used.
-type Name struct {
-	Subscription string   `json:"subscription"`
-	Name         string   `json:"name"`
-	Values       []string `json:"values,omitempty"`
-}
+var _ driver.PredefinedTags = (*Mock)(nil)
 
 // Mock is the predefined-tag store keyed by subscription and lower-cased tag
 // name (tag names are case-insensitive).
-//
-//cloudemu:nointercept H1-def-driverless-providers: no driver interface
 type Mock struct {
 	mu    sync.Mutex
-	store *memstore.Store[Name]
+	store *memstore.Store[driver.Name]
 }
 
 // New returns an empty store.
 func New() *Mock {
-	return &Mock{store: memstore.New[Name]()}
+	return &Mock{store: memstore.New[driver.Name]()}
 }
 
 func key(sub, name string) string {
@@ -68,35 +62,35 @@ func ValidateName(name string) error {
 	return nil
 }
 
-// CreateName predefines a tag name. It reports whether the name is new; an
-// existing name is returned unchanged.
-func (m *Mock) CreateName(sub, name string) (Name, bool, error) {
+// CreateOrUpdateTagName predefines a tag name. It reports whether the name is
+// new; an existing name is returned unchanged.
+func (m *Mock) CreateOrUpdateTagName(_ context.Context, sub, name string) (tag *driver.Name, created bool, err error) {
 	if err := ValidateName(name); err != nil {
-		return Name{}, false, err
+		return nil, false, err
 	}
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	if n, ok := m.store.Get(key(sub, name)); ok {
-		return n, false, nil
+		return copyOf(n), false, nil
 	}
 
-	n := Name{Subscription: sub, Name: name}
+	n := driver.Name{Subscription: sub, Name: name}
 	m.store.Set(key(sub, name), n)
 
-	return n, true, nil
+	return copyOf(n), true, nil
 }
 
-// CreateValue predefines a value under a tag name, predefining the name too
-// when needed. It reports whether the value is new.
-func (m *Mock) CreateValue(sub, name, value string) (Name, bool, error) {
+// CreateOrUpdateTagValue predefines a value under a tag name, predefining the
+// name too when needed. It reports whether the value is new.
+func (m *Mock) CreateOrUpdateTagValue(_ context.Context, sub, name, value string) (tag *driver.Name, created bool, err error) {
 	if err := ValidateName(name); err != nil {
-		return Name{}, false, err
+		return nil, false, err
 	}
 
 	if len(value) > maxValueLen {
-		return Name{}, false, cerrors.Newf(cerrors.InvalidArgument,
+		return nil, false, cerrors.Newf(cerrors.InvalidArgument,
 			"The tag value '%s' is invalid. A tag value can have a maximum of %d characters.", value, maxValueLen)
 	}
 
@@ -105,12 +99,12 @@ func (m *Mock) CreateValue(sub, name, value string) (Name, bool, error) {
 
 	n, ok := m.store.Get(key(sub, name))
 	if !ok {
-		n = Name{Subscription: sub, Name: name}
+		n = driver.Name{Subscription: sub, Name: name}
 	}
 
 	for _, v := range n.Values {
 		if v == value {
-			return n, false, nil
+			return copyOf(n), false, nil
 		}
 	}
 
@@ -120,14 +114,14 @@ func (m *Mock) CreateValue(sub, name, value string) (Name, bool, error) {
 	n.Values = values
 	m.store.Set(key(sub, name), n)
 
-	return n, true, nil
+	return copyOf(n), true, nil
 }
 
-// DeleteName removes a predefined tag name. inUse reports whether any
+// DeleteTagName removes a predefined tag name. inUse reports whether any
 // resource or resource group carries the name; ARM refuses to delete a name in
 // use or one that still has predefined values. It reports whether the name
 // existed.
-func (m *Mock) DeleteName(sub, name string, inUse bool) (bool, error) {
+func (m *Mock) DeleteTagName(_ context.Context, sub, name string, inUse bool) (bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -151,10 +145,10 @@ func (m *Mock) DeleteName(sub, name string, inUse bool) (bool, error) {
 	return true, nil
 }
 
-// DeleteValue removes a predefined value. inUse reports whether a resource
+// DeleteTagValue removes a predefined value. inUse reports whether a resource
 // carries the name with this value; ARM refuses to delete it then. It
 // reports whether the value existed.
-func (m *Mock) DeleteValue(sub, name, value string, inUse bool) (bool, error) {
+func (m *Mock) DeleteTagValue(_ context.Context, sub, name, value string, inUse bool) (bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -186,19 +180,25 @@ func (m *Mock) DeleteValue(sub, name, value string, inUse bool) (bool, error) {
 	return true, nil
 }
 
-// List returns the predefined names of a subscription.
-func (m *Mock) List(sub string) []Name {
+// ListTagNames returns the predefined names of a subscription.
+func (m *Mock) ListTagNames(_ context.Context, sub string) ([]driver.Name, error) {
 	prefix := strings.ToLower(sub) + "\x00"
 
-	var out []Name
+	var out []driver.Name
 
 	for k, n := range m.store.All() {
 		if strings.HasPrefix(k, prefix) {
-			out = append(out, n)
+			out = append(out, n.Clone())
 		}
 	}
 
 	sort.Slice(out, func(i, j int) bool { return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name) })
 
-	return out
+	return out, nil
+}
+
+func copyOf(n driver.Name) *driver.Name {
+	n = n.Clone()
+
+	return &n
 }

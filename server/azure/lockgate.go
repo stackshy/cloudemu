@@ -29,8 +29,12 @@ type preDispatch = func(http.ResponseWriter, *http.Request) (*http.Request, bool
 //     covering locks; a blocked request gets a 409 ScopeLocked and stops.
 //
 // The gate reads only method and path, never the body, so it composes cleanly
-// with the auth gate in either order.
+// with the auth gate in either order. Without a locks handler there is no gate.
 func newLockGate(h *locks.Handler) preDispatch {
+	if h == nil {
+		return nil
+	}
+
 	return func(w http.ResponseWriter, r *http.Request) (*http.Request, bool) {
 		if !isControlPlane(r.URL.Path) {
 			return r, true

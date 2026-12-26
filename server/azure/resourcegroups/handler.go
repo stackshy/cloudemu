@@ -26,12 +26,14 @@ import (
 	"sync"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	azrg "github.com/stackshy/cloudemu/v2/providers/azure/resourcegroups"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/azure/resourcegraph"
 	"github.com/stackshy/cloudemu/v2/server/azure/subscriptions"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
+	"github.com/stackshy/cloudemu/v2/services/resourcegroups/driver"
 )
 
 // templateAPIVersion is the apiVersion stamped onto every resource entry in an
@@ -106,16 +108,11 @@ func purgePhase(p ResourceGroupPurger) int {
 	return PhaseDefault
 }
 
-// Store holds resource-group bodies. Lookups are case-insensitive on the
-// subscription and name, because ARM resolves a resource group that way
-// (create "myRG", get "MYRG"); the body keeps the original-cased name.
-// providers/azure/resourcegroups.Mock implements it.
-type Store interface {
-	Put(sub, name string, body map[string]any) (existed bool)
-	Get(sub, name string) (map[string]any, bool)
-	Exists(sub, name string) bool
-	Delete(sub, name string) bool
-	List(sub string) []map[string]any
+// Backend is what the handler needs of the resource group provider: the group
+// operations, and the lookups the server makes on other requests.
+type Backend interface {
+	driver.ResourceGroups
+	driver.Membership
 }
 
 // Handler serves the resource-group collection and its members.
@@ -123,7 +120,7 @@ type Handler struct {
 	// mu serializes a PATCH read-modify-write against other writes and guards
 	// purgers.
 	mu    sync.RWMutex
-	store Store
+	store Backend
 	// engine backs exportTemplate: the emulator tracks group membership by the
 	// resource group segment already embedded in each resource's own id, so
 	// enumerating "what's in this group" means walking the same cross-service
@@ -168,7 +165,7 @@ func New(engine *resourcediscovery.Engine, purgers ...ResourceGroupPurger) *Hand
 // NewWithStore is New backed by store, so groups live wherever store keeps
 // them (the provider's snapshottable mock in a served emulator). A nil store
 // gets a private in-memory one.
-func NewWithStore(store Store, engine *resourcediscovery.Engine, purgers ...ResourceGroupPurger) *Handler {
+func NewWithStore(store Backend, engine *resourcediscovery.Engine, purgers ...ResourceGroupPurger) *Handler {
 	if store == nil {
 		store = azrg.New(nil)
 	}
@@ -304,9 +301,9 @@ func (h *Handler) serveGroup(w http.ResponseWriter, r *http.Request, sub, name s
 	case http.MethodPatch:
 		h.patch(w, r, sub, name)
 	case http.MethodGet:
-		h.get(w, sub, name)
+		h.get(w, r, sub, name)
 	case http.MethodHead:
-		h.checkExistence(w, sub, name)
+		h.checkExistence(w, r, sub, name)
 	case http.MethodDelete:
 		h.remove(w, r, sub, name)
 	default:
@@ -362,7 +359,12 @@ func (h *Handler) put(w http.ResponseWriter, r *http.Request, sub, name string) 
 		group["managedBy"] = mb
 	}
 
-	existed, oldLoc := h.putGroup(sub, name, group)
+	existed, oldLoc, err := h.putGroup(r.Context(), sub, name, group)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
+
 	if oldLoc != "" {
 		azurearm.WriteError(w, http.StatusConflict, "InvalidResourceGroupLocation",
 			"Invalid resource group location '"+loc+"'. The Resource group already exists in location '"+oldLoc+"'.")
@@ -387,40 +389,45 @@ func (h *Handler) patch(w http.ResponseWriter, r *http.Request, sub, name string
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
-	group, ok := h.store.Get(sub, name)
-	if !ok {
-		azurearm.WriteError(w, http.StatusNotFound, "ResourceGroupNotFound",
-			"Resource group '"+name+"' could not be found.")
-
-		return
-	}
-
 	// PATCH replaces the tags and managedBy fields when supplied and leaves the
 	// rest (location, provisioningState) untouched.
+	changes := map[string]any{}
+
 	if tags, present := body["tags"]; present {
-		group["tags"] = tags
+		changes["tags"] = tags
 	}
 
 	if mb, present := body["managedBy"].(string); present {
-		group["managedBy"] = mb
+		changes["managedBy"] = mb
 	}
 
-	h.store.Put(sub, name, group)
+	group, err := h.store.UpdateResourceGroup(r.Context(), sub, name, changes)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
 
 	azurearm.WriteJSON(w, http.StatusOK, group)
 }
 
-func (h *Handler) get(w http.ResponseWriter, sub, name string) {
-	group, ok := h.store.Get(sub, name)
-
-	if !ok {
-		azurearm.WriteError(w, http.StatusNotFound, "ResourceGroupNotFound",
-			"Resource group '"+name+"' could not be found.")
-
+func (h *Handler) get(w http.ResponseWriter, r *http.Request, sub, name string) {
+	group, err := h.store.GetResourceGroup(r.Context(), sub, name)
+	if err != nil {
+		writeErr(w, err)
 		return
 	}
 
 	azurearm.WriteJSON(w, http.StatusOK, group)
+}
+
+// writeErr writes a driver error. A missing group has its own ARM code.
+func writeErr(w http.ResponseWriter, err error) {
+	if cerrors.IsNotFound(err) {
+		azurearm.WriteError(w, http.StatusNotFound, "ResourceGroupNotFound", cerrors.Message(err))
+		return
+	}
+
+	azurearm.WriteCErr(w, err)
 }
 
 // checkExistence answers a HEAD request (armresources'
@@ -428,8 +435,14 @@ func (h *Handler) get(w http.ResponseWriter, sub, name string) {
 // when the group exists and 404 with no body otherwise: the SDK's response
 // handler only accepts those two codes and errors on any other status,
 // including a 200 carrying a JSON body.
-func (h *Handler) checkExistence(w http.ResponseWriter, sub, name string) {
-	if !h.store.Exists(sub, name) {
+func (h *Handler) checkExistence(w http.ResponseWriter, r *http.Request, sub, name string) {
+	exists, err := h.store.CheckResourceGroupExistence(r.Context(), sub, name)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
+
+	if !exists {
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
@@ -438,7 +451,13 @@ func (h *Handler) checkExistence(w http.ResponseWriter, sub, name string) {
 }
 
 func (h *Handler) list(w http.ResponseWriter, r *http.Request, sub string) {
-	groups := filterByTag(h.store.List(sub), r.URL.Query().Get("$filter"))
+	all, err := h.store.ListResourceGroups(r.Context(), sub)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
+
+	groups := filterByTag(all, r.URL.Query().Get("$filter"))
 	page, next := azurearm.Paginate(r, groups, azurearm.DefaultPageSize)
 
 	resp := map[string]any{"value": page}
@@ -458,8 +477,13 @@ func (h *Handler) remove(w http.ResponseWriter, r *http.Request, sub, name strin
 
 	h.mu.Lock()
 	group, _ := h.store.Get(sub, name)
-	existed := h.store.Delete(sub, name)
+	existed, err := h.store.DeleteResourceGroup(r.Context(), sub, name)
 	h.mu.Unlock()
+
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
 
 	// Real ARM answers a delete of a group that does not exist with 404
 	// ResourceGroupNotFound (az group delete fails with it); the SDK delete
@@ -685,7 +709,7 @@ func exportResourceEntry(r *resourcediscovery.Resource) map[string]any {
 // putGroup writes the group and reports whether a group of that name already
 // existed (an update rather than a create). When the existing group lives in a
 // different location nothing is written and conflictLoc is that location.
-func (h *Handler) putGroup(sub, name string, group map[string]any) (existed bool, conflictLoc string) {
+func (h *Handler) putGroup(ctx context.Context, sub, name string, group map[string]any) (existed bool, conflictLoc string, err error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
@@ -694,14 +718,16 @@ func (h *Handler) putGroup(sub, name string, group map[string]any) (existed bool
 		newLoc, _ := group["location"].(string)
 
 		if subscriptions.NormalizeLocation(curLoc) != subscriptions.NormalizeLocation(newLoc) {
-			return true, curLoc
+			return true, curLoc, nil
 		}
 
 		// The location is fixed at creation; keep the stored spelling.
 		group["location"] = curLoc
 	}
 
-	return h.store.Put(sub, name, group), ""
+	existed, err = h.store.CreateOrUpdateResourceGroup(ctx, sub, name, group)
+
+	return existed, "", err
 }
 
 var (
