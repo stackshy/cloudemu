@@ -191,13 +191,13 @@ func (m *Mock) newKeyLocked(spec *KeySpec, mode string, material []byte) *keyDat
 		FreeformTags:   copyTags(spec.FreeformTags),
 	}
 
-	m.keys.Set(id, k)
 	k.CurrentVersion = m.newKeyVersionLocked(k, material).ID
+	m.keys.Set(id, k)
 
 	return k
 }
 
-// newKeyVersionLocked mints a key version and points the key at it.
+// newKeyVersionLocked mints a version of k. The caller points the key at it.
 func (m *Mock) newKeyVersionLocked(k *keyData, material []byte) *keyVersionData {
 	kv := &keyVersionData{
 		ID:          m.newOCID(typeKeyVersion),
@@ -288,19 +288,31 @@ func (m *Mock) UpdateKey(id string, upd Update) (*KeyInfo, error) {
 		return nil, err
 	}
 
-	if upd.DisplayName != nil {
-		k.DisplayName = *upd.DisplayName
-	}
+	return m.changeKeyLocked(id, func(k *keyData) {
+		if upd.DisplayName != nil {
+			k.DisplayName = *upd.DisplayName
+		}
 
-	if upd.FreeformTags != nil {
-		k.FreeformTags = copyTags(upd.FreeformTags)
-	}
+		if upd.FreeformTags != nil {
+			k.FreeformTags = copyTags(upd.FreeformTags)
+		}
+	}), nil
+}
 
-	k.Etag = newEtag()
+// changeKeyLocked edits the key stored under id, gives it a new etag and
+// returns it. Callers hold mu and have found the key.
+func (m *Mock) changeKeyLocked(id string, fn func(*keyData)) *KeyInfo {
+	var info KeyInfo
 
-	info := m.toKeyInfo(k)
+	m.keys.Update(id, func(k *keyData) *keyData {
+		fn(k)
+		k.Etag = newEtag()
+		info = m.toKeyInfo(k)
 
-	return &info, nil
+		return k
+	})
+
+	return &info
 }
 
 // changesKey reports whether the update would alter the key.
@@ -329,11 +341,7 @@ func (m *Mock) ScheduleKeyDeletion(id, at, ifMatch string) (*KeyInfo, error) {
 		return nil, err
 	}
 
-	m.markKeyPendingLocked(k, when, false)
-
-	info := m.toKeyInfo(k)
-
-	return &info, nil
+	return m.markKeyPendingLocked(id, when, false), nil
 }
 
 // CancelKeyDeletion returns a key scheduled for deletion to the state it was
@@ -351,11 +359,7 @@ func (m *Mock) CancelKeyDeletion(id, ifMatch string) (*KeyInfo, error) {
 		return nil, cerrors.Newf(cerrors.FailedPrecondition, "key %s is not scheduled for deletion", id)
 	}
 
-	restoreKey(k)
-
-	info := m.toKeyInfo(k)
-
-	return &info, nil
+	return m.changeKeyLocked(id, restoreKey), nil
 }
 
 // ChangeKeyCompartment moves a key to another compartment and returns the
@@ -369,7 +373,11 @@ func (m *Mock) ChangeKeyCompartment(id, compartmentID, ifMatch string) (string, 
 		return "", err
 	}
 
-	return moveCompartment(&k.Scope, &k.Etag, compartmentID, ifMatch)
+	if err := checkMove(compartmentID, k.Etag, ifMatch); err != nil {
+		return "", err
+	}
+
+	return m.changeKeyLocked(id, func(k *keyData) { k.Scope = scope.Scope{Compartment: compartmentID} }).Etag, nil
 }
 
 // CreateKeyVersion rotates a key: it mints a new version and makes it the
@@ -394,8 +402,7 @@ func (m *Mock) CreateKeyVersion(keyID string) (*KeyVersionInfo, error) {
 	}
 
 	kv := m.newKeyVersionLocked(k, material)
-	k.CurrentVersion = kv.ID
-	k.Etag = newEtag()
+	m.changeKeyLocked(keyID, func(k *keyData) { k.CurrentVersion = kv.ID })
 
 	info := toKeyVersionInfo(kv)
 

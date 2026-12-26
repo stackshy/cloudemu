@@ -142,7 +142,7 @@ func (m *Mock) planPut(bucket, key string, data []byte, opts *PutOptions) (*buck
 		ETag:         newETag(),
 		TimeCreated:  created,
 		TimeModified: now,
-		Metadata:     cloneMeta(opts.Metadata),
+		Metadata:     maps.Clone(opts.Metadata),
 		StorageTier:  orDefault(opts.StorageTier, bkt.StorageTier),
 	}
 	stampVersionLocked(bkt, obj)
@@ -312,7 +312,7 @@ func (m *Mock) planRename(bucket, sourceName, newName string) (*bucketData, *obj
 	moved := *src
 	moved.Name = newName
 	moved.TimeModified = m.now()
-	moved.Metadata = cloneMeta(src.Metadata)
+	moved.Metadata = maps.Clone(src.Metadata)
 
 	stampVersionLocked(bkt, &moved)
 
@@ -401,9 +401,9 @@ func (m *Mock) planCopy(spec CopySpec) (*bucketData, *objectData, config.Storage
 		return fail(err)
 	}
 
-	metadata := cloneMeta(src.metadata)
+	metadata := maps.Clone(src.metadata)
 	if spec.Metadata != nil {
-		metadata = cloneMeta(spec.Metadata)
+		metadata = maps.Clone(spec.Metadata)
 	}
 
 	now := m.now()
@@ -466,7 +466,7 @@ func copySourceLocked(bkt *bucketData, spec CopySpec) (*objectVersion, error) {
 		return versionOf(obj), nil
 	}
 
-	for _, v := range bkt.versions[spec.SourceObject] {
+	for _, v := range chainOf(bkt, spec.SourceObject) {
 		if v.versionID == spec.SourceVersionID && !v.deleteMarker {
 			return v, nil
 		}
@@ -599,7 +599,7 @@ func infoOf(obj *objectData) driver.ObjectInfo {
 		ContentType:  obj.ContentType,
 		ETag:         obj.ETag,
 		LastModified: obj.TimeModified,
-		Metadata:     cloneMeta(obj.Metadata),
+		Metadata:     maps.Clone(obj.Metadata),
 		VersionID:    obj.VersionID,
 	}
 }
@@ -615,7 +615,7 @@ func detailsOf(obj *objectData) ObjectDetails {
 		TimeCreated:  obj.TimeCreated,
 		TimeModified: obj.TimeModified,
 		StorageTier:  obj.StorageTier,
-		Metadata:     cloneMeta(obj.Metadata),
+		Metadata:     maps.Clone(obj.Metadata),
 		VersionID:    obj.VersionID,
 	}
 }
@@ -629,18 +629,27 @@ func (m *Mock) UpdateObjectMetadata(ctx context.Context, bucket, key string, met
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	return m.changeObjectLocked(bucket, key, func(obj *objectData) {
+		obj.Metadata = maps.Clone(metadata)
+		obj.TimeModified = m.now()
+	})
+}
+
+// changeObjectLocked edits an object's current version. Callers hold mu for
+// writing.
+func (m *Mock) changeObjectLocked(bucket, key string, fn func(*objectData)) error {
 	bkt, err := m.bucketLocked(bucket)
 	if err != nil {
 		return err
 	}
 
-	obj, err := objectLocked(bkt, key)
-	if err != nil {
-		return err
-	}
+	if !bkt.objects.Update(key, func(obj *objectData) *objectData {
+		fn(obj)
 
-	obj.Metadata = maps.Clone(metadata)
-	obj.TimeModified = m.now()
+		return obj
+	}) {
+		return objectNotFound(bucket, key)
+	}
 
 	return nil
 }
@@ -657,17 +666,5 @@ func (m *Mock) UpdateObjectStorageTier(ctx context.Context, bucket, key, tier st
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	bkt, err := m.bucketLocked(bucket)
-	if err != nil {
-		return err
-	}
-
-	obj, err := objectLocked(bkt, key)
-	if err != nil {
-		return err
-	}
-
-	obj.StorageTier = tier
-
-	return nil
+	return m.changeObjectLocked(bucket, key, func(obj *objectData) { obj.StorageTier = tier })
 }

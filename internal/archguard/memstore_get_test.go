@@ -25,7 +25,7 @@ import (
 // same function: the edit went to a clone, so the variable is stale. Writes
 // go through Update, UpdateOrDelete, Mutate or Cell.Mutate. Scope:
 // providers/** and services/**. Lines are path:Func or path:Type.Method,
-// each with the migration commit that removes it.
+// allow lines only.
 func TestGuardNoWriteThroughGet(t *testing.T) {
 	s := repo(t)
 	pkgs := s.packages(t, prodFiles(s.files, storageScope()))
@@ -35,7 +35,7 @@ func TestGuardNoWriteThroughGet(t *testing.T) {
 		sites = append(sites, sharedWriteSites(p)...)
 	}
 
-	checkStorageRatchet(t, "memstore_get", sites, nil)
+	checkRatchetClasses(t, "memstore_get", sites, classAllow)
 }
 
 func TestNoWriteThroughGetFixtures(t *testing.T) {

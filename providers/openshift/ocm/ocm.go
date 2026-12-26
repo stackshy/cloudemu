@@ -13,7 +13,6 @@ package ocm
 
 import (
 	"context"
-	"maps"
 	"regexp"
 	"sync"
 	"time"
@@ -205,15 +204,15 @@ func (m *Mock) CreateCluster(_ context.Context, input ClusterInput) (*Cluster, e
 		ConsoleURL:    "https://console-openshift-console.apps." + input.Name + ".cloudemu.openshiftapps.com",
 		Product:       product,
 		CreatedAt:     m.now(),
-		Properties:    maps.Clone(input.Properties),
+		Properties:    input.Properties,
 
 		STSRoleARN:        input.STSRoleARN,
 		STSSupportRoleARN: input.STSSupportRoleARN,
 	}
 
-	m.clusters.Set(id, cluster)
+	m.clusters.Set(id, cluster.Clone())
 
-	out := cloneCluster(cluster)
+	out := cluster.Clone()
 
 	return &out, nil
 }
@@ -228,7 +227,7 @@ func (m *Mock) GetCluster(_ context.Context, id string) (*Cluster, error) {
 		return nil, cerrors.Newf(cerrors.NotFound, "ocm: cluster not found: %s", id)
 	}
 
-	out := cloneCluster(cluster)
+	out := cluster.Clone()
 
 	return &out, nil
 }
@@ -240,18 +239,10 @@ func (m *Mock) ListClusters(_ context.Context) []Cluster {
 
 	all := m.clusters.SortedValues()
 	for i := range all {
-		all[i] = cloneCluster(all[i])
+		all[i] = all[i].Clone()
 	}
 
 	return all
-}
-
-// cloneCluster copies c with its own Properties map, so a caller cannot change
-// the stored cluster through a returned value.
-func cloneCluster(c Cluster) Cluster { //nolint:gocritic // hugeParam: value copy is the point.
-	c.Properties = maps.Clone(c.Properties)
-
-	return c
 }
 
 // DeleteCluster tears down a cluster and its data plane. The emulator removes

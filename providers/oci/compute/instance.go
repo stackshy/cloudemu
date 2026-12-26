@@ -336,10 +336,10 @@ func (m *Mock) storeInstance(cfg driver.InstanceConfig, at placement) (*instance
 		details.BootVolumeID = m.newBootVolume(ad, imageID, details.DisplayName, bootSize)
 	}
 
-	m.attachBootVolume(id, details.BootVolumeID, ad)
+	m.attachBootVolume(id, details.BootVolumeID, ad, "")
 
 	if at.VNICID != "" {
-		m.addVNICAttachment(id, at, details.DisplayName)
+		m.addVNICAttachment(id, at, details.DisplayName, 0)
 	}
 
 	m.details.Set(id, details)
@@ -686,7 +686,7 @@ func (m *Mock) InstanceDetails(id string) (InstanceDetails, bool) {
 
 	d, ok := m.details.Get(id)
 
-	return d, ok
+	return d.Clone(), ok
 }
 
 // SetInstanceDetails records the OCI-only attributes a launch or update
@@ -702,6 +702,7 @@ func (m *Mock) SetInstanceDetails(id string, d InstanceDetails) error {
 		return instanceNotFound(id)
 	}
 
+	d = d.Clone()
 	// The launch-time facts the caller cannot change are carried over.
 	d.BootVolumeID = held.BootVolumeID
 	d.VNICID = held.VNICID

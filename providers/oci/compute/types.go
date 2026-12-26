@@ -52,7 +52,7 @@ type InstanceDetails struct {
 	// Metadata is OCI's instance metadata. An SSH public key lives here under
 	// ssh_authorized_keys; OCI models no key pair resource.
 	Metadata         map[string]string
-	ExtendedMetadata map[string]any
+	ExtendedMetadata map[string]any //clonegen:tree
 	ShapeConfig      *ShapeConfig
 	SourceDetails    SourceDetails
 	AgentConfig      *AgentConfig

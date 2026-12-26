@@ -77,7 +77,7 @@ type policy struct {
 	VersionDate    string
 	Scope          scope.Scope
 	FreeformTags   map[string]string
-	parsed         []statement
+	parsed         []statement //clonegen:share
 	versions       []*policyRevision
 	versionCounter int
 }
@@ -182,34 +182,40 @@ func (m *Mock) UpdateStatementPolicy(
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	p, ok := m.policies.Get(id)
-	if !ok {
+	var out *StatementPolicyInfo
+
+	found, err := m.policies.Mutate(id, func(pp **policy) error {
+		if err := (*pp).apply(&upd, m.now()); err != nil {
+			return err
+		}
+
+		out = toStatementPolicyInfo(*pp)
+
+		return nil
+	})
+	if !found {
 		return nil, policyNotFound(id)
 	}
 
-	// Validate before touching anything so a bad date never leaves a
-	// half-applied update behind.
+	return out, err
+}
+
+// apply edits a policy as of now. When it fails, p is not fit to store.
+func (p *policy) apply(upd *PolicyUpdate, now string) error {
 	if upd.VersionDate != nil {
 		if err := validateVersionDate(*upd.VersionDate); err != nil {
-			return nil, err
+			return err
 		}
+
+		p.VersionDate = *upd.VersionDate
 	}
 
 	if upd.Statements != nil {
-		parsed, err := parseStatements(upd.Statements)
-		if err != nil {
-			return nil, err
+		if err := p.setStatements(upd.Statements); err != nil {
+			return err
 		}
 
-		now := m.now()
-		p.parsed = parsed
-		p.Statements = copyStrings(upd.Statements)
-
 		p.addRevision(upd.Statements, now, true)
-	}
-
-	if upd.VersionDate != nil {
-		p.VersionDate = *upd.VersionDate
 	}
 
 	if upd.Description != "" {
@@ -220,9 +226,20 @@ func (m *Mock) UpdateStatementPolicy(
 		p.FreeformTags = copyTags(upd.FreeformTags)
 	}
 
-	m.policies.Set(id, p)
+	return nil
+}
 
-	return toStatementPolicyInfo(p), nil
+// setStatements parses statements and makes them the policy's current ones.
+func (p *policy) setStatements(statements []string) error {
+	parsed, err := parseStatements(statements)
+	if err != nil {
+		return err
+	}
+
+	p.parsed = parsed
+	p.Statements = copyStrings(statements)
+
+	return nil
 }
 
 // DeleteStatementPolicy deletes the policy with the given OCID.

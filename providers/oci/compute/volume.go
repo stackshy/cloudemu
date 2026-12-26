@@ -448,9 +448,7 @@ func (m *Mock) GetVolumeAttachment(_ context.Context, attachmentID string) (*Vol
 		return nil, notFoundf("volume attachment %q not found", attachmentID)
 	}
 
-	out := *a
-
-	return &out, nil
+	return a.Clone(), nil
 }
 
 // ListVolumeAttachments returns the volume attachments in a compartment,
@@ -496,28 +494,29 @@ func (m *Mock) UpdateBlockVolume(_ context.Context, id string, upd Update, sizeI
 			"vpusPerGB %d must be 0, 10, 20 or 30 to 120 in steps of 10", vpusPerGB)
 	}
 
-	m.volumes.Update(id, func(v *volumeData) *volumeData {
+	var info driver.VolumeInfo
+
+	m.volumes.Update(id, func(vol *volumeData) *volumeData {
 		if sizeInGBs != 0 {
-			v.Size = sizeInGBs
+			vol.Size = sizeInGBs
 		}
 
 		if vpusPerGB != 0 {
-			v.VpusPerGB = vpusPerGB
+			vol.VpusPerGB = vpusPerGB
 		}
 
 		if upd.DisplayName != nil {
-			v.Tags = withTag(v.Tags, TagDisplayName, *upd.DisplayName)
+			vol.Tags = withTag(vol.Tags, TagDisplayName, *upd.DisplayName)
 		}
 
 		if upd.Tags != nil {
-			v.Tags = replaceTags(v.Tags, upd.Tags)
+			vol.Tags = replaceTags(vol.Tags, upd.Tags)
 		}
 
-		return v
-	})
+		info = toVolumeInfo(vol)
 
-	updated, _ := m.volumes.Get(id)
-	info := toVolumeInfo(updated)
+		return vol
+	})
 
 	return &info, nil
 }

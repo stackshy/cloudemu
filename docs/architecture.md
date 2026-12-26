@@ -179,7 +179,7 @@ The architecture audit found the issues below. `internal/servetest` parses this 
 | A7 | open | - | WS2-40 | STS and GCP OAuth credentials die on restart |
 | A8 | open | - | WS2-20 | Savings Plans per region |
 | A9 | open | - | WS3-35 | Handler-held data missing from resource lists |
-| A10 | open | - | WS4-26 | Store hands out shared pointers |
+| A10 | fixed | - | WS4-26 | Store hands out shared pointers |
 | A11 | fixed | - | WS1-P05 | Counters and locks survive reset |
 | A12 | open | - | WS1-P15a | Kubernetes serving CA changes on every start |
 | B1 | open | - | WS1-P18 | Bad state file silently replaced |

@@ -101,7 +101,7 @@ func (m *Mock) snapshotPolicies() map[string]*policySnapshot {
 			VersionDate:    p.VersionDate,
 			Scope:          p.Scope,
 			FreeformTags:   copyTags(p.FreeformTags),
-			Versions:       p.versions,
+			Versions:       p.Clone().versions,
 			VersionCounter: p.versionCounter,
 		}
 	}

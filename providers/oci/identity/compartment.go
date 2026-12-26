@@ -142,21 +142,29 @@ func (m *Mock) UpdateCompartment(
 			return nil, cerrors.Newf(cerrors.AlreadyExists,
 				"compartment %q already exists in %q", upd.Name, c.Scope.Compartment)
 		}
-
-		c.Name = upd.Name
 	}
 
-	if upd.Description != "" {
-		c.Description = upd.Description
-	}
+	var out *CompartmentInfo
 
-	if upd.FreeformTags != nil {
-		c.FreeformTags = copyTags(upd.FreeformTags)
-	}
+	m.compartments.Update(id, func(edit *compartment) *compartment {
+		if upd.Name != "" {
+			edit.Name = upd.Name
+		}
 
-	m.compartments.Set(id, c)
+		if upd.Description != "" {
+			edit.Description = upd.Description
+		}
 
-	return toCompartmentInfo(c), nil
+		if upd.FreeformTags != nil {
+			edit.FreeformTags = copyTags(upd.FreeformTags)
+		}
+
+		out = toCompartmentInfo(edit)
+
+		return edit
+	})
+
+	return out, nil
 }
 
 // DeleteCompartment deletes an empty compartment. Real OCI refuses while

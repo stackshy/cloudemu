@@ -83,8 +83,7 @@ var (
 
 // Mock is an in-memory mock implementation of OCI Compute and Block Volume.
 type Mock struct {
-	// mu guards the fields of stored values and spans the reads and writes a
-	// single operation makes across stores: launching an instance writes the
+	// mu spans the reads and writes a single operation makes across stores: launching an instance writes the
 	// instance, its VNIC attachment and its boot volume, and a detach reads
 	// one store before writing another.
 	mu sync.RWMutex
@@ -280,9 +279,10 @@ func describeResources[T any, R any](store *memstore.Store[T], ids []string, toI
 
 // listScoped returns the values of a store that live in a compartment and
 // satisfy match, ordered by OCID. A nil match keeps everything.
-func listScoped[T any](m *Mock, store *memstore.Store[*T], compartmentID string,
-	id func(*T) string, match func(*T) bool,
-) []T {
+func listScoped[T any, P interface {
+	*T
+	memstore.Cloner[P]
+}](m *Mock, store *memstore.Store[P], compartmentID string, id func(P) string, match func(P) bool) []T {
 	out := make([]T, 0)
 
 	for _, v := range store.SortedValues() {
@@ -294,7 +294,7 @@ func listScoped[T any](m *Mock, store *memstore.Store[*T], compartmentID string,
 			continue
 		}
 
-		out = append(out, *v)
+		out = append(out, *v.Clone())
 	}
 
 	return out
@@ -326,16 +326,6 @@ func copyStrings(src []string) []string {
 	copy(out, src)
 
 	return out
-}
-
-// appendItem returns a fresh slice with v appended. Mutation under a store's
-// lock swaps whole slices rather than growing one in place, so a reader
-// holding the old slice keeps a consistent view of it.
-func appendItem[T any](src []T, v T) []T {
-	out := make([]T, len(src), len(src)+1)
-	copy(out, src)
-
-	return append(out, v)
 }
 
 // replaceTags returns an update's freeform tags in place of the current ones,

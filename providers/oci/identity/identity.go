@@ -116,9 +116,9 @@ type authToken struct {
 
 // Mock is an in-memory mock implementation of the OCI Identity service.
 type Mock struct {
-	// mu guards the fields of stored values. Each store locks its own map, but
-	// update paths mutate the pointers that map hands back, which readers such
-	// as Evaluate walk at the same time.
+	// mu covers operations that span more than one store or a whole one: a
+	// name check and the write after it, a user and its memberships, and
+	// Evaluate, which walks policies and compartments together.
 	mu sync.RWMutex
 
 	users         *memstore.Store[*principal]
@@ -250,22 +250,25 @@ func listPrincipals(store *memstore.Store[*principal], compartmentID string) []P
 func updatePrincipal(
 	store *memstore.Store[*principal], kind, id string, upd Update,
 ) (*PrincipalInfo, error) {
-	p, ok := store.Get(id)
-	if !ok {
+	var out *PrincipalInfo
+
+	if !store.Update(id, func(p *principal) *principal {
+		if upd.Description != "" {
+			p.Description = upd.Description
+		}
+
+		if upd.FreeformTags != nil {
+			p.FreeformTags = copyTags(upd.FreeformTags)
+		}
+
+		out = toPrincipalInfo(p)
+
+		return p
+	}) {
 		return nil, cerrors.Newf(cerrors.NotFound, "%s %q not found", kind, id)
 	}
 
-	if upd.Description != "" {
-		p.Description = upd.Description
-	}
-
-	if upd.FreeformTags != nil {
-		p.FreeformTags = copyTags(upd.FreeformTags)
-	}
-
-	store.Set(id, p)
-
-	return toPrincipalInfo(p), nil
+	return out, nil
 }
 
 // findByName returns the first principal with the given name. OCI user and

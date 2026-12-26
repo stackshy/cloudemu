@@ -185,16 +185,16 @@ type tableData struct {
 	// ttl is the portable attribute-based TTL, kept apart from the schema's
 	// table-level one so a portable caller and the DDL cannot overwrite
 	// each other. A row expires when either says so.
-	ttl   driver.TTLConfig
-	items *memstore.Store[map[string]any] // with a view for the table and each index, for Query and Scan
+	ttl driver.TTLConfig
+	// items has a view for the table and each index, for Query and Scan. The
+	// store locks itself, so clones of the table share it.
+	items *memstore.Store[map[string]any] //clonegen:share
 }
 
 // Mock is an in-memory mock implementation of OCI NoSQL Database.
 type Mock struct {
-	// mu guards the fields of stored tables and spans the reads and writes a
-	// single operation makes: each store locks its own map, but the table
-	// pointers it hands back are mutated in place, and the OCI entry points
-	// resolve a name or OCID before touching the rows behind it.
+	// mu spans the reads and writes a single operation makes: the entry points
+	// resolve a name or OCID before touching the table or the rows behind it.
 	mu sync.RWMutex
 
 	// tables is keyed by tableKey: OCI scopes a table name to its compartment,
@@ -385,7 +385,7 @@ func toTable(t *tableData) Table {
 		Name:              t.Name,
 		CompartmentID:     t.Scope.Compartment,
 		DDLStatement:      t.DDLStatement,
-		Schema:            cloneSchema(&t.Schema),
+		Schema:            t.Schema.Clone(),
 		Limits:            t.Limits,
 		LifecycleState:    t.LifecycleState,
 		TimeCreated:       t.TimeCreated,
@@ -393,15 +393,6 @@ func toTable(t *tableData) Table {
 		IsAutoReclaimable: t.IsAutoReclaimable,
 		FreeformTags:      maps.Clone(t.Tags),
 	}
-}
-
-func cloneSchema(s *Schema) Schema {
-	out := *s
-	out.Columns = append([]Column(nil), s.Columns...)
-	out.PrimaryKey = append([]string(nil), s.PrimaryKey...)
-	out.ShardKey = append([]string(nil), s.ShardKey...)
-
-	return out
 }
 
 // visible copies an item without the internal expiry column, which is
@@ -480,10 +471,12 @@ func (m *Mock) CreateTable(_ context.Context, cfg driver.TableConfig) error {
 	}
 
 	for i := range cfg.GSIs {
-		if _, err := m.addIndex(t, indexFromGSI(&cfg.GSIs[i])); err != nil {
+		if _, err := addIndex(t, indexFromGSI(&cfg.GSIs[i])); err != nil {
 			return err
 		}
 	}
+
+	m.storeTable(t)
 
 	return nil
 }
@@ -494,7 +487,8 @@ func defaultLimits() TableLimits {
 	return TableLimits{CapacityMode: CapacityOnDemand}
 }
 
-// newTable records a new table in a compartment. Callers must hold m.mu.
+// newTable builds a new table for a compartment, which the caller finishes and
+// hands to storeTable. Callers must hold m.mu.
 func (m *Mock) newTable(
 	compartmentID, name, ddl string, schema *Schema, limits TableLimits,
 ) (*tableData, error) {
@@ -517,10 +511,34 @@ func (m *Mock) newTable(
 	}
 	t.items = newItems(t)
 
+	return t, nil
+}
+
+// storeTable records a table under its compartment, name and OCID. Callers
+// must hold m.mu.
+func (m *Mock) storeTable(t *tableData) {
+	key := tableKey(t.Scope.Compartment, t.Name)
 	m.tables.Set(key, t)
 	m.names.Set(t.ID, key)
+}
 
-	return t, nil
+// changeTable edits the stored table t came from, stamps it as updated and
+// returns it. A failed fn changes nothing. Callers must hold m.mu.
+func (m *Mock) changeTable(t *tableData, fn func(*tableData) error) (*tableData, error) {
+	out := t
+
+	_, err := m.tables.Mutate(tableKey(t.Scope.Compartment, t.Name), func(p **tableData) error {
+		if err := fn(*p); err != nil {
+			return err
+		}
+
+		(*p).TimeUpdated = m.now()
+		out = *p
+
+		return nil
+	})
+
+	return out, err
 }
 
 // DeleteTable deletes a table and the rows in it.
