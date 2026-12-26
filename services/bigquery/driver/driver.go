@@ -33,7 +33,7 @@ type BigQuery interface {
 	PatchDataset(ctx context.Context, project, datasetID string, patch *DatasetPatch) (*Dataset, error)
 	// UpdateDataset replaces the dataset's mutable fields with the supplied
 	// patch (the datasets.update / HTTP PUT semantics: an omitted field is
-	// cleared).
+	// cleared, except the location and the access list, which are kept).
 	UpdateDataset(ctx context.Context, project, datasetID string, ds *DatasetPatch) (*Dataset, error)
 	// DeleteDataset removes the dataset. When deleteContents is false and the
 	// dataset still holds tables, it returns FailedPrecondition.
@@ -64,7 +64,8 @@ type Dataset struct {
 	FriendlyName string
 	Description  string
 	// DefaultTableExpirationMs is the default table lifetime in milliseconds;
-	// 0 means unset (BigQuery has no valid 0 expiration).
+	// 0 means unset (BigQuery has no valid 0 expiration). A table inserted
+	// without an ExpirationTime expires that long after its creation.
 	DefaultTableExpirationMs int64
 	Location                 string
 	Labels                   map[string]string
@@ -79,12 +80,16 @@ type Dataset struct {
 // supplies. A nil pointer field was omitted by the caller; patch leaves an
 // omitted field unchanged, update clears it.
 type DatasetPatch struct {
+	// Reference, when set, must name the dataset being changed.
+	Reference *DatasetReference
+
 	FriendlyName             *string
 	Description              *string
 	DefaultTableExpirationMs *int64
-	Location                 *string
+	Location                 *string // immutable: a value other than the dataset's location is InvalidArgument
 	Labels                   map[string]string
-	LabelsSet                bool // true when the request supplied a labels object
+	LabelsSet                bool     // true when the request supplied labels; with nil Labels and LabelsRemoved it removes them all
+	LabelsRemoved            []string // label keys a patch deletes (sent with a null value)
 	Access                   []AccessEntry
 	AccessSet                bool // true when the request supplied an access array
 	// Etag, when non-empty, is an optimistic-concurrency precondition: the
@@ -154,12 +159,16 @@ type Table struct {
 
 // TablePatch carries the mutable table fields a patch/update supplies.
 type TablePatch struct {
+	// Reference, when set, must name the table being changed.
+	Reference *TableReference
+
 	FriendlyName     *string
 	Description      *string
 	Schema           []Field
 	SchemaSet        bool // true when the request supplied a schema (even empty)
 	Labels           map[string]string
-	LabelsSet        bool
+	LabelsSet        bool     // as DatasetPatch.LabelsSet
+	LabelsRemoved    []string // as DatasetPatch.LabelsRemoved
 	TimePartitioning *TimePartitioning
 	Clustering       []string
 	ClusteringSet    bool

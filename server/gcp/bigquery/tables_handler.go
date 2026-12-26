@@ -147,6 +147,8 @@ func tableFromWire(wt *wireTable) *driver.Table {
 	}
 
 	if wt.TableReference != nil {
+		tbl.ProjectID = wt.TableReference.ProjectID
+		tbl.DatasetID = wt.TableReference.DatasetID
 		tbl.TableID = wt.TableReference.TableID
 	}
 
@@ -175,7 +177,12 @@ func tablePatchFromBody(w http.ResponseWriter, body []byte) (*driver.TablePatch,
 	}
 
 	keys := presentKeys(body)
-	patch := &driver.TablePatch{Etag: wt.Etag, Labels: wt.Labels, LabelsSet: keys["labels"]}
+	labels, removed := labelsFromBody(body)
+	patch := &driver.TablePatch{Etag: wt.Etag, Labels: labels, LabelsSet: keys["labels"], LabelsRemoved: removed}
+
+	if ref := wt.TableReference; ref != nil {
+		patch.Reference = &driver.TableReference{ProjectID: ref.ProjectID, DatasetID: ref.DatasetID, TableID: ref.TableID}
+	}
 
 	if keys["friendlyName"] {
 		v := wt.FriendlyName

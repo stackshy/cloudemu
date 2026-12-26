@@ -405,7 +405,7 @@ func camelReasonToCode(reason string) string {
 		return codeAlreadyExists
 	case "invalid", "invalidArgument", "badRequest", "required":
 		return codeInvalidArgument
-	case "conditionNotMet", "failedPrecondition", "resourceInUseByAnotherResource",
+	case "conditionNotMet", "failedPrecondition", "resourceInUse", "resourceInUseByAnotherResource",
 		"containerNotEmpty", "cnameResourceRecordSetConflict":
 		return codeFailedPrecondition
 	case "aborted":

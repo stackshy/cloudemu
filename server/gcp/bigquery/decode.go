@@ -62,6 +62,33 @@ func presentKeys(body []byte) map[string]bool {
 	return out
 }
 
+// labelsFromBody splits the labels object of a PATCH/PUT body into the values
+// to store and the keys sent as null, which BigQuery deletes. Both are nil when
+// the body omits labels or sends null for the whole object. The caller has
+// already decoded body, so a malformed one cannot reach here.
+func labelsFromBody(body []byte) (values map[string]string, removed []string) {
+	var raw struct {
+		Labels map[string]*string `json:"labels"`
+	}
+
+	if len(body) == 0 || json.Unmarshal(body, &raw) != nil || raw.Labels == nil {
+		return nil, nil
+	}
+
+	values = map[string]string{}
+
+	for k, v := range raw.Labels {
+		if v == nil {
+			removed = append(removed, k)
+			continue
+		}
+
+		values[k] = *v
+	}
+
+	return values, removed
+}
+
 // datasetPatchFromBody builds a DatasetPatch from a PATCH/PUT body, using the
 // present-key set so an omitted field stays nil (untouched on merge, cleared on
 // replace) while a supplied one is applied.
@@ -72,7 +99,12 @@ func datasetPatchFromBody(w http.ResponseWriter, body []byte) (*driver.DatasetPa
 	}
 
 	keys := presentKeys(body)
-	patch := &driver.DatasetPatch{Etag: wd.Etag, Labels: wd.Labels, LabelsSet: keys["labels"]}
+	labels, removed := labelsFromBody(body)
+	patch := &driver.DatasetPatch{Etag: wd.Etag, Labels: labels, LabelsSet: keys["labels"], LabelsRemoved: removed}
+
+	if ref := wd.DatasetReference; ref != nil {
+		patch.Reference = &driver.DatasetReference{ProjectID: ref.ProjectID, DatasetID: ref.DatasetID}
+	}
 
 	if keys["friendlyName"] {
 		v := wd.FriendlyName
