@@ -1,1 +1,2 @@
 # <old signature><TAB><decision><TAB><commit>: a driver method an owner decision allows to change or go.
+services/monitoring/driver.ActivityLogRecorder.ListActivityLogEvents(ActivityLogQuery) []ActivityLogEvent	OWNER-DECISIONS 23	DEF-driver-azure-insights

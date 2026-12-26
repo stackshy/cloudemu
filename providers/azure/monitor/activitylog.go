@@ -1,6 +1,7 @@
 package monitor
 
 import (
+	"context"
 	"sort"
 	"strings"
 
@@ -65,8 +66,7 @@ func (m *Mock) RecordActivityLogEvent(e *driver.ActivityLogEvent) {
 // resource filters, newest first. A zero query returns every event.
 //
 //nolint:gocritic // q is a small filter struct; by-value matches the driver capability signature.
-//cloudemu:nointercept H1-def-driverless-providers: the driver method takes no context
-func (m *Mock) ListActivityLogEvents(q driver.ActivityLogQuery) []driver.ActivityLogEvent {
+func (m *Mock) ListActivityLogEvents(_ context.Context, q driver.ActivityLogQuery) ([]driver.ActivityLogEvent, error) {
 	m.activityMu.Lock()
 	all := append([]driver.ActivityLogEvent(nil), m.activityLog...)
 	m.activityMu.Unlock()
@@ -99,7 +99,7 @@ func (m *Mock) ListActivityLogEvents(q driver.ActivityLogQuery) []driver.Activit
 		}
 	}
 
-	return matched
+	return matched, nil
 }
 
 // activityMatches reports whether an event satisfies the query's time window

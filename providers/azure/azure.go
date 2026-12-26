@@ -190,59 +190,59 @@ type Provider struct {
 	QueueStorage *servicebus.API `snapshot:"queuestorage"`
 	// TableStorage backs the Azure Table Storage data-plane handler.
 	TableStorage       *tablestorage.API
-	Cache              *cache.API               `snapshot:"cache"`
-	KeyVault           *keyvault.API            `snapshot:"keyvault"`
-	LogAnalytics       *loganalytics.API        `snapshot:"loganalytics"`
-	NotificationHubs   *notificationhubs.API    `snapshot:"notificationhubs"`
-	ACR                *acr.API                 `snapshot:"acr"`
-	ContainerInstances *containerinstances.API  `snapshot:"containerinstances"`
-	EventGrid          *eventgrid.API           `snapshot:"eventgrid"`
-	EventHub           *eventhub.API            `snapshot:"eventhub"`
-	Synapse            *synapse.API             `snapshot:"synapse"`
-	Kusto              *kusto.API               `snapshot:"kusto"`
-	SQL                *sql.API                 `snapshot:"sql"`
-	PostgresFlex       *postgresflex.API        `snapshot:"postgresflex"`
-	MySQLFlex          *mysqlflex.API           `snapshot:"mysqlflex"`
-	AKS                *aks.API                 `snapshot:"aks"`
-	ARO                *aro.API                 `snapshot:"aro"`
-	Databricks         *databricks.API          `snapshot:"databricks"`
-	DataFactory        *datafactory.API         `snapshot:"datafactory"`
-	AI                 *ai.API                  `snapshot:"ai"`
-	Search             *search.API              `snapshot:"search"`
-	ManagedIdentity    *managedidentity.API     `snapshot:"managedidentity"`
-	SQLVirtualMachine  *sqlvirtualmachine.API   `snapshot:"sqlvirtualmachine"`
-	ContainerApps      *containerapps.API       `snapshot:"containerapps"`
-	LoadTesting        *loadtesting.API         `snapshot:"loadtesting"`
-	SignalR            *signalr.API             `snapshot:"signalr"`
-	WebPubSub          *webpubsub.API           `snapshot:"webpubsub"`
-	Communication      *communication.API       `snapshot:"communication"`
-	DigitalTwins       *digitaltwins.API        `snapshot:"digitaltwins"`
-	ManagedGrafana     *managedgrafana.API      `snapshot:"managedgrafana"`
-	AppInsights        *insightscomponents.Mock `snapshot:"appinsights"`
-	Insights           *insights.Mock           `snapshot:"insights"`
-	ManagementLocks    *managementlocks.Mock    `snapshot:"managementlocks"`
-	ARMDeployments     *armdeployments.Mock     `snapshot:"armdeployments"`
-	ScopeTags          *tagsatscope.API         `snapshot:"scopetags"`
-	PredefinedTags     *predefinedtags.Mock     `snapshot:"predefinedtags"`
-	RPRegistration     *rpregistration.Mock     `snapshot:"rpregistration"`
-	HandlerState       *handlerstate.Mock       `snapshot:"handlerstate"`
-	DevCenter          *devcenter.API           `snapshot:"devcenter"`
-	Purview            *purview.API             `snapshot:"purview"`
-	ChaosStudio        *chaosstudio.API         `snapshot:"chaosstudio"`
-	ElasticSan         *elasticsan.API          `snapshot:"elasticsan"`
-	ManagedLustre      *managedlustre.API       `snapshot:"managedlustre"`
-	AppConfiguration   *appconfiguration.API    `snapshot:"appconfiguration"`
-	RedisEnterprise    *redisenterprise.API     `snapshot:"redisenterprise"`
-	MongoCluster       *mongocluster.API        `snapshot:"mongocluster"`
-	Batch              *batch.API               `snapshot:"batch"`
-	StreamAnalytics    *streamanalytics.API     `snapshot:"streamanalytics"`
-	RecoveryServices   *recoveryservices.API    `snapshot:"recoveryservices"`
-	IoTHub             *iothub.API              `snapshot:"iothub"`
-	Logic              *logic.API               `snapshot:"logic"`
-	HealthcareApis     *healthcareapis.API      `snapshot:"healthcareapis"`
-	APIManagement      *apimanagement.API       `snapshot:"apimanagement"`
-	ResourceGroups     *resourcegroups.Mock     `snapshot:"resourcegroups"`
-	PropertyOverlay    *armoverlay.Mock         `snapshot:"propertyoverlay"`
+	Cache              *cache.API              `snapshot:"cache"`
+	KeyVault           *keyvault.API           `snapshot:"keyvault"`
+	LogAnalytics       *loganalytics.API       `snapshot:"loganalytics"`
+	NotificationHubs   *notificationhubs.API   `snapshot:"notificationhubs"`
+	ACR                *acr.API                `snapshot:"acr"`
+	ContainerInstances *containerinstances.API `snapshot:"containerinstances"`
+	EventGrid          *eventgrid.API          `snapshot:"eventgrid"`
+	EventHub           *eventhub.API           `snapshot:"eventhub"`
+	Synapse            *synapse.API            `snapshot:"synapse"`
+	Kusto              *kusto.API              `snapshot:"kusto"`
+	SQL                *sql.API                `snapshot:"sql"`
+	PostgresFlex       *postgresflex.API       `snapshot:"postgresflex"`
+	MySQLFlex          *mysqlflex.API          `snapshot:"mysqlflex"`
+	AKS                *aks.API                `snapshot:"aks"`
+	ARO                *aro.API                `snapshot:"aro"`
+	Databricks         *databricks.API         `snapshot:"databricks"`
+	DataFactory        *datafactory.API        `snapshot:"datafactory"`
+	AI                 *ai.API                 `snapshot:"ai"`
+	Search             *search.API             `snapshot:"search"`
+	ManagedIdentity    *managedidentity.API    `snapshot:"managedidentity"`
+	SQLVirtualMachine  *sqlvirtualmachine.API  `snapshot:"sqlvirtualmachine"`
+	ContainerApps      *containerapps.API      `snapshot:"containerapps"`
+	LoadTesting        *loadtesting.API        `snapshot:"loadtesting"`
+	SignalR            *signalr.API            `snapshot:"signalr"`
+	WebPubSub          *webpubsub.API          `snapshot:"webpubsub"`
+	Communication      *communication.API      `snapshot:"communication"`
+	DigitalTwins       *digitaltwins.API       `snapshot:"digitaltwins"`
+	ManagedGrafana     *managedgrafana.API     `snapshot:"managedgrafana"`
+	AppInsights        *insightscomponents.API `snapshot:"appinsights"`
+	Insights           *insights.API           `snapshot:"insights"`
+	ManagementLocks    *managementlocks.Mock   `snapshot:"managementlocks"`
+	ARMDeployments     *armdeployments.Mock    `snapshot:"armdeployments"`
+	ScopeTags          *tagsatscope.API        `snapshot:"scopetags"`
+	PredefinedTags     *predefinedtags.Mock    `snapshot:"predefinedtags"`
+	RPRegistration     *rpregistration.Mock    `snapshot:"rpregistration"`
+	HandlerState       *handlerstate.Mock      `snapshot:"handlerstate"`
+	DevCenter          *devcenter.API          `snapshot:"devcenter"`
+	Purview            *purview.API            `snapshot:"purview"`
+	ChaosStudio        *chaosstudio.API        `snapshot:"chaosstudio"`
+	ElasticSan         *elasticsan.API         `snapshot:"elasticsan"`
+	ManagedLustre      *managedlustre.API      `snapshot:"managedlustre"`
+	AppConfiguration   *appconfiguration.API   `snapshot:"appconfiguration"`
+	RedisEnterprise    *redisenterprise.API    `snapshot:"redisenterprise"`
+	MongoCluster       *mongocluster.API       `snapshot:"mongocluster"`
+	Batch              *batch.API              `snapshot:"batch"`
+	StreamAnalytics    *streamanalytics.API    `snapshot:"streamanalytics"`
+	RecoveryServices   *recoveryservices.API   `snapshot:"recoveryservices"`
+	IoTHub             *iothub.API             `snapshot:"iothub"`
+	Logic              *logic.API              `snapshot:"logic"`
+	HealthcareApis     *healthcareapis.API     `snapshot:"healthcareapis"`
+	APIManagement      *apimanagement.API      `snapshot:"apimanagement"`
+	ResourceGroups     *resourcegroups.Mock    `snapshot:"resourcegroups"`
+	PropertyOverlay    *armoverlay.Mock        `snapshot:"propertyoverlay"`
 
 	ResourceDiscovery *resourcediscovery.Engine
 
@@ -316,8 +316,8 @@ func New(opts ...config.Option) *Provider {
 		Communication:      communication.NewAPI(communication.New(o), chain, "communication"),
 		DigitalTwins:       digitaltwins.NewAPI(digitaltwins.New(o), chain, "digitaltwins"),
 		ManagedGrafana:     managedgrafana.NewAPI(managedgrafana.New(o), chain, "managedgrafana"),
-		AppInsights:        insightscomponents.New(o.Clock),
-		Insights:           insights.New(o),
+		AppInsights:        insightscomponents.NewAPI(insightscomponents.New(o.Clock), chain, "insightscomponents"),
+		Insights:           insights.NewAPI(insights.New(o), chain, "insights"),
 		ManagementLocks:    managementlocks.New(),
 		ARMDeployments:     armdeployments.New(),
 		ScopeTags:          tagsatscope.NewAPI(tagsatscope.New(), chain, "tagsatscope"),
@@ -430,6 +430,7 @@ func wireCrossService(p *Provider) {
 	p.NotificationHubs.SetMonitoring(p.Monitor.Mock.AutoMetrics())
 	p.ACR.SetMonitoring(p.Monitor.Mock.AutoMetrics())
 	p.EventGrid.SetMonitoring(p.Monitor.Mock.AutoMetrics())
+	p.Insights.SetMonitoring(p.Monitor.Mock)
 	p.EventGrid.SetServiceBusDeliverer(p.ServiceBus.Mock)
 	p.EventGrid.SetFunctionInvoker(p.Functions.Mock)
 	p.EventGrid.SetStorageQueueDeliverer(p.QueueStorage.Mock)
