@@ -18,6 +18,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/persist"
 	gcpprov "github.com/stackshy/cloudemu/v2/providers/gcp"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
+	rundrv "github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
@@ -330,5 +331,64 @@ func TestSDKGen2ServiceNameTakenInAnotherRegion(t *testing.T) {
 	svc, err := runs.Projects.Locations.Services.Get(west + "/services/shared").Context(ctx).Do()
 	if err != nil || svc.Template.Containers[0].Image != "gcr.io/demo/w" {
 		t.Fatalf("other region's service = %+v, %v", svc, err)
+	}
+}
+
+// competingRunCreate claims the plain service name after the function looked
+// it up but before its create. This reproduces two regional deploys racing.
+type competingRunCreate struct {
+	rundrv.CloudRun
+	location string
+}
+
+func (r competingRunCreate) CreateService(ctx context.Context, cfg rundrv.ServiceConfig) (*rundrv.Service, error) {
+	if cfg.Name == "shared" {
+		other := cfg
+		other.Location = r.location
+		other.Annotations = nil
+
+		if _, err := r.CloudRun.CreateService(ctx, other); err != nil {
+			return nil, err
+		}
+	}
+
+	return r.CloudRun.CreateService(ctx, cfg)
+}
+
+func TestSDKGen2ServiceClaimDuringCreate(t *testing.T) {
+	for _, location := range []string{"europe-west1", "us-central1"} {
+		t.Run(location, func(t *testing.T) {
+			cloud := cloudemu.NewGCP()
+			ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{
+				CloudFunctions: cloud.CloudFunctions,
+				CloudRun:       competingRunCreate{CloudRun: cloud.CloudRun, location: location},
+			}))
+			t.Cleanup(ts.Close)
+
+			client, err := cloudfunctions2.NewService(t.Context(), option.WithEndpoint(ts.URL), option.WithoutAuthentication())
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			fns := client.Projects.Locations.Functions
+			_, err = fns.Create(runParent, gen2Body()).FunctionId("shared").Do()
+			if location == "us-central1" {
+				wantAPIError(t, err, http.StatusConflict)
+			} else {
+				if err != nil {
+					t.Fatalf("create after another region claimed the service name: %v", err)
+				}
+
+				got, err := fns.Get(runParent + "/functions/shared").Do()
+				if err != nil || !strings.HasPrefix(got.ServiceConfig.Service, runParent+"/services/shared-") {
+					t.Fatalf("get = %+v, %v", got, err)
+				}
+			}
+
+			svc, err := cloud.CloudRun.GetService(t.Context(), "shared")
+			if err != nil || svc.Location != location || len(svc.Annotations) != 0 {
+				t.Fatalf("competing service = %+v, %v", svc, err)
+			}
+		})
 	}
 }

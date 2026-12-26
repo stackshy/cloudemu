@@ -139,7 +139,7 @@ func (h *Handler) deployRunService(ctx context.Context, p v2Path, fn *gen2Functi
 
 	switch {
 	case found.svc == nil:
-		svc, err = h.run.CreateService(ctx, runServiceConfig(p, fn, found.id))
+		svc, err = h.createRunService(ctx, p, fn, &found)
 	case found.owned:
 		// The etag keeps a concurrent replacement of the service safe.
 		fn.revisionSeq = max(fn.revisionSeq, int(found.svc.Generation)+1)
@@ -161,6 +161,28 @@ func (h *Handler) deployRunService(ctx context.Context, p v2Path, fn *gen2Functi
 	bindRunService(p, fn, svc)
 
 	return nil
+}
+
+// createRunService retries once under the scoped name if a concurrent deploy
+// in another project or region took the plain name after lookupRunService.
+func (h *Handler) createRunService(ctx context.Context, p v2Path, fn *gen2Function, found *backingService) (*rundrv.Service, error) {
+	svc, err := h.run.CreateService(ctx, runServiceConfig(p, fn, found.id))
+	if !cerrors.IsAlreadyExists(err) || found.id != runServiceID(p.name) {
+		return svc, err
+	}
+
+	other, lookupErr := h.runService(ctx, found.id)
+	if lookupErr != nil {
+		return nil, lookupErr
+	}
+
+	if other == nil || inScope(p, other) {
+		return nil, err
+	}
+
+	found.id = scopedRunServiceID(p)
+
+	return h.run.CreateService(ctx, runServiceConfig(p, fn, found.id))
 }
 
 func runNameTaken(id string) error {
