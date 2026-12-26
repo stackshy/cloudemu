@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
@@ -40,19 +41,19 @@ type defaultRetentionXML struct {
 func (h *Handler) putObjectLockConfiguration(w http.ResponseWriter, r *http.Request, bucket string) {
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxConfigBody))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "MalformedXML", msgMalformedXML)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "MalformedXML", msgMalformedXML))
 		return
 	}
 
 	cfg, ok := parseObjectLockConfig(body)
 	if !ok {
-		writeError(w, http.StatusBadRequest, "MalformedXML", msgMalformedXML)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "MalformedXML", msgMalformedXML))
 		return
 	}
 
 	if err := h.objectLock.PutObjectLockConfiguration(r.Context(), bucket, cfg); err != nil {
 		if errors.Is(err, driver.ErrObjectLockNeedsVersioning) {
-			writeError(w, http.StatusConflict, "InvalidBucketState", driver.ErrObjectLockNeedsVersioning.Message)
+			writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "InvalidBucketState", driver.ErrObjectLockNeedsVersioning.Message))
 			return
 		}
 
@@ -100,7 +101,7 @@ func (h *Handler) getObjectLockConfiguration(w http.ResponseWriter, r *http.Requ
 	cfg, err := h.objectLock.GetObjectLockConfiguration(r.Context(), bucket)
 	if err != nil {
 		if errors.Is(err, driver.ErrNoObjectLockConfiguration) {
-			writeError(w, http.StatusNotFound, "ObjectLockConfigurationNotFoundError", driver.ErrNoObjectLockConfiguration.Message)
+			writeErr(w, cerrors.NewReason(cerrors.NotFound, "ObjectLockConfigurationNotFoundError", driver.ErrNoObjectLockConfiguration.Message))
 			return
 		}
 

@@ -7,7 +7,6 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
-	"github.com/stackshy/cloudemu/v2/server/wire/awscbor"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 )
 
@@ -59,16 +58,16 @@ func TestErrorsGolden(t *testing.T) {
 		awsjson.WriteError(w, 500, "InternalServerException", servetest.ErrorGoldenMessage)
 	})
 	pair("awscbor.WriteError 400 SerializationException", func(w http.ResponseWriter, r *http.Request) {
-		awscbor.WriteError(w, 400, "SerializationException", servetest.ErrorGoldenMessage)
+		writeCBORErr(w, cerrors.NewReason(cerrors.InvalidArgument, "SerializationException", servetest.ErrorGoldenMessage))
 	})
 	pair("awscbor.WriteError 400 ValidationException", func(w http.ResponseWriter, r *http.Request) {
-		awscbor.WriteError(w, 400, "ValidationException", servetest.ErrorGoldenMessage)
+		writeCBORErr(w, cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage))
 	})
 	pair("awscbor.WriteError 403 AccessDeniedException", func(w http.ResponseWriter, r *http.Request) {
-		awscbor.WriteError(w, 403, "AccessDeniedException", servetest.ErrorGoldenMessage)
+		writeCBORErr(w, cerrors.New(cerrors.PermissionDenied, servetest.ErrorGoldenMessage))
 	})
 	pair("awscbor.WriteError 500 InternalServerException", func(w http.ResponseWriter, r *http.Request) {
-		awscbor.WriteError(w, 500, "InternalServerException", servetest.ErrorGoldenMessage)
+		writeCBORErr(w, cerrors.New(cerrors.Internal, servetest.ErrorGoldenMessage))
 	})
 
 	servetest.CheckErrorsGolden(t, "testdata/errors.golden", *updateErrorsGolden, cases)

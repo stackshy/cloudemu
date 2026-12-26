@@ -42,22 +42,22 @@ func TestErrorsGolden(t *testing.T) {
 		new(Handler).WriteAccessDenied(w, r, servetest.ErrorGoldenMessage)
 	})
 	pair("writeError 400 InvalidArgument", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 400, "InvalidArgument", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 400 MalformedXML", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 400, "MalformedXML", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "MalformedXML", servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 403 AccessDenied", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 403, "AccessDenied", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.PermissionDenied, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 404 NoSuchResource", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 404, "NoSuchResource", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 405 MethodNotAllowed", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 405, "MethodNotAllowed", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, "MethodNotAllowed", servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 500 InternalFailure", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 500, "InternalFailure", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.Internal, servetest.ErrorGoldenMessage))
 	})
 
 	servetest.CheckErrorsGolden(t, "testdata/errors.golden", *updateErrorsGolden, cases)

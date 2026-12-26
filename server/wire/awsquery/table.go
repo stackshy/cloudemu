@@ -14,6 +14,12 @@ type Entry struct {
 	Code   string
 }
 
+// Reasons returns the entries of the reasons that are error codes themselves,
+// listed by the status they answer with.
+func Reasons(codes map[int][]string) map[string]Entry {
+	return wire.Reasons(codes, func(status int, code string) Entry { return Entry{Status: status, Code: code} })
+}
+
 // Codes that answer more than one error.
 const (
 	codeValidationError = "ValidationError"
