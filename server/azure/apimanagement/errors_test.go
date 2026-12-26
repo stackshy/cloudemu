@@ -7,8 +7,8 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
+	"github.com/stackshy/cloudemu/v2/providers/azure/apimanagement"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
-	"github.com/stackshy/cloudemu/v2/services/apimanagement/driver"
 )
 
 var updateErrorsGolden = flag.Bool("update", false, "rewrite testdata/errors.golden from what today's error writers answer")
@@ -43,10 +43,10 @@ func TestErrorsGolden(t *testing.T) {
 	}
 
 	codes("writeErr", func(w http.ResponseWriter, r *http.Request, err error) { writeErr(w, err) })
-	reason("writeErr apimanagement.ErrLocationMismatch", func(w http.ResponseWriter, r *http.Request) { writeErr(w, driver.ErrLocationMismatch) })
-	reason("writeErr apimanagement.ErrNameNotAvailable", func(w http.ResponseWriter, r *http.Request) { writeErr(w, driver.ErrNameNotAvailable) })
-	reason("writeErr apimanagement.ErrSoftDeleted", func(w http.ResponseWriter, r *http.Request) { writeErr(w, driver.ErrSoftDeleted) })
-	reason("writeErr apimanagement.ErrTierNotSupported", func(w http.ResponseWriter, r *http.Request) { writeErr(w, driver.ErrTierNotSupported) })
+	reason("writeErr apimanagement.ErrLocationMismatch", func(w http.ResponseWriter, r *http.Request) { writeErr(w, apimanagement.ErrLocationMismatch) })
+	reason("writeErr apimanagement.ErrNameNotAvailable", func(w http.ResponseWriter, r *http.Request) { writeErr(w, apimanagement.ErrNameNotAvailable) })
+	reason("writeErr apimanagement.ErrSoftDeleted", func(w http.ResponseWriter, r *http.Request) { writeErr(w, apimanagement.ErrSoftDeleted) })
+	reason("writeErr apimanagement.ErrTierNotSupported", func(w http.ResponseWriter, r *http.Request) { writeErr(w, apimanagement.ErrTierNotSupported) })
 	pair("azurearm.WriteError 400 InvalidPath", func(w http.ResponseWriter, r *http.Request) {
 		azurearm.WriteError(w, 400, "InvalidPath", servetest.ErrorGoldenMessage)
 	})

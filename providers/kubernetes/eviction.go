@@ -24,7 +24,7 @@ const subresourceEviction = "eviction"
 // leaves the Pod in place, mirroring the real apiserver's eviction handler.
 func (s *ClusterState) evictPod(req *Request) (*Result, error) {
 	if req.Verb != VerbCreate {
-		return nil, methodNotAllowed("pods/eviction: method not allowed: " + req.method())
+		return nil, methodNotAllowed("k8s api: pods/eviction: method not allowed: " + req.method())
 	}
 
 	s.mu.Lock()
@@ -34,7 +34,7 @@ func (s *ClusterState) evictPod(req *Request) (*Result, error) {
 
 	pod, ok := s.pods[key]
 	if !ok {
-		return nil, objectNotFound("", resourcePods, req.Name)
+		return nil, notFound("k8s api: pod not found: " + key)
 	}
 
 	if err := preconditionsError(&req.Options.Delete, req.Group, "Pod", pod); err != nil {

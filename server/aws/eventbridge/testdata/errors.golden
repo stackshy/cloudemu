@@ -40,23 +40,23 @@ X-Amzn-Errortype: InvalidStateException
 }
 
 ## writeDestinationState PermissionDenied
-status: 400
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: AccessDeniedException
+X-Amzn-Errortype: InternalException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "AccessDeniedException"
+  "__type": "InternalException"
 }
 
 ## writeDestinationState Throttled
-status: 400
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: ThrottlingException
+X-Amzn-Errortype: InternalException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "ThrottlingException"
+  "__type": "InternalException"
 }
 
 ## writeDestinationState Internal
@@ -70,13 +70,13 @@ X-Amzn-Errortype: InternalException
 }
 
 ## writeDestinationState Unimplemented
-status: 400
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: UnknownOperationException
+X-Amzn-Errortype: InternalException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "UnknownOperationException"
+  "__type": "InternalException"
 }
 
 ## writeDestinationState ResourceExhausted
@@ -90,33 +90,33 @@ X-Amzn-Errortype: LimitExceededException
 }
 
 ## writeDestinationState Unavailable
-status: 503
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: ServiceUnavailable
+X-Amzn-Errortype: InternalException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "ServiceUnavailable"
+  "__type": "InternalException"
 }
 
 ## writeDestinationState Unauthenticated
-status: 400
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: UnrecognizedClientException
+X-Amzn-Errortype: InternalException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "UnrecognizedClientException"
+  "__type": "InternalException"
 }
 
 ## writeDestinationState Aborted
-status: 400
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: ConcurrentModificationException
+X-Amzn-Errortype: InternalException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "ConcurrentModificationException"
+  "__type": "InternalException"
 }
 
 ## writeErr NotFound
@@ -160,23 +160,23 @@ X-Amzn-Errortype: InvalidStateException
 }
 
 ## writeErr PermissionDenied
-status: 400
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: AccessDeniedException
+X-Amzn-Errortype: InternalException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "AccessDeniedException"
+  "__type": "InternalException"
 }
 
 ## writeErr Throttled
-status: 400
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: ThrottlingException
+X-Amzn-Errortype: InternalException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "ThrottlingException"
+  "__type": "InternalException"
 }
 
 ## writeErr Internal
@@ -190,13 +190,13 @@ X-Amzn-Errortype: InternalException
 }
 
 ## writeErr Unimplemented
-status: 400
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: UnknownOperationException
+X-Amzn-Errortype: InternalException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "UnknownOperationException"
+  "__type": "InternalException"
 }
 
 ## writeErr ResourceExhausted
@@ -210,33 +210,33 @@ X-Amzn-Errortype: LimitExceededException
 }
 
 ## writeErr Unavailable
-status: 503
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: ServiceUnavailable
+X-Amzn-Errortype: InternalException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "ServiceUnavailable"
+  "__type": "InternalException"
 }
 
 ## writeErr Unauthenticated
-status: 400
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: UnrecognizedClientException
+X-Amzn-Errortype: InternalException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "UnrecognizedClientException"
+  "__type": "InternalException"
 }
 
 ## writeErr Aborted
-status: 400
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: ConcurrentModificationException
+X-Amzn-Errortype: InternalException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "ConcurrentModificationException"
+  "__type": "InternalException"
 }
 
 [reasons]

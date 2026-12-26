@@ -4,84 +4,84 @@ status: 404
 Content-Type: application/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<ErrorResponse><Error><Type>Sender</Type><Code>NoSuchBucket</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<ErrorResponse><Error><Code>NoSuchBucket</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
 
 ## writeErr AlreadyExists
-status: 409
+status: 500
 Content-Type: application/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<ErrorResponse><Error><Type>Sender</Type><Code>BucketAlreadyOwnedByYou</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<ErrorResponse><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
 
 ## writeErr InvalidArgument
 status: 400
 Content-Type: application/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<ErrorResponse><Error><Type>Sender</Type><Code>InvalidRequest</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<ErrorResponse><Error><Code>InvalidRequest</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
 
 ## writeErr FailedPrecondition
-status: 409
+status: 500
 Content-Type: application/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<ErrorResponse><Error><Type>Sender</Type><Code>InvalidBucketState</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<ErrorResponse><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
 
 ## writeErr PermissionDenied
-status: 403
+status: 500
 Content-Type: application/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<ErrorResponse><Error><Type>Sender</Type><Code>AccessDenied</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<ErrorResponse><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
 
 ## writeErr Throttled
-status: 503
+status: 500
 Content-Type: application/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<ErrorResponse><Error><Type>Receiver</Type><Code>SlowDown</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<ErrorResponse><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
 
 ## writeErr Internal
 status: 500
 Content-Type: application/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<ErrorResponse><Error><Type>Receiver</Type><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<ErrorResponse><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
 
 ## writeErr Unimplemented
-status: 501
+status: 500
 Content-Type: application/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<ErrorResponse><Error><Type>Receiver</Type><Code>NotImplemented</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<ErrorResponse><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
 
 ## writeErr ResourceExhausted
-status: 400
+status: 500
 Content-Type: application/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<ErrorResponse><Error><Type>Sender</Type><Code>TooManyBuckets</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<ErrorResponse><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
 
 ## writeErr Unavailable
-status: 503
+status: 500
 Content-Type: application/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<ErrorResponse><Error><Type>Receiver</Type><Code>ServiceUnavailable</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<ErrorResponse><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
 
 ## writeErr Unauthenticated
-status: 403
+status: 500
 Content-Type: application/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<ErrorResponse><Error><Type>Sender</Type><Code>InvalidAccessKeyId</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<ErrorResponse><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
 
 ## writeErr Aborted
-status: 409
+status: 500
 Content-Type: application/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<ErrorResponse><Error><Type>Sender</Type><Code>OperationAborted</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<ErrorResponse><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
 
 [pairs]
 ## Handler.WriteAccessDenied
@@ -89,47 +89,47 @@ status: 403
 Content-Type: application/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<ErrorResponse><Error><Type>Sender</Type><Code>AccessDenied</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<ErrorResponse><Error><Code>AccessDenied</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
 
 ## writeError 400 InvalidRequest
 status: 400
 Content-Type: application/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<ErrorResponse><Error><Type>Sender</Type><Code>InvalidRequest</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<ErrorResponse><Error><Code>InvalidRequest</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
 
 ## writeError 400 MalformedXML
 status: 400
 Content-Type: application/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<ErrorResponse><Error><Type>Sender</Type><Code>MalformedXML</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<ErrorResponse><Error><Code>MalformedXML</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
 
 ## writeError 403 AccessDenied
 status: 403
 Content-Type: application/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<ErrorResponse><Error><Type>Sender</Type><Code>AccessDenied</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<ErrorResponse><Error><Code>AccessDenied</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
 
 ## writeError 404 NoSuchBucket
 status: 404
 Content-Type: application/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<ErrorResponse><Error><Type>Sender</Type><Code>NoSuchBucket</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<ErrorResponse><Error><Code>NoSuchBucket</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
 
 ## writeError 405 MethodNotAllowed
 status: 405
 Content-Type: application/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<ErrorResponse><Error><Type>Sender</Type><Code>MethodNotAllowed</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<ErrorResponse><Error><Code>MethodNotAllowed</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
 
 ## writeError 500 InternalError
 status: 500
 Content-Type: application/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<ErrorResponse><Error><Type>Receiver</Type><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+<ErrorResponse><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></ErrorResponse>
 

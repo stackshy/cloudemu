@@ -36,7 +36,7 @@ func (s *ClusterState) createConfigMap(req *Request, namespace string) (*Result,
 // Apply managedFields entry.
 func (s *ClusterState) createConfigMapLocked(req *Request, namespace string, in *corev1.ConfigMap) (*Result, error) {
 	if in.Name == "" {
-		return nil, badRequest("configmap: metadata.name is required")
+		return nil, badRequest("k8s api: configmap: metadata.name is required")
 	}
 
 	// A body namespace must match the URL (upstream rest.BeforeCreate).
@@ -49,7 +49,7 @@ func (s *ClusterState) createConfigMapLocked(req *Request, namespace string, in 
 	key := configMapKey(namespace, in.Name)
 
 	if _, ok := s.configMaps[key]; ok {
-		return nil, objectAlreadyExists("", resourceConfigMaps, in.Name)
+		return nil, alreadyExists("k8s api: configmap already exists: " + key)
 	}
 
 	s.stamp(&in.ObjectMeta, req)
@@ -109,7 +109,7 @@ func (s *ClusterState) getConfigMap(_ *Request, namespace, name string) (*Result
 
 	cm, ok := s.configMaps[configMapKey(namespace, name)]
 	if !ok {
-		return nil, objectNotFound("", resourceConfigMaps, name)
+		return nil, notFound("k8s api: configmap not found: " + namespace + "/" + name)
 	}
 
 	return typedObject(cm.DeepCopy()), nil
@@ -134,7 +134,7 @@ func (s *ClusterState) updateConfigMap(req *Request, namespace, name string) (*R
 
 	cur, ok := s.configMaps[key]
 	if !ok {
-		return nil, objectNotFound("", resourceConfigMaps, name)
+		return nil, notFound("k8s api: configmap not found: " + key)
 	}
 
 	in.Namespace = namespace
@@ -189,7 +189,7 @@ func (s *ClusterState) patchConfigMap(req *Request, namespace, name string) (*Re
 			return s.createConfigMapLocked(req, namespace, in)
 		}
 
-		return nil, objectNotFound("", resourceConfigMaps, name)
+		return nil, notFound("k8s api: configmap not found: " + key)
 	}
 
 	patched, err := applyOrPatch(s, req, apiVersionV1, cur)
@@ -239,7 +239,7 @@ func (s *ClusterState) deleteConfigMap(req *Request, namespace, name string) (*R
 
 	cm, ok := s.configMaps[key]
 	if !ok {
-		return nil, objectNotFound("", resourceConfigMaps, name)
+		return nil, notFound("k8s api: configmap not found: " + key)
 	}
 
 	if err := preconditionsError(&req.Options.Delete, req.Group, "ConfigMap", cm); err != nil {

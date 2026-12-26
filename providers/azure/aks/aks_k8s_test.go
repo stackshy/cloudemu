@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
-	"github.com/stackshy/cloudemu/v2/services/aks/driver"
 )
 
 func TestSetK8sAPI_CreateRegistersWithAPIServer(t *testing.T) {
@@ -19,7 +18,7 @@ func TestSetK8sAPI_CreateRegistersWithAPIServer(t *testing.T) {
 	api := kubernetes.NewAPIServer()
 	m.SetK8sAPI(api)
 
-	if _, err := m.CreateOrUpdateCluster(context.Background(), driver.ClusterInput{
+	if _, err := m.CreateOrUpdateCluster(context.Background(), ClusterInput{
 		Subscription:  "sub-1",
 		ResourceGroup: "rg-1",
 		Name:          "c1",
@@ -45,7 +44,7 @@ func TestKubeconfig_RealURLWhenWired(t *testing.T) {
 	api.SetBaseURL("http://127.0.0.1:8080")
 	m.SetK8sAPI(api)
 
-	if _, err := m.CreateOrUpdateCluster(context.Background(), driver.ClusterInput{
+	if _, err := m.CreateOrUpdateCluster(context.Background(), ClusterInput{
 		Subscription:  "sub-1",
 		ResourceGroup: "rg-1",
 		Name:          "c1",
@@ -78,7 +77,7 @@ func TestKubeconfig_RealURLWhenWired(t *testing.T) {
 func TestKubeconfig_NoAPIKeepsSentinel(t *testing.T) {
 	m := newTestMock()
 
-	if _, err := m.CreateOrUpdateCluster(context.Background(), driver.ClusterInput{
+	if _, err := m.CreateOrUpdateCluster(context.Background(), ClusterInput{
 		Subscription:  "sub-1",
 		ResourceGroup: "rg-1",
 		Name:          "c1",
@@ -100,7 +99,7 @@ func TestKubeconfig_APIWithoutBaseURLKeepsSentinel(t *testing.T) {
 	// Intentionally no SetBaseURL: Kubeconfig should fall back.
 	m.SetK8sAPI(api)
 
-	if _, err := m.CreateOrUpdateCluster(context.Background(), driver.ClusterInput{
+	if _, err := m.CreateOrUpdateCluster(context.Background(), ClusterInput{
 		Subscription:  "sub-1",
 		ResourceGroup: "rg-1",
 		Name:          "c1",
@@ -122,7 +121,7 @@ func TestDeleteCluster_DeregistersK8sState(t *testing.T) {
 	api.SetBaseURL("http://127.0.0.1:8080")
 	m.SetK8sAPI(api)
 
-	if _, err := m.CreateOrUpdateCluster(context.Background(), driver.ClusterInput{
+	if _, err := m.CreateOrUpdateCluster(context.Background(), ClusterInput{
 		Subscription:  "sub-1",
 		ResourceGroup: "rg-1",
 		Name:          "c1",
@@ -154,7 +153,7 @@ func TestCreateOrUpdate_DoesNotReRegister(t *testing.T) {
 	m.SetK8sAPI(api)
 
 	for i := 0; i < 3; i++ {
-		if _, err := m.CreateOrUpdateCluster(context.Background(), driver.ClusterInput{
+		if _, err := m.CreateOrUpdateCluster(context.Background(), ClusterInput{
 			Subscription:      "sub-1",
 			ResourceGroup:     "rg-1",
 			Name:              "c1",

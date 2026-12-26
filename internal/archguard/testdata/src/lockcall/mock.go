@@ -6,7 +6,6 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/idempotency"
-	"github.com/stackshy/cloudemu/v2/internal/outbound"
 	snap "github.com/stackshy/cloudemu/v2/internal/snapshot"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	"github.com/stackshy/cloudemu/v2/services/relationaldb/dbengine"
@@ -24,20 +23,6 @@ type Mock struct {
 	monitoring mondriver.Monitoring
 	options    mondriver.MetricDatum
 	gate       *snap.Gate
-	client     outbound.Client
-}
-
-func (m *Mock) post(ctx context.Context) { _, _ = m.client.Do(ctx, outbound.Request{}) }
-
-func (m *Mock) Notify(ctx context.Context) {
-	m.post(ctx)
-
-	m.mu.Lock()
-	_, _ = m.client.Do(ctx, outbound.Request{}) // want
-	m.post(ctx)                                 // want
-	m.mu.Unlock()
-
-	m.post(ctx)
 }
 
 func (m *Mock) emit(ctx context.Context) {

@@ -30,33 +30,33 @@ X-Amzn-Errortype: InvalidRequestException
 }
 
 ## writeErr FailedPrecondition
-status: 400
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: ConflictException
+X-Amzn-Errortype: InternalServiceError
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "ConflictException"
+  "__type": "InternalServiceError"
 }
 
 ## writeErr PermissionDenied
-status: 400
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: AccessDeniedException
+X-Amzn-Errortype: InternalServiceError
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "AccessDeniedException"
+  "__type": "InternalServiceError"
 }
 
 ## writeErr Throttled
-status: 400
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: ThrottlingException
+X-Amzn-Errortype: InternalServiceError
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "ThrottlingException"
+  "__type": "InternalServiceError"
 }
 
 ## writeErr Internal
@@ -70,13 +70,13 @@ X-Amzn-Errortype: InternalServiceError
 }
 
 ## writeErr Unimplemented
-status: 400
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: UnknownOperationException
+X-Amzn-Errortype: InternalServiceError
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "UnknownOperationException"
+  "__type": "InternalServiceError"
 }
 
 ## writeErr ResourceExhausted
@@ -90,33 +90,33 @@ X-Amzn-Errortype: ThrottlingException
 }
 
 ## writeErr Unavailable
-status: 503
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: ServiceUnavailableException
+X-Amzn-Errortype: InternalServiceError
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "ServiceUnavailableException"
+  "__type": "InternalServiceError"
 }
 
 ## writeErr Unauthenticated
-status: 400
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: UnrecognizedClientException
+X-Amzn-Errortype: InternalServiceError
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "UnrecognizedClientException"
+  "__type": "InternalServiceError"
 }
 
 ## writeErr Aborted
-status: 400
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: ConflictException
+X-Amzn-Errortype: InternalServiceError
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "ConflictException"
+  "__type": "InternalServiceError"
 }
 
 [reasons]

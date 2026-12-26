@@ -94,12 +94,12 @@ Content-Type: multipart/mixed; boundary={boundary2}
 Content-Transfer-Encoding: binary
 Content-Type: application/http
 
-HTTP/1.1 403 Forbidden
+HTTP/1.1 500 Internal Server Error
 Content-ID: 1
 X-Content-Type-Options: nosniff
 Content-Type: application/json;odata=minimalmetadata;streaming=true;charset=utf-8
 
-{"odata.error":{"code":"AuthorizationFailure","message":{"lang":"en-US","value":"0:golden \"msg\" \u0026 \u003ctag\u003e"}}}
+{"odata.error":{"code":"InternalError","message":{"lang":"en-US","value":"0:golden \"msg\" \u0026 \u003ctag\u003e"}}}
 --{boundary2}--
 
 --{boundary1}--
@@ -115,12 +115,12 @@ Content-Type: multipart/mixed; boundary={boundary2}
 Content-Transfer-Encoding: binary
 Content-Type: application/http
 
-HTTP/1.1 503 Service Unavailable
+HTTP/1.1 500 Internal Server Error
 Content-ID: 1
 X-Content-Type-Options: nosniff
 Content-Type: application/json;odata=minimalmetadata;streaming=true;charset=utf-8
 
-{"odata.error":{"code":"ServerBusy","message":{"lang":"en-US","value":"0:golden \"msg\" \u0026 \u003ctag\u003e"}}}
+{"odata.error":{"code":"InternalError","message":{"lang":"en-US","value":"0:golden \"msg\" \u0026 \u003ctag\u003e"}}}
 --{boundary2}--
 
 --{boundary1}--
@@ -157,12 +157,12 @@ Content-Type: multipart/mixed; boundary={boundary2}
 Content-Transfer-Encoding: binary
 Content-Type: application/http
 
-HTTP/1.1 501 Not Implemented
+HTTP/1.1 500 Internal Server Error
 Content-ID: 1
 X-Content-Type-Options: nosniff
 Content-Type: application/json;odata=minimalmetadata;streaming=true;charset=utf-8
 
-{"odata.error":{"code":"NotImplemented","message":{"lang":"en-US","value":"0:golden \"msg\" \u0026 \u003ctag\u003e"}}}
+{"odata.error":{"code":"InternalError","message":{"lang":"en-US","value":"0:golden \"msg\" \u0026 \u003ctag\u003e"}}}
 --{boundary2}--
 
 --{boundary1}--
@@ -178,12 +178,12 @@ Content-Type: multipart/mixed; boundary={boundary2}
 Content-Transfer-Encoding: binary
 Content-Type: application/http
 
-HTTP/1.1 503 Service Unavailable
+HTTP/1.1 500 Internal Server Error
 Content-ID: 1
 X-Content-Type-Options: nosniff
 Content-Type: application/json;odata=minimalmetadata;streaming=true;charset=utf-8
 
-{"odata.error":{"code":"ServerBusy","message":{"lang":"en-US","value":"0:golden \"msg\" \u0026 \u003ctag\u003e"}}}
+{"odata.error":{"code":"InternalError","message":{"lang":"en-US","value":"0:golden \"msg\" \u0026 \u003ctag\u003e"}}}
 --{boundary2}--
 
 --{boundary1}--
@@ -199,12 +199,12 @@ Content-Type: multipart/mixed; boundary={boundary2}
 Content-Transfer-Encoding: binary
 Content-Type: application/http
 
-HTTP/1.1 503 Service Unavailable
+HTTP/1.1 500 Internal Server Error
 Content-ID: 1
 X-Content-Type-Options: nosniff
 Content-Type: application/json;odata=minimalmetadata;streaming=true;charset=utf-8
 
-{"odata.error":{"code":"ServerBusy","message":{"lang":"en-US","value":"0:golden \"msg\" \u0026 \u003ctag\u003e"}}}
+{"odata.error":{"code":"InternalError","message":{"lang":"en-US","value":"0:golden \"msg\" \u0026 \u003ctag\u003e"}}}
 --{boundary2}--
 
 --{boundary1}--
@@ -220,12 +220,12 @@ Content-Type: multipart/mixed; boundary={boundary2}
 Content-Transfer-Encoding: binary
 Content-Type: application/http
 
-HTTP/1.1 403 Forbidden
+HTTP/1.1 500 Internal Server Error
 Content-ID: 1
 X-Content-Type-Options: nosniff
 Content-Type: application/json;odata=minimalmetadata;streaming=true;charset=utf-8
 
-{"odata.error":{"code":"AuthenticationFailed","message":{"lang":"en-US","value":"0:golden \"msg\" \u0026 \u003ctag\u003e"}}}
+{"odata.error":{"code":"InternalError","message":{"lang":"en-US","value":"0:golden \"msg\" \u0026 \u003ctag\u003e"}}}
 --{boundary2}--
 
 --{boundary1}--
@@ -241,12 +241,12 @@ Content-Type: multipart/mixed; boundary={boundary2}
 Content-Transfer-Encoding: binary
 Content-Type: application/http
 
-HTTP/1.1 412 Precondition Failed
+HTTP/1.1 500 Internal Server Error
 Content-ID: 1
 X-Content-Type-Options: nosniff
 Content-Type: application/json;odata=minimalmetadata;streaming=true;charset=utf-8
 
-{"odata.error":{"code":"UpdateConditionNotSatisfied","message":{"lang":"en-US","value":"0:golden \"msg\" \u0026 \u003ctag\u003e"}}}
+{"odata.error":{"code":"InternalError","message":{"lang":"en-US","value":"0:golden \"msg\" \u0026 \u003ctag\u003e"}}}
 --{boundary2}--
 
 --{boundary1}--
@@ -312,13 +312,13 @@ X-Ms-Error-Code: UpdateConditionNotSatisfied
 }
 
 ## writeErr PermissionDenied
-status: 403
+status: 500
 Content-Type: application/json
-X-Ms-Error-Code: AuthorizationFailure
+X-Ms-Error-Code: InternalError
 
 {
   "odata.error": {
-    "code": "AuthorizationFailure",
+    "code": "InternalError",
     "message": {
       "lang": "en-US",
       "value": "golden \"msg\" & <tag>"
@@ -327,13 +327,13 @@ X-Ms-Error-Code: AuthorizationFailure
 }
 
 ## writeErr Throttled
-status: 503
+status: 500
 Content-Type: application/json
-X-Ms-Error-Code: ServerBusy
+X-Ms-Error-Code: InternalError
 
 {
   "odata.error": {
-    "code": "ServerBusy",
+    "code": "InternalError",
     "message": {
       "lang": "en-US",
       "value": "golden \"msg\" & <tag>"
@@ -357,13 +357,13 @@ X-Ms-Error-Code: InternalError
 }
 
 ## writeErr Unimplemented
-status: 501
+status: 500
 Content-Type: application/json
-X-Ms-Error-Code: NotImplemented
+X-Ms-Error-Code: InternalError
 
 {
   "odata.error": {
-    "code": "NotImplemented",
+    "code": "InternalError",
     "message": {
       "lang": "en-US",
       "value": "golden \"msg\" & <tag>"
@@ -372,13 +372,13 @@ X-Ms-Error-Code: NotImplemented
 }
 
 ## writeErr ResourceExhausted
-status: 503
+status: 500
 Content-Type: application/json
-X-Ms-Error-Code: ServerBusy
+X-Ms-Error-Code: InternalError
 
 {
   "odata.error": {
-    "code": "ServerBusy",
+    "code": "InternalError",
     "message": {
       "lang": "en-US",
       "value": "golden \"msg\" & <tag>"
@@ -387,13 +387,13 @@ X-Ms-Error-Code: ServerBusy
 }
 
 ## writeErr Unavailable
-status: 503
+status: 500
 Content-Type: application/json
-X-Ms-Error-Code: ServerBusy
+X-Ms-Error-Code: InternalError
 
 {
   "odata.error": {
-    "code": "ServerBusy",
+    "code": "InternalError",
     "message": {
       "lang": "en-US",
       "value": "golden \"msg\" & <tag>"
@@ -402,13 +402,13 @@ X-Ms-Error-Code: ServerBusy
 }
 
 ## writeErr Unauthenticated
-status: 403
+status: 500
 Content-Type: application/json
-X-Ms-Error-Code: AuthenticationFailed
+X-Ms-Error-Code: InternalError
 
 {
   "odata.error": {
-    "code": "AuthenticationFailed",
+    "code": "InternalError",
     "message": {
       "lang": "en-US",
       "value": "golden \"msg\" & <tag>"
@@ -417,13 +417,13 @@ X-Ms-Error-Code: AuthenticationFailed
 }
 
 ## writeErr Aborted
-status: 412
+status: 500
 Content-Type: application/json
-X-Ms-Error-Code: UpdateConditionNotSatisfied
+X-Ms-Error-Code: InternalError
 
 {
   "odata.error": {
-    "code": "UpdateConditionNotSatisfied",
+    "code": "InternalError",
     "message": {
       "lang": "en-US",
       "value": "golden \"msg\" & <tag>"

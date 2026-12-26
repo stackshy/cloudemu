@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
@@ -544,14 +545,53 @@ func legacyReason(status int) string {
 	case http.StatusNotFound:
 		return "notFound"
 	case http.StatusConflict:
-		return reasonConflict
+		return "conflict"
 	case http.StatusPreconditionFailed:
-		return reasonStaleData
+		return "staleData"
 	case http.StatusMethodNotAllowed:
 		return "httpMethodNotAllowed"
 	case http.StatusBadRequest:
-		return reasonInvalid
+		return "invalid"
 	default:
 		return "internalError"
+	}
+}
+
+func writeErr(w http.ResponseWriter, err error) {
+	// cerrors.Message strips the internal code-name prefix (e.g. "NotFound: ")
+	// that Error() prepends. Real Cloud SQL never leaks its error taxonomy into
+	// the wire message, only the human-readable text.
+	msg := cerrors.Message(err)
+
+	switch {
+	case errors.Is(err, rdsdriver.ErrSettingsVersionMismatch):
+		writeError(w, http.StatusPreconditionFailed, "FAILED_PRECONDITION", msg)
+	case cerrors.IsNotFound(err):
+		writeError(w, http.StatusNotFound, "NOT_FOUND", msg)
+	case cerrors.IsAlreadyExists(err):
+		writeError(w, http.StatusConflict, "ALREADY_EXISTS", msg)
+	case cerrors.IsInvalidArgument(err):
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", msg)
+	case cerrors.IsFailedPrecondition(err):
+		// Google's canonical error mapping puts FAILED_PRECONDITION at HTTP 400
+		// (e.g. Cloud SQL's deletion-protection guard), not 409.
+		writeError(w, http.StatusBadRequest, "FAILED_PRECONDITION", msg)
+	default:
+		writeError(w, http.StatusInternalServerError, "INTERNAL", msg)
+	}
+}
+
+// writeInstanceErr is writeErr for a request about an instance itself: a
+// missing or taken instance carries Cloud SQL's own errors[].reason. The
+// Terraform google provider retries every Cloud SQL 409 unless the body says
+// instanceAlreadyExists.
+func writeInstanceErr(w http.ResponseWriter, err error) {
+	switch {
+	case cerrors.IsNotFound(err):
+		writeErrorReason(w, http.StatusNotFound, "NOT_FOUND", "instanceDoesNotExist", cerrors.Message(err))
+	case cerrors.IsAlreadyExists(err):
+		writeErrorReason(w, http.StatusConflict, "ALREADY_EXISTS", "instanceAlreadyExists", cerrors.Message(err))
+	default:
+		writeErr(w, err)
 	}
 }

@@ -52,7 +52,7 @@ type ErrorCase struct {
 // comparedErrorHeaders are the headers an X-row golden records: the ones a
 // client reads to parse an error.
 func comparedErrorHeaders() []string {
-	return []string{"Content-Type", "X-Amzn-Errortype", "X-Amzn-Query-Error", "X-Ms-Error-Code", "Www-Authenticate", "Retry-After"}
+	return []string{"Content-Type", "X-Amzn-Errortype", "X-Ms-Error-Code", "Www-Authenticate", "Retry-After"}
 }
 
 // requestIDHeaders carry a request id; their values become {reqid}.

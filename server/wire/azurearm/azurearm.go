@@ -189,10 +189,9 @@ const (
 	codeLinkedAuthFailed   = "LinkedAuthorizationFailed"
 )
 
-// Errors holds the ARM answer of every cerrors code. A service replaces the
-// codes its resource provider documents.
+// errorTable holds the ARM answer of every cerrors code.
 // https://learn.microsoft.com/en-us/azure/azure-resource-manager/troubleshooting/common-deployment-errors
-func Errors() wire.Table[Entry] {
+func errorTable() wire.Table[Entry] {
 	return wire.Table[Entry]{
 		Codes: map[cerrors.Code]Entry{
 			cerrors.NotFound:           {Status: http.StatusNotFound, Code: "ResourceNotFound"},
@@ -202,7 +201,7 @@ func Errors() wire.Table[Entry] {
 			cerrors.PermissionDenied:   {Status: http.StatusForbidden, Code: "AuthorizationFailed"},
 			cerrors.Throttled:          {Status: http.StatusTooManyRequests, Code: "TooManyRequests", RetryAfter: true},
 			cerrors.Internal:           {Status: http.StatusInternalServerError, Code: "InternalError"},
-			cerrors.Unimplemented:      {Status: http.StatusNotImplemented, Code: codeNotImplemented},
+			cerrors.Unimplemented:      {Status: http.StatusNotImplemented, Code: "NotImplemented"},
 			// e.g. a subnet with no free private IP.
 			cerrors.ResourceExhausted: {Status: http.StatusBadRequest, Code: codeInvalidParameter},
 			cerrors.Unavailable:       {Status: http.StatusServiceUnavailable, Code: "ServiceUnavailable"},
@@ -221,13 +220,7 @@ const throttleRetryAfter = "1"
 // WriteCErr maps a CloudEmu canonical error to the matching ARM HTTP status
 // and code. Used by handlers so error mapping is consistent across services.
 func WriteCErr(w http.ResponseWriter, err error) {
-	WriteCErrFrom(w, Errors(), err)
-}
-
-// WriteCErrFrom is WriteCErr with the answers of errs: Errors with the
-// overrides of one service.
-func WriteCErrFrom(w http.ResponseWriter, errs wire.Table[Entry], err error) {
-	e := errs.Resolve(err)
+	e := errorTable().Resolve(err)
 	if e.RetryAfter {
 		w.Header().Set(retryAfterHeader, throttleRetryAfter)
 	}

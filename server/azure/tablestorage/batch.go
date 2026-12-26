@@ -311,10 +311,10 @@ func writeBatchFailure(w http.ResponseWriter, err error) {
 		idx = be.Index
 	}
 
-	e := errorEntry(err)
+	status, code := mapErr(err)
 
 	cs := buildChangeset(func(cw *multipart.Writer) {
-		writeOpPart(cw, opErrorResponse(idx, e.Status, e.Code, cerrors.Message(err)))
+		writeOpPart(cw, opErrorResponse(idx, status, code, cerrors.Message(err)))
 	})
 
 	writeBatchEnvelope(w, cs)

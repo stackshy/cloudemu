@@ -17,7 +17,6 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsauthz"
-	"github.com/stackshy/cloudemu/v2/server/wire/awscbor"
 	ksdriver "github.com/stackshy/cloudemu/v2/services/keyspaces/driver"
 )
 
@@ -31,9 +30,12 @@ import (
 //
 // with a CBOR body that uses the same member names as the JSON protocol.
 const (
-	cborPathPrefix   = "/service/KeyspacesService/operation/"
-	jsonContentType  = "application/x-amz-json-1.0"
-	maxCBORBodyBytes = 1 << 20
+	smithyProtocolHeader = "Smithy-Protocol"
+	rpcV2CBOR            = "rpc-v2-cbor"
+	cborContentType      = "application/cbor"
+	cborPathPrefix       = "/service/KeyspacesService/operation/"
+	jsonContentType      = "application/x-amz-json-1.0"
+	maxCBORBodyBytes     = 1 << 20
 )
 
 var errNotCBORMap = errors.New("request body must be a CBOR map")
@@ -104,7 +106,7 @@ func (*CBORHandler) Routes() []server.Route {
 
 // claimsRequest reports whether r is a request this handler serves.
 func claimsRequest(r *http.Request) bool {
-	return r.Header.Get(awscbor.ProtocolHeader) == awscbor.Protocol && strings.HasPrefix(r.URL.Path, cborPathPrefix)
+	return r.Header.Get(smithyProtocolHeader) == rpcV2CBOR && strings.HasPrefix(r.URL.Path, cborPathPrefix)
 }
 
 // cborOperation returns the operation named in the URL path, or "".
@@ -122,19 +124,19 @@ func cborOperation(r *http.Request) string {
 func (h *CBORHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	op := cborOperation(r)
 	if op == "" {
-		awscbor.WriteError(w, http.StatusBadRequest, "ValidationException", "missing operation in path")
+		writeCBORError(w, http.StatusBadRequest, "ValidationException", "missing operation in path")
 		return
 	}
 
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxCBORBodyBytes))
 	if err != nil {
-		awscbor.WriteError(w, http.StatusBadRequest, "SerializationException", "cannot read body: "+err.Error())
+		writeCBORError(w, http.StatusBadRequest, "SerializationException", "cannot read body: "+err.Error())
 		return
 	}
 
 	body, err := cborToJSON(raw)
 	if err != nil {
-		awscbor.WriteError(w, http.StatusBadRequest, "SerializationException", "invalid CBOR: "+err.Error())
+		writeCBORError(w, http.StatusBadRequest, "SerializationException", "invalid CBOR: "+err.Error())
 		return
 	}
 
@@ -168,7 +170,7 @@ func (h *CBORHandler) IAMChecks(r *http.Request, _ awsauthz.Scope) ([]awsauthz.C
 
 // WriteAccessDenied writes the authorization 403 as an rpc-v2-cbor error.
 func (*CBORHandler) WriteAccessDenied(w http.ResponseWriter, _ *http.Request, msg string) {
-	awscbor.WriteError(w, http.StatusForbidden, "AccessDeniedException", msg)
+	writeCBORError(w, http.StatusForbidden, "AccessDeniedException", msg)
 }
 
 // bufferedResponse captures the JSON handler's response for re-encoding.
@@ -191,7 +193,7 @@ func writeCBORFromJSON(w http.ResponseWriter, rec *bufferedResponse) {
 
 	var decoded any
 	if err := dec.Decode(&decoded); err != nil {
-		awscbor.WriteError(w, http.StatusInternalServerError, typeInternalServer, "cannot re-encode response: "+err.Error())
+		writeCBORError(w, http.StatusInternalServerError, "InternalServerException", "cannot re-encode response: "+err.Error())
 		return
 	}
 
@@ -199,31 +201,34 @@ func writeCBORFromJSON(w http.ResponseWriter, rec *bufferedResponse) {
 		obj, _ := decoded.(map[string]any)
 		errType, _ := obj["__type"].(string)
 		msg, _ := obj["Message"].(string)
-		awscbor.WriteError(w, rec.status, errType, msg)
+		writeCBORError(w, rec.status, errType, msg)
 
 		return
 	}
 
 	payload, err := jsonValueToCBOR("", decoded)
 	if err != nil {
-		awscbor.WriteError(w, http.StatusInternalServerError, typeInternalServer, err.Error())
+		writeCBORError(w, http.StatusInternalServerError, "InternalServerException", err.Error())
 		return
 	}
 
-	writeCBOR(w, payload)
+	writeCBOR(w, http.StatusOK, payload)
 }
 
-// writeCBOR writes a successful rpc-v2-cbor response.
-func writeCBOR(w http.ResponseWriter, payload any) {
+func writeCBORError(w http.ResponseWriter, status int, errType, msg string) {
+	writeCBOR(w, status, map[string]any{"__type": errType, "message": msg})
+}
+
+func writeCBOR(w http.ResponseWriter, status int, payload any) {
 	body, err := cborEncMode.Marshal(payload)
 	if err != nil {
-		awscbor.WriteError(w, http.StatusInternalServerError, typeInternalServer, err.Error())
-		return
+		status = http.StatusInternalServerError
+		body, _ = cborEncMode.Marshal(map[string]any{"__type": "InternalServerException", "message": err.Error()})
 	}
 
-	w.Header().Set(awscbor.ProtocolHeader, awscbor.Protocol)
-	w.Header().Set("Content-Type", awscbor.ContentType)
-	w.WriteHeader(http.StatusOK)
+	w.Header().Set(smithyProtocolHeader, rpcV2CBOR)
+	w.Header().Set("Content-Type", cborContentType)
+	w.WriteHeader(status)
 	_, _ = w.Write(body)
 }
 

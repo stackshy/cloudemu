@@ -18,7 +18,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
-	"github.com/stackshy/cloudemu/v2/internal/outbound"
 	"github.com/stackshy/cloudemu/v2/internal/recursionguard"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
 	"github.com/stackshy/cloudemu/v2/services/eventbus/driver"
@@ -116,7 +115,7 @@ type Mock struct {
 	// httpClient calls API destination targets; tokens caches each OAuth
 	// connection's access token and limiter enforces each destination's
 	// invocation rate. None of them is held locked during a call.
-	httpClient outbound.Client
+	httpClient HTTPDoer
 	tokens     tokenCache
 	limiter    rateLimiter
 	// deliveries runs API destination calls in the background, at most
@@ -180,7 +179,7 @@ func New(opts *config.Options) *Mock {
 		endpoints:       memstore.New[driver.Endpoint](),
 		partnerSources:  memstore.New[partnerSource](),
 		endpointSettle:  settle.NewSet(),
-		httpClient:      outbound.New(apiDestinationTimeout, outbound.WithoutRedirects()),
+		httpClient:      defaultHTTPClient(),
 		deliveries:      lifecycle.NewPool(opts, "eventbridge api destination", maxAPIDestinationDeliveries, lifecycle.DefaultQueue),
 	}
 

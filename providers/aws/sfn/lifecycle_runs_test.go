@@ -104,9 +104,8 @@ func TestCloseCancelsParkedRuns(t *testing.T) {
 	}
 }
 
-// A run that was parked when the state was saved comes back ABORTED, and the
-// Close of the replaced provider stops the run itself.
-func TestRestoredParkedRunIsAborted(t *testing.T) {
+// Restore stops the runs of the state it replaces.
+func TestRestoreCancelsParkedRuns(t *testing.T) {
 	p := newAWS(t)
 	ctx := context.Background()
 
@@ -121,20 +120,15 @@ func TestRestoredParkedRunIsAborted(t *testing.T) {
 
 	base := runtime.NumGoroutine()
 
-	if err := p.Close(); err != nil {
-		t.Fatalf("Close: %v", err)
-	}
-
-	if n := settledGoroutines(base - 1); n >= base {
-		t.Fatalf("goroutines after Close = %d, want below %d (the parked run stopped)", n, base)
-	}
-
-	restored := newAWS(t)
-	if err = restored.SFN.Restore(ctx, snap); err != nil {
+	if err = p.SFN.Restore(ctx, snap); err != nil {
 		t.Fatalf("Restore: %v", err)
 	}
 
-	got, _ := restored.SFN.DescribeExecution(ctx, arn)
+	if n := settledGoroutines(base - 1); n >= base {
+		t.Fatalf("goroutines after Restore = %d, want below %d (the parked run stopped)", n, base)
+	}
+
+	got, _ := p.SFN.DescribeExecution(ctx, arn)
 	if got.Status != driver.ExecStatusAborted {
 		t.Fatalf("restored in-flight execution = %s, want ABORTED", got.Status)
 	}

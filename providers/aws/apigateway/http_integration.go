@@ -1,10 +1,13 @@
 package apigateway
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -13,7 +16,6 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/internal/apigwcommon"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
-	"github.com/stackshy/cloudemu/v2/internal/outbound"
 	"github.com/stackshy/cloudemu/v2/services/apigateway/driver"
 )
 
@@ -37,6 +39,13 @@ func hasDotSegment(v string) bool {
 	return false
 }
 
+// HTTPDoer is the outbound HTTP seam of HTTP and HTTP_PROXY integrations. The
+// default is a client that does not follow redirects; tests and callers can wire
+// their own with SetHTTPClient.
+type HTTPDoer interface {
+	Do(req *http.Request) (*http.Response, error)
+}
+
 const (
 	schemeHTTP  = "http"
 	schemeHTTPS = "https"
@@ -57,12 +66,10 @@ var hopHeaders = map[string]bool{
 }
 
 // SetHTTPClient wires the client HTTP and HTTP_PROXY integrations call out with.
-func (m *Mock) SetHTTPClient(c outbound.Client) { m.httpClient = c }
+func (m *Mock) SetHTTPClient(c HTTPDoer) { m.httpClient = c }
 
-// newBackendClient returns the default client: it does not follow redirects, and
-// each call brings the timeout of its integration.
-func newBackendClient() outbound.Client {
-	return outbound.New(0, outbound.WithoutRedirects(), outbound.WithMaxResponseBytes(maxBackendBody))
+func defaultHTTPClient() HTTPDoer {
+	return &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 }
 
 // integrationParams are the path, query and header values an integration's
@@ -263,11 +270,15 @@ func (m *Mock) serveHTTP(
 	bctx, cancel := context.WithTimeout(ctx, time.Duration(route.integration.TimeoutInMillis)*time.Millisecond)
 	defer cancel()
 
-	out := outbound.Request{Method: backendMethod(route, req), URL: target.String(), Header: outbound.Header{}, Body: body}
+	out, err := http.NewRequestWithContext(bctx, backendMethod(route, req), target.String(), bytes.NewReader(body))
+	if err != nil {
+		return m.gatewayResponse(route, req, reqID, respAPIConfigError, msgInternal), noIntegration
+	}
+
 	copyBackendHeaders(out.Header, req, params, proxy)
 
 	start := m.opts.Clock.Now()
-	resp, err := m.httpClient.Do(bctx, out)
+	resp, err := m.httpClient.Do(out)
 	integration := m.opts.Clock.Since(start)
 
 	if err != nil {
@@ -276,17 +287,20 @@ func (m *Mock) serveHTTP(
 		return m.backendFailure(bctx, route, req, reqID, err), integration
 	}
 
-	if resp.BodyErr != nil {
+	defer resp.Body.Close()
+
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxBackendBody))
+	if err != nil {
 		return m.gatewayResponse(route, req, reqID, respIntegFailure, "Network error communicating with endpoint"), integration
 	}
 
-	lg.infof("Endpoint response status code: %d", resp.Status)
+	lg.infof("Endpoint response status code: %d", resp.StatusCode)
 
 	if proxy {
-		return relayProxyResponse(resp, reqID), integration
+		return relayProxyResponse(resp, data, reqID), integration
 	}
 
-	return mapResponse(ctx, mc, route, strconv.Itoa(resp.Status), string(resp.Body), firstHeaderValues(resp.Header)), integration
+	return mapResponse(ctx, mc, route, strconv.Itoa(resp.StatusCode), string(data), firstHeaderValues(resp.Header)), integration
 }
 
 // backendBody is the request body sent to the backend: the raw (decoded) body for
@@ -312,7 +326,7 @@ func (*Mock) backendBody(
 	return []byte(payload), nil
 }
 
-func copyBackendHeaders(dst outbound.Header, req *driver.ProxyRequest, params integrationParams, proxy bool) {
+func copyBackendHeaders(dst http.Header, req *driver.ProxyRequest, params integrationParams, proxy bool) {
 	if proxy {
 		for k, v := range req.Headers {
 			if !hopHeaders[strings.ToLower(k)] {
@@ -341,9 +355,9 @@ func (m *Mock) backendFailure(
 	return m.gatewayResponse(route, req, reqID, respIntegFailure, "Network error communicating with endpoint")
 }
 
-func relayProxyResponse(resp outbound.Response, reqID string) *driver.ProxyResponse {
+func relayProxyResponse(resp *http.Response, data []byte, reqID string) *driver.ProxyResponse {
 	out := &driver.ProxyResponse{
-		StatusCode: resp.Status, Headers: map[string]string{headerRequestID: reqID}, Body: string(resp.Body),
+		StatusCode: resp.StatusCode, Headers: map[string]string{headerRequestID: reqID}, Body: string(data),
 		MultiValueHeaders: map[string][]string{},
 	}
 
@@ -358,7 +372,7 @@ func relayProxyResponse(resp outbound.Response, reqID string) *driver.ProxyRespo
 	return out
 }
 
-func firstHeaderValues(h outbound.Header) map[string]string {
+func firstHeaderValues(h http.Header) map[string]string {
 	out := make(map[string]string, len(h))
 
 	for k, v := range h {

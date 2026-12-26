@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/providers/azure/managedidentity"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 )
@@ -105,15 +106,16 @@ func (h *Handler) putFIC(w http.ResponseWriter, r *http.Request, rp *azurearm.Re
 	f, created, err := h.store.CreateOrUpdateFIC(r.Context(), rp.Subscription, rp.ResourceGroup,
 		rp.ResourceName, rp.SubResourceName, in)
 
-	if err != nil {
-		writeFICPutErr(w, err)
-		return
+	switch {
+	case cerrors.IsNotFound(err):
+		azurearm.WriteParentNotFound(w, err)
+	case cerrors.IsInvalidArgument(err):
+		azurearm.WriteError(w, http.StatusBadRequest, "BadRequest", cerrors.Message(err))
+	case err != nil:
+		azurearm.WriteCErr(w, err)
+	case created:
+		azurearm.WriteJSON(w, http.StatusCreated, toFICJSON(&f))
+	default:
+		azurearm.WriteJSON(w, http.StatusOK, toFICJSON(&f))
 	}
-
-	status := http.StatusOK
-	if created {
-		status = http.StatusCreated
-	}
-
-	azurearm.WriteJSON(w, status, toFICJSON(&f))
 }

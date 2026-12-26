@@ -35,9 +35,9 @@ func (a *App) serveTimeTravel(w http.ResponseWriter, r *http.Request) {
 	case len(seg) == 1:
 		a.serveTimeTravelByName(w, r, seg[0])
 	case len(seg) == 2 && seg[1] == "rewind":
-		a.serveRewind(w, r, seg[0])
+		serveTimeTravelAction(w, r, http.MethodPost, "rewind", func() error { return a.timetravel.Rewind(seg[0]) })
 	case len(seg) == 3 && seg[1] == "fork":
-		a.serveFork(w, r, seg[0], seg[2])
+		serveTimeTravelAction(w, r, http.MethodPost, "forked", func() error { return a.timetravel.Fork(seg[0], seg[2]) })
 	default:
 		writeNetErr(w, http.StatusNotFound, "unknown snapshot endpoint")
 	}
@@ -77,46 +77,22 @@ func (a *App) serveTimeTravelByName(w http.ResponseWriter, r *http.Request, name
 	}
 }
 
-// serveRewind replaces the live state with the snapshot name. It answers like
-// POST /_cloudemu/snapshot does.
-func (a *App) serveRewind(w http.ResponseWriter, r *http.Request, name string) {
-	if !requirePost(w, r) {
-		return
-	}
-
-	warnings, err := a.timetravel.Rewind(name)
-	if err != nil {
-		admin.WriteInstallError(w, statusForError(err), err)
+// serveTimeTravelAction runs a single mutating registry op (rewind/fork) guarded
+// by the required method, reporting status on success.
+func serveTimeTravelAction(w http.ResponseWriter, r *http.Request, method, status string, do func() error) {
+	if r.Method != method {
+		writeNetErr(w, http.StatusMethodNotAllowed, "this snapshot action requires "+method)
 
 		return
 	}
 
-	admin.WriteInstalled(w, "rewind", warnings)
-}
-
-func (a *App) serveFork(w http.ResponseWriter, r *http.Request, from, to string) {
-	if !requirePost(w, r) {
-		return
-	}
-
-	if err := a.timetravel.Fork(from, to); err != nil {
+	if err := do(); err != nil {
 		writeNetErr(w, statusForError(err), err.Error())
 
 		return
 	}
 
-	writeNetJSON(w, map[string]string{"status": "forked"})
-}
-
-// requirePost answers 405 and reports false when r is not a POST.
-func requirePost(w http.ResponseWriter, r *http.Request) bool {
-	if r.Method == http.MethodPost {
-		return true
-	}
-
-	writeNetErr(w, http.StatusMethodNotAllowed, "this snapshot action requires POST")
-
-	return false
+	writeNetJSON(w, map[string]string{"status": status})
 }
 
 // statusForError maps a registry error's canonical code to an HTTP status.

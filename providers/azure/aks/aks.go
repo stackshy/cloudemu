@@ -24,22 +24,23 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/k8spki"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
-	"github.com/stackshy/cloudemu/v2/services/aks/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
-	defaultK8sVersion = "1.29.0"
-	defaultNodeCount  = 3
-	defaultVMSize     = "Standard_DS2_v2"
-	defaultOSDiskGB   = 128
-	defaultMaxPods    = 110
-	defaultOSDiskType = "Managed"
-	defaultPoolType   = "VirtualMachineScaleSets"
-	defaultNodeImage  = "AKSUbuntu-2204gen2containerd-202401.09.0"
-	poolPowerRunning  = "Running"
-	poolPowerStopped  = "Stopped"
+	armProvider          = "Microsoft.ContainerService"
+	resourceManagedClstr = "managedClusters"
+	defaultK8sVersion    = "1.29.0"
+	defaultNodeCount     = 3
+	defaultVMSize        = "Standard_DS2_v2"
+	defaultOSDiskGB      = 128
+	defaultMaxPods       = 110
+	defaultOSDiskType    = "Managed"
+	defaultPoolType      = "VirtualMachineScaleSets"
+	defaultNodeImage     = "AKSUbuntu-2204gen2containerd-202401.09.0"
+	poolPowerRunning     = "Running"
+	poolPowerStopped     = "Stopped"
 	// clusterPowerRunning / clusterPowerStopped are the ARM powerState.code
 	// values a managed cluster reports; provisioningStateSucceeded is the
 	// terminal provisioningState every mutating op settles to synchronously.
@@ -63,10 +64,81 @@ const (
 	podMetricRunning       = 12.0
 )
 
+// ManagedCluster is the in-memory representation of an AKS cluster.
+type ManagedCluster struct {
+	Name          string
+	ResourceGroup string
+	// Subscription is the subscription the cluster was created in. Empty on a
+	// cluster a Go library caller created without one.
+	Subscription      string
+	Location          string
+	KubernetesVersion string
+	DNSPrefix         string
+	FQDN              string
+	NodeResourceGroup string
+	ProvisioningState string
+	PowerState        string
+	// Tier is the cluster SKU tier (Free / Standard / Premium), the uptime-SLA
+	// cost input a discoverer reads from `sku.tier`.
+	Tier           string
+	Tags           map[string]string
+	AgentPoolNames []string
+
+	// NetworkProfile echoes properties.networkProfile. When a create omits it,
+	// the mock stores the standard AKS defaults (see defaultNetworkProfile);
+	// otherwise it stores exactly the submitted values so a read round-trips.
+	NetworkProfile NetworkProfile
+
+	// EnableRBAC mirrors properties.enableRBAC; defaults to true, the AKS
+	// default when a create omits it.
+	EnableRBAC bool
+	// Identity echoes the managed-identity block. IdentityType is
+	// "SystemAssigned" / "UserAssigned" / "None"/""; PrincipalID and TenantID
+	// are populated for a system-assigned identity.
+	IdentityType string
+	PrincipalID  string
+	TenantID     string
+	// UserAssignedIdentities echoes identity.userAssignedIdentities: the ARM
+	// resource ID of each assigned identity mapped to its synthesized
+	// principal/client pair. Populated only for a UserAssigned identity.
+	UserAssignedIdentities map[string]UserAssignedIdentity
+
+	// OIDCIssuerEnabled mirrors properties.oidcIssuerProfile.enabled.
+	// OIDCIssuerURL is the issuer AKS assigns when the profile is first
+	// enabled; it is minted once and kept for the life of the cluster.
+	OIDCIssuerEnabled bool
+	OIDCIssuerURL     string
+
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+// UserAssignedIdentity is the synthesized principal/client pair echoed for a
+// single user-assigned managed identity.
+type UserAssignedIdentity struct {
+	PrincipalID string
+	ClientID    string
+}
+
+// NetworkProfile captures the cluster network configuration echoed back on read.
+// A pointer to it on ClusterInput distinguishes "caller omitted networkProfile"
+// (nil → synthesize defaults) from "caller submitted it" (echo verbatim). Only
+// the sub-keys the emulator models live here; any sub-key a caller sets but the
+// emulator does not model still round-trips through the property overlay.
+type NetworkProfile struct {
+	NetworkPlugin   string
+	NetworkPolicy   string
+	ServiceCidr     string
+	DNSServiceIP    string
+	PodCidr         string
+	LoadBalancerSKU string
+	OutboundType    string
+}
+
 // defaultNetworkProfile returns the network-profile values the real AKS service
 // synthesizes when a create omits properties.networkProfile.
-func defaultNetworkProfile() driver.NetworkProfile {
-	return driver.NetworkProfile{
+func defaultNetworkProfile() NetworkProfile {
+	return NetworkProfile{
 		NetworkPlugin:   defaultNetworkPlugin,
 		ServiceCidr:     defaultServiceCidr,
 		DNSServiceIP:    defaultDNSServiceIP,
@@ -76,16 +148,87 @@ func defaultNetworkProfile() driver.NetworkProfile {
 	}
 }
 
+// AgentPool is a node pool attached to a managed cluster.
+type AgentPool struct {
+	Name              string
+	ClusterName       string
+	ResourceGroup     string
+	Count             int32
+	VMSize            string
+	OSDiskSizeGB      int32
+	OSType            string
+	Mode              string
+	OrchestratorVer   string
+	ProvisioningState string
+	// ScaleSetPriority is Regular or Spot, the Spot marker a discoverer reads
+	// for Spot node-pool pricing.
+	ScaleSetPriority string
+	NodeLabels       map[string]string
+	NodeTaints       []string
+	// MaxPods, OSDiskType, Type, PowerState and NodeImageVersion are the
+	// computed pool fields the real API always returns; the emulator synthesizes
+	// standard defaults when a create omits them.
+	MaxPods          int32
+	OSDiskType       string
+	Type             string
+	PowerState       string
+	NodeImageVersion string
+	// Advanced pool fields Terraform's default_node_pool commonly submits. They
+	// are echoed exactly as submitted (nil/empty when omitted) so a read
+	// round-trips; the emulator synthesizes no defaults for them.
+	AvailabilityZones  []string
+	EnableAutoScaling  *bool
+	MinCount           *int32
+	MaxCount           *int32
+	VnetSubnetID       string
+	OSSKU              string
+	EnableNodePublicIP *bool
+	// Additional default_node_pool fields Terraform commonly submits inline.
+	// Echoed verbatim so an inline submission round-trips the same as a
+	// standalone pool; the emulator synthesizes no defaults for them.
+	UpgradeSettings        *AgentPoolUpgradeSettings
+	Tags                   map[string]string
+	EnableFIPS             *bool
+	SpotMaxPrice           *float32
+	ScaleSetEvictionPolicy string
+	NodePublicIPPrefixID   string
+	KubeletDiskType        string
+	KubeletConfig          map[string]any
+	LinuxOSConfig          map[string]any
+
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+// AgentPoolUpgradeSettings mirrors the subset of
+// armcontainerservice.AgentPoolUpgradeSettings the emulator round-trips.
+type AgentPoolUpgradeSettings struct {
+	MaxSurge                  string
+	DrainTimeoutInMinutes     *int32
+	NodeSoakDurationInMinutes *int32
+}
+
+// MaintenanceConfig is a maintenance window attached to a managed cluster.
+type MaintenanceConfig struct {
+	Name          string
+	ClusterName   string
+	ResourceGroup string
+	Properties    map[string]any
+
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
 // Mock is the in-memory AKS implementation.
 type Mock struct {
 	mu sync.RWMutex
 
 	// clusters key = "{rg}/{name}"
-	clusters *memstore.Store[driver.ManagedCluster]
+	clusters *memstore.Store[ManagedCluster]
 	// pools key = "{rg}/{cluster}/{pool}"
-	pools *memstore.Store[driver.AgentPool]
+	pools *memstore.Store[AgentPool]
 	// maintenance key = "{rg}/{cluster}/{config}"
-	maintenance *memstore.Store[driver.MaintenanceConfig]
+	maintenance *memstore.Store[MaintenanceConfig]
 
 	opts       *config.Options
 	monitoring mondriver.Monitoring
@@ -103,9 +246,9 @@ type Mock struct {
 // New creates a new AKS mock.
 func New(opts *config.Options) *Mock {
 	return &Mock{
-		clusters:    memstore.New[driver.ManagedCluster](),
-		pools:       memstore.New[driver.AgentPool](),
-		maintenance: memstore.New[driver.MaintenanceConfig](),
+		clusters:    memstore.New[ManagedCluster](),
+		pools:       memstore.New[AgentPool](),
+		maintenance: memstore.New[MaintenanceConfig](),
 		opts:        opts,
 		k8sUIDs:     make(map[string]string),
 	}
@@ -143,6 +286,24 @@ func maintenanceKey(rg, cluster, name string) string {
 	return rg + "/" + cluster + "/" + name
 }
 
+// ClusterResourceID constructs the canonical ARM resource ID for a managed
+// cluster.
+func ClusterResourceID(subscription, rg, name string) string {
+	return idgen.AzureID(subscription, rg, armProvider, resourceManagedClstr, name)
+}
+
+// AgentPoolResourceID constructs the canonical ARM resource ID for an
+// agent pool nested under a managed cluster.
+func AgentPoolResourceID(subscription, rg, cluster, pool string) string {
+	return ClusterResourceID(subscription, rg, cluster) + "/agentPools/" + pool
+}
+
+// MaintenanceConfigResourceID constructs the canonical ARM resource ID for a
+// maintenance configuration nested under a managed cluster.
+func MaintenanceConfigResourceID(subscription, rg, cluster, name string) string {
+	return ClusterResourceID(subscription, rg, cluster) + "/maintenanceConfigurations/" + name
+}
+
 func copyTags(src map[string]string) map[string]string {
 	if src == nil {
 		return nil
@@ -178,7 +339,7 @@ func (m *Mock) emitClusterMetrics(subscription, rg, cluster string, nodeCount, p
 	}
 
 	now := m.opts.Clock.Now()
-	resourceID := driver.ClusterResourceID(subscription, rg, cluster)
+	resourceID := ClusterResourceID(subscription, rg, cluster)
 	dims := map[string]string{"resourceId": resourceID}
 
 	_ = m.monitoring.PutMetricData(context.Background(), []mondriver.MetricDatum{
@@ -193,11 +354,93 @@ func (m *Mock) emitClusterMetrics(subscription, rg, cluster string, nodeCount, p
 	})
 }
 
+// ClusterInput captures the mutable fields of a CreateOrUpdate call.
+type ClusterInput struct {
+	Subscription      string
+	ResourceGroup     string
+	Name              string
+	Location          string
+	KubernetesVersion string
+	DNSPrefix         string
+	NodeResourceGroup string
+	// Tier is the cluster SKU tier (Free / Standard / Premium); defaults to Free.
+	Tier string
+	Tags map[string]string
+	// IdentityPresent is true when the PUT body carried an identity block. When
+	// false on an update, the stored identity is preserved untouched.
+	IdentityPresent bool
+	// IdentityType echoes the managed-identity block: "SystemAssigned",
+	// "UserAssigned", "None" or "".
+	IdentityType string
+	// UserAssignedIdentityIDs are the ARM resource IDs submitted under
+	// identity.userAssignedIdentities; the mock synthesizes a principal/client
+	// pair for each. Only meaningful when IdentityType includes "UserAssigned".
+	UserAssignedIdentityIDs []string
+	// EnableRBAC mirrors properties.enableRBAC. Nil means "not submitted", which
+	// the mock resolves to the AKS default (true).
+	EnableRBAC *bool
+	// NetworkProfile mirrors properties.networkProfile. Nil means "not
+	// submitted", which the mock resolves to the AKS defaults; a non-nil value
+	// is echoed verbatim so a read round-trips the submitted configuration.
+	NetworkProfile *NetworkProfile
+	// OIDCIssuerEnabled mirrors properties.oidcIssuerProfile.enabled. Nil means
+	// "not submitted", which keeps the stored value (false on a create).
+	OIDCIssuerEnabled *bool
+	// AgentPools may be nil for an empty cluster; otherwise these are the
+	// pools shipped inline at create time (system pool typically).
+	AgentPools []AgentPoolInput
+}
+
+// AgentPoolInput captures the mutable fields of an AgentPool CreateOrUpdate.
+type AgentPoolInput struct {
+	Name string
+	// Count is a pointer so an explicit count of 0 (scale-to-zero on a user
+	// pool) is distinguishable from an omitted count. Nil means "not submitted"
+	// and the mock applies the standard default node count.
+	Count            *int32
+	VMSize           string
+	OSDiskSizeGB     int32
+	OSType           string
+	Mode             string
+	OrchestratorVer  string
+	ScaleSetPriority string
+	NodeLabels       map[string]string
+	NodeTaints       []string
+	// MaxPods is the submitted max-pods-per-node; 0 means "not submitted" and
+	// the mock applies the standard default.
+	MaxPods int32
+	// OSDiskType (Managed / Ephemeral) and Type (VirtualMachineScaleSets /
+	// AvailabilitySet) round-trip when submitted; the mock applies the standard
+	// default only when the field is empty.
+	OSDiskType string
+	Type       string
+	// Advanced pool fields (autoscaler bounds, availability zones, subnet, OS
+	// SKU, public-IP flag) echoed verbatim; nil/empty when omitted.
+	AvailabilityZones  []string
+	EnableAutoScaling  *bool
+	MinCount           *int32
+	MaxCount           *int32
+	VnetSubnetID       string
+	OSSKU              string
+	EnableNodePublicIP *bool
+	// Additional default_node_pool fields echoed verbatim; nil/empty when
+	// omitted so a read round-trips exactly what was submitted.
+	UpgradeSettings        *AgentPoolUpgradeSettings
+	Tags                   map[string]string
+	EnableFIPS             *bool
+	SpotMaxPrice           *float32
+	ScaleSetEvictionPolicy string
+	NodePublicIPPrefixID   string
+	KubeletDiskType        string
+	KubeletConfig          map[string]any
+	LinuxOSConfig          map[string]any
+}
+
 // CreateOrUpdateCluster creates a new managed cluster or updates an existing
 // one. The semantics mirror Azure ARM PUT: full replace, idempotent on no-op.
 //
 //nolint:gocritic // input mirrors the public API surface; pointer would invite caller mutation.
-func (m *Mock) CreateOrUpdateCluster(_ context.Context, input driver.ClusterInput) (*driver.ManagedCluster, error) {
+func (m *Mock) CreateOrUpdateCluster(_ context.Context, input ClusterInput) (*ManagedCluster, error) {
 	if input.Name == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "cluster name is required")
 	}
@@ -214,7 +457,7 @@ func (m *Mock) CreateOrUpdateCluster(_ context.Context, input driver.ClusterInpu
 
 	cluster, existing := m.clusters.Get(key)
 	if !existing {
-		cluster = driver.ManagedCluster{
+		cluster = ManagedCluster{
 			Name:          input.Name,
 			ResourceGroup: input.ResourceGroup,
 			Subscription:  input.Subscription,
@@ -263,7 +506,7 @@ func (m *Mock) CreateOrUpdateCluster(_ context.Context, input driver.ClusterInpu
 // never resets networkProfile, identity, dnsPrefix, or the node pools.
 //
 //nolint:gocritic // input is a value-type mirror of the public CreateOrUpdate body.
-func resolveClusterFields(cluster *driver.ManagedCluster, input driver.ClusterInput, existing bool) {
+func resolveClusterFields(cluster *ManagedCluster, input ClusterInput, existing bool) {
 	cluster.Location = mergeStr(cluster.Location, input.Location, "", existing)
 	cluster.ProvisioningState = provisioningStateSucceeded
 	// A create starts Running; an update leaves whatever power state Start/Stop
@@ -301,7 +544,7 @@ func resolveClusterFields(cluster *driver.ManagedCluster, input driver.ClusterIn
 // https://<region>.oic.prod-aks.azure.com/<tenant>/<guid>/ the first time the
 // issuer is enabled and keeps it for the life of the cluster, so the URL is
 // minted once and never regenerated by a later PUT.
-func resolveOIDCIssuer(cluster *driver.ManagedCluster, enabled *bool) {
+func resolveOIDCIssuer(cluster *ManagedCluster, enabled *bool) {
 	if enabled != nil {
 		cluster.OIDCIssuerEnabled = *enabled
 	}
@@ -347,7 +590,7 @@ func mergeStr(cur, in, def string, existing bool) string {
 // stored identity when the update omitted identity entirely.
 //
 //nolint:gocritic // input is a value-type mirror of the public CreateOrUpdate body.
-func resolveClusterIdentity(cluster *driver.ManagedCluster, input driver.ClusterInput, existing bool) {
+func resolveClusterIdentity(cluster *ManagedCluster, input ClusterInput, existing bool) {
 	if existing && !input.IdentityPresent {
 		return
 	}
@@ -358,7 +601,7 @@ func resolveClusterIdentity(cluster *driver.ManagedCluster, input driver.Cluster
 // applyClusterIdentity echoes the submitted managed-identity block, generating
 // a deterministic principal/tenant pair for a system-assigned identity and a
 // synthesized principal/client pair for each user-assigned identity.
-func applyClusterIdentity(cluster *driver.ManagedCluster, identityType string, userAssignedIDs []string) {
+func applyClusterIdentity(cluster *ManagedCluster, identityType string, userAssignedIDs []string) {
 	cluster.IdentityType = identityType
 	cluster.PrincipalID = ""
 	cluster.TenantID = ""
@@ -381,14 +624,14 @@ func applyClusterIdentity(cluster *driver.ManagedCluster, identityType string, u
 
 // synthesizeUserAssigned builds a deterministic principal/client pair for each
 // submitted user-assigned identity ARM resource ID.
-func synthesizeUserAssigned(ids []string) map[string]driver.UserAssignedIdentity {
+func synthesizeUserAssigned(ids []string) map[string]UserAssignedIdentity {
 	if len(ids) == 0 {
 		return nil
 	}
 
-	out := make(map[string]driver.UserAssignedIdentity, len(ids))
+	out := make(map[string]UserAssignedIdentity, len(ids))
 	for _, id := range ids {
-		out[id] = driver.UserAssignedIdentity{
+		out[id] = UserAssignedIdentity{
 			PrincipalID: idgen.SyntheticGUID("principal/uami/" + id),
 			ClientID:    idgen.SyntheticGUID("client/uami/" + id),
 		}
@@ -399,7 +642,7 @@ func synthesizeUserAssigned(ids []string) map[string]driver.UserAssignedIdentity
 
 // applyNetworkProfile stores the submitted network profile verbatim, or the
 // standard AKS defaults when the caller omitted properties.networkProfile.
-func applyNetworkProfile(cluster *driver.ManagedCluster, np *driver.NetworkProfile) {
+func applyNetworkProfile(cluster *ManagedCluster, np *NetworkProfile) {
 	if np == nil {
 		cluster.NetworkProfile = defaultNetworkProfile()
 		return
@@ -416,7 +659,7 @@ func applyNetworkProfile(cluster *driver.ManagedCluster, np *driver.NetworkProfi
 // is inherited by inline pools that omit their own orchestratorVersion.
 //
 //nolint:gocritic // input is a value-type mirror of the public CreateOrUpdate body.
-func (m *Mock) reconcileInlinePools(input driver.ClusterInput, clusterVersion string, now time.Time) []string {
+func (m *Mock) reconcileInlinePools(input ClusterInput, clusterVersion string, now time.Time) []string {
 	//nolint:gocritic // pool is a value mirror of the SDK input; copy is intentional.
 	for _, pool := range input.AgentPools {
 		key := poolKey(input.ResourceGroup, input.Name, pool.Name)
@@ -450,7 +693,7 @@ func (m *Mock) poolNamesForCluster(rg, cluster string) []string {
 }
 
 //nolint:gocritic // in is a value mirror of the SDK AgentPool body; pointer would invite caller mutation.
-func buildAgentPool(rg, cluster, clusterVersion string, in driver.AgentPoolInput, now time.Time) driver.AgentPool {
+func buildAgentPool(rg, cluster, clusterVersion string, in AgentPoolInput, now time.Time) AgentPool {
 	count := int32(defaultNodeCount)
 	if in.Count != nil {
 		count = *in.Count
@@ -466,7 +709,7 @@ func buildAgentPool(rg, cluster, clusterVersion string, in driver.AgentPoolInput
 		maxPods = defaultMaxPods
 	}
 
-	return driver.AgentPool{
+	return AgentPool{
 		Name:                   in.Name,
 		ClusterName:            cluster,
 		ResourceGroup:          rg,
@@ -549,12 +792,12 @@ func copyAnyMap(src map[string]any) map[string]any {
 	return out
 }
 
-func copyUpgradeSettings(s *driver.AgentPoolUpgradeSettings) *driver.AgentPoolUpgradeSettings {
+func copyUpgradeSettings(s *AgentPoolUpgradeSettings) *AgentPoolUpgradeSettings {
 	if s == nil {
 		return nil
 	}
 
-	out := driver.AgentPoolUpgradeSettings{
+	out := AgentPoolUpgradeSettings{
 		MaxSurge:                  s.MaxSurge,
 		DrainTimeoutInMinutes:     copyInt32Ptr(s.DrainTimeoutInMinutes),
 		NodeSoakDurationInMinutes: copyInt32Ptr(s.NodeSoakDurationInMinutes),
@@ -563,7 +806,7 @@ func copyUpgradeSettings(s *driver.AgentPoolUpgradeSettings) *driver.AgentPoolUp
 	return &out
 }
 
-func totalNodeCount(pools []driver.AgentPoolInput) int32 {
+func totalNodeCount(pools []AgentPoolInput) int32 {
 	var total int32
 
 	for i := range pools {
@@ -583,7 +826,7 @@ func totalNodeCount(pools []driver.AgentPoolInput) int32 {
 }
 
 // GetCluster returns a managed cluster by name within a resource group.
-func (m *Mock) GetCluster(_ context.Context, rg, name string) (*driver.ManagedCluster, error) {
+func (m *Mock) GetCluster(_ context.Context, rg, name string) (*ManagedCluster, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -598,7 +841,7 @@ func (m *Mock) GetCluster(_ context.Context, rg, name string) (*driver.ManagedCl
 }
 
 // UpdateClusterTags replaces the tags on a managed cluster (PATCH semantics).
-func (m *Mock) UpdateClusterTags(_ context.Context, rg, name string, tags map[string]string) (*driver.ManagedCluster, error) {
+func (m *Mock) UpdateClusterTags(_ context.Context, rg, name string, tags map[string]string) (*ManagedCluster, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -688,15 +931,15 @@ func (m *Mock) deleteClusterLocked(rg, name string) error {
 
 // ListClustersByResourceGroup returns all clusters in a resource group,
 // sorted by name for a stable listing order (see sortClustersByName).
-func (m *Mock) ListClustersByResourceGroup(_ context.Context, rg string) ([]driver.ManagedCluster, error) {
+func (m *Mock) ListClustersByResourceGroup(_ context.Context, rg string) ([]ManagedCluster, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	all := m.clusters.Filter(func(_ string, c driver.ManagedCluster) bool {
+	all := m.clusters.Filter(func(_ string, c ManagedCluster) bool {
 		return strings.EqualFold(c.ResourceGroup, rg)
 	})
 
-	out := make([]driver.ManagedCluster, 0, len(all))
+	out := make([]ManagedCluster, 0, len(all))
 	//nolint:gocritic // map values are large structs; copy is unavoidable when materializing the result slice.
 	for _, c := range all {
 		out = append(out, c)
@@ -710,12 +953,12 @@ func (m *Mock) ListClustersByResourceGroup(_ context.Context, rg string) ([]driv
 // ListClusters returns all managed clusters across all resource groups,
 // sorted by resource group then name for a stable listing order (see
 // sortClustersByName).
-func (m *Mock) ListClusters(_ context.Context) ([]driver.ManagedCluster, error) {
+func (m *Mock) ListClusters(_ context.Context) ([]ManagedCluster, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	all := m.clusters.All()
-	out := make([]driver.ManagedCluster, 0, len(all))
+	out := make([]ManagedCluster, 0, len(all))
 
 	//nolint:gocritic // map values are large structs; copy is unavoidable when materializing the result slice.
 	for _, c := range all {
@@ -733,7 +976,7 @@ func (m *Mock) ListClusters(_ context.Context) ([]driver.ManagedCluster, error) 
 // calls with no intervening writes could return the same clusters in a
 // different order, which real ARM listings never do and which looks like
 // spurious drift to a caller diffing successive reads (e.g. Terraform).
-func sortClustersByName(clusters []driver.ManagedCluster) {
+func sortClustersByName(clusters []ManagedCluster) {
 	sort.Slice(clusters, func(i, j int) bool {
 		if clusters[i].ResourceGroup != clusters[j].ResourceGroup {
 			return clusters[i].ResourceGroup < clusters[j].ResourceGroup
@@ -767,7 +1010,7 @@ func (m *Mock) RotateClusterCertificates(_ context.Context, rg, name string) err
 // (Microsoft.ContainerService/.../start), restoring the control plane and
 // every agent pool's VMs to Running. Idempotent: starting an already-running
 // cluster succeeds and leaves it unchanged.
-func (m *Mock) StartCluster(_ context.Context, rg, name string) (*driver.ManagedCluster, error) {
+func (m *Mock) StartCluster(_ context.Context, rg, name string) (*ManagedCluster, error) {
 	return m.setClusterPower(rg, name, clusterPowerRunning, poolPowerRunning)
 }
 
@@ -776,14 +1019,14 @@ func (m *Mock) StartCluster(_ context.Context, rg, name string) (*driver.Managed
 // cluster and workload state: real AKS does not bill a stopped cluster.
 // Idempotent: stopping an already-stopped cluster succeeds and leaves it
 // unchanged.
-func (m *Mock) StopCluster(_ context.Context, rg, name string) (*driver.ManagedCluster, error) {
+func (m *Mock) StopCluster(_ context.Context, rg, name string) (*ManagedCluster, error) {
 	return m.setClusterPower(rg, name, clusterPowerStopped, poolPowerStopped)
 }
 
 // setClusterPower is the shared body for StartCluster/StopCluster: it sets
 // the cluster's powerState.code, settles provisioningState back to Succeeded,
 // and mirrors the transition onto every attached agent pool.
-func (m *Mock) setClusterPower(rg, name, clusterState, poolState string) (*driver.ManagedCluster, error) {
+func (m *Mock) setClusterPower(rg, name, clusterState, poolState string) (*ManagedCluster, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -827,8 +1070,8 @@ func (m *Mock) setPoolsPowerState(rg, cluster, state string) {
 //
 //nolint:gocritic // in mirrors the public AgentPoolInput surface; pointer would invite caller mutation.
 func (m *Mock) CreateOrUpdateAgentPool(
-	_ context.Context, rg, cluster string, in driver.AgentPoolInput,
-) (*driver.AgentPool, error) {
+	_ context.Context, rg, cluster string, in AgentPoolInput,
+) (*AgentPool, error) {
 	if in.Name == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "agent pool name is required")
 	}
@@ -877,7 +1120,7 @@ func (m *Mock) attachPoolName(cKey, pool string) {
 }
 
 // GetAgentPool returns an agent pool by name.
-func (m *Mock) GetAgentPool(_ context.Context, rg, cluster, pool string) (*driver.AgentPool, error) {
+func (m *Mock) GetAgentPool(_ context.Context, rg, cluster, pool string) (*AgentPool, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -925,7 +1168,7 @@ func (m *Mock) DeleteAgentPool(_ context.Context, rg, cluster, pool string) erro
 // systemPoolCount returns how many System-mode pools are currently attached
 // to a cluster. Caller must hold m.mu.
 func (m *Mock) systemPoolCount(rg, cluster string) int {
-	all := m.pools.Filter(func(_ string, p driver.AgentPool) bool {
+	all := m.pools.Filter(func(_ string, p AgentPool) bool {
 		return strings.EqualFold(p.ResourceGroup, rg) && strings.EqualFold(p.ClusterName, cluster) &&
 			strings.EqualFold(p.Mode, agentPoolModeSystem)
 	})
@@ -939,7 +1182,7 @@ func (m *Mock) systemPoolCount(rg, cluster string) int {
 // also make the cluster's inline pool list reorder between reads.
 //
 //nolint:dupl // sub-resource lists are intentionally typed; sharing via generics adds noise.
-func (m *Mock) ListAgentPools(_ context.Context, rg, cluster string) ([]driver.AgentPool, error) {
+func (m *Mock) ListAgentPools(_ context.Context, rg, cluster string) ([]AgentPool, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -947,11 +1190,11 @@ func (m *Mock) ListAgentPools(_ context.Context, rg, cluster string) ([]driver.A
 		return nil, cerrors.Newf(cerrors.NotFound, "managed cluster %q not found in resource group %q", cluster, rg)
 	}
 
-	all := m.pools.Filter(func(_ string, p driver.AgentPool) bool {
+	all := m.pools.Filter(func(_ string, p AgentPool) bool {
 		return strings.EqualFold(p.ResourceGroup, rg) && strings.EqualFold(p.ClusterName, cluster)
 	})
 
-	out := make([]driver.AgentPool, 0, len(all))
+	out := make([]AgentPool, 0, len(all))
 	//nolint:gocritic // map values are large structs; copy is unavoidable when materializing the result slice.
 	for _, p := range all {
 		out = append(out, p)
@@ -965,7 +1208,7 @@ func (m *Mock) ListAgentPools(_ context.Context, rg, cluster string) ([]driver.A
 // CreateOrUpdateMaintenanceConfig creates or replaces a maintenance config.
 func (m *Mock) CreateOrUpdateMaintenanceConfig(
 	_ context.Context, rg, cluster, name string, props map[string]any,
-) (*driver.MaintenanceConfig, error) {
+) (*MaintenanceConfig, error) {
 	if name == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "maintenance config name is required")
 	}
@@ -979,7 +1222,7 @@ func (m *Mock) CreateOrUpdateMaintenanceConfig(
 
 	now := m.opts.Clock.Now().UTC()
 
-	mc := driver.MaintenanceConfig{
+	mc := MaintenanceConfig{
 		Name:          name,
 		ClusterName:   cluster,
 		ResourceGroup: rg,
@@ -1001,7 +1244,7 @@ func (m *Mock) CreateOrUpdateMaintenanceConfig(
 }
 
 // GetMaintenanceConfig returns a maintenance config by name.
-func (m *Mock) GetMaintenanceConfig(_ context.Context, rg, cluster, name string) (*driver.MaintenanceConfig, error) {
+func (m *Mock) GetMaintenanceConfig(_ context.Context, rg, cluster, name string) (*MaintenanceConfig, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -1030,7 +1273,7 @@ func (m *Mock) DeleteMaintenanceConfig(_ context.Context, rg, cluster, name stri
 // ListMaintenanceConfigs returns all maintenance configs on a cluster.
 //
 //nolint:dupl // sub-resource lists are intentionally typed; sharing via generics adds noise.
-func (m *Mock) ListMaintenanceConfigs(_ context.Context, rg, cluster string) ([]driver.MaintenanceConfig, error) {
+func (m *Mock) ListMaintenanceConfigs(_ context.Context, rg, cluster string) ([]MaintenanceConfig, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -1038,11 +1281,11 @@ func (m *Mock) ListMaintenanceConfigs(_ context.Context, rg, cluster string) ([]
 		return nil, cerrors.Newf(cerrors.NotFound, "managed cluster %q not found in resource group %q", cluster, rg)
 	}
 
-	all := m.maintenance.Filter(func(_ string, mc driver.MaintenanceConfig) bool {
+	all := m.maintenance.Filter(func(_ string, mc MaintenanceConfig) bool {
 		return strings.EqualFold(mc.ResourceGroup, rg) && strings.EqualFold(mc.ClusterName, cluster)
 	})
 
-	out := make([]driver.MaintenanceConfig, 0, len(all))
+	out := make([]MaintenanceConfig, 0, len(all))
 
 	for _, mc := range all {
 		out = append(out, mc)

@@ -10,9 +10,11 @@ package kendra
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
@@ -131,6 +133,43 @@ func dispatch[Req any](
 	}
 
 	wire.WriteJSON(w, out)
+}
+
+// writeErr maps a driver error to the closest Kendra JSON error type. Errors
+// tagged with a specific exception (via driver.APIError) take precedence so
+// ValidationException / ResourceNotFoundException / ConflictException surface as
+// themselves.
+func writeErr(w http.ResponseWriter, err error) {
+	msg := cerrors.Message(err)
+
+	var apiErr *kendradriver.APIError
+	if errors.As(err, &apiErr) {
+		if len(apiErr.ConflictingItems) > 0 {
+			items := make([]map[string]string, len(apiErr.ConflictingItems))
+			for i, c := range apiErr.ConflictingItems {
+				items[i] = map[string]string{"QueryText": c.QueryText, "SetName": c.SetName, "SetId": c.SetID}
+			}
+
+			awsjson.WriteErrorFields(w, statusFor(apiErr.Exception), apiErr.Exception, msg, map[string]any{"ConflictingItems": items})
+
+			return
+		}
+
+		awsjson.WriteError(w, statusFor(apiErr.Exception), apiErr.Exception, msg)
+
+		return
+	}
+
+	switch {
+	case cerrors.IsNotFound(err):
+		awsjson.WriteError(w, http.StatusBadRequest, kendradriver.ExResourceNotFound, msg)
+	case cerrors.IsAlreadyExists(err):
+		awsjson.WriteError(w, http.StatusBadRequest, kendradriver.ExResourceAlreadyExist, msg)
+	case cerrors.IsInvalidArgument(err):
+		awsjson.WriteError(w, http.StatusBadRequest, kendradriver.ExValidation, msg)
+	default:
+		awsjson.WriteError(w, http.StatusInternalServerError, kendradriver.ExInternalServer, msg)
+	}
 }
 
 // statusFor returns the HTTP status the real API pairs with an exception name.

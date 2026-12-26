@@ -16,9 +16,9 @@ func TestFrontErrorBytes(t *testing.T) {
 	h := k8sserver.New(k8s.NewAPIServer())
 
 	tests := []struct{ path, message string }{
-		{"/k8s/nope/api/v1/namespaces", "unknown cluster nope"},
-		{"/k8s/", "cluster UID missing from path"},
-		{"/api/v1/namespaces", "unknown cluster "},
+		{"/k8s/nope/api/v1/namespaces", "k8s api: unknown cluster nope"},
+		{"/k8s/", "k8s api: cluster UID missing from path"},
+		{"/api/v1/namespaces", "k8s api: unknown cluster "},
 	}
 
 	for _, tt := range tests {

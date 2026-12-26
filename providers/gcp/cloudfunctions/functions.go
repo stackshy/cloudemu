@@ -51,14 +51,10 @@ type layerData struct {
 type funcData struct {
 	info         driver.FunctionInfo
 	engineBacked bool // real code deployed to the configured FunctionEngine
-	// code and framework are the deployed package, kept to deploy it again
-	// after a restore.
-	code        memstore.Body
-	framework   string
-	versions    []*versionData
-	nextVersion int
-	aliases     *memstore.Store[*aliasData] //clonegen:share
-	concurrency *driver.ConcurrencyConfig
+	versions     []*versionData
+	nextVersion  int
+	aliases      *memstore.Store[*aliasData] //clonegen:share
+	concurrency  *driver.ConcurrencyConfig
 }
 
 // Mock is an in-memory mock implementation of Google Cloud Functions.
@@ -195,7 +191,6 @@ func (m *Mock) CreateFunction(ctx context.Context, cfg driver.FunctionConfig) (*
 
 	if engineBacked && !m.funcs.Update(cfg.Name, func(cur funcData) funcData {
 		cur.engineBacked = true
-		cur.code, cur.framework = memstore.NewBody(cfg.Code), cfg.Framework
 
 		return cur
 	}) {
@@ -294,11 +289,6 @@ func (m *Mock) UpdateFunction(ctx context.Context, name string, cfg driver.Funct
 
 		if deployed {
 			cur.engineBacked = backed
-			cur.code, cur.framework = memstore.Body{}, ""
-
-			if backed {
-				cur.code, cur.framework = memstore.NewBody(cfg.Code), cfg.Framework
-			}
 		}
 
 		result = cur.Clone().info

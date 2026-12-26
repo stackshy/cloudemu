@@ -88,8 +88,8 @@ type mutation struct {
 // tags and GCP instance labels for 10 s while the state is exported every
 // 200 ms. Serve never dies with a fatal error, every kind of write keeps
 // succeeding and every export works. It also runs on the race-built serve of
-// the Race job on pull requests and of the nightly race step, which keeps a
-// row in the other leg; L01a-c run one cloud's writes each there.
+// the nightly race step, which keeps a row in the other leg; L01a-c run one
+// cloud's writes each there.
 func serveConcurrentMutation(t *testing.T, inst *servetest.Instance) error {
 	muts, err := loadMutations(t.Context(), inst)
 	if err != nil {

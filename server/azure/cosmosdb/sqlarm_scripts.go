@@ -9,8 +9,8 @@ import (
 	"net/http"
 	"strings"
 
+	cosmosprov "github.com/stackshy/cloudemu/v2/providers/azure/cosmosdb"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
-	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
 
 // scriptItemDepth is {scriptSegment}/{name} under a container.
@@ -20,17 +20,17 @@ const scriptItemDepth = 2
 type armScriptKind struct {
 	segment string // ARM collection segment, as real Azure spells it
 	dataSeg string // data-plane segment (sprocs, triggers, udfs)
-	kind    dbdriver.CosmosScriptKind
+	kind    cosmosprov.ScriptKind
 }
 
 func armScriptFamily(seg string) (armScriptKind, bool) {
 	switch strings.ToLower(seg) {
 	case "storedprocedures":
-		return armScriptKind{"storedProcedures", segSprocs, dbdriver.CosmosScriptStoredProcedure}, true
+		return armScriptKind{"storedProcedures", segSprocs, cosmosprov.ScriptStoredProcedure}, true
 	case segTriggers:
-		return armScriptKind{segTriggers, segTriggers, dbdriver.CosmosScriptTrigger}, true
+		return armScriptKind{segTriggers, segTriggers, cosmosprov.ScriptTrigger}, true
 	case "userdefinedfunctions":
-		return armScriptKind{"userDefinedFunctions", segUDFs, dbdriver.CosmosScriptUDF}, true
+		return armScriptKind{"userDefinedFunctions", segUDFs, cosmosprov.ScriptUDF}, true
 	default:
 		return armScriptKind{}, false
 	}
@@ -81,7 +81,7 @@ func (a *ARMHandler) serveScripts(w http.ResponseWriter, r *http.Request, rp *az
 			return
 		}
 
-		scripts := a.h.db.Meta().ListScripts(table, fam.kind)
+		scripts := a.h.meta.ListScripts(table, fam.kind)
 		out := make([]armScriptResults, 0, len(scripts))
 
 		for i := range scripts {
@@ -97,7 +97,7 @@ func (a *ARMHandler) serveScripts(w http.ResponseWriter, r *http.Request, rp *az
 	case http.MethodPut:
 		a.putScript(w, r, rp, t, fam)
 	case http.MethodGet:
-		sc, err := a.h.db.Meta().GetScript(table, fam.kind, t.script)
+		sc, err := a.h.meta.GetScript(table, fam.kind, t.script)
 		if err != nil {
 			azurearm.WriteError(w, http.StatusNotFound, "NotFound", fam.segment+" "+t.script+" not found")
 			return
@@ -105,7 +105,7 @@ func (a *ARMHandler) serveScripts(w http.ResponseWriter, r *http.Request, rp *az
 
 		azurearm.WriteJSON(w, http.StatusOK, a.renderScript(rp, t, fam, &sc))
 	case http.MethodDelete:
-		_ = a.h.db.Meta().DeleteScript(table, fam.kind, t.script)
+		_ = a.h.meta.DeleteScript(table, fam.kind, t.script)
 
 		w.WriteHeader(http.StatusNoContent)
 	default:
@@ -132,9 +132,9 @@ func (a *ARMHandler) putScript(w http.ResponseWriter, r *http.Request, rp *azure
 		return
 	}
 
-	sc, _, err := a.h.db.Meta().PutScript(qualify(rp.ResourceName, t.db, t.container), fam.kind, &dbdriver.CosmosScript{
+	sc, _, err := a.h.meta.PutScript(qualify(rp.ResourceName, t.db, t.container), fam.kind, &cosmosprov.Script{
 		ID: res.ID, Body: res.Body, TriggerType: res.TriggerType, TriggerOperation: res.TriggerOperation,
-	}, dbdriver.CosmosScriptUpsert)
+	}, cosmosprov.ScriptUpsert)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
@@ -144,7 +144,7 @@ func (a *ARMHandler) putScript(w http.ResponseWriter, r *http.Request, rp *azure
 }
 
 func (a *ARMHandler) renderScript(
-	rp *azurearm.ResourcePath, t *sqlTarget, fam armScriptKind, sc *dbdriver.CosmosScript,
+	rp *azurearm.ResourcePath, t *sqlTarget, fam armScriptKind, sc *cosmosprov.Script,
 ) armScriptResults {
 	table := qualify(rp.ResourceName, t.db, t.container)
 	doc := a.h.scriptDocument(table, fam.dataSeg, sc)

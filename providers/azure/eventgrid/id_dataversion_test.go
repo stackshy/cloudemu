@@ -36,7 +36,7 @@ func TestPutEventsPreservesPublisherID(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []string{"e1"}, res.EventIDs)
 
-	got := receiver.wait(t, 1)
+	got := receiver.events()
 	require.Len(t, got, 1)
 	assert.Equal(t, "e1", got[0].ID, "publisher id must be delivered unchanged")
 
@@ -92,7 +92,7 @@ func TestDeliveryPreservesDataVersion(t *testing.T) {
 	}})
 	require.NoError(t, err)
 
-	got := receiver.wait(t, 1)
+	got := receiver.events()
 	require.Len(t, got, 1)
 	assert.Equal(t, "2.0", got[0].DataVersion, "publisher dataVersion must be preserved")
 	assert.Equal(t, "1", got[0].MetadataVersion, "metadataVersion must be 1")
@@ -121,7 +121,7 @@ func TestDeliveryDefaultsDataVersion(t *testing.T) {
 	}})
 	require.NoError(t, err)
 
-	got := receiver.wait(t, 1)
+	got := receiver.events()
 	require.Len(t, got, 1)
 	assert.Equal(t, "1.0", got[0].DataVersion)
 	assert.Equal(t, "1", got[0].MetadataVersion)

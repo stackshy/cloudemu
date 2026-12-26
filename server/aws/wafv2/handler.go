@@ -9,9 +9,11 @@ package wafv2
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
@@ -156,6 +158,33 @@ func dispatch[Req any](
 	}
 
 	wire.WriteJSON(w, out)
+}
+
+// writeErr maps a driver error to the closest WAFv2 JSON error type. Errors
+// tagged with a specific WAFv2 exception (via driver.APIError) take precedence
+// so distinct exceptions surface as themselves rather than a generic code map.
+func writeErr(w http.ResponseWriter, err error) {
+	msg := cerrors.Message(err)
+
+	var apiErr *wafdriver.APIError
+	if errors.As(err, &apiErr) {
+		awsjson.WriteError(w, http.StatusBadRequest, apiErr.Exception, msg)
+
+		return
+	}
+
+	switch {
+	case cerrors.IsNotFound(err):
+		awsjson.WriteError(w, http.StatusBadRequest, "WAFNonexistentItemException", msg)
+	case cerrors.IsAlreadyExists(err):
+		awsjson.WriteError(w, http.StatusBadRequest, "WAFDuplicateItemException", msg)
+	case cerrors.IsInvalidArgument(err):
+		awsjson.WriteError(w, http.StatusBadRequest, "WAFInvalidParameterException", msg)
+	case cerrors.IsFailedPrecondition(err):
+		awsjson.WriteError(w, http.StatusBadRequest, "WAFOptimisticLockException", msg)
+	default:
+		awsjson.WriteError(w, http.StatusInternalServerError, "WAFInternalErrorException", msg)
+	}
 }
 
 // IAMService returns the IAM service prefix of the operations this handler

@@ -42,7 +42,7 @@ func (s *ClusterState) doTypedSubresource(req *Request) (*Result, error) {
 		}
 	}
 
-	return nil, notFound("subresource not implemented: " + req.Resource + "/" + req.Name + "/" + req.Subresource)
+	return nil, notFound("k8s api: subresource not implemented: " + req.Resource + "/" + req.Name + "/" + req.Subresource)
 }
 
 func (s *ClusterState) deploymentScale(req *Request, namespace, name string) (*Result, error) {
@@ -51,7 +51,7 @@ func (s *ClusterState) deploymentScale(req *Request, namespace, name string) (*R
 
 	dep, ok := s.deployments[deploymentKey(namespace, name)]
 	if !ok {
-		return nil, objectNotFound(apiGroupApps, resourceDeployments, name)
+		return nil, notFound("k8s api: deployment not found: " + deploymentKey(namespace, name))
 	}
 
 	switch req.Verb {
@@ -77,7 +77,7 @@ func (s *ClusterState) deploymentScale(req *Request, namespace, name string) (*R
 
 		return &Result{Object: deploymentScaleObject(dep)}, nil
 	default:
-		return nil, methodNotAllowed("deployments/scale: method not allowed: " + req.method())
+		return nil, methodNotAllowed("k8s api: deployments/scale: method not allowed: " + req.method())
 	}
 }
 
@@ -87,7 +87,7 @@ func (s *ClusterState) deploymentStatus(req *Request, namespace, name string) (*
 
 	dep, ok := s.deployments[deploymentKey(namespace, name)]
 	if !ok {
-		return nil, objectNotFound(apiGroupApps, resourceDeployments, name)
+		return nil, notFound("k8s api: deployment not found: " + deploymentKey(namespace, name))
 	}
 
 	var status appsv1.DeploymentStatus
@@ -114,7 +114,7 @@ func (s *ClusterState) deploymentStatus(req *Request, namespace, name string) (*
 
 		status = patched.Status
 	default:
-		return nil, methodNotAllowed("deployments/status: method not allowed: " + req.method())
+		return nil, methodNotAllowed("k8s api: deployments/status: method not allowed: " + req.method())
 	}
 
 	// Only the status stanza is persisted through /status.
@@ -171,7 +171,7 @@ func scaleReplicasOf(req *Request, dep *appsv1.Deployment) (int32, error) {
 
 	cur, err := json.Marshal(deploymentScaleObject(dep))
 	if err != nil {
-		return 0, badRequest("marshal scale: " + err.Error())
+		return 0, badRequest("k8s api: marshal scale: " + err.Error())
 	}
 
 	// Route through the shared patch dispatcher so the typed /scale honors
@@ -184,7 +184,7 @@ func scaleReplicasOf(req *Request, dep *appsv1.Deployment) (int32, error) {
 
 	var scale autoscalingv1.Scale
 	if err := json.Unmarshal(merged, &scale); err != nil {
-		return 0, badRequest("decode patched scale: " + err.Error())
+		return 0, badRequest("k8s api: decode patched scale: " + err.Error())
 	}
 
 	return scale.Spec.Replicas, nil

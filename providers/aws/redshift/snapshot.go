@@ -5,9 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/stackshy/cloudemu/v2/internal/reconcile"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
-	rdbdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
 var _ snapshot.Snapshottable = (*Mock)(nil)
@@ -28,7 +26,6 @@ type redshiftSnapshot struct {
 	ParameterGroups  json.RawMessage `json:"parameterGroups,omitempty"`
 	SubnetGroups     json.RawMessage `json:"subnetGroups,omitempty"`
 	EventSubs        json.RawMessage `json:"eventSubscriptions,omitempty"`
-	EngineDatabases  json.RawMessage `json:"engineDatabases,omitempty"`
 
 	TagsByARN map[string]map[string]string `json:"tagsByArn,omitempty"`
 }
@@ -60,7 +57,6 @@ func (m *Mock) snapshotStores(snap *redshiftSnapshot) error {
 		{&snap.ParameterGroups, m.parameterGroups.Snapshot},
 		{&snap.SubnetGroups, m.subnetGroups.Snapshot},
 		{&snap.EventSubs, m.eventSubs.Snapshot},
-		{&snap.EngineDatabases, m.engineDatabases.Snapshot},
 	}
 
 	for _, d := range dumps {
@@ -108,7 +104,6 @@ func (m *Mock) restoreStores(snap *redshiftSnapshot) error {
 		{snap.ParameterGroups, m.parameterGroups.LoadSnapshot},
 		{snap.SubnetGroups, m.subnetGroups.LoadSnapshot},
 		{snap.EventSubs, m.eventSubs.LoadSnapshot},
-		{snap.EngineDatabases, m.engineDatabases.LoadSnapshot},
 	}
 
 	for _, l := range loads {
@@ -122,42 +117,4 @@ func (m *Mock) restoreStores(snap *redshiftSnapshot) error {
 	}
 
 	return nil
-}
-
-// engineDatabase is what the real database of a cluster was made with and no
-// operation returns: its name in the engine and the master password.
-type engineDatabase struct {
-	Name     string `json:"name"`
-	Password string `json:"password,omitempty"`
-}
-
-// ReconcileEngines gives every cluster that had a real database an empty one. A
-// cluster made from a snapshot never had one.
-func (m *Mock) ReconcileEngines(ctx context.Context) error {
-	if m.opts.DatabaseEngine == nil {
-		return nil
-	}
-
-	return reconcile.Each("cluster", m.clusters.Keys(), func(id string) error {
-		release := m.engineOps.HoldKeys(ctx, id)
-		defer release()
-
-		cluster, ok := m.clusters.Get(id)
-		db, backed := m.engineDatabases.Get(id)
-
-		// A snapshot of an older version has no entry: the endpoint tells.
-		if !ok || (!backed && cluster.Endpoint == endpointFor(id)) {
-			return nil
-		}
-
-		if err := m.provisionEngine(ctx, &cluster, rdbdriver.ClusterConfig{
-			ID: id, DatabaseName: db.Name, MasterUsername: cluster.MasterUsername, MasterUserPassword: db.Password,
-		}); err != nil {
-			return err
-		}
-
-		m.finalizeCluster(id, cluster.Endpoint, cluster.Port)
-
-		return nil
-	})
 }

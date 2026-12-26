@@ -168,9 +168,10 @@ func (m *Mock) acquireConcurrency(functionName string, reserved int) (func(), bo
 }
 
 // errReservedConcurrencyExceeded is the throttling error Invoke returns when a
-// function's reserved-concurrency limit is exhausted. Its reason is the
-// Reason member of the 429 TooManyRequestsException real Lambda answers.
+// function's reserved-concurrency limit is exhausted. The wire layer maps a
+// Throttled Lambda error to a 429 TooManyRequestsException whose Reason is
+// ReservedFunctionConcurrentInvocationLimitExceeded, matching real Lambda.
 func errReservedConcurrencyExceeded(functionName string) error {
-	return cerrors.NewReasonf(cerrors.Throttled, "ReservedFunctionConcurrentInvocationLimitExceeded",
+	return cerrors.Newf(cerrors.Throttled,
 		"rate exceeded for function %s: reserved concurrency limit reached", functionName)
 }

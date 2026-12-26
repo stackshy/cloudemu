@@ -305,8 +305,8 @@ func (s *blobEGServer) uploadBlob(ctx context.Context, t *testing.T, container, 
 }
 
 // eventuallyEvents polls the receiver until it has at least want events or the
-// deadline elapses, returning whatever it saw. Deliveries run after the write
-// returned.
+// deadline elapses, returning whatever it saw (delivery is synchronous, so this
+// only guards against scheduling jitter, not real asynchrony).
 func eventuallyEvents(rc *egWebhookReceiver, want int) []deliveredBlobEvent {
 	deadline := time.Now().Add(2 * time.Second)
 	for {

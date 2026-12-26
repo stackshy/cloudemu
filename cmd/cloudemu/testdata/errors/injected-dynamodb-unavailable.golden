@@ -1,9 +1,0 @@
-# https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/Programming.Errors.html
-status: 503
-Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: ServiceUnavailable
-
-{
-  "Message": "injected outage",
-  "__type": "ServiceUnavailable"
-}

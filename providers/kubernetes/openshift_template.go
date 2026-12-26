@@ -30,12 +30,12 @@ const resourceProcessedTemplates = "processedtemplates"
 // its objects, returning the processed Template.
 func processTemplate(req *Request) (*Result, error) {
 	if req.Namespace == "" {
-		return nil, notFound("resource not implemented: " + req.Resource)
+		return nil, notFound("k8s api: resource not implemented: " + req.Resource)
 	}
 
 	var tmpl map[string]any
 	if err := json.NewDecoder(bytes.NewReader(req.Body)).Decode(&tmpl); err != nil {
-		return nil, badRequest("processedtemplate: invalid body: " + err.Error())
+		return nil, badRequest("openshift: processedtemplate: invalid body: " + err.Error())
 	}
 
 	values, missing := resolveTemplateParameters(tmpl)
@@ -46,7 +46,7 @@ func processTemplate(req *Request) (*Result, error) {
 	if objs, ok := tmpl["objects"].([]any); ok {
 		substituted, err := substituteTemplateObjects(objs, values)
 		if err != nil {
-			return nil, badRequest("processedtemplate: " + err.Error())
+			return nil, badRequest("openshift: processedtemplate: " + err.Error())
 		}
 
 		stampTemplateLabels(tmpl, substituted)

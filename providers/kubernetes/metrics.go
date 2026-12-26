@@ -33,14 +33,14 @@ const (
 // in-memory emulator. The group-version's own APIResourceList is discovery.
 func (s *ClusterState) doMetrics(req *Request) (*Result, error) {
 	if !req.reads() {
-		return nil, methodNotAllowed("metrics.k8s.io: method not allowed: " + req.method())
+		return nil, methodNotAllowed("k8s api: metrics.k8s.io: method not allowed: " + req.method())
 	}
 
 	if answer := s.metricsAnswer(req); answer != nil {
 		return answer()
 	}
 
-	return nil, notFound("metrics.k8s.io: unrecognized path " + metricsPath(req))
+	return nil, notFound("k8s api: metrics.k8s.io: unrecognized path " + metricsPath(req))
 }
 
 // metricsAnswer is the answer to a metrics path of a known shape: pods,
@@ -137,7 +137,7 @@ func (s *ClusterState) podMetricsItem(namespace, name string) (*Result, error) {
 	s.mu.RUnlock()
 
 	if !ok {
-		return nil, objectNotFound("", resourcePods, name)
+		return nil, notFound("k8s api: pod not found: " + namespace + "/" + name)
 	}
 
 	return &Result{Object: obj}, nil
@@ -231,7 +231,7 @@ func (s *ClusterState) nodeMetricsItem(name string) (*Result, error) {
 	s.mu.RUnlock()
 
 	if !found {
-		return nil, objectNotFound("", resourceNodes, name)
+		return nil, notFound("k8s api: node not found: " + name)
 	}
 
 	return &Result{Object: nodeMetricsObject(name, now)}, nil

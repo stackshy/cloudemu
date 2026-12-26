@@ -66,8 +66,7 @@ func (m *Mock) SetKeyVaultSecret(_ context.Context, vault, name string, params d
 
 	found, err := store.Mutate(name, func(p **secretData) error {
 		if !(*p).deletedAt.IsZero() {
-			return errors.NewReasonf(errors.AlreadyExists, driver.AzureReasonDeletedButRecoverable,
-				"secret %q is in a deleted but recoverable state", name)
+			return errors.Newf(errors.AlreadyExists, "secret %q is in a deleted but recoverable state", name)
 		}
 
 		kv = m.appendVersion(*p, params, true).toKV(name)

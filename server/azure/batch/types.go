@@ -3,7 +3,7 @@ package batch
 import (
 	"encoding/json"
 
-	"github.com/stackshy/cloudemu/v2/services/azurebatch/driver"
+	"github.com/stackshy/cloudemu/v2/providers/azure/batch"
 )
 
 // accountRequest is the ARM batch account PUT/PATCH body. location and tags are
@@ -141,7 +141,7 @@ type poolListResponse struct {
 
 // toAccountResponse projects a stored account onto its ARM wire representation.
 // The keys are intentionally not projected.
-func toAccountResponse(a *driver.Account) accountResponse {
+func toAccountResponse(a *batch.Account) accountResponse {
 	out := accountResponse{
 		ID:       a.ARMID(),
 		Name:     a.Name,
@@ -169,12 +169,12 @@ func toAccountResponse(a *driver.Account) accountResponse {
 }
 
 // toAccountKeysResponse projects an account's keys onto the listKeys body.
-func toAccountKeysResponse(k *driver.AccountKeys) accountKeysResponse {
+func toAccountKeysResponse(k *batch.AccountKeys) accountKeysResponse {
 	return accountKeysResponse{AccountName: k.AccountName, Primary: k.Primary, Secondary: k.Secondary}
 }
 
 // toPoolResponse projects a stored pool onto its ARM wire representation.
-func toPoolResponse(p *driver.Pool) poolResponse {
+func toPoolResponse(p *batch.Pool) poolResponse {
 	out := poolResponse{
 		ID:   p.ARMID(),
 		Name: p.AccountName + "/" + p.Name,
@@ -203,8 +203,8 @@ func toPoolResponse(p *driver.Pool) poolResponse {
 // body. Pointer fields are carried through so an absent field falls back to the
 // stored (or default) value in the driver, which makes a PATCH body merge on its
 // own.
-func accountInputFromRequest(req *accountRequest) driver.AccountInput {
-	in := driver.AccountInput{Tags: req.Tags}
+func accountInputFromRequest(req *accountRequest) batch.AccountInput {
+	in := batch.AccountInput{Tags: req.Tags}
 
 	if req.Properties == nil {
 		return in
@@ -221,8 +221,8 @@ func accountInputFromRequest(req *accountRequest) driver.AccountInput {
 }
 
 // poolInputFromRequest builds a pool create/update Input from a request body.
-func poolInputFromRequest(req *poolRequest) driver.PoolInput {
-	in := driver.PoolInput{Tags: req.Tags}
+func poolInputFromRequest(req *poolRequest) batch.PoolInput {
+	in := batch.PoolInput{Tags: req.Tags}
 
 	if req.Properties == nil {
 		return in

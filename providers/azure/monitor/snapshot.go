@@ -96,9 +96,6 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 		return fmt.Errorf("azure monitor: parse snapshot: %w", err)
 	}
 
-	// The webhooks queued or in flight belong to the state being replaced.
-	m.webhooks.Reset()
-
 	if len(snap.Metrics) > 0 {
 		if err := m.metrics.Restore(snap.Metrics); err != nil {
 			return fmt.Errorf("azure monitor: %w", err)

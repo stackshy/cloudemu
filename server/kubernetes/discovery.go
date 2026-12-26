@@ -90,9 +90,9 @@ func (h *Handler) serveNonResource(w http.ResponseWriter, r *http.Request, uid s
 
 	if r.Method != http.MethodGet {
 		if metrics {
-			k8sstatus.WriteMethodNotAllowed(w, "metrics.k8s.io: method not allowed: "+r.Method)
+			k8sstatus.WriteMethodNotAllowed(w, "k8s api: metrics.k8s.io: method not allowed: "+r.Method)
 		} else {
-			k8sstatus.WriteNotFound(w, "unrecognized path "+r.URL.Path)
+			k8sstatus.WriteNotFound(w, "k8s api: unrecognized path "+r.URL.Path)
 		}
 
 		return
@@ -111,9 +111,9 @@ func (h *Handler) serveNonResource(w http.ResponseWriter, r *http.Request, uid s
 	case doc != nil:
 		k8sstatus.WriteJSON(w, http.StatusOK, doc)
 	case metrics:
-		k8sstatus.WriteNotFound(w, "metrics.k8s.io: unrecognized path "+r.URL.Path)
+		k8sstatus.WriteNotFound(w, "k8s api: metrics.k8s.io: unrecognized path "+r.URL.Path)
 	default:
-		k8sstatus.WriteNotFound(w, "unrecognized path "+r.URL.Path)
+		k8sstatus.WriteNotFound(w, "k8s api: unrecognized path "+r.URL.Path)
 	}
 }
 

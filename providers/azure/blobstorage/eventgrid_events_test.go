@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"slices"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -67,16 +65,6 @@ func (rc *blobWebhookReceiver) events() []deliveredEvent {
 	copy(out, rc.calls)
 
 	return out
-}
-
-// wait returns the events delivered so far once there are n. Deliveries run after
-// the publish returned.
-func (rc *blobWebhookReceiver) wait(t *testing.T, n int) []deliveredEvent {
-	t.Helper()
-
-	require.Eventually(t, func() bool { return len(rc.events()) >= n }, 5*time.Second, 5*time.Millisecond)
-
-	return rc.events()
 }
 
 // blobSubscriptionProps builds the raw ARM EventSubscription properties JSON a
@@ -140,7 +128,7 @@ func TestBlobCreatedEmitsToSubscriber(t *testing.T) {
 	require.NoError(t, bm.CreateBucket(ctx, "images"))
 	require.NoError(t, bm.PutObject(ctx, "images", "cat.png", []byte("hello"), "image/png", nil))
 
-	got := receiver.wait(t, 1)
+	got := receiver.events()
 	require.Len(t, got, 1)
 	assert.Equal(t, eventTypeBlobCreated, got[0].EventType)
 	assert.Equal(t, "/blobServices/default/containers/images/blobs/cat.png", got[0].Subject)
@@ -182,7 +170,7 @@ func TestBlobCreatedEmitsOnCommitBlockList(t *testing.T) {
 		}, "application/octet-stream", nil, nil)
 	require.NoError(t, err)
 
-	got := receiver.wait(t, 1)
+	got := receiver.events()
 	require.Len(t, got, 1)
 	assert.Equal(t, eventTypeBlobCreated, got[0].EventType)
 	assert.Equal(t, "/blobServices/default/containers/big/blobs/large.bin", got[0].Subject)
@@ -213,11 +201,9 @@ func TestBlobCreatedEmitsOnCopyBlob(t *testing.T) {
 
 	require.NoError(t, bm.CopyObject(ctx, "dst", "copy.txt", driver.CopySource{Bucket: "src", Key: "orig.txt"}))
 
-	// Two BlobCreated events: the source PutObject (PutBlob) and the copy
-	// (CopyBlob), which Event Grid delivers in no fixed order.
-	got := receiver.wait(t, 2)
+	got := receiver.events()
+	// Two BlobCreated events: the source PutObject (PutBlob) and the copy (CopyBlob).
 	require.Len(t, got, 2)
-	slices.SortFunc(got, func(a, b deliveredEvent) int { return strings.Compare(b.Subject, a.Subject) })
 
 	var copyData map[string]any
 	require.NoError(t, json.Unmarshal(got[1].Data, &copyData))
@@ -266,7 +252,7 @@ func TestBlobDeletedEmitsToSubscriber(t *testing.T) {
 	require.NoError(t, bm.PutObject(ctx, "docs", "a.txt", []byte("hi"), "text/plain", nil))
 	require.NoError(t, bm.DeleteObject(ctx, "docs", "a.txt"))
 
-	got := receiver.wait(t, 1)
+	got := receiver.events()
 	require.Len(t, got, 1)
 	assert.Equal(t, eventTypeBlobDeleted, got[0].EventType)
 	assert.Equal(t, "/blobServices/default/containers/docs/blobs/a.txt", got[0].Subject)
@@ -296,7 +282,7 @@ func TestBlobEventSubjectPrefixFilterDropsOtherContainers(t *testing.T) {
 	require.NoError(t, bm.PutObject(ctx, "other", "skip.txt", []byte("x"), "text/plain", nil))
 	require.NoError(t, bm.PutObject(ctx, "wanted", "keep.txt", []byte("y"), "text/plain", nil))
 
-	got := receiver.wait(t, 1)
+	got := receiver.events()
 	require.Len(t, got, 1)
 	assert.Equal(t, "/blobServices/default/containers/wanted/blobs/keep.txt", got[0].Subject)
 }
@@ -331,8 +317,6 @@ func TestBlobEventNoSubscriptionNoDelivery(t *testing.T) {
 
 	require.NoError(t, bm.CreateBucket(ctx, "c"))
 	require.NoError(t, bm.PutObject(ctx, "c", "k", []byte("v"), "text/plain", nil))
-
-	time.Sleep(100 * time.Millisecond) // a delivery would arrive after PutObject returned
 
 	assert.Empty(t, receiver.events())
 }

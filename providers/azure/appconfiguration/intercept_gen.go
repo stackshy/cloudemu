@@ -8,7 +8,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
-	"github.com/stackshy/cloudemu/v2/services/appconfiguration/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
@@ -26,7 +25,7 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 	return &API{Mock: m, chain: chain, native: native}
 }
 
-func (a *API) CreateOrUpdate(ctx context.Context, sub string, rg string, name string, in *driver.Input) (driver.ConfigurationStore, bool, error) {
+func (a *API) CreateOrUpdate(ctx context.Context, sub string, rg string, name string, in *Input) (ConfigurationStore, bool, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -36,7 +35,7 @@ func (a *API) CreateOrUpdate(ctx context.Context, sub string, rg string, name st
 
 	return intercept.Call2(ctx, a.chain, config.Op{Service: "appconfiguration", Native: a.native, Operation: "CreateOrUpdate", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name, "in": in} },
-		func(ctx context.Context) (driver.ConfigurationStore, bool, error) {
+		func(ctx context.Context) (ConfigurationStore, bool, error) {
 			return a.Mock.CreateOrUpdate(ctx, sub, rg, name, in)
 		})
 }
@@ -54,7 +53,7 @@ func (a *API) Delete(ctx context.Context, sub string, rg string, name string) (b
 		func(ctx context.Context) (bool, error) { return a.Mock.Delete(ctx, sub, rg, name) })
 }
 
-func (a *API) DiscoverConfigurationStores(ctx context.Context) ([]driver.ConfigurationStore, error) {
+func (a *API) DiscoverConfigurationStores(ctx context.Context) ([]ConfigurationStore, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -64,12 +63,12 @@ func (a *API) DiscoverConfigurationStores(ctx context.Context) ([]driver.Configu
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "appconfiguration", Native: a.native, Operation: "DiscoverConfigurationStores", CanFail: true},
 		nil,
-		func(ctx context.Context) ([]driver.ConfigurationStore, error) {
+		func(ctx context.Context) ([]ConfigurationStore, error) {
 			return a.Mock.DiscoverConfigurationStores(ctx)
 		})
 }
 
-func (a *API) Get(ctx context.Context, sub string, rg string, name string) (driver.ConfigurationStore, error) {
+func (a *API) Get(ctx context.Context, sub string, rg string, name string) (ConfigurationStore, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -79,10 +78,10 @@ func (a *API) Get(ctx context.Context, sub string, rg string, name string) (driv
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "appconfiguration", Native: a.native, Operation: "Get", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name} },
-		func(ctx context.Context) (driver.ConfigurationStore, error) { return a.Mock.Get(ctx, sub, rg, name) })
+		func(ctx context.Context) (ConfigurationStore, error) { return a.Mock.Get(ctx, sub, rg, name) })
 }
 
-func (a *API) ListByResourceGroup(ctx context.Context, sub string, rg string) ([]driver.ConfigurationStore, error) {
+func (a *API) ListByResourceGroup(ctx context.Context, sub string, rg string) ([]ConfigurationStore, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -92,12 +91,12 @@ func (a *API) ListByResourceGroup(ctx context.Context, sub string, rg string) ([
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "appconfiguration", Native: a.native, Operation: "ListByResourceGroup", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg} },
-		func(ctx context.Context) ([]driver.ConfigurationStore, error) {
+		func(ctx context.Context) ([]ConfigurationStore, error) {
 			return a.Mock.ListByResourceGroup(ctx, sub, rg)
 		})
 }
 
-func (a *API) ListBySubscription(ctx context.Context, sub string) ([]driver.ConfigurationStore, error) {
+func (a *API) ListBySubscription(ctx context.Context, sub string) ([]ConfigurationStore, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -107,9 +106,7 @@ func (a *API) ListBySubscription(ctx context.Context, sub string) ([]driver.Conf
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "appconfiguration", Native: a.native, Operation: "ListBySubscription", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub} },
-		func(ctx context.Context) ([]driver.ConfigurationStore, error) {
-			return a.Mock.ListBySubscription(ctx, sub)
-		})
+		func(ctx context.Context) ([]ConfigurationStore, error) { return a.Mock.ListBySubscription(ctx, sub) })
 }
 
 func (a *API) PurgeResourceGroup(ctx context.Context, sub string, rg string) error {

@@ -40,7 +40,7 @@ func (s *ClusterState) createPDB(req *Request, namespace string) (*Result, error
 	}
 
 	if in.Name == "" {
-		return nil, badRequest("poddisruptionbudget name is required")
+		return nil, badRequest("k8s api: poddisruptionbudget name is required")
 	}
 
 	if err := urlMismatch("", in.Namespace, "", namespace); err != nil {
@@ -53,7 +53,7 @@ func (s *ClusterState) createPDB(req *Request, namespace string) (*Result, error
 	defer s.mu.Unlock()
 
 	if _, exists := s.pdbs[pdbKey(in.Namespace, in.Name)]; exists {
-		return nil, objectAlreadyExists(apiGroupPolicy, resourcePDBs, in.Name)
+		return nil, alreadyExists("k8s api: poddisruptionbudget already exists: " + pdbKey(in.Namespace, in.Name))
 	}
 
 	s.stamp(&in.ObjectMeta, req)
@@ -80,7 +80,7 @@ func (s *ClusterState) getPDB(_ *Request, namespace, name string) (*Result, erro
 
 	pdb, ok := s.pdbs[pdbKey(namespace, name)]
 	if !ok {
-		return nil, objectNotFound(apiGroupPolicy, resourcePDBs, name)
+		return nil, notFound("k8s api: poddisruptionbudget not found: " + name)
 	}
 
 	s.refreshPDBStatusLocked(pdb)
@@ -105,7 +105,7 @@ func (s *ClusterState) replacePDB(req *Request, namespace, name string) (*Result
 
 	existing, ok := s.pdbs[key]
 	if !ok {
-		return nil, objectNotFound(apiGroupPolicy, resourcePDBs, name)
+		return nil, notFound("k8s api: poddisruptionbudget not found: " + name)
 	}
 
 	in.Namespace, in.Name = namespace, name
@@ -143,7 +143,7 @@ func (s *ClusterState) deletePDB(req *Request, namespace, name string) (*Result,
 
 	pdb, ok := s.pdbs[key]
 	if !ok {
-		return nil, objectNotFound(apiGroupPolicy, resourcePDBs, name)
+		return nil, notFound("k8s api: poddisruptionbudget not found: " + name)
 	}
 
 	if err := preconditionsError(&req.Options.Delete, req.Group, "PodDisruptionBudget", pdb); err != nil {

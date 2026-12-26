@@ -100,22 +100,22 @@ var awsExemptions = []exemption{
 	{
 		field:  "APIGateway",
 		method: "SetHTTPClient",
-		reason: "apigateway.New defaults the HTTP and HTTP_PROXY integration client to an " +
-			"outbound client that does not follow redirects, so integrations call their backends " +
+		reason: "apigateway.New defaults the HTTP and HTTP_PROXY integration client to a real " +
+			"net/http client that does not follow redirects, so integrations call their backends " +
 			"in production without any aws.go wiring. SetHTTPClient is only an override that " +
 			"swaps in a fake or instrumented client, so New deliberately does not call it.",
 	},
 	{
 		field:  "EventBridge",
 		method: "SetHTTPClient",
-		reason: "eventbridge.New defaults API destination delivery to an outbound client " +
+		reason: "eventbridge.New defaults API destination delivery to a real net/http client " +
 			"that does not follow redirects, so targets reach their endpoints without any " +
 			"aws.go wiring. SetHTTPClient only swaps in a fake or instrumented client.",
 	},
 	{
 		field:  "SNS",
 		method: "SetHTTPClient",
-		reason: "sns.New defaults http(s) subscription delivery to an outbound client with a " +
+		reason: "sns.New defaults http(s) subscription delivery to a real net/http client with a " +
 			"timeout that does not follow redirects, so subscribers are reached without any " +
 			"aws.go wiring. SetHTTPClient only swaps in a fake or instrumented client.",
 	},
@@ -137,7 +137,7 @@ var azureExemptions = []exemption{
 		field:  "Monitor",
 		method: "SetWebhookDeliverer",
 		reason: "monitor.New defaults webhookDeliverer to a real-HTTP deliverer " +
-			"(as eventgrid.New does), so an alert " +
+			"(mirroring how eventgrid.New wires a real httpClient), so an alert " +
 			"breach that fires an action group with webhook receivers POSTs to " +
 			"them in production without any azure.go wiring. SetWebhookDeliverer " +
 			"is only a test override that swaps in a fake to assert delivery, so " +

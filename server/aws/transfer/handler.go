@@ -11,9 +11,11 @@ package transfer
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
@@ -110,6 +112,34 @@ func dispatch[Req any](
 	}
 
 	wire.WriteJSON(w, out)
+}
+
+// writeErr maps a driver error to the closest Transfer JSON error type. Errors
+// tagged with a specific exception (via driver.APIError) take precedence so a
+// NotFound surfaces as ResourceNotFoundException and never leaks a cerrors code
+// prefix.
+func writeErr(w http.ResponseWriter, err error) {
+	msg := cerrors.Message(err)
+
+	var apiErr *transferdriver.APIError
+	if errors.As(err, &apiErr) {
+		awsjson.WriteError(w, http.StatusBadRequest, apiErr.Exception, msg)
+
+		return
+	}
+
+	switch {
+	case cerrors.IsNotFound(err):
+		awsjson.WriteError(w, http.StatusBadRequest, transferdriver.ExResourceNotFound, msg)
+	case cerrors.IsAlreadyExists(err):
+		awsjson.WriteError(w, http.StatusBadRequest, transferdriver.ExResourceExists, msg)
+	case cerrors.IsInvalidArgument(err):
+		awsjson.WriteError(w, http.StatusBadRequest, transferdriver.ExInvalidRequest, msg)
+	case cerrors.GetCode(err) == cerrors.ResourceExhausted:
+		awsjson.WriteError(w, http.StatusBadRequest, transferdriver.ExThrottling, msg)
+	default:
+		awsjson.WriteError(w, http.StatusInternalServerError, transferdriver.ExInternalService, msg)
+	}
 }
 
 // IAMService returns the IAM service prefix of the operations this handler

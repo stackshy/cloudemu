@@ -6,9 +6,7 @@ import (
 	"fmt"
 
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
-	"github.com/stackshy/cloudemu/v2/internal/reconcile"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
-	"github.com/stackshy/cloudemu/v2/services/compute/computeengine"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
@@ -309,42 +307,4 @@ func (m *Mock) restoreASGs(asgs map[string]*asgSnapshot) error {
 	}
 
 	return nil
-}
-
-// ReconcileEngines starts every engine-backed instance again with its user data.
-// Stopping an instance leaves its backing alone, so a stopped one gets one too.
-func (m *Mock) ReconcileEngines(ctx context.Context) error {
-	if m.opts.ComputeEngine == nil {
-		return nil
-	}
-
-	return reconcile.Each("instance", m.instances.Keys(), func(id string) error {
-		inst, ok := m.instances.Get(id)
-		if !ok || !inst.engineBacked {
-			return nil
-		}
-
-		di := driver.Instance{ID: id, PrivateIP: inst.PrivateIP}
-		if err := computeengine.Provision(ctx, m.opts.ComputeEngine, &di, &driver.InstanceConfig{
-			ImageID: inst.ImageID, UserData: inst.userData,
-		}); err != nil {
-			return err
-		}
-
-		kept := false
-		_, _ = m.instances.Mutate(id, func(p **instanceData) error {
-			if kept = (*p).State != driver.StateTerminated; kept {
-				(*p).PrivateIP = di.PrivateIP
-			}
-
-			return nil
-		})
-
-		if kept {
-			return nil
-		}
-
-		// Terminated meanwhile: nobody would remove this backing.
-		return computeengine.Deprovision(ctx, m.opts.ComputeEngine, &di)
-	})
 }

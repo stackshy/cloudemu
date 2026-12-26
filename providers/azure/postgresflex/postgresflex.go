@@ -68,10 +68,6 @@ type Mock struct {
 	databases      *memstore.Store[rdsdriver.Database]
 	firewallRules  *memstore.Store[rdsdriver.FirewallRule]
 	configurations *memstore.Store[rdsdriver.Configuration]
-	// adminPasswords holds the administrator password of each server with a
-	// real database, to make that again after a restore. No operation returns
-	// it.
-	adminPasswords *memstore.Store[string]
 
 	// instSettle overlays a transient Starting / Updating window over a server's
 	// stored available state so create/modify/restart report the real Azure
@@ -92,7 +88,6 @@ func New(opts *config.Options) *Mock {
 		databases:      memstore.New[rdsdriver.Database](),
 		firewallRules:  memstore.New[rdsdriver.FirewallRule](),
 		configurations: memstore.New[rdsdriver.Configuration](),
-		adminPasswords: memstore.New[string](),
 		instSettle:     settle.NewSet(),
 		opts:           opts,
 	}
@@ -224,10 +219,6 @@ func (m *Mock) reserveInstance(cfg rdsdriver.InstanceConfig) (rdsdriver.Instance
 	inst := m.newInstance(cfg)
 	m.instances.Set(cfg.ID, inst)
 
-	if m.opts.DatabaseEngine != nil {
-		m.adminPasswords.Set(cfg.ID, cfg.MasterUserPassword)
-	}
-
 	return inst, nil
 }
 
@@ -324,7 +315,6 @@ func (m *Mock) rollbackReserved(id string) {
 	defer m.mu.Unlock()
 
 	m.instances.Delete(id)
-	m.adminPasswords.Delete(id)
 }
 
 // DescribeInstances returns all servers if ids is empty, else only matching ones.
@@ -406,15 +396,7 @@ func (m *Mock) rotatePassword(ctx context.Context, id, password string) error {
 		return cerrors.Newf(cerrors.NotFound, "Postgres Flex server %q not found", id)
 	}
 
-	if err := dbengine.RotatePassword(ctx, m.opts.DatabaseEngine, &inst, password); err != nil {
-		return err
-	}
-
-	if password != "" && m.opts.DatabaseEngine != nil {
-		m.adminPasswords.Set(id, password)
-	}
-
-	return nil
+	return dbengine.RotatePassword(ctx, m.opts.DatabaseEngine, &inst, password)
 }
 
 // applyModify overlays the non-empty fields of input onto inst; a zero-valued
@@ -519,7 +501,6 @@ func (m *Mock) deleteInstanceScoped(ctx context.Context, id string, filter scope
 
 	m.mu.Lock()
 	m.instances.Delete(id)
-	m.adminPasswords.Delete(id)
 	m.instSettle.Clear(id)
 	m.deleteChildren(id)
 	m.mu.Unlock()

@@ -10,13 +10,13 @@ X-Amzn-Errortype: NoSuchResourceException
 }
 
 ## writeErr AlreadyExists
-status: 400
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: ResourceAlreadyExistsException
+X-Amzn-Errortype: ServiceException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "ResourceAlreadyExistsException"
+  "__type": "ServiceException"
 }
 
 ## writeErr InvalidArgument
@@ -30,33 +30,33 @@ X-Amzn-Errortype: IllegalArgumentException
 }
 
 ## writeErr FailedPrecondition
-status: 400
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InvalidResourceStateException
+X-Amzn-Errortype: ServiceException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InvalidResourceStateException"
+  "__type": "ServiceException"
 }
 
 ## writeErr PermissionDenied
-status: 400
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: AccessDeniedException
+X-Amzn-Errortype: ServiceException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "AccessDeniedException"
+  "__type": "ServiceException"
 }
 
 ## writeErr Throttled
-status: 400
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: TooManyRequestsException
+X-Amzn-Errortype: ServiceException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "TooManyRequestsException"
+  "__type": "ServiceException"
 }
 
 ## writeErr Internal
@@ -70,53 +70,53 @@ X-Amzn-Errortype: ServiceException
 }
 
 ## writeErr Unimplemented
-status: 400
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: UnknownOperationException
+X-Amzn-Errortype: ServiceException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "UnknownOperationException"
+  "__type": "ServiceException"
 }
 
 ## writeErr ResourceExhausted
-status: 400
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: QuotaExceededException
+X-Amzn-Errortype: ServiceException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "QuotaExceededException"
+  "__type": "ServiceException"
 }
 
 ## writeErr Unavailable
-status: 503
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: ServiceUnavailable
+X-Amzn-Errortype: ServiceException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "ServiceUnavailable"
+  "__type": "ServiceException"
 }
 
 ## writeErr Unauthenticated
-status: 400
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: UnrecognizedClientException
+X-Amzn-Errortype: ServiceException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "UnrecognizedClientException"
+  "__type": "ServiceException"
 }
 
 ## writeErr Aborted
-status: 400
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: ConcurrentModificationException
+X-Amzn-Errortype: ServiceException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "ConcurrentModificationException"
+  "__type": "ServiceException"
 }
 
 [pairs]

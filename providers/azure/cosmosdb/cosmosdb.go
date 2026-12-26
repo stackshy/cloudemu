@@ -82,7 +82,7 @@ type Mock struct {
 
 // Meta returns the Cosmos resource state store the wire layer reads and
 // writes.
-func (m *Mock) Meta() driver.CosmosMeta {
+func (m *Mock) Meta() *Meta {
 	return m.meta
 }
 
@@ -259,8 +259,6 @@ func (m *Mock) DeleteTable(_ context.Context, name string) error {
 // container tables live; PurgeAccount is the account-delete teardown that makes
 // a deleted account stop listing and a same-name recreate start from an empty
 // namespace.
-//
-//cloudemu:nointercept store teardown of an account delete; no Azure operation
 func (m *Mock) PurgeAccount(account string) {
 	// Guard against an empty account: prefix "" makes HasPrefix always true, so an
 	// empty account would match and delete every table (a match-all data-loss

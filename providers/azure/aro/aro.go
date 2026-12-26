@@ -20,7 +20,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/k8spki"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
-	"github.com/stackshy/cloudemu/v2/services/aro/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
@@ -42,18 +41,73 @@ const (
 	defaultVisibility = "Public"
 )
 
+// OpenShiftCluster is a stored ARO cluster.
+type OpenShiftCluster struct {
+	ID                string
+	Name              string
+	ResourceGroup     string
+	Subscription      string
+	Location          string
+	ProvisioningState string
+	Version           string
+	ConsoleURL        string
+	APIServerURL      string
+	// APIServerVisibility is Public or Private, set at creation.
+	APIServerVisibility string
+	Tags                map[string]string
+	CreatedAt           time.Time
+}
+
+// ClusterInput is the create/update payload the server handler decodes from ARM.
+type ClusterInput struct {
+	Subscription  string
+	ResourceGroup string
+	Name          string
+	Location      string
+	Version       string
+	// APIServerVisibility is Public or Private; empty means Public on create
+	// and the stored value on update.
+	APIServerVisibility string
+	Tags                map[string]string
+}
+
+// ClusterUpdate is the PATCH payload: a nil Tags map and an empty string leave
+// that field unchanged.
+type ClusterUpdate struct {
+	Tags                map[string]string
+	Version             string
+	APIServerVisibility string
+}
+
 // The ARM paths of the cluster properties an update cannot change.
 const (
 	versionProperty    = "properties.clusterProfile.version"
 	visibilityProperty = "properties.apiserverProfile.visibility"
 )
 
+// PropertyChangeError reports an attempt to change a property that ARM does not
+// let a PUT or PATCH change. The ARM handler answers it with 400
+// PropertyChangeNotAllowed, the code the ARO RP uses.
+type PropertyChangeError struct {
+	Property string
+}
+
+func (e *PropertyChangeError) Error() string {
+	return "Changing property '" + e.Property + "' is not allowed."
+}
+
+// Unwrap makes a PropertyChangeError an InvalidArgument for callers that check
+// cerrors codes.
+func (e *PropertyChangeError) Unwrap() error {
+	return cerrors.New(cerrors.InvalidArgument, e.Error())
+}
+
 // Mock is the ARO control-plane emulator.
 type Mock struct {
 	mu sync.RWMutex
 
 	// clusters key = "{subscription}/{rg}/{name}".
-	clusters *memstore.Store[driver.OpenShiftCluster]
+	clusters *memstore.Store[OpenShiftCluster]
 
 	opts *config.Options
 
@@ -68,7 +122,7 @@ type Mock struct {
 // New creates an ARO mock.
 func New(opts *config.Options) *Mock {
 	return &Mock{
-		clusters: memstore.New[driver.OpenShiftCluster](),
+		clusters: memstore.New[OpenShiftCluster](),
 		opts:     opts,
 		k8sUIDs:  make(map[string]string),
 	}
@@ -120,7 +174,7 @@ func (m *Mock) now() time.Time {
 // cluster's kubeconfig is immediately usable; the cluster comes up Succeeded.
 //
 //nolint:gocritic // hugeParam: input mirrors the ARM request body; value is intentional.
-func (m *Mock) CreateOrUpdateCluster(_ context.Context, input driver.ClusterInput) (*driver.OpenShiftCluster, error) {
+func (m *Mock) CreateOrUpdateCluster(_ context.Context, input ClusterInput) (*OpenShiftCluster, error) {
 	if input.Name == "" {
 		return nil, cerrors.Newf(cerrors.InvalidArgument, "aro: cluster name is required")
 	}
@@ -138,7 +192,7 @@ func (m *Mock) CreateOrUpdateCluster(_ context.Context, input driver.ClusterInpu
 	// Re-PUT semantics: what the request omits keeps its stored value.
 	if found {
 		if location != "" && !strings.EqualFold(location, existing.Location) {
-			return nil, &driver.PropertyChangeError{Property: "location"}
+			return nil, &PropertyChangeError{Property: "location"}
 		}
 
 		if err := immutableChange(&existing, input.Version, input.APIServerVisibility); err != nil {
@@ -156,7 +210,7 @@ func (m *Mock) CreateOrUpdateCluster(_ context.Context, input driver.ClusterInpu
 		name, rg, sub, created = existing.Name, existing.ResourceGroup, existing.Subscription, existing.CreatedAt
 	}
 
-	cluster := driver.OpenShiftCluster{
+	cluster := OpenShiftCluster{
 		ID:                  ClusterResourceID(sub, rg, name),
 		Name:                name,
 		ResourceGroup:       rg,
@@ -182,13 +236,13 @@ func (m *Mock) CreateOrUpdateCluster(_ context.Context, input driver.ClusterInpu
 // the stored one; an empty value was not sent. The ARO RP update policy rejects
 // both with PropertyChangeNotAllowed, and upgrades happen inside the cluster
 // (ClusterVersion spec.desiredUpdate).
-func immutableChange(cluster *driver.OpenShiftCluster, version, visibility string) error {
+func immutableChange(cluster *OpenShiftCluster, version, visibility string) error {
 	if version != "" && version != cluster.Version {
-		return &driver.PropertyChangeError{Property: versionProperty}
+		return &PropertyChangeError{Property: versionProperty}
 	}
 
 	if visibility != "" && visibility != cluster.APIServerVisibility {
-		return &driver.PropertyChangeError{Property: visibilityProperty}
+		return &PropertyChangeError{Property: visibilityProperty}
 	}
 
 	return nil
@@ -231,7 +285,7 @@ func (m *Mock) apiServerURL(key, name string) string {
 // UpdateCluster applies a PATCH: tags are replaced when given. A different
 // version or API server visibility is a PropertyChangeError, as in the ARO RP
 // update policy; the stored value is accepted. An unknown cluster is NotFound.
-func (m *Mock) UpdateCluster(_ context.Context, subscription, rg, name string, upd driver.ClusterUpdate) (*driver.OpenShiftCluster, error) {
+func (m *Mock) UpdateCluster(_ context.Context, subscription, rg, name string, upd ClusterUpdate) (*OpenShiftCluster, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -258,7 +312,7 @@ func (m *Mock) UpdateCluster(_ context.Context, subscription, rg, name string, u
 }
 
 // GetCluster returns a cluster by resource group and name.
-func (m *Mock) GetCluster(_ context.Context, subscription, rg, name string) (*driver.OpenShiftCluster, error) {
+func (m *Mock) GetCluster(_ context.Context, subscription, rg, name string) (*OpenShiftCluster, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -274,7 +328,7 @@ func (m *Mock) GetCluster(_ context.Context, subscription, rg, name string) (*dr
 
 // ListAllClusters lists every cluster in every subscription, in key order, for
 // the cross-service inventory. Each cluster's tags are a copy.
-func (m *Mock) ListAllClusters(_ context.Context) []driver.OpenShiftCluster {
+func (m *Mock) ListAllClusters(_ context.Context) []OpenShiftCluster {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -287,11 +341,11 @@ func (m *Mock) ListAllClusters(_ context.Context) []driver.OpenShiftCluster {
 }
 
 // ListClustersByResourceGroup lists clusters in a resource group.
-func (m *Mock) ListClustersByResourceGroup(_ context.Context, subscription, rg string) []driver.OpenShiftCluster {
+func (m *Mock) ListClustersByResourceGroup(_ context.Context, subscription, rg string) []OpenShiftCluster {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	var out []driver.OpenShiftCluster
+	var out []OpenShiftCluster
 
 	for _, c := range m.clusters.SortedValues() { //nolint:gocritic // rangeValCopy: read-only filter, copy is fine.
 		if strings.EqualFold(c.Subscription, subscription) && strings.EqualFold(c.ResourceGroup, rg) {
@@ -303,11 +357,11 @@ func (m *Mock) ListClustersByResourceGroup(_ context.Context, subscription, rg s
 }
 
 // ListClusters lists all clusters in a subscription.
-func (m *Mock) ListClusters(_ context.Context, subscription string) []driver.OpenShiftCluster {
+func (m *Mock) ListClusters(_ context.Context, subscription string) []OpenShiftCluster {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	var out []driver.OpenShiftCluster
+	var out []OpenShiftCluster
 
 	for _, c := range m.clusters.SortedValues() { //nolint:gocritic // rangeValCopy: read-only filter, copy is fine.
 		if strings.EqualFold(c.Subscription, subscription) {

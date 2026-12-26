@@ -17,12 +17,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
-	"strings"
 	"syscall"
 
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
@@ -47,9 +47,6 @@ var (
 	ErrOlderBuild = errors.New("written by an older build")
 	// ErrFormat means the document is not a cloudemu snapshot of FormatVersion.
 	ErrFormat = errors.New("unsupported snapshot format")
-
-	errUnknownService = errors.New("unknown service")
-	errNoTarget       = errors.New("provider is not running")
 )
 
 // Services maps a stable service name to the mock that snapshots itself. It is
@@ -130,62 +127,47 @@ func ExportAll(ctx context.Context, targets map[string]Services, opts Options) (
 	return snap, nil
 }
 
-// Ensure returns the services of a provider key that has no target yet, or
-// false when there is no such provider. A restore uses it to create the AWS
-// region of an "aws@<region>" key.
-type Ensure func(providerKey string) (Services, bool, error)
-
-// RestoreError lists everything that failed in a restore.
-type RestoreError struct{ Failures []error }
-
-func (e *RestoreError) Error() string {
-	msgs := make([]string, len(e.Failures))
-	for i, f := range e.Failures {
-		msgs[i] = f.Error()
-	}
-
-	return strings.Join(msgs, "; ")
-}
-
-// Unwrap returns the failures, for errors.Is and errors.As.
-func (e *RestoreError) Unwrap() []error { return e.Failures }
-
-// restoreError returns nil when nothing failed.
-func restoreError(failures []error) error {
-	if len(failures) == 0 {
-		return nil
-	}
-
-	return &RestoreError{Failures: failures}
-}
-
-// RestoreAll is Apply for targets that all exist.
+// RestoreAll restores each provider present in snap into the matching target.
+// Providers in the snapshot with no matching running target are skipped, and
+// targets should be freshly rebuilt (empty) before calling.
 func RestoreAll(ctx context.Context, snap *Snapshot, targets map[string]Services) error {
-	return Apply(ctx, snap, targets, nil)
+	return RestoreAllWithFactory(ctx, snap, targets, nil)
 }
 
-// Apply restores every provider of snap into its target, which must be freshly
-// built (empty). ensure, when not nil, creates a missing target. Apply goes on
-// after a failure and returns all of them in one *RestoreError: a service that
-// does not load, a service key the target does not have, and a provider without
-// a target. The targets of a failed Apply hold a part of snap and must be
-// thrown away. Providers are restored in the order ExportAll captures them,
+// RestoreAllWithFactory is RestoreAll with an escape hatch for lazily-created
+// targets: when a snapshot provider key has no matching entry in targets, ensure
+// (if non-nil) is called with that key to materialize its Services on demand.
+// This is how AWS multi-region restore creates a region provider for an
+// "aws@<region>" key that has no live provider yet. When ensure is nil, or
+// returns ok=false, the key is skipped exactly as before; an ensure error stops
+// the restore. Providers are restored in the order ExportAll captures them,
 // because GKE adds its nodes to the data plane once that is back.
-func Apply(ctx context.Context, snap *Snapshot, targets map[string]Services, ensure Ensure) error {
+func RestoreAllWithFactory(
+	ctx context.Context, snap *Snapshot, targets map[string]Services, ensure func(providerKey string) (Services, bool, error),
+) error {
 	// Move the shared id counter past every provider's ids before restoring any
 	// of them.
 	for name := range snap.Providers {
 		idgen.AdvanceTo(snap.Providers[name].IDCounter)
 	}
 
-	var failures []error
-
 	for _, name := range sortedKeys(snap.Providers) {
-		svcs, err := targetFor(name, targets, ensure)
-		if err != nil {
-			failures = append(failures, err)
+		svcs, ok := targets[name]
+		if !ok {
+			if ensure == nil {
+				continue
+			}
 
-			continue
+			var err error
+
+			svcs, ok, err = ensure(name)
+			if err != nil {
+				return fmt.Errorf("restore %s: %w", name, err)
+			}
+
+			if !ok {
+				continue
+			}
 		}
 
 		ps := snap.Providers[name]
@@ -195,32 +177,12 @@ func Apply(ctx context.Context, snap *Snapshot, targets map[string]Services, ens
 			bodies = ps.Bodies
 		}
 
-		for _, err := range restoreServices(ctx, svcs, &ps, bodies) {
-			failures = append(failures, fmt.Errorf("%s/%w", name, err))
+		if err := restoreServices(ctx, svcs, &ps, bodies); err != nil {
+			return fmt.Errorf("restore %s: %w", name, err)
 		}
 	}
 
-	return restoreError(failures)
-}
-
-// targetFor returns the services provider name is restored into.
-func targetFor(name string, targets map[string]Services, ensure Ensure) (Services, error) {
-	if svcs, ok := targets[name]; ok {
-		return svcs, nil
-	}
-
-	if ensure != nil {
-		svcs, ok, err := ensure(name)
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", name, err)
-		}
-
-		if ok {
-			return svcs, nil
-		}
-	}
-
-	return nil, fmt.Errorf("%s: %w", name, errNoTarget)
+	return nil
 }
 
 // Export captures a provider's current state by calling each service's
@@ -275,37 +237,43 @@ func exportServices(ctx context.Context, services Services, opts Options, bodies
 
 // Restore writes a provider state back into what should be a freshly-built
 // (empty) provider, restoring each captured service through its mock's
-// Snapshottable.Restore. Like Apply it reports every failure, a service key
-// that services does not have included, and leaves services half restored then.
-// The shared id counter is first moved past the snapshot's ids, so later
-// creates do not collide with restored resources.
+// Snapshottable.Restore. A service captured in the snapshot but not present in
+// services (e.g. a snapshot from a build with a wider surface) is skipped.
+// Sorted iteration keeps restore order deterministic. The shared id counter is
+// first moved past the snapshot's ids, so later creates do not collide with
+// restored resources.
 func Restore(ctx context.Context, services Services, ps *ProviderState) error {
 	idgen.AdvanceTo(ps.IDCounter)
 
-	return restoreError(restoreServices(ctx, services, ps, ps.Bodies))
+	return restoreServices(ctx, services, ps, ps.Bodies)
 }
 
-// restoreServices is Restore without the id counter step, for Apply which
+// restoreServices is Restore without the id counter step, for RestoreAll which
 // advances the counter for every provider up front. bodies holds the object
-// bodies of the services. It returns one error per service that failed, in the
-// order of their names.
-func restoreServices(ctx context.Context, services Services, ps *ProviderState, bodies snapshot.BodyTable) []error {
-	var failures []error
-
+// bodies of the services.
+func restoreServices(ctx context.Context, services Services, ps *ProviderState, bodies snapshot.BodyTable) error {
 	for _, name := range sortedKeys(ps.Services) {
 		s, ok := services[name]
-		if !ok || s == nil {
-			failures = append(failures, fmt.Errorf("%s: %w", name, errUnknownService))
+		if !ok {
+			// The snapshot carries a service this build no longer exposes (a
+			// wider-surface or newer snapshot restored into a narrower build).
+			// Skipping is intentional, but a silent skip hides state loss, so
+			// warn (see #817).
+			log.Printf("persist: restore: snapshot service %q has no matching target service; skipping", name)
 
 			continue
 		}
 
+		if s == nil {
+			continue
+		}
+
 		if err := s.Restore(ctx, snapshot.Segment{State: ps.Services[name], Bodies: bodies}); err != nil {
-			failures = append(failures, fmt.Errorf("%s: %w", name, err))
+			return fmt.Errorf("restore %s: %w", name, err)
 		}
 	}
 
-	return failures
+	return nil
 }
 
 func sortedKeys[V any](m map[string]V) []string { return slices.Sorted(maps.Keys(m)) }

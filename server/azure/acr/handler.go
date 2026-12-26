@@ -44,11 +44,12 @@
 package acr
 
 import (
+	"encoding/json"
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
-	"github.com/stackshy/cloudemu/v2/server/wire/distribution"
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 )
 
@@ -253,5 +254,24 @@ func (h *Handler) serveManifests(w http.ResponseWriter, r *http.Request, repo, d
 
 // writeErr emits an ACR-style error body with the given HTTP status.
 func writeErr(w http.ResponseWriter, status int, code, msg string) {
-	distribution.WriteError(w, status, code, msg)
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"errors": []map[string]string{{"code": code, "message": msg}},
+	})
+}
+
+// writeCErr maps a canonical cloudemu error to an ACR error response.
+func writeCErr(w http.ResponseWriter, err error) {
+	switch {
+	case cerrors.IsNotFound(err):
+		writeErr(w, http.StatusNotFound, "NAME_UNKNOWN", cerrors.Message(err))
+	case cerrors.IsInvalidArgument(err):
+		writeErr(w, http.StatusBadRequest, "INVALID_REQUEST", cerrors.Message(err))
+	case cerrors.IsFailedPrecondition(err):
+		writeErr(w, http.StatusConflict, "DENIED", cerrors.Message(err))
+	default:
+		writeErr(w, http.StatusInternalServerError, "INTERNAL", cerrors.Message(err))
+	}
 }

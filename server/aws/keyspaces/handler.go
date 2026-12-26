@@ -5,9 +5,11 @@
 package keyspaces
 
 import (
+	stderrors "errors"
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	ksdriver "github.com/stackshy/cloudemu/v2/services/keyspaces/driver"
@@ -88,6 +90,31 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 		awsjson.WriteError(w, http.StatusBadRequest, "ValidationException", "unknown Keyspaces operation: "+op)
 	}
+}
+
+// writeErr maps a canonical error to a Keyspaces exception.
+func writeErr(w http.ResponseWriter, err error) {
+	msg := wireMessage(err)
+
+	switch {
+	case cerrors.IsNotFound(err):
+		awsjson.WriteError(w, http.StatusBadRequest, "ResourceNotFoundException", msg)
+	case cerrors.IsAlreadyExists(err), cerrors.IsFailedPrecondition(err):
+		awsjson.WriteError(w, http.StatusBadRequest, "ConflictException", msg)
+	case cerrors.IsInvalidArgument(err):
+		awsjson.WriteError(w, http.StatusBadRequest, "ValidationException", msg)
+	default:
+		awsjson.WriteError(w, http.StatusInternalServerError, "InternalServerException", msg)
+	}
+}
+
+func wireMessage(err error) string {
+	var ce *cerrors.Error
+	if stderrors.As(err, &ce) {
+		return ce.Message
+	}
+
+	return err.Error()
 }
 
 // IAMService returns the IAM service prefix of the operations this handler

@@ -74,7 +74,7 @@ func TestK8sRestoreRoundTripThroughApp(t *testing.T) {
 	}
 
 	dst := newK8sPersistApp(t, filepath.Join(t.TempDir(), "dst.json"))
-	if _, err := dst.restore(snapBytes); err != nil {
+	if err := dst.restore(snapBytes); err != nil {
 		t.Fatalf("dst.restore: %v", err)
 	}
 
@@ -122,7 +122,7 @@ func TestOCMRestoreRoundTripThroughApp(t *testing.T) {
 	}
 
 	dst := newK8sPersistApp(t, filepath.Join(t.TempDir(), "dst.json"))
-	if _, err := dst.restore(snapBytes); err != nil {
+	if err := dst.restore(snapBytes); err != nil {
 		t.Fatalf("dst.restore: %v", err)
 	}
 

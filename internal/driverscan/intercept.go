@@ -18,7 +18,7 @@ var ErrNoInterceptReason = errors.New("//cloudemu:nointercept needs a reason")
 // driver calls, so they are never wrapped whatever their signature.
 func LifecycleMethod(name string) bool {
 	switch name {
-	case "Snapshot", "Restore", "Close", "Tick", "Generation", "ReconcileEngines":
+	case "Snapshot", "Restore", "Close", "Tick", "Generation":
 		return true
 	default:
 		return false

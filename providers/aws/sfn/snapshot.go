@@ -125,6 +125,9 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 		return fmt.Errorf("sfn: parse snapshot: %w", err)
 	}
 
+	// Parked runs belong to the state being replaced: stop them first.
+	m.runs.cancelAll()
+
 	restoreWrapped(m.machines, snap.Machines, buildSM)
 	restoreWrapped(m.executions, snap.Executions, buildExec)
 	restoreWrapped(m.activities, snap.Activities, buildAct)

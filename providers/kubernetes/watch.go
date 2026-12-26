@@ -21,7 +21,7 @@ import (
 
 // ErrNotWatched reports a request that asks for a watch on something its kind
 // does not serve one for.
-var ErrNotWatched = errors.New("not a watch")
+var ErrNotWatched = errors.New("k8s api: not a watch")
 
 // Watch is an open watch on a collection: the current state unless the client
 // resumes, then every change to it.
@@ -60,7 +60,7 @@ func (s *ClusterState) watch(ctx context.Context, req *Request) (Watch, error) {
 	}
 
 	if st.def.namespaced && req.Namespace != "" && !s.namespaceExists(req.Namespace) {
-		return nil, objectNotFound("", resourceNamespaces, req.Namespace)
+		return nil, notFound("k8s api: namespace not found: " + req.Namespace)
 	}
 
 	return openWatch(ctx, s, req, &watchSource[unstructured.Unstructured]{

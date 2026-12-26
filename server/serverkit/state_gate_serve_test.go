@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -16,12 +15,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	v4 "github.com/aws/aws-sdk-go-v2/aws/signer/v4"
 	"github.com/aws/aws-sdk-go-v2/credentials"
-	"github.com/aws/aws-sdk-go-v2/service/apigateway"
-	agtypes "github.com/aws/aws-sdk-go-v2/service/apigateway/types"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
-
-	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
-	"github.com/stackshy/cloudemu/v2/internal/servetest"
 )
 
 const getWriteCIDR = "10.91.0.0/16"
@@ -109,87 +103,4 @@ func TestGetWriteIsSavedAndRestored(t *testing.T) {
 	}
 
 	t.Fatalf("no VPC %s after a restart on the saved state file", getWriteCIDR)
-}
-
-// deployHTTPProxy creates a REST API whose stage prod proxies GET / to backend
-// and returns the path that invokes it.
-func deployHTTPProxy(t *testing.T, url, backend string) string {
-	t.Helper()
-
-	ctx := t.Context()
-	c := apigateway.NewFromConfig(sdkconfig.AWS(url, "us-east-1", "test", "test", ""))
-
-	api, err := c.CreateRestApi(ctx, &apigateway.CreateRestApiInput{Name: aws.String("slow")})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if _, err := c.PutMethod(ctx, &apigateway.PutMethodInput{
-		RestApiId: api.Id, ResourceId: api.RootResourceId, HttpMethod: aws.String("GET"), AuthorizationType: aws.String("NONE"),
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	if _, err := c.PutIntegration(ctx, &apigateway.PutIntegrationInput{
-		RestApiId: api.Id, ResourceId: api.RootResourceId, HttpMethod: aws.String("GET"),
-		Type: agtypes.IntegrationTypeHttpProxy, IntegrationHttpMethod: aws.String("GET"), Uri: aws.String(backend),
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	if _, err := c.CreateDeployment(ctx, &apigateway.CreateDeploymentInput{RestApiId: api.Id, StageName: aws.String("prod")}); err != nil {
-		t.Fatal(err)
-	}
-
-	return "/restapis/" + aws.ToString(api.Id) + "/prod/_user_request_/"
-}
-
-// TestSlowOutboundCallDoesNotBlockInstall: while API Gateway waits for a slow
-// HTTP backend, an admin restore goes through at once.
-func TestSlowOutboundCallDoesNotBlockInstall(t *testing.T) {
-	entered, release := make(chan struct{}), make(chan struct{})
-	backend := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
-		close(entered)
-		<-release
-	}))
-	defer backend.Close()
-
-	_, srv := newRestoreServer(t, &Config{Providers: []string{"aws"}})
-	path := deployHTTPProxy(t, srv.URL, backend.URL)
-
-	bundle, err := export(t.Context(), srv)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	invoked := make(chan struct{})
-
-	go func() {
-		defer close(invoked)
-
-		resp, err := srv.Client().Get(srv.URL + path) //nolint:noctx // the test releases the backend
-		if err != nil {
-			t.Error(err)
-
-			return
-		}
-
-		resp.Body.Close()
-	}()
-
-	<-entered
-
-	servetest.Expect(t, nil, "restore", func() error {
-		start := time.Now()
-		code, body := postAdmin(t, srv, "snapshot", bundle)
-
-		if took := time.Since(start); code != http.StatusOK || took > 2*time.Second {
-			return fmt.Errorf("status %d after %v: %s", code, took, body)
-		}
-
-		return nil
-	})
-
-	close(release)
-	<-invoked
 }

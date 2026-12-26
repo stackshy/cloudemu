@@ -17,9 +17,6 @@ const (
 	errValidation            = "ValidationError"
 )
 
-// codeLimitExceeded is the 400 code of an account limit.
-const codeLimitExceeded = "LimitExceeded"
-
 // errResourceNotFound is the 404 code of the alarm and dashboard ops.
 const errResourceNotFound = "ResourceNotFound"
 
@@ -60,7 +57,7 @@ func dashboardNotFound(err error) error {
 		return err
 	}
 
-	return &wireError{code: errResourceNotFound, shape: errDashboardNotFound, msg: cerrors.Message(err), status: http.StatusNotFound}
+	return &wireError{code: errResourceNotFound, shape: errDashboardNotFound, msg: err.Error(), status: http.StatusNotFound}
 }
 
 // asWireError reports whether err is a wireError.

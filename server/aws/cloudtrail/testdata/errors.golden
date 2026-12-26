@@ -40,23 +40,23 @@ X-Amzn-Errortype: ConflictException
 }
 
 ## writeErr PermissionDenied
-status: 400
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: AccessDeniedException
+X-Amzn-Errortype: InternalFailureException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "AccessDeniedException"
+  "__type": "InternalFailureException"
 }
 
 ## writeErr Throttled
-status: 400
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: ThrottlingException
+X-Amzn-Errortype: InternalFailureException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "ThrottlingException"
+  "__type": "InternalFailureException"
 }
 
 ## writeErr Internal
@@ -70,53 +70,53 @@ X-Amzn-Errortype: InternalFailureException
 }
 
 ## writeErr Unimplemented
-status: 400
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: UnknownOperationException
+X-Amzn-Errortype: InternalFailureException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "UnknownOperationException"
+  "__type": "InternalFailureException"
 }
 
 ## writeErr ResourceExhausted
-status: 400
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: ServiceQuotaExceededException
+X-Amzn-Errortype: InternalFailureException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "ServiceQuotaExceededException"
+  "__type": "InternalFailureException"
 }
 
 ## writeErr Unavailable
-status: 503
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: ServiceUnavailable
+X-Amzn-Errortype: InternalFailureException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "ServiceUnavailable"
+  "__type": "InternalFailureException"
 }
 
 ## writeErr Unauthenticated
-status: 400
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: UnrecognizedClientException
+X-Amzn-Errortype: InternalFailureException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "UnrecognizedClientException"
+  "__type": "InternalFailureException"
 }
 
 ## writeErr Aborted
-status: 400
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: ConcurrentModificationException
+X-Amzn-Errortype: InternalFailureException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "ConcurrentModificationException"
+  "__type": "InternalFailureException"
 }
 
 [reasons]

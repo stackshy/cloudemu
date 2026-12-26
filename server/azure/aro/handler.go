@@ -25,9 +25,9 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/providers/azure/aro"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
-	"github.com/stackshy/cloudemu/v2/services/aro/driver"
 )
 
 const providerName = "Microsoft.RedHatOpenShift"
@@ -38,11 +38,11 @@ const maxActionDepth = 2
 
 // Backend is the ARO surface the handler needs. *aro.Mock satisfies it.
 type Backend interface {
-	CreateOrUpdateCluster(ctx context.Context, input driver.ClusterInput) (*driver.OpenShiftCluster, error)
-	GetCluster(ctx context.Context, subscription, rg, name string) (*driver.OpenShiftCluster, error)
-	ListClustersByResourceGroup(ctx context.Context, subscription, rg string) []driver.OpenShiftCluster
-	ListClusters(ctx context.Context, subscription string) []driver.OpenShiftCluster
-	UpdateCluster(ctx context.Context, subscription, rg, name string, upd driver.ClusterUpdate) (*driver.OpenShiftCluster, error)
+	CreateOrUpdateCluster(ctx context.Context, input aro.ClusterInput) (*aro.OpenShiftCluster, error)
+	GetCluster(ctx context.Context, subscription, rg, name string) (*aro.OpenShiftCluster, error)
+	ListClustersByResourceGroup(ctx context.Context, subscription, rg string) []aro.OpenShiftCluster
+	ListClusters(ctx context.Context, subscription string) []aro.OpenShiftCluster
+	UpdateCluster(ctx context.Context, subscription, rg, name string, upd aro.ClusterUpdate) (*aro.OpenShiftCluster, error)
 	DeleteCluster(ctx context.Context, subscription, rg, name string) error
 	Kubeconfig(subscription, rg, name string) []byte
 }

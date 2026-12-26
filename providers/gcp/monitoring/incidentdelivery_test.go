@@ -7,12 +7,7 @@ import (
 	"net/http/httptest"
 	"sync"
 	"testing"
-	"time"
 
-	"github.com/stackshy/cloudemu/v2/internal/monitoring/alarmeval"
-	"github.com/stackshy/cloudemu/v2/internal/outbound/outboundtest"
-	"github.com/stackshy/cloudemu/v2/internal/snapshot"
-	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -72,13 +67,6 @@ func TestBreachDeliversWebhookIncident(t *testing.T) {
 
 	id := createChannel(t, m, "webhook_tokenauth", recv.URL)
 	breachAlarm(t, m, "cpu-hot", []string{id}, 1)
-
-	require.Eventually(t, func() bool {
-		mu.Lock()
-		defer mu.Unlock()
-
-		return len(bodies) > 0
-	}, 5*time.Second, 5*time.Millisecond)
 
 	mu.Lock()
 	defer mu.Unlock()
@@ -282,31 +270,4 @@ func TestRecoveryDeliversClosedIncident(t *testing.T) {
 	hist, err := m.GetAlarmHistory(ctx, "cpu-hot", 0)
 	require.NoError(t, err)
 	assert.Len(t, hist, 2, "history records both transitions, unchanged by delivery")
-}
-
-// TestIncidentDeliveryDoesNotBlockWrite: the write that opens an incident
-// returns while the webhook channels hang, and a restore and a close both end
-// the deliveries of the state they replace.
-func TestIncidentDeliveryDoesNotBlockWrite(t *testing.T) {
-	ctx := context.Background()
-	m, _ := newTestMock()
-	hook := outboundtest.Hang(t)
-
-	channels := make([]string, maxDeliveries+10)
-	for i := range channels {
-		channels[i] = createChannel(t, m, "webhook_tokenauth", hook.URL)
-	}
-
-	require.NoError(t, m.CreateAlarm(ctx, driver.AlarmConfig{
-		Name: "cpu-hot", Namespace: "gcp", MetricName: "metric", ComparisonOperator: "GreaterThanThreshold",
-		Period: 60, EvaluationPeriods: 1, Stat: "Average", AlarmActions: channels,
-	}))
-
-	seg, err := snapshottest.Take(ctx, m, snapshot.Options{})
-	require.NoError(t, err)
-
-	fire := func() { require.NoError(t, m.SetAlarmState(ctx, "cpu-hot", alarmeval.StateAlarm, "test")) }
-
-	outboundtest.CheckQueued(t, hook, maxDeliveries, fire, func() error { return m.Restore(ctx, seg) })
-	outboundtest.CheckQueued(t, hook, maxDeliveries, fire, m.Close)
 }

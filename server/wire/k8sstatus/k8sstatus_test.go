@@ -68,10 +68,10 @@ func TestWriteError(t *testing.T) {
 		code   int
 		reason metav1.StatusReason
 	}{
-		{"not found", cerrors.New(cerrors.NotFound, "unknown cluster x"), 404, metav1.StatusReasonNotFound},
+		{"not found", cerrors.New(cerrors.NotFound, "k8s api: unknown cluster x"), 404, metav1.StatusReasonNotFound},
 		{"already exists", cerrors.New(cerrors.AlreadyExists, "msg"), 409, metav1.StatusReasonAlreadyExists},
 		{"invalid", cerrors.NewReason(cerrors.InvalidArgument, string(metav1.StatusReasonInvalid), "msg"), 422, metav1.StatusReasonInvalid},
-		{"internal", cerrors.New(cerrors.Internal, "encode openapi: x"), 500, metav1.StatusReasonInternalError},
+		{"internal", cerrors.New(cerrors.Internal, "k8s api: encode openapi: x"), 500, metav1.StatusReasonInternalError},
 		{"quota", cerrors.New(cerrors.ResourceExhausted, "exceeded quota"), 403, metav1.StatusReasonForbidden},
 		{"reason", cerrors.NewReason(cerrors.FailedPrecondition, string(metav1.StatusReasonExpired), "too old"), 410, metav1.StatusReasonExpired},
 		{"plain error", errors.New("boom"), 500, metav1.StatusReasonInternalError},

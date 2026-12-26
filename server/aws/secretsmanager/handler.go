@@ -9,6 +9,7 @@ package secretsmanager
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 
@@ -152,6 +153,35 @@ const (
 	msgEncryptionFailure = "Secrets Manager can't encrypt the protected secret text using the provided KMS key. " +
 		"Check that the KMS key is available, enabled, and not in an invalid state."
 )
+
+// writeErr maps canonical cloudemu errors to Secrets Manager JSON error
+// responses. Secrets Manager returns errors as HTTP 400 with a "__type" body
+// the SDK maps to a typed exception.
+func writeErr(w http.ResponseWriter, err error) {
+	msg := cerrors.Message(err)
+
+	switch {
+	case errors.Is(err, secretsdriver.ErrDecryptionFailure):
+		// A secret whose KMS key is disabled/pending deletion can't be read;
+		// real Secrets Manager answers the dedicated DecryptionFailure
+		// exception, not the generic FailedPrecondition mapping below.
+		awsjson.WriteError(w, http.StatusBadRequest, "DecryptionFailure", msgDecryptionFailure)
+	case errors.Is(err, secretsdriver.ErrEncryptionFailure):
+		awsjson.WriteError(w, http.StatusBadRequest, "EncryptionFailure", msgEncryptionFailure)
+	case cerrors.IsNotFound(err):
+		awsjson.WriteError(w, http.StatusBadRequest, "ResourceNotFoundException", msg)
+	case cerrors.IsAlreadyExists(err):
+		awsjson.WriteError(w, http.StatusBadRequest, "ResourceExistsException", msg)
+	case cerrors.IsInvalidArgument(err):
+		awsjson.WriteError(w, http.StatusBadRequest, "InvalidParameterException", msg)
+	case cerrors.IsFailedPrecondition(err):
+		awsjson.WriteError(w, http.StatusBadRequest, "InvalidRequestException", msg)
+	case cerrors.GetCode(err) == cerrors.ResourceExhausted:
+		awsjson.WriteError(w, http.StatusBadRequest, "LimitExceededException", msg)
+	default:
+		awsjson.WriteError(w, http.StatusInternalServerError, "InternalServiceError", msg)
+	}
+}
 
 // IAMService returns the IAM service prefix of the operations this handler
 // serves.

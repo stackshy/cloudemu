@@ -128,6 +128,15 @@ func issuerFromJSON(name string, base *secretsdriver.KVCertificateIssuer, body *
 	return &in
 }
 
+func writeConfigErr(w http.ResponseWriter, err error) {
+	switch {
+	case cerrors.IsNotFound(err):
+		writeErr(w, http.StatusNotFound, "CertificateIssuerNotFound", cerrors.Message(err))
+	default:
+		writeCertErr(w, err)
+	}
+}
+
 // routeIssuers dispatches /certificates/issuers[/{name}].
 func (h *CertsHandler) routeIssuers(w http.ResponseWriter, r *http.Request, name string) {
 	if h.cfg == nil {

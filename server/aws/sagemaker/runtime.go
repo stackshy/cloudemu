@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/sagemaker/driver"
 )
@@ -140,5 +141,12 @@ func writeRuntimeError(w http.ResponseWriter, err error) {
 		return
 	}
 
-	awsjson.WriteCErr(w, runtimeErrorTable(), err)
+	switch {
+	case cerrors.IsNotFound(err), cerrors.IsInvalidArgument(err):
+		awsjson.WriteError(w, http.StatusBadRequest, "ValidationError", cerrors.Message(err))
+	case cerrors.IsFailedPrecondition(err):
+		awsjson.WriteError(w, http.StatusBadRequest, "ValidationError", cerrors.Message(err))
+	default:
+		awsjson.WriteError(w, http.StatusInternalServerError, "InternalFailure", cerrors.Message(err))
+	}
 }

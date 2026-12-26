@@ -239,8 +239,7 @@ func generateEC(v *keyVersion, params *driver.KVCreateKeyParams) error {
 func storeVersion(store *memstore.Store[*keyData], name string, v *keyVersion) (*driver.KVKey, error) {
 	found, err := store.Mutate(name, func(p **keyData) error {
 		if !(*p).deletedAt.IsZero() {
-			return errors.NewReasonf(errors.AlreadyExists, driver.AzureReasonDeletedButRecoverable,
-				"key %q is in a deleted but recoverable state", name)
+			return errors.Newf(errors.AlreadyExists, "key %q is in a deleted but recoverable state", name)
 		}
 
 		(*p).appendVersion(v)

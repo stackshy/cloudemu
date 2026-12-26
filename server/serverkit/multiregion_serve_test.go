@@ -142,7 +142,7 @@ func TestMultiRegionSnapshotResetRestore(t *testing.T) {
 	}
 
 	// Reset wipes every region.
-	if _, err := app.Rebuild(); err != nil {
+	if err := app.Rebuild(); err != nil {
 		t.Fatal(err)
 	}
 
@@ -154,7 +154,7 @@ func TestMultiRegionSnapshotResetRestore(t *testing.T) {
 	}
 
 	// Restore brings both regions back; us-west-2 has no live provider yet.
-	if _, err := app.restore(snap); err != nil {
+	if err := app.restore(snap); err != nil {
 		t.Fatalf("restore: %v", err)
 	}
 

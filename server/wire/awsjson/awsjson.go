@@ -2,10 +2,14 @@
 package awsjson
 
 import (
+	"encoding/json"
 	"net/http"
+)
 
-	"github.com/stackshy/cloudemu/v2/server/wire"
-	"github.com/stackshy/cloudemu/v2/server/wire/internal/jsonerror"
+// The body members of every awsJson error.
+const (
+	typeMember    = "__type"
+	messageMember = "Message"
 )
 
 // WriteError writes a JSON error response with the given status. It sets
@@ -15,7 +19,14 @@ import (
 // exception type, so omitting it leaves those clients unable to recognize the
 // error, even though the Go SDK falls back to the body.
 func WriteError(w http.ResponseWriter, status int, errType, msg string) {
-	WriteErrorFields(w, status, errType, msg, nil)
+	w.Header().Set("Content-Type", "application/x-amz-json-1.0")
+	w.Header().Set("X-Amzn-Errortype", errType)
+	w.WriteHeader(status)
+
+	json.NewEncoder(w).Encode(map[string]string{ //nolint:errcheck // best-effort response
+		typeMember:    errType,
+		messageMember: msg,
+	})
 }
 
 // WriteErrorQueryCompat writes a JSON error response like WriteError, plus
@@ -30,8 +41,15 @@ func WriteError(w http.ResponseWriter, status int, errType, msg string) {
 // queryCode must be "<legacy code>;Sender" or "<legacy code>;Receiver",
 // matching the header's documented format.
 func WriteErrorQueryCompat(w http.ResponseWriter, status int, errType, queryCode, msg string) {
+	w.Header().Set("Content-Type", "application/x-amz-json-1.0")
+	w.Header().Set("X-Amzn-Errortype", errType)
 	w.Header().Set("X-Amzn-Query-Error", queryCode)
-	WriteErrorFields(w, status, errType, msg, nil)
+	w.WriteHeader(status)
+
+	json.NewEncoder(w).Encode(map[string]string{ //nolint:errcheck // best-effort response
+		typeMember:    errType,
+		messageMember: msg,
+	})
 }
 
 // WriteErrorFields writes a JSON error response carrying additional
@@ -39,6 +57,17 @@ func WriteErrorQueryCompat(w http.ResponseWriter, status int, errType, queryCode
 // ConditionalCheckFailedException, which returns the conflicting item in an
 // Item member when ReturnValuesOnConditionCheckFailure=ALL_OLD.
 func WriteErrorFields(w http.ResponseWriter, status int, errType, msg string, extra map[string]any) {
-	wire.NoteError(w, errType, msg)
-	jsonerror.Write(w, status, errType, msg, extra)
+	w.Header().Set("Content-Type", "application/x-amz-json-1.0")
+	w.Header().Set("X-Amzn-Errortype", errType)
+	w.WriteHeader(status)
+
+	body := map[string]any{
+		typeMember:    errType,
+		messageMember: msg,
+	}
+	for k, v := range extra {
+		body[k] = v
+	}
+
+	json.NewEncoder(w).Encode(body) //nolint:errcheck // best-effort response
 }

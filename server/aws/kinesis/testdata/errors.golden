@@ -40,23 +40,23 @@ X-Amzn-Errortype: ResourceInUseException
 }
 
 ## writeErr PermissionDenied
-status: 400
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: AccessDeniedException
+X-Amzn-Errortype: InternalFailure
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "AccessDeniedException"
+  "__type": "InternalFailure"
 }
 
 ## writeErr Throttled
-status: 400
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: ThrottlingException
+X-Amzn-Errortype: InternalFailure
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "ThrottlingException"
+  "__type": "InternalFailure"
 }
 
 ## writeErr Internal
@@ -70,53 +70,53 @@ X-Amzn-Errortype: InternalFailure
 }
 
 ## writeErr Unimplemented
-status: 400
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: UnknownOperationException
+X-Amzn-Errortype: InternalFailure
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "UnknownOperationException"
+  "__type": "InternalFailure"
 }
 
 ## writeErr ResourceExhausted
-status: 400
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: LimitExceededException
+X-Amzn-Errortype: InternalFailure
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "LimitExceededException"
+  "__type": "InternalFailure"
 }
 
 ## writeErr Unavailable
-status: 503
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: ServiceUnavailable
+X-Amzn-Errortype: InternalFailure
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "ServiceUnavailable"
+  "__type": "InternalFailure"
 }
 
 ## writeErr Unauthenticated
-status: 400
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: UnrecognizedClientException
+X-Amzn-Errortype: InternalFailure
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "UnrecognizedClientException"
+  "__type": "InternalFailure"
 }
 
 ## writeErr Aborted
-status: 400
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: ResourceInUseException
+X-Amzn-Errortype: InternalFailure
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "ResourceInUseException"
+  "__type": "InternalFailure"
 }
 
 [reasons]

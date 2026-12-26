@@ -88,7 +88,7 @@ func TestFlusherSaveGuardsEngineReset(t *testing.T) {
 			case <-done:
 				return
 			default:
-				if _, err := app.Rebuild(); err != nil {
+				if err := app.Rebuild(); err != nil {
 					t.Error(err)
 					return
 				}

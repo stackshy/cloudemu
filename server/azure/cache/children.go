@@ -322,6 +322,19 @@ func writeChildNotFound(w http.ResponseWriter, rp *azurearm.ResourcePath) {
 			rp.SubResourceName+"' under resource group '"+rp.ResourceGroup+"' was not found.")
 }
 
+// writeChildErr maps a child failure: a missing child is ResourceNotFound and
+// a validation failure is InvalidRequestBody, as real Azure reports them.
+func writeChildErr(w http.ResponseWriter, rp *azurearm.ResourcePath, err error) {
+	switch {
+	case cerrors.IsNotFound(err):
+		writeChildNotFound(w, rp)
+	case cerrors.IsInvalidArgument(err):
+		azurearm.WriteError(w, http.StatusBadRequest, "InvalidRequestBody", cerrors.Message(err))
+	default:
+		azurearm.WriteCErr(w, err)
+	}
+}
+
 // writeChildDelete answers a child DELETE: 200 when it existed, 204 when it
 // was already absent.
 func writeChildDelete(w http.ResponseWriter, existed bool, err error) {

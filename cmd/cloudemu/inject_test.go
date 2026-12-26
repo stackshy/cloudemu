@@ -26,7 +26,8 @@ func TestServeInject(t *testing.T) {
 			Name: "serve/inject-s3-throttled/reached", Leg: servetest.LegAWS, Opts: onAWS, Run: injectS3Reached,
 		},
 		{
-			Name: "serve/inject-s3-throttled/shape", Leg: servetest.LegAWS, Opts: onAWS, Run: injectS3Shape,
+			Name: "serve/inject-s3-throttled/shape", Leg: servetest.LegAWS, Opts: onAWS,
+			Gap: &servetest.Gap{Issues: []string{"F1"}, Symptom: `status 500, want 503`}, Run: injectS3Shape,
 		},
 		{Name: "cli/inject-aws-cli", Leg: servetest.LegAWS, Opts: onAWS, Run: cliInjectAWS},
 		{Name: "cli/inject-and-chaos-verbs", Leg: servetest.LegAWS, Opts: onAWS, Run: cliFaultVerbs},

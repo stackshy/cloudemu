@@ -409,7 +409,15 @@ func (m *Mock) provisionClusterEngine(
 // reserved cluster's endpoint and shard nodes, persisting the update under a
 // re-acquired lock, and returns the finalized cluster.
 func (m *Mock) finalizeClusterEngine(reserved *mdbdriver.Cluster, host string, port int) mdbdriver.Cluster {
-	setEndpoints(reserved, host, port)
+	reserved.ClusterEndpoint.Address = host
+	reserved.ClusterEndpoint.Port = port
+
+	for si := range reserved.Shards {
+		for ni := range reserved.Shards[si].Nodes {
+			reserved.Shards[si].Nodes[ni].Endpoint.Address = host
+			reserved.Shards[si].Nodes[ni].Endpoint.Port = port
+		}
+	}
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -421,18 +429,6 @@ func (m *Mock) finalizeClusterEngine(reserved *mdbdriver.Cluster, host string, p
 	}
 
 	return cloneCluster(reserved)
-}
-
-// setEndpoints points c and all its nodes at the one real server behind them.
-func setEndpoints(c *mdbdriver.Cluster, host string, port int) {
-	ep := mdbdriver.Endpoint{Address: host, Port: port}
-	c.ClusterEndpoint = ep
-
-	for si := range c.Shards {
-		for ni := range c.Shards[si].Nodes {
-			c.Shards[si].Nodes[ni].Endpoint = ep
-		}
-	}
 }
 
 // rollbackCluster undoes reserveCluster when the engine provision fails: it

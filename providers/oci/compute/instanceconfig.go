@@ -372,7 +372,7 @@ func configFromSpec(spec LaunchSpec) driver.InstanceConfig {
 		Tags:           copyTags(spec.Tags),
 		SubnetID:       spec.SubnetID,
 		SecurityGroups: copyStrings(spec.NSGIDs),
-		UserData:       spec.Metadata[metadataUserData],
+		UserData:       spec.Metadata["user_data"],
 		Priority:       priorityRegular,
 	}
 

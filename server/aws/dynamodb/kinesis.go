@@ -182,7 +182,7 @@ func kinesisDestinationBlock(dest *dbdriver.KinesisDestination) map[string]any {
 // becomes ResourceNotFoundException.
 func writeKinesisErr(w http.ResponseWriter, err error) {
 	if cerrors.IsNotFound(err) {
-		awsjson.WriteError(w, http.StatusBadRequest, "ResourceNotFoundException", cerrors.Message(err))
+		awsjson.WriteError(w, http.StatusBadRequest, "ResourceNotFoundException", errMessage(err))
 		return
 	}
 

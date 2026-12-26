@@ -23,7 +23,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"net"
 	"net/http"
 	"os"
@@ -184,15 +183,8 @@ type App struct {
 	advertiseHost string
 	k8sPort       string
 
-	// backends are the request chains of the cloud listeners, and k8sBackend the
-	// one of the Kubernetes data plane (nil when it is off). They stay; each ends
-	// in the handler of the current provider set, which current and k8sCurrent
-	// hold. A request that waits for its write scope during an install picks the
-	// handler up after it, so its write goes to the new set.
 	backends   map[string]*admin.Backend
 	k8sBackend *admin.Backend
-	current    map[string]*admin.Backend
-	k8sCurrent *admin.Backend
 
 	// adminToken gates the control plane under EnforceAuth ("" leaves it open).
 	adminToken string
@@ -235,25 +227,24 @@ type App struct {
 	chaos    *chaos.Engine
 	injector *inject.Injector
 
-	// installMu serializes installs (resets, restores, rewinds), so two can't
+	// rebuildMu serializes resets so two concurrent /_cloudemu/reset calls can't
 	// interleave and leave providers wired to different Kubernetes instances. It
-	// guards installWarnings, the number of install warnings since start.
-	installMu       sync.Mutex
-	installWarnings int
-	// rebuildMu guards which provider set is current.
+	// also guards which provider set is current.
 	rebuildMu sync.Mutex
 	*providerSet
 
 	// exportMu guards an in-flight state export (flusher save or admin snapshot)
 	// against provider teardown: every export holds it for read across the whole
-	// ExportAll, and an install and closeProviders take it for write, so neither
-	// stops the background work or closes the engine view of the exported
-	// providers. It is taken before rebuildMu, never after.
+	// ExportAll, and closeProviders takes it for write before Close()ing the
+	// outgoing providers, so a rebuild/reset never stops their background work
+	// mid-export. It is a distinct lock from
+	// rebuildMu (held only for the export duration, never while swapping), so the
+	// two never form a cycle.
 	exportMu sync.RWMutex
 }
 
 // providerSet is one generation of the emulated clouds: the providers of one
-// build and everything read through them. buildSet fills it and swap makes it
+// rebuild and everything read through them. swapFresh fills it, then makes it
 // the App's current set in one assignment; no field changes after that, so a
 // reader that takes several fields under rebuildMu gets them from one set.
 type providerSet struct {
@@ -317,9 +308,16 @@ func New(cfg *Config) (*App, error) {
 		advertiseHost: advertiseHostFor(cfg.AdvertiseHost, cfg.Host),
 		k8sPort:       k8sPort,
 		backends:      make(map[string]*admin.Backend, len(cfg.Providers)),
-		current:       make(map[string]*admin.Backend, len(cfg.Providers)),
 		providerSet:   &providerSet{},
 	}
+	for _, p := range cfg.Providers {
+		a.backends[p] = admin.NewBackend(nil)
+	}
+
+	if k8sPort != "" {
+		a.k8sBackend = admin.NewBackend(nil)
+	}
+
 	if cfg.Persist {
 		a.flusher = a.newFlusher()
 	}
@@ -328,27 +326,24 @@ func New(cfg *Config) (*App, error) {
 		return nil, err
 	}
 
-	// Build the VCR engine first: every request chain runs through it.
+	// Build the VCR engine BEFORE Rebuild, since swapFresh wraps each fresh
+	// handler with it.
 	if err := a.configureVCR(); err != nil {
 		return nil, err
 	}
 
-	for _, p := range cfg.Providers {
-		a.backends[p], a.current[p] = a.newBackend(p)
-	}
-
-	if k8sPort != "" {
-		a.k8sBackend, a.k8sCurrent = a.newBackend(backendK8s)
+	// Populate the backends before serving. A provider struct that
+	// snapshot.Discover refuses fails here, not at the first save.
+	if err := a.Rebuild(); err != nil {
+		return nil, err
 	}
 
 	a.ticker = a.newTicker()
 
 	// The registry captures/restores whole-emulator state through the same funcs
-	// the snapshot endpoint uses, so rewind/fork reuse them.
+	// the snapshot endpoint uses, so rewind/fork reuse persist.ExportAll/RestoreAll.
 	a.timetravel = timetravel.New(config.RealClock{}, a.snapshot, a.restore)
 
-	// Build the providers before serving. A provider struct that
-	// snapshot.Discover refuses fails here, not at the first save.
 	if err := a.applyBootState(); err != nil {
 		return nil, err
 	}
@@ -390,7 +385,7 @@ func normalizePersist(cfg *Config) error {
 }
 
 // newFlusher builds the App's flusher, injecting a save closure that reads the
-// live snapshot targets under rebuildMu (the same guard swap and shutdown use)
+// live snapshot targets under rebuildMu (the same guard swapFresh/shutdown use)
 // so a concurrent reset can't race the export.
 func (a *App) newFlusher() *flusher {
 	save := func(ctx context.Context, includeAssets bool) error {
@@ -401,7 +396,7 @@ func (a *App) newFlusher() *flusher {
 		defer a.exportMu.RUnlock()
 
 		a.rebuildMu.Lock()
-		targets, err := a.persistTargets()
+		targets, err := a.snapTargetsLocked()
 		a.rebuildMu.Unlock()
 
 		if err != nil {
@@ -493,25 +488,21 @@ func baseOptsFor(cfg *Config) []config.Option {
 	return baseOpts
 }
 
-// newBackend returns the request chain of one listener and the Backend it ends
-// in, which an install points at the handler of the current provider set.
-func (a *App) newBackend(label string) (chain, current *admin.Backend) {
-	current = admin.NewBackend(nil)
-
-	return admin.NewBackend(a.wrapListener(current, label)), current
-}
-
-// applyBootState builds the first provider set from the state file, if any,
-// and applies init-dir fixtures on top, before the listeners open, so the
-// first request already sees the boot state.
+// applyBootState restores persisted state and applies init-dir fixtures onto the
+// freshly-built providers before serving, so the first request already sees the
+// boot state. Restore runs first; init fixtures apply on top.
 func (a *App) applyBootState() error {
-	var fill func(context.Context, *providerSet) error
 	if a.cfg.Persist {
-		fill = a.fillFromStateFile
-	}
+		// New() runs this single-threaded before Serve binds listeners, so reading
+		// the live targets (set by the Rebuild() in New) is safe here.
+		targets, err := a.snapTargetsLocked()
+		if err != nil {
+			return err
+		}
 
-	if _, err := a.install(fill); err != nil {
-		return err
+		if err := restoreState(context.Background(), a.cfg.StateFile, targets, a.awsRegionEnsure()); err != nil {
+			return fmt.Errorf("restore persisted state: %w", err)
+		}
 	}
 
 	if a.cfg.InitDir != "" {
@@ -523,22 +514,65 @@ func (a *App) applyBootState() error {
 	return nil
 }
 
-// Rebuild replaces every selected provider and the Kubernetes data plane with
-// empty ones: this is what /_cloudemu/reset calls to hand a test suite a clean
-// slate without restarting the process. The engines keep running and are
-// emptied with ResetEngine. It also ends every injected fault and chaos
-// scenario. On an error nothing changed. warnings lists the parts of the old
-// state that could not be closed in time.
-func (a *App) Rebuild() (warnings []string, err error) {
-	if warnings, err = a.install(nil); err != nil {
-		return nil, err
+// Rebuild reconstructs a fresh Kubernetes server and every selected provider
+// from scratch and swaps them in atomically: this is what /_cloudemu/reset
+// calls to hand a test suite a clean slate without restarting the process.
+// After the swap it stops the replaced providers' background work, closes
+// their engine view, waits for their engine calls and empties the engines
+// with ResetEngine. The engines keep running. When a provider fails to build
+// it keeps the running set, stops the fresh providers, closes the fresh
+// engine view without emptying the engines, and returns the error. A rebuild
+// also ends every injected fault and chaos scenario.
+func (a *App) Rebuild() error {
+	if err := a.replaceProviders(); err != nil {
+		return err
 	}
 
 	a.injector.Reset()
 	a.chaos.Stop()
 	a.chaos.Reset()
 
-	return warnings, nil
+	return nil
+}
+
+// replaceProviders is Rebuild without ending the faults, for a restore.
+func (a *App) replaceProviders() error {
+	old, err := a.swapFresh()
+	a.closeProviders(old.running)
+	// On an error old is the discarded fresh set; the running set still uses the
+	// engines' data.
+	a.retireEngineSet(old.engineSet, err == nil)
+
+	return err
+}
+
+// retireEngineSet closes the engine view of a provider set that no longer
+// serves, waits for its in-flight engine calls up to the shutdown timeout,
+// then, when reset is set, resets the engines so the fresh set starts empty.
+// Like closeProviders it holds exportMu, so no export reads an engine while it
+// is emptied. Boot has no replaced set.
+func (a *App) retireEngineSet(old *engineSet, reset bool) {
+	if old == nil {
+		return
+	}
+
+	a.exportMu.Lock()
+	defer a.exportMu.Unlock()
+
+	ctx, cancel := context.WithTimeout(context.Background(), a.shutdownTimeout())
+	defer cancel()
+
+	if err := old.close(ctx); err != nil {
+		fmt.Fprintf(a.out, "warning: reset: %v\n", err)
+	}
+
+	if !reset {
+		return
+	}
+
+	if err := a.engines.resetEngines(ctx); err != nil {
+		fmt.Fprintf(a.out, "warning: reset engines: %v\n", err)
+	}
 }
 
 // shutdownTimeout is Config.ShutdownTimeout, or its default when unset.
@@ -564,8 +598,13 @@ func (a *App) closeEngines(ctx context.Context, set *engineSet) {
 }
 
 // newDataPlane builds a fresh shared Kubernetes data-plane API server for a
-// provider set, applying the opt-in staged-lifecycle and multi-node settings.
+// rebuild, applying the opt-in staged-lifecycle and multi-node settings. It
+// returns nil when the data plane is disabled. The caller holds rebuildMu.
 func (a *App) newDataPlane() *kubernetes.APIServer {
+	if a.k8sBackend == nil {
+		return nil
+	}
+
 	k8s := kubernetes.NewAPIServer(a.baseOpts...)
 	// Tell the data plane the address it is reachable on, so the
 	// managed-Kubernetes control planes can advertise an endpoint that actually
@@ -586,6 +625,71 @@ func (a *App) newDataPlane() *kubernetes.APIServer {
 	}
 
 	return k8s
+}
+
+// swapFresh builds a fresh provider set and its handlers, swaps them in under
+// the rebuild lock, and returns the set it displaced (for the caller to close
+// outside the lock). Building first means a construction panic or error leaves
+// the running set untouched (on error it returns the fresh set to close
+// instead), and all providers in one reset share the single new Kubernetes
+// data-plane and engine view.
+func (a *App) swapFresh() (*providerSet, error) {
+	a.rebuildMu.Lock()
+	defer a.rebuildMu.Unlock()
+
+	fresh := &providerSet{
+		k8s:         a.newDataPlane(),
+		snapTargets: make(map[string]persist.Services, len(a.sel)),
+		engineSet:   newEngineSet(&a.engines),
+	}
+
+	opts := append(slices.Clone(a.baseOpts), fresh.engineSet.options()...)
+	// Each cloud registers how it verifies the Kubernetes tokens it issues.
+	k8sVerifiers := &kubeserver.Verifiers{}
+
+	for _, p := range a.sel {
+		b, err := a.buildProvider(p, fresh, k8sVerifiers, opts)
+		// Kept on an error too, so the caller closes what was built.
+		b.backend.Name = p
+		fresh.running = append(fresh.running, &b.backend)
+
+		if err != nil {
+			return fresh, fmt.Errorf("build %s provider: %w", p, err)
+		}
+
+		// AWS state is per region, captured under "aws"/"aws@<region>" keys from
+		// the mux at snapshot time, never as a single "aws" entry here.
+		if b.snap != nil {
+			fresh.snapTargets[p] = b.snap
+		}
+
+		if b.mux != nil {
+			fresh.awsMux = b.mux
+		}
+	}
+
+	if a.k8sBackend != nil {
+		// Wrap the data-plane handler in the state scope HERE, at the same point
+		// the four cloud providers are wrapped, BEFORE the admin Control fronts it
+		// in buildServers. The Kubernetes data plane is part of the persisted
+		// surface, so a pure-kubectl mutation (which never touches a provider
+		// port) must mark state dirty so scheduled/on-request saves catch it.
+		// Wrapping here (not in buildServers) keeps admin/health probes (which
+		// Control answers before reaching this backend) from dirtying an idle
+		// emulator.
+		k8s := a.k8sBackendFor(fresh.k8s, a.wrapListener(a.k8sHandler(fresh.k8s, k8sVerifiers), backendK8s))
+		fresh.running = append(fresh.running, k8s)
+		a.k8sBackend.Swap(k8s.Handler)
+	}
+
+	for _, p := range a.sel {
+		a.backends[p].Swap(fresh.backend(p).Handler)
+	}
+
+	old := a.providerSet
+	a.providerSet = fresh
+
+	return old, nil
 }
 
 // k8sHandler is the Kubernetes listener's handler: the data plane, behind the
@@ -645,7 +749,7 @@ func (a *App) buildProvider(
 
 		return builtProvider{
 			backend: Backend{
-				Handler:  a.k8sOnCloudPort(mux, k8s, k8sVerifiers),
+				Handler:  a.wrapListener(a.k8sOnCloudPort(mux, k8s, k8sVerifiers), providerAWS),
 				Topology: topology.New(base.EC2, base.VPC, base.Route53),
 				// Read per call, so a region built later is priced and ticked too.
 				Inventory: mux.LiveEngines,
@@ -670,7 +774,7 @@ func (a *App) buildProvider(
 
 		return builtProvider{
 			backend: Backend{
-				Handler:   a.k8sOnCloudPort(gcpserver.New(d), k8s, k8sVerifiers),
+				Handler:   a.wrapListener(a.k8sOnCloudPort(gcpserver.New(d), k8s, k8sVerifiers), providerGCP),
 				Topology:  topology.New(cloud.GCE, cloud.VPC, cloud.CloudDNS),
 				Inventory: oneInventory(cloud.ResourceDiscovery),
 				Ticks:     a.serviceTicks(cloud.Tickables),
@@ -691,7 +795,7 @@ func (a *App) buildProvider(
 
 		return builtProvider{
 			backend: Backend{
-				Handler:   a.k8sOnCloudPort(azureserver.New(d), k8s, k8sVerifiers),
+				Handler:   a.wrapListener(a.k8sOnCloudPort(azureserver.New(d), k8s, k8sVerifiers), providerAzure),
 				Topology:  topology.New(cloud.VirtualMachines, cloud.VNet, cloud.DNS),
 				Inventory: oneInventory(cloud.ResourceDiscovery),
 				Ticks:     a.serviceTicks(cloud.Tickables),
@@ -718,7 +822,7 @@ func (a *App) buildProvider(
 
 		return builtProvider{
 			backend: Backend{
-				Handler:   a.k8sOnCloudPort(ociserver.New(d), k8s, k8sVerifiers),
+				Handler:   a.wrapListener(a.k8sOnCloudPort(ociserver.New(d), k8s, k8sVerifiers), providerOCI),
 				Topology:  topology.New(cloud.Compute, cloud.VCN, cloud.DNS),
 				Inventory: oneInventory(cloud.ResourceDiscovery),
 				Ticks:     a.serviceTicks(cloud.Tickables),
@@ -852,15 +956,19 @@ func newAWSBuild(k8s *kubernetes.APIServer, opts []config.Option, mux func() *aw
 	}
 }
 
-// persistTargets returns the persist targets for every provider and for the
+// snapTargetsLocked returns the persist targets for every provider and for the
 // Kubernetes data plane, expanding AWS into its per-region keys: "aws" for the
 // shared global services (captured once) and "aws@<region>" for each live
-// region's regional services. They come from snapshot.Discover.
-func (s *providerSet) persistTargets() (map[string]persist.Services, error) {
-	out := maps.Clone(s.snapTargets)
+// region's regional services. They come from snapshot.Discover. The caller
+// holds rebuildMu, so all of them are of one provider set.
+func (a *App) snapTargetsLocked() (map[string]persist.Services, error) {
+	out := make(map[string]persist.Services, len(a.snapTargets)+len(a.sel)+1)
+	for k, v := range a.snapTargets {
+		out[k] = v
+	}
 
-	if s.k8s != nil {
-		_, services, err := snapshot.Discover(kubernetes.Targets{DataPlane: s.k8s})
+	if a.k8s != nil {
+		_, services, err := snapshot.Discover(kubernetes.Targets{DataPlane: a.k8s})
 		if err != nil {
 			return nil, err
 		}
@@ -868,11 +976,11 @@ func (s *providerSet) persistTargets() (map[string]persist.Services, error) {
 		out[backendK8s] = services
 	}
 
-	if s.awsMux == nil {
+	if a.awsMux == nil {
 		return out, nil
 	}
 
-	for region, prov := range s.awsMux.LiveProviders() {
+	for region, prov := range a.awsMux.LiveProviders() {
 		global, regional, err := snapshot.Discover(prov)
 		if err != nil {
 			return nil, err
@@ -891,12 +999,12 @@ func (s *providerSet) persistTargets() (map[string]persist.Services, error) {
 // snapshot "aws@<region>" key with no live provider yet, so a restore can bring
 // back a region that was not touched since the last reset. Nil when AWS is not
 // selected.
-func (s *providerSet) awsRegionEnsure() persist.Ensure {
-	if s.awsMux == nil {
+func (a *App) awsRegionEnsure() func(string) (persist.Services, bool, error) {
+	if a.awsMux == nil {
 		return nil
 	}
 
-	mux := s.awsMux
+	mux := a.awsMux
 
 	return func(key string) (persist.Services, bool, error) {
 		region, ok := strings.CutPrefix(key, "aws@")
@@ -913,8 +1021,25 @@ func (s *providerSet) awsRegionEnsure() persist.Ensure {
 	}
 }
 
+// restoreSnapshot loads snap into the freshly-rebuilt providers, creating any AWS
+// region present in the snapshot but not yet live. The caller has already
+// Rebuild()'d to empty.
+func (a *App) restoreSnapshot(ctx context.Context, snap *persist.Snapshot) error {
+	a.rebuildMu.Lock()
+	targets, err := a.snapTargetsLocked()
+	ensure := a.awsRegionEnsure()
+	a.rebuildMu.Unlock()
+
+	if err != nil {
+		return err
+	}
+
+	return persist.RestoreAllWithFactory(ctx, snap, targets, ensure)
+}
+
 // closeProviders closes each provider best-effort, stopping its background
-// work. It runs after the shutdown snapshot, never before, and never aborts on an error: a failed close is logged, not fatal. It takes
+// work. It runs after the swap (or after the shutdown snapshot), never before,
+// and never aborts on an error: a failed close is logged, not fatal. It takes
 // exportMu for write so it blocks until any in-flight export (flusher save or
 // admin snapshot) that may still be reading these providers has finished.
 func (a *App) closeProviders(running []*Backend) {
@@ -927,32 +1052,31 @@ func (a *App) closeProviders(running []*Backend) {
 		}
 
 		if err := b.Closer.Close(); err != nil {
-			fmt.Fprintf(a.out, "warning: closing the %s provider: %v\n", b.Name, err)
+			fmt.Fprintf(a.out, "warning: closing provider engines: %v\n", err)
 		}
 	}
 }
 
 // seedFor applies a fixture body to a provider's current drivers, inside a
-// write scope like a request, so a seed and a reset can't run against each
-// other's half-built state.
+// write scope like a request. It shares rebuildMu with reset so a seed and a
+// reset can't run against each other's half-built state.
 func (a *App) seedFor(provider string) func(context.Context, []byte) (int, error) {
 	return func(ctx context.Context, fixture []byte) (int, error) {
 		f, err := seed.Load(fixture)
 		if err != nil {
 			return 0, err
 		}
+		// Read the current Target under the lock, but run Apply outside it: a
+		// large fixture (especially with --latency) must not hold the shared
+		// reset mutex for its whole duration.
+		a.rebuildMu.Lock()
+		t := a.backend(provider).Seed
+		a.rebuildMu.Unlock()
+
 		// WithoutCancel keeps a seed running to the end when the client goes
 		// away, as it did before it had a scope.
 		ctx, exit := a.gate.EnterContext(context.WithoutCancel(ctx), "seed "+provider)
 		defer exit()
-
-		// Read the current Target in the scope, so an install the seed waited
-		// for has put its set in place, but run Apply outside the lock: a large
-		// fixture (especially with --latency) must not hold it for its whole
-		// duration.
-		a.rebuildMu.Lock()
-		t := a.backend(provider).Seed
-		a.rebuildMu.Unlock()
 
 		if err := seed.Apply(ctx, f, *t); err != nil {
 			return 0, err
@@ -971,7 +1095,7 @@ func (a *App) snapshot() ([]byte, error) {
 	defer a.exportMu.RUnlock()
 
 	a.rebuildMu.Lock()
-	cur, err := a.persistTargets()
+	cur, err := a.snapTargetsLocked()
 	a.rebuildMu.Unlock()
 
 	if err != nil {
@@ -986,35 +1110,34 @@ func (a *App) snapshot() ([]byte, error) {
 	return json.MarshalIndent(snap, "", "  ")
 }
 
-// restore replaces the whole state with the posted snapshot, all of it or
-// nothing: the snapshot is loaded into a fresh provider set first, and an error
-// lists every part that did not load. A section of a provider that is not
-// running is an error unless it is empty.
-func (a *App) restore(body []byte) (warnings []string, err error) {
+// restore rebuilds to empty then loads the posted state. The load is destructive
+// (reset semantics): rebuild wipes to empty first, so a RestoreAll that fails
+// partway leaves an empty store, not a half-old/half-new mix, acceptable for a
+// local emulator. The rebuild also Close()es the about-to-be-wiped providers,
+// reaping their engines.
+func (a *App) restore(body []byte) error {
 	snap, err := persist.Decode(body)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
-	warnings, err = a.install(func(ctx context.Context, set *providerSet) error {
-		failures := a.stoppedFailures(ctx, a.dropStopped(&snap))
-		failures = append(failures, restoreFailures(set.restoreInto(ctx, &snap))...)
+	// Wipe to empty before loading.
+	if err := a.replaceProviders(); err != nil {
+		return err
+	}
 
-		if len(failures) > 0 {
-			return &persist.RestoreError{Failures: failures}
-		}
-
-		return nil
-	})
-	if err != nil {
-		return nil, err
+	// restoreSnapshot captures the post-Rebuild targets under rebuildMu, creates
+	// any AWS region present in the snapshot but not yet live, and restores every
+	// provider, the Kubernetes data plane the fresh providers use among them.
+	if err := a.restoreSnapshot(context.Background(), &snap); err != nil {
+		return err
 	}
 
 	// Mark dirty so a restore-then-crash with no subsequent provider request
 	// still persists the freshly-restored state on the next tick/final save.
 	a.markDirty()
 
-	return warnings, nil
+	return nil
 }
 
 // extraHandler serves the control-plane endpoints that plug into admin: network
@@ -1058,13 +1181,14 @@ func (a *App) handlerFor(b *admin.Backend, seedFn func(context.Context, []byte) 
 	// App.restore. Missing any of these means a mutate-then-crash silently loses
 	// the change. restore marks dirty on its own; wrap only reset and seed.
 	if a.cfg.Persist {
-		reset = func() ([]string, error) {
-			warnings, err := a.Rebuild()
-			if err == nil {
-				a.markDirty()
+		reset = func() error {
+			if err := a.Rebuild(); err != nil {
+				return err
 			}
 
-			return warnings, err
+			a.markDirty()
+
+			return nil
 		}
 
 		if seedFn != nil {

@@ -9,31 +9,29 @@ import (
 	"github.com/stackshy/cloudemu/v2/persist"
 )
 
-// fillFromStateFile loads the state file into set, the first provider set. A
-// missing or empty file is not an error: the server just starts empty, exactly
-// as it does without --persist. Any other error stops the start and leaves the
-// file alone, because starting empty would save over the user's state at the
-// next save. Sections of providers that do not run are skipped.
-func (a *App) fillFromStateFile(ctx context.Context, set *providerSet) error {
-	path := a.cfg.StateFile
-
+// restoreState loads the snapshot at path (if any) into the freshly-built
+// providers, the Kubernetes data plane among them. A missing or empty file is
+// not an error: the server just starts empty, exactly as it does without
+// --persist. Any other read error stops the start and leaves the file alone,
+// because starting empty would save over the user's state at the next save.
+// Providers present in the snapshot but not running now are skipped.
+func restoreState(
+	ctx context.Context, path string, targets map[string]persist.Services,
+	ensure func(providerKey string) (persist.Services, bool, error),
+) error {
 	snap, err := persist.ReadFile(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) || emptyFile(path) {
 			return nil // first run, nothing to restore
 		}
 
-		return fmt.Errorf("restore persisted state: %w: move or delete it to start empty", err)
+		return fmt.Errorf("%w: move or delete it to start empty", err)
 	}
 
-	a.dropStopped(&snap)
-
-	if err := set.restoreInto(ctx, &snap); err != nil {
-		return fmt.Errorf("restore persisted state: state file %s: %w; the file was not changed: move or delete it to start empty",
-			path, err)
-	}
-
-	return nil
+	// ensure materializes an AWS region ("aws@<region>") captured in the snapshot
+	// but not live yet, so a stop→start brings back every region, not just the
+	// default one.
+	return persist.RestoreAllWithFactory(ctx, &snap, targets, ensure)
 }
 
 // emptyFile reports whether path is a regular file of zero bytes.

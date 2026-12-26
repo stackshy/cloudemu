@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/services/aks/driver"
 )
 
 func newTestMock() *Mock {
@@ -25,13 +24,13 @@ func TestClusterLifecycle(t *testing.T) {
 	m := newTestMock()
 	ctx := context.Background()
 
-	cluster, err := m.CreateOrUpdateCluster(ctx, driver.ClusterInput{
+	cluster, err := m.CreateOrUpdateCluster(ctx, ClusterInput{
 		Subscription:      "sub-1",
 		ResourceGroup:     "rg-1",
 		Name:              "k8s-prod",
 		Location:          "eastus",
 		KubernetesVersion: "1.29.5",
-		AgentPools: []driver.AgentPoolInput{
+		AgentPools: []AgentPoolInput{
 			{Name: "system", Count: int32Ptr(2), VMSize: "Standard_D2s_v3", Mode: "System"},
 		},
 	})
@@ -75,12 +74,12 @@ func TestListClustersResourceGroupCaseInsensitive(t *testing.T) {
 	m := newTestMock()
 	ctx := context.Background()
 
-	_, err := m.CreateOrUpdateCluster(ctx, driver.ClusterInput{
+	_, err := m.CreateOrUpdateCluster(ctx, ClusterInput{
 		Subscription:  "sub-1",
 		ResourceGroup: "rg-1",
 		Name:          "k8s-prod",
 		Location:      "eastus",
-		AgentPools:    []driver.AgentPoolInput{{Name: "system", Count: int32Ptr(1), VMSize: "Standard_D2s_v3", Mode: "System"}},
+		AgentPools:    []AgentPoolInput{{Name: "system", Count: int32Ptr(1), VMSize: "Standard_D2s_v3", Mode: "System"}},
 	})
 	requireNoError(t, err)
 
@@ -94,13 +93,13 @@ func TestClusterRequiresName(t *testing.T) {
 	m := newTestMock()
 	ctx := context.Background()
 
-	if _, err := m.CreateOrUpdateCluster(ctx, driver.ClusterInput{
+	if _, err := m.CreateOrUpdateCluster(ctx, ClusterInput{
 		ResourceGroup: "rg-1",
 	}); err == nil {
 		t.Fatal("expected error for missing name")
 	}
 
-	if _, err := m.CreateOrUpdateCluster(ctx, driver.ClusterInput{
+	if _, err := m.CreateOrUpdateCluster(ctx, ClusterInput{
 		Name: "k8s-1",
 	}); err == nil {
 		t.Fatal("expected error for missing resource group")
@@ -111,14 +110,14 @@ func TestAgentPoolLifecycle(t *testing.T) {
 	m := newTestMock()
 	ctx := context.Background()
 
-	_, err := m.CreateOrUpdateCluster(ctx, driver.ClusterInput{
+	_, err := m.CreateOrUpdateCluster(ctx, ClusterInput{
 		ResourceGroup: "rg-1",
 		Name:          "k8s-1",
 		Location:      "eastus",
 	})
 	requireNoError(t, err)
 
-	pool, err := m.CreateOrUpdateAgentPool(ctx, "rg-1", "k8s-1", driver.AgentPoolInput{
+	pool, err := m.CreateOrUpdateAgentPool(ctx, "rg-1", "k8s-1", AgentPoolInput{
 		Name:   "userpool",
 		Count:  int32Ptr(4),
 		VMSize: "Standard_D4s_v3",
@@ -129,7 +128,7 @@ func TestAgentPoolLifecycle(t *testing.T) {
 	assertEqual(t, "User", pool.Mode)
 
 	// Update pool: count change.
-	pool, err = m.CreateOrUpdateAgentPool(ctx, "rg-1", "k8s-1", driver.AgentPoolInput{
+	pool, err = m.CreateOrUpdateAgentPool(ctx, "rg-1", "k8s-1", AgentPoolInput{
 		Name:  "userpool",
 		Count: int32Ptr(6),
 	})
@@ -158,11 +157,11 @@ func TestClusterStartStop(t *testing.T) {
 	m := newTestMock()
 	ctx := context.Background()
 
-	_, err := m.CreateOrUpdateCluster(ctx, driver.ClusterInput{
+	_, err := m.CreateOrUpdateCluster(ctx, ClusterInput{
 		ResourceGroup: "rg-1",
 		Name:          "k8s-1",
 		Location:      "eastus",
-		AgentPools: []driver.AgentPoolInput{
+		AgentPools: []AgentPoolInput{
 			{Name: "system", Count: int32Ptr(2), Mode: "System"},
 		},
 	})
@@ -217,10 +216,10 @@ func TestDeleteAgentPoolRejectsLastSystemPool(t *testing.T) {
 	m := newTestMock()
 	ctx := context.Background()
 
-	_, err := m.CreateOrUpdateCluster(ctx, driver.ClusterInput{
+	_, err := m.CreateOrUpdateCluster(ctx, ClusterInput{
 		ResourceGroup: "rg-1",
 		Name:          "k8s-1",
-		AgentPools: []driver.AgentPoolInput{
+		AgentPools: []AgentPoolInput{
 			{Name: "system", Count: int32Ptr(2), Mode: "System"},
 			{Name: "userpool", Count: int32Ptr(3), Mode: "User"},
 		},
@@ -240,7 +239,7 @@ func TestDeleteAgentPoolRejectsLastSystemPool(t *testing.T) {
 	}
 
 	// A second System pool makes either one deletable.
-	_, err = m.CreateOrUpdateAgentPool(ctx, "rg-1", "k8s-1", driver.AgentPoolInput{
+	_, err = m.CreateOrUpdateAgentPool(ctx, "rg-1", "k8s-1", AgentPoolInput{
 		Name: "system2", Count: int32Ptr(1), Mode: "System",
 	})
 	requireNoError(t, err)
@@ -252,7 +251,7 @@ func TestAgentPoolRequiresCluster(t *testing.T) {
 	m := newTestMock()
 	ctx := context.Background()
 
-	if _, err := m.CreateOrUpdateAgentPool(ctx, "rg-1", "ghost", driver.AgentPoolInput{
+	if _, err := m.CreateOrUpdateAgentPool(ctx, "rg-1", "ghost", AgentPoolInput{
 		Name: "userpool",
 	}); err == nil {
 		t.Fatal("expected NotFound when cluster missing")
@@ -263,7 +262,7 @@ func TestMaintenanceConfigLifecycle(t *testing.T) {
 	m := newTestMock()
 	ctx := context.Background()
 
-	_, err := m.CreateOrUpdateCluster(ctx, driver.ClusterInput{
+	_, err := m.CreateOrUpdateCluster(ctx, ClusterInput{
 		ResourceGroup: "rg-1",
 		Name:          "k8s-1",
 	})
@@ -293,10 +292,10 @@ func TestDeleteClusterCascades(t *testing.T) {
 	m := newTestMock()
 	ctx := context.Background()
 
-	_, err := m.CreateOrUpdateCluster(ctx, driver.ClusterInput{
+	_, err := m.CreateOrUpdateCluster(ctx, ClusterInput{
 		ResourceGroup: "rg-1",
 		Name:          "k8s-1",
-		AgentPools: []driver.AgentPoolInput{
+		AgentPools: []AgentPoolInput{
 			{Name: "system", Count: int32Ptr(2)},
 		},
 	})
@@ -322,7 +321,7 @@ func TestRotateClusterCertificates(t *testing.T) {
 	m := newTestMock()
 	ctx := context.Background()
 
-	_, err := m.CreateOrUpdateCluster(ctx, driver.ClusterInput{
+	_, err := m.CreateOrUpdateCluster(ctx, ClusterInput{
 		ResourceGroup: "rg-1",
 		Name:          "k8s-1",
 	})
@@ -348,9 +347,9 @@ func TestListClustersAcrossResourceGroups(t *testing.T) {
 	m := newTestMock()
 	ctx := context.Background()
 
-	_, err := m.CreateOrUpdateCluster(ctx, driver.ClusterInput{ResourceGroup: "rg-a", Name: "c1"})
+	_, err := m.CreateOrUpdateCluster(ctx, ClusterInput{ResourceGroup: "rg-a", Name: "c1"})
 	requireNoError(t, err)
-	_, err = m.CreateOrUpdateCluster(ctx, driver.ClusterInput{ResourceGroup: "rg-b", Name: "c2"})
+	_, err = m.CreateOrUpdateCluster(ctx, ClusterInput{ResourceGroup: "rg-b", Name: "c2"})
 	requireNoError(t, err)
 
 	all, err := m.ListClusters(ctx)
@@ -374,16 +373,16 @@ func TestListOrderingIsDeterministic(t *testing.T) {
 	m := newTestMock()
 	ctx := context.Background()
 
-	_, err := m.CreateOrUpdateCluster(ctx, driver.ClusterInput{ResourceGroup: "rg-a", Name: "zzz"})
+	_, err := m.CreateOrUpdateCluster(ctx, ClusterInput{ResourceGroup: "rg-a", Name: "zzz"})
 	requireNoError(t, err)
-	_, err = m.CreateOrUpdateCluster(ctx, driver.ClusterInput{ResourceGroup: "rg-a", Name: "aaa"})
+	_, err = m.CreateOrUpdateCluster(ctx, ClusterInput{ResourceGroup: "rg-a", Name: "aaa"})
 	requireNoError(t, err)
-	_, err = m.CreateOrUpdateCluster(ctx, driver.ClusterInput{ResourceGroup: "rg-b", Name: "mmm"})
+	_, err = m.CreateOrUpdateCluster(ctx, ClusterInput{ResourceGroup: "rg-b", Name: "mmm"})
 	requireNoError(t, err)
 
 	poolNames := []string{"pzzz", "paaa", "pmmm", "pbbb", "pyyy", "pccc"}
 	for _, n := range poolNames {
-		_, err := m.CreateOrUpdateAgentPool(ctx, "rg-a", "zzz", driver.AgentPoolInput{Name: n, Mode: "User"})
+		_, err := m.CreateOrUpdateAgentPool(ctx, "rg-a", "zzz", AgentPoolInput{Name: n, Mode: "User"})
 		requireNoError(t, err)
 	}
 
@@ -400,20 +399,20 @@ func TestListOrderingIsDeterministic(t *testing.T) {
 	for i := 0; i < 20; i++ {
 		pools, err := m.ListAgentPools(ctx, "rg-a", "zzz")
 		requireNoError(t, err)
-		assertEqual(t, wantPoolOrder, namesOf(pools, func(p driver.AgentPool) string { return p.Name }))
+		assertEqual(t, wantPoolOrder, namesOf(pools, func(p AgentPool) string { return p.Name }))
 
 		clusters, err := m.ListClusters(ctx)
 		requireNoError(t, err)
 		assertEqual(t, wantClusterOrder,
-			namesOf(clusters, func(c driver.ManagedCluster) string { return c.ResourceGroup + "/" + c.Name }))
+			namesOf(clusters, func(c ManagedCluster) string { return c.ResourceGroup + "/" + c.Name }))
 
 		rgClusters, err := m.ListClustersByResourceGroup(ctx, "rg-a")
 		requireNoError(t, err)
-		assertEqual(t, wantRGClusterOrder, namesOf(rgClusters, func(c driver.ManagedCluster) string { return c.Name }))
+		assertEqual(t, wantRGClusterOrder, namesOf(rgClusters, func(c ManagedCluster) string { return c.Name }))
 
 		configs, err := m.ListMaintenanceConfigs(ctx, "rg-a", "zzz")
 		requireNoError(t, err)
-		assertEqual(t, wantMaintOrder, namesOf(configs, func(c driver.MaintenanceConfig) string { return c.Name }))
+		assertEqual(t, wantMaintOrder, namesOf(configs, func(c MaintenanceConfig) string { return c.Name }))
 	}
 }
 
@@ -476,7 +475,7 @@ func TestClusterFQDNFormat(t *testing.T) {
 	m := newTestMock()
 	ctx := context.Background()
 
-	c, err := m.CreateOrUpdateCluster(ctx, driver.ClusterInput{
+	c, err := m.CreateOrUpdateCluster(ctx, ClusterInput{
 		Subscription:  "sub-1",
 		ResourceGroup: "rg-1",
 		Name:          "k8s-1",
@@ -508,7 +507,7 @@ func TestClusterFQDNFormat(t *testing.T) {
 	}
 
 	// An in-place update (e.g. a tag change) must not renumber the FQDN.
-	updated, err := m.CreateOrUpdateCluster(ctx, driver.ClusterInput{
+	updated, err := m.CreateOrUpdateCluster(ctx, ClusterInput{
 		Subscription:  "sub-1",
 		ResourceGroup: "rg-1",
 		Name:          "k8s-1",

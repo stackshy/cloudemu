@@ -29,6 +29,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	cosmosprov "github.com/stackshy/cloudemu/v2/providers/azure/cosmosdb"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
@@ -78,14 +79,14 @@ func (h *Handler) setMongoAttrs(table string, a *mongoCollAttrs) {
 		indexes, _ = json.Marshal(a.indexes)
 	}
 
-	h.db.Meta().SetMongoSettings(table, dbdriver.CosmosMongoCollectionSettings{
+	h.meta.SetMongoSettings(table, cosmosprov.MongoCollectionSettings{
 		ShardKey: a.shardKey, Indexes: indexes, AnalyticalStorageTTL: a.analyticalStorageTTL,
 	})
 }
 
 // mongoAttrs returns a collection's recorded attrs.
 func (h *Handler) mongoAttrs(table string) mongoCollAttrs {
-	st, ok := h.db.Meta().MongoSettings(table)
+	st, ok := h.meta.MongoSettings(table)
 	if !ok {
 		return mongoCollAttrs{}
 	}
@@ -266,7 +267,7 @@ func (m *MongoARMHandler) renderCollection(
 				Indexes:              attrs.indexes,
 				AnalyticalStorageTTL: attrs.analyticalStorageTTL,
 				RID:                  resourceRID(table),
-				TS:                   tsOf(m.h.db.Meta().ContainerUpdatedAt(table)),
+				TS:                   tsOf(m.h.meta.ContainerUpdatedAt(table)),
 				ETag:                 azurearm.ETag(id),
 			},
 		},

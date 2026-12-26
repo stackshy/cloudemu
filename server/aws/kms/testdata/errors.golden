@@ -40,23 +40,23 @@ X-Amzn-Errortype: KMSInvalidStateException
 }
 
 ## writeErr PermissionDenied
-status: 400
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: AccessDeniedException
+X-Amzn-Errortype: KMSInternalException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "AccessDeniedException"
+  "__type": "KMSInternalException"
 }
 
 ## writeErr Throttled
-status: 400
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: ThrottlingException
+X-Amzn-Errortype: KMSInternalException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "ThrottlingException"
+  "__type": "KMSInternalException"
 }
 
 ## writeErr Internal
@@ -70,53 +70,53 @@ X-Amzn-Errortype: KMSInternalException
 }
 
 ## writeErr Unimplemented
-status: 400
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: UnknownOperationException
+X-Amzn-Errortype: KMSInternalException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "UnknownOperationException"
+  "__type": "KMSInternalException"
 }
 
 ## writeErr ResourceExhausted
-status: 400
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: LimitExceededException
+X-Amzn-Errortype: KMSInternalException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "LimitExceededException"
+  "__type": "KMSInternalException"
 }
 
 ## writeErr Unavailable
-status: 503
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: ServiceUnavailable
+X-Amzn-Errortype: KMSInternalException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "ServiceUnavailable"
+  "__type": "KMSInternalException"
 }
 
 ## writeErr Unauthenticated
-status: 400
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: UnrecognizedClientException
+X-Amzn-Errortype: KMSInternalException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "UnrecognizedClientException"
+  "__type": "KMSInternalException"
 }
 
 ## writeErr Aborted
-status: 400
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: ConflictException
+X-Amzn-Errortype: KMSInternalException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "ConflictException"
+  "__type": "KMSInternalException"
 }
 
 [reasons]

@@ -29,12 +29,12 @@ const (
 )
 
 // PutMetricData stores metric data points and evaluates the alarms on them.
-func (m *Mock) PutMetricData(ctx context.Context, data []driver.MetricDatum) error {
+func (m *Mock) PutMetricData(_ context.Context, data []driver.MetricDatum) error {
 	if len(data) == 0 {
 		return cerrors.New(cerrors.InvalidArgument, "metric data is required")
 	}
 
-	m.storeMetrics(ctx, data, metricstore.OriginAPI)
+	m.storeMetrics(data, metricstore.OriginAPI)
 
 	return nil
 }
@@ -47,15 +47,15 @@ type AutoMetrics struct{ *Mock }
 func (m *Mock) AutoMetrics() AutoMetrics { return AutoMetrics{Mock: m} }
 
 // PutMetricData stores metrics an emulated service sends about itself.
-func (a AutoMetrics) PutMetricData(ctx context.Context, data []driver.MetricDatum) error {
-	a.storeMetrics(ctx, data, metricstore.OriginInternal)
+func (a AutoMetrics) PutMetricData(_ context.Context, data []driver.MetricDatum) error {
+	a.storeMetrics(data, metricstore.OriginInternal)
 
 	return nil
 }
 
 // storeMetrics stores datapoints and evaluates the alarms on their metrics. A
 // datum without a timestamp is stamped with the time it is received.
-func (m *Mock) storeMetrics(ctx context.Context, data []driver.MetricDatum, origin metricstore.Origin) {
+func (m *Mock) storeMetrics(data []driver.MetricDatum, origin metricstore.Origin) {
 	now := m.opts.Clock.Now().UTC()
 	updated := map[metricstore.Metric]bool{}
 
@@ -70,7 +70,7 @@ func (m *Mock) storeMetrics(ctx context.Context, data []driver.MetricDatum, orig
 		updated[metricstore.Metric{Namespace: d.Namespace, Name: d.MetricName}] = true
 	}
 
-	m.evaluateMetricAlarms(ctx, updated)
+	m.evaluateMetricAlarms(updated)
 }
 
 // storedDims is the identity of a written series as the dimensions of the store.

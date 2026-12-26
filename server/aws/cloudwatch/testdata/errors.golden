@@ -91,7 +91,7 @@ X-Amzn-Query-Error: ResourceNotFound;Sender
 
 {
   "__type": "ResourceNotFound",
-  "message": "golden \"msg\" & <tag>"
+  "message": "NotFound: golden \"msg\" & <tag>"
 }
 
 ## writeDriverErr AlreadyExists
@@ -102,7 +102,7 @@ X-Amzn-Query-Error: ResourceAlreadyExists;Sender
 
 {
   "__type": "ResourceAlreadyExists",
-  "message": "golden \"msg\" & <tag>"
+  "message": "AlreadyExists: golden \"msg\" & <tag>"
 }
 
 ## writeDriverErr InvalidArgument
@@ -113,41 +113,40 @@ X-Amzn-Query-Error: InvalidParameterValue;Sender
 
 {
   "__type": "InvalidParameterValueException",
-  "message": "golden \"msg\" & <tag>"
+  "message": "InvalidArgument: golden \"msg\" & <tag>"
 }
 
 ## writeDriverErr FailedPrecondition
-status: 400
+status: 500
 Content-Type: application/cbor
 Smithy-Protocol: rpc-v2-cbor
-X-Amzn-Query-Error: ConflictException;Sender
+X-Amzn-Query-Error: InternalServiceError;Receiver
 
 {
-  "Message": "golden \"msg\" & <tag>",
-  "__type": "ConflictException",
-  "message": "golden \"msg\" & <tag>"
+  "__type": "InternalServiceFault",
+  "message": "FailedPrecondition: golden \"msg\" & <tag>"
 }
 
 ## writeDriverErr PermissionDenied
-status: 403
+status: 500
 Content-Type: application/cbor
 Smithy-Protocol: rpc-v2-cbor
-X-Amzn-Query-Error: AccessDeniedException;Sender
+X-Amzn-Query-Error: InternalServiceError;Receiver
 
 {
-  "__type": "AccessDeniedException",
-  "message": "golden \"msg\" & <tag>"
+  "__type": "InternalServiceFault",
+  "message": "PermissionDenied: golden \"msg\" & <tag>"
 }
 
 ## writeDriverErr Throttled
-status: 400
+status: 500
 Content-Type: application/cbor
 Smithy-Protocol: rpc-v2-cbor
-X-Amzn-Query-Error: ThrottlingException;Sender
+X-Amzn-Query-Error: InternalServiceError;Receiver
 
 {
-  "__type": "ThrottlingException",
-  "message": "golden \"msg\" & <tag>"
+  "__type": "InternalServiceFault",
+  "message": "Throttled: golden \"msg\" & <tag>"
 }
 
 ## writeDriverErr Internal
@@ -157,65 +156,63 @@ Smithy-Protocol: rpc-v2-cbor
 X-Amzn-Query-Error: InternalServiceError;Receiver
 
 {
-  "Message": "golden \"msg\" & <tag>",
   "__type": "InternalServiceFault",
-  "message": "golden \"msg\" & <tag>"
+  "message": "Internal: golden \"msg\" & <tag>"
 }
 
 ## writeDriverErr Unimplemented
-status: 400
+status: 500
 Content-Type: application/cbor
 Smithy-Protocol: rpc-v2-cbor
-X-Amzn-Query-Error: UnknownOperationException;Sender
+X-Amzn-Query-Error: InternalServiceError;Receiver
 
 {
-  "__type": "UnknownOperationException",
-  "message": "golden \"msg\" & <tag>"
+  "__type": "InternalServiceFault",
+  "message": "Unimplemented: golden \"msg\" & <tag>"
 }
 
 ## writeDriverErr ResourceExhausted
-status: 400
+status: 500
 Content-Type: application/cbor
 Smithy-Protocol: rpc-v2-cbor
-X-Amzn-Query-Error: LimitExceeded;Sender
+X-Amzn-Query-Error: InternalServiceError;Receiver
 
 {
-  "__type": "LimitExceededFault",
-  "message": "golden \"msg\" & <tag>"
+  "__type": "InternalServiceFault",
+  "message": "ResourceExhausted: golden \"msg\" & <tag>"
 }
 
 ## writeDriverErr Unavailable
-status: 503
+status: 500
 Content-Type: application/cbor
 Smithy-Protocol: rpc-v2-cbor
-X-Amzn-Query-Error: ServiceUnavailable;Receiver
+X-Amzn-Query-Error: InternalServiceError;Receiver
 
 {
-  "__type": "ServiceUnavailable",
-  "message": "golden \"msg\" & <tag>"
+  "__type": "InternalServiceFault",
+  "message": "Unavailable: golden \"msg\" & <tag>"
 }
 
 ## writeDriverErr Unauthenticated
-status: 403
+status: 500
 Content-Type: application/cbor
 Smithy-Protocol: rpc-v2-cbor
-X-Amzn-Query-Error: UnrecognizedClientException;Sender
+X-Amzn-Query-Error: InternalServiceError;Receiver
 
 {
-  "__type": "UnrecognizedClientException",
-  "message": "golden \"msg\" & <tag>"
+  "__type": "InternalServiceFault",
+  "message": "Unauthenticated: golden \"msg\" & <tag>"
 }
 
 ## writeDriverErr Aborted
-status: 409
+status: 500
 Content-Type: application/cbor
 Smithy-Protocol: rpc-v2-cbor
-X-Amzn-Query-Error: ConcurrentModificationException;Sender
+X-Amzn-Query-Error: InternalServiceError;Receiver
 
 {
-  "Message": "golden \"msg\" & <tag>",
-  "__type": "ConcurrentModificationException",
-  "message": "golden \"msg\" & <tag>"
+  "__type": "InternalServiceFault",
+  "message": "Aborted: golden \"msg\" & <tag>"
 }
 
 ## writeMetricStreamDriverErr NotFound
@@ -225,7 +222,6 @@ Smithy-Protocol: rpc-v2-cbor
 X-Amzn-Query-Error: ResourceNotFoundException;Sender
 
 {
-  "Message": "golden \"msg\" & <tag>",
   "__type": "ResourceNotFoundException",
   "message": "golden \"msg\" & <tag>"
 }
@@ -238,7 +234,7 @@ X-Amzn-Query-Error: ResourceAlreadyExists;Sender
 
 {
   "__type": "ResourceAlreadyExists",
-  "message": "golden \"msg\" & <tag>"
+  "message": "AlreadyExists: golden \"msg\" & <tag>"
 }
 
 ## writeMetricStreamDriverErr InvalidArgument
@@ -253,37 +249,36 @@ X-Amzn-Query-Error: InvalidParameterValue;Sender
 }
 
 ## writeMetricStreamDriverErr FailedPrecondition
-status: 400
+status: 500
 Content-Type: application/cbor
 Smithy-Protocol: rpc-v2-cbor
-X-Amzn-Query-Error: ConflictException;Sender
+X-Amzn-Query-Error: InternalServiceError;Receiver
 
 {
-  "Message": "golden \"msg\" & <tag>",
-  "__type": "ConflictException",
-  "message": "golden \"msg\" & <tag>"
+  "__type": "InternalServiceFault",
+  "message": "FailedPrecondition: golden \"msg\" & <tag>"
 }
 
 ## writeMetricStreamDriverErr PermissionDenied
-status: 403
+status: 500
 Content-Type: application/cbor
 Smithy-Protocol: rpc-v2-cbor
-X-Amzn-Query-Error: AccessDeniedException;Sender
+X-Amzn-Query-Error: InternalServiceError;Receiver
 
 {
-  "__type": "AccessDeniedException",
-  "message": "golden \"msg\" & <tag>"
+  "__type": "InternalServiceFault",
+  "message": "PermissionDenied: golden \"msg\" & <tag>"
 }
 
 ## writeMetricStreamDriverErr Throttled
-status: 400
+status: 500
 Content-Type: application/cbor
 Smithy-Protocol: rpc-v2-cbor
-X-Amzn-Query-Error: ThrottlingException;Sender
+X-Amzn-Query-Error: InternalServiceError;Receiver
 
 {
-  "__type": "ThrottlingException",
-  "message": "golden \"msg\" & <tag>"
+  "__type": "InternalServiceFault",
+  "message": "Throttled: golden \"msg\" & <tag>"
 }
 
 ## writeMetricStreamDriverErr Internal
@@ -293,65 +288,63 @@ Smithy-Protocol: rpc-v2-cbor
 X-Amzn-Query-Error: InternalServiceError;Receiver
 
 {
-  "Message": "golden \"msg\" & <tag>",
   "__type": "InternalServiceFault",
-  "message": "golden \"msg\" & <tag>"
+  "message": "Internal: golden \"msg\" & <tag>"
 }
 
 ## writeMetricStreamDriverErr Unimplemented
-status: 400
+status: 500
 Content-Type: application/cbor
 Smithy-Protocol: rpc-v2-cbor
-X-Amzn-Query-Error: UnknownOperationException;Sender
+X-Amzn-Query-Error: InternalServiceError;Receiver
 
 {
-  "__type": "UnknownOperationException",
-  "message": "golden \"msg\" & <tag>"
+  "__type": "InternalServiceFault",
+  "message": "Unimplemented: golden \"msg\" & <tag>"
 }
 
 ## writeMetricStreamDriverErr ResourceExhausted
-status: 400
+status: 500
 Content-Type: application/cbor
 Smithy-Protocol: rpc-v2-cbor
-X-Amzn-Query-Error: LimitExceeded;Sender
+X-Amzn-Query-Error: InternalServiceError;Receiver
 
 {
-  "__type": "LimitExceededFault",
-  "message": "golden \"msg\" & <tag>"
+  "__type": "InternalServiceFault",
+  "message": "ResourceExhausted: golden \"msg\" & <tag>"
 }
 
 ## writeMetricStreamDriverErr Unavailable
-status: 503
+status: 500
 Content-Type: application/cbor
 Smithy-Protocol: rpc-v2-cbor
-X-Amzn-Query-Error: ServiceUnavailable;Receiver
+X-Amzn-Query-Error: InternalServiceError;Receiver
 
 {
-  "__type": "ServiceUnavailable",
-  "message": "golden \"msg\" & <tag>"
+  "__type": "InternalServiceFault",
+  "message": "Unavailable: golden \"msg\" & <tag>"
 }
 
 ## writeMetricStreamDriverErr Unauthenticated
-status: 403
+status: 500
 Content-Type: application/cbor
 Smithy-Protocol: rpc-v2-cbor
-X-Amzn-Query-Error: UnrecognizedClientException;Sender
+X-Amzn-Query-Error: InternalServiceError;Receiver
 
 {
-  "__type": "UnrecognizedClientException",
-  "message": "golden \"msg\" & <tag>"
+  "__type": "InternalServiceFault",
+  "message": "Unauthenticated: golden \"msg\" & <tag>"
 }
 
 ## writeMetricStreamDriverErr Aborted
-status: 409
+status: 500
 Content-Type: application/cbor
 Smithy-Protocol: rpc-v2-cbor
-X-Amzn-Query-Error: ConcurrentModificationException;Sender
+X-Amzn-Query-Error: InternalServiceError;Receiver
 
 {
-  "Message": "golden \"msg\" & <tag>",
-  "__type": "ConcurrentModificationException",
-  "message": "golden \"msg\" & <tag>"
+  "__type": "InternalServiceFault",
+  "message": "Aborted: golden \"msg\" & <tag>"
 }
 
 ## writeMetricStreamQueryDriverErr NotFound
@@ -529,7 +522,6 @@ Smithy-Protocol: rpc-v2-cbor
 X-Amzn-Query-Error: ResourceNotFoundException;Sender
 
 {
-  "Message": "golden \"msg\" & <tag>",
   "__type": "ResourceNotFoundException",
   "message": "golden \"msg\" & <tag>"
 }
@@ -542,7 +534,7 @@ X-Amzn-Query-Error: ResourceAlreadyExists;Sender
 
 {
   "__type": "ResourceAlreadyExists",
-  "message": "golden \"msg\" & <tag>"
+  "message": "AlreadyExists: golden \"msg\" & <tag>"
 }
 
 ## writeTagRouteErr InvalidArgument
@@ -557,37 +549,36 @@ X-Amzn-Query-Error: InvalidParameterValue;Sender
 }
 
 ## writeTagRouteErr FailedPrecondition
-status: 400
+status: 500
 Content-Type: application/cbor
 Smithy-Protocol: rpc-v2-cbor
-X-Amzn-Query-Error: ConflictException;Sender
+X-Amzn-Query-Error: InternalServiceError;Receiver
 
 {
-  "Message": "golden \"msg\" & <tag>",
-  "__type": "ConflictException",
-  "message": "golden \"msg\" & <tag>"
+  "__type": "InternalServiceFault",
+  "message": "FailedPrecondition: golden \"msg\" & <tag>"
 }
 
 ## writeTagRouteErr PermissionDenied
-status: 403
+status: 500
 Content-Type: application/cbor
 Smithy-Protocol: rpc-v2-cbor
-X-Amzn-Query-Error: AccessDeniedException;Sender
+X-Amzn-Query-Error: InternalServiceError;Receiver
 
 {
-  "__type": "AccessDeniedException",
-  "message": "golden \"msg\" & <tag>"
+  "__type": "InternalServiceFault",
+  "message": "PermissionDenied: golden \"msg\" & <tag>"
 }
 
 ## writeTagRouteErr Throttled
-status: 400
+status: 500
 Content-Type: application/cbor
 Smithy-Protocol: rpc-v2-cbor
-X-Amzn-Query-Error: ThrottlingException;Sender
+X-Amzn-Query-Error: InternalServiceError;Receiver
 
 {
-  "__type": "ThrottlingException",
-  "message": "golden \"msg\" & <tag>"
+  "__type": "InternalServiceFault",
+  "message": "Throttled: golden \"msg\" & <tag>"
 }
 
 ## writeTagRouteErr Internal
@@ -597,65 +588,63 @@ Smithy-Protocol: rpc-v2-cbor
 X-Amzn-Query-Error: InternalServiceError;Receiver
 
 {
-  "Message": "golden \"msg\" & <tag>",
   "__type": "InternalServiceFault",
-  "message": "golden \"msg\" & <tag>"
+  "message": "Internal: golden \"msg\" & <tag>"
 }
 
 ## writeTagRouteErr Unimplemented
-status: 400
+status: 500
 Content-Type: application/cbor
 Smithy-Protocol: rpc-v2-cbor
-X-Amzn-Query-Error: UnknownOperationException;Sender
+X-Amzn-Query-Error: InternalServiceError;Receiver
 
 {
-  "__type": "UnknownOperationException",
-  "message": "golden \"msg\" & <tag>"
+  "__type": "InternalServiceFault",
+  "message": "Unimplemented: golden \"msg\" & <tag>"
 }
 
 ## writeTagRouteErr ResourceExhausted
-status: 400
+status: 500
 Content-Type: application/cbor
 Smithy-Protocol: rpc-v2-cbor
-X-Amzn-Query-Error: LimitExceeded;Sender
+X-Amzn-Query-Error: InternalServiceError;Receiver
 
 {
-  "__type": "LimitExceededFault",
-  "message": "golden \"msg\" & <tag>"
+  "__type": "InternalServiceFault",
+  "message": "ResourceExhausted: golden \"msg\" & <tag>"
 }
 
 ## writeTagRouteErr Unavailable
-status: 503
+status: 500
 Content-Type: application/cbor
 Smithy-Protocol: rpc-v2-cbor
-X-Amzn-Query-Error: ServiceUnavailable;Receiver
+X-Amzn-Query-Error: InternalServiceError;Receiver
 
 {
-  "__type": "ServiceUnavailable",
-  "message": "golden \"msg\" & <tag>"
+  "__type": "InternalServiceFault",
+  "message": "Unavailable: golden \"msg\" & <tag>"
 }
 
 ## writeTagRouteErr Unauthenticated
-status: 403
+status: 500
 Content-Type: application/cbor
 Smithy-Protocol: rpc-v2-cbor
-X-Amzn-Query-Error: UnrecognizedClientException;Sender
+X-Amzn-Query-Error: InternalServiceError;Receiver
 
 {
-  "__type": "UnrecognizedClientException",
-  "message": "golden \"msg\" & <tag>"
+  "__type": "InternalServiceFault",
+  "message": "Unauthenticated: golden \"msg\" & <tag>"
 }
 
 ## writeTagRouteErr Aborted
-status: 409
+status: 500
 Content-Type: application/cbor
 Smithy-Protocol: rpc-v2-cbor
-X-Amzn-Query-Error: ConcurrentModificationException;Sender
+X-Amzn-Query-Error: InternalServiceError;Receiver
 
 {
-  "Message": "golden \"msg\" & <tag>",
-  "__type": "ConcurrentModificationException",
-  "message": "golden \"msg\" & <tag>"
+  "__type": "InternalServiceFault",
+  "message": "Aborted: golden \"msg\" & <tag>"
 }
 
 ## writeTagRouteQueryErr NotFound
@@ -955,7 +944,6 @@ Smithy-Protocol: rpc-v2-cbor
 X-Amzn-Query-Error: LimitExceededException;Sender
 
 {
-  "Message": "golden \"msg\" & <tag>",
   "__type": "LimitExceededException",
   "message": "golden \"msg\" & <tag>"
 }
@@ -989,7 +977,6 @@ Smithy-Protocol: rpc-v2-cbor
 X-Amzn-Query-Error: ResourceNotFoundException;Sender
 
 {
-  "Message": "golden \"msg\" & <tag>",
   "__type": "ResourceNotFoundException",
   "message": "golden \"msg\" & <tag>"
 }
@@ -1067,7 +1054,6 @@ Smithy-Protocol: rpc-v2-cbor
 X-Amzn-Query-Error: LimitExceededException;Sender
 
 {
-  "Message": "golden \"msg\" & <tag>",
   "__type": "LimitExceededException",
   "message": "golden \"msg\" & <tag>"
 }
@@ -1101,7 +1087,6 @@ Smithy-Protocol: rpc-v2-cbor
 X-Amzn-Query-Error: ResourceNotFoundException;Sender
 
 {
-  "Message": "golden \"msg\" & <tag>",
   "__type": "ResourceNotFoundException",
   "message": "golden \"msg\" & <tag>"
 }
@@ -1319,7 +1304,6 @@ Smithy-Protocol: rpc-v2-cbor
 X-Amzn-Query-Error: LimitExceededException;Sender
 
 {
-  "Message": "golden \"msg\" & <tag>",
   "__type": "LimitExceededException",
   "message": "golden \"msg\" & <tag>"
 }
@@ -1353,7 +1337,6 @@ Smithy-Protocol: rpc-v2-cbor
 X-Amzn-Query-Error: ResourceNotFoundException;Sender
 
 {
-  "Message": "golden \"msg\" & <tag>",
   "__type": "ResourceNotFoundException",
   "message": "golden \"msg\" & <tag>"
 }
@@ -1577,7 +1560,6 @@ Smithy-Protocol: rpc-v2-cbor
 X-Amzn-Query-Error: ResourceNotFoundException;Sender
 
 {
-  "Message": "golden \"msg\" & <tag>",
   "__type": "ResourceNotFoundException",
   "message": "golden \"msg\" & <tag>"
 }
@@ -1589,7 +1571,6 @@ Smithy-Protocol: rpc-v2-cbor
 X-Amzn-Query-Error: InternalServiceError;Receiver
 
 {
-  "Message": "golden \"msg\" & <tag>",
   "__type": "InternalServiceFault",
   "message": "golden \"msg\" & <tag>"
 }

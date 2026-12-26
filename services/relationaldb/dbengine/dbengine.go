@@ -88,19 +88,12 @@ func RotatePassword(ctx context.Context, engine config.DatabaseEngine, inst *rds
 		return nil
 	}
 
-	return Reprovision(ctx, engine, inst, newPassword)
-}
-
-// Reprovision backs an instance that is already recorded, with the engine key,
-// user and database name it has. Providers call it after a restore too: the
-// engine is empty then.
-func Reprovision(ctx context.Context, engine config.DatabaseEngine, inst *rdsdriver.Instance, password string) error {
 	cfg := rdsdriver.InstanceConfig{
 		ID:                 inst.ID,
 		Engine:             inst.Engine,
 		DBName:             inst.DBName,
 		MasterUsername:     inst.MasterUsername,
-		MasterUserPassword: password,
+		MasterUserPassword: newPassword,
 	}
 
 	return Provision(ctx, engine, inst, &cfg)

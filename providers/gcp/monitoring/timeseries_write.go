@@ -29,7 +29,7 @@ func splitMetricType(t string) (namespace, metricName string) {
 
 // GCPWriteTimeSeries writes one point to each series. Valid series are stored
 // even when others fail, and every failure is reported.
-func (m *Mock) GCPWriteTimeSeries(ctx context.Context, project string, series []driver.GCPTimeSeries) error {
+func (m *Mock) GCPWriteTimeSeries(_ context.Context, project string, series []driver.GCPTimeSeries) error {
 	if len(series) == 0 {
 		return invalidField("timeSeries", "at least one time series is required.")
 	}
@@ -59,7 +59,7 @@ func (m *Mock) GCPWriteTimeSeries(ctx context.Context, project string, series []
 
 	m.gcpMu.Unlock()
 
-	m.evaluateMetricAlarms(ctx, updated)
+	m.evaluateMetricAlarms(updated)
 
 	if len(failures) > 0 {
 		return cerrors.Newf(cerrors.InvalidArgument, "One or more TimeSeries could not be written: %s",

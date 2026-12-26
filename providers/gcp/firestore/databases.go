@@ -29,8 +29,6 @@ func (m *Mock) dropDatabase(project, database string) {
 
 // DatabaseExists reports whether the data plane may serve a database. The
 // (default) database always exists; a named one must have been created.
-//
-//cloudemu:nointercept a lookup of the data plane; not a database driver call
 func (m *Mock) DatabaseExists(project, database string) bool {
 	m.mu.RLock()
 	defer m.mu.RUnlock()

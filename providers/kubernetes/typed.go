@@ -67,19 +67,19 @@ type itemVerb func(req *Request, namespace, name string) (*Result, error)
 // request only lists; the rest need an existing namespace.
 func (s *ClusterState) doNamespaced(req *Request, k *namespacedKind) (*Result, error) {
 	if req.Group != k.group || req.Version != apiVersionV1 {
-		return nil, notFound(k.plural + " are only served at " + k.groupVersionPath())
+		return nil, notFound("k8s api: " + k.plural + " are only served at " + k.groupVersionPath())
 	}
 
 	if req.Namespace == "" {
 		if !req.reads() {
-			return nil, methodNotAllowed(k.plural + " cluster-wide: method not allowed: " + req.method())
+			return nil, methodNotAllowed("k8s api: " + k.plural + " cluster-wide: method not allowed: " + req.method())
 		}
 
 		return k.list(req, "")
 	}
 
 	if !s.namespaceExists(req.Namespace) {
-		return nil, objectNotFound("", resourceNamespaces, req.Namespace)
+		return nil, notFound("k8s api: namespace not found: " + req.Namespace)
 	}
 
 	if req.Name == "" {
@@ -89,13 +89,13 @@ func (s *ClusterState) doNamespaced(req *Request, k *namespacedKind) (*Result, e
 		case VerbCreate:
 			return k.create(req, req.Namespace)
 		default:
-			return nil, methodNotAllowed(k.plural + " collection: method not allowed: " + req.method())
+			return nil, methodNotAllowed("k8s api: " + k.plural + " collection: method not allowed: " + req.method())
 		}
 	}
 
 	op := k.itemOp(req.Verb)
 	if op == nil {
-		return nil, methodNotAllowed(k.item + ": method not allowed: " + req.method())
+		return nil, methodNotAllowed("k8s api: " + k.item + ": method not allowed: " + req.method())
 	}
 
 	return op(req, req.Namespace, req.Name)
@@ -176,7 +176,7 @@ func deleteTypedCollection(do func(*Request) (*Result, error), req *Request) (*R
 func itemNames(list any) ([]string, error) {
 	raw, err := json.Marshal(list)
 	if err != nil {
-		return nil, cerrors.New(cerrors.Internal, "encode collection: "+err.Error())
+		return nil, cerrors.New(cerrors.Internal, "k8s api: encode collection: "+err.Error())
 	}
 
 	var items struct {
@@ -186,7 +186,7 @@ func itemNames(list any) ([]string, error) {
 	}
 
 	if err := json.Unmarshal(raw, &items); err != nil {
-		return nil, cerrors.New(cerrors.Internal, "decode collection: "+err.Error())
+		return nil, cerrors.New(cerrors.Internal, "k8s api: decode collection: "+err.Error())
 	}
 
 	names := make([]string, 0, len(items.Items))

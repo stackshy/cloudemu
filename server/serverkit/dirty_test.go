@@ -150,7 +150,7 @@ func TestDirtySeamAdminMutationsMarkDirty(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := app.restore(body); err != nil {
+	if err := app.restore(body); err != nil {
 		t.Fatalf("restore: %v", err)
 	}
 

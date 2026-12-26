@@ -12,9 +12,11 @@
 package ssm
 
 import (
+	stderrors "errors"
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	ssmdriver "github.com/stackshy/cloudemu/v2/services/parameterstore/driver"
@@ -91,6 +93,39 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	fn(h, w, r)
+}
+
+// writeErr maps canonical cloudemu errors to SSM JSON error responses. SSM
+// returns errors as HTTP 400 with a "__type" body the SDK maps to a typed
+// exception.
+func writeErr(w http.ResponseWriter, err error) {
+	msg := cerrors.Message(err)
+
+	// A provider error may name its exact SSM exception (InvalidDocument,
+	// InvalidInstanceId, ...). The code mapping below only fits Parameter Store.
+	var ex interface {
+		SSMException() (string, int)
+	}
+
+	if stderrors.As(err, &ex) {
+		name, status := ex.SSMException()
+		awsjson.WriteError(w, status, name, msg)
+
+		return
+	}
+
+	switch {
+	case cerrors.IsNotFound(err):
+		awsjson.WriteError(w, http.StatusBadRequest, "ParameterNotFound", msg)
+	case cerrors.IsAlreadyExists(err):
+		awsjson.WriteError(w, http.StatusBadRequest, "ParameterAlreadyExists", msg)
+	case cerrors.IsInvalidArgument(err):
+		awsjson.WriteError(w, http.StatusBadRequest, "ValidationException", msg)
+	case cerrors.GetCode(err) == cerrors.ResourceExhausted:
+		awsjson.WriteError(w, http.StatusBadRequest, "ParameterLimitExceeded", msg)
+	default:
+		awsjson.WriteError(w, http.StatusInternalServerError, "InternalServerError", msg)
+	}
 }
 
 // IAMService returns the IAM service prefix of the operations this handler

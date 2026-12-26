@@ -50,20 +50,20 @@ func (w *awsWorld) capture() ([]byte, error) {
 	return json.Marshal(snap)
 }
 
-func (w *awsWorld) restore(state []byte) ([]string, error) {
+func (w *awsWorld) restore(state []byte) error {
 	var snap persist.Snapshot
 	if err := json.Unmarshal(state, &snap); err != nil {
-		return nil, err
+		return err
 	}
 
 	w.p = cloudemu.NewAWS() // wipe to empty before loading, like the server
 
 	targets, err := w.services()
 	if err != nil {
-		return nil, err
+		return err
 	}
 
-	return nil, persist.RestoreAll(w.ctx, &snap, targets)
+	return persist.RestoreAll(w.ctx, &snap, targets)
 }
 
 func (w *awsWorld) createBucket(t *testing.T, name string) {
@@ -106,7 +106,7 @@ func TestRewindAndForkIsolation(t *testing.T) {
 
 	// Mutate past v1, then rewind: the later bucket must be gone, v1 present.
 	w.createBucket(t, "b-later")
-	if _, err := reg.Rewind("v1"); err != nil {
+	if err := reg.Rewind("v1"); err != nil {
 		t.Fatalf("rewind v1: %v", err)
 	}
 
@@ -120,7 +120,7 @@ func TestRewindAndForkIsolation(t *testing.T) {
 		t.Fatalf("fork v1->branch: %v", err)
 	}
 
-	if _, err := reg.Rewind("branch"); err != nil {
+	if err := reg.Rewind("branch"); err != nil {
 		t.Fatalf("rewind branch: %v", err)
 	}
 
@@ -130,7 +130,7 @@ func TestRewindAndForkIsolation(t *testing.T) {
 	}
 
 	// Rewinding to v1 must NOT see the branch's mutation: fork isolation.
-	if _, err := reg.Rewind("v1"); err != nil {
+	if err := reg.Rewind("v1"); err != nil {
 		t.Fatalf("rewind v1 after branch mutation: %v", err)
 	}
 
@@ -184,7 +184,7 @@ func TestErrorsAndDelete(t *testing.T) {
 	w := &awsWorld{ctx: context.Background(), p: cloudemu.NewAWS()}
 	reg := timetravel.New(nil, w.capture, w.restore) // nil clock -> real clock default
 
-	if _, err := reg.Rewind("missing"); !cerrors.IsNotFound(err) {
+	if err := reg.Rewind("missing"); !cerrors.IsNotFound(err) {
 		t.Fatalf("rewind missing: got %v, want NotFound", err)
 	}
 
@@ -243,20 +243,20 @@ func (w *azureWorld) capture() ([]byte, error) {
 	return json.Marshal(snap)
 }
 
-func (w *azureWorld) restore(state []byte) ([]string, error) {
+func (w *azureWorld) restore(state []byte) error {
 	var snap persist.Snapshot
 	if err := json.Unmarshal(state, &snap); err != nil {
-		return nil, err
+		return err
 	}
 
 	w.p = cloudemu.NewAzure()
 
 	services, err := w.p.SnapshotServices()
 	if err != nil {
-		return nil, err
+		return err
 	}
 
-	return nil, persist.RestoreAll(w.ctx, &snap, map[string]persist.Services{"azure": services})
+	return persist.RestoreAll(w.ctx, &snap, map[string]persist.Services{"azure": services})
 }
 
 func (w *azureWorld) body(t *testing.T, container, blob string) []byte {
@@ -311,7 +311,7 @@ func TestRewindAfterPutPageRestoresCheckpointBody(t *testing.T) {
 		t.Fatalf("put page after save: %v", err)
 	}
 
-	if _, err := reg.Rewind("cp"); err != nil {
+	if err := reg.Rewind("cp"); err != nil {
 		t.Fatalf("rewind: %v", err)
 	}
 
@@ -342,7 +342,7 @@ func TestAppendBlobCheckpointUnaffected(t *testing.T) {
 		t.Fatalf("append after save: %v", err)
 	}
 
-	if _, err := reg.Rewind("cp"); err != nil {
+	if err := reg.Rewind("cp"); err != nil {
 		t.Fatalf("rewind: %v", err)
 	}
 

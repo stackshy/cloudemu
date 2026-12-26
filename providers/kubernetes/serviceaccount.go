@@ -26,7 +26,7 @@ func (s *ClusterState) createServiceAccount(req *Request, namespace string) (*Re
 	}
 
 	if in.Name == "" {
-		return nil, badRequest("serviceaccount: metadata.name is required")
+		return nil, badRequest("k8s api: serviceaccount: metadata.name is required")
 	}
 
 	if err := urlMismatch("", in.Namespace, "", namespace); err != nil {
@@ -41,7 +41,7 @@ func (s *ClusterState) createServiceAccount(req *Request, namespace string) (*Re
 	defer s.mu.Unlock()
 
 	if _, ok := s.serviceAccounts[key]; ok {
-		return nil, objectAlreadyExists("", resourceServiceAccounts, in.Name)
+		return nil, alreadyExists("k8s api: serviceaccount already exists: " + key)
 	}
 
 	s.stamp(&in.ObjectMeta, req)
@@ -99,7 +99,7 @@ func (s *ClusterState) getServiceAccount(_ *Request, namespace, name string) (*R
 
 	sa, ok := s.serviceAccounts[serviceAccountKey(namespace, name)]
 	if !ok {
-		return nil, objectNotFound("", resourceServiceAccounts, name)
+		return nil, notFound("k8s api: serviceaccount not found: " + namespace + "/" + name)
 	}
 
 	return typedObject(sa.DeepCopy()), nil
@@ -124,7 +124,7 @@ func (s *ClusterState) updateServiceAccount(req *Request, namespace, name string
 
 	cur, ok := s.serviceAccounts[key]
 	if !ok {
-		return nil, objectNotFound("", resourceServiceAccounts, name)
+		return nil, notFound("k8s api: serviceaccount not found: " + key)
 	}
 
 	in.Namespace = namespace
@@ -166,7 +166,7 @@ func (s *ClusterState) patchServiceAccount(req *Request, namespace, name string)
 
 	cur, ok := s.serviceAccounts[key]
 	if !ok {
-		return nil, objectNotFound("", resourceServiceAccounts, name)
+		return nil, notFound("k8s api: serviceaccount not found: " + key)
 	}
 
 	patched, err := patchTyped(req, cur)
@@ -215,7 +215,7 @@ func (s *ClusterState) deleteServiceAccount(req *Request, namespace, name string
 
 	sa, ok := s.serviceAccounts[key]
 	if !ok {
-		return nil, objectNotFound("", resourceServiceAccounts, name)
+		return nil, notFound("k8s api: serviceaccount not found: " + key)
 	}
 
 	if err := preconditionsError(&req.Options.Delete, req.Group, "ServiceAccount", sa); err != nil {

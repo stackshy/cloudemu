@@ -270,7 +270,7 @@ func (f *flusher) health() map[string]string {
 // Stop halts the background loop, waits for any in-flight save to finish, then
 // performs the single deterministic final save (unless the strategy is manual).
 // Because the loop has fully drained before this final save, no earlier save can
-// rename over it and regress the on-disk snapshot to an earlier state. A failed
+// rename over it and regress the on-disk snapshot to an older version. A failed
 // final save is returned, so serve exits non-zero.
 func (f *flusher) Stop(ctx context.Context) error {
 	if f == nil {

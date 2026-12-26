@@ -21,7 +21,6 @@ package timetravel
 
 import (
 	"encoding/json"
-	"fmt"
 	"regexp"
 	"sort"
 	"strconv"
@@ -46,9 +45,8 @@ var nameRE = regexp.MustCompile(`^[A-Za-z0-9._-]{1,` + strconv.Itoa(maxNameLen) 
 type CaptureFunc func() ([]byte, error)
 
 // RestoreFunc replaces the whole-emulator live state from a marshaled
-// persist.Snapshot. Registry passes back the bytes it stored. warnings are what
-// went wrong with the replaced state; an error means nothing changed.
-type RestoreFunc func(state []byte) (warnings []string, err error)
+// persist.Snapshot. Registry passes back the bytes it stored.
+type RestoreFunc func(state []byte) error
 
 // entry is one stored named snapshot. data is an independent copy of the
 // captured bytes, so forks never alias each other.
@@ -125,23 +123,21 @@ func (r *Registry) Save(name string) error {
 	return nil
 }
 
-// Rewind restores live state to the snapshot stored under name and returns the
-// warnings of the RestoreFunc.
-func (r *Registry) Rewind(name string) (warnings []string, err error) {
+// Rewind restores live state to the snapshot stored under name.
+func (r *Registry) Rewind(name string) error {
 	r.mu.RLock()
 	e, ok := r.entries[name]
 	r.mu.RUnlock()
 
 	if !ok {
-		return nil, errNotFound(name)
+		return errNotFound(name)
 	}
 
-	warnings, err = r.restore(cloneBytes(e.data))
-	if err != nil {
-		return nil, fmt.Errorf("restore state: %w", err)
+	if err := r.restore(cloneBytes(e.data)); err != nil {
+		return cerrors.Newf(cerrors.Internal, "restore state: %v", err)
 	}
 
-	return warnings, nil
+	return nil
 }
 
 // Fork copies the snapshot stored under from into a new, independent snapshot

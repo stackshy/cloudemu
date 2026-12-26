@@ -73,7 +73,7 @@ func TestEndpoints_ReadOnly(t *testing.T) {
 	base, cleanup := newFixture(t)
 	t.Cleanup(cleanup)
 
-	// Endpoints aren't user-creatable: only auto-created by
+	// Endpoints aren't user-creatable in Wave 2: only auto-created by
 	// Service. POST on the collection must 405.
 	resp := do(t, http.MethodPost, base+"/api/v1/namespaces/default/endpoints",
 		mustJSON(t, &corev1.Endpoints{ObjectMeta: metav1.ObjectMeta{Name: "manual"}}))

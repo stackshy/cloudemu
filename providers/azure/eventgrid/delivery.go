@@ -1,14 +1,16 @@
 package eventgrid
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"io"
+	"net/http"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/stackshy/cloudemu/v2/internal/outbound"
 	"github.com/stackshy/cloudemu/v2/internal/recursionguard"
 	"github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 )
@@ -47,14 +49,14 @@ func dataVersionOrDefault(v string) string {
 	return v
 }
 
-// webhookDeliveryTimeout is how long a delivery waits for its WebHook to
-// answer. Real Event Grid waits 30 s; the shorter bound frees a worker sooner
-// when a test endpoint is dead.
+// webhookDeliveryTimeout bounds how long PutEvents waits for a single WebHook
+// destination to respond. Real Event Grid waits up to 30s before queuing a
+// retry; this mock uses a shorter bound so a dead test endpoint can't hang a
+// publish call indefinitely.
 const webhookDeliveryTimeout = 10 * time.Second
 
-// maxDeliveries is how many webhook deliveries and background publishes run at
-// once.
-const maxDeliveries = 64
+// backgroundPublishers is how many background publishes run at once.
+const backgroundPublishers = 8
 
 // PublishInBackground publishes events after the caller has returned, the way
 // Event Grid delivers the Azure Resource Manager events of a system topic. The
@@ -65,7 +67,7 @@ func (m *Mock) PublishInBackground(ctx context.Context, events []driver.Event) {
 	depth := recursionguard.Depth(ctx)
 	events = slices.Clone(events) // PutEvents fills in ids and times
 
-	queued := m.deliveries.Submit(func(poolCtx context.Context) {
+	queued := m.background.Submit(func(poolCtx context.Context) {
 		_, _ = m.PutEvents(recursionguard.WithDepth(poolCtx, depth), events)
 	})
 	if queued {
@@ -73,21 +75,14 @@ func (m *Mock) PublishInBackground(ctx context.Context, events []driver.Event) {
 	}
 
 	for i := range events {
-		m.countDropped(events[i].EventBus)
+		m.emitMetric(events[i].EventBus, map[string]float64{"DroppedEventCount": 1})
 	}
 }
 
-// countDropped counts an event the full delivery queue did not take, as Event
-// Grid counts an event it gives up on:
-// https://learn.microsoft.com/azure/event-grid/monitor-push-reference
-func (m *Mock) countDropped(topicName string) {
-	m.emitMetric(topicName, map[string]float64{"DroppedEventCount": 1})
-}
-
-// Close stops the deliveries and background publishes: queued ones are dropped
-// and the ones in flight are canceled.
+// Close stops the background publishes: queued ones are dropped and the
+// deliveries in flight are canceled.
 func (m *Mock) Close() error {
-	return m.deliveries.Close()
+	return m.background.Close()
 }
 
 // subscriptionDestination is the parsed form of an ARM
@@ -156,13 +151,13 @@ type deliveryEvent struct {
 // ServiceBusQueue/ServiceBusTopic (enqueue into the peer Service Bus),
 // AzureFunction (invoke the peer Functions app), and StorageQueue (enqueue into
 // the peer Azure Queue Storage queue). All destinations receive the same
-// rendered EventGridEvent envelope. A WebHook delivery is queued, so a publish
-// never waits for a subscriber's endpoint; the in-process destinations get the
-// event before PutEvents returns. Delivery is decoupled from the caller's
-// context, so a client that cancels its publish does not abort it. The caller ctx's re-entrant delivery
+// rendered EventGridEvent envelope. Delivery is synchronous (mirroring how AWS
+// EventBridge's deliverToTargets runs in-line in this codebase) but decoupled
+// from the caller's context so a client that cancels its publish request
+// doesn't abort in-flight deliveries. The caller ctx's re-entrant delivery
 // depth is carried forward so a self-referential chain (a WebHook that points
 // back at this emulator, or a Function that re-publishes) stays bounded, the
-// cap is enforced in queueWebhook / functions.InvokeExternal, mirroring
+// cap is enforced in postWebhook / functions.InvokeExternal, mirroring
 // lambda.InvokeExternal. EventHub and HybridConnection destinations are parsed
 // and round-trip on the subscription resource but are not delivered to (no
 // peer mock; see PR notes). Filters are already applied by matchedRuleData, so
@@ -175,7 +170,7 @@ func (m *Mock) deliverToTargets(ctx context.Context, matched []*ruleData, event 
 	// Decouple delivery from the caller's cancellation/deadline while carrying
 	// the re-entrant delivery depth forward. The delivery still ends when the
 	// provider closes on a reset or shutdown.
-	dctx := recursionguard.WithDepth(m.deliveries.Context(), recursionguard.Depth(ctx))
+	dctx := recursionguard.WithDepth(m.background.Context(), recursionguard.Depth(ctx))
 
 	// A system-topic producer stamps the source resource id on event.Topic (real
 	// Azure delivers the storage account id, not the Event Grid topic resource);
@@ -191,20 +186,13 @@ func (m *Mock) deliverToTargets(ctx context.Context, matched []*ruleData, event 
 	}
 
 	for _, rd := range matched {
-		n := notification{topicName: event.EventBus, body: egBody, contentType: eventGridContentType}
 		if event.CloudEvent != nil || rd.dest.DeliverySchema == cloudEventSchema {
-			n.body, n.contentType = ceBody, cloudEventContentType
+			m.dispatchDestination(dctx, &rd.dest, ceBody, cloudEventContentType)
+			continue
 		}
 
-		m.dispatchDestination(dctx, &rd.dest, n)
+		m.dispatchDestination(dctx, &rd.dest, egBody, eventGridContentType)
 	}
-}
-
-// notification is one rendered event on its way to a destination.
-type notification struct {
-	topicName   string
-	body        []byte
-	contentType string
 }
 
 // dispatchDestination routes one rendered envelope to a single subscription
@@ -213,22 +201,22 @@ type notification struct {
 // how EventBridge's dispatchTarget silently ignores an unwired sink. Each
 // endpointType's dispatch is split into its own small method to keep this
 // switch's cyclomatic complexity low.
-func (m *Mock) dispatchDestination(ctx context.Context, dest *subscriptionDestination, n notification) {
+func (m *Mock) dispatchDestination(ctx context.Context, dest *subscriptionDestination, body []byte, contentType string) {
 	switch dest.EndpointType {
 	case endpointTypeWebHook:
-		m.dispatchWebHook(ctx, dest, n)
+		m.dispatchWebHook(ctx, dest, body, contentType)
 	case endpointTypeServiceBusQueue, endpointTypeServiceBusTopic:
-		m.dispatchServiceBus(ctx, dest, n.body)
+		m.dispatchServiceBus(ctx, dest, body)
 	case endpointTypeAzureFunction:
-		m.dispatchAzureFunction(ctx, dest, n.body)
+		m.dispatchAzureFunction(ctx, dest, body)
 	case endpointTypeStorageQueue:
-		m.dispatchStorageQueue(ctx, dest, n.body)
+		m.dispatchStorageQueue(ctx, dest, body)
 	}
 }
 
-func (m *Mock) dispatchWebHook(ctx context.Context, dest *subscriptionDestination, n notification) {
+func (m *Mock) dispatchWebHook(ctx context.Context, dest *subscriptionDestination, body []byte, contentType string) {
 	if dest.EndpointURL != "" {
-		m.queueWebhook(ctx, dest.EndpointURL, n)
+		m.postWebhook(ctx, dest.EndpointURL, body, contentType)
 	}
 }
 
@@ -311,35 +299,45 @@ func functionAppName(resourceID string) string {
 	return rest
 }
 
-// queueWebhook queues the delivery of one rendered batch to a WebHook endpoint,
-// with the headers real Event Grid sends. Errors (unreachable endpoint, non-2xx
+// postWebhook delivers one rendered batch to a WebHook endpoint, matching the
+// headers real Event Grid sends. Errors (unreachable endpoint, non-2xx
 // status) are swallowed: this mock does not model Event Grid's retry/dead-
 // letter pipeline, so a failed delivery is simply dropped, same as
 // EventBridge's dispatchTarget in this codebase.
 //
 // ctx carries the re-entrant delivery depth (see internal/recursionguard). A
 // subscription's endpointUrl is arbitrary ARM input and can point back at this
-// emulator's own publish endpoint, which would keep the chain going forever.
-// Once the depth reaches recursionguard.MaxDepth, mirroring
+// emulator's own publish endpoint; because delivery is synchronous, an
+// unbounded self-referential chain would tie up one blocked goroutine per
+// level. Once the depth reaches recursionguard.MaxDepth, mirroring
 // lambda.InvokeExternal, the delivery is dropped instead of recursing further.
-func (m *Mock) queueWebhook(ctx context.Context, url string, n notification) {
+func (m *Mock) postWebhook(ctx context.Context, url string, body []byte, contentType string) {
 	depth := recursionguard.Depth(ctx)
 	if depth >= recursionguard.MaxDepth {
 		return
 	}
 
-	header := outbound.Header{}
-	header.Set("Content-Type", n.contentType)
-	header.Set("Aeg-Event-Type", "Notification")
+	reqCtx, cancel := context.WithTimeout(ctx, webhookDeliveryTimeout)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, url, bytes.NewReader(body))
+	if err != nil {
+		return
+	}
+
+	req.Header.Set("Content-Type", contentType)
+	req.Header.Set("Aeg-Event-Type", "Notification")
 	// Carry the incremented depth across the webhook round-trip so a publish
 	// endpoint that re-enters PutEvents keeps counting toward the cap.
-	header.Set(recursionguard.DepthHeader, strconv.Itoa(depth+1))
+	req.Header.Set(recursionguard.DepthHeader, strconv.Itoa(depth+1))
 
-	r := outbound.Request{Method: outbound.MethodPost, URL: url, Header: header, Body: n.body}
-
-	if !m.deliveries.Submit(func(ctx context.Context) { _, _ = m.httpClient.Do(ctx, r) }) {
-		m.countDropped(n.topicName)
+	resp, err := m.httpClient.Do(req)
+	if err != nil {
+		return
 	}
+	defer resp.Body.Close()
+
+	_, _ = io.Copy(io.Discard, resp.Body)
 }
 
 func eventDataOrEmpty(detail string) json.RawMessage {

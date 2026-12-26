@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/secrets/driver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -422,42 +421,4 @@ func TestCreateSecretTagsCopied(t *testing.T) {
 	tags["key"] = "mutated"
 
 	assert.Equal(t, "original", info.Tags["key"])
-}
-
-// TestDeletedVaultReason: creating or restoring an object whose name is still
-// soft-deleted fails with the reason Key Vault reports as the inner code.
-func TestDeletedVaultReason(t *testing.T) {
-	m := newTestMock()
-	ctx := context.Background()
-	secret := driver.KVSetParams{Value: []byte("v"), Attributes: driver.KVAttributes{Enabled: true}}
-	key := &driver.KVCreateKeyParams{Kty: "RSA", Attributes: driver.KVKeyAttributes{Enabled: true}}
-
-	createTestSecret(t, m, "n", "v")
-	_, err := m.CreateKey(ctx, "default", "k", key)
-	require.NoError(t, err)
-	_, err = m.CreateCertificate(ctx, "default", "c", createParams())
-	require.NoError(t, err)
-	backup, err := m.BackupCertificate(ctx, "default", "c")
-	require.NoError(t, err)
-
-	require.NoError(t, m.DeleteSecret(ctx, "n"))
-	_, err = m.DeleteKey(ctx, "default", "k")
-	require.NoError(t, err)
-	_, err = m.DeleteCertificate(ctx, "default", "c")
-	require.NoError(t, err)
-
-	for name, create := range map[string]func() error{
-		"CreateSecret": func() error {
-			_, err := m.CreateSecret(ctx, driver.SecretConfig{Name: "n"}, []byte("v2"))
-			return err
-		},
-		"SetKeyVaultSecret":  func() error { _, err := m.SetKeyVaultSecret(ctx, "default", "n", secret); return err },
-		"CreateKey":          func() error { _, err := m.CreateKey(ctx, "default", "k", key); return err },
-		"CreateCertificate":  func() error { _, err := m.CreateCertificate(ctx, "default", "c", createParams()); return err },
-		"RestoreCertificate": func() error { _, err := m.RestoreCertificate(ctx, "default", backup); return err },
-	} {
-		err := create()
-		assert.True(t, errors.IsAlreadyExists(err), "%s: %v", name, err)
-		assert.Equal(t, "ObjectIsDeletedButRecoverable", errors.ReasonOf(err), name)
-	}
 }

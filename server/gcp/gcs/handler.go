@@ -34,8 +34,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
-	"github.com/stackshy/cloudemu/v2/server/wire/gcsxml"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
@@ -287,7 +287,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	// Direct media URLs (/{bucket}/{object}), used by NewRangeReader for
 	// downloads bypassing the JSON API.
-	if isXMLRequest(r) {
+	if !strings.HasPrefix(r.URL.Path, jsonAPIPrefix) {
 		h.directMedia(w, r)
 		return
 	}
@@ -581,7 +581,7 @@ func (h *Handler) getBucket(w http.ResponseWriter, r *http.Request, name string)
 	for _, b := range buckets {
 		if b.Name == name {
 			if status, short := h.bucketReadPrecondition(r, name); short {
-				writeConditionalRead(w, r, status)
+				writeConditionalRead(w, status)
 				return
 			}
 
@@ -1281,13 +1281,13 @@ func evalReadPrecondition(pre storagedriver.GCSPrecondition, gen, metagen int64)
 
 // writeConditionalRead writes the short-circuit response for a conditional read:
 // a 304 carries no body, a 412 the conditionNotMet error envelope.
-func writeConditionalRead(w http.ResponseWriter, r *http.Request, status int) {
+func writeConditionalRead(w http.ResponseWriter, status int) {
 	if status == http.StatusNotModified {
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
 
-	writeReadError(w, r, http.StatusPreconditionFailed, "conditionNotMet", "conditionNotMet")
+	writeError(w, http.StatusPreconditionFailed, "conditionNotMet", "conditionNotMet")
 }
 
 // writePreconditionOrErr maps a *GCSPreconditionError to a 412 conditionNotMet
@@ -1544,7 +1544,7 @@ func (h *Handler) getObjectMetadata(w http.ResponseWriter, r *http.Request, buck
 	}
 
 	if status, short := evalReadPrecondition(readPrecondition(r), info.Generation, info.Metageneration); short {
-		writeConditionalRead(w, r, status)
+		writeConditionalRead(w, status)
 		return
 	}
 
@@ -1569,22 +1569,22 @@ func (h *Handler) downloadObject(w http.ResponseWriter, r *http.Request, bucket,
 
 	obj, err := h.fetchObject(r, bucket, key, parseGeneration(q))
 	if err != nil {
-		writeReadErr(w, r, err)
+		writeErr(w, err)
 		return
 	}
 
 	if status, short := evalReadPrecondition(readPrecondition(r), obj.Info.Generation, obj.Info.Metageneration); short {
-		writeConditionalRead(w, r, status)
+		writeConditionalRead(w, status)
 		return
 	}
 
 	if err := h.verifyKey(obj.Info.CustomerKeySHA256, customerKeySHA(r)); err != nil {
-		writeReadErr(w, r, err)
+		writeErr(w, err)
 		return
 	}
 
 	if rangeHeader := r.Header.Get("Range"); rangeHeader != "" {
-		h.writeRangedObject(w, r, obj, rangeHeader)
+		h.writeRangedObject(w, obj, rangeHeader)
 		return
 	}
 
@@ -1631,14 +1631,14 @@ func setObjectHeaders(w http.ResponseWriter, info *storagedriver.ObjectInfo) {
 // writeRangedObject serves an alt=media download carrying a Range header: 206
 // with a Content-Range slice when satisfiable, 416 when out of bounds, and a
 // full 200 body when the header is unparseable, matching real GCS.
-func (*Handler) writeRangedObject(w http.ResponseWriter, r *http.Request, obj *storagedriver.Object, header string) {
+func (*Handler) writeRangedObject(w http.ResponseWriter, obj *storagedriver.Object, header string) {
 	total := int64(len(obj.Data))
 	start, end, outcome := parseByteRange(header, total)
 
 	switch outcome {
 	case rangeUnsatisfiable:
 		w.Header().Set("Content-Range", "bytes */"+strconv.FormatInt(total, 10))
-		writeReadError(w, r, http.StatusRequestedRangeNotSatisfiable, "requestedRangeNotSatisfiable",
+		writeError(w, http.StatusRequestedRangeNotSatisfiable, "requestedRangeNotSatisfiable",
 			"the requested range is not satisfiable")
 	case rangeOK:
 		w.Header().Set("Content-Type", obj.Info.ContentType)
@@ -1813,7 +1813,7 @@ func (h *Handler) directMedia(w http.ResponseWriter, r *http.Request) {
 	parts := strings.SplitN(rest, "/", pathBucketAndKey)
 
 	if len(parts) != pathBucketAndKey {
-		gcsxml.WriteError(w, http.StatusNotFound, gcsxml.CodeNoSuchBucket, "malformed media path")
+		writeError(w, http.StatusNotFound, "notFound", "malformed media path")
 		return
 	}
 
@@ -1827,12 +1827,12 @@ func (h *Handler) directMedia(w http.ResponseWriter, r *http.Request) {
 	case http.MethodHead:
 		info, err := h.bucket.HeadObject(r.Context(), bucket, key)
 		if err != nil {
-			writeXMLErr(w, err)
+			writeErr(w, err)
 			return
 		}
 
 		if err := h.hideHashesWithoutKey(r, info); err != nil {
-			writeXMLErr(w, err)
+			writeErr(w, err)
 			return
 		}
 
@@ -1841,7 +1841,7 @@ func (h *Handler) directMedia(w http.ResponseWriter, r *http.Request) {
 		setObjectHeaders(w, info)
 		w.WriteHeader(http.StatusOK)
 	default:
-		gcsxml.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		writeError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
 	}
 }
 
@@ -1944,6 +1944,47 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", contentTypeJSON)
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeError(w http.ResponseWriter, status int, reason, msg string) {
+	wire.NoteError(w, reason, msg)
+	writeJSON(w, status, errorEnvelope{
+		Error: errorBody{
+			Code:    status,
+			Message: msg,
+			Status:  reason,
+			Errors: []errorDetail{{
+				Domain:  "global",
+				Reason:  reason,
+				Message: msg,
+			}},
+		},
+	})
+}
+
+func writeErr(w http.ResponseWriter, err error) {
+	var apiErr *storagedriver.GCSAPIError
+	if errors.As(err, &apiErr) {
+		writeError(w, apiErr.Status, apiErr.Reason, apiErr.Message)
+		return
+	}
+
+	msg := cerrors.Message(err)
+
+	switch {
+	case cerrors.IsNotFound(err):
+		writeError(w, http.StatusNotFound, "notFound", msg)
+	case cerrors.IsAlreadyExists(err):
+		writeError(w, http.StatusConflict, "conflict", msg)
+	case cerrors.IsInvalidArgument(err):
+		writeError(w, http.StatusBadRequest, "invalid", msg)
+	case cerrors.IsFailedPrecondition(err):
+		// Real GCS refuses to delete a non-empty bucket with 409 conflict,
+		// not a 5xx (which would trigger client retry backoff).
+		writeError(w, http.StatusConflict, "conflict", msg)
+	default:
+		writeError(w, http.StatusInternalServerError, "internalError", msg)
+	}
 }
 
 // extractBoundary pulls the boundary= directive out of a Content-Type header.

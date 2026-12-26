@@ -45,14 +45,12 @@ func fieldsAt(names ...string) map[string]selectableField {
 
 // Resources and field labels named by the selector rules.
 const (
-	resourceEvents     = "events"
-	resourceSecrets    = "secrets"
-	resourceServices   = "services"
-	resourceEndpoints  = "endpoints"
-	resourceNamespaces = "namespaces"
-	resourceNodes      = "nodes"
-	fieldType          = "type"
-	resourceRCs        = "replicationcontrollers"
+	resourceEvents    = "events"
+	resourceSecrets   = "secrets"
+	resourceServices  = "services"
+	resourceEndpoints = "endpoints"
+	fieldType         = "type"
+	resourceRCs       = "replicationcontrollers"
 )
 
 // The apiserver words an unsupported field label differently per kind.

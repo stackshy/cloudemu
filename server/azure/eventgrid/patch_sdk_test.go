@@ -312,7 +312,7 @@ func TestSDKPublishPreservesIDAndDataVersion(t *testing.T) {
 		t.Fatalf("publish status = %d, want 200", resp.StatusCode)
 	}
 
-	got := receiver.wait(1)
+	got := receiver.all()
 	if len(got) != 1 {
 		t.Fatalf("webhook received %d events, want 1: %+v", len(got), got)
 	}

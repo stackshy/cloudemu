@@ -40,23 +40,23 @@ X-Amzn-Errortype: ConflictException
 }
 
 ## writeErr PermissionDenied
-status: 400
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: AccessDeniedException
+X-Amzn-Errortype: InternalServerException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "AccessDeniedException"
+  "__type": "InternalServerException"
 }
 
 ## writeErr Throttled
-status: 400
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: ThrottlingException
+X-Amzn-Errortype: InternalServerException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "ThrottlingException"
+  "__type": "InternalServerException"
 }
 
 ## writeErr Internal
@@ -70,53 +70,53 @@ X-Amzn-Errortype: InternalServerException
 }
 
 ## writeErr Unimplemented
-status: 400
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: UnknownOperationException
+X-Amzn-Errortype: InternalServerException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "UnknownOperationException"
+  "__type": "InternalServerException"
 }
 
 ## writeErr ResourceExhausted
-status: 400
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: ServiceQuotaExceededException
+X-Amzn-Errortype: InternalServerException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "ServiceQuotaExceededException"
+  "__type": "InternalServerException"
 }
 
 ## writeErr Unavailable
-status: 503
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: ServiceUnavailable
+X-Amzn-Errortype: InternalServerException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "ServiceUnavailable"
+  "__type": "InternalServerException"
 }
 
 ## writeErr Unauthenticated
-status: 400
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: UnrecognizedClientException
+X-Amzn-Errortype: InternalServerException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "UnrecognizedClientException"
+  "__type": "InternalServerException"
 }
 
 ## writeErr Aborted
-status: 400
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: ConflictException
+X-Amzn-Errortype: InternalServerException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "ConflictException"
+  "__type": "InternalServerException"
 }
 
 [pairs]
@@ -180,7 +180,7 @@ X-Amzn-Errortype: InternalServerException
   "__type": "InternalServerException"
 }
 
-## awscbor.WriteError 400 SerializationException
+## writeCBORError 400 SerializationException
 status: 400
 Content-Type: application/cbor
 Smithy-Protocol: rpc-v2-cbor
@@ -190,7 +190,7 @@ Smithy-Protocol: rpc-v2-cbor
   "message": "golden \"msg\" & <tag>"
 }
 
-## awscbor.WriteError 400 ValidationException
+## writeCBORError 400 ValidationException
 status: 400
 Content-Type: application/cbor
 Smithy-Protocol: rpc-v2-cbor
@@ -200,7 +200,7 @@ Smithy-Protocol: rpc-v2-cbor
   "message": "golden \"msg\" & <tag>"
 }
 
-## awscbor.WriteError 403 AccessDeniedException
+## writeCBORError 403 AccessDeniedException
 status: 403
 Content-Type: application/cbor
 Smithy-Protocol: rpc-v2-cbor
@@ -210,7 +210,7 @@ Smithy-Protocol: rpc-v2-cbor
   "message": "golden \"msg\" & <tag>"
 }
 
-## awscbor.WriteError 500 InternalServerException
+## writeCBORError 500 InternalServerException
 status: 500
 Content-Type: application/cbor
 Smithy-Protocol: rpc-v2-cbor

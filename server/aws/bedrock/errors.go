@@ -1,14 +1,11 @@
 package bedrock
 
 import (
+	"encoding/json"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/server/wire"
-	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 )
-
-const excConflict = "ConflictException"
 
 // errorBody is the JSON body shape Bedrock returns for failures. The SDK reads
 // the X-Amzn-ErrorType header to map to a typed exception and falls back to
@@ -18,26 +15,39 @@ type errorBody struct {
 	Message string `json:"message"`
 }
 
-// writeError writes a restJson1 error response with the given exception type.
+// writeError writes a restJson1 error response with the given HTTP status,
+// Bedrock-shaped error type, and message.
 func writeError(w http.ResponseWriter, status int, errType, msg string) {
-	awsjson.WriteRESTError(w, status, errType, msg, errorBody{Type: errType, Message: msg})
+	w.Header().Set("Content-Type", contentTypeJSON)
+	w.Header().Set("X-Amzn-Errortype", errType)
+	w.WriteHeader(status)
+
+	_ = json.NewEncoder(w).Encode(errorBody{Type: errType, Message: msg})
 }
 
-// errorTable holds the Bedrock exceptions that differ from the shared ones.
-// https://docs.aws.amazon.com/bedrock/latest/APIReference/API_CreateGuardrail.html
-func errorTable() wire.Table[awsjson.Entry] {
-	return awsjson.RESTErrors().With(wire.Table[awsjson.Entry]{Codes: map[cerrors.Code]awsjson.Entry{
-		cerrors.AlreadyExists:      {Status: http.StatusBadRequest, Type: excConflict},
-		cerrors.FailedPrecondition: {Status: http.StatusBadRequest, Type: excConflict},
-		cerrors.ResourceExhausted:  {Status: http.StatusBadRequest, Type: "ServiceQuotaExceededException"},
-		cerrors.Aborted:            {Status: http.StatusBadRequest, Type: excConflict},
-	}})
-}
-
-// writeErr writes err as Bedrock answers it.
+// writeErr maps cloudemu canonical errors to Bedrock-shaped error responses.
 func writeErr(w http.ResponseWriter, err error) {
-	e := errorTable().Resolve(err)
-	writeError(w, e.Status, e.Type, cerrors.Message(err))
+	switch {
+	case cerrors.IsNotFound(err):
+		writeError(w, http.StatusNotFound, "ResourceNotFoundException", cerrors.Message(err))
+	case cerrors.IsAlreadyExists(err):
+		writeError(w, http.StatusConflict, "ConflictException", cerrors.Message(err))
+	case cerrors.IsInvalidArgument(err):
+		writeError(w, http.StatusBadRequest, "ValidationException", cerrors.Message(err))
+	case cerrors.IsPermissionDenied(err):
+		writeError(w, http.StatusForbidden, "AccessDeniedException", cerrors.Message(err))
+	case cerrors.GetCode(err) == cerrors.ResourceExhausted:
+		// A quota/limit breach maps to Bedrock's ServiceQuotaExceededException.
+		writeError(w, http.StatusBadRequest, "ServiceQuotaExceededException", cerrors.Message(err))
+	case cerrors.IsFailedPrecondition(err):
+		// A resource in a conflicting state (e.g. stopping a terminal job) maps
+		// to Bedrock's ConflictException, matching real AWS.
+		writeError(w, http.StatusConflict, "ConflictException", cerrors.Message(err))
+	case cerrors.IsThrottled(err):
+		writeError(w, http.StatusTooManyRequests, "ThrottlingException", cerrors.Message(err))
+	default:
+		writeError(w, http.StatusInternalServerError, "InternalServerException", cerrors.Message(err))
+	}
 }
 
 func methodNotAllowed(w http.ResponseWriter) {

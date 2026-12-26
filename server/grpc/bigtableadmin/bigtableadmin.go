@@ -27,7 +27,8 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/anypb"
 
-	"github.com/stackshy/cloudemu/v2/server/wire/grpcstatus"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	btdriver "github.com/stackshy/cloudemu/v2/services/bigtable/driver"
 )
 
@@ -163,5 +164,13 @@ func setResponse(op *longrunningpb.Operation, resp proto.Message) error {
 	return nil
 }
 
-// toStatus returns err with the gRPC code the Bigtable Admin API answers.
-func toStatus(err error) error { return grpcstatus.FromError(grpcstatus.Errors(), err) }
+// toStatus maps a canonical cloudemu error to the matching gRPC status, using
+// only the human message (never the internal code name), so SDKs see the same
+// codes the real Bigtable Admin API returns.
+func toStatus(err error) error {
+	if err == nil {
+		return nil
+	}
+
+	return status.Error(gcprest.RPCCode(cerrors.GetCode(err)), cerrors.Message(err))
+}

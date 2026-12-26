@@ -275,6 +275,19 @@ type listResourceRecordSetsResponse struct {
 	MaxItems             int32  `xml:"MaxItems"`
 }
 
+// errorResponse is the Route 53 XML error body the SDK maps to a typed
+// exception via its <Error><Code> element.
+type errorResponse struct {
+	XMLName xml.Name `xml:"ErrorResponse"`
+	Xmlns   string   `xml:"xmlns,attr"`
+	Error   errorXML `xml:"Error"`
+}
+
+type errorXML struct {
+	Code    string `xml:"Code"`
+	Message string `xml:"Message"`
+}
+
 // invalidChangeBatchResponse is the body real Route 53 sends for a rejected
 // change batch: an InvalidChangeBatch root with Messages and no Error element.
 // The Go SDK maps it to InvalidChangeBatch; botocore shows an empty code for

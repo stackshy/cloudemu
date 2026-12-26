@@ -5,12 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
-	"github.com/stackshy/cloudemu/v2/internal/reconcile"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/services/serverless/driver"
-	"github.com/stackshy/cloudemu/v2/services/serverless/funcengine"
 )
 
 var _ snapshot.Snapshottable = (*Mock)(nil)
@@ -32,8 +29,10 @@ type functionsSnapshot struct {
 	Sites    json.RawMessage           `json:"sites,omitempty"`
 }
 
-// funcSnapshot mirrors funcData. A published version keeps the identity of its
-// code (CodeSHA256), not the package. Aliases are captured by name.
+// funcSnapshot mirrors funcData. The mock does not retain raw deployment-package
+// bytes (they are deployed to the external FunctionEngine and discarded); what
+// survives is the code IDENTITY (CodeSHA256 on info and each version's config)
+// plus the aliases, captured by name.
 type funcSnapshot struct {
 	Info         driver.FunctionInfo       `json:"info"`
 	EngineBacked bool                      `json:"engineBacked,omitempty"`
@@ -41,8 +40,6 @@ type funcSnapshot struct {
 	NextVersion  int                       `json:"nextVersion,omitempty"`
 	Aliases      map[string]driver.Alias   `json:"aliases,omitempty"`
 	Concurrency  *driver.ConcurrencyConfig `json:"concurrency,omitempty"`
-	// Code is the deployed package, only in a snapshot that includes bodies.
-	Code *snapshot.BodyRef `json:"code,omitempty"`
 }
 
 // versionSnapshot mirrors versionData (all fields unexported).
@@ -60,11 +57,11 @@ type layerSnapshot struct {
 	NextVer  int             `json:"nextVer,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. The deployed packages are
-// bodies; the configuration of a function is always captured.
-func (m *Mock) Snapshot(_ context.Context, o snapshot.Options) (snapshot.Frozen, error) {
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
+// each published version's config (the code identity) is always captured so
+// republished functions survive a restore.
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	snap := functionsSnapshot{}
-	code := map[string]memstore.Body{}
 
 	if m.funcs.Len() > 0 {
 		snap.Funcs = make(map[string]*funcSnapshot, m.funcs.Len())
@@ -75,55 +72,33 @@ func (m *Mock) Snapshot(_ context.Context, o snapshot.Options) (snapshot.Frozen,
 				continue
 			}
 
-			snap.Funcs[name], code[name] = snapshotFunc(&fd), fd.code
+			snap.Funcs[name] = snapshotFunc(&fd)
 		}
 	}
 
-	if err := m.snapshotLayers(&snap); err != nil {
-		return nil, err
+	if m.layers.Len() > 0 {
+		snap.Layers = make(map[string]*layerSnapshot, m.layers.Len())
+
+		for _, name := range m.layers.Keys() {
+			ld, ok := m.layers.Get(name)
+			if !ok {
+				continue
+			}
+
+			vers, err := ld.versions.Snapshot()
+			if err != nil {
+				return nil, fmt.Errorf("functions: snapshot layer versions: %w", err)
+			}
+
+			snap.Layers[name] = &layerSnapshot{Versions: vers, NextVer: ld.nextVer}
+		}
 	}
 
 	if err := m.snapshotGenericStores(&snap); err != nil {
 		return nil, err
 	}
 
-	// Another write may change a stored map while the state is encoded.
-	snap, _ = memstore.CloneTree(snap).(functionsSnapshot)
-	bodies := &snapshot.Bodies{Options: o}
-
-	if o.IncludeBodies {
-		for name, b := range code {
-			if b.Len() > 0 {
-				snap.Funcs[name].Code = bodies.Ref(b)
-			}
-		}
-	}
-
-	return bodies.Frozen(snap), nil
-}
-
-func (m *Mock) snapshotLayers(snap *functionsSnapshot) error {
-	if m.layers.Len() == 0 {
-		return nil
-	}
-
-	snap.Layers = make(map[string]*layerSnapshot, m.layers.Len())
-
-	for _, name := range m.layers.Keys() {
-		ld, ok := m.layers.Get(name)
-		if !ok {
-			continue
-		}
-
-		vers, err := ld.versions.Snapshot()
-		if err != nil {
-			return fmt.Errorf("functions: snapshot layer versions: %w", err)
-		}
-
-		snap.Layers[name] = &layerSnapshot{Versions: vers, NextVer: ld.nextVer}
-	}
-
-	return nil
+	return snapshot.Encoded(snap)
 }
 
 func (m *Mock) snapshotGenericStores(snap *functionsSnapshot) error {
@@ -180,18 +155,7 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	}
 
 	for name, fs := range snap.Funcs {
-		fd := restoreFunc(fs)
-
-		if fs.Code != nil {
-			code, _, err := seg.Body(*fs.Code)
-			if err != nil {
-				return fmt.Errorf("functions: restore function %s: %w", name, err)
-			}
-
-			fd.code = code
-		}
-
-		m.funcs.Set(name, fd)
+		m.funcs.Set(name, restoreFunc(fs))
 	}
 
 	for name, ls := range snap.Layers {
@@ -248,33 +212,4 @@ func restoreFunc(fs *funcSnapshot) funcData {
 	}
 
 	return fd
-}
-
-// ReconcileEngines deploys the stored code of every function that ran in the
-// function engine.
-func (m *Mock) ReconcileEngines(ctx context.Context) error {
-	if m.opts.FunctionEngine == nil {
-		return nil
-	}
-
-	return reconcile.Each("function", m.funcs.Keys(), func(name string) error {
-		release := m.engineOps.HoldKeys(ctx, name)
-		defer release()
-
-		fd, ok := m.funcs.Get(name)
-		if !ok || !fd.engineBacked {
-			return nil
-		}
-
-		if fd.code.Len() == 0 {
-			return cerrors.New(cerrors.FailedPrecondition, "the snapshot has no code to deploy")
-		}
-
-		_, err := funcengine.Deploy(ctx, m.opts.FunctionEngine, &driver.FunctionConfig{
-			Name: name, Runtime: fd.info.Runtime, Handler: fd.info.Handler,
-			Code: fd.code.Bytes(), Environment: fd.info.Environment, Timeout: fd.info.Timeout,
-		})
-
-		return err
-	})
 }

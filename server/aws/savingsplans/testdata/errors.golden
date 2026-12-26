@@ -10,13 +10,13 @@ X-Amzn-Errortype: ResourceNotFoundException
 }
 
 ## writeErr AlreadyExists
-status: 400
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: ValidationException
+X-Amzn-Errortype: InternalServerException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "ValidationException"
+  "__type": "InternalServerException"
 }
 
 ## writeErr InvalidArgument
@@ -40,23 +40,23 @@ X-Amzn-Errortype: ValidationException
 }
 
 ## writeErr PermissionDenied
-status: 403
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: AccessDeniedException
+X-Amzn-Errortype: InternalServerException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "AccessDeniedException"
+  "__type": "InternalServerException"
 }
 
 ## writeErr Throttled
-status: 429
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: ThrottlingException
+X-Amzn-Errortype: InternalServerException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "ThrottlingException"
+  "__type": "InternalServerException"
 }
 
 ## writeErr Internal
@@ -70,53 +70,53 @@ X-Amzn-Errortype: InternalServerException
 }
 
 ## writeErr Unimplemented
-status: 404
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: UnknownOperationException
+X-Amzn-Errortype: InternalServerException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "UnknownOperationException"
+  "__type": "InternalServerException"
 }
 
 ## writeErr ResourceExhausted
-status: 402
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: ServiceQuotaExceededException
+X-Amzn-Errortype: InternalServerException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "ServiceQuotaExceededException"
+  "__type": "InternalServerException"
 }
 
 ## writeErr Unavailable
-status: 503
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: ServiceUnavailableException
+X-Amzn-Errortype: InternalServerException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "ServiceUnavailableException"
+  "__type": "InternalServerException"
 }
 
 ## writeErr Unauthenticated
-status: 403
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: UnrecognizedClientException
+X-Amzn-Errortype: InternalServerException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "UnrecognizedClientException"
+  "__type": "InternalServerException"
 }
 
 ## writeErr Aborted
-status: 409
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: ConflictException
+X-Amzn-Errortype: InternalServerException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "ConflictException"
+  "__type": "InternalServerException"
 }
 
 [pairs]

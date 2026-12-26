@@ -8,7 +8,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
-	"github.com/stackshy/cloudemu/v2/server/wire/awsrestxml"
 )
 
 var updateErrorsGolden = flag.Bool("update", false, "rewrite testdata/errors.golden from what today's error writers answer")
@@ -46,9 +45,7 @@ func TestErrorsGolden(t *testing.T) {
 	pair("writeAccessDenied", func(w http.ResponseWriter, r *http.Request) {
 		writeAccessDenied(w, r, nil, servetest.ErrorGoldenMessage)
 	})
-	pair("awsrestxml.WriteNotImplemented", func(w http.ResponseWriter, r *http.Request) {
-		awsrestxml.WriteNotImplemented(w, servetest.ErrorGoldenMessage)
-	})
+	pair("writeRestXMLNotImplemented", func(w http.ResponseWriter, r *http.Request) { writeRestXMLNotImplemented(w, r) })
 
 	servetest.CheckErrorsGolden(t, "testdata/errors.golden", *updateErrorsGolden, cases)
 }

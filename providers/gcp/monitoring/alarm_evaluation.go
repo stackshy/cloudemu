@@ -28,8 +28,8 @@ type incidentFire struct {
 // Tick evaluates every alert policy that is due at now and applies the metric
 // retention, also to series nothing reads. It reports whether any of that
 // changed state.
-func (m *Mock) Tick(ctx context.Context, now time.Time) bool {
-	changed := m.evaluateDue(ctx, now)
+func (m *Mock) Tick(_ context.Context, now time.Time) bool {
+	changed := m.evaluateDue(now)
 
 	return m.metrics.Compact(now) || changed
 }
@@ -39,7 +39,7 @@ func (*Mock) TickPhase() int { return config.TickPhaseMonitor }
 
 // evaluateDue evaluates each alert policy whose evaluation interval has
 // passed since it was last evaluated. It reports whether any policy changed.
-func (m *Mock) evaluateDue(ctx context.Context, now time.Time) bool {
+func (m *Mock) evaluateDue(now time.Time) bool {
 	var (
 		fires   []*incidentFire
 		changed bool
@@ -57,7 +57,7 @@ func (m *Mock) evaluateDue(ctx context.Context, now time.Time) bool {
 
 	m.alarmMu.Unlock()
 
-	m.deliver(ctx, fires)
+	m.deliver(fires)
 
 	return changed
 }
@@ -65,7 +65,7 @@ func (m *Mock) evaluateDue(ctx context.Context, now time.Time) bool {
 // evaluateMetricAlarms evaluates, right away, every alert policy on one of
 // the given metrics. The empty metric adds the policies whose filter does not
 // name a metric in full.
-func (m *Mock) evaluateMetricAlarms(ctx context.Context, metrics map[metricstore.Metric]bool) {
+func (m *Mock) evaluateMetricAlarms(metrics map[metricstore.Metric]bool) {
 	now := m.opts.Clock.Now()
 	metrics[metricstore.Metric{}] = true
 
@@ -82,7 +82,7 @@ func (m *Mock) evaluateMetricAlarms(ctx context.Context, metrics map[metricstore
 
 	m.alarmMu.Unlock()
 
-	m.deliver(ctx, fires)
+	m.deliver(fires)
 }
 
 // evaluateStoredLocked evaluates the stored alert policy a at now on a copy, stores
@@ -151,10 +151,10 @@ func (m *Mock) transitionLocked(alarm *alarmData, newState, reason string, now t
 // deliver sends each pending incident to its channels. Incidents open on ALARM
 // and close on OK. Callers must not hold alarmMu or mu, because a channel
 // may call back into this mock.
-func (m *Mock) deliver(ctx context.Context, fires []*incidentFire) {
+func (m *Mock) deliver(fires []*incidentFire) {
 	for _, f := range fires {
 		if f != nil {
-			m.fireNotificationChannels(ctx, f)
+			m.fireNotificationChannels(f)
 		}
 	}
 }

@@ -300,8 +300,7 @@ func storeCertVersion(store *memstore.Store[*certData], name string, v *certVers
 	found, err := store.Mutate(name, func(p **certData) error {
 		cd := *p
 		if !cd.deletedAt.IsZero() {
-			return errors.NewReasonf(errors.AlreadyExists, driver.AzureReasonDeletedButRecoverable,
-				"certificate %q is in a deleted but recoverable state", name)
+			return errors.Newf(errors.AlreadyExists, "certificate %q is in a deleted but recoverable state", name)
 		}
 
 		for i := range cd.versions {

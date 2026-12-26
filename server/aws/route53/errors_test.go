@@ -40,6 +40,7 @@ func TestErrorsGolden(t *testing.T) {
 	codes("writeChangeErr", func(w http.ResponseWriter, r *http.Request, err error) { writeChangeErr(w, err) })
 	codes("writeErr", func(w http.ResponseWriter, r *http.Request, err error) { writeErr(w, err) })
 	codes("writeHealthCheckErr", func(w http.ResponseWriter, r *http.Request, err error) { writeHealthCheckErr(w, err) })
+	codes("writeInvalidArgument", func(w http.ResponseWriter, r *http.Request, err error) { writeInvalidArgument(w, err) })
 	pair("Handler.WriteAccessDenied", func(w http.ResponseWriter, r *http.Request) {
 		new(Handler).WriteAccessDenied(w, r, servetest.ErrorGoldenMessage)
 	})

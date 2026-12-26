@@ -12,7 +12,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/azure/apimanagement"
-	"github.com/stackshy/cloudemu/v2/services/apimanagement/driver"
 )
 
 const (
@@ -32,17 +31,17 @@ func sptr(v string) *string { return &v }
 
 func i32(v int32) *int32 { return &v }
 
-func devInput() *driver.ServiceInput {
-	return &driver.ServiceInput{
+func devInput() *apimanagement.ServiceInput {
+	return &apimanagement.ServiceInput{
 		Tags:        map[string]string{"env": "dev"},
 		SkuName:     sptr("Developer"),
 		SkuCapacity: i32(1),
-		Identity:    &driver.ManagedIdentity{Type: "SystemAssigned"},
+		Identity:    &apimanagement.ManagedIdentity{Type: "SystemAssigned"},
 		Properties:  json.RawMessage(`{"publisherEmail":"a@b.test","publisherName":"Contoso","customProperties":{"k":"v"}}`),
 	}
 }
 
-func create(t *testing.T, m *apimanagement.Mock, name string) driver.Service {
+func create(t *testing.T, m *apimanagement.Mock, name string) apimanagement.Service {
 	t.Helper()
 
 	s, created, err := m.CreateOrUpdateService(context.Background(), sub, rg, name, "East US", devInput())
@@ -126,22 +125,22 @@ func TestCreateValidation(t *testing.T) {
 	cases := map[string]struct {
 		name     string
 		location string
-		mutate   func(*driver.ServiceInput)
+		mutate   func(*apimanagement.ServiceInput)
 	}{
 		"missing location":      {"svc", "", nil},
 		"name starts digit":     {"1svc", "eastus", nil},
 		"name trailing hyphen":  {"svc-", "eastus", nil},
 		"name bad char":         {"svc_1", "eastus", nil},
 		"name too long":         {"a" + strings.Repeat("b", 50), "eastus", nil},
-		"missing sku":           {"svc", "eastus", func(in *driver.ServiceInput) { in.SkuName = nil }},
-		"unknown sku":           {"svc", "eastus", func(in *driver.ServiceInput) { in.SkuName = sptr("Gold") }},
-		"missing capacity":      {"svc", "eastus", func(in *driver.ServiceInput) { in.SkuCapacity = nil }},
-		"zero capacity dev":     {"svc", "eastus", func(in *driver.ServiceInput) { in.SkuCapacity = i32(0) }},
-		"consumption capacity1": {"svc", "eastus", func(in *driver.ServiceInput) { in.SkuName = sptr("Consumption") }},
-		"missing email": {"svc", "eastus", func(in *driver.ServiceInput) {
+		"missing sku":           {"svc", "eastus", func(in *apimanagement.ServiceInput) { in.SkuName = nil }},
+		"unknown sku":           {"svc", "eastus", func(in *apimanagement.ServiceInput) { in.SkuName = sptr("Gold") }},
+		"missing capacity":      {"svc", "eastus", func(in *apimanagement.ServiceInput) { in.SkuCapacity = nil }},
+		"zero capacity dev":     {"svc", "eastus", func(in *apimanagement.ServiceInput) { in.SkuCapacity = i32(0) }},
+		"consumption capacity1": {"svc", "eastus", func(in *apimanagement.ServiceInput) { in.SkuName = sptr("Consumption") }},
+		"missing email": {"svc", "eastus", func(in *apimanagement.ServiceInput) {
 			in.Properties = json.RawMessage(`{"publisherName":"Contoso"}`)
 		}},
-		"missing publisher name": {"svc", "eastus", func(in *driver.ServiceInput) {
+		"missing publisher name": {"svc", "eastus", func(in *apimanagement.ServiceInput) {
 			in.Properties = json.RawMessage(`{"publisherEmail":"a@b.test"}`)
 		}},
 	}
@@ -183,7 +182,7 @@ func TestPatchMergesPropertiesAndReplacesTags(t *testing.T) {
 	m, _ := newMock()
 	create(t, m, "apim1")
 
-	got, err := m.UpdateService(context.Background(), sub, rg, "apim1", &driver.ServiceInput{
+	got, err := m.UpdateService(context.Background(), sub, rg, "apim1", &apimanagement.ServiceInput{
 		Tags:       map[string]string{"team": "api"},
 		Properties: json.RawMessage(`{"publisherName":"Fabrikam"}`),
 	})
@@ -215,12 +214,12 @@ func TestPatchRejectsInvalidResult(t *testing.T) {
 
 	ctx := context.Background()
 
-	_, err := m.UpdateService(ctx, sub, rg, "apim1", &driver.ServiceInput{SkuName: sptr("Consumption")})
+	_, err := m.UpdateService(ctx, sub, rg, "apim1", &apimanagement.ServiceInput{SkuName: sptr("Consumption")})
 	if !cerrors.IsInvalidArgument(err) {
 		t.Fatalf("Consumption with capacity 1: err = %v, want InvalidArgument", err)
 	}
 
-	_, err = m.UpdateService(ctx, sub, rg, "apim1", &driver.ServiceInput{
+	_, err = m.UpdateService(ctx, sub, rg, "apim1", &apimanagement.ServiceInput{
 		Properties: json.RawMessage(`{"publisherEmail":""}`),
 	})
 	if !cerrors.IsInvalidArgument(err) {
@@ -232,7 +231,7 @@ func TestPatchRejectsInvalidResult(t *testing.T) {
 		t.Fatalf("a rejected PATCH must not persist: %+v, %v", s, err)
 	}
 
-	_, err = m.UpdateService(ctx, sub, rg, "missing", &driver.ServiceInput{})
+	_, err = m.UpdateService(ctx, sub, rg, "missing", &apimanagement.ServiceInput{})
 	if !cerrors.IsNotFound(err) {
 		t.Fatalf("patch missing: err = %v, want NotFound", err)
 	}

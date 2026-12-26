@@ -6,9 +6,7 @@ import (
 	"fmt"
 
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
-	"github.com/stackshy/cloudemu/v2/internal/reconcile"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
-	"github.com/stackshy/cloudemu/v2/services/cache/cacheengine"
 	"github.com/stackshy/cloudemu/v2/services/cache/driver"
 )
 
@@ -72,35 +70,4 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	}
 
 	return nil
-}
-
-// ReconcileEngines gives every cache an empty real Redis.
-func (m *Mock) ReconcileEngines(ctx context.Context) error {
-	if m.opts.CacheEngine == nil {
-		return nil
-	}
-
-	return reconcile.Each("cache", m.caches.Keys(), func(name string) error {
-		cd, ok := m.caches.Get(name)
-		if !ok {
-			return nil
-		}
-
-		info := cd.info
-		if err := cacheengine.Provision(ctx, m.opts.CacheEngine, &info); err != nil {
-			return err
-		}
-
-		if !m.caches.Update(name, func(cur *cacheData) *cacheData {
-			next := *cur
-			next.info.Endpoint = info.Endpoint
-
-			return &next
-		}) {
-			// Deleted meanwhile: nobody would remove this server.
-			return cacheengine.Deprovision(ctx, m.opts.CacheEngine, &info)
-		}
-
-		return nil
-	})
 }

@@ -8,12 +8,12 @@ Content-Type: application/json
     "code": 404,
     "errors": [
       {
-        "domain": "global",
         "message": "golden \"msg\" & <tag>",
         "reason": "notFound"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "NOT_FOUND"
   }
 }
 
@@ -26,12 +26,12 @@ Content-Type: application/json
     "code": 409,
     "errors": [
       {
-        "domain": "global",
         "message": "golden \"msg\" & <tag>",
         "reason": "alreadyExists"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "ALREADY_EXISTS"
   }
 }
 
@@ -44,12 +44,12 @@ Content-Type: application/json
     "code": 400,
     "errors": [
       {
-        "domain": "global",
         "message": "golden \"msg\" & <tag>",
         "reason": "invalid"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "INVALID_ARGUMENT"
   }
 }
 
@@ -62,12 +62,12 @@ Content-Type: application/json
     "code": 409,
     "errors": [
       {
-        "domain": "global",
         "message": "golden \"msg\" & <tag>",
         "reason": "conditionNotMet"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "FAILED_PRECONDITION"
   }
 }
 
@@ -80,12 +80,12 @@ Content-Type: application/json
     "code": 403,
     "errors": [
       {
-        "domain": "global",
         "message": "golden \"msg\" & <tag>",
         "reason": "forbidden"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "PERMISSION_DENIED"
   }
 }
 
@@ -98,12 +98,12 @@ Content-Type: application/json
     "code": 429,
     "errors": [
       {
-        "domain": "usageLimits",
         "message": "golden \"msg\" & <tag>",
         "reason": "rateLimitExceeded"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "RESOURCE_EXHAUSTED"
   }
 }
 
@@ -116,12 +116,12 @@ Content-Type: application/json
     "code": 500,
     "errors": [
       {
-        "domain": "global",
         "message": "golden \"msg\" & <tag>",
         "reason": "internalError"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "INTERNAL"
   }
 }
 
@@ -134,12 +134,12 @@ Content-Type: application/json
     "code": 501,
     "errors": [
       {
-        "domain": "global",
         "message": "golden \"msg\" & <tag>",
         "reason": "notImplemented"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "UNIMPLEMENTED"
   }
 }
 
@@ -152,12 +152,12 @@ Content-Type: application/json
     "code": 429,
     "errors": [
       {
-        "domain": "usageLimits",
         "message": "golden \"msg\" & <tag>",
         "reason": "rateLimitExceeded"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "RESOURCE_EXHAUSTED"
   }
 }
 
@@ -170,12 +170,12 @@ Content-Type: application/json
     "code": 503,
     "errors": [
       {
-        "domain": "global",
         "message": "golden \"msg\" & <tag>",
         "reason": "backendError"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "UNAVAILABLE"
   }
 }
 
@@ -188,12 +188,12 @@ Content-Type: application/json
     "code": 401,
     "errors": [
       {
-        "domain": "global",
         "message": "golden \"msg\" & <tag>",
         "reason": "authError"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "UNAUTHENTICATED"
   }
 }
 
@@ -206,12 +206,12 @@ Content-Type: application/json
     "code": 409,
     "errors": [
       {
-        "domain": "global",
         "message": "golden \"msg\" & <tag>",
         "reason": "aborted"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "ABORTED"
   }
 }
 
@@ -224,12 +224,12 @@ Content-Type: application/json
     "code": 404,
     "errors": [
       {
-        "domain": "global",
         "message": "golden \"msg\" & <tag>",
         "reason": "notFound"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "NOT_FOUND"
   }
 }
 
@@ -242,12 +242,12 @@ Content-Type: application/json
     "code": 409,
     "errors": [
       {
-        "domain": "global",
         "message": "golden \"msg\" & <tag>",
         "reason": "alreadyExists"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "ALREADY_EXISTS"
   }
 }
 
@@ -260,12 +260,12 @@ Content-Type: application/json
     "code": 400,
     "errors": [
       {
-        "domain": "global",
         "message": "golden \"msg\" & <tag>",
         "reason": "invalid"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "INVALID_ARGUMENT"
   }
 }
 
@@ -278,12 +278,12 @@ Content-Type: application/json
     "code": 412,
     "errors": [
       {
-        "domain": "global",
         "message": "golden \"msg\" & <tag>",
         "reason": "conditionNotMet"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "FAILED_PRECONDITION"
   }
 }
 
@@ -296,12 +296,12 @@ Content-Type: application/json
     "code": 403,
     "errors": [
       {
-        "domain": "global",
         "message": "golden \"msg\" & <tag>",
         "reason": "forbidden"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "PERMISSION_DENIED"
   }
 }
 
@@ -314,12 +314,12 @@ Content-Type: application/json
     "code": 429,
     "errors": [
       {
-        "domain": "usageLimits",
         "message": "golden \"msg\" & <tag>",
         "reason": "rateLimitExceeded"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "RESOURCE_EXHAUSTED"
   }
 }
 
@@ -332,12 +332,12 @@ Content-Type: application/json
     "code": 500,
     "errors": [
       {
-        "domain": "global",
         "message": "golden \"msg\" & <tag>",
         "reason": "internalError"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "INTERNAL"
   }
 }
 
@@ -350,12 +350,12 @@ Content-Type: application/json
     "code": 501,
     "errors": [
       {
-        "domain": "global",
         "message": "golden \"msg\" & <tag>",
         "reason": "notImplemented"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "UNIMPLEMENTED"
   }
 }
 
@@ -368,7 +368,6 @@ Content-Type: application/json
     "code": 400,
     "errors": [
       {
-        "domain": "usageLimits",
         "message": "golden \"msg\" & <tag>",
         "reason": "quotaExceeded"
       }
@@ -386,12 +385,12 @@ Content-Type: application/json
     "code": 503,
     "errors": [
       {
-        "domain": "global",
         "message": "golden \"msg\" & <tag>",
         "reason": "backendError"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "UNAVAILABLE"
   }
 }
 
@@ -404,12 +403,12 @@ Content-Type: application/json
     "code": 401,
     "errors": [
       {
-        "domain": "global",
         "message": "golden \"msg\" & <tag>",
         "reason": "authError"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "UNAUTHENTICATED"
   }
 }
 
@@ -422,12 +421,12 @@ Content-Type: application/json
     "code": 409,
     "errors": [
       {
-        "domain": "global",
         "message": "golden \"msg\" & <tag>",
         "reason": "aborted"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "ABORTED"
   }
 }
 
@@ -441,12 +440,12 @@ Content-Type: application/json
     "code": 400,
     "errors": [
       {
-        "domain": "global",
         "message": "golden \"msg\" & <tag>",
         "reason": "invalid"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "INVALID_ARGUMENT"
   }
 }
 
@@ -459,7 +458,6 @@ Content-Type: application/json
     "code": 400,
     "errors": [
       {
-        "domain": "usageLimits",
         "message": "golden \"msg\" & <tag>",
         "reason": "quotaExceeded"
       }
@@ -477,12 +475,12 @@ Content-Type: application/json
     "code": 400,
     "errors": [
       {
-        "domain": "global",
         "message": "golden \"msg\" & <tag>",
         "reason": "required"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "INVALID_ARGUMENT"
   }
 }
 
@@ -495,12 +493,12 @@ Content-Type: application/json
     "code": 400,
     "errors": [
       {
-        "domain": "global",
         "message": "golden \"msg\" & <tag>",
         "reason": "resourceInUseByAnotherResource"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "FAILED_PRECONDITION"
   }
 }
 
@@ -513,12 +511,12 @@ Content-Type: application/json
     "code": 404,
     "errors": [
       {
-        "domain": "global",
         "message": "golden \"msg\" & <tag>",
         "reason": "notFound"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "NOT_FOUND"
   }
 }
 
@@ -531,7 +529,6 @@ Content-Type: application/json
     "code": 405,
     "errors": [
       {
-        "domain": "global",
         "message": "golden \"msg\" & <tag>",
         "reason": "methodNotAllowed"
       }
@@ -549,12 +546,12 @@ Content-Type: application/json
     "code": 409,
     "errors": [
       {
-        "domain": "global",
         "message": "golden \"msg\" & <tag>",
         "reason": "alreadyExists"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "ALREADY_EXISTS"
   }
 }
 
@@ -567,12 +564,12 @@ Content-Type: application/json
     "code": 412,
     "errors": [
       {
-        "domain": "global",
         "message": "golden \"msg\" & <tag>",
         "reason": "conditionNotMet"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "FAILED_PRECONDITION"
   }
 }
 
@@ -585,12 +582,12 @@ Content-Type: application/json
     "code": 501,
     "errors": [
       {
-        "domain": "global",
         "message": "golden \"msg\" & <tag>",
         "reason": "notImplemented"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "UNIMPLEMENTED"
   }
 }
 

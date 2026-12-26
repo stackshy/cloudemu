@@ -38,7 +38,7 @@ func (s *ClusterState) createService(req *Request, namespace string) (*Result, e
 // Endpoints). The caller holds s.mu. Shared by POST create and apply-create.
 func (s *ClusterState) createServiceLocked(req *Request, namespace string, in *corev1.Service) (*Result, error) {
 	if in.Name == "" {
-		return nil, badRequest("service: metadata.name is required")
+		return nil, badRequest("k8s api: service: metadata.name is required")
 	}
 
 	if err := urlMismatch("", in.Namespace, "", namespace); err != nil {
@@ -50,7 +50,7 @@ func (s *ClusterState) createServiceLocked(req *Request, namespace string, in *c
 	key := serviceKey(namespace, in.Name)
 
 	if _, ok := s.services[key]; ok {
-		return nil, objectAlreadyExists("", resourceServices, in.Name)
+		return nil, alreadyExists("k8s api: service already exists: " + key)
 	}
 
 	s.stamp(&in.ObjectMeta, req)
@@ -132,7 +132,7 @@ func (s *ClusterState) getService(_ *Request, namespace, name string) (*Result, 
 
 	svc, ok := s.services[serviceKey(namespace, name)]
 	if !ok {
-		return nil, objectNotFound("", resourceServices, name)
+		return nil, notFound("k8s api: service not found: " + namespace + "/" + name)
 	}
 
 	return typedObject(svc.DeepCopy()), nil
@@ -157,7 +157,7 @@ func (s *ClusterState) updateService(req *Request, namespace, name string) (*Res
 
 	cur, ok := s.services[key]
 	if !ok {
-		return nil, objectNotFound("", resourceServices, name)
+		return nil, notFound("k8s api: service not found: " + key)
 	}
 
 	in.Namespace = namespace
@@ -221,7 +221,7 @@ func (s *ClusterState) patchService(req *Request, namespace, name string) (*Resu
 			return s.createServiceLocked(req, namespace, in)
 		}
 
-		return nil, objectNotFound("", resourceServices, name)
+		return nil, notFound("k8s api: service not found: " + key)
 	}
 
 	patched, err := applyOrPatch(s, req, apiVersionV1, cur)
@@ -270,7 +270,7 @@ func (s *ClusterState) deleteService(req *Request, namespace, name string) (*Res
 
 	svc, ok := s.services[key]
 	if !ok {
-		return nil, objectNotFound("", resourceServices, name)
+		return nil, notFound("k8s api: service not found: " + key)
 	}
 
 	if err := preconditionsError(&req.Options.Delete, req.Group, "Service", svc); err != nil {

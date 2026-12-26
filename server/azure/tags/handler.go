@@ -30,7 +30,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
-	"github.com/stackshy/cloudemu/v2/services/scope"
+	armscope "github.com/stackshy/cloudemu/v2/services/scope"
 	"github.com/stackshy/cloudemu/v2/services/tagsatscope/driver"
 )
 
@@ -58,7 +58,7 @@ type Backend interface {
 	driver.TagsAtScope
 	Get(scope string) map[string]string
 	Delete(scope string)
-	MoveTree(mv scope.Move)
+	MoveTree(mv armscope.Move)
 	EvictTree(id string)
 }
 
@@ -77,16 +77,6 @@ func (h *Handler) SetRouter(router http.Handler) {
 // resourceGroup, backing the resource-group cascade delete.
 func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
 	return h.store.PurgeResourceGroup(ctx, subscription, resourceGroup)
-}
-
-// EvictTree drops the tag sets at and under a deleted ARM id.
-func (h *Handler) EvictTree(id string) {
-	h.store.EvictTree(id)
-}
-
-// MoveTree re-keys the tag sets of a resource that moved to another group.
-func (h *Handler) MoveTree(mv scope.Move) {
-	h.store.MoveTree(mv)
 }
 
 // Matches reports whether the handler serves r.

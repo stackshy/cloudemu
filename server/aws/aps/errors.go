@@ -7,7 +7,6 @@ import (
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/aps/driver"
 )
 
@@ -51,9 +50,24 @@ func statusForException(exception string) int {
 	}
 }
 
+// exceptionForCode maps a canonical cloudemu code to an APS exception name for
+// errors that did not carry an explicit driver.APIError tag.
+func exceptionForCode(err error) (status int, errType string) {
+	switch {
+	case cerrors.IsNotFound(err):
+		return http.StatusNotFound, driver.ExResourceNotFound
+	case cerrors.IsAlreadyExists(err):
+		return http.StatusConflict, driver.ExConflict
+	case cerrors.IsInvalidArgument(err):
+		return http.StatusBadRequest, driver.ExValidation
+	default:
+		return http.StatusInternalServerError, driver.ExInternalServer
+	}
+}
+
 // writeErr maps a driver error to the precise APS exception. Tagged
 // driver.APIError values are honored first so the exact exception name is
-// preserved; untagged errors resolve through the shared table.
+// preserved; untagged errors fall back to the canonical-code mapping.
 func writeErr(w http.ResponseWriter, err error) {
 	msg := cerrors.Message(err)
 
@@ -64,8 +78,8 @@ func writeErr(w http.ResponseWriter, err error) {
 		return
 	}
 
-	e := awsjson.RESTErrors().Resolve(err)
-	writeError(w, e.Status, e.Type, msg)
+	status, errType := exceptionForCode(err)
+	writeError(w, status, errType, msg)
 }
 
 func notFoundPath(w http.ResponseWriter, path string) {

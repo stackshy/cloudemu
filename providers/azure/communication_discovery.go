@@ -4,7 +4,6 @@ import (
 	"context"
 
 	"github.com/stackshy/cloudemu/v2/providers/azure/communication"
-	"github.com/stackshy/cloudemu/v2/services/communication/driver"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
 
@@ -24,7 +23,7 @@ func (d communicationDiscovery) DiscoverResources(
 		return nil, err
 	}
 
-	return projectDiscovery(items, func(s *driver.Communication) resourcediscovery.DiscoveredResource {
+	return projectDiscovery(items, func(s *communication.Communication) resourcediscovery.DiscoveredResource {
 		return resourcediscovery.DiscoveredResource{
 			Service: resourcediscovery.ServiceCommunication,
 			Type:    resourcediscovery.TypeCommunicationService,
@@ -40,7 +39,7 @@ func (d communicationDiscovery) DiscoverResources(
 // communicationProps projects a communicationServices resource's provisioning
 // state into its inventory row's properties bag. Returns nil when unset so an
 // empty properties block is omitted.
-func communicationProps(s *driver.Communication) map[string]any {
+func communicationProps(s *communication.Communication) map[string]any {
 	if s.ProvisioningState == "" {
 		return nil
 	}

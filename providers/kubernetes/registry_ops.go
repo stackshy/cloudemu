@@ -41,18 +41,18 @@ func (s *ClusterState) registrySubresource(st *registryStore, req *Request) (*Re
 	switch req.Subresource {
 	case subresourceStatus:
 		if !st.def.hasStatus {
-			return nil, notFound(st.def.kind + " has no status subresource")
+			return nil, notFound("k8s api: " + st.def.kind + " has no status subresource")
 		}
 
 		return s.registryStatus(st, req)
 	case subresourceScale:
 		if !st.def.hasScale {
-			return nil, notFound(st.def.kind + " has no scale subresource")
+			return nil, notFound("k8s api: " + st.def.kind + " has no scale subresource")
 		}
 
 		return s.registryScale(st, req)
 	default:
-		return nil, notFound("subresource not implemented: " + req.Subresource)
+		return nil, notFound("k8s api: subresource not implemented: " + req.Subresource)
 	}
 }
 
@@ -65,7 +65,7 @@ func (s *ClusterState) lockedItem(st *registryStore, req *Request) (*unstructure
 	if !ok {
 		s.mu.Unlock()
 
-		return nil, objectNotFound(st.def.group, st.def.plural, req.Name)
+		return nil, notFound("k8s api: " + st.def.kind + " not found: " + objKey(req.Namespace, req.Name))
 	}
 
 	return cur, nil
@@ -96,7 +96,7 @@ func (s *ClusterState) registryStatus(st *registryStore, req *Request) (*Result,
 			return nil, err
 		}
 	default:
-		return nil, methodNotAllowed("status subresource: method not allowed: " + req.method())
+		return nil, methodNotAllowed("k8s api: status subresource: method not allowed: " + req.method())
 	}
 
 	// Only the status stanza moves through /status; spec and metadata stay.
@@ -160,7 +160,7 @@ func (s *ClusterState) registryScale(st *registryStore, req *Request) (*Result, 
 
 		return &Result{Object: scaleFor(cur)}, nil
 	default:
-		return nil, methodNotAllowed("scale subresource: method not allowed: " + req.method())
+		return nil, methodNotAllowed("k8s api: scale subresource: method not allowed: " + req.method())
 	}
 }
 
@@ -228,7 +228,7 @@ func dryRunSubresource(req *Request, cur *unstructured.Unstructured) (*Result, e
 	out := cur.DeepCopy()
 
 	if req.Verb != VerbUpdate && req.Verb != VerbPatch {
-		return nil, methodNotAllowed("subresource: method not allowed: " + req.method())
+		return nil, methodNotAllowed("k8s api: subresource: method not allowed: " + req.method())
 	}
 
 	if req.Subresource == subresourceScale {

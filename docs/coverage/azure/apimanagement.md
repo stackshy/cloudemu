@@ -3,10 +3,11 @@
 
 provider-native `apimanagement` wire service (Azure-only) · no portable driver · [Azure index](./README.md)
 
-## Operations (32)
+## Operations (35)
 
 | Operation | Description |
 | --- | --- |
+| `ARMID` |  |
 | `CheckNameAvailability` |  |
 | `CreateOrUpdateService` |  |
 | `DelegationValidationKey` |  |
@@ -17,6 +18,7 @@ provider-native `apimanagement` wire service (Azure-only) · no portable driver 
 | `DeleteService` |  |
 | `DeleteServiceIfMatch` |  |
 | `DiscoverServices` |  |
+| `Endpoints` |  |
 | `GetAPI` |  |
 | `GetDeletedService` |  |
 | `GetPolicy` |  |
@@ -36,6 +38,7 @@ provider-native `apimanagement` wire service (Azure-only) · no portable driver 
 | `PutPolicy` |  |
 | `PutPortalSetting` |  |
 | `PutResource` |  |
+| `RegionalGatewayURL` |  |
 | `ResourceSecrets` |  |
 | `UpdateService` |  |
 | `UpdateTenantAccess` |  |

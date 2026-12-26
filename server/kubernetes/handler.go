@@ -8,7 +8,6 @@
 package kubernetes
 
 import (
-	"context"
 	"net/http"
 	"strings"
 
@@ -19,23 +18,11 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/wire/k8sstatus"
 )
 
-// API is the Kubernetes engine the handler serves. *k8s.APIServer implements it.
-type API interface {
-	Do(ctx context.Context, cluster string, req k8s.Request) (*k8s.Result, error)
-	Watch(ctx context.Context, cluster string, req k8s.Request) (k8s.Watch, error)
-	Exec(ctx context.Context, cluster string, req k8s.ExecRequest, open func() (k8s.Streams, error)) error
-	Discovery(ctx context.Context, cluster string) (k8s.Discovery, error)
-	Lookup(uid string) *k8s.ClusterState
-	Credentials(uid string) (k8s.ClusterCredentials, bool)
-	OAuthTokenUser(uid, token string) string
-	MintOAuthToken(uid, user string) string
-}
-
 // Handler is the HTTP front of one APIServer. The AWS, Azure and GCP servers
 // and the Kubernetes listener each mount one over the same APIServer, so a
 // kubeconfig from any provider reaches the same clusters.
 type Handler struct {
-	api API
+	api *k8s.APIServer
 	// listener is set for the Kubernetes listener, which also answers the
 	// prefix-less OpenAPI follow-ups.
 	listener bool
@@ -43,7 +30,7 @@ type Handler struct {
 
 // New returns the HTTP front of api for a cloud port, which serves it under
 // /k8s/.
-func New(api API) *Handler {
+func New(api *k8s.APIServer) *Handler {
 	return &Handler{api: api}
 }
 
@@ -51,7 +38,7 @@ func New(api API) *Handler {
 // serves what New serves, the /openapi/ documents kubectl fetches by the
 // server-relative URLs of the v3 discovery document, and a Kubernetes 404
 // Status for every other path.
-func NewListener(api API) *Handler {
+func NewListener(api *k8s.APIServer) *Handler {
 	return &Handler{api: api, listener: true}
 }
 
@@ -99,14 +86,14 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	uid, rest, ok := clusterPath(r.URL.Path)
 	if !ok {
-		k8sstatus.WriteError(w, cerrors.New(cerrors.NotFound, "cluster UID missing from path"))
+		k8sstatus.WriteError(w, cerrors.New(cerrors.NotFound, "k8s api: cluster UID missing from path"))
 
 		return
 	}
 
 	cluster, known := h.api.Credentials(uid)
 	if !known {
-		k8sstatus.WriteError(w, cerrors.New(cerrors.NotFound, "unknown cluster "+uid))
+		k8sstatus.WriteError(w, cerrors.New(cerrors.NotFound, "k8s api: unknown cluster "+uid))
 
 		return
 	}

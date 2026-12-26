@@ -155,7 +155,7 @@ func (a *APIServer) Discovery(_ context.Context, cluster string) (Discovery, err
 func (a *APIServer) cluster(uid string) (*ClusterState, error) {
 	s := a.Lookup(uid)
 	if s == nil {
-		return nil, notFound("unknown cluster " + uid)
+		return nil, notFound("k8s api: unknown cluster " + uid)
 	}
 
 	return s, nil
@@ -236,7 +236,7 @@ func (s *ClusterState) doResource(req *Request) (*Result, error) {
 		return s.doRegistry(st, req)
 	}
 
-	return nil, notFound("resource not implemented: " + req.Resource)
+	return nil, notFound("k8s api: resource not implemented: " + req.Resource)
 }
 
 // deletes reports whether the request carries DeleteOptions: a delete, a
@@ -272,7 +272,7 @@ func (r *Request) method() string {
 // decodeObject decodes the JSON body of a request into v.
 func decodeObject(body []byte, v any) error {
 	if err := json.Unmarshal(body, v); err != nil {
-		return badRequest("decode body: " + err.Error())
+		return badRequest("k8s api: decode body: " + err.Error())
 	}
 
 	return nil
@@ -323,24 +323,8 @@ func notFound(msg string) error {
 	return cerrors.NewReason(cerrors.NotFound, string(metav1.StatusReasonNotFound), msg)
 }
 
-// objectNotFound is the error of a missing object, with the message and details
-// of apimachinery's NewNotFound: configmaps "x" not found.
-func objectNotFound(group, plural, name string) error {
-	return cerrors.NewReasonf(cerrors.NotFound, string(metav1.StatusReasonNotFound),
-		"%s %q not found", qualifiedResource(group, plural), name).
-		WithDetails(StatusDetails{Name: name, Group: group, Kind: plural})
-}
-
-// objectAlreadyExists is the same for a name that is taken.
-func objectAlreadyExists(group, plural, name string) error {
-	return cerrors.NewReasonf(cerrors.AlreadyExists, string(metav1.StatusReasonAlreadyExists),
-		"%s %q already exists", qualifiedResource(group, plural), name).
-		WithDetails(StatusDetails{Name: name, Group: group, Kind: plural})
-}
-
-// qualifiedResource names a resource with its group, such as deployments.apps.
-func qualifiedResource(group, plural string) string {
-	return schema.GroupResource{Group: group, Resource: plural}.String()
+func alreadyExists(msg string) error {
+	return cerrors.NewReason(cerrors.AlreadyExists, string(metav1.StatusReasonAlreadyExists), msg)
 }
 
 func badRequest(msg string) error {

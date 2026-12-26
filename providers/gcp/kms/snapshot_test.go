@@ -89,8 +89,8 @@ func TestSnapshotKeepsKeyMaterial(t *testing.T) {
 	}
 }
 
-// TestRestoreEmptySnapshot loads the state of a mock without key rings,
-// which is empty.
+// TestRestoreEmptySnapshot covers snapshots written before KMS was persisted:
+// a missing or empty section restores to an empty mock without error.
 func TestRestoreEmptySnapshot(t *testing.T) {
 	m := New(nil)
 	if err := m.Restore(context.Background(), snapshot.Segment{State: []byte(`{}`)}); err != nil {

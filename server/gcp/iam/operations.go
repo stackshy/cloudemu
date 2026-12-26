@@ -20,7 +20,6 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/gcp/oauth"
-	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -1106,6 +1105,18 @@ func decodePageToken(tok string) int {
 
 // writeCErr maps canonical cloudemu errors to GCP JSON error envelopes.
 func writeCErr(w http.ResponseWriter, err error) {
-	e := gcprest.RPCErrors().Resolve(err)
-	writeError(w, e.HTTP, e.Status, cerrors.Message(err))
+	msg := cerrors.Message(err)
+
+	switch {
+	case cerrors.IsNotFound(err):
+		writeError(w, http.StatusNotFound, "NOT_FOUND", msg)
+	case cerrors.IsAlreadyExists(err):
+		writeError(w, http.StatusConflict, "ALREADY_EXISTS", msg)
+	case cerrors.IsInvalidArgument(err):
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", msg)
+	case cerrors.IsFailedPrecondition(err):
+		writeError(w, http.StatusBadRequest, "FAILED_PRECONDITION", msg)
+	default:
+		writeError(w, http.StatusInternalServerError, "INTERNAL", msg)
+	}
 }

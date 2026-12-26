@@ -797,6 +797,14 @@ func writeXML(w http.ResponseWriter, status int, v any) {
 	_ = xml.NewEncoder(w).Encode(v)
 }
 
+func writeError(w http.ResponseWriter, status int, code, msg string) {
+	w.Header().Set("Content-Type", contentTypeXML)
+	w.Header().Set("X-Ms-Error-Code", code)
+	w.WriteHeader(status)
+	_, _ = w.Write([]byte(xml.Header))
+	_ = xml.NewEncoder(w).Encode(errorXML{Code: code, Message: msg})
+}
+
 // writeQueryParameterRangeError emits the Azure Queue Storage 400
 // OutOfRangeQueryParameterValue error, including the offending parameter's name
 // and value plus the permitted [min, max] bounds, as real Queue Storage does.
@@ -815,4 +823,18 @@ func writeQueryParameterRangeError(w http.ResponseWriter, name, value string, mi
 		MinimumAllowed:      strconv.Itoa(minVal),
 		MaximumAllowed:      strconv.Itoa(maxVal),
 	})
+}
+
+// writeErr maps CloudEmu canonical errors to Azure Queue HTTP errors.
+func writeErr(w http.ResponseWriter, err error) {
+	switch {
+	case cerrors.IsNotFound(err):
+		writeError(w, http.StatusNotFound, "QueueNotFound", cerrors.Message(err))
+	case cerrors.IsAlreadyExists(err):
+		writeError(w, http.StatusConflict, "QueueAlreadyExists", cerrors.Message(err))
+	case cerrors.IsInvalidArgument(err):
+		writeError(w, http.StatusBadRequest, "InvalidInput", cerrors.Message(err))
+	default:
+		writeError(w, http.StatusInternalServerError, "InternalError", cerrors.Message(err))
+	}
 }

@@ -8,7 +8,7 @@ Content-Type: application/json
   "href": "/api/clusters_mgmt/v1/errors/404",
   "id": "404",
   "kind": "Error",
-  "reason": "golden \"msg\" & <tag>"
+  "reason": "NotFound: golden \"msg\" & <tag>"
 }
 
 ## writeCErr AlreadyExists
@@ -20,7 +20,7 @@ Content-Type: application/json
   "href": "/api/clusters_mgmt/v1/errors/409",
   "id": "409",
   "kind": "Error",
-  "reason": "golden \"msg\" & <tag>"
+  "reason": "AlreadyExists: golden \"msg\" & <tag>"
 }
 
 ## writeCErr InvalidArgument
@@ -32,43 +32,43 @@ Content-Type: application/json
   "href": "/api/clusters_mgmt/v1/errors/400",
   "id": "400",
   "kind": "Error",
-  "reason": "golden \"msg\" & <tag>"
+  "reason": "InvalidArgument: golden \"msg\" & <tag>"
 }
 
 ## writeCErr FailedPrecondition
-status: 409
+status: 500
 Content-Type: application/json
 
 {
-  "code": "CLUSTERS-MGMT-409",
-  "href": "/api/clusters_mgmt/v1/errors/409",
-  "id": "409",
+  "code": "CLUSTERS-MGMT-500",
+  "href": "/api/clusters_mgmt/v1/errors/500",
+  "id": "500",
   "kind": "Error",
-  "reason": "golden \"msg\" & <tag>"
+  "reason": "FailedPrecondition: golden \"msg\" & <tag>"
 }
 
 ## writeCErr PermissionDenied
-status: 403
+status: 500
 Content-Type: application/json
 
 {
-  "code": "CLUSTERS-MGMT-403",
-  "href": "/api/clusters_mgmt/v1/errors/403",
-  "id": "403",
+  "code": "CLUSTERS-MGMT-500",
+  "href": "/api/clusters_mgmt/v1/errors/500",
+  "id": "500",
   "kind": "Error",
-  "reason": "golden \"msg\" & <tag>"
+  "reason": "PermissionDenied: golden \"msg\" & <tag>"
 }
 
 ## writeCErr Throttled
-status: 429
+status: 500
 Content-Type: application/json
 
 {
-  "code": "CLUSTERS-MGMT-429",
-  "href": "/api/clusters_mgmt/v1/errors/429",
-  "id": "429",
+  "code": "CLUSTERS-MGMT-500",
+  "href": "/api/clusters_mgmt/v1/errors/500",
+  "id": "500",
   "kind": "Error",
-  "reason": "golden \"msg\" & <tag>"
+  "reason": "Throttled: golden \"msg\" & <tag>"
 }
 
 ## writeCErr Internal
@@ -80,67 +80,67 @@ Content-Type: application/json
   "href": "/api/clusters_mgmt/v1/errors/500",
   "id": "500",
   "kind": "Error",
-  "reason": "golden \"msg\" & <tag>"
+  "reason": "Internal: golden \"msg\" & <tag>"
 }
 
 ## writeCErr Unimplemented
-status: 501
+status: 500
 Content-Type: application/json
 
 {
-  "code": "CLUSTERS-MGMT-501",
-  "href": "/api/clusters_mgmt/v1/errors/501",
-  "id": "501",
+  "code": "CLUSTERS-MGMT-500",
+  "href": "/api/clusters_mgmt/v1/errors/500",
+  "id": "500",
   "kind": "Error",
-  "reason": "golden \"msg\" & <tag>"
+  "reason": "Unimplemented: golden \"msg\" & <tag>"
 }
 
 ## writeCErr ResourceExhausted
-status: 403
+status: 500
 Content-Type: application/json
 
 {
-  "code": "CLUSTERS-MGMT-403",
-  "href": "/api/clusters_mgmt/v1/errors/403",
-  "id": "403",
+  "code": "CLUSTERS-MGMT-500",
+  "href": "/api/clusters_mgmt/v1/errors/500",
+  "id": "500",
   "kind": "Error",
-  "reason": "golden \"msg\" & <tag>"
+  "reason": "ResourceExhausted: golden \"msg\" & <tag>"
 }
 
 ## writeCErr Unavailable
-status: 503
+status: 500
 Content-Type: application/json
 
 {
-  "code": "CLUSTERS-MGMT-503",
-  "href": "/api/clusters_mgmt/v1/errors/503",
-  "id": "503",
+  "code": "CLUSTERS-MGMT-500",
+  "href": "/api/clusters_mgmt/v1/errors/500",
+  "id": "500",
   "kind": "Error",
-  "reason": "golden \"msg\" & <tag>"
+  "reason": "Unavailable: golden \"msg\" & <tag>"
 }
 
 ## writeCErr Unauthenticated
-status: 401
+status: 500
 Content-Type: application/json
 
 {
-  "code": "CLUSTERS-MGMT-401",
-  "href": "/api/clusters_mgmt/v1/errors/401",
-  "id": "401",
+  "code": "CLUSTERS-MGMT-500",
+  "href": "/api/clusters_mgmt/v1/errors/500",
+  "id": "500",
   "kind": "Error",
-  "reason": "golden \"msg\" & <tag>"
+  "reason": "Unauthenticated: golden \"msg\" & <tag>"
 }
 
 ## writeCErr Aborted
-status: 409
+status: 500
 Content-Type: application/json
 
 {
-  "code": "CLUSTERS-MGMT-409",
-  "href": "/api/clusters_mgmt/v1/errors/409",
-  "id": "409",
+  "code": "CLUSTERS-MGMT-500",
+  "href": "/api/clusters_mgmt/v1/errors/500",
+  "id": "500",
   "kind": "Error",
-  "reason": "golden \"msg\" & <tag>"
+  "reason": "Aborted: golden \"msg\" & <tag>"
 }
 
 [pairs]

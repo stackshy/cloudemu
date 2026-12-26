@@ -5,12 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
-	"github.com/stackshy/cloudemu/v2/internal/reconcile"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/services/serverless/driver"
-	"github.com/stackshy/cloudemu/v2/services/serverless/funcengine"
 )
 
 var _ snapshot.Snapshottable = (*Mock)(nil)
@@ -26,9 +23,9 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 // monitoring/opts deps, and the mutex are intentionally not serialized: a
 // restored function reports its stored config and versions, and a Go handler is
 // re-registered by the host process. The bytes of a deployed package are not
-// kept only for a function that runs in the configured FunctionEngine, to deploy
-// it again, and for a source upload no create has used yet. Of any other
-// function its configuration and per-version CodeSHA survive.
+// stored in this mock at all (they are pushed to the configured FunctionEngine on
+// deploy), so what survives of a function is its configuration and per-version
+// CodeSHA. Only a source upload no create has used yet keeps its bytes.
 type funcsSnapshot struct {
 	Funcs    map[string]*funcSnapshot  `json:"funcs,omitempty"`
 	Layers   map[string]*layerSnapshot `json:"layers,omitempty"`
@@ -48,10 +45,6 @@ type funcSnapshot struct {
 	NextVersion  int                       `json:"nextVersion,omitempty"`
 	Aliases      map[string]*aliasSnapshot `json:"aliases,omitempty"`
 	Concurrency  *driver.ConcurrencyConfig `json:"concurrency,omitempty"`
-	Framework    string                    `json:"framework,omitempty"`
-	// Code is the package in the function engine, only in a snapshot that
-	// includes bodies.
-	Code *snapshot.BodyRef `json:"code,omitempty"`
 }
 
 // versionSnapshot mirrors versionData (all fields unexported).
@@ -99,14 +92,6 @@ func (m *Mock) Snapshot(_ context.Context, o snapshot.Options) (snapshot.Frozen,
 	bodies := &snapshot.Bodies{Options: o}
 	snap.Uploads = m.uploads.snapshot(bodies)
 
-	if o.IncludeBodies {
-		for name, fs := range snap.Funcs {
-			if fd, ok := m.funcs.Get(name); ok && fd.code.Len() > 0 {
-				fs.Code = bodies.Ref(fd.code)
-			}
-		}
-	}
-
 	return bodies.Frozen(snap), nil
 }
 
@@ -127,7 +112,7 @@ func (m *Mock) snapshotFuncs() map[string]*funcSnapshot {
 
 		fs := &funcSnapshot{
 			Info: fd.info, EngineBacked: fd.engineBacked,
-			NextVersion: fd.nextVersion, Concurrency: fd.concurrency, Framework: fd.framework,
+			NextVersion: fd.nextVersion, Concurrency: fd.concurrency,
 		}
 
 		for _, v := range fd.versions {
@@ -190,10 +175,7 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 		m.uploads.put(u)
 	}
 
-	if err := m.restoreFuncs(seg, snap.Funcs); err != nil {
-		return err
-	}
-
+	m.restoreFuncs(snap.Funcs)
 	m.restoreLayers(snap.Layers)
 
 	if len(snap.Documents) > 0 {
@@ -230,21 +212,12 @@ func restoreUploads(seg snapshot.Segment, saved []uploadSnapshot) ([]sourceUploa
 
 // restoreFuncs reinstates each promoted funcData. The handler stays nil until the
 // host re-registers it. The caller holds m.mu.
-func (m *Mock) restoreFuncs(seg snapshot.Segment, funcs map[string]*funcSnapshot) error {
+func (m *Mock) restoreFuncs(funcs map[string]*funcSnapshot) {
 	for name, fs := range funcs {
 		fd := funcData{
 			info: fs.Info, engineBacked: fs.EngineBacked,
-			nextVersion: fs.NextVersion, concurrency: fs.Concurrency, framework: fs.Framework,
+			nextVersion: fs.NextVersion, concurrency: fs.Concurrency,
 			aliases: memstore.New[*aliasData](),
-		}
-
-		if fs.Code != nil {
-			code, _, err := seg.Body(*fs.Code)
-			if err != nil {
-				return fmt.Errorf("cloudfunctions: restore function %s: %w", name, err)
-			}
-
-			fd.code = code
 		}
 
 		for _, v := range fs.Versions {
@@ -259,8 +232,6 @@ func (m *Mock) restoreFuncs(seg snapshot.Segment, funcs map[string]*funcSnapshot
 
 		m.funcs.Set(name, fd)
 	}
-
-	return nil
 }
 
 // restoreLayers reinstates each promoted layerData and its nested versions store.
@@ -274,37 +245,4 @@ func (m *Mock) restoreLayers(layers map[string]*layerSnapshot) {
 
 		m.layers.Set(name, ld)
 	}
-}
-
-// ReconcileEngines deploys the stored code of every function that ran in the
-// function engine.
-func (m *Mock) ReconcileEngines(ctx context.Context) error {
-	if m.opts.FunctionEngine == nil {
-		return nil
-	}
-
-	return reconcile.Each("function", m.funcs.Keys(), func(name string) error {
-		fd, ok := m.funcs.Get(name)
-		if !ok || !fd.engineBacked {
-			return nil
-		}
-
-		if fd.code.Len() == 0 {
-			return cerrors.New(cerrors.FailedPrecondition, "the snapshot has no code to deploy")
-		}
-
-		if _, err := funcengine.Deploy(ctx, m.opts.FunctionEngine, &driver.FunctionConfig{
-			Name: name, Runtime: fd.info.Runtime, Handler: fd.info.Handler, Framework: fd.framework,
-			Code: fd.code.Bytes(), Environment: fd.info.Environment, Timeout: fd.info.Timeout,
-		}); err != nil {
-			return err
-		}
-
-		if !m.funcs.Has(name) {
-			// Deleted meanwhile: nobody would remove this deployment.
-			return funcengine.Remove(ctx, m.opts.FunctionEngine, name)
-		}
-
-		return nil
-	})
 }

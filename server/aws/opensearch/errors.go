@@ -6,8 +6,6 @@ import (
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/server/wire"
-	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/opensearch/driver"
 )
 
@@ -25,31 +23,59 @@ type errorBody struct {
 
 // writeError writes a restJson1 error response with the given exception type.
 func writeError(w http.ResponseWriter, status int, errType, msg string) {
-	awsjson.WriteRESTError(w, status, errType, msg, errorBody{Type: errType, Message: msg})
+	w.Header().Set("Content-Type", contentTypeJSON)
+	w.Header().Set("X-Amzn-Errortype", errType)
+	w.WriteHeader(status)
+
+	_ = json.NewEncoder(w).Encode(errorBody{Type: errType, Message: msg})
 }
 
-// errorTable holds the OpenSearch Service exceptions that differ from the shared ones.
-// https://docs.aws.amazon.com/opensearch-service/latest/APIReference/API_CreateDomain.html
-func errorTable() wire.Table[awsjson.Entry] {
-	return awsjson.ByType(awsjson.RESTErrors().With(wire.Table[awsjson.Entry]{Codes: map[cerrors.Code]awsjson.Entry{
-		cerrors.NotFound:          {Status: http.StatusConflict, Type: driver.ExResourceNotFound},
-		cerrors.AlreadyExists:     {Status: http.StatusConflict, Type: driver.ExResourceAlreadyExists},
-		cerrors.Internal:          {Status: http.StatusInternalServerError, Type: driver.ExInternal},
-		cerrors.ResourceExhausted: {Status: http.StatusConflict, Type: driver.ExLimitExceeded},
-	}, Reasons: map[string]awsjson.Entry{
-		driver.ExInvalidPaginationToken: {Status: http.StatusBadRequest, Type: driver.ExInvalidPaginationToken},
-	}}))
+// statusForException returns the HTTP status for an OpenSearch exception name.
+func statusForException(exception string) int {
+	switch exception {
+	case driver.ExResourceNotFound:
+		return http.StatusNotFound
+	case driver.ExResourceAlreadyExists:
+		return http.StatusConflict
+	case driver.ExValidation, driver.ExInvalidPaginationToken:
+		return http.StatusBadRequest
+	case driver.ExLimitExceeded:
+		return http.StatusTooManyRequests
+	default:
+		return http.StatusInternalServerError
+	}
 }
 
-// writeErr writes err as OpenSearch Service answers it.
+// exceptionForCode maps a canonical cloudemu code to an OpenSearch exception
+// name for errors that did not carry an explicit driver.APIError tag.
+func exceptionForCode(err error) (status int, errType string) {
+	switch {
+	case cerrors.IsNotFound(err):
+		return http.StatusNotFound, driver.ExResourceNotFound
+	case cerrors.IsAlreadyExists(err):
+		return http.StatusConflict, driver.ExResourceAlreadyExists
+	case cerrors.IsInvalidArgument(err):
+		return http.StatusBadRequest, driver.ExValidation
+	default:
+		return http.StatusInternalServerError, driver.ExInternal
+	}
+}
+
+// writeErr maps a driver error to the precise OpenSearch exception. Tagged
+// driver.APIError values are honored first so the exact exception name is
+// preserved; untagged errors fall back to the canonical-code mapping.
 func writeErr(w http.ResponseWriter, err error) {
+	msg := cerrors.Message(err)
+
 	var apiErr *driver.APIError
 	if errors.As(err, &apiErr) {
-		err = wire.WithReason(err, apiErr.Exception)
+		writeError(w, statusForException(apiErr.Exception), apiErr.Exception, msg)
+
+		return
 	}
 
-	e := errorTable().Resolve(err)
-	writeError(w, e.Status, e.Type, cerrors.Message(err))
+	status, errType := exceptionForCode(err)
+	writeError(w, status, errType, msg)
 }
 
 func notFoundPath(w http.ResponseWriter, path string) {

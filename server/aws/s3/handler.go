@@ -1540,6 +1540,24 @@ func etagHeaderMatches(header, etag string) bool {
 	return header == "*" || strings.EqualFold(header, etag)
 }
 
+// writeCopyErr maps a copy driver error: a failed copy-source precondition is
+// 412 PreconditionFailed; everything else follows the standard mapping.
+func writeCopyErr(w http.ResponseWriter, err error) {
+	// An archived source that is not restored is InvalidObjectState, not a
+	// failed copy-source precondition.
+	if writeInvalidObjectState(w, err) {
+		return
+	}
+
+	if cerrors.IsFailedPrecondition(err) {
+		writeError(w, http.StatusPreconditionFailed, "PreconditionFailed",
+			"At least one of the preconditions you specified did not hold.")
+		return
+	}
+
+	writeErr(w, err)
+}
+
 // uploadPartCopy implements UploadPartCopy: PUT a part whose bytes are copied
 // from an existing object (optionally a byte range of it), returning a
 // <CopyPartResult> with the new part's ETag.
@@ -2225,6 +2243,90 @@ func writeDeleteMarker(w http.ResponseWriter, err error, versionID string) bool 
 		"The specified method is not allowed against this resource.")
 
 	return true
+}
+
+// writeError writes an S3-format XML error response.
+func writeError(w http.ResponseWriter, status int, code, msg string) {
+	wire.WriteXML(w, status, errorXML{Code: code, Message: msg})
+}
+
+// writeErr maps CloudEmu errors to S3 HTTP error responses.
+// writeMultipartErr maps a driver error from a multipart operation, where a
+// missing resource is the upload (NoSuchUpload), not the object key.
+func writeMultipartErr(w http.ResponseWriter, err error) {
+	if cerrors.IsNotFound(err) {
+		writeError(w, http.StatusNotFound, "NoSuchUpload", cerrors.Message(err))
+		return
+	}
+	writeErr(w, err)
+}
+
+// writeCompleteMultipartErr maps a CompleteMultipartUpload driver error. A
+// missing upload is NoSuchUpload; a bad part reference (unknown part number or
+// an ETag that does not match the stored part) is InvalidPart in real S3.
+func writeCompleteMultipartErr(w http.ResponseWriter, err error) {
+	switch {
+	case cerrors.IsNotFound(err):
+		writeError(w, http.StatusNotFound, "NoSuchUpload", cerrors.Message(err))
+	case cerrors.IsInvalidArgument(err):
+		writeError(w, http.StatusBadRequest, "InvalidPart", cerrors.Message(err))
+	default:
+		writeErr(w, err)
+	}
+}
+
+// bucketMissing reports whether a NotFound error names a bucket rather
+// than an object. The driver formats object misses as `object ... not
+// found in bucket ...` and bucket misses as `[source |destination ]bucket
+// ... not found`, so exclude the object form first, then require the word
+// bucket. That is robust to the source/destination copy variants.
+func bucketMissing(err error) bool {
+	var ce *cerrors.Error
+	if !errors.As(err, &ce) {
+		return false
+	}
+	if strings.HasPrefix(ce.Message, "object ") {
+		return false
+	}
+	return strings.Contains(ce.Message, "bucket ")
+}
+
+func writeErr(w http.ResponseWriter, err error) {
+	// A rejected tag set carries its own S3 error code (InvalidTag/BadRequest).
+	var tagErr *driver.TagError
+	if errors.As(err, &tagErr) {
+		writeError(w, http.StatusBadRequest, tagErr.Code, tagErr.Message)
+		return
+	}
+
+	if writeInvalidObjectState(w, err) {
+		return
+	}
+
+	msg := cerrors.Message(err)
+
+	switch {
+	case cerrors.IsNotFound(err):
+		// Real S3 distinguishes NoSuchBucket from NoSuchKey.
+		if bucketMissing(err) {
+			writeError(w, http.StatusNotFound, "NoSuchBucket", msg)
+			return
+		}
+		writeError(w, http.StatusNotFound, "NoSuchKey", msg)
+	case cerrors.IsAlreadyExists(err):
+		writeError(w, http.StatusConflict, "BucketAlreadyOwnedByYou", msg)
+	case cerrors.IsInvalidArgument(err):
+		writeError(w, http.StatusBadRequest, "InvalidArgument", msg)
+	case cerrors.IsPermissionDenied(err):
+		// Object Lock (WORM) protection blocks a delete/overwrite/retention change.
+		writeError(w, http.StatusForbidden, "AccessDenied", msg)
+	case cerrors.IsFailedPrecondition(err):
+		// Deleting a non-empty bucket is a client error in real S3, not a
+		// server fault, and a 5xx would trigger SDK retry backoff.
+		writeError(w, http.StatusConflict, "BucketNotEmpty", msg)
+	default:
+		writeError(w, http.StatusInternalServerError, "InternalError", msg)
+	}
 }
 
 // IAMService returns the IAM service prefix of the operations this handler

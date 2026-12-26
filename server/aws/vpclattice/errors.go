@@ -5,7 +5,6 @@ import (
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 )
 
 const contentTypeJSON = "application/json"
@@ -30,8 +29,24 @@ func writeError(w http.ResponseWriter, status int, errType, msg string) {
 
 // writeErr maps a canonical cloudemu error to the closest VPC Lattice exception.
 func writeErr(w http.ResponseWriter, err error) {
-	e := awsjson.RESTErrors().Resolve(err)
-	writeError(w, e.Status, e.Type, cerrors.Message(err))
+	msg := cerrors.Message(err)
+
+	switch {
+	case cerrors.IsNotFound(err):
+		writeError(w, http.StatusNotFound, "ResourceNotFoundException", msg)
+	case cerrors.IsAlreadyExists(err):
+		writeError(w, http.StatusConflict, "ConflictException", msg)
+	case cerrors.IsInvalidArgument(err):
+		writeError(w, http.StatusBadRequest, "ValidationException", msg)
+	case cerrors.IsPermissionDenied(err):
+		writeError(w, http.StatusForbidden, "AccessDeniedException", msg)
+	case cerrors.IsFailedPrecondition(err):
+		writeError(w, http.StatusConflict, "ConflictException", msg)
+	case cerrors.IsThrottled(err):
+		writeError(w, http.StatusTooManyRequests, "ThrottlingException", msg)
+	default:
+		writeError(w, http.StatusInternalServerError, "InternalServerException", msg)
+	}
 }
 
 func notFound(w http.ResponseWriter, path string) {

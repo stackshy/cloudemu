@@ -58,7 +58,6 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
-	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	"github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
 )
 
@@ -747,6 +746,20 @@ func writeError(w http.ResponseWriter, status int, reason, msg string) {
 // internal code-name prefix (e.g. "NotFound: ") into the message a real
 // client sees, which no real Cloud Run response ever does.
 func writeErr(w http.ResponseWriter, err error) {
-	e := gcprest.RPCErrors().Resolve(err)
-	writeError(w, e.HTTP, e.Status, cerrors.Message(err))
+	msg := cerrors.Message(err)
+
+	switch {
+	case cerrors.GetCode(err) == cerrors.Aborted:
+		writeError(w, http.StatusConflict, "ABORTED", msg)
+	case cerrors.IsNotFound(err):
+		writeError(w, http.StatusNotFound, "NOT_FOUND", msg)
+	case cerrors.IsAlreadyExists(err):
+		writeError(w, http.StatusConflict, "ALREADY_EXISTS", msg)
+	case cerrors.IsFailedPrecondition(err):
+		writeError(w, http.StatusBadRequest, "FAILED_PRECONDITION", msg)
+	case cerrors.IsInvalidArgument(err):
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", msg)
+	default:
+		writeError(w, http.StatusInternalServerError, "INTERNAL", msg)
+	}
 }

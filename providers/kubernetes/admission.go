@@ -1,9 +1,11 @@
 package kubernetes
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
+	"io"
+	"net/http"
 	"sort"
 	"time"
 
@@ -16,7 +18,6 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/outbound"
 )
 
 // Operation values sent on the AdmissionRequest: the two this server ever
@@ -31,21 +32,15 @@ const (
 	admissionReviewAPIVersion = "admission.k8s.io/v1"
 	admissionReviewKind       = "AdmissionReview"
 
-	// defaultAdmissionTimeout bounds one call of a webhook, also through a
-	// client set with APIServer.SetAdmissionHTTPClient.
+	// defaultAdmissionTimeout bounds both the outbound HTTP call to a webhook
+	// and the ClusterState's default *http.Client when none was injected via
+	// APIServer.SetAdmissionHTTPClient.
 	defaultAdmissionTimeout = 5 * time.Second
-
-	// maxAdmissionResponse is how much of a webhook's answer is read.
-	maxAdmissionResponse = 10 << 20
 
 	// admissionDeniedStatusCode is the HTTP status used for a denial whose
 	// AdmissionResponse.status.code was left unset, matching real apiserver,
 	// which defaults a webhook denial to 403 Forbidden.
-	admissionDeniedStatusCode = 403
-
-	// admissionFailedStatusCode is the status of a denial because the webhook
-	// itself could not be called.
-	admissionFailedStatusCode = 500
+	admissionDeniedStatusCode = http.StatusForbidden
 )
 
 // gvr returns the GroupVersionResource a registry-backed kind is served
@@ -260,9 +255,9 @@ func (s *ClusterState) callWebhook(
 		return nil, &metav1.Status{
 			TypeMeta: metav1.TypeMeta{Kind: "Status", APIVersion: "v1"},
 			Status:   metav1.StatusFailure,
-			Code:     admissionFailedStatusCode,
+			Code:     http.StatusInternalServerError,
 			Reason:   metav1.StatusReasonInternalError,
-			Message:  fmt.Sprintf("failed calling webhook %q", wh.name),
+			Message:  "k8s api: admission webhook " + wh.name + " call failed",
 		}
 	}
 
@@ -291,7 +286,7 @@ func deniedStatus(name string, result *metav1.Status) *metav1.Status {
 	}
 
 	if out.Message == "" {
-		out.Message = fmt.Sprintf("admission webhook %q denied the request", name)
+		out.Message = "k8s api: admission webhook " + name + " denied the request"
 	}
 
 	return out
@@ -345,20 +340,30 @@ func (s *ClusterState) postAdmissionReview(
 		return nil, false
 	}
 
-	// The caller holds s.mu, which an export takes too, so the write scope must
-	// not park here: the call gets a ctx without it.
 	ctx, cancel := context.WithTimeout(context.Background(), defaultAdmissionTimeout)
 	defer cancel()
 
-	resp, err := s.admissionClient.Do(ctx, outbound.Request{
-		Method: outbound.MethodPost, URL: wh.url, Body: body, Header: outbound.Header{"Content-Type": {contentTypeJSON}},
-	})
-	if err != nil || resp.BodyErr != nil {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, wh.url, bytes.NewReader(body))
+	if err != nil {
+		return nil, false
+	}
+
+	req.Header.Set("Content-Type", contentTypeJSON)
+
+	httpResp, err := s.admissionClient.Do(req)
+	if err != nil {
+		return nil, false
+	}
+
+	defer httpResp.Body.Close()
+
+	respBody, err := io.ReadAll(httpResp.Body)
+	if err != nil {
 		return nil, false
 	}
 
 	var review admissionv1.AdmissionReview
-	if err := json.Unmarshal(resp.Body, &review); err != nil || review.Response == nil {
+	if err := json.Unmarshal(respBody, &review); err != nil || review.Response == nil {
 		return nil, false
 	}
 

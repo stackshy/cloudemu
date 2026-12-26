@@ -44,89 +44,89 @@ Content-Type: application/json; charset=utf-8
 }
 
 ## writeMgmtError PermissionDenied
-status: 403
+status: 400
 Content-Type: application/json; charset=utf-8
 
 {
   "error": {
-    "code": "Forbidden",
+    "code": "BadRequest",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## writeMgmtError Throttled
-status: 429
+status: 400
 Content-Type: application/json; charset=utf-8
 
 {
   "error": {
-    "code": "TooManyRequests",
+    "code": "BadRequest",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## writeMgmtError Internal
-status: 500
+status: 400
 Content-Type: application/json; charset=utf-8
 
 {
   "error": {
-    "code": "InternalServerError",
+    "code": "BadRequest",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## writeMgmtError Unimplemented
-status: 501
+status: 400
 Content-Type: application/json; charset=utf-8
 
 {
   "error": {
-    "code": "NotImplemented",
+    "code": "BadRequest",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## writeMgmtError ResourceExhausted
-status: 429
+status: 400
 Content-Type: application/json; charset=utf-8
 
 {
   "error": {
-    "code": "TooManyRequests",
+    "code": "BadRequest",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## writeMgmtError Unavailable
-status: 503
+status: 400
 Content-Type: application/json; charset=utf-8
 
 {
   "error": {
-    "code": "ServiceUnavailable",
+    "code": "BadRequest",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## writeMgmtError Unauthenticated
-status: 401
+status: 400
 Content-Type: application/json; charset=utf-8
 
 {
   "error": {
-    "code": "Unauthorized",
+    "code": "BadRequest",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## writeMgmtError Aborted
-status: 412
+status: 400
 Content-Type: application/json; charset=utf-8
 
 {
   "error": {
-    "code": "PreconditionFailed",
+    "code": "BadRequest",
     "message": "golden \"msg\" & <tag>"
   }
 }

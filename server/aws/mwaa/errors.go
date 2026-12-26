@@ -7,8 +7,6 @@ import (
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/server/wire"
-	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/mwaa/driver"
 )
 
@@ -44,17 +42,22 @@ func statusForException(exception string) int {
 	}
 }
 
-// errorTable holds the MWAA exceptions that differ from the shared ones.
-func errorTable() wire.Table[awsjson.Entry] {
-	return awsjson.RESTErrors().With(wire.Table[awsjson.Entry]{Codes: map[cerrors.Code]awsjson.Entry{
-		cerrors.AlreadyExists:      {Status: http.StatusBadRequest, Type: driver.ExValidation},
-		cerrors.FailedPrecondition: {Status: http.StatusBadRequest, Type: driver.ExValidation},
-	}})
+// exceptionForCode maps a canonical cloudemu code to an MWAA exception name for
+// errors that did not carry an explicit driver.APIError tag.
+func exceptionForCode(err error) (status int, errType string) {
+	switch {
+	case cerrors.IsNotFound(err):
+		return http.StatusNotFound, driver.ExResourceNotFound
+	case cerrors.IsInvalidArgument(err), cerrors.IsAlreadyExists(err):
+		return http.StatusBadRequest, driver.ExValidation
+	default:
+		return http.StatusInternalServerError, driver.ExInternalServer
+	}
 }
 
 // writeErr maps a driver error to the precise MWAA exception. Tagged
 // driver.APIError values are honored first so the exact exception name is
-// preserved; untagged errors resolve through the shared table.
+// preserved; untagged errors fall back to the canonical-code mapping.
 func writeErr(w http.ResponseWriter, err error) {
 	msg := cerrors.Message(err)
 
@@ -65,8 +68,8 @@ func writeErr(w http.ResponseWriter, err error) {
 		return
 	}
 
-	e := errorTable().Resolve(err)
-	writeError(w, e.Status, e.Type, msg)
+	status, errType := exceptionForCode(err)
+	writeError(w, status, errType, msg)
 }
 
 func notFoundPath(w http.ResponseWriter, path string) {

@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/stackshy/cloudemu/v2/server/wire/internal/jsonerror"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 )
 
 // ToHTTPDate converts an ISO8601 timestamp to HTTP-date format (RFC1123).
@@ -36,13 +36,7 @@ func WriteXML(w http.ResponseWriter, status int, v any) {
 // error response if decoding fails.
 func DecodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
-		const code = "SerializationException"
-
-		msg := "invalid JSON: " + err.Error()
-
-		NoteError(w, code, msg)
-		jsonerror.Write(w, http.StatusBadRequest, code, msg, nil)
-
+		awsjson.WriteError(w, http.StatusBadRequest, "SerializationException", "invalid JSON: "+err.Error())
 		return false
 	}
 

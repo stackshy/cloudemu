@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/server/wire/awsrestxml"
+	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -161,7 +161,7 @@ func writeInvalidObjectState(w http.ResponseWriter, err error) bool {
 		doc.StorageClass = se.StorageClass
 	}
 
-	awsrestxml.WriteErrorBody(w, http.StatusForbidden, doc.Code, doc.Message, doc)
+	wire.WriteXML(w, http.StatusForbidden, doc)
 
 	return true
 }

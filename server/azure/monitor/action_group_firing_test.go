@@ -38,14 +38,6 @@ func (webhookPoster) Deliver(ctx context.Context, uri, _ string) error {
 	return resp.Body.Close()
 }
 
-// waitHit waits up to 5 s for the first delivery, which runs after the write
-// that fired the alert returned.
-func waitHit(hits *int32) {
-	for deadline := time.Now().Add(5 * time.Second); atomic.LoadInt32(hits) == 0 && time.Now().Before(deadline); {
-		time.Sleep(5 * time.Millisecond)
-	}
-}
-
 const (
 	vm1URI = "/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Compute/virtualMachines/vm1"
 	vm2URI = "/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Compute/virtualMachines/vm2"
@@ -133,8 +125,6 @@ func TestSDKAlarmBreachFiresActionGroup(t *testing.T) {
 	if !types["email"] || !types["webhook"] {
 		t.Fatalf("delivered receiver types = %v, want email+webhook", types)
 	}
-
-	waitHit(&webhookHits)
 
 	if got := atomic.LoadInt32(&webhookHits); got != 1 {
 		t.Fatalf("webhook receiver hits = %d, want 1 (webhook not delivered)", got)
@@ -297,8 +287,9 @@ func TestSDKAlarmBreachDefaultDelivererPOSTsWebhook(t *testing.T) {
 
 	createWebhookAlert(t, ts, webhookSrv.URL)
 
+	// Delivery is synchronous inside PutMetricData -> fireActionGroups, so the
+	// receiver is hit before PutMetricData returns.
 	pushCPU(t, cloudP.Monitor, clock, vm1URI, 95)
-	waitHit(&hits)
 
 	if got := atomic.LoadInt32(&hits); got != 1 {
 		t.Fatalf("webhook receiver hits = %d, want 1 (default deliverer did not POST)", got)

@@ -50,7 +50,7 @@ func (s *ClusterState) requestProject(req *Request) (*Result, error) {
 
 	name := in.Metadata.Name
 	if name == "" {
-		return nil, badRequest("projectrequest metadata.name is required")
+		return nil, badRequest("openshift: projectrequest metadata.name is required")
 	}
 
 	s.mu.Lock()
@@ -58,11 +58,11 @@ func (s *ClusterState) requestProject(req *Request) (*Result, error) {
 
 	st := s.reg.getStore(apiGroupOSProject, "v1", "projects")
 	if st == nil {
-		return nil, notFound("project store unavailable")
+		return nil, notFound("openshift: project store unavailable")
 	}
 
 	if _, exists := st.items[objKey("", name)]; exists {
-		return nil, objectAlreadyExists(apiGroupOSProject, st.def.plural, name)
+		return nil, alreadyExists("openshift: project already exists: " + name)
 	}
 
 	s.ensureNamespaceLocked(name)

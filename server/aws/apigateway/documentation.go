@@ -178,7 +178,7 @@ func (h *Handler) getDocParts(w http.ResponseWriter, r *http.Request, id string)
 func (h *Handler) importDocParts(w http.ResponseWriter, r *http.Request, id string) {
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodyBytes))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, excBadRequest, err.Error())
+		writeError(w, http.StatusBadRequest, "BadRequestException", err.Error())
 		return
 	}
 

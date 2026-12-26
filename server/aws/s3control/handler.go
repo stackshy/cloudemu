@@ -20,6 +20,7 @@ import (
 	"sort"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsauthz"
@@ -253,4 +254,37 @@ type listTagsResult struct {
 type tagResourceRequest struct {
 	XMLName xml.Name `xml:"TagResourceRequest"`
 	Tags    []tagXML `xml:"Tags>Tag"`
+}
+
+// errorResponse is the S3 Control error shape: unlike S3, the <Error> element
+// is wrapped in <ErrorResponse>.
+type errorResponse struct {
+	XMLName xml.Name `xml:"ErrorResponse"`
+	Error   struct {
+		Code    string `xml:"Code"`
+		Message string `xml:"Message"`
+	} `xml:"Error"`
+}
+
+func writeError(w http.ResponseWriter, status int, code, msg string) {
+	var resp errorResponse
+
+	resp.Error.Code = code
+	resp.Error.Message = msg
+
+	wire.WriteXML(w, status, resp)
+}
+
+// writeErr maps a driver error to an S3 Control error response.
+func writeErr(w http.ResponseWriter, err error) {
+	msg := cerrors.Message(err)
+
+	switch {
+	case cerrors.IsNotFound(err):
+		writeError(w, http.StatusNotFound, "NoSuchBucket", msg)
+	case cerrors.IsInvalidArgument(err):
+		writeError(w, http.StatusBadRequest, "InvalidRequest", msg)
+	default:
+		writeError(w, http.StatusInternalServerError, "InternalError", msg)
+	}
 }

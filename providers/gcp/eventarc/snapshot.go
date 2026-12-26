@@ -101,9 +101,6 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 		return fmt.Errorf("eventarc: parse snapshot: %w", err)
 	}
 
-	// The deliveries queued or in flight belong to the state being replaced.
-	m.deliveries.Reset()
-
 	if len(snap.Resources) > 0 {
 		if err := m.resources.LoadSnapshot(snap.Resources); err != nil {
 			return fmt.Errorf("eventarc: restore resources: %w", err)

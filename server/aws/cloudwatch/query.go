@@ -14,7 +14,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/stackshy/cloudemu/v2/server/wire/awscbor"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
@@ -29,7 +28,7 @@ const (
 // a form-encoded POST (or GET with Action) whose SigV4 credential scope names
 // the "monitoring" service.
 func isQueryRequest(r *http.Request) bool {
-	if r.Header.Get(awscbor.ProtocolHeader) == awscbor.Protocol {
+	if r.Header.Get(protocolHeader) == protocolValue {
 		return false // rpc-v2-cbor, handled elsewhere
 	}
 

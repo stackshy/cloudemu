@@ -8,7 +8,6 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
-	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
 var updateErrorsGolden = flag.Bool("update", false, "rewrite testdata/errors.golden from what today's error writers answer")
@@ -48,16 +47,16 @@ func TestErrorsGolden(t *testing.T) {
 	codes("writeDeletedVaultErr", func(w http.ResponseWriter, r *http.Request, err error) { writeDeletedVaultErr(w, err) })
 	codes("writeKeyErr", func(w http.ResponseWriter, r *http.Request, err error) { writeKeyErr(w, err) })
 	reason("writeCErr AlreadyExists \"deleted but recoverable\"", func(w http.ResponseWriter, r *http.Request) {
-		writeCErr(w, cerrors.NewReason(cerrors.AlreadyExists, secretsdriver.AzureReasonDeletedButRecoverable, "deleted but recoverable"))
+		writeCErr(w, cerrors.New(cerrors.AlreadyExists, "deleted but recoverable"))
 	})
 	reason("writeCertErr AlreadyExists \"deleted but recoverable\"", func(w http.ResponseWriter, r *http.Request) {
-		writeCertErr(w, cerrors.NewReason(cerrors.AlreadyExists, secretsdriver.AzureReasonDeletedButRecoverable, "deleted but recoverable"))
+		writeCertErr(w, cerrors.New(cerrors.AlreadyExists, "deleted but recoverable"))
 	})
 	reason("writeConfigErr AlreadyExists \"deleted but recoverable\"", func(w http.ResponseWriter, r *http.Request) {
-		writeConfigErr(w, cerrors.NewReason(cerrors.AlreadyExists, secretsdriver.AzureReasonDeletedButRecoverable, "deleted but recoverable"))
+		writeConfigErr(w, cerrors.New(cerrors.AlreadyExists, "deleted but recoverable"))
 	})
 	reason("writeKeyErr AlreadyExists \"deleted but recoverable\"", func(w http.ResponseWriter, r *http.Request) {
-		writeKeyErr(w, cerrors.NewReason(cerrors.AlreadyExists, secretsdriver.AzureReasonDeletedButRecoverable, "deleted but recoverable"))
+		writeKeyErr(w, cerrors.New(cerrors.AlreadyExists, "deleted but recoverable"))
 	})
 	pair("azurearm.WriteError 400 BadRequest", func(w http.ResponseWriter, r *http.Request) {
 		azurearm.WriteError(w, 400, "BadRequest", servetest.ErrorGoldenMessage)
@@ -122,9 +121,8 @@ func TestErrorsGolden(t *testing.T) {
 	pair("writeErr 500 InternalServerError", func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, "InternalServerError", servetest.ErrorGoldenMessage)
 	})
-	pair("azurearm.WriteDataPlaneError 409 Conflict ObjectIsDeletedButRecoverable", func(w http.ResponseWriter, r *http.Request) {
-		e := azurearm.DataPlaneEntry{Status: 409, Code: "Conflict", Inner: "ObjectIsDeletedButRecoverable"}
-		azurearm.WriteDataPlaneError(w, e, servetest.ErrorGoldenMessage)
+	pair("writeErrInner 409 Conflict ObjectIsDeletedButRecoverable", func(w http.ResponseWriter, r *http.Request) {
+		writeErrInner(w, 409, "Conflict", servetest.ErrorGoldenMessage, "ObjectIsDeletedButRecoverable")
 	})
 
 	servetest.CheckErrorsGolden(t, "testdata/errors.golden", *updateErrorsGolden, cases)

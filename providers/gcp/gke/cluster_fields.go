@@ -267,7 +267,7 @@ func compareVersions(a, b string) int {
 
 // resolveMasterTarget resolves a desired master version for a cluster currently
 // at current on channel. "-" never goes below current (the cluster keeps its
-// version when the default is older); an explicit earlier version is rejected, as
+// version when the default is older); an explicit older version is rejected, as
 // GKE does not downgrade a control plane.
 func resolveMasterTarget(requested, channel, current string) (string, error) {
 	target, err := resolveVersion(requested, channel)
