@@ -108,8 +108,27 @@ func TestCLIRestart(t *testing.T) {
 			},
 			want: `(?m)^1$`,
 		},
+		{
+			name: "az-table-entity", leg: servetest.LegAzure, tools: []string{"az"},
+			before: [][]string{
+				{"az", "group", "create", "-n", "cli-table-rg", "-l", "eastus"},
+				{"az", "storage", "account", "create", "-n", "clitableacct", "-g", "cli-table-rg", "-l", "eastus", "--sku", "Standard_LRS"},
+				cliAzTable("table", "create", "-n", "clitable"),
+				cliAzTable("entity", "insert", "-t", "clitable", "-e", "PartitionKey=org", "RowKey=alice", "color=blue"),
+			},
+			after: [][]string{cliAzTable("entity", "show", "-t", "clitable", "--partition-key", "org", "--row-key", "alice",
+				"--query", "color", "-o", "tsv")},
+			want: `(?m)^blue$`,
+			gap:  &servetest.Gap{Issues: []string{"A2"}, Symptom: "TableNotFound|ResourceNotFound"},
+		},
 		cliLayerRow(t),
 	})
+}
+
+// cliAzTable is an az storage call on the table service of account
+// clitableacct. The key is not checked without --enforce-auth.
+func cliAzTable(args ...string) []string {
+	return slices.Concat([]string{"az", "storage"}, args, []string{"--account-name", "clitableacct", "--account-key", "a2V5"})
 }
 
 // cliLayerRow publishes a layer, restarts, then creates and invokes a function
