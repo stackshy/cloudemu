@@ -18,7 +18,7 @@ const activityLogSuffix = "/providers/microsoft.insights/eventtypes/management/v
 // management events the wire server auto-records as ARM operations flow through
 // it (see the server observer), so a client that lists the Activity Log sees
 // real API activity. It is backed by the optional ActivityLogRecorder
-// capability; when the monitoring backend doesn't implement it, Matches is
+// capability; when the monitoring backend doesn't implement it, the route is
 // false so the handler adds nothing.
 type ActivityLogHandler struct {
 	rec mondriver.ActivityLogRecorder
@@ -33,11 +33,6 @@ func NewActivityLogHandler(m mondriver.Monitoring) *ActivityLogHandler {
 	}
 
 	return &ActivityLogHandler{rec: rec}
-}
-
-// Matches reports whether the handler serves r.
-func (h *ActivityLogHandler) Matches(r *http.Request) bool {
-	return h.claims(r)
 }
 
 // claims accepts GETs on {scope}/providers/Microsoft.Insights/eventtypes/

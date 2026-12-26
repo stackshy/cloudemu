@@ -12,17 +12,11 @@ import (
 // Fallback claims any /compute/v1/ request that no real compute-space handler
 // (instances, networks, load balancing, …) matched, and answers with a proper
 // GCP JSON error envelope instead of the dispatcher's bare-text 501 with the
-// wrong Content-Type. Register it LAST among the /compute/v1 handlers so
-// first-match-wins keeps every implemented path on its real handler.
+// wrong Content-Type.
 type Fallback struct{}
 
 // NewFallback returns the compute-space catch-all handler.
 func NewFallback() *Fallback { return &Fallback{} }
-
-// Matches reports whether the handler serves r.
-func (h *Fallback) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
 
 // claims reports whether the request targets the compute API URL space.
 func (*Fallback) claims(r *http.Request) bool {
@@ -32,9 +26,9 @@ func (*Fallback) claims(r *http.Request) bool {
 // Routes declares every compute path; the routes of the implemented resource
 // types are more specific.
 func (h *Fallback) Routes() []server.Route {
-	return sharedpath.Routes(sharedpath.Compute, h.claims,
+	return server.WithCodec(gcprest.LegacyAPI, sharedpath.Routes(sharedpath.Compute, h.claims,
 		gcprest.BasePrefix+"**",
-	)
+	))
 }
 
 // ServeHTTP writes a GCP-style JSON 501 for an unimplemented compute path.

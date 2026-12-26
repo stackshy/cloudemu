@@ -7,9 +7,9 @@
 //
 // Kinesis Video routes by POST to a per-operation action path (POST
 // /createStream, POST /describeStream, POST /createSignalingChannel, …); there
-// is no X-Amz-Target header. Matches claims those action paths, which run before
-// the S3 catch-all. The stream-specific and channel-specific paths are unique to
-// Kinesis Video, but the resource-level tagging paths (/TagResource,
+// is no X-Amz-Target header. The route claims those action paths, which run
+// before the S3 catch-all. The stream-specific and channel-specific paths are
+// unique to Kinesis Video, but the resource-level tagging paths (/TagResource,
 // /UntagResource, /ListTagsForResource) are also claimed by Savings Plans, so
 // this handler scopes those three to a request body carrying a Kinesis Video
 // (:kinesisvideo:) ARN and must register before the Savings Plans handler; a
@@ -28,6 +28,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/kinesisvideo/driver"
 )
 
@@ -62,7 +63,7 @@ const (
 // ARNs.
 const arnMarker = ":kinesisvideo:"
 
-// peekBodyBytes bounds the body read performed by Matches when scoping a shared
+// peekBodyBytes bounds the body read performed by the route when scoping a shared
 // tagging path by its ARN.
 const peekBodyBytes = 1 << 16
 
@@ -111,14 +112,6 @@ func isSharedTagPath(path string) bool {
 	}
 }
 
-// Matches claims a POST to a Kinesis Video action path. The stream and channel
-// paths are unique, so they match on path alone; the three resource-level
-// tagging paths are shared with Savings Plans, so they match only when the
-// request body carries a Kinesis Video ARN.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claimsRequest(r)
-}
-
 // signingName is the SigV4 signing name of the service.
 const signingName = "kinesisvideo"
 
@@ -142,7 +135,7 @@ func (h *Handler) Routes() []server.Route {
 		})
 	}
 
-	return append(routes, server.Route{Service: signingName, Owns: h.claimsRequest})
+	return server.WithCodec(awsjson.REST(errorTable()), append(routes, server.Route{Service: signingName, Owns: h.claimsRequest}))
 }
 
 // claimsRequest reports whether r is a request this handler serves.
@@ -175,7 +168,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // peekResourceARN reads the request body without consuming it (the body is
 // restored for ServeHTTP and for any downstream handler) and returns its
-// ResourceARN field, so Matches can scope a shared tagging path to Kinesis
+// ResourceARN field, so the route can scope a shared tagging path to Kinesis
 // Video.
 func peekResourceARN(r *http.Request) string {
 	if r.Body == nil {

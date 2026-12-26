@@ -71,17 +71,9 @@ func New(reg crdriver.ContainerRegistry) *Handler {
 	return &Handler{registry: reg}
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts /acr/v1/ data-plane requests, the OCI-distribution
 // /v2/{name}/manifests/{reference} manifest-content path, and the two
-// challenge-auth token endpoints. Disjoint from ARM (/subscriptions/…) and
-// registered before the blob storage REST fallback (whose broad
-// {container}/{blob}-shaped matching would otherwise silently swallow an
-// unclaimed /v2/… path and answer it with a nonsensical blob-storage error).
+// challenge-auth token endpoints.
 func (*Handler) claims(r *http.Request) bool {
 	if strings.HasPrefix(r.URL.Path, pathPrefix) || r.URL.Path == oauthExchangePath || r.URL.Path == oauthTokenPath {
 		return true
@@ -95,12 +87,16 @@ func (*Handler) claims(r *http.Request) bool {
 // Routes declares the registry data plane: the ACR API, the token exchange
 // and the manifest paths of the Docker Registry API.
 func (h *Handler) Routes() []server.Route {
-	return []server.Route{
+	codec := distribution.Codec{Errors: registryErrors(), Challenge: func(r *http.Request) string {
+		return challengeFor(repoFromPath(r.URL.Path))
+	}}
+
+	return server.WithCodec(codec, []server.Route{
 		{Service: armProviderName, Match: server.Match{PathPrefix: pathPrefix}, Owns: h.claims},
 		{Service: armProviderName, Match: server.Match{Template: oauthExchangePath}, Owns: h.claims},
 		{Service: armProviderName, Match: server.Match{Template: oauthTokenPath}, Owns: isRegistryTokenRequest},
 		{Service: armProviderName, Match: server.Match{Template: v2Prefix + "**"}, Owns: h.claims},
-	}
+	})
 }
 
 // isRegistryTokenRequest reports whether r, addressed to /oauth2/token, is
@@ -178,6 +174,20 @@ func parseACRPath(tail string) (repo, resource, reference string) {
 	}
 
 	return tail, "", ""
+}
+
+// repoFromPath returns the repository a registry path addresses, or "" when it
+// addresses none.
+func repoFromPath(path string) string {
+	if repo, _, ok := parseV2ManifestPath(path); ok {
+		return repo
+	}
+
+	if tail, ok := strings.CutPrefix(path, pathPrefix); ok {
+		return repoFromTail(tail)
+	}
+
+	return ""
 }
 
 // repoFromTail returns the repository the challenge should scope its

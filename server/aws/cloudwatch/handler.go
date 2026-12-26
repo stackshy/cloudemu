@@ -90,23 +90,15 @@ func (h *Handler) SetIPAMMetrics(ipam netdriver.IPAMMetrics) {
 	h.ipam = ipam
 }
 
-// Matches returns true for Smithy rpc-v2-cbor requests, for awsJson1_0
-// requests whose X-Amz-Target names the CloudWatch service, and for classic
-// query-protocol CloudWatch requests (used by the AWS CLI and older SDKs),
-// disambiguated from EC2 by the SigV4 "monitoring" credential scope.
-func (*Handler) Matches(r *http.Request) bool {
-	return isCBORRequest(r) || isJSONRequest(r) || isQueryRequest(r)
-}
-
 // Routes declares the three protocols CloudWatch speaks: rpc-v2-cbor, whose
 // operation is in the path; awsJson1_0, by X-Amz-Target; and query, by the
 // SigV4 signing name, since its actions share EC2's form.
 func (*Handler) Routes() []server.Route {
-	return []server.Route{
+	return server.WithCodec(server.PickCodec(codecOf), []server.Route{
 		{Service: sigV4Service, Match: server.Match{PathPrefix: pathPrefix}, Owns: isCBORRequest},
 		{Service: sigV4Service, Match: server.Match{TargetPrefix: jsonTargetPrefix}, Owns: isJSONRequest},
 		{Service: sigV4Service, Match: server.Match{SigningName: sigV4Service}, Owns: isQueryRequest},
-	}
+	})
 }
 
 // isCBORRequest reports whether r is an rpc-v2-cbor CloudWatch call.

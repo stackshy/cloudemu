@@ -11,7 +11,7 @@
 // predict / generateContent are synchronous data-plane calls.
 //
 // The /v1/projects/{p}/locations/{l}/ prefix is shared with Cloud Functions,
-// Cloud SQL and GKE; Matches narrows on the Vertex collection segment so this
+// Cloud SQL and GKE; the route narrows on the Vertex collection segment so this
 // handler claims only its own URLs. It also claims /v1/publishers/ for the
 // Model Garden generateContent surface.
 //
@@ -32,6 +32,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	"github.com/stackshy/cloudemu/v2/services/vertexai/driver"
 )
 
@@ -56,7 +57,7 @@ const (
 // explicitly so it never shadows the sibling functions/instances/clusters
 // handlers on the shared locations prefix.
 //
-//nolint:gochecknoglobals // immutable routing set shared by Matches and dispatch
+//nolint:gochecknoglobals // immutable routing set shared by the route and dispatch
 var vertexCollections = map[string]bool{
 	datasetsColl: true, modelsColl: true, endpointsColl: true,
 	"customJobs": true, "batchPredictionJobs": true,
@@ -104,11 +105,6 @@ func New(svc driver.VertexAI) *Handler {
 	}
 
 	return h
-}
-
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
 }
 
 // claims accepts the Vertex collection URLs and the publishers generateContent
@@ -168,10 +164,10 @@ func (h *Handler) Routes() []server.Route {
 		}
 	}
 
-	return append(routes,
+	return server.WithCodec(gcprest.OnePlatform, append(routes,
 		sharedpath.Shared(endpointsColl).Choose(sharedpath.AIPlatform, h.claims),
 		sharedpath.CollectionVerbs().Choose(sharedpath.AIPlatform, h.claims),
-	)
+	))
 }
 
 // v1beta1Collections are the Vertex collections also served under /v1beta1/,

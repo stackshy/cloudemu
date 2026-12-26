@@ -31,6 +31,7 @@ import (
 	"sync"
 
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	"github.com/stackshy/cloudemu/v2/services/databricks/driver"
 )
 
@@ -149,11 +150,6 @@ func New(callers driver.CurrentUsers) *Handler {
 	}
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts /api/{ver}/preview/scim/v2/... paths.
 func (*Handler) claims(r *http.Request) bool {
 	parts := splitPath(r.URL.Path)
@@ -163,9 +159,9 @@ func (*Handler) claims(r *http.Request) bool {
 
 // Routes declares the SCIM API.
 func (h *Handler) Routes() []server.Route {
-	return []server.Route{{
+	return server.WithCodec(azurearm.JSONDataPlane(azurearm.DatabricksErrors()), []server.Route{{
 		Service: "Microsoft.Databricks", Match: server.Match{Template: "/api/{version}/preview/**"}, Owns: h.claims,
-	}}
+	}})
 }
 
 // allocID returns the next monotonically increasing id as a string. Callers

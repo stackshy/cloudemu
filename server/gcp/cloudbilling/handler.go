@@ -184,15 +184,7 @@ func parseServicesRoute(parts []string) (route, bool) {
 	}
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
-// claims accepts the Cloud Billing / Budget paths. The /v1/projects/{p}/
-// billingInfo shape overlaps the /v1/projects/ family (Firestore, IAM, …), so
-// this handler must register before them; its billingInfo-suffix guard keeps it
-// disjoint from their paths.
+// claims accepts the Cloud Billing / Budget paths.
 func (*Handler) claims(r *http.Request) bool {
 	_, ok := parseRoute(r.URL.Path)
 	return ok
@@ -201,18 +193,18 @@ func (*Handler) claims(r *http.Request) bool {
 // Routes declares the billing accounts with their budgets, the billing
 // info of a project and the service catalog.
 func (h *Handler) Routes() []server.Route {
-	return sharedpath.Routes("cloudbilling", h.claims,
+	return server.WithCodec(gcprest.OnePlatform, sharedpath.Routes("cloudbilling", h.claims,
 		pathPrefix+billingAccountsSeg+"/**",
 		pathPrefix+"projects/{project}/"+billingInfoSeg,
 		pathPrefix+servicesSeg,
 		pathPrefix+servicesSeg+"/{service}/"+skusSeg,
-	)
+	))
 }
 
 // ServeHTTP dispatches on the parsed route.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// A failed parse yields the zero route (kindNone), handled below; ServeHTTP is
-	// only reached after Matches so that case is unreachable in practice. Every
+	// only reached after routing so that case is unreachable in practice. Every
 	// routeKind is enumerated (no default) so the exhaustive linter guards against
 	// an unhandled route.
 	rt, _ := parseRoute(r.URL.Path)

@@ -98,20 +98,13 @@ func New(mon mondriver.Monitoring) *Handler {
 	return &Handler{mon: ocimon}
 }
 
-// Matches claims /20180401/metrics and /20180401/alarms, and nothing else.
-func (*Handler) Matches(r *http.Request) bool {
-	_, _, ok := parsePath(r.URL.Path)
-
-	return ok
-}
-
 // Routes declares /20180401/metrics and /20180401/alarms with everything
 // under them.
 func (*Handler) Routes() []server.Route {
-	return []server.Route{
+	return server.WithCodec(ocirest.OCI, []server.Route{
 		{Service: routeService, Match: server.Match{Template: "/" + apiVersion + "/" + resourceMetrics + "/**"}},
 		{Service: routeService, Match: server.Match{Template: "/" + apiVersion + "/" + resourceAlarms + "/**"}},
-	}
+	})
 }
 
 // routeService is the OCI service the monitoring routes belong to.

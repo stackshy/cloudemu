@@ -7,7 +7,7 @@
 //
 // MQ routes by HTTP verb + path under the /v1/ prefix (e.g.
 // POST /v1/brokers, GET /v1/brokers/{brokerId}, POST /v1/configurations,
-// GET /v1/tags/{arn}); there is no X-Amz-Target header. Matches claims the
+// GET /v1/tags/{arn}); there is no X-Amz-Target header. The route claims the
 // /v1/brokers and /v1/configurations trees, and the /v1/tags paths carrying an
 // MQ (:mq:) ARN, so it runs before the S3 catch-all and never shadows a sibling
 // service's tag operations (Batch, AppSync and Kafka scope /v1/tags to their
@@ -20,6 +20,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	"github.com/stackshy/cloudemu/v2/services/mq/driver"
 )
@@ -29,7 +30,7 @@ const apiPrefix = "/v1/"
 
 // credentialScopeMQ is Amazon MQ's SigV4 signing name. Amazon MSK (Kafka) also
 // serves /v1/configurations, so the two are told apart by the credential scope
-// service. Otherwise MQ (registered first) shadows every MSK configuration op.
+// service. Otherwise MQ shadows every MSK configuration op.
 const credentialScopeMQ = "mq"
 
 // Path roots below the /v1/ prefix.
@@ -62,21 +63,14 @@ func New(d driver.MQ) *Handler {
 	return &Handler{mq: d}
 }
 
-// Matches claims the MQ path shapes. The /v1/brokers and /v1/configurations
-// trees are unique to MQ. The /v1/tags root is shared with other restJson1
-// services, so it is claimed only for MQ ARNs; a non-MQ ARN falls through.
-func (*Handler) Matches(r *http.Request) bool {
-	return claimsRequest(r)
-}
-
 // Routes declares the Amazon MQ REST API. /v1/configurations is shared with
 // MSK and /v1/tags with other services, so those calls are a predicate the
 // router tries in declared order.
 func (*Handler) Routes() []server.Route {
-	return []server.Route{
+	return server.WithCodec(awsjson.REST(errorTable()), []server.Route{
 		{Service: credentialScopeMQ, Match: server.Match{Template: "/v1/" + rootBrokers + "/**"}, Owns: claimsRequest},
 		{Service: credentialScopeMQ, Owns: claimsRequest},
-	}
+	})
 }
 
 // claimsRequest reports whether r is a request this handler serves.

@@ -110,27 +110,16 @@ func New(d ctdriver.CloudTrail) *Handler {
 	return h
 }
 
-// Matches returns true for CloudTrail-shaped requests. The aws-sdk-go-v2
-// client sends the short X-Amz-Target form ("CloudTrail_20131101.<Operation>"),
-// while botocore (AWS CLI/boto3) sends the fully-qualified form
-// ("com.amazonaws.cloudtrail.v20131101.CloudTrail_20131101.<Operation>"). Both
-// must dispatch here.
-func (*Handler) Matches(r *http.Request) bool {
-	target := r.Header.Get("X-Amz-Target")
-
-	return strings.HasPrefix(target, targetPrefix) || strings.HasPrefix(target, qualifiedTargetPrefix)
-}
-
 // signingName is the SigV4 signing name of the service.
 const signingName = "cloudtrail"
 
 // Routes declares both X-Amz-Target forms of the JSON protocol: the short one
 // the Go SDK sends and the fully qualified one botocore sends.
 func (*Handler) Routes() []server.Route {
-	return []server.Route{
+	return server.WithCodec(awsjson.RPC(errorTable()), []server.Route{
 		{Service: signingName, Match: server.Match{TargetPrefix: targetPrefix}},
 		{Service: signingName, Match: server.Match{TargetPrefix: qualifiedTargetPrefix}},
-	}
+	})
 }
 
 // operationName extracts the operation name from an X-Amz-Target header,

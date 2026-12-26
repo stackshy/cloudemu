@@ -55,11 +55,6 @@ func New(drv dbxdriver.Databricks) *Handler {
 	return &Handler{dbx: drv}
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims returns true for the Microsoft.Databricks ARM surface: workspaces (and
 // their sub-resources), accessConnectors, and the provider operations list.
 func (*Handler) claims(r *http.Request) bool {

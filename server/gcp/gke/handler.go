@@ -46,7 +46,7 @@
 // for the Wave-2 deferral note.
 //
 // The /v1/projects/{p}/locations/{l}/ prefix is shared with Cloud Functions
-// (functions/) and Cloud SQL (/v1/projects/{p}/instances). Matches narrows on
+// (functions/) and Cloud SQL (/v1/projects/{p}/instances). The route narrows on
 // the 4th segment so this handler claims ONLY clusters/operations URLs.
 package gke
 
@@ -59,6 +59,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/gcp/gke"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 )
 
 const (
@@ -157,11 +158,6 @@ func New(m Backend) *Handler {
 	return &Handler{gke: m}
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts /v1/projects/{p}/locations/{l}/{clusters|operations|
 // serverConfig}/... paths. Anything else (functions, instances, databases)
 // belongs to a different handler and falls through.
@@ -228,11 +224,11 @@ func (h *Handler) Routes() []server.Route {
 		betaPathPrefix+"{project}/"+zonesSeg+"/**",
 	)
 
-	return append(append(routes, zonal...),
+	return server.WithCodec(gcprest.OnePlatform, append(append(routes, zonal...),
 		sharedpath.Shared(resourceClusters).Choose(sharedpath.Container, h.claims),
 		sharedpath.CollectionVerbs().Choose(sharedpath.Container, h.claims),
 		sharedpath.LocationOperations().Choose(sharedpath.Container, h.claims),
-	)
+	))
 }
 
 // gkePath holds the parsed components of a GKE URL.

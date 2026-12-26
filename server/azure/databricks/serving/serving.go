@@ -26,6 +26,7 @@ import (
 	"sync"
 
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 )
 
 const maxBodyBytes = 5 << 20
@@ -85,11 +86,6 @@ func New() *Handler {
 	return &Handler{items: make(map[string]*endpoint)}
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts paths whose 3rd segment is "serving-endpoints".
 func (*Handler) claims(r *http.Request) bool {
 	parts := splitPath(r.URL.Path)
@@ -99,9 +95,9 @@ func (*Handler) claims(r *http.Request) bool {
 
 // Routes declares the serving endpoints API.
 func (h *Handler) Routes() []server.Route {
-	return []server.Route{{
+	return server.WithCodec(azurearm.JSONDataPlane(azurearm.DatabricksErrors()), []server.Route{{
 		Service: "Microsoft.Databricks", Match: server.Match{Template: "/api/{version}/" + resServingEndpoints + "/**"}, Owns: h.claims,
-	}}
+	}})
 }
 
 // ServeHTTP routes by path shape: collection (create/list), item (get/delete),
@@ -435,7 +431,7 @@ func itoa(v int64) string {
 }
 
 // splitPath strips the leading/trailing "/" and returns the path segments,
-// keeping "api" at index 0 for the Matches/ServeHTTP guards.
+// keeping "api" at index 0 for the route and ServeHTTP guards.
 func splitPath(p string) []string {
 	trimmed := strings.Trim(p, "/")
 	if trimmed == "" {

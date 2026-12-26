@@ -6,9 +6,6 @@
 //
 // ECS uses the AWS JSON 1.1 wire shape (POST + JSON body, dispatched on the
 // X-Amz-Target header with the prefix "AmazonEC2ContainerServiceV20141113.").
-// Its Matches predicate is scoped to that prefix so it never shadows the
-// catch-all S3 handler; registration order relative to other X-Amz-Target
-// services is unconstrained.
 package ecs
 
 import (
@@ -33,18 +30,12 @@ func New(e driver.ECS) *Handler {
 	return &Handler{ecs: e}
 }
 
-// Matches returns true for ECS-shaped requests, identified by an X-Amz-Target
-// header of "AmazonEC2ContainerServiceV20141113.<Operation>".
-func (*Handler) Matches(r *http.Request) bool {
-	return strings.HasPrefix(r.Header.Get("X-Amz-Target"), targetPrefix)
-}
-
 // signingName is the SigV4 signing name of the service.
 const signingName = "ecs"
 
 // Routes declares the X-Amz-Target prefix of the service's JSON protocol.
 func (*Handler) Routes() []server.Route {
-	return []server.Route{{Service: signingName, Match: server.Match{TargetPrefix: targetPrefix}}}
+	return server.WithCodec(awsjson.RPC(errorTable()), []server.Route{{Service: signingName, Match: server.Match{TargetPrefix: targetPrefix}}})
 }
 
 // ServeHTTP dispatches ECS operations based on X-Amz-Target.

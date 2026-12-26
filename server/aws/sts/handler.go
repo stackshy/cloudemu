@@ -9,12 +9,10 @@
 //
 // STS shares the AWS query wire shape with EC2, RDS, Redshift, IAM, and the
 // other query-protocol handlers (POST + form-encoded body, XML response). To
-// keep dispatch unambiguous, this handler's Matches predicate parses the form
-// body once and only claims requests whose Action is one of the known STS
-// operations. The EC2 handler is the catch-all for all other query-protocol
-// actions, so this handler MUST register before EC2. Its action set (see
-// stsActions) is disjoint from RDS, Redshift, IAM, ELBv2, ElastiCache, SNS,
-// and EC2, so no shadowing occurs.
+// keep dispatch unambiguous, this handler's route parses the form body once and
+// only claims requests whose Action is one of the known STS operations. Its
+// action set (see stsActions) is disjoint from RDS, Redshift, IAM, ELBv2,
+// ElastiCache, SNS, and EC2, so no shadowing occurs.
 package sts
 
 import (
@@ -30,11 +28,7 @@ import (
 // Namespace is the XML namespace for AWS STS responses.
 const Namespace = "https://sts.amazonaws.com/doc/2011-06-15/"
 
-const (
-	maxFormBodyBytes = 1 << 20
-)
-
-// stsActions is the set of Action values this handler recognizes. Matches uses
+// stsActions is the set of Action values this handler recognizes. The route uses
 // it to decide whether to claim a request.
 var stsActions = map[string]struct{}{ //nolint:gochecknoglobals // static lookup table
 	"GetCallerIdentity":          {},
@@ -136,23 +130,6 @@ const (
 	defaultRegion    = "us-east-1"
 )
 
-// Matches returns true if the request looks like an AWS STS query-protocol call
-// (POST + form-encoded body whose Action is one of the known STS operations).
-// Calling ParseForm here caches the parsed form on the request so ServeHTTP can
-// use it without re-reading the body.
-func (*Handler) Matches(r *http.Request) bool {
-	if !awsquery.IsFormPost(r) {
-		return false
-	}
-
-	r.Body = http.MaxBytesReader(nil, r.Body, maxFormBodyBytes)
-	if err := r.ParseForm(); err != nil {
-		return false
-	}
-
-	return claimsQuery(r)
-}
-
 // signingName is the SigV4 signing name of the service.
 const signingName = "sts"
 
@@ -160,7 +137,7 @@ const signingName = "sts"
 // which the query normalizer parses before routing, so the route is a
 // predicate the router tries in declared order.
 func (*Handler) Routes() []server.Route {
-	return []server.Route{{Service: signingName, Owns: claimsQuery}}
+	return server.WithCodec(awsquery.Query(Namespace, awsquery.QueryErrors()), []server.Route{{Service: signingName, Owns: claimsQuery}})
 }
 
 // claimsQuery reports whether r, a request whose form is parsed, is an STS query call.
@@ -174,7 +151,7 @@ func claimsQuery(r *http.Request) bool {
 	return ok
 }
 
-// ServeHTTP dispatches on Action. The form has already been parsed by Matches.
+// ServeHTTP dispatches on Action. The query normalizer has parsed the form.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.Form.Get("Action") {
 	case "GetCallerIdentity":

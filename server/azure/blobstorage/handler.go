@@ -41,6 +41,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurestorage"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -101,17 +102,12 @@ func New(b storagedriver.Bucket) *Handler {
 	return &Handler{bucket: b}
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims returns true for requests that look like Azure Blob calls. The
 // shape: path doesn't start with /subscriptions/ (that's ARM management
 // plane), and the request isn't a known REST style we delegate elsewhere.
 //
 // In practice this handler is registered as the data-plane fallback for the
-// Azure server, so Matches() is permissive.
+// Azure server, so its route is permissive.
 func (*Handler) claims(r *http.Request) bool {
 	return !strings.HasPrefix(r.URL.Path, "/subscriptions/")
 }
@@ -121,10 +117,10 @@ func (*Handler) claims(r *http.Request) bool {
 // request Table and Queue decline, except a Resource Manager path and a host
 // of another Azure service.
 func (h *Handler) Routes() []server.Route {
-	return []server.Route{
+	return server.WithCodec(azurestorage.Storage(errorTable()), []server.Route{
 		{Service: storageService, Match: server.Match{Hosts: azurearm.StorageHostPatterns(azurearm.StorageServiceBlob)}, Owns: h.claims},
 		{Service: storageService, Catchall: true, Group: azurearm.StorageBareHostGroup, Owns: ownsBareHost},
-	}
+	})
 }
 
 // storageService is the resource provider namespace of the service.

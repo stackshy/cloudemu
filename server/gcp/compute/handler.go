@@ -79,11 +79,6 @@ func New(c computedriver.Compute, net netdriver.Networking) *Handler {
 	return &Handler{compute: c, net: net, iam: resourceiam.New()}
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims returns true for /compute/v1/projects/... URLs targeting instances. Other resource types fall through so future
 // handlers (disks, networks) can register independently.
 func (*Handler) claims(r *http.Request) bool {
@@ -122,7 +117,7 @@ const projectTemplate = gcprest.BasePrefix + segProjects + "/{project}"
 // Routes declares the project, its zones and regions, and the instance, disk,
 // image and template resources.
 func (h *Handler) Routes() []server.Route {
-	return append(sharedpath.ComputeRoutes(h.claims,
+	return server.WithCodec(gcprest.LegacyAPI, append(sharedpath.ComputeRoutes(h.claims,
 		resourceInstances, resourceDisks, resourceSnapshots, resourceImages,
 		resourceMachineTyp, resourceDiskTypes, resourceMIGs, resourceTemplates,
 	), sharedpath.Routes(sharedpath.Compute, h.claims,
@@ -130,7 +125,7 @@ func (h *Handler) Routes() []server.Route {
 		projectTemplate+"/{method}",
 		projectTemplate+"/"+gcprest.ScopeZones+"/{zone?}",
 		projectTemplate+"/"+gcprest.ScopeRegions+"/{region?}",
-	)...)
+	)...))
 }
 
 // isScopeResource reports whether rp addresses a zone or region resource

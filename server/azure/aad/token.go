@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
@@ -35,11 +36,6 @@ func NewToken(tenantID string, tokens iamdriver.AzureTokens) *TokenHandler {
 	return &TokenHandler{tenantID: tenantID, tokens: tokens}
 }
 
-// Matches reports whether the handler serves r.
-func (h *TokenHandler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts POST requests to an OAuth2 token path.
 func (*TokenHandler) claims(r *http.Request) bool {
 	return r.Method == http.MethodPost && isTokenPath(r.URL.Path)
@@ -49,10 +45,10 @@ func (*TokenHandler) claims(r *http.Request) bool {
 func (h *TokenHandler) Routes() []server.Route {
 	post := []string{http.MethodPost}
 
-	return []server.Route{
-		{Service: entraService, Match: server.Match{Template: "/**" + tokenSuffixV2, Methods: post}, Owns: h.claims},
-		{Service: entraService, Match: server.Match{Template: "/**" + tokenSuffixV1, Methods: post}, Owns: h.claims},
-	}
+	return server.WithCodec(azurearm.ARM, []server.Route{
+		{Service: entraService, Match: server.Match{Template: "/**" + tokenSuffixV2, Methods: post}, Owns: h.claims, Public: server.Always},
+		{Service: entraService, Match: server.Match{Template: "/**" + tokenSuffixV1, Methods: post}, Owns: h.claims, Public: server.Always},
+	})
 }
 
 // ServeHTTP issues the bearer-token response.

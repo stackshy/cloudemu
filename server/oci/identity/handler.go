@@ -37,7 +37,7 @@
 //	ANY  /20181025/quotas…                                     the Quotas API
 //
 // The Identity API shares the 20160918 version prefix with OCI Core, so
-// Matches claims only the six identity collections and leaves the rest of
+// The route claims only the six identity collections and leaves the rest of
 // that prefix to the compute and networking handlers. Nothing else claims
 // 20181025, which OCI reserves for Limits and Quotas.
 package identity
@@ -192,37 +192,15 @@ func New(drv iamdriver.IAM, work *workrequest.Store) *Handler {
 	return h
 }
 
-// Matches claims the six identity collections under /20160918/ and a user's
-// API keys, plus the two surfaces it serves only to disclose.
-func (*Handler) Matches(r *http.Request) bool {
-	if isQuotasPath(r.URL.Path) {
-		return true
-	}
-
-	if _, _, ok := apiKeyRoute(r.URL.Path); ok {
-		return true
-	}
-
-	collection, _, _, ok := parseRoute(r.URL.Path)
-	if !ok {
-		return false
-	}
-
-	switch collection {
-	case segUsers, segGroups, segMemberships, segDynamicGroups, segPolicies, segCompartments:
-		return true
-	default:
-		return false
-	}
-}
-
-// Routes declares the six identity collections, each item and its actions,
-// and the Quotas API.
+// Routes declares the six identity collections, each item and its actions, the
+// API keys of a user, and the Quotas API.
 func (*Handler) Routes() []server.Route {
 	collections := []string{segUsers, segGroups, segMemberships, segDynamicGroups, segPolicies, segCompartments}
 
-	routes := make([]server.Route, 0, 1+2*len(collections))
-	routes = append(routes, server.Route{Service: "limits", Match: server.Match{Template: quotasPath + "/**"}})
+	routes := []server.Route{
+		{Service: "limits", Match: server.Match{Template: quotasPath + "/**"}},
+		{Service: routeService, Match: server.Match{Template: pathPrefix + segUsers + "/{id}/" + segAPIKeys + "/{fingerprint?}"}},
+	}
 
 	for _, c := range collections {
 		base := pathPrefix + c
@@ -232,7 +210,7 @@ func (*Handler) Routes() []server.Route {
 		)
 	}
 
-	return routes
+	return server.WithCodec(ocirest.OCI, routes)
 }
 
 // routeService is the OCI service the identity routes belong to.

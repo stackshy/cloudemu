@@ -59,11 +59,6 @@ type OperationsHandler struct {
 // NewOperations returns the compute operations handler over ops.
 func NewOperations(ops opdriver.Operations) *OperationsHandler { return &OperationsHandler{ops: ops} }
 
-// Matches reports whether the handler serves r.
-func (h *OperationsHandler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts the operations collections below /compute/v1/.
 func (*OperationsHandler) claims(r *http.Request) bool {
 	if strings.HasPrefix(r.URL.Path, orgOperationsPath) {
@@ -77,9 +72,9 @@ func (*OperationsHandler) claims(r *http.Request) bool {
 
 // Routes declares the operations of every scope and of an organization.
 func (h *OperationsHandler) Routes() []server.Route {
-	return append(sharedpath.ComputeRoutes(h.claims, resourceOperations), server.Route{
+	return server.WithCodec(gcprest.LegacyAPI, append(sharedpath.ComputeRoutes(h.claims, resourceOperations), server.Route{
 		Service: sharedpath.Compute, Match: server.Match{PathPrefix: orgOperationsPath}, Owns: h.claims,
-	})
+	}))
 }
 
 // ServeHTTP answers one operations call. A name that was never issued, or was

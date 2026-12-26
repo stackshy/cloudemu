@@ -35,6 +35,7 @@ import (
 	"sync"
 
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 )
 
 const maxBodyBytes = 5 << 20
@@ -100,11 +101,6 @@ func New() *Handler {
 	}
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts only /api/{ver}/unity-catalog/{metastores,external-locations,
 // storage-credentials,volumes}[/...] paths. Catalog/schema/table paths owned by
 // the sibling unitycatalog handler are deliberately left unclaimed.
@@ -134,7 +130,7 @@ func (h *Handler) Routes() []server.Route {
 		})
 	}
 
-	return routes
+	return server.WithCodec(azurearm.JSONDataPlane(azurearm.DatabricksErrors()), routes)
 }
 
 // ServeHTTP routes by resource and by the presence of an item segment.

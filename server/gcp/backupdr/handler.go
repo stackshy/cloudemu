@@ -19,7 +19,7 @@
 //
 // Location-scoped operations: a vault's operations live under
 // /v1/projects/{p}/locations/{l}/operations, the same space the shared GCP LRO
-// poller owns. Matches returns false for operation paths when a shared registry
+// poller owns. The route returns false for operation paths when a shared registry
 // is wired, letting that poller win; a standalone package server (no registry)
 // serves its own polls. The backupVaults resource-type guard keeps this handler
 // disjoint from every other /v1/projects/ handler.
@@ -128,11 +128,6 @@ func unemulatedColl(seg string) bool {
 	}
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts /v1/projects/{p}/locations/{l}/{backupVaults|operations}[/…]
 // paths. An operations path is claimed only when this handler has no shared LRO
 // registry (a standalone package server); in an assembled server the shared
@@ -152,11 +147,12 @@ func (h *Handler) claims(r *http.Request) bool {
 
 // Routes declares the Backup and DR collections and, shared, the backup plans and operations.
 func (h *Handler) Routes() []server.Route {
-	return append(sharedpath.LocationRoutes(sharedpath.BackupDR, h.claims, vaultsColl, "backupPlanAssociations", "managementServers",
+	return server.WithCodec(gcprest.OnePlatform,
+		append(sharedpath.LocationRoutes(sharedpath.BackupDR, h.claims, vaultsColl, "backupPlanAssociations", "managementServers",
 		"dataSourceReferences", "resourceBackupConfigs", "serviceConfig"),
 		sharedpath.Shared("backupPlans").Choose(sharedpath.BackupDR, h.claims),
 		sharedpath.LocationOperations().Choose(sharedpath.BackupDR, h.claims),
-	)
+	))
 }
 
 // ServeHTTP routes on the parsed path and method.

@@ -163,11 +163,6 @@ func New(ops opdriver.Operations, renderers map[string]gcprest.ResultRenderer) *
 // records yet. The handler asks reg for a name that has no record.
 func (h *Handler) SetOperationRegistry(reg *Registry) { h.reg = reg }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts GET, POST /v1/projects/{p}/locations/{l}/operations/{op}:cancel,
 // and DELETE /v1/projects/{p}/locations/{l}/operations/{op}, every verb the
 // google.longrunning.Operations service exposes on a location-scoped
@@ -193,9 +188,9 @@ func (*Handler) claims(r *http.Request) bool {
 
 // Routes declares the location operations no other member serves.
 func (h *Handler) Routes() []server.Route {
-	return []server.Route{
+	return server.WithCodec(gcprest.OnePlatform, []server.Route{
 		sharedpath.LocationOperations().Choose("longrunning", h.claims),
-	}
+	})
 }
 
 // ServeHTTP dispatches Get/Cancel/Delete for a location-scoped operation. An

@@ -49,6 +49,8 @@ type Router struct {
 	// tiers[tierPath], ascending.
 	pathIndex map[string][]int
 	pathOther []int
+	// declared holds every route, in declared order.
+	declared []*entry
 }
 
 // entry is one declared route with what the router derives from it.
@@ -68,28 +70,28 @@ type entry struct {
 }
 
 // NewRouter builds a router from the routes of hs, in that order. Every
-// handler must be a RouteDeclarer. ns run once, in order, before each
+// handler must declare at least one route. ns run once, in order, before each
 // Resolve.
 func NewRouter(hs []Handler, ns ...Normalizer) (*Router, error) {
 	var tiers [tierCount][]*entry
 
+	var declared []*entry
+
 	groups := map[string]*entry{}
-	order := 0
 
 	for _, h := range hs {
-		d, ok := h.(RouteDeclarer)
-		if !ok || len(d.Routes()) == 0 {
+		routes := h.Routes()
+		if len(routes) == 0 {
 			return nil, fmt.Errorf("%w: %T declares no routes", ErrBadRoute, h)
 		}
 
-		routes := d.Routes()
 		for i := range routes {
-			e, err := newEntry(&routes[i], h, order)
+			e, err := newEntry(&routes[i], h, len(declared))
 			if err != nil {
 				return nil, fmt.Errorf("%T: %w", h, err)
 			}
 
-			order++
+			declared = append(declared, e)
 
 			if err = place(&tiers, groups, e); err != nil {
 				return nil, fmt.Errorf("%T: %w", h, err)
@@ -107,26 +109,68 @@ func NewRouter(hs []Handler, ns ...Normalizer) (*Router, error) {
 
 	index, other := indexPaths(tiers[tierPath])
 
-	return &Router{tiers: tiers, normalizers: ns, pathIndex: index, pathOther: other}, nil
+	return &Router{tiers: tiers, normalizers: ns, pathIndex: index, pathOther: other, declared: declared}, nil
 }
 
 // Resolve runs the normalizers and returns the request they produced, the
 // route that claims it and that route's handler. Both are nil when no route
 // claims the request.
 func (rt *Router) Resolve(r *http.Request) (*http.Request, *Route, Handler) {
+	r = rt.normalize(r)
+	route, h := rt.pick(r)
+
+	return r, route, h
+}
+
+// normalize runs the normalizers on r, in order.
+func (rt *Router) normalize(r *http.Request) *http.Request {
 	for _, n := range rt.normalizers {
 		r = n(r)
 	}
 
+	return r
+}
+
+// pick returns the route that claims a normalized request, and its handler.
+func (rt *Router) pick(r *http.Request) (*Route, Handler) {
 	k := newRequestKeys(r)
 
 	for t := range rt.tiers {
 		if e := rt.resolveTier(t, k); e != nil {
-			return r, &e.route, e.handler
+			return &e.route, e.handler
 		}
 	}
 
-	return r, nil, nil
+	return nil, nil
+}
+
+// routeOf returns the route of h for a request that was given to h without the
+// routes: the one of its routes that claims r, else a private one with the
+// service and codec of its first. It is nil when h declared none.
+func (rt *Router) routeOf(h Handler, r *http.Request) *Route {
+	var first *entry
+
+	k := newRequestKeys(r)
+
+	for _, e := range rt.declared {
+		if e.handler != h {
+			continue
+		}
+
+		if e.keysMatch(k) && (e.route.Owns == nil || e.route.Owns(r)) {
+			return &e.route
+		}
+
+		if first == nil {
+			first = e
+		}
+	}
+
+	if first == nil {
+		return nil
+	}
+
+	return &Route{Service: first.route.Service, Codec: first.route.Codec}
 }
 
 func (rt *Router) resolveTier(t int, k *requestKeys) *entry {

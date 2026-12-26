@@ -35,11 +35,6 @@ type OperationsHandler struct {
 // NewOperations returns the Cloud Functions operations handler over ops.
 func NewOperations(ops opdriver.Operations) *OperationsHandler { return &OperationsHandler{ops: ops} }
 
-// Matches reports whether the handler serves r.
-func (h *OperationsHandler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts /v1/operations/{op} and
 // /v2/projects/{p}/locations/{l}/operations/{op} for an op with the v2 prefix.
 // The other v2 operations are Cloud Run's.
@@ -52,10 +47,10 @@ func (*OperationsHandler) claims(r *http.Request) bool {
 // Routes declares the operations of both generations, shared with other
 // services.
 func (h *OperationsHandler) Routes() []server.Route {
-	return []server.Route{
+	return server.WithCodec(gcprest.OnePlatform, []server.Route{
 		sharedpath.RootOperations().Choose(serviceLabel, h.claims),
 		sharedpath.LocationOperations().Choose(serviceLabel, h.claims),
-	}
+	})
 }
 
 // operationName is the name of the operation a poll path addresses.

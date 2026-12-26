@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/providers/azure/purview"
 	purviewsrv "github.com/stackshy/cloudemu/v2/server/azure/purview"
 )
@@ -303,13 +304,13 @@ func TestWireMatches(t *testing.T) {
 	h := purviewsrv.New(purview.New(config.NewOptions()))
 
 	req, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, basePath+"g1"+apiVer, nil)
-	if !h.Matches(req) {
+	if !servetest.Claims(h, req) {
 		t.Errorf("handler should match purview path")
 	}
 
 	other, _ := http.NewRequestWithContext(context.Background(), http.MethodGet,
 		"/subscriptions/s/resourceGroups/r/providers/Microsoft.Storage/storageAccounts/x"+apiVer, nil)
-	if h.Matches(other) {
+	if servetest.Claims(h, other) {
 		t.Errorf("handler should not match storage path")
 	}
 }

@@ -214,11 +214,6 @@ func (rt *route) base(groupWord string) string {
 	return scopePath(rt.sub, rt.rg, groupWord) + "/providers/" + deploymentType + "/" + rt.name
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts deployments requests at resource-group and subscription
 // scope, but for the polls of their operations, which are not the handler's.
 func (*Handler) claims(r *http.Request) bool {
@@ -230,8 +225,8 @@ func (*Handler) claims(r *http.Request) bool {
 // deployment paths ARM also accepts, which are a shape the router tries in
 // declared order.
 func (h *Handler) Routes() []server.Route {
-	return append(server.ARMRoutes(providerNamespace, h.claims, "deployments"),
-		server.Route{Service: providerNamespace, Owns: h.claims})
+	return server.WithCodec(azurearm.ARM, append(server.ARMRoutes(providerNamespace, h.claims, "deployments"),
+		server.Route{Service: providerNamespace, Owns: h.claims}))
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {

@@ -37,11 +37,6 @@ func NewOpenID() *OpenIDHandler {
 	return &OpenIDHandler{}
 }
 
-// Matches reports whether the handler serves r.
-func (h *OpenIDHandler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts GET /{tenant}/[v2.0/].well-known/openid-configuration and
 // GET /{tenant}/discovery/[v2.0/]keys. The discovery documents accept any single
 // tenant segment (a GUID, a domain, common, organizations). The keys paths match
@@ -68,11 +63,11 @@ func (h *OpenIDHandler) Routes() []server.Route {
 
 	for _, s := range suffixes {
 		routes = append(routes, server.Route{
-			Service: entraService, Match: server.Match{Template: "/{tenant}" + s, Methods: get}, Owns: h.claims,
+			Service: entraService, Match: server.Match{Template: "/{tenant}" + s, Methods: get}, Owns: h.claims, Public: server.Always,
 		})
 	}
 
-	return routes
+	return server.WithCodec(azurearm.ARM, routes)
 }
 
 // ServeHTTP writes the discovery document or the (empty) key set.
@@ -258,11 +253,6 @@ func NewUnsupportedFlow() *UnsupportedFlowHandler {
 	return &UnsupportedFlowHandler{}
 }
 
-// Matches reports whether the handler serves r.
-func (h *UnsupportedFlowHandler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts any method on /{tenant}/oauth2/[v2.0/]{devicecode,authorize,logout}.
 func (*UnsupportedFlowHandler) claims(r *http.Request) bool {
 	if azurearm.IsStorageHost(r.Host) {
@@ -284,10 +274,12 @@ func (h *UnsupportedFlowHandler) Routes() []server.Route {
 	routes := make([]server.Route, 0, len(unsupportedFlowSuffixes))
 
 	for _, s := range unsupportedFlowSuffixes {
-		routes = append(routes, server.Route{Service: entraService, Match: server.Match{Template: "/{tenant}" + s}, Owns: h.claims})
+		routes = append(routes, server.Route{
+			Service: entraService, Match: server.Match{Template: "/{tenant}" + s}, Owns: h.claims, Public: server.Always,
+		})
 	}
 
-	return routes
+	return server.WithCodec(azurearm.ARM, routes)
 }
 
 // ServeHTTP writes a 400 invalid_request error in Entra's OAuth error shape.

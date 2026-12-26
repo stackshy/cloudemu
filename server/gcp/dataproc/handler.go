@@ -22,7 +22,7 @@
 // GCP LRO poller owns, so this handler serves its own operation polls. The
 // /v1/projects/{p}/regions/{r}/ prefix looks superficially like regional Compute
 // (/regions/{r}/), but Compute is served under the /compute/v1/ prefix, so the
-// two never collide; Matches additionally narrows on the 4th path segment
+// two never collide; the route additionally narrows on the 4th path segment
 // (clusters|operations) so nothing else in the /v1/projects/ space is claimed.
 package dataproc
 
@@ -76,11 +76,6 @@ func trimParts(urlPath string) []string {
 	return strings.Split(strings.TrimPrefix(urlPath, pathPrefix), "/")
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts only /v1/projects/{p}/regions/{r}/{clusters|operations}[/…]
 // paths. The 4th-segment narrowing keeps every other /v1/projects/ handler
 // (Firestore, Cloud SQL, Spanner, …) and any other region-scoped resource
@@ -106,10 +101,10 @@ func (*Handler) claims(r *http.Request) bool {
 
 // Routes declares the clusters and operations of a region.
 func (h *Handler) Routes() []server.Route {
-	return sharedpath.Routes("dataproc", h.claims,
+	return server.WithCodec(gcprest.OnePlatform, sharedpath.Routes("dataproc", h.claims,
 		pathPrefix+"{project}/"+segRegions+"/{region}/"+segClusters+"/**",
 		pathPrefix+"{project}/"+segRegions+"/{region}/"+segOperations+"/**",
-	)
+	))
 }
 
 // ServeHTTP routes a matched Dataproc request.

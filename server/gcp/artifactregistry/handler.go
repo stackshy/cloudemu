@@ -185,17 +185,12 @@ func splitVerb(seg string) (resource, verb string) {
 	return seg, ""
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts artifactregistry v1 repository paths. Disjoint from the IAM
 // handler (which matches serviceAccounts|roles at the same prefix).
 //
-// An /operations/{op} path is claimed only when this handler has no shared
-// LRO registry (a standalone package server, which must answer its own polls).
-// In an assembled server h.ops is the same *lro.Registry the shared poller
+// An /operations/{op} path is claimed only when this handler has no shared LRO
+// registry (a standalone package server, which must answer its own polls). In
+// an assembled server h.ops is the same *lro.Registry the shared poller
 // consults, and that poller is registered ahead of this handler, so it always
 // wins first-match-wins routing for every verb (GET/cancel/DELETE) on every
 // operation name, known or not. This handler never needs to (and, per this
@@ -215,10 +210,10 @@ func (h *Handler) claims(r *http.Request) bool {
 
 // Routes declares the repositories and operations, shared with other services.
 func (h *Handler) Routes() []server.Route {
-	return []server.Route{
+	return server.WithCodec(gcprest.OnePlatform, []server.Route{
 		sharedpath.Shared(repositoriesSeg).Choose(sharedpath.ArtifactRegistry, h.claims),
 		sharedpath.LocationOperations().Choose(sharedpath.ArtifactRegistry, h.claims),
-	}
+	})
 }
 
 // ServeHTTP dispatches on method and path shape.

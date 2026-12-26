@@ -35,6 +35,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
@@ -63,11 +64,6 @@ func NewCerts(s secretsdriver.Secrets) *CertsHandler {
 	return &CertsHandler{kv: kv, cfg: cfg}
 }
 
-// Matches reports whether the handler serves r.
-func (h *CertsHandler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts /certificates and /deletedcertificates data-plane requests.
 // This is the routing fix: without it these paths fall through to the
 // permissive storage fallbacks. Disjoint from ARM (/subscriptions/…) and from
@@ -85,7 +81,7 @@ func (*CertsHandler) claims(r *http.Request) bool {
 // Routes declares the certificate collections on a vault host and, on the bare host, under
 // the vault name.
 func (h *CertsHandler) Routes() []server.Route {
-	return vaultRoutes(h.claims, certsPrefix, deletedCertsPrefix)
+	return server.WithCodec(azurearm.DataPlane(errorTable("CertificateNotFound")), vaultRoutes(h.claims, certsPrefix, deletedCertsPrefix))
 }
 
 // ServeHTTP answers the bearer challenge for unauthenticated requests, then

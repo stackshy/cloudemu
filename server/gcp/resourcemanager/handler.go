@@ -137,17 +137,11 @@ func parseTail(version, coll, tail string) (route, bool) {
 // serviceLabel is the googleapis host label of the API.
 const serviceLabel = "cloudresourcemanager"
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts the project lifecycle, project number lookups, the operation
 // names this handler mints, and the IAM verbs on a single project or
-// organization segment. The no-'/' guard keeps it disjoint from the iam
-// handler (serviceAccounts, roles, organization roles), Monitoring, Firestore
-// and every other /v1/projects/ handler, but it must register ahead of the
-// handlers that claim /v1/operations/ by prefix and ahead of Firestore.
+// organization segment. The no-'/' guard keeps it disjoint from the iam handler
+// (serviceAccounts, roles, organization roles), Monitoring, Firestore and every
+// other /v1/projects/ handler.
 func (*Handler) claims(r *http.Request) bool {
 	rt, ok := parse(r.URL.Path)
 
@@ -157,7 +151,7 @@ func (*Handler) claims(r *http.Request) bool {
 // Routes declares the projects, the policy verbs of an organization and the
 // operations.
 func (h *Handler) Routes() []server.Route {
-	return append(sharedpath.Routes(serviceLabel, h.claims,
+	return server.WithCodec(gcprest.OnePlatform, append(sharedpath.Routes(serviceLabel, h.claims,
 		v1Projects,
 		v1Projects+"/{project}",
 		v3Projects,
@@ -166,7 +160,7 @@ func (h *Handler) Routes() []server.Route {
 		orgsPrefix+"{organization}",
 	),
 		sharedpath.RootOperations().Choose(serviceLabel, h.claims),
-	)
+	))
 }
 
 // served reports whether this handler serves method on the route.

@@ -22,7 +22,7 @@
 //
 // Path collision with Cloud SQL: Spanner shares the /v1/projects/{p}/instances
 // URL space with Cloud SQL (both real services live on the same collapsed host).
-// Matches keeps the two disjoint by content, not URL alone. A create POST is
+// The route keeps the two disjoint by content, not URL alone. A create POST is
 // claimed only when its body carries the Spanner CreateInstanceRequest shape
 // ({instanceId, instance}); an item/sub-resource request is claimed only when
 // this Spanner store owns the instance (the state-aware pattern GKE uses for its
@@ -107,11 +107,6 @@ func trimParts(urlPath string) []string {
 	return strings.Split(strings.TrimPrefix(urlPath, pathPrefix), "/")
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts the Spanner slice of /v1/projects/{p}/instances traffic while
 // leaving Cloud SQL's untouched (see the package doc for the disambiguation).
 func (h *Handler) claims(r *http.Request) bool {
@@ -145,9 +140,10 @@ func (h *Handler) claims(r *http.Request) bool {
 // Routes declares the instance configurations and, shared with Cloud SQL, the
 // instances.
 func (h *Handler) Routes() []server.Route {
-	return append(sharedpath.ProjectRoutes(sharedpath.Spanner, h.claims, segInstanceConfigs, segConfigOperations),
+	return server.WithCodec(gcprest.OnePlatform,
+		append(sharedpath.ProjectRoutes(sharedpath.Spanner, h.claims, segInstanceConfigs, segConfigOperations),
 		sharedpath.ProjectInstances().Choose(sharedpath.Spanner, h.claims),
-	)
+	))
 }
 
 // matchesItem claims an instance or sub-resource path only when this Spanner

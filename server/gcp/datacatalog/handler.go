@@ -210,11 +210,6 @@ func parseTagTemplateTree(rt *route, rest []string) bool {
 	return len(rest) == 0 // field item, else trailing junk
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts the Data Catalog entryGroups/tagTemplates hierarchies. The
 // resource-segment guard keeps it disjoint from every other /v1/projects/
 // handler.
@@ -226,7 +221,7 @@ func (*Handler) claims(r *http.Request) bool {
 
 // Routes declares the entry groups and tag templates.
 func (h *Handler) Routes() []server.Route {
-	return sharedpath.LocationRoutes("datacatalog", h.claims, entryGroupsSeg, tagTemplatesSeg)
+	return server.WithCodec(gcprest.OnePlatform, sharedpath.LocationRoutes("datacatalog", h.claims, entryGroupsSeg, tagTemplatesSeg))
 }
 
 // rpcSet bundles the collection/item handlers for one resource level so a single

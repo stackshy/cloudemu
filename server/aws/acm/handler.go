@@ -52,18 +52,12 @@ func New(d acmdriver.ACM) *Handler {
 	return h
 }
 
-// Matches returns true for ACM-shaped requests (X-Amz-Target of
-// "CertificateManager.<Operation>").
-func (*Handler) Matches(r *http.Request) bool {
-	return strings.HasPrefix(r.Header.Get("X-Amz-Target"), targetPrefix)
-}
-
 // signingName is the SigV4 signing name of the service.
 const signingName = "acm"
 
 // Routes declares the X-Amz-Target prefix of the service's JSON protocol.
 func (*Handler) Routes() []server.Route {
-	return []server.Route{{Service: signingName, Match: server.Match{TargetPrefix: targetPrefix}}}
+	return server.WithCodec(awsjson.RPC(errorTable()), []server.Route{{Service: signingName, Match: server.Match{TargetPrefix: targetPrefix}}})
 }
 
 // ServeHTTP dispatches ACM operations based on X-Amz-Target.

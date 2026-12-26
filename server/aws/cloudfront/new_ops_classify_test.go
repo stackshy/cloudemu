@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 )
 
 func TestClassifyEntityFunctionAndRefListOps(t *testing.T) {
@@ -50,12 +52,12 @@ func TestMatchesNewPathSpaces(t *testing.T) {
 		"/2020-05-31/origin-access-identity/cloudfront", "/2020-05-31/public-key/K1", "/2020-05-31/key-group",
 		"/2020-05-31/function/f/publish", "/2020-05-31/distributionsByKeyGroupId/G1",
 	} {
-		if !h.Matches(httptest.NewRequest(http.MethodGet, p, http.NoBody)) {
-			t.Errorf("Matches(%s) = false", p)
+		if !servetest.Claims(h, httptest.NewRequest(http.MethodGet, p, http.NoBody)) {
+			t.Errorf("claims(%s) = false", p)
 		}
 	}
 
-	if h.Matches(httptest.NewRequest(http.MethodGet, "/2020-05-31/functions", http.NoBody)) {
+	if servetest.Claims(h, httptest.NewRequest(http.MethodGet, "/2020-05-31/functions", http.NoBody)) {
 		t.Error("Matches(/functions) = true")
 	}
 }

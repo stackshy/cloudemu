@@ -115,11 +115,6 @@ func NewMongoARM(h *Handler) *MongoARMHandler {
 	return &MongoARMHandler{h: h, spec: mongoAPISpec()}
 }
 
-// Matches reports whether the handler serves r.
-func (m *MongoARMHandler) Matches(r *http.Request) bool {
-	return m.claims(r)
-}
-
 // claims accepts only the mongodbDatabases sub-tree of a database account. It
 // never claims the account-level path (served by cosmosaccount) nor the /dbs
 // data plane, and it is disjoint from the SQL ARM handler's sqlDatabases tree.

@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/server"
 )
 
@@ -55,6 +56,13 @@ func queryActions() []string {
 
 func newQueryServer() *server.Server { return NewFromProvider(cloudemu.NewAWS()) }
 
+// winner is the type of the handler srv routes r to.
+func winner(srv *server.Server, r *http.Request) string {
+	_, _, h := srv.Resolve(r)
+
+	return fmt.Sprintf("%T", h)
+}
+
 // queryPost is a query-protocol form POST to path with Action action, plus
 // Version when set, signed (in shape; auth is off) for scope when set.
 func queryPost(path, scope, action, version string) *http.Request {
@@ -83,11 +91,11 @@ func TestGuardAWSQueryRoutesByService(t *testing.T) {
 
 	for scope, want := range queryHandlerTypes() {
 		for _, action := range queryActions() {
-			if got := fmt.Sprintf("%T", srv.Match(queryPost("/", scope, action, ""))); got != want {
+			if got := winner(srv, queryPost("/", scope, action, "")); got != want {
 				t.Errorf("signed for %s, Action %s: handler %s, want %s", scope, action, got, want)
 			}
 
-			if got := fmt.Sprintf("%T", srv.Match(queryPost("/", scope, action, queryVersions()[scope]))); got != want {
+			if got := winner(srv, queryPost("/", scope, action, queryVersions()[scope])); got != want {
 				t.Errorf("signed for %s with its Version, Action %s: handler %s, want %s", scope, action, got, want)
 			}
 		}
@@ -97,7 +105,7 @@ func TestGuardAWSQueryRoutesByService(t *testing.T) {
 		want := queryHandlerTypes()[scope]
 
 		for _, action := range queryActions() {
-			if got := fmt.Sprintf("%T", srv.Match(queryPost("/", "", action, version))); got != want {
+			if got := winner(srv, queryPost("/", "", action, version)); got != want {
 				t.Errorf("unsigned, Version %s, Action %s: handler %s, want %s", version, action, got, want)
 			}
 		}
@@ -109,8 +117,8 @@ func TestGuardAWSQueryRoutesByService(t *testing.T) {
 	}
 
 	for _, u := range unserved {
-		if h := srv.Match(queryPost("/", u.scope, "CreateQueue", u.version)); h != nil {
-			t.Errorf("scope %q, Version %q (no handler serves it): handler %T, want none", u.scope, u.version, h)
+		if got := winner(srv, queryPost("/", u.scope, "CreateQueue", u.version)); got != servetest.NoHandler {
+			t.Errorf("scope %q, Version %q (no handler serves it): handler %s, want none", u.scope, u.version, got)
 		}
 	}
 }
@@ -140,7 +148,7 @@ func TestQueryRouterUnknownActionAnswersAsService(t *testing.T) {
 
 // TestQueryRouterFallbacks covers an unsigned request routed by its endpoint
 // host or its SQS queue URL path, a presigned URL, a GET, and requests the
-// router leaves to the handlers' own matching.
+// router leaves to the declared routes.
 func TestQueryRouterFallbacks(t *testing.T) {
 	srv := newQueryServer()
 
@@ -165,13 +173,13 @@ func TestQueryRouterFallbacks(t *testing.T) {
 		{"queue URL path", queryPost("/000000000000/my-queue.fifo", "", "SendMessage", ""), "*sqs.Handler"},
 		{"presigned URL scope", presigned, "*sts.Handler"},
 		{"GET with Action in the URL", get, "*iam.Handler"},
-		// No service named: the handlers' action-based matching decides.
+		// No service named: the action-based routes decide.
 		{"unsigned without Version", queryPost("/", "", "CreateUser", ""), "*iam.Handler"},
 		{"unsigned unknown action", queryPost("/", "", "FrobnicateThings", ""), "*ec2.Handler"},
 	}
 
 	for _, tc := range cases {
-		if got := fmt.Sprintf("%T", srv.Match(tc.r)); got != tc.want {
+		if got := winner(srv, tc.r); got != tc.want {
 			t.Errorf("%s: handler %s, want %s", tc.name, got, tc.want)
 		}
 	}
@@ -179,7 +187,7 @@ func TestQueryRouterFallbacks(t *testing.T) {
 
 // TestQueryRouterLeavesOtherBodiesUnread: the router reads a form body to find
 // the service only when the request may be a query request, and puts it back
-// when it leaves the request to the handlers' own matching.
+// when it leaves the request to the declared routes.
 func TestQueryRouterLeavesOtherBodiesUnread(t *testing.T) {
 	q := newQueryRouter(map[string]server.Handler{})
 

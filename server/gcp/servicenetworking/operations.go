@@ -28,11 +28,6 @@ type OperationsHandler struct{ ops opdriver.Operations }
 // NewOperations returns the Service Networking operations handler over ops.
 func NewOperations(ops opdriver.Operations) *OperationsHandler { return &OperationsHandler{ops: ops} }
 
-// Matches reports whether the handler serves r.
-func (h *OperationsHandler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts GET /v1/operations/sn-{id}.
 func (*OperationsHandler) claims(r *http.Request) bool {
 	return r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, apiPrefix+driver.OperationPrefix)
@@ -40,9 +35,9 @@ func (*OperationsHandler) claims(r *http.Request) bool {
 
 // Routes declares the operations, shared with other services.
 func (h *OperationsHandler) Routes() []server.Route {
-	return []server.Route{
+	return server.WithCodec(gcprest.OnePlatform, []server.Route{
 		sharedpath.RootOperations().Choose(serviceLabel, h.claims),
-	}
+	})
 }
 
 // ServeHTTP answers a poll with the recorded operation, or 404 for a name that

@@ -160,11 +160,6 @@ func New(b storagedriver.Bucket) *Handler {
 	return h
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts the ARM management path for storage accounts plus the
 // subscription-scoped checkNameAvailability action. It never claims the blob
 // data-plane path (blob.core.windows.net-style URLs never start with

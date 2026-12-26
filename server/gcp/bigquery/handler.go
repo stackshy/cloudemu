@@ -40,8 +40,7 @@ import (
 )
 
 // pathPrefix is the URL prefix that identifies a BigQuery v2 REST request. It
-// is disjoint from the /v1/projects/ family, /compute/v1/, and /dns/v1/, so
-// registration order relative to every other GCP handler is unconstrained.
+// is disjoint from the /v1/projects/ family, /compute/v1/, and /dns/v1/.
 const pathPrefix = "/bigquery/v2/projects/"
 
 const (
@@ -125,11 +124,6 @@ func parseTablesTail(parts []string, rt route) (route, bool) {
 	}
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts /bigquery/v2/projects/{p}/datasets[...] paths.
 func (*Handler) claims(r *http.Request) bool {
 	rt, ok := parseRoute(r.URL.Path)
@@ -138,9 +132,9 @@ func (*Handler) claims(r *http.Request) bool {
 
 // Routes declares the datasets and everything below them.
 func (h *Handler) Routes() []server.Route {
-	return sharedpath.Routes("bigquery", h.claims,
+	return server.WithCodec(gcprest.OnePlatform, sharedpath.Routes("bigquery", h.claims,
 		pathPrefix+"{project}/"+segDatasets+"/**",
-	)
+	))
 }
 
 // ServeHTTP routes on the parsed path and method.

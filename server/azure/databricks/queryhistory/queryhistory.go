@@ -19,6 +19,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 )
 
 // Path segment positions after splitting on "/": [api, ver, sql, history, queries].
@@ -36,11 +37,6 @@ type Handler struct{}
 // New returns a query-history handler.
 func New() *Handler { return &Handler{} }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts exactly /api/{ver}/sql/history/queries. Requiring the exact
 // segment count keeps any future sub-resource (e.g. .../queries/{id}) from
 // being swallowed and served an empty list instead of a 501.
@@ -55,9 +51,9 @@ func (*Handler) claims(r *http.Request) bool {
 
 // Routes declares the query history API.
 func (h *Handler) Routes() []server.Route {
-	return []server.Route{{
+	return server.WithCodec(azurearm.JSONDataPlane(azurearm.DatabricksErrors()), []server.Route{{
 		Service: "Microsoft.Databricks", Match: server.Match{Template: "/api/{version}/sql/history/queries"}, Owns: h.claims,
-	}}
+	}})
 }
 
 // listResponse mirrors sql.ListQueriesResponse.

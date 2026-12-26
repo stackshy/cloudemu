@@ -5,7 +5,7 @@
 //
 // Route 53 Resolver uses the AWS JSON 1.1 wire shape (POST + JSON body,
 // dispatched on the X-Amz-Target header with the prefix "Route53Resolver.").
-// The Matches predicate is scoped to that prefix so it never shadows other
+// The route predicate is scoped to that prefix so it never shadows other
 // handlers.
 package route53resolver
 
@@ -30,18 +30,12 @@ func New(d driver.Route53Resolver) *Handler {
 	return &Handler{r53r: d}
 }
 
-// Matches returns true for Route 53 Resolver requests, identified by an
-// X-Amz-Target header of "Route53Resolver.<Operation>".
-func (*Handler) Matches(r *http.Request) bool {
-	return strings.HasPrefix(r.Header.Get("X-Amz-Target"), targetPrefix)
-}
-
 // signingName is the SigV4 signing name of the service.
 const signingName = "route53resolver"
 
 // Routes declares the X-Amz-Target prefix of the service's JSON protocol.
 func (*Handler) Routes() []server.Route {
-	return []server.Route{{Service: signingName, Match: server.Match{TargetPrefix: targetPrefix}}}
+	return server.WithCodec(awsjson.RPC(errorTable()), []server.Route{{Service: signingName, Match: server.Match{TargetPrefix: targetPrefix}}})
 }
 
 // ServeHTTP dispatches operations based on the X-Amz-Target suffix.

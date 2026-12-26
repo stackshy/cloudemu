@@ -17,7 +17,7 @@ import (
 )
 
 // streamsTargetPrefix identifies the DynamoDB Streams data-plane API. It shares
-// the DynamoDB host/port but uses a distinct X-Amz-Target prefix, so its Matches
+// the DynamoDB host/port but uses a distinct X-Amz-Target prefix, so its route
 // predicate is disjoint from the control-plane DynamoDB_20120810.* handler.
 const streamsTargetPrefix = "DynamoDBStreams_20120810."
 
@@ -55,16 +55,9 @@ func NewStreams(db dbdriver.Database) *StreamsHandler {
 	return &StreamsHandler{db: db}
 }
 
-// Matches returns true for DynamoDB Streams requests, identified by an
-// X-Amz-Target header of "DynamoDBStreams_20120810.<Operation>". This prefix is
-// disjoint from DynamoDB_20120810.* (control plane) and AmazonSQS.*.
-func (*StreamsHandler) Matches(r *http.Request) bool {
-	return strings.HasPrefix(r.Header.Get("X-Amz-Target"), streamsTargetPrefix)
-}
-
 // Routes declares the X-Amz-Target prefix of the service's JSON protocol.
 func (*StreamsHandler) Routes() []server.Route {
-	return []server.Route{{Service: iamServicePrefix, Match: server.Match{TargetPrefix: streamsTargetPrefix}}}
+	return server.WithCodec(awsjson.RPC(errorTable()), []server.Route{{Service: iamServicePrefix, Match: server.Match{TargetPrefix: streamsTargetPrefix}}})
 }
 
 // ServeHTTP dispatches DynamoDB Streams operations based on X-Amz-Target.

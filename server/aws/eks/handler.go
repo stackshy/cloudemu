@@ -13,7 +13,7 @@
 // EKS uses REST/JSON (not the AWS query protocol). URL paths follow the
 // shape the SDK emits, e.g. POST /clusters, POST
 // /clusters/{name}/node-groups, POST /clusters/{name}/addons/{addon}/update.
-// The handler's Matches predicate is rooted at /clusters, /tags/ and a few
+// The handler's route is rooted at /clusters, /tags/ and a few
 // exact top-level GET paths so it does not shadow the catch-all S3 handler
 // that may be registered alongside.
 package eks
@@ -27,6 +27,7 @@ import (
 	eksdriver "github.com/stackshy/cloudemu/v2/providers/aws/eks/driver"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsidentity"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 )
 
 const (
@@ -85,14 +86,6 @@ func New(eks eksdriver.EKS) *Handler {
 // key alone, so sessions STS minted are not recognized.
 func (h *Handler) SetIdentities(r *awsidentity.Resolver) { h.identities = r }
 
-// Matches claims requests rooted at /clusters or /tags/, plus the exact
-// GET paths for ListAccessPolicies, DescribeAddonVersions and
-// DescribeAddonConfiguration. It rejects anything else so the catch-all S3
-// handler can serve unrelated REST URLs without interference.
-func (*Handler) Matches(r *http.Request) bool {
-	return claimsRequest(r)
-}
-
 // signingName is the SigV4 signing name of the service.
 const signingName = "eks"
 
@@ -100,13 +93,13 @@ const signingName = "eks"
 // before it claimed, so its tag route is a predicate the router tries in
 // declared order, after theirs.
 func (*Handler) Routes() []server.Route {
-	return []server.Route{
+	return server.WithCodec(awsjson.REST(errorTable()), []server.Route{
 		{Service: signingName, Match: server.Match{Template: pathPrefix + "/**"}, Owns: claimsRequest},
 		{Service: signingName, Match: server.Match{Template: pathAccessPolicies, Methods: []string{http.MethodGet}}, Owns: claimsRequest},
 		{Service: signingName, Match: server.Match{Template: pathAddonVersions, Methods: []string{http.MethodGet}}, Owns: claimsRequest},
 		{Service: signingName, Match: server.Match{Template: pathAddonSchemas, Methods: []string{http.MethodGet}}, Owns: claimsRequest},
 		{Service: signingName, Owns: claimsRequest},
-	}
+	})
 }
 
 // claimsRequest reports whether r is a request this handler serves.

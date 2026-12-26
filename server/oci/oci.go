@@ -24,6 +24,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/oci/vault"
 	"github.com/stackshy/cloudemu/v2/server/oci/vcn"
 	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
+	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
@@ -118,6 +119,7 @@ func assemble(d Drivers) *server.Server {
 	}
 
 	srv := server.MustNew(server.Gates{Cloud: "oci"}, handlers(d)...)
+	srv.SetNotImplemented(ocirest.OCI.WriteNotImplemented)
 
 	if d.EnforceAuth {
 		keys, ok := d.Identity.(iamdriver.OCIAPIKeys)
@@ -171,8 +173,7 @@ func handlers(d Drivers) []server.Handler {
 		hs = append(hs, vcnHandler)
 	}
 
-	// Compute shares VCN's /20160918 prefix; the two claim disjoint
-	// collections, so registration order between them does not matter.
+	// Compute shares VCN's /20160918 prefix; the two claim disjoint collections.
 	if d.Compute != nil {
 		computeHandler := compute.New(d.Compute, d.WorkRequests)
 		computeHandler.SetCompartmentChecker(checker)
@@ -202,7 +203,7 @@ func handlers(d Drivers) []server.Handler {
 		hs = append(hs, vaultHandler)
 	}
 
-	// Kubernetes data-plane API. Matches /k8s/{uid}/..., disjoint from every
+	// Kubernetes data-plane API. It serves /k8s/{uid}/..., disjoint from every
 	// other OCI path, as on the AWS, Azure and GCP ports.
 	if d.K8sAPI != nil {
 		hs = append(hs, k8sserver.New(d.K8sAPI))

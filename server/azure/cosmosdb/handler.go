@@ -241,7 +241,7 @@ func (h *Handler) dropContainer(table string) {
 // databaseAccount actually registered through the shared ARM control plane
 // (isAccount). Any other first segment ("dbs"/"offers" of the default account,
 // or a blob container/virtual-directory prefix when blob and cosmos share one
-// listener) is left unpeeled so Matches declines it and the request falls
+// listener) is left unpeeled so the route declines it and the request falls
 // through to the blob handler. This keeps an account literally named "dbs" or
 // "offers" reachable while never stealing a blob path.
 //
@@ -369,11 +369,6 @@ func isCosmosAuth(auth string) bool {
 		strings.HasPrefix(auth, "type=aad&")
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims returns true for the Cosmos data plane URLs we serve: the account
 // root probe (GET / or GET /{account}), the /dbs/... resource tree, and the
 // /offers throughput resource, each optionally under a /{account} prefix.
@@ -390,18 +385,17 @@ func (h *Handler) claims(r *http.Request) bool {
 
 	account, rest := h.splitAccount(r.Host, r.URL.Path)
 
-	// A bare "/{account}" carrying a query string is more likely a blob
-	// container/root operation than a Cosmos account probe (which carries none),
-	// so decline it and let the blob handler, registered after this one, serve it.
+	// A bare "/{account}" with a query string is a blob container request; a Cosmos
+	// account probe carries none.
 	if account != "" && rest == "/" && r.URL.RawQuery != "" {
 		return false
 	}
 
 	// A root request carrying comp= or restype= is a Storage account-level call
-	// (list queues or containers, service properties, account information,
-	// find blobs by tags), not a Cosmos account probe (which carries no query).
-	// Decline it so the Queue, Table and Blob handlers, registered after this
-	// one, serve it.
+	// (list queues or containers, service properties, account information, find
+	// blobs by tags), not a Cosmos account probe (which carries no query). Decline
+	// it so the Queue, Table and Blob handlers, registered after this one, serve
+	// it.
 	if q := r.URL.Query(); rest == "/" && (q.Has("comp") || q.Has("restype")) {
 		return false
 	}
@@ -420,7 +414,9 @@ func isServedPath(rest string) bool {
 // account or a resource name depending on the accounts that exist, which
 // shows only in stored state, so the data plane is a group the router asks.
 func (h *Handler) Routes() []server.Route {
-	return []server.Route{{Service: armProvider, Group: dataPlaneGroup, Owns: azurearm.OffStorageHost, Probe: h.claims}}
+	return server.WithCodec(azurearm.JSONDataPlane(azurearm.CosmosErrors()), []server.Route{
+		{Service: armProvider, Group: dataPlaneGroup, Owns: azurearm.OffStorageHost, Probe: h.claims},
+	})
 }
 
 // dataPlaneGroup is the route group of the Cosmos DB data plane.

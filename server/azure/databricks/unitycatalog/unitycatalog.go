@@ -30,6 +30,7 @@ import (
 	"sync"
 
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 )
 
 const maxBodyBytes = 5 << 20
@@ -98,11 +99,6 @@ func New() *Handler {
 	}
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts /api/{ver}/unity-catalog/{catalogs,schemas,tables}/... paths.
 // It deliberately does not claim metastores, external-locations,
 // storage-credentials, or volumes.
@@ -131,7 +127,7 @@ func (h *Handler) Routes() []server.Route {
 		})
 	}
 
-	return routes
+	return server.WithCodec(azurearm.JSONDataPlane(azurearm.DatabricksErrors()), routes)
 }
 
 // ServeHTTP routes by the resource segment after "unity-catalog".
@@ -168,7 +164,7 @@ func itemName(parts []string) string {
 }
 
 // split strips surrounding slashes and returns the path segments, keeping
-// "api" at index 0 for the Matches/ServeHTTP guards.
+// "api" at index 0 for the route and ServeHTTP guards.
 func split(p string) []string {
 	trimmed := strings.Trim(p, "/")
 	if trimmed == "" {

@@ -7,7 +7,7 @@
 //
 // AppFlow routes by HTTP verb + a fixed per-operation path at the root (e.g.
 // POST /create-flow, POST /describe-flow, POST /tags/{resourceArn}); there is no
-// X-Amz-Target header and no version prefix. Matches claims only the exact
+// X-Amz-Target header and no version prefix. The route claims only the exact
 // AppFlow operation paths and /tags paths carrying an AppFlow ARN, so it never
 // shadows the S3 catch-all.
 package appflow
@@ -20,6 +20,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/appflow/driver"
 )
 
@@ -90,15 +91,6 @@ var operations = map[string]func(*Handler, http.ResponseWriter, *http.Request){
 	opDescribeEntity:   (*Handler).describeConnectorEntity,
 }
 
-// Matches claims the exact AppFlow operation paths and /tags paths whose ARN is
-// an AppFlow ARN. Operation paths are POST-only, so a GET/PUT/DELETE on an S3
-// bucket that happens to share an operation's name falls through to the S3
-// catch-all. The /tags root is shared with other restJson1 services, so it is
-// claimed only for AppFlow ARNs; a non-AppFlow ARN falls through.
-func (*Handler) Matches(r *http.Request) bool {
-	return claimsRequest(r)
-}
-
 // signingName is the SigV4 signing name of the service.
 const signingName = "appflow"
 
@@ -115,7 +107,7 @@ func (*Handler) Routes() []server.Route {
 		})
 	}
 
-	return append(routes, server.Route{Service: signingName, Owns: claimsRequest})
+	return server.WithCodec(awsjson.REST(awsjson.RESTErrors()), append(routes, server.Route{Service: signingName, Owns: claimsRequest}))
 }
 
 // claimsRequest reports whether r is a request this handler serves.

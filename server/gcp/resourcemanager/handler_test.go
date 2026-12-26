@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 )
 
 // TestGetProject: projects.get reports the project ACTIVE with a number, which
@@ -58,8 +59,8 @@ func TestMatches(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			r := httptest.NewRequest(tc.method, tc.path, nil)
-			if got := h.Matches(r); got != tc.want {
-				t.Fatalf("Matches(%s %s) = %v, want %v", tc.method, tc.path, got, tc.want)
+			if got := servetest.Claims(h, r); got != tc.want {
+				t.Fatalf("claims(%s %s) = %v, want %v", tc.method, tc.path, got, tc.want)
 			}
 		})
 	}

@@ -3,6 +3,8 @@ package server_test
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"io"
 	"net/http"
@@ -10,20 +12,26 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
+	awssdk "github.com/aws/aws-sdk-go-v2/aws"
+	v4 "github.com/aws/aws-sdk-go-v2/aws/signer/v4"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	ocmprovider "github.com/stackshy/cloudemu/v2/providers/openshift/ocm"
 	"github.com/stackshy/cloudemu/v2/server"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
+	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	k8sserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
 	ociserver "github.com/stackshy/cloudemu/v2/server/oci"
 	ocmserver "github.com/stackshy/cloudemu/v2/server/openshift/ocm"
+	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
 // routed is a handler that declares the routes it is given.
@@ -32,7 +40,6 @@ type routed struct {
 	routes []server.Route
 }
 
-func (*routed) Matches(*http.Request) bool                   { return false }
 func (*routed) ServeHTTP(http.ResponseWriter, *http.Request) {}
 func (h *routed) Routes() []server.Route                     { return h.routes }
 
@@ -393,7 +400,7 @@ func TestRouterRejectsBadRoutes(t *testing.T) {
 
 type undeclared struct{}
 
-func (undeclared) Matches(*http.Request) bool                   { return false }
+func (undeclared) Routes() []server.Route                       { return nil }
 func (undeclared) ServeHTTP(http.ResponseWriter, *http.Request) {}
 
 // countingBody counts the reads of a body.
@@ -472,34 +479,122 @@ type errReader struct{}
 
 func (errReader) Read([]byte) (int, error) { return 0, errRead }
 
-// declaredServers builds every server whose handlers declare routes so far.
+// declaredServers builds every server cloudemu has, over its full set of
+// drivers. Building one fails when a handler declares no routes or two routes
+// overlap. The Azure server does not show its handlers; server/azure lists
+// them.
 func declaredServers(t *testing.T) map[string][]server.Handler {
 	t.Helper()
 
-	d := ociserver.DriversFrom(cloudemu.NewOCI())
 	k8s := kubernetes.NewAPIServer()
-	d.K8sAPI = k8s
+
+	aws := awsserver.DriversFrom(cloudemu.NewAWS())
+	aws.K8sAPI = k8s
+
+	az := azureserver.DriversFrom(cloudemu.NewAzure())
+	az.K8sAPI = k8s
+	azureserver.New(az)
+
+	gcp := gcpserver.DriversFrom(cloudemu.NewGCP())
+	gcp.K8sAPI = k8s
+
+	oci := ociserver.DriversFrom(cloudemu.NewOCI())
+	oci.K8sAPI = k8s
 
 	return map[string][]server.Handler{
-		"aws":                 server.HandlersOf(awsserver.New(awsserver.DriversFrom(cloudemu.NewAWS()))),
-		"gcp":                 server.HandlersOf(gcpserver.New(gcpserver.DriversFrom(cloudemu.NewGCP()))),
-		"oci":                 server.HandlersOf(ociserver.New(d)),
+		"aws":                 server.HandlersOf(awsserver.New(aws)),
+		"gcp":                 server.HandlersOf(gcpserver.New(gcp)),
+		"oci":                 server.HandlersOf(ociserver.New(oci)),
 		"ocm":                 {ocmserver.New(ocmprovider.New(config.NewOptions()))},
 		"kubernetes":          {k8sserver.New(k8s)},
 		"kubernetes-listener": {k8sserver.NewListener(k8s)},
 	}
 }
 
-// TestGuardRoutesDeclared builds the router of every server whose handlers
-// declare routes: each handler declares routes, every route names its
-// service, and no two routes overlap.
+// TestGuardRoutesDeclared builds the server of every cloud: each handler
+// declares routes, every route names its service, and no two routes overlap.
 func TestGuardRoutesDeclared(t *testing.T) {
 	for name, hs := range declaredServers(t) {
 		t.Run(name, func(t *testing.T) {
+			assert.NotEmpty(t, hs)
+
 			_, err := server.NewRouter(hs)
 			require.NoError(t, err)
 		})
 	}
+}
+
+// TestRoutesLeaveBodyIntact checks that no route predicate of a cloud's
+// handlers truncates a large body: a gate and the handler read the same
+// request afterwards. server/azure checks the Azure handlers.
+func TestRoutesLeaveBodyIntact(t *testing.T) {
+	for name, hs := range declaredServers(t) {
+		t.Run(name, func(t *testing.T) { servetest.CheckBodyIntact(t, hs) })
+	}
+}
+
+// TestSignedGlobalServicesRoute sends a SigV4-signed IAM CreateUser and STS
+// GetCallerIdentity to the AWS server with auth on. The call must be routed to
+// its service and then verified: the router reads the form and leaves the body
+// whole for the signature hash.
+func TestSignedGlobalServicesRoute(t *testing.T) {
+	p := cloudemu.NewAWS()
+	require.NoError(t, createAdmin(t, p.IAM))
+
+	key, err := p.IAM.CreateAccessKey(t.Context(), iamdriver.AccessKeyConfig{UserName: "admin"})
+	require.NoError(t, err)
+
+	d := awsserver.DriversFrom(p)
+	d.EnforceAuth = true
+
+	ts := httptest.NewServer(awsserver.New(d))
+	defer ts.Close()
+
+	for _, tc := range []struct{ service, action, want string }{
+		{"iam", "Action=CreateUser&UserName=signed&Version=2010-05-08", "<UserName>signed</UserName>"},
+		{"sts", "Action=GetCallerIdentity&Version=2011-06-15", "user/admin"},
+	} {
+		for secret, status := range map[string]int{key.SecretAccessKey: http.StatusOK, "wrong": http.StatusForbidden} {
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, ts.URL+"/", strings.NewReader(tc.action))
+			require.NoError(t, err)
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+
+			sum := sha256.Sum256([]byte(tc.action))
+			creds := awssdk.Credentials{AccessKeyID: key.AccessKeyID, SecretAccessKey: secret}
+			require.NoError(t, v4.NewSigner().SignHTTP(t.Context(), creds, req, hex.EncodeToString(sum[:]), tc.service, "us-east-1", time.Now()))
+
+			resp, err := ts.Client().Do(req)
+			require.NoError(t, err)
+
+			body, err := io.ReadAll(resp.Body)
+			require.NoError(t, err)
+			require.NoError(t, resp.Body.Close())
+
+			assert.Equal(t, status, resp.StatusCode, "%s: %s", tc.service, body)
+
+			if status == http.StatusOK {
+				assert.Contains(t, string(body), tc.want)
+			}
+		}
+	}
+}
+
+// createAdmin creates the user admin, who may do everything.
+func createAdmin(t *testing.T, iam iamdriver.IAM) error {
+	t.Helper()
+
+	if _, err := iam.CreateUser(t.Context(), iamdriver.UserConfig{Name: "admin"}); err != nil {
+		return err
+	}
+
+	policy, err := iam.CreatePolicy(t.Context(), iamdriver.PolicyConfig{
+		Name: "all", PolicyDocument: `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"*","Resource":"*"}]}`,
+	})
+	if err != nil {
+		return err
+	}
+
+	return iam.AttachUserPolicy(t.Context(), "admin", policy.ARN)
 }
 
 // TestKubernetesListenerRoutesEveryPath checks that the Kubernetes listener,

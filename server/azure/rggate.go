@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/azure/resourcegroups"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 )
@@ -21,7 +22,7 @@ import (
 // themselves (create/get/delete the group, Provider == "") and
 // subscription-scoped operations (ResourceGroup == "") are exempt, so an RG can
 // always be created and the gate never blocks its own precondition.
-func newResourceGroupGate(rg *resourcegroups.Handler) preDispatch {
+func newResourceGroupGate(rg *resourcegroups.Handler, resolve resolver) preDispatch {
 	return func(w http.ResponseWriter, r *http.Request) (*http.Request, bool) {
 		if !isControlPlane(r.URL.Path) {
 			return r, true
@@ -36,9 +37,7 @@ func newResourceGroupGate(rg *resourcegroups.Handler) preDispatch {
 			return r, true
 		}
 
-		azurearm.WriteError(w, http.StatusNotFound, "ResourceGroupNotFound",
-			fmt.Sprintf("Resource group '%s' could not be found.", rp.ResourceGroup))
-
-		return r, false
+		return refuse(w, r, resolve, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonResourceGroupNotFound,
+			fmt.Sprintf("Resource group '%s' could not be found.", rp.ResourceGroup)))
 	}
 }

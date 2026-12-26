@@ -24,7 +24,7 @@
 //
 // Location-scoped operations: Cloud Deploy's operations live under
 // /v1/projects/{p}/locations/{l}/operations, the same space the shared GCP LRO
-// poller owns. Matches returns false for operation paths when a shared registry
+// poller owns. The route returns false for operation paths when a shared registry
 // is wired, letting that poller win; a standalone package server (no registry)
 // serves its own polls. The deliveryPipelines/targets resource-type guard keeps
 // this handler disjoint from every other /v1/projects/ handler (Composer's
@@ -159,11 +159,6 @@ func knownResource(seg string) bool {
 // serviceLabel is the googleapis host label of the API.
 const serviceLabel = "clouddeploy"
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts /v1/projects/{p}/locations/{l}/{deliveryPipelines|targets|
 // operations}[/…] paths. The deliveryPipelines/targets guard keeps it disjoint
 // from the other /v1/projects/ handlers. An operations path is claimed only when
@@ -184,9 +179,9 @@ func (h *Handler) claims(r *http.Request) bool {
 
 // Routes declares the pipelines and targets and, shared, the operations.
 func (h *Handler) Routes() []server.Route {
-	return append(sharedpath.LocationRoutes(serviceLabel, h.claims, pipelinesColl, targetsColl),
+	return server.WithCodec(gcprest.OnePlatform, append(sharedpath.LocationRoutes(serviceLabel, h.claims, pipelinesColl, targetsColl),
 		sharedpath.LocationOperations().Choose(serviceLabel, h.claims),
-	)
+	))
 }
 
 // ServeHTTP routes on the parsed path and method.

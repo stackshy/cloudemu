@@ -13,6 +13,7 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/server/azure/resourcegroups"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -268,12 +269,12 @@ func TestMoveRoutes(t *testing.T) {
 
 	req := httptest.NewRequestWithContext(context.Background(), http.MethodPost,
 		groupPath("src")+"/validatemoveresources"+mvAPI, nil)
-	if !h.Matches(req) {
+	if !servetest.Claims(h, req) {
 		t.Error("handler does not claim a lower-case validatemoveresources path")
 	}
 
 	other := httptest.NewRequestWithContext(context.Background(), http.MethodPost, groupPath("src")+"/moveSomething"+mvAPI, nil)
-	if h.Matches(other) {
+	if servetest.Claims(h, other) {
 		t.Error("handler claims an unknown resource-group action")
 	}
 }

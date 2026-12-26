@@ -180,11 +180,6 @@ func parseScope(parts []string, providerIdx int) sbPath {
 	return sp
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts Service Bus ARM paths plus data-plane URLs ending in
 // /messages or /messages/head.
 //
@@ -195,9 +190,9 @@ func (h *Handler) Matches(r *http.Request) bool {
 // endpoint. To keep the Queue Storage message plane alive, Service Bus claims a
 // flat "/{entity}/messages" request ONLY when {entity} resolves to a Service
 // Bus queue or topic it actually holds; otherwise it declines so the request
-// falls through to the Queue Storage handler (registered after this one).
-// Subscription-addressed paths ("/{topic}/subscriptions/{sub}/messages") have
-// no Queue Storage counterpart, so they are always Service Bus's to serve.
+// falls through to the Queue Storage handler. Subscription-addressed paths
+// ("/{topic}/subscriptions/{sub}/messages") have no Queue Storage counterpart,
+// so they are always Service Bus's to serve.
 func (h *Handler) claims(r *http.Request) bool {
 	if isDataPlanePath(r.URL.Path) {
 		return h.claimsDataPlane(r)
@@ -217,8 +212,8 @@ func (h *Handler) claims(r *http.Request) bool {
 // Bus entity or a storage queue shows only in stored state, so the data plane
 // is a group the router asks.
 func (h *Handler) Routes() []server.Route {
-	return append(server.ARMRoutes(providerName, claimsARM, resourceType, checkNamePath),
-		server.Route{Service: providerName, Group: dataPlaneGroup, Owns: isEntityPath, Probe: h.claims})
+	return server.WithCodec(azurearm.ARM, append(server.ARMRoutes(providerName, claimsARM, resourceType, checkNamePath),
+		server.Route{Service: providerName, Group: dataPlaneGroup, Owns: isEntityPath, Probe: h.claims}))
 }
 
 // dataPlaneGroup is the route group of the messaging data plane.

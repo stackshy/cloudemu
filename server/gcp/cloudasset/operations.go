@@ -8,6 +8,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	"github.com/stackshy/cloudemu/v2/services/cloudasset/driver"
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
@@ -19,11 +20,6 @@ type OperationsHandler struct{ ops opdriver.Operations }
 // NewOperations returns the Cloud Asset operations handler over ops.
 func NewOperations(ops opdriver.Operations) *OperationsHandler { return &OperationsHandler{ops: ops} }
 
-// Matches reports whether the handler serves r.
-func (h *OperationsHandler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts /v1/{parent}/operations/cloudemu-export-{id}. Other services
 // serve the other operations below a project.
 func (*OperationsHandler) claims(r *http.Request) bool {
@@ -34,10 +30,10 @@ func (*OperationsHandler) claims(r *http.Request) bool {
 // Routes declares the polls of the exports. In a project the route is more
 // exact than Cloud SQL's operations, which serve the rest.
 func (h *OperationsHandler) Routes() []server.Route {
-	return sharedpath.Routes(serviceLabel, h.claims,
+	return server.WithCodec(gcprest.OnePlatform, sharedpath.Routes(serviceLabel, h.claims,
 		apiPrefix+"{scopeType}/{scope}/operations/{operation}",
 		apiPrefix+"projects/{project}/operations/{operation}",
-	)
+	))
 }
 
 // ServeHTTP answers a poll with the recorded operation, or 404 for a name that

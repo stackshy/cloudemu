@@ -115,11 +115,6 @@ func dispatch(w http.ResponseWriter, r *http.Request, action string, routes map[
 	rt.fn(w, r)
 }
 
-// Matches reports whether the handler serves r.
-func (h *DataPlaneHandler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts /api/{ver}/{instance-pools,clusters,jobs,permissions}/... paths.
 func (*DataPlaneHandler) claims(r *http.Request) bool {
 	parts := dpSplit(r.URL.Path)
@@ -146,7 +141,7 @@ func (h *DataPlaneHandler) Routes() []server.Route {
 		})
 	}
 
-	return routes
+	return server.WithCodec(azurearm.JSONDataPlane(azurearm.DatabricksErrors()), routes)
 }
 
 // ServeHTTP routes by resource and action.
@@ -202,7 +197,7 @@ func (h *DataPlaneHandler) servePoliciesResource(w http.ResponseWriter, r *http.
 
 // dpSplit strips the leading "/api/" and returns [ver, resource, action, ...].
 // Path /api/2.1/clusters/create → ["2.1","clusters","create"]; the leading
-// "api" is kept at index 0 for the Matches/ServeHTTP guards.
+// "api" is kept at index 0 for the route and ServeHTTP guards.
 func dpSplit(p string) []string {
 	trimmed := strings.Trim(p, "/")
 	if trimmed == "" {

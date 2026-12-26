@@ -34,11 +34,6 @@ func NewDataPlane(drv srchdriver.SearchDataPlane) *DataPlaneHandler {
 	return &DataPlaneHandler{dp: drv}
 }
 
-// Matches reports whether the handler serves r.
-func (h *DataPlaneHandler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts the search data-plane roots. A storage account host is never
 // a Search request, so a blob container named "indexes" stays with storage.
 func (*DataPlaneHandler) claims(r *http.Request) bool {
@@ -61,7 +56,7 @@ func (h *DataPlaneHandler) Routes() []server.Route {
 		routes = append(routes, server.Route{Service: searchProvider, Match: server.Match{PathPrefix: "/" + root}, Owns: h.claims})
 	}
 
-	return routes
+	return server.WithCodec(azurearm.DataPlane(azurearm.DataPlaneErrors()), routes)
 }
 
 func splitPath(p string) []string {

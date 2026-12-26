@@ -189,6 +189,16 @@ const (
 	codeLinkedAuthFailed   = "LinkedAuthorizationFailed"
 )
 
+// The reasons the Resource Manager refuses a request for before its resource
+// provider sees it. Each is the ARM code itself.
+const (
+	ReasonScopeLocked           = "ScopeLocked"
+	ReasonMissingAPIVersion     = "MissingApiVersionParameter"
+	ReasonInvalidAPIVersion     = "InvalidApiVersionParameter"
+	ReasonResourceGroupNotFound = "ResourceGroupNotFound"
+	ReasonNotRegistered         = "MissingSubscriptionRegistration"
+)
+
 // Errors holds the ARM answer of every cerrors code. A service replaces the
 // codes its resource provider documents.
 // https://learn.microsoft.com/en-us/azure/azure-resource-manager/troubleshooting/common-deployment-errors
@@ -210,7 +220,12 @@ func Errors() wire.Table[Entry] {
 			cerrors.Aborted:           {Status: http.StatusPreconditionFailed, Code: codePreconditionFailed},
 		},
 		Reasons: map[string]Entry{
-			codeLinkedAuthFailed: {Status: http.StatusForbidden, Code: codeLinkedAuthFailed},
+			codeLinkedAuthFailed:        {Status: http.StatusForbidden, Code: codeLinkedAuthFailed},
+			ReasonScopeLocked:           {Status: http.StatusConflict, Code: ReasonScopeLocked},
+			ReasonMissingAPIVersion:     {Status: http.StatusBadRequest, Code: ReasonMissingAPIVersion},
+			ReasonInvalidAPIVersion:     {Status: http.StatusBadRequest, Code: ReasonInvalidAPIVersion},
+			ReasonResourceGroupNotFound: {Status: http.StatusNotFound, Code: ReasonResourceGroupNotFound},
+			ReasonNotRegistered:         {Status: http.StatusConflict, Code: ReasonNotRegistered},
 		},
 	}
 }

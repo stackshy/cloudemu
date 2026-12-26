@@ -100,11 +100,6 @@ func parseRoute(urlPath string) (route, bool) {
 	}
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts the Dataform repositories hierarchy. The repositories
 // resource-segment guard keeps it disjoint from every other /v1beta1/projects/
 // handler.
@@ -119,9 +114,9 @@ func (h *Handler) claims(r *http.Request) bool {
 
 // Routes declares the repositories, shared with other services on v1.
 func (h *Handler) Routes() []server.Route {
-	return []server.Route{
+	return server.WithCodec(gcprest.OnePlatform, []server.Route{
 		sharedpath.Shared(repositoriesSeg).Choose(sharedpath.Dataform, h.claims),
-	}
+	})
 }
 
 // ServeHTTP routes on whether the path addresses a collection or an item, then

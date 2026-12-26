@@ -102,11 +102,6 @@ func parseMLPath(urlPath string) (mlPath, bool) {
 	return p, true
 }
 
-// Matches reports whether the handler serves r.
-func (h *MachineLearningHandler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts Microsoft.MachineLearningServices ARM paths.
 func (*MachineLearningHandler) claims(r *http.Request) bool {
 	p, ok := parseMLPath(r.URL.Path)
@@ -116,7 +111,9 @@ func (*MachineLearningHandler) claims(r *http.Request) bool {
 
 // Routes declares every resource type of the Machine Learning namespace.
 func (h *MachineLearningHandler) Routes() []server.Route {
-	return []server.Route{{Service: mlProvider, Match: server.Match{ARM: &server.ARMType{Namespace: mlProvider}}, Owns: h.claims}}
+	return server.WithCodec(azurearm.ARM, []server.Route{
+		{Service: mlProvider, Match: server.Match{ARM: &server.ARMType{Namespace: mlProvider}}, Owns: h.claims},
+	})
 }
 
 // ServeHTTP routes by the top-level resource type.

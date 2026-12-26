@@ -4,14 +4,13 @@
 // registered with this handler and the operations work end-to-end against an
 // in-memory driver.
 //
-// MSK uses path + HTTP-method routing under three version-path prefixes:
-// /v1/, /api/v2/, and /replication/v1/. Matches claims a request only when its
-// path starts with one of those prefixes AND the next segment is a known MSK
+// MSK uses path + HTTP-method routing under three version-path prefixes: /v1/,
+// /api/v2/, and /replication/v1/. The route claims a request only when its path
+// starts with one of those prefixes AND the next segment is a known MSK
 // collection root, so it is disjoint from every other handler and from the S3
 // catch-all. (A hypothetical S3 bucket literally named "v1", "api", or
 // "replication" whose first key segment collided with an MSK root would be
-// shadowed. This is an accepted, documented limitation: such bucket names are
-// not used by real workloads and MSK must register before S3.)
+// shadowed.
 package kafka
 
 import (
@@ -20,6 +19,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/kafka/driver"
 )
 
@@ -37,7 +37,7 @@ const (
 )
 
 // mskRoots returns the known MSK collection roots below a version prefix.
-// Matches gates on these so the handler never claims an unrelated REST path.
+// The route gates on these so the handler never claims an unrelated REST path.
 func mskRoots() map[string]struct{} {
 	return map[string]struct{}{
 		rootClusters:                {},
@@ -76,12 +76,6 @@ func prefixOf(path string) string {
 	}
 }
 
-// Matches claims requests under an MSK version prefix whose first segment below
-// the prefix is a known MSK collection root.
-func (*Handler) Matches(r *http.Request) bool {
-	return claimsRequest(r)
-}
-
 // signingName is the SigV4 signing name of the service.
 const signingName = "kafka"
 
@@ -90,11 +84,11 @@ const signingName = "kafka"
 // other services, so a /v1/ call is a predicate the router tries in declared
 // order.
 func (*Handler) Routes() []server.Route {
-	return []server.Route{
+	return server.WithCodec(awsjson.REST(errorTable()), []server.Route{
 		{Service: signingName, Match: server.Match{PathPrefix: prefixReplication}, Owns: claimsRequest},
 		{Service: signingName, Match: server.Match{PathPrefix: prefixV2}, Owns: claimsRequest},
 		{Service: signingName, Owns: claimsRequest},
-	}
+	})
 }
 
 // claimsRequest reports whether r is a request this handler serves.

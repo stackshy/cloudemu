@@ -59,11 +59,6 @@ const (
 	partsNested   = 4 // /v1/projects/{p}/{type}/{name}/{subtype}
 )
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts /v1/projects/{p}/{topics|subscriptions|snapshots}[...].
 func (*Handler) claims(r *http.Request) bool {
 	if !strings.HasPrefix(r.URL.Path, pathPrefix) {
@@ -82,8 +77,9 @@ func (*Handler) claims(r *http.Request) bool {
 
 // Routes declares the topics, subscriptions, snapshots and schemas.
 func (h *Handler) Routes() []server.Route {
-	return sharedpath.ProjectRoutes("pubsub", h.claims, resTopics, resSubscriptions, resSnapshots, resSchemas,
-		resSchemas+":"+verbValidate, resSchemas+":validateMessage")
+	return server.WithCodec(gcprest.OnePlatform,
+		sharedpath.ProjectRoutes("pubsub", h.claims, resTopics, resSubscriptions, resSnapshots, resSchemas,
+		resSchemas+":"+verbValidate, resSchemas+":validateMessage"))
 }
 
 // ServeHTTP routes by URL shape.

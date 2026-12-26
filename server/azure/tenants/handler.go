@@ -30,11 +30,6 @@ func New(tenantID string) *Handler {
 	return &Handler{tenantID: tenantID}
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts a GET of the /tenants collection. The path carries no deeper
 // segments in the real API, so only the bare collection is claimed.
 func (*Handler) claims(r *http.Request) bool {
@@ -43,9 +38,9 @@ func (*Handler) claims(r *http.Request) bool {
 
 // Routes declares the tenants collection.
 func (h *Handler) Routes() []server.Route {
-	return []server.Route{{
+	return server.WithCodec(azurearm.ARM, []server.Route{{
 		Service: "Microsoft.Resources", Match: server.Match{Template: basePath, Methods: []string{http.MethodGet}}, Owns: h.claims,
-	}}
+	}})
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, _ *http.Request) {

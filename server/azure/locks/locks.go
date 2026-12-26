@@ -164,11 +164,6 @@ func moreSpecific(a, b lockprov.Lock) bool {
 	return a.Name < b.Name
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts any path carrying the /providers/Microsoft.Authorization/locks
 // segment (case-insensitive), whether a collection URL or a named lock. It does
 // not claim sibling Microsoft.Authorization resources such as roleAssignments or
@@ -181,7 +176,12 @@ func (*Handler) claims(r *http.Request) bool {
 
 // Routes declares the ARM resource types the handler serves.
 func (h *Handler) Routes() []server.Route {
-	return server.ARMRoutes("Microsoft.Authorization", h.claims, "locks")
+	routes := server.ARMRoutes("Microsoft.Authorization", h.claims, "locks")
+	for i := range routes {
+		routes[i].Locks = server.LockExempt
+	}
+
+	return routes
 }
 
 // ServeHTTP routes by whether the URL names a lock (CRUD) or is a collection

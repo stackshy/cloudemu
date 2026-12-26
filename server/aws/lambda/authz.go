@@ -92,11 +92,11 @@ func writeForeignRef(w http.ResponseWriter, ref string) {
 // serves.
 func (*Handler) IAMService() string { return serviceName }
 
-// PublicRequest reports whether r is a call through a function URL whose
+// isOpenFunctionURL reports whether r is a call through a function URL whose
 // AuthType is NONE. Lambda does not authenticate those calls (Lambda
 // Developer Guide, "Control access to Lambda function URLs"), so the gate lets
 // them through unsigned; the handler then requires the public grant.
-func (h *Handler) PublicRequest(r *http.Request) bool {
+func (h *Handler) isOpenFunctionURL(r *http.Request) bool {
 	if op, _ := classify(r); op != opInvokeFunctionURL {
 		return false
 	}
@@ -104,18 +104,6 @@ func (h *Handler) PublicRequest(r *http.Request) bool {
 	cfg, ok := h.resolveURL(r)
 
 	return ok && cfg.AuthType == urlAuthNone
-}
-
-// WriteAccessDenied writes the 403 Lambda returns when IAM denies a call:
-// AccessDeniedException with a {"Type":"User","Message":...} body, or the
-// function URL Forbidden response for a call through a function URL.
-func (*Handler) WriteAccessDenied(w http.ResponseWriter, r *http.Request, msg string) {
-	if isFunctionURLHost(r.Host) {
-		writeFunctionURLForbidden(w)
-		return
-	}
-
-	writeAccessDenied(w, msg)
 }
 
 func writeAccessDenied(w http.ResponseWriter, msg string) {

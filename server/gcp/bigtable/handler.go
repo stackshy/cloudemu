@@ -35,11 +35,6 @@ func New(db btdriver.Admin) *Handler {
 // serviceLabel is the googleapis host label of the API.
 const serviceLabel = "bigtableadmin"
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts /v2 Bigtable Admin paths (instances and their sub-resources,
 // plus the operations collection).
 func (*Handler) claims(r *http.Request) bool {
@@ -62,11 +57,11 @@ func (*Handler) claims(r *http.Request) bool {
 
 // Routes declares the instances and, shared, the operations.
 func (h *Handler) Routes() []server.Route {
-	return append(sharedpath.Routes(serviceLabel, h.claims,
+	return server.WithCodec(gcprest.OnePlatform, append(sharedpath.Routes(serviceLabel, h.claims,
 		basePrefix+"projects/{project}/instances/**",
 	),
 		sharedpath.RootOperations().Choose(serviceLabel, h.claims),
-	)
+	))
 }
 
 // route is a parsed Bigtable Admin request path.

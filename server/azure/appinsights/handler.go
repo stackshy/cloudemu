@@ -12,9 +12,8 @@
 // generic property-echo overlay cannot reach, so it is modeled explicitly here.
 //
 // Component state lives in the provider store (providers/azure/appinsights) so
-// it is persisted; the handler has no driver interface and is always registered. It shares the microsoft.insights provider with the Azure
-// Monitor handler but claims the disjoint "components" resource type, so their
-// registration order is unconstrained.
+// it is persisted; the handler has no driver interface and is always
+// registered.
 package appinsights
 
 import (
@@ -36,11 +35,6 @@ type Handler struct {
 // New returns an Application Insights control-plane handler over store.
 func New(store *aiprov.Mock) *Handler {
 	return &Handler{store: store}
-}
-
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
 }
 
 // claims reports whether r targets a Microsoft.Insights/components URL. The

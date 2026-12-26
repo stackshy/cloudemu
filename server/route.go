@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+
+	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 )
 
 // Route declares one family of requests a Handler serves. A route matches a
@@ -35,6 +37,42 @@ type Route struct {
 	// serves the request. A member without Probe serves every request its
 	// keys and Owns accept, so it is the group's fallback.
 	Probe func(*http.Request) bool
+	// Codec writes the errors raised before the handler runs, such as a missing
+	// signature, in the protocol the route's clients read.
+	Codec Codec
+	// Public reports whether the route serves the request without credentials,
+	// as AWS does for its noAuth operations. Nil means it always needs them. It
+	// must be true only for the exact requests the handler itself serves
+	// publicly, and decide from the method, URL and headers alone: the body is
+	// authorized later.
+	Public func(*http.Request) bool
+	// Locks says whether Azure management locks hold for the route.
+	Locks LockRule
+}
+
+// LockRule says whether a management lock can block a request.
+type LockRule uint8
+
+const (
+	// LockEnforced blocks what a lock covers.
+	LockEnforced LockRule = iota
+	// LockExempt ignores locks. The locks API needs it, or a locked scope could
+	// never be unlocked.
+	LockExempt
+)
+
+// Always is the Public of a route that never needs credentials.
+func Always(*http.Request) bool { return true }
+
+// WithCodec gives c to each of routes that names no codec, and returns routes.
+func WithCodec(c Codec, routes []Route) []Route {
+	for i := range routes {
+		if routes[i].Codec == nil {
+			routes[i].Codec = c
+		}
+	}
+
+	return routes
 }
 
 // Match holds the request keys a route matches on.
@@ -79,21 +117,18 @@ type ARMType struct {
 }
 
 // ARMRoutes declares one route per resource type of an Azure Resource Manager
-// namespace, each narrowed by owns. A type may be nested (see ARMType).
+// namespace, each narrowed by owns, with ARM's errors. A type may be nested
+// (see ARMType).
 func ARMRoutes(namespace string, owns func(*http.Request) bool, types ...string) []Route {
 	routes := make([]Route, 0, len(types))
 
 	for _, t := range types {
-		routes = append(routes, Route{Service: namespace, Match: Match{ARM: &ARMType{Namespace: namespace, Type: t}}, Owns: owns})
+		routes = append(routes, Route{
+			Service: namespace, Match: Match{ARM: &ARMType{Namespace: namespace, Type: t}}, Owns: owns, Codec: azurearm.ARM,
+		})
 	}
 
 	return routes
-}
-
-// RouteDeclarer is a Handler that declares the requests it serves. The router
-// is built from these routes.
-type RouteDeclarer interface {
-	Routes() []Route
 }
 
 // segKind is the kind of one template segment.

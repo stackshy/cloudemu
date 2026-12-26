@@ -25,7 +25,7 @@
 //
 // Location-scoped operations: Certificate Manager's operations live under
 // /v1/projects/{p}/locations/{l}/operations, the same space the shared GCP LRO
-// poller owns. Matches returns false for operation paths when a shared registry
+// poller owns. The route returns false for operation paths when a shared registry
 // is wired, letting that poller win; a standalone package server (no registry)
 // serves its own polls. The certificates/certificateMaps/dnsAuthorizations
 // resource-type guard keeps this handler disjoint from every other
@@ -244,11 +244,6 @@ func (c *collection) nameFor(r *cmdriver.Resource) string {
 // serviceLabel is the googleapis host label of the API.
 const serviceLabel = "certificatemanager"
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts /v1/projects/{p}/locations/{l}/{certificates|certificateMaps|
 // dnsAuthorizations|operations}[/…] paths. The resource-segment guard keeps it
 // disjoint from the other /v1/projects/ handlers. An operations path is claimed
@@ -269,9 +264,10 @@ func (h *Handler) claims(r *http.Request) bool {
 
 // Routes declares the certificate resources and, shared, the operations.
 func (h *Handler) Routes() []server.Route {
-	return append(sharedpath.LocationRoutes(serviceLabel, h.claims, certificatesColl, certMapsColl, dnsAuthsColl),
+	return server.WithCodec(gcprest.OnePlatform,
+		append(sharedpath.LocationRoutes(serviceLabel, h.claims, certificatesColl, certMapsColl, dnsAuthsColl),
 		sharedpath.LocationOperations().Choose(serviceLabel, h.claims),
-	)
+	))
 }
 
 // ServeHTTP routes on the parsed path and method.

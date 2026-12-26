@@ -22,6 +22,7 @@ import (
 	"sync"
 
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 )
 
 const wsfsMaxBodyBytes = 11 << 20
@@ -63,11 +64,6 @@ func New() *Handler {
 	return h
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts /api/{ver}/workspace/... paths.
 func (*Handler) claims(r *http.Request) bool {
 	parts := wsfsSplit(r.URL.Path)
@@ -80,9 +76,9 @@ func (*Handler) claims(r *http.Request) bool {
 
 // Routes declares the Workspace API.
 func (h *Handler) Routes() []server.Route {
-	return []server.Route{{
+	return server.WithCodec(azurearm.JSONDataPlane(azurearm.DatabricksErrors()), []server.Route{{
 		Service: "Microsoft.Databricks", Match: server.Match{Template: "/api/{version}/workspace/**"}, Owns: h.claims,
-	}}
+	}})
 }
 
 // ServeHTTP routes by the action segment.
@@ -113,7 +109,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // wsfsSplit strips surrounding slashes and returns the path segments, keeping
-// the leading "api" at index 0 for the Matches/ServeHTTP guards.
+// the leading "api" at index 0 for the route and ServeHTTP guards.
 func wsfsSplit(p string) []string {
 	trimmed := strings.Trim(p, "/")
 	if trimmed == "" {

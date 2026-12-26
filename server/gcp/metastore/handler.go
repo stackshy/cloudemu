@@ -20,7 +20,7 @@
 //
 // Location-scoped operations: a service's operations live under
 // /v1/projects/{p}/locations/{l}/operations, the same space the shared GCP LRO
-// poller owns. Matches returns false for operation paths when a shared registry
+// poller owns. The route returns false for operation paths when a shared registry
 // is wired, letting that poller win; a standalone package server (no registry)
 // serves its own polls. The services resource-type guard keeps this handler
 // disjoint from every other /v1/projects/ handler (Composer's environments,
@@ -113,11 +113,6 @@ func knownResource(seg string) bool {
 	return seg == servicesColl || seg == operationsSeg
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts /v1/projects/{p}/locations/{l}/{services|operations}[/…] paths.
 // The resource-segment guard keeps it disjoint from the other /v1/projects/
 // handlers. An operations path is claimed only when this handler has no shared
@@ -138,10 +133,10 @@ func (h *Handler) claims(r *http.Request) bool {
 
 // Routes declares the services and operations, shared with other services.
 func (h *Handler) Routes() []server.Route {
-	return []server.Route{
+	return server.WithCodec(gcprest.OnePlatform, []server.Route{
 		sharedpath.Shared(servicesColl).Choose(sharedpath.Metastore, h.claims),
 		sharedpath.LocationOperations().Choose(sharedpath.Metastore, h.claims),
-	}
+	})
 }
 
 // ServeHTTP routes on the parsed path and method.

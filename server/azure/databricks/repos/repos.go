@@ -23,6 +23,7 @@ import (
 	"sync"
 
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 )
 
 const (
@@ -65,11 +66,6 @@ func New() *Handler {
 	}
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts /api/{ver}/repos and /api/{ver}/repos/{repo_id} paths.
 func (*Handler) claims(r *http.Request) bool {
 	parts := split(r.URL.Path)
@@ -79,9 +75,9 @@ func (*Handler) claims(r *http.Request) bool {
 
 // Routes declares the Repos API.
 func (h *Handler) Routes() []server.Route {
-	return []server.Route{{
+	return server.WithCodec(azurearm.JSONDataPlane(azurearm.DatabricksErrors()), []server.Route{{
 		Service: "Microsoft.Databricks", Match: server.Match{Template: "/api/{version}/" + resRepos + "/**"}, Owns: h.claims,
-	}}
+	}})
 }
 
 // ServeHTTP routes by method and by the presence of a {repo_id} segment.
@@ -316,7 +312,7 @@ func view(rp *repo) repoView {
 }
 
 // split strips the leading "/api/" prefix slashes and returns the path
-// segments, keeping "api" at index 0 for the Matches/ServeHTTP guards.
+// segments, keeping "api" at index 0 for the route and ServeHTTP guards.
 func split(p string) []string {
 	trimmed := strings.Trim(p, "/")
 	if trimmed == "" {

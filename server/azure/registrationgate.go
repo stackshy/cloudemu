@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/azure/providers"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 )
@@ -14,7 +15,7 @@ import (
 // https://learn.microsoft.com/en-us/azure/azure-resource-manager/troubleshooting/error-register-resource-provider.
 // Reads and deletes pass. The rule itself (including registration on first
 // use) lives in providers/azure/rpregistration.
-func newRegistrationGate(p *providers.Handler) preDispatch {
+func newRegistrationGate(p *providers.Handler, resolve resolver) preDispatch {
 	return func(w http.ResponseWriter, r *http.Request) (*http.Request, bool) {
 		if r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodDelete ||
 			!isControlPlane(r.URL.Path) {
@@ -27,8 +28,7 @@ func newRegistrationGate(p *providers.Handler) preDispatch {
 		}
 
 		if ok, msg := p.AdmitWrite(rp.Subscription, rp.Provider); !ok {
-			azurearm.WriteError(w, http.StatusConflict, "MissingSubscriptionRegistration", msg)
-			return r, false
+			return refuse(w, r, resolve, cerrors.NewReason(cerrors.FailedPrecondition, azurearm.ReasonNotRegistered, msg))
 		}
 
 		return r, true

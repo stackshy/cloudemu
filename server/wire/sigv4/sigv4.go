@@ -19,13 +19,13 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/authctx"
 )
 
 const (
-	algorithm      = "AWS4-HMAC-SHA256"
-	terminator     = "aws4_request"
-	unsignedStatus = http.StatusForbidden
+	algorithm  = "AWS4-HMAC-SHA256"
+	terminator = "aws4_request"
 	// credScopeParts is AKID/DATE/REGION/SERVICE/aws4_request.
 	credScopeParts = 5
 	// maxClockSkew is the tolerance between a signed request's X-Amz-Date and the
@@ -38,16 +38,6 @@ const (
 	// (not one of the UNSIGNED-PAYLOAD / STREAMING-* sentinels).
 	sha256HexLen = 64
 )
-
-// AuthError is a typed authentication failure carrying the AWS error code and
-// the HTTP status the gate should return.
-type AuthError struct {
-	Code       string
-	Message    string
-	HTTPStatus int
-}
-
-func (e *AuthError) Error() string { return e.Code + ": " + e.Message }
 
 // LookupFunc resolves an access key id to its secret and owning principal. It
 // reports ok=false when the key is unknown.
@@ -111,9 +101,9 @@ func Service(r *http.Request) string {
 
 // Verify checks the request's SigV4 signature against the secret resolved for
 // its access key id. On success it returns the resolved principal; on failure a
-// typed AuthError. body is the buffered request body (the gate reads and
-// restores it). clock drives timestamp-expiry evaluation, so a FakeClock makes
-// it deterministic in tests.
+// cloudemu error whose reason names the fault (see reasons.go). body is the
+// buffered request body (the gate reads and restores it). clock drives
+// timestamp-expiry evaluation, so a FakeClock makes it deterministic in tests.
 //
 // Beyond the signature it enforces two body/time bindings a captured-but-valid
 // signature would otherwise slip past:
@@ -123,7 +113,7 @@ func Service(r *http.Request) string {
 //   - timestamp expiry / clock skew: an X-Amz-Date outside the allowed window
 //     (5-minute skew for header-signed requests, X-Amz-Expires for presigned
 //     URLs) is rejected, so a captured signature cannot be replayed later.
-func Verify(r *http.Request, body []byte, lookup LookupFunc, clock config.Clock) (authctx.Principal, *AuthError) {
+func Verify(r *http.Request, body []byte, lookup LookupFunc, clock config.Clock) (authctx.Principal, error) {
 	in, err := parseInputs(r)
 	if err != nil {
 		return authctx.Principal{}, err
@@ -141,11 +131,7 @@ func Verify(r *http.Request, body []byte, lookup LookupFunc, clock config.Clock)
 
 	secret, principal, ok := lookup(in.accessKeyID)
 	if !ok {
-		return authctx.Principal{}, &AuthError{
-			Code:       "InvalidClientTokenId",
-			Message:    "The security token included in the request is invalid.",
-			HTTPStatus: unsignedStatus,
-		}
+		return authctx.Principal{}, ErrUnknownKey()
 	}
 
 	if aerr := checkContentSHA256(r, body); aerr != nil {
@@ -157,11 +143,8 @@ func Verify(r *http.Request, body []byte, lookup LookupFunc, clock config.Clock)
 	expected := hex.EncodeToString(sign(signingKey(secret, &in), []byte(sts)))
 
 	if !hmac.Equal([]byte(expected), []byte(in.signature)) {
-		return authctx.Principal{}, &AuthError{
-			Code:       "SignatureDoesNotMatch",
-			Message:    "The request signature we calculated does not match the signature you provided.",
-			HTTPStatus: unsignedStatus,
-		}
+		return authctx.Principal{}, cerrors.NewReason(cerrors.Unauthenticated, ReasonBadSignature,
+			"The request signature we calculated does not match the signature you provided.")
 	}
 
 	if aerr := checkExpiry(&in, clock); aerr != nil {
@@ -177,7 +160,7 @@ func Verify(r *http.Request, body []byte, lookup LookupFunc, clock config.Clock)
 // matching signature; re-hashing the body and comparing closes that gap. The
 // UNSIGNED-PAYLOAD and STREAMING-* sentinels carry no body hash, so they are
 // skipped (recognized by not being a 64-char hex digest). Absent header: skip.
-func checkContentSHA256(r *http.Request, body []byte) *AuthError {
+func checkContentSHA256(r *http.Request, body []byte) error {
 	v := r.Header.Get("X-Amz-Content-Sha256")
 	if !isHexSHA256(v) {
 		return nil
@@ -185,11 +168,8 @@ func checkContentSHA256(r *http.Request, body []byte) *AuthError {
 
 	sum := sha256.Sum256(body)
 	if !strings.EqualFold(v, hex.EncodeToString(sum[:])) {
-		return &AuthError{
-			Code:       "XAmzContentSHA256Mismatch",
-			Message:    "The provided 'x-amz-content-sha256' header does not match what was computed.",
-			HTTPStatus: http.StatusBadRequest,
-		}
+		return cerrors.NewReason(cerrors.InvalidArgument, ReasonBodyHashMismatch,
+			"The provided 'x-amz-content-sha256' header does not match what was computed.")
 	}
 
 	return nil
@@ -218,14 +198,10 @@ func isHexSHA256(v string) bool {
 // dated in the future beyond the skew). Verify runs only under EnforceAuth, so
 // an unparseable date fails closed (rejected) rather than silently skipping the
 // skew/expiry check: a real SDK request always carries a parseable timestamp.
-func checkExpiry(in *signInputs, clock config.Clock) *AuthError {
+func checkExpiry(in *signInputs, clock config.Clock) error {
 	signed, ok := parseAmzDate(in.amzDate)
 	if !ok {
-		return &AuthError{
-			Code:       codeAccessDenied,
-			Message:    "Request timestamp is missing or could not be parsed",
-			HTTPStatus: unsignedStatus,
-		}
+		return cerrors.New(cerrors.PermissionDenied, "Request timestamp is missing or could not be parsed")
 	}
 
 	now := clock.Now().UTC()
@@ -268,25 +244,18 @@ func parseAmzDate(s string) (time.Time, bool) {
 	return time.Time{}, false
 }
 
-func expiredErr() *AuthError {
-	return &AuthError{
-		Code:       codeAccessDenied,
-		Message:    "Request has expired",
-		HTTPStatus: unsignedStatus,
-	}
+func expiredErr() error {
+	return cerrors.NewReason(cerrors.Unauthenticated, ReasonRequestExpired, "Request has expired")
 }
 
-func skewErr() *AuthError {
-	return &AuthError{
-		Code:       "RequestTimeTooSkewed",
-		Message:    "The difference between the request time and the current time is too large.",
-		HTTPStatus: unsignedStatus,
-	}
+func skewErr() error {
+	return cerrors.NewReason(cerrors.Unauthenticated, ReasonTimeSkewed,
+		"The difference between the request time and the current time is too large.")
 }
 
 // parseInputs extracts the signing material from either the Authorization
 // header or the presigned query string.
-func parseInputs(r *http.Request) (signInputs, *AuthError) {
+func parseInputs(r *http.Request) (signInputs, error) {
 	if auth := r.Header.Get("Authorization"); strings.HasPrefix(auth, algorithm) {
 		return parseHeader(r, auth)
 	}
@@ -295,15 +264,11 @@ func parseInputs(r *http.Request) (signInputs, *AuthError) {
 		return parsePresigned(r)
 	}
 
-	return signInputs{}, &AuthError{
-		Code:       "MissingAuthenticationToken",
-		Message:    "Request is missing Authentication Token",
-		HTTPStatus: unsignedStatus,
-	}
+	return signInputs{}, ErrMissingToken()
 }
 
 // parseHeader parses the Authorization-header form.
-func parseHeader(r *http.Request, auth string) (signInputs, *AuthError) {
+func parseHeader(r *http.Request, auth string) (signInputs, error) {
 	rest := strings.TrimSpace(strings.TrimPrefix(auth, algorithm))
 
 	var cred, signed, sig string
@@ -330,7 +295,7 @@ func parseHeader(r *http.Request, auth string) (signInputs, *AuthError) {
 }
 
 // parsePresigned parses the presigned query-string form.
-func parsePresigned(r *http.Request) (signInputs, *AuthError) {
+func parsePresigned(r *http.Request) (signInputs, error) {
 	q := r.URL.Query()
 
 	in, aerr := buildInputs(
@@ -350,7 +315,7 @@ func parsePresigned(r *http.Request) (signInputs, *AuthError) {
 }
 
 // buildInputs assembles and validates signInputs from raw fields.
-func buildInputs(cred, signed, sig, amzDate string, presigned bool) (signInputs, *AuthError) {
+func buildInputs(cred, signed, sig, amzDate string, presigned bool) (signInputs, error) {
 	scope := strings.Split(cred, "/")
 	if len(scope) != credScopeParts || signed == "" || sig == "" {
 		return signInputs{}, incompleteErr()
@@ -379,12 +344,9 @@ func buildInputs(cred, signed, sig, amzDate string, presigned bool) (signInputs,
 	}, nil
 }
 
-func incompleteErr() *AuthError {
-	return &AuthError{
-		Code:       "IncompleteSignature",
-		Message:    "Authorization header requires 'Credential', 'SignedHeaders' and 'Signature'.",
-		HTTPStatus: unsignedStatus,
-	}
+func incompleteErr() error {
+	return cerrors.NewReason(cerrors.Unauthenticated, ReasonIncomplete,
+		"Authorization header requires 'Credential', 'SignedHeaders' and 'Signature'.")
 }
 
 // stringToSign builds the SigV4 string-to-sign for a canonical request.

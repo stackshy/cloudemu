@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	nosqlprovider "github.com/stackshy/cloudemu/v2/providers/oci/nosql"
 	ocinosql "github.com/stackshy/cloudemu/v2/server/oci/nosql"
 	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
@@ -122,7 +123,7 @@ func TestMatches(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.expect, h.Matches(httptest.NewRequest(http.MethodGet, tc.path, nil)))
+			assert.Equal(t, tc.expect, servetest.Claims(h, httptest.NewRequest(http.MethodGet, tc.path, nil)))
 		})
 	}
 }

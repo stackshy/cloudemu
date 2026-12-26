@@ -8,7 +8,7 @@
 // FIS routes by HTTP verb + path at the root (e.g. POST /experimentTemplates,
 // GET /experimentTemplates/{id}, PATCH /experimentTemplates/{id},
 // POST /experiments, DELETE /experiments/{id}, POST /tags/{arn}); there is no
-// X-Amz-Target header and no version prefix. Matches claims the
+// X-Amz-Target header and no version prefix. The route claims the
 // /experimentTemplates and /experiments trees, which are distinctive to FIS,
 // and the shared /tags path only when the ARN names a FIS (:fis:) resource, so
 // it runs before the S3 catch-all and never shadows a sibling service's tag
@@ -23,6 +23,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/fis/driver"
 )
 
@@ -49,24 +50,17 @@ func New(d driver.FIS) *Handler {
 	return &Handler{fis: d}
 }
 
-// Matches claims the FIS path shapes. The /experimentTemplates and /experiments
-// trees are unique to FIS. The /tags root is shared with other restJson1
-// services, so it is claimed only for FIS ARNs; a non-FIS ARN falls through.
-func (*Handler) Matches(r *http.Request) bool {
-	return claimsRequest(r)
-}
-
 // signingName is the SigV4 signing name of the service.
 const signingName = "fis"
 
 // Routes declares the FIS REST API. /tags is shared with other services, so
 // a tag call is a predicate the router tries in declared order.
 func (*Handler) Routes() []server.Route {
-	return []server.Route{
+	return server.WithCodec(awsjson.REST(awsjson.RESTErrors()), []server.Route{
 		{Service: signingName, Match: server.Match{Template: "/" + rootTemplates + "/**"}, Owns: claimsRequest},
 		{Service: signingName, Match: server.Match{Template: "/" + rootExperiments + "/**"}, Owns: claimsRequest},
 		{Service: signingName, Owns: claimsRequest},
-	}
+	})
 }
 
 // claimsRequest reports whether r is a request this handler serves.

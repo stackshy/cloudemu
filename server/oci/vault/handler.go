@@ -198,27 +198,6 @@ func (rt route) count() int {
 	return len(rt.Segments)
 }
 
-// Matches claims the Vault collections under /20180608 and the secret bundles
-// under /20190301, and nothing else sharing either prefix.
-func (*Handler) Matches(r *http.Request) bool {
-	rt, ok := parsePath(r.URL.Path)
-	if !ok {
-		return false
-	}
-
-	if rt.Version == apiVersionBundles {
-		return rt.seg(idxCollection) == segSecretBundles
-	}
-
-	switch rt.seg(idxCollection) {
-	case segVaults, segKeys, segSecrets,
-		segEncrypt, segDecrypt, segGenerate, segSign, segVerify, segExportKey:
-		return true
-	}
-
-	return false
-}
-
 // Routes declares the Vault collections and crypto endpoints under /20180608
 // and the secret bundles under /20190301, up to maxPathSegments deep.
 func (*Handler) Routes() []server.Route {
@@ -237,10 +216,10 @@ func (*Handler) Routes() []server.Route {
 		})
 	}
 
-	return append(routes, server.Route{
+	return server.WithCodec(ocirest.OCI, append(routes, server.Route{
 		Service: "secrets",
 		Match:   server.Match{Template: "/" + apiVersionBundles + "/" + segSecretBundles + nested},
-	})
+	}))
 }
 
 // ServeHTTP routes on API version, then on collection.

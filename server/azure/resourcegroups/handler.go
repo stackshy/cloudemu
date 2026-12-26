@@ -237,11 +237,6 @@ func actionKind(action string) routeKind {
 	return kindNone
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts resource-group requests.
 // A path that continues into /providers/... is a resource inside the group (and
 // a .../resources path is the generic resources list); both belong elsewhere.
@@ -255,7 +250,7 @@ func (*Handler) claims(r *http.Request) bool {
 // case-insensitively, so the route is a shape the router tries in declared
 // order.
 func (h *Handler) Routes() []server.Route {
-	return []server.Route{{Service: "Microsoft.Resources", Owns: h.claims}}
+	return server.WithCodec(azurearm.ARM, []server.Route{{Service: "Microsoft.Resources", Owns: h.claims}})
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {

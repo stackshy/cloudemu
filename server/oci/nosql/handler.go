@@ -173,25 +173,13 @@ type route struct {
 	Name       string
 }
 
-// Matches claims /20190828/tables and /20190828/query, and nothing else. The
-// shared work request poller keeps /20190828/workRequests, which this handler
-// deliberately leaves alone.
-func (*Handler) Matches(r *http.Request) bool {
-	rt, ok := parsePath(r.URL.Path)
-	if !ok {
-		return false
-	}
-
-	return rt.Collection == segTables || rt.Collection == segQuery
-}
-
 // Routes declares /20190828/tables and /20190828/query with what nests
 // under them; the shared poller keeps /20190828/workRequests.
 func (*Handler) Routes() []server.Route {
-	return []server.Route{
+	return server.WithCodec(ocirest.OCI, []server.Route{
 		{Service: routeService, Match: server.Match{Template: "/" + apiVersion + "/" + segTables + "/{id?}/{sub?}/{name?}"}},
 		{Service: routeService, Match: server.Match{Template: "/" + apiVersion + "/" + segQuery + "/{id?}/{sub?}/{name?}"}},
-	}
+	})
 }
 
 // routeService is the OCI service the NoSQL routes belong to.

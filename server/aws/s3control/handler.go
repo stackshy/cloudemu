@@ -23,6 +23,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsauthz"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsrestxml"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -53,18 +54,12 @@ func New(b driver.Bucket) *Handler {
 	return &Handler{bucket: b}
 }
 
-// Matches claims /v20180820/tags/ requests that carry the S3 Control account
-// header. It must register before the permissive S3 REST fallback.
-func (*Handler) Matches(r *http.Request) bool {
-	return claimsRequest(r)
-}
-
 // Routes declares the S3 Control tagging API, which carries the account in a
 // header.
 func (*Handler) Routes() []server.Route {
-	return []server.Route{
+	return server.WithCodec(awsrestxml.ErrorResponse("", errorTable()), []server.Route{
 		{Service: serviceName, Match: server.Match{PathPrefix: tagsPrefix}, Owns: claimsRequest},
-	}
+	})
 }
 
 // claimsRequest reports whether r is a request this handler serves.
@@ -74,12 +69,6 @@ func claimsRequest(r *http.Request) bool {
 
 // IAMService returns the IAM service prefix of the operations served here.
 func (*Handler) IAMService() string { return serviceName }
-
-// WriteAccessDenied writes the 403 this service returns when IAM denies a
-// call, in its own XML error shape.
-func (*Handler) WriteAccessDenied(w http.ResponseWriter, _ *http.Request, msg string) {
-	writeError(w, http.StatusForbidden, "AccessDenied", msg)
-}
 
 // IAMChecks names the action and resource of a request. The S3 tagging
 // actions on a bucket are s3:ListTagsForResource, s3:TagResource and

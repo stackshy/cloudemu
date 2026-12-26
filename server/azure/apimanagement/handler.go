@@ -73,11 +73,6 @@ func New(store Store) *Handler {
 	return &Handler{store: store}
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims reports whether r targets an API Management ARM URL: a service (and
 // its children), a soft-deleted service, or checkNameAvailability. The
 // provider and type are matched case-insensitively.

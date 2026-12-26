@@ -21,7 +21,7 @@
 //
 // Location-scoped operations: Backup for GKE's operations live under
 // /v1/projects/{p}/locations/{l}/operations, the same space the shared GCP LRO
-// poller owns. Matches returns false for operation paths when a shared registry
+// poller owns. The route returns false for operation paths when a shared registry
 // is wired, letting that poller win; a standalone package server (no registry)
 // serves its own polls. The backupPlans/restorePlans resource-type guard keeps
 // this handler disjoint from every other /v1/projects/ handler (Composer's
@@ -161,11 +161,6 @@ func knownResource(seg string) bool {
 	return seg == backupPlansColl || seg == restorePlansColl || seg == operationsSeg
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts /v1/projects/{p}/locations/{l}/{backupPlans|restorePlans|
 // operations}[/…] paths. The resource-segment guard keeps it disjoint from the
 // other /v1/projects/ handlers. An operations path is claimed only when this
@@ -187,10 +182,10 @@ func (h *Handler) claims(r *http.Request) bool {
 // Routes declares the restore plans and, shared, the backup plans and
 // operations.
 func (h *Handler) Routes() []server.Route {
-	return append(sharedpath.LocationRoutes(sharedpath.GKEBackup, h.claims, restorePlansColl),
+	return server.WithCodec(gcprest.OnePlatform, append(sharedpath.LocationRoutes(sharedpath.GKEBackup, h.claims, restorePlansColl),
 		sharedpath.Shared(backupPlansColl).Choose(sharedpath.GKEBackup, h.claims),
 		sharedpath.LocationOperations().Choose(sharedpath.GKEBackup, h.claims),
-	)
+	))
 }
 
 // ServeHTTP routes on the parsed path and method.

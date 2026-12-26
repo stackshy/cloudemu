@@ -145,11 +145,6 @@ func parseRoute(urlPath string) (route, bool) {
 	}
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts only genuinely-Filestore traffic on the /v1/projects/{p}/
 // locations/{l}/instances path it shares with Memorystore; see the package doc
 // for the content/ownership disambiguation.
@@ -191,10 +186,10 @@ func (h *Handler) claims(r *http.Request) bool {
 
 // Routes declares the instances and operations, shared with other services.
 func (h *Handler) Routes() []server.Route {
-	return []server.Route{
+	return server.WithCodec(gcprest.OnePlatform, []server.Route{
 		sharedpath.Shared(instancesSeg).Choose(sharedpath.File, h.claims),
 		sharedpath.LocationOperations().Choose(sharedpath.File, h.claims),
-	}
+	})
 }
 
 // bodyLooksLikeFilestore reports whether a POST /instances body is a Filestore

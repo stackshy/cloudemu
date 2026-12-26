@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/oci/objectstorage"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
@@ -40,7 +41,7 @@ func newAuthGate(
 		}
 
 		if !signedByKnownKey(r, keys, clock) {
-			ocirest.WriteError(w, r, http.StatusUnauthorized, "NotAuthenticated", notAuthenticatedMsg)
+			ocirest.OCI.WriteError(w, r, cerrors.New(cerrors.Unauthenticated, notAuthenticatedMsg))
 			return r, false
 		}
 

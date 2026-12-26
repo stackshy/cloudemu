@@ -36,11 +36,6 @@ type OperationsHandler struct {
 // before the document handler, which claims every /v1/projects/ path.
 func NewOperations(ops opdriver.Operations) *OperationsHandler { return &OperationsHandler{ops: ops} }
 
-// Matches reports whether the handler serves r.
-func (h *OperationsHandler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts the operation paths of a database.
 func (*OperationsHandler) claims(r *http.Request) bool {
 	_, ok := operationName(r.URL.Path)
@@ -50,9 +45,9 @@ func (*OperationsHandler) claims(r *http.Request) bool {
 
 // Routes declares the operations of a database.
 func (h *OperationsHandler) Routes() []server.Route {
-	return sharedpath.Routes(serviceLabel, h.claims,
+	return server.WithCodec(gcprest.OnePlatform, sharedpath.Routes(serviceLabel, h.claims,
 		databasesTemplate+"/{database}/"+segOperations+"/{operation}",
-	)
+	))
 }
 
 // operationName is the name of the operation a poll path addresses.

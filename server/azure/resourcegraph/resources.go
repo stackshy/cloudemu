@@ -80,11 +80,6 @@ func resourcesRoute(urlPath string) (sub, group string, ok bool) {
 	return "", "", false
 }
 
-// Matches reports whether the handler serves r.
-func (h *ResourcesHandler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts a GET of the generic-resources listing at either scope.
 func (*ResourcesHandler) claims(r *http.Request) bool {
 	if _, ok := parseTagWriteRoute(r.URL.Path); ok {
@@ -108,7 +103,7 @@ func (*ResourcesHandler) claims(r *http.Request) bool {
 // keywords compare case-insensitively, so the route is a shape the router
 // tries in declared order.
 func (h *ResourcesHandler) Routes() []server.Route {
-	return []server.Route{{Service: "Microsoft.Resources", Owns: h.claims}}
+	return server.WithCodec(azurearm.ARM, []server.Route{{Service: "Microsoft.Resources", Owns: h.claims}})
 }
 
 func (h *ResourcesHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -192,7 +187,7 @@ func (h *ResourcesHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // compile-time check that ResourcesHandler satisfies the dispatch contract.
 var _ interface {
-	Matches(*http.Request) bool
+	Routes() []server.Route
 	http.Handler
 } = (*ResourcesHandler)(nil)
 

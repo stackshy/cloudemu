@@ -13,6 +13,7 @@ import (
 	v4 "github.com/aws/aws-sdk-go-v2/aws/signer/v4"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
 
 // signAt signs r with the real v4 signer at signingTime, using the given payload
@@ -55,14 +56,14 @@ func TestVerifyClockSkew(t *testing.T) {
 	// Skew exceeded (10 minutes later) -> RequestTimeTooSkewed.
 	late := config.NewFakeClock(signingTime.Add(10 * time.Minute))
 	if _, aerr := Verify(newSigned(), body, lookupOK(testSecret), late); aerr == nil ||
-		aerr.Code != "RequestTimeTooSkewed" {
+		cerrors.ReasonOf(aerr) != "RequestTimeTooSkewed" {
 		t.Fatalf("want RequestTimeTooSkewed, got %v", aerr)
 	}
 
 	// Skew exceeded in the past direction too.
 	early := config.NewFakeClock(signingTime.Add(-10 * time.Minute))
 	if _, aerr := Verify(newSigned(), body, lookupOK(testSecret), early); aerr == nil ||
-		aerr.Code != "RequestTimeTooSkewed" {
+		cerrors.ReasonOf(aerr) != "RequestTimeTooSkewed" {
 		t.Fatalf("want RequestTimeTooSkewed (past), got %v", aerr)
 	}
 }
@@ -108,8 +109,8 @@ func TestVerifyPresignedExpiry(t *testing.T) {
 	// Past the window -> expired.
 	expired := config.NewFakeClock(signingTime.Add(expires + time.Minute))
 	if _, aerr := Verify(presign(), nil, lookupOK(testSecret), expired); aerr == nil ||
-		aerr.Code != "AccessDenied" {
-		t.Fatalf("want AccessDenied (expired), got %v", aerr)
+		cerrors.ReasonOf(aerr) != ReasonRequestExpired {
+		t.Fatalf("want RequestExpired, got %v", aerr)
 	}
 }
 
@@ -145,7 +146,7 @@ func TestVerifyContentSHA256BodySwap(t *testing.T) {
 	// Swapped body, header (and signature) preserved -> mismatch.
 	swapped := []byte(`{"amount":9999}`)
 	if _, aerr := Verify(newSigned(), swapped, lookupOK(testSecret), config.RealClock{}); aerr == nil ||
-		aerr.Code != "XAmzContentSHA256Mismatch" {
+		cerrors.ReasonOf(aerr) != "XAmzContentSHA256Mismatch" {
 		t.Fatalf("want XAmzContentSHA256Mismatch, got %v", aerr)
 	}
 }

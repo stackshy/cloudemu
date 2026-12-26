@@ -137,15 +137,9 @@ func parseRoute(urlPath string) (route, bool) {
 	}
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts /v2/projects/{p}/locations/{l}/queues[/…] paths. The queues
 // resource-type guard keeps it disjoint from Cloud Run (jobs|services on the
-// same /v2/ prefix) and every other handler, so registration order is
-// unconstrained.
+// same /v2/ prefix) and every other handler.
 func (*Handler) claims(r *http.Request) bool {
 	rt, ok := parseRoute(r.URL.Path)
 	return ok && rt.project != "" && rt.location != ""
@@ -153,9 +147,9 @@ func (*Handler) claims(r *http.Request) bool {
 
 // Routes declares the queues with their tasks.
 func (h *Handler) Routes() []server.Route {
-	return sharedpath.Routes("cloudtasks", h.claims,
+	return server.WithCodec(gcprest.OnePlatform, sharedpath.Routes("cloudtasks", h.claims,
 		pathPrefix+"{project}/locations/{location}/"+queuesSeg+"/**",
-	)
+	))
 }
 
 // ServeHTTP routes on the parsed path and method.

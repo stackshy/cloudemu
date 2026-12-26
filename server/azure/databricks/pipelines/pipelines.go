@@ -23,6 +23,7 @@ import (
 	"sync"
 
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 )
 
 const maxBodyBytes = 5 << 20
@@ -40,7 +41,7 @@ const (
 	idxAction   = 4
 )
 
-// minMatchSegs is the [api, ver, pipelines] segment count Matches needs.
+// minMatchSegs is the [api, ver, pipelines] segment count routing needs.
 const minMatchSegs = 3
 
 const actionUpdates = "updates"
@@ -75,11 +76,6 @@ func New() *Handler {
 	return &Handler{items: make(map[string]*pipeline)}
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts /api/{ver}/pipelines/... paths.
 func (*Handler) claims(r *http.Request) bool {
 	parts := splitPath(r.URL.Path)
@@ -92,9 +88,9 @@ func (*Handler) claims(r *http.Request) bool {
 
 // Routes declares the Pipelines API.
 func (h *Handler) Routes() []server.Route {
-	return []server.Route{{
+	return server.WithCodec(azurearm.JSONDataPlane(azurearm.DatabricksErrors()), []server.Route{{
 		Service: "Microsoft.Databricks", Match: server.Match{Template: "/api/{version}/pipelines/**"}, Owns: h.claims,
-	}}
+	}})
 }
 
 // ServeHTTP routes by path shape: collection (create/list) vs. item (get/

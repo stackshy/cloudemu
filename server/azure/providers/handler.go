@@ -224,11 +224,6 @@ func actionKind(method, namespace, action string) (k kind, ns string) {
 	return kindNone, ""
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts the providers list, a single-namespace get, its resource
 // types and the register / unregister actions. Deeper provider paths
 // (/providers/{namespace}/{resourceType}/...) belong to the service handlers.
@@ -255,7 +250,7 @@ func (h *Handler) claims(r *http.Request) bool {
 // scope. They sit beside the resource paths of every namespace, so the route
 // is a shape the router tries in declared order.
 func (h *Handler) Routes() []server.Route {
-	return []server.Route{{Service: "Microsoft.Resources", Owns: h.claims}}
+	return server.WithCodec(azurearm.ARM, []server.Route{{Service: "Microsoft.Resources", Owns: h.claims}})
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {

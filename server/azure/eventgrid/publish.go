@@ -47,11 +47,6 @@ func (p *PublishHandler) SetKeySource(h *Handler) {
 	p.keys = h
 }
 
-// Matches reports whether the handler serves r.
-func (p *PublishHandler) Matches(r *http.Request) bool {
-	return p.claims(r)
-}
-
 // claims accepts POST requests to the /api/events publish path.
 func (*PublishHandler) claims(r *http.Request) bool {
 	return r.Method == http.MethodPost && r.URL.Path == publishPath
@@ -59,9 +54,9 @@ func (*PublishHandler) claims(r *http.Request) bool {
 
 // Routes declares the event publish path.
 func (p *PublishHandler) Routes() []server.Route {
-	return []server.Route{{
+	return server.WithCodec(azurearm.DataPlane(azurearm.DataPlaneErrors()), []server.Route{{
 		Service: providerName, Match: server.Match{Template: publishPath, Methods: []string{http.MethodPost}}, Owns: p.claims,
-	}}
+	}})
 }
 
 // topicFromHost extracts the topic name from an Event Grid topic host of the

@@ -71,14 +71,9 @@ func New(engine *resourcediscovery.Engine, assets driver.CloudAsset, projectID s
 // serviceLabel is the googleapis host label of the API.
 const serviceLabel = "cloudasset"
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
-// claims accepts paths that are unambiguously Cloud Asset. We match
-// narrowly to avoid shadowing other GCP REST handlers (firestore claims
-// /v1/projects/ broadly), so registration order is forgiving.
+// claims accepts paths that are unambiguously Cloud Asset. We match narrowly to
+// avoid shadowing other GCP REST handlers (firestore claims /v1/projects/
+// broadly).
 func (*Handler) claims(r *http.Request) bool {
 	p := r.URL.Path
 	if !strings.HasPrefix(p, apiPrefix) {
@@ -98,11 +93,11 @@ func (*Handler) claims(r *http.Request) bool {
 
 // Routes declares the assets, the feeds and the custom methods on a scope.
 func (h *Handler) Routes() []server.Route {
-	return sharedpath.Routes(serviceLabel, h.claims,
+	return server.WithCodec(gcprest.OnePlatform, sharedpath.Routes(serviceLabel, h.claims,
 		apiPrefix+"{scopeType}/{scope}",
 		apiPrefix+"{scopeType}/{scope}/assets/**",
 		apiPrefix+"{scopeType}/{scope}/feeds/**",
-	)
+	))
 }
 
 func pathHasSegment(p, seg string) bool {
@@ -654,6 +649,6 @@ func writeCErr(w http.ResponseWriter, err error) {
 
 // Compile-time check the handler implements the dispatch interface.
 var _ interface {
-	Matches(*http.Request) bool
+	Routes() []server.Route
 	http.Handler
 } = (*Handler)(nil)

@@ -145,11 +145,6 @@ func splitVerb(seg string) (name, verb string) {
 	return seg, ""
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts only genuinely-Data-Fusion traffic on the /instances path it
 // shares with Memorystore and Filestore; see the package doc for the content/
 // ownership/verb disambiguation.
@@ -197,10 +192,10 @@ func (h *Handler) claims(r *http.Request) bool {
 
 // Routes declares the instances and operations, shared with other services.
 func (h *Handler) Routes() []server.Route {
-	return []server.Route{
+	return server.WithCodec(gcprest.OnePlatform, []server.Route{
 		sharedpath.Shared(instancesSeg).Choose(sharedpath.DataFusion, h.claims),
 		sharedpath.LocationOperations().Choose(sharedpath.DataFusion, h.claims),
-	}
+	})
 }
 
 // ServeHTTP routes on the parsed path and method.

@@ -1,19 +1,21 @@
 package gcp
 
 import (
-	"encoding/json"
 	"net/http"
 	"path"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/authctx"
 	"github.com/stackshy/cloudemu/v2/server/gcp/iam"
 	"github.com/stackshy/cloudemu/v2/server/gcp/oauth"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 )
 
-// Google's 401 bodies and challenge, verbatim.
+// Google's 401 messages, verbatim.
 //
-//nolint:gosec // G101: public error text and challenge header, not credentials.
+//nolint:gosec // G101: public error text, not credentials.
 const (
 	missingCredentialMsg = "Request is missing required authentication credential. " +
 		"Expected OAuth 2 access token, login cookie or other valid authentication credential. " +
@@ -21,7 +23,6 @@ const (
 	invalidCredentialMsg = "Request had invalid authentication credentials. " +
 		"Expected OAuth 2 access token, login cookie or other valid authentication credential. " +
 		"See https://developers.google.com/identity/sign-in/web/devconsole-project."
-	bearerChallenge = `Bearer realm="https://accounts.google.com/"`
 
 	bearerPrefix = "bearer "
 
@@ -31,31 +32,9 @@ const (
 
 type preDispatch = func(http.ResponseWriter, *http.Request) (*http.Request, bool)
 
-// newPreDispatch builds the single pre-dispatch hook: the opt-in auth gate (only
-// under EnforceAuth, so the default request path is unchanged) followed by the
-// shared-path alias rewrite.
-func newPreDispatch(d *Drivers, tokens *oauth.Store, iamH *iam.Handler) preDispatch {
-	if !d.EnforceAuth {
-		return normalizeHook
-	}
-
-	gate := newAuthGate(newAuthenticator(d, tokens, iamH))
-
-	return func(w http.ResponseWriter, r *http.Request) (*http.Request, bool) {
-		r, ok := gate(w, r)
-		if !ok {
-			return r, false
-		}
-
-		return normalizeHook(w, r)
-	}
-}
-
-// normalizeHook runs NormalizeAlias as a pre-dispatch hook. It never stops
-// dispatch.
-func normalizeHook(_ http.ResponseWriter, r *http.Request) (*http.Request, bool) {
-	return NormalizeAlias(r), true
-}
+// resolver is Server.Resolve: it finds the route and the handler that serve a
+// request.
+type resolver = func(*http.Request) (*http.Request, *server.Route, server.Handler)
 
 // newAuthenticator resolves bearer tokens: the admin token, tokens issued by
 // the token endpoint, and self-signed service-account JWTs checked against IAM.
@@ -69,9 +48,21 @@ func newAuthenticator(d *Drivers, tokens *oauth.Store, iamH *iam.Handler) *oauth
 }
 
 // newAuthGate authenticates each request's bearer token and attaches the caller
-// to the context, or writes Google's 401 and stops dispatch. It only reads
+// to the context, or writes Google's 401 with the codec of the route and stops
+// dispatch. It only reads
 // headers, so the request body is left for the downstream handler.
-func newAuthGate(auth *oauth.Authenticator) preDispatch {
+func newAuthGate(auth *oauth.Authenticator, resolve resolver) preDispatch {
+	refuse := func(w http.ResponseWriter, r *http.Request, msg string) (*http.Request, bool) {
+		var codec server.Codec = gcprest.OnePlatform
+		if _, route, _ := resolve(r); route != nil && route.Codec != nil {
+			codec = route.Codec
+		}
+
+		codec.WriteError(w, r, cerrors.New(cerrors.Unauthenticated, msg))
+
+		return r, false
+	}
+
 	return func(w http.ResponseWriter, r *http.Request) (*http.Request, bool) {
 		if authExempt(r) {
 			return r, true
@@ -79,14 +70,12 @@ func newAuthGate(auth *oauth.Authenticator) preDispatch {
 
 		token, present := bearerToken(r)
 		if !present {
-			writeUnauthenticated(w, missingCredentialMsg)
-			return r, false
+			return refuse(w, r, missingCredentialMsg)
 		}
 
 		principal, ok := auth.Authenticate(r.Context(), token)
 		if !ok {
-			writeUnauthenticated(w, invalidCredentialMsg)
-			return r, false
+			return refuse(w, r, invalidCredentialMsg)
 		}
 
 		return r.WithContext(authctx.WithGCPPrincipal(r.Context(), principal)), true
@@ -139,14 +128,4 @@ func bearerToken(r *http.Request) (string, bool) {
 	t := strings.TrimSpace(h[len(bearerPrefix):])
 
 	return t, t != ""
-}
-
-func writeUnauthenticated(w http.ResponseWriter, msg string) {
-	w.Header().Set("WWW-Authenticate", bearerChallenge)
-	w.Header().Set("Content-Type", "application/json; charset=UTF-8")
-	w.WriteHeader(http.StatusUnauthorized)
-
-	_ = json.NewEncoder(w).Encode(map[string]any{
-		"error": map[string]any{"code": http.StatusUnauthorized, "message": msg, "status": "UNAUTHENTICATED"},
-	})
 }

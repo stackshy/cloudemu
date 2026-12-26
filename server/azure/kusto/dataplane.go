@@ -7,13 +7,11 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	"github.com/stackshy/cloudemu/v2/services/kusto/driver"
 )
 
-// Kusto query data-plane wire paths. Real clients POST to the cluster host
-// (<cluster>.<region>.kusto.windows.net); these paths are globally unique and
-// claimed by no other handler, so the data-plane handler slots into the
-// dispatcher in any registration order.
+// Kusto query data-plane wire paths.
 const (
 	pathMgmt    = "/v1/rest/mgmt"
 	pathQueryV1 = "/v1/rest/query"
@@ -44,11 +42,6 @@ func NewDataPlane(tables driver.Tables) *DataPlaneHandler {
 	return &DataPlaneHandler{tables: tables}
 }
 
-// Matches reports whether the handler serves r.
-func (h *DataPlaneHandler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts the Kusto data-plane wire paths. Query is allowed over GET and
 // POST (as the SDK permits); mgmt is POST-only. Matching is case-insensitive and
 // tolerant of a trailing slash.
@@ -70,7 +63,7 @@ func (h *DataPlaneHandler) Routes() []server.Route {
 		routes = append(routes, server.Route{Service: providerName, Match: server.Match{Template: p}, Owns: h.claims})
 	}
 
-	return routes
+	return server.WithCodec(azurearm.DataPlane(mgmtErrors()), routes)
 }
 
 // dataPaths are the data-plane endpoints, as clients write them.

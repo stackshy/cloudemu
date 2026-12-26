@@ -27,19 +27,19 @@
 //
 // Location-scoped operations: Secure Source Manager's operations live under
 // /v1/projects/{p}/locations/{l}/operations, the same space the shared GCP LRO
-// poller owns. Matches returns false for operation paths when a shared registry
+// poller owns. The route returns false for operation paths when a shared registry
 // is wired, letting that poller win; a standalone package server (no registry)
 // serves its own polls.
 //
 // # Path collisions on /instances AND /repositories
 //
 // BOTH collections share their path grammar with other GCP services on the same
-// /v1/ base path. CloudEmu collapses every GCP service onto one HTTP server, and
-// a client pointed at it via a custom endpoint sends the emulator's own host,
-// not the API host, so the services CANNOT be told apart by URL or Host alone.
-// They are disambiguated by content and ownership, the pattern Filestore already
-// uses to coexist with Memorystore: the greedy fall-through service claims
-// everything not claimed by a selective handler registered ahead of it:
+// /v1/ base path. CloudEmu collapses every GCP service onto one HTTP server,
+// and a client pointed at it via a custom endpoint sends the emulator's own
+// host, not the API host, so the services CANNOT be told apart by URL or Host
+// alone. They are disambiguated by content and ownership, the pattern Filestore
+// already uses to coexist with Memorystore: the greedy fall-through service
+// claims everything not claimed by a selective handler registered ahead of it:
 //
 //   - /instances collides with Filestore (file.googleapis.com) and Memorystore
 //     for Redis (redis.googleapis.com), the greedy fall-through. A create is
@@ -238,11 +238,6 @@ func knownResource(seg string) bool {
 	return seg == instancesColl || seg == repositoriesColl || seg == operationsSeg
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts /v1/projects/{p}/locations/{l}/{instances|repositories|
 // operations}[/…] paths. Operations are claimed only when this handler has no
 // shared LRO registry (a standalone package server); in an assembled server the
@@ -278,11 +273,11 @@ func (h *Handler) claims(r *http.Request) bool {
 // Routes declares the instances, repositories and operations, shared with
 // other services.
 func (h *Handler) Routes() []server.Route {
-	return []server.Route{
+	return server.WithCodec(gcprest.OnePlatform, []server.Route{
 		sharedpath.Shared(instancesColl).Choose(sharedpath.SecureSourceManager, h.claims),
 		sharedpath.Shared(repositoriesColl).Choose(sharedpath.SecureSourceManager, h.claims),
 		sharedpath.LocationOperations().Choose(sharedpath.SecureSourceManager, h.claims),
-	}
+	})
 }
 
 // matchesRepository claims only genuinely-Secure-Source-Manager traffic on the

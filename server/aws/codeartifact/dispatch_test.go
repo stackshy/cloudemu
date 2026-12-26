@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/server/aws/codeartifact"
 )
 
@@ -47,8 +48,8 @@ func TestMatches(t *testing.T) {
 
 	for _, tc := range cases {
 		r := httptest.NewRequest(tc.method, tc.path, nil)
-		if got := h.Matches(r); got != tc.want {
-			t.Errorf("Matches(%s %s) = %v, want %v", tc.method, tc.path, got, tc.want)
+		if got := servetest.Claims(h, r); got != tc.want {
+			t.Errorf("claims(%s %s) = %v, want %v", tc.method, tc.path, got, tc.want)
 		}
 	}
 }
@@ -59,21 +60,21 @@ func TestMatchesIgnoresS3VirtualHostedRequests(t *testing.T) {
 	h := codeartifact.New(nil)
 
 	r := httptest.NewRequest(http.MethodGet, "http://bkt.s3.localhost/v1/domain", nil)
-	if h.Matches(r) {
+	if servetest.Claims(h, r) {
 		t.Error("claimed an unsigned S3 virtual-hosted request")
 	}
 
 	r = httptest.NewRequest(http.MethodGet, "http://localhost:4566/v1/domain?domain=d", nil)
 	r.Header.Set("Authorization", "AWS4-HMAC-SHA256 Credential=AK/20260101/us-east-1/s3/aws4_request, SignedHeaders=host, Signature=x")
 
-	if h.Matches(r) {
+	if servetest.Claims(h, r) {
 		t.Error("claimed a request signed for s3")
 	}
 
 	r = httptest.NewRequest(http.MethodGet, "http://localhost:4566/v1/domain?domain=d", nil)
 	r.Header.Set("Authorization", "AWS4-HMAC-SHA256 Credential=AK/20260101/us-east-1/codeartifact/aws4_request, SignedHeaders=host, Signature=x")
 
-	if !h.Matches(r) {
+	if !servetest.Claims(h, r) {
 		t.Error("did not claim a request signed for codeartifact")
 	}
 }

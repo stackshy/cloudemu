@@ -84,11 +84,6 @@ func route(urlPath string) (kind, id string, ok bool) {
 	return "", "", false
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts a GET of the subscriptions collection, a single subscription,
 // or a subscription's locations list. Deeper paths
 // (/subscriptions/{id}/resourceGroups/...) belong to the resource handlers.
@@ -106,7 +101,7 @@ func (*Handler) claims(r *http.Request) bool {
 // case-insensitively, so the route is a shape the router tries in declared
 // order.
 func (h *Handler) Routes() []server.Route {
-	return []server.Route{{Service: "Microsoft.Resources", Owns: h.claims}}
+	return server.WithCodec(azurearm.ARM, []server.Route{{Service: "Microsoft.Resources", Owns: h.claims}})
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {

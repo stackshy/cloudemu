@@ -9,7 +9,7 @@
 //
 // APS routes by HTTP verb + path (e.g. POST /workspaces, GET
 // /workspaces/{workspaceId}, PUT /workspaces/{workspaceId}/rulegroupsnamespaces/
-// {name}); there is no X-Amz-Target header and no version prefix. Matches claims
+// {name}); there is no X-Amz-Target header and no version prefix. The route claims
 // the /workspaces tree and the /tags paths carrying an APS (:aps:) ARN, so it
 // runs before the S3 catch-all and never shadows a sibling service's tag
 // operations.
@@ -21,6 +21,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/server/wire/sigv4"
 	"github.com/stackshy/cloudemu/v2/services/aps/driver"
 )
@@ -58,13 +59,6 @@ func New(d driver.APS) *Handler {
 	return &Handler{aps: d}
 }
 
-// Matches claims the APS path shapes. The /workspaces tree is unique to APS
-// among the registered handlers. The /tags root is shared with other restJson1
-// services, so it is claimed only for APS ARNs; a non-APS ARN falls through.
-func (*Handler) Matches(r *http.Request) bool {
-	return claimsRequest(r)
-}
-
 // signingName is the SigV4 signing name of the service.
 const signingName = "aps"
 
@@ -72,9 +66,9 @@ const signingName = "aps"
 // shared with Grafana and /tags with other services, so every call is a
 // predicate the router tries in declared order.
 func (*Handler) Routes() []server.Route {
-	return []server.Route{
+	return server.WithCodec(awsjson.REST(awsjson.RESTErrors()), []server.Route{
 		{Service: signingName, Owns: claimsRequest},
-	}
+	})
 }
 
 // claimsRequest reports whether r is a request this handler serves.

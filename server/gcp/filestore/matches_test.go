@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	fsprov "github.com/stackshy/cloudemu/v2/providers/gcp/filestore"
 	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
 )
@@ -48,7 +49,7 @@ func TestMatchesCreateByContent(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := h.Matches(req(t, http.MethodPost, path, tc.body)); got != tc.want {
+			if got := servetest.Claims(h, req(t, http.MethodPost, path, tc.body)); got != tc.want {
 				t.Errorf("Matches(POST %s) = %v, want %v", tc.body, got, tc.want)
 			}
 		})
@@ -64,7 +65,7 @@ func TestMatchesItemByOwnership(t *testing.T) {
 
 	const item = "/v1/projects/p/locations/us/instances/x"
 
-	if h.Matches(req(t, http.MethodGet, item, "")) {
+	if servetest.Claims(h, req(t, http.MethodGet, item, "")) {
 		t.Fatalf("Matches(GET item) = true before create, want false")
 	}
 
@@ -73,8 +74,8 @@ func TestMatchesItemByOwnership(t *testing.T) {
 	}
 
 	for _, m := range []string{http.MethodGet, http.MethodPatch, http.MethodDelete} {
-		if !h.Matches(req(t, m, item, "")) {
-			t.Errorf("Matches(%s item) = false after create, want true", m)
+		if !servetest.Claims(h, req(t, m, item, "")) {
+			t.Errorf("claims(%s item) = false after create, want true", m)
 		}
 	}
 }
@@ -87,7 +88,7 @@ func TestMatchesListByOwnership(t *testing.T) {
 
 	const list = "/v1/projects/p/locations/us/instances"
 
-	if h.Matches(req(t, http.MethodGet, list, "")) {
+	if servetest.Claims(h, req(t, http.MethodGet, list, "")) {
 		t.Fatalf("Matches(LIST) = true with empty store, want false (falls through to Memorystore)")
 	}
 
@@ -95,12 +96,12 @@ func TestMatchesListByOwnership(t *testing.T) {
 		t.Fatalf("seed: %v", err)
 	}
 
-	if !h.Matches(req(t, http.MethodGet, list, "")) {
+	if !servetest.Claims(h, req(t, http.MethodGet, list, "")) {
 		t.Errorf("Matches(LIST) = false after create, want true")
 	}
 
 	// A different location this store does not populate falls through.
-	if h.Matches(req(t, http.MethodGet, "/v1/projects/p/locations/eu/instances", "")) {
+	if servetest.Claims(h, req(t, http.MethodGet, "/v1/projects/p/locations/eu/instances", "")) {
 		t.Errorf("Matches(LIST other-location) = true, want false")
 	}
 }
@@ -113,12 +114,12 @@ func TestMatchesDefersOperations(t *testing.T) {
 	wired := newHandler()
 	wired.SetOperationRegistry(lro.NewRegistry())
 
-	if wired.Matches(req(t, http.MethodGet, op, "")) {
+	if servetest.Claims(wired, req(t, http.MethodGet, op, "")) {
 		t.Errorf("Matches(operations) = true with shared registry, want false")
 	}
 
 	standalone := newHandler()
-	if !standalone.Matches(req(t, http.MethodGet, op, "")) {
+	if !servetest.Claims(standalone, req(t, http.MethodGet, op, "")) {
 		t.Errorf("Matches(operations) = false standalone, want true")
 	}
 }

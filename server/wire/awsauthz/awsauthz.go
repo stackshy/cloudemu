@@ -117,12 +117,6 @@ type OperationNamer interface {
 	OperationName(r *http.Request) string
 }
 
-// DenyWriter is implemented by handlers whose 403 has a service-specific
-// shape (EC2 UnauthorizedOperation, the S3 and Route 53 XML errors).
-type DenyWriter interface {
-	WriteAccessDenied(w http.ResponseWriter, r *http.Request, msg string)
-}
-
 // Decision is the outcome of evaluating one Check against the caller's
 // identity policies.
 type Decision string

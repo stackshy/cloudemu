@@ -57,19 +57,12 @@ func New(inv cost.Inventory, opts ...Option) *Handler {
 	return h
 }
 
-// Matches returns true for Cost Explorer-shaped requests (X-Amz-Target of
-// "AWSInsightsIndexService.<Operation>"). The prefix is disjoint from every
-// other AWS JSON-RPC service, so registration order is unconstrained.
-func (*Handler) Matches(r *http.Request) bool {
-	return strings.HasPrefix(r.Header.Get("X-Amz-Target"), targetPrefix)
-}
-
 // signingName is the SigV4 signing name of the service.
 const signingName = "ce"
 
 // Routes declares the X-Amz-Target prefix of the service's JSON protocol.
 func (*Handler) Routes() []server.Route {
-	return []server.Route{{Service: signingName, Match: server.Match{TargetPrefix: targetPrefix}}}
+	return server.WithCodec(awsjson.RPC(awsjson.Errors()), []server.Route{{Service: signingName, Match: server.Match{TargetPrefix: targetPrefix}}})
 }
 
 // ServeHTTP dispatches Cost Explorer operations based on X-Amz-Target.

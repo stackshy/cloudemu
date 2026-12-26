@@ -25,7 +25,7 @@
 // synchronously and return the resource directly, matching the real API.
 //
 // Location-scoped operations live under /v1/projects/{p}/locations/{l}/operations,
-// the same space the shared GCP LRO poller owns. Matches returns false for
+// the same space the shared GCP LRO poller owns. The route returns false for
 // operation paths when a shared registry is wired, letting that poller win; a
 // standalone package server (no registry) serves its own polls. The
 // caPools/certificateTemplates/operations resource-type guard keeps this handler
@@ -260,11 +260,6 @@ func splitVerb(seg string) (name, verb string) {
 // serviceLabel is the googleapis host label of the API.
 const serviceLabel = "privateca"
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts /v1/projects/{p}/locations/{l}/{caPools|certificateTemplates|
 // operations}[/…] paths. The resource-segment guard keeps it disjoint from every
 // other /v1/projects/ handler. An operations path is claimed only when this
@@ -286,9 +281,9 @@ func (h *Handler) claims(r *http.Request) bool {
 // Routes declares the CA pools and certificate templates and, shared, the
 // operations.
 func (h *Handler) Routes() []server.Route {
-	return append(sharedpath.LocationRoutes(serviceLabel, h.claims, caPoolsColl, templatesColl),
+	return server.WithCodec(gcprest.OnePlatform, append(sharedpath.LocationRoutes(serviceLabel, h.claims, caPoolsColl, templatesColl),
 		sharedpath.LocationOperations().Choose(serviceLabel, h.claims),
-	)
+	))
 }
 
 // ServeHTTP routes on the parsed path, verb, and method.

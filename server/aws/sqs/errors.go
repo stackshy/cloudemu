@@ -5,8 +5,10 @@ import (
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 )
 
@@ -58,4 +60,14 @@ func writeErr(w http.ResponseWriter, err error) {
 // writeMoveTaskErr maps canonical errors to the SQS message-move error codes.
 func writeMoveTaskErr(w http.ResponseWriter, err error) {
 	awsjson.WriteCErr(w, moveTaskErrorTable(), err)
+}
+
+// codecOf returns the codec of the protocol r speaks: JSON when it has an
+// X-Amz-Target, as ServeHTTP decides, else the query protocol.
+func codecOf(r *http.Request) server.Codec {
+	if r.Header.Get("X-Amz-Target") == "" {
+		return awsquery.Query(queryNamespace, awsquery.QueryErrors())
+	}
+
+	return awsjson.RPC(errorTable())
 }

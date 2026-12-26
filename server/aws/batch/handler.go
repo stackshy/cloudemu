@@ -7,7 +7,7 @@
 //
 // Batch routes by HTTP verb + a fixed operation path under the /v1/ prefix
 // (e.g. POST /v1/createcomputeenvironment); there is no X-Amz-Target header.
-// Matches claims only /v1/ paths whose first segment is a known Batch operation,
+// The route claims only /v1/ paths whose first segment is a known Batch operation,
 // so it never shadows the S3 catch-all and is disjoint from the MSK handler
 // (which also uses /v1/ but with different collection roots).
 package batch
@@ -19,6 +19,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/batch/driver"
 )
 
@@ -89,13 +90,6 @@ var knownOps = map[string]bool{
 	opTags:                        true,
 }
 
-// Matches claims requests under /v1/ whose first segment is a known Batch
-// operation. The operation-name segments are disjoint from every other /v1/
-// handler, so this never shadows them or the S3 catch-all.
-func (*Handler) Matches(r *http.Request) bool {
-	return claimsRequest(r)
-}
-
 // signingName is the SigV4 signing name of the service.
 const signingName = "batch"
 
@@ -114,7 +108,7 @@ func (*Handler) Routes() []server.Route {
 		routes = append(routes, server.Route{Service: signingName, Match: server.Match{Template: apiPrefix + op}, Owns: claimsRequest})
 	}
 
-	return append(routes, server.Route{Service: signingName, Owns: claimsRequest})
+	return server.WithCodec(awsjson.REST(errorTable()), append(routes, server.Route{Service: signingName, Owns: claimsRequest}))
 }
 
 // claimsRequest reports whether r is a request this handler serves.
@@ -128,9 +122,8 @@ func claimsRequest(r *http.Request) bool {
 		return false
 	}
 
-	// The /v1/tags/{arn} path is shared with other restJson1 services (notably
-	// MSK, which registers after us). Claim it only for Batch ARNs so a kafka
-	// (or other) ARN falls through to its owning handler.
+	// Claim it only for Batch ARNs so a kafka (or other) ARN falls through to its
+	// owning handler.
 	if segs[0] == opTags {
 		return len(segs) >= 2 && strings.Contains(strings.Join(segs[1:], "/"), ":batch:")
 	}

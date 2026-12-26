@@ -9,8 +9,7 @@
 // Private DNS shares the Microsoft.Network ARM provider with the VNet, public
 // DNS, load-balancer, app-gateway and firewall handlers, but claims a disjoint
 // resource type (privateDnsZones, distinct from the public DNS handler's
-// dnsZones even case-insensitively), so registration order between them is
-// unconstrained. It must register before the permissive BlobStorage fallback.
+// dnsZones even case-insensitively).
 //
 // Coverage:
 //
@@ -74,15 +73,9 @@ func isRecordType(seg string) bool {
 	return ok
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts ARM URLs targeting Microsoft.Network/privateDnsZones. Disjoint
 // from the public DNS handler (dnsZones) and every other Microsoft.Network
-// handler, so registration order is unconstrained. Registered before the
-// BlobStorage fallback.
+// handler.
 func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {

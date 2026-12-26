@@ -5,9 +5,7 @@
 // against the cloudfront driver.
 //
 // CloudFront is a REST/XML service rooted at /2020-05-31/distribution and
-// /2020-05-31/tagging. Its path space is disjoint from every other AWS handler,
-// but it must register before the permissive S3 REST fallback so its URLs aren't
-// swallowed.
+// /2020-05-31/tagging. Its path space is disjoint from every other AWS handler.
 //
 // Coverage (2020-05-31 REST):
 //
@@ -64,6 +62,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsrestxml"
 	cfdriver "github.com/stackshy/cloudemu/v2/services/cloudfront/driver"
 )
 
@@ -109,19 +108,12 @@ func New(d cfdriver.CloudFront, opts ...Option) *Handler {
 	return h
 }
 
-// Matches claims CloudFront's own REST path space, which is disjoint from every
-// other AWS handler. Registered before the S3 REST fallback so those paths aren't
-// swallowed by the catch-all.
-func (*Handler) Matches(r *http.Request) bool {
-	return claimsRequest(r)
-}
-
 // Routes declares the CloudFront REST API, every path under its version
 // prefix.
 func (*Handler) Routes() []server.Route {
-	return []server.Route{
+	return server.WithCodec(awsrestxml.ErrorResponse(xmlns, awsrestxml.ErrorResponseErrors()), []server.Route{
 		{Service: serviceName, Match: server.Match{PathPrefix: apiPrefix + "/"}, Owns: claimsRequest},
-	}
+	})
 }
 
 // claimsRequest reports whether r is a request this handler serves.
@@ -230,9 +222,3 @@ func writeUnknown(w http.ResponseWriter, a *opArgs) {
 // IAMService returns the IAM service prefix of the operations this handler
 // serves.
 func (*Handler) IAMService() string { return serviceName }
-
-// WriteAccessDenied writes the 403 this service returns when IAM denies a
-// call, in its own XML error shape.
-func (*Handler) WriteAccessDenied(w http.ResponseWriter, _ *http.Request, msg string) {
-	writeError(w, http.StatusForbidden, "AccessDenied", msg)
-}

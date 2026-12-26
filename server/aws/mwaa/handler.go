@@ -7,7 +7,7 @@
 //
 // MWAA routes by HTTP verb + path at the root (e.g. PUT /environments/{Name},
 // GET /environments, POST /tags/{resourceArn}); there is no X-Amz-Target header
-// and no version prefix. Matches claims the /environments tree, the /tags paths
+// and no version prefix. The route claims the /environments tree, the /tags paths
 // carrying an MWAA ARN, and the /clitoken and /webtoken token paths, so it runs
 // before the S3 catch-all and never shadows a sibling service's tag operations.
 package mwaa
@@ -18,6 +18,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/mwaa/driver"
 )
 
@@ -48,14 +49,6 @@ func New(d driver.MWAA) *Handler {
 	return &Handler{mw: d}
 }
 
-// Matches claims the MWAA path shapes. The /environments tree is unique to
-// MWAA. The /tags root is shared with other restJson1 services, so it is
-// claimed only for MWAA ARNs; a non-MWAA ARN falls through. The token roots are
-// POST-only with exactly one name segment.
-func (*Handler) Matches(r *http.Request) bool {
-	return claimsRequest(r)
-}
-
 // signingName is the SigV4 signing name of the service.
 const signingName = "airflow"
 
@@ -64,12 +57,12 @@ const signingName = "airflow"
 func (*Handler) Routes() []server.Route {
 	post := []string{http.MethodPost}
 
-	return []server.Route{
+	return server.WithCodec(awsjson.REST(errorTable()), []server.Route{
 		{Service: signingName, Match: server.Match{Template: "/" + rootEnvironments + "/**"}, Owns: claimsRequest},
 		{Service: signingName, Match: server.Match{Template: "/" + rootCliToken + "/{name}", Methods: post}, Owns: claimsRequest},
 		{Service: signingName, Match: server.Match{Template: "/" + rootWebToken + "/{name}", Methods: post}, Owns: claimsRequest},
 		{Service: signingName, Owns: claimsRequest},
-	}
+	})
 }
 
 // claimsRequest reports whether r is a request this handler serves.

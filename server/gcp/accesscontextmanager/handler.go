@@ -27,11 +27,10 @@
 // Context Manager's resources are rooted at /v1/accessPolicies and its
 // operations at the service root /v1/operations/{id}, not under
 // projects/locations. The shared GCP LRO poller owns only /v1/projects/.../
-// operations, so it never sees these root operations. Cloud Functions gen1
-// also mints root /v1/operations/{id} names, so this handler claims a root
-// operation path only when it minted that operation (HasOperation), yielding
-// every other root operation to its sibling; it must be registered ahead of
-// Cloud Functions for that first-look to hold.
+// operations, so it never sees these root operations. Cloud Functions gen1 also
+// mints root /v1/operations/{id} names, so this handler claims a root operation
+// path only when it minted that operation (HasOperation), yielding every other
+// root operation to its sibling.
 package accesscontextmanager
 
 import (
@@ -193,11 +192,6 @@ func isChildColl(seg string) bool {
 // serviceLabel is the googleapis host label of the API.
 const serviceLabel = "accesscontextmanager"
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts /v1/accessPolicies[/…] paths (always this handler's) and a
 // root /v1/operations/{id} path only when this backend minted that operation,
 // so Cloud Functions gen1's root operations fall through to it.
@@ -216,11 +210,11 @@ func (h *Handler) claims(r *http.Request) bool {
 
 // Routes declares the access policies and, shared, the operations this service started.
 func (h *Handler) Routes() []server.Route {
-	return append(sharedpath.Routes(serviceLabel, h.claims,
+	return server.WithCodec(gcprest.OnePlatform, append(sharedpath.Routes(serviceLabel, h.claims,
 		"/v1/"+accessPoliciesSeg+"/**",
 	),
 		sharedpath.RootOperations().Choose(serviceLabel, h.claims),
-	)
+	))
 }
 
 // ServeHTTP routes on the parsed path and method.

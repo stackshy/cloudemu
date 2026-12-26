@@ -63,20 +63,11 @@ func New(sp Store) *Handler {
 	return h
 }
 
-// Matches returns true for Savings Plans requests: a POST to one of the known
-// /{OperationName} paths. The exact-path set keeps dispatch disjoint from the S3
-// REST catch-all (no real bucket path is one of these operation names), so this
-// handler must register before S3.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claimsRequest(r)
-}
-
 // signingName is the SigV4 signing name of the service.
 const signingName = "savingsplans"
 
 // Routes declares the Savings Plans REST API, one POST route per operation
-// path. The tag paths are shared with Kinesis Video, which registers first,
-// so a tag call is a predicate the router tries in declared order.
+// path.
 func (h *Handler) Routes() []server.Route {
 	paths := slices.Sorted(maps.Keys(h.routes))
 	routes := make([]server.Route, 0, len(paths))
@@ -94,7 +85,7 @@ func (h *Handler) Routes() []server.Route {
 		})
 	}
 
-	return append(routes, server.Route{Service: signingName, Owns: h.claimsRequest})
+	return server.WithCodec(awsjson.REST(errorTable()), append(routes, server.Route{Service: signingName, Owns: h.claimsRequest}))
 }
 
 // isSharedTagPath reports whether p is a tag operation path Kinesis Video

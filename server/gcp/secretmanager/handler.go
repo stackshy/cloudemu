@@ -144,11 +144,6 @@ func parseRoute(urlPath string) (route, bool) {
 	return rt, true
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts /v1/projects/{p}/secrets[...] paths, disjoint from IAM
 // (serviceAccounts|roles), Artifact Registry (locations/...), and Cloud Asset
 // among the /v1/projects/ family. Registered before Firestore's permissive
@@ -165,10 +160,10 @@ func (*Handler) claims(r *http.Request) bool {
 
 // Routes declares the global and regional secrets and, shared, the locations.
 func (h *Handler) Routes() []server.Route {
-	return append(sharedpath.ProjectRoutes(sharedpath.SecretManager, h.claims,
+	return server.WithCodec(gcprest.OnePlatform, append(sharedpath.ProjectRoutes(sharedpath.SecretManager, h.claims,
 		secretsSeg, locationsSeg+"/{location}/"+secretsSeg),
 		sharedpath.Locations().Choose(sharedpath.SecretManager, h.claims),
-	)
+	))
 }
 
 // ServeHTTP routes on the parsed path and method.

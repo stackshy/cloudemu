@@ -28,7 +28,7 @@
 //	GET    /flows/{flowId}/executions                                           ListFlowExecutions
 //	GET|POST|DELETE /tags/{sessionArn}                                          tagging
 //
-// Matches claims only these shapes and methods, so it stays disjoint from the
+// The route claims only these shapes and methods, so it stays disjoint from the
 // bedrock-agent control plane on the shared /agents, /knowledgebases and
 // /flows roots (whose paths end in lower-case segments or trailing slashes),
 // from EKS and bedrock-agent on /tags, and from S3: the roots that are also
@@ -43,6 +43,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/server/wire/sigv4"
 	bedrockagentruntimedriver "github.com/stackshy/cloudemu/v2/services/bedrockagentruntime/driver"
 )
@@ -63,11 +64,6 @@ type Handler struct {
 // New returns a Bedrock Agent runtime handler backed by drv.
 func New(drv bedrockagentruntimedriver.BedrockAgentRuntime) *Handler {
 	return &Handler{runtime: drv}
-}
-
-// Matches claims only the runtime's own path shapes and methods.
-func (*Handler) Matches(r *http.Request) bool {
-	return claimsRequest(r)
 }
 
 // Routes declares one route per path shape and method of the route table. The
@@ -104,7 +100,7 @@ func (*Handler) Routes() []server.Route {
 		})
 	}
 
-	return append(out, server.Route{Service: signingService, Owns: claimsRequest})
+	return server.WithCodec(awsjson.REST(errorTable()), append(out, server.Route{Service: signingService, Owns: claimsRequest}))
 }
 
 // claimsRequest reports whether r fits the route table, or is a tag call on a

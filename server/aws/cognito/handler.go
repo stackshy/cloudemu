@@ -94,15 +94,11 @@ func New(d cognitodriver.Cognito) *Handler {
 	return h
 }
 
-// Matches returns true for Cognito-shaped requests (X-Amz-Target of
-// "AWSCognitoIdentityProviderService.<Operation>").
-func (*Handler) Matches(r *http.Request) bool {
-	return strings.HasPrefix(r.Header.Get("X-Amz-Target"), targetPrefix)
-}
-
 // Routes declares the X-Amz-Target prefix of the service's JSON protocol.
 func (*Handler) Routes() []server.Route {
-	return []server.Route{{Service: iamService, Match: server.Match{TargetPrefix: targetPrefix}}}
+	return server.WithCodec(awsjson.RPC(errorTable()), []server.Route{
+		{Service: iamService, Match: server.Match{TargetPrefix: targetPrefix}, Public: isPublicOp},
+	})
 }
 
 // ServeHTTP dispatches Cognito operations based on X-Amz-Target.
