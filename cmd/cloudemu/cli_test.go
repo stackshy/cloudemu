@@ -275,6 +275,19 @@ func TestCLIRestart(t *testing.T) {
 			}},
 			want: `(?m)^insert\s+DONE\s+cli-op-disk$`,
 		},
+		{
+			name: "gcloud-redis-operation", leg: servetest.LegGCP, tools: []string{"gcloud"},
+			before: [][]string{{
+				"gcloud", "redis", "instances", "create", "cli-redis", "--region=us-central1", "--size=1", "--async",
+				"--format=value(name)",
+			}},
+			after: [][]string{{
+				"gcloud", "redis", "operations", "describe", cliBeforeOutput, "--region=us-central1",
+				"--format=value(done,metadata.verb,response.name)",
+			}},
+			want: `(?m)^True\s+create\s+projects/` + defaultProject + `/locations/us-central1/instances/cli-redis$`,
+			gap:  &servetest.Gap{Issues: []string{"C1"}, Symptom: "NOT_FOUND"},
+		},
 	})
 }
 
@@ -1301,6 +1314,7 @@ func gcloudCLI(ctx context.Context, t *testing.T, inst *servetest.Instance) (cli
 	gcp := inst.URL[servetest.GCP]
 	gcloud := cli{path: servetest.RequireTool(t, "gcloud"), env: append(servetest.CLIEnv(t, inst, servetest.GCP),
 		"CLOUDSDK_API_ENDPOINT_OVERRIDES_PUBSUB="+gcp+"/",
+		"CLOUDSDK_API_ENDPOINT_OVERRIDES_REDIS="+gcp+"/",
 		"CLOUDSDK_API_ENDPOINT_OVERRIDES_STORAGE="+gcp+"/storage/v1/",
 		"CLOUDSDK_API_ENDPOINT_OVERRIDES_IAM="+gcp+"/",
 		"CLOUDSDK_API_ENDPOINT_OVERRIDES_CLOUDBILLING="+gcp+"/",
