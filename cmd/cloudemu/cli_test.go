@@ -5,6 +5,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -105,7 +107,58 @@ func TestCLIRestart(t *testing.T) {
 			},
 			want: `(?m)^1$`,
 		},
+		cliLayerRow(t),
 	})
+}
+
+// cliLayerRow publishes a layer, restarts, then creates and invokes a function
+// that imports it. The function reports the hash of its own zip, without the
+// layer, and the layer's real size.
+func cliLayerRow(t *testing.T) cliRestartRow {
+	t.Helper()
+
+	dir := t.TempDir()
+	zips := map[string][]byte{}
+
+	for file, src := range map[string]string{
+		"layer.zip": "python/helper.py", "function.zip": "index.py",
+	} {
+		b, err := zipOf(src, "def handler(event, context):\n    return event\n")
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if err := os.WriteFile(filepath.Join(dir, file), b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		zips[file] = b
+	}
+
+	sum := sha256.Sum256(zips["function.zip"])
+
+	return cliRestartRow{
+		name: "aws-lambda-layer", leg: servetest.LegAWS, tools: []string{"aws"},
+		before: [][]string{{
+			"aws", "lambda", "publish-layer-version", "--layer-name", "cli-layer", "--compatible-runtimes", "python3.12",
+			"--zip-file", "fileb://" + filepath.Join(dir, "layer.zip"),
+		}},
+		after: [][]string{
+			{
+				"aws", "lambda", "create-function", "--function-name", "cli-layer-fn", "--runtime", "python3.12",
+				"--handler", "index.handler", "--role", "arn:aws:iam::000000000000:role/cli-lambda",
+				"--layers", "arn:aws:lambda:us-east-1:000000000000:layer:cli-layer:1",
+				"--zip-file", "fileb://" + filepath.Join(dir, "function.zip"),
+			},
+			{"aws", "lambda", "invoke", "--function-name", "cli-layer-fn", filepath.Join(dir, "out.json")},
+			{
+				"aws", "lambda", "get-function-configuration", "--function-name", "cli-layer-fn",
+				"--query", "[CodeSha256, to_string(Layers[0].CodeSize)]", "--output", "text",
+			},
+		},
+		want: "^" + regexp.QuoteMeta(base64.StdEncoding.EncodeToString(sum[:])) + `\s+` + strconv.Itoa(len(zips["layer.zip"])) + `\s*$`,
+		gap:  &servetest.Gap{Issues: []string{"A2"}, Symptom: "get-function-configuration .* printed"},
+	}
 }
 
 // cliTransactAddOne adds one to a counter in a transaction that always has

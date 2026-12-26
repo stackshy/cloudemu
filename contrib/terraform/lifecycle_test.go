@@ -126,6 +126,7 @@ func lifecycleRows() []lifecycleRow {
 
 	return []lifecycleRow{
 		{Name: "aws-compute-messaging", Leg: legAWS, Backends: both},
+		{Name: "aws-lambda-layer", Leg: legAWS, Backends: both, Steps: layerSteps()},
 		{Name: "aws-resourceexplorer", Leg: legAWS, Backends: both},
 		{Name: "aws-security-management", Leg: legAWS, Backends: both},
 		{Name: "azure-aro", Leg: legAzure, Backends: serve},
@@ -145,6 +146,13 @@ func lifecycleRows() []lifecycleRow {
 		{Name: "networking", Leg: legAWS, Backends: both},
 		{Name: "oci-core", Leg: legOCI, Backends: serve},
 	}
+}
+
+// layerSteps are the steps of the aws-lambda-layer row. An import cannot read
+// back a layer version's filename, which forces a new layer version, so the
+// plan after an import is never empty, on real AWS too.
+func layerSteps() []step {
+	return slices.DeleteFunc(allSteps(), func(s step) bool { return s == stepImport })
 }
 
 // caChangesOnRestart is A12: serve makes a new Kubernetes serving CA on every
