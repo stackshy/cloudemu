@@ -69,7 +69,6 @@ server/azure/databricks/ucstorage	debt	G1	G1-def-server-rules	23
 server/azure/databricks/unitycatalog	debt	G1	G1-def-server-rules	16
 server/azure/databricks/wsfs	debt	G1	G1-def-server-rules	17
 server/azure/deployments	debt	G1	G1-def-server-rules	15
-server/azure/deployments/template	debt	G1	G1-def-server-rules	59
 server/azure/disks	debt	G1	G1-def-server-rules	7
 server/azure/dns	debt	G1	G1-def-server-rules	2
 server/azure/eventgrid	debt	G1	G1-def-server-rules	47
