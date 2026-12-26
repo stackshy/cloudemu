@@ -614,7 +614,6 @@ providers/gcp/clouddns/health_check.go	drift	-	predates the rule; docs/STRUCTURE
 providers/gcp/clouddns/record_rules.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/gcp/cloudfunctions/aliases.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/gcp/cloudfunctions/concurrency.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
-providers/gcp/cloudfunctions/documents.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/gcp/cloudfunctions/esm.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/gcp/cloudfunctions/execlogs.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/gcp/cloudfunctions/functions.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line

@@ -4178,6 +4178,7 @@ formatVersion: 6
 /providers/*/services/redshift/clusters/*/Tags null
 /providers/*/services/redshift/clusters/*/VPCSecurityGroups null
 /providers/*/services/redshift/clusters/*/VpcID string
+/providers/*/services/redshift/engineDatabases object
 /providers/*/services/redshift/eventSubscriptions object
 /providers/*/services/redshift/parameterGroups object
 /providers/*/services/redshift/parameterGroups/* object
@@ -6262,6 +6263,7 @@ formatVersion: 6
 /providers/azure/services/cosmosdb/tables/rtcosmosaccount/ttlConfig/AttributeName string
 /providers/azure/services/cosmosdb/tables/rtcosmosaccount/ttlConfig/Enabled bool
 /providers/azure/services/cosmospostgresql object
+/providers/azure/services/cosmospostgresql/adminPasswords object
 /providers/azure/services/cosmospostgresql/clusters object
 /providers/azure/services/cosmospostgresql/clusters/* object
 /providers/azure/services/cosmospostgresql/clusters/*/AdministratorLogin string
@@ -7595,6 +7597,7 @@ formatVersion: 6
 /providers/azure/services/monitor/metrics/[]/points/[]/v number
 /providers/azure/services/monitor/metrics/[]/received string
 /providers/azure/services/mysqlflex object
+/providers/azure/services/mysqlflex/adminPasswords object
 /providers/azure/services/mysqlflex/configurations object
 /providers/azure/services/mysqlflex/configurations/* object
 /providers/azure/services/mysqlflex/configurations/*/ARN string
@@ -7796,6 +7799,7 @@ formatVersion: 6
 /providers/azure/services/notificationhubs/topics/rtnhnamespace/info/TracingConfig string
 /providers/azure/services/notificationhubs/topics/rtnhnamespace/subscriptions object
 /providers/azure/services/postgresflex object
+/providers/azure/services/postgresflex/adminPasswords object
 /providers/azure/services/postgresflex/configurations object
 /providers/azure/services/postgresflex/configurations/* object
 /providers/azure/services/postgresflex/configurations/*/ARN string
