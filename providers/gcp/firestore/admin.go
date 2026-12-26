@@ -202,17 +202,9 @@ func (m *Mock) changeDatabase(rec *driver.DocumentDatabase, changes map[string]a
 	before := *rec
 
 	if raw, ok := changes[jsonType]; ok {
-		v, err := enumValue(raw, dbTypeByInt, jsonType)
-		if err != nil {
+		if err := changeDatabaseType(rec, raw, empty); err != nil {
 			return err
 		}
-
-		if v != rec.Type && !empty {
-			return cerrors.Newf(cerrors.FailedPrecondition,
-				"cannot change type of database %q from %q to %q: the database is not empty", rec.ID, rec.Type, v)
-		}
-
-		rec.Type = v
 	}
 
 	for _, s := range modeSettings(rec) {
@@ -236,6 +228,22 @@ func (m *Mock) changeDatabase(rec *driver.DocumentDatabase, changes map[string]a
 
 	rec.UpdateTime = m.opts.Clock.Now().UTC()
 	rec.Etag = newEtag()
+
+	return nil
+}
+
+func changeDatabaseType(rec *driver.DocumentDatabase, raw any, empty bool) error {
+	v, err := enumValue(raw, dbTypeByInt, jsonType)
+	if err != nil {
+		return err
+	}
+
+	if v != rec.Type && !empty {
+		return cerrors.Newf(cerrors.FailedPrecondition,
+			"cannot change type of database %q from %q to %q: the database is not empty", rec.ID, rec.Type, v)
+	}
+
+	rec.Type = v
 
 	return nil
 }

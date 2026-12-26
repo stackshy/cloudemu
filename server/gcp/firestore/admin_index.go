@@ -134,7 +134,7 @@ func (h *AdminHandler) listIndexes(w http.ResponseWriter, r *http.Request, p *ad
 		out = append(out, renderIndex(&indexes[i]))
 	}
 
-	writeAdminList(w, r, segIndexes, out, jsonName, "queryScope", "apiScope", "fields", jsonState)
+	writeAdminList(w, r, segIndexes, out, jsonName, jsonQueryScope, "apiScope", jsonFields, jsonState)
 }
 
 // deleteIndex implements FirestoreAdmin.DeleteIndex. Real DeleteIndex returns an
@@ -173,11 +173,11 @@ func renderIndexFields(fields []dbdriver.DocumentIndexField) []map[string]any {
 // renderIndex builds the JSON map for an Index resource.
 func renderIndex(rec *dbdriver.DocumentIndex) map[string]any {
 	return map[string]any{
-		"name":       indexName(rec),
-		"queryScope": rec.QueryScope,
-		"apiScope":   rec.APIScope,
-		"fields":     renderIndexFields(rec.Fields),
-		jsonState:    indexStateReady,
+		jsonName:       indexName(rec),
+		jsonQueryScope: rec.QueryScope,
+		"apiScope":     rec.APIScope,
+		jsonFields:     renderIndexFields(rec.Fields),
+		jsonState:      indexStateReady,
 	}
 }
 

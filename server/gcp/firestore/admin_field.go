@@ -178,9 +178,9 @@ func renderField(rec *dbdriver.DocumentField) map[string]any {
 // synchronously).
 func renderFieldIndex(fi *dbdriver.DocumentFieldIndex) map[string]any {
 	return map[string]any{
-		"queryScope": fi.QueryScope,
-		"fields":     renderIndexFields(fi.Fields),
-		jsonState:    indexStateReady,
+		jsonQueryScope: fi.QueryScope,
+		jsonFields:     renderIndexFields(fi.Fields),
+		jsonState:      indexStateReady,
 	}
 }
 

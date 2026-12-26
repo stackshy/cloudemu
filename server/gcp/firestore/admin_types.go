@@ -28,6 +28,8 @@ const (
 	jsonIndexConfig              = "indexConfig"
 	jsonTTLConfig                = "ttlConfig"
 	jsonState                    = "state"
+	jsonQueryScope               = "queryScope"
+	jsonFields                   = "fields"
 )
 
 // renderDatabase builds the JSON map for a Database resource, emitting enums as
