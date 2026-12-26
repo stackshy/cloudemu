@@ -162,7 +162,7 @@ func (c faultCell) shape() serveRow {
 				return fmt.Errorf("setup: %w", err)
 			}
 
-			if err := inst.Admin().Inject(ctx, c.Fault); err != nil {
+			if err := inst.Admin().Inject(ctx, &c.Fault); err != nil {
 				return err
 			}
 
@@ -183,7 +183,7 @@ func injectReaches(ctx context.Context, inst *servetest.Instance, f servetest.Fa
 		return fmt.Errorf("before the rule: %w", err)
 	}
 
-	if err := inst.Admin().Inject(ctx, f); err != nil {
+	if err := inst.Admin().Inject(ctx, &f); err != nil {
 		return err
 	}
 
@@ -193,7 +193,7 @@ func injectReaches(ctx context.Context, inst *servetest.Instance, f servetest.Fa
 		return fmt.Errorf("%w: the call failed without the injected message %q: %w", errUnexpected, f.Message, err)
 	}
 
-	if err := inst.Admin().ClearInject(ctx, f); err != nil {
+	if err := inst.Admin().ClearInject(ctx, &f); err != nil {
 		return err
 	}
 
@@ -211,9 +211,6 @@ func faultCells() []faultCell {
 	onGCP, onOCI := []servetest.Cloud{servetest.GCP}, []servetest.Cloud{servetest.OCI}
 	onK8s := []servetest.Cloud{servetest.AWS, servetest.K8s}
 
-	h1 := &servetest.Gap{Issues: []string{"H1"}, Symptom: `inject: 404`}
-	h1f1 := &servetest.Gap{Issues: []string{"H1", "F1"}, Symptom: `inject: 404`}
-
 	cells := []faultCell{
 		{Codec: "s3", Leg: servetest.LegAWS, Clouds: onAWS, Fault: servetest.Fault{Native: "s3", Operation: "PutObject"}, Call: s3PutObject},
 		{Codec: "dynamodb", Leg: servetest.LegAWS, Clouds: onAWS, Fault: servetest.Fault{Native: "dynamodb", Operation: "PutItemConditional"},
@@ -221,8 +218,11 @@ func faultCells() []faultCell {
 		{Codec: "sns-query", Leg: servetest.LegAWS, Clouds: onAWS, Fault: servetest.Fault{Native: "sns", Operation: "Publish"}, Call: snsPublish},
 		{Codec: "lambda-restjson", Leg: servetest.LegAWS, Clouds: onAWS, Fault: servetest.Fault{Native: "lambda", Operation: "ListFunctions"},
 			Call: lambdaListFunctions},
+		// The error arrives, but as an InternalServiceFault, whose text the SDK
+		// reads from "Message" while the codec sends "message".
 		{Codec: "cbor", Leg: servetest.LegAWS, Clouds: onAWS, Fault: servetest.Fault{Native: "cloudwatch", Operation: "PutMetricData"},
-			Call: cloudWatchPutMetricData},
+			Call:    cloudWatchPutMetricData,
+			Reached: &servetest.Gap{Issues: []string{"F1"}, Symptom: `failed without the injected message .*InternalServiceError`}},
 		// Resource groups have no driver API a rule can select, so the ARM
 		// cell lists virtual networks.
 		{Codec: "azure-arm", Leg: servetest.LegAzure, Clouds: onAzure, Fault: servetest.Fault{Native: "vnet", Operation: "DescribeVPCs"},
@@ -234,19 +234,48 @@ func faultCells() []faultCell {
 		{Codec: "k8s", Leg: servetest.LegOther, Clouds: onK8s, Fault: servetest.Fault{Cloud: "kubernetes"}, Call: k8sGetConfigMap},
 	}
 
-	// The error each codec documents. An empty code has no cell.
+	// The error each codec documents, and what it answers instead. An empty
+	// code has no cell.
 	answers := map[string]struct{ throttled, denied wireAnswer }{
-		"s3":              {wireAnswer{"SlowDown", http.StatusServiceUnavailable}, wireAnswer{"AccessDenied", http.StatusForbidden}},
-		"dynamodb":        {wireAnswer{"ThrottlingException", http.StatusBadRequest}, wireAnswer{"AccessDeniedException", http.StatusBadRequest}},
-		"sns-query":       {wireAnswer{"Throttled", http.StatusTooManyRequests}, wireAnswer{"AuthorizationError", http.StatusForbidden}},
-		"lambda-restjson": {throttled: wireAnswer{"TooManyRequestsException", http.StatusTooManyRequests}},
-		"cbor":            {throttled: wireAnswer{"ThrottlingException", http.StatusBadRequest}},
-		"azure-arm":       {wireAnswer{"TooManyRequests", http.StatusTooManyRequests}, wireAnswer{"AuthorizationFailed", http.StatusForbidden}},
+		"s3": {
+			wireAnswer{"SlowDown", http.StatusServiceUnavailable, `SDK code "InternalError"`},
+			wireAnswer{"AccessDenied", http.StatusForbidden, ""},
+		},
+		"dynamodb": {
+			wireAnswer{"ThrottlingException", http.StatusBadRequest, `SDK code "InternalServerError"`},
+			wireAnswer{"AccessDeniedException", http.StatusBadRequest, `SDK code "InternalServerError"`},
+		},
+		"sns-query": {
+			wireAnswer{"Throttled", http.StatusTooManyRequests, `SDK code "InternalError"`},
+			wireAnswer{"AuthorizationError", http.StatusForbidden, `SDK code "InternalError"`},
+		},
+		"lambda-restjson": {
+			throttled: wireAnswer{
+				"TooManyRequestsException", http.StatusTooManyRequests,
+				`"Reason": "ReservedFunctionConcurrentInvocationLimitExceeded"`,
+			},
+		},
+		"cbor": {
+			throttled: wireAnswer{"ThrottlingException", http.StatusBadRequest, `SDK code "InternalServiceError"`},
+		},
+		"azure-arm": {
+			wireAnswer{"TooManyRequests", http.StatusTooManyRequests, `SDK code "InternalError"`},
+			wireAnswer{"AuthorizationFailed", http.StatusForbidden, ""},
+		},
 		// The Compute client reads the reason of errors[0]; the google.rpc
 		// status is in the golden.
-		"gcp-oneplatform": {wireAnswer{"rateLimitExceeded", http.StatusTooManyRequests}, wireAnswer{"forbidden", http.StatusForbidden}},
-		"oci":             {wireAnswer{"TooManyRequests", http.StatusTooManyRequests}, wireAnswer{"NotAuthorizedOrNotFound", http.StatusNotFound}},
-		"k8s":             {wireAnswer{"TooManyRequests", http.StatusTooManyRequests}, wireAnswer{"Forbidden", http.StatusForbidden}},
+		"gcp-oneplatform": {
+			wireAnswer{"rateLimitExceeded", http.StatusTooManyRequests, `SDK code "internalError"`},
+			wireAnswer{"forbidden", http.StatusForbidden, `SDK code "internalError"`},
+		},
+		"oci": {
+			wireAnswer{"TooManyRequests", http.StatusTooManyRequests, ""},
+			wireAnswer{"NotAuthorizedOrNotFound", http.StatusNotFound, ""},
+		},
+		"k8s": {
+			wireAnswer{"TooManyRequests", http.StatusTooManyRequests, ""},
+			wireAnswer{"Forbidden", http.StatusForbidden, ""},
+		},
 	}
 
 	var out []faultCell
@@ -265,7 +294,16 @@ func faultCells() []faultCell {
 
 			c.Set, c.Code, c.Status = v.set, v.want.code, v.want.status
 			c.Fault.Code, c.Fault.Message = v.code, "injected "+v.set
-			c.Reached, c.Shape = h1, h1f1
+
+			switch {
+			case c.Codec == "k8s":
+				c.Reached, c.Shape = k8sNotInjectable(), &servetest.Gap{Issues: []string{"H1", "F1"}, Symptom: `the call succeeded`}
+			case v.want.gap != "":
+				c.Shape = &servetest.Gap{Issues: []string{"F1"}, Symptom: v.want.gap}
+			default:
+				c.Shape = nil
+			}
+
 			out = append(out, c)
 		}
 	}
@@ -273,10 +311,12 @@ func faultCells() []faultCell {
 	return out
 }
 
-// wireAnswer is the code the SDK parses and the HTTP status of an answer.
+// wireAnswer is the code the SDK parses and the HTTP status of an answer, with
+// the symptom of the mismatch while the codec answers something else.
 type wireAnswer struct {
 	code   string
 	status int
+	gap    string
 }
 
 // check runs the row's call and compares what the SDK parsed and what the
