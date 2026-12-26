@@ -2,6 +2,7 @@ package vpc_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"cloud.google.com/go/compute/apiv1/computepb"
@@ -103,5 +104,51 @@ func TestRouterPutReplacesAndUnknownActions(t *testing.T) {
 		if st, _ := rawCall(t, ts, "GET", p, ""); st != 404 {
 			t.Errorf("GET %s status = %d, want 404", p, st)
 		}
+	}
+}
+
+// TestRouterNetworkImmutable (GCP-115): neither patch nor update may move a
+// router to another network or clear its network, while a body that repeats the
+// current network is accepted.
+func TestRouterNetworkImmutable(t *testing.T) {
+	ts := newGCPNetServer(t)
+
+	for _, n := range []string{"rn-a", "rn-b"} {
+		st, b := rawCall(t, ts, "POST", "global/networks", `{"name":"`+n+`","autoCreateSubnetworks":false}`)
+		wantCode(t, "seed "+n, st, 200, b)
+	}
+
+	const router = "regions/us-central1/routers/rt"
+
+	st, b := rawCall(t, ts, "POST", "regions/us-central1/routers", `{"name":"rt","network":"global/networks/rn-a"}`)
+	wantCode(t, "insert", st, 200, b)
+
+	_, got := rawCall(t, ts, "GET", router, "")
+	link, _ := got["network"].(string)
+
+	for _, method := range []string{"PATCH", "PUT"} {
+		for _, network := range []string{
+			`"projects/` + testProject + `/global/networks/ghost"`, `"global/networks/rn-b"`,
+			`"projects/other/global/networks/rn-a"`, `""`, `null`,
+		} {
+			st, b = rawCall(t, ts, method, router, `{"name":"rt","network":`+network+`}`)
+			wantCode(t, method+" network "+network, st, 400, b)
+
+			if !strings.Contains(errMessage(b), "resource.network") {
+				t.Errorf("%s %s: message %q, want it to name resource.network", method, network, errMessage(b))
+			}
+		}
+
+		for _, network := range []string{link, "projects/" + testProject + "/global/networks/rn-a", "global/networks/rn-a"} {
+			st, b = rawCall(t, ts, method, router, `{"name":"rt","description":"d","network":"`+network+`"}`)
+			wantCode(t, method+" same network "+network, st, 200, b)
+		}
+	}
+
+	st, b = rawCall(t, ts, "PATCH", router, `{"description":"only"}`)
+	wantCode(t, "patch without network", st, 200, b)
+
+	if _, got = rawCall(t, ts, "GET", router, ""); got["network"] != link || got["description"] != "only" {
+		t.Errorf("network = %v, description = %v, want %s and only", got["network"], got["description"], link)
 	}
 }

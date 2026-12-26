@@ -154,8 +154,13 @@ func (h *Handler) patchRouter(w http.ResponseWriter, r *http.Request, rp gcprest
 		return
 	}
 
+	merged := mergeRouterPatch(prior, body)
+	if !checkRouterNetworkUnchanged(w, rp.Project, prior, merged) {
+		return
+	}
+
 	if err := h.routers.put(rp.Project, rp.ScopeName, rp.ResourceName,
-		enrichRouter(mergeRouterPatch(prior, body), rp, hostOf(r), rp.ResourceName, prior)); err != nil {
+		enrichRouter(merged, rp, hostOf(r), rp.ResourceName, prior)); err != nil {
 		writeNetError(w, err, false)
 		return
 	}
@@ -178,7 +183,7 @@ func (h *Handler) updateRouter(w http.ResponseWriter, r *http.Request, rp gcpres
 	}
 
 	body, _, ok := decodeRouter(w, r)
-	if !ok || !h.checkRouterNetwork(w, r, body) {
+	if !ok || !checkRouterNetworkUnchanged(w, rp.Project, prior, body) {
 		return
 	}
 
@@ -196,23 +201,59 @@ func (h *Handler) updateRouter(w http.ResponseWriter, r *http.Request, rp gcpres
 
 // checkRouterNetwork requires the router's network and that it exists.
 func (h *Handler) checkRouterNetwork(w http.ResponseWriter, r *http.Request, body json.RawMessage) bool {
+	network, ok := requiredRouterNetwork(w, body)
+	if !ok {
+		return false
+	}
+
+	if _, err := resolveNetwork(r.Context(), h.net, network); err != nil {
+		gcprest.WriteCErr(w, err)
+		return false
+	}
+
+	return true
+}
+
+// checkRouterNetworkUnchanged rejects a patch or update whose resulting router
+// has no network or a different one: a router stays on the network it was
+// created on.
+func checkRouterNetworkUnchanged(w http.ResponseWriter, project string, prior, next json.RawMessage) bool {
+	requested, ok := requiredRouterNetwork(w, next)
+	if !ok {
+		return false
+	}
+
+	current := routerNetwork(prior)
+	if lastSegment(requested) == lastSegment(current) &&
+		refProject(requested, project) == refProject(current, project) {
+		return true
+	}
+
+	writeInvalidField(w, "resource.network", requested, "The network of a router cannot be changed.")
+
+	return false
+}
+
+// requiredRouterNetwork returns the network of a router body, or answers 400
+// when it names none.
+func requiredRouterNetwork(w http.ResponseWriter, body json.RawMessage) (string, bool) {
+	network := routerNetwork(body)
+	if network == "" {
+		gcprest.WriteError(w, http.StatusBadRequest, "required", "Required field 'resource.network' not specified")
+	}
+
+	return network, network != ""
+}
+
+// routerNetwork returns the network reference of a router body, or "".
+func routerNetwork(body json.RawMessage) string {
 	var b struct {
 		Network string `json:"network"`
 	}
 
 	_ = json.Unmarshal(body, &b)
 
-	if b.Network == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "required", "Required field 'resource.network' not specified")
-		return false
-	}
-
-	if _, err := resolveNetwork(r.Context(), h.net, b.Network); err != nil {
-		gcprest.WriteCErr(w, err)
-		return false
-	}
-
-	return true
+	return b.Network
 }
 
 //nolint:gocritic // rp is a request-scoped value
