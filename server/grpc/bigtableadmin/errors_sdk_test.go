@@ -6,15 +6,16 @@ import (
 	"net"
 	"testing"
 
-	"cloud.google.com/go/bigtable"
+	adminpb "cloud.google.com/go/bigtable/admin/apiv2/adminpb"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/features/inject"
-	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	cgrpc "github.com/stackshy/cloudemu/v2/server/grpc"
 	"github.com/stackshy/cloudemu/v2/server/grpc/bigtableadmin"
@@ -70,14 +71,16 @@ func injectedTableInfo(t *testing.T, code cerrors.Code, want codes.Code) error {
 
 	t.Cleanup(func() { _ = srv.Shutdown(t.Context()) })
 
-	client, err := bigtable.NewAdminClient(t.Context(), "p1", "i1", sdkconfig.GCPGRPC(lis.Addr().String(), "")...)
+	// The generated client, because the handwritten one retries Unavailable.
+	conn, err := grpc.NewClient(lis.Addr().String(), grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err != nil {
 		return err
 	}
 
-	defer client.Close()
+	t.Cleanup(func() { _ = conn.Close() })
 
-	_, err = client.TableInfo(t.Context(), "t1")
+	_, err = adminpb.NewBigtableTableAdminClient(conn).GetTable(t.Context(),
+		&adminpb.GetTableRequest{Name: "projects/p1/instances/i1/tables/t1"})
 
 	if s := status.Convert(err); s.Code() != want || s.Message() != "injected fault" {
 		return fmt.Errorf("%w: code %s %q, want %s", errInjectedShape, s.Code(), s.Message(), want)
