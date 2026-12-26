@@ -28,6 +28,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/streaming"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/data/azcosmos"
+	"github.com/Azure/azure-sdk-for-go/sdk/data/aztables"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/compute/armcompute/v5"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/cosmos/armcosmos/v3"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/eventgrid/armeventgrid/v2"
@@ -107,6 +108,12 @@ func azureRows() []servetest.Case {
 			Want: azSynapseWant(),
 		},
 		{Name: "azure/synapse/msi-sql-control", Create: azSQLControlCreate, Read: azSQLControlRead, Want: azSQLControlWant()},
+		{
+			Name:   "azure/tablestorage/table+entity",
+			Create: azTableCreate, Read: azTableRead, Check: azTableCheck,
+			Want: azTableWant(),
+			Gap:  &servetest.Gap{Issues: []string{"A2"}, Symptom: "not found"},
+		},
 		{Name: "azure/iam/role-definition", Create: azRoleCreate, Read: azRoleRead, Check: azRoleCheck, Want: azRoleWant()},
 	}
 }
@@ -2587,6 +2594,128 @@ func azStagedCheck(ctx context.Context, e *servetest.Env, _ servetest.Ref) error
 
 	if string(b) != stagedRowBody {
 		return fmt.Errorf("%w: blob body %q, want %q", errMismatch, b, stagedRowBody)
+	}
+
+	return nil
+}
+
+const (
+	tableName      = "rttable"
+	tablePartition = "org"
+	tableRow       = "alice"
+	tableVisits    = 9007199254740993 // no float64 holds it
+)
+
+func azTableClient(inst *servetest.Instance) (*aztables.ServiceClient, error) {
+	return aztables.NewServiceClientWithNoCredential(inst.URL[servetest.Azure]+"/",
+		&aztables.ClientOptions{ClientOptions: azureOpts(inst).ClientOptions})
+}
+
+// azTableEntity is the entity of the Table Storage row, in the given color.
+func azTableEntity(color string) ([]byte, error) {
+	return json.Marshal(aztables.EDMEntity{
+		Entity:     aztables.Entity{PartitionKey: tablePartition, RowKey: tableRow},
+		Properties: map[string]any{"Color": color, "Visits": aztables.EDMInt64(tableVisits), "Active": true},
+	})
+}
+
+func azTableCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	if err := azureEnsureSubscription(ctx, e.Inst); err != nil {
+		return nil, err
+	}
+
+	c, err := azTableClient(e.Inst)
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := c.CreateTable(ctx, tableName, nil); err != nil {
+		return nil, err
+	}
+
+	entity, err := azTableEntity("blue")
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := c.NewClient(tableName).AddEntity(ctx, entity, nil); err != nil {
+		return nil, err
+	}
+
+	_, stamp, err := azTableGet(ctx, e)
+
+	return servetest.Ref{"timestamp": stamp.Format(time.RFC3339Nano)}, err
+}
+
+// azTableGet reads the entity with its ETag and its Timestamp.
+func azTableGet(ctx context.Context, e *servetest.Env) (map[string]any, time.Time, error) {
+	c, err := azTableClient(e.Inst)
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+
+	got, err := c.NewClient(tableName).GetEntity(ctx, tablePartition, tableRow, nil)
+	if err != nil {
+		return nil, time.Time{}, notFound(err)
+	}
+
+	var props map[string]any
+	if err := json.Unmarshal(got.Value, &props); err != nil {
+		return nil, time.Time{}, err
+	}
+
+	delete(props, "odata.metadata") // names the listener's port
+
+	props["header.etag"] = string(got.ETag)
+	stamp, _ := props["Timestamp"].(string)
+	at, err := time.Parse(time.RFC3339Nano, stamp)
+
+	return props, at, err
+}
+
+func azTableRead(ctx context.Context, e *servetest.Env, _ servetest.Ref) (servetest.Observed, error) {
+	props, _, err := azTableGet(ctx, e)
+	if err != nil {
+		return nil, err
+	}
+
+	obs := servetest.Observed{}
+
+	return obs, observe(obs, "entity", props)
+}
+
+// azTableWant is what azTableCreate wrote, as azTableRead reports it.
+func azTableWant() servetest.Observed {
+	return servetest.Observed{
+		"entity.PartitionKey": strconv.Quote(tablePartition), "entity.RowKey": strconv.Quote(tableRow),
+		"entity.Color": `"blue"`, "entity.Active": "true", "entity.Visits": strconv.Quote(strconv.Itoa(tableVisits)),
+	}
+}
+
+// azTableCheck upserts the entity after the round trip: its Timestamp is later
+// than the one before, so its ETag is new.
+func azTableCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) error {
+	c, err := azTableClient(e.Inst)
+	if err != nil {
+		return err
+	}
+
+	entity, err := azTableEntity("red")
+	if err != nil {
+		return err
+	}
+
+	if _, err := c.NewClient(tableName).UpsertEntity(ctx, entity, nil); err != nil {
+		return err
+	}
+
+	_, at, err := azTableGet(ctx, e)
+	if err != nil {
+		return err
+	}
+
+	if before, err := time.Parse(time.RFC3339Nano, r["timestamp"]); err != nil || !at.After(before) {
+		return fmt.Errorf("%w: Timestamp %s after an upsert, want later than %s", errMismatch, at, r["timestamp"])
 	}
 
 	return nil

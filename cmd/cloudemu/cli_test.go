@@ -199,6 +199,19 @@ func TestCLIRestart(t *testing.T) {
 			after:    [][]string{{"aws", "sts", "get-caller-identity", "--query", "Arn", "--output", "text"}},
 			want:     `(?m)^arn:aws:sts::000000000000:assumed-role/rt-sts-role/cli$`,
 		},
+		{
+			name: "az-table-entity", leg: servetest.LegAzure, tools: []string{"az"},
+			before: [][]string{
+				{"az", "group", "create", "-n", "cli-table-rg", "-l", "eastus"},
+				{"az", "storage", "account", "create", "-n", "clitableacct", "-g", "cli-table-rg", "-l", "eastus", "--sku", "Standard_LRS"},
+				cliAzTable("table", "create", "-n", "clitable"),
+				cliAzTable("entity", "insert", "-t", "clitable", "-e", "PartitionKey=org", "RowKey=alice", "color=blue"),
+			},
+			after: [][]string{cliAzTable("entity", "show", "-t", "clitable", "--partition-key", "org", "--row-key", "alice",
+				"--query", "color", "-o", "tsv")},
+			want: `(?m)^blue$`,
+			gap:  &servetest.Gap{Issues: []string{"A2"}, Symptom: "TableNotFound|ResourceNotFound"},
+		},
 		cliLayerRow(t),
 		cliLayerDownloadRow(t),
 		{
@@ -283,6 +296,12 @@ func cliUseSession(out string, tools map[string]cli) error {
 		"AWS_SECRET_ACCESS_KEY="+creds.SecretAccessKey, "AWS_SESSION_TOKEN="+creds.SessionToken)
 
 	return nil
+}
+
+// cliAzTable is an az storage call on the table service of account
+// clitableacct. The key is not checked without --enforce-auth.
+func cliAzTable(args ...string) []string {
+	return slices.Concat([]string{"az", "storage"}, args, []string{"--account-name", "clitableacct", "--account-key", "a2V5"})
 }
 
 // cliLayerRow publishes a layer, restarts, then creates and invokes a function
