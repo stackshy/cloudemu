@@ -339,6 +339,10 @@ func TestSDKPrivateDNSZoneGroups(t *testing.T) {
 	}
 
 	zone := "/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Network/privateDnsZones/privatelink.blob.core.windows.net"
+	if code, body := rawPUT(t, ts, "Microsoft.Network/privateDnsZones/"+blobZone, `{"location":"global"}`); code >= 300 {
+		t.Fatalf("zone: %d %s", code, body)
+	}
+
 	pe := armnetwork.PrivateEndpoint{
 		Location: to.Ptr("eastus"),
 		Properties: &armnetwork.PrivateEndpointProperties{

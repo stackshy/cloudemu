@@ -1701,19 +1701,3 @@ func osNameFor(osType string) string {
 		return osType
 	}
 }
-
-// PowerState reports the ARM power state ("running", "stopped",
-// "deallocated", ...) of the VM with ARM id vmID, and whether it exists.
-func (h *Handler) PowerState(ctx context.Context, vmID string) (string, bool) {
-	rp, ok := azurearm.ParsePath(vmID)
-	if !ok || rp.ResourceName == "" {
-		return "", false
-	}
-
-	inst, err := findByName(ctx, h.compute, rp.ResourceGroup, rp.ResourceName)
-	if err != nil {
-		return "", false
-	}
-
-	return powerCode(inst), true
-}
