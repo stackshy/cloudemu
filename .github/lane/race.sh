@@ -1,0 +1,1 @@
+go test -race -count=1 ./server/wire/... ./server/aws/ec2 ./server/aws/sns ./server/aws/iam ./server/aws/rds ./server/aws/elasticache ./server/aws/redshift ./server/aws/elbv2 ./server/aws/cloudformation ./server/aws/cloudwatch ./server/azure/vnet ./server/gcp/clouddns ./server/gcp/cloudrun ./server/oci/vcn ./providers/gcp/cloudrun
