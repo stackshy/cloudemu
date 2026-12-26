@@ -59,7 +59,7 @@ curl -X POST http://localhost:4569/v1/projects/my-proj/serviceAccounts/app-accou
 export GOOGLE_APPLICATION_CREDENTIALS=key.json
 ```
 
-`keys.create` mints a real RSA key. The key file's `token_uri` points back at the emulator's own `/token` endpoint, so Google SDKs, `gcloud auth activate-service-account` and the `google` Terraform provider sign in the normal way. Snapshots carry these private keys.
+`keys.create` mints a real RSA key. The key file's `token_uri` points back at the emulator's own `/token` endpoint, so Google SDKs, `gcloud auth activate-service-account` and the `google` Terraform provider sign in the normal way. Snapshots carry these private keys and the access tokens the emulator issued, so a token keeps working after a restore or a restart until it expires.
 
 `/token` (also `/oauth2/v4/token`) is served with or without `--enforce-auth`. It accepts the `jwt-bearer` grant only and answers Google's `invalid_grant` errors for a bad signature, an assertion older than an hour, a disabled key or a deleted service account. `generateAccessToken` returns a token that works against the other APIs.
 

@@ -97,7 +97,7 @@ func gcpRows() []servetest.Case {
 		},
 		{
 			Name: "gcp/oauth/token", EnforceAuth: true, Create: accessTokenCreate, Read: accessTokenRead, Check: accessTokenCheck,
-			Want: servetest.Observed{"bucket": s81Bucket}, Gap: &servetest.Gap{Issues: []string{"A7"}, Symptom: "401"},
+			Want: servetest.Observed{"bucket": s81Bucket},
 		},
 	}
 }
@@ -1713,8 +1713,8 @@ func gcpAccessToken(ctx context.Context, inst *servetest.Instance, id string) (s
 }
 
 // tokenStorage is a Cloud Storage client that sends token.
-func tokenStorage(ctx context.Context, e *servetest.Env, token string) (*gcs.Service, error) {
-	return gcs.NewService(ctx, sdkconfig.GCP(e.Inst.URL[servetest.GCP]+"/storage/v1/", e.Inst.HTTPClient(), token)...)
+func tokenStorage(ctx context.Context, e *servetest.Env, token string) (*storagev1.Service, error) {
+	return storagev1.NewService(ctx, sdkconfig.GCP(e.Inst.URL[servetest.GCP]+"/storage/v1/", e.Inst.HTTPClient(), token)...)
 }
 
 // accessTokenCreate gets an access token for a new service account and creates

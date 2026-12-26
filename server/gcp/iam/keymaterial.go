@@ -40,10 +40,10 @@ var (
 // Option configures a Handler.
 type Option func(*Handler)
 
-// WithTokenStore gives the handler the store that backs generateAccessToken.
-// Without it generateAccessToken answers 501.
-func WithTokenStore(s *oauth.Store) Option {
-	return func(h *Handler) { h.tokens = s }
+// WithAccessTokens gives the handler the driver that backs
+// generateAccessToken. Without it generateAccessToken answers 501.
+func WithAccessTokens(d iamdriver.AccessTokens) Option {
+	return func(h *Handler) { h.tokens = d }
 }
 
 var _ oauth.Directory = (*Handler)(nil)
