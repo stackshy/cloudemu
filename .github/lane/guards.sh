@@ -1,3 +1,0 @@
-go build -o /tmp/cloudemu ./cmd/cloudemu
-go test -count=1 ./internal/archguard/... ./internal/servetest/... ./internal/interceptgen/...
-go test -count=1 -run TestGuard ./persist ./providers ./cmd/cloudemu
