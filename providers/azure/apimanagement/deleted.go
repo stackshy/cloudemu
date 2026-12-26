@@ -42,7 +42,7 @@ func (m *Mock) softDeleteLocked(k string, s *Service) {
 
 	m.deleted.Set(deletedKey(s.Subscription, s.Location, s.Name), &DeletedService{
 		Service:            cloneService(s),
-		Children:           cloneChildren(children),
+		Children:           children.Clone(),
 		DeletionDate:       now,
 		ScheduledPurgeDate: now.Add(softDeleteRetention),
 	})

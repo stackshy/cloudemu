@@ -4,7 +4,71 @@ package driver
 
 import (
 	"maps"
+	"slices"
 )
+
+// Clone returns a deep copy of x.
+func (x *AzureRegistry) Clone() *AzureRegistry {
+	if x == nil {
+		return nil
+	}
+
+	c := *x
+	c.Tags = maps.Clone(c.Tags)
+	c.UserAssignedIdentities = maps.Clone(c.UserAssignedIdentities)
+
+	return &c
+}
+
+// Clone returns a deep copy of x.
+func (x *AzureReplication) Clone() *AzureReplication {
+	if x == nil {
+		return nil
+	}
+
+	c := *x
+	c.Tags = maps.Clone(c.Tags)
+
+	return &c
+}
+
+// Clone returns a deep copy of x.
+func (x *AzureWebhook) Clone() *AzureWebhook {
+	if x == nil {
+		return nil
+	}
+
+	c := *x
+	c.Tags = maps.Clone(c.Tags)
+	c.Actions = slices.Clone(c.Actions)
+	c.CustomHeaders = maps.Clone(c.CustomHeaders)
+
+	return &c
+}
+
+// Clone returns a deep copy of x.
+func (x *ImageDetail) Clone() *ImageDetail {
+	if x == nil {
+		return nil
+	}
+
+	c := *x
+	c.Tags = slices.Clone(c.Tags)
+
+	return &c
+}
+
+// Clone returns a deep copy of x.
+func (x *Repository) Clone() *Repository {
+	if x == nil {
+		return nil
+	}
+
+	c := *x
+	c.Tags = maps.Clone(c.Tags)
+
+	return &c
+}
 
 // Clone returns a deep copy of x.
 func (x *ScanResult) Clone() *ScanResult {

@@ -393,8 +393,8 @@ func (m *Mock) createAlarm(cfg *driver.AlarmConfig, criteria []alarmCriterion) e
 	}
 
 	m.alarmMu.Lock()
-	m.alarms.Set(cfg.Name, alarm)
 	fire := m.evaluateLocked(alarm, now)
+	m.alarms.Set(cfg.Name, alarm)
 	m.alarmMu.Unlock()
 
 	m.deliver([]*alertFire{fire})
@@ -457,18 +457,22 @@ func (m *Mock) SetAlarmState(_ context.Context, name, state, reason string) erro
 
 	m.alarmMu.Lock()
 
-	a, ok := m.alarms.Get(name)
-	if !ok {
-		m.alarmMu.Unlock()
+	var fire *alertFire
 
+	found, _ := m.alarms.Mutate(name, func(p **alarmData) error {
+		// The forced state holds for one evaluation interval.
+		(*p).LastEvaluatedAt = now
+		fire = m.transitionLocked(*p, state, reason, now)
+		(*p).StateReason = reason
+
+		return nil
+	})
+
+	m.alarmMu.Unlock()
+
+	if !found {
 		return cerrors.Newf(cerrors.NotFound, "alarm %q not found", name)
 	}
-
-	// The forced state holds for one evaluation interval.
-	a.LastEvaluatedAt = now
-	fire := m.transitionLocked(a, state, reason, now)
-	a.StateReason = reason
-	m.alarmMu.Unlock()
 
 	m.deliver([]*alertFire{fire})
 

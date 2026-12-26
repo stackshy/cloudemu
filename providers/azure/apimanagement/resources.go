@@ -178,16 +178,18 @@ func (m *Mock) PutResource(
 		return ChildResource{}, false, cerrors.Newf(cerrors.Internal, "encode %s: %v", kind, err)
 	}
 
+	next := cur.Clone()
 	if !exists {
-		cur = newChild(s, key, name, struct{}{})
-		subCollection(c, key)[lname] = cur
+		next = newChild(s, key, name, struct{}{})
 	}
 
-	cur.Name = name
-	cur.Properties = raw
-	cur.rotate()
+	next.Name = name
+	next.Properties = raw
+	next.rotate()
 
-	return maskResource(kind, cloneChild(cur)), !exists, nil
+	m.editChildrenLocked(sub, rg, svc, func(c *Children) { subCollection(c, key)[lname] = next })
+
+	return maskResource(kind, *next.Clone()), !exists, nil
 }
 
 // etagOf returns a stored resource's etag, "" for none.

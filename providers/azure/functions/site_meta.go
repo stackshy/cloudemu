@@ -58,14 +58,6 @@ type UserAssignedIdentity struct {
 	ClientID    string
 }
 
-// clone returns a deep copy safe to hand outside the store lock.
-func (i *SiteIdentity) clone() *SiteIdentity {
-	out := *i
-	out.UserAssigned = maps.Clone(i.UserAssigned)
-
-	return &out
-}
-
 // identitySeed derives the deterministic system-assigned principal seed for a
 // site from its (resourceGroup, name), so the synthesized principalId is stable
 // across GET/List for the same site.
@@ -108,7 +100,7 @@ func resolveSiteIdentity(in *SiteIdentity, seed string) *SiteIdentity {
 // code; here they are created explicitly via the ARM CreateFunction PUT.
 type SiteFunction struct {
 	Name       string
-	Config     map[string]any
+	Config     map[string]any //clonegen:tree
 	Language   string
 	IsDisabled bool
 	Keys       map[string]string
@@ -164,44 +156,6 @@ type SiteMeta struct {
 	PublishingPassword string
 }
 
-// clone returns a deep copy safe to hand outside the store lock.
-func (s *SiteMeta) clone() *SiteMeta {
-	out := *s
-	out.AlwaysOn = cloneBoolPtr(s.AlwaysOn)
-	out.AppSettings = maps.Clone(s.AppSettings)
-	out.HostFunctionKeys = maps.Clone(s.HostFunctionKeys)
-	out.SystemKeys = maps.Clone(s.SystemKeys)
-	out.SiteConfig = slices.Clone(s.SiteConfig)
-	out.PublishingPolicies = maps.Clone(s.PublishingPolicies)
-
-	if s.Configs != nil {
-		out.Configs = make(map[string]json.RawMessage, len(s.Configs))
-		for k, v := range s.Configs {
-			out.Configs[k] = slices.Clone(v)
-		}
-	}
-
-	if s.Identity != nil {
-		out.Identity = s.Identity.clone()
-	}
-
-	out.Functions = make(map[string]*SiteFunction, len(s.Functions))
-
-	for name, fn := range s.Functions {
-		out.Functions[name] = fn.clone()
-	}
-
-	return &out
-}
-
-func (f *SiteFunction) clone() *SiteFunction {
-	out := *f
-	out.Config = maps.Clone(f.Config)
-	out.Keys = maps.Clone(f.Keys)
-
-	return &out
-}
-
 // UpsertSiteMeta creates the site metadata on first call and updates the mutable
 // fields on subsequent calls, preserving generated keys and deployed functions.
 //
@@ -210,11 +164,12 @@ func (m *Mock) UpsertSiteMeta(_ context.Context, in SiteMeta) (*SiteMeta, error)
 	m.sitesMu.Lock()
 	defer m.sitesMu.Unlock()
 
-	if existing, ok := m.sites.Get(in.Name); ok {
-		if !existing.inScope(in.Subscription, in.ResourceGroup) {
+	if cur, ok := m.sites.Get(in.Name); ok {
+		if !cur.inScope(in.Subscription, in.ResourceGroup) {
 			return nil, siteNameTakenErr(in.Name)
 		}
 
+		existing := cur.Clone()
 		existing.Location = in.Location
 		existing.ServerFarmID = in.ServerFarmID
 		existing.HTTPSOnly = in.HTTPSOnly
@@ -245,10 +200,10 @@ func (m *Mock) UpsertSiteMeta(_ context.Context, in SiteMeta) (*SiteMeta, error)
 
 		m.sites.Set(in.Name, existing)
 
-		return existing.clone(), nil
+		return existing.Clone(), nil
 	}
 
-	meta := in.clone()
+	meta := in.Clone()
 	meta.Identity = resolveSiteIdentity(in.Identity, identitySeed(&in))
 	meta.ProvisioningState = "Succeeded"
 	meta.State = siteStateRunning
@@ -263,7 +218,7 @@ func (m *Mock) UpsertSiteMeta(_ context.Context, in SiteMeta) (*SiteMeta, error)
 
 	m.sites.Set(in.Name, meta)
 
-	return meta.clone(), nil
+	return meta.Clone(), nil
 }
 
 // SiteMetaPatch carries only the fields a PATCH (WebApps_Update) request
@@ -299,18 +254,7 @@ type SiteMetaPatch struct {
 func (m *Mock) PatchSiteMeta(
 	_ context.Context, subscription, resourceGroup, name string, patch SiteMetaPatch,
 ) (*SiteMeta, error) {
-	m.sitesMu.Lock()
-	defer m.sitesMu.Unlock()
-
-	meta, ok := m.sites.Get(name)
-	if !ok || meta.Subscription != subscription || meta.ResourceGroup != resourceGroup {
-		return nil, cerrors.Newf(cerrors.NotFound, "site %s not found", name)
-	}
-
-	applySiteMetaPatch(meta, patch)
-	m.sites.Set(name, meta)
-
-	return meta.clone(), nil
+	return m.mutateSite(subscription, resourceGroup, name, func(meta *SiteMeta) { applySiteMetaPatch(meta, patch) })
 }
 
 // applySiteMetaPatch overlays the supplied (non-nil) patch fields onto meta.
@@ -374,19 +318,7 @@ func applySiteConfigPatch(meta *SiteMeta, patch SiteMetaPatch) {
 // SetSiteState toggles a site's running state (start/stop), scoped like
 // GetSiteMeta. It leaves every other field untouched.
 func (m *Mock) SetSiteState(_ context.Context, subscription, resourceGroup, name, state string) (*SiteMeta, error) {
-	m.sitesMu.Lock()
-	defer m.sitesMu.Unlock()
-
-	meta, ok := m.sites.Get(name)
-	if !ok || meta.Subscription != subscription || meta.ResourceGroup != resourceGroup {
-		return nil, cerrors.Newf(cerrors.NotFound, "site %s not found", name)
-	}
-
-	meta.State = state
-	m.sites.Set(name, meta)
-	m.touchFunction(name)
-
-	return meta.clone(), nil
+	return m.mutateSite(subscription, resourceGroup, name, func(meta *SiteMeta) { meta.State = state })
 }
 
 // touchFunction moves the last-modified time of the function behind a site to
@@ -414,7 +346,7 @@ func (m *Mock) GetSiteMeta(_ context.Context, subscription, resourceGroup, name 
 		return nil, cerrors.Newf(cerrors.NotFound, "site %s not found", name)
 	}
 
-	return meta.clone(), nil
+	return meta.Clone(), nil
 }
 
 // DeleteSiteMeta removes the site metadata, scoped to the given subscription
@@ -444,19 +376,9 @@ func (m *Mock) DeleteSiteMeta(_ context.Context, subscription, resourceGroup, na
 func (m *Mock) UpdateAppSettings(
 	_ context.Context, subscription, resourceGroup, name string, settings map[string]string,
 ) (*SiteMeta, error) {
-	m.sitesMu.Lock()
-	defer m.sitesMu.Unlock()
-
-	meta, ok := m.sites.Get(name)
-	if !ok || meta.Subscription != subscription || !strings.EqualFold(meta.ResourceGroup, resourceGroup) {
-		return nil, cerrors.Newf(cerrors.NotFound, "site %s not found", name)
-	}
-
-	meta.AppSettings = maps.Clone(settings)
-	m.sites.Set(name, meta)
-	m.touchFunction(name)
-
-	return meta.clone(), nil
+	return m.mutateSite(subscription, resourceGroup, name, func(meta *SiteMeta) {
+		meta.AppSettings = maps.Clone(settings)
+	})
 }
 
 // SiteNameOwnedElsewhere reports whether a site of this name exists under a
@@ -537,7 +459,7 @@ func (m *Mock) ListSiteMeta(_ context.Context, subscription, resourceGroup strin
 			continue
 		}
 
-		out = append(out, *meta.clone())
+		out = append(out, *meta.Clone())
 	}
 
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
@@ -555,14 +477,14 @@ func (m *Mock) CreateSiteFunction(_ context.Context, site string, fn SiteFunctio
 	m.sitesMu.Lock()
 	defer m.sitesMu.Unlock()
 
-	meta, ok := m.sites.Get(site)
+	cur, ok := m.sites.Get(site)
 	if !ok {
 		return nil, false, cerrors.Newf(cerrors.NotFound, "site %s not found", site)
 	}
 
-	existing, existed := meta.Functions[fn.Name]
+	existing, existed := cur.Functions[fn.Name]
 
-	stored := fn.clone()
+	stored := fn.Clone()
 	if len(stored.Keys) == 0 {
 		if existed {
 			stored.Keys = maps.Clone(existing.Keys)
@@ -571,10 +493,15 @@ func (m *Mock) CreateSiteFunction(_ context.Context, site string, fn SiteFunctio
 		}
 	}
 
+	meta := cur.Clone()
+	if meta.Functions == nil {
+		meta.Functions = map[string]*SiteFunction{}
+	}
+
 	meta.Functions[fn.Name] = stored
 	m.sites.Set(site, meta)
 
-	return stored.clone(), !existed, nil
+	return stored.Clone(), !existed, nil
 }
 
 // GetSiteFunction returns one function of a site, or NotFound.
@@ -587,7 +514,7 @@ func (m *Mock) GetSiteFunction(_ context.Context, site, name string) (*SiteFunct
 		return nil, err
 	}
 
-	return fn.clone(), nil
+	return fn.Clone(), nil
 }
 
 // ListSiteFunctions returns a site's functions sorted by name, or NotFound when
@@ -603,7 +530,7 @@ func (m *Mock) ListSiteFunctions(_ context.Context, site string) ([]SiteFunction
 
 	out := make([]SiteFunction, 0, len(meta.Functions))
 	for _, fn := range meta.Functions {
-		out = append(out, *fn.clone())
+		out = append(out, *fn.Clone())
 	}
 
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
@@ -616,15 +543,16 @@ func (m *Mock) DeleteSiteFunction(_ context.Context, site, name string) error {
 	m.sitesMu.Lock()
 	defer m.sitesMu.Unlock()
 
-	meta, ok := m.sites.Get(site)
+	cur, ok := m.sites.Get(site)
 	if !ok {
 		return cerrors.Newf(cerrors.NotFound, "site %s not found", site)
 	}
 
-	if _, ok := meta.Functions[name]; !ok {
+	if _, ok := cur.Functions[name]; !ok {
 		return cerrors.Newf(cerrors.NotFound, "function %s not found", name)
 	}
 
+	meta := cur.Clone()
 	delete(meta.Functions, name)
 	m.sites.Set(site, meta)
 

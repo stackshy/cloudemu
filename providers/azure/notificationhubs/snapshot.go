@@ -90,9 +90,6 @@ func (m *Mock) snapshotAzureStores(snap *nhSnapshot) error {
 }
 
 func snapshotTopic(td *topicData) (*topicSnapshot, error) {
-	td.mu.RLock()
-	defer td.mu.RUnlock()
-
 	subs, err := td.subscriptions.Snapshot()
 	if err != nil {
 		return nil, fmt.Errorf("notificationhubs: snapshot subscriptions: %w", err)

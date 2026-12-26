@@ -455,8 +455,9 @@ func (m *Mock) UpdateApp(
 func (m *Mock) putAppLocked(sub, rg, name string, in *AppInput) (ContainerApp, bool, error) {
 	k := key(sub, rg, typeContainerApps, name)
 
-	app, existed := m.apps.Get(k)
+	stored, existed := m.apps.Get(k)
 	created := !existed
+	app := stored.Clone()
 
 	location, err := keepLocation(rg, name, app.Location, in.Location)
 	if err != nil {
@@ -469,11 +470,6 @@ func (m *Mock) putAppLocked(sub, rg, name string, in *AppInput) (ContainerApp, b
 
 	if created {
 		app = ContainerApp{Subscription: sub, ResourceGroup: rg, Name: name}
-	} else {
-		// Get returns a value copy but the revision slice shares its backing
-		// array; clone it so a validation failure below leaves the stored app
-		// untouched (we only Set on success).
-		app.Revisions = cloneRevisions(app.Revisions)
 	}
 
 	app.Location = location

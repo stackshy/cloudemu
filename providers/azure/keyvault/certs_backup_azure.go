@@ -79,7 +79,7 @@ func (m *Mock) RestoreCertificate(_ context.Context, vault string, backup []byte
 	}
 
 	// Build the response while cd is still private: once installRestored
-	// publishes it, other writers may change it under its own lock.
+	// publishes it, it is only read.
 	v := findCertVersion(cd, "")
 	if v == nil {
 		v = &cd.versions[len(cd.versions)-1]
@@ -95,12 +95,12 @@ func (m *Mock) RestoreCertificate(_ context.Context, vault string, backup []byte
 }
 
 // installRestored stores a restored certificate with its secret and key. It
-// holds the vault's certificate lock across the name check and the stores,
+// holds the certificate lock across the name check and the stores,
 // and adds each object only if its name is still free, undoing the others
 // when one is taken, so a concurrent secret or key write is never overwritten.
-func (*Mock) installRestored(vd *vaultData, name string, cd *certData, sd *secretData, kd *keyData) error {
-	vd.certMu.Lock()
-	defer vd.certMu.Unlock()
+func (m *Mock) installRestored(vd *vaultData, name string, cd *certData, sd *secretData, kd *keyData) error {
+	m.certMu.Lock()
+	defer m.certMu.Unlock()
 
 	if err := certNameTaken(vd, name); err != nil {
 		return err
@@ -149,11 +149,7 @@ func restoreBackupKey(ks *keyDataSnapshot) (*keyData, error) {
 // soft-deleted certificate, or a secret or key already using the name.
 func certNameTaken(vd *vaultData, name string) error {
 	if cd, ok := vd.certs.Get(name); ok {
-		cd.mu.RLock()
-		deleted := !cd.deletedAt.IsZero()
-		cd.mu.RUnlock()
-
-		if deleted {
+		if !cd.deletedAt.IsZero() {
 			return errors.Newf(errors.AlreadyExists, "certificate %q is in a deleted but recoverable state", name)
 		}
 

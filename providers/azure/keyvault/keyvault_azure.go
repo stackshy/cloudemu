@@ -20,11 +20,7 @@ func liveVaultSecret(store *memstore.Store[*secretData], name string) *secretDat
 		return nil
 	}
 
-	sd.mu.RLock()
-	deleted := !sd.deletedAt.IsZero()
-	sd.mu.RUnlock()
-
-	if deleted {
+	if !sd.deletedAt.IsZero() {
 		return nil
 	}
 
@@ -56,8 +52,9 @@ func (m *Mock) SetKeyVaultSecret(_ context.Context, vault, name string, params d
 	}
 
 	vd := m.vault(vault)
-	vd.certMu.Lock()
-	defer vd.certMu.Unlock()
+
+	m.certMu.Lock()
+	defer m.certMu.Unlock()
 
 	if err := certOwnsName(vd, "secret", name); err != nil {
 		return nil, err
@@ -65,17 +62,22 @@ func (m *Mock) SetKeyVaultSecret(_ context.Context, vault, name string, params d
 
 	store := vd.secrets
 
-	if sd, ok := store.Get(name); ok {
-		sd.mu.Lock()
-		defer sd.mu.Unlock()
+	var kv driver.KVSecret
 
-		if !sd.deletedAt.IsZero() {
-			return nil, errors.Newf(errors.AlreadyExists, "secret %q is in a deleted but recoverable state", name)
+	found, err := store.Mutate(name, func(p **secretData) error {
+		if !(*p).deletedAt.IsZero() {
+			return errors.Newf(errors.AlreadyExists, "secret %q is in a deleted but recoverable state", name)
 		}
 
-		v := m.appendVersionLocked(sd, params, true)
-		kv := v.toKV(name)
+		kv = m.appendVersion(*p, params, true).toKV(name)
 
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	if found {
 		return &kv, nil
 	}
 
@@ -109,7 +111,7 @@ func (m *Mock) SetKeyVaultSecret(_ context.Context, vault, name string, params d
 
 	store.Set(name, sd)
 
-	kv := v.toKV(name)
+	kv = v.toKV(name)
 
 	return &kv, nil
 }
@@ -124,9 +126,6 @@ func (m *Mock) GetKeyVaultSecret(_ context.Context, vault, name, version string)
 	if sd == nil {
 		return nil, errors.Newf(errors.NotFound, "secret %q not found", name)
 	}
-
-	sd.mu.RLock()
-	defer sd.mu.RUnlock()
 
 	v := findVersion(sd, version)
 	if v == nil {
@@ -145,7 +144,7 @@ func (m *Mock) GetKeyVaultSecret(_ context.Context, vault, name, version string)
 // checkVersionUsable reports whether v may be retrieved right now: it must be
 // enabled and within its notBefore/expires window. Matches real Key Vault,
 // which returns 403 Forbidden for a get against a disabled, not-yet-valid or
-// expired version. The caller must hold sd.mu.
+// expired version.
 func (m *Mock) checkVersionUsable(v *secretVersion) error {
 	if !v.enabled {
 		return errors.New(errors.PermissionDenied, "operation get is not allowed on a disabled secret")
@@ -170,7 +169,6 @@ func (m *Mock) ListKeyVaultSecrets(_ context.Context, vault string) ([]driver.KV
 	out := make([]driver.KVSecret, 0, len(all))
 
 	for _, sd := range all {
-		sd.mu.RLock()
 		if sd.deletedAt.IsZero() {
 			if v := findVersion(sd, ""); v != nil {
 				kv := v.toKV(sd.info.Name)
@@ -178,7 +176,6 @@ func (m *Mock) ListKeyVaultSecrets(_ context.Context, vault string) ([]driver.KV
 				out = append(out, kv)
 			}
 		}
-		sd.mu.RUnlock()
 	}
 
 	sort.Slice(out, func(a, b int) bool { return out[a].Name < out[b].Name })
@@ -193,9 +190,6 @@ func (m *Mock) ListKeyVaultSecretVersions(_ context.Context, vault, name string)
 		return nil, errors.Newf(errors.NotFound, "secret %q not found", name)
 	}
 
-	sd.mu.RLock()
-	defer sd.mu.RUnlock()
-
 	out := make([]driver.KVSecret, len(sd.versions))
 
 	for i := range sd.versions {
@@ -209,28 +203,29 @@ func (m *Mock) ListKeyVaultSecretVersions(_ context.Context, vault, name string)
 
 // UpdateKeyVaultSecret patches a version's attributes, tags and content type.
 func (m *Mock) UpdateKeyVaultSecret(_ context.Context, vault, name, version string, patch driver.KVPatch) (*driver.KVSecret, error) {
-	sd := liveVaultSecret(m.vault(vault).secrets, name)
-	if sd == nil {
-		return nil, errors.Newf(errors.NotFound, "secret %q not found", name)
+	var kv driver.KVSecret
+
+	err := editLiveSecret(m.vault(vault).secrets, name, func(sd *secretData) error {
+		v := findVersion(sd, version)
+		if v == nil {
+			return errors.Newf(errors.NotFound, "version %q not found for secret %q", version, name)
+		}
+
+		applyPatch(v, patch)
+		v.updated = m.opts.Clock.Now().UTC()
+
+		if v.current {
+			sd.info.UpdatedAt = v.updated.Format(time.RFC3339)
+			sd.info.Tags = copyTags(v.tags)
+		}
+
+		kv = v.toKV(name)
+
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
-
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
-
-	v := findVersion(sd, version)
-	if v == nil {
-		return nil, errors.Newf(errors.NotFound, "version %q not found for secret %q", version, name)
-	}
-
-	applyPatch(v, patch)
-	v.updated = m.opts.Clock.Now().UTC()
-
-	if v.current {
-		sd.info.UpdatedAt = v.updated.Format(time.RFC3339)
-		sd.info.Tags = copyTags(v.tags)
-	}
-
-	kv := v.toKV(name)
 
 	return &kv, nil
 }
@@ -259,17 +254,18 @@ func applyPatch(v *secretVersion, patch driver.KVPatch) {
 
 // DeleteKeyVaultSecret soft-deletes a secret and returns its deleted view.
 func (m *Mock) DeleteKeyVaultSecret(_ context.Context, vault, name string) (*driver.KVDeletedSecret, error) {
-	sd := liveVaultSecret(m.vault(vault).secrets, name)
-	if sd == nil {
-		return nil, errors.Newf(errors.NotFound, "secret %q not found", name)
+	var view *driver.KVDeletedSecret
+
+	if err := editLiveSecret(m.vault(vault).secrets, name, func(sd *secretData) error {
+		m.markDeleted(sd)
+		view = deletedView(sd)
+
+		return nil
+	}); err != nil {
+		return nil, err
 	}
 
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
-
-	m.markDeletedLocked(sd)
-
-	return deletedView(sd), nil
+	return view, nil
 }
 
 func deletedView(sd *secretData) *driver.KVDeletedSecret {
@@ -297,9 +293,6 @@ func (m *Mock) GetDeletedKeyVaultSecret(_ context.Context, vault, name string) (
 		return nil, errors.Newf(errors.NotFound, "deleted secret %q not found", name)
 	}
 
-	sd.mu.RLock()
-	defer sd.mu.RUnlock()
-
 	if sd.deletedAt.IsZero() {
 		return nil, errors.Newf(errors.NotFound, "deleted secret %q not found", name)
 	}
@@ -314,11 +307,9 @@ func (m *Mock) ListDeletedKeyVaultSecrets(_ context.Context, vault string) ([]dr
 	out := make([]driver.KVDeletedSecret, 0, len(all))
 
 	for _, sd := range all {
-		sd.mu.RLock()
 		if !sd.deletedAt.IsZero() {
 			out = append(out, *deletedView(sd))
 		}
-		sd.mu.RUnlock()
 	}
 
 	sort.Slice(out, func(a, b int) bool { return out[a].Name < out[b].Name })
@@ -328,26 +319,29 @@ func (m *Mock) ListDeletedKeyVaultSecrets(_ context.Context, vault string) ([]dr
 
 // RecoverDeletedKeyVaultSecret clears the soft-delete state of a secret.
 func (m *Mock) RecoverDeletedKeyVaultSecret(_ context.Context, vault, name string) (*driver.KVSecret, error) {
-	sd, ok := m.vault(vault).secrets.Get(name)
-	if !ok {
-		return nil, errors.Newf(errors.NotFound, "deleted secret %q not found", name)
-	}
-
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
-
-	if sd.deletedAt.IsZero() {
-		return nil, errors.Newf(errors.NotFound, "deleted secret %q not found", name)
-	}
-
-	sd.deletedAt = time.Time{}
-	sd.scheduledPurge = time.Time{}
-
-	v := findVersion(sd, "")
-
 	var kv driver.KVSecret
-	if v != nil {
-		kv = v.toKV(name)
+
+	found, err := m.vault(vault).secrets.Mutate(name, func(p **secretData) error {
+		sd := *p
+		if sd.deletedAt.IsZero() {
+			return errors.Newf(errors.NotFound, "deleted secret %q not found", name)
+		}
+
+		sd.deletedAt = time.Time{}
+		sd.scheduledPurge = time.Time{}
+
+		if v := findVersion(sd, ""); v != nil {
+			kv = v.toKV(name)
+		}
+
+		return nil
+	})
+	if !found {
+		return nil, errors.Newf(errors.NotFound, "deleted secret %q not found", name)
+	}
+
+	if err != nil {
+		return nil, err
 	}
 
 	return &kv, nil
@@ -362,11 +356,7 @@ func (m *Mock) PurgeDeletedKeyVaultSecret(_ context.Context, vault, name string)
 		return errors.Newf(errors.NotFound, "deleted secret %q not found", name)
 	}
 
-	sd.mu.RLock()
-	deleted := !sd.deletedAt.IsZero()
-	sd.mu.RUnlock()
-
-	if !deleted {
+	if sd.deletedAt.IsZero() {
 		return errors.Newf(errors.NotFound, "deleted secret %q not found", name)
 	}
 
@@ -401,9 +391,6 @@ func (m *Mock) BackupKeyVaultSecret(_ context.Context, vault, name string) ([]by
 		return nil, errors.Newf(errors.NotFound, "secret %q not found", name)
 	}
 
-	sd.mu.RLock()
-	defer sd.mu.RUnlock()
-
 	snap := backupSnapshot{Name: name, Tags: copyTags(sd.info.Tags)}
 
 	for i := range sd.versions {
@@ -430,6 +417,9 @@ func (m *Mock) RestoreKeyVaultSecret(_ context.Context, vault string, backup []b
 	}
 
 	store := m.vault(vault).secrets
+
+	m.certMu.Lock()
+	defer m.certMu.Unlock()
 
 	if _, ok := store.Get(snap.Name); ok {
 		return nil, errors.Newf(errors.AlreadyExists, "secret %q already exists", snap.Name)

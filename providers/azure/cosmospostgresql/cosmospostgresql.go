@@ -148,15 +148,6 @@ func cloneMaintenanceWindow(in *cpgdriver.MaintenanceWindow) *cpgdriver.Maintena
 	return &out
 }
 
-func cloneCluster(in *cpgdriver.Cluster) cpgdriver.Cluster {
-	c := *in
-	c.Tags = copyTags(c.Tags)
-	c.ReadReplicas = cloneStrings(c.ReadReplicas)
-	c.MaintenanceWindow = cloneMaintenanceWindow(c.MaintenanceWindow)
-
-	return c
-}
-
 // clusterResourceID builds the ARM resource ID of a cluster in this mock's
 // subscription (AccountID).
 func (m *Mock) clusterResourceID(rg, name string) string {
@@ -189,7 +180,7 @@ func (m *Mock) CreateOrUpdateCluster(ctx context.Context, cfg cpgdriver.CreateCl
 		return nil, false, err
 	}
 
-	out := cloneCluster(&c)
+	out := c.Clone()
 
 	return &out, created, nil
 }
@@ -405,7 +396,7 @@ func (m *Mock) GetCluster(_ context.Context, rg, name string) (*cpgdriver.Cluste
 		return nil, cerrors.Newf(cerrors.NotFound, "cosmos postgresql cluster %q not found", name)
 	}
 
-	out := cloneCluster(&c)
+	out := c.Clone()
 
 	return &out, nil
 }
@@ -433,7 +424,7 @@ func (m *Mock) filterClusters(keep func(*cpgdriver.Cluster) bool) []cpgdriver.Cl
 
 	for i := range all {
 		if keep(&all[i]) {
-			out = append(out, cloneCluster(&all[i]))
+			out = append(out, all[i].Clone())
 		}
 	}
 
@@ -449,18 +440,19 @@ func (m *Mock) UpdateCluster(_ context.Context, rg, name string, patch cpgdriver
 
 	key := clusterKey(rg, name)
 
-	c, ok := m.clusters.Get(key)
+	stored, ok := m.clusters.Get(key)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "cosmos postgresql cluster %q not found", name)
 	}
 
+	c := stored.Clone()
 	if err := applyClusterPatch(&c, &patch); err != nil {
 		return nil, err
 	}
 
 	m.clusters.Set(key, c)
 
-	out := cloneCluster(&c)
+	out := c.Clone()
 
 	return &out, nil
 }

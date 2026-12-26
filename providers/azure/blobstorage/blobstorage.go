@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -34,6 +36,10 @@ const (
 	// name on the Event Grid mock) receives the account's Blob events.
 	AccountName     = driver.AzureDefaultStorageAccount
 	blobHoursPerDay = 24
+
+	metricIngress      = "Ingress"
+	metricEgress       = "Egress"
+	metricTransactions = "Transactions"
 )
 
 // Compile-time check that Mock implements driver.Bucket.
@@ -43,7 +49,7 @@ type blobObject struct {
 	Key string
 	// Data is empty when the StorageEngine holds the bytes; Size is always the
 	// size of the blob.
-	Data         memstore.Body
+	Data         memstore.Body //clonegen:share
 	Size         int64
 	ContentType  string
 	ETag         string
@@ -79,24 +85,21 @@ type blobObject struct {
 	CommittedBlocks []driver.BlockInfo
 	// committedBlockData retains the bytes of each committed block by id, so a
 	// later Put Block List can re-reference an already-committed block
-	// (<Committed>/<Latest>) instead of only freshly staged ones.
-	committedBlockData map[string][]byte
-	// mu guards the in-place mutations of the new Azure ops (append, metadata /
-	// property / tier updates, leases). Whole-object replacements via the
-	// container store don't need it.
-	mu sync.Mutex
+	// (<Committed>/<Latest>) instead of only freshly staged ones. Set once per
+	// commit, so clones share it.
+	committedBlockData map[string][]byte //clonegen:share
 	// appendBlocks counts committed Append Block operations (append blobs only).
 	appendBlocks int
 	// pages tracks which 512-byte pages of a page blob currently hold written
 	// (non-cleared) data, keyed by zero-based page index. nil for non-page blobs.
 	// Get Page Ranges coalesces the set into contiguous byte ranges; Put Page adds
-	// indices and Clear Page removes them. Guarded by mu alongside Data.
+	// indices and Clear Page removes them.
 	pages map[int64]bool
 
-	// leaseRecord is the Lease Blob state, guarded by mu.
+	// leaseRecord is the Lease Blob state.
 	leaseRecord
 
-	// Immutable-storage (WORM) state, guarded by mu. immutabilityMode is one of
+	// Immutable-storage (WORM) state. immutabilityMode is one of
 	// driver.BlobImmutabilityUnlocked/Locked (empty when no time-based policy is
 	// set); immutabilityExpiry is its retain-until instant. legalHold, when true,
 	// protects the blob independent of any policy. While the blob has an unexpired
@@ -110,24 +113,26 @@ type blobMultipartUpload struct {
 	id          string
 	key         string
 	contentType string
-	// mu guards parts: the SDK uploader sends parts concurrently (UploadPart
-	// writes) while ListParts/CompleteMultipartUpload read them.
-	mu        sync.Mutex
-	parts     map[int][]byte
+	// parts holds each part's bytes keyed by partKey: the SDK uploader sends
+	// parts concurrently while ListParts/CompleteMultipartUpload read them.
+	parts     *memstore.Store[[]byte] //clonegen:share
 	createdAt string
 }
 
+// containerMeta is a stored container. Its settings and lease are edited
+// through mutateContainer; the blob stores lock themselves and are shared by
+// every clone. The settings documents are replaced, never edited in place.
 type containerMeta struct {
 	Name       string
 	Region     string
 	CreatedAt  string
-	objects    *memstore.Store[*blobObject]
-	lifecycle  *driver.LifecycleConfig
-	multiparts *memstore.Store[*blobMultipartUpload]
+	objects    *memstore.Store[*blobObject]          //clonegen:share
+	lifecycle  *driver.LifecycleConfig               //clonegen:share
+	multiparts *memstore.Store[*blobMultipartUpload] //clonegen:share
 	versioning bool
-	policy     *driver.BucketPolicy
-	corsConfig *driver.CORSConfig
-	encryption *driver.EncryptionConfig
+	policy     *driver.BucketPolicy     //clonegen:share
+	corsConfig *driver.CORSConfig       //clonegen:share
+	encryption *driver.EncryptionConfig //clonegen:share
 	tags       map[string]string
 	// metadata is the container's x-ms-meta-* metadata (Set Container Metadata).
 	metadata map[string]string
@@ -137,47 +142,37 @@ type containerMeta struct {
 	// accessPolicies are the container's stored access policies (Set/Get
 	// Container ACL).
 	accessPolicies []driver.SignedIdentifier
-	// encryptionScope is the ARM blob container's encryption scope setting,
-	// guarded by mu.
+	// encryptionScope is the ARM blob container's encryption scope setting.
 	encryptionScope driver.ContainerEncryptionScope
 	// staging holds uncommitted blocks (Put Block) keyed by blob name.
-	staging *memstore.Store[*blockStaging]
+	staging *memstore.Store[*blockStaging] //clonegen:share
 	// snapshots holds immutable blob snapshots keyed by snapshotKey(blob, id).
 	// Snapshots live at the container level so they survive a base-blob
 	// overwrite, matching real Azure snapshot lifetime.
-	snapshots *memstore.Store[*blobObject]
+	snapshots *memstore.Store[*blobObject] //clonegen:share
 	// versions holds immutable blob versions keyed by versionKey(blob, id) when
 	// account-level versioning is enabled. Like snapshots they live at the
 	// container level so a version survives a base-blob overwrite or delete,
 	// matching real Azure version lifetime.
-	versions *memstore.Store[*blobObject]
+	versions *memstore.Store[*blobObject] //clonegen:share
 	// softDeleted holds soft-deleted blobs keyed by blob name when the account
 	// delete-retention policy is enabled. A Delete Blob moves the live blob here
 	// (retaining its bytes) instead of removing it; Undelete Blob moves it back,
 	// and the retention window purges it lazily.
-	softDeleted *memstore.Store[*blobObject]
-	// mu guards snapshotSeq/versionSeq (and any future container-scoped counters).
-	// It ALSO serializes every objects↔softDeleted transition (soft delete and
-	// Undelete) so a blob is atomically moved between the two stores: without one
-	// lock spanning both writes, a racing Delete and Undelete on the same blob can
-	// interleave their independent per-store writes and leave the blob in NEITHER
-	// store (permanent data loss). Held only across the two-store mutation, never
-	// while emitting metrics/events.
-	mu          sync.Mutex
+	softDeleted *memstore.Store[*blobObject] //clonegen:share
 	snapshotSeq int
 	versionSeq  int
-	// lease is the Lease Container state, guarded by mu.
+	// lease is the Lease Container state.
 	lease leaseRecord
-	// deleting is set, under mu, once Delete Container has passed its lease
-	// check, so no lease can be taken while its blobs are being removed.
+	// deleting is set, in the same edit as Delete Container's lease check, so
+	// no lease can be taken while its blobs are being removed.
 	deleting bool
 }
 
 // blockStaging buffers the uncommitted blocks staged for one blob before a
 // Put Block List commits them.
 type blockStaging struct {
-	mu     sync.Mutex
-	blocks map[string][]byte
+	blocks *memstore.Store[[]byte] //clonegen:share
 }
 
 // Mock is an in-memory mock implementation of Azure Blob Storage.
@@ -197,6 +192,12 @@ type Mock struct {
 	// storage engine, so no engine call runs under accountMu and an account
 	// created again under the name cannot lose new bytes.
 	engineOps idempotency.Keys
+	// moveMu serializes every objects↔softDeleted transition (soft delete and
+	// Undelete) so a blob is atomically moved between the two stores: without
+	// one lock spanning both writes, a racing Delete and Undelete on the same
+	// blob can leave it in NEITHER store (permanent data loss). Held only
+	// across the two-store move, never while emitting metrics/events.
+	moveMu sync.Mutex
 	// bucketAttrs holds Azure storage-account attributes (SKU/kind/access tier/
 	// location/tags) per container, for the BucketAttributes discovery capability.
 	bucketAttrs *memstore.Store[driver.AccountAttributes]
@@ -277,7 +278,7 @@ func (m *Mock) emitMetric(container string, metrics map[string]float64) {
 // metricUnit is the Azure Monitor unit of a storage account metric. Ingress
 // and Egress are Bytes. Transactions is a Count.
 func metricUnit(name string) string {
-	if name == "Ingress" || name == "Egress" {
+	if name == metricIngress || name == metricEgress {
 		return "Bytes"
 	}
 
@@ -405,11 +406,7 @@ func (m *Mock) CreateBucket(_ context.Context, name string) error {
 		}
 	}
 
-	if m.containers.Has(name) {
-		return cerrors.Newf(cerrors.AlreadyExists, "container %q already exists", name)
-	}
-
-	m.containers.Set(name, &containerMeta{
+	if !m.containers.SetIfAbsent(name, &containerMeta{
 		Name:        name,
 		Region:      m.opts.Region,
 		CreatedAt:   m.opts.Clock.Now().UTC().Format(blobTimeFormat),
@@ -419,9 +416,44 @@ func (m *Mock) CreateBucket(_ context.Context, name string) error {
 		snapshots:   memstore.New[*blobObject](),
 		versions:    memstore.New[*blobObject](),
 		softDeleted: memstore.New[*blobObject](),
-	})
+	}) {
+		return cerrors.Newf(cerrors.AlreadyExists, "container %q already exists", name)
+	}
 
 	return nil
+}
+
+// mutateContainer edits a container's own record through the store. fn must
+// not call back into m.containers: blob writes hold a blob store's lock while
+// they take this one, so it stays the innermost lock.
+func (m *Mock) mutateContainer(name string, fn func(*containerMeta)) error {
+	found, _ := m.containers.Mutate(name, func(p **containerMeta) error {
+		fn(*p)
+
+		return nil
+	})
+	if !found {
+		return cerrors.Newf(cerrors.NotFound, "container %q not found", name)
+	}
+
+	return nil
+}
+
+// mutateBlob edits a live blob in place of its stored value: fn gets a
+// private copy that replaces the blob only when fn returns nil, so a reader
+// never sees half an edit. fn runs under the blob store's lock.
+func (m *Mock) mutateBlob(container, blob string, fn func(ctr *containerMeta, obj *blobObject) error) error {
+	ctr, ok := m.containers.Get(container)
+	if !ok {
+		return cerrors.Newf(cerrors.NotFound, "container %q not found", container)
+	}
+
+	found, err := ctr.objects.Mutate(blob, func(p **blobObject) error { return fn(ctr, *p) })
+	if !found {
+		return cerrors.Newf(cerrors.NotFound, "blob %q not found in container %q", blob, container)
+	}
+
+	return err
 }
 
 // DeleteBucket deletes a blob container.
@@ -548,7 +580,7 @@ func (m *Mock) putBlockBlobInternal(
 	m.recordVersion(ctr, obj)
 	ctr.objects.Set(key, obj)
 
-	m.emitMetric(bucket, map[string]float64{"Transactions": 1, "Ingress": float64(size)})
+	m.emitMetric(bucket, map[string]float64{metricTransactions: 1, metricIngress: float64(size)})
 	m.emitBlobCreated(ctx, obj, bucket)
 	m.dispatchFunctionTrigger(ctx, obj, bucket)
 
@@ -586,7 +618,7 @@ func (m *Mock) GetObject(ctx context.Context, bucket, key string) (*driver.Objec
 		return nil, err
 	}
 
-	m.emitMetric(bucket, map[string]float64{"Transactions": 1, "Egress": float64(obj.Size)})
+	m.emitMetric(bucket, map[string]float64{metricTransactions: 1, metricEgress: float64(obj.Size)})
 
 	return &driver.Object{
 		Info: objectInfo(obj),
@@ -622,11 +654,7 @@ func (m *Mock) engineRef(container, blob string) config.StorageRef {
 // Size), otherwise a copy of the in-memory bytes. Azure has a flat versioning flag with no version
 // history, so the engine reference carries no version.
 func (m *Mock) loadObjectData(ctx context.Context, bucket string, obj *blobObject) ([]byte, error) {
-	obj.mu.Lock()
-	body, size := obj.Data, obj.Size
-	obj.mu.Unlock()
-
-	if m.opts.StorageEngine != nil && body.Len() != size {
+	if m.opts.StorageEngine != nil && obj.Data.Len() != obj.Size {
 		data, ok, err := storageengine.Get(ctx, m.opts.StorageEngine, m.engineRef(bucket, obj.Key))
 		if err != nil {
 			return nil, err
@@ -637,7 +665,7 @@ func (m *Mock) loadObjectData(ctx context.Context, bucket string, obj *blobObjec
 		}
 	}
 
-	return body.Bytes(), nil
+	return obj.Data.Bytes(), nil
 }
 
 // DeleteObject deletes a blob from a container.
@@ -663,8 +691,8 @@ func (m *Mock) DeleteObject(ctx context.Context, bucket, key string) error {
 	// Undelete can restore it within the retention window. The active byte purge
 	// below is skipped precisely because the bytes must survive.
 	if retentionDays, soft := m.softDeleteActive(bucket); soft {
-		m.softDeleteObject(ctr, key, obj, retentionDays)
-		m.emitMetric(bucket, map[string]float64{"Transactions": 1})
+		m.softDeleteObject(ctr, key, retentionDays)
+		m.emitMetric(bucket, map[string]float64{metricTransactions: 1})
 		m.emitBlobDeleted(ctx, obj, bucket)
 
 		return nil
@@ -676,7 +704,7 @@ func (m *Mock) DeleteObject(ctx context.Context, bucket, key string) error {
 	// backing cleanup failure must not fail an idempotent object delete.
 	_ = storageengine.Delete(ctx, m.opts.StorageEngine, m.engineRef(bucket, key))
 
-	m.emitMetric(bucket, map[string]float64{"Transactions": 1})
+	m.emitMetric(bucket, map[string]float64{metricTransactions: 1})
 	m.emitBlobDeleted(ctx, obj, bucket)
 
 	return nil
@@ -737,7 +765,7 @@ func (m *Mock) ListObjects(_ context.Context, bucket string, opts driver.ListOpt
 
 	objects, commonPrefixes := splitListPage(page.Items)
 
-	m.emitMetric(bucket, map[string]float64{"Transactions": 1})
+	m.emitMetric(bucket, map[string]float64{metricTransactions: 1})
 
 	return &driver.ListResult{
 		Objects:        objects,
@@ -874,16 +902,14 @@ func (m *Mock) copyBlobInternal(
 			return nil, err
 		}
 	} else {
-		srcObj.mu.Lock()
 		dstObj.Data = srcObj.Data
-		srcObj.mu.Unlock()
 	}
 
 	m.carryOverLease(dstCtr, dstKey, dstObj)
 	m.recordVersion(dstCtr, dstObj)
 	dstCtr.objects.Set(dstKey, dstObj)
 
-	m.emitMetric(dstBucket, map[string]float64{"Transactions": 1})
+	m.emitMetric(dstBucket, map[string]float64{metricTransactions: 1})
 	m.emitBlobCreatedAPI(ctx, dstObj, dstBucket, blobEventAPICopyBlob)
 	m.dispatchFunctionTrigger(ctx, dstObj, dstBucket)
 
@@ -927,16 +953,10 @@ func (m *Mock) GeneratePresignedURL(_ context.Context, req driver.PresignedURLRe
 }
 
 func (m *Mock) PutLifecycleConfig(_ context.Context, bucket string, cfg driver.LifecycleConfig) error {
-	ctr, ok := m.containers.Get(bucket)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "container %q not found", bucket)
-	}
-
 	cfgCopy := driver.LifecycleConfig{Rules: make([]driver.LifecycleRule, len(cfg.Rules))}
 	copy(cfgCopy.Rules, cfg.Rules)
-	ctr.lifecycle = &cfgCopy
 
-	return nil
+	return m.mutateContainer(bucket, func(c *containerMeta) { c.lifecycle = &cfgCopy })
 }
 
 func (m *Mock) GetLifecycleConfig(_ context.Context, bucket string) (*driver.LifecycleConfig, error) {
@@ -949,7 +969,7 @@ func (m *Mock) GetLifecycleConfig(_ context.Context, bucket string) (*driver.Lif
 		return nil, cerrors.Newf(cerrors.NotFound, "no lifecycle configuration for container %q", bucket)
 	}
 
-	return ctr.lifecycle, nil
+	return &driver.LifecycleConfig{Rules: slices.Clone(ctr.lifecycle.Rules)}, nil
 }
 
 func (m *Mock) EvaluateLifecycle(_ context.Context, bucket string) ([]string, error) {
@@ -1026,7 +1046,7 @@ func (m *Mock) CreateMultipartUpload(
 		id:          uploadID,
 		key:         key,
 		contentType: contentType,
-		parts:       make(map[int][]byte),
+		parts:       memstore.New[[]byte](),
 		createdAt:   now,
 	})
 
@@ -1051,9 +1071,7 @@ func (m *Mock) UploadPart(
 	dataCopy := make([]byte, len(data))
 	copy(dataCopy, data)
 
-	mp.mu.Lock()
-	mp.parts[partNumber] = dataCopy
-	mp.mu.Unlock()
+	mp.parts.Set(partKey(partNumber), dataCopy)
 
 	etag := fmt.Sprintf("%x", sha256.Sum256(data))
 
@@ -1075,18 +1093,15 @@ func (m *Mock) ListParts(_ context.Context, bucket, _, uploadID string) ([]drive
 		return nil, cerrors.Newf(cerrors.NotFound, "upload %q not found", uploadID)
 	}
 
-	mp.mu.Lock()
-	defer mp.mu.Unlock()
+	parts := mp.parts.All()
+	out := make([]driver.UploadPart, 0, len(parts))
 
-	nums := make([]int, 0, len(mp.parts))
-	for n := range mp.parts {
-		nums = append(nums, n)
-	}
-	sort.Ints(nums)
+	for key, data := range parts {
+		n, err := strconv.Atoi(key)
+		if err != nil {
+			return nil, cerrors.Newf(cerrors.Internal, "upload %q: bad part key %q", uploadID, key)
+		}
 
-	out := make([]driver.UploadPart, 0, len(nums))
-	for _, n := range nums {
-		data := mp.parts[n]
 		out = append(out, driver.UploadPart{
 			PartNumber: n,
 			ETag:       fmt.Sprintf("%x", sha256.Sum256(data)),
@@ -1094,7 +1109,14 @@ func (m *Mock) ListParts(_ context.Context, bucket, _, uploadID string) ([]drive
 		})
 	}
 
+	sort.Slice(out, func(i, j int) bool { return out[i].PartNumber < out[j].PartNumber })
+
 	return out, nil
+}
+
+// partKey is the key of a part in an upload's parts store.
+func partKey(partNumber int) string {
+	return strconv.Itoa(partNumber)
 }
 
 func (m *Mock) CompleteMultipartUpload(
@@ -1110,15 +1132,10 @@ func (m *Mock) CompleteMultipartUpload(
 		return cerrors.Newf(cerrors.NotFound, "upload %q not found", uploadID)
 	}
 
-	mp.mu.Lock()
-	for _, p := range parts {
-		if _, exists := mp.parts[p.PartNumber]; !exists {
-			mp.mu.Unlock()
-			return cerrors.Newf(cerrors.InvalidArgument, "part %d not found in upload %q", p.PartNumber, uploadID)
-		}
+	data, err := assembleBlobPartsInOrder(mp, parts)
+	if err != nil {
+		return err
 	}
-	data := assembleBlobPartsInOrder(mp.parts, parts)
-	mp.mu.Unlock()
 
 	size := int64(len(data))
 
@@ -1148,18 +1165,24 @@ func (m *Mock) CompleteMultipartUpload(
 
 	ctr.multiparts.Delete(uploadID)
 
-	m.emitMetric(bucket, map[string]float64{"Transactions": 1, "Ingress": float64(size)})
+	m.emitMetric(bucket, map[string]float64{metricTransactions: 1, metricIngress: float64(size)})
 
 	return nil
 }
 
-func assembleBlobPartsInOrder(allParts map[int][]byte, parts []driver.UploadPart) []byte {
+func assembleBlobPartsInOrder(mp *blobMultipartUpload, parts []driver.UploadPart) ([]byte, error) {
 	var data []byte
+
 	for _, p := range parts {
-		data = append(data, allParts[p.PartNumber]...)
+		part, ok := mp.parts.Get(partKey(p.PartNumber))
+		if !ok {
+			return nil, cerrors.Newf(cerrors.InvalidArgument, "part %d not found in upload %q", p.PartNumber, mp.id)
+		}
+
+		data = append(data, part...)
 	}
 
-	return data
+	return data, nil
 }
 
 func (m *Mock) AbortMultipartUpload(_ context.Context, bucket, _, uploadID string) error {
@@ -1205,14 +1228,7 @@ func (m *Mock) ListMultipartUploads(_ context.Context, bucket string) ([]driver.
 // SetBucketVersioning enables or disables versioning on a bucket.
 // Note: this sets the flag but does not maintain object version history, a mock limitation.
 func (m *Mock) SetBucketVersioning(_ context.Context, bucket string, enabled bool) error {
-	ctr, ok := m.containers.Get(bucket)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "container %q not found", bucket)
-	}
-
-	ctr.versioning = enabled
-
-	return nil
+	return m.mutateContainer(bucket, func(c *containerMeta) { c.versioning = enabled })
 }
 
 func (m *Mock) GetBucketVersioning(_ context.Context, bucket string) (bool, error) {
@@ -1225,15 +1241,9 @@ func (m *Mock) GetBucketVersioning(_ context.Context, bucket string) (bool, erro
 }
 
 func (m *Mock) PutBucketPolicy(_ context.Context, bucket string, policy driver.BucketPolicy) error {
-	ctr, ok := m.containers.Get(bucket)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "container %q not found", bucket)
-	}
-
 	p := policy
-	ctr.policy = &p
 
-	return nil
+	return m.mutateContainer(bucket, func(c *containerMeta) { c.policy = &p })
 }
 
 func (m *Mock) GetBucketPolicy(_ context.Context, bucket string) (*driver.BucketPolicy, error) {
@@ -1252,26 +1262,13 @@ func (m *Mock) GetBucketPolicy(_ context.Context, bucket string) (*driver.Bucket
 }
 
 func (m *Mock) DeleteBucketPolicy(_ context.Context, bucket string) error {
-	ctr, ok := m.containers.Get(bucket)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "container %q not found", bucket)
-	}
-
-	ctr.policy = nil
-
-	return nil
+	return m.mutateContainer(bucket, func(c *containerMeta) { c.policy = nil })
 }
 
 func (m *Mock) PutCORSConfig(_ context.Context, bucket string, cfg driver.CORSConfig) error {
-	ctr, ok := m.containers.Get(bucket)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "container %q not found", bucket)
-	}
+	cors := cfg
 
-	c := cfg
-	ctr.corsConfig = &c
-
-	return nil
+	return m.mutateContainer(bucket, func(c *containerMeta) { c.corsConfig = &cors })
 }
 
 func (m *Mock) GetCORSConfig(_ context.Context, bucket string) (*driver.CORSConfig, error) {
@@ -1290,26 +1287,13 @@ func (m *Mock) GetCORSConfig(_ context.Context, bucket string) (*driver.CORSConf
 }
 
 func (m *Mock) DeleteCORSConfig(_ context.Context, bucket string) error {
-	ctr, ok := m.containers.Get(bucket)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "container %q not found", bucket)
-	}
-
-	ctr.corsConfig = nil
-
-	return nil
+	return m.mutateContainer(bucket, func(c *containerMeta) { c.corsConfig = nil })
 }
 
 func (m *Mock) PutEncryptionConfig(_ context.Context, bucket string, cfg driver.EncryptionConfig) error {
-	ctr, ok := m.containers.Get(bucket)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "container %q not found", bucket)
-	}
-
 	e := cfg
-	ctr.encryption = &e
 
-	return nil
+	return m.mutateContainer(bucket, func(c *containerMeta) { c.encryption = &e })
 }
 
 func (m *Mock) GetEncryptionConfig(_ context.Context, bucket string) (*driver.EncryptionConfig, error) {
@@ -1329,24 +1313,16 @@ func (m *Mock) GetEncryptionConfig(_ context.Context, bucket string) (*driver.En
 
 // PutObjectTagging sets tags on a blob.
 func (m *Mock) PutObjectTagging(_ context.Context, bucket, key string, tags map[string]string) error {
-	ctr, ok := m.containers.Get(bucket)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "container %q not found", bucket)
-	}
-
-	obj, ok := ctr.objects.Get(key)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "blob %q not found in container %q", key, bucket)
-	}
-
 	copied := make(map[string]string, len(tags))
 	for k, v := range tags {
 		copied[k] = v
 	}
 
-	obj.Tags = copied
+	return m.mutateBlob(bucket, key, func(_ *containerMeta, obj *blobObject) error {
+		obj.Tags = copied
 
-	return nil
+		return nil
+	})
 }
 
 // GetObjectTagging returns tags for a blob.
@@ -1375,36 +1351,21 @@ func (m *Mock) GetObjectTagging(_ context.Context, bucket, key string) (map[stri
 
 // DeleteObjectTagging removes all tags from a blob.
 func (m *Mock) DeleteObjectTagging(_ context.Context, bucket, key string) error {
-	ctr, ok := m.containers.Get(bucket)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "container %q not found", bucket)
-	}
+	return m.mutateBlob(bucket, key, func(_ *containerMeta, obj *blobObject) error {
+		obj.Tags = nil
 
-	obj, ok := ctr.objects.Get(key)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "blob %q not found in container %q", key, bucket)
-	}
-
-	obj.Tags = nil
-
-	return nil
+		return nil
+	})
 }
 
 // PutBucketTagging sets tags on a container.
 func (m *Mock) PutBucketTagging(_ context.Context, bucket string, tags map[string]string) error {
-	ctr, ok := m.containers.Get(bucket)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "container %q not found", bucket)
-	}
-
 	copied := make(map[string]string, len(tags))
 	for k, v := range tags {
 		copied[k] = v
 	}
 
-	ctr.tags = copied
-
-	return nil
+	return m.mutateContainer(bucket, func(c *containerMeta) { c.tags = copied })
 }
 
 // GetBucketTagging returns tags for a container.
@@ -1428,12 +1389,5 @@ func (m *Mock) GetBucketTagging(_ context.Context, bucket string) (map[string]st
 
 // DeleteBucketTagging removes all tags from a container.
 func (m *Mock) DeleteBucketTagging(_ context.Context, bucket string) error {
-	ctr, ok := m.containers.Get(bucket)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "container %q not found", bucket)
-	}
-
-	ctr.tags = nil
-
-	return nil
+	return m.mutateContainer(bucket, func(c *containerMeta) { c.tags = nil })
 }

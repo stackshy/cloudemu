@@ -14,29 +14,26 @@ const latestVersion = "$LATEST"
 
 // PublishVersion snapshots the current function state as an immutable deployment slot version.
 func (m *Mock) PublishVersion(_ context.Context, functionName, description string) (*driver.FunctionVersion, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	var verStr, sha string
 
-	fd, ok := m.funcs.Get(functionName)
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "function %s not found", functionName)
-	}
-
-	verNum := fd.nextVersion
-	fd.nextVersion++
-
-	verStr := strconv.Itoa(verNum)
-	sha := codeSHA(&fd.info)
 	now := m.opts.Clock.Now().UTC().Format(time.RFC3339)
 
-	vd := &versionData{
-		config:    snapshotConfig(&fd.info),
-		version:   verStr,
-		codeSHA:   sha,
-		createdAt: now,
+	if !m.funcs.Update(functionName, func(fd funcData) funcData {
+		verStr = strconv.Itoa(fd.nextVersion)
+		sha = codeSHA(&fd.info)
+
+		fd.nextVersion++
+		fd.versions = append(fd.versions, &versionData{
+			config:    snapshotConfig(&fd.info),
+			version:   verStr,
+			codeSHA:   sha,
+			createdAt: now,
+		})
+
+		return fd
+	}) {
+		return nil, cerrors.Newf(cerrors.NotFound, "function %s not found", functionName)
 	}
-	fd.versions = append(fd.versions, vd)
-	m.funcs.Set(functionName, fd)
 
 	return &driver.FunctionVersion{
 		FunctionName: functionName,

@@ -203,16 +203,7 @@ func (m *Mock) ForceDeleteContainer(ctx context.Context, container string) error
 func (m *Mock) SetContainerEncryptionScope(
 	_ context.Context, container string, scope driver.ContainerEncryptionScope,
 ) error {
-	ctr, ok := m.containers.Get(container)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "container %q not found", container)
-	}
-
-	ctr.mu.Lock()
-	ctr.encryptionScope = scope
-	ctr.mu.Unlock()
-
-	return nil
+	return m.mutateContainer(container, func(c *containerMeta) { c.encryptionScope = scope })
 }
 
 // ContainerEncryptionScope returns the container's ARM encryption scope
@@ -222,9 +213,6 @@ func (m *Mock) ContainerEncryptionScope(_ context.Context, container string) (dr
 	if !ok {
 		return driver.ContainerEncryptionScope{}, cerrors.Newf(cerrors.NotFound, "container %q not found", container)
 	}
-
-	ctr.mu.Lock()
-	defer ctr.mu.Unlock()
 
 	return ctr.encryptionScope, nil
 }

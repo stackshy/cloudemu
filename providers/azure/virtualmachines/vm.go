@@ -193,7 +193,7 @@ type instanceData struct {
 
 type asgData struct {
 	config   driver.AutoScalingGroup
-	policies *memstore.Store[driver.ScalingPolicy]
+	policies *memstore.Store[driver.ScalingPolicy] //clonegen:share
 }
 
 // Mock is an in-memory mock implementation of the Azure Virtual Machines service.
@@ -1252,18 +1252,37 @@ func (m *Mock) CreateVolume(_ context.Context, cfg driver.VolumeConfig) (*driver
 //
 //nolint:gocritic // hugeParam: cfg mirrors the driver-interface signature.
 func (m *Mock) UpdateVolume(_ context.Context, id string, cfg driver.VolumeConfig) (*driver.VolumeInfo, error) {
-	vol, ok := m.volumes.Get(id)
-	if !ok {
+	var result *driver.VolumeInfo
+
+	found, err := m.volumes.Mutate(id, func(p **driver.VolumeInfo) error {
+		if err := applyVolumeUpdate(*p, &cfg); err != nil {
+			return err
+		}
+
+		result = (*p).Clone()
+
+		return nil
+	})
+	if !found {
 		return nil, cerrors.Newf(cerrors.NotFound, "disk %q not found", id)
 	}
 
-	if err := validateDiskResize(vol.Size, cfg.Size); err != nil {
+	if err != nil {
 		return nil, err
+	}
+
+	return result, nil
+}
+
+// applyVolumeUpdate lays a disk PUT over an existing disk.
+func applyVolumeUpdate(vol *driver.VolumeInfo, cfg *driver.VolumeConfig) error {
+	if err := validateDiskResize(vol.Size, cfg.Size); err != nil {
+		return err
 	}
 
 	volType, err := canonicalDiskSKU(cfg.VolumeType)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	if cfg.Size != 0 {
@@ -1286,11 +1305,7 @@ func (m *Mock) UpdateVolume(_ context.Context, id string, cfg driver.VolumeConfi
 	vol.Throughput = cfg.Throughput
 	vol.Tags = copyTags(cfg.Tags)
 
-	m.volumes.Set(id, vol)
-
-	result := *vol
-
-	return &result, nil
+	return nil
 }
 
 func (m *Mock) DeleteVolume(_ context.Context, id string) error {
@@ -1595,8 +1610,7 @@ func (m *Mock) GenerateKeyPair(_ context.Context, name string) (*driver.KeyPairI
 }
 
 func (m *Mock) generateKeyPairAt(key, name string) (*driver.KeyPairInfo, error) {
-	kp, ok := m.keyPairs.Get(key)
-	if !ok {
+	if !m.keyPairs.Has(key) {
 		return nil, cerrors.Newf(cerrors.NotFound, "sshPublicKey %q not found", name)
 	}
 
@@ -1605,14 +1619,28 @@ func (m *Mock) generateKeyPairAt(key, name string) (*driver.KeyPairInfo, error) 
 		return nil, cerrors.Newf(cerrors.Internal, "generate key pair: %v", err)
 	}
 
-	kp.PublicKey = pub
-	kp.PrivateKey = priv
-	kp.Fingerprint = "fp-" + name
-	m.keyPairs.Set(key, kp)
+	return m.editKeyPair(key, name, func(kp *driver.KeyPairInfo) {
+		kp.PublicKey = pub
+		kp.PrivateKey = priv
+		kp.Fingerprint = "fp-" + name
+	})
+}
 
-	result := *kp
+// editKeyPair changes a stored key pair and returns a copy of the result.
+func (m *Mock) editKeyPair(key, name string, fn func(*driver.KeyPairInfo)) (*driver.KeyPairInfo, error) {
+	var result *driver.KeyPairInfo
 
-	return &result, nil
+	found, _ := m.keyPairs.Mutate(key, func(p **driver.KeyPairInfo) error {
+		fn(*p)
+		result = (*p).Clone()
+
+		return nil
+	})
+	if !found {
+		return nil, cerrors.Newf(cerrors.NotFound, "sshPublicKey %q not found", name)
+	}
+
+	return result, nil
 }
 
 // rsaKeyBits is the modulus size Azure uses for generated SSH key pairs.
@@ -1649,24 +1677,15 @@ func (m *Mock) UpdateKeyPair(_ context.Context, name string, publicKey *string, 
 }
 
 func (m *Mock) updateKeyPairAt(key, name string, publicKey *string, tags map[string]string) (*driver.KeyPairInfo, error) {
-	kp, ok := m.keyPairs.Get(key)
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "sshPublicKey %q not found", name)
-	}
+	return m.editKeyPair(key, name, func(kp *driver.KeyPairInfo) {
+		if publicKey != nil {
+			kp.PublicKey = *publicKey
+		}
 
-	if publicKey != nil {
-		kp.PublicKey = *publicKey
-	}
-
-	if tags != nil {
-		kp.Tags = copyTags(tags)
-	}
-
-	m.keyPairs.Set(key, kp)
-
-	result := *kp
-
-	return &result, nil
+		if tags != nil {
+			kp.Tags = copyTags(tags)
+		}
+	})
 }
 
 // DeleteKeyPair deletes a key pair by name.

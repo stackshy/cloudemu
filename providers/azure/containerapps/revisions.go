@@ -241,17 +241,18 @@ func (m *Mock) setRevisionActive(sub, rg, appName, revName string, active bool) 
 
 	k := key(sub, rg, typeContainerApps, appName)
 
-	app, ok := m.apps.Get(k)
+	stored, ok := m.apps.Get(k)
 	if !ok {
 		return cerrors.Newf(cerrors.NotFound, "container app %q not found", appName)
 	}
+
+	app := stored.Clone()
 
 	idx := revisionIndex(&app, revName)
 	if idx < 0 {
 		return cerrors.Newf(cerrors.NotFound, "revision %q not found", revName)
 	}
 
-	app.Revisions = cloneRevisions(app.Revisions)
 	app.Revisions[idx].Active = active
 
 	// Single-revision mode admits exactly one active revision: activating one
@@ -346,18 +347,4 @@ func templateSuffix(t Template) string {
 	sum := sha256.Sum256(data)
 
 	return hex.EncodeToString(sum[:])[:revSuffixLen]
-}
-
-func cloneRevisions(in []Revision) []Revision {
-	if in == nil {
-		return nil
-	}
-
-	out := make([]Revision, len(in))
-	for i := range in {
-		out[i] = in[i]
-		out[i].Template = cloneTemplate(in[i].Template)
-	}
-
-	return out
 }

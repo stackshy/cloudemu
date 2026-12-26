@@ -18,10 +18,9 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 // lives in unexported fields, so it is promoted to an exported form keyed by
 // function name; layers is promoted likewise for its nested version store. The
 // mappings/plans/sites stores hold fully-exported types and round-trip through
-// the generic memstore helper. The live in-process handler funcs (funcData.handler
-// and the handlers registry) and the wired opts/monitoring are NOT serialized:
-// they are re-registered by the host process. On restore a function's handler is
-// re-linked from the handlers registry if one is present.
+// the generic memstore helper. The registered in-process handler funcs and the
+// wired opts/monitoring are NOT serialized: the host process registers them, and
+// a restored function runs the handler registered under its name, if any.
 type functionsSnapshot struct {
 	Funcs    map[string]*funcSnapshot  `json:"funcs,omitempty"`
 	Layers   map[string]*layerSnapshot `json:"layers,omitempty"`
@@ -156,7 +155,7 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	}
 
 	for name, fs := range snap.Funcs {
-		m.funcs.Set(name, m.restoreFunc(name, fs))
+		m.funcs.Set(name, restoreFunc(fs))
 	}
 
 	for name, ls := range snap.Layers {
@@ -196,15 +195,11 @@ func (m *Mock) restoreGenericStores(snap *functionsSnapshot) error {
 	return nil
 }
 
-func (m *Mock) restoreFunc(name string, fs *funcSnapshot) funcData {
+func restoreFunc(fs *funcSnapshot) funcData {
 	fd := funcData{
 		info: fs.Info, engineBacked: fs.EngineBacked, nextVersion: fs.NextVersion,
 		aliases: memstore.New[*aliasData](), concurrency: fs.Concurrency,
 	}
-
-	m.handlersMu.RLock()
-	fd.handler = m.handlers[name]
-	m.handlersMu.RUnlock()
 
 	for _, v := range fs.Versions {
 		fd.versions = append(fd.versions, &versionData{

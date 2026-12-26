@@ -36,9 +36,9 @@ type AzureFrontDoorProfile struct {
 	ResourceGroup string
 	Location      string
 	SKUName       string
-	Identity      map[string]any
+	Identity      map[string]any //clonegen:tree
 	Tags          map[string]string
-	OtherProps    map[string]any
+	OtherProps    map[string]any //clonegen:tree
 	ETag          string
 }
 
@@ -52,7 +52,7 @@ type AzureFrontDoorEndpoint struct {
 	Profile       string
 	Location      string
 	Tags          map[string]string
-	Properties    map[string]any
+	Properties    map[string]any //clonegen:tree
 	ETag          string
 }
 
@@ -65,7 +65,7 @@ type AzureFrontDoorOriginGroup struct {
 	Name          string
 	ResourceGroup string
 	Profile       string
-	Properties    map[string]any
+	Properties    map[string]any //clonegen:tree
 	ETag          string
 }
 
