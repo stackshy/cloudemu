@@ -2,10 +2,9 @@ package kusto
 
 import (
 	"net/http"
-	"strings"
-	"time"
 
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/kusto/driver"
 )
 
 func (h *Handler) serveDatabase(w http.ResponseWriter, r *http.Request, kp kustoPath, dbName string) {
@@ -15,171 +14,56 @@ func (h *Handler) serveDatabase(w http.ResponseWriter, r *http.Request, kp kusto
 	case http.MethodPatch:
 		h.updateDatabase(w, r, kp, dbName)
 	case http.MethodGet:
-		h.getDatabase(w, kp, dbName)
+		h.getDatabase(w, r, kp, dbName)
 	case http.MethodDelete:
-		h.deleteDatabase(w, kp, dbName)
+		existed, err := h.kusto.DeleteDatabase(r.Context(), kp.ref(), dbName)
+		writeDeleted(w, existed, err)
 	default:
 		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
 	}
 }
 
-// createDatabase serves the database PUT LRO. armkusto's DatabasesClient.
-// BeginCreateOrUpdate wraps this in a poller; a synchronous 201/200 carrying
-// provisioningState=Succeeded and no async header finalizes it on the first poll.
+// createDatabase serves the database PUT. As for a cluster, the SDK's poller
+// ends on this response.
 func (h *Handler) createDatabase(w http.ResponseWriter, r *http.Request, kp kustoPath, dbName string) {
-	var req createDatabaseRequest
+	var req databaseRequest
 	if !decodeBody(w, r, &req) {
 		return
 	}
 
-	now := time.Now().UTC()
-
-	h.mu.Lock()
-
-	c, ok := h.lookupCluster(kp)
-	if !ok {
-		h.mu.Unlock()
-		writeClusterNotFound(w, kp.cluster)
-
+	db, isNew, err := h.kusto.CreateOrUpdateDatabase(r.Context(), kp.ref(), dbName, req.input())
+	if err != nil {
+		writeErr(w, err)
 		return
 	}
 
-	db, existed := c.Databases[dbKey(dbName)]
-	if !existed {
-		db = &databaseState{Name: dbName, CreatedAt: now}
-	}
-
-	db.Location = req.Location
-	if db.Location == "" {
-		db.Location = c.Location
-	}
-
-	db.Properties = req.Properties
-	db.UpdatedAt = now
-	c.Databases[dbKey(dbName)] = db
-
-	resource := toDatabaseResource(c, db)
-	h.mu.Unlock()
-
-	status := http.StatusCreated
-	if existed {
-		status = http.StatusOK
-	}
-
-	azurearm.WriteJSON(w, status, resource)
+	azurearm.WriteJSON(w, created(isNew), toDatabaseResource(db))
 }
 
-// updateDatabase serves the ARM PATCH (DatabasesClient.Update): the mutable
-// retention windows (softDeletePeriod, hotCachePeriod) and location are replaced
-// when supplied and preserved otherwise, and the full database is returned. A
-// PATCH on a missing cluster or database is a 404.
+// updateDatabase serves the database PATCH.
 func (h *Handler) updateDatabase(w http.ResponseWriter, r *http.Request, kp kustoPath, dbName string) {
-	var req updateDatabaseRequest
+	var req databaseRequest
 	if !decodeBody(w, r, &req) {
 		return
 	}
 
-	h.mu.Lock()
-
-	c, ok := h.lookupCluster(kp)
-	if !ok {
-		h.mu.Unlock()
-		writeClusterNotFound(w, kp.cluster)
-
+	db, err := h.kusto.UpdateDatabase(r.Context(), kp.ref(), dbName, req.input())
+	if err != nil {
+		writeErr(w, err)
 		return
 	}
 
-	db, ok := c.Databases[dbKey(dbName)]
-	if !ok {
-		h.mu.Unlock()
-		writeDatabaseNotFound(w, dbName)
-
-		return
-	}
-
-	if req.Location != "" {
-		db.Location = req.Location
-	}
-
-	db.Properties = mergeDatabaseProps(db.Properties, req.Properties)
-	db.UpdatedAt = time.Now().UTC()
-
-	resource := toDatabaseResource(c, db)
-	h.mu.Unlock()
-
-	azurearm.WriteJSON(w, http.StatusOK, resource)
+	azurearm.WriteJSON(w, http.StatusOK, toDatabaseResource(db))
 }
 
-// mergeDatabaseProps overlays the client-mutable database properties of a PATCH
-// onto the existing ones. provisioningState is server-computed and recomputed by
-// toDatabaseResource, so it is not merged here.
-func mergeDatabaseProps(existing, patch databaseProperties) databaseProperties {
-	out := existing
-
-	if patch.SoftDeletePeriod != "" {
-		out.SoftDeletePeriod = patch.SoftDeletePeriod
-	}
-
-	if patch.HotCachePeriod != "" {
-		out.HotCachePeriod = patch.HotCachePeriod
-	}
-
-	if patch.IsFollowed != nil {
-		out.IsFollowed = patch.IsFollowed
-	}
-
-	return out
-}
-
-func (h *Handler) getDatabase(w http.ResponseWriter, kp kustoPath, dbName string) {
-	h.mu.RLock()
-
-	c, ok := h.lookupCluster(kp)
-	if !ok {
-		h.mu.RUnlock()
-		writeClusterNotFound(w, kp.cluster)
-
+func (h *Handler) getDatabase(w http.ResponseWriter, r *http.Request, kp kustoPath, dbName string) {
+	db, err := h.kusto.GetDatabase(r.Context(), kp.ref(), dbName)
+	if err != nil {
+		writeErr(w, err)
 		return
 	}
 
-	db, ok := c.Databases[dbKey(dbName)]
-	if !ok {
-		h.mu.RUnlock()
-		writeDatabaseNotFound(w, dbName)
-
-		return
-	}
-
-	resource := toDatabaseResource(c, db)
-	h.mu.RUnlock()
-
-	azurearm.WriteJSON(w, http.StatusOK, resource)
-}
-
-// deleteDatabase serves the database DELETE LRO. A synchronous 200/204 with no
-// async header finalizes armkusto's BeginDelete poller on the first poll.
-func (h *Handler) deleteDatabase(w http.ResponseWriter, kp kustoPath, dbName string) {
-	h.mu.Lock()
-
-	c, ok := h.lookupCluster(kp)
-	if !ok {
-		h.mu.Unlock()
-		writeClusterNotFound(w, kp.cluster)
-
-		return
-	}
-
-	if _, ok := c.Databases[dbKey(dbName)]; !ok {
-		h.mu.Unlock()
-		w.WriteHeader(http.StatusNoContent)
-
-		return
-	}
-
-	delete(c.Databases, dbKey(dbName))
-	h.mu.Unlock()
-
-	w.WriteHeader(http.StatusOK)
+	azurearm.WriteJSON(w, http.StatusOK, toDatabaseResource(db))
 }
 
 func (h *Handler) listDatabases(w http.ResponseWriter, r *http.Request, kp kustoPath) {
@@ -188,46 +72,43 @@ func (h *Handler) listDatabases(w http.ResponseWriter, r *http.Request, kp kusto
 		return
 	}
 
-	h.mu.RLock()
-
-	c, ok := h.lookupCluster(kp)
-	if !ok {
-		h.mu.RUnlock()
-		writeClusterNotFound(w, kp.cluster)
-
+	dbs, err := h.kusto.ListDatabases(r.Context(), kp.ref())
+	if err != nil {
+		writeErr(w, err)
 		return
 	}
 
-	resources := make([]any, 0, len(c.Databases))
-	for _, name := range sortedKeys(c.Databases) {
-		resources = append(resources, toDatabaseResource(c, c.Databases[name]))
+	resources := make([]any, len(dbs))
+	for i := range dbs {
+		resources[i] = toDatabaseResource(&dbs[i])
 	}
-
-	h.mu.RUnlock()
 
 	azurearm.WriteJSON(w, http.StatusOK, paginate(r, resources))
 }
 
-// dbKey normalizes a database name to its store key; Kusto database names are
-// case-insensitive within a cluster.
-func dbKey(name string) string { return strings.ToLower(name) }
-
-func writeDatabaseNotFound(w http.ResponseWriter, name string) {
-	azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound", "database not found: "+name)
+func (req *databaseRequest) input() driver.DatabaseInput {
+	return driver.DatabaseInput{
+		Location:         req.Location,
+		SoftDeletePeriod: req.Properties.SoftDeletePeriod,
+		HotCachePeriod:   req.Properties.HotCachePeriod,
+		IsFollowed:       req.Properties.IsFollowed,
+	}
 }
 
-func toDatabaseResource(c *clusterState, db *databaseState) databaseResource {
-	props := db.Properties
-	props.ProvisioningState = provisioningSucceeded
-
-	resourceType := idSegClusters + "/" + c.Name + "/" + idSegDatabases
+func toDatabaseResource(db *driver.Database) databaseResource {
+	resourceType := idSegClusters + "/" + db.ClusterName + "/" + idSegDatabases
 
 	return databaseResource{
-		ID:         azurearm.BuildResourceID(c.Subscription, c.ResourceGroup, providerName, resourceType, db.Name),
-		Name:       c.Name + "/" + db.Name,
-		Type:       dbResourceType,
-		Kind:       kindReadWrite,
-		Location:   db.Location,
-		Properties: props,
+		ID:       azurearm.BuildResourceID(db.Subscription, db.ResourceGroup, providerName, resourceType, db.Name),
+		Name:     db.ClusterName + "/" + db.Name,
+		Type:     dbResourceType,
+		Kind:     kindReadWrite,
+		Location: db.Location,
+		Properties: databaseProperties{
+			SoftDeletePeriod:  db.SoftDeletePeriod,
+			HotCachePeriod:    db.HotCachePeriod,
+			ProvisioningState: provisioningSucceeded,
+			IsFollowed:        db.IsFollowed,
+		},
 	}
 }

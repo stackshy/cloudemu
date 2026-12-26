@@ -3,25 +3,26 @@ package kql_test
 import (
 	"testing"
 
-	"github.com/stackshy/cloudemu/v2/server/azure/kusto/kql"
+	"github.com/stackshy/cloudemu/v2/providers/azure/kusto/kql"
+	"github.com/stackshy/cloudemu/v2/services/kusto/driver"
 )
 
 func TestParseColumnType(t *testing.T) {
 	cases := []struct {
 		in   string
-		want kql.ColumnType
+		want driver.ColumnType
 		ok   bool
 	}{
-		{"long", kql.TypeLong, true},
-		{"Int64", kql.TypeLong, true},
-		{"System.Int64", kql.TypeLong, true},
-		{"int", kql.TypeInt, true},
-		{"string", kql.TypeString, true},
-		{"  REAL ", kql.TypeReal, true},
-		{"boolean", kql.TypeBool, true},
-		{"datetime", kql.TypeDateTime, true},
-		{"dynamic", kql.TypeDynamic, true},
-		{"guid", kql.TypeGUID, true},
+		{"long", driver.TypeLong, true},
+		{"Int64", driver.TypeLong, true},
+		{"System.Int64", driver.TypeLong, true},
+		{"int", driver.TypeInt, true},
+		{"string", driver.TypeString, true},
+		{"  REAL ", driver.TypeReal, true},
+		{"boolean", driver.TypeBool, true},
+		{"datetime", driver.TypeDateTime, true},
+		{"dynamic", driver.TypeDynamic, true},
+		{"guid", driver.TypeGUID, true},
 		{"nope", "", false},
 	}
 
@@ -33,35 +34,16 @@ func TestParseColumnType(t *testing.T) {
 	}
 }
 
-func TestColumnTypeDataType(t *testing.T) {
-	cases := map[kql.ColumnType]string{
-		kql.TypeString:   "String",
-		kql.TypeLong:     "Int64",
-		kql.TypeInt:      "Int32",
-		kql.TypeReal:     "Double",
-		kql.TypeBool:     "Boolean",
-		kql.TypeDateTime: "DateTime",
-		kql.TypeDynamic:  "Object",
-		kql.TypeGUID:     "Guid",
-	}
-
-	for typ, want := range cases {
-		if got := typ.DataType(); got != want {
-			t.Errorf("%q.DataType() = %q, want %q", typ, got, want)
-		}
-	}
-}
-
 func TestParseColumnList(t *testing.T) {
 	cols, err := kql.ParseColumnList("(id:long, name:string, ts:datetime)")
 	if err != nil {
 		t.Fatalf("ParseColumnList: %v", err)
 	}
 
-	want := []kql.Column{
-		{Name: "id", Type: kql.TypeLong},
-		{Name: "name", Type: kql.TypeString},
-		{Name: "ts", Type: kql.TypeDateTime},
+	want := []driver.Column{
+		{Name: "id", Type: driver.TypeLong},
+		{Name: "name", Type: driver.TypeString},
+		{Name: "ts", Type: driver.TypeDateTime},
 	}
 
 	if len(cols) != len(want) {
@@ -103,9 +85,9 @@ func TestParseColumnListErrors(t *testing.T) {
 }
 
 func TestCSLSchema(t *testing.T) {
-	cols := []kql.Column{
-		{Name: "id", Type: kql.TypeLong},
-		{Name: "name", Type: kql.TypeString},
+	cols := []driver.Column{
+		{Name: "id", Type: driver.TypeLong},
+		{Name: "name", Type: driver.TypeString},
 	}
 
 	if got := kql.CSLSchema(cols); got != "id:long,name:string" {
