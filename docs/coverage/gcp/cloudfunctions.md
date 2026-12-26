@@ -39,6 +39,17 @@ GCP's `serverless` service · portable interface `driver.Serverless` · [GCP ind
 
 Discovered by type assertion; only some providers implement these.
 
+### FunctionDocuments
+
+FunctionDocuments is an optional capability of a Cloud Functions backend. It
+
+| Operation | Description |
+| --- | --- |
+| `DeleteFunctionDocument` | DeleteFunctionDocument removes the document of a function. A function |
+| `Document` | Document returns the document stored under key (DocumentKey). |
+| `DocumentKeys` | DocumentKeys returns the keys that start with prefix, in order. |
+| `WriteFunctionDocument` | WriteFunctionDocument stores the document of a function, replacing any |
+
 ### SourceUploads
 
 SourceUploads holds function source between generateUploadUrl and create.

@@ -1,6 +1,7 @@
 package cloudfunctions
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/hex"
@@ -83,10 +84,11 @@ func applyGen1Defaults(m *gen1Meta, project string) {
 }
 
 // putGen1Meta stores freshly created metadata under the function's canonical name.
-func (h *Handler) putGen1Meta(name string, m *gen1Meta) {
+func (h *Handler) putGen1Meta(ctx context.Context, name string, m *gen1Meta) error {
 	h.mu.Lock()
-	h.saveGen1(name, m)
-	h.mu.Unlock()
+	defer h.mu.Unlock()
+
+	return h.saveGen1(ctx, name, m, verbCreate)
 }
 
 // bumpGen1Meta advances the deploy generation for an updated function: versionId
@@ -94,7 +96,7 @@ func (h *Handler) putGen1Meta(name string, m *gen1Meta) {
 // body is applied under the update mask. A function whose metadata is missing
 // (created straight through the portable API) is seeded first so the bump still
 // lands on version 2.
-func (h *Handler) bumpGen1Meta(name string, body *cloudFunction, project string, mask updateMask) {
+func (h *Handler) bumpGen1Meta(ctx context.Context, name string, body *cloudFunction, project string, mask updateMask) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
@@ -122,7 +124,8 @@ func (h *Handler) bumpGen1Meta(name string, body *cloudFunction, project string,
 
 	m.versionID++
 	m.buildID = newBuildID()
-	h.saveGen1(name, m)
+
+	return h.saveGen1(ctx, name, m, verbUpdate)
 }
 
 // applyGen1PatchFields applies the client-owned gen1 fields from a PATCH body

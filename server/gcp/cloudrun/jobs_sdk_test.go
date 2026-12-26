@@ -22,7 +22,7 @@ func newRun(t *testing.T, eng config.ContainerEngine) *run.Service {
 	t.Helper()
 
 	cloud := cloudemu.NewGCP(config.WithContainerEngine(eng))
-	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{CloudRun: cloud.CloudRun}))
+	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{CloudRun: cloud.CloudRun, Operations: cloud.Operations}))
 	t.Cleanup(ts.Close)
 
 	svc, err := run.NewService(context.Background(),

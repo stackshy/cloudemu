@@ -111,6 +111,8 @@ func nameTasks(exec *driver.Execution) {
 // CancelExecution marks every task that has not finished as canceled and
 // records the canceled count. Tasks that already succeeded or failed keep
 // their outcome, so canceling a finished execution changes nothing.
+//
+//cloudemu:operation lro
 func (m *Mock) CancelExecution(_ context.Context, name string) (*driver.Execution, error) {
 	var out *driver.Execution
 
@@ -150,6 +152,8 @@ func (m *Mock) cancelTasks(exec *driver.Execution) {
 }
 
 // DeleteExecution removes an execution and returns the removed value.
+//
+//cloudemu:operation lro
 func (m *Mock) DeleteExecution(_ context.Context, name string) (*driver.Execution, error) {
 	id := lastSegment(name)
 

@@ -110,12 +110,8 @@ func (h *Handler) registerGen2Driver(ctx context.Context, name string, fn *gen2F
 // function so a later :call / event delivery runs the updated runtime, env and
 // (if the patch carried new source) code. It deliberately does NOT recreate a
 // missing driver entry: createV2 always registers one, so a live gen2 function
-// always has a driver entry, and the only way UpdateFunction sees NotFound is a
-// delete that raced this patch (patchV2 releases h.mu before this call). In that
-// case the correct real-GCP response is a 404. Resurrecting the driver entry
-// here would leave a zombie with no gen2 document, permanently poisoning the
-// name (future create ALREADY_EXISTS; :call/GET 404). So the NotFound is
-// propagated unchanged for patchV2 to surface.
+// always has a driver entry, and UpdateFunction only sees NotFound after the
+// entry was deleted through the Go library. The patch then answers 404.
 func (h *Handler) syncGen2Driver(ctx context.Context, name string, fn *gen2Function) error {
 	cfg := gen2DriverConfig(name, fn)
 
