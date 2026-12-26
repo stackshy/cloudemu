@@ -242,6 +242,7 @@ GET - /v1/projects/demo/topics -> *pubsub.Handler
 GET - /v1/projects/demo/secrets -> *secretmanager.Handler
 GET - /v1/projects/demo/serviceAccounts/sa:getIamPolicy -> *iam.Handler
 GET - /v3/projects/demo/metricDescriptors -> *monitoring.Handler
+GET - /v1/projects/demo/locations -> *cloudfunctions.Handler
 GET secretmanager.googleapis.com /v1/projects/demo/locations -> *secretmanager.Handler
 GET - /secretmanager.googleapis.com/v1/projects/demo/locations -> *secretmanager.Handler
 GET - /v1/projects/demo/policy -> *binaryauthorization.Handler
@@ -253,6 +254,7 @@ GET - /v1/billingAccounts -> *cloudbilling.Handler
 [empty]
 GET - /v2/projects/demo/locations/us-central1/services -> *cloudrun.Handler
 GET - /v2/projects/demo/locations/us-central1/operations -> *cloudfunctions.Handler
+GET - /v2/projects/demo/locations -> *cloudfunctions.Handler
 GET - /v3/projects/demo -> *resourcemanager.Handler
 GET - /v3/projects/demo/timeSeries -> *monitoring.Handler
 GET - /bigquery/v2/projects/demo/datasets -> *bigquery.Handler
@@ -278,6 +280,8 @@ GET - /artifactregistry.googleapis.com/v1/projects/demo/locations/us-central1/re
 GET - /storage.googleapis.com/storage/v1/b?project=demo -> *gcs.Handler
 GET - /cloudfunctions.googleapis.com/v2/projects/demo/locations/us-central1/operations -> *cloudfunctions.Handler
 GET - /run.googleapis.com/v2/projects/demo/locations/us-central1/operations -> *cloudrun.Handler
+GET - /cloudfunctions.googleapis.com/v1/projects/demo/locations -> *cloudfunctions.Handler
+GET - /cloudfunctions.googleapis.com/v2/projects/demo/locations -> *cloudfunctions.Handler
 GET - /secretmanager.googleapis.com/v1/projects/demo/secrets -> *secretmanager.Handler
 GET storage.googleapis.com /storage/v1/b?project=demo -> *gcs.Handler
 GET container.googleapis.com /_cloudemu/snapshot -> <nil>

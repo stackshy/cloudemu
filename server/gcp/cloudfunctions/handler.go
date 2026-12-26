@@ -37,7 +37,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
 	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
 	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
-	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpenum"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
@@ -220,8 +219,7 @@ func (*Handler) Matches(r *http.Request) bool {
 	)
 
 	if isLocationsList(parts) {
-		// Cloud Run shares this path: it gets hinted requests and gcloud run.
-		return sharedpath.API(r) == "" && !strings.Contains(r.UserAgent(), "gcloud.run.")
+		return matchesLocationsList(r)
 	}
 
 	if len(parts) <= idxType {
@@ -279,7 +277,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if rest := strings.Split(strings.TrimPrefix(r.URL.Path, pathPrefix), "/"); isLocationsList(rest) {
-		h.listLocations(w, r, rest[0])
+		h.listLocations(w, r, rest[0], nil)
 		return
 	}
 

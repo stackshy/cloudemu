@@ -3,6 +3,7 @@ package cloudfunctions_test
 import (
 	"context"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"testing"
 
@@ -12,6 +13,10 @@ import (
 	cloudfunctions2 "google.golang.org/api/cloudfunctions/v2"
 	"google.golang.org/api/iterator"
 	"google.golang.org/api/option"
+	locationpb "google.golang.org/genproto/googleapis/cloud/location"
+
+	"github.com/stackshy/cloudemu/v2"
+	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
 // TestGapicGen2OperationResume pins GCF-04: a functions/apiv2 client that
@@ -151,5 +156,76 @@ func TestGapicGen2OperationsList(t *testing.T) {
 
 	if _, err := it.Next(); err != iterator.Done {
 		t.Fatalf("second operation: %v, want Done", err)
+	}
+}
+
+// TestSDKGen2LocationsList checks the v2 list of the regions a function can be
+// deployed in, and the generations each supports.
+func TestSDKGen2LocationsList(t *testing.T) {
+	ts := httptest.NewServer(gcpserver.NewFromProvider(cloudemu.NewGCP()))
+	t.Cleanup(ts.Close)
+
+	ctx := context.Background()
+
+	for _, host := range []string{"", "/cloudfunctions.googleapis.com/"} {
+		c, err := cloudfunctions2.NewService(ctx, option.WithEndpoint(ts.URL+host), option.WithoutAuthentication())
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		var ids []string
+
+		err = c.Projects.Locations.List("projects/demo").PageSize(4).Pages(ctx,
+			func(page *cloudfunctions2.ListLocationsResponse) error {
+				for _, l := range page.Locations {
+					ids = append(ids, l.LocationId)
+
+					if l.Name != "projects/demo/locations/"+l.LocationId || len(l.Metadata) == 0 {
+						t.Errorf("location = %+v", l)
+					}
+				}
+
+				return nil
+			})
+		if err != nil {
+			t.Fatalf("host %q: list: %v", host, err)
+		}
+
+		if !slices.Contains(ids, "us-central1") || !slices.Contains(ids, "europe-west1") {
+			t.Errorf("host %q: locations = %v", host, ids)
+		}
+	}
+}
+
+// TestGapicGen2LocationsList reads the locations with the FunctionClient, whose
+// decoder resolves the type of their metadata.
+func TestGapicGen2LocationsList(t *testing.T) {
+	ctx := context.Background()
+
+	c, err := functionsv2.NewFunctionRESTClient(ctx, gapicOptions(t)...)
+	if err != nil {
+		t.Fatalf("NewFunctionRESTClient: %v", err)
+	}
+
+	t.Cleanup(func() { _ = c.Close() })
+
+	it := c.ListLocations(ctx, &locationpb.ListLocationsRequest{Name: "projects/demo", Filter: `locationId="europe-west1"`})
+
+	got, err := it.Next()
+	if err != nil || got.GetLocationId() != "europe-west1" {
+		t.Fatalf("location = %v, %v", got, err)
+	}
+
+	var meta v2pb.LocationMetadata
+	if err := got.GetMetadata().UnmarshalTo(&meta); err != nil {
+		t.Fatalf("metadata: %v", err)
+	}
+
+	if want := []v2pb.Environment{v2pb.Environment_GEN_1, v2pb.Environment_GEN_2}; !slices.Equal(meta.GetEnvironments(), want) {
+		t.Errorf("environments = %v, want %v", meta.GetEnvironments(), want)
+	}
+
+	if _, err := it.Next(); err != iterator.Done {
+		t.Errorf("second location: %v, want Done", err)
 	}
 }

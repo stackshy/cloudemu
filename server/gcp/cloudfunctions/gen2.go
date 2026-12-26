@@ -202,6 +202,7 @@ type v2Path struct {
 	action      string
 	isOperation bool
 	isRuntimes  bool
+	isLocations bool
 }
 
 func (p v2Path) fullName() string {
@@ -220,6 +221,10 @@ func matchesV2(r *http.Request, path string) bool {
 		return false
 	}
 
+	if p.isLocations {
+		return matchesLocationsList(r)
+	}
+
 	if p.isOperation && p.name == "" {
 		return r.Method == http.MethodGet && !callsCloudRun(r)
 	}
@@ -233,6 +238,7 @@ func matchesV2(r *http.Request, path string) bool {
 
 // parseV2Path extracts the components of a v2 URL:
 //
+//	/v2/projects/{p}/locations
 //	/v2/projects/{p}/locations/{l}/functions
 //	/v2/projects/{p}/locations/{l}/functions/{name}
 //	/v2/projects/{p}/locations/{l}/functions/{name}:{action}
@@ -251,6 +257,10 @@ func parseV2Path(path string) (v2Path, bool) {
 		idxType     = 3
 		idxName     = 4
 	)
+
+	if isLocationsList(parts) {
+		return v2Path{project: parts[idxProject], isLocations: true}, true
+	}
 
 	if len(parts) < minParts || parts[idxScope] != locationsSeg {
 		return v2Path{}, false
@@ -296,6 +306,11 @@ func (h *Handler) serveV2(w http.ResponseWriter, r *http.Request) {
 	p, ok := parseV2Path(r.URL.Path)
 	if !ok {
 		writeError(w, http.StatusNotFound, "NOT_FOUND", "unsupported path")
+		return
+	}
+
+	if p.isLocations {
+		h.listLocations(w, r, p.project, v2LocationMetadata())
 		return
 	}
 
@@ -765,7 +780,7 @@ func computeGen2Outputs(fn *gen2Function, p v2Path, create bool) {
 	now := time.Now().UTC().Format(time.RFC3339)
 
 	fn.Name = p.fullName()
-	fn.Environment = "GEN_2"
+	fn.Environment = environmentGen2
 	fn.State = "ACTIVE"
 	fn.UpdateTime = now
 
