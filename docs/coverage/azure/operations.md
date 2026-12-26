@@ -3,10 +3,12 @@
 
 provider-native `operations-azure` wire service (Azure-only) · no portable driver · [Azure index](./README.md)
 
-## Operations (0)
+## Operations (2)
 
 | Operation | Description |
 | --- | --- |
+| `GetOperationResult` |  |
+| `GetOperationStatus` |  |
 
 ## Not in scope
 

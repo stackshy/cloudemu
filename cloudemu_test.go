@@ -31,6 +31,7 @@ import (
 	rundriver "github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	"github.com/stackshy/cloudemu/v2/services/cost"
+	costdriver "github.com/stackshy/cloudemu/v2/services/cost/driver"
 	"github.com/stackshy/cloudemu/v2/services/database/driver"
 	dnsdriver "github.com/stackshy/cloudemu/v2/services/dns/driver"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
@@ -10041,5 +10042,27 @@ func TestIPAMMetricsFromLibrary(t *testing.T) {
 	alarms, err := p.CloudWatch.DescribeAlarms(ctx, []string{"vpc-full"})
 	if err != nil || len(alarms) != 1 || alarms[0].State != "ALARM" {
 		t.Errorf("DescribeAlarms = %+v, %v, want vpc-full in ALARM", alarms, err)
+	}
+}
+
+func TestAzureCostQueryFromLibrary(t *testing.T) {
+	ctx := context.Background()
+	p := NewAzure(config.WithClock(config.NewFakeClock(time.Date(2026, 3, 4, 0, 0, 0, 0, time.UTC))))
+
+	if _, err := p.VirtualMachines.RunInstances(ctx, computedriver.InstanceConfig{
+		InstanceType: "Standard_D2s_v3", OSType: "Linux",
+	}, 1); err != nil {
+		t.Fatalf("RunInstances: %v", err)
+	}
+
+	res, err := p.CostManagement.QueryUsage(ctx, "/subscriptions/"+p.SubscriptionID, &costdriver.QueryDefinition{
+		Granularity: "Daily", Grouping: []costdriver.Grouping{{Type: "Dimension", Name: "ServiceName"}},
+	})
+	if err != nil {
+		t.Fatalf("QueryUsage: %v", err)
+	}
+
+	if len(res.Rows) != 4 || res.Rows[3][1] != "Virtual Machines" || res.Rows[3][2] != 20260304 {
+		t.Errorf("rows = %v, want one Virtual Machines row for each day up to 2026-03-04", res.Rows)
 	}
 }

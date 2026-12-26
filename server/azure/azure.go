@@ -121,6 +121,7 @@ import (
 	acidriver "github.com/stackshy/cloudemu/v2/services/containerinstances/driver"
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 	cpgdriver "github.com/stackshy/cloudemu/v2/services/cosmospostgresql/driver"
+	costdriver "github.com/stackshy/cloudemu/v2/services/cost/driver"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 	dbxdriver "github.com/stackshy/cloudemu/v2/services/databricks/driver"
 	dfdriver "github.com/stackshy/cloudemu/v2/services/datafactory/driver"
@@ -369,7 +370,10 @@ type Drivers struct {
 	// omit the handler. SubscriptionID is needed for the subscription-scoping
 	// check on incoming queries.
 	ResourceDiscovery *resourcediscovery.Engine
-	SubscriptionID    string
+	// CostManagement answers Cost Management queries. Leave nil to omit the
+	// handler.
+	CostManagement costdriver.CostManagement
+	SubscriptionID string
 	// TenantID is the Azure AD tenant reported by the subscriptions Get/List and
 	// the global tenants list. Empty falls back to defaultTenantID.
 	TenantID string
@@ -1326,12 +1330,13 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 		if providersHandler != nil {
 			providersHandler.SetInventory(resourcesHandler.HasNamespace)
 		}
+	}
 
-		// Cost Management query matches any scope ending in
-		// /providers/Microsoft.CostManagement/query: a distinct ARM provider
-		// name from every other handler, so registration order is unconstrained.
-		// Backed by the same discovery engine, priced through services/cost.
-		hs = append(hs, costmanagement.New(d.ResourceDiscovery, d.Clock))
+	// Cost Management query matches any scope ending in
+	// /providers/Microsoft.CostManagement/query: a distinct ARM provider name
+	// from every other handler, so registration order is unconstrained.
+	if d.CostManagement != nil {
+		hs = append(hs, costmanagement.New(d.CostManagement))
 	}
 
 	// Managed identities claim Microsoft.ManagedIdentity/userAssignedIdentities:
