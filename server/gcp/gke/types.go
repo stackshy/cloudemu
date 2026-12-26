@@ -10,7 +10,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/k8spki"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/gke"
 	"github.com/stackshy/cloudemu/v2/server/wire"
-	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 )
 
 // gkeCluster mirrors google.golang.org/api/container/v1.Cluster's wire shape
@@ -908,8 +907,20 @@ func writeError(w http.ResponseWriter, status int, reason, msg string) {
 // wire handler, which never leaks the internal error-taxonomy name into the
 // message an SDK surfaces to the caller.
 func writeErr(w http.ResponseWriter, err error) {
-	e := gcprest.Errors().Resolve(err)
-	writeError(w, e.HTTP, e.Status, cerrors.Message(err))
+	msg := cerrors.Message(err)
+
+	switch {
+	case cerrors.IsNotFound(err):
+		writeError(w, http.StatusNotFound, "NOT_FOUND", msg)
+	case cerrors.IsAlreadyExists(err):
+		writeError(w, http.StatusConflict, "ALREADY_EXISTS", msg)
+	case cerrors.IsInvalidArgument(err):
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", msg)
+	case cerrors.IsFailedPrecondition(err):
+		writeError(w, http.StatusConflict, "FAILED_PRECONDITION", msg)
+	default:
+		writeError(w, http.StatusInternalServerError, "INTERNAL", msg)
+	}
 }
 
 // clusterLocations returns the cluster's node zones, deriving them from its

@@ -189,8 +189,6 @@ func (h *Handler) Matches(r *http.Request) bool {
 
 // ServeHTTP routes the request based on resource type and method.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	w = gcprest.Legacy(w)
-
 	if h.netRes != nil && isOrgPath(r.URL.Path) {
 		h.serveOrg(w, r)
 		return

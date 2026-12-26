@@ -241,3 +241,20 @@ type testPermissionsResponse struct {
 	Kind        string   `json:"kind"`
 	Permissions []string `json:"permissions"`
 }
+
+type errorEnvelope struct {
+	Error errorBody `json:"error"`
+}
+
+type errorBody struct {
+	Code    int           `json:"code"`
+	Message string        `json:"message"`
+	Errors  []errorDetail `json:"errors,omitempty"`
+	Status  string        `json:"status,omitempty"`
+}
+
+type errorDetail struct {
+	Domain  string `json:"domain"`
+	Reason  string `json:"reason"`
+	Message string `json:"message"`
+}

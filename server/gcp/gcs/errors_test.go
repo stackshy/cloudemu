@@ -43,10 +43,6 @@ func TestErrorsGolden(t *testing.T) {
 
 	codes("writeErr", func(w http.ResponseWriter, r *http.Request, err error) { writeErr(w, err) })
 	codes("writePreconditionOrErr", func(w http.ResponseWriter, r *http.Request, err error) { writePreconditionOrErr(w, err) })
-	codes("writeXMLErr", func(w http.ResponseWriter, r *http.Request, err error) { writeXMLErr(w, err) })
-	reason("writeXMLErr NoSuchBucket", func(w http.ResponseWriter, r *http.Request) {
-		writeXMLErr(w, cerrors.NewReason(cerrors.NotFound, driver.GCSReasonNoSuchBucket, servetest.ErrorGoldenMessage))
-	})
 	reason("writeErr GCSAPIError{Cause=InvalidArgument Status=400}", func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, &driver.GCSAPIError{Cause: cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage), Status: 400, Message: servetest.ErrorGoldenMessage})
 	})

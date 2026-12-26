@@ -12,6 +12,11 @@ import (
 )
 
 const (
+	excValidation = "ValidationException"
+	excConflict   = "ConflictException"
+)
+
+const (
 	contentTypeJSON = "application/json"
 	maxBodyBytes    = 5 << 20
 )
@@ -93,13 +98,13 @@ func kindErrors(kind string) wire.Table[awsjson.Entry] {
 		}}
 	case driver.KindValidation:
 		return wire.Table[awsjson.Entry]{Codes: map[cerrors.Code]awsjson.Entry{
-			cerrors.InvalidArgument: {Status: http.StatusBadRequest, Type: "ValidationException"},
-			cerrors.AlreadyExists:   {Status: http.StatusBadRequest, Type: "ValidationException"},
+			cerrors.InvalidArgument: {Status: http.StatusBadRequest, Type: excValidation},
+			cerrors.AlreadyExists:   {Status: http.StatusBadRequest, Type: excValidation},
 		}}
 	case driver.KindConflict:
 		return wire.Table[awsjson.Entry]{Codes: map[cerrors.Code]awsjson.Entry{
-			cerrors.AlreadyExists:      {Status: http.StatusConflict, Type: "ConflictException"},
-			cerrors.FailedPrecondition: {Status: http.StatusConflict, Type: "ConflictException"},
+			cerrors.AlreadyExists:      {Status: http.StatusConflict, Type: excConflict},
+			cerrors.FailedPrecondition: {Status: http.StatusConflict, Type: excConflict},
 		}}
 	default:
 		return wire.Table[awsjson.Entry]{}

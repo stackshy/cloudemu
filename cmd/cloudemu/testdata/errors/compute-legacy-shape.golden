@@ -8,10 +8,10 @@ Content-Type: application/json
     "errors": [
       {
         "domain": "global",
-        "message": "MSG",
+        "message": "instance missing not found",
         "reason": "notFound"
       }
     ],
-    "message": "MSG"
+    "message": "instance missing not found"
   }
 }

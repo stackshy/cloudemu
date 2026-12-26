@@ -1584,10 +1584,6 @@ type GCSObjectRetention struct {
 	RetainUntilTime string
 }
 
-// GCSReasonNoSuchBucket is the reason of a NotFound for a missing bucket on an
-// object read, which the XML API tells apart from a missing object.
-const GCSReasonNoSuchBucket = "NoSuchBucket"
-
 // GCSAPIError is a Cloud Storage failure that needs a specific HTTP status and
 // error reason the canonical error codes cannot express. Unwrap yields the
 // canonical error so portable callers still classify it.

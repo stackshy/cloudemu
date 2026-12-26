@@ -16,6 +16,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/features/inject"
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -25,21 +26,24 @@ var errInjectedShape = errors.New("wrong answer to an injected error")
 // as the status and reason of
 // https://cloud.google.com/compute/docs/troubleshooting/troubleshooting-api-errors.
 func TestErrorsInjected(t *testing.T) {
+	gap := &servetest.Gap{Issues: []string{"F1"}, Symptom: `the body has status`}
+
 	for _, tt := range []struct {
 		code   cerrors.Code
 		status int
 		want   string
+		gap    *servetest.Gap
 	}{
-		{cerrors.Throttled, http.StatusTooManyRequests, "rateLimitExceeded"},
-		{cerrors.PermissionDenied, http.StatusForbidden, "forbidden"},
-		{cerrors.Unauthenticated, http.StatusUnauthorized, "authError"},
-		{cerrors.Unavailable, http.StatusServiceUnavailable, "backendError"},
-		{cerrors.NotFound, http.StatusNotFound, "notFound"},
+		{cerrors.Throttled, http.StatusTooManyRequests, "rateLimitExceeded", gap},
+		{cerrors.PermissionDenied, http.StatusForbidden, "forbidden", gap},
+		{cerrors.Unauthenticated, http.StatusUnauthorized, "authError", gap},
+		{cerrors.Unavailable, http.StatusServiceUnavailable, "backendError", gap},
+		{cerrors.NotFound, http.StatusNotFound, "notFound", gap},
 	} {
 		t.Run(tt.code.String(), func(t *testing.T) {
-			if err := injectedInstancesList(t, tt.code, tt.status, tt.want); err != nil {
-				t.Fatal(err)
-			}
+			servetest.Expect(t, tt.gap, tt.code.String(), func() error {
+				return injectedInstancesList(t, tt.code, tt.status, tt.want)
+			})
 		})
 	}
 }

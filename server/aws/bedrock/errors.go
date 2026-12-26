@@ -8,6 +8,8 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 )
 
+const excConflict = "ConflictException"
+
 // errorBody is the JSON body shape Bedrock returns for failures. The SDK reads
 // the X-Amzn-ErrorType header to map to a typed exception and falls back to
 // the body's type field if absent.
@@ -25,10 +27,10 @@ func writeError(w http.ResponseWriter, status int, errType, msg string) {
 // https://docs.aws.amazon.com/bedrock/latest/APIReference/API_CreateGuardrail.html
 func errorTable() wire.Table[awsjson.Entry] {
 	return awsjson.RESTErrors().With(wire.Table[awsjson.Entry]{Codes: map[cerrors.Code]awsjson.Entry{
-		cerrors.AlreadyExists:      {Status: http.StatusBadRequest, Type: "ConflictException"},
-		cerrors.FailedPrecondition: {Status: http.StatusBadRequest, Type: "ConflictException"},
+		cerrors.AlreadyExists:      {Status: http.StatusBadRequest, Type: excConflict},
+		cerrors.FailedPrecondition: {Status: http.StatusBadRequest, Type: excConflict},
 		cerrors.ResourceExhausted:  {Status: http.StatusBadRequest, Type: "ServiceQuotaExceededException"},
-		cerrors.Aborted:            {Status: http.StatusBadRequest, Type: "ConflictException"},
+		cerrors.Aborted:            {Status: http.StatusBadRequest, Type: excConflict},
 	}})
 }
 

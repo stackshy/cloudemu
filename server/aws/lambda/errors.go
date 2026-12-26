@@ -9,7 +9,8 @@ import (
 )
 
 const (
-	exceptionThrottled = "TooManyRequestsException"
+	exceptionPrecondition = "PreconditionFailedException"
+	exceptionThrottled    = "TooManyRequestsException"
 
 	// callerRateReason is the Reason of a throttle the provider names no limit for.
 	callerRateReason = "CallerRateLimitExceeded"
@@ -21,12 +22,12 @@ func errorTable() wire.Table[awsjson.Entry] {
 	return awsjson.RESTErrors().With(wire.Table[awsjson.Entry]{Codes: map[cerrors.Code]awsjson.Entry{
 		cerrors.AlreadyExists:      {Status: http.StatusConflict, Type: "ResourceConflictException"},
 		cerrors.InvalidArgument:    {Status: http.StatusBadRequest, Type: "InvalidParameterValueException"},
-		cerrors.FailedPrecondition: {Status: http.StatusPreconditionFailed, Type: "PreconditionFailedException"},
+		cerrors.FailedPrecondition: {Status: http.StatusPreconditionFailed, Type: exceptionPrecondition},
 		cerrors.Throttled:          {Status: http.StatusTooManyRequests, Type: exceptionThrottled},
 		cerrors.Internal:           {Status: http.StatusInternalServerError, Type: "ServiceException"},
 		cerrors.ResourceExhausted:  {Status: http.StatusBadRequest, Type: "CodeStorageExceededException"},
 		cerrors.Unavailable:        {Status: http.StatusServiceUnavailable, Type: "ServiceUnavailable"},
-		cerrors.Aborted:            {Status: http.StatusPreconditionFailed, Type: "PreconditionFailedException"},
+		cerrors.Aborted:            {Status: http.StatusPreconditionFailed, Type: exceptionPrecondition},
 	}})
 }
 
@@ -46,10 +47,10 @@ func writeErr(w http.ResponseWriter, err error) {
 	}
 
 	awsjson.WriteRESTError(w, e.Status, e.Type, msg,
-		map[string]string{"Type": e.Type, "Message": msg, "message": msg, "Reason": reason})
+		map[string]string{"Type": e.Type, bodyMessage: msg, "message": msg, "Reason": reason})
 }
 
 // writeError writes a Lambda error response with the given exception type.
 func writeError(w http.ResponseWriter, status int, errType, msg string) {
-	awsjson.WriteRESTError(w, status, errType, msg, map[string]string{"Type": errType, "Message": msg, "message": msg})
+	awsjson.WriteRESTError(w, status, errType, msg, map[string]string{"Type": errType, bodyMessage: msg, "message": msg})
 }

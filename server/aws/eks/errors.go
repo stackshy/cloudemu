@@ -9,6 +9,11 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 )
 
+const (
+	excResourceInUse = "ResourceInUseException"
+	excInvalidState  = "InvalidStateException"
+)
+
 // errorBody is the JSON body shape EKS returns for failures. The SDK reads
 // the X-Amzn-ErrorType header for routing and falls back to the body's
 // type/code field if absent.
@@ -26,14 +31,14 @@ func writeError(w http.ResponseWriter, status int, errType, msg string) {
 // https://docs.aws.amazon.com/eks/latest/APIReference/CommonErrors.html
 func errorTable() wire.Table[awsjson.Entry] {
 	return awsjson.ByType(awsjson.RESTErrors().With(wire.Table[awsjson.Entry]{Codes: map[cerrors.Code]awsjson.Entry{
-		cerrors.AlreadyExists:      {Status: http.StatusConflict, Type: "ResourceInUseException"},
+		cerrors.AlreadyExists:      {Status: http.StatusConflict, Type: excResourceInUse},
 		cerrors.InvalidArgument:    {Status: http.StatusBadRequest, Type: "InvalidParameterException"},
 		cerrors.FailedPrecondition: {Status: http.StatusBadRequest, Type: "InvalidRequestException"},
 		cerrors.Internal:           {Status: http.StatusInternalServerError, Type: "ServerException"},
 		cerrors.ResourceExhausted:  {Status: http.StatusBadRequest, Type: "ResourceLimitExceededException"},
-		cerrors.Aborted:            {Status: http.StatusConflict, Type: "ResourceInUseException"},
+		cerrors.Aborted:            {Status: http.StatusConflict, Type: excResourceInUse},
 	}, Reasons: map[string]awsjson.Entry{
-		"InvalidStateException": {Status: http.StatusBadRequest, Type: "InvalidStateException"},
+		excInvalidState: {Status: http.StatusBadRequest, Type: excInvalidState},
 	}}))
 }
 

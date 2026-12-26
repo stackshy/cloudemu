@@ -8,13 +8,15 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 )
 
+const excBadRequest = "BadRequestException"
+
 // errorTable holds the API Gateway exceptions that differ from the shared ones.
 // https://docs.aws.amazon.com/apigateway/latest/api/API_CreateRestApi.html
 func errorTable() wire.Table[awsjson.Entry] {
 	return awsjson.RESTErrors().With(wire.Table[awsjson.Entry]{Codes: map[cerrors.Code]awsjson.Entry{
 		cerrors.NotFound:           {Status: http.StatusNotFound, Type: "NotFoundException"},
-		cerrors.InvalidArgument:    {Status: http.StatusBadRequest, Type: "BadRequestException"},
-		cerrors.FailedPrecondition: {Status: http.StatusBadRequest, Type: "BadRequestException"},
+		cerrors.InvalidArgument:    {Status: http.StatusBadRequest, Type: excBadRequest},
+		cerrors.FailedPrecondition: {Status: http.StatusBadRequest, Type: excBadRequest},
 		cerrors.Throttled:          {Status: http.StatusTooManyRequests, Type: "TooManyRequestsException"},
 		cerrors.Internal:           {Status: http.StatusInternalServerError, Type: "ApiGatewayException"},
 		cerrors.ResourceExhausted:  {Status: http.StatusTooManyRequests, Type: "LimitExceededException"},

@@ -782,7 +782,7 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
 
 	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
-		writeError(w, http.StatusBadRequest, "BadRequestException", err.Error())
+		writeError(w, http.StatusBadRequest, excBadRequest, err.Error())
 		return false
 	}
 
@@ -796,7 +796,7 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 }
 
 func writeMethodNotAllowed(w http.ResponseWriter) {
-	writeError(w, http.StatusMethodNotAllowed, "BadRequestException", "method not allowed")
+	writeError(w, http.StatusMethodNotAllowed, excBadRequest, "method not allowed")
 }
 
 // IAMService returns the IAM service prefix of the operations this handler

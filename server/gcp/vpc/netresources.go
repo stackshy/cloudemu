@@ -62,13 +62,18 @@ func netCollectionKinds(collection string) (kind string, ok bool) {
 // writeNetError maps a provider error. A failed precondition on a delete is a
 // resource still in use; on anything else it is a stale fingerprint.
 func writeNetError(w http.ResponseWriter, err error, deleting bool) {
-	errs := errorTable()
-	if deleting {
-		errs = deleteErrors()
+	switch {
+	case cerrors.IsFailedPrecondition(err) && deleting:
+		gcprest.WriteError(w, http.StatusBadRequest, "resourceInUseByAnotherResource", cerrors.Message(err))
+	case cerrors.IsFailedPrecondition(err):
+		gcprest.WriteError(w, http.StatusPreconditionFailed, "conditionNotMet", cerrors.Message(err))
+	case cerrors.GetCode(err) == cerrors.ResourceExhausted:
+		gcprest.WriteError(w, http.StatusBadRequest, "quotaExceeded", cerrors.Message(err))
+	case cerrors.GetCode(err) == cerrors.Unimplemented:
+		gcprest.WriteError(w, http.StatusNotImplemented, "notImplemented", cerrors.Message(err))
+	default:
+		gcprest.WriteCErr(w, err)
 	}
-
-	e := errs.Resolve(err)
-	gcprest.WriteError(w, e.HTTP, e.Reason, cerrors.Message(err))
 }
 
 //nolint:gocritic // rp is a request-scoped value

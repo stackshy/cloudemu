@@ -8,16 +8,21 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 )
 
+const (
+	excBadRequest      = "BadRequestException"
+	excTooManyRequests = "TooManyRequestsException"
+)
+
 // errorTable holds the API Gateway v2 exceptions that differ from the shared ones.
 // https://docs.aws.amazon.com/apigatewayv2/latest/api-reference/apis.html
 func errorTable() wire.Table[awsjson.Entry] {
 	return awsjson.RESTErrors().With(wire.Table[awsjson.Entry]{Codes: map[cerrors.Code]awsjson.Entry{
 		cerrors.NotFound:           {Status: http.StatusNotFound, Type: "NotFoundException"},
-		cerrors.InvalidArgument:    {Status: http.StatusBadRequest, Type: "BadRequestException"},
-		cerrors.FailedPrecondition: {Status: http.StatusBadRequest, Type: "BadRequestException"},
-		cerrors.Throttled:          {Status: http.StatusTooManyRequests, Type: "TooManyRequestsException"},
+		cerrors.InvalidArgument:    {Status: http.StatusBadRequest, Type: excBadRequest},
+		cerrors.FailedPrecondition: {Status: http.StatusBadRequest, Type: excBadRequest},
+		cerrors.Throttled:          {Status: http.StatusTooManyRequests, Type: excTooManyRequests},
 		cerrors.Internal:           {Status: http.StatusInternalServerError, Type: "InternalServerErrorException"},
-		cerrors.ResourceExhausted:  {Status: http.StatusTooManyRequests, Type: "TooManyRequestsException"},
+		cerrors.ResourceExhausted:  {Status: http.StatusTooManyRequests, Type: excTooManyRequests},
 	}})
 }
 

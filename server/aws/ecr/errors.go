@@ -10,6 +10,8 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/wire/distribution"
 )
 
+const codeServiceUnavailable = "ServiceUnavailable"
+
 // errorTable holds the ECR API answers: every caller fault is a 400.
 // https://docs.aws.amazon.com/AmazonECR/latest/APIReference/CommonErrors.html
 func errorTable() wire.Table[awsjson.Entry] {
@@ -23,7 +25,7 @@ func errorTable() wire.Table[awsjson.Entry] {
 		cerrors.Internal:           {Status: http.StatusInternalServerError, Type: "ServerException"},
 		cerrors.Unimplemented:      {Status: http.StatusBadRequest, Type: "UnknownOperationException"},
 		cerrors.ResourceExhausted:  {Status: http.StatusBadRequest, Type: "LimitExceededException"},
-		cerrors.Unavailable:        {Status: http.StatusServiceUnavailable, Type: "ServiceUnavailable"},
+		cerrors.Unavailable:        {Status: http.StatusServiceUnavailable, Type: codeServiceUnavailable},
 		cerrors.Unauthenticated:    {Status: http.StatusBadRequest, Type: "UnrecognizedClientException"},
 		cerrors.Aborted:            {Status: http.StatusBadRequest, Type: "ConflictException"},
 	}}
@@ -89,7 +91,7 @@ func presignedErrors() wire.Table[s3Entry] {
 		cerrors.PermissionDenied: {distribution.Errors().Codes[cerrors.PermissionDenied].Status, "AccessDenied"},
 		cerrors.Throttled:        {http.StatusServiceUnavailable, "SlowDown"},
 		cerrors.Internal:         {http.StatusInternalServerError, "InternalError"},
-		cerrors.Unavailable:      {http.StatusServiceUnavailable, "ServiceUnavailable"},
+		cerrors.Unavailable:      {http.StatusServiceUnavailable, codeServiceUnavailable},
 	}}
 }
 
