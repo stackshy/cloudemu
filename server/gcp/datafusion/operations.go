@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
+	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	dfdriver "github.com/stackshy/cloudemu/v2/services/datafusion/driver"
 )
@@ -126,7 +127,7 @@ func (h *Handler) patchInstance(w http.ResponseWriter, r *http.Request, rt *rout
 }
 
 // deleteInstance handles DELETE .../instances/{id}. The operation completes
-// inline with no response.
+// inline with an empty response.
 func (h *Handler) deleteInstance(w http.ResponseWriter, r *http.Request, rt *route) {
 	op, err := h.db.DeleteInstance(r.Context(), rt.project, rt.location, rt.name)
 	if err != nil {
@@ -134,7 +135,7 @@ func (h *Handler) deleteInstance(w http.ResponseWriter, r *http.Request, rt *rou
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op.Name, nil))
+	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op.Name, opmeta.Empty()))
 }
 
 // restartInstance handles POST .../instances/{id}:restart. It runs the state
@@ -168,7 +169,7 @@ func (h *Handler) serveOperation(w http.ResponseWriter, r *http.Request, _ *rout
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true})
+	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true, Response: opmeta.PolledResponse(op.Type)})
 }
 
 // writeInstance renders a driver resource as datafusion/v1 wire JSON.

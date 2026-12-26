@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
+	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	pcadriver "github.com/stackshy/cloudemu/v2/services/privateca/driver"
 )
@@ -216,7 +217,7 @@ func (h *Handler) lroPatch(ctx context.Context, coll string, cfg *pcadriver.Conf
 
 // deleteResource handles DELETE .../{collection}/{id}. Certificates cannot be
 // deleted in the real API (they expire or are revoked), so a delete there is
-// rejected. The others return a completed LRO with no response.
+// rejected. The others return a completed LRO with an empty response.
 func (h *Handler) deleteResource(w http.ResponseWriter, r *http.Request, rt *route) {
 	if rt.coll == certificatesColl {
 		gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed",
@@ -235,7 +236,7 @@ func (h *Handler) deleteResource(w http.ResponseWriter, r *http.Request, rt *rou
 		h.iam.Delete(iamName(rt))
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op.Name, nil))
+	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op.Name, opmeta.Empty()))
 }
 
 // driverDelete dispatches a delete to the collection's driver method.
@@ -267,7 +268,7 @@ func (h *Handler) serveOperation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true})
+	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true, Response: opmeta.PolledResponse(op.Type)})
 }
 
 // writeResource renders a driver resource as privateca/v1 wire JSON.

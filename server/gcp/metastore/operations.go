@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
+	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	msdriver "github.com/stackshy/cloudemu/v2/services/metastore/driver"
 )
@@ -119,7 +120,7 @@ func (h *Handler) patchService(w http.ResponseWriter, r *http.Request, rt route)
 }
 
 // deleteService handles DELETE .../services/{id}. The operation completes inline
-// with no response.
+// with an empty response.
 func (h *Handler) deleteService(w http.ResponseWriter, r *http.Request, rt route) {
 	op, err := h.db.DeleteService(r.Context(), rt.project, rt.location, rt.name)
 	if err != nil {
@@ -127,7 +128,7 @@ func (h *Handler) deleteService(w http.ResponseWriter, r *http.Request, rt route
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op.Name, nil))
+	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op.Name, opmeta.Empty()))
 }
 
 // serveOperation resolves a (done) long-running operation poll for a standalone
@@ -147,7 +148,7 @@ func (h *Handler) serveOperation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true})
+	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true, Response: opmeta.PolledResponse(op.Type)})
 }
 
 // parseMask splits a comma-separated updateMask query param into field paths.

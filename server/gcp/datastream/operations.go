@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
+	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	dsdriver "github.com/stackshy/cloudemu/v2/services/datastream/driver"
 )
@@ -117,7 +118,7 @@ func (h *Handler) patchResource(w http.ResponseWriter, r *http.Request, rt route
 }
 
 // deleteResource handles DELETE .../{collection}/{id}. The operation completes
-// inline with no response.
+// inline with an empty response.
 func (h *Handler) deleteResource(w http.ResponseWriter, r *http.Request, rt route, col *collection) {
 	op, err := col.del(r.Context(), rt.project, rt.location, rt.name)
 	if err != nil {
@@ -125,7 +126,7 @@ func (h *Handler) deleteResource(w http.ResponseWriter, r *http.Request, rt rout
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op.Name, nil))
+	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op.Name, opmeta.Empty()))
 }
 
 // serveOperation resolves a (done) long-running operation poll for a standalone
@@ -145,7 +146,7 @@ func (h *Handler) serveOperation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true})
+	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true, Response: opmeta.PolledResponse(op.Type)})
 }
 
 // seedState seeds a stream create body with the default state when the caller

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
+	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	agdriver "github.com/stackshy/cloudemu/v2/services/apigatewaygcp/driver"
 )
@@ -203,7 +204,7 @@ func (h *Handler) patchResource(w http.ResponseWriter, r *http.Request, rt *rout
 }
 
 // deleteResource handles DELETE .../{collection}/{id}. The operation completes
-// inline with no response.
+// inline with an empty response.
 func (h *Handler) deleteResource(w http.ResponseWriter, r *http.Request, rt *route, col *collection) {
 	op, err := col.del(r.Context(), rt)
 	if err != nil {
@@ -211,7 +212,7 @@ func (h *Handler) deleteResource(w http.ResponseWriter, r *http.Request, rt *rou
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op.Name, nil))
+	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op.Name, opmeta.Empty()))
 }
 
 // serveOperation resolves a (done) long-running operation poll. The google-beta
@@ -236,6 +237,10 @@ func (h *Handler) serveOperation(w http.ResponseWriter, r *http.Request, rt *rou
 	h.mu.RLock()
 	resp := h.responses[op.Name]
 	h.mu.RUnlock()
+
+	if resp == nil {
+		resp = opmeta.PolledResponse(op.Type)
+	}
 
 	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true, Response: resp})
 }

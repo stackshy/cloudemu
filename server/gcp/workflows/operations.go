@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
+	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	wdriver "github.com/stackshy/cloudemu/v2/services/workflows/driver"
 )
@@ -114,7 +115,7 @@ func (h *Handler) patchWorkflow(w http.ResponseWriter, r *http.Request, rt route
 }
 
 // deleteWorkflow handles DELETE .../workflows/{id}. The operation completes
-// inline with no response.
+// inline with an empty response.
 func (h *Handler) deleteWorkflow(w http.ResponseWriter, r *http.Request, rt route) {
 	op, err := h.db.DeleteWorkflow(r.Context(), rt.project, rt.location, rt.name)
 	if err != nil {
@@ -122,7 +123,7 @@ func (h *Handler) deleteWorkflow(w http.ResponseWriter, r *http.Request, rt rout
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op.Name, nil))
+	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op.Name, opmeta.Empty()))
 }
 
 // serveOperation resolves a (done) long-running operation poll for a standalone
@@ -142,7 +143,7 @@ func (h *Handler) serveOperation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true})
+	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true, Response: opmeta.PolledResponse(op.Type)})
 }
 
 // writeResource renders a driver resource as workflows/v1 wire JSON.

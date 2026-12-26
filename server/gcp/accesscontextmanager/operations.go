@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
+	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	acmdriver "github.com/stackshy/cloudemu/v2/services/accesscontextmanager/driver"
 )
@@ -122,7 +123,7 @@ func (h *Handler) deletePolicy(w http.ResponseWriter, r *http.Request, rt route)
 		return
 	}
 
-	h.writeDoneOp(w, op.Name, nil)
+	h.writeDoneOp(w, op.Name, opmeta.Empty())
 }
 
 // createChild handles POST .../{collection}?{idParam}=.
@@ -230,7 +231,7 @@ func (h *Handler) deleteChild(w http.ResponseWriter, r *http.Request, rt route, 
 		return
 	}
 
-	h.writeDoneOp(w, op.Name, nil)
+	h.writeDoneOp(w, op.Name, opmeta.Empty())
 }
 
 // serveOperation resolves a (done) root operation poll, re-rendering the target
@@ -248,8 +249,8 @@ func (h *Handler) serveOperation(w http.ResponseWriter, r *http.Request, rt rout
 		return
 	}
 
-	var resp json.RawMessage
-	if op.Type != "delete" {
+	resp := opmeta.PolledResponse(op.Type)
+	if resp == nil {
 		resp = h.renderOpResponse(r.Context(), op)
 	}
 

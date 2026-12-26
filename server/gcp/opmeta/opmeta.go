@@ -38,6 +38,20 @@ func Empty() json.RawMessage {
 	return json.RawMessage(`{"@type":"` + EmptyTypeURL + `"}`)
 }
 
+// deleteType is the operation type every provider driver records for a delete.
+const deleteType = "delete"
+
+// PolledResponse returns the response of a finished operation of the given
+// driver type when it does not depend on a resource: google.protobuf.Empty for
+// a delete, nil for every other type.
+func PolledResponse(opType string) json.RawMessage {
+	if opType == deleteType {
+		return Empty()
+	}
+
+	return nil
+}
+
 // metadata is the common shape of the per-service OperationMetadata messages
 // (alloydb.v1, eventarc.v1 and the google.cloud.common one Filestore uses
 // all declare these fields).
