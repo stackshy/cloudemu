@@ -62,8 +62,8 @@ func TestGRPCListenerOptIn(t *testing.T) {
 
 			names := serverNames(t, cfg)
 
-			if got := hasName(names, "gcp-grpc"); got != tc.wantGRPC {
-				t.Fatalf("gcp-grpc listener present = %v, want %v (servers: %v)", got, tc.wantGRPC, names)
+			if got := hasName(names, "gcp_grpc"); got != tc.wantGRPC {
+				t.Fatalf("gcp_grpc listener present = %v, want %v (servers: %v)", got, tc.wantGRPC, names)
 			}
 
 			// The REST GCP endpoint is present regardless; the gRPC transport is

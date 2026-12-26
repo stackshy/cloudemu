@@ -435,7 +435,7 @@ func assemble(d Drivers) http.Handler {
 	tagsHandler, deploymentsHandler, iamHandler := wired.tags, wired.deployments, wired.iam
 	routed, scopeTags := wired.routed, wired.scopeTags
 
-	// Pre-dispatch chokepoint. Two hooks share the single slot, composed so both
+	// Pre-dispatch chokepoint. These hooks share the single slot, composed so all
 	// run before handler matching (and before the unmodeled-property overlay
 	// wraps the response):
 	//   - Opt-in claims-based bearer authentication (nil unless EnforceAuth), so
@@ -460,7 +460,11 @@ func assemble(d Drivers) http.Handler {
 		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented",
 			"cloudemu does not implement "+r.Method+" "+r.URL.Path+".")
 	})
-	srv.SetPreDispatch(composePreDispatch(authGate, newAPIVersionGate(d.Clock),
+
+	ops := newAsyncOps(srv, d.Clock)
+	persistHandlerState(d.HandlerState, "azure/asyncops", ops)
+
+	srv.SetPreDispatch(composePreDispatch(authGate, ops.poll, newAPIVersionGate(d.Clock),
 		newRegistrationGate(providersHandler), newResourceGroupGate(rgHandler),
 		newLockGate(locksHandler)))
 
@@ -475,9 +479,6 @@ func assemble(d Drivers) http.Handler {
 	rgHandler.SetPurgers(resourcegroups.SortPurgers(wired.purgers))
 	rgHandler.SetMovers(wired.movers)
 	rgHandler.SetLockChecker(locksHandler)
-
-	ops := newAsyncOps(srv, d.Clock)
-	persistHandlerState(d.HandlerState, "azure/asyncops", ops)
 
 	overlay := newPropertyOverlay(d.PropertyOverlay)
 
