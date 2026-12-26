@@ -56,8 +56,8 @@ var jsonErrorShapes = map[string]string{
 	"MissingParameter":            "MissingRequiredParameterException",
 	"ValidationError":             "ValidationException",
 	"InvalidFormat":               "InvalidFormatFault",
-	"LimitExceeded":               "LimitExceededFault",
-	"InternalServiceError":        "InternalServiceFault",
+	codeLimitExceeded:             "LimitExceededFault",
+	errInternal:                   shapeInternalServiceFault,
 	"InvalidParameterInput":       "DashboardInvalidInputError",
 }
 
@@ -69,7 +69,10 @@ const (
 
 // errInternal is the query code of an unexpected server failure. Its model
 // shape is InternalServiceFault.
-const errInternal = "InternalServiceError"
+const (
+	errInternal               = "InternalServiceError"
+	shapeInternalServiceFault = "InternalServiceFault"
+)
 
 // errorShape returns the model error shape for a query error code. A code
 // without a modeled shape of its own is sent as is.
