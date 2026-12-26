@@ -42,6 +42,10 @@ func dataPlaneKinds() map[string]scope.DataPlaneKind {
 		{Service: scope.DataPlaneKeyVault, HostSuffix: keyvaultsrv.HostSuffixes(), KeepCase: true, Parse: hostLabel},
 		{Service: scope.DataPlaneKusto, HostSuffix: []string{kustoHostSuffix}, Parse: kustoCluster},
 		{
+			Service: scope.DataPlaneNotificationHubs, HostSuffix: []string{serviceBusHostSuffix},
+			KeepCase: true, Parse: hostLabel,
+		},
+		{
 			Service: scope.DataPlaneSearch, KeepCase: true, Parse: hostLabel,
 			HostSuffix: []string{".search.windows.net", ".search.azure.cn", ".search.azure.us"},
 		},

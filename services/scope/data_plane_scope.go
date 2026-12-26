@@ -8,15 +8,16 @@ import (
 
 // The kinds routes declare.
 const (
-	DataPlaneCognitive  = "cognitive"
-	DataPlaneCosmos     = "cosmos"
-	DataPlaneDatabricks = "databricks"
-	DataPlaneEventGrid  = "eventgrid"
-	DataPlaneKeyVault   = "keyvault"
-	DataPlaneKusto      = "kusto"
-	DataPlaneSearch     = "search"
-	DataPlaneServiceBus = "servicebus"
-	DataPlaneStorage    = "storage"
+	DataPlaneCognitive        = "cognitive"
+	DataPlaneCosmos           = "cosmos"
+	DataPlaneDatabricks       = "databricks"
+	DataPlaneEventGrid        = "eventgrid"
+	DataPlaneKeyVault         = "keyvault"
+	DataPlaneKusto            = "kusto"
+	DataPlaneNotificationHubs = "notificationhubs"
+	DataPlaneSearch           = "search"
+	DataPlaneServiceBus       = "servicebus"
+	DataPlaneStorage          = "storage"
 )
 
 // DataPlaneKind says how the requests of one data plane name the resource they

@@ -67,6 +67,13 @@ func newRegServer(t *testing.T, opts ...config.Option) (*httptest.Server, *armno
 func regRequest(t *testing.T, ts *httptest.Server, method, path, body string) *http.Response {
 	t.Helper()
 
+	return regHostRequest(t, ts, "my-ns.servicebus.windows.net", method, path, body)
+}
+
+// regHostRequest sends a registration request to the namespace host names.
+func regHostRequest(t *testing.T, ts *httptest.Server, host, method, path, body string) *http.Response {
+	t.Helper()
+
 	var rdr io.Reader
 	if body != "" {
 		rdr = strings.NewReader(body)
@@ -77,7 +84,7 @@ func regRequest(t *testing.T, ts *httptest.Server, method, path, body string) *h
 		t.Fatalf("new request: %v", err)
 	}
 
-	req.Host = "my-ns.servicebus.windows.net"
+	req.Host = host
 	req.Header.Set("Content-Type", "application/atom+xml;type=entry;charset=utf-8")
 	req.Header.Set("x-ms-version", "2015-01")
 
@@ -147,6 +154,14 @@ func TestDataPlaneDeviceRegistration(t *testing.T) {
 	if missing.StatusCode != http.StatusNotFound {
 		t.Fatalf("missing-hub status = %d, want 404", missing.StatusCode)
 	}
+
+	// The hub exists, but not in the namespace this host names.
+	unknown := regHostRequest(t, ts, "ghost.servicebus.windows.net", http.MethodPost, "/hub1/registrations/", gcmRegistration)
+	_ = readBody(t, unknown)
+
+	if unknown.StatusCode != http.StatusNotFound {
+		t.Fatalf("unknown-namespace status = %d, want 404", unknown.StatusCode)
+	}
 }
 
 // TestCreateRegistrationIDLocationHeader drives the CreateRegistrationIdAsync
@@ -185,6 +200,10 @@ func TestCreateRegistrationIDLocationHeader(t *testing.T) {
 	u, err := url.Parse(loc)
 	if err != nil {
 		t.Fatalf("parse Location %q: %v", loc, err)
+	}
+
+	if u.Host != "my-ns.servicebus.windows.net" {
+		t.Fatalf("Location host = %q, want the namespace host", u.Host)
 	}
 
 	// Replicate CreateRegistrationIdAsync's parsing: split into leading-slash

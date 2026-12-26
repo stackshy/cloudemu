@@ -10,6 +10,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/server"
 	notifdriver "github.com/stackshy/cloudemu/v2/services/notification/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -25,8 +26,8 @@ const (
 
 // RegistrationHandler serves the Notification Hubs data-plane registration REST
 // API (Atom over {namespace}.servicebus.windows.net/{hub}/registrations). The
-// namespace is the leftmost Host label and the hub is the first path segment,
-// matching how a device SDK addresses a hub. State lives on the notification
+// namespace is the one the scope stage read from the host and the hub is the
+// first path segment, matching how a device SDK addresses a hub. State lives on the notification
 // driver's AzureNotificationHubs optional capability.
 type RegistrationHandler struct {
 	notif notifdriver.Notification
@@ -37,28 +38,19 @@ func NewRegistrationHandler(n notifdriver.Notification) *RegistrationHandler {
 	return &RegistrationHandler{notif: n}
 }
 
-// claims accepts servicebus.windows.net registration data-plane requests.
-func (*RegistrationHandler) claims(r *http.Request) bool {
-	if !strings.Contains(hostOnly(r.Host), sbHostSuffix) {
-		return false
-	}
-
+// isRegistrationPath reports whether r addresses the registrations of a hub.
+func isRegistrationPath(r *http.Request) bool {
 	seg := regSegments(r.URL.Path)
 
 	return len(seg) >= 2 && (eq(seg[1], segRegistrations) || eq(seg[1], segRegistrationIDs))
 }
 
 // Routes declares the registration paths on a Service Bus host.
-func (h *RegistrationHandler) Routes() []server.Route {
-	return []server.Route{{Service: providerName, Match: server.Match{Hosts: []string{"*" + sbHostSuffix}}, Owns: h.claims}}
-}
-
-func hostOnly(host string) string {
-	if i := strings.IndexByte(host, ':'); i >= 0 {
-		return host[:i]
-	}
-
-	return host
+func (*RegistrationHandler) Routes() []server.Route {
+	return []server.Route{{
+		Service: providerName, DataPlane: scope.DataPlaneNotificationHubs,
+		Match: server.Match{Hosts: []string{"*" + sbHostSuffix}}, Owns: isRegistrationPath,
+	}}
 }
 
 func regSegments(path string) []string {
@@ -74,8 +66,9 @@ func (h *RegistrationHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 	}
 
 	seg := regSegments(r.URL.Path)
-	host := hostOnly(r.Host)
-	namespace, _, _ := strings.Cut(host, ".")
+	req, _ := scope.FromContext(r.Context())
+	namespace := req.DataPlane.Key
+	host := namespace + "." + sbHostSuffix
 	hub := seg[0]
 	key := hubKey(namespace, hub)
 

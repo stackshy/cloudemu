@@ -41,6 +41,8 @@ func TestDataPlaneKinds(t *testing.T) {
 		{"kusto ingestion host", scope.DataPlaneKusto, "ingest-Help.westeurope.kusto.windows.net:443", "", "help.westeurope"},
 		{"kusto ingestion host without a cluster", scope.DataPlaneKusto, "ingest-.kusto.windows.net", "", ""},
 		{"kusto default", scope.DataPlaneKusto, "localhost:4568", "", ""},
+		{"notification hubs host", scope.DataPlaneNotificationHubs, "My-NS.servicebus.windows.net:443", "", "My-NS"},
+		{"notification hubs default", scope.DataPlaneNotificationHubs, "127.0.0.1:4568", "", ""},
 		{"search host", scope.DataPlaneSearch, "svc1.search.windows.net:443", "", "svc1"},
 		{"search host in US Gov", scope.DataPlaneSearch, "svc1.search.azure.us", "", "svc1"},
 		{"search default", scope.DataPlaneSearch, "127.0.0.1:4568", "", ""},
