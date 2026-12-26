@@ -123,6 +123,8 @@ type Handler struct {
 	routes    bodyStore
 	// netRes serves the GCP-only collections (netresources.go).
 	netRes netdriver.GCPNetResourceStore
+	// rules checks requests against the provider's compute networking rules.
+	rules netdriver.GCPNetworkRules
 	// ops records the compute#operation names this handler mints so the compute
 	// handler's shared /operations route (which serves these polls) resolves a
 	// real operation and 404s a bogus one. Nil in a package-level server.
@@ -146,9 +148,11 @@ type Handler struct {
 // provided, deleteSubnetwork rejects deleting a subnet that still has instances.
 func New(n netdriver.Networking, compute instanceLister) *Handler {
 	netRes, _ := netdriver.NetworkingAs[netdriver.GCPNetResourceStore](n)
+	rules, _ := netdriver.NetworkingAs[netdriver.GCPNetworkRules](n)
 
 	return &Handler{
 		netRes:    netRes,
+		rules:     rules,
 		net:       n,
 		compute:   compute,
 		routers:   newBodyStore(n, resourceRouters),
@@ -393,7 +397,10 @@ func (h *Handler) insertNetwork(w http.ResponseWriter, r *http.Request, rp gcpre
 		return
 	}
 
-	if !checkResourceName(w, req.Name) || !checkNotLegacyNetwork(w, &req) || !checkNetworkFields(w, &req) {
+	if err := h.checkRules(func(rules netdriver.GCPNetworkRules) error {
+		return rules.CheckGCPNetworkInsert(r.Context(), networkSpec(&req))
+	}); err != nil {
+		writeRuleError(w, err)
 		return
 	}
 
@@ -581,7 +588,10 @@ func (h *Handler) patchNetwork(w http.ResponseWriter, r *http.Request, rp gcpres
 		return
 	}
 
-	if !checkNetworkFields(w, &req) {
+	if err := h.checkRules(func(rules netdriver.GCPNetworkRules) error {
+		return rules.CheckGCPNetworkPatch(r.Context(), networkSpec(&req))
+	}); err != nil {
+		writeRuleError(w, err)
 		return
 	}
 

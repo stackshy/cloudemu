@@ -11,8 +11,6 @@ import (
 
 const (
 	maxResourceNameLen = 63
-	minNetworkMTU      = 1300
-	maxNetworkMTU      = 8896
 	maxRoutePriority   = 65535
 	maxFwPriority      = 65535
 	nameRegexText      = "(?:[a-z](?:[-a-z0-9]{0,61}[a-z0-9])?)"
@@ -87,51 +85,6 @@ func parseCIDR(s string) (*net.IPNet, bool) {
 // cidrsOverlap reports whether two ranges share any address.
 func cidrsOverlap(a, b *net.IPNet) bool {
 	return a.Contains(b.IP) || b.Contains(a.IP)
-}
-
-// checkNotLegacyNetwork rejects an insert with IPv4Range, the field that asks
-// for a legacy network: Google Cloud no longer creates those.
-func checkNotLegacyNetwork(w http.ResponseWriter, req *networkRequest) bool {
-	if req.IPv4Range == "" {
-		return true
-	}
-
-	writeInvalidField(w, "resource.IPv4Range", req.IPv4Range,
-		"Legacy networks can no longer be created. Set autoCreateSubnetworks to create a VPC network.")
-
-	return false
-}
-
-// checkNetworkFields validates the network body fields shared by insert and
-// patch: mtu range and routing mode.
-func checkNetworkFields(w http.ResponseWriter, req *networkRequest) bool {
-	if req.Mtu != 0 && (req.Mtu < minNetworkMTU || req.Mtu > maxNetworkMTU) {
-		writeInvalidField(w, "resource.mtu", strconv.Itoa(int(req.Mtu)), "Must be between 1300 and 8896.")
-		return false
-	}
-
-	if req.RoutingConfig != nil {
-		switch req.RoutingConfig.RoutingMode {
-		case "", "REGIONAL", "GLOBAL":
-		default:
-			writeInvalidField(w, "resource.routingConfig.routingMode", req.RoutingConfig.RoutingMode,
-				"Must be REGIONAL or GLOBAL.")
-
-			return false
-		}
-	}
-
-	switch req.NetworkFirewallPolicyEnforcementOrder {
-	case "", defaultFwPolicyOrder, beforeFwPolicyOrder:
-	default:
-		writeInvalidField(w, "resource.networkFirewallPolicyEnforcementOrder",
-			req.NetworkFirewallPolicyEnforcementOrder,
-			"Must be BEFORE_CLASSIC_FIREWALL or AFTER_CLASSIC_FIREWALL.")
-
-		return false
-	}
-
-	return true
 }
 
 // checkFirewallNetworkUnchanged rejects a patch or update that tries to point
