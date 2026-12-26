@@ -6,8 +6,24 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/drivertest"
+	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
+
+// TestListing pages 10,000 objects by prefix and delimiter.
+func TestListing(t *testing.T) {
+	m := newTestMock()
+	drivertest.RunListing(t, m)
+
+	bkt, _ := m.buckets.Get("listing")
+	drivertest.RunListingCost(t, bkt.objects, func(objects pagination.Ranger[*s3Object], opts driver.ListOptions) *driver.ListResult {
+		after, err := pagination.DecodeKey(opts.PageToken)
+		requireNoError(t, err)
+
+		return listPage(objects, &opts, after, m.opts.Clock.Now())
+	})
+}
 
 func newListingMock(t *testing.T, keys ...string) *Mock {
 	t.Helper()
@@ -217,4 +233,59 @@ func TestListObjectVersionsDeletedAndUnknownMarkers(t *testing.T) {
 	opts.VersionIDMarker = "garbage"
 	_, err = m.ListObjectVersions(ctx, "b", opts)
 	assertError(t, err, true)
+}
+
+// TestListingVersionsPages pages a version history whose keys mix objects put
+// before versioning, versions, delete markers and keys with no version left.
+func TestListingVersionsPages(t *testing.T) {
+	ctx := context.Background()
+	m := newListingMock(t, "a", "p/1", "z")
+	requireNoError(t, m.SetVersioningStatus(ctx, "b", versioningEnabled))
+
+	for _, k := range []string{"a", "k", "p/2", "gone"} {
+		requireNoError(t, m.PutObject(ctx, "b", k, []byte("y"), "text/plain", nil))
+	}
+
+	requireNoError(t, m.DeleteObject(ctx, "b", "k"))
+
+	gone, err := m.ListObjectVersions(ctx, "b", driver.ListOptions{Prefix: "gone"})
+	requireNoError(t, err)
+
+	_, _, err = m.DeleteObjectVersion(ctx, "b", "gone", gone.Versions[0].VersionID)
+	requireNoError(t, err)
+
+	want := []string{"a", "k", "k", "p/", "z"}
+
+	for limit := 1; limit <= len(want)+1; limit++ {
+		var got []string
+
+		opts := driver.ListOptions{Delimiter: "/", MaxKeys: limit}
+
+		for {
+			page, err := m.ListObjectVersions(ctx, "b", opts)
+			requireNoError(t, err)
+
+			items := slices.Clone(page.CommonPrefixes)
+			for i := range page.Versions {
+				items = append(items, page.Versions[i].Key)
+			}
+
+			slices.Sort(items)
+
+			got = append(got, items...)
+			if len(items) > limit {
+				t.Fatalf("a page of %d holds %v", limit, items)
+			}
+
+			if !page.IsTruncated {
+				break
+			}
+
+			opts.KeyMarker, opts.VersionIDMarker = page.NextKeyMarker, page.NextVersionIDMarker
+		}
+
+		if !slices.Equal(got, want) {
+			t.Errorf("pages of %d list %v, want %v", limit, got, want)
+		}
+	}
 }
