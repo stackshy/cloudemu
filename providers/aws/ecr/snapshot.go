@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
@@ -30,6 +31,16 @@ type ecrSnapshot struct {
 	Templates       map[string]*driver.RepositoryCreationTemplate `json:"templates,omitempty"`
 	Previews        map[string]*previewSnapshot                   `json:"previews,omitempty"`
 	PresignKey      []byte                                        `json:"presignKey,omitempty"`
+	// Uploads are the open layer uploads by upload id.
+	Uploads map[string]*uploadSnapshot `json:"uploads,omitempty"`
+}
+
+// uploadSnapshot is an open layer upload. An upload saved without bodies comes
+// back with no bytes, so its client sends the layer again from the start.
+type uploadSnapshot struct {
+	Repository string            `json:"repository"`
+	Body       *snapshot.BodyRef `json:"body"`
+	StartedAt  time.Time         `json:"startedAt"`
 }
 
 // previewSnapshot is the exported form of a repository's latest lifecycle
@@ -67,8 +78,7 @@ type imageSnapshot struct {
 // Snapshot captures every repository's state. Layer bytes pushed
 // through the registry v2 API are included only when IncludeBodies is set;
 // without them a restored image keeps its manifest but its layers must be
-// pushed again before it can be pulled. In-flight upload sessions are never
-// captured.
+// pushed again before it can be pulled.
 func (m *Mock) Snapshot(_ context.Context, o snapshot.Options) (snapshot.Frozen, error) {
 	// Snapshots run periodically under --persist; dropping expired upload
 	// sessions here keeps abandoned upload buffers from living forever.
@@ -123,6 +133,8 @@ func (m *Mock) Snapshot(_ context.Context, o snapshot.Options) (snapshot.Frozen,
 		}
 	}
 
+	snap.Uploads = m.snapshotUploads(bodies)
+
 	return bodies.Frozen(snap), nil
 }
 
@@ -149,6 +161,38 @@ func snapshotBlobs(rd *repoData, bodies *snapshot.Bodies) map[string]*snapshot.B
 	}
 
 	return out
+}
+
+func (m *Mock) snapshotUploads(bodies *snapshot.Bodies) map[string]*uploadSnapshot {
+	if m.uploads.Len() == 0 {
+		return nil
+	}
+
+	out := make(map[string]*uploadSnapshot, m.uploads.Len())
+	for id, s := range m.uploads.All() {
+		out[id] = &uploadSnapshot{Repository: s.repository, Body: bodies.Ref(memstore.NewBody(s.buf)), StartedAt: s.startedAt}
+	}
+
+	return out
+}
+
+// restoreUploads reopens the saved uploads in the restored repositories.
+func (m *Mock) restoreUploads(seg snapshot.Segment, saved map[string]*uploadSnapshot) error {
+	for id, us := range saved {
+		rd, ok := m.repos.Get(us.Repository)
+		if !ok {
+			continue
+		}
+
+		body, _, err := seg.Body(*us.Body)
+		if err != nil {
+			return fmt.Errorf("ecr: restore layer upload %s: %w", id, err)
+		}
+
+		m.uploads.Set(id, &uploadSession{repository: us.Repository, blobs: rd.blobs, buf: body.Bytes(), startedAt: us.StartedAt})
+	}
+
+	return nil
 }
 
 func snapshotRepo(rd *repoData) (*repoSnapshot, error) {
@@ -186,8 +230,7 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	// Upload sessions are wire-flow state that is never snapshotted; a session
-	// opened before the restore would complete into restored state.
+	// A session opened before the restore would complete into restored state.
 	m.dropUploads("")
 
 	for name, rs := range snap.Repos {
@@ -197,6 +240,10 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 		}
 
 		m.repos.Set(name, rd)
+	}
+
+	if err := m.restoreUploads(seg, snap.Uploads); err != nil {
+		return err
 	}
 
 	m.registryPolicy = snap.RegistryPolicy
