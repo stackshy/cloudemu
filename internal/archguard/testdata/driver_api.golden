@@ -406,6 +406,7 @@ services/armdeployments/driver.Deployments.DeleteDeployment(context.Context, str
 services/armdeployments/driver.Deployments.GetDeployment(context.Context, string, string, string) (*Deployment, error)
 services/armdeployments/driver.Deployments.ListDeployments(context.Context, string, string) ([]Deployment, error)
 services/armdeployments/driver.Deployments.PurgeResourceGroup(context.Context, string, string) error
+services/armdeployments/driver.Deployments.WhatIf(context.Context, *WhatIfInput) (*WhatIfResult, error)
 services/armdeployments/driver.History.Recorded(string, string, string) (*Deployment, bool)
 services/athena/driver.Athena embeds catalogAPI
 services/athena/driver.Athena embeds engineAPI

@@ -21,6 +21,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/storage/armstorage"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -42,14 +43,14 @@ type env struct {
 	ctx  context.Context
 }
 
-func newEnv(t *testing.T) *env {
+func newEnv(t *testing.T, opts ...config.Option) *env {
 	t.Helper()
 
-	provider := cloudemu.NewAzure()
+	provider := cloudemu.NewAzure(opts...)
 	ts := httptest.NewTLSServer(azureserver.New(azureserver.DriversFrom(provider)))
 	t.Cleanup(ts.Close)
 
-	opts := &arm.ClientOptions{ClientOptions: azcore.ClientOptions{
+	clientOpts := &arm.ClientOptions{ClientOptions: azcore.ClientOptions{
 		Cloud: cloud.Configuration{
 			ActiveDirectoryAuthorityHost: "https://login.microsoftonline.com/",
 			Services: map[cloud.ServiceName]cloud.ServiceConfiguration{
@@ -60,14 +61,14 @@ func newEnv(t *testing.T) *env {
 		Retry:     policy.RetryOptions{MaxRetries: -1},
 	}}
 
-	deps, err := armresources.NewDeploymentsClient(testSub, fakeCred{}, opts)
+	deps, err := armresources.NewDeploymentsClient(testSub, fakeCred{}, clientOpts)
 	if err != nil {
 		t.Fatalf("deployments client: %v", err)
 	}
 
-	e := &env{ts: ts, opts: opts, deps: deps, ctx: context.Background()}
+	e := &env{ts: ts, opts: clientOpts, deps: deps, ctx: context.Background()}
 
-	rgs, err := armresources.NewResourceGroupsClient(testSub, fakeCred{}, opts)
+	rgs, err := armresources.NewResourceGroupsClient(testSub, fakeCred{}, clientOpts)
 	if err != nil {
 		t.Fatalf("resource groups client: %v", err)
 	}

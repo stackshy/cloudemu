@@ -1,8 +1,8 @@
 // Package armdeployments holds Azure Resource Manager deployment records
 // (Microsoft.Resources/deployments) in a persisted store, so serve --persist
 // keeps a deployment's history, outputs and operations across a restart. The
-// ARM wire handler in server/azure/deployments owns request semantics and
-// template evaluation.
+// ARM wire handler in server/azure/deployments owns request semantics, runs the
+// deployments and reads what a What-If preview compares; the comparison is here.
 package armdeployments
 
 import (

@@ -310,7 +310,7 @@ func (OperationResults) RenderOperationResult(op *opdriver.Operation) (json.RawM
 		return nil, nil
 	}
 
-	var res whatIfResult
+	var res driver.WhatIfResult
 	if err := json.Unmarshal(op.Result, &res); err != nil {
 		return nil, err
 	}
