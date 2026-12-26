@@ -52,6 +52,7 @@ import (
 	metastoreprov "github.com/stackshy/cloudemu/v2/providers/gcp/metastore"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/monitoring"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/networkconnectivity"
+	oauthprov "github.com/stackshy/cloudemu/v2/providers/gcp/oauth"
 	privatecaprov "github.com/stackshy/cloudemu/v2/providers/gcp/privateca"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/pubsub"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
@@ -154,6 +155,7 @@ type Provider struct {
 	DataFusion           *datafusionprov.API          `snapshot:"datafusion"`
 	Filestore            *filestoreprov.Mock          `snapshot:"filestore"`
 	CloudBilling         *cloudbillingprov.API        `snapshot:"cloudbilling"`
+	OAuth                *oauthprov.API               `snapshot:"oauth"`
 	ServiceNetworking    *servicenetworkingprov.Mock  `snapshot:"servicenetworking"`
 	// CloudAsset holds the Cloud Asset Inventory feeds; asset search reads
 	// the other services through ResourceDiscovery.
@@ -244,6 +246,7 @@ func New(opts ...config.Option) *Provider {
 		DataFusion:           datafusionprov.NewAPI(datafusionprov.New(o), chain, "datafusion"),
 		Filestore:            filestoreprov.New(o),
 		CloudBilling:         cloudbillingprov.NewAPI(cloudbillingprov.New(), chain, "cloudbilling"),
+		OAuth:                oauthprov.NewAPI(oauthprov.New(o), chain, "oauth"),
 		ServiceNetworking:    servicenetworkingprov.New(),
 		CloudAsset:           cloudassetprov.New(),
 		ResourceIAM:          resourceiam.New(),
