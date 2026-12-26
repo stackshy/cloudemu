@@ -23,6 +23,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	"github.com/aws/aws-sdk-go-v2/service/iam"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	crm "google.golang.org/api/cloudresourcemanager/v3"
+	"google.golang.org/api/pubsub/v1"
 
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
@@ -38,6 +40,14 @@ func TestServeContainers(t *testing.T) {
 		{Name: "aws/container/dependency-errors", Run: awsDependencyErrors},
 		{Name: "azure/container/missing-parent", Run: azureMissingParent},
 		{Name: "azure/container/rg-lists", Run: azureResourceGroupLists},
+		{
+			Name: "gcp/container/never-created-project", Run: gcpNeverCreatedProject,
+			Gap: &servetest.Gap{Issues: []string{"D3"}, Symptom: "answered 200"},
+		},
+		{
+			Name: "gcp/container/pending-deletion", Run: gcpPendingDeletion,
+			Gap: &servetest.Gap{Issues: []string{"D3"}, Symptom: "answered 200"},
+		},
 	})
 }
 
@@ -440,4 +450,83 @@ func graphRowsInGroup(ctx context.Context, inst *servetest.Instance, rg string) 
 	}
 
 	return out, nil
+}
+
+// gcpCreateTopic creates a topic and returns the status of the answer.
+func gcpCreateTopic(ctx context.Context, svc *pubsub.Service, project, topic string) (int, error) {
+	out, err := svc.Projects.Topics.Create("projects/"+project+"/topics/"+topic, &pubsub.Topic{}).Context(ctx).Do()
+	if err != nil {
+		return httpStatusOf(err), err
+	}
+
+	return out.HTTPStatusCode, nil
+}
+
+// gcpNeverCreatedProject is G32: a topic in a project nobody created is refused.
+func gcpNeverCreatedProject(t *testing.T, inst *servetest.Instance) error {
+	svc, err := pubsub.NewService(t.Context(), gcpOpts(inst, "/")...)
+	if err != nil {
+		return err
+	}
+
+	code, err := gcpCreateTopic(t.Context(), svc, "g32-never-created", "lost-topic")
+	if err == nil {
+		return fmt.Errorf("%w: create in a project nobody created answered %d", errUnexpected, code)
+	}
+
+	return wantAPIError("topic in a project nobody created", err, http.StatusNotFound, "")
+}
+
+// gcpPendingDeletion is G33: a deleted project takes no topic until it is
+// restored, and then it has what it had before.
+func gcpPendingDeletion(t *testing.T, inst *servetest.Instance) error {
+	const project = "g33-pending"
+
+	ctx := t.Context()
+
+	if err := gcpEnsureProject(ctx, inst, project); err != nil {
+		return err
+	}
+
+	projects, err := crm.NewService(ctx, gcpOpts(inst, "/")...)
+	if err != nil {
+		return err
+	}
+
+	svc, err := pubsub.NewService(ctx, gcpOpts(inst, "/")...)
+	if err != nil {
+		return err
+	}
+
+	if _, err := gcpCreateTopic(ctx, svc, project, "before"); err != nil {
+		return err
+	}
+
+	if _, err := projects.Projects.Delete("projects/" + project).Context(ctx).Do(); err != nil {
+		return fmt.Errorf("delete the project: %w", err)
+	}
+
+	code, err := gcpCreateTopic(ctx, svc, project, "while")
+	if err == nil {
+		return fmt.Errorf("%w: create in a deleted project answered %d", errUnexpected, code)
+	}
+
+	if err := wantAPIError("topic in a deleted project", err, http.StatusNotFound, ""); err != nil {
+		return err
+	}
+
+	if _, err := projects.Projects.Undelete("projects/"+project, &crm.UndeleteProjectRequest{}).Context(ctx).Do(); err != nil {
+		return fmt.Errorf("undelete the project: %w", err)
+	}
+
+	list, err := svc.Projects.Topics.List("projects/" + project).Context(ctx).Do()
+	if err != nil {
+		return fmt.Errorf("list the topics after the undelete: %w", err)
+	}
+
+	if len(list.Topics) != 1 || list.Topics[0].Name != "projects/"+project+"/topics/before" {
+		return fmt.Errorf("%w: topics after the undelete = %+v", errUnexpected, list.Topics)
+	}
+
+	return nil
 }

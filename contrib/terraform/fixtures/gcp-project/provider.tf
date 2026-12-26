@@ -28,4 +28,5 @@ provider "google" {
   cloud_billing_custom_endpoint    = "${var.endpoint}/"
   service_usage_custom_endpoint    = "${var.endpoint}/v1/"
   compute_custom_endpoint          = "${var.endpoint}/compute/v1/"
+  pubsub_custom_endpoint           = "${var.endpoint}/v1/"
 }

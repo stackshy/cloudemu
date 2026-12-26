@@ -48,6 +48,10 @@ func TestCLI(t *testing.T) {
 		{Name: "CL5", Leg: servetest.LegGCP, Run: cliGcloud},
 		{Name: "CL5/storage-ls-missing", Leg: servetest.LegGCP, Run: cliGcloudMissingBucket},
 		{Name: "CL5/disk-delete-attached", Leg: servetest.LegGCP, Run: cliGcloudDeleteAttachedDisk},
+		{
+			Name: "CL5/topic-unknown-project", Leg: servetest.LegGCP, Run: cliGcloudTopicUnknownProject,
+			Gap: &servetest.Gap{Issues: []string{"D3"}, Symptom: "Created topic"},
+		},
 	})
 }
 
@@ -1521,6 +1525,25 @@ func cliGcloudMissingBucket(t *testing.T, inst *servetest.Instance) error {
 
 	if !strings.Contains(r.errOut, "gs://nope not found: 404") {
 		return fmt.Errorf("%w: gcloud storage ls exited %d: %s", errUnexpected, r.code, r.errOut)
+	}
+
+	return nil
+}
+
+// cliGcloudTopicUnknownProject creates a topic in a project nobody created.
+func cliGcloudTopicUnknownProject(t *testing.T, inst *servetest.Instance) error {
+	gcloud, err := gcloudCLI(t.Context(), t, inst)
+	if err != nil {
+		return err
+	}
+
+	r, err := gcloud.fails(t.Context(), "pubsub", "topics", "create", "cl5-lost", "--project=nope-project")
+	if err != nil {
+		return fmt.Errorf("%w: %s", err, r.errOut)
+	}
+
+	if !strings.Contains(r.errOut, "Requested project not found or user does not have access to it (project=nope-project)") {
+		return fmt.Errorf("%w: gcloud pubsub topics create exited %d: %s", errUnexpected, r.code, r.errOut)
 	}
 
 	return nil

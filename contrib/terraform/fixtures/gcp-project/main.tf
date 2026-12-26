@@ -5,3 +5,8 @@ resource "google_project" "project" {
   deletion_policy = "DELETE"
   labels          = { env = var.tag_value }
 }
+
+resource "google_pubsub_topic" "topic" {
+  project = google_project.project.project_id
+  name    = "gcp-project-topic"
+}

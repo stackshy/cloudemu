@@ -42,6 +42,8 @@ cmd/cloudemu:TestRunStartAlreadyRunning
 cmd/cloudemu:TestRunStopStaleState
 cmd/cloudemu:TestServeAccountIDValueIsNotAnEngineFlag
 cmd/cloudemu:TestServeChaos/serve/chaos-gcs-latency
+cmd/cloudemu:TestServeContainers/gcp/container/never-created-project
+cmd/cloudemu:TestServeContainers/gcp/container/pending-deletion
 cmd/cloudemu:TestServeDelivery/serve/eventarc-http-delivers
 cmd/cloudemu:TestServeDelivery/serve/gcp-alert-webhook-delivers
 cmd/cloudemu:TestServeEnforceAuth/gcp/auth/bearer
