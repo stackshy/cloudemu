@@ -21,7 +21,9 @@ const defaultOperationLocation = "eastus"
 func createOperation(sub, location, target string) opdriver.Start {
 	loc := cmp.Or(strings.ToLower(strings.ReplaceAll(location, " ", "")), defaultOperationLocation)
 
-	return opdriver.ARMStart(idgen.AzureOperationPath(sub, loc, driver.ProviderNamespace, idgen.UUID()), driver.ProviderNamespace, "create", target)
+	poll := idgen.AzureOperationPath(sub, loc, driver.ProviderNamespace, idgen.UUID())
+
+	return opdriver.ARMStart(poll, driver.ProviderNamespace, "create", target)
 }
 
 //nolint:gocritic // hugeParam: a describe function takes the parameters of its method.
@@ -47,7 +49,9 @@ func (*Mock) createOrUpdateAppOperation(
 }
 
 //nolint:gocritic // hugeParam: a describe function takes the parameters of its method.
-func (*Mock) createOrUpdateJobOperation(_ context.Context, _, _, _ string, _ *driver.JobInput, out driver.Job, created bool) (opdriver.Start, bool) {
+func (*Mock) createOrUpdateJobOperation(
+	_ context.Context, _, _, _ string, _ *driver.JobInput, out driver.Job, created bool,
+) (opdriver.Start, bool) {
 	if !created {
 		return opdriver.Start{}, false
 	}

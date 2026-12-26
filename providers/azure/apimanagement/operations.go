@@ -25,7 +25,9 @@ func deleteOperation(sub, rg, name string) opdriver.Start {
 func operation(sub, location, verb, target string) opdriver.Start {
 	loc := strings.ToLower(strings.ReplaceAll(location, " ", ""))
 
-	return opdriver.ARMStart(idgen.AzureOperationPath(sub, loc, driver.ProviderNamespace, idgen.UUID()), driver.ProviderNamespace, verb, target)
+	poll := idgen.AzureOperationPath(sub, loc, driver.ProviderNamespace, idgen.UUID())
+
+	return opdriver.ARMStart(poll, driver.ProviderNamespace, verb, target)
 }
 
 //nolint:gocritic // hugeParam: a describe function takes the parameters of its method.
