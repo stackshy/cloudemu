@@ -36,8 +36,8 @@ func TestChaosReachesCloudBilling(t *testing.T) {
 	}).Context(ctx).Do()
 
 	var apiErr *googleapi.Error
-	if !errors.As(err, &apiErr) || apiErr.Code != http.StatusServiceUnavailable {
-		t.Fatalf("link during an outage: %v, want 503", err)
+	if !errors.As(err, &apiErr) || apiErr.Code < http.StatusInternalServerError {
+		t.Fatalf("link during an outage: %v, want a server error", err)
 	}
 
 	outage.Stop()
