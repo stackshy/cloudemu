@@ -74,6 +74,7 @@ func azureRows() []servetest.Case {
 		{Name: "azure/vnet/network+subnet", Create: azVNetCreate, Read: azVNetRead, Want: azVNetWant()},
 		{Name: "azure/sql/server+database", Create: azSQLCreate, Read: azSQLRead, Want: azSQLWant()},
 		{Name: "azure/keyvault/vault+secret", Create: azKeyVaultCreate, Read: azKeyVaultRead, Want: azKeyVaultWant()},
+		{Name: "azure/monitor/metrics", Create: azMetricsCreate, Read: azMetricsRead, Check: azMetricsCheck, Want: azMetricsWant()},
 		{Name: "azure/monitor/diagnostic-setting", Create: azDiagnosticCreate, Read: azDiagnosticRead, Want: azDiagnosticWant()},
 		{Name: "azure/monitor/metric-alert+action-group+autoscale", Create: azAlertsCreate, Read: azAlertsRead, Want: azAlertsWant()},
 		{
@@ -1970,6 +1971,128 @@ func azKeyVaultRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (ser
 	}
 
 	return obs, nil
+}
+
+const (
+	metricsRowGroup     = "rt-rg-metrics"
+	metricsRowAccount   = "rtmetricsacct"
+	metricsRowContainer = "rt-metrics"
+)
+
+// azMetricsCreate writes one blob of an own storage account and reads it
+// twice: the blob service sends the metrics of each call.
+func azMetricsCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	if err := azGroup(ctx, e.Inst, metricsRowGroup, nil); err != nil {
+		return nil, err
+	}
+
+	id, err := azStorageAccount(ctx, e.Inst, metricsRowGroup, metricsRowAccount)
+	if err != nil {
+		return nil, err
+	}
+
+	c, err := azMetricsBlobs(e.Inst)
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := c.CreateContainer(ctx, metricsRowContainer, nil); err != nil {
+		return nil, err
+	}
+
+	if _, err := c.UploadBuffer(ctx, metricsRowContainer, blobRowKey, []byte(blobRowBody), nil); err != nil {
+		return nil, err
+	}
+
+	for range 2 {
+		if err := azMetricsGet(ctx, c); err != nil {
+			return nil, err
+		}
+	}
+
+	return servetest.Ref{"account": id}, nil
+}
+
+func azMetricsBlobs(inst *servetest.Instance) (*azblob.Client, error) {
+	return azblob.NewClientWithNoCredential(inst.URL[servetest.Azure]+"/"+metricsRowAccount+"/",
+		&azblob.ClientOptions{ClientOptions: azureOpts(inst).ClientOptions})
+}
+
+func azMetricsGet(ctx context.Context, c *azblob.Client) error {
+	out, err := c.DownloadStream(ctx, metricsRowContainer, blobRowKey, nil)
+	if err != nil {
+		return err
+	}
+
+	return drain(out.Body)
+}
+
+// azMetricsWant is what azMetricsCreate's calls sent, as azMetricsRead reports it.
+func azMetricsWant() servetest.Observed {
+	return servetest.Observed{"Ingress": "36 Bytes", "Egress": "72 Bytes"}
+}
+
+func azMetricsRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	c, err := armmonitor.NewMetricsClient(azureSubscription, sdkCred(), azureOpts(e.Inst))
+	if err != nil {
+		return nil, err
+	}
+
+	now := time.Now().UTC()
+
+	res, err := c.List(ctx, r["account"], &armmonitor.MetricsClientListOptions{
+		Metricnames: to.Ptr("Ingress,Egress"), Aggregation: to.Ptr("total"), Interval: to.Ptr("FULL"),
+		Timespan: to.Ptr(now.Add(-24*time.Hour).Format(time.RFC3339) + "/" + now.Add(time.Hour).Format(time.RFC3339)),
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	obs := servetest.Observed{}
+
+	for _, m := range res.Value {
+		for _, series := range m.Timeseries {
+			for _, p := range series.Data {
+				if p.Total != nil {
+					obs[deref(m.Name.Value)] = fmt.Sprintf("%v %s", *p.Total, deref(m.Unit))
+				}
+			}
+		}
+	}
+
+	if len(obs) == 0 {
+		return nil, fmt.Errorf("metrics of %s: %w", r["account"], servetest.ErrNotFound)
+	}
+
+	return obs, nil
+}
+
+// azMetricsCheck reads the blob once more: the restored series goes on.
+func azMetricsCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) error {
+	before, err := azMetricsRead(ctx, e, r)
+	if err != nil {
+		return err
+	}
+
+	c, err := azMetricsBlobs(e.Inst)
+	if err != nil {
+		return err
+	}
+
+	if err := azMetricsGet(ctx, c); err != nil {
+		return err
+	}
+
+	after, err := azMetricsRead(ctx, e, r)
+	if err != nil {
+		return err
+	}
+
+	if before["Egress"] != "72 Bytes" || after["Egress"] != "108 Bytes" {
+		return fmt.Errorf("%w: Egress is %q before one more read and %q after it", errMismatch, before["Egress"], after["Egress"])
+	}
+
+	return nil
 }
 
 const (

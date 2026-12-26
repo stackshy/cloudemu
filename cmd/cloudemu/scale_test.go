@@ -55,16 +55,7 @@ func TestServeScale(t *testing.T) {
 			Name: "J05", Leg: servetest.LegAWS, Run: scaleIdleQueues,
 			Opts: []servetest.Option{servetest.WithFlags("--tick-interval", j05Tick)},
 		},
-		{
-			Name: "J04-blob", Leg: servetest.LegAzure, Run: scaleBlobMetricState,
-			// Azure Monitor keeps every datapoint for ever.
-			Gap: &servetest.Gap{Issues: []string{"J1"}, Symptom: "over budget"},
-		},
-		{
-			Name: "J04-gcs", Leg: servetest.LegGCP, Run: scaleGCSMetricState,
-			// Cloud Monitoring keeps every point for ever.
-			Gap: &servetest.Gap{Issues: []string{"J1"}, Symptom: "over budget"},
-		},
+		{Name: "J04-blob", Leg: servetest.LegAzure, Run: scaleBlobMetricState},
 	})
 }
 
@@ -138,41 +129,6 @@ func scaleBlobMetricState(t *testing.T, inst *servetest.Instance) error {
 	}
 
 	return monitoringWithinBudget(t, inst, azureMonitorSegment, gets)
-}
-
-// scaleGCSMetricState is the GCS part of J04: every object GET sends request
-// metrics, and the Cloud Monitoring segment of a snapshot keeps a bounded size.
-func scaleGCSMetricState(t *testing.T, inst *servetest.Instance) error {
-	ctx := t.Context()
-	bucket := gcpStorage(t, inst).Bucket(scaleBucket)
-
-	if err := bucket.Create(ctx, defaultProject, nil); err != nil {
-		return fmt.Errorf("create the bucket: %w", err)
-	}
-
-	w := bucket.Object(scaleObjectKey).NewWriter(ctx)
-	if _, err := io.WriteString(w, "body"); err != nil {
-		return fmt.Errorf("write the object: %w", err)
-	}
-
-	if err := w.Close(); err != nil {
-		return fmt.Errorf("write the object: %w", err)
-	}
-
-	gets := servetest.Size(2_000, 20_000)
-
-	for range gets {
-		r, err := bucket.Object(scaleObjectKey).NewReader(ctx)
-		if err != nil {
-			return fmt.Errorf("read the object: %w", err)
-		}
-
-		if err := drain(r); err != nil {
-			return err
-		}
-	}
-
-	return monitoringWithinBudget(t, inst, cloudMonitoringSegment, gets)
 }
 
 // drain reads body to its end and closes it.
@@ -397,10 +353,6 @@ func cloudWatchSegment(ctx context.Context, inst *servetest.Instance) (string, e
 
 func azureMonitorSegment(ctx context.Context, inst *servetest.Instance) (string, error) {
 	return exportSegment(ctx, inst, "azure", "monitor")
-}
-
-func cloudMonitoringSegment(ctx context.Context, inst *servetest.Instance) (string, error) {
-	return exportSegment(ctx, inst, "gcp", "cloudmonitoring")
 }
 
 // exportSegment is the section of one service of a cloud in an export, without

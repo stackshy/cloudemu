@@ -420,6 +420,10 @@ Behaviour this PR changes on purpose, for the release notes. The commit that mak
 - Wire: `PutMetricData` with more than 1,000 `MetricData` entries, or a value that is not a number from -2^360 to 2^360, gets `InvalidParameterValue`; both used to be stored. The typed Go API answers `InvalidArgument` for these and for more than 30 dimensions (WS4-28).
 - CloudWatch: once it holds 100,000 series, new series of the metrics the emulator sends itself are dropped, with one log line. Series put through the API are always kept (WS4-28).
 - Snapshots: the `metrics` of the CloudWatch section hold one entry per series with its aggregated datapoints and the time it last had data put; `lastReceived` is gone (WS4-28).
+- Azure Monitor keeps metric data as Azure does: at one minute for 93 days. It used to keep every datapoint forever. A read or an alert with a period under a minute uses one minute, and a query start is rounded down to the minute (WS4-29).
+- Wire: `Microsoft.Insights/metrics` and metric alerts of a storage account see the metrics of its blob containers; both used to be empty (WS4-29).
+- Go library: `PutMetricData` of the Azure Monitor mock is a custom metric write with the Azure limits: more than 10 dimension keys, a name or dimension over 256 characters or a value that is not a number gets `InvalidArgument`, and a new series past 50,000 active ones (a value in the last 12 hours) gets `Throttled`. Metrics the emulator sends itself have no limits, but new ones are dropped once Azure Monitor holds 100,000 series (WS4-29).
+- Snapshots: the `metrics` of the Azure Monitor section hold one entry per series with its aggregated datapoints (WS4-29).
 
 ## Testing like a real user
 
