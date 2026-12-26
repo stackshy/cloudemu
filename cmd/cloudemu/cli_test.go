@@ -79,6 +79,18 @@ func TestCLIRestart(t *testing.T) {
 			want: `(?m)^t3\.medium\s+active\s+2$`,
 		},
 		{
+			name: "aws-savings-plan", leg: servetest.LegAWS, tools: []string{"aws"},
+			before: [][]string{
+				{
+					"aws", "savingsplans", "create-savings-plan",
+					"--savings-plan-offering-id", "sp-offering-compute-1yr-no", "--commitment", "1.25",
+				},
+				cliSavingsPlansInOtherRegion(),
+			},
+			after: [][]string{cliSavingsPlansInOtherRegion()},
+			want:  `(?m)^Compute\s+active\s+1\.25$`,
+		},
+		{
 			name: "az-activity-log", leg: servetest.LegAzure, tools: []string{"az"},
 			before: [][]string{
 				{"az", "group", "create", "-n", "cli-activity-rg", "-l", "eastus"},
@@ -110,6 +122,15 @@ func TestCLIRestart(t *testing.T) {
 		},
 		cliLayerRow(t),
 	})
+}
+
+// cliSavingsPlansInOtherRegion lists the plans through a region other than
+// the one they were bought in: Savings Plans belong to the account.
+func cliSavingsPlansInOtherRegion() []string {
+	return []string{
+		"aws", "savingsplans", "describe-savings-plans", "--region", "eu-west-1",
+		"--query", "savingsPlans[].[savingsPlanType,state,commitment]", "--output", "text",
+	}
 }
 
 // cliLayerRow publishes a layer, restarts, then creates and invokes a function
