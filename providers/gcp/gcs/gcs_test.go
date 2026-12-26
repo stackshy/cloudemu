@@ -1128,3 +1128,45 @@ func TestSetBucketAttrsValidation(t *testing.T) {
 	requireNoError(t, err)
 	assertEqual(t, "US-CENTRAL1-AI1A", attrs.Location)
 }
+
+func TestCheckBucketGCS(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	require.NoError(t, m.CreateBucket(ctx, "bkt"))
+	require.NoError(t, m.TouchBucket(ctx, "bkt")) // metageneration 2
+
+	one, two := int64(1), int64(2)
+
+	for name, tc := range map[string]struct {
+		pre  driver.GCSPrecondition
+		want string // the message of the failed condition, empty when all hold
+	}{
+		"no condition":       {},
+		"match holds":        {pre: driver.GCSPrecondition{IfMetagenerationMatch: &two}},
+		"match fails":        {driver.GCSPrecondition{IfMetagenerationMatch: &one}, "conditionNotMet: ifMetagenerationMatch"},
+		"not match holds":    {pre: driver.GCSPrecondition{IfMetagenerationNotMatch: &one}},
+		"not match fails":    {driver.GCSPrecondition{IfMetagenerationNotMatch: &two}, "conditionNotMet: ifMetagenerationNotMatch"},
+		"match goes first":   {driver.GCSPrecondition{IfMetagenerationMatch: &one, IfMetagenerationNotMatch: &two}, "conditionNotMet: ifMetagenerationMatch"},
+		"both conditions ok": {pre: driver.GCSPrecondition{IfMetagenerationMatch: &two, IfMetagenerationNotMatch: &one}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := m.CheckBucketGCS(ctx, "bkt", tc.pre)
+			if tc.want == "" {
+				require.NoError(t, err)
+				return
+			}
+
+			var preErr *driver.GCSPreconditionError
+			require.ErrorAs(t, err, &preErr)
+			assert.Equal(t, tc.want, preErr.Message)
+		})
+	}
+
+	// A missing bucket is not found, whatever the condition.
+	for _, pre := range []driver.GCSPrecondition{{}, {IfMetagenerationMatch: &one}} {
+		err := m.CheckBucketGCS(ctx, "missing", pre)
+		requireCode(t, err, cerrors.NotFound)
+		assert.Equal(t, "bucket missing not found", cerrors.Message(err))
+	}
+}

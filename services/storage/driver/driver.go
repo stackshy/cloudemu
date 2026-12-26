@@ -1522,6 +1522,11 @@ type GCSExtensions interface {
 	SetBucketAttrsGCS(ctx context.Context, bucket, location, storageClass string) error
 	// BucketAttrsGCS returns the bucket's GCS-specific attributes.
 	BucketAttrsGCS(ctx context.Context, bucket string) (GCSBucketMeta, error)
+	// CheckBucketGCS reports whether a request with the metageneration conditions
+	// of pre can go ahead on the bucket. A bucket that does not exist is a
+	// NotFound error whatever the condition, and a failed condition a
+	// *GCSPreconditionError. A zero pre only checks that the bucket exists.
+	CheckBucketGCS(ctx context.Context, bucket string, pre GCSPrecondition) error
 	// TouchBucket bumps the bucket's metageneration and updated timestamp,
 	// called after any bucket configuration change.
 	TouchBucket(ctx context.Context, bucket string) error

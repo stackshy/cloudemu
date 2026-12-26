@@ -1904,6 +1904,28 @@ func (m *Mock) BucketAttrsGCS(_ context.Context, bucket string) (driver.GCSBucke
 	}, nil
 }
 
+// CheckBucketGCS checks that the bucket exists and meets the metageneration
+// conditions of pre.
+func (m *Mock) CheckBucketGCS(_ context.Context, bucket string, pre driver.GCSPrecondition) error {
+	bkt, ok := m.buckets.Get(bucket)
+	if !ok {
+		return cerrors.Newf(cerrors.NotFound, "bucket %s not found", bucket)
+	}
+
+	bkt.mu.Lock()
+	defer bkt.mu.Unlock()
+
+	if want := pre.IfMetagenerationMatch; want != nil && bkt.metageneration != *want {
+		return &driver.GCSPreconditionError{Message: "conditionNotMet: ifMetagenerationMatch"}
+	}
+
+	if want := pre.IfMetagenerationNotMatch; want != nil && bkt.metageneration == *want {
+		return &driver.GCSPreconditionError{Message: "conditionNotMet: ifMetagenerationNotMatch"}
+	}
+
+	return nil
+}
+
 // TouchBucket bumps the bucket's metageneration and updated timestamp.
 func (m *Mock) TouchBucket(_ context.Context, bucket string) error {
 	bkt, ok := m.buckets.Get(bucket)

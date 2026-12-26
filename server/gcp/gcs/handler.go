@@ -909,33 +909,20 @@ func readBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
 	return raw, true
 }
 
-// checkBucketMetagenerationPrecondition evaluates the Buckets.patch/update
-// ifMetagenerationMatch/ifMetagenerationNotMatch query preconditions against
-// the bucket's current metageneration, mirroring the 412 conditionNotMet
-// semantics real GCS applies to bucket updates (the object write path already
-// enforces the equivalent generation/metageneration preconditions). A bucket
-// that does not exist is a NotFound error, whatever the condition.
+// checkBucketMetagenerationPrecondition reads the ifMetagenerationMatch and
+// ifMetagenerationNotMatch conditions of a bucket request and has the driver
+// check them, along with the bucket's existence.
 func (h *Handler) checkBucketMetagenerationPrecondition(r *http.Request, name string) error {
 	pre, err := bucketPrecondition(r.URL.Query())
 	if err != nil {
 		return err
 	}
 
-	if !h.bucketExists(r, name) {
-		return cerrors.Newf(cerrors.NotFound, "bucket %s not found", name)
+	if h.ext == nil {
+		return nil
 	}
 
-	metageneration := h.bucketMetageneration(r.Context(), name)
-
-	if want := pre.IfMetagenerationMatch; want != nil && metageneration != *want {
-		return &storagedriver.GCSPreconditionError{Message: "conditionNotMet: " + paramIfMetagenerationMatch}
-	}
-
-	if want := pre.IfMetagenerationNotMatch; want != nil && metageneration == *want {
-		return &storagedriver.GCSPreconditionError{Message: "conditionNotMet: " + paramIfMetagenerationNotMatch}
-	}
-
-	return nil
+	return h.ext.CheckBucketGCS(r.Context(), name, pre)
 }
 
 // bucketMetageneration returns name's current metageneration, defaulting to 1
@@ -1294,9 +1281,11 @@ func (h *Handler) initResumable(w http.ResponseWriter, r *http.Request, bucket s
 		return
 	}
 
-	if !h.bucketExists(r, bucket) {
-		writeError(w, http.StatusNotFound, "notFound", "bucket "+bucket+" not found")
-		return
+	if h.ext != nil {
+		if err := h.ext.CheckBucketGCS(r.Context(), bucket, storagedriver.GCSPrecondition{}); err != nil {
+			writeErr(w, err)
+			return
+		}
 	}
 
 	h.resumableMu.Lock()
