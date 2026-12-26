@@ -42,6 +42,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/aws/aws-sdk-go-v2/service/savingsplans"
+	"github.com/aws/aws-sdk-go-v2/service/servicequotas"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 	sqstypes "github.com/aws/aws-sdk-go-v2/service/sqs/types"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
@@ -70,6 +71,10 @@ func awsRows() []servetest.Case {
 		{Name: "aws/ocm/cluster", Create: ocmClusterCreate, Read: ocmClusterRead, Want: ocmClusterWant()},
 		{Name: "aws/ec2/reserved-instance", Create: riCreate, Read: riRead, Want: riWant()},
 		{Name: "aws/savingsplans/plan", Create: spCreate, Read: spRead, Check: spCheckOtherRegion, Want: spWant()},
+		{
+			Name: "aws/servicequotas/request-history", Create: quotaRequestCreate, Read: quotaRequestRead, Check: quotaRequestCheck,
+			Want: quotaRequestWant(), Gap: &servetest.Gap{Issues: []string{"A2", "G2"}, Symptom: `RequestedQuotas \[\]`},
+		},
 		{Name: "aws/resourceexplorer2/view", Create: rxCreate, Read: rxRead, Want: rxWant()},
 		{
 			Name: "aws/resourceexplorer2/default-view", Create: rxDefaultViewCreate, Read: rxDefaultViewRead,
@@ -1104,6 +1109,80 @@ func spCheckOtherRegion(ctx context.Context, e *servetest.Env, r servetest.Ref) 
 	if home["plan.savingsPlanArn"] != other["plan.savingsPlanArn"] {
 		return fmt.Errorf("%w: plan ARN %s in eu-west-1, %s in %s", errMismatch,
 			other["plan.savingsPlanArn"], home["plan.savingsPlanArn"], awsRegion)
+	}
+
+	return nil
+}
+
+const (
+	quotaRowService = "vpc"
+	quotaRowCode    = "L-F678F1CE" // VPCs per Region
+)
+
+func requestQuota(ctx context.Context, e *servetest.Env, code string, desired float64) (string, error) {
+	out, err := awsServiceQuotas(e.Inst).RequestServiceQuotaIncrease(ctx, &servicequotas.RequestServiceQuotaIncreaseInput{
+		ServiceCode: aws.String(quotaRowService), QuotaCode: aws.String(code), DesiredValue: aws.Float64(desired),
+	})
+	if err != nil {
+		return "", err
+	}
+
+	return aws.ToString(out.RequestedQuota.Id), nil
+}
+
+func quotaRequestCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	id, err := requestQuota(ctx, e, quotaRowCode, 42)
+	if err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"id": id}, nil
+}
+
+// quotaRequestWant is what quotaRequestCreate wrote, as quotaRequestRead
+// reports it.
+func quotaRequestWant() servetest.Observed {
+	return servetest.Observed{
+		"request.DesiredValue": "42",
+		"request.QuotaCode":    `"L-F678F1CE"`,
+		"request.ServiceCode":  `"vpc"`,
+		"request.Status":       `"PENDING"`,
+	}
+}
+
+func quotaRequestRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	out, err := awsServiceQuotas(e.Inst).ListRequestedServiceQuotaChangeHistory(ctx,
+		&servicequotas.ListRequestedServiceQuotaChangeHistoryInput{ServiceCode: aws.String(quotaRowService)})
+	if err != nil {
+		return nil, err
+	}
+
+	ids := make([]string, 0, len(out.RequestedQuotas))
+
+	for i := range out.RequestedQuotas {
+		q := out.RequestedQuotas[i]
+		if aws.ToString(q.Id) == r["id"] && aws.ToString(q.QuotaCode) == quotaRowCode {
+			obs := servetest.Observed{}
+
+			return obs, observe(obs, "request", q)
+		}
+
+		ids = append(ids, aws.ToString(q.Id))
+	}
+
+	return nil, fmt.Errorf("%w: quota request %s: RequestedQuotas %v", servetest.ErrNotFound, r["id"], ids)
+}
+
+// quotaRequestCheck asks for another increase after the round trip: it must
+// not reuse the id of a request made before it.
+func quotaRequestCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) error {
+	id, err := requestQuota(ctx, e, "L-407747CB", 300)
+	if err != nil {
+		return err
+	}
+
+	if id == r["id"] {
+		return fmt.Errorf("%w: a new quota request got id %s, which an earlier request has", errMismatch, id)
 	}
 
 	return nil
