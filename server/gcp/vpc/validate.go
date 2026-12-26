@@ -13,6 +13,7 @@ const (
 	minNetworkMTU      = 1300
 	maxNetworkMTU      = 8896
 	maxRoutePriority   = 65535
+	maxFwPriority      = 65535
 	nameRegexText      = "(?:[a-z](?:[-a-z0-9]{0,61}[a-z0-9])?)"
 )
 
@@ -146,6 +147,57 @@ func checkFirewallNetworkUnchanged(w http.ResponseWriter, project, current, requ
 
 	writeInvalidField(w, "resource.network", requested,
 		"The network of a firewall rule cannot be changed.")
+
+	return false
+}
+
+// checkFirewallInsert validates the body of a firewall insert.
+func checkFirewallInsert(w http.ResponseWriter, req *firewallRequest) bool {
+	return checkResourceName(w, req.Name) && checkFirewallFields(w, req) &&
+		checkFirewallRules(w, req.Allowed, req.Denied)
+}
+
+// checkFirewallFields validates the fields of a firewall body that need no
+// lookup: direction, priority and the source and destination ranges.
+func checkFirewallFields(w http.ResponseWriter, req *firewallRequest) bool {
+	switch req.Direction {
+	case "", directionIngress, directionEgress:
+	default:
+		writeInvalidField(w, "resource.direction", req.Direction, "Must be INGRESS or EGRESS.")
+		return false
+	}
+
+	if req.Priority != nil && (*req.Priority < 0 || *req.Priority > maxFwPriority) {
+		writeInvalidField(w, "resource.priority", strconv.Itoa(*req.Priority), "Must be between 0 and 65535.")
+		return false
+	}
+
+	return checkFirewallRanges(w, "resource.sourceRanges", req.SourceRanges) &&
+		checkFirewallRanges(w, "resource.destinationRanges", req.DestinationRanges)
+}
+
+// checkFirewallRanges requires every entry of a firewall range list to be an
+// IPv4 or IPv6 CIDR range.
+func checkFirewallRanges(w http.ResponseWriter, field string, ranges []string) bool {
+	for i, s := range ranges {
+		if _, _, err := net.ParseCIDR(s); err != nil {
+			writeInvalidField(w, field+"["+strconv.Itoa(i)+"]", s, "Must be a CIDR range.")
+			return false
+		}
+	}
+
+	return true
+}
+
+// checkFirewallDirectionUnchanged rejects a patch or update that tries to flip
+// the direction of a firewall rule; direction is immutable after insert.
+func checkFirewallDirectionUnchanged(w http.ResponseWriter, current, requested string) bool {
+	if requested == "" || requested == current {
+		return true
+	}
+
+	writeInvalidField(w, "resource.direction", requested,
+		"The direction of a firewall rule cannot be changed.")
 
 	return false
 }

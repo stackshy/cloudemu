@@ -234,3 +234,78 @@ func TestFirewallPatchWithoutStoredNetwork(t *testing.T) {
 		`{"network":"global/networks/one","allowed":[{"IPProtocol":"tcp"}]}`)
 	wantCode(t, "patch own network", st, 200, body)
 }
+
+// TestFirewallWriteValidation (GCP-123): the direction of a rule is fixed at
+// insert, priority is 0..65535 and every range is a CIDR range. A rejected
+// write names the field and leaves the rule as it was.
+func TestFirewallWriteValidation(t *testing.T) {
+	ts := newGCPNetServer(t)
+
+	st, b := rawCall(t, ts, "POST", "global/networks", `{"name":"n1","autoCreateSubnetworks":false}`)
+	wantCode(t, "seed network", st, 200, b)
+
+	const rule = `"network":"global/networks/n1","allowed":[{"IPProtocol":"tcp","ports":["80"]}]`
+
+	st, b = rawCall(t, ts, "POST", "global/firewalls", `{"name":"in","sourceRanges":["10.0.0.0/8"],`+rule+`}`)
+	wantCode(t, "seed ingress rule", st, 200, b)
+
+	st, b = rawCall(t, ts, "POST", "global/firewalls", `{"name":"out","direction":"EGRESS",`+rule+`}`)
+	wantCode(t, "seed egress rule", st, 200, b)
+
+	bad := []struct{ fields, message string }{
+		{`"direction":"BOGUS"`, "'resource.direction': 'BOGUS'"},
+		{`"priority":70000`, "'resource.priority': '70000'"},
+		{`"priority":-1`, "'resource.priority': '-1'"},
+		{`"sourceRanges":["10.0.0.0/8","not-a-cidr"]`, "'resource.sourceRanges[1]': 'not-a-cidr'"},
+		{`"destinationRanges":["10.0.0.0/33"]`, "'resource.destinationRanges[0]': '10.0.0.0/33'"},
+	}
+
+	writes := []struct{ method, path, name string }{
+		{"PATCH", "global/firewalls/in", "in"},
+		{"PUT", "global/firewalls/in", "in"},
+		{"POST", "global/firewalls", "new"},
+	}
+
+	reject := func(method, path, name, fields, message string) {
+		t.Helper()
+
+		st, b := rawCall(t, ts, method, path, `{"name":"`+name+`",`+rule+`,`+fields+`}`)
+		wantCode(t, method+" "+fields, st, 400, b)
+
+		if !strings.Contains(errMessage(b), message) {
+			t.Errorf("%s %s: message %q, want it to contain %q", method, fields, errMessage(b), message)
+		}
+	}
+
+	for _, w := range writes {
+		for _, c := range bad {
+			reject(w.method, w.path, w.name, c.fields, c.message)
+		}
+	}
+
+	reject("PATCH", "global/firewalls/in", "in", `"direction":"EGRESS"`, "'resource.direction': 'EGRESS'")
+	reject("PUT", "global/firewalls/out", "out", `"direction":"INGRESS"`, "'resource.direction': 'INGRESS'")
+
+	st, b = rawCall(t, ts, "GET", "global/firewalls/in", "")
+	wantCode(t, "get", st, 200, b)
+
+	if b["direction"] != "INGRESS" || b["priority"] != float64(1000) || len(b["sourceRanges"].([]any)) != 1 {
+		t.Fatalf("rejected writes changed the rule: %v", b)
+	}
+
+	for _, fields := range []string{
+		`"direction":"INGRESS","priority":0,"sourceRanges":["0.0.0.0/0"]`,
+		`"priority":65535,"sourceRanges":["2001:db8::/32","192.0.2.1/32"]`,
+	} {
+		st, b = rawCall(t, ts, "PATCH", "global/firewalls/in", `{`+fields+`}`)
+		wantCode(t, "valid patch "+fields, st, 200, b)
+	}
+
+	// A PUT that omits direction cannot turn an egress rule into an ingress one.
+	st, b = rawCall(t, ts, "PUT", "global/firewalls/out", `{"name":"out",`+rule+`}`)
+	wantCode(t, "put without direction", st, 200, b)
+
+	if _, b = rawCall(t, ts, "GET", "global/firewalls/out", ""); b["direction"] != "EGRESS" {
+		t.Fatalf("direction after PUT without one = %v, want EGRESS", b["direction"])
+	}
+}

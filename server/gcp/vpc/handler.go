@@ -84,7 +84,9 @@ const (
 	defaultStackType     = "IPV4_ONLY"
 	internalNetCIDR      = "10.0.0.0/16"
 
-	defaultFirewallDirection = "INGRESS"
+	directionIngress         = "INGRESS"
+	directionEgress          = "EGRESS"
+	defaultFirewallDirection = directionIngress
 	defaultFirewallPriority  = 1000
 	defaultFirewallNetwork   = "global/networks/default"
 
@@ -1170,7 +1172,7 @@ func (h *Handler) insertFirewall(w http.ResponseWriter, r *http.Request, rp gcpr
 		return
 	}
 
-	if !checkResourceName(w, req.Name) || !checkFirewallRules(w, req.Allowed, req.Denied) {
+	if !checkFirewallInsert(w, &req) {
 		return
 	}
 
@@ -1316,7 +1318,8 @@ func (h *Handler) patchFirewall(w http.ResponseWriter, r *http.Request, rp gcpre
 
 // updateFirewall implements firewalls.update (PUT): the body replaces the whole
 // rule, so fields it omits fall back to their GCP defaults rather than keeping
-// the old values. The network is immutable and is kept when the body omits it.
+// the old values. The network and direction are immutable and are kept when the
+// body omits them.
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) updateFirewall(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
@@ -1326,6 +1329,7 @@ func (h *Handler) updateFirewall(w http.ResponseWriter, r *http.Request, rp gcpr
 // replaceFirewallSpec overwrites spec with the full PUT body.
 func replaceFirewallSpec(spec *firewallSpec, req *firewallRequest) {
 	network := spec.Network
+	req.Direction = spec.Direction
 
 	applyFirewallDefaults(req)
 
@@ -1354,20 +1358,11 @@ func (h *Handler) writeFirewall(w http.ResponseWriter, r *http.Request, rp gcpre
 		return
 	}
 
-	spec, _ := unmarshalFirewallSpec(f.Tags[firewallSpecTag])
-	if spec.Description == nil {
-		// Rules stored before the description moved into the spec keep it on
-		// the security group; seed the spec so a merge patch preserves it.
-		desc := f.Description
-		spec.Description = &desc
-	}
+	spec := h.storedFirewallSpec(r.Context(), f)
 
-	if spec.Network == "" {
-		// Rules stored without a network in the spec still belong to one.
-		spec.Network = h.networkRef(r.Context(), f.VPCID)
-	}
-
-	if !checkFirewallNetworkUnchanged(w, rp.Project, spec.Network, req.Network) {
+	if !checkFirewallFields(w, &req) ||
+		!checkFirewallNetworkUnchanged(w, rp.Project, spec.Network, req.Network) ||
+		!checkFirewallDirectionUnchanged(w, spec.Direction, req.Direction) {
 		return
 	}
 
@@ -1395,6 +1390,30 @@ func (h *Handler) writeFirewall(w http.ResponseWriter, r *http.Request, rp gcpre
 	gcprest.WriteJSON(w, http.StatusOK, op)
 }
 
+// storedFirewallSpec returns the stored spec of a firewall, with the fields that
+// a rule may have been stored without filled in from the security group.
+func (h *Handler) storedFirewallSpec(ctx context.Context, f *netdriver.SecurityGroupInfo) firewallSpec {
+	spec, _ := unmarshalFirewallSpec(f.Tags[firewallSpecTag])
+	if spec.Description == nil {
+		// Rules stored before the description moved into the spec keep it on
+		// the security group; seed the spec so a merge patch preserves it.
+		desc := f.Description
+		spec.Description = &desc
+	}
+
+	if spec.Network == "" {
+		// Rules stored without a network in the spec still belong to one.
+		spec.Network = h.networkRef(ctx, f.VPCID)
+	}
+
+	if spec.Direction == "" {
+		// Rules stored without a direction in the spec have the default one.
+		spec.Direction = defaultFirewallDirection
+	}
+
+	return spec
+}
+
 // networkRef returns the partial URL of the network with the given driver id, or
 // "" when it does not exist.
 func (h *Handler) networkRef(ctx context.Context, vpcID string) string {
@@ -1419,10 +1438,6 @@ func mergeFirewallScalars(spec *firewallSpec, req *firewallRequest) {
 	if req.Description != nil {
 		desc := *req.Description
 		spec.Description = &desc
-	}
-
-	if req.Direction != "" {
-		spec.Direction = req.Direction
 	}
 
 	if req.Priority != nil {
