@@ -1,4 +1,3 @@
-providers/gcp/gcs/gcs.go:Mock.deleteObject	debt	A10	WS4-25
 providers/oci/compute/bootvolume.go:Mock.AttachBootVolume	debt	A10	WS4-26
 providers/oci/compute/bootvolume.go:Mock.recordVNICAttachment	debt	A10	WS4-26
 providers/oci/identity/compartment.go:Mock.UpdateCompartment	debt	A10	WS4-26	3

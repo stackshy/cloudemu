@@ -268,7 +268,7 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	funcs := make(map[string]funcData, len(snap.Funcs))
 
 	for name, fs := range snap.Funcs {
-		fd, err := m.restoreFunc(seg, name, fs)
+		fd, err := restoreFunc(seg, name, fs)
 		if err != nil {
 			return err
 		}
@@ -399,7 +399,7 @@ func restorePackage(seg snapshot.Segment, fs *funcSnapshot) (deploymentPackage, 
 	return p, nil
 }
 
-func (m *Mock) restoreFunc(seg snapshot.Segment, name string, fs *funcSnapshot) (funcData, error) {
+func restoreFunc(seg snapshot.Segment, name string, fs *funcSnapshot) (funcData, error) {
 	pkg, err := restorePackage(seg, fs)
 	if err != nil {
 		return funcData{}, fmt.Errorf("lambda: restore function %s: %w", name, err)

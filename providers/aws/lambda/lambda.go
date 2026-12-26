@@ -449,7 +449,7 @@ func (m *Mock) CreateFunction(ctx context.Context, cfg driver.FunctionConfig) (*
 // newFuncData is the stored state of a just-created function.
 //
 //nolint:gocritic // hugeParam: info is copied into the entry.
-func (m *Mock) newFuncData(info driver.FunctionInfo, pkg deploymentPackage, engineBacked bool) funcData {
+func newFuncData(info driver.FunctionInfo, pkg deploymentPackage, engineBacked bool) funcData {
 	return funcData{
 		info: info, engineBacked: engineBacked, pkg: pkg,
 		nextVersion: initialVersion,

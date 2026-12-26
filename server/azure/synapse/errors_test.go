@@ -5,8 +5,11 @@ import (
 	"net/http"
 	"testing"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
+	synprov "github.com/stackshy/cloudemu/v2/providers/azure/synapse"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/synapse/driver"
 )
 
 var updateErrorsGolden = flag.Bool("update", false, "rewrite testdata/errors.golden from what today's error writers answer")
@@ -26,6 +29,23 @@ func TestErrorsGolden(t *testing.T) {
 		add(servetest.ErrorSectionPairs, name, write)
 	}
 
+	ws := driver.WorkspaceRef{Subscription: "sub", ResourceGroup: "rg", Name: "golden-ws"}
+	syn := synprov.New()
+
+	if _, _, err := syn.CreateOrUpdateWorkspace(t.Context(), ws, &driver.WorkspaceInput{Location: "eastus"}); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, code := range []cerrors.Code{
+		cerrors.NotFound, cerrors.AlreadyExists, cerrors.InvalidArgument, cerrors.FailedPrecondition, cerrors.PermissionDenied,
+		cerrors.Throttled, cerrors.Internal, cerrors.Unimplemented, cerrors.ResourceExhausted, cerrors.Unavailable,
+		cerrors.Unauthenticated, cerrors.Aborted,
+	} {
+		add(servetest.ErrorSectionCodes, "writeErr "+code.String(), func(w http.ResponseWriter, _ *http.Request) {
+			writeErr(w, cerrors.New(code, servetest.ErrorGoldenMessage))
+		})
+	}
+
 	pair("azurearm.WriteError 400 InvalidPath", func(w http.ResponseWriter, r *http.Request) {
 		azurearm.WriteError(w, 400, "InvalidPath", servetest.ErrorGoldenMessage)
 	})
@@ -38,11 +58,26 @@ func TestErrorsGolden(t *testing.T) {
 	pair("azurearm.WriteError 405 MethodNotAllowed", func(w http.ResponseWriter, r *http.Request) {
 		azurearm.WriteError(w, 405, "MethodNotAllowed", servetest.ErrorGoldenMessage)
 	})
-	pair("writeBigDataPoolNotFound", func(w http.ResponseWriter, r *http.Request) { writeBigDataPoolNotFound(w, "name") })
-	pair("writeIntRuntimeNotFound", func(w http.ResponseWriter, r *http.Request) { writeIntRuntimeNotFound(w, "name") })
-	pair("writeParentNotFound", func(w http.ResponseWriter, r *http.Request) { writeParentNotFound(w, "ws") })
-	pair("writeSQLPoolNotFound", func(w http.ResponseWriter, r *http.Request) { writeSQLPoolNotFound(w, "name") })
-	pair("writeWorkspaceNotFound", func(w http.ResponseWriter, r *http.Request) { writeWorkspaceNotFound(w, "name") })
+	pair("writeBigDataPoolNotFound", func(w http.ResponseWriter, r *http.Request) {
+		_, err := syn.GetBigDataPool(r.Context(), ws, "name")
+		writeErr(w, err)
+	})
+	pair("writeIntRuntimeNotFound", func(w http.ResponseWriter, r *http.Request) {
+		_, err := syn.GetIntegrationRuntime(r.Context(), ws, "name")
+		writeErr(w, err)
+	})
+	pair("writeParentNotFound", func(w http.ResponseWriter, r *http.Request) {
+		_, err := syn.GetSQLPool(r.Context(), driver.WorkspaceRef{Subscription: "sub", ResourceGroup: "rg", Name: "ws"}, "name")
+		writeErr(w, err)
+	})
+	pair("writeSQLPoolNotFound", func(w http.ResponseWriter, r *http.Request) {
+		_, err := syn.GetSQLPool(r.Context(), ws, "name")
+		writeErr(w, err)
+	})
+	pair("writeWorkspaceNotFound", func(w http.ResponseWriter, r *http.Request) {
+		_, err := syn.GetWorkspace(r.Context(), driver.WorkspaceRef{Subscription: "sub", ResourceGroup: "rg", Name: "name"})
+		writeErr(w, err)
+	})
 
 	servetest.CheckErrorsGolden(t, "testdata/errors.golden", *updateErrorsGolden, cases)
 }

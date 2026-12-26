@@ -108,7 +108,7 @@ func (m *Mock) deployNewFunction(
 
 	_, appeared := m.funcs.Get(cfg.Name)
 	if !appeared {
-		fd := m.newFuncData(info, pkg, backed)
+		fd := newFuncData(info, pkg, backed)
 		if layers != nil {
 			fd.awsConfig.Layers = layers.refs
 		}
