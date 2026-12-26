@@ -45,7 +45,7 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `cache` | [ElastiCache](./aws/elasticache.md) | [Cache](./azure/cache.md) | [Memorystore](./gcp/memorystore.md) | - | 17 |
 | `certificatemanager` | - | - | [CertificateManager](./gcp/certificatemanager.md) | - | 21 |
 | `chaosstudio` | - | [ChaosStudio](./azure/chaosstudio.md) | - | - | 8 |
-| `cloudasset` | - | - | [CloudAsset](./gcp/cloudasset.md) | - | 11 |
+| `cloudasset` | - | - | [CloudAsset](./gcp/cloudasset.md) | - | 6 |
 | `cloudbilling` | - | - | [CloudBilling](./gcp/cloudbilling.md) | - | 14 |
 | `clouddeploy` | - | - | [CloudDeploy](./gcp/clouddeploy.md) | - | 11 |
 | `cloudformation` | [CloudFormation](./aws/cloudformation.md) | - | - | - | 26 |

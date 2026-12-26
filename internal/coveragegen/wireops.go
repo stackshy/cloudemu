@@ -98,10 +98,6 @@ var nativeWireOperations = map[string][]string{ //nolint:gochecknoglobals // gen
 	},
 
 	// GCP: REST handlers, routed on method + resource path / custom verb.
-	"gcp/cloudasset": {
-		"BatchGetAssetsHistory", "CreateFeed", "DeleteFeed", "ExportAssets", "GetFeed",
-		"GetOperation", "ListAssets", "ListFeeds", "SearchAllIamPolicies", "SearchAllResources", "UpdateFeed",
-	},
 	"gcp/filestore": {
 		"CreateInstance", "DeleteInstance", "GetInstance", "ListInstances", "UpdateInstance",
 	},
