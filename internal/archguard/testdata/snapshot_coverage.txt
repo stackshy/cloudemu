@@ -186,7 +186,6 @@ providers/gcp/gke.Mock.syncs	transient	-	node syncs in flight
 providers/gcp/managedkafka.Mock.creating	transient	-	settle window; a restored resource reports its settled state
 providers/gcp/memorystore.Mock.creating	transient	-	creates in flight
 providers/gcp/memorystore.Mock.instSettle	transient	-	settle window; a restored resource reports its settled state
-providers/gcp/monitoring.Mock.latest	transient	-	per-series write rate window
 providers/gcp/pubsub.Mock.pendingWire	transient	-	restored wire state held until the handler attaches
 providers/kubernetes.APIServer.admissionEnabled	static	-	config re-injected at registration
 providers/kubernetes.APIServer.baseURL	static	-	set by the server at registration

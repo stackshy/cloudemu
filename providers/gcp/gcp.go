@@ -250,25 +250,25 @@ func New(opts ...config.Option) *Provider {
 	}
 	p.ResourceManager.SetClock(o.Clock)
 	p.NetworkConnectivity.SetProjectNumberResolver(p.ResourceManager.IDForNumber)
-	p.GCE.SetMonitoring(p.CloudMonitoring.Mock)
+	p.GCE.SetMonitoring(p.CloudMonitoring.Mock.AutoMetrics())
 	// Instances and internal forwarding rules lease their IPs in the VPC's
 	// subnetworks, the same store internal addresses lease from.
 	p.GCE.SetSubnetIPs(p.VPC.Mock)
 	p.LB.SetSubnetIPs(p.VPC.Mock)
-	p.GCS.SetMonitoring(p.CloudMonitoring.Mock)
-	p.Firestore.SetMonitoring(p.CloudMonitoring.Mock)
-	p.CloudFunctions.SetMonitoring(p.CloudMonitoring.Mock)
+	p.GCS.SetMonitoring(p.CloudMonitoring.Mock.AutoMetrics())
+	p.Firestore.SetMonitoring(p.CloudMonitoring.Mock.AutoMetrics())
+	p.CloudFunctions.SetMonitoring(p.CloudMonitoring.Mock.AutoMetrics())
 	// Cloud Functions invocations write execution logs (and captured stdout/
 	// stderr on the real-engine path) to Cloud Logging.
 	p.CloudFunctions.SetLogSink(p.CloudLogging.Mock)
-	p.PubSub.SetMonitoring(p.CloudMonitoring.Mock)
-	p.Memorystore.SetMonitoring(p.CloudMonitoring.Mock)
+	p.PubSub.SetMonitoring(p.CloudMonitoring.Mock.AutoMetrics())
+	p.Memorystore.SetMonitoring(p.CloudMonitoring.Mock.AutoMetrics())
 	p.Memorystore.SetStorage(p.GCS.Mock)
-	p.CloudLogging.SetMonitoring(p.CloudMonitoring.Mock)
+	p.CloudLogging.SetMonitoring(p.CloudMonitoring.Mock.AutoMetrics())
 	p.CloudLogging.SetProjectNumbers(func(project string) string { return p.ResourceManager.Get(project).Number })
-	p.FCM.SetMonitoring(p.CloudMonitoring.Mock)
-	p.ArtifactRegistry.SetMonitoring(p.CloudMonitoring.Mock)
-	p.Eventarc.SetMonitoring(p.CloudMonitoring.Mock)
+	p.FCM.SetMonitoring(p.CloudMonitoring.Mock.AutoMetrics())
+	p.ArtifactRegistry.SetMonitoring(p.CloudMonitoring.Mock.AutoMetrics())
+	p.Eventarc.SetMonitoring(p.CloudMonitoring.Mock.AutoMetrics())
 	// Eventarc -> destinations: a matching published event fires the trigger's
 	// Cloud Function (in-process Invoke) or Cloud Run service (HTTP delivery at
 	// the service URL), mirroring the Pub/Sub -> Cloud Functions wiring.
@@ -278,10 +278,10 @@ func New(opts ...config.Option) *Provider {
 	// A 2nd gen function is served by a Cloud Run service of its own, so a
 	// request to that service runs the function.
 	p.CloudRun.SetFunctionInvoker(p.CloudFunctions.Mock)
-	p.CloudSQL.SetMonitoring(p.CloudMonitoring.Mock)
-	p.AlloyDB.SetMonitoring(p.CloudMonitoring.Mock)
-	p.GKE.SetMonitoring(p.CloudMonitoring.Mock)
-	p.VertexAI.SetMonitoring(p.CloudMonitoring.Mock)
+	p.CloudSQL.SetMonitoring(p.CloudMonitoring.Mock.AutoMetrics())
+	p.AlloyDB.SetMonitoring(p.CloudMonitoring.Mock.AutoMetrics())
+	p.GKE.SetMonitoring(p.CloudMonitoring.Mock.AutoMetrics())
+	p.VertexAI.SetMonitoring(p.CloudMonitoring.Mock.AutoMetrics())
 
 	p.ResourceDiscovery = resourcediscovery.New(
 		resourcediscovery.ProviderGCP, o.ProjectID, o.Region,
