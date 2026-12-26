@@ -27,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CancelKeyDeletion(ctx context.Context, id string, ifMatch string) (*driver.OCIKeyInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CancelKeyDeletion(ctx, id, ifMatch)
 	}
@@ -39,6 +42,9 @@ func (a *API) CancelKeyDeletion(ctx context.Context, id string, ifMatch string) 
 }
 
 func (a *API) CancelKeyVersionDeletion(ctx context.Context, keyID string, versionID string, ifMatch string) (*driver.OCIKeyVersionInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CancelKeyVersionDeletion(ctx, keyID, versionID, ifMatch)
 	}
@@ -53,6 +59,9 @@ func (a *API) CancelKeyVersionDeletion(ctx context.Context, keyID string, versio
 }
 
 func (a *API) CancelOCISecretDeletion(ctx context.Context, id string, ifMatch string) (*driver.OCISecretInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CancelOCISecretDeletion(ctx, id, ifMatch)
 	}
@@ -65,6 +74,9 @@ func (a *API) CancelOCISecretDeletion(ctx context.Context, id string, ifMatch st
 }
 
 func (a *API) CancelSecretVersionDeletion(ctx context.Context, secretID string, number int64, ifMatch string) (*driver.OCISecretVersionInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CancelSecretVersionDeletion(ctx, secretID, number, ifMatch)
 	}
@@ -79,6 +91,9 @@ func (a *API) CancelSecretVersionDeletion(ctx context.Context, secretID string, 
 }
 
 func (a *API) CancelVaultDeletion(ctx context.Context, id string, ifMatch string) (*driver.OCIVaultInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CancelVaultDeletion(ctx, id, ifMatch)
 	}
@@ -91,6 +106,9 @@ func (a *API) CancelVaultDeletion(ctx context.Context, id string, ifMatch string
 }
 
 func (a *API) ChangeKeyCompartment(ctx context.Context, id string, compartmentID string, ifMatch string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ChangeKeyCompartment(ctx, id, compartmentID, ifMatch)
 	}
@@ -105,6 +123,9 @@ func (a *API) ChangeKeyCompartment(ctx context.Context, id string, compartmentID
 }
 
 func (a *API) ChangeSecretCompartment(ctx context.Context, id string, compartmentID string, ifMatch string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ChangeSecretCompartment(ctx, id, compartmentID, ifMatch)
 	}
@@ -119,6 +140,9 @@ func (a *API) ChangeSecretCompartment(ctx context.Context, id string, compartmen
 }
 
 func (a *API) ChangeVaultCompartment(ctx context.Context, id string, compartmentID string, ifMatch string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ChangeVaultCompartment(ctx, id, compartmentID, ifMatch)
 	}
@@ -133,6 +157,9 @@ func (a *API) ChangeVaultCompartment(ctx context.Context, id string, compartment
 }
 
 func (a *API) CreateKey(ctx context.Context, spec *driver.OCIKeySpec) (*driver.OCIKeyInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateKey(ctx, spec)
 	}
@@ -143,6 +170,9 @@ func (a *API) CreateKey(ctx context.Context, spec *driver.OCIKeySpec) (*driver.O
 }
 
 func (a *API) CreateKeyVersion(ctx context.Context, keyID string) (*driver.OCIKeyVersionInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateKeyVersion(ctx, keyID)
 	}
@@ -155,6 +185,9 @@ func (a *API) CreateKeyVersion(ctx context.Context, keyID string) (*driver.OCIKe
 }
 
 func (a *API) CreateOCISecret(ctx context.Context, spec *driver.OCISecretSpec) (*driver.OCISecretInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateOCISecret(ctx, spec)
 	}
@@ -178,6 +211,9 @@ func (a *API) CreateSecret(ctx context.Context, cfg driver.SecretConfig, value [
 }
 
 func (a *API) CreateVault(ctx context.Context, spec *driver.OCIVaultSpec) (*driver.OCIVaultInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateVault(ctx, spec)
 	}
@@ -188,6 +224,9 @@ func (a *API) CreateVault(ctx context.Context, spec *driver.OCIVaultSpec) (*driv
 }
 
 func (a *API) Decrypt(ctx context.Context, in *driver.OCIDecryptInput) (*driver.OCIDecryptedData, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Decrypt(ctx, in)
 	}
@@ -211,6 +250,9 @@ func (a *API) DeleteSecret(ctx context.Context, name string) error {
 }
 
 func (a *API) DisableKey(ctx context.Context, id string, ifMatch string) (*driver.OCIKeyInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DisableKey(ctx, id, ifMatch)
 	}
@@ -221,6 +263,9 @@ func (a *API) DisableKey(ctx context.Context, id string, ifMatch string) (*drive
 }
 
 func (a *API) EnableKey(ctx context.Context, id string, ifMatch string) (*driver.OCIKeyInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.EnableKey(ctx, id, ifMatch)
 	}
@@ -231,6 +276,9 @@ func (a *API) EnableKey(ctx context.Context, id string, ifMatch string) (*driver
 }
 
 func (a *API) Encrypt(ctx context.Context, in *driver.OCIEncryptInput) (*driver.OCIEncryptedData, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Encrypt(ctx, in)
 	}
@@ -241,6 +289,9 @@ func (a *API) Encrypt(ctx context.Context, in *driver.OCIEncryptInput) (*driver.
 }
 
 func (a *API) GenerateDataKey(ctx context.Context, in *driver.OCIDataKeyInput) (*driver.OCIDataKey, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GenerateDataKey(ctx, in)
 	}
@@ -251,6 +302,9 @@ func (a *API) GenerateDataKey(ctx context.Context, in *driver.OCIDataKeyInput) (
 }
 
 func (a *API) GetKey(ctx context.Context, id string) (*driver.OCIKeyInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetKey(ctx, id)
 	}
@@ -261,6 +315,9 @@ func (a *API) GetKey(ctx context.Context, id string) (*driver.OCIKeyInfo, error)
 }
 
 func (a *API) GetKeyVersion(ctx context.Context, keyID string, versionID string) (*driver.OCIKeyVersionInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetKeyVersion(ctx, keyID, versionID)
 	}
@@ -273,6 +330,9 @@ func (a *API) GetKeyVersion(ctx context.Context, keyID string, versionID string)
 }
 
 func (a *API) GetOCISecret(ctx context.Context, id string) (*driver.OCISecretInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetOCISecret(ctx, id)
 	}
@@ -283,6 +343,9 @@ func (a *API) GetOCISecret(ctx context.Context, id string) (*driver.OCISecretInf
 }
 
 func (a *API) GetOCISecretVersion(ctx context.Context, secretID string, number int64) (*driver.OCISecretVersionInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetOCISecretVersion(ctx, secretID, number)
 	}
@@ -308,6 +371,9 @@ func (a *API) GetSecret(ctx context.Context, name string) (*driver.SecretInfo, e
 }
 
 func (a *API) GetSecretBundle(ctx context.Context, secretID string, sel driver.OCIBundleSelector) (*driver.OCISecretBundle, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetSecretBundle(ctx, secretID, sel)
 	}
@@ -320,6 +386,9 @@ func (a *API) GetSecretBundle(ctx context.Context, secretID string, sel driver.O
 }
 
 func (a *API) GetSecretBundleByName(ctx context.Context, vaultID string, name string, sel driver.OCIBundleSelector) (*driver.OCISecretBundle, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetSecretBundleByName(ctx, vaultID, name, sel)
 	}
@@ -347,6 +416,9 @@ func (a *API) GetSecretValue(ctx context.Context, name string, versionID string)
 }
 
 func (a *API) GetVault(ctx context.Context, id string) (*driver.OCIVaultInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetVault(ctx, id)
 	}
@@ -357,6 +429,9 @@ func (a *API) GetVault(ctx context.Context, id string) (*driver.OCIVaultInfo, er
 }
 
 func (a *API) ListKeyVersions(ctx context.Context, keyID string) ([]driver.OCIKeyVersionInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListKeyVersions(ctx, keyID)
 	}
@@ -369,6 +444,9 @@ func (a *API) ListKeyVersions(ctx context.Context, keyID string) ([]driver.OCIKe
 }
 
 func (a *API) ListKeys(ctx context.Context, compartmentID string, vaultID string) ([]driver.OCIKeyInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListKeys(ctx, compartmentID, vaultID)
 	}
@@ -381,6 +459,9 @@ func (a *API) ListKeys(ctx context.Context, compartmentID string, vaultID string
 }
 
 func (a *API) ListOCISecretVersions(ctx context.Context, secretID string) ([]driver.OCISecretVersionInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListOCISecretVersions(ctx, secretID)
 	}
@@ -393,6 +474,9 @@ func (a *API) ListOCISecretVersions(ctx context.Context, secretID string) ([]dri
 }
 
 func (a *API) ListOCISecrets(ctx context.Context, compartmentID string, vaultID string, name string) ([]driver.OCISecretInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListOCISecrets(ctx, compartmentID, vaultID, name)
 	}
@@ -407,6 +491,9 @@ func (a *API) ListOCISecrets(ctx context.Context, compartmentID string, vaultID 
 }
 
 func (a *API) ListSecretBundleVersions(ctx context.Context, secretID string) ([]driver.OCISecretVersionInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListSecretBundleVersions(ctx, secretID)
 	}
@@ -445,6 +532,9 @@ func (a *API) ListSecrets(ctx context.Context) ([]driver.SecretInfo, error) {
 }
 
 func (a *API) ListVaults(ctx context.Context, compartmentID string) ([]driver.OCIVaultInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListVaults(ctx, compartmentID)
 	}
@@ -470,6 +560,9 @@ func (a *API) PutSecretValue(ctx context.Context, name string, value []byte) (*d
 }
 
 func (a *API) ScheduleKeyDeletion(ctx context.Context, id string, at string, ifMatch string) (*driver.OCIKeyInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ScheduleKeyDeletion(ctx, id, at, ifMatch)
 	}
@@ -482,6 +575,9 @@ func (a *API) ScheduleKeyDeletion(ctx context.Context, id string, at string, ifM
 }
 
 func (a *API) ScheduleKeyVersionDeletion(ctx context.Context, keyID string, versionID string, at string, ifMatch string) (*driver.OCIKeyVersionInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ScheduleKeyVersionDeletion(ctx, keyID, versionID, at, ifMatch)
 	}
@@ -496,6 +592,9 @@ func (a *API) ScheduleKeyVersionDeletion(ctx context.Context, keyID string, vers
 }
 
 func (a *API) ScheduleOCISecretDeletion(ctx context.Context, id string, at string, ifMatch string) (*driver.OCISecretInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ScheduleOCISecretDeletion(ctx, id, at, ifMatch)
 	}
@@ -508,6 +607,9 @@ func (a *API) ScheduleOCISecretDeletion(ctx context.Context, id string, at strin
 }
 
 func (a *API) ScheduleSecretVersionDeletion(ctx context.Context, secretID string, number int64, at string, ifMatch string) (*driver.OCISecretVersionInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ScheduleSecretVersionDeletion(ctx, secretID, number, at, ifMatch)
 	}
@@ -522,6 +624,9 @@ func (a *API) ScheduleSecretVersionDeletion(ctx context.Context, secretID string
 }
 
 func (a *API) ScheduleVaultDeletion(ctx context.Context, id string, at string, ifMatch string) (*driver.OCIVaultInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ScheduleVaultDeletion(ctx, id, at, ifMatch)
 	}
@@ -534,6 +639,9 @@ func (a *API) ScheduleVaultDeletion(ctx context.Context, id string, at string, i
 }
 
 func (a *API) Sign(ctx context.Context, in *driver.OCISignInput) (*driver.OCISignedData, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Sign(ctx, in)
 	}
@@ -544,6 +652,9 @@ func (a *API) Sign(ctx context.Context, in *driver.OCISignInput) (*driver.OCISig
 }
 
 func (a *API) UpdateKey(ctx context.Context, id string, upd driver.OCIVaultUpdate) (*driver.OCIKeyInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateKey(ctx, id, upd)
 	}
@@ -554,6 +665,9 @@ func (a *API) UpdateKey(ctx context.Context, id string, upd driver.OCIVaultUpdat
 }
 
 func (a *API) UpdateOCISecret(ctx context.Context, id string, upd *driver.OCISecretUpdate) (*driver.OCISecretInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateOCISecret(ctx, id, upd)
 	}
@@ -564,6 +678,9 @@ func (a *API) UpdateOCISecret(ctx context.Context, id string, upd *driver.OCISec
 }
 
 func (a *API) UpdateVault(ctx context.Context, id string, upd driver.OCIVaultUpdate) (*driver.OCIVaultInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateVault(ctx, id, upd)
 	}
@@ -574,6 +691,9 @@ func (a *API) UpdateVault(ctx context.Context, id string, upd driver.OCIVaultUpd
 }
 
 func (a *API) Verify(ctx context.Context, in *driver.OCISignInput, signature []byte) (bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Verify(ctx, in, signature)
 	}

@@ -17588,6 +17588,31 @@
     }
   },
   {
+    "service": "ocm",
+    "interface": "OCM",
+    "operations": [
+      {
+        "name": "CreateCluster"
+      },
+      {
+        "name": "DeleteCluster"
+      },
+      {
+        "name": "GetCluster"
+      },
+      {
+        "name": "Kubeconfig"
+      },
+      {
+        "name": "ListClusters"
+      },
+      {
+        "name": "MintToken"
+      }
+    ],
+    "providers": {}
+  },
+  {
     "service": "opensearch",
     "interface": "OpenSearch",
     "operations": [

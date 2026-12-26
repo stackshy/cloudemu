@@ -3,7 +3,9 @@
 package driver
 
 import (
+	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"maps"
+	"slices"
 )
 
 // Clone returns a deep copy of x.
@@ -16,4 +18,13 @@ func (x *NotificationChannelInfo) Clone() *NotificationChannelInfo {
 	c.Tags = maps.Clone(c.Tags)
 
 	return &c
+}
+
+// Clone returns a deep copy of x.
+func (x OCIAlarmSpec) Clone() OCIAlarmSpec {
+	x.Destinations = slices.Clone(x.Destinations)
+	x.FreeformTags = maps.Clone(x.FreeformTags)
+	x.DefinedTags, _ = memstore.CloneTree(x.DefinedTags).(map[string]map[string]any)
+
+	return x
 }

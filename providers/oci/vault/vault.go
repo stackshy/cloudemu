@@ -240,8 +240,8 @@ func (m *Mock) UpdateVault(_ context.Context, id string, upd driver.OCIVaultUpda
 
 // changeVaultLocked edits the vault stored under id, gives it a new etag and
 // returns it. Callers hold mu and have found the vault.
-func (m *Mock) changeVaultLocked(id string, fn func(*vaultData)) *VaultInfo {
-	var info VaultInfo
+func (m *Mock) changeVaultLocked(id string, fn func(*vaultData)) *driver.OCIVaultInfo {
+	var info driver.OCIVaultInfo
 
 	m.vaults.Update(id, func(v *vaultData) *vaultData {
 		fn(v)

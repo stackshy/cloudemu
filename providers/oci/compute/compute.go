@@ -57,19 +57,7 @@ const (
 
 // Internal tag keys carrying OCI attributes the portable projections have no
 // field for. They are stripped from freeformTags on the wire.
-const (
-	internalTagPrefix = "cloudemu:"
-	// TagDisplayName is the OCI display name of a resource whose portable
-	// projection has no name field.
-	TagDisplayName = internalTagPrefix + "ociDisplayName"
-	// TagBootVolumeSizeInGBs carries a launch's sourceDetails.bootVolumeSizeInGBs
-	// to the boot volume it creates. It is not kept on the instance.
-	TagBootVolumeSizeInGBs = internalTagPrefix + "ociBootVolumeSizeInGBs"
-	// TagCompartmentID places a launch, and everything it creates, in a
-	// compartment before its metrics are published. It is not kept on the
-	// instance.
-	TagCompartmentID = internalTagPrefix + "ociCompartmentId"
-)
+const internalTagPrefix = "cloudemu:"
 
 // ipSegmentSize splits the fallback private address counter into octets.
 const ipSegmentSize = 256
@@ -89,19 +77,19 @@ type Mock struct {
 	mu sync.RWMutex
 
 	instances   *memstore.Store[*instanceData]
-	details     *memstore.Store[InstanceDetails]
+	details     *memstore.Store[driver.OCIInstanceDetails]
 	images      *memstore.Store[*imageData]
 	volumes     *memstore.Store[*volumeData]
-	volAttach   *memstore.Store[*VolumeAttachment]
-	bootVolumes *memstore.Store[*BootVolume]
-	bootAttach  *memstore.Store[*BootVolumeAttachment]
+	volAttach   *memstore.Store[*driver.OCIVolumeAttachment]
+	bootVolumes *memstore.Store[*driver.OCIBootVolume]
+	bootAttach  *memstore.Store[*driver.OCIBootVolumeAttachment]
 	backups     *memstore.Store[*backupData]
-	volGroups   *memstore.Store[*VolumeGroup]
-	vnicAttach  *memstore.Store[*VNICAttachment]
+	volGroups   *memstore.Store[*driver.OCIVolumeGroup]
+	vnicAttach  *memstore.Store[*driver.OCIVNICAttachment]
 	pools       *memstore.Store[*poolData]
 	configs     *memstore.Store[*configData]
 	spot        *memstore.Store[*driver.SpotInstanceRequest]
-	shapes      *memstore.Store[Shape]
+	shapes      *memstore.Store[driver.OCIShape]
 	// scopes and created hold what the portable projections have no room for:
 	// the compartment a resource was created in and when, keyed by OCID.
 	scopes  *memstore.Store[scope.Scope]
@@ -120,19 +108,19 @@ type Mock struct {
 func New(opts *config.Options) *Mock {
 	m := &Mock{
 		instances:   memstore.New[*instanceData](),
-		details:     memstore.New[InstanceDetails](),
+		details:     memstore.New[driver.OCIInstanceDetails](),
 		images:      memstore.New[*imageData](),
 		volumes:     memstore.New[*volumeData](),
-		volAttach:   memstore.New[*VolumeAttachment](),
-		bootVolumes: memstore.New[*BootVolume](),
-		bootAttach:  memstore.New[*BootVolumeAttachment](),
+		volAttach:   memstore.New[*driver.OCIVolumeAttachment](),
+		bootVolumes: memstore.New[*driver.OCIBootVolume](),
+		bootAttach:  memstore.New[*driver.OCIBootVolumeAttachment](),
 		backups:     memstore.New[*backupData](),
-		volGroups:   memstore.New[*VolumeGroup](),
-		vnicAttach:  memstore.New[*VNICAttachment](),
+		volGroups:   memstore.New[*driver.OCIVolumeGroup](),
+		vnicAttach:  memstore.New[*driver.OCIVNICAttachment](),
 		pools:       memstore.New[*poolData](),
 		configs:     memstore.New[*configData](),
 		spot:        memstore.New[*driver.SpotInstanceRequest](),
-		shapes:      memstore.New[Shape](),
+		shapes:      memstore.New[driver.OCIShape](),
 		scopes:      memstore.New[scope.Scope](),
 		created:     memstore.New[string](),
 		opts:        opts,
@@ -200,8 +188,8 @@ func (m *Mock) SetTags(id string, tags map[string]string) error {
 	case m.volumes.Update(id, func(v *volumeData) *volumeData { v.Tags = copyTags(tags); return v }):
 	case m.images.Update(id, func(v *imageData) *imageData { v.Tags = copyTags(tags); return v }):
 	case m.backups.Update(id, func(v *backupData) *backupData { v.Tags = copyTags(tags); return v }):
-	case m.bootVolumes.Update(id, func(v *BootVolume) *BootVolume { v.Tags = copyTags(tags); return v }):
-	case m.volGroups.Update(id, func(v *VolumeGroup) *VolumeGroup { v.Tags = copyTags(tags); return v }):
+	case m.bootVolumes.Update(id, func(v *driver.OCIBootVolume) *driver.OCIBootVolume { v.Tags = copyTags(tags); return v }):
+	case m.volGroups.Update(id, func(v *driver.OCIVolumeGroup) *driver.OCIVolumeGroup { v.Tags = copyTags(tags); return v }):
 	case m.pools.Update(id, func(v *poolData) *poolData { v.Tags = copyTags(tags); return v }):
 	case m.configs.Update(id, func(v *configData) *configData { v.Tags = copyTags(tags); return v }):
 	default:

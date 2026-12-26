@@ -27,7 +27,7 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 	return &API{Mock: m, chain: chain, native: native}
 }
 
-func (a *API) CreateGroup(ctx context.Context, spec LogGroupSpec) (*LogGroup, error) {
+func (a *API) CreateGroup(ctx context.Context, spec driver.OCILogGroupSpec) (*driver.OCILogGroup, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -37,10 +37,10 @@ func (a *API) CreateGroup(ctx context.Context, spec LogGroupSpec) (*LogGroup, er
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "logging", Native: a.native, Operation: "CreateGroup", CanFail: true},
 		func() map[string]any { return map[string]any{"spec": spec} },
-		func(ctx context.Context) (*LogGroup, error) { return a.Mock.CreateGroup(ctx, spec) })
+		func(ctx context.Context) (*driver.OCILogGroup, error) { return a.Mock.CreateGroup(ctx, spec) })
 }
 
-func (a *API) CreateLog(ctx context.Context, groupID string, spec LogSpec) (*Log, error) {
+func (a *API) CreateLog(ctx context.Context, groupID string, spec driver.OCILogSpec) (*driver.OCILog, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -50,7 +50,7 @@ func (a *API) CreateLog(ctx context.Context, groupID string, spec LogSpec) (*Log
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "logging", Native: a.native, Operation: "CreateLog", CanFail: true},
 		func() map[string]any { return map[string]any{"groupID": groupID, "spec": spec} },
-		func(ctx context.Context) (*Log, error) { return a.Mock.CreateLog(ctx, groupID, spec) })
+		func(ctx context.Context) (*driver.OCILog, error) { return a.Mock.CreateLog(ctx, groupID, spec) })
 }
 
 func (a *API) CreateLogGroup(ctx context.Context, cfg driver.LogGroupConfig) (*driver.LogGroupInfo, error) {
@@ -189,7 +189,7 @@ func (a *API) DescribeSubscriptionFilters(ctx context.Context, arg1 string) ([]d
 		})
 }
 
-func (a *API) Entries(ctx context.Context, logID string) ([]LogEntry, error) {
+func (a *API) Entries(ctx context.Context, logID string) ([]driver.OCILogEntry, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -199,7 +199,7 @@ func (a *API) Entries(ctx context.Context, logID string) ([]LogEntry, error) {
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "logging", Native: a.native, Operation: "Entries", CanFail: true},
 		func() map[string]any { return map[string]any{"logID": logID} },
-		func(ctx context.Context) ([]LogEntry, error) { return a.Mock.Entries(ctx, logID) })
+		func(ctx context.Context) ([]driver.OCILogEntry, error) { return a.Mock.Entries(ctx, logID) })
 }
 
 func (a *API) FilterLogEvents(ctx context.Context, input *driver.FilterLogEventsInput) ([]driver.FilteredLogEvent, error) {
@@ -217,7 +217,7 @@ func (a *API) FilterLogEvents(ctx context.Context, input *driver.FilterLogEvents
 		})
 }
 
-func (a *API) GetGroup(ctx context.Context, id string) (*LogGroup, error) {
+func (a *API) GetGroup(ctx context.Context, id string) (*driver.OCILogGroup, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -227,10 +227,10 @@ func (a *API) GetGroup(ctx context.Context, id string) (*LogGroup, error) {
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "logging", Native: a.native, Operation: "GetGroup", CanFail: true},
 		func() map[string]any { return map[string]any{"id": id} },
-		func(ctx context.Context) (*LogGroup, error) { return a.Mock.GetGroup(ctx, id) })
+		func(ctx context.Context) (*driver.OCILogGroup, error) { return a.Mock.GetGroup(ctx, id) })
 }
 
-func (a *API) GetLog(ctx context.Context, groupID string, logID string) (*Log, error) {
+func (a *API) GetLog(ctx context.Context, groupID string, logID string) (*driver.OCILog, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -240,7 +240,7 @@ func (a *API) GetLog(ctx context.Context, groupID string, logID string) (*Log, e
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "logging", Native: a.native, Operation: "GetLog", CanFail: true},
 		func() map[string]any { return map[string]any{"groupID": groupID, "logID": logID} },
-		func(ctx context.Context) (*Log, error) { return a.Mock.GetLog(ctx, groupID, logID) })
+		func(ctx context.Context) (*driver.OCILog, error) { return a.Mock.GetLog(ctx, groupID, logID) })
 }
 
 func (a *API) GetLogEvents(ctx context.Context, input *driver.LogQueryInput) ([]driver.LogEvent, error) {
@@ -269,7 +269,7 @@ func (a *API) GetLogGroup(ctx context.Context, name string) (*driver.LogGroupInf
 		func(ctx context.Context) (*driver.LogGroupInfo, error) { return a.Mock.GetLogGroup(ctx, name) })
 }
 
-func (a *API) ListGroups(ctx context.Context, compartmentID string, displayName string) ([]LogGroup, error) {
+func (a *API) ListGroups(ctx context.Context, compartmentID string, displayName string) ([]driver.OCILogGroup, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -281,7 +281,7 @@ func (a *API) ListGroups(ctx context.Context, compartmentID string, displayName 
 		func() map[string]any {
 			return map[string]any{"compartmentID": compartmentID, "displayName": displayName}
 		},
-		func(ctx context.Context) ([]LogGroup, error) {
+		func(ctx context.Context) ([]driver.OCILogGroup, error) {
 			return a.Mock.ListGroups(ctx, compartmentID, displayName)
 		})
 }
@@ -312,7 +312,7 @@ func (a *API) ListLogStreams(ctx context.Context, logGroup string) ([]driver.Log
 		func(ctx context.Context) ([]driver.LogStreamInfo, error) { return a.Mock.ListLogStreams(ctx, logGroup) })
 }
 
-func (a *API) ListLogs(ctx context.Context, groupID string, f LogFilter) ([]Log, error) {
+func (a *API) ListLogs(ctx context.Context, groupID string, f driver.OCILogFilter) ([]driver.OCILog, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -322,7 +322,7 @@ func (a *API) ListLogs(ctx context.Context, groupID string, f LogFilter) ([]Log,
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "logging", Native: a.native, Operation: "ListLogs", CanFail: true},
 		func() map[string]any { return map[string]any{"groupID": groupID, "f": f} },
-		func(ctx context.Context) ([]Log, error) { return a.Mock.ListLogs(ctx, groupID, f) })
+		func(ctx context.Context) ([]driver.OCILog, error) { return a.Mock.ListLogs(ctx, groupID, f) })
 }
 
 func (a *API) MoveGroup(ctx context.Context, id string, compartmentID string) error {
@@ -368,7 +368,7 @@ func (a *API) PutLogEvents(ctx context.Context, logGroup string, streamName stri
 		func(ctx context.Context) error { return a.Mock.PutLogEvents(ctx, logGroup, streamName, events) })
 }
 
-func (a *API) PutLogs(ctx context.Context, logID string, batches []LogEntryBatch) error {
+func (a *API) PutLogs(ctx context.Context, logID string, batches []driver.OCILogEntryBatch) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -407,7 +407,7 @@ func (a *API) PutSubscriptionFilter(ctx context.Context, arg1 *driver.Subscripti
 		func(ctx context.Context) error { return a.Mock.PutSubscriptionFilter(ctx, arg1) })
 }
 
-func (a *API) SearchLogs(ctx context.Context, req SearchRequest) (*SearchResult, error) {
+func (a *API) SearchLogs(ctx context.Context, req driver.OCILogSearchRequest) (*driver.OCILogSearchResult, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -417,10 +417,10 @@ func (a *API) SearchLogs(ctx context.Context, req SearchRequest) (*SearchResult,
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "logging", Native: a.native, Operation: "SearchLogs", CanFail: true},
 		func() map[string]any { return map[string]any{"req": req} },
-		func(ctx context.Context) (*SearchResult, error) { return a.Mock.SearchLogs(ctx, req) })
+		func(ctx context.Context) (*driver.OCILogSearchResult, error) { return a.Mock.SearchLogs(ctx, req) })
 }
 
-func (a *API) UpdateGroup(ctx context.Context, id string, u LogGroupUpdate) (*LogGroup, error) {
+func (a *API) UpdateGroup(ctx context.Context, id string, u driver.OCILogGroupUpdate) (*driver.OCILogGroup, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -430,10 +430,10 @@ func (a *API) UpdateGroup(ctx context.Context, id string, u LogGroupUpdate) (*Lo
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "logging", Native: a.native, Operation: "UpdateGroup", CanFail: true},
 		func() map[string]any { return map[string]any{"id": id, "u": u} },
-		func(ctx context.Context) (*LogGroup, error) { return a.Mock.UpdateGroup(ctx, id, u) })
+		func(ctx context.Context) (*driver.OCILogGroup, error) { return a.Mock.UpdateGroup(ctx, id, u) })
 }
 
-func (a *API) UpdateLog(ctx context.Context, groupID string, logID string, u LogUpdate) (*Log, error) {
+func (a *API) UpdateLog(ctx context.Context, groupID string, logID string, u driver.OCILogUpdate) (*driver.OCILog, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -443,7 +443,7 @@ func (a *API) UpdateLog(ctx context.Context, groupID string, logID string, u Log
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "logging", Native: a.native, Operation: "UpdateLog", CanFail: true},
 		func() map[string]any { return map[string]any{"groupID": groupID, "logID": logID, "u": u} },
-		func(ctx context.Context) (*Log, error) { return a.Mock.UpdateLog(ctx, groupID, logID, u) })
+		func(ctx context.Context) (*driver.OCILog, error) { return a.Mock.UpdateLog(ctx, groupID, logID, u) })
 }
 
 func (a *API) UpdateLogGroup(ctx context.Context, cfg driver.LogGroupConfig) (*driver.LogGroupInfo, error) {

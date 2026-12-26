@@ -301,7 +301,7 @@ func TestOCIDShapes(t *testing.T) {
 	vol, err := f.compute.CreateVolume(f.ctx, driver.VolumeConfig{Size: 50})
 	require.NoError(t, err)
 
-	att, err := f.compute.AttachVolumeToInstance(f.ctx, ocicompute.VolumeAttachment{
+	att, err := f.compute.AttachVolumeToInstance(f.ctx, driver.OCIVolumeAttachment{
 		InstanceID: inst.ID, VolumeID: vol.ID,
 	})
 	require.NoError(t, err)
@@ -312,10 +312,10 @@ func TestOCIDShapes(t *testing.T) {
 	bootBackup, err := f.compute.CreateVolumeBackup(f.ctx, details.BootVolumeID, "", "", true, nil)
 	require.NoError(t, err)
 
-	group, err := f.compute.CreateVolumeGroup(f.ctx, ocicompute.VolumeGroup{VolumeIDs: []string{vol.ID}})
+	group, err := f.compute.CreateVolumeGroup(f.ctx, driver.OCIVolumeGroup{VolumeIDs: []string{vol.ID}})
 	require.NoError(t, err)
 
-	cfg, err := f.compute.CreateInstanceConfiguration(f.ctx, "tpl", ocicompute.LaunchSpec{
+	cfg, err := f.compute.CreateInstanceConfiguration(f.ctx, "tpl", driver.OCILaunchSpec{
 		Shape: shape, ImageID: f.image, SubnetID: f.subnet,
 	}, nil)
 	require.NoError(t, err)
@@ -410,7 +410,7 @@ func TestVolumeErrors(t *testing.T) {
 		{
 			name: "shrink",
 			call: func() error {
-				_, err := f.compute.UpdateBlockVolume(f.ctx, vol.ID, ocicompute.Update{}, 10, 0)
+				_, err := f.compute.UpdateBlockVolume(f.ctx, vol.ID, driver.OCIUpdate{}, 10, 0)
 
 				return err
 			},
@@ -420,7 +420,7 @@ func TestVolumeErrors(t *testing.T) {
 			name: "unknown source",
 			call: func() error {
 				_, err := f.compute.CreateVolumeFrom(f.ctx, driver.VolumeConfig{Size: 50},
-					ocicompute.SourceDetails{SourceType: "volume", ID: "ocid1.volume.oc1.iad.missing"})
+					driver.OCISourceDetails{SourceType: "volume", ID: "ocid1.volume.oc1.iad.missing"})
 
 				return err
 			},
@@ -473,7 +473,7 @@ func TestVolumeGroupTracksItsMembers(t *testing.T) {
 	second, err := f.compute.CreateVolume(f.ctx, driver.VolumeConfig{Size: 100})
 	require.NoError(t, err)
 
-	group, err := f.compute.CreateVolumeGroup(f.ctx, ocicompute.VolumeGroup{
+	group, err := f.compute.CreateVolumeGroup(f.ctx, driver.OCIVolumeGroup{
 		DisplayName: "consistency",
 		VolumeIDs:   []string{first.ID, second.ID},
 	})
@@ -495,18 +495,18 @@ func TestVolumeGroupErrors(t *testing.T) {
 
 	tests := []struct {
 		name string
-		spec ocicompute.VolumeGroup
+		spec driver.OCIVolumeGroup
 		code cerrors.Code
 	}{
-		{name: "empty", spec: ocicompute.VolumeGroup{}, code: cerrors.InvalidArgument},
+		{name: "empty", spec: driver.OCIVolumeGroup{}, code: cerrors.InvalidArgument},
 		{
 			name: "unknown member",
-			spec: ocicompute.VolumeGroup{VolumeIDs: []string{"ocid1.volume.oc1.iad.missing"}},
+			spec: driver.OCIVolumeGroup{VolumeIDs: []string{"ocid1.volume.oc1.iad.missing"}},
 			code: cerrors.NotFound,
 		},
 		{
 			name: "unsupported source",
-			spec: ocicompute.VolumeGroup{SourceType: "volumeGroupBackup", SourceID: "x"},
+			spec: driver.OCIVolumeGroup{SourceType: "volumeGroupBackup", SourceID: "x"},
 			code: cerrors.InvalidArgument,
 		},
 	}
@@ -535,7 +535,7 @@ func TestBackupsRecordTheirType(t *testing.T) {
 	assert.False(t, boot)
 
 	restored, err := f.compute.CreateVolumeFrom(f.ctx, driver.VolumeConfig{Size: 50},
-		ocicompute.SourceDetails{SourceType: "volumeBackup", ID: backup.ID})
+		driver.OCISourceDetails{SourceType: "volumeBackup", ID: backup.ID})
 	require.NoError(t, err)
 	assert.NotEqual(t, vol.ID, restored.ID)
 
@@ -604,7 +604,7 @@ func TestShapesAreListed(t *testing.T) {
 func TestInstancePoolScalesItsMembership(t *testing.T) {
 	f := newFixture(t)
 
-	cfg, err := f.compute.CreateInstanceConfiguration(f.ctx, "web-tpl", ocicompute.LaunchSpec{
+	cfg, err := f.compute.CreateInstanceConfiguration(f.ctx, "web-tpl", driver.OCILaunchSpec{
 		Shape: shape, ImageID: f.image, SubnetID: f.subnet,
 	}, nil)
 	require.NoError(t, err)
@@ -617,15 +617,15 @@ func TestInstancePoolScalesItsMembership(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, members, 2)
 
-	grown, err := f.compute.UpdateInstancePool(f.ctx, pool.ID, ocicompute.Update{}, 3)
+	grown, err := f.compute.UpdateInstancePool(f.ctx, pool.ID, driver.OCIUpdate{}, 3)
 	require.NoError(t, err)
 	assert.Len(t, grown.InstanceIDs, 3)
 
-	shrunk, err := f.compute.UpdateInstancePool(f.ctx, pool.ID, ocicompute.Update{}, 1)
+	shrunk, err := f.compute.UpdateInstancePool(f.ctx, pool.ID, driver.OCIUpdate{}, 1)
 	require.NoError(t, err)
 	assert.Len(t, shrunk.InstanceIDs, 1)
 
-	stopped, err := f.compute.InstancePoolAction(f.ctx, pool.ID, ocicompute.PoolActionStop)
+	stopped, err := f.compute.InstancePoolAction(f.ctx, pool.ID, driver.OCIPoolActionStop)
 	require.NoError(t, err)
 	assert.Equal(t, "STOPPED", stopped.LifecycleState)
 
@@ -642,7 +642,7 @@ func TestInstancePoolScalesItsMembership(t *testing.T) {
 func TestInstanceConfigurationLaunch(t *testing.T) {
 	f := newFixture(t)
 
-	cfg, err := f.compute.CreateInstanceConfiguration(f.ctx, "tpl", ocicompute.LaunchSpec{
+	cfg, err := f.compute.CreateInstanceConfiguration(f.ctx, "tpl", driver.OCILaunchSpec{
 		Shape: shape, ImageID: f.image, SubnetID: f.subnet, DisplayName: "from-config",
 	}, nil)
 	require.NoError(t, err)
@@ -655,7 +655,7 @@ func TestInstanceConfigurationLaunch(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, cfg.ID, details.InstanceConfigurationID)
 
-	_, err = f.compute.CreateInstanceConfiguration(f.ctx, "tpl", ocicompute.LaunchSpec{Shape: shape}, nil)
+	_, err = f.compute.CreateInstanceConfiguration(f.ctx, "tpl", driver.OCILaunchSpec{Shape: shape}, nil)
 	assert.Equal(t, cerrors.AlreadyExists, cerrors.GetCode(err))
 
 	_, err = f.compute.LaunchFromInstanceConfiguration(f.ctx, "ocid1.instanceconfiguration.oc1.iad.x", nil)
@@ -788,8 +788,8 @@ func TestDescribeInstancesReportsSize(t *testing.T) {
 	assert.InDelta(t, def.OCPUs, ocpus, 0)
 	assert.InDelta(t, def.MemoryInGBs, memory, 0)
 
-	require.NoError(t, f.compute.SetInstanceDetails(inst.ID, ocicompute.InstanceDetails{
-		ShapeConfig: &ocicompute.ShapeConfig{OCPUs: 4, MemoryInGBs: 48},
+	require.NoError(t, f.compute.SetInstanceDetails(inst.ID, driver.OCIInstanceDetails{
+		ShapeConfig: &driver.OCIShapeConfig{OCPUs: 4, MemoryInGBs: 48},
 	}))
 
 	ocpus, memory = size()

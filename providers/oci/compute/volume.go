@@ -62,7 +62,7 @@ type volumeData struct {
 	VpusPerGB  int
 	Throughput int
 	Tier       string
-	Source     SourceDetails
+	Source     driver.OCISourceDetails
 	GroupID    string
 	IsHydrated bool
 }
@@ -74,7 +74,7 @@ func (m *Mock) CreateVolume(_ context.Context, cfg driver.VolumeConfig) (*driver
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	v, err := m.addVolume(cfg, SourceDetails{})
+	v, err := m.addVolume(cfg, driver.OCISourceDetails{})
 	if err != nil {
 		return nil, err
 	}
@@ -89,7 +89,7 @@ func (m *Mock) CreateVolume(_ context.Context, cfg driver.VolumeConfig) (*driver
 //
 //nolint:gocritic // hugeParam: mirrors CreateVolume.
 func (m *Mock) CreateVolumeFrom(
-	_ context.Context, cfg driver.VolumeConfig, source SourceDetails,
+	_ context.Context, cfg driver.VolumeConfig, source driver.OCISourceDetails,
 ) (*driver.VolumeInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -116,7 +116,7 @@ const (
 
 // sourceSizeLocked returns the size of the resource a clone or restore copies,
 // or 0 for a volume created empty. The caller holds m.mu.
-func (m *Mock) sourceSizeLocked(source SourceDetails) int {
+func (m *Mock) sourceSizeLocked(source driver.OCISourceDetails) int {
 	switch source.SourceType {
 	case sourceVolume:
 		if v, ok := m.volumes.Get(source.ID); ok {
@@ -138,7 +138,7 @@ func (m *Mock) sourceSizeLocked(source SourceDetails) int {
 // volumeSize resolves a create's size: a clone or restore without one takes
 // its source's, and none may be smaller than its source or outside OCI's
 // bounds. The caller holds m.mu.
-func (m *Mock) volumeSize(requested int, source SourceDetails) (int, error) {
+func (m *Mock) volumeSize(requested int, source driver.OCISourceDetails) (int, error) {
 	sourceSize := m.sourceSizeLocked(source)
 
 	size := requested
@@ -161,7 +161,7 @@ func (m *Mock) volumeSize(requested int, source SourceDetails) (int, error) {
 }
 
 // validateSource checks that a clone or restore names a resource that exists.
-func (m *Mock) validateSource(source SourceDetails) error {
+func (m *Mock) validateSource(source driver.OCISourceDetails) error {
 	switch source.SourceType {
 	case "":
 		return nil
@@ -187,7 +187,7 @@ func (m *Mock) validateSource(source SourceDetails) error {
 // addVolume stores a block volume. The caller holds m.mu.
 //
 //nolint:gocritic // hugeParam: mirrors CreateVolume.
-func (m *Mock) addVolume(cfg driver.VolumeConfig, source SourceDetails) (*volumeData, error) {
+func (m *Mock) addVolume(cfg driver.VolumeConfig, source driver.OCISourceDetails) (*volumeData, error) {
 	size, err := m.volumeSize(cfg.Size, source)
 	if err != nil {
 		return nil, err
@@ -260,7 +260,7 @@ func (m *Mock) DescribeVolumes(_ context.Context, ids []string) ([]driver.Volume
 // AttachVolume attaches a block volume to an instance, recording the OCI
 // attachment resource that carries its own OCID.
 func (m *Mock) AttachVolume(ctx context.Context, volumeID, instanceID, device string) error {
-	_, err := m.AttachVolumeToInstance(ctx, VolumeAttachment{
+	_, err := m.AttachVolumeToInstance(ctx, driver.OCIVolumeAttachment{
 		InstanceID:     instanceID,
 		VolumeID:       volumeID,
 		Device:         device,
@@ -274,7 +274,7 @@ func (m *Mock) AttachVolume(ctx context.Context, volumeID, instanceID, device st
 // resource, which the portable AttachVolume has no room to report.
 //
 //nolint:gocritic // hugeParam: VolumeAttachment is the value type being stored.
-func (m *Mock) AttachVolumeToInstance(_ context.Context, spec VolumeAttachment) (*VolumeAttachment, error) {
+func (m *Mock) AttachVolumeToInstance(_ context.Context, spec driver.OCIVolumeAttachment) (*driver.OCIVolumeAttachment, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -396,7 +396,7 @@ func resolveAttachmentType(t string) (string, error) {
 }
 
 // setISCSITarget gives an iSCSI attachment the target a guest logs in to.
-func (m *Mock) setISCSITarget(att *VolumeAttachment) {
+func (m *Mock) setISCSITarget(att *driver.OCIVolumeAttachment) {
 	n := m.iscsiCounter.Add(1)
 	att.IPv4 = "169.254.2." + itoa(n%iscsiHostRange+iscsiFirstHost)
 	att.IQN = "iqn.2015-12.com.oracleiaas:" + idgen.UUID()
@@ -405,8 +405,8 @@ func (m *Mock) setISCSITarget(att *VolumeAttachment) {
 
 // attachmentsOf returns a volume's live attachments, ordered by OCID. The
 // caller holds m.mu.
-func (m *Mock) attachmentsOf(volumeID string) []*VolumeAttachment {
-	out := make([]*VolumeAttachment, 0)
+func (m *Mock) attachmentsOf(volumeID string) []*driver.OCIVolumeAttachment {
+	out := make([]*driver.OCIVolumeAttachment, 0)
 
 	for _, a := range m.volAttach.SortedValues() {
 		if a.VolumeID == volumeID {
@@ -422,7 +422,7 @@ func (m *Mock) attachmentsOf(volumeID string) []*VolumeAttachment {
 // including the new one, is shareable, and never twice to one instance.
 //
 //nolint:gocritic // hugeParam: VolumeAttachment is the requested attachment.
-func sharingConflict(spec VolumeAttachment, existing []*VolumeAttachment) error {
+func sharingConflict(spec driver.OCIVolumeAttachment, existing []*driver.OCIVolumeAttachment) error {
 	for _, a := range existing {
 		switch {
 		case a.InstanceID == spec.InstanceID:
@@ -439,7 +439,7 @@ func sharingConflict(spec VolumeAttachment, existing []*VolumeAttachment) error 
 }
 
 // GetVolumeAttachment returns one volume attachment.
-func (m *Mock) GetVolumeAttachment(_ context.Context, attachmentID string) (*VolumeAttachment, error) {
+func (m *Mock) GetVolumeAttachment(_ context.Context, attachmentID string) (*driver.OCIVolumeAttachment, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -454,21 +454,21 @@ func (m *Mock) GetVolumeAttachment(_ context.Context, attachmentID string) (*Vol
 // ListVolumeAttachments returns the volume attachments in a compartment,
 // narrowed to an instance or a volume when either is named.
 func (m *Mock) ListVolumeAttachments(_ context.Context, compartmentID, instanceID, volumeID string) (
-	[]VolumeAttachment, error,
+	[]driver.OCIVolumeAttachment, error,
 ) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	return listScoped(m, m.volAttach, compartmentID,
-		func(a *VolumeAttachment) string { return a.ID },
-		func(a *VolumeAttachment) bool {
+		func(a *driver.OCIVolumeAttachment) string { return a.ID },
+		func(a *driver.OCIVolumeAttachment) bool {
 			return matchesBoth(instanceID, a.InstanceID, volumeID, a.VolumeID)
 		}), nil
 }
 
 // UpdateBlockVolume changes a block volume's size, performance and tags. Shrinking
 // is refused, as OCI refuses it.
-func (m *Mock) UpdateBlockVolume(_ context.Context, id string, upd Update, sizeInGBs, vpusPerGB int) (
+func (m *Mock) UpdateBlockVolume(_ context.Context, id string, upd driver.OCIUpdate, sizeInGBs, vpusPerGB int) (
 	*driver.VolumeInfo, error,
 ) {
 	m.mu.Lock()
@@ -506,7 +506,7 @@ func (m *Mock) UpdateBlockVolume(_ context.Context, id string, upd Update, sizeI
 		}
 
 		if upd.DisplayName != nil {
-			vol.Tags = withTag(vol.Tags, TagDisplayName, *upd.DisplayName)
+			vol.Tags = withTag(vol.Tags, driver.OCITagDisplayName, *upd.DisplayName)
 		}
 
 		if upd.Tags != nil {
@@ -522,13 +522,13 @@ func (m *Mock) UpdateBlockVolume(_ context.Context, id string, upd Update, sizeI
 }
 
 // VolumeSource returns what a block volume was cloned or restored from.
-func (m *Mock) VolumeSource(id string) (source SourceDetails, vpusPerGB int) {
+func (m *Mock) VolumeSource(id string) (source driver.OCISourceDetails, vpusPerGB int) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	v, ok := m.volumes.Get(id)
 	if !ok {
-		return SourceDetails{}, 0
+		return driver.OCISourceDetails{}, 0
 	}
 
 	return v.Source, v.VpusPerGB

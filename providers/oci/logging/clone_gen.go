@@ -2,39 +2,6 @@
 
 package logging
 
-import (
-	"maps"
-)
-
-// Clone returns a deep copy of x.
-func (x *Log) Clone() *Log {
-	if x == nil {
-		return nil
-	}
-
-	c := *x
-	if c.Configuration != nil {
-		p1 := *c.Configuration
-		p1.Source.Parameters = maps.Clone(p1.Source.Parameters)
-		c.Configuration = &p1
-	}
-	c.FreeformTags = maps.Clone(c.FreeformTags)
-
-	return &c
-}
-
-// Clone returns a deep copy of x.
-func (x *LogGroup) Clone() *LogGroup {
-	if x == nil {
-		return nil
-	}
-
-	c := *x
-	c.FreeformTags = maps.Clone(c.FreeformTags)
-
-	return &c
-}
-
 // Clone returns a deep copy of x.
 func (x *logRecord) Clone() *logRecord {
 	if x == nil {

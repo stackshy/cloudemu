@@ -43,7 +43,6 @@ import (
 	"strconv"
 	"strings"
 
-	vcnprovider "github.com/stackshy/cloudemu/v2/providers/oci/vcn"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
@@ -114,7 +113,7 @@ type Extras interface {
 	Scope(id string) scope.Scope
 	SetScope(id string, s scope.Scope)
 	Created(id string) string
-	Defaults(vcnID string) vcnprovider.DefaultResources
+	Defaults(vcnID string) netdriver.OCIDefaultResources
 	SetTags(id string, tags map[string]string) error
 
 	VCNCIDRs(vcnID string) []string
@@ -126,28 +125,28 @@ type Extras interface {
 
 	CreateDHCPOptions(
 		ctx context.Context, vcnID, name, serverType string, customDNS, searchDomains []string,
-	) (*vcnprovider.DHCPOptions, error)
+	) (*netdriver.OCIDHCPOptions, error)
 	DeleteDHCPOptions(ctx context.Context, id string) error
-	DescribeDHCPOptions(ctx context.Context, ids []string) ([]vcnprovider.DHCPOptions, error)
+	DescribeDHCPOptions(ctx context.Context, ids []string) ([]netdriver.OCIDHCPOptions, error)
 	UpdateDHCPOptions(
 		ctx context.Context, id string, name *string, serverType string, customDNS, searchDomains []string,
-	) (*vcnprovider.DHCPOptions, error)
+	) (*netdriver.OCIDHCPOptions, error)
 
 	CreateLocalPeeringGateway(
 		ctx context.Context, vcnID string, tags map[string]string,
-	) (*vcnprovider.LocalPeeringGateway, error)
+	) (*netdriver.OCILocalPeeringGateway, error)
 	DeleteLocalPeeringGateway(ctx context.Context, id string) error
-	DescribeLocalPeeringGateways(ctx context.Context, ids []string) ([]vcnprovider.LocalPeeringGateway, error)
+	DescribeLocalPeeringGateways(ctx context.Context, ids []string) ([]netdriver.OCILocalPeeringGateway, error)
 	ConnectLocalPeeringGateways(ctx context.Context, id, peerID string) error
 
-	DescribeVNICs(ctx context.Context, ids []string) ([]vcnprovider.VNIC, error)
-	UpdateVNIC(ctx context.Context, id string, name, hostname *string, nsgIDs []string) (*vcnprovider.VNIC, error)
-	VNICsInNSG(ctx context.Context, nsgID string) ([]vcnprovider.VNIC, error)
+	DescribeVNICs(ctx context.Context, ids []string) ([]netdriver.OCIVNIC, error)
+	UpdateVNIC(ctx context.Context, id string, name, hostname *string, nsgIDs []string) (*netdriver.OCIVNIC, error)
+	VNICsInNSG(ctx context.Context, nsgID string) ([]netdriver.OCIVNIC, error)
 
-	CreatePrivateIP(ctx context.Context, vnicID, address, name, hostname string) (*vcnprovider.PrivateIP, error)
+	CreatePrivateIP(ctx context.Context, vnicID, address, name, hostname string) (*netdriver.OCIPrivateIP, error)
 	DeletePrivateIP(ctx context.Context, id string) error
-	DescribePrivateIPs(ctx context.Context, ids []string) ([]vcnprovider.PrivateIP, error)
-	UpdatePrivateIP(ctx context.Context, id string, name, hostname *string) (*vcnprovider.PrivateIP, error)
+	DescribePrivateIPs(ctx context.Context, ids []string) ([]netdriver.OCIPrivateIP, error)
+	UpdatePrivateIP(ctx context.Context, id string, name, hostname *string) (*netdriver.OCIPrivateIP, error)
 }
 
 // Handler serves OCI Core Networking against a networking driver.

@@ -6,7 +6,6 @@ package notifications
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"maps"
 	"regexp"
@@ -27,13 +26,6 @@ import (
 var _ driver.Notification = (*Mock)(nil)
 
 const timeFormat = time.RFC3339
-
-// Lifecycle states ONS reports.
-const (
-	StateActive  = "ACTIVE"
-	StatePending = "PENDING"
-	StateDeleted = "DELETED"
-)
 
 // Subscription statuses as driver.SubscriptionInfo spells them.
 const (
@@ -60,24 +52,11 @@ var topicNamePattern = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 // metricNamespace is the namespace ONS publishes its metrics under.
 const metricNamespace = "oci_notification"
 
-// ErrNoEtagMatch marks an if-match precondition that did not hold. It wraps a
-// FailedPrecondition, so a portable caller still sees that code.
-var ErrNoEtagMatch = errors.New("no etag match")
-
 // serviceMetricSink records a service's own metrics into a compartment, under
 // the oci_ namespaces Oracle reserves for them. providers/oci/monitoring.Mock
 // implements it; a portable monitoring driver cannot take a reserved namespace.
 type serviceMetricSink interface {
 	PostServiceMetricData(ctx context.Context, compartmentID string, data []mondriver.MetricDatum) error
-}
-
-// TopicDetails is the OCI-only state of a topic; driver.TopicInfo has no room
-// for it.
-type TopicDetails struct {
-	ShortTopicID   string
-	LifecycleState string
-	TimeCreated    string
-	Etag           string
 }
 
 type topicData struct {
@@ -100,10 +79,10 @@ type Mock struct {
 	mu sync.RWMutex
 
 	topics *memstore.Store[*topicData]
-	subs   *memstore.Store[*Subscription]
+	subs   *memstore.Store[*driver.OCISubscription]
 	// deliveries records what each subscription received, keyed by its OCID.
 	// Real ONS pushes to the endpoint; the emulator has nowhere to push.
-	deliveries *memstore.Store[[]Message]
+	deliveries *memstore.Store[[]driver.OCIMessage]
 
 	opts       *config.Options
 	monitoring mondriver.Monitoring
@@ -113,8 +92,8 @@ type Mock struct {
 func New(opts *config.Options) *Mock {
 	return &Mock{
 		topics:     memstore.New[*topicData](),
-		subs:       memstore.New[*Subscription](),
-		deliveries: memstore.New[[]Message](),
+		subs:       memstore.New[*driver.OCISubscription](),
+		deliveries: memstore.New[[]driver.OCIMessage](),
 		opts:       opts,
 	}
 }
@@ -161,7 +140,7 @@ func (m *Mock) CreateTopic(_ context.Context, cfg driver.TopicConfig) (*driver.T
 		Name:           cfg.Name,
 		Description:    cfg.DisplayName,
 		ShortTopicID:   shortTopicID(id),
-		LifecycleState: StateActive,
+		LifecycleState: driver.OCIStateActive,
 		TimeCreated:    m.now(),
 		Etag:           idgen.GenerateID("etag-"),
 		Scope:          place,
@@ -323,16 +302,16 @@ func (m *Mock) deleteTopic(id, ifMatch string) error {
 
 // TopicDetails returns the OCI-only state of a topic. It is an OPTIONAL
 // capability, discovered by type assertion.
-func (m *Mock) TopicDetails(id string) (TopicDetails, bool) {
+func (m *Mock) TopicDetails(id string) (driver.OCITopicDetails, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	td, ok := m.topics.Get(id)
 	if !ok {
-		return TopicDetails{}, false
+		return driver.OCITopicDetails{}, false
 	}
 
-	return TopicDetails{
+	return driver.OCITopicDetails{
 		ShortTopicID:   td.ShortTopicID,
 		LifecycleState: td.LifecycleState,
 		TimeCreated:    td.TimeCreated,
@@ -390,7 +369,7 @@ func checkEtag(current, want string) error {
 		return nil
 	}
 
-	return fmt.Errorf("%w: %w", ErrNoEtagMatch,
+	return fmt.Errorf("%w: %w", driver.ErrOCINoEtagMatch,
 		cerrors.Newf(cerrors.FailedPrecondition, "if-match %s does not match the current etag", want))
 }
 

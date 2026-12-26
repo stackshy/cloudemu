@@ -3,7 +3,6 @@
 package monitoring
 
 import (
-	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"maps"
 	"slices"
 )
@@ -19,13 +18,4 @@ func (x *alarmRecord) Clone() *alarmRecord {
 	c.history = slices.Clone(c.history)
 
 	return &c
-}
-
-// Clone returns a deep copy of x.
-func (x OCIAlarmSpec) Clone() OCIAlarmSpec {
-	x.Destinations = slices.Clone(x.Destinations)
-	x.FreeformTags = maps.Clone(x.FreeformTags)
-	x.DefinedTags, _ = memstore.CloneTree(x.DefinedTags).(map[string]map[string]any)
-
-	return x
 }

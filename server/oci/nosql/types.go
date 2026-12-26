@@ -1,7 +1,7 @@
 package nosql
 
 import (
-	nosqlprovider "github.com/stackshy/cloudemu/v2/providers/oci/nosql"
+	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
 
 // tableLimitsBody is OCI's TableLimits model.
@@ -152,7 +152,7 @@ type queryResultCollection struct {
 	Items []map[string]any `json:"items"`
 }
 
-func toTableBody(t *nosqlprovider.Table) tableBody {
+func toTableBody(t *dbdriver.OCITable) tableBody {
 	return tableBody{
 		ID:                t.ID,
 		Name:              t.Name,
@@ -168,7 +168,7 @@ func toTableBody(t *nosqlprovider.Table) tableBody {
 	}
 }
 
-func toLimitsBody(l nosqlprovider.TableLimits) tableLimitsBody {
+func toLimitsBody(l dbdriver.OCITableLimits) tableLimitsBody {
 	return tableLimitsBody{
 		MaxReadUnits:    l.MaxReadUnits,
 		MaxWriteUnits:   l.MaxWriteUnits,
@@ -177,8 +177,8 @@ func toLimitsBody(l nosqlprovider.TableLimits) tableLimitsBody {
 	}
 }
 
-func fromLimitsBody(b *tableLimitsBody) nosqlprovider.TableLimits {
-	return nosqlprovider.TableLimits{
+func fromLimitsBody(b *tableLimitsBody) dbdriver.OCITableLimits {
+	return dbdriver.OCITableLimits{
 		MaxReadUnits:    b.MaxReadUnits,
 		MaxWriteUnits:   b.MaxWriteUnits,
 		MaxStorageInGBs: b.MaxStorageInGBs,
@@ -186,7 +186,7 @@ func fromLimitsBody(b *tableLimitsBody) nosqlprovider.TableLimits {
 	}
 }
 
-func toSchemaBody(s *nosqlprovider.Schema) schemaBody {
+func toSchemaBody(s *dbdriver.OCISchema) schemaBody {
 	out := schemaBody{
 		Columns:    make([]columnBody, 0, len(s.Columns)),
 		PrimaryKey: s.PrimaryKey,
@@ -206,7 +206,7 @@ func toSchemaBody(s *nosqlprovider.Schema) schemaBody {
 	return out
 }
 
-func toIndexBody(idx *nosqlprovider.Index, table *nosqlprovider.Table) indexBody {
+func toIndexBody(idx *dbdriver.OCIIndex, table *dbdriver.OCITable) indexBody {
 	keys := make([]indexKeyBody, 0, len(idx.Keys))
 	for _, k := range idx.Keys {
 		keys = append(keys, indexKeyBody{ColumnName: k.ColumnName})

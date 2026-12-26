@@ -20,19 +20,10 @@ const (
 	maxPartNumber = 10000
 )
 
-// MultipartUploadSpec is a multipart upload to create, with the OCI-only
-// fields the portable CreateMultipartUpload has no room for.
-type MultipartUploadSpec struct {
-	Object      string
-	ContentType string
-	StorageTier string
-	Metadata    map[string]string
-}
-
 func (m *Mock) CreateMultipartUpload(
 	ctx context.Context, bucket, key, contentType string,
 ) (*driver.MultipartUpload, error) {
-	return m.CreateMultipartUploadWith(ctx, bucket, MultipartUploadSpec{
+	return m.CreateMultipartUploadWith(ctx, bucket, driver.OCIMultipartUploadSpec{
 		Object: key, ContentType: contentType,
 	})
 }
@@ -40,7 +31,7 @@ func (m *Mock) CreateMultipartUpload(
 // CreateMultipartUploadWith starts a multipart upload carrying OCI's storage
 // tier and user metadata.
 func (m *Mock) CreateMultipartUploadWith(
-	_ context.Context, bucket string, spec MultipartUploadSpec,
+	_ context.Context, bucket string, spec driver.OCIMultipartUploadSpec,
 ) (*driver.MultipartUpload, error) {
 	if spec.Object == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "object name cannot be empty")

@@ -29,7 +29,7 @@ func (m *Mock) ListObjects(_ context.Context, bucket string, opts driver.ListOpt
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
 func (m *Mock) ListObjectDetails(
 	_ context.Context, bucket string, opts driver.ListOptions,
-) (items []ObjectDetails, prefixes []string, nextPageToken string, err error) {
+) (items []driver.OCIObjectDetails, prefixes []string, nextPageToken string, err error) {
 	return listPage(m, bucket, &opts, detailsOf)
 }
 

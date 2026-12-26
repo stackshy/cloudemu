@@ -247,8 +247,8 @@ func (m *Mock) UpdateKey(_ context.Context, id string, upd driver.OCIVaultUpdate
 
 // changeKeyLocked edits the key stored under id, gives it a new etag and
 // returns it. Callers hold mu and have found the key.
-func (m *Mock) changeKeyLocked(id string, fn func(*keyData)) *KeyInfo {
-	var info KeyInfo
+func (m *Mock) changeKeyLocked(id string, fn func(*keyData)) *driver.OCIKeyInfo {
+	var info driver.OCIKeyInfo
 
 	m.keys.Update(id, func(k *keyData) *keyData {
 		fn(k)

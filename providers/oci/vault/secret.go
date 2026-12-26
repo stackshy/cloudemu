@@ -177,8 +177,8 @@ func (m *Mock) UpdateOCISecret(_ context.Context, id string, upd *driver.OCISecr
 // changeSecretLocked edits the secret stored under id, gives it a new etag and
 // returns it. A failed fn changes nothing. Callers hold mu and have found the
 // secret.
-func (m *Mock) changeSecretLocked(id string, fn func(*secretData) error) (*SecretInfo, error) {
-	var info SecretInfo
+func (m *Mock) changeSecretLocked(id string, fn func(*secretData) error) (*driver.OCISecretInfo, error) {
+	var info driver.OCISecretInfo
 
 	_, err := m.secrets.Mutate(id, func(p **secretData) error {
 		if err := fn(*p); err != nil {
@@ -247,7 +247,7 @@ func (m *Mock) ScheduleOCISecretDeletion(_ context.Context, id, at, ifMatch stri
 }
 
 // scheduleSecretLocked moves a secret into PENDING_DELETION.
-func (m *Mock) scheduleSecretLocked(id, when string) (*SecretInfo, error) {
+func (m *Mock) scheduleSecretLocked(id, when string) (*driver.OCISecretInfo, error) {
 	return m.changeSecretLocked(id, func(s *secretData) error {
 		if s.LifecycleState == StatePendingDeletion {
 			return cerrors.Newf(cerrors.FailedPrecondition, "secret %s is already scheduled for deletion", id)

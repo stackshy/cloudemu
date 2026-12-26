@@ -6,12 +6,13 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/database/driver"
 )
 
 // CreateOCIIndex builds a secondary index from OCI's key list.
 func (m *Mock) CreateOCIIndex(
-	_ context.Context, compartmentID, nameOrID string, spec IndexSpec, ifNotExists bool,
-) (*Index, error) {
+	_ context.Context, compartmentID, nameOrID string, spec driver.OCIIndexSpec, ifNotExists bool,
+) (*driver.OCIIndex, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -37,7 +38,7 @@ func (m *Mock) CreateOCIIndex(
 }
 
 // GetOCIIndex returns one index on a table.
-func (m *Mock) GetOCIIndex(_ context.Context, compartmentID, nameOrID, indexName string) (*Index, error) {
+func (m *Mock) GetOCIIndex(_ context.Context, compartmentID, nameOrID, indexName string) (*driver.OCIIndex, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -56,7 +57,7 @@ func (m *Mock) GetOCIIndex(_ context.Context, compartmentID, nameOrID, indexName
 
 // ListOCIIndexes returns a table's indexes ordered by name. A non-empty
 // indexName narrows the listing, as OCI's name query parameter does.
-func (m *Mock) ListOCIIndexes(_ context.Context, compartmentID, nameOrID, indexName string) ([]Index, error) {
+func (m *Mock) ListOCIIndexes(_ context.Context, compartmentID, nameOrID, indexName string) ([]driver.OCIIndex, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -65,7 +66,7 @@ func (m *Mock) ListOCIIndexes(_ context.Context, compartmentID, nameOrID, indexN
 		return nil, err
 	}
 
-	out := make([]Index, 0, len(t.Indexes))
+	out := make([]driver.OCIIndex, 0, len(t.Indexes))
 
 	for _, idx := range t.Indexes {
 		if indexName != "" && !strings.EqualFold(idx.Name, indexName) {

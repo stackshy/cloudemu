@@ -49,7 +49,7 @@ func TestPolicyVersionDateCreateAndUpdate(t *testing.T) {
 	m := newMock(t)
 	ctx := t.Context()
 
-	created, err := m.CreateStatementPolicy(ctx, &PolicySpec{
+	created, err := m.CreateStatementPolicy(ctx, &driver.OCIPolicySpec{
 		CompartmentID: tenancy, Name: "dated", Statements: []string{manageAllInDev},
 		VersionDate: "2016-08-25",
 	})
@@ -61,20 +61,20 @@ func TestPolicyVersionDateCreateAndUpdate(t *testing.T) {
 	assert.Equal(t, "2016-08-25", got.VersionDate)
 
 	// A statement change is not a version-date change.
-	upd, err := m.UpdateStatementPolicy(ctx, created.ID, PolicyUpdate{
+	upd, err := m.UpdateStatementPolicy(ctx, created.ID, driver.OCIPolicyUpdate{
 		Statements: []string{"Allow group Admins to read buckets in tenancy"},
 	})
 	require.NoError(t, err)
 	assert.Equal(t, "2016-08-25", upd.VersionDate)
 
 	// A nil VersionDate leaves it alone; a new one replaces it.
-	upd, err = m.UpdateStatementPolicy(ctx, created.ID, PolicyUpdate{VersionDate: ptr("2020-01-31")})
+	upd, err = m.UpdateStatementPolicy(ctx, created.ID, driver.OCIPolicyUpdate{VersionDate: ptr("2020-01-31")})
 	require.NoError(t, err)
 	assert.Equal(t, "2020-01-31", upd.VersionDate)
 	assert.Equal(t, []string{"Allow group Admins to read buckets in tenancy"}, upd.Statements)
 
 	// An empty one clears it.
-	upd, err = m.UpdateStatementPolicy(ctx, created.ID, PolicyUpdate{VersionDate: ptr("")})
+	upd, err = m.UpdateStatementPolicy(ctx, created.ID, driver.OCIPolicyUpdate{VersionDate: ptr("")})
 	require.NoError(t, err)
 	assert.Empty(t, upd.VersionDate)
 
@@ -88,7 +88,7 @@ func TestPolicyVersionDateRejected(t *testing.T) {
 	m := newMock(t)
 	ctx := t.Context()
 
-	_, err := m.CreateStatementPolicy(ctx, &PolicySpec{
+	_, err := m.CreateStatementPolicy(ctx, &driver.OCIPolicySpec{
 		CompartmentID: tenancy, Name: "bad-date", Statements: []string{manageAllInDev},
 		VersionDate: "2026-08-08T12:00:00Z",
 	})
@@ -98,14 +98,14 @@ func TestPolicyVersionDateRejected(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, listed, "a rejected create stores nothing")
 
-	created, err := m.CreateStatementPolicy(ctx, &PolicySpec{
+	created, err := m.CreateStatementPolicy(ctx, &driver.OCIPolicySpec{
 		CompartmentID: tenancy, Name: "ok", Statements: []string{manageAllInDev},
 		VersionDate: "2016-08-25",
 	})
 	require.NoError(t, err)
 
 	// A bad date fails the whole update: nothing else in it is applied.
-	_, err = m.UpdateStatementPolicy(ctx, created.ID, PolicyUpdate{
+	_, err = m.UpdateStatementPolicy(ctx, created.ID, driver.OCIPolicyUpdate{
 		Description: "changed",
 		Statements:  []string{"Allow group Admins to read buckets in tenancy"},
 		VersionDate: ptr("31-01-2020"),
@@ -122,7 +122,7 @@ func TestPolicyVersionDateRejected(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, versions, 1, "a rejected update records no revision")
 
-	_, err = m.UpdateStatementPolicy(ctx, "ocid1.policy.oc1..missing", PolicyUpdate{VersionDate: ptr("2016-08-25")})
+	_, err = m.UpdateStatementPolicy(ctx, "ocid1.policy.oc1..missing", driver.OCIPolicyUpdate{VersionDate: ptr("2016-08-25")})
 	assert.Equal(t, cerrors.NotFound, cerrors.GetCode(err))
 }
 
@@ -133,7 +133,7 @@ func TestPolicyVersionDateUntouchedByRevisions(t *testing.T) {
 	m := newMock(t)
 	ctx := t.Context()
 
-	dated, err := m.CreateStatementPolicy(ctx, &PolicySpec{
+	dated, err := m.CreateStatementPolicy(ctx, &driver.OCIPolicySpec{
 		CompartmentID: tenancy, Name: "dated", Statements: []string{"Allow group Admins to read buckets in tenancy"},
 		VersionDate: "2016-08-25",
 	})
@@ -170,12 +170,12 @@ func TestSnapshotRestoreVersionDate(t *testing.T) {
 	ctx := t.Context()
 	src := newMock(t)
 
-	dated, err := src.CreateStatementPolicy(ctx, &PolicySpec{
+	dated, err := src.CreateStatementPolicy(ctx, &driver.OCIPolicySpec{
 		CompartmentID: tenancy, Name: "dated", Statements: []string{manageAllInDev}, VersionDate: "2016-08-25",
 	})
 	require.NoError(t, err)
 
-	undated, err := src.CreateStatementPolicy(ctx, &PolicySpec{
+	undated, err := src.CreateStatementPolicy(ctx, &driver.OCIPolicySpec{
 		CompartmentID: tenancy, Name: "undated", Statements: []string{manageAllInDev},
 	})
 	require.NoError(t, err)

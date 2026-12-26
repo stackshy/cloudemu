@@ -4,9 +4,9 @@ import (
 	"net/http"
 	"strings"
 
-	ocicompute "github.com/stackshy/cloudemu/v2/providers/oci/compute"
 	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
 // instanceTypeCompute is the only instance configuration source OCI defines.
@@ -75,27 +75,27 @@ func (h *Handler) createInstanceConfig(w http.ResponseWriter, r *http.Request) {
 // rejecting the instance types CloudEmu does not model.
 func configLaunch(
 	w http.ResponseWriter, r *http.Request, details *instanceConfigurationDetails,
-) (ocicompute.LaunchSpec, bool) {
+) (computedriver.OCILaunchSpec, bool) {
 	if details == nil || details.LaunchDetails == nil {
 		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
 			"instanceDetails.launchDetails is required")
 
-		return ocicompute.LaunchSpec{}, false
+		return computedriver.OCILaunchSpec{}, false
 	}
 
 	if details.InstanceType != "" && details.InstanceType != instanceTypeCompute {
 		ocirest.WriteError(w, r, http.StatusNotImplemented, codeNotImplemented,
 			"instance configuration type "+details.InstanceType+" is not emulated; use compute")
 
-		return ocicompute.LaunchSpec{}, false
+		return computedriver.OCILaunchSpec{}, false
 	}
 
 	return toLaunchSpec(details.LaunchDetails), true
 }
 
 // toLaunchSpec projects OCI's saved launch details onto the provider's.
-func toLaunchSpec(l *instanceConfigurationLaunch) ocicompute.LaunchSpec {
-	spec := ocicompute.LaunchSpec{
+func toLaunchSpec(l *instanceConfigurationLaunch) computedriver.OCILaunchSpec {
+	spec := computedriver.OCILaunchSpec{
 		CompartmentID:      l.CompartmentID,
 		AvailabilityDomain: l.AvailabilityDomain,
 		FaultDomain:        l.FaultDomain,
@@ -206,7 +206,7 @@ func (h *Handler) launchFromConfig(w http.ResponseWriter, r *http.Request, id st
 	// launch details do, else in the configuration's own compartment.
 	compartmentID := firstNonEmpty(cfg.Launch.CompartmentID, h.compartmentOf(id))
 
-	var overrides ocicompute.LaunchSpec
+	var overrides computedriver.OCILaunchSpec
 
 	if req.LaunchDetails != nil {
 		overrides = toLaunchSpec(req.LaunchDetails)
@@ -230,7 +230,7 @@ func (h *Handler) launchFromConfig(w http.ResponseWriter, r *http.Request, id st
 	ocirest.WriteJSON(w, r, http.StatusOK, h.toInstanceResponse(inst))
 }
 
-func (h *Handler) toInstanceConfigResponse(c *ocicompute.InstanceConfiguration) instanceConfigurationResponse {
+func (h *Handler) toInstanceConfigResponse(c *computedriver.OCIInstanceConfiguration) instanceConfigurationResponse {
 	launch := &instanceConfigurationLaunch{
 		CompartmentID:      c.Launch.CompartmentID,
 		AvailabilityDomain: c.Launch.AvailabilityDomain,
@@ -243,7 +243,7 @@ func (h *Handler) toInstanceConfigResponse(c *ocicompute.InstanceConfiguration) 
 	}
 
 	if c.Launch.ImageID != "" {
-		launch.SourceDetails = &sourceDetailsWire{SourceType: "image", ImageID: c.Launch.ImageID, ID: c.Launch.ImageID}
+		launch.SourceDetails = &sourceDetailsWire{SourceType: sourceTypeImage, ImageID: c.Launch.ImageID, ID: c.Launch.ImageID}
 	}
 
 	if c.Launch.SubnetID != "" {

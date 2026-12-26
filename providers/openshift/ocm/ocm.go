@@ -22,6 +22,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
+	"github.com/stackshy/cloudemu/v2/services/ocm/driver"
 )
 
 // defaultOCPVersion is the emulated OpenShift release (kube 1.29), matching the
@@ -34,52 +35,11 @@ const (
 // tokenLifetime is how long a minted SSO access token claims to be valid.
 const tokenLifetime = 900 * time.Second
 
-// AccessToken is an SSO access token minted for `rosa login`.
-type AccessToken struct {
-	ID        string
-	IssuedAt  time.Time
-	ExpiresAt time.Time
-}
-
-// Cluster is a stored OCM/ROSA cluster.
-type Cluster struct {
-	ID            string
-	Name          string
-	State         string
-	CloudProvider string
-	Region        string
-	Version       string
-	APIURL        string
-	ConsoleURL    string
-	Product       string
-	CreatedAt     time.Time
-	// Properties are the free-form cluster properties the create body carries;
-	// rosa stores the creator ARN here (rosa_creator_arn) and filters on it.
-	Properties map[string]string `json:",omitempty"`
-	// STSRoleARN and STSSupportRoleARN are aws.sts.role_arn and
-	// aws.sts.support_role_arn from the create body (empty for a non-STS cluster).
-	STSRoleARN        string `json:",omitempty"`
-	STSSupportRoleARN string `json:",omitempty"`
-}
-
-// ClusterInput is the create payload decoded from the OCM cluster body.
-type ClusterInput struct {
-	Name          string
-	CloudProvider string
-	Region        string
-	Version       string
-	Product       string
-	Properties    map[string]string
-	// STSRoleARN and STSSupportRoleARN come from aws.sts in the create body.
-	STSRoleARN        string
-	STSSupportRoleARN string
-}
-
 // Mock is the OCM cluster-management emulator.
 type Mock struct {
 	mu sync.RWMutex
 
-	clusters *memstore.Store[Cluster]
+	clusters *memstore.Store[driver.Cluster]
 
 	opts *config.Options
 
@@ -90,7 +50,7 @@ type Mock struct {
 // New creates an OCM mock.
 func New(opts *config.Options) *Mock {
 	return &Mock{
-		clusters: memstore.New[Cluster](),
+		clusters: memstore.New[driver.Cluster](),
 		opts:     opts,
 		k8sUIDs:  make(map[string]string),
 	}
@@ -113,10 +73,12 @@ func (m *Mock) now() time.Time {
 
 // MintToken returns a new SSO access token, issued now by the provider clock.
 // The emulator accepts any credentials, so minting never fails.
-func (m *Mock) MintToken() AccessToken {
+//
+//cloudemu:nointercept the SSO token endpoint of `rosa login`; no OCM operation
+func (m *Mock) MintToken() driver.AccessToken {
 	now := m.now()
 
-	return AccessToken{ID: "cloudemu-ocm-" + idgen.GenerateID(""), IssuedAt: now, ExpiresAt: now.Add(tokenLifetime)}
+	return driver.AccessToken{ID: "cloudemu-ocm-" + idgen.GenerateID(""), IssuedAt: now, ExpiresAt: now.Add(tokenLifetime)}
 }
 
 // clusterNameRE is the ROSA cluster name rule: a lowercase DNS label of at most
@@ -143,7 +105,7 @@ func validateClusterName(name string) error {
 // data plane and reports the cluster `ready` with an api.url pointing at it.
 //
 //nolint:gocritic // hugeParam: input mirrors the OCM request body; value is intentional.
-func (m *Mock) CreateCluster(_ context.Context, input ClusterInput) (*Cluster, error) {
+func (m *Mock) CreateCluster(_ context.Context, input driver.ClusterInput) (*driver.Cluster, error) {
 	if err := validateClusterName(input.Name); err != nil {
 		return nil, err
 	}
@@ -193,7 +155,7 @@ func (m *Mock) CreateCluster(_ context.Context, input ClusterInput) (*Cluster, e
 		}
 	}
 
-	cluster := Cluster{
+	cluster := driver.Cluster{
 		ID:            id,
 		Name:          input.Name,
 		State:         "ready",
@@ -218,7 +180,7 @@ func (m *Mock) CreateCluster(_ context.Context, input ClusterInput) (*Cluster, e
 }
 
 // GetCluster returns a cluster by ID.
-func (m *Mock) GetCluster(_ context.Context, id string) (*Cluster, error) {
+func (m *Mock) GetCluster(_ context.Context, id string) (*driver.Cluster, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -233,7 +195,7 @@ func (m *Mock) GetCluster(_ context.Context, id string) (*Cluster, error) {
 }
 
 // ListClusters returns all clusters sorted by ID.
-func (m *Mock) ListClusters(_ context.Context) []Cluster {
+func (m *Mock) ListClusters(_ context.Context) []driver.Cluster {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 

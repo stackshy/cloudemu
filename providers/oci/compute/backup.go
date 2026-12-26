@@ -163,7 +163,7 @@ func (m *Mock) VolumeBackupDetails(id string) (backupType string, boot, ok bool)
 }
 
 // UpdateVolumeBackup changes a backup's display name and tags.
-func (m *Mock) UpdateVolumeBackup(_ context.Context, id string, upd Update) (*driver.SnapshotInfo, error) {
+func (m *Mock) UpdateVolumeBackup(_ context.Context, id string, upd driver.OCIUpdate) (*driver.SnapshotInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

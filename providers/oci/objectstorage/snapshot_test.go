@@ -31,22 +31,22 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 	first, err := src.HeadObject(ctx, testBucket, "logs/a.txt")
 	require.NoError(t, err)
 
-	_, err = src.PutObjectWith(ctx, testBucket, "logs/a.txt", []byte("v2"), objectstorage.PutOptions{
+	_, err = src.PutObjectWith(ctx, testBucket, "logs/a.txt", []byte("v2"), driver.OCIPutOptions{
 		ContentType: "text/plain",
 		StorageTier: objectstorage.TierInfrequentAccess,
 		Metadata:    map[string]string{"owner": "ada"},
 	})
 	require.NoError(t, err)
 
-	par, err := src.CreatePAR(ctx, testBucket, objectstorage.PARSpec{
+	par, err := src.CreatePAR(ctx, testBucket, driver.OCIPARSpec{
 		Name: "read", ObjectName: "logs/a.txt", AccessType: objectstorage.PARObjectRead,
 		TimeExpires: time.Now().Add(time.Hour).UTC(),
 	})
 	require.NoError(t, err)
 
-	rule, err := src.CreateRetentionRule(ctx, testBucket, objectstorage.RetentionRuleSpec{
+	rule, err := src.CreateRetentionRule(ctx, testBucket, driver.OCIRetentionRuleSpec{
 		DisplayName: "hold",
-		Duration:    &objectstorage.RetentionDuration{TimeAmount: 10, TimeUnit: objectstorage.RetentionDays},
+		Duration:    &driver.OCIRetentionDuration{TimeAmount: 10, TimeUnit: objectstorage.RetentionDays},
 	})
 	require.NoError(t, err)
 
@@ -156,7 +156,7 @@ func TestPARsDoNotCollideAfterRestore(t *testing.T) {
 	newBucket(t, src, "secret")
 	require.NoError(t, src.PutObject(ctx, "secret", "payroll.csv", []byte("salaries"), "text/csv", nil))
 
-	old, err := src.CreatePAR(ctx, "secret", objectstorage.PARSpec{
+	old, err := src.CreatePAR(ctx, "secret", driver.OCIPARSpec{
 		Name: "payroll", ObjectName: "payroll.csv", AccessType: objectstorage.PARObjectRead,
 		TimeExpires: time.Now().Add(time.Hour),
 	})
@@ -173,7 +173,7 @@ func TestPARsDoNotCollideAfterRestore(t *testing.T) {
 	newBucket(t, dst, "public")
 	require.NoError(t, dst.PutObject(ctx, "public", "readme.txt", []byte("hello"), "text/plain", nil))
 
-	fresh, err := dst.CreatePAR(ctx, "public", objectstorage.PARSpec{
+	fresh, err := dst.CreatePAR(ctx, "public", driver.OCIPARSpec{
 		Name: "readme", ObjectName: "readme.txt", AccessType: objectstorage.PARObjectRead,
 		TimeExpires: time.Now().Add(time.Hour),
 	})
@@ -183,7 +183,7 @@ func TestPARsDoNotCollideAfterRestore(t *testing.T) {
 	assert.NotEqual(t, tokenFrom(t, old.AccessURI), tokenFrom(t, fresh.AccessURI))
 
 	for _, tc := range []struct {
-		par    *objectstorage.PreauthenticatedRequest
+		par    *driver.OCIPreauthenticatedRequest
 		bucket string
 		object string
 	}{
@@ -194,7 +194,7 @@ func TestPARsDoNotCollideAfterRestore(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, tc.par.ID, resolved.ID)
 		assert.Equal(t, tc.bucket, resolved.Bucket)
-		assert.True(t, objectstorage.PARAllows(resolved, http.MethodGet, tc.object))
+		assert.True(t, dst.PARAllows(resolved, http.MethodGet, tc.object))
 	}
 }
 
@@ -214,9 +214,9 @@ func TestVersionsAndRetentionRulesDoNotCollideAfterRestore(t *testing.T) {
 	newBucket(t, src, "rb")
 
 	for range 3 {
-		_, err := src.CreateRetentionRule(ctx, "rb", objectstorage.RetentionRuleSpec{
+		_, err := src.CreateRetentionRule(ctx, "rb", driver.OCIRetentionRuleSpec{
 			DisplayName: "year",
-			Duration:    &objectstorage.RetentionDuration{TimeAmount: 365, TimeUnit: "DAYS"},
+			Duration:    &driver.OCIRetentionDuration{TimeAmount: 365, TimeUnit: "DAYS"},
 		})
 		require.NoError(t, err)
 	}
@@ -234,9 +234,9 @@ func TestVersionsAndRetentionRulesDoNotCollideAfterRestore(t *testing.T) {
 	}
 
 	for range 6 {
-		_, err := dst.CreateRetentionRule(ctx, "rb", objectstorage.RetentionRuleSpec{
+		_, err := dst.CreateRetentionRule(ctx, "rb", driver.OCIRetentionRuleSpec{
 			DisplayName: "day",
-			Duration:    &objectstorage.RetentionDuration{TimeAmount: 1, TimeUnit: "DAYS"},
+			Duration:    &driver.OCIRetentionDuration{TimeAmount: 1, TimeUnit: "DAYS"},
 		})
 		require.NoError(t, err)
 	}

@@ -8,6 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
+	"github.com/stackshy/cloudemu/v2/services/ocm/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
@@ -25,7 +26,7 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 	return &API{Mock: m, chain: chain, native: native}
 }
 
-func (a *API) CreateCluster(ctx context.Context, input ClusterInput) (*Cluster, error) {
+func (a *API) CreateCluster(ctx context.Context, input driver.ClusterInput) (*driver.Cluster, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -35,7 +36,7 @@ func (a *API) CreateCluster(ctx context.Context, input ClusterInput) (*Cluster, 
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "ocm", Native: a.native, Operation: "CreateCluster", CanFail: true},
 		func() map[string]any { return map[string]any{"input": input} },
-		func(ctx context.Context) (*Cluster, error) { return a.Mock.CreateCluster(ctx, input) })
+		func(ctx context.Context) (*driver.Cluster, error) { return a.Mock.CreateCluster(ctx, input) })
 }
 
 func (a *API) DeleteCluster(ctx context.Context, id string) error {
@@ -51,7 +52,7 @@ func (a *API) DeleteCluster(ctx context.Context, id string) error {
 		func(ctx context.Context) error { return a.Mock.DeleteCluster(ctx, id) })
 }
 
-func (a *API) GetCluster(ctx context.Context, id string) (*Cluster, error) {
+func (a *API) GetCluster(ctx context.Context, id string) (*driver.Cluster, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -61,7 +62,7 @@ func (a *API) GetCluster(ctx context.Context, id string) (*Cluster, error) {
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "ocm", Native: a.native, Operation: "GetCluster", CanFail: true},
 		func() map[string]any { return map[string]any{"id": id} },
-		func(ctx context.Context) (*Cluster, error) { return a.Mock.GetCluster(ctx, id) })
+		func(ctx context.Context) (*driver.Cluster, error) { return a.Mock.GetCluster(ctx, id) })
 }
 
 func (a *API) Kubeconfig(ctx context.Context, id string) ([]byte, error) {
@@ -77,7 +78,7 @@ func (a *API) Kubeconfig(ctx context.Context, id string) ([]byte, error) {
 		func(ctx context.Context) ([]byte, error) { return a.Mock.Kubeconfig(ctx, id) })
 }
 
-func (a *API) ListClusters(ctx context.Context) []Cluster {
+func (a *API) ListClusters(ctx context.Context) []driver.Cluster {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -87,5 +88,5 @@ func (a *API) ListClusters(ctx context.Context) []Cluster {
 
 	return intercept.Call1N(ctx, a.chain, config.Op{Service: "ocm", Native: a.native, Operation: "ListClusters"},
 		nil,
-		func(ctx context.Context) []Cluster { return a.Mock.ListClusters(ctx) })
+		func(ctx context.Context) []driver.Cluster { return a.Mock.ListClusters(ctx) })
 }

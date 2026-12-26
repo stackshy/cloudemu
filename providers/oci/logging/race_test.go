@@ -39,17 +39,17 @@ func TestConcurrentOperations(t *testing.T) {
 		go func(i int) {
 			defer wg.Done()
 
-			_ = m.PutLogs(ctx, logs[i], validBatches([]ocilogging.LogEntryBatch{{
-				Entries: []ocilogging.LogEntryItem{{Data: "entry-" + strconv.Itoa(i), Time: base}},
+			_ = m.PutLogs(ctx, logs[i], validBatches([]driver.OCILogEntryBatch{{
+				Entries: []driver.OCILogEntryItem{{Data: "entry-" + strconv.Itoa(i), Time: base}},
 			}}))
 
 			_, _ = m.GetLog(ctx, g.ID, logs[i])
-			_, _ = m.ListLogs(ctx, g.ID, ocilogging.LogFilter{})
+			_, _ = m.ListLogs(ctx, g.ID, driver.OCILogFilter{})
 			_, _ = m.ListGroups(ctx, compartmentA, "")
 			_, _ = m.GetGroup(ctx, g.ID)
 			_, _ = m.Entries(ctx, logs[i])
 
-			_, _ = m.SearchLogs(ctx, ocilogging.SearchRequest{
+			_, _ = m.SearchLogs(ctx, driver.OCILogSearchRequest{
 				Query:     `search "` + compartmentA + `"`,
 				TimeStart: base.Add(-time.Hour),
 				TimeEnd:   base.Add(time.Hour),
@@ -88,7 +88,7 @@ func TestConcurrentCreateAndDelete(t *testing.T) {
 
 			name := "group-" + strconv.Itoa(i)
 
-			created, err := m.CreateGroup(ctx, ocilogging.LogGroupSpec{
+			created, err := m.CreateGroup(ctx, driver.OCILogGroupSpec{
 				CompartmentID: compartmentA,
 				DisplayName:   name,
 			})
@@ -96,7 +96,7 @@ func TestConcurrentCreateAndDelete(t *testing.T) {
 				return
 			}
 
-			l, logErr := m.CreateLog(ctx, created.ID, ocilogging.LogSpec{DisplayName: "stdout", IsEnabled: true})
+			l, logErr := m.CreateLog(ctx, created.ID, driver.OCILogSpec{DisplayName: "stdout", IsEnabled: true})
 			if logErr != nil {
 				return
 			}
@@ -124,11 +124,11 @@ func TestConcurrentMoveAndRead(t *testing.T) {
 	m := newMock(t)
 	g := newGroup(t, m, compartmentA, "app-logs")
 
-	l, err := m.CreateLog(ctx, g.ID, ocilogging.LogSpec{
+	l, err := m.CreateLog(ctx, g.ID, driver.OCILogSpec{
 		DisplayName: "flowlogs",
 		LogType:     ocilogging.LogTypeService,
 		IsEnabled:   true,
-		Configuration: &ocilogging.LogConfiguration{Source: ocilogging.LogSource{
+		Configuration: &driver.OCILogConfiguration{Source: driver.OCILogSource{
 			Service: "flowlogs", Resource: "ocid1.subnet.oc1.iad.a", Category: "all",
 		}},
 	})
@@ -162,7 +162,7 @@ func TestConcurrentMoveAndRead(t *testing.T) {
 					_ = got.Configuration.CompartmentID
 				}
 
-				if logs, listErr := m.ListLogs(ctx, g.ID, ocilogging.LogFilter{}); listErr == nil {
+				if logs, listErr := m.ListLogs(ctx, g.ID, driver.OCILogFilter{}); listErr == nil {
 					for i := range logs {
 						_ = logs[i].Configuration.CompartmentID
 					}

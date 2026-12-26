@@ -8,9 +8,67 @@ import (
 )
 
 // Clone returns a deep copy of x.
+func (x *OCILifecyclePolicy) Clone() *OCILifecyclePolicy {
+	if x == nil {
+		return nil
+	}
+
+	c := *x
+	c.Rules = slices.Clone(c.Rules)
+	for i1 := range c.Rules {
+		c.Rules[i1].InclusionPrefixes = slices.Clone(c.Rules[i1].InclusionPrefixes)
+		c.Rules[i1].InclusionPatterns = slices.Clone(c.Rules[i1].InclusionPatterns)
+		c.Rules[i1].ExclusionPatterns = slices.Clone(c.Rules[i1].ExclusionPatterns)
+	}
+
+	return &c
+}
+
+// Clone returns a deep copy of x.
 func (x GCSNotificationConfig) Clone() GCSNotificationConfig {
 	x.EventTypes = slices.Clone(x.EventTypes)
 	x.CustomAttributes = maps.Clone(x.CustomAttributes)
+
+	return x
+}
+
+// Clone returns a deep copy of x.
+func (x OCIBucketUpdate) Clone() OCIBucketUpdate {
+	if x.Name != nil {
+		p1 := *x.Name
+		x.Name = &p1
+	}
+	if x.CompartmentID != nil {
+		p2 := *x.CompartmentID
+		x.CompartmentID = &p2
+	}
+	if x.PublicAccessType != nil {
+		p3 := *x.PublicAccessType
+		x.PublicAccessType = &p3
+	}
+	if x.Versioning != nil {
+		p4 := *x.Versioning
+		x.Versioning = &p4
+	}
+	if x.KMSKeyID != nil {
+		p5 := *x.KMSKeyID
+		x.KMSKeyID = &p5
+	}
+	if x.AutoTiering != nil {
+		p6 := *x.AutoTiering
+		x.AutoTiering = &p6
+	}
+	if x.ObjectEventsEnabled != nil {
+		p7 := *x.ObjectEventsEnabled
+		x.ObjectEventsEnabled = &p7
+	}
+	x.Metadata = maps.Clone(x.Metadata)
+	x.FreeformTags = maps.Clone(x.FreeformTags)
+	x.DefinedTags = maps.Clone(x.DefinedTags)
+	for k8, v9 := range x.DefinedTags {
+		v9 = maps.Clone(v9)
+		x.DefinedTags[k8] = v9
+	}
 
 	return x
 }

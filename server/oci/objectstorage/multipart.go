@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"strconv"
 
-	osprovider "github.com/stackshy/cloudemu/v2/providers/oci/objectstorage"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
@@ -56,7 +55,7 @@ func (h *Handler) createUpload(w http.ResponseWriter, r *http.Request, bucket st
 		return
 	}
 
-	up, err := h.extras.CreateMultipartUploadWith(r.Context(), bucket, osprovider.MultipartUploadSpec{
+	up, err := h.extras.CreateMultipartUploadWith(r.Context(), bucket, driver.OCIMultipartUploadSpec{
 		Object:      req.Object,
 		ContentType: req.ContentType,
 		StorageTier: req.StorageTier,

@@ -44,7 +44,7 @@ func (a *API) ChangeSubscriptionCompartment(ctx context.Context, id string, comp
 		})
 }
 
-func (a *API) ConfirmSubscription(ctx context.Context, id string, token string, protocol string) (*ConfirmationResult, error) {
+func (a *API) ConfirmSubscription(ctx context.Context, id string, token string, protocol string) (*driver.OCIConfirmationResult, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -54,12 +54,12 @@ func (a *API) ConfirmSubscription(ctx context.Context, id string, token string, 
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "notification", Native: a.native, Operation: "ConfirmSubscription", CanFail: true},
 		func() map[string]any { return map[string]any{"id": id, "token": token, "protocol": protocol} },
-		func(ctx context.Context) (*ConfirmationResult, error) {
+		func(ctx context.Context) (*driver.OCIConfirmationResult, error) {
 			return a.Mock.ConfirmSubscription(ctx, id, token, protocol)
 		})
 }
 
-func (a *API) CreateSubscription(ctx context.Context, spec SubscriptionSpec) (*Subscription, error) {
+func (a *API) CreateSubscription(ctx context.Context, spec driver.OCISubscriptionSpec) (*driver.OCISubscription, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -69,7 +69,9 @@ func (a *API) CreateSubscription(ctx context.Context, spec SubscriptionSpec) (*S
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "notification", Native: a.native, Operation: "CreateSubscription", CanFail: true},
 		func() map[string]any { return map[string]any{"spec": spec} },
-		func(ctx context.Context) (*Subscription, error) { return a.Mock.CreateSubscription(ctx, spec) })
+		func(ctx context.Context) (*driver.OCISubscription, error) {
+			return a.Mock.CreateSubscription(ctx, spec)
+		})
 }
 
 func (a *API) CreateTopic(ctx context.Context, cfg driver.TopicConfig) (*driver.TopicInfo, error) {
@@ -124,7 +126,7 @@ func (a *API) DeleteTopicIfMatch(ctx context.Context, id string, ifMatch string)
 		func(ctx context.Context) error { return a.Mock.DeleteTopicIfMatch(ctx, id, ifMatch) })
 }
 
-func (a *API) GetSubscription(ctx context.Context, id string) (*Subscription, error) {
+func (a *API) GetSubscription(ctx context.Context, id string) (*driver.OCISubscription, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -134,7 +136,7 @@ func (a *API) GetSubscription(ctx context.Context, id string) (*Subscription, er
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "notification", Native: a.native, Operation: "GetSubscription", CanFail: true},
 		func() map[string]any { return map[string]any{"id": id} },
-		func(ctx context.Context) (*Subscription, error) { return a.Mock.GetSubscription(ctx, id) })
+		func(ctx context.Context) (*driver.OCISubscription, error) { return a.Mock.GetSubscription(ctx, id) })
 }
 
 func (a *API) GetTopic(ctx context.Context, id string) (*driver.TopicInfo, error) {
@@ -150,7 +152,7 @@ func (a *API) GetTopic(ctx context.Context, id string) (*driver.TopicInfo, error
 		func(ctx context.Context) (*driver.TopicInfo, error) { return a.Mock.GetTopic(ctx, id) })
 }
 
-func (a *API) ListOCISubscriptions(ctx context.Context, compartmentID string, topicID string) ([]Subscription, error) {
+func (a *API) ListOCISubscriptions(ctx context.Context, compartmentID string, topicID string) ([]driver.OCISubscription, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -160,7 +162,7 @@ func (a *API) ListOCISubscriptions(ctx context.Context, compartmentID string, to
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "notification", Native: a.native, Operation: "ListOCISubscriptions", CanFail: true},
 		func() map[string]any { return map[string]any{"compartmentID": compartmentID, "topicID": topicID} },
-		func(ctx context.Context) ([]Subscription, error) {
+		func(ctx context.Context) ([]driver.OCISubscription, error) {
 			return a.Mock.ListOCISubscriptions(ctx, compartmentID, topicID)
 		})
 }
@@ -206,7 +208,7 @@ func (a *API) Publish(ctx context.Context, input driver.PublishInput) (*driver.P
 		func(ctx context.Context) (*driver.PublishOutput, error) { return a.Mock.Publish(ctx, input) })
 }
 
-func (a *API) PublishMessage(ctx context.Context, topicID string, spec MessageSpec) (*Message, error) {
+func (a *API) PublishMessage(ctx context.Context, topicID string, spec driver.OCIMessageSpec) (*driver.OCIMessage, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -216,10 +218,12 @@ func (a *API) PublishMessage(ctx context.Context, topicID string, spec MessageSp
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "notification", Native: a.native, Operation: "PublishMessage", CanFail: true},
 		func() map[string]any { return map[string]any{"topicID": topicID, "spec": spec} },
-		func(ctx context.Context) (*Message, error) { return a.Mock.PublishMessage(ctx, topicID, spec) })
+		func(ctx context.Context) (*driver.OCIMessage, error) {
+			return a.Mock.PublishMessage(ctx, topicID, spec)
+		})
 }
 
-func (a *API) ResendSubscriptionConfirmation(ctx context.Context, id string) (*Subscription, error) {
+func (a *API) ResendSubscriptionConfirmation(ctx context.Context, id string) (*driver.OCISubscription, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -229,7 +233,7 @@ func (a *API) ResendSubscriptionConfirmation(ctx context.Context, id string) (*S
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "notification", Native: a.native, Operation: "ResendSubscriptionConfirmation", CanFail: true},
 		func() map[string]any { return map[string]any{"id": id} },
-		func(ctx context.Context) (*Subscription, error) {
+		func(ctx context.Context) (*driver.OCISubscription, error) {
 			return a.Mock.ResendSubscriptionConfirmation(ctx, id)
 		})
 }
@@ -273,7 +277,7 @@ func (a *API) UnsubscribeByToken(ctx context.Context, id string, token string, p
 		func(ctx context.Context) error { return a.Mock.UnsubscribeByToken(ctx, id, token, protocol) })
 }
 
-func (a *API) UpdateSubscription(ctx context.Context, id string, patch SubscriptionPatch) (*Subscription, error) {
+func (a *API) UpdateSubscription(ctx context.Context, id string, patch driver.OCISubscriptionPatch) (*driver.OCISubscription, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -283,7 +287,9 @@ func (a *API) UpdateSubscription(ctx context.Context, id string, patch Subscript
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "notification", Native: a.native, Operation: "UpdateSubscription", CanFail: true},
 		func() map[string]any { return map[string]any{"id": id, "patch": patch} },
-		func(ctx context.Context) (*Subscription, error) { return a.Mock.UpdateSubscription(ctx, id, patch) })
+		func(ctx context.Context) (*driver.OCISubscription, error) {
+			return a.Mock.UpdateSubscription(ctx, id, patch)
+		})
 }
 
 func (a *API) UpdateTopic(ctx context.Context, cfg driver.TopicConfig) (*driver.TopicInfo, error) {

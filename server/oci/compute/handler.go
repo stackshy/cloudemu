@@ -46,7 +46,6 @@ import (
 	"strconv"
 	"strings"
 
-	ocicompute "github.com/stackshy/cloudemu/v2/providers/oci/compute"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
@@ -115,98 +114,98 @@ type Extras interface {
 	Created(id string) string
 	SetTags(id string, tags map[string]string) error
 
-	InstanceDetails(id string) (ocicompute.InstanceDetails, bool)
-	SetInstanceDetails(id string, d ocicompute.InstanceDetails) error
+	InstanceDetails(id string) (computedriver.OCIInstanceDetails, bool)
+	SetInstanceDetails(id string, d computedriver.OCIInstanceDetails) error
 	TerminateInstance(ctx context.Context, id string, preserveBootVolume bool) error
 
-	ListShapes(ctx context.Context, imageID string) ([]ocicompute.Shape, error)
-	Shape(name string) (ocicompute.Shape, bool)
+	ListShapes(ctx context.Context, imageID string) ([]computedriver.OCIShape, error)
+	Shape(name string) (computedriver.OCIShape, bool)
 
-	GetImage(ctx context.Context, id string) (*ocicompute.Image, error)
-	ListImages(ctx context.Context, compartmentID, operatingSystem, osVersion string) ([]ocicompute.Image, error)
-	UpdateImage(ctx context.Context, id string, upd ocicompute.Update) (*ocicompute.Image, error)
+	GetImage(ctx context.Context, id string) (*computedriver.OCIImage, error)
+	ListImages(ctx context.Context, compartmentID, operatingSystem, osVersion string) ([]computedriver.OCIImage, error)
+	UpdateImage(ctx context.Context, id string, upd computedriver.OCIUpdate) (*computedriver.OCIImage, error)
 
 	CreateVolumeFrom(
-		ctx context.Context, cfg computedriver.VolumeConfig, source ocicompute.SourceDetails,
+		ctx context.Context, cfg computedriver.VolumeConfig, source computedriver.OCISourceDetails,
 	) (*computedriver.VolumeInfo, error)
 	UpdateBlockVolume(
-		ctx context.Context, id string, upd ocicompute.Update, sizeInGBs, vpusPerGB int,
+		ctx context.Context, id string, upd computedriver.OCIUpdate, sizeInGBs, vpusPerGB int,
 	) (*computedriver.VolumeInfo, error)
-	VolumeSource(id string) (ocicompute.SourceDetails, int)
+	VolumeSource(id string) (computedriver.OCISourceDetails, int)
 
 	AttachVolumeToInstance(
-		ctx context.Context, spec ocicompute.VolumeAttachment,
-	) (*ocicompute.VolumeAttachment, error)
-	GetVolumeAttachment(ctx context.Context, id string) (*ocicompute.VolumeAttachment, error)
+		ctx context.Context, spec computedriver.OCIVolumeAttachment,
+	) (*computedriver.OCIVolumeAttachment, error)
+	GetVolumeAttachment(ctx context.Context, id string) (*computedriver.OCIVolumeAttachment, error)
 	ListVolumeAttachments(
 		ctx context.Context, compartmentID, instanceID, volumeID string,
-	) ([]ocicompute.VolumeAttachment, error)
+	) ([]computedriver.OCIVolumeAttachment, error)
 	DetachVolumeAttachment(ctx context.Context, id string) error
 
-	CreateBootVolume(ctx context.Context, spec ocicompute.BootVolume) (*ocicompute.BootVolume, error)
-	GetBootVolume(ctx context.Context, id string) (*ocicompute.BootVolume, error)
-	ListBootVolumes(ctx context.Context, compartmentID string) ([]ocicompute.BootVolume, error)
+	CreateBootVolume(ctx context.Context, spec computedriver.OCIBootVolume) (*computedriver.OCIBootVolume, error)
+	GetBootVolume(ctx context.Context, id string) (*computedriver.OCIBootVolume, error)
+	ListBootVolumes(ctx context.Context, compartmentID string) ([]computedriver.OCIBootVolume, error)
 	UpdateBootVolume(
-		ctx context.Context, id string, upd ocicompute.Update, sizeInGBs, vpusPerGB int,
-	) (*ocicompute.BootVolume, error)
+		ctx context.Context, id string, upd computedriver.OCIUpdate, sizeInGBs, vpusPerGB int,
+	) (*computedriver.OCIBootVolume, error)
 	DeleteBootVolume(ctx context.Context, id string) error
 	ListBootVolumeAttachments(
 		ctx context.Context, compartmentID, instanceID, bootVolumeID string,
-	) ([]ocicompute.BootVolumeAttachment, error)
-	GetBootVolumeAttachment(ctx context.Context, id string) (*ocicompute.BootVolumeAttachment, error)
+	) ([]computedriver.OCIBootVolumeAttachment, error)
+	GetBootVolumeAttachment(ctx context.Context, id string) (*computedriver.OCIBootVolumeAttachment, error)
 	AttachBootVolume(
 		ctx context.Context, instanceID, bootVolumeID, displayName string,
-	) (*ocicompute.BootVolumeAttachment, error)
+	) (*computedriver.OCIBootVolumeAttachment, error)
 	DetachBootVolume(ctx context.Context, id string) error
 
 	CreateVolumeBackup(
 		ctx context.Context, volumeID, displayName, backupType string, boot bool, tags map[string]string,
 	) (*computedriver.SnapshotInfo, error)
-	UpdateVolumeBackup(ctx context.Context, id string, upd ocicompute.Update) (*computedriver.SnapshotInfo, error)
+	UpdateVolumeBackup(ctx context.Context, id string, upd computedriver.OCIUpdate) (*computedriver.SnapshotInfo, error)
 	VolumeBackupDetails(id string) (backupType string, boot, ok bool)
 
-	CreateVolumeGroup(ctx context.Context, spec ocicompute.VolumeGroup) (*ocicompute.VolumeGroup, error)
-	GetVolumeGroup(ctx context.Context, id string) (*ocicompute.VolumeGroup, error)
-	ListVolumeGroups(ctx context.Context, compartmentID string) ([]ocicompute.VolumeGroup, error)
+	CreateVolumeGroup(ctx context.Context, spec computedriver.OCIVolumeGroup) (*computedriver.OCIVolumeGroup, error)
+	GetVolumeGroup(ctx context.Context, id string) (*computedriver.OCIVolumeGroup, error)
+	ListVolumeGroups(ctx context.Context, compartmentID string) ([]computedriver.OCIVolumeGroup, error)
 	UpdateVolumeGroup(
-		ctx context.Context, id string, upd ocicompute.Update, volumeIDs []string,
-	) (*ocicompute.VolumeGroup, error)
+		ctx context.Context, id string, upd computedriver.OCIUpdate, volumeIDs []string,
+	) (*computedriver.OCIVolumeGroup, error)
 	DeleteVolumeGroup(ctx context.Context, id string) error
 
 	ListVNICAttachments(
 		ctx context.Context, compartmentID, instanceID, vnicID string,
-	) ([]ocicompute.VNICAttachment, error)
-	GetVNICAttachment(ctx context.Context, id string) (*ocicompute.VNICAttachment, error)
+	) ([]computedriver.OCIVNICAttachment, error)
+	GetVNICAttachment(ctx context.Context, id string) (*computedriver.OCIVNICAttachment, error)
 	AttachVNIC(
 		ctx context.Context, instanceID, subnetID, displayName, hostname string, nsgIDs []string,
-	) (*ocicompute.VNICAttachment, error)
+	) (*computedriver.OCIVNICAttachment, error)
 	DetachVNIC(ctx context.Context, attachmentID string) error
 
 	CreateInstanceConfiguration(
-		ctx context.Context, displayName string, launch ocicompute.LaunchSpec, tags map[string]string,
-	) (*ocicompute.InstanceConfiguration, error)
-	GetInstanceConfiguration(ctx context.Context, id string) (*ocicompute.InstanceConfiguration, error)
-	ListInstanceConfigurations(ctx context.Context, compartmentID string) ([]ocicompute.InstanceConfiguration, error)
+		ctx context.Context, displayName string, launch computedriver.OCILaunchSpec, tags map[string]string,
+	) (*computedriver.OCIInstanceConfiguration, error)
+	GetInstanceConfiguration(ctx context.Context, id string) (*computedriver.OCIInstanceConfiguration, error)
+	ListInstanceConfigurations(ctx context.Context, compartmentID string) ([]computedriver.OCIInstanceConfiguration, error)
 	UpdateInstanceConfiguration(
-		ctx context.Context, id string, upd ocicompute.Update,
-	) (*ocicompute.InstanceConfiguration, error)
+		ctx context.Context, id string, upd computedriver.OCIUpdate,
+	) (*computedriver.OCIInstanceConfiguration, error)
 	DeleteInstanceConfiguration(ctx context.Context, id string) error
 	LaunchFromInstanceConfiguration(
-		ctx context.Context, id string, overrides *ocicompute.LaunchSpec,
+		ctx context.Context, id string, overrides *computedriver.OCILaunchSpec,
 	) (*computedriver.Instance, error)
 
 	CreateInstancePool(
 		ctx context.Context, displayName, configurationID string, size int,
-		placements []ocicompute.PoolPlacement, tags map[string]string,
-	) (*ocicompute.InstancePool, error)
-	GetInstancePool(ctx context.Context, id string) (*ocicompute.InstancePool, error)
-	ListInstancePools(ctx context.Context, compartmentID string) ([]ocicompute.InstancePool, error)
+		placements []computedriver.OCIPoolPlacement, tags map[string]string,
+	) (*computedriver.OCIInstancePool, error)
+	GetInstancePool(ctx context.Context, id string) (*computedriver.OCIInstancePool, error)
+	ListInstancePools(ctx context.Context, compartmentID string) ([]computedriver.OCIInstancePool, error)
 	UpdateInstancePool(
-		ctx context.Context, id string, upd ocicompute.Update, size int,
-	) (*ocicompute.InstancePool, error)
+		ctx context.Context, id string, upd computedriver.OCIUpdate, size int,
+	) (*computedriver.OCIInstancePool, error)
 	TerminateInstancePool(ctx context.Context, id string) error
-	InstancePoolAction(ctx context.Context, id, action string) (*ocicompute.InstancePool, error)
-	ListInstancePoolInstances(ctx context.Context, id string) ([]ocicompute.PoolInstance, error)
+	InstancePoolAction(ctx context.Context, id, action string) (*computedriver.OCIInstancePool, error)
+	ListInstancePoolInstances(ctx context.Context, id string) ([]computedriver.OCIPoolInstance, error)
 }
 
 // Handler serves OCI Core Compute and Block Volume against a compute driver.

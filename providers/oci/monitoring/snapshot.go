@@ -32,7 +32,7 @@ type monitoringSnapshot struct {
 type alarmSnapshot struct {
 	ID             string                     `json:"id"`
 	Place          scope.Scope                `json:"place,omitempty"`
-	Spec           OCIAlarmSpec               `json:"spec"`
+	Spec           driver.OCIAlarmSpec        `json:"spec"`
 	Status         string                     `json:"status,omitempty"`
 	LifecycleState string                     `json:"lifecycleState,omitempty"`
 	TimeCreated    time.Time                  `json:"timeCreated,omitempty"`

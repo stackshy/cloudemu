@@ -81,7 +81,7 @@ func (m *Mock) requireSettledKeyLocked(k *keyData) error {
 
 // markKeyPendingLocked moves a key into PENDING_DELETION, remembering the state a
 // cancellation restores. A switch still settling is cut short.
-func (m *Mock) markKeyPendingLocked(id, when string, withVault bool) *KeyInfo {
+func (m *Mock) markKeyPendingLocked(id, when string, withVault bool) *driver.OCIKeyInfo {
 	m.keySettle.Clear(id)
 
 	return m.changeKeyLocked(id, func(k *keyData) {
@@ -134,8 +134,8 @@ func (m *Mock) ScheduleKeyVersionDeletion(
 
 // setVersionDeletionLocked stores when a key version is deleted, "" for never,
 // and returns it with its new etag. Callers hold mu and have found the version.
-func (m *Mock) setVersionDeletionLocked(id, when string) *KeyVersionInfo {
-	var info KeyVersionInfo
+func (m *Mock) setVersionDeletionLocked(id, when string) *driver.OCIKeyVersionInfo {
+	var info driver.OCIKeyVersionInfo
 
 	m.keyVersions.Update(id, func(kv *keyVersionData) *keyVersionData {
 		kv.TimeOfDeletion = when

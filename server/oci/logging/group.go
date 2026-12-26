@@ -3,9 +3,9 @@ package logging
 import (
 	"net/http"
 
-	logprovider "github.com/stackshy/cloudemu/v2/providers/oci/logging"
 	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
+	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 )
 
 // serveGroupCRUD maps method and path shape onto the log group operations.
@@ -72,7 +72,7 @@ func (h *Handler) createGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	g, err := h.extras.CreateGroup(r.Context(), logprovider.LogGroupSpec{
+	g, err := h.extras.CreateGroup(r.Context(), logdriver.OCILogGroupSpec{
 		CompartmentID: req.CompartmentID,
 		DisplayName:   req.DisplayName,
 		Description:   req.Description,
@@ -133,7 +133,7 @@ func (h *Handler) updateGroup(w http.ResponseWriter, r *http.Request, id string)
 		return
 	}
 
-	g, err := h.extras.UpdateGroup(r.Context(), id, logprovider.LogGroupUpdate{
+	g, err := h.extras.UpdateGroup(r.Context(), id, logdriver.OCILogGroupUpdate{
 		DisplayName:  req.DisplayName,
 		Description:  req.Description,
 		FreeformTags: req.FreeformTags,
@@ -194,7 +194,7 @@ func (h *Handler) moveGroup(w http.ResponseWriter, r *http.Request, id string) {
 	h.accept(w, r, operationMoveGroup, req.CompartmentID, entityTypeGroup, workrequest.ActionUpdated, id)
 }
 
-func toLogGroupResponse(g *logprovider.LogGroup) logGroupResponse {
+func toLogGroupResponse(g *logdriver.OCILogGroup) logGroupResponse {
 	return logGroupResponse{
 		ID:               g.ID,
 		CompartmentID:    g.CompartmentID,

@@ -2,7 +2,6 @@ package objectstorage_test
 
 import (
 	"context"
-	"errors"
 	"testing"
 	"time"
 
@@ -17,12 +16,11 @@ import (
 func codeOf(t *testing.T, err error) string {
 	t.Helper()
 
-	var se *objectstorage.ServiceError
+	reason := cerrors.ReasonOf(err)
+	require.NotEmpty(t, reason, "want an error with a reason, got %v", err)
+	assert.NotEmpty(t, err.Error())
 
-	require.True(t, errors.As(err, &se), "want a ServiceError, got %v", err)
-	assert.NotEmpty(t, se.Error())
-
-	return se.Code
+	return reason
 }
 
 // A rename moves the bucket, its objects, versions and PARs, and with an engine
@@ -44,23 +42,23 @@ func TestRenameBucket(t *testing.T) {
 		require.NoError(t, m.PutObject(ctx, "old", "k", []byte("v1"), "text/plain", nil))
 		require.NoError(t, m.PutObject(ctx, "old", "k", []byte("v2"), "text/plain", nil))
 
-		par, err := m.CreatePAR(ctx, "old", objectstorage.PARSpec{
+		par, err := m.CreatePAR(ctx, "old", driver.OCIPARSpec{
 			Name: "p", ObjectName: "k", AccessType: objectstorage.PARObjectRead, TimeExpires: inAnHour(),
 		})
 		require.NoError(t, err)
 
 		taken := "taken"
-		_, err = m.UpdateBucket(ctx, "old", objectstorage.BucketUpdate{Name: &taken})
+		_, err = m.UpdateBucket(ctx, "old", driver.OCIBucketUpdate{Name: &taken})
 		require.Error(t, err)
-		assert.Equal(t, objectstorage.CodeBucketAlreadyExists, codeOf(t, err))
+		assert.Equal(t, driver.OCIReasonBucketAlreadyExists, codeOf(t, err))
 
 		bad := "bad name!"
-		_, err = m.UpdateBucket(ctx, "old", objectstorage.BucketUpdate{Name: &bad})
+		_, err = m.UpdateBucket(ctx, "old", driver.OCIBucketUpdate{Name: &bad})
 		require.Error(t, err)
 		assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err))
 
 		next := "new"
-		got, err := m.UpdateBucket(ctx, "old", objectstorage.BucketUpdate{Name: &next})
+		got, err := m.UpdateBucket(ctx, "old", driver.OCIBucketUpdate{Name: &next})
 		require.NoError(t, err)
 		assert.Equal(t, "new", got.Name)
 
@@ -94,25 +92,25 @@ func TestBucketAndObjectPreconditions(t *testing.T) {
 	m := newMock(t)
 	b := newBucket(t, m, testBucket)
 
-	_, err := m.UpdateBucket(ctx, testBucket, objectstorage.BucketUpdate{IfMatch: "stale"})
+	_, err := m.UpdateBucket(ctx, testBucket, driver.OCIBucketUpdate{IfMatch: "stale"})
 	require.Error(t, err)
-	assert.Equal(t, objectstorage.CodeIfMatchFailed, codeOf(t, err))
+	assert.Equal(t, driver.OCIReasonIfMatchFailed, codeOf(t, err))
 
-	_, err = m.UpdateBucket(ctx, testBucket, objectstorage.BucketUpdate{IfMatch: b.ETag})
+	_, err = m.UpdateBucket(ctx, testBucket, driver.OCIBucketUpdate{IfMatch: b.ETag})
 	require.NoError(t, err)
 
 	require.NoError(t, m.PutObject(ctx, testBucket, "k", []byte("v"), "text/plain", nil))
 
 	err = m.DeleteBucket(ctx, testBucket)
 	require.Error(t, err)
-	assert.Equal(t, objectstorage.CodeBucketNotEmpty, codeOf(t, err))
+	assert.Equal(t, driver.OCIReasonBucketNotEmpty, codeOf(t, err))
 	assert.Equal(t, cerrors.FailedPrecondition, cerrors.GetCode(err), "the portable code still applies")
 
-	_, err = m.PutObjectWith(ctx, testBucket, "k", []byte("x"), objectstorage.PutOptions{IfNoneMatch: "some-etag"})
+	_, err = m.PutObjectWith(ctx, testBucket, "k", []byte("x"), driver.OCIPutOptions{IfNoneMatch: "some-etag"})
 	require.Error(t, err)
 	assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err), "a write's if-none-match supports only *")
 
-	_, err = m.PutObjectWith(ctx, testBucket, "k", []byte("x"), objectstorage.PutOptions{IfMatch: "*"})
+	_, err = m.PutObjectWith(ctx, testBucket, "k", []byte("x"), driver.OCIPutOptions{IfMatch: "*"})
 	require.NoError(t, err, "if-match * matches any existing object")
 
 	head, err := m.HeadObject(ctx, testBucket, "k")
@@ -120,14 +118,14 @@ func TestBucketAndObjectPreconditions(t *testing.T) {
 
 	_, _, err = m.DeleteObjectIf(ctx, testBucket, "k", "", "stale")
 	require.Error(t, err)
-	assert.Equal(t, objectstorage.CodeIfMatchFailed, codeOf(t, err))
+	assert.Equal(t, driver.OCIReasonIfMatchFailed, codeOf(t, err))
 
 	_, _, err = m.DeleteObjectIf(ctx, testBucket, "k", "", head.ETag)
 	require.NoError(t, err)
 
 	err = m.DeleteBucketIf(ctx, testBucket, "stale")
 	require.Error(t, err)
-	assert.Equal(t, objectstorage.CodeIfMatchFailed, codeOf(t, err))
+	assert.Equal(t, driver.OCIReasonIfMatchFailed, codeOf(t, err))
 }
 
 func TestDeleteVersionIfMatch(t *testing.T) {
@@ -163,16 +161,16 @@ func TestCopyObjectWithProvider(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, m.PutObject(ctx, "src", "a", []byte("v2"), "text/plain", nil))
 
-	base := objectstorage.CopySpec{SourceBucket: "src", SourceObject: "a", DestinationBucket: "dst", DestinationObject: "b"}
+	base := driver.OCICopySpec{SourceBucket: "src", SourceObject: "a", DestinationBucket: "dst", DestinationObject: "b"}
 
-	for name, mutate := range map[string]func(*objectstorage.CopySpec){
-		"bad tier":            func(s *objectstorage.CopySpec) { s.StorageTier = "Glacier" },
-		"missing src bucket":  func(s *objectstorage.CopySpec) { s.SourceBucket = "nope" },
-		"missing src object":  func(s *objectstorage.CopySpec) { s.SourceObject = "nope" },
-		"missing src version": func(s *objectstorage.CopySpec) { s.SourceVersionID = "nope" },
-		"stale src if-match":  func(s *objectstorage.CopySpec) { s.SourceIfMatch = first.ETag },
-		"missing dst bucket":  func(s *objectstorage.CopySpec) { s.DestinationBucket = "nope" },
-		"dst if-match absent": func(s *objectstorage.CopySpec) { s.DestinationIfMatch = "x" },
+	for name, mutate := range map[string]func(*driver.OCICopySpec){
+		"bad tier":            func(s *driver.OCICopySpec) { s.StorageTier = "Glacier" },
+		"missing src bucket":  func(s *driver.OCICopySpec) { s.SourceBucket = "nope" },
+		"missing src object":  func(s *driver.OCICopySpec) { s.SourceObject = "nope" },
+		"missing src version": func(s *driver.OCICopySpec) { s.SourceVersionID = "nope" },
+		"stale src if-match":  func(s *driver.OCICopySpec) { s.SourceIfMatch = first.ETag },
+		"missing dst bucket":  func(s *driver.OCICopySpec) { s.DestinationBucket = "nope" },
+		"dst if-match absent": func(s *driver.OCICopySpec) { s.DestinationIfMatch = "x" },
 	} {
 		spec := base
 		mutate(&spec)
@@ -192,7 +190,7 @@ func TestCopyObjectWithProvider(t *testing.T) {
 	spec.DestinationIfNoneMatch = "*"
 	err = m.CopyObjectWith(ctx, spec)
 	require.Error(t, err)
-	assert.Equal(t, objectstorage.CodeIfNoneMatchFailed, codeOf(t, err))
+	assert.Equal(t, driver.OCIReasonIfNoneMatchFailed, codeOf(t, err))
 }
 
 func TestLifecycleRuleValidation(t *testing.T) {
@@ -200,26 +198,26 @@ func TestLifecycleRuleValidation(t *testing.T) {
 	m := newMock(t)
 	newBucket(t, m, testBucket)
 
-	ok := objectstorage.LifecycleRule{
+	ok := driver.OCILifecycleRule{
 		Name: "r", Action: objectstorage.LifecycleDelete, TimeAmount: 1, TimeUnit: objectstorage.UnitDays,
 	}
 
-	for name, mutate := range map[string]func(*objectstorage.LifecycleRule){
-		"no name":          func(r *objectstorage.LifecycleRule) { r.Name = "" },
-		"zero amount":      func(r *objectstorage.LifecycleRule) { r.TimeAmount = 0 },
-		"bad unit":         func(r *objectstorage.LifecycleRule) { r.TimeUnit = "days" },
-		"bad target":       func(r *objectstorage.LifecycleRule) { r.Target = "buckets" },
-		"bad action":       func(r *objectstorage.LifecycleRule) { r.Action = "MOVE" },
-		"abort on objects": func(r *objectstorage.LifecycleRule) { r.Action = objectstorage.LifecycleAbort },
-		"archive on uploads": func(r *objectstorage.LifecycleRule) {
+	for name, mutate := range map[string]func(*driver.OCILifecycleRule){
+		"no name":          func(r *driver.OCILifecycleRule) { r.Name = "" },
+		"zero amount":      func(r *driver.OCILifecycleRule) { r.TimeAmount = 0 },
+		"bad unit":         func(r *driver.OCILifecycleRule) { r.TimeUnit = "days" },
+		"bad target":       func(r *driver.OCILifecycleRule) { r.Target = "buckets" },
+		"bad action":       func(r *driver.OCILifecycleRule) { r.Action = "MOVE" },
+		"abort on objects": func(r *driver.OCILifecycleRule) { r.Action = objectstorage.LifecycleAbort },
+		"archive on uploads": func(r *driver.OCILifecycleRule) {
 			r.Action, r.Target = objectstorage.LifecycleArchive, objectstorage.TargetMultipartUploads
 		},
-		"unterminated class": func(r *objectstorage.LifecycleRule) { r.ExclusionPatterns = []string{"[a"} },
+		"unterminated class": func(r *driver.OCILifecycleRule) { r.ExclusionPatterns = []string{"[a"} },
 	} {
 		rule := ok
 		mutate(&rule)
 
-		_, err := m.PutLifecyclePolicy(ctx, testBucket, []objectstorage.LifecycleRule{rule})
+		_, err := m.PutLifecyclePolicy(ctx, testBucket, []driver.OCILifecycleRule{rule})
 		require.Error(t, err, name)
 		assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err), name)
 	}
@@ -227,10 +225,10 @@ func TestLifecycleRuleValidation(t *testing.T) {
 	// Character classes and ? are part of the pattern language.
 	rule := ok
 	rule.InclusionPatterns = []string{"log-[0-9]?.txt"}
-	_, err := m.PutLifecyclePolicy(ctx, testBucket, []objectstorage.LifecycleRule{rule})
+	_, err := m.PutLifecyclePolicy(ctx, testBucket, []driver.OCILifecycleRule{rule})
 	require.NoError(t, err)
 
-	_, err = m.PutLifecyclePolicy(ctx, "missing", []objectstorage.LifecycleRule{ok})
+	_, err = m.PutLifecyclePolicy(ctx, "missing", []driver.OCILifecycleRule{ok})
 	require.Error(t, err)
 
 	_, err = m.GetLifecyclePolicy(ctx, "missing")
@@ -258,7 +256,7 @@ func TestLifecycleRuleValidation(t *testing.T) {
 	// A previous-versions rule has no portable form.
 	rule = ok
 	rule.Target = objectstorage.TargetPreviousVersions
-	_, err = m.PutLifecyclePolicy(ctx, testBucket, []objectstorage.LifecycleRule{rule})
+	_, err = m.PutLifecyclePolicy(ctx, testBucket, []driver.OCILifecycleRule{rule})
 	require.NoError(t, err)
 
 	_, err = m.GetLifecycleConfig(ctx, testBucket)

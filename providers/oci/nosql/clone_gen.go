@@ -8,18 +8,6 @@ import (
 )
 
 // Clone returns a deep copy of x.
-func (x *Index) Clone() *Index {
-	if x == nil {
-		return nil
-	}
-
-	c := *x
-	c.Keys = slices.Clone(c.Keys)
-
-	return &c
-}
-
-// Clone returns a deep copy of x.
 func (x *tableData) Clone() *tableData {
 	if x == nil {
 		return nil
@@ -36,13 +24,4 @@ func (x *tableData) Clone() *tableData {
 	}
 
 	return &c
-}
-
-// Clone returns a deep copy of x.
-func (x Schema) Clone() Schema {
-	x.Columns = slices.Clone(x.Columns)
-	x.PrimaryKey = slices.Clone(x.PrimaryKey)
-	x.ShardKey = slices.Clone(x.ShardKey)
-
-	return x
 }

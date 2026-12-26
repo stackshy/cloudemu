@@ -42,33 +42,6 @@ type privateIPData struct {
 	IsPrimary bool
 }
 
-// VNIC is OCI's view of a network interface. The portable projection carries
-// no address, MAC or security group membership, so the handler reads this.
-type VNIC struct {
-	ID         string
-	VCNID      string
-	SubnetID   string
-	Name       string
-	Hostname   string
-	MacAddress string
-	IsPrimary  bool
-	NSGIDs     []string
-	PrivateIP  string
-	PublicIP   string
-	State      string
-}
-
-// PrivateIP is OCI's private IP resource, an address on a VNIC.
-type PrivateIP struct {
-	ID        string
-	SubnetID  string
-	VNICID    string
-	Address   string
-	Name      string
-	Hostname  string
-	IsPrimary bool
-}
-
 // CreateNetworkInterface creates a VNIC in a subnet, along with the primary
 // private IP OCI gives every VNIC.
 func (m *Mock) CreateNetworkInterface(
@@ -92,7 +65,7 @@ func (m *Mock) CreateNetworkInterface(
 		ID:           id,
 		VCNID:        s.VCNID,
 		SubnetID:     subnetID,
-		Status:       StateAvailable,
+		Status:       driver.OCIStateAvailable,
 		AttachmentID: m.newOCID(typeVNICAttachment),
 		Name:         description,
 		MacAddress:   mockMAC(id),
@@ -167,7 +140,7 @@ func (m *Mock) DeleteNetworkInterface(_ context.Context, id string) error {
 
 // DescribeVNICs returns the OCI view of VNICs matching the given OCIDs, or
 // all if empty.
-func (m *Mock) DescribeVNICs(_ context.Context, ids []string) ([]VNIC, error) {
+func (m *Mock) DescribeVNICs(_ context.Context, ids []string) ([]driver.OCIVNIC, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -176,11 +149,11 @@ func (m *Mock) DescribeVNICs(_ context.Context, ids []string) ([]VNIC, error) {
 
 // UpdateVNIC changes a VNIC's display name, hostname and NSG membership. A nil
 // pointer leaves that field alone.
-func (m *Mock) UpdateVNIC(_ context.Context, id string, name, hostname *string, nsgIDs []string) (*VNIC, error) {
+func (m *Mock) UpdateVNIC(_ context.Context, id string, name, hostname *string, nsgIDs []string) (*driver.OCIVNIC, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	var out VNIC
+	var out driver.OCIVNIC
 
 	err := mutate(m.vnics, id, vnicNotFound(id), func(v *vnicData) error {
 		// Membership is checked before anything is written, so a bad NSG
@@ -215,7 +188,7 @@ func (m *Mock) UpdateVNIC(_ context.Context, id string, name, hostname *string, 
 }
 
 // VNICsInNSG returns the VNICs that are members of a network security group.
-func (m *Mock) VNICsInNSG(_ context.Context, nsgID string) ([]VNIC, error) {
+func (m *Mock) VNICsInNSG(_ context.Context, nsgID string) ([]driver.OCIVNIC, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -223,7 +196,7 @@ func (m *Mock) VNICsInNSG(_ context.Context, nsgID string) ([]VNIC, error) {
 		return nil, nsgNotFound(nsgID)
 	}
 
-	out := make([]VNIC, 0)
+	out := make([]driver.OCIVNIC, 0)
 
 	for _, v := range m.vnics.SortedValues() {
 		for _, member := range v.NSGIDs {
@@ -238,7 +211,7 @@ func (m *Mock) VNICsInNSG(_ context.Context, nsgID string) ([]VNIC, error) {
 }
 
 // CreatePrivateIP adds a secondary private IP to a VNIC.
-func (m *Mock) CreatePrivateIP(_ context.Context, vnicID, address, name, hostname string) (*PrivateIP, error) {
+func (m *Mock) CreatePrivateIP(_ context.Context, vnicID, address, name, hostname string) (*driver.OCIPrivateIP, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -267,7 +240,7 @@ func (m *Mock) CreatePrivateIP(_ context.Context, vnicID, address, name, hostnam
 // subnet when the caller names none.
 func (m *Mock) addPrivateIP(
 	s *subnetData, vnicID, address, name, hostname string, isPrimary bool,
-) (*PrivateIP, error) {
+) (*driver.OCIPrivateIP, error) {
 	if address == "" {
 		free, err := m.freeAddress(s)
 		if err != nil {
@@ -361,7 +334,7 @@ func (m *Mock) DeletePrivateIP(_ context.Context, id string) error {
 
 // DescribePrivateIPs returns private IPs matching the given OCIDs, or all if
 // empty.
-func (m *Mock) DescribePrivateIPs(_ context.Context, ids []string) ([]PrivateIP, error) {
+func (m *Mock) DescribePrivateIPs(_ context.Context, ids []string) ([]driver.OCIPrivateIP, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -369,11 +342,11 @@ func (m *Mock) DescribePrivateIPs(_ context.Context, ids []string) ([]PrivateIP,
 }
 
 // UpdatePrivateIP changes a private IP's display name and hostname.
-func (m *Mock) UpdatePrivateIP(_ context.Context, id string, name, hostname *string) (*PrivateIP, error) {
+func (m *Mock) UpdatePrivateIP(_ context.Context, id string, name, hostname *string) (*driver.OCIPrivateIP, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	var out PrivateIP
+	var out driver.OCIPrivateIP
 
 	err := mutate(m.privateIPs, id, privateIPNotFound(id), func(p *privateIPData) error {
 		if name != nil {
@@ -403,8 +376,8 @@ func privateIPNotFound(id string) error {
 	return cerrors.Newf(cerrors.NotFound, "private IP %q not found", id)
 }
 
-func (m *Mock) toVNIC(v *vnicData) VNIC {
-	out := VNIC{
+func (m *Mock) toVNIC(v *vnicData) driver.OCIVNIC {
+	out := driver.OCIVNIC{
 		ID:         v.ID,
 		VCNID:      v.VCNID,
 		SubnetID:   v.SubnetID,
@@ -453,8 +426,8 @@ func toVNICInterface(v *vnicData) driver.NetworkInterface {
 	}
 }
 
-func toPrivateIPInfo(p *privateIPData) PrivateIP {
-	return PrivateIP{
+func toPrivateIPInfo(p *privateIPData) driver.OCIPrivateIP {
+	return driver.OCIPrivateIP{
 		ID:        p.ID,
 		SubnetID:  p.SubnetID,
 		VNICID:    p.VNICID,

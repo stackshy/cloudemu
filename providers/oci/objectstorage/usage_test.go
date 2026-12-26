@@ -25,7 +25,7 @@ func TestDiscoveryStoredBytes(t *testing.T) {
 	put := func(name string, size int, tier string) {
 		t.Helper()
 
-		_, err := m.PutObjectWith(ctx, "usage", name, make([]byte, size), objectstorage.PutOptions{StorageTier: tier})
+		_, err := m.PutObjectWith(ctx, "usage", name, make([]byte, size), driver.OCIPutOptions{StorageTier: tier})
 		require.NoError(t, err)
 	}
 

@@ -52,7 +52,7 @@ func (a *API) AllowAnonymousRead(ctx context.Context, bucket string, list bool) 
 		func(ctx context.Context) error { return a.Mock.AllowAnonymousRead(ctx, bucket, list) })
 }
 
-func (a *API) BucketDetails(ctx context.Context, name string) (*Bucket, error) {
+func (a *API) BucketDetails(ctx context.Context, name string) (*driver.OCIBucket, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -62,7 +62,7 @@ func (a *API) BucketDetails(ctx context.Context, name string) (*Bucket, error) {
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "BucketDetails", CanFail: true},
 		func() map[string]any { return map[string]any{"name": name} },
-		func(ctx context.Context) (*Bucket, error) { return a.Mock.BucketDetails(ctx, name) })
+		func(ctx context.Context) (*driver.OCIBucket, error) { return a.Mock.BucketDetails(ctx, name) })
 }
 
 func (a *API) CompleteMultipartUpload(ctx context.Context, bucket string, key string, uploadID string, parts []driver.UploadPart) error {
@@ -95,7 +95,7 @@ func (a *API) CopyObject(ctx context.Context, dstBucket string, dstKey string, s
 		func(ctx context.Context) error { return a.Mock.CopyObject(ctx, dstBucket, dstKey, src) })
 }
 
-func (a *API) CopyObjectWith(ctx context.Context, spec CopySpec) error {
+func (a *API) CopyObjectWith(ctx context.Context, spec driver.OCICopySpec) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -121,7 +121,7 @@ func (a *API) CreateBucket(ctx context.Context, name string) error {
 		func(ctx context.Context) error { return a.Mock.CreateBucket(ctx, name) })
 }
 
-func (a *API) CreateBucketWith(ctx context.Context, spec BucketSpec) (*Bucket, error) {
+func (a *API) CreateBucketWith(ctx context.Context, spec driver.OCIBucketSpec) (*driver.OCIBucket, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -131,7 +131,7 @@ func (a *API) CreateBucketWith(ctx context.Context, spec BucketSpec) (*Bucket, e
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "CreateBucketWith", CanFail: true},
 		func() map[string]any { return map[string]any{"spec": spec} },
-		func(ctx context.Context) (*Bucket, error) { return a.Mock.CreateBucketWith(ctx, spec) })
+		func(ctx context.Context) (*driver.OCIBucket, error) { return a.Mock.CreateBucketWith(ctx, spec) })
 }
 
 func (a *API) CreateMultipartUpload(ctx context.Context, bucket string, key string, contentType string) (*driver.MultipartUpload, error) {
@@ -149,7 +149,7 @@ func (a *API) CreateMultipartUpload(ctx context.Context, bucket string, key stri
 		})
 }
 
-func (a *API) CreateMultipartUploadWith(ctx context.Context, bucket string, spec MultipartUploadSpec) (*driver.MultipartUpload, error) {
+func (a *API) CreateMultipartUploadWith(ctx context.Context, bucket string, spec driver.OCIMultipartUploadSpec) (*driver.MultipartUpload, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -164,7 +164,7 @@ func (a *API) CreateMultipartUploadWith(ctx context.Context, bucket string, spec
 		})
 }
 
-func (a *API) CreatePAR(ctx context.Context, bucket string, spec PARSpec) (*PreauthenticatedRequest, error) {
+func (a *API) CreatePAR(ctx context.Context, bucket string, spec driver.OCIPARSpec) (*driver.OCIPreauthenticatedRequest, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -174,12 +174,12 @@ func (a *API) CreatePAR(ctx context.Context, bucket string, spec PARSpec) (*Prea
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "CreatePAR", CanFail: true},
 		func() map[string]any { return map[string]any{"bucket": bucket, "spec": spec} },
-		func(ctx context.Context) (*PreauthenticatedRequest, error) {
+		func(ctx context.Context) (*driver.OCIPreauthenticatedRequest, error) {
 			return a.Mock.CreatePAR(ctx, bucket, spec)
 		})
 }
 
-func (a *API) CreateRetentionRule(ctx context.Context, bucket string, spec RetentionRuleSpec) (*RetentionRule, error) {
+func (a *API) CreateRetentionRule(ctx context.Context, bucket string, spec driver.OCIRetentionRuleSpec) (*driver.OCIRetentionRule, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -189,7 +189,7 @@ func (a *API) CreateRetentionRule(ctx context.Context, bucket string, spec Reten
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "CreateRetentionRule", CanFail: true},
 		func() map[string]any { return map[string]any{"bucket": bucket, "spec": spec} },
-		func(ctx context.Context) (*RetentionRule, error) {
+		func(ctx context.Context) (*driver.OCIRetentionRule, error) {
 			return a.Mock.CreateRetentionRule(ctx, bucket, spec)
 		})
 }
@@ -464,7 +464,7 @@ func (a *API) GetLifecycleConfig(ctx context.Context, bucket string) (*driver.Li
 		})
 }
 
-func (a *API) GetLifecyclePolicy(ctx context.Context, bucket string) (*LifecyclePolicy, error) {
+func (a *API) GetLifecyclePolicy(ctx context.Context, bucket string) (*driver.OCILifecyclePolicy, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -474,7 +474,9 @@ func (a *API) GetLifecyclePolicy(ctx context.Context, bucket string) (*Lifecycle
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "GetLifecyclePolicy", CanFail: true},
 		func() map[string]any { return map[string]any{"bucket": bucket} },
-		func(ctx context.Context) (*LifecyclePolicy, error) { return a.Mock.GetLifecyclePolicy(ctx, bucket) })
+		func(ctx context.Context) (*driver.OCILifecyclePolicy, error) {
+			return a.Mock.GetLifecyclePolicy(ctx, bucket)
+		})
 }
 
 func (a *API) GetObject(ctx context.Context, bucket string, key string) (*driver.Object, error) {
@@ -518,7 +520,7 @@ func (a *API) GetObjectVersion(ctx context.Context, bucket string, key string, v
 		})
 }
 
-func (a *API) GetPAR(ctx context.Context, bucket string, parID string) (*PreauthenticatedRequest, error) {
+func (a *API) GetPAR(ctx context.Context, bucket string, parID string) (*driver.OCIPreauthenticatedRequest, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -528,10 +530,12 @@ func (a *API) GetPAR(ctx context.Context, bucket string, parID string) (*Preauth
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "GetPAR", CanFail: true},
 		func() map[string]any { return map[string]any{"bucket": bucket, "parID": parID} },
-		func(ctx context.Context) (*PreauthenticatedRequest, error) { return a.Mock.GetPAR(ctx, bucket, parID) })
+		func(ctx context.Context) (*driver.OCIPreauthenticatedRequest, error) {
+			return a.Mock.GetPAR(ctx, bucket, parID)
+		})
 }
 
-func (a *API) GetRetentionRule(ctx context.Context, bucket string, ruleID string) (*RetentionRule, error) {
+func (a *API) GetRetentionRule(ctx context.Context, bucket string, ruleID string) (*driver.OCIRetentionRule, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -541,7 +545,9 @@ func (a *API) GetRetentionRule(ctx context.Context, bucket string, ruleID string
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "GetRetentionRule", CanFail: true},
 		func() map[string]any { return map[string]any{"bucket": bucket, "ruleID": ruleID} },
-		func(ctx context.Context) (*RetentionRule, error) { return a.Mock.GetRetentionRule(ctx, bucket, ruleID) })
+		func(ctx context.Context) (*driver.OCIRetentionRule, error) {
+			return a.Mock.GetRetentionRule(ctx, bucket, ruleID)
+		})
 }
 
 func (a *API) HeadObject(ctx context.Context, bucket string, key string) (*driver.ObjectInfo, error) {
@@ -585,7 +591,7 @@ func (a *API) ListBuckets(ctx context.Context) ([]driver.BucketInfo, error) {
 		func(ctx context.Context) ([]driver.BucketInfo, error) { return a.Mock.ListBuckets(ctx) })
 }
 
-func (a *API) ListBucketsIn(ctx context.Context, compartmentID string) ([]Bucket, error) {
+func (a *API) ListBucketsIn(ctx context.Context, compartmentID string) ([]driver.OCIBucket, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -595,7 +601,7 @@ func (a *API) ListBucketsIn(ctx context.Context, compartmentID string) ([]Bucket
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "ListBucketsIn", CanFail: true},
 		func() map[string]any { return map[string]any{"compartmentID": compartmentID} },
-		func(ctx context.Context) ([]Bucket, error) { return a.Mock.ListBucketsIn(ctx, compartmentID) })
+		func(ctx context.Context) ([]driver.OCIBucket, error) { return a.Mock.ListBucketsIn(ctx, compartmentID) })
 }
 
 func (a *API) ListMultipartUploads(ctx context.Context, bucket string) ([]driver.MultipartUpload, error) {
@@ -613,7 +619,7 @@ func (a *API) ListMultipartUploads(ctx context.Context, bucket string) ([]driver
 		})
 }
 
-func (a *API) ListObjectDetails(ctx context.Context, bucket string, opts driver.ListOptions) ([]ObjectDetails, []string, string, error) {
+func (a *API) ListObjectDetails(ctx context.Context, bucket string, opts driver.ListOptions) ([]driver.OCIObjectDetails, []string, string, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -623,7 +629,7 @@ func (a *API) ListObjectDetails(ctx context.Context, bucket string, opts driver.
 
 	return intercept.Call3(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "ListObjectDetails", CanFail: true},
 		func() map[string]any { return map[string]any{"bucket": bucket, "opts": opts} },
-		func(ctx context.Context) ([]ObjectDetails, []string, string, error) {
+		func(ctx context.Context) ([]driver.OCIObjectDetails, []string, string, error) {
 			return a.Mock.ListObjectDetails(ctx, bucket, opts)
 		})
 }
@@ -656,7 +662,7 @@ func (a *API) ListObjects(ctx context.Context, bucket string, opts driver.ListOp
 		func(ctx context.Context) (*driver.ListResult, error) { return a.Mock.ListObjects(ctx, bucket, opts) })
 }
 
-func (a *API) ListPARs(ctx context.Context, bucket string, objectNamePrefix string) ([]PreauthenticatedRequest, error) {
+func (a *API) ListPARs(ctx context.Context, bucket string, objectNamePrefix string) ([]driver.OCIPreauthenticatedRequest, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -666,7 +672,7 @@ func (a *API) ListPARs(ctx context.Context, bucket string, objectNamePrefix stri
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "ListPARs", CanFail: true},
 		func() map[string]any { return map[string]any{"bucket": bucket, "objectNamePrefix": objectNamePrefix} },
-		func(ctx context.Context) ([]PreauthenticatedRequest, error) {
+		func(ctx context.Context) ([]driver.OCIPreauthenticatedRequest, error) {
 			return a.Mock.ListPARs(ctx, bucket, objectNamePrefix)
 		})
 }
@@ -686,7 +692,7 @@ func (a *API) ListParts(ctx context.Context, bucket string, key string, uploadID
 		})
 }
 
-func (a *API) ListRetentionRules(ctx context.Context, bucket string) ([]RetentionRule, error) {
+func (a *API) ListRetentionRules(ctx context.Context, bucket string) ([]driver.OCIRetentionRule, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -696,10 +702,12 @@ func (a *API) ListRetentionRules(ctx context.Context, bucket string) ([]Retentio
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "ListRetentionRules", CanFail: true},
 		func() map[string]any { return map[string]any{"bucket": bucket} },
-		func(ctx context.Context) ([]RetentionRule, error) { return a.Mock.ListRetentionRules(ctx, bucket) })
+		func(ctx context.Context) ([]driver.OCIRetentionRule, error) {
+			return a.Mock.ListRetentionRules(ctx, bucket)
+		})
 }
 
-func (a *API) Metadata(ctx context.Context) NamespaceMetadata {
+func (a *API) Metadata(ctx context.Context) driver.OCINamespaceMetadata {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -709,10 +717,10 @@ func (a *API) Metadata(ctx context.Context) NamespaceMetadata {
 
 	return intercept.Call1N(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "Metadata"},
 		nil,
-		func(ctx context.Context) NamespaceMetadata { return a.Mock.Metadata(ctx) })
+		func(ctx context.Context) driver.OCINamespaceMetadata { return a.Mock.Metadata(ctx) })
 }
 
-func (a *API) ObjectDetailsOf(ctx context.Context, bucket string, key string) (*ObjectDetails, error) {
+func (a *API) ObjectDetailsOf(ctx context.Context, bucket string, key string) (*driver.OCIObjectDetails, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -722,7 +730,9 @@ func (a *API) ObjectDetailsOf(ctx context.Context, bucket string, key string) (*
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "ObjectDetailsOf", CanFail: true},
 		func() map[string]any { return map[string]any{"bucket": bucket, "key": key} },
-		func(ctx context.Context) (*ObjectDetails, error) { return a.Mock.ObjectDetailsOf(ctx, bucket, key) })
+		func(ctx context.Context) (*driver.OCIObjectDetails, error) {
+			return a.Mock.ObjectDetailsOf(ctx, bucket, key)
+		})
 }
 
 func (a *API) PutBucketPolicy(ctx context.Context, arg1 string, arg2 driver.BucketPolicy) error {
@@ -790,7 +800,7 @@ func (a *API) PutLifecycleConfig(ctx context.Context, bucket string, cfg driver.
 		func(ctx context.Context) error { return a.Mock.PutLifecycleConfig(ctx, bucket, cfg) })
 }
 
-func (a *API) PutLifecyclePolicy(ctx context.Context, bucket string, rules []LifecycleRule) (*LifecyclePolicy, error) {
+func (a *API) PutLifecyclePolicy(ctx context.Context, bucket string, rules []driver.OCILifecycleRule) (*driver.OCILifecyclePolicy, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -800,7 +810,7 @@ func (a *API) PutLifecyclePolicy(ctx context.Context, bucket string, rules []Lif
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "PutLifecyclePolicy", CanFail: true},
 		func() map[string]any { return map[string]any{"bucket": bucket, "rules": rules} },
-		func(ctx context.Context) (*LifecyclePolicy, error) {
+		func(ctx context.Context) (*driver.OCILifecyclePolicy, error) {
 			return a.Mock.PutLifecyclePolicy(ctx, bucket, rules)
 		})
 }
@@ -835,7 +845,7 @@ func (a *API) PutObjectTagging(ctx context.Context, arg1 string, arg2 string, ar
 		func(ctx context.Context) error { return a.Mock.PutObjectTagging(ctx, arg1, arg2, arg3) })
 }
 
-func (a *API) PutObjectWith(ctx context.Context, bucket string, key string, data []byte, opts PutOptions) (*ObjectDetails, error) {
+func (a *API) PutObjectWith(ctx context.Context, bucket string, key string, data []byte, opts driver.OCIPutOptions) (*driver.OCIObjectDetails, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -845,12 +855,12 @@ func (a *API) PutObjectWith(ctx context.Context, bucket string, key string, data
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "PutObjectWith", CanFail: true},
 		func() map[string]any { return map[string]any{"bucket": bucket, "key": key, "data": data, "opts": opts} },
-		func(ctx context.Context) (*ObjectDetails, error) {
+		func(ctx context.Context) (*driver.OCIObjectDetails, error) {
 			return a.Mock.PutObjectWith(ctx, bucket, key, data, opts)
 		})
 }
 
-func (a *API) RenameObject(ctx context.Context, bucket string, sourceName string, newName string) (*ObjectDetails, error) {
+func (a *API) RenameObject(ctx context.Context, bucket string, sourceName string, newName string) (*driver.OCIObjectDetails, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -862,12 +872,12 @@ func (a *API) RenameObject(ctx context.Context, bucket string, sourceName string
 		func() map[string]any {
 			return map[string]any{"bucket": bucket, "sourceName": sourceName, "newName": newName}
 		},
-		func(ctx context.Context) (*ObjectDetails, error) {
+		func(ctx context.Context) (*driver.OCIObjectDetails, error) {
 			return a.Mock.RenameObject(ctx, bucket, sourceName, newName)
 		})
 }
 
-func (a *API) ResolvePAR(ctx context.Context, token string) (*PreauthenticatedRequest, error) {
+func (a *API) ResolvePAR(ctx context.Context, token string) (*driver.OCIPreauthenticatedRequest, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -877,7 +887,9 @@ func (a *API) ResolvePAR(ctx context.Context, token string) (*PreauthenticatedRe
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "ResolvePAR", CanFail: true},
 		func() map[string]any { return map[string]any{"token": token} },
-		func(ctx context.Context) (*PreauthenticatedRequest, error) { return a.Mock.ResolvePAR(ctx, token) })
+		func(ctx context.Context) (*driver.OCIPreauthenticatedRequest, error) {
+			return a.Mock.ResolvePAR(ctx, token)
+		})
 }
 
 func (a *API) SetBucketVersioning(ctx context.Context, bucket string, enabled bool) error {
@@ -919,7 +931,7 @@ func (a *API) StoredBytes(ctx context.Context, bucket string) (map[string]int64,
 		func(ctx context.Context) (map[string]int64, error) { return a.Mock.StoredBytes(ctx, bucket) })
 }
 
-func (a *API) UpdateBucket(ctx context.Context, name string, upd BucketUpdate) (*Bucket, error) {
+func (a *API) UpdateBucket(ctx context.Context, name string, upd driver.OCIBucketUpdate) (*driver.OCIBucket, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -929,7 +941,7 @@ func (a *API) UpdateBucket(ctx context.Context, name string, upd BucketUpdate) (
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "UpdateBucket", CanFail: true},
 		func() map[string]any { return map[string]any{"name": name, "upd": upd} },
-		func(ctx context.Context) (*Bucket, error) { return a.Mock.UpdateBucket(ctx, name, upd) })
+		func(ctx context.Context) (*driver.OCIBucket, error) { return a.Mock.UpdateBucket(ctx, name, upd) })
 }
 
 func (a *API) UpdateObjectMetadata(ctx context.Context, bucket string, key string, metadata map[string]string) error {
@@ -958,7 +970,7 @@ func (a *API) UpdateObjectStorageTier(ctx context.Context, bucket string, key st
 		func(ctx context.Context) error { return a.Mock.UpdateObjectStorageTier(ctx, bucket, key, tier) })
 }
 
-func (a *API) UpdateRetentionRule(ctx context.Context, bucket string, ruleID string, spec RetentionRuleSpec) (*RetentionRule, error) {
+func (a *API) UpdateRetentionRule(ctx context.Context, bucket string, ruleID string, spec driver.OCIRetentionRuleSpec) (*driver.OCIRetentionRule, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -968,7 +980,7 @@ func (a *API) UpdateRetentionRule(ctx context.Context, bucket string, ruleID str
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "UpdateRetentionRule", CanFail: true},
 		func() map[string]any { return map[string]any{"bucket": bucket, "ruleID": ruleID, "spec": spec} },
-		func(ctx context.Context) (*RetentionRule, error) {
+		func(ctx context.Context) (*driver.OCIRetentionRule, error) {
 			return a.Mock.UpdateRetentionRule(ctx, bucket, ruleID, spec)
 		})
 }

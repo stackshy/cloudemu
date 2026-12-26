@@ -51,16 +51,9 @@ var identifierRE = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]*$`)
 
 // AlterSpec is what an ALTER TABLE statement changes.
 type AlterSpec struct {
-	AddColumns  []Column
+	AddColumns  []driver.OCIColumn
 	DropColumns []string
-	TTL         *TTL
-}
-
-// IndexSpec describes an index to build.
-type IndexSpec struct {
-	Name    string
-	Table   string
-	Columns []string
+	TTL         *driver.OCITTL
 }
 
 // DDL is a parsed statement. Only the fields its Kind uses are populated.
@@ -68,7 +61,7 @@ type DDL struct {
 	Kind        string
 	Table       string
 	IfNotExists bool
-	Schema      Schema
+	Schema      driver.OCISchema
 	Alter       AlterSpec
 }
 
@@ -200,14 +193,14 @@ func parseCreateTable(stmt string) (*DDL, error) {
 }
 
 // parseSchema reads the column list and the PRIMARY KEY declaration.
-func parseSchema(body string) (Schema, error) {
+func parseSchema(body string) (driver.OCISchema, error) {
 	fields := splitTopLevel(body)
 	if len(fields) == 0 {
-		return Schema{}, cerrors.New(cerrors.InvalidArgument, "CREATE TABLE declares no columns")
+		return driver.OCISchema{}, cerrors.New(cerrors.InvalidArgument, "CREATE TABLE declares no columns")
 	}
 
 	var (
-		s      Schema
+		s      driver.OCISchema
 		keyed  bool
 		keyErr error
 	)
@@ -215,13 +208,13 @@ func parseSchema(body string) (Schema, error) {
 	for _, f := range fields {
 		if strings.HasPrefix(strings.ToUpper(f), "PRIMARY KEY") {
 			if keyed {
-				return Schema{}, cerrors.New(cerrors.InvalidArgument, "CREATE TABLE declares PRIMARY KEY twice")
+				return driver.OCISchema{}, cerrors.New(cerrors.InvalidArgument, "CREATE TABLE declares PRIMARY KEY twice")
 			}
 
 			keyed = true
 
 			if s.ShardKey, s.PrimaryKey, keyErr = parsePrimaryKey(f); keyErr != nil {
-				return Schema{}, keyErr
+				return driver.OCISchema{}, keyErr
 			}
 
 			continue
@@ -229,18 +222,18 @@ func parseSchema(body string) (Schema, error) {
 
 		col, err := parseColumn(f)
 		if err != nil {
-			return Schema{}, err
+			return driver.OCISchema{}, err
 		}
 
 		s.Columns = append(s.Columns, col)
 	}
 
 	if !keyed {
-		return Schema{}, cerrors.New(cerrors.InvalidArgument, "CREATE TABLE declares no PRIMARY KEY")
+		return driver.OCISchema{}, cerrors.New(cerrors.InvalidArgument, "CREATE TABLE declares no PRIMARY KEY")
 	}
 
 	if err := validateSchema(&s); err != nil {
-		return Schema{}, err
+		return driver.OCISchema{}, err
 	}
 
 	return s, nil
@@ -249,9 +242,9 @@ func parseSchema(body string) (Schema, error) {
 // validateSchema checks that every key column is declared and that the
 // primary key fits the portable partition/sort key pair. Identifiers fold
 // case, so key columns are rewritten to their declared spelling.
-func validateSchema(s *Schema) error {
+func validateSchema(s *driver.OCISchema) error {
 	for i, c := range s.Columns {
-		if schemaColumn(&Schema{Columns: s.Columns[:i]}, c.Name) >= 0 {
+		if schemaColumn(&driver.OCISchema{Columns: s.Columns[:i]}, c.Name) >= 0 {
 			return cerrors.Newf(cerrors.InvalidArgument, "column %q is declared twice", c.Name)
 		}
 	}
@@ -290,7 +283,7 @@ func validateSchema(s *Schema) error {
 }
 
 // declaredColumns maps key column names onto their declared spelling.
-func declaredColumns(s *Schema, names []string) ([]string, error) {
+func declaredColumns(s *driver.OCISchema, names []string) ([]string, error) {
 	out := make([]string, 0, len(names))
 
 	for _, k := range names {
@@ -307,7 +300,7 @@ func declaredColumns(s *Schema, names []string) ([]string, error) {
 
 // schemaColumn returns the position of a column, matching case-insensitively
 // as Oracle NoSQL identifiers do, or -1.
-func schemaColumn(s *Schema, name string) int {
+func schemaColumn(s *driver.OCISchema, name string) int {
 	for i, c := range s.Columns {
 		if strings.EqualFold(c.Name, name) {
 			return i
@@ -319,7 +312,7 @@ func schemaColumn(s *Schema, name string) int {
 
 // requireDefault refuses a NOT NULL non-key column without a DEFAULT, which
 // the Oracle NoSQL grammar requires.
-func requireDefault(col *Column) error {
+func requireDefault(col *driver.OCIColumn) error {
 	if !col.IsNullable && !col.HasDefault {
 		return cerrors.Newf(cerrors.InvalidArgument, "column %q is NOT NULL and declares no DEFAULT", col.Name)
 	}
@@ -395,26 +388,26 @@ func parseShardGroup(part string) ([]string, error) {
 
 // parseColumn reads NAME TYPE [DEFAULT value] [NOT NULL], the two modifiers in
 // either order.
-func parseColumn(field string) (Column, error) {
+func parseColumn(field string) (driver.OCIColumn, error) {
 	words := splitWords(field)
 	if len(words) < 2 { //nolint:mnd // a column is at least a name and a type
-		return Column{}, cerrors.Newf(cerrors.InvalidArgument, "column %q declares no type", field)
+		return driver.OCIColumn{}, cerrors.Newf(cerrors.InvalidArgument, "column %q declares no type", field)
 	}
 
 	name, err := requireIdentifier(words[0], "column name")
 	if err != nil {
-		return Column{}, err
+		return driver.OCIColumn{}, err
 	}
 
 	typeName, err := parseColumnType(words[1])
 	if err != nil {
-		return Column{}, err
+		return driver.OCIColumn{}, err
 	}
 
-	col := Column{Name: name, Type: typeName, IsNullable: true}
+	col := driver.OCIColumn{Name: name, Type: typeName, IsNullable: true}
 
 	if err := parseColumnModifiers(&col, words[2:]); err != nil {
-		return Column{}, err
+		return driver.OCIColumn{}, err
 	}
 
 	return col, nil
@@ -439,7 +432,7 @@ func parseColumnType(word string) (string, error) {
 // parseColumnModifiers applies NOT NULL and DEFAULT, whose value is one
 // quoted or bare word. Anything else, the generated, counter and comment
 // modifiers among them, is named and refused.
-func parseColumnModifiers(col *Column, words []string) error {
+func parseColumnModifiers(col *driver.OCIColumn, words []string) error {
 	for i := 0; i < len(words); i++ {
 		switch {
 		case strings.EqualFold(words[i], "NOT") && i+1 < len(words) && strings.EqualFold(words[i+1], "NULL"):
@@ -570,7 +563,7 @@ func parseAlterTTL(d *DDL, rest string) (*DDL, error) {
 // parseTTLClause reads a trailing USING TTL n DAYS|HOURS. An empty clause
 // returns nil; anything else trailing is an error, so a clause the mock does
 // not model is never accepted and ignored.
-func parseTTLClause(clause string) (*TTL, error) {
+func parseTTLClause(clause string) (*driver.OCITTL, error) {
 	words := strings.Fields(clause)
 	if len(words) == 0 {
 		return nil, nil //nolint:nilnil // no clause is not an error
@@ -593,7 +586,7 @@ func parseTTLClause(clause string) (*TTL, error) {
 			"TTL unit %q is not supported; OCI reports a table's TTL in DAYS", words[3])
 	}
 
-	return &TTL{Days: n}, nil
+	return &driver.OCITTL{Days: n}, nil
 }
 
 // cutKeyword strips a leading keyword phrase, reporting whether it was there.
@@ -715,15 +708,15 @@ func requireIdentifier(s, what string) (string, error) {
 
 // schemaFromConfig derives the OCI schema a portable table config implies.
 // The portable shape declares no types, so every column is a STRING.
-func schemaFromConfig(cfg *driver.TableConfig) Schema {
-	s := Schema{
-		Columns:    []Column{{Name: cfg.PartitionKey, Type: typeString}},
+func schemaFromConfig(cfg *driver.TableConfig) driver.OCISchema {
+	s := driver.OCISchema{
+		Columns:    []driver.OCIColumn{{Name: cfg.PartitionKey, Type: typeString}},
 		PrimaryKey: []string{cfg.PartitionKey},
 		ShardKey:   []string{cfg.PartitionKey},
 	}
 
 	if cfg.SortKey != "" {
-		s.Columns = append(s.Columns, Column{Name: cfg.SortKey, Type: typeString})
+		s.Columns = append(s.Columns, driver.OCIColumn{Name: cfg.SortKey, Type: typeString})
 		s.PrimaryKey = append(s.PrimaryKey, cfg.SortKey)
 	}
 
@@ -732,7 +725,7 @@ func schemaFromConfig(cfg *driver.TableConfig) Schema {
 
 // ddlFromSchema renders the CREATE TABLE statement a schema corresponds to,
 // so a table created through the portable API still reports one.
-func ddlFromSchema(name string, s *Schema) string {
+func ddlFromSchema(name string, s *driver.OCISchema) string {
 	cols := make([]string, 0, len(s.Columns))
 	for _, c := range s.Columns {
 		cols = append(cols, c.Name+" "+c.Type)
@@ -753,8 +746,8 @@ func ddlFromSchema(name string, s *Schema) string {
 }
 
 // indexFromGSI projects a portable index config onto the OCI shape.
-func indexFromGSI(cfg *driver.GSIConfig) IndexSpec {
-	spec := IndexSpec{Name: cfg.Name, Columns: []string{cfg.PartitionKey}}
+func indexFromGSI(cfg *driver.GSIConfig) driver.OCIIndexSpec {
+	spec := driver.OCIIndexSpec{Name: cfg.Name, Columns: []string{cfg.PartitionKey}}
 	if cfg.SortKey != "" {
 		spec.Columns = append(spec.Columns, cfg.SortKey)
 	}

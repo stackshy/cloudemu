@@ -9,13 +9,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
-// Public IP lifetimes. OCI's reserved IPs outlive the resource they are
-// assigned to; ephemeral ones do not.
-const (
-	LifetimeReserved  = "RESERVED"
-	LifetimeEphemeral = "EPHEMERAL"
-)
-
 type publicIPData struct {
 	AllocationID string
 	Address      string
@@ -36,7 +29,7 @@ func (m *Mock) AllocateAddress(_ context.Context, cfg driver.ElasticIPConfig) (*
 
 	lifetime := cfg.AllocationMethod
 	if lifetime == "" {
-		lifetime = LifetimeReserved
+		lifetime = driver.OCILifetimeReserved
 	}
 
 	id := m.newOCID(typePublicIP)
