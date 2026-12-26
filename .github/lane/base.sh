@@ -1,0 +1,1 @@
+git checkout -q b16759d5f -- . && rm -f providers/azure/cosmosdb/container_attrs.go providers/azure/cosmosdb/container_attrs_test.go && go test -count=60 -run TestGuardRestoreHasNoSideEffects ./persist
