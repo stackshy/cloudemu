@@ -1,5 +1,4 @@
 server/aws/aws.go:import providers/aws/eks/driver	debt	H1	WS4-02c
-server/aws/aws.go:import providers/aws/resourceexplorer2	debt	H1	WS2-22
 server/aws/aws.go:import providers/kubernetes	debt	H1	WS4-02c
 server/aws/dynamodb/streams.go:import providers/aws/dynamodb	debt	H1	WS4-02c
 server/aws/eks/access_entries.go:import providers/aws/eks/driver	debt	H1	WS4-02c
@@ -17,7 +16,6 @@ server/aws/emr/handler.go:import providers/aws/emr	debt	H1	DEF-driver-aws-emr
 server/aws/redshift/event_subscription.go:import providers/aws/redshift	debt	H1	WS4-02c
 server/aws/redshift/handler.go:import providers/aws/redshift	debt	H1	WS4-02c
 server/aws/redshift/parameter_group.go:import providers/aws/redshift	debt	H1	WS4-02c
-server/aws/resourceexplorer2/handler.go:import providers/aws/resourceexplorer2	debt	H1	WS2-22
 server/aws/s3/notification.go:import providers/aws/s3	debt	H1	WS4-02c
 server/aws/sqs/authz.go:import providers/aws/sqs	debt	H1	WS4-02c
 server/aws/sqs/query.go:import providers/aws/sqs	debt	H1	WS4-02c

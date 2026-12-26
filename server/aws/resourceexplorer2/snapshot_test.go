@@ -3,6 +3,7 @@ package resourceexplorer2_test
 import (
 	"context"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -10,6 +11,8 @@ import (
 	rextypes "github.com/aws/aws-sdk-go-v2/service/resourceexplorer2/types"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/persist"
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
@@ -22,6 +25,32 @@ func rexClientFor(t *testing.T, cloud *awsprovider.Provider) *rex.Client {
 	t.Cleanup(ts.Close)
 
 	return newREXClient(t, ts.URL)
+}
+
+// failOperation fails one Resource Explorer operation.
+type failOperation string
+
+func (op failOperation) Intercept(ctx context.Context, c *config.Call, next func(context.Context) error) error {
+	if c.Service == "resourceexplorer2" && c.Operation == string(op) {
+		return cerrors.New(cerrors.NotFound, "injected fault")
+	}
+
+	return next(ctx)
+}
+
+// TestInterceptorReachesResourceExplorer proves a fault rule reaches the
+// operations the handler serves, reads of the default view included.
+func TestInterceptorReachesResourceExplorer(t *testing.T) {
+	ctx := context.Background()
+	c := rexClientFor(t, cloudemu.NewAWS(config.WithInterceptors(failOperation("GetDefaultView"))))
+
+	if _, err := c.GetDefaultView(ctx, &rex.GetDefaultViewInput{}); err == nil || !strings.Contains(err.Error(), "injected fault") {
+		t.Fatalf("GetDefaultView under a fault rule = %v, want the injected fault", err)
+	}
+
+	if _, err := c.ListViews(ctx, &rex.ListViewsInput{}); err != nil {
+		t.Fatalf("ListViews has no rule: %v", err)
+	}
 }
 
 // TestViewsSurviveProviderRestore drives the real client: a view, the

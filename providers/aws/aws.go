@@ -254,7 +254,7 @@ type Provider struct {
 	STS *sts.API `snapshot:"sts,global"`
 	// ResourceExplorer holds the region's Resource Explorer views, indexes and
 	// default view.
-	ResourceExplorer *resourceexplorer2.Mock `snapshot:"resourceexplorer"`
+	ResourceExplorer *resourceexplorer2.API `snapshot:"resourceexplorer"`
 	// OCM is the account-wide ROSA cluster manager the AWS endpoint serves.
 	OCM               *ocm.API `snapshot:"ocm,global"`
 	ResourceDiscovery *resourcediscovery.Engine
@@ -424,7 +424,7 @@ func newProviderMocks(o *config.Options, chain *intercept.Chain, g *GlobalServic
 		CloudFront:          g.CloudFront,
 		SavingsPlans:        g.SavingsPlans,
 		STS:                 g.STS,
-		ResourceExplorer:    resourceexplorer2.New(o),
+		ResourceExplorer:    resourceexplorer2.NewAPI(resourceexplorer2.New(o), chain, "resourceexplorer2"),
 		OCM:                 g.OCM,
 		AccountID:           o.AccountID,
 		Region:              o.Region,

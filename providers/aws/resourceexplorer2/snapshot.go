@@ -6,14 +6,15 @@ import (
 	"fmt"
 
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/services/resourceexplorer2/driver"
 )
 
 var _ snapshot.Snapshottable = (*Mock)(nil)
 
 type rxSnapshot struct {
-	Views       map[string]*View  `json:"views,omitempty"`
-	Indexes     map[string]*Index `json:"indexes"` // kept when empty, so a deleted index stays deleted
-	DefaultView string            `json:"defaultView,omitempty"`
+	Views       map[string]*driver.View  `json:"views,omitempty"`
+	Indexes     map[string]*driver.Index `json:"indexes"` // kept when empty, so a deleted index stays deleted
+	DefaultView string                   `json:"defaultView,omitempty"`
 }
 
 // Snapshot captures the views, indexes and default view. IncludeBodies is
