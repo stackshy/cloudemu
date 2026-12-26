@@ -63,14 +63,10 @@ func gcpRows() []servetest.Case {
 		{Name: "gcp/vpc/peering+range", Create: vpcPeeringCreate, Read: vpcPeeringRead, Want: vpcPeeringWant()},
 		{Name: "gcp/operation/gke", Create: gkeOpCreate, Read: gkeOpRead, Want: gkeOpWant()},
 		{Name: "gcp/operation/resourcemanager", Create: crmOpCreate, Read: crmOpRead, Want: crmOpWant()},
-		{
-			Name: "gcp/operation/sql", Create: sqlOpCreate, Read: sqlOpRead, Want: sqlOpWant(),
-			Gap: &servetest.Gap{Issues: []string{"C1"}, Symptom: `operation .*404`},
-		},
+		{Name: "gcp/operation/sql", Create: sqlOpCreate, Read: sqlOpRead, Want: sqlOpWant()},
 		{
 			Name: "gcp/operation/name-not-reused-sql", Create: sqlNamesCreate, Read: sqlNamesRead, Check: sqlNamesCheck,
 			Want: sqlNamesWant(),
-			Gap:  &servetest.Gap{Issues: []string{"A3", "C1"}, Symptom: "name reused"},
 		},
 		{
 			Name: "gcp/cloudrun/list-operations", Create: runOpsCreate, Read: runOpsRead, Want: runOpsWant(),

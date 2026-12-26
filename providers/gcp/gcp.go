@@ -161,8 +161,7 @@ type Provider struct {
 	// ResourceIAM holds the getIamPolicy/setIamPolicy policies of resources
 	// with no IAM model of their own (BigQuery, Spanner, Cloud DNS, ...).
 	ResourceIAM *resourceiam.Mock `snapshot:"resourceiam"`
-	// ResourceManager holds Cloud Resource Manager projects and their
-	// operations.
+	// ResourceManager holds Cloud Resource Manager projects.
 	ResourceManager *resourcemanagerprov.Mock `snapshot:"resourcemanager"`
 	// Operations holds the records of the long-running operations the services
 	// started, which a client polls.
@@ -247,14 +246,13 @@ func New(opts ...config.Option) *Provider {
 		ServiceNetworking:    servicenetworkingprov.New(),
 		CloudAsset:           cloudassetprov.New(),
 		ResourceIAM:          resourceiam.New(),
-		ResourceManager:      resourcemanagerprov.New(),
+		ResourceManager:      resourcemanagerprov.New(o.Clock, ops),
 		Operations:           operations.NewAPI(ops, chain, "operations"),
 		ProjectID:            o.ProjectID,
 		Region:               o.Region,
 		Clock:                o.Clock,
 		EnforceAuth:          o.EnforceAuth,
 	}
-	p.ResourceManager.SetClock(o.Clock)
 	p.NetworkConnectivity.SetProjectNumberResolver(p.ResourceManager.IDForNumber)
 	p.GCE.SetMonitoring(p.CloudMonitoring.Mock)
 	// Instances and internal forwarding rules lease their IPs in the VPC's
