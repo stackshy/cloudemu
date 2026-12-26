@@ -278,10 +278,10 @@ func buildIndexRecord(p *adminPath, body map[string]any) (indexRecord, error) {
 }
 
 // indexDensity returns the density of an index create body. SPARSE_ALL is the
-// default of a Standard edition database.
+// default of a Standard edition database. A JSON null is an unset field.
 func indexDensity(body map[string]any) (string, error) {
-	raw, present := body["density"]
-	if !present || raw == "DENSITY_UNSPECIFIED" || raw == float64(0) {
+	raw := body["density"]
+	if raw == nil || raw == "DENSITY_UNSPECIFIED" || raw == float64(0) {
 		return densitySparseAll, nil
 	}
 
@@ -344,7 +344,8 @@ func indexIDOf(rec *indexRecord, body map[string]any, density string, enterprise
 	}
 
 	definition, err := json.Marshal([]any{
-		rec.queryScope, rec.apiScope, density, body["multikey"], body["unique"], body["searchIndexOptions"], modes,
+		rec.queryScope, rec.apiScope, density, boolSetting(body, "multikey"), boolSetting(body, "unique"),
+		body["searchIndexOptions"], modes,
 	})
 	if err != nil {
 		return "", err
@@ -353,6 +354,16 @@ func indexIDOf(rec *indexRecord, body map[string]any, density string, enterprise
 	sum := sha256.Sum256(definition)
 
 	return "index-" + hex.EncodeToString(sum[:indexIDBytes]), nil
+}
+
+// boolSetting returns body[key] with an explicit false as nil: for a proto3 bool,
+// absent, null and false are the same value.
+func boolSetting(body map[string]any, key string) any {
+	if body[key] == false {
+		return nil
+	}
+
+	return body[key]
 }
 
 // parseIndexFields normalizes the fields array of an index create body.

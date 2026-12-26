@@ -911,8 +911,8 @@ func TestFirestoreAdminCreateIndexRejectsInvalid(t *testing.T) {
 
 // TestFirestoreAdminCreateIndexDuplicate checks that an index with the same
 // definition as an existing one is refused, also when only the implied last
-// __name__ field is spelled out, and that the remaining forms Google documents,
-// including one-field ones, are accepted.
+// __name__ field or a default (null or false) is spelled out, and that the
+// remaining forms Google documents, including one-field ones, are accepted.
 func TestFirestoreAdminCreateIndexDuplicate(t *testing.T) {
 	ts, _ := newAdminTestServer(t)
 
@@ -924,6 +924,10 @@ func TestFirestoreAdminCreateIndexDuplicate(t *testing.T) {
 		first,
 		`{"queryScope":1,"apiScope":0,"fields":[{"fieldPath":"a","order":1},{"fieldPath":"b","order":2}]}`,
 		`{"fields":[{"fieldPath":"a","order":"ASCENDING"},{"fieldPath":"b","order":"DESCENDING"},{"fieldPath":"__name__","order":"DESCENDING"}]}`,
+		`{"density":null,"fields":[{"fieldPath":"a","order":"ASCENDING"},{"fieldPath":"b","order":"DESCENDING"}]}`,
+		`{"multikey":false,"fields":[{"fieldPath":"a","order":"ASCENDING"},{"fieldPath":"b","order":"DESCENDING"}]}`,
+		`{"unique":false,"fields":[{"fieldPath":"a","order":"ASCENDING"},{"fieldPath":"b","order":"DESCENDING"}]}`,
+		`{"multikey":null,"unique":null,"fields":[{"fieldPath":"a","order":"ASCENDING"},{"fieldPath":"b","order":"DESCENDING"}]}`,
 	} {
 		expectREST(t, ts, http.MethodPost, indexTestPath, body, http.StatusConflict, "ALREADY_EXISTS")
 	}
@@ -936,10 +940,16 @@ func TestFirestoreAdminCreateIndexDuplicate(t *testing.T) {
 		`{"fields":[{"fieldPath":"v","vectorConfig":{"dimension":3,"flat":{}}}]}`,
 		`{"fields":[{"fieldPath":"v","vectorConfig":{"dimension":4,"flat":{}}}]}`,
 		`{"apiScope":"MONGODB_COMPATIBLE_API","fields":[{"fieldPath":"a","order":"ASCENDING"}]}`,
+		`{"unique":true,"fields":[{"fieldPath":"a","order":"ASCENDING"},{"fieldPath":"b","order":"DESCENDING"}]}`,
+		`{"apiScope":"MONGODB_COMPATIBLE_API","multikey":true,"fields":[{"fieldPath":"a","order":"ASCENDING"},{"fieldPath":"b","order":"DESCENDING"}]}`,
 		`{"density":"SPARSE_ANY","fields":[{"fieldPath":"a","order":"ASCENDING"}]}`,
 	} {
 		expectREST(t, ts, http.MethodPost, indexTestPath, body, http.StatusOK, `"done":true`)
 	}
+
+	// A null density is an unset one, also for the first index of a definition.
+	expectREST(t, ts, http.MethodPost, strings.Replace(indexTestPath, "/c/", "/e/", 1),
+		`{"density":null,"fields":[{"fieldPath":"a","order":"ASCENDING"},{"fieldPath":"b","order":"DESCENDING"}]}`, http.StatusOK, `"done":true`)
 
 	// The same definition in another collection group is another index.
 	expectREST(t, ts, http.MethodPost, strings.Replace(indexTestPath, "/c/", "/d/", 1), first, http.StatusOK, `"done":true`)
