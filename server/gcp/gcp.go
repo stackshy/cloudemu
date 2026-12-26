@@ -566,7 +566,10 @@ func handlers(d Drivers) ([]server.Handler, *oauth.Store, *iam.Handler) {
 	// the poller replays their typed response and 404s an operation name that
 	// was never created (as real GCP does).
 	opsReg := lro.NewRegistry()
-	lroH := lro.New(d.Operations, nil)
+	lroH := lro.New(d.Operations, map[string]gcprest.ResultRenderer{
+		sdrv.FunctionOperationService:   cloudfunctions.OperationRenderer{},
+		cloudrundriver.OperationService: cloudrunsrv.OperationRenderer{},
+	})
 	lroH.SetOperationRegistry(opsReg)
 	hs = append(hs, lroH)
 
@@ -671,7 +674,6 @@ func handlers(d Drivers) ([]server.Handler, *oauth.Store, *iam.Handler) {
 		}
 
 		cfHandler = cloudfunctions.New(d.CloudFunctions, cfOpts...)
-		cfHandler.SetOperationRegistry(opsReg)
 		cfHandler.SetIAMStore(iamStore)
 
 		if d.CloudRun != nil {
@@ -680,15 +682,19 @@ func handlers(d Drivers) ([]server.Handler, *oauth.Store, *iam.Handler) {
 		}
 
 		hs = append(hs, cfHandler)
+
+		if d.Operations != nil {
+			hs = append(hs, cloudfunctions.NewOperations(d.Operations))
+		}
 	}
 
-	// Cloud Run matches /v2/projects/{p}/locations/{l}/{jobs|operations}[/…].
+	// Cloud Run matches /v2/projects/{p}/locations/{l}/{jobs|services}[/…], and
+	// its operations handler the operations Cloud Functions did not claim above.
 	// Its locations+jobs guard keeps it disjoint from Cloud Logging's
 	// /v2/projects/{p}/logs paths, so registration order between the two is
 	// unconstrained; registered here alongside the other /v2 handlers.
 	if d.CloudRun != nil {
 		crH := cloudrunsrv.New(d.CloudRun)
-		crH.SetOperationRegistry(opsReg)
 		crH.SetIAMStore(iamStore)
 
 		if ms := d.Metastore; ms != nil {
@@ -700,6 +706,10 @@ func handlers(d Drivers) ([]server.Handler, *oauth.Store, *iam.Handler) {
 		}
 
 		hs = append(hs, crH)
+
+		if d.Operations != nil {
+			hs = append(hs, cloudrunsrv.NewOperations(d.Operations))
+		}
 	}
 
 	// PubSub matches /v1/projects/{p}/{topics|subscriptions}/...; register

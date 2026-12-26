@@ -5118,6 +5118,10 @@
         "doc": "DeleteRevision removes a single revision of a service."
       },
       {
+        "name": "DeleteRevisionWithOptions",
+        "doc": "DeleteRevisionWithOptions is DeleteRevision with an etag precondition and"
+      },
+      {
         "name": "DeleteService",
         "doc": "DeleteService removes a service and its revisions."
       },
@@ -20963,6 +20967,28 @@
       }
     ],
     "optionalCapabilities": [
+      {
+        "name": "FunctionDocuments",
+        "doc": "FunctionDocuments is an optional capability of a Cloud Functions backend. It",
+        "operations": [
+          {
+            "name": "DeleteFunctionDocument",
+            "doc": "DeleteFunctionDocument removes the document of a function. A function"
+          },
+          {
+            "name": "Document",
+            "doc": "Document returns the document stored under key (DocumentKey)."
+          },
+          {
+            "name": "DocumentKeys",
+            "doc": "DocumentKeys returns the keys that start with prefix, in order."
+          },
+          {
+            "name": "WriteFunctionDocument",
+            "doc": "WriteFunctionDocument stores the document of a function, replacing any"
+          }
+        ]
+      },
       {
         "name": "LayerContents",
         "doc": "LayerContents reads back the zip a layer version was published with.",

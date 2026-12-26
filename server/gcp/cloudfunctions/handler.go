@@ -27,18 +27,17 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	cfprov "github.com/stackshy/cloudemu/v2/providers/gcp/cloudfunctions"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
-	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
 	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpenum"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
@@ -73,10 +72,6 @@ const (
 	actionSetIamPolicy = "setIamPolicy"
 	// actionTestIamPermissions returns the caller's held permission subset.
 	actionTestIamPermissions = "testIamPermissions"
-	// gen2OpPrefix namespaces the v2 (gen2) long-running-operation ids this
-	// handler mints so its operation polls stay disjoint from Cloud Run's, which
-	// also matches /v2/projects/{p}/locations/{l}/operations/... paths.
-	gen2OpPrefix = "cf2-"
 	// gen1 defaults populated onto a v1 function's output-only metadata.
 	defaultIngress        = "ALLOW_ALL"
 	defaultDockerRegistry = "ARTIFACT_REGISTRY"
@@ -126,11 +121,7 @@ type Handler struct {
 	// metadata and gen2 (v2 API) functions, which are an entirely different
 	// shape (buildConfig/serviceConfig/eventTrigger, Cloud Run-backed). The
 	// backend keeps them so snapshots carry them.
-	docs documentStore
-	// ops records every operation this handler mints (gen1 and gen2) so a
-	// poll replays it and an unknown name is 404 NOT_FOUND, as real Cloud
-	// Functions answers.
-	ops *lro.Registry
+	docs sdrv.FunctionDocuments
 }
 
 // SetIAMStore wires the shared resource IAM store.
@@ -152,10 +143,9 @@ func New(fn sdrv.Serverless, opts ...Option) *Handler {
 		fn:      fn,
 		uploads: uploads,
 		iam:     resourceiam.New(),
-		ops:     lro.NewRegistry(),
 	}
 
-	docs, ok := fn.(documentStore)
+	docs, ok := fn.(sdrv.FunctionDocuments)
 	if !ok {
 		docs = cfprov.NewDocuments()
 	}
@@ -169,32 +159,17 @@ func New(fn sdrv.Serverless, opts ...Option) *Handler {
 	return h
 }
 
-// SetOperationRegistry records this handler's operations in the server-wide
-// registry instead of its own.
-func (h *Handler) SetOperationRegistry(reg *lro.Registry) { h.ops = reg }
-
-// writeGen1Op mints a completed gen1 operation (operations/{id}) carrying
-// response, records it so a later Operations.Get replays it, and writes it.
-func (h *Handler) writeGen1Op(w http.ResponseWriter, response map[string]any) {
-	name := "operations/" + opmeta.NewID(time.Now())
-	h.ops.Register(name, response)
-
-	writeJSON(w, http.StatusOK, operation{Name: name, Done: true, Response: response})
-}
-
-// Matches accepts paths that look like Cloud Functions v1: either an LRO poll
-// (/v1/operations/...) or a /v1/projects/{p}/locations/{l}/functions[/...]
-// path. The locations+functions segment guards us from shadowing Firestore's
+// Matches accepts /v1/projects/{p}/locations/{l}/functions[/...] paths and
+// their v2 counterparts; OperationsHandler serves the operation polls. The
+// locations+functions segment guards us from shadowing Firestore's
 // /v1/projects/{p}/databases/... URLs.
 func (*Handler) Matches(r *http.Request) bool {
 	path := canonicalPath(r.URL.Path)
 
-	if strings.HasPrefix(path, "/v1/operations/") {
-		return true
-	}
-
 	if strings.HasPrefix(path, v2PathPrefix) {
-		return matchesV2(path)
+		_, ok := parseV2Path(path)
+
+		return ok
 	}
 
 	if !strings.HasPrefix(path, pathPrefix) {
@@ -262,11 +237,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	if strings.HasPrefix(r.URL.Path, v2PathPrefix) {
 		h.serveV2(w, r)
-		return
-	}
-
-	if strings.HasPrefix(r.URL.Path, "/v1/operations/") {
-		h.serveOperation(w, r)
 		return
 	}
 
@@ -423,17 +393,6 @@ func parseGCSURL(raw string) (bucket, object string, ok bool) {
 	return rest[:i], rest[i+1:], true
 }
 
-// serveOperation answers GET /v1/operations/{name} with the recorded
-// operation, or 404 for a name this handler never minted.
-func (h *Handler) serveOperation(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
-		return
-	}
-
-	lro.ServeGet(w, h.ops, strings.TrimPrefix(r.URL.Path, "/v1/"))
-}
-
 func (h *Handler) create(w http.ResponseWriter, r *http.Request, p functionPath) {
 	// Real Cloud Functions accepts the function name in either the body or as a
 	// "?functionId=" query parameter. SDKs use the body.
@@ -491,11 +450,17 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request, p functionPath)
 
 	scope := p
 	scope.name = name
-	h.putGen1Meta(scope.fullName(), newGen1Meta(&body, p.project))
 
-	resource := h.toCloudFunction(info, p)
+	if err = h.putGen1Meta(r.Context(), scope.fullName(), newGen1Meta(&body, p.project)); err != nil {
+		_ = h.fn.DeleteFunction(r.Context(), name)
 
-	h.writeGen1Op(w, resourceAsResponse(resource, "CloudFunction"))
+		writeErr(w, err)
+
+		return
+	}
+
+	response, err := gcprest.TypedAny(h.toCloudFunction(info, p), gen1FunctionTypeURL)
+	writeOp(w, r, response, err)
 }
 
 // validateGen1Create applies the v1 create rules before any source is staged
@@ -672,10 +637,13 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request, p functionPath)
 	// A deploy bumps versionId and cuts a fresh build, matching real Cloud
 	// Functions, and applies the gen1 metadata carried in the PATCH body under the
 	// request's update mask (so a masked field can be cleared).
-	h.bumpGen1Meta(p.fullName(), &body, p.project, parseUpdateMask(r.URL.Query()))
+	if err = h.bumpGen1Meta(r.Context(), p.fullName(), &body, p.project, parseUpdateMask(r.URL.Query())); err != nil {
+		writeErr(w, err)
+		return
+	}
 
-	resource := h.toCloudFunction(info, p)
-	h.writeGen1Op(w, resourceAsResponse(resource, "CloudFunction"))
+	response, err := gcprest.TypedAny(h.toCloudFunction(info, p), gen1FunctionTypeURL)
+	writeOp(w, r, response, err)
 }
 
 func (h *Handler) delete(w http.ResponseWriter, r *http.Request, p functionPath) {
@@ -690,13 +658,14 @@ func (h *Handler) delete(w http.ResponseWriter, r *http.Request, p functionPath)
 	}
 
 	key := p.fullName()
-
-	h.mu.Lock()
-	h.docs.DeleteDocument(gen1DocPrefix + key)
-	h.mu.Unlock()
 	h.iam.Delete(key)
 
-	h.writeGen1Op(w, emptyResponse())
+	if err := h.removeDocument(r.Context(), sdrv.FunctionDocumentDelete{Generation: sdrv.FunctionGen1, Name: key}); err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	writeOp(w, r, opmeta.Empty(), nil)
 }
 
 func (h *Handler) serveCall(w http.ResponseWriter, r *http.Request, p functionPath) {
@@ -839,8 +808,14 @@ func (h *Handler) toCloudFunction(info *sdrv.FunctionInfo, p functionPath) cloud
 	scope := p
 	scope.name = info.Name
 
-	meta := h.gen1MetaFor(scope.fullName(), p.project)
+	return cloudFunctionOf(info, scope, h.gen1MetaFor(scope.fullName(), p.project))
+}
 
+// cloudFunctionOf renders the v1 resource at scope from the function and its
+// metadata.
+//
+//nolint:gocritic // hugeParam: meta is the caller's own copy.
+func cloudFunctionOf(info *sdrv.FunctionInfo, scope functionPath, meta gen1Meta) cloudFunction {
 	cf := cloudFunction{
 		Name:                       scope.fullName(),
 		Status:                     "ACTIVE",
@@ -881,27 +856,6 @@ func (h *Handler) toCloudFunction(info *sdrv.FunctionInfo, p functionPath) cloud
 	}
 
 	return cf
-}
-
-//nolint:gocritic // cf is the response body shape; one copy per LRO response is fine.
-func resourceAsResponse(cf cloudFunction, kind string) map[string]any {
-	b, err := json.Marshal(cf)
-	if err != nil {
-		return nil
-	}
-
-	out := map[string]any{
-		anyTypeKey: "type.googleapis.com/google.cloud.functions.v1." + kind,
-	}
-
-	var fields map[string]any
-	_ = json.Unmarshal(b, &fields)
-
-	for k, v := range fields {
-		out[k] = v
-	}
-
-	return out
 }
 
 // decodeJSON decodes the request body into v. Numeric enums at the paths in
