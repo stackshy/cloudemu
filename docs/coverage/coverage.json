@@ -12762,6 +12762,81 @@
     ],
     "optionalCapabilities": [
       {
+        "name": "CloudKMS",
+        "doc": "CloudKMS is the cloudkms.googleapis.com v1 surface, implemented by the GCP",
+        "operations": [
+          {
+            "name": "AsymmetricDecrypt"
+          },
+          {
+            "name": "AsymmetricSign"
+          },
+          {
+            "name": "CreateCryptoKey"
+          },
+          {
+            "name": "CreateCryptoKeyVersion",
+            "doc": "CreateCryptoKeyVersion adds a version in state, ENABLED when empty."
+          },
+          {
+            "name": "CreateKeyRing"
+          },
+          {
+            "name": "Decrypt"
+          },
+          {
+            "name": "DestroyCryptoKeyVersion"
+          },
+          {
+            "name": "Encrypt",
+            "doc": "Encrypt uses the version ref names, or the key's primary version."
+          },
+          {
+            "name": "GenerateRandomBytes"
+          },
+          {
+            "name": "GetCryptoKey"
+          },
+          {
+            "name": "GetCryptoKeyVersion"
+          },
+          {
+            "name": "GetKeyRing"
+          },
+          {
+            "name": "GetPublicKey"
+          },
+          {
+            "name": "ListCryptoKeyVersions"
+          },
+          {
+            "name": "ListCryptoKeys"
+          },
+          {
+            "name": "ListKeyRings"
+          },
+          {
+            "name": "MacSign"
+          },
+          {
+            "name": "MacVerify"
+          },
+          {
+            "name": "RestoreCryptoKeyVersion"
+          },
+          {
+            "name": "UpdateCryptoKey"
+          },
+          {
+            "name": "UpdateCryptoKeyPrimaryVersion"
+          },
+          {
+            "name": "UpdateCryptoKeyVersion",
+            "doc": "UpdateCryptoKeyVersion moves a version between ENABLED and DISABLED; an"
+          }
+        ]
+      },
+      {
         "name": "Crypto",
         "doc": "Crypto is the cryptographic surface of KMS. It is embedded in the KMS",
         "operations": [
@@ -18511,20 +18586,45 @@
     }
   },
   {
-    "service": "resourcemanager",
-    "interface": "provider-native",
+    "service": "resourceiam",
+    "interface": "ResourceIAM",
     "operations": [
       {
-        "name": "CreateProject"
+        "name": "DeleteIamPolicies",
+        "doc": "DeleteIamPolicies drops the policy of name and of every resource below"
       },
       {
-        "name": "DeleteProject"
+        "name": "GetIamPolicy",
+        "doc": "GetIamPolicy returns the policy of name, or version 1 with the initial"
       },
       {
-        "name": "GetAncestry"
+        "name": "SetIamPolicy",
+        "doc": "SetIamPolicy writes p and returns the stored policy with its new etag."
       },
       {
-        "name": "GetIamPolicy"
+        "name": "TestIamPermissions",
+        "doc": "TestIamPermissions returns the permissions the caller holds on name."
+      }
+    ],
+    "providers": {
+      "gcp": "ResourceIAM"
+    }
+  },
+  {
+    "service": "resourcemanager",
+    "interface": "ResourceManager",
+    "operations": [
+      {
+        "name": "CreateProject",
+        "doc": "CreateProject registers an ACTIVE project. The id stays reserved after"
+      },
+      {
+        "name": "DeleteProject",
+        "doc": "DeleteProject moves the project to DELETE_REQUESTED. It is idempotent."
+      },
+      {
+        "name": "GetAncestry",
+        "doc": "GetAncestry returns the project and the resources above it, bottom up."
       },
       {
         "name": "GetOperation"
@@ -18533,25 +18633,28 @@
         "name": "GetProject"
       },
       {
-        "name": "ListProjects"
+        "name": "ListProjects",
+        "doc": "ListProjects returns the created projects in id order."
       },
       {
-        "name": "MoveProject"
+        "name": "MoveProject",
+        "doc": "MoveProject puts an ACTIVE project under parent."
       },
       {
-        "name": "SearchProjects"
+        "name": "RecordOperation",
+        "doc": "RecordOperation stores a completed operation and returns its name."
       },
       {
-        "name": "SetIamPolicy"
+        "name": "SearchProjects",
+        "doc": "SearchProjects returns the created projects a v3 query matches, in id"
       },
       {
-        "name": "TestIamPermissions"
+        "name": "UndeleteProject",
+        "doc": "UndeleteProject returns a DELETE_REQUESTED project to ACTIVE."
       },
       {
-        "name": "UndeleteProject"
-      },
-      {
-        "name": "UpdateProject"
+        "name": "UpdateProject",
+        "doc": "UpdateProject changes an ACTIVE project."
       }
     ],
     "providers": {

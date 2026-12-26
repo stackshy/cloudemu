@@ -38,7 +38,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpenum"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
-	resourceiamdriver "github.com/stackshy/cloudemu/v2/services/resourceiam/driver"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
@@ -121,7 +120,7 @@ type Handler struct {
 	run RunServices
 	// iam stores function IAM policies keyed by canonical resource name (the
 	// standard way to grant roles/cloudfunctions.invoker to allUsers).
-	iam resourceiamdriver.ResourceIAM
+	iam gcpiam.Store
 	// docs holds the resources with no portable-driver representation: gen1
 	// metadata and gen2 (v2 API) functions, which are an entirely different
 	// shape (buildConfig/serviceConfig/eventTrigger, Cloud Run-backed). The
@@ -134,7 +133,7 @@ type Handler struct {
 }
 
 // SetIAMStore wires the shared resource IAM store.
-func (h *Handler) SetIAMStore(s resourceiamdriver.ResourceIAM) { h.iam = s }
+func (h *Handler) SetIAMStore(s gcpiam.Store) { h.iam = s }
 
 // Option configures a Handler.
 type Option func(*Handler)

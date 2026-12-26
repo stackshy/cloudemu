@@ -6,6 +6,13 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/resourcemanager/driver"
 )
 
+// The filter keys matchTerms knows, besides labels.{key}.
+const (
+	keyID     = "id"
+	keyName   = "name"
+	keyParent = "parent"
+)
+
 // matchTerms applies list filter terms (key:value, ANDed). Keys are id, name,
 // lifecycleState/state, parent.type, parent.id and labels.{key}; a bare word
 // matches the id or name.
@@ -31,7 +38,7 @@ func matchTerm(p *driver.Project, k, v string) bool {
 	case strings.HasPrefix(k, "labels."):
 		got, ok := p.Labels[strings.TrimPrefix(k, "labels.")]
 		return ok && globMatch(got, v)
-	case strings.HasPrefix(k, "parent"):
+	case strings.HasPrefix(k, keyParent):
 		return matchParent(p.Parent, k, v)
 	}
 
@@ -41,9 +48,9 @@ func matchTerm(p *driver.Project, k, v string) bool {
 // matchField handles the plain id, name and state terms.
 func matchField(p *driver.Project, k, v string) bool {
 	switch k {
-	case "id":
+	case keyID:
 		return globMatch(p.ID, v)
-	case "name", "displayname":
+	case keyName, "displayname":
 		return globMatch(p.Name, v)
 	case "lifecyclestate", "state":
 		return strings.EqualFold(p.State, v)
@@ -59,11 +66,11 @@ func matchParent(par *driver.ResourceID, k, v string) bool {
 	}
 
 	switch k {
-	case "parent.type":
+	case keyParent + ".type":
 		return par.Type == v
-	case "parent.id":
+	case keyParent + ".id":
 		return par.ID == v
-	case "parent":
+	case keyParent:
 		return par.Type+"s/"+par.ID == v
 	}
 

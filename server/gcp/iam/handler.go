@@ -46,8 +46,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/server/gcp/oauth"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
-	resourceiamdriver "github.com/stackshy/cloudemu/v2/services/resourceiam/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
@@ -66,7 +66,7 @@ type Handler struct {
 	clock    config.Clock
 	iam      iamdriver.IAM
 	tokens   *oauth.Store
-	policies resourceiamdriver.ResourceIAM
+	policies gcpiam.Store
 }
 
 // New returns an IAM handler backed by drv. clock checks JWT expiry.
@@ -81,7 +81,7 @@ func New(drv iamdriver.IAM, clock config.Clock, opts ...Option) *Handler {
 }
 
 // SetIAMStore sets the store that keeps service account resource policies.
-func (h *Handler) SetIAMStore(s resourceiamdriver.ResourceIAM) { h.policies = s }
+func (h *Handler) SetIAMStore(s gcpiam.Store) { h.policies = s }
 
 // store returns the GCP part of the backend, writing a 501 when the driver
 // does not provide it.

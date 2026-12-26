@@ -149,7 +149,7 @@ func (h *Handler) deleteSnapshot(w http.ResponseWriter, r *http.Request, rp gcpr
 		return
 	}
 
-	h.dropPolicy(rp)
+	h.dropPolicy(r.Context(), rp)
 
 	op := h.ops.RecordDone(hostFromRequest(r), rp.Project, gcprest.ScopeGlobal, "",
 		"snapshots", rp.ResourceName, "delete")

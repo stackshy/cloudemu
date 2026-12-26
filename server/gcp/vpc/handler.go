@@ -42,7 +42,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
-	resourceiamdriver "github.com/stackshy/cloudemu/v2/services/resourceiam/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
@@ -123,7 +122,7 @@ type Handler struct {
 	// real operation and 404s a bogus one. Nil in a package-level server.
 	ops *gcprest.OperationRegistry
 	// iam keeps subnetwork policies keyed by full resource name.
-	iam resourceiamdriver.ResourceIAM
+	iam gcpiam.Store
 	// peerings and subnets reach the provider's network peering and
 	// subnetwork change surfaces; nil when the driver has neither.
 	peerings netdriver.GCPPeerings
@@ -151,7 +150,7 @@ func New(n netdriver.Networking, compute instanceLister) *Handler {
 
 // SetIAMStore makes the handler keep subnetwork policies in s, the store
 // shared with the other GCP handlers.
-func (h *Handler) SetIAMStore(s resourceiamdriver.ResourceIAM) { h.iam = s }
+func (h *Handler) SetIAMStore(s gcpiam.Store) { h.iam = s }
 
 // SetOperationRegistry wires the shared compute-operation registry so the
 // operations this handler mints are resolvable (and unknown names 404) through

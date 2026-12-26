@@ -24,10 +24,10 @@ import (
 	"strings"
 
 	gcecompute "github.com/stackshy/cloudemu/v2/providers/gcp/compute"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
-	resourceiamdriver "github.com/stackshy/cloudemu/v2/services/resourceiam/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
@@ -72,7 +72,7 @@ type Handler struct {
 	// serves.
 	ops *gcprest.OperationRegistry
 	// iam keeps resource policies keyed by full resource name.
-	iam resourceiamdriver.ResourceIAM
+	iam gcpiam.Store
 }
 
 // New returns a Compute handler backed by c. net (may be nil) resolves the

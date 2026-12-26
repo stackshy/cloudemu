@@ -153,7 +153,8 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `resourcegraph` | - | [Resourcegraph](./azure/resourcegraph.md) | - | - | 3 |
 | `resourcegroups` | - | [ResourceGroups](./azure/resourcegroups.md) | - | - | 7 |
 | `resourcegroupstaggingapi` | [Resourcegroupstaggingapi](./aws/resourcegroupstaggingapi.md) | - | - | - | 5 |
-| `resourcemanager` | - | - | [ResourceManager](./gcp/resourcemanager.md) | - | 13 |
+| `resourceiam` | - | - | [ResourceIAM](./gcp/resourceiam.md) | - | 4 |
+| `resourcemanager` | - | - | [ResourceManager](./gcp/resourcemanager.md) | - | 11 |
 | `route53resolver` | [Route53Resolver](./aws/route53resolver.md) | - | - | - | 72 |
 | `s3control` | [S3Control](./aws/s3control.md) | - | - | - | 3 |
 | `sagemaker` | [SageMaker](./aws/sagemaker.md) | - | - | - | 207 |

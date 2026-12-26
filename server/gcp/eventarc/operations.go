@@ -363,7 +363,7 @@ func (h *Handler) remove(ctx context.Context, rt *route, rule *ebdriver.Rule) er
 		return err
 	}
 
-	gcpiam.DeletePolicies(r.Context(), h.iam, triggerResourceName(rt.project, rt.location, rt.id))
+	gcpiam.DeletePolicies(ctx, h.iam, triggerResourceName(rt.project, rt.location, rt.id))
 
 	meta := decodeTriggerMeta(rule.Description)
 	if h.transport == nil || meta.Subscription == "" {

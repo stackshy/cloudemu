@@ -31,7 +31,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
-	resourceiamdriver "github.com/stackshy/cloudemu/v2/services/resourceiam/driver"
 )
 
 const (
@@ -77,7 +76,7 @@ type Handler struct {
 	// implement it, which leaves those collections unclaimed.
 	resources ebdriver.EventarcResources
 	transport Transport
-	iam       resourceiamdriver.ResourceIAM
+	iam       gcpiam.Store
 
 	// createMu serializes trigger creation.
 	createMu sync.Mutex
@@ -99,7 +98,7 @@ func (h *Handler) SetClock(c config.Clock) {
 }
 
 // SetIAMStore shares the server's resource IAM policy store.
-func (h *Handler) SetIAMStore(s resourceiamdriver.ResourceIAM) { h.iam = s }
+func (h *Handler) SetIAMStore(s gcpiam.Store) { h.iam = s }
 
 // SetOperationRegistry wires the shared LRO poller so created operations are
 // resolvable (with their response) through the full server's operations host.

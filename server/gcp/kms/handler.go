@@ -52,7 +52,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	kmsdriver "github.com/stackshy/cloudemu/v2/services/kms/driver"
-	resourceiamdriver "github.com/stackshy/cloudemu/v2/services/resourceiam/driver"
 )
 
 const (
@@ -98,11 +97,11 @@ type route struct {
 // shared GCP resource-policy store.
 type Handler struct {
 	kms kmsdriver.CloudKMS
-	iam resourceiamdriver.ResourceIAM
+	iam gcpiam.Store
 }
 
 // New returns a Cloud KMS handler over kms, keeping IAM policies in iam.
-func New(kms kmsdriver.CloudKMS, iam resourceiamdriver.ResourceIAM) *Handler {
+func New(kms kmsdriver.CloudKMS, iam gcpiam.Store) *Handler {
 	return &Handler{kms: kms, iam: iam}
 }
 

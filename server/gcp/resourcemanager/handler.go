@@ -32,7 +32,6 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
-	resourceiamdriver "github.com/stackshy/cloudemu/v2/services/resourceiam/driver"
 	"github.com/stackshy/cloudemu/v2/services/resourcemanager/driver"
 )
 
@@ -45,12 +44,12 @@ const (
 // Handler serves the project lifecycle and the project and organization IAM verbs.
 type Handler struct {
 	crm driver.ResourceManager
-	iam resourceiamdriver.ResourceIAM
+	iam gcpiam.Store
 }
 
 // New returns a Cloud Resource Manager handler over crm, keeping IAM policies
 // in iam.
-func New(crm driver.ResourceManager, iam resourceiamdriver.ResourceIAM) *Handler {
+func New(crm driver.ResourceManager, iam gcpiam.Store) *Handler {
 	return &Handler{crm: crm, iam: iam}
 }
 

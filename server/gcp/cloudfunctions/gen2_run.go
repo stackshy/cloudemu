@@ -147,7 +147,7 @@ func (h *Handler) deleteRunService(ctx context.Context, p v2Path) error {
 		}
 	}
 
-	gcpiam.DeletePolicies(r.Context(), h.iam, "projects/"+p.project+"/locations/"+p.location+"/services/"+id)
+	gcpiam.DeletePolicies(ctx, h.iam, "projects/"+p.project+"/locations/"+p.location+"/services/"+id)
 
 	return nil
 }

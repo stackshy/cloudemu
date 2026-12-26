@@ -56,12 +56,14 @@ func (m *Mock) GetIamPolicy(_ context.Context, name string) (driver.Policy, erro
 // its new etag. updateMask is the comma-separated FieldMask of the request; empty
 // means "bindings,etag", so stored auditConfigs survive unless named.
 func (m *Mock) SetIamPolicy(_ context.Context, name string, p driver.Policy, updateMask string) (driver.Policy, error) {
-	version := max(p.Version, 1)
+	p.Version = max(p.Version, 1)
 
-	bindings, err := checkBindings(version, p.Bindings)
+	bindings, err := checkBindings(p.Version, p.Bindings)
 	if err != nil {
 		return driver.Policy{}, err
 	}
+
+	p.Bindings = bindings
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -77,21 +79,36 @@ func (m *Mock) SetIamPolicy(_ context.Context, name string, p driver.Policy, upd
 		return driver.Policy{}, driver.ErrAborted
 	}
 
+	next, err := mergePolicy(cur, p, updateMask)
+	if err != nil {
+		return driver.Policy{}, err
+	}
+
+	next.Etag = driver.NextEtag(curEtag)
+	stored := clonePolicy(next)
+	m.policies.Set(name, stored)
+
+	return clonePolicy(stored), nil
+}
+
+// mergePolicy returns the policy a write of p leaves in place of cur: the fields
+// updateMask names come from p, the others stay.
+func mergePolicy(cur, p driver.Policy, updateMask string) (driver.Policy, error) {
 	fields := maskFields(updateMask)
 
 	// A caller that sends the etag but an old version would drop conditions it
 	// never saw (https://cloud.google.com/iam/docs/reference/rest/v1/Policy).
 	// Without an etag, or when the mask leaves the bindings alone, the write is
 	// allowed.
-	if p.Etag != "" && version < conditionalVersion && fields["bindings"] && hasCondition(cur.Bindings) {
+	if p.Etag != "" && p.Version < conditionalVersion && fields["bindings"] && hasCondition(cur.Bindings) {
 		return driver.Policy{}, cerrors.New(cerrors.InvalidArgument,
 			"the existing policy has conditional bindings; set policy version 3 to change it")
 	}
 
-	next := driver.Policy{Version: version, Bindings: cur.Bindings, AuditConfigs: cur.AuditConfigs}
+	next := driver.Policy{Version: p.Version, Bindings: cur.Bindings, AuditConfigs: cur.AuditConfigs}
 
 	if fields["bindings"] {
-		next.Bindings = bindings
+		next.Bindings = p.Bindings
 	}
 
 	if fields["auditconfigs"] {
@@ -103,11 +120,7 @@ func (m *Mock) SetIamPolicy(_ context.Context, name string, p driver.Policy, upd
 		next.Version = conditionalVersion
 	}
 
-	next.Etag = driver.NextEtag(curEtag)
-	stored := clonePolicy(next)
-	m.policies.Set(name, stored)
-
-	return clonePolicy(stored), nil
+	return next, nil
 }
 
 // TestIamPermissions echoes back the requested permissions. CloudEmu does not

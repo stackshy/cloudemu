@@ -35,9 +35,9 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
-	resourceiamdriver "github.com/stackshy/cloudemu/v2/services/resourceiam/driver"
 )
 
 const (
@@ -57,7 +57,7 @@ type Handler struct {
 	registry crdriver.ContainerRegistry
 
 	// iam stores repository IAM policies keyed by repository resource name.
-	iam resourceiamdriver.ResourceIAM
+	iam gcpiam.Store
 
 	// ops records created operations with the shared poller so a client that
 	// polls the returned operation name gets the typed response (and unknown
@@ -75,7 +75,7 @@ func New(reg crdriver.ContainerRegistry) *Handler {
 }
 
 // SetIAMStore wires the shared resource IAM store.
-func (h *Handler) SetIAMStore(s resourceiamdriver.ResourceIAM) { h.iam = s }
+func (h *Handler) SetIAMStore(s gcpiam.Store) { h.iam = s }
 
 // SetOperationRegistry wires the shared LRO poller so created operations are
 // resolvable (with their response) through the full server's operations host.

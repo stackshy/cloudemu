@@ -42,7 +42,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	pcadriver "github.com/stackshy/cloudemu/v2/services/privateca/driver"
-	resourceiamdriver "github.com/stackshy/cloudemu/v2/services/resourceiam/driver"
 )
 
 const (
@@ -108,14 +107,14 @@ type Handler struct {
 	ops *lro.Registry
 
 	// iam holds caPool and certificateTemplate policies keyed by full name.
-	iam resourceiamdriver.ResourceIAM
+	iam gcpiam.Store
 }
 
 // New returns a Certificate Authority Service handler backed by db.
 func New(db pcadriver.PrivateCA) *Handler { return &Handler{db: db} }
 
 // SetIAMStore wires the shared resource IAM store.
-func (h *Handler) SetIAMStore(s resourceiamdriver.ResourceIAM) { h.iam = s }
+func (h *Handler) SetIAMStore(s gcpiam.Store) { h.iam = s }
 
 // SetOperationRegistry wires the shared LRO poller so created operations are
 // resolvable (with their response) through the full server's operations host.

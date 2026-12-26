@@ -21,6 +21,10 @@ const (
 	VerbTest = "testIamPermissions"
 )
 
+// Store is the resource IAM driver a handler hands to this package, which
+// answers the IAM verbs of the handler's own resources from it.
+type Store = driver.ResourceIAM
+
 // IsVerb reports whether s is one of the IAM resource verbs.
 func IsVerb(s string) bool {
 	return s == VerbGet || s == VerbSet || s == VerbTest
@@ -57,7 +61,7 @@ type permissions struct {
 // Serve answers one IAM verb on the resource keyed name. getIamPolicy accepts
 // GET (query options) or POST (body options); the other verbs are POST only.
 // The caller has already checked that the resource exists.
-func Serve(w http.ResponseWriter, r *http.Request, verb, name string, s driver.ResourceIAM) {
+func Serve(w http.ResponseWriter, r *http.Request, verb, name string, s Store) {
 	if r.Method != http.MethodPost && (verb != VerbGet || r.Method != http.MethodGet) {
 		gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
 		return
@@ -86,7 +90,7 @@ func Serve(w http.ResponseWriter, r *http.Request, verb, name string, s driver.R
 	}
 }
 
-func testPermissions(w http.ResponseWriter, r *http.Request, name string, s driver.ResourceIAM) {
+func testPermissions(w http.ResponseWriter, r *http.Request, name string, s Store) {
 	var req permissions
 	if !gcprest.DecodeJSON(w, r, &req) {
 		return
@@ -101,7 +105,7 @@ func testPermissions(w http.ResponseWriter, r *http.Request, name string, s driv
 	gcprest.WriteJSON(w, http.StatusOK, permissions{Permissions: held})
 }
 
-func setPolicy(w http.ResponseWriter, r *http.Request, name string, s driver.ResourceIAM) {
+func setPolicy(w http.ResponseWriter, r *http.Request, name string, s Store) {
 	var req setRequest
 	if !gcprest.DecodeJSON(w, r, &req) {
 		return
@@ -123,7 +127,7 @@ func setPolicy(w http.ResponseWriter, r *http.Request, name string, s driver.Res
 
 // DeletePolicies drops the policies of a resource the handler just deleted, and
 // of everything below it. A server without a resource IAM driver keeps none.
-func DeletePolicies(ctx context.Context, s driver.ResourceIAM, name string) {
+func DeletePolicies(ctx context.Context, s Store, name string) {
 	if s != nil {
 		s.DeleteIamPolicies(ctx, name)
 	}
@@ -155,7 +159,7 @@ func ComputeName(rp gcprest.ResourcePath) string {
 // exists confirms the resource is there, so a missing resource is a 404.
 //
 //nolint:gocritic // rp is a request-scoped value
-func ServeCompute(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, s driver.ResourceIAM, exists func() error) {
+func ServeCompute(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, s Store, exists func() error) {
 	if err := exists(); err != nil {
 		gcprest.WriteCErr(w, err)
 		return

@@ -37,10 +37,10 @@ import (
 	"strings"
 
 	providerlb "github.com/stackshy/cloudemu/v2/providers/gcp/loadbalancer"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
-	resourceiamdriver "github.com/stackshy/cloudemu/v2/services/resourceiam/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
@@ -71,7 +71,7 @@ type Handler struct {
 	buckets BucketLister
 	// iam keeps backend service and service attachment policies keyed by full
 	// resource name.
-	iam resourceiamdriver.ResourceIAM
+	iam gcpiam.Store
 	// net, when set, resolves the reserved addresses and auto subnetworks a
 	// forwarding rule references.
 	net netdriver.Networking

@@ -100,7 +100,9 @@ func signInput(alg string, digest *driver.GCPDigest, data []byte) ([]byte, error
 }
 
 // AsymmetricSign signs digest (or data) with ref's ASYMMETRIC_SIGN version.
-func (m *Mock) AsymmetricSign(_ context.Context, ref *driver.GCPKeyRef, digest *driver.GCPDigest, data []byte) (driver.GCPCryptoResult, error) {
+func (m *Mock) AsymmetricSign(
+	_ context.Context, ref *driver.GCPKeyRef, digest *driver.GCPDigest, data []byte,
+) (driver.GCPCryptoResult, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

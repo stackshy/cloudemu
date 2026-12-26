@@ -6,12 +6,11 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
-	resourceiamdriver "github.com/stackshy/cloudemu/v2/services/resourceiam/driver"
 )
 
 // SetIAMStore makes the handler keep backend service and service attachment
 // policies in s, the store shared with the other GCP handlers.
-func (h *Handler) SetIAMStore(s resourceiamdriver.ResourceIAM) { h.iam = s }
+func (h *Handler) SetIAMStore(s gcpiam.Store) { h.iam = s }
 
 // serveIAM answers getIamPolicy, setIamPolicy and testIamPermissions on a
 // backend service or service attachment. It returns false for any other
