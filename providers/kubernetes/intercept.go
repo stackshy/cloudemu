@@ -44,8 +44,7 @@ func (s *APIServer) Exec(ctx context.Context, cluster string, req ExecRequest, o
 // Discovery lists the API groups and resources a cluster serves, and its
 // version.
 func (s *APIServer) Discovery(ctx context.Context, cluster string) (Discovery, error) {
-	return intercept.Call1(ctx, s.chain, engineOp("discovery"),
-		func() map[string]any { return map[string]any{"cluster": cluster} },
+	return intercept.Call1(ctx, s.chain, engineOp("discovery"), callArgs(cluster, nil),
 		func(context.Context) (Discovery, error) { return s.discovery(cluster) })
 }
 
@@ -53,9 +52,16 @@ func engineOp(operation string) config.Op {
 	return config.Op{Service: interceptName, Native: interceptName, Operation: operation, CanFail: true}
 }
 
-// callArgs names the arguments as the methods do.
+// callArgs names the arguments as the methods do. Discovery has no request.
 func callArgs(cluster string, req any) func() map[string]any {
-	return func() map[string]any { return map[string]any{"cluster": cluster, "req": req} }
+	return func() map[string]any {
+		args := map[string]any{"cluster": cluster}
+		if req != nil {
+			args["req"] = req
+		}
+
+		return args
+	}
 }
 
 // operation is the verb and the resource, as in "get configmaps" and
