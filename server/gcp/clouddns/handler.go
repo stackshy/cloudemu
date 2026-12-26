@@ -32,7 +32,6 @@ import (
 	"strings"
 	"sync/atomic"
 
-	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	dnsdriver "github.com/stackshy/cloudemu/v2/services/dns/driver"
@@ -71,7 +70,7 @@ type Handler struct {
 
 // New returns a Cloud DNS handler backed by d.
 func New(d dnsdriver.DNS) *Handler {
-	return &Handler{dns: d, iam: resourceiam.New()}
+	return &Handler{dns: d}
 }
 
 // SetIAMStore makes the handler keep managed zone policies in s, the store

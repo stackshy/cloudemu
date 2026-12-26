@@ -17,7 +17,7 @@ func newGCPV2Service(t *testing.T) *cloudfunctions2.Service {
 	t.Helper()
 
 	cloud := cloudemu.NewGCP()
-	srv := gcpserver.New(gcpserver.Drivers{CloudFunctions: cloud.CloudFunctions})
+	srv := gcpserver.New(gcpserver.Drivers{CloudFunctions: cloud.CloudFunctions, ResourceIAM: cloud.ResourceIAM})
 
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)

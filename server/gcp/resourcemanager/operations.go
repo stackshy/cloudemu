@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	"github.com/stackshy/cloudemu/v2/services/resourcemanager/driver"
 )
 
 const (
@@ -15,10 +16,8 @@ const (
 	kindUndelete = "ud"
 	kindMove     = "mp"
 
-	keyType      = "@type"
-	keyName      = "name"
-	keyID        = "id"
-	keyTypeField = "type"
+	keyType = "@type"
+	keyName = "name"
 
 	keyResourceID = "resourceId"
 
@@ -39,7 +38,7 @@ var v3MetaTypes = map[string]string{ //nolint:gochecknoglobals // read-only look
 
 // operationJSON renders a completed (done) operation. Every project mutation
 // finishes synchronously, so a poll always sees done=true with the project.
-func operationJSON(name string, rec opRecord) map[string]any {
+func operationJSON(name string, rec driver.Operation) map[string]any {
 	op := map[string]any{keyName: name, "done": true}
 	p := rec.Project
 
@@ -78,12 +77,12 @@ func withType(v any, typeURL string) map[string]any {
 	return out
 }
 
-func (h *Handler) getOperation(w http.ResponseWriter, rt route) {
+func (h *Handler) getOperation(w http.ResponseWriter, r *http.Request, rt route) {
 	name := rt.id2()
 
-	rec, ok := h.st.operation(name)
-	if !ok {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "operation "+name+" not found")
+	rec, err := h.crm.GetOperation(r.Context(), name)
+	if err != nil {
+		writeCErr(w, err)
 		return
 	}
 

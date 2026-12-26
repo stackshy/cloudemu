@@ -5,6 +5,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
+	resourceiamdriver "github.com/stackshy/cloudemu/v2/services/resourceiam/driver"
 	"github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
@@ -18,7 +19,7 @@ func (m *Mock) GetSecretIAMPolicy(ctx context.Context, name string) (*driver.GCP
 	}
 
 	if sd.iam == nil {
-		return &driver.GCPIAMPolicy{Version: 1, Etag: resourceiam.InitialEtag()}, nil
+		return &driver.GCPIAMPolicy{Version: 1, Etag: resourceiamdriver.InitialEtag()}, nil
 	}
 
 	return sd.iam.Clone(), nil
@@ -45,16 +46,16 @@ func (m *Mock) SetSecretIAMPolicy(ctx context.Context, name string, policy drive
 	}
 
 	found, err := m.secrets.Mutate(m.key(ctx, name), func(p **secretData) error {
-		cur := resourceiam.InitialEtag()
+		cur := resourceiamdriver.InitialEtag()
 		if (*p).iam != nil {
 			cur = (*p).iam.Etag
 		}
 
 		if policy.Etag != "" && policy.Etag != cur {
-			return resourceiam.StaleEtag()
+			return resourceiamdriver.StaleEtag()
 		}
 
-		stored.Etag = resourceiam.NextEtag(cur)
+		stored.Etag = resourceiamdriver.NextEtag(cur)
 		(*p).iam = stored
 
 		return nil

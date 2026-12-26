@@ -6,8 +6,8 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	gcecompute "github.com/stackshy/cloudemu/v2/providers/gcp/compute"
-	"github.com/stackshy/cloudemu/v2/providers/gcp/resourcemanager"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	resourcemanagerdriver "github.com/stackshy/cloudemu/v2/services/resourcemanager/driver"
 )
 
 const (
@@ -172,7 +172,7 @@ func toProjectResponse(project, host string, st *gcecompute.ProjectSettings) pro
 			{Metric: "SUBNETWORKS", Limit: 100},
 		},
 		SelfLink:              strings.TrimSuffix(host, "/") + "/compute/v1/projects/" + project,
-		DefaultServiceAccount: resourcemanager.ImplicitNumber + "-compute@developer.gserviceaccount.com",
+		DefaultServiceAccount: resourcemanagerdriver.ImplicitProjectNumber + "-compute@developer.gserviceaccount.com",
 		XpnProjectStatus:      xpnProjectNone,
 		DefaultNetworkTier:    st.NetworkTier,
 	}
