@@ -205,7 +205,7 @@ The architecture audit found the issues below. `internal/servetest` parses this 
 | A1 | open | - | WS2-53 | No single rule for where data lives |
 | A2 | open | - | WS2-36 | Data lost on restore, restart and rewind |
 | A3 | open | - | WS2-37 | Counters restart after restore |
-| A4 | open | - | WS2-38 | Cosmos TTL never expires after restore |
+| A4 | fixed | - | WS2-38 | Cosmos TTL never expires after restore |
 | A5 | open | - | WS2-36 | Databricks data shared by every workspace |
 | A6 | open | - | WS2-43 | Uploads in progress dropped |
 | A7 | open | - | WS2-40 | STS and GCP OAuth credentials die on restart |
@@ -493,6 +493,8 @@ Behaviour this PR changes on purpose, for the release notes. The commit that mak
 - Snapshots: the `metrics` of the Azure Monitor section hold one entry per series with its aggregated datapoints (WS4-29).
 - Wire: a Cosmos DB `_etag` has the shape of a real one and is never handed out twice, so an `If-Match` with an `_etag` from before a restore or restart answers 412. The counter used to restart and the stale write went through (WS2-37, A3).
 - Go library: every document write of the Cosmos DB mock (`PutItem`, `UpdateItem`, `BatchPutItems`, `TransactWriteItems`) sets `_etag` and `_ts` and enforces the unique keys of the container; a batch that breaks one returns `AlreadyExists` and stores nothing. `TransactWriteItems` fires function triggers too. The mock gains `WriteDocument`, `PatchDocument` and `DeleteDocument` with `If-Match` (`driver.CosmosDocuments`). `server/azure.Drivers.CosmosDB` and `server/azure/cosmosdb.New` take the `cosmosdb.Backend` interface, which the mock implements (WS2-37).
+- Wire: a Cosmos DB document expires by its `_ts`, its own `ttl` and the default TTL of its container, also after a restore or restart, where it used to stay forever. A new default TTL applies to the documents already stored, as in Azure, and an expired document no longer blocks a unique key (WS2-38, A4).
+- Go library: `GetItem`, `BatchGetItems`, `Query`, `Scan` and `UpdateItem` of the Cosmos DB mock skip documents past the container's default TTL; the first read that meets one deletes it and the change feed gets a `REMOVE`. `BatchGetItems` and `UpdateItem` also honor `UpdateTTL` now. The mock's `Clock` method is gone (WS2-38).
 
 ## Testing like a real user
 

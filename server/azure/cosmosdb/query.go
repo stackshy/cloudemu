@@ -123,12 +123,12 @@ func (h *Handler) queryPageByOffset(
 	return page, next, nil
 }
 
-// matchDocuments keeps the live documents of the request's partition that
+// matchDocuments keeps the documents of the request's partition that
 // the WHERE clause matches, with their system properties.
 func (h *Handler) matchDocuments(
 	r *http.Request, coll string, cfg *dbdriver.TableConfig, stmt *cosmossql.Statement, items []map[string]any,
 ) ([]map[string]any, error) {
-	items = scopeToPartition(r, cfg, h.dropExpired(r.Context(), coll, items))
+	items = scopeToPartition(r, cfg, items)
 
 	loc := newDocLocation(coll, cfg)
 	for _, it := range items {
