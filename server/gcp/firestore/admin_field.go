@@ -2,10 +2,10 @@ package firestore
 
 import (
 	"net/http"
-	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
 
 // TTL configuration state. CloudEmu applies TTL synchronously, so an enabled
@@ -20,27 +20,6 @@ const defaultFieldPath = "*"
 // defaultCollectionGroup is the special collection group holding the database's
 // default field indexing settings.
 const defaultCollectionGroup = "__default__"
-
-// fieldIndexRec is one index within a field's IndexConfig: a query scope plus
-// the ordered/array field specs (reusing indexFieldRec from the index surface).
-type fieldIndexRec struct {
-	queryScope string
-	fields     []indexFieldRec
-}
-
-// fieldRecord is the stored per-field index/TTL configuration for one
-// collectionGroups/{cg}/fields/{fieldPath}. A field is stored only once it is
-// explicitly configured; an unconfigured field is synthesized on read as
-// inheriting the ancestor (__default__) config.
-type fieldRecord struct {
-	project        string
-	database       string
-	collGroup      string
-	fieldPath      string
-	hasIndexConfig bool // an explicit indexConfig was set (even if its index list is empty)
-	indexes        []fieldIndexRec
-	ttlEnabled     bool
-}
 
 // parseFieldPath parses .../collectionGroups/{cg}/fields[/{fieldPath}] into p. A
 // field path is a single URL segment (dots and the "*" wildcard do not split
@@ -72,10 +51,9 @@ func parseFieldPath(parts []string, p *adminPath) bool {
 	return true
 }
 
-// fieldKey is the store key (and resource name) for a field resource.
-func fieldKey(project, database, collGroup, fieldPath string) string {
-	return "projects/" + project + "/databases/" + database +
-		"/collectionGroups/" + collGroup + "/fields/" + fieldPath
+// fieldRef is the field the path addresses.
+func (p *adminPath) fieldRef() dbdriver.FirestoreFieldRef {
+	return dbdriver.FirestoreFieldRef{Project: p.project, Database: p.database, CollectionGroup: p.collGroup, FieldPath: p.field}
 }
 
 // serveFieldCollection handles the fields collection: GET (list). Fields have no
@@ -86,14 +64,14 @@ func (h *AdminHandler) serveFieldCollection(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	h.listFields(w, p)
+	h.listFields(w, r, p)
 }
 
 // serveFieldResource handles a single field: GET and PATCH.
 func (h *AdminHandler) serveFieldResource(w http.ResponseWriter, r *http.Request, p *adminPath) {
 	switch r.Method {
 	case http.MethodGet:
-		h.getField(w, p)
+		h.getField(w, r, p)
 	case http.MethodPatch:
 		h.patchField(w, r, p)
 	default:
@@ -101,41 +79,24 @@ func (h *AdminHandler) serveFieldResource(w http.ResponseWriter, r *http.Request
 	}
 }
 
-// getField implements FirestoreAdmin.GetField. A field with no stored
-// configuration is not an error: real Firestore returns the field showing that
-// it inherits the ancestor (__default__) config, so an unconfigured field is
-// synthesized here rather than 404'd.
-func (h *AdminHandler) getField(w http.ResponseWriter, p *adminPath) {
-	rec, ok := h.fields.Get(fieldKey(p.project, p.database, p.collGroup, p.field))
-	if !ok {
-		rec = fieldRecord{project: p.project, database: p.database, collGroup: p.collGroup, fieldPath: p.field}
+// getField implements FirestoreAdmin.GetField. A field with no configuration of
+// its own is not an error: real Firestore shows that it inherits the ancestor
+// (__default__) config.
+func (h *AdminHandler) getField(w http.ResponseWriter, r *http.Request, p *adminPath) {
+	field, err := h.admin().GetFirestoreField(r.Context(), p.fieldRef())
+	if err != nil {
+		gcprest.WriteCErr(w, err)
+		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, renderField(&rec))
+	gcprest.WriteJSON(w, http.StatusOK, renderField(field))
 }
 
 // listFields implements FirestoreAdmin.ListFields for a collection group. Only
-// fields with an explicit (non-default) configuration are stored, which matches
-// the real API's default of listing fields that have been configured.
-//
-//nolint:dupl // structurally parallel to listIndexes (prefix scan of a distinct store); merging would couple unrelated resources.
-func (h *AdminHandler) listFields(w http.ResponseWriter, p *adminPath) {
-	prefix := "projects/" + p.project + "/databases/" + p.database +
-		"/collectionGroups/" + p.collGroup + "/fields/"
-
-	var out []map[string]any
-
-	for _, key := range h.fields.Keys() {
-		if !strings.HasPrefix(key, prefix) {
-			continue
-		}
-
-		if rec, ok := h.fields.Get(key); ok {
-			out = append(out, renderField(&rec))
-		}
-	}
-
-	gcprest.WriteJSON(w, http.StatusOK, map[string]any{"fields": out})
+// configured fields are listed, the real API's default.
+func (h *AdminHandler) listFields(w http.ResponseWriter, r *http.Request, p *adminPath) {
+	fields, err := h.admin().ListFirestoreFields(r.Context(), p.project, p.database, p.collGroup)
+	writeList(w, segFields, fields, err, renderField)
 }
 
 // patchField implements FirestoreAdmin.UpdateField (an LRO). The database must
@@ -144,92 +105,59 @@ func (h *AdminHandler) listFields(w http.ResponseWriter, p *adminPath) {
 // reverts the field to the ancestor config; the operation resolves done:true
 // with the updated Field.
 func (h *AdminHandler) patchField(w http.ResponseWriter, r *http.Request, p *adminPath) {
-	if !h.databaseExists(p.project, p.database) {
-		gcprest.WriteCErr(w, cerrors.Newf(cerrors.NotFound, "database %q not found", p.database))
-		return
-	}
-
 	body, ok := decodeAdminBody(w, r)
 	if !ok {
 		return
 	}
 
-	mask := splitMask(r.URL.Query().Get("updateMask"))
-
-	key := fieldKey(p.project, p.database, p.collGroup, p.field)
-
-	updated, err := h.applyFieldPatch(key, p, body, mask)
+	update, err := fieldUpdate(body, splitMask(r.URL.Query().Get("updateMask")))
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	metadata := map[string]any{
-		keyType: "type.googleapis.com/google.firestore.admin.v1.FieldOperationMetadata",
-		"field": key,
-	}
-	h.writeDoneOperationMeta(w, p.project, p.database, fieldAnyResponse(&updated), metadata)
-}
-
-// applyFieldPatch mutates (or creates) the stored field under key per body+mask
-// and returns the new record, as a single store Update so concurrent patches
-// don't lose writes.
-func (h *AdminHandler) applyFieldPatch(
-	key string, p *adminPath, body map[string]any, mask map[string]bool,
-) (fieldRecord, error) {
-	current, ok := h.fields.Get(key)
-	if !ok {
-		current = fieldRecord{project: p.project, database: p.database, collGroup: p.collGroup, fieldPath: p.field}
-	}
-
-	next, err := patchFieldRecord(&current, body, mask)
+	field, err := h.admin().UpdateFirestoreField(r.Context(), p.fieldRef(), update)
 	if err != nil {
-		return fieldRecord{}, err
+		gcprest.WriteCErr(w, err)
+		return
 	}
 
-	h.fields.Set(key, next)
-
-	return next, nil
+	writeOperation(w, r, renderField(field), typeField)
 }
 
-// patchFieldRecord applies indexConfig and ttlConfig from body (guided by mask,
-// or all present fields when mask is nil) to a copy of cur and returns it.
-func patchFieldRecord(cur *fieldRecord, body map[string]any, mask map[string]bool) (fieldRecord, error) {
-	next := *cur
+// fieldUpdate is the change a patch body asks for, guided by mask, or by the
+// fields present without one.
+func fieldUpdate(body map[string]any, mask map[string]bool) (dbdriver.FirestoreFieldUpdate, error) {
+	var u dbdriver.FirestoreFieldUpdate
 
 	if maskWants(mask, "indexConfig", body) {
-		if cfg, ok := body["indexConfig"].(map[string]any); ok {
-			idxs, err := parseFieldIndexes(cfg["indexes"])
-			if err != nil {
-				return fieldRecord{}, err
-			}
+		cfg, ok := body["indexConfig"].(map[string]any)
 
-			next.hasIndexConfig = true
-			next.indexes = idxs
-		} else {
-			// Cleared indexConfig: revert to the ancestor (default) config.
-			next.hasIndexConfig = false
-			next.indexes = nil
+		indexes, err := parseFieldIndexes(cfg["indexes"])
+		if err != nil {
+			return u, err
 		}
+
+		u.SetIndexConfig, u.ClearIndexConfig, u.Indexes = true, !ok, indexes
 	}
 
 	if maskWants(mask, "ttlConfig", body) {
-		raw, present := body["ttlConfig"]
-		next.ttlEnabled = present && raw != nil
+		enabled := body["ttlConfig"] != nil
+		u.TTLEnabled = &enabled
 	}
 
-	return next, nil
+	return u, nil
 }
 
 // parseFieldIndexes normalizes the indexes array of a field's IndexConfig. Each
 // entry is an Index with its own queryScope and ordered/array fields.
-func parseFieldIndexes(raw any) ([]fieldIndexRec, error) {
+func parseFieldIndexes(raw any) ([]dbdriver.FirestoreFieldIndex, error) {
 	list, ok := raw.([]any)
 	if !ok {
 		return nil, nil
 	}
 
-	out := make([]fieldIndexRec, 0, len(list))
+	out := make([]dbdriver.FirestoreFieldIndex, 0, len(list))
 
 	for _, item := range list {
 		m, ok := item.(map[string]any)
@@ -237,23 +165,23 @@ func parseFieldIndexes(raw any) ([]fieldIndexRec, error) {
 			return nil, cerrors.New(cerrors.InvalidArgument, "invalid index config index")
 		}
 
-		fi := fieldIndexRec{queryScope: queryScopeCollection}
+		fi := dbdriver.FirestoreFieldIndex{QueryScope: queryScopeCollection}
 
-		if rawScope, present := m["queryScope"]; present {
-			v, err := enumValue(rawScope, queryScopeByInt, "queryScope")
+		if rawScope, present := m[keyQueryScope]; present {
+			v, err := enumValue(rawScope, queryScopeByInt, keyQueryScope)
 			if err != nil {
 				return nil, err
 			}
 
-			fi.queryScope = v
+			fi.QueryScope = v
 		}
 
-		fields, err := parseIndexFields(m["fields"])
+		fields, err := parseIndexFields(m[segFields])
 		if err != nil {
 			return nil, err
 		}
 
-		fi.fields = fields
+		fi.Fields = fields
 		out = append(out, fi)
 	}
 
@@ -262,15 +190,15 @@ func parseFieldIndexes(raw any) ([]fieldIndexRec, error) {
 
 // renderField builds the JSON map for a Field resource. A field with no explicit
 // indexConfig reports that it inherits the ancestor (__default__) config.
-func renderField(rec *fieldRecord) map[string]any {
+func renderField(field *dbdriver.FirestoreField) map[string]any {
 	out := map[string]any{
-		"name": fieldKey(rec.project, rec.database, rec.collGroup, rec.fieldPath),
+		keyName: field.Name(),
 	}
 
-	if rec.hasIndexConfig {
-		idxs := make([]map[string]any, 0, len(rec.indexes))
-		for i := range rec.indexes {
-			idxs = append(idxs, renderFieldIndex(&rec.indexes[i]))
+	if field.HasIndexConfig {
+		idxs := make([]map[string]any, 0, len(field.Indexes))
+		for i := range field.Indexes {
+			idxs = append(idxs, renderFieldIndex(&field.Indexes[i]))
 		}
 
 		out["indexConfig"] = map[string]any{
@@ -278,14 +206,17 @@ func renderField(rec *fieldRecord) map[string]any {
 			"usesAncestorConfig": false,
 		}
 	} else {
+		ancestor := field.FirestoreFieldRef
+		ancestor.CollectionGroup, ancestor.FieldPath = defaultCollectionGroup, defaultFieldPath
+
 		out["indexConfig"] = map[string]any{
 			"usesAncestorConfig": true,
-			"ancestorField":      fieldKey(rec.project, rec.database, defaultCollectionGroup, defaultFieldPath),
+			"ancestorField":      ancestor.Name(),
 		}
 	}
 
-	if rec.ttlEnabled {
-		out["ttlConfig"] = map[string]any{"state": ttlStateActive}
+	if field.TTLEnabled {
+		out["ttlConfig"] = map[string]any{keyState: ttlStateActive}
 	}
 
 	return out
@@ -294,18 +225,10 @@ func renderField(rec *fieldRecord) map[string]any {
 // renderFieldIndex builds the JSON map for one Index embedded in a field's
 // IndexConfig (no standalone name; state is READY since CloudEmu builds
 // synchronously).
-func renderFieldIndex(fi *fieldIndexRec) map[string]any {
+func renderFieldIndex(fi *dbdriver.FirestoreFieldIndex) map[string]any {
 	return map[string]any{
-		"queryScope": fi.queryScope,
-		"fields":     renderIndexFields(fi.fields),
-		"state":      indexStateReady,
+		keyQueryScope: fi.QueryScope,
+		segFields:     renderIndexFields(fi.Fields),
+		keyState:      indexStateReady,
 	}
-}
-
-// fieldAnyResponse wraps a rendered field as an Operation response Any.
-func fieldAnyResponse(rec *fieldRecord) map[string]any {
-	out := renderField(rec)
-	out[keyType] = "type.googleapis.com/google.firestore.admin.v1.Field"
-
-	return out
 }
