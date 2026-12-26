@@ -380,7 +380,8 @@ func (m *Mock) forward(ctx context.Context, dead []deadLetter) {
 	wire := m.wire
 	m.mu.RUnlock()
 
-	for _, d := range dead {
+	for i := range dead {
+		d := &dead[i]
 		added := m.AppendMessages(d.project, d.topic, []driver.PubSubMessage{d.msg})
 
 		if wire != nil {
