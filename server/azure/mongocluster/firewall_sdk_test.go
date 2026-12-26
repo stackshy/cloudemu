@@ -18,6 +18,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/providers/azure/mongocluster"
 	mongoclustersrv "github.com/stackshy/cloudemu/v2/server/azure/mongocluster"
+	"github.com/stackshy/cloudemu/v2/services/mongocluster/driver"
 )
 
 type fakeCred struct{}
@@ -83,7 +84,7 @@ func TestSDKFirewallRules(t *testing.T) {
 	_, err := putRule(ctx, rules, "mc1", "office", "10.0.0.1", "10.0.0.9")
 	wantSDKStatus(t, err, http.StatusNotFound, "rule on a missing cluster")
 
-	if _, _, err := mock.CreateOrUpdateCluster(ctx, "sub1", "rg1", "mc1", "eastus", &mongocluster.ClusterInput{}); err != nil {
+	if _, _, err := mock.CreateOrUpdateCluster(ctx, "sub1", "rg1", "mc1", "eastus", &driver.ClusterInput{}); err != nil {
 		t.Fatal(err)
 	}
 

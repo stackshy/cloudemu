@@ -6,40 +6,11 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/iam/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
-// RoleAssignmentConfig is the input to PutRoleAssignment: an Azure RBAC
-// (principal, roleDefinition, scope) binding. It has no AWS-shaped equivalent,
-// so it lives on the concrete Mock rather than the driver.IAM interface: the
-// Azure wire server (server/azure/iam) calls these methods directly.
-type RoleAssignmentConfig struct {
-	ID                                 string // the assignment GUID (the ARM {id} path segment)
-	RoleDefinitionID                   string // relative or fully scope-qualified roleDefinitions id
-	PrincipalID                        string
-	PrincipalType                      string
-	Scope                              string
-	Description                        string
-	Condition                          string
-	ConditionVersion                   string
-	DelegatedManagedIdentityResourceID string
-}
-
-// RoleAssignmentInfo is the stored state of an Azure role assignment,
-// returned by every RoleAssignment* method.
-type RoleAssignmentInfo struct {
-	ID                                 string
-	RoleDefinitionID                   string
-	PrincipalID                        string
-	PrincipalType                      string
-	Scope                              string
-	Description                        string
-	Condition                          string
-	ConditionVersion                   string
-	DelegatedManagedIdentityResourceID string
-	CreatedOn                          string
-	UpdatedOn                          string
-}
+var _ driver.AzureRoleAssignments = (*Mock)(nil)
 
 const (
 	// defaultPrincipalType is what Azure records when principalType is omitted.
@@ -61,8 +32,8 @@ const (
 //     (AlreadyExists for a second id);
 //   - the role definition exists and one of its assignable scopes covers the
 //     assignment's scope (InvalidArgument).
-func (m *Mock) PutRoleAssignment(_ context.Context, cfg *RoleAssignmentConfig) (*RoleAssignmentInfo, bool, error) {
-	if !IsGUID(cfg.ID) {
+func (m *Mock) PutRoleAssignment(_ context.Context, cfg *driver.RoleAssignmentConfig) (*driver.RoleAssignmentInfo, bool, error) {
+	if !driver.IsGUID(cfg.ID) {
 		return nil, false, cerrors.Newf(cerrors.InvalidArgument,
 			"The role assignment ID '%s' is not valid. The role assignment ID must be a GUID.", cfg.ID)
 	}
@@ -77,7 +48,9 @@ func (m *Mock) PutRoleAssignment(_ context.Context, cfg *RoleAssignmentConfig) (
 //
 // Deprecated: use PutRoleAssignment, which follows Azure's create-or-update
 // semantics and GUID naming rule.
-func (m *Mock) CreateRoleAssignment(_ context.Context, cfg RoleAssignmentConfig) (*RoleAssignmentInfo, error) {
+//
+//nolint:gocritic // the signature stays as library callers know it.
+func (m *Mock) CreateRoleAssignment(_ context.Context, cfg driver.RoleAssignmentConfig) (*driver.RoleAssignmentInfo, error) {
 	if cfg.ID == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "role assignment id is required")
 	}
@@ -89,7 +62,7 @@ func (m *Mock) CreateRoleAssignment(_ context.Context, cfg RoleAssignmentConfig)
 
 // putRoleAssignment is PutRoleAssignment without the GUID name check. With
 // allowUpdate false an existing id is AlreadyExists instead of an update.
-func (m *Mock) putRoleAssignment(in *RoleAssignmentConfig, allowUpdate bool) (*RoleAssignmentInfo, bool, error) {
+func (m *Mock) putRoleAssignment(in *driver.RoleAssignmentConfig, allowUpdate bool) (*driver.RoleAssignmentInfo, bool, error) {
 	cfg, err := normalizeRoleAssignmentConfig(in)
 	if err != nil {
 		return nil, false, err
@@ -132,7 +105,7 @@ func (m *Mock) putRoleAssignment(in *RoleAssignmentConfig, allowUpdate bool) (*R
 		}
 	}
 
-	info := &RoleAssignmentInfo{
+	info := &driver.RoleAssignmentInfo{
 		ID:                                 cfg.ID,
 		RoleDefinitionID:                   cfg.RoleDefinitionID,
 		PrincipalID:                        cfg.PrincipalID,
@@ -153,17 +126,10 @@ func (m *Mock) putRoleAssignment(in *RoleAssignmentConfig, allowUpdate bool) (*R
 	return &out, true, nil
 }
 
-// CanonicalScope returns scope with exactly one leading slash and no trailing
-// slash ("/" for the tenant root), so "//subscriptions/x/" and
-// "/subscriptions/x" name the same scope.
-func CanonicalScope(s string) string {
-	return "/" + strings.Trim(s, "/")
-}
-
 // normalizeRoleAssignmentConfig checks the required fields and returns a copy
 // of in with the canonical scope and Azure's defaults applied, so the caller's
 // value is never modified.
-func normalizeRoleAssignmentConfig(in *RoleAssignmentConfig) (*RoleAssignmentConfig, error) {
+func normalizeRoleAssignmentConfig(in *driver.RoleAssignmentConfig) (*driver.RoleAssignmentConfig, error) {
 	if in.RoleDefinitionID == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "roleDefinitionId is required")
 	}
@@ -173,7 +139,7 @@ func normalizeRoleAssignmentConfig(in *RoleAssignmentConfig) (*RoleAssignmentCon
 	}
 
 	cfg := *in
-	cfg.Scope = CanonicalScope(cfg.Scope)
+	cfg.Scope = driver.CanonicalScope(cfg.Scope)
 
 	if cfg.PrincipalType == "" {
 		cfg.PrincipalType = defaultPrincipalType
@@ -189,45 +155,14 @@ func normalizeRoleAssignmentConfig(in *RoleAssignmentConfig) (*RoleAssignmentCon
 // sameBinding reports whether a stored assignment binds the same principal to
 // the same role definition at the same scope as cfg. Scopes and ids compare
 // case-insensitively, as ARM resource ids do.
-func sameBinding(a *RoleAssignmentInfo, cfg *RoleAssignmentConfig) bool {
+func sameBinding(a *driver.RoleAssignmentInfo, cfg *driver.RoleAssignmentConfig) bool {
 	return strings.EqualFold(a.PrincipalID, cfg.PrincipalID) &&
 		strings.EqualFold(a.Scope, cfg.Scope) &&
 		strings.EqualFold(roleAssignmentGUID(a.RoleDefinitionID), roleAssignmentGUID(cfg.RoleDefinitionID))
 }
 
-// IsGUID reports whether s is a GUID in the 8-4-4-4-12 hex form Azure uses
-// for role assignment and role definition names.
-func IsGUID(s string) bool {
-	const guidLen = 36
-
-	if len(s) != guidLen {
-		return false
-	}
-
-	for i := range len(s) {
-		c := s[i]
-
-		switch i {
-		case 8, 13, 18, 23: //nolint:mnd // dash positions of the 8-4-4-4-12 form
-			if c != '-' {
-				return false
-			}
-		default:
-			if !isHexDigit(c) {
-				return false
-			}
-		}
-	}
-
-	return true
-}
-
-func isHexDigit(c byte) bool {
-	return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
-}
-
 // GetRoleAssignment returns the role assignment with the given id.
-func (m *Mock) GetRoleAssignment(_ context.Context, id string) (*RoleAssignmentInfo, error) {
+func (m *Mock) GetRoleAssignment(_ context.Context, id string) (*driver.RoleAssignmentInfo, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -243,7 +178,7 @@ func (m *Mock) GetRoleAssignment(_ context.Context, id string) (*RoleAssignmentI
 
 // DeleteRoleAssignment removes a role assignment and returns the deleted
 // state, so the caller can echo it back per Azure's DELETE semantics.
-func (m *Mock) DeleteRoleAssignment(_ context.Context, id string) (*RoleAssignmentInfo, error) {
+func (m *Mock) DeleteRoleAssignment(_ context.Context, id string) (*driver.RoleAssignmentInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -294,11 +229,11 @@ func (m *Mock) DeleteRoleAssignmentsUnder(id string) {
 // ListRoleAssignments returns every stored role assignment, ordered by id for
 // deterministic listing. Scope narrowing and $filter evaluation are ARM/REST
 // query concerns handled by the wire layer (server/azure/iam).
-func (m *Mock) ListRoleAssignments(_ context.Context) ([]RoleAssignmentInfo, error) {
+func (m *Mock) ListRoleAssignments(_ context.Context) ([]driver.RoleAssignmentInfo, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	out := make([]RoleAssignmentInfo, 0, len(m.roleAssignments))
+	out := make([]driver.RoleAssignmentInfo, 0, len(m.roleAssignments))
 	for _, a := range m.roleAssignments {
 		out = append(out, *a)
 	}
@@ -310,7 +245,7 @@ func (m *Mock) ListRoleAssignments(_ context.Context) ([]RoleAssignmentInfo, err
 
 // RoleAssignmentsForRoleDefinition returns every stored role assignment whose
 // roleDefinitionId resolves (by trailing GUID) to roleDefinitionGUID.
-func (m *Mock) RoleAssignmentsForRoleDefinition(_ context.Context, roleDefinitionGUID string) ([]RoleAssignmentInfo, error) {
+func (m *Mock) RoleAssignmentsForRoleDefinition(_ context.Context, roleDefinitionGUID string) ([]driver.RoleAssignmentInfo, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -319,8 +254,8 @@ func (m *Mock) RoleAssignmentsForRoleDefinition(_ context.Context, roleDefinitio
 
 // assignmentsOfRoleLocked returns the assignments that name the role
 // definition, ordered by id. GUIDs compare case-insensitively, as ARM ids do.
-func (m *Mock) assignmentsOfRoleLocked(roleDefinitionGUID string) []RoleAssignmentInfo {
-	var out []RoleAssignmentInfo
+func (m *Mock) assignmentsOfRoleLocked(roleDefinitionGUID string) []driver.RoleAssignmentInfo {
+	var out []driver.RoleAssignmentInfo
 
 	for _, a := range m.roleAssignments {
 		if strings.EqualFold(roleAssignmentGUID(a.RoleDefinitionID), roleDefinitionGUID) {

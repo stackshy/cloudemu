@@ -7,6 +7,7 @@ import (
 	"maps"
 
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/services/mongocluster/driver"
 )
 
 var _ snapshot.Snapshottable = (*Mock)(nil)
@@ -14,8 +15,8 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 // snapshotState is the on-disk shape: the cluster store keyed by its (lowercased)
 // resource id, and the firewall rules keyed by cluster id plus rule name.
 type snapshotState struct {
-	Clusters      json.RawMessage         `json:"clusters,omitempty"`
-	FirewallRules map[string]FirewallRule `json:"firewallRules,omitempty"`
+	Clusters      json.RawMessage                `json:"clusters,omitempty"`
+	FirewallRules map[string]driver.FirewallRule `json:"firewallRules,omitempty"`
 }
 
 // Snapshot captures every mongo cluster. IncludeBodies is unused: these
@@ -57,7 +58,7 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 		}
 	}
 
-	m.firewall = make(map[string]FirewallRule, len(state.FirewallRules))
+	m.firewall = make(map[string]driver.FirewallRule, len(state.FirewallRules))
 	maps.Copy(m.firewall, state.FirewallRules)
 
 	return nil

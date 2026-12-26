@@ -25,6 +25,26 @@ Azure's `logging` service · portable interface `driver.Logging` · [Azure index
 | `PutSubscriptionFilter` |  |
 | `UpdateLogGroup` | UpdateLogGroup replaces the mutable fields (retention, tags) of an |
 
+## Optional capabilities
+
+Discovered by type assertion; only some providers implement these.
+
+### AzureLogging
+
+AzureLogging is an optional capability: Log Analytics workspaces with the ARM
+
+| Operation | Description |
+| --- | --- |
+| `CreateOrUpdateWorkspace` | CreateOrUpdateWorkspace creates a workspace or updates the one in the scope. |
+| `DeleteWorkspace` | DeleteWorkspace deletes a workspace with its child resources. |
+| `DeleteWorkspaceChild` | DeleteWorkspaceChild deletes one child and reports whether it existed. |
+| `GetWorkspace` | GetWorkspace returns one workspace. |
+| `GetWorkspaceChild` | GetWorkspaceChild returns one child, or NotFound. |
+| `ListWorkspaceChildren` | ListWorkspaceChildren returns the children of one kind, ordered by name. |
+| `ListWorkspaces` | ListWorkspaces returns the workspaces in a scope. |
+| `PurgeResourceGroup` | PurgeResourceGroup deletes every workspace of a resource group. |
+| `PutWorkspaceChild` | PutWorkspaceChild creates or replaces a child of a workspace. |
+
 ## Not in scope
 
 - AWS: `CreateExportTask` checks the destination bucket's policy the way CloudWatch Logs does before it accepts a task. The policy must allow the `logs.amazonaws.com` or `logs.<region>.amazonaws.com` service principal (or `*`) to call `s3:GetBucketAcl` on the bucket and `s3:PutObject` under the prefix, and a matching `Deny` wins. Policy conditions (`aws:SourceAccount`, `aws:SourceArn`, `s3:x-amz-acl`), `NotPrincipal`/`NotAction`/`NotResource`, the Region named in the principal, SSE-KMS key policies and cross-account buckets are not evaluated.
