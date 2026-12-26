@@ -1,6 +1,7 @@
 package firestore
 
 import (
+	"fmt"
 	"math/big"
 	"net/http"
 	"strconv"
@@ -94,13 +95,19 @@ func (h *Handler) runAggregationQuery(w http.ResponseWriter, r *http.Request, ba
 		return
 	}
 
+	aliases, aerr := aggregateAliases(saq.Aggregations)
+	if aerr != nil {
+		aerr.write(w)
+		return
+	}
+
 	docs, err := h.aggregationMatches(r, base, &saq.StructuredQuery)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	fields, err := computeAggregates(saq.Aggregations, docs)
+	fields, err := computeAggregates(saq.Aggregations, aliases, docs)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -170,8 +177,8 @@ func (h *Handler) aggregationMatches(r *http.Request, base string, q *structured
 }
 
 // computeAggregates evaluates every aggregation against the matched documents,
-// keyed by its alias (Firestore autogenerates "field_<n>" when none is given).
-func computeAggregates(aggs []aggregation, docs []map[string]any) (map[string]value, error) {
+// keyed by its name in aliases.
+func computeAggregates(aggs []aggregation, aliases []string, docs []map[string]any) (map[string]value, error) {
 	out := make(map[string]value, len(aggs))
 
 	for i := range aggs {
@@ -180,18 +187,40 @@ func computeAggregates(aggs []aggregation, docs []map[string]any) (map[string]va
 			return nil, err
 		}
 
-		out[aggregateAlias(aggs[i], i)] = v
+		out[aliases[i]] = v
 	}
 
 	return out, nil
 }
 
-func aggregateAlias(a aggregation, i int) string {
-	if a.Alias != "" {
-		return a.Alias
+// aggregateAliases returns the result name of every aggregation: its alias, or
+// "field_<n>" where n counts the aggregations without one. It rejects a
+// count.upTo that is not positive and a name used twice.
+func aggregateAliases(aggs []aggregation) ([]string, *apiError) {
+	aliases := make([]string, 0, len(aggs))
+	seen := make(map[string]bool, len(aggs))
+	unnamed := 0
+
+	for i := range aggs {
+		if c := aggs[i].Count; c != nil && c.UpTo != nil && *c.UpTo <= 0 {
+			return nil, invalidArgument(fmt.Sprintf("aggregations[%d].count.upTo must be greater than zero, got %d", i, *c.UpTo))
+		}
+
+		alias := aggs[i].Alias
+		if alias == "" {
+			unnamed++
+			alias = "field_" + strconv.Itoa(unnamed)
+		}
+
+		if seen[alias] {
+			return nil, invalidArgument(fmt.Sprintf("aggregations[%d]: alias %q is not unique across all aggregation aliases", i, alias))
+		}
+
+		seen[alias] = true
+		aliases = append(aliases, alias)
 	}
 
-	return "field_" + strconv.Itoa(i+1)
+	return aliases, nil
 }
 
 func computeOne(a aggregation, docs []map[string]any) (value, error) {
@@ -208,10 +237,10 @@ func computeOne(a aggregation, docs []map[string]any) (value, error) {
 }
 
 // countValue returns the matched-document count, capped at UpTo when the client
-// supplied a non-negative count(up_to) bound.
+// supplied a count(up_to) bound.
 func countValue(c *countAgg, n int) value {
 	if c.UpTo != nil {
-		if cap64 := int64(*c.UpTo); cap64 >= 0 && int64(n) > cap64 {
+		if cap64 := int64(*c.UpTo); int64(n) > cap64 {
 			n = int(cap64)
 		}
 	}

@@ -364,3 +364,39 @@ func TestDatabaseAggregationSumInt64(t *testing.T) {
 		}
 	}
 }
+
+// TestDatabaseAggregationRejectsInvalid checks that count.upTo must be greater
+// than zero and that no two results may share an alias.
+func TestDatabaseAggregationRejectsInvalid(t *testing.T) {
+	_, ts, _ := newAggServer(t, dbProject)
+
+	for _, tc := range []struct{ aggregations, want string }{
+		{`{"alias":"n","count":{"upTo":"-1"}}`, "got -1"},
+		{`{"alias":"n","count":{"upTo":"0"}}`, "got 0"},
+		{`{"alias":"n","count":{}},{"alias":"n","count":{}}`, `alias \"n\"`},
+		{`{"alias":"field_1","count":{}},{"count":{}}`, `alias \"field_1\"`},
+	} {
+		code, body := runAggregations(t, ts, "c", tc.aggregations)
+		if code != http.StatusBadRequest || !strings.Contains(body, "INVALID_ARGUMENT") || !strings.Contains(body, tc.want) {
+			t.Errorf("%s = %d %s, want 400 INVALID_ARGUMENT with %s", tc.aggregations, code, body, tc.want)
+		}
+	}
+}
+
+// TestDatabaseAggregationDefaultAliases checks the documented default names:
+// field_1, field_2, ... counting only the aggregations without an alias.
+func TestDatabaseAggregationDefaultAliases(t *testing.T) {
+	_, ts, _ := newAggServer(t, dbProject)
+
+	code, body := runAggregations(t, ts, "c",
+		`{"alias":"up1","count":{"upTo":"1"}},{"count":{"upTo":"2"}},{"alias":"up3","count":{"upTo":3}},{"count":{}}`)
+	if code != http.StatusOK {
+		t.Fatalf("runAggregationQuery = %d %s", code, body)
+	}
+
+	for _, alias := range []string{"up1", "field_1", "up3", "field_2"} {
+		if !strings.Contains(body, `"`+alias+`":`) {
+			t.Errorf("result misses alias %s: %s", alias, body)
+		}
+	}
+}
