@@ -11,6 +11,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/monitoring/metricstore"
 	"github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -65,8 +66,11 @@ type alarmRecord struct {
 // Mock is an in-memory mock implementation of the OCI Monitoring service.
 type Mock struct {
 	// mu makes an alarm's display-name check and the write after it one step.
-	mu       sync.RWMutex
-	series   *memstore.Store[*metricSeries]
+	mu sync.RWMutex
+	// evalMu makes reading an alarm's data and storing its new state one step,
+	// so a tick and a post cannot overwrite each other with an older answer.
+	evalMu   sync.Mutex
+	metrics  *metricstore.Store
 	alarms   *memstore.Store[*alarmRecord]
 	channels *memstore.Store[*driver.NotificationChannelInfo]
 	opts     *config.Options
@@ -75,7 +79,7 @@ type Mock struct {
 // New creates a new OCI Monitoring mock with the given configuration options.
 func New(opts *config.Options) *Mock {
 	return &Mock{
-		series:   memstore.New[*metricSeries](),
+		metrics:  metricstore.New(opts.Clock, metricstore.OCIMonitoringPolicy()),
 		alarms:   memstore.New[*alarmRecord](),
 		channels: memstore.New[*driver.NotificationChannelInfo](),
 		opts:     opts,
@@ -234,7 +238,7 @@ func (m *Mock) SetAlarmState(_ context.Context, name, state, reason string) erro
 		return err
 	}
 
-	m.transition(a.id, ociStatus(state), reason)
+	m.transition(a.id, ociStatus(state), reason, m.opts.Clock.Now().UTC())
 
 	return nil
 }

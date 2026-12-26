@@ -544,7 +544,8 @@ const ociKeyBits = 2048
 func ociClients() []string {
 	return []string{
 		"oci_core.VirtualNetworkClient", "oci_identity.IdentityClient",
-		"oci_logging.LoggingManagementClient", "oci_object_storage.ObjectStorageClient", "oci_ons.NotificationControlPlaneClient",
+		"oci_logging.LoggingManagementClient", "oci_monitoring.MonitoringClient", "oci_object_storage.ObjectStorageClient",
+		"oci_ons.NotificationControlPlaneClient",
 	}
 }
 
