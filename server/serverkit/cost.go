@@ -16,7 +16,8 @@ type costLine struct {
 }
 
 // serveCost answers GET /_cloudemu/cost with an estimated monthly cost of the
-// current inventory (always-on resources only; usage-based services excluded).
+// current inventory: always-on resources and the bytes in object storage, but no
+// requests or other usage.
 // A backend's Inventory holds one or more discovery engines: AWS contributes
 // one per live region, so the estimate adds up every region under "aws".
 func serveCost(w http.ResponseWriter, r *http.Request, backends []*Backend) {
@@ -42,7 +43,7 @@ func serveCost(w http.ResponseWriter, r *http.Request, backends []*Backend) {
 			for i := range res {
 				rr := &res[i]
 
-				est := pricing.Monthly(rr.Provider, rr.Service, rr.Type, rr.SKU, rr.Region, rr.Properties)
+				est := pricing.MonthlyResource(rr)
 				if est <= 0 || !pricing.ComputeInstanceBillable(rr.Service, rr.Type, rr.State) {
 					continue
 				}
