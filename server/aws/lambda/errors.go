@@ -46,11 +46,19 @@ func writeErr(w http.ResponseWriter, err error) {
 		reason = callerRateReason
 	}
 
-	awsjson.WriteRESTError(w, e.Status, e.Type, msg,
-		map[string]string{bodyType: e.Type, bodyMessage: msg, "message": msg, "Reason": reason})
+	body := messageBody(e.Type, msg)
+	body["Reason"] = reason
+
+	awsjson.WriteRESTError(w, e.Status, e.Type, msg, body)
 }
 
 // writeError writes a Lambda error response with the given exception type.
 func writeError(w http.ResponseWriter, status int, errType, msg string) {
-	awsjson.WriteRESTError(w, status, errType, msg, map[string]string{bodyType: errType, bodyMessage: msg, "message": msg})
+	awsjson.WriteRESTError(w, status, errType, msg, messageBody(errType, msg))
+}
+
+// messageBody is the body every Lambda error has. Some exceptions name the
+// message "message" and some "Message".
+func messageBody(errType, msg string) map[string]string {
+	return map[string]string{bodyType: errType, bodyMessage: msg, "message": msg}
 }
