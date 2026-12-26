@@ -37,6 +37,8 @@ type clusterProperties struct {
 	StateReason            string `json:"stateReason,omitempty"`
 	EngineType             string `json:"engineType,omitempty"`
 	PublicNetworkAccess    string `json:"publicNetworkAccess,omitempty"`
+	PublicIPType           string `json:"publicIPType,omitempty"`
+	RestrictOutbound       string `json:"restrictOutboundNetworkAccess,omitempty"`
 	EnableStreamingIngest  *bool  `json:"enableStreamingIngest,omitempty"`
 	EnableDiskEncryption   *bool  `json:"enableDiskEncryption,omitempty"`
 	EnableDoubleEncryption *bool  `json:"enableDoubleEncryption,omitempty"`
