@@ -18,10 +18,10 @@ func providerImportScope() []string {
 // TestGuardServerImportsNoProvider keeps handlers on the driver contract: no
 // non-test file under server/{aws,azure,gcp,oci,openshift}, server/grpc or
 // server/kubernetes imports a providers/** package or type-asserts a value to
-// one of its types. A handler calls a services/*/driver interface or a
-// portable API wrapper, so the interceptors see every call. The cloud's root
-// package may import its own provider package (providers/<cloud>) to read the
-// driver set (DriversFrom, the AWS region mux). Ratchet
+// one of its types. A handler calls a services/*/driver interface, so the
+// interceptors see every call. The cloud's root package may import its own
+// provider package (providers/<cloud>) to read the driver set (DriversFrom, the
+// AWS region mux). Ratchet
 // testdata/provider_import.txt, keyed "path:import <pkg>" for an import and
 // path:Func for a type assertion or a type switch.
 func TestGuardServerImportsNoProvider(t *testing.T) {

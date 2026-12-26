@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http/httptest"
 	"slices"
@@ -26,13 +27,13 @@ import (
 	"github.com/stackshy/cloudemu/v2/features/ratelimit"
 	"github.com/stackshy/cloudemu/v2/features/recorder"
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	ociserver "github.com/stackshy/cloudemu/v2/server/oci"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
-	"github.com/stackshy/cloudemu/v2/services/storage"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -158,21 +159,30 @@ func libChaos(t *testing.T, ctx context.Context) {
 	}
 }
 
-// libLatencyPortable is LIB-6: WithLatency on the portable bucket delays each
-// call by at least the latency.
+// errNoDelay is a library call that was not delayed by config.WithLatency.
+var errNoDelay = errors.New("no delay")
+
+// libLatencyPortable is LIB-6: config.WithLatency delays each call by at
+// least the latency.
 func libLatencyPortable(t *testing.T, ctx context.Context) {
 	const latency = 50 * time.Millisecond
 
-	b := storage.NewBucket(NewAWS().S3, storage.WithLatency(latency))
-	start := time.Now()
+	gap := &servetest.Gap{Issues: []string{"H2"}, Symptom: `took .*, want >= `}
 
-	if err := b.CreateBucket(ctx, "lib-latency"); err != nil {
-		t.Fatal(err)
-	}
+	servetest.Expect(t, gap, "library/latency-portable", func() error {
+		b := NewAWS(config.WithLatency(latency)).S3
+		start := time.Now()
 
-	if d := time.Since(start); d < latency {
-		t.Fatalf("CreateBucket took %v, want at least %v", d, latency)
-	}
+		if err := b.CreateBucket(ctx, "lib-latency"); err != nil {
+			return err
+		}
+
+		if d := time.Since(start); d < latency {
+			return fmt.Errorf("%w: CreateBucket took %v, want >= %v", errNoDelay, d, latency)
+		}
+
+		return nil
+	})
 }
 
 // libLongRunningMethod is LIB-7: a Cloud SQL insert, which the wire server
