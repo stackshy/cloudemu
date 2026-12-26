@@ -10861,6 +10861,8 @@ formatVersion: 6
 /providers/gcp/services/networkconnectivity/spokes/*/State string
 /providers/gcp/services/networkconnectivity/spokes/*/UniqueID string
 /providers/gcp/services/networkconnectivity/spokes/*/UpdateTime string
+/providers/gcp/services/oauth object
+/providers/gcp/services/oauth/tokens object
 /providers/gcp/services/operations object
 /providers/gcp/services/operations/operations array
 /providers/gcp/services/operations/operations/[] object
