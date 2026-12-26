@@ -11,6 +11,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/scope"
+	"github.com/stackshy/cloudemu/v2/services/tagsatscope/driver"
 )
 
 // TestMoveTree re-keys a scope and its children onto the new id and leaves a
@@ -47,13 +48,13 @@ func TestMoveTree(t *testing.T) {
 // TestParseOp accepts the three operations in any case and the empty one as
 // Merge, and rejects anything else as InvalidArgument.
 func TestParseOp(t *testing.T) {
-	for in, want := range map[string]Op{"": OpMerge, "merge": OpMerge, "REPLACE": OpReplace, "Delete": OpDelete} {
-		if got, err := ParseOp(in); err != nil || got != want {
+	for in, want := range map[string]driver.Op{"": driver.OpMerge, "merge": driver.OpMerge, "REPLACE": driver.OpReplace, "Delete": driver.OpDelete} {
+		if got, err := driver.ParseOp(in); err != nil || got != want {
 			t.Errorf("ParseOp(%q) = %q, %v; want %q", in, got, err, want)
 		}
 	}
 
-	if _, err := ParseOp("Bogus"); !cerrors.IsInvalidArgument(err) {
+	if _, err := driver.ParseOp("Bogus"); !cerrors.IsInvalidArgument(err) {
 		t.Errorf("ParseOp(Bogus) error = %v, want InvalidArgument", err)
 	}
 }
@@ -66,20 +67,20 @@ func TestApplyOps(t *testing.T) {
 	m := New()
 	in := map[string]string{"a": "1", "b": "2"}
 
-	got := m.Apply(ctx, "subscriptions/s", OpMerge, in)
+	got := m.Apply(ctx, "subscriptions/s", driver.OpMerge, in)
 	in["a"] = "changed"
 	got["b"] = "changed"
 
 	steps := []struct {
-		op   Op
+		op   driver.Op
 		tags map[string]string
 		want map[string]string
 	}{
-		{OpMerge, nil, map[string]string{"a": "1", "b": "2"}},
-		{OpMerge, map[string]string{"b": "3", "c": "4"}, map[string]string{"a": "1", "b": "3", "c": "4"}},
-		{OpDelete, map[string]string{"a": "not-the-value", "zz": ""}, map[string]string{"b": "3", "c": "4"}},
-		{OpReplace, map[string]string{"d": "5"}, map[string]string{"d": "5"}},
-		{OpReplace, nil, map[string]string{}},
+		{driver.OpMerge, nil, map[string]string{"a": "1", "b": "2"}},
+		{driver.OpMerge, map[string]string{"b": "3", "c": "4"}, map[string]string{"a": "1", "b": "3", "c": "4"}},
+		{driver.OpDelete, map[string]string{"a": "not-the-value", "zz": ""}, map[string]string{"b": "3", "c": "4"}},
+		{driver.OpReplace, map[string]string{"d": "5"}, map[string]string{"d": "5"}},
+		{driver.OpReplace, nil, map[string]string{}},
 	}
 
 	for i, s := range steps {
@@ -103,7 +104,7 @@ func TestApplyConcurrent(t *testing.T) {
 
 	for i := range writers {
 		wg.Go(func() {
-			m.Apply(ctx, "subscriptions/s", OpMerge, map[string]string{"k" + strconv.Itoa(i): "v"})
+			m.Apply(ctx, "subscriptions/s", driver.OpMerge, map[string]string{"k" + strconv.Itoa(i): "v"})
 		})
 	}
 
@@ -115,7 +116,7 @@ func TestApplyConcurrent(t *testing.T) {
 
 	for i := range writers {
 		wg.Go(func() {
-			m.Apply(ctx, "subscriptions/s", OpDelete, map[string]string{"k" + strconv.Itoa(i): ""})
+			m.Apply(ctx, "subscriptions/s", driver.OpDelete, map[string]string{"k" + strconv.Itoa(i): ""})
 		})
 		wg.Go(func() { m.Delete("subscriptions/s") })
 	}
@@ -133,13 +134,13 @@ func TestPatchFoldsTagNames(t *testing.T) {
 	current := map[string]string{"env": "dev", "team": "x"}
 
 	for _, tc := range []struct {
-		op   Op
+		op   driver.Op
 		in   map[string]string
 		want map[string]string
 	}{
-		{OpMerge, map[string]string{"Env": "Prod"}, map[string]string{"Env": "Prod", "team": "x"}},
-		{OpMerge, map[string]string{"ENV": "a", "env": "b"}, map[string]string{"env": "b", "team": "x"}},
-		{OpDelete, map[string]string{"TEAM": "other"}, map[string]string{"env": "dev"}},
+		{driver.OpMerge, map[string]string{"Env": "Prod"}, map[string]string{"Env": "Prod", "team": "x"}},
+		{driver.OpMerge, map[string]string{"ENV": "a", "env": "b"}, map[string]string{"env": "b", "team": "x"}},
+		{driver.OpDelete, map[string]string{"TEAM": "other"}, map[string]string{"env": "dev"}},
 	} {
 		if got := Patch(current, tc.op, tc.in); !maps.Equal(got, tc.want) {
 			t.Errorf("Patch(%v, %s, %v) = %v, want %v", current, tc.op, tc.in, got, tc.want)
@@ -157,7 +158,7 @@ func TestCheckScope(t *testing.T) {
 		"subscriptions/s/providers/Microsoft.Resources/tags/default",
 		"/subscriptions/s/resourceGroups/rg/providers/microsoft.resources/TAGS/default/",
 	} {
-		if err := CheckScope(s); !cerrors.IsInvalidArgument(err) {
+		if err := driver.CheckScope(s); !cerrors.IsInvalidArgument(err) {
 			t.Errorf("CheckScope(%q) = %v, want InvalidArgument", s, err)
 		}
 	}
@@ -167,7 +168,7 @@ func TestCheckScope(t *testing.T) {
 		"subscriptions/s/resourceGroups/tags",
 		"subscriptions/s/resourceGroups/rg/providers/Microsoft.Resources/deployments/tags",
 	} {
-		if err := CheckScope(s); err != nil {
+		if err := driver.CheckScope(s); err != nil {
 			t.Errorf("CheckScope(%q) = %v, want nil", s, err)
 		}
 	}
@@ -220,7 +221,7 @@ func TestApplyToResourceConcurrent(t *testing.T) {
 
 	for i := range writers {
 		wg.Go(func() {
-			if _, err := m.ApplyToResource(context.Background(), ids[i%len(ids)], OpMerge,
+			if _, err := m.ApplyToResource(context.Background(), ids[i%len(ids)], driver.OpMerge,
 				map[string]string{"k" + strconv.Itoa(i): "v"}, res); err != nil {
 				t.Errorf("merge %d: %v", i, err)
 			}
@@ -248,14 +249,14 @@ func TestApplyToResourceWaits(t *testing.T) {
 	slowDone := make(chan error, 1)
 
 	go func() {
-		_, err := m.ApplyToResource(context.Background(), "a", OpMerge, map[string]string{"k": "slow"}, slow)
+		_, err := m.ApplyToResource(context.Background(), "a", driver.OpMerge, map[string]string{"k": "slow"}, slow)
 		slowDone <- err
 	}()
 
 	<-reading
 
 	other := &fakeResource{}
-	if _, err := m.ApplyToResource(context.Background(), "b", OpMerge, map[string]string{"k": "v"}, other); err != nil {
+	if _, err := m.ApplyToResource(context.Background(), "b", driver.OpMerge, map[string]string{"k": "v"}, other); err != nil {
 		t.Fatalf("change to another resource: %v", err)
 	}
 
@@ -263,7 +264,7 @@ func TestApplyToResourceWaits(t *testing.T) {
 	defer cancel()
 
 	blocked := &fakeResource{}
-	if _, err := m.ApplyToResource(ctx, "a", OpMerge, map[string]string{"k": "v"}, blocked); !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := m.ApplyToResource(ctx, "a", driver.OpMerge, map[string]string{"k": "v"}, blocked); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("change to a taken resource = %v, want the ctx error", err)
 	}
 
@@ -278,12 +279,12 @@ func TestApplyToResourceWaits(t *testing.T) {
 	}
 
 	failing := &fakeResource{setErr: cerrors.New(cerrors.FailedPrecondition, "locked")}
-	if _, err := m.ApplyToResource(context.Background(), "a", OpReplace, nil, failing); !errors.Is(err, failing.setErr) {
+	if _, err := m.ApplyToResource(context.Background(), "a", driver.OpReplace, nil, failing); !errors.Is(err, failing.setErr) {
 		t.Fatalf("refused write = %v, want the resource's error", err)
 	}
 
 	failing.setErr = nil
-	if _, err := m.ApplyToResource(context.Background(), "a", OpMerge, map[string]string{"k": "v"}, failing); err != nil {
+	if _, err := m.ApplyToResource(context.Background(), "a", driver.OpMerge, map[string]string{"k": "v"}, failing); err != nil {
 		t.Fatalf("change after a refused write: %v", err)
 	}
 }

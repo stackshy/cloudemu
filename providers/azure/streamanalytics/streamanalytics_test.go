@@ -11,6 +11,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/azure/streamanalytics"
+	"github.com/stackshy/cloudemu/v2/services/streamanalytics/driver"
 )
 
 func newMock() *streamanalytics.Mock {
@@ -20,10 +21,10 @@ func newMock() *streamanalytics.Mock {
 func iptr(v int) *int       { return &v }
 func sptr(v string) *string { return &v }
 
-func createJob(t *testing.T, m *streamanalytics.Mock) streamanalytics.StreamingJob {
+func createJob(t *testing.T, m *streamanalytics.Mock) driver.StreamingJob {
 	t.Helper()
 
-	in := &streamanalytics.JobInput{
+	in := &driver.JobInput{
 		Tags:                              map[string]string{"env": "dev"},
 		EventsOutOfOrderPolicy:            sptr("Drop"),
 		OutputErrorPolicy:                 sptr("Drop"),
@@ -84,7 +85,7 @@ func TestComputedFieldsStableAcrossReadsAndPatch(t *testing.T) {
 
 	// A PATCH that changes a tag must not perturb the minted fields.
 	patched, _, err := m.CreateOrUpdateJob(context.Background(), "sub", "rg", "job1", "West US",
-		&streamanalytics.JobInput{Tags: map[string]string{"env": "prod"}})
+		&driver.JobInput{Tags: map[string]string{"env": "prod"}})
 	requireNoErr(t, err)
 
 	if patched.JobID != created.JobID || patched.Etag != created.Etag ||
@@ -182,7 +183,7 @@ func TestScaleUpdatesTransformationStreamingUnits(t *testing.T) {
 	createJob(t, m)
 	ctx := context.Background()
 
-	_, _, err := m.CreateOrUpdateChild(ctx, "sub", "rg", "job1", streamanalytics.KindTransformations,
+	_, _, err := m.CreateOrUpdateChild(ctx, "sub", "rg", "job1", driver.KindTransformations,
 		"main", json.RawMessage(`{"streamingUnits":1,"query":"SELECT * INTO o FROM i"}`))
 	requireNoErr(t, err)
 
@@ -194,7 +195,7 @@ func TestScaleUpdatesTransformationStreamingUnits(t *testing.T) {
 		t.Fatalf("scale: %v", err)
 	}
 
-	tr, err := m.GetChild(ctx, "sub", "rg", "job1", streamanalytics.KindTransformations, "main")
+	tr, err := m.GetChild(ctx, "sub", "rg", "job1", driver.KindTransformations, "main")
 	requireNoErr(t, err)
 
 	var props map[string]any
@@ -219,7 +220,7 @@ func TestChildDatasourceRoundTripsVerbatim(t *testing.T) {
 	raw := json.RawMessage(`{"type":"Stream","datasource":{"type":"Microsoft.ServiceBus/EventHub",` +
 		`"properties":{"eventHubName":"eh","serviceBusNamespace":"ns"}},"serialization":{"type":"Json"}}`)
 
-	c, isNew, err := m.CreateOrUpdateChild(ctx, "sub", "rg", "job1", streamanalytics.KindInputs, "in1", raw)
+	c, isNew, err := m.CreateOrUpdateChild(ctx, "sub", "rg", "job1", driver.KindInputs, "in1", raw)
 	requireNoErr(t, err)
 
 	if !isNew {
@@ -245,18 +246,18 @@ func TestTestChildStatus(t *testing.T) {
 	createJob(t, m)
 	ctx := context.Background()
 
-	_, _, err := m.CreateOrUpdateChild(ctx, "sub", "rg", "job1", streamanalytics.KindOutputs, "out1",
+	_, _, err := m.CreateOrUpdateChild(ctx, "sub", "rg", "job1", driver.KindOutputs, "out1",
 		json.RawMessage(`{"datasource":{"type":"Microsoft.Storage/Blob"}}`))
 	requireNoErr(t, err)
 
-	status, err := m.TestChild(ctx, "sub", "rg", "job1", streamanalytics.KindOutputs, "out1")
+	status, err := m.TestChild(ctx, "sub", "rg", "job1", driver.KindOutputs, "out1")
 	requireNoErr(t, err)
 
 	if status != streamanalytics.TestSucceeded {
 		t.Errorf("test status = %q, want TestSucceeded", status)
 	}
 
-	if _, err = m.TestChild(ctx, "sub", "rg", "job1", streamanalytics.KindOutputs, "missing"); !cerrors.IsNotFound(err) {
+	if _, err = m.TestChild(ctx, "sub", "rg", "job1", driver.KindOutputs, "missing"); !cerrors.IsNotFound(err) {
 		t.Errorf("test of missing output: err=%v, want NotFound", err)
 	}
 }
@@ -265,7 +266,7 @@ func TestChildRequiresParentJob(t *testing.T) {
 	m := newMock()
 
 	_, _, err := m.CreateOrUpdateChild(context.Background(), "sub", "rg", "ghost",
-		streamanalytics.KindInputs, "in1", json.RawMessage(`{}`))
+		driver.KindInputs, "in1", json.RawMessage(`{}`))
 	if !cerrors.IsNotFound(err) {
 		t.Errorf("child under missing job: err=%v, want NotFound", err)
 	}
@@ -276,7 +277,7 @@ func TestDeleteJobCascadesChildren(t *testing.T) {
 	createJob(t, m)
 	ctx := context.Background()
 
-	for _, kind := range []string{streamanalytics.KindInputs, streamanalytics.KindOutputs} {
+	for _, kind := range []string{driver.KindInputs, driver.KindOutputs} {
 		_, _, err := m.CreateOrUpdateChild(ctx, "sub", "rg", "job1", kind, "c1", json.RawMessage(`{}`))
 		requireNoErr(t, err)
 	}
@@ -288,7 +289,7 @@ func TestDeleteJobCascadesChildren(t *testing.T) {
 		t.Fatalf("job should have existed")
 	}
 
-	if _, err = m.GetChild(ctx, "sub", "rg", "job1", streamanalytics.KindInputs, "c1"); !cerrors.IsNotFound(err) {
+	if _, err = m.GetChild(ctx, "sub", "rg", "job1", driver.KindInputs, "c1"); !cerrors.IsNotFound(err) {
 		t.Errorf("child survived job delete: %v", err)
 	}
 }
@@ -297,16 +298,16 @@ func TestPurgeResourceGroupSparesSiblings(t *testing.T) {
 	m := newMock()
 	ctx := context.Background()
 
-	if _, _, err := m.CreateOrUpdateJob(ctx, "sub", "rg1", "j1", "West US", &streamanalytics.JobInput{}); err != nil {
+	if _, _, err := m.CreateOrUpdateJob(ctx, "sub", "rg1", "j1", "West US", &driver.JobInput{}); err != nil {
 		t.Fatalf("create j1: %v", err)
 	}
 
-	if _, _, err := m.CreateOrUpdateJob(ctx, "sub", "rg2", "j2", "West US", &streamanalytics.JobInput{}); err != nil {
+	if _, _, err := m.CreateOrUpdateJob(ctx, "sub", "rg2", "j2", "West US", &driver.JobInput{}); err != nil {
 		t.Fatalf("create j2: %v", err)
 	}
 
 	if _, _, err := m.CreateOrUpdateChild(ctx, "sub", "rg1", "j1",
-		streamanalytics.KindInputs, "in", json.RawMessage(`{}`)); err != nil {
+		driver.KindInputs, "in", json.RawMessage(`{}`)); err != nil {
 		t.Fatalf("create child: %v", err)
 	}
 
@@ -326,7 +327,7 @@ func TestListJobsByScope(t *testing.T) {
 	ctx := context.Background()
 
 	for _, name := range []string{"b", "a", "c"} {
-		if _, _, err := m.CreateOrUpdateJob(ctx, "sub", "rg", name, "West US", &streamanalytics.JobInput{}); err != nil {
+		if _, _, err := m.CreateOrUpdateJob(ctx, "sub", "rg", name, "West US", &driver.JobInput{}); err != nil {
 			t.Fatalf("create %s: %v", name, err)
 		}
 	}
@@ -352,7 +353,7 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 	ctx := context.Background()
 
 	if _, _, err := m.CreateOrUpdateChild(ctx, "sub", "rg", "job1",
-		streamanalytics.KindInputs, "in1", json.RawMessage(`{"type":"Stream"}`)); err != nil {
+		driver.KindInputs, "in1", json.RawMessage(`{"type":"Stream"}`)); err != nil {
 		t.Fatalf("child: %v", err)
 	}
 
@@ -369,7 +370,7 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 		t.Errorf("restored job missing jobId")
 	}
 
-	if _, err = restored.GetChild(ctx, "sub", "rg", "job1", streamanalytics.KindInputs, "in1"); err != nil {
+	if _, err = restored.GetChild(ctx, "sub", "rg", "job1", driver.KindInputs, "in1"); err != nil {
 		t.Errorf("restored child missing: %v", err)
 	}
 }

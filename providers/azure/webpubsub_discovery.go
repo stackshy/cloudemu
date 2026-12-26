@@ -5,6 +5,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/providers/azure/webpubsub"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
+	"github.com/stackshy/cloudemu/v2/services/webpubsub/driver"
 )
 
 // webPubSubDiscovery projects Azure Web PubSub Service resources
@@ -22,7 +23,7 @@ func (d webPubSubDiscovery) DiscoverResources(
 		return nil, err
 	}
 
-	return projectDiscovery(items, func(s *webpubsub.WebPubSub) resourcediscovery.DiscoveredResource {
+	return projectDiscovery(items, func(s *driver.WebPubSub) resourcediscovery.DiscoveredResource {
 		return resourcediscovery.DiscoveredResource{
 			Service: resourcediscovery.ServiceWebPubSub,
 			Type:    resourcediscovery.TypeWebPubSub,
@@ -38,7 +39,7 @@ func (d webPubSubDiscovery) DiscoverResources(
 // webPubSubProps projects a webPubSub resource's provisioning state into its
 // inventory row's properties bag. Returns nil when unset so an empty properties
 // block is omitted.
-func webPubSubProps(s *webpubsub.WebPubSub) map[string]any {
+func webPubSubProps(s *driver.WebPubSub) map[string]any {
 	if s.ProvisioningState == "" {
 		return nil
 	}

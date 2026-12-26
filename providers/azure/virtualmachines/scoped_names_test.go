@@ -19,7 +19,7 @@ func TestKeyPairsAndScaleSetsSameNameInTwoGroups(t *testing.T) {
 			t.Fatalf("key in %s: %v", rg, err)
 		}
 
-		set := ScaleSet{Name: "ss", Subscription: "s1", ResourceGroup: rg, Location: rg}
+		set := driver.ScaleSet{Name: "ss", Subscription: "s1", ResourceGroup: rg, Location: rg}
 		if _, err := src.CreateScaleSet(ctx, set); err != nil {
 			t.Fatalf("scale set in %s: %v", rg, err)
 		}
@@ -41,7 +41,7 @@ func TestKeyPairsAndScaleSetsSameNameInTwoGroups(t *testing.T) {
 			t.Errorf("key in %s after restore = %v, %v", rg, kp, err)
 		}
 
-		set, err := dst.UpdateScaleSet(ctx, "s1", rg, "ss", ScaleSetPatch{Tags: map[string]string{"rg": rg}})
+		set, err := dst.UpdateScaleSet(ctx, "s1", rg, "ss", driver.ScaleSetPatch{Tags: map[string]string{"rg": rg}})
 		if err != nil || set.Location != rg {
 			t.Errorf("scale set in %s after restore = %v, %v", rg, set, err)
 		}

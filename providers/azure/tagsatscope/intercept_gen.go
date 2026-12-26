@@ -7,6 +7,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/services/tagsatscope/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
@@ -24,7 +25,7 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 	return &API{Mock: m, chain: chain, native: native}
 }
 
-func (a *API) Apply(ctx context.Context, scopeID string, op Op, tags map[string]string) map[string]string {
+func (a *API) Apply(ctx context.Context, scopeID string, op driver.Op, tags map[string]string) map[string]string {
 	if a.chain == nil {
 		return a.Mock.Apply(ctx, scopeID, op, tags)
 	}
@@ -34,7 +35,7 @@ func (a *API) Apply(ctx context.Context, scopeID string, op Op, tags map[string]
 		func(ctx context.Context) map[string]string { return a.Mock.Apply(ctx, scopeID, op, tags) })
 }
 
-func (a *API) ApplyToResource(ctx context.Context, scopeID string, op Op, tags map[string]string, res ResourceTags) (map[string]string, error) {
+func (a *API) ApplyToResource(ctx context.Context, scopeID string, op driver.Op, tags map[string]string, res driver.ResourceTags) (map[string]string, error) {
 	if a.chain == nil {
 		return a.Mock.ApplyToResource(ctx, scopeID, op, tags, res)
 	}
