@@ -110,6 +110,23 @@ func TestCLIRestart(t *testing.T) {
 			want: `(?m)^Microsoft\.Network/virtualNetworks/write$`,
 		},
 		{
+			// The az kusto commands are an extension, so the row uses the ARM
+			// resource commands of az itself.
+			name: "az-kusto-cluster", leg: servetest.LegAzure, tools: []string{"az"},
+			before: [][]string{
+				{"az", "group", "create", "-n", "cli-kusto-rg", "-l", "eastus"},
+				{
+					"az", "resource", "create", "--id", cliKustoCluster, "--api-version", "2023-08-15", "--is-full-object",
+					"--properties", `{"location":"eastus","sku":{"name":"Standard_D11_v2","tier":"Standard","capacity":2}}`,
+				},
+			},
+			after: [][]string{{
+				"az", "resource", "show", "--ids", cliKustoCluster, "--api-version", "2023-08-15",
+				"--query", "properties.uri", "-o", "tsv",
+			}},
+			want: `(?m)^https://clikusto\.eastus\.kusto\.windows\.net$`,
+		},
+		{
 			name: "aws-transact-token", leg: servetest.LegAWS, tools: []string{"aws"},
 			before: [][]string{
 				{
@@ -266,6 +283,9 @@ func cliLayerDownloadRow(t *testing.T) cliRestartRow {
 		want: "^" + regexp.QuoteMeta(base64.StdEncoding.EncodeToString(sum[:])) + `\s*$`,
 	}
 }
+
+// cliKustoCluster is the cluster of the az-kusto-cluster row.
+const cliKustoCluster = "/subscriptions/" + azureSub + "/resourceGroups/cli-kusto-rg/providers/Microsoft.Kusto/clusters/clikusto"
 
 // cliTransactAddOne adds one to a counter in a transaction that always has
 // the same client request token, so only the first call writes.
