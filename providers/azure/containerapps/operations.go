@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/services/containerapps/driver"
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
@@ -20,12 +21,12 @@ const defaultOperationLocation = "eastus"
 func createOperation(sub, location, target string) opdriver.Start {
 	loc := cmp.Or(strings.ToLower(strings.ReplaceAll(location, " ", "")), defaultOperationLocation)
 
-	return opdriver.ARMStart(idgen.AzureOperationPath(sub, loc, providerNamespace, idgen.UUID()), providerNamespace, "create", target)
+	return opdriver.ARMStart(idgen.AzureOperationPath(sub, loc, driver.ProviderNamespace, idgen.UUID()), driver.ProviderNamespace, "create", target)
 }
 
 //nolint:gocritic // hugeParam: a describe function takes the parameters of its method.
 func (*Mock) createOrUpdateEnvironmentOperation(
-	_ context.Context, _, _, _ string, _ EnvironmentInput, out Environment, created bool,
+	_ context.Context, _, _, _ string, _ driver.EnvironmentInput, out driver.Environment, created bool,
 ) (opdriver.Start, bool) {
 	if !created {
 		return opdriver.Start{}, false
@@ -36,7 +37,7 @@ func (*Mock) createOrUpdateEnvironmentOperation(
 
 //nolint:gocritic // hugeParam: a describe function takes the parameters of its method.
 func (*Mock) createOrUpdateAppOperation(
-	_ context.Context, _, _, _ string, _ *AppInput, out ContainerApp, created bool,
+	_ context.Context, _, _, _ string, _ *driver.AppInput, out driver.ContainerApp, created bool,
 ) (opdriver.Start, bool) {
 	if !created {
 		return opdriver.Start{}, false
@@ -46,7 +47,7 @@ func (*Mock) createOrUpdateAppOperation(
 }
 
 //nolint:gocritic // hugeParam: a describe function takes the parameters of its method.
-func (*Mock) createOrUpdateJobOperation(_ context.Context, _, _, _ string, _ *JobInput, out Job, created bool) (opdriver.Start, bool) {
+func (*Mock) createOrUpdateJobOperation(_ context.Context, _, _, _ string, _ *driver.JobInput, out driver.Job, created bool) (opdriver.Start, bool) {
 	if !created {
 		return opdriver.Start{}, false
 	}
