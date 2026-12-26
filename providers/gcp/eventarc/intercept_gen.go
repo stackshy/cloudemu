@@ -67,9 +67,12 @@ func (a *API) CreateEventarcTrigger(ctx context.Context, cfg *driver.EventarcTri
 		return a.Mock.CreateEventarcTrigger(ctx, cfg)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "eventbus", Native: a.native, Operation: "CreateEventarcTrigger", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "eventbus", Native: a.native, Operation: "CreateEventarcTrigger", CanFail: true, OpKind: "lro"},
 		func() map[string]any { return map[string]any{"cfg": cfg} },
-		func(ctx context.Context) (*driver.Rule, error) { return a.Mock.CreateEventarcTrigger(ctx, cfg) })
+		func(ctx context.Context) (*driver.Rule, error) { return a.Mock.CreateEventarcTrigger(ctx, cfg) },
+		func(ctx context.Context, out *driver.Rule) (opdriver.Start, bool) {
+			return a.Mock.createEventarcTriggerOperation(ctx, cfg, out)
+		})
 }
 
 func (a *API) DeleteEventBus(ctx context.Context, name string) error {
@@ -104,6 +107,9 @@ func (a *API) DeleteEventarcResource(ctx context.Context, arg1 driver.EventarcRe
 }
 
 func (a *API) DeleteEventarcTrigger(ctx context.Context, del driver.EventarcTriggerDelete) (*driver.Rule, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteEventarcTrigger(ctx, del)
 	}
@@ -303,6 +309,9 @@ func (a *API) MatchingTriggers(ctx context.Context, event *driver.Event) []Trigg
 }
 
 func (a *API) PutEventarcTrigger(ctx context.Context, w driver.EventarcTriggerWrite) (*driver.Rule, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutEventarcTrigger(ctx, w)
 	}

@@ -1071,6 +1071,9 @@
     "interface": "provider-native",
     "operations": [
       {
+        "name": "ARMID"
+      },
+      {
         "name": "CheckNameAvailability"
       },
       {
@@ -1099,6 +1102,9 @@
       },
       {
         "name": "DiscoverServices"
+      },
+      {
+        "name": "Endpoints"
       },
       {
         "name": "GetAPI"
@@ -1158,6 +1164,9 @@
         "name": "PutResource"
       },
       {
+        "name": "RegionalGatewayURL"
+      },
+      {
         "name": "ResourceSecrets"
       },
       {
@@ -1175,6 +1184,12 @@
     "service": "appconfiguration",
     "interface": "provider-native",
     "operations": [
+      {
+        "name": "ARMID"
+      },
+      {
+        "name": "ConnectionString"
+      },
       {
         "name": "CreateOrUpdate"
       },
@@ -1849,6 +1864,9 @@
         "name": "DeleteCluster"
       },
       {
+        "name": "Error"
+      },
+      {
         "name": "GetCluster"
       },
       {
@@ -1865,6 +1883,9 @@
       },
       {
         "name": "PurgeResourceGroup"
+      },
+      {
+        "name": "Unwrap"
       },
       {
         "name": "UpdateCluster"
@@ -3295,6 +3316,9 @@
     "interface": "provider-native",
     "operations": [
       {
+        "name": "ARMID"
+      },
+      {
         "name": "AccountExists"
       },
       {
@@ -4646,6 +4670,9 @@
     "service": "chaosstudio",
     "interface": "provider-native",
     "operations": [
+      {
+        "name": "ARMID"
+      },
       {
         "name": "CreateOrUpdate"
       },
@@ -6062,6 +6089,9 @@
     "interface": "provider-native",
     "operations": [
       {
+        "name": "ARMID"
+      },
+      {
         "name": "CreateOrUpdate"
       },
       {
@@ -6080,7 +6110,13 @@
         "name": "ListBySubscription"
       },
       {
+        "name": "PrimaryConnectionString"
+      },
+      {
         "name": "PurgeResourceGroup"
+      },
+      {
+        "name": "SecondaryConnectionString"
       }
     ],
     "providers": {
@@ -7132,6 +7168,9 @@
     "interface": "provider-native",
     "operations": [
       {
+        "name": "ARMID"
+      },
+      {
         "name": "ActivateRevision"
       },
       {
@@ -7171,6 +7210,9 @@
         "name": "DiscoverJobs"
       },
       {
+        "name": "DomainVerificationID"
+      },
+      {
         "name": "GetApp"
       },
       {
@@ -7190,6 +7232,9 @@
       },
       {
         "name": "GetRevision"
+      },
+      {
+        "name": "Identity"
       },
       {
         "name": "ListAppSecrets"
@@ -7793,92 +7838,54 @@
         ]
       },
       {
-        "name": "CosmosMeta",
-        "doc": "CosmosMeta is the Cosmos resource state beside the item tables: databases,",
+        "name": "FirestoreAdmin",
+        "doc": "FirestoreAdmin is the Firestore Admin API: databases, composite indexes and",
         "operations": [
           {
-            "name": "ContainerSettings"
+            "name": "CreateFirestoreDatabase",
+            "doc": "CreateFirestoreDatabase stores db with its UID, etag and times, and"
           },
           {
-            "name": "ContainerUpdatedAt"
+            "name": "CreateFirestoreIndex",
+            "doc": "CreateFirestoreIndex stores index under a new IndexID and returns it."
           },
           {
-            "name": "DatabaseExists"
+            "name": "DeleteFirestoreDatabase",
+            "doc": "DeleteFirestoreDatabase removes the database with its documents, indexes"
           },
           {
-            "name": "DatabaseKeys"
+            "name": "DeleteFirestoreIndex"
           },
           {
-            "name": "DatabaseUpdatedAt"
+            "name": "FinishFirestoreTransfer",
+            "doc": "FinishFirestoreTransfer is the last step of an export or import, after the"
           },
           {
-            "name": "DeleteContainer"
+            "name": "GetFirestoreDatabase"
           },
           {
-            "name": "DeleteDatabase"
+            "name": "GetFirestoreField",
+            "doc": "GetFirestoreField returns the configuration of a field, the inherited one"
           },
           {
-            "name": "DeleteRoleAssignment"
+            "name": "GetFirestoreIndex"
           },
           {
-            "name": "DeleteRoleDefinition"
+            "name": "ListFirestoreDatabases"
           },
           {
-            "name": "DeleteScript"
+            "name": "ListFirestoreFields",
+            "doc": "ListFirestoreFields lists the configured fields of a collection group."
           },
           {
-            "name": "GetRoleAssignment"
+            "name": "ListFirestoreIndexes",
+            "doc": "ListFirestoreIndexes lists the indexes of a collection group, or of every"
           },
           {
-            "name": "GetRoleDefinition"
+            "name": "UpdateFirestoreDatabase"
           },
           {
-            "name": "GetScript"
-          },
-          {
-            "name": "ListRoleAssignments"
-          },
-          {
-            "name": "ListRoleDefinitions"
-          },
-          {
-            "name": "ListScripts"
-          },
-          {
-            "name": "MongoSettings"
-          },
-          {
-            "name": "Offer"
-          },
-          {
-            "name": "OfferKeys"
-          },
-          {
-            "name": "PurgeAccount"
-          },
-          {
-            "name": "PutDatabase"
-          },
-          {
-            "name": "PutRoleAssignment"
-          },
-          {
-            "name": "PutRoleDefinition"
-          },
-          {
-            "name": "PutScript"
-          },
-          {
-            "name": "RegisterDatabase"
-          },
-          {
-            "name": "SetContainerSettings"
-          },
-          {
-            "name": "SetMongoSettings"
-          },
-          {
-            "name": "SetOffer"
+            "name": "UpdateFirestoreField"
           }
         ]
       },
@@ -9598,11 +9605,19 @@
       },
       {
         "name": "EventarcTriggers",
-        "doc": "EventarcTriggers creates GCP Eventarc triggers.",
+        "doc": "EventarcTriggers is the optional capability behind the triggers of GCP",
         "operations": [
           {
             "name": "CreateEventarcTrigger",
             "doc": "CreateEventarcTrigger stores a trigger whose name is free on its bus."
+          },
+          {
+            "name": "DeleteEventarcTrigger",
+            "doc": "DeleteEventarcTrigger removes a trigger and returns it."
+          },
+          {
+            "name": "PutEventarcTrigger",
+            "doc": "PutEventarcTrigger stores a trigger, replacing any previous one, and"
           }
         ]
       }
@@ -19479,6 +19494,9 @@
         "doc": "GetAncestry returns the project and the resources above it, bottom up."
       },
       {
+        "name": "GetOperation"
+      },
+      {
         "name": "GetProject"
       },
       {
@@ -19488,6 +19506,10 @@
       {
         "name": "MoveProject",
         "doc": "MoveProject puts an ACTIVE project under parent."
+      },
+      {
+        "name": "RecordOperation",
+        "doc": "RecordOperation stores a completed operation that no change above left,"
       },
       {
         "name": "SearchProjects",
