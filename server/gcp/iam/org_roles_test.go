@@ -373,6 +373,73 @@ func TestProjectRoleRejectsOrgOnlyPermissions(t *testing.T) {
 	}
 }
 
+// TestDeleteRejectsNonEmptyBody pins GCP-060: IAM DELETE methods forbid a
+// request body and must reject one without removing the resource.
+func TestDeleteRejectsNonEmptyBody(t *testing.T) {
+	h := iam.New(cloudemu.NewGCP().IAM)
+	roleBody := `{"roleId":"KeepRole","role":{"title":"r","includedPermissions":["storage.objects.get"],"stage":"GA"}}`
+
+	if code, out := call(h, http.MethodPost, "/v1/projects/demo/roles", roleBody); code != http.StatusOK {
+		t.Fatalf("create project role = %d %s", code, out)
+	}
+
+	if code, out := call(h, http.MethodPost, "/v1/organizations/1234/roles", roleBody); code != http.StatusOK {
+		t.Fatalf("create org role = %d %s", code, out)
+	}
+
+	accounts := "/v1/projects/demo/serviceAccounts"
+	saPath := accounts + "/keep-sa@demo.iam.gserviceaccount.com"
+
+	if code, out := call(h, http.MethodPost, accounts, `{"accountId":"keep-sa"}`); code != http.StatusOK {
+		t.Fatalf("create SA = %d %s", code, out)
+	}
+
+	code, keyOut := call(h, http.MethodPost, saPath+"/keys", "{}")
+	if code != http.StatusOK {
+		t.Fatalf("create key = %d %s", code, keyOut)
+	}
+
+	var key struct {
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal([]byte(keyOut), &key); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		label string
+		path  string
+		body  string
+	}{
+		{"project role", "/v1/projects/demo/roles/KeepRole", `{"etag":"QUJDREVGR0hJ"}`},
+		{"org role", "/v1/organizations/1234/roles/KeepRole", `{"etag":"QUJDREVGR0hJ"}`},
+		{"service account", saPath, `{"foo":"bar"}`},
+		{"service account key", "/v1/" + key.Name, `{"foo":"bar"}`},
+	} {
+		delCode, delOut := call(h, http.MethodDelete, tc.path, tc.body)
+		if delCode != http.StatusBadRequest || !strings.Contains(delOut, "INVALID_ARGUMENT") ||
+			!strings.Contains(delOut, "Request body must be empty.") {
+			t.Errorf("DELETE %s with body = %d %s, want 400 INVALID_ARGUMENT", tc.label, delCode, delOut)
+		}
+
+		getCode, getOut := call(h, http.MethodGet, tc.path, "")
+		if getCode != http.StatusOK || strings.Contains(getOut, `"deleted":true`) {
+			t.Errorf("GET %s after rejected DELETE = %d %s, want live 200", tc.label, getCode, getOut)
+		}
+	}
+
+	for _, path := range []string{
+		"/v1/projects/demo/roles/KeepRole",
+		"/v1/organizations/1234/roles/KeepRole",
+		"/v1/" + key.Name,
+		saPath,
+	} {
+		if delCode, delOut := call(h, http.MethodDelete, path, ""); delCode != http.StatusOK {
+			t.Errorf("DELETE %s with empty body = %d %s, want 200", path, delCode, delOut)
+		}
+	}
+}
+
 // call sends one request to h and returns the status and body.
 func call(h http.Handler, method, path, body string) (code int, out string) {
 	rec := httptest.NewRecorder()

@@ -163,6 +163,10 @@ func (h *Handler) listServiceAccounts(w http.ResponseWriter, r *http.Request, pr
 // deleteServiceAccount deletes the account. The driver keeps it recoverable for
 // UndeleteServiceAccount.
 func (h *Handler) deleteServiceAccount(w http.ResponseWriter, r *http.Request, email string) {
+	if !requireEmptyBody(w, r) {
+		return
+	}
+
 	h.replaceMu.Lock()
 	defer h.replaceMu.Unlock()
 
@@ -413,6 +417,10 @@ func (h *Handler) deletedRolesOf(r *http.Request, scope string, full bool) []rol
 }
 
 func (h *Handler) deleteRole(w http.ResponseWriter, r *http.Request, project, roleID string) {
+	if !requireEmptyBody(w, r) {
+		return
+	}
+
 	h.replaceMu.Lock()
 	defer h.replaceMu.Unlock()
 
@@ -754,6 +762,10 @@ func (h *Handler) listKeys(w http.ResponseWriter, r *http.Request, project, emai
 }
 
 func (h *Handler) deleteKey(w http.ResponseWriter, r *http.Request, email, keyID string) {
+	if !requireEmptyBody(w, r) {
+		return
+	}
+
 	if !h.mutableKey(w, r, email, keyID) {
 		return
 	}
@@ -1003,6 +1015,29 @@ func decodeRoleProps(doc string) (roleProps, error) {
 	}
 
 	return props, nil
+}
+
+// requireEmptyBody rejects a non-empty request body on DELETE endpoints whose
+// REST contract forbids one.
+func requireEmptyBody(w http.ResponseWriter, r *http.Request) bool {
+	if r.Body == nil || r.Body == http.NoBody {
+		return true
+	}
+
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodyBytes))
+	_ = r.Body.Close()
+
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "could not read request body: "+err.Error())
+		return false
+	}
+
+	if len(raw) > 0 {
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Request body must be empty.")
+		return false
+	}
+
+	return true
 }
 
 func decodeJSONBody(w http.ResponseWriter, r *http.Request, v any) bool {
