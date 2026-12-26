@@ -241,6 +241,18 @@ func TestCLIRestart(t *testing.T) {
 			}},
 			want: `(?m)^RESOURCE\s+projects/cloudemu-local/topics/cli-feed-topic$`,
 		},
+		{
+			name: "gcloud-sql-operations", leg: servetest.LegGCP, tools: []string{"gcloud"},
+			before: [][]string{{
+				"gcloud", "sql", "instances", "create", "cli-sql-ops", "--database-version=POSTGRES_15",
+				"--tier=db-f1-micro", "--region=us-central1", "--async",
+			}},
+			after: [][]string{{
+				"gcloud", "sql", "operations", "list", "--instance=cli-sql-ops", "--format=value(operationType,status)",
+			}},
+			want: `(?m)^CREATE\s+DONE$`,
+			gap:  &servetest.Gap{Issues: []string{"C1"}, Symptom: `operations list .*printed ""`},
+		},
 	})
 }
 
@@ -1188,6 +1200,7 @@ func gcloudCLI(ctx context.Context, t *testing.T, inst *servetest.Instance) (cli
 		"CLOUDSDK_API_ENDPOINT_OVERRIDES_CLOUDBILLING="+gcp+"/",
 		"CLOUDSDK_API_ENDPOINT_OVERRIDES_CLOUDASSET="+gcp+"/",
 		"CLOUDSDK_API_ENDPOINT_OVERRIDES_CLOUDRESOURCEMANAGER="+gcp+"/",
+		"CLOUDSDK_API_ENDPOINT_OVERRIDES_SQL="+gcp+"/",
 		"CLOUDSDK_CORE_DISABLE_USAGE_REPORTING=true",
 		"CLOUDSDK_COMPONENT_MANAGER_DISABLE_UPDATE_CHECK=true")}
 	gcloud.env = append(gcloud.env, servetest.GcloudProxyEnv(t, inst)...)
