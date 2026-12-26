@@ -1952,12 +1952,8 @@ func (m *Mock) CompareAndSetBucketIAMPolicy(_ context.Context, bucket, expectedE
 		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
-	version, err := iamPolicyVersion(policyJSON)
+	version, err := validateIAMPolicy(policyJSON)
 	if err != nil {
-		return nil, err
-	}
-
-	if err = validateIAMBindings(policyJSON); err != nil {
 		return nil, err
 	}
 
@@ -1969,7 +1965,8 @@ func (m *Mock) CompareAndSetBucketIAMPolicy(_ context.Context, bucket, expectedE
 		return nil, &driver.GCSPreconditionError{Message: "conditionNotMet: bucket IAM policy etag mismatch"}
 	}
 
-	if err = publicPolicyBlocked(bkt, policyJSON); err != nil {
+	err = publicPolicyBlocked(bkt, policyJSON)
+	if err != nil {
 		return nil, err
 	}
 

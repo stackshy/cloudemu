@@ -1375,7 +1375,8 @@ func (s *resumableSession) appendChunk(
 	chunk.Held = int64(len(s.buf))
 
 	if ext != nil {
-		if err = ext.CheckUploadChunkGCS(ctx, chunk); err != nil {
+		err = ext.CheckUploadChunkGCS(ctx, chunk)
+		if err != nil {
 			return chunk.Held, false, err
 		}
 	}

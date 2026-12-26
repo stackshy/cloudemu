@@ -156,9 +156,9 @@ const (
 	conditionalPolicyVersion = 3
 )
 
-// iamPolicyVersion returns the version a new bucket IAM policy document is
-// stored with, after checking that it allows the document's conditions.
-func iamPolicyVersion(policyJSON []byte) (int, error) {
+// validateIAMPolicy checks a new bucket IAM policy document, its version first,
+// and returns the version it is stored with.
+func validateIAMPolicy(policyJSON []byte) (int, error) {
 	var policy struct {
 		Version int `json:"version"`
 	}
@@ -178,7 +178,7 @@ func iamPolicyVersion(policyJSON []byte) (int, error) {
 			version, conditionalPolicyVersion)
 	}
 
-	return version, nil
+	return version, validateIAMBindings(policyJSON)
 }
 
 // hasIAMConditions reports whether any binding of a policy document has a
