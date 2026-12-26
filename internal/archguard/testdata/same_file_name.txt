@@ -669,7 +669,6 @@ providers/gcp/loadbalancer/ssl_certificates.go	drift	-	predates the rule; docs/S
 providers/gcp/loadbalancer/ssl_policies.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/gcp/loadbalancer/target_proxies.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/gcp/managedkafka/topics.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
-providers/gcp/memorystore/instance.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/gcp/memorystore/redisconfig.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/gcp/monitoring/alarm_evaluation.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/gcp/monitoring/alert_policy.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line

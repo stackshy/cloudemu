@@ -14,6 +14,7 @@ import (
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
+	filestoredriver "github.com/stackshy/cloudemu/v2/services/filestore/driver"
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
@@ -94,11 +95,18 @@ func TestFactoryRecordsMarkedOperations(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	if _, err := p.Filestore.CreateInstance(t.Context(), &filestoredriver.InstanceConfig{
+		Name: parent + "/instances/nfs", Tier: filestoredriver.TierBasicHDD,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
 	for service, target := range map[string]string{
 		assetdriver.OperationService:      "projects/p",
 		sndriver.OperationService:         network,
 		rundriver.OperationService:        parent + "/services/web",
 		fndriver.FunctionOperationService: parent + "/functions/f",
+		filestoredriver.OperationService:  parent + "/instances/nfs",
 
 		rdsdriver.AlloyDBOperationService:         parent + "/clusters/c",
 		crdriver.ArtifactRegistryOperationService: parent + "/repositories/r",

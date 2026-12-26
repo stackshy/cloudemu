@@ -7,7 +7,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	fsprov "github.com/stackshy/cloudemu/v2/providers/gcp/filestore"
-	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
+	"github.com/stackshy/cloudemu/v2/services/filestore/driver"
 )
 
 // newHandler returns a handler over a fresh Filestore backend.
@@ -31,7 +31,6 @@ func req(t *testing.T, method, path, body string) *http.Request {
 // is not, so it falls through.
 func TestMatchesCreateByContent(t *testing.T) {
 	h := newHandler()
-	h.SetOperationRegistry(lro.NewRegistry())
 
 	const path = "/v1/projects/p/locations/us/instances"
 
@@ -55,12 +54,11 @@ func TestMatchesCreateByContent(t *testing.T) {
 	}
 }
 
-// TestMatchesItemByOwnership guards that an item GET/PATCH/DELETE is claimed
+// TestMatchesItemByOwnership guards that an item GET/PATCH/DELETE/:restore is claimed
 // only when this store owns the instance, so Memorystore's item traffic falls
 // through.
 func TestMatchesItemByOwnership(t *testing.T) {
 	h := newHandler()
-	h.SetOperationRegistry(lro.NewRegistry())
 
 	const item = "/v1/projects/p/locations/us/instances/x"
 
@@ -68,7 +66,13 @@ func TestMatchesItemByOwnership(t *testing.T) {
 		t.Fatalf("Matches(GET item) = true before create, want false")
 	}
 
-	if _, err := h.fs.Create(instanceName("p", "us", "x"), &fsprov.Instance{}); err != nil {
+	if !h.Matches(req(t, http.MethodPost, item+":restore", `{}`)) {
+		t.Error("Matches(POST item:restore) = false before create, want true: only Filestore has the verb")
+	}
+
+	if _, err := h.fs.CreateInstance(t.Context(), &driver.InstanceConfig{
+		Name: "projects/p/locations/us/instances/x", Tier: driver.TierBasicHDD,
+	}); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
 
@@ -77,13 +81,16 @@ func TestMatchesItemByOwnership(t *testing.T) {
 			t.Errorf("Matches(%s item) = false after create, want true", m)
 		}
 	}
+
+	if !h.Matches(req(t, http.MethodPost, item+":restore", `{}`)) {
+		t.Error("Matches(POST item:restore) = false after create, want true")
+	}
 }
 
 // TestMatchesListByOwnership guards that the bare LIST is claimed only when this
 // store owns an instance in the addressed location.
 func TestMatchesListByOwnership(t *testing.T) {
 	h := newHandler()
-	h.SetOperationRegistry(lro.NewRegistry())
 
 	const list = "/v1/projects/p/locations/us/instances"
 
@@ -91,7 +98,9 @@ func TestMatchesListByOwnership(t *testing.T) {
 		t.Fatalf("Matches(LIST) = true with empty store, want false (falls through to Memorystore)")
 	}
 
-	if _, err := h.fs.Create(instanceName("p", "us", "x"), &fsprov.Instance{}); err != nil {
+	if _, err := h.fs.CreateInstance(t.Context(), &driver.InstanceConfig{
+		Name: "projects/p/locations/us/instances/x", Tier: driver.TierBasicHDD,
+	}); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
 
@@ -105,20 +114,10 @@ func TestMatchesListByOwnership(t *testing.T) {
 	}
 }
 
-// TestMatchesDefersOperations guards that operations paths defer to the shared
-// lro.Handler when a registry is wired, and are claimed only when standalone.
-func TestMatchesDefersOperations(t *testing.T) {
-	const op = "/v1/projects/p/locations/us/operations/op-1"
-
-	wired := newHandler()
-	wired.SetOperationRegistry(lro.NewRegistry())
-
-	if wired.Matches(req(t, http.MethodGet, op, "")) {
-		t.Errorf("Matches(operations) = true with shared registry, want false")
-	}
-
-	standalone := newHandler()
-	if !standalone.Matches(req(t, http.MethodGet, op, "")) {
-		t.Errorf("Matches(operations) = false standalone, want true")
+// TestMatchesLeavesOperations guards that operation polls are left to the
+// shared lro.Handler, which reads the provider's records.
+func TestMatchesLeavesOperations(t *testing.T) {
+	if newHandler().Matches(req(t, http.MethodGet, "/v1/projects/p/locations/us/operations/op-1", "")) {
+		t.Error("Matches(operations) = true, want false")
 	}
 }

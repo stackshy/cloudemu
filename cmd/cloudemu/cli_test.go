@@ -1233,6 +1233,7 @@ func gcloudCLI(ctx context.Context, t *testing.T, inst *servetest.Instance) (cli
 	gcloud := cli{path: servetest.RequireTool(t, "gcloud"), env: append(servetest.CLIEnv(t, inst, servetest.GCP),
 		"CLOUDSDK_API_ENDPOINT_OVERRIDES_PUBSUB="+gcp+"/",
 		"CLOUDSDK_API_ENDPOINT_OVERRIDES_REDIS="+gcp+"/",
+		"CLOUDSDK_API_ENDPOINT_OVERRIDES_FILE="+gcp+"/",
 		"CLOUDSDK_API_ENDPOINT_OVERRIDES_STORAGE="+gcp+"/storage/v1/",
 		"CLOUDSDK_API_ENDPOINT_OVERRIDES_IAM="+gcp+"/",
 		"CLOUDSDK_API_ENDPOINT_OVERRIDES_CLOUDBILLING="+gcp+"/",

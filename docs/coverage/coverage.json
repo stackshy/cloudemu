@@ -9894,10 +9894,11 @@
   },
   {
     "service": "filestore",
-    "interface": "provider-native",
+    "interface": "Filestore",
     "operations": [
       {
-        "name": "CreateInstance"
+        "name": "CreateInstance",
+        "doc": "CreateInstance stores a READY instance with its create time and addresses."
       },
       {
         "name": "DeleteInstance"
@@ -9906,7 +9907,20 @@
         "name": "GetInstance"
       },
       {
-        "name": "ListInstances"
+        "name": "ListInstances",
+        "doc": "ListInstances returns the instances of parent by name."
+      },
+      {
+        "name": "Owns",
+        "doc": "Owns reports whether the instance exists. Memorystore, Data Fusion and"
+      },
+      {
+        "name": "OwnsAnyIn",
+        "doc": "OwnsAnyIn reports whether parent holds an instance, so the handler claims"
+      },
+      {
+        "name": "RestoreInstance",
+        "doc": "RestoreInstance records the backup as the source of the file share. The"
       },
       {
         "name": "UpdateInstance"
