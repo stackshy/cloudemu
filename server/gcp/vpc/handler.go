@@ -511,6 +511,10 @@ func (h *Handler) listNetworks(w http.ResponseWriter, r *http.Request, rp gcpres
 
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) deleteNetwork(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
+	// Held to the end so no peering is added between the check and the delete.
+	h.peeringMu.Lock()
+	defer h.peeringMu.Unlock()
+
 	v, err := findNetByName(r.Context(), h.net, rp.ResourceName)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
@@ -525,7 +529,7 @@ func (h *Handler) deleteNetwork(w http.ResponseWriter, r *http.Request, rp gcpre
 	// re-derive the child's user-facing name so the message names the resource the
 	// caller typed, not the provider error's internal driver id. An auto mode
 	// network's own subnetworks go with it.
-	if user := h.networkUser(r.Context(), rp.Project, rp.ResourceName); user != "" {
+	if user := h.networkUser(r.Context(), rp.Project, rp.ResourceName, v.Tags); user != "" {
 		gcprest.WriteError(w, http.StatusBadRequest, "resourceInUseByAnotherResource",
 			"The network resource 'projects/"+rp.Project+"/global/networks/"+rp.ResourceName+
 				"' is already being used by '"+user+"'")

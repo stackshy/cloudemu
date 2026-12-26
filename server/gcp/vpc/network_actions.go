@@ -290,10 +290,15 @@ func (h *Handler) switchToCustomMode(w http.ResponseWriter, r *http.Request, rp 
 
 // networkUser returns the project-relative path of the first resource that
 // still depends on the network and is not a subnetwork or firewall (those are
-// guarded by the provider): a stored route, a router, a VPN gateway, packet
-// mirroring, firewall policy association or VPC_PEERING address. It returns ""
-// when none does.
-func (h *Handler) networkUser(ctx context.Context, project, netName string) string {
+// guarded by the provider): one of the peerings in the network's tags, a stored
+// route, a router, a VPN gateway, packet mirroring, firewall policy association
+// or VPC_PEERING address. It returns "" when none does. A peering that only the
+// peer network still has does not count: it goes INACTIVE.
+func (h *Handler) networkUser(ctx context.Context, project, netName string, tags map[string]string) string {
+	if peerings := decodePeerings(tags); len(peerings) > 0 {
+		return "projects/" + project + "/global/networks/" + netName + "/peerings/" + peerings[0].Name
+	}
+
 	for _, raw := range h.routes.list(project, gcprest.ScopeGlobal) {
 		var b routeBody
 		if json.Unmarshal(raw, &b) == nil && lastSegment(b.Network) == netName {
