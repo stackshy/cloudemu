@@ -4,6 +4,8 @@ import "strconv"
 
 const (
 	fieldRuntime          = "runtime"
+	fieldIngressSettings  = "ingressSettings"
+	fieldDockerRegistry   = "dockerRegistry"
 	fieldSourceArchive    = "sourceArchiveUrl"
 	fieldSourceUpload     = "sourceUploadUrl"
 	fieldSourceRepository = "sourceRepository"
@@ -27,8 +29,8 @@ func maskGen1Patch(body *cloudFunction, mask updateMask, p functionPath) {
 		{field: "entryPoint", value: &body.EntryPoint, fallback: p.name},
 		{field: "timeout", value: &body.Timeout, fallback: strconv.Itoa(gen1DefaultTimeoutSeconds) + "s"},
 		{field: "serviceAccountEmail", value: &body.ServiceAccountEmail, fallback: gen1ServiceAccount(p.project)},
-		{field: "ingressSettings", value: &body.IngressSettings, fallback: defaultIngress},
-		{field: "dockerRegistry", value: &body.DockerRegistry, fallback: defaultDockerRegistry},
+		{field: fieldIngressSettings, value: &body.IngressSettings, fallback: defaultIngress},
+		{field: fieldDockerRegistry, value: &body.DockerRegistry, fallback: defaultDockerRegistry},
 		{field: fieldSourceArchive, value: &body.SourceArchiveURL},
 		{field: fieldSourceUpload, value: &body.SourceUploadURL},
 	} {

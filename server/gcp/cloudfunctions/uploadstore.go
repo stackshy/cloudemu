@@ -45,17 +45,17 @@ func newUploadStaging() *uploadStaging {
 
 // reserve opens an empty slot for token whose upload belongs at target.
 func (s *uploadStaging) reserve(token string, target uploadTarget) {
-	s.put(token, stagedUpload{target: target})
+	s.put(token, &stagedUpload{target: target})
 }
 
 // stage records (or replaces) the bytes for token.
 func (s *uploadStaging) stage(token string, code []byte) {
-	s.put(token, stagedUpload{code: code})
+	s.put(token, &stagedUpload{code: code})
 }
 
 // put sets the slot of token, evicting the oldest entry first when a new token
 // would exceed the cap.
-func (s *uploadStaging) put(token string, u stagedUpload) {
+func (s *uploadStaging) put(token string, u *stagedUpload) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -65,7 +65,7 @@ func (s *uploadStaging) put(token string, u stagedUpload) {
 
 	s.seq++
 	u.seq = s.seq
-	s.byID[token] = u
+	s.byID[token] = *u
 }
 
 // target returns where the upload of token belongs, and whether token has a

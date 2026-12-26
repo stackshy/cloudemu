@@ -9,6 +9,11 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
 
+const (
+	orderAscending  = "asc"
+	orderDescending = "desc"
+)
+
 // orderTerm is one field of an orderBy: the way to it through the structs of
 // gen2Function, and its direction.
 type orderTerm struct {
@@ -30,7 +35,7 @@ func parseOrderBy(raw string) ([]orderTerm, error) {
 		field, direction, _ := strings.Cut(strings.TrimSpace(part), " ")
 		direction = strings.TrimSpace(direction)
 
-		if direction != "" && direction != "asc" && direction != "desc" {
+		if direction != "" && direction != orderAscending && direction != orderDescending {
 			return nil, cerrors.Newf(cerrors.InvalidArgument,
 				"order_by: invalid direction %q of field %q; must be \"asc\" or \"desc\".", direction, field)
 		}
@@ -40,7 +45,7 @@ func parseOrderBy(raw string) ([]orderTerm, error) {
 			return nil, cerrors.Newf(cerrors.InvalidArgument, "order_by: cannot sort functions by field %q.", field)
 		}
 
-		terms = append(terms, orderTerm{index: index, descending: direction == "desc"})
+		terms = append(terms, orderTerm{index: index, descending: direction == orderDescending})
 	}
 
 	return terms, nil
