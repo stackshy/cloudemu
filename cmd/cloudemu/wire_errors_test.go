@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/xml"
 	"errors"
 	"flag"
 	"fmt"
@@ -19,6 +20,7 @@ import (
 	"testing"
 
 	"cloud.google.com/go/bigtable"
+	"cloud.google.com/go/storage"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
@@ -115,6 +117,17 @@ func TestServeWireErrors(t *testing.T) {
 		{Label: "x11b", Name: "azure/error/cosmos-not-found", Code: "404 Not Found", Status: http.StatusNotFound, Call: cosmosNotFound},
 		{Label: "x12a", Name: "gcp/error/pubsub-not-found", Code: "NOT_FOUND", Status: http.StatusNotFound, Call: pubsubNotFound},
 		{Label: "x12b", Name: "gcp/error/pubsub-already-exists", Code: "ALREADY_EXISTS", Status: http.StatusConflict, Call: pubsubAlreadyExists},
+		{Label: "x13a", Name: "gcp/error/gcs-json-not-found", Code: "notFound", Status: http.StatusNotFound,
+			Gap: f1Gap(`"status": "notFound"`), Call: gcsObjectNotFound},
+		{Label: "x18", Name: "gcp/error/gcs-xml-nosuchbucket", Code: "NoSuchBucket", Status: http.StatusNotFound,
+			Gap: f1Gap(`application/json`), Call: gcsXMLNoSuchBucket},
+		{Label: "injected-gcs-throttled", Name: "gcp/error/gcs-throttled", Code: "rateLimitExceeded", Status: http.StatusTooManyRequests,
+			Gap: f1Gap(`SDK code "internalError"`), Call: gcsInjectedThrottled},
+		{Label: "compute-legacy-shape", Name: "gcp/error/compute-legacy-shape", Code: "notFound", Status: http.StatusNotFound,
+			Gap: f1Gap(`"status": "NOT_FOUND"`), Call: computeInstanceNotFound},
+		{Label: "injected-grpc-unauthenticated", Name: "gcp/error/grpc-unauthenticated", Code: "Unauthenticated",
+			Gap:  f1Gap(`SDK code "Internal"`),
+			Opts: []servetest.Option{servetest.WithProviders(servetest.GCP, servetest.GCPGRPC)}, Call: bigtableInjectedUnauthenticated},
 		{Label: "x13b", Name: "gcp/error/bigtable-grpc-not-found", Code: "NotFound",
 			Opts: []servetest.Option{servetest.WithProviders(servetest.GCP, servetest.GCPGRPC)}, Call: bigtableNotFound},
 		{Label: "x20", Name: "oci/error/not-authorized-or-not-found", Code: "NotAuthorizedOrNotFound", Status: http.StatusNotFound,
@@ -139,6 +152,11 @@ func TestServeWireErrors(t *testing.T) {
 	}
 
 	runServeRows(t, serveRows)
+}
+
+// f1Gap marks a row whose codec does not answer as documented yet.
+func f1Gap(symptom string) *servetest.Gap {
+	return &servetest.Gap{Issues: []string{"F1"}, Symptom: symptom}
 }
 
 func (r wireErrorRow) serveRow() serveRow {
@@ -786,6 +804,105 @@ func pubsubAlreadyExists(ctx context.Context, inst *servetest.Instance, c *captu
 	}
 
 	_, err = ps.Projects.Topics.Create(topic, &pubsub.Topic{}).Context(ctx).Do()
+
+	return err
+}
+
+// gcsCaptured is the Cloud Storage client over c. It reads objects through the
+// JSON API and does not retry.
+func gcsCaptured(ctx context.Context, inst *servetest.Instance, c *capture) (*storage.Client, error) {
+	client, err := storage.NewClient(ctx,
+		append(sdkconfig.GCP(inst.URL[servetest.GCP]+"/storage/v1/", c.client(), ""), storage.WithJSONReads())...)
+	if err != nil {
+		return nil, err
+	}
+
+	client.SetRetry(storage.WithPolicy(storage.RetryNever))
+
+	return client, nil
+}
+
+func gcsObjectNotFound(ctx context.Context, inst *servetest.Instance, c *capture) error {
+	client, err := gcsCaptured(ctx, inst, c)
+	if err != nil {
+		return err
+	}
+	defer client.Close()
+
+	if err := client.Bucket("x13a-bucket").Create(ctx, defaultProject, nil); err != nil {
+		return fmt.Errorf("setup: %w", err)
+	}
+
+	_, err = client.Bucket("x13a-bucket").Object("missing").Attrs(ctx)
+
+	return err
+}
+
+func gcsInjectedThrottled(ctx context.Context, inst *servetest.Instance, c *capture) error {
+	client, err := gcsCaptured(ctx, inst, c)
+	if err != nil {
+		return err
+	}
+	defer client.Close()
+
+	if err := inst.Admin().Inject(ctx, servetest.Fault{Native: "gcs", Code: "Throttled", Message: "injected throttle"}); err != nil {
+		return err
+	}
+
+	_, err = client.Bucket("throttled").Object("k").NewReader(ctx)
+
+	return err
+}
+
+// gcsXMLNoSuchBucket reads an object of a missing bucket through the XML API.
+func gcsXMLNoSuchBucket(ctx context.Context, inst *servetest.Instance, c *capture) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, inst.URL[servetest.GCP]+"/missing-bucket/obj", http.NoBody)
+	if err != nil {
+		return err
+	}
+
+	resp, err := c.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+
+	if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "application/xml") {
+		return fmt.Errorf("%w: the XML API answers %s", errUnexpected, ct)
+	}
+
+	var body struct{ Code, Message string }
+	if err := xml.NewDecoder(resp.Body).Decode(&body); err != nil {
+		return err
+	}
+
+	return &smithy.GenericAPIError{Code: body.Code, Message: body.Message}
+}
+
+func computeInstanceNotFound(ctx context.Context, inst *servetest.Instance, c *capture) error {
+	svc, err := compute.NewService(ctx, sdkconfig.GCP(inst.URL[servetest.GCP]+"/compute/v1/", c.client(), "")...)
+	if err != nil {
+		return err
+	}
+
+	_, err = svc.Instances.Get(defaultProject, "us-central1-a", "missing").Context(ctx).Do()
+
+	return err
+}
+
+func bigtableInjectedUnauthenticated(ctx context.Context, inst *servetest.Instance, _ *capture) error {
+	ac, err := bigtable.NewAdminClient(ctx, defaultProject, "inst", sdkconfig.GCPGRPC(inst.URL[servetest.GCPGRPC], "")...)
+	if err != nil {
+		return err
+	}
+	defer ac.Close()
+
+	fault := servetest.Fault{Native: "bigtable", Code: "Unauthenticated", Message: "injected credentials error"}
+	if err := inst.Admin().Inject(ctx, fault); err != nil {
+		return err
+	}
+
+	_, err = ac.TableInfo(ctx, "t")
 
 	return err
 }
