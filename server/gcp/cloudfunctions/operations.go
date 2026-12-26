@@ -74,11 +74,7 @@ func (h *OperationsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	name, _ := operationName(r.URL.Path)
 
-	op, err := h.ops.GetOperation(r.Context(), name)
-	if err == nil && op.Service != sdrv.FunctionOperationService {
-		err = cerrors.Newf(cerrors.NotFound, "operation %s not found", name)
-	}
-
+	op, err := opdriver.ServiceOperation(r.Context(), h.ops, sdrv.FunctionOperationService, name)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -100,6 +96,7 @@ type OperationRenderer struct{}
 // deployed function, or Empty after a delete.
 func (OperationRenderer) RenderOperationResult(op *opdriver.Operation) (response, metadata json.RawMessage, err error) {
 	var detail sdrv.FunctionOperationDetail
+
 	err = json.Unmarshal(op.Detail, &detail)
 	if err != nil {
 		return nil, nil, err

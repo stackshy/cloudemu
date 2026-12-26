@@ -47,11 +47,7 @@ func (h *OperationsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *OperationsHandler) get(w http.ResponseWriter, r *http.Request, p *crPath) {
-	op, err := h.ops.GetOperation(r.Context(), p.parent()+"/operations/"+p.name)
-	if err == nil && op.Service != driver.OperationService {
-		err = cerrors.Newf(cerrors.NotFound, "operation %s not found", op.Name)
-	}
-
+	op, err := opdriver.ServiceOperation(r.Context(), h.ops, driver.OperationService, p.parent()+"/operations/"+p.name)
 	if err != nil {
 		writeErr(w, err)
 		return
