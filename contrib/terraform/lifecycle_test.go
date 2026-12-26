@@ -1057,9 +1057,9 @@ func (w *workdir) destroy(ctx context.Context) error {
 // reads nothing for the imported id.
 const errNonExistent = "Cannot import non-existent remote object"
 
-// importMissingErrors lists the resource types whose importer looks the
-// object up itself and fails before the read, with the provider's own
-// message for an object that does not exist.
+// importMissingErrors lists the resource types whose importer fails with a
+// message of its own for an object that does not exist, before tofu sees an
+// empty read.
 func importMissingErrors() map[string]string {
 	return map[string]string{
 		// The importer finds the route table first; its not-found error is
@@ -1067,6 +1067,9 @@ func importMissingErrors() map[string]string {
 		"aws_route_table_association": "couldn't find resource",
 		// The importer finds the stream by name first, with the same error.
 		"aws_kinesis_stream": "couldn't find resource",
+		// The databricks provider drops a missing object on a refresh only; an
+		// import reports the API's error, "job 1 not found".
+		"databricks_job": "not found",
 	}
 }
 
