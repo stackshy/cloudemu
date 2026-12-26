@@ -2,6 +2,7 @@ package cloudtasks
 
 import (
 	"context"
+	"slices"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
@@ -24,7 +25,7 @@ func (m *Mock) GetIamPolicy(_ context.Context, name string) (*driver.IAMPolicy, 
 		return &driver.IAMPolicy{Version: 1, Etag: newEtag()}, nil
 	}
 
-	return clonePolicy(q.IAMPolicy), nil
+	return q.IAMPolicy.Clone(), nil
 }
 
 // SetIamPolicy stores the queue's IAM policy and returns it with a refreshed
@@ -38,16 +39,17 @@ func (m *Mock) SetIamPolicy(_ context.Context, name string, policy driver.IAMPol
 		return nil, cerrors.Newf(cerrors.NotFound, "queue %q not found", name)
 	}
 
-	stored := clonePolicy(&policy)
+	stored := policy.Clone()
 	if stored.Version == 0 {
 		stored.Version = 1
 	}
 
 	stored.Etag = newEtag()
+	q = q.Clone()
 	q.IAMPolicy = stored
 	m.queues.Set(name, q)
 
-	return clonePolicy(stored), nil
+	return stored.Clone(), nil
 }
 
 // TestIamPermissions echoes back the requested permissions. CloudEmu does not
@@ -60,7 +62,7 @@ func (m *Mock) TestIamPermissions(_ context.Context, name string, permissions []
 		return nil, cerrors.Newf(cerrors.NotFound, "queue %q not found", name)
 	}
 
-	return cloneStrings(permissions), nil
+	return slices.Clone(permissions), nil
 }
 
 // newEtag returns a fresh opaque optimistic-concurrency tag.

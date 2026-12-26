@@ -2,6 +2,7 @@ package binaryauthorization
 
 import (
 	"context"
+	"slices"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
@@ -24,7 +25,7 @@ func (m *Mock) GetIamPolicy(_ context.Context, name string) (*driver.IAMPolicy, 
 		return &driver.IAMPolicy{Version: 1, Etag: resourceiam.InitialEtag()}, nil
 	}
 
-	return clonePolicyIAM(a.IAMPolicy), nil
+	return a.IAMPolicy.Clone(), nil
 }
 
 // SetIamPolicy stores the attestor's IAM policy and returns it with a refreshed
@@ -48,16 +49,17 @@ func (m *Mock) SetIamPolicy(_ context.Context, name string, policy driver.IAMPol
 		return nil, resourceiam.ErrAborted
 	}
 
-	stored := clonePolicyIAM(&policy)
+	stored := policy.Clone()
 	if stored.Version == 0 {
 		stored.Version = 1
 	}
 
 	stored.Etag = resourceiam.NextEtag(cur)
+	a = a.Clone()
 	a.IAMPolicy = stored
 	m.attestors.Set(name, a)
 
-	return clonePolicyIAM(stored), nil
+	return stored.Clone(), nil
 }
 
 // TestIamPermissions echoes back the requested permissions. CloudEmu does not
@@ -70,5 +72,5 @@ func (m *Mock) TestIamPermissions(_ context.Context, name string, permissions []
 		return nil, cerrors.Newf(cerrors.NotFound, "attestor %q not found", name)
 	}
 
-	return cloneStrings(permissions), nil
+	return slices.Clone(permissions), nil
 }

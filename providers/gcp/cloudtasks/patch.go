@@ -1,6 +1,7 @@
 package cloudtasks
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/services/cloudtasks/driver"
@@ -13,23 +14,23 @@ import (
 // segment.
 func applyMask(q *driver.Queue, cfg driver.QueueConfig, mask []string) {
 	if maskHas(mask, "appEngineRoutingOverride") {
-		q.AppEngineRoutingOverride = cloneAppEngineRouting(cfg.AppEngineRoutingOverride)
+		q.AppEngineRoutingOverride = cfg.AppEngineRoutingOverride.Clone()
 	}
 
 	if maskHas(mask, "rateLimits") {
-		q.RateLimits = cloneRateLimits(cfg.RateLimits)
+		q.RateLimits = cfg.RateLimits.Clone()
 	}
 
 	if maskHas(mask, "retryConfig") {
-		q.RetryConfig = cloneRetryConfig(cfg.RetryConfig)
+		q.RetryConfig = cfg.RetryConfig.Clone()
 	}
 
 	if maskHas(mask, "stackdriverLoggingConfig") {
-		q.StackdriverLoggingConfig = cloneLoggingConfig(cfg.StackdriverLoggingConfig)
+		q.StackdriverLoggingConfig = cfg.StackdriverLoggingConfig.Clone()
 	}
 
 	if maskHas(mask, "httpTarget") {
-		q.HTTPTarget = cloneBytes(cfg.HTTPTarget)
+		q.HTTPTarget = slices.Clone(cfg.HTTPTarget)
 	}
 }
 

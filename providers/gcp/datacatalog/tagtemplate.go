@@ -2,6 +2,8 @@ package datacatalog
 
 import (
 	"context"
+	"maps"
+	"slices"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	dcdriver "github.com/stackshy/cloudemu/v2/services/datacatalog/driver"
@@ -57,11 +59,11 @@ func (m *Mock) CreateTagTemplate(_ context.Context, cfg *dcdriver.TagTemplateCon
 	tt := dcdriver.TagTemplate{
 		Project: cfg.Project, Location: cfg.Location, ID: cfg.ID,
 		DisplayName: cfg.DisplayName,
-		Fields:      cloneFields(cfg.Fields),
+		Fields:      maps.Clone(cfg.Fields),
 	}
-	m.tagTemplates.Set(key, tt)
+	m.tagTemplates.Set(key, tt.Clone())
 
-	out := cloneTagTemplate(&tt)
+	out := tt.Clone()
 
 	return &out, nil
 }
@@ -76,7 +78,7 @@ func (m *Mock) GetTagTemplate(_ context.Context, project, location, id string) (
 		return nil, notFound("tag template", ttName(project, location, id))
 	}
 
-	out := cloneTagTemplate(&tt)
+	out := tt.Clone()
 
 	return &out, nil
 }
@@ -100,7 +102,7 @@ func (m *Mock) PatchTagTemplate(_ context.Context, cfg *dcdriver.TagTemplateConf
 
 	m.tagTemplates.Set(key, tt)
 
-	out := cloneTagTemplate(&tt)
+	out := tt.Clone()
 
 	return &out, nil
 }
@@ -155,11 +157,11 @@ func (m *Mock) CreateTagTemplateField(_ context.Context, cfg *dcdriver.TagTempla
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "tag template field %q already exists", cfg.FieldID)
 	}
 
-	tt.Fields = cloneFields(tt.Fields)
-	tt.Fields[cfg.FieldID] = cloneField(&cfg.Field)
+	tt = tt.Clone()
+	tt.Fields[cfg.FieldID] = cfg.Field.Clone()
 	m.tagTemplates.Set(key, tt)
 
-	out := cloneTagTemplate(&tt)
+	out := tt.Clone()
 
 	return &out, nil
 }
@@ -185,11 +187,11 @@ func (m *Mock) PatchTagTemplateField(
 
 	applyFieldMask(&cur, &cfg.Field, mask)
 
-	tt.Fields = cloneFields(tt.Fields)
+	tt = tt.Clone()
 	tt.Fields[cfg.FieldID] = cur
 	m.tagTemplates.Set(key, tt)
 
-	out := cloneTagTemplate(&tt)
+	out := tt.Clone()
 
 	return &out, nil
 }
@@ -216,7 +218,7 @@ func (m *Mock) DeleteTagTemplateField(_ context.Context, project, location, temp
 		return cerrors.New(cerrors.FailedPrecondition, "cannot delete the last field of a tag template")
 	}
 
-	tt.Fields = cloneFields(tt.Fields)
+	tt = tt.Clone()
 	delete(tt.Fields, fieldID)
 	m.tagTemplates.Set(key, tt)
 
@@ -240,7 +242,7 @@ func applyFieldMask(dst, src *dcdriver.TagTemplateField, mask []string) {
 
 	if masked(mask, "type") {
 		dst.PrimitiveType = src.PrimitiveType
-		dst.EnumValues = cloneStrSlice(src.EnumValues)
+		dst.EnumValues = slices.Clone(src.EnumValues)
 	}
 
 	if masked(mask, "order") {

@@ -72,44 +72,52 @@ func (m *Mock) DescribeRouteTables(_ context.Context, ids []string) ([]driver.Ro
 func (m *Mock) CreateRoute(
 	_ context.Context, routeTableID, destinationCIDR, targetID, targetType string,
 ) error {
-	rt, ok := m.routeTables.Get(routeTableID)
-	if !ok {
+	found, err := m.routeTables.Mutate(routeTableID, func(p **routeTableData) error {
+		rt := *p
+
+		for _, r := range rt.Routes {
+			if r.DestinationCIDR == destinationCIDR {
+				return cerrors.Newf(cerrors.AlreadyExists,
+					"route for %q already exists in route table %q", destinationCIDR, routeTableID)
+			}
+		}
+
+		rt.Routes = append(rt.Routes, driver.Route{
+			DestinationCIDR: destinationCIDR,
+			TargetID:        targetID,
+			TargetType:      targetType,
+			State:           "active",
+		})
+
+		return nil
+	})
+	if !found {
 		return cerrors.Newf(cerrors.NotFound, "route %q not found", routeTableID)
 	}
 
-	for _, r := range rt.Routes {
-		if r.DestinationCIDR == destinationCIDR {
-			return cerrors.Newf(cerrors.AlreadyExists,
-				"route for %q already exists in route table %q", destinationCIDR, routeTableID)
-		}
-	}
-
-	rt.Routes = append(rt.Routes, driver.Route{
-		DestinationCIDR: destinationCIDR,
-		TargetID:        targetID,
-		TargetType:      targetType,
-		State:           "active",
-	})
-
-	return nil
+	return err
 }
 
 // DeleteRoute removes a route from the specified route table.
 func (m *Mock) DeleteRoute(_ context.Context, routeTableID, destinationCIDR string) error {
-	rt, ok := m.routeTables.Get(routeTableID)
-	if !ok {
+	found, err := m.routeTables.Mutate(routeTableID, func(p **routeTableData) error {
+		rt := *p
+
+		for i, r := range rt.Routes {
+			if r.DestinationCIDR == destinationCIDR {
+				rt.Routes = append(rt.Routes[:i], rt.Routes[i+1:]...)
+				return nil
+			}
+		}
+
+		return cerrors.Newf(cerrors.NotFound, "route %q not found in route table %q",
+			destinationCIDR, routeTableID)
+	})
+	if !found {
 		return cerrors.Newf(cerrors.NotFound, "route %q not found", routeTableID)
 	}
 
-	for i, r := range rt.Routes {
-		if r.DestinationCIDR == destinationCIDR {
-			rt.Routes = append(rt.Routes[:i], rt.Routes[i+1:]...)
-			return nil
-		}
-	}
-
-	return cerrors.Newf(cerrors.NotFound, "route %q not found in route table %q",
-		destinationCIDR, routeTableID)
+	return err
 }
 
 func toRouteTableInfo(rt *routeTableData) driver.RouteTable {

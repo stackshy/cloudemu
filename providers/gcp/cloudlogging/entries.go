@@ -534,10 +534,7 @@ func (m *Mock) matching(t *listTarget, g *logGroup, filter node) []driver.GCPLog
 	var out []driver.GCPLogEntry
 
 	for _, s := range g.streams.SortedValues() {
-		s.mu.RLock()
-		events := append([]driver.LogEvent(nil), s.events...)
-		stream := s.info.Name
-		s.mu.RUnlock()
+		events, stream := s.events, s.info.Name
 
 		for i := range events {
 			if events[i].Timestamp.Before(cutoff) {

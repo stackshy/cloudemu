@@ -214,7 +214,9 @@ func (m *Mock) UpgradeRedisVersion(_ context.Context, name, version string) (*dr
 		return nil, errors.Newf(errors.InvalidArgument, "cannot upgrade from %s to %s: the target must be newer", current, version)
 	}
 
+	cd = cd.Clone()
 	cd.info.EngineVersion = version
+	m.caches.Set(name, cd)
 	m.beginTransition(cd, stateUpdating)
 
 	return m.view(cd), nil
@@ -240,7 +242,9 @@ func (m *Mock) FailoverCache(_ context.Context, name, dataProtectionMode string)
 		return nil, errors.New(errors.FailedPrecondition, "failover is only supported on STANDARD_HA instances")
 	}
 
+	cd = cd.Clone()
 	cd.info.FailedOver = !cd.info.FailedOver
+	m.caches.Set(name, cd)
 	m.beginTransition(cd, stateFailingOver)
 
 	return m.view(cd), nil

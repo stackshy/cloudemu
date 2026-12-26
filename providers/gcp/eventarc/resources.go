@@ -332,12 +332,13 @@ func (m *Mock) UpdateEventarcResource(
 		return nil, err
 	}
 
-	updated := *cur
-	updated.Spec = cloneSpec(cur.Spec)
-
-	if err := applyMask(&schema, updated.Spec, spec, mask); err != nil {
+	merged := cloneSpec(cur.Spec)
+	if err := applyMask(&schema, merged, spec, mask); err != nil {
 		return nil, err
 	}
+
+	updated := *cur
+	updated.Spec = merged
 
 	if err := checkRequired(&schema, updated.Spec); err != nil {
 		return nil, err
@@ -433,12 +434,13 @@ func (m *Mock) DeleteEventarcResource(
 // publicResource copies res without the input-only activation token a
 // connection was created with.
 func publicResource(res *driver.EventarcResource) *driver.EventarcResource {
-	out := *res
-	out.Spec = cloneSpec(res.Spec)
-
+	spec := cloneSpec(res.Spec)
 	if res.Ref.Kind == driver.EventarcChannelConnection {
-		delete(out.Spec, fieldActivationToken)
+		delete(spec, fieldActivationToken)
 	}
+
+	out := *res
+	out.Spec = spec
 
 	return &out
 }

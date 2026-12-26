@@ -117,13 +117,13 @@ func (m *Mock) CreateWorkflow(_ context.Context, cfg *wdriver.Config) (*wdriver.
 		CreateTime:         now,
 		UpdateTime:         now,
 		RevisionCreateTime: now,
-		Fields:             cloneRawMap(cfg.Fields),
+		Fields:             cfg.Fields,
 	}
 	res.RevisionID = mintRevisionID(res.Revision, revisionSignature(res.Fields))
-	m.items.Set(key, res)
+	m.items.Set(key, res.Clone())
 
 	op := m.newOp(cfg.Project, cfg.Location, "create", key)
-	out := cloneResource(&res)
+	out := res.Clone()
 
 	return &out, op, nil
 }
@@ -138,7 +138,7 @@ func (m *Mock) GetWorkflow(_ context.Context, project, location, id string) (*wd
 		return nil, notFoundErr(project, location, id)
 	}
 
-	out := cloneResource(&r)
+	out := r.Clone()
 
 	return &out, nil
 }
@@ -155,7 +155,7 @@ func (m *Mock) ListWorkflows(_ context.Context, project, location string) ([]wdr
 	for i := range all {
 		key := resourceName(all[i].Project, all[i].Location, all[i].ID)
 		if strings.HasPrefix(key, prefix) {
-			out = append(out, cloneResource(&all[i]))
+			out = append(out, all[i].Clone())
 		}
 	}
 
@@ -180,6 +180,7 @@ func (m *Mock) PatchWorkflow(_ context.Context, cfg *wdriver.Config, mask []stri
 	}
 
 	oldSig := revisionSignature(r.Fields)
+	r = r.Clone()
 	applyMask(&r, cfg.Fields, mask)
 
 	now := m.opts.Clock.Now().UTC()
@@ -194,7 +195,7 @@ func (m *Mock) PatchWorkflow(_ context.Context, cfg *wdriver.Config, mask []stri
 	m.items.Set(key, r)
 
 	op := m.newOp(cfg.Project, cfg.Location, "update", key)
-	out := cloneResource(&r)
+	out := r.Clone()
 
 	return &out, op, nil
 }

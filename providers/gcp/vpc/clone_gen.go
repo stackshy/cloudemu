@@ -8,6 +8,88 @@ import (
 )
 
 // Clone returns a deep copy of x.
+func (x *eipData) Clone() *eipData {
+	if x == nil {
+		return nil
+	}
+
+	c := *x
+	c.Tags = maps.Clone(c.Tags)
+
+	return &c
+}
+
+// Clone returns a deep copy of x.
+func (x *igwData) Clone() *igwData {
+	if x == nil {
+		return nil
+	}
+
+	c := *x
+	c.Tags = maps.Clone(c.Tags)
+
+	return &c
+}
+
+// Clone returns a deep copy of x.
+func (x *networkACLData) Clone() *networkACLData {
+	if x == nil {
+		return nil
+	}
+
+	c := *x
+	c.Rules = slices.Clone(c.Rules)
+	c.Tags = maps.Clone(c.Tags)
+
+	return &c
+}
+
+// Clone returns a deep copy of x.
+func (x *peeringData) Clone() *peeringData {
+	if x == nil {
+		return nil
+	}
+
+	c := *x
+	c.Tags = maps.Clone(c.Tags)
+
+	return &c
+}
+
+// Clone returns a deep copy of x.
+func (x *routeTableData) Clone() *routeTableData {
+	if x == nil {
+		return nil
+	}
+
+	c := *x
+	c.Routes = slices.Clone(c.Routes)
+	c.Tags = maps.Clone(c.Tags)
+
+	return &c
+}
+
+// Clone returns a deep copy of x.
+func (x *sgData) Clone() *sgData {
+	if x == nil {
+		return nil
+	}
+
+	c := *x
+	c.IngressRules = slices.Clone(c.IngressRules)
+	for i1 := range c.IngressRules {
+		c.IngressRules[i1].Tags = maps.Clone(c.IngressRules[i1].Tags)
+	}
+	c.EgressRules = slices.Clone(c.EgressRules)
+	for i2 := range c.EgressRules {
+		c.EgressRules[i2].Tags = maps.Clone(c.EgressRules[i2].Tags)
+	}
+	c.Tags = maps.Clone(c.Tags)
+
+	return &c
+}
+
+// Clone returns a deep copy of x.
 func (x *subnetData) Clone() *subnetData {
 	if x == nil {
 		return nil
@@ -20,6 +102,18 @@ func (x *subnetData) Clone() *subnetData {
 		v2.Users = slices.Clone(v2.Users)
 		c.Leases[k1] = v2
 	}
+
+	return &c
+}
+
+// Clone returns a deep copy of x.
+func (x *vpcData) Clone() *vpcData {
+	if x == nil {
+		return nil
+	}
+
+	c := *x
+	c.Tags = maps.Clone(c.Tags)
 
 	return &c
 }

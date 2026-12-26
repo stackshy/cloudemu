@@ -3,6 +3,7 @@ package accesscontextmanager
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -37,12 +38,12 @@ func (m *Mock) CreatePolicy(_ context.Context, cfg *acmdriver.PolicyConfig) (
 		CreateTime: now,
 		UpdateTime: now,
 		Etag:       m.nextEtag(key),
-		Fields:     cloneRawMap(cfg.Fields),
+		Fields:     cfg.Fields,
 	}
-	m.policies.Set(key, p)
+	m.policies.Set(key, p.Clone())
 
 	op := m.newOp("policy", "create", key)
-	out := clonePolicy(&p)
+	out := p.Clone()
 
 	return &out, op, nil
 }
@@ -57,7 +58,7 @@ func (m *Mock) GetPolicy(_ context.Context, number string) (*acmdriver.Policy, e
 		return nil, notFound(policyName(number))
 	}
 
-	out := clonePolicy(&p)
+	out := p.Clone()
 
 	return &out, nil
 }
@@ -76,7 +77,7 @@ func (m *Mock) ListPolicies(_ context.Context, parent string) ([]acmdriver.Polic
 			continue
 		}
 
-		out = append(out, clonePolicy(&all[i]))
+		out = append(out, all[i].Clone())
 	}
 
 	return out, nil
@@ -102,7 +103,7 @@ func (m *Mock) PatchPolicy(_ context.Context, number string, cfg *acmdriver.Poli
 	m.policies.Set(key, p)
 
 	op := m.newOp("policy", "update", key)
-	out := clonePolicy(&p)
+	out := p.Clone()
 
 	return &out, op, nil
 }
@@ -152,12 +153,12 @@ func (m *Mock) createChild(store *memstore.Store[acmdriver.Child], coll, kind st
 		CreateTime:   now,
 		UpdateTime:   now,
 		Etag:         m.nextEtag(key),
-		Fields:       cloneRawMap(cfg.Fields),
+		Fields:       cfg.Fields,
 	}
-	store.Set(key, c)
+	store.Set(key, c.Clone())
 
 	op := m.newOp(kind, "create", key)
-	out := cloneChild(&c)
+	out := c.Clone()
 
 	return &out, op, nil
 }
@@ -174,7 +175,7 @@ func (m *Mock) getChild(store *memstore.Store[acmdriver.Child], coll, policyNumb
 		return nil, notFound(childName(coll, policyNumber, id))
 	}
 
-	out := cloneChild(&c)
+	out := c.Clone()
 
 	return &out, nil
 }
@@ -192,7 +193,7 @@ func (m *Mock) listChildren(store *memstore.Store[acmdriver.Child], coll, policy
 
 	for i := range all {
 		if strings.HasPrefix(childName(coll, all[i].PolicyNumber, all[i].ID), prefix) {
-			out = append(out, cloneChild(&all[i]))
+			out = append(out, all[i].Clone())
 		}
 	}
 
@@ -224,7 +225,7 @@ func (m *Mock) patchChild(store *memstore.Store[acmdriver.Child], coll string, c
 	store.Set(key, c)
 
 	op := m.newOp(kind, "update", key)
-	out := cloneChild(&c)
+	out := c.Clone()
 
 	return &out, op, nil
 }
@@ -334,7 +335,7 @@ func stringField(fields map[string]json.RawMessage, key string) string {
 // masked field absent from desired is deleted. An empty mask replaces every
 // field present in desired (lenient full-body update).
 func applyMask(stored, desired map[string]json.RawMessage, mask []string) map[string]json.RawMessage {
-	out := cloneRawMap(stored)
+	out := maps.Clone(stored)
 	if out == nil {
 		out = map[string]json.RawMessage{}
 	}

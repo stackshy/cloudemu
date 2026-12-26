@@ -7,6 +7,7 @@ package datafusion
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"sync"
@@ -94,12 +95,12 @@ func (m *Mock) CreateInstance(_ context.Context, cfg *dfdriver.Config) (
 		State:      dfdriver.StateActive,
 		CreateTime: now,
 		UpdateTime: now,
-		Fields:     cloneRawMap(cfg.Fields),
+		Fields:     cfg.Fields,
 	}
-	m.instances.Set(key, res)
+	m.instances.Set(key, res.Clone())
 
 	op := m.newOp(cfg.Project, cfg.Location, "create", key)
-	out := cloneResource(&res)
+	out := res.Clone()
 
 	return &out, op, nil
 }
@@ -114,7 +115,7 @@ func (m *Mock) GetInstance(_ context.Context, project, location, id string) (*df
 		return nil, notFoundErr(project, location, id)
 	}
 
-	out := cloneResource(&r)
+	out := r.Clone()
 
 	return &out, nil
 }
@@ -131,7 +132,7 @@ func (m *Mock) ListInstances(_ context.Context, project, location string) ([]dfd
 	for i := range all {
 		key := instanceName(all[i].Project, all[i].Location, all[i].ID)
 		if strings.HasPrefix(key, prefix) {
-			out = append(out, cloneResource(&all[i]))
+			out = append(out, all[i].Clone())
 		}
 	}
 
@@ -154,12 +155,13 @@ func (m *Mock) PatchInstance(_ context.Context, cfg *dfdriver.Config, mask []str
 		return nil, nil, notFoundErr(cfg.Project, cfg.Location, cfg.ID)
 	}
 
+	r = r.Clone()
 	applyMask(&r, cfg.Fields, mask)
 	r.UpdateTime = m.opts.Clock.Now().UTC()
 	m.instances.Set(key, r)
 
 	op := m.newOp(cfg.Project, cfg.Location, "update", key)
-	out := cloneResource(&r)
+	out := r.Clone()
 
 	return &out, op, nil
 }
@@ -207,7 +209,7 @@ func (m *Mock) RestartInstance(_ context.Context, project, location, id string) 
 	m.instances.Set(key, r)
 
 	op := m.newOp(project, location, "restart", key)
-	out := cloneResource(&r)
+	out := r.Clone()
 
 	return &out, op, nil
 }
@@ -272,4 +274,36 @@ func (m *Mock) GetOperation(_ context.Context, name string) (*dfdriver.Operation
 // real Data Fusion does for a verb on a missing instance.
 func notFoundErr(project, location, id string) error {
 	return cerrors.Newf(cerrors.NotFound, "instance %q not found", instanceName(project, location, id))
+}
+
+// applyMask folds the masked top-level body fields from desired into the stored
+// resource. A mask path's first segment names the top-level field to replace; a
+// masked field absent from desired is deleted. An empty mask replaces every
+// field present in desired (lenient full-body update).
+func applyMask(r *dfdriver.Resource, desired map[string]json.RawMessage, mask []string) {
+	if r.Fields == nil {
+		r.Fields = map[string]json.RawMessage{}
+	}
+
+	if len(mask) == 0 {
+		for k, v := range desired {
+			r.Fields[k] = append(json.RawMessage(nil), v...)
+		}
+
+		return
+	}
+
+	for _, path := range mask {
+		field := path
+		if i := strings.IndexByte(path, '.'); i >= 0 {
+			field = path[:i]
+		}
+
+		if v, ok := desired[field]; ok {
+			r.Fields[field] = append(json.RawMessage(nil), v...)
+			continue
+		}
+
+		delete(r.Fields, field)
+	}
 }

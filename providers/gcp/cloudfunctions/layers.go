@@ -17,17 +17,27 @@ import (
 //
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
 func (m *Mock) PublishLayerVersion(_ context.Context, cfg driver.LayerConfig) (*driver.LayerVersion, error) {
-	ld, ok := m.layers.Get(cfg.Name)
-	if !ok {
-		ld = &layerData{
+	if !m.layers.Has(cfg.Name) {
+		m.layers.SetIfAbsent(cfg.Name, &layerData{
 			versions: memstore.New[*driver.LayerVersion](),
 			nextVer:  initialVersion,
-		}
-		m.layers.Set(cfg.Name, ld)
+		})
 	}
 
-	ver := ld.nextVer
-	ld.nextVer++
+	var (
+		ver      int
+		versions *memstore.Store[*driver.LayerVersion]
+	)
+
+	found, _ := m.layers.Mutate(cfg.Name, func(p **layerData) error {
+		ver, versions = (*p).nextVer, (*p).versions
+		(*p).nextVer++
+
+		return nil
+	})
+	if !found {
+		return nil, cerrors.Newf(cerrors.NotFound, "layer %q not found", cfg.Name)
+	}
 
 	hash := sha256.Sum256(cfg.Content)
 	shaStr := fmt.Sprintf("%x", hash)
@@ -50,7 +60,7 @@ func (m *Mock) PublishLayerVersion(_ context.Context, cfg driver.LayerConfig) (*
 		ARN:                     arn,
 	}
 
-	ld.versions.Set(strconv.Itoa(ver), lv)
+	versions.Set(strconv.Itoa(ver), lv)
 
 	result := *lv
 

@@ -2,6 +2,7 @@ package vertexai
 
 import (
 	"context"
+	"maps"
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/errors"
@@ -20,14 +21,14 @@ func (m *Mock) UploadModel(_ context.Context, cfg driver.ModelConfig) (*driver.O
 		ArtifactURI:    cfg.ArtifactURI,
 		VersionID:      "1",
 		VersionAliases: []string{"default"},
-		Labels:         copyLabels(cfg.Labels),
+		Labels:         maps.Clone(cfg.Labels),
 		CreateTime:     now,
 		UpdateTime:     now,
 	}
 	m.models.Set(name, model)
 	m.emitMetric("model/count", 1, map[string]string{"location": orLocation(cfg.Location)})
 
-	return m.doneOp(cfg.Location, name), cloneModel(model), nil
+	return m.doneOp(cfg.Location, name), model.Clone(), nil
 }
 
 func (m *Mock) GetModel(_ context.Context, name string) (*driver.Model, error) {
@@ -38,7 +39,7 @@ func (m *Mock) GetModel(_ context.Context, name string) (*driver.Model, error) {
 		return nil, errors.Newf(errors.NotFound, "model %q not found", name)
 	}
 
-	return cloneModel(model), nil
+	return model.Clone(), nil
 }
 
 func (m *Mock) ListModels(_ context.Context, location string) ([]driver.Model, error) {
@@ -46,7 +47,7 @@ func (m *Mock) ListModels(_ context.Context, location string) ([]driver.Model, e
 
 	for _, model := range m.models.All() {
 		if location == "" || locationOf(model.Name) == location {
-			out = append(out, *cloneModel(model))
+			out = append(out, *model.Clone())
 		}
 	}
 
@@ -54,25 +55,29 @@ func (m *Mock) ListModels(_ context.Context, location string) ([]driver.Model, e
 }
 
 func (m *Mock) PatchModel(_ context.Context, name, displayName, description string) (*driver.Model, error) {
-	model, ok := m.models.Get(name)
-	if !ok {
+	var out *driver.Model
+
+	found, _ := m.models.Mutate(name, func(p **driver.Model) error {
+		model := *p
+
+		if displayName != "" {
+			model.DisplayName = displayName
+		}
+
+		if description != "" {
+			model.Description = description
+		}
+
+		model.UpdateTime = m.now()
+		out = model.Clone()
+
+		return nil
+	})
+	if !found {
 		return nil, errors.Newf(errors.NotFound, "model %q not found", name)
 	}
 
-	// Copy-then-Set: never mutate the stored pointer in place.
-	updated := *model
-	if displayName != "" {
-		updated.DisplayName = displayName
-	}
-
-	if description != "" {
-		updated.Description = description
-	}
-
-	updated.UpdateTime = m.now()
-	m.models.Set(name, &updated)
-
-	return cloneModel(&updated), nil
+	return out, nil
 }
 
 func (m *Mock) DeleteModel(_ context.Context, name string) (*driver.Operation, error) {
@@ -93,7 +98,7 @@ func (m *Mock) ListModelVersions(_ context.Context, name string) ([]driver.Model
 		return nil, errors.Newf(errors.NotFound, "model %q not found", name)
 	}
 
-	return []driver.Model{*cloneModel(model)}, nil
+	return []driver.Model{*model.Clone()}, nil
 }
 
 func (m *Mock) DeleteModelVersion(_ context.Context, name string) (*driver.Operation, error) {

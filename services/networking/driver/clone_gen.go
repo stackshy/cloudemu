@@ -132,6 +132,18 @@ func (x *EndpointService) Clone() *EndpointService {
 }
 
 // Clone returns a deep copy of x.
+func (x *GCPAddress) Clone() *GCPAddress {
+	if x == nil {
+		return nil
+	}
+
+	c := *x
+	c.Body = slices.Clone(c.Body)
+
+	return &c
+}
+
+// Clone returns a deep copy of x.
 func (x *Ipam) Clone() *Ipam {
 	if x == nil {
 		return nil

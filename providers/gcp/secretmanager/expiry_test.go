@@ -22,8 +22,8 @@ func TestPurgeKeepsRecreatedSecret(t *testing.T) {
 	_, err = m.CreateSecret(ctx, driver.SecretConfig{Name: "s"}, nil)
 	require.NoError(t, err)
 
-	// A late purge by a reader that saw the old secret leaves the new one.
-	_, ok := m.purge(m.key(ctx, "s"))
+	// A late settle by a reader that saw the old secret leaves the new one.
+	_, ok := m.settle(m.key(ctx, "s"))
 	assert.True(t, ok)
 
 	_, err = m.GetSecret(ctx, "s")

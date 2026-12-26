@@ -85,9 +85,7 @@ func snapshotGroup(g *logGroup) (*logGroupSnapshot, error) {
 	}
 
 	for id, s := range g.streams.All() {
-		s.mu.RLock()
 		gs.Streams[id] = &logStreamSnapshot{Info: s.info, Events: append([]driver.LogEvent(nil), s.events...)}
-		s.mu.RUnlock()
 	}
 
 	if err := dumpInto(&gs.MetricFilters, g.metricFilters.Snapshot); err != nil {
