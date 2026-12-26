@@ -115,13 +115,15 @@ the body, the path shape and which service owns the id. A collection list in a
 location where two of them own resources cannot be told apart that way.
 
 To name the API explicitly, put its googleapis host as the first path segment of
-the endpoint. CloudEmu strips that segment before routing. Always end the
-endpoint with the version segment the provider expects (`/v1/`), as with any
-custom endpoint:
+the endpoint. CloudEmu strips that segment before routing. End the endpoint
+with the version segment the provider expects (`/v1/`), as with any custom
+endpoint. GKE is the exception: the provider's GKE client adds the version
+itself and removes one from the endpoint only when it starts with `https://`,
+so over HTTP `container_custom_endpoint` has no version:
 
 ```hcl
 provider "google" {
-  container_custom_endpoint     = "http://localhost:4569/container.googleapis.com/v1/"
+  container_custom_endpoint     = "http://localhost:4569/container.googleapis.com/"
   managed_kafka_custom_endpoint = "http://localhost:4569/managedkafka.googleapis.com/v1/"
   filestore_custom_endpoint     = "http://localhost:4569/file.googleapis.com/v1/"
   redis_custom_endpoint         = "http://localhost:4569/redis.googleapis.com/v1/"
