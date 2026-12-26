@@ -27,13 +27,6 @@ server/azure/eventgrid.scopedSubRecord	debt	A1	WS2-45	5
 server/azure/eventgrid.systemTopicRecord	debt	A1	WS2-45	8
 server/azure/eventgrid.topicKeyGens	debt	A1	WS2-45	2
 server/azure/resourcegroups.operation	debt	C1	WS2-15	4
-server/gcp/cloudsql.operation	debt	C1	WS2-13	12
-server/gcp/firestore.dbRecord	debt	A1	WS2-47	12
-server/gcp/firestore.fieldIndexRec	debt	A1	WS2-47	2
-server/gcp/firestore.fieldRecord	debt	A1	WS2-47	7
-server/gcp/firestore.indexFieldRec	debt	A1	WS2-47	3
-server/gcp/firestore.indexRecord	debt	A1	WS2-47	7
-server/gcp/firestore.operationRec	debt	C1	WS2-47	2
 server/gcp/firestore.txnRead	debt	G1	WS2-63	2
 server/gcp/firestore.txnState	debt	G1	WS2-63	3
 server/gcp/lro.entry	debt	C1	WS2-09	3
@@ -43,5 +36,3 @@ server/gcp/pubsub.snapState	debt	A1	WS2-50	6
 server/gcp/pubsub.triggerJob	debt	I1	WS2-52	2
 server/oci/workrequest.Resource	debt	C1	WS2-14	4
 server/oci/workrequest.WorkRequest	debt	C1	WS2-14	9
-server/wire/gcprest.Operation	debt	C1	WS2-12	15
-server/wire/gcprest.opBucket	debt	C1	WS2-12	6
