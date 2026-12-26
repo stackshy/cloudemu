@@ -376,8 +376,8 @@ func checkOrdered(t *testing.T, s *Store[int], ref map[string]int, after string,
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	if s.idx != nil {
-		require.Equal(t, nilIfEmpty(keys), nilIfEmpty(checkBTree(t, s.idx)))
+	if s.idx.keys != nil {
+		require.Equal(t, nilIfEmpty(keys), nilIfEmpty(checkBTree(t, s.idx.keys)))
 	}
 }
 

@@ -1220,33 +1220,25 @@ func (h *Handler) queryDocuments(w http.ResponseWriter, r *http.Request, coll st
 		return
 	}
 
-	// Fetch the whole container and evaluate the query here with full fidelity.
-	result, err := h.db.Scan(r.Context(), dbdriver.ScanInput{Table: coll, Limit: allResults})
+	var (
+		page []any
+		next string
+		err  error
+	)
+
+	if pagesByDocument(stmt) {
+		page, next, err = h.queryPageByDocument(r, coll, cfg, stmt)
+	} else {
+		page, next, err = h.queryPageByOffset(r, coll, cfg, stmt)
+	}
+
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	items := h.dropExpired(r.Context(), coll, result.Items)
-	items = scopeToPartition(r, cfg, items)
-
-	loc := newDocLocation(coll, cfg)
-	for _, it := range items {
-		h.addSystemProps(it, loc)
-	}
-
-	matched, ferr := cosmosFilter(items, stmt.Where)
-	if ferr != nil {
-		writeErr(w, ferr)
-		return
-	}
-
-	docs := shapeCosmos(matched, stmt)
-
-	// Page the logical result set with the x-ms-continuation offset contract.
-	page, next := pageDocs(docs, continuationOffset(r.Header.Get("X-Ms-Continuation")), maxItemCount(r))
-	if next > 0 {
-		w.Header().Set("X-Ms-Continuation", strconv.Itoa(next))
+	if next != "" {
+		w.Header().Set("X-Ms-Continuation", next)
 	}
 
 	writeJSON(w, http.StatusOK, documentsList{RID: "cloudemu", Documents: page, Count: len(page)})

@@ -13,10 +13,8 @@ import (
 // start key and visits the page's items plus the one that tells it a page
 // follows.
 func TestScanPage(t *testing.T) {
-	m := newTestMock()
 	ctx := context.Background()
-	createTestTable(m, "big")
-	putItems(t, m, "big", bigTableItems, func(i int) map[string]any {
+	m, clock := bigTable(t, func(i int) map[string]any {
 		return map[string]any{"pk": fmt.Sprintf("p%06d", i), "sk": expr.Number("1")}
 	})
 
@@ -30,13 +28,13 @@ func TestScanPage(t *testing.T) {
 	}
 
 	td := m.tables["big"]
-	idx := &countingIndex{orderIndex: td.order}
+	before := clock.reads.Load()
 
-	page, err := m.scan(td, idx, &driver.ScanInput{Table: "big", Limit: limit, ExclusiveStartKey: first.LastEvaluatedKey})
+	page, err := m.scan(td, &driver.ScanInput{Table: "big", Limit: limit, ExclusiveStartKey: first.LastEvaluatedKey})
 	requireNoError(t, err)
 
-	if len(page.Items) != limit || idx.visited > limit+1 {
-		t.Fatalf("page 2 returned %d items and visited %d entries, want %d and at most %d", len(page.Items), idx.visited, limit, limit+1)
+	if visited := clock.reads.Load() - before; len(page.Items) != limit || visited > limit+1 {
+		t.Fatalf("page 2 returned %d items and visited %d entries, want %d and at most %d", len(page.Items), visited, limit, limit+1)
 	}
 
 	if got := page.Items[0]["pk"]; got != fmt.Sprintf("p%06d", limit) {

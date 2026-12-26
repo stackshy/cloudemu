@@ -30,7 +30,7 @@ internal/lifecycle.Pool.queue	building-block	-	lifecycle building block; the pro
 internal/lifecycle.Pool.started	building-block	-	lifecycle building block; the provider service that holds it closes it
 internal/memstore.Cell.mu	building-block	-	storage building block; the provider that holds it saves it
 internal/memstore.Cell.v	building-block	-	storage building block; the provider that holds it saves it
-internal/memstore.Store.idx	building-block	-	storage building block; an index of items, rebuilt on the first ordered read
+internal/memstore.Store.idx	building-block	-	storage building block; the ordered indexes of items, rebuilt from them
 internal/memstore.Store.items	building-block	-	storage building block; the provider that holds it saves it
 internal/memstore.Store.mu	building-block	-	storage building block; the provider that holds it saves it
 internal/monitoring/metricmath.Evaluator.history	building-block	-	memo of one metric-math evaluation, built per call

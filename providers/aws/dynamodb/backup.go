@@ -9,7 +9,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
-	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/itemindex"
 	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	"github.com/stackshy/cloudemu/v2/services/database/driver"
 	"github.com/stackshy/cloudemu/v2/services/database/driver/expr"
@@ -207,11 +207,11 @@ func (m *Mock) restoreInto(ctx context.Context, targetTable string, srcCfg *driv
 	cfg.StreamArn = ""
 	cfg.StreamLabel = ""
 
-	td := &tableData{items: memstore.New[item](), order: memstore.New[string](), config: cfg}
+	td := &tableData{items: itemindex.NewItems[item](itemindex.Views(&cfg)), config: cfg}
 
 	for _, it := range items {
 		copied := deepCopyItem(it)
-		td.setItem(itemKey(cfg, copied), copied)
+		td.items.Set(itemKey(cfg, copied), copied)
 	}
 
 	m.tables[targetTable] = td

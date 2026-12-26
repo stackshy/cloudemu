@@ -130,7 +130,7 @@ type Extras interface {
 		ctx context.Context, compartmentID, nameOrID string, value map[string]any, opts nosqlprovider.WriteOptions,
 	) (*nosqlprovider.PutRowResult, error)
 	DeleteOCIRow(ctx context.Context, compartmentID, nameOrID string, key map[string]string) (bool, error)
-	QueryOCI(ctx context.Context, compartmentID, statement string, limit int) ([]map[string]any, error)
+	QueryOCI(ctx context.Context, compartmentID, statement, token string, limit int) (rows []map[string]any, next string, err error)
 }
 
 // Handler serves OCI NoSQL Database against a database driver.

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/itemindex"
 	"github.com/stackshy/cloudemu/v2/services/database/driver"
 )
 
@@ -55,6 +56,7 @@ func (m *Mock) addIndex(t *tableData, spec IndexSpec) (*Index, error) {
 	}
 
 	t.Indexes = append(t.Indexes, idx)
+	itemindex.Add(t.items, indexView(t, idx))
 	t.TimeUpdated = m.now()
 
 	return idx, nil
@@ -81,6 +83,7 @@ func (m *Mock) dropIndex(t *tableData, name string) error {
 		}
 
 		t.Indexes = append(t.Indexes[:i], t.Indexes[i+1:]...)
+		t.items.DropView(idx.Name)
 		t.TimeUpdated = m.now()
 
 		return nil

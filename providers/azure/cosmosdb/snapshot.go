@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"maps"
 
-	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/itemindex"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/services/database/driver"
 	"github.com/stackshy/cloudemu/v2/services/database/driver/expr"
@@ -80,7 +80,7 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	for name, ts := range snap.Tables {
 		td := &tableData{
 			config:        ts.Config,
-			items:         memstore.New[map[string]any](),
+			items:         itemindex.NewItems[map[string]any](itemindex.Views(&ts.Config)),
 			ttlConfig:     ts.TTLConfig,
 			streamConfig:  ts.StreamConfig,
 			streamRecords: ts.StreamRecords,

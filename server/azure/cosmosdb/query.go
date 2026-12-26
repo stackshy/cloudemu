@@ -1,6 +1,7 @@
 package cosmosdb
 
 import (
+	"cmp"
 	"encoding/json"
 	"net/http"
 	"sort"
@@ -45,6 +46,94 @@ func decodeQueryBody(w http.ResponseWriter, r *http.Request) (queryBody, bool) {
 	}
 
 	return q, true
+}
+
+// pagesByDocument reports whether the rows of a query follow the container's
+// document order one by one, so that a page can start after a document. An
+// ORDER BY, an aggregate, DISTINCT, TOP or OFFSET LIMIT needs every match.
+func pagesByDocument(stmt *cosmossql.Statement) bool {
+	return len(stmt.OrderBy) == 0 && !stmt.Distinct && stmt.Top == 0 && stmt.Offset == 0 && stmt.Limit < 0 &&
+		stmt.Proj.Kind != cosmossql.ProjAggregate
+}
+
+// queryPageByDocument reads documents from the continuation on until the page
+// is full. The continuation is the driver's token of the last document read,
+// so a document written or deleted between two pages does not shift the next.
+func (h *Handler) queryPageByDocument(
+	r *http.Request, coll string, cfg *dbdriver.TableConfig, stmt *cosmossql.Statement,
+) (page []any, next string, err error) {
+	size := maxItemCount(r)
+	in := dbdriver.ScanInput{Table: coll, Limit: size, PageToken: r.Header.Get("X-Ms-Continuation")}
+
+	for {
+		result, err := h.db.Scan(r.Context(), in)
+		if err != nil {
+			return nil, "", err
+		}
+
+		matched, err := h.matchDocuments(r, coll, cfg, stmt, result.Items)
+		if err != nil {
+			return nil, "", err
+		}
+
+		rows := projectCosmos(matched, stmt.Proj)
+
+		// A full page has a continuation only when another row follows it.
+		if next != "" && len(rows) > 0 {
+			return page, next, nil
+		}
+
+		page = append(page, rows...)
+
+		if result.NextPageToken == "" {
+			return page, "", nil
+		}
+
+		in.PageToken, in.Limit = result.NextPageToken, size-len(page)
+
+		if in.Limit == 0 {
+			next = cmp.Or(next, result.NextPageToken)
+			in.Limit = defaultPageSize
+		}
+	}
+}
+
+// queryPageByOffset evaluates the query over the whole container and pages
+// its result. The continuation is an offset into the result.
+func (h *Handler) queryPageByOffset(
+	r *http.Request, coll string, cfg *dbdriver.TableConfig, stmt *cosmossql.Statement,
+) (page []any, next string, err error) {
+	result, err := h.db.Scan(r.Context(), dbdriver.ScanInput{Table: coll, Limit: allResults})
+	if err != nil {
+		return nil, "", err
+	}
+
+	matched, err := h.matchDocuments(r, coll, cfg, stmt, result.Items)
+	if err != nil {
+		return nil, "", err
+	}
+
+	page, offset := pageDocs(shapeCosmos(matched, stmt), continuationOffset(r.Header.Get("X-Ms-Continuation")), maxItemCount(r))
+	if offset > 0 {
+		next = strconv.Itoa(offset)
+	}
+
+	return page, next, nil
+}
+
+// matchDocuments keeps the live documents of the request's partition that
+// the WHERE clause matches, with their system properties.
+func (h *Handler) matchDocuments(
+	r *http.Request, coll string, cfg *dbdriver.TableConfig, stmt *cosmossql.Statement, items []map[string]any,
+) ([]map[string]any, error) {
+	items = scopeToPartition(r, cfg, h.dropExpired(r.Context(), coll, items))
+
+	loc := newDocLocation(coll, cfg)
+	for _, it := range items {
+		h.addSystemProps(it, loc)
+	}
+
+	return cosmosFilter(items, stmt.Where)
 }
 
 // cosmosFilter keeps the items matching node (a nil node matches all).
