@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/inject"
 	"github.com/stackshy/cloudemu/v2/features/metrics"
 	"github.com/stackshy/cloudemu/v2/features/recorder"
@@ -1118,7 +1119,7 @@ func TestListAccessKeysPortable(t *testing.T) {
 }
 
 func TestIAMWithRecorder(t *testing.T) {
-	rec := recorder.New()
+	rec := recorder.New(config.RealClock{})
 	i := newTestIAM(WithRecorder(rec))
 	ctx := context.Background()
 
@@ -1139,7 +1140,7 @@ func TestIAMWithRecorder(t *testing.T) {
 }
 
 func TestIAMWithRecorderOnError(t *testing.T) {
-	rec := recorder.New()
+	rec := recorder.New(config.RealClock{})
 	i := newTestIAM(WithRecorder(rec))
 	ctx := context.Background()
 
@@ -1154,7 +1155,7 @@ func TestIAMWithRecorderOnError(t *testing.T) {
 }
 
 func TestIAMWithMetrics(t *testing.T) {
-	mc := metrics.NewCollector()
+	mc := metrics.NewCollector(config.RealClock{})
 	i := newTestIAM(WithMetrics(mc))
 	ctx := context.Background()
 
@@ -1174,7 +1175,7 @@ func TestIAMWithMetrics(t *testing.T) {
 }
 
 func TestIAMWithMetricsOnError(t *testing.T) {
-	mc := metrics.NewCollector()
+	mc := metrics.NewCollector(config.RealClock{})
 	i := newTestIAM(WithMetrics(mc))
 	ctx := context.Background()
 
@@ -1192,7 +1193,7 @@ func TestIAMWithErrorInjection(t *testing.T) {
 	ctx := context.Background()
 
 	injectedErr := fmt.Errorf("injected failure")
-	inj.Set("iam", "CreateUser", injectedErr, inject.Always{})
+	inj.Set(inject.Rule{Service: "iam", Operation: "CreateUser"}, injectedErr, inject.Always{})
 
 	_, err := i.CreateUser(ctx, driver.UserConfig{Name: "fail-user"})
 	require.Error(t, err)
@@ -1200,13 +1201,13 @@ func TestIAMWithErrorInjection(t *testing.T) {
 }
 
 func TestIAMWithErrorInjectionRecorded(t *testing.T) {
-	rec := recorder.New()
+	rec := recorder.New(config.RealClock{})
 	inj := inject.NewInjector()
 	i := newTestIAM(WithErrorInjection(inj), WithRecorder(rec))
 	ctx := context.Background()
 
 	injectedErr := fmt.Errorf("boom")
-	inj.Set("iam", "GetUser", injectedErr, inject.Always{})
+	inj.Set(inject.Rule{Service: "iam", Operation: "GetUser"}, injectedErr, inject.Always{})
 
 	_, err := i.CreateUser(ctx, driver.UserConfig{Name: "inj-user"})
 	require.NoError(t, err)
@@ -1225,12 +1226,12 @@ func TestIAMWithErrorInjectionRemoved(t *testing.T) {
 	ctx := context.Background()
 
 	injectedErr := fmt.Errorf("fail")
-	inj.Set("iam", "CreateUser", injectedErr, inject.Always{})
+	inj.Set(inject.Rule{Service: "iam", Operation: "CreateUser"}, injectedErr, inject.Always{})
 
 	_, err := i.CreateUser(ctx, driver.UserConfig{Name: "test"})
 	require.Error(t, err)
 
-	inj.Remove("iam", "CreateUser")
+	inj.Remove(inject.Rule{Service: "iam", Operation: "CreateUser"})
 
 	_, err = i.CreateUser(ctx, driver.UserConfig{Name: "test"})
 	require.NoError(t, err)
@@ -1247,8 +1248,8 @@ func TestIAMWithLatency(t *testing.T) {
 }
 
 func TestIAMAllOptionsComposed(t *testing.T) {
-	rec := recorder.New()
-	mc := metrics.NewCollector()
+	rec := recorder.New(config.RealClock{})
+	mc := metrics.NewCollector(config.RealClock{})
 	inj := inject.NewInjector()
 	latency := 1 * time.Millisecond
 

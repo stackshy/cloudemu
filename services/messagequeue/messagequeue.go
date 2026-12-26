@@ -5,12 +5,16 @@ import (
 	"context"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/inject"
 	"github.com/stackshy/cloudemu/v2/features/metrics"
 	"github.com/stackshy/cloudemu/v2/features/ratelimit"
 	"github.com/stackshy/cloudemu/v2/features/recorder"
 	"github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 )
+
+// serviceLabel is the service label of the recorded, metered and injected calls.
+const serviceLabel = "messagequeue"
 
 type MQ struct {
 	driver   driver.MessageQueue
@@ -42,7 +46,7 @@ func (mq *MQ) do(_ context.Context, op string, input any, fn func() (any, error)
 	start := time.Now()
 
 	if mq.injector != nil {
-		if err := mq.injector.Check("messagequeue", op); err != nil {
+		if err := mq.injector.Check(&config.Call{Op: config.Op{Service: serviceLabel, Operation: op, CanFail: true}}); err != nil {
 			mq.rec(op, input, nil, err, time.Since(start))
 			return nil, err
 		}
@@ -63,7 +67,7 @@ func (mq *MQ) do(_ context.Context, op string, input any, fn func() (any, error)
 	dur := time.Since(start)
 
 	if mq.metrics != nil {
-		labels := map[string]string{"service": "messagequeue", "operation": op}
+		labels := map[string]string{"service": serviceLabel, "operation": op}
 		mq.metrics.Counter("calls_total", 1, labels)
 		mq.metrics.Histogram("call_duration", dur, labels)
 
@@ -79,7 +83,9 @@ func (mq *MQ) do(_ context.Context, op string, input any, fn func() (any, error)
 
 func (mq *MQ) rec(op string, input, output any, err error, dur time.Duration) {
 	if mq.recorder != nil {
-		mq.recorder.Record("messagequeue", op, input, output, err, dur)
+		mq.recorder.Record(&recorder.Call{
+			Service: serviceLabel, Operation: op, Input: input, Output: output, Error: err, Duration: dur,
+		})
 	}
 }
 

@@ -1231,7 +1231,7 @@ func TestNetworkACL(t *testing.T) {
 }
 
 func TestNetworkingWithRecorder(t *testing.T) {
-	rec := recorder.New()
+	rec := recorder.New(config.RealClock{})
 	n := newTestNetworking(WithRecorder(rec))
 	ctx := context.Background()
 
@@ -1246,7 +1246,7 @@ func TestNetworkingWithRecorder(t *testing.T) {
 }
 
 func TestNetworkingWithRecorderOnError(t *testing.T) {
-	rec := recorder.New()
+	rec := recorder.New(config.RealClock{})
 	n := newTestNetworking(WithRecorder(rec))
 	ctx := context.Background()
 
@@ -1261,7 +1261,7 @@ func TestNetworkingWithRecorderOnError(t *testing.T) {
 }
 
 func TestNetworkingWithMetrics(t *testing.T) {
-	mc := metrics.NewCollector()
+	mc := metrics.NewCollector(config.RealClock{})
 	n := newTestNetworking(WithMetrics(mc))
 	ctx := context.Background()
 
@@ -1278,7 +1278,7 @@ func TestNetworkingWithMetrics(t *testing.T) {
 }
 
 func TestNetworkingWithMetricsOnError(t *testing.T) {
-	mc := metrics.NewCollector()
+	mc := metrics.NewCollector(config.RealClock{})
 	n := newTestNetworking(WithMetrics(mc))
 	ctx := context.Background()
 
@@ -1296,7 +1296,7 @@ func TestNetworkingWithErrorInjection(t *testing.T) {
 	ctx := context.Background()
 
 	injectedErr := fmt.Errorf("injected failure")
-	inj.Set("networking", "CreateVPC", injectedErr, inject.Always{})
+	inj.Set(inject.Rule{Service: "networking", Operation: "CreateVPC"}, injectedErr, inject.Always{})
 
 	_, err := n.CreateVPC(ctx, driver.VPCConfig{CIDRBlock: "10.0.0.0/16"})
 	require.Error(t, err)
@@ -1304,13 +1304,13 @@ func TestNetworkingWithErrorInjection(t *testing.T) {
 }
 
 func TestNetworkingWithErrorInjectionRecorded(t *testing.T) {
-	rec := recorder.New()
+	rec := recorder.New(config.RealClock{})
 	inj := inject.NewInjector()
 	n := newTestNetworking(WithErrorInjection(inj), WithRecorder(rec))
 	ctx := context.Background()
 
 	injectedErr := fmt.Errorf("boom")
-	inj.Set("networking", "DeleteVPC", injectedErr, inject.Always{})
+	inj.Set(inject.Rule{Service: "networking", Operation: "DeleteVPC"}, injectedErr, inject.Always{})
 
 	_, err := n.CreateVPC(ctx, driver.VPCConfig{CIDRBlock: "10.0.0.0/16"})
 	require.NoError(t, err)
@@ -1329,12 +1329,12 @@ func TestNetworkingWithErrorInjectionRemoved(t *testing.T) {
 	ctx := context.Background()
 
 	injectedErr := fmt.Errorf("fail")
-	inj.Set("networking", "CreateVPC", injectedErr, inject.Always{})
+	inj.Set(inject.Rule{Service: "networking", Operation: "CreateVPC"}, injectedErr, inject.Always{})
 
 	_, err := n.CreateVPC(ctx, driver.VPCConfig{CIDRBlock: "10.0.0.0/16"})
 	require.Error(t, err)
 
-	inj.Remove("networking", "CreateVPC")
+	inj.Remove(inject.Rule{Service: "networking", Operation: "CreateVPC"})
 
 	_, err = n.CreateVPC(ctx, driver.VPCConfig{CIDRBlock: "10.0.0.0/16"})
 	require.NoError(t, err)
@@ -1351,8 +1351,8 @@ func TestNetworkingWithLatency(t *testing.T) {
 }
 
 func TestNetworkingAllOptionsComposed(t *testing.T) {
-	rec := recorder.New()
-	mc := metrics.NewCollector()
+	rec := recorder.New(config.RealClock{})
+	mc := metrics.NewCollector(config.RealClock{})
 	inj := inject.NewInjector()
 	latency := 1 * time.Millisecond
 

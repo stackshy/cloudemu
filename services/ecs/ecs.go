@@ -7,12 +7,16 @@ import (
 	"context"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/inject"
 	"github.com/stackshy/cloudemu/v2/features/metrics"
 	"github.com/stackshy/cloudemu/v2/features/ratelimit"
 	"github.com/stackshy/cloudemu/v2/features/recorder"
 	"github.com/stackshy/cloudemu/v2/services/ecs/driver"
 )
+
+// serviceLabel is the service label of the recorded, metered and injected calls.
+const serviceLabel = "ecs"
 
 // ECS is the portable ECS type wrapping a driver with cross-cutting concerns.
 type ECS struct {
@@ -56,7 +60,7 @@ func (e *ECS) do(_ context.Context, op string, input any, fn func() (any, error)
 	start := time.Now()
 
 	if e.injector != nil {
-		if err := e.injector.Check("ecs", op); err != nil {
+		if err := e.injector.Check(&config.Call{Op: config.Op{Service: serviceLabel, Operation: op, CanFail: true}}); err != nil {
 			e.rec(op, input, nil, err, time.Since(start))
 			return nil, err
 		}
@@ -77,7 +81,7 @@ func (e *ECS) do(_ context.Context, op string, input any, fn func() (any, error)
 	dur := time.Since(start)
 
 	if e.metrics != nil {
-		labels := map[string]string{"service": "ecs", "operation": op}
+		labels := map[string]string{"service": serviceLabel, "operation": op}
 		e.metrics.Counter("calls_total", 1, labels)
 		e.metrics.Histogram("call_duration", dur, labels)
 
@@ -93,7 +97,9 @@ func (e *ECS) do(_ context.Context, op string, input any, fn func() (any, error)
 
 func (e *ECS) rec(op string, input, output any, err error, dur time.Duration) {
 	if e.recorder != nil {
-		e.recorder.Record("ecs", op, input, output, err, dur)
+		e.recorder.Record(&recorder.Call{
+			Service: serviceLabel, Operation: op, Input: input, Output: output, Error: err, Duration: dur,
+		})
 	}
 }
 

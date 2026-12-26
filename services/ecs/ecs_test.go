@@ -20,7 +20,7 @@ func newWrapper(t *testing.T) (*ecs.ECS, *awsecs.Mock, *recorder.Recorder) {
 
 	fc := config.NewFakeClock(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
 	opts := config.NewOptions(config.WithClock(fc), config.WithRegion("us-east-1"))
-	rec := recorder.New()
+	rec := recorder.New(config.RealClock{})
 	mock := awsecs.New(opts)
 
 	return ecs.NewECS(mock, ecs.WithRecorder(rec)), mock, rec

@@ -2,6 +2,7 @@ package intercept
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -418,6 +419,48 @@ func TestOnceConcurrent(t *testing.T) {
 
 	wg.Wait()
 	assert.Equal(t, int64(1), first.Load())
+}
+
+// TestPerRequest: fn answers once per key and request, and its answer holds for
+// the calls after it.
+func TestPerRequest(t *testing.T) {
+	refused := errors.New("refused")
+
+	var asked atomic.Int64
+
+	fn := func() error {
+		if asked.Add(1) == 1 {
+			return nil
+		}
+
+		return refused
+	}
+
+	allowed := WithRequest(context.Background())
+	stopped := WithRequest(context.Background())
+
+	require.NoError(t, PerRequest(allowed, "limit", fn))
+
+	var wg sync.WaitGroup
+
+	for range 8 {
+		wg.Add(1)
+
+		go func() {
+			defer wg.Done()
+
+			assert.NoError(t, PerRequest(allowed, "limit", fn))
+			assert.Equal(t, refused, PerRequest(stopped, "limit", fn))
+		}()
+	}
+
+	wg.Wait()
+	assert.Equal(t, int64(2), asked.Load())
+
+	assert.True(t, Once(allowed, "limit"), "Once has keys of its own")
+	assert.Equal(t, refused, PerRequest(allowed, "another", fn))
+	assert.Equal(t, refused, PerRequest(context.Background(), "limit", fn), "without a mark every call asks")
+	assert.Equal(t, int64(4), asked.Load())
 }
 
 // nilChainAllocBound is the most a nil chain may allocate per call: the

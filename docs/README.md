@@ -33,7 +33,7 @@ CloudEmu is an in-memory emulator for the AWS, Azure, GCP, OCI and Kubernetes AP
 | Running Terraform/OpenTofu | [Terraform](terraform.md) |
 | Integrating into your app | [Integration](integration.md) |
 | Auto-metric generation | [Features](features.md#1-auto-metric-generation) |
-| Error injection and rate limiting | [Features](features.md#8-portable-api-cross-cutting-concerns) |
+| Error injection and rate limiting | [Features](features.md#8-interceptors-recording-metrics-rate-limiting-error-injection) |
 | Cost tracking | [Features](features.md#7-cost-tracking) |
 | Real data-plane engines | [Real engines](real-engines.md) |
 | Auth and IAM enforcement | [Auth and IAM](auth.md) |

@@ -49,9 +49,16 @@ func (q *Query) ByLabel(key, value string) *Query {
 	return &Query{metrics: filtered}
 }
 
-// Count returns the number of matching metrics.
+// Count returns the number of observations in the matching series, such as the
+// number of calls in calls_total. Results holds the series themselves.
 func (q *Query) Count() int {
-	return len(q.metrics)
+	total := 0
+
+	for _, m := range q.metrics {
+		total += m.Count
+	}
+
+	return total
 }
 
 // Sum returns the sum of all matching metric values.
@@ -65,7 +72,7 @@ func (q *Query) Sum() float64 {
 	return total
 }
 
-// Results returns all matching metrics.
+// Results returns the matching series.
 func (q *Query) Results() []Metric {
 	result := make([]Metric, len(q.metrics))
 	copy(result, q.metrics)

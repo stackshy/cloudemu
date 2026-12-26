@@ -7,6 +7,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/inject"
 	"github.com/stackshy/cloudemu/v2/features/metrics"
 	"github.com/stackshy/cloudemu/v2/features/ratelimit"
@@ -59,7 +60,7 @@ func (b *BedrockAgent) do(_ context.Context, op string, input any, fn func() (an
 	start := time.Now()
 
 	if b.injector != nil {
-		if err := b.injector.Check(service, op); err != nil {
+		if err := b.injector.Check(&config.Call{Op: config.Op{Service: service, Operation: op, CanFail: true}}); err != nil {
 			b.rec(op, input, nil, err, time.Since(start))
 			return nil, err
 		}
@@ -96,7 +97,9 @@ func (b *BedrockAgent) do(_ context.Context, op string, input any, fn func() (an
 
 func (b *BedrockAgent) rec(op string, input, output any, err error, dur time.Duration) {
 	if b.recorder != nil {
-		b.recorder.Record(service, op, input, output, err, dur)
+		b.recorder.Record(&recorder.Call{
+			Service: service, Operation: op, Input: input, Output: output, Error: err, Duration: dur,
+		})
 	}
 }
 

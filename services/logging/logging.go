@@ -3,15 +3,19 @@ package logging
 
 import (
 	"context"
-	"github.com/stackshy/cloudemu/v2/services/scope"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/inject"
 	"github.com/stackshy/cloudemu/v2/features/metrics"
 	"github.com/stackshy/cloudemu/v2/features/ratelimit"
 	"github.com/stackshy/cloudemu/v2/features/recorder"
 	"github.com/stackshy/cloudemu/v2/services/logging/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
+
+// serviceLabel is the service label of the recorded, metered and injected calls.
+const serviceLabel = "logging"
 
 // Logging is the portable logging type wrapping a driver with cross-cutting concerns.
 type Logging struct {
@@ -55,7 +59,7 @@ func (l *Logging) do(_ context.Context, op string, input any, fn func() (any, er
 	start := time.Now()
 
 	if l.injector != nil {
-		if err := l.injector.Check("logging", op); err != nil {
+		if err := l.injector.Check(&config.Call{Op: config.Op{Service: serviceLabel, Operation: op, CanFail: true}}); err != nil {
 			l.rec(op, input, nil, err, time.Since(start))
 			return nil, err
 		}
@@ -76,7 +80,7 @@ func (l *Logging) do(_ context.Context, op string, input any, fn func() (any, er
 	dur := time.Since(start)
 
 	if l.metrics != nil {
-		labels := map[string]string{"service": "logging", "operation": op}
+		labels := map[string]string{"service": serviceLabel, "operation": op}
 		l.metrics.Counter("calls_total", 1, labels)
 		l.metrics.Histogram("call_duration", dur, labels)
 
@@ -92,7 +96,9 @@ func (l *Logging) do(_ context.Context, op string, input any, fn func() (any, er
 
 func (l *Logging) rec(op string, input, output any, err error, dur time.Duration) {
 	if l.recorder != nil {
-		l.recorder.Record("logging", op, input, output, err, dur)
+		l.recorder.Record(&recorder.Call{
+			Service: serviceLabel, Operation: op, Input: input, Output: output, Error: err, Duration: dur,
+		})
 	}
 }
 

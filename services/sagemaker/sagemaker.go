@@ -12,12 +12,16 @@ import (
 	"context"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/inject"
 	"github.com/stackshy/cloudemu/v2/features/metrics"
 	"github.com/stackshy/cloudemu/v2/features/ratelimit"
 	"github.com/stackshy/cloudemu/v2/features/recorder"
 	"github.com/stackshy/cloudemu/v2/services/sagemaker/driver"
 )
+
+// serviceLabel is the service label of the recorded, metered and injected calls.
+const serviceLabel = "sagemaker"
 
 // Compile-time check that the portable type implements the full service.
 var _ driver.Service = (*SageMaker)(nil)
@@ -66,7 +70,7 @@ func (s *SageMaker) do(_ context.Context, op string, input any, fn func() (any, 
 	start := time.Now()
 
 	if s.injector != nil {
-		if err := s.injector.Check("sagemaker", op); err != nil {
+		if err := s.injector.Check(&config.Call{Op: config.Op{Service: serviceLabel, Operation: op, CanFail: true}}); err != nil {
 			s.rec(op, input, nil, err, time.Since(start))
 
 			return nil, err
@@ -89,7 +93,7 @@ func (s *SageMaker) do(_ context.Context, op string, input any, fn func() (any, 
 	dur := time.Since(start)
 
 	if s.metrics != nil {
-		labels := map[string]string{"service": "sagemaker", "operation": op}
+		labels := map[string]string{"service": serviceLabel, "operation": op}
 		s.metrics.Counter("calls_total", 1, labels)
 		s.metrics.Histogram("call_duration", dur, labels)
 
@@ -105,7 +109,9 @@ func (s *SageMaker) do(_ context.Context, op string, input any, fn func() (any, 
 
 func (s *SageMaker) rec(op string, input, output any, err error, dur time.Duration) {
 	if s.recorder != nil {
-		s.recorder.Record("sagemaker", op, input, output, err, dur)
+		s.recorder.Record(&recorder.Call{
+			Service: serviceLabel, Operation: op, Input: input, Output: output, Error: err, Duration: dur,
+		})
 	}
 }
 

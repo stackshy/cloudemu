@@ -5,6 +5,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/inject"
 	"github.com/stackshy/cloudemu/v2/features/metrics"
 	"github.com/stackshy/cloudemu/v2/features/ratelimit"
@@ -66,7 +67,7 @@ func (c *ContainerRegistry) do(
 	start := time.Now()
 
 	if c.injector != nil {
-		if err := c.injector.Check(serviceName, op); err != nil {
+		if err := c.injector.Check(&config.Call{Op: config.Op{Service: serviceName, Operation: op, CanFail: true}}); err != nil {
 			c.rec(op, input, nil, err, time.Since(start))
 			return nil, err
 		}
@@ -103,7 +104,9 @@ func (c *ContainerRegistry) do(
 
 func (c *ContainerRegistry) rec(op string, input, output any, err error, dur time.Duration) {
 	if c.recorder != nil {
-		c.recorder.Record(serviceName, op, input, output, err, dur)
+		c.recorder.Record(&recorder.Call{
+			Service: serviceName, Operation: op, Input: input, Output: output, Error: err, Duration: dur,
+		})
 	}
 }
 

@@ -9,12 +9,16 @@ import (
 	"context"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/inject"
 	"github.com/stackshy/cloudemu/v2/features/metrics"
 	"github.com/stackshy/cloudemu/v2/features/ratelimit"
 	"github.com/stackshy/cloudemu/v2/features/recorder"
 	"github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
+
+// serviceLabel is the service label of the recorded, metered and injected calls.
+const serviceLabel = "relationaldb"
 
 // DB is the portable handle around a relational-database driver.
 type DB struct {
@@ -58,7 +62,7 @@ func (db *DB) do(_ context.Context, op string, input any, fn func() (any, error)
 	start := time.Now()
 
 	if db.injector != nil {
-		if err := db.injector.Check("relationaldb", op); err != nil {
+		if err := db.injector.Check(&config.Call{Op: config.Op{Service: serviceLabel, Operation: op, CanFail: true}}); err != nil {
 			db.rec(op, input, nil, err, time.Since(start))
 			return nil, err
 		}
@@ -79,7 +83,7 @@ func (db *DB) do(_ context.Context, op string, input any, fn func() (any, error)
 	dur := time.Since(start)
 
 	if db.metrics != nil {
-		labels := map[string]string{"service": "relationaldb", "operation": op}
+		labels := map[string]string{"service": serviceLabel, "operation": op}
 		db.metrics.Counter("calls_total", 1, labels)
 		db.metrics.Histogram("call_duration", dur, labels)
 
@@ -95,7 +99,9 @@ func (db *DB) do(_ context.Context, op string, input any, fn func() (any, error)
 
 func (db *DB) rec(op string, input, output any, err error, dur time.Duration) {
 	if db.recorder != nil {
-		db.recorder.Record("relationaldb", op, input, output, err, dur)
+		db.recorder.Record(&recorder.Call{
+			Service: serviceLabel, Operation: op, Input: input, Output: output, Error: err, Duration: dur,
+		})
 	}
 }
 

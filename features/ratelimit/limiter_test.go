@@ -1,31 +1,57 @@
 package ratelimit
 
 import (
+	"context"
 	"testing"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/features/intercept"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-func TestNew(t *testing.T) {
-	tests := []struct {
-		name  string
-		rate  float64
-		burst int
-		clock config.Clock
-	}{
-		{name: "with fake clock", rate: 10, burst: 5, clock: config.NewFakeClock(time.Now())},
-		{name: "with nil clock defaults to real", rate: 1, burst: 1, clock: nil},
-	}
+func TestNew_NeedsClock(t *testing.T) {
+	assert.NotNil(t, New(10, 5, config.NewFakeClock(time.Now())))
+	assert.Panics(t, func() { New(1, 1, nil) })
+}
 
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			l := New(tc.rate, tc.burst, tc.clock)
-			assert.NotNil(t, l)
+// TestIntercept_OncePerRequest: a request takes one token however many driver
+// calls it makes, a refused request stays refused, and a call without a request
+// mark is a request of its own.
+func TestIntercept_OncePerRequest(t *testing.T) {
+	l := New(1, 2, config.NewFakeClock(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)))
+	reached := 0
+	call := func(ctx context.Context, canFail bool) error {
+		c := &config.Call{Op: config.Op{Service: "storage", Operation: "PutObject", CanFail: canFail}}
+
+		return l.Intercept(ctx, c, func(context.Context) error {
+			reached++
+
+			return nil
 		})
 	}
+
+	for range 2 {
+		request := intercept.WithRequest(t.Context())
+
+		for range 3 {
+			require.NoError(t, call(request, true))
+		}
+	}
+
+	refused := intercept.WithRequest(t.Context())
+
+	for range 2 {
+		assert.True(t, cerrors.IsThrottled(call(refused, true)))
+	}
+
+	assert.True(t, cerrors.IsThrottled(call(t.Context(), true)))
+	assert.Equal(t, 6, reached)
+
+	require.NoError(t, call(refused, false), "a call that cannot fail is let through")
+	assert.Equal(t, 7, reached)
 }
 
 func TestAllow_UnderLimit(t *testing.T) {

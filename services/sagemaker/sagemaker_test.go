@@ -26,8 +26,8 @@ func newPortable(opts ...sagemaker.Option) *sagemaker.SageMaker {
 }
 
 func TestPortableRecordsAndCountsCalls(t *testing.T) {
-	rec := recorder.New()
-	col := metrics.NewCollector()
+	rec := recorder.New(config.RealClock{})
+	col := metrics.NewCollector(config.RealClock{})
 	s := newPortable(sagemaker.WithRecorder(rec), sagemaker.WithMetrics(col))
 	ctx := context.Background()
 
@@ -41,7 +41,7 @@ func TestPortableRecordsAndCountsCalls(t *testing.T) {
 func TestPortableErrorInjection(t *testing.T) {
 	inj := inject.NewInjector()
 	boom := errors.New("injected")
-	inj.Set("sagemaker", "CreateModel", boom, inject.Always{})
+	inj.Set(inject.Rule{Service: "sagemaker", Operation: "CreateModel"}, boom, inject.Always{})
 
 	s := newPortable(sagemaker.WithErrorInjection(inj))
 
@@ -91,9 +91,9 @@ func TestPortableEveryOperationRoutesThroughThePipeline(t *testing.T) {
 		}
 
 		inj := inject.NewInjector()
-		inj.Set("sagemaker", method.Name, boom, inject.Always{})
+		inj.Set(inject.Rule{Service: "sagemaker", Operation: method.Name}, boom, inject.Always{})
 
-		s := newPortable(sagemaker.WithErrorInjection(inj), sagemaker.WithRecorder(recorder.New()))
+		s := newPortable(sagemaker.WithErrorInjection(inj), sagemaker.WithRecorder(recorder.New(config.RealClock{})))
 
 		args := []reflect.Value{reflect.ValueOf(s), reflect.ValueOf(context.Background())}
 		for a := 2; a < mt.NumIn(); a++ {
@@ -127,7 +127,7 @@ func TestPortableEveryOperationDelegatesToTheDriver(t *testing.T) {
 			continue
 		}
 
-		rec := recorder.New()
+		rec := recorder.New(config.RealClock{})
 		s := newPortable(sagemaker.WithRecorder(rec))
 
 		args := []reflect.Value{reflect.ValueOf(s), reflect.ValueOf(context.Background())}

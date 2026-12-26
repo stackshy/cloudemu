@@ -1,18 +1,21 @@
 package recorder
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"testing"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 func TestRecorder_Record_And_Calls(t *testing.T) {
-	r := New()
-	r.Record("s3", "PutObject", "input1", "output1", nil, 10*time.Millisecond)
-	r.Record("ec2", "RunInstances", "input2", "output2", nil, 20*time.Millisecond)
+	r := New(config.RealClock{})
+	r.Record(&Call{Service: "s3", Operation: "PutObject", Input: "input1", Output: "output1", Duration: 10 * time.Millisecond})
+	r.Record(&Call{Service: "ec2", Operation: "RunInstances", Input: "input2", Output: "output2", Duration: 20 * time.Millisecond})
 
 	calls := r.Calls()
 	assert.Len(t, calls, 2)
@@ -24,20 +27,20 @@ func TestRecorder_Record_And_Calls(t *testing.T) {
 }
 
 func TestRecorder_CallCount(t *testing.T) {
-	r := New()
+	r := New(config.RealClock{})
 	assert.Equal(t, 0, r.CallCount())
 
-	r.Record("s3", "GetObject", nil, nil, nil, 0)
-	r.Record("s3", "PutObject", nil, nil, nil, 0)
+	r.Record(&Call{Service: "s3", Operation: "GetObject"})
+	r.Record(&Call{Service: "s3", Operation: "PutObject"})
 	assert.Equal(t, 2, r.CallCount())
 }
 
 func TestRecorder_CallsFor(t *testing.T) {
-	r := New()
-	r.Record("s3", "PutObject", nil, nil, nil, 0)
-	r.Record("ec2", "RunInstances", nil, nil, nil, 0)
-	r.Record("s3", "PutObject", nil, nil, nil, 0)
-	r.Record("s3", "GetObject", nil, nil, nil, 0)
+	r := New(config.RealClock{})
+	r.Record(&Call{Service: "s3", Operation: "PutObject"})
+	r.Record(&Call{Service: "ec2", Operation: "RunInstances"})
+	r.Record(&Call{Service: "s3", Operation: "PutObject"})
+	r.Record(&Call{Service: "s3", Operation: "GetObject"})
 
 	tests := []struct {
 		name      string
@@ -60,17 +63,17 @@ func TestRecorder_CallsFor(t *testing.T) {
 }
 
 func TestRecorder_CallCountFor(t *testing.T) {
-	r := New()
-	r.Record("s3", "PutObject", nil, nil, nil, 0)
-	r.Record("s3", "PutObject", nil, nil, nil, 0)
+	r := New(config.RealClock{})
+	r.Record(&Call{Service: "s3", Operation: "PutObject"})
+	r.Record(&Call{Service: "s3", Operation: "PutObject"})
 
 	assert.Equal(t, 2, r.CallCountFor("s3", "PutObject"))
 	assert.Equal(t, 0, r.CallCountFor("s3", "DeleteObject"))
 }
 
 func TestRecorder_Reset(t *testing.T) {
-	r := New()
-	r.Record("s3", "PutObject", nil, nil, nil, 0)
+	r := New(config.RealClock{})
+	r.Record(&Call{Service: "s3", Operation: "PutObject"})
 	require.Equal(t, 1, r.CallCount())
 
 	r.Reset()
@@ -92,9 +95,9 @@ func TestRecorder_LastCall(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			r := New()
+			r := New(config.RealClock{})
 			for i := 0; i < tc.records; i++ {
-				r.Record("svc", fmt.Sprintf("op-%d", i), nil, nil, nil, 0)
+				r.Record(&Call{Service: "svc", Operation: fmt.Sprintf("op-%d", i)})
 			}
 
 			last := r.LastCall()
@@ -109,9 +112,9 @@ func TestRecorder_LastCall(t *testing.T) {
 }
 
 func TestRecorder_RecordWithError(t *testing.T) {
-	r := New()
+	r := New(config.RealClock{})
 	testErr := fmt.Errorf("something failed")
-	r.Record("s3", "PutObject", nil, nil, testErr, 5*time.Millisecond)
+	r.Record(&Call{Service: "s3", Operation: "PutObject", Error: testErr, Duration: 5 * time.Millisecond})
 
 	calls := r.Calls()
 	require.Len(t, calls, 1)
@@ -120,10 +123,10 @@ func TestRecorder_RecordWithError(t *testing.T) {
 }
 
 func TestMatcher_ForServiceAndOperation(t *testing.T) {
-	r := New()
-	r.Record("s3", "PutObject", nil, nil, nil, 0)
-	r.Record("ec2", "RunInstances", nil, nil, nil, 0)
-	r.Record("s3", "GetObject", nil, nil, nil, 0)
+	r := New(config.RealClock{})
+	r.Record(&Call{Service: "s3", Operation: "PutObject"})
+	r.Record(&Call{Service: "ec2", Operation: "RunInstances"})
+	r.Record(&Call{Service: "s3", Operation: "GetObject"})
 
 	m := NewMatcher(t, r)
 	m.ForService("s3").Count(2)
@@ -133,8 +136,8 @@ func TestMatcher_ForServiceAndOperation(t *testing.T) {
 }
 
 func TestMatcher_HasCalls_NoCalls(t *testing.T) {
-	r := New()
-	r.Record("s3", "Put", nil, nil, nil, 0)
+	r := New(config.RealClock{})
+	r.Record(&Call{Service: "s3", Operation: "Put"})
 
 	m := NewMatcher(t, r)
 	m.HasCalls()
@@ -143,23 +146,62 @@ func TestMatcher_HasCalls_NoCalls(t *testing.T) {
 }
 
 func TestMatcher_NoErrors_AllErrored(t *testing.T) {
-	r := New()
-	r.Record("s3", "Put", nil, nil, nil, 0)
+	r := New(config.RealClock{})
+	r.Record(&Call{Service: "s3", Operation: "Put"})
 
 	m := NewMatcher(t, r)
 	m.NoErrors()
 
-	r2 := New()
-	r2.Record("s3", "Put", nil, nil, fmt.Errorf("fail"), 0)
+	r2 := New(config.RealClock{})
+	r2.Record(&Call{Service: "s3", Operation: "Put", Error: fmt.Errorf("fail")})
 
 	m2 := NewMatcher(t, r2)
 	m2.AllErrored()
 }
 
 func TestMatcher_String(t *testing.T) {
-	r := New()
-	r.Record("s3", "Put", nil, nil, nil, 0)
+	r := New(config.RealClock{})
+	r.Record(&Call{Service: "s3", Operation: "Put"})
 
 	m := NewMatcher(t, r)
 	assert.Equal(t, "Matcher{calls: 1}", m.String())
+}
+
+// TestRecorder_Intercept: the recorder keeps the labels, the arguments and the
+// final result of each call, with the times of its clock.
+func TestRecorder_Intercept(t *testing.T) {
+	clock := config.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	r := New(clock)
+	failed := errors.New("failed")
+
+	op := config.Op{Service: "storage", Native: "s3", Operation: "GetObject", CanFail: true}
+	call := func() *config.Call {
+		return &config.Call{Op: op, Cloud: "aws", Args: func() map[string]any { return map[string]any{"key": "k"} }}
+	}
+
+	for _, want := range []error{nil, failed} {
+		c := call()
+
+		err := r.Intercept(t.Context(), c, func(context.Context) error {
+			clock.Advance(3 * time.Second)
+
+			c.Result = "body"
+
+			return want
+		})
+		require.Equal(t, want, err)
+	}
+
+	calls := r.Calls()
+	require.Len(t, calls, 2)
+	assert.Equal(t, Call{
+		Cloud: "aws", Service: "storage", Native: "s3", Operation: "GetObject",
+		Input: map[string]any{"key": "k"}, Output: "body",
+		Timestamp: time.Date(2026, 1, 1, 0, 0, 3, 0, time.UTC), Duration: 3 * time.Second,
+	}, calls[0])
+	assert.Equal(t, failed, calls[1].Error)
+}
+
+func TestNew_NeedsClock(t *testing.T) {
+	assert.Panics(t, func() { New(nil) })
 }

@@ -31,7 +31,6 @@ import (
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	ociserver "github.com/stackshy/cloudemu/v2/server/oci"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
-	"github.com/stackshy/cloudemu/v2/services/monitoring"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 	"github.com/stackshy/cloudemu/v2/services/storage"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
@@ -61,6 +60,7 @@ func TestLibraryFeatures(t *testing.T) {
 		{"library/in-process-gcp", libInProcessGCP},
 		{"library/in-process-oci", libInProcessOCI},
 		{"library/interceptor-sees-sdk-call", libInterceptorSeesSDKCall},
+		{"library/recorder-and-inject-on-provider", libRecorderAndInjectOnProvider},
 	}
 
 	for _, r := range rows {
@@ -68,10 +68,10 @@ func TestLibraryFeatures(t *testing.T) {
 	}
 }
 
-// libRecording is LIB-1: a call through a bucket with a recorder is recorded.
+// libRecording is LIB-1: a call to a provider with a recorder is recorded.
 func libRecording(t *testing.T, ctx context.Context) {
-	rec := recorder.New()
-	b := storage.NewBucket(NewAWS().S3, storage.WithRecorder(rec))
+	rec := recorder.New(config.RealClock{})
+	b := NewAWS(config.WithInterceptors(rec)).S3
 
 	if err := b.CreateBucket(ctx, "lib-recording"); err != nil {
 		t.Fatal(err)
@@ -82,10 +82,10 @@ func libRecording(t *testing.T, ctx context.Context) {
 	}
 }
 
-// libMetrics is LIB-2: a call through a bucket with a collector is counted.
+// libMetrics is LIB-2: a call to a provider with a collector is counted.
 func libMetrics(t *testing.T, ctx context.Context) {
-	mc := metrics.NewCollector()
-	b := storage.NewBucket(NewAWS().S3, storage.WithMetrics(mc))
+	mc := metrics.NewCollector(config.RealClock{})
+	b := NewAWS(config.WithInterceptors(mc)).S3
 
 	if err := b.CreateBucket(ctx, "lib-metrics"); err != nil {
 		t.Fatal(err)
@@ -104,7 +104,7 @@ func libMetrics(t *testing.T, ctx context.Context) {
 // Throttled.
 func libRateLimit(t *testing.T, ctx context.Context) {
 	clock := config.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
-	b := storage.NewBucket(NewAWS(config.WithClock(clock)).S3, storage.WithRateLimiter(ratelimit.New(1, 2, clock)))
+	b := NewAWS(config.WithClock(clock), config.WithInterceptors(ratelimit.New(1, 2, clock))).S3
 
 	for _, name := range []string{"lib-rate-1", "lib-rate-2"} {
 		if err := b.CreateBucket(ctx, name); err != nil {
@@ -121,9 +121,9 @@ func libRateLimit(t *testing.T, ctx context.Context) {
 func libInject(t *testing.T, ctx context.Context) {
 	injected := cerrors.New(cerrors.Unavailable, "injected outage")
 	inj := inject.NewInjector()
-	inj.Set("storage", "CreateBucket", injected, inject.Always{})
+	inj.Set(inject.Rule{Service: "storage", Operation: "CreateBucket"}, injected, inject.Always{})
 
-	b := storage.NewBucket(NewAWS().S3, storage.WithErrorInjection(inj))
+	b := NewAWS(config.WithInterceptors(inj)).S3
 
 	if err := b.CreateBucket(ctx, "lib-inject"); !errors.Is(err, injected) {
 		t.Fatalf("CreateBucket: %v, want the injected error", err)
@@ -222,20 +222,15 @@ func libChaosNotPropagated(t *testing.T, ctx context.Context) {
 	engine := chaos.New(config.RealClock{})
 	defer engine.Stop()
 
-	p := NewAWS(config.WithInterceptors(engine))
-	outage := engine.Apply(chaos.ServiceOutage("monitoring", time.Minute))
-
 	inj := inject.NewInjector()
-	inj.Set("monitoring", "ListMetrics", cerrors.New(cerrors.Unavailable, "injected"), inject.Always{})
 
-	injected := monitoring.NewMonitoring(p.CloudWatch.Mock, monitoring.WithErrorInjection(inj))
+	p := NewAWS(config.WithInterceptors(engine, inj))
+	outage := engine.Apply(chaos.ServiceOutage("monitoring", time.Minute))
+	injected := cerrors.New(cerrors.Unavailable, "injected")
+	inj.Set(inject.Rule{Service: "monitoring"}, injected, inject.Always{})
 
 	if _, err := p.CloudWatch.ListMetrics(ctx, "AWS/EC2"); err == nil {
 		t.Fatal("ListMetrics succeeded during the monitoring outage")
-	}
-
-	if _, err := injected.ListMetrics(ctx, "AWS/EC2"); err == nil {
-		t.Fatal("ListMetrics through the injecting wrapper succeeded")
 	}
 
 	if _, err := p.EC2.RunInstances(ctx, computedriver.InstanceConfig{ImageID: "ami-test", InstanceType: "t2.micro"}, 1); err != nil {
@@ -243,6 +238,12 @@ func libChaosNotPropagated(t *testing.T, ctx context.Context) {
 	}
 
 	outage.Stop()
+
+	if _, err := p.CloudWatch.ListMetrics(ctx, "AWS/EC2"); !errors.Is(err, injected) {
+		t.Fatalf("ListMetrics with the rule set: %v, want the injected error", err)
+	}
+
+	inj.Reset()
 
 	names, err := p.CloudWatch.ListMetrics(ctx, "AWS/EC2")
 	if err != nil {
@@ -509,6 +510,50 @@ func libInterceptorSeesSDKCall(t *testing.T, ctx context.Context) {
 			want := config.Op{Service: "storage", Native: r.native, Operation: r.op, CanFail: true}
 			if n := spy.count(r.cloud, want); n != 1 {
 				t.Fatalf("interceptor saw %+v on %s %d times, want 1; it saw %v", want, r.cloud, n, spy.operations())
+			}
+		})
+	}
+}
+
+// libRecorderAndInjectOnProvider is the other half of C05: with a recorder and
+// an injector on one provider, in either order, a real SDK gets the injected
+// error, the recorder holds that call with it, and the next call goes through.
+func libRecorderAndInjectOnProvider(t *testing.T, ctx context.Context) {
+	for _, order := range []string{"recorder-first", "inject-first"} {
+		t.Run(order, func(t *testing.T) {
+			rec := recorder.New(config.RealClock{})
+			inj := inject.NewInjector()
+			injected := cerrors.New(cerrors.Unavailable, "injected outage")
+
+			chain := []config.Interceptor{rec, inj}
+			if order == "inject-first" {
+				slices.Reverse(chain)
+			}
+
+			inj.Set(inject.Rule{Cloud: "aws", Native: "s3", Operation: "CreateBucketWithOptions"}, injected, inject.NewCountdown(1))
+
+			ts := httptest.NewServer(awsserver.NewFromProvider(NewAWS(config.WithInterceptors(chain...))))
+			defer ts.Close()
+
+			cfg := sdkconfig.AWS(ts.URL, "us-east-1", "test", "test", "")
+			cfg.HTTPClient = ts.Client()
+			c := s3.NewFromConfig(cfg, func(o *s3.Options) {
+				o.UsePathStyle = true
+				o.RetryMaxAttempts = 1
+			})
+			in := &s3.CreateBucketInput{Bucket: aws.String(inProcessBucket)}
+
+			if _, err := c.CreateBucket(ctx, in); err == nil {
+				t.Fatal("CreateBucket with an error injected succeeded")
+			}
+
+			if _, err := c.CreateBucket(ctx, in); err != nil {
+				t.Fatalf("CreateBucket after the injected error: %v", err)
+			}
+
+			calls := rec.CallsFor("storage", "CreateBucketWithOptions")
+			if len(calls) != 2 || !errors.Is(calls[0].Error, injected) || calls[1].Error != nil {
+				t.Fatalf("recorded CreateBucketWithOptions calls = %+v, want the injected error, then a success", calls)
 			}
 		})
 	}

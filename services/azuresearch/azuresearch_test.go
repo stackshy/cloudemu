@@ -25,8 +25,8 @@ func newPortable(opts ...azuresearch.Option) *azuresearch.AzureSearch {
 }
 
 func TestPortableRecordsAndCountsCalls(t *testing.T) {
-	rec := recorder.New()
-	col := metrics.NewCollector()
+	rec := recorder.New(config.RealClock{})
+	col := metrics.NewCollector(config.RealClock{})
 	a := newPortable(azuresearch.WithRecorder(rec), azuresearch.WithMetrics(col))
 
 	_, err := a.CreateService(context.Background(), driver.ServiceConfig{Name: "s", ResourceGroup: "rg", Location: "eastus"})
@@ -39,7 +39,7 @@ func TestPortableRecordsAndCountsCalls(t *testing.T) {
 func TestPortableErrorInjection(t *testing.T) {
 	inj := inject.NewInjector()
 	boom := errors.New("injected")
-	inj.Set("azuresearch", "CreateOrUpdateIndex", boom, inject.Always{})
+	inj.Set(inject.Rule{Service: "azuresearch", Operation: "CreateOrUpdateIndex"}, boom, inject.Always{})
 
 	a := newPortable(azuresearch.WithErrorInjection(inj))
 
