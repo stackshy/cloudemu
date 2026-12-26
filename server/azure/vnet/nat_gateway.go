@@ -134,7 +134,7 @@ func (h *Handler) createNATGateway(w http.ResponseWriter, r *http.Request, rp az
 
 	body := h.natGatewayResponse(r.Context(), info, rp)
 
-	writeAcceptedAsync(w, r, rp.Subscription, "natgw-create-"+rp.ResourceName, body)
+	writeAcceptedAsync(w, r, body)
 }
 
 // resolveNATGatewayAllocation resolves the first entry of a natGateways PUT
@@ -230,7 +230,7 @@ func (h *Handler) deleteNATGateway(w http.ResponseWriter, r *http.Request, rp az
 		return
 	}
 
-	writeAcceptedAsync(w, r, rp.Subscription, "natgw-delete-"+rp.ResourceName, nil)
+	writeAcceptedAsync(w, r, nil)
 }
 
 //nolint:gocritic,dupl // rp is request-scoped; mirrors listPublicIPs over a distinct resource type by design

@@ -93,14 +93,8 @@ func azureRows() []servetest.Case {
 			Create: azSynapseCreate, Read: azSynapseRead,
 			Want: azSynapseWant(),
 		},
-		{
-			Name: "azure/deployments/what-if", Create: azWhatIfCreate, Read: azOperationRead, Want: azWhatIfWant(),
-			Gap: &servetest.Gap{Issues: []string{"C1"}, Symptom: "404"},
-		},
-		{
-			Name: "azure/managedcassandra/invoke-command", Create: azInvokeCreate, Read: azOperationRead, Want: azInvokeWant(),
-			Gap: &servetest.Gap{Issues: []string{"C1"}, Symptom: "commandOutput"},
-		},
+		{Name: "azure/deployments/what-if", Create: azWhatIfCreate, Read: azOperationRead, Want: azWhatIfWant()},
+		{Name: "azure/managedcassandra/invoke-command", Create: azInvokeCreate, Read: azOperationRead, Want: azInvokeWant()},
 		{Name: "azure/iam/role-definition", Create: azRoleCreate, Read: azRoleRead, Check: azRoleCheck, Want: azRoleWant()},
 	}
 }

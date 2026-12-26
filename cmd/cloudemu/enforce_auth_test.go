@@ -72,10 +72,7 @@ func enforceAuthRows() []serveRow {
 		{Name: "aws/auth/dynamodb-shape", Opts: auth, Run: awsDynamoDBAuthShape},
 		{Name: "aws/auth/query-forms", Opts: auth, Run: awsQueryFormsAuthorized},
 		{Name: "azure/auth/bearer", Opts: auth, Run: azureBearer},
-		{
-			Name: "azure/auth/poll-url", Opts: auth, Run: azurePollNeedsToken,
-			Gap: &servetest.Gap{Issues: []string{"D1", "D2"}, Symptom: "without a token"},
-		},
+		{Name: "azure/auth/poll-url", Opts: auth, Run: azurePollNeedsToken},
 		{Name: "gcp/auth/bearer", Opts: auth, Run: gcpBearer},
 		{
 			Name: "openshift/auth/oauth",

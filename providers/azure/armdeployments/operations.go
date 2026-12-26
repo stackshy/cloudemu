@@ -4,8 +4,11 @@ import (
 	"context"
 	"encoding/json"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/features/intercept"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/providers/operations"
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
@@ -92,4 +95,16 @@ func deploymentPath(sub, rg, name string) string {
 	}
 
 	return p + "/providers/" + operationService + "/deployments/" + name
+}
+
+// defaultRecords caps the operation records NewDefault keeps.
+const defaultRecords = 1000
+
+// NewDefault returns the store of a server that was wired without one. Its
+// calls start operations as the provider's do.
+func NewDefault() *API {
+	o := config.NewOptions()
+	records := operations.New(o.Clock, operations.Limits{Total: defaultRecords})
+
+	return NewAPI(New(), intercept.New(o, "azure", intercept.WithOperations(records)), "armdeployments")
 }

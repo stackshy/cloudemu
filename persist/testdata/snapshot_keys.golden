@@ -121,6 +121,7 @@ azure/mongocluster
 azure/monitor
 azure/mysqlflex
 azure/notificationhubs
+azure/operations
 azure/postgresflex
 azure/predefinedtags
 azure/privatedns

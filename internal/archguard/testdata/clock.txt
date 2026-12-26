@@ -50,7 +50,6 @@ server/azure/databricks/ucstorage/volumes.go:Handler.updateVolume	debt	G1	WS2-30
 server/azure/deployments/handler.go:New	debt	G1	WS2-65
 server/azure/eventgrid/namespace_dataplane.go:NamespaceDataPlaneHandler.ServeHTTP	debt	G1	WS3-33
 server/azure/eventgrid/publish.go:PublishHandler.ServeHTTP	debt	G1	WS3-33
-server/azure/resourcegroups/handler.go:NewWithStore	debt	G1	WS2-15
 server/gcp/alloydb/handler.go:New	debt	G1	WS2-07
 server/gcp/artifactregistry/handler.go:New	debt	G1	WS2-07
 server/gcp/cloudasset/handler.go:Handler.batchGetAssetsHistory	debt	G1	WS2-27

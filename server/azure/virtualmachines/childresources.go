@@ -5,7 +5,6 @@ import (
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
@@ -59,16 +58,17 @@ func writeDeleteResult(w http.ResponseWriter, err error, conflictCode string) {
 // writeAsyncPut answers a long-running PUT or PATCH the way ARM does: the
 // resource body with an Azure-AsyncOperation header the client polls to
 // completion.
-func writeAsyncPut(w http.ResponseWriter, r *http.Request, subscription string, status int, body any) {
-	w.Header().Set("Azure-AsyncOperation", asyncOperationURL(r, subscription, idgen.UUID()))
+func writeAsyncPut(w http.ResponseWriter, r *http.Request, status int, body any) {
+	azurearm.AcceptAsync(w, r)
+	w.Header().Del("Retry-After") // sent only with a 202
 	azurearm.WriteJSON(w, status, body)
 }
 
 // writeAsyncDelete answers a long-running delete: 202 with an operation to
 // poll when it removed the resource, otherwise as writeDeleteResult.
-func writeAsyncDelete(w http.ResponseWriter, r *http.Request, subscription string, err error, conflictCode string) {
+func writeAsyncDelete(w http.ResponseWriter, r *http.Request, err error, conflictCode string) {
 	if err == nil {
-		writeAcceptedAsync(w, r, subscription, idgen.UUID())
+		writeAcceptedAsync(w, r)
 		return
 	}
 
@@ -112,4 +112,11 @@ func writeVMPutErr(w http.ResponseWriter, subscription string, err error) {
 	}
 
 	azurearm.WriteCErr(w, err)
+}
+
+// writeAcceptedAsync answers 202 with the poll URLs of the operation the
+// driver call started.
+func writeAcceptedAsync(w http.ResponseWriter, r *http.Request) {
+	azurearm.AcceptAsync(w, r)
+	w.WriteHeader(http.StatusAccepted)
 }
