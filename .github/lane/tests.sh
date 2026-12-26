@@ -1,0 +1,6 @@
+go test -count=1 ./internal/archguard/...
+go test -count=1 ./persist -run TestGuard
+go test -count=1 -run 'TestLibraryLatency|TestLibraryFeatures|TestCoverageGolden' . ./internal/coveragegen
+go test -race -count=1 ./features/intercept
+go test -race -count=1 -run TestLatency ./server/serverkit
+go test -count=1 ./server/serverkit ./server/grpc/... ./features/... ./server/aws/bedrockagentruntime ./config ./services/...
