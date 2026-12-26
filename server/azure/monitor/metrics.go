@@ -8,9 +8,9 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
-	insightsprov "github.com/stackshy/cloudemu/v2/providers/azure/insights"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	insightsdriver "github.com/stackshy/cloudemu/v2/services/insights/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 
@@ -177,7 +177,7 @@ func parseWindow(q map[string][]string, now time.Time) (queryWindow, bool) {
 		return win, true
 	}
 
-	d, ok := insightsprov.ParseDuration(win.interval)
+	d, ok := insightsdriver.ParseDuration(win.interval)
 	if !ok {
 		return win, false
 	}
@@ -219,7 +219,7 @@ func parseTimespan(ts string, now time.Time) (start, end time.Time, ok bool) {
 
 	a, b, hasSlash := strings.Cut(ts, "/")
 	if !hasSlash {
-		d, ok := insightsprov.ParseDuration(a)
+		d, ok := insightsdriver.ParseDuration(a)
 
 		return now.Add(-d), now, ok
 	}
@@ -230,14 +230,14 @@ func parseTimespan(ts string, now time.Time) (start, end time.Time, ok bool) {
 	switch {
 	case errA == nil && errB == nil:
 	case errA == nil:
-		d, ok := insightsprov.ParseDuration(b)
+		d, ok := insightsdriver.ParseDuration(b)
 		if !ok {
 			return start, end, false
 		}
 
 		end = start.Add(d)
 	case errB == nil:
-		d, ok := insightsprov.ParseDuration(a)
+		d, ok := insightsdriver.ParseDuration(a)
 		if !ok {
 			return start, end, false
 		}

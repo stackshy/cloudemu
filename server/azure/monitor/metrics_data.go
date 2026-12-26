@@ -6,7 +6,6 @@ import (
 	"strings"
 	"time"
 
-	monprov "github.com/stackshy/cloudemu/v2/providers/azure/monitor"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
@@ -185,7 +184,15 @@ func (h *MetricsHandler) listDefinitions(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	catalog := monprov.MetricCatalog(namespace)
+	var catalog []mondriver.MetricDefinition
+
+	if l, ok := h.mon.(mondriver.MetricDefinitionLister); ok {
+		if catalog, err = l.ListMetricDefinitions(r.Context(), namespace); err != nil {
+			azurearm.WriteCErr(w, err)
+			return
+		}
+	}
+
 	value := make([]map[string]any, 0, len(catalog)+len(names))
 	seen := map[string]bool{}
 

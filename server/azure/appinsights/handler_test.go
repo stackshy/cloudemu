@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
@@ -15,7 +16,8 @@ import (
 // component's create time.
 func TestCreationDateFollowsClock(t *testing.T) {
 	fc := config.NewFakeClock(time.Date(2023, 8, 9, 10, 11, 12, 0, time.UTC))
-	ts := httptest.NewTLSServer(azureserver.New(azureserver.Drivers{SubscriptionID: subID, Clock: fc}))
+	cloudP := cloudemu.NewAzure(config.WithClock(fc))
+	ts := httptest.NewTLSServer(azureserver.New(azureserver.Drivers{SubscriptionID: subID, Clock: fc, AppInsights: cloudP.AppInsights}))
 	t.Cleanup(ts.Close)
 	ensureRG(t, ts, subID, "rg-ai")
 
