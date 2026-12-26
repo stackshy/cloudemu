@@ -2,6 +2,8 @@ package eventarc_test
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -10,12 +12,15 @@ import (
 	"time"
 
 	eventarc "google.golang.org/api/eventarc/v1"
+	"google.golang.org/api/googleapi"
 	"google.golang.org/api/option"
 	pubsub "google.golang.org/api/pubsub/v1"
 
 	"github.com/stackshy/cloudemu/v2"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	gcpprovider "github.com/stackshy/cloudemu/v2/providers/gcp"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
+	eventarcsrv "github.com/stackshy/cloudemu/v2/server/gcp/eventarc"
 	crdriver "github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
 )
 
@@ -374,6 +379,105 @@ func TestConcurrentTriggerCreate(t *testing.T) {
 	subs, err := e.ps.Projects.Subscriptions.List("projects/" + testProject).Context(e.ctx).Do()
 	if err != nil || len(subs.Subscriptions) != 1 {
 		t.Fatalf("subscriptions = %+v, %v; want one", subs, err)
+	}
+}
+
+// TestConcurrentTriggerCreateTwoServers: two servers on one provider take the
+// name in the provider, so exactly one of their creates succeeds and the others
+// get 409.
+func TestConcurrentTriggerCreateTwoServers(t *testing.T) {
+	const (
+		rounds  = 20
+		callers = 4 // per server
+	)
+
+	e := newDeliveryEnv(t)
+	e.receiver(t, "dst")
+
+	second := httptest.NewServer(gcpserver.New(gcpserver.DriversFrom(e.cloud)))
+	t.Cleanup(second.Close)
+
+	other, err := eventarc.NewService(e.ctx, option.WithEndpoint(second.URL), option.WithoutAuthentication())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for round := range rounds {
+		id := fmt.Sprintf("dup-%d", round)
+		errs := make(chan error, 2*callers)
+
+		for _, svc := range []*eventarc.Service{e.ea, other} {
+			for range callers {
+				go func() {
+					_, err := svc.Projects.Locations.Triggers.Create(parent(), &eventarc.Trigger{
+						EventFilters: publishedFilter(),
+						Destination:  &eventarc.Destination{CloudRun: &eventarc.CloudRun{Service: "dst", Region: testLocation}},
+					}).TriggerId(id).Context(e.ctx).Do()
+					errs <- err
+				}()
+			}
+		}
+
+		ok := 0
+
+		for range 2 * callers {
+			err := <-errs
+
+			var apiErr *googleapi.Error
+
+			switch {
+			case err == nil:
+				ok++
+			case !errors.As(err, &apiErr) || apiErr.Code != http.StatusConflict:
+				t.Errorf("Create: %v, want 409", err)
+			}
+		}
+
+		if ok != 1 {
+			t.Fatalf("round %d: successful creates = %d, want 1", round, ok)
+		}
+	}
+}
+
+// brokenTransport is a Pub/Sub whose topic goes away before the subscription
+// of a new trigger is made.
+type brokenTransport struct{ eventarcsrv.Transport }
+
+func (brokenTransport) CreateManagedTopic(context.Context, string) error { return nil }
+func (brokenTransport) DeleteManagedTopic(context.Context, string)       {}
+
+func (brokenTransport) CreateManagedSubscription(_ context.Context, _, topic, _ string) error {
+	return cerrors.Newf(cerrors.NotFound, "Resource '%s' was not found", topic)
+}
+
+// TestTriggerCreateTransportFailure: the client gets the transport's error and
+// no trigger is left.
+func TestTriggerCreateTransportFailure(t *testing.T) {
+	h := eventarcsrv.New(cloudemu.NewGCP().Eventarc)
+	h.SetTransport(brokenTransport{})
+
+	ts := httptest.NewServer(h)
+	t.Cleanup(ts.Close)
+
+	svc, err := eventarc.NewService(t.Context(), option.WithEndpoint(ts.URL), option.WithoutAuthentication())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	triggers := svc.Projects.Locations.Triggers
+
+	var apiErr *googleapi.Error
+
+	_, err = triggers.Create(parent(), &eventarc.Trigger{
+		EventFilters: publishedFilter(),
+		Destination:  &eventarc.Destination{CloudRun: &eventarc.CloudRun{Service: "dst", Region: testLocation}},
+	}).TriggerId("t").Context(t.Context()).Do()
+	if !errors.As(err, &apiErr) || apiErr.Code != http.StatusNotFound || !strings.Contains(apiErr.Message, "/topics/") {
+		t.Fatalf("Create = %v, want 404 for the topic", err)
+	}
+
+	if list, err := triggers.List(parent()).Context(t.Context()).Do(); err != nil || len(list.Triggers) != 0 {
+		t.Fatalf("triggers after the failed create = %+v, %v; want none", list, err)
 	}
 }
 
