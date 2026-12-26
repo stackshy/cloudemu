@@ -775,6 +775,10 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 
 	if d.CloudSQL != nil {
 		hs = append(hs, cloudsql.New(d.CloudSQL))
+
+		if d.Operations != nil {
+			hs = append(hs, cloudsql.NewOperations(d.Operations))
+		}
 	}
 
 	// Dataproc matches /v1/projects/{p}/regions/{r}/{clusters|operations}[/…]. Its

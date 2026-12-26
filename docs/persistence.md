@@ -116,9 +116,9 @@ Details:
 ### Long-running operations
 
 A snapshot keeps the operations of the GCP services that record them in the
-provider: Cloud Run, Cloud Functions, Service Networking and Cloud Asset exports so
-far. A client that started one before a restart can still poll it afterwards, and
-list it where the API has a list.
+provider: Cloud Run, Cloud Functions, Cloud SQL, Resource Manager, Service
+Networking and Cloud Asset exports so far. A client that started one before a
+restart can still poll it afterwards, and list it where the API has a list.
 
 ### A state file serve cannot read or write
 

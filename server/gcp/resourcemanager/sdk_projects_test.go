@@ -17,7 +17,7 @@ import (
 func newV3(t *testing.T) (*crm3.Service, *crm1.Service) {
 	t.Helper()
 
-	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{ResourceManager: cloudemu.NewGCP().ResourceManager}))
+	ts := httptest.NewServer(gcpserver.NewFromProvider(cloudemu.NewGCP()))
 	t.Cleanup(ts.Close)
 
 	s3, err := crm3.NewService(context.Background(), option.WithEndpoint(ts.URL), option.WithoutAuthentication())
