@@ -1,0 +1,133 @@
+[codes]
+## NotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "NotFound",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## AlreadyExists
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "Conflict",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## InvalidArgument
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "BadRequest",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## FailedPrecondition
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "Conflict",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## PermissionDenied
+status: 403
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "Forbidden",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## Throttled
+status: 429
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "TooManyRequests",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## Internal
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalServerError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## Unimplemented
+status: 501
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "NotImplemented",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## ResourceExhausted
+status: 429
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "TooManyRequests",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## Unavailable
+status: 503
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "ServiceUnavailable",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## Unauthenticated
+status: 401
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "Unauthorized",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## Aborted
+status: 412
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "PreconditionFailed",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
