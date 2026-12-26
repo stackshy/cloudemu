@@ -75,6 +75,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/aws/sagemaker"
 	"github.com/stackshy/cloudemu/v2/providers/aws/savingsplans"
 	"github.com/stackshy/cloudemu/v2/providers/aws/secretsmanager"
+	"github.com/stackshy/cloudemu/v2/providers/aws/servicequotas"
 	"github.com/stackshy/cloudemu/v2/providers/aws/sesv2"
 	"github.com/stackshy/cloudemu/v2/providers/aws/sfn"
 	"github.com/stackshy/cloudemu/v2/providers/aws/sns"
@@ -232,6 +233,7 @@ type Provider struct {
 	WAFv2               *wafv2.API                `snapshot:"wafv2"`
 	Route53Resolver     *route53resolver.API      `snapshot:"route53resolver"`
 	SFN                 *sfn.API                  `snapshot:"sfn"`
+	ServiceQuotas       *servicequotas.API        `snapshot:"servicequotas"`
 	CloudTrail          *cloudtrail.API           `snapshot:"cloudtrail"`
 	Glue                *glue.API                 `snapshot:"glue"`
 	Athena              *athena.API               `snapshot:"athena"`
@@ -402,6 +404,7 @@ func newProviderMocks(o *config.Options, chain *intercept.Chain, g *GlobalServic
 		WAFv2:               wafv2.NewAPI(wafv2.New(o), chain, "wafv2"),
 		Route53Resolver:     route53resolver.NewAPI(route53resolver.New(o), chain, "route53resolver"),
 		SFN:                 sfn.NewAPI(sfn.New(o), chain, "sfn"),
+		ServiceQuotas:       servicequotas.NewAPI(servicequotas.New(o), chain, "servicequotas"),
 		CloudTrail:          cloudtrail.NewAPI(cloudtrail.New(o), chain, "cloudtrail"),
 		Glue:                glue.NewAPI(glue.New(o), chain, "glue"),
 		Athena:              athena.NewAPI(athena.New(o), chain, "athena"),

@@ -9,6 +9,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
 	"github.com/stackshy/cloudemu/v2/services/cost"
+	"github.com/stackshy/cloudemu/v2/services/savingsplans/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
@@ -26,6 +27,70 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 	return &API{Mock: m, chain: chain, native: native}
 }
 
+func (a *API) CreateSavingsPlan(ctx context.Context, in *driver.CreateInput) (string, error) {
+	if a.chain == nil {
+		return a.Mock.CreateSavingsPlan(ctx, in)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "savingsplans", Native: a.native, Operation: "CreateSavingsPlan", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in} },
+		func(ctx context.Context) (string, error) { return a.Mock.CreateSavingsPlan(ctx, in) })
+}
+
+func (a *API) DeleteQueuedSavingsPlan(ctx context.Context, id string) error {
+	if a.chain == nil {
+		return a.Mock.DeleteQueuedSavingsPlan(ctx, id)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "savingsplans", Native: a.native, Operation: "DeleteQueuedSavingsPlan", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id} },
+		func(ctx context.Context) error { return a.Mock.DeleteQueuedSavingsPlan(ctx, id) })
+}
+
+func (a *API) DescribeSavingsPlanRates(ctx context.Context, id string) ([]driver.Rate, error) {
+	if a.chain == nil {
+		return a.Mock.DescribeSavingsPlanRates(ctx, id)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "savingsplans", Native: a.native, Operation: "DescribeSavingsPlanRates", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id} },
+		func(ctx context.Context) ([]driver.Rate, error) { return a.Mock.DescribeSavingsPlanRates(ctx, id) })
+}
+
+func (a *API) DescribeSavingsPlans(ctx context.Context, f *driver.PlanFilter) ([]driver.Plan, error) {
+	if a.chain == nil {
+		return a.Mock.DescribeSavingsPlans(ctx, f)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "savingsplans", Native: a.native, Operation: "DescribeSavingsPlans", CanFail: true},
+		func() map[string]any { return map[string]any{"f": f} },
+		func(ctx context.Context) ([]driver.Plan, error) { return a.Mock.DescribeSavingsPlans(ctx, f) })
+}
+
+func (a *API) DescribeSavingsPlansOfferingRates(ctx context.Context, offeringIDs []string) ([]driver.OfferingRate, error) {
+	if a.chain == nil {
+		return a.Mock.DescribeSavingsPlansOfferingRates(ctx, offeringIDs)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "savingsplans", Native: a.native, Operation: "DescribeSavingsPlansOfferingRates", CanFail: true},
+		func() map[string]any { return map[string]any{"offeringIDs": offeringIDs} },
+		func(ctx context.Context) ([]driver.OfferingRate, error) {
+			return a.Mock.DescribeSavingsPlansOfferingRates(ctx, offeringIDs)
+		})
+}
+
+func (a *API) DescribeSavingsPlansOfferings(ctx context.Context, f *driver.OfferingFilter) ([]driver.Offering, error) {
+	if a.chain == nil {
+		return a.Mock.DescribeSavingsPlansOfferings(ctx, f)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "savingsplans", Native: a.native, Operation: "DescribeSavingsPlansOfferings", CanFail: true},
+		func() map[string]any { return map[string]any{"f": f} },
+		func(ctx context.Context) ([]driver.Offering, error) {
+			return a.Mock.DescribeSavingsPlansOfferings(ctx, f)
+		})
+}
+
 func (a *API) ListActive(ctx context.Context, at time.Time) ([]cost.Commitment, error) {
 	if a.chain == nil {
 		return a.Mock.ListActive(ctx, at)
@@ -36,12 +101,44 @@ func (a *API) ListActive(ctx context.Context, at time.Time) ([]cost.Commitment, 
 		func(ctx context.Context) ([]cost.Commitment, error) { return a.Mock.ListActive(ctx, at) })
 }
 
-func (a *API) ListOverlapping(ctx context.Context, start time.Time, end time.Time) ([]cost.Commitment, error) {
+func (a *API) ListReportCommitments(ctx context.Context, start time.Time, end time.Time) ([]cost.Commitment, error) {
 	if a.chain == nil {
-		return a.Mock.ListOverlapping(ctx, start, end)
+		return a.Mock.ListReportCommitments(ctx, start, end)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "savingsplans", Native: a.native, Operation: "ListOverlapping", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "savingsplans", Native: a.native, Operation: "ListReportCommitments", CanFail: true},
 		func() map[string]any { return map[string]any{"start": start, "end": end} },
-		func(ctx context.Context) ([]cost.Commitment, error) { return a.Mock.ListOverlapping(ctx, start, end) })
+		func(ctx context.Context) ([]cost.Commitment, error) {
+			return a.Mock.ListReportCommitments(ctx, start, end)
+		})
+}
+
+func (a *API) ListTagsForResource(ctx context.Context, arn string) (map[string]string, error) {
+	if a.chain == nil {
+		return a.Mock.ListTagsForResource(ctx, arn)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "savingsplans", Native: a.native, Operation: "ListTagsForResource", CanFail: true},
+		func() map[string]any { return map[string]any{"arn": arn} },
+		func(ctx context.Context) (map[string]string, error) { return a.Mock.ListTagsForResource(ctx, arn) })
+}
+
+func (a *API) TagResource(ctx context.Context, arn string, tags map[string]string) error {
+	if a.chain == nil {
+		return a.Mock.TagResource(ctx, arn, tags)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "savingsplans", Native: a.native, Operation: "TagResource", CanFail: true},
+		func() map[string]any { return map[string]any{"arn": arn, "tags": tags} },
+		func(ctx context.Context) error { return a.Mock.TagResource(ctx, arn, tags) })
+}
+
+func (a *API) UntagResource(ctx context.Context, arn string, keys []string) error {
+	if a.chain == nil {
+		return a.Mock.UntagResource(ctx, arn, keys)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "savingsplans", Native: a.native, Operation: "UntagResource", CanFail: true},
+		func() map[string]any { return map[string]any{"arn": arn, "keys": keys} },
+		func(ctx context.Context) error { return a.Mock.UntagResource(ctx, arn, keys) })
 }

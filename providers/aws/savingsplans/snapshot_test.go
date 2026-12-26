@@ -94,7 +94,7 @@ func TestSavingsPlansCopies(t *testing.T) {
 		go func() {
 			defer wg.Done()
 
-			_ = describe(t, s, id)
+			_, _ = s.DescribeSavingsPlans(ctx, &driver.PlanFilter{IDs: []string{id}})
 		}()
 
 		go func() {

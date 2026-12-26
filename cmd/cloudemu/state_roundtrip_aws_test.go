@@ -60,7 +60,7 @@ func awsRows() []servetest.Case {
 		{Name: "aws/savingsplans/plan", Create: spCreate, Read: spRead, Check: spCheckOtherRegion, Want: spWant()},
 		{
 			Name: "aws/servicequotas/request-history", Create: quotaRequestCreate, Read: quotaRequestRead, Check: quotaRequestCheck,
-			Want: quotaRequestWant(), Gap: &servetest.Gap{Issues: []string{"A2", "G2"}, Symptom: `RequestedQuotas \[\]`},
+			Want: quotaRequestWant(),
 		},
 		{Name: "aws/resourceexplorer2/view", Create: rxCreate, Read: rxRead, Want: rxWant()},
 		{Name: "aws/lambda/layer-bytes", Create: layerCreate, Read: layerRead, Check: layerCheck, Want: layerWant()},

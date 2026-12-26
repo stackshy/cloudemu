@@ -98,7 +98,6 @@ func TestCLIRestart(t *testing.T) {
 			}},
 			after: [][]string{{"aws", "service-quotas", "list-requested-service-quota-change-history", "--service-code", "lambda"}},
 			want:  `"DesiredValue": 2500\.0`,
-			gap:   &servetest.Gap{Issues: []string{"A2"}, Symptom: `RequestedQuotas\\*": \[\]`},
 		},
 		{
 			name: "az-activity-log", leg: servetest.LegAzure, tools: []string{"az"},

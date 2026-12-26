@@ -2,7 +2,9 @@ package servicequotas_test
 
 import (
 	"context"
+	"errors"
 	"net/http/httptest"
+	"reflect"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -11,30 +13,26 @@ import (
 	sq "github.com/aws/aws-sdk-go-v2/service/servicequotas"
 	sqtypes "github.com/aws/aws-sdk-go-v2/service/servicequotas/types"
 
-	"github.com/stackshy/cloudemu/v2/features/quota"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshottest"
+	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
 
-// newServiceQuotasClient stands up an in-process AWS server backed by a freshly
-// seeded AWS default quota registry and returns a real Service Quotas SDK client.
+// newServiceQuotasClient returns a real Service Quotas SDK client of a server
+// over a new AWS provider.
 func newServiceQuotasClient(t *testing.T) *sq.Client {
 	t.Helper()
 
-	return newServiceQuotasClientWithRegistry(t, quota.NewAWSDefaults(nil))
+	return clientFor(t, awsprovider.New())
 }
 
-// newServiceQuotasClientWithRegistry returns a real SDK client pointed at a
-// server backed by reg, letting a test pre-apply overrides before querying.
-func newServiceQuotasClientWithRegistry(t *testing.T, reg *quota.Registry) *sq.Client {
+// clientFor returns a real SDK client of a server over p, so a test can prepare
+// or restore the provider first.
+func clientFor(t *testing.T, p *awsprovider.Provider) *sq.Client {
 	t.Helper()
 
-	srv := awsserver.New(awsserver.Drivers{
-		ServiceQuotas: reg,
-		AccountID:     "000000000000",
-		Region:        "us-east-1",
-	})
-
-	ts := httptest.NewServer(srv)
+	ts := httptest.NewServer(awsserver.NewFromProvider(p))
 	t.Cleanup(ts.Close)
 
 	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
@@ -148,12 +146,12 @@ func s3BucketsValue(t *testing.T, quotas []sqtypes.ServiceQuota) float64 {
 func TestSDKListAWSDefaultServiceQuotas(t *testing.T) {
 	ctx := context.Background()
 
-	reg := quota.NewAWSDefaults(nil)
-	if _, err := reg.SetOverride("s3", "L-DC2B2D3D", 999); err != nil {
-		t.Fatalf("SetOverride: %v", err)
+	p := awsprovider.New()
+	if err := p.ServiceQuotas.SetQuotaValue("s3", "L-DC2B2D3D", 999); err != nil {
+		t.Fatalf("SetQuotaValue: %v", err)
 	}
 
-	c := newServiceQuotasClientWithRegistry(t, reg)
+	c := clientFor(t, p)
 
 	defOut, err := c.ListAWSDefaultServiceQuotas(ctx, &sq.ListAWSDefaultServiceQuotasInput{
 		ServiceCode: aws.String("s3"),
@@ -214,5 +212,48 @@ func TestSDKRequestIncreaseAndHistory(t *testing.T) {
 	if aws.ToString(histOut.RequestedQuotas[0].Id) != aws.ToString(reqOut.RequestedQuota.Id) {
 		t.Fatalf("history entry Id = %q, want %q",
 			aws.ToString(histOut.RequestedQuotas[0].Id), aws.ToString(reqOut.RequestedQuota.Id))
+	}
+}
+
+// TestSDKQuotaRequestAfterRestore proves an increase request reads back the same
+// from a provider restored from a snapshot, and that a missing request answers
+// NoSuchResourceException.
+func TestSDKQuotaRequestAfterRestore(t *testing.T) {
+	ctx := t.Context()
+	src, dst := awsprovider.New(), awsprovider.New()
+
+	made, err := clientFor(t, src).RequestServiceQuotaIncrease(ctx, &sq.RequestServiceQuotaIncreaseInput{
+		ServiceCode: aws.String("vpc"), QuotaCode: aws.String("L-F678F1CE"), DesiredValue: aws.Float64(12),
+	})
+	if err != nil {
+		t.Fatalf("RequestServiceQuotaIncrease: %v", err)
+	}
+
+	seg, err := snapshottest.Take(ctx, src.ServiceQuotas, snapshot.Options{})
+	if err != nil {
+		t.Fatalf("Snapshot: %v", err)
+	}
+
+	if err := dst.ServiceQuotas.Restore(ctx, seg); err != nil {
+		t.Fatalf("Restore: %v", err)
+	}
+
+	c := clientFor(t, dst)
+
+	got, err := c.GetRequestedServiceQuotaChange(ctx, &sq.GetRequestedServiceQuotaChangeInput{RequestId: made.RequestedQuota.Id})
+	if err != nil {
+		t.Fatalf("GetRequestedServiceQuotaChange: %v", err)
+	}
+
+	if !reflect.DeepEqual(got.RequestedQuota, made.RequestedQuota) {
+		t.Fatalf("restored request = %+v, want %+v", got.RequestedQuota, made.RequestedQuota)
+	}
+
+	var missing *sqtypes.NoSuchResourceException
+
+	if _, err := c.GetRequestedServiceQuotaChange(ctx, &sq.GetRequestedServiceQuotaChangeInput{
+		RequestId: aws.String("missing"),
+	}); !errors.As(err, &missing) {
+		t.Fatalf("missing request: err = %v, want NoSuchResourceException", err)
 	}
 }
