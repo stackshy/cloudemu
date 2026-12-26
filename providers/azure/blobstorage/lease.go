@@ -693,8 +693,10 @@ func (m *Mock) CheckContainerLease(_ context.Context, container, headerLeaseID s
 // passes the lease check. The check and the deleting mark are one edit of the
 // container, so a lease acquired after the check is refused with 409
 // ContainerBeingDeleted instead of being silently deleted.
-func (m *Mock) DeleteLeasedContainer(ctx context.Context, container, headerLeaseID string) error {
-	err := m.mutateContainerLease(container, func(c *containerMeta, now time.Time) error {
+func (m *Mock) DeleteLeasedContainer(ctx context.Context, container, headerLeaseID string) (err error) {
+	defer m.Extensions().DeletedID(ctx, &err, m.containerID(ctx, container))
+
+	err = m.mutateContainerLease(container, func(c *containerMeta, now time.Time) error {
 		if err := c.lease.check(now, headerLeaseID, leaseSubjectContainer, true); err != nil {
 			return err
 		}

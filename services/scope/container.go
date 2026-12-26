@@ -29,6 +29,15 @@ type Member interface {
 	Purge(ctx context.Context, s Scope) error
 }
 
+// ExtensionMember is a service that keeps state on the resources of other
+// services by their ARM id: tags at scope, event subscriptions, locks,
+// diagnostic settings, unmodeled properties.
+type ExtensionMember interface {
+	// PurgeTree deletes what the service keeps on armID and on every id under
+	// it, compared case-insensitively.
+	PurgeTree(ctx context.Context, armID string) error
+}
+
 // PurgePhaser is a Member that is purged before or after the others. A member
 // without it is purged in PurgePhaseDefault.
 type PurgePhaser interface{ PurgePhase() int }

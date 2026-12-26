@@ -187,8 +187,10 @@ func (m *Mock) ListAuthorizationRules(
 
 // DeleteAuthorizationRule deletes a rule.
 func (m *Mock) DeleteAuthorizationRule(
-	_ context.Context, scope *driver.AzureAuthorizationScope, name string,
+	ctx context.Context, scope *driver.AzureAuthorizationScope, name string,
 ) (existed bool, err error) {
+	defer m.Extensions().DeletedID(ctx, &err, ruleID(scope, name))
+
 	err = m.editAuthRules(scope, func(_ *namespaceState, rules map[string]*authRuleRecord) error {
 		_, existed = rules[name]
 		delete(rules, name)

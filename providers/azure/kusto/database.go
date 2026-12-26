@@ -114,7 +114,10 @@ func (m *Mock) ListDatabases(_ context.Context, cluster driver.ClusterRef) ([]dr
 // DeleteDatabase deletes a database with its tables.
 //
 //cloudemu:operation arm
-func (m *Mock) DeleteDatabase(_ context.Context, cluster driver.ClusterRef, name string) (existed bool, err error) {
+func (m *Mock) DeleteDatabase(ctx context.Context, cluster driver.ClusterRef, name string) (existed bool, err error) {
+	defer m.Extensions().Deleted(ctx, &err, cluster.Subscription, cluster.ResourceGroup, "Microsoft.Kusto/clusters/databases",
+		cluster.Name, name)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

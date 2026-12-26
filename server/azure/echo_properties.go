@@ -30,7 +30,6 @@ type propertyOverlay struct {
 type PropertyStore interface {
 	Capture(id string, props map[string]any)
 	Lookup(id string) map[string]any
-	EvictTree(id string)
 	MoveTree(mv scope.Move)
 }
 
@@ -63,8 +62,8 @@ func (o *propertyOverlay) lookup(id string) map[string]any {
 // same overlay entry; without this, the differently-cased read would miss and
 // silently drop unmodeled properties. Only the resource-group segment is
 // touched; the rest of the id (including the resource name) is left byte-for-
-// byte, so distinct resources never collide. Applied identically on capture,
-// lookup and evict, so the internal map key is consistent regardless of the
+// byte, so distinct resources never collide. Applied identically on capture
+// and lookup, so the internal map key is consistent regardless of the
 // casing a request used; the response body's id is never altered.
 func normalizeOverlayKey(id string) string {
 	const marker = "/resourceGroups/"
@@ -86,21 +85,6 @@ func normalizeOverlayKey(id string) string {
 	return id[:start] + strings.ToLower(id[start:end]) + id[end:]
 }
 
-// evictTree drops the entry for id and every entry nested under it. Called when
-// a resource is deleted, so a resource recreated with the same name does not
-// inherit the deleted one's unmodeled properties: deleting a resource group
-// clears every resource in it, and deleting a resource clears its
-// sub-resources. The comparison is fully lowercased and bounded by a trailing
-// slash, so deleting rg1 never touches rg10. normalizeOverlayKey is not used
-// because its marker is case-sensitive and would miss a /resourcegroups/ path.
-func (o *propertyOverlay) evictTree(id string) {
-	if id == "" {
-		return
-	}
-
-	o.store.EvictTree(id)
-}
-
 // moveTree re-keys the entries of a resource that moved to another group, so
 // its unmodeled properties answer at the new id. The new root is normalized
 // the way capture keys entries.
@@ -114,21 +98,11 @@ func (o *propertyOverlay) moveTree(mv scope.Move) {
 // paths (which begin with /subscriptions/) so the storage/table/queue
 // data-plane handlers (which return XML or binary) are never buffered or
 // rewritten. Non-JSON responses, error responses, and responses without a
-// top-level id/properties pair pass through untouched. A successful DELETE also
-// clears what the evicters keep at and under the deleted id (the tags-at-scope
-// sets, Event Grid extension subscriptions), so a resource recreated with the
-// same id starts clean. Every successful write is reported to observers.
-func echoUnmodeledProperties(next http.Handler, overlay *propertyOverlay, evicters []treeEvicter,
-	observers []resourceWriteObserver,
-) http.Handler {
-	return &overlayHandler{next: next, overlay: overlay, evicters: evicters, observers: observers}
-}
-
-// treeEvicter drops every entry at or under an ARM id. Handlers that keep state
-// attached to other resources by id (Event Grid extension subscriptions)
-// implement it so that state goes away with the resource.
-type treeEvicter interface {
-	EvictTree(id string)
+// top-level id/properties pair pass through untouched. The provider drops the
+// entries of a deleted resource (containers.Registry.PurgeExtensions). Every
+// successful write is reported to observers.
+func echoUnmodeledProperties(next http.Handler, overlay *propertyOverlay, observers []resourceWriteObserver) http.Handler {
+	return &overlayHandler{next: next, overlay: overlay, observers: observers}
 }
 
 // resourceWriteObserver is told about every ARM write (PUT, PATCH, DELETE,
@@ -143,7 +117,6 @@ type resourceWriteObserver interface {
 type overlayHandler struct {
 	next      http.Handler
 	overlay   *propertyOverlay
-	evicters  []treeEvicter
 	observers []resourceWriteObserver
 }
 
@@ -155,7 +128,7 @@ func (h *overlayHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// API Management models its whole resource shape, so its responses are
-	// never rewritten, but a delete still clears the overlay and scope tags.
+	// never rewritten.
 	echo := !isAPIManagement(r.URL.Path)
 
 	var reqProps map[string]any
@@ -167,17 +140,6 @@ func (h *overlayHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.next.ServeHTTP(rec, r)
 
 	succeeded := rec.status >= 200 && rec.status < 300
-
-	if r.Method == http.MethodDelete && succeeded {
-		id := deletedIDFromPath(r.URL.Path)
-		h.overlay.evictTree(id)
-
-		if id != "" {
-			for _, e := range h.evicters {
-				e.EvictTree(id)
-			}
-		}
-	}
 
 	if succeeded && r.Method != http.MethodGet && r.Method != http.MethodHead {
 		for _, o := range h.observers {
@@ -230,56 +192,6 @@ func isDeployment(path string) bool {
 // leak them into every response and read.
 func isAPIManagement(path string) bool {
 	return strings.Contains(strings.ToLower(path), "/providers/microsoft.apimanagement/")
-}
-
-// deletedIDFromPath returns the id a DELETE of urlPath removes: a resource or
-// named sub-resource (see resourceIDFromPath), or a resource group
-// (/subscriptions/{sub}/resourceGroups/{rg}, either spelling). It returns ""
-// for any other path, in which case nothing is evicted.
-func deletedIDFromPath(urlPath string) string {
-	if id := resourceIDFromPath(urlPath); id != "" {
-		return id
-	}
-
-	const rgPathParts = 4
-
-	parts := strings.Split(strings.Trim(urlPath, "/"), "/")
-	if len(parts) == rgPathParts && strings.EqualFold(parts[0], "subscriptions") &&
-		strings.EqualFold(parts[2], "resourceGroups") && parts[1] != "" && parts[3] != "" {
-		return "/" + strings.Join(parts, "/")
-	}
-
-	return ""
-}
-
-// resourceIDFromPath reconstructs the ARM resource id from a request path so a
-// DELETE can evict the matching overlay entry (DELETE responses carry no body
-// to read the id from). Handles both a top-level resource
-// (.../{type}/{name}) and a named sub-resource one level down
-// (.../{type}/{name}/{subResource}/{subResourceName}, e.g. a SQL database
-// under its server): the sub-resource id is built the same way the handlers
-// that create these resources build it (see server/azure/sql childID), so it
-// matches the "id" field the overlay was captured under. Returns "" for a path
-// that isn't a single named resource or named sub-resource, in which case
-// nothing is evicted: e.g. a bodiless action like .../failoverGroups/{n}/
-// failover carries a SubResourceAction and is left alone.
-func resourceIDFromPath(urlPath string) string {
-	rp, ok := azurearm.ParsePath(urlPath)
-	if !ok || rp.ResourceName == "" {
-		return ""
-	}
-
-	id := azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, rp.Provider, rp.ResourceType, rp.ResourceName)
-
-	if rp.SubResource == "" {
-		return id
-	}
-
-	if rp.SubResourceName == "" || rp.SubResourceAction != "" {
-		return ""
-	}
-
-	return id + "/" + rp.SubResource + "/" + rp.SubResourceName
 }
 
 // readRequestProperties returns the request body's top-level "properties"
@@ -394,7 +306,7 @@ func (c *captureWriter) rewrite(
 
 	respProps, _ := resource["properties"].(map[string]any)
 
-	unmodeled := captureUnmodeled(r, id, reqProps, respProps, overlay)
+	unmodeled := captureUnmodeled(r, c.status, id, reqProps, respProps, overlay)
 
 	if len(unmodeled) == 0 {
 		return false
@@ -469,8 +381,14 @@ func (c *captureWriter) rewriteList(
 // unmodeled keys over the stored ones, so a partial update keeps earlier
 // preserved keys it did not resend.
 func captureUnmodeled(
-	r *http.Request, id string, reqProps, respProps map[string]any, overlay *propertyOverlay,
+	r *http.Request, status int, id string, reqProps, respProps map[string]any, overlay *propertyOverlay,
 ) map[string]any {
+	// A new resource has nothing of an earlier one with its id. The provider
+	// does not know a private overlay, so it cannot clear that on a delete.
+	if r.Method == http.MethodPut && status == http.StatusCreated {
+		overlay.capture(id, nil)
+	}
+
 	stored := overlay.lookup(id)
 	if len(reqProps) == 0 {
 		return stored

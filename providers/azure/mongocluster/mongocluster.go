@@ -38,6 +38,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/mongocluster/driver"
@@ -70,6 +71,8 @@ const (
 
 // Mock is the in-memory backend for mongo clusters.
 type Mock struct {
+	containers.Reporter
+
 	mu       sync.RWMutex
 	clusters *memstore.Store[*driver.Cluster]
 	// firewall holds every cluster's firewall rules, keyed by firewallKey.
@@ -151,7 +154,9 @@ func (m *Mock) GetCluster(_ context.Context, sub, rg, name string) (driver.Clust
 }
 
 // DeleteCluster removes the cluster, reporting whether it existed.
-func (m *Mock) DeleteCluster(_ context.Context, sub, rg, name string) (bool, error) {
+func (m *Mock) DeleteCluster(ctx context.Context, sub, rg, name string) (_ bool, err error) {
+	defer m.Extensions().Deleted(ctx, &err, sub, rg, "Microsoft.DocumentDB/mongoClusters", name)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

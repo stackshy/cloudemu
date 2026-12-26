@@ -194,6 +194,8 @@ func (s *Meta) ListRoleDefinitions(account, accountID string) []driver.CosmosRol
 
 // DeleteRoleDefinition removes a custom role definition.
 func (s *Meta) DeleteRoleDefinition(account, accountID, id string) error {
+	defer s.reportDeleted(account, id, "sqlRoleDefinitions")
+
 	if _, ok := builtInRole(accountID, id); ok {
 		return cerrors.New(cerrors.InvalidArgument, "Built-in role definitions cannot be deleted.")
 	}
@@ -316,6 +318,8 @@ func (s *Meta) ListRoleAssignments(account string) []driver.CosmosRoleAssignment
 
 // DeleteRoleAssignment removes a role assignment.
 func (s *Meta) DeleteRoleAssignment(account, id string) error {
+	defer s.reportDeleted(account, id, "sqlRoleAssignments")
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 

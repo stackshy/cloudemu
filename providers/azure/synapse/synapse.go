@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/services/synapse/driver"
@@ -28,6 +29,8 @@ const provisioningSucceeded = "Succeeded"
 
 // Mock is an in-memory Synapse control plane.
 type Mock struct {
+	containers.Reporter
+
 	workspaces *memstore.Store[*workspaceData] // by lower-case subscription/group/name
 }
 

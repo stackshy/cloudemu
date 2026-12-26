@@ -82,10 +82,12 @@ func (m *Mock) GetAuthorizationRule(
 }
 
 // DeleteAuthorizationRule deletes a rule.
-func (m *Mock) DeleteAuthorizationRule(_ context.Context, owner driver.RuleOwner, name string) (bool, error) {
+func (m *Mock) DeleteAuthorizationRule(ctx context.Context, owner driver.RuleOwner, name string) (_ bool, err error) {
+	defer m.Extensions().DeletedID(ctx, &err, ruleID(owner, name))
+
 	existed := false
 
-	err := m.mutateRules(owner, func(rules map[string]ruleData) error {
+	err = m.mutateRules(owner, func(rules map[string]ruleData) error {
 		_, existed = rules[name]
 		delete(rules, name)
 

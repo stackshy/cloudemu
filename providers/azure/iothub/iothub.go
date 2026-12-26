@@ -38,6 +38,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/iothub/driver"
@@ -72,6 +73,8 @@ const (
 
 // Mock is the in-memory backend for IoT hubs and their consumer groups.
 type Mock struct {
+	containers.Reporter
+
 	mu             sync.RWMutex
 	hubs           *memstore.Store[*driver.Hub]
 	consumerGroups *memstore.Store[*driver.ConsumerGroup]
@@ -216,7 +219,9 @@ func (m *Mock) GetHub(_ context.Context, sub, rg, name string) (driver.Hub, erro
 
 // DeleteHub removes the hub and cascades to every consumer group under it,
 // reporting whether the hub existed.
-func (m *Mock) DeleteHub(_ context.Context, sub, rg, name string) (bool, error) {
+func (m *Mock) DeleteHub(ctx context.Context, sub, rg, name string) (_ bool, err error) {
+	defer m.Extensions().Deleted(ctx, &err, sub, rg, "Microsoft.Devices/IotHubs", name)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

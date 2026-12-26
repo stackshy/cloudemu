@@ -13,3 +13,12 @@ func (m *Mock) Holds(_ context.Context, in scope.Scope) (string, error) {
 		return v.info.Scope, v.info.Name
 	}), nil
 }
+
+// scopeOf is the subscription and resource group of the cache name.
+func (m *Mock) scopeOf(name string) scope.Scope {
+	if cd, ok := m.caches.Get(name); ok {
+		return cd.info.Scope
+	}
+
+	return scope.Scope{}
+}

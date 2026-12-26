@@ -27,14 +27,16 @@ func TestOverlayCaptureLookupEvict(t *testing.T) {
 		t.Fatalf("stored value = %v, want v (Lookup must return a copy)", v)
 	}
 
-	m.EvictTree("/subscriptions/s/resourcegroups/RG1/")
+	if err := m.PurgeTree(t.Context(), "/subscriptions/s/resourcegroups/RG1/"); err != nil {
+		t.Fatal(err)
+	}
 
 	if m.Lookup(vnet1) != nil {
-		t.Error("EvictTree left an entry under the evicted group")
+		t.Error("PurgeTree left an entry under the deleted group")
 	}
 
 	if m.Lookup(rg10+"/providers/Microsoft.Network/virtualNetworks/v2") == nil {
-		t.Error("EvictTree of rg1 removed an entry under rg10")
+		t.Error("PurgeTree of rg1 removed an entry under rg10")
 	}
 
 	m.Capture(rg10, map[string]any{"a": 1.0})

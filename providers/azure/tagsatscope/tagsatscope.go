@@ -68,13 +68,15 @@ func (m *Mock) Purge(_ context.Context, in scope.Scope) error {
 	return nil
 }
 
-// EvictTree clears the tag set at the ARM id and at every scope nested under
+// PurgeTree clears the tag set at the ARM id and at every scope nested under
 // it, compared case-insensitively and bounded by a slash, so a deleted
 // resource or resource group leaves no stale tags for a same-named successor.
-func (m *Mock) EvictTree(id string) {
+//
+//cloudemu:nointercept part of the delete of a resource, not a tag operation
+func (m *Mock) PurgeTree(_ context.Context, id string) error {
 	target := strings.ToLower(strings.Trim(id, "/"))
 	if target == "" {
-		return
+		return nil
 	}
 
 	prefix := target + "/"
@@ -85,6 +87,8 @@ func (m *Mock) EvictTree(id string) {
 			m.store.Delete(key)
 		}
 	}
+
+	return nil
 }
 
 // MoveTree re-keys the tag set of a resource that moved to another resource

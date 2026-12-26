@@ -254,10 +254,10 @@ func TestPurgeAccountForgetsWriteTimes(t *testing.T) {
 	ctx := context.Background()
 
 	for name, purge := range map[string]func(m *Mock){
-		"provider": func(m *Mock) { m.PurgeAccount("acc1") },
+		"provider": func(m *Mock) { m.PurgeAccount(context.Background(), "acc1") },
 		"store and provider": func(m *Mock) {
 			m.Meta().PurgeAccount("acc1")
-			m.PurgeAccount("acc1")
+			m.PurgeAccount(context.Background(), "acc1")
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

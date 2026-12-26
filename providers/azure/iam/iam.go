@@ -11,6 +11,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/providers/azure/aad"
@@ -24,6 +25,8 @@ var _ driver.IAM = (*Mock)(nil)
 
 // Mock is an in-memory mock implementation of the Azure IAM service.
 type Mock struct {
+	containers.Reporter
+
 	users            *memstore.Store[*userData]
 	roles            *memstore.Store[*roleData]
 	policies         *memstore.Store[*policyData]

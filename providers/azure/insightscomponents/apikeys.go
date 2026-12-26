@@ -114,10 +114,12 @@ func (m *Mock) GetAPIKey(ctx context.Context, ref driver.ComponentRef, keyID str
 }
 
 // DeleteAPIKey removes an API key and returns it.
-func (m *Mock) DeleteAPIKey(_ context.Context, ref driver.ComponentRef, keyID string) (*driver.APIKey, error) {
+func (m *Mock) DeleteAPIKey(ctx context.Context, ref driver.ComponentRef, keyID string) (_ *driver.APIKey, err error) {
+	defer m.Extensions().Deleted(ctx, &err, ref.Subscription, ref.ResourceGroup, "Microsoft.Insights/components/ApiKeys", ref.Name, keyID)
+
 	var removed driver.APIKey
 
-	_, err := m.mutate(ref, func(c *driver.Component) error {
+	_, err = m.mutate(ref, func(c *driver.Component) error {
 		i, err := keyIndex(c, ref, keyID)
 		if err != nil {
 			return err

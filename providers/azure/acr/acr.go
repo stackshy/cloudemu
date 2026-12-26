@@ -13,6 +13,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
@@ -58,6 +59,8 @@ type repoData struct {
 
 // Mock is an in-memory mock implementation of the Azure Container Registry service.
 type Mock struct {
+	containers.Reporter
+
 	mu         sync.Mutex
 	repos      *memstore.Store[*repoData]
 	opts       *config.Options

@@ -171,6 +171,9 @@ func (m *Mock) ListSubscriptions(ctx context.Context, ns driver.AzureNamespaceRe
 
 // DeleteSubscription deletes a subscription with its rules and messages.
 func (m *Mock) DeleteSubscription(ctx context.Context, ns driver.AzureNamespaceRef, topic, name string) (existed bool, err error) {
+	defer m.Extensions().Deleted(ctx, &err, ns.Subscription, ns.ResourceGroup, "Microsoft.ServiceBus/namespaces/topics/subscriptions",
+		ns.Name, topic, name)
+
 	err = m.editTopic(ns, topic, func(_ *namespaceState, t *topicRecord) error {
 		rec, ok := t.Subs[name]
 		if !ok {

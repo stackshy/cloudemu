@@ -830,8 +830,7 @@ func deleteOK(t *testing.T, c *http.Client, url string) {
 // TestEchoEvictsSubResourceOverlayOnDelete is the MEDIUM regression: deleting
 // a named sub-resource (a SQL database under its server) must evict its
 // overlay entry the same way deleting a top-level resource does. Before the
-// fix, resourceIDFromPath returned "" for any path with a SubResource, so
-// DELETE .../servers/{s}/databases/{d} never called overlay.evict: a
+// fix, the DELETE of .../servers/{s}/databases/{d} left the entry: a
 // same-named database recreated afterward resurrected the previous
 // incarnation's unmodeled properties.
 func TestEchoEvictsSubResourceOverlayOnDelete(t *testing.T) {

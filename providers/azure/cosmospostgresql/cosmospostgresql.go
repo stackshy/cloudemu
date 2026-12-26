@@ -13,6 +13,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/idempotency"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	cpgdriver "github.com/stackshy/cloudemu/v2/services/cosmospostgresql/driver"
@@ -45,6 +46,8 @@ var _ cpgdriver.CosmosPostgreSQL = (*Mock)(nil)
 // Mock is the in-memory Cosmos DB for PostgreSQL implementation. All stores are
 // keyed by full resource path segments (rg[/cluster[/child]]).
 type Mock struct {
+	containers.Reporter
+
 	mu sync.RWMutex
 
 	// engineOps holds a cluster while its real database is created or removed,
@@ -88,6 +91,21 @@ func New(opts *config.Options) *Mock {
 func clusterKey(rg, name string) string { return rg + "/" + name }
 
 func childKey(rg, cluster, name string) string { return rg + "/" + cluster + "/" + name }
+
+func deleteChild[T any](m *Mock, items *memstore.Store[T], what, rg, cluster, name string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if err := m.requireClusterLocked(rg, cluster); err != nil {
+		return err
+	}
+
+	if !items.Delete(childKey(rg, cluster, name)) {
+		return cerrors.Newf(cerrors.NotFound, "%s %q not found", what, name)
+	}
+
+	return nil
+}
 
 // requireClusterLocked returns NotFound if the parent cluster doesn't exist.
 // Real Azure returns 404 for a missing parent on every child operation. The
@@ -558,7 +576,9 @@ func setInt(dst, v *int) {
 
 // DeleteCluster removes a cluster and cascade-deletes its children, tearing down
 // the real Postgres database backing it when a DatabaseEngine is wired in.
-func (m *Mock) DeleteCluster(ctx context.Context, rg, name string) error {
+func (m *Mock) DeleteCluster(ctx context.Context, rg, name string) (err error) {
+	defer m.Extensions().Deleted(ctx, &err, "", rg, "Microsoft.DBforPostgreSQL/serverGroupsv2", name)
+
 	release := m.engineOps.HoldKeys(ctx, clusterKey(rg, name))
 	defer release()
 

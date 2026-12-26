@@ -21,7 +21,11 @@ type Meta struct {
 	// clock stamps every write; a resource's _ts is its last stamp. Without a
 	// clock no write time is kept.
 	clock config.Clock
-	mu    sync.RWMutex
+	// childDeleted hears of each deleted child of an account: its ARM type and
+	// name. It is called without s.mu, and is nil in a store of its own.
+	childDeleted func(account, kind, name string)
+
+	mu sync.RWMutex
 	// databases and containerTimes hold each resource's last create or replace.
 	databases      map[string]time.Time
 	containerTimes map[string]time.Time
@@ -99,6 +103,9 @@ func (s *Meta) DatabaseExists(key string) bool {
 
 // DeleteDatabase forgets a database and its own offer.
 func (s *Meta) DeleteDatabase(key string) {
+	account, name, _ := strings.Cut(key, "/")
+	defer s.reportDeleted(account, name, databaseTypes()...)
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 

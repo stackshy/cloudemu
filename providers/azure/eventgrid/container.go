@@ -77,3 +77,12 @@ func (m *Mock) AllNamespaces() []*Namespace {
 
 	return out
 }
+
+// topicID is the ARM id of the topic name, or "".
+func (m *Mock) topicID(name string) string {
+	if b, ok := m.buses.Get(name); ok {
+		return b.info.ARN
+	}
+
+	return ""
+}

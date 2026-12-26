@@ -16,6 +16,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/idempotency"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
@@ -184,6 +185,8 @@ func (s *blockStaging) expired(now time.Time) bool { return now.Sub(s.stagedAt) 
 
 // Mock is an in-memory mock implementation of Azure Blob Storage.
 type Mock struct {
+	containers.Reporter
+
 	// containers is keyed by driver.AzureContainerKey: the bare name for the
 	// default account, "account/name" for any other account.
 	containers *memstore.Store[*containerMeta]
@@ -464,7 +467,9 @@ func (m *Mock) mutateBlob(container, blob string, fn func(ctr *containerMeta, ob
 }
 
 // DeleteBucket deletes a blob container.
-func (m *Mock) DeleteBucket(_ context.Context, name string) error {
+func (m *Mock) DeleteBucket(ctx context.Context, name string) (err error) {
+	defer m.Extensions().DeletedID(ctx, &err, m.containerID(ctx, name))
+
 	ctr, ok := m.containers.Get(name)
 	if !ok {
 		return cerrors.Newf(cerrors.NotFound, "container %q not found", name)
