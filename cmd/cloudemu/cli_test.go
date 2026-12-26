@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/md5"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
@@ -59,6 +60,10 @@ type cliRestartRow struct {
 	// the last before call.
 	handOver func(out string, tools map[string]cli) error
 }
+
+// cliBeforeOutput in an after call stands for what the last before call
+// printed, such as the id of an upload.
+const cliBeforeOutput = "{before}"
 
 // TestCLIRestart holds the rows that use a real CLI, restart serve with
 // --persist, and use the CLI again. Each row runs on its own instance.
@@ -192,11 +197,12 @@ func TestCLIRestart(t *testing.T) {
 					"aws", "resource-explorer-2", "create-view", "--view-name", "cli-default",
 					"--query", "View.ViewArn", "--output", "text",
 				},
-				{"aws", "resource-explorer-2", "associate-default-view", "--view-arn", cliPreviousOutput},
+				{"aws", "resource-explorer-2", "associate-default-view", "--view-arn", cliOutput},
 			},
 			after: [][]string{{"aws", "resource-explorer-2", "get-default-view", "--query", "ViewArn", "--output", "text"}},
 			want:  `(?m)^arn:aws:resource-explorer-2:[^:]+:[0-9]{12}:view/cli-default/`,
 		},
+		cliMultipartRow(t),
 	})
 }
 
@@ -324,6 +330,40 @@ func cliPubSubPull() []string {
 	}
 }
 
+// cliMultipartRow starts a multipart upload, restarts, then sends the part and
+// completes the upload.
+func cliMultipartRow(t *testing.T) cliRestartRow {
+	t.Helper()
+
+	const body = "one part sent after the restart"
+
+	file := filepath.Join(t.TempDir(), "part.bin")
+	if err := os.WriteFile(file, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	obj := []string{"--bucket", "cli-multipart", "--key", "big.bin"}
+	s3api := func(op string, args ...string) []string {
+		return slices.Concat([]string{"aws", "s3api", op}, obj, args)
+	}
+
+	return cliRestartRow{
+		name: "aws-s3-multipart", leg: servetest.LegAWS, tools: []string{"aws"},
+		before: [][]string{
+			{"aws", "s3api", "create-bucket", "--bucket", "cli-multipart"},
+			s3api("create-multipart-upload", "--query", "UploadId", "--output", "text"),
+		},
+		after: [][]string{
+			s3api("upload-part", "--upload-id", cliBeforeOutput, "--part-number", "1", "--body", file),
+			s3api("complete-multipart-upload", "--upload-id", cliBeforeOutput, "--multipart-upload",
+				fmt.Sprintf(`{"Parts":[{"PartNumber":1,"ETag":"%x"}]}`, md5.Sum([]byte(body)))),
+			s3api("head-object", "--query", "ContentLength", "--output", "text"),
+		},
+		want: `(?m)^` + strconv.Itoa(len(body)) + `$`,
+		gap:  &servetest.Gap{Issues: []string{"A6"}, Symptom: "NoSuchUpload"},
+	}
+}
+
 // cliTransactAddOne adds one to a counter in a transaction that always has
 // the same client request token, so only the first call writes.
 func cliTransactAddOne() []string {
@@ -446,20 +486,28 @@ func runCLIRestart(t *testing.T, inst *servetest.Instance, r cliRestartRow) erro
 		return err
 	}
 
-	out, err := runCLISteps(ctx, tools, r.before)
+	started, err := runCLISteps(ctx, tools, r.before)
 	if err != nil {
 		return err
 	}
 
 	if r.handOver != nil {
-		if err := r.handOver(out, tools); err != nil {
+		if err := r.handOver(started, tools); err != nil {
 			return err
 		}
 	}
 
 	inst.Restart(servetest.StopGraceful)
 
-	out, err = runCLISteps(ctx, tools, r.after)
+	after := make([][]string, len(r.after))
+	for i, step := range r.after {
+		after[i] = slices.Clone(step)
+		for j, arg := range step {
+			after[i][j] = strings.ReplaceAll(arg, cliBeforeOutput, strings.TrimSpace(started))
+		}
+	}
+
+	out, err := runCLISteps(ctx, tools, after)
 	if err != nil {
 		return fmt.Errorf("after the restart: %w", err)
 	}
@@ -471,13 +519,9 @@ func runCLIRestart(t *testing.T, inst *servetest.Instance, r cliRestartRow) erro
 	return nil
 }
 
-// cliOutput, as an argument of a step, is replaced by the output of the step
-// before it.
+// cliOutput, in an argument of a step, is replaced by the output of the step
+// before it, for an id the server makes up.
 const cliOutput = "{output}"
-
-// cliPreviousOutput stands for the output of the call before it, for an id the
-// server makes up.
-const cliPreviousOutput = "{previous output}"
 
 // runCLISteps runs the calls in order and returns the output of the last.
 func runCLISteps(ctx context.Context, tools map[string]cli, steps [][]string) (string, error) {
@@ -491,14 +535,7 @@ func runCLISteps(ctx context.Context, tools map[string]cli, steps [][]string) (s
 
 		args := slices.Clone(step[1:])
 		for i := range args {
-			if args[i] == cliOutput {
-				args[i] = strings.TrimSpace(out)
-			}
-		}
-
-		args := slices.Clone(step[1:])
-		for i := range args {
-			args[i] = strings.ReplaceAll(args[i], cliPreviousOutput, strings.TrimSpace(out))
+			args[i] = strings.ReplaceAll(args[i], cliOutput, strings.TrimSpace(out))
 		}
 
 		var err error

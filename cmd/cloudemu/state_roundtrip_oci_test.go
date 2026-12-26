@@ -30,6 +30,10 @@ func ociRows() []servetest.Case {
 		{Name: "oci/compartment", Create: ociCompartmentCreate, Read: ociCompartmentRead, Want: ociCompartmentWant()},
 		{Name: "oci/objectstorage/bucket+object", Create: ociObjectStorageCreate, Read: ociObjectStorageRead, Want: ociObjectStorageWant()},
 		{
+			Name: "oci/objectstorage/multipart", Create: ociUploadCreate, Read: ociUploadRead, Check: ociUploadCheck,
+			Want: ociUploadWant(), Gap: &servetest.Gap{Issues: []string{"A6"}, Symptom: "404"},
+		},
+		{
 			Name: "oci/compute/iscsi-attachment", Create: iscsiCreate, Read: iscsiRead, Check: iscsiCheck, Want: iscsiWant(),
 		},
 	}
@@ -435,6 +439,124 @@ func iscsiCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) error {
 
 	if deref(next.Ipv4) == first["portal"] {
 		return fmt.Errorf("%w: both attachments have the same portal %s", errMismatch, first["portal"])
+	}
+
+	return nil
+}
+
+const (
+	ociUploadBucket = "rt-multipart"
+	ociUploadObject = "big/object.bin"
+	ociUploadPart   = "the one part sent before the round trip"
+)
+
+// ociUploadCreate starts a multipart upload and sends one part.
+func ociUploadCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	c, err := ociObjectStorage(e.Inst)
+	if err != nil {
+		return nil, err
+	}
+
+	ns, err := c.GetNamespace(ctx, objectstorage.GetNamespaceRequest{RequestMetadata: ociNoRetry()})
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := c.CreateBucket(ctx, objectstorage.CreateBucketRequest{
+		NamespaceName: ns.Value,
+		CreateBucketDetails: objectstorage.CreateBucketDetails{
+			Name: common.String(ociUploadBucket), CompartmentId: common.String(config.DefaultTenancyOCID),
+		},
+		RequestMetadata: ociNoRetry(),
+	}); err != nil {
+		return nil, err
+	}
+
+	up, err := c.CreateMultipartUpload(ctx, objectstorage.CreateMultipartUploadRequest{
+		NamespaceName: ns.Value, BucketName: common.String(ociUploadBucket),
+		CreateMultipartUploadDetails: objectstorage.CreateMultipartUploadDetails{
+			Object: common.String(ociUploadObject), ContentType: common.String("text/plain"), Metadata: map[string]string{"opc-meta-owner": "rt"},
+		},
+		RequestMetadata: ociNoRetry(),
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	part, err := c.UploadPart(ctx, objectstorage.UploadPartRequest{
+		NamespaceName: ns.Value, BucketName: common.String(ociUploadBucket), ObjectName: common.String(ociUploadObject),
+		UploadId: up.UploadId, UploadPartNum: common.Int(1), ContentLength: common.Int64(int64(len(ociUploadPart))),
+		UploadPartBody: io.NopCloser(strings.NewReader(ociUploadPart)), RequestMetadata: ociNoRetry(),
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"namespace": deref(ns.Value), "upload": deref(up.UploadId), "etag": deref(part.ETag)}, nil
+}
+
+// ociUploadWant is what ociUploadCreate wrote, as ociUploadRead reports it.
+func ociUploadWant() servetest.Observed {
+	return servetest.Observed{"part.1.size": strconv.Itoa(len(ociUploadPart))}
+}
+
+func ociUploadRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	c, err := ociObjectStorage(e.Inst)
+	if err != nil {
+		return nil, err
+	}
+
+	parts, err := c.ListMultipartUploadParts(ctx, objectstorage.ListMultipartUploadPartsRequest{
+		NamespaceName: common.String(r["namespace"]), BucketName: common.String(ociUploadBucket),
+		ObjectName: common.String(ociUploadObject), UploadId: common.String(r["upload"]), RequestMetadata: ociNoRetry(),
+	})
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	obs := servetest.Observed{}
+
+	for _, p := range parts.Items {
+		pre := fmt.Sprintf("part.%d.", *p.PartNumber)
+		obs[pre+"etag"], obs[pre+"size"] = deref(p.Etag), strconv.FormatInt(*p.Size, 10)
+	}
+
+	return obs, nil
+}
+
+// ociUploadCheck commits the upload and reads the object, which has the
+// content type given when the upload started.
+func ociUploadCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) error {
+	c, err := ociObjectStorage(e.Inst)
+	if err != nil {
+		return err
+	}
+
+	ns, b, o := common.String(r["namespace"]), common.String(ociUploadBucket), common.String(ociUploadObject)
+
+	if _, err := c.CommitMultipartUpload(ctx, objectstorage.CommitMultipartUploadRequest{
+		NamespaceName: ns, BucketName: b, ObjectName: o, UploadId: common.String(r["upload"]),
+		CommitMultipartUploadDetails: objectstorage.CommitMultipartUploadDetails{
+			PartsToCommit: []objectstorage.CommitMultipartUploadPartDetails{{PartNum: common.Int(1), Etag: common.String(r["etag"])}},
+		},
+		RequestMetadata: ociNoRetry(),
+	}); err != nil {
+		return err
+	}
+
+	out, err := c.GetObject(ctx, objectstorage.GetObjectRequest{NamespaceName: ns, BucketName: b, ObjectName: o, RequestMetadata: ociNoRetry()})
+	if err != nil {
+		return err
+	}
+	defer out.Content.Close()
+
+	body, err := io.ReadAll(out.Content)
+	if err != nil {
+		return err
+	}
+
+	if string(body) != ociUploadPart || deref(out.ContentType) != "text/plain" {
+		return fmt.Errorf("%w: object %q type %q, want %q text/plain", errMismatch, body, deref(out.ContentType), ociUploadPart)
 	}
 
 	return nil
