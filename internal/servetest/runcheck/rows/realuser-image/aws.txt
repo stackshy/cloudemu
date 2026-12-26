@@ -71,6 +71,7 @@ cmd/cloudemu:TestServeEnginesImage/auth/aws/auth/query-forms
 cmd/cloudemu:TestServeEnginesImage/auth/aws/auth/seeded-key
 cmd/cloudemu:TestServeEnginesImage/auth/aws/auth/unsigned
 cmd/cloudemu:TestServeEnginesImage/persist/P04
+cmd/cloudemu:TestServeEnginesImage/persist/P08b
 cmd/cloudemu:TestServeEnginesImage/persist/P15
 cmd/cloudemu:TestServeEnginesImage/persist/P16
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/aws/acm/certificate

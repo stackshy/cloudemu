@@ -75,7 +75,6 @@ func TestServeScale(t *testing.T) {
 		{
 			Name: "J09", Leg: servetest.LegOther, Run: snapshotsUnderChurn(j09Snapshots, j09Nightly),
 			Opts: []servetest.Option{servetest.WithProviders(servetest.AWS, servetest.Azure)},
-			Gap:  &servetest.Gap{Issues: []string{"B3"}, Symptom: "orphan", Flaky: true},
 		},
 	})
 }

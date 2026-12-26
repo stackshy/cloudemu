@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/monitoring/metricstore"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
@@ -19,13 +21,13 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 // the wired SNS and EventBridge publishers, and *config.Options are not
 // captured, and Restore tells the metric store which metrics the alarms read.
 type cwSnapshot struct {
-	Metrics          json.RawMessage            `json:"metrics,omitempty"`
-	Alarms           json.RawMessage            `json:"alarms,omitempty"`
-	CompositeAlarms  json.RawMessage            `json:"compositeAlarms,omitempty"`
-	Dashboards       json.RawMessage            `json:"dashboards,omitempty"`
-	MetricStreams    json.RawMessage            `json:"metricStreams,omitempty"`
-	Channels         json.RawMessage            `json:"channels,omitempty"`
-	AnomalyDetectors json.RawMessage            `json:"anomalyDetectors,omitempty"`
+	Metrics          metricstore.Saved          `json:"metrics,omitzero"`
+	Alarms           memstore.Frozen            `json:"alarms,omitzero"`
+	CompositeAlarms  memstore.Frozen            `json:"compositeAlarms,omitzero"`
+	Dashboards       memstore.Frozen            `json:"dashboards,omitzero"`
+	MetricStreams    memstore.Frozen            `json:"metricStreams,omitzero"`
+	Channels         memstore.Frozen            `json:"channels,omitzero"`
+	AnomalyDetectors memstore.Frozen            `json:"anomalyDetectors,omitzero"`
 	History          []driver.AlarmHistoryEntry `json:"history,omitempty"`
 }
 
@@ -42,43 +44,21 @@ func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen,
 	m.mu.RUnlock()
 
 	m.alarmMu.Lock()
-	err := m.snapshotStores(&snap)
+	m.snapshotStores(&snap)
 	m.alarmMu.Unlock()
 
-	if err != nil {
-		return nil, err
-	}
+	snap.Metrics = m.metrics.Freeze()
 
-	if snap.Metrics, err = m.metrics.Snapshot(); err != nil {
-		return nil, fmt.Errorf("cloudwatch: snapshot metrics: %w", err)
-	}
-
-	return snapshot.Encoded(snap)
+	return snapshot.Value(snap), nil
 }
 
-func (m *Mock) snapshotStores(snap *cwSnapshot) error {
-	dumps := []struct {
-		dst *json.RawMessage
-		fn  func() ([]byte, error)
-	}{
-		{&snap.Alarms, m.alarms.Snapshot},
-		{&snap.CompositeAlarms, m.compositeAlarms.Snapshot},
-		{&snap.Dashboards, m.dashboards.Snapshot},
-		{&snap.MetricStreams, m.metricStreams.Snapshot},
-		{&snap.Channels, m.channels.Snapshot},
-		{&snap.AnomalyDetectors, m.anomalyDetectors.Snapshot},
-	}
-
-	for _, d := range dumps {
-		b, err := d.fn()
-		if err != nil {
-			return fmt.Errorf("cloudwatch: snapshot store: %w", err)
-		}
-
-		*d.dst = b
-	}
-
-	return nil
+func (m *Mock) snapshotStores(snap *cwSnapshot) {
+	snap.Alarms = m.alarms.Freeze()
+	snap.CompositeAlarms = m.compositeAlarms.Freeze()
+	snap.Dashboards = m.dashboards.Freeze()
+	snap.MetricStreams = m.metricStreams.Freeze()
+	snap.Channels = m.channels.Freeze()
+	snap.AnomalyDetectors = m.anomalyDetectors.Freeze()
 }
 
 // Restore rebuilds the mock's state under the original identities: alarms,
@@ -90,7 +70,7 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 		return fmt.Errorf("cloudwatch: parse snapshot: %w", err)
 	}
 
-	if len(snap.Metrics) > 0 {
+	if snap.Metrics != nil {
 		if err := m.metrics.Restore(snap.Metrics); err != nil {
 			return fmt.Errorf("cloudwatch: %w", err)
 		}
@@ -116,22 +96,18 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 
 func (m *Mock) restoreStores(snap *cwSnapshot) error {
 	loads := []struct {
-		src json.RawMessage
-		fn  func([]byte) error
+		src memstore.Frozen
+		fn  func(memstore.Frozen) error
 	}{
-		{snap.Alarms, m.alarms.LoadSnapshot},
-		{snap.CompositeAlarms, m.compositeAlarms.LoadSnapshot},
-		{snap.Dashboards, m.dashboards.LoadSnapshot},
-		{snap.MetricStreams, m.metricStreams.LoadSnapshot},
-		{snap.Channels, m.channels.LoadSnapshot},
-		{snap.AnomalyDetectors, m.anomalyDetectors.LoadSnapshot},
+		{snap.Alarms, m.alarms.Thaw},
+		{snap.CompositeAlarms, m.compositeAlarms.Thaw},
+		{snap.Dashboards, m.dashboards.Thaw},
+		{snap.MetricStreams, m.metricStreams.Thaw},
+		{snap.Channels, m.channels.Thaw},
+		{snap.AnomalyDetectors, m.anomalyDetectors.Thaw},
 	}
 
 	for _, l := range loads {
-		if len(l.src) == 0 {
-			continue
-		}
-
 		if err := l.fn(l.src); err != nil {
 			return fmt.Errorf("cloudwatch: restore store: %w", err)
 		}

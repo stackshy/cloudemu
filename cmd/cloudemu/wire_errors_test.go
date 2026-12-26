@@ -731,7 +731,7 @@ func keyVaultSecretNotFound(ctx context.Context, inst *servetest.Instance, c *ca
 }
 
 func keyVaultInjectedThrottled(ctx context.Context, inst *servetest.Instance, c *capture) error {
-	if err := inst.Admin().Inject(ctx, servetest.Fault{Native: "keyvault", Code: "Throttled", Message: "injected throttle"}); err != nil {
+	if err := inst.Admin().Inject(ctx, &servetest.Fault{Native: "keyvault", Code: "Throttled", Message: "injected throttle"}); err != nil {
 		return err
 	}
 
@@ -739,7 +739,7 @@ func keyVaultInjectedThrottled(ctx context.Context, inst *servetest.Instance, c 
 }
 
 func blobInjectedThrottled(ctx context.Context, inst *servetest.Instance, c *capture) error {
-	err := inst.Admin().Inject(ctx, servetest.Fault{Native: "blobstorage", Operation: "GetObject", Code: "Throttled", Message: "injected throttle"})
+	err := inst.Admin().Inject(ctx, &servetest.Fault{Native: "blobstorage", Operation: "GetObject", Code: "Throttled", Message: "injected throttle"})
 	if err != nil {
 		return err
 	}
@@ -987,7 +987,7 @@ func sqsInjectedThrottled(ctx context.Context, inst *servetest.Instance, c *capt
 		return fmt.Errorf("setup: %w", err)
 	}
 
-	if err := inst.Admin().Inject(ctx, servetest.Fault{Native: "sqs", Code: "Throttled", Message: "injected throttle"}); err != nil {
+	if err := inst.Admin().Inject(ctx, &servetest.Fault{Native: "sqs", Code: "Throttled", Message: "injected throttle"}); err != nil {
 		return err
 	}
 
@@ -997,7 +997,7 @@ func sqsInjectedThrottled(ctx context.Context, inst *servetest.Instance, c *capt
 }
 
 func dynamoDBInjectedUnavailable(ctx context.Context, inst *servetest.Instance, c *capture) error {
-	err := inst.Admin().Inject(ctx, servetest.Fault{Native: "dynamodb", Code: "Unavailable", Message: "injected outage"})
+	err := inst.Admin().Inject(ctx, &servetest.Fault{Native: "dynamodb", Code: "Unavailable", Message: "injected outage"})
 	if err != nil {
 		return err
 	}

@@ -43,12 +43,12 @@ func TestConcurrentUse(t *testing.T) {
 		func() { s.Generation() },
 		func() { fc.Advance(time.Second) },
 		func() {
-			raw, err := s.Snapshot()
+			raw, err := encode(s)
 			if err != nil {
 				t.Error(err)
 			}
 
-			if err := New(config.NewFakeClock(fc.Now()), CloudWatchPolicy()).Restore(raw); err != nil {
+			if err := decodeInto(New(config.NewFakeClock(fc.Now()), CloudWatchPolicy()), raw); err != nil {
 				t.Error(err)
 			}
 		},

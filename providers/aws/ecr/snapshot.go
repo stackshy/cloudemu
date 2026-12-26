@@ -61,7 +61,7 @@ type repoSnapshot struct {
 	// captured only when the snapshot includes bodies: a layer without its
 	// bytes would not match its digest.
 	Blobs         map[string]*snapshot.BodyRef `json:"blobs,omitempty"`
-	Scans         json.RawMessage              `json:"scans,omitempty"`
+	Scans         memstore.Frozen              `json:"scans,omitzero"`
 	Policy        *driver.LifecyclePolicy      `json:"policy,omitempty"`
 	RepoPolicy    string                       `json:"repoPolicy,omitempty"`
 	ScanOnPush    bool                         `json:"scanOnPush,omitempty"`
@@ -113,12 +113,7 @@ func (m *Mock) Snapshot(_ context.Context, o snapshot.Options) (snapshot.Frozen,
 		}
 	}
 
-	repos, err := m.snapshotRepos()
-	if err != nil {
-		return nil, err
-	}
-
-	snap.Repos = repos
+	snap.Repos = m.snapshotRepos()
 
 	// The state is encoded after mu is released, so it must not share the maps
 	// writers edit in place.
@@ -139,19 +134,14 @@ func (m *Mock) Snapshot(_ context.Context, o snapshot.Options) (snapshot.Frozen,
 }
 
 // snapshotRepos captures every repository without its layer bytes.
-func (m *Mock) snapshotRepos() (map[string]*repoSnapshot, error) {
+func (m *Mock) snapshotRepos() map[string]*repoSnapshot {
 	out := make(map[string]*repoSnapshot, m.repos.Len())
 
 	for name, rd := range m.repos.All() {
-		rs, err := snapshotRepo(rd)
-		if err != nil {
-			return nil, err
-		}
-
-		out[name] = rs
+		out[name] = snapshotRepo(rd)
 	}
 
-	return out, nil
+	return out
 }
 
 func snapshotBlobs(rd *repoData, bodies *snapshot.Bodies) map[string]*snapshot.BodyRef {
@@ -195,18 +185,11 @@ func (m *Mock) restoreUploads(seg snapshot.Segment, saved map[string]*uploadSnap
 	return nil
 }
 
-func snapshotRepo(rd *repoData) (*repoSnapshot, error) {
+func snapshotRepo(rd *repoData) *repoSnapshot {
 	rs := &repoSnapshot{
 		Info: rd.info, Policy: rd.policy, RepoPolicy: rd.repoPolicy,
-		ScanOnPush: rd.scanOnPush, TagMutability: rd.tagMutability,
+		ScanOnPush: rd.scanOnPush, TagMutability: rd.tagMutability, Scans: rd.scans.Freeze(),
 	}
-
-	scans, err := rd.scans.Snapshot()
-	if err != nil {
-		return nil, fmt.Errorf("ecr: snapshot scans: %w", err)
-	}
-
-	rs.Scans = scans
 
 	if rd.images.Len() > 0 {
 		rs.Images = make(map[string]*imageSnapshot, rd.images.Len())
@@ -216,7 +199,7 @@ func snapshotRepo(rd *repoData) (*repoSnapshot, error) {
 		}
 	}
 
-	return rs, nil
+	return rs
 }
 
 // Restore rebuilds every repository under its original name with its images,
@@ -292,10 +275,8 @@ func restoreRepo(seg snapshot.Segment, rs *repoSnapshot) (*repoData, error) {
 		tagMutability: rs.TagMutability,
 	}
 
-	if len(rs.Scans) > 0 {
-		if err := rd.scans.LoadSnapshot(rs.Scans); err != nil {
-			return nil, fmt.Errorf("ecr: restore scans: %w", err)
-		}
+	if err := rd.scans.Thaw(rs.Scans); err != nil {
+		return nil, fmt.Errorf("ecr: restore scans: %w", err)
 	}
 
 	for key, is := range rs.Images {

@@ -160,7 +160,7 @@ func TestInstallWithBusyWriterChangesNothing(t *testing.T) {
 
 	exit()
 
-	if b, err := app.targets["aws"].Storage.ListBuckets(t.Context()); err != nil || len(b) != 1 {
+	if b, err := app.seedTargets()["aws"].Storage.ListBuckets(t.Context()); err != nil || len(b) != 1 {
 		t.Fatalf("buckets = %v, %v; want the one from before", b, err)
 	}
 

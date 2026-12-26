@@ -75,7 +75,7 @@ func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen,
 	snap.Schemas = m.schemas.All()
 	snap.TopicLogs, snap.LastMessageID = m.logs.copy()
 
-	return snapshot.Encoded(snap)
+	return snapshot.Value(snap), nil
 }
 
 // copy returns the logs as they are now. Their messages never change, so they
