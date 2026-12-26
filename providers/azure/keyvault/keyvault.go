@@ -185,7 +185,8 @@ func (m *Mock) CreateSecret(_ context.Context, cfg driver.SecretConfig, value []
 		if !existing.deletedAt.IsZero() {
 			// Real Key Vault returns 409 Conflict / ObjectIsDeletedButRecoverable:
 			// a soft-deleted name cannot be reused until Recover or Purge.
-			return nil, errors.Newf(errors.AlreadyExists, "secret %q is in a deleted but recoverable state", cfg.Name)
+			return nil, errors.NewReasonf(errors.AlreadyExists, driver.AzureReasonDeletedButRecoverable,
+				"secret %q is in a deleted but recoverable state", cfg.Name)
 		}
 
 		return nil, errors.Newf(errors.AlreadyExists, "secret %q already exists", cfg.Name)
