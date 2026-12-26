@@ -54,8 +54,9 @@ type alarmData struct {
 	EvaluateLowSampleCountPercentile string
 	EvaluationWindow                 *driver.EvaluationWindow
 
-	// Incidents are the open incidents of an alert policy made through the
-	// Cloud Monitoring API.
+	// Policy is the resource name of the alert policy made through the Cloud
+	// Monitoring API that the alarm follows, and Incidents its open incidents.
+	Policy    string
 	Incidents []incident
 }
 
@@ -70,12 +71,8 @@ type Mock struct {
 	channels *memstore.Store[*driver.NotificationChannelInfo]
 	// gcpMu makes each Cloud Monitoring resource or time series change atomic.
 	// It is never held while notifications are delivered.
-	gcpMu     sync.Mutex
-	resources *memstore.Store[*resource]
-	// policies are the alert policies made through the Cloud Monitoring API,
-	// under the name of their alarm. They are read from resources, so a snapshot
-	// leaves them out. Guarded by alarmMu.
-	policies         map[string]*alertPolicy
+	gcpMu            sync.Mutex
+	resources        *memstore.Store[*resource]
 	history          []driver.AlarmHistoryEntry
 	opts             *config.Options
 	webhookDeliverer WebhookDeliverer
@@ -89,7 +86,6 @@ type Mock struct {
 func New(opts *config.Options) *Mock {
 	return &Mock{
 		metrics:          metricstore.New(opts.Clock, metricstore.CloudMonitoringPolicy()),
-		policies:         map[string]*alertPolicy{},
 		alarms:           memstore.New[*alarmData](),
 		channels:         memstore.New[*driver.NotificationChannelInfo](),
 		resources:        memstore.New[*resource](),
@@ -117,7 +113,7 @@ func (m *Mock) appendHistory(name, oldState, newState, reason string, now time.T
 //
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
 func (m *Mock) CreateAlarm(_ context.Context, cfg driver.AlarmConfig) error {
-	fires, err := m.putAlarm(cfg, nil)
+	fires, err := m.putAlarm(cfg, "")
 	if err != nil {
 		return err
 	}
@@ -127,12 +123,11 @@ func (m *Mock) CreateAlarm(_ context.Context, cfg driver.AlarmConfig) error {
 	return nil
 }
 
-// putAlarm stores and evaluates an alarm, leaving delivery to the caller. The
-// alarm of an alert policy made through the API follows the conditions of that
-// policy; any other alarm has a nil policy.
+// putAlarm stores and evaluates an alarm, leaving delivery to the caller. policy
+// names the stored alert policy the alarm follows, or is empty.
 //
 //nolint:gocritic // hugeParam: takes CreateAlarm's config unchanged.
-func (m *Mock) putAlarm(cfg driver.AlarmConfig, policy *alertPolicy) ([]*incidentFire, error) {
+func (m *Mock) putAlarm(cfg driver.AlarmConfig, policy string) ([]*incidentFire, error) {
 	if cfg.Name == "" {
 		return nil, cerrors.Newf(cerrors.InvalidArgument, "alert policy name is required")
 	}
@@ -167,12 +162,15 @@ func (m *Mock) putAlarm(cfg driver.AlarmConfig, policy *alertPolicy) ([]*inciden
 
 		EvaluateLowSampleCountPercentile: cfg.EvaluateLowSampleCountPercentile,
 		EvaluationWindow:                 copyWindow(cfg.EvaluationWindow),
+
+		Policy: policy,
 	}
 
 	m.alarmMu.Lock()
 	defer m.alarmMu.Unlock()
 
-	m.watchLocked(alarm, policy)
+	m.unwatchLocked(cfg.Name)
+	m.metrics.Watch(cfg.Name, m.alarmMetrics(alarm))
 
 	fires := m.evaluateLocked(alarm, now)
 	m.alarms.Set(cfg.Name, alarm)

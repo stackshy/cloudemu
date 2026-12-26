@@ -102,20 +102,15 @@ func (m *Mock) createResourceLocked(kind, parent, id string, doc map[string]any)
 	doc[fieldName] = name
 	m.stampLocked(kind, parent, doc)
 
-	var fires []*incidentFire
-
-	if kind == driver.GCPAlertPolicies {
-		policy := readPolicy(doc)
-
-		var err error
-		if fires, err = m.putAlarm(policy.alarmConfig(doc), policy); err != nil {
-			return nil, nil, err
-		}
-	}
-
 	m.resources.Set(name, &resource{Kind: kind, Parent: parent, Seq: seq, Doc: doc})
 
-	return cloneDoc(doc), fires, nil
+	if kind != driver.GCPAlertPolicies {
+		return cloneDoc(doc), nil, nil
+	}
+
+	fires, err := m.putAlarm(readPolicy(doc).alarmConfig(doc), name)
+
+	return cloneDoc(doc), fires, err
 }
 
 // assignedID is the server-chosen id. Uptime check ids lead with the display
@@ -227,11 +222,15 @@ func (m *Mock) GCPUpdate(
 	if kind == driver.GCPAlertPolicies {
 		nameConditions(next)
 		next["mutationRecord"] = m.record(r.Parent)
-
-		m.updatePolicyAlarm(next)
 	}
 
-	m.resources.Set(name, &resource{Kind: kind, Parent: r.Parent, Seq: r.Seq, Doc: next})
+	updated := &resource{Kind: kind, Parent: r.Parent, Seq: r.Seq, Doc: next}
+
+	if kind == driver.GCPAlertPolicies {
+		m.setPolicy(name, updated)
+	} else {
+		m.resources.Set(name, updated)
+	}
 
 	return cloneDoc(next), nil
 }

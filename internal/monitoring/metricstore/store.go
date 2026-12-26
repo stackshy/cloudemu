@@ -259,6 +259,7 @@ func (s *Store) Match(namespace, name string, dims map[string]string) []Series {
 	for k, ser := range s.series {
 		if (namespace == "" || k.Namespace == namespace) && (name == "" || k.Name == name) && hasDims(ser.dims, dims) && s.settle(k, now) {
 			b := ser.newest()
+
 			out = append(out, Series{
 				Key: k, Dimensions: maps.Clone(ser.dims), Received: ser.received, Newest: b.time(), Unit: b.unit,
 			})
@@ -295,6 +296,7 @@ func (s *Store) Delete(k SeriesKey) {
 
 	if _, ok := s.series[k]; ok {
 		delete(s.series, k)
+
 		s.gen++
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/monitoring/metricstore"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/monitoring/driver"
@@ -404,7 +405,7 @@ func TestAlertPolicyUpdateAndDelete(t *testing.T) {
 	require.NoError(t, pt.m.GCPDelete(ctx, driver.GCPAlertPolicies, pt.name, false))
 	pt.write(t, time.Minute, 99, "a")
 	assert.Empty(t, pt.messages(t))
-	assert.Empty(t, pt.m.policies)
+	assert.Empty(t, pt.m.metrics.Watchers(map[metricstore.Metric]bool{{Namespace: "custom.googleapis.com", Name: "app/requests"}: true}))
 }
 
 // An open incident survives a restore and closes under its own id.

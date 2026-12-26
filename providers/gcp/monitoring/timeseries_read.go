@@ -133,7 +133,9 @@ func (m *Mock) collectSeries(
 	matched := map[string]bool{}
 	from := firstPoint(q.Aggregation, start)
 
-	for _, stored := range m.matchStored(q.Project, clauses) {
+	series := m.matchStored(q.Project, clauses)
+	for i := range series {
+		stored := &series[i]
 		matched[stored.id.metricType] = true
 
 		// Points of other services start a minute, so the first one counts too.
@@ -143,9 +145,9 @@ func (m *Mock) collectSeries(
 		}
 
 		data := m.metrics.Query(stored.Key, m.metrics.Align(stored.Key.Namespace, from), q.EndTime.Add(1), anyResolution)
-		for i := range data {
-			if !data[i].Timestamp.Before(first) && !data[i].Timestamp.After(q.EndTime) {
-				addPoint(groups, &stored.id, &data[i])
+		for j := range data {
+			if !data[j].Timestamp.Before(first) && !data[j].Timestamp.After(q.EndTime) {
+				addPoint(groups, &stored.id, &data[j])
 			}
 		}
 	}
@@ -171,10 +173,11 @@ func (m *Mock) matchStored(project string, clauses []clause) []storedSeries {
 		only.Namespace, only.Name = splitMetricType(types[0])
 	}
 
-	for _, s := range m.metrics.Match(only.Namespace, only.Name, nil) {
-		id := m.seriesOf(&s)
+	series := m.metrics.Match(only.Namespace, only.Name, nil)
+	for i := range series {
+		id := m.seriesOf(&series[i])
 		if id.project == project && matchSeries(&id, clauses) {
-			out = append(out, storedSeries{Series: s, id: id, written: written(s.Dimensions)})
+			out = append(out, storedSeries{Series: series[i], id: id, written: written(series[i].Dimensions)})
 		}
 	}
 
@@ -293,7 +296,7 @@ func addPoint(groups map[string]*driver.GCPTimeSeries, s *seriesID, d *driver.Me
 // sampleOf is the value of a datum as one point. The samples another service
 // sent in a minute add up for a count and are averaged for any other metric.
 func sampleOf(mtype string, d *driver.MetricDatum) float64 {
-	stat := "Average"
+	stat := statAverage
 	if strings.HasSuffix(mtype, "_count") {
 		stat = "Sum"
 	}

@@ -17,6 +17,8 @@ import (
 // minPeriodSeconds is one minute, the shortest alignment period.
 const minPeriodSeconds = 60
 
+const statAverage = "Average"
+
 // A series written with timeSeries.create is stored under its whole identity.
 // These are the dimension keys for it, next to keyMetricLabels and
 // keyResourceLabels. Other series have the dimensions their sender gave them.
@@ -173,7 +175,7 @@ func buildMetricResult(data []driver.MetricDatum, start time.Time, period int, s
 			n = len(data)
 		}
 
-		if v, ok := alarmeval.StatValue(data[:n], cmp.Or(stat, "Average")); ok {
+		if v, ok := alarmeval.StatValue(data[:n], cmp.Or(stat, statAverage)); ok {
 			result.Timestamps = append(result.Timestamps, at)
 			result.Values = append(result.Values, v)
 		}

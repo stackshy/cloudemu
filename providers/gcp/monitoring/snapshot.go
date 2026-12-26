@@ -16,8 +16,8 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 // so they round-trip through the generic memstore helper. The metric store
 // saves its own series. The alarm-history log is captured in order. The mutex,
 // the wired webhook deliverer and Pub/Sub publisher, and *config.Options are
-// intentionally not captured, and Restore reads the alert policies from the
-// resources.
+// intentionally not captured, and Restore tells the metric store
+// which metrics the alarms read.
 type monitoringSnapshot struct {
 	Metrics  json.RawMessage `json:"metrics,omitempty"`
 	Alarms   json.RawMessage `json:"alarms,omitempty"`
@@ -105,7 +105,9 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 		return err
 	}
 
-	m.restorePoliciesLocked()
+	for name, a := range m.alarms.All() {
+		m.metrics.Watch(name, m.alarmMetrics(a))
+	}
 
 	return nil
 }
