@@ -50,9 +50,7 @@ import (
 
 // gcpRows are the GCP and gRPC state round-trip rows (plan 6.1). They use
 // serve's --project-id (the default cloudemu-local, or the one a row passes)
-// and make sure it exists with sdkconfig.EnsureGCPProject first. S76
-// (gcp/operation/firestore-admin) is not here: the createDatabase operation
-// is 404 after every round trip today, so it lands with WS2-47t.
+// and make sure it exists with sdkconfig.EnsureGCPProject first.
 func gcpRows() []servetest.Case {
 	return []servetest.Case{
 		{Name: "gcp/gcs/bucket+object", Create: gcsCreate, Read: gcsRead, Check: gcsCheck, Want: gcsWant()},
@@ -73,6 +71,14 @@ func gcpRows() []servetest.Case {
 		{
 			Name: "gcp/operation/name-not-reused-sql", Create: sqlNamesCreate, Read: sqlNamesRead, Check: sqlNamesCheck,
 			Want: sqlNamesWant(),
+		},
+		{
+			Name: "gcp/operation/firestore-admin", Create: firestoreOpCreate, Read: firestoreOpRead, Want: firestoreOpWant(),
+			Gap: &servetest.Gap{Issues: []string{"C1"}, Symptom: "404"},
+		},
+		{
+			Name: "gcp/operation/name-not-reused-firestore", Create: firestoreNamesCreate, Read: firestoreNamesRead,
+			Check: firestoreNamesCheck, Want: firestoreNamesWant(),
 		},
 		{
 			Name: "gcp/cloudrun/list-operations", Create: runOpsCreate, Read: runOpsRead, Want: runOpsWant(),
@@ -428,6 +434,131 @@ func firestoreRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (serv
 	}
 
 	return obs, observeProto(obs, "database", db)
+}
+
+const (
+	s76Database  = "rt-fs-op"
+	s103Database = "rt-fs-names"
+)
+
+// createFirestoreDatabase creates a database and returns the name of the
+// operation.
+func createFirestoreDatabase(ctx context.Context, ac *fsadmin.FirestoreAdminClient, id string) (string, error) {
+	op, err := ac.CreateDatabase(ctx, &adminpb.CreateDatabaseRequest{
+		Parent: "projects/" + gcpProject, DatabaseId: id,
+		Database: &adminpb.Database{Type: adminpb.Database_FIRESTORE_NATIVE, LocationId: gcpRegion},
+	})
+	if err != nil {
+		return "", err
+	}
+
+	return op.Name(), nil
+}
+
+func firestoreDatabaseOp(ctx context.Context, e *servetest.Env, id string) (servetest.Ref, error) {
+	if err := gcpEnsureProject(ctx, e.Inst, gcpProject); err != nil {
+		return nil, err
+	}
+
+	ac, err := firestoreAdmin(ctx, e.Inst)
+	if err != nil {
+		return nil, err
+	}
+
+	defer ac.Close()
+
+	name, err := createFirestoreDatabase(ctx, ac, id)
+	if err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"operation": name}, nil
+}
+
+func firestoreOpCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	return firestoreDatabaseOp(ctx, e, s76Database)
+}
+
+// firestoreOpWant is what firestoreOpCreate wrote, as firestoreOpRead reports it.
+func firestoreOpWant() servetest.Observed {
+	return servetest.Observed{
+		"database.name": `"projects/cloudemu-local/databases/rt-fs-op"`, "database.locationId": `"us-central1"`,
+	}
+}
+
+// firestoreOpRead polls the operation: it is done and answers with the database.
+func firestoreOpRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	ac, err := firestoreAdmin(ctx, e.Inst)
+	if err != nil {
+		return nil, err
+	}
+
+	defer ac.Close()
+
+	db, err := ac.CreateDatabaseOperation(r["operation"]).Poll(ctx)
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	if db == nil {
+		return nil, fmt.Errorf("%w: operation %s is not done", errMismatch, r["operation"])
+	}
+
+	obs := servetest.Observed{}
+
+	return obs, observeProto(obs, "database", db)
+}
+
+func firestoreNamesCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	return firestoreDatabaseOp(ctx, e, s103Database)
+}
+
+// firestoreNamesWant is what firestoreNamesCreate wrote, as firestoreNamesRead
+// reports it.
+func firestoreNamesWant() servetest.Observed {
+	return servetest.Observed{"database.name": `"projects/cloudemu-local/databases/rt-fs-names"`}
+}
+
+func firestoreNamesRead(ctx context.Context, e *servetest.Env, _ servetest.Ref) (servetest.Observed, error) {
+	ac, err := firestoreAdmin(ctx, e.Inst)
+	if err != nil {
+		return nil, err
+	}
+
+	defer ac.Close()
+
+	db, err := ac.GetDatabase(ctx, &adminpb.GetDatabaseRequest{Name: "projects/" + gcpProject + "/databases/" + s103Database})
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	obs := servetest.Observed{}
+
+	return obs, observeProto(obs, "database", db)
+}
+
+// firestoreNamesCheck creates more databases: none of their operations may have
+// the last part of the name from before the round trip.
+func firestoreNamesCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) error {
+	ac, err := firestoreAdmin(ctx, e.Inst)
+	if err != nil {
+		return err
+	}
+
+	defer ac.Close()
+
+	names := make([]string, 0, s103Restarts)
+
+	for i := range s103Restarts {
+		name, err := createFirestoreDatabase(ctx, ac, fmt.Sprintf("%s-%d", s103Database, i))
+		if err != nil {
+			return err
+		}
+
+		names = append(names, path.Base(name))
+	}
+
+	return namesNotReused([]string{path.Base(r["operation"])}, names)
 }
 
 const s63Instance = "rt-sql"
