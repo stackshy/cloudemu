@@ -363,3 +363,23 @@ func TestSDKPatchUnknownMask400(t *testing.T) {
 		t.Errorf("error %v does not name the path", err)
 	}
 }
+
+// TestSDKPauseTwice400: Cloud Scheduler reports FAILED_PRECONDITION as HTTP 400.
+func TestSDKPauseTwice400(t *testing.T) {
+	svc := newSchedulerService(t)
+	name := testParent + "/jobs/twice"
+
+	createSDKJob(t, svc, &sched.Job{Name: name, Schedule: "0 * * * *", HttpTarget: &sched.HttpTarget{Uri: "https://e.example"}})
+
+	if _, err := svc.Projects.Locations.Jobs.Pause(name, &sched.PauseJobRequest{}).Do(); err != nil {
+		t.Fatalf("Pause: %v", err)
+	}
+
+	_, err := svc.Projects.Locations.Jobs.Pause(name, &sched.PauseJobRequest{}).Do()
+	assertGoogleErr(t, err, 400)
+
+	var gerr *googleapi.Error
+	if errors.As(err, &gerr); !strings.Contains(gerr.Body, `"FAILED_PRECONDITION"`) {
+		t.Errorf("body = %s, want status FAILED_PRECONDITION", gerr.Body)
+	}
+}

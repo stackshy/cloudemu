@@ -715,3 +715,41 @@ func TestPatchMaskPaths(t *testing.T) {
 		t.Fatalf("mask * = %+v, %v; want the job replaced", got, err)
 	}
 }
+
+// TestPauseRequiresEnabled: only an ENABLED job can be paused, and a change of
+// state moves userUpdateTime. Resuming an ENABLED job keeps succeeding, because
+// Terraform's google provider calls :resume after every create.
+func TestPauseRequiresEnabled(t *testing.T) {
+	clock := config.NewFakeClock(time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC))
+	m := scheduler.New(config.NewOptions(config.WithClock(clock)))
+	ctx := context.Background()
+	name := parent + "/jobs/state"
+
+	created, err := m.CreateJob(ctx, httpCfg(name))
+	if err != nil {
+		t.Fatalf("CreateJob: %v", err)
+	}
+
+	clock.Advance(time.Minute)
+
+	same, err := m.ResumeJob(ctx, name)
+	if err != nil || same.State != driver.StateEnabled || !same.UserUpdateTime.Equal(created.UserUpdateTime) {
+		t.Fatalf("ResumeJob on an ENABLED job = %+v, %v; want it unchanged", same, err)
+	}
+
+	paused, err := m.PauseJob(ctx, name)
+	if err != nil || !paused.UserUpdateTime.Equal(clock.Now()) {
+		t.Fatalf("PauseJob = %+v, %v; want userUpdateTime %v", paused, err, clock.Now())
+	}
+
+	clock.Advance(time.Minute)
+
+	if _, err := m.PauseJob(ctx, name); !cerrors.IsFailedPrecondition(err) {
+		t.Fatalf("second PauseJob err = %v, want FailedPrecondition", err)
+	}
+
+	resumed, err := m.ResumeJob(ctx, name)
+	if err != nil || resumed.State != driver.StateEnabled || !resumed.UserUpdateTime.Equal(clock.Now()) {
+		t.Fatalf("ResumeJob = %+v, %v; want ENABLED with userUpdateTime %v", resumed, err, clock.Now())
+	}
+}

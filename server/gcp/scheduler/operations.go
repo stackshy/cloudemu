@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	scheddriver "github.com/stackshy/cloudemu/v2/services/scheduler/driver"
@@ -202,11 +203,22 @@ func (h *Handler) runJob(w http.ResponseWriter, r *http.Request, rt route) {
 // custom verbs.
 func writeJobOrErr(w http.ResponseWriter, job *scheddriver.Job, err error) {
 	if err != nil {
-		gcprest.WriteCErr(w, err)
+		writeCErr(w, err)
 		return
 	}
 
 	gcprest.WriteJSON(w, http.StatusOK, toJobJSON(job))
+}
+
+// writeCErr maps a canonical error to a GCP error response. Cloud Scheduler
+// reports FAILED_PRECONDITION as HTTP 400, whereas the shared mapper uses 409.
+func writeCErr(w http.ResponseWriter, err error) {
+	if cerrors.IsFailedPrecondition(err) {
+		gcprest.WriteError(w, http.StatusBadRequest, "failedPrecondition", cerrors.Message(err))
+		return
+	}
+
+	gcprest.WriteCErr(w, err)
 }
 
 // parseMask splits a comma-separated updateMask query param into field paths.

@@ -170,27 +170,41 @@ func (m *Mock) DeleteJob(_ context.Context, name string) error {
 	return nil
 }
 
-// PauseJob transitions a job to PAUSED.
+// PauseJob transitions an ENABLED job to PAUSED.
 func (m *Mock) PauseJob(ctx context.Context, name string) (*driver.Job, error) {
-	return m.setState(ctx, name, driver.StatePaused)
+	return m.setState(ctx, name, driver.StateEnabled, driver.StatePaused)
 }
 
-// ResumeJob transitions a job to ENABLED.
+// ResumeJob transitions a PAUSED job to ENABLED.
 func (m *Mock) ResumeJob(ctx context.Context, name string) (*driver.Job, error) {
-	return m.setState(ctx, name, driver.StateEnabled)
+	return m.setState(ctx, name, driver.StatePaused, driver.StateEnabled)
 }
 
-// setState mutates a job's state and returns the updated job.
-func (m *Mock) setState(_ context.Context, name, state string) (*driver.Job, error) {
+// setState moves a job from one state to another and returns the updated job.
+// A job in any other state is a failed precondition, except that resuming an
+// ENABLED job succeeds and changes nothing: Google's reference asks for a PAUSED
+// job, but Terraform's google provider calls resume right after every create.
+func (m *Mock) setState(_ context.Context, name, from, to string) (*driver.Job, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	job, ok := m.jobs.Get(name)
+	stored, ok := m.jobs.Get(name)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "job %q not found", name)
 	}
 
-	job.State = state
+	if stored.State == driver.StateEnabled && to == driver.StateEnabled {
+		return m.view(stored), nil
+	}
+
+	if stored.State != from {
+		return nil, cerrors.Newf(cerrors.FailedPrecondition, "job %q must be %s to become %s, but it is %s",
+			name, from, to, stored.State)
+	}
+
+	job := cloneJob(stored)
+	job.State = to
+	job.UserUpdateTime = m.opts.Clock.Now()
 	m.jobs.Set(name, job)
 
 	return m.view(job), nil
