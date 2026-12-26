@@ -622,7 +622,7 @@ func TestCosmosUnicode(t *testing.T) {
 // injectable fake clock. TTL configuration is driver-only (no Cosmos HTTP
 // endpoint), so the config calls go through provider.CosmosDB directly, while
 // document writes/reads flow through the real SDK: expiry is SDK-visible as
-// a 404. Also pins BatchGetItems skipping the TTL check (documented).
+// a 404, and a batch get leaves the document out.
 func TestCosmosTTL(t *testing.T) {
 	ctx := context.Background()
 	start := time.Date(2026, 7, 1, 12, 0, 0, 0, time.UTC)
