@@ -20,27 +20,10 @@ const (
 	subnetRoleTag = "cloudemu:gcpSubnetRole"
 
 	roleActive = "ACTIVE"
-	roleBackup = "BACKUP"
 
 	purposeRegionalManagedProxy = "REGIONAL_MANAGED_PROXY"
 	purposeGlobalManagedProxy   = "GLOBAL_MANAGED_PROXY"
 	purposeInternalHTTPSLB      = "INTERNAL_HTTPS_LOAD_BALANCER"
-	purposePrivateRFC1918       = "PRIVATE_RFC_1918"
-	purposePrivateNAT           = "PRIVATE_NAT"
-	purposePeerMigration        = "PEER_MIGRATION"
-
-	ipv6OnlyStackType = "IPV6_ONLY"
-
-	// The shortest and longest mask of a subnetwork's IPv4 range
-	// (cloud.google.com/vpc/docs/subnets#ipv4-ranges).
-	minSubnetPrefixLen = 4
-	maxSubnetPrefixLen = 29
-	subnetMaskDetail   = "Must be an IPv4 range with a mask from /4 to /29."
-
-	// The only mask of an IPv6 secondary range (subnetworks reference,
-	// secondaryIpRanges[].ipCidrRange). A primary range is IPv4 only.
-	ipv6SecondaryPrefixLen = 64
-	secondaryMaskDetail    = "Must be an IPv4 range with a mask from /4 to /29 or an IPv6 range with a /64 mask."
 )
 
 // subnetGeneration returns the mutation counter of a subnetwork: it starts at
@@ -83,86 +66,22 @@ func subnetRole(tags map[string]string) string {
 	return tagOr(tags, subnetRoleTag, roleActive)
 }
 
-// checkSubnetBody validates the fields of a subnetwork insert that do not
-// depend on other resources: range syntax, purpose, stack type, role
-// and flow log settings.
-func checkSubnetBody(w http.ResponseWriter, req *subnetworkRequest) bool {
-	if req.IPCIDRRange != "" {
-		n, ok := parseCIDR(req.IPCIDRRange)
-		if !ok {
-			writeInvalidField(w, "resource.ipCidrRange", req.IPCIDRRange, "Invalid CIDR range.")
-			return false
-		}
-
-		if !validSubnetMask(n) {
-			writeInvalidField(w, "resource.ipCidrRange", req.IPCIDRRange, subnetMaskDetail)
-			return false
-		}
+// subnetSpec returns the fields of a subnetwork request that the provider checks.
+func subnetSpec(req *subnetworkRequest) *netdriver.GCPSubnetworkSpec {
+	return &netdriver.GCPSubnetworkSpec{
+		Name: req.Name, IPCIDRRange: req.IPCIDRRange, Purpose: req.Purpose, StackType: req.StackType, Role: req.Role,
+		EnableFlowLogs: req.EnableFlowLogs, LogConfig: req.LogConfig, Fingerprint: req.Fingerprint,
 	}
-
-	return checkSubnetEnums(w, req) && checkSubnetRole(w, req.Role, req.Purpose) &&
-		checkFlowLogs(w, req, nil, req.Purpose)
 }
 
-// validSubnetMask reports whether n is an IPv4 range of a size a subnetwork may
-// have. It is the whole rule for a primary range.
-func validSubnetMask(n *net.IPNet) bool {
-	ones, bits := n.Mask.Size()
-
-	return bits == ipv4Bits && ones >= minSubnetPrefixLen && ones <= maxSubnetPrefixLen
-}
-
-// validSecondaryMask reports whether n may be a secondary range: an IPv4 range
-// of a subnetwork's size, or an IPv6 /64.
-func validSecondaryMask(n *net.IPNet) bool {
-	ones, bits := n.Mask.Size()
-
-	return validSubnetMask(n) || (bits == ipv6Bits && ones == ipv6SecondaryPrefixLen)
-}
-
-// checkSubnetEnums rejects a purpose or stackType that the compute API does not
-// define.
-func checkSubnetEnums(w http.ResponseWriter, req *subnetworkRequest) bool {
-	switch req.Purpose {
-	case "", defaultSubnetPurpose, purposePrivateRFC1918, purposePrivateNAT, purposePSC, purposePeerMigration:
-	default:
-		if !isProxyPurpose(req.Purpose) {
-			writeInvalidField(w, "resource.purpose", req.Purpose,
-				"Must be PRIVATE, PRIVATE_RFC_1918, PRIVATE_NAT, PRIVATE_SERVICE_CONNECT, PEER_MIGRATION, "+
-					"REGIONAL_MANAGED_PROXY, GLOBAL_MANAGED_PROXY or INTERNAL_HTTPS_LOAD_BALANCER.")
-
-			return false
-		}
+// secondaryRanges converts the secondary ranges of a request for the provider.
+func secondaryRanges(ranges []secondaryRange) []netdriver.GCPSecondaryRange {
+	out := make([]netdriver.GCPSecondaryRange, 0, len(ranges))
+	for _, r := range ranges {
+		out = append(out, netdriver.GCPSecondaryRange(r))
 	}
 
-	switch req.StackType {
-	case "", defaultStackType, dualStackType, ipv6OnlyStackType:
-	default:
-		writeInvalidField(w, "resource.stackType", req.StackType, "Must be IPV4_ONLY, IPV4_IPV6 or IPV6_ONLY.")
-		return false
-	}
-
-	return true
-}
-
-// checkSubnetRole rejects an unknown role, or any role on a subnetwork that is
-// not proxy-only. An empty purpose is the default one, PRIVATE.
-func checkSubnetRole(w http.ResponseWriter, role, purpose string) bool {
-	if role == "" {
-		return true
-	}
-
-	if role != roleActive && role != roleBackup {
-		writeInvalidField(w, "resource.role", role, "Must be ACTIVE or BACKUP.")
-		return false
-	}
-
-	if !isProxyPurpose(purpose) {
-		writeInvalidField(w, "resource.role", role, "Role is only valid for proxy-only subnetworks.")
-		return false
-	}
-
-	return true
+	return out
 }
 
 // candidate is a range under check together with whether it is primary.
@@ -178,10 +97,14 @@ type candidate struct {
 // comparison), or "" on insert. The caller holds peeringMu until the new range
 // is stored.
 func (h *Handler) checkSubnetRanges(ctx context.Context, vpcID, selfID, primary string, secondary []secondaryRange) error {
-	mine, err := ownCandidates(primary, secondary)
+	err := h.checkRules(func(rules netdriver.GCPNetworkRules) error {
+		return rules.CheckGCPSubnetworkRanges(ctx, primary, secondaryRanges(secondary))
+	})
 	if err != nil {
 		return err
 	}
+
+	mine := ownCandidates(primary, secondary)
 
 	err = h.checkNetworkRanges(ctx, vpcID, selfID, "", mine)
 	if err != nil {
@@ -276,48 +199,22 @@ func (h *Handler) checkPeeringRanges(ctx context.Context, self *netdriver.VPCInf
 	return nil
 }
 
-// ownCandidates parses a subnetwork's own ranges and rejects a malformed
-// or wrongly sized secondary range, a duplicate or empty range name, or ranges overlapping each
-// other.
-func ownCandidates(primary string, secondary []secondaryRange) ([]candidate, error) {
+// ownCandidates parses a subnetwork's own ranges. The provider has already
+// checked them.
+func ownCandidates(primary string, secondary []secondaryRange) []candidate {
 	var mine []candidate
 
 	if n, ok := parseCIDR(primary); ok {
 		mine = append(mine, candidate{n, primary, true})
 	}
 
-	names := map[string]bool{}
-
-	for i, s := range secondary {
-		n, ok := parseCIDR(s.IPCIDRRange)
-		if !ok {
-			return nil, cerrors.Newf(cerrors.InvalidArgument, "Invalid secondary IpCidrRange: %s.", s.IPCIDRRange)
-		}
-
-		if !validSecondaryMask(n) {
-			return nil, cerrors.Newf(cerrors.InvalidArgument,
-				"Invalid value for field 'resource.secondaryIpRanges[%d].ipCidrRange': '%s'. %s", i, s.IPCIDRRange, secondaryMaskDetail)
-		}
-
-		if s.RangeName == "" || names[s.RangeName] {
-			return nil, cerrors.Newf(cerrors.InvalidArgument, "Invalid secondary range name: '%s'.", s.RangeName)
-		}
-
-		names[s.RangeName] = true
-
-		mine = append(mine, candidate{n, s.IPCIDRRange, false})
-	}
-
-	for i := range mine {
-		for j := i + 1; j < len(mine); j++ {
-			if cidrsOverlap(mine[i].n, mine[j].n) {
-				return nil, cerrors.Newf(cerrors.InvalidArgument,
-					"Invalid IPCidrRange: %s conflicts with %s of the same subnetwork.", mine[j].cidr, mine[i].cidr)
-			}
+	for _, s := range secondary {
+		if n, ok := parseCIDR(s.IPCIDRRange); ok {
+			mine = append(mine, candidate{n, s.IPCIDRRange, false})
 		}
 	}
 
-	return mine, nil
+	return mine
 }
 
 // conflictWith reports the first candidate range overlapping a range of the

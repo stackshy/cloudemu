@@ -2,6 +2,7 @@ package driver
 
 import (
 	"context"
+	"encoding/json"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
@@ -21,6 +22,21 @@ type GCPNetworkRules interface {
 	CheckGCPNetworkInsert(ctx context.Context, spec *GCPNetworkSpec) error
 	// CheckGCPNetworkPatch checks the settings a patch changes on a network.
 	CheckGCPNetworkPatch(ctx context.Context, spec *GCPNetworkSpec) error
+
+	// CheckGCPSubnetworkInsert checks the fields of a new subnetwork that do not
+	// depend on other resources, and returns the flow log settings to store as
+	// JSON, or "" when the request sets none.
+	CheckGCPSubnetworkInsert(ctx context.Context, spec *GCPSubnetworkSpec) (logConfig string, err error)
+	// CheckGCPSubnetworkPatch checks a patch of the subnetwork cur, and returns
+	// the flow log settings to store as JSON. They are "" when the request leaves
+	// them alone or clears them.
+	CheckGCPSubnetworkPatch(ctx context.Context, cur *GCPSubnetworkState, spec *GCPSubnetworkSpec) (logConfig string, err error)
+	// CheckGCPSubnetworkRanges checks a subnetwork's own ranges: the syntax, size
+	// and name of the secondary ones, and that none overlap each other.
+	CheckGCPSubnetworkRanges(ctx context.Context, primary string, secondary []GCPSecondaryRange) error
+	// CheckGCPSubnetworkExpansion checks that expanded is a valid primary range
+	// that strictly contains the current one.
+	CheckGCPSubnetworkExpansion(ctx context.Context, current, expanded string) error
 }
 
 // GCPRequiredFieldError reports a required field that a request leaves out.
@@ -47,4 +63,34 @@ type GCPNetworkSpec struct {
 	RoutingMode string
 	// FirewallPolicyOrder is networkFirewallPolicyEnforcementOrder.
 	FirewallPolicyOrder string
+}
+
+// GCPSubnetworkSpec holds the fields of a subnetwork request that have rules. An
+// unset field is empty or nil.
+type GCPSubnetworkSpec struct {
+	Name           string
+	IPCIDRRange    string
+	Purpose        string
+	StackType      string
+	Role           string
+	EnableFlowLogs *bool
+	// LogConfig is the raw logConfig block, so a patch can tell an omitted
+	// setting from a null one.
+	LogConfig json.RawMessage
+	// Fingerprint is the one the caller read. Only a patch needs it.
+	Fingerprint string
+}
+
+// GCPSubnetworkState is what a patch check needs to know about the subnetwork as
+// it is. LogConfig is its flow log settings as an earlier check returned them.
+type GCPSubnetworkState struct {
+	Fingerprint string
+	Purpose     string
+	LogConfig   string
+}
+
+// GCPSecondaryRange is one secondary IP range of a subnetwork.
+type GCPSecondaryRange struct {
+	RangeName   string
+	IPCIDRRange string
 }

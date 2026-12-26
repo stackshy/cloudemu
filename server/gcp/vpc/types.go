@@ -77,7 +77,8 @@ type subnetworkRequest struct {
 	// Fingerprint is the concurrency token a caller echoes back on patch; GCP
 	// rejects a patch whose fingerprint no longer matches the live resource.
 	Fingerprint string `json:"fingerprint,omitempty"`
-	// flowLogs is the flow log settings to store, as JSON, set by checkFlowLogs.
+	// flowLogs is the flow log settings to store, as JSON, set by the provider's
+	// check.
 	// It is empty when the body has none or clears them.
 	flowLogs string
 }

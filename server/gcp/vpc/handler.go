@@ -683,7 +683,11 @@ func (h *Handler) insertSubnetwork(w http.ResponseWriter, r *http.Request, rp gc
 		return
 	}
 
-	if !checkResourceName(w, req.Name) || !checkSubnetBody(w, &req) {
+	if err := h.checkRules(func(rules netdriver.GCPNetworkRules) (err error) {
+		req.flowLogs, err = rules.CheckGCPSubnetworkInsert(r.Context(), subnetSpec(&req))
+		return err
+	}); err != nil {
+		writeRuleError(w, err)
 		return
 	}
 
@@ -908,24 +912,18 @@ func (h *Handler) patchSubnetwork(w http.ResponseWriter, r *http.Request, rp gcp
 }
 
 // checkSubnetPatch validates a subnetwork patch against the live resource: the
-// fingerprint must be current (412 otherwise), the purpose and stack type known,
-// the role valid for the purpose, the flow log settings valid, and any new
-// secondary ranges free of overlap.
+// fields must pass the provider's rules (a missing or stale fingerprint is 412),
+// and any new secondary ranges must be free of overlap.
 func (h *Handler) checkSubnetPatch(w http.ResponseWriter, r *http.Request, s *netdriver.SubnetInfo, req *subnetworkRequest) bool {
-	if req.Fingerprint == "" {
-		gcprest.WriteError(w, http.StatusPreconditionFailed, "conditionNotMet",
-			"Invalid value for field 'resource.fingerprint': ''. Fingerprint is required.")
-
-		return false
+	cur := &netdriver.GCPSubnetworkState{
+		Fingerprint: subnetFingerprint(s), Purpose: s.Tags[subnetPurposeTag], LogConfig: s.Tags[subnetLogConfigTag],
 	}
 
-	if !netdriver.GCPSameFingerprint(req.Fingerprint, subnetFingerprint(s)) {
-		gcprest.WriteError(w, http.StatusPreconditionFailed, "conditionNotMet", "Precondition Failed")
-		return false
-	}
-
-	if !checkSubnetEnums(w, req) || !checkSubnetRole(w, req.Role, s.Tags[subnetPurposeTag]) ||
-		!checkFlowLogs(w, req, s.Tags, s.Tags[subnetPurposeTag]) {
+	if err := h.checkRules(func(rules netdriver.GCPNetworkRules) (err error) {
+		req.flowLogs, err = rules.CheckGCPSubnetworkPatch(r.Context(), cur, subnetSpec(req))
+		return err
+	}); err != nil {
+		writeRuleError(w, err)
 		return false
 	}
 
@@ -1067,6 +1065,13 @@ func (h *Handler) expandSubnetIPCIDR(w http.ResponseWriter, r *http.Request, rp 
 		return
 	}
 
+	if err := h.checkRules(func(rules netdriver.GCPNetworkRules) error {
+		return rules.CheckGCPSubnetworkExpansion(r.Context(), s.CIDRBlock, req.IPCIDRRange)
+	}); err != nil {
+		writeRuleError(w, err)
+		return
+	}
+
 	h.peeringMu.Lock()
 	defer h.peeringMu.Unlock()
 
@@ -1099,23 +1104,9 @@ func (h *Handler) expandSubnetIPCIDR(w http.ResponseWriter, r *http.Request, rp 
 	gcprest.WriteJSON(w, http.StatusOK, op)
 }
 
-// checkExpandedRange validates the new primary range of an expansion: it must
-// strictly contain the current one (expandIpCidrRange only grows a range), be a
-// network-aligned range of a valid size, and not overlap any other range of the network.
+// checkExpandedRange rejects a new primary range that overlaps another range of
+// the network.
 func (h *Handler) checkExpandedRange(ctx context.Context, s *netdriver.SubnetInfo, cidr string) error {
-	if err := validateSuperset(s.CIDRBlock, cidr); err != nil {
-		return err
-	}
-
-	n, ok := parseCIDR(cidr)
-	if !ok {
-		return cerrors.Newf(cerrors.InvalidArgument, "Invalid value for field 'ipCidrRange': '%s'. Invalid CIDR range.", cidr)
-	}
-
-	if !validSubnetMask(n) {
-		return cerrors.Newf(cerrors.InvalidArgument, "Invalid value for field 'ipCidrRange': '%s'. %s", cidr, subnetMaskDetail)
-	}
-
 	var secondary []secondaryRange
 
 	if raw := s.Tags[subnetSecondaryTag]; raw != "" {
@@ -1123,30 +1114,6 @@ func (h *Handler) checkExpandedRange(ctx context.Context, s *netdriver.SubnetInf
 	}
 
 	return h.checkSubnetRanges(ctx, s.VPCID, s.ID, cidr, secondary)
-}
-
-// validateSuperset reports whether expanded strictly contains current: the
-// same-base, broader-prefix relationship GCP requires of expandIpCidrRange.
-func validateSuperset(current, expanded string) error {
-	_, curNet, err := net.ParseCIDR(current)
-	if err != nil {
-		return cerrors.Newf(cerrors.InvalidArgument, "current range %q is not a valid CIDR", current)
-	}
-
-	_, newNet, err := net.ParseCIDR(expanded)
-	if err != nil {
-		return cerrors.Newf(cerrors.InvalidArgument, "range %q is not a valid CIDR", expanded)
-	}
-
-	curOnes, _ := curNet.Mask.Size()
-	newOnes, _ := newNet.Mask.Size()
-
-	if newOnes >= curOnes || !newNet.Contains(curNet.IP) {
-		return cerrors.Newf(cerrors.InvalidArgument,
-			"range %q must be a superset of the current range %q", expanded, current)
-	}
-
-	return nil
 }
 
 //nolint:gocritic // rp is a request-scoped value

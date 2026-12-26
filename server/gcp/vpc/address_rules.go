@@ -23,7 +23,6 @@ const (
 	minPeeringPrefix = 8
 	maxPeeringPrefix = 29
 	ipv4Bits         = 32
-	ipv6Bits         = 128
 	peeringPoolBase  = "10.0.0.0"
 	peeringPoolBits  = 8
 )
