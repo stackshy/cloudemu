@@ -37,7 +37,9 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/savingsplans"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 	sqstypes "github.com/aws/aws-sdk-go-v2/service/sqs/types"
+	"github.com/aws/aws-sdk-go-v2/service/sts"
 
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 )
 
@@ -58,6 +60,10 @@ func awsRows() []servetest.Case {
 		{Name: "aws/ec2/reserved-instance", Create: riCreate, Read: riRead, Want: riWant()},
 		{Name: "aws/savingsplans/plan", Create: spCreate, Read: spRead, Check: spCheckOtherRegion, Want: spWant()},
 		{Name: "aws/resourceexplorer2/view", Create: rxCreate, Read: rxRead, Want: rxWant()},
+		{
+			Name: "aws/sts/session", EnforceAuth: true, Create: stsSessionCreate, Read: stsSessionRead, Check: stsSessionCheck,
+			Want: stsSessionWant(), Gap: &servetest.Gap{Issues: []string{"A7"}, Symptom: "InvalidClientTokenId"},
+		},
 		{Name: "aws/lambda/layer-bytes", Create: layerCreate, Read: layerRead, Check: layerCheck, Want: layerWant()},
 	}
 }
@@ -1174,4 +1180,87 @@ func layerCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) error {
 	}
 
 	return nil
+}
+
+const (
+	stsRowRole    = "rt-sts-role"
+	stsRowRoleARN = "arn:aws:iam::" + rowAccount + ":role/" + stsRowRole
+	stsRowTrust   = `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"AWS":"arn:aws:iam::` + rowAccount +
+		`:root"},"Action":"sts:AssumeRole"}]}`
+)
+
+// stsSessionCreate assumes a role as a seeded IAM user and keeps the temporary
+// credentials.
+func stsSessionCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	if err := seedAWSKey(ctx, e.Inst); err != nil {
+		return nil, err
+	}
+
+	cfg := awsConfig(e.Inst, awsRegion, seededAWSKey)
+
+	if _, err := iam.NewFromConfig(cfg).CreateRole(ctx, &iam.CreateRoleInput{
+		RoleName: aws.String(stsRowRole), AssumeRolePolicyDocument: aws.String(stsRowTrust),
+	}); err != nil {
+		return nil, err
+	}
+
+	out, err := sts.NewFromConfig(cfg).AssumeRole(ctx, &sts.AssumeRoleInput{
+		RoleArn: aws.String(stsRowRoleARN), RoleSessionName: aws.String("rt"),
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{
+		"id":     aws.ToString(out.Credentials.AccessKeyId),
+		"secret": aws.ToString(out.Credentials.SecretAccessKey),
+		"token":  aws.ToString(out.Credentials.SessionToken),
+		"userID": aws.ToString(out.AssumedRoleUser.AssumedRoleId),
+	}, nil
+}
+
+// stsSessionWant is the assumed role, as stsSessionRead reports it.
+func stsSessionWant() servetest.Observed {
+	return servetest.Observed{
+		"account": rowAccount,
+		"arn":     "arn:aws:sts::" + rowAccount + ":assumed-role/" + stsRowRole + "/rt",
+	}
+}
+
+func stsSessionRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	return stsCallerIdentity(ctx, e, awsRegion, r["id"], r["secret"], r["token"])
+}
+
+func stsCallerIdentity(ctx context.Context, e *servetest.Env, region, id, secret, token string) (servetest.Observed, error) {
+	out, err := sts.NewFromConfig(sdkconfig.AWS(e.Inst.URL[servetest.AWS], region, id, secret, token)).
+		GetCallerIdentity(ctx, &sts.GetCallerIdentityInput{})
+	if err != nil {
+		return nil, notFound(err, "InvalidClientTokenId")
+	}
+
+	return servetest.Observed{
+		"account": aws.ToString(out.Account), "arn": aws.ToString(out.Arn), "userId": aws.ToString(out.UserId),
+	}, nil
+}
+
+// stsSessionCheck uses the session in another region, and with a wrong secret
+// and a wrong token.
+func stsSessionCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) error {
+	got, err := stsCallerIdentity(ctx, e, "eu-west-1", r["id"], r["secret"], r["token"])
+	if err != nil {
+		return err
+	}
+
+	if got["userId"] != r["userID"] {
+		return fmt.Errorf("%w: UserId %s in eu-west-1, AssumeRole returned %s", errMismatch, got["userId"], r["userID"])
+	}
+
+	_, err = stsCallerIdentity(ctx, e, awsRegion, r["id"], "not-the-secret", r["token"])
+	if err := wantAPIError("GetCallerIdentity with a wrong secret", err, http.StatusForbidden, "SignatureDoesNotMatch"); err != nil {
+		return err
+	}
+
+	_, err = stsCallerIdentity(ctx, e, awsRegion, r["id"], r["secret"], "not-the-token")
+
+	return wantAPIError("GetCallerIdentity with a wrong session token", err, http.StatusForbidden, "InvalidClientTokenId")
 }
