@@ -270,7 +270,7 @@ func ratchetRules() map[string]string {
 			"the cloud's retention. Put it there and read it with Query",
 		"provider_errors": "a provider error carries a cerrors code and a message, never an HTTP status or a wire " +
 			"error name (contract 1). Return cerrors.New(code, msg) and let the wire codec map it",
-		"provider_import": "a handler reaches state through a services/*/driver interface or a portable wrapper, " +
+		"provider_import": "a handler reaches state through a services/*/driver interface, " +
 			"never a provider package (contract 1). Add the method to the driver interface and call it there",
 		"server_state": "state lives only in providers: cmd/, server/, services/, features/ and internal/ hold no " +
 			"resource state (contract 1). Move it into the provider and reach it through the driver",

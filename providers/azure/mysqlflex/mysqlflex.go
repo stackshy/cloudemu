@@ -1,6 +1,6 @@
 // Package mysqlflex provides an in-memory mock of Azure Database for MySQL,
 // Flexible Server. It implements relationaldb/driver.RelationalDB so the same
-// backend serves both the portable API (relationaldb.DB) and the SDK-compat
+// backend serves both the typed Go API and the SDK-compat
 // HTTP layer (server/azure/mysqlflex).
 //
 // MySQL Flexible Server is flat: a flexibleServer maps directly to a database
@@ -671,8 +671,8 @@ func (*Mock) StopCluster(_ context.Context, _ string) error {
 
 // CreateSnapshot creates a portable-only synthetic backup. Azure exposes MySQL
 // Flex backups via Microsoft.DataProtection, not flexibleServers itself, so
-// the SDK-compat handler does not surface this op. Portable callers can still
-// drive backups through relationaldb.DB.
+// the SDK-compat handler does not surface this op. Go callers can still
+// drive backups through the typed API.
 func (m *Mock) CreateSnapshot(_ context.Context, cfg rdsdriver.SnapshotConfig) (*rdsdriver.Snapshot, error) {
 	if cfg.ID == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "snapshot id is required")

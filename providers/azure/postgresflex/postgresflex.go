@@ -1,7 +1,7 @@
 // Package postgresflex provides an in-memory mock of Microsoft.DBforPostgreSQL
 // (Azure Database for PostgreSQL, Flexible Server). It implements
 // relationaldb/driver.RelationalDB so the same backend serves both the
-// portable API (relationaldb.DB) and the SDK-compat HTTP layer.
+// typed Go API and the SDK-compat HTTP layer.
 //
 // Postgres Flex has a flat resource model: each flexible server is a
 // standalone managed Postgres instance; there is no Aurora-style cluster

@@ -4,40 +4,24 @@ import (
 	"go/ast"
 	"go/token"
 	"strconv"
-	"strings"
 	"testing"
 )
 
 // TestGuardInterceptorsOncePerDriver keeps the latency of a driver call in one
-// place: outside features/ and the portable wrappers in services/<svc>, no
-// declaration reads a Latency setting and waits on it (time.Sleep, time.After,
-// time.NewTimer, time.AfterFunc, time.Tick, time.NewTicker). Ratchet
+// place: outside features/, no declaration reads a Latency setting and waits
+// on it (time.Sleep, time.After, time.NewTimer, time.AfterFunc, time.Tick,
+// time.NewTicker). Ratchet
 // testdata/interceptors.txt, keyed path:Func. TestGuardFeaturesOnlyThroughChain
 // does the same for the other interceptors.
 func TestGuardInterceptorsOncePerDriver(t *testing.T) {
 	s := repo(t)
-
-	var files []string
-
-	for _, rel := range goFiles(s.files, append(testSupport(), "features/")...) {
-		if !strings.HasSuffix(rel, "_test.go") && !portableWrapper(rel) {
-			files = append(files, rel)
-		}
-	}
+	files := prodFiles(s.files, []string{""}, append(testSupport(), "features/")...)
 
 	checkRatchet(t, "interceptors", s.ruleSites(t, files, "", interceptorSites))
 }
 
 func TestInterceptorsOncePerDriverFixtures(t *testing.T) {
 	checkFixtures(t, "interceptors", interceptorSites)
-}
-
-// portableWrapper reports whether rel is a file of a portable API package,
-// services/<svc>/x.go. WS4-06d deletes them.
-func portableWrapper(rel string) bool {
-	parts := strings.Split(rel, "/")
-
-	return len(parts) == 3 && parts[0] == "services"
 }
 
 // interceptorSites returns each declaration that reads a Latency setting and

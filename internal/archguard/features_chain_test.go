@@ -23,8 +23,7 @@ func chainFeatureUsers() []string { return []string{"features/", "server/serverk
 // server/serverkit and server/admin import one, so no handler, gate or
 // provider applies it a second time or runs its own fault check; and no chain
 // feature imports a services/ or providers/ package, so none wraps a driver by
-// hand and covers only the methods someone listed. The portable wrappers in
-// services/<svc> still take the features until WS4-06d deletes them.
+// hand and covers only the methods someone listed.
 func TestGuardFeaturesOnlyThroughChain(t *testing.T) {
 	s := repo(t)
 
@@ -46,7 +45,7 @@ func featureChainSites(fset *token.FileSet, rel string, f *ast.File) []site {
 	inFeature := slices.ContainsFunc(chainFeatures(), func(name string) bool {
 		return strings.HasPrefix(rel, "features/"+name+"/")
 	})
-	user := hasAnyPrefix(rel, chainFeatureUsers()) || portableWrapper(rel)
+	user := hasAnyPrefix(rel, chainFeatureUsers())
 
 	var out []site
 

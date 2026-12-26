@@ -1,6 +1,6 @@
 // Package redshift provides an in-memory mock of AWS Redshift. It implements
 // relationaldb/driver.RelationalDB so the same backend serves both the
-// portable API (relationaldb.DB) and the SDK-compat HTTP layer.
+// typed Go API and the SDK-compat HTTP layer.
 //
 // Redshift's primary unit is the cluster. There is no separate "instance"
 // resource. Instance-level operations therefore return InvalidArgument with a

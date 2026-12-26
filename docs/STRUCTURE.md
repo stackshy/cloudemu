@@ -146,9 +146,8 @@ Test files sit next to what they test: `<feature>_test.go`.
 ### `services/<capability>/`
 ```
 driver/driver.go        # the driver interface(s), always in a driver/ subpackage
-<capability>.go         # portable API + do()/pipeline wiring
-<capability>_test.go
-<feature>.go            # optional: one file per portable-API feature area
+driver/<feature>.go     # optional: one file per feature area
+<x>engine/              # optional: the driver as an opt-in real engine sees it
 ```
 
 ### `providers/<cloud>/<service>/`
@@ -170,13 +169,17 @@ types.go                # wire DTOs + mapping to/from the driver
 ```
 
 ### The `driver/` subpackage rule
-Every portable-API service in `services/` puts its interface in a `driver/`
-subpackage. These are not portable-API services, so they have no `driver/`:
+Every service in `services/` puts its interface in a `driver/` subpackage and holds no
+other code: no type there wraps a driver (`TestGuardNoPortableWrappers`). The engine views
+are the only packages next to a `driver/`: `cache/cacheengine`, `compute/computeengine`,
+`container/containerengine`, `relationaldb/dbengine`, `serverless/funcengine` and
+`storage/storageengine`. These packages are not services, so they have no `driver/`:
 
 - `services/resourcediscovery`: a cross-service engine that consumes other drivers.
+- `services/cloudformation`: the CloudFormation stack engine, which creates the resources of a template through other drivers.
 - `services/azureidentity`, `services/cost`, `services/pricing`, `services/scope`: cross-cutting utilities, not a cloud capability (`azureidentity` is the managed identity block of Azure resources, `pricing` is the rate-table lookup that feeds the `cost` estimate model).
 
-A new portable-API service must have `driver/`.
+A new service must have `driver/`.
 
 Code that several providers share but that is not a driver contract lives in
 `internal/`, not under `services/`. The alarm evaluation, alarm rule and metric-math
