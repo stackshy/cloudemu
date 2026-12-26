@@ -10,9 +10,10 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 )
 
-// fieldMaskHeader is the header form of the fields system parameter.
+// fieldMaskHeader is the header form of the fields system parameter,
+// X-Goog-FieldMask, in the canonical spelling of net/http.
 // https://cloud.google.com/apis/docs/system-parameters
-const fieldMaskHeader = "X-Goog-FieldMask"
+const fieldMaskHeader = "X-Goog-Fieldmask"
 
 // requestedFields returns the response field selection of r in the grammar of
 // gcprest.ParseFields, or "" when the full response is wanted. It writes a 400
