@@ -15,13 +15,6 @@ const (
 	poolStopped = "STOPPED"
 )
 
-// Actions an instance pool accepts.
-const (
-	PoolActionStart = "START"
-	PoolActionStop  = "STOP"
-	PoolActionReset = "RESET"
-)
-
 // percent is the divisor a PercentChangeInCapacity adjustment scales by.
 const percent = 100
 
@@ -39,8 +32,8 @@ type poolData struct {
 	CreatedAt       string
 	Tags            map[string]string
 	ConfigurationID string
-	Placements      []PoolPlacement
-	LoadBalancers   []PoolLoadBalancer
+	Placements      []driver.OCIPoolPlacement
+	LoadBalancers   []driver.OCIPoolLoadBalancer
 	InstanceIDs     []string
 	HealthCheckType string
 	HealthGrace     int
@@ -143,9 +136,9 @@ func (m *Mock) reservePool(cfg driver.AutoScalingGroupConfig) error {
 	}
 
 	if len(cfg.AvailabilityZones) > 0 {
-		p.Placements = make([]PoolPlacement, 0, len(cfg.AvailabilityZones))
+		p.Placements = make([]driver.OCIPoolPlacement, 0, len(cfg.AvailabilityZones))
 		for _, ad := range cfg.AvailabilityZones {
-			p.Placements = append(p.Placements, PoolPlacement{
+			p.Placements = append(p.Placements, driver.OCIPoolPlacement{
 				AvailabilityDomain: ad,
 				PrimarySubnetID:    cfg.InstanceConfig.SubnetID,
 			})
@@ -255,7 +248,7 @@ func (m *Mock) addPoolMember(poolID, instanceID string) {
 		return p
 	})
 
-	m.details.Update(instanceID, func(d InstanceDetails) InstanceDetails {
+	m.details.Update(instanceID, func(d driver.OCIInstanceDetails) driver.OCIInstanceDetails {
 		d.InstancePoolID = poolID
 
 		return d
@@ -516,8 +509,8 @@ func (m *Mock) policyTarget(asgName, policyName string) (int, error) {
 // how OCI creates one.
 func (m *Mock) CreateInstancePool(
 	ctx context.Context, displayName, configurationID string, size int,
-	placements []PoolPlacement, tags map[string]string,
-) (*InstancePool, error) {
+	placements []driver.OCIPoolPlacement, tags map[string]string,
+) (*driver.OCIInstancePool, error) {
 	launch, err := m.launchConfigOf(configurationID, poolOverrides(placements))
 	if err != nil {
 		return nil, err
@@ -555,18 +548,18 @@ func (m *Mock) CreateInstancePool(
 
 // poolOverrides turns a pool's placement into the launch overrides its
 // instances take.
-func poolOverrides(placements []PoolPlacement) *LaunchSpec {
+func poolOverrides(placements []driver.OCIPoolPlacement) *driver.OCILaunchSpec {
 	if len(placements) == 0 {
 		return nil
 	}
 
-	return &LaunchSpec{
+	return &driver.OCILaunchSpec{
 		AvailabilityDomain: placements[0].AvailabilityDomain,
 		SubnetID:           placements[0].PrimarySubnetID,
 	}
 }
 
-func (m *Mock) bindPoolConfiguration(name, configurationID string, placements []PoolPlacement) error {
+func (m *Mock) bindPoolConfiguration(name, configurationID string, placements []driver.OCIPoolPlacement) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -586,7 +579,7 @@ func (m *Mock) bindPoolConfiguration(name, configurationID string, placements []
 }
 
 // GetInstancePool returns one instance pool by OCID.
-func (m *Mock) GetInstancePool(_ context.Context, id string) (*InstancePool, error) {
+func (m *Mock) GetInstancePool(_ context.Context, id string) (*driver.OCIInstancePool, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -600,7 +593,7 @@ func (m *Mock) GetInstancePool(_ context.Context, id string) (*InstancePool, err
 	return &out, nil
 }
 
-func (m *Mock) instancePoolByName(name string) (*InstancePool, error) {
+func (m *Mock) instancePoolByName(name string) (*driver.OCIInstancePool, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -615,11 +608,11 @@ func (m *Mock) instancePoolByName(name string) (*InstancePool, error) {
 }
 
 // ListInstancePools returns the instance pools in a compartment.
-func (m *Mock) ListInstancePools(_ context.Context, compartmentID string) ([]InstancePool, error) {
+func (m *Mock) ListInstancePools(_ context.Context, compartmentID string) ([]driver.OCIInstancePool, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	out := make([]InstancePool, 0)
+	out := make([]driver.OCIInstancePool, 0)
 
 	for _, p := range m.pools.SortedValues() {
 		if s, _ := m.scopes.Get(p.ID); s.Compartment != compartmentID {
@@ -633,7 +626,7 @@ func (m *Mock) ListInstancePools(_ context.Context, compartmentID string) ([]Ins
 }
 
 // UpdateInstancePool changes a pool's display name, size and tags by OCID.
-func (m *Mock) UpdateInstancePool(ctx context.Context, id string, upd Update, size int) (*InstancePool, error) {
+func (m *Mock) UpdateInstancePool(ctx context.Context, id string, upd driver.OCIUpdate, size int) (*driver.OCIInstancePool, error) {
 	name, err := m.poolName(id)
 	if err != nil {
 		return nil, err
@@ -656,7 +649,7 @@ func (m *Mock) UpdateInstancePool(ctx context.Context, id string, upd Update, si
 	return m.GetInstancePool(ctx, id)
 }
 
-func (m *Mock) renamePool(id string, upd Update) error {
+func (m *Mock) renamePool(id string, upd driver.OCIUpdate) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -696,7 +689,7 @@ func (m *Mock) membersInState(ids []string, state string) []string {
 }
 
 // InstancePoolAction starts, stops or resets every instance in a pool.
-func (m *Mock) InstancePoolAction(ctx context.Context, id, action string) (*InstancePool, error) {
+func (m *Mock) InstancePoolAction(ctx context.Context, id, action string) (*driver.OCIInstancePool, error) {
 	members, err := m.poolMemberIDs(id)
 	if err != nil {
 		return nil, err
@@ -705,13 +698,13 @@ func (m *Mock) InstancePoolAction(ctx context.Context, id, action string) (*Inst
 	var state string
 
 	switch action {
-	case PoolActionStart:
+	case driver.OCIPoolActionStart:
 		err, state = m.StartInstances(ctx, members), poolRunning
-	case PoolActionStop:
+	case driver.OCIPoolActionStop:
 		// A pool action applies to the pool, so members already stopped are
 		// skipped rather than failing the whole pool on STOP's IncorrectState.
 		err, state = m.StopInstances(ctx, m.membersInState(members, driver.StateRunning)), poolStopped
-	case PoolActionReset:
+	case driver.OCIPoolActionReset:
 		err, state = m.RebootInstances(ctx, members), poolRunning
 	default:
 		return nil, cerrors.Newf(cerrors.InvalidArgument,
@@ -751,7 +744,7 @@ func (m *Mock) setPoolState(id, state string) {
 }
 
 // ListInstancePoolInstances returns a pool's member instances.
-func (m *Mock) ListInstancePoolInstances(_ context.Context, id string) ([]PoolInstance, error) {
+func (m *Mock) ListInstancePoolInstances(_ context.Context, id string) ([]driver.OCIPoolInstance, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -760,7 +753,7 @@ func (m *Mock) ListInstancePoolInstances(_ context.Context, id string) ([]PoolIn
 		return nil, poolNotFound(id)
 	}
 
-	out := make([]PoolInstance, 0, len(p.InstanceIDs))
+	out := make([]driver.OCIPoolInstance, 0, len(p.InstanceIDs))
 
 	for _, instanceID := range p.InstanceIDs {
 		inst, held := m.instances.Get(instanceID)
@@ -769,7 +762,7 @@ func (m *Mock) ListInstancePoolInstances(_ context.Context, id string) ([]PoolIn
 		}
 
 		d, _ := m.details.Get(instanceID)
-		out = append(out, PoolInstance{
+		out = append(out, driver.OCIPoolInstance{
 			ID:                 instanceID,
 			InstanceID:         instanceID,
 			AvailabilityDomain: inst.AD,
@@ -820,8 +813,8 @@ func toASG(p *poolData) driver.AutoScalingGroup {
 	}
 }
 
-func toInstancePool(p *poolData) InstancePool {
-	return InstancePool{
+func toInstancePool(p *poolData) driver.OCIInstancePool {
+	return driver.OCIInstancePool{
 		ID:                      p.ID,
 		DisplayName:             p.Name,
 		InstanceConfigurationID: p.ConfigurationID,

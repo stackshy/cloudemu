@@ -20,10 +20,10 @@ import (
 const missingTopic = "ocid1.onstopic.oc1..missing"
 
 // newPendingSubscription creates a PENDING subscription and returns it.
-func newPendingSubscription(t *testing.T, m *notifications.Mock, topicID string) *notifications.Subscription {
+func newPendingSubscription(t *testing.T, m *notifications.Mock, topicID string) *driver.OCISubscription {
 	t.Helper()
 
-	sub, err := m.CreateSubscription(context.Background(), notifications.SubscriptionSpec{
+	sub, err := m.CreateSubscription(context.Background(), driver.OCISubscriptionSpec{
 		TopicID:       topicID,
 		CompartmentID: compartment,
 		Protocol:      "EMAIL",
@@ -115,7 +115,7 @@ func TestChangeSubscriptionCompartmentErrors(t *testing.T) {
 	assert.Equal(t, cerrors.NotFound, cerrors.GetCode(err))
 
 	err = m.ChangeSubscriptionCompartment(ctx, sub.ID, otherCompartment, "stale")
-	require.ErrorIs(t, err, notifications.ErrNoEtagMatch)
+	require.ErrorIs(t, err, driver.ErrOCINoEtagMatch)
 
 	got, err := m.GetSubscription(ctx, sub.ID)
 	require.NoError(t, err)
@@ -147,7 +147,7 @@ func TestCreateSubscriptionEndpointValidation(t *testing.T) {
 
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
-			_, err := m.CreateSubscription(ctx, notifications.SubscriptionSpec{
+			_, err := m.CreateSubscription(ctx, driver.OCISubscriptionSpec{
 				TopicID: topicID, CompartmentID: compartment,
 				Protocol: tc.protocol, Endpoint: tc.endpoint,
 			})
@@ -169,15 +169,15 @@ func TestOracleFunctionsSubscriptionStartsActive(t *testing.T) {
 	m := newMock(t)
 	topicID := newTopic(t, m, "alpha", compartment)
 
-	sub, err := m.CreateSubscription(ctx, notifications.SubscriptionSpec{
+	sub, err := m.CreateSubscription(ctx, driver.OCISubscriptionSpec{
 		TopicID: topicID, CompartmentID: compartment,
 		Protocol: notifications.ProtocolFunctions, Endpoint: "ocid1.fnfunc.oc1..x",
 	})
 	require.NoError(t, err)
-	assert.Equal(t, notifications.StateActive, sub.LifecycleState)
+	assert.Equal(t, driver.OCIStateActive, sub.LifecycleState)
 	assert.Empty(t, sub.ConfirmationToken)
 
-	_, err = m.PublishMessage(ctx, topicID, notifications.MessageSpec{Body: "hello"})
+	_, err = m.PublishMessage(ctx, topicID, driver.OCIMessageSpec{Body: "hello"})
 	require.NoError(t, err)
 	require.Len(t, m.Deliveries(sub.ID), 1)
 
@@ -224,7 +224,7 @@ func TestUpdateTopicIfMatchHasOneWinner(t *testing.T) {
 			switch {
 			case err == nil:
 				won.Add(1)
-			case errors.Is(err, notifications.ErrNoEtagMatch):
+			case errors.Is(err, driver.ErrOCINoEtagMatch):
 				rejected.Add(1)
 			}
 		}()
@@ -244,15 +244,15 @@ func TestStaleIfMatchIsRefused(t *testing.T) {
 	sub := newPendingSubscription(t, m, topicID)
 
 	err := m.DeleteTopicIfMatch(ctx, topicID, "etag-stale")
-	require.ErrorIs(t, err, notifications.ErrNoEtagMatch)
+	require.ErrorIs(t, err, driver.ErrOCINoEtagMatch)
 	assert.Equal(t, cerrors.FailedPrecondition, cerrors.GetCode(err))
 
-	_, err = m.UpdateSubscription(ctx, sub.ID, notifications.SubscriptionPatch{
+	_, err = m.UpdateSubscription(ctx, sub.ID, driver.OCISubscriptionPatch{
 		FreeformTags: map[string]string{"team": "ops"}, IfMatch: "etag-stale",
 	})
-	require.ErrorIs(t, err, notifications.ErrNoEtagMatch)
+	require.ErrorIs(t, err, driver.ErrOCINoEtagMatch)
 
-	require.ErrorIs(t, m.DeleteSubscription(ctx, sub.ID, "etag-stale"), notifications.ErrNoEtagMatch)
+	require.ErrorIs(t, m.DeleteSubscription(ctx, sub.ID, "etag-stale"), driver.ErrOCINoEtagMatch)
 
 	// Nothing changed, and the current etag still works.
 	got, err := m.GetSubscription(ctx, sub.ID)

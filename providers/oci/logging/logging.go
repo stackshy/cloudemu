@@ -67,66 +67,17 @@ const compartmentIDName = "compartmentId"
 // Compile-time check that Mock implements driver.Logging.
 var _ driver.Logging = (*Mock)(nil)
 
-// LogGroup is an OCI log group.
-type LogGroup struct {
-	ID               string
-	CompartmentID    string
-	DisplayName      string
-	Description      string
-	LifecycleState   string
-	TimeCreated      string
-	TimeLastModified string
-	FreeformTags     map[string]string
-	// RetentionDays is the retention new logs in the group inherit. Real OCI
-	// carries retention on the log; the portable driver carries it on the
-	// group, so the group holds the default the two agree on.
-	RetentionDays int
-}
-
-// LogSource names the OCI service and resource feeding a SERVICE log.
-type LogSource struct {
-	SourceType string
-	Service    string
-	Resource   string
-	Category   string
-	Parameters map[string]string
-}
-
-// LogConfiguration is a log's source and archiving configuration.
-type LogConfiguration struct {
-	CompartmentID    string
-	Source           LogSource
-	ArchivingEnabled bool
-}
-
-// Log is an OCI log inside a log group.
-type Log struct {
-	ID                string
-	LogGroupID        string
-	CompartmentID     string
-	TenancyID         string
-	DisplayName       string
-	LogType           string
-	IsEnabled         bool
-	RetentionDuration int
-	Configuration     *LogConfiguration
-	LifecycleState    string
-	TimeCreated       string
-	TimeLastModified  string
-	FreeformTags      map[string]string
-}
-
-// clone returns a copy of the group that shares no map with it.
-func (g *LogGroup) clone() LogGroup {
+// cloneGroup returns a copy of the group that shares no map with it.
+func cloneGroup(g *driver.OCILogGroup) driver.OCILogGroup {
 	out := *g
 	out.FreeformTags = copyTags(g.FreeformTags)
 
 	return out
 }
 
-// clone returns a copy of the log that shares no pointer or map with it, so a
+// cloneLog returns a copy of the log that shares no pointer or map with it, so a
 // value handed to a caller is not written by a later mutation of the store.
-func (l *Log) clone() Log {
+func cloneLog(l *driver.OCILog) driver.OCILog {
 	out := *l
 	out.FreeformTags = copyTags(l.FreeformTags)
 
@@ -139,87 +90,12 @@ func (l *Log) clone() Log {
 	return out
 }
 
-// LogEntry is a single ingested log entry.
-type LogEntry struct {
-	ID           string
-	LogID        string
-	Time         time.Time
-	IngestedTime time.Time
-	Data         string
-	Source       string
-	Subject      string
-	Type         string
-}
-
-// LogEntryItem is one entry of a PutLogs batch.
-type LogEntryItem struct {
-	ID   string
-	Data string
-	Time time.Time
-}
-
-// LogEntryBatch is one batch of a PutLogs request. Entries with no time of
-// their own take DefaultLogEntryTime.
-type LogEntryBatch struct {
-	Entries             []LogEntryItem
-	Source              string
-	Type                string
-	Subject             string
-	DefaultLogEntryTime time.Time
-}
-
-// LogGroupSpec describes a log group to create.
-type LogGroupSpec struct {
-	CompartmentID string
-	DisplayName   string
-	Description   string
-	FreeformTags  map[string]string
-	RetentionDays int
-}
-
-// LogGroupUpdate carries the mutable fields of a log group. A nil pointer
-// leaves the field untouched.
-type LogGroupUpdate struct {
-	DisplayName  *string
-	Description  *string
-	FreeformTags map[string]string
-}
-
-// LogSpec describes a log to create.
-type LogSpec struct {
-	DisplayName       string
-	LogType           string
-	IsEnabled         bool
-	RetentionDuration int
-	Configuration     *LogConfiguration
-	FreeformTags      map[string]string
-}
-
-// LogUpdate carries the mutable fields of a log. A nil pointer leaves the
-// field untouched.
-type LogUpdate struct {
-	DisplayName       *string
-	IsEnabled         *bool
-	RetentionDuration *int
-	Configuration     *LogConfiguration
-	FreeformTags      map[string]string
-}
-
-// LogFilter narrows a ListLogs call to what the query parameters name.
-type LogFilter struct {
-	DisplayName    string
-	LogType        string
-	SourceService  string
-	SourceResource string
-	LifecycleState string
-}
-
 // logRecord is a log and the entries ingested into it. Its fields are exported
 // so the record round-trips through the generic memstore snapshot helper, which
 // serializes as JSON.
 type logRecord struct {
-	Log     Log
-	Entries []LogEntry
+	Log     driver.OCILog
+	Entries []driver.OCILogEntry
 }
 
 // Mock is an in-memory mock implementation of the OCI Logging service.
@@ -229,7 +105,7 @@ type Mock struct {
 	// and logs together — so one lock covers them rather than each store's own.
 	mu sync.RWMutex
 
-	groups *memstore.Store[*LogGroup]
+	groups *memstore.Store[*driver.OCILogGroup]
 	logs   *memstore.Store[*logRecord]
 	opts   *config.Options
 
@@ -239,7 +115,7 @@ type Mock struct {
 // New creates a new OCI Logging mock.
 func New(opts *config.Options) *Mock {
 	return &Mock{
-		groups: memstore.New[*LogGroup](),
+		groups: memstore.New[*driver.OCILogGroup](),
 		logs:   memstore.New[*logRecord](),
 		opts:   opts,
 	}
@@ -277,7 +153,7 @@ func (m *Mock) compartmentOr(id string) string {
 
 // groupByName resolves a log group by display name within one compartment.
 // Display names are unique per compartment, as in real OCI. The caller holds mu.
-func (m *Mock) groupByName(compartmentID, name string) (*LogGroup, bool) {
+func (m *Mock) groupByName(compartmentID, name string) (*driver.OCILogGroup, bool) {
 	for _, g := range m.groups.SortedValues() {
 		if g.CompartmentID == compartmentID && g.DisplayName == name {
 			return g, true
@@ -291,8 +167,8 @@ func (m *Mock) groupByName(compartmentID, name string) (*LogGroup, bool) {
 // handle the portable driver has. A name held in more than one compartment is
 // ambiguous, so it is rejected rather than resolved arbitrarily. The caller
 // holds mu.
-func (m *Mock) portableGroupByName(name string) (*LogGroup, error) {
-	var found *LogGroup
+func (m *Mock) portableGroupByName(name string) (*driver.OCILogGroup, error) {
+	var found *driver.OCILogGroup
 
 	for _, g := range m.groups.SortedValues() {
 		if g.DisplayName != name {

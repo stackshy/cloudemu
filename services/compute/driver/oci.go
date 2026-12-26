@@ -1,9 +1,31 @@
-package compute
+package driver
 
-// Shape is an OCI compute shape. Flexible shapes carry an OCPU and memory
+// Internal tag keys carrying OCI attributes the portable projections have no
+// field for. They are stripped from freeformTags on the wire.
+const (
+	// OCITagDisplayName is the OCI display name of a resource whose portable
+	// projection has no name field.
+	OCITagDisplayName = "cloudemu:ociDisplayName"
+	// OCITagBootVolumeSizeInGBs carries a launch's sourceDetails.bootVolumeSizeInGBs
+	// to the boot volume it creates. It is not kept on the instance.
+	OCITagBootVolumeSizeInGBs = "cloudemu:ociBootVolumeSizeInGBs"
+	// OCITagCompartmentID places a launch, and everything it creates, in a
+	// compartment before its metrics are published. It is not kept on the
+	// instance.
+	OCITagCompartmentID = "cloudemu:ociCompartmentId"
+)
+
+// Actions an instance pool accepts.
+const (
+	OCIPoolActionStart = "START"
+	OCIPoolActionStop  = "STOP"
+	OCIPoolActionReset = "RESET"
+)
+
+// OCIShape is an OCI compute shape. Flexible shapes carry an OCPU and memory
 // range the caller picks a point in; fixed shapes report the same value for
 // both ends.
-type Shape struct {
+type OCIShape struct {
 	Name                      string
 	ProcessorDescription      string
 	OCPUs                     float32
@@ -19,15 +41,15 @@ type Shape struct {
 	MaxMemoryPerOCPU float32
 }
 
-// ShapeConfig is the OCPU and memory a flexible shape was launched with.
-type ShapeConfig struct {
+// OCIShapeConfig is the OCPU and memory a flexible shape was launched with.
+type OCIShapeConfig struct {
 	OCPUs                     float32
 	MemoryInGBs               float32
 	NetworkingBandwidthInGbps float32
 }
 
-// SourceDetails names what an instance or boot volume was created from.
-type SourceDetails struct {
+// OCISourceDetails names what an instance or boot volume was created from.
+type OCISourceDetails struct {
 	// SourceType is "image", "bootVolume", "volume", "volumeBackup" or
 	// "bootVolumeBackup".
 	SourceType string
@@ -36,16 +58,16 @@ type SourceDetails struct {
 	BootVolumeSizeInGBs int
 }
 
-// AgentConfig is the Oracle Cloud Agent configuration on an instance.
-type AgentConfig struct {
+// OCIAgentConfig is the Oracle Cloud Agent configuration on an instance.
+type OCIAgentConfig struct {
 	IsMonitoringDisabled  bool
 	IsManagementDisabled  bool
 	AreAllPluginsDisabled bool
 }
 
-// InstanceDetails is OCI's view of an instance: everything the portable
+// OCIInstanceDetails is OCI's view of an instance: everything the portable
 // Instance projection has no field for.
-type InstanceDetails struct {
+type OCIInstanceDetails struct {
 	DisplayName        string
 	AvailabilityDomain string
 	FaultDomain        string
@@ -53,9 +75,9 @@ type InstanceDetails struct {
 	// ssh_authorized_keys; OCI models no key pair resource.
 	Metadata         map[string]string
 	ExtendedMetadata map[string]any
-	ShapeConfig      *ShapeConfig
-	SourceDetails    SourceDetails
-	AgentConfig      *AgentConfig
+	ShapeConfig      *OCIShapeConfig
+	SourceDetails    OCISourceDetails
+	AgentConfig      *OCIAgentConfig
 	// IsPreemptible marks a preemptible instance, OCI's spot equivalent.
 	IsPreemptible bool
 	// PreserveBootVolume is the terminate-time choice recorded on the
@@ -74,9 +96,9 @@ type InstanceDetails struct {
 	InstanceConfigurationID string
 }
 
-// VolumeAttachment is OCI's block volume attachment, a resource with its own
+// OCIVolumeAttachment is OCI's block volume attachment, a resource with its own
 // OCID. The portable driver models an attachment as two fields on the volume.
-type VolumeAttachment struct {
+type OCIVolumeAttachment struct {
 	ID                             string
 	InstanceID                     string
 	VolumeID                       string
@@ -96,16 +118,16 @@ type VolumeAttachment struct {
 	Port int
 }
 
-// BootVolume is the volume an instance boots from. OCI creates one with every
+// OCIBootVolume is the volume an instance boots from. OCI creates one with every
 // instance and lets it outlive the instance.
-type BootVolume struct {
+type OCIBootVolume struct {
 	ID                 string
 	AvailabilityDomain string
 	DisplayName        string
 	SizeInGBs          int
 	VpusPerGB          int
 	ImageID            string
-	SourceDetails      SourceDetails
+	SourceDetails      OCISourceDetails
 	VolumeGroupID      string
 	LifecycleState     string
 	IsHydrated         bool
@@ -113,8 +135,8 @@ type BootVolume struct {
 	Tags               map[string]string
 }
 
-// BootVolumeAttachment ties a boot volume to the instance booting from it.
-type BootVolumeAttachment struct {
+// OCIBootVolumeAttachment ties a boot volume to the instance booting from it.
+type OCIBootVolumeAttachment struct {
 	ID                 string
 	InstanceID         string
 	BootVolumeID       string
@@ -124,8 +146,8 @@ type BootVolumeAttachment struct {
 	TimeCreated        string
 }
 
-// VolumeGroup is a consistency group of block and boot volumes.
-type VolumeGroup struct {
+// OCIVolumeGroup is a consistency group of block and boot volumes.
+type OCIVolumeGroup struct {
 	ID                 string
 	AvailabilityDomain string
 	DisplayName        string
@@ -138,8 +160,8 @@ type VolumeGroup struct {
 	Tags               map[string]string
 }
 
-// VNICAttachment ties an instance to the VNIC the VCN service created for it.
-type VNICAttachment struct {
+// OCIVNICAttachment ties an instance to the VNIC the VCN service created for it.
+type OCIVNICAttachment struct {
 	ID                 string
 	InstanceID         string
 	VNICID             string
@@ -151,30 +173,30 @@ type VNICAttachment struct {
 	TimeCreated        string
 }
 
-// InstancePool is OCI's managed group of identical instances, the equivalent
+// OCIInstancePool is OCI's managed group of identical instances, the equivalent
 // of an auto-scaling group.
-type InstancePool struct {
+type OCIInstancePool struct {
 	ID                      string
 	DisplayName             string
 	InstanceConfigurationID string
 	Size                    int
 	LifecycleState          string
-	Placements              []PoolPlacement
-	LoadBalancers           []PoolLoadBalancer
+	Placements              []OCIPoolPlacement
+	LoadBalancers           []OCIPoolLoadBalancer
 	InstanceIDs             []string
 	TimeCreated             string
 	Tags                    map[string]string
 }
 
-// PoolPlacement is where an instance pool places its instances.
-type PoolPlacement struct {
+// OCIPoolPlacement is where an instance pool places its instances.
+type OCIPoolPlacement struct {
 	AvailabilityDomain string
 	PrimarySubnetID    string
 	FaultDomains       []string
 }
 
-// PoolLoadBalancer attaches an instance pool's instances to a backend set.
-type PoolLoadBalancer struct {
+// OCIPoolLoadBalancer attaches an instance pool's instances to a backend set.
+type OCIPoolLoadBalancer struct {
 	ID             string
 	LoadBalancerID string
 	BackendSetName string
@@ -183,20 +205,20 @@ type PoolLoadBalancer struct {
 	LifecycleState string
 }
 
-// InstanceConfiguration is OCI's saved launch specification, the equivalent of
+// OCIInstanceConfiguration is OCI's saved launch specification, the equivalent of
 // a launch template.
-type InstanceConfiguration struct {
+type OCIInstanceConfiguration struct {
 	ID          string
 	DisplayName string
 	// InstanceType is the configuration's source, always "compute".
 	InstanceType string
-	Launch       LaunchSpec
+	Launch       OCILaunchSpec
 	TimeCreated  string
 	Tags         map[string]string
 }
 
-// LaunchSpec is the instance an instance configuration launches.
-type LaunchSpec struct {
+// OCILaunchSpec is the instance an instance configuration launches.
+type OCILaunchSpec struct {
 	// CompartmentID is where a launch from the configuration lands; empty
 	// means the configuration's own compartment.
 	CompartmentID      string
@@ -204,7 +226,7 @@ type LaunchSpec struct {
 	FaultDomain        string
 	DisplayName        string
 	Shape              string
-	ShapeConfig        *ShapeConfig
+	ShapeConfig        *OCIShapeConfig
 	ImageID            string
 	SubnetID           string
 	NSGIDs             []string
@@ -213,9 +235,9 @@ type LaunchSpec struct {
 	Tags               map[string]string
 }
 
-// PoolInstance is a member of an instance pool as ListInstancePoolInstances
+// OCIPoolInstance is a member of an instance pool as ListInstancePoolInstances
 // reports it.
-type PoolInstance struct {
+type OCIPoolInstance struct {
 	ID                   string
 	InstanceID           string
 	AvailabilityDomain   string
@@ -226,8 +248,26 @@ type PoolInstance struct {
 	TimeCreated          string
 }
 
-// Update is a partial update: a nil pointer leaves the field alone.
-type Update struct {
+// OCIUpdate is a partial update: a nil pointer leaves the field alone.
+type OCIUpdate struct {
 	DisplayName *string
 	Tags        map[string]string
+}
+
+// OCIImage is OCI's view of a machine image: the attributes the portable
+// ImageInfo has no field for.
+type OCIImage struct {
+	ID                     string
+	DisplayName            string
+	OperatingSystem        string
+	OperatingSystemVersion string
+	LaunchMode             string
+	SizeInMBs              int
+	BaseImageID            string
+	CompartmentID          string
+	// IsPlatform marks one of OCI's own images, which every compartment sees.
+	IsPlatform     bool
+	LifecycleState string
+	TimeCreated    string
+	Tags           map[string]string
 }

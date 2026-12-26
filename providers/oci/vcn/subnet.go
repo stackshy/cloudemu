@@ -45,7 +45,7 @@ func (m *Mock) CreateSubnet(_ context.Context, cfg driver.SubnetConfig) (*driver
 		VCNID:              cfg.VPCID,
 		CIDRBlock:          cfg.CIDRBlock,
 		AvailabilityDomain: cfg.AvailabilityZone,
-		State:              StateAvailable,
+		State:              driver.OCIStateAvailable,
 		Tags:               copyTags(cfg.Tags),
 	}
 

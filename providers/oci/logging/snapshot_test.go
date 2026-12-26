@@ -9,7 +9,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
-	ocilogging "github.com/stackshy/cloudemu/v2/providers/oci/logging"
+	"github.com/stackshy/cloudemu/v2/services/logging/driver"
 )
 
 // TestSnapshotRestoreRoundTrip seeds groups in two compartments, logs inside
@@ -27,11 +27,11 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 	audit := newCustomLog(t, src, groupB.ID, "audit")
 
 	when := time.Date(2026, 8, 8, 10, 0, 0, 0, time.UTC)
-	require.NoError(t, src.PutLogs(ctx, stdout.ID, validBatches([]ocilogging.LogEntryBatch{{
+	require.NoError(t, src.PutLogs(ctx, stdout.ID, validBatches([]driver.OCILogEntryBatch{{
 		Source:  "host-a",
 		Type:    "com.oraclecloud.custom",
 		Subject: "app",
-		Entries: []ocilogging.LogEntryItem{
+		Entries: []driver.OCILogEntryItem{
 			{ID: "e-1", Data: `{"level":"error"}`, Time: when},
 			{ID: "e-2", Data: "plain line", Time: when.Add(time.Minute)},
 		},
@@ -80,7 +80,7 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 	})
 
 	t.Run("a restored group is searchable", func(t *testing.T) {
-		res, searchErr := dst.SearchLogs(ctx, ocilogging.SearchRequest{
+		res, searchErr := dst.SearchLogs(ctx, driver.OCILogSearchRequest{
 			Query:     `search "` + compartmentA + `" | where oracle.logid = '` + stdout.ID + `'`,
 			TimeStart: when.Add(-time.Hour),
 			TimeEnd:   when.Add(time.Hour),

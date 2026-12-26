@@ -39,7 +39,6 @@ import (
 	"strconv"
 	"strings"
 
-	logprovider "github.com/stackshy/cloudemu/v2/providers/oci/logging"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
@@ -100,22 +99,22 @@ const maxPathSegments = 7
 // *providers/oci/logging.Mock satisfies it; any driver that does not is served
 // 501 for every path this handler claims.
 type Extras interface {
-	CreateGroup(ctx context.Context, spec logprovider.LogGroupSpec) (*logprovider.LogGroup, error)
-	GetGroup(ctx context.Context, id string) (*logprovider.LogGroup, error)
-	ListGroups(ctx context.Context, compartmentID, displayName string) ([]logprovider.LogGroup, error)
-	UpdateGroup(ctx context.Context, id string, u logprovider.LogGroupUpdate) (*logprovider.LogGroup, error)
+	CreateGroup(ctx context.Context, spec logdriver.OCILogGroupSpec) (*logdriver.OCILogGroup, error)
+	GetGroup(ctx context.Context, id string) (*logdriver.OCILogGroup, error)
+	ListGroups(ctx context.Context, compartmentID, displayName string) ([]logdriver.OCILogGroup, error)
+	UpdateGroup(ctx context.Context, id string, u logdriver.OCILogGroupUpdate) (*logdriver.OCILogGroup, error)
 	DeleteGroup(ctx context.Context, id string) error
 	MoveGroup(ctx context.Context, id, compartmentID string) error
 
-	CreateLog(ctx context.Context, groupID string, spec logprovider.LogSpec) (*logprovider.Log, error)
-	GetLog(ctx context.Context, groupID, logID string) (*logprovider.Log, error)
-	ListLogs(ctx context.Context, groupID string, f logprovider.LogFilter) ([]logprovider.Log, error)
-	UpdateLog(ctx context.Context, groupID, logID string, u logprovider.LogUpdate) (*logprovider.Log, error)
+	CreateLog(ctx context.Context, groupID string, spec logdriver.OCILogSpec) (*logdriver.OCILog, error)
+	GetLog(ctx context.Context, groupID, logID string) (*logdriver.OCILog, error)
+	ListLogs(ctx context.Context, groupID string, f logdriver.OCILogFilter) ([]logdriver.OCILog, error)
+	UpdateLog(ctx context.Context, groupID, logID string, u logdriver.OCILogUpdate) (*logdriver.OCILog, error)
 	DeleteLog(ctx context.Context, groupID, logID string) error
 	MoveLog(ctx context.Context, groupID, logID, targetGroupID string) error
 
-	PutLogs(ctx context.Context, logID string, batches []logprovider.LogEntryBatch) error
-	SearchLogs(ctx context.Context, req logprovider.SearchRequest) (*logprovider.SearchResult, error)
+	PutLogs(ctx context.Context, logID string, batches []logdriver.OCILogEntryBatch) error
+	SearchLogs(ctx context.Context, req logdriver.OCILogSearchRequest) (*logdriver.OCILogSearchResult, error)
 }
 
 // Handler serves OCI Logging against a logging driver.

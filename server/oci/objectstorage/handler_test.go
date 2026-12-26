@@ -172,7 +172,7 @@ func TestNamespaceMetadataWithBPrefixedNamespace(t *testing.T) {
 	rec := f.do(t, http.MethodGet, "/n/"+f.ns, nil)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 
-	var meta osprovider.NamespaceMetadata
+	var meta driver.OCINamespaceMetadata
 
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &meta))
 	assert.Equal(t, f.ns, meta.Namespace)

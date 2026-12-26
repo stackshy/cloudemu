@@ -845,7 +845,11 @@ func (a *App) buildProvider(
 	case providerOCI:
 		cloud := cloudemu.NewOCI(opts...)
 		d := ociserver.DriversFrom(cloud)
-		d.K8sAPI = k8s
+		// A nil *APIServer in the interface field would still mount /k8s/.
+		if k8s != nil {
+			d.K8sAPI = k8s
+		}
+
 		d.KMSEndpointDomain = a.cfg.OCIKMSEndpointDomain
 		d.AdminToken = a.adminToken
 		// OCI has no managed-Kubernetes service, so no SetK8sAPI here. Its

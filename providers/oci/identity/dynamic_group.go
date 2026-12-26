@@ -6,51 +6,18 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/services/iam/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // dynamicGroupLabel is how a dynamic group names itself in error messages.
 const dynamicGroupLabel = "dynamic group"
 
-// DynamicGroupSpec describes a dynamic group to create. A dynamic group grants
-// an identity to compute instances, functions and other resources whose
-// attributes satisfy its matching rule, rather than to users added one by one.
-type DynamicGroupSpec struct {
-	CompartmentID string
-	Name          string
-	Description   string
-	MatchingRule  string
-	FreeformTags  map[string]string
-}
-
-// DynamicGroupUpdate carries the mutable fields of a dynamic group. A nil
-// field leaves the stored value alone, so a description can be cleared with a
-// pointer to "". The matching rule can be replaced but never emptied. OCI does
-// not rename a dynamic group.
-type DynamicGroupUpdate struct {
-	Description  *string
-	MatchingRule *string
-	FreeformTags map[string]string
-}
-
-// DynamicGroupInfo describes a dynamic group. CloudEmu stores the matching rule
-// as given and never evaluates it against any resource.
-type DynamicGroupInfo struct {
-	ID             string
-	CompartmentID  string
-	Name           string
-	Description    string
-	MatchingRule   string
-	TimeCreated    string
-	LifecycleState string
-	FreeformTags   map[string]string
-}
-
 // CreateOCIDynamicGroup creates a compartment-scoped dynamic group. Its name
 // shares the namespace of the portable driver's roles, which are dynamic
 // groups too, and of user groups, as OCI requires; it is unique regardless of
 // case.
-func (m *Mock) CreateOCIDynamicGroup(_ context.Context, spec DynamicGroupSpec) (*DynamicGroupInfo, error) {
+func (m *Mock) CreateOCIDynamicGroup(_ context.Context, spec driver.OCIDynamicGroupSpec) (*driver.OCIDynamicGroupInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -77,7 +44,7 @@ func (m *Mock) CreateOCIDynamicGroup(_ context.Context, spec DynamicGroupSpec) (
 }
 
 // GetOCIDynamicGroup returns the dynamic group with the given OCID.
-func (m *Mock) GetOCIDynamicGroup(_ context.Context, id string) (*DynamicGroupInfo, error) {
+func (m *Mock) GetOCIDynamicGroup(_ context.Context, id string) (*driver.OCIDynamicGroupInfo, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -90,13 +57,13 @@ func (m *Mock) GetOCIDynamicGroup(_ context.Context, id string) (*DynamicGroupIn
 }
 
 // ListOCIDynamicGroups returns the dynamic groups in one compartment.
-func (m *Mock) ListOCIDynamicGroups(_ context.Context, compartmentID string) ([]DynamicGroupInfo, error) {
+func (m *Mock) ListOCIDynamicGroups(_ context.Context, compartmentID string) ([]driver.OCIDynamicGroupInfo, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	filter := scope.Scope{Compartment: compartmentID}
 	all := m.dynamicGroups.SortedValues()
-	out := make([]DynamicGroupInfo, 0, len(all))
+	out := make([]driver.OCIDynamicGroupInfo, 0, len(all))
 
 	for _, dg := range all {
 		if dg.Scope.Matches(filter) {
@@ -109,8 +76,8 @@ func (m *Mock) ListOCIDynamicGroups(_ context.Context, compartmentID string) ([]
 
 // UpdateOCIDynamicGroup applies the mutable fields of a dynamic group.
 func (m *Mock) UpdateOCIDynamicGroup(
-	_ context.Context, id string, upd DynamicGroupUpdate,
-) (*DynamicGroupInfo, error) {
+	_ context.Context, id string, upd driver.OCIDynamicGroupUpdate,
+) (*driver.OCIDynamicGroupInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -176,8 +143,8 @@ func dynamicGroupNotFound(id string) error {
 	return cerrors.Newf(cerrors.NotFound, "dynamic group %q not found", id)
 }
 
-func toDynamicGroupInfo(dg *dynamicGroup) *DynamicGroupInfo {
-	return &DynamicGroupInfo{
+func toDynamicGroupInfo(dg *dynamicGroup) *driver.OCIDynamicGroupInfo {
+	return &driver.OCIDynamicGroupInfo{
 		ID:             dg.ID,
 		CompartmentID:  dg.Scope.Compartment,
 		Name:           dg.Name,

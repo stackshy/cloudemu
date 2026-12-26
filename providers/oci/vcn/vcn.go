@@ -24,9 +24,8 @@ const timeFormat = time.RFC3339
 // OCI lifecycle states. Real VCN resources report these rather than EC2's
 // lowercase ones, and the wire layer passes them straight through.
 const (
-	StateAvailable = "AVAILABLE"
-	StateDetached  = "DETACHED"
-	StateAttached  = "ATTACHED"
+	StateDetached = "DETACHED"
+	StateAttached = "ATTACHED"
 )
 
 // OCID resource type segments.
@@ -204,7 +203,7 @@ func (m *Mock) CreateVPC(_ context.Context, cfg driver.VPCConfig) (*driver.VPCIn
 	v := &vcnData{
 		ID:         id,
 		CIDRBlocks: []string{cfg.CIDRBlock},
-		State:      StateAvailable,
+		State:      driver.OCIStateAvailable,
 		Tags:       copyTags(cfg.Tags),
 		DNSSupport: true,
 	}
@@ -350,14 +349,6 @@ func (m *Mock) RemoveVPCTags(_ context.Context, id string, keys []string) error 
 	return nil
 }
 
-// DefaultResources names the resources OCI creates alongside a VCN and
-// reports on the VCN itself. The portable VPC projection has no room for them.
-type DefaultResources struct {
-	RouteTableID   string
-	SecurityListID string
-	DHCPOptionsID  string
-}
-
 // VCNCIDRs returns every CIDR block a VCN carries, primary first. It is part
 // of the same optional capability as Scope: the portable VPC projection holds
 // a single block, while OCI lets a VCN carry several.
@@ -443,16 +434,16 @@ func (m *Mock) RemoveVCNCIDR(_ context.Context, vcnID, cidr string) error {
 }
 
 // Defaults returns the default resources created with a VCN.
-func (m *Mock) Defaults(vcnID string) DefaultResources {
+func (m *Mock) Defaults(vcnID string) driver.OCIDefaultResources {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	v, ok := m.vcns.Get(vcnID)
 	if !ok {
-		return DefaultResources{}
+		return driver.OCIDefaultResources{}
 	}
 
-	return DefaultResources{
+	return driver.OCIDefaultResources{
 		RouteTableID:   v.DefaultRouteTableID,
 		SecurityListID: v.DefaultSecurityListID,
 		DHCPOptionsID:  v.DefaultDHCPOptionsID,

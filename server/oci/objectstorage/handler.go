@@ -45,7 +45,6 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	osprovider "github.com/stackshy/cloudemu/v2/providers/oci/objectstorage"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
@@ -104,52 +103,54 @@ const operationCopy = "COPY_OBJECT"
 type Extras interface {
 	Namespace() string
 	Region() string
-	Metadata(ctx context.Context) osprovider.NamespaceMetadata
+	Metadata(ctx context.Context) driver.OCINamespaceMetadata
 	Scope(bucket string) scope.Scope
 
-	CreateBucketWith(ctx context.Context, spec osprovider.BucketSpec) (*osprovider.Bucket, error)
-	BucketDetails(ctx context.Context, name string) (*osprovider.Bucket, error)
-	UpdateBucket(ctx context.Context, name string, upd osprovider.BucketUpdate) (*osprovider.Bucket, error)
-	ListBucketsIn(ctx context.Context, compartmentID string) ([]osprovider.Bucket, error)
+	CreateBucketWith(ctx context.Context, spec driver.OCIBucketSpec) (*driver.OCIBucket, error)
+	BucketDetails(ctx context.Context, name string) (*driver.OCIBucket, error)
+	UpdateBucket(ctx context.Context, name string, upd driver.OCIBucketUpdate) (*driver.OCIBucket, error)
+	ListBucketsIn(ctx context.Context, compartmentID string) ([]driver.OCIBucket, error)
 
 	PutObjectWith(
-		ctx context.Context, bucket, key string, data []byte, opts osprovider.PutOptions,
-	) (*osprovider.ObjectDetails, error)
-	ObjectDetailsOf(ctx context.Context, bucket, key string) (*osprovider.ObjectDetails, error)
+		ctx context.Context, bucket, key string, data []byte, opts driver.OCIPutOptions,
+	) (*driver.OCIObjectDetails, error)
+	ObjectDetailsOf(ctx context.Context, bucket, key string) (*driver.OCIObjectDetails, error)
 	ListObjectDetails(
 		ctx context.Context, bucket string, opts driver.ListOptions,
-	) ([]osprovider.ObjectDetails, []string, string, error)
-	RenameObject(ctx context.Context, bucket, sourceName, newName string) (*osprovider.ObjectDetails, error)
+	) ([]driver.OCIObjectDetails, []string, string, error)
+	RenameObject(ctx context.Context, bucket, sourceName, newName string) (*driver.OCIObjectDetails, error)
 	UpdateObjectStorageTier(ctx context.Context, bucket, key, tier string) error
 
 	CreateMultipartUploadWith(
-		ctx context.Context, bucket string, spec osprovider.MultipartUploadSpec,
+		ctx context.Context, bucket string, spec driver.OCIMultipartUploadSpec,
 	) (*driver.MultipartUpload, error)
 
 	CreateRetentionRule(
-		ctx context.Context, bucket string, spec osprovider.RetentionRuleSpec,
-	) (*osprovider.RetentionRule, error)
-	GetRetentionRule(ctx context.Context, bucket, ruleID string) (*osprovider.RetentionRule, error)
-	ListRetentionRules(ctx context.Context, bucket string) ([]osprovider.RetentionRule, error)
+		ctx context.Context, bucket string, spec driver.OCIRetentionRuleSpec,
+	) (*driver.OCIRetentionRule, error)
+	GetRetentionRule(ctx context.Context, bucket, ruleID string) (*driver.OCIRetentionRule, error)
+	ListRetentionRules(ctx context.Context, bucket string) ([]driver.OCIRetentionRule, error)
 	UpdateRetentionRule(
-		ctx context.Context, bucket, ruleID string, spec osprovider.RetentionRuleSpec,
-	) (*osprovider.RetentionRule, error)
+		ctx context.Context, bucket, ruleID string, spec driver.OCIRetentionRuleSpec,
+	) (*driver.OCIRetentionRule, error)
 	DeleteRetentionRule(ctx context.Context, bucket, ruleID string) error
 
-	CreatePAR(ctx context.Context, bucket string, spec osprovider.PARSpec) (*osprovider.PreauthenticatedRequest, error)
-	GetPAR(ctx context.Context, bucket, parID string) (*osprovider.PreauthenticatedRequest, error)
-	ListPARs(ctx context.Context, bucket, objectNamePrefix string) ([]osprovider.PreauthenticatedRequest, error)
+	CreatePAR(ctx context.Context, bucket string, spec driver.OCIPARSpec) (*driver.OCIPreauthenticatedRequest, error)
+	GetPAR(ctx context.Context, bucket, parID string) (*driver.OCIPreauthenticatedRequest, error)
+	ListPARs(ctx context.Context, bucket, objectNamePrefix string) ([]driver.OCIPreauthenticatedRequest, error)
 	DeletePAR(ctx context.Context, bucket, parID string) error
-	ResolvePAR(ctx context.Context, token string) (*osprovider.PreauthenticatedRequest, error)
+	ResolvePAR(ctx context.Context, token string) (*driver.OCIPreauthenticatedRequest, error)
+	PARAllows(par *driver.OCIPreauthenticatedRequest, method, object string) bool
+	PARAllowsListing(par *driver.OCIPreauthenticatedRequest) bool
 
 	PutLifecyclePolicy(
-		ctx context.Context, bucket string, rules []osprovider.LifecycleRule,
-	) (*osprovider.LifecyclePolicy, error)
-	GetLifecyclePolicy(ctx context.Context, bucket string) (*osprovider.LifecyclePolicy, error)
+		ctx context.Context, bucket string, rules []driver.OCILifecycleRule,
+	) (*driver.OCILifecyclePolicy, error)
+	GetLifecyclePolicy(ctx context.Context, bucket string) (*driver.OCILifecyclePolicy, error)
 	DeleteLifecyclePolicy(ctx context.Context, bucket string) error
 
 	DeleteBucketIf(ctx context.Context, name, ifMatch string) error
-	CopyObjectWith(ctx context.Context, spec osprovider.CopySpec) error
+	CopyObjectWith(ctx context.Context, spec driver.OCICopySpec) error
 	DeleteObjectIf(ctx context.Context, bucket, key, versionID, ifMatch string) (string, bool, error)
 
 	AllowAnonymousRead(ctx context.Context, bucket string, list bool) error

@@ -3230,6 +3230,12 @@ services/notification/driver.Notification.Publish(context.Context, PublishInput)
 services/notification/driver.Notification.Subscribe(context.Context, SubscriptionConfig) (*SubscriptionInfo, error)
 services/notification/driver.Notification.Unsubscribe(context.Context, string) error
 services/notification/driver.Notification.UpdateTopic(context.Context, TopicConfig) (*TopicInfo, error)
+services/ocm/driver.OCM.CreateCluster(context.Context, ClusterInput) (*Cluster, error)
+services/ocm/driver.OCM.DeleteCluster(context.Context, string) error
+services/ocm/driver.OCM.GetCluster(context.Context, string) (*Cluster, error)
+services/ocm/driver.OCM.Kubeconfig(context.Context, string) ([]byte, error)
+services/ocm/driver.OCM.ListClusters(context.Context) []Cluster
+services/ocm/driver.OCM.MintToken() AccessToken
 services/opensearch/driver.OpenSearch.AcceptInboundConnection(context.Context, string) (*InboundConnection, error)
 services/opensearch/driver.OpenSearch.AddDataSource(context.Context, string, DataSource) (string, error)
 services/opensearch/driver.OpenSearch.AddDirectQueryDataSource(context.Context, DirectQueryDataSource) (string, error)

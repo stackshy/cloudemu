@@ -21,14 +21,14 @@ func checkBootVolumeSize(size int) error {
 // m.mu.
 func (m *Mock) newBootVolume(ad, imageID, displayName string, sizeInGBs int) string {
 	id := m.newOCID(typeBootVolume)
-	bv := &BootVolume{
+	bv := &driver.OCIBootVolume{
 		ID:                 id,
 		AvailabilityDomain: ad,
 		DisplayName:        bootVolumeName(displayName),
 		SizeInGBs:          sizeInGBs,
 		VpusPerGB:          defaultVpusPerGB,
 		ImageID:            imageID,
-		SourceDetails:      SourceDetails{SourceType: sourceImage, ID: imageID},
+		SourceDetails:      driver.OCISourceDetails{SourceType: sourceImage, ID: imageID},
 		LifecycleState:     StateAvailable,
 		IsHydrated:         true,
 		TimeCreated:        m.now(),
@@ -45,7 +45,7 @@ func (m *Mock) newBootVolume(ad, imageID, displayName string, sizeInGBs int) str
 // caller holds m.mu.
 func (m *Mock) attachBootVolume(instanceID, bootVolumeID, ad string) string {
 	id := m.newOCID(typeBootVolumeAttachment)
-	a := &BootVolumeAttachment{
+	a := &driver.OCIBootVolumeAttachment{
 		ID:                 id,
 		InstanceID:         instanceID,
 		BootVolumeID:       bootVolumeID,
@@ -76,7 +76,7 @@ func (m *Mock) addVNICAttachment(instanceID string, at placement, displayName st
 		ad = inst.AD
 	}
 
-	a := &VNICAttachment{
+	a := &driver.OCIVNICAttachment{
 		ID:                 id,
 		InstanceID:         instanceID,
 		VNICID:             at.VNICID,
@@ -96,8 +96,8 @@ func (m *Mock) addVNICAttachment(instanceID string, at placement, displayName st
 // CreateBootVolume creates a standalone boot volume, cloned from another boot
 // volume or restored from a backup.
 //
-//nolint:gocritic // hugeParam: BootVolume is the value type being stored.
-func (m *Mock) CreateBootVolume(_ context.Context, spec BootVolume) (*BootVolume, error) {
+//nolint:gocritic // hugeParam: OCIBootVolume is the value type being stored.
+func (m *Mock) CreateBootVolume(_ context.Context, spec driver.OCIBootVolume) (*driver.OCIBootVolume, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -138,7 +138,7 @@ func (m *Mock) CreateBootVolume(_ context.Context, spec BootVolume) (*BootVolume
 }
 
 // validateBootSource checks a boot volume's source exists. The caller holds m.mu.
-func (m *Mock) validateBootSource(source SourceDetails) error {
+func (m *Mock) validateBootSource(source driver.OCISourceDetails) error {
 	switch source.SourceType {
 	case "":
 		return nil
@@ -162,7 +162,7 @@ func (m *Mock) validateBootSource(source SourceDetails) error {
 }
 
 // GetBootVolume returns one boot volume.
-func (m *Mock) GetBootVolume(_ context.Context, id string) (*BootVolume, error) {
+func (m *Mock) GetBootVolume(_ context.Context, id string) (*driver.OCIBootVolume, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -177,17 +177,17 @@ func (m *Mock) GetBootVolume(_ context.Context, id string) (*BootVolume, error) 
 }
 
 // ListBootVolumes returns the boot volumes in a compartment.
-func (m *Mock) ListBootVolumes(_ context.Context, compartmentID string) ([]BootVolume, error) {
+func (m *Mock) ListBootVolumes(_ context.Context, compartmentID string) ([]driver.OCIBootVolume, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	return listScoped(m, m.bootVolumes, compartmentID,
-		func(bv *BootVolume) string { return bv.ID }, nil), nil
+		func(bv *driver.OCIBootVolume) string { return bv.ID }, nil), nil
 }
 
 // UpdateBootVolume changes a boot volume's display name, size and tags.
-func (m *Mock) UpdateBootVolume(_ context.Context, id string, upd Update, sizeInGBs, vpusPerGB int) (
-	*BootVolume, error,
+func (m *Mock) UpdateBootVolume(_ context.Context, id string, upd driver.OCIUpdate, sizeInGBs, vpusPerGB int) (
+	*driver.OCIBootVolume, error,
 ) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -208,7 +208,7 @@ func (m *Mock) UpdateBootVolume(_ context.Context, id string, upd Update, sizeIn
 		}
 	}
 
-	m.bootVolumes.Update(id, func(v *BootVolume) *BootVolume {
+	m.bootVolumes.Update(id, func(v *driver.OCIBootVolume) *driver.OCIBootVolume {
 		if upd.DisplayName != nil {
 			v.DisplayName = *upd.DisplayName
 		}
@@ -260,20 +260,20 @@ func (m *Mock) DeleteBootVolume(_ context.Context, id string) error {
 // ListBootVolumeAttachments returns the boot volume attachments in a
 // compartment, narrowed to an instance or a boot volume when either is named.
 func (m *Mock) ListBootVolumeAttachments(_ context.Context, compartmentID, instanceID, bootVolumeID string) (
-	[]BootVolumeAttachment, error,
+	[]driver.OCIBootVolumeAttachment, error,
 ) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	return listScoped(m, m.bootAttach, compartmentID,
-		func(a *BootVolumeAttachment) string { return a.ID },
-		func(a *BootVolumeAttachment) bool {
+		func(a *driver.OCIBootVolumeAttachment) string { return a.ID },
+		func(a *driver.OCIBootVolumeAttachment) bool {
 			return matchesBoth(instanceID, a.InstanceID, bootVolumeID, a.BootVolumeID)
 		}), nil
 }
 
 // GetBootVolumeAttachment returns one boot volume attachment.
-func (m *Mock) GetBootVolumeAttachment(_ context.Context, id string) (*BootVolumeAttachment, error) {
+func (m *Mock) GetBootVolumeAttachment(_ context.Context, id string) (*driver.OCIBootVolumeAttachment, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -289,7 +289,7 @@ func (m *Mock) GetBootVolumeAttachment(_ context.Context, id string) (*BootVolum
 
 // AttachBootVolume attaches a boot volume to a stopped instance.
 func (m *Mock) AttachBootVolume(_ context.Context, instanceID, bootVolumeID, displayName string) (
-	*BootVolumeAttachment, error,
+	*driver.OCIBootVolumeAttachment, error,
 ) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -352,20 +352,20 @@ func (m *Mock) DetachBootVolume(_ context.Context, attachmentID string) error {
 // ListVNICAttachments returns the VNIC attachments in a compartment, narrowed
 // to an instance or a VNIC when either is named.
 func (m *Mock) ListVNICAttachments(_ context.Context, compartmentID, instanceID, vnicID string) (
-	[]VNICAttachment, error,
+	[]driver.OCIVNICAttachment, error,
 ) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	return listScoped(m, m.vnicAttach, compartmentID,
-		func(a *VNICAttachment) string { return a.ID },
-		func(a *VNICAttachment) bool {
+		func(a *driver.OCIVNICAttachment) string { return a.ID },
+		func(a *driver.OCIVNICAttachment) bool {
 			return matchesBoth(instanceID, a.InstanceID, vnicID, a.VNICID)
 		}), nil
 }
 
 // GetVNICAttachment returns one VNIC attachment.
-func (m *Mock) GetVNICAttachment(_ context.Context, id string) (*VNICAttachment, error) {
+func (m *Mock) GetVNICAttachment(_ context.Context, id string) (*driver.OCIVNICAttachment, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -382,7 +382,7 @@ func (m *Mock) GetVNICAttachment(_ context.Context, id string) (*VNICAttachment,
 // AttachVNIC adds a secondary VNIC to an instance, creating it in the VCN
 // service and recording the attachment.
 func (m *Mock) AttachVNIC(ctx context.Context, instanceID, subnetID, displayName, hostname string, nsgIDs []string) (
-	*VNICAttachment, error,
+	*driver.OCIVNICAttachment, error,
 ) {
 	net := m.networking()
 	if net == nil {
@@ -413,7 +413,7 @@ func (m *Mock) AttachVNIC(ctx context.Context, instanceID, subnetID, displayName
 // instance still exists.
 //
 //nolint:gocritic // hugeParam: placement is the value type being recorded.
-func (m *Mock) recordVNICAttachment(instanceID string, at placement, displayName string) (*VNICAttachment, error) {
+func (m *Mock) recordVNICAttachment(instanceID string, at placement, displayName string) (*driver.OCIVNICAttachment, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

@@ -4,11 +4,12 @@ import (
 	"context"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/logging/driver"
 )
 
 // CreateGroup creates a log group. OCI-only: the portable driver has no
 // compartment or description.
-func (m *Mock) CreateGroup(_ context.Context, spec LogGroupSpec) (*LogGroup, error) {
+func (m *Mock) CreateGroup(_ context.Context, spec driver.OCILogGroupSpec) (*driver.OCILogGroup, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -16,7 +17,7 @@ func (m *Mock) CreateGroup(_ context.Context, spec LogGroupSpec) (*LogGroup, err
 }
 
 // createGroup is CreateGroup with mu already held.
-func (m *Mock) createGroup(spec LogGroupSpec) (*LogGroup, error) {
+func (m *Mock) createGroup(spec driver.OCILogGroupSpec) (*driver.OCILogGroup, error) {
 	if err := requireName(spec.DisplayName, "log group displayName"); err != nil {
 		return nil, err
 	}
@@ -33,7 +34,7 @@ func (m *Mock) createGroup(spec LogGroupSpec) (*LogGroup, error) {
 	}
 
 	now := m.now()
-	g := &LogGroup{
+	g := &driver.OCILogGroup{
 		ID:               m.newOCID(typeLogGroup),
 		CompartmentID:    compartment,
 		DisplayName:      spec.DisplayName,
@@ -47,13 +48,13 @@ func (m *Mock) createGroup(spec LogGroupSpec) (*LogGroup, error) {
 
 	m.groups.Set(g.ID, g)
 
-	out := g.clone()
+	out := cloneGroup(g)
 
 	return &out, nil
 }
 
 // GetGroup returns a log group by OCID.
-func (m *Mock) GetGroup(_ context.Context, id string) (*LogGroup, error) {
+func (m *Mock) GetGroup(_ context.Context, id string) (*driver.OCILogGroup, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -62,7 +63,7 @@ func (m *Mock) GetGroup(_ context.Context, id string) (*LogGroup, error) {
 		return nil, cerrors.Newf(cerrors.NotFound, "log group %q not found", id)
 	}
 
-	out := g.clone()
+	out := cloneGroup(g)
 
 	return &out, nil
 }
@@ -70,7 +71,7 @@ func (m *Mock) GetGroup(_ context.Context, id string) (*LogGroup, error) {
 // ListGroups returns the log groups in a compartment, optionally narrowed to
 // one display name. Matching is exact: real OCI descends the compartment tree
 // only when the caller asks it to.
-func (m *Mock) ListGroups(_ context.Context, compartmentID, displayName string) ([]LogGroup, error) {
+func (m *Mock) ListGroups(_ context.Context, compartmentID, displayName string) ([]driver.OCILogGroup, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -78,7 +79,7 @@ func (m *Mock) ListGroups(_ context.Context, compartmentID, displayName string) 
 		return nil, err
 	}
 
-	out := make([]LogGroup, 0, m.groups.Len())
+	out := make([]driver.OCILogGroup, 0, m.groups.Len())
 
 	for _, g := range m.groups.SortedValues() {
 		if g.CompartmentID != compartmentID {
@@ -89,14 +90,14 @@ func (m *Mock) ListGroups(_ context.Context, compartmentID, displayName string) 
 			continue
 		}
 
-		out = append(out, g.clone())
+		out = append(out, cloneGroup(g))
 	}
 
 	return out, nil
 }
 
 // UpdateGroup replaces the mutable fields of a log group.
-func (m *Mock) UpdateGroup(_ context.Context, id string, u LogGroupUpdate) (*LogGroup, error) {
+func (m *Mock) UpdateGroup(_ context.Context, id string, u driver.OCILogGroupUpdate) (*driver.OCILogGroup, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -124,7 +125,7 @@ func (m *Mock) UpdateGroup(_ context.Context, id string, u LogGroupUpdate) (*Log
 
 	g.TimeLastModified = m.now()
 
-	out := g.clone()
+	out := cloneGroup(g)
 
 	return &out, nil
 }

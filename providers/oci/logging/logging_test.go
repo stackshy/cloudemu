@@ -35,10 +35,10 @@ func newMock(t *testing.T) *ocilogging.Mock {
 }
 
 // newGroup creates a log group and returns it, failing the test on error.
-func newGroup(t *testing.T, m *ocilogging.Mock, compartmentID, name string) *ocilogging.LogGroup {
+func newGroup(t *testing.T, m *ocilogging.Mock, compartmentID, name string) *driver.OCILogGroup {
 	t.Helper()
 
-	g, err := m.CreateGroup(context.Background(), ocilogging.LogGroupSpec{
+	g, err := m.CreateGroup(context.Background(), driver.OCILogGroupSpec{
 		CompartmentID: compartmentID,
 		DisplayName:   name,
 	})
@@ -48,10 +48,10 @@ func newGroup(t *testing.T, m *ocilogging.Mock, compartmentID, name string) *oci
 }
 
 // newCustomLog creates an enabled custom log in a group.
-func newCustomLog(t *testing.T, m *ocilogging.Mock, groupID, name string) *ocilogging.Log {
+func newCustomLog(t *testing.T, m *ocilogging.Mock, groupID, name string) *driver.OCILog {
 	t.Helper()
 
-	l, err := m.CreateLog(context.Background(), groupID, ocilogging.LogSpec{
+	l, err := m.CreateLog(context.Background(), groupID, driver.OCILogSpec{
 		DisplayName: name,
 		LogType:     ocilogging.LogTypeCustom,
 		IsEnabled:   true,
@@ -66,26 +66,26 @@ func TestCreateGroup(t *testing.T) {
 
 	tests := []struct {
 		name       string
-		spec       ocilogging.LogGroupSpec
+		spec       driver.OCILogGroupSpec
 		existing   string
 		expectCode cerrors.Code
 	}{
 		{
 			name: "success",
-			spec: ocilogging.LogGroupSpec{CompartmentID: compartmentA, DisplayName: "app-logs"},
+			spec: driver.OCILogGroupSpec{CompartmentID: compartmentA, DisplayName: "app-logs"},
 		},
 		{
 			name: "compartment defaults to the configured one",
-			spec: ocilogging.LogGroupSpec{DisplayName: "app-logs"},
+			spec: driver.OCILogGroupSpec{DisplayName: "app-logs"},
 		},
 		{
 			name:       "display name is required",
-			spec:       ocilogging.LogGroupSpec{CompartmentID: compartmentA},
+			spec:       driver.OCILogGroupSpec{CompartmentID: compartmentA},
 			expectCode: cerrors.InvalidArgument,
 		},
 		{
 			name:       "already exists",
-			spec:       ocilogging.LogGroupSpec{CompartmentID: compartmentA, DisplayName: "dup"},
+			spec:       driver.OCILogGroupSpec{CompartmentID: compartmentA, DisplayName: "dup"},
 			existing:   "dup",
 			expectCode: cerrors.AlreadyExists,
 		},
@@ -196,7 +196,7 @@ func TestUpdateGroup(t *testing.T) {
 		m := newMock(t)
 		g := newGroup(t, m, compartmentA, "app-logs")
 
-		got, err := m.UpdateGroup(ctx, g.ID, ocilogging.LogGroupUpdate{
+		got, err := m.UpdateGroup(ctx, g.ID, driver.OCILogGroupUpdate{
 			DisplayName:  &rename,
 			FreeformTags: map[string]string{"env": "prod"},
 		})
@@ -210,7 +210,7 @@ func TestUpdateGroup(t *testing.T) {
 		g := newGroup(t, m, compartmentA, "app-logs")
 		newGroup(t, m, compartmentA, rename)
 
-		_, err := m.UpdateGroup(ctx, g.ID, ocilogging.LogGroupUpdate{DisplayName: &rename})
+		_, err := m.UpdateGroup(ctx, g.ID, driver.OCILogGroupUpdate{DisplayName: &rename})
 		require.Error(t, err)
 		assert.Equal(t, cerrors.AlreadyExists, cerrors.GetCode(err))
 	})
@@ -218,7 +218,7 @@ func TestUpdateGroup(t *testing.T) {
 	t.Run("not found", func(t *testing.T) {
 		m := newMock(t)
 
-		_, err := m.UpdateGroup(ctx, "ocid1.loggroup.oc1.iad.missing", ocilogging.LogGroupUpdate{})
+		_, err := m.UpdateGroup(ctx, "ocid1.loggroup.oc1.iad.missing", driver.OCILogGroupUpdate{})
 		require.Error(t, err)
 		assert.Equal(t, cerrors.NotFound, cerrors.GetCode(err))
 	})
@@ -284,53 +284,53 @@ func TestCreateLog(t *testing.T) {
 
 	tests := []struct {
 		name       string
-		spec       ocilogging.LogSpec
+		spec       driver.OCILogSpec
 		existing   string
 		group      string
 		expectCode cerrors.Code
 	}{
 		{
 			name: "custom log",
-			spec: ocilogging.LogSpec{DisplayName: "stdout", LogType: ocilogging.LogTypeCustom, IsEnabled: true},
+			spec: driver.OCILogSpec{DisplayName: "stdout", LogType: ocilogging.LogTypeCustom, IsEnabled: true},
 		},
 		{
 			name: "log type defaults to custom",
-			spec: ocilogging.LogSpec{DisplayName: "stdout", IsEnabled: true},
+			spec: driver.OCILogSpec{DisplayName: "stdout", IsEnabled: true},
 		},
 		{
 			name: "service log with a source",
-			spec: ocilogging.LogSpec{
+			spec: driver.OCILogSpec{
 				DisplayName: "flowlogs",
 				LogType:     ocilogging.LogTypeService,
-				Configuration: &ocilogging.LogConfiguration{
-					Source: ocilogging.LogSource{Service: "flowlogs", Resource: "ocid1.subnet.oc1.iad.a"},
+				Configuration: &driver.OCILogConfiguration{
+					Source: driver.OCILogSource{Service: "flowlogs", Resource: "ocid1.subnet.oc1.iad.a"},
 				},
 			},
 		},
 		{
 			name:       "service log without a source",
-			spec:       ocilogging.LogSpec{DisplayName: "flowlogs", LogType: ocilogging.LogTypeService},
+			spec:       driver.OCILogSpec{DisplayName: "flowlogs", LogType: ocilogging.LogTypeService},
 			expectCode: cerrors.InvalidArgument,
 		},
 		{
 			name:       "unknown log type",
-			spec:       ocilogging.LogSpec{DisplayName: "stdout", LogType: "WEIRD"},
+			spec:       driver.OCILogSpec{DisplayName: "stdout", LogType: "WEIRD"},
 			expectCode: cerrors.InvalidArgument,
 		},
 		{
 			name:       "display name is required",
-			spec:       ocilogging.LogSpec{},
+			spec:       driver.OCILogSpec{},
 			expectCode: cerrors.InvalidArgument,
 		},
 		{
 			name:       "already exists in the group",
-			spec:       ocilogging.LogSpec{DisplayName: "stdout"},
+			spec:       driver.OCILogSpec{DisplayName: "stdout"},
 			existing:   "stdout",
 			expectCode: cerrors.AlreadyExists,
 		},
 		{
 			name:       "unknown log group",
-			spec:       ocilogging.LogSpec{DisplayName: "stdout"},
+			spec:       driver.OCILogSpec{DisplayName: "stdout"},
 			group:      "ocid1.loggroup.oc1.iad.missing",
 			expectCode: cerrors.NotFound,
 		},
@@ -386,27 +386,27 @@ func TestListLogs(t *testing.T) {
 	g := newGroup(t, m, compartmentA, "app-logs")
 	newCustomLog(t, m, g.ID, "stdout")
 
-	_, err := m.CreateLog(ctx, g.ID, ocilogging.LogSpec{
+	_, err := m.CreateLog(ctx, g.ID, driver.OCILogSpec{
 		DisplayName: "flowlogs",
 		LogType:     ocilogging.LogTypeService,
-		Configuration: &ocilogging.LogConfiguration{
-			Source: ocilogging.LogSource{Service: "flowlogs", Resource: "ocid1.subnet.oc1.iad.a"},
+		Configuration: &driver.OCILogConfiguration{
+			Source: driver.OCILogSource{Service: "flowlogs", Resource: "ocid1.subnet.oc1.iad.a"},
 		},
 	})
 	require.NoError(t, err)
 
 	tests := []struct {
 		name   string
-		filter ocilogging.LogFilter
+		filter driver.OCILogFilter
 		expect int
 	}{
 		{name: "unfiltered", expect: 2},
-		{name: "by display name", filter: ocilogging.LogFilter{DisplayName: "stdout"}, expect: 1},
-		{name: "by log type", filter: ocilogging.LogFilter{LogType: ocilogging.LogTypeService}, expect: 1},
-		{name: "by source service", filter: ocilogging.LogFilter{SourceService: "flowlogs"}, expect: 1},
-		{name: "by source resource", filter: ocilogging.LogFilter{SourceResource: "ocid1.subnet.oc1.iad.a"}, expect: 1},
-		{name: "by lifecycle state", filter: ocilogging.LogFilter{LifecycleState: ocilogging.StateActive}, expect: 2},
-		{name: "no match", filter: ocilogging.LogFilter{DisplayName: "nope"}, expect: 0},
+		{name: "by display name", filter: driver.OCILogFilter{DisplayName: "stdout"}, expect: 1},
+		{name: "by log type", filter: driver.OCILogFilter{LogType: ocilogging.LogTypeService}, expect: 1},
+		{name: "by source service", filter: driver.OCILogFilter{SourceService: "flowlogs"}, expect: 1},
+		{name: "by source resource", filter: driver.OCILogFilter{SourceResource: "ocid1.subnet.oc1.iad.a"}, expect: 1},
+		{name: "by lifecycle state", filter: driver.OCILogFilter{LifecycleState: ocilogging.StateActive}, expect: 2},
+		{name: "no match", filter: driver.OCILogFilter{DisplayName: "nope"}, expect: 0},
 	}
 
 	for _, tc := range tests {
@@ -418,7 +418,7 @@ func TestListLogs(t *testing.T) {
 	}
 
 	t.Run("unknown log group", func(t *testing.T) {
-		_, err := m.ListLogs(ctx, "ocid1.loggroup.oc1.iad.missing", ocilogging.LogFilter{})
+		_, err := m.ListLogs(ctx, "ocid1.loggroup.oc1.iad.missing", driver.OCILogFilter{})
 		require.Error(t, err)
 		assert.Equal(t, cerrors.NotFound, cerrors.GetCode(err))
 	})
@@ -433,7 +433,7 @@ func TestUpdateAndDeleteLog(t *testing.T) {
 	disabled := false
 	retention := 90
 
-	updated, err := m.UpdateLog(ctx, g.ID, l.ID, ocilogging.LogUpdate{
+	updated, err := m.UpdateLog(ctx, g.ID, l.ID, driver.OCILogUpdate{
 		IsEnabled:         &disabled,
 		RetentionDuration: &retention,
 	})
@@ -454,10 +454,10 @@ func TestPutLogs(t *testing.T) {
 		g := newGroup(t, m, compartmentA, "app-logs")
 		l := newCustomLog(t, m, g.ID, "stdout")
 
-		require.NoError(t, m.PutLogs(ctx, l.ID, validBatches([]ocilogging.LogEntryBatch{{
+		require.NoError(t, m.PutLogs(ctx, l.ID, validBatches([]driver.OCILogEntryBatch{{
 			Source: "host-a",
 			Type:   "custom",
-			Entries: []ocilogging.LogEntryItem{
+			Entries: []driver.OCILogEntryItem{
 				{Data: "first", Time: when},
 				{Data: "second"},
 			},
@@ -486,12 +486,12 @@ func TestPutLogs(t *testing.T) {
 		m := newMock(t)
 		g := newGroup(t, m, compartmentA, "app-logs")
 
-		l, err := m.CreateLog(ctx, g.ID, ocilogging.LogSpec{
+		l, err := m.CreateLog(ctx, g.ID, driver.OCILogSpec{
 			DisplayName: "flowlogs",
 			LogType:     ocilogging.LogTypeService,
 			IsEnabled:   true,
-			Configuration: &ocilogging.LogConfiguration{
-				Source: ocilogging.LogSource{Service: "flowlogs", Resource: "ocid1.subnet.oc1.iad.a"},
+			Configuration: &driver.OCILogConfiguration{
+				Source: driver.OCILogSource{Service: "flowlogs", Resource: "ocid1.subnet.oc1.iad.a"},
 			},
 		})
 		require.NoError(t, err)
@@ -505,10 +505,10 @@ func TestPutLogs(t *testing.T) {
 		m := newMock(t)
 		g := newGroup(t, m, compartmentA, "app-logs")
 
-		l, err := m.CreateLog(ctx, g.ID, ocilogging.LogSpec{DisplayName: "stdout"})
+		l, err := m.CreateLog(ctx, g.ID, driver.OCILogSpec{DisplayName: "stdout"})
 		require.NoError(t, err)
 
-		err = m.PutLogs(ctx, l.ID, validBatches([]ocilogging.LogEntryBatch{{Entries: []ocilogging.LogEntryItem{{Data: "x"}}}}))
+		err = m.PutLogs(ctx, l.ID, validBatches([]driver.OCILogEntryBatch{{Entries: []driver.OCILogEntryItem{{Data: "x"}}}}))
 		require.Error(t, err)
 		assert.Equal(t, cerrors.FailedPrecondition, cerrors.GetCode(err))
 	})
@@ -680,7 +680,7 @@ func TestGroupNamesAreUniquePerCompartment(t *testing.T) {
 		g := newGroup(t, m, compartmentA, "free")
 
 		name := "taken"
-		_, err := m.UpdateGroup(ctx, g.ID, ocilogging.LogGroupUpdate{DisplayName: &name})
+		_, err := m.UpdateGroup(ctx, g.ID, driver.OCILogGroupUpdate{DisplayName: &name})
 		require.Error(t, err)
 		assert.Equal(t, cerrors.AlreadyExists, cerrors.GetCode(err))
 	})
@@ -691,7 +691,7 @@ func TestGroupNamesAreUniquePerCompartment(t *testing.T) {
 		g := newGroup(t, m, compartmentA, "free")
 
 		name := "taken"
-		updated, err := m.UpdateGroup(ctx, g.ID, ocilogging.LogGroupUpdate{DisplayName: &name})
+		updated, err := m.UpdateGroup(ctx, g.ID, driver.OCILogGroupUpdate{DisplayName: &name})
 		require.NoError(t, err)
 		assert.Equal(t, "taken", updated.DisplayName)
 	})
@@ -836,7 +836,7 @@ func TestPortableReadLimitIsBounded(t *testing.T) {
 func searchWithLimit(t *testing.T, m *ocilogging.Mock, limit int) error {
 	t.Helper()
 
-	_, err := m.SearchLogs(context.Background(), ocilogging.SearchRequest{
+	_, err := m.SearchLogs(context.Background(), driver.OCILogSearchRequest{
 		Query:     `search "` + compartmentA + `"`,
 		TimeStart: searchWindowStart,
 		TimeEnd:   searchWindowEnd,
@@ -852,12 +852,12 @@ func TestPortableReadLimitTruncates(t *testing.T) {
 	g := newGroup(t, m, compartmentA, "app-logs")
 	l := newCustomLog(t, m, g.ID, "stdout")
 
-	entries := make([]ocilogging.LogEntryItem, 5)
+	entries := make([]driver.OCILogEntryItem, 5)
 	for i := range entries {
-		entries[i] = ocilogging.LogEntryItem{Data: "line-" + strconv.Itoa(i), Time: searchWindowStart}
+		entries[i] = driver.OCILogEntryItem{Data: "line-" + strconv.Itoa(i), Time: searchWindowStart}
 	}
 
-	require.NoError(t, m.PutLogs(ctx, l.ID, validBatches([]ocilogging.LogEntryBatch{{Entries: entries}})))
+	require.NoError(t, m.PutLogs(ctx, l.ID, validBatches([]driver.OCILogEntryBatch{{Entries: entries}})))
 
 	events, err := m.GetLogEvents(ctx, &driver.LogQueryInput{LogGroup: "app-logs", Limit: 2})
 	require.NoError(t, err)
@@ -882,11 +882,11 @@ var (
 // log, and entries whose times are deliberately out of insertion order.
 type searchFixture struct {
 	m       *ocilogging.Mock
-	groupA  *ocilogging.LogGroup
-	groupB  *ocilogging.LogGroup
-	stdout  *ocilogging.Log
-	stderr  *ocilogging.Log
-	otherIn *ocilogging.Log
+	groupA  *driver.OCILogGroup
+	groupB  *driver.OCILogGroup
+	stdout  *driver.OCILog
+	stderr  *driver.OCILog
+	otherIn *driver.OCILog
 }
 
 func newSearchFixture(t *testing.T) *searchFixture {
@@ -904,27 +904,27 @@ func newSearchFixture(t *testing.T) *searchFixture {
 
 	at := func(min int) time.Time { return searchWindowStart.Add(time.Duration(min) * time.Minute) }
 
-	require.NoError(t, m.PutLogs(ctx, f.stdout.ID, validBatches([]ocilogging.LogEntryBatch{{
+	require.NoError(t, m.PutLogs(ctx, f.stdout.ID, validBatches([]driver.OCILogEntryBatch{{
 		Source:  "host-a",
 		Type:    "com.oraclecloud.custom",
 		Subject: "app",
-		Entries: []ocilogging.LogEntryItem{
+		Entries: []driver.OCILogEntryItem{
 			{ID: "e-30", Data: `{"level":"info","code":200}`, Time: at(30)},
 			{ID: "e-10", Data: `{"level":"error","code":500}`, Time: at(10)},
 			{ID: "e-20", Data: "plain text line", Time: at(20)},
 		},
 	}})))
 
-	require.NoError(t, m.PutLogs(ctx, f.stderr.ID, validBatches([]ocilogging.LogEntryBatch{{
+	require.NoError(t, m.PutLogs(ctx, f.stderr.ID, validBatches([]driver.OCILogEntryBatch{{
 		Source:  "host-b",
 		Type:    "com.oraclecloud.custom",
 		Subject: "sidecar",
-		Entries: []ocilogging.LogEntryItem{{ID: "e-40", Data: `{"level":"warn"}`, Time: at(40)}},
+		Entries: []driver.OCILogEntryItem{{ID: "e-40", Data: `{"level":"warn"}`, Time: at(40)}},
 	}})))
 
-	require.NoError(t, m.PutLogs(ctx, f.otherIn.ID, validBatches([]ocilogging.LogEntryBatch{{
+	require.NoError(t, m.PutLogs(ctx, f.otherIn.ID, validBatches([]driver.OCILogEntryBatch{{
 		Source:  "host-c",
-		Entries: []ocilogging.LogEntryItem{{ID: "e-50", Data: "audit line", Time: at(50)}},
+		Entries: []driver.OCILogEntryItem{{ID: "e-50", Data: "audit line", Time: at(50)}},
 	}})))
 
 	return f
@@ -935,7 +935,7 @@ func newSearchFixture(t *testing.T) *searchFixture {
 func (f *searchFixture) search(t *testing.T, query string) []string {
 	t.Helper()
 
-	res, err := f.m.SearchLogs(context.Background(), ocilogging.SearchRequest{
+	res, err := f.m.SearchLogs(context.Background(), driver.OCILogSearchRequest{
 		Query:     query,
 		TimeStart: searchWindowStart,
 		TimeEnd:   searchWindowEnd,
@@ -1047,13 +1047,13 @@ func TestSearchSortIsStableOnEqualTimes(t *testing.T) {
 	l := newCustomLog(t, m, g.ID, "stdout")
 
 	same := searchWindowStart.Add(time.Minute)
-	require.NoError(t, m.PutLogs(ctx, l.ID, validBatches([]ocilogging.LogEntryBatch{{Entries: []ocilogging.LogEntryItem{
+	require.NoError(t, m.PutLogs(ctx, l.ID, validBatches([]driver.OCILogEntryBatch{{Entries: []driver.OCILogEntryItem{
 		{ID: "e-c", Data: "c", Time: same},
 		{ID: "e-a", Data: "a", Time: same},
 		{ID: "e-b", Data: "b", Time: same},
 	}}})))
 
-	res, err := m.SearchLogs(ctx, ocilogging.SearchRequest{
+	res, err := m.SearchLogs(ctx, driver.OCILogSearchRequest{
 		Query:     `search "` + compartmentA + `" | sort by datetime desc`,
 		TimeStart: searchWindowStart,
 		TimeEnd:   searchWindowEnd,
@@ -1191,7 +1191,7 @@ func TestSearchTimeWindowAndFieldInfo(t *testing.T) {
 	f := newSearchFixture(t)
 
 	t.Run("the window is half-open", func(t *testing.T) {
-		res, err := f.m.SearchLogs(ctx, ocilogging.SearchRequest{
+		res, err := f.m.SearchLogs(ctx, driver.OCILogSearchRequest{
 			Query:     `search "` + compartmentA + `"`,
 			TimeStart: searchWindowStart.Add(20 * time.Minute),
 			TimeEnd:   searchWindowStart.Add(40 * time.Minute),
@@ -1203,7 +1203,7 @@ func TestSearchTimeWindowAndFieldInfo(t *testing.T) {
 	})
 
 	t.Run("field info is returned on request", func(t *testing.T) {
-		res, err := f.m.SearchLogs(ctx, ocilogging.SearchRequest{
+		res, err := f.m.SearchLogs(ctx, driver.OCILogSearchRequest{
 			Query:           `search "` + compartmentA + `"`,
 			TimeStart:       searchWindowStart,
 			TimeEnd:         searchWindowEnd,
@@ -1215,7 +1215,7 @@ func TestSearchTimeWindowAndFieldInfo(t *testing.T) {
 	})
 
 	t.Run("field info is withheld otherwise", func(t *testing.T) {
-		res, err := f.m.SearchLogs(ctx, ocilogging.SearchRequest{
+		res, err := f.m.SearchLogs(ctx, driver.OCILogSearchRequest{
 			Query:     `search "` + compartmentA + `"`,
 			TimeStart: searchWindowStart,
 			TimeEnd:   searchWindowEnd,
@@ -1225,7 +1225,7 @@ func TestSearchTimeWindowAndFieldInfo(t *testing.T) {
 	})
 
 	t.Run("the limit truncates after sorting", func(t *testing.T) {
-		res, err := f.m.SearchLogs(ctx, ocilogging.SearchRequest{
+		res, err := f.m.SearchLogs(ctx, driver.OCILogSearchRequest{
 			Query:     `search "` + compartmentA + `" | sort by datetime desc`,
 			TimeStart: searchWindowStart,
 			TimeEnd:   searchWindowEnd,
@@ -1238,7 +1238,7 @@ func TestSearchTimeWindowAndFieldInfo(t *testing.T) {
 	})
 
 	t.Run("an entry carries the log it came from", func(t *testing.T) {
-		res, err := f.m.SearchLogs(ctx, ocilogging.SearchRequest{
+		res, err := f.m.SearchLogs(ctx, driver.OCILogSearchRequest{
 			Query:     `search "` + compartmentA + `/` + f.groupA.ID + `/` + f.stderr.ID + `"`,
 			TimeStart: searchWindowStart,
 			TimeEnd:   searchWindowEnd,
@@ -1310,7 +1310,7 @@ func TestSearchRejectsWhatItDoesNotModel(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := f.m.SearchLogs(context.Background(), ocilogging.SearchRequest{
+			_, err := f.m.SearchLogs(context.Background(), driver.OCILogSearchRequest{
 				Query:     tc.query,
 				TimeStart: searchWindowStart,
 				TimeEnd:   searchWindowEnd,
@@ -1350,7 +1350,7 @@ func TestSearchRequiresATimeRange(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := f.m.SearchLogs(ctx, ocilogging.SearchRequest{
+			_, err := f.m.SearchLogs(ctx, driver.OCILogSearchRequest{
 				Query: query, TimeStart: tc.start, TimeEnd: tc.end,
 			})
 			require.Error(t, err)
@@ -1370,7 +1370,7 @@ func TestUpdateLogFields(t *testing.T) {
 	name := "renamed"
 	tags := map[string]string{"env": "dev"}
 
-	updated, err := m.UpdateLog(ctx, g.ID, l.ID, ocilogging.LogUpdate{
+	updated, err := m.UpdateLog(ctx, g.ID, l.ID, driver.OCILogUpdate{
 		DisplayName:  &name,
 		FreeformTags: tags,
 	})
@@ -1379,34 +1379,34 @@ func TestUpdateLogFields(t *testing.T) {
 	assert.Equal(t, tags, updated.FreeformTags)
 
 	taken := "stderr"
-	_, err = m.UpdateLog(ctx, g.ID, l.ID, ocilogging.LogUpdate{DisplayName: &taken})
+	_, err = m.UpdateLog(ctx, g.ID, l.ID, driver.OCILogUpdate{DisplayName: &taken})
 	require.Error(t, err)
 	assert.Equal(t, cerrors.AlreadyExists, cerrors.GetCode(err))
 
 	same := "renamed"
-	_, err = m.UpdateLog(ctx, g.ID, l.ID, ocilogging.LogUpdate{DisplayName: &same})
+	_, err = m.UpdateLog(ctx, g.ID, l.ID, driver.OCILogUpdate{DisplayName: &same})
 	require.NoError(t, err, "renaming a log to the name it already has is a no-op")
 
-	withCfg, err := m.UpdateLog(ctx, g.ID, l.ID, ocilogging.LogUpdate{
-		Configuration: &ocilogging.LogConfiguration{
-			Source: ocilogging.LogSource{Parameters: map[string]string{"k": "v"}},
+	withCfg, err := m.UpdateLog(ctx, g.ID, l.ID, driver.OCILogUpdate{
+		Configuration: &driver.OCILogConfiguration{
+			Source: driver.OCILogSource{Parameters: map[string]string{"k": "v"}},
 		},
 	})
 	require.NoError(t, err)
 	assert.Equal(t, compartmentA, withCfg.Configuration.CompartmentID, "the log's compartment is filled in")
 	assert.Empty(t, withCfg.Configuration.Source.SourceType, "a CUSTOM log is given no service source type")
 
-	sl, err := m.CreateLog(ctx, g.ID, ocilogging.LogSpec{
+	sl, err := m.CreateLog(ctx, g.ID, driver.OCILogSpec{
 		DisplayName: "flowlogs",
 		LogType:     ocilogging.LogTypeService,
-		Configuration: &ocilogging.LogConfiguration{
-			Source: ocilogging.LogSource{Service: "flowlogs", Resource: "ocid1.subnet.oc1.iad.a"},
+		Configuration: &driver.OCILogConfiguration{
+			Source: driver.OCILogSource{Service: "flowlogs", Resource: "ocid1.subnet.oc1.iad.a"},
 		},
 	})
 	require.NoError(t, err)
 
-	_, err = m.UpdateLog(ctx, g.ID, sl.ID, ocilogging.LogUpdate{
-		Configuration: &ocilogging.LogConfiguration{Source: ocilogging.LogSource{Service: "flowlogs"}},
+	_, err = m.UpdateLog(ctx, g.ID, sl.ID, driver.OCILogUpdate{
+		Configuration: &driver.OCILogConfiguration{Source: driver.OCILogSource{Service: "flowlogs"}},
 	})
 	require.Error(t, err, "a SERVICE log's configuration must still name a resource")
 	assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err))
@@ -1421,8 +1421,8 @@ func TestIngestionPublishesMetrics(t *testing.T) {
 	mon := &recordingMonitoring{}
 	m.SetMonitoring(mon)
 
-	require.NoError(t, m.PutLogs(ctx, l.ID, validBatches([]ocilogging.LogEntryBatch{{
-		Entries: []ocilogging.LogEntryItem{{Data: "hello", Time: searchWindowStart}},
+	require.NoError(t, m.PutLogs(ctx, l.ID, validBatches([]driver.OCILogEntryBatch{{
+		Entries: []driver.OCILogEntryItem{{Data: "hello", Time: searchWindowStart}},
 	}})))
 
 	names := make([]string, 0, len(mon.data))
@@ -1443,8 +1443,8 @@ func TestIngestionSurvivesAMonitoringFailure(t *testing.T) {
 
 	m.SetMonitoring(&recordingMonitoring{err: errFailedPublish})
 
-	require.NoError(t, m.PutLogs(ctx, l.ID, validBatches([]ocilogging.LogEntryBatch{{
-		Entries: []ocilogging.LogEntryItem{{Data: "hello", Time: searchWindowStart}},
+	require.NoError(t, m.PutLogs(ctx, l.ID, validBatches([]driver.OCILogEntryBatch{{
+		Entries: []driver.OCILogEntryItem{{Data: "hello", Time: searchWindowStart}},
 	}})), "metric publication is best-effort")
 
 	entries, err := m.Entries(ctx, l.ID)
@@ -1480,16 +1480,16 @@ func TestReadsDoNotAliasTheStore(t *testing.T) {
 	ctx := context.Background()
 	m := newMock(t)
 
-	g, err := m.CreateGroup(ctx, ocilogging.LogGroupSpec{
+	g, err := m.CreateGroup(ctx, driver.OCILogGroupSpec{
 		CompartmentID: compartmentA, DisplayName: "app-logs", FreeformTags: map[string]string{"env": "dev"},
 	})
 	require.NoError(t, err)
 
-	l, err := m.CreateLog(ctx, g.ID, ocilogging.LogSpec{
+	l, err := m.CreateLog(ctx, g.ID, driver.OCILogSpec{
 		DisplayName:  "flowlogs",
 		LogType:      ocilogging.LogTypeService,
 		FreeformTags: map[string]string{"env": "dev"},
-		Configuration: &ocilogging.LogConfiguration{Source: ocilogging.LogSource{
+		Configuration: &driver.OCILogConfiguration{Source: driver.OCILogSource{
 			Service: "flowlogs", Resource: "ocid1.subnet.oc1.iad.a", Category: "all",
 			Parameters: map[string]string{"k": "v"},
 		}},
@@ -1529,10 +1529,10 @@ func TestCustomLogHasNoSynthesizedSource(t *testing.T) {
 	require.NoError(t, err)
 	assert.Nil(t, got.Configuration)
 
-	svc, err := m.CreateLog(ctx, g.ID, ocilogging.LogSpec{
+	svc, err := m.CreateLog(ctx, g.ID, driver.OCILogSpec{
 		DisplayName: "flowlogs",
 		LogType:     ocilogging.LogTypeService,
-		Configuration: &ocilogging.LogConfiguration{Source: ocilogging.LogSource{
+		Configuration: &driver.OCILogConfiguration{Source: driver.OCILogSource{
 			Service: "flowlogs", Resource: "ocid1.subnet.oc1.iad.a", Category: "all",
 		}},
 	})
@@ -1562,14 +1562,14 @@ func TestRetentionDurationIsValidated(t *testing.T) {
 			m := newMock(t)
 			g := newGroup(t, m, compartmentA, "app-logs")
 
-			_, createErr := m.CreateLog(ctx, g.ID, ocilogging.LogSpec{
+			_, createErr := m.CreateLog(ctx, g.ID, driver.OCILogSpec{
 				DisplayName: "created", RetentionDuration: tc.days,
 			})
 
 			l := newCustomLog(t, m, g.ID, "updated")
 			name := "renamed"
 			days := tc.days
-			_, updateErr := m.UpdateLog(ctx, g.ID, l.ID, ocilogging.LogUpdate{
+			_, updateErr := m.UpdateLog(ctx, g.ID, l.ID, driver.OCILogUpdate{
 				DisplayName: &name, RetentionDuration: &days,
 			})
 
@@ -1593,7 +1593,7 @@ func TestRetentionDurationIsValidated(t *testing.T) {
 // validBatches fills the fields OCI's LogEntryBatch makes mandatory where a
 // test leaves them unset, so a test states only what it is about. The default
 // entry time is the fake clock's now, which is when an untimed entry lands.
-func validBatches(batches []ocilogging.LogEntryBatch) []ocilogging.LogEntryBatch {
+func validBatches(batches []driver.OCILogEntryBatch) []driver.OCILogEntryBatch {
 	for i := range batches {
 		if batches[i].Source == "" {
 			batches[i].Source = "test-host"
@@ -1614,21 +1614,21 @@ func validBatches(batches []ocilogging.LogEntryBatch) []ocilogging.LogEntryBatch
 func TestPutLogsRequiresTheMandatoryBatchFields(t *testing.T) {
 	ctx := context.Background()
 	when := time.Date(2026, 8, 8, 11, 0, 0, 0, time.UTC)
-	full := ocilogging.LogEntryBatch{
+	full := driver.OCILogEntryBatch{
 		Source: "host-a", Type: "custom", DefaultLogEntryTime: when,
-		Entries: []ocilogging.LogEntryItem{{Data: "x"}},
+		Entries: []driver.OCILogEntryItem{{Data: "x"}},
 	}
 
 	tests := []struct {
 		name     string
-		mutate   func(b *ocilogging.LogEntryBatch)
+		mutate   func(b *driver.OCILogEntryBatch)
 		contains string
 	}{
-		{name: "source", mutate: func(b *ocilogging.LogEntryBatch) { b.Source = "" }, contains: "source is required"},
-		{name: "type", mutate: func(b *ocilogging.LogEntryBatch) { b.Type = "" }, contains: "type is required"},
+		{name: "source", mutate: func(b *driver.OCILogEntryBatch) { b.Source = "" }, contains: "source is required"},
+		{name: "type", mutate: func(b *driver.OCILogEntryBatch) { b.Type = "" }, contains: "type is required"},
 		{
 			name:     "defaultlogentrytime",
-			mutate:   func(b *ocilogging.LogEntryBatch) { b.DefaultLogEntryTime = time.Time{} },
+			mutate:   func(b *driver.OCILogEntryBatch) { b.DefaultLogEntryTime = time.Time{} },
 			contains: "defaultlogentrytime is required",
 		},
 	}
@@ -1643,7 +1643,7 @@ func TestPutLogsRequiresTheMandatoryBatchFields(t *testing.T) {
 			tc.mutate(&bad)
 
 			// The valid batch first: a rejected call must store none of it.
-			err := m.PutLogs(ctx, l.ID, []ocilogging.LogEntryBatch{full, bad})
+			err := m.PutLogs(ctx, l.ID, []driver.OCILogEntryBatch{full, bad})
 			require.Error(t, err)
 			assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err))
 			assert.Contains(t, err.Error(), tc.contains)
@@ -1665,8 +1665,8 @@ func TestMoveLog(t *testing.T) {
 		dst := newGroup(t, m, compartmentB, "dst")
 		l := newCustomLog(t, m, src.ID, "stdout")
 
-		require.NoError(t, m.PutLogs(ctx, l.ID, validBatches([]ocilogging.LogEntryBatch{{
-			Entries: []ocilogging.LogEntryItem{{Data: "kept"}},
+		require.NoError(t, m.PutLogs(ctx, l.ID, validBatches([]driver.OCILogEntryBatch{{
+			Entries: []driver.OCILogEntryItem{{Data: "kept"}},
 		}})))
 
 		require.NoError(t, m.MoveLog(ctx, src.ID, l.ID, dst.ID))
@@ -1689,9 +1689,9 @@ func TestMoveLog(t *testing.T) {
 		src := newGroup(t, m, compartmentA, "src")
 		dst := newGroup(t, m, compartmentB, "dst")
 
-		l, err := m.CreateLog(ctx, src.ID, ocilogging.LogSpec{
+		l, err := m.CreateLog(ctx, src.ID, driver.OCILogSpec{
 			DisplayName: "flowlogs", LogType: ocilogging.LogTypeService,
-			Configuration: &ocilogging.LogConfiguration{Source: ocilogging.LogSource{
+			Configuration: &driver.OCILogConfiguration{Source: driver.OCILogSource{
 				Service: "flowlogs", Resource: "ocid1.subnet.oc1.iad.a", Category: "all",
 			}},
 		})
@@ -1771,10 +1771,10 @@ func TestSearchOffsets(t *testing.T) {
 	ctx := context.Background()
 	f := newSearchFixture(t)
 
-	page := func(offset, limit int) *ocilogging.SearchResult {
+	page := func(offset, limit int) *driver.OCILogSearchResult {
 		t.Helper()
 
-		res, err := f.m.SearchLogs(ctx, ocilogging.SearchRequest{
+		res, err := f.m.SearchLogs(ctx, driver.OCILogSearchRequest{
 			Query:     `search "` + compartmentA + `"`,
 			TimeStart: searchWindowStart,
 			TimeEnd:   searchWindowEnd,
@@ -1797,7 +1797,7 @@ func TestSearchOffsets(t *testing.T) {
 
 	assert.Empty(t, page(100, 3).Entries, "an offset past the end is an empty page")
 
-	_, err := f.m.SearchLogs(ctx, ocilogging.SearchRequest{
+	_, err := f.m.SearchLogs(ctx, driver.OCILogSearchRequest{
 		Query:     `search "` + compartmentA + `"`,
 		TimeStart: searchWindowStart,
 		TimeEnd:   searchWindowEnd,
@@ -1818,15 +1818,15 @@ func TestSearchTheRootCompartmentByTenancy(t *testing.T) {
 	g := newGroup(t, m, tenancy, "root-logs")
 	l := newCustomLog(t, m, g.ID, "stdout")
 
-	require.NoError(t, m.PutLogs(ctx, l.ID, validBatches([]ocilogging.LogEntryBatch{{
-		Entries: []ocilogging.LogEntryItem{{ID: "e-root", Data: "x", Time: searchWindowStart}},
+	require.NoError(t, m.PutLogs(ctx, l.ID, validBatches([]driver.OCILogEntryBatch{{
+		Entries: []driver.OCILogEntryItem{{ID: "e-root", Data: "x", Time: searchWindowStart}},
 	}})))
 
 	for _, query := range []string{
 		`search "` + tenancy + `"`,
 		`search "` + tenancy + `/` + g.ID + `/` + l.ID + `"`,
 	} {
-		res, err := m.SearchLogs(ctx, ocilogging.SearchRequest{
+		res, err := m.SearchLogs(ctx, driver.OCILogSearchRequest{
 			Query: query, TimeStart: searchWindowStart, TimeEnd: searchWindowEnd,
 		})
 		require.NoError(t, err, query)
@@ -1834,7 +1834,7 @@ func TestSearchTheRootCompartmentByTenancy(t *testing.T) {
 		assert.Equal(t, "e-root", res.Entries[0].ID)
 	}
 
-	_, err := m.SearchLogs(ctx, ocilogging.SearchRequest{
+	_, err := m.SearchLogs(ctx, driver.OCILogSearchRequest{
 		Query:     `search "` + tenancy + `/` + tenancy + `"`,
 		TimeStart: searchWindowStart, TimeEnd: searchWindowEnd,
 	})

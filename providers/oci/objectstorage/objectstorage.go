@@ -168,7 +168,7 @@ type bucketData struct {
 	multiparts *memstore.Store[*multipartUpload]
 	pars       *memstore.Store[*parData]
 	retention  *memstore.Store[*retentionRuleData]
-	lifecycle  *LifecyclePolicy
+	lifecycle  *driver.OCILifecyclePolicy
 	// versions maps an object name to its chain, oldest first. Only populated
 	// once versioning has been enabled on the bucket.
 	versions map[string][]*objectVersion
@@ -243,7 +243,7 @@ func (m *Mock) Scope(bucket string) scope.Scope {
 // OCI wire layer uses CreateBucketWith, which carries the caller's compartment
 // and bucket settings.
 func (m *Mock) CreateBucket(ctx context.Context, name string) error {
-	_, err := m.CreateBucketWith(ctx, BucketSpec{Name: name})
+	_, err := m.CreateBucketWith(ctx, driver.OCIBucketSpec{Name: name})
 
 	return err
 }
@@ -272,11 +272,11 @@ func (m *Mock) DeleteBucketIf(ctx context.Context, name, ifMatch string) error {
 	}
 
 	if bkt.objects.Len() > 0 || len(bkt.versions) > 0 {
-		return serviceErrorf(CodeBucketNotEmpty, cerrors.FailedPrecondition, "bucket %q is not empty", name)
+		return cerrors.NewReasonf(cerrors.FailedPrecondition, driver.OCIReasonBucketNotEmpty, "bucket %q is not empty", name)
 	}
 
 	if bkt.multiparts.Len() > 0 {
-		return serviceErrorf(CodeBucketNotEmpty, cerrors.FailedPrecondition,
+		return cerrors.NewReasonf(cerrors.FailedPrecondition, driver.OCIReasonBucketNotEmpty,
 			"bucket %q has uncommitted multipart uploads", name)
 	}
 
@@ -415,18 +415,10 @@ func cloneBytes(in []byte) []byte {
 	return out
 }
 
-// NamespaceMetadata is the tenancy namespace's Object Storage metadata: the
-// compartments the S3 and Swift compatibility endpoints create buckets in.
-type NamespaceMetadata struct {
-	Namespace                 string
-	DefaultS3CompartmentID    string
-	DefaultSwiftCompartmentID string
-}
-
 // Metadata returns the namespace metadata. Both compatibility endpoints
 // default to the provider's compartment.
-func (m *Mock) Metadata(_ context.Context) NamespaceMetadata {
-	return NamespaceMetadata{
+func (m *Mock) Metadata(_ context.Context) driver.OCINamespaceMetadata {
+	return driver.OCINamespaceMetadata{
 		Namespace:                 m.namespace,
 		DefaultS3CompartmentID:    m.opts.CompartmentID,
 		DefaultSwiftCompartmentID: m.opts.CompartmentID,

@@ -1,6 +1,6 @@
 package identity
 
-import identityprovider "github.com/stackshy/cloudemu/v2/providers/oci/identity"
+import iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 
 // definedTags is OCI's namespaced tag map. CloudEmu records only freeform
 // tags, so the field is always present and empty.
@@ -23,8 +23,8 @@ type updateBody struct {
 }
 
 // identityUpdate maps the request body onto the driver's update struct.
-func (b *updateBody) identityUpdate() identityprovider.Update {
-	return identityprovider.Update{
+func (b *updateBody) identityUpdate() iamdriver.OCIUpdate {
+	return iamdriver.OCIUpdate{
 		Name:         b.Name,
 		Description:  b.Description,
 		FreeformTags: b.FreeformTags,
@@ -79,8 +79,8 @@ type updateDynamicGroupBody struct {
 }
 
 // dynamicGroupUpdate maps the request body onto the driver's update struct.
-func (b *updateDynamicGroupBody) dynamicGroupUpdate() identityprovider.DynamicGroupUpdate {
-	return identityprovider.DynamicGroupUpdate{
+func (b *updateDynamicGroupBody) dynamicGroupUpdate() iamdriver.OCIDynamicGroupUpdate {
+	return iamdriver.OCIDynamicGroupUpdate{
 		Description:  b.Description,
 		MatchingRule: b.MatchingRule,
 		FreeformTags: b.FreeformTags,
@@ -123,8 +123,8 @@ type updatePolicyBody struct {
 }
 
 // policyUpdate maps the request body onto the driver's update struct.
-func (b *updatePolicyBody) policyUpdate() identityprovider.PolicyUpdate {
-	return identityprovider.PolicyUpdate{
+func (b *updatePolicyBody) policyUpdate() iamdriver.OCIPolicyUpdate {
+	return iamdriver.OCIPolicyUpdate{
 		Description:  b.Description,
 		Statements:   b.Statements,
 		VersionDate:  b.VersionDate,
@@ -169,7 +169,7 @@ type compartmentResource struct {
 	DefinedTags    definedTags       `json:"definedTags"`
 }
 
-func toPrincipalResource(p *identityprovider.PrincipalInfo) principalResource {
+func toPrincipalResource(p *iamdriver.OCIPrincipalInfo) principalResource {
 	return principalResource{
 		ID:             p.ID,
 		CompartmentID:  p.CompartmentID,
@@ -182,7 +182,7 @@ func toPrincipalResource(p *identityprovider.PrincipalInfo) principalResource {
 	}
 }
 
-func toMembershipResource(m *identityprovider.MembershipInfo) membershipResource {
+func toMembershipResource(m *iamdriver.OCIMembershipInfo) membershipResource {
 	return membershipResource{
 		ID:             m.ID,
 		CompartmentID:  m.CompartmentID,
@@ -193,7 +193,7 @@ func toMembershipResource(m *identityprovider.MembershipInfo) membershipResource
 	}
 }
 
-func toDynamicGroupResource(dg *identityprovider.DynamicGroupInfo) dynamicGroupResource {
+func toDynamicGroupResource(dg *iamdriver.OCIDynamicGroupInfo) dynamicGroupResource {
 	return dynamicGroupResource{
 		ID:             dg.ID,
 		CompartmentID:  dg.CompartmentID,
@@ -207,7 +207,7 @@ func toDynamicGroupResource(dg *identityprovider.DynamicGroupInfo) dynamicGroupR
 	}
 }
 
-func toPolicyResource(p *identityprovider.StatementPolicyInfo) policyResource {
+func toPolicyResource(p *iamdriver.OCIStatementPolicyInfo) policyResource {
 	return policyResource{
 		ID:             p.ID,
 		CompartmentID:  p.CompartmentID,
@@ -222,7 +222,7 @@ func toPolicyResource(p *identityprovider.StatementPolicyInfo) policyResource {
 	}
 }
 
-func toCompartmentResource(c *identityprovider.CompartmentInfo) compartmentResource {
+func toCompartmentResource(c *iamdriver.OCICompartmentInfo) compartmentResource {
 	return compartmentResource{
 		ID:             c.ID,
 		CompartmentID:  c.ParentID,

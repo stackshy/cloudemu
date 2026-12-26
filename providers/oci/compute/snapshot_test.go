@@ -39,7 +39,7 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 	require.NoError(t, err)
 
 	// volGroups.
-	group, err := src.compute.CreateVolumeGroup(ctx, ocicompute.VolumeGroup{
+	group, err := src.compute.CreateVolumeGroup(ctx, driver.OCIVolumeGroup{
 		DisplayName:        "grp",
 		AvailabilityDomain: details.AvailabilityDomain,
 		VolumeIDs:          []string{vol.ID},
@@ -206,7 +206,7 @@ func TestSnapshotCarriesEngineBackedInstances(t *testing.T) {
 	assert.Equal(t, []string{out[0].ID}, eng.deprovisioned)
 }
 
-func idsOfBootVolumes(vols []ocicompute.BootVolume) []string {
+func idsOfBootVolumes(vols []driver.OCIBootVolume) []string {
 	out := make([]string, 0, len(vols))
 	for i := range vols {
 		out = append(out, vols[i].ID)
@@ -229,7 +229,7 @@ func TestISCSICounterSnapshot(t *testing.T) {
 		vol, err := m.CreateVolume(src.ctx, driver.VolumeConfig{Size: 50})
 		require.NoError(t, err)
 
-		att, err := m.AttachVolumeToInstance(src.ctx, ocicompute.VolumeAttachment{
+		att, err := m.AttachVolumeToInstance(src.ctx, driver.OCIVolumeAttachment{
 			InstanceID: inst[0].ID, VolumeID: vol.ID, AttachmentType: ocicompute.AttachmentISCSI,
 		})
 		require.NoError(t, err)

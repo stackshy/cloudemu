@@ -51,7 +51,7 @@ func (m *Mock) changeVersioning(ctx context.Context, bucket, status string, chec
 	release := m.bucketOps.HoldKeys(ctx, bucket)
 	defer release()
 
-	bkt, seeded, moves, err := m.planBucketChange(bucket, &BucketUpdate{Versioning: &status}, check)
+	bkt, seeded, moves, err := m.planBucketChange(bucket, &driver.OCIBucketUpdate{Versioning: &status}, check)
 	if err != nil {
 		return err
 	}

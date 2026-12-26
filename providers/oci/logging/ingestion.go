@@ -6,12 +6,13 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/services/logging/driver"
 )
 
 // PutLogs ingests batches of entries into a custom log — the loggingingestion
 // data plane. A SERVICE log is fed by the service that owns it, so ingesting
 // into one is refused rather than silently accepted.
-func (m *Mock) PutLogs(ctx context.Context, logID string, batches []LogEntryBatch) error {
+func (m *Mock) PutLogs(ctx context.Context, logID string, batches []driver.OCILogEntryBatch) error {
 	if err := validateBatches(batches); err != nil {
 		return err
 	}
@@ -50,7 +51,7 @@ func (m *Mock) PutLogs(ctx context.Context, logID string, batches []LogEntryBatc
 
 // ingest appends every batch's entries to a log, returning how many entries
 // and payload bytes landed. The caller holds mu.
-func (m *Mock) ingest(rec *logRecord, batches []LogEntryBatch) (count, bytes int) {
+func (m *Mock) ingest(rec *logRecord, batches []driver.OCILogEntryBatch) (count, bytes int) {
 	ingested := m.opts.Clock.Now().UTC()
 
 	for i := range batches {
@@ -69,7 +70,7 @@ func (m *Mock) ingest(rec *logRecord, batches []LogEntryBatch) (count, bytes int
 
 // buildEntry stamps one ingested entry, filling in the batch defaults an
 // entry leaves unset.
-func buildEntry(logID string, batch *LogEntryBatch, item *LogEntryItem, ingested time.Time) LogEntry {
+func buildEntry(logID string, batch *driver.OCILogEntryBatch, item *driver.OCILogEntryItem, ingested time.Time) driver.OCILogEntry {
 	id := item.ID
 	if id == "" {
 		id = idgen.GenerateID("logentry")
@@ -84,7 +85,7 @@ func buildEntry(logID string, batch *LogEntryBatch, item *LogEntryItem, ingested
 		when = ingested
 	}
 
-	return LogEntry{
+	return driver.OCILogEntry{
 		ID:           id,
 		LogID:        logID,
 		Time:         when.UTC(),
@@ -97,7 +98,7 @@ func buildEntry(logID string, batch *LogEntryBatch, item *LogEntryItem, ingested
 }
 
 // Entries returns the entries ingested into a log, ordered as they arrived.
-func (m *Mock) Entries(_ context.Context, logID string) ([]LogEntry, error) {
+func (m *Mock) Entries(_ context.Context, logID string) ([]driver.OCILogEntry, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -106,7 +107,7 @@ func (m *Mock) Entries(_ context.Context, logID string) ([]LogEntry, error) {
 		return nil, cerrors.Newf(cerrors.NotFound, "log %q not found", logID)
 	}
 
-	out := make([]LogEntry, len(rec.Entries))
+	out := make([]driver.OCILogEntry, len(rec.Entries))
 	copy(out, rec.Entries)
 
 	return out, nil
@@ -114,7 +115,7 @@ func (m *Mock) Entries(_ context.Context, logID string) ([]LogEntry, error) {
 
 // validateBatches rejects a batch missing a field OCI's LogEntryBatch makes
 // mandatory, before any batch is ingested, so a rejected call stores nothing.
-func validateBatches(batches []LogEntryBatch) error {
+func validateBatches(batches []driver.OCILogEntryBatch) error {
 	for i := range batches {
 		b := &batches[i]
 

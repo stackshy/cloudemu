@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	ocicompute "github.com/stackshy/cloudemu/v2/providers/oci/compute"
 	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
@@ -141,7 +140,7 @@ func (h *Handler) updateShapeProblem(currentShape string, req *updateInstanceReq
 
 // shapeConfigProblem checks a shapeConfig against the shape's bounds. Only a
 // flexible shape takes one.
-func shapeConfigProblem(shape *ocicompute.Shape, cfg *shapeConfigWire) string {
+func shapeConfigProblem(shape *computedriver.OCIShape, cfg *shapeConfigWire) string {
 	if !shape.IsFlexible {
 		return "shapeConfig is only valid for a flexible shape; " + shape.Name + " is fixed"
 	}
@@ -161,7 +160,7 @@ func shapeConfigProblem(shape *ocicompute.Shape, cfg *shapeConfigWire) string {
 
 // memoryPerOCPUProblem checks memory against the OCPUs chosen, for a shape
 // that caps it.
-func memoryPerOCPUProblem(shape *ocicompute.Shape, cfg *shapeConfigWire) string {
+func memoryPerOCPUProblem(shape *computedriver.OCIShape, cfg *shapeConfigWire) string {
 	ocpus := cfg.Ocpus
 	if ocpus == 0 {
 		ocpus = shape.OCPUs
@@ -178,7 +177,7 @@ func memoryPerOCPUProblem(shape *ocicompute.Shape, cfg *shapeConfigWire) string 
 // launchConfig projects OCI's launch body onto the portable launch config.
 // An image launch's boot volume size rides an internal tag the provider reads.
 func launchConfig(
-	req *launchInstanceRequest, imageID string, source ocicompute.SourceDetails,
+	req *launchInstanceRequest, imageID string, source computedriver.OCISourceDetails,
 ) computedriver.InstanceConfig {
 	bootSize := ""
 	if source.BootVolumeSizeInGBs != 0 && source.SourceType != sourceBootVolume {
@@ -189,7 +188,7 @@ func launchConfig(
 		ImageID:      imageID,
 		InstanceType: req.Shape,
 		Tags: withInternal(req.FreeformTags, tagDisplayName, req.DisplayName,
-			ocicompute.TagBootVolumeSizeInGBs, bootSize, ocicompute.TagCompartmentID, req.CompartmentID),
+			computedriver.OCITagBootVolumeSizeInGBs, bootSize, computedriver.OCITagCompartmentID, req.CompartmentID),
 		SubnetID: launchSubnet(req),
 		UserData: req.Metadata["user_data"],
 		Priority: "Regular",
@@ -222,13 +221,13 @@ func launchSubnet(req *launchInstanceRequest) string {
 
 // launchDetails collects the OCI-only attributes of a launch.
 func launchDetails(
-	req *launchInstanceRequest, imageID string, source ocicompute.SourceDetails,
-) ocicompute.InstanceDetails {
+	req *launchInstanceRequest, imageID string, source computedriver.OCISourceDetails,
+) computedriver.OCIInstanceDetails {
 	if source.SourceType == "" {
-		source = ocicompute.SourceDetails{SourceType: "image", ID: imageID}
+		source = computedriver.OCISourceDetails{SourceType: sourceTypeImage, ID: imageID}
 	}
 
-	d := ocicompute.InstanceDetails{
+	d := computedriver.OCIInstanceDetails{
 		DisplayName:        req.DisplayName,
 		AvailabilityDomain: req.AvailabilityDomain,
 		FaultDomain:        req.FaultDomain,

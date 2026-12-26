@@ -14,6 +14,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/providers/oci/monitoring"
 	"github.com/stackshy/cloudemu/v2/providers/oci/objectstorage"
+	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -33,10 +34,10 @@ func newMock(t *testing.T) *objectstorage.Mock {
 }
 
 // newBucket creates a bucket in testCompartment and fails if the driver refuses.
-func newBucket(t *testing.T, m *objectstorage.Mock, name string) *objectstorage.Bucket {
+func newBucket(t *testing.T, m *objectstorage.Mock, name string) *driver.OCIBucket {
 	t.Helper()
 
-	b, err := m.CreateBucketWith(context.Background(), objectstorage.BucketSpec{
+	b, err := m.CreateBucketWith(context.Background(), driver.OCIBucketSpec{
 		Name: name, CompartmentID: testCompartment,
 	})
 	require.NoError(t, err)
@@ -47,35 +48,35 @@ func newBucket(t *testing.T, m *objectstorage.Mock, name string) *objectstorage.
 func TestCreateBucket(t *testing.T) {
 	tests := []struct {
 		name      string
-		spec      objectstorage.BucketSpec
+		spec      driver.OCIBucketSpec
 		existing  string
 		expectErr cerrors.Code
 	}{
 		{
 			name: "creates bucket",
-			spec: objectstorage.BucketSpec{Name: testBucket, CompartmentID: testCompartment},
+			spec: driver.OCIBucketSpec{Name: testBucket, CompartmentID: testCompartment},
 		},
 		{
 			name:      "empty name rejected",
-			spec:      objectstorage.BucketSpec{CompartmentID: testCompartment},
+			spec:      driver.OCIBucketSpec{CompartmentID: testCompartment},
 			expectErr: cerrors.InvalidArgument,
 		},
 		{
 			name:      "duplicate name rejected",
-			spec:      objectstorage.BucketSpec{Name: testBucket, CompartmentID: testCompartment},
+			spec:      driver.OCIBucketSpec{Name: testBucket, CompartmentID: testCompartment},
 			existing:  testBucket,
 			expectErr: cerrors.AlreadyExists,
 		},
 		{
 			name: "unknown public access type rejected",
-			spec: objectstorage.BucketSpec{
+			spec: driver.OCIBucketSpec{
 				Name: testBucket, CompartmentID: testCompartment, PublicAccessType: "Everyone",
 			},
 			expectErr: cerrors.InvalidArgument,
 		},
 		{
 			name: "unknown storage tier rejected",
-			spec: objectstorage.BucketSpec{
+			spec: driver.OCIBucketSpec{
 				Name: testBucket, CompartmentID: testCompartment, StorageTier: "Glacier",
 			},
 			expectErr: cerrors.InvalidArgument,
@@ -114,14 +115,14 @@ func TestBucketOCIDShape(t *testing.T) {
 
 	assert.Regexp(t, regexp.MustCompile(`^ocid1\.bucket\.oc1\.iad\.[a-z0-9]+$`), b.ID)
 
-	par, err := m.CreatePAR(context.Background(), testBucket, objectstorage.PARSpec{
+	par, err := m.CreatePAR(context.Background(), testBucket, driver.OCIPARSpec{
 		Name: "par", ObjectName: "k", AccessType: objectstorage.PARObjectRead,
 		TimeExpires: time.Now().Add(time.Hour),
 	})
 	require.NoError(t, err)
 	assert.Regexp(t, regexp.MustCompile(`^ocid1\.preauthenticatedrequest\.oc1\.iad\.[a-z0-9]+$`), par.ID)
 
-	rule, err := m.CreateRetentionRule(context.Background(), testBucket, objectstorage.RetentionRuleSpec{
+	rule, err := m.CreateRetentionRule(context.Background(), testBucket, driver.OCIRetentionRuleSpec{
 		DisplayName: "hold",
 	})
 	require.NoError(t, err)
@@ -142,7 +143,7 @@ func TestListBucketsInFiltersByCompartment(t *testing.T) {
 	m := newMock(t)
 	newBucket(t, m, "mine")
 
-	_, err := m.CreateBucketWith(context.Background(), objectstorage.BucketSpec{
+	_, err := m.CreateBucketWith(context.Background(), driver.OCIBucketSpec{
 		Name: "theirs", CompartmentID: otherCompartment,
 	})
 	require.NoError(t, err)
@@ -179,13 +180,13 @@ func TestBucketLifecycleCRUD(t *testing.T) {
 	assert.Equal(t, cerrors.NotFound, cerrors.GetCode(err))
 
 	access := objectstorage.AccessObjectRead
-	updated, err := m.UpdateBucket(ctx, testBucket, objectstorage.BucketUpdate{PublicAccessType: &access})
+	updated, err := m.UpdateBucket(ctx, testBucket, driver.OCIBucketUpdate{PublicAccessType: &access})
 	require.NoError(t, err)
 	assert.Equal(t, objectstorage.AccessObjectRead, updated.PublicAccessType)
 	assert.NotEqual(t, got.ETag, updated.ETag)
 
 	bogus := "Everyone"
-	_, err = m.UpdateBucket(ctx, testBucket, objectstorage.BucketUpdate{PublicAccessType: &bogus})
+	_, err = m.UpdateBucket(ctx, testBucket, driver.OCIBucketUpdate{PublicAccessType: &bogus})
 	require.Error(t, err)
 	assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err))
 
@@ -207,7 +208,7 @@ func TestObjectCRUD(t *testing.T) {
 	ctx := context.Background()
 	newBucket(t, m, testBucket)
 
-	details, err := m.PutObjectWith(ctx, testBucket, "dir/a.txt", []byte("hello"), objectstorage.PutOptions{
+	details, err := m.PutObjectWith(ctx, testBucket, "dir/a.txt", []byte("hello"), driver.OCIPutOptions{
 		ContentType: "text/plain",
 		Metadata:    map[string]string{"owner": "ada"},
 	})
@@ -298,7 +299,7 @@ func TestMultipartUpload(t *testing.T) {
 	ctx := context.Background()
 	newBucket(t, m, testBucket)
 
-	up, err := m.CreateMultipartUploadWith(ctx, testBucket, objectstorage.MultipartUploadSpec{
+	up, err := m.CreateMultipartUploadWith(ctx, testBucket, driver.OCIMultipartUploadSpec{
 		Object: "big", ContentType: "application/octet-stream",
 	})
 	require.NoError(t, err)
@@ -382,9 +383,9 @@ func TestRetentionRules(t *testing.T) {
 	newBucket(t, m, testBucket)
 	require.NoError(t, m.PutObject(ctx, testBucket, "k", []byte("v"), "text/plain", nil))
 
-	rule, err := m.CreateRetentionRule(ctx, testBucket, objectstorage.RetentionRuleSpec{
+	rule, err := m.CreateRetentionRule(ctx, testBucket, driver.OCIRetentionRuleSpec{
 		DisplayName: "thirty-days",
-		Duration:    &objectstorage.RetentionDuration{TimeAmount: 30, TimeUnit: objectstorage.RetentionDays},
+		Duration:    &driver.OCIRetentionDuration{TimeAmount: 30, TimeUnit: objectstorage.RetentionDays},
 	})
 	require.NoError(t, err)
 
@@ -400,8 +401,8 @@ func TestRetentionRules(t *testing.T) {
 	require.Error(t, err)
 	assert.Equal(t, cerrors.NotFound, cerrors.GetCode(err))
 
-	_, err = m.CreateRetentionRule(ctx, testBucket, objectstorage.RetentionRuleSpec{
-		Duration: &objectstorage.RetentionDuration{TimeAmount: 1, TimeUnit: "FORTNIGHTS"},
+	_, err = m.CreateRetentionRule(ctx, testBucket, driver.OCIRetentionRuleSpec{
+		Duration: &driver.OCIRetentionDuration{TimeAmount: 1, TimeUnit: "FORTNIGHTS"},
 	})
 	require.Error(t, err)
 	assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err))
@@ -423,21 +424,21 @@ func TestRetentionRuleLockCannotBeWeakened(t *testing.T) {
 	newBucket(t, m, testBucket)
 
 	lockAt := clock.Now().Add(-time.Hour)
-	rule, err := m.CreateRetentionRule(ctx, testBucket, objectstorage.RetentionRuleSpec{
+	rule, err := m.CreateRetentionRule(ctx, testBucket, driver.OCIRetentionRuleSpec{
 		DisplayName:    "locked",
-		Duration:       &objectstorage.RetentionDuration{TimeAmount: 10, TimeUnit: objectstorage.RetentionDays},
+		Duration:       &driver.OCIRetentionDuration{TimeAmount: 10, TimeUnit: objectstorage.RetentionDays},
 		TimeRuleLocked: &lockAt,
 	})
 	require.NoError(t, err)
 
-	_, err = m.UpdateRetentionRule(ctx, testBucket, rule.ID, objectstorage.RetentionRuleSpec{
-		Duration: &objectstorage.RetentionDuration{TimeAmount: 5, TimeUnit: objectstorage.RetentionDays},
+	_, err = m.UpdateRetentionRule(ctx, testBucket, rule.ID, driver.OCIRetentionRuleSpec{
+		Duration: &driver.OCIRetentionDuration{TimeAmount: 5, TimeUnit: objectstorage.RetentionDays},
 	})
 	require.Error(t, err)
 	assert.Equal(t, cerrors.FailedPrecondition, cerrors.GetCode(err))
 
-	_, err = m.UpdateRetentionRule(ctx, testBucket, rule.ID, objectstorage.RetentionRuleSpec{
-		Duration: &objectstorage.RetentionDuration{TimeAmount: 20, TimeUnit: objectstorage.RetentionDays},
+	_, err = m.UpdateRetentionRule(ctx, testBucket, rule.ID, driver.OCIRetentionRuleSpec{
+		Duration: &driver.OCIRetentionDuration{TimeAmount: 20, TimeUnit: objectstorage.RetentionDays},
 	})
 	require.NoError(t, err)
 
@@ -456,7 +457,7 @@ func TestPreauthenticatedRequests(t *testing.T) {
 	ctx := context.Background()
 	newBucket(t, m, testBucket)
 
-	par, err := m.CreatePAR(ctx, testBucket, objectstorage.PARSpec{
+	par, err := m.CreatePAR(ctx, testBucket, driver.OCIPARSpec{
 		Name: "read-k", ObjectName: "k", AccessType: objectstorage.PARObjectRead,
 		TimeExpires: clock.Now().Add(time.Hour),
 	})
@@ -471,13 +472,13 @@ func TestPreauthenticatedRequests(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, pars, 1)
 
-	_, err = m.CreatePAR(ctx, testBucket, objectstorage.PARSpec{
+	_, err = m.CreatePAR(ctx, testBucket, driver.OCIPARSpec{
 		Name: "bad", AccessType: objectstorage.PARObjectRead,
 	})
 	require.Error(t, err)
 	assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err))
 
-	_, err = m.CreatePAR(ctx, testBucket, objectstorage.PARSpec{
+	_, err = m.CreatePAR(ctx, testBucket, driver.OCIPARSpec{
 		Name: "bad", ObjectName: "k", AccessType: "Whatever",
 	})
 	require.Error(t, err)
@@ -511,9 +512,9 @@ func TestPARExpiryIsEnforced(t *testing.T) {
 	resolved, err := m.ResolvePAR(ctx, token)
 	require.NoError(t, err)
 	assert.Equal(t, objectstorage.PARObjectRead, resolved.AccessType)
-	assert.True(t, objectstorage.PARAllows(resolved, "GET", "k"))
-	assert.False(t, objectstorage.PARAllows(resolved, "PUT", "k"))
-	assert.False(t, objectstorage.PARAllows(resolved, "GET", "other"))
+	assert.True(t, m.PARAllows(resolved, "GET", "k"))
+	assert.False(t, m.PARAllows(resolved, "PUT", "k"))
+	assert.False(t, m.PARAllows(resolved, "GET", "other"))
 
 	clock.Advance(2 * time.Hour)
 
@@ -763,7 +764,7 @@ func TestObjectDetailsAndTiering(t *testing.T) {
 	ctx := context.Background()
 	newBucket(t, m, testBucket)
 
-	_, err := m.PutObjectWith(ctx, testBucket, "a.txt", []byte("hello"), objectstorage.PutOptions{
+	_, err := m.PutObjectWith(ctx, testBucket, "a.txt", []byte("hello"), driver.OCIPutOptions{
 		ContentType: "text/plain", Metadata: map[string]string{"owner": "ana"},
 	})
 	require.NoError(t, err)
@@ -900,7 +901,7 @@ func TestBucketUpdateRejectsUnmodelledValues(t *testing.T) {
 	kms := "ocid1.key.oc1..aaaa"
 	events := true
 
-	updated, err := m.UpdateBucket(ctx, testBucket, objectstorage.BucketUpdate{
+	updated, err := m.UpdateBucket(ctx, testBucket, driver.OCIBucketUpdate{
 		AutoTiering:         &tiering,
 		CompartmentID:       &moved,
 		KMSKeyID:            &kms,
@@ -925,19 +926,19 @@ func TestBucketUpdateRejectsUnmodelledValues(t *testing.T) {
 	assert.Equal(t, "gold", again.DefinedTags["ops"]["tier"])
 
 	bogus := "Aggressive"
-	_, err = m.UpdateBucket(ctx, testBucket, objectstorage.BucketUpdate{AutoTiering: &bogus})
+	_, err = m.UpdateBucket(ctx, testBucket, driver.OCIBucketUpdate{AutoTiering: &bogus})
 	require.Error(t, err)
 	assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err))
 
 	suspended := objectstorage.VersioningSuspended
-	_, err = m.UpdateBucket(ctx, testBucket, objectstorage.BucketUpdate{Versioning: &suspended})
+	_, err = m.UpdateBucket(ctx, testBucket, driver.OCIBucketUpdate{Versioning: &suspended})
 	require.NoError(t, err)
 
 	disabled := objectstorage.VersioningDisabled
-	_, err = m.UpdateBucket(ctx, testBucket, objectstorage.BucketUpdate{Versioning: &disabled})
+	_, err = m.UpdateBucket(ctx, testBucket, driver.OCIBucketUpdate{Versioning: &disabled})
 	require.Error(t, err)
 
-	_, err = m.UpdateBucket(ctx, "missing", objectstorage.BucketUpdate{})
+	_, err = m.UpdateBucket(ctx, "missing", driver.OCIBucketUpdate{})
 	require.Error(t, err)
 }
 
@@ -947,12 +948,12 @@ func TestCreateBucketRejectsUnmodelledSettings(t *testing.T) {
 
 	tests := []struct {
 		name string
-		spec objectstorage.BucketSpec
+		spec driver.OCIBucketSpec
 	}{
-		{"storage tier", objectstorage.BucketSpec{Name: "b", CompartmentID: testCompartment, StorageTier: "Glacier"}},
-		{"versioning", objectstorage.BucketSpec{Name: "b", CompartmentID: testCompartment, Versioning: "On"}},
-		{"auto tiering", objectstorage.BucketSpec{Name: "b", CompartmentID: testCompartment, AutoTiering: "Auto"}},
-		{"public access", objectstorage.BucketSpec{Name: "b", CompartmentID: testCompartment, PublicAccessType: "All"}},
+		{"storage tier", driver.OCIBucketSpec{Name: "b", CompartmentID: testCompartment, StorageTier: "Glacier"}},
+		{"versioning", driver.OCIBucketSpec{Name: "b", CompartmentID: testCompartment, Versioning: "On"}},
+		{"auto tiering", driver.OCIBucketSpec{Name: "b", CompartmentID: testCompartment, AutoTiering: "Auto"}},
+		{"public access", driver.OCIBucketSpec{Name: "b", CompartmentID: testCompartment, PublicAccessType: "All"}},
 	}
 
 	for _, tc := range tests {
@@ -972,7 +973,7 @@ func TestListPARsFiltersByObjectPrefix(t *testing.T) {
 	expiry := time.Now().Add(time.Hour).UTC()
 
 	for _, name := range []string{"logs/a", "logs/b", "photos/c"} {
-		_, err := m.CreatePAR(ctx, testBucket, objectstorage.PARSpec{
+		_, err := m.CreatePAR(ctx, testBucket, driver.OCIPARSpec{
 			Name: name, ObjectName: name, AccessType: objectstorage.PARObjectRead, TimeExpires: expiry,
 		})
 		require.NoError(t, err)
@@ -1041,54 +1042,54 @@ func TestPARAccessTypesGrantTheRightVerbs(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.accessType, func(t *testing.T) {
-			par, err := m.CreatePAR(ctx, testBucket, objectstorage.PARSpec{
+			par, err := m.CreatePAR(ctx, testBucket, driver.OCIPARSpec{
 				Name: tc.accessType, ObjectName: tc.object, AccessType: tc.accessType,
 				TimeExpires: time.Now().Add(time.Hour),
 			})
 			require.NoError(t, err)
 
-			assert.Equal(t, tc.getOK, objectstorage.PARAllows(par, http.MethodGet, "a.txt"))
-			assert.Equal(t, tc.getOK, objectstorage.PARAllows(par, http.MethodHead, "a.txt"))
-			assert.Equal(t, tc.putOK, objectstorage.PARAllows(par, http.MethodPut, "a.txt"))
-			assert.False(t, objectstorage.PARAllows(par, http.MethodDelete, "a.txt"),
+			assert.Equal(t, tc.getOK, m.PARAllows(par, http.MethodGet, "a.txt"))
+			assert.Equal(t, tc.getOK, m.PARAllows(par, http.MethodHead, "a.txt"))
+			assert.Equal(t, tc.putOK, m.PARAllows(par, http.MethodPut, "a.txt"))
+			assert.False(t, m.PARAllows(par, http.MethodDelete, "a.txt"),
 				"a PAR never authorizes a delete")
 
 			if tc.object != "" {
-				assert.False(t, objectstorage.PARAllows(par, http.MethodGet, "other.txt"),
+				assert.False(t, m.PARAllows(par, http.MethodGet, "other.txt"),
 					"an object-scoped PAR is bound to its object")
 			}
 		})
 	}
 
-	_, err := m.CreatePAR(ctx, testBucket, objectstorage.PARSpec{
+	_, err := m.CreatePAR(ctx, testBucket, driver.OCIPARSpec{
 		Name: "bad", ObjectName: "a.txt", AccessType: "ObjectAppend",
 	})
 	require.Error(t, err)
 	assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err))
 
 	// OCI PARs commonly live for months or years; there is no S3-style week cap.
-	_, err = m.CreatePAR(ctx, testBucket, objectstorage.PARSpec{
+	_, err = m.CreatePAR(ctx, testBucket, driver.OCIPARSpec{
 		Name: "a-year-out", ObjectName: "a.txt", AccessType: objectstorage.PARObjectRead,
 		TimeExpires: time.Now().Add(365 * 24 * time.Hour),
 	})
 	require.NoError(t, err)
 
-	_, err = m.CreatePAR(ctx, testBucket, objectstorage.PARSpec{
+	_, err = m.CreatePAR(ctx, testBucket, driver.OCIPARSpec{
 		Name: "no-expiry", ObjectName: "a.txt", AccessType: objectstorage.PARObjectRead,
 	})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "timeExpires is required")
 
 	// On the AnyObject types objectName is a prefix.
-	scoped, err := m.CreatePAR(ctx, testBucket, objectstorage.PARSpec{
+	scoped, err := m.CreatePAR(ctx, testBucket, driver.OCIPARSpec{
 		Name: "logs-only", ObjectName: "logs/", AccessType: objectstorage.PARAnyObjectRead,
 		TimeExpires: time.Now().Add(time.Hour),
 	})
 	require.NoError(t, err)
-	assert.True(t, objectstorage.PARAllows(scoped, http.MethodGet, "logs/app.log"))
-	assert.False(t, objectstorage.PARAllows(scoped, http.MethodGet, "secret/payroll.csv"))
+	assert.True(t, m.PARAllows(scoped, http.MethodGet, "logs/app.log"))
+	assert.False(t, m.PARAllows(scoped, http.MethodGet, "secret/payroll.csv"))
 
-	_, err = m.CreatePAR(ctx, testBucket, objectstorage.PARSpec{
+	_, err = m.CreatePAR(ctx, testBucket, driver.OCIPARSpec{
 		Name: "past", ObjectName: "a.txt", AccessType: objectstorage.PARObjectRead,
 		TimeExpires: time.Now().Add(-time.Hour),
 	})
@@ -1117,25 +1118,25 @@ func TestRetentionRuleDurationsAndLocking(t *testing.T) {
 	newBucket(t, m, testBucket)
 
 	// An unmodelled time unit is named rather than stored.
-	_, err := m.CreateRetentionRule(ctx, testBucket, objectstorage.RetentionRuleSpec{
+	_, err := m.CreateRetentionRule(ctx, testBucket, driver.OCIRetentionRuleSpec{
 		DisplayName: "bad-unit",
-		Duration:    &objectstorage.RetentionDuration{TimeAmount: 1, TimeUnit: "MONTHS"},
+		Duration:    &driver.OCIRetentionDuration{TimeAmount: 1, TimeUnit: "MONTHS"},
 	})
 	require.Error(t, err)
 	assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err))
 	assert.Contains(t, err.Error(), "DAYS or YEARS")
 
-	_, err = m.CreateRetentionRule(ctx, testBucket, objectstorage.RetentionRuleSpec{
+	_, err = m.CreateRetentionRule(ctx, testBucket, driver.OCIRetentionRuleSpec{
 		DisplayName: "zero",
-		Duration:    &objectstorage.RetentionDuration{TimeAmount: 0, TimeUnit: objectstorage.RetentionDays},
+		Duration:    &driver.OCIRetentionDuration{TimeAmount: 0, TimeUnit: objectstorage.RetentionDays},
 	})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "timeAmount must be positive")
 
 	// YEARS is accepted and is longer than the same amount in DAYS.
-	years, err := m.CreateRetentionRule(ctx, testBucket, objectstorage.RetentionRuleSpec{
+	years, err := m.CreateRetentionRule(ctx, testBucket, driver.OCIRetentionRuleSpec{
 		DisplayName: "one-year",
-		Duration:    &objectstorage.RetentionDuration{TimeAmount: 1, TimeUnit: objectstorage.RetentionYears},
+		Duration:    &driver.OCIRetentionDuration{TimeAmount: 1, TimeUnit: objectstorage.RetentionYears},
 	})
 	require.NoError(t, err)
 
@@ -1152,18 +1153,18 @@ func TestRetentionRuleDurationsAndLocking(t *testing.T) {
 
 	// A lock that has not yet engaged leaves the rule fully mutable.
 	lockAt := clock.Now().Add(time.Hour)
-	pending, err := m.UpdateRetentionRule(ctx, testBucket, years.ID, objectstorage.RetentionRuleSpec{
+	pending, err := m.UpdateRetentionRule(ctx, testBucket, years.ID, driver.OCIRetentionRuleSpec{
 		DisplayName:    "one-year-locked-soon",
-		Duration:       &objectstorage.RetentionDuration{TimeAmount: 1, TimeUnit: objectstorage.RetentionDays},
+		Duration:       &driver.OCIRetentionDuration{TimeAmount: 1, TimeUnit: objectstorage.RetentionDays},
 		TimeRuleLocked: &lockAt,
 	})
 	require.NoError(t, err)
 	assert.Equal(t, "one-year-locked-soon", pending.DisplayName)
 	require.NoError(t, m.DeleteRetentionRule(ctx, testBucket, pending.ID))
 
-	rule, err := m.CreateRetentionRule(ctx, testBucket, objectstorage.RetentionRuleSpec{
+	rule, err := m.CreateRetentionRule(ctx, testBucket, driver.OCIRetentionRuleSpec{
 		DisplayName:    "locked",
-		Duration:       &objectstorage.RetentionDuration{TimeAmount: 10, TimeUnit: objectstorage.RetentionDays},
+		Duration:       &driver.OCIRetentionDuration{TimeAmount: 10, TimeUnit: objectstorage.RetentionDays},
 		TimeRuleLocked: &lockAt,
 	})
 	require.NoError(t, err)
@@ -1171,20 +1172,20 @@ func TestRetentionRuleDurationsAndLocking(t *testing.T) {
 	clock.Advance(2 * time.Hour)
 
 	// Once locked, the duration cannot be removed, shortened, or the rule deleted.
-	_, err = m.UpdateRetentionRule(ctx, testBucket, rule.ID, objectstorage.RetentionRuleSpec{DisplayName: "no-duration"})
+	_, err = m.UpdateRetentionRule(ctx, testBucket, rule.ID, driver.OCIRetentionRuleSpec{DisplayName: "no-duration"})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "cannot be removed")
 
-	_, err = m.UpdateRetentionRule(ctx, testBucket, rule.ID, objectstorage.RetentionRuleSpec{
+	_, err = m.UpdateRetentionRule(ctx, testBucket, rule.ID, driver.OCIRetentionRuleSpec{
 		DisplayName: "shorter",
-		Duration:    &objectstorage.RetentionDuration{TimeAmount: 5, TimeUnit: objectstorage.RetentionDays},
+		Duration:    &driver.OCIRetentionDuration{TimeAmount: 5, TimeUnit: objectstorage.RetentionDays},
 	})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "only be extended")
 
-	extended, err := m.UpdateRetentionRule(ctx, testBucket, rule.ID, objectstorage.RetentionRuleSpec{
+	extended, err := m.UpdateRetentionRule(ctx, testBucket, rule.ID, driver.OCIRetentionRuleSpec{
 		DisplayName: "longer",
-		Duration:    &objectstorage.RetentionDuration{TimeAmount: 20, TimeUnit: objectstorage.RetentionDays},
+		Duration:    &driver.OCIRetentionDuration{TimeAmount: 20, TimeUnit: objectstorage.RetentionDays},
 	})
 	require.NoError(t, err)
 	assert.Equal(t, int64(20), extended.Duration.TimeAmount)
@@ -1194,7 +1195,7 @@ func TestRetentionRuleDurationsAndLocking(t *testing.T) {
 	assert.Equal(t, cerrors.FailedPrecondition, cerrors.GetCode(err))
 
 	_, err = m.UpdateRetentionRule(ctx, testBucket, "ocid1.retentionrule.oc1..missing",
-		objectstorage.RetentionRuleSpec{})
+		driver.OCIRetentionRuleSpec{})
 	require.Error(t, err)
 
 	require.Error(t, m.DeleteRetentionRule(ctx, testBucket, "ocid1.retentionrule.oc1..missing"))
@@ -1213,9 +1214,9 @@ func TestRetentionHoldsObjectsUntilTheyAgeOut(t *testing.T) {
 
 	require.NoError(t, m.PutObject(ctx, testBucket, "held", []byte("v1"), "text/plain", nil))
 
-	_, err := m.CreateRetentionRule(ctx, testBucket, objectstorage.RetentionRuleSpec{
+	_, err := m.CreateRetentionRule(ctx, testBucket, driver.OCIRetentionRuleSpec{
 		DisplayName: "hold-10-days",
-		Duration:    &objectstorage.RetentionDuration{TimeAmount: 10, TimeUnit: objectstorage.RetentionDays},
+		Duration:    &driver.OCIRetentionDuration{TimeAmount: 10, TimeUnit: objectstorage.RetentionDays},
 	})
 	require.NoError(t, err)
 
@@ -1231,7 +1232,7 @@ func TestRetentionHoldsObjectsUntilTheyAgeOut(t *testing.T) {
 	require.NoError(t, m.DeleteObject(ctx, testBucket, "held"))
 
 	// A rule with no duration holds the bucket indefinitely.
-	_, err = m.CreateRetentionRule(ctx, testBucket, objectstorage.RetentionRuleSpec{DisplayName: "indefinite"})
+	_, err = m.CreateRetentionRule(ctx, testBucket, driver.OCIRetentionRuleSpec{DisplayName: "indefinite"})
 	require.NoError(t, err)
 
 	err = m.DeleteObject(ctx, testBucket, "fresh")
@@ -1241,7 +1242,7 @@ func TestRetentionHoldsObjectsUntilTheyAgeOut(t *testing.T) {
 	_, err = m.RenameObject(ctx, testBucket, "fresh", "moved")
 	require.Error(t, err)
 
-	_, err = m.PutObjectWith(ctx, testBucket, "fresh", []byte("v2"), objectstorage.PutOptions{})
+	_, err = m.PutObjectWith(ctx, testBucket, "fresh", []byte("v2"), driver.OCIPutOptions{})
 	require.Error(t, err)
 }
 
@@ -1296,20 +1297,20 @@ func TestMultipartRejectsUnmodelledInput(t *testing.T) {
 	ctx := context.Background()
 	newBucket(t, m, testBucket)
 
-	_, err := m.CreateMultipartUploadWith(ctx, testBucket, objectstorage.MultipartUploadSpec{})
+	_, err := m.CreateMultipartUploadWith(ctx, testBucket, driver.OCIMultipartUploadSpec{})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "object name cannot be empty")
 
-	_, err = m.CreateMultipartUploadWith(ctx, testBucket, objectstorage.MultipartUploadSpec{
+	_, err = m.CreateMultipartUploadWith(ctx, testBucket, driver.OCIMultipartUploadSpec{
 		Object: "big", StorageTier: "Glacier",
 	})
 	require.Error(t, err)
 	assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err))
 
-	_, err = m.CreateMultipartUploadWith(ctx, "missing", objectstorage.MultipartUploadSpec{Object: "big"})
+	_, err = m.CreateMultipartUploadWith(ctx, "missing", driver.OCIMultipartUploadSpec{Object: "big"})
 	require.Error(t, err)
 
-	up, err := m.CreateMultipartUploadWith(ctx, testBucket, objectstorage.MultipartUploadSpec{
+	up, err := m.CreateMultipartUploadWith(ctx, testBucket, driver.OCIMultipartUploadSpec{
 		Object: "big", StorageTier: objectstorage.TierInfrequentAccess,
 	})
 	require.NoError(t, err)
@@ -1343,15 +1344,15 @@ func TestPutObjectRejectsUnmodelledInput(t *testing.T) {
 	ctx := context.Background()
 	newBucket(t, m, testBucket)
 
-	_, err := m.PutObjectWith(ctx, testBucket, "", []byte("v"), objectstorage.PutOptions{})
+	_, err := m.PutObjectWith(ctx, testBucket, "", []byte("v"), driver.OCIPutOptions{})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "object name cannot be empty")
 
-	_, err = m.PutObjectWith(ctx, testBucket, "k", []byte("v"), objectstorage.PutOptions{StorageTier: "Glacier"})
+	_, err = m.PutObjectWith(ctx, testBucket, "k", []byte("v"), driver.OCIPutOptions{StorageTier: "Glacier"})
 	require.Error(t, err)
 	assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err))
 
-	_, err = m.PutObjectWith(ctx, "missing", "k", []byte("v"), objectstorage.PutOptions{})
+	_, err = m.PutObjectWith(ctx, "missing", "k", []byte("v"), driver.OCIPutOptions{})
 	require.Error(t, err)
 
 	_, err = m.HeadObject(ctx, "missing", "k")
@@ -1420,11 +1421,11 @@ func TestMetricsLandInTheBucketCompartment(t *testing.T) {
 
 	m.SetMonitoring(mon)
 
-	_, err := m.CreateBucketWith(ctx, objectstorage.BucketSpec{Name: "elsewhere", CompartmentID: otherCompartment})
+	_, err := m.CreateBucketWith(ctx, driver.OCIBucketSpec{Name: "elsewhere", CompartmentID: otherCompartment})
 	require.NoError(t, err)
 	require.NoError(t, m.PutObject(ctx, "elsewhere", "k", []byte("hello"), "text/plain", nil))
 
-	filter := monitoring.OCIMetricFilter{Namespace: "oci_objectstorage"}
+	filter := mondriver.OCIMetricFilter{Namespace: "oci_objectstorage"}
 
 	there, err := mon.ListOCIMetrics(ctx, otherCompartment, filter)
 	require.NoError(t, err)
@@ -1453,7 +1454,7 @@ func TestEnablingVersioningSeedsExistingObjects(t *testing.T) {
 		}},
 		{"UpdateBucket", func(m *objectstorage.Mock) error {
 			on := objectstorage.VersioningEnabled
-			_, err := m.UpdateBucket(ctx, testBucket, objectstorage.BucketUpdate{Versioning: &on})
+			_, err := m.UpdateBucket(ctx, testBucket, driver.OCIBucketUpdate{Versioning: &on})
 
 			return err
 		}},
@@ -1504,7 +1505,7 @@ func TestLifecycleHonoursTargetAndPatterns(t *testing.T) {
 		require.NoError(t, m.PutObject(ctx, testBucket, k, []byte("v"), "text/plain", nil))
 	}
 
-	policy, err := m.PutLifecyclePolicy(ctx, testBucket, []objectstorage.LifecycleRule{
+	policy, err := m.PutLifecyclePolicy(ctx, testBucket, []driver.OCILifecycleRule{
 		{
 			Name: "versions-only", Action: objectstorage.LifecycleDelete, TimeAmount: 1,
 			TimeUnit: objectstorage.UnitDays, Target: objectstorage.TargetPreviousVersions, IsEnabled: true,

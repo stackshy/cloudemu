@@ -3,8 +3,8 @@ package notifications
 import (
 	"net/http"
 
-	notifprovider "github.com/stackshy/cloudemu/v2/providers/oci/notifications"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
+	notifdriver "github.com/stackshy/cloudemu/v2/services/notification/driver"
 )
 
 // publishMessage is the ONS data plane: a message posted to the topic's own
@@ -21,7 +21,7 @@ func (h *Handler) publishMessage(w http.ResponseWriter, r *http.Request, topicID
 		return
 	}
 
-	msg, err := h.extras.PublishMessage(r.Context(), topicID, notifprovider.MessageSpec{
+	msg, err := h.extras.PublishMessage(r.Context(), topicID, notifdriver.OCIMessageSpec{
 		Title: req.Title,
 		Body:  req.Body,
 		Type:  messageType(r),

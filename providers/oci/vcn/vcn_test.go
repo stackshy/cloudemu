@@ -101,7 +101,7 @@ func TestVPCLifecycle(t *testing.T) {
 	found, err := m.DescribeVPCs(ctx, []string{info.ID})
 	require.NoError(t, err)
 	require.Len(t, found, 1)
-	assert.Equal(t, vcn.StateAvailable, found[0].State)
+	assert.Equal(t, driver.OCIStateAvailable, found[0].State)
 
 	require.NoError(t, m.DeleteVPC(ctx, info.ID))
 
@@ -761,6 +761,38 @@ func TestReplaceRoutesRejectsTheWholeSetOnOneBadRule(t *testing.T) {
 	}))
 }
 
+// TestReplaceRoutesNamesTheTargetType checks a rule without a target type is
+// stored with the one its target OCID names, as CreateRoute stores it.
+func TestReplaceRoutesNamesTheTargetType(t *testing.T) {
+	m := newMock(t)
+	ctx := context.Background()
+	parent := newVCN(t, m, vcnCIDR)
+
+	table, err := m.CreateRouteTable(ctx, driver.RouteTableConfig{VPCID: parent.ID})
+	require.NoError(t, err)
+
+	igw, err := m.CreateInternetGateway(ctx, driver.InternetGatewayConfig{})
+	require.NoError(t, err)
+	require.NoError(t, m.AttachInternetGateway(ctx, igw.ID, parent.ID))
+
+	service, err := m.CreateVPCEndpoint(ctx, driver.VPCEndpointConfig{VPCID: parent.ID, ServiceName: "all-services"})
+	require.NoError(t, err)
+
+	rules := []driver.Route{
+		{DestinationCIDR: "0.0.0.0/0", TargetID: igw.ID},
+		{DestinationCIDR: "172.16.0.0/12", TargetID: service.ID},
+	}
+	require.NoError(t, m.ReplaceRoutes(ctx, table.ID, rules))
+
+	tables, err := m.DescribeRouteTables(ctx, []string{table.ID})
+	require.NoError(t, err)
+	require.Len(t, tables, 1)
+	require.Len(t, tables[0].Routes, 2)
+	assert.Equal(t, "gateway", tables[0].Routes[0].TargetType)
+	assert.Equal(t, "service-gateway", tables[0].Routes[1].TargetType)
+	assert.Empty(t, rules[0].TargetType, "the caller's rules are not written to")
+}
+
 func TestSubnetTakesOneRouteTable(t *testing.T) {
 	m := newMock(t)
 	ctx := context.Background()
@@ -894,7 +926,7 @@ func TestPublicIPAssignment(t *testing.T) {
 
 	ip, err := m.AllocateAddress(ctx, driver.ElasticIPConfig{})
 	require.NoError(t, err)
-	assert.Equal(t, vcn.LifetimeReserved, ip.AllocationMethod)
+	assert.Equal(t, driver.OCILifetimeReserved, ip.AllocationMethod)
 
 	_, err = m.AssociateAddress(ctx, ip.AllocationID, driver.AssociateAddressInput{InstanceID: privateIPs[0].ID})
 	require.NoError(t, err)
@@ -1091,7 +1123,7 @@ func TestServiceGateway(t *testing.T) {
 		ServiceName: "ocid1.service.oc1..objectstorage",
 	})
 	require.NoError(t, err)
-	assert.Equal(t, vcn.EndpointTypeGateway, gw.EndpointType)
+	assert.Equal(t, driver.OCIEndpointTypeGateway, gw.EndpointType)
 
 	_, err = m.CreateVPCEndpoint(ctx, driver.VPCEndpointConfig{VPCID: parent.ID})
 	require.Error(t, err)

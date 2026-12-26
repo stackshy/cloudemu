@@ -225,3 +225,25 @@ func extractKubernetes(t *testing.T, doc []byte) []byte {
 
 	return snap.Kubernetes
 }
+
+// TestOCIWithoutKubernetes: with no Kubernetes listener the OCI port serves no
+// data plane, so a /k8s/ path is an unknown path and not a call on a nil engine.
+func TestOCIWithoutKubernetes(t *testing.T) {
+	app := newTestApp(t, Config{
+		Providers: []string{"oci"},
+		Host:      "127.0.0.1",
+		Ports:     map[string]string{"oci": "0"},
+		Out:       io.Discard,
+	})
+
+	if app.k8s != nil {
+		t.Fatal("precondition: the k8s data plane is wired")
+	}
+
+	rec := httptest.NewRecorder()
+	app.backends["oci"].ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/k8s/none/api/v1/namespaces", http.NoBody))
+
+	if body := rec.Body.String(); rec.Code == http.StatusOK || strings.Contains(body, `"kind":"Status"`) {
+		t.Errorf("GET /k8s/ on the OCI port = %d %s, want OCI's unknown-path answer", rec.Code, body)
+	}
+}

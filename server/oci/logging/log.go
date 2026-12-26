@@ -3,9 +3,9 @@ package logging
 import (
 	"net/http"
 
-	logprovider "github.com/stackshy/cloudemu/v2/providers/oci/logging"
 	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
+	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 )
 
 // serveLogs maps method and path shape onto the log operations nested under a
@@ -107,7 +107,7 @@ func (h *Handler) createLog(w http.ResponseWriter, r *http.Request, groupID stri
 		enabled = *req.IsEnabled
 	}
 
-	spec := logprovider.LogSpec{
+	spec := logdriver.OCILogSpec{
 		DisplayName:   req.DisplayName,
 		LogType:       req.LogType,
 		IsEnabled:     enabled,
@@ -134,7 +134,7 @@ func (h *Handler) createLog(w http.ResponseWriter, r *http.Request, groupID stri
 func (h *Handler) listLogs(w http.ResponseWriter, r *http.Request, groupID string) {
 	q := r.URL.Query()
 
-	logs, err := h.extras.ListLogs(r.Context(), groupID, logprovider.LogFilter{
+	logs, err := h.extras.ListLogs(r.Context(), groupID, logdriver.OCILogFilter{
 		DisplayName:    q.Get("displayName"),
 		LogType:        q.Get("logType"),
 		SourceService:  q.Get("sourceService"),
@@ -180,7 +180,7 @@ func (h *Handler) updateLog(w http.ResponseWriter, r *http.Request, groupID, log
 		return
 	}
 
-	l, err := h.extras.UpdateLog(r.Context(), groupID, logID, logprovider.LogUpdate{
+	l, err := h.extras.UpdateLog(r.Context(), groupID, logID, logdriver.OCILogUpdate{
 		DisplayName:       req.DisplayName,
 		IsEnabled:         req.IsEnabled,
 		RetentionDuration: req.RetentionDuration,
@@ -214,14 +214,14 @@ func (h *Handler) deleteLog(w http.ResponseWriter, r *http.Request, groupID, log
 	h.accept(w, r, operationDeleteLog, l.CompartmentID, entityTypeLog, workrequest.ActionDeleted, logID)
 }
 
-func toProviderConfiguration(cfg *logConfigurationBody) *logprovider.LogConfiguration {
+func toProviderConfiguration(cfg *logConfigurationBody) *logdriver.OCILogConfiguration {
 	if cfg == nil {
 		return nil
 	}
 
-	out := &logprovider.LogConfiguration{
+	out := &logdriver.OCILogConfiguration{
 		CompartmentID: cfg.CompartmentID,
-		Source: logprovider.LogSource{
+		Source: logdriver.OCILogSource{
 			SourceType: cfg.Source.SourceType,
 			Service:    cfg.Source.Service,
 			Resource:   cfg.Source.Resource,
@@ -237,7 +237,7 @@ func toProviderConfiguration(cfg *logConfigurationBody) *logprovider.LogConfigur
 	return out
 }
 
-func toLogResponse(l *logprovider.Log) logResponse {
+func toLogResponse(l *logdriver.OCILog) logResponse {
 	out := logResponse{
 		ID:                l.ID,
 		LogGroupID:        l.LogGroupID,

@@ -4,10 +4,11 @@ import (
 	"context"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/logging/driver"
 )
 
 // CreateLog creates a log inside a log group.
-func (m *Mock) CreateLog(_ context.Context, groupID string, spec LogSpec) (*Log, error) {
+func (m *Mock) CreateLog(_ context.Context, groupID string, spec driver.OCILogSpec) (*driver.OCILog, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -15,7 +16,7 @@ func (m *Mock) CreateLog(_ context.Context, groupID string, spec LogSpec) (*Log,
 }
 
 // createLog is CreateLog with mu already held.
-func (m *Mock) createLog(groupID string, spec LogSpec) (*Log, error) {
+func (m *Mock) createLog(groupID string, spec driver.OCILogSpec) (*driver.OCILog, error) {
 	g, ok := m.groups.Get(groupID)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "log group %q not found", groupID)
@@ -48,7 +49,7 @@ func (m *Mock) createLog(groupID string, spec LogSpec) (*Log, error) {
 	}
 
 	now := m.now()
-	l := Log{
+	l := driver.OCILog{
 		ID:                m.newOCID(typeLog),
 		TenancyID:         m.opts.TenancyOCID,
 		LogGroupID:        groupID,
@@ -66,7 +67,7 @@ func (m *Mock) createLog(groupID string, spec LogSpec) (*Log, error) {
 
 	m.logs.Set(l.ID, &logRecord{Log: l})
 
-	out := l.clone()
+	out := cloneLog(&l)
 
 	return &out, nil
 }
@@ -88,7 +89,7 @@ func normalizeLogType(logType string) (string, error) {
 // normalizeConfiguration validates a log's source against its type. A SERVICE
 // log must name the service and resource feeding it; a CUSTOM log takes its
 // entries from PutLogs and names no source.
-func normalizeConfiguration(logType string, cfg *LogConfiguration, compartmentID string) (*LogConfiguration, error) {
+func normalizeConfiguration(logType string, cfg *driver.OCILogConfiguration, compartmentID string) (*driver.OCILogConfiguration, error) {
 	if logType == LogTypeService {
 		if cfg == nil || cfg.Source.Service == "" || cfg.Source.Resource == "" {
 			return nil, cerrors.New(cerrors.InvalidArgument,
@@ -117,7 +118,7 @@ func normalizeConfiguration(logType string, cfg *LogConfiguration, compartmentID
 }
 
 // GetLog returns a log by OCID within its group.
-func (m *Mock) GetLog(_ context.Context, groupID, logID string) (*Log, error) {
+func (m *Mock) GetLog(_ context.Context, groupID, logID string) (*driver.OCILog, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -126,7 +127,7 @@ func (m *Mock) GetLog(_ context.Context, groupID, logID string) (*Log, error) {
 		return nil, err
 	}
 
-	out := rec.Log.clone()
+	out := cloneLog(&rec.Log)
 
 	return &out, nil
 }
@@ -135,7 +136,7 @@ func (m *Mock) GetLog(_ context.Context, groupID, logID string) (*Log, error) {
 // group determines the compartment — so the group OCID is what is required.
 //
 //nolint:gocritic // hugeParam: LogFilter mirrors the query parameters and reads better by value.
-func (m *Mock) ListLogs(_ context.Context, groupID string, f LogFilter) ([]Log, error) {
+func (m *Mock) ListLogs(_ context.Context, groupID string, f driver.OCILogFilter) ([]driver.OCILog, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -144,11 +145,11 @@ func (m *Mock) ListLogs(_ context.Context, groupID string, f LogFilter) ([]Log, 
 	}
 
 	recs := m.logsIn(groupID)
-	out := make([]Log, 0, len(recs))
+	out := make([]driver.OCILog, 0, len(recs))
 
 	for _, rec := range recs {
 		if matchesLogFilter(&rec.Log, f) {
-			out = append(out, rec.Log.clone())
+			out = append(out, cloneLog(&rec.Log))
 		}
 	}
 
@@ -158,7 +159,7 @@ func (m *Mock) ListLogs(_ context.Context, groupID string, f LogFilter) ([]Log, 
 // matchesLogFilter reports whether a log passes every named filter.
 //
 //nolint:gocritic // hugeParam: LogFilter reads better by value alongside ListLogs.
-func matchesLogFilter(l *Log, f LogFilter) bool {
+func matchesLogFilter(l *driver.OCILog, f driver.OCILogFilter) bool {
 	if !matchesAll(l.DisplayName, f.DisplayName, l.LogType, f.LogType, l.LifecycleState, f.LifecycleState) {
 		return false
 	}
@@ -184,7 +185,7 @@ func matchesAll(pairs ...string) bool {
 }
 
 // UpdateLog replaces the mutable fields of a log.
-func (m *Mock) UpdateLog(_ context.Context, groupID, logID string, u LogUpdate) (*Log, error) {
+func (m *Mock) UpdateLog(_ context.Context, groupID, logID string, u driver.OCILogUpdate) (*driver.OCILog, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -222,7 +223,7 @@ func (m *Mock) UpdateLog(_ context.Context, groupID, logID string, u LogUpdate) 
 
 	rec.Log.TimeLastModified = m.now()
 
-	out := rec.Log.clone()
+	out := cloneLog(&rec.Log)
 
 	return &out, nil
 }
@@ -231,8 +232,8 @@ func (m *Mock) UpdateLog(_ context.Context, groupID, logID string, u LogUpdate) 
 // whether it renames the log and the normalized configuration it sets, if any.
 // The caller holds mu.
 func (m *Mock) validateLogUpdate(
-	rec *logRecord, groupID string, u *LogUpdate,
-) (rename bool, cfg *LogConfiguration, err error) {
+	rec *logRecord, groupID string, u *driver.OCILogUpdate,
+) (rename bool, cfg *driver.OCILogConfiguration, err error) {
 	rename = u.DisplayName != nil && *u.DisplayName != rec.Log.DisplayName
 	if rename {
 		if _, taken := m.logByName(groupID, *u.DisplayName); taken {
