@@ -51,6 +51,21 @@ func TestQueryFormNormalizerRestoresBody(t *testing.T) {
 	}
 }
 
+// A call with its Action in the URL (a presigned call, an SNS SubscribeURL)
+// gets the URL values as its form.
+func TestQueryFormNormalizerReadsURLCalls(t *testing.T) {
+	r := httptest.NewRequest(http.MethodGet, "/?Action=DescribeRegions&Version=2016-11-15", nil)
+
+	got := NormalizeQueryForm(r)
+	if got.Form.Get("Action") != "DescribeRegions" || got.Form.Get("Version") != "2016-11-15" {
+		t.Errorf("Form = %v, want the URL values", got.Form)
+	}
+
+	if r.Form != nil {
+		t.Error("NormalizeQueryForm changed the caller's request")
+	}
+}
+
 func TestQueryFormNormalizerSkipsOtherRequests(t *testing.T) {
 	json := httptest.NewRequest(http.MethodPost, "/", strings.NewReader("{}"))
 	json.Header.Set("Content-Type", "application/x-amz-json-1.1")
@@ -59,7 +74,7 @@ func TestQueryFormNormalizerSkipsOtherRequests(t *testing.T) {
 	target.Header.Set("X-Amz-Target", "AmazonSQS.ListQueues")
 
 	for name, r := range map[string]*http.Request{
-		"get":          httptest.NewRequest(http.MethodGet, "/?Action=DescribeRegions", nil),
+		"get":          httptest.NewRequest(http.MethodGet, "/bucket?prefix=x", nil),
 		"json":         json,
 		"x-amz-target": target,
 	} {
@@ -70,19 +85,14 @@ func TestQueryFormNormalizerSkipsOtherRequests(t *testing.T) {
 }
 
 // An oversized form is never parsed and never falls through unrouted: the
-// error is recorded, the body is left whole, and EC2's query route, the one
-// that claims every unparsed form today, answers it with a query error.
+// error is recorded, no route claims the request, and the server answers it
+// with a query error.
 func TestQueryFormOversized(t *testing.T) {
 	body := "Action=CreateDBInstance&Pad=" + strings.Repeat("a", queryFormLimit)
 
-	hs, _ := handlers(DriversFrom(cloudemu.NewAWS()))
+	srv := NewFromProvider(cloudemu.NewAWS())
 
-	router, err := server.NewRouter(hs, NormalizeQueryForm)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	got, route, h := router.Resolve(formPost("/", body))
+	got, _, h := srv.Resolve(formPost("/", body))
 
 	if err := QueryFormError(got); !errors.Is(err, server.ErrBodyTooLarge) {
 		t.Fatalf("QueryFormError = %v, want ErrBodyTooLarge", err)
@@ -92,12 +102,12 @@ func TestQueryFormOversized(t *testing.T) {
 		t.Error("an oversized form was parsed")
 	}
 
-	if h == nil || route.Service != "ec2" {
-		t.Fatalf("oversized form routed to %T (%v), want the EC2 query route", h, route)
+	if h != nil {
+		t.Fatalf("oversized form routed to %T, want no handler", h)
 	}
 
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, got)
+	srv.ServeHTTP(rec, formPost("/", body))
 
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "<Error>") {
 		t.Errorf("answer = %d %s, want a 400 query error", rec.Code, rec.Body.String())

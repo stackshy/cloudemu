@@ -84,7 +84,7 @@ POST - / Content-Type:application/x-amz-json-1.1 X-Amz-Target:AmazonSSM.CreateDo
 POST - / Content-Type:application/x-amz-json-1.1 X-Amz-Target:AWSEvents.CreateConnection body={} -> *eventbridge.Handler
 POST - / Content-Type:application/x-amz-json-1.1 X-Amz-Target:Logs_20140328.CreateLogGroup body={} -> *cloudwatchlogs.Handler
 POST - / sigv4=redshift Content-Type:application/x-www-form-urlencoded body=Action=CreateCluster&Version=2012-12-01 -> *redshift.Handler
-POST - / sigv4=elbv2 Content-Type:application/x-www-form-urlencoded body=Action=DescribeTargetGroupAttributes -> *elbv2.Handler
+POST - / sigv4=elasticloadbalancing Content-Type:application/x-www-form-urlencoded body=Action=DescribeTargetGroupAttributes -> *elbv2.Handler
 POST - / Content-Type:application/x-amz-json-1.1 X-Amz-Target:AmazonMemoryDB.CreateCluster body={} -> *memorydb.Handler
 POST - / Content-Type:application/x-amz-json-1.1 X-Amz-Target:NetworkFirewall_20201112.UpdateToken body={} -> *networkfirewall.Handler
 POST - / Content-Type:application/x-amz-json-1.1 X-Amz-Target:KeyspacesService.GetTableAutoScalingSettings body={} -> *keyspaces.Handler
@@ -153,13 +153,26 @@ POST - / Content-Type:application/x-www-form-urlencoded body=Action=CreateQueue&
 POST - / sigv4=sqs Content-Type:application/x-www-form-urlencoded body=Action=ListQueues&Version=2012-11-05 -> *sqs.Handler
 POST - / sigv4=sqs Content-Type:application/x-amz-json-1.0 X-Amz-Target:AmazonSQS.ListQueues body={} -> *sqs.Handler
 
-# SNS links handed to subscribers: unsigned, and the SubscribeURL carries no
-# Version. Today the EC2 query handler claims the UnsubscribeURL.
+# SNS links handed to subscribers: unsigned, and without a Version.
 GET - /?Action=ConfirmSubscription&TopicArn=arn:aws:sns:us-east-1:000000000000:t1&Token=abc -> *sns.Handler public `the token in the SubscribeURL is the credential`
 GET - /SimpleNotificationService-0000000000000000000000.pem -> *sns.Handler public `SNS publishes its signing certificate`
-GET - /?Action=Unsubscribe&SubscriptionArn=arn:aws:sns:us-east-1:000000000000:t1:abc -> *ec2.Handler
+GET - /?Action=Unsubscribe&SubscriptionArn=arn:aws:sns:us-east-1:000000000000:t1:abc -> *sns.Handler
 
-# Query actions shared between services go by the signing name.
+# Query actions shared between services go by the signing name. Neptune and
+# DocumentDB sign as rds with its Version. The classic load balancer API signs
+# as Elastic Load Balancing v2 does; it and SES are not served.
+POST - / sigv4=autoscaling Content-Type:application/x-www-form-urlencoded body=Action=DescribeTags&Version=2011-01-01 -> *ec2.Handler
+POST - / sigv4=redshift Content-Type:application/x-www-form-urlencoded body=Action=DescribeTags&Version=2012-12-01 -> *redshift.Handler
+POST - / sigv4=elasticloadbalancing Content-Type:application/x-www-form-urlencoded body=Action=DescribeTags&Version=2015-12-01 -> *elbv2.Handler
+POST - / sigv4=elasticloadbalancing Content-Type:application/x-www-form-urlencoded body=Action=DescribeTags&Version=2012-06-01 -> <nil>
+POST - / sigv4=rds Content-Type:application/x-www-form-urlencoded body=Action=CreateGlobalCluster&Version=2014-10-31 -> *rds.Handler
+POST - / sigv4=ses Content-Type:application/x-www-form-urlencoded body=Action=ListIdentities&Version=2010-12-01 -> <nil>
+POST - / sigv4=sns Content-Type:application/x-www-form-urlencoded body=Action=CreateQueue&Version=2010-03-31 -> *sns.Handler
+POST - / sigv4=lambda Content-Type:application/x-www-form-urlencoded body=Action=CreateUser&Version=2010-05-08 -> <nil>
+POST sqs.us-east-1.amazonaws.com / Content-Type:application/x-www-form-urlencoded body=Action=ListQueues -> *sqs.Handler
+POST - /000000000000/q1 Content-Type:application/x-www-form-urlencoded body=Action=SendMessage -> *sqs.Handler
+GET - /v20180820/tags/arn:aws:s3:::b sigv4=s3 X-Amz-Account-Id:000000000000 -> *s3control.Handler
+PUT - /b/key.txt sigv4=s3 body=hello -> *s3.Handler
 POST - / sigv4=elasticache Content-Type:application/x-www-form-urlencoded body=Action=CreateUser&Version=2015-02-02 -> *elasticache.Handler
 POST - / sigv4=iam Content-Type:application/x-www-form-urlencoded body=Action=CreateUser&Version=2010-05-08 -> *iam.Handler
 POST - / sigv4=rds Content-Type:application/x-www-form-urlencoded body=Action=DescribeDBInstances&Version=2014-10-31 -> *rds.Handler
@@ -212,7 +225,7 @@ POST - / Content-Type:application/x-www-form-urlencoded body=Action=DescribeCach
 POST - / Content-Type:application/x-www-form-urlencoded body=Action=ListTopics&Version=2015-01-01 -> *sns.Handler
 POST - / Content-Type:application/x-www-form-urlencoded body=Action=GetCallerIdentity&Version=2015-01-01 -> *sts.Handler
 POST - / Content-Type:application/x-www-form-urlencoded body=Action=ListStacks&Version=2015-01-01 -> *cloudformation.Handler
-POST - / Content-Type:application/x-www-form-urlencoded body=Action=CreateQueue -> *ec2.Handler
+POST - / Content-Type:application/x-www-form-urlencoded body=Action=CreateQueue -> *sqs.Handler
 POST - / Content-Type:application/x-www-form-urlencoded body=Action=CreateTopic -> *sns.Handler
 POST - / Content-Type:application/x-www-form-urlencoded body=Action=CreateUser -> *iam.Handler
 POST - / Content-Type:application/x-www-form-urlencoded body=Action=GetCallerIdentity -> *sts.Handler
@@ -223,14 +236,14 @@ POST - / Content-Type:application/x-www-form-urlencoded body=Action=CreateStack 
 POST - / Content-Type:application/x-www-form-urlencoded body=Action=CreateDBInstance -> *rds.Handler
 POST - / Content-Type:application/x-www-form-urlencoded body=Action=CreateCluster -> *redshift.Handler
 POST - / Content-Type:application/x-www-form-urlencoded body=Action=CreateCacheCluster -> *elasticache.Handler
-POST - / Content-Type:application/x-www-form-urlencoded body=Action=PutMetricData -> *ec2.Handler
+POST - / Content-Type:application/x-www-form-urlencoded body=Action=PutMetricData -> <nil>
 POST - / Content-Type:application/x-www-form-urlencoded body=Action=DescribeTags -> *ec2.Handler
-POST - / Content-Type:application/x-www-form-urlencoded body=Action=ListTagsForResource -> *ec2.Handler
-POST - / Content-Type:application/x-www-form-urlencoded body=Action=AddTagsToResource -> *ec2.Handler
+POST - / Content-Type:application/x-www-form-urlencoded body=Action=ListTagsForResource -> <nil>
+POST - / Content-Type:application/x-www-form-urlencoded body=Action=AddTagsToResource -> <nil>
 POST - / Content-Type:application/x-www-form-urlencoded body=Action=DescribeEvents -> *rds.Handler
 POST - / Content-Type:application/x-www-form-urlencoded body=Action=CreateSnapshot -> *ec2.Handler
 POST - / Content-Type:application/x-www-form-urlencoded body=Action=DeleteUser -> *iam.Handler
-POST - / Content-Type:application/x-www-form-urlencoded body=Action=FrobnicateThings -> *ec2.Handler
+POST - / Content-Type:application/x-www-form-urlencoded body=Action=FrobnicateThings -> <nil>
 
 # DescribeEvents is an action of three services.
 POST - / sigv4=rds Content-Type:application/x-www-form-urlencoded body=Action=DescribeEvents&Version=2014-10-31 -> *rds.Handler

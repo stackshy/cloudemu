@@ -147,35 +147,6 @@ func (rt *Router) pick(r *http.Request) (route *Route, h Handler, probed bool) {
 	return nil, nil, k.probed
 }
 
-// routeOf returns the route of h for a request that was given to h without the
-// routes: the one of its routes that claims r, else a private one with the
-// service, codec and scheme of its first. It is nil when h declared none.
-func (rt *Router) routeOf(h Handler, r *http.Request) *Route {
-	var first *entry
-
-	k := newRequestKeys(r)
-
-	for _, e := range rt.declared {
-		if e.handler != h {
-			continue
-		}
-
-		if e.keysMatch(k) && (e.route.Owns == nil || e.route.Owns(r)) {
-			return &e.route
-		}
-
-		if first == nil {
-			first = e
-		}
-	}
-
-	if first == nil {
-		return nil
-	}
-
-	return &Route{Service: first.route.Service, Codec: first.route.Codec, Auth: first.route.Auth}
-}
-
 func (rt *Router) resolveTier(t int, k *requestKeys) *entry {
 	if t == tierPath {
 		return rt.resolvePath(k)

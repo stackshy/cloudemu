@@ -11,59 +11,8 @@ import (
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
-// IAM service prefixes named in more than one place.
-const (
-	serviceCloudTrail = "cloudtrail"
-	serviceDynamoDB   = "dynamodb"
-)
-
-// jsonRPCServiceByTarget maps a JSON-RPC X-Amz-Target prefix (the part before
-// the operation, e.a. "DynamoDB_20120810." or "TrentService.") to the IAM
-// service the operation belongs to. It is read only for handlers registered
-// as JSON-RPC handlers (authorizer.jsonRPC), which route on that header, and
-// the service it gives must equal the handler's own IAMService. Every
-// JSON-RPC service the wire server serves must appear here; an unmapped
-// target fails closed.
-//
-//nolint:gochecknoglobals // static protocol lookup table
-var jsonRPCServiceByTarget = map[string]string{
-	"DynamoDB_20120810.":                    serviceDynamoDB,
-	"DynamoDBStreams_20120810.":             serviceDynamoDB,
-	"AmazonSQS.":                            querySQS,
-	"AmazonSSM.":                            "ssm",
-	"TrentService.":                         "kms",
-	"CertificateManager.":                   "acm",
-	"AWSStepFunctions.":                     "states",
-	"Kinesis_20131202.":                     "kinesis",
-	"CloudTrail_20131101.":                  serviceCloudTrail,
-	"AWSGlue.":                              "glue",
-	"OpenSearchServerless.":                 "aoss",
-	"AWSKendraFrontendService.":             "kendra",
-	"AmazonAthena.":                         "athena",
-	"AWSCognitoIdentityProviderService.":    "cognito-idp",
-	"StarlingDoveService.":                  "config",
-	"AWSWAF_20190729.":                      "wafv2",
-	"AmazonEC2ContainerServiceV20141113.":   "ecs",
-	"AmazonEC2ContainerRegistry_V20150921.": "ecr",
-	"Route53Resolver.":                      "route53resolver",
-	"AWSEvents.":                            "events",
-	"Logs_20140328.":                        "logs",
-	"GraniteServiceVersion20100801.":        "cloudwatch",
-	"SageMaker.":                            "sagemaker",
-	"secretsmanager.":                       "secretsmanager",
-	"KeyspacesService.":                     "cassandra",
-	"AmazonMemoryDB.":                       "memorydb",
-	"NetworkFirewall_20201112.":             "network-firewall",
-	"ResourceGroupsTaggingAPI_20170126.":    "tag",
-	"TransferService.":                      "transfer",
-	"Timestream_20181101.":                  "timestream",
-	"HealthLake.":                           "healthlake",
-	"AppRunner.":                            "apprunner",
-	"GlobalAccelerator_V20180706.":          "globalaccelerator",
-	"AWSInsightsIndexService.":              "ce",
-	"ServiceQuotasV20190624.":               "servicequotas",
-	"ElasticMapReduce.":                     "elasticmapreduce",
-}
+// serviceCloudTrail is the IAM service prefix of CloudTrail.
+const serviceCloudTrail = "cloudtrail"
 
 // servicePrefix is the shape of an IAM service prefix ("s3",
 // "resource-explorer-2"). A service-wide plan is only built for a name of
@@ -76,12 +25,12 @@ var servicePrefix = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 type planKind int
 
 const (
-	// planChecks: the handler (or the JSON-RPC table) named the IAM checks.
+	// planChecks: the handler (or the target of a JSON-RPC route) named the IAM checks.
 	planChecks planKind = iota
 	// planUnknownOp: the handler cannot name the operation and will answer
 	// with an error, so only unrestricted callers are let through to it.
 	planUnknownOp
-	// planJSONDeny: a JSON-RPC target the table does not bind to the handler.
+	// planJSONDeny: a JSON-RPC target that names no operation.
 	planJSONDeny
 	// planServiceWide: a handler that only names its IAM service. Only a
 	// grant covering every action of the service allows it.
@@ -104,8 +53,9 @@ type authzPlan struct {
 	action string
 }
 
-// resolvePlan picks the plan from the handler that will serve probe. parsed=false means the request did not parse.
-func (a *authorizer) resolvePlan(probe *http.Request, h server.Handler, parsed bool) authzPlan {
+// resolvePlan picks the plan from the handler that will serve probe and the
+// route that picked it. parsed=false means the request did not parse.
+func (a *authorizer) resolvePlan(probe *http.Request, route *server.Route, h server.Handler, parsed bool) authzPlan {
 	if !parsed {
 		return authzPlan{kind: planUnmapped}
 	}
@@ -114,11 +64,13 @@ func (a *authorizer) resolvePlan(probe *http.Request, h server.Handler, parsed b
 		return plan
 	}
 
-	if a.jsonRPC[h] {
-		return a.jsonRPCPlan(probe, h)
-	}
-
 	if svc := iamService(h); servicePrefix.MatchString(svc) {
+		// Only a route that matched on X-Amz-Target reads it, so a forged
+		// header cannot steer the action authorized for any other route.
+		if route.Match.TargetPrefix != "" {
+			return jsonRPCPlan(probe, route, svc)
+		}
+
 		return authzPlan{kind: planServiceWide, action: svc + ":*"}
 	}
 
@@ -155,17 +107,20 @@ func (a *authorizer) resolverPlan(probe *http.Request, h server.Handler) (authzP
 	return authzPlan{kind: planChecks, checks: checks, cond: cond}, true
 }
 
-// jsonRPCPlan binds a JSON-RPC request to its action through the target
-// table. The service the header names must be the handler's own, or the
-// request fails closed. The resource is unknown: a JSON-RPC handler that can
-// name its resources does so as a Resolver.
-func (*authorizer) jsonRPCPlan(probe *http.Request, h server.Handler) authzPlan {
-	service, op, ok := jsonRPCTarget(probe)
-	if !ok || service != iamService(h) {
-		return authzPlan{kind: planJSONDeny, action: service + ":" + op}
+// jsonRPCPlan binds a JSON-RPC request to its action: the IAM service of the
+// handler its route picked, and the operation that follows the route's target
+// prefix. A target that names no operation fails closed. The resource is
+// unknown: a JSON-RPC handler that can name its resources does so as a
+// Resolver.
+func jsonRPCPlan(probe *http.Request, route *server.Route, service string) authzPlan {
+	op := strings.TrimPrefix(probe.Header.Get("X-Amz-Target"), route.Match.TargetPrefix)
+	action := service + ":" + op
+
+	if op == "" || strings.Contains(op, ".") {
+		return authzPlan{kind: planJSONDeny, action: action}
 	}
 
-	return authzPlan{kind: planChecks, checks: awsauthz.Single(service+":"+op, "")}
+	return authzPlan{kind: planChecks, checks: awsauthz.Single(action, "")}
 }
 
 // forbiddenFor returns the first action of the plan that a credential of kind
@@ -213,20 +168,4 @@ func rawOperation(probe *http.Request) string {
 	}
 
 	return "UnknownOperation"
-}
-
-// jsonRPCTarget splits X-Amz-Target into the IAM service (through
-// jsonRPCServiceByTarget) and the operation. ok=false when the header is
-// missing, names no operation, or its prefix is not in the table.
-func jsonRPCTarget(r *http.Request) (service, op string, ok bool) {
-	target := r.Header.Get("X-Amz-Target")
-	if target == "" {
-		return "", "", false
-	}
-
-	dot := strings.LastIndexByte(target, '.')
-	op = target[dot+1:]
-	service, ok = jsonRPCServiceByTarget[target[:dot+1]]
-
-	return service, op, ok && op != ""
 }

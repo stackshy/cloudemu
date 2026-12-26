@@ -106,38 +106,22 @@ var sharedQueryActions = map[string]struct{}{
 // signingName is the SigV4 signing name of the service.
 const signingName = "elasticloadbalancing"
 
-// Routes declares ELBv2's query calls. The action is in the form body,
-// which the query normalizer parses before routing, so the route is a
-// predicate the router tries in declared order.
+// Routes declares ELBv2's query calls.
 func (*Handler) Routes() []server.Route {
-	return server.WithCodec(awsquery.Query(Namespace, awsquery.QueryErrors()), []server.Route{{Service: signingName, Owns: claimsQuery}})
+	return server.WithCodec(awsquery.Query(Namespace, awsquery.QueryErrors()), server.QueryRoutes(server.QueryAPI{
+		SigningName: signingName, Version: "2015-12-01",
+		// Classic Load Balancing signs with the same name.
+		OtherVersions: []string{"2012-06-01"},
+	}, claimsAction))
 }
 
-// claimsQuery reports whether r, a request whose form is parsed, is an Elastic Load Balancing v2 query call.
-func claimsQuery(r *http.Request) bool {
-	if !awsquery.IsFormPost(r) {
-		return false
-	}
+// claimsAction reports whether a query call that names no service, only
+// action, is ELBv2's.
+func claimsAction(action string) bool {
+	_, served := elbActions[action]
+	_, shared := sharedQueryActions[action]
 
-	action := r.Form.Get("Action")
-
-	_, ok := elbActions[action]
-	if !ok {
-		return false
-	}
-
-	// DescribeTags and the capacity reservation verbs (shared with EC2),
-	// DescribeAccountLimits (CloudFormation) and GetResourcePolicy (Redshift) are
-	// query verbs other services use too. Claim them only when the SigV4 credential
-	// scope names elbv2, so the other service's handler gets its own calls. An
-	// unsigned call has no scope and falls through to the other service: real AWS
-	// tells the services apart by endpoint host and rejects unsigned ELBv2 calls
-	// anyway, so on the shared port only the scope can decide.
-	if _, shared := sharedQueryActions[action]; shared {
-		return awsquery.CredentialScopeService(r.Header.Get("Authorization")) == "elasticloadbalancing"
-	}
-
-	return true
+	return served && !shared
 }
 
 // ServeHTTP dispatches on Action. The query normalizer has parsed the form.

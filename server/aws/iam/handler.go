@@ -179,20 +179,17 @@ func New(drv iamdriver.IAM, accountID string) *Handler {
 // signingName is the SigV4 signing name of the service.
 const signingName = "iam"
 
-// Routes declares IAM's query calls. The action is in the form body,
-// which the query normalizer parses before routing, so the route is a
-// predicate the router tries in declared order.
+// Routes declares IAM's query calls.
 func (*Handler) Routes() []server.Route {
-	return server.WithCodec(awsquery.Query(Namespace, errorTable()), []server.Route{{Service: signingName, Owns: claimsQuery}})
+	routes := server.QueryRoutes(server.QueryAPI{SigningName: signingName, Version: "2010-05-08"}, claimsAction)
+
+	return server.WithCodec(awsquery.Query(Namespace, errorTable()), routes)
 }
 
-// claimsQuery reports whether r, a request whose form is parsed, is an IAM query call.
-func claimsQuery(r *http.Request) bool {
-	if !awsquery.IsFormPost(r) {
-		return false
-	}
-
-	_, ok := iamActions[r.Form.Get("Action")]
+// claimsAction reports whether a query call that names no service, only
+// action, is IAM's.
+func claimsAction(action string) bool {
+	_, ok := iamActions[action]
 
 	return ok
 }

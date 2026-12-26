@@ -9,7 +9,7 @@ import (
 
 // TestGuardStagesPerCloudAWS pins the adapter behind every stage of the pipeline.
 func TestGuardStagesPerCloudAWS(t *testing.T) {
-	g := newGates(&Drivers{}, &authzSets{})
+	g := newGates(&Drivers{}, nil)
 
 	servetest.CheckStages(t, &g, "server/aws", map[server.Stage]string{
 		server.StageAuthenticate: "aws.sigV4Authenticator",

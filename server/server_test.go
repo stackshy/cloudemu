@@ -6,6 +6,8 @@ import (
 	"net/http/httptest"
 	"slices"
 	"testing"
+
+	"github.com/stackshy/cloudemu/v2/server/wire/sigv4"
 )
 
 type pathHandler string
@@ -112,47 +114,50 @@ func TestNewKeepsOrderAndItsOwnCopy(t *testing.T) {
 	}
 }
 
-// TestPickDecidesBeforeRoutes checks Gates.Pick runs before the declared
-// routes: it can pick a handler, leave the request to the routes, or say the
-// server does not have the service.
-func TestPickDecidesBeforeRoutes(t *testing.T) {
+// TestRouterDecidesBeforeRoutes: the service a query call names wins over the
+// path it is sent to, a call for a service no handler serves gets the
+// not-implemented answer, and a request that names none goes to the routes.
+func TestRouterDecidesBeforeRoutes(t *testing.T) {
 	served := ""
-	answer := func(name string, path string) *routed {
-		return &routed{
-			routes: []Route{{Service: name, Owns: onPath(path)}},
-			serve:  func(http.ResponseWriter, *http.Request) { served = name },
-		}
+	answer := func(name string, routes ...Route) *routed {
+		return &routed{routes: routes, serve: func(http.ResponseWriter, *http.Request) { served = name }}
 	}
 
-	declared, named := answer("declared", "/a"), answer("named", "/named")
-
-	gates := testGates()
-	gates.Pick = func(r *http.Request) (Handler, bool) {
-		switch r.URL.RawQuery {
-		case "named":
-			return named, true
-		case "missing":
-			return nil, true
-		default:
-			return nil, false
-		}
-	}
-
-	s := MustNew(gates, declared, named)
+	declared := answer("declared", Route{Service: "declared", Match: Match{Template: "/a"}, Owns: func(r *http.Request) bool {
+		return !isQueryCall(r) || sigv4.Service(r) == ""
+	}})
+	named := answer("named", QueryRoutes(QueryAPI{SigningName: "sns", Version: "2010-03-31"}, nil)...)
+	s := MustNew(testGates(), declared, named)
 
 	for _, tc := range []struct {
-		target, want string
-		status       int
+		signedFor, target, want string
+		status                  int
 	}{
-		{"/a", "declared", http.StatusOK},
-		{"/a?named", "named", http.StatusOK},
-		{"/a?missing", "", http.StatusNotImplemented},
+		{"", "/a", "declared", http.StatusOK},
+		{"sns", "/a?Action=Publish", "named", http.StatusOK},
+		{"sdb", "/a?Action=Select", "", http.StatusNotImplemented},
 	} {
 		served = ""
 
-		if w := do(s, t.Context(), http.MethodGet, tc.target); w.Code != tc.status || served != tc.want {
+		r := httptest.NewRequest(http.MethodGet, tc.target, http.NoBody)
+		if tc.signedFor != "" {
+			r.Header.Set("Authorization", "AWS4-HMAC-SHA256 Credential=AKID/20260101/us-east-1/"+tc.signedFor+"/aws4_request")
+		}
+
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, r)
+
+		if w.Code != tc.status || served != tc.want {
 			t.Errorf("GET %s = %d by %q, want %d by %q", tc.target, w.Code, served, tc.status, tc.want)
 		}
+	}
+}
+
+// TestUnclaimedRequestAnswersNotImplemented: a request no route claims gets the
+// not-implemented answer of the cloud's codec.
+func TestUnclaimedRequestAnswersNotImplemented(t *testing.T) {
+	if w := do(MustNew(testGates(), pathHandler("/x")), t.Context(), http.MethodGet, "/y"); w.Code != http.StatusNotImplemented {
+		t.Fatalf("unclaimed request: status %d, want the not-implemented answer", w.Code)
 	}
 }
 

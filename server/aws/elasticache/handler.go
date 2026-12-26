@@ -99,59 +99,26 @@ func New(c cachedriver.Cache) *Handler {
 	return &Handler{cache: c}
 }
 
-// Routes declares ElastiCache's query calls. The action is in the form body,
-// which the query normalizer parses before routing, so the route is a
-// predicate the router tries in declared order.
+// Routes declares ElastiCache's query calls.
 func (*Handler) Routes() []server.Route {
-	return server.WithCodec(awsquery.Query(Namespace, errorTable()), []server.Route{{Service: scopeElastiCache, Owns: claimsQuery}})
+	routes := server.QueryRoutes(server.QueryAPI{SigningName: scopeElastiCache, Version: apiVersion}, claimsAction)
+
+	return server.WithCodec(awsquery.Query(Namespace, errorTable()), routes)
 }
 
-// claimsQuery reports whether r, a request whose form is parsed, is an ElastiCache query call.
-func claimsQuery(r *http.Request) bool {
-	if !awsquery.IsFormPost(r) {
-		return false
+// claimsAction reports whether a query call that names no service, only
+// action, is ElastiCache's.
+func claimsAction(action string) bool {
+	if op, ok := extendedOps[action]; ok {
+		return !op.scoped
 	}
 
-	action := r.Form.Get("Action")
+	// RDS and SNS have the tag verbs too, EC2 the snapshot verbs.
+	_, served := elastiCacheActions[action]
+	_, tag := sharedTagActions[action]
+	_, snapshot := sharedSnapshotActions[action]
 
-	_, ok := elastiCacheActions[action]
-	if !ok {
-		return claimsExtendedOp(r, action)
-	}
-
-	// The tag verbs are shared with RDS/SNS on the same query wire. Claim them
-	// only when the SigV4 credential scope names "elasticache"; otherwise let
-	// them fall through to the owning handler.
-	if _, shared := sharedTagActions[action]; shared {
-		return awsquery.CredentialScopeService(r.Header.Get("Authorization")) == scopeElastiCache
-	}
-
-	// The snapshot verbs collide with EC2's EBS snapshots. Claim them only when
-	// the SigV4 credential scope names "elasticache"; an EC2-scoped call falls
-	// through to the EC2 EBS handler.
-	if _, shared := sharedSnapshotActions[action]; shared {
-		return awsquery.CredentialScopeService(r.Header.Get("Authorization")) == scopeElastiCache
-	}
-
-	// DescribeEvents is also an RDS and Redshift verb. Pass on a request signed
-	// for another service, or one naming another API version.
-	if action == actionDescribeEvents {
-		return ownsSharedRequest(r)
-	}
-
-	return true
-}
-
-// ownsSharedRequest reports whether a shared-verb request is meant for
-// ElastiCache. Unsigned requests with no Version still match.
-func ownsSharedRequest(r *http.Request) bool {
-	if svc := awsquery.CredentialScopeService(r.Header.Get("Authorization")); svc != "" && svc != scopeElastiCache {
-		return false
-	}
-
-	v := r.Form.Get("Version")
-
-	return v == "" || v == apiVersion
+	return served && !tag && !snapshot
 }
 
 // ServeHTTP dispatches on Action. The query normalizer has parsed the form.

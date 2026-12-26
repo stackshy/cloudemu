@@ -127,51 +127,21 @@ func New(db rdbdriver.RelationalDB) *Handler {
 	return &Handler{db: db}
 }
 
-// Routes declares Redshift's query calls. The action is in the form body,
-// which the query normalizer parses before routing, so the route is a
-// predicate the router tries in declared order.
+// Routes declares Redshift's query calls.
 func (*Handler) Routes() []server.Route {
-	return server.WithCodec(awsquery.Query(Namespace, awsquery.QueryErrors()), []server.Route{{Service: scopeRedshift, Owns: claimsQuery}})
+	routes := server.QueryRoutes(server.QueryAPI{SigningName: scopeRedshift, Version: apiVersion}, claimsAction)
+
+	return server.WithCodec(awsquery.Query(Namespace, awsquery.QueryErrors()), routes)
 }
 
-// claimsQuery reports whether r, a request whose form is parsed, is a Redshift query call.
-func claimsQuery(r *http.Request) bool {
-	if !awsquery.IsFormPost(r) {
-		return false
-	}
+// claimsAction reports whether a query call that names no service, only
+// action, is Redshift's.
+func claimsAction(action string) bool {
+	// EC2 and ELBv2 have the tag verbs too.
+	_, served := redshiftActions[action]
+	_, shared := ambiguousTagActions[action]
 
-	action := r.Form.Get("Action")
-	if _, ok := redshiftActions[action]; !ok {
-		return false
-	}
-
-	// CreateTags/DeleteTags/DescribeTags are generic tag verbs shared with EC2 and
-	// ELBv2 on the same query protocol. Redshift registers before both, so claim
-	// these only when the SigV4 credential scope names "redshift"; otherwise let
-	// them fall through to the owning handler.
-	if _, ambiguous := ambiguousTagActions[action]; ambiguous {
-		return awsquery.CredentialScopeService(r.Header.Get("Authorization")) == scopeRedshift
-	}
-
-	// The event verbs are also RDS verbs, and DescribeEvents is an ElastiCache
-	// verb too. Pass on a request signed for another service, or one naming
-	// another API version.
-	if _, shared := sharedEventActions[action]; shared {
-		return ownsSharedRequest(r)
-	}
-
-	return true
-}
-
-// sharedEventActions are the event verbs Redshift shares with RDS, and for
-// DescribeEvents also with ElastiCache.
-var sharedEventActions = map[string]struct{}{ //nolint:gochecknoglobals // static lookup table
-	actionDescribeEvents:         {},
-	"CreateEventSubscription":    {},
-	"DescribeEventSubscriptions": {},
-	"ModifyEventSubscription":    {},
-	"DeleteEventSubscription":    {},
-	"DescribeEventCategories":    {},
+	return served && !shared
 }
 
 // ambiguousTagActions are the tag verbs Redshift shares with other

@@ -32,7 +32,7 @@ func TestMatchesScopeGatesSharedTagActions(t *testing.T) {
 		{"ListTags under elasticache scope is claimed", "ListTagsForResource", cacheScope, true},
 		{"AddTags under sns scope falls through", "AddTagsToResource", snsScope, false},
 		{"RemoveTags under sns scope falls through", "RemoveTagsFromResource", snsScope, false},
-		{"non-shared action needs no scope", "DescribeCacheClusters", snsScope, true},
+		{"own action under sns scope falls through", "DescribeCacheClusters", snsScope, false},
 	}
 
 	for _, tc := range cases {

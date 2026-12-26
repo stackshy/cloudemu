@@ -25,12 +25,6 @@ type Gates struct {
 	// Codec writes the errors of requests whose route has no codec, and the
 	// answer to requests no route claims.
 	Codec Codec
-	// Pick finds the handler of a request before the declared routes are
-	// tried, for a protocol whose requests name the service themselves. It
-	// returns decided=false to leave the request to the routes, and a nil
-	// handler for a service the server does not have. Nil means the routes
-	// decide alone.
-	Pick func(r *http.Request) (h Handler, decided bool)
 	// Normalizers run in order on every request before it is routed.
 	Normalizers []Normalizer
 	// EnforceAuth turns the Authenticate step on.

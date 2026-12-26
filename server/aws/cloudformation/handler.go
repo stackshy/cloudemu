@@ -100,20 +100,17 @@ func New(api cfn.API) *Handler {
 // signingName is the SigV4 signing name of the service.
 const signingName = "cloudformation"
 
-// Routes declares CloudFormation's query calls. The action is in the form body,
-// which the query normalizer parses before routing, so the route is a
-// predicate the router tries in declared order.
+// Routes declares CloudFormation's query calls.
 func (*Handler) Routes() []server.Route {
-	return server.WithCodec(awsquery.Query(Namespace, errorTable()), []server.Route{{Service: signingName, Owns: claimsQuery}})
+	routes := server.QueryRoutes(server.QueryAPI{SigningName: signingName, Version: "2010-05-15"}, claimsAction)
+
+	return server.WithCodec(awsquery.Query(Namespace, errorTable()), routes)
 }
 
-// claimsQuery reports whether r, a request whose form is parsed, is a CloudFormation query call.
-func claimsQuery(r *http.Request) bool {
-	if !awsquery.IsFormPost(r) {
-		return false
-	}
-
-	_, ok := cfnActions[r.Form.Get("Action")]
+// claimsAction reports whether a query call that names no service, only
+// action, is CloudFormation's.
+func claimsAction(action string) bool {
+	_, ok := cfnActions[action]
 
 	return ok
 }

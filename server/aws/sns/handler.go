@@ -124,21 +124,19 @@ func New(n notifdriver.Notification) *Handler {
 	return &Handler{notif: n}
 }
 
-// Routes declares the two links SNS hands subscribers, which they open
-// unsigned: the SubscribeURL (GET /?Action=ConfirmSubscription) and the
-// SigningCertURL. The query calls name their action in the form body, which
-// the query normalizer parses before routing, so that route is a predicate
-// the router tries in declared order.
+// Routes declares SNS's query calls and the signing certificate, which a
+// subscriber fetches unsigned. The SubscribeURL and UnsubscribeURL of a
+// message are query calls that name only their action.
 func (*Handler) Routes() []server.Route {
-	get := []string{http.MethodGet}
+	routes := server.QueryRoutes(server.QueryAPI{SigningName: serviceName, Version: "2010-03-31"}, claimsAction)
+	for i := range routes {
+		routes[i].Public = isConfirmLink
+	}
 
-	return server.WithCodec(awsquery.Query(Namespace, errorTable()), []server.Route{
-		{Service: serviceName, Match: server.Match{
-			Template: "/", Methods: get, Query: map[string]string{"Action": actionConfirmSubscription},
-		}, Public: isConfirmLink},
-		{Service: serviceName, Match: server.Match{Template: "/{cert}", Methods: get}, Owns: isSigningCertRequest, Public: server.Always},
-		{Service: serviceName, Owns: claimsQuery},
-	})
+	return server.WithCodec(awsquery.Query(Namespace, errorTable()), append(routes, server.Route{
+		Service: serviceName, Match: server.Match{Template: "/{cert}", Methods: []string{http.MethodGet}}, Owns: isSigningCertRequest,
+		Public: server.Always,
+	}))
 }
 
 // serviceName is the SigV4 signing name of SNS.
@@ -149,28 +147,13 @@ func isSigningCertRequest(r *http.Request) bool {
 	return isSigningCertPath(r.URL.Path)
 }
 
-// claimsQuery reports whether r, a request whose form is parsed, is an SNS
-// query call.
-func claimsQuery(r *http.Request) bool {
-	if !awsquery.IsFormPost(r) {
-		return false
-	}
+// claimsAction reports whether a query call that names no service, only
+// action, is SNS's.
+func claimsAction(action string) bool {
+	_, served := snsActions[action]
 
-	action := r.Form.Get("Action")
-
-	_, ok := snsActions[action]
-	if !ok {
-		return false
-	}
-
-	// ListTagsForResource is a generic tag verb SNS shares with RDS on the same
-	// query wire. Claim it only when the SigV4 credential scope names "sns";
-	// otherwise let it fall through.
-	if action == actionListTagsForResource {
-		return awsquery.CredentialScopeService(r.Header.Get("Authorization")) == "sns"
-	}
-
-	return true
+	// RDS and ElastiCache have the tag verb too.
+	return served && action != actionListTagsForResource
 }
 
 // ServeHTTP dispatches on Action. The query normalizer has parsed the form.
@@ -180,11 +163,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet && isSigningCertPath(r.URL.Path) {
 		h.serveSigningCert(w)
 		return
-	}
-
-	if r.Method == http.MethodGet {
-		// A SubscribeURL carries its call in the query, which no normalizer reads.
-		_ = r.ParseForm()
 	}
 
 	action := r.Form.Get("Action")

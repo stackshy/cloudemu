@@ -12,6 +12,7 @@ package sqs
 import (
 	"context"
 	"net/http"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -92,13 +93,34 @@ func (h *Handler) senderID(r *http.Request) string {
 	return h.identities.Resolve(r).UserID
 }
 
-// Routes declares the X-Amz-Target prefix of the service's JSON protocol. The
-// AWS server's query router sends the query protocol here before the routes
-// are tried.
+// Routes declares the X-Amz-Target prefix of the JSON protocol, the calls of
+// the query protocol, and the queue URL path, where older clients send a
+// query call for that queue.
 func (*Handler) Routes() []server.Route {
-	return server.WithCodec(server.PickCodec(codecOf), []server.Route{
-		{Service: iamService, Match: server.Match{TargetPrefix: targetPrefix}},
-	})
+	routes := append(server.QueryRoutes(server.QueryAPI{SigningName: iamService, Version: "2012-11-05"}, claimsAction),
+		server.Route{Service: iamService, Match: server.Match{TargetPrefix: targetPrefix}},
+		server.Route{Service: iamService, Match: server.Match{Template: "/{account}/{queue}"}, Owns: func(r *http.Request) bool {
+			return server.IsUnsignedQuery(r) && queuePath.MatchString(r.URL.Path)
+		}},
+	)
+
+	return server.WithCodec(server.PickCodec(codecOf), routes)
+}
+
+// queuePath is the path of a queue URL (/<account>/<queue>).
+var queuePath = regexp.MustCompile(`^/\d{12}/[A-Za-z0-9_-]{1,80}(\.fifo)?/?$`)
+
+// claimsAction reports whether a query call that names no service, only
+// action, is SQS's.
+func claimsAction(action string) bool {
+	switch action {
+	case "AddPermission", "RemovePermission": //nolint:goconst // SNS has the permission verbs too
+		return false
+	}
+
+	_, served := queueOps[action]
+
+	return served
 }
 
 // ServeHTTP serves an SQS request in the JSON protocol, or in the query

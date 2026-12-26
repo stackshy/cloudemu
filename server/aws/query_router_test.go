@@ -15,7 +15,7 @@ import (
 )
 
 // queryHandlerTypes is the handler each AWS query-protocol signing name
-// reaches, written down here independently of the router's own table.
+// reaches, written down here independently of the handlers' routes.
 func queryHandlerTypes() map[string]string {
 	return map[string]string{
 		"autoscaling":          "*ec2.Handler",
@@ -175,7 +175,7 @@ func TestQueryRouterFallbacks(t *testing.T) {
 		{"GET with Action in the URL", get, "*iam.Handler"},
 		// No service named: the action-based routes decide.
 		{"unsigned without Version", queryPost("/", "", "CreateUser", ""), "*iam.Handler"},
-		{"unsigned unknown action", queryPost("/", "", "FrobnicateThings", ""), "*ec2.Handler"},
+		{"unsigned unknown action", queryPost("/", "", "FrobnicateThings", ""), servetest.NoHandler},
 	}
 
 	for _, tc := range cases {
@@ -185,24 +185,29 @@ func TestQueryRouterFallbacks(t *testing.T) {
 	}
 }
 
-// TestQueryRouterLeavesOtherBodiesUnread: the router reads a form body to find
-// the service only when the request may be a query request, and puts it back
-// when it leaves the request to the declared routes.
+// TestQueryRouterLeavesOtherBodiesUnread: a form that is no query call goes to
+// the REST service it is meant for, with its body whole.
 func TestQueryRouterLeavesOtherBodiesUnread(t *testing.T) {
-	q := newQueryRouter(map[string]server.Handler{})
+	srv := newQueryServer()
 
-	cases := map[string]*http.Request{
-		"signed for a REST service": queryPost("/2015-03-31/functions", "lambda", "CreateQueue", ""),
-		"naming no service":         queryPost("/restapis/abc/prod/_user_request_/hook", "", "Frob", ""),
+	cases := map[string]struct {
+		r    *http.Request
+		want string
+	}{
+		"signed for a REST service": {queryPost("/2015-03-31/functions", "lambda", "CreateQueue", ""), "*lambda.Handler"},
+		"naming no service": {
+			queryPost("/restapis/abc/prod/_user_request_/hook", "", "Frob", ""), "*apigateway.DataPlane",
+		},
 	}
 
-	for name, r := range cases {
-		if h, decided := q.route(r); decided {
-			t.Errorf("%s: routed to %T, want it left to the handlers", name, h)
+	for name, tc := range cases {
+		routed, _, h := srv.Resolve(tc.r)
+		if got := fmt.Sprintf("%T", h); got != tc.want {
+			t.Errorf("%s: routed to %s, want %s", name, got, tc.want)
 		}
 
-		if body, err := io.ReadAll(r.Body); err != nil || !strings.Contains(string(body), "Action=") {
-			t.Errorf("%s: body after routing = %q, %v; want it unread", name, body, err)
+		if body, err := io.ReadAll(routed.Body); err != nil || !strings.Contains(string(body), "Action=") {
+			t.Errorf("%s: body after routing = %q, %v; want it whole", name, body, err)
 		}
 	}
 }

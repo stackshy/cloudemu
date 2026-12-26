@@ -95,11 +95,15 @@ func Service(r *http.Request) string {
 		return in.service
 	}
 
-	return scopeService(r.Header.Get("Authorization"))
+	if svc := scopeService(r.Header.Get("Authorization")); svc != "" {
+		return svc
+	}
+
+	return scopeService("Credential=" + r.URL.Query().Get("X-Amz-Credential"))
 }
 
 // scopeService reads the service from the credential scope of an incomplete
-// Authorization header, such as one without a date. Verify rejects such a
+// Authorization header or presigned query, such as one without a date. Verify rejects such a
 // request; routing still knows the service it names.
 func scopeService(auth string) string {
 	_, cred, _ := strings.Cut(auth, "Credential=")

@@ -355,7 +355,7 @@ type queryAuthCase struct {
 }
 
 // queryAuthCases are the query APIs the AWS router sends to a handler by their
-// SigV4 scope (server/aws/query_router.go), one read action each, plus the
+// SigV4 scope (server.QueryRoutes), one read action each, plus the
 // SQS forms that name a queue: in the QueueUrl parameter and as the path.
 func queryAuthCases(queueURL, queuePath, keyID string) []queryAuthCase {
 	return []queryAuthCase{
@@ -391,7 +391,7 @@ func queryAuthCases(queueURL, queuePath, keyID string) []queryAuthCase {
 // of those actions gets 403 AccessDenied (EC2: UnauthorizedOperation) naming
 // <service>:<Action> and changes nothing; a user granted exactly those
 // actions gets 200. The same denied SendMessage in the JSON protocol gets 400
-// AccessDeniedException. Before the query router, an SQS query request
+// AccessDeniedException. Before queries were routed by service, an SQS query request
 // reached EC2 and was authorized as ec2:<Action>.
 func awsQueryFormsAuthorized(t *testing.T, inst *servetest.Instance) error {
 	ctx := t.Context()

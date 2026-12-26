@@ -80,7 +80,7 @@ func (s *Server) Pipeline() *Pipeline { return s.pipeline }
 // byte.
 func (s *Server) Resolve(r *http.Request) (*http.Request, *Route, Handler) {
 	r = s.pipeline.router.normalize(r)
-	route, h, _ := s.pipeline.find(r)
+	route, h, _ := s.pipeline.router.pick(r)
 
 	return r, route, h
 }

@@ -64,7 +64,7 @@ func (p *Pipeline) stages(r *http.Request, c *Call) (*http.Request, error) {
 
 	c.Stage = StageRoute
 	r = p.router.normalize(r)
-	c.Route, c.Handler, grouped = p.find(r)
+	c.Route, c.Handler, grouped = p.router.pick(r)
 
 	c.Stage = StageAuthenticate
 	if r, err = p.authenticate(r, c); err != nil {
@@ -114,30 +114,6 @@ func (p *Pipeline) choose(r *http.Request, c *Call) (*http.Request, error) {
 	}
 
 	return p.authenticate(r, c)
-}
-
-// find routes r. grouped reports that the route is a member of a group, which
-// is chosen again after scope.
-func (p *Pipeline) find(r *http.Request) (route *Route, h Handler, grouped bool) {
-	if route, h, decided := p.picked(r); decided {
-		return route, h, false
-	}
-
-	return p.router.pick(r)
-}
-
-// picked asks Gates.Pick for the handler of r, and finds its route.
-func (p *Pipeline) picked(r *http.Request) (route *Route, h Handler, decided bool) {
-	if p.gates.Pick == nil {
-		return nil, nil, false
-	}
-
-	h, decided = p.gates.Pick(r)
-	if h == nil {
-		return nil, nil, decided
-	}
-
-	return p.router.routeOf(h, r), h, decided
 }
 
 // authenticate checks the credentials with the adapter of the route's scheme.

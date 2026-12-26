@@ -21,18 +21,14 @@ type authorizer struct {
 	iam   iamdriver.IAM
 	scope awsauthz.Scope
 	clock config.Clock
-	// jsonRPC holds the handlers whose operation is named by X-Amz-Target
-	// (see jsonRPCServiceByTarget). The header is never read for any other
-	// handler, so a forged one cannot steer the authorized action.
-	jsonRPC map[server.Handler]bool
 	// authnOnly holds the handlers IAM does not govern (the Kubernetes data
 	// plane, which has its own RBAC). Signed requests to them are only
 	// authenticated.
 	authnOnly map[server.Handler]bool
 }
 
-func newAuthorizer(d *Drivers, iam iamdriver.IAM, sets *authzSets) *authorizer {
-	return &authorizer{iam: iam, scope: serverScope(d), clock: d.Clock, jsonRPC: sets.jsonRPC, authnOnly: sets.authnOnly}
+func newAuthorizer(d *Drivers, iam iamdriver.IAM, authnOnly map[server.Handler]bool) *authorizer {
+	return &authorizer{iam: iam, scope: serverScope(d), clock: d.Clock, authnOnly: authnOnly}
 }
 
 // Authorize implements server.Authorizer. The plan is bound to the handler
@@ -57,7 +53,7 @@ func (a *authorizer) Authorize(r *http.Request, c *server.Call) (context.Context
 		return ctx, nil
 	}
 
-	plan := a.resolvePlan(probe(r), c.Handler, !unreadable(ctx))
+	plan := a.resolvePlan(probe(r), c.Route, c.Handler, !unreadable(ctx))
 
 	switch plan.kind { //nolint:exhaustive // the other plans need the policies.
 	case planAuthnOnly:

@@ -124,20 +124,17 @@ const (
 // signingName is the SigV4 signing name of the service.
 const signingName = "sts"
 
-// Routes declares STS's query calls. The action is in the form body,
-// which the query normalizer parses before routing, so the route is a
-// predicate the router tries in declared order.
+// Routes declares STS's query calls.
 func (*Handler) Routes() []server.Route {
-	return server.WithCodec(awsquery.Query(Namespace, awsquery.QueryErrors()), []server.Route{{Service: signingName, Owns: claimsQuery}})
+	routes := server.QueryRoutes(server.QueryAPI{SigningName: signingName, Version: "2011-06-15"}, claimsAction)
+
+	return server.WithCodec(awsquery.Query(Namespace, awsquery.QueryErrors()), routes)
 }
 
-// claimsQuery reports whether r, a request whose form is parsed, is an STS query call.
-func claimsQuery(r *http.Request) bool {
-	if !awsquery.IsFormPost(r) {
-		return false
-	}
-
-	_, ok := stsActions[r.Form.Get("Action")]
+// claimsAction reports whether a query call that names no service, only
+// action, is STS's.
+func claimsAction(action string) bool {
+	_, ok := stsActions[action]
 
 	return ok
 }
