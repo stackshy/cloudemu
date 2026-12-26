@@ -23,7 +23,6 @@ providers/gcp/cloudlogging/entries.go:newInsertID	debt	G2	WS3-16
 providers/gcp/kms/kms.go:New	debt	G2	WS3-16
 providers/gcp/resourcemanager/resourcemanager.go:New	debt	G2	WS2-13
 providers/openshift/ocm/ocm.go:Mock.now	debt	G2	WS3-16
-server/aws/costexplorer/savingsplans.go:Handler.now	debt	G1	WS2-20
 server/aws/sts/operations.go:Handler.synthCredentials	debt	G1	WS2-39
 server/aws/sts/sessions.go:NewSessionStore	debt	G1	WS2-39
 server/azure/acr/auth.go:mintFakeRefreshToken	debt	G1	WS3-33

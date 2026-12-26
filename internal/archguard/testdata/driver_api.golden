@@ -3658,6 +3658,16 @@ services/sagemaker/driver.SageMaker embeds trialComponentAPI
 services/sagemaker/driver.SageMaker embeds workforceAPI
 services/sagemaker/driver.Service embeds Runtime
 services/sagemaker/driver.Service embeds SageMaker
+services/savingsplans/driver.SavingsPlans.CreateSavingsPlan(context.Context, *CreateInput) (string, error)
+services/savingsplans/driver.SavingsPlans.DeleteQueuedSavingsPlan(context.Context, string) error
+services/savingsplans/driver.SavingsPlans.DescribeSavingsPlanRates(context.Context, string) ([]Rate, error)
+services/savingsplans/driver.SavingsPlans.DescribeSavingsPlans(context.Context, *PlanFilter) ([]Plan, error)
+services/savingsplans/driver.SavingsPlans.DescribeSavingsPlansOfferingRates(context.Context, []string) ([]OfferingRate, error)
+services/savingsplans/driver.SavingsPlans.DescribeSavingsPlansOfferings(context.Context, *OfferingFilter) ([]Offering, error)
+services/savingsplans/driver.SavingsPlans.ListReportCommitments(context.Context, time.Time, time.Time) ([]cost.Commitment, error)
+services/savingsplans/driver.SavingsPlans.ListTagsForResource(context.Context, string) (map[string]string, error)
+services/savingsplans/driver.SavingsPlans.TagResource(context.Context, string, map[string]string) error
+services/savingsplans/driver.SavingsPlans.UntagResource(context.Context, string, []string) error
 services/scheduler/driver.Scheduler.CreateJob(context.Context, JobConfig) (*Job, error)
 services/scheduler/driver.Scheduler.DeleteJob(context.Context, string) error
 services/scheduler/driver.Scheduler.GetJob(context.Context, string) (*Job, error)
