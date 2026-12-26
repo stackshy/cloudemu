@@ -24,7 +24,6 @@ server/azure/monitor/test_notifications.go:Handler.createNotifications	allow	-	w
 server/azure/notificationhubs/registrations.go:RegistrationHandler.ServeHTTP	debt	A5	WS2-28h
 server/azure/notificationhubs/registrations.go:RegistrationHandler.claims	debt	A5	WS2-28h
 server/azure/queue/list_queues.go:serviceEndpoint	allow	-	writes the host into a URL of the response
-server/azure/search/dataplane.go:DataPlaneHandler.ServeHTTP	debt	A5	WS2-28d
 server/azure/servicebus/dataplane.go:requestBaseURL	allow	-	writes the host into a URL of the response
 server/azure/servicebus/namespace.go:nextPageLink	allow	-	writes the host into a URL of the response
 server/azure/tablestorage/handler.go:Handler.createTable	allow	-	writes the host into a URL of the response

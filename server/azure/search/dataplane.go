@@ -11,6 +11,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	srchdriver "github.com/stackshy/cloudemu/v2/services/azuresearch/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const maxDPBody = 8 << 20
@@ -24,7 +25,7 @@ var dataPlaneRoots = map[string]bool{
 }
 
 // DataPlaneHandler serves the {service}.search.windows.net data plane. The
-// service scope is derived from the request Host subdomain.
+// service is the one the scope stage read from the host.
 type DataPlaneHandler struct {
 	dp srchdriver.SearchDataPlane
 }
@@ -53,7 +54,8 @@ func (h *DataPlaneHandler) Routes() []server.Route {
 	routes := make([]server.Route, 0, len(roots))
 
 	for _, root := range roots {
-		routes = append(routes, server.Route{Service: searchProvider, Match: server.Match{PathPrefix: "/" + root}, Owns: h.claims})
+		routes = append(routes, server.Route{Service: searchProvider, DataPlane: scope.DataPlaneSearch,
+			Match: server.Match{PathPrefix: "/" + root}, Owns: h.claims})
 	}
 
 	return routes
@@ -95,21 +97,22 @@ func expandKeySegment(seg string) []string {
 	return []string{coll, docKey}
 }
 
-// serviceFromHost extracts the service name from {service}.search.windows.net,
-// falling back to "default" for hosts without that suffix (e.g. httptest).
-func serviceFromHost(host string) string {
-	host, _, _ = strings.Cut(host, ":")
-	if i := strings.Index(host, ".search."); i > 0 {
-		return host[:i]
+// defaultService holds the data of requests whose host names no service.
+const defaultService = "default"
+
+// serviceOf returns the search service r addresses.
+func serviceOf(r *http.Request) string {
+	if req, _ := scope.FromContext(r.Context()); req.DataPlane.Key != "" {
+		return req.DataPlane.Key
 	}
 
-	return "default"
+	return defaultService
 }
 
 // ServeHTTP routes by the top-level data-plane resource.
 func (h *DataPlaneHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	parts := splitPath(r.URL.Path)
-	service := serviceFromHost(r.Host)
+	service := serviceOf(r)
 
 	switch parts[0] {
 	case "indexes":
