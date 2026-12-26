@@ -171,7 +171,8 @@ func TestUpdateMaskAndEtag(t *testing.T) {
 	}
 
 	// Stale etag (the create-time one) is rejected.
-	if _, _, err := m.UpdateBackupVault(ctx, patch, []string{"labels"}); !errors.Is(err, bdrdriver.ErrEtagMismatch) {
+	if _, _, err := m.UpdateBackupVault(ctx, patch, []string{"labels"}); !errors.Is(err, bdrdriver.ErrEtagMismatch) ||
+		cerrors.GetCode(err) != cerrors.Aborted {
 		t.Fatalf("stale etag err = %v, want ErrEtagMismatch", err)
 	}
 

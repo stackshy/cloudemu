@@ -80,6 +80,16 @@ func wantCode(t *testing.T, what string, err error, code cerrors.Code) {
 	}
 }
 
+// wantReason checks a failed precondition and its documented reason.
+func wantReason(t *testing.T, what string, err error, reason string) {
+	t.Helper()
+	wantCode(t, what, err, cerrors.FailedPrecondition)
+
+	if got := cerrors.ReasonOf(err); got != reason {
+		t.Errorf("%s: reason %q, want %s", what, got, reason)
+	}
+}
+
 func TestFirewallPolicyRules(t *testing.T) {
 	ctx := context.Background()
 	m := netFixture(t)
@@ -177,7 +187,7 @@ func TestFirewallPolicyAssociations(t *testing.T) {
 		t.Error("an associated network has no user")
 	}
 
-	wantCode(t, "delete associated", m.DeleteGCPNetResource(ctx, a), cerrors.FailedPrecondition)
+	wantReason(t, "delete associated", m.DeleteGCPNetResource(ctx, a), driver.GCPReasonResourceInUse)
 
 	requireNoError(t, m.AddGCPPolicyAssociation(ctx, b, assoc, true))
 
@@ -315,7 +325,7 @@ func TestVPNRules(t *testing.T) {
 	for _, key := range []driver.GCPNetKey{
 		regional(ColVPNGateways, "gw"), global(ColExternalGateways, "peer"), regional(ColRouters, "rt"),
 	} {
-		wantCode(t, "delete used "+key.Name, m.DeleteGCPNetResource(ctx, key), cerrors.FailedPrecondition)
+		wantReason(t, "delete used "+key.Name, m.DeleteGCPNetResource(ctx, key), driver.GCPReasonResourceInUse)
 	}
 
 	_, err = m.GCPVPNGatewayStatus(ctx, regional(ColVPNGateways, "ghost"))
@@ -324,8 +334,8 @@ func TestVPNRules(t *testing.T) {
 	gw := mustGet(t, m, regional(ColVPNGateways, "gw"))
 	requireNoError(t, m.SetGCPNetResourceLabels(ctx, regional(ColVPNGateways, "gw"),
 		map[string]string{"a": "b"}, str(gw, fieldLabelFingerprint)))
-	wantCode(t, "stale label fingerprint", m.SetGCPNetResourceLabels(ctx, regional(ColVPNGateways, "gw"),
-		nil, str(gw, fieldLabelFingerprint)), cerrors.FailedPrecondition)
+	wantReason(t, "stale label fingerprint", m.SetGCPNetResourceLabels(ctx, regional(ColVPNGateways, "gw"),
+		nil, str(gw, fieldLabelFingerprint)), driver.GCPReasonConditionNotMet)
 	wantCode(t, "labels on mirroring", m.SetGCPNetResourceLabels(ctx, regional(ColPacketMirrorings, "x"), nil, ""),
 		cerrors.NotFound)
 }
@@ -429,7 +439,7 @@ func TestInterconnectRules(t *testing.T) {
 	_, err = m.PatchGCPNetResource(ctx, regional(ColAttachments, "at"), json.RawMessage(`{"mtu":1500}`))
 	requireNoError(t, err)
 
-	wantCode(t, "delete used interconnect", m.DeleteGCPNetResource(ctx, ic), cerrors.FailedPrecondition)
+	wantReason(t, "delete used interconnect", m.DeleteGCPNetResource(ctx, ic), driver.GCPReasonResourceInUse)
 }
 
 func TestPacketMirroringRules(t *testing.T) {
@@ -511,12 +521,12 @@ func TestPublicPrefixRules(t *testing.T) {
 	requireNoError(t, err)
 
 	_, err = m.PatchGCPNetResource(ctx, pap, json.RawMessage(`{"fingerprint":"stale"}`))
-	wantCode(t, "stale fingerprint", err, cerrors.FailedPrecondition)
+	wantReason(t, "stale fingerprint", err, driver.GCPReasonConditionNotMet)
 
 	_, err = m.PatchGCPNetResource(ctx, pdp, json.RawMessage(`{"publicDelegatedSubPrefixs":[{"ipCidrRange":"1.2.3.0/29"}]}`))
 	wantCode(t, "sub prefix outside", err, cerrors.InvalidArgument)
 
-	wantCode(t, "delete parent", m.DeleteGCPNetResource(ctx, pap), cerrors.FailedPrecondition)
+	wantReason(t, "delete parent", m.DeleteGCPNetResource(ctx, pap), driver.GCPReasonResourceInUse)
 
 	all, err := m.ListGCPNetResources(ctx, ColDelegated, "", "")
 	requireNoError(t, err)

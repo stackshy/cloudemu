@@ -440,7 +440,8 @@ func checkFingerprint(spec netSpec, obj, patch map[string]any) error {
 		return nil
 	}
 
-	return cerrors.New(cerrors.FailedPrecondition, "Supplied fingerprint does not match current fingerprint.")
+	return cerrors.NewReason(cerrors.FailedPrecondition, driver.GCPReasonConditionNotMet,
+		"Supplied fingerprint does not match current fingerprint.")
 }
 
 // relativizeRefs rewrites every compute self link below v to its relative
@@ -521,13 +522,13 @@ func (m *Mock) DeleteGCPNetResource(_ context.Context, key driver.GCPNetKey) err
 	}
 
 	if user := m.netUser(netPath(key), netStoreKey(key)); user != "" {
-		return cerrors.Newf(cerrors.FailedPrecondition,
+		return cerrors.NewReasonf(cerrors.FailedPrecondition, driver.GCPReasonResourceInUse,
 			"The resource '%s' is already being used by '%s'", netPath(key), user)
 	}
 
 	if key.Collection == ColFirewallPolicies {
 		if obj, err := decodeObject(rec.Body); err == nil && len(list(obj, fieldAssociations)) > 0 {
-			return cerrors.Newf(cerrors.FailedPrecondition,
+			return cerrors.NewReasonf(cerrors.FailedPrecondition, driver.GCPReasonResourceInUse,
 				"The resource '%s' is already being used: remove its associations first", netPath(key))
 		}
 	}
@@ -602,7 +603,7 @@ func (m *Mock) SetGCPNetResourceLabels(_ context.Context, key driver.GCPNetKey,
 
 	_, err := m.mutate(key, func(obj map[string]any) error {
 		if fingerprint == "" || !driver.GCPSameFingerprint(fingerprint, addressLabelFingerprint(labelsOf(obj))) {
-			return cerrors.New(cerrors.FailedPrecondition,
+			return cerrors.NewReason(cerrors.FailedPrecondition, driver.GCPReasonConditionNotMet,
 				"Labels fingerprint either invalid or resource labels have changed")
 		}
 

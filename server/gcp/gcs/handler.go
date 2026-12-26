@@ -962,16 +962,7 @@ func (h *Handler) deleteBucket(w http.ResponseWriter, r *http.Request, name stri
 	}
 
 	if err := h.bucket.DeleteBucket(r.Context(), name); err != nil {
-		// Real GCS answers a non-empty-bucket delete with 409 reason "notEmpty"
-		// and a fixed human message, not the generic "conflict" reason writeErr
-		// uses for FailedPrecondition elsewhere (e.g. the retention-lock path).
-		if cerrors.IsFailedPrecondition(err) {
-			writeError(w, http.StatusConflict, "notEmpty", "The bucket you tried to delete was not empty.")
-			return
-		}
-
 		writeErr(w, err)
-
 		return
 	}
 

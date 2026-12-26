@@ -11,7 +11,7 @@ const GCPSubnetGenerationTag = "cloudemu:gcpSubnetGen"
 type GCPSubnetPatch struct {
 	// IfGeneration, when set, is the generation the change was checked
 	// against. A subnetwork that changed since is refused with
-	// FailedPrecondition and left as it is.
+	// GCPReasonConditionNotMet and left as it is.
 	IfGeneration *int
 	// CIDRBlock, when set, replaces the primary range (expandIpCidrRange).
 	CIDRBlock  string

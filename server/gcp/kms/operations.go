@@ -5,7 +5,6 @@ import (
 	"regexp"
 	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	kmsprov "github.com/stackshy/cloudemu/v2/providers/gcp/kms"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 )
@@ -25,16 +24,8 @@ const (
 	defaultProtectionLevel = "SOFTWARE"
 )
 
-// writeKMSErr maps a canonical error to Cloud KMS's HTTP response. An illegal
-// state transition is FAILED_PRECONDITION, which real Cloud KMS reports as HTTP
-// 400 (not the 409 the shared gcprest mapping would pick), so it is handled
-// locally without changing that cross-cutting mapping.
+// writeKMSErr writes a backend error as Cloud KMS does.
 func writeKMSErr(w http.ResponseWriter, err error) {
-	if cerrors.IsFailedPrecondition(err) {
-		gcprest.WriteError(w, http.StatusBadRequest, "failedPrecondition", cerrors.Message(err))
-		return
-	}
-
 	gcprest.WriteCErr(w, err)
 }
 

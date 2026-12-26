@@ -7,7 +7,6 @@ import (
 	"strconv"
 	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	ctdriver "github.com/stackshy/cloudemu/v2/services/cloudtasks/driver"
@@ -246,13 +245,7 @@ func pageToken(r *http.Request) string {
 	return r.URL.Query().Get("pageToken")
 }
 
-// writeCErr maps a canonical error to a GCP error response. Cloud Tasks
-// reports FAILED_PRECONDITION as HTTP 400, whereas the shared mapper uses 409.
+// writeCErr maps a canonical error to a GCP error response.
 func writeCErr(w http.ResponseWriter, err error) {
-	if cerrors.IsFailedPrecondition(err) {
-		gcprest.WriteError(w, http.StatusBadRequest, "failedPrecondition", cerrors.Message(err))
-		return
-	}
-
 	gcprest.WriteCErr(w, err)
 }

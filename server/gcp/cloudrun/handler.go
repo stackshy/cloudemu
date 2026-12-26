@@ -786,6 +786,6 @@ func writeError(w http.ResponseWriter, status int, reason, msg string) {
 // internal code-name prefix (e.g. "NotFound: ") into the message a real
 // client sees, which no real Cloud Run response ever does.
 func writeErr(w http.ResponseWriter, err error) {
-	e := gcprest.RPCErrors().Resolve(err)
+	e := gcprest.Errors().Resolve(err)
 	writeError(w, e.HTTP, e.Status, cerrors.Message(err))
 }

@@ -408,7 +408,7 @@ func camelReasonToCode(reason string) string {
 		return codeAlreadyExists
 	case "invalid", "invalidArgument", "badRequest", "required":
 		return codeInvalidArgument
-	case "conditionNotMet", "failedPrecondition", "resourceInUseByAnotherResource",
+	case reasonConditionNotMet, "failedPrecondition", reasonResourceInUse,
 		"containerNotEmpty", "cnameResourceRecordSetConflict":
 		return codeFailedPrecondition
 	case "aborted":
@@ -460,6 +460,14 @@ const reasonRateLimit = "rateLimitExceeded"
 // subnetwork has no free IP left.
 const reasonIPSpaceExhausted = "IP_SPACE_EXHAUSTED"
 
+// Reasons of a failed precondition with an answer of its own: a fingerprint or
+// generation that is not the current one, and a resource still in use.
+const (
+	reasonConditionNotMet = "conditionNotMet"
+	reasonResourceInUse   = "resourceInUseByAnotherResource"
+	reasonDatasetInUse    = "resourceInUse"
+)
+
 // Entry is how a Google REST API answers one error: the HTTP status, the
 // google.rpc.Code name and the reason token of errors[0].
 type Entry struct {
@@ -468,7 +476,9 @@ type Entry struct {
 	Reason string
 }
 
-// Errors holds the answer of every cerrors code.
+// Errors holds the answer of every cerrors code. A failed precondition is a 400
+// and a stale etag, which providers report as Aborted, a 409; a provider names
+// the reason where the API documents another status.
 // https://cloud.google.com/apis/design/errors
 func Errors() wire.Table[Entry] {
 	return wire.Table[Entry]{
@@ -476,7 +486,7 @@ func Errors() wire.Table[Entry] {
 			cerrors.NotFound:           {http.StatusNotFound, codeNotFound, "notFound"},
 			cerrors.AlreadyExists:      {http.StatusConflict, codeAlreadyExists, "alreadyExists"},
 			cerrors.InvalidArgument:    {http.StatusBadRequest, codeInvalidArgument, "invalid"},
-			cerrors.FailedPrecondition: {http.StatusConflict, codeFailedPrecondition, "conditionNotMet"},
+			cerrors.FailedPrecondition: {http.StatusBadRequest, codeFailedPrecondition, "failedPrecondition"},
 			cerrors.PermissionDenied:   {http.StatusForbidden, codePermissionDenied, "forbidden"},
 			cerrors.Throttled:          {http.StatusTooManyRequests, codeResourceExhausted, reasonRateLimit},
 			cerrors.Internal:           {http.StatusInternalServerError, codeInternal, "internalError"},
@@ -488,24 +498,21 @@ func Errors() wire.Table[Entry] {
 		},
 		Reasons: map[string]Entry{
 			reasonIPSpaceExhausted: {http.StatusBadRequest, codeResourceExhausted, reasonIPSpaceExhausted},
+			reasonConditionNotMet:  {http.StatusPreconditionFailed, codeFailedPrecondition, reasonConditionNotMet},
+			reasonResourceInUse:    {http.StatusBadRequest, codeFailedPrecondition, reasonResourceInUse},
+			reasonDatasetInUse:     {http.StatusBadRequest, codeFailedPrecondition, reasonDatasetInUse},
 		},
 	}
-}
-
-// RPCErrors is Errors for the APIs that answer FAILED_PRECONDITION with 400, as
-// google.rpc.Code documents it.
-func RPCErrors() wire.Table[Entry] {
-	return Errors().With(wire.Table[Entry]{Codes: map[cerrors.Code]Entry{
-		cerrors.FailedPrecondition: {http.StatusBadRequest, codeFailedPrecondition, "failedPrecondition"},
-	}})
 }
 
 // WriteCErr maps a CloudEmu canonical error to the matching GCP HTTP status,
 // google.rpc.Code and reason. The message is cerrors.Message(err), without
 // the canonical code prefix.
-func WriteCErr(w http.ResponseWriter, err error) {
-	e := Errors().Resolve(err)
-	writeEntry(w, e, cerrors.Message(err))
+func WriteCErr(w http.ResponseWriter, err error) { WriteCErrFrom(w, Errors(), err) }
+
+// WriteCErrFrom is WriteCErr with the table of a service.
+func WriteCErrFrom(w http.ResponseWriter, t wire.Table[Entry], err error) {
+	writeEntry(w, t.Resolve(err), cerrors.Message(err))
 }
 
 func writeEntry(w http.ResponseWriter, e Entry, msg string) {

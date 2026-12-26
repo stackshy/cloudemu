@@ -350,7 +350,7 @@ func updateTopic(settings *driver.PubSubTopicSettings, fields []string) func(*to
 func (t *topicState) setPolicy(policy *driver.PubSubIAMPolicy) (*driver.PubSubIAMPolicy, error) {
 	current := currentPolicy(t.IAM).Etag
 	if policy.Etag != "" && policy.Etag != current {
-		return nil, cerrors.NewReason(cerrors.FailedPrecondition, driver.PubSubEtagMismatch,
+		return nil, cerrors.NewReason(cerrors.Aborted, driver.PubSubEtagMismatch,
 			"there were concurrent policy changes; please retry the whole read-modify-write with the new etag")
 	}
 

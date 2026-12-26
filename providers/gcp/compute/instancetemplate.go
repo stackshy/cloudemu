@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
@@ -136,7 +137,7 @@ func (m *Mock) DeleteInstanceTemplateGCP(project, region, name string) error {
 	for k := range migs {
 		igm := migs[k]
 		if igm.Project == project && migUsesTemplate(&igm, project, region, name) {
-			return cerrors.Newf(cerrors.FailedPrecondition,
+			return cerrors.NewReasonf(cerrors.FailedPrecondition, netdriver.GCPReasonResourceInUse,
 				"The instance_template resource 'projects/%s/%s' is already being used by '%s'",
 				project, templateScopeLabel(region, name), migUsageLabel(project, &igm))
 		}

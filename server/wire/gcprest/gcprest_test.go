@@ -122,7 +122,7 @@ func TestWriteCErrMapping(t *testing.T) {
 		{"NotFound", cerrors.New(cerrors.NotFound, "missing"), http.StatusNotFound, "notFound", "NOT_FOUND"},
 		{"AlreadyExists", cerrors.New(cerrors.AlreadyExists, "dup"), http.StatusConflict, "alreadyExists", "ALREADY_EXISTS"},
 		{"InvalidArgument", cerrors.New(cerrors.InvalidArgument, "bad"), http.StatusBadRequest, "invalid", "INVALID_ARGUMENT"},
-		{"FailedPrecondition", cerrors.New(cerrors.FailedPrecondition, "fp"), http.StatusConflict, "conditionNotMet", "FAILED_PRECONDITION"},
+		{"FailedPrecondition", cerrors.New(cerrors.FailedPrecondition, "fp"), http.StatusBadRequest, "failedPrecondition", "FAILED_PRECONDITION"},
 		{"Unknown", errors.New("boom"), http.StatusInternalServerError, "internalError", "INTERNAL"},
 	}
 

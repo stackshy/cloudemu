@@ -54,20 +54,20 @@ Content-Type: application/json
 }
 
 ## writeCErr FailedPrecondition
-status: 409
+status: 400
 Content-Type: application/json
 
 {
   "error": {
-    "code": 409,
+    "code": 400,
     "errors": [
       {
         "message": "golden \"msg\" & <tag>",
-        "reason": "aborted"
+        "reason": "failedPrecondition"
       }
     ],
     "message": "golden \"msg\" & <tag>",
-    "status": "ABORTED"
+    "status": "FAILED_PRECONDITION"
   }
 }
 

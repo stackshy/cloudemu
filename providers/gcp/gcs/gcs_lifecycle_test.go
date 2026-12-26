@@ -236,7 +236,9 @@ func TestEdgeCases(t *testing.T) {
 
 	t.Run("delete non-empty bucket", func(t *testing.T) {
 		require.NoError(t, m.PutObject(ctx, bucket, "keeper", []byte("x"), "text/plain", nil))
-		requireCode(t, m.DeleteBucket(ctx, bucket), cerrors.FailedPrecondition)
+		err := m.DeleteBucket(ctx, bucket)
+		requireCode(t, err, cerrors.FailedPrecondition)
+		require.Equal(t, driver.GCSReasonNotEmpty, cerrors.ReasonOf(err))
 
 		// Cleanup restores deletability.
 		require.NoError(t, m.DeleteObject(ctx, bucket, "keeper"))

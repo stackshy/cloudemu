@@ -1,1 +1,17 @@
 # https://cloud.google.com/compute/docs/troubleshooting/troubleshooting-api-errors
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 400,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "The disk resource 'http://{host}/compute/v1/projects/cloudemu-local/zones/us-central1-a/disks/conflict-disk' is already being used by 'http://{host}/compute/v1/projects/cloudemu-local/zones/us-central1-a/instances/conflict-vm'",
+        "reason": "resourceInUseByAnotherResource"
+      }
+    ],
+    "message": "The disk resource 'http://{host}/compute/v1/projects/cloudemu-local/zones/us-central1-a/disks/conflict-disk' is already being used by 'http://{host}/compute/v1/projects/cloudemu-local/zones/us-central1-a/instances/conflict-vm'"
+  }
+}

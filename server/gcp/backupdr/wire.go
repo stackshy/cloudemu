@@ -2,14 +2,11 @@ package backupdr
 
 import (
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 	"strconv"
-	"strings"
 	"time"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpenum"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	bdrdriver "github.com/stackshy/cloudemu/v2/services/backupdr/driver"
@@ -210,25 +207,9 @@ func (h *Handler) doneOperation(name string, resp json.RawMessage) operationJSON
 	return operationJSON{Name: name, Done: true, Response: resp}
 }
 
-// writeErr maps a driver error onto the Google JSON error envelope, using the
-// camelCase errors[].reason tokens every other GCP handler emits (the
-// top-level status carries the canonical code). A stale etag is 409 ABORTED,
-// with the vault name kept in the message; any other FAILED_PRECONDITION (a
-// non-empty vault, a locked retention) is HTTP 400, the Google REST mapping of
-// that code; everything else follows the shared cerrors mapping.
+// writeErr maps a driver error onto the Google JSON error envelope.
 func writeErr(w http.ResponseWriter, err error) {
-	switch {
-	case errors.Is(err, bdrdriver.ErrEtagMismatch):
-		// The provider wraps the sentinel as `backup vault "<name>": <sentinel>`;
-		// cerrors.Message would return only the sentinel's text and drop the
-		// name, so swap just the sentinel's code-prefixed text for its message.
-		msg := strings.Replace(err.Error(), bdrdriver.ErrEtagMismatch.Error(), bdrdriver.ErrEtagMismatch.Message, 1)
-		gcprest.WriteError(w, http.StatusConflict, "aborted", msg)
-	case cerrors.IsFailedPrecondition(err):
-		gcprest.WriteError(w, http.StatusBadRequest, "failedPrecondition", cerrors.Message(err))
-	default:
-		gcprest.WriteCErr(w, err)
-	}
+	gcprest.WriteCErr(w, err)
 }
 
 // formatTime renders t as RFC3339Nano; a zero time renders as the empty string.

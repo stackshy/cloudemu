@@ -79,7 +79,7 @@ func (h *Handler) getPolicyRule(w http.ResponseWriter, r *http.Request, key netd
 
 	body, err := h.netRes.GetGCPPolicyRule(r.Context(), ref)
 	if err != nil {
-		writeNetError(w, err, false)
+		writeNetError(w, err)
 		return
 	}
 
@@ -89,7 +89,7 @@ func (h *Handler) getPolicyRule(w http.ResponseWriter, r *http.Request, key netd
 func (h *Handler) getAssociation(w http.ResponseWriter, r *http.Request, key netdriver.GCPNetKey) {
 	body, err := h.netRes.GetGCPPolicyAssociation(r.Context(), key, r.URL.Query().Get("name"))
 	if err != nil {
-		writeNetError(w, err, false)
+		writeNetError(w, err)
 		return
 	}
 
@@ -99,7 +99,7 @@ func (h *Handler) getAssociation(w http.ResponseWriter, r *http.Request, key net
 func writeExpanded(w http.ResponseWriter, r *http.Request, body json.RawMessage) {
 	var obj map[string]any
 	if err := json.Unmarshal(body, &obj); err != nil {
-		writeNetError(w, err, false)
+		writeNetError(w, err)
 		return
 	}
 
@@ -150,7 +150,7 @@ func (h *Handler) changePolicy(w http.ResponseWriter, r *http.Request, key netdr
 	}
 
 	if err != nil {
-		writeNetError(w, err, false)
+		writeNetError(w, err)
 		return
 	}
 
@@ -304,13 +304,13 @@ func (h *Handler) routeOrgCollection(w http.ResponseWriter, r *http.Request, key
 
 		body, err := json.Marshal(obj)
 		if err != nil {
-			writeNetError(w, err, false)
+			writeNetError(w, err)
 			return
 		}
 
 		rec, err := h.netRes.CreateGCPNetResource(r.Context(), key, body)
 		if err != nil {
-			writeNetError(w, err, false)
+			writeNetError(w, err)
 			return
 		}
 
@@ -331,7 +331,7 @@ func (h *Handler) routeOrgPolicy(w http.ResponseWriter, r *http.Request, key net
 		}
 
 		if _, err := h.netRes.PatchGCPNetResource(r.Context(), key, body); err != nil {
-			writeNetError(w, err, false)
+			writeNetError(w, err)
 			return
 		}
 
@@ -340,7 +340,7 @@ func (h *Handler) routeOrgPolicy(w http.ResponseWriter, r *http.Request, key net
 		parent := h.policyParent(r, key)
 
 		if err := h.netRes.DeleteGCPNetResource(r.Context(), key); err != nil {
-			writeNetError(w, err, true)
+			writeNetError(w, err)
 			return
 		}
 
@@ -358,7 +358,7 @@ func (h *Handler) listPolicyAssociations(w http.ResponseWriter, r *http.Request)
 
 	assocs, err := h.netRes.ListGCPPolicyAssociations(r.Context(), r.URL.Query().Get("targetResource"))
 	if err != nil {
-		writeNetError(w, err, false)
+		writeNetError(w, err)
 		return
 	}
 

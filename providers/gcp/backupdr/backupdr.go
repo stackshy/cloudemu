@@ -191,7 +191,7 @@ func (m *Mock) UpdateBackupVault(_ context.Context, cfg *bdrdriver.BackupVaultCo
 	}
 
 	if cfg.Etag != "" && cfg.Etag != v.Etag {
-		return nil, nil, fmt.Errorf("backup vault %q: %w", key, bdrdriver.ErrEtagMismatch)
+		return nil, nil, staleEtagErr(key)
 	}
 
 	now := m.opts.Clock.Now().UTC()
@@ -212,6 +212,12 @@ func (m *Mock) UpdateBackupVault(_ context.Context, cfg *bdrdriver.BackupVaultCo
 	out := v.Clone()
 
 	return &out, op, nil
+}
+
+// staleEtagErr is ErrEtagMismatch for the vault key.
+func staleEtagErr(key string) error {
+	return cerrors.NewReasonf(cerrors.Aborted, bdrdriver.ErrEtagMismatch.Reason,
+		"backup vault %q: %s", key, bdrdriver.ErrEtagMismatch.Message)
 }
 
 // DeleteBackupVault removes a vault and returns the completed LRO. An absent
@@ -235,7 +241,7 @@ func (m *Mock) DeleteBackupVault(_ context.Context, req *bdrdriver.DeleteBackupV
 	}
 
 	if req.Etag != "" && req.Etag != v.Etag {
-		return nil, fmt.Errorf("backup vault %q: %w", key, bdrdriver.ErrEtagMismatch)
+		return nil, staleEtagErr(key)
 	}
 
 	if !v.Deletable() && !req.Force {

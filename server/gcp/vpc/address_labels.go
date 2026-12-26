@@ -47,7 +47,7 @@ func (h *Handler) setAddressLabels(w http.ResponseWriter, r *http.Request, rp gc
 	}
 
 	if err != nil {
-		writeNetError(w, err, false)
+		writeNetError(w, err)
 		return
 	}
 

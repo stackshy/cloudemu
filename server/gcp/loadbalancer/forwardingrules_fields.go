@@ -14,6 +14,7 @@ import (
 	providerlb "github.com/stackshy/cloudemu/v2/providers/gcp/loadbalancer"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
+	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
 // Reserved tag keys for the forwarding-rule fields added on top of the base set
@@ -200,7 +201,7 @@ func writeConditionNotMet(w http.ResponseWriter, msg string) {
 }
 
 // errStaleFingerprint marks a mutate closure that rejected a stale fingerprint.
-var errStaleFingerprint = cerrors.New(cerrors.FailedPrecondition, "stale fingerprint")
+var errStaleFingerprint = cerrors.NewReason(cerrors.FailedPrecondition, netdriver.GCPReasonConditionNotMet, "stale fingerprint")
 
 // setForwardingRuleLabels serves forwardingRules.setLabels (global and regional).
 // Labels are replaced, not merged, and a non-empty labelFingerprint must match

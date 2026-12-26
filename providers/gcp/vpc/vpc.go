@@ -190,7 +190,7 @@ func (m *Mock) networkInUse(id, user string) error {
 		path = id // the GCP API did not name it
 	}
 
-	return cerrors.Newf(cerrors.FailedPrecondition,
+	return cerrors.NewReasonf(cerrors.FailedPrecondition, driver.GCPReasonResourceInUse,
 		"The network resource '%s' is already being used by '%s'", path, user)
 }
 
@@ -267,7 +267,7 @@ func (m *Mock) DeleteSubnet(_ context.Context, id string) error {
 
 	if !m.subnets.UpdateOrDelete(id, func(s *subnetData) (*subnetData, bool) {
 		if len(s.Leases) > 0 {
-			inUse = cerrors.Newf(cerrors.FailedPrecondition,
+			inUse = cerrors.NewReasonf(cerrors.FailedPrecondition, driver.GCPReasonResourceInUse,
 				"The subnetwork resource '%s' is already being used by '%s'", m.subnetPath(s), s.leaseHolder())
 
 			return s, true

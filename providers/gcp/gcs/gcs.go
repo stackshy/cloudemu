@@ -409,7 +409,7 @@ func (m *Mock) DeleteBucket(_ context.Context, name string) error {
 	// Real GCS also refuses to delete a bucket that still holds noncurrent
 	// versions, with a 409 not-empty.
 	if bkt.objects.Len() > 0 || bkt.versions.Len() > 0 {
-		return cerrors.Newf(cerrors.FailedPrecondition, "bucket %q is not empty", name)
+		return cerrors.NewReason(cerrors.FailedPrecondition, driver.GCSReasonNotEmpty, "The bucket you tried to delete was not empty.")
 	}
 
 	m.buckets.Delete(name)

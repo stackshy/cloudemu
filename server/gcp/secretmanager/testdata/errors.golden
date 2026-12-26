@@ -1,64 +1,4 @@
 [codes]
-## writePreconditionErr NotFound
-status: 200
-
-
-
-## writePreconditionErr AlreadyExists
-status: 200
-
-
-
-## writePreconditionErr InvalidArgument
-status: 200
-
-
-
-## writePreconditionErr FailedPrecondition
-status: 200
-
-
-
-## writePreconditionErr PermissionDenied
-status: 200
-
-
-
-## writePreconditionErr Throttled
-status: 200
-
-
-
-## writePreconditionErr Internal
-status: 200
-
-
-
-## writePreconditionErr Unimplemented
-status: 200
-
-
-
-## writePreconditionErr ResourceExhausted
-status: 200
-
-
-
-## writePreconditionErr Unavailable
-status: 200
-
-
-
-## writePreconditionErr Unauthenticated
-status: 200
-
-
-
-## writePreconditionErr Aborted
-status: 200
-
-
-
 ## writeSecretErr NotFound
 status: 404
 Content-Type: application/json
@@ -276,24 +216,6 @@ Content-Type: application/json
 }
 
 [reasons]
-## writePreconditionErr GCPSecretPreconditionError{}
-status: 400
-Content-Type: application/json
-
-{
-  "error": {
-    "code": 400,
-    "errors": [
-      {
-        "message": "golden \"msg\" & <tag>",
-        "reason": "failedPrecondition"
-      }
-    ],
-    "message": "golden \"msg\" & <tag>",
-    "status": "FAILED_PRECONDITION"
-  }
-}
-
 ## writeSecretErr GCPSecretPreconditionError{}
 status: 400
 Content-Type: application/json

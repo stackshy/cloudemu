@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
@@ -59,16 +58,9 @@ func netCollectionKinds(collection string) (kind string, ok bool) {
 	return "", false
 }
 
-// writeNetError maps a provider error. A failed precondition on a delete is a
-// resource still in use; on anything else it is a stale fingerprint.
-func writeNetError(w http.ResponseWriter, err error, deleting bool) {
-	errs := errorTable()
-	if deleting {
-		errs = deleteErrors()
-	}
-
-	e := errs.Resolve(err)
-	gcprest.WriteError(w, e.HTTP, e.Reason, cerrors.Message(err))
+// writeNetError maps a provider error.
+func writeNetError(w http.ResponseWriter, err error) {
+	gcprest.WriteCErrFrom(w, errorTable(), err)
 }
 
 //nolint:gocritic // rp is a request-scoped value
@@ -118,7 +110,7 @@ func (h *Handler) routeNetCollection(w http.ResponseWriter, r *http.Request, rp 
 
 		rec, err := h.netRes.CreateGCPNetResource(r.Context(), key, body)
 		if err != nil {
-			writeNetError(w, err, false)
+			writeNetError(w, err)
 			return
 		}
 
@@ -135,7 +127,7 @@ func (h *Handler) routeNetResource(w http.ResponseWriter, r *http.Request, key n
 	case r.Method == http.MethodGet:
 		rec, err := h.netRes.GetGCPNetResource(r.Context(), key)
 		if err != nil {
-			writeNetError(w, err, false)
+			writeNetError(w, err)
 			return
 		}
 
@@ -148,14 +140,14 @@ func (h *Handler) routeNetResource(w http.ResponseWriter, r *http.Request, key n
 
 		rec, err := h.netRes.PatchGCPNetResource(r.Context(), key, body)
 		if err != nil {
-			writeNetError(w, err, false)
+			writeNetError(w, err)
 			return
 		}
 
 		h.writeNetOp(w, r, key, rec.ID, "patch")
 	case r.Method == http.MethodDelete:
 		if err := h.netRes.DeleteGCPNetResource(r.Context(), key); err != nil {
-			writeNetError(w, err, true)
+			writeNetError(w, err)
 			return
 		}
 
@@ -268,7 +260,7 @@ type netListResponse struct {
 func (h *Handler) listNet(w http.ResponseWriter, r *http.Request, key netdriver.GCPNetKey, parent string) {
 	recs, err := h.netRes.ListGCPNetResources(r.Context(), key.Collection, key.Project, key.Scope)
 	if err != nil {
-		writeNetError(w, err, false)
+		writeNetError(w, err)
 		return
 	}
 
@@ -312,7 +304,7 @@ func (h *Handler) aggregatedListNet(w http.ResponseWriter, r *http.Request, rp g
 
 	recs, err := h.netRes.ListGCPNetResources(r.Context(), rp.ResourceType, rp.Project, "")
 	if err != nil {
-		writeNetError(w, err, false)
+		writeNetError(w, err)
 		return
 	}
 
@@ -391,7 +383,7 @@ func (h *Handler) setNetLabels(w http.ResponseWriter, r *http.Request, key netdr
 	}
 
 	if err := h.netRes.SetGCPNetResourceLabels(r.Context(), key, req.Labels, req.LabelFingerprint); err != nil {
-		writeNetError(w, err, false)
+		writeNetError(w, err)
 		return
 	}
 
@@ -401,13 +393,13 @@ func (h *Handler) setNetLabels(w http.ResponseWriter, r *http.Request, key netdr
 func (h *Handler) vpnGatewayStatus(w http.ResponseWriter, r *http.Request, key netdriver.GCPNetKey) {
 	body, err := h.netRes.GCPVPNGatewayStatus(r.Context(), key)
 	if err != nil {
-		writeNetError(w, err, false)
+		writeNetError(w, err)
 		return
 	}
 
 	var obj map[string]any
 	if err := json.Unmarshal(body, &obj); err != nil {
-		writeNetError(w, err, false)
+		writeNetError(w, err)
 		return
 	}
 
@@ -432,7 +424,7 @@ func (h *Handler) announcePrefix(w http.ResponseWriter, r *http.Request, key net
 	}
 
 	if err != nil {
-		writeNetError(w, err, false)
+		writeNetError(w, err)
 		return
 	}
 

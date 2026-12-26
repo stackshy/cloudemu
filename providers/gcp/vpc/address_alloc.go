@@ -122,7 +122,7 @@ func (m *Mock) reserveAddress(ctx context.Context, subnet, want, addr string, sh
 }
 
 // releaseAddress drops the lease of the reserved address with path addr. While
-// a resource uses the address it fails with FailedPrecondition naming the user.
+// a resource uses the address it fails with GCPReasonResourceInUse naming the user.
 func (m *Mock) releaseAddress(ctx context.Context, subnet, ip, addr string) error {
 	id, _, err := m.subnetByRef(ctx, subnet)
 	if cerrors.IsNotFound(err) {
@@ -136,7 +136,7 @@ func (m *Mock) releaseAddress(ctx context.Context, subnet, ip, addr string) erro
 		case !l.Address || l.Holder != addr:
 			return nil
 		case len(l.Users) > 0:
-			return cerrors.Newf(cerrors.FailedPrecondition,
+			return cerrors.NewReasonf(cerrors.FailedPrecondition, driver.GCPReasonResourceInUse,
 				"The address resource '%s' is already being used by '%s'", addr, l.Users[0])
 		}
 

@@ -265,7 +265,8 @@ type GCPSecretPatch struct {
 
 // GCPReasonEtagMismatch is a FailedPrecondition for a caller-supplied etag (on a
 // version lifecycle verb, secrets.patch or secrets.delete) that does not match
-// the currently stored resource's etag.
+// the currently stored resource's etag. Secret Manager answers 400, not the 409
+// of a stale etag elsewhere: https://cloud.google.com/secret-manager/docs/etags
 const GCPReasonEtagMismatch = "etagMismatch"
 
 // GCPIAMBinding binds an IAM role to a set of members.
