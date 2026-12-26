@@ -105,36 +105,14 @@ type candidate struct {
 }
 
 // checkSubnetRanges rejects a primary or secondary range that is malformed or
-// overlaps a range of another subnetwork of the same network or of a network it
-// is peered with. selfID is the subnetwork being updated (excluded from the
-// comparison), or "" on insert. The caller holds peeringMu until the new range
-// is stored.
+// overlaps a range of another subnetwork of the same network. selfID is the
+// subnetwork being updated (excluded from the comparison), or "" on insert.
 func (h *Handler) checkSubnetRanges(ctx context.Context, vpcID, selfID, primary string, secondary []secondaryRange) error {
 	mine, err := ownCandidates(primary, secondary)
 	if err != nil {
 		return err
 	}
 
-	if err := h.checkNetworkRanges(ctx, vpcID, selfID, "", mine); err != nil {
-		return err
-	}
-
-	nets, err := h.net.DescribeVPCs(ctx, []string{vpcID})
-	if err != nil || len(nets) == 0 {
-		return err
-	}
-
-	if err := h.checkPeerSubnets(ctx, &nets[0], mine); err != nil {
-		return err
-	}
-
-	return h.checkPeeringRanges(ctx, &nets[0], mine)
-}
-
-// checkNetworkRanges rejects a range overlapping a subnetwork of the network
-// vpcID other than selfID. peer is the path of that network when it is a peered
-// one, or "" for the subnetwork's own network.
-func (h *Handler) checkNetworkRanges(ctx context.Context, vpcID, selfID, peer string, mine []candidate) error {
 	subnets, err := h.net.DescribeSubnets(ctx, nil)
 	if err != nil {
 		return err
@@ -146,37 +124,23 @@ func (h *Handler) checkNetworkRanges(ctx context.Context, vpcID, selfID, peer st
 			continue
 		}
 
-		if err := conflictWith(s, mine, peer); err != nil {
+		if err := conflictWith(s, mine); err != nil {
 			return err
 		}
 	}
 
-	return nil
-}
-
-// checkPeerSubnets rejects a range overlapping a subnetwork of an actively
-// peered network, or of another network actively peered with that one: both
-// subnet routes would meet in the network in between.
-func (h *Handler) checkPeerSubnets(ctx context.Context, self *netdriver.VPCInfo, mine []candidate) error {
-	for _, peer := range h.activePeers(ctx, self) {
-		for _, n := range append([]peerNetwork{peer}, h.activePeers(peer.ctx, peer.info)...) {
-			if n.info.ID == self.ID {
-				continue
-			}
-
-			if err := h.checkNetworkRanges(n.ctx, n.info.ID, "", n.path, mine); err != nil {
-				return err
-			}
-		}
-	}
-
-	return nil
+	return h.checkPeeringRanges(ctx, vpcID, mine)
 }
 
 // checkPeeringRanges rejects a range overlapping a VPC_PEERING range reserved
 // on the same network.
-func (h *Handler) checkPeeringRanges(ctx context.Context, self *netdriver.VPCInfo, mine []candidate) error {
-	network := self.Tags[netNameTag]
+func (h *Handler) checkPeeringRanges(ctx context.Context, vpcID string, mine []candidate) error {
+	nets, err := h.net.DescribeVPCs(ctx, []string{vpcID})
+	if err != nil || len(nets) == 0 {
+		return err
+	}
+
+	network := nets[0].Tags[netNameTag]
 
 	for _, raw := range h.addresses.list(ctx, projectctx.ProjectOr(ctx, ""), gcprest.ScopeGlobal) {
 		var a struct {
@@ -247,9 +211,8 @@ func ownCandidates(primary string, secondary []secondaryRange) ([]candidate, err
 }
 
 // conflictWith reports the first candidate range overlapping a range of the
-// existing subnetwork s. peer is the path of the network s is in when that is a
-// peered network, or "".
-func conflictWith(s *netdriver.SubnetInfo, cands []candidate, peer string) error {
+// existing subnetwork s.
+func conflictWith(s *netdriver.SubnetInfo, cands []candidate) error {
 	name := tagOr(s.Tags, subnetNameTag, s.ID)
 
 	existing := []string{s.CIDRBlock}
@@ -270,14 +233,9 @@ func conflictWith(s *netdriver.SubnetInfo, cands []candidate, peer string) error
 					kind = "secondary IpCidrRange"
 				}
 
-				where := ""
-				if peer != "" {
-					where = " of peered network '" + peer + "'"
-				}
-
 				return cerrors.Newf(cerrors.InvalidArgument,
-					"Invalid %s: %s conflicts with existing subnetwork '%s' in region '%s'%s.",
-					kind, c.cidr, name, s.AvailabilityZone, where)
+					"Invalid %s: %s conflicts with existing subnetwork '%s' in region '%s'.",
+					kind, c.cidr, name, s.AvailabilityZone)
 			}
 		}
 	}
