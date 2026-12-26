@@ -345,7 +345,7 @@ func (m *Mock) buildDestinationRequest(ctx context.Context, call *destinationCal
 	target.RawQuery = query.Encode()
 
 	req := outbound.Request{Method: call.dest.HTTPMethod, URL: target.String(), Header: outbound.Header{}}
-	if req.Method != httpGET && req.Method != "HEAD" {
+	if req.Method != httpGET && req.Method != httpHEAD {
 		req.Body = []byte(mergeBodyParameters(call.body, inv))
 	}
 
