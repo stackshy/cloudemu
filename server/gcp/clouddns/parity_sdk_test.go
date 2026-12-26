@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	dns "google.golang.org/api/dns/v1"
 	"google.golang.org/api/googleapi"
@@ -248,38 +249,42 @@ func TestSDKDNSSECPatchMergesAndUpdateReplaces(t *testing.T) {
 // plainDNS hides the GCP extras, like a wrapper that does not forward them.
 type plainDNS struct{ dnsdriver.DNS }
 
+// TestWrappedDriverRejectedChangeKeepsRecords runs the handler on a provider
+// with the chaos engine in its chain: a change with a bad addition is refused
+// as a whole, so its deletion does not happen either.
 func TestWrappedDriverRejectedChangeKeepsRecords(t *testing.T) {
 	engine := chaos.New(config.RealClock{})
 	defer engine.Stop()
 
-	for name, d := range map[string]dnsdriver.DNS{
-		"chaos": chaos.WrapDNS(cloudemu.NewGCP().CloudDNS, engine),
+	base := newRawDNS(t, cloudemu.NewGCP(config.WithInterceptors(engine)).CloudDNS)
+	rawCall(t, http.MethodPost, base, `{"name":"z","dnsName":"ex.com."}`)
+
+	old := `{"name":"a.ex.com.","type":"A","ttl":1,"rrdatas":["1.1.1.1"]}`
+	rawCall(t, http.MethodPost, base+"/z/rrsets", old)
+
+	for _, bad := range []string{
+		`{"name":"a.ex.com.","type":"A","ttl":1,"rrdatas":["nope"]}`,
+		`{"name":"m.ex.com.","type":"MX","ttl":1,"rrdatas":["nope"]}`,
 	} {
-		base := newRawDNS(t, d)
-		rawCall(t, http.MethodPost, base, `{"name":"z","dnsName":"ex.com."}`)
-		old := `{"name":"a.ex.com.","type":"A","ttl":1,"rrdatas":["1.1.1.1"]}`
-		rawCall(t, http.MethodPost, base+"/z/rrsets", old)
-
-		for _, bad := range []string{
-			`{"name":"a.ex.com.","type":"A","ttl":1,"rrdatas":["nope"]}`,
-			`{"name":"m.ex.com.","type":"MX","ttl":1,"rrdatas":["nope"]}`,
-		} {
-			code, body := rawCall(t, http.MethodPost, base+"/z/changes", `{"deletions":[`+old+`],"additions":[`+bad+`]}`)
-			if code != http.StatusBadRequest {
-				t.Fatalf("%s: %d %s", name, code, body)
-			}
-
-			if code, body = rawCall(t, http.MethodGet, base+"/z/rrsets/a.ex.com./A", ""); code != http.StatusOK {
-				t.Fatalf("%s: record lost: %d %s", name, code, body)
-			}
+		code, body := rawCall(t, http.MethodPost, base+"/z/changes", `{"deletions":[`+old+`],"additions":[`+bad+`]}`)
+		if code != http.StatusBadRequest {
+			t.Fatalf("change: %d %s", code, body)
 		}
 
-		if name == "chaos" {
-			code, body := rawCall(t, http.MethodGet, base+"/z/changes?sortOrder=descending&maxResults=1", "")
-			if code != http.StatusOK || !strings.Contains(body, `"id":"1"`) || !strings.Contains(body, "nextPageToken") {
-				t.Fatalf("changes: %d %s", code, body)
-			}
+		if code, body = rawCall(t, http.MethodGet, base+"/z/rrsets/a.ex.com./A", ""); code != http.StatusOK {
+			t.Fatalf("record lost: %d %s", code, body)
 		}
+	}
+
+	code, body := rawCall(t, http.MethodGet, base+"/z/changes?sortOrder=descending&maxResults=1", "")
+	if code != http.StatusOK || !strings.Contains(body, `"id":"1"`) || !strings.Contains(body, "nextPageToken") {
+		t.Fatalf("changes: %d %s", code, body)
+	}
+
+	engine.Apply(chaos.ServiceOutage("dns", time.Hour))
+
+	if code, body = rawCall(t, http.MethodGet, base+"/z/rrsets/a.ex.com./A", ""); code < http.StatusInternalServerError {
+		t.Fatalf("read during a dns outage: %d %s", code, body)
 	}
 }
 

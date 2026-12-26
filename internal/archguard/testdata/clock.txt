@@ -1,5 +1,4 @@
 config/options.go:NewOptions	allow	-	the default clock of every Options; callers override it with config.WithClock
-features/chaos/chaos.go:New	debt	G2	WS4-05
 features/metrics/collector.go:Collector.Counter	debt	G2	WS4-06c
 features/metrics/collector.go:Collector.Gauge	debt	G2	WS4-06c
 features/metrics/collector.go:Collector.Histogram	debt	G2	WS4-06c

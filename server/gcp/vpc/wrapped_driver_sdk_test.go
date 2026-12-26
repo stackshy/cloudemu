@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	compute "cloud.google.com/go/compute/apiv1"
 	"cloud.google.com/go/compute/apiv1/computepb"
@@ -15,15 +16,15 @@ import (
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
-// TestWrappedDriverKeepsGCPCollections runs the handler on a chaos-wrapped
-// networking driver: routers, routes, addresses, peerings, subnetwork patches
-// and the GCP-only collections must still reach the provider through the
-// wrapper.
+// TestWrappedDriverKeepsGCPCollections runs the handler on a provider with the
+// chaos engine in its chain: routers, routes, addresses, peerings, subnetwork
+// patches and the GCP-only collections must still reach the provider through
+// the chain, and must take its faults.
 func TestWrappedDriverKeepsGCPCollections(t *testing.T) {
-	cloudP := cloudemu.NewGCP()
-	wrapped := chaos.WrapNetworking(cloudP.VPC, chaos.New(config.RealClock{}))
+	engine := chaos.New(config.RealClock{})
+	cloudP := cloudemu.NewGCP(config.WithInterceptors(engine))
 
-	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{Networking: wrapped, Compute: cloudP.GCE}))
+	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{Networking: cloudP.VPC, Compute: cloudP.GCE}))
 	t.Cleanup(ts.Close)
 
 	ctx := context.Background()
@@ -54,9 +55,24 @@ func TestWrappedDriverKeepsGCPCollections(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	op, err := gws.Insert(ctx, &computepb.InsertVpnGatewayRequest{
-		Project: testProject, Region: testRegion,
-		VpnGatewayResource: &computepb.VpnGateway{Name: proto.String("gw"), Network: proto.String("global/networks/n1")},
-	})
-	mustDo(t, "gateway through the wrapper", op, err)
+	insertGateway := func(name string) (*compute.Operation, error) {
+		return gws.Insert(ctx, &computepb.InsertVpnGatewayRequest{
+			Project: testProject, Region: testRegion,
+			VpnGatewayResource: &computepb.VpnGateway{Name: proto.String(name), Network: proto.String("global/networks/n1")},
+		})
+	}
+
+	op, err := insertGateway("gw")
+	mustDo(t, "gateway through the chain", op, err)
+
+	outage := engine.Apply(chaos.ServiceOutage("networking", time.Hour))
+
+	if _, err = insertGateway("gw2"); err == nil {
+		t.Fatal("gateway insert succeeded during a networking outage")
+	}
+
+	outage.Stop()
+
+	op, err = insertGateway("gw2")
+	mustDo(t, "gateway after the outage", op, err)
 }

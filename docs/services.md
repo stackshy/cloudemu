@@ -3028,7 +3028,7 @@ custom/batch-prediction/hyperparameter-tuning jobs, training & pipeline jobs, tu
 cached contents, Feature Store (featurestores/entityTypes/features + online read/write),
 Feature Registry & online stores, Vector Search (indexes + index endpoints), ML metadata,
 tensorboards, schedules, notebook runtimes, and `generateContent`/`countTokens`. A portable
-Layer-1 wrapper (`vertexai/vertexai.go`), chaos injection (`chaos.WrapVertexAI`), and cost
+Layer-1 wrapper (`vertexai/vertexai.go`), chaos injection (service `vertexai`), and cost
 rates integrate Vertex with the cross-cutting layers like every other service.
 **Total: 128 operations** (Go API/driver).
 
@@ -3063,7 +3063,7 @@ Azure Monitor via `SetMonitoring`.
 | AML scoring | online-endpoint `/score` data plane |
 
 Full Go API/driver, in-memory provider, SDK-compat ARM + data-plane HTTP server, a portable
-Layer-1 wrapper (`ai/ai.go`), chaos injection (`chaos.WrapAzureAI`), and cost rates
+Layer-1 wrapper (`ai/ai.go`), chaos injection (service `azureai`), and cost rates
 integrate Azure AI with the cross-cutting layers like every other service.
 **Total: 92 operations** (Go API/driver): 31 CognitiveServices + 46 MachineLearningServices
 + 15 data plane, all exposed over the SDK-compat HTTP server.
@@ -3094,7 +3094,7 @@ push to Azure Monitor via `SetMonitoring`.
 | Service statistics | counts + storage usage |
 
 Full Go API/driver, in-memory provider, SDK-compat ARM + data-plane HTTP server, a portable
-Layer-1 wrapper (`search/search.go`), chaos injection (`chaos.WrapAzureSearch`), and
+Layer-1 wrapper (`search/search.go`), chaos injection (service `azuresearch`), and
 cost rates integrate Azure AI Search with the cross-cutting layers like every other service.
 **Total: 53 operations** (Go API/driver): 19 control plane + 34 data plane.
 
