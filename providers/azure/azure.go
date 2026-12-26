@@ -76,6 +76,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/azure/sql"
 	"github.com/stackshy/cloudemu/v2/providers/azure/sqlvirtualmachine"
 	"github.com/stackshy/cloudemu/v2/providers/azure/streamanalytics"
+	"github.com/stackshy/cloudemu/v2/providers/azure/subscriptions"
 	"github.com/stackshy/cloudemu/v2/providers/azure/synapse"
 	"github.com/stackshy/cloudemu/v2/providers/azure/tablestorage"
 	"github.com/stackshy/cloudemu/v2/providers/azure/tagsatscope"
@@ -252,6 +253,7 @@ type Provider struct {
 	Logic              *logic.API              `snapshot:"logic"`
 	HealthcareApis     *healthcareapis.API     `snapshot:"healthcareapis"`
 	APIManagement      *apimanagement.API      `snapshot:"apimanagement"`
+	Subscriptions      *subscriptions.API      `snapshot:"subscriptions"`
 	ResourceGroups     *resourcegroups.API     `snapshot:"resourcegroups"`
 	Operations         *operations.API         `snapshot:"operations"`
 	PropertyOverlay    *armoverlay.Mock        `snapshot:"propertyoverlay"`
@@ -260,7 +262,8 @@ type Provider struct {
 
 	// SubscriptionID is the Azure subscription id this provider serves. Azure
 	// uses the account id as the subscription id (see the resourcediscovery.New
-	// call below, which passes o.AccountID as the subscription).
+	// call below, which passes o.AccountID as the subscription). Subscriptions
+	// holds every one that exists.
 	SubscriptionID string
 	// Region is the Azure location this provider serves.
 	Region string
@@ -356,6 +359,7 @@ func New(opts ...config.Option) *Provider {
 		Logic:              logic.NewAPI(logic.New(o), chain, "logic"),
 		HealthcareApis:     healthcareapis.NewAPI(healthcareapis.New(o), chain, "healthcareapis"),
 		APIManagement:      apimanagement.NewAPI(apimanagement.New(o), chain, "apimanagement"),
+		Subscriptions:      subscriptions.NewAPI(subscriptions.New(o), chain, "subscriptions"),
 		ResourceGroups:     resourcegroups.NewAPI(resourcegroups.New(o), chain, "resourcegroups"),
 		Operations:         operations.NewAPI(ops, chain, "operations"),
 		PropertyOverlay:    armoverlay.New(o),
@@ -375,6 +379,7 @@ func New(opts ...config.Option) *Provider {
 	}
 
 	p.ResourceGroups.SetMembers(registry)
+	p.ResourceGroups.SetSubscriptions(p.Subscriptions.Mock)
 	p.ResourceDiscovery = resourcediscovery.New(resourcediscovery.ProviderAzure, o.AccountID, o.Region, drivers)
 
 	return p

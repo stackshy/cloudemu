@@ -9,6 +9,9 @@ import (
 	"io"
 	"net/http"
 	"strings"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/subscriptions/driver"
 )
 
 const (
@@ -34,7 +37,8 @@ type AdminTarget struct{ Endpoint, Token string }
 // EnsureAzureSubscription returns once GET /subscriptions/{id} on the ARM
 // endpoint answers 200. A 404 SubscriptionNotFound is followed by one seed
 // request {"azureSubscriptions":[id]} to the admin endpoint and a second GET.
-// With a zero AdminTarget a missing subscription is an error naming the id.
+// With a zero AdminTarget a missing subscription is an error naming the id; for
+// a server in this process call EnsureAzureSubscriptionIn first.
 // hc is the client that trusts the emulator's certificate; it is used for the
 // admin request too.
 func EnsureAzureSubscription(ctx context.Context, armEndpoint string, hc *http.Client, admin AdminTarget, id string) error {
@@ -70,6 +74,22 @@ func EnsureAzureSubscription(ctx context.Context, armEndpoint string, hc *http.C
 	}
 
 	return nil
+}
+
+// EnsureAzureSubscriptionIn is EnsureAzureSubscription for a server in this
+// process: it adds the ids that do not exist to the provider's store.
+func EnsureAzureSubscriptionIn(tb interface {
+	Helper()
+	Fatalf(format string, args ...any)
+}, store driver.Subscriptions, ids ...string,
+) {
+	tb.Helper()
+
+	for _, id := range ids {
+		if _, err := store.CreateSubscription(context.Background(), id); err != nil && !cerrors.IsAlreadyExists(err) {
+			tb.Fatalf("sdkconfig: create subscription %s: %v", id, err)
+		}
+	}
 }
 
 func getSubscription(ctx context.Context, armEndpoint string, hc *http.Client, id string) (status int, body []byte, err error) {

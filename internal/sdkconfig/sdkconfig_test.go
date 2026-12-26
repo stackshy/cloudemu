@@ -585,8 +585,18 @@ func TestEnsureGCPProjectPollsOperation(t *testing.T) {
 }
 
 func TestEnsureAzureSubscriptionExisting(t *testing.T) {
-	ts := httptest.NewTLSServer(azureserver.NewFromProvider(cloudemu.NewAzure()))
+	cloud := cloudemu.NewAzure()
+
+	ts := httptest.NewTLSServer(azureserver.NewFromProvider(cloud))
 	t.Cleanup(ts.Close)
+
+	err := sdkconfig.EnsureAzureSubscription(testContext(t), ts.URL, ts.Client(), sdkconfig.AdminTarget{}, testSub)
+	if !errors.Is(err, sdkconfig.ErrSubscriptionMissing) {
+		t.Fatalf("before the subscription exists: err = %v, want ErrSubscriptionMissing", err)
+	}
+
+	sdkconfig.EnsureAzureSubscriptionIn(t, cloud.Subscriptions, testSub)
+	sdkconfig.EnsureAzureSubscriptionIn(t, cloud.Subscriptions, testSub)
 
 	if err := sdkconfig.EnsureAzureSubscription(testContext(t), ts.URL, ts.Client(), sdkconfig.AdminTarget{}, testSub); err != nil {
 		t.Fatalf("EnsureAzureSubscription: %v", err)

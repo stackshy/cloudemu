@@ -142,6 +142,7 @@ cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/signalr/service
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/sql/server+database
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/sqlvirtualmachine/sql-vm
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/streamanalytics/job+input+output+transformation
+cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/subscriptions/seeded
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/synapse/msi-sql-control
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/synapse/workspace+sql-pool+spark-pool+integration-runtime
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/vnet/network+subnet
@@ -227,6 +228,7 @@ cmd/cloudemu:TestServeStateRoundTrip/crash/azure/signalr/service
 cmd/cloudemu:TestServeStateRoundTrip/crash/azure/sql/server+database
 cmd/cloudemu:TestServeStateRoundTrip/crash/azure/sqlvirtualmachine/sql-vm
 cmd/cloudemu:TestServeStateRoundTrip/crash/azure/streamanalytics/job+input+output+transformation
+cmd/cloudemu:TestServeStateRoundTrip/crash/azure/subscriptions/seeded
 cmd/cloudemu:TestServeStateRoundTrip/crash/azure/synapse/msi-sql-control
 cmd/cloudemu:TestServeStateRoundTrip/crash/azure/synapse/workspace+sql-pool+spark-pool+integration-runtime
 cmd/cloudemu:TestServeStateRoundTrip/crash/azure/vnet/network+subnet
@@ -312,6 +314,7 @@ cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/signalr/service
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/sql/server+database
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/sqlvirtualmachine/sql-vm
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/streamanalytics/job+input+output+transformation
+cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/subscriptions/seeded
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/synapse/msi-sql-control
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/synapse/workspace+sql-pool+spark-pool+integration-runtime
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/azure/vnet/network+subnet
@@ -397,6 +400,7 @@ cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/signalr/service
 cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/sql/server+database
 cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/sqlvirtualmachine/sql-vm
 cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/streamanalytics/job+input+output+transformation
+cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/subscriptions/seeded
 cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/synapse/msi-sql-control
 cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/synapse/workspace+sql-pool+spark-pool+integration-runtime
 cmd/cloudemu:TestServeStateRoundTrip/graceful/azure/vnet/network+subnet
@@ -482,6 +486,7 @@ cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/signalr/service
 cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/sql/server+database
 cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/sqlvirtualmachine/sql-vm
 cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/streamanalytics/job+input+output+transformation
+cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/subscriptions/seeded
 cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/synapse/msi-sql-control
 cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/synapse/workspace+sql-pool+spark-pool+integration-runtime
 cmd/cloudemu:TestServeStateRoundTrip/rewind/azure/vnet/network+subnet

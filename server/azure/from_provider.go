@@ -114,6 +114,7 @@ func DriversFrom(p *azureprovider.Provider) Drivers {
 		// server has no shared cluster by default.
 		K8sAPI: nil, // injected by the caller when a shared cluster is desired
 
+		Subscriptions:     p.Subscriptions,
 		ResourceGroups:    p.ResourceGroups,
 		Operations:        p.Operations,
 		PropertyOverlay:   p.PropertyOverlay,

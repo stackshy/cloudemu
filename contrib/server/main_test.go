@@ -202,7 +202,7 @@ func testConfig(t *testing.T, engines engineSelection) appConfig {
 			AzurePort:         freePortStr(t),
 			GCPPort:           freePortStr(t),
 			AccountID:         "000000000000",
-			AzureSubscription: "00000000-0000-0000-0000-000000000000",
+			AzureSubscriptions: []string{"00000000-0000-0000-0000-000000000000"},
 			Region:            "us-east-1",
 			ProjectID:         "cloudemu-local",
 			ShutdownTimeout:   10 * time.Second,

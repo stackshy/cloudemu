@@ -104,6 +104,7 @@ func azureRows() []servetest.Case {
 		{Name: "azure/synapse/msi-sql-control", Create: azSQLControlCreate, Read: azSQLControlRead, Want: azSQLControlWant()},
 		{Name: "azure/deployments/what-if", Create: azWhatIfCreate, Read: azOperationRead, Want: azWhatIfWant()},
 		{Name: "azure/managedcassandra/invoke-command", Create: azInvokeCreate, Read: azOperationRead, Want: azInvokeWant()},
+		{Name: "azure/subscriptions/seeded", Create: azSubscriptionCreate, Read: azSubscriptionRead, Want: azSubscriptionWant()},
 		{Name: "azure/iam/role-definition", Create: azRoleCreate, Read: azRoleRead, Check: azRoleCheck, Want: azRoleWant()},
 	}
 }
@@ -201,6 +202,51 @@ func azGroupIdentityRead(ctx context.Context, e *servetest.Env, r servetest.Ref)
 	}
 
 	return obs, observe(obs, "identity", id.Identity)
+}
+
+const (
+	seededSub   = "eeeeeeee-0000-0000-0000-000000000005"
+	seededGroup = "rt-rg-seeded"
+)
+
+// azSubscriptionCreate seeds a subscription that serve was not started with and
+// makes a resource group in it.
+func azSubscriptionCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	if err := ensureAzureSubscription(ctx, e.Inst, seededSub); err != nil {
+		return nil, err
+	}
+
+	c, err := armresources.NewResourceGroupsClient(seededSub, sdkCred(), azureOpts(e.Inst))
+	if err != nil {
+		return nil, err
+	}
+
+	_, err = c.CreateOrUpdate(ctx, seededGroup, armresources.ResourceGroup{Location: to.Ptr(azLocation)}, nil)
+
+	return servetest.Ref{"group": seededGroup}, err
+}
+
+func azSubscriptionWant() servetest.Observed {
+	return servetest.Observed{
+		"group.id":   `"/subscriptions/` + seededSub + `/resourceGroups/` + seededGroup + `"`,
+		"group.name": `"` + seededGroup + `"`,
+	}
+}
+
+func azSubscriptionRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	c, err := armresources.NewResourceGroupsClient(seededSub, sdkCred(), azureOpts(e.Inst))
+	if err != nil {
+		return nil, err
+	}
+
+	g, err := c.Get(ctx, r["group"], nil)
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	obs := servetest.Observed{}
+
+	return obs, observe(obs, "group", g.ResourceGroup)
 }
 
 const (

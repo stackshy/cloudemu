@@ -80,6 +80,41 @@ func (s *StringList) Set(v string) error {
 	return nil
 }
 
+// DefaultAzureSubscription is the subscription that exists when no
+// --azure-subscription is given.
+const DefaultAzureSubscription = "00000000-0000-0000-0000-000000000000"
+
+var errEmptySubscription = errors.New("the subscription id is empty")
+
+// subscriptionFlag is a repeatable --azure-subscription. The values given
+// replace the default.
+type subscriptionFlag struct {
+	ids   *[]string
+	given bool
+}
+
+func (f *subscriptionFlag) String() string {
+	if f.ids == nil {
+		return ""
+	}
+
+	return strings.Join(*f.ids, ",")
+}
+
+func (f *subscriptionFlag) Set(v string) error {
+	if v == "" {
+		return errEmptySubscription
+	}
+
+	if !f.given {
+		*f.ids, f.given = nil, true
+	}
+
+	*f.ids = append(*f.ids, v)
+
+	return nil
+}
+
 // CommonConfig is the full set of serve flags shared by both entrypoints. Only
 // the engine selectors (EngineFlags) live outside it; those are registered by
 // contrib/server and stubbed by the lean binary.
@@ -95,7 +130,7 @@ type CommonConfig struct {
 	K8sPort       string
 
 	AccountID         string
-	AzureSubscription string
+	AzureSubscriptions []string
 	OCITenancy        string
 	Region            string
 	ProjectID         string
@@ -162,8 +197,10 @@ func RegisterCommon(fs *flag.FlagSet, c *CommonConfig, getenv func(string) strin
 			"(env CLOUDEMU_OCI_KMS_ENDPOINT_DOMAIN)")
 	fs.StringVar(&c.K8sPort, "k8s-port", "4570", "port for the shared Kubernetes data-plane (HTTPS); empty to disable")
 	fs.StringVar(&c.AccountID, "account-id", "000000000000", "AWS account ID (also GCP/OCI) reported by the emulator")
-	fs.StringVar(&c.AzureSubscription, "azure-subscription", "00000000-0000-0000-0000-000000000000",
-		"Azure subscription id reported by the emulator (a GUID; real Azure SDKs/CLIs require one)")
+	c.AzureSubscriptions = []string{DefaultAzureSubscription}
+	fs.Var(&subscriptionFlag{ids: &c.AzureSubscriptions}, "azure-subscription",
+		"Azure subscription id that exists (a GUID; real Azure SDKs/CLIs require one), repeatable; "+
+			"the first is the emulator's own. Requests in any other answer 404 SubscriptionNotFound")
 	fs.StringVar(&c.OCITenancy, "oci-tenancy", config.DefaultTenancyOCID,
 		"OCI tenancy OCID reported by the emulator; it is also the root compartment and "+
 			"the Object Storage namespace is derived from it")
@@ -343,7 +380,7 @@ func (c *CommonConfig) ToServerkitConfig(providers []string) serverkit.Config {
 		K8sProgressionInterval: c.K8sProgressionInterval,
 		K8sNodes:               c.K8sNodes,
 		TickInterval:           c.TickInterval,
-		AzureSubscription:      c.AzureSubscription,
+		AzureSubscriptions:     c.AzureSubscriptions,
 		OCIKMSEndpointDomain:   c.OCIKMSEndpointDomain,
 		Admin:                  c.Admin,
 		AdminToken:             c.AdminToken,

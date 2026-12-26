@@ -15,21 +15,22 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/providers/azure/subscriptions"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
 const (
 	subID    = "abc12345-0000-0000-0000-000000000000"
-	tenantID = "99999999-0000-0000-0000-000000000000"
+	otherSub = "00000000-0000-0000-0000-000000000009"
 )
 
 func newServer(t *testing.T) *httptest.Server {
 	t.Helper()
 
-	ts := httptest.NewServer(azureserver.New(azureserver.Drivers{
-		SubscriptionID: subID,
-		TenantID:       tenantID,
-	}))
+	ts := httptest.NewServer(azureserver.NewFromProvider(cloudemu.NewAzure(
+		config.WithAccountID(subID), config.WithAzureSubscriptions(otherSub))))
 	t.Cleanup(ts.Close)
 
 	return ts
@@ -58,8 +59,6 @@ func getJSON(t *testing.T, ts *httptest.Server, path string, out any) int {
 func TestSubscriptionGet(t *testing.T) {
 	ts := newServer(t)
 
-	// A caller can ask for any subscription id; the emulator echoes it back
-	// (subscription-transparent), reporting the configured tenant.
 	var sub struct {
 		ID             string `json:"id"`
 		SubscriptionID string `json:"subscriptionId"`
@@ -73,7 +72,7 @@ func TestSubscriptionGet(t *testing.T) {
 	assert.Equal(t, "/subscriptions/"+subID, sub.ID)
 	assert.Equal(t, subID, sub.SubscriptionID)
 	assert.Equal(t, "Enabled", sub.State)
-	assert.Equal(t, tenantID, sub.TenantID)
+	assert.Equal(t, subscriptions.TenantID, sub.TenantID)
 	assert.NotEmpty(t, sub.DisplayName)
 }
 
@@ -88,8 +87,34 @@ func TestSubscriptionList(t *testing.T) {
 
 	status := getJSON(t, ts, "/subscriptions?api-version=2022-12-01", &out)
 	assert.Equal(t, http.StatusOK, status)
-	require.Len(t, out.Value, 1)
-	assert.Equal(t, subID, out.Value[0].SubscriptionID)
+	require.Len(t, out.Value, 2)
+	assert.Equal(t, subID, out.Value[0].SubscriptionID, "the provider's own subscription is first")
+	assert.Equal(t, otherSub, out.Value[1].SubscriptionID)
+}
+
+// A path below a subscription that does not exist answers the same as the
+// subscription, whatever the path names.
+func TestUnknownSubscriptionPaths(t *testing.T) {
+	ts := newServer(t)
+
+	for _, path := range []string{
+		"/subscriptions/nope?api-version=2022-12-01",
+		"/subscriptions/nope/locations?api-version=2022-12-01",
+		"/subscriptions/nope/resourcegroups?api-version=2021-04-01",
+		"/subscriptions/nope/providers/Microsoft.Compute/virtualMachines?api-version=2024-07-01",
+		"/subscriptions/nope/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/v?api-version=2024-05-01",
+	} {
+		var env struct {
+			Error struct{ Code, Message string } `json:"error"`
+		}
+
+		assert.Equal(t, http.StatusNotFound, getJSON(t, ts, path, &env), path)
+		assert.Equal(t, "SubscriptionNotFound", env.Error.Code, path)
+		assert.Equal(t, "The subscription 'nope' could not be found.", env.Error.Message, path)
+	}
+
+	assert.Equal(t, http.StatusOK, getJSON(t, ts, "/subscriptions/ABC12345-0000-0000-0000-000000000000/resourcegroups?api-version=2021-04-01", nil),
+		"ids match in any casing")
 }
 
 func TestSubscriptionListLocations(t *testing.T) {

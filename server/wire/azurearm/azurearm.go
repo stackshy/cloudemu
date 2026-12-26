@@ -187,6 +187,7 @@ const (
 	codeInvalidParameter   = "InvalidParameter"
 	codePreconditionFailed = "PreconditionFailed"
 	codeLinkedAuthFailed   = "LinkedAuthorizationFailed"
+	codeNoSubscription     = "SubscriptionNotFound"
 )
 
 // Errors holds the ARM answer of every cerrors code. A service replaces the
@@ -211,6 +212,7 @@ func Errors() wire.Table[Entry] {
 		},
 		Reasons: map[string]Entry{
 			codeLinkedAuthFailed: {Status: http.StatusForbidden, Code: codeLinkedAuthFailed},
+			codeNoSubscription:   {Status: http.StatusNotFound, Code: codeNoSubscription},
 		},
 	}
 }

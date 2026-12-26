@@ -127,6 +127,7 @@ cmd/cloudemu:TestServeEnginesImage/state/admin-restore/azure/signalr/service
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/azure/sql/server+database
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/azure/sqlvirtualmachine/sql-vm
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/azure/streamanalytics/job+input+output+transformation
+cmd/cloudemu:TestServeEnginesImage/state/admin-restore/azure/subscriptions/seeded
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/azure/synapse/msi-sql-control
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/azure/synapse/workspace+sql-pool+spark-pool+integration-runtime
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/azure/vnet/network+subnet
@@ -212,6 +213,7 @@ cmd/cloudemu:TestServeEnginesImage/state/crash/azure/signalr/service
 cmd/cloudemu:TestServeEnginesImage/state/crash/azure/sql/server+database
 cmd/cloudemu:TestServeEnginesImage/state/crash/azure/sqlvirtualmachine/sql-vm
 cmd/cloudemu:TestServeEnginesImage/state/crash/azure/streamanalytics/job+input+output+transformation
+cmd/cloudemu:TestServeEnginesImage/state/crash/azure/subscriptions/seeded
 cmd/cloudemu:TestServeEnginesImage/state/crash/azure/synapse/msi-sql-control
 cmd/cloudemu:TestServeEnginesImage/state/crash/azure/synapse/workspace+sql-pool+spark-pool+integration-runtime
 cmd/cloudemu:TestServeEnginesImage/state/crash/azure/vnet/network+subnet
@@ -297,6 +299,7 @@ cmd/cloudemu:TestServeEnginesImage/state/volume/azure/signalr/service
 cmd/cloudemu:TestServeEnginesImage/state/volume/azure/sql/server+database
 cmd/cloudemu:TestServeEnginesImage/state/volume/azure/sqlvirtualmachine/sql-vm
 cmd/cloudemu:TestServeEnginesImage/state/volume/azure/streamanalytics/job+input+output+transformation
+cmd/cloudemu:TestServeEnginesImage/state/volume/azure/subscriptions/seeded
 cmd/cloudemu:TestServeEnginesImage/state/volume/azure/synapse/msi-sql-control
 cmd/cloudemu:TestServeEnginesImage/state/volume/azure/synapse/workspace+sql-pool+spark-pool+integration-runtime
 cmd/cloudemu:TestServeEnginesImage/state/volume/azure/vnet/network+subnet
@@ -397,6 +400,7 @@ cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/signalr/service
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/sql/server+database
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/sqlvirtualmachine/sql-vm
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/streamanalytics/job+input+output+transformation
+cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/subscriptions/seeded
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/synapse/msi-sql-control
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/synapse/workspace+sql-pool+spark-pool+integration-runtime
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/vnet/network+subnet
@@ -482,6 +486,7 @@ cmd/cloudemu:TestServeStateRoundTrip/crash/azure/signalr/service
 cmd/cloudemu:TestServeStateRoundTrip/crash/azure/sql/server+database
 cmd/cloudemu:TestServeStateRoundTrip/crash/azure/sqlvirtualmachine/sql-vm
 cmd/cloudemu:TestServeStateRoundTrip/crash/azure/streamanalytics/job+input+output+transformation
+cmd/cloudemu:TestServeStateRoundTrip/crash/azure/subscriptions/seeded
 cmd/cloudemu:TestServeStateRoundTrip/crash/azure/synapse/msi-sql-control
 cmd/cloudemu:TestServeStateRoundTrip/crash/azure/synapse/workspace+sql-pool+spark-pool+integration-runtime
 cmd/cloudemu:TestServeStateRoundTrip/crash/azure/vnet/network+subnet
@@ -567,6 +572,7 @@ cmd/cloudemu:TestServeStateRoundTrip/volume/azure/signalr/service
 cmd/cloudemu:TestServeStateRoundTrip/volume/azure/sql/server+database
 cmd/cloudemu:TestServeStateRoundTrip/volume/azure/sqlvirtualmachine/sql-vm
 cmd/cloudemu:TestServeStateRoundTrip/volume/azure/streamanalytics/job+input+output+transformation
+cmd/cloudemu:TestServeStateRoundTrip/volume/azure/subscriptions/seeded
 cmd/cloudemu:TestServeStateRoundTrip/volume/azure/synapse/msi-sql-control
 cmd/cloudemu:TestServeStateRoundTrip/volume/azure/synapse/workspace+sql-pool+spark-pool+integration-runtime
 cmd/cloudemu:TestServeStateRoundTrip/volume/azure/vnet/network+subnet

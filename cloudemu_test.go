@@ -10057,9 +10057,7 @@ func TestAzureResourceGroupCascade(t *testing.T) {
 // A library user who names a subscription that does not exist gets ARM's
 // error, as over HTTP.
 func TestAzureUnknownSubscriptionRejected(t *testing.T) {
-	gap := &servetest.Gap{Issues: []string{"D3"}, Symptom: "created"}
-
-	servetest.Expect(t, gap, "resource group in an unknown subscription", func() error {
+	servetest.Expect(t, nil, "resource group in an unknown subscription", func() error {
 		_, err := NewAzure().ResourceGroups.CreateOrUpdateResourceGroup(context.Background(),
 			"unknown-subscription", "rg", map[string]any{"location": "eastus"})
 		if err == nil {

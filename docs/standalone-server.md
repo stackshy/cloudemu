@@ -488,7 +488,7 @@ generated cert's SANs with `--tls-host <name>` and trust that cert in your clien
 | `--oci-kms-endpoint-domain` | (empty) | OCI Vault: report each vault's KMS endpoints as `<label>-management.<domain>` / `<label>-crypto.<domain>` (e.g. `kms.localhost`; those hosts must resolve to the emulator) instead of the plain OCI address (env `CLOUDEMU_OCI_KMS_ENDPOINT_DOMAIN`) |
 | `--gcp-grpc-port` | (empty) | port for the GCP gRPC transport (health + reflection); empty disables it. Point `*_EMULATOR_HOST` clients here |
 | `--account-id` | `000000000000` | AWS account ID (also used for GCP/OCI) |
-| `--azure-subscription` | `00000000-0000-0000-0000-000000000000` | Azure subscription id (a GUID). Resource ids and Resource Graph scoping use it; discovery is subscription-transparent, so a query scoped to any subscription returns the estate rendered under it |
+| `--azure-subscription` | `00000000-0000-0000-0000-000000000000` | Azure subscription id that exists (a GUID), repeatable. A request in any other subscription answers 404 `SubscriptionNotFound`; the seed key `azureSubscriptions` adds more on a running server. The first is the emulator's own: resource ids and Resource Graph scoping use it; discovery is subscription-transparent, so a query scoped to any subscription returns the estate rendered under it |
 | `--oci-tenancy` | `ocid1.tenancy.oc1..aaaaaaaacloudemulocaltenancy` | OCI tenancy OCID. It is also the root compartment, and the Object Storage namespace is derived from it |
 | `--region` | `us-east-1` | default region |
 | `--project-id` | `cloudemu-local` | GCP project ID |
@@ -603,6 +603,13 @@ unrestricted and can create the others over the IAM API:
 ```json
 { "iamUsers": [{ "name": "admin", "accessKeys": [
     { "accessKeyId": "AKIAADMIN00000000001", "secretAccessKey": "change-me" } ] }] }
+```
+
+Azure subscriptions must exist before anything is created in them. Seed the ids
+that `--azure-subscription` does not name, on the Azure port:
+
+```json
+{ "azureSubscriptions": ["11111111-2222-3333-4444-555555555555"] }
 ```
 
 In-process tests can load the same fixtures with the

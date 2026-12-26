@@ -50,11 +50,7 @@ func TestServeScope(t *testing.T) {
 			Opts: []servetest.Option{servetest.WithFlags("--azure-subscription", scopeSubA, "--azure-subscription", scopeSubB)},
 			Run:  azureSubscriptionScope,
 		},
-		{
-			Name: "azure/scope/unknown-subscription",
-			Gap:  &servetest.Gap{Issues: []string{"D3"}, Symptom: "201"},
-			Run:  azureUnknownSubscription,
-		},
+		{Name: "azure/scope/unknown-subscription", Run: azureUnknownSubscription},
 		{Name: "gcp/scope/project", Run: gcpProjectScope},
 		{Name: "oci/scope/compartment", Opts: []servetest.Option{servetest.WithProviders(servetest.OCI)}, Run: ociCompartmentScope},
 		{Name: "azure/scope/rg-move-with-extensions", Run: azureMoveWithExtensions},

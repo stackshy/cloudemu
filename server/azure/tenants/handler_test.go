@@ -15,13 +15,13 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/providers/azure/subscriptions"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
-const tenantID = "77777777-0000-0000-0000-000000000000"
-
 func TestTenantsList(t *testing.T) {
-	ts := httptest.NewServer(azureserver.New(azureserver.Drivers{TenantID: tenantID}))
+	ts := httptest.NewServer(azureserver.NewFromProvider(cloudemu.NewAzure()))
 	t.Cleanup(ts.Close)
 
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet,
@@ -48,7 +48,7 @@ func TestTenantsList(t *testing.T) {
 	require.NoError(t, json.Unmarshal(body, &out), "body: %s", body)
 
 	require.Len(t, out.Value, 1)
-	assert.Equal(t, tenantID, out.Value[0].TenantID)
-	assert.Equal(t, "/tenants/"+tenantID, out.Value[0].ID)
+	assert.Equal(t, subscriptions.TenantID, out.Value[0].TenantID)
+	assert.Equal(t, "/tenants/"+subscriptions.TenantID, out.Value[0].ID)
 	assert.Equal(t, "Home", out.Value[0].TenantCategory)
 }

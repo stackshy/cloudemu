@@ -32,6 +32,9 @@ type Options struct {
 	Latency   time.Duration
 	AccountID string
 	ProjectID string
+	// AzureSubscriptions are Azure subscriptions that exist next to AccountID,
+	// the provider's own.
+	AzureSubscriptions []string
 	// OCI identity. TenancyOCID is the root compartment; CompartmentID is
 	// where resources land when a caller names none, and defaults to it.
 	TenancyOCID   string
@@ -300,6 +303,15 @@ func WithLatency(d time.Duration) Option {
 func WithAccountID(id string) Option {
 	return func(o *Options) {
 		o.AccountID = id
+	}
+}
+
+// WithAzureSubscriptions adds Azure subscriptions that exist from the start,
+// next to the one of WithAccountID. A request in any other is refused with
+// SubscriptionNotFound.
+func WithAzureSubscriptions(ids ...string) Option {
+	return func(o *Options) {
+		o.AzureSubscriptions = append(o.AzureSubscriptions, ids...)
 	}
 }
 

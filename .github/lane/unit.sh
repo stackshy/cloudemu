@@ -1,0 +1,3 @@
+go build ./...
+go test -count=1 ./server/azure/... ./server/wire/azurearm ./server/serveflags
+go test -count=1 ./providers/azure ./providers/azure/subscriptions ./providers/azure/resourcegroups ./seed ./internal/sdkconfig ./internal/compat/... ./internal/coveragegen ./persist .

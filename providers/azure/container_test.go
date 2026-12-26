@@ -5,7 +5,9 @@ import (
 	"reflect"
 	"testing"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/scope"
+	"github.com/stackshy/cloudemu/v2/services/subscriptions/driver"
 )
 
 // asMember returns the member behind a Provider field, or nil.
@@ -25,6 +27,10 @@ func asMember(f reflect.Value) scope.Member {
 func TestGuardAzureMembersRegistered(t *testing.T) {
 	p := New()
 	inTable := map[reflect.Type]bool{}
+
+	if _, err := p.ResourceGroups.ListResourceGroups(t.Context(), "nope"); cerrors.ReasonOf(err) != driver.ReasonNotFound {
+		t.Errorf("the group store does not ask Provider.Subscriptions which subscriptions exist: %v", err)
+	}
 
 	for _, m := range p.members() {
 		inTable[reflect.TypeOf(m.Member)] = true
@@ -53,6 +59,26 @@ func TestGuardAzureMembersRegistered(t *testing.T) {
 		if !inTable[mock.Type()] {
 			t.Errorf("Provider.%s has Holds and Purge and is not in members()", v.Type().Field(i).Name)
 		}
+	}
+}
+
+// A resource group lives in a subscription, so every resource goes through the
+// subscription check of its group.
+func TestGroupsNeedASubscription(t *testing.T) {
+	p := New()
+	body := map[string]any{"location": "eastus"}
+
+	_, err := p.ResourceGroups.CreateOrUpdateResourceGroup(t.Context(), "nope", "rg", body)
+	if cerrors.ReasonOf(err) != driver.ReasonNotFound {
+		t.Errorf("create in an unknown subscription: %v, want %s", err, driver.ReasonNotFound)
+	}
+
+	if _, err := p.Subscriptions.CreateSubscription(t.Context(), "nope"); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := p.ResourceGroups.CreateOrUpdateResourceGroup(t.Context(), "nope", "rg", body); err != nil {
+		t.Errorf("create after the subscription was added: %v", err)
 	}
 }
 

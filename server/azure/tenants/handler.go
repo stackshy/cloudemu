@@ -15,19 +15,19 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/subscriptions/driver"
 )
 
 const basePath = "/tenants"
 
 // Handler serves the global tenants list.
 type Handler struct {
-	tenantID string
+	tenants driver.Subscriptions
 }
 
-// New returns a tenants handler that reports the single directory the emulator
-// serves, identified by tenantID.
-func New(tenantID string) *Handler {
-	return &Handler{tenantID: tenantID}
+// New returns a handler that lists the tenants of the subscriptions in subs.
+func New(subs driver.Subscriptions) *Handler {
+	return &Handler{tenants: subs}
 }
 
 // Matches reports whether the handler serves r.
@@ -48,17 +48,28 @@ func (h *Handler) Routes() []server.Route {
 	}}
 }
 
-func (h *Handler) ServeHTTP(w http.ResponseWriter, _ *http.Request) {
-	azurearm.WriteJSON(w, http.StatusOK, map[string]any{
-		"value": []map[string]any{{
-			"id":             basePath + "/" + h.tenantID,
-			"tenantId":       h.tenantID,
-			"tenantCategory": "Home",
-			"displayName":    "CloudEmu Directory",
-			"countryCode":    "US",
-			"defaultDomain":  "cloudemu.onmicrosoft.com",
-			"domains":        []string{"cloudemu.onmicrosoft.com"},
-			"tenantType":     "AAD",
-		}},
-	})
+func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	tenants, err := h.tenants.ListTenants(r.Context())
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
+
+	value := make([]map[string]any, 0, len(tenants))
+
+	for i := range tenants {
+		t := &tenants[i]
+		value = append(value, map[string]any{
+			"id":             basePath + "/" + t.ID,
+			"tenantId":       t.ID,
+			"tenantCategory": t.Category,
+			"displayName":    t.DisplayName,
+			"countryCode":    t.CountryCode,
+			"defaultDomain":  t.DefaultDomain,
+			"domains":        t.Domains,
+			"tenantType":     t.Type,
+		})
+	}
+
+	azurearm.WriteJSON(w, http.StatusOK, map[string]any{"value": value})
 }

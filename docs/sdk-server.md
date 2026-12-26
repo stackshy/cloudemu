@@ -88,6 +88,13 @@ opts := &arm.ClientOptions{
 client, _ := armcompute.NewVirtualMachinesClient("sub-1", fakeCred{}, opts)
 ```
 
+A server built from `Drivers` like this one accepts any subscription id. To get
+the 404 `SubscriptionNotFound` ARM answers for an unknown subscription, set
+`Subscriptions: cp.Subscriptions` or build the server with
+`azureserver.NewFromProvider(cp)`, as `cloudemu serve` does. The subscriptions
+of `config.WithAccountID` and `config.WithAzureSubscriptions` exist from the
+start; `cp.Subscriptions.CreateSubscription(ctx, id)` adds one.
+
 ## Quick start (GCP)
 
 ```go

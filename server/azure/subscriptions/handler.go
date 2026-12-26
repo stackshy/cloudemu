@@ -8,11 +8,8 @@
 // endpoint at startup to validate a region. Without these the first step of any
 // Azure workflow fails before any resource work begins.
 //
-// The emulator serves a single estate under one subscription id and is
-// subscription-transparent: Get echoes back whichever subscription id the
-// caller scoped to (the same value the management plane echoes into resource
-// ids), and List reports the one reachable subscription. This keeps
-// "connect account X" then "create under X" consistent for every service.
+// The provider decides which subscriptions exist
+// (providers/azure/subscriptions); this package only shapes its answers.
 package subscriptions
 
 import (
@@ -21,17 +18,12 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/subscriptions/driver"
 )
 
 const (
 	basePath = "/subscriptions"
 
-	// DefaultSubscriptionID is reported when the server is configured with no
-	// subscription id. It matches the cmd/cloudemu default so a caller sees a
-	// stable, well-formed GUID.
-	DefaultSubscriptionID = "00000000-0000-0000-0000-000000000000"
-
-	stateEnabled        = "Enabled"
 	authorizationSource = "RoleBased"
 
 	kindList      = "list"
@@ -45,18 +37,12 @@ const (
 // Handler serves the subscriptions collection, a single subscription, and the
 // per-subscription locations list.
 type Handler struct {
-	subscriptionID string
-	tenantID       string
+	subs driver.Subscriptions
 }
 
-// New returns a subscriptions handler. An empty subscriptionID falls back to
-// DefaultSubscriptionID; tenantID is echoed as the subscription's tenant.
-func New(subscriptionID, tenantID string) *Handler {
-	if subscriptionID == "" {
-		subscriptionID = DefaultSubscriptionID
-	}
-
-	return &Handler{subscriptionID: subscriptionID, tenantID: tenantID}
+// New returns a handler that serves the subscriptions of subs.
+func New(subs driver.Subscriptions) *Handler {
+	return &Handler{subs: subs}
 }
 
 // route classifies a request path into one of the three shapes this handler
@@ -118,25 +104,48 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	switch kind {
 	case kindList:
-		azurearm.WriteJSON(w, http.StatusOK, map[string]any{
-			"value": []map[string]any{h.subscription(h.subscriptionID)},
-		})
+		h.list(w, r)
 	case kindGet:
-		azurearm.WriteJSON(w, http.StatusOK, h.subscription(id))
+		h.get(w, r, id, func(s *driver.Subscription) any { return render(s) })
 	case kindLocations:
-		azurearm.WriteJSON(w, http.StatusOK, map[string]any{"value": locations(id)})
+		h.get(w, r, id, func(s *driver.Subscription) any { return map[string]any{"value": locations(s.ID)} })
 	}
 }
 
-// subscription renders the Subscription object real ARM returns for Get/List.
-// The id is echoed so the emulator stays subscription-transparent.
-func (h *Handler) subscription(id string) map[string]any {
+func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
+	subs, err := h.subs.ListSubscriptions(r.Context())
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
+
+	value := make([]map[string]any, 0, len(subs))
+	for i := range subs {
+		value = append(value, render(&subs[i]))
+	}
+
+	azurearm.WriteJSON(w, http.StatusOK, map[string]any{"value": value})
+}
+
+// get answers with what body makes of subscription id.
+func (h *Handler) get(w http.ResponseWriter, r *http.Request, id string, body func(*driver.Subscription) any) {
+	s, err := h.subs.GetSubscription(r.Context(), id)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
+
+	azurearm.WriteJSON(w, http.StatusOK, body(s))
+}
+
+// render returns the Subscription object ARM returns for Get and List.
+func render(s *driver.Subscription) map[string]any {
 	return map[string]any{
-		"id":                  basePath + "/" + id,
-		"subscriptionId":      id,
-		"displayName":         "CloudEmu Subscription",
-		"state":               stateEnabled,
-		"tenantId":            h.tenantID,
+		"id":                  basePath + "/" + s.ID,
+		"subscriptionId":      s.ID,
+		"displayName":         s.DisplayName,
+		"state":               s.State,
+		"tenantId":            s.TenantID,
 		"authorizationSource": authorizationSource,
 		"subscriptionPolicies": map[string]any{
 			"locationPlacementId": "Public_2014-09-01",

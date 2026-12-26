@@ -178,7 +178,7 @@ Flag names and defaults mirror `cloudemu serve`.
 | `--oci-port`          | `4571`                                   | OCI endpoint (HTTP; only bound when `oci` is in `--providers`) |
 | `--k8s-port`          | `4570`                                   | shared Kubernetes data-plane (HTTPS); empty disables it |
 | `--account-id`        | `000000000000`                           | AWS/GCP/OCI account id                      |
-| `--azure-subscription`| `00000000-0000-0000-0000-000000000000`   | Azure subscription id (GUID)               |
+| `--azure-subscription`| `00000000-0000-0000-0000-000000000000`   | Azure subscription id that exists (GUID), repeatable |
 | `--region`            | `us-east-1`                              | default region                             |
 | `--project-id`        | `cloudemu-local`                         | GCP project id                             |
 | `--latency`           | `0`                                      | artificial latency added to every emulated call (e.g. `20ms`) |
