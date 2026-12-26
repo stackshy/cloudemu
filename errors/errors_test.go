@@ -225,6 +225,19 @@ func TestCodes(t *testing.T) {
 	}
 }
 
+func TestParseCode(t *testing.T) {
+	for _, c := range Codes() {
+		got, ok := ParseCode(c.String())
+		assert.True(t, ok, c.String())
+		assert.Equal(t, c, got)
+	}
+
+	for _, name := range []string{"", "OK", "throttled", "Frob", "Code(6)"} {
+		_, ok := ParseCode(name)
+		assert.False(t, ok, name)
+	}
+}
+
 func TestMessageWithReason(t *testing.T) {
 	tests := []struct {
 		name      string

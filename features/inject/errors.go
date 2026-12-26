@@ -13,14 +13,14 @@ import (
 // injector can serve several providers. It's safe for concurrent use.
 type Injector struct {
 	mu    sync.RWMutex
-	rules []entry // in the order set
+	rules []Entry // in the order set
 }
 
-// entry is a rule with the error it injects and when.
-type entry struct {
-	rule   Rule
-	err    error
-	policy Policy
+// Entry is a rule with the error it injects and when.
+type Entry struct {
+	Rule   Rule
+	Err    error
+	Policy Policy
 }
 
 // NewInjector creates a new Injector.
@@ -34,7 +34,7 @@ func (inj *Injector) Set(rule Rule, err error, policy Policy) {
 	inj.mu.Lock()
 	defer inj.mu.Unlock()
 
-	e := entry{rule: rule, err: err, policy: policy}
+	e := Entry{Rule: rule, Err: err, Policy: policy}
 
 	if i := inj.find(rule); i >= 0 {
 		inj.rules[i] = e
@@ -54,7 +54,27 @@ func (inj *Injector) Remove(rule Rule) {
 }
 
 func (inj *Injector) find(rule Rule) int {
-	return slices.IndexFunc(inj.rules, func(e entry) bool { return e.rule == rule })
+	return slices.IndexFunc(inj.rules, func(e Entry) bool { return e.Rule == rule })
+}
+
+// RemoveMatching removes every rule whose fields equal the ones set in filter
+// and returns how many it removed. A zero filter removes them all.
+func (inj *Injector) RemoveMatching(filter Rule) int {
+	inj.mu.Lock()
+	defer inj.mu.Unlock()
+
+	before := len(inj.rules)
+	inj.rules = slices.DeleteFunc(inj.rules, func(e Entry) bool { return filter.covers(e.Rule) })
+
+	return before - len(inj.rules)
+}
+
+// Rules returns what is set, in the order rules are asked.
+func (inj *Injector) Rules() []Entry {
+	inj.mu.RLock()
+	defer inj.mu.RUnlock()
+
+	return slices.Clone(inj.rules)
 }
 
 // Stage places the injector at the innermost stage, so recorders and metrics
@@ -84,8 +104,8 @@ func (inj *Injector) Check(c *config.Call) error {
 	defer inj.mu.RUnlock()
 
 	for _, e := range inj.rules {
-		if e.rule.matches(c) && e.policy.ShouldInject() {
-			return e.err
+		if e.Rule.matches(c) && e.Policy.ShouldInject() {
+			return e.Err
 		}
 	}
 
