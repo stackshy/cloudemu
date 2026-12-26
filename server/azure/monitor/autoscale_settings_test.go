@@ -18,7 +18,7 @@ import (
 // rules (metricTrigger + scaleAction) and capacity intact.
 func TestSDKAutoscaleSettingRoundTrip(t *testing.T) {
 	cloudP := cloudemu.NewAzure()
-	ts := httptest.NewTLSServer(azureserver.New(azureserver.Drivers{Monitor: cloudP.Monitor}))
+	ts := httptest.NewTLSServer(azureserver.New(azureserver.Drivers{Monitor: cloudP.Monitor, Insights: cloudP.Insights}))
 	t.Cleanup(ts.Close)
 
 	ensureRG(t, ts, "sub-1", "rg-1")
