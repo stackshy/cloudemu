@@ -355,3 +355,25 @@ func TestIAMStateSurvivesRestore(t *testing.T) {
 		t.Fatalf("tombstone lost: %v", err)
 	}
 }
+
+// TestKeyReadsOmitPrivateKeyType: privateKeyType is only provided in
+// keys.create responses, not by keys.get or keys.list.
+func TestKeyReadsOmitPrivateKeyType(t *testing.T) {
+	svc := newSDKService(t)
+	sa := newSA(t, svc, "keytype-sa")
+
+	created, err := svc.Projects.ServiceAccounts.Keys.Create(sa.Name, &iamv1.CreateServiceAccountKeyRequest{}).Do()
+	if err != nil || created.PrivateKeyType != "TYPE_GOOGLE_CREDENTIALS_FILE" {
+		t.Fatalf("create: privateKeyType %q, %v", created.PrivateKeyType, err)
+	}
+
+	got, err := svc.Projects.ServiceAccounts.Keys.Get(created.Name).Do()
+	if err != nil || got.PrivateKeyType != "" || got.KeyAlgorithm != "KEY_ALG_RSA_2048" {
+		t.Errorf("get: %+v, %v; want no privateKeyType", got, err)
+	}
+
+	list, err := svc.Projects.ServiceAccounts.Keys.List(sa.Name).Do()
+	if err != nil || len(list.Keys) != 1 || list.Keys[0].PrivateKeyType != "" {
+		t.Errorf("list: %+v, %v; want one key without privateKeyType", list, err)
+	}
+}

@@ -962,8 +962,8 @@ func toRoleJSON(project, roleID string, props *roleProps) role {
 }
 
 // toKeyJSON builds the wire envelope for a service-account key. private is
-// only populated on create (GCP returns the private key material exactly
-// once). GET and LIST pass an empty string.
+// only populated on create (GCP returns the private key material, and its
+// privateKeyType, exactly once). GET and LIST pass an empty string.
 func toKeyJSON(project, email, keyID, private, createdAt string, disabled bool) serviceAccountKey {
 	validAfter := createdAt
 	if validAfter == "" {
@@ -973,12 +973,15 @@ func toKeyJSON(project, email, keyID, private, createdAt string, disabled bool) 
 	out := serviceAccountKey{
 		Name: "projects/" + project + "/serviceAccounts/" + email +
 			"/keys/" + keyID,
-		PrivateKeyType: privateKeyTypeJSON,
 		KeyAlgorithm:   keyAlgRSA2048,
 		PrivateKeyData: private,
 		ValidAfterTime: validAfter,
 		KeyOrigin:      "GOOGLE_PROVIDED",
 		Disabled:       disabled,
+	}
+
+	if private != "" {
+		out.PrivateKeyType = privateKeyTypeJSON
 	}
 
 	if disabled {
