@@ -1,6 +1,7 @@
 package secretmanager_test
 
 import (
+	"strings"
 	"testing"
 
 	sm "google.golang.org/api/secretmanager/v1"
@@ -87,5 +88,62 @@ func TestRegionalSecrets(t *testing.T) {
 
 	if _, err := svc.Projects.Locations.Secrets.Delete(created.Name).Do(); err != nil {
 		t.Fatalf("delete regional: %v", err)
+	}
+}
+
+// TestPatchSecretNestedMask: a map entry is not a field mask path, so it is
+// rejected and changes nothing; a message subfield is applied (GCP-217).
+func TestPatchSecretNestedMask(t *testing.T) {
+	svc := newSMService(t)
+
+	const (
+		location = "projects/p/locations/us-central1"
+		key      = "projects/p/locations/us-central1/keyRings/r/cryptoKeys/k"
+	)
+
+	created, err := svc.Projects.Locations.Secrets.Create(location, &sm.Secret{
+		Labels: map[string]string{"a": "1"}, Topics: []*sm.Topic{{Name: "projects/p/topics/t"}},
+	}).SecretId("s").Do()
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	body := &sm.Secret{
+		Labels:                    map[string]string{"foo": "bar"},
+		Annotations:               map[string]string{"foo": "bar"},
+		VersionAliases:            map[string]string{"foo": "1"},
+		Rotation:                  &sm.Rotation{NextRotationTime: "2098-01-01T00:00:00Z"},
+		CustomerManagedEncryption: &sm.CustomerManagedEncryption{KmsKeyName: key},
+	}
+
+	for _, mask := range []string{
+		"labels.foo", "annotations.foo", "versionAliases.foo", "version_aliases.foo", "topics.name", "ttl.seconds",
+		"rotation.foo", "customerManagedEncryption.foo", "labels,labels.foo",
+	} {
+		_, err := svc.Projects.Locations.Secrets.Patch(created.Name, body).UpdateMask(mask).Do()
+		if !isHTTPStatus(err, 400) || !strings.Contains(err.Error(), mask[strings.LastIndex(mask, ",")+1:]) {
+			t.Errorf("mask %q: want a 400 naming the path, got %v", mask, err)
+		}
+	}
+
+	got, err := svc.Projects.Locations.Secrets.Get(created.Name).Do()
+	if err != nil || got.Etag != created.Etag || got.Labels["a"] != "1" {
+		t.Fatalf("rejected masks changed the secret: %+v %v", got, err)
+	}
+
+	for _, mask := range []string{"customerManagedEncryption.kmsKeyName", "customer_managed_encryption.kms_key_name"} {
+		got, err = svc.Projects.Locations.Secrets.Patch(created.Name, body).UpdateMask(mask).Do()
+		if err != nil || got.CustomerManagedEncryption == nil || got.CustomerManagedEncryption.KmsKeyName != key {
+			t.Errorf("mask %q: key not applied: %+v %v", mask, got, err)
+		}
+
+		if _, err = svc.Projects.Locations.Secrets.Patch(created.Name, &sm.Secret{}).UpdateMask(mask).Do(); err != nil {
+			t.Errorf("mask %q: clear the key: %v", mask, err)
+		}
+	}
+
+	got, err = svc.Projects.Locations.Secrets.Patch(created.Name, body).UpdateMask("rotation.nextRotationTime").Do()
+	if err != nil || got.Rotation == nil || got.Rotation.NextRotationTime == "" {
+		t.Errorf("rotation.nextRotationTime: %+v %v", got, err)
 	}
 }
