@@ -37,11 +37,7 @@ server/azure/appconfiguration/types.go:import providers/azure/appconfiguration	d
 server/azure/aro/handler.go:import providers/azure/aro	debt	H1	WS4-02c
 server/azure/aro/operations.go:import providers/azure/aro	debt	H1	WS4-02c
 server/azure/aro/types.go:import providers/azure/aro	debt	H1	WS4-02c
-server/azure/azure.go:import providers/azure/armdeployments	debt	H1	DEF-driver-azure-mgmt
 server/azure/azure.go:import providers/azure/handlerstate	debt	H1	WS4-02c
-server/azure/azure.go:import providers/azure/managementlocks	debt	H1	DEF-driver-azure-mgmt
-server/azure/azure.go:import providers/azure/predefinedtags	debt	H1	DEF-driver-azure-mgmt
-server/azure/azure.go:import providers/azure/rpregistration	debt	H1	DEF-driver-azure-mgmt
 server/azure/azure.go:import providers/azure/tagsatscope	debt	H1	WS4-02c
 server/azure/azure.go:import providers/kubernetes	debt	H1	WS4-02c
 server/azure/batch/handler.go:import providers/azure/batch	debt	H1	WS4-02c
@@ -62,11 +58,6 @@ server/azure/cosmosdb/mongoarm.go:import providers/azure/cosmosdb	debt	H1	WS4-02
 server/azure/cosmosdb/offers.go:import providers/azure/cosmosdb	debt	H1	WS4-02c
 server/azure/cosmosdb/scripts.go:import providers/azure/cosmosdb	debt	H1	WS4-02c
 server/azure/cosmosdb/sqlarm_scripts.go:import providers/azure/cosmosdb	debt	H1	WS4-02c
-server/azure/deployments/actions.go:import providers/azure/armdeployments	debt	H1	DEF-driver-azure-mgmt
-server/azure/deployments/complete.go:import providers/azure/armdeployments	debt	H1	DEF-driver-azure-mgmt
-server/azure/deployments/handler.go:import providers/azure/armdeployments	debt	H1	DEF-driver-azure-mgmt
-server/azure/deployments/render.go:import providers/azure/armdeployments	debt	H1	DEF-driver-azure-mgmt
-server/azure/deployments/run.go:import providers/azure/armdeployments	debt	H1	DEF-driver-azure-mgmt
 server/azure/devcenter/handler.go:import providers/azure/devcenter	debt	H1	WS4-02c
 server/azure/devcenter/types.go:import providers/azure/devcenter	debt	H1	WS4-02c
 server/azure/digitaltwins/handler.go:import providers/azure/digitaltwins	debt	H1	WS4-02c
@@ -89,8 +80,6 @@ server/azure/iothub/handler.go:import providers/azure/iothub	debt	H1	WS4-02c
 server/azure/iothub/types.go:import providers/azure/iothub	debt	H1	WS4-02c
 server/azure/loadtesting/handler.go:import providers/azure/loadtesting	debt	H1	WS4-02c
 server/azure/loadtesting/types.go:import providers/azure/loadtesting	debt	H1	WS4-02c
-server/azure/locks/locks.go:import providers/azure/managementlocks	debt	H1	DEF-driver-azure-mgmt
-server/azure/locks/types.go:import providers/azure/managementlocks	debt	H1	DEF-driver-azure-mgmt
 server/azure/loganalytics/child_resources.go:import providers/azure/loganalytics	debt	H1	WS4-02c
 server/azure/loganalytics/handler.go:import providers/azure/loganalytics	debt	H1	WS4-02c
 server/azure/loganalytics/operations.go:import providers/azure/loganalytics	debt	H1	WS4-02c
@@ -107,10 +96,6 @@ server/azure/managedlustre/types.go:import providers/azure/managedlustre	debt	H1
 server/azure/mongocluster/firewall.go:import providers/azure/mongocluster	debt	H1	WS4-02c
 server/azure/mongocluster/handler.go:import providers/azure/mongocluster	debt	H1	WS4-02c
 server/azure/mongocluster/types.go:import providers/azure/mongocluster	debt	H1	WS4-02c
-server/azure/providers/handler.go:import providers/azure/rpregistration	debt	H1	DEF-driver-azure-mgmt
-server/azure/providers/seed.go:import providers/azure/rpregistration	debt	H1	DEF-driver-azure-mgmt
-server/azure/resourcegraph/resources.go:import providers/azure/predefinedtags	debt	H1	DEF-driver-azure-mgmt
-server/azure/resourcegraph/tagnames_write.go:import providers/azure/predefinedtags	debt	H1	DEF-driver-azure-mgmt
 server/azure/resourcegroups/handler.go:import providers/azure/resourcegroups	debt	H1	DEF-driver-azure-mgmt
 server/gcp/artifactregistry/handler.go:import providers/gcp/resourceiam	debt	H1	DEF-driver-gcp-mgmt
 server/gcp/bigquery/handler.go:import providers/gcp/resourceiam	debt	H1	DEF-driver-gcp-mgmt

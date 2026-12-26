@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 )
@@ -39,8 +40,36 @@ func TestStoreIsCaseInsensitiveAndCopies(t *testing.T) {
 		t.Fatalf("List(sub) = %v, want [alpha MyRG]", list)
 	}
 
-	if !m.Delete("sub", "MYRG") || m.Exists("sub", "myrg") || m.Delete("sub", "myrg") {
-		t.Fatal("Delete did not remove the group exactly once")
+	first, _ := m.DeleteResourceGroup(t.Context(), "sub", "MYRG")
+	second, _ := m.DeleteResourceGroup(t.Context(), "sub", "myrg")
+
+	if !first || second || m.Exists("sub", "myrg") {
+		t.Fatal("DeleteResourceGroup did not remove the group exactly once")
+	}
+}
+
+// TestUpdateResourceGroup replaces only the members it is given.
+func TestUpdateResourceGroup(t *testing.T) {
+	m := New(nil)
+
+	if _, err := m.UpdateResourceGroup(t.Context(), "sub", "rg", nil); !cerrors.IsNotFound(err) {
+		t.Fatalf("update of a missing group err = %v, want NotFound", err)
+	}
+
+	m.Put("sub", "rg", map[string]any{"name": "rg", "location": "eastus", "tags": map[string]any{"a": "1"}})
+
+	got, err := m.UpdateResourceGroup(t.Context(), "SUB", "RG", map[string]any{"tags": map[string]any{"b": "2"}})
+	if err != nil || got["location"] != "eastus" {
+		t.Fatalf("UpdateResourceGroup = %v, %v", got, err)
+	}
+
+	stored, err := m.GetResourceGroup(t.Context(), "sub", "rg")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if tags := stored["tags"].(map[string]any); len(tags) != 1 || tags["b"] != "2" {
+		t.Fatalf("stored tags = %v, want only b", tags)
 	}
 }
 
