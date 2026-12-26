@@ -2,10 +2,6 @@ providers/aws/kafka/kafka.go:Mock.operations	allow	-	MSK cluster operations are 
 providers/aws/lambda/lambda.go:Mock.engineOps	allow	-	tokens of in-flight engine calls, not operation records
 providers/aws/networkfirewall/networkfirewall.go:Mock.flowOperations	allow	-	flow operations are Network Firewall resources (StartFlowCapture, ListFlowOperations), not poll records
 providers/aws/sfn/asl/choice.go:ChoiceRule.ops	allow	-	comparison operators of a Step Functions Choice rule
-providers/gcp/bigtable/bigtable.go:Mock.operations	debt	C1	WS2-10
-providers/gcp/clouddns/dns.go:Mock.zoneOps	debt	C1	WS2-10
-providers/gcp/dataproc/dataproc.go:Mock.operations	debt	C1	WS2-10
-providers/gcp/gke/gke.go:Mock.operations	debt	C1	WS2-10
 providers/gcp/gkebackup/gkebackup.go:Mock.operations	debt	C1	WS2-09
 providers/gcp/gkehub/gkehub.go:Mock.operations	debt	C1	WS2-09
 providers/gcp/managedkafka/managedkafka.go:Mock.operations	debt	C1	WS2-09
@@ -13,8 +9,6 @@ providers/gcp/metastore/metastore.go:Mock.operations	debt	C1	WS2-09
 providers/gcp/networkconnectivity/networkconnectivity.go:Mock.operations	debt	C1	WS2-09
 providers/gcp/privateca/privateca.go:Mock.operations	debt	C1	WS2-09
 providers/gcp/securesourcemanager/securesourcemanager.go:Mock.operations	debt	C1	WS2-09
-providers/gcp/spanner/spanner.go:Mock.operations	debt	C1	WS2-10
-providers/gcp/vertexai/vertexai.go:Mock.operations	debt	C1	WS2-10
 providers/gcp/vpcaccess/vpcaccess.go:Mock.operations	debt	C1	WS2-09
 providers/gcp/workflows/workflows.go:Mock.operations	debt	C1	WS2-09
 server/aws/elasticache/ops_table.go:var.extendedOps	allow	-	static dispatch table of API operations

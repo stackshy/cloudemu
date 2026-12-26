@@ -129,7 +129,6 @@ server/azure/resourcegroups.Handler.moveMu	lock	G1	WS3-35c
 server/azure/resourcegroups.Handler.mu	lock	G1	WS3-35
 server/azure/resourcegroups.Handler.ops	debt	C1	WS2-15
 server/azure/resourcegroups.Handler.opsMu	debt	C1	WS2-15
-server/gcp/clouddns.Handler.opSeq	debt	A3	WS2-10
 server/gcp/lro.Registry.mu	debt	C1	WS2-09
 server/gcp/lro.Registry.ops	debt	C1	WS2-09
 server/gcp/pubsub.Handler.closed	debt	I1	WS2-52

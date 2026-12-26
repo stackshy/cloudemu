@@ -12,6 +12,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	providergke "github.com/stackshy/cloudemu/v2/providers/gcp/gke"
+	"github.com/stackshy/cloudemu/v2/providers/operations"
 	gke "github.com/stackshy/cloudemu/v2/server/gcp/gke"
 )
 
@@ -21,7 +22,7 @@ func TestHandlerMatchesScopesOperationClaims(t *testing.T) {
 		config.WithRegion("us-central1"),
 		config.WithProjectID("demo"),
 	)
-	m := providergke.New(opts)
+	m := providergke.New(opts, operations.New(opts.Clock, operations.Limits{}))
 	h := gke.New(m)
 
 	_, op, err := m.CreateCluster(context.Background(), &providergke.CreateClusterInput{

@@ -6,10 +6,12 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	dataprocprovider "github.com/stackshy/cloudemu/v2/providers/gcp/dataproc"
+	"github.com/stackshy/cloudemu/v2/providers/operations"
 )
 
 func newHandler() *Handler {
-	mock := dataprocprovider.New(config.NewOptions(config.WithProjectID("p")))
+	mock := dataprocprovider.New(config.NewOptions(config.WithProjectID("p")),
+		operations.New(config.RealClock{}, operations.Limits{}))
 
 	return New(mock)
 }

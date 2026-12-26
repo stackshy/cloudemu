@@ -108,6 +108,20 @@ type Operation struct {
 	Done       bool
 	TargetName string
 	Type       string
+	OperationResult
+}
+
+// OperationService is the Service of the operations Bigtable Admin records.
+const OperationService = "bigtable"
+
+// OperationResult is the resource an operation worked on, as it was when the
+// operation finished. At most one field is set.
+type OperationResult struct {
+	Instance   *Instance   `json:",omitempty"`
+	Cluster    *Cluster    `json:",omitempty"`
+	Table      *Table      `json:",omitempty"`
+	AppProfile *AppProfile `json:",omitempty"`
+	Backup     *Backup     `json:",omitempty"`
 }
 
 // Binding grants a role to members.
