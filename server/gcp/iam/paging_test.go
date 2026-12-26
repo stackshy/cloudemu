@@ -78,3 +78,21 @@ func TestNegativePageSizeIsRejected(t *testing.T) {
 		requireErrorBody(t, code, out, `Invalid value at 'page_size' (TYPE_INT32), "`+size+`"`)
 	}
 }
+
+func TestInvalidPageTokenIsRejected(t *testing.T) {
+	svc := newSDKService(t)
+
+	// Not base64, not a number, a negative offset, the first page (never
+	// issued as a token), and an offset in a form the server does not emit.
+	tokens := []string{"not-a-token!", "aGVsbG8=", "LTE=", "MA==", "KzE="}
+
+	for name, request := range pagedCalls() {
+		t.Run(name, func(t *testing.T) {
+			for _, token := range tokens {
+				method, path, body := request("1", token)
+				code, out := iamCall(t, svc, method, path, body, "")
+				requireErrorBody(t, code, out, `Invalid value for page_token: "`+token+`".`)
+			}
+		})
+	}
+}

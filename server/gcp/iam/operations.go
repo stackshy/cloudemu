@@ -1079,7 +1079,7 @@ func requireEmptyBody(w http.ResponseWriter, r *http.Request) bool {
 // paginate returns the window of items that p asks for and the opaque
 // nextPageToken for the following window, or "" when exhausted.
 func paginate[T any](items []T, p pageRequest) (page []T, nextToken string) {
-	if p.offset < 0 || p.offset >= len(items) {
+	if p.offset >= len(items) {
 		return []T{}, ""
 	}
 
@@ -1115,7 +1115,8 @@ func queryPage(w http.ResponseWriter, r *http.Request, def, limit int) (pageRequ
 }
 
 // newPageRequest applies the default to a zero size and the limit to a larger
-// one. It writes a 400 and returns false for a negative size.
+// one. It writes a 400 and returns false for a negative size or a token this
+// server did not issue.
 func newPageRequest(w http.ResponseWriter, size int32, token string, def, limit int) (pageRequest, bool) {
 	if size < 0 {
 		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT",
@@ -1128,30 +1129,35 @@ func newPageRequest(w http.ResponseWriter, size int32, token string, def, limit 
 		n = def
 	}
 
-	return pageRequest{size: min(n, limit), offset: decodePageToken(token)}, true
+	offset, ok := decodePageToken(token)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT",
+			"Invalid value for page_token: "+strconv.Quote(token)+".")
+		return pageRequest{}, false
+	}
+
+	return pageRequest{size: min(n, limit), offset: offset}, true
 }
 
 // encodePageToken/decodePageToken carry a slice offset as an opaque base64 token.
+// Decoding accepts only what encoding emits; no token means the first page.
 func encodePageToken(offset int) string {
 	return base64.StdEncoding.EncodeToString([]byte(strconv.Itoa(offset)))
 }
 
-func decodePageToken(tok string) int {
+func decodePageToken(tok string) (offset int, ok bool) {
 	if tok == "" {
-		return 0
+		return 0, true
 	}
 
 	b, err := base64.StdEncoding.DecodeString(tok)
 	if err != nil {
-		return 0
+		return 0, false
 	}
 
-	n, err := strconv.Atoi(string(b))
-	if err != nil || n < 0 {
-		return 0
-	}
+	offset, err = strconv.Atoi(string(b))
 
-	return n
+	return offset, err == nil && offset > 0 && encodePageToken(offset) == tok
 }
 
 // writeCErr maps canonical cloudemu errors to GCP JSON error envelopes.
