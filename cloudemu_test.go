@@ -24,6 +24,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/providers/gcp"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
+	assetdriver "github.com/stackshy/cloudemu/v2/services/cloudasset/driver"
 	rundriver "github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	"github.com/stackshy/cloudemu/v2/services/cost"
@@ -9659,6 +9660,24 @@ func TestLibraryOperationsMatchServe(t *testing.T) {
 				return gcpserver.NewFromProvider(p), "/v1/" + onlyOperation(t, p)
 			},
 			want: `"network":"projects/p/global/networks/n"`,
+		},
+		{
+			name: "cloudasset",
+			start: func(t *testing.T) (http.Handler, string) {
+				t.Helper()
+
+				p := NewGCP()
+				if err := p.GCS.CreateBucket(t.Context(), "exported"); err != nil {
+					t.Fatal(err)
+				}
+
+				if _, err := p.CloudAsset.ExportAssets(t.Context(), &assetdriver.ExportRequest{Parent: "projects/p"}); err != nil {
+					t.Fatal(err)
+				}
+
+				return gcpserver.NewFromProvider(p), "/v1/" + onlyOperation(t, p)
+			},
+			want: `"id":"exported"`,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
