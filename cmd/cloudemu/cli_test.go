@@ -54,7 +54,7 @@ type cliRestartRow struct {
 	gap    *servetest.Gap
 
 	// enforceAuth starts serve with --enforce-auth; the aws CLI then signs
-	// with seededAWSKey.
+	// with seededAWSKey, and gcloud sends an access token of a service account.
 	enforceAuth bool
 	// handOver may change the tools for the after calls, given the output of
 	// the last before call.
@@ -203,6 +203,13 @@ func TestCLIRestart(t *testing.T) {
 			want:  `(?m)^arn:aws:resource-explorer-2:[^:]+:[0-9]{12}:view/cli-default/`,
 		},
 		cliMultipartRow(t),
+		{
+			name: "gcloud-access-token", leg: servetest.LegGCP, tools: []string{"gcloud"}, enforceAuth: true,
+			before: [][]string{{"gcloud", "storage", "buckets", "create", "gs://cli-token-bucket"}},
+			after:  [][]string{{"gcloud", "storage", "ls"}},
+			want:   `(?m)^gs://cli-token-bucket/$`,
+			gap:    &servetest.Gap{Issues: []string{"A7"}, Symptom: "UNAUTHENTICATED"},
+		},
 	})
 }
 
@@ -435,7 +442,16 @@ func cliRestartTools() map[string]cliTool {
 		"curl": {cloud: servetest.AWS, setup: func(_ context.Context, t *testing.T, inst *servetest.Instance) (cli, error) {
 			return cli{path: servetest.RequireTool(t, "curl"), env: servetest.CLIEnv(t, inst, servetest.AWS)}, nil
 		}},
-		"gcloud": {cloud: servetest.GCP, setup: gcloudCLI},
+		"gcloud": {cloud: servetest.GCP, setup: func(ctx context.Context, t *testing.T, inst *servetest.Instance) (cli, error) {
+			c, err := gcloudCLI(ctx, t, inst)
+			if err != nil || inst.AdminToken == "" {
+				return c, err
+			}
+
+			token, err := gcpAccessToken(ctx, inst, "cli-token")
+
+			return c.withEnv("CLOUDSDK_AUTH_ACCESS_TOKEN=" + token), err
+		}},
 	}
 }
 
