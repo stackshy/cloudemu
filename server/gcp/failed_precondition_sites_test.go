@@ -65,7 +65,7 @@ func TestFailedPreconditionSites(t *testing.T) {
 		{"compute/stale-metadata", http.StatusPreconditionFailed, "", "conditionNotMet", nil, computeStaleMetadata},
 		{"container/stale-label-fingerprint", http.StatusConflict, "ABORTED", "", gap, gkeStaleLabels},
 		{"datacatalog/last-template-field", http.StatusBadRequest, failed, camel, gap, dataCatalogLastField},
-		{"eventarc/stale-trigger-etag", http.StatusConflict, "ABORTED", "aborted", nil, eventarcStaleTrigger},
+		{"eventarc/stale-bus-etag", http.StatusConflict, "ABORTED", "aborted", nil, eventarcStaleBus},
 		{"firestore/delete-protection", http.StatusBadRequest, failed, camel, gap, firestoreProtected},
 		{"firestore/stale-database-etag", http.StatusBadRequest, failed, camel, gap, firestoreStaleEtag},
 		{"privateca/pool-in-use", http.StatusBadRequest, failed, camel, gap, privateCAPoolInUse},
@@ -267,21 +267,18 @@ func dataCatalogLastField(ctx context.Context, opts clientOptions) error {
 	return err
 }
 
-func eventarcStaleTrigger(ctx context.Context, opts clientOptions) error {
+func eventarcStaleBus(ctx context.Context, opts clientOptions) error {
 	svc, err := eventarc.NewService(ctx, opts("")...)
 	if err != nil {
 		return setup(err)
 	}
 
-	trigger := &eventarc.Trigger{
-		EventFilters: []*eventarc.EventFilter{{Attribute: "type", Value: "google.cloud.pubsub.topic.v1.messagePublished"}},
-		Destination:  &eventarc.Destination{CloudRun: &eventarc.CloudRun{Service: "svc", Region: "us-central1"}},
-	}
-	if _, err := svc.Projects.Locations.Triggers.Create(fpLocation, trigger).TriggerId("tr").Context(ctx).Do(); err != nil {
+	buses := svc.Projects.Locations.MessageBuses
+	if _, err := buses.Create(fpLocation, &eventarc.MessageBus{}).MessageBusId("bus").Context(ctx).Do(); err != nil {
 		return setup(err)
 	}
 
-	_, err = svc.Projects.Locations.Triggers.Delete(fpLocation + "/triggers/tr").Etag("stale").Context(ctx).Do()
+	_, err = buses.Delete(fpLocation + "/messageBuses/bus").Etag("stale").Context(ctx).Do()
 
 	return err
 }

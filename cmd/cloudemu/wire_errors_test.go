@@ -48,6 +48,7 @@ import (
 	"github.com/oracle/oci-go-sdk/v65/common"
 	"github.com/oracle/oci-go-sdk/v65/core"
 	"github.com/oracle/oci-go-sdk/v65/objectstorage"
+	"google.golang.org/api/bigquery/v2"
 	"google.golang.org/api/compute/v1"
 	dns "google.golang.org/api/dns/v1"
 	"google.golang.org/api/googleapi"
@@ -139,6 +140,10 @@ func TestServeWireErrors(t *testing.T) {
 			Call: gcsInjectedThrottled},
 		{Label: "compute-legacy-shape", Name: "gcp/error/compute-legacy-shape", Code: "notFound", Status: http.StatusNotFound,
 			Call: computeInstanceNotFound},
+		{Label: "disk-in-use", Name: "gcp/error/disk-in-use", Code: "resourceInUseByAnotherResource", Status: http.StatusBadRequest,
+			Call: computeDiskInUse},
+		{Label: "bigquery-stale-etag", Name: "gcp/error/bigquery-stale-etag", Code: "aborted", Status: http.StatusConflict,
+			Gap: &servetest.Gap{Issues: []string{"F1"}, Symptom: `SDK code "conditionNotMet"`}, Call: bigQueryStaleEtag},
 		{Label: "injected-grpc-unauthenticated", Name: "gcp/error/grpc-unauthenticated", Code: "Unauthenticated",
 			Opts: []servetest.Option{servetest.WithProviders(servetest.GCP, servetest.GCPGRPC)}, Call: bigtableInjectedUnauthenticated},
 		{Label: "x13b", Name: "gcp/error/bigtable-grpc-not-found", Code: "NotFound",
@@ -926,6 +931,69 @@ func computeInstanceNotFound(ctx context.Context, inst *servetest.Instance, c *c
 	}
 
 	_, err = svc.Instances.Get(defaultProject, "us-central1-a", "missing").Context(ctx).Do()
+
+	return err
+}
+
+// conflictDisk is the disk attachDisk leaves attached to an instance.
+const (
+	conflictDisk = "conflict-disk"
+	conflictZone = "us-central1-a"
+)
+
+// attachDisk creates conflictDisk and an instance that uses it.
+func attachDisk(ctx context.Context, inst *servetest.Instance, hc *http.Client) error {
+	svc, err := compute.NewService(ctx, sdkconfig.GCP(inst.URL[servetest.GCP]+"/compute/v1/", hc, "")...)
+	if err != nil {
+		return err
+	}
+
+	disk := &compute.Disk{Name: conflictDisk, SizeGb: 10}
+	if _, err := svc.Disks.Insert(defaultProject, conflictZone, disk).Context(ctx).Do(); err != nil {
+		return fmt.Errorf("setup: %w", err)
+	}
+
+	vm := &compute.Instance{
+		Name: "conflict-vm", MachineType: "zones/" + conflictZone + "/machineTypes/e2-micro",
+		Disks: []*compute.AttachedDisk{
+			{Source: "projects/" + defaultProject + "/zones/" + conflictZone + "/disks/" + conflictDisk, Boot: true},
+		},
+		NetworkInterfaces: []*compute.NetworkInterface{{Network: "global/networks/default"}},
+	}
+	if _, err := svc.Instances.Insert(defaultProject, conflictZone, vm).Context(ctx).Do(); err != nil {
+		return fmt.Errorf("setup: %w", err)
+	}
+
+	return nil
+}
+
+func computeDiskInUse(ctx context.Context, inst *servetest.Instance, c *capture) error {
+	if err := attachDisk(ctx, inst, c.client()); err != nil {
+		return err
+	}
+
+	svc, err := compute.NewService(ctx, sdkconfig.GCP(inst.URL[servetest.GCP]+"/compute/v1/", c.client(), "")...)
+	if err != nil {
+		return err
+	}
+
+	_, err = svc.Disks.Delete(defaultProject, conflictZone, conflictDisk).Context(ctx).Do()
+
+	return err
+}
+
+func bigQueryStaleEtag(ctx context.Context, inst *servetest.Instance, c *capture) error {
+	svc, err := bigquery.NewService(ctx, sdkconfig.GCP(inst.URL[servetest.GCP]+"/bigquery/v2/", c.client(), "")...)
+	if err != nil {
+		return err
+	}
+
+	ds := &bigquery.Dataset{DatasetReference: &bigquery.DatasetReference{DatasetId: "stale_etag"}}
+	if _, err := svc.Datasets.Insert(defaultProject, ds).Context(ctx).Do(); err != nil {
+		return fmt.Errorf("setup: %w", err)
+	}
+
+	_, err = svc.Datasets.Patch(defaultProject, "stale_etag", &bigquery.Dataset{Etag: "stale", Description: "d"}).Context(ctx).Do()
 
 	return err
 }
