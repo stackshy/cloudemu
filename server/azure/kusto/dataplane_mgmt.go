@@ -261,16 +261,3 @@ func unquoteName(name string) string {
 
 	return strings.TrimSpace(name)
 }
-
-// writeMgmtError maps a canonical error to the matching Kusto data-plane HTTP
-// status and OneApiErrors body.
-func writeMgmtError(w http.ResponseWriter, err error) {
-	switch {
-	case cerrors.IsNotFound(err):
-		writeDataError(w, http.StatusNotFound, "EntityNotFound", cerrors.Message(err))
-	case cerrors.IsAlreadyExists(err):
-		writeDataError(w, http.StatusConflict, "EntityAlreadyExists", cerrors.Message(err))
-	default:
-		writeDataError(w, http.StatusBadRequest, "BadRequest", cerrors.Message(err))
-	}
-}

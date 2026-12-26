@@ -127,7 +127,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	awsjson.WriteError(w, http.StatusBadRequest, "ValidationException", "unsupported operation: "+r.URL.Path)
+	awsjson.WriteError(w, http.StatusBadRequest, typeValidation, "unsupported operation: "+r.URL.Path)
 }
 
 func (h *Handler) createSavingsPlan(w http.ResponseWriter, r *http.Request) {
@@ -405,21 +405,6 @@ func epochToTime(sec float64) time.Time {
 	const nanosPerSec = float64(time.Second)
 
 	return time.Unix(0, int64(sec*nanosPerSec)).UTC()
-}
-
-// writeErr maps a store/validation error to the closest Savings Plans REST-JSON
-// error type.
-func writeErr(w http.ResponseWriter, err error) {
-	msg := cerrors.Message(err)
-
-	switch {
-	case cerrors.IsNotFound(err):
-		awsjson.WriteError(w, http.StatusNotFound, "ResourceNotFoundException", msg)
-	case cerrors.IsInvalidArgument(err), cerrors.IsFailedPrecondition(err):
-		awsjson.WriteError(w, http.StatusBadRequest, "ValidationException", msg)
-	default:
-		awsjson.WriteError(w, http.StatusInternalServerError, "InternalServerException", msg)
-	}
 }
 
 // IAMService returns the IAM service prefix of the operations this handler

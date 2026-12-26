@@ -108,19 +108,6 @@ func (h *Handler) putTopic(r *http.Request, cfg *notifdriver.TopicConfig) (*noti
 	return info, http.StatusOK, err
 }
 
-// writePutErr maps a rejected PUT: a hub without its namespace is
-// ParentResourceNotFound and a changed location is InvalidResourceLocation.
-func writePutErr(w http.ResponseWriter, err error) {
-	switch {
-	case cerrors.IsNotFound(err):
-		azurearm.WriteParentNotFound(w, err)
-	case cerrors.IsFailedPrecondition(err):
-		azurearm.WriteError(w, http.StatusConflict, "InvalidResourceLocation", cerrors.Message(err))
-	default:
-		azurearm.WriteCErr(w, err)
-	}
-}
-
 // createOrUpdateNamespace serves Namespaces.CreateOrUpdate.
 func (h *Handler) createOrUpdateNamespace(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	var body putBody

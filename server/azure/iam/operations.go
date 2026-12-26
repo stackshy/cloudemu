@@ -1,16 +1,13 @@
 package iam
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"io"
 	"net/http"
 	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	azureiam "github.com/stackshy/cloudemu/v2/providers/azure/iam"
-	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
@@ -105,17 +102,6 @@ func (h *Handler) createRoleAssignment(
 	}
 
 	writeARMJSON(w, status, buildRoleAssignmentEnvelope(info))
-}
-
-func writeRoleAssignmentPutErr(w http.ResponseWriter, err error) {
-	switch {
-	case cerrors.IsAlreadyExists(err):
-		writeARMError(w, http.StatusConflict, "RoleAssignmentExists", cerrors.Message(err))
-	case cerrors.IsFailedPrecondition(err):
-		writeARMError(w, http.StatusBadRequest, "RoleAssignmentUpdateNotPermitted", cerrors.Message(err))
-	default:
-		writeCErr(w, err)
-	}
 }
 
 // findRoleAssignment returns the assignment named id when it lives at scope.
@@ -314,23 +300,4 @@ func decodeJSONBody(w http.ResponseWriter, r *http.Request, v any) bool {
 	}
 
 	return true
-}
-
-// writeCErr maps canonical cloudemu errors to ARM JSON error responses. The
-// reason of an error that has one is its ARM error code.
-func writeCErr(w http.ResponseWriter, err error) {
-	reason, msg := cerrors.ReasonOf(err), cerrors.Message(err)
-
-	switch {
-	case cerrors.IsNotFound(err):
-		writeARMError(w, http.StatusNotFound, cmp.Or(reason, "ResourceNotFound"), msg)
-	case cerrors.IsAlreadyExists(err):
-		writeARMError(w, http.StatusConflict, cmp.Or(reason, "ResourceAlreadyExists"), msg)
-	case cerrors.IsInvalidArgument(err):
-		writeARMError(w, http.StatusBadRequest, cmp.Or(reason, "InvalidArgument"), msg)
-	case cerrors.IsFailedPrecondition(err):
-		writeARMError(w, http.StatusConflict, cmp.Or(reason, "Conflict"), msg)
-	default:
-		azurearm.WriteCErr(w, err)
-	}
 }

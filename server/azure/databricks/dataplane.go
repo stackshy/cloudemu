@@ -18,8 +18,8 @@ import (
 	"net/http"
 	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	dbxdriver "github.com/stackshy/cloudemu/v2/services/databricks/driver"
 )
 
@@ -244,18 +244,7 @@ func dpError(w http.ResponseWriter, status int, code, msg string) {
 
 // dpWriteErr maps a cloudemu canonical error to a Databricks error response.
 func dpWriteErr(w http.ResponseWriter, err error) {
-	switch {
-	case cerrors.IsNotFound(err):
-		dpError(w, http.StatusNotFound, "RESOURCE_DOES_NOT_EXIST", cerrors.Message(err))
-	case cerrors.IsAlreadyExists(err):
-		dpError(w, http.StatusConflict, "RESOURCE_ALREADY_EXISTS", cerrors.Message(err))
-	case cerrors.IsInvalidArgument(err):
-		dpError(w, http.StatusBadRequest, "INVALID_PARAMETER_VALUE", cerrors.Message(err))
-	case cerrors.IsFailedPrecondition(err):
-		dpError(w, http.StatusBadRequest, "INVALID_STATE", cerrors.Message(err))
-	default:
-		dpError(w, http.StatusInternalServerError, "INTERNAL_ERROR", cerrors.Message(err))
-	}
+	azurearm.WriteJSONDataPlaneCErr(w, azurearm.DatabricksErrors(), err)
 }
 
 func dpMethodNotAllowed(w http.ResponseWriter) {

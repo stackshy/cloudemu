@@ -1615,18 +1615,10 @@ func writeError(w http.ResponseWriter, status int, code, msg string) {
 }
 
 func writeErr(w http.ResponseWriter, err error) {
-	switch {
-	case errors.Is(err, errDocumentTooLarge):
+	if errors.Is(err, errDocumentTooLarge) {
 		writeError(w, http.StatusRequestEntityTooLarge, "RequestEntityTooLarge", "Request size is too large")
-	case cerrors.IsNotFound(err):
-		writeError(w, http.StatusNotFound, "NotFound", cerrors.Message(err))
-	case cerrors.IsAlreadyExists(err):
-		writeError(w, http.StatusConflict, "Conflict", cerrors.Message(err))
-	case cerrors.IsInvalidArgument(err):
-		writeError(w, http.StatusBadRequest, "BadRequest", cerrors.Message(err))
-	case cerrors.IsFailedPrecondition(err):
-		writeError(w, http.StatusPreconditionFailed, "PreconditionFailed", cerrors.Message(err))
-	default:
-		writeError(w, http.StatusInternalServerError, "InternalServerError", cerrors.Message(err))
+		return
 	}
+
+	azurearm.WriteJSONDataPlaneCErr(w, azurearm.CosmosErrors(), err)
 }

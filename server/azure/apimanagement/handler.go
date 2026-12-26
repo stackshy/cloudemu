@@ -160,12 +160,8 @@ func writeErr(w http.ResponseWriter, err error) {
 		azurearm.WriteError(w, http.StatusConflict, "ServiceAlreadyExistsInSoftDeletedState", msg)
 	case errors.Is(err, apimanagement.ErrTierNotSupported):
 		azurearm.WriteError(w, http.StatusBadRequest, "MethodNotAllowedInPricingTier", msg)
-	case cerrors.IsInvalidArgument(err):
-		azurearm.WriteError(w, http.StatusBadRequest, "ValidationError", msg)
-	case cerrors.IsFailedPrecondition(err):
-		azurearm.WriteError(w, http.StatusPreconditionFailed, "PreconditionFailed", msg)
 	default:
-		azurearm.WriteCErr(w, err)
+		azurearm.WriteCErrFrom(w, errorTable(), err)
 	}
 }
 

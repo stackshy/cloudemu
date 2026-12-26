@@ -34,9 +34,11 @@ func TestCLI(t *testing.T) {
 		{Name: "CL1/iam-missing-user", Leg: servetest.LegAWS, Run: cliAWSError("NoSuchEntity", "iam", "get-user", "--user-name", "nope")},
 		{Name: "CL1/lambda-missing-function", Leg: servetest.LegAWS,
 			Run: cliAWSError("ResourceNotFoundException", "lambda", "get-function", "--function-name", "nope")},
+		{Name: "CL1/sqs-throttled", Leg: servetest.LegAWS, Run: cliSQSThrottled},
 		{Name: "CL2", Leg: servetest.LegOther, Opts: []servetest.Option{servetest.WithProviders(servetest.AWS, servetest.K8s)}, Run: cliKubectl},
 		{Name: "CL4", Leg: servetest.LegAzure, Run: cliAz},
 		{Name: "CL4/vnet-show-unavailable", Leg: servetest.LegAzure, Run: cliAzVNetUnavailable},
+		{Name: "CL4/keyvault-secret-missing", Leg: servetest.LegAzure, Run: cliAzKeyVaultSecretMissing},
 		{Name: "CL5", Leg: servetest.LegGCP, Run: cliGcloud},
 		{Name: "CL5/storage-ls-missing", Leg: servetest.LegGCP, Run: cliGcloudMissingBucket},
 	})
@@ -434,6 +436,22 @@ func cliAWSError(code string, args ...string) func(t *testing.T, inst *servetest
 	}
 }
 
+// cliSQSThrottled is a throttled send: the aws CLI prints the documented code.
+func cliSQSThrottled(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+
+	queue, err := awsCLI(t, inst).ok(ctx, "sqs", "create-queue", "--queue-name", "throttled", "--query", "QueueUrl", "--output", "text")
+	if err != nil {
+		return err
+	}
+
+	if err := inst.Admin().Inject(ctx, servetest.Fault{Native: "sqs", Code: "Throttled", Message: "injected throttle"}); err != nil {
+		return err
+	}
+
+	return cliAWSError("RequestThrottled", "sqs", "send-message", "--queue-url", strings.TrimSpace(queue), "--message-body", "m")(t, inst)
+}
+
 func cliS3(ctx context.Context, t *testing.T, aws cli) error {
 	file := filepath.Join(t.TempDir(), "k.txt")
 	if err := os.WriteFile(file, []byte("cl1 body"), 0o600); err != nil {
@@ -779,6 +797,27 @@ func containsName(items []struct{ Name string }, name string) bool {
 	}
 
 	return false
+}
+
+// cliAzKeyVaultSecretMissing: az prints the Key Vault code of a missing secret.
+func cliAzKeyVaultSecretMissing(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+
+	az, err := azCLI(ctx, t, inst)
+	if err != nil {
+		return err
+	}
+
+	r, err := az.fails(ctx, "keyvault", "secret", "show", "--id", "https://cl4-vault.vault.azure.net/secrets/missing")
+	if err != nil {
+		return err
+	}
+
+	if !strings.Contains(r.errOut, "SecretNotFound") {
+		return fmt.Errorf("%w: az keyvault secret show of a missing secret: %s", errUnexpected, r.errOut)
+	}
+
+	return nil
 }
 
 // azCLI sets up az the way the kit's e2e.sh does: no instance discovery, the

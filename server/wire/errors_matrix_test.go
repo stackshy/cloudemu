@@ -16,6 +16,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurestorage"
 	"github.com/stackshy/cloudemu/v2/server/wire/distribution"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcsxml"
@@ -35,6 +36,7 @@ func TestGuardCodecCoversEveryCode(t *testing.T) {
 		{"awsjson-rest", func(w http.ResponseWriter, _ *http.Request, err error) {
 			awsjson.WriteRESTCErr(w, awsjson.RESTErrors(), err)
 		}},
+		{"awsjson", func(w http.ResponseWriter, _ *http.Request, err error) { awsjson.WriteCErr(w, awsjson.Errors(), err) }},
 		{"awsquery", func(w http.ResponseWriter, _ *http.Request, err error) {
 			awsquery.WriteQueryCErr(w, "http://sns.amazonaws.com/doc/2010-03-31/", awsquery.QueryErrors(), err)
 		}},
@@ -42,6 +44,21 @@ func TestGuardCodecCoversEveryCode(t *testing.T) {
 			awsquery.WriteEC2CErr(w, awsquery.EC2Errors(), err)
 		}},
 		{"azurearm", func(w http.ResponseWriter, _ *http.Request, err error) { azurearm.WriteCErr(w, err) }},
+		{"azurearm-dataplane", func(w http.ResponseWriter, _ *http.Request, err error) {
+			azurearm.WriteDataPlaneCErr(w, azurearm.DataPlaneErrors(), err)
+		}},
+		{"azurearm-cosmos", func(w http.ResponseWriter, _ *http.Request, err error) {
+			azurearm.WriteJSONDataPlaneCErr(w, azurearm.CosmosErrors(), err)
+		}},
+		{"azurearm-databricks", func(w http.ResponseWriter, _ *http.Request, err error) {
+			azurearm.WriteJSONDataPlaneCErr(w, azurearm.DatabricksErrors(), err)
+		}},
+		{"azurestorage", func(w http.ResponseWriter, _ *http.Request, err error) {
+			azurestorage.WriteCErr(w, azurestorage.Errors(), err)
+		}},
+		{"azurestorage-table", func(w http.ResponseWriter, _ *http.Request, err error) {
+			azurestorage.WriteTableCErr(w, azurestorage.Errors(), err)
+		}},
 		{"distribution", func(w http.ResponseWriter, _ *http.Request, err error) {
 			distribution.WriteCErr(w, distribution.Errors(), err)
 		}},
