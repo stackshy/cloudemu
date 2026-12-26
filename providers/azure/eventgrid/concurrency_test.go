@@ -6,7 +6,10 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/eventbus/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // TestConcurrentPublish publishes to one bus from several goroutines while
@@ -64,5 +67,66 @@ func TestConcurrentPublish(t *testing.T) {
 
 	if got := len(events); got != workers*iterations {
 		t.Fatalf("events = %d, want %d", got, workers*iterations)
+	}
+}
+
+// TestConcurrentGridResources writes, reads, moves, purges and snapshots the
+// Event Grid resources from several goroutines. When all is deleted, no
+// delivery rule is left behind.
+func TestConcurrentGridResources(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newTestMock()
+
+	t.Cleanup(func() { _ = m.Close() })
+
+	const workers, iterations = 4, 25
+
+	var wg sync.WaitGroup
+
+	for w := range workers {
+		wg.Go(func() {
+			name := fmt.Sprintf("r%d", w%2) // two workers share each name
+
+			for range iterations {
+				_, _ = m.CreateOrUpdateDomain(ctx, ref(name), driver.EventGridDomainInput{Tags: map[string]string{"w": name}})
+				_ = m.PutDomainTopic(ctx, ref(name), "t")
+				_, _ = m.RegenerateDomainKey(ctx, ref(name), "key1")
+				_, _ = m.CreateOrUpdateSystemTopic(ctx, ref(name), driver.EventGridSystemTopicInput{Source: accountID})
+				_ = m.PutSystemTopicSubscription(ctx, ref(name), hook(name))
+				_, _ = m.PutScopedSubscription(ctx, groupID, hook(name))
+				_, _ = m.PutScopedSubscription(ctx, accountID, hook(name))
+				_ = m.PublishResourceEvents(ctx, accountOperation("write"))
+				_ = m.MoveScopedSubscriptions(ctx, scope.Move{ResourceID: accountID, OldRoot: groupID, NewRoot: subID + "/resourceGroups/rg2"})
+				_, _ = m.DeleteSystemTopic(ctx, ref(name))
+				_ = m.DeleteScopedSubscriptionsUnder(ctx, accountID)
+			}
+		})
+		wg.Go(func() {
+			for range iterations {
+				_, _ = m.ListDomains(ctx, "s1", "")
+				_, _ = m.ListDomainTopics(ctx, ref("r0"))
+				_, _ = m.ListSystemTopics(ctx, "s1", "")
+				_, _ = m.ListSystemTopicSubscriptions(ctx, ref("r0"))
+				_, _ = m.ListScopedSubscriptions(ctx, groupID)
+
+				if _, err := snapshottest.Take(ctx, m, snapshot.Options{}); err != nil {
+					t.Errorf("snapshot: %v", err)
+				}
+			}
+		})
+	}
+
+	wg.Wait()
+
+	for _, rg := range []string{"rg1", "rg2"} {
+		if err := m.PurgeResourceGroup(ctx, "s1", rg); err != nil {
+			t.Fatalf("purge: %v", err)
+		}
+	}
+
+	for name, bd := range m.systemBuses.All() {
+		if n := bd.rules.Len(); n != 0 {
+			t.Errorf("delivery bus %s keeps %d rules of deleted event subscriptions", name, n)
+		}
 	}
 }

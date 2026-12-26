@@ -3,6 +3,7 @@
 package driver
 
 import (
+	"maps"
 	"slices"
 )
 
@@ -15,6 +16,27 @@ func (x APIDestination) Clone() APIDestination {
 // Clone returns a deep copy of x.
 func (x Endpoint) Clone() Endpoint {
 	x.EventBusARNs = slices.Clone(x.EventBusARNs)
+
+	return x
+}
+
+// Clone returns a deep copy of x.
+func (x EventGridDomain) Clone() EventGridDomain {
+	x.Tags = maps.Clone(x.Tags)
+
+	return x
+}
+
+// Clone returns a deep copy of x.
+func (x EventGridScopedSubscription) Clone() EventGridScopedSubscription {
+	x.Properties = slices.Clone(x.Properties)
+
+	return x
+}
+
+// Clone returns a deep copy of x.
+func (x EventGridSystemTopic) Clone() EventGridSystemTopic {
+	x.Tags = maps.Clone(x.Tags)
 
 	return x
 }

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"sync"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
@@ -15,6 +16,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/outbound"
+	"github.com/stackshy/cloudemu/v2/internal/recursionguard"
 	"github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -54,6 +56,8 @@ type busData struct {
 	// events is append-only: a writer appends past the length every published
 	// copy sees, so clones share the array.
 	events []driver.Event //clonegen:share
+	// key1Gen and key2Gen count the rotations of the topic's access keys.
+	key1Gen, key2Gen int
 }
 
 // ServiceBusDeliverer enqueues an Event Grid event envelope into a Service Bus
@@ -74,13 +78,11 @@ type FunctionInvoker interface {
 // Mock is an in-memory mock implementation of Azure Event Grid.
 type Mock struct {
 	buses *memstore.Store[*busData]
-	// systemBuses backs system-topic delivery. It is a store distinct from
-	// buses (user-facing custom topics) so a system topic's delivery bus and a
-	// custom topic can share a name (e.g. the fixed storage-account name a Blob
-	// Storage system topic keys on) without either clobbering or leaking into
-	// the other. The custom-topic CRUD paths (Create/Update/Delete/ListEventBus,
-	// PutRule) never touch it; it is managed only through the SystemDelivery*
-	// methods and consulted by PutEvents for system-topic-sourced events.
+	// systemBuses holds the delivery buses of event sources: what system topics
+	// and scope-bound event subscriptions listen to. It is apart from buses, the
+	// custom topics, because a delivery bus and a custom topic may share a name,
+	// such as a storage account's. Only the event subscriptions of system topics
+	// and scopes change it; PutEvents looks here for an event with a Topic.
 	systemBuses *memstore.Store[*busData]
 	opts        *config.Options
 	monitoring  mondriver.Monitoring
@@ -94,9 +96,19 @@ type Mock struct {
 	storageQueue ServiceBusDeliverer
 	// namespaces holds the Event Grid namespaces (v2) and their pull queues.
 	namespaces *namespaceStore
-	// deliveries runs the webhook deliveries and the publishes
-	// PublishInBackground queues; Close and Restore stop them.
+	// deliveries runs the webhook deliveries; Close and Restore stop them.
 	deliveries *lifecycle.Pool
+	// resourceEvents runs the publishes of PublishResourceEvents; Close and
+	// Restore stop them.
+	resourceEvents *lifecycle.Pool
+
+	// resourceMu serializes the writers of the stores below, so an event
+	// subscription and its delivery rule in systemBuses change together.
+	resourceMu   sync.Mutex
+	domains      *memstore.Store[*domainData]
+	systemTopics *memstore.Store[*systemTopicData]
+	// scopedSubs holds the event subscriptions on scopes other than topics.
+	scopedSubs *memstore.Store[driver.EventGridScopedSubscription]
 }
 
 // SetMonitoring sets the monitoring backend for auto-metric generation.
@@ -153,67 +165,12 @@ func New(opts *config.Options) *Mock {
 		opts:        opts,
 		httpClient:  outbound.New(webhookDeliveryTimeout),
 		deliveries:  lifecycle.NewPool(opts, "eventgrid delivery", maxDeliveries, lifecycle.DefaultQueue),
+
+		resourceEvents: lifecycle.NewPool(opts, "eventgrid-resource-events", resourceEventWorkers, lifecycle.DefaultQueue),
+		domains:        memstore.New[*domainData](),
+		systemTopics:   memstore.New[*systemTopicData](),
+		scopedSubs:     memstore.New[driver.EventGridScopedSubscription](),
 	}
-}
-
-// EnsureSystemDeliveryBus makes sure an isolated system-topic delivery bus with
-// the given name exists (no-op when it already does, or the name is empty). The
-// wire handler calls this when a system topic is created so the source
-// producer's PutEvents has a bus to match. The bus lives in systemBuses, so it
-// never appears on, nor is clobbered by, the custom-topic surface.
-func (m *Mock) EnsureSystemDeliveryBus(name string) {
-	if name == "" || m.systemBuses.Has(name) {
-		return
-	}
-
-	m.systemBuses.Set(name, &busData{
-		info:   driver.EventBusInfo{Name: name, State: activeTopicState},
-		rules:  memstore.New[*ruleData](),
-		events: []driver.Event{},
-	})
-}
-
-// PutSystemDeliveryRule registers (or replaces) a system-topic subscription as a
-// delivery rule on its isolated bus, carrying the raw ARM EventSubscription
-// properties (destination + filter) verbatim, mirroring PutRule for custom
-// topics, but against systemBuses. Returns NotFound when the delivery bus was
-// never provisioned.
-func (m *Mock) PutSystemDeliveryRule(busName, ruleName, properties string) error {
-	if ruleName == "" {
-		return errors.New(errors.InvalidArgument, "subscription name is required")
-	}
-
-	bd, ok := m.systemBuses.Get(busName)
-	if !ok {
-		return errors.Newf(errors.NotFound, "system delivery bus %q not found", busName)
-	}
-
-	bd.rules.Set(ruleName, &ruleData{
-		rule: driver.Rule{
-			Name:        ruleName,
-			EventBus:    busName,
-			Description: properties,
-			State:       defaultRuleState,
-			Targets:     []driver.Target{},
-			CreatedAt:   m.opts.Clock.Now().UTC().Format(time.RFC3339),
-		},
-		targets: memstore.New[driver.Target](),
-		filter:  parseSubscriptionFilter(properties),
-		dest:    parseSubscriptionDestination(properties),
-	})
-
-	return nil
-}
-
-// DeleteSystemDeliveryRule removes a system-topic subscription's delivery rule
-// from its isolated bus. Idempotent: a missing bus or rule is not an error, so a
-// deleted subscription (or system topic) stops delivery cleanly.
-func (m *Mock) DeleteSystemDeliveryRule(busName, ruleName string) error {
-	if bd, ok := m.systemBuses.Get(busName); ok {
-		bd.rules.Delete(ruleName)
-	}
-
-	return nil
 }
 
 // lookupBus resolves the bus an event delivers through: a system-topic-sourced
@@ -304,9 +261,10 @@ func (m *Mock) DeleteEventBus(_ context.Context, name string) error {
 	return nil
 }
 
-// PurgeResourceGroup deletes every custom topic, with its event subscriptions,
-// created in subscription/resourceGroup. It backs the ARM resource-group delete
-// cascade; an unscoped topic is never selected.
+// PurgeResourceGroup deletes everything created in subscription/resourceGroup:
+// topics, namespaces, domains, system topics and event subscriptions on the
+// group or its resources. It backs the ARM resource-group delete cascade; an
+// unscoped topic is never selected.
 func (m *Mock) PurgeResourceGroup(_ context.Context, subscription, resourceGroup string) error {
 	for name, bd := range m.buses.All() {
 		if bd.info.Scope.InResourceGroup(subscription, resourceGroup) {
@@ -315,6 +273,13 @@ func (m *Mock) PurgeResourceGroup(_ context.Context, subscription, resourceGroup
 	}
 
 	m.purgeNamespaces(subscription, resourceGroup)
+	m.dropScopedWhere(func(id string) bool { return scope.IDInResourceGroup(id, subscription, resourceGroup) })
+
+	m.resourceMu.Lock()
+	defer m.resourceMu.Unlock()
+
+	m.purgeDomains(subscription, resourceGroup)
+	m.purgeSystemTopics(subscription, resourceGroup)
 
 	return nil
 }
@@ -563,6 +528,14 @@ func (m *Mock) ListTargets(_ context.Context, eventBus, ruleName string) ([]driv
 
 // PutEvents publishes events to Event Grid topics.
 func (m *Mock) PutEvents(ctx context.Context, events []driver.Event) (*driver.PublishResult, error) {
+	// A client that cancels its publish does not cancel the delivery; a reset or
+	// shutdown does. The re-entrant delivery depth goes along.
+	return m.publish(recursionguard.WithDepth(m.deliveries.Context(), recursionguard.Depth(ctx)), events), nil
+}
+
+// publish stores the events and delivers them to the matching event
+// subscriptions. ctx is the one the deliveries run under.
+func (m *Mock) publish(ctx context.Context, events []driver.Event) *driver.PublishResult {
 	result := &driver.PublishResult{
 		EventIDs: make([]string, 0, len(events)),
 	}
@@ -606,7 +579,7 @@ func (m *Mock) PutEvents(ctx context.Context, events []driver.Event) (*driver.Pu
 		result.EventIDs = append(result.EventIDs, events[i].ID)
 	}
 
-	return result, nil
+	return result
 }
 
 // GetEventHistory retrieves event history for a topic.

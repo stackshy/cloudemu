@@ -1,9 +1,14 @@
 package eventgrid
 
 import (
+	"context"
+	"net/http"
 	"net/http/httptest"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/config"
+	egprovider "github.com/stackshy/cloudemu/v2/providers/azure/eventgrid"
+	"github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
@@ -14,22 +19,31 @@ const (
 	mtGroup  = "/subscriptions/s1/resourceGroups/src"
 )
 
-func mtHandler(scopes ...string) *Handler {
-	h := New(nil)
+func mtHandler(t *testing.T, scopes ...string) *Handler {
+	t.Helper()
+
+	m := egprovider.New(config.NewOptions())
+	t.Cleanup(func() { _ = m.Close() })
 
 	for _, sc := range scopes {
-		sub, rg := scopeContainers(sc)
-		h.scopedSubs[scopedSubKey(sc, "es")] = &scopedSubRecord{scope: sc, name: "es", subscription: sub, resourceGroup: rg}
+		if _, err := m.PutScopedSubscription(context.Background(), sc, driver.EventGridSubscription{Name: "es"}); err != nil {
+			t.Fatal(err)
+		}
 	}
 
-	return h
+	return New(m)
+}
+
+// mtGet reads the subscription es at a scope.
+func mtGet(h *Handler, sc string) (*driver.EventGridScopedSubscription, error) {
+	return h.grid.GetScopedSubscription(context.Background(), sc, "es")
 }
 
 // TestMoveTreeReRootsScopedSubscriptions: the moved resource and anything
-// nested under it re-root into the new group, with their containers updated;
-// a sibling whose name shares a prefix and the group itself stay put.
+// nested under it re-root into the new group; a sibling whose name shares a
+// prefix and the group itself stay put.
 func TestMoveTreeReRootsScopedSubscriptions(t *testing.T) {
-	h := mtHandler(mtAcct, mtNested, mtOther, mtGroup)
+	h := mtHandler(t, mtAcct, mtNested, mtOther, mtGroup)
 
 	h.MoveTree(scope.Move{
 		// The request spelled the id in another casing.
@@ -38,26 +52,17 @@ func TestMoveTreeReRootsScopedSubscriptions(t *testing.T) {
 		NewRoot:    "/subscriptions/s2/resourceGroups/Dst",
 	})
 
-	want := map[string][2]string{
-		"/subscriptions/s2/resourceGroups/Dst/providers/Microsoft.Storage/storageAccounts/a1":                      {"s2", "Dst"},
-		"/subscriptions/s2/resourceGroups/Dst/providers/Microsoft.Storage/storageAccounts/a1/blobServices/default": {"s2", "Dst"},
-		mtOther: {"s1", "src"},
-		mtGroup: {"s1", "src"},
-	}
+	const moved = "/subscriptions/s2/resourceGroups/Dst/providers/Microsoft.Storage/storageAccounts/a1"
 
-	if len(h.scopedSubs) != len(want) {
-		t.Fatalf("got %d subscriptions, want %d", len(h.scopedSubs), len(want))
-	}
-
-	for sc, containers := range want {
-		rec, ok := h.scopedSubs[scopedSubKey(sc, "es")]
-		if !ok {
-			t.Errorf("no subscription at %s", sc)
-			continue
+	for _, sc := range []string{moved, moved + "/blobServices/default", mtOther, mtGroup} {
+		if sub, err := mtGet(h, sc); err != nil || sub.Scope != sc {
+			t.Errorf("subscription at %s = %+v, %v", sc, sub, err)
 		}
+	}
 
-		if rec.scope != sc || rec.subscription != containers[0] || rec.resourceGroup != containers[1] {
-			t.Errorf("%s: scope=%s sub=%s rg=%s", sc, rec.scope, rec.subscription, rec.resourceGroup)
+	for _, sc := range []string{mtAcct, mtNested} {
+		if _, err := mtGet(h, sc); err == nil {
+			t.Errorf("a subscription is still at %s", sc)
 		}
 	}
 }
@@ -65,16 +70,12 @@ func TestMoveTreeReRootsScopedSubscriptions(t *testing.T) {
 // TestMoveTreeIgnoresOtherResources: a move of another resource changes
 // nothing.
 func TestMoveTreeIgnoresOtherResources(t *testing.T) {
-	h := mtHandler(mtAcct)
+	h := mtHandler(t, mtAcct)
 
-	h.MoveTree(scope.Move{
-		ResourceID: mtOther,
-		OldRoot:    mtGroup,
-		NewRoot:    "/subscriptions/s1/resourceGroups/dst",
-	})
+	h.MoveTree(scope.Move{ResourceID: mtOther, OldRoot: mtGroup, NewRoot: "/subscriptions/s1/resourceGroups/dst"})
 
-	if _, ok := h.scopedSubs[scopedSubKey(mtAcct, "es")]; !ok || len(h.scopedSubs) != 1 {
-		t.Fatalf("subscriptions changed: %v", h.scopedSubs)
+	if _, err := mtGet(h, mtAcct); err != nil {
+		t.Fatalf("subscription changed: %v", err)
 	}
 }
 
@@ -88,7 +89,7 @@ func TestMoveTreeRacesReads(t *testing.T) {
 		esPath = "/providers/Microsoft.EventGrid/eventSubscriptions"
 	)
 
-	h := mtHandler(mtAcct)
+	h := mtHandler(t, mtAcct)
 	there := scope.Move{ResourceID: mtAcct, OldRoot: mtGroup, NewRoot: dst}
 	back := scope.Move{ResourceID: dstAcc, OldRoot: dst, NewRoot: mtGroup}
 
@@ -97,13 +98,15 @@ func TestMoveTreeRacesReads(t *testing.T) {
 	go func() {
 		defer close(done)
 
+		r := httptest.NewRequest(http.MethodGet, "/", http.NoBody)
+
 		for range 300 {
 			for _, acc := range []string{mtAcct, dstAcc} {
 				sp, _ := parseScopedEventSubscription(acc + esPath + "/es")
-				h.getScopedEventSubscription(httptest.NewRecorder(), &sp)
+				h.getScopedEventSubscription(httptest.NewRecorder(), r, &sp)
 
 				sp.name = ""
-				h.listScopedEventSubscriptions(httptest.NewRecorder(), &sp)
+				h.listScopedEventSubscriptions(httptest.NewRecorder(), r, &sp)
 			}
 		}
 	}()
@@ -115,7 +118,7 @@ func TestMoveTreeRacesReads(t *testing.T) {
 
 	<-done
 
-	if _, ok := h.scopedSubs[scopedSubKey(mtAcct, "es")]; !ok || len(h.scopedSubs) != 1 {
-		t.Fatalf("subscription lost: %v", h.scopedSubs)
+	if _, err := mtGet(h, mtAcct); err != nil {
+		t.Fatalf("subscription lost: %v", err)
 	}
 }

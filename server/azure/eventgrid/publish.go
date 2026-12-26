@@ -25,26 +25,36 @@ const maxPublishBytes = 1 << 20
 // is taken from the request Host's leftmost label ({topic}.{region}-1.
 // eventgrid.azure.net), matching how a real publisher addresses a topic.
 type PublishHandler struct {
-	bus  ebdriver.EventBus
-	keys publishKeySource
-}
-
-// publishKeySource returns the shared access keys of the topic info describes.
-// The ARM Handler implements it; without one, publish requests are not
-// authenticated.
-type publishKeySource interface {
-	topicPublishKeys(info *ebdriver.EventBusInfo) []string
+	bus ebdriver.EventBus
+	// keys returns the shared access keys publishers sign with. It is nil when
+	// bus keeps none; publish requests are then not authenticated.
+	keys ebdriver.EventGridTopicKeys
 }
 
 // NewPublishHandler returns the Event Grid data-plane publish handler backed by b.
 func NewPublishHandler(b ebdriver.EventBus) *PublishHandler {
-	return &PublishHandler{bus: b}
+	p := &PublishHandler{bus: b}
+
+	if k, ok := b.(ebdriver.EventGridTopicKeys); ok {
+		p.keys = k
+	}
+
+	return p
 }
 
-// SetKeySource makes the handler authenticate publishers against the topic
-// keys the ARM handler h reports.
-func (p *PublishHandler) SetKeySource(h *Handler) {
-	p.keys = h
+// topicKeys returns the shared access keys of topic, or none when the bus keeps
+// no keys.
+func (p *PublishHandler) topicKeys(ctx context.Context, topic string) ([]string, error) {
+	if p.keys == nil {
+		return nil, nil
+	}
+
+	k, err := p.keys.TopicKeys(ctx, topic)
+	if err != nil {
+		return nil, err
+	}
+
+	return []string{k.Key1, k.Key2}, nil
 }
 
 // Matches reports whether the handler serves r.
@@ -102,7 +112,13 @@ func (p *PublishHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if p.keys != nil && !publishAuthorized(r, p.keys.topicPublishKeys(info), time.Now()) {
+	keys, err := p.topicKeys(ctx, topic)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
+
+	if p.keys != nil && !publishAuthorized(r, keys, time.Now()) {
 		writePublishUnauthorized(w)
 		return
 	}
