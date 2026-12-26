@@ -212,7 +212,6 @@ github.com/stackshy/cloudemu/v2/providers/oci/logging.*Log
 github.com/stackshy/cloudemu/v2/providers/oci/logging.*LogGroup
 github.com/stackshy/cloudemu/v2/providers/oci/logging.*logRecord
 github.com/stackshy/cloudemu/v2/providers/oci/monitoring.*alarmRecord
-github.com/stackshy/cloudemu/v2/providers/oci/monitoring.*metricSeries
 github.com/stackshy/cloudemu/v2/providers/oci/monitoring.OCIAlarmSpec
 github.com/stackshy/cloudemu/v2/providers/oci/nosql.*Index
 github.com/stackshy/cloudemu/v2/providers/oci/nosql.*tableData

@@ -22,18 +22,6 @@ func (x *alarmRecord) Clone() *alarmRecord {
 }
 
 // Clone returns a deep copy of x.
-func (x *metricSeries) Clone() *metricSeries {
-	if x == nil {
-		return nil
-	}
-
-	c := *x
-	c.dimensions = maps.Clone(c.dimensions)
-
-	return &c
-}
-
-// Clone returns a deep copy of x.
 func (x OCIAlarmSpec) Clone() OCIAlarmSpec {
 	x.Destinations = slices.Clone(x.Destinations)
 	x.FreeformTags = maps.Clone(x.FreeformTags)

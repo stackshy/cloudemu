@@ -67,7 +67,6 @@ func TestServeWorkers(t *testing.T) {
 			Name: "serve/oci-alarm-ticks", Leg: servetest.LegOther,
 			Opts: []servetest.Option{servetest.WithProviders(servetest.OCI), servetest.WithFlags("--tick-interval", "5s")},
 			Run:  serveOCIAlarmTicks,
-			Gap:  &servetest.Gap{Issues: []string{"H3"}, Symptom: "not FIRING"},
 		},
 	})
 }

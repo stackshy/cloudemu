@@ -13,6 +13,7 @@ import (
 	"github.com/oracle/oci-go-sdk/v65/common"
 	"github.com/oracle/oci-go-sdk/v65/core"
 	"github.com/oracle/oci-go-sdk/v65/identity"
+	ocimon "github.com/oracle/oci-go-sdk/v65/monitoring"
 	"github.com/oracle/oci-go-sdk/v65/objectstorage"
 
 	"github.com/stackshy/cloudemu/v2/config"
@@ -36,6 +37,7 @@ func ociRows() []servetest.Case {
 		{
 			Name: "oci/compute/iscsi-attachment", Create: iscsiCreate, Read: iscsiRead, Check: iscsiCheck, Want: iscsiWant(),
 		},
+		{Name: "oci/monitoring/metrics", Create: ociMetricsCreate, Read: ociMetricsRead, Check: ociMetricsCheck, Want: ociMetricsWant()},
 	}
 }
 
@@ -557,6 +559,110 @@ func ociUploadCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) erro
 
 	if string(body) != ociUploadPart || deref(out.ContentType) != "text/plain" {
 		return fmt.Errorf("%w: object %q type %q, want %q text/plain", errMismatch, body, deref(out.ContentType), ociUploadPart)
+	}
+
+	return nil
+}
+
+// ociMetricsAlarm is the alarm of the metrics row.
+const ociMetricsAlarm = "rt-latency"
+
+// ociMetricsCreate posts three datapoints that breach an alarm.
+func ociMetricsCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	c, err := ociMonitoring(e.Inst)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := ociCreateAlarm(ctx, &c, ociMetricsAlarm, ""); err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"alarm": ociMetricsAlarm}, ociPostMetric(ctx, e.Inst, 90, 100, 110)
+}
+
+// ociMetricsWant is what ociMetricsCreate wrote, as ociMetricsRead reports it.
+func ociMetricsWant() servetest.Observed {
+	return servetest.Observed{
+		"alarm": string(ocimon.AlarmStatusSummaryStatusFiring), "count": "3", "sum": "300", "host": "web-1", "resourceGroup": ociMetricGroup,
+	}
+}
+
+func ociMetricsRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	c, err := ociMonitoring(e.Inst)
+	if err != nil {
+		return nil, err
+	}
+
+	obs := servetest.Observed{}
+
+	for _, fn := range []string{"count", "sum"} {
+		if err := ociMetricTotal(ctx, &c, fn, obs); err != nil {
+			return nil, err
+		}
+	}
+
+	status, err := ociAlarmStatus(ctx, &c, r["alarm"])
+	if err != nil {
+		return nil, err
+	}
+
+	obs["alarm"] = string(status)
+
+	return obs, nil
+}
+
+// ociMetricTotal reduces the last day of the rows' metric to one value with fn.
+func ociMetricTotal(ctx context.Context, c *ocimon.MonitoringClient, fn string, obs servetest.Observed) error {
+	now := time.Now().UTC()
+
+	out, err := c.SummarizeMetricsData(ctx, ocimon.SummarizeMetricsDataRequest{
+		CompartmentId: common.String(config.DefaultTenancyOCID),
+		SummarizeMetricsDataDetails: ocimon.SummarizeMetricsDataDetails{
+			Namespace: common.String(ociMetricNamespace), ResourceGroup: common.String(ociMetricGroup),
+			Query:     common.String(ociMetricName + "[24h]." + fn + "()"),
+			StartTime: &common.SDKTime{Time: now.Add(-23 * time.Hour)}, EndTime: &common.SDKTime{Time: now.Add(time.Minute)},
+		},
+		RequestMetadata: ociNoRetry(),
+	})
+	if err != nil {
+		return notFound(err)
+	}
+
+	if len(out.Items) == 0 {
+		return fmt.Errorf("metric %s: %w", ociMetricName, servetest.ErrNotFound)
+	}
+
+	series := &out.Items[0]
+	if len(out.Items) != 1 || len(series.AggregatedDatapoints) != 1 {
+		return fmt.Errorf("%w: %d series with %d datapoints, want one of each", errMismatch, len(out.Items), len(series.AggregatedDatapoints))
+	}
+
+	obs[fn] = strconv.FormatFloat(*series.AggregatedDatapoints[0].Value, 'g', -1, 64)
+	obs["host"] = series.Dimensions["host"]
+	obs["resourceGroup"] = deref(series.ResourceGroup)
+
+	return nil
+}
+
+// ociMetricsCheck posts once more: the restored series goes on.
+func ociMetricsCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) error {
+	before, err := ociMetricsRead(ctx, e, r)
+	if err != nil {
+		return err
+	}
+
+	if err := ociPostMetric(ctx, e.Inst, 120); err != nil {
+		return err
+	}
+
+	after, err := ociMetricsRead(ctx, e, r)
+	if err != nil {
+		return err
+	}
+
+	if before["sum"] != "300" || after["sum"] != "420" {
+		return fmt.Errorf("%w: the sum is %q before one more datapoint and %q after it", errMismatch, before["sum"], after["sum"])
 	}
 
 	return nil
