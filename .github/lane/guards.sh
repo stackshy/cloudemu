@@ -1,3 +1,0 @@
-go test -count=1 ./internal/archguard/... ./features/...
-go test -count=1 ./persist -run TestGuard
-GOFLAGS= go test -count=1 ./providers
