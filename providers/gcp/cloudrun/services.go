@@ -3,6 +3,7 @@ package cloudrun
 import (
 	"context"
 	"fmt"
+	"math"
 	"reflect"
 	"strconv"
 	"strings"
@@ -275,19 +276,53 @@ func defaultConcurrencyFor(containers []driver.Container) int {
 	return lowCPUConcurrency
 }
 
+// cpuIntTolerance guards against float rounding drift when checking whether a
+// CPU quantity >= 1 is a whole number.
+const cpuIntTolerance = 1e-9
+
+// parseCPUMilliChecked parses a Kubernetes-style CPU quantity ("2", "0.5", "500m")
+// into millicores, returning false for empty, non-positive, non-finite, or
+// unparseable values, or fractional values >= 1 vCPU.
+func parseCPUMilliChecked(v string) (int, bool) {
+	if v == "" || strings.TrimSpace(v) != v || strings.ContainsAny(v, "xX_eE") {
+		return 0, false
+	}
+
+	if raw, ok := strings.CutSuffix(v, "m"); ok {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n <= 0 {
+			return 0, false
+		}
+
+		return n, true
+	}
+
+	return parseFloatCPUMilli(v)
+}
+
+func parseFloatCPUMilli(v string) (int, bool) {
+	f, err := strconv.ParseFloat(v, 64)
+	if err != nil || math.IsNaN(f) || math.IsInf(f, 0) || f <= 0 {
+		return 0, false
+	}
+
+	// Round down: rounding up would lift 0.0796 to the 0.08 minimum and 0.9996 to
+	// a whole vCPU.
+	scaled := f * millisPerCPU
+	milli := math.Floor(scaled + cpuIntTolerance)
+
+	if milli >= millisPerCPU && scaled-milli > cpuIntTolerance {
+		return 0, false
+	}
+
+	return int(milli), true
+}
+
 // parseCPUMilli parses a Kubernetes-style CPU quantity ("2", "0.5", "500m")
 // into millicores, returning the 1 vCPU default for anything unparseable.
 func parseCPUMilli(v string) int {
-	if strings.HasSuffix(v, "m") {
-		if n, err := strconv.Atoi(strings.TrimSuffix(v, "m")); err == nil {
-			return n
-		}
-
-		return defaultContainerCPUMilli
-	}
-
-	if f, err := strconv.ParseFloat(v, 64); err == nil {
-		return int(f * millisPerCPU)
+	if n, ok := parseCPUMilliChecked(v); ok {
+		return n
 	}
 
 	return defaultContainerCPUMilli

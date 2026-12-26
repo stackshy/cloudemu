@@ -72,7 +72,7 @@ func createGen2PubsubFunction(t *testing.T, cfSvc *cloudfunctions2.Service, name
 	t.Helper()
 
 	_, err := cfSvc.Projects.Locations.Functions.Create(gen2FnParent, &cloudfunctions2.Function{
-		BuildConfig: &cloudfunctions2.BuildConfig{Runtime: "go121", EntryPoint: "Handle"},
+		BuildConfig: &cloudfunctions2.BuildConfig{Runtime: "python312", EntryPoint: "Handle"},
 		EventTrigger: &cloudfunctions2.EventTrigger{
 			EventType:   "google.cloud.pubsub.topic.v1.messagePublished",
 			PubsubTopic: "projects/" + project + "/topics/" + topic,

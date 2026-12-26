@@ -44,9 +44,10 @@ type eventTrigger struct {
 }
 
 // failurePolicy is the v1 eventTrigger.failurePolicy; a present retry object asks
-// Cloud Functions to retry a failed event-driven invocation.
+// Cloud Functions to retry a failed event-driven invocation. A pointer preserves
+// an empty retry object ({}) through JSON omitempty marshaling.
 type failurePolicy struct {
-	Retry map[string]any `json:"retry,omitempty"`
+	Retry *map[string]any `json:"retry,omitempty"`
 }
 
 // sourceRepository is the v1 CloudFunction.sourceRepository: a Cloud Source

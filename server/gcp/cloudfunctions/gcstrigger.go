@@ -1,18 +1,29 @@
 package cloudfunctions
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"strings"
 
 	"github.com/stackshy/cloudemu/v2/internal/recursionguard"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
-// storageEventFilterAttrBucket is the eventTrigger.eventFilters attribute
-// name a gen2 Cloud Storage trigger binds to a specific bucket, mirroring
-// real GCP (google_cloudfunctions2_function.event_trigger.event_filters
-// { attribute = "bucket", value = "<bucket>" }).
-const storageEventFilterAttrBucket = "bucket"
+const (
+	// storageEventFilterAttrBucket is the eventTrigger.eventFilters attribute
+	// name a gen2 Cloud Storage trigger binds to a specific bucket, mirroring
+	// real GCP (google_cloudfunctions2_function.event_trigger.event_filters
+	// { attribute = "bucket", value = "<bucket>" }).
+	storageEventFilterAttrBucket = "bucket"
+
+	gen1LegacyStorageChange = "providers/cloud.storage/eventTypes/object.change"
+	gen1BucketResourceParts = 4 // projects/{project}/buckets/{bucket}
+
+	// invokeTypeEvent is the driver's asynchronous invocation type, the way a
+	// trigger calls its function.
+	invokeTypeEvent = "Event"
+)
 
 // storageObjectResource mirrors the JSON shape the gcs handler marshals for
 // an object-change event (server/gcp/gcs does not export its objectResource
@@ -56,15 +67,14 @@ type gen2StorageEvent struct {
 	Data            storageObjectResource `json:"data"`
 }
 
-// InvokeForObjectEvent delivers a GCS object-change event to every gen2 Cloud
+// InvokeForObjectEvent delivers a GCS object-change event to every Cloud
 // Function whose eventTrigger is a Cloud Storage trigger bound to (bucket,
-// eventType) via an eventFilters "bucket" attribute. Only gen2 functions
-// carry a direct storage eventTrigger in this shape; a gen1 storage-triggered
-// function is delivered through the legacy GCS notificationConfig -> Pub/Sub
-// -> function chain instead (server/gcp/gcs's TopicPublisher + this
-// package's InvokeForTopic), so it is out of scope here. Best-effort: a
-// missing or failing function is swallowed so an object write/delete never
-// fails. It implements the gcs handler's FunctionInvoker.
+// eventType): gen1 functions matching eventTrigger.eventType and
+// eventTrigger.resource receive the object resource JSON directly, and gen2
+// functions matching eventFilters "bucket" receive the structured CloudEvent
+// envelope. Best-effort: a missing or failing function is swallowed so an
+// object write/delete never fails. It implements the gcs handler's
+// FunctionInvoker.
 //
 // ctx carries the re-entrant delivery depth (internal/recursionguard): a
 // function invoked from here that writes to its own trigger bucket would
@@ -79,8 +89,14 @@ func (h *Handler) InvokeForObjectEvent(ctx context.Context, bucket, eventType st
 
 	ctx = recursionguard.WithDepth(ctx, depth+1)
 
-	targets := h.storageTargetsLocked(bucket, eventType)
-	if len(targets) == 0 {
+	gen1Targets, gen2Targets := h.storageTargetsLocked(bucket, eventType)
+
+	for _, name := range gen1Targets {
+		// A handler may change its payload; each one gets its own copy.
+		_, _ = h.fn.Invoke(ctx, sdrv.InvokeInput{FunctionName: name, Payload: bytes.Clone(resource), InvokeType: invokeTypeEvent})
+	}
+
+	if len(gen2Targets) == 0 {
 		return
 	}
 
@@ -89,29 +105,74 @@ func (h *Handler) InvokeForObjectEvent(ctx context.Context, bucket, eventType st
 		return
 	}
 
-	for _, name := range targets {
+	for _, name := range gen2Targets {
 		payload, err := json.Marshal(buildGen2StorageEvent(bucket, eventType, &res))
 		if err != nil {
 			continue
 		}
 
-		_, _ = h.fn.Invoke(ctx, sdrv.InvokeInput{FunctionName: name, Payload: payload, InvokeType: "Event"})
+		_, _ = h.fn.Invoke(ctx, sdrv.InvokeInput{FunctionName: name, Payload: payload, InvokeType: invokeTypeEvent})
 	}
 }
 
-// storageTargetsLocked snapshots the gen2 function (short) names whose
-// eventTrigger is a Cloud Storage trigger bound to bucket and eventType.
-func (h *Handler) storageTargetsLocked(bucket, eventType string) (names []string) {
+// storageTargetsLocked snapshots the gen1 and gen2 function (short) names
+// whose eventTrigger is a Cloud Storage trigger bound to bucket and eventType.
+func (h *Handler) storageTargetsLocked(bucket, eventType string) (gen1, gen2 []string) {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 
-	for _, name := range h.gen2Names() {
-		if fn := h.loadGen2(name); fn != nil && gen2StorageTriggerMatches(fn.EventTrigger, bucket, eventType) {
-			names = append(names, lastSegment(fn.Name))
+	for _, key := range h.gen1Names() {
+		if meta := h.loadGen1(key); meta != nil && gen1StorageTriggerMatches(meta.eventTrigger, bucket, eventType) {
+			gen1 = append(gen1, lastSegment(key))
 		}
 	}
 
-	return names
+	for _, name := range h.gen2Names() {
+		if fn := h.loadGen2(name); fn != nil && gen2StorageTriggerMatches(fn.EventTrigger, bucket, eventType) {
+			gen2 = append(gen2, lastSegment(fn.Name))
+		}
+	}
+
+	return gen1, gen2
+}
+
+// gen1StorageTriggerMatches reports whether et is a gen1 Cloud Storage trigger
+// for eventType bound to bucket via projects/{project}/buckets/{bucket}.
+func gen1StorageTriggerMatches(et *eventTrigger, bucket, gen2EventType string) bool {
+	if et == nil {
+		return false
+	}
+
+	direct, ok := gen1StorageEventType(gen2EventType)
+	if !ok {
+		return false
+	}
+
+	if et.EventType != direct && et.EventType != gen1LegacyStorageChange {
+		return false
+	}
+
+	parts := strings.Split(et.Resource, "/")
+
+	return len(parts) == gen1BucketResourceParts &&
+		parts[0] == "projects" &&
+		parts[2] == "buckets" &&
+		parts[3] == bucket
+}
+
+func gen1StorageEventType(gen2EventType string) (string, bool) {
+	switch gen2EventType {
+	case "google.cloud.storage.object.v1.finalized":
+		return "google.storage.object.finalize", true
+	case "google.cloud.storage.object.v1.deleted":
+		return "google.storage.object.delete", true
+	case "google.cloud.storage.object.v1.archived":
+		return "google.storage.object.archive", true
+	case "google.cloud.storage.object.v1.metadataUpdated":
+		return "google.storage.object.metadataUpdate", true
+	default:
+		return "", false
+	}
 }
 
 // gen2StorageTriggerMatches reports whether et is a Cloud Storage trigger for

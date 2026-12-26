@@ -564,7 +564,7 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request, p functionPath)
 		return
 	}
 
-	if err := validateGen1Create(&body); err != nil {
+	if err := h.validateGen1Create(&body); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -610,10 +610,24 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request, p functionPath)
 	h.writeGen1Op(w, resourceAsResponse(resource, "CloudFunction"))
 }
 
+// runtimeValidator checks a runtime against the backend's support table,
+// generation and clock.
+type runtimeValidator interface {
+	ValidateRuntimeForEnv(field, runtime, env string) error
+}
+
+func (h *Handler) validateRuntimeForEnv(field, runtime, env string) error {
+	if v, ok := h.fn.(runtimeValidator); ok {
+		return v.ValidateRuntimeForEnv(field, runtime, env)
+	}
+
+	return cfprov.ValidateRuntime(field, runtime)
+}
+
 // validateGen1Create applies the v1 create rules before any source is staged
 // or fetched.
-func validateGen1Create(body *cloudFunction) error {
-	if err := cfprov.ValidateRuntime("function.runtime", body.Runtime); err != nil {
+func (h *Handler) validateGen1Create(body *cloudFunction) error {
+	if err := h.validateRuntimeForEnv("function.runtime", body.Runtime, cfprov.EnvironmentGen1); err != nil {
 		return err
 	}
 
@@ -623,6 +637,32 @@ func validateGen1Create(body *cloudFunction) error {
 	}
 
 	return cfprov.ValidateGen1Trigger(trigger)
+}
+
+// validateGen1Update checks any runtime or masked eventTrigger supplied on a
+// v1 PATCH. Partial eventTrigger masks (such as eventTrigger.failurePolicy)
+// are merged with the stored trigger so omitted fields are not rejected.
+func (h *Handler) validateGen1Update(p functionPath, body *cloudFunction, mask updateMask) error {
+	if body.Runtime != "" {
+		if err := h.validateRuntimeForEnv("function.runtime", body.Runtime, cfprov.EnvironmentGen1); err != nil {
+			return err
+		}
+	}
+
+	if !shouldValidateGen1Trigger(body.EventTrigger, mask) {
+		return nil
+	}
+
+	meta := h.gen1MetaFor(p.fullName(), p.project)
+
+	merged := mergeGen1EventTrigger(meta.eventTrigger, body.EventTrigger, mask)
+	if merged == nil {
+		return nil
+	}
+
+	return cfprov.ValidateGen1Trigger(cfprov.Gen1Trigger{
+		Event: &cfprov.EventTrigger{EventType: merged.EventType, Resource: merged.Resource},
+	})
 }
 
 // applyGen1CreateDefaults fills availableMemoryMb and timeout with the values
@@ -673,7 +713,11 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, p functionPath) {
 	matched := h.gen1Functions(p, infos)
 	matched = slices.DeleteFunc(matched, func(cf cloudFunction) bool { return !filter.Match(cf) })
 
-	page, next := paginate(len(matched), r.URL.Query())
+	page, next, err := paginate(len(matched), r.URL.Query())
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
 
 	writeJSON(w, http.StatusOK, listFunctionsResponse{Functions: matched[page.start:page.end], NextPageToken: next})
 }
@@ -755,6 +799,12 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request, p functionPath)
 		return
 	}
 
+	mask := parseUpdateMask(r.URL.Query())
+	if err := h.validateGen1Update(p, &body, mask); err != nil {
+		writeErr(w, err)
+		return
+	}
+
 	cfg := sdrv.FunctionConfig{
 		Name:        p.name,
 		Runtime:     body.Runtime,
@@ -784,7 +834,7 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request, p functionPath)
 	// A deploy bumps versionId and cuts a fresh build, matching real Cloud
 	// Functions, and applies the gen1 metadata carried in the PATCH body under the
 	// request's update mask (so a masked field can be cleared).
-	h.bumpGen1Meta(p.fullName(), &body, p.project, parseUpdateMask(r.URL.Query()))
+	h.bumpGen1Meta(p.fullName(), &body, p.project, mask)
 
 	resource := h.toCloudFunction(info, p)
 	h.writeGen1Op(w, resourceAsResponse(resource, "CloudFunction"))

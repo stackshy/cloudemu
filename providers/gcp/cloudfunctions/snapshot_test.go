@@ -15,7 +15,7 @@ func TestSnapshotRoundTripCloudFunctions(t *testing.T) {
 	src := newTestMock()
 
 	if _, err := src.CreateFunction(ctx, driver.FunctionConfig{
-		Name: "fn1", Runtime: "go121", Handler: "Handle", Memory: 256, Timeout: 60,
+		Name: "fn1", Runtime: "python312", Handler: "Handle", Memory: 256, Timeout: 60,
 		Code: []byte("deployment-package-bytes"), Framework: "http",
 	}); err != nil {
 		t.Fatalf("create function: %v", err)
@@ -33,7 +33,7 @@ func TestSnapshotRoundTripCloudFunctions(t *testing.T) {
 	}
 
 	if _, err := src.PublishLayerVersion(ctx, driver.LayerConfig{
-		Name: "shared", Content: []byte("layer-bytes"), CompatibleRuntimes: []string{"go121"},
+		Name: "shared", Content: []byte("layer-bytes"), CompatibleRuntimes: []string{"python312"},
 	}); err != nil {
 		t.Fatalf("publish layer: %v", err)
 	}
@@ -49,7 +49,7 @@ func TestSnapshotRoundTripCloudFunctions(t *testing.T) {
 	}
 
 	fn, err := dst.GetFunction(ctx, "fn1")
-	if err != nil || fn.Runtime != "go121" || fn.Handler != "Handle" {
+	if err != nil || fn.Runtime != "python312" || fn.Handler != "Handle" {
 		t.Fatalf("restored function = %+v, err %v", fn, err)
 	}
 

@@ -26,7 +26,7 @@ func TestInvokeSurfacesLogsToCloudLogging(t *testing.T) {
 	))
 	m.SetLogSink(cl)
 
-	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "my-func", Runtime: "go121"})
+	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "my-func", Runtime: "python312"})
 	require.NoError(t, err)
 
 	_, err = m.Invoke(ctx, driver.InvokeInput{FunctionName: "my-func", Payload: []byte(`{}`)})
@@ -49,7 +49,7 @@ func TestInvokeNoLogSinkDefault(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "my-func", Runtime: "go121"})
+	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "my-func", Runtime: "python312"})
 	require.NoError(t, err)
 
 	out, err := m.Invoke(ctx, driver.InvokeInput{FunctionName: "my-func", Payload: []byte(`{}`)})

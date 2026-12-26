@@ -34,7 +34,7 @@ func TestCreateFunction(t *testing.T) {
 		{
 			name: "success",
 			cfg: driver.FunctionConfig{
-				Name: "my-func", Runtime: "go121", Handler: "main.Handler",
+				Name: "my-func", Runtime: "python312", Handler: "main.Handler",
 				Memory: 256, Timeout: 30,
 				Environment: map[string]string{"KEY": "VAL"},
 				Tags:        map[string]string{"env": "test"},
@@ -55,7 +55,7 @@ func TestCreateFunction(t *testing.T) {
 				assert.Equal(t, "my-func", info.Name)
 				assert.Equal(t, "ACTIVE", info.State)
 				assert.NotEmpty(t, info.ARN)
-				assert.Equal(t, "go121", info.Runtime)
+				assert.Equal(t, "python312", info.Runtime)
 				assert.Equal(t, 256, info.Memory)
 			}
 		})
@@ -66,7 +66,7 @@ func TestDeleteFunction(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "f1", Runtime: "go121"})
+	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "f1", Runtime: "python312"})
 	require.NoError(t, err)
 
 	tests := []struct {
@@ -97,7 +97,7 @@ func TestGetFunction(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "f1", Runtime: "go121", Handler: "main.Handler"})
+	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "f1", Runtime: "python312", Handler: "main.Handler"})
 	require.NoError(t, err)
 
 	tests := []struct {
@@ -134,7 +134,7 @@ func TestListFunctions(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, funcs)
 
-	_, err = m.CreateFunction(ctx, driver.FunctionConfig{Name: "f1", Runtime: "go121"})
+	_, err = m.CreateFunction(ctx, driver.FunctionConfig{Name: "f1", Runtime: "python312"})
 	require.NoError(t, err)
 	_, err = m.CreateFunction(ctx, driver.FunctionConfig{Name: "f2", Runtime: "python312"})
 	require.NoError(t, err)
@@ -148,7 +148,7 @@ func TestInvokeFunction(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "echo", Runtime: "go121"})
+	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "echo", Runtime: "python312"})
 	require.NoError(t, err)
 
 	tests := []struct {
@@ -193,7 +193,7 @@ func TestUpdateFunction(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "f1", Runtime: "go121", Memory: 128, Timeout: 30})
+	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "f1", Runtime: "python312", Memory: 128, Timeout: 30})
 	require.NoError(t, err)
 
 	tests := []struct {
@@ -229,7 +229,7 @@ func TestPublishVersion(t *testing.T) {
 	m := newTestMock()
 
 	_, err := m.CreateFunction(ctx, driver.FunctionConfig{
-		Name: "f1", Runtime: "go121", Handler: "main.Handler",
+		Name: "f1", Runtime: "python312", Handler: "main.Handler",
 	})
 	require.NoError(t, err)
 
@@ -266,7 +266,7 @@ func TestCreateAlias(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "f1", Runtime: "go121"})
+	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "f1", Runtime: "python312"})
 	require.NoError(t, err)
 	_, err = m.PublishVersion(ctx, "f1", "v1")
 	require.NoError(t, err)
@@ -331,7 +331,7 @@ func TestUpdateAlias(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "f1", Runtime: "go121"})
+	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "f1", Runtime: "python312"})
 	require.NoError(t, err)
 	_, err = m.PublishVersion(ctx, "f1", "v1")
 	require.NoError(t, err)
@@ -393,7 +393,7 @@ func TestDeleteAlias(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "f1", Runtime: "go121"})
+	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "f1", Runtime: "python312"})
 	require.NoError(t, err)
 	_, err = m.PublishVersion(ctx, "f1", "v1")
 	require.NoError(t, err)
@@ -437,7 +437,7 @@ func TestPublishLayerVersion(t *testing.T) {
 			Name:               "my-layer",
 			Description:        "test layer",
 			Content:            []byte("layer-content"),
-			CompatibleRuntimes: []string{"go121"},
+			CompatibleRuntimes: []string{"python312"},
 		})
 		require.NoError(t, err)
 		assert.Equal(t, "my-layer", lv.Name)
@@ -509,7 +509,7 @@ func TestPutFunctionConcurrency(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "f1", Runtime: "go121"})
+	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "f1", Runtime: "python312"})
 	require.NoError(t, err)
 
 	t.Run("set concurrency", func(t *testing.T) {
@@ -549,7 +549,7 @@ func TestCloudFunctionsMetricsEmission(t *testing.T) {
 	m := New(opts)
 	m.SetMonitoring(mon)
 
-	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "f1", Runtime: "go121"})
+	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "f1", Runtime: "python312"})
 	require.NoError(t, err)
 	m.RegisterHandler("f1", func(_ context.Context, p []byte) ([]byte, error) {
 		return p, nil
@@ -639,7 +639,7 @@ func TestListVersionsMultiple(t *testing.T) {
 	m := newTestMock()
 
 	_, err := m.CreateFunction(ctx, driver.FunctionConfig{
-		Name: "f-ver", Runtime: "go121", Handler: "main.Handler",
+		Name: "f-ver", Runtime: "python312", Handler: "main.Handler",
 	})
 	require.NoError(t, err)
 
@@ -670,7 +670,7 @@ func TestGetAlias(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "f-alias", Runtime: "go121"})
+	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "f-alias", Runtime: "python312"})
 	require.NoError(t, err)
 	_, err = m.PublishVersion(ctx, "f-alias", "v1")
 	require.NoError(t, err)
@@ -713,7 +713,7 @@ func TestListAliases(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "f-la", Runtime: "go121"})
+	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "f-la", Runtime: "python312"})
 	require.NoError(t, err)
 	_, err = m.PublishVersion(ctx, "f-la", "v1")
 	require.NoError(t, err)
@@ -750,7 +750,7 @@ func TestUpdateAliasRoutingConfig(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "f-rc", Runtime: "go121"})
+	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "f-rc", Runtime: "python312"})
 	require.NoError(t, err)
 	_, err = m.PublishVersion(ctx, "f-rc", "v1")
 	require.NoError(t, err)
@@ -866,7 +866,7 @@ func TestGetFunctionConcurrency(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "f-conc", Runtime: "go121"})
+	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "f-conc", Runtime: "python312"})
 	require.NoError(t, err)
 
 	t.Run("no concurrency set", func(t *testing.T) {
@@ -898,7 +898,7 @@ func TestDeleteFunctionConcurrency(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "f-delconc", Runtime: "go121"})
+	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "f-delconc", Runtime: "python312"})
 	require.NoError(t, err)
 
 	require.NoError(t, m.PutFunctionConcurrency(ctx, driver.ConcurrencyConfig{
@@ -925,7 +925,7 @@ func TestPublishVersionConcurrent(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "f-conc", Runtime: "go121"})
+	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "f-conc", Runtime: "python312"})
 	require.NoError(t, err)
 
 	var wg sync.WaitGroup
@@ -956,7 +956,7 @@ func TestAliasRoutingConfigDeepCopy(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "f-dc", Runtime: "go121"})
+	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "f-dc", Runtime: "python312"})
 	require.NoError(t, err)
 	_, err = m.PublishVersion(ctx, "f-dc", "v1")
 	require.NoError(t, err)

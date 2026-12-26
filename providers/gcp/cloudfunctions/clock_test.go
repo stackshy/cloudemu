@@ -14,7 +14,7 @@ import (
 func TestTimestampsUseConfiguredClock(t *testing.T) {
 	m := newTestMock()
 
-	fn, err := m.CreateFunction(context.Background(), driver.FunctionConfig{Name: "clock-fn", Runtime: "r1"})
+	fn, err := m.CreateFunction(context.Background(), driver.FunctionConfig{Name: "clock-fn", Runtime: "python312"})
 	if err != nil {
 		t.Fatal(err)
 	}

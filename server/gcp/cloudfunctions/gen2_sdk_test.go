@@ -46,7 +46,7 @@ func TestSDKGen2CreateGetListDelete(t *testing.T) {
 	op, err := svc.Projects.Locations.Functions.Create(parent, &cloudfunctions2.Function{
 		Environment: "GEN_2",
 		BuildConfig: &cloudfunctions2.BuildConfig{
-			Runtime:    "go121",
+			Runtime:    "python312",
 			EntryPoint: "Hello",
 			Source: &cloudfunctions2.Source{
 				StorageSource: &cloudfunctions2.StorageSource{Bucket: "b", Object: "o.zip"},
@@ -93,7 +93,7 @@ func TestSDKGen2CreateGetListDelete(t *testing.T) {
 		t.Fatalf("timeoutSeconds = %d, want 120", got.ServiceConfig.TimeoutSeconds)
 	}
 
-	if got.BuildConfig == nil || got.BuildConfig.Runtime != "go121" {
+	if got.BuildConfig == nil || got.BuildConfig.Runtime != "python312" {
 		t.Fatalf("buildConfig.runtime missing: %+v", got.BuildConfig)
 	}
 
@@ -138,7 +138,7 @@ func TestSDKGen2Patch(t *testing.T) {
 	name := parent + "/functions/g2"
 
 	if _, err := svc.Projects.Locations.Functions.Create(parent, &cloudfunctions2.Function{
-		BuildConfig: &cloudfunctions2.BuildConfig{Runtime: "go121", EntryPoint: "Hello"},
+		BuildConfig: &cloudfunctions2.BuildConfig{Runtime: "python312", EntryPoint: "Hello"},
 	}).FunctionId("g2").Context(ctx).Do(); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
@@ -182,7 +182,7 @@ func TestSDKGen2TrafficAndConcurrency(t *testing.T) {
 	name := parent + "/functions/traffic"
 
 	if _, err := svc.Projects.Locations.Functions.Create(parent, &cloudfunctions2.Function{
-		BuildConfig:   &cloudfunctions2.BuildConfig{Runtime: "go121", EntryPoint: "Hello"},
+		BuildConfig:   &cloudfunctions2.BuildConfig{Runtime: "python312", EntryPoint: "Hello"},
 		ServiceConfig: &cloudfunctions2.ServiceConfig{AvailableMemory: "256M"},
 	}).FunctionId("traffic").Context(ctx).Do(); err != nil {
 		t.Fatalf("Create: %v", err)
@@ -237,7 +237,7 @@ func TestSDKGen2ExplicitAllTrafficFalse(t *testing.T) {
 	name := parent + "/functions/traffic-false"
 
 	if _, err := svc.Projects.Locations.Functions.Create(parent, &cloudfunctions2.Function{
-		BuildConfig: &cloudfunctions2.BuildConfig{Runtime: "go121", EntryPoint: "Hello"},
+		BuildConfig: &cloudfunctions2.BuildConfig{Runtime: "python312", EntryPoint: "Hello"},
 		ServiceConfig: &cloudfunctions2.ServiceConfig{
 			AvailableMemory:            "256M",
 			AllTrafficOnLatestRevision: false,
@@ -279,7 +279,7 @@ func TestSDKGen2ExplicitAllTrafficFalse(t *testing.T) {
 	// An explicit true must still round-trip as true.
 	tname := parent + "/functions/traffic-true"
 	if _, err := svc.Projects.Locations.Functions.Create(parent, &cloudfunctions2.Function{
-		BuildConfig: &cloudfunctions2.BuildConfig{Runtime: "go121", EntryPoint: "Hello"},
+		BuildConfig: &cloudfunctions2.BuildConfig{Runtime: "python312", EntryPoint: "Hello"},
 		ServiceConfig: &cloudfunctions2.ServiceConfig{
 			AvailableMemory:            "256M",
 			AllTrafficOnLatestRevision: true,

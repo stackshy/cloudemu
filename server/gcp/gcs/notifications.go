@@ -55,9 +55,10 @@ func (h *Handler) SetPublisher(p TopicPublisher) {
 	h.publisher = p
 }
 
-// FunctionInvoker delivers a GCS object-change event directly to every gen2
-// Cloud Function whose Cloud Storage eventTrigger is bound to (bucket,
-// eventType), the Eventarc-backed delivery a real gen2 storage trigger uses.
+// FunctionInvoker delivers a GCS object-change event directly to every gen1 or
+// gen2 Cloud Function whose Cloud Storage eventTrigger is bound to (bucket,
+// eventType): gen1 functions receive the storage#object resource JSON directly,
+// and gen2 functions receive the Eventarc-style CloudEvent envelope.
 // resource is the storage#object resource JSON (an objectResource, marshaled
 // by the caller since the type is unexported). The Cloud Functions handler
 // implements it; the GCS handler calls it best-effort so a slow or missing
@@ -66,10 +67,10 @@ type FunctionInvoker interface {
 	InvokeForObjectEvent(ctx context.Context, bucket, eventType string, resource []byte)
 }
 
-// SetFunctionInvoker wires the Cloud Functions backend so an object
-// finalize/delete on a bucket with a matching gen2 storage eventTrigger is
-// delivered directly, independent of the notificationConfig -> Pub/Sub chain
-// SetPublisher drives. Nil (the default) leaves gen2 storage-trigger delivery
+// SetFunctionInvoker wires the Cloud Functions backend so an object event on a
+// bucket with a matching gen1 or gen2 storage eventTrigger is delivered
+// directly, independent of the notificationConfig -> Pub/Sub chain
+// SetPublisher drives. Nil (the default) leaves direct storage-trigger delivery
 // a no-op.
 func (h *Handler) SetFunctionInvoker(fi FunctionInvoker) {
 	h.functionInvoker = fi
@@ -236,12 +237,12 @@ func notificationView(r *http.Request, bucket string, cfg *storagedriver.GCSNoti
 }
 
 // emitObjectEvent delivers an object-change event through both fan-out paths
-// a real object write/delete drives: the legacy notificationConfig -> Pub/Sub
-// chain (below) and, independently, a direct delivery to any gen2 Cloud
-// Function whose storage eventTrigger is bound to the bucket (a gen2 storage
-// trigger binds directly to the bucket; it has no notificationConfig or
-// explicit topic). Best-effort throughout: a nil publisher/invoker, no
-// configs/bound functions, or a delivery failure never affects the object op.
+// a real object write/delete drives: direct delivery to any gen1 or gen2 Cloud
+// Function whose storage eventTrigger is bound to the bucket (no
+// notificationConfig or explicit topic needed), and independently the legacy
+// notificationConfig -> Pub/Sub chain (below). Best-effort throughout: a nil
+// publisher/invoker, no configs/bound functions, or a delivery failure never
+// affects the object op.
 func (h *Handler) emitObjectEvent(
 	r *http.Request, bucket string, res *objectResource, eventType string, extra map[string]string,
 ) {
@@ -287,9 +288,10 @@ func (h *Handler) versioningEnabled(ctx context.Context, bucket string) bool {
 	return err == nil && enabled
 }
 
-// emitToFunctions delivers res to h.functionInvoker as the gen2 CloudEvent
-// type corresponding to the legacy eventType. A nil invoker, an eventType
-// with no gen2 mapping, or a marshal failure is a silent no-op.
+// emitToFunctions delivers res to h.functionInvoker using the gen2 CloudEvent
+// type corresponding to the legacy eventType (the invoker maps it to gen1
+// event types as well). A nil invoker, an eventType with no mapping, or a
+// marshal failure is a silent no-op.
 func (h *Handler) emitToFunctions(ctx context.Context, bucket string, res *objectResource, eventType string) {
 	if h.functionInvoker == nil {
 		return

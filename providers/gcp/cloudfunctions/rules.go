@@ -3,6 +3,7 @@ package cloudfunctions
 import (
 	"regexp"
 	"slices"
+	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
@@ -12,6 +13,34 @@ import (
 var functionNamePattern = regexp.MustCompile(`^[A-Za-z]([-_A-Za-z0-9]{0,61}[A-Za-z0-9])?$`)
 
 var gcpRegionPattern = regexp.MustCompile(`^[a-z]+-[a-z]+\d$`)
+
+var (
+	pubsubTopicPattern         = regexp.MustCompile(`^projects/[^/]+/topics/[^/]+$`)
+	storageBucketPattern       = regexp.MustCompile(`^projects/[^/]+/buckets/[^/]+$`)
+	firestoreDocumentPattern   = regexp.MustCompile(`^projects/[^/]+/databases/[^/]+/documents/.+$`)
+	firebaseDatabasePattern    = regexp.MustCompile(`^projects/[^/]+/instances/[^/]+/refs/.*$`)
+	firebaseAnalyticsPattern   = regexp.MustCompile(`^projects/[^/]+/events/[^/]+$`)
+	projectResourcePattern     = regexp.MustCompile(`^projects/[^/]+$`)
+	gen1AnyProjectResource     = regexp.MustCompile(`^projects/[^/]+(/.+)?$`)
+	gen1LegacyEventTypePattern = regexp.MustCompile(`^providers/[^/]+/eventTypes/[^./]+(\.[^./]+)+$`)
+	gen1GoogleEventTypePattern = regexp.MustCompile(`^google\.[a-zA-Z0-9_-]+(\.[a-zA-Z0-9_-]+)+$`)
+	gen2EventTypePattern       = regexp.MustCompile(`^[a-z][a-zA-Z0-9]*(\.[a-zA-Z0-9_-]+)+$`)
+)
+
+const (
+	gen2PubsubEventType  = "google.cloud.pubsub.topic.v1.messagePublished"
+	gen2StoragePrefix    = "google.cloud.storage.object.v1."
+	gen2AuditLogEvent    = "google.cloud.audit.log.v1.written"
+	eventFilterBucket    = "bucket"
+	eventFilterService   = "serviceName"
+	gen1TopicFormat      = "projects/{project}/topics/{topic}"
+	gen1BucketFormat     = "projects/_/buckets/{bucket}"
+	gen1FirestoreFormat  = "projects/{project}/databases/{database}/documents/{path}"
+	gen1FirebaseDBFormat = "projects/{project}/instances/{instance}/refs/{path}"
+	gen1AnalyticsFormat  = "projects/{project}/events/{event}"
+	gen1ProjectFormat    = "projects/{project}"
+	gen1AnyProjectFormat = "projects/..."
+)
 
 // ValidateFunctionName rejects a function id outside the naming rule.
 func ValidateFunctionName(name string) error {
@@ -76,9 +105,23 @@ type EventTrigger struct {
 	Resource  string
 }
 
+// EventFilter is one eventTrigger.eventFilters entry of a 2nd gen function.
+type EventFilter struct {
+	Attribute string
+	Operator  string
+	Value     string
+}
+
+// Gen2EventTrigger is the part of a 2nd gen eventTrigger the rules check.
+type Gen2EventTrigger struct {
+	EventType    string
+	PubsubTopic  string
+	EventFilters []EventFilter
+}
+
 // ValidateGen1Trigger applies the v1 trigger oneof: a function has exactly one
-// of httpsTrigger and eventTrigger, and an eventTrigger names its eventType and
-// resource.
+// of httpsTrigger and eventTrigger, and an eventTrigger names a valid eventType
+// and a resource matching the pattern expected for that eventType.
 func ValidateGen1Trigger(t Gen1Trigger) error {
 	switch {
 	case !t.HTTPS && t.Event == nil:
@@ -95,14 +138,106 @@ func ValidateGen1Trigger(t Gen1Trigger) error {
 		return cerrors.New(cerrors.InvalidArgument, "function.event_trigger.resource: field is required.")
 	}
 
-	return nil
+	return validateGen1EventPattern(t.Event.EventType, t.Event.Resource)
 }
 
-// ValidateGen2EventTrigger requires the eventType of a 2nd gen eventTrigger.
-func ValidateGen2EventTrigger(eventType string) error {
-	if eventType == "" {
-		return cerrors.New(cerrors.InvalidArgument, "function.event_trigger.event_type: field is required.")
+func validateGen1EventPattern(eventType, resource string) error {
+	pattern, format, ok := gen1ResourcePattern(eventType)
+	if !ok {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"function.event_trigger.event_type: unsupported eventType %q.", eventType)
+	}
+
+	if !pattern.MatchString(resource) {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"function.event_trigger.resource: The resource type must match the pattern expected for an eventType %q (got %q, want %s).",
+			eventType, resource, format)
 	}
 
 	return nil
+}
+
+func gen1ResourcePattern(eventType string) (pattern *regexp.Regexp, format string, ok bool) {
+	switch eventType {
+	case "google.pubsub.topic.publish", "providers/cloud.pubsub/eventTypes/topic.publish":
+		return pubsubTopicPattern, gen1TopicFormat, true
+	case "google.storage.object.finalize",
+		"google.storage.object.delete",
+		"google.storage.object.archive",
+		"google.storage.object.metadataUpdate",
+		"providers/cloud.storage/eventTypes/object.change":
+		return storageBucketPattern, gen1BucketFormat, true
+	case "providers/cloud.firestore/eventTypes/document.write",
+		"providers/cloud.firestore/eventTypes/document.create",
+		"providers/cloud.firestore/eventTypes/document.update",
+		"providers/cloud.firestore/eventTypes/document.delete":
+		return firestoreDocumentPattern, gen1FirestoreFormat, true
+	case "providers/google.firebase.database/eventTypes/ref.write",
+		"providers/google.firebase.database/eventTypes/ref.create",
+		"providers/google.firebase.database/eventTypes/ref.update",
+		"providers/google.firebase.database/eventTypes/ref.delete":
+		return firebaseDatabasePattern, gen1FirebaseDBFormat, true
+	case "providers/google.firebase.analytics/eventTypes/event.log":
+		return firebaseAnalyticsPattern, gen1AnalyticsFormat, true
+	case "providers/firebase.auth/eventTypes/user.create",
+		"providers/firebase.auth/eventTypes/user.delete",
+		"google.firebase.remoteconfig.update":
+		return projectResourcePattern, gen1ProjectFormat, true
+	default:
+		if gen1LegacyEventTypePattern.MatchString(eventType) || gen1GoogleEventTypePattern.MatchString(eventType) {
+			return gen1AnyProjectResource, gen1AnyProjectFormat, true
+		}
+
+		return nil, "", false
+	}
+}
+
+// ValidateGen2EventTrigger validates a 2nd gen eventTrigger: eventType is
+// required and well-formed, pubsubTopic is only allowed for Pub/Sub
+// messagePublished events and must match projects/{project}/topics/{topic},
+// Cloud Storage triggers need a bucket filter, and audit log triggers need a
+// serviceName filter.
+func ValidateGen2EventTrigger(et Gen2EventTrigger) error {
+	if et.EventType == "" {
+		return cerrors.New(cerrors.InvalidArgument, "function.event_trigger.event_type: field is required.")
+	}
+
+	if et.PubsubTopic != "" {
+		if et.EventType != gen2PubsubEventType {
+			return cerrors.Newf(cerrors.InvalidArgument,
+				"function.event_trigger.pubsub_topic: is only valid for events of type %s.", gen2PubsubEventType)
+		}
+
+		if !pubsubTopicPattern.MatchString(et.PubsubTopic) {
+			return cerrors.Newf(cerrors.InvalidArgument,
+				"function.event_trigger.pubsub_topic: %q must match %s.", et.PubsubTopic, gen1TopicFormat)
+		}
+	}
+
+	if !gen2EventTypePattern.MatchString(et.EventType) {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"function.event_trigger.event_type: invalid eventType %q.", et.EventType)
+	}
+
+	if strings.HasPrefix(et.EventType, gen2StoragePrefix) && !hasEventFilter(et.EventFilters, eventFilterBucket) {
+		return cerrors.New(cerrors.InvalidArgument,
+			"function.event_trigger.event_filters: a Cloud Storage trigger requires a non-empty 'bucket' filter.")
+	}
+
+	if et.EventType == gen2AuditLogEvent && !hasEventFilter(et.EventFilters, eventFilterService) {
+		return cerrors.New(cerrors.InvalidArgument,
+			"function.event_trigger.event_filters: an audit-log trigger requires a non-empty 'serviceName' filter.")
+	}
+
+	return nil
+}
+
+func hasEventFilter(filters []EventFilter, attr string) bool {
+	for _, f := range filters {
+		if f.Attribute == attr && f.Value != "" {
+			return true
+		}
+	}
+
+	return false
 }

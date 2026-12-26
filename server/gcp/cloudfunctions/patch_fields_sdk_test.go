@@ -19,7 +19,7 @@ func TestSDKGen2PatchInstanceCount(t *testing.T) {
 	name := parent + "/functions/scale"
 
 	if _, err := svc.Projects.Locations.Functions.Create(parent, &cloudfunctions2.Function{
-		BuildConfig: &cloudfunctions2.BuildConfig{Runtime: "go121", EntryPoint: "Hello"},
+		BuildConfig: &cloudfunctions2.BuildConfig{Runtime: "python312", EntryPoint: "Hello"},
 		ServiceConfig: &cloudfunctions2.ServiceConfig{
 			MaxInstanceCount: 7,
 			MinInstanceCount: 1,
@@ -69,7 +69,7 @@ func TestSDKGen2PatchPartialBuildConfig(t *testing.T) {
 	name := parent + "/functions/build"
 
 	if _, err := svc.Projects.Locations.Functions.Create(parent, &cloudfunctions2.Function{
-		BuildConfig: &cloudfunctions2.BuildConfig{Runtime: "go121", EntryPoint: "Hello"},
+		BuildConfig: &cloudfunctions2.BuildConfig{Runtime: "python312", EntryPoint: "Hello"},
 	}).FunctionId("build").Context(ctx).Do(); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
@@ -87,8 +87,8 @@ func TestSDKGen2PatchPartialBuildConfig(t *testing.T) {
 		t.Fatalf("Get after patch: %v", err)
 	}
 
-	if got.BuildConfig.Runtime != "go121" {
-		t.Fatalf("buildConfig.runtime = %q after partial patch, want go121 preserved", got.BuildConfig.Runtime)
+	if got.BuildConfig.Runtime != "python312" {
+		t.Fatalf("buildConfig.runtime = %q after partial patch, want python312 preserved", got.BuildConfig.Runtime)
 	}
 
 	if got.BuildConfig.EntryPoint != "Hello" {
@@ -112,7 +112,7 @@ func TestSDKGen1EventTriggerRoundTrip(t *testing.T) {
 
 	if _, err := svc.Projects.Locations.Functions.Create(parent, &cloudfunctions.CloudFunction{
 		Name:    name,
-		Runtime: "go121",
+		Runtime: "python312",
 		EventTrigger: &cloudfunctions.EventTrigger{
 			EventType: "google.pubsub.topic.publish",
 			Resource:  "projects/demo/topics/events",
@@ -155,7 +155,7 @@ func TestSDKGen1FieldRoundTrip(t *testing.T) {
 
 	if _, err := svc.Projects.Locations.Functions.Create(parent, &cloudfunctions.CloudFunction{
 		Name:         name,
-		Runtime:      "go121",
+		Runtime:      "python312",
 		Description:  "handles orders",
 		VpcConnector: "projects/demo/locations/us-central1/connectors/vpc",
 		MaxInstances: 5,
@@ -194,7 +194,7 @@ func TestSDKGen1UpdateMaskClears(t *testing.T) {
 
 	if _, err := svc.Projects.Locations.Functions.Create(parent, &cloudfunctions.CloudFunction{
 		Name:         name,
-		Runtime:      "go121",
+		Runtime:      "python312",
 		Description:  "keep me",
 		VpcConnector: "projects/demo/locations/us-central1/connectors/vpc",
 		HttpsTrigger: &cloudfunctions.HttpsTrigger{},

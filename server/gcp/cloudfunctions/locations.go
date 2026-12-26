@@ -17,7 +17,8 @@ type locationResource struct {
 }
 
 type listLocationsResponse struct {
-	Locations []locationResource `json:"locations"`
+	Locations     []locationResource `json:"locations"`
+	NextPageToken string             `json:"nextPageToken,omitempty"`
 }
 
 // isLocationsList reports the split path {project}/locations.
@@ -39,12 +40,19 @@ func (h *Handler) listLocations(w http.ResponseWriter, r *http.Request, project 
 		return
 	}
 
-	var out listLocationsResponse
+	ids := backend.Locations()
+	all := make([]locationResource, 0, len(ids))
 
-	for _, id := range backend.Locations() {
-		out.Locations = append(out.Locations,
+	for _, id := range ids {
+		all = append(all,
 			locationResource{Name: "projects/" + project + "/locations/" + id, LocationID: id})
 	}
 
-	writeJSON(w, http.StatusOK, out)
+	page, next, err := paginate(len(all), r.URL.Query())
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, listLocationsResponse{Locations: all[page.start:page.end], NextPageToken: next})
 }

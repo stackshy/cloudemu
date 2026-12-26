@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -102,7 +103,7 @@ func (e *fnTriggerEnv) createStorageTriggerFunction(t *testing.T, name, bucket, 
 	t.Helper()
 
 	_, err := e.cf.Projects.Locations.Functions.Create(fnTriggerParent(), &cloudfunctions2.Function{
-		BuildConfig: &cloudfunctions2.BuildConfig{Runtime: "go121", EntryPoint: "Handle"},
+		BuildConfig: &cloudfunctions2.BuildConfig{Runtime: "python312", EntryPoint: "Handle"},
 		EventTrigger: &cloudfunctions2.EventTrigger{
 			EventType:    eventType,
 			EventFilters: []*cloudfunctions2.EventFilter{{Attribute: "bucket", Value: bucket}},
@@ -462,5 +463,190 @@ func TestGCSStorageTriggerRecursionBounded(t *testing.T) {
 	if got != recursionguard.MaxDepth {
 		t.Fatalf("handler invoked %d times, want exactly %d (recursive-loop guard did not bound the chain)",
 			got, recursionguard.MaxDepth)
+	}
+}
+
+func (e *fnTriggerEnv) createGen1StorageFunction(t *testing.T, name, bucket, eventType string) {
+	t.Helper()
+
+	body := `{"name":"` + fnTriggerParent() + `/functions/` + name + `","runtime":"python312",` +
+		`"entryPoint":"h","eventTrigger":{"eventType":"` + eventType + `","resource":"projects/_/buckets/` + bucket + `"}}`
+
+	resp, err := e.ts.Client().Post(e.ts.URL+"/v1/"+fnTriggerParent()+"/functions", "application/json", strings.NewReader(body))
+	if err != nil {
+		t.Fatalf("create gen1 function %s: %v", name, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode != http.StatusOK {
+		b, _ := io.ReadAll(resp.Body)
+		t.Fatalf("create gen1 function %s = %d: %s", name, resp.StatusCode, b)
+	}
+}
+
+func TestGen1StorageTriggerFiresOnUpload(t *testing.T) {
+	e := newFnTriggerEnv(t)
+
+	const (
+		bucket      = "b-gen1"
+		otherBucket = "b-gen1-other"
+	)
+
+	b := e.createBucket(t, bucket)
+	e.createBucket(t, otherBucket)
+
+	e.createGen1StorageFunction(t, "on-gen1-finalize", bucket, "google.storage.object.finalize")
+	e.createGen1StorageFunction(t, "on-gen1-legacy", bucket, "providers/cloud.storage/eventTypes/object.change")
+	e.createGen1StorageFunction(t, "on-gen1-undocumented", bucket, "providers/cloud.storage/eventTypes/object.finalize")
+	e.createGen1StorageFunction(t, "on-gen1-other", otherBucket, "google.storage.object.finalize")
+
+	var (
+		mu       sync.Mutex
+		gotFinal [][]byte
+		gotLeg   [][]byte
+		gotUndoc int
+		gotOther int
+	)
+
+	e.cloud.CloudFunctions.RegisterHandler("on-gen1-finalize", func(_ context.Context, payload []byte) ([]byte, error) {
+		mu.Lock()
+		gotFinal = append(gotFinal, append([]byte(nil), payload...))
+		mu.Unlock()
+
+		return nil, nil
+	})
+	e.cloud.CloudFunctions.RegisterHandler("on-gen1-legacy", func(_ context.Context, payload []byte) ([]byte, error) {
+		mu.Lock()
+		gotLeg = append(gotLeg, append([]byte(nil), payload...))
+		mu.Unlock()
+
+		return nil, nil
+	})
+	e.cloud.CloudFunctions.RegisterHandler("on-gen1-undocumented", func(_ context.Context, _ []byte) ([]byte, error) {
+		mu.Lock()
+		gotUndoc++
+		mu.Unlock()
+
+		return nil, nil
+	})
+	e.cloud.CloudFunctions.RegisterHandler("on-gen1-other", func(_ context.Context, _ []byte) ([]byte, error) {
+		mu.Lock()
+		gotOther++
+		mu.Unlock()
+
+		return nil, nil
+	})
+
+	uploadTriggerObject(t, b, "new.txt", "text/plain", "hi")
+
+	nFinal := waitForCount(2*time.Second, 1, func() int {
+		mu.Lock()
+		defer mu.Unlock()
+
+		return len(gotFinal)
+	})
+	if nFinal != 1 {
+		t.Fatalf("gen1 finalize trigger invoked %d times, want 1", nFinal)
+	}
+
+	nLeg := waitForCount(2*time.Second, 1, func() int {
+		mu.Lock()
+		defer mu.Unlock()
+
+		return len(gotLeg)
+	})
+	if nLeg != 1 {
+		t.Fatalf("gen1 legacy object.change trigger invoked %d times, want 1", nLeg)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+
+	if gotUndoc != 0 {
+		t.Fatalf("undocumented providers/cloud.storage/eventTypes/object.finalize trigger invoked %d times, want 0", gotUndoc)
+	}
+
+	if gotOther != 0 {
+		t.Fatalf("other-bucket gen1 trigger invoked %d times, want 0", gotOther)
+	}
+
+	var obj struct {
+		Bucket string `json:"bucket"`
+		Name   string `json:"name"`
+	}
+	if err := json.Unmarshal(gotFinal[0], &obj); err != nil {
+		t.Fatalf("unmarshal payload %q: %v", gotFinal[0], err)
+	}
+
+	if obj.Bucket != bucket || obj.Name != "new.txt" {
+		t.Fatalf("payload object = %+v, want bucket=%q name=%q", obj, bucket, "new.txt")
+	}
+}
+
+// TestStorageTriggerPayloadsAreIsolated uploads twice: a gen1 handler that
+// overwrites its payload must not change what the other functions receive.
+func TestStorageTriggerPayloadsAreIsolated(t *testing.T) {
+	e := newFnTriggerEnv(t)
+
+	const bucket = "b-isolated"
+
+	b := e.createBucket(t, bucket)
+
+	e.createGen1StorageFunction(t, "gen1-a", bucket, "google.storage.object.finalize")
+	e.createGen1StorageFunction(t, "gen1-b", bucket, "google.storage.object.finalize")
+	e.createStorageTriggerFunction(t, "gen2-c", bucket, gen2StorageFinalizedType)
+
+	var (
+		mu    sync.Mutex
+		names = map[string][]string{}
+	)
+
+	handler := func(fn string) func(context.Context, []byte) ([]byte, error) {
+		return func(_ context.Context, payload []byte) ([]byte, error) {
+			var event struct {
+				Name string `json:"name"`
+				Data struct {
+					Name string `json:"name"`
+				} `json:"data"`
+			}
+
+			err := json.Unmarshal(payload, &event)
+
+			clear(payload)
+
+			mu.Lock()
+			defer mu.Unlock()
+
+			names[fn] = append(names[fn], event.Name+event.Data.Name)
+
+			return nil, err
+		}
+	}
+
+	fns := []string{"gen1-a", "gen1-b", "gen2-c"}
+	for _, fn := range fns {
+		e.cloud.CloudFunctions.RegisterHandler(fn, handler(fn))
+	}
+
+	want := []string{"one.txt", "two.txt"}
+	for _, key := range want {
+		uploadTriggerObject(t, b, key, "text/plain", "hi")
+	}
+
+	for _, fn := range fns {
+		waitForCount(2*time.Second, len(want), func() int {
+			mu.Lock()
+			defer mu.Unlock()
+
+			return len(names[fn])
+		})
+
+		mu.Lock()
+		got := slices.Sorted(slices.Values(names[fn]))
+		mu.Unlock()
+
+		if !slices.Equal(got, want) {
+			t.Errorf("%s received events for %q, want %q", fn, got, want)
+		}
 	}
 }
