@@ -58,4 +58,16 @@
 // providers/** and services/**; it does not look inside other packages'
 // types (beyond the sync, sync/atomic, context and time types it names) or
 // behind interfaces.
+//
+// The handler rule scanner knows a rule by the error it creates or the
+// constant it fills in, and exempts one by the condition it runs under, never
+// by its wording. A rule that answers only true or false, one that silently
+// changes a value, and one hidden behind a value of another package are seen
+// only where the refusal is written. A check helper counts at its calls when
+// it returns nothing but a verdict (an error or a bool) and tests only its
+// plain parameters; a helper that also returns the decoded value, or reads the
+// handler's state, counts only inside. A default in a struct literal is not
+// seen, and a 404 under a condition on a part of the URL path passes as an
+// unknown route. Counts are per package, so a rule that replaces another one
+// in the same package passes.
 package archguard

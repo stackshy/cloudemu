@@ -147,6 +147,7 @@ func lifecycleRows() []lifecycleRow {
 		{Name: "gcp-cloudbilling", Leg: legGCP, Backends: serve},
 		{Name: "gcp-core", Leg: legGCP, Backends: serve},
 		{Name: "gcp-filestore", Leg: legGCP, Backends: serve},
+		{Name: "gcp-lro-services", Leg: legGCP, Backends: serve},
 		{Name: "gcp-services", Leg: legGCP, Backends: serve},
 		{Name: "gcp-pubsub", Leg: legGCP, Backends: serve},
 		{Name: "gcp-servicenetworking", Leg: legGCP, Backends: serve},
@@ -879,8 +880,9 @@ func importIgnore() map[string][]string {
 		"aws_redshift_cluster":             {"apply_immediately", "final_snapshot_identifier", "master_password", "skip_final_snapshot"},
 		"aws_secretsmanager_secret":        {"force_overwrite_replica_secret", "recovery_window_in_days"},
 		"azurerm_redhat_openshift_cluster": {"service_principal.0.client_secret"},
-		"google_container_cluster":         {"deletion_protection", "resource_labels"}, // its labels argument has another name
 		"azurerm_synapse_workspace":        {"sql_administrator_login_password"},
+		"google_cloud_run_v2_service":      {"deletion_protection"},
+		"google_container_cluster":         {"deletion_protection", "resource_labels"}, // its labels argument has another name
 		"google_project":                   {"auto_create_network", "deletion_policy"},
 		"google_sql_database_instance":     {"deletion_protection"},
 		"google_storage_bucket":            {"force_destroy"},
@@ -1111,6 +1113,9 @@ func importMissingErrors() map[string]string {
 		// The importer reads the cluster's SKU first and reports the API's
 		// error. The resource group is destroyed too, and ARM checks it first.
 		"azurerm_kubernetes_cluster": "unexpected status 404 (404 Not Found) with error: ResourceGroupNotFound",
+		// The importer waits for the cluster to be at rest before the read and
+		// reports the API's error.
+		"google_container_cluster": "googleapi: Error 404: cluster",
 	}
 }
 

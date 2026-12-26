@@ -284,16 +284,15 @@ func (*Handler) Routes() []server.Route {
 		functionURLPrefix, eventInvokeConfigPrefix, codeSigningConfigsPrefix, accountSettingsPath, codeSigningPrefix,
 	}
 
-	routes := []server.Route{
-		{Service: serviceName, Match: server.Match{Hosts: []string{"*" + functionURLHostMarker + "*"}}, Owns: claimsRequest},
-		{Service: serviceName, Match: server.Match{Template: layerLocationTemplate}, Owns: claimsRequest},
-	}
-
+	routes := make([]server.Route, 0, len(prefixes))
 	for _, p := range prefixes {
 		routes = append(routes, server.Route{Service: serviceName, Match: server.Match{PathPrefix: p}, Owns: claimsRequest})
 	}
 
-	return routes
+	return append(routes,
+		server.Route{Service: serviceName, Match: server.Match{Hosts: []string{"*" + functionURLHostMarker + "*"}}, Owns: claimsRequest},
+		server.Route{Service: serviceName, Match: server.Match{Template: layerLocationTemplate}, Owns: claimsRequest},
+	)
 }
 
 // claimsRequest reports whether r is a request this handler serves.

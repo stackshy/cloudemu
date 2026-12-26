@@ -173,8 +173,8 @@ GET - /?Action=DescribeRegions&Version=2016-11-15 -> *ec2.Handler
 # sent with a form content type.
 GET fn1.lambda-url.us-east-1.on.aws /hello -> *lambda.Handler
 POST fn1.lambda-url.us-east-1.on.aws /hello Content-Type:application/json body={} -> *lambda.Handler
-GET - /snapshots/000000000000/deps/1?X-Amz-Credential=cloudemu/20260101/us-east-1/lambda/aws4_request&X-Amz-Date=20260101T000000Z&X-Amz-SignedHeaders=host&X-Amz-Signature=00 -> *lambda.Handler
-GET - /snapshots/000000000000/deps/1?X-Amz-Credential=test/20260101/us-east-1/s3/aws4_request&X-Amz-Date=20260101T000000Z&X-Amz-SignedHeaders=host&X-Amz-Signature=00 -> *s3.Handler
+GET - /snapshots/000000000000/deps/1?X-Amz-Credential=cloudemu/20260101/us-east-1/lambda/aws4_request&X-Amz-Date=20260101T000000Z&X-Amz-Expires=600&X-Amz-SignedHeaders=host&X-Amz-Signature=00 -> *lambda.Handler
+GET - /snapshots/000000000000/deps/1?X-Amz-Credential=test/20260101/us-east-1/s3/aws4_request&X-Amz-Date=20260101T000000Z&X-Amz-Expires=600&X-Amz-SignedHeaders=host&X-Amz-Signature=00 -> *s3.Handler
 GET - /snapshots/000000000000/deps/1 -> *s3.Handler
 GET 000000000000.dkr.ecr.us-east-1.amazonaws.com /v2/ -> *ecr.DataPlane
 GET 000000000000.dkr.ecr.us-east-1.amazonaws.com /v2/app/manifests/latest -> *ecr.DataPlane

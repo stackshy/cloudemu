@@ -1,6 +1,5 @@
 azure/managedcassandra T1
 gcp/apigateway T1
 gcp/clouddns T1
-gcp/cloudrun T1
 gcp/datastream T1
 gcp/memorystore T1

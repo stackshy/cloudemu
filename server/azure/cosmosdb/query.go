@@ -89,11 +89,13 @@ func (h *Handler) queryPageByDocument(
 			return page, "", nil
 		}
 
-		in.PageToken, in.Limit = result.NextPageToken, size-len(page)
+		in.PageToken = result.NextPageToken
 
-		if in.Limit == 0 {
+		if rest := size - len(page); rest > 0 {
+			in.Limit = rest
+		} else {
 			next = cmp.Or(next, result.NextPageToken)
-			in.Limit = defaultPageSize
+			in.Limit = size
 		}
 	}
 }

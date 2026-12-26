@@ -47,9 +47,6 @@ server/gcp/clouddns/operations.go:Handler.commitChange	debt	G1	WS2-10
 server/gcp/clouddns/operations.go:Handler.seedApexRecords	debt	G1	WS2-10
 server/gcp/clouddns/zone_operations.go:Handler.recordZoneOp	debt	G1	WS2-10
 server/gcp/cloudfunctions/gen2.go:computeGen2Outputs	debt	G1	WS2-64
-server/gcp/cloudfunctions/gen2.go:operationMetadata	debt	G1	WS2-64
-server/gcp/cloudfunctions/handler.go:Handler.writeGen1Op	debt	G1	WS2-06b
-server/gcp/cloudrun/handler.go:Handler.writeDoneOp	debt	G1	WS2-06b
 server/gcp/cloudsql/types.go:doneOperationWithTarget	debt	G1	WS2-13
 server/gcp/eventarc/handler.go:New	debt	G1	WS2-07
 server/gcp/firestore/admin_types.go:buildDBRecord	debt	G1	WS2-47

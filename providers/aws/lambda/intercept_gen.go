@@ -755,6 +755,9 @@ func (a *API) ListVersions(ctx context.Context, functionName string) ([]driver.F
 }
 
 func (a *API) OpenLayerLocation(ctx context.Context, loc driver.LayerLocation) ([]byte, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.OpenLayerLocation(ctx, loc)
 	}

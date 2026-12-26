@@ -18,7 +18,12 @@ import (
 const verbList = "list"
 
 // cloudFlag is the cloud filter: a flag, a query key and a word of a printed line.
-const cloudFlag = "cloud"
+const (
+	cloudFlag     = "cloud"
+	serviceFlag   = "service"
+	nativeFlag    = "native"
+	operationFlag = "operation"
+)
 
 var errInjectUsage = errors.New(`usage: cloudemu inject <subcommand> [--home dir]
   set --code <Code> [filters] [--message text] [--policy always|nth|probabilistic|countdown] [--n N] [--p P]
@@ -50,8 +55,8 @@ func runInject(args []string) error {
 func faultFlagSet(name string, f *admin.FaultFilter) *flag.FlagSet {
 	fs := newFlagSet(name)
 	fs.StringVar(&f.Cloud, cloudFlag, "", "")
-	fs.StringVar(&f.Service, "service", "", "")
-	fs.StringVar(&f.Native, "native", "", "")
+	fs.StringVar(&f.Service, serviceFlag, "", "")
+	fs.StringVar(&f.Native, nativeFlag, "", "")
 
 	return fs
 }
@@ -74,7 +79,7 @@ func injectSet(home string, args []string) error {
 	var rule admin.InjectRule
 
 	fs := faultFlagSet("inject set", &rule.FaultFilter)
-	fs.StringVar(&rule.Operation, "operation", "", "")
+	fs.StringVar(&rule.Operation, operationFlag, "", "")
 	fs.StringVar(&rule.Code, "code", "", "")
 	fs.StringVar(&rule.Message, "message", "", "")
 	fs.StringVar(&rule.Policy.Type, "policy", "", "")
@@ -124,7 +129,7 @@ func injectClear(home string, args []string) error {
 	)
 
 	fs := faultFlagSet("inject clear", &filter)
-	fs.StringVar(&operation, "operation", "", "")
+	fs.StringVar(&operation, operationFlag, "", "")
 
 	if err := parseFaultFlags(fs, args, errInjectUsage); err != nil {
 		return err
@@ -133,7 +138,7 @@ func injectClear(home string, args []string) error {
 	q := url.Values{}
 
 	for k, v := range map[string]string{
-		cloudFlag: filter.Cloud, "service": filter.Service, "native": filter.Native, "operation": operation,
+		cloudFlag: filter.Cloud, serviceFlag: filter.Service, nativeFlag: filter.Native, operationFlag: operation,
 	} {
 		if v != "" {
 			q.Set(k, v)
@@ -176,7 +181,7 @@ func injectLine(r *admin.InjectRule) string {
 func filterText(f admin.FaultFilter, operation string) string {
 	var out []string
 
-	for _, kv := range [][2]string{{cloudFlag, f.Cloud}, {"service", f.Service}, {"native", f.Native}, {"operation", operation}} {
+	for _, kv := range [][2]string{{cloudFlag, f.Cloud}, {serviceFlag, f.Service}, {nativeFlag, f.Native}, {operationFlag, operation}} {
 		if kv[1] != "" {
 			out = append(out, kv[0]+"="+kv[1])
 		}

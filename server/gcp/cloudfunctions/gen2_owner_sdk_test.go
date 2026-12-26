@@ -27,6 +27,7 @@ func serveFunctionsAndRun(t *testing.T, cloud *gcpprov.Provider) (*cloudfunction
 	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{
 		CloudFunctions: cloud.CloudFunctions,
 		CloudRun:       cloud.CloudRun,
+		Operations:     cloud.Operations,
 		ResourceIAM:    cloud.ResourceIAM,
 	}))
 	t.Cleanup(ts.Close)
@@ -106,26 +107,7 @@ func TestSDKGen2SurvivesRestartAndAdoptsService(t *testing.T) {
 		t.Fatalf("Create v1: %v", err)
 	}
 
-	dst := cloudemu.NewGCP()
-
-	srcServices, err := src.SnapshotServices()
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	dstServices, err := dst.SnapshotServices()
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	snap, err := persist.ExportAll(ctx, map[string]persist.Services{"gcp": srcServices}, persist.Options{})
-	if err != nil {
-		t.Fatalf("export: %v", err)
-	}
-
-	if err := persist.RestoreAll(ctx, &snap, map[string]persist.Services{"gcp": dstServices}); err != nil {
-		t.Fatalf("restore: %v", err)
-	}
+	dst := restored(t, src)
 
 	fns, _, ts = serveFunctionsAndRun(t, dst)
 
@@ -140,7 +122,11 @@ func TestSDKGen2SurvivesRestartAndAdoptsService(t *testing.T) {
 	}
 
 	// A function lost while its service remained is redeployed onto it.
-	dst.CloudFunctions.DeleteDocument("gen2/" + name)
+	if err := dst.CloudFunctions.DeleteFunctionDocument(ctx, sdrv.FunctionDocumentDelete{
+		Generation: sdrv.FunctionGen2, Name: name,
+	}); err != nil {
+		t.Fatalf("drop document: %v", err)
+	}
 
 	if err := dst.CloudFunctions.DeleteFunction(ctx, "kept"); err != nil {
 		t.Fatalf("drop function: %v", err)
@@ -318,4 +304,32 @@ func TestSDKGen2ServiceNameTakenInAnotherRegion(t *testing.T) {
 	if err != nil || svc.Template.Containers[0].Image != "gcr.io/demo/w" {
 		t.Fatalf("other region's service = %+v, %v", svc, err)
 	}
+}
+
+// restored returns a new provider with the state of src.
+func restored(t *testing.T, src *gcpprov.Provider) *gcpprov.Provider {
+	t.Helper()
+
+	dst := cloudemu.NewGCP()
+
+	from, err := src.SnapshotServices()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	to, err := dst.SnapshotServices()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	snap, err := persist.ExportAll(t.Context(), map[string]persist.Services{"gcp": from}, persist.Options{})
+	if err != nil {
+		t.Fatalf("export: %v", err)
+	}
+
+	if err := persist.RestoreAll(t.Context(), &snap, map[string]persist.Services{"gcp": to}); err != nil {
+		t.Fatalf("restore: %v", err)
+	}
+
+	return dst
 }

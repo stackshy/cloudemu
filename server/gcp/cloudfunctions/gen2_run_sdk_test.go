@@ -28,6 +28,7 @@ func newFunctionsAndRun(t *testing.T) (*cloudfunctions2.Service, *run.Service, *
 	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{
 		CloudFunctions: cloud.CloudFunctions,
 		CloudRun:       cloud.CloudRun,
+		Operations:     cloud.Operations,
 	}))
 	t.Cleanup(ts.Close)
 

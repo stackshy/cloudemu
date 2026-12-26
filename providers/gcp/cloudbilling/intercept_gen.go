@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/cloudbilling/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateBillingAccount(ctx context.Context, in *driver.BillingAccount) (*driver.BillingAccount, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateBillingAccount(ctx, in)
 	}
@@ -36,6 +40,9 @@ func (a *API) CreateBillingAccount(ctx context.Context, in *driver.BillingAccoun
 }
 
 func (a *API) CreateBudget(ctx context.Context, accountID string, in *driver.Budget) (*driver.Budget, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateBudget(ctx, accountID, in)
 	}
@@ -46,6 +53,9 @@ func (a *API) CreateBudget(ctx context.Context, accountID string, in *driver.Bud
 }
 
 func (a *API) DeleteBudget(ctx context.Context, accountID string, budgetID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteBudget(ctx, accountID, budgetID)
 	}
@@ -56,6 +66,9 @@ func (a *API) DeleteBudget(ctx context.Context, accountID string, budgetID strin
 }
 
 func (a *API) GetBillingAccount(ctx context.Context, id string) (*driver.BillingAccount, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetBillingAccount(ctx, id)
 	}
@@ -66,6 +79,9 @@ func (a *API) GetBillingAccount(ctx context.Context, id string) (*driver.Billing
 }
 
 func (a *API) GetBudget(ctx context.Context, accountID string, budgetID string) (*driver.Budget, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetBudget(ctx, accountID, budgetID)
 	}
@@ -76,6 +92,9 @@ func (a *API) GetBudget(ctx context.Context, accountID string, budgetID string) 
 }
 
 func (a *API) GetProjectBillingInfo(ctx context.Context, project string) (*driver.ProjectBillingInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetProjectBillingInfo(ctx, project)
 	}
@@ -88,6 +107,9 @@ func (a *API) GetProjectBillingInfo(ctx context.Context, project string) (*drive
 }
 
 func (a *API) ListBillingAccounts(ctx context.Context) ([]driver.BillingAccount, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListBillingAccounts(ctx)
 	}
@@ -98,6 +120,9 @@ func (a *API) ListBillingAccounts(ctx context.Context) ([]driver.BillingAccount,
 }
 
 func (a *API) ListBudgets(ctx context.Context, accountID string) ([]driver.Budget, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListBudgets(ctx, accountID)
 	}
@@ -108,6 +133,9 @@ func (a *API) ListBudgets(ctx context.Context, accountID string) ([]driver.Budge
 }
 
 func (a *API) ListProjectBillingInfo(ctx context.Context, id string) ([]driver.ProjectBillingInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListProjectBillingInfo(ctx, id)
 	}
@@ -120,6 +148,9 @@ func (a *API) ListProjectBillingInfo(ctx context.Context, id string) ([]driver.P
 }
 
 func (a *API) ListServices(ctx context.Context) ([]driver.Service, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListServices(ctx)
 	}
@@ -130,6 +161,9 @@ func (a *API) ListServices(ctx context.Context) ([]driver.Service, error) {
 }
 
 func (a *API) ListSkus(ctx context.Context, serviceID string) ([]driver.SKU, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListSkus(ctx, serviceID)
 	}
@@ -140,6 +174,9 @@ func (a *API) ListSkus(ctx context.Context, serviceID string) ([]driver.SKU, err
 }
 
 func (a *API) PatchBillingAccount(ctx context.Context, id string, displayName string) (*driver.BillingAccount, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PatchBillingAccount(ctx, id, displayName)
 	}
@@ -152,6 +189,9 @@ func (a *API) PatchBillingAccount(ctx context.Context, id string, displayName st
 }
 
 func (a *API) PatchBudget(ctx context.Context, accountID string, budgetID string, in *driver.Budget) (*driver.Budget, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PatchBudget(ctx, accountID, budgetID, in)
 	}
@@ -164,6 +204,9 @@ func (a *API) PatchBudget(ctx context.Context, accountID string, budgetID string
 }
 
 func (a *API) UpdateProjectBillingInfo(ctx context.Context, project string, accountName string) (*driver.ProjectBillingInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateProjectBillingInfo(ctx, project, accountName)
 	}

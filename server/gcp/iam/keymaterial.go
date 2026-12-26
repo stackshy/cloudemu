@@ -114,22 +114,29 @@ func (h *Handler) isDisabled(email string) bool {
 // privateKeyFromPEM parses a stored PKCS#8 RSA private key. It returns nil when
 // the secret is not one (a key from before real key material).
 func privateKeyFromPEM(secret string) *rsa.PrivateKey {
-	block, _ := pem.Decode([]byte(secret))
-	if block == nil {
-		return nil
-	}
-
-	k, err := x509.ParsePKCS8PrivateKey(block.Bytes)
+	priv, err := parsePrivateKey(secret)
 	if err != nil {
 		return nil
 	}
 
-	priv, ok := k.(*rsa.PrivateKey)
-	if !ok {
-		return nil
+	return priv
+}
+
+// parsePrivateKey decodes a stored key. The key of another algorithm is nil.
+func parsePrivateKey(secret string) (*rsa.PrivateKey, error) {
+	var der []byte
+	if block, _ := pem.Decode([]byte(secret)); block != nil {
+		der = block.Bytes
 	}
 
-	return priv
+	k, err := x509.ParsePKCS8PrivateKey(der)
+	if err != nil {
+		return nil, err
+	}
+
+	priv, _ := k.(*rsa.PrivateKey)
+
+	return priv, nil
 }
 
 // keyTypeOf returns the keyType of a stored key.

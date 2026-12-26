@@ -8,13 +8,14 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/cost"
 	"github.com/stackshy/cloudemu/v2/services/savingsplans/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -28,6 +29,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateSavingsPlan(ctx context.Context, in *driver.CreateInput) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateSavingsPlan(ctx, in)
 	}
@@ -38,6 +42,9 @@ func (a *API) CreateSavingsPlan(ctx context.Context, in *driver.CreateInput) (st
 }
 
 func (a *API) DeleteQueuedSavingsPlan(ctx context.Context, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteQueuedSavingsPlan(ctx, id)
 	}
@@ -48,6 +55,9 @@ func (a *API) DeleteQueuedSavingsPlan(ctx context.Context, id string) error {
 }
 
 func (a *API) DescribeSavingsPlanRates(ctx context.Context, id string) ([]driver.Rate, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeSavingsPlanRates(ctx, id)
 	}
@@ -58,6 +68,9 @@ func (a *API) DescribeSavingsPlanRates(ctx context.Context, id string) ([]driver
 }
 
 func (a *API) DescribeSavingsPlans(ctx context.Context, f *driver.PlanFilter) ([]driver.Plan, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeSavingsPlans(ctx, f)
 	}
@@ -68,6 +81,9 @@ func (a *API) DescribeSavingsPlans(ctx context.Context, f *driver.PlanFilter) ([
 }
 
 func (a *API) DescribeSavingsPlansOfferingRates(ctx context.Context, offeringIDs []string) ([]driver.OfferingRate, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeSavingsPlansOfferingRates(ctx, offeringIDs)
 	}
@@ -80,6 +96,9 @@ func (a *API) DescribeSavingsPlansOfferingRates(ctx context.Context, offeringIDs
 }
 
 func (a *API) DescribeSavingsPlansOfferings(ctx context.Context, f *driver.OfferingFilter) ([]driver.Offering, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeSavingsPlansOfferings(ctx, f)
 	}
@@ -92,6 +111,9 @@ func (a *API) DescribeSavingsPlansOfferings(ctx context.Context, f *driver.Offer
 }
 
 func (a *API) ListActive(ctx context.Context, at time.Time) ([]cost.Commitment, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListActive(ctx, at)
 	}
@@ -102,6 +124,9 @@ func (a *API) ListActive(ctx context.Context, at time.Time) ([]cost.Commitment, 
 }
 
 func (a *API) ListReportCommitments(ctx context.Context, start time.Time, end time.Time) ([]cost.Commitment, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListReportCommitments(ctx, start, end)
 	}
@@ -114,6 +139,9 @@ func (a *API) ListReportCommitments(ctx context.Context, start time.Time, end ti
 }
 
 func (a *API) ListTagsForResource(ctx context.Context, arn string) (map[string]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTagsForResource(ctx, arn)
 	}
@@ -124,6 +152,9 @@ func (a *API) ListTagsForResource(ctx context.Context, arn string) (map[string]s
 }
 
 func (a *API) TagResource(ctx context.Context, arn string, tags map[string]string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TagResource(ctx, arn, tags)
 	}
@@ -134,6 +165,9 @@ func (a *API) TagResource(ctx context.Context, arn string, tags map[string]strin
 }
 
 func (a *API) UntagResource(ctx context.Context, arn string, keys []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UntagResource(ctx, arn, keys)
 	}

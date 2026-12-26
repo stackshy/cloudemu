@@ -220,12 +220,22 @@ func compareRatchet(rule string, lines []ratchetLine, sites []site) ([]string, [
 
 		switch pos := at[key]; {
 		case !ok:
-			problems = append(problems, fmt.Sprintf("%s: new %s site %s: %s; a ratchet line is only for a site that "+
-				"an open issue already owns", pos[0], rule, key, fix))
+			all := ""
+			if len(pos) > 1 {
+				all = fmt.Sprintf(" with %d sites (%s)", len(pos), byFile(pos))
+			}
+
+			problems = append(problems, fmt.Sprintf("%s: new %s site %s%s: %s; a ratchet line is only for a site that "+
+				"an open issue already owns", pos[0], rule, key, all, fix))
 		case len(pos) > l.Count:
+			where := pos[0]
+			if !strings.Contains(key, ".go") {
+				where = key // a package or type: the first site is hardly the new one
+			}
+
 			problems = append(problems, fmt.Sprintf("%s: new %s site in %s: it holds %d sites (%s), testdata/%s.txt:%d "+
-				"counts %d: %s; a listed declaration does not cover a new site in it", pos[0], rule, key,
-				len(pos), strings.Join(pos, ", "), rule, l.Line, l.Count, fix))
+				"counts %d: %s; a listed declaration does not cover a new site in it", where, rule, key,
+				len(pos), byFile(pos), rule, l.Line, l.Count, fix))
 		}
 	}
 
@@ -254,6 +264,27 @@ func compareRatchet(rule string, lines []ratchetLine, sites []site) ([]string, [
 	return problems, kept
 }
 
+// byFile joins positions as path:3,9: the sites of one file share its path,
+// so the list of a whole package stays readable.
+func byFile(pos []string) string {
+	var out []string
+
+	last := ""
+
+	for _, p := range pos {
+		file, line, _ := strings.Cut(p, ":")
+		if file == last {
+			out[len(out)-1] += "," + line
+
+			continue
+		}
+
+		out, last = append(out, p), file
+	}
+
+	return strings.Join(out, " ")
+}
+
 // ratchetRules says, for a ratchet whose sites carry no reason of their
 // own, what the rule is and how to fix a new site. The other ratchets say it
 // in the site or keep "fix it".
@@ -264,6 +295,11 @@ func ratchetRules() map[string]string {
 		"handler_gate_stages": "a handler runs no gate stage of its own; the listener's gate chain authenticates, " +
 			"authorizes, checks the parent and locks and records the audit event (contract 1). Return a cerrors " +
 			"code and let the gate and the codec answer",
+		"handler_rules": "a handler only decodes the request, calls the driver and encodes the reply (contract 1). A new " +
+			"check, not-found or conflict answer, or default value in it is a rule of the service. Move it into " +
+			"providers/<cloud>/<svc>: return cerrors.New(code, msg) there, and let the handler write the driver's error " +
+			"with the codec's error mapper. The count is per package, so renaming or splitting a file does not change it; " +
+			"your diff shows which of the listed lines is new",
 		"interceptors": "the latency of a driver call is added in one place (contract 1). " +
 			"Call the driver and drop the wait",
 		"metrics_store": "a monitoring provider keeps metric data in internal/monitoring/metricstore, which bounds it by " +
@@ -274,6 +310,9 @@ func ratchetRules() map[string]string {
 			"never a provider package (contract 1). Add the method to the driver interface and call it there",
 		"server_state": "state lives only in providers: cmd/, server/, services/, features/ and internal/ hold no " +
 			"resource state (contract 1). Move it into the provider and reach it through the driver",
+		"server_stored_fields": "this type is state that still sits outside the providers, and it may not grow (contract 1). " +
+			"Move the new field, with the state it belongs to, into providers/<cloud>/<svc> and reach it through a " +
+			"services/<svc>/driver method",
 	}
 }
 
