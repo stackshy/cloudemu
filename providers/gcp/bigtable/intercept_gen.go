@@ -8,12 +8,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	btdriver "github.com/stackshy/cloudemu/v2/services/bigtable/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -27,6 +28,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CheckConsistency(ctx context.Context, name string, token string) (bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CheckConsistency(ctx, name, token)
 	}
@@ -37,6 +41,9 @@ func (a *API) CheckConsistency(ctx context.Context, name string, token string) (
 }
 
 func (a *API) CopyBackup(ctx context.Context, cfg btdriver.CopyBackupConfig) (*btdriver.Backup, *btdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CopyBackup(ctx, cfg)
 	}
@@ -49,6 +56,9 @@ func (a *API) CopyBackup(ctx context.Context, cfg btdriver.CopyBackupConfig) (*b
 }
 
 func (a *API) CreateAppProfile(ctx context.Context, cfg btdriver.CreateAppProfileConfig) (*btdriver.AppProfile, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateAppProfile(ctx, cfg)
 	}
@@ -59,6 +69,9 @@ func (a *API) CreateAppProfile(ctx context.Context, cfg btdriver.CreateAppProfil
 }
 
 func (a *API) CreateBackup(ctx context.Context, cfg btdriver.CreateBackupConfig) (*btdriver.Backup, *btdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateBackup(ctx, cfg)
 	}
@@ -71,6 +84,9 @@ func (a *API) CreateBackup(ctx context.Context, cfg btdriver.CreateBackupConfig)
 }
 
 func (a *API) CreateCluster(ctx context.Context, cfg btdriver.CreateClusterConfig) (*btdriver.Cluster, *btdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateCluster(ctx, cfg)
 	}
@@ -83,6 +99,9 @@ func (a *API) CreateCluster(ctx context.Context, cfg btdriver.CreateClusterConfi
 }
 
 func (a *API) CreateInstance(ctx context.Context, cfg btdriver.CreateInstanceConfig) (*btdriver.Instance, *btdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateInstance(ctx, cfg)
 	}
@@ -95,6 +114,9 @@ func (a *API) CreateInstance(ctx context.Context, cfg btdriver.CreateInstanceCon
 }
 
 func (a *API) CreateTable(ctx context.Context, cfg btdriver.CreateTableConfig) (*btdriver.Table, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateTable(ctx, cfg)
 	}
@@ -105,6 +127,9 @@ func (a *API) CreateTable(ctx context.Context, cfg btdriver.CreateTableConfig) (
 }
 
 func (a *API) DeleteAppProfile(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteAppProfile(ctx, name)
 	}
@@ -115,6 +140,9 @@ func (a *API) DeleteAppProfile(ctx context.Context, name string) error {
 }
 
 func (a *API) DeleteBackup(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteBackup(ctx, name)
 	}
@@ -125,6 +153,9 @@ func (a *API) DeleteBackup(ctx context.Context, name string) error {
 }
 
 func (a *API) DeleteCluster(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteCluster(ctx, name)
 	}
@@ -135,6 +166,9 @@ func (a *API) DeleteCluster(ctx context.Context, name string) error {
 }
 
 func (a *API) DeleteInstance(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteInstance(ctx, name)
 	}
@@ -145,6 +179,9 @@ func (a *API) DeleteInstance(ctx context.Context, name string) error {
 }
 
 func (a *API) DeleteTable(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteTable(ctx, name)
 	}
@@ -155,6 +192,9 @@ func (a *API) DeleteTable(ctx context.Context, name string) error {
 }
 
 func (a *API) DropRowRange(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DropRowRange(ctx, name)
 	}
@@ -165,6 +205,9 @@ func (a *API) DropRowRange(ctx context.Context, name string) error {
 }
 
 func (a *API) GenerateConsistencyToken(ctx context.Context, name string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GenerateConsistencyToken(ctx, name)
 	}
@@ -175,6 +218,9 @@ func (a *API) GenerateConsistencyToken(ctx context.Context, name string) (string
 }
 
 func (a *API) GetAppProfile(ctx context.Context, name string) (*btdriver.AppProfile, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetAppProfile(ctx, name)
 	}
@@ -185,6 +231,9 @@ func (a *API) GetAppProfile(ctx context.Context, name string) (*btdriver.AppProf
 }
 
 func (a *API) GetBackup(ctx context.Context, name string) (*btdriver.Backup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetBackup(ctx, name)
 	}
@@ -195,6 +244,9 @@ func (a *API) GetBackup(ctx context.Context, name string) (*btdriver.Backup, err
 }
 
 func (a *API) GetCluster(ctx context.Context, name string) (*btdriver.Cluster, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetCluster(ctx, name)
 	}
@@ -205,6 +257,9 @@ func (a *API) GetCluster(ctx context.Context, name string) (*btdriver.Cluster, e
 }
 
 func (a *API) GetClusterMemoryLayer(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetClusterMemoryLayer(ctx, name)
 	}
@@ -215,6 +270,9 @@ func (a *API) GetClusterMemoryLayer(ctx context.Context, name string) error {
 }
 
 func (a *API) GetIamPolicy(ctx context.Context, resource string) (*btdriver.Policy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetIamPolicy(ctx, resource)
 	}
@@ -225,6 +283,9 @@ func (a *API) GetIamPolicy(ctx context.Context, resource string) (*btdriver.Poli
 }
 
 func (a *API) GetInstance(ctx context.Context, name string) (*btdriver.Instance, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetInstance(ctx, name)
 	}
@@ -235,6 +296,9 @@ func (a *API) GetInstance(ctx context.Context, name string) (*btdriver.Instance,
 }
 
 func (a *API) GetOperation(ctx context.Context, name string) (*btdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetOperation(ctx, name)
 	}
@@ -245,6 +309,9 @@ func (a *API) GetOperation(ctx context.Context, name string) (*btdriver.Operatio
 }
 
 func (a *API) GetTable(ctx context.Context, name string) (*btdriver.Table, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetTable(ctx, name)
 	}
@@ -255,6 +322,9 @@ func (a *API) GetTable(ctx context.Context, name string) (*btdriver.Table, error
 }
 
 func (a *API) ListAppProfiles(ctx context.Context, instance string) ([]btdriver.AppProfile, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListAppProfiles(ctx, instance)
 	}
@@ -265,6 +335,9 @@ func (a *API) ListAppProfiles(ctx context.Context, instance string) ([]btdriver.
 }
 
 func (a *API) ListBackups(ctx context.Context, cluster string) ([]btdriver.Backup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListBackups(ctx, cluster)
 	}
@@ -275,6 +348,9 @@ func (a *API) ListBackups(ctx context.Context, cluster string) ([]btdriver.Backu
 }
 
 func (a *API) ListClusters(ctx context.Context, instance string) ([]btdriver.Cluster, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListClusters(ctx, instance)
 	}
@@ -285,6 +361,9 @@ func (a *API) ListClusters(ctx context.Context, instance string) ([]btdriver.Clu
 }
 
 func (a *API) ListInstances(ctx context.Context, project string) ([]btdriver.Instance, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListInstances(ctx, project)
 	}
@@ -295,6 +374,9 @@ func (a *API) ListInstances(ctx context.Context, project string) ([]btdriver.Ins
 }
 
 func (a *API) ListTables(ctx context.Context, instance string) ([]btdriver.Table, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTables(ctx, instance)
 	}
@@ -305,6 +387,9 @@ func (a *API) ListTables(ctx context.Context, instance string) ([]btdriver.Table
 }
 
 func (a *API) ModifyColumnFamilies(ctx context.Context, name string, mods []btdriver.ColumnFamilyModification) (*btdriver.Table, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ModifyColumnFamilies(ctx, name, mods)
 	}
@@ -317,6 +402,9 @@ func (a *API) ModifyColumnFamilies(ctx context.Context, name string, mods []btdr
 }
 
 func (a *API) PartialUpdateInstance(ctx context.Context, name string, cfg btdriver.UpdateInstanceConfig) (*btdriver.Instance, *btdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PartialUpdateInstance(ctx, name, cfg)
 	}
@@ -329,6 +417,9 @@ func (a *API) PartialUpdateInstance(ctx context.Context, name string, cfg btdriv
 }
 
 func (a *API) RestoreTable(ctx context.Context, parent string, tableID string, backup string) (*btdriver.Table, *btdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RestoreTable(ctx, parent, tableID, backup)
 	}
@@ -341,6 +432,9 @@ func (a *API) RestoreTable(ctx context.Context, parent string, tableID string, b
 }
 
 func (a *API) SetIamPolicy(ctx context.Context, resource string, policy btdriver.Policy) (*btdriver.Policy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SetIamPolicy(ctx, resource, policy)
 	}
@@ -351,6 +445,9 @@ func (a *API) SetIamPolicy(ctx context.Context, resource string, policy btdriver
 }
 
 func (a *API) TestIamPermissions(ctx context.Context, resource string, permissions []string) ([]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TestIamPermissions(ctx, resource, permissions)
 	}
@@ -363,6 +460,9 @@ func (a *API) TestIamPermissions(ctx context.Context, resource string, permissio
 }
 
 func (a *API) UndeleteTable(ctx context.Context, name string) (*btdriver.Table, *btdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UndeleteTable(ctx, name)
 	}
@@ -375,6 +475,9 @@ func (a *API) UndeleteTable(ctx context.Context, name string) (*btdriver.Table, 
 }
 
 func (a *API) UpdateAppProfile(ctx context.Context, name string, cfg btdriver.CreateAppProfileConfig) (*btdriver.AppProfile, *btdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateAppProfile(ctx, name, cfg)
 	}
@@ -387,6 +490,9 @@ func (a *API) UpdateAppProfile(ctx context.Context, name string, cfg btdriver.Cr
 }
 
 func (a *API) UpdateBackup(ctx context.Context, name string, expireTime time.Time) (*btdriver.Backup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateBackup(ctx, name, expireTime)
 	}
@@ -397,6 +503,9 @@ func (a *API) UpdateBackup(ctx context.Context, name string, expireTime time.Tim
 }
 
 func (a *API) UpdateCluster(ctx context.Context, name string, serveNodes int, autoscaling *btdriver.Autoscaling) (*btdriver.Cluster, *btdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateCluster(ctx, name, serveNodes, autoscaling)
 	}
@@ -411,6 +520,9 @@ func (a *API) UpdateCluster(ctx context.Context, name string, serveNodes int, au
 }
 
 func (a *API) UpdateInstance(ctx context.Context, name string, cfg btdriver.UpdateInstanceConfig) (*btdriver.Instance, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateInstance(ctx, name, cfg)
 	}
@@ -421,6 +533,9 @@ func (a *API) UpdateInstance(ctx context.Context, name string, cfg btdriver.Upda
 }
 
 func (a *API) UpdateTable(ctx context.Context, name string, deletionProtection *bool) (*btdriver.Table, *btdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateTable(ctx, name, deletionProtection)
 	}

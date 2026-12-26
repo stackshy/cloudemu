@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	acmdriver "github.com/stackshy/cloudemu/v2/services/accesscontextmanager/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateAccessLevel(ctx context.Context, cfg *acmdriver.ChildConfig) (*acmdriver.Child, *acmdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateAccessLevel(ctx, cfg)
 	}
@@ -38,6 +42,9 @@ func (a *API) CreateAccessLevel(ctx context.Context, cfg *acmdriver.ChildConfig)
 }
 
 func (a *API) CreatePolicy(ctx context.Context, cfg *acmdriver.PolicyConfig) (*acmdriver.Policy, *acmdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreatePolicy(ctx, cfg)
 	}
@@ -50,6 +57,9 @@ func (a *API) CreatePolicy(ctx context.Context, cfg *acmdriver.PolicyConfig) (*a
 }
 
 func (a *API) CreateServicePerimeter(ctx context.Context, cfg *acmdriver.ChildConfig) (*acmdriver.Child, *acmdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateServicePerimeter(ctx, cfg)
 	}
@@ -62,6 +72,9 @@ func (a *API) CreateServicePerimeter(ctx context.Context, cfg *acmdriver.ChildCo
 }
 
 func (a *API) DeleteAccessLevel(ctx context.Context, arg1 string, id string) (*acmdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteAccessLevel(ctx, arg1, id)
 	}
@@ -74,6 +87,9 @@ func (a *API) DeleteAccessLevel(ctx context.Context, arg1 string, id string) (*a
 }
 
 func (a *API) DeletePolicy(ctx context.Context, number string) (*acmdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeletePolicy(ctx, number)
 	}
@@ -84,6 +100,9 @@ func (a *API) DeletePolicy(ctx context.Context, number string) (*acmdriver.Opera
 }
 
 func (a *API) DeleteServicePerimeter(ctx context.Context, arg1 string, id string) (*acmdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteServicePerimeter(ctx, arg1, id)
 	}
@@ -96,6 +115,9 @@ func (a *API) DeleteServicePerimeter(ctx context.Context, arg1 string, id string
 }
 
 func (a *API) GetAccessLevel(ctx context.Context, arg1 string, id string) (*acmdriver.Child, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetAccessLevel(ctx, arg1, id)
 	}
@@ -106,6 +128,9 @@ func (a *API) GetAccessLevel(ctx context.Context, arg1 string, id string) (*acmd
 }
 
 func (a *API) GetOperation(ctx context.Context, name string) (*acmdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetOperation(ctx, name)
 	}
@@ -116,6 +141,9 @@ func (a *API) GetOperation(ctx context.Context, name string) (*acmdriver.Operati
 }
 
 func (a *API) GetPolicy(ctx context.Context, number string) (*acmdriver.Policy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetPolicy(ctx, number)
 	}
@@ -126,6 +154,9 @@ func (a *API) GetPolicy(ctx context.Context, number string) (*acmdriver.Policy, 
 }
 
 func (a *API) GetServicePerimeter(ctx context.Context, arg1 string, id string) (*acmdriver.Child, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetServicePerimeter(ctx, arg1, id)
 	}
@@ -136,6 +167,9 @@ func (a *API) GetServicePerimeter(ctx context.Context, arg1 string, id string) (
 }
 
 func (a *API) HasOperation(ctx context.Context, name string) bool {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.HasOperation(ctx, name)
 	}
@@ -146,6 +180,9 @@ func (a *API) HasOperation(ctx context.Context, name string) bool {
 }
 
 func (a *API) ListAccessLevels(ctx context.Context, arg1 string) ([]acmdriver.Child, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListAccessLevels(ctx, arg1)
 	}
@@ -156,6 +193,9 @@ func (a *API) ListAccessLevels(ctx context.Context, arg1 string) ([]acmdriver.Ch
 }
 
 func (a *API) ListPolicies(ctx context.Context, parent string) ([]acmdriver.Policy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListPolicies(ctx, parent)
 	}
@@ -166,6 +206,9 @@ func (a *API) ListPolicies(ctx context.Context, parent string) ([]acmdriver.Poli
 }
 
 func (a *API) ListServicePerimeters(ctx context.Context, arg1 string) ([]acmdriver.Child, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListServicePerimeters(ctx, arg1)
 	}
@@ -176,6 +219,9 @@ func (a *API) ListServicePerimeters(ctx context.Context, arg1 string) ([]acmdriv
 }
 
 func (a *API) PatchAccessLevel(ctx context.Context, cfg *acmdriver.ChildConfig, mask []string) (*acmdriver.Child, *acmdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PatchAccessLevel(ctx, cfg, mask)
 	}
@@ -188,6 +234,9 @@ func (a *API) PatchAccessLevel(ctx context.Context, cfg *acmdriver.ChildConfig, 
 }
 
 func (a *API) PatchPolicy(ctx context.Context, number string, cfg *acmdriver.PolicyConfig, mask []string) (*acmdriver.Policy, *acmdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PatchPolicy(ctx, number, cfg, mask)
 	}
@@ -200,6 +249,9 @@ func (a *API) PatchPolicy(ctx context.Context, number string, cfg *acmdriver.Pol
 }
 
 func (a *API) PatchServicePerimeter(ctx context.Context, cfg *acmdriver.ChildConfig, mask []string) (*acmdriver.Child, *acmdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PatchServicePerimeter(ctx, cfg, mask)
 	}

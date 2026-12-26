@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	msdriver "github.com/stackshy/cloudemu/v2/services/metastore/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateService(ctx context.Context, cfg *msdriver.Config) (*msdriver.Resource, *msdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateService(ctx, cfg)
 	}
@@ -38,6 +42,9 @@ func (a *API) CreateService(ctx context.Context, cfg *msdriver.Config) (*msdrive
 }
 
 func (a *API) DeleteService(ctx context.Context, project string, location string, id string) (*msdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteService(ctx, project, location, id)
 	}
@@ -50,6 +57,9 @@ func (a *API) DeleteService(ctx context.Context, project string, location string
 }
 
 func (a *API) GetOperation(ctx context.Context, name string) (*msdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetOperation(ctx, name)
 	}
@@ -60,6 +70,9 @@ func (a *API) GetOperation(ctx context.Context, name string) (*msdriver.Operatio
 }
 
 func (a *API) GetService(ctx context.Context, project string, location string, id string) (*msdriver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetService(ctx, project, location, id)
 	}
@@ -72,6 +85,9 @@ func (a *API) GetService(ctx context.Context, project string, location string, i
 }
 
 func (a *API) ListServices(ctx context.Context, project string, location string) ([]msdriver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListServices(ctx, project, location)
 	}
@@ -84,6 +100,9 @@ func (a *API) ListServices(ctx context.Context, project string, location string)
 }
 
 func (a *API) PatchService(ctx context.Context, cfg *msdriver.Config, mask []string) (*msdriver.Resource, *msdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PatchService(ctx, cfg, mask)
 	}

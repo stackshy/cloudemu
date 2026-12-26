@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/athena/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) BatchGetNamedQuery(ctx context.Context, ids []string) ([]driver.NamedQuery, []driver.UnprocessedID, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.BatchGetNamedQuery(ctx, ids)
 	}
@@ -38,6 +42,9 @@ func (a *API) BatchGetNamedQuery(ctx context.Context, ids []string) ([]driver.Na
 }
 
 func (a *API) BatchGetPreparedStatement(ctx context.Context, workGroup string, names []string) ([]driver.PreparedStatement, []driver.UnprocessedID, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.BatchGetPreparedStatement(ctx, workGroup, names)
 	}
@@ -50,6 +57,9 @@ func (a *API) BatchGetPreparedStatement(ctx context.Context, workGroup string, n
 }
 
 func (a *API) BatchGetQueryExecution(ctx context.Context, ids []string) ([]driver.QueryExecution, []driver.UnprocessedID, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.BatchGetQueryExecution(ctx, ids)
 	}
@@ -62,6 +72,9 @@ func (a *API) BatchGetQueryExecution(ctx context.Context, ids []string) ([]drive
 }
 
 func (a *API) CreateDataCatalog(ctx context.Context, in driver.CreateDataCatalogInput) (*driver.DataCatalog, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateDataCatalog(ctx, in)
 	}
@@ -72,6 +85,9 @@ func (a *API) CreateDataCatalog(ctx context.Context, in driver.CreateDataCatalog
 }
 
 func (a *API) CreateNamedQuery(ctx context.Context, nq driver.NamedQuery) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateNamedQuery(ctx, nq)
 	}
@@ -82,6 +98,9 @@ func (a *API) CreateNamedQuery(ctx context.Context, nq driver.NamedQuery) (strin
 }
 
 func (a *API) CreatePreparedStatement(ctx context.Context, ps driver.PreparedStatement) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreatePreparedStatement(ctx, ps)
 	}
@@ -92,6 +111,9 @@ func (a *API) CreatePreparedStatement(ctx context.Context, ps driver.PreparedSta
 }
 
 func (a *API) CreateWorkGroup(ctx context.Context, wg driver.WorkGroup) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateWorkGroup(ctx, wg)
 	}
@@ -102,6 +124,9 @@ func (a *API) CreateWorkGroup(ctx context.Context, wg driver.WorkGroup) error {
 }
 
 func (a *API) DeleteDataCatalog(ctx context.Context, name string, deleteCatalogOnly bool) (*driver.DataCatalog, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteDataCatalog(ctx, name, deleteCatalogOnly)
 	}
@@ -114,6 +139,9 @@ func (a *API) DeleteDataCatalog(ctx context.Context, name string, deleteCatalogO
 }
 
 func (a *API) DeleteNamedQuery(ctx context.Context, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteNamedQuery(ctx, id)
 	}
@@ -124,6 +152,9 @@ func (a *API) DeleteNamedQuery(ctx context.Context, id string) error {
 }
 
 func (a *API) DeletePreparedStatement(ctx context.Context, workGroup string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeletePreparedStatement(ctx, workGroup, name)
 	}
@@ -134,6 +165,9 @@ func (a *API) DeletePreparedStatement(ctx context.Context, workGroup string, nam
 }
 
 func (a *API) DeleteWorkGroup(ctx context.Context, name string, recursive bool) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteWorkGroup(ctx, name, recursive)
 	}
@@ -144,6 +178,9 @@ func (a *API) DeleteWorkGroup(ctx context.Context, name string, recursive bool) 
 }
 
 func (a *API) GetDataCatalog(ctx context.Context, name string) (*driver.DataCatalog, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetDataCatalog(ctx, name)
 	}
@@ -154,6 +191,9 @@ func (a *API) GetDataCatalog(ctx context.Context, name string) (*driver.DataCata
 }
 
 func (a *API) GetDatabase(ctx context.Context, catalogName string, databaseName string) (*driver.Database, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetDatabase(ctx, catalogName, databaseName)
 	}
@@ -166,6 +206,9 @@ func (a *API) GetDatabase(ctx context.Context, catalogName string, databaseName 
 }
 
 func (a *API) GetNamedQuery(ctx context.Context, id string) (*driver.NamedQuery, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetNamedQuery(ctx, id)
 	}
@@ -176,6 +219,9 @@ func (a *API) GetNamedQuery(ctx context.Context, id string) (*driver.NamedQuery,
 }
 
 func (a *API) GetPreparedStatement(ctx context.Context, workGroup string, name string) (*driver.PreparedStatement, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetPreparedStatement(ctx, workGroup, name)
 	}
@@ -188,6 +234,9 @@ func (a *API) GetPreparedStatement(ctx context.Context, workGroup string, name s
 }
 
 func (a *API) GetQueryExecution(ctx context.Context, id string) (*driver.QueryExecution, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetQueryExecution(ctx, id)
 	}
@@ -198,6 +247,9 @@ func (a *API) GetQueryExecution(ctx context.Context, id string) (*driver.QueryEx
 }
 
 func (a *API) GetQueryResults(ctx context.Context, id string, arg2 driver.Pagination) (*driver.QueryResults, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetQueryResults(ctx, id, arg2)
 	}
@@ -208,6 +260,9 @@ func (a *API) GetQueryResults(ctx context.Context, id string, arg2 driver.Pagina
 }
 
 func (a *API) GetQueryRuntimeStatistics(ctx context.Context, id string) (*driver.QueryRuntimeStatistics, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetQueryRuntimeStatistics(ctx, id)
 	}
@@ -220,6 +275,9 @@ func (a *API) GetQueryRuntimeStatistics(ctx context.Context, id string) (*driver
 }
 
 func (a *API) GetTableMetadata(ctx context.Context, catalogName string, databaseName string, tableName string) (*driver.TableMetadata, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetTableMetadata(ctx, catalogName, databaseName, tableName)
 	}
@@ -234,6 +292,9 @@ func (a *API) GetTableMetadata(ctx context.Context, catalogName string, database
 }
 
 func (a *API) GetWorkGroup(ctx context.Context, name string) (*driver.WorkGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetWorkGroup(ctx, name)
 	}
@@ -244,6 +305,9 @@ func (a *API) GetWorkGroup(ctx context.Context, name string) (*driver.WorkGroup,
 }
 
 func (a *API) ListDataCatalogs(ctx context.Context, page driver.Pagination) ([]driver.DataCatalogSummary, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListDataCatalogs(ctx, page)
 	}
@@ -256,6 +320,9 @@ func (a *API) ListDataCatalogs(ctx context.Context, page driver.Pagination) ([]d
 }
 
 func (a *API) ListDatabases(ctx context.Context, catalogName string, page driver.Pagination) ([]driver.Database, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListDatabases(ctx, catalogName, page)
 	}
@@ -268,6 +335,9 @@ func (a *API) ListDatabases(ctx context.Context, catalogName string, page driver
 }
 
 func (a *API) ListEngineVersions(ctx context.Context, page driver.Pagination) ([]driver.EngineVersion, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListEngineVersions(ctx, page)
 	}
@@ -280,6 +350,9 @@ func (a *API) ListEngineVersions(ctx context.Context, page driver.Pagination) ([
 }
 
 func (a *API) ListExecutors(ctx context.Context, arg1 string, arg2 driver.Pagination) ([]driver.ExecutorSummary, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListExecutors(ctx, arg1, arg2)
 	}
@@ -292,6 +365,9 @@ func (a *API) ListExecutors(ctx context.Context, arg1 string, arg2 driver.Pagina
 }
 
 func (a *API) ListNamedQueries(ctx context.Context, workGroup string, page driver.Pagination) ([]string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListNamedQueries(ctx, workGroup, page)
 	}
@@ -304,6 +380,9 @@ func (a *API) ListNamedQueries(ctx context.Context, workGroup string, page drive
 }
 
 func (a *API) ListPreparedStatements(ctx context.Context, workGroup string, page driver.Pagination) ([]driver.PreparedStatement, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListPreparedStatements(ctx, workGroup, page)
 	}
@@ -316,6 +395,9 @@ func (a *API) ListPreparedStatements(ctx context.Context, workGroup string, page
 }
 
 func (a *API) ListQueryExecutions(ctx context.Context, workGroup string, page driver.Pagination) ([]string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListQueryExecutions(ctx, workGroup, page)
 	}
@@ -328,6 +410,9 @@ func (a *API) ListQueryExecutions(ctx context.Context, workGroup string, page dr
 }
 
 func (a *API) ListTableMetadata(ctx context.Context, catalogName string, databaseName string, expression string, page driver.Pagination) ([]driver.TableMetadata, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTableMetadata(ctx, catalogName, databaseName, expression, page)
 	}
@@ -342,6 +427,9 @@ func (a *API) ListTableMetadata(ctx context.Context, catalogName string, databas
 }
 
 func (a *API) ListTagsForResource(ctx context.Context, resourceARN string) (map[string]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTagsForResource(ctx, resourceARN)
 	}
@@ -354,6 +442,9 @@ func (a *API) ListTagsForResource(ctx context.Context, resourceARN string) (map[
 }
 
 func (a *API) ListWorkGroups(ctx context.Context, page driver.Pagination) ([]driver.WorkGroupSummary, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListWorkGroups(ctx, page)
 	}
@@ -366,6 +457,9 @@ func (a *API) ListWorkGroups(ctx context.Context, page driver.Pagination) ([]dri
 }
 
 func (a *API) StartQueryExecution(ctx context.Context, in driver.StartQueryExecutionInput) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StartQueryExecution(ctx, in)
 	}
@@ -376,6 +470,9 @@ func (a *API) StartQueryExecution(ctx context.Context, in driver.StartQueryExecu
 }
 
 func (a *API) StopQueryExecution(ctx context.Context, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StopQueryExecution(ctx, id)
 	}
@@ -386,6 +483,9 @@ func (a *API) StopQueryExecution(ctx context.Context, id string) error {
 }
 
 func (a *API) TagResource(ctx context.Context, resourceARN string, tags map[string]string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TagResource(ctx, resourceARN, tags)
 	}
@@ -396,6 +496,9 @@ func (a *API) TagResource(ctx context.Context, resourceARN string, tags map[stri
 }
 
 func (a *API) UntagResource(ctx context.Context, resourceARN string, tagKeys []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UntagResource(ctx, resourceARN, tagKeys)
 	}
@@ -406,6 +509,9 @@ func (a *API) UntagResource(ctx context.Context, resourceARN string, tagKeys []s
 }
 
 func (a *API) UpdateDataCatalog(ctx context.Context, in driver.UpdateDataCatalogInput) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateDataCatalog(ctx, in)
 	}
@@ -416,6 +522,9 @@ func (a *API) UpdateDataCatalog(ctx context.Context, in driver.UpdateDataCatalog
 }
 
 func (a *API) UpdateNamedQuery(ctx context.Context, in driver.UpdateNamedQueryInput) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateNamedQuery(ctx, in)
 	}
@@ -426,6 +535,9 @@ func (a *API) UpdateNamedQuery(ctx context.Context, in driver.UpdateNamedQueryIn
 }
 
 func (a *API) UpdatePreparedStatement(ctx context.Context, ps driver.PreparedStatement) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdatePreparedStatement(ctx, ps)
 	}
@@ -436,6 +548,9 @@ func (a *API) UpdatePreparedStatement(ctx context.Context, ps driver.PreparedSta
 }
 
 func (a *API) UpdateWorkGroup(ctx context.Context, name string, upd driver.WorkGroupUpdate) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateWorkGroup(ctx, name, upd)
 	}

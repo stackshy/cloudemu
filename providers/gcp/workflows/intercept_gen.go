@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	wdriver "github.com/stackshy/cloudemu/v2/services/workflows/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateWorkflow(ctx context.Context, cfg *wdriver.Config) (*wdriver.Resource, *wdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateWorkflow(ctx, cfg)
 	}
@@ -38,6 +42,9 @@ func (a *API) CreateWorkflow(ctx context.Context, cfg *wdriver.Config) (*wdriver
 }
 
 func (a *API) DeleteWorkflow(ctx context.Context, project string, location string, id string) (*wdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteWorkflow(ctx, project, location, id)
 	}
@@ -50,6 +57,9 @@ func (a *API) DeleteWorkflow(ctx context.Context, project string, location strin
 }
 
 func (a *API) GetOperation(ctx context.Context, name string) (*wdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetOperation(ctx, name)
 	}
@@ -60,6 +70,9 @@ func (a *API) GetOperation(ctx context.Context, name string) (*wdriver.Operation
 }
 
 func (a *API) GetWorkflow(ctx context.Context, project string, location string, id string) (*wdriver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetWorkflow(ctx, project, location, id)
 	}
@@ -72,6 +85,9 @@ func (a *API) GetWorkflow(ctx context.Context, project string, location string, 
 }
 
 func (a *API) ListWorkflows(ctx context.Context, project string, location string) ([]wdriver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListWorkflows(ctx, project, location)
 	}
@@ -84,6 +100,9 @@ func (a *API) ListWorkflows(ctx context.Context, project string, location string
 }
 
 func (a *API) PatchWorkflow(ctx context.Context, cfg *wdriver.Config, mask []string) (*wdriver.Resource, *wdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PatchWorkflow(ctx, cfg, mask)
 	}

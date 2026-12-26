@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	idsdriver "github.com/stackshy/cloudemu/v2/services/cloudids/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateEndpoint(ctx context.Context, cfg *idsdriver.Config) (*idsdriver.Resource, *idsdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateEndpoint(ctx, cfg)
 	}
@@ -38,6 +42,9 @@ func (a *API) CreateEndpoint(ctx context.Context, cfg *idsdriver.Config) (*idsdr
 }
 
 func (a *API) DeleteEndpoint(ctx context.Context, project string, location string, id string) (*idsdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteEndpoint(ctx, project, location, id)
 	}
@@ -50,6 +57,9 @@ func (a *API) DeleteEndpoint(ctx context.Context, project string, location strin
 }
 
 func (a *API) GetEndpoint(ctx context.Context, project string, location string, id string) (*idsdriver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetEndpoint(ctx, project, location, id)
 	}
@@ -62,6 +72,9 @@ func (a *API) GetEndpoint(ctx context.Context, project string, location string, 
 }
 
 func (a *API) GetOperation(ctx context.Context, name string) (*idsdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetOperation(ctx, name)
 	}
@@ -72,6 +85,9 @@ func (a *API) GetOperation(ctx context.Context, name string) (*idsdriver.Operati
 }
 
 func (a *API) ListEndpoints(ctx context.Context, project string, location string) ([]idsdriver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListEndpoints(ctx, project, location)
 	}
@@ -84,6 +100,9 @@ func (a *API) ListEndpoints(ctx context.Context, project string, location string
 }
 
 func (a *API) PatchEndpoint(ctx context.Context, cfg *idsdriver.Config, mask []string) (*idsdriver.Resource, *idsdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PatchEndpoint(ctx, cfg, mask)
 	}

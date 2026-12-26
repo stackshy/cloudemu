@@ -8,12 +8,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/wafv2/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -27,6 +28,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) AssociateWebACL(ctx context.Context, webACLARN string, resourceARN string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AssociateWebACL(ctx, webACLARN, resourceARN)
 	}
@@ -37,6 +41,9 @@ func (a *API) AssociateWebACL(ctx context.Context, webACLARN string, resourceARN
 }
 
 func (a *API) CheckCapacity(ctx context.Context, scope string, rules json.RawMessage) (int64, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CheckCapacity(ctx, scope, rules)
 	}
@@ -47,6 +54,9 @@ func (a *API) CheckCapacity(ctx context.Context, scope string, rules json.RawMes
 }
 
 func (a *API) CreateAPIKey(ctx context.Context, scope string, tokenDomains []string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateAPIKey(ctx, scope, tokenDomains)
 	}
@@ -57,6 +67,9 @@ func (a *API) CreateAPIKey(ctx context.Context, scope string, tokenDomains []str
 }
 
 func (a *API) CreateIPSet(ctx context.Context, in driver.CreateIPSetInput) (*driver.IPSet, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateIPSet(ctx, in)
 	}
@@ -67,6 +80,9 @@ func (a *API) CreateIPSet(ctx context.Context, in driver.CreateIPSetInput) (*dri
 }
 
 func (a *API) CreateRegexPatternSet(ctx context.Context, in driver.CreateRegexPatternSetInput) (*driver.RegexPatternSet, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateRegexPatternSet(ctx, in)
 	}
@@ -79,6 +95,9 @@ func (a *API) CreateRegexPatternSet(ctx context.Context, in driver.CreateRegexPa
 }
 
 func (a *API) CreateRuleGroup(ctx context.Context, in driver.CreateRuleGroupInput) (*driver.RuleGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateRuleGroup(ctx, in)
 	}
@@ -89,6 +108,9 @@ func (a *API) CreateRuleGroup(ctx context.Context, in driver.CreateRuleGroupInpu
 }
 
 func (a *API) CreateWebACL(ctx context.Context, in driver.CreateWebACLInput) (*driver.WebACL, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateWebACL(ctx, in)
 	}
@@ -99,6 +121,9 @@ func (a *API) CreateWebACL(ctx context.Context, in driver.CreateWebACLInput) (*d
 }
 
 func (a *API) DeleteAPIKey(ctx context.Context, scope string, apiKey string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteAPIKey(ctx, scope, apiKey)
 	}
@@ -109,6 +134,9 @@ func (a *API) DeleteAPIKey(ctx context.Context, scope string, apiKey string) err
 }
 
 func (a *API) DeleteIPSet(ctx context.Context, ref driver.Ref, lockToken string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteIPSet(ctx, ref, lockToken)
 	}
@@ -119,6 +147,9 @@ func (a *API) DeleteIPSet(ctx context.Context, ref driver.Ref, lockToken string)
 }
 
 func (a *API) DeleteLoggingConfiguration(ctx context.Context, resourceARN string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteLoggingConfiguration(ctx, resourceARN)
 	}
@@ -129,6 +160,9 @@ func (a *API) DeleteLoggingConfiguration(ctx context.Context, resourceARN string
 }
 
 func (a *API) DeletePermissionPolicy(ctx context.Context, resourceARN string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeletePermissionPolicy(ctx, resourceARN)
 	}
@@ -139,6 +173,9 @@ func (a *API) DeletePermissionPolicy(ctx context.Context, resourceARN string) er
 }
 
 func (a *API) DeleteRegexPatternSet(ctx context.Context, ref driver.Ref, lockToken string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteRegexPatternSet(ctx, ref, lockToken)
 	}
@@ -149,6 +186,9 @@ func (a *API) DeleteRegexPatternSet(ctx context.Context, ref driver.Ref, lockTok
 }
 
 func (a *API) DeleteRuleGroup(ctx context.Context, ref driver.Ref, lockToken string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteRuleGroup(ctx, ref, lockToken)
 	}
@@ -159,6 +199,9 @@ func (a *API) DeleteRuleGroup(ctx context.Context, ref driver.Ref, lockToken str
 }
 
 func (a *API) DeleteWebACL(ctx context.Context, ref driver.Ref, lockToken string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteWebACL(ctx, ref, lockToken)
 	}
@@ -169,6 +212,9 @@ func (a *API) DeleteWebACL(ctx context.Context, ref driver.Ref, lockToken string
 }
 
 func (a *API) DisassociateWebACL(ctx context.Context, resourceARN string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DisassociateWebACL(ctx, resourceARN)
 	}
@@ -179,6 +225,9 @@ func (a *API) DisassociateWebACL(ctx context.Context, resourceARN string) error 
 }
 
 func (a *API) GetDecryptedAPIKey(ctx context.Context, scope string, apiKey string) (*driver.APIKeySummary, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetDecryptedAPIKey(ctx, scope, apiKey)
 	}
@@ -191,6 +240,9 @@ func (a *API) GetDecryptedAPIKey(ctx context.Context, scope string, apiKey strin
 }
 
 func (a *API) GetIPSet(ctx context.Context, ref driver.Ref) (*driver.IPSet, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetIPSet(ctx, ref)
 	}
@@ -201,6 +253,9 @@ func (a *API) GetIPSet(ctx context.Context, ref driver.Ref) (*driver.IPSet, erro
 }
 
 func (a *API) GetLoggingConfiguration(ctx context.Context, resourceARN string) (json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetLoggingConfiguration(ctx, resourceARN)
 	}
@@ -213,6 +268,9 @@ func (a *API) GetLoggingConfiguration(ctx context.Context, resourceARN string) (
 }
 
 func (a *API) GetPermissionPolicy(ctx context.Context, resourceARN string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetPermissionPolicy(ctx, resourceARN)
 	}
@@ -223,6 +281,9 @@ func (a *API) GetPermissionPolicy(ctx context.Context, resourceARN string) (stri
 }
 
 func (a *API) GetRegexPatternSet(ctx context.Context, ref driver.Ref) (*driver.RegexPatternSet, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetRegexPatternSet(ctx, ref)
 	}
@@ -233,6 +294,9 @@ func (a *API) GetRegexPatternSet(ctx context.Context, ref driver.Ref) (*driver.R
 }
 
 func (a *API) GetRuleGroup(ctx context.Context, ref driver.Ref) (*driver.RuleGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetRuleGroup(ctx, ref)
 	}
@@ -243,6 +307,9 @@ func (a *API) GetRuleGroup(ctx context.Context, ref driver.Ref) (*driver.RuleGro
 }
 
 func (a *API) GetSampledRequests(ctx context.Context, in driver.GetSampledRequestsInput) (*driver.SampledRequests, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetSampledRequests(ctx, in)
 	}
@@ -253,6 +320,9 @@ func (a *API) GetSampledRequests(ctx context.Context, in driver.GetSampledReques
 }
 
 func (a *API) GetWebACL(ctx context.Context, ref driver.Ref) (*driver.WebACL, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetWebACL(ctx, ref)
 	}
@@ -263,6 +333,9 @@ func (a *API) GetWebACL(ctx context.Context, ref driver.Ref) (*driver.WebACL, er
 }
 
 func (a *API) GetWebACLForResource(ctx context.Context, resourceARN string) (*driver.WebACL, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetWebACLForResource(ctx, resourceARN)
 	}
@@ -275,6 +348,9 @@ func (a *API) GetWebACLForResource(ctx context.Context, resourceARN string) (*dr
 }
 
 func (a *API) ListAPIKeys(ctx context.Context, scope string) ([]driver.APIKeySummary, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListAPIKeys(ctx, scope)
 	}
@@ -285,6 +361,9 @@ func (a *API) ListAPIKeys(ctx context.Context, scope string) ([]driver.APIKeySum
 }
 
 func (a *API) ListIPSets(ctx context.Context, scope string) ([]driver.IPSet, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListIPSets(ctx, scope)
 	}
@@ -295,6 +374,9 @@ func (a *API) ListIPSets(ctx context.Context, scope string) ([]driver.IPSet, err
 }
 
 func (a *API) ListLoggingConfigurations(ctx context.Context, scope string) ([]json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListLoggingConfigurations(ctx, scope)
 	}
@@ -307,6 +389,9 @@ func (a *API) ListLoggingConfigurations(ctx context.Context, scope string) ([]js
 }
 
 func (a *API) ListRegexPatternSets(ctx context.Context, scope string) ([]driver.RegexPatternSet, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListRegexPatternSets(ctx, scope)
 	}
@@ -319,6 +404,9 @@ func (a *API) ListRegexPatternSets(ctx context.Context, scope string) ([]driver.
 }
 
 func (a *API) ListResourcesForWebACL(ctx context.Context, webACLARN string, resourceType string) ([]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListResourcesForWebACL(ctx, webACLARN, resourceType)
 	}
@@ -331,6 +419,9 @@ func (a *API) ListResourcesForWebACL(ctx context.Context, webACLARN string, reso
 }
 
 func (a *API) ListRuleGroups(ctx context.Context, scope string) ([]driver.RuleGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListRuleGroups(ctx, scope)
 	}
@@ -341,6 +432,9 @@ func (a *API) ListRuleGroups(ctx context.Context, scope string) ([]driver.RuleGr
 }
 
 func (a *API) ListTagsForResource(ctx context.Context, arn string) (string, map[string]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTagsForResource(ctx, arn)
 	}
@@ -353,6 +447,9 @@ func (a *API) ListTagsForResource(ctx context.Context, arn string) (string, map[
 }
 
 func (a *API) ListWebACLs(ctx context.Context, scope string) ([]driver.WebACL, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListWebACLs(ctx, scope)
 	}
@@ -363,6 +460,9 @@ func (a *API) ListWebACLs(ctx context.Context, scope string) ([]driver.WebACL, e
 }
 
 func (a *API) PutLoggingConfiguration(ctx context.Context, cfg json.RawMessage) (json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutLoggingConfiguration(ctx, cfg)
 	}
@@ -373,6 +473,9 @@ func (a *API) PutLoggingConfiguration(ctx context.Context, cfg json.RawMessage) 
 }
 
 func (a *API) PutPermissionPolicy(ctx context.Context, resourceARN string, policy string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutPermissionPolicy(ctx, resourceARN, policy)
 	}
@@ -383,6 +486,9 @@ func (a *API) PutPermissionPolicy(ctx context.Context, resourceARN string, polic
 }
 
 func (a *API) TagResource(ctx context.Context, arn string, tags map[string]string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TagResource(ctx, arn, tags)
 	}
@@ -393,6 +499,9 @@ func (a *API) TagResource(ctx context.Context, arn string, tags map[string]strin
 }
 
 func (a *API) UntagResource(ctx context.Context, arn string, tagKeys []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UntagResource(ctx, arn, tagKeys)
 	}
@@ -403,6 +512,9 @@ func (a *API) UntagResource(ctx context.Context, arn string, tagKeys []string) e
 }
 
 func (a *API) UpdateIPSet(ctx context.Context, in driver.UpdateIPSetInput) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateIPSet(ctx, in)
 	}
@@ -413,6 +525,9 @@ func (a *API) UpdateIPSet(ctx context.Context, in driver.UpdateIPSetInput) (stri
 }
 
 func (a *API) UpdateRegexPatternSet(ctx context.Context, in driver.UpdateRegexPatternSetInput) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateRegexPatternSet(ctx, in)
 	}
@@ -423,6 +538,9 @@ func (a *API) UpdateRegexPatternSet(ctx context.Context, in driver.UpdateRegexPa
 }
 
 func (a *API) UpdateRuleGroup(ctx context.Context, in driver.UpdateRuleGroupInput) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateRuleGroup(ctx, in)
 	}
@@ -433,6 +551,9 @@ func (a *API) UpdateRuleGroup(ctx context.Context, in driver.UpdateRuleGroupInpu
 }
 
 func (a *API) UpdateWebACL(ctx context.Context, in driver.UpdateWebACLInput) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateWebACL(ctx, in)
 	}

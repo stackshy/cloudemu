@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/vertexai/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) AssignNotebookRuntime(ctx context.Context, location string, displayName string) (*driver.Operation, *driver.NotebookRuntime, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AssignNotebookRuntime(ctx, location, displayName)
 	}
@@ -38,6 +42,9 @@ func (a *API) AssignNotebookRuntime(ctx context.Context, location string, displa
 }
 
 func (a *API) CancelBatchPredictionJob(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CancelBatchPredictionJob(ctx, name)
 	}
@@ -48,6 +55,9 @@ func (a *API) CancelBatchPredictionJob(ctx context.Context, name string) error {
 }
 
 func (a *API) CancelCustomJob(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CancelCustomJob(ctx, name)
 	}
@@ -58,6 +68,9 @@ func (a *API) CancelCustomJob(ctx context.Context, name string) error {
 }
 
 func (a *API) CancelHyperparameterTuningJob(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CancelHyperparameterTuningJob(ctx, name)
 	}
@@ -68,6 +81,9 @@ func (a *API) CancelHyperparameterTuningJob(ctx context.Context, name string) er
 }
 
 func (a *API) CancelPipelineJob(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CancelPipelineJob(ctx, name)
 	}
@@ -78,6 +94,9 @@ func (a *API) CancelPipelineJob(ctx context.Context, name string) error {
 }
 
 func (a *API) CancelTrainingPipeline(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CancelTrainingPipeline(ctx, name)
 	}
@@ -88,6 +107,9 @@ func (a *API) CancelTrainingPipeline(ctx context.Context, name string) error {
 }
 
 func (a *API) CancelTuningJob(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CancelTuningJob(ctx, name)
 	}
@@ -98,6 +120,9 @@ func (a *API) CancelTuningJob(ctx context.Context, name string) error {
 }
 
 func (a *API) CountTokens(ctx context.Context, model string, req driver.GenerateContentRequest) (*driver.CountTokensResponse, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CountTokens(ctx, model, req)
 	}
@@ -110,6 +135,9 @@ func (a *API) CountTokens(ctx context.Context, model string, req driver.Generate
 }
 
 func (a *API) CreateBatchPredictionJob(ctx context.Context, cfg driver.BatchPredictionJobConfig) (*driver.BatchPredictionJob, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateBatchPredictionJob(ctx, cfg)
 	}
@@ -122,6 +150,9 @@ func (a *API) CreateBatchPredictionJob(ctx context.Context, cfg driver.BatchPred
 }
 
 func (a *API) CreateCachedContent(ctx context.Context, cfg driver.CachedContentConfig) (*driver.CachedContent, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateCachedContent(ctx, cfg)
 	}
@@ -132,6 +163,9 @@ func (a *API) CreateCachedContent(ctx context.Context, cfg driver.CachedContentC
 }
 
 func (a *API) CreateCustomJob(ctx context.Context, cfg driver.CustomJobConfig) (*driver.CustomJob, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateCustomJob(ctx, cfg)
 	}
@@ -142,6 +176,9 @@ func (a *API) CreateCustomJob(ctx context.Context, cfg driver.CustomJobConfig) (
 }
 
 func (a *API) CreateDataset(ctx context.Context, cfg driver.DatasetConfig) (*driver.Operation, *driver.Dataset, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateDataset(ctx, cfg)
 	}
@@ -154,6 +191,9 @@ func (a *API) CreateDataset(ctx context.Context, cfg driver.DatasetConfig) (*dri
 }
 
 func (a *API) CreateEndpoint(ctx context.Context, cfg driver.EndpointConfig) (*driver.Operation, *driver.Endpoint, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateEndpoint(ctx, cfg)
 	}
@@ -166,6 +206,9 @@ func (a *API) CreateEndpoint(ctx context.Context, cfg driver.EndpointConfig) (*d
 }
 
 func (a *API) CreateEntityType(ctx context.Context, parent string, entityTypeID string, description string) (*driver.Operation, *driver.EntityType, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateEntityType(ctx, parent, entityTypeID, description)
 	}
@@ -180,6 +223,9 @@ func (a *API) CreateEntityType(ctx context.Context, parent string, entityTypeID 
 }
 
 func (a *API) CreateFeature(ctx context.Context, parent string, featureID string, description string) (*driver.Operation, *driver.Feature, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateFeature(ctx, parent, featureID, description)
 	}
@@ -194,6 +240,9 @@ func (a *API) CreateFeature(ctx context.Context, parent string, featureID string
 }
 
 func (a *API) CreateFeatureGroup(ctx context.Context, cfg driver.FeatureGroupConfig) (*driver.Operation, *driver.FeatureGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateFeatureGroup(ctx, cfg)
 	}
@@ -206,6 +255,9 @@ func (a *API) CreateFeatureGroup(ctx context.Context, cfg driver.FeatureGroupCon
 }
 
 func (a *API) CreateFeatureOnlineStore(ctx context.Context, cfg driver.FeatureOnlineStoreConfig) (*driver.Operation, *driver.FeatureOnlineStore, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateFeatureOnlineStore(ctx, cfg)
 	}
@@ -218,6 +270,9 @@ func (a *API) CreateFeatureOnlineStore(ctx context.Context, cfg driver.FeatureOn
 }
 
 func (a *API) CreateFeatureView(ctx context.Context, cfg driver.FeatureViewConfig) (*driver.Operation, *driver.FeatureView, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateFeatureView(ctx, cfg)
 	}
@@ -230,6 +285,9 @@ func (a *API) CreateFeatureView(ctx context.Context, cfg driver.FeatureViewConfi
 }
 
 func (a *API) CreateFeaturestore(ctx context.Context, cfg driver.FeaturestoreConfig) (*driver.Operation, *driver.Featurestore, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateFeaturestore(ctx, cfg)
 	}
@@ -242,6 +300,9 @@ func (a *API) CreateFeaturestore(ctx context.Context, cfg driver.FeaturestoreCon
 }
 
 func (a *API) CreateHyperparameterTuningJob(ctx context.Context, cfg driver.HyperparameterTuningJobConfig) (*driver.HyperparameterTuningJob, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateHyperparameterTuningJob(ctx, cfg)
 	}
@@ -254,6 +315,9 @@ func (a *API) CreateHyperparameterTuningJob(ctx context.Context, cfg driver.Hype
 }
 
 func (a *API) CreateIndex(ctx context.Context, cfg driver.IndexConfig) (*driver.Operation, *driver.Index, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateIndex(ctx, cfg)
 	}
@@ -266,6 +330,9 @@ func (a *API) CreateIndex(ctx context.Context, cfg driver.IndexConfig) (*driver.
 }
 
 func (a *API) CreateIndexEndpoint(ctx context.Context, cfg driver.IndexEndpointConfig) (*driver.Operation, *driver.IndexEndpoint, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateIndexEndpoint(ctx, cfg)
 	}
@@ -278,6 +345,9 @@ func (a *API) CreateIndexEndpoint(ctx context.Context, cfg driver.IndexEndpointC
 }
 
 func (a *API) CreateMetadataStore(ctx context.Context, location string, storeID string) (*driver.Operation, *driver.MetadataStore, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateMetadataStore(ctx, location, storeID)
 	}
@@ -290,6 +360,9 @@ func (a *API) CreateMetadataStore(ctx context.Context, location string, storeID 
 }
 
 func (a *API) CreateNotebookRuntimeTemplate(ctx context.Context, location string, displayName string, machineType string) (*driver.Operation, *driver.NotebookRuntimeTemplate, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateNotebookRuntimeTemplate(ctx, location, displayName, machineType)
 	}
@@ -304,6 +377,9 @@ func (a *API) CreateNotebookRuntimeTemplate(ctx context.Context, location string
 }
 
 func (a *API) CreatePipelineJob(ctx context.Context, cfg driver.PipelineJobConfig) (*driver.PipelineJob, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreatePipelineJob(ctx, cfg)
 	}
@@ -314,6 +390,9 @@ func (a *API) CreatePipelineJob(ctx context.Context, cfg driver.PipelineJobConfi
 }
 
 func (a *API) CreateSchedule(ctx context.Context, location string, displayName string, cron string) (*driver.Schedule, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateSchedule(ctx, location, displayName, cron)
 	}
@@ -328,6 +407,9 @@ func (a *API) CreateSchedule(ctx context.Context, location string, displayName s
 }
 
 func (a *API) CreateTensorboard(ctx context.Context, location string, displayName string) (*driver.Operation, *driver.Tensorboard, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateTensorboard(ctx, location, displayName)
 	}
@@ -340,6 +422,9 @@ func (a *API) CreateTensorboard(ctx context.Context, location string, displayNam
 }
 
 func (a *API) CreateTrainingPipeline(ctx context.Context, cfg driver.TrainingPipelineConfig) (*driver.TrainingPipeline, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateTrainingPipeline(ctx, cfg)
 	}
@@ -352,6 +437,9 @@ func (a *API) CreateTrainingPipeline(ctx context.Context, cfg driver.TrainingPip
 }
 
 func (a *API) CreateTuningJob(ctx context.Context, cfg driver.TuningJobConfig) (*driver.TuningJob, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateTuningJob(ctx, cfg)
 	}
@@ -362,6 +450,9 @@ func (a *API) CreateTuningJob(ctx context.Context, cfg driver.TuningJobConfig) (
 }
 
 func (a *API) DeleteBatchPredictionJob(ctx context.Context, name string) (*driver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteBatchPredictionJob(ctx, name)
 	}
@@ -374,6 +465,9 @@ func (a *API) DeleteBatchPredictionJob(ctx context.Context, name string) (*drive
 }
 
 func (a *API) DeleteCachedContent(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteCachedContent(ctx, name)
 	}
@@ -384,6 +478,9 @@ func (a *API) DeleteCachedContent(ctx context.Context, name string) error {
 }
 
 func (a *API) DeleteCustomJob(ctx context.Context, name string) (*driver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteCustomJob(ctx, name)
 	}
@@ -394,6 +491,9 @@ func (a *API) DeleteCustomJob(ctx context.Context, name string) (*driver.Operati
 }
 
 func (a *API) DeleteDataset(ctx context.Context, name string) (*driver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteDataset(ctx, name)
 	}
@@ -404,6 +504,9 @@ func (a *API) DeleteDataset(ctx context.Context, name string) (*driver.Operation
 }
 
 func (a *API) DeleteEndpoint(ctx context.Context, name string) (*driver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteEndpoint(ctx, name)
 	}
@@ -414,6 +517,9 @@ func (a *API) DeleteEndpoint(ctx context.Context, name string) (*driver.Operatio
 }
 
 func (a *API) DeleteEntityType(ctx context.Context, name string) (*driver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteEntityType(ctx, name)
 	}
@@ -424,6 +530,9 @@ func (a *API) DeleteEntityType(ctx context.Context, name string) (*driver.Operat
 }
 
 func (a *API) DeleteFeature(ctx context.Context, name string) (*driver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteFeature(ctx, name)
 	}
@@ -434,6 +543,9 @@ func (a *API) DeleteFeature(ctx context.Context, name string) (*driver.Operation
 }
 
 func (a *API) DeleteFeatureGroup(ctx context.Context, name string) (*driver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteFeatureGroup(ctx, name)
 	}
@@ -444,6 +556,9 @@ func (a *API) DeleteFeatureGroup(ctx context.Context, name string) (*driver.Oper
 }
 
 func (a *API) DeleteFeatureOnlineStore(ctx context.Context, name string) (*driver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteFeatureOnlineStore(ctx, name)
 	}
@@ -456,6 +571,9 @@ func (a *API) DeleteFeatureOnlineStore(ctx context.Context, name string) (*drive
 }
 
 func (a *API) DeleteFeatureView(ctx context.Context, name string) (*driver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteFeatureView(ctx, name)
 	}
@@ -466,6 +584,9 @@ func (a *API) DeleteFeatureView(ctx context.Context, name string) (*driver.Opera
 }
 
 func (a *API) DeleteFeaturestore(ctx context.Context, name string) (*driver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteFeaturestore(ctx, name)
 	}
@@ -476,6 +597,9 @@ func (a *API) DeleteFeaturestore(ctx context.Context, name string) (*driver.Oper
 }
 
 func (a *API) DeleteIndex(ctx context.Context, name string) (*driver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteIndex(ctx, name)
 	}
@@ -486,6 +610,9 @@ func (a *API) DeleteIndex(ctx context.Context, name string) (*driver.Operation, 
 }
 
 func (a *API) DeleteIndexEndpoint(ctx context.Context, name string) (*driver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteIndexEndpoint(ctx, name)
 	}
@@ -496,6 +623,9 @@ func (a *API) DeleteIndexEndpoint(ctx context.Context, name string) (*driver.Ope
 }
 
 func (a *API) DeleteMetadataStore(ctx context.Context, name string) (*driver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteMetadataStore(ctx, name)
 	}
@@ -506,6 +636,9 @@ func (a *API) DeleteMetadataStore(ctx context.Context, name string) (*driver.Ope
 }
 
 func (a *API) DeleteModel(ctx context.Context, name string) (*driver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteModel(ctx, name)
 	}
@@ -516,6 +649,9 @@ func (a *API) DeleteModel(ctx context.Context, name string) (*driver.Operation, 
 }
 
 func (a *API) DeleteModelVersion(ctx context.Context, name string) (*driver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteModelVersion(ctx, name)
 	}
@@ -526,6 +662,9 @@ func (a *API) DeleteModelVersion(ctx context.Context, name string) (*driver.Oper
 }
 
 func (a *API) DeleteNotebookRuntime(ctx context.Context, name string) (*driver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteNotebookRuntime(ctx, name)
 	}
@@ -536,6 +675,9 @@ func (a *API) DeleteNotebookRuntime(ctx context.Context, name string) (*driver.O
 }
 
 func (a *API) DeleteNotebookRuntimeTemplate(ctx context.Context, name string) (*driver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteNotebookRuntimeTemplate(ctx, name)
 	}
@@ -548,6 +690,9 @@ func (a *API) DeleteNotebookRuntimeTemplate(ctx context.Context, name string) (*
 }
 
 func (a *API) DeletePipelineJob(ctx context.Context, name string) (*driver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeletePipelineJob(ctx, name)
 	}
@@ -558,6 +703,9 @@ func (a *API) DeletePipelineJob(ctx context.Context, name string) (*driver.Opera
 }
 
 func (a *API) DeleteSchedule(ctx context.Context, name string) (*driver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteSchedule(ctx, name)
 	}
@@ -568,6 +716,9 @@ func (a *API) DeleteSchedule(ctx context.Context, name string) (*driver.Operatio
 }
 
 func (a *API) DeleteTensorboard(ctx context.Context, name string) (*driver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteTensorboard(ctx, name)
 	}
@@ -578,6 +729,9 @@ func (a *API) DeleteTensorboard(ctx context.Context, name string) (*driver.Opera
 }
 
 func (a *API) DeleteTrainingPipeline(ctx context.Context, name string) (*driver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteTrainingPipeline(ctx, name)
 	}
@@ -588,6 +742,9 @@ func (a *API) DeleteTrainingPipeline(ctx context.Context, name string) (*driver.
 }
 
 func (a *API) DeployIndex(ctx context.Context, indexEndpoint string, di driver.DeployedIndex) (*driver.Operation, *driver.IndexEndpoint, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeployIndex(ctx, indexEndpoint, di)
 	}
@@ -600,6 +757,9 @@ func (a *API) DeployIndex(ctx context.Context, indexEndpoint string, di driver.D
 }
 
 func (a *API) DeployModel(ctx context.Context, endpoint string, dm driver.DeployedModel) (*driver.Operation, *driver.Endpoint, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeployModel(ctx, endpoint, dm)
 	}
@@ -612,6 +772,9 @@ func (a *API) DeployModel(ctx context.Context, endpoint string, dm driver.Deploy
 }
 
 func (a *API) ExportData(ctx context.Context, name string, arg2 string) (*driver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ExportData(ctx, name, arg2)
 	}
@@ -622,6 +785,9 @@ func (a *API) ExportData(ctx context.Context, name string, arg2 string) (*driver
 }
 
 func (a *API) FetchFeatureValues(ctx context.Context, featureView string, entityID string) ([]driver.FeatureNameValue, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.FetchFeatureValues(ctx, featureView, entityID)
 	}
@@ -634,6 +800,9 @@ func (a *API) FetchFeatureValues(ctx context.Context, featureView string, entity
 }
 
 func (a *API) FindNeighbors(ctx context.Context, indexEndpoint string, arg2 string, arg3 []float64, count int) ([]driver.Neighbor, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.FindNeighbors(ctx, indexEndpoint, arg2, arg3, count)
 	}
@@ -648,6 +817,9 @@ func (a *API) FindNeighbors(ctx context.Context, indexEndpoint string, arg2 stri
 }
 
 func (a *API) GenerateContent(ctx context.Context, model string, req driver.GenerateContentRequest) (*driver.GenerateContentResponse, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GenerateContent(ctx, model, req)
 	}
@@ -660,6 +832,9 @@ func (a *API) GenerateContent(ctx context.Context, model string, req driver.Gene
 }
 
 func (a *API) GetBatchPredictionJob(ctx context.Context, name string) (*driver.BatchPredictionJob, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetBatchPredictionJob(ctx, name)
 	}
@@ -672,6 +847,9 @@ func (a *API) GetBatchPredictionJob(ctx context.Context, name string) (*driver.B
 }
 
 func (a *API) GetCachedContent(ctx context.Context, name string) (*driver.CachedContent, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetCachedContent(ctx, name)
 	}
@@ -682,6 +860,9 @@ func (a *API) GetCachedContent(ctx context.Context, name string) (*driver.Cached
 }
 
 func (a *API) GetCustomJob(ctx context.Context, name string) (*driver.CustomJob, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetCustomJob(ctx, name)
 	}
@@ -692,6 +873,9 @@ func (a *API) GetCustomJob(ctx context.Context, name string) (*driver.CustomJob,
 }
 
 func (a *API) GetDataset(ctx context.Context, name string) (*driver.Dataset, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetDataset(ctx, name)
 	}
@@ -702,6 +886,9 @@ func (a *API) GetDataset(ctx context.Context, name string) (*driver.Dataset, err
 }
 
 func (a *API) GetEndpoint(ctx context.Context, name string) (*driver.Endpoint, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetEndpoint(ctx, name)
 	}
@@ -712,6 +899,9 @@ func (a *API) GetEndpoint(ctx context.Context, name string) (*driver.Endpoint, e
 }
 
 func (a *API) GetEntityType(ctx context.Context, name string) (*driver.EntityType, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetEntityType(ctx, name)
 	}
@@ -722,6 +912,9 @@ func (a *API) GetEntityType(ctx context.Context, name string) (*driver.EntityTyp
 }
 
 func (a *API) GetFeature(ctx context.Context, name string) (*driver.Feature, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetFeature(ctx, name)
 	}
@@ -732,6 +925,9 @@ func (a *API) GetFeature(ctx context.Context, name string) (*driver.Feature, err
 }
 
 func (a *API) GetFeatureGroup(ctx context.Context, name string) (*driver.FeatureGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetFeatureGroup(ctx, name)
 	}
@@ -742,6 +938,9 @@ func (a *API) GetFeatureGroup(ctx context.Context, name string) (*driver.Feature
 }
 
 func (a *API) GetFeatureOnlineStore(ctx context.Context, name string) (*driver.FeatureOnlineStore, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetFeatureOnlineStore(ctx, name)
 	}
@@ -754,6 +953,9 @@ func (a *API) GetFeatureOnlineStore(ctx context.Context, name string) (*driver.F
 }
 
 func (a *API) GetFeatureView(ctx context.Context, name string) (*driver.FeatureView, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetFeatureView(ctx, name)
 	}
@@ -764,6 +966,9 @@ func (a *API) GetFeatureView(ctx context.Context, name string) (*driver.FeatureV
 }
 
 func (a *API) GetFeaturestore(ctx context.Context, name string) (*driver.Featurestore, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetFeaturestore(ctx, name)
 	}
@@ -774,6 +979,9 @@ func (a *API) GetFeaturestore(ctx context.Context, name string) (*driver.Feature
 }
 
 func (a *API) GetHyperparameterTuningJob(ctx context.Context, name string) (*driver.HyperparameterTuningJob, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetHyperparameterTuningJob(ctx, name)
 	}
@@ -786,6 +994,9 @@ func (a *API) GetHyperparameterTuningJob(ctx context.Context, name string) (*dri
 }
 
 func (a *API) GetIndex(ctx context.Context, name string) (*driver.Index, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetIndex(ctx, name)
 	}
@@ -796,6 +1007,9 @@ func (a *API) GetIndex(ctx context.Context, name string) (*driver.Index, error) 
 }
 
 func (a *API) GetIndexEndpoint(ctx context.Context, name string) (*driver.IndexEndpoint, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetIndexEndpoint(ctx, name)
 	}
@@ -806,6 +1020,9 @@ func (a *API) GetIndexEndpoint(ctx context.Context, name string) (*driver.IndexE
 }
 
 func (a *API) GetMetadataStore(ctx context.Context, name string) (*driver.MetadataStore, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetMetadataStore(ctx, name)
 	}
@@ -816,6 +1033,9 @@ func (a *API) GetMetadataStore(ctx context.Context, name string) (*driver.Metada
 }
 
 func (a *API) GetModel(ctx context.Context, name string) (*driver.Model, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetModel(ctx, name)
 	}
@@ -826,6 +1046,9 @@ func (a *API) GetModel(ctx context.Context, name string) (*driver.Model, error) 
 }
 
 func (a *API) GetModelEvaluation(ctx context.Context, name string) (*driver.ModelEvaluation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetModelEvaluation(ctx, name)
 	}
@@ -838,6 +1061,9 @@ func (a *API) GetModelEvaluation(ctx context.Context, name string) (*driver.Mode
 }
 
 func (a *API) GetNotebookRuntime(ctx context.Context, name string) (*driver.NotebookRuntime, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetNotebookRuntime(ctx, name)
 	}
@@ -850,6 +1076,9 @@ func (a *API) GetNotebookRuntime(ctx context.Context, name string) (*driver.Note
 }
 
 func (a *API) GetNotebookRuntimeTemplate(ctx context.Context, name string) (*driver.NotebookRuntimeTemplate, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetNotebookRuntimeTemplate(ctx, name)
 	}
@@ -862,6 +1091,9 @@ func (a *API) GetNotebookRuntimeTemplate(ctx context.Context, name string) (*dri
 }
 
 func (a *API) GetOperation(ctx context.Context, name string) (*driver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetOperation(ctx, name)
 	}
@@ -872,6 +1104,9 @@ func (a *API) GetOperation(ctx context.Context, name string) (*driver.Operation,
 }
 
 func (a *API) GetPipelineJob(ctx context.Context, name string) (*driver.PipelineJob, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetPipelineJob(ctx, name)
 	}
@@ -882,6 +1117,9 @@ func (a *API) GetPipelineJob(ctx context.Context, name string) (*driver.Pipeline
 }
 
 func (a *API) GetSchedule(ctx context.Context, name string) (*driver.Schedule, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetSchedule(ctx, name)
 	}
@@ -892,6 +1130,9 @@ func (a *API) GetSchedule(ctx context.Context, name string) (*driver.Schedule, e
 }
 
 func (a *API) GetTensorboard(ctx context.Context, name string) (*driver.Tensorboard, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetTensorboard(ctx, name)
 	}
@@ -902,6 +1143,9 @@ func (a *API) GetTensorboard(ctx context.Context, name string) (*driver.Tensorbo
 }
 
 func (a *API) GetTrainingPipeline(ctx context.Context, name string) (*driver.TrainingPipeline, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetTrainingPipeline(ctx, name)
 	}
@@ -914,6 +1158,9 @@ func (a *API) GetTrainingPipeline(ctx context.Context, name string) (*driver.Tra
 }
 
 func (a *API) GetTuningJob(ctx context.Context, name string) (*driver.TuningJob, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetTuningJob(ctx, name)
 	}
@@ -924,6 +1171,9 @@ func (a *API) GetTuningJob(ctx context.Context, name string) (*driver.TuningJob,
 }
 
 func (a *API) ImportData(ctx context.Context, name string, arg2 string) (*driver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ImportData(ctx, name, arg2)
 	}
@@ -934,6 +1184,9 @@ func (a *API) ImportData(ctx context.Context, name string, arg2 string) (*driver
 }
 
 func (a *API) ImportModelEvaluation(ctx context.Context, modelName string, eval driver.ModelEvaluation) (*driver.ModelEvaluation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ImportModelEvaluation(ctx, modelName, eval)
 	}
@@ -946,6 +1199,9 @@ func (a *API) ImportModelEvaluation(ctx context.Context, modelName string, eval 
 }
 
 func (a *API) ListBatchPredictionJobs(ctx context.Context, location string) ([]driver.BatchPredictionJob, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListBatchPredictionJobs(ctx, location)
 	}
@@ -958,6 +1214,9 @@ func (a *API) ListBatchPredictionJobs(ctx context.Context, location string) ([]d
 }
 
 func (a *API) ListCachedContents(ctx context.Context, location string) ([]driver.CachedContent, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListCachedContents(ctx, location)
 	}
@@ -970,6 +1229,9 @@ func (a *API) ListCachedContents(ctx context.Context, location string) ([]driver
 }
 
 func (a *API) ListCustomJobs(ctx context.Context, location string) ([]driver.CustomJob, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListCustomJobs(ctx, location)
 	}
@@ -980,6 +1242,9 @@ func (a *API) ListCustomJobs(ctx context.Context, location string) ([]driver.Cus
 }
 
 func (a *API) ListDatasets(ctx context.Context, location string) ([]driver.Dataset, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListDatasets(ctx, location)
 	}
@@ -990,6 +1255,9 @@ func (a *API) ListDatasets(ctx context.Context, location string) ([]driver.Datas
 }
 
 func (a *API) ListEndpoints(ctx context.Context, location string) ([]driver.Endpoint, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListEndpoints(ctx, location)
 	}
@@ -1000,6 +1268,9 @@ func (a *API) ListEndpoints(ctx context.Context, location string) ([]driver.Endp
 }
 
 func (a *API) ListEntityTypes(ctx context.Context, parent string) ([]driver.EntityType, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListEntityTypes(ctx, parent)
 	}
@@ -1010,6 +1281,9 @@ func (a *API) ListEntityTypes(ctx context.Context, parent string) ([]driver.Enti
 }
 
 func (a *API) ListFeatureGroups(ctx context.Context, location string) ([]driver.FeatureGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListFeatureGroups(ctx, location)
 	}
@@ -1022,6 +1296,9 @@ func (a *API) ListFeatureGroups(ctx context.Context, location string) ([]driver.
 }
 
 func (a *API) ListFeatureOnlineStores(ctx context.Context, location string) ([]driver.FeatureOnlineStore, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListFeatureOnlineStores(ctx, location)
 	}
@@ -1034,6 +1311,9 @@ func (a *API) ListFeatureOnlineStores(ctx context.Context, location string) ([]d
 }
 
 func (a *API) ListFeatureViews(ctx context.Context, parent string) ([]driver.FeatureView, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListFeatureViews(ctx, parent)
 	}
@@ -1044,6 +1324,9 @@ func (a *API) ListFeatureViews(ctx context.Context, parent string) ([]driver.Fea
 }
 
 func (a *API) ListFeatures(ctx context.Context, parent string) ([]driver.Feature, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListFeatures(ctx, parent)
 	}
@@ -1054,6 +1337,9 @@ func (a *API) ListFeatures(ctx context.Context, parent string) ([]driver.Feature
 }
 
 func (a *API) ListFeaturestores(ctx context.Context, location string) ([]driver.Featurestore, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListFeaturestores(ctx, location)
 	}
@@ -1066,6 +1352,9 @@ func (a *API) ListFeaturestores(ctx context.Context, location string) ([]driver.
 }
 
 func (a *API) ListHyperparameterTuningJobs(ctx context.Context, location string) ([]driver.HyperparameterTuningJob, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListHyperparameterTuningJobs(ctx, location)
 	}
@@ -1078,6 +1367,9 @@ func (a *API) ListHyperparameterTuningJobs(ctx context.Context, location string)
 }
 
 func (a *API) ListIndexEndpoints(ctx context.Context, location string) ([]driver.IndexEndpoint, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListIndexEndpoints(ctx, location)
 	}
@@ -1090,6 +1382,9 @@ func (a *API) ListIndexEndpoints(ctx context.Context, location string) ([]driver
 }
 
 func (a *API) ListIndexes(ctx context.Context, location string) ([]driver.Index, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListIndexes(ctx, location)
 	}
@@ -1100,6 +1395,9 @@ func (a *API) ListIndexes(ctx context.Context, location string) ([]driver.Index,
 }
 
 func (a *API) ListMetadataStores(ctx context.Context, location string) ([]driver.MetadataStore, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListMetadataStores(ctx, location)
 	}
@@ -1112,6 +1410,9 @@ func (a *API) ListMetadataStores(ctx context.Context, location string) ([]driver
 }
 
 func (a *API) ListModelEvaluations(ctx context.Context, modelName string) ([]driver.ModelEvaluation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListModelEvaluations(ctx, modelName)
 	}
@@ -1124,6 +1425,9 @@ func (a *API) ListModelEvaluations(ctx context.Context, modelName string) ([]dri
 }
 
 func (a *API) ListModelVersions(ctx context.Context, name string) ([]driver.Model, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListModelVersions(ctx, name)
 	}
@@ -1134,6 +1438,9 @@ func (a *API) ListModelVersions(ctx context.Context, name string) ([]driver.Mode
 }
 
 func (a *API) ListModels(ctx context.Context, location string) ([]driver.Model, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListModels(ctx, location)
 	}
@@ -1144,6 +1451,9 @@ func (a *API) ListModels(ctx context.Context, location string) ([]driver.Model, 
 }
 
 func (a *API) ListNotebookRuntimeTemplates(ctx context.Context, location string) ([]driver.NotebookRuntimeTemplate, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListNotebookRuntimeTemplates(ctx, location)
 	}
@@ -1156,6 +1466,9 @@ func (a *API) ListNotebookRuntimeTemplates(ctx context.Context, location string)
 }
 
 func (a *API) ListNotebookRuntimes(ctx context.Context, location string) ([]driver.NotebookRuntime, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListNotebookRuntimes(ctx, location)
 	}
@@ -1168,6 +1481,9 @@ func (a *API) ListNotebookRuntimes(ctx context.Context, location string) ([]driv
 }
 
 func (a *API) ListOperations(ctx context.Context, parent string) ([]driver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListOperations(ctx, parent)
 	}
@@ -1178,6 +1494,9 @@ func (a *API) ListOperations(ctx context.Context, parent string) ([]driver.Opera
 }
 
 func (a *API) ListPipelineJobs(ctx context.Context, location string) ([]driver.PipelineJob, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListPipelineJobs(ctx, location)
 	}
@@ -1188,6 +1507,9 @@ func (a *API) ListPipelineJobs(ctx context.Context, location string) ([]driver.P
 }
 
 func (a *API) ListSchedules(ctx context.Context, location string) ([]driver.Schedule, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListSchedules(ctx, location)
 	}
@@ -1198,6 +1520,9 @@ func (a *API) ListSchedules(ctx context.Context, location string) ([]driver.Sche
 }
 
 func (a *API) ListTensorboards(ctx context.Context, location string) ([]driver.Tensorboard, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTensorboards(ctx, location)
 	}
@@ -1208,6 +1533,9 @@ func (a *API) ListTensorboards(ctx context.Context, location string) ([]driver.T
 }
 
 func (a *API) ListTrainingPipelines(ctx context.Context, location string) ([]driver.TrainingPipeline, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTrainingPipelines(ctx, location)
 	}
@@ -1220,6 +1548,9 @@ func (a *API) ListTrainingPipelines(ctx context.Context, location string) ([]dri
 }
 
 func (a *API) ListTuningJobs(ctx context.Context, location string) ([]driver.TuningJob, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTuningJobs(ctx, location)
 	}
@@ -1230,6 +1561,9 @@ func (a *API) ListTuningJobs(ctx context.Context, location string) ([]driver.Tun
 }
 
 func (a *API) PatchDataset(ctx context.Context, name string, upd driver.DatasetUpdate) (*driver.Dataset, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PatchDataset(ctx, name, upd)
 	}
@@ -1240,6 +1574,9 @@ func (a *API) PatchDataset(ctx context.Context, name string, upd driver.DatasetU
 }
 
 func (a *API) PatchEndpoint(ctx context.Context, name string, upd driver.EndpointUpdate) (*driver.Endpoint, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PatchEndpoint(ctx, name, upd)
 	}
@@ -1250,6 +1587,9 @@ func (a *API) PatchEndpoint(ctx context.Context, name string, upd driver.Endpoin
 }
 
 func (a *API) PatchFeaturestore(ctx context.Context, name string, upd driver.FeaturestoreUpdate) (*driver.Operation, *driver.Featurestore, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PatchFeaturestore(ctx, name, upd)
 	}
@@ -1262,6 +1602,9 @@ func (a *API) PatchFeaturestore(ctx context.Context, name string, upd driver.Fea
 }
 
 func (a *API) PatchModel(ctx context.Context, name string, displayName string, description string) (*driver.Model, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PatchModel(ctx, name, displayName, description)
 	}
@@ -1276,6 +1619,9 @@ func (a *API) PatchModel(ctx context.Context, name string, displayName string, d
 }
 
 func (a *API) PauseSchedule(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PauseSchedule(ctx, name)
 	}
@@ -1286,6 +1632,9 @@ func (a *API) PauseSchedule(ctx context.Context, name string) error {
 }
 
 func (a *API) Predict(ctx context.Context, req driver.PredictRequest) (*driver.PredictResponse, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Predict(ctx, req)
 	}
@@ -1296,6 +1645,9 @@ func (a *API) Predict(ctx context.Context, req driver.PredictRequest) (*driver.P
 }
 
 func (a *API) RawPredict(ctx context.Context, endpoint string, body []byte) ([]byte, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RawPredict(ctx, endpoint, body)
 	}
@@ -1306,6 +1658,9 @@ func (a *API) RawPredict(ctx context.Context, endpoint string, body []byte) ([]b
 }
 
 func (a *API) ReadFeatureValues(ctx context.Context, entityType string, entityID string) ([]driver.FeatureNameValue, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ReadFeatureValues(ctx, entityType, entityID)
 	}
@@ -1318,6 +1673,9 @@ func (a *API) ReadFeatureValues(ctx context.Context, entityType string, entityID
 }
 
 func (a *API) RemoveDatapoints(ctx context.Context, index string, datapointIDs []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RemoveDatapoints(ctx, index, datapointIDs)
 	}
@@ -1328,6 +1686,9 @@ func (a *API) RemoveDatapoints(ctx context.Context, index string, datapointIDs [
 }
 
 func (a *API) ResumeSchedule(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ResumeSchedule(ctx, name)
 	}
@@ -1338,6 +1699,9 @@ func (a *API) ResumeSchedule(ctx context.Context, name string) error {
 }
 
 func (a *API) StartNotebookRuntime(ctx context.Context, name string) (*driver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StartNotebookRuntime(ctx, name)
 	}
@@ -1348,6 +1712,9 @@ func (a *API) StartNotebookRuntime(ctx context.Context, name string) (*driver.Op
 }
 
 func (a *API) StopNotebookRuntime(ctx context.Context, name string) (*driver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StopNotebookRuntime(ctx, name)
 	}
@@ -1358,6 +1725,9 @@ func (a *API) StopNotebookRuntime(ctx context.Context, name string) (*driver.Ope
 }
 
 func (a *API) UndeployIndex(ctx context.Context, indexEndpoint string, deployedIndexID string) (*driver.Operation, *driver.IndexEndpoint, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UndeployIndex(ctx, indexEndpoint, deployedIndexID)
 	}
@@ -1372,6 +1742,9 @@ func (a *API) UndeployIndex(ctx context.Context, indexEndpoint string, deployedI
 }
 
 func (a *API) UndeployModel(ctx context.Context, endpoint string, deployedModelID string) (*driver.Operation, *driver.Endpoint, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UndeployModel(ctx, endpoint, deployedModelID)
 	}
@@ -1384,6 +1757,9 @@ func (a *API) UndeployModel(ctx context.Context, endpoint string, deployedModelI
 }
 
 func (a *API) UploadModel(ctx context.Context, cfg driver.ModelConfig) (*driver.Operation, *driver.Model, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UploadModel(ctx, cfg)
 	}
@@ -1396,6 +1772,9 @@ func (a *API) UploadModel(ctx context.Context, cfg driver.ModelConfig) (*driver.
 }
 
 func (a *API) UpsertDatapoints(ctx context.Context, index string, datapoints []driver.Datapoint) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpsertDatapoints(ctx, index, datapoints)
 	}
@@ -1406,6 +1785,9 @@ func (a *API) UpsertDatapoints(ctx context.Context, index string, datapoints []d
 }
 
 func (a *API) WriteFeatureValues(ctx context.Context, entityType string, entityID string, values []driver.FeatureNameValue) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.WriteFeatureValues(ctx, entityType, entityID, values)
 	}

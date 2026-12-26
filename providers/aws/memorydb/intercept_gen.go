@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	mdbdriver "github.com/stackshy/cloudemu/v2/services/memorydb/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) BatchUpdateCluster(ctx context.Context, clusterNames []string, arg2 string) ([]mdbdriver.Cluster, []mdbdriver.UnprocessedCluster, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.BatchUpdateCluster(ctx, clusterNames, arg2)
 	}
@@ -38,6 +42,9 @@ func (a *API) BatchUpdateCluster(ctx context.Context, clusterNames []string, arg
 }
 
 func (a *API) CopySnapshot(ctx context.Context, cfg mdbdriver.CopySnapshotConfig) (*mdbdriver.Snapshot, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CopySnapshot(ctx, cfg)
 	}
@@ -48,6 +55,9 @@ func (a *API) CopySnapshot(ctx context.Context, cfg mdbdriver.CopySnapshotConfig
 }
 
 func (a *API) CreateACL(ctx context.Context, name string, userNames []string, tags map[string]string) (*mdbdriver.ACL, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateACL(ctx, name, userNames, tags)
 	}
@@ -58,6 +68,9 @@ func (a *API) CreateACL(ctx context.Context, name string, userNames []string, ta
 }
 
 func (a *API) CreateCluster(ctx context.Context, cfg mdbdriver.CreateClusterConfig) (*mdbdriver.Cluster, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateCluster(ctx, cfg)
 	}
@@ -68,6 +81,9 @@ func (a *API) CreateCluster(ctx context.Context, cfg mdbdriver.CreateClusterConf
 }
 
 func (a *API) CreateMultiRegionCluster(ctx context.Context, cfg mdbdriver.CreateMultiRegionClusterConfig) (*mdbdriver.MultiRegionCluster, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateMultiRegionCluster(ctx, cfg)
 	}
@@ -80,6 +96,9 @@ func (a *API) CreateMultiRegionCluster(ctx context.Context, cfg mdbdriver.Create
 }
 
 func (a *API) CreateParameterGroup(ctx context.Context, name string, family string, description string, tags map[string]string) (*mdbdriver.ParameterGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateParameterGroup(ctx, name, family, description, tags)
 	}
@@ -94,6 +113,9 @@ func (a *API) CreateParameterGroup(ctx context.Context, name string, family stri
 }
 
 func (a *API) CreateSnapshot(ctx context.Context, cfg mdbdriver.CreateSnapshotConfig) (*mdbdriver.Snapshot, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateSnapshot(ctx, cfg)
 	}
@@ -104,6 +126,9 @@ func (a *API) CreateSnapshot(ctx context.Context, cfg mdbdriver.CreateSnapshotCo
 }
 
 func (a *API) CreateSubnetGroup(ctx context.Context, cfg mdbdriver.CreateSubnetGroupConfig) (*mdbdriver.SubnetGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateSubnetGroup(ctx, cfg)
 	}
@@ -114,6 +139,9 @@ func (a *API) CreateSubnetGroup(ctx context.Context, cfg mdbdriver.CreateSubnetG
 }
 
 func (a *API) CreateUser(ctx context.Context, cfg mdbdriver.CreateUserConfig) (*mdbdriver.User, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateUser(ctx, cfg)
 	}
@@ -124,6 +152,9 @@ func (a *API) CreateUser(ctx context.Context, cfg mdbdriver.CreateUserConfig) (*
 }
 
 func (a *API) DeleteACL(ctx context.Context, name string) (*mdbdriver.ACL, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteACL(ctx, name)
 	}
@@ -134,6 +165,9 @@ func (a *API) DeleteACL(ctx context.Context, name string) (*mdbdriver.ACL, error
 }
 
 func (a *API) DeleteCluster(ctx context.Context, name string, finalSnapshotName string) (*mdbdriver.Cluster, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteCluster(ctx, name, finalSnapshotName)
 	}
@@ -146,6 +180,9 @@ func (a *API) DeleteCluster(ctx context.Context, name string, finalSnapshotName 
 }
 
 func (a *API) DeleteMultiRegionCluster(ctx context.Context, name string) (*mdbdriver.MultiRegionCluster, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteMultiRegionCluster(ctx, name)
 	}
@@ -158,6 +195,9 @@ func (a *API) DeleteMultiRegionCluster(ctx context.Context, name string) (*mdbdr
 }
 
 func (a *API) DeleteParameterGroup(ctx context.Context, name string) (*mdbdriver.ParameterGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteParameterGroup(ctx, name)
 	}
@@ -170,6 +210,9 @@ func (a *API) DeleteParameterGroup(ctx context.Context, name string) (*mdbdriver
 }
 
 func (a *API) DeleteSnapshot(ctx context.Context, name string) (*mdbdriver.Snapshot, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteSnapshot(ctx, name)
 	}
@@ -180,6 +223,9 @@ func (a *API) DeleteSnapshot(ctx context.Context, name string) (*mdbdriver.Snaps
 }
 
 func (a *API) DeleteSubnetGroup(ctx context.Context, name string) (*mdbdriver.SubnetGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteSubnetGroup(ctx, name)
 	}
@@ -190,6 +236,9 @@ func (a *API) DeleteSubnetGroup(ctx context.Context, name string) (*mdbdriver.Su
 }
 
 func (a *API) DeleteUser(ctx context.Context, name string) (*mdbdriver.User, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteUser(ctx, name)
 	}
@@ -200,6 +249,9 @@ func (a *API) DeleteUser(ctx context.Context, name string) (*mdbdriver.User, err
 }
 
 func (a *API) DescribeACLs(ctx context.Context, names []string) ([]mdbdriver.ACL, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeACLs(ctx, names)
 	}
@@ -210,6 +262,9 @@ func (a *API) DescribeACLs(ctx context.Context, names []string) ([]mdbdriver.ACL
 }
 
 func (a *API) DescribeClusters(ctx context.Context, names []string) ([]mdbdriver.Cluster, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeClusters(ctx, names)
 	}
@@ -220,6 +275,9 @@ func (a *API) DescribeClusters(ctx context.Context, names []string) ([]mdbdriver
 }
 
 func (a *API) DescribeEngineVersions(ctx context.Context, engine string, version string) ([]mdbdriver.EngineVersionInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeEngineVersions(ctx, engine, version)
 	}
@@ -232,6 +290,9 @@ func (a *API) DescribeEngineVersions(ctx context.Context, engine string, version
 }
 
 func (a *API) DescribeEvents(ctx context.Context, filter mdbdriver.EventFilter) ([]mdbdriver.Event, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeEvents(ctx, filter)
 	}
@@ -242,6 +303,9 @@ func (a *API) DescribeEvents(ctx context.Context, filter mdbdriver.EventFilter) 
 }
 
 func (a *API) DescribeMultiRegionClusters(ctx context.Context, names []string) ([]mdbdriver.MultiRegionCluster, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeMultiRegionClusters(ctx, names)
 	}
@@ -254,6 +318,9 @@ func (a *API) DescribeMultiRegionClusters(ctx context.Context, names []string) (
 }
 
 func (a *API) DescribeMultiRegionParameterGroups(ctx context.Context, arg1 []string) ([]mdbdriver.MultiRegionParameterGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeMultiRegionParameterGroups(ctx, arg1)
 	}
@@ -266,6 +333,9 @@ func (a *API) DescribeMultiRegionParameterGroups(ctx context.Context, arg1 []str
 }
 
 func (a *API) DescribeMultiRegionParameters(ctx context.Context, arg1 string) ([]mdbdriver.Parameter, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeMultiRegionParameters(ctx, arg1)
 	}
@@ -278,6 +348,9 @@ func (a *API) DescribeMultiRegionParameters(ctx context.Context, arg1 string) ([
 }
 
 func (a *API) DescribeParameterGroups(ctx context.Context, names []string) ([]mdbdriver.ParameterGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeParameterGroups(ctx, names)
 	}
@@ -290,6 +363,9 @@ func (a *API) DescribeParameterGroups(ctx context.Context, names []string) ([]md
 }
 
 func (a *API) DescribeParameters(ctx context.Context, groupName string) ([]mdbdriver.Parameter, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeParameters(ctx, groupName)
 	}
@@ -302,6 +378,9 @@ func (a *API) DescribeParameters(ctx context.Context, groupName string) ([]mdbdr
 }
 
 func (a *API) DescribeReservedNodes(ctx context.Context) ([]mdbdriver.ReservedNode, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeReservedNodes(ctx)
 	}
@@ -312,6 +391,9 @@ func (a *API) DescribeReservedNodes(ctx context.Context) ([]mdbdriver.ReservedNo
 }
 
 func (a *API) DescribeReservedNodesOfferings(ctx context.Context) ([]mdbdriver.ReservedNodesOffering, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeReservedNodesOfferings(ctx)
 	}
@@ -324,6 +406,9 @@ func (a *API) DescribeReservedNodesOfferings(ctx context.Context) ([]mdbdriver.R
 }
 
 func (a *API) DescribeServiceUpdates(ctx context.Context, serviceUpdateName string, clusterNames []string, status []string) ([]mdbdriver.ServiceUpdate, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeServiceUpdates(ctx, serviceUpdateName, clusterNames, status)
 	}
@@ -338,6 +423,9 @@ func (a *API) DescribeServiceUpdates(ctx context.Context, serviceUpdateName stri
 }
 
 func (a *API) DescribeSnapshots(ctx context.Context, names []string, clusterName string) ([]mdbdriver.Snapshot, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeSnapshots(ctx, names, clusterName)
 	}
@@ -350,6 +438,9 @@ func (a *API) DescribeSnapshots(ctx context.Context, names []string, clusterName
 }
 
 func (a *API) DescribeSubnetGroups(ctx context.Context, names []string) ([]mdbdriver.SubnetGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeSubnetGroups(ctx, names)
 	}
@@ -362,6 +453,9 @@ func (a *API) DescribeSubnetGroups(ctx context.Context, names []string) ([]mdbdr
 }
 
 func (a *API) DescribeUsers(ctx context.Context, names []string) ([]mdbdriver.User, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeUsers(ctx, names)
 	}
@@ -372,6 +466,9 @@ func (a *API) DescribeUsers(ctx context.Context, names []string) ([]mdbdriver.Us
 }
 
 func (a *API) FailoverShard(ctx context.Context, clusterName string, shardName string) (*mdbdriver.Cluster, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.FailoverShard(ctx, clusterName, shardName)
 	}
@@ -384,6 +481,9 @@ func (a *API) FailoverShard(ctx context.Context, clusterName string, shardName s
 }
 
 func (a *API) ListAllowedMultiRegionClusterUpdates(ctx context.Context, name string) ([]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListAllowedMultiRegionClusterUpdates(ctx, name)
 	}
@@ -396,6 +496,9 @@ func (a *API) ListAllowedMultiRegionClusterUpdates(ctx context.Context, name str
 }
 
 func (a *API) ListAllowedNodeTypeUpdates(ctx context.Context, clusterName string) ([]string, []string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListAllowedNodeTypeUpdates(ctx, clusterName)
 	}
@@ -408,6 +511,9 @@ func (a *API) ListAllowedNodeTypeUpdates(ctx context.Context, clusterName string
 }
 
 func (a *API) ListTags(ctx context.Context, arn string) ([]mdbdriver.Tag, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTags(ctx, arn)
 	}
@@ -418,6 +524,9 @@ func (a *API) ListTags(ctx context.Context, arn string) ([]mdbdriver.Tag, error)
 }
 
 func (a *API) PurchaseReservedNodesOffering(ctx context.Context, offeringID string, reservationID string, nodeCount int) (*mdbdriver.ReservedNode, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PurchaseReservedNodesOffering(ctx, offeringID, reservationID, nodeCount)
 	}
@@ -432,6 +541,9 @@ func (a *API) PurchaseReservedNodesOffering(ctx context.Context, offeringID stri
 }
 
 func (a *API) ResetParameterGroup(ctx context.Context, name string, all bool, names []string) (*mdbdriver.ParameterGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ResetParameterGroup(ctx, name, all, names)
 	}
@@ -444,6 +556,9 @@ func (a *API) ResetParameterGroup(ctx context.Context, name string, all bool, na
 }
 
 func (a *API) TagResource(ctx context.Context, arn string, tags map[string]string) ([]mdbdriver.Tag, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TagResource(ctx, arn, tags)
 	}
@@ -454,6 +569,9 @@ func (a *API) TagResource(ctx context.Context, arn string, tags map[string]strin
 }
 
 func (a *API) UntagResource(ctx context.Context, arn string, keys []string) ([]mdbdriver.Tag, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UntagResource(ctx, arn, keys)
 	}
@@ -464,6 +582,9 @@ func (a *API) UntagResource(ctx context.Context, arn string, keys []string) ([]m
 }
 
 func (a *API) UpdateACL(ctx context.Context, name string, add []string, remove []string) (*mdbdriver.ACL, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateACL(ctx, name, add, remove)
 	}
@@ -474,6 +595,9 @@ func (a *API) UpdateACL(ctx context.Context, name string, add []string, remove [
 }
 
 func (a *API) UpdateCluster(ctx context.Context, cfg mdbdriver.UpdateClusterConfig) (*mdbdriver.Cluster, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateCluster(ctx, cfg)
 	}
@@ -484,6 +608,9 @@ func (a *API) UpdateCluster(ctx context.Context, cfg mdbdriver.UpdateClusterConf
 }
 
 func (a *API) UpdateMultiRegionCluster(ctx context.Context, name string, nodeType string, engineVersion string, shardCount *int) (*mdbdriver.MultiRegionCluster, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateMultiRegionCluster(ctx, name, nodeType, engineVersion, shardCount)
 	}
@@ -498,6 +625,9 @@ func (a *API) UpdateMultiRegionCluster(ctx context.Context, name string, nodeTyp
 }
 
 func (a *API) UpdateParameterGroup(ctx context.Context, name string, params []mdbdriver.ParameterNameValue) (*mdbdriver.ParameterGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateParameterGroup(ctx, name, params)
 	}
@@ -510,6 +640,9 @@ func (a *API) UpdateParameterGroup(ctx context.Context, name string, params []md
 }
 
 func (a *API) UpdateSubnetGroup(ctx context.Context, cfg mdbdriver.UpdateSubnetGroupConfig) (*mdbdriver.SubnetGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateSubnetGroup(ctx, cfg)
 	}
@@ -520,6 +653,9 @@ func (a *API) UpdateSubnetGroup(ctx context.Context, cfg mdbdriver.UpdateSubnetG
 }
 
 func (a *API) UpdateUser(ctx context.Context, cfg mdbdriver.UpdateUserConfig) (*mdbdriver.User, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateUser(ctx, cfg)
 	}
