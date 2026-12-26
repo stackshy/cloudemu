@@ -54,7 +54,7 @@ func TestPurgeComputeResourceGroup(t *testing.T) {
 	}
 
 	for _, rg := range []string{"Cas1", "cas10"} {
-		if _, err := m.CreateScaleSet(ctx, ScaleSet{Name: "ss-" + rg, ResourceGroup: rg}); err != nil {
+		if _, err := m.CreateScaleSet(ctx, driver.ScaleSet{Name: "ss-" + rg, ResourceGroup: rg}); err != nil {
 			t.Fatal(err)
 		}
 
@@ -123,7 +123,7 @@ func TestPurgeComputeResourceGroupStaysInSubscription(t *testing.T) {
 
 		vms[sub] = insts[0].ID
 
-		if _, err := m.CreateScaleSet(ctx, ScaleSet{Name: "ss-" + sub, ResourceGroup: "shared", Subscription: sub}); err != nil {
+		if _, err := m.CreateScaleSet(ctx, driver.ScaleSet{Name: "ss-" + sub, ResourceGroup: "shared", Subscription: sub}); err != nil {
 			t.Fatal(err)
 		}
 

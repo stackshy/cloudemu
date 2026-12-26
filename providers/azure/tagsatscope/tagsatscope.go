@@ -12,13 +12,10 @@ import (
 	"strings"
 	"sync"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/scope"
+	"github.com/stackshy/cloudemu/v2/services/tagsatscope/driver"
 )
-
-// tagsType is the resource type of a tag set.
-const tagsType = "/providers/Microsoft.Resources/tags/"
 
 // Mock is the tag-set store keyed by the normalized scope.
 type Mock struct {
@@ -106,34 +103,9 @@ func (m *Mock) MoveTree(mv scope.Move) {
 	}
 }
 
-// Op is the operation of a Tags API PATCH (TagsPatchResource.operation).
-type Op string
-
-const (
-	OpMerge   Op = "Merge"
-	OpReplace Op = "Replace"
-	OpDelete  Op = "Delete"
-)
-
-// ParseOp reads a PATCH operation in any case. An empty operation is Merge,
-// as in ARM; any other unknown one is InvalidArgument.
-func ParseOp(s string) (Op, error) {
-	for _, op := range []Op{OpMerge, OpReplace, OpDelete} {
-		if strings.EqualFold(s, string(op)) {
-			return op, nil
-		}
-	}
-
-	if s == "" {
-		return OpMerge, nil
-	}
-
-	return "", cerrors.Newf(cerrors.InvalidArgument, "unsupported tags patch operation: %s", s)
-}
-
 // Apply changes the tag set at scopeID by op in one store step and returns a
 // copy of the new set, so concurrent patches never lose each other's keys.
-func (m *Mock) Apply(_ context.Context, scopeID string, op Op, tags map[string]string) map[string]string {
+func (m *Mock) Apply(_ context.Context, scopeID string, op driver.Op, tags map[string]string) map[string]string {
 	var out map[string]string
 
 	change := func(cur map[string]string) map[string]string {
@@ -152,20 +124,13 @@ func (m *Mock) Apply(_ context.Context, scopeID string, op Op, tags map[string]s
 	}
 }
 
-// ResourceTags reads and writes the tags of one resource, in whichever
-// provider holds it.
-type ResourceTags interface {
-	Tags(ctx context.Context) (map[string]string, error)
-	SetTags(ctx context.Context, tags map[string]string) error
-}
-
 // ApplyToResource changes the tags of the resource at scopeID by op and
 // returns a copy of the new set. The read and the write are two calls to the
 // resource, so changes to one resource take turns and never lose each other's
 // keys. A caller whose ctx ends while it waits gets the ctx error and changes
 // nothing. An error of res is returned as it is.
 func (m *Mock) ApplyToResource(
-	ctx context.Context, scopeID string, op Op, tags map[string]string, res ResourceTags,
+	ctx context.Context, scopeID string, op driver.Op, tags map[string]string, res driver.ResourceTags,
 ) (map[string]string, error) {
 	done, err := m.takeTurn(ctx, strings.ToLower(strings.Trim(scopeID, "/")))
 	if err != nil {
@@ -184,16 +149,6 @@ func (m *Mock) ApplyToResource(
 	}
 
 	return next, nil
-}
-
-// CheckScope rejects a scope that is itself a tag set: tags are not a taggable
-// resource.
-func CheckScope(scopeID string) error {
-	if strings.Contains(strings.ToLower("/"+strings.Trim(scopeID, "/")+"/"), strings.ToLower(tagsType)) {
-		return cerrors.Newf(cerrors.InvalidArgument, "the scope %q is a tags resource, which does not support tags", scopeID)
-	}
-
-	return nil
 }
 
 // takeTurn waits until no other change to the resource id runs, or ctx ends.
@@ -242,19 +197,19 @@ func (m *Mock) endTurn(id string, mine chan struct{}) {
 // current nor in. Tag names are case-insensitive: a merge replaces the tag a
 // name already has and keeps the casing it was given, a delete removes the tag
 // in any casing. Values are case-sensitive.
-func Patch(current map[string]string, op Op, in map[string]string) map[string]string {
+func Patch(current map[string]string, op driver.Op, in map[string]string) map[string]string {
 	out := clone(current)
 
 	switch op {
-	case OpReplace:
+	case driver.OpReplace:
 		out = clone(in)
-	case OpMerge:
+	case driver.OpMerge:
 		// Sorted, so names of in that differ only in case always end the same.
 		for _, name := range slices.Sorted(maps.Keys(in)) {
 			deleteFold(out, name)
 			out[name] = in[name]
 		}
-	case OpDelete:
+	case driver.OpDelete:
 		// ARM removes each named tag whatever value the request gives it.
 		for name := range in {
 			deleteFold(out, name)

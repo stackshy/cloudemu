@@ -9,7 +9,7 @@ Azure's `synapse` service · portable interface `driver.Synapse` · [Azure index
 | --- | --- |
 | `CreateOrUpdateBigDataPool` | CreateOrUpdateBigDataPool creates or replaces a Spark pool. |
 | `CreateOrUpdateIntegrationRuntime` | CreateOrUpdateIntegrationRuntime creates or replaces an integration runtime. |
-| `CreateOrUpdateSQLPool` | CreateOrUpdateSQLPool creates or replaces a SQL pool. A replace keeps its run state, |
+| `CreateOrUpdateSQLPool` | CreateOrUpdateSQLPool creates or replaces a SQL pool. |
 | `CreateOrUpdateWorkspace` | CreateOrUpdateWorkspace creates or replaces a workspace and keeps its children. |
 | `DeleteBigDataPool` | DeleteBigDataPool deletes a Spark pool. |
 | `DeleteIntegrationRuntime` | DeleteIntegrationRuntime deletes an integration runtime. |
@@ -65,7 +65,7 @@ IntegrationRuntimes manages the integration runtimes of a workspace.
 
 ### SQLControls
 
-SQLControls manages whether a workspace's managed identity may control its
+SQLControls manages the managed identity SQL control setting: whether the
 
 | Operation | Description |
 | --- | --- |
@@ -78,7 +78,7 @@ SQLPools manages the dedicated SQL pools of a workspace.
 
 | Operation | Description |
 | --- | --- |
-| `CreateOrUpdateSQLPool` | CreateOrUpdateSQLPool creates or replaces a SQL pool. A replace keeps its run state, |
+| `CreateOrUpdateSQLPool` | CreateOrUpdateSQLPool creates or replaces a SQL pool. |
 | `DeleteSQLPool` | DeleteSQLPool deletes a SQL pool. |
 | `GetSQLPool` | GetSQLPool returns one SQL pool. |
 | `ListSQLPools` | ListSQLPools returns the SQL pools of a workspace, ordered by name. |

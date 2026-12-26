@@ -7,6 +7,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/services/purview/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
@@ -24,7 +25,7 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 	return &API{Mock: m, chain: chain, native: native}
 }
 
-func (a *API) CreateOrUpdate(ctx context.Context, sub string, rg string, name string, location string, in *Input) (Account, bool, error) {
+func (a *API) CreateOrUpdate(ctx context.Context, sub string, rg string, name string, location string, in *driver.Input) (driver.Account, bool, error) {
 	if a.chain == nil {
 		return a.Mock.CreateOrUpdate(ctx, sub, rg, name, location, in)
 	}
@@ -33,7 +34,7 @@ func (a *API) CreateOrUpdate(ctx context.Context, sub string, rg string, name st
 		func() map[string]any {
 			return map[string]any{"sub": sub, "rg": rg, "name": name, "location": location, "in": in}
 		},
-		func(ctx context.Context) (Account, bool, error) {
+		func(ctx context.Context) (driver.Account, bool, error) {
 			return a.Mock.CreateOrUpdate(ctx, sub, rg, name, location, in)
 		})
 }
@@ -48,54 +49,54 @@ func (a *API) Delete(ctx context.Context, sub string, rg string, name string) (b
 		func(ctx context.Context) (bool, error) { return a.Mock.Delete(ctx, sub, rg, name) })
 }
 
-func (a *API) DiscoverAccounts(ctx context.Context) ([]Account, error) {
+func (a *API) DiscoverAccounts(ctx context.Context) ([]driver.Account, error) {
 	if a.chain == nil {
 		return a.Mock.DiscoverAccounts(ctx)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "purview", Native: a.native, Operation: "DiscoverAccounts", CanFail: true},
 		nil,
-		func(ctx context.Context) ([]Account, error) { return a.Mock.DiscoverAccounts(ctx) })
+		func(ctx context.Context) ([]driver.Account, error) { return a.Mock.DiscoverAccounts(ctx) })
 }
 
-func (a *API) Get(ctx context.Context, sub string, rg string, name string) (Account, error) {
+func (a *API) Get(ctx context.Context, sub string, rg string, name string) (driver.Account, error) {
 	if a.chain == nil {
 		return a.Mock.Get(ctx, sub, rg, name)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "purview", Native: a.native, Operation: "Get", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name} },
-		func(ctx context.Context) (Account, error) { return a.Mock.Get(ctx, sub, rg, name) })
+		func(ctx context.Context) (driver.Account, error) { return a.Mock.Get(ctx, sub, rg, name) })
 }
 
-func (a *API) ListByResourceGroup(ctx context.Context, sub string, rg string) ([]Account, error) {
+func (a *API) ListByResourceGroup(ctx context.Context, sub string, rg string) ([]driver.Account, error) {
 	if a.chain == nil {
 		return a.Mock.ListByResourceGroup(ctx, sub, rg)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "purview", Native: a.native, Operation: "ListByResourceGroup", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg} },
-		func(ctx context.Context) ([]Account, error) { return a.Mock.ListByResourceGroup(ctx, sub, rg) })
+		func(ctx context.Context) ([]driver.Account, error) { return a.Mock.ListByResourceGroup(ctx, sub, rg) })
 }
 
-func (a *API) ListBySubscription(ctx context.Context, sub string) ([]Account, error) {
+func (a *API) ListBySubscription(ctx context.Context, sub string) ([]driver.Account, error) {
 	if a.chain == nil {
 		return a.Mock.ListBySubscription(ctx, sub)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "purview", Native: a.native, Operation: "ListBySubscription", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub} },
-		func(ctx context.Context) ([]Account, error) { return a.Mock.ListBySubscription(ctx, sub) })
+		func(ctx context.Context) ([]driver.Account, error) { return a.Mock.ListBySubscription(ctx, sub) })
 }
 
-func (a *API) ListKeys(ctx context.Context, sub string, rg string, name string) (Keys, error) {
+func (a *API) ListKeys(ctx context.Context, sub string, rg string, name string) (driver.Keys, error) {
 	if a.chain == nil {
 		return a.Mock.ListKeys(ctx, sub, rg, name)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "purview", Native: a.native, Operation: "ListKeys", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name} },
-		func(ctx context.Context) (Keys, error) { return a.Mock.ListKeys(ctx, sub, rg, name) })
+		func(ctx context.Context) (driver.Keys, error) { return a.Mock.ListKeys(ctx, sub, rg, name) })
 }
 
 func (a *API) PurgeResourceGroup(ctx context.Context, sub string, rg string) error {

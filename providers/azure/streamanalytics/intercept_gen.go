@@ -8,6 +8,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/services/streamanalytics/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
@@ -25,7 +26,7 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 	return &API{Mock: m, chain: chain, native: native}
 }
 
-func (a *API) CreateOrUpdateChild(ctx context.Context, sub string, rg string, job string, kind string, name string, properties json.RawMessage) (Child, bool, error) {
+func (a *API) CreateOrUpdateChild(ctx context.Context, sub string, rg string, job string, kind string, name string, properties json.RawMessage) (driver.Child, bool, error) {
 	if a.chain == nil {
 		return a.Mock.CreateOrUpdateChild(ctx, sub, rg, job, kind, name, properties)
 	}
@@ -34,12 +35,12 @@ func (a *API) CreateOrUpdateChild(ctx context.Context, sub string, rg string, jo
 		func() map[string]any {
 			return map[string]any{"sub": sub, "rg": rg, "job": job, "kind": kind, "name": name, "properties": properties}
 		},
-		func(ctx context.Context) (Child, bool, error) {
+		func(ctx context.Context) (driver.Child, bool, error) {
 			return a.Mock.CreateOrUpdateChild(ctx, sub, rg, job, kind, name, properties)
 		})
 }
 
-func (a *API) CreateOrUpdateJob(ctx context.Context, sub string, rg string, name string, location string, in *JobInput) (StreamingJob, bool, error) {
+func (a *API) CreateOrUpdateJob(ctx context.Context, sub string, rg string, name string, location string, in *driver.JobInput) (driver.StreamingJob, bool, error) {
 	if a.chain == nil {
 		return a.Mock.CreateOrUpdateJob(ctx, sub, rg, name, location, in)
 	}
@@ -48,7 +49,7 @@ func (a *API) CreateOrUpdateJob(ctx context.Context, sub string, rg string, name
 		func() map[string]any {
 			return map[string]any{"sub": sub, "rg": rg, "name": name, "location": location, "in": in}
 		},
-		func(ctx context.Context) (StreamingJob, bool, error) {
+		func(ctx context.Context) (driver.StreamingJob, bool, error) {
 			return a.Mock.CreateOrUpdateJob(ctx, sub, rg, name, location, in)
 		})
 }
@@ -75,17 +76,17 @@ func (a *API) DeleteJob(ctx context.Context, sub string, rg string, name string)
 		func(ctx context.Context) (bool, error) { return a.Mock.DeleteJob(ctx, sub, rg, name) })
 }
 
-func (a *API) DiscoverJobs(ctx context.Context) ([]StreamingJob, error) {
+func (a *API) DiscoverJobs(ctx context.Context) ([]driver.StreamingJob, error) {
 	if a.chain == nil {
 		return a.Mock.DiscoverJobs(ctx)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "streamanalytics", Native: a.native, Operation: "DiscoverJobs", CanFail: true},
 		nil,
-		func(ctx context.Context) ([]StreamingJob, error) { return a.Mock.DiscoverJobs(ctx) })
+		func(ctx context.Context) ([]driver.StreamingJob, error) { return a.Mock.DiscoverJobs(ctx) })
 }
 
-func (a *API) GetChild(ctx context.Context, sub string, rg string, job string, kind string, name string) (Child, error) {
+func (a *API) GetChild(ctx context.Context, sub string, rg string, job string, kind string, name string) (driver.Child, error) {
 	if a.chain == nil {
 		return a.Mock.GetChild(ctx, sub, rg, job, kind, name)
 	}
@@ -94,27 +95,27 @@ func (a *API) GetChild(ctx context.Context, sub string, rg string, job string, k
 		func() map[string]any {
 			return map[string]any{"sub": sub, "rg": rg, "job": job, "kind": kind, "name": name}
 		},
-		func(ctx context.Context) (Child, error) { return a.Mock.GetChild(ctx, sub, rg, job, kind, name) })
+		func(ctx context.Context) (driver.Child, error) { return a.Mock.GetChild(ctx, sub, rg, job, kind, name) })
 }
 
-func (a *API) GetJob(ctx context.Context, sub string, rg string, name string) (StreamingJob, error) {
+func (a *API) GetJob(ctx context.Context, sub string, rg string, name string) (driver.StreamingJob, error) {
 	if a.chain == nil {
 		return a.Mock.GetJob(ctx, sub, rg, name)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "streamanalytics", Native: a.native, Operation: "GetJob", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name} },
-		func(ctx context.Context) (StreamingJob, error) { return a.Mock.GetJob(ctx, sub, rg, name) })
+		func(ctx context.Context) (driver.StreamingJob, error) { return a.Mock.GetJob(ctx, sub, rg, name) })
 }
 
-func (a *API) JobChildren(ctx context.Context, sub string, rg string, job string) ([]Child, error) {
+func (a *API) JobChildren(ctx context.Context, sub string, rg string, job string) ([]driver.Child, error) {
 	if a.chain == nil {
 		return a.Mock.JobChildren(ctx, sub, rg, job)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "streamanalytics", Native: a.native, Operation: "JobChildren", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "job": job} },
-		func(ctx context.Context) ([]Child, error) { return a.Mock.JobChildren(ctx, sub, rg, job) })
+		func(ctx context.Context) ([]driver.Child, error) { return a.Mock.JobChildren(ctx, sub, rg, job) })
 }
 
 func (a *API) JobExists(ctx context.Context, sub string, rg string, name string) bool {
@@ -127,34 +128,38 @@ func (a *API) JobExists(ctx context.Context, sub string, rg string, name string)
 		func(ctx context.Context) bool { return a.Mock.JobExists(ctx, sub, rg, name) })
 }
 
-func (a *API) ListChildren(ctx context.Context, sub string, rg string, job string, kind string) ([]Child, error) {
+func (a *API) ListChildren(ctx context.Context, sub string, rg string, job string, kind string) ([]driver.Child, error) {
 	if a.chain == nil {
 		return a.Mock.ListChildren(ctx, sub, rg, job, kind)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "streamanalytics", Native: a.native, Operation: "ListChildren", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "job": job, "kind": kind} },
-		func(ctx context.Context) ([]Child, error) { return a.Mock.ListChildren(ctx, sub, rg, job, kind) })
+		func(ctx context.Context) ([]driver.Child, error) { return a.Mock.ListChildren(ctx, sub, rg, job, kind) })
 }
 
-func (a *API) ListJobsByResourceGroup(ctx context.Context, sub string, rg string) ([]StreamingJob, error) {
+func (a *API) ListJobsByResourceGroup(ctx context.Context, sub string, rg string) ([]driver.StreamingJob, error) {
 	if a.chain == nil {
 		return a.Mock.ListJobsByResourceGroup(ctx, sub, rg)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "streamanalytics", Native: a.native, Operation: "ListJobsByResourceGroup", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg} },
-		func(ctx context.Context) ([]StreamingJob, error) { return a.Mock.ListJobsByResourceGroup(ctx, sub, rg) })
+		func(ctx context.Context) ([]driver.StreamingJob, error) {
+			return a.Mock.ListJobsByResourceGroup(ctx, sub, rg)
+		})
 }
 
-func (a *API) ListJobsBySubscription(ctx context.Context, sub string) ([]StreamingJob, error) {
+func (a *API) ListJobsBySubscription(ctx context.Context, sub string) ([]driver.StreamingJob, error) {
 	if a.chain == nil {
 		return a.Mock.ListJobsBySubscription(ctx, sub)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "streamanalytics", Native: a.native, Operation: "ListJobsBySubscription", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub} },
-		func(ctx context.Context) ([]StreamingJob, error) { return a.Mock.ListJobsBySubscription(ctx, sub) })
+		func(ctx context.Context) ([]driver.StreamingJob, error) {
+			return a.Mock.ListJobsBySubscription(ctx, sub)
+		})
 }
 
 func (a *API) PurgeResourceGroup(ctx context.Context, sub string, rg string) error {
@@ -167,7 +172,7 @@ func (a *API) PurgeResourceGroup(ctx context.Context, sub string, rg string) err
 		func(ctx context.Context) error { return a.Mock.PurgeResourceGroup(ctx, sub, rg) })
 }
 
-func (a *API) ScaleJob(ctx context.Context, sub string, rg string, name string, streamingUnits *int) (StreamingJob, error) {
+func (a *API) ScaleJob(ctx context.Context, sub string, rg string, name string, streamingUnits *int) (driver.StreamingJob, error) {
 	if a.chain == nil {
 		return a.Mock.ScaleJob(ctx, sub, rg, name, streamingUnits)
 	}
@@ -176,12 +181,12 @@ func (a *API) ScaleJob(ctx context.Context, sub string, rg string, name string, 
 		func() map[string]any {
 			return map[string]any{"sub": sub, "rg": rg, "name": name, "streamingUnits": streamingUnits}
 		},
-		func(ctx context.Context) (StreamingJob, error) {
+		func(ctx context.Context) (driver.StreamingJob, error) {
 			return a.Mock.ScaleJob(ctx, sub, rg, name, streamingUnits)
 		})
 }
 
-func (a *API) StartJob(ctx context.Context, sub string, rg string, name string, outputStartMode string, outputStartTime string) (StreamingJob, error) {
+func (a *API) StartJob(ctx context.Context, sub string, rg string, name string, outputStartMode string, outputStartTime string) (driver.StreamingJob, error) {
 	if a.chain == nil {
 		return a.Mock.StartJob(ctx, sub, rg, name, outputStartMode, outputStartTime)
 	}
@@ -190,19 +195,19 @@ func (a *API) StartJob(ctx context.Context, sub string, rg string, name string, 
 		func() map[string]any {
 			return map[string]any{"sub": sub, "rg": rg, "name": name, "outputStartMode": outputStartMode, "outputStartTime": outputStartTime}
 		},
-		func(ctx context.Context) (StreamingJob, error) {
+		func(ctx context.Context) (driver.StreamingJob, error) {
 			return a.Mock.StartJob(ctx, sub, rg, name, outputStartMode, outputStartTime)
 		})
 }
 
-func (a *API) StopJob(ctx context.Context, sub string, rg string, name string) (StreamingJob, error) {
+func (a *API) StopJob(ctx context.Context, sub string, rg string, name string) (driver.StreamingJob, error) {
 	if a.chain == nil {
 		return a.Mock.StopJob(ctx, sub, rg, name)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "streamanalytics", Native: a.native, Operation: "StopJob", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name} },
-		func(ctx context.Context) (StreamingJob, error) { return a.Mock.StopJob(ctx, sub, rg, name) })
+		func(ctx context.Context) (driver.StreamingJob, error) { return a.Mock.StopJob(ctx, sub, rg, name) })
 }
 
 func (a *API) TestChild(ctx context.Context, sub string, rg string, job string, kind string, name string) (string, error) {

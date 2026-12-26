@@ -204,14 +204,14 @@ func (a *API) CreateLaunchTemplate(ctx context.Context, cfg driver.LaunchTemplat
 		})
 }
 
-func (a *API) CreateScaleSet(ctx context.Context, s ScaleSet) (*ScaleSet, error) {
+func (a *API) CreateScaleSet(ctx context.Context, s driver.ScaleSet) (*driver.ScaleSet, error) {
 	if a.chain == nil {
 		return a.Mock.CreateScaleSet(ctx, s)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "CreateScaleSet", CanFail: true},
 		func() map[string]any { return map[string]any{"s": s} },
-		func(ctx context.Context) (*ScaleSet, error) { return a.Mock.CreateScaleSet(ctx, s) })
+		func(ctx context.Context) (*driver.ScaleSet, error) { return a.Mock.CreateScaleSet(ctx, s) })
 }
 
 func (a *API) CreateSnapshot(ctx context.Context, cfg driver.SnapshotConfig) (*driver.SnapshotInfo, error) {
@@ -818,7 +818,7 @@ func (a *API) GetProximityPlacementGroup(ctx context.Context, subscription strin
 		})
 }
 
-func (a *API) GetScaleSetVM(ctx context.Context, subscription string, resourceGroup string, vmssName string, instanceID string) (*ScaleSetVM, error) {
+func (a *API) GetScaleSetVM(ctx context.Context, subscription string, resourceGroup string, vmssName string, instanceID string) (*driver.ScaleSetVM, error) {
 	if a.chain == nil {
 		return a.Mock.GetScaleSetVM(ctx, subscription, resourceGroup, vmssName, instanceID)
 	}
@@ -827,7 +827,7 @@ func (a *API) GetScaleSetVM(ctx context.Context, subscription string, resourceGr
 		func() map[string]any {
 			return map[string]any{"subscription": subscription, "resourceGroup": resourceGroup, "vmssName": vmssName, "instanceID": instanceID}
 		},
-		func(ctx context.Context) (*ScaleSetVM, error) {
+		func(ctx context.Context) (*driver.ScaleSetVM, error) {
 			return a.Mock.GetScaleSetVM(ctx, subscription, resourceGroup, vmssName, instanceID)
 		})
 }
@@ -1032,7 +1032,7 @@ func (a *API) ListProximityPlacementGroups(ctx context.Context, subscription str
 		})
 }
 
-func (a *API) ListScaleSetVMs(ctx context.Context, subscription string, resourceGroup string, vmssName string) ([]ScaleSetVM, error) {
+func (a *API) ListScaleSetVMs(ctx context.Context, subscription string, resourceGroup string, vmssName string) ([]driver.ScaleSetVM, error) {
 	if a.chain == nil {
 		return a.Mock.ListScaleSetVMs(ctx, subscription, resourceGroup, vmssName)
 	}
@@ -1041,19 +1041,19 @@ func (a *API) ListScaleSetVMs(ctx context.Context, subscription string, resource
 		func() map[string]any {
 			return map[string]any{"subscription": subscription, "resourceGroup": resourceGroup, "vmssName": vmssName}
 		},
-		func(ctx context.Context) ([]ScaleSetVM, error) {
+		func(ctx context.Context) ([]driver.ScaleSetVM, error) {
 			return a.Mock.ListScaleSetVMs(ctx, subscription, resourceGroup, vmssName)
 		})
 }
 
-func (a *API) ListScaleSets(ctx context.Context) ([]ScaleSet, error) {
+func (a *API) ListScaleSets(ctx context.Context) ([]driver.ScaleSet, error) {
 	if a.chain == nil {
 		return a.Mock.ListScaleSets(ctx)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "ListScaleSets", CanFail: true},
 		nil,
-		func(ctx context.Context) ([]ScaleSet, error) { return a.Mock.ListScaleSets(ctx) })
+		func(ctx context.Context) ([]driver.ScaleSet, error) { return a.Mock.ListScaleSets(ctx) })
 }
 
 func (a *API) ListVMExtensions(ctx context.Context, instanceID string) ([]driver.AzureVMExtension, error) {
@@ -1446,7 +1446,7 @@ func (a *API) UpdateKeyPairScoped(ctx context.Context, subscription string, reso
 		})
 }
 
-func (a *API) UpdateScaleSet(ctx context.Context, subscription string, resourceGroup string, name string, patch ScaleSetPatch) (*ScaleSet, error) {
+func (a *API) UpdateScaleSet(ctx context.Context, subscription string, resourceGroup string, name string, patch driver.ScaleSetPatch) (*driver.ScaleSet, error) {
 	if a.chain == nil {
 		return a.Mock.UpdateScaleSet(ctx, subscription, resourceGroup, name, patch)
 	}
@@ -1455,7 +1455,7 @@ func (a *API) UpdateScaleSet(ctx context.Context, subscription string, resourceG
 		func() map[string]any {
 			return map[string]any{"subscription": subscription, "resourceGroup": resourceGroup, "name": name, "patch": patch}
 		},
-		func(ctx context.Context) (*ScaleSet, error) {
+		func(ctx context.Context) (*driver.ScaleSet, error) {
 			return a.Mock.UpdateScaleSet(ctx, subscription, resourceGroup, name, patch)
 		})
 }
