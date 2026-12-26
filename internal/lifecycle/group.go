@@ -77,18 +77,21 @@ func (g *Group) Close() error {
 // with a new context. swap runs in the same locked step that replaces it. A
 // closed group stays closed.
 func (g *Group) reset(swap func()) {
-	var old *generation
+	var old, next *generation
 
 	if !g.ifOpen(func(cur *generation) {
-		old, g.cur = cur, newGeneration()
+		old, next = cur, newGeneration()
+		g.cur = next
 
 		// A Close during this reset waits for the old goroutines too.
-		g.cur.start(func(context.Context) { old.stop() })
+		next.wg.Add(1)
 
 		swap()
 	}) {
 		return
 	}
+
+	defer next.wg.Done()
 
 	old.stop()
 }
