@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 )
 
@@ -18,16 +17,18 @@ const (
 	schemaViewBasic    = "BASIC"
 	schemaViewFull     = "FULL"
 
-	verbValidate       = "validate"
-	verbCommit         = "commit"
-	verbListRevisions  = "listRevisions"
-	verbRollback       = "rollback"
-	verbDeleteRevision = "deleteRevision"
+	verbValidate        = "validate"
+	verbValidateMessage = "validateMessage"
+	verbCommit          = "commit"
+	verbListRevisions   = "listRevisions"
+	verbRollback        = "rollback"
+	verbDeleteRevision  = "deleteRevision"
 )
 
 // schemaRevision is one committed revision of a schema.
 type schemaRevision struct {
 	id         string
+	seq        int // position in the schema's history, counting deleted revisions
 	typ        string
 	definition string
 	createTime time.Time
@@ -37,6 +38,10 @@ type schemaRevision struct {
 type schemaState struct {
 	revisions []schemaRevision
 	counter   int
+	// deleted maps a deleted revision's id to its seq: a topic's revision range
+	// may still name it.
+	deleted map[string]int
+	iam     *iamPolicy
 }
 
 // schema is the Pub/Sub Schema resource shape.
@@ -58,7 +63,7 @@ type schemaEnvelope struct {
 	RevisionID string `json:"revisionId"`
 }
 
-// serveSchemas routes /v1/projects/{p}/schemas[:validate] and
+// serveSchemas routes /v1/projects/{p}/schemas[:validate|:validateMessage] and
 // /v1/projects/{p}/schemas/{id}[:verb].
 func (h *Handler) serveSchemas(w http.ResponseWriter, r *http.Request, project string, parts []string, typeAction string) {
 	if len(parts) == partsTypeOnly {
@@ -67,6 +72,12 @@ func (h *Handler) serveSchemas(w http.ResponseWriter, r *http.Request, project s
 	}
 
 	name, action := splitColon(parts[2])
+
+	switch action {
+	case verbGetIamPolicy, verbSetIamPolicy, verbTestIamPermissions:
+		h.serveIam(w, r, resSchemas, name, action)
+		return
+	}
 
 	switch r.Method {
 	case http.MethodGet:
@@ -109,6 +120,8 @@ func (h *Handler) serveSchemaCollection(w http.ResponseWriter, r *http.Request, 
 	switch {
 	case typeAction == verbValidate && r.Method == http.MethodPost:
 		validateSchema(w, r)
+	case typeAction == verbValidateMessage && r.Method == http.MethodPost:
+		h.validateMessage(w, r, project)
 	case typeAction == "" && r.Method == http.MethodPost:
 		h.createSchema(w, r, project)
 	case typeAction == "" && r.Method == http.MethodGet:
@@ -202,6 +215,7 @@ func (st *schemaState) addRevision(now time.Time, key, typ, def string) schemaRe
 	st.counter++
 	rev := schemaRevision{
 		id:         fmt.Sprintf("%08x", crc32.ChecksumIEEE([]byte(fmt.Sprintf("%s/%d", key, st.counter)))),
+		seq:        st.counter,
 		typ:        typ,
 		definition: def,
 		createTime: now,
@@ -280,10 +294,10 @@ func (h *Handler) listSchemas(w http.ResponseWriter, r *http.Request, project st
 	}
 	h.mu.RUnlock()
 
-	page, err := pagination.PaginateSorted(items, func(a, b schema) bool { return a.Name < b.Name },
-		r.URL.Query().Get("pageToken"), pageSize(r))
-	if err != nil {
-		writeError(w, http.StatusBadRequest, reasonInvalidArgument, "invalid pageToken")
+	sort.Slice(items, func(i, j int) bool { return items[i].Name < items[j].Name })
+
+	page, ok := pageOf(w, r, items)
+	if !ok {
 		return
 	}
 
@@ -369,9 +383,8 @@ func (h *Handler) listSchemaRevisions(w http.ResponseWriter, r *http.Request, pr
 		return
 	}
 
-	page, err := pagination.Paginate(items, r.URL.Query().Get("pageToken"), pageSize(r))
-	if err != nil {
-		writeError(w, http.StatusBadRequest, reasonInvalidArgument, "invalid pageToken")
+	page, ok := pageOf(w, r, items)
+	if !ok {
 		return
 	}
 
@@ -383,6 +396,13 @@ func (h *Handler) rollbackSchema(w http.ResponseWriter, r *http.Request, project
 	var req schemaEnvelope
 
 	if !decodeJSON(w, r, &req) {
+		return
+	}
+
+	if req.RevisionID == "" {
+		writeError(w, http.StatusBadRequest, reasonInvalidArgument,
+			"revisionId is required: it must name the revision of schema "+name+" to roll back to")
+
 		return
 	}
 
@@ -405,17 +425,28 @@ func (h *Handler) rollbackSchema(w http.ResponseWriter, r *http.Request, project
 	writeJSON(w, http.StatusOK, schemaJSON(project, name, &rev, true))
 }
 
-// deleteSchemaRevision removes one revision; the only remaining revision cannot
-// be deleted (delete the schema instead).
+// deleteSchemaRevision removes the revision named by schema@revisionId, or by
+// the deprecated revisionId parameter when the name carries none. The only
+// remaining revision cannot be deleted (delete the schema instead).
 func (h *Handler) deleteSchemaRevision(w http.ResponseWriter, r *http.Request, project, name string) {
-	revID := r.URL.Query().Get("revisionId")
+	id, revID, _ := strings.Cut(name, "@")
+	if revID == "" {
+		revID = r.URL.Query().Get("revisionId")
+	}
+
+	if revID == "" {
+		writeError(w, http.StatusBadRequest, reasonInvalidArgument,
+			"Invalid schema revision name "+name+": it must include a revision ID, such as "+id+"@c7cfa2a8")
+
+		return
+	}
 
 	h.mu.Lock()
 
-	_, st, idx, ok := h.lookupRevision(project, name+"@"+revID)
-	if !ok || revID == "" {
+	_, st, idx, ok := h.lookupRevision(project, id+"@"+revID)
+	if !ok {
 		h.mu.Unlock()
-		writeError(w, http.StatusNotFound, reasonNotFound, "schema revision "+name+"@"+revID+" not found")
+		writeError(w, http.StatusNotFound, reasonNotFound, "schema revision "+id+"@"+revID+" not found")
 
 		return
 	}
@@ -428,20 +459,28 @@ func (h *Handler) deleteSchemaRevision(w http.ResponseWriter, r *http.Request, p
 		return
 	}
 
+	if st.deleted == nil {
+		st.deleted = make(map[string]int)
+	}
+
+	deleted := st.revisions[idx]
+	st.deleted[revID] = deleted.seq
 	st.revisions = append(st.revisions[:idx], st.revisions[idx+1:]...)
-	cur := st.revisions[len(st.revisions)-1]
 	h.mu.Unlock()
 
-	writeJSON(w, http.StatusOK, schemaJSON(project, name, &cur, true))
+	writeJSON(w, http.StatusOK, schemaJSON(project, id, &deleted, true))
 }
 
 type wireSchema struct {
 	Revisions []wireSchemaRevision `json:"revisions"`
 	Counter   int                  `json:"counter"`
+	Deleted   map[string]int       `json:"deleted,omitempty"`
+	IAM       *iamPolicy           `json:"iam,omitempty"`
 }
 
 type wireSchemaRevision struct {
 	ID         string    `json:"id"`
+	Seq        int       `json:"seq,omitempty"`
 	Type       string    `json:"type"`
 	Definition string    `json:"definition"`
 	CreateTime time.Time `json:"createTime"`
@@ -458,9 +497,11 @@ func exportSchemas(src map[string]*schemaState) map[string]*wireSchema {
 	out := make(map[string]*wireSchema, len(src))
 
 	for _, k := range keys {
-		ws := &wireSchema{Counter: src[k].counter}
+		ws := &wireSchema{Counter: src[k].counter, Deleted: src[k].deleted, IAM: src[k].iam}
 		for _, rv := range src[k].revisions {
-			ws.Revisions = append(ws.Revisions, wireSchemaRevision{ID: rv.id, Type: rv.typ, Definition: rv.definition, CreateTime: rv.createTime})
+			ws.Revisions = append(ws.Revisions, wireSchemaRevision{
+				ID: rv.id, Seq: rv.seq, Type: rv.typ, Definition: rv.definition, CreateTime: rv.createTime,
+			})
 		}
 
 		out[k] = ws
@@ -473,9 +514,18 @@ func importSchemas(src map[string]*wireSchema) map[string]*schemaState {
 	out := make(map[string]*schemaState, len(src))
 
 	for k, ws := range src {
-		st := &schemaState{counter: ws.Counter}
-		for _, rv := range ws.Revisions {
-			st.revisions = append(st.revisions, schemaRevision{id: rv.ID, typ: rv.Type, definition: rv.Definition, createTime: rv.CreateTime})
+		st := &schemaState{counter: ws.Counter, deleted: ws.Deleted, iam: ws.IAM}
+
+		for i, rv := range ws.Revisions {
+			// State saved before revisions carried a seq is in commit order.
+			seq := rv.Seq
+			if seq == 0 {
+				seq = i + 1
+			}
+
+			st.revisions = append(st.revisions, schemaRevision{
+				id: rv.ID, seq: seq, typ: rv.Type, definition: rv.Definition, createTime: rv.CreateTime,
+			})
 		}
 
 		if len(st.revisions) > 0 {

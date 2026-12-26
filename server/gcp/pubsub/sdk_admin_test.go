@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -225,4 +227,190 @@ func TestSDKPubSubSnapshotsAndSeek(t *testing.T) {
 	if _, err := svc.Projects.Snapshots.Delete("projects/demo/snapshots/snap1").Context(ctx).Do(); err != nil {
 		t.Fatalf("Snapshots.Delete: %v", err)
 	}
+}
+
+// TestSDKPubSubListPageSize guards that every list method rejects a negative or
+// non-numeric pageSize, and accepts 0 and sizes above the number of items.
+func TestSDKPubSubListPageSize(t *testing.T) {
+	ts, svc := newRawServer(t)
+
+	mustTopic(t, svc, retTopic)
+
+	for _, id := range []string{"one", "two"} {
+		mustSub(t, svc, retSub+id, &pubsubv1.Subscription{Topic: retTopic})
+
+		if _, err := svc.Projects.Snapshots.Create("projects/demo/snapshots/"+id,
+			&pubsubv1.CreateSnapshotRequest{Subscription: retSub + id}).Do(); err != nil {
+			t.Fatalf("create snapshot: %v", err)
+		}
+	}
+
+	if _, err := svc.Projects.Schemas.Create("projects/demo",
+		&pubsubv1.Schema{Type: "AVRO", Definition: `"string"`}).SchemaId("sized").Do(); err != nil {
+		t.Fatalf("create schema: %v", err)
+	}
+
+	want := map[string]int{
+		"-1": http.StatusBadRequest, "abc": http.StatusBadRequest, "1.5": http.StatusBadRequest,
+		"2147483648": http.StatusBadRequest, "": http.StatusOK, "0": http.StatusOK, "5000": http.StatusOK,
+	}
+
+	for _, list := range []string{
+		"topics", "subscriptions", "snapshots", "schemas", "schemas/sized:listRevisions",
+		"topics/ret-topic/subscriptions", "topics/ret-topic/snapshots",
+	} {
+		for size, code := range want {
+			resp := doRequest(t, ts, http.MethodGet, "/v1/projects/demo/"+list+"?pageSize="+size, "")
+			body := readBody(t, resp)
+
+			if resp.StatusCode != code {
+				t.Errorf("%s pageSize=%q: status %d, want %d; body=%s", list, size, resp.StatusCode, code, body)
+			}
+
+			if code == http.StatusBadRequest && (!strings.Contains(body, "INVALID_ARGUMENT") || !strings.Contains(body, "page_size")) {
+				t.Errorf("%s pageSize=%q: body=%s, want INVALID_ARGUMENT naming page_size", list, size, body)
+			}
+		}
+	}
+
+	page, err := svc.Projects.Topics.Snapshots.List(retTopic).PageSize(1).Do()
+	if err != nil || len(page.Snapshots) != 1 || page.NextPageToken == "" {
+		t.Fatalf("topic snapshots page 1 = %+v, %v; want one name and a token", page, err)
+	}
+
+	page, err = svc.Projects.Topics.Snapshots.List(retTopic).PageSize(1).PageToken(page.NextPageToken).Do()
+	if err != nil || len(page.Snapshots) != 1 || page.NextPageToken != "" {
+		t.Fatalf("topic snapshots page 2 = %+v, %v; want the last name", page, err)
+	}
+
+	// An empty page is [], never null.
+	for _, list := range []string{"topics", "subscriptions", "snapshots", "schemas", "topics/none/subscriptions", "topics/none/snapshots"} {
+		body := readBody(t, doRequest(t, ts, http.MethodGet, "/v1/projects/empty/"+list, ""))
+		if !strings.Contains(body, ":[]") {
+			t.Errorf("empty %s = %s, want an empty array", list, body)
+		}
+	}
+}
+
+// TestSDKPubSubTestIamPermissionsMissingResource guards that a resource that
+// does not exist grants no permissions, and that the call is not a NOT_FOUND.
+func TestSDKPubSubTestIamPermissionsMissingResource(t *testing.T) {
+	svc := newSDKService(t)
+	req := &pubsubv1.TestIamPermissionsRequest{Permissions: []string{"pubsub.topics.publish"}}
+
+	for kind, call := range map[string]func() (*pubsubv1.TestIamPermissionsResponse, error){
+		"topic": func() (*pubsubv1.TestIamPermissionsResponse, error) {
+			return svc.Projects.Topics.TestIamPermissions("projects/demo/topics/missing", req).Do()
+		},
+		"subscription": func() (*pubsubv1.TestIamPermissionsResponse, error) {
+			return svc.Projects.Subscriptions.TestIamPermissions("projects/demo/subscriptions/missing", req).Do()
+		},
+		"snapshot": func() (*pubsubv1.TestIamPermissionsResponse, error) {
+			return svc.Projects.Snapshots.TestIamPermissions("projects/demo/snapshots/missing", req).Do()
+		},
+	} {
+		got, err := call()
+		if err != nil {
+			t.Errorf("%s: %v, want an empty permission set", kind, err)
+			continue
+		}
+
+		if len(got.Permissions) != 0 {
+			t.Errorf("%s: permissions = %v, want none", kind, got.Permissions)
+		}
+	}
+}
+
+// TestSDKPubSubTopicSnapshotsPagination walks topics.snapshots.list one name at
+// a time: every snapshot comes back once, in order.
+func TestSDKPubSubTopicSnapshotsPagination(t *testing.T) {
+	svc := newSDKService(t)
+
+	mustTopic(t, svc, retTopic)
+	mustSub(t, svc, retSub, &pubsubv1.Subscription{Topic: retTopic})
+
+	want := []string{"projects/demo/snapshots/pg-1", "projects/demo/snapshots/pg-2", "projects/demo/snapshots/pg-3"}
+	for _, name := range []string{want[2], want[0], want[1]} {
+		if _, err := svc.Projects.Snapshots.Create(name, &pubsubv1.CreateSnapshotRequest{Subscription: retSub}).Do(); err != nil {
+			t.Fatalf("create %s: %v", name, err)
+		}
+	}
+
+	var got []string
+
+	err := svc.Projects.Topics.Snapshots.List(retTopic).PageSize(1).Pages(context.Background(),
+		func(page *pubsubv1.ListTopicSnapshotsResponse) error {
+			if len(page.Snapshots) != 1 {
+				t.Errorf("page = %v, want one name", page.Snapshots)
+			}
+
+			got = append(got, page.Snapshots...)
+
+			return nil
+		})
+	if err != nil || !slices.Equal(got, want) {
+		t.Fatalf("paged names = %v, %v; want %v", got, err, want)
+	}
+}
+
+// TestSDKPubSubSnapshotRequiresSubscription guards that snapshots.create
+// without the required subscription is INVALID_ARGUMENT, while one that names a
+// missing subscription stays NOT_FOUND.
+func TestSDKPubSubSnapshotRequiresSubscription(t *testing.T) {
+	svc := newSDKService(t)
+
+	for sub, code := range map[string]int{
+		"":                             http.StatusBadRequest,
+		"projects/demo/subscriptions/": http.StatusBadRequest,
+		"projects/demo/subscriptions/missing-sub": http.StatusNotFound,
+	} {
+		_, err := svc.Projects.Snapshots.Create("projects/demo/snapshots/no-sub",
+			&pubsubv1.CreateSnapshotRequest{Subscription: sub}).Do()
+		requireStatus(t, err, code, "snapshot of subscription "+sub)
+
+		if !strings.Contains(err.Error(), "subscription") {
+			t.Errorf("subscription %q: error %v does not name the field", sub, err)
+		}
+	}
+}
+
+// TestPubSubSeekTargetIsOneOf guards that seek takes exactly one of time and
+// snapshot, and that a rejected seek leaves the backlog alone.
+func TestPubSubSeekTargetIsOneOf(t *testing.T) {
+	ts, svc := newRawServer(t)
+
+	const snap = "projects/demo/snapshots/target"
+
+	mustTopic(t, svc, retTopic)
+	mustSub(t, svc, retSub, &pubsubv1.Subscription{Topic: retTopic})
+
+	if _, err := svc.Projects.Snapshots.Create(snap, &pubsubv1.CreateSnapshotRequest{Subscription: retSub}).Do(); err != nil {
+		t.Fatalf("create snapshot: %v", err)
+	}
+
+	publish(t, svc, retTopic, text("kept"))
+
+	for _, tc := range []struct {
+		body string
+		want int
+	}{
+		{`{"snapshot":"` + snap + `","time":"2999-01-01T00:00:00Z"}`, http.StatusBadRequest},
+		{`{"snapshot":"","time":"2999-01-01T00:00:00Z"}`, http.StatusBadRequest},
+		{`{}`, http.StatusBadRequest},
+		{`{"snapshot":"` + snap + `","time":null}`, http.StatusOK},
+		{`{"time":"2000-01-01T00:00:00Z"}`, http.StatusOK},
+	} {
+		resp := doRequest(t, ts, http.MethodPost, "/v1/"+retSub+":seek", tc.body)
+		body := readBody(t, resp)
+
+		if resp.StatusCode != tc.want {
+			t.Errorf("seek %s = %d, want %d: %s", tc.body, resp.StatusCode, tc.want, body)
+		}
+
+		if tc.want == http.StatusBadRequest && !strings.Contains(body, "INVALID_ARGUMENT") {
+			t.Errorf("seek %s: body %s, want INVALID_ARGUMENT", tc.body, body)
+		}
+	}
+
+	wantData(t, svc, retSub, "kept")
 }

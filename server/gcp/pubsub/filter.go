@@ -3,6 +3,7 @@ package pubsub
 import (
 	"strconv"
 	"strings"
+	"unicode"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
@@ -121,11 +122,15 @@ type token struct {
 const (
 	// escLen is the length of a two-character escape (backslash + one char).
 	escLen = 2
-	// unicodeEscLen is the length of a \uXXXX escape.
-	unicodeEscLen = 6
-	// maxBMPCodepoint is the largest value a \uXXXX escape can encode (four hex
-	// digits). It bounds the parsed value before the rune conversion.
-	maxBMPCodepoint = 0xFFFF
+
+	// Digit counts of the numeric escapes.
+	octalDigits       = 3
+	hexDigits         = 2
+	unicodeDigits     = 4
+	longUnicodeDigits = 8
+
+	octalBase = 8
+	hexBase   = 16
 )
 
 func tokenize(s string) ([]token, error) {
@@ -249,48 +254,71 @@ func readString(s string, start int) (result string, next int, err error) {
 }
 
 // writeEscape decodes the escape sequence at s[i] into b and returns the index
-// just past it.
+// just past it. The numeric forms are \ooo, \xhh, \uhhhh and \Uhhhhhhhh, each
+// naming a Unicode code point.
 func writeEscape(b *strings.Builder, s string, i int) (next int, err error) {
 	if i+1 >= len(s) {
 		return 0, errFilter()
 	}
 
 	c := s[i+1]
-	if c == 'u' {
-		return writeUnicodeEscape(b, s, i)
-	}
+	after := i + escLen
 
 	switch c {
-	case 'n':
-		b.WriteByte('\n')
-	case 't':
-		b.WriteByte('\t')
-	default:
-		b.WriteByte(c)
+	case 'x', 'X':
+		return writeCodePoint(b, s, after, hexDigits, hexBase)
+	case 'u':
+		return writeCodePoint(b, s, after, unicodeDigits, hexBase)
+	case 'U':
+		return writeCodePoint(b, s, after, longUnicodeDigits, hexBase)
+	case '0', '1', '2', '3', '4', '5', '6', '7':
+		return writeCodePoint(b, s, i+1, octalDigits, octalBase)
 	}
 
-	return i + escLen, nil
+	b.WriteByte(unescape(c))
+
+	return after, nil
 }
 
-func writeUnicodeEscape(b *strings.Builder, s string, i int) (next int, err error) {
-	if i+unicodeEscLen > len(s) {
+// unescape returns the character a backslash followed by c stands for: a
+// control character, or c itself.
+func unescape(c byte) byte {
+	switch c {
+	case 'a':
+		return '\a'
+	case 'b':
+		return '\b'
+	case 'f':
+		return '\f'
+	case 'n':
+		return '\n'
+	case 'r':
+		return '\r'
+	case 't':
+		return '\t'
+	case 'v':
+		return '\v'
+	}
+
+	return c
+}
+
+// writeCodePoint decodes the digits at s[from:from+digits] into b and returns
+// the index just past them.
+func writeCodePoint(b *strings.Builder, s string, from, digits, base int) (next int, err error) {
+	next = from + digits
+	if next > len(s) {
 		return 0, errFilter()
 	}
 
-	v, perr := strconv.ParseUint(s[i+escLen:i+unicodeEscLen], 16, 32)
-	if perr != nil {
-		return 0, errFilter()
-	}
-
-	// A \uXXXX escape is four hex digits, so v is always <= 0xFFFF; bound it
-	// explicitly so the rune conversion below cannot silently overflow.
-	if v > maxBMPCodepoint {
-		return 0, errFilter()
+	v, perr := strconv.ParseUint(s[from:next], base, 32)
+	if perr != nil || v > unicode.MaxRune {
+		return 0, invalidArg("invalid numeric escape %q in a string literal", s[from:next])
 	}
 
 	b.WriteRune(rune(v))
 
-	return i + unicodeEscLen, nil
+	return next, nil
 }
 
 // ---------- recursive-descent parser (NOT > AND > OR) ----------

@@ -9,7 +9,9 @@
 //	             topics.subscriptions.list, topics.snapshots.list
 //	subscriptions create/get/list/delete, pull/acknowledge/modifyAckDeadline/
 //	             modifyPushConfig/seek, getIamPolicy/setIamPolicy/testIamPermissions
-//	snapshots    create/get/list/delete
+//	snapshots    create/get/list/patch/delete, getIamPolicy/setIamPolicy/testIamPermissions
+//	schemas      create/get/list/delete, validate/validateMessage, commit/rollback/
+//	             listRevisions/deleteRevision, getIamPolicy/setIamPolicy/testIamPermissions
 //
 // Topic existence and labels are backed by the portable messagequeue driver;
 // Pub/Sub-native delivery (independent fan-out per subscription, publish-time
@@ -24,6 +26,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -159,7 +162,7 @@ func (h *Handler) serveNested(w http.ResponseWriter, r *http.Request, project, b
 	case resSubscriptions:
 		h.listTopicSubscriptions(w, r, project, name)
 	case resSnapshots:
-		h.listTopicSnapshots(w, project, name)
+		h.listTopicSnapshots(w, r, project, name)
 	default:
 		writeError(w, http.StatusNotFound, reasonNotFound, "unsupported nested collection: "+sub)
 	}
@@ -251,9 +254,9 @@ func (h *Handler) patchTopic(w http.ResponseWriter, r *http.Request, project, na
 		return
 	}
 
-	masks := maskFromRequest(r, req.UpdateMask)
-	if len(masks) == 0 {
-		writeError(w, http.StatusBadRequest, reasonInvalidArgument, "updateMask must be specified and non-empty")
+	masks, err := maskFromRequest(r, req.UpdateMask, "Topic", isTopicField)
+	if err != nil {
+		writeErr(w, err)
 		return
 	}
 
@@ -277,7 +280,7 @@ func (h *Handler) patchTopic(w http.ResponseWriter, r *http.Request, project, na
 }
 
 // applyTopicMask merges the fields named by masks from src into the stored topic
-// state. Unmodeled mask paths are ignored (mirrors real topics.patch tolerance).
+// state. Topic fields the emulator does not model are ignored.
 func applyTopicMask(ts *topicState, src *topic, masks []string) {
 	for _, m := range masks {
 		switch m {
@@ -287,9 +290,9 @@ func applyTopicMask(ts *topicState, src *topic, masks []string) {
 			ts.msgRetentionDuration = src.MessageRetentionDuration
 		case maskSchemaSettings:
 			ts.schemaSettings = src.SchemaSettings
-		case "kmsKeyName":
+		case maskKmsKeyName:
 			ts.kmsKeyName = src.KmsKeyName
-		case "messageStoragePolicy":
+		case maskStoragePolicy:
 			ts.messageStoragePolicy = src.MessageStoragePolicy
 		}
 	}
@@ -315,19 +318,25 @@ func (h *Handler) deleteTopic(w http.ResponseWriter, r *http.Request, name strin
 // orphanSubscriptions detaches the subscriptions of a deleted topic: real
 // Pub/Sub reports their topic as "_deleted-topic_". The message log is kept so
 // published messages can still drain, but a topic recreated under the same name
-// does not reattach them.
+// does not reattach them. The topic's snapshots stay with those subscriptions.
 func (h *Handler) orphanSubscriptions(topicKey string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
 	ts := h.topicLog(topicKey)
 	ts.iam, ts.msgRetentionDuration, ts.schemaSettings = nil, "", nil
+	end := ts.end()
 
 	for _, sub := range h.subs {
 		if sub.topic == topicKey && sub.end == nil {
-			end := ts.end()
 			sub.end = &end
 			sub.cfg.Topic = deletedTopicName
+		}
+	}
+
+	for _, snap := range h.snapshots {
+		if snap.topic == topicKey && snap.end == nil {
+			snap.end = &end
 		}
 	}
 }
@@ -344,10 +353,10 @@ func (h *Handler) listTopics(w http.ResponseWriter, r *http.Request, project str
 		items = append(items, h.topicView(project, queues[i].Name, queues[i].Tags))
 	}
 
-	page, err := pagination.PaginateSorted(items, func(a, b topic) bool { return a.Name < b.Name },
-		r.URL.Query().Get("pageToken"), pageSize(r))
-	if err != nil {
-		writeError(w, http.StatusBadRequest, reasonInvalidArgument, "invalid pageToken")
+	sort.Slice(items, func(i, j int) bool { return items[i].Name < items[j].Name })
+
+	page, ok := pageOf(w, r, items)
+	if !ok {
 		return
 	}
 
@@ -510,28 +519,63 @@ func (h *Handler) topicView(project, name string, fallbackTags map[string]string
 
 // maskFromRequest resolves the patch field mask, preferring the JSON body
 // updateMask (Go SDK path) and falling back to the ?updateMask= query parameter
-// that terraform and gcloud send. GCP field masks are comma-separated.
-func maskFromRequest(r *http.Request, bodyMask string) []string {
+// that terraform and gcloud send. GCP field masks are comma-separated. The paths
+// are returned in lowerCamelCase, whichever spelling the client used. An empty
+// mask, or a path that isField does not know as a field of the resource, is
+// INVALID_ARGUMENT.
+func maskFromRequest(r *http.Request, bodyMask, resource string, isField func(name string) bool) ([]string, error) {
 	mask := bodyMask
 	if mask == "" {
 		mask = r.URL.Query().Get("updateMask")
 	}
 
-	return parseMask(mask)
-}
-
-// parseMask splits a comma-separated updateMask into trimmed, non-empty paths.
-func parseMask(mask string) []string {
 	parts := strings.Split(mask, ",")
 	out := make([]string, 0, len(parts))
 
-	for _, p := range parts {
-		if p = strings.TrimSpace(p); p != "" {
-			out = append(out, p)
+	for _, raw := range parts {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			continue
+		}
+
+		path := camelCase(raw)
+		if field, _, _ := strings.Cut(path, "."); !isField(field) {
+			return nil, invalidArg("Invalid update_mask provided in the Update%sRequest: '%s' is not a known %s field.",
+				resource, raw, resource)
+		}
+
+		out = append(out, path)
+	}
+
+	if len(out) == 0 {
+		return nil, invalidArg("updateMask must be specified and non-empty")
+	}
+
+	return out, nil
+}
+
+// camelCase converts a snake_case field path to lowerCamelCase.
+func camelCase(path string) string {
+	parts := strings.Split(path, "_")
+	for i := 1; i < len(parts); i++ {
+		if parts[i] != "" {
+			parts[i] = strings.ToUpper(parts[i][:1]) + parts[i][1:]
 		}
 	}
 
-	return out
+	return strings.Join(parts, "")
+}
+
+// isTopicField reports whether name is a field of the Topic resource, modeled
+// here or not.
+func isTopicField(name string) bool {
+	switch name {
+	case maskName, maskLabels, maskMessageRetention, maskSchemaSettings, maskKmsKeyName, maskStoragePolicy,
+		maskState, maskTags, maskMessageTransforms, "satisfiesPzs", "ingestionDataSourceSettings":
+		return true
+	}
+
+	return false
 }
 
 func copyLabels(src map[string]string) map[string]string {
@@ -571,14 +615,45 @@ func (h *Handler) findQueueByName(r *http.Request, name string) (*mqdriver.Queue
 	return nil, cerrors.Newf(cerrors.NotFound, "%s not found", name)
 }
 
-func pageSize(r *http.Request) int {
-	if v := r.URL.Query().Get("pageSize"); v != "" {
-		if n, err := strconv.Atoi(v); err == nil && n > 0 {
-			return n
-		}
+// pageOf cuts the page the request asks for out of the ordered items. On an
+// invalid pageSize or pageToken it writes a 400 and returns ok false.
+func pageOf[T any](w http.ResponseWriter, r *http.Request, items []T) (page pagination.Page[T], ok bool) {
+	size, err := pageSize(r)
+	if err != nil {
+		writeErr(w, err)
+		return page, false
 	}
 
-	return 0
+	page, err = pagination.Paginate(items, r.URL.Query().Get("pageToken"), size)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, reasonInvalidArgument, "invalid pageToken")
+		return page, false
+	}
+
+	if page.Items == nil {
+		page.Items = []T{}
+	}
+
+	return page, true
+}
+
+// pageSize reads the int32 ?pageSize. Absent and 0 both mean the default size.
+func pageSize(r *http.Request) (int, error) {
+	v := r.URL.Query().Get("pageSize")
+	if v == "" {
+		return 0, nil
+	}
+
+	n, err := strconv.ParseInt(v, 10, 32)
+	if err != nil {
+		return 0, invalidArg("Invalid value at 'page_size' (TYPE_INT32), %q", v)
+	}
+
+	if n < 0 {
+		return 0, invalidArg("page_size must not be negative, got %d", n)
+	}
+
+	return int(n), nil
 }
 
 func encodeData(raw string) string {

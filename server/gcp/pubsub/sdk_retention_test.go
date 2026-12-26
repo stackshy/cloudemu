@@ -198,3 +198,132 @@ func TestSDKPubSubRecreatedTopicDoesNotReattach(t *testing.T) {
 		t.Fatalf("subscriptions = %v, %v; want none", list, err)
 	}
 }
+
+// A topic recreated under a deleted topic's name does not list the old topic's
+// snapshots, and its subscriptions cannot seek to them. The old subscription
+// still can, also after a restore.
+func TestSDKPubSubRecreatedTopicHasNoSnapshots(t *testing.T) {
+	const (
+		topic  = "projects/p-a/topics/reborn"
+		oldSub = "projects/p-a/subscriptions/reborn-old"
+		newSub = "projects/p-a/subscriptions/reborn-new"
+		before = "projects/p-a/snapshots/before-delete"
+		after  = "projects/p-a/snapshots/after-delete"
+		fresh  = "projects/p-a/snapshots/fresh"
+	)
+
+	svc, h := newScopedService(t)
+
+	snapshot := func(name, sub string) {
+		if _, err := svc.Projects.Snapshots.Create(name, &pubsubv1.CreateSnapshotRequest{Subscription: sub}).Do(); err != nil {
+			t.Fatalf("create snapshot %s: %v", name, err)
+		}
+	}
+	seek := func(sub, snap string) error {
+		_, err := svc.Projects.Subscriptions.Seek(sub, &pubsubv1.SeekRequest{Snapshot: snap}).Do()
+
+		return err
+	}
+
+	mustTopic(t, svc, topic)
+	mustSub(t, svc, oldSub, &pubsubv1.Subscription{Topic: topic})
+	publish(t, svc, topic, text("old"))
+	snapshot(before, oldSub)
+
+	if _, err := svc.Projects.Topics.Delete(topic).Do(); err != nil {
+		t.Fatalf("delete topic: %v", err)
+	}
+
+	mustTopic(t, svc, topic)
+	mustSub(t, svc, newSub, &pubsubv1.Subscription{Topic: topic})
+	snapshot(after, oldSub)
+	snapshot(fresh, newSub)
+
+	state, err := h.ExportWire()
+	if err != nil {
+		t.Fatalf("export: %v", err)
+	}
+
+	if err = h.ImportWire(state); err != nil {
+		t.Fatalf("import: %v", err)
+	}
+
+	list, err := svc.Projects.Topics.Snapshots.List(topic).Do()
+	if err != nil || len(list.Snapshots) != 1 || list.Snapshots[0] != fresh {
+		t.Fatalf("snapshots of the recreated topic = %+v, %v; want only %s", list, err, fresh)
+	}
+
+	all, err := svc.Projects.Snapshots.List("projects/p-a").Do()
+	if err != nil || len(all.Snapshots) != 3 {
+		t.Fatalf("project snapshots = %+v, %v; want all 3 kept", all, err)
+	}
+
+	requireStatus(t, seek(newSub, before), http.StatusBadRequest, "seek to the deleted topic's snapshot")
+	ack(t, svc, oldSub, wantData(t, svc, oldSub, "old"))
+
+	if err = seek(oldSub, before); err != nil {
+		t.Fatalf("seek the old subscription: %v", err)
+	}
+
+	wantData(t, svc, oldSub, "old")
+}
+
+// snapshots.patch changes only the masked fields, keeps the snapshot within its
+// 7 day maximum lifetime, and an updated expireTime takes effect.
+// https://cloud.google.com/pubsub/docs/replay-overview
+func TestSDKPubSubPatchSnapshot(t *testing.T) {
+	svc, clock := newClockedService(t)
+	snapshots := svc.Projects.Snapshots
+
+	const name = "projects/demo/snapshots/patched"
+
+	mustTopic(t, svc, retTopic)
+	mustSub(t, svc, retSub, &pubsubv1.Subscription{Topic: retTopic})
+
+	created, err := snapshots.Create(name, &pubsubv1.CreateSnapshotRequest{Subscription: retSub}).Do()
+	if err != nil {
+		t.Fatalf("create snapshot: %v", err)
+	}
+
+	patch := func(mask string, snap *pubsubv1.Snapshot) (*pubsubv1.Snapshot, error) {
+		return snapshots.Patch(name, &pubsubv1.UpdateSnapshotRequest{Snapshot: snap, UpdateMask: mask}).Do()
+	}
+	at := func(d time.Duration) string { return clock.Now().Add(d).Format(time.RFC3339Nano) }
+
+	got, err := patch("labels", &pubsubv1.Snapshot{Labels: map[string]string{"a": "b"}, ExpireTime: at(time.Hour)})
+	if err != nil || got.Labels["a"] != "b" || got.ExpireTime != created.ExpireTime || got.Topic != retTopic || got.Name != name {
+		t.Fatalf("patch labels = %+v, %v; want only the labels changed", got, err)
+	}
+
+	for what, tc := range map[string]struct {
+		mask string
+		snap pubsubv1.Snapshot
+	}{
+		"no mask":               {"", pubsubv1.Snapshot{Labels: map[string]string{"a": "c"}}},
+		"unknown field":         {"noSuchField", pubsubv1.Snapshot{}},
+		"topic":                 {"labels,topic", pubsubv1.Snapshot{Topic: retTopic}},
+		"name":                  {"labels,name", pubsubv1.Snapshot{Name: name}},
+		"bad label":             {"labels", pubsubv1.Snapshot{Labels: map[string]string{"Bad": "x"}}},
+		"bad expireTime":        {"expireTime", pubsubv1.Snapshot{ExpireTime: "tomorrow"}},
+		"missing expireTime":    {"labels,expireTime", pubsubv1.Snapshot{}},
+		"expireTime over 7 day": {"expireTime", pubsubv1.Snapshot{ExpireTime: at(7*24*time.Hour + time.Second)}},
+	} {
+		_, err := patch(tc.mask, &tc.snap)
+		requireStatus(t, err, http.StatusBadRequest, what)
+	}
+
+	want := at(2 * time.Hour)
+
+	got, err = patch("expire_time", &pubsubv1.Snapshot{ExpireTime: want})
+	if err != nil || got.ExpireTime != want || got.Labels["a"] != "b" {
+		t.Fatalf("patch expire_time = %+v, %v; want expireTime %s and the labels kept", got, err, want)
+	}
+
+	clock.Advance(2*time.Hour + time.Second)
+
+	_, err = snapshots.Get(name).Do()
+	requireStatus(t, err, http.StatusNotFound, "get after the updated expireTime")
+
+	_, err = patch("labels", &pubsubv1.Snapshot{})
+	requireStatus(t, err, http.StatusNotFound, "patch an expired snapshot")
+}

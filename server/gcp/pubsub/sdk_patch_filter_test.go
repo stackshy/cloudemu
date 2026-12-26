@@ -3,6 +3,8 @@ package pubsub_test
 import (
 	"context"
 	"encoding/base64"
+	"net/http"
+	"strings"
 	"testing"
 
 	pubsubv1 "google.golang.org/api/pubsub/v1"
@@ -178,5 +180,42 @@ func TestSDKPubSubFilterPrefixAndBoolean(t *testing.T) {
 
 	if got := resp.ReceivedMessages[0].Message.Attributes["name"]; got != "com" {
 		t.Fatalf("delivered name=%q, want com", got)
+	}
+}
+
+// Filter string literals decode control, hexadecimal, octal and Unicode escapes.
+func TestSDKPubSubFilterEscapes(t *testing.T) {
+	svc := newSDKService(t)
+	mustTopic(t, svc, retTopic)
+
+	tests := []struct{ name, literal, value string }{
+		{"carriage-return", `a\rb`, "a\rb"},
+		{"newline-tab", `a\n\tb`, "a\n\tb"},
+		{"other-controls", `\a\b\f\v`, "\a\b\f\v"},
+		{"quote-backslash", `\"\\`, `"\`},
+		{"hex", `\x41\x7a1`, "Az1"},
+		{"hex-latin", `\xe9`, "é"},
+		{"octal", `\1011`, "A1"},
+		{"unicode", `\u307F`, "み"},
+		{"long-unicode", `\U0001F600`, "😀"},
+	}
+
+	for _, tc := range tests {
+		sub := retSub + "-" + tc.name
+		mustSub(t, svc, sub, &pubsubv1.Subscription{Topic: retTopic, Filter: `attributes.k = "` + tc.literal + `"`})
+		publish(t, svc, retTopic,
+			&pubsubv1.PubsubMessage{Attributes: map[string]string{"k": strings.ReplaceAll(tc.literal, `\`, "")}},
+			&pubsubv1.PubsubMessage{Attributes: map[string]string{"k": tc.value}})
+
+		got := pull(t, svc, sub, 10).ReceivedMessages
+		if len(got) != 1 || got[0].Message.Attributes["k"] != tc.value {
+			t.Errorf("%s: filter %s delivered %d messages, want only %q", tc.name, tc.literal, len(got), tc.value)
+		}
+	}
+
+	for _, bad := range []string{`\x4`, `\xzz`, `\18`, `\u30`, `\U0001F60`, `\U00110000`} {
+		_, err := svc.Projects.Subscriptions.Create(retSub,
+			&pubsubv1.Subscription{Topic: retTopic, Filter: `attributes.k = "` + bad + `"`}).Do()
+		requireStatus(t, err, http.StatusBadRequest, "filter escape "+bad)
 	}
 }

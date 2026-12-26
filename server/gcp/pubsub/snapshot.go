@@ -3,13 +3,15 @@ package pubsub
 import (
 	"net/http"
 	"sort"
+	"strconv"
 	"time"
 
-	"github.com/stackshy/cloudemu/v2/internal/pagination"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 )
 
-const snapshotTTL = 7 * 24 * time.Hour
+// snapshotTTL is the longest a snapshot can live after its creation.
+const snapshotTTL = 7 * day
 
 // ---------- Snapshots ----------
 
@@ -24,6 +26,8 @@ func (h *Handler) serveSnapshot(w http.ResponseWriter, r *http.Request, project,
 		h.createSnapshot(w, r, project, name)
 	case http.MethodGet:
 		h.getSnapshot(w, project, name)
+	case http.MethodPatch:
+		h.patchSnapshot(w, r, project, name)
 	case http.MethodDelete:
 		h.deleteSnapshot(w, project, name)
 	default:
@@ -42,6 +46,13 @@ func (h *Handler) createSnapshot(w http.ResponseWriter, r *http.Request, project
 	}
 
 	subShort := shortName(body.Subscription)
+	if subShort == "" {
+		writeError(w, http.StatusBadRequest, reasonInvalidArgument, "invalid subscription "+strconv.Quote(body.Subscription)+
+			": it is required, in the form projects/{project}/subscriptions/{subscription}")
+
+		return
+	}
+
 	key := h.keyFor(project, name)
 
 	if err := checkLabels(body.Labels); err != nil {
@@ -81,21 +92,28 @@ func (h *Handler) createSnapshot(w http.ResponseWriter, r *http.Request, project
 
 	snap := &snapState{
 		topic:      sub.topic,
+		end:        sub.end,
 		acked:      copyIntSet(sub.acked),
 		labels:     body.Labels,
 		createTime: now,
 		expireTime: now.Add(lifetime),
 	}
 	h.snapshots[key] = snap
+	out := snapshotJSON(project, name, snap)
 	h.mu.Unlock()
 
-	writeJSON(w, http.StatusOK, snapshotJSON(project, name, snap))
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (h *Handler) getSnapshot(w http.ResponseWriter, project, name string) {
 	h.mu.Lock()
 	h.sweepSnapshotsLocked(h.now())
 	snap, ok := h.snapshots[h.keyFor(project, name)]
+
+	var out snapshot
+	if ok {
+		out = snapshotJSON(project, name, snap)
+	}
 	h.mu.Unlock()
 
 	if !ok {
@@ -103,7 +121,92 @@ func (h *Handler) getSnapshot(w http.ResponseWriter, project, name string) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, snapshotJSON(project, name, snap))
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (h *Handler) patchSnapshot(w http.ResponseWriter, r *http.Request, project, name string) {
+	var req updateSnapshotRequest
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+
+	masks, err := maskFromRequest(r, req.UpdateMask, "Snapshot", isSnapshotField)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	out, err := h.updateSnapshot(project, name, &req.Snapshot, masks)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, out)
+}
+
+// updateSnapshot applies the masked fields to a copy and stores it only when
+// every one of them is valid.
+func (h *Handler) updateSnapshot(project, name string, src *snapshot, masks []string) (snapshot, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	h.sweepSnapshotsLocked(h.now())
+
+	snap, ok := h.snapshots[h.keyFor(project, name)]
+	if !ok {
+		return snapshot{}, cerrors.Newf(cerrors.NotFound, "snapshot %s not found", name)
+	}
+
+	next := *snap
+	if err := applySnapshotMask(&next, src, masks); err != nil {
+		return snapshot{}, err
+	}
+
+	*snap = next
+
+	return snapshotJSON(project, name, snap), nil
+}
+
+// applySnapshotMask validates the masked fields of src and merges them into dst.
+// Only labels and expireTime can be updated.
+func applySnapshotMask(dst *snapState, src *snapshot, masks []string) error {
+	for _, m := range masks {
+		switch m {
+		case maskLabels:
+			if err := checkLabels(src.Labels); err != nil {
+				return err
+			}
+
+			dst.labels = copyLabels(src.Labels)
+		case maskExpireTime:
+			t, err := time.Parse(time.RFC3339Nano, src.ExpireTime)
+			if err != nil {
+				return invalidArg("invalid snapshot.expireTime %q: it must be an RFC 3339 timestamp", src.ExpireTime)
+			}
+
+			if latest := dst.createTime.Add(snapshotTTL); t.After(latest) {
+				return invalidArg("invalid snapshot.expireTime %q: a snapshot lives at most 7 days, until %s",
+					src.ExpireTime, latest.UTC().Format(time.RFC3339Nano))
+			}
+
+			dst.expireTime = t.UTC()
+		default:
+			return invalidArg("field %q of a snapshot cannot be updated: only labels and expireTime can", m)
+		}
+	}
+
+	return nil
+}
+
+// isSnapshotField reports whether name is a field of the Snapshot resource.
+func isSnapshotField(name string) bool {
+	switch name {
+	case maskName, maskTopic, maskLabels, maskExpireTime:
+		return true
+	}
+
+	return false
 }
 
 func (h *Handler) deleteSnapshot(w http.ResponseWriter, project, name string) {
@@ -134,17 +237,17 @@ func (h *Handler) listSnapshots(w http.ResponseWriter, r *http.Request, project 
 	}
 	h.mu.Unlock()
 
-	page, err := pagination.PaginateSorted(items, func(a, b snapshot) bool { return a.Name < b.Name },
-		r.URL.Query().Get("pageToken"), pageSize(r))
-	if err != nil {
-		writeError(w, http.StatusBadRequest, reasonInvalidArgument, "invalid pageToken")
+	sort.Slice(items, func(i, j int) bool { return items[i].Name < items[j].Name })
+
+	page, ok := pageOf(w, r, items)
+	if !ok {
 		return
 	}
 
 	writeJSON(w, http.StatusOK, listSnapshotsResponse{Snapshots: page.Items, NextPageToken: page.NextPageToken})
 }
 
-func (h *Handler) listTopicSnapshots(w http.ResponseWriter, project, topicShort string) {
+func (h *Handler) listTopicSnapshots(w http.ResponseWriter, r *http.Request, project, topicShort string) {
 	h.mu.Lock()
 	h.sweepSnapshotsLocked(h.now())
 	names := make([]string, 0)
@@ -152,7 +255,7 @@ func (h *Handler) listTopicSnapshots(w http.ResponseWriter, project, topicShort 
 	topicKey := h.keyFor(project, topicShort)
 
 	for key, snap := range h.snapshots {
-		if snap.topic == topicKey {
+		if snap.topic == topicKey && snap.end == nil {
 			snapProject, snapName, _ := projectctx.Split(key)
 			names = append(names, snapshotName(snapProject, snapName))
 		}
@@ -160,7 +263,13 @@ func (h *Handler) listTopicSnapshots(w http.ResponseWriter, project, topicShort 
 	h.mu.Unlock()
 
 	sort.Strings(names)
-	writeJSON(w, http.StatusOK, listTopicSnapshotsResponse{Snapshots: names})
+
+	page, ok := pageOf(w, r, names)
+	if !ok {
+		return
+	}
+
+	writeJSON(w, http.StatusOK, listTopicSnapshotsResponse{Snapshots: page.Items, NextPageToken: page.NextPageToken})
 }
 
 // seek rewinds a subscription's ack cursor to a snapshot or a timestamp.
@@ -172,6 +281,13 @@ func (h *Handler) seek(w http.ResponseWriter, r *http.Request, name string) {
 
 	var req seekRequest
 	if !decodeJSON(w, r, &req) {
+		return
+	}
+
+	if req.Time != nil && req.Snapshot != nil {
+		writeError(w, http.StatusBadRequest, reasonInvalidArgument,
+			"oneof field 'target' is already set: only one of time and snapshot may be specified")
+
 		return
 	}
 
@@ -195,21 +311,21 @@ func (h *Handler) applySeek(r *http.Request, name string, req seekRequest) (stat
 	}
 
 	switch {
-	case req.Snapshot != "":
+	case req.Snapshot != nil && *req.Snapshot != "":
 		h.sweepSnapshotsLocked(h.now())
 
-		snap, sok := h.snapshots[h.refKeyIn(projectctx.ProjectOr(r.Context(), h.defaultProject), req.Snapshot)]
+		snap, sok := h.snapshots[h.refKeyIn(projectctx.ProjectOr(r.Context(), h.defaultProject), *req.Snapshot)]
 		if !sok {
 			return http.StatusNotFound, reasonNotFound, "snapshot not found"
 		}
 
-		if snap.topic != sub.topic {
+		if snap.topic != sub.topic || endOr(snap.end) != endOr(sub.end) {
 			return http.StatusBadRequest, reasonFailedPrecondition, "the snapshot's topic does not match the subscription's topic"
 		}
 
 		sub.acked = copyIntSet(snap.acked)
-	case req.Time != "":
-		t, err := time.Parse(time.RFC3339Nano, req.Time)
+	case req.Time != nil && *req.Time != "":
+		t, err := time.Parse(time.RFC3339Nano, *req.Time)
 		if err != nil {
 			return http.StatusBadRequest, reasonInvalidArgument, "invalid time: " + err.Error()
 		}

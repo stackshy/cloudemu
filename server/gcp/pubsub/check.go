@@ -61,15 +61,24 @@ func (h *Handler) checkTopicPatch(project string, src *topic, masks []string) er
 	return h.checkTopic(project, &changed)
 }
 
+// validEncoding reports whether s is a message encoding. An unspecified one is
+// treated as JSON.
+func validEncoding(s string) bool {
+	switch s {
+	case "", "ENCODING_UNSPECIFIED", encodingJSON, encodingBinary:
+		return true
+	}
+
+	return false
+}
+
 func (h *Handler) checkSchemaSettings(project string, raw json.RawMessage) error {
 	s, ok := parseSchemaSettings(raw)
 	if !ok {
 		return nil
 	}
 
-	switch s.Encoding {
-	case "", "ENCODING_UNSPECIFIED", encodingJSON, encodingBinary:
-	default:
+	if !validEncoding(s.Encoding) {
 		return invalidArg("schemaSettings.encoding must be JSON or BINARY")
 	}
 
@@ -81,8 +90,8 @@ func (h *Handler) checkSchemaSettings(project string, raw json.RawMessage) error
 		return cerrors.Newf(cerrors.NotFound, "Schema not found: %s", s.Schema)
 	}
 
-	first, last, ok := revisionRange(st, &s)
-	if !ok {
+	first, last, ok := st.seqRange(&s)
+	if !ok || st.isDeleted(s.FirstRevisionID) || st.isDeleted(s.LastRevisionID) {
 		return cerrors.Newf(cerrors.NotFound, "Schema revision not found for %s", s.Schema)
 	}
 
@@ -156,31 +165,69 @@ func (h *Handler) topicSchema(project, topicKey string) (s schemaSettingsJSON, a
 		return s, nil, nil
 	}
 
-	first, last, ok := revisionRange(st, &s)
-	if !ok {
-		return s, nil, cerrors.New(cerrors.FailedPrecondition, "a schema revision the topic is pinned to has been deleted")
+	revs := st.revisionsIn(&s)
+	if len(revs) == 0 {
+		return s, nil, cerrors.Newf(cerrors.FailedPrecondition,
+			"every revision of %s in the topic's schema revision range has been deleted", s.Schema)
 	}
 
-	return s, acceptedRevisions(st.revisions[first : last+1]), nil
+	return s, acceptedRevisions(revs), nil
 }
 
-// revisionRange returns the indices of the topic's first and last allowed
-// revisions, with ok false when a named revision does not exist.
-func revisionRange(st *schemaState, s *schemaSettingsJSON) (first, last int, ok bool) {
-	first, last = 0, len(st.revisions)-1
-	foundFirst, foundLast := s.FirstRevisionID == "", s.LastRevisionID == ""
+// seqRange returns the sequence numbers of the topic's first and last allowed
+// revisions, with ok false when a named revision never existed. A deleted
+// revision keeps its place in the history, so a range that names it starts at
+// the next revision or ends at the previous one.
+func (st *schemaState) seqRange(s *schemaSettingsJSON) (first, last int, ok bool) {
+	first, last = 0, st.counter
+	foundFirst, foundLast := true, true
 
-	for i := range st.revisions {
-		if st.revisions[i].id == s.FirstRevisionID {
-			first, foundFirst = i, true
-		}
+	if s.FirstRevisionID != "" {
+		first, foundFirst = st.seqOf(s.FirstRevisionID)
+	}
 
-		if st.revisions[i].id == s.LastRevisionID {
-			last, foundLast = i, true
-		}
+	if s.LastRevisionID != "" {
+		last, foundLast = st.seqOf(s.LastRevisionID)
 	}
 
 	return first, last, foundFirst && foundLast
+}
+
+// seqOf returns the sequence number of a current or deleted revision.
+func (st *schemaState) seqOf(id string) (seq int, ok bool) {
+	for i := range st.revisions {
+		if st.revisions[i].id == id {
+			return st.revisions[i].seq, true
+		}
+	}
+
+	seq, ok = st.deleted[id]
+
+	return seq, ok
+}
+
+func (st *schemaState) isDeleted(id string) bool {
+	_, ok := st.deleted[id]
+
+	return ok
+}
+
+// revisionsIn returns the remaining revisions in the topic's allowed range.
+func (st *schemaState) revisionsIn(s *schemaSettingsJSON) []schemaRevision {
+	first, last, ok := st.seqRange(s)
+	if !ok {
+		return nil
+	}
+
+	var out []schemaRevision
+
+	for i := range st.revisions {
+		if seq := st.revisions[i].seq; seq >= first && seq <= last {
+			out = append(out, st.revisions[i])
+		}
+	}
+
+	return out
 }
 
 // acceptedRevisions parses the Avro revisions.
@@ -240,12 +287,16 @@ func (h *Handler) checkDeadLetter(project string, raw json.RawMessage) error {
 		return invalidArg("invalid deadLetterPolicy")
 	}
 
-	if p == nil || p.DeadLetterTopic == "" {
+	if p == nil {
 		return nil
 	}
 
 	if n := p.MaxDeliveryAttempts; n != 0 && (n < minDeliveryAttempts || n > maxDeliveryAttempts) {
 		return invalidArg("maxDeliveryAttempts must be between 5 and 100, got %d", n)
+	}
+
+	if p.DeadLetterTopic == "" {
+		return nil
 	}
 
 	topicProject := projectctx.FromPath(p.DeadLetterTopic)

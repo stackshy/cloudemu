@@ -141,6 +141,69 @@ func TestPushDeliveryAutoAcksSoPullSkips(t *testing.T) {
 	}
 }
 
+// TestPushSubscriptionHonorsFilter guards that a push subscription's endpoint
+// receives only the messages its filter matches, and that the others are
+// acknowledged rather than left for a pull.
+func TestPushSubscriptionHonorsFilter(t *testing.T) {
+	srv := newServer(t)
+
+	var (
+		mu       sync.Mutex
+		received []pushBody
+	)
+
+	// The endpoint refuses every message, so only filtered-out ones are acked.
+	receiver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body pushBody
+		_ = json.NewDecoder(r.Body).Decode(&body)
+
+		mu.Lock()
+		received = append(received, body)
+		mu.Unlock()
+
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(receiver.Close)
+
+	doRequest(t, srv, http.MethodPut, topicURL("filter-topic"), `{}`)
+	subBody := `{"topic":"projects/` + project + `/topics/filter-topic",` +
+		`"filter":"attributes.env = \"prod\"",` +
+		`"pushConfig":{"pushEndpoint":"` + receiver.URL + `"}}`
+	if resp := doRequest(t, srv, http.MethodPut, subURL("filter-sub"), subBody); resp.StatusCode != http.StatusOK {
+		t.Fatalf("create push sub = %d: %s", resp.StatusCode, readBody(t, resp))
+	}
+
+	pub := doRequest(t, srv, http.MethodPost, topicURL("filter-topic")+":publish",
+		`{"messages":[{"data":"ZGV2","attributes":{"env":"dev"}},{"data":"bm9uZQ=="},`+
+			`{"data":"cHJvZA==","attributes":{"env":"prod"}}]}`)
+	if pub.StatusCode != http.StatusOK {
+		t.Fatalf("publish = %d: %s", pub.StatusCode, readBody(t, pub))
+	}
+
+	// Push delivery completes before the publish response is written.
+	mu.Lock()
+	defer mu.Unlock()
+
+	if len(received) != 1 || received[0].Message.Attributes["env"] != "prod" {
+		t.Errorf("pushed messages = %+v, want only env=prod", received)
+	}
+
+	var pr struct {
+		ReceivedMessages []struct {
+			Message pushMessage `json:"message"`
+		} `json:"receivedMessages"`
+	}
+
+	pull := doRequest(t, srv, http.MethodPost, subURL("filter-sub")+":pull", `{"maxMessages":10}`)
+	if err := json.Unmarshal([]byte(readBody(t, pull)), &pr); err != nil {
+		t.Fatalf("decode pull: %v", err)
+	}
+
+	if len(pr.ReceivedMessages) != 1 || pr.ReceivedMessages[0].Message.Attributes["env"] != "prod" {
+		t.Errorf("pulled messages = %+v, want only the refused env=prod", pr.ReceivedMessages)
+	}
+}
+
 // TestPublishSucceedsWhenPushEndpointUnreachable covers regression item (a): an
 // unreachable push endpoint never fails the publish (best-effort), and the
 // unacked message stays available for pull.

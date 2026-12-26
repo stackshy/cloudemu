@@ -6,7 +6,6 @@ import (
 	"sort"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 )
 
@@ -160,9 +159,9 @@ func (h *Handler) patchSubscription(w http.ResponseWriter, r *http.Request, name
 		return
 	}
 
-	masks := maskFromRequest(r, req.UpdateMask)
-	if len(masks) == 0 {
-		writeError(w, http.StatusBadRequest, reasonInvalidArgument, "updateMask must be specified and non-empty")
+	masks, err := maskFromRequest(r, req.UpdateMask, "Subscription", isSubscriptionField)
+	if err != nil {
+		writeErr(w, err)
 		return
 	}
 
@@ -234,13 +233,13 @@ func (h *Handler) subViewLocked(s *subState) subscription {
 
 // applySubMask merges the masked fields of src into dst. filter, topic and name
 // are immutable in real Pub/Sub, so naming them in the mask is rejected;
-// unsupported masks are ignored.
+// subscription fields the emulator does not model are ignored.
 func applySubMask(dst, src *subscription, masks []string) error {
 	setters := subMaskSetters()
 
 	for _, m := range masks {
 		switch m {
-		case "filter", "topic", "name":
+		case maskFilter, maskTopic, maskName:
 			return cerrors.Newf(cerrors.InvalidArgument, "field %q is immutable and cannot be updated", m)
 		case "ackDeadlineSeconds":
 			if !validAckDeadline(src.AckDeadlineSeconds) {
@@ -289,6 +288,20 @@ func subMaskSetters() map[string]func(dst, src *subscription) {
 			d.EnableExactlyOnceDelivery = s.EnableExactlyOnceDelivery
 		},
 	}
+}
+
+// isSubscriptionField reports whether name is a field of the Subscription
+// resource, modeled here or not.
+func isSubscriptionField(name string) bool {
+	switch name {
+	case maskName, maskTopic, maskFilter, maskState, maskTags, maskMessageTransforms,
+		"topicMessageRetentionDuration", "analyticsHubSubscriptionInfo":
+		return true
+	}
+
+	_, ok := subMaskSetters()[name]
+
+	return ok
 }
 
 func (h *Handler) getSubscription(w http.ResponseWriter, project, name string) {
@@ -363,10 +376,10 @@ func (h *Handler) listSubscriptions(w http.ResponseWriter, r *http.Request, proj
 	}
 	h.mu.RUnlock()
 
-	page, err := pagination.PaginateSorted(items, func(a, b subscription) bool { return a.Name < b.Name },
-		r.URL.Query().Get("pageToken"), pageSize(r))
-	if err != nil {
-		writeError(w, http.StatusBadRequest, reasonInvalidArgument, "invalid pageToken")
+	sort.Slice(items, func(i, j int) bool { return items[i].Name < items[j].Name })
+
+	page, ok := pageOf(w, r, items)
+	if !ok {
 		return
 	}
 
@@ -388,10 +401,9 @@ func (h *Handler) listTopicSubscriptions(w http.ResponseWriter, r *http.Request,
 	h.mu.RUnlock()
 
 	sort.Strings(names)
-	page, err := pagination.Paginate(names, r.URL.Query().Get("pageToken"), pageSize(r))
 
-	if err != nil {
-		writeError(w, http.StatusBadRequest, reasonInvalidArgument, "invalid pageToken")
+	page, ok := pageOf(w, r, names)
+	if !ok {
 		return
 	}
 

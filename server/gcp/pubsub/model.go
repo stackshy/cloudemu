@@ -33,9 +33,18 @@ const (
 	// after the topic it was attached to is deleted.
 	deletedTopicName = "_deleted-topic_"
 
-	maskLabels           = "labels"
-	maskMessageRetention = "messageRetentionDuration"
-	maskSchemaSettings   = "schemaSettings"
+	maskName              = "name"
+	maskTopic             = "topic"
+	maskFilter            = "filter"
+	maskState             = "state"
+	maskTags              = "tags"
+	maskLabels            = "labels"
+	maskExpireTime        = "expireTime"
+	maskMessageTransforms = "messageTransforms"
+	maskMessageRetention  = "messageRetentionDuration"
+	maskSchemaSettings    = "schemaSettings"
+	maskKmsKeyName        = "kmsKeyName"
+	maskStoragePolicy     = "messageStoragePolicy"
 )
 
 // storedMessage is one message in a topic's append-only log. Every subscription
@@ -113,6 +122,7 @@ type subState struct {
 // snapState captures a subscription's ack cursor for later seek/replay.
 type snapState struct {
 	topic      string // projectctx key of the snapshotted topic
+	end        *int   // set when that topic is deleted, as in subState
 	acked      map[int]bool
 	labels     map[string]string
 	createTime time.Time

@@ -8,6 +8,9 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/types/known/durationpb"
+
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
 
@@ -43,19 +46,15 @@ func invalidArg(format string, args ...any) error {
 	return cerrors.Newf(cerrors.InvalidArgument, format, args...)
 }
 
-// parseDuration reads a protobuf JSON duration such as "600s" or "1.5s".
+// parseDuration reads a non-negative protobuf JSON duration such as "600s" or
+// "1.5s". One longer than a time.Duration can hold is capped to its maximum.
 func parseDuration(s string) (time.Duration, bool) {
-	secs, ok := strings.CutSuffix(s, "s")
-	if !ok {
+	var d durationpb.Duration
+	if err := protojson.Unmarshal([]byte(strconv.Quote(s)), &d); err != nil || d.Seconds < 0 || d.Nanos < 0 {
 		return 0, false
 	}
 
-	f, err := strconv.ParseFloat(secs, 64)
-	if err != nil || f < 0 || f > float64(maxRetention*12/time.Second) {
-		return 0, false
-	}
-
-	return time.Duration(f * float64(time.Second)), true
+	return d.AsDuration(), true
 }
 
 // durationOr parses s and falls back to def when s is empty or malformed.
@@ -202,27 +201,23 @@ func checkExpiration(raw json.RawMessage, retention string) error {
 	}
 
 	var p struct {
-		TTL string `json:"ttl"`
+		TTL *string `json:"ttl"`
 	}
 
 	if err := json.Unmarshal(raw, &p); err != nil {
 		return invalidArg("invalid expirationPolicy")
 	}
 
-	if p.TTL == "" {
+	if p.TTL == nil {
 		return nil
 	}
 
-	ttl, ok := parseDuration(p.TTL)
-	if !ok && !strings.HasSuffix(p.TTL, "s") {
-		return invalidArg("invalid expirationPolicy.ttl %q", p.TTL)
+	ttl, ok := parseDuration(*p.TTL)
+	if !ok || ttl < minExpirationTTL {
+		return invalidArg("invalid expirationPolicy.ttl %q: it must be a duration of at least 1 day, such as \"86400s\"", *p.TTL)
 	}
 
-	if ok && ttl < minExpirationTTL {
-		return invalidArg("expirationPolicy.ttl must be at least 1 day")
-	}
-
-	if ok && ttl < durationOr(retention, defaultSubRetained) {
+	if ttl < durationOr(retention, defaultSubRetained) {
 		return invalidArg("expirationPolicy.ttl must be at least the message retention duration")
 	}
 

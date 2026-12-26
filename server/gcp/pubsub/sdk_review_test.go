@@ -347,3 +347,180 @@ func TestSDKPubSubDeadLetterTick(t *testing.T) {
 		t.Fatal("tick did not forward the lapsed message")
 	}
 }
+
+// Deleting the revision a topic's range starts or ends with moves that end to
+// the nearest revision still in the range. The range survives a restore, and
+// publishing fails only once every revision in it is gone.
+func TestSDKPubSubDeletedRevisionNarrowsRange(t *testing.T) {
+	const (
+		name  = "projects/p-a/schemas/ranged"
+		topic = "projects/p-a/topics/ranged"
+	)
+
+	svc, h := newScopedService(t)
+
+	commit := func(def string) string {
+		rev, err := svc.Projects.Schemas.Commit(name, &pubsubv1.CommitSchemaRequest{
+			Schema: &pubsubv1.Schema{Name: name, Type: "AVRO", Definition: def},
+		}).Do()
+		if err != nil {
+			t.Fatalf("commit %s: %v", def, err)
+		}
+
+		return rev.RevisionId
+	}
+	remove := func(rev string) {
+		if _, err := svc.Projects.Schemas.DeleteRevision(name).RevisionId(rev).Do(); err != nil {
+			t.Fatalf("delete revision: %v", err)
+		}
+	}
+	send := func(data string) error {
+		_, err := svc.Projects.Topics.Publish(topic,
+			&pubsubv1.PublishRequest{Messages: []*pubsubv1.PubsubMessage{text(data)}}).Do()
+
+		return err
+	}
+	settings := func(first, last string) *pubsubv1.SchemaSettings {
+		return &pubsubv1.SchemaSettings{Schema: name, Encoding: "JSON", FirstRevisionId: first, LastRevisionId: last}
+	}
+
+	created, err := svc.Projects.Schemas.Create("projects/p-a",
+		&pubsubv1.Schema{Type: "AVRO", Definition: `"string"`}).SchemaId("ranged").Do()
+	if err != nil {
+		t.Fatalf("create schema: %v", err)
+	}
+
+	first, middle, last := created.RevisionId, commit(`"int"`), commit(`"boolean"`)
+
+	if _, err = svc.Projects.Topics.Create(topic, &pubsubv1.Topic{SchemaSettings: settings(first, last)}).Do(); err != nil {
+		t.Fatalf("create topic: %v", err)
+	}
+
+	remove(first)
+
+	for _, valid := range []string{`1`, `true`} {
+		if err = send(valid); err != nil {
+			t.Fatalf("publish %s after deleting the first revision: %v", valid, err)
+		}
+	}
+
+	requireStatus(t, send(`"s"`), http.StatusBadRequest, "message of the deleted first revision")
+	remove(last)
+	commit(`"string"`)
+
+	state, err := h.ExportWire()
+	if err != nil {
+		t.Fatalf("export: %v", err)
+	}
+
+	if err = h.ImportWire(state); err != nil {
+		t.Fatalf("import: %v", err)
+	}
+
+	if err = send(`1`); err != nil {
+		t.Fatalf("publish after deleting the last revision: %v", err)
+	}
+
+	requireStatus(t, send(`true`), http.StatusBadRequest, "message of the deleted last revision")
+	requireStatus(t, send(`"s"`), http.StatusBadRequest, "message of a revision after the range")
+	remove(middle)
+	requireStatus(t, send(`1`), http.StatusBadRequest, "publish with no revision left in the range")
+
+	_, err = svc.Projects.Topics.Create(topic+"-two", &pubsubv1.Topic{SchemaSettings: settings(first, "")}).Do()
+	requireStatus(t, err, http.StatusNotFound, "new topic naming a deleted revision")
+}
+
+// TestSDKPubSubDeleteRevisionByName guards the documented schema@revisionId
+// name form, and that the deprecated revisionId parameter still works.
+func TestSDKPubSubDeleteRevisionByName(t *testing.T) {
+	const name = "projects/demo/schemas/by-name"
+
+	svc := newSDKService(t)
+
+	created, err := svc.Projects.Schemas.Create("projects/demo",
+		&pubsubv1.Schema{Type: "AVRO", Definition: `"string"`}).SchemaId("by-name").Do()
+	if err != nil {
+		t.Fatalf("create schema: %v", err)
+	}
+
+	revs := []string{created.RevisionId}
+
+	for _, def := range []string{`"int"`, `"long"`} {
+		rev, cerr := svc.Projects.Schemas.Commit(name, &pubsubv1.CommitSchemaRequest{
+			Schema: &pubsubv1.Schema{Name: name, Type: "AVRO", Definition: def},
+		}).Do()
+		if cerr != nil {
+			t.Fatalf("commit %s: %v", def, cerr)
+		}
+
+		revs = append(revs, rev.RevisionId)
+	}
+
+	_, err = svc.Projects.Schemas.DeleteRevision(name).Do()
+	requireStatus(t, err, http.StatusBadRequest, "delete without a revision id")
+
+	_, err = svc.Projects.Schemas.DeleteRevision(name + "@nope").Do()
+	requireStatus(t, err, http.StatusNotFound, "delete an unknown revision")
+
+	got, err := svc.Projects.Schemas.DeleteRevision(name + "@" + revs[0]).Do()
+	if err != nil {
+		t.Fatalf("delete %s@%s: %v", name, revs[0], err)
+	}
+
+	if got.Name != name {
+		t.Errorf("response name = %q, want %q", got.Name, name)
+	}
+
+	if got.RevisionId != created.RevisionId || got.Definition != created.Definition {
+		t.Errorf("deleted revision = %s %q, want %s %q", got.RevisionId, got.Definition, created.RevisionId, created.Definition)
+	}
+
+	_, err = svc.Projects.Schemas.Get(name + "@" + revs[0]).Do()
+	requireStatus(t, err, http.StatusNotFound, "get the deleted revision")
+
+	// The revision in the name wins over the deprecated parameter.
+	if _, err = svc.Projects.Schemas.DeleteRevision(name + "@" + revs[1]).RevisionId(revs[2]).Do(); err != nil {
+		t.Fatalf("delete with both forms: %v", err)
+	}
+
+	left, err := svc.Projects.Schemas.ListRevisions(name).Do()
+	if err != nil || len(left.Schemas) != 1 || left.Schemas[0].RevisionId != revs[2] {
+		t.Fatalf("remaining revisions = %+v, %v; want only %s", left, err, revs[2])
+	}
+
+	_, err = svc.Projects.Schemas.DeleteRevision(name + "@" + revs[2]).Do()
+	requireStatus(t, err, http.StatusBadRequest, "delete the only revision")
+}
+
+// A rollback must name the revision to roll back to; without one nothing is
+// committed.
+func TestSDKPubSubRollbackRequiresRevision(t *testing.T) {
+	svc := newSDKService(t)
+
+	const name = "projects/demo/schemas/rolled"
+
+	first, err := svc.Projects.Schemas.Create("projects/demo",
+		&pubsubv1.Schema{Type: "AVRO", Definition: `{"type":"string"}`}).SchemaId("rolled").Do()
+	if err != nil {
+		t.Fatalf("create schema: %v", err)
+	}
+
+	_, err = svc.Projects.Schemas.Rollback(name, &pubsubv1.RollbackSchemaRequest{}).Do()
+	requireStatus(t, err, http.StatusBadRequest, "rollback without revisionId")
+
+	if !strings.Contains(err.Error(), "revisionId") {
+		t.Errorf("rollback error %v does not name revisionId", err)
+	}
+
+	_, err = svc.Projects.Schemas.Rollback(name, &pubsubv1.RollbackSchemaRequest{RevisionId: "00000000"}).Do()
+	requireStatus(t, err, http.StatusNotFound, "rollback to an unknown revision")
+
+	if revs, lErr := svc.Projects.Schemas.ListRevisions(name).Do(); lErr != nil || len(revs.Schemas) != 1 {
+		t.Fatalf("revisions after rejected rollbacks = %+v, %v; want 1", revs, lErr)
+	}
+
+	got, err := svc.Projects.Schemas.Rollback(name, &pubsubv1.RollbackSchemaRequest{RevisionId: first.RevisionId}).Do()
+	if err != nil || got.RevisionId == first.RevisionId || got.Definition != first.Definition {
+		t.Fatalf("rollback = %+v, %v; want a new revision of the same definition", got, err)
+	}
+}

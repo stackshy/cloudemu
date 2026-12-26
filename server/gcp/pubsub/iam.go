@@ -8,10 +8,10 @@ import (
 
 // ---------- IAM ----------
 //
-// Pub/Sub topics and subscriptions expose the standard google.iam.v1 policy
-// surface (getIamPolicy/setIamPolicy/testIamPermissions), which
-// google_pubsub_topic_iam_* / google_pubsub_subscription_iam_* Terraform
-// resources depend on. Policies are stored per-resource and round-trip verbatim.
+// Pub/Sub topics, subscriptions, snapshots and schemas expose the standard
+// google.iam.v1 policy surface (getIamPolicy/setIamPolicy/testIamPermissions),
+// which the google_pubsub_topic_iam_*, google_pubsub_subscription_iam_* and
+// google_pubsub_schema_iam_* Terraform resources depend on. Policies are stored per-resource and round-trip verbatim.
 //
 // setIamPolicy enforces the same etag optimistic-concurrency contract real
 // Pub/Sub does: a request that carries an etag must match the resource's
@@ -21,13 +21,23 @@ import (
 const reasonAborted = "ABORTED"
 
 func (h *Handler) serveIam(w http.ResponseWriter, r *http.Request, resType, name, action string) {
+	method := http.MethodPost
+	if action == verbGetIamPolicy {
+		method = http.MethodGet
+	}
+
+	if r.Method != method {
+		writeError(w, http.StatusMethodNotAllowed, reasonMethodNotAllowed, "method not allowed")
+		return
+	}
+
 	switch action {
 	case verbGetIamPolicy:
 		h.getIamPolicy(w, r, resType, name)
 	case verbSetIamPolicy:
 		h.setIamPolicy(w, r, resType, name)
 	case verbTestIamPermissions:
-		testIamPermissions(w, r)
+		h.testIamPermissions(w, r, resType, name)
 	default:
 		writeError(w, http.StatusNotFound, reasonNotFound, "unknown IAM verb: "+action)
 	}
@@ -93,9 +103,16 @@ func (h *Handler) setIamPolicy(w http.ResponseWriter, r *http.Request, resType, 
 	writeJSON(w, http.StatusOK, pol)
 }
 
-func testIamPermissions(w http.ResponseWriter, r *http.Request) {
+// testIamPermissions reports the permissions held on the resource. One that does
+// not exist grants none, which is an empty set rather than a NOT_FOUND.
+func (h *Handler) testIamPermissions(w http.ResponseWriter, r *http.Request, resType, name string) {
 	var req testIamPermissionsRequest
 	if !decodeJSON(w, r, &req) {
+		return
+	}
+
+	if !h.resourceExists(r, resType, name) {
+		writeJSON(w, http.StatusOK, testIamPermissionsResponse{})
 		return
 	}
 
@@ -121,6 +138,12 @@ func (h *Handler) resourceExists(r *http.Request, resType, name string) bool {
 		h.mu.RUnlock()
 
 		return ok
+	case resSchemas:
+		h.mu.RLock()
+		_, ok := h.schemas[h.key(r, name)]
+		h.mu.RUnlock()
+
+		return ok
 	default:
 		return false
 	}
@@ -141,6 +164,10 @@ func (h *Handler) loadPolicy(resType, name string) *iamPolicy {
 		if s, ok := h.snapshots[name]; ok {
 			return s.iam
 		}
+	case resSchemas:
+		if s, ok := h.schemas[name]; ok {
+			return s.iam
+		}
 	}
 
 	return nil
@@ -157,6 +184,10 @@ func (h *Handler) storePolicy(resType, name string, pol *iamPolicy) {
 		}
 	case resSnapshots:
 		if s, ok := h.snapshots[name]; ok {
+			s.iam = pol
+		}
+	case resSchemas:
+		if s, ok := h.schemas[name]; ok {
 			s.iam = pol
 		}
 	}

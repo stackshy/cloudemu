@@ -238,6 +238,38 @@ func TestListTopics(t *testing.T) {
 	}
 }
 
+// TestIamVerbMethods guards the HTTP method of each IAM verb: getIamPolicy is a
+// GET, setIamPolicy and testIamPermissions are POSTs.
+func TestIamVerbMethods(t *testing.T) {
+	srv := newServer(t)
+
+	doRequest(t, srv, http.MethodPut, topicURL("iam-verbs"), `{}`)
+	doRequest(t, srv, http.MethodPut, subURL("iam-verbs"), `{"topic":"projects/`+project+`/topics/iam-verbs"}`)
+	doRequest(t, srv, http.MethodPut, "/v1/projects/"+project+"/snapshots/iam-verbs",
+		`{"subscription":"projects/`+project+`/subscriptions/iam-verbs"}`)
+	doRequest(t, srv, http.MethodPost, "/v1/projects/"+project+"/schemas?schemaId=iam-verbs",
+		`{"type":"AVRO","definition":"{\"type\":\"string\"}"}`)
+
+	for _, res := range []string{"topics", "subscriptions", "snapshots", "schemas"} {
+		for _, tc := range []struct {
+			method, verb, body string
+			want               int
+		}{
+			{http.MethodGet, "getIamPolicy", "", http.StatusOK},
+			{http.MethodPost, "getIamPolicy", `{}`, http.StatusMethodNotAllowed},
+			{http.MethodPost, "setIamPolicy", `{"policy":{}}`, http.StatusOK},
+			{http.MethodPut, "setIamPolicy", `{"policy":{}}`, http.StatusMethodNotAllowed},
+			{http.MethodPost, "testIamPermissions", `{"permissions":["pubsub.topics.get"]}`, http.StatusOK},
+			{http.MethodPut, "testIamPermissions", `{"permissions":["pubsub.topics.get"]}`, http.StatusMethodNotAllowed},
+		} {
+			resp := doRequest(t, srv, tc.method, "/v1/projects/"+project+"/"+res+"/iam-verbs:"+tc.verb, tc.body)
+			if body := readBody(t, resp); resp.StatusCode != tc.want {
+				t.Errorf("%s %s:%s = %d, want %d: %s", tc.method, res, tc.verb, resp.StatusCode, tc.want, body)
+			}
+		}
+	}
+}
+
 // helpers --------------------------------------------------------------------
 
 func doRequest(t *testing.T, srv *httptest.Server, method, path, body string) *http.Response {

@@ -140,10 +140,11 @@ type modifyPushConfigRequest struct {
 	PushConfig json.RawMessage `json:"pushConfig"`
 }
 
-// seekRequest is POST subscriptions/{name}:seek.
+// seekRequest is POST subscriptions/{name}:seek. Time and Snapshot form the
+// target union: at most one may be present, even as an empty string.
 type seekRequest struct {
-	Time     string `json:"time,omitempty"`
-	Snapshot string `json:"snapshot,omitempty"`
+	Time     *string `json:"time,omitempty"`
+	Snapshot *string `json:"snapshot,omitempty"`
 }
 
 // snapshot is the GCP Pub/Sub Snapshot resource shape.
@@ -158,6 +159,12 @@ type snapshot struct {
 type createSnapshotRequest struct {
 	Subscription string            `json:"subscription"`
 	Labels       map[string]string `json:"labels,omitempty"`
+}
+
+// updateSnapshotRequest is PATCH snapshots/{name} (snapshots.patch).
+type updateSnapshotRequest struct {
+	Snapshot   snapshot `json:"snapshot"`
+	UpdateMask string   `json:"updateMask"`
 }
 
 type listSnapshotsResponse struct {
