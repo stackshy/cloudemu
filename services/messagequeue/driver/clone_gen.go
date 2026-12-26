@@ -48,6 +48,22 @@ func (x *AzureRuleSettings) Clone() *AzureRuleSettings {
 }
 
 // Clone returns a deep copy of x.
+func (x *PubSubIAMPolicy) Clone() *PubSubIAMPolicy {
+	if x == nil {
+		return nil
+	}
+
+	c := *x
+	c.Bindings = slices.Clone(c.Bindings)
+	for i1 := range c.Bindings {
+		c.Bindings[i1].Members = slices.Clone(c.Bindings[i1].Members)
+		c.Bindings[i1].Condition = slices.Clone(c.Bindings[i1].Condition)
+	}
+
+	return &c
+}
+
+// Clone returns a deep copy of x.
 func (x AzureNamespaceSKU) Clone() AzureNamespaceSKU {
 	if x.Capacity != nil {
 		p1 := *x.Capacity
@@ -105,6 +121,18 @@ func (x AzureTopicSettings) Clone() AzureTopicSettings {
 		p1 := *x.EnableBatchedOperations
 		x.EnableBatchedOperations = &p1
 	}
+
+	return x
+}
+
+// Clone returns a deep copy of x.
+func (x PubSubTopicSettings) Clone() PubSubTopicSettings {
+	x.Labels = maps.Clone(x.Labels)
+	if x.SchemaSettings != nil {
+		p1 := *x.SchemaSettings
+		x.SchemaSettings = &p1
+	}
+	x.MessageStoragePolicy = slices.Clone(x.MessageStoragePolicy)
 
 	return x
 }

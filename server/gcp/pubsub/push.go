@@ -7,6 +7,8 @@ import (
 	"io"
 	"net/http"
 	"time"
+
+	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 )
 
 // pushDeliveryTimeout bounds a single push POST so a slow or unresponsive
@@ -128,24 +130,25 @@ func (h *Handler) SetFunctionInvoker(fi FunctionInvoker) {
 }
 
 // buildPubsubMessage renders a stored message as the wire message shape carried
-// by both a push envelope and a Cloud Function event.
-func buildPubsubMessage(id string, msg *storedMessage) pubsubMessage {
+// by a pull response, a push envelope and a Cloud Function event.
+func buildPubsubMessage(msg *mqdriver.PubSubMessage) pubsubMessage {
 	return pubsubMessage{
-		MessageID:   id,
-		Data:        encodeData(msg.body),
-		Attributes:  msg.attributes,
-		OrderingKey: msg.orderingKey,
-		PublishTime: msg.publishTime.Format(time.RFC3339Nano),
+		MessageID:   msg.ID,
+		Data:        encodeData(msg.Data),
+		Attributes:  msg.Attributes,
+		OrderingKey: msg.OrderingKey,
+		PublishTime: msg.PublishTime.Format(time.RFC3339Nano),
 	}
 }
 
 // pushSubscribersLocked snapshots the push subscriptions on a topic: those with
-// a pushConfig.pushEndpoint set that are not detached. The caller holds h.mu.
-func (h *Handler) pushSubscribersLocked(topicKey string) []pushSub {
+// a pushConfig.pushEndpoint set that are not detached. A subscription created
+// after message idx was published does not get it. The caller holds h.mu.
+func (h *Handler) pushSubscribersLocked(topicKey string, idx int) []pushSub {
 	var subs []pushSub
 
 	for name, sub := range h.subs {
-		if sub.topic != topicKey || sub.cfg.Detached || sub.end != nil {
+		if sub.topic != topicKey || sub.cfg.Detached || sub.end != nil || idx < sub.start {
 			continue
 		}
 
@@ -251,7 +254,7 @@ func (h *Handler) deliverPush(ctx context.Context, pushSubs []pushSub, msgs []pu
 	h.mu.Lock()
 	for _, a := range acks {
 		// The message may have been pruned while it was being delivered.
-		if sub, ok := h.subs[a.sub]; ok && h.topics[sub.topic] != nil && a.idx >= h.topics[sub.topic].base {
+		if sub, ok := h.subs[a.sub]; ok && a.idx >= h.topicLog(sub.topic).Base {
 			sub.acked[a.idx] = true
 		}
 	}

@@ -19,33 +19,9 @@ type wireAttacher interface {
 // not kept: after a restart an unacked message is redelivered, the same
 // at-least-once outcome as a lapsed ack deadline.
 type wireState struct {
-	Topics    map[string]*wireTopic  `json:"topics,omitempty"`
-	Subs      map[string]*wireSub    `json:"subscriptions,omitempty"`
-	Snapshots map[string]*wireSnap   `json:"snapshots,omitempty"`
-	Schemas   map[string]*wireSchema `json:"schemas,omitempty"`
-	Counter   uint64                 `json:"counter,omitempty"`
-}
-
-type wireMessage struct {
-	ID          string            `json:"id"`
-	Body        string            `json:"body"`
-	Attributes  map[string]string `json:"attributes,omitempty"`
-	OrderingKey string            `json:"orderingKey,omitempty"`
-	PublishTime time.Time         `json:"publishTime"`
-	Routed      bool              `json:"routed,omitempty"`
-}
-
-type wireTopic struct {
-	Base                 int               `json:"base,omitempty"`
-	Messages             []wireMessage     `json:"messages,omitempty"`
-	IAM                  *iamPolicy        `json:"iam,omitempty"`
-	Labels               map[string]string `json:"labels,omitempty"`
-	LabelsSet            bool              `json:"labelsSet,omitempty"`
-	MsgRetentionDuration string            `json:"messageRetentionDuration,omitempty"`
-	SchemaSettings       json.RawMessage   `json:"schemaSettings,omitempty"`
-	KmsKeyName           string            `json:"kmsKeyName,omitempty"`
-	MessageStoragePolicy json.RawMessage   `json:"messageStoragePolicy,omitempty"`
-	SatisfiesPzs         bool              `json:"satisfiesPzs,omitempty"`
+	Subs      map[string]*wireSub  `json:"subscriptions,omitempty"`
+	Snapshots map[string]*wireSnap `json:"snapshots,omitempty"`
+	Counter   uint64               `json:"counter,omitempty"`
 }
 
 type wireSub struct {
@@ -71,36 +47,16 @@ type wireSnap struct {
 	IAM        *iamPolicy        `json:"iam,omitempty"`
 }
 
-// ExportWire serializes the topics, subscriptions and snapshots this handler
+// ExportWire serializes the subscriptions and snapshots this handler
 // holds.
 func (h *Handler) ExportWire() (json.RawMessage, error) {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 
 	ws := wireState{
-		Topics:    make(map[string]*wireTopic, len(h.topics)),
 		Subs:      make(map[string]*wireSub, len(h.subs)),
 		Snapshots: make(map[string]*wireSnap, len(h.snapshots)),
 		Counter:   h.ackCounter.Load(),
-		Schemas:   exportSchemas(h.schemas),
-	}
-
-	for k, ts := range h.topics {
-		wt := &wireTopic{
-			Base: ts.base, IAM: ts.iam, Labels: ts.labels, LabelsSet: ts.labelsSet,
-			MsgRetentionDuration: ts.msgRetentionDuration, SchemaSettings: ts.schemaSettings,
-			KmsKeyName: ts.kmsKeyName, MessageStoragePolicy: ts.messageStoragePolicy, SatisfiesPzs: ts.satisfiesPzs,
-		}
-
-		for i := range ts.messages {
-			m := &ts.messages[i]
-			wt.Messages = append(wt.Messages, wireMessage{
-				ID: m.id, Body: m.body, Attributes: m.attributes, OrderingKey: m.orderingKey, PublishTime: m.publishTime,
-				Routed: m.routed,
-			})
-		}
-
-		ws.Topics[k] = wt
 	}
 
 	for k, s := range h.subs {
@@ -127,25 +83,6 @@ func (h *Handler) ImportWire(data json.RawMessage) error {
 		return err
 	}
 
-	topics := make(map[string]*topicState, len(ws.Topics))
-
-	for k, wt := range ws.Topics {
-		ts := &topicState{
-			base: wt.Base, iam: wt.IAM, labels: wt.Labels, labelsSet: wt.LabelsSet,
-			msgRetentionDuration: wt.MsgRetentionDuration, schemaSettings: wt.SchemaSettings,
-			kmsKeyName: wt.KmsKeyName, messageStoragePolicy: wt.MessageStoragePolicy, satisfiesPzs: wt.SatisfiesPzs,
-		}
-
-		for _, m := range wt.Messages {
-			ts.messages = append(ts.messages, storedMessage{
-				id: m.ID, body: m.Body, attributes: m.Attributes, orderingKey: m.OrderingKey, publishTime: m.PublishTime,
-				routed: m.Routed,
-			})
-		}
-
-		topics[k] = ts
-	}
-
 	subs := make(map[string]*subState, len(ws.Subs))
 
 	for k, s := range ws.Subs {
@@ -170,8 +107,7 @@ func (h *Handler) ImportWire(data json.RawMessage) error {
 
 	h.mu.Lock()
 	h.stopTriggersLocked()
-	h.topics, h.subs, h.snapshots = topics, subs, snaps
-	h.schemas = importSchemas(ws.Schemas)
+	h.subs, h.snapshots = subs, snaps
 	h.ackCounter.Store(ws.Counter)
 	h.mu.Unlock()
 

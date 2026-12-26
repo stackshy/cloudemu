@@ -6,6 +6,7 @@ import (
 	"go/parser"
 	"go/token"
 	"path/filepath"
+	"strings"
 
 	"github.com/stackshy/cloudemu/v2/internal/driverscan"
 )
@@ -87,10 +88,41 @@ func registeredServices(root, prov string) (map[string]bool, error) {
 
 		if svcName, ok := driverscan.DriverServiceName(pkgPath); ok {
 			out[svcName] = true
+			continue
+		}
+
+		if err := addBackendServices(out, root, pkgPath); err != nil {
+			return nil, err
 		}
 	}
 
 	return out, nil
+}
+
+// addBackendServices adds the services of the driver interfaces a handler
+// package embeds in its Backend interface, for a Drivers field of that type.
+func addBackendServices(out map[string]bool, root, pkgPath string) error {
+	rel, ok := strings.CutPrefix(pkgPath, driverscan.ModulePath+"/server/")
+	if !ok {
+		return nil
+	}
+
+	files, err := driverscan.ParseDir(token.NewFileSet(), filepath.Join(root, "server", rel), 0)
+	if err != nil {
+		return err
+	}
+
+	for _, file := range files {
+		aliases := driverscan.ImportAliases(file)
+
+		for _, alias := range driverscan.EmbeddedPackages(file, "Backend") {
+			if svcName, ok := driverscan.DriverServiceName(aliases[alias]); ok {
+				out[svcName] = true
+			}
+		}
+	}
+
+	return nil
 }
 
 // usedDriversFields returns the field names referenced as `<param>.Field` in

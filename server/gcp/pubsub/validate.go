@@ -4,43 +4,21 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/stackshy/cloudemu/v2/internal/pubsublimits"
 )
 
 const (
-	maxResourceIDLen = 255
-	maxPublishCount  = 1000
-	maxPublishBytes  = 10 << 20
-	minResourceIDLen = 3
-	reservedIDPrefix = "goog"
+	maxPublishCount = 1000
+	maxPublishBytes = 10 << 20
 )
-
-// resourceIDPattern is the Pub/Sub id grammar for topics, subscriptions and
-// snapshots: a letter followed by letters, digits and - _ . ~ + %.
-var resourceIDPattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9\-_.~+%]*$`)
-
-// validateResourceID enforces the Pub/Sub naming rules and returns the
-// INVALID_ARGUMENT message to report, or "" when the id is valid.
-func validateResourceID(kind, id string) string {
-	switch {
-	case len(id) < minResourceIDLen || len(id) > maxResourceIDLen:
-		return "Invalid resource name: " + kind + " id must be between 3 and 255 characters"
-	case !resourceIDPattern.MatchString(id):
-		return "Invalid resource name: " + kind + " id must start with a letter and contain only " +
-			"letters, numbers and - _ . ~ + %"
-	case strings.HasPrefix(strings.ToLower(id), reservedIDPrefix):
-		return "Invalid resource name: " + kind + " id must not start with the reserved prefix 'goog'"
-	}
-
-	return ""
-}
 
 // rejectBadID writes a 400 and returns true when id breaks the naming rules.
 func rejectBadID(w http.ResponseWriter, kind, id string) bool {
-	if msg := validateResourceID(kind, id); msg != "" {
-		writeError(w, http.StatusBadRequest, reasonInvalidArgument, msg)
+	if err := pubsublimits.CheckID(kind, id); err != nil {
+		writeErr(w, err)
 		return true
 	}
 

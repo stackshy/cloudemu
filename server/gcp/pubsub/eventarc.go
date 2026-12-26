@@ -56,32 +56,19 @@ func (h *Handler) SetTriggerDeliverer(d TriggerDeliverer) {
 	h.triggers = d
 }
 
-func (h *Handler) findTopic(ctx context.Context, topic string) (*mqdriver.QueueInfo, error) {
-	r := (&http.Request{}).WithContext(scope.WithProject(ctx, scope.FromPath(topic)))
-
-	return h.findQueueByName(r, shortName(topic))
-}
-
 // TopicExists reports whether the topic, given by full resource name, exists.
 func (h *Handler) TopicExists(ctx context.Context, topic string) bool {
-	_, err := h.findTopic(ctx, topic)
-
-	return err == nil
+	return h.topicExists(ctx, scope.FromPath(topic), shortName(topic)) == nil
 }
 
 // CreateManagedTopic creates a topic for Eventarc.
 func (h *Handler) CreateManagedTopic(ctx context.Context, topic string) error {
 	ctx = scope.WithProject(ctx, scope.FromPath(topic))
 
-	_, err := h.mq.CreateQueue(ctx, mqdriver.QueueConfig{Name: shortName(topic)})
+	_, err := h.ps.CreateTopic(ctx, shortName(topic), &mqdriver.PubSubTopicSettings{})
 	if err != nil && !cerrors.IsAlreadyExists(err) {
 		return err
 	}
-
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	h.topicLog(h.keyFor(scope.FromPath(topic), shortName(topic)))
 
 	return nil
 }
@@ -116,8 +103,7 @@ func (h *Handler) CreateManagedSubscription(ctx context.Context, subscriptionRef
 // DeleteManagedTopic removes a topic Eventarc created. A topic that is already
 // gone is left alone.
 func (h *Handler) DeleteManagedTopic(ctx context.Context, topic string) {
-	q, err := h.findTopic(ctx, topic)
-	if err != nil || h.mq.DeleteQueue(ctx, q.URL) != nil {
+	if h.ps.DeleteTopic(scope.WithProject(ctx, scope.FromPath(topic)), shortName(topic)) != nil {
 		return
 	}
 
@@ -136,7 +122,7 @@ func (h *Handler) DeleteManagedSubscription(_ context.Context, subscriptionRef s
 // topic, given by full resource name. The message is marked routed.
 func (h *Handler) PublishEvent(ctx context.Context, topic string, data []byte, attributes map[string]string) {
 	h.publishStored(ctx, scope.FromPath(topic), shortName(topic),
-		&storedMessage{body: string(data), attributes: attributes, routed: true})
+		&mqdriver.PubSubMessage{Data: string(data), Attributes: attributes, Routed: true})
 }
 
 // Close stops trigger delivery: queued deliveries are dropped, the ones in
@@ -227,12 +213,7 @@ func (h *Handler) redeliverTriggers(now time.Time) bool {
 			continue
 		}
 
-		ts, ok := h.topics[sub.topic]
-		if !ok {
-			continue
-		}
-
-		due, next := dueTriggerMessages(sub, ts, now)
+		due, next := dueTriggerMessages(sub, h.topicLog(sub.topic), now)
 		for _, idx := range due {
 			if !h.enqueueTriggerLocked(key, sub, idx) {
 				next = now
@@ -255,13 +236,13 @@ func (h *Handler) redeliverTriggers(now time.Time) bool {
 // dueTriggerMessages lists the messages of a trigger subscription that are
 // waiting for a delivery attempt, and when the next one not listed is due (zero
 // when none is). Expired messages are dropped.
-func dueTriggerMessages(sub *subState, ts *topicState, now time.Time) (due []int, next time.Time) {
+func dueTriggerMessages(sub *subState, ts topicLog, now time.Time) (due []int, next time.Time) {
 	leased := make(map[int]bool, len(sub.outstanding))
 	for _, l := range sub.outstanding {
 		leased[l.msgIdx] = true
 	}
 
-	for idx := ts.base; idx < ts.end() && idx < sub.endOr(); idx++ {
+	for idx := ts.Base; idx < ts.end() && idx < sub.endOr(); idx++ {
 		if sub.acked[idx] || sub.inflight[idx] || leased[idx] {
 			continue
 		}
@@ -275,7 +256,7 @@ func dueTriggerMessages(sub *subState, ts *topicState, now time.Time) (due []int
 			return due, now
 		}
 
-		if !sub.holds(ts, now.Sub(ts.at(idx).publishTime)) {
+		if !sub.holds(ts, now.Sub(ts.at(idx).PublishTime)) {
 			sub.acked[idx] = true
 			continue
 		}
@@ -371,15 +352,15 @@ func (h *Handler) triggerTargetLocked(job triggerJob) (triggerTarget, bool) {
 		return triggerTarget{}, false
 	}
 
-	ts, ok := h.topics[sub.topic]
-	if !ok || h.triggers == nil || sub.acked[job.idx] || job.idx < ts.base || job.idx >= ts.end() {
+	ts := h.topicLog(sub.topic)
+	if h.triggers == nil || sub.acked[job.idx] || job.idx < ts.Base || job.idx >= ts.end() {
 		delete(sub.inflight, job.idx)
 		return triggerTarget{}, false
 	}
 
 	stored := ts.at(job.idx)
 
-	body, err := json.Marshal(buildPubsubMessage(stored.id, stored))
+	body, err := json.Marshal(buildPubsubMessage(stored))
 	if err != nil {
 		delete(sub.inflight, job.idx)
 		return triggerTarget{}, false
@@ -387,7 +368,7 @@ func (h *Handler) triggerTargetLocked(job triggerJob) (triggerTarget, bool) {
 
 	return triggerTarget{
 		deliverer: h.triggers, ctx: h.deliveryCtxLocked(), trigger: sub.trigger, topic: sub.cfg.Topic,
-		sub: sub.cfg.Name, message: body, routed: stored.routed, depth: stored.depth,
+		sub: sub.cfg.Name, message: body, routed: stored.Routed, depth: stored.Depth,
 	}, true
 }
 
@@ -399,10 +380,8 @@ func (h *Handler) settleTrigger(job triggerJob, accepted bool) {
 	if sub, ok := h.subs[job.sub]; ok && job.gen == h.triggerGen {
 		delete(sub.inflight, job.idx)
 
-		ts := h.topics[sub.topic]
-
 		switch {
-		case ts == nil || job.idx < ts.base:
+		case job.idx < h.topicLog(sub.topic).Base:
 		case accepted:
 			sub.acked[job.idx] = true
 			delete(sub.deliveryAttempts, job.idx)

@@ -4,8 +4,8 @@ package pubsub
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
+	"maps"
 	"strings"
 	"sync"
 	"time"
@@ -55,6 +55,9 @@ type queueData struct {
 	lastModifiedAt     time.Time
 	deduplicationIndex map[string]time.Time
 	dlqConfig          *driver.DeadLetterConfig
+
+	// topic has its own lock, so a topic changes while a message is handled.
+	topic *memstore.Cell[topicState]
 }
 
 // FunctionTrigger is a function that gets called when a message is published to a topic.
@@ -62,15 +65,19 @@ type FunctionTrigger func(queueURL string, message driver.Message)
 
 // Mock is an in-memory mock implementation of the GCP Pub/Sub service.
 type Mock struct {
-	queues     *memstore.Store[*queueData]
+	queues  *memstore.Store[*queueData]
+	logs    topicLogs
+	schemas *memstore.Store[*schemaState]
+	// schemaUse is held for writing while a schema is deleted, so no topic
+	// takes it up meanwhile.
+	schemaUse  sync.RWMutex
 	opts       *config.Options
 	mu         sync.RWMutex
 	triggers   map[string]FunctionTrigger // subscriptionURL -> trigger
 	monitoring mondriver.Monitoring
 
-	// wire is the Pub/Sub-native state the REST handler keeps (subscriptions,
-	// topic config, snapshots, message logs), which the SQS-style driver cannot
-	// express. Snapshot and Restore carry it so serve --persist keeps it.
+	// wire is the Pub/Sub-native state the REST handler keeps (subscriptions
+	// and snapshots), which the SQS-style driver cannot express. Snapshot and Restore carry it so serve --persist keeps it.
 	// pendingWire holds restored wire state until a handler attaches.
 	wire        WireState
 	pendingWire json.RawMessage
@@ -149,6 +156,8 @@ func metricUnit(name string) string {
 func New(opts *config.Options) *Mock {
 	return &Mock{
 		queues:   memstore.New[*queueData](),
+		logs:     topicLogs{logs: make(map[string]*topicLog)},
+		schemas:  memstore.New[*schemaState](),
 		opts:     opts,
 		triggers: make(map[string]FunctionTrigger),
 	}
@@ -174,6 +183,17 @@ func (m *Mock) RemoveTrigger(queueURL string) {
 //
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
 func (m *Mock) CreateQueue(ctx context.Context, cfg driver.QueueConfig) (*driver.QueueInfo, error) {
+	qd, err := m.createQueue(ctx, &cfg, &topicState{})
+	if err != nil {
+		return nil, err
+	}
+
+	info := qd.queueInfo()
+
+	return &info, nil
+}
+
+func (m *Mock) createQueue(ctx context.Context, cfg *driver.QueueConfig, topic *topicState) (*queueData, error) {
 	if cfg.Name == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "topic name is required")
 	}
@@ -182,13 +202,9 @@ func (m *Mock) CreateQueue(ctx context.Context, cfg driver.QueueConfig) (*driver
 		return nil, cerrors.New(cerrors.InvalidArgument, "FIFO topic name must end with .fifo")
 	}
 
-	project := scope.ProjectOr(ctx, m.opts.ProjectID)
-	url := fmt.Sprintf("projects/%s/subscriptions/%s", project, cfg.Name)
+	project := m.project(ctx)
+	url := topicURL(project, cfg.Name)
 	arn := idgen.GCPID(project, "topics", cfg.Name)
-
-	if m.queues.Has(url) {
-		return nil, cerrors.Newf(cerrors.AlreadyExists, "topic %q already exists", cfg.Name)
-	}
 
 	tags := make(map[string]string, len(cfg.Tags))
 	for k, v := range cfg.Tags {
@@ -206,8 +222,10 @@ func (m *Mock) CreateQueue(ctx context.Context, cfg driver.QueueConfig) (*driver
 		Name:               cfg.Name,
 		FIFO:               cfg.FIFO,
 		ApproxMessageCount: 0,
-		Tags:               tags,
 	}
+
+	state := *topic
+	state.Settings.Labels = tags
 
 	now := m.opts.Clock.Now()
 
@@ -222,13 +240,22 @@ func (m *Mock) CreateQueue(ctx context.Context, cfg driver.QueueConfig) (*driver
 		lastModifiedAt:     now,
 		deduplicationIndex: make(map[string]time.Time),
 		dlqConfig:          cfg.DeadLetterQueue,
+		topic:              memstore.NewCell(state),
 	}
 
-	m.queues.Set(url, qd)
+	if !m.queues.SetIfAbsent(url, qd) {
+		return nil, cerrors.Newf(cerrors.AlreadyExists, "topic %q already exists", cfg.Name)
+	}
 
-	result := info
+	return qd, nil
+}
 
-	return &result, nil
+// queueInfo is a copy of the queue's info with the topic's labels as its tags.
+func (qd *queueData) queueInfo() driver.QueueInfo {
+	info := qd.info
+	info.Tags = maps.Clone(qd.topic.Load().Settings.Labels)
+
+	return info
 }
 
 // DeleteQueue deletes a Pub/Sub topic and subscription pair by URL.
@@ -260,7 +287,7 @@ func (m *Mock) GetQueueInfo(_ context.Context, url string) (*driver.QueueInfo, e
 		}
 	}
 
-	info := qd.info
+	info := qd.queueInfo()
 	info.ApproxMessageCount = count
 
 	return &info, nil
@@ -282,7 +309,7 @@ func (m *Mock) ListQueues(ctx context.Context, prefix string) ([]driver.QueueInf
 		}
 
 		if prefix == "" || strings.HasPrefix(qd.info.Name, prefix) {
-			results = append(results, qd.info)
+			results = append(results, qd.queueInfo())
 		}
 	}
 

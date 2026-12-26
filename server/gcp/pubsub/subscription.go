@@ -84,8 +84,7 @@ func (h *Handler) createSubscription(w http.ResponseWriter, r *http.Request, pro
 		topicProject = project
 	}
 
-	topicReq := r.WithContext(scope.WithProject(r.Context(), topicProject))
-	if _, err := h.findQueueByName(topicReq, topicShort); err != nil {
+	if err := h.topicExists(r.Context(), topicProject, topicShort); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -225,8 +224,8 @@ func (h *Handler) updateSubscription(r *http.Request, name string, src *subscrip
 // topicMessageRetentionDuration. The caller holds h.mu.
 func (h *Handler) subViewLocked(s *subState) subscription {
 	cfg := s.cfg
-	if ts, ok := h.topics[s.topic]; ok && s.end == nil {
-		cfg.TopicMessageRetentionDuration = ts.msgRetentionDuration
+	if s.end == nil {
+		cfg.TopicMessageRetentionDuration = h.topicLog(s.topic).Retention
 	}
 
 	return cfg
@@ -454,7 +453,7 @@ func (h *Handler) resolveSubForPull(r *http.Request, name string) (*subState, er
 		return sub, nil
 	}
 
-	if _, err := h.findQueueByName(r, name); err != nil {
+	if _, err := h.ps.GetTopic(r.Context(), name); err != nil {
 		return nil, err
 	}
 

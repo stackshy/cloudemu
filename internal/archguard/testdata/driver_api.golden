@@ -2703,6 +2703,26 @@ services/messagequeue/driver.MessageQueue.ReceiveMessagesWithOptions(context.Con
 services/messagequeue/driver.MessageQueue.SendMessage(context.Context, SendMessageInput) (*SendMessageOutput, error)
 services/messagequeue/driver.MessageQueue.SendMessageBatch(context.Context, string, []BatchSendEntry) (*BatchSendResult, error)
 services/messagequeue/driver.MessageQueue.SetQueueAttributes(context.Context, string, map[string]int) error
+services/messagequeue/driver.PubSubSchemas.CommitSchema(context.Context, string, PubSubSchemaDefinition) (*PubSubSchema, error)
+services/messagequeue/driver.PubSubSchemas.CreateSchema(context.Context, string, PubSubSchemaDefinition) (*PubSubSchema, error)
+services/messagequeue/driver.PubSubSchemas.DeleteSchema(context.Context, string) error
+services/messagequeue/driver.PubSubSchemas.DeleteSchemaRevision(context.Context, string, string) (*PubSubSchema, error)
+services/messagequeue/driver.PubSubSchemas.GetSchema(context.Context, string) (*PubSubSchema, error)
+services/messagequeue/driver.PubSubSchemas.ListSchemaRevisions(context.Context, string) ([]PubSubSchema, error)
+services/messagequeue/driver.PubSubSchemas.ListSchemas(context.Context) ([]PubSubSchema, error)
+services/messagequeue/driver.PubSubSchemas.RollbackSchema(context.Context, string, string) (*PubSubSchema, error)
+services/messagequeue/driver.PubSubSchemas.ValidateSchema(context.Context, PubSubSchemaDefinition) error
+services/messagequeue/driver.PubSubTopicLogs.AppendMessages(string, string, []PubSubMessage) PubSubTopicLog
+services/messagequeue/driver.PubSubTopicLogs.TopicLog(string, string) PubSubTopicLog
+services/messagequeue/driver.PubSubTopicLogs.TrimTopicLog(string, string, int)
+services/messagequeue/driver.PubSubTopics.CreateTopic(context.Context, string, *PubSubTopicSettings) (*PubSubTopic, error)
+services/messagequeue/driver.PubSubTopics.DeleteTopic(context.Context, string) error
+services/messagequeue/driver.PubSubTopics.GetTopic(context.Context, string) (*PubSubTopic, error)
+services/messagequeue/driver.PubSubTopics.GetTopicIAMPolicy(context.Context, string) (*PubSubIAMPolicy, error)
+services/messagequeue/driver.PubSubTopics.ListTopics(context.Context) ([]PubSubTopic, error)
+services/messagequeue/driver.PubSubTopics.PublishMessages(context.Context, string, []PubSubMessage) (PubSubTopicLog, error)
+services/messagequeue/driver.PubSubTopics.SetTopicIAMPolicy(context.Context, string, *PubSubIAMPolicy) (*PubSubIAMPolicy, error)
+services/messagequeue/driver.PubSubTopics.UpdateTopic(context.Context, string, *PubSubTopicSettings, []string) (*PubSubTopic, error)
 services/metastore/driver.Metastore.CreateService(context.Context, *Config) (*Resource, *Operation, error)
 services/metastore/driver.Metastore.DeleteService(context.Context, string, string, string) (*Operation, error)
 services/metastore/driver.Metastore.GetOperation(context.Context, string) (*Operation, error)

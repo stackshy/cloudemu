@@ -6940,11 +6940,6 @@ formatVersion: 6
 /providers/gcp/services/pubsub/wire/subscriptions/*/createTime string
 /providers/gcp/services/pubsub/wire/subscriptions/*/topic string
 /providers/gcp/services/pubsub/wire/subscriptions/*/trigger string
-/providers/gcp/services/pubsub/wire/topics object
-/providers/gcp/services/pubsub/wire/topics/* object
-/providers/gcp/services/pubsub/wire/topics/*/labels object
-/providers/gcp/services/pubsub/wire/topics/*/labels/env string
-/providers/gcp/services/pubsub/wire/topics/*/labelsSet bool
 /providers/gcp/services/resourceiam object
 /providers/gcp/services/resourceiam/* object
 /providers/gcp/services/resourceiam/*/auditConfigs array

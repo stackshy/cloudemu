@@ -2,17 +2,23 @@ package pubsub
 
 import "encoding/json"
 
-// topic is the GCP Pub/Sub Topic resource shape. Extended fields
-// (schemaSettings/messageStoragePolicy) are kept as raw JSON so they round-trip
-// verbatim without modeling every nested member.
+// topic is the GCP Pub/Sub Topic resource shape. messageStoragePolicy is kept
+// as raw JSON so it round-trips verbatim.
 type topic struct {
 	Name                     string            `json:"name"`
 	Labels                   map[string]string `json:"labels,omitempty"`
 	MessageRetentionDuration string            `json:"messageRetentionDuration,omitempty"`
-	SchemaSettings           json.RawMessage   `json:"schemaSettings,omitempty"`
+	SchemaSettings           *schemaSettings   `json:"schemaSettings,omitempty"`
 	KmsKeyName               string            `json:"kmsKeyName,omitempty"`
 	MessageStoragePolicy     json.RawMessage   `json:"messageStoragePolicy,omitempty"`
 	SatisfiesPzs             bool              `json:"satisfiesPzs,omitempty"`
+}
+
+type schemaSettings struct {
+	Schema          string `json:"schema,omitempty"`
+	Encoding        string `json:"encoding,omitempty"`
+	FirstRevisionID string `json:"firstRevisionId,omitempty"`
+	LastRevisionID  string `json:"lastRevisionId,omitempty"`
 }
 
 // subscription is the GCP Pub/Sub Subscription resource shape. Extended fields

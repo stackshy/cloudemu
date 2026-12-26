@@ -1,0 +1,121 @@
+package pubsub_test
+
+import (
+	"context"
+	"encoding/base64"
+	"net/http/httptest"
+	"testing"
+
+	"google.golang.org/api/option"
+	pubsubv1 "google.golang.org/api/pubsub/v1"
+
+	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
+	gcpprovider "github.com/stackshy/cloudemu/v2/providers/gcp"
+	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
+	"github.com/stackshy/cloudemu/v2/services/scope"
+)
+
+func sdkServiceFor(t *testing.T, cloud *gcpprovider.Provider) *pubsubv1.Service {
+	t.Helper()
+
+	ts := httptest.NewServer(gcpserver.NewFromProvider(cloud))
+	t.Cleanup(ts.Close)
+
+	svc, err := pubsubv1.NewService(context.Background(),
+		option.WithEndpoint(ts.URL), option.WithoutAuthentication(), option.WithHTTPClient(ts.Client()))
+	if err != nil {
+		t.Fatalf("NewService: %v", err)
+	}
+
+	return svc
+}
+
+// TestPubSubTopicAndSchemaAfterRestore reads topics and schemas with the SDK
+// from a provider that was restored from a snapshot. The topic an SDK client
+// patched is the one the library reads too.
+func TestPubSubTopicAndSchemaAfterRestore(t *testing.T) {
+	const (
+		topicRes  = "projects/demo/topics/orders"
+		schemaRes = "projects/demo/schemas/order"
+		avroDef   = `{"type":"record","name":"Order","fields":[{"name":"id","type":"string"}]}`
+	)
+
+	ctx := context.Background()
+	src := cloudemu.NewGCP()
+	svc := sdkServiceFor(t, src)
+
+	made, err := svc.Projects.Schemas.Create("projects/demo", &pubsubv1.Schema{Type: "AVRO", Definition: avroDef}).
+		SchemaId("order").Context(ctx).Do()
+	if err != nil {
+		t.Fatalf("create schema: %v", err)
+	}
+
+	second, err := svc.Projects.Schemas.Commit(schemaRes, &pubsubv1.CommitSchemaRequest{
+		Schema: &pubsubv1.Schema{Type: "AVRO", Definition: `"string"`},
+	}).Context(ctx).Do()
+	if err != nil {
+		t.Fatalf("commit schema: %v", err)
+	}
+
+	if _, err = svc.Projects.Topics.Create(topicRes, &pubsubv1.Topic{
+		Labels:                   map[string]string{"env": "dev"},
+		MessageRetentionDuration: "600s",
+		SchemaSettings:           &pubsubv1.SchemaSettings{Schema: schemaRes, Encoding: "JSON", LastRevisionId: made.RevisionId},
+	}).Context(ctx).Do(); err != nil {
+		t.Fatalf("create topic: %v", err)
+	}
+
+	if _, err = svc.Projects.Topics.Patch(topicRes, &pubsubv1.UpdateTopicRequest{
+		Topic: &pubsubv1.Topic{Labels: map[string]string{"env": "prod"}}, UpdateMask: "labels",
+	}).Context(ctx).Do(); err != nil {
+		t.Fatalf("patch topic: %v", err)
+	}
+
+	seg, err := snapshottest.Take(ctx, src.PubSub, snapshot.Options{})
+	if err != nil {
+		t.Fatalf("snapshot: %v", err)
+	}
+
+	dst := cloudemu.NewGCP()
+	svc = sdkServiceFor(t, dst)
+
+	if err = dst.PubSub.Restore(ctx, seg); err != nil {
+		t.Fatalf("restore: %v", err)
+	}
+
+	topic, err := svc.Projects.Topics.Get(topicRes).Context(ctx).Do()
+	if err != nil {
+		t.Fatalf("get topic: %v", err)
+	}
+
+	if topic.Labels["env"] != "prod" || topic.MessageRetentionDuration != "600s" || topic.SchemaSettings == nil ||
+		topic.SchemaSettings.Schema != schemaRes || topic.SchemaSettings.LastRevisionId != made.RevisionId {
+		t.Errorf("topic after restore = %+v settings %+v", topic, topic.SchemaSettings)
+	}
+
+	got, err := svc.Projects.Schemas.Get(schemaRes + "@" + made.RevisionId).View("FULL").Context(ctx).Do()
+	if err != nil || got.Definition != avroDef {
+		t.Errorf("first revision after restore = %+v, %v", got, err)
+	}
+
+	revs, err := svc.Projects.Schemas.ListRevisions(schemaRes).Context(ctx).Do()
+	if err != nil || len(revs.Schemas) != 2 || revs.Schemas[0].RevisionId != second.RevisionId {
+		t.Errorf("revisions after restore = %+v, %v", revs, err)
+	}
+
+	for data, ok := range map[string]bool{`{"id":"7"}`: true, `"a string"`: false} {
+		_, err = svc.Projects.Topics.Publish(topicRes, &pubsubv1.PublishRequest{
+			Messages: []*pubsubv1.PubsubMessage{{Data: base64.StdEncoding.EncodeToString([]byte(data))}},
+		}).Context(ctx).Do()
+		if (err == nil) != ok {
+			t.Errorf("publish %s after restore: %v", data, err)
+		}
+	}
+
+	queues, err := dst.PubSub.ListQueues(scope.WithProject(ctx, "demo"), "")
+	if err != nil || len(queues) != 1 || queues[0].Tags["env"] != "prod" {
+		t.Errorf("library view = %+v, %v; want the patched label", queues, err)
+	}
+}
