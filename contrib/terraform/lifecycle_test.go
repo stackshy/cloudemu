@@ -133,7 +133,7 @@ func lifecycleRows() []lifecycleRow {
 		{Name: "azure-containers-events", Leg: legAzure, Backends: serve},
 		{Name: "azure-core", Leg: legAzure, Backends: serve},
 		{Name: "azure-eventhub", Leg: legAzure, Backends: serve},
-		{Name: "azure-tablestorage", Leg: legAzure, Backends: serve, Gaps: tablesLostOnRestore()},
+		{Name: "azure-tablestorage", Leg: legAzure, Backends: serve},
 		{Name: "basic", Leg: legAWS, Backends: both},
 		{Name: "cloudwatch-alarms", Leg: legAWS, Backends: both},
 		{Name: "cloudwatch-logs", Leg: legAWS, Backends: both},
@@ -165,14 +165,6 @@ func caChangesOnRestart() map[step]*servetest.Gap {
 	gap := &servetest.Gap{Issues: []string{"A12"}, Symptom: `x509: certificate signed by unknown authority`}
 
 	return map[step]*servetest.Gap{stepPersistRestart: gap, stepDestroy: gap, stepImportMissing: gap}
-}
-
-// tablesLostOnRestore is A2: a restore and a --persist restart come back
-// without the tables of Table Storage, so the plan creates them again.
-func tablesLostOnRestore() map[step]*servetest.Gap {
-	gap := &servetest.Gap{Issues: []string{"A2"}, Symptom: `azurerm_storage_table\S* will be created`}
-
-	return map[step]*servetest.Gap{stepSnapshotRestore: gap, stepPersistRestart: gap}
 }
 
 // specialFixtures are fixture directories another test runs, by test name.

@@ -119,7 +119,6 @@ func TestCLIRestart(t *testing.T) {
 			after: [][]string{cliAzTable("entity", "show", "-t", "clitable", "--partition-key", "org", "--row-key", "alice",
 				"--query", "color", "-o", "tsv")},
 			want: `(?m)^blue$`,
-			gap:  &servetest.Gap{Issues: []string{"A2"}, Symptom: "TableNotFound|ResourceNotFound"},
 		},
 		cliLayerRow(t),
 	})

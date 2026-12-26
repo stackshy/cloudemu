@@ -579,7 +579,6 @@ func libraryRows() []libraryRow {
 		{
 			name: "azure/tablestorage/table+entity",
 			run:  azureLeg(tableEntityWrite),
-			gap:  &servetest.Gap{Issues: []string{"A2"}, Symptom: "the table specified does not exist"},
 		},
 		{
 			name: "azure/monitor/activity-log",

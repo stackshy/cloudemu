@@ -188,7 +188,7 @@ type Provider struct {
 	// the two services keep separate queue namespaces.
 	QueueStorage *servicebus.API `snapshot:"queuestorage"`
 	// TableStorage backs the Azure Table Storage data-plane handler.
-	TableStorage       *tablestorage.API
+	TableStorage       *tablestorage.API        `snapshot:"tablestorage"`
 	Cache              *cache.API               `snapshot:"cache"`
 	KeyVault           *keyvault.API            `snapshot:"keyvault"`
 	LogAnalytics       *loganalytics.API        `snapshot:"loganalytics"`

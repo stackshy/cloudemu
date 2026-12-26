@@ -138,6 +138,7 @@ azure/sql
 azure/sqlvirtualmachine
 azure/streamanalytics
 azure/synapse
+azure/tablestorage
 azure/virtualmachines
 azure/vnet
 azure/webpubsub
