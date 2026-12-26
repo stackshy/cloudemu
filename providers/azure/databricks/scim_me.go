@@ -56,26 +56,14 @@ func (m *Mock) workspaceNumber(host string) (int64, error) {
 	}
 
 	if !strings.HasSuffix(strings.ToLower(host), workspaceDomain) {
-		return parseWorkspaceID(workspaceID(""), "")
+		return strconv.ParseInt(workspaceID(""), 10, 64)
 	}
 
-	for k, ws := range m.workspaces.All() {
+	for _, ws := range m.workspaces.All() {
 		if strings.EqualFold(ws.WorkspaceURL, host) {
-			return parseWorkspaceID(ws.WorkspaceID, k)
+			return strconv.ParseInt(ws.WorkspaceID, 10, 64)
 		}
 	}
 
 	return 0, errors.Newf(errors.NotFound, "no workspace at %s", host)
-}
-
-// parseWorkspaceID reads the id of the workspace stored under k. A snapshot of
-// an older version may hold an id too large for an int64; the id a new
-// workspace would get stands in for it.
-func parseWorkspaceID(id, k string) (int64, error) {
-	n, err := strconv.ParseInt(id, 10, 64)
-	if err != nil {
-		n, err = strconv.ParseInt(workspaceID(k), 10, 64)
-	}
-
-	return n, err
 }
