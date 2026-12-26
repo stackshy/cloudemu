@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/glue/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) AssociateGlossaryTerms(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AssociateGlossaryTerms(ctx, req)
 	}
@@ -36,6 +40,9 @@ func (a *API) AssociateGlossaryTerms(ctx context.Context, req map[string]any) (m
 }
 
 func (a *API) BatchCreatePartition(ctx context.Context, catalogID string, dbName string, tblName string, ps []driver.Partition) ([]driver.BatchError, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.BatchCreatePartition(ctx, catalogID, dbName, tblName, ps)
 	}
@@ -50,6 +57,9 @@ func (a *API) BatchCreatePartition(ctx context.Context, catalogID string, dbName
 }
 
 func (a *API) BatchDeleteConnection(ctx context.Context, catalogID string, names []string) (map[string]driver.BatchError, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.BatchDeleteConnection(ctx, catalogID, names)
 	}
@@ -62,6 +72,9 @@ func (a *API) BatchDeleteConnection(ctx context.Context, catalogID string, names
 }
 
 func (a *API) BatchDeletePartition(ctx context.Context, catalogID string, dbName string, tblName string, values [][]string) ([]driver.BatchError, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.BatchDeletePartition(ctx, catalogID, dbName, tblName, values)
 	}
@@ -76,6 +89,9 @@ func (a *API) BatchDeletePartition(ctx context.Context, catalogID string, dbName
 }
 
 func (a *API) BatchDeleteTable(ctx context.Context, catalogID string, dbName string, names []string) ([]driver.BatchError, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.BatchDeleteTable(ctx, catalogID, dbName, names)
 	}
@@ -88,6 +104,9 @@ func (a *API) BatchDeleteTable(ctx context.Context, catalogID string, dbName str
 }
 
 func (a *API) BatchDeleteTableVersion(ctx context.Context, catalogID string, dbName string, tblName string, ids []string) ([]driver.BatchError, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.BatchDeleteTableVersion(ctx, catalogID, dbName, tblName, ids)
 	}
@@ -102,6 +121,9 @@ func (a *API) BatchDeleteTableVersion(ctx context.Context, catalogID string, dbN
 }
 
 func (a *API) BatchGetBlueprints(ctx context.Context, names []string) ([]driver.Blueprint, []string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.BatchGetBlueprints(ctx, names)
 	}
@@ -114,6 +136,9 @@ func (a *API) BatchGetBlueprints(ctx context.Context, names []string) ([]driver.
 }
 
 func (a *API) BatchGetCrawlers(ctx context.Context, names []string) ([]driver.Crawler, []string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.BatchGetCrawlers(ctx, names)
 	}
@@ -126,6 +151,9 @@ func (a *API) BatchGetCrawlers(ctx context.Context, names []string) ([]driver.Cr
 }
 
 func (a *API) BatchGetCustomEntityTypes(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.BatchGetCustomEntityTypes(ctx, req)
 	}
@@ -136,6 +164,9 @@ func (a *API) BatchGetCustomEntityTypes(ctx context.Context, req map[string]any)
 }
 
 func (a *API) BatchGetDataQualityResult(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.BatchGetDataQualityResult(ctx, req)
 	}
@@ -146,6 +177,9 @@ func (a *API) BatchGetDataQualityResult(ctx context.Context, req map[string]any)
 }
 
 func (a *API) BatchGetDataQualityRulesetEvaluationRun(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.BatchGetDataQualityRulesetEvaluationRun(ctx, req)
 	}
@@ -158,6 +192,9 @@ func (a *API) BatchGetDataQualityRulesetEvaluationRun(ctx context.Context, req m
 }
 
 func (a *API) BatchGetDevEndpoints(ctx context.Context, names []string) ([]driver.DevEndpoint, []string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.BatchGetDevEndpoints(ctx, names)
 	}
@@ -170,6 +207,9 @@ func (a *API) BatchGetDevEndpoints(ctx context.Context, names []string) ([]drive
 }
 
 func (a *API) BatchGetIterableForms(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.BatchGetIterableForms(ctx, req)
 	}
@@ -180,6 +220,9 @@ func (a *API) BatchGetIterableForms(ctx context.Context, req map[string]any) (ma
 }
 
 func (a *API) BatchGetJobs(ctx context.Context, names []string) ([]driver.Job, []string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.BatchGetJobs(ctx, names)
 	}
@@ -190,6 +233,9 @@ func (a *API) BatchGetJobs(ctx context.Context, names []string) ([]driver.Job, [
 }
 
 func (a *API) BatchGetPartition(ctx context.Context, catalogID string, dbName string, tblName string, values [][]string) ([]driver.Partition, [][]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.BatchGetPartition(ctx, catalogID, dbName, tblName, values)
 	}
@@ -204,6 +250,9 @@ func (a *API) BatchGetPartition(ctx context.Context, catalogID string, dbName st
 }
 
 func (a *API) BatchGetTableOptimizer(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.BatchGetTableOptimizer(ctx, req)
 	}
@@ -214,6 +263,9 @@ func (a *API) BatchGetTableOptimizer(ctx context.Context, req map[string]any) (m
 }
 
 func (a *API) BatchGetTriggers(ctx context.Context, names []string) ([]driver.Trigger, []string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.BatchGetTriggers(ctx, names)
 	}
@@ -226,6 +278,9 @@ func (a *API) BatchGetTriggers(ctx context.Context, names []string) ([]driver.Tr
 }
 
 func (a *API) BatchGetWorkflows(ctx context.Context, names []string) ([]driver.Workflow, []string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.BatchGetWorkflows(ctx, names)
 	}
@@ -238,6 +293,9 @@ func (a *API) BatchGetWorkflows(ctx context.Context, names []string) ([]driver.W
 }
 
 func (a *API) BatchPutDataQualityStatisticAnnotation(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.BatchPutDataQualityStatisticAnnotation(ctx, req)
 	}
@@ -250,6 +308,9 @@ func (a *API) BatchPutDataQualityStatisticAnnotation(ctx context.Context, req ma
 }
 
 func (a *API) BatchStopJobRun(ctx context.Context, jobName string, runIDs []string) ([]string, []driver.BatchError) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.BatchStopJobRun(ctx, jobName, runIDs)
 	}
@@ -262,6 +323,9 @@ func (a *API) BatchStopJobRun(ctx context.Context, jobName string, runIDs []stri
 }
 
 func (a *API) BatchUpdatePartition(ctx context.Context, catalogID string, dbName string, tblName string, entries []driver.BatchUpdatePartitionEntry) ([]driver.BatchError, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.BatchUpdatePartition(ctx, catalogID, dbName, tblName, entries)
 	}
@@ -276,6 +340,9 @@ func (a *API) BatchUpdatePartition(ctx context.Context, catalogID string, dbName
 }
 
 func (a *API) CancelDataQualityRuleRecommendationRun(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CancelDataQualityRuleRecommendationRun(ctx, req)
 	}
@@ -288,6 +355,9 @@ func (a *API) CancelDataQualityRuleRecommendationRun(ctx context.Context, req ma
 }
 
 func (a *API) CancelDataQualityRulesetEvaluationRun(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CancelDataQualityRulesetEvaluationRun(ctx, req)
 	}
@@ -300,6 +370,9 @@ func (a *API) CancelDataQualityRulesetEvaluationRun(ctx context.Context, req map
 }
 
 func (a *API) CancelMLTaskRun(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CancelMLTaskRun(ctx, req)
 	}
@@ -310,6 +383,9 @@ func (a *API) CancelMLTaskRun(ctx context.Context, req map[string]any) (map[stri
 }
 
 func (a *API) CancelStatement(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CancelStatement(ctx, req)
 	}
@@ -320,6 +396,9 @@ func (a *API) CancelStatement(ctx context.Context, req map[string]any) (map[stri
 }
 
 func (a *API) CheckSchemaVersionValidity(ctx context.Context, arg1 string, definition string) (bool, string) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CheckSchemaVersionValidity(ctx, arg1, definition)
 	}
@@ -332,6 +411,9 @@ func (a *API) CheckSchemaVersionValidity(ctx context.Context, arg1 string, defin
 }
 
 func (a *API) CreateBlueprint(ctx context.Context, b driver.Blueprint) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateBlueprint(ctx, b)
 	}
@@ -342,6 +424,9 @@ func (a *API) CreateBlueprint(ctx context.Context, b driver.Blueprint) (string, 
 }
 
 func (a *API) CreateCatalog(ctx context.Context, c driver.Catalog) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateCatalog(ctx, c)
 	}
@@ -352,6 +437,9 @@ func (a *API) CreateCatalog(ctx context.Context, c driver.Catalog) error {
 }
 
 func (a *API) CreateClassifier(ctx context.Context, c driver.Classifier) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateClassifier(ctx, c)
 	}
@@ -362,6 +450,9 @@ func (a *API) CreateClassifier(ctx context.Context, c driver.Classifier) error {
 }
 
 func (a *API) CreateColumnStatisticsTaskSettings(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateColumnStatisticsTaskSettings(ctx, req)
 	}
@@ -374,6 +465,9 @@ func (a *API) CreateColumnStatisticsTaskSettings(ctx context.Context, req map[st
 }
 
 func (a *API) CreateConnection(ctx context.Context, catalogID string, c driver.Connection) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateConnection(ctx, catalogID, c)
 	}
@@ -384,6 +478,9 @@ func (a *API) CreateConnection(ctx context.Context, catalogID string, c driver.C
 }
 
 func (a *API) CreateCrawler(ctx context.Context, c driver.Crawler) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateCrawler(ctx, c)
 	}
@@ -394,6 +491,9 @@ func (a *API) CreateCrawler(ctx context.Context, c driver.Crawler) error {
 }
 
 func (a *API) CreateCustomEntityType(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateCustomEntityType(ctx, req)
 	}
@@ -404,6 +504,9 @@ func (a *API) CreateCustomEntityType(ctx context.Context, req map[string]any) (m
 }
 
 func (a *API) CreateDataQualityRuleset(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateDataQualityRuleset(ctx, req)
 	}
@@ -414,6 +517,9 @@ func (a *API) CreateDataQualityRuleset(ctx context.Context, req map[string]any) 
 }
 
 func (a *API) CreateDatabase(ctx context.Context, catalogID string, db driver.Database) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateDatabase(ctx, catalogID, db)
 	}
@@ -424,6 +530,9 @@ func (a *API) CreateDatabase(ctx context.Context, catalogID string, db driver.Da
 }
 
 func (a *API) CreateDevEndpoint(ctx context.Context, e driver.DevEndpoint) (*driver.DevEndpoint, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateDevEndpoint(ctx, e)
 	}
@@ -434,6 +543,9 @@ func (a *API) CreateDevEndpoint(ctx context.Context, e driver.DevEndpoint) (*dri
 }
 
 func (a *API) CreateGlossary(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateGlossary(ctx, req)
 	}
@@ -444,6 +556,9 @@ func (a *API) CreateGlossary(ctx context.Context, req map[string]any) (map[strin
 }
 
 func (a *API) CreateGlossaryTerm(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateGlossaryTerm(ctx, req)
 	}
@@ -454,6 +569,9 @@ func (a *API) CreateGlossaryTerm(ctx context.Context, req map[string]any) (map[s
 }
 
 func (a *API) CreateGlueIdentityCenterConfiguration(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateGlueIdentityCenterConfiguration(ctx, req)
 	}
@@ -466,6 +584,9 @@ func (a *API) CreateGlueIdentityCenterConfiguration(ctx context.Context, req map
 }
 
 func (a *API) CreateIntegration(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateIntegration(ctx, req)
 	}
@@ -476,6 +597,9 @@ func (a *API) CreateIntegration(ctx context.Context, req map[string]any) (map[st
 }
 
 func (a *API) CreateIntegrationResourceProperty(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateIntegrationResourceProperty(ctx, req)
 	}
@@ -488,6 +612,9 @@ func (a *API) CreateIntegrationResourceProperty(ctx context.Context, req map[str
 }
 
 func (a *API) CreateIntegrationTableProperties(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateIntegrationTableProperties(ctx, req)
 	}
@@ -500,6 +627,9 @@ func (a *API) CreateIntegrationTableProperties(ctx context.Context, req map[stri
 }
 
 func (a *API) CreateJob(ctx context.Context, j driver.Job) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateJob(ctx, j)
 	}
@@ -510,6 +640,9 @@ func (a *API) CreateJob(ctx context.Context, j driver.Job) (string, error) {
 }
 
 func (a *API) CreateMLTransform(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateMLTransform(ctx, req)
 	}
@@ -520,6 +653,9 @@ func (a *API) CreateMLTransform(ctx context.Context, req map[string]any) (map[st
 }
 
 func (a *API) CreatePartition(ctx context.Context, catalogID string, dbName string, tblName string, p driver.Partition) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreatePartition(ctx, catalogID, dbName, tblName, p)
 	}
@@ -532,6 +668,9 @@ func (a *API) CreatePartition(ctx context.Context, catalogID string, dbName stri
 }
 
 func (a *API) CreatePartitionIndex(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreatePartitionIndex(ctx, req)
 	}
@@ -542,6 +681,9 @@ func (a *API) CreatePartitionIndex(ctx context.Context, req map[string]any) (map
 }
 
 func (a *API) CreateRegistry(ctx context.Context, r driver.Registry) (*driver.Registry, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateRegistry(ctx, r)
 	}
@@ -552,6 +694,9 @@ func (a *API) CreateRegistry(ctx context.Context, r driver.Registry) (*driver.Re
 }
 
 func (a *API) CreateSchema(ctx context.Context, s driver.Schema, initialDefinition string) (*driver.Schema, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateSchema(ctx, s, initialDefinition)
 	}
@@ -564,6 +709,9 @@ func (a *API) CreateSchema(ctx context.Context, s driver.Schema, initialDefiniti
 }
 
 func (a *API) CreateScript(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateScript(ctx, req)
 	}
@@ -574,6 +722,9 @@ func (a *API) CreateScript(ctx context.Context, req map[string]any) (map[string]
 }
 
 func (a *API) CreateSecurityConfiguration(ctx context.Context, sc driver.SecurityConfiguration) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateSecurityConfiguration(ctx, sc)
 	}
@@ -584,6 +735,9 @@ func (a *API) CreateSecurityConfiguration(ctx context.Context, sc driver.Securit
 }
 
 func (a *API) CreateSession(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateSession(ctx, req)
 	}
@@ -594,6 +748,9 @@ func (a *API) CreateSession(ctx context.Context, req map[string]any) (map[string
 }
 
 func (a *API) CreateTable(ctx context.Context, catalogID string, dbName string, tbl driver.Table) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateTable(ctx, catalogID, dbName, tbl)
 	}
@@ -604,6 +761,9 @@ func (a *API) CreateTable(ctx context.Context, catalogID string, dbName string, 
 }
 
 func (a *API) CreateTableOptimizer(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateTableOptimizer(ctx, req)
 	}
@@ -614,6 +774,9 @@ func (a *API) CreateTableOptimizer(ctx context.Context, req map[string]any) (map
 }
 
 func (a *API) CreateTrigger(ctx context.Context, t driver.Trigger) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateTrigger(ctx, t)
 	}
@@ -624,6 +787,9 @@ func (a *API) CreateTrigger(ctx context.Context, t driver.Trigger) (string, erro
 }
 
 func (a *API) CreateUsageProfile(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateUsageProfile(ctx, req)
 	}
@@ -634,6 +800,9 @@ func (a *API) CreateUsageProfile(ctx context.Context, req map[string]any) (map[s
 }
 
 func (a *API) CreateUserDefinedFunction(ctx context.Context, catalogID string, dbName string, fn driver.UserDefinedFunction) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateUserDefinedFunction(ctx, catalogID, dbName, fn)
 	}
@@ -644,6 +813,9 @@ func (a *API) CreateUserDefinedFunction(ctx context.Context, catalogID string, d
 }
 
 func (a *API) CreateWorkflow(ctx context.Context, w driver.Workflow) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateWorkflow(ctx, w)
 	}
@@ -654,6 +826,9 @@ func (a *API) CreateWorkflow(ctx context.Context, w driver.Workflow) (string, er
 }
 
 func (a *API) DeleteAsset(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteAsset(ctx, req)
 	}
@@ -664,6 +839,9 @@ func (a *API) DeleteAsset(ctx context.Context, req map[string]any) (map[string]a
 }
 
 func (a *API) DeleteAssetType(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteAssetType(ctx, req)
 	}
@@ -674,6 +852,9 @@ func (a *API) DeleteAssetType(ctx context.Context, req map[string]any) (map[stri
 }
 
 func (a *API) DeleteAttachment(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteAttachment(ctx, req)
 	}
@@ -684,6 +865,9 @@ func (a *API) DeleteAttachment(ctx context.Context, req map[string]any) (map[str
 }
 
 func (a *API) DeleteBlueprint(ctx context.Context, name string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteBlueprint(ctx, name)
 	}
@@ -694,6 +878,9 @@ func (a *API) DeleteBlueprint(ctx context.Context, name string) (string, error) 
 }
 
 func (a *API) DeleteCatalog(ctx context.Context, catalogID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteCatalog(ctx, catalogID)
 	}
@@ -704,6 +891,9 @@ func (a *API) DeleteCatalog(ctx context.Context, catalogID string) error {
 }
 
 func (a *API) DeleteClassifier(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteClassifier(ctx, name)
 	}
@@ -714,6 +904,9 @@ func (a *API) DeleteClassifier(ctx context.Context, name string) error {
 }
 
 func (a *API) DeleteColumnStatisticsForPartition(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteColumnStatisticsForPartition(ctx, req)
 	}
@@ -726,6 +919,9 @@ func (a *API) DeleteColumnStatisticsForPartition(ctx context.Context, req map[st
 }
 
 func (a *API) DeleteColumnStatisticsForTable(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteColumnStatisticsForTable(ctx, req)
 	}
@@ -738,6 +934,9 @@ func (a *API) DeleteColumnStatisticsForTable(ctx context.Context, req map[string
 }
 
 func (a *API) DeleteColumnStatisticsTaskSettings(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteColumnStatisticsTaskSettings(ctx, req)
 	}
@@ -750,6 +949,9 @@ func (a *API) DeleteColumnStatisticsTaskSettings(ctx context.Context, req map[st
 }
 
 func (a *API) DeleteConnection(ctx context.Context, catalogID string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteConnection(ctx, catalogID, name)
 	}
@@ -760,6 +962,9 @@ func (a *API) DeleteConnection(ctx context.Context, catalogID string, name strin
 }
 
 func (a *API) DeleteConnectionType(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteConnectionType(ctx, req)
 	}
@@ -770,6 +975,9 @@ func (a *API) DeleteConnectionType(ctx context.Context, req map[string]any) (map
 }
 
 func (a *API) DeleteCrawler(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteCrawler(ctx, name)
 	}
@@ -780,6 +988,9 @@ func (a *API) DeleteCrawler(ctx context.Context, name string) error {
 }
 
 func (a *API) DeleteCustomEntityType(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteCustomEntityType(ctx, req)
 	}
@@ -790,6 +1001,9 @@ func (a *API) DeleteCustomEntityType(ctx context.Context, req map[string]any) (m
 }
 
 func (a *API) DeleteDataQualityRuleset(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteDataQualityRuleset(ctx, req)
 	}
@@ -800,6 +1014,9 @@ func (a *API) DeleteDataQualityRuleset(ctx context.Context, req map[string]any) 
 }
 
 func (a *API) DeleteDatabase(ctx context.Context, catalogID string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteDatabase(ctx, catalogID, name)
 	}
@@ -810,6 +1027,9 @@ func (a *API) DeleteDatabase(ctx context.Context, catalogID string, name string)
 }
 
 func (a *API) DeleteDevEndpoint(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteDevEndpoint(ctx, name)
 	}
@@ -820,6 +1040,9 @@ func (a *API) DeleteDevEndpoint(ctx context.Context, name string) error {
 }
 
 func (a *API) DeleteFormType(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteFormType(ctx, req)
 	}
@@ -830,6 +1053,9 @@ func (a *API) DeleteFormType(ctx context.Context, req map[string]any) (map[strin
 }
 
 func (a *API) DeleteGlossary(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteGlossary(ctx, req)
 	}
@@ -840,6 +1066,9 @@ func (a *API) DeleteGlossary(ctx context.Context, req map[string]any) (map[strin
 }
 
 func (a *API) DeleteGlossaryTerm(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteGlossaryTerm(ctx, req)
 	}
@@ -850,6 +1079,9 @@ func (a *API) DeleteGlossaryTerm(ctx context.Context, req map[string]any) (map[s
 }
 
 func (a *API) DeleteGlueIdentityCenterConfiguration(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteGlueIdentityCenterConfiguration(ctx, req)
 	}
@@ -862,6 +1094,9 @@ func (a *API) DeleteGlueIdentityCenterConfiguration(ctx context.Context, req map
 }
 
 func (a *API) DeleteIntegration(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteIntegration(ctx, req)
 	}
@@ -872,6 +1107,9 @@ func (a *API) DeleteIntegration(ctx context.Context, req map[string]any) (map[st
 }
 
 func (a *API) DeleteIntegrationResourceProperty(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteIntegrationResourceProperty(ctx, req)
 	}
@@ -884,6 +1122,9 @@ func (a *API) DeleteIntegrationResourceProperty(ctx context.Context, req map[str
 }
 
 func (a *API) DeleteIntegrationTableProperties(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteIntegrationTableProperties(ctx, req)
 	}
@@ -896,6 +1137,9 @@ func (a *API) DeleteIntegrationTableProperties(ctx context.Context, req map[stri
 }
 
 func (a *API) DeleteJob(ctx context.Context, name string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteJob(ctx, name)
 	}
@@ -906,6 +1150,9 @@ func (a *API) DeleteJob(ctx context.Context, name string) (string, error) {
 }
 
 func (a *API) DeleteMLTransform(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteMLTransform(ctx, req)
 	}
@@ -916,6 +1163,9 @@ func (a *API) DeleteMLTransform(ctx context.Context, req map[string]any) (map[st
 }
 
 func (a *API) DeletePartition(ctx context.Context, catalogID string, dbName string, tblName string, values []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeletePartition(ctx, catalogID, dbName, tblName, values)
 	}
@@ -930,6 +1180,9 @@ func (a *API) DeletePartition(ctx context.Context, catalogID string, dbName stri
 }
 
 func (a *API) DeletePartitionIndex(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeletePartitionIndex(ctx, req)
 	}
@@ -940,6 +1193,9 @@ func (a *API) DeletePartitionIndex(ctx context.Context, req map[string]any) (map
 }
 
 func (a *API) DeleteRegistry(ctx context.Context, name string) (*driver.Registry, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteRegistry(ctx, name)
 	}
@@ -950,6 +1206,9 @@ func (a *API) DeleteRegistry(ctx context.Context, name string) (*driver.Registry
 }
 
 func (a *API) DeleteResourcePolicy(ctx context.Context, arn string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteResourcePolicy(ctx, arn)
 	}
@@ -960,6 +1219,9 @@ func (a *API) DeleteResourcePolicy(ctx context.Context, arn string) error {
 }
 
 func (a *API) DeleteSchema(ctx context.Context, registryName string, schemaName string) (*driver.Schema, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteSchema(ctx, registryName, schemaName)
 	}
@@ -972,6 +1234,9 @@ func (a *API) DeleteSchema(ctx context.Context, registryName string, schemaName 
 }
 
 func (a *API) DeleteSchemaVersions(ctx context.Context, registryName string, schemaName string, versions string) ([]driver.BatchError, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteSchemaVersions(ctx, registryName, schemaName, versions)
 	}
@@ -986,6 +1251,9 @@ func (a *API) DeleteSchemaVersions(ctx context.Context, registryName string, sch
 }
 
 func (a *API) DeleteSecurityConfiguration(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteSecurityConfiguration(ctx, name)
 	}
@@ -996,6 +1264,9 @@ func (a *API) DeleteSecurityConfiguration(ctx context.Context, name string) erro
 }
 
 func (a *API) DeleteSession(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteSession(ctx, req)
 	}
@@ -1006,6 +1277,9 @@ func (a *API) DeleteSession(ctx context.Context, req map[string]any) (map[string
 }
 
 func (a *API) DeleteTable(ctx context.Context, catalogID string, dbName string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteTable(ctx, catalogID, dbName, name)
 	}
@@ -1016,6 +1290,9 @@ func (a *API) DeleteTable(ctx context.Context, catalogID string, dbName string, 
 }
 
 func (a *API) DeleteTableOptimizer(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteTableOptimizer(ctx, req)
 	}
@@ -1026,6 +1303,9 @@ func (a *API) DeleteTableOptimizer(ctx context.Context, req map[string]any) (map
 }
 
 func (a *API) DeleteTableVersion(ctx context.Context, catalogID string, dbName string, tblName string, versionID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteTableVersion(ctx, catalogID, dbName, tblName, versionID)
 	}
@@ -1040,6 +1320,9 @@ func (a *API) DeleteTableVersion(ctx context.Context, catalogID string, dbName s
 }
 
 func (a *API) DeleteTrigger(ctx context.Context, name string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteTrigger(ctx, name)
 	}
@@ -1050,6 +1333,9 @@ func (a *API) DeleteTrigger(ctx context.Context, name string) (string, error) {
 }
 
 func (a *API) DeleteUsageProfile(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteUsageProfile(ctx, req)
 	}
@@ -1060,6 +1346,9 @@ func (a *API) DeleteUsageProfile(ctx context.Context, req map[string]any) (map[s
 }
 
 func (a *API) DeleteUserDefinedFunction(ctx context.Context, catalogID string, dbName string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteUserDefinedFunction(ctx, catalogID, dbName, name)
 	}
@@ -1070,6 +1359,9 @@ func (a *API) DeleteUserDefinedFunction(ctx context.Context, catalogID string, d
 }
 
 func (a *API) DeleteWorkflow(ctx context.Context, name string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteWorkflow(ctx, name)
 	}
@@ -1080,6 +1372,9 @@ func (a *API) DeleteWorkflow(ctx context.Context, name string) (string, error) {
 }
 
 func (a *API) DescribeConnectionType(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeConnectionType(ctx, req)
 	}
@@ -1090,6 +1385,9 @@ func (a *API) DescribeConnectionType(ctx context.Context, req map[string]any) (m
 }
 
 func (a *API) DescribeEntity(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeEntity(ctx, req)
 	}
@@ -1100,6 +1398,9 @@ func (a *API) DescribeEntity(ctx context.Context, req map[string]any) (map[strin
 }
 
 func (a *API) DescribeInboundIntegrations(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeInboundIntegrations(ctx, req)
 	}
@@ -1110,6 +1411,9 @@ func (a *API) DescribeInboundIntegrations(ctx context.Context, req map[string]an
 }
 
 func (a *API) DescribeIntegrations(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeIntegrations(ctx, req)
 	}
@@ -1120,6 +1424,9 @@ func (a *API) DescribeIntegrations(ctx context.Context, req map[string]any) (map
 }
 
 func (a *API) DisassociateGlossaryTerms(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DisassociateGlossaryTerms(ctx, req)
 	}
@@ -1130,6 +1437,9 @@ func (a *API) DisassociateGlossaryTerms(ctx context.Context, req map[string]any)
 }
 
 func (a *API) GetAsset(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetAsset(ctx, req)
 	}
@@ -1140,6 +1450,9 @@ func (a *API) GetAsset(ctx context.Context, req map[string]any) (map[string]any,
 }
 
 func (a *API) GetAssetType(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetAssetType(ctx, req)
 	}
@@ -1150,6 +1463,9 @@ func (a *API) GetAssetType(ctx context.Context, req map[string]any) (map[string]
 }
 
 func (a *API) GetBlueprint(ctx context.Context, name string) (*driver.Blueprint, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetBlueprint(ctx, name)
 	}
@@ -1160,6 +1476,9 @@ func (a *API) GetBlueprint(ctx context.Context, name string) (*driver.Blueprint,
 }
 
 func (a *API) GetBlueprintRun(ctx context.Context, name string, runID string) (*driver.BlueprintRun, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetBlueprintRun(ctx, name, runID)
 	}
@@ -1172,6 +1491,9 @@ func (a *API) GetBlueprintRun(ctx context.Context, name string, runID string) (*
 }
 
 func (a *API) GetBlueprintRuns(ctx context.Context, name string, page driver.TablePagination) ([]driver.BlueprintRun, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetBlueprintRuns(ctx, name, page)
 	}
@@ -1184,6 +1506,9 @@ func (a *API) GetBlueprintRuns(ctx context.Context, name string, page driver.Tab
 }
 
 func (a *API) GetCatalog(ctx context.Context, catalogID string) (*driver.Catalog, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetCatalog(ctx, catalogID)
 	}
@@ -1194,6 +1519,9 @@ func (a *API) GetCatalog(ctx context.Context, catalogID string) (*driver.Catalog
 }
 
 func (a *API) GetCatalogImportStatus(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetCatalogImportStatus(ctx, req)
 	}
@@ -1204,6 +1532,9 @@ func (a *API) GetCatalogImportStatus(ctx context.Context, req map[string]any) (m
 }
 
 func (a *API) GetCatalogs(ctx context.Context, page driver.TablePagination) ([]driver.Catalog, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetCatalogs(ctx, page)
 	}
@@ -1214,6 +1545,9 @@ func (a *API) GetCatalogs(ctx context.Context, page driver.TablePagination) ([]d
 }
 
 func (a *API) GetClassifier(ctx context.Context, name string) (*driver.Classifier, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetClassifier(ctx, name)
 	}
@@ -1224,6 +1558,9 @@ func (a *API) GetClassifier(ctx context.Context, name string) (*driver.Classifie
 }
 
 func (a *API) GetClassifiers(ctx context.Context, page driver.TablePagination) ([]driver.Classifier, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetClassifiers(ctx, page)
 	}
@@ -1236,6 +1573,9 @@ func (a *API) GetClassifiers(ctx context.Context, page driver.TablePagination) (
 }
 
 func (a *API) GetColumnStatisticsForPartition(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetColumnStatisticsForPartition(ctx, req)
 	}
@@ -1248,6 +1588,9 @@ func (a *API) GetColumnStatisticsForPartition(ctx context.Context, req map[strin
 }
 
 func (a *API) GetColumnStatisticsForTable(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetColumnStatisticsForTable(ctx, req)
 	}
@@ -1258,6 +1601,9 @@ func (a *API) GetColumnStatisticsForTable(ctx context.Context, req map[string]an
 }
 
 func (a *API) GetColumnStatisticsTaskRun(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetColumnStatisticsTaskRun(ctx, req)
 	}
@@ -1268,6 +1614,9 @@ func (a *API) GetColumnStatisticsTaskRun(ctx context.Context, req map[string]any
 }
 
 func (a *API) GetColumnStatisticsTaskRuns(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetColumnStatisticsTaskRuns(ctx, req)
 	}
@@ -1278,6 +1627,9 @@ func (a *API) GetColumnStatisticsTaskRuns(ctx context.Context, req map[string]an
 }
 
 func (a *API) GetColumnStatisticsTaskSettings(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetColumnStatisticsTaskSettings(ctx, req)
 	}
@@ -1290,6 +1642,9 @@ func (a *API) GetColumnStatisticsTaskSettings(ctx context.Context, req map[strin
 }
 
 func (a *API) GetConnection(ctx context.Context, catalogID string, name string) (*driver.Connection, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetConnection(ctx, catalogID, name)
 	}
@@ -1302,6 +1657,9 @@ func (a *API) GetConnection(ctx context.Context, catalogID string, name string) 
 }
 
 func (a *API) GetConnections(ctx context.Context, catalogID string, page driver.TablePagination) ([]driver.Connection, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetConnections(ctx, catalogID, page)
 	}
@@ -1314,6 +1672,9 @@ func (a *API) GetConnections(ctx context.Context, catalogID string, page driver.
 }
 
 func (a *API) GetCrawler(ctx context.Context, name string) (*driver.Crawler, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetCrawler(ctx, name)
 	}
@@ -1324,6 +1685,9 @@ func (a *API) GetCrawler(ctx context.Context, name string) (*driver.Crawler, err
 }
 
 func (a *API) GetCrawlerMetrics(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetCrawlerMetrics(ctx, req)
 	}
@@ -1334,6 +1698,9 @@ func (a *API) GetCrawlerMetrics(ctx context.Context, req map[string]any) (map[st
 }
 
 func (a *API) GetCrawlers(ctx context.Context, page driver.TablePagination) ([]driver.Crawler, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetCrawlers(ctx, page)
 	}
@@ -1344,6 +1711,9 @@ func (a *API) GetCrawlers(ctx context.Context, page driver.TablePagination) ([]d
 }
 
 func (a *API) GetCustomEntityType(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetCustomEntityType(ctx, req)
 	}
@@ -1354,6 +1724,9 @@ func (a *API) GetCustomEntityType(ctx context.Context, req map[string]any) (map[
 }
 
 func (a *API) GetDashboardUrl(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetDashboardUrl(ctx, req)
 	}
@@ -1364,6 +1737,9 @@ func (a *API) GetDashboardUrl(ctx context.Context, req map[string]any) (map[stri
 }
 
 func (a *API) GetDataCatalogEncryptionSettings(ctx context.Context, catalogID string) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetDataCatalogEncryptionSettings(ctx, catalogID)
 	}
@@ -1376,6 +1752,9 @@ func (a *API) GetDataCatalogEncryptionSettings(ctx context.Context, catalogID st
 }
 
 func (a *API) GetDataCatalogExportConfiguration(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetDataCatalogExportConfiguration(ctx, req)
 	}
@@ -1388,6 +1767,9 @@ func (a *API) GetDataCatalogExportConfiguration(ctx context.Context, req map[str
 }
 
 func (a *API) GetDataQualityModel(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetDataQualityModel(ctx, req)
 	}
@@ -1398,6 +1780,9 @@ func (a *API) GetDataQualityModel(ctx context.Context, req map[string]any) (map[
 }
 
 func (a *API) GetDataQualityModelResult(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetDataQualityModelResult(ctx, req)
 	}
@@ -1408,6 +1793,9 @@ func (a *API) GetDataQualityModelResult(ctx context.Context, req map[string]any)
 }
 
 func (a *API) GetDataQualityResult(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetDataQualityResult(ctx, req)
 	}
@@ -1418,6 +1806,9 @@ func (a *API) GetDataQualityResult(ctx context.Context, req map[string]any) (map
 }
 
 func (a *API) GetDataQualityRuleRecommendationRun(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetDataQualityRuleRecommendationRun(ctx, req)
 	}
@@ -1430,6 +1821,9 @@ func (a *API) GetDataQualityRuleRecommendationRun(ctx context.Context, req map[s
 }
 
 func (a *API) GetDataQualityRuleset(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetDataQualityRuleset(ctx, req)
 	}
@@ -1440,6 +1834,9 @@ func (a *API) GetDataQualityRuleset(ctx context.Context, req map[string]any) (ma
 }
 
 func (a *API) GetDataQualityRulesetEvaluationRun(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetDataQualityRulesetEvaluationRun(ctx, req)
 	}
@@ -1452,6 +1849,9 @@ func (a *API) GetDataQualityRulesetEvaluationRun(ctx context.Context, req map[st
 }
 
 func (a *API) GetDatabase(ctx context.Context, catalogID string, name string) (*driver.Database, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetDatabase(ctx, catalogID, name)
 	}
@@ -1462,6 +1862,9 @@ func (a *API) GetDatabase(ctx context.Context, catalogID string, name string) (*
 }
 
 func (a *API) GetDatabases(ctx context.Context, catalogID string, page driver.TablePagination) ([]driver.Database, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetDatabases(ctx, catalogID, page)
 	}
@@ -1474,6 +1877,9 @@ func (a *API) GetDatabases(ctx context.Context, catalogID string, page driver.Ta
 }
 
 func (a *API) GetDataflowGraph(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetDataflowGraph(ctx, req)
 	}
@@ -1484,6 +1890,9 @@ func (a *API) GetDataflowGraph(ctx context.Context, req map[string]any) (map[str
 }
 
 func (a *API) GetDevEndpoint(ctx context.Context, name string) (*driver.DevEndpoint, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetDevEndpoint(ctx, name)
 	}
@@ -1494,6 +1903,9 @@ func (a *API) GetDevEndpoint(ctx context.Context, name string) (*driver.DevEndpo
 }
 
 func (a *API) GetDevEndpoints(ctx context.Context, page driver.TablePagination) ([]driver.DevEndpoint, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetDevEndpoints(ctx, page)
 	}
@@ -1506,6 +1918,9 @@ func (a *API) GetDevEndpoints(ctx context.Context, page driver.TablePagination) 
 }
 
 func (a *API) GetEntityRecords(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetEntityRecords(ctx, req)
 	}
@@ -1516,6 +1931,9 @@ func (a *API) GetEntityRecords(ctx context.Context, req map[string]any) (map[str
 }
 
 func (a *API) GetFormType(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetFormType(ctx, req)
 	}
@@ -1526,6 +1944,9 @@ func (a *API) GetFormType(ctx context.Context, req map[string]any) (map[string]a
 }
 
 func (a *API) GetGlossary(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetGlossary(ctx, req)
 	}
@@ -1536,6 +1957,9 @@ func (a *API) GetGlossary(ctx context.Context, req map[string]any) (map[string]a
 }
 
 func (a *API) GetGlossaryTerm(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetGlossaryTerm(ctx, req)
 	}
@@ -1546,6 +1970,9 @@ func (a *API) GetGlossaryTerm(ctx context.Context, req map[string]any) (map[stri
 }
 
 func (a *API) GetGlueIdentityCenterConfiguration(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetGlueIdentityCenterConfiguration(ctx, req)
 	}
@@ -1558,6 +1985,9 @@ func (a *API) GetGlueIdentityCenterConfiguration(ctx context.Context, req map[st
 }
 
 func (a *API) GetIntegrationResourceProperty(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetIntegrationResourceProperty(ctx, req)
 	}
@@ -1570,6 +2000,9 @@ func (a *API) GetIntegrationResourceProperty(ctx context.Context, req map[string
 }
 
 func (a *API) GetIntegrationTableProperties(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetIntegrationTableProperties(ctx, req)
 	}
@@ -1582,6 +2015,9 @@ func (a *API) GetIntegrationTableProperties(ctx context.Context, req map[string]
 }
 
 func (a *API) GetJob(ctx context.Context, name string) (*driver.Job, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetJob(ctx, name)
 	}
@@ -1592,6 +2028,9 @@ func (a *API) GetJob(ctx context.Context, name string) (*driver.Job, error) {
 }
 
 func (a *API) GetJobBookmark(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetJobBookmark(ctx, req)
 	}
@@ -1602,6 +2041,9 @@ func (a *API) GetJobBookmark(ctx context.Context, req map[string]any) (map[strin
 }
 
 func (a *API) GetJobRun(ctx context.Context, jobName string, runID string) (*driver.JobRun, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetJobRun(ctx, jobName, runID)
 	}
@@ -1612,6 +2054,9 @@ func (a *API) GetJobRun(ctx context.Context, jobName string, runID string) (*dri
 }
 
 func (a *API) GetJobRuns(ctx context.Context, jobName string, page driver.TablePagination) ([]driver.JobRun, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetJobRuns(ctx, jobName, page)
 	}
@@ -1624,6 +2069,9 @@ func (a *API) GetJobRuns(ctx context.Context, jobName string, page driver.TableP
 }
 
 func (a *API) GetJobs(ctx context.Context, page driver.TablePagination) ([]driver.Job, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetJobs(ctx, page)
 	}
@@ -1634,6 +2082,9 @@ func (a *API) GetJobs(ctx context.Context, page driver.TablePagination) ([]drive
 }
 
 func (a *API) GetMLTaskRun(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetMLTaskRun(ctx, req)
 	}
@@ -1644,6 +2095,9 @@ func (a *API) GetMLTaskRun(ctx context.Context, req map[string]any) (map[string]
 }
 
 func (a *API) GetMLTaskRuns(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetMLTaskRuns(ctx, req)
 	}
@@ -1654,6 +2108,9 @@ func (a *API) GetMLTaskRuns(ctx context.Context, req map[string]any) (map[string
 }
 
 func (a *API) GetMLTransform(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetMLTransform(ctx, req)
 	}
@@ -1664,6 +2121,9 @@ func (a *API) GetMLTransform(ctx context.Context, req map[string]any) (map[strin
 }
 
 func (a *API) GetMLTransforms(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetMLTransforms(ctx, req)
 	}
@@ -1674,6 +2134,9 @@ func (a *API) GetMLTransforms(ctx context.Context, req map[string]any) (map[stri
 }
 
 func (a *API) GetMapping(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetMapping(ctx, req)
 	}
@@ -1684,6 +2147,9 @@ func (a *API) GetMapping(ctx context.Context, req map[string]any) (map[string]an
 }
 
 func (a *API) GetMaterializedViewRefreshTaskRun(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetMaterializedViewRefreshTaskRun(ctx, req)
 	}
@@ -1696,6 +2162,9 @@ func (a *API) GetMaterializedViewRefreshTaskRun(ctx context.Context, req map[str
 }
 
 func (a *API) GetPartition(ctx context.Context, catalogID string, dbName string, tblName string, values []string) (*driver.Partition, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetPartition(ctx, catalogID, dbName, tblName, values)
 	}
@@ -1710,6 +2179,9 @@ func (a *API) GetPartition(ctx context.Context, catalogID string, dbName string,
 }
 
 func (a *API) GetPartitionIndexes(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetPartitionIndexes(ctx, req)
 	}
@@ -1720,6 +2192,9 @@ func (a *API) GetPartitionIndexes(ctx context.Context, req map[string]any) (map[
 }
 
 func (a *API) GetPartitions(ctx context.Context, catalogID string, dbName string, tblName string, page driver.TablePagination) ([]driver.Partition, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetPartitions(ctx, catalogID, dbName, tblName, page)
 	}
@@ -1734,6 +2209,9 @@ func (a *API) GetPartitions(ctx context.Context, catalogID string, dbName string
 }
 
 func (a *API) GetPlan(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetPlan(ctx, req)
 	}
@@ -1744,6 +2222,9 @@ func (a *API) GetPlan(ctx context.Context, req map[string]any) (map[string]any, 
 }
 
 func (a *API) GetRegistry(ctx context.Context, name string) (*driver.Registry, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetRegistry(ctx, name)
 	}
@@ -1754,6 +2235,9 @@ func (a *API) GetRegistry(ctx context.Context, name string) (*driver.Registry, e
 }
 
 func (a *API) GetResourcePolicies(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetResourcePolicies(ctx, req)
 	}
@@ -1764,6 +2248,9 @@ func (a *API) GetResourcePolicies(ctx context.Context, req map[string]any) (map[
 }
 
 func (a *API) GetResourcePolicy(ctx context.Context, arn string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetResourcePolicy(ctx, arn)
 	}
@@ -1774,6 +2261,9 @@ func (a *API) GetResourcePolicy(ctx context.Context, arn string) (string, error)
 }
 
 func (a *API) GetSchema(ctx context.Context, registryName string, schemaName string) (*driver.Schema, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetSchema(ctx, registryName, schemaName)
 	}
@@ -1786,6 +2276,9 @@ func (a *API) GetSchema(ctx context.Context, registryName string, schemaName str
 }
 
 func (a *API) GetSchemaByDefinition(ctx context.Context, registryName string, schemaName string, definition string) (*driver.SchemaVersion, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetSchemaByDefinition(ctx, registryName, schemaName, definition)
 	}
@@ -1800,6 +2293,9 @@ func (a *API) GetSchemaByDefinition(ctx context.Context, registryName string, sc
 }
 
 func (a *API) GetSchemaVersion(ctx context.Context, registryName string, schemaName string, versionID string, versionNumber int64) (*driver.SchemaVersion, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetSchemaVersion(ctx, registryName, schemaName, versionID, versionNumber)
 	}
@@ -1814,6 +2310,9 @@ func (a *API) GetSchemaVersion(ctx context.Context, registryName string, schemaN
 }
 
 func (a *API) GetSchemaVersionsDiff(ctx context.Context, arg1 string, arg2 string, arg3 string, arg4 string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetSchemaVersionsDiff(ctx, arg1, arg2, arg3, arg4)
 	}
@@ -1826,6 +2325,9 @@ func (a *API) GetSchemaVersionsDiff(ctx context.Context, arg1 string, arg2 strin
 }
 
 func (a *API) GetSecurityConfiguration(ctx context.Context, name string) (*driver.SecurityConfiguration, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetSecurityConfiguration(ctx, name)
 	}
@@ -1838,6 +2340,9 @@ func (a *API) GetSecurityConfiguration(ctx context.Context, name string) (*drive
 }
 
 func (a *API) GetSecurityConfigurations(ctx context.Context, page driver.TablePagination) ([]driver.SecurityConfiguration, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetSecurityConfigurations(ctx, page)
 	}
@@ -1850,6 +2355,9 @@ func (a *API) GetSecurityConfigurations(ctx context.Context, page driver.TablePa
 }
 
 func (a *API) GetSession(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetSession(ctx, req)
 	}
@@ -1860,6 +2368,9 @@ func (a *API) GetSession(ctx context.Context, req map[string]any) (map[string]an
 }
 
 func (a *API) GetSessionEndpoint(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetSessionEndpoint(ctx, req)
 	}
@@ -1870,6 +2381,9 @@ func (a *API) GetSessionEndpoint(ctx context.Context, req map[string]any) (map[s
 }
 
 func (a *API) GetStatement(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetStatement(ctx, req)
 	}
@@ -1880,6 +2394,9 @@ func (a *API) GetStatement(ctx context.Context, req map[string]any) (map[string]
 }
 
 func (a *API) GetTable(ctx context.Context, catalogID string, dbName string, name string) (*driver.Table, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetTable(ctx, catalogID, dbName, name)
 	}
@@ -1890,6 +2407,9 @@ func (a *API) GetTable(ctx context.Context, catalogID string, dbName string, nam
 }
 
 func (a *API) GetTableOptimizer(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetTableOptimizer(ctx, req)
 	}
@@ -1900,6 +2420,9 @@ func (a *API) GetTableOptimizer(ctx context.Context, req map[string]any) (map[st
 }
 
 func (a *API) GetTableVersion(ctx context.Context, catalogID string, dbName string, tblName string, versionID string) (*driver.TableVersion, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetTableVersion(ctx, catalogID, dbName, tblName, versionID)
 	}
@@ -1914,6 +2437,9 @@ func (a *API) GetTableVersion(ctx context.Context, catalogID string, dbName stri
 }
 
 func (a *API) GetTableVersions(ctx context.Context, catalogID string, dbName string, tblName string, page driver.TablePagination) ([]driver.TableVersion, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetTableVersions(ctx, catalogID, dbName, tblName, page)
 	}
@@ -1928,6 +2454,9 @@ func (a *API) GetTableVersions(ctx context.Context, catalogID string, dbName str
 }
 
 func (a *API) GetTables(ctx context.Context, catalogID string, dbName string, page driver.TablePagination) ([]driver.Table, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetTables(ctx, catalogID, dbName, page)
 	}
@@ -1940,6 +2469,9 @@ func (a *API) GetTables(ctx context.Context, catalogID string, dbName string, pa
 }
 
 func (a *API) GetTags(ctx context.Context, resourceARN string) (map[string]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetTags(ctx, resourceARN)
 	}
@@ -1950,6 +2482,9 @@ func (a *API) GetTags(ctx context.Context, resourceARN string) (map[string]strin
 }
 
 func (a *API) GetTrigger(ctx context.Context, name string) (*driver.Trigger, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetTrigger(ctx, name)
 	}
@@ -1960,6 +2495,9 @@ func (a *API) GetTrigger(ctx context.Context, name string) (*driver.Trigger, err
 }
 
 func (a *API) GetTriggers(ctx context.Context, page driver.TablePagination) ([]driver.Trigger, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetTriggers(ctx, page)
 	}
@@ -1970,6 +2508,9 @@ func (a *API) GetTriggers(ctx context.Context, page driver.TablePagination) ([]d
 }
 
 func (a *API) GetUnfilteredPartitionMetadata(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetUnfilteredPartitionMetadata(ctx, req)
 	}
@@ -1982,6 +2523,9 @@ func (a *API) GetUnfilteredPartitionMetadata(ctx context.Context, req map[string
 }
 
 func (a *API) GetUnfilteredPartitionsMetadata(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetUnfilteredPartitionsMetadata(ctx, req)
 	}
@@ -1994,6 +2538,9 @@ func (a *API) GetUnfilteredPartitionsMetadata(ctx context.Context, req map[strin
 }
 
 func (a *API) GetUnfilteredTableMetadata(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetUnfilteredTableMetadata(ctx, req)
 	}
@@ -2004,6 +2551,9 @@ func (a *API) GetUnfilteredTableMetadata(ctx context.Context, req map[string]any
 }
 
 func (a *API) GetUsageProfile(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetUsageProfile(ctx, req)
 	}
@@ -2014,6 +2564,9 @@ func (a *API) GetUsageProfile(ctx context.Context, req map[string]any) (map[stri
 }
 
 func (a *API) GetUserDefinedFunction(ctx context.Context, catalogID string, dbName string, name string) (*driver.UserDefinedFunction, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetUserDefinedFunction(ctx, catalogID, dbName, name)
 	}
@@ -2026,6 +2579,9 @@ func (a *API) GetUserDefinedFunction(ctx context.Context, catalogID string, dbNa
 }
 
 func (a *API) GetUserDefinedFunctions(ctx context.Context, catalogID string, dbName string, page driver.TablePagination) ([]driver.UserDefinedFunction, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetUserDefinedFunctions(ctx, catalogID, dbName, page)
 	}
@@ -2038,6 +2594,9 @@ func (a *API) GetUserDefinedFunctions(ctx context.Context, catalogID string, dbN
 }
 
 func (a *API) GetWorkflow(ctx context.Context, name string) (*driver.Workflow, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetWorkflow(ctx, name)
 	}
@@ -2048,6 +2607,9 @@ func (a *API) GetWorkflow(ctx context.Context, name string) (*driver.Workflow, e
 }
 
 func (a *API) GetWorkflowRun(ctx context.Context, name string, runID string) (*driver.WorkflowRun, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetWorkflowRun(ctx, name, runID)
 	}
@@ -2058,6 +2620,9 @@ func (a *API) GetWorkflowRun(ctx context.Context, name string, runID string) (*d
 }
 
 func (a *API) GetWorkflowRunProperties(ctx context.Context, name string, runID string) (map[string]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetWorkflowRunProperties(ctx, name, runID)
 	}
@@ -2070,6 +2635,9 @@ func (a *API) GetWorkflowRunProperties(ctx context.Context, name string, runID s
 }
 
 func (a *API) GetWorkflowRuns(ctx context.Context, name string, page driver.TablePagination) ([]driver.WorkflowRun, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetWorkflowRuns(ctx, name, page)
 	}
@@ -2082,6 +2650,9 @@ func (a *API) GetWorkflowRuns(ctx context.Context, name string, page driver.Tabl
 }
 
 func (a *API) ImportCatalogToGlue(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ImportCatalogToGlue(ctx, req)
 	}
@@ -2092,6 +2663,9 @@ func (a *API) ImportCatalogToGlue(ctx context.Context, req map[string]any) (map[
 }
 
 func (a *API) ListAssetTypes(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListAssetTypes(ctx, req)
 	}
@@ -2102,6 +2676,9 @@ func (a *API) ListAssetTypes(ctx context.Context, req map[string]any) (map[strin
 }
 
 func (a *API) ListBlueprints(ctx context.Context, page driver.TablePagination) ([]string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListBlueprints(ctx, page)
 	}
@@ -2112,6 +2689,9 @@ func (a *API) ListBlueprints(ctx context.Context, page driver.TablePagination) (
 }
 
 func (a *API) ListColumnStatisticsTaskRuns(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListColumnStatisticsTaskRuns(ctx, req)
 	}
@@ -2124,6 +2704,9 @@ func (a *API) ListColumnStatisticsTaskRuns(ctx context.Context, req map[string]a
 }
 
 func (a *API) ListConnectionTypes(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListConnectionTypes(ctx, req)
 	}
@@ -2134,6 +2717,9 @@ func (a *API) ListConnectionTypes(ctx context.Context, req map[string]any) (map[
 }
 
 func (a *API) ListCrawlers(ctx context.Context, page driver.TablePagination) ([]string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListCrawlers(ctx, page)
 	}
@@ -2144,6 +2730,9 @@ func (a *API) ListCrawlers(ctx context.Context, page driver.TablePagination) ([]
 }
 
 func (a *API) ListCrawls(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListCrawls(ctx, req)
 	}
@@ -2154,6 +2743,9 @@ func (a *API) ListCrawls(ctx context.Context, req map[string]any) (map[string]an
 }
 
 func (a *API) ListCustomEntityTypes(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListCustomEntityTypes(ctx, req)
 	}
@@ -2164,6 +2756,9 @@ func (a *API) ListCustomEntityTypes(ctx context.Context, req map[string]any) (ma
 }
 
 func (a *API) ListDataQualityResults(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListDataQualityResults(ctx, req)
 	}
@@ -2174,6 +2769,9 @@ func (a *API) ListDataQualityResults(ctx context.Context, req map[string]any) (m
 }
 
 func (a *API) ListDataQualityRuleRecommendationRuns(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListDataQualityRuleRecommendationRuns(ctx, req)
 	}
@@ -2186,6 +2784,9 @@ func (a *API) ListDataQualityRuleRecommendationRuns(ctx context.Context, req map
 }
 
 func (a *API) ListDataQualityRulesetEvaluationRuns(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListDataQualityRulesetEvaluationRuns(ctx, req)
 	}
@@ -2198,6 +2799,9 @@ func (a *API) ListDataQualityRulesetEvaluationRuns(ctx context.Context, req map[
 }
 
 func (a *API) ListDataQualityRulesets(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListDataQualityRulesets(ctx, req)
 	}
@@ -2208,6 +2812,9 @@ func (a *API) ListDataQualityRulesets(ctx context.Context, req map[string]any) (
 }
 
 func (a *API) ListDataQualityStatisticAnnotations(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListDataQualityStatisticAnnotations(ctx, req)
 	}
@@ -2220,6 +2827,9 @@ func (a *API) ListDataQualityStatisticAnnotations(ctx context.Context, req map[s
 }
 
 func (a *API) ListDataQualityStatistics(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListDataQualityStatistics(ctx, req)
 	}
@@ -2230,6 +2840,9 @@ func (a *API) ListDataQualityStatistics(ctx context.Context, req map[string]any)
 }
 
 func (a *API) ListDevEndpoints(ctx context.Context, page driver.TablePagination) ([]string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListDevEndpoints(ctx, page)
 	}
@@ -2240,6 +2853,9 @@ func (a *API) ListDevEndpoints(ctx context.Context, page driver.TablePagination)
 }
 
 func (a *API) ListEntities(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListEntities(ctx, req)
 	}
@@ -2250,6 +2866,9 @@ func (a *API) ListEntities(ctx context.Context, req map[string]any) (map[string]
 }
 
 func (a *API) ListFormTypes(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListFormTypes(ctx, req)
 	}
@@ -2260,6 +2879,9 @@ func (a *API) ListFormTypes(ctx context.Context, req map[string]any) (map[string
 }
 
 func (a *API) ListGlossaries(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListGlossaries(ctx, req)
 	}
@@ -2270,6 +2892,9 @@ func (a *API) ListGlossaries(ctx context.Context, req map[string]any) (map[strin
 }
 
 func (a *API) ListGlossaryTerms(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListGlossaryTerms(ctx, req)
 	}
@@ -2280,6 +2905,9 @@ func (a *API) ListGlossaryTerms(ctx context.Context, req map[string]any) (map[st
 }
 
 func (a *API) ListIntegrationResourceProperties(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListIntegrationResourceProperties(ctx, req)
 	}
@@ -2292,6 +2920,9 @@ func (a *API) ListIntegrationResourceProperties(ctx context.Context, req map[str
 }
 
 func (a *API) ListIterableForms(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListIterableForms(ctx, req)
 	}
@@ -2302,6 +2933,9 @@ func (a *API) ListIterableForms(ctx context.Context, req map[string]any) (map[st
 }
 
 func (a *API) ListJobs(ctx context.Context, page driver.TablePagination) ([]string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListJobs(ctx, page)
 	}
@@ -2312,6 +2946,9 @@ func (a *API) ListJobs(ctx context.Context, page driver.TablePagination) ([]stri
 }
 
 func (a *API) ListMLTransforms(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListMLTransforms(ctx, req)
 	}
@@ -2322,6 +2959,9 @@ func (a *API) ListMLTransforms(ctx context.Context, req map[string]any) (map[str
 }
 
 func (a *API) ListMaterializedViewRefreshTaskRuns(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListMaterializedViewRefreshTaskRuns(ctx, req)
 	}
@@ -2334,6 +2974,9 @@ func (a *API) ListMaterializedViewRefreshTaskRuns(ctx context.Context, req map[s
 }
 
 func (a *API) ListRegistries(ctx context.Context, page driver.TablePagination) ([]driver.Registry, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListRegistries(ctx, page)
 	}
@@ -2344,6 +2987,9 @@ func (a *API) ListRegistries(ctx context.Context, page driver.TablePagination) (
 }
 
 func (a *API) ListSchemaVersions(ctx context.Context, registryName string, schemaName string, page driver.TablePagination) ([]driver.SchemaVersion, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListSchemaVersions(ctx, registryName, schemaName, page)
 	}
@@ -2358,6 +3004,9 @@ func (a *API) ListSchemaVersions(ctx context.Context, registryName string, schem
 }
 
 func (a *API) ListSchemas(ctx context.Context, registryName string, page driver.TablePagination) ([]driver.Schema, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListSchemas(ctx, registryName, page)
 	}
@@ -2370,6 +3019,9 @@ func (a *API) ListSchemas(ctx context.Context, registryName string, page driver.
 }
 
 func (a *API) ListSessions(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListSessions(ctx, req)
 	}
@@ -2380,6 +3032,9 @@ func (a *API) ListSessions(ctx context.Context, req map[string]any) (map[string]
 }
 
 func (a *API) ListStatements(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListStatements(ctx, req)
 	}
@@ -2390,6 +3045,9 @@ func (a *API) ListStatements(ctx context.Context, req map[string]any) (map[strin
 }
 
 func (a *API) ListTableOptimizerRuns(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTableOptimizerRuns(ctx, req)
 	}
@@ -2400,6 +3058,9 @@ func (a *API) ListTableOptimizerRuns(ctx context.Context, req map[string]any) (m
 }
 
 func (a *API) ListTriggers(ctx context.Context, page driver.TablePagination) ([]string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTriggers(ctx, page)
 	}
@@ -2410,6 +3071,9 @@ func (a *API) ListTriggers(ctx context.Context, page driver.TablePagination) ([]
 }
 
 func (a *API) ListUsageProfiles(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListUsageProfiles(ctx, req)
 	}
@@ -2420,6 +3084,9 @@ func (a *API) ListUsageProfiles(ctx context.Context, req map[string]any) (map[st
 }
 
 func (a *API) ListWorkflows(ctx context.Context, page driver.TablePagination) ([]string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListWorkflows(ctx, page)
 	}
@@ -2430,6 +3097,9 @@ func (a *API) ListWorkflows(ctx context.Context, page driver.TablePagination) ([
 }
 
 func (a *API) ModifyIntegration(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ModifyIntegration(ctx, req)
 	}
@@ -2440,6 +3110,9 @@ func (a *API) ModifyIntegration(ctx context.Context, req map[string]any) (map[st
 }
 
 func (a *API) PutAsset(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutAsset(ctx, req)
 	}
@@ -2450,6 +3123,9 @@ func (a *API) PutAsset(ctx context.Context, req map[string]any) (map[string]any,
 }
 
 func (a *API) PutAssetType(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutAssetType(ctx, req)
 	}
@@ -2460,6 +3136,9 @@ func (a *API) PutAssetType(ctx context.Context, req map[string]any) (map[string]
 }
 
 func (a *API) PutAttachment(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutAttachment(ctx, req)
 	}
@@ -2470,6 +3149,9 @@ func (a *API) PutAttachment(ctx context.Context, req map[string]any) (map[string
 }
 
 func (a *API) PutDataCatalogEncryptionSettings(ctx context.Context, catalogID string, settings map[string]any) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutDataCatalogEncryptionSettings(ctx, catalogID, settings)
 	}
@@ -2482,6 +3164,9 @@ func (a *API) PutDataCatalogEncryptionSettings(ctx context.Context, catalogID st
 }
 
 func (a *API) PutDataCatalogExportConfiguration(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutDataCatalogExportConfiguration(ctx, req)
 	}
@@ -2494,6 +3179,9 @@ func (a *API) PutDataCatalogExportConfiguration(ctx context.Context, req map[str
 }
 
 func (a *API) PutDataQualityProfileAnnotation(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutDataQualityProfileAnnotation(ctx, req)
 	}
@@ -2506,6 +3194,9 @@ func (a *API) PutDataQualityProfileAnnotation(ctx context.Context, req map[strin
 }
 
 func (a *API) PutFormType(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutFormType(ctx, req)
 	}
@@ -2516,6 +3207,9 @@ func (a *API) PutFormType(ctx context.Context, req map[string]any) (map[string]a
 }
 
 func (a *API) PutResourcePolicy(ctx context.Context, arn string, policy string, cond driver.PolicyCondition) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutResourcePolicy(ctx, arn, policy, cond)
 	}
@@ -2526,6 +3220,9 @@ func (a *API) PutResourcePolicy(ctx context.Context, arn string, policy string, 
 }
 
 func (a *API) PutSchemaVersionMetadata(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutSchemaVersionMetadata(ctx, req)
 	}
@@ -2536,6 +3233,9 @@ func (a *API) PutSchemaVersionMetadata(ctx context.Context, req map[string]any) 
 }
 
 func (a *API) PutWorkflowRunProperties(ctx context.Context, name string, runID string, props map[string]string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutWorkflowRunProperties(ctx, name, runID, props)
 	}
@@ -2546,6 +3246,9 @@ func (a *API) PutWorkflowRunProperties(ctx context.Context, name string, runID s
 }
 
 func (a *API) QuerySchemaVersionMetadata(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.QuerySchemaVersionMetadata(ctx, req)
 	}
@@ -2556,6 +3259,9 @@ func (a *API) QuerySchemaVersionMetadata(ctx context.Context, req map[string]any
 }
 
 func (a *API) RegisterConnectionType(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RegisterConnectionType(ctx, req)
 	}
@@ -2566,6 +3272,9 @@ func (a *API) RegisterConnectionType(ctx context.Context, req map[string]any) (m
 }
 
 func (a *API) RegisterSchemaVersion(ctx context.Context, registryName string, schemaName string, definition string) (*driver.SchemaVersion, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RegisterSchemaVersion(ctx, registryName, schemaName, definition)
 	}
@@ -2580,6 +3289,9 @@ func (a *API) RegisterSchemaVersion(ctx context.Context, registryName string, sc
 }
 
 func (a *API) RemoveSchemaVersionMetadata(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RemoveSchemaVersionMetadata(ctx, req)
 	}
@@ -2590,6 +3302,9 @@ func (a *API) RemoveSchemaVersionMetadata(ctx context.Context, req map[string]an
 }
 
 func (a *API) ResetJobBookmark(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ResetJobBookmark(ctx, req)
 	}
@@ -2600,6 +3315,9 @@ func (a *API) ResetJobBookmark(ctx context.Context, req map[string]any) (map[str
 }
 
 func (a *API) ResumeWorkflowRun(ctx context.Context, name string, runID string, arg3 []string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ResumeWorkflowRun(ctx, name, runID, arg3)
 	}
@@ -2610,6 +3328,9 @@ func (a *API) ResumeWorkflowRun(ctx context.Context, name string, runID string, 
 }
 
 func (a *API) RunStatement(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RunStatement(ctx, req)
 	}
@@ -2620,6 +3341,9 @@ func (a *API) RunStatement(ctx context.Context, req map[string]any) (map[string]
 }
 
 func (a *API) SearchAssets(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SearchAssets(ctx, req)
 	}
@@ -2630,6 +3354,9 @@ func (a *API) SearchAssets(ctx context.Context, req map[string]any) (map[string]
 }
 
 func (a *API) SearchTables(ctx context.Context, catalogID string, page driver.TablePagination) ([]driver.Table, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SearchTables(ctx, catalogID, page)
 	}
@@ -2642,6 +3369,9 @@ func (a *API) SearchTables(ctx context.Context, catalogID string, page driver.Ta
 }
 
 func (a *API) StartBlueprintRun(ctx context.Context, name string, roleARN string, parameters string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StartBlueprintRun(ctx, name, roleARN, parameters)
 	}
@@ -2656,6 +3386,9 @@ func (a *API) StartBlueprintRun(ctx context.Context, name string, roleARN string
 }
 
 func (a *API) StartColumnStatisticsTaskRun(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StartColumnStatisticsTaskRun(ctx, req)
 	}
@@ -2668,6 +3401,9 @@ func (a *API) StartColumnStatisticsTaskRun(ctx context.Context, req map[string]a
 }
 
 func (a *API) StartColumnStatisticsTaskRunSchedule(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StartColumnStatisticsTaskRunSchedule(ctx, req)
 	}
@@ -2680,6 +3416,9 @@ func (a *API) StartColumnStatisticsTaskRunSchedule(ctx context.Context, req map[
 }
 
 func (a *API) StartCrawler(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StartCrawler(ctx, name)
 	}
@@ -2690,6 +3429,9 @@ func (a *API) StartCrawler(ctx context.Context, name string) error {
 }
 
 func (a *API) StartCrawlerSchedule(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StartCrawlerSchedule(ctx, req)
 	}
@@ -2700,6 +3442,9 @@ func (a *API) StartCrawlerSchedule(ctx context.Context, req map[string]any) (map
 }
 
 func (a *API) StartDataQualityRuleRecommendationRun(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StartDataQualityRuleRecommendationRun(ctx, req)
 	}
@@ -2712,6 +3457,9 @@ func (a *API) StartDataQualityRuleRecommendationRun(ctx context.Context, req map
 }
 
 func (a *API) StartDataQualityRulesetEvaluationRun(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StartDataQualityRulesetEvaluationRun(ctx, req)
 	}
@@ -2724,6 +3472,9 @@ func (a *API) StartDataQualityRulesetEvaluationRun(ctx context.Context, req map[
 }
 
 func (a *API) StartExportLabelsTaskRun(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StartExportLabelsTaskRun(ctx, req)
 	}
@@ -2734,6 +3485,9 @@ func (a *API) StartExportLabelsTaskRun(ctx context.Context, req map[string]any) 
 }
 
 func (a *API) StartImportLabelsTaskRun(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StartImportLabelsTaskRun(ctx, req)
 	}
@@ -2744,6 +3498,9 @@ func (a *API) StartImportLabelsTaskRun(ctx context.Context, req map[string]any) 
 }
 
 func (a *API) StartJobRun(ctx context.Context, jobName string, args map[string]string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StartJobRun(ctx, jobName, args)
 	}
@@ -2754,6 +3511,9 @@ func (a *API) StartJobRun(ctx context.Context, jobName string, args map[string]s
 }
 
 func (a *API) StartMLEvaluationTaskRun(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StartMLEvaluationTaskRun(ctx, req)
 	}
@@ -2764,6 +3524,9 @@ func (a *API) StartMLEvaluationTaskRun(ctx context.Context, req map[string]any) 
 }
 
 func (a *API) StartMLLabelingSetGenerationTaskRun(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StartMLLabelingSetGenerationTaskRun(ctx, req)
 	}
@@ -2776,6 +3539,9 @@ func (a *API) StartMLLabelingSetGenerationTaskRun(ctx context.Context, req map[s
 }
 
 func (a *API) StartMaterializedViewRefreshTaskRun(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StartMaterializedViewRefreshTaskRun(ctx, req)
 	}
@@ -2788,6 +3554,9 @@ func (a *API) StartMaterializedViewRefreshTaskRun(ctx context.Context, req map[s
 }
 
 func (a *API) StartTrigger(ctx context.Context, name string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StartTrigger(ctx, name)
 	}
@@ -2798,6 +3567,9 @@ func (a *API) StartTrigger(ctx context.Context, name string) (string, error) {
 }
 
 func (a *API) StartWorkflowRun(ctx context.Context, name string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StartWorkflowRun(ctx, name)
 	}
@@ -2808,6 +3580,9 @@ func (a *API) StartWorkflowRun(ctx context.Context, name string) (string, error)
 }
 
 func (a *API) StopColumnStatisticsTaskRun(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StopColumnStatisticsTaskRun(ctx, req)
 	}
@@ -2818,6 +3593,9 @@ func (a *API) StopColumnStatisticsTaskRun(ctx context.Context, req map[string]an
 }
 
 func (a *API) StopColumnStatisticsTaskRunSchedule(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StopColumnStatisticsTaskRunSchedule(ctx, req)
 	}
@@ -2830,6 +3608,9 @@ func (a *API) StopColumnStatisticsTaskRunSchedule(ctx context.Context, req map[s
 }
 
 func (a *API) StopCrawler(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StopCrawler(ctx, name)
 	}
@@ -2840,6 +3621,9 @@ func (a *API) StopCrawler(ctx context.Context, name string) error {
 }
 
 func (a *API) StopCrawlerSchedule(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StopCrawlerSchedule(ctx, req)
 	}
@@ -2850,6 +3634,9 @@ func (a *API) StopCrawlerSchedule(ctx context.Context, req map[string]any) (map[
 }
 
 func (a *API) StopMaterializedViewRefreshTaskRun(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StopMaterializedViewRefreshTaskRun(ctx, req)
 	}
@@ -2862,6 +3649,9 @@ func (a *API) StopMaterializedViewRefreshTaskRun(ctx context.Context, req map[st
 }
 
 func (a *API) StopSession(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StopSession(ctx, req)
 	}
@@ -2872,6 +3662,9 @@ func (a *API) StopSession(ctx context.Context, req map[string]any) (map[string]a
 }
 
 func (a *API) StopTrigger(ctx context.Context, name string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StopTrigger(ctx, name)
 	}
@@ -2882,6 +3675,9 @@ func (a *API) StopTrigger(ctx context.Context, name string) (string, error) {
 }
 
 func (a *API) StopWorkflowRun(ctx context.Context, name string, runID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StopWorkflowRun(ctx, name, runID)
 	}
@@ -2892,6 +3688,9 @@ func (a *API) StopWorkflowRun(ctx context.Context, name string, runID string) er
 }
 
 func (a *API) TagResource(ctx context.Context, resourceARN string, tags map[string]string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TagResource(ctx, resourceARN, tags)
 	}
@@ -2902,6 +3701,9 @@ func (a *API) TagResource(ctx context.Context, resourceARN string, tags map[stri
 }
 
 func (a *API) TestConnection(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TestConnection(ctx, name)
 	}
@@ -2912,6 +3714,9 @@ func (a *API) TestConnection(ctx context.Context, name string) error {
 }
 
 func (a *API) UntagResource(ctx context.Context, resourceARN string, keys []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UntagResource(ctx, resourceARN, keys)
 	}
@@ -2922,6 +3727,9 @@ func (a *API) UntagResource(ctx context.Context, resourceARN string, keys []stri
 }
 
 func (a *API) UpdateAsset(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateAsset(ctx, req)
 	}
@@ -2932,6 +3740,9 @@ func (a *API) UpdateAsset(ctx context.Context, req map[string]any) (map[string]a
 }
 
 func (a *API) UpdateBlueprint(ctx context.Context, name string, b driver.Blueprint) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateBlueprint(ctx, name, b)
 	}
@@ -2942,6 +3753,9 @@ func (a *API) UpdateBlueprint(ctx context.Context, name string, b driver.Bluepri
 }
 
 func (a *API) UpdateCatalog(ctx context.Context, catalogID string, c driver.Catalog) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateCatalog(ctx, catalogID, c)
 	}
@@ -2952,6 +3766,9 @@ func (a *API) UpdateCatalog(ctx context.Context, catalogID string, c driver.Cata
 }
 
 func (a *API) UpdateClassifier(ctx context.Context, c driver.Classifier) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateClassifier(ctx, c)
 	}
@@ -2962,6 +3779,9 @@ func (a *API) UpdateClassifier(ctx context.Context, c driver.Classifier) error {
 }
 
 func (a *API) UpdateColumnStatisticsForPartition(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateColumnStatisticsForPartition(ctx, req)
 	}
@@ -2974,6 +3794,9 @@ func (a *API) UpdateColumnStatisticsForPartition(ctx context.Context, req map[st
 }
 
 func (a *API) UpdateColumnStatisticsForTable(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateColumnStatisticsForTable(ctx, req)
 	}
@@ -2986,6 +3809,9 @@ func (a *API) UpdateColumnStatisticsForTable(ctx context.Context, req map[string
 }
 
 func (a *API) UpdateColumnStatisticsTaskSettings(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateColumnStatisticsTaskSettings(ctx, req)
 	}
@@ -2998,6 +3824,9 @@ func (a *API) UpdateColumnStatisticsTaskSettings(ctx context.Context, req map[st
 }
 
 func (a *API) UpdateConnection(ctx context.Context, catalogID string, name string, c driver.Connection) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateConnection(ctx, catalogID, name, c)
 	}
@@ -3008,6 +3837,9 @@ func (a *API) UpdateConnection(ctx context.Context, catalogID string, name strin
 }
 
 func (a *API) UpdateCrawler(ctx context.Context, name string, c driver.Crawler) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateCrawler(ctx, name, c)
 	}
@@ -3018,6 +3850,9 @@ func (a *API) UpdateCrawler(ctx context.Context, name string, c driver.Crawler) 
 }
 
 func (a *API) UpdateCrawlerSchedule(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateCrawlerSchedule(ctx, req)
 	}
@@ -3028,6 +3863,9 @@ func (a *API) UpdateCrawlerSchedule(ctx context.Context, req map[string]any) (ma
 }
 
 func (a *API) UpdateDataQualityRuleset(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateDataQualityRuleset(ctx, req)
 	}
@@ -3038,6 +3876,9 @@ func (a *API) UpdateDataQualityRuleset(ctx context.Context, req map[string]any) 
 }
 
 func (a *API) UpdateDatabase(ctx context.Context, catalogID string, name string, db driver.Database) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateDatabase(ctx, catalogID, name, db)
 	}
@@ -3048,6 +3889,9 @@ func (a *API) UpdateDatabase(ctx context.Context, catalogID string, name string,
 }
 
 func (a *API) UpdateDevEndpoint(ctx context.Context, name string, args map[string]string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateDevEndpoint(ctx, name, args)
 	}
@@ -3058,6 +3902,9 @@ func (a *API) UpdateDevEndpoint(ctx context.Context, name string, args map[strin
 }
 
 func (a *API) UpdateGlossary(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateGlossary(ctx, req)
 	}
@@ -3068,6 +3915,9 @@ func (a *API) UpdateGlossary(ctx context.Context, req map[string]any) (map[strin
 }
 
 func (a *API) UpdateGlossaryTerm(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateGlossaryTerm(ctx, req)
 	}
@@ -3078,6 +3928,9 @@ func (a *API) UpdateGlossaryTerm(ctx context.Context, req map[string]any) (map[s
 }
 
 func (a *API) UpdateGlueIdentityCenterConfiguration(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateGlueIdentityCenterConfiguration(ctx, req)
 	}
@@ -3090,6 +3943,9 @@ func (a *API) UpdateGlueIdentityCenterConfiguration(ctx context.Context, req map
 }
 
 func (a *API) UpdateIntegrationResourceProperty(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateIntegrationResourceProperty(ctx, req)
 	}
@@ -3102,6 +3958,9 @@ func (a *API) UpdateIntegrationResourceProperty(ctx context.Context, req map[str
 }
 
 func (a *API) UpdateIntegrationTableProperties(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateIntegrationTableProperties(ctx, req)
 	}
@@ -3114,6 +3973,9 @@ func (a *API) UpdateIntegrationTableProperties(ctx context.Context, req map[stri
 }
 
 func (a *API) UpdateJob(ctx context.Context, name string, j driver.Job) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateJob(ctx, name, j)
 	}
@@ -3124,6 +3986,9 @@ func (a *API) UpdateJob(ctx context.Context, name string, j driver.Job) (string,
 }
 
 func (a *API) UpdateJobFromSourceControl(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateJobFromSourceControl(ctx, req)
 	}
@@ -3134,6 +3999,9 @@ func (a *API) UpdateJobFromSourceControl(ctx context.Context, req map[string]any
 }
 
 func (a *API) UpdateMLTransform(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateMLTransform(ctx, req)
 	}
@@ -3144,6 +4012,9 @@ func (a *API) UpdateMLTransform(ctx context.Context, req map[string]any) (map[st
 }
 
 func (a *API) UpdatePartition(ctx context.Context, catalogID string, dbName string, tblName string, oldValues []string, p driver.Partition) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdatePartition(ctx, catalogID, dbName, tblName, oldValues, p)
 	}
@@ -3158,6 +4029,9 @@ func (a *API) UpdatePartition(ctx context.Context, catalogID string, dbName stri
 }
 
 func (a *API) UpdateRegistry(ctx context.Context, name string, description string) (*driver.Registry, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateRegistry(ctx, name, description)
 	}
@@ -3170,6 +4044,9 @@ func (a *API) UpdateRegistry(ctx context.Context, name string, description strin
 }
 
 func (a *API) UpdateSchema(ctx context.Context, registryName string, schemaName string, compatibility string, description string) (*driver.Schema, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateSchema(ctx, registryName, schemaName, compatibility, description)
 	}
@@ -3184,6 +4061,9 @@ func (a *API) UpdateSchema(ctx context.Context, registryName string, schemaName 
 }
 
 func (a *API) UpdateSourceControlFromJob(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateSourceControlFromJob(ctx, req)
 	}
@@ -3194,6 +4074,9 @@ func (a *API) UpdateSourceControlFromJob(ctx context.Context, req map[string]any
 }
 
 func (a *API) UpdateTable(ctx context.Context, catalogID string, dbName string, tbl driver.Table) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateTable(ctx, catalogID, dbName, tbl)
 	}
@@ -3204,6 +4087,9 @@ func (a *API) UpdateTable(ctx context.Context, catalogID string, dbName string, 
 }
 
 func (a *API) UpdateTableOptimizer(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateTableOptimizer(ctx, req)
 	}
@@ -3214,6 +4100,9 @@ func (a *API) UpdateTableOptimizer(ctx context.Context, req map[string]any) (map
 }
 
 func (a *API) UpdateTrigger(ctx context.Context, name string, t driver.Trigger) (*driver.Trigger, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateTrigger(ctx, name, t)
 	}
@@ -3224,6 +4113,9 @@ func (a *API) UpdateTrigger(ctx context.Context, name string, t driver.Trigger) 
 }
 
 func (a *API) UpdateUsageProfile(ctx context.Context, req map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateUsageProfile(ctx, req)
 	}
@@ -3234,6 +4126,9 @@ func (a *API) UpdateUsageProfile(ctx context.Context, req map[string]any) (map[s
 }
 
 func (a *API) UpdateUserDefinedFunction(ctx context.Context, catalogID string, dbName string, name string, fn driver.UserDefinedFunction) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateUserDefinedFunction(ctx, catalogID, dbName, name, fn)
 	}
@@ -3248,6 +4143,9 @@ func (a *API) UpdateUserDefinedFunction(ctx context.Context, catalogID string, d
 }
 
 func (a *API) UpdateWorkflow(ctx context.Context, name string, w driver.Workflow) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateWorkflow(ctx, name, w)
 	}

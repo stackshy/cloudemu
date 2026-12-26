@@ -8,12 +8,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -27,6 +28,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) AcceptPeeringConnection(ctx context.Context, peeringID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AcceptPeeringConnection(ctx, peeringID)
 	}
@@ -37,6 +41,9 @@ func (a *API) AcceptPeeringConnection(ctx context.Context, peeringID string) err
 }
 
 func (a *API) AddEgressRule(ctx context.Context, groupID string, rule driver.SecurityRule) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AddEgressRule(ctx, groupID, rule)
 	}
@@ -47,6 +54,9 @@ func (a *API) AddEgressRule(ctx context.Context, groupID string, rule driver.Sec
 }
 
 func (a *API) AddGCPPeering(ctx context.Context, project string, network string, p *driver.GCPNetworkPeering) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AddGCPPeering(ctx, project, network, p)
 	}
@@ -57,6 +67,9 @@ func (a *API) AddGCPPeering(ctx context.Context, project string, network string,
 }
 
 func (a *API) AddGCPPolicyAssociation(ctx context.Context, key driver.GCPNetKey, body json.RawMessage, replace bool) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AddGCPPolicyAssociation(ctx, key, body, replace)
 	}
@@ -67,6 +80,9 @@ func (a *API) AddGCPPolicyAssociation(ctx context.Context, key driver.GCPNetKey,
 }
 
 func (a *API) AddGCPPolicyRule(ctx context.Context, ref driver.GCPPolicyRuleRef, body json.RawMessage) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AddGCPPolicyRule(ctx, ref, body)
 	}
@@ -77,6 +93,9 @@ func (a *API) AddGCPPolicyRule(ctx context.Context, ref driver.GCPPolicyRuleRef,
 }
 
 func (a *API) AddIngressRule(ctx context.Context, groupID string, rule driver.SecurityRule) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AddIngressRule(ctx, groupID, rule)
 	}
@@ -87,6 +106,9 @@ func (a *API) AddIngressRule(ctx context.Context, groupID string, rule driver.Se
 }
 
 func (a *API) AddNetworkACLRule(ctx context.Context, aclID string, rule *driver.NetworkACLRule) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AddNetworkACLRule(ctx, aclID, rule)
 	}
@@ -97,6 +119,9 @@ func (a *API) AddNetworkACLRule(ctx context.Context, aclID string, rule *driver.
 }
 
 func (a *API) AllocateAddress(ctx context.Context, cfg driver.ElasticIPConfig) (*driver.ElasticIP, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AllocateAddress(ctx, cfg)
 	}
@@ -107,6 +132,9 @@ func (a *API) AllocateAddress(ctx context.Context, cfg driver.ElasticIPConfig) (
 }
 
 func (a *API) AllocateGCPAddressIP(ctx context.Context) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AllocateGCPAddressIP(ctx)
 	}
@@ -117,6 +145,9 @@ func (a *API) AllocateGCPAddressIP(ctx context.Context) (string, error) {
 }
 
 func (a *API) AssociateAddress(ctx context.Context, allocationID string, in driver.AssociateAddressInput) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AssociateAddress(ctx, allocationID, in)
 	}
@@ -127,6 +158,9 @@ func (a *API) AssociateAddress(ctx context.Context, allocationID string, in driv
 }
 
 func (a *API) AssociateRouteTable(ctx context.Context, routeTableID string, subnetID string) (*driver.RouteTableAssociation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AssociateRouteTable(ctx, routeTableID, subnetID)
 	}
@@ -139,6 +173,9 @@ func (a *API) AssociateRouteTable(ctx context.Context, routeTableID string, subn
 }
 
 func (a *API) AttachInternetGateway(ctx context.Context, igwID string, vpcID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AttachInternetGateway(ctx, igwID, vpcID)
 	}
@@ -149,6 +186,9 @@ func (a *API) AttachInternetGateway(ctx context.Context, igwID string, vpcID str
 }
 
 func (a *API) CloneGCPPolicyRules(ctx context.Context, dst driver.GCPNetKey, src driver.GCPNetKey) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CloneGCPPolicyRules(ctx, dst, src)
 	}
@@ -159,6 +199,9 @@ func (a *API) CloneGCPPolicyRules(ctx context.Context, dst driver.GCPNetKey, src
 }
 
 func (a *API) CreateFlowLog(ctx context.Context, cfg driver.FlowLogConfig) (*driver.FlowLog, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateFlowLog(ctx, cfg)
 	}
@@ -169,6 +212,9 @@ func (a *API) CreateFlowLog(ctx context.Context, cfg driver.FlowLogConfig) (*dri
 }
 
 func (a *API) CreateGCPNetResource(ctx context.Context, key driver.GCPNetKey, body json.RawMessage) (*driver.GCPNetResource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateGCPNetResource(ctx, key, body)
 	}
@@ -181,6 +227,9 @@ func (a *API) CreateGCPNetResource(ctx context.Context, key driver.GCPNetKey, bo
 }
 
 func (a *API) CreateInternetGateway(ctx context.Context, cfg driver.InternetGatewayConfig) (*driver.InternetGateway, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateInternetGateway(ctx, cfg)
 	}
@@ -193,6 +242,9 @@ func (a *API) CreateInternetGateway(ctx context.Context, cfg driver.InternetGate
 }
 
 func (a *API) CreateNATGateway(ctx context.Context, cfg driver.NATGatewayConfig) (*driver.NATGateway, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateNATGateway(ctx, cfg)
 	}
@@ -203,6 +255,9 @@ func (a *API) CreateNATGateway(ctx context.Context, cfg driver.NATGatewayConfig)
 }
 
 func (a *API) CreateNetworkACL(ctx context.Context, vpcID string, tags map[string]string) (*driver.NetworkACL, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateNetworkACL(ctx, vpcID, tags)
 	}
@@ -215,6 +270,9 @@ func (a *API) CreateNetworkACL(ctx context.Context, vpcID string, tags map[strin
 }
 
 func (a *API) CreatePeeringConnection(ctx context.Context, cfg driver.PeeringConfig) (*driver.PeeringConnection, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreatePeeringConnection(ctx, cfg)
 	}
@@ -227,6 +285,9 @@ func (a *API) CreatePeeringConnection(ctx context.Context, cfg driver.PeeringCon
 }
 
 func (a *API) CreateRoute(ctx context.Context, routeTableID string, destinationCIDR string, targetID string, targetType string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateRoute(ctx, routeTableID, destinationCIDR, targetID, targetType)
 	}
@@ -241,6 +302,9 @@ func (a *API) CreateRoute(ctx context.Context, routeTableID string, destinationC
 }
 
 func (a *API) CreateRouteTable(ctx context.Context, cfg driver.RouteTableConfig) (*driver.RouteTable, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateRouteTable(ctx, cfg)
 	}
@@ -251,6 +315,9 @@ func (a *API) CreateRouteTable(ctx context.Context, cfg driver.RouteTableConfig)
 }
 
 func (a *API) CreateSecurityGroup(ctx context.Context, cfg driver.SecurityGroupConfig) (*driver.SecurityGroupInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateSecurityGroup(ctx, cfg)
 	}
@@ -263,6 +330,9 @@ func (a *API) CreateSecurityGroup(ctx context.Context, cfg driver.SecurityGroupC
 }
 
 func (a *API) CreateSubnet(ctx context.Context, cfg driver.SubnetConfig) (*driver.SubnetInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateSubnet(ctx, cfg)
 	}
@@ -273,6 +343,9 @@ func (a *API) CreateSubnet(ctx context.Context, cfg driver.SubnetConfig) (*drive
 }
 
 func (a *API) CreateVPC(ctx context.Context, cfg driver.VPCConfig) (*driver.VPCInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateVPC(ctx, cfg)
 	}
@@ -283,6 +356,9 @@ func (a *API) CreateVPC(ctx context.Context, cfg driver.VPCConfig) (*driver.VPCI
 }
 
 func (a *API) CreateVPCEndpoint(ctx context.Context, cfg driver.VPCEndpointConfig) (*driver.VPCEndpoint, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateVPCEndpoint(ctx, cfg)
 	}
@@ -293,6 +369,9 @@ func (a *API) CreateVPCEndpoint(ctx context.Context, cfg driver.VPCEndpointConfi
 }
 
 func (a *API) DeleteFlowLog(ctx context.Context, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteFlowLog(ctx, id)
 	}
@@ -303,6 +382,9 @@ func (a *API) DeleteFlowLog(ctx context.Context, id string) error {
 }
 
 func (a *API) DeleteGCPAddress(ctx context.Context, project string, addrScope string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteGCPAddress(ctx, project, addrScope, name)
 	}
@@ -313,6 +395,9 @@ func (a *API) DeleteGCPAddress(ctx context.Context, project string, addrScope st
 }
 
 func (a *API) DeleteGCPNetResource(ctx context.Context, key driver.GCPNetKey) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteGCPNetResource(ctx, key)
 	}
@@ -323,6 +408,9 @@ func (a *API) DeleteGCPNetResource(ctx context.Context, key driver.GCPNetKey) er
 }
 
 func (a *API) DeleteInternetGateway(ctx context.Context, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteInternetGateway(ctx, id)
 	}
@@ -333,6 +421,9 @@ func (a *API) DeleteInternetGateway(ctx context.Context, id string) error {
 }
 
 func (a *API) DeleteNATGateway(ctx context.Context, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteNATGateway(ctx, id)
 	}
@@ -343,6 +434,9 @@ func (a *API) DeleteNATGateway(ctx context.Context, id string) error {
 }
 
 func (a *API) DeleteNetworkACL(ctx context.Context, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteNetworkACL(ctx, id)
 	}
@@ -353,6 +447,9 @@ func (a *API) DeleteNetworkACL(ctx context.Context, id string) error {
 }
 
 func (a *API) DeletePeeringConnection(ctx context.Context, peeringID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeletePeeringConnection(ctx, peeringID)
 	}
@@ -363,6 +460,9 @@ func (a *API) DeletePeeringConnection(ctx context.Context, peeringID string) err
 }
 
 func (a *API) DeleteRoute(ctx context.Context, routeTableID string, destinationCIDR string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteRoute(ctx, routeTableID, destinationCIDR)
 	}
@@ -375,6 +475,9 @@ func (a *API) DeleteRoute(ctx context.Context, routeTableID string, destinationC
 }
 
 func (a *API) DeleteRouteTable(ctx context.Context, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteRouteTable(ctx, id)
 	}
@@ -385,6 +488,9 @@ func (a *API) DeleteRouteTable(ctx context.Context, id string) error {
 }
 
 func (a *API) DeleteSecurityGroup(ctx context.Context, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteSecurityGroup(ctx, id)
 	}
@@ -395,6 +501,9 @@ func (a *API) DeleteSecurityGroup(ctx context.Context, id string) error {
 }
 
 func (a *API) DeleteSubnet(ctx context.Context, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteSubnet(ctx, id)
 	}
@@ -405,6 +514,9 @@ func (a *API) DeleteSubnet(ctx context.Context, id string) error {
 }
 
 func (a *API) DeleteVPC(ctx context.Context, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteVPC(ctx, id)
 	}
@@ -415,6 +527,9 @@ func (a *API) DeleteVPC(ctx context.Context, id string) error {
 }
 
 func (a *API) DeleteVPCEndpoint(ctx context.Context, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteVPCEndpoint(ctx, id)
 	}
@@ -425,6 +540,9 @@ func (a *API) DeleteVPCEndpoint(ctx context.Context, id string) error {
 }
 
 func (a *API) DescribeAddresses(ctx context.Context, ids []string) ([]driver.ElasticIP, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeAddresses(ctx, ids)
 	}
@@ -435,6 +553,9 @@ func (a *API) DescribeAddresses(ctx context.Context, ids []string) ([]driver.Ela
 }
 
 func (a *API) DescribeFlowLogs(ctx context.Context, ids []string) ([]driver.FlowLog, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeFlowLogs(ctx, ids)
 	}
@@ -445,6 +566,9 @@ func (a *API) DescribeFlowLogs(ctx context.Context, ids []string) ([]driver.Flow
 }
 
 func (a *API) DescribeInternetGateways(ctx context.Context, ids []string) ([]driver.InternetGateway, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeInternetGateways(ctx, ids)
 	}
@@ -457,6 +581,9 @@ func (a *API) DescribeInternetGateways(ctx context.Context, ids []string) ([]dri
 }
 
 func (a *API) DescribeNATGateways(ctx context.Context, ids []string) ([]driver.NATGateway, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeNATGateways(ctx, ids)
 	}
@@ -467,6 +594,9 @@ func (a *API) DescribeNATGateways(ctx context.Context, ids []string) ([]driver.N
 }
 
 func (a *API) DescribeNetworkACLs(ctx context.Context, ids []string) ([]driver.NetworkACL, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeNetworkACLs(ctx, ids)
 	}
@@ -477,6 +607,9 @@ func (a *API) DescribeNetworkACLs(ctx context.Context, ids []string) ([]driver.N
 }
 
 func (a *API) DescribePeeringConnections(ctx context.Context, ids []string) ([]driver.PeeringConnection, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribePeeringConnections(ctx, ids)
 	}
@@ -489,6 +622,9 @@ func (a *API) DescribePeeringConnections(ctx context.Context, ids []string) ([]d
 }
 
 func (a *API) DescribeRouteTables(ctx context.Context, ids []string) ([]driver.RouteTable, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeRouteTables(ctx, ids)
 	}
@@ -499,6 +635,9 @@ func (a *API) DescribeRouteTables(ctx context.Context, ids []string) ([]driver.R
 }
 
 func (a *API) DescribeSecurityGroups(ctx context.Context, ids []string) ([]driver.SecurityGroupInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeSecurityGroups(ctx, ids)
 	}
@@ -511,6 +650,9 @@ func (a *API) DescribeSecurityGroups(ctx context.Context, ids []string) ([]drive
 }
 
 func (a *API) DescribeSubnets(ctx context.Context, ids []string) ([]driver.SubnetInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeSubnets(ctx, ids)
 	}
@@ -521,6 +663,9 @@ func (a *API) DescribeSubnets(ctx context.Context, ids []string) ([]driver.Subne
 }
 
 func (a *API) DescribeVPCEndpoints(ctx context.Context, ids []string) ([]driver.VPCEndpoint, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeVPCEndpoints(ctx, ids)
 	}
@@ -531,6 +676,9 @@ func (a *API) DescribeVPCEndpoints(ctx context.Context, ids []string) ([]driver.
 }
 
 func (a *API) DescribeVPCs(ctx context.Context, ids []string) ([]driver.VPCInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeVPCs(ctx, ids)
 	}
@@ -541,6 +689,9 @@ func (a *API) DescribeVPCs(ctx context.Context, ids []string) ([]driver.VPCInfo,
 }
 
 func (a *API) DetachInternetGateway(ctx context.Context, igwID string, vpcID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DetachInternetGateway(ctx, igwID, vpcID)
 	}
@@ -551,6 +702,9 @@ func (a *API) DetachInternetGateway(ctx context.Context, igwID string, vpcID str
 }
 
 func (a *API) DisassociateAddress(ctx context.Context, associationID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DisassociateAddress(ctx, associationID)
 	}
@@ -561,6 +715,9 @@ func (a *API) DisassociateAddress(ctx context.Context, associationID string) err
 }
 
 func (a *API) DisassociateRouteTable(ctx context.Context, associationID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DisassociateRouteTable(ctx, associationID)
 	}
@@ -571,6 +728,9 @@ func (a *API) DisassociateRouteTable(ctx context.Context, associationID string) 
 }
 
 func (a *API) GCPEffectivePolicies(ctx context.Context, networkPath string, region string) ([]json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GCPEffectivePolicies(ctx, networkPath, region)
 	}
@@ -583,6 +743,9 @@ func (a *API) GCPEffectivePolicies(ctx context.Context, networkPath string, regi
 }
 
 func (a *API) GCPNetworkUser(ctx context.Context, networkPath string) string {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GCPNetworkUser(ctx, networkPath)
 	}
@@ -593,6 +756,9 @@ func (a *API) GCPNetworkUser(ctx context.Context, networkPath string) string {
 }
 
 func (a *API) GCPVPNGatewayStatus(ctx context.Context, key driver.GCPNetKey) (json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GCPVPNGatewayStatus(ctx, key)
 	}
@@ -603,6 +769,9 @@ func (a *API) GCPVPNGatewayStatus(ctx context.Context, key driver.GCPNetKey) (js
 }
 
 func (a *API) GetFlowLogRecords(ctx context.Context, flowLogID string, limit int) ([]driver.FlowLogRecord, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetFlowLogRecords(ctx, flowLogID, limit)
 	}
@@ -615,6 +784,9 @@ func (a *API) GetFlowLogRecords(ctx context.Context, flowLogID string, limit int
 }
 
 func (a *API) GetGCPAddress(ctx context.Context, project string, addrScope string, name string) (*driver.GCPAddress, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetGCPAddress(ctx, project, addrScope, name)
 	}
@@ -627,6 +799,9 @@ func (a *API) GetGCPAddress(ctx context.Context, project string, addrScope strin
 }
 
 func (a *API) GetGCPNetResource(ctx context.Context, key driver.GCPNetKey) (*driver.GCPNetResource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetGCPNetResource(ctx, key)
 	}
@@ -637,6 +812,9 @@ func (a *API) GetGCPNetResource(ctx context.Context, key driver.GCPNetKey) (*dri
 }
 
 func (a *API) GetGCPPolicyAssociation(ctx context.Context, key driver.GCPNetKey, name string) (json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetGCPPolicyAssociation(ctx, key, name)
 	}
@@ -649,6 +827,9 @@ func (a *API) GetGCPPolicyAssociation(ctx context.Context, key driver.GCPNetKey,
 }
 
 func (a *API) GetGCPPolicyRule(ctx context.Context, ref driver.GCPPolicyRuleRef) (json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetGCPPolicyRule(ctx, ref)
 	}
@@ -659,6 +840,9 @@ func (a *API) GetGCPPolicyRule(ctx context.Context, ref driver.GCPPolicyRuleRef)
 }
 
 func (a *API) InsertGCPAddress(ctx context.Context, addr driver.GCPAddress) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.InsertGCPAddress(ctx, addr)
 	}
@@ -669,6 +853,9 @@ func (a *API) InsertGCPAddress(ctx context.Context, addr driver.GCPAddress) erro
 }
 
 func (a *API) ListGCPAddresses(ctx context.Context, project string, addrScope string) ([]driver.GCPAddress, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListGCPAddresses(ctx, project, addrScope)
 	}
@@ -681,6 +868,9 @@ func (a *API) ListGCPAddresses(ctx context.Context, project string, addrScope st
 }
 
 func (a *API) ListGCPNetResources(ctx context.Context, collection string, project string, scope string) ([]driver.GCPNetResource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListGCPNetResources(ctx, collection, project, scope)
 	}
@@ -695,6 +885,9 @@ func (a *API) ListGCPNetResources(ctx context.Context, collection string, projec
 }
 
 func (a *API) ListGCPPeerings(ctx context.Context, project string, network string) ([]driver.GCPNetworkPeering, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListGCPPeerings(ctx, project, network)
 	}
@@ -707,6 +900,9 @@ func (a *API) ListGCPPeerings(ctx context.Context, project string, network strin
 }
 
 func (a *API) ListGCPPolicyAssociations(ctx context.Context, target string) ([]json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListGCPPolicyAssociations(ctx, target)
 	}
@@ -719,6 +915,9 @@ func (a *API) ListGCPPolicyAssociations(ctx context.Context, target string) ([]j
 }
 
 func (a *API) ModifyVPCEndpoint(ctx context.Context, id string, cfg driver.VPCEndpointConfig) (*driver.VPCEndpoint, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ModifyVPCEndpoint(ctx, id, cfg)
 	}
@@ -729,6 +928,9 @@ func (a *API) ModifyVPCEndpoint(ctx context.Context, id string, cfg driver.VPCEn
 }
 
 func (a *API) MoveGCPFirewallPolicy(ctx context.Context, key driver.GCPNetKey, parent string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.MoveGCPFirewallPolicy(ctx, key, parent)
 	}
@@ -739,6 +941,9 @@ func (a *API) MoveGCPFirewallPolicy(ctx context.Context, key driver.GCPNetKey, p
 }
 
 func (a *API) PatchGCPNetResource(ctx context.Context, key driver.GCPNetKey, patch json.RawMessage) (*driver.GCPNetResource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PatchGCPNetResource(ctx, key, patch)
 	}
@@ -751,6 +956,9 @@ func (a *API) PatchGCPNetResource(ctx context.Context, key driver.GCPNetKey, pat
 }
 
 func (a *API) PatchGCPPolicyRule(ctx context.Context, ref driver.GCPPolicyRuleRef, body json.RawMessage) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PatchGCPPolicyRule(ctx, ref, body)
 	}
@@ -761,6 +969,9 @@ func (a *API) PatchGCPPolicyRule(ctx context.Context, ref driver.GCPPolicyRuleRe
 }
 
 func (a *API) PatchGCPSubnet(ctx context.Context, id string, p driver.GCPSubnetPatch) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PatchGCPSubnet(ctx, id, p)
 	}
@@ -771,6 +982,9 @@ func (a *API) PatchGCPSubnet(ctx context.Context, id string, p driver.GCPSubnetP
 }
 
 func (a *API) PutGCPNetResource(ctx context.Context, key driver.GCPNetKey, body json.RawMessage) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutGCPNetResource(ctx, key, body)
 	}
@@ -781,6 +995,9 @@ func (a *API) PutGCPNetResource(ctx context.Context, key driver.GCPNetKey, body 
 }
 
 func (a *API) RejectPeeringConnection(ctx context.Context, peeringID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RejectPeeringConnection(ctx, peeringID)
 	}
@@ -791,6 +1008,9 @@ func (a *API) RejectPeeringConnection(ctx context.Context, peeringID string) err
 }
 
 func (a *API) ReleaseAddress(ctx context.Context, allocationID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ReleaseAddress(ctx, allocationID)
 	}
@@ -801,6 +1021,9 @@ func (a *API) ReleaseAddress(ctx context.Context, allocationID string) error {
 }
 
 func (a *API) ReleaseSubnetIP(ctx context.Context, subnet string, ip string, holder string) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		a.Mock.ReleaseSubnetIP(ctx, subnet, ip, holder)
 
@@ -813,6 +1036,9 @@ func (a *API) ReleaseSubnetIP(ctx context.Context, subnet string, ip string, hol
 }
 
 func (a *API) RemoveEgressRule(ctx context.Context, groupID string, rule driver.SecurityRule) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RemoveEgressRule(ctx, groupID, rule)
 	}
@@ -823,6 +1049,9 @@ func (a *API) RemoveEgressRule(ctx context.Context, groupID string, rule driver.
 }
 
 func (a *API) RemoveGCPPeering(ctx context.Context, project string, network string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RemoveGCPPeering(ctx, project, network, name)
 	}
@@ -833,6 +1062,9 @@ func (a *API) RemoveGCPPeering(ctx context.Context, project string, network stri
 }
 
 func (a *API) RemoveGCPPolicyAssociation(ctx context.Context, key driver.GCPNetKey, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RemoveGCPPolicyAssociation(ctx, key, name)
 	}
@@ -843,6 +1075,9 @@ func (a *API) RemoveGCPPolicyAssociation(ctx context.Context, key driver.GCPNetK
 }
 
 func (a *API) RemoveGCPPolicyRule(ctx context.Context, ref driver.GCPPolicyRuleRef) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RemoveGCPPolicyRule(ctx, ref)
 	}
@@ -853,6 +1088,9 @@ func (a *API) RemoveGCPPolicyRule(ctx context.Context, ref driver.GCPPolicyRuleR
 }
 
 func (a *API) RemoveIngressRule(ctx context.Context, groupID string, rule driver.SecurityRule) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RemoveIngressRule(ctx, groupID, rule)
 	}
@@ -863,6 +1101,9 @@ func (a *API) RemoveIngressRule(ctx context.Context, groupID string, rule driver
 }
 
 func (a *API) RemoveNetworkACLRule(ctx context.Context, aclID string, ruleNumber int, egress bool) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RemoveNetworkACLRule(ctx, aclID, ruleNumber, egress)
 	}
@@ -875,6 +1116,9 @@ func (a *API) RemoveNetworkACLRule(ctx context.Context, aclID string, ruleNumber
 }
 
 func (a *API) RemoveSecurityGroupTags(ctx context.Context, id string, keys []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RemoveSecurityGroupTags(ctx, id, keys)
 	}
@@ -885,6 +1129,9 @@ func (a *API) RemoveSecurityGroupTags(ctx context.Context, id string, keys []str
 }
 
 func (a *API) RemoveSubnetTags(ctx context.Context, id string, keys []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RemoveSubnetTags(ctx, id, keys)
 	}
@@ -895,6 +1142,9 @@ func (a *API) RemoveSubnetTags(ctx context.Context, id string, keys []string) er
 }
 
 func (a *API) RemoveVPCTags(ctx context.Context, id string, keys []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RemoveVPCTags(ctx, id, keys)
 	}
@@ -905,6 +1155,9 @@ func (a *API) RemoveVPCTags(ctx context.Context, id string, keys []string) error
 }
 
 func (a *API) ReserveSubnetIP(ctx context.Context, subnet string, want string, holder string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ReserveSubnetIP(ctx, subnet, want, holder)
 	}
@@ -915,6 +1168,9 @@ func (a *API) ReserveSubnetIP(ctx context.Context, subnet string, want string, h
 }
 
 func (a *API) SetGCPAddressLabels(ctx context.Context, project string, scope string, name string, labels map[string]string, fingerprint string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SetGCPAddressLabels(ctx, project, scope, name, labels, fingerprint)
 	}
@@ -929,6 +1185,9 @@ func (a *API) SetGCPAddressLabels(ctx context.Context, project string, scope str
 }
 
 func (a *API) SetGCPNetResourceLabels(ctx context.Context, key driver.GCPNetKey, labels map[string]string, fingerprint string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SetGCPNetResourceLabels(ctx, key, labels, fingerprint)
 	}
@@ -939,6 +1198,9 @@ func (a *API) SetGCPNetResourceLabels(ctx context.Context, key driver.GCPNetKey,
 }
 
 func (a *API) UpdateGCPPeering(ctx context.Context, project string, network string, p *driver.GCPNetworkPeering) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateGCPPeering(ctx, project, network, p)
 	}
@@ -949,6 +1211,9 @@ func (a *API) UpdateGCPPeering(ctx context.Context, project string, network stri
 }
 
 func (a *API) UpdateSecurityGroupTags(ctx context.Context, id string, tags map[string]string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateSecurityGroupTags(ctx, id, tags)
 	}
@@ -959,6 +1224,9 @@ func (a *API) UpdateSecurityGroupTags(ctx context.Context, id string, tags map[s
 }
 
 func (a *API) UpdateSubnetTags(ctx context.Context, id string, tags map[string]string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateSubnetTags(ctx, id, tags)
 	}
@@ -969,6 +1237,9 @@ func (a *API) UpdateSubnetTags(ctx context.Context, id string, tags map[string]s
 }
 
 func (a *API) UpdateVPCTags(ctx context.Context, id string, tags map[string]string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateVPCTags(ctx, id, tags)
 	}

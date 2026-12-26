@@ -53,6 +53,8 @@ func (m *Mock) Shadow(ctx context.Context, intercept string, Item Item) (*Item, 
 	return nil, nil
 }
 
+func (m *Mock) Finish(ctx context.Context, done bool) error { return nil }
+
 func (m *Mock) Read(ctx context.Context, r io.Reader) (io.ReadCloser, error) { return nil, nil }
 
 func (m Mock) ByValue(ctx context.Context) error { return nil }

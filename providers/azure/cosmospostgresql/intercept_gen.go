@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	cpgdriver "github.com/stackshy/cloudemu/v2/services/cosmospostgresql/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CheckNameAvailability(ctx context.Context, name string, typ string) (*cpgdriver.NameAvailability, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CheckNameAvailability(ctx, name, typ)
 	}
@@ -38,6 +42,9 @@ func (a *API) CheckNameAvailability(ctx context.Context, name string, typ string
 }
 
 func (a *API) CreateOrUpdateCluster(ctx context.Context, cfg cpgdriver.CreateClusterConfig) (*cpgdriver.Cluster, bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateOrUpdateCluster(ctx, cfg)
 	}
@@ -50,6 +57,9 @@ func (a *API) CreateOrUpdateCluster(ctx context.Context, cfg cpgdriver.CreateClu
 }
 
 func (a *API) CreateOrUpdateFirewallRule(ctx context.Context, cfg cpgdriver.CreateFirewallRuleConfig) (*cpgdriver.FirewallRule, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateOrUpdateFirewallRule(ctx, cfg)
 	}
@@ -62,6 +72,9 @@ func (a *API) CreateOrUpdateFirewallRule(ctx context.Context, cfg cpgdriver.Crea
 }
 
 func (a *API) CreateOrUpdatePrivateEndpointConnection(ctx context.Context, rg string, cluster string, name string, status string, description string) (*cpgdriver.PrivateEndpointConnection, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateOrUpdatePrivateEndpointConnection(ctx, rg, cluster, name, status, description)
 	}
@@ -76,6 +89,9 @@ func (a *API) CreateOrUpdatePrivateEndpointConnection(ctx context.Context, rg st
 }
 
 func (a *API) CreateRole(ctx context.Context, cfg cpgdriver.CreateRoleConfig) (*cpgdriver.Role, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateRole(ctx, cfg)
 	}
@@ -86,6 +102,9 @@ func (a *API) CreateRole(ctx context.Context, cfg cpgdriver.CreateRoleConfig) (*
 }
 
 func (a *API) DeleteCluster(ctx context.Context, rg string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteCluster(ctx, rg, name)
 	}
@@ -96,6 +115,9 @@ func (a *API) DeleteCluster(ctx context.Context, rg string, name string) error {
 }
 
 func (a *API) DeleteFirewallRule(ctx context.Context, rg string, cluster string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteFirewallRule(ctx, rg, cluster, name)
 	}
@@ -106,6 +128,9 @@ func (a *API) DeleteFirewallRule(ctx context.Context, rg string, cluster string,
 }
 
 func (a *API) DeletePrivateEndpointConnection(ctx context.Context, rg string, cluster string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeletePrivateEndpointConnection(ctx, rg, cluster, name)
 	}
@@ -116,6 +141,9 @@ func (a *API) DeletePrivateEndpointConnection(ctx context.Context, rg string, cl
 }
 
 func (a *API) DeleteRole(ctx context.Context, rg string, cluster string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteRole(ctx, rg, cluster, name)
 	}
@@ -126,6 +154,9 @@ func (a *API) DeleteRole(ctx context.Context, rg string, cluster string, name st
 }
 
 func (a *API) GetCluster(ctx context.Context, rg string, name string) (*cpgdriver.Cluster, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetCluster(ctx, rg, name)
 	}
@@ -136,6 +167,9 @@ func (a *API) GetCluster(ctx context.Context, rg string, name string) (*cpgdrive
 }
 
 func (a *API) GetConfiguration(ctx context.Context, rg string, cluster string, name string) (*cpgdriver.Configuration, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetConfiguration(ctx, rg, cluster, name)
 	}
@@ -148,6 +182,9 @@ func (a *API) GetConfiguration(ctx context.Context, rg string, cluster string, n
 }
 
 func (a *API) GetCoordinatorConfiguration(ctx context.Context, rg string, cluster string, name string) (*cpgdriver.ServerConfiguration, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetCoordinatorConfiguration(ctx, rg, cluster, name)
 	}
@@ -160,6 +197,9 @@ func (a *API) GetCoordinatorConfiguration(ctx context.Context, rg string, cluste
 }
 
 func (a *API) GetFirewallRule(ctx context.Context, rg string, cluster string, name string) (*cpgdriver.FirewallRule, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetFirewallRule(ctx, rg, cluster, name)
 	}
@@ -172,6 +212,9 @@ func (a *API) GetFirewallRule(ctx context.Context, rg string, cluster string, na
 }
 
 func (a *API) GetNodeConfiguration(ctx context.Context, rg string, cluster string, name string) (*cpgdriver.ServerConfiguration, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetNodeConfiguration(ctx, rg, cluster, name)
 	}
@@ -184,6 +227,9 @@ func (a *API) GetNodeConfiguration(ctx context.Context, rg string, cluster strin
 }
 
 func (a *API) GetPrivateEndpointConnection(ctx context.Context, rg string, cluster string, name string) (*cpgdriver.PrivateEndpointConnection, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetPrivateEndpointConnection(ctx, rg, cluster, name)
 	}
@@ -196,6 +242,9 @@ func (a *API) GetPrivateEndpointConnection(ctx context.Context, rg string, clust
 }
 
 func (a *API) GetPrivateLinkResource(ctx context.Context, rg string, cluster string, name string) (*cpgdriver.PrivateLinkResource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetPrivateLinkResource(ctx, rg, cluster, name)
 	}
@@ -208,6 +257,9 @@ func (a *API) GetPrivateLinkResource(ctx context.Context, rg string, cluster str
 }
 
 func (a *API) GetRole(ctx context.Context, rg string, cluster string, name string) (*cpgdriver.Role, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetRole(ctx, rg, cluster, name)
 	}
@@ -218,6 +270,9 @@ func (a *API) GetRole(ctx context.Context, rg string, cluster string, name strin
 }
 
 func (a *API) GetServer(ctx context.Context, rg string, cluster string, name string) (*cpgdriver.Server, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetServer(ctx, rg, cluster, name)
 	}
@@ -228,6 +283,9 @@ func (a *API) GetServer(ctx context.Context, rg string, cluster string, name str
 }
 
 func (a *API) ListClustersByResourceGroup(ctx context.Context, rg string) ([]cpgdriver.Cluster, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListClustersByResourceGroup(ctx, rg)
 	}
@@ -240,6 +298,9 @@ func (a *API) ListClustersByResourceGroup(ctx context.Context, rg string) ([]cpg
 }
 
 func (a *API) ListClustersBySubscription(ctx context.Context) ([]cpgdriver.Cluster, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListClustersBySubscription(ctx)
 	}
@@ -250,6 +311,9 @@ func (a *API) ListClustersBySubscription(ctx context.Context) ([]cpgdriver.Clust
 }
 
 func (a *API) ListConfigurations(ctx context.Context, rg string, cluster string) ([]cpgdriver.Configuration, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListConfigurations(ctx, rg, cluster)
 	}
@@ -262,6 +326,9 @@ func (a *API) ListConfigurations(ctx context.Context, rg string, cluster string)
 }
 
 func (a *API) ListFirewallRules(ctx context.Context, rg string, cluster string) ([]cpgdriver.FirewallRule, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListFirewallRules(ctx, rg, cluster)
 	}
@@ -274,6 +341,9 @@ func (a *API) ListFirewallRules(ctx context.Context, rg string, cluster string) 
 }
 
 func (a *API) ListPrivateEndpointConnections(ctx context.Context, rg string, cluster string) ([]cpgdriver.PrivateEndpointConnection, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListPrivateEndpointConnections(ctx, rg, cluster)
 	}
@@ -286,6 +356,9 @@ func (a *API) ListPrivateEndpointConnections(ctx context.Context, rg string, clu
 }
 
 func (a *API) ListPrivateLinkResources(ctx context.Context, rg string, cluster string) ([]cpgdriver.PrivateLinkResource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListPrivateLinkResources(ctx, rg, cluster)
 	}
@@ -298,6 +371,9 @@ func (a *API) ListPrivateLinkResources(ctx context.Context, rg string, cluster s
 }
 
 func (a *API) ListRoles(ctx context.Context, rg string, cluster string) ([]cpgdriver.Role, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListRoles(ctx, rg, cluster)
 	}
@@ -308,6 +384,9 @@ func (a *API) ListRoles(ctx context.Context, rg string, cluster string) ([]cpgdr
 }
 
 func (a *API) ListServerConfigurations(ctx context.Context, rg string, cluster string, server string) ([]cpgdriver.ServerConfiguration, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListServerConfigurations(ctx, rg, cluster, server)
 	}
@@ -320,6 +399,9 @@ func (a *API) ListServerConfigurations(ctx context.Context, rg string, cluster s
 }
 
 func (a *API) ListServers(ctx context.Context, rg string, cluster string) ([]cpgdriver.Server, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListServers(ctx, rg, cluster)
 	}
@@ -330,6 +412,9 @@ func (a *API) ListServers(ctx context.Context, rg string, cluster string) ([]cpg
 }
 
 func (a *API) PromoteReadReplica(ctx context.Context, rg string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PromoteReadReplica(ctx, rg, name)
 	}
@@ -340,6 +425,9 @@ func (a *API) PromoteReadReplica(ctx context.Context, rg string, name string) er
 }
 
 func (a *API) RestartCluster(ctx context.Context, rg string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RestartCluster(ctx, rg, name)
 	}
@@ -350,6 +438,9 @@ func (a *API) RestartCluster(ctx context.Context, rg string, name string) error 
 }
 
 func (a *API) StartCluster(ctx context.Context, rg string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StartCluster(ctx, rg, name)
 	}
@@ -360,6 +451,9 @@ func (a *API) StartCluster(ctx context.Context, rg string, name string) error {
 }
 
 func (a *API) StopCluster(ctx context.Context, rg string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StopCluster(ctx, rg, name)
 	}
@@ -370,6 +464,9 @@ func (a *API) StopCluster(ctx context.Context, rg string, name string) error {
 }
 
 func (a *API) UpdateCluster(ctx context.Context, rg string, name string, patch cpgdriver.ClusterPatch) (*cpgdriver.Cluster, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateCluster(ctx, rg, name, patch)
 	}
@@ -382,6 +479,9 @@ func (a *API) UpdateCluster(ctx context.Context, rg string, name string, patch c
 }
 
 func (a *API) UpdateCoordinatorConfiguration(ctx context.Context, rg string, cluster string, name string, value string) (*cpgdriver.ServerConfiguration, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateCoordinatorConfiguration(ctx, rg, cluster, name, value)
 	}
@@ -396,6 +496,9 @@ func (a *API) UpdateCoordinatorConfiguration(ctx context.Context, rg string, clu
 }
 
 func (a *API) UpdateNodeConfiguration(ctx context.Context, rg string, cluster string, name string, value string) (*cpgdriver.ServerConfiguration, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateNodeConfiguration(ctx, rg, cluster, name, value)
 	}

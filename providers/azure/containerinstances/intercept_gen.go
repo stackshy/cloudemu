@@ -7,13 +7,14 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/containerinstances/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -27,6 +28,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) ContainerLogs(ctx context.Context, subscription string, resourceGroup string, group string, container string, tail int) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ContainerLogs(ctx, subscription, resourceGroup, group, container, tail)
 	}
@@ -41,6 +45,9 @@ func (a *API) ContainerLogs(ctx context.Context, subscription string, resourceGr
 }
 
 func (a *API) CreateContainerGroup(ctx context.Context, cfg driver.ContainerGroupConfig) (*driver.ContainerGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateContainerGroup(ctx, cfg)
 	}
@@ -53,6 +60,9 @@ func (a *API) CreateContainerGroup(ctx context.Context, cfg driver.ContainerGrou
 }
 
 func (a *API) DeleteContainerGroup(ctx context.Context, subscription string, resourceGroup string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteContainerGroup(ctx, subscription, resourceGroup, name)
 	}
@@ -67,6 +77,9 @@ func (a *API) DeleteContainerGroup(ctx context.Context, subscription string, res
 }
 
 func (a *API) ExecContainer(ctx context.Context, subscription string, resourceGroup string, group string, container string, command []string) (*driver.ExecSession, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ExecContainer(ctx, subscription, resourceGroup, group, container, command)
 	}
@@ -81,6 +94,9 @@ func (a *API) ExecContainer(ctx context.Context, subscription string, resourceGr
 }
 
 func (a *API) GetContainerGroup(ctx context.Context, subscription string, resourceGroup string, name string) (*driver.ContainerGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetContainerGroup(ctx, subscription, resourceGroup, name)
 	}
@@ -95,6 +111,9 @@ func (a *API) GetContainerGroup(ctx context.Context, subscription string, resour
 }
 
 func (a *API) ListContainerGroups(ctx context.Context, filter scope.Scope) ([]driver.ContainerGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListContainerGroups(ctx, filter)
 	}
@@ -107,6 +126,9 @@ func (a *API) ListContainerGroups(ctx context.Context, filter scope.Scope) ([]dr
 }
 
 func (a *API) PurgeResourceGroup(ctx context.Context, subscription string, resourceGroup string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PurgeResourceGroup(ctx, subscription, resourceGroup)
 	}
@@ -119,6 +141,9 @@ func (a *API) PurgeResourceGroup(ctx context.Context, subscription string, resou
 }
 
 func (a *API) RestartContainerGroup(ctx context.Context, subscription string, resourceGroup string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RestartContainerGroup(ctx, subscription, resourceGroup, name)
 	}
@@ -133,6 +158,9 @@ func (a *API) RestartContainerGroup(ctx context.Context, subscription string, re
 }
 
 func (a *API) StartContainerGroup(ctx context.Context, subscription string, resourceGroup string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StartContainerGroup(ctx, subscription, resourceGroup, name)
 	}
@@ -147,6 +175,9 @@ func (a *API) StartContainerGroup(ctx context.Context, subscription string, reso
 }
 
 func (a *API) StopContainerGroup(ctx context.Context, subscription string, resourceGroup string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StopContainerGroup(ctx, subscription, resourceGroup, name)
 	}
@@ -161,6 +192,9 @@ func (a *API) StopContainerGroup(ctx context.Context, subscription string, resou
 }
 
 func (a *API) UpdateContainerGroupTags(ctx context.Context, subscription string, resourceGroup string, name string, tags map[string]string) (*driver.ContainerGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateContainerGroupTags(ctx, subscription, resourceGroup, name, tags)
 	}

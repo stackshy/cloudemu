@@ -8,12 +8,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/bedrockagent/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -27,6 +28,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) AssociateAgentCollaborator(ctx context.Context, cfg driver.AgentCollaboratorConfig) (*driver.AgentCollaborator, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AssociateAgentCollaborator(ctx, cfg)
 	}
@@ -39,6 +43,9 @@ func (a *API) AssociateAgentCollaborator(ctx context.Context, cfg driver.AgentCo
 }
 
 func (a *API) AssociateAgentKnowledgeBase(ctx context.Context, cfg driver.AgentKnowledgeBaseConfig) (*driver.AgentKnowledgeBase, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AssociateAgentKnowledgeBase(ctx, cfg)
 	}
@@ -51,6 +58,9 @@ func (a *API) AssociateAgentKnowledgeBase(ctx context.Context, cfg driver.AgentK
 }
 
 func (a *API) CreateAgent(ctx context.Context, cfg driver.AgentConfig) (*driver.Agent, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateAgent(ctx, cfg)
 	}
@@ -61,6 +71,9 @@ func (a *API) CreateAgent(ctx context.Context, cfg driver.AgentConfig) (*driver.
 }
 
 func (a *API) CreateAgentActionGroup(ctx context.Context, cfg driver.ActionGroupConfig) (*driver.ActionGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateAgentActionGroup(ctx, cfg)
 	}
@@ -71,6 +84,9 @@ func (a *API) CreateAgentActionGroup(ctx context.Context, cfg driver.ActionGroup
 }
 
 func (a *API) CreateAgentAlias(ctx context.Context, cfg driver.AgentAliasConfig) (*driver.AgentAlias, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateAgentAlias(ctx, cfg)
 	}
@@ -81,6 +97,9 @@ func (a *API) CreateAgentAlias(ctx context.Context, cfg driver.AgentAliasConfig)
 }
 
 func (a *API) CreateDataSource(ctx context.Context, cfg driver.DataSourceConfig) (*driver.DataSource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateDataSource(ctx, cfg)
 	}
@@ -91,6 +110,9 @@ func (a *API) CreateDataSource(ctx context.Context, cfg driver.DataSourceConfig)
 }
 
 func (a *API) CreateFlow(ctx context.Context, cfg driver.FlowConfig) (*driver.Flow, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateFlow(ctx, cfg)
 	}
@@ -101,6 +123,9 @@ func (a *API) CreateFlow(ctx context.Context, cfg driver.FlowConfig) (*driver.Fl
 }
 
 func (a *API) CreateFlowAlias(ctx context.Context, cfg driver.FlowAliasConfig) (*driver.FlowAlias, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateFlowAlias(ctx, cfg)
 	}
@@ -111,6 +136,9 @@ func (a *API) CreateFlowAlias(ctx context.Context, cfg driver.FlowAliasConfig) (
 }
 
 func (a *API) CreateFlowVersion(ctx context.Context, flowID string, description string) (*driver.Flow, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateFlowVersion(ctx, flowID, description)
 	}
@@ -123,6 +151,9 @@ func (a *API) CreateFlowVersion(ctx context.Context, flowID string, description 
 }
 
 func (a *API) CreateKnowledgeBase(ctx context.Context, cfg driver.KnowledgeBaseConfig) (*driver.KnowledgeBase, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateKnowledgeBase(ctx, cfg)
 	}
@@ -133,6 +164,9 @@ func (a *API) CreateKnowledgeBase(ctx context.Context, cfg driver.KnowledgeBaseC
 }
 
 func (a *API) CreatePrompt(ctx context.Context, cfg driver.PromptConfig) (*driver.Prompt, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreatePrompt(ctx, cfg)
 	}
@@ -143,6 +177,9 @@ func (a *API) CreatePrompt(ctx context.Context, cfg driver.PromptConfig) (*drive
 }
 
 func (a *API) CreatePromptVersion(ctx context.Context, promptID string, description string, tags map[string]string) (*driver.Prompt, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreatePromptVersion(ctx, promptID, description, tags)
 	}
@@ -157,6 +194,9 @@ func (a *API) CreatePromptVersion(ctx context.Context, promptID string, descript
 }
 
 func (a *API) DeleteAgent(ctx context.Context, agentID string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteAgent(ctx, agentID)
 	}
@@ -167,6 +207,9 @@ func (a *API) DeleteAgent(ctx context.Context, agentID string) (string, error) {
 }
 
 func (a *API) DeleteAgentActionGroup(ctx context.Context, agentID string, version string, actionGroupID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteAgentActionGroup(ctx, agentID, version, actionGroupID)
 	}
@@ -181,6 +224,9 @@ func (a *API) DeleteAgentActionGroup(ctx context.Context, agentID string, versio
 }
 
 func (a *API) DeleteAgentAlias(ctx context.Context, agentID string, aliasID string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteAgentAlias(ctx, agentID, aliasID)
 	}
@@ -191,6 +237,9 @@ func (a *API) DeleteAgentAlias(ctx context.Context, agentID string, aliasID stri
 }
 
 func (a *API) DeleteAgentChecked(ctx context.Context, agentID string, skipResourceInUseCheck bool) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteAgentChecked(ctx, agentID, skipResourceInUseCheck)
 	}
@@ -205,6 +254,9 @@ func (a *API) DeleteAgentChecked(ctx context.Context, agentID string, skipResour
 }
 
 func (a *API) DeleteAgentVersion(ctx context.Context, agentID string, version string, skipResourceInUseCheck bool) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteAgentVersion(ctx, agentID, version, skipResourceInUseCheck)
 	}
@@ -219,6 +271,9 @@ func (a *API) DeleteAgentVersion(ctx context.Context, agentID string, version st
 }
 
 func (a *API) DeleteDataSource(ctx context.Context, kbID string, dsID string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteDataSource(ctx, kbID, dsID)
 	}
@@ -229,6 +284,9 @@ func (a *API) DeleteDataSource(ctx context.Context, kbID string, dsID string) (s
 }
 
 func (a *API) DeleteFlow(ctx context.Context, id string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteFlow(ctx, id)
 	}
@@ -239,6 +297,9 @@ func (a *API) DeleteFlow(ctx context.Context, id string) (string, error) {
 }
 
 func (a *API) DeleteFlowAlias(ctx context.Context, flowID string, aliasID string) (*driver.FlowAlias, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteFlowAlias(ctx, flowID, aliasID)
 	}
@@ -251,6 +312,9 @@ func (a *API) DeleteFlowAlias(ctx context.Context, flowID string, aliasID string
 }
 
 func (a *API) DeleteFlowVersion(ctx context.Context, flowID string, version string, skipResourceInUseCheck bool) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteFlowVersion(ctx, flowID, version, skipResourceInUseCheck)
 	}
@@ -265,6 +329,9 @@ func (a *API) DeleteFlowVersion(ctx context.Context, flowID string, version stri
 }
 
 func (a *API) DeleteKnowledgeBase(ctx context.Context, id string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteKnowledgeBase(ctx, id)
 	}
@@ -275,6 +342,9 @@ func (a *API) DeleteKnowledgeBase(ctx context.Context, id string) (string, error
 }
 
 func (a *API) DeleteKnowledgeBaseDocuments(ctx context.Context, kbID string, dsID string, ids []driver.DocumentIdentifier) ([]driver.DocumentDetail, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteKnowledgeBaseDocuments(ctx, kbID, dsID, ids)
 	}
@@ -287,6 +357,9 @@ func (a *API) DeleteKnowledgeBaseDocuments(ctx context.Context, kbID string, dsI
 }
 
 func (a *API) DeletePrompt(ctx context.Context, id string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeletePrompt(ctx, id)
 	}
@@ -297,6 +370,9 @@ func (a *API) DeletePrompt(ctx context.Context, id string) (string, error) {
 }
 
 func (a *API) DeletePromptVersion(ctx context.Context, promptID string, version string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeletePromptVersion(ctx, promptID, version)
 	}
@@ -307,6 +383,9 @@ func (a *API) DeletePromptVersion(ctx context.Context, promptID string, version 
 }
 
 func (a *API) DeleteResourcePolicy(ctx context.Context, resourceARN string, expectedRevisionID string) (*driver.ResourcePolicy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteResourcePolicy(ctx, resourceARN, expectedRevisionID)
 	}
@@ -321,6 +400,9 @@ func (a *API) DeleteResourcePolicy(ctx context.Context, resourceARN string, expe
 }
 
 func (a *API) DisassociateAgentCollaborator(ctx context.Context, agentID string, version string, collaboratorID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DisassociateAgentCollaborator(ctx, agentID, version, collaboratorID)
 	}
@@ -335,6 +417,9 @@ func (a *API) DisassociateAgentCollaborator(ctx context.Context, agentID string,
 }
 
 func (a *API) DisassociateAgentKnowledgeBase(ctx context.Context, agentID string, version string, knowledgeBaseID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DisassociateAgentKnowledgeBase(ctx, agentID, version, knowledgeBaseID)
 	}
@@ -349,6 +434,9 @@ func (a *API) DisassociateAgentKnowledgeBase(ctx context.Context, agentID string
 }
 
 func (a *API) GetAgent(ctx context.Context, agentID string) (*driver.Agent, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetAgent(ctx, agentID)
 	}
@@ -359,6 +447,9 @@ func (a *API) GetAgent(ctx context.Context, agentID string) (*driver.Agent, erro
 }
 
 func (a *API) GetAgentActionGroup(ctx context.Context, agentID string, version string, actionGroupID string) (*driver.ActionGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetAgentActionGroup(ctx, agentID, version, actionGroupID)
 	}
@@ -373,6 +464,9 @@ func (a *API) GetAgentActionGroup(ctx context.Context, agentID string, version s
 }
 
 func (a *API) GetAgentAlias(ctx context.Context, agentID string, aliasID string) (*driver.AgentAlias, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetAgentAlias(ctx, agentID, aliasID)
 	}
@@ -385,6 +479,9 @@ func (a *API) GetAgentAlias(ctx context.Context, agentID string, aliasID string)
 }
 
 func (a *API) GetAgentCollaborator(ctx context.Context, agentID string, version string, collaboratorID string) (*driver.AgentCollaborator, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetAgentCollaborator(ctx, agentID, version, collaboratorID)
 	}
@@ -399,6 +496,9 @@ func (a *API) GetAgentCollaborator(ctx context.Context, agentID string, version 
 }
 
 func (a *API) GetAgentKnowledgeBase(ctx context.Context, agentID string, version string, knowledgeBaseID string) (*driver.AgentKnowledgeBase, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetAgentKnowledgeBase(ctx, agentID, version, knowledgeBaseID)
 	}
@@ -413,6 +513,9 @@ func (a *API) GetAgentKnowledgeBase(ctx context.Context, agentID string, version
 }
 
 func (a *API) GetAgentVersion(ctx context.Context, agentID string, version string) (*driver.Agent, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetAgentVersion(ctx, agentID, version)
 	}
@@ -423,6 +526,9 @@ func (a *API) GetAgentVersion(ctx context.Context, agentID string, version strin
 }
 
 func (a *API) GetDataSource(ctx context.Context, kbID string, dsID string) (*driver.DataSource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetDataSource(ctx, kbID, dsID)
 	}
@@ -433,6 +539,9 @@ func (a *API) GetDataSource(ctx context.Context, kbID string, dsID string) (*dri
 }
 
 func (a *API) GetFlow(ctx context.Context, id string) (*driver.Flow, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetFlow(ctx, id)
 	}
@@ -443,6 +552,9 @@ func (a *API) GetFlow(ctx context.Context, id string) (*driver.Flow, error) {
 }
 
 func (a *API) GetFlowAlias(ctx context.Context, flowID string, aliasID string) (*driver.FlowAlias, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetFlowAlias(ctx, flowID, aliasID)
 	}
@@ -453,6 +565,9 @@ func (a *API) GetFlowAlias(ctx context.Context, flowID string, aliasID string) (
 }
 
 func (a *API) GetFlowVersion(ctx context.Context, flowID string, version string) (*driver.Flow, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetFlowVersion(ctx, flowID, version)
 	}
@@ -463,6 +578,9 @@ func (a *API) GetFlowVersion(ctx context.Context, flowID string, version string)
 }
 
 func (a *API) GetIngestionJob(ctx context.Context, kbID string, dsID string, jobID string) (*driver.IngestionJob, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetIngestionJob(ctx, kbID, dsID, jobID)
 	}
@@ -475,6 +593,9 @@ func (a *API) GetIngestionJob(ctx context.Context, kbID string, dsID string, job
 }
 
 func (a *API) GetKnowledgeBase(ctx context.Context, id string) (*driver.KnowledgeBase, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetKnowledgeBase(ctx, id)
 	}
@@ -485,6 +606,9 @@ func (a *API) GetKnowledgeBase(ctx context.Context, id string) (*driver.Knowledg
 }
 
 func (a *API) GetKnowledgeBaseDocuments(ctx context.Context, kbID string, dsID string, ids []driver.DocumentIdentifier) ([]driver.DocumentDetail, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetKnowledgeBaseDocuments(ctx, kbID, dsID, ids)
 	}
@@ -497,6 +621,9 @@ func (a *API) GetKnowledgeBaseDocuments(ctx context.Context, kbID string, dsID s
 }
 
 func (a *API) GetPrompt(ctx context.Context, id string) (*driver.Prompt, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetPrompt(ctx, id)
 	}
@@ -507,6 +634,9 @@ func (a *API) GetPrompt(ctx context.Context, id string) (*driver.Prompt, error) 
 }
 
 func (a *API) GetPromptVersion(ctx context.Context, promptID string, version string) (*driver.Prompt, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetPromptVersion(ctx, promptID, version)
 	}
@@ -519,6 +649,9 @@ func (a *API) GetPromptVersion(ctx context.Context, promptID string, version str
 }
 
 func (a *API) GetResourcePolicy(ctx context.Context, resourceARN string) (*driver.ResourcePolicy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetResourcePolicy(ctx, resourceARN)
 	}
@@ -531,6 +664,9 @@ func (a *API) GetResourcePolicy(ctx context.Context, resourceARN string) (*drive
 }
 
 func (a *API) IngestKnowledgeBaseDocuments(ctx context.Context, kbID string, dsID string, docs []driver.KnowledgeBaseDocument) ([]driver.DocumentDetail, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.IngestKnowledgeBaseDocuments(ctx, kbID, dsID, docs)
 	}
@@ -543,6 +679,9 @@ func (a *API) IngestKnowledgeBaseDocuments(ctx context.Context, kbID string, dsI
 }
 
 func (a *API) ListAgentActionGroups(ctx context.Context, agentID string, version string, page driver.Page) ([]driver.ActionGroup, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListAgentActionGroups(ctx, agentID, version, page)
 	}
@@ -555,6 +694,9 @@ func (a *API) ListAgentActionGroups(ctx context.Context, agentID string, version
 }
 
 func (a *API) ListAgentAliases(ctx context.Context, agentID string, page driver.Page) ([]driver.AgentAlias, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListAgentAliases(ctx, agentID, page)
 	}
@@ -567,6 +709,9 @@ func (a *API) ListAgentAliases(ctx context.Context, agentID string, page driver.
 }
 
 func (a *API) ListAgentCollaborators(ctx context.Context, agentID string, version string, page driver.Page) ([]driver.AgentCollaborator, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListAgentCollaborators(ctx, agentID, version, page)
 	}
@@ -579,6 +724,9 @@ func (a *API) ListAgentCollaborators(ctx context.Context, agentID string, versio
 }
 
 func (a *API) ListAgentKnowledgeBases(ctx context.Context, agentID string, version string, page driver.Page) ([]driver.AgentKnowledgeBase, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListAgentKnowledgeBases(ctx, agentID, version, page)
 	}
@@ -591,6 +739,9 @@ func (a *API) ListAgentKnowledgeBases(ctx context.Context, agentID string, versi
 }
 
 func (a *API) ListAgentVersions(ctx context.Context, agentID string, page driver.Page) ([]driver.Agent, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListAgentVersions(ctx, agentID, page)
 	}
@@ -603,6 +754,9 @@ func (a *API) ListAgentVersions(ctx context.Context, agentID string, page driver
 }
 
 func (a *API) ListAgents(ctx context.Context, page driver.Page) ([]driver.Agent, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListAgents(ctx, page)
 	}
@@ -613,6 +767,9 @@ func (a *API) ListAgents(ctx context.Context, page driver.Page) ([]driver.Agent,
 }
 
 func (a *API) ListDataSources(ctx context.Context, kbID string, page driver.Page) ([]driver.DataSource, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListDataSources(ctx, kbID, page)
 	}
@@ -625,6 +782,9 @@ func (a *API) ListDataSources(ctx context.Context, kbID string, page driver.Page
 }
 
 func (a *API) ListFlowAliases(ctx context.Context, flowID string, page driver.Page) ([]driver.FlowAlias, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListFlowAliases(ctx, flowID, page)
 	}
@@ -637,6 +797,9 @@ func (a *API) ListFlowAliases(ctx context.Context, flowID string, page driver.Pa
 }
 
 func (a *API) ListFlowVersions(ctx context.Context, flowID string, page driver.Page) ([]driver.Flow, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListFlowVersions(ctx, flowID, page)
 	}
@@ -649,6 +812,9 @@ func (a *API) ListFlowVersions(ctx context.Context, flowID string, page driver.P
 }
 
 func (a *API) ListFlows(ctx context.Context, page driver.Page) ([]driver.Flow, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListFlows(ctx, page)
 	}
@@ -659,6 +825,9 @@ func (a *API) ListFlows(ctx context.Context, page driver.Page) ([]driver.Flow, s
 }
 
 func (a *API) ListIngestionJobs(ctx context.Context, in driver.ListIngestionJobsInput) ([]driver.IngestionJob, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListIngestionJobs(ctx, in)
 	}
@@ -671,6 +840,9 @@ func (a *API) ListIngestionJobs(ctx context.Context, in driver.ListIngestionJobs
 }
 
 func (a *API) ListKnowledgeBaseDocuments(ctx context.Context, kbID string, dsID string, page driver.Page) ([]driver.DocumentDetail, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListKnowledgeBaseDocuments(ctx, kbID, dsID, page)
 	}
@@ -683,6 +855,9 @@ func (a *API) ListKnowledgeBaseDocuments(ctx context.Context, kbID string, dsID 
 }
 
 func (a *API) ListKnowledgeBases(ctx context.Context, page driver.Page) ([]driver.KnowledgeBase, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListKnowledgeBases(ctx, page)
 	}
@@ -695,6 +870,9 @@ func (a *API) ListKnowledgeBases(ctx context.Context, page driver.Page) ([]drive
 }
 
 func (a *API) ListPromptVersions(ctx context.Context, promptID string, page driver.Page) ([]driver.Prompt, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListPromptVersions(ctx, promptID, page)
 	}
@@ -707,6 +885,9 @@ func (a *API) ListPromptVersions(ctx context.Context, promptID string, page driv
 }
 
 func (a *API) ListPrompts(ctx context.Context, page driver.Page) ([]driver.Prompt, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListPrompts(ctx, page)
 	}
@@ -717,6 +898,9 @@ func (a *API) ListPrompts(ctx context.Context, page driver.Page) ([]driver.Promp
 }
 
 func (a *API) ListTagsForResource(ctx context.Context, resourceARN string) (map[string]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTagsForResource(ctx, resourceARN)
 	}
@@ -729,6 +913,9 @@ func (a *API) ListTagsForResource(ctx context.Context, resourceARN string) (map[
 }
 
 func (a *API) PrepareAgent(ctx context.Context, agentID string) (*driver.Agent, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PrepareAgent(ctx, agentID)
 	}
@@ -739,6 +926,9 @@ func (a *API) PrepareAgent(ctx context.Context, agentID string) (*driver.Agent, 
 }
 
 func (a *API) PrepareFlow(ctx context.Context, id string) (*driver.Flow, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PrepareFlow(ctx, id)
 	}
@@ -749,6 +939,9 @@ func (a *API) PrepareFlow(ctx context.Context, id string) (*driver.Flow, error) 
 }
 
 func (a *API) PutResourcePolicy(ctx context.Context, resourceARN string, policy string, expectedRevisionID string) (*driver.ResourcePolicy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutResourcePolicy(ctx, resourceARN, policy, expectedRevisionID)
 	}
@@ -763,6 +956,9 @@ func (a *API) PutResourcePolicy(ctx context.Context, resourceARN string, policy 
 }
 
 func (a *API) StartIngestionJob(ctx context.Context, kbID string, dsID string, description string) (*driver.IngestionJob, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StartIngestionJob(ctx, kbID, dsID, description)
 	}
@@ -775,6 +971,9 @@ func (a *API) StartIngestionJob(ctx context.Context, kbID string, dsID string, d
 }
 
 func (a *API) StopIngestionJob(ctx context.Context, kbID string, dsID string, jobID string) (*driver.IngestionJob, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StopIngestionJob(ctx, kbID, dsID, jobID)
 	}
@@ -787,6 +986,9 @@ func (a *API) StopIngestionJob(ctx context.Context, kbID string, dsID string, jo
 }
 
 func (a *API) TagResource(ctx context.Context, resourceARN string, tags map[string]string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TagResource(ctx, resourceARN, tags)
 	}
@@ -797,6 +999,9 @@ func (a *API) TagResource(ctx context.Context, resourceARN string, tags map[stri
 }
 
 func (a *API) UntagResource(ctx context.Context, resourceARN string, tagKeys []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UntagResource(ctx, resourceARN, tagKeys)
 	}
@@ -807,6 +1012,9 @@ func (a *API) UntagResource(ctx context.Context, resourceARN string, tagKeys []s
 }
 
 func (a *API) UpdateAgent(ctx context.Context, agentID string, cfg driver.AgentConfig) (*driver.Agent, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateAgent(ctx, agentID, cfg)
 	}
@@ -817,6 +1025,9 @@ func (a *API) UpdateAgent(ctx context.Context, agentID string, cfg driver.AgentC
 }
 
 func (a *API) UpdateAgentActionGroup(ctx context.Context, actionGroupID string, cfg driver.ActionGroupConfig) (*driver.ActionGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateAgentActionGroup(ctx, actionGroupID, cfg)
 	}
@@ -829,6 +1040,9 @@ func (a *API) UpdateAgentActionGroup(ctx context.Context, actionGroupID string, 
 }
 
 func (a *API) UpdateAgentAlias(ctx context.Context, aliasID string, cfg driver.AgentAliasConfig) (*driver.AgentAlias, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateAgentAlias(ctx, aliasID, cfg)
 	}
@@ -841,6 +1055,9 @@ func (a *API) UpdateAgentAlias(ctx context.Context, aliasID string, cfg driver.A
 }
 
 func (a *API) UpdateAgentCollaborator(ctx context.Context, collaboratorID string, cfg driver.AgentCollaboratorConfig) (*driver.AgentCollaborator, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateAgentCollaborator(ctx, collaboratorID, cfg)
 	}
@@ -853,6 +1070,9 @@ func (a *API) UpdateAgentCollaborator(ctx context.Context, collaboratorID string
 }
 
 func (a *API) UpdateAgentKnowledgeBase(ctx context.Context, cfg driver.AgentKnowledgeBaseConfig) (*driver.AgentKnowledgeBase, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateAgentKnowledgeBase(ctx, cfg)
 	}
@@ -865,6 +1085,9 @@ func (a *API) UpdateAgentKnowledgeBase(ctx context.Context, cfg driver.AgentKnow
 }
 
 func (a *API) UpdateDataSource(ctx context.Context, cfg driver.DataSourceConfig, dsID string) (*driver.DataSource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateDataSource(ctx, cfg, dsID)
 	}
@@ -875,6 +1098,9 @@ func (a *API) UpdateDataSource(ctx context.Context, cfg driver.DataSourceConfig,
 }
 
 func (a *API) UpdateFlow(ctx context.Context, id string, cfg driver.FlowConfig) (*driver.Flow, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateFlow(ctx, id, cfg)
 	}
@@ -885,6 +1111,9 @@ func (a *API) UpdateFlow(ctx context.Context, id string, cfg driver.FlowConfig) 
 }
 
 func (a *API) UpdateFlowAlias(ctx context.Context, aliasID string, cfg driver.FlowAliasConfig) (*driver.FlowAlias, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateFlowAlias(ctx, aliasID, cfg)
 	}
@@ -895,6 +1124,9 @@ func (a *API) UpdateFlowAlias(ctx context.Context, aliasID string, cfg driver.Fl
 }
 
 func (a *API) UpdateKnowledgeBase(ctx context.Context, id string, cfg driver.KnowledgeBaseConfig) (*driver.KnowledgeBase, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateKnowledgeBase(ctx, id, cfg)
 	}
@@ -907,6 +1139,9 @@ func (a *API) UpdateKnowledgeBase(ctx context.Context, id string, cfg driver.Kno
 }
 
 func (a *API) UpdatePrompt(ctx context.Context, id string, cfg driver.PromptConfig) (*driver.Prompt, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdatePrompt(ctx, id, cfg)
 	}
@@ -917,6 +1152,9 @@ func (a *API) UpdatePrompt(ctx context.Context, id string, cfg driver.PromptConf
 }
 
 func (a *API) ValidateFlowDefinition(ctx context.Context, definition json.RawMessage) ([]driver.FlowValidation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ValidateFlowDefinition(ctx, definition)
 	}

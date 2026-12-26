@@ -8,12 +8,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/guardduty/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -27,6 +28,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) AcceptAdministratorInvitation(ctx context.Context, detectorID string, body json.RawMessage) (json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AcceptAdministratorInvitation(ctx, detectorID, body)
 	}
@@ -39,6 +43,9 @@ func (a *API) AcceptAdministratorInvitation(ctx context.Context, detectorID stri
 }
 
 func (a *API) AcceptInvitation(ctx context.Context, detectorID string, body json.RawMessage) (json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AcceptInvitation(ctx, detectorID, body)
 	}
@@ -51,6 +58,9 @@ func (a *API) AcceptInvitation(ctx context.Context, detectorID string, body json
 }
 
 func (a *API) ArchiveFindings(ctx context.Context, detectorID string, body json.RawMessage) (json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ArchiveFindings(ctx, detectorID, body)
 	}
@@ -63,6 +73,9 @@ func (a *API) ArchiveFindings(ctx context.Context, detectorID string, body json.
 }
 
 func (a *API) CreateDetector(ctx context.Context, in driver.CreateDetectorInput) (*driver.Detector, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateDetector(ctx, in)
 	}
@@ -73,6 +86,9 @@ func (a *API) CreateDetector(ctx context.Context, in driver.CreateDetectorInput)
 }
 
 func (a *API) CreateFilter(ctx context.Context, in driver.CreateFilterInput) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateFilter(ctx, in)
 	}
@@ -83,6 +99,9 @@ func (a *API) CreateFilter(ctx context.Context, in driver.CreateFilterInput) (st
 }
 
 func (a *API) CreateIPSet(ctx context.Context, in driver.CreateIPSetInput) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateIPSet(ctx, in)
 	}
@@ -93,6 +112,9 @@ func (a *API) CreateIPSet(ctx context.Context, in driver.CreateIPSetInput) (stri
 }
 
 func (a *API) CreateMalwareProtectionPlan(ctx context.Context, body json.RawMessage) (json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateMalwareProtectionPlan(ctx, body)
 	}
@@ -105,6 +127,9 @@ func (a *API) CreateMalwareProtectionPlan(ctx context.Context, body json.RawMess
 }
 
 func (a *API) CreateMembers(ctx context.Context, detectorID string, body json.RawMessage) (json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateMembers(ctx, detectorID, body)
 	}
@@ -115,6 +140,9 @@ func (a *API) CreateMembers(ctx context.Context, detectorID string, body json.Ra
 }
 
 func (a *API) CreatePublishingDestination(ctx context.Context, detectorID string, body json.RawMessage) (json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreatePublishingDestination(ctx, detectorID, body)
 	}
@@ -127,6 +155,9 @@ func (a *API) CreatePublishingDestination(ctx context.Context, detectorID string
 }
 
 func (a *API) CreateSampleFindings(ctx context.Context, detectorID string, body json.RawMessage) (json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateSampleFindings(ctx, detectorID, body)
 	}
@@ -139,6 +170,9 @@ func (a *API) CreateSampleFindings(ctx context.Context, detectorID string, body 
 }
 
 func (a *API) CreateThreatEntitySet(ctx context.Context, in driver.CreateThreatEntitySetInput) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateThreatEntitySet(ctx, in)
 	}
@@ -149,6 +183,9 @@ func (a *API) CreateThreatEntitySet(ctx context.Context, in driver.CreateThreatE
 }
 
 func (a *API) CreateThreatIntelSet(ctx context.Context, in driver.CreateThreatIntelSetInput) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateThreatIntelSet(ctx, in)
 	}
@@ -159,6 +196,9 @@ func (a *API) CreateThreatIntelSet(ctx context.Context, in driver.CreateThreatIn
 }
 
 func (a *API) CreateTrustedEntitySet(ctx context.Context, in driver.CreateTrustedEntitySetInput) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateTrustedEntitySet(ctx, in)
 	}
@@ -169,6 +209,9 @@ func (a *API) CreateTrustedEntitySet(ctx context.Context, in driver.CreateTruste
 }
 
 func (a *API) DeclineInvitations(ctx context.Context, body json.RawMessage) (json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeclineInvitations(ctx, body)
 	}
@@ -179,6 +222,9 @@ func (a *API) DeclineInvitations(ctx context.Context, body json.RawMessage) (jso
 }
 
 func (a *API) DeleteDetector(ctx context.Context, detectorID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteDetector(ctx, detectorID)
 	}
@@ -189,6 +235,9 @@ func (a *API) DeleteDetector(ctx context.Context, detectorID string) error {
 }
 
 func (a *API) DeleteFilter(ctx context.Context, detectorID string, filterName string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteFilter(ctx, detectorID, filterName)
 	}
@@ -199,6 +248,9 @@ func (a *API) DeleteFilter(ctx context.Context, detectorID string, filterName st
 }
 
 func (a *API) DeleteIPSet(ctx context.Context, detectorID string, ipSetID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteIPSet(ctx, detectorID, ipSetID)
 	}
@@ -209,6 +261,9 @@ func (a *API) DeleteIPSet(ctx context.Context, detectorID string, ipSetID string
 }
 
 func (a *API) DeleteInvitations(ctx context.Context, body json.RawMessage) (json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteInvitations(ctx, body)
 	}
@@ -219,6 +274,9 @@ func (a *API) DeleteInvitations(ctx context.Context, body json.RawMessage) (json
 }
 
 func (a *API) DeleteMalwareProtectionPlan(ctx context.Context, planID string) (json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteMalwareProtectionPlan(ctx, planID)
 	}
@@ -231,6 +289,9 @@ func (a *API) DeleteMalwareProtectionPlan(ctx context.Context, planID string) (j
 }
 
 func (a *API) DeleteMembers(ctx context.Context, detectorID string, body json.RawMessage) (json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteMembers(ctx, detectorID, body)
 	}
@@ -241,6 +302,9 @@ func (a *API) DeleteMembers(ctx context.Context, detectorID string, body json.Ra
 }
 
 func (a *API) DeletePublishingDestination(ctx context.Context, detectorID string, destinationID string) (json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeletePublishingDestination(ctx, detectorID, destinationID)
 	}
@@ -253,6 +317,9 @@ func (a *API) DeletePublishingDestination(ctx context.Context, detectorID string
 }
 
 func (a *API) DeleteThreatEntitySet(ctx context.Context, detectorID string, setID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteThreatEntitySet(ctx, detectorID, setID)
 	}
@@ -263,6 +330,9 @@ func (a *API) DeleteThreatEntitySet(ctx context.Context, detectorID string, setI
 }
 
 func (a *API) DeleteThreatIntelSet(ctx context.Context, detectorID string, setID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteThreatIntelSet(ctx, detectorID, setID)
 	}
@@ -273,6 +343,9 @@ func (a *API) DeleteThreatIntelSet(ctx context.Context, detectorID string, setID
 }
 
 func (a *API) DeleteTrustedEntitySet(ctx context.Context, detectorID string, setID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteTrustedEntitySet(ctx, detectorID, setID)
 	}
@@ -283,6 +356,9 @@ func (a *API) DeleteTrustedEntitySet(ctx context.Context, detectorID string, set
 }
 
 func (a *API) DescribeMalwareScans(ctx context.Context, detectorID string, body json.RawMessage) (json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeMalwareScans(ctx, detectorID, body)
 	}
@@ -295,6 +371,9 @@ func (a *API) DescribeMalwareScans(ctx context.Context, detectorID string, body 
 }
 
 func (a *API) DescribeOrganizationConfiguration(ctx context.Context, detectorID string, arg2 driver.Page) (json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeOrganizationConfiguration(ctx, detectorID, arg2)
 	}
@@ -307,6 +386,9 @@ func (a *API) DescribeOrganizationConfiguration(ctx context.Context, detectorID 
 }
 
 func (a *API) DescribePublishingDestination(ctx context.Context, detectorID string, destinationID string) (json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribePublishingDestination(ctx, detectorID, destinationID)
 	}
@@ -319,6 +401,9 @@ func (a *API) DescribePublishingDestination(ctx context.Context, detectorID stri
 }
 
 func (a *API) DisableOrganizationAdminAccount(ctx context.Context, body json.RawMessage) (json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DisableOrganizationAdminAccount(ctx, body)
 	}
@@ -331,6 +416,9 @@ func (a *API) DisableOrganizationAdminAccount(ctx context.Context, body json.Raw
 }
 
 func (a *API) DisassociateFromAdministratorAccount(ctx context.Context, detectorID string) (json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DisassociateFromAdministratorAccount(ctx, detectorID)
 	}
@@ -343,6 +431,9 @@ func (a *API) DisassociateFromAdministratorAccount(ctx context.Context, detector
 }
 
 func (a *API) DisassociateFromMasterAccount(ctx context.Context, detectorID string) (json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DisassociateFromMasterAccount(ctx, detectorID)
 	}
@@ -355,6 +446,9 @@ func (a *API) DisassociateFromMasterAccount(ctx context.Context, detectorID stri
 }
 
 func (a *API) DisassociateMembers(ctx context.Context, detectorID string, body json.RawMessage) (json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DisassociateMembers(ctx, detectorID, body)
 	}
@@ -367,6 +461,9 @@ func (a *API) DisassociateMembers(ctx context.Context, detectorID string, body j
 }
 
 func (a *API) EnableOrganizationAdminAccount(ctx context.Context, body json.RawMessage) (json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.EnableOrganizationAdminAccount(ctx, body)
 	}
@@ -379,6 +476,9 @@ func (a *API) EnableOrganizationAdminAccount(ctx context.Context, body json.RawM
 }
 
 func (a *API) GetAdministratorAccount(ctx context.Context, detectorID string) (json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetAdministratorAccount(ctx, detectorID)
 	}
@@ -391,6 +491,9 @@ func (a *API) GetAdministratorAccount(ctx context.Context, detectorID string) (j
 }
 
 func (a *API) GetCoverageStatistics(ctx context.Context, detectorID string, body json.RawMessage) (json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetCoverageStatistics(ctx, detectorID, body)
 	}
@@ -403,6 +506,9 @@ func (a *API) GetCoverageStatistics(ctx context.Context, detectorID string, body
 }
 
 func (a *API) GetDetector(ctx context.Context, detectorID string) (*driver.Detector, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetDetector(ctx, detectorID)
 	}
@@ -413,6 +519,9 @@ func (a *API) GetDetector(ctx context.Context, detectorID string) (*driver.Detec
 }
 
 func (a *API) GetFilter(ctx context.Context, detectorID string, filterName string) (*driver.Filter, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetFilter(ctx, detectorID, filterName)
 	}
@@ -425,6 +534,9 @@ func (a *API) GetFilter(ctx context.Context, detectorID string, filterName strin
 }
 
 func (a *API) GetFindings(ctx context.Context, detectorID string, body json.RawMessage) (json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetFindings(ctx, detectorID, body)
 	}
@@ -435,6 +547,9 @@ func (a *API) GetFindings(ctx context.Context, detectorID string, body json.RawM
 }
 
 func (a *API) GetFindingsStatistics(ctx context.Context, detectorID string, body json.RawMessage) (json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetFindingsStatistics(ctx, detectorID, body)
 	}
@@ -447,6 +562,9 @@ func (a *API) GetFindingsStatistics(ctx context.Context, detectorID string, body
 }
 
 func (a *API) GetIPSet(ctx context.Context, detectorID string, ipSetID string) (*driver.IPSet, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetIPSet(ctx, detectorID, ipSetID)
 	}
@@ -457,6 +575,9 @@ func (a *API) GetIPSet(ctx context.Context, detectorID string, ipSetID string) (
 }
 
 func (a *API) GetInvitationsCount(ctx context.Context) (json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetInvitationsCount(ctx)
 	}
@@ -467,6 +588,9 @@ func (a *API) GetInvitationsCount(ctx context.Context) (json.RawMessage, error) 
 }
 
 func (a *API) GetMalwareProtectionPlan(ctx context.Context, planID string) (json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetMalwareProtectionPlan(ctx, planID)
 	}
@@ -479,6 +603,9 @@ func (a *API) GetMalwareProtectionPlan(ctx context.Context, planID string) (json
 }
 
 func (a *API) GetMalwareScan(ctx context.Context, scanID string) (json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetMalwareScan(ctx, scanID)
 	}
@@ -489,6 +616,9 @@ func (a *API) GetMalwareScan(ctx context.Context, scanID string) (json.RawMessag
 }
 
 func (a *API) GetMalwareScanSettings(ctx context.Context, detectorID string) (json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetMalwareScanSettings(ctx, detectorID)
 	}
@@ -501,6 +631,9 @@ func (a *API) GetMalwareScanSettings(ctx context.Context, detectorID string) (js
 }
 
 func (a *API) GetMasterAccount(ctx context.Context, detectorID string) (json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetMasterAccount(ctx, detectorID)
 	}
@@ -511,6 +644,9 @@ func (a *API) GetMasterAccount(ctx context.Context, detectorID string) (json.Raw
 }
 
 func (a *API) GetMemberDetectors(ctx context.Context, detectorID string, body json.RawMessage) (json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetMemberDetectors(ctx, detectorID, body)
 	}
@@ -523,6 +659,9 @@ func (a *API) GetMemberDetectors(ctx context.Context, detectorID string, body js
 }
 
 func (a *API) GetMembers(ctx context.Context, detectorID string, body json.RawMessage) (json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetMembers(ctx, detectorID, body)
 	}
@@ -533,6 +672,9 @@ func (a *API) GetMembers(ctx context.Context, detectorID string, body json.RawMe
 }
 
 func (a *API) GetOrganizationStatistics(ctx context.Context) (json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetOrganizationStatistics(ctx)
 	}
@@ -543,6 +685,9 @@ func (a *API) GetOrganizationStatistics(ctx context.Context) (json.RawMessage, e
 }
 
 func (a *API) GetRemainingFreeTrialDays(ctx context.Context, detectorID string, body json.RawMessage) (json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetRemainingFreeTrialDays(ctx, detectorID, body)
 	}
@@ -555,6 +700,9 @@ func (a *API) GetRemainingFreeTrialDays(ctx context.Context, detectorID string, 
 }
 
 func (a *API) GetThreatEntitySet(ctx context.Context, detectorID string, setID string) (*driver.ThreatEntitySet, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetThreatEntitySet(ctx, detectorID, setID)
 	}
@@ -567,6 +715,9 @@ func (a *API) GetThreatEntitySet(ctx context.Context, detectorID string, setID s
 }
 
 func (a *API) GetThreatIntelSet(ctx context.Context, detectorID string, setID string) (*driver.ThreatIntelSet, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetThreatIntelSet(ctx, detectorID, setID)
 	}
@@ -579,6 +730,9 @@ func (a *API) GetThreatIntelSet(ctx context.Context, detectorID string, setID st
 }
 
 func (a *API) GetTrustedEntitySet(ctx context.Context, detectorID string, setID string) (*driver.TrustedEntitySet, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetTrustedEntitySet(ctx, detectorID, setID)
 	}
@@ -591,6 +745,9 @@ func (a *API) GetTrustedEntitySet(ctx context.Context, detectorID string, setID 
 }
 
 func (a *API) GetUsageStatistics(ctx context.Context, detectorID string, body json.RawMessage) (json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetUsageStatistics(ctx, detectorID, body)
 	}
@@ -603,6 +760,9 @@ func (a *API) GetUsageStatistics(ctx context.Context, detectorID string, body js
 }
 
 func (a *API) InviteMembers(ctx context.Context, detectorID string, body json.RawMessage) (json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.InviteMembers(ctx, detectorID, body)
 	}
@@ -613,6 +773,9 @@ func (a *API) InviteMembers(ctx context.Context, detectorID string, body json.Ra
 }
 
 func (a *API) ListCoverage(ctx context.Context, detectorID string, body json.RawMessage) (json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListCoverage(ctx, detectorID, body)
 	}
@@ -623,6 +786,9 @@ func (a *API) ListCoverage(ctx context.Context, detectorID string, body json.Raw
 }
 
 func (a *API) ListDetectors(ctx context.Context, page driver.Page) ([]string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListDetectors(ctx, page)
 	}
@@ -633,6 +799,9 @@ func (a *API) ListDetectors(ctx context.Context, page driver.Page) ([]string, st
 }
 
 func (a *API) ListFilters(ctx context.Context, detectorID string, page driver.Page) ([]string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListFilters(ctx, detectorID, page)
 	}
@@ -643,6 +812,9 @@ func (a *API) ListFilters(ctx context.Context, detectorID string, page driver.Pa
 }
 
 func (a *API) ListFindings(ctx context.Context, detectorID string, body json.RawMessage) (json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListFindings(ctx, detectorID, body)
 	}
@@ -653,6 +825,9 @@ func (a *API) ListFindings(ctx context.Context, detectorID string, body json.Raw
 }
 
 func (a *API) ListIPSets(ctx context.Context, detectorID string, page driver.Page) ([]string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListIPSets(ctx, detectorID, page)
 	}
@@ -663,6 +838,9 @@ func (a *API) ListIPSets(ctx context.Context, detectorID string, page driver.Pag
 }
 
 func (a *API) ListInvitations(ctx context.Context, page driver.Page) (json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListInvitations(ctx, page)
 	}
@@ -673,6 +851,9 @@ func (a *API) ListInvitations(ctx context.Context, page driver.Page) (json.RawMe
 }
 
 func (a *API) ListMalwareProtectionPlans(ctx context.Context, page driver.Page) (json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListMalwareProtectionPlans(ctx, page)
 	}
@@ -685,6 +866,9 @@ func (a *API) ListMalwareProtectionPlans(ctx context.Context, page driver.Page) 
 }
 
 func (a *API) ListMalwareScans(ctx context.Context, body json.RawMessage) (json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListMalwareScans(ctx, body)
 	}
@@ -695,6 +879,9 @@ func (a *API) ListMalwareScans(ctx context.Context, body json.RawMessage) (json.
 }
 
 func (a *API) ListMembers(ctx context.Context, detectorID string, page driver.Page) (json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListMembers(ctx, detectorID, page)
 	}
@@ -705,6 +892,9 @@ func (a *API) ListMembers(ctx context.Context, detectorID string, page driver.Pa
 }
 
 func (a *API) ListOrganizationAdminAccounts(ctx context.Context, page driver.Page) (json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListOrganizationAdminAccounts(ctx, page)
 	}
@@ -717,6 +907,9 @@ func (a *API) ListOrganizationAdminAccounts(ctx context.Context, page driver.Pag
 }
 
 func (a *API) ListPublishingDestinations(ctx context.Context, detectorID string, page driver.Page) (json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListPublishingDestinations(ctx, detectorID, page)
 	}
@@ -729,6 +922,9 @@ func (a *API) ListPublishingDestinations(ctx context.Context, detectorID string,
 }
 
 func (a *API) ListTagsForResource(ctx context.Context, resourceARN string) (json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTagsForResource(ctx, resourceARN)
 	}
@@ -741,6 +937,9 @@ func (a *API) ListTagsForResource(ctx context.Context, resourceARN string) (json
 }
 
 func (a *API) ListThreatEntitySets(ctx context.Context, detectorID string, page driver.Page) ([]string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListThreatEntitySets(ctx, detectorID, page)
 	}
@@ -753,6 +952,9 @@ func (a *API) ListThreatEntitySets(ctx context.Context, detectorID string, page 
 }
 
 func (a *API) ListThreatIntelSets(ctx context.Context, detectorID string, page driver.Page) ([]string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListThreatIntelSets(ctx, detectorID, page)
 	}
@@ -765,6 +967,9 @@ func (a *API) ListThreatIntelSets(ctx context.Context, detectorID string, page d
 }
 
 func (a *API) ListTrustedEntitySets(ctx context.Context, detectorID string, page driver.Page) ([]string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTrustedEntitySets(ctx, detectorID, page)
 	}
@@ -777,6 +982,9 @@ func (a *API) ListTrustedEntitySets(ctx context.Context, detectorID string, page
 }
 
 func (a *API) SendObjectMalwareScan(ctx context.Context, body json.RawMessage) (json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SendObjectMalwareScan(ctx, body)
 	}
@@ -787,6 +995,9 @@ func (a *API) SendObjectMalwareScan(ctx context.Context, body json.RawMessage) (
 }
 
 func (a *API) StartMalwareScan(ctx context.Context, body json.RawMessage) (json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StartMalwareScan(ctx, body)
 	}
@@ -797,6 +1008,9 @@ func (a *API) StartMalwareScan(ctx context.Context, body json.RawMessage) (json.
 }
 
 func (a *API) StartMonitoringMembers(ctx context.Context, detectorID string, body json.RawMessage) (json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StartMonitoringMembers(ctx, detectorID, body)
 	}
@@ -809,6 +1023,9 @@ func (a *API) StartMonitoringMembers(ctx context.Context, detectorID string, bod
 }
 
 func (a *API) StopMonitoringMembers(ctx context.Context, detectorID string, body json.RawMessage) (json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StopMonitoringMembers(ctx, detectorID, body)
 	}
@@ -821,6 +1038,9 @@ func (a *API) StopMonitoringMembers(ctx context.Context, detectorID string, body
 }
 
 func (a *API) TagResource(ctx context.Context, resourceARN string, body json.RawMessage) (json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TagResource(ctx, resourceARN, body)
 	}
@@ -831,6 +1051,9 @@ func (a *API) TagResource(ctx context.Context, resourceARN string, body json.Raw
 }
 
 func (a *API) UnarchiveFindings(ctx context.Context, detectorID string, body json.RawMessage) (json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UnarchiveFindings(ctx, detectorID, body)
 	}
@@ -843,6 +1066,9 @@ func (a *API) UnarchiveFindings(ctx context.Context, detectorID string, body jso
 }
 
 func (a *API) UntagResource(ctx context.Context, resourceARN string, tagKeys []string) (json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UntagResource(ctx, resourceARN, tagKeys)
 	}
@@ -855,6 +1081,9 @@ func (a *API) UntagResource(ctx context.Context, resourceARN string, tagKeys []s
 }
 
 func (a *API) UpdateDetector(ctx context.Context, in driver.UpdateDetectorInput) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateDetector(ctx, in)
 	}
@@ -865,6 +1094,9 @@ func (a *API) UpdateDetector(ctx context.Context, in driver.UpdateDetectorInput)
 }
 
 func (a *API) UpdateFilter(ctx context.Context, in driver.UpdateFilterInput) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateFilter(ctx, in)
 	}
@@ -875,6 +1107,9 @@ func (a *API) UpdateFilter(ctx context.Context, in driver.UpdateFilterInput) (st
 }
 
 func (a *API) UpdateFindingsFeedback(ctx context.Context, detectorID string, body json.RawMessage) (json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateFindingsFeedback(ctx, detectorID, body)
 	}
@@ -887,6 +1122,9 @@ func (a *API) UpdateFindingsFeedback(ctx context.Context, detectorID string, bod
 }
 
 func (a *API) UpdateIPSet(ctx context.Context, in driver.UpdateIPSetInput) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateIPSet(ctx, in)
 	}
@@ -897,6 +1135,9 @@ func (a *API) UpdateIPSet(ctx context.Context, in driver.UpdateIPSetInput) error
 }
 
 func (a *API) UpdateMalwareProtectionPlan(ctx context.Context, planID string, body json.RawMessage) (json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateMalwareProtectionPlan(ctx, planID, body)
 	}
@@ -909,6 +1150,9 @@ func (a *API) UpdateMalwareProtectionPlan(ctx context.Context, planID string, bo
 }
 
 func (a *API) UpdateMalwareScanSettings(ctx context.Context, detectorID string, body json.RawMessage) (json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateMalwareScanSettings(ctx, detectorID, body)
 	}
@@ -921,6 +1165,9 @@ func (a *API) UpdateMalwareScanSettings(ctx context.Context, detectorID string, 
 }
 
 func (a *API) UpdateMemberDetectors(ctx context.Context, detectorID string, body json.RawMessage) (json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateMemberDetectors(ctx, detectorID, body)
 	}
@@ -933,6 +1180,9 @@ func (a *API) UpdateMemberDetectors(ctx context.Context, detectorID string, body
 }
 
 func (a *API) UpdateOrganizationConfiguration(ctx context.Context, detectorID string, body json.RawMessage) (json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateOrganizationConfiguration(ctx, detectorID, body)
 	}
@@ -945,6 +1195,9 @@ func (a *API) UpdateOrganizationConfiguration(ctx context.Context, detectorID st
 }
 
 func (a *API) UpdatePublishingDestination(ctx context.Context, detectorID string, destinationID string, body json.RawMessage) (json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdatePublishingDestination(ctx, detectorID, destinationID, body)
 	}
@@ -959,6 +1212,9 @@ func (a *API) UpdatePublishingDestination(ctx context.Context, detectorID string
 }
 
 func (a *API) UpdateThreatEntitySet(ctx context.Context, in driver.UpdateThreatEntitySetInput) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateThreatEntitySet(ctx, in)
 	}
@@ -969,6 +1225,9 @@ func (a *API) UpdateThreatEntitySet(ctx context.Context, in driver.UpdateThreatE
 }
 
 func (a *API) UpdateThreatIntelSet(ctx context.Context, in driver.UpdateThreatIntelSetInput) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateThreatIntelSet(ctx, in)
 	}
@@ -979,6 +1238,9 @@ func (a *API) UpdateThreatIntelSet(ctx context.Context, in driver.UpdateThreatIn
 }
 
 func (a *API) UpdateTrustedEntitySet(ctx context.Context, in driver.UpdateTrustedEntitySetInput) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateTrustedEntitySet(ctx, in)
 	}

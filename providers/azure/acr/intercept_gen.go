@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateOrUpdateRegistry(ctx context.Context, rg string, name string, cfg driver.AzureRegistryConfig) (*driver.AzureRegistry, bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateOrUpdateRegistry(ctx, rg, name, cfg)
 	}
@@ -38,6 +42,9 @@ func (a *API) CreateOrUpdateRegistry(ctx context.Context, rg string, name string
 }
 
 func (a *API) CreateOrUpdateReplication(ctx context.Context, rg string, registry string, name string, cfg driver.AzureReplicationConfig) (*driver.AzureReplication, bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateOrUpdateReplication(ctx, rg, registry, name, cfg)
 	}
@@ -50,6 +57,9 @@ func (a *API) CreateOrUpdateReplication(ctx context.Context, rg string, registry
 }
 
 func (a *API) CreateOrUpdateWebhook(ctx context.Context, rg string, registry string, name string, cfg driver.AzureWebhookConfig) (*driver.AzureWebhook, bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateOrUpdateWebhook(ctx, rg, registry, name, cfg)
 	}
@@ -62,6 +72,9 @@ func (a *API) CreateOrUpdateWebhook(ctx context.Context, rg string, registry str
 }
 
 func (a *API) CreateRepository(ctx context.Context, cfg driver.RepositoryConfig) (*driver.Repository, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateRepository(ctx, cfg)
 	}
@@ -72,6 +85,9 @@ func (a *API) CreateRepository(ctx context.Context, cfg driver.RepositoryConfig)
 }
 
 func (a *API) DeleteImage(ctx context.Context, repository string, reference string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteImage(ctx, repository, reference)
 	}
@@ -82,6 +98,9 @@ func (a *API) DeleteImage(ctx context.Context, repository string, reference stri
 }
 
 func (a *API) DeleteLifecyclePolicy(ctx context.Context, repository string) (*driver.LifecyclePolicy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteLifecyclePolicy(ctx, repository)
 	}
@@ -94,6 +113,9 @@ func (a *API) DeleteLifecyclePolicy(ctx context.Context, repository string) (*dr
 }
 
 func (a *API) DeleteRegistry(ctx context.Context, rg string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteRegistry(ctx, rg, name)
 	}
@@ -104,6 +126,9 @@ func (a *API) DeleteRegistry(ctx context.Context, rg string, name string) error 
 }
 
 func (a *API) DeleteReplication(ctx context.Context, rg string, registry string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteReplication(ctx, rg, registry, name)
 	}
@@ -114,6 +139,9 @@ func (a *API) DeleteReplication(ctx context.Context, rg string, registry string,
 }
 
 func (a *API) DeleteRepository(ctx context.Context, name string, force bool) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteRepository(ctx, name, force)
 	}
@@ -124,6 +152,9 @@ func (a *API) DeleteRepository(ctx context.Context, name string, force bool) err
 }
 
 func (a *API) DeleteTag(ctx context.Context, repository string, tag string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteTag(ctx, repository, tag)
 	}
@@ -134,6 +165,9 @@ func (a *API) DeleteTag(ctx context.Context, repository string, tag string) erro
 }
 
 func (a *API) DeleteWebhook(ctx context.Context, rg string, registry string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteWebhook(ctx, rg, registry, name)
 	}
@@ -144,6 +178,9 @@ func (a *API) DeleteWebhook(ctx context.Context, rg string, registry string, nam
 }
 
 func (a *API) EvaluateLifecyclePolicy(ctx context.Context, repository string) ([]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.EvaluateLifecyclePolicy(ctx, repository)
 	}
@@ -154,6 +191,9 @@ func (a *API) EvaluateLifecyclePolicy(ctx context.Context, repository string) ([
 }
 
 func (a *API) GetImage(ctx context.Context, repository string, reference string) (*driver.ImageDetail, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetImage(ctx, repository, reference)
 	}
@@ -166,6 +206,9 @@ func (a *API) GetImage(ctx context.Context, repository string, reference string)
 }
 
 func (a *API) GetImageScanResults(ctx context.Context, repository string, reference string) (*driver.ScanResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetImageScanResults(ctx, repository, reference)
 	}
@@ -178,6 +221,9 @@ func (a *API) GetImageScanResults(ctx context.Context, repository string, refere
 }
 
 func (a *API) GetLifecyclePolicy(ctx context.Context, repository string) (*driver.LifecyclePolicy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetLifecyclePolicy(ctx, repository)
 	}
@@ -190,6 +236,9 @@ func (a *API) GetLifecyclePolicy(ctx context.Context, repository string) (*drive
 }
 
 func (a *API) GetManifestAttributes(ctx context.Context, repository string, digest string) (driver.AzureChangeableAttributes, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetManifestAttributes(ctx, repository, digest)
 	}
@@ -202,6 +251,9 @@ func (a *API) GetManifestAttributes(ctx context.Context, repository string, dige
 }
 
 func (a *API) GetRegistry(ctx context.Context, rg string, name string) (*driver.AzureRegistry, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetRegistry(ctx, rg, name)
 	}
@@ -212,6 +264,9 @@ func (a *API) GetRegistry(ctx context.Context, rg string, name string) (*driver.
 }
 
 func (a *API) GetReplication(ctx context.Context, rg string, registry string, name string) (*driver.AzureReplication, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetReplication(ctx, rg, registry, name)
 	}
@@ -224,6 +279,9 @@ func (a *API) GetReplication(ctx context.Context, rg string, registry string, na
 }
 
 func (a *API) GetRepository(ctx context.Context, name string) (*driver.Repository, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetRepository(ctx, name)
 	}
@@ -234,6 +292,9 @@ func (a *API) GetRepository(ctx context.Context, name string) (*driver.Repositor
 }
 
 func (a *API) GetRepositoryAttributes(ctx context.Context, repository string) (driver.AzureChangeableAttributes, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetRepositoryAttributes(ctx, repository)
 	}
@@ -246,6 +307,9 @@ func (a *API) GetRepositoryAttributes(ctx context.Context, repository string) (d
 }
 
 func (a *API) GetTagAttributes(ctx context.Context, repository string, tag string) (driver.AzureChangeableAttributes, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetTagAttributes(ctx, repository, tag)
 	}
@@ -258,6 +322,9 @@ func (a *API) GetTagAttributes(ctx context.Context, repository string, tag strin
 }
 
 func (a *API) GetWebhook(ctx context.Context, rg string, registry string, name string) (*driver.AzureWebhook, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetWebhook(ctx, rg, registry, name)
 	}
@@ -270,6 +337,9 @@ func (a *API) GetWebhook(ctx context.Context, rg string, registry string, name s
 }
 
 func (a *API) ListImages(ctx context.Context, repository string) ([]driver.ImageDetail, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListImages(ctx, repository)
 	}
@@ -280,6 +350,9 @@ func (a *API) ListImages(ctx context.Context, repository string) ([]driver.Image
 }
 
 func (a *API) ListRegistries(ctx context.Context, rg string) ([]driver.AzureRegistry, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListRegistries(ctx, rg)
 	}
@@ -290,6 +363,9 @@ func (a *API) ListRegistries(ctx context.Context, rg string) ([]driver.AzureRegi
 }
 
 func (a *API) ListRegistryCredentials(ctx context.Context, rg string, name string) (*driver.AzureRegistryCredentials, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListRegistryCredentials(ctx, rg, name)
 	}
@@ -302,6 +378,9 @@ func (a *API) ListRegistryCredentials(ctx context.Context, rg string, name strin
 }
 
 func (a *API) ListRegistryUsages(ctx context.Context, rg string, name string) ([]driver.AzureRegistryUsage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListRegistryUsages(ctx, rg, name)
 	}
@@ -314,6 +393,9 @@ func (a *API) ListRegistryUsages(ctx context.Context, rg string, name string) ([
 }
 
 func (a *API) ListReplications(ctx context.Context, rg string, registry string) ([]driver.AzureReplication, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListReplications(ctx, rg, registry)
 	}
@@ -326,6 +408,9 @@ func (a *API) ListReplications(ctx context.Context, rg string, registry string) 
 }
 
 func (a *API) ListRepositories(ctx context.Context) ([]driver.Repository, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListRepositories(ctx)
 	}
@@ -336,6 +421,9 @@ func (a *API) ListRepositories(ctx context.Context) ([]driver.Repository, error)
 }
 
 func (a *API) ListWebhooks(ctx context.Context, rg string, registry string) ([]driver.AzureWebhook, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListWebhooks(ctx, rg, registry)
 	}
@@ -348,6 +436,9 @@ func (a *API) ListWebhooks(ctx context.Context, rg string, registry string) ([]d
 }
 
 func (a *API) PurgeResourceGroup(ctx context.Context, subscription string, resourceGroup string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PurgeResourceGroup(ctx, subscription, resourceGroup)
 	}
@@ -360,6 +451,9 @@ func (a *API) PurgeResourceGroup(ctx context.Context, subscription string, resou
 }
 
 func (a *API) PutImage(ctx context.Context, manifest *driver.ImageManifest) (*driver.ImageDetail, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutImage(ctx, manifest)
 	}
@@ -370,6 +464,9 @@ func (a *API) PutImage(ctx context.Context, manifest *driver.ImageManifest) (*dr
 }
 
 func (a *API) PutLifecyclePolicy(ctx context.Context, repository string, policy driver.LifecyclePolicy) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutLifecyclePolicy(ctx, repository, policy)
 	}
@@ -380,6 +477,9 @@ func (a *API) PutLifecyclePolicy(ctx context.Context, repository string, policy 
 }
 
 func (a *API) RegenerateRegistryCredential(ctx context.Context, rg string, name string, passwordName string) (*driver.AzureRegistryCredentials, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RegenerateRegistryCredential(ctx, rg, name, passwordName)
 	}
@@ -392,6 +492,9 @@ func (a *API) RegenerateRegistryCredential(ctx context.Context, rg string, name 
 }
 
 func (a *API) StartImageScan(ctx context.Context, repository string, reference string) (*driver.ScanResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StartImageScan(ctx, repository, reference)
 	}
@@ -404,6 +507,9 @@ func (a *API) StartImageScan(ctx context.Context, repository string, reference s
 }
 
 func (a *API) TagImage(ctx context.Context, repository string, sourceRef string, targetTag string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TagImage(ctx, repository, sourceRef, targetTag)
 	}
@@ -416,6 +522,9 @@ func (a *API) TagImage(ctx context.Context, repository string, sourceRef string,
 }
 
 func (a *API) UpdateManifestAttributes(ctx context.Context, repository string, digest string, attrs driver.AzureChangeableAttributes) (driver.AzureChangeableAttributes, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateManifestAttributes(ctx, repository, digest, attrs)
 	}
@@ -430,6 +539,9 @@ func (a *API) UpdateManifestAttributes(ctx context.Context, repository string, d
 }
 
 func (a *API) UpdateRegistry(ctx context.Context, rg string, name string, upd driver.AzureRegistryUpdate) (*driver.AzureRegistry, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateRegistry(ctx, rg, name, upd)
 	}
@@ -442,6 +554,9 @@ func (a *API) UpdateRegistry(ctx context.Context, rg string, name string, upd dr
 }
 
 func (a *API) UpdateReplication(ctx context.Context, rg string, registry string, name string, upd driver.AzureReplicationUpdate) (*driver.AzureReplication, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateReplication(ctx, rg, registry, name, upd)
 	}
@@ -454,6 +569,9 @@ func (a *API) UpdateReplication(ctx context.Context, rg string, registry string,
 }
 
 func (a *API) UpdateRepositoryAttributes(ctx context.Context, repository string, attrs driver.AzureChangeableAttributes) (driver.AzureChangeableAttributes, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateRepositoryAttributes(ctx, repository, attrs)
 	}
@@ -466,6 +584,9 @@ func (a *API) UpdateRepositoryAttributes(ctx context.Context, repository string,
 }
 
 func (a *API) UpdateTagAttributes(ctx context.Context, repository string, tag string, attrs driver.AzureChangeableAttributes) (driver.AzureChangeableAttributes, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateTagAttributes(ctx, repository, tag, attrs)
 	}
@@ -478,6 +599,9 @@ func (a *API) UpdateTagAttributes(ctx context.Context, repository string, tag st
 }
 
 func (a *API) UpdateWebhook(ctx context.Context, rg string, registry string, name string, upd driver.AzureWebhookUpdate) (*driver.AzureWebhook, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateWebhook(ctx, rg, registry, name, upd)
 	}

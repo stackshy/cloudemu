@@ -7,11 +7,12 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -25,6 +26,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateOrUpdate(ctx context.Context, sub string, rg string, name string, in *Input) (Workflow, bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateOrUpdate(ctx, sub, rg, name, in)
 	}
@@ -37,6 +41,9 @@ func (a *API) CreateOrUpdate(ctx context.Context, sub string, rg string, name st
 }
 
 func (a *API) Delete(ctx context.Context, sub string, rg string, name string) (bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Delete(ctx, sub, rg, name)
 	}
@@ -47,6 +54,9 @@ func (a *API) Delete(ctx context.Context, sub string, rg string, name string) (b
 }
 
 func (a *API) Disable(ctx context.Context, sub string, rg string, name string) (Workflow, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Disable(ctx, sub, rg, name)
 	}
@@ -57,6 +67,9 @@ func (a *API) Disable(ctx context.Context, sub string, rg string, name string) (
 }
 
 func (a *API) DiscoverWorkflows(ctx context.Context) ([]Workflow, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DiscoverWorkflows(ctx)
 	}
@@ -67,6 +80,9 @@ func (a *API) DiscoverWorkflows(ctx context.Context) ([]Workflow, error) {
 }
 
 func (a *API) Enable(ctx context.Context, sub string, rg string, name string) (Workflow, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Enable(ctx, sub, rg, name)
 	}
@@ -77,6 +93,9 @@ func (a *API) Enable(ctx context.Context, sub string, rg string, name string) (W
 }
 
 func (a *API) Get(ctx context.Context, sub string, rg string, name string) (Workflow, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Get(ctx, sub, rg, name)
 	}
@@ -87,6 +106,9 @@ func (a *API) Get(ctx context.Context, sub string, rg string, name string) (Work
 }
 
 func (a *API) ListByResourceGroup(ctx context.Context, sub string, rg string) ([]Workflow, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListByResourceGroup(ctx, sub, rg)
 	}
@@ -97,6 +119,9 @@ func (a *API) ListByResourceGroup(ctx context.Context, sub string, rg string) ([
 }
 
 func (a *API) ListBySubscription(ctx context.Context, sub string) ([]Workflow, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListBySubscription(ctx, sub)
 	}
@@ -107,6 +132,9 @@ func (a *API) ListBySubscription(ctx context.Context, sub string) ([]Workflow, e
 }
 
 func (a *API) ListCallbackURL(ctx context.Context, sub string, rg string, name string, triggerName string) (CallbackURL, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListCallbackURL(ctx, sub, rg, name, triggerName)
 	}
@@ -121,6 +149,9 @@ func (a *API) ListCallbackURL(ctx context.Context, sub string, rg string, name s
 }
 
 func (a *API) PurgeResourceGroup(ctx context.Context, sub string, rg string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PurgeResourceGroup(ctx, sub, rg)
 	}
@@ -131,6 +162,9 @@ func (a *API) PurgeResourceGroup(ctx context.Context, sub string, rg string) err
 }
 
 func (a *API) Update(ctx context.Context, sub string, rg string, name string, patch Patch) (Workflow, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Update(ctx, sub, rg, name, patch)
 	}
