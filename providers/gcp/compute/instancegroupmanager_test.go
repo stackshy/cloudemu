@@ -11,7 +11,7 @@ import (
 func TestInstanceGroupManagerCRUD(t *testing.T) {
 	m := newTestMock()
 
-	require.NoError(t, m.CreateInstanceGroupManagerGCP(InstanceGroupManager{
+	require.NoError(t, m.CreateInstanceGroupManagerGCP(t.Context(), InstanceGroupManager{
 		Name: "web-mig", Zone: "us-central1-a", TargetSize: 3, BaseInstanceName: "web",
 	}))
 
@@ -28,7 +28,7 @@ func TestInstanceGroupManagerCRUD(t *testing.T) {
 	// A different zone is a distinct scope.
 	assert.Empty(t, m.ListInstanceGroupManagersGCP("", "us-central1-b"))
 
-	require.NoError(t, m.DeleteInstanceGroupManagerGCP("", "us-central1-a", "web-mig"))
+	require.NoError(t, m.DeleteInstanceGroupManagerGCP(t.Context(), "", "us-central1-a", "web-mig"))
 
 	_, ok = m.GetInstanceGroupManagerGCP("", "us-central1-a", "web-mig")
 	assert.False(t, ok)
@@ -37,32 +37,32 @@ func TestInstanceGroupManagerCRUD(t *testing.T) {
 func TestInstanceGroupManagerDuplicateAndValidation(t *testing.T) {
 	m := newTestMock()
 
-	require.NoError(t, m.CreateInstanceGroupManagerGCP(InstanceGroupManager{Name: "a", Zone: "z1", TargetSize: 1}))
+	require.NoError(t, m.CreateInstanceGroupManagerGCP(t.Context(), InstanceGroupManager{Name: "a", Zone: "z1", TargetSize: 1}))
 
-	err := m.CreateInstanceGroupManagerGCP(InstanceGroupManager{Name: "a", Zone: "z1"})
+	err := m.CreateInstanceGroupManagerGCP(t.Context(), InstanceGroupManager{Name: "a", Zone: "z1"})
 	require.Error(t, err)
 	assert.True(t, cerrors.IsAlreadyExists(err))
 
 	// Same name in another zone is allowed.
-	require.NoError(t, m.CreateInstanceGroupManagerGCP(InstanceGroupManager{Name: "a", Zone: "z2", TargetSize: 1}))
+	require.NoError(t, m.CreateInstanceGroupManagerGCP(t.Context(), InstanceGroupManager{Name: "a", Zone: "z2", TargetSize: 1}))
 
-	assert.True(t, cerrors.IsInvalidArgument(m.CreateInstanceGroupManagerGCP(InstanceGroupManager{Zone: "z1"})))
-	assert.True(t, cerrors.IsInvalidArgument(m.CreateInstanceGroupManagerGCP(InstanceGroupManager{Name: "x"})))
+	assert.True(t, cerrors.IsInvalidArgument(m.CreateInstanceGroupManagerGCP(t.Context(), InstanceGroupManager{Zone: "z1"})))
+	assert.True(t, cerrors.IsInvalidArgument(m.CreateInstanceGroupManagerGCP(t.Context(), InstanceGroupManager{Name: "x"})))
 }
 
 func TestInstanceGroupManagerResize(t *testing.T) {
 	m := newTestMock()
 
-	require.NoError(t, m.CreateInstanceGroupManagerGCP(InstanceGroupManager{Name: "g", Zone: "z1", TargetSize: 1}))
+	require.NoError(t, m.CreateInstanceGroupManagerGCP(t.Context(), InstanceGroupManager{Name: "g", Zone: "z1", TargetSize: 1}))
 
-	require.NoError(t, m.ResizeInstanceGroupManagerGCP("", "z1", "g", 5))
+	require.NoError(t, m.ResizeInstanceGroupManagerGCP(t.Context(), "", "z1", "g", 5))
 
 	got, ok := m.GetInstanceGroupManagerGCP("", "z1", "g")
 	require.True(t, ok)
 	assert.Equal(t, 5, got.TargetSize)
 
-	assert.True(t, cerrors.IsNotFound(m.ResizeInstanceGroupManagerGCP("", "z1", "missing", 2)))
-	assert.True(t, cerrors.IsInvalidArgument(m.ResizeInstanceGroupManagerGCP("", "z1", "g", -1)))
+	assert.True(t, cerrors.IsNotFound(m.ResizeInstanceGroupManagerGCP(t.Context(), "", "z1", "missing", 2)))
+	assert.True(t, cerrors.IsInvalidArgument(m.ResizeInstanceGroupManagerGCP(t.Context(), "", "z1", "g", -1)))
 }
 
 func TestInstanceGroupManagerUpsertPreservesCreatedAt(t *testing.T) {
@@ -85,8 +85,8 @@ func TestInstanceGroupManagerUpsertPreservesCreatedAt(t *testing.T) {
 func TestAllInstanceGroupManagers(t *testing.T) {
 	m := newTestMock()
 
-	require.NoError(t, m.CreateInstanceGroupManagerGCP(InstanceGroupManager{Name: "a", Zone: "z1", TargetSize: 1}))
-	require.NoError(t, m.CreateInstanceGroupManagerGCP(InstanceGroupManager{Name: "b", Zone: "z2", TargetSize: 1}))
+	require.NoError(t, m.CreateInstanceGroupManagerGCP(t.Context(), InstanceGroupManager{Name: "a", Zone: "z1", TargetSize: 1}))
+	require.NoError(t, m.CreateInstanceGroupManagerGCP(t.Context(), InstanceGroupManager{Name: "b", Zone: "z2", TargetSize: 1}))
 
 	assert.Len(t, m.AllInstanceGroupManagersGCP(""), 2)
 }

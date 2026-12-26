@@ -83,11 +83,9 @@ func gcpRows() []servetest.Case {
 		{Name: "gcp/operation/servicenetworking", Create: snOpCreate, Read: snOpRead, Want: snOpWant()},
 		{
 			Name: "gcp/operation/compute", Create: computeOpCreate, Read: computeOpRead, Want: computeOpWant(),
-			Gap: &servetest.Gap{Issues: []string{"C1"}, Symptom: "404"},
 		},
 		{
 			Name: "gcp/operation/compute-zone", Create: zoneOpCreate, Read: zoneOpRead, Want: zoneOpWant(),
-			Gap: &servetest.Gap{Issues: []string{"C1"}, Symptom: "404"},
 		},
 		{Name: "gcp/operation/sql", Create: sqlOpCreate, Read: sqlOpRead, Want: sqlOpWant()},
 		{

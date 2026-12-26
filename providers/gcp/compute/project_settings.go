@@ -1,6 +1,7 @@
 package compute
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/binary"
 	"hash/fnv"
@@ -88,7 +89,9 @@ func (m *Mock) GetProjectSettingsGCP(project string) *ProjectSettings {
 // fingerprint, when non-empty, must match the current one; a mismatch is a
 // FailedPrecondition. GCP-specific; reached via a type assertion from the GCE
 // handler.
-func (m *Mock) SetCommonInstanceMetadataGCP(project, fingerprint string, items []MetadataItem) error {
+//
+//cloudemu:operation compute
+func (m *Mock) SetCommonInstanceMetadataGCP(_ context.Context, project, fingerprint string, items []MetadataItem) error {
 	var opErr error
 
 	items = append([]MetadataItem(nil), items...)
@@ -112,7 +115,9 @@ func (m *Mock) SetCommonInstanceMetadataGCP(project, fingerprint string, items [
 
 // SetDefaultNetworkTierGCP sets the project's default network tier (PREMIUM or
 // STANDARD). GCP-specific; reached via a type assertion from the GCE handler.
-func (m *Mock) SetDefaultNetworkTierGCP(project, tier string) error {
+//
+//cloudemu:operation compute
+func (m *Mock) SetDefaultNetworkTierGCP(_ context.Context, project, tier string) error {
 	if tier != NetworkTierPremium && tier != "STANDARD" {
 		return cerrors.Newf(cerrors.InvalidArgument, "Invalid value for field 'networkTier': '%s'.", tier)
 	}

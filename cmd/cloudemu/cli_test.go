@@ -266,7 +266,6 @@ func TestCLIRestart(t *testing.T) {
 				"--format=value(operationType,status,targetLink.basename())",
 			}},
 			want: `(?m)^insert\s+DONE\s+cli-op-disk$`,
-			gap:  &servetest.Gap{Issues: []string{"C1"}, Symptom: "was not found"},
 		},
 	})
 }
