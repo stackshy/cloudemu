@@ -8,10 +8,10 @@ import (
 	"testing"
 )
 
-// TestServeNeedsEveryListenerListed checks the servers buildServers makes with
+// TestGuardServeListsEveryListener checks the servers buildServers makes with
 // every listener on match the endpoints serve advertises, and that a listener
 // without its own endpoint, or an endpoint without a listener, is refused.
-func TestServeNeedsEveryListenerListed(t *testing.T) {
+func TestGuardServeListsEveryListener(t *testing.T) {
 	app := newTestApp(t, Config{
 		Providers:   []string{providerAWS, providerAzure, providerGCP, providerOCI},
 		Host:        "127.0.0.1",
@@ -38,7 +38,7 @@ func TestServeNeedsEveryListenerListed(t *testing.T) {
 		{"as built", servers, ""},
 		{"a listener with no endpoint", append([]listenerServer{open("extra")}, servers...), `listener "extra"`},
 		{"two listeners behind one endpoint", append([]listenerServer{open(providerAWS)}, servers...), `listener "aws"`},
-		{"an endpoint with no listener", servers[1:], `endpoint "aws"`},
+		{"an endpoint with no listener", servers[1:], `endpoints ["aws"]`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			err := eps.matchServers(tc.servers)

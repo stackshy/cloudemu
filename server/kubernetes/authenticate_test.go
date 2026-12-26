@@ -144,7 +144,8 @@ func TestPathsOutsideAClusterNeedTheAdminToken(t *testing.T) {
 
 	assert.Equal(t, http.StatusUnauthorized, status(t, base+"/openapi/v3", ""))
 	assert.Equal(t, http.StatusOK, status(t, base+"/openapi/v3", adminToken))
-	assert.Equal(t, http.StatusNotFound, status(t, base+"/k8s/missing/api", ""), "an unknown cluster")
+	assert.Equal(t, http.StatusUnauthorized, status(t, base+"/k8s/missing/api", ""), "an unknown cluster, anonymous")
+	assert.Equal(t, http.StatusNotFound, status(t, base+"/k8s/missing/api", "other"), "an unknown cluster, with a token")
 }
 
 // status sends a GET with bearer token ("" sends none) and returns the status.

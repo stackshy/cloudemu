@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
+	"slices"
 	"time"
 )
 
@@ -53,8 +55,8 @@ func (e *endpointSet) matchServers(servers []listenerServer) error {
 		delete(unserved, s.name())
 	}
 
-	for name := range unserved {
-		return fmt.Errorf("%w: endpoint %q has no listener", errUnlistedListener, name)
+	if len(unserved) > 0 {
+		return fmt.Errorf("%w: endpoints %q have no listener", errUnlistedListener, slices.Sorted(maps.Keys(unserved)))
 	}
 
 	return nil
