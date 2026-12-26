@@ -60,5 +60,5 @@ nightly-race/other 1
 # Contrib (realengine) and Contrib (dockerengine): every test of the module,
 # with the real engines and real Docker containers. A step without a matrix
 # names its leg "all".
-contrib-realengine/all 31
+contrib-realengine/all 38
 contrib-dockerengine/all 17

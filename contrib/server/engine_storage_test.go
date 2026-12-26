@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"strings"
 	"testing"
 
 	"cloud.google.com/go/storage"
@@ -79,6 +80,59 @@ func TestStorageRefsDoNotCollideAcrossClouds(t *testing.T) {
 
 		return wantBody(r, "B")
 	})
+}
+
+// TestStorageKeysDoNotCollide puts keys that clean to the same path, and one
+// that climbs into another bucket, into S3 on the localfs storage engine: each
+// object reads back its own body, and deleting one leaves the others.
+func TestStorageKeysDoNotCollide(t *testing.T) {
+	engines := allEnginesOff()
+	engines.storage, engines.storageDir = storageLocalFS, t.TempDir()
+
+	cfg := testConfig(t, engines)
+
+	awsURL, stop := startAWS(t, cfg, mustOptions(t, &cfg))
+	defer stop()
+
+	ctx := t.Context()
+	s3c := s3Client(t, awsURL, aws.Credentials{AccessKeyID: "test", SecretAccessKey: "test"}, false)
+
+	objects := []struct{ bucket, key string }{
+		{"aaa", "../../bbb/current/x"}, {"aaa", "p//q"}, {"aaa", "X"}, {"aaa", "p/q"}, {"aaa", "x"}, {"bbb", "x"},
+	}
+
+	for _, bucket := range []string{"aaa", "bbb"} {
+		if _, err := s3c.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: aws.String(bucket)}); err != nil {
+			t.Fatalf("CreateBucket %s: %v", bucket, err)
+		}
+	}
+
+	for _, o := range objects {
+		if _, err := s3c.PutObject(ctx, &s3.PutObjectInput{
+			Bucket: aws.String(o.bucket), Key: aws.String(o.key), Body: strings.NewReader(o.bucket + " " + o.key),
+		}); err != nil {
+			t.Fatalf("PutObject %s %s: %v", o.bucket, o.key, err)
+		}
+	}
+
+	for i, deleted := range objects {
+		for _, o := range objects[i:] {
+			servetest.Expect(t, nil, fmt.Sprintf("%s %s after %d deletes", o.bucket, o.key, i), func() error {
+				out, err := s3c.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(o.bucket), Key: aws.String(o.key)})
+				if err != nil {
+					return err
+				}
+
+				return wantBody(out.Body, o.bucket+" "+o.key)
+			})
+		}
+
+		if _, err := s3c.DeleteObject(ctx, &s3.DeleteObjectInput{
+			Bucket: aws.String(deleted.bucket), Key: aws.String(deleted.key),
+		}); err != nil {
+			t.Fatalf("DeleteObject %s %s: %v", deleted.bucket, deleted.key, err)
+		}
+	}
 }
 
 // gcsClient returns the real Cloud Storage client for the GCP listener. The
