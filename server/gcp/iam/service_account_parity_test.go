@@ -24,6 +24,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	gcpiam "github.com/stackshy/cloudemu/v2/providers/gcp/iam"
+	oauthprov "github.com/stackshy/cloudemu/v2/providers/gcp/oauth"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	"github.com/stackshy/cloudemu/v2/server/gcp/iam"
 	"github.com/stackshy/cloudemu/v2/server/gcp/oauth"
@@ -740,7 +741,7 @@ func TestRecreateNeverExposesOldKeys(t *testing.T) {
 func TestRecreateRevokesTokensWhenLookupFails(t *testing.T) {
 	drv, _, email, call, tokens := recreateTokenEnv(t)
 
-	old, _, err := tokens.Issue(email, time.Hour)
+	old, err := tokens.IssueAccessToken(context.Background(), email, time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -755,7 +756,7 @@ func TestRecreateRevokesTokensWhenLookupFails(t *testing.T) {
 		t.Fatalf("recreate = %d", code)
 	}
 
-	if _, ok := tokens.Lookup(old); ok {
+	if _, err := tokens.AccessToken(context.Background(), old.Token); err == nil {
 		t.Error("the deleted account's token works for the new account")
 	}
 }
@@ -803,18 +804,18 @@ func TestTokenIssuedDuringRecreateIsRevoked(t *testing.T) {
 		t.Fatalf("token response %s: %v", rec.Body, err)
 	}
 
-	if _, ok := tokens.Lookup(out.AccessToken); ok {
+	if _, err := tokens.AccessToken(context.Background(), out.AccessToken); err == nil {
 		t.Error("the old account's token works for the new account")
 	}
 }
 
-// recreateTokenEnv is recreateEnv with a token store.
+// recreateTokenEnv is recreateEnv with access tokens.
 func recreateTokenEnv(t *testing.T) (drv *hookedIAM, h *iam.Handler, email string,
-	call func(method, path, body string) int, tokens *oauth.Store) {
+	call func(method, path, body string) int, tokens iamdriver.AccessTokens) {
 	t.Helper()
 
-	tokens = oauth.NewStore(nil)
-	drv, h, email, call = recreateEnv(t, iam.WithTokenStore(tokens))
+	tokens = oauthprov.New(config.NewOptions())
+	drv, h, email, call = recreateEnv(t, iam.WithAccessTokens(tokens))
 
 	return drv, h, email, call, tokens
 }
@@ -962,7 +963,7 @@ func TestFailedCreateDoesNotLockUndelete(t *testing.T) {
 func TestDeleteDuringCreateRevokesOldTokens(t *testing.T) {
 	drv, _, email, call, tokens := recreateTokenEnv(t)
 
-	old, _, err := tokens.Issue(email, time.Hour)
+	old, err := tokens.IssueAccessToken(context.Background(), email, time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -979,7 +980,7 @@ func TestDeleteDuringCreateRevokesOldTokens(t *testing.T) {
 		t.Fatalf("create after the delete = %d, want 200", code)
 	}
 
-	if _, ok := tokens.Lookup(old); ok {
+	if _, err := tokens.AccessToken(context.Background(), old.Token); err == nil {
 		t.Error("the deleted account's token works for the new account")
 	}
 }
