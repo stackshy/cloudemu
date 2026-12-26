@@ -37,7 +37,6 @@ import (
 	"strings"
 
 	providerlb "github.com/stackshy/cloudemu/v2/providers/gcp/loadbalancer"
-	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
@@ -80,7 +79,7 @@ type Handler struct {
 
 // New returns a GCP load balancer handler backed by lb.
 func New(lb lbdriver.LoadBalancer) *Handler {
-	return &Handler{lb: lb, iam: resourceiam.New()}
+	return &Handler{lb: lb}
 }
 
 // SetOperationRegistry wires the shared compute-operation registry so the

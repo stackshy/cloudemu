@@ -2,23 +2,23 @@ package resourcemanager
 
 import (
 	"net/http"
-	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	"github.com/stackshy/cloudemu/v2/services/resourcemanager/driver"
 )
 
 // v1Project is the v1 Project wire shape.
 type v1Project struct {
-	ProjectNumber  string            `json:"projectNumber,omitempty"`
-	ProjectID      string            `json:"projectId"`
-	LifecycleState string            `json:"lifecycleState,omitempty"`
-	Name           string            `json:"name,omitempty"`
-	CreateTime     string            `json:"createTime,omitempty"`
-	Labels         map[string]string `json:"labels,omitempty"`
-	Parent         *parentRef        `json:"parent,omitempty"`
+	ProjectNumber  string             `json:"projectNumber,omitempty"`
+	ProjectID      string             `json:"projectId"`
+	LifecycleState string             `json:"lifecycleState,omitempty"`
+	Name           string             `json:"name,omitempty"`
+	CreateTime     string             `json:"createTime,omitempty"`
+	Labels         map[string]string  `json:"labels,omitempty"`
+	Parent         *driver.ResourceID `json:"parent,omitempty"`
 }
 
-func toV1(p *project) v1Project {
+func toV1(p *driver.Project) v1Project {
 	return v1Project{
 		ProjectNumber:  p.Number,
 		ProjectID:      p.ID,
@@ -39,9 +39,9 @@ func (h *Handler) serveV1(w http.ResponseWriter, r *http.Request, rt route) {
 	case r.Method != http.MethodPost:
 		methodNotAllowed(w)
 	case rt.verb == undeleteVerb:
-		h.v1Undelete(w, rt.id)
+		h.v1Undelete(w, r, rt.id)
 	case rt.verb == ancestryVerb:
-		h.v1Ancestry(w, rt.id)
+		h.v1Ancestry(w, r, rt.id)
 	default:
 		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unknown method "+rt.verb)
 	}
@@ -61,15 +61,29 @@ func (h *Handler) v1Collection(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) v1Item(w http.ResponseWriter, r *http.Request, id string) {
 	switch r.Method {
 	case http.MethodGet:
-		gcprest.WriteJSON(w, http.StatusOK, toV1(h.st.get(id)))
+		h.v1Get(w, r, id)
 	case http.MethodPut:
 		h.v1Update(w, r, id)
 	case http.MethodDelete:
-		h.st.remove(id)
+		if _, err := h.crm.DeleteProject(r.Context(), id); err != nil {
+			writeCErr(w, err)
+			return
+		}
+
 		gcprest.WriteJSON(w, http.StatusOK, struct{}{})
 	default:
 		methodNotAllowed(w)
 	}
+}
+
+func (h *Handler) v1Get(w http.ResponseWriter, r *http.Request, id string) {
+	p, err := h.crm.GetProject(r.Context(), id)
+	if err != nil {
+		writeCErr(w, err)
+		return
+	}
+
+	gcprest.WriteJSON(w, http.StatusOK, toV1(p))
 }
 
 func (h *Handler) v1Create(w http.ResponseWriter, r *http.Request) {
@@ -84,15 +98,14 @@ func (h *Handler) v1Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	p, e := h.st.create(&project{ID: in.ProjectID, Name: in.Name, Parent: in.Parent, Labels: in.Labels})
-	if e != nil {
-		writeAPIError(w, e)
+	p, err := h.crm.CreateProject(r.Context(),
+		&driver.CreateProjectInput{ID: in.ProjectID, Name: in.Name, Parent: in.Parent, Labels: in.Labels})
+	if err != nil {
+		writeCErr(w, err)
 		return
 	}
 
-	rec := opRecord{Kind: kindV1Create, Project: p}
-	name := h.st.record(rec)
-	gcprest.WriteJSON(w, http.StatusOK, operationJSON(name, rec))
+	h.writeOp(w, r, kindV1Create, p)
 }
 
 func (h *Handler) v1Update(w http.ResponseWriter, r *http.Request, id string) {
@@ -111,36 +124,39 @@ func (h *Handler) v1Update(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 
-	p, e := h.st.update(id, func(p *project) {
-		if in.Name != "" {
-			p.Name = in.Name
-		}
+	upd := &driver.UpdateProjectInput{Labels: &in.Labels}
+	if in.Name != "" {
+		upd.Name = &in.Name
+	}
 
-		p.Labels = in.Labels
-	})
-	if e != nil {
-		writeAPIError(w, e)
+	p, err := h.crm.UpdateProject(r.Context(), id, upd)
+	if err != nil {
+		writeCErr(w, err)
 		return
 	}
 
 	gcprest.WriteJSON(w, http.StatusOK, toV1(p))
 }
 
-func (h *Handler) v1Undelete(w http.ResponseWriter, id string) {
-	if _, e := h.st.undelete(id); e != nil {
-		writeAPIError(w, e)
+func (h *Handler) v1Undelete(w http.ResponseWriter, r *http.Request, id string) {
+	if _, err := h.crm.UndeleteProject(r.Context(), id); err != nil {
+		writeCErr(w, err)
 		return
 	}
 
 	gcprest.WriteJSON(w, http.StatusOK, struct{}{})
 }
 
-func (h *Handler) v1Ancestry(w http.ResponseWriter, id string) {
-	p := h.st.get(id)
-	chain := []map[string]any{{keyResourceID: map[string]string{keyTypeField: "project", keyID: p.ID}}}
+func (h *Handler) v1Ancestry(w http.ResponseWriter, r *http.Request, id string) {
+	ids, err := h.crm.GetAncestry(r.Context(), id)
+	if err != nil {
+		writeCErr(w, err)
+		return
+	}
 
-	if p.Parent != nil {
-		chain = append(chain, map[string]any{keyResourceID: map[string]string{keyTypeField: p.Parent.Type, keyID: p.Parent.ID}})
+	chain := make([]map[string]driver.ResourceID, 0, len(ids))
+	for _, rid := range ids {
+		chain = append(chain, map[string]driver.ResourceID{keyResourceID: rid})
 	}
 
 	gcprest.WriteJSON(w, http.StatusOK, map[string]any{"ancestor": chain})
@@ -148,8 +164,13 @@ func (h *Handler) v1Ancestry(w http.ResponseWriter, id string) {
 
 func (h *Handler) v1List(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	terms := strings.Fields(q.Get("filter"))
-	all := h.st.list(func(p *project) bool { return matchTerms(p, terms) })
+
+	all, err := h.crm.ListProjects(r.Context(), &driver.ListProjectsInput{Filter: q.Get("filter")})
+	if err != nil {
+		writeCErr(w, err)
+		return
+	}
+
 	page, next := paginate(all, q.Get("pageSize"), q.Get("pageToken"))
 
 	out := make([]v1Project, 0, len(page))
@@ -173,78 +194,4 @@ func firstErr(errs ...*apiError) *apiError {
 	}
 
 	return nil
-}
-
-// matchTerms applies list filter terms (key:value, ANDed). Keys are id, name,
-// lifecycleState/state, parent.type, parent.id and labels.{key}; a bare word
-// matches the id or name.
-func matchTerms(p *project, terms []string) bool {
-	for _, t := range terms {
-		k, v, ok := strings.Cut(t, ":")
-		if !ok {
-			k, v = "", t
-		}
-
-		if !matchTerm(p, strings.ToLower(k), strings.Trim(v, `"`)) {
-			return false
-		}
-	}
-
-	return true
-}
-
-func matchTerm(p *project, k, v string) bool {
-	switch {
-	case k == "":
-		return globMatch(p.ID, v) || globMatch(p.Name, v)
-	case strings.HasPrefix(k, "labels."):
-		got, ok := p.Labels[strings.TrimPrefix(k, "labels.")]
-		return ok && globMatch(got, v)
-	case strings.HasPrefix(k, "parent"):
-		return matchParent(p.Parent, k, v)
-	}
-
-	return matchField(p, k, v)
-}
-
-// matchField handles the plain id, name and state terms.
-func matchField(p *project, k, v string) bool {
-	switch k {
-	case keyID:
-		return globMatch(p.ID, v)
-	case keyName, "displayname":
-		return globMatch(p.Name, v)
-	case "lifecyclestate", "state":
-		return strings.EqualFold(p.State, v)
-	}
-
-	return false
-}
-
-// matchParent handles parent, parent.type and parent.id terms.
-func matchParent(par *parentRef, k, v string) bool {
-	if par == nil {
-		return false
-	}
-
-	switch k {
-	case "parent.type":
-		return par.Type == v
-	case "parent.id":
-		return par.ID == v
-	case "parent":
-		return par.Type+"s/"+par.ID == v
-	}
-
-	return false
-}
-
-// globMatch is a case-insensitive match where a trailing '*' is a prefix wildcard.
-func globMatch(got, want string) bool {
-	got, want = strings.ToLower(got), strings.ToLower(want)
-	if pre, ok := strings.CutSuffix(want, "*"); ok {
-		return strings.HasPrefix(got, pre)
-	}
-
-	return got == want
 }

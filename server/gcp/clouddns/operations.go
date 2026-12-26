@@ -14,6 +14,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	clouddnsprovider "github.com/stackshy/cloudemu/v2/providers/gcp/clouddns"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	dnsdriver "github.com/stackshy/cloudemu/v2/services/dns/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -464,7 +465,7 @@ func (h *Handler) deleteZone(w http.ResponseWriter, r *http.Request, rt *route) 
 		return
 	}
 
-	h.iam.Delete(zoneResource(rt))
+	gcpiam.DeletePolicies(r.Context(), h.iam, zoneResource(rt))
 
 	// Cloud DNS Delete returns an empty 200 body.
 	gcprest.WriteJSON(w, http.StatusOK, struct{}{})

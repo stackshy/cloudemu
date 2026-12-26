@@ -1,0 +1,97 @@
+// Package driver defines the interface and types of Cloud Resource Manager
+// (cloudresourcemanager.googleapis.com) projects.
+package driver
+
+import (
+	"context"
+	"time"
+)
+
+const (
+	// StateActive and StateDeleteRequested are the project lifecycle states.
+	StateActive          = "ACTIVE"
+	StateDeleteRequested = "DELETE_REQUESTED"
+
+	// ImplicitProjectNumber is the number of every project nobody created. GCS
+	// reports the same one on its buckets.
+	ImplicitProjectNumber = "123456789012"
+)
+
+// ResourceID names a node of the resource hierarchy: a project, a folder or an
+// organization.
+type ResourceID struct {
+	Type string `json:"type"`
+	ID   string `json:"id"`
+}
+
+// Project is one project record. Parent is an organization or a folder.
+type Project struct {
+	ID      string
+	Number  string
+	Name    string
+	Parent  *ResourceID
+	Labels  map[string]string
+	State   string
+	Created time.Time
+	Updated time.Time
+	Deleted time.Time
+}
+
+// Operation is a completed long-running operation and the project it produced.
+type Operation struct {
+	Kind    string // operation name prefix: pc (v1 create), cp, up, dp, ud, mp (v3)
+	Project *Project
+}
+
+// CreateProjectInput is a new project. An empty Name defaults to the ID.
+type CreateProjectInput struct {
+	ID     string
+	Name   string
+	Parent *ResourceID
+	Labels map[string]string
+}
+
+// UpdateProjectInput changes a project. Only non-nil fields are applied.
+type UpdateProjectInput struct {
+	Name   *string
+	Labels *map[string]string
+}
+
+// ListProjectsInput selects projects. Every set field must match.
+type ListProjectsInput struct {
+	Parent *ResourceID
+	// Filter is the v1 filter: space-separated key:value terms.
+	Filter string
+	// ActiveOnly leaves out projects in DELETE_REQUESTED.
+	ActiveOnly bool
+}
+
+// ResourceManager is the project lifecycle. An id may be a project id or a
+// project number. A project id nobody created is implicit: it reads ACTIVE.
+//
+//cloudemu:primary
+type ResourceManager interface {
+	GetProject(ctx context.Context, id string) (*Project, error)
+	// GetAncestry returns the project and the resources above it, bottom up.
+	GetAncestry(ctx context.Context, id string) ([]ResourceID, error)
+	// CreateProject registers an ACTIVE project. The id stays reserved after
+	// deletion.
+	CreateProject(ctx context.Context, in *CreateProjectInput) (*Project, error)
+	// UpdateProject changes an ACTIVE project.
+	UpdateProject(ctx context.Context, id string, in *UpdateProjectInput) (*Project, error)
+	// MoveProject puts an ACTIVE project under parent.
+	MoveProject(ctx context.Context, id string, parent ResourceID) (*Project, error)
+	// DeleteProject moves the project to DELETE_REQUESTED. It is idempotent.
+	DeleteProject(ctx context.Context, id string) (*Project, error)
+	// UndeleteProject returns a DELETE_REQUESTED project to ACTIVE.
+	UndeleteProject(ctx context.Context, id string) (*Project, error)
+	// ListProjects returns the created projects in id order.
+	ListProjects(ctx context.Context, in *ListProjectsInput) ([]*Project, error)
+	// SearchProjects returns the created projects a v3 query matches, in id
+	// order.
+	SearchProjects(ctx context.Context, query string) ([]*Project, error)
+
+	// RecordOperation stores a completed operation and returns its name.
+	RecordOperation(ctx context.Context, op Operation) string
+	GetOperation(ctx context.Context, name string) (Operation, error)
+}

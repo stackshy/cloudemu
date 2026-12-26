@@ -37,7 +37,6 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
@@ -146,7 +145,6 @@ func New(n netdriver.Networking, compute instanceLister) *Handler {
 		routers:   newBodyStore(n, resourceRouters),
 		addresses: newAddressStore(n),
 		routes:    newBodyStore(n, resourceRoutes),
-		iam:       resourceiam.New(),
 	}
 }
 
@@ -789,7 +787,7 @@ func (h *Handler) deleteSubnetwork(w http.ResponseWriter, r *http.Request, rp gc
 		return
 	}
 
-	h.iam.Delete(gcpiam.ComputeName(rp))
+	gcpiam.DeletePolicies(r.Context(), h.iam, gcpiam.ComputeName(rp))
 
 	op := h.ops.RecordDone(hostOf(r), rp.Project, gcprest.ScopeRegions, rp.ScopeName,
 		"subnetworks", rp.ResourceName, "delete")
