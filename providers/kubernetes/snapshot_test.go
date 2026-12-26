@@ -93,6 +93,7 @@ var apiServerRuntimeFields = map[string]struct{}{
 	"baseURL":              {}, // host/port differ per run, must NOT persist
 	"restoreHooks":         {}, // callbacks re-registered by the control planes
 	"clock":                {}, // config re-injected before restore
+	"chain":                {}, // interceptors of the constructor's options
 	"admissionEnabled":     {}, // config re-injected before restore
 	"admissionClient":      {}, // runtime *http.Client
 	"lifecycleProgression": {}, // config re-injected before restore

@@ -1455,7 +1455,8 @@ jobs:
             go test -race -count=1 ./internal/lifecycle ./seed ./providers/aws/eventbridge ./providers/aws/lambda ./providers/aws/sns ./providers/aws/cloudwatchlogs ./providers/azure/eventgrid ./providers/azure/monitor ./providers/gcp/monitoring ./providers/gcp/eventarc ./server/azure/eventgrid ./server/aws/cloudwatchlogs
           fi
           if turn; then
-            go test -race -count=1 -run 'TestFailedSaveIsLoud|TestRebuildStopsBackgroundWork|TestEnginesKeptOnResetAndRestore' ./server/serverkit
+            go test -race -count=1 -run 'TestEngineIntercepted' ./providers/kubernetes
+          go test -race -count=1 -run 'TestFailedSaveIsLoud|TestRebuildStopsBackgroundWork|TestEnginesKeptOnResetAndRestore' ./server/serverkit
           fi
           if turn; then
             echo "PR: load rows on a race-built serve"
