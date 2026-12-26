@@ -133,7 +133,7 @@ func lifecycleRows() []lifecycleRow {
 		{Name: "azure-containers-events", Leg: legAzure, Backends: serve},
 		{Name: "azure-core", Leg: legAzure, Backends: serve},
 		{Name: "azure-eventhub", Leg: legAzure, Backends: serve},
-		{Name: "azure-synapse", Leg: legAzure, Backends: serve, Steps: []step{stepInit, stepApply}, Gaps: noSQLControlSetting()},
+		{Name: "azure-synapse", Leg: legAzure, Backends: serve},
 		{Name: "basic", Leg: legAWS, Backends: both},
 		{Name: "cloudwatch-alarms", Leg: legAWS, Backends: both},
 		{Name: "cloudwatch-logs", Leg: legAWS, Backends: both},
@@ -150,14 +150,6 @@ func lifecycleRows() []lifecycleRow {
 		{Name: "networking", Leg: legAWS, Backends: both},
 		{Name: "oci-core", Leg: legOCI, Backends: serve},
 	}
-}
-
-// noSQLControlSetting is def-synapse-msi-sql-control: azurerm writes the
-// managed identity SQL control setting on every workspace apply.
-func noSQLControlSetting() map[step]*servetest.Gap {
-	gap := &servetest.Gap{Issues: []string{"def-synapse-msi-sql-control"}, Symptom: `InvalidResourceType`}
-
-	return map[step]*servetest.Gap{stepApply: gap}
 }
 
 // layerSteps are the steps of the aws-lambda-layer row. An import cannot read

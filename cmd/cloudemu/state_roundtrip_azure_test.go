@@ -91,10 +91,7 @@ func azureRows() []servetest.Case {
 			Create: azSynapseCreate, Read: azSynapseRead,
 			Want: azSynapseWant(),
 		},
-		{
-			Name: "azure/synapse/msi-sql-control", Create: azSQLControlCreate, Read: azSQLControlRead, Want: azSQLControlWant(),
-			Gap: &servetest.Gap{Issues: []string{"def-synapse-msi-sql-control"}, Symptom: `InvalidResourceType`},
-		},
+		{Name: "azure/synapse/msi-sql-control", Create: azSQLControlCreate, Read: azSQLControlRead, Want: azSQLControlWant()},
 		{Name: "azure/iam/role-definition", Create: azRoleCreate, Read: azRoleRead, Check: azRoleCheck, Want: azRoleWant()},
 	}
 }
