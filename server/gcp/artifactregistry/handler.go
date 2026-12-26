@@ -33,18 +33,16 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
 	pathPrefix      = "/v1/projects/"
 	locationsSeg    = "locations"
 	repositoriesSeg = "repositories"
-	operationsSeg   = "operations"
 	dockerImagesSeg = "dockerImages"
 )
 
@@ -58,28 +56,15 @@ type Handler struct {
 
 	// iam stores repository IAM policies keyed by repository resource name.
 	iam gcpiam.Store
-
-	// ops records created operations with the shared poller so a client that
-	// polls the returned operation name gets the typed response (and unknown
-	// names 404). Nil in a standalone package server, where this handler serves
-	// its own /operations/ poll.
-	ops *lro.Registry
-
-	// clock stamps operation ids.
-	clock config.Clock
 }
 
 // New returns an Artifact Registry handler backed by reg.
 func New(reg crdriver.ContainerRegistry) *Handler {
-	return &Handler{registry: reg, clock: config.RealClock{}}
+	return &Handler{registry: reg}
 }
 
 // SetIAMStore wires the shared resource IAM store.
 func (h *Handler) SetIAMStore(s gcpiam.Store) { h.iam = s }
-
-// SetOperationRegistry wires the shared LRO poller so created operations are
-// resolvable (with their response) through the full server's operations host.
-func (h *Handler) SetOperationRegistry(reg *lro.Registry) { h.ops = reg }
 
 type route struct {
 	project    string
@@ -91,7 +76,6 @@ type route struct {
 	pkgSub     string // "versions" | "tags" | ""
 	pkgSubID   string // version or tag id (when pkgSub set)
 	fileID     string // file id (when sub == files)
-	operation  string // operation id when this is an /operations/{op} path
 }
 
 // parseRoute extracts the components of an Artifact Registry v1 path.
@@ -101,24 +85,13 @@ func parseRoute(urlPath string) (route, bool) {
 	}
 
 	parts := strings.Split(strings.TrimPrefix(urlPath, "/v1/"), "/")
-	// parts: [projects, {p}, locations, {l}, {repositories|operations}, ...]
+	// parts: [projects, {p}, locations, {l}, repositories, ...]
 	if len(parts) < minRepoCollectionParts ||
 		parts[0] != "projects" || parts[2] != locationsSeg {
 		return route{}, false
 	}
 
 	rt := route{project: parts[1], location: parts[3]}
-
-	// LRO polling: GAPIC clients (.Wait()) GET the operation returned by a
-	// create/delete. The shared lro handler (registered first) owns these, but
-	// keep the route so a standalone AR handler still answers polls.
-	if parts[4] == operationsSeg {
-		if len(parts) > minRepoCollectionParts {
-			rt.operation = parts[5]
-		}
-
-		return rt, true
-	}
 
 	if parts[4] != repositoriesSeg {
 		return route{}, false
@@ -184,25 +157,10 @@ func splitVerb(seg string) (resource, verb string) {
 
 // Matches claims artifactregistry v1 repository paths. Disjoint from the IAM
 // handler (which matches serviceAccounts|roles at the same prefix).
-//
-// An /operations/{op} path is claimed only when this handler has no shared
-// LRO registry (a standalone package server, which must answer its own polls).
-// In an assembled server h.ops is the same *lro.Registry the shared poller
-// consults, and that poller is registered ahead of this handler, so it always
-// wins first-match-wins routing for every verb (GET/cancel/DELETE) on every
-// operation name, known or not. This handler never needs to (and, per this
-// guard, no longer does) answer for operations it didn't create.
-func (h *Handler) Matches(r *http.Request) bool {
-	rt, ok := parseRoute(r.URL.Path)
-	if !ok {
-		return false
-	}
+func (*Handler) Matches(r *http.Request) bool {
+	_, ok := parseRoute(r.URL.Path)
 
-	if rt.operation != "" && h.ops != nil {
-		return false
-	}
-
-	return true
+	return ok
 }
 
 // ServeHTTP dispatches on method and path shape.
@@ -213,14 +171,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if rt.operation != "" {
-		gcprest.WriteJSON(w, http.StatusOK, operationJSON{
-			Name: "projects/" + rt.project + "/locations/" + rt.location + "/operations/" + rt.operation,
-			Done: true,
-		})
-
-		return
-	}
+	r = r.WithContext(scope.WithRegion(scope.WithProject(r.Context(), rt.project), rt.location))
 
 	if rt.verb != "" {
 		h.serveIAM(w, r, &rt)

@@ -123,6 +123,8 @@ func advancedKindSchema(kind string) (resourceKind, bool) {
 }
 
 // CreateEventarcResource validates and stores a resource.
+//
+//cloudemu:operation lro
 func (m *Mock) CreateEventarcResource(
 	_ context.Context, ref driver.EventarcRef, spec map[string]any, validateOnly bool,
 ) (*driver.EventarcResource, error) {
@@ -312,6 +314,8 @@ func (m *Mock) ListEventarcResources(_ context.Context, ref driver.EventarcRef) 
 }
 
 // UpdateEventarcResource applies a field-masked update.
+//
+//cloudemu:operation lro
 func (m *Mock) UpdateEventarcResource(
 	_ context.Context, ref driver.EventarcRef, spec map[string]any, mask []string, validateOnly bool,
 ) (*driver.EventarcResource, error) {
@@ -403,6 +407,8 @@ func applyMask(schema *resourceKind, dst, src map[string]any, mask []string) err
 }
 
 // DeleteEventarcResource removes a resource.
+//
+//cloudemu:operation lro
 func (m *Mock) DeleteEventarcResource(
 	_ context.Context, ref driver.EventarcRef, etag string, validateOnly bool,
 ) (*driver.EventarcResource, error) {

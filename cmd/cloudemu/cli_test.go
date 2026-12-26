@@ -286,7 +286,6 @@ func TestCLIRestart(t *testing.T) {
 				"--format=value(done,metadata.verb,response.name)",
 			}},
 			want: `(?m)^True\s+create\s+projects/` + defaultProject + `/locations/us-central1/instances/cli-redis$`,
-			gap:  &servetest.Gap{Issues: []string{"C1"}, Symptom: "NOT_FOUND"},
 		},
 	})
 }
