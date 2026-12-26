@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
@@ -61,9 +62,7 @@ func TestPageBlobRejectsOversizedRequest(t *testing.T) {
 	_, err := m.CreatePageBlob(ctx, "c1", "pb", maxPageBlobBytes+pageSize, nil, nil)
 	require.Error(t, err)
 
-	var opErr *driver.BlobOpError
-	require.ErrorAs(t, err, &opErr)
-	assert.Equal(t, "InvalidHeaderValue", opErr.Code)
+	assert.Equal(t, driver.BlobReasonInvalidHeaderValue, cerrors.ReasonOf(err))
 }
 
 func TestPageBlobClearAndCoalesce(t *testing.T) {

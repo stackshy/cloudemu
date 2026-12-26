@@ -2,8 +2,6 @@ package driver
 
 import (
 	"context"
-
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
 
 // RecordChangeAction is what one change of a batch does to its record set.
@@ -34,21 +32,6 @@ type RecordChangeBatcher interface {
 	ApplyRecordChanges(ctx context.Context, zoneID string, changes []RecordChange) error
 }
 
-// CNAMEConflictError reports a change that would leave a CNAME record set
-// beside a record set of another type at one name. It unwraps to a
-// cerrors.FailedPrecondition error; wire handlers use Name to build their
-// cloud's own error.
-type CNAMEConflictError struct {
-	Name string
-}
-
-// Error implements the error interface.
-func (e *CNAMEConflictError) Error() string {
-	return e.Unwrap().Error()
-}
-
-// Unwrap returns the FailedPrecondition error this one stands for.
-func (e *CNAMEConflictError) Unwrap() error {
-	return cerrors.Newf(cerrors.FailedPrecondition,
-		"the resource record set at %s would have a CNAME alongside another type", e.Name)
-}
+// ReasonCNAMEConflict is a FailedPrecondition for a change that would leave a
+// CNAME record set beside a record set of another type at one name.
+const ReasonCNAMEConflict = "CNAMEConflict"

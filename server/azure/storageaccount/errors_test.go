@@ -47,7 +47,7 @@ func TestErrorsGolden(t *testing.T) {
 		writeCreateError(w, err, "name", "subscription")
 	})
 	reason("writeCreateError AccountExistsError{}", func(w http.ResponseWriter, r *http.Request) {
-		writeCreateError(w, &driver.AccountExistsError{}, "name", "subscription")
+		writeCreateError(w, cerrors.NewReason(cerrors.AlreadyExists, driver.AzureReasonAccountExists, servetest.ErrorGoldenMessage).WithDetails(driver.AzureAccountOwner{}), "name", "subscription")
 	})
 	pair("azurearm.WriteChildNotImplemented", func(w http.ResponseWriter, r *http.Request) {
 		azurearm.WriteChildNotImplemented(w, new(azurearm.ResourcePath))

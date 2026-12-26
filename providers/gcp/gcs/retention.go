@@ -19,16 +19,14 @@ var _ interface {
 
 // SetBucketRetentionPolicyGCS sets or updates the bucket retention period (in
 // seconds). A locked policy can only be increased: attempting to shorten or
-// remove it returns a *driver.GCSImmutableError. A period of 0 on an unlocked
+// remove it returns driver.GCSReasonRetentionPolicyNotMet. A period of 0 on an unlocked
 // bucket removes the policy. effectiveTime is stamped once, when the policy is
 // first established, and preserved across later increases.
 func (m *Mock) SetBucketRetentionPolicyGCS(_ context.Context, bucket string, periodSeconds int64) error {
 	return m.editSettings(bucket, func(s *bucketSettings) error {
 		if s.retentionLocked && periodSeconds < s.retentionPeriod {
-			return &driver.GCSImmutableError{
-				Reason:  reasonRetentionNotMet,
-				Message: "cannot shorten or remove a locked retention policy",
-			}
+			return cerrors.NewReason(cerrors.PermissionDenied, driver.GCSReasonRetentionPolicyNotMet,
+				"cannot shorten or remove a locked retention policy")
 		}
 
 		if periodSeconds <= 0 {
@@ -81,29 +79,23 @@ func (m *Mock) BucketRetentionPolicyGCS(_ context.Context, bucket string) (*driv
 	}, nil
 }
 
-// objectImmutable returns a *driver.GCSImmutableError when obj is protected by
+// objectImmutable returns driver.GCSReasonRetentionPolicyNotMet when obj is protected by
 // an active hold or an unelapsed retention period. archiving means the
 // generation is only becoming noncurrent, which object retention permits.
 func (m *Mock) objectImmutable(bkt *bucketMeta, obj *gcsObject, archiving bool) error {
 	if obj.TemporaryHold {
-		return &driver.GCSImmutableError{
-			Reason:  "objectUnderActiveHold",
-			Message: "object is under an active temporary hold and cannot be deleted or overwritten",
-		}
+		return cerrors.NewReason(cerrors.PermissionDenied, driver.GCSReasonObjectUnderActiveHold,
+			"object is under an active temporary hold and cannot be deleted or overwritten")
 	}
 
 	if obj.EventBasedHold {
-		return &driver.GCSImmutableError{
-			Reason:  "objectUnderActiveHold",
-			Message: "object is under an active event-based hold and cannot be deleted or overwritten",
-		}
+		return cerrors.NewReason(cerrors.PermissionDenied, driver.GCSReasonObjectUnderActiveHold,
+			"object is under an active event-based hold and cannot be deleted or overwritten")
 	}
 
 	if until, ok := parseTime(obj.RetainUntil); ok && !archiving && m.opts.Clock.Now().Before(until) {
-		return &driver.GCSImmutableError{
-			Reason:  reasonRetentionNotMet,
-			Message: "object is under a retention configuration and cannot be deleted or overwritten until " + obj.RetainUntil,
-		}
+		return cerrors.NewReason(cerrors.PermissionDenied, driver.GCSReasonRetentionPolicyNotMet,
+			"object is under a retention configuration and cannot be deleted or overwritten until "+obj.RetainUntil)
 	}
 
 	period := bkt.settings.Load().retentionPeriod
@@ -114,11 +106,9 @@ func (m *Mock) objectImmutable(bkt *bucketMeta, obj *gcsObject, archiving bool) 
 	expiry := retentionRefTime(obj).Add(time.Duration(period) * time.Second)
 
 	if m.opts.Clock.Now().UTC().Before(expiry) {
-		return &driver.GCSImmutableError{
-			Reason: reasonRetentionNotMet,
-			Message: "object is subject to the bucket's retention policy and cannot be deleted or " +
-				"overwritten until " + expiry.UTC().Format(gcsTimeFormat),
-		}
+		return cerrors.NewReason(cerrors.PermissionDenied, driver.GCSReasonRetentionPolicyNotMet,
+			"object is subject to the bucket's retention policy and cannot be deleted or "+
+				"overwritten until "+expiry.UTC().Format(gcsTimeFormat))
 	}
 
 	return nil

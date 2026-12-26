@@ -3,7 +3,6 @@ package blobstorage
 import (
 	"context"
 	"maps"
-	"net/http"
 	"sort"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -44,19 +43,15 @@ func (m *Mock) CreatePageBlob(
 	}
 
 	if size < 0 || size%pageSize != 0 {
-		return nil, &driver.BlobOpError{
-			Status: http.StatusBadRequest, Code: codeInvalidHeaderValue,
-			Message: "x-ms-blob-content-length must be a non-negative multiple of 512",
-		}
+		return nil, cerrors.NewReason(cerrors.InvalidArgument, driver.BlobReasonInvalidHeaderValue,
+			"x-ms-blob-content-length must be a non-negative multiple of 512")
 	}
 
 	// Reject an oversized request before building the zeroed content, so a caller
 	// cannot drive an unbounded allocation with a huge content-length header.
 	if size > maxPageBlobBytes {
-		return nil, &driver.BlobOpError{
-			Status: http.StatusBadRequest, Code: codeInvalidHeaderValue,
-			Message: "x-ms-blob-content-length exceeds the maximum page-blob size",
-		}
+		return nil, cerrors.NewReason(cerrors.InvalidArgument, driver.BlobReasonInvalidHeaderValue,
+			"x-ms-blob-content-length exceeds the maximum page-blob size")
 	}
 
 	contentType := octetStream
@@ -95,10 +90,8 @@ func (m *Mock) PutPage(
 ) (*driver.ObjectInfo, error) {
 	return m.writePages(container, blob, start, end, int64(len(data)), func(obj *blobObject) error {
 		if int64(len(data)) != end-start+1 {
-			return &driver.BlobOpError{
-				Status: http.StatusBadRequest, Code: codeInvalidHeaderValue,
-				Message: "Content-Length does not match the x-ms-range span",
-			}
+			return cerrors.NewReason(cerrors.InvalidArgument, driver.BlobReasonInvalidHeaderValue,
+				"Content-Length does not match the x-ms-range span")
 		}
 
 		obj.Data = obj.Data.WriteAt(data, start)
@@ -182,10 +175,7 @@ func (m *Mock) GetPageRanges(_ context.Context, container, blob string) ([]drive
 // that is not a page blob.
 func (*Mock) pageBlob(obj *blobObject) error {
 	if obj.BlobType != blobTypePage {
-		return &driver.BlobOpError{
-			Status: http.StatusConflict, Code: codeInvalidBlobType,
-			Message: msgInvalidBlobType,
-		}
+		return cerrors.NewReason(cerrors.FailedPrecondition, driver.BlobReasonInvalidBlobType, msgInvalidBlobType)
 	}
 
 	return nil
@@ -195,10 +185,7 @@ func (*Mock) pageBlob(obj *blobObject) error {
 // the 512-byte page boundary and the whole range inside the blob.
 func validatePageRange(start, end, size int64) error {
 	if start < 0 || end < start || start%pageSize != 0 || (end+1)%pageSize != 0 || end >= size {
-		return &driver.BlobOpError{
-			Status: http.StatusRequestedRangeNotSatisfiable, Code: "InvalidPageRange",
-			Message: "The page range specified is invalid.",
-		}
+		return cerrors.NewReason(cerrors.InvalidArgument, driver.BlobReasonInvalidPageRange, "The page range specified is invalid.")
 	}
 
 	return nil

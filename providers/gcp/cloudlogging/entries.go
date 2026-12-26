@@ -140,7 +140,7 @@ func (m *Mock) WriteEntries(ctx context.Context, req *driver.WriteEntriesRequest
 	}
 
 	if first != nil {
-		return &driver.EntryErrors{Err: first, Entries: failed}
+		return errors.WithDetail(first, driver.EntryFailures{Entries: failed})
 	}
 
 	return nil

@@ -7,6 +7,7 @@ import (
 
 	osprovider "github.com/stackshy/cloudemu/v2/providers/oci/objectstorage"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
+	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
 // servePARs routes /p and /p/{parId} under a bucket.
@@ -166,7 +167,7 @@ func (h *Handler) redeemPARObject(
 		return
 	}
 
-	if !osprovider.PARAllows(par, r.Method, rt.Rest) {
+	if !osprovider.PARAllows(par, parAccess(r.Method), rt.Rest) {
 		ocirest.WriteError(w, r, http.StatusForbidden, codeNotAuthorized,
 			"pre-authenticated request does not authorize "+r.Method+" on "+rt.Rest)
 
@@ -178,6 +179,18 @@ func (h *Handler) redeemPARObject(
 		h.getObject(w, r, par.Bucket, rt.Rest)
 	default:
 		h.putObject(w, r, par.Bucket, rt.Rest)
+	}
+}
+
+// parAccess is the access the method needs, "" for one no request grants.
+func parAccess(method string) string {
+	switch method {
+	case http.MethodGet, http.MethodHead:
+		return driver.PARAccessRead
+	case http.MethodPut:
+		return driver.PARAccessWrite
+	default:
+		return ""
 	}
 }
 

@@ -1,7 +1,6 @@
 package elbv2
 
 import (
-	"errors"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -19,23 +18,48 @@ const (
 // errorTable holds the ELBv2 error codes of err. The code of a missing, taken or
 // busy resource names its type, which only the message carries.
 func errorTable(err error) wire.Table[awsquery.Entry] {
-	return awsquery.QueryErrors().With(wire.Table[awsquery.Entry]{Codes: map[cerrors.Code]awsquery.Entry{
-		cerrors.NotFound:           {Status: http.StatusBadRequest, Code: notFoundCode(err)},
-		cerrors.AlreadyExists:      {Status: http.StatusBadRequest, Code: duplicateNameCode(err)},
-		cerrors.FailedPrecondition: {Status: http.StatusBadRequest, Code: failedPreconditionCode(err)},
-		cerrors.ResourceExhausted:  {Status: http.StatusBadRequest, Code: "TooManyCertificates"},
-	}, Reasons: awsquery.Reasons(map[int][]string{http.StatusBadRequest: {codeDuplicateTagKeys, codeUnsupportedProtocol}})})
+	return awsquery.QueryErrors().With(wire.Table[awsquery.Entry]{
+		Codes: map[cerrors.Code]awsquery.Entry{
+			cerrors.NotFound:           {Status: http.StatusBadRequest, Code: notFoundCode(err)},
+			cerrors.AlreadyExists:      {Status: http.StatusBadRequest, Code: duplicateNameCode(err)},
+			cerrors.FailedPrecondition: {Status: http.StatusBadRequest, Code: failedPreconditionCode(err)},
+			cerrors.ResourceExhausted:  {Status: http.StatusBadRequest, Code: "TooManyCertificates"},
+		},
+		Reasons: reasonEntries(),
+	})
 }
 
-// writeErr writes err as ELBv2 answers it. A CodedError names its own code.
-func writeErr(w http.ResponseWriter, err error) {
-	errs := errorTable(err)
-
-	var coded *lbdriver.CodedError
-	if errors.As(err, &coded) {
-		errs = errs.With(wire.Table[awsquery.Entry]{Reasons: awsquery.Reasons(map[int][]string{http.StatusBadRequest: {coded.Code}})})
-		err = cerrors.NewReason(cerrors.InvalidArgument, coded.Code, coded.Message)
+// reasonEntries holds the codes that depend only on the reason.
+func reasonEntries() map[string]awsquery.Entry {
+	return map[string]awsquery.Entry{
+		codeDuplicateTagKeys:                            {Status: http.StatusBadRequest, Code: codeDuplicateTagKeys},
+		codeUnsupportedProtocol:                         {Status: http.StatusBadRequest, Code: codeUnsupportedProtocol},
+		lbdriver.ELBReasonInvalidTarget:                 {Status: http.StatusBadRequest, Code: lbdriver.ELBReasonInvalidTarget},
+		lbdriver.ELBReasonTooManyTargets:                {Status: http.StatusBadRequest, Code: lbdriver.ELBReasonTooManyTargets},
+		lbdriver.ELBReasonSSLPolicyNotFound:             {Status: http.StatusBadRequest, Code: lbdriver.ELBReasonSSLPolicyNotFound},
+		lbdriver.ELBReasonTrustStoreNotFound:            {Status: http.StatusBadRequest, Code: lbdriver.ELBReasonTrustStoreNotFound},
+		lbdriver.ELBReasonTrustStoreInUse:               {Status: http.StatusBadRequest, Code: lbdriver.ELBReasonTrustStoreInUse},
+		lbdriver.ELBReasonTrustStoreNotReady:            {Status: http.StatusBadRequest, Code: lbdriver.ELBReasonTrustStoreNotReady},
+		lbdriver.ELBReasonDuplicateTrustStoreName:       {Status: http.StatusBadRequest, Code: lbdriver.ELBReasonDuplicateTrustStoreName},
+		lbdriver.ELBReasonTooManyTrustStores:            {Status: http.StatusBadRequest, Code: lbdriver.ELBReasonTooManyTrustStores},
+		lbdriver.ELBReasonCaBundleNotFound:              {Status: http.StatusBadRequest, Code: lbdriver.ELBReasonCaBundleNotFound},
+		lbdriver.ELBReasonInvalidCaBundle:               {Status: http.StatusBadRequest, Code: lbdriver.ELBReasonInvalidCaBundle},
+		lbdriver.ELBReasonInvalidRevocationContent:      {Status: http.StatusBadRequest, Code: lbdriver.ELBReasonInvalidRevocationContent},
+		lbdriver.ELBReasonRevocationContentNotFound:     {Status: http.StatusBadRequest, Code: lbdriver.ELBReasonRevocationContentNotFound},
+		lbdriver.ELBReasonRevocationIDNotFound:          {Status: http.StatusBadRequest, Code: lbdriver.ELBReasonRevocationIDNotFound},
+		lbdriver.ELBReasonTooManyRevocationEntries:      {Status: http.StatusBadRequest, Code: lbdriver.ELBReasonTooManyRevocationEntries},
+		lbdriver.ELBReasonAssociationNotFound:           {Status: http.StatusBadRequest, Code: lbdriver.ELBReasonAssociationNotFound},
+		lbdriver.ELBReasonDeleteAssociationSameAccount:  {Status: http.StatusBadRequest, Code: lbdriver.ELBReasonDeleteAssociationSameAccount},
+		lbdriver.ELBReasonResourceNotFound:              {Status: http.StatusBadRequest, Code: lbdriver.ELBReasonResourceNotFound},
+		lbdriver.ELBReasonCapacityUnitsLimitExceeded:    {Status: http.StatusBadRequest, Code: lbdriver.ELBReasonCapacityUnitsLimitExceeded},
+		lbdriver.ELBReasonCapacityReservationPending:    {Status: http.StatusBadRequest, Code: lbdriver.ELBReasonCapacityReservationPending},
+		lbdriver.ELBReasonCapacityDecreaseLimitExceeded: {Status: http.StatusBadRequest, Code: lbdriver.ELBReasonCapacityDecreaseLimitExceeded},
+		lbdriver.ELBReasonInvalidConfigurationRequest:   {Status: http.StatusBadRequest, Code: lbdriver.ELBReasonInvalidConfigurationRequest},
+		lbdriver.ELBReasonLoadBalancerNotFound:          {Status: http.StatusBadRequest, Code: lbdriver.ELBReasonLoadBalancerNotFound},
 	}
+}
 
-	awsquery.WriteQueryCErr(w, Namespace, errs, err)
+// writeErr writes err as ELBv2 answers it.
+func writeErr(w http.ResponseWriter, err error) {
+	awsquery.WriteQueryCErr(w, Namespace, errorTable(err), err)
 }

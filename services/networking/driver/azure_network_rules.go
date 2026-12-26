@@ -1,7 +1,6 @@
 package driver
 
 import (
-	"fmt"
 	"net"
 	"strings"
 
@@ -16,11 +15,14 @@ const (
 	AzureMaxSecurityRulePriority = 4096
 )
 
-// ARM codes of the Azure network rules below.
+// Reasons of the Azure network errors. ARM answers each with 400.
 const (
-	AzureCodeSecurityRuleInvalidPriority = "SecurityRuleInvalidPriority"
-	AzureCodeSecurityRuleConflict        = "SecurityRuleConflict"
-	AzureCodeVnetAddressSpacesOverlap    = "VnetAddressSpacesOverlap"
+	AzureReasonSecurityRuleInvalidPriority = "SecurityRuleInvalidPriority"
+	AzureReasonSecurityRuleConflict        = "SecurityRuleConflict"
+	// AzureReasonVnetAddressSpacesOverlap has an AzureOverlappingPrefixes detail.
+	AzureReasonVnetAddressSpacesOverlap = "VnetAddressSpacesOverlap"
+	// AzureReasonNICInUse has an AzureNICHolder detail.
+	AzureReasonNICInUse = "NicInUse"
 )
 
 // AzureReservedSecurityRuleNames are the six default rules every NSG carries;
@@ -32,22 +34,10 @@ func AzureReservedSecurityRuleNames() []string {
 	}
 }
 
-// AzureRuleError is an Azure network rule violation carrying ARM's error
-// code. It unwraps to InvalidArgument, so callers that check only the
-// canonical code keep working; ARM wire handlers answer 400 with Code.
-type AzureRuleError struct {
-	Code    string
-	Message string
-	// Prefixes are the overlapping address prefixes of a
-	// VnetAddressSpacesOverlap error.
+// AzureOverlappingPrefixes is the detail of an
+// AzureReasonVnetAddressSpacesOverlap error.
+type AzureOverlappingPrefixes struct {
 	Prefixes []string
-}
-
-func (e *AzureRuleError) Error() string { return e.Message }
-
-// Unwrap exposes the canonical InvalidArgument code.
-func (e *AzureRuleError) Unwrap() error {
-	return cerrors.New(cerrors.InvalidArgument, e.Message)
 }
 
 // ValidateAzureNSGRule checks rule against the other rules of its NSG: the
@@ -55,9 +45,9 @@ func (e *AzureRuleError) Unwrap() error {
 // priority and direction.
 func ValidateAzureNSGRule(rule *AzureNSGRule, siblings []AzureNSGRule) error {
 	if rule.Priority < AzureMinSecurityRulePriority || rule.Priority > AzureMaxSecurityRulePriority {
-		return &AzureRuleError{Code: AzureCodeSecurityRuleInvalidPriority, Message: fmt.Sprintf(
+		return cerrors.NewReasonf(cerrors.InvalidArgument, AzureReasonSecurityRuleInvalidPriority,
 			"Security rule has invalid Priority. Value provided: %d Allowed range %d-%d.",
-			rule.Priority, AzureMinSecurityRulePriority, AzureMaxSecurityRulePriority)}
+			rule.Priority, AzureMinSecurityRulePriority, AzureMaxSecurityRulePriority)
 	}
 
 	for _, reserved := range AzureReservedSecurityRuleNames() {
@@ -70,8 +60,8 @@ func ValidateAzureNSGRule(rule *AzureNSGRule, siblings []AzureNSGRule) error {
 	for i := range siblings {
 		sib := &siblings[i]
 		if sib.Name != rule.Name && strings.EqualFold(sib.Direction, rule.Direction) && sib.Priority == rule.Priority {
-			return &AzureRuleError{Code: AzureCodeSecurityRuleConflict, Message: "Security rule " + rule.Name +
-				" conflicts with rule " + sib.Name + ". Rules cannot have the same Priority and Direction. To learn more, see aka.ms/nsgrules."}
+			return cerrors.NewReason(cerrors.InvalidArgument, AzureReasonSecurityRuleConflict, "Security rule "+rule.Name+
+				" conflicts with rule "+sib.Name+". Rules cannot have the same Priority and Direction. To learn more, see aka.ms/nsgrules.")
 		}
 	}
 

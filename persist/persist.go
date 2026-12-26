@@ -150,6 +150,17 @@ func (e *RestoreError) Error() string {
 // Unwrap returns the failures, for errors.Is and errors.As.
 func (e *RestoreError) Unwrap() []error { return e.Failures }
 
+// Failures returns the parts of a restore that failed when err holds a
+// *RestoreError, else nil.
+func Failures(err error) []error {
+	var failed *RestoreError
+	if errors.As(err, &failed) {
+		return failed.Failures
+	}
+
+	return nil
+}
+
 // restoreError returns nil when nothing failed.
 func restoreError(failures []error) error {
 	if len(failures) == 0 {

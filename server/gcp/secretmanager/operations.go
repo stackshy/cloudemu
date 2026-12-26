@@ -404,12 +404,11 @@ func (h *Handler) patchSecret(w http.ResponseWriter, r *http.Request, rt *route)
 // and reports whether err was one.
 // The caller maps any other error itself.
 func writePreconditionErr(w http.ResponseWriter, err error) bool {
-	var preErr *secretsdriver.GCPSecretPreconditionError
-	if !errors.As(err, &preErr) {
+	if cerrors.ReasonOf(err) != secretsdriver.GCPReasonEtagMismatch {
 		return false
 	}
 
-	gcprest.WriteError(w, http.StatusBadRequest, "failedPrecondition", preErr.Error())
+	gcprest.WriteError(w, http.StatusBadRequest, "failedPrecondition", cerrors.Message(err))
 
 	return true
 }

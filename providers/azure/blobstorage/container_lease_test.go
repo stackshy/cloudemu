@@ -2,8 +2,6 @@ package blobstorage
 
 import (
 	"context"
-	"errors"
-	"net/http"
 	"sync"
 	"testing"
 	"time"
@@ -11,18 +9,18 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
-func requireOpError(t *testing.T, err error, status int, code string) {
+func requireOpError(t *testing.T, err error, code cerrors.Code, reason string) {
 	t.Helper()
 
-	var opErr *driver.BlobOpError
-	require.True(t, errors.As(err, &opErr), "want *BlobOpError %s, got %v", code, err)
-	assert.Equal(t, status, opErr.Status)
-	assert.Equal(t, code, opErr.Code)
+	require.Error(t, err)
+	assert.Equal(t, code, cerrors.GetCode(err))
+	assert.Equal(t, reason, cerrors.ReasonOf(err))
 }
 
 func TestContainerLeaseLifecycle(t *testing.T) {
@@ -42,12 +40,12 @@ func TestContainerLeaseLifecycle(t *testing.T) {
 	assert.Equal(t, driver.LeaseProperties{Status: "locked", State: "leased", Duration: "fixed"}, props)
 
 	_, err = m.AcquireContainerLease(ctx, "ctr", -1, "")
-	requireOpError(t, err, http.StatusConflict, "LeaseAlreadyPresent")
+	requireOpError(t, err, cerrors.FailedPrecondition, "LeaseAlreadyPresent")
 
 	// Delete must name the lease; a wrong id is a container-operation mismatch.
-	requireOpError(t, m.CheckContainerLease(ctx, "ctr", "", true), http.StatusPreconditionFailed, "LeaseIdMissing")
+	requireOpError(t, m.CheckContainerLease(ctx, "ctr", "", true), cerrors.FailedPrecondition, "LeaseIdMissing")
 	requireOpError(t, m.CheckContainerLease(ctx, "ctr", "other", true),
-		http.StatusPreconditionFailed, "LeaseIdMismatchWithContainerOperation")
+		cerrors.FailedPrecondition, "LeaseIdMismatchWithContainerOperation")
 	require.NoError(t, m.CheckContainerLease(ctx, "ctr", res.LeaseID, true))
 	require.NoError(t, m.CheckContainerLease(ctx, "ctr", "", false))
 
@@ -68,7 +66,7 @@ func TestContainerLeaseLifecycle(t *testing.T) {
 	_, err = m.ReleaseContainerLease(ctx, "ctr", changed.LeaseID)
 	require.NoError(t, err)
 	requireOpError(t, m.CheckContainerLease(ctx, "ctr", changed.LeaseID, true),
-		http.StatusPreconditionFailed, "LeaseNotPresentWithContainerOperation")
+		cerrors.FailedPrecondition, "LeaseNotPresentWithContainerOperation")
 }
 
 func TestContainerLeaseBreakStates(t *testing.T) {
@@ -77,7 +75,7 @@ func TestContainerLeaseBreakStates(t *testing.T) {
 	require.NoError(t, m.CreateBucket(ctx, "ctr"))
 
 	_, err := m.BreakContainerLease(ctx, "ctr", nil)
-	requireOpError(t, err, http.StatusConflict, "LeaseNotPresentWithLeaseOperation")
+	requireOpError(t, err, cerrors.FailedPrecondition, "LeaseNotPresentWithLeaseOperation")
 
 	res, err := m.AcquireContainerLease(ctx, "ctr", -1, "11111111-1111-1111-1111-111111111111")
 	require.NoError(t, err)
@@ -91,10 +89,10 @@ func TestContainerLeaseBreakStates(t *testing.T) {
 	assert.Equal(t, driver.LeaseProperties{Status: "locked", State: "breaking"}, props)
 
 	_, err = m.AcquireContainerLease(ctx, "ctr", -1, "")
-	requireOpError(t, err, http.StatusConflict, "LeaseIsBreakingAndCannotBeAcquired")
+	requireOpError(t, err, cerrors.FailedPrecondition, "LeaseIsBreakingAndCannotBeAcquired")
 
 	_, err = m.ChangeContainerLease(ctx, "ctr", res.LeaseID, "33333333-3333-3333-3333-333333333333")
-	requireOpError(t, err, http.StatusConflict, "LeaseIsBreakingAndCannotBeChanged")
+	requireOpError(t, err, cerrors.FailedPrecondition, "LeaseIsBreakingAndCannotBeChanged")
 
 	clk.Advance(11 * time.Second)
 
@@ -102,10 +100,10 @@ func TestContainerLeaseBreakStates(t *testing.T) {
 	assert.Equal(t, driver.LeaseProperties{Status: "unlocked", State: "broken"}, props)
 
 	_, err = m.RenewContainerLease(ctx, "ctr", res.LeaseID)
-	requireOpError(t, err, http.StatusConflict, "LeaseIsBrokenAndCannotBeRenewed")
+	requireOpError(t, err, cerrors.FailedPrecondition, "LeaseIsBrokenAndCannotBeRenewed")
 
 	_, err = m.AcquireContainerLease(ctx, "ctr", 5, "")
-	requireOpError(t, err, http.StatusBadRequest, "InvalidHeaderValue")
+	requireOpError(t, err, cerrors.InvalidArgument, "InvalidHeaderValue")
 
 	_, err = m.AcquireContainerLease(ctx, "ctr", 30, "")
 	require.NoError(t, err, "a broken lease can be acquired again")
@@ -131,7 +129,7 @@ func TestBlobLeaseProperties(t *testing.T) {
 	assert.Equal(t, driver.LeaseProperties{Status: "locked", State: "leased", Duration: "infinite"}, props)
 
 	_, err = m.AcquireLease(ctx, "ctr", "b", 61, "")
-	requireOpError(t, err, http.StatusBadRequest, "InvalidHeaderValue")
+	requireOpError(t, err, cerrors.InvalidArgument, "InvalidHeaderValue")
 }
 
 func TestContainerLeaseSnapshotRoundTrip(t *testing.T) {
@@ -160,7 +158,7 @@ func TestLeaseHeaderValidation(t *testing.T) {
 	require.NoError(t, m.CreateBucket(ctx, "ctr"))
 
 	_, err := m.AcquireContainerLease(ctx, "ctr", -1, "notaguid")
-	requireOpError(t, err, http.StatusBadRequest, "InvalidHeaderValue")
+	requireOpError(t, err, cerrors.InvalidArgument, "InvalidHeaderValue")
 
 	for _, id := range []string{
 		"11111111-1111-1111-1111-111111111111",
@@ -178,18 +176,18 @@ func TestLeaseHeaderValidation(t *testing.T) {
 	require.NoError(t, err)
 
 	_, err = m.ChangeContainerLease(ctx, "ctr", res.LeaseID, "1111-zzzz")
-	requireOpError(t, err, http.StatusBadRequest, "InvalidHeaderValue")
+	requireOpError(t, err, cerrors.InvalidArgument, "InvalidHeaderValue")
 
 	for _, p := range []int32{-1, 61} {
 		period := p
 		_, err = m.BreakContainerLease(ctx, "ctr", &period)
-		requireOpError(t, err, http.StatusBadRequest, "InvalidHeaderValue")
+		requireOpError(t, err, cerrors.InvalidArgument, "InvalidHeaderValue")
 	}
 
 	require.NoError(t, m.PutObject(ctx, "ctr", "b", []byte("x"), "text/plain", nil))
 
 	_, err = m.AcquireLease(ctx, "ctr", "b", -1, "bad")
-	requireOpError(t, err, http.StatusBadRequest, "InvalidHeaderValue")
+	requireOpError(t, err, cerrors.InvalidArgument, "InvalidHeaderValue")
 }
 
 // Delete Container checks the lease and deletes as one step: whichever of a
@@ -243,7 +241,7 @@ func TestDeleteLeasedContainerRemovesBlobs(t *testing.T) {
 	res, err := m.AcquireContainerLease(ctx, "ctr", -1, "")
 	require.NoError(t, err)
 
-	requireOpError(t, m.DeleteLeasedContainer(ctx, "ctr", ""), http.StatusPreconditionFailed, "LeaseIdMissing")
+	requireOpError(t, m.DeleteLeasedContainer(ctx, "ctr", ""), cerrors.FailedPrecondition, "LeaseIdMissing")
 	require.NoError(t, m.DeleteLeasedContainer(ctx, "ctr", res.LeaseID))
 
 	_, err = m.ContainerLease(ctx, "ctr")

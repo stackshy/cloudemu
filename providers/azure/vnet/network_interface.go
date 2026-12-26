@@ -141,7 +141,7 @@ func (m *Mock) DeleteNetworkInterface(_ context.Context, resourceGroup, name str
 	}
 
 	if nic.VirtualMachineID != "" {
-		return &driver.AzureNICInUseError{ResourceGroup: resourceGroup, Name: name, VMID: nic.VirtualMachineID}
+		return driver.AzureNICInUse(driver.AzureNICHolder{ResourceGroup: resourceGroup, Name: name, VMID: nic.VirtualMachineID})
 	}
 
 	m.nics.Delete(key)
@@ -163,7 +163,7 @@ func (m *Mock) AttachNetworkInterface(_ context.Context, resourceGroup, name, vm
 
 	found := m.nics.Update(nicKey(resourceGroup, name), func(nic *nicData) *nicData {
 		if nic.VirtualMachineID != "" && nic.VirtualMachineID != vmID {
-			opErr = &driver.AzureNICInUseError{ResourceGroup: resourceGroup, Name: name, VMID: nic.VirtualMachineID}
+			opErr = driver.AzureNICInUse(driver.AzureNICHolder{ResourceGroup: resourceGroup, Name: name, VMID: nic.VirtualMachineID})
 
 			return nic
 		}

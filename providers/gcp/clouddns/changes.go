@@ -309,7 +309,8 @@ func (m *Mock) checkCNAME(zoneID string, deletions []driver.RecordInfo, addition
 
 	for i := range additions {
 		if t := types[additions[i].Name]; t[typeCNAME] && len(t) > 1 {
-			return &driver.CNAMEConflictError{Name: additions[i].Name}
+			return cerrors.NewReasonf(cerrors.FailedPrecondition, driver.ReasonCNAMEConflict,
+				"the resource record set at %s would have a CNAME alongside another type", additions[i].Name)
 		}
 	}
 

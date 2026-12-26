@@ -45,7 +45,7 @@ func TestErrorsGolden(t *testing.T) {
 	codes("writeErr", func(w http.ResponseWriter, r *http.Request, err error) { writeErr(w, err) })
 	codes("writeQueryErr", func(w http.ResponseWriter, r *http.Request, err error) { writeQueryErr(w, err) })
 	reason("writeQueryErr MalformedQueryError{}", func(w http.ResponseWriter, r *http.Request) {
-		writeQueryErr(w, &driver.MalformedQueryError{Message: servetest.ErrorGoldenMessage})
+		writeQueryErr(w, cerrors.NewReason(cerrors.InvalidArgument, driver.ReasonMalformedQuery, servetest.ErrorGoldenMessage).WithDetails(driver.QueryCompileError{}))
 	})
 	pair("awsjson.WriteError 400 InvalidOperationException", func(w http.ResponseWriter, r *http.Request) {
 		awsjson.WriteError(w, 400, "InvalidOperationException", servetest.ErrorGoldenMessage)

@@ -5,6 +5,7 @@ import (
 	"strings"
 	"unicode/utf16"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -19,20 +20,13 @@ const (
 	reservedTagPrefix = "aws:"
 )
 
-// S3 error codes for a rejected tag set.
-const (
-	tagErrInvalidTag = "InvalidTag"
-	tagErrBadRequest = "BadRequest"
-)
-
 var (
 	_ driver.ObjectTagValidator = (*Mock)(nil)
 	_ driver.BucketCreator      = (*Mock)(nil)
 )
 
 // ValidateObjectTags implements driver.ObjectTagValidator: it applies the S3
-// object tag rules to tags and returns a *driver.TagError on the first
-// violation. A nil or empty set is valid.
+// object tag rules to tags and reports the first violation. A nil or empty set is valid.
 //
 //cloudemu:nointercept a check that belongs to the intercepted write after it; no AWS operation
 func (*Mock) ValidateObjectTags(tags map[string]string) error {
@@ -40,15 +34,15 @@ func (*Mock) ValidateObjectTags(tags map[string]string) error {
 }
 
 // validateObjectTags checks an object tag set: more than 10 tags is
-// BadRequest; an aws: key prefix or an over-long key or value is InvalidTag.
+// TooManyTags; an aws: key prefix or an over-long key or value is InvalidTag.
 func validateObjectTags(tags map[string]string) error {
 	if len(tags) > maxObjectTags {
-		return &driver.TagError{Code: tagErrBadRequest, Message: "Object tags cannot be greater than 10"}
+		return cerrors.NewReason(cerrors.InvalidArgument, driver.S3ReasonTooManyTags, "Object tags cannot be greater than 10")
 	}
 
 	for k, v := range tags {
 		if strings.HasPrefix(k, reservedTagPrefix) {
-			return &driver.TagError{Code: tagErrInvalidTag, Message: "Your TagKey cannot be prefixed with aws:"}
+			return cerrors.NewReason(cerrors.InvalidArgument, driver.S3ReasonInvalidTag, "Your TagKey cannot be prefixed with aws:")
 		}
 
 		if err := checkTagLengths(k, v); err != nil {
@@ -74,7 +68,7 @@ const (
 func validateBucketTags(tags map[string]string, reservedTagMessage string) error {
 	for k, v := range tags {
 		if strings.HasPrefix(k, reservedTagPrefix) {
-			return &driver.TagError{Code: tagErrInvalidTag, Message: reservedTagMessage}
+			return cerrors.NewReason(cerrors.InvalidArgument, driver.S3ReasonInvalidTag, reservedTagMessage)
 		}
 
 		if err := checkTagLengths(k, v); err != nil {
@@ -88,11 +82,13 @@ func validateBucketTags(tags map[string]string, reservedTagMessage string) error
 // checkTagLengths enforces the 128 (key) / 256 (value) UTF-16 length limits.
 func checkTagLengths(k, v string) error {
 	if utf16Len(k) > maxTagKeyLength {
-		return &driver.TagError{Code: tagErrInvalidTag, Message: "The TagKey you have provided is too long, max 128"}
+		return cerrors.NewReason(cerrors.InvalidArgument, driver.S3ReasonInvalidTag,
+			"The TagKey you have provided is too long, max 128")
 	}
 
 	if utf16Len(v) > maxTagValueLength {
-		return &driver.TagError{Code: tagErrInvalidTag, Message: "The TagValue you have provided is too long, max 256"}
+		return cerrors.NewReason(cerrors.InvalidArgument, driver.S3ReasonInvalidTag,
+			"The TagValue you have provided is too long, max 256")
 	}
 
 	return nil

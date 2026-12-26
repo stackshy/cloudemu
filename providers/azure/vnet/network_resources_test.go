@@ -2,7 +2,6 @@ package vnet
 
 import (
 	"context"
-	"errors"
 	"sync"
 	"testing"
 
@@ -153,15 +152,16 @@ func TestNICInUseError(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, m.AttachNetworkInterface(ctx, "rg", "nic", "vm-1"))
 
-	var inUse *driver.AzureNICInUseError
-
 	err = m.AttachNetworkInterface(ctx, "rg", "nic", "vm-2")
-	require.True(t, errors.As(err, &inUse))
+	assert.Equal(t, driver.AzureReasonNICInUse, cerrors.ReasonOf(err))
+
+	inUse, ok := cerrors.DetailOf[driver.AzureNICHolder](err)
+	require.True(t, ok)
 	assert.Equal(t, "vm-1", inUse.VMID)
 	assert.True(t, cerrors.IsFailedPrecondition(err), "still a FailedPrecondition")
 
 	err = m.DeleteNetworkInterface(ctx, "rg", "nic")
-	require.True(t, errors.As(err, &inUse))
+	assert.Equal(t, driver.AzureReasonNICInUse, cerrors.ReasonOf(err))
 }
 
 func TestNSGRulesEnforcedByProvider(t *testing.T) {
@@ -177,21 +177,16 @@ func TestNSGRulesEnforcedByProvider(t *testing.T) {
 		return driver.AzureNSGRule{Name: name, Priority: prio, Direction: "Inbound", Access: "Allow", Protocol: "Tcp"}
 	}
 
-	var re *driver.AzureRuleError
-
 	err = m.PutAzureNSGMetadata(ctx, sg.ID, driver.AzureNSGMetadata{SecurityRules: []driver.AzureNSGRule{rule("a", 100), rule("b", 100)}})
-	require.True(t, errors.As(err, &re))
-	assert.Equal(t, driver.AzureCodeSecurityRuleConflict, re.Code)
+	assert.Equal(t, driver.AzureReasonSecurityRuleConflict, cerrors.ReasonOf(err))
 
 	require.NoError(t, m.PutAzureNSGMetadata(ctx, sg.ID, driver.AzureNSGMetadata{SecurityRules: []driver.AzureNSGRule{rule("a", 100)}}))
 
 	_, err = m.UpsertAzureNSGRule(ctx, sg.ID, rule("b", 100))
-	require.True(t, errors.As(err, &re))
-	assert.Equal(t, driver.AzureCodeSecurityRuleConflict, re.Code)
+	assert.Equal(t, driver.AzureReasonSecurityRuleConflict, cerrors.ReasonOf(err))
 
 	_, err = m.UpsertAzureNSGRule(ctx, sg.ID, rule("c", 5000))
-	require.True(t, errors.As(err, &re))
-	assert.Equal(t, driver.AzureCodeSecurityRuleInvalidPriority, re.Code)
+	assert.Equal(t, driver.AzureReasonSecurityRuleInvalidPriority, cerrors.ReasonOf(err))
 	assert.True(t, cerrors.IsInvalidArgument(err))
 
 	_, err = m.UpsertAzureNSGRule(ctx, sg.ID, rule("DenyAllInBound", 200))
@@ -211,10 +206,11 @@ func TestPeeringOverlapEnforcedByProvider(t *testing.T) {
 
 	_, err = m.UpsertAzureVNetPeering(ctx, vpc.ID, driver.AzureVNetPeering{Name: "p", RemoteAddressSpace: []string{"10.0.128.0/17"}})
 
-	var re *driver.AzureRuleError
-	require.True(t, errors.As(err, &re))
-	assert.Equal(t, driver.AzureCodeVnetAddressSpacesOverlap, re.Code)
-	assert.Equal(t, []string{"10.0.0.0/16"}, re.Prefixes)
+	assert.Equal(t, driver.AzureReasonVnetAddressSpacesOverlap, cerrors.ReasonOf(err))
+
+	overlap, ok := cerrors.DetailOf[driver.AzureOverlappingPrefixes](err)
+	require.True(t, ok)
+	assert.Equal(t, []string{"10.0.0.0/16"}, overlap.Prefixes)
 
 	_, err = m.UpsertAzureVNetPeering(ctx, vpc.ID, driver.AzureVNetPeering{Name: "p", RemoteAddressSpace: []string{"10.1.0.0/16"}})
 	require.NoError(t, err)

@@ -454,22 +454,12 @@ type ListenerCertificateStore interface {
 	ListListenerCertificates(ctx context.Context, listenerARN string) ([]Certificate, error)
 }
 
-// CodedError is an error that carries the ELBv2 error code it must surface as
-// (InvalidTarget, TooManyTargets, SSLPolicyNotFound). The wire handler reads it
-// with errors.As before the generic canonical-code mapping.
-type CodedError struct {
-	Code    string
-	Message string
-}
-
-// Error implements the error interface.
-func (e *CodedError) Error() string { return e.Code + ": " + e.Message }
-
-// ELBv2 error codes carried by CodedError.
+// Reasons of the ELBv2 errors: the documented ELBv2 error codes.
+// https://docs.aws.amazon.com/elasticloadbalancing/latest/APIReference/CommonErrors.html
 const (
-	ErrCodeInvalidTarget     = "InvalidTarget"
-	ErrCodeTooManyTargets    = "TooManyTargets"
-	ErrCodeSSLPolicyNotFound = "SSLPolicyNotFound"
+	ELBReasonInvalidTarget     = "InvalidTarget"
+	ELBReasonTooManyTargets    = "TooManyTargets"
+	ELBReasonSSLPolicyNotFound = "SSLPolicyNotFound"
 )
 
 // SSLCipher is one cipher of an SSL policy; Priority starts at 1.
@@ -489,7 +479,7 @@ type SSLPolicy struct {
 // SSLPolicyDescriber is implemented by drivers that serve the predefined ELBv2
 // security-policy catalog (DescribeSSLPolicies). An empty names slice returns
 // every policy; an empty lbType matches every load balancer type. An unknown
-// name is a CodedError with ErrCodeSSLPolicyNotFound.
+// name is a NotFound with ELBReasonSSLPolicyNotFound.
 type SSLPolicyDescriber interface {
 	DescribeSSLPolicies(ctx context.Context, names []string, lbType string) ([]SSLPolicy, error)
 }
@@ -608,26 +598,25 @@ type CapacityReservationManager interface {
 	ModifyCapacityReservation(ctx context.Context, lbARN string, minUnits *int32, reset bool) (*CapacityReservation, error)
 }
 
-// ELBv2 error codes for trust stores and capacity reservations, carried by
-// CodedError.
+// Reasons of the ELBv2 trust store and capacity reservation errors.
 const (
-	ErrCodeTrustStoreNotFound            = "TrustStoreNotFound"
-	ErrCodeTrustStoreInUse               = "TrustStoreInUse"
-	ErrCodeTrustStoreNotReady            = "TrustStoreNotReady"
-	ErrCodeDuplicateTrustStoreName       = "DuplicateTrustStoreName"
-	ErrCodeTooManyTrustStores            = "TooManyTrustStores"
-	ErrCodeCaBundleNotFound              = "CaCertificatesBundleNotFound"
-	ErrCodeInvalidCaBundle               = "InvalidCaCertificatesBundle"
-	ErrCodeInvalidRevocationContent      = "InvalidRevocationContent"
-	ErrCodeRevocationContentNotFound     = "RevocationContentNotFound"
-	ErrCodeRevocationIDNotFound          = "RevocationIdNotFound"
-	ErrCodeTooManyRevocationEntries      = "TooManyTrustStoreRevocationEntries"
-	ErrCodeAssociationNotFound           = "AssociationNotFound"
-	ErrCodeDeleteAssociationSameAccount  = "DeleteAssociationSameAccount"
-	ErrCodeResourceNotFound              = "ResourceNotFound"
-	ErrCodeCapacityUnitsLimitExceeded    = "CapacityUnitsLimitExceeded"
-	ErrCodeCapacityReservationPending    = "CapacityReservationPending"
-	ErrCodeCapacityDecreaseLimitExceeded = "CapacityDecreaseRequestLimitExceeded"
-	ErrCodeInvalidConfigurationRequest   = "InvalidConfigurationRequest"
-	ErrCodeLoadBalancerNotFound          = "LoadBalancerNotFound"
+	ELBReasonTrustStoreNotFound            = "TrustStoreNotFound"
+	ELBReasonTrustStoreInUse               = "TrustStoreInUse"
+	ELBReasonTrustStoreNotReady            = "TrustStoreNotReady"
+	ELBReasonDuplicateTrustStoreName       = "DuplicateTrustStoreName"
+	ELBReasonTooManyTrustStores            = "TooManyTrustStores"
+	ELBReasonCaBundleNotFound              = "CaCertificatesBundleNotFound"
+	ELBReasonInvalidCaBundle               = "InvalidCaCertificatesBundle"
+	ELBReasonInvalidRevocationContent      = "InvalidRevocationContent"
+	ELBReasonRevocationContentNotFound     = "RevocationContentNotFound"
+	ELBReasonRevocationIDNotFound          = "RevocationIdNotFound"
+	ELBReasonTooManyRevocationEntries      = "TooManyTrustStoreRevocationEntries"
+	ELBReasonAssociationNotFound           = "AssociationNotFound"
+	ELBReasonDeleteAssociationSameAccount  = "DeleteAssociationSameAccount"
+	ELBReasonResourceNotFound              = "ResourceNotFound"
+	ELBReasonCapacityUnitsLimitExceeded    = "CapacityUnitsLimitExceeded"
+	ELBReasonCapacityReservationPending    = "CapacityReservationPending"
+	ELBReasonCapacityDecreaseLimitExceeded = "CapacityDecreaseRequestLimitExceeded"
+	ELBReasonInvalidConfigurationRequest   = "InvalidConfigurationRequest"
+	ELBReasonLoadBalancerNotFound          = "LoadBalancerNotFound"
 )

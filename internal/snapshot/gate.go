@@ -3,6 +3,7 @@ package snapshot
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -86,6 +87,13 @@ func (e *BusyError) Error() string {
 	}
 
 	return "writers busy: " + strings.Join(labels, ", ")
+}
+
+// IsBusy reports whether err holds a *BusyError.
+func IsBusy(err error) bool {
+	var busy *BusyError
+
+	return errors.As(err, &busy)
 }
 
 // NewGate returns a Gate that takes the ages of its scopes and the drain time

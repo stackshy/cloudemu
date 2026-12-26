@@ -57,7 +57,7 @@ func TestErrorsGolden(t *testing.T) {
 		gcprest.WriteError(w, 501, "notImplemented", servetest.ErrorGoldenMessage)
 	})
 	pair("writeMethodNotAllowed", func(w http.ResponseWriter, r *http.Request) { writeMethodNotAllowed(w) })
-	pair("writePartialError", func(w http.ResponseWriter, r *http.Request) { writePartialError(w, new(driver.EntryErrors)) })
+	pair("writePartialError", func(w http.ResponseWriter, r *http.Request) { writePartialError(w, nil, driver.EntryFailures{}) })
 
 	servetest.CheckErrorsGolden(t, "testdata/errors.golden", *updateErrorsGolden, cases)
 }

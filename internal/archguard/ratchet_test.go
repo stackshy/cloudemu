@@ -290,6 +290,8 @@ func byFile(pos []string) string {
 // in the site or keep "fix it".
 func ratchetRules() map[string]string {
 	return map[string]string{
+		"error_as": "a handler reads a provider error through cerrors (contract 1). Return cerrors.NewReason with a " +
+			"detail from the provider and read it with cerrors.ReasonOf and cerrors.DetailOf",
 		"gate_stages": "every listener runs every gate stage (contract 1). Wire the stage into the listener's gate " +
 			"chain and add a stage line naming its function",
 		"handler_gate_stages": "a handler runs no gate stage of its own; the listener's gate chain authenticates, " +

@@ -2,7 +2,6 @@ package blobstorage
 
 import (
 	"context"
-	"net/http"
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -19,19 +18,13 @@ var _ driver.AzureImmutableBlob = (*Mock)(nil)
 // retain-until instant elapses.
 func immutabilityBlock(obj *blobObject, now time.Time) error {
 	if obj.legalHold {
-		return &driver.BlobOpError{
-			Status:  http.StatusConflict,
-			Code:    "BlobImmutableDueToLegalHold",
-			Message: "This operation is not permitted as the blob is immutable due to one or more legal holds.",
-		}
+		return cerrors.NewReason(cerrors.FailedPrecondition, driver.BlobReasonBlobImmutableDueToLegalHold,
+			"This operation is not permitted as the blob is immutable due to one or more legal holds.")
 	}
 
 	if obj.immutabilityMode != "" && now.Before(obj.immutabilityExpiry) {
-		return &driver.BlobOpError{
-			Status:  http.StatusConflict,
-			Code:    "BlobImmutableDueToPolicy",
-			Message: "This operation is not permitted as the blob is immutable due to a policy.",
-		}
+		return cerrors.NewReason(cerrors.FailedPrecondition, driver.BlobReasonBlobImmutableDueToPolicy,
+			"This operation is not permitted as the blob is immutable due to a policy.")
 	}
 
 	return nil
@@ -112,11 +105,8 @@ func checkLockedPolicy(obj *blobObject, mode string, expiry time.Time) error {
 func (m *Mock) DeleteBlobImmutabilityPolicy(_ context.Context, container, blob string) error {
 	return m.mutateBlob(container, blob, func(_ *containerMeta, obj *blobObject) error {
 		if obj.immutabilityMode == driver.BlobImmutabilityLocked {
-			return &driver.BlobOpError{
-				Status:  http.StatusConflict,
-				Code:    "BlobImmutableDueToPolicy",
-				Message: "This operation is not permitted as the blob is immutable due to a policy.",
-			}
+			return cerrors.NewReason(cerrors.FailedPrecondition, driver.BlobReasonBlobImmutableDueToPolicy,
+				"This operation is not permitted as the blob is immutable due to a policy.")
 		}
 
 		obj.immutabilityMode = ""

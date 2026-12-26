@@ -2,7 +2,6 @@ package gcs
 
 import (
 	"context"
-	"net/http"
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -13,7 +12,6 @@ const (
 	retentionUnlocked   = "Unlocked"
 	retentionLockedMode = "Locked"
 
-	reasonRetentionNotMet = "retentionPolicyNotMet"
 	// maxRetentionYears bounds retainUntilTime.
 	maxRetentionYears = 100
 )
@@ -121,8 +119,5 @@ func invalidRetention(message string) error {
 }
 
 func forbiddenRetention(message string) error {
-	return &driver.GCSAPIError{
-		Status: http.StatusForbidden, Reason: "forbidden", Message: message,
-		Cause: cerrors.New(cerrors.PermissionDenied, message),
-	}
+	return cerrors.NewReason(cerrors.PermissionDenied, driver.GCSReasonForbidden, message)
 }

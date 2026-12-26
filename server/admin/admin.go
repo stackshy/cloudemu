@@ -18,7 +18,6 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/json"
-	"errors"
 	"io"
 	"maps"
 	"net/http"
@@ -350,20 +349,15 @@ func WriteInstalled(w http.ResponseWriter, status string, warnings []string) {
 // 503 with Retry-After when writers were busy, 400 with every failure of a
 // snapshot that does not load, and otherwise status.
 func WriteInstallError(w http.ResponseWriter, status int, err error) {
-	var (
-		busy   *snapshot.BusyError
-		failed *persist.RestoreError
-		body   = map[string]any{errorKey: err.Error()}
-	)
+	body := map[string]any{errorKey: err.Error()}
 
-	switch {
-	case errors.As(err, &busy):
+	if snapshot.IsBusy(err) {
 		w.Header().Set("Retry-After", "1")
 
 		status = http.StatusServiceUnavailable
-	case errors.As(err, &failed):
-		failures := make([]string, len(failed.Failures))
-		for i, f := range failed.Failures {
+	} else if failed := persist.Failures(err); failed != nil {
+		failures := make([]string, len(failed))
+		for i, f := range failed {
 			failures[i] = f.Error()
 		}
 

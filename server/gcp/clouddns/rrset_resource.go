@@ -1,7 +1,6 @@
 package clouddns
 
 import (
-	"errors"
 	"net/http"
 	"slices"
 
@@ -145,8 +144,7 @@ func (h *Handler) changeRRSet(
 			return req, true
 		}
 
-		var cname *dnsdriver.CNAMEConflictError
-		if attempt == rrsetAttempts || !cerrors.IsFailedPrecondition(err) || errors.As(err, &cname) {
+		if attempt == rrsetAttempts || !cerrors.IsFailedPrecondition(err) || cerrors.ReasonOf(err) == dnsdriver.ReasonCNAMEConflict {
 			writeChangeErr(w, err)
 			return nil, false
 		}

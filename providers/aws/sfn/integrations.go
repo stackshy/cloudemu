@@ -186,12 +186,10 @@ func pickStr(cond bool, a, b string) string {
 // serviceError maps a driver error to the integration's <Prefix>.<Name>Exception
 // code with an AWS-SDK-shaped cause.
 func serviceError(c *asl.ServiceCall, err error) *asl.CallError {
-	var ccf *dbdriver.ConditionalCheckFailed
-
 	name := "ServiceException"
 
 	switch {
-	case stderrors.As(err, &ccf):
+	case cerrors.ReasonOf(err) == dbdriver.ReasonConditionalCheckFailed:
 		name = "ConditionalCheckFailedException"
 	case cerrors.IsNotFound(err):
 		name = map[string]string{
@@ -207,7 +205,7 @@ func serviceError(c *asl.ServiceCall, err error) *asl.CallError {
 
 	return &asl.CallError{
 		Code:  errPrefix(c) + "." + name,
-		Cause: fmt.Sprintf("%s (Service: %s, Status Code: %d)", err.Error(), svc, statusBad),
+		Cause: fmt.Sprintf("%s (Service: %s, Status Code: %d)", cerrors.Message(err), svc, statusBad),
 	}
 }
 

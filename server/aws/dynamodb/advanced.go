@@ -3,7 +3,6 @@ package dynamodb
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -528,14 +527,7 @@ func (h *Handler) transactWriteItems(w http.ResponseWriter, r *http.Request) {
 	// idempotent: a replay short-circuits instead of applying the writes again.
 	err := h.writer().TransactWrite(ctx, toDriverTransactOps(ops), req.ClientRequestToken)
 
-	var mismatch *dbdriver.IdempotentParameterMismatch
-	if errors.As(err, &mismatch) {
-		awsjson.WriteError(w, http.StatusBadRequest, "IdempotentParameterMismatchException", mismatch.Error())
-		return
-	}
-
-	var canceled *dbdriver.TransactionCanceled
-	if errors.As(err, &canceled) {
+	if canceled, ok := cerrors.DetailOf[dbdriver.CancellationReasons](err); ok {
 		writeTransactionCancelled(w, buildCancelReasons(len(ops), canceled.FailedConditions))
 		return
 	}

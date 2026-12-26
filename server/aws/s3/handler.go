@@ -458,7 +458,7 @@ func tagSetMap(set []tagXML) (map[string]string, error) {
 
 	for _, t := range set {
 		if _, dup := tags[t.Key]; dup {
-			return nil, &driver.TagError{Code: codeInvalidTag, Message: "Cannot provide multiple Tags with the same key"}
+			return nil, cerrors.NewReason(cerrors.InvalidArgument, driver.S3ReasonInvalidTag, "Cannot provide multiple Tags with the same key")
 		}
 
 		tags[t.Key] = t.Value
@@ -2195,12 +2195,10 @@ func writeDeleteMarker(w http.ResponseWriter, err error, versionID string) bool 
 
 	w.Header().Set("X-Amz-Delete-Marker", "true")
 
-	var dm *driver.DeleteMarkerError
-
-	hasMarker := errors.As(err, &dm)
+	dm, _ := cerrors.DetailOf[driver.DeleteMarkerDetail](err)
 
 	if versionID == "" {
-		if hasMarker && dm.VersionID != "" {
+		if dm.VersionID != "" {
 			w.Header().Set("X-Amz-Version-Id", dm.VersionID)
 		}
 
@@ -2212,7 +2210,7 @@ func writeDeleteMarker(w http.ResponseWriter, err error, versionID string) bool 
 	w.Header().Set("Allow", "DELETE")
 
 	// S3 returns the delete marker's Last-Modified timestamp in the 405 response.
-	if hasMarker && dm.LastModified != "" {
+	if dm.LastModified != "" {
 		w.Header().Set("Last-Modified", wire.ToHTTPDate(dm.LastModified))
 	}
 

@@ -2,11 +2,11 @@ package dynamodb
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"testing"
 	"time"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/database/driver"
@@ -49,8 +49,7 @@ func TestTransactTokenWindowSnapshot(t *testing.T) {
 	e2eRequireNoErr(t, dst.TransactWrite(ctx, add(1), "token"))
 	wantHits(dst, "1")
 
-	var mismatch *driver.IdempotentParameterMismatch
-	if err := dst.TransactWrite(ctx, add(2), "token"); !errors.As(err, &mismatch) {
+	if err := dst.TransactWrite(ctx, add(2), "token"); cerrors.ReasonOf(err) != driver.ReasonIdempotentParameterMismatch {
 		t.Errorf("same token, other request = %v, want IdempotentParameterMismatch", err)
 	}
 

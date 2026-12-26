@@ -2,7 +2,6 @@ package blobstorage
 
 import (
 	"context"
-	"errors"
 	"testing"
 	"time"
 
@@ -115,8 +114,7 @@ func TestStagedBlocksExpire(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var opErr *driver.BlobOpError
-	if err := commitLatest(m, "a", "b"); !errors.As(err, &opErr) || opErr.Code != "InvalidBlockList" {
+	if err := commitLatest(m, "a", "b"); cerrors.ReasonOf(err) != driver.BlobReasonInvalidBlockList {
 		t.Fatalf("commit of expired blocks = %v, want InvalidBlockList", err)
 	}
 

@@ -2,10 +2,10 @@ package vnet
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
@@ -302,11 +302,12 @@ func boolOr(v *bool, def bool) bool {
 // writePeeringErr answers a refused peering; an address-space overlap gets
 // ARM's VnetAddressSpacesOverlap message naming both VNets.
 func writePeeringErr(w http.ResponseWriter, err error, peeringID, localID, remoteID string) {
-	var re *netdriver.AzureRuleError
-	if errors.As(err, &re) && re.Code == netdriver.AzureCodeVnetAddressSpacesOverlap {
-		azurearm.WriteError(w, http.StatusBadRequest, re.Code, "Cannot create or update peering "+peeringID+
+	if cerrors.ReasonOf(err) == netdriver.AzureReasonVnetAddressSpacesOverlap {
+		overlap, _ := cerrors.DetailOf[netdriver.AzureOverlappingPrefixes](err)
+
+		azurearm.WriteError(w, http.StatusBadRequest, codeVnetAddressSpacesOverlap, "Cannot create or update peering "+peeringID+
 			". Virtual networks "+localID+" and "+remoteID+
-			" cannot be peered because their address spaces overlap. Overlapping address prefixes: "+strings.Join(re.Prefixes, ", "))
+			" cannot be peered because their address spaces overlap. Overlapping address prefixes: "+strings.Join(overlap.Prefixes, ", "))
 
 		return
 	}

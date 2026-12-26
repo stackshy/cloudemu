@@ -156,11 +156,9 @@ func writeInvalidObjectState(w http.ResponseWriter, err error) bool {
 		return false
 	}
 
-	doc := invalidObjectStateXML{Code: codeInvalidObjectState, Message: driver.ErrInvalidObjectState.Message}
-
-	var se *driver.InvalidObjectStateError
-	if errors.As(err, &se) {
-		doc.StorageClass = se.StorageClass
+	state, _ := cerrors.DetailOf[driver.ObjectStateDetail](err)
+	doc := invalidObjectStateXML{
+		Code: codeInvalidObjectState, Message: driver.ErrInvalidObjectState.Message, StorageClass: state.StorageClass,
 	}
 
 	denied := errorTable().Resolve(cerrors.NewReason(cerrors.PermissionDenied, doc.Code, doc.Message))

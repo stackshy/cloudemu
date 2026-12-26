@@ -2,7 +2,6 @@ package serverkit
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -315,9 +314,8 @@ func (a *App) dropStopped(snap *persist.Snapshot) (dropped map[string]persist.Pr
 
 // restoreFailures returns what persist.Apply reported, one error per part.
 func restoreFailures(err error) []error {
-	var failed *persist.RestoreError
-	if errors.As(err, &failed) {
-		return failed.Failures
+	if failed := persist.Failures(err); failed != nil {
+		return failed
 	}
 
 	if err != nil {

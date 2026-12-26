@@ -62,13 +62,13 @@ func TestErrorsGolden(t *testing.T) {
 		writeARMCodeError(w, &armCodeErr{code: "NetcfgSubnetRangesOverlap", msg: servetest.ErrorGoldenMessage})
 	})
 	reason("writeARMCodeError AzureRuleError{Code=SecurityRuleConflict}", func(w http.ResponseWriter, r *http.Request) {
-		writeARMCodeError(w, &driver.AzureRuleError{Code: "SecurityRuleConflict", Message: servetest.ErrorGoldenMessage})
+		writeARMCodeError(w, cerrors.NewReason(cerrors.InvalidArgument, driver.AzureReasonSecurityRuleConflict, servetest.ErrorGoldenMessage))
 	})
 	reason("writeARMCodeError AzureRuleError{Code=SecurityRuleInvalidPriority}", func(w http.ResponseWriter, r *http.Request) {
-		writeARMCodeError(w, &driver.AzureRuleError{Code: "SecurityRuleInvalidPriority", Message: servetest.ErrorGoldenMessage})
+		writeARMCodeError(w, cerrors.NewReason(cerrors.InvalidArgument, driver.AzureReasonSecurityRuleInvalidPriority, servetest.ErrorGoldenMessage))
 	})
 	reason("writeARMCodeError AzureRuleError{Code=VnetAddressSpacesOverlap}", func(w http.ResponseWriter, r *http.Request) {
-		writeARMCodeError(w, &driver.AzureRuleError{Code: "VnetAddressSpacesOverlap", Message: servetest.ErrorGoldenMessage})
+		writeARMCodeError(w, cerrors.NewReason(cerrors.InvalidArgument, driver.AzureReasonVnetAddressSpacesOverlap, servetest.ErrorGoldenMessage))
 	})
 	reason("writePeeringErr armCodeErr{code=InUseSubnetCannotBeDeleted}", func(w http.ResponseWriter, r *http.Request) {
 		writePeeringErr(w, &armCodeErr{code: "InUseSubnetCannotBeDeleted", msg: servetest.ErrorGoldenMessage}, "peeringID", "localID", "remoteID")
@@ -80,13 +80,13 @@ func TestErrorsGolden(t *testing.T) {
 		writePeeringErr(w, &armCodeErr{code: "NetcfgSubnetRangesOverlap", msg: servetest.ErrorGoldenMessage}, "peeringID", "localID", "remoteID")
 	})
 	reason("writePeeringErr AzureRuleError{Code=SecurityRuleConflict}", func(w http.ResponseWriter, r *http.Request) {
-		writePeeringErr(w, &driver.AzureRuleError{Code: "SecurityRuleConflict", Message: servetest.ErrorGoldenMessage}, "peeringID", "localID", "remoteID")
+		writePeeringErr(w, cerrors.NewReason(cerrors.InvalidArgument, driver.AzureReasonSecurityRuleConflict, servetest.ErrorGoldenMessage), "peeringID", "localID", "remoteID")
 	})
 	reason("writePeeringErr AzureRuleError{Code=SecurityRuleInvalidPriority}", func(w http.ResponseWriter, r *http.Request) {
-		writePeeringErr(w, &driver.AzureRuleError{Code: "SecurityRuleInvalidPriority", Message: servetest.ErrorGoldenMessage}, "peeringID", "localID", "remoteID")
+		writePeeringErr(w, cerrors.NewReason(cerrors.InvalidArgument, driver.AzureReasonSecurityRuleInvalidPriority, servetest.ErrorGoldenMessage), "peeringID", "localID", "remoteID")
 	})
 	reason("writePeeringErr AzureRuleError{Code=VnetAddressSpacesOverlap}", func(w http.ResponseWriter, r *http.Request) {
-		writePeeringErr(w, &driver.AzureRuleError{Code: "VnetAddressSpacesOverlap", Message: servetest.ErrorGoldenMessage}, "peeringID", "localID", "remoteID")
+		writePeeringErr(w, cerrors.NewReason(cerrors.InvalidArgument, driver.AzureReasonVnetAddressSpacesOverlap, servetest.ErrorGoldenMessage), "peeringID", "localID", "remoteID")
 	})
 	pair("azurearm.WriteChildNotImplemented", func(w http.ResponseWriter, r *http.Request) {
 		azurearm.WriteChildNotImplemented(w, new(azurearm.ResourcePath))

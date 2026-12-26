@@ -2,7 +2,6 @@ package virtualmachines
 
 import (
 	"context"
-	"errors"
 	"sync"
 	"testing"
 
@@ -99,9 +98,8 @@ func TestCreateVMRejectsAttachedNIC(t *testing.T) {
 
 	_, err = m.RunInstances(ctx, nicVMConfig("nic-b", "nic-a"), 1)
 
-	var inUse *netdriver.AzureNICInUseError
-
-	require.ErrorAs(t, err, &inUse)
+	inUse, ok := cerrors.DetailOf[netdriver.AzureNICHolder](err)
+	require.True(t, ok, "error = %v", err)
 	assert.Equal(t, "nic-a", inUse.Name)
 	assert.Equal(t, 1, engine.provisioned, "the second VM must not start")
 
@@ -171,9 +169,7 @@ func checkCreateDeleteOutcome(t *testing.T, m *Mock, net *vnet.Mock, runErr, del
 		return
 	}
 
-	var inUse *netdriver.AzureNICInUseError
-
-	require.True(t, errors.As(delErr, &inUse), "delete error = %v", delErr)
+	require.Equal(t, netdriver.AzureReasonNICInUse, cerrors.ReasonOf(delErr), "delete error = %v", delErr)
 
 	nic, err := net.GetNetworkInterface(context.Background(), rollbackNICRG, "nic-race")
 	require.NoError(t, err)

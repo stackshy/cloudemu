@@ -8,6 +8,7 @@ import (
 	"sync"
 	"testing"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
@@ -44,15 +45,6 @@ func (f fakeFunctions) GetFunction(_ context.Context, name string) (*serverlessd
 	return &serverlessdriver.FunctionInfo{}, nil
 }
 
-func codeOf(err error) string {
-	var coded *driver.CodedError
-	if errors.As(err, &coded) {
-		return coded.Code
-	}
-
-	return ""
-}
-
 func newTargetTG(t *testing.T, m *Mock, name, targetType, protocol string) string {
 	t.Helper()
 
@@ -71,18 +63,18 @@ func TestRegisterTargetsInstanceValidation(t *testing.T) {
 	tgARN := newTargetTG(t, m, "tg", "instance", "HTTP")
 
 	err := m.RegisterTargets(ctx, tgARN, []driver.Target{{ID: "i-nope", Port: 80}})
-	if codeOf(err) != driver.ErrCodeInvalidTarget || !strings.Contains(err.Error(), "i-nope") {
+	if cerrors.ReasonOf(err) != driver.ELBReasonInvalidTarget || !strings.Contains(err.Error(), "i-nope") {
 		t.Fatalf("nonexistent instance: err = %v, want InvalidTarget naming i-nope", err)
 	}
 
 	err = m.RegisterTargets(ctx, tgARN, []driver.Target{{ID: "i-stop"}})
-	if codeOf(err) != driver.ErrCodeInvalidTarget || !strings.Contains(err.Error(), "i-stop") {
+	if cerrors.ReasonOf(err) != driver.ELBReasonInvalidTarget || !strings.Contains(err.Error(), "i-stop") {
 		t.Fatalf("stopped instance: err = %v, want InvalidTarget naming i-stop", err)
 	}
 
 	// A batch with one bad target registers nothing.
 	err = m.RegisterTargets(ctx, tgARN, []driver.Target{{ID: "i-run"}, {ID: "i-nope"}})
-	if codeOf(err) != driver.ErrCodeInvalidTarget {
+	if cerrors.ReasonOf(err) != driver.ELBReasonInvalidTarget {
 		t.Fatalf("mixed batch: err = %v, want InvalidTarget", err)
 	}
 
@@ -109,7 +101,7 @@ func TestRegisterTargetsIPValidation(t *testing.T) {
 	tgARN := newTargetTG(t, m, "tg", "ip", "HTTP")
 
 	for _, id := range []string{"not-an-ip", "8.8.8.8"} {
-		if err := m.RegisterTargets(ctx, tgARN, []driver.Target{{ID: id}}); codeOf(err) != driver.ErrCodeInvalidTarget {
+		if err := m.RegisterTargets(ctx, tgARN, []driver.Target{{ID: id}}); cerrors.ReasonOf(err) != driver.ELBReasonInvalidTarget {
 			t.Fatalf("ip %q: err = %v, want InvalidTarget", id, err)
 		}
 	}
@@ -130,15 +122,15 @@ func TestRegisterTargetsLambdaValidation(t *testing.T) {
 
 	const fnARN = "arn:aws:lambda:us-east-1:123456789012:function:fn"
 
-	if err := m.RegisterTargets(ctx, tgARN, []driver.Target{{ID: "arn:aws:lambda:us-east-1:123456789012:function:gone"}}); codeOf(err) != driver.ErrCodeInvalidTarget {
+	if err := m.RegisterTargets(ctx, tgARN, []driver.Target{{ID: "arn:aws:lambda:us-east-1:123456789012:function:gone"}}); cerrors.ReasonOf(err) != driver.ELBReasonInvalidTarget {
 		t.Fatalf("missing function: err = %v, want InvalidTarget", err)
 	}
 
-	if err := m.RegisterTargets(ctx, tgARN, []driver.Target{{ID: "fn"}}); codeOf(err) != driver.ErrCodeInvalidTarget {
+	if err := m.RegisterTargets(ctx, tgARN, []driver.Target{{ID: "fn"}}); cerrors.ReasonOf(err) != driver.ELBReasonInvalidTarget {
 		t.Fatalf("non-ARN id: err = %v, want InvalidTarget", err)
 	}
 
-	if err := m.RegisterTargets(ctx, tgARN, []driver.Target{{ID: fnARN}, {ID: fnARN + ":v2"}}); codeOf(err) != driver.ErrCodeTooManyTargets {
+	if err := m.RegisterTargets(ctx, tgARN, []driver.Target{{ID: fnARN}, {ID: fnARN + ":v2"}}); cerrors.ReasonOf(err) != driver.ELBReasonTooManyTargets {
 		t.Fatalf("two lambda targets: err = %v, want TooManyTargets", err)
 	}
 
@@ -151,7 +143,7 @@ func TestRegisterTargetsALBValidation(t *testing.T) {
 	lb := createTestLB(m)
 	tgARN := newTargetTG(t, m, "tg", "alb", "TCP")
 
-	if err := m.RegisterTargets(ctx, tgARN, []driver.Target{{ID: "arn:aws:elasticloadbalancing:us-east-1:1:loadbalancer/app/x/y"}}); codeOf(err) != driver.ErrCodeInvalidTarget {
+	if err := m.RegisterTargets(ctx, tgARN, []driver.Target{{ID: "arn:aws:elasticloadbalancing:us-east-1:1:loadbalancer/app/x/y"}}); cerrors.ReasonOf(err) != driver.ELBReasonInvalidTarget {
 		t.Fatalf("missing ALB: err = %v, want InvalidTarget", err)
 	}
 
@@ -178,7 +170,7 @@ func TestRegisterTargetsConcurrentWithValidation(t *testing.T) {
 		go func() {
 			defer wg.Done()
 
-			if err := m.RegisterTargets(ctx, tgARN, []driver.Target{{ID: "i-bad"}}); codeOf(err) != driver.ErrCodeInvalidTarget {
+			if err := m.RegisterTargets(ctx, tgARN, []driver.Target{{ID: "i-bad"}}); cerrors.ReasonOf(err) != driver.ELBReasonInvalidTarget {
 				t.Errorf("err = %v, want InvalidTarget", err)
 			}
 		}()

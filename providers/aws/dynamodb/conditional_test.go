@@ -2,12 +2,12 @@ package dynamodb
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"sync"
 	"sync/atomic"
 	"testing"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/database/driver"
 	"github.com/stackshy/cloudemu/v2/services/database/driver/expr"
 )
@@ -57,8 +57,7 @@ func TestPutItemConditionalPutIfAbsentAtomic(t *testing.T) {
 					return
 				}
 
-				var ccf *driver.ConditionalCheckFailed
-				if !errors.As(err, &ccf) {
+				if cerrors.ReasonOf(err) != driver.ReasonConditionalCheckFailed {
 					t.Errorf("round %d: unexpected error: %v", r, err)
 				}
 			}()
@@ -120,8 +119,7 @@ func TestUpdateItemConditionalOptimisticLockAtomic(t *testing.T) {
 					return
 				}
 
-				var ccf *driver.ConditionalCheckFailed
-				if !errors.As(err, &ccf) {
+				if cerrors.ReasonOf(err) != driver.ReasonConditionalCheckFailed {
 					t.Errorf("round %d: unexpected error: %v", r, err)
 				}
 			}()
@@ -165,8 +163,8 @@ func TestTransactWriteAllOrNothing(t *testing.T) {
 
 	err := m.TransactWrite(ctx, ops, "")
 
-	var canceled *driver.TransactionCanceled
-	if !errors.As(err, &canceled) {
+	canceled, ok := cerrors.DetailOf[driver.CancellationReasons](err)
+	if !ok {
 		t.Fatalf("expected TransactionCanceled, got %v", err)
 	}
 
@@ -222,8 +220,7 @@ func TestTransactWriteConcurrentConflict(t *testing.T) {
 					return
 				}
 
-				var canceled *driver.TransactionCanceled
-				if !errors.As(err, &canceled) {
+				if cerrors.ReasonOf(err) != driver.ReasonTransactionCanceled {
 					t.Errorf("round %d: unexpected error: %v", r, err)
 				}
 			}()

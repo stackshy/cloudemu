@@ -263,23 +263,10 @@ type GCPSecretPatch struct {
 	Etag string
 }
 
-// GCPSecretPreconditionError signals a caller-supplied etag precondition (on a
-// version lifecycle verb, secrets.patch or secrets.delete) that did not match
-// the currently stored resource's etag. Secret Manager answers
-// FAILED_PRECONDITION with HTTP 400, while the shared gcprest mapping sends
-// that code as 409, so providers return this typed error and the handler
-// matches it with errors.As.
-type GCPSecretPreconditionError struct {
-	Message string
-}
-
-func (e *GCPSecretPreconditionError) Error() string {
-	if e.Message == "" {
-		return "etag mismatch"
-	}
-
-	return e.Message
-}
+// GCPReasonEtagMismatch is a FailedPrecondition for a caller-supplied etag (on a
+// version lifecycle verb, secrets.patch or secrets.delete) that does not match
+// the currently stored resource's etag.
+const GCPReasonEtagMismatch = "etagMismatch"
 
 // GCPIAMBinding binds an IAM role to a set of members.
 type GCPIAMBinding struct {
@@ -317,23 +304,23 @@ type GCPSecrets interface {
 	// EnableSecretVersion moves a version to ENABLED. It is idempotent on an
 	// already-enabled version and fails on a DESTROYED one. A non-empty etag
 	// must match the version's currently stored etag or the call fails with a
-	// *GCPSecretPreconditionError; an empty etag always succeeds.
+	// GCPReasonEtagMismatch; an empty etag always succeeds.
 	EnableSecretVersion(ctx context.Context, name, versionID, etag string) (*SecretVersion, error)
 	// DisableSecretVersion moves a version to DISABLED. It fails on a DESTROYED
 	// version. A non-empty etag must match the version's currently stored etag
-	// or the call fails with a *GCPSecretPreconditionError; an empty etag
+	// or the call fails with GCPReasonEtagMismatch; an empty etag
 	// always succeeds.
 	DisableSecretVersion(ctx context.Context, name, versionID, etag string) (*SecretVersion, error)
 	// DestroySecretVersion moves a version to DESTROYED, wipes its payload, and
 	// stamps its destroyTime. With a versionDestroyTtl on the secret it instead
 	// disables the version and schedules the destruction. It fails on an already-DESTROYED version. A
 	// non-empty etag must match the version's currently stored etag or the call
-	// fails with a *GCPSecretPreconditionError; an empty etag always succeeds.
+	// fails with GCPReasonEtagMismatch; an empty etag always succeeds.
 	DestroySecretVersion(ctx context.Context, name, versionID, etag string) (*SecretVersion, error)
 	// PatchSecret applies a partial update (labels, annotations, topics, version
 	// aliases, rotation, expiry) to a secret's metadata, honoring the update
 	// mask. A non-empty patch.Etag must match the secret's currently stored
-	// etag or the call fails with a *GCPSecretPreconditionError.
+	// etag or the call fails with GCPReasonEtagMismatch.
 	PatchSecret(ctx context.Context, name string, patch GCPSecretPatch) (*SecretInfo, error)
 	// GetSecretIAMPolicy returns the secret's stored IAM policy (an empty
 	// versioned policy when none has been set).

@@ -262,3 +262,20 @@ func TestMessageWithReason(t *testing.T) {
 		})
 	}
 }
+
+func TestIsMatchesTheReason(t *testing.T) {
+	sentinel := NewReason(NotFound, "NoSuchBucket", "missing")
+
+	assert.ErrorIs(t, sentinel.WithDetails(1), sentinel)
+	assert.ErrorIs(t, fmt.Errorf("wrap: %w", sentinel.WithDetails(1)), sentinel)
+	assert.NotErrorIs(t, NewReason(NotFound, "NoSuchKey", "missing"), sentinel)
+	assert.NotErrorIs(t, NewReason(FailedPrecondition, "NoSuchBucket", "missing"), sentinel)
+	assert.NotErrorIs(t, New(NotFound, "missing"), New(NotFound, "missing"), "errors without a reason stay distinct")
+	assert.NotErrorIs(t, sentinel, fmt.Errorf("oops"))
+}
+
+func TestWithDetail(t *testing.T) {
+	got := WithDetail(fmt.Errorf("wrap: %w", NewReason(NotFound, "NoSuchKey", "missing")), 7)
+	assert.Equal(t, &Error{Code: NotFound, Reason: "NoSuchKey", Message: "missing", Details: 7}, got)
+	assert.Equal(t, &Error{Code: Internal, Message: "oops", Details: 7}, WithDetail(fmt.Errorf("oops"), 7))
+}

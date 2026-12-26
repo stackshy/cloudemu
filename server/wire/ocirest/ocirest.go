@@ -72,13 +72,13 @@ const (
 	codeTooManyRequests         = "TooManyRequests"
 )
 
-// errorTable holds the OCI answer of every cerrors code.
+// Errors holds the OCI answer of every cerrors code.
 // https://docs.oracle.com/en-us/iaas/Content/API/References/apierrors.htm
 //
 // NotFound and PermissionDenied both yield 404 NotAuthorizedOrNotFound: OCI
 // does not distinguish them, so a caller cannot probe for a resource's
 // existence across a compartment boundary.
-func errorTable() wire.Table[Entry] {
+func Errors() wire.Table[Entry] {
 	return wire.Table[Entry]{Codes: map[cerrors.Code]Entry{
 		cerrors.NotFound:           {http.StatusNotFound, codeNotAuthorizedOrNotFound},
 		cerrors.AlreadyExists:      {http.StatusConflict, "Conflict"},
@@ -97,7 +97,13 @@ func errorTable() wire.Table[Entry] {
 
 // WriteDriverError maps a driver error onto OCI's status and error code.
 func WriteDriverError(w http.ResponseWriter, r *http.Request, err error) {
-	e := errorTable().Resolve(err)
+	WriteDriverErrorFrom(w, r, Errors(), err)
+}
+
+// WriteDriverErrorFrom maps a driver error as errs answers it: the shared
+// answers with the service's own ones.
+func WriteDriverErrorFrom(w http.ResponseWriter, r *http.Request, errs wire.Table[Entry], err error) {
+	e := errs.Resolve(err)
 	WriteError(w, r, e.Status, e.Code, cerrors.Message(err))
 }
 

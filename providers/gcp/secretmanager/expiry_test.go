@@ -30,8 +30,7 @@ func TestPurgeKeepsRecreatedSecret(t *testing.T) {
 	require.NoError(t, err)
 
 	err = m.DeleteSecretWithEtag(ctx, "s", "stale")
-	var pre *driver.GCPSecretPreconditionError
-	require.ErrorAs(t, err, &pre)
+	assert.Equal(t, driver.GCPReasonEtagMismatch, cerrors.ReasonOf(err))
 	require.NoError(t, m.DeleteSecret(ctx, "s"))
 	assert.True(t, cerrors.IsNotFound(m.DeleteSecret(ctx, "s")))
 }

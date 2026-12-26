@@ -2,7 +2,6 @@ package blobstorage
 
 import (
 	"context"
-	"net/http"
 	"strings"
 	"time"
 
@@ -149,17 +148,17 @@ func (l *leaseRecord) grant(now time.Time, leaseID string, durationSeconds int32
 // leaseManagementError builds the 409 Conflict a lease-management call
 // (acquire/renew/change/release/break) returns when it cannot proceed given
 // the current lease state.
-func leaseManagementError(code, msg string) error {
-	return &driver.BlobOpError{Status: http.StatusConflict, Code: code, Message: msg}
+func leaseManagementError(reason, msg string) error {
+	return cerrors.NewReason(cerrors.FailedPrecondition, reason, msg)
 }
 
 func leaseMismatch() error {
-	return leaseManagementError("LeaseIdMismatchWithLeaseOperation",
+	return leaseManagementError(driver.BlobReasonLeaseIDMismatchWithLeaseOperation,
 		"The lease ID specified did not match the lease ID for the resource with the specified lease operation.")
 }
 
 func leaseNotPresent() error {
-	return leaseManagementError("LeaseNotPresentWithLeaseOperation", "There is currently no lease on the resource.")
+	return leaseManagementError(driver.BlobReasonLeaseNotPresentWithLeaseOperation, "There is currently no lease on the resource.")
 }
 
 // validLeaseDuration reports whether d is -1 (infinite) or 15-60 seconds.
@@ -175,10 +174,8 @@ func validLeaseDuration(d int32) error {
 // invalidLeaseHeader is the 400 InvalidHeaderValue a malformed lease header
 // gets.
 func invalidLeaseHeader(header, rule string) error {
-	return &driver.BlobOpError{
-		Status: http.StatusBadRequest, Code: codeInvalidHeaderValue,
-		Message: "The value for one of the HTTP headers is not in the correct format: " + header + " " + rule + ".",
-	}
+	return cerrors.NewReason(cerrors.InvalidArgument, driver.BlobReasonInvalidHeaderValue,
+		"The value for one of the HTTP headers is not in the correct format: "+header+" "+rule+".")
 }
 
 // validProposedLeaseID checks x-ms-proposed-lease-id is a GUID, in any of the
@@ -273,11 +270,11 @@ func (l *leaseRecord) acquire(now time.Time, durationSeconds int32, proposedLeas
 
 	switch l.effectiveState(now) {
 	case leaseStateBreaking:
-		return "", leaseManagementError("LeaseIsBreakingAndCannotBeAcquired",
+		return "", leaseManagementError(driver.BlobReasonLeaseIsBreakingAndCannotBeAcquired,
 			"There is already a lease present and the lease is breaking, so it cannot be acquired.")
 	case leaseStateLeased:
 		if proposedLeaseID == "" || !l.isLease(proposedLeaseID) {
-			return "", leaseManagementError("LeaseAlreadyPresent", "There is already a lease present.")
+			return "", leaseManagementError(driver.BlobReasonLeaseAlreadyPresent, "There is already a lease present.")
 		}
 	}
 
@@ -303,7 +300,7 @@ func (l *leaseRecord) renew(now time.Time, leaseID, lastModified string) error {
 	case leaseID == "" || !l.isLease(leaseID):
 		return leaseMismatch()
 	case state == leaseStateBroken || state == leaseStateBreaking:
-		return leaseManagementError("LeaseIsBrokenAndCannotBeRenewed",
+		return leaseManagementError(driver.BlobReasonLeaseIsBrokenAndCannotBeRenewed,
 			"The lease ID matched, but the lease has been broken explicitly and cannot be renewed.")
 	case state == leaseStateExpired && l.leaseModTimeAtAcquire != lastModified:
 		return leaseMismatch()
@@ -333,7 +330,7 @@ func (l *leaseRecord) change(now time.Time, leaseID, proposedLeaseID string) err
 	case !l.isLease(leaseID) && !l.isLease(proposedLeaseID):
 		return leaseMismatch()
 	case state == leaseStateBreaking:
-		return leaseManagementError("LeaseIsBreakingAndCannotBeChanged",
+		return leaseManagementError(driver.BlobReasonLeaseIsBreakingAndCannotBeChanged,
 			"The lease ID matched, but the lease is currently in breaking state and cannot be changed.")
 	}
 
@@ -418,8 +415,8 @@ func (l *leaseRecord) breakAfter(now time.Time, breakPeriod *int32) time.Duratio
 // writeLeaseError builds the 412 a write that must name the lease returns
 // (see the Delete Blob / Delete Container docs), unlike the 409s of
 // lease-management calls.
-func writeLeaseError(code, msg string) error {
-	return &driver.BlobOpError{Status: http.StatusPreconditionFailed, Code: code, Message: msg}
+func writeLeaseError(reason, msg string) error {
+	return cerrors.NewReason(cerrors.FailedPrecondition, reason, msg)
 }
 
 // check validates a write's x-ms-lease-id against the lease. subject is
@@ -434,7 +431,7 @@ func (l *leaseRecord) check(now time.Time, headerLeaseID, subject string, requir
 				return nil
 			}
 
-			return writeLeaseError("LeaseIdMissing",
+			return writeLeaseError(driver.BlobReasonLeaseIDMissing,
 				"There is currently a lease on the "+subjectNoun(subject)+" and no lease ID was specified in the request.")
 		}
 
@@ -739,10 +736,8 @@ func (m *Mock) deleteContainerBlobs(ctx context.Context, container string) error
 }
 
 func containerBeingDeleted() error {
-	return &driver.BlobOpError{
-		Status: http.StatusConflict, Code: "ContainerBeingDeleted",
-		Message: "The specified container is being deleted.",
-	}
+	return cerrors.NewReason(cerrors.FailedPrecondition, driver.BlobReasonContainerBeingDeleted,
+		"The specified container is being deleted.")
 }
 
 // ContainerLease reports a container's lease state.

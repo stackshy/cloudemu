@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
-	"net/http"
 	"net/url"
 	"sort"
 	"strings"
@@ -335,10 +334,11 @@ func parGrantsWrite(accessType string) bool {
 	return false
 }
 
-// PARAllows reports whether a resolved request authorizes method on object.
+// PARAllows reports whether a resolved request authorizes access
+// (driver.PARAccessRead or driver.PARAccessWrite) to object.
 // An object-scoped PAR names one object; on the AnyObject types objectName is a
 // prefix, as OCI treats it.
-func PARAllows(par *PreauthenticatedRequest, method, object string) bool {
+func PARAllows(par *PreauthenticatedRequest, access, object string) bool {
 	if parScopedToObject(par.AccessType) {
 		if par.ObjectName != object {
 			return false
@@ -347,10 +347,10 @@ func PARAllows(par *PreauthenticatedRequest, method, object string) bool {
 		return false
 	}
 
-	switch method {
-	case http.MethodGet, http.MethodHead:
+	switch access {
+	case driver.PARAccessRead:
 		return parGrantsRead(par.AccessType)
-	case http.MethodPut:
+	case driver.PARAccessWrite:
 		return parGrantsWrite(par.AccessType)
 	default:
 		return false
@@ -384,9 +384,9 @@ func (m *Mock) GeneratePresignedURL(ctx context.Context, req driver.PresignedURL
 	var accessType string
 
 	switch req.Method {
-	case http.MethodGet:
+	case driver.PresignedMethodGet:
 		accessType = PARObjectRead
-	case http.MethodPut:
+	case driver.PresignedMethodPut:
 		accessType = PARObjectWrite
 	default:
 		return nil, cerrors.Newf(cerrors.InvalidArgument, "method must be GET or PUT, got %q", req.Method)

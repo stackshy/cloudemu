@@ -110,6 +110,14 @@ func (e *Error) WithDetails(d any) *Error {
 	return &c
 }
 
+// Is reports whether target names the same documented reason, so a sentinel
+// error matches its copy that carries details.
+func (e *Error) Is(target error) bool {
+	t, ok := target.(*Error)
+
+	return ok && t.Reason != "" && t.Reason == e.Reason && t.Code == e.Code
+}
+
 // New creates a new Error with the given code and message.
 func New(code Code, msg string) *Error {
 	return &Error{Code: code, Message: msg}
@@ -128,6 +136,12 @@ func NewReason(code Code, reason, msg string) *Error {
 // NewReasonf creates a new Error with the given code, documented reason and formatted message.
 func NewReasonf(code Code, reason, format string, args ...any) *Error {
 	return &Error{Code: code, Reason: reason, Message: fmt.Sprintf(format, args...)}
+}
+
+// WithDetail returns an Error with the code, reason and message of err that
+// carries d.
+func WithDetail(err error, d any) *Error {
+	return &Error{Code: GetCode(err), Reason: ReasonOf(err), Message: Message(err), Details: d}
 }
 
 // Message returns the human-readable message of a cloudemu error, without the

@@ -46,7 +46,9 @@ func (m *Mock) checkNICs(ctx context.Context, refs []driver.AzureNICRef, vmID st
 		}
 
 		if nic.VirtualMachineID != "" && nic.VirtualMachineID != vmID {
-			return &netdriver.AzureNICInUseError{ResourceGroup: ref.ResourceGroup, Name: ref.Name, VMID: nic.VirtualMachineID}
+			return netdriver.AzureNICInUse(netdriver.AzureNICHolder{
+				ResourceGroup: ref.ResourceGroup, Name: ref.Name, VMID: nic.VirtualMachineID,
+			})
 		}
 	}
 

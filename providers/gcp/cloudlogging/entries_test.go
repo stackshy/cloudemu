@@ -2,7 +2,6 @@ package cloudlogging
 
 import (
 	"context"
-	stderrors "errors"
 	"strings"
 	"testing"
 	"time"
@@ -67,9 +66,8 @@ func TestWriteEntriesPartialSuccessAndDryRun(t *testing.T) {
 
 	req := &driver.WriteEntriesRequest{LogName: entriesLog, Entries: entries, PartialSuccess: true, DryRun: true}
 
-	var partial *driver.EntryErrors
-
-	require.True(t, stderrors.As(m.WriteEntries(context.Background(), req), &partial))
+	partial, ok := errors.DetailOf[driver.EntryFailures](m.WriteEntries(context.Background(), req))
+	require.True(t, ok)
 	assert.Contains(t, partial.Entries, 1)
 	assert.Empty(t, list(t, m, ""), "dryRun writes nothing")
 

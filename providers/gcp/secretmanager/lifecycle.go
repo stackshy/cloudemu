@@ -2,7 +2,6 @@ package secretmanager
 
 import (
 	"context"
-	"fmt"
 	"maps"
 	"slices"
 	"time"
@@ -48,9 +47,8 @@ func (m *Mock) mutateVersion(ctx context.Context, name, versionID, etag string,
 		}
 
 		if etagMismatch(etag, v.Etag) {
-			return &driver.GCPSecretPreconditionError{
-				Message: fmt.Sprintf("etag mismatch for version %q of secret %q", v.VersionID, name),
-			}
+			return errors.NewReasonf(errors.FailedPrecondition, driver.GCPReasonEtagMismatch,
+				"etag mismatch for version %q of secret %q", v.VersionID, name)
 		}
 
 		if err := fn(sd, v); err != nil {
@@ -212,7 +210,7 @@ func (m *Mock) PatchSecret(ctx context.Context, name string, patch driver.GCPSec
 
 	if err := m.edit(ctx, name, func(sd *secretData) error {
 		if etagMismatch(patch.Etag, sd.info.Etag) {
-			return &driver.GCPSecretPreconditionError{Message: fmt.Sprintf("etag mismatch for secret %q", name)}
+			return errors.NewReasonf(errors.FailedPrecondition, driver.GCPReasonEtagMismatch, "etag mismatch for secret %q", name)
 		}
 
 		if err := patchInfo(&sd.info, &patch, m.opts.Clock.Now().UTC()); err != nil {

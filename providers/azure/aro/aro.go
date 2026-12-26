@@ -48,6 +48,11 @@ const (
 	visibilityProperty = "properties.apiserverProfile.visibility"
 )
 
+func propertyChange(property string) error {
+	return cerrors.NewReasonf(cerrors.InvalidArgument, driver.ReasonPropertyChangeNotAllowed,
+		"Changing property '%s' is not allowed.", property)
+}
+
 // Mock is the ARO control-plane emulator.
 type Mock struct {
 	mu sync.RWMutex
@@ -138,7 +143,7 @@ func (m *Mock) CreateOrUpdateCluster(_ context.Context, input driver.ClusterInpu
 	// Re-PUT semantics: what the request omits keeps its stored value.
 	if found {
 		if location != "" && !strings.EqualFold(location, existing.Location) {
-			return nil, &driver.PropertyChangeError{Property: "location"}
+			return nil, propertyChange("location")
 		}
 
 		if err := immutableChange(&existing, input.Version, input.APIServerVisibility); err != nil {
@@ -184,11 +189,11 @@ func (m *Mock) CreateOrUpdateCluster(_ context.Context, input driver.ClusterInpu
 // (ClusterVersion spec.desiredUpdate).
 func immutableChange(cluster *driver.OpenShiftCluster, version, visibility string) error {
 	if version != "" && version != cluster.Version {
-		return &driver.PropertyChangeError{Property: versionProperty}
+		return propertyChange(versionProperty)
 	}
 
 	if visibility != "" && visibility != cluster.APIServerVisibility {
-		return &driver.PropertyChangeError{Property: visibilityProperty}
+		return propertyChange(visibilityProperty)
 	}
 
 	return nil
@@ -229,7 +234,7 @@ func (m *Mock) apiServerURL(key, name string) string {
 }
 
 // UpdateCluster applies a PATCH: tags are replaced when given. A different
-// version or API server visibility is a PropertyChangeError, as in the ARO RP
+// version or API server visibility is ReasonPropertyChangeNotAllowed, as in the ARO RP
 // update policy; the stored value is accepted. An unknown cluster is NotFound.
 func (m *Mock) UpdateCluster(_ context.Context, subscription, rg, name string, upd driver.ClusterUpdate) (*driver.OpenShiftCluster, error) {
 	m.mu.Lock()

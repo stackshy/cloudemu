@@ -2,8 +2,8 @@ package clouddns
 
 import (
 	"context"
-	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 
@@ -58,8 +58,8 @@ func TestApplyRecordChangesAllOrNothing(t *testing.T) {
 			cerrors.IsAlreadyExists},
 		{"cname beside an A", []driver.RecordChange{add(rrset("new.ex.com.", "A", "192.0.2.2")), add(rrset("www.ex.com.", "CNAME", "other.ex.com."))},
 			func(err error) bool {
-				var c *driver.CNAMEConflictError
-				return errors.As(err, &c) && c.Name == "www.ex.com." && cerrors.IsFailedPrecondition(err)
+				return cerrors.ReasonOf(err) == driver.ReasonCNAMEConflict && strings.Contains(err.Error(), "www.ex.com.") &&
+					cerrors.IsFailedPrecondition(err)
 			}},
 		{"deletion after an addition", []driver.RecordChange{add(rrset("new.ex.com.", "A", "192.0.2.2")), del(www)},
 			cerrors.IsInvalidArgument},

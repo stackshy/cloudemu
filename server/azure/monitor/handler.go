@@ -14,6 +14,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	insightsdriver "github.com/stackshy/cloudemu/v2/services/insights/driver"
 )
@@ -336,15 +337,15 @@ func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resource
 	return h.insights.PurgeResourceGroup(ctx, subscription, resourceGroup)
 }
 
-// writeErr writes a driver error. The rules of a definition answer with the
-// codes Azure Monitor uses for them instead of the shared InvalidParameter.
+// errorTable holds the ARM codes Azure Monitor answers its validation errors with.
+func errorTable() wire.Table[azurearm.Entry] {
+	return azurearm.Errors().With(wire.Table[azurearm.Entry]{Reasons: map[string]azurearm.Entry{
+		insightsdriver.ReasonInvalidDefinition: {Status: http.StatusBadRequest, Code: "BadRequest"},
+		insightsdriver.ReasonInvalidDataFlow:   {Status: http.StatusBadRequest, Code: "InvalidPayload"},
+	}})
+}
+
+// writeErr writes a store error.
 func writeErr(w http.ResponseWriter, err error) {
-	switch cerrors.ReasonOf(err) {
-	case insightsdriver.ReasonInvalidDefinition:
-		azurearm.WriteError(w, http.StatusBadRequest, "BadRequest", cerrors.Message(err))
-	case insightsdriver.ReasonInvalidDataFlow:
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPayload", cerrors.Message(err))
-	default:
-		azurearm.WriteCErr(w, err)
-	}
+	azurearm.WriteCErrFrom(w, errorTable(), err)
 }

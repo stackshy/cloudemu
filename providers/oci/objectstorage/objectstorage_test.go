@@ -2,7 +2,6 @@ package objectstorage_test
 
 import (
 	"context"
-	"net/http"
 	"regexp"
 	"testing"
 	"time"
@@ -511,9 +510,9 @@ func TestPARExpiryIsEnforced(t *testing.T) {
 	resolved, err := m.ResolvePAR(ctx, token)
 	require.NoError(t, err)
 	assert.Equal(t, objectstorage.PARObjectRead, resolved.AccessType)
-	assert.True(t, objectstorage.PARAllows(resolved, "GET", "k"))
-	assert.False(t, objectstorage.PARAllows(resolved, "PUT", "k"))
-	assert.False(t, objectstorage.PARAllows(resolved, "GET", "other"))
+	assert.True(t, objectstorage.PARAllows(resolved, driver.PARAccessRead, "k"))
+	assert.False(t, objectstorage.PARAllows(resolved, driver.PARAccessWrite, "k"))
+	assert.False(t, objectstorage.PARAllows(resolved, driver.PARAccessRead, "other"))
 
 	clock.Advance(2 * time.Hour)
 
@@ -1047,14 +1046,13 @@ func TestPARAccessTypesGrantTheRightVerbs(t *testing.T) {
 			})
 			require.NoError(t, err)
 
-			assert.Equal(t, tc.getOK, objectstorage.PARAllows(par, http.MethodGet, "a.txt"))
-			assert.Equal(t, tc.getOK, objectstorage.PARAllows(par, http.MethodHead, "a.txt"))
-			assert.Equal(t, tc.putOK, objectstorage.PARAllows(par, http.MethodPut, "a.txt"))
-			assert.False(t, objectstorage.PARAllows(par, http.MethodDelete, "a.txt"),
+			assert.Equal(t, tc.getOK, objectstorage.PARAllows(par, driver.PARAccessRead, "a.txt"))
+			assert.Equal(t, tc.putOK, objectstorage.PARAllows(par, driver.PARAccessWrite, "a.txt"))
+			assert.False(t, objectstorage.PARAllows(par, "delete", "a.txt"),
 				"a PAR never authorizes a delete")
 
 			if tc.object != "" {
-				assert.False(t, objectstorage.PARAllows(par, http.MethodGet, "other.txt"),
+				assert.False(t, objectstorage.PARAllows(par, driver.PARAccessRead, "other.txt"),
 					"an object-scoped PAR is bound to its object")
 			}
 		})
@@ -1085,8 +1083,8 @@ func TestPARAccessTypesGrantTheRightVerbs(t *testing.T) {
 		TimeExpires: time.Now().Add(time.Hour),
 	})
 	require.NoError(t, err)
-	assert.True(t, objectstorage.PARAllows(scoped, http.MethodGet, "logs/app.log"))
-	assert.False(t, objectstorage.PARAllows(scoped, http.MethodGet, "secret/payroll.csv"))
+	assert.True(t, objectstorage.PARAllows(scoped, driver.PARAccessRead, "logs/app.log"))
+	assert.False(t, objectstorage.PARAllows(scoped, driver.PARAccessRead, "secret/payroll.csv"))
 
 	_, err = m.CreatePAR(ctx, testBucket, objectstorage.PARSpec{
 		Name: "past", ObjectName: "a.txt", AccessType: objectstorage.PARObjectRead,
