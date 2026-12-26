@@ -1,1 +1,1 @@
-go test -count=1 ./persist
+go test -count=1 -run ErrorsMatrixGolden ./server/wire
