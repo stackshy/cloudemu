@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	"github.com/stackshy/cloudemu/v2/services/servicenetworking/driver"
 )
@@ -75,7 +74,7 @@ func (h *Handler) upsert(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) disconnect(w http.ResponseWriter, r *http.Request, network string) {
 	err := h.sn.DeleteConnection(r.Context(), network)
-	writeOp(w, r, opmeta.Empty(), err)
+	writeOp(w, r, gcprest.EmptyAny(), err)
 }
 
 // isDeleteConnection reports a connections.deleteConnection call: a POST to a

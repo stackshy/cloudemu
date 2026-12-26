@@ -7,7 +7,6 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
@@ -108,7 +107,7 @@ func (OperationRenderer) RenderOperationResult(op *opdriver.Operation) (response
 
 	switch {
 	case op.Result == nil:
-		response = opmeta.Empty()
+		response = gcprest.EmptyAny()
 	case detail.Generation == sdrv.FunctionGen2:
 		response, err = gcprest.TypedAny(decodeGen2(op.Result), gen2FunctionTypeURL)
 	default:
