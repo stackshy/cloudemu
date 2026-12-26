@@ -10,11 +10,15 @@ import (
 	"testing"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/eventgrid/armeventgrid/v2"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/eventhub/armeventhub"
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/kusto/armkusto"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/network/armnetwork"
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resourcegraph/armresourcegraph"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resources/armresources"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/servicebus/armservicebus/v2"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/storage/armstorage"
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/synapse/armsynapse"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	"github.com/aws/aws-sdk-go-v2/service/iam"
@@ -33,6 +37,10 @@ func TestServeContainers(t *testing.T) {
 		{Name: "azure/container/rg-cascade", Run: azureResourceGroupCascade},
 		{Name: "aws/container/dependency-errors", Run: awsDependencyErrors},
 		{Name: "azure/container/missing-parent", Run: azureMissingParent},
+		{
+			Name: "azure/container/rg-lists", Run: azureResourceGroupLists,
+			Gap: &servetest.Gap{Issues: []string{"A9"}, Symptom: "missing from list"},
+		},
 	})
 }
 
@@ -271,4 +279,168 @@ func azureMissingParent(t *testing.T, inst *servetest.Instance) error {
 	_, err = c.hubs.CreateOrUpdate(ctx, "rg-g36", "g36-missing-ns", "g36-hub", armeventhub.Eventhub{}, nil)
 
 	return wantAPIError("event hub under a missing namespace", err, http.StatusNotFound, "")
+}
+
+// azureResourceGroupLists is G37: the resource list of a group and Resource
+// Graph show the resources of every service in the group.
+func azureResourceGroupLists(t *testing.T, inst *servetest.Instance) error {
+	const rg = "rg-g37"
+
+	ctx := t.Context()
+
+	c, err := newAzureClients(ctx, inst)
+	if err != nil {
+		return err
+	}
+
+	if err := c.group(ctx, rg); err != nil {
+		return err
+	}
+
+	if err := c.serviceBus(ctx, rg, "g37-bus-ns"); err != nil {
+		return fmt.Errorf("service bus namespace: %w", err)
+	}
+
+	if err := createListedResources(ctx, inst, rg); err != nil {
+		return err
+	}
+
+	listed, err := resourcesInGroup(ctx, inst, rg)
+	if err != nil {
+		return err
+	}
+
+	graph, err := graphRowsInGroup(ctx, inst, rg)
+	if err != nil {
+		return err
+	}
+
+	for _, typ := range []string{
+		"microsoft.servicebus/namespaces/g37-bus-ns", "microsoft.eventhub/namespaces/g37-hub-ns",
+		"microsoft.eventgrid/domains/g37-domain", "microsoft.kusto/clusters/g37kusto", "microsoft.synapse/workspaces/g37synapse",
+	} {
+		if !listed[typ] {
+			return fmt.Errorf("%w: %s missing from list of the resource group", errMismatch, typ)
+		}
+
+		if !graph[typ] {
+			return fmt.Errorf("%w: %s missing from list of Resource Graph", errMismatch, typ)
+		}
+	}
+
+	return nil
+}
+
+// createListedResources creates an Event Hubs namespace, an Event Grid domain,
+// a Kusto cluster and a Synapse workspace in rg.
+func createListedResources(ctx context.Context, inst *servetest.Instance, rg string) error {
+	cred, opts := sdkconfig.AzureCredential(), azureOpts(inst)
+
+	hubs, err := armeventhub.NewNamespacesClient(azureSub, cred, opts)
+	if err != nil {
+		return err
+	}
+
+	hub, err := hubs.BeginCreateOrUpdate(ctx, rg, "g37-hub-ns", armeventhub.EHNamespace{Location: to.Ptr(azLocation)}, nil)
+	if err := azWait(ctx, hub, err); err != nil {
+		return fmt.Errorf("event hubs namespace: %w", err)
+	}
+
+	domains, err := armeventgrid.NewDomainsClient(azureSub, cred, opts)
+	if err != nil {
+		return err
+	}
+
+	domain, err := domains.BeginCreateOrUpdate(ctx, rg, "g37-domain", armeventgrid.Domain{Location: to.Ptr(azLocation)}, nil)
+	if err := azWait(ctx, domain, err); err != nil {
+		return fmt.Errorf("event grid domain: %w", err)
+	}
+
+	clusters, err := armkusto.NewClustersClient(azureSub, cred, opts)
+	if err != nil {
+		return err
+	}
+
+	cluster, err := clusters.BeginCreateOrUpdate(ctx, rg, "g37kusto", armkusto.Cluster{
+		Location: to.Ptr(azLocation),
+		SKU: &armkusto.AzureSKU{
+			Name: to.Ptr(armkusto.AzureSKUNameStandardD11V2), Tier: to.Ptr(armkusto.AzureSKUTierStandard), Capacity: to.Ptr[int32](2),
+		},
+	}, nil)
+	if err := azWait(ctx, cluster, err); err != nil {
+		return fmt.Errorf("kusto cluster: %w", err)
+	}
+
+	workspaces, err := armsynapse.NewWorkspacesClient(azureSub, cred, opts)
+	if err != nil {
+		return err
+	}
+
+	workspace, err := workspaces.BeginCreateOrUpdate(ctx, rg, "g37synapse", armsynapse.Workspace{
+		Location: to.Ptr(azLocation),
+		Properties: &armsynapse.WorkspaceProperties{
+			DefaultDataLakeStorage: &armsynapse.DataLakeStorageAccountDetails{
+				AccountURL: to.Ptr("https://g37lake.dfs.core.windows.net"), Filesystem: to.Ptr("fs"),
+			},
+			SQLAdministratorLogin: to.Ptr("sqladmin"),
+		},
+	}, nil)
+	if err := azWait(ctx, workspace, err); err != nil {
+		return fmt.Errorf("synapse workspace: %w", err)
+	}
+
+	return nil
+}
+
+// resourcesInGroup returns the resource list of rg as lowercase type/name.
+func resourcesInGroup(ctx context.Context, inst *servetest.Instance, rg string) (map[string]bool, error) {
+	c, err := armresources.NewClient(azureSub, sdkconfig.AzureCredential(), azureOpts(inst))
+	if err != nil {
+		return nil, err
+	}
+
+	out := map[string]bool{}
+
+	for pager := c.NewListByResourceGroupPager(rg, nil); pager.More(); {
+		page, err := pager.NextPage(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("list the resources of %s: %w", rg, err)
+		}
+
+		for _, r := range page.Value {
+			out[strings.ToLower(deref(r.Type)+"/"+deref(r.Name))] = true
+		}
+	}
+
+	return out, nil
+}
+
+// graphRowsInGroup returns what Resource Graph lists in rg, as lowercase
+// type/name.
+func graphRowsInGroup(ctx context.Context, inst *servetest.Instance, rg string) (map[string]bool, error) {
+	c, err := armresourcegraph.NewClient(sdkconfig.AzureCredential(), azureOpts(inst))
+	if err != nil {
+		return nil, err
+	}
+
+	res, err := c.Resources(ctx, armresourcegraph.QueryRequest{
+		Subscriptions: []*string{to.Ptr(azureSub)}, Query: to.Ptr("Resources | where resourceGroup =~ '" + rg + "'"),
+	}, nil)
+	if err != nil {
+		return nil, fmt.Errorf("query Resource Graph: %w", err)
+	}
+
+	rows, ok := res.Data.([]any)
+	if !ok {
+		return nil, fmt.Errorf("%w: Resource Graph data is %T, want rows", errMismatch, res.Data)
+	}
+
+	out := map[string]bool{}
+
+	for _, row := range rows {
+		m, _ := row.(map[string]any)
+		out[strings.ToLower(fmt.Sprintf("%v/%v", m["type"], m["name"]))] = true
+	}
+
+	return out, nil
 }
