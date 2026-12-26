@@ -423,6 +423,18 @@ func (a *API) StopInstance(ctx context.Context, arg1 string) error {
 		func(ctx context.Context) error { return a.Mock.StopInstance(ctx, arg1) })
 }
 
+func (a *API) UpdateAlloyDBBackup(ctx context.Context, id string, update rdsdriver.AlloyDBBackupUpdate) (*rdsdriver.ClusterSnapshot, error) {
+	if a.chain == nil {
+		return a.Mock.UpdateAlloyDBBackup(ctx, id, update)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "UpdateAlloyDBBackup", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id, "update": update} },
+		func(ctx context.Context) (*rdsdriver.ClusterSnapshot, error) {
+			return a.Mock.UpdateAlloyDBBackup(ctx, id, update)
+		})
+}
+
 func (a *API) UpdateUser(ctx context.Context, cfg rdsdriver.UserConfig) (*rdsdriver.User, error) {
 	if a.chain == nil {
 		return a.Mock.UpdateUser(ctx, cfg)

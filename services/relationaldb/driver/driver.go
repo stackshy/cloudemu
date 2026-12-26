@@ -289,6 +289,12 @@ type Instance struct {
 // same input type backs ModifyInstance and ModifyCluster).
 type ModifyInstanceInput struct {
 	InstanceClass string
+	// DatabaseFlags replaces the flags of an AlloyDB instance; nil means "no
+	// change" and an empty map clears them. Other engines ignore it.
+	DatabaseFlags map[string]string
+	// AutomatedBackup updates the backup policy of an AlloyDB cluster
+	// (ModifyCluster only); nil means "no change". Other engines ignore it.
+	AutomatedBackup *AlloyDBAutomatedBackupUpdate
 	// SKUTier updates the Azure Flexible Server compute tier
 	// ("Burstable"/"GeneralPurpose"/"MemoryOptimized"); empty means "no change".
 	// Other engines ignore it.
@@ -736,12 +742,20 @@ type ClusterSnapshotConfig struct {
 	// ManualSnapshotRetentionPeriod is the Redshift manual snapshot retention
 	// in days (-1 keeps it forever). Nil means omitted, which is -1.
 	ManualSnapshotRetentionPeriod *int
+	// Description and DisplayName are the texts of an AlloyDB backup. Other
+	// engines ignore them.
+	Description string
+	DisplayName string
 }
 
 // ClusterSnapshot describes a cluster snapshot.
 type ClusterSnapshot struct {
-	ID            string
-	ARN           string
+	ID  string
+	ARN string
+	// Description and DisplayName are what the caller gave an AlloyDB backup;
+	// empty for other engines.
+	Description   string
+	DisplayName   string
 	ClusterID     string
 	Engine        string
 	EngineVersion string
@@ -1513,6 +1527,11 @@ type UserConfig struct {
 	Name     string
 	Host     string
 	Password string
+	// DatabaseRoles are the PostgreSQL roles granted to an AlloyDB user. On
+	// UpdateUser nil means "no change" and an empty list revokes them all, unless
+	// KeepExtraRoles keeps the roles the list does not name. Other engines ignore both.
+	DatabaseRoles  []string
+	KeepExtraRoles bool
 }
 
 // User is a database user account on a server/instance.
@@ -1525,6 +1544,8 @@ type User struct {
 	// engine, but never surfaced back on the wire (Cloud SQL, like AWS/Azure,
 	// does not echo passwords). RDS/Redshift/Azure-SQL consumers leave it empty.
 	Password string
+	// DatabaseRoles are the PostgreSQL roles of an AlloyDB user.
+	DatabaseRoles []string
 }
 
 // Users is an OPTIONAL capability for managing database user accounts,
@@ -2055,6 +2076,49 @@ type AlloyDBClusterConfig struct {
 	Location string
 	// AllocatedIPRange is networkConfig.allocatedIpRange, echoed back.
 	AllocatedIPRange string
+	// AutomatedBackupPolicy holds the settings of the automated backups; nil when
+	// the caller sent none. AutomatedBackupEnabled turns them on.
+	AutomatedBackupPolicy *AlloyDBAutomatedBackupPolicy
+}
+
+// AlloyDBAutomatedBackupPolicy is the automatedBackupPolicy of an AlloyDB
+// cluster, without its enabled flag. Durations use the API's form, such as
+// "3600s". A policy retains by count or by period, not both.
+type AlloyDBAutomatedBackupPolicy struct {
+	BackupWindow    string // at least five minutes; empty means one hour
+	Location        string // empty means the cluster's region
+	KMSKeyName      string
+	Labels          map[string]string
+	RetentionCount  int64  // quantityBasedRetention.count
+	RetentionPeriod string // timeBasedRetention.retentionPeriod
+	WeeklySchedule  *AlloyDBWeeklySchedule
+}
+
+// AlloyDBWeeklySchedule says when automated backups start.
+type AlloyDBWeeklySchedule struct {
+	DaysOfWeek []string // "MONDAY", …
+	StartTimes []AlloyDBTimeOfDay
+}
+
+// AlloyDBTimeOfDay is a UTC time of day.
+type AlloyDBTimeOfDay struct {
+	Hours, Minutes, Seconds, Nanos int64
+}
+
+// AlloyDBAutomatedBackupUpdate changes a cluster's automated backups. Fields
+// names the policy fields to overwrite, in the API's JSON form ("backupWindow",
+// "enabled"); empty overwrites the whole policy.
+type AlloyDBAutomatedBackupUpdate struct {
+	Enabled bool
+	Policy  *AlloyDBAutomatedBackupPolicy
+	Fields  []string
+}
+
+// AlloyDBBackupUpdate changes a backup; a nil field means "no change".
+type AlloyDBBackupUpdate struct {
+	Description *string
+	DisplayName *string
+	Tags        map[string]string
 }
 
 // SecondaryClusterConfig configures a cross-region SECONDARY (read replica)
@@ -2076,6 +2140,7 @@ type AlloyDBInstanceConfig struct {
 	AvailabilityType string // "REGIONAL" | "ZONAL"
 	GceZone          string // ZONAL only; empty picks a zone in the cluster's region
 	Tags             map[string]string
+	DatabaseFlags    map[string]string
 }
 
 // AlloyDBClusterInfo is the AlloyDB-native view of a cluster's extra attributes.
@@ -2088,6 +2153,8 @@ type AlloyDBClusterInfo struct {
 	MaintenanceDay         string
 	PrimaryCluster         string // set for a SECONDARY cluster
 	AllocatedIPRange       string
+	// AutomatedBackupPolicy is nil when the cluster has no policy settings.
+	AutomatedBackupPolicy *AlloyDBAutomatedBackupPolicy
 	// UID is the server-generated system UID (distinct from the resource id).
 	UID string
 	// DisplayName is the caller-supplied display name, empty when unset.
@@ -2107,6 +2174,7 @@ type AlloyDBInstanceInfo struct {
 	AvailabilityType string
 	IPAddress        string
 	GceZone          string
+	DatabaseFlags    map[string]string
 	// CreateTime / UpdateTime are the instance's creation and last-modification
 	// timestamps.
 	CreateTime time.Time
@@ -2126,6 +2194,9 @@ type AlloyDB interface {
 	CreateAlloyDBInstance(ctx context.Context, cfg AlloyDBInstanceConfig) (*Instance, error)
 	FailoverInstance(ctx context.Context, clusterID, instanceID string) (*Instance, error)
 	RestartInstance(ctx context.Context, clusterID, instanceID string) (*Instance, error)
+
+	// UpdateAlloyDBBackup changes the texts and labels of a backup.
+	UpdateAlloyDBBackup(ctx context.Context, id string, update AlloyDBBackupUpdate) (*ClusterSnapshot, error)
 
 	AlloyDBClusterInfo(ctx context.Context, id string) (*AlloyDBClusterInfo, error)
 	AlloyDBInstanceInfo(ctx context.Context, clusterID, instanceID string) (*AlloyDBInstanceInfo, error)

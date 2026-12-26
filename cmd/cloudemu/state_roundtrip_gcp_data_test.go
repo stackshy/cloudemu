@@ -161,19 +161,26 @@ func alloydbCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error)
 	return servetest.Ref{"cluster": cluster, "backup": gcpLocation + "/backups/rt-alloydb-backup"}, errors.Join(
 		gcpDo(clusters.Create(gcpLocation, &alloydb.Cluster{
 			DatabaseVersion: "POSTGRES_15", DisplayName: "rt cluster", Labels: map[string]string{"env": "prod"},
-			NetworkConfig:         &alloydb.NetworkConfig{Network: "projects/" + gcpProject + "/global/networks/default"},
-			InitialUser:           &alloydb.UserPassword{User: "postgres", Password: "rt-password"},
-			AutomatedBackupPolicy: &alloydb.AutomatedBackupPolicy{Enabled: true},
+			NetworkConfig: &alloydb.NetworkConfig{Network: "projects/" + gcpProject + "/global/networks/default"},
+			InitialUser:   &alloydb.UserPassword{User: "postgres", Password: "rt-password"},
+			AutomatedBackupPolicy: &alloydb.AutomatedBackupPolicy{
+				Enabled: true, BackupWindow: "1800s", Labels: map[string]string{"kind": "auto"},
+				QuantityBasedRetention: &alloydb.QuantityBasedRetention{Count: 5},
+				WeeklySchedule: &alloydb.WeeklySchedule{
+					DaysOfWeek: []string{"MONDAY"}, StartTimes: []*alloydb.GoogleTypeTimeOfDay{{Hours: 23}},
+				},
+			},
 		}).ClusterId("rt-alloydb").Context(ctx).Do),
 		gcpDo(clusters.Instances.Create(cluster, &alloydb.Instance{
 			InstanceType: "PRIMARY", AvailabilityType: "ZONAL", MachineConfig: &alloydb.MachineConfig{CpuCount: 4},
-			GceZone: gcpZone, Labels: map[string]string{"role": "primary"},
+			GceZone: gcpZone, Labels: map[string]string{"role": "primary"}, DatabaseFlags: map[string]string{"max_connections": "500"},
 		}).InstanceId("rt-primary").Context(ctx).Do),
 		gcpDo(clusters.Users.Create(cluster, &alloydb.User{
-			UserType: "ALLOYDB_BUILT_IN", Password: "rt-password",
+			UserType: "ALLOYDB_BUILT_IN", Password: "rt-password", DatabaseRoles: []string{"alloydbsuperuser", "app"},
 		}).UserId("rt-user").Context(ctx).Do),
 		gcpDo(svc.Projects.Locations.Backups.Create(gcpLocation, &alloydb.Backup{
 			ClusterName: cluster, Type: "ON_DEMAND", Labels: map[string]string{"env": "prod"},
+			Description: "before the upgrade", DisplayName: "rt backup",
 		}).BackupId("rt-alloydb-backup").Context(ctx).Do),
 	)
 }
@@ -181,20 +188,29 @@ func alloydbCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error)
 // alloydbWant is what alloydbCreate wrote, as alloydbRead reports it.
 func alloydbWant() servetest.Observed {
 	return servetest.Observed{
-		"backup.clusterName":                    `"projects/cloudemu-local/locations/us-central1/clusters/rt-alloydb"`,
-		"backup.labels.env":                     `"prod"`,
-		"backup.type":                           `"ON_DEMAND"`,
-		"cluster.automatedBackupPolicy.enabled": "true",
-		"cluster.databaseVersion":               `"POSTGRES_15"`,
-		"cluster.displayName":                   `"rt cluster"`,
-		"cluster.labels.env":                    `"prod"`,
-		"cluster.networkConfig.network":         `"projects/cloudemu-local/global/networks/default"`,
-		"instance.gceZone":                      `"us-central1-a"`,
-		"instance.availabilityType":             `"ZONAL"`,
-		"instance.instanceType":                 `"PRIMARY"`,
-		"instance.labels.role":                  `"primary"`,
-		"instance.machineConfig.cpuCount":       "4",
-		"user.userType":                         `"ALLOYDB_BUILT_IN"`,
+		"backup.clusterName":                                              `"projects/cloudemu-local/locations/us-central1/clusters/rt-alloydb"`,
+		"backup.description":                                              `"before the upgrade"`,
+		"backup.displayName":                                              `"rt backup"`,
+		"backup.labels.env":                                               `"prod"`,
+		"backup.type":                                                     `"ON_DEMAND"`,
+		"cluster.automatedBackupPolicy.backupWindow":                      `"1800s"`,
+		"cluster.automatedBackupPolicy.enabled":                           "true",
+		"cluster.automatedBackupPolicy.labels.kind":                       `"auto"`,
+		"cluster.automatedBackupPolicy.quantityBasedRetention.count":      "5",
+		"cluster.automatedBackupPolicy.weeklySchedule.daysOfWeek.0":       `"MONDAY"`,
+		"cluster.automatedBackupPolicy.weeklySchedule.startTimes.0.hours": "23",
+		"cluster.databaseVersion":                                         `"POSTGRES_15"`,
+		"cluster.displayName":                                             `"rt cluster"`,
+		"cluster.labels.env":                                              `"prod"`,
+		"cluster.networkConfig.network":                                   `"projects/cloudemu-local/global/networks/default"`,
+		"instance.databaseFlags.max_connections":                          `"500"`,
+		"instance.gceZone":                                                `"us-central1-a"`,
+		"instance.availabilityType":                                       `"ZONAL"`,
+		"instance.instanceType":                                           `"PRIMARY"`,
+		"instance.labels.role":                                            `"primary"`,
+		"instance.machineConfig.cpuCount":                                 "4",
+		"user.databaseRoles.1":                                            `"app"`,
+		"user.userType":                                                   `"ALLOYDB_BUILT_IN"`,
 	}
 }
 

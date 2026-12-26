@@ -2,6 +2,7 @@ package alloydb
 
 import (
 	"context"
+	"slices"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
@@ -26,6 +27,8 @@ func (m *Mock) requireCluster(cluster string) error {
 }
 
 // CreateUser adds a database user to a cluster.
+//
+//nolint:gocritic // cfg matches the driver interface signature.
 func (m *Mock) CreateUser(_ context.Context, cfg rdsdriver.UserConfig) (*rdsdriver.User, error) {
 	if err := validName("user", cfg.Name); err != nil {
 		return nil, err
@@ -44,14 +47,15 @@ func (m *Mock) CreateUser(_ context.Context, cfg rdsdriver.UserConfig) (*rdsdriv
 	}
 
 	user := rdsdriver.User{
-		Instance: cfg.Instance,
-		Name:     cfg.Name,
-		Host:     cfg.Host,
+		Instance:      cfg.Instance,
+		Name:          cfg.Name,
+		Host:          cfg.Host,
+		DatabaseRoles: cloneStrings(cfg.DatabaseRoles),
 	}
 
 	m.users.Set(key, user)
 
-	out := user
+	out := cloneUser(user)
 
 	return &out, nil
 }
@@ -66,7 +70,7 @@ func (m *Mock) GetUser(_ context.Context, cluster, name string) (*rdsdriver.User
 		return nil, cerrors.Newf(cerrors.NotFound, "AlloyDB user %q not found", name)
 	}
 
-	out := user
+	out := cloneUser(user)
 
 	return &out, nil
 }
@@ -84,7 +88,7 @@ func (m *Mock) ListUsers(_ context.Context, cluster string) ([]rdsdriver.User, e
 
 	for _, u := range m.users.SortedValues() {
 		if u.Instance == cluster {
-			out = append(out, u)
+			out = append(out, cloneUser(u))
 		}
 	}
 
@@ -92,6 +96,8 @@ func (m *Mock) ListUsers(_ context.Context, cluster string) ([]rdsdriver.User, e
 }
 
 // UpdateUser updates an existing user (host/roles; password is input-only).
+//
+//nolint:gocritic // cfg matches the driver interface signature.
 func (m *Mock) UpdateUser(_ context.Context, cfg rdsdriver.UserConfig) (*rdsdriver.User, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -107,11 +113,32 @@ func (m *Mock) UpdateUser(_ context.Context, cfg rdsdriver.UserConfig) (*rdsdriv
 		user.Host = cfg.Host
 	}
 
+	if cfg.DatabaseRoles != nil {
+		user.DatabaseRoles = updatedRoles(user.DatabaseRoles, &cfg)
+	}
+
 	m.users.Set(key, user)
 
-	out := user
+	out := cloneUser(user)
 
 	return &out, nil
+}
+
+// updatedRoles is the roles cfg asks for, followed by the current ones it does
+// not name when it keeps extra roles.
+func updatedRoles(current []string, cfg *rdsdriver.UserConfig) []string {
+	roles := cloneStrings(cfg.DatabaseRoles)
+	if !cfg.KeepExtraRoles {
+		return roles
+	}
+
+	for _, role := range current {
+		if !slices.Contains(roles, role) {
+			roles = append(roles, role)
+		}
+	}
+
+	return roles
 }
 
 // DeleteUser removes a user.

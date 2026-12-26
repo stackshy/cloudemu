@@ -2095,6 +2095,8 @@ func (m *Mock) fallbackRestoreAttrsFromSource(sourceID string, d *restoreDefault
 }
 
 // CreateClusterSnapshot snapshots a cluster.
+//
+//nolint:gocritic // cfg matches the driver interface signature.
 func (m *Mock) CreateClusterSnapshot(
 	ctx context.Context, cfg rdsdriver.ClusterSnapshotConfig,
 ) (*rdsdriver.ClusterSnapshot, error) {

@@ -18,9 +18,10 @@
 //	PATCH  …/clusters/{c}/instances/{i}                                     : UpdateInstance
 //	DELETE …/clusters/{c}/instances/{i}                                     : DeleteInstance
 //	POST   …/clusters/{c}/instances/{i}:failover|:restart                   : instance actions
-//	POST   …/clusters/{c}/users?userId={u}, GET/DELETE …/users[/{u}]        : users
+//	POST   …/clusters/{c}/users?userId={u}, GET/PATCH/DELETE …/users[/{u}]  : users
 //	POST   /v1/projects/{p}/locations/{l}/backups?backupId={b}              : CreateBackup
 //	GET/DELETE /v1/projects/{p}/locations/{l}/backups[/{b}]                 : Get/List/Delete backup
+//	PATCH  /v1/projects/{p}/locations/{l}/backups/{b}                       : UpdateBackup
 //	GET    /v1/projects/{p}/locations/{l}/operations/{op}                   : poll (always done)
 //
 // The /v1/projects/ prefix is shared; Matches narrows to

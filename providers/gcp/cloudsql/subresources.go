@@ -185,6 +185,8 @@ func (m *Mock) DeleteDatabase(_ context.Context, instance, name string) error {
 // ---- Users ----
 
 // CreateUser adds a database user to an instance.
+//
+//nolint:gocritic // cfg matches the driver interface signature.
 func (m *Mock) CreateUser(_ context.Context, cfg rdsdriver.UserConfig) (*rdsdriver.User, error) {
 	if cfg.Name == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "user name is required")
@@ -258,6 +260,8 @@ func (m *Mock) ListUsers(_ context.Context, instance string) ([]rdsdriver.User, 
 // NotFound when the user does not exist. A non-empty password is applied so the
 // change is actually reflected in state (users.update on a real Cloud SQL
 // rotates the login credential rather than returning a silent no-op).
+//
+//nolint:gocritic // cfg matches the driver interface signature.
 func (m *Mock) UpdateUser(_ context.Context, cfg rdsdriver.UserConfig) (*rdsdriver.User, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
