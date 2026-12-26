@@ -38,6 +38,10 @@ func (h *Handler) serveTopic(w http.ResponseWriter, r *http.Request, project, na
 }
 
 func (h *Handler) createTopic(w http.ResponseWriter, r *http.Request, name string) {
+	if !normalizeEnums(w, r, topicEnums) {
+		return
+	}
+
 	var body topic
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
 		writeError(w, http.StatusBadRequest, reasonInvalidArgument, "invalid JSON: "+err.Error())
@@ -57,7 +61,7 @@ func (h *Handler) getTopic(w http.ResponseWriter, r *http.Request, name string) 
 // merged.
 func (h *Handler) patchTopic(w http.ResponseWriter, r *http.Request, name string) {
 	var req updateTopicRequest
-	if !decodeJSON(w, r, &req) {
+	if !normalizeEnums(w, r, updateTopicEnums) || !decodeJSON(w, r, &req) {
 		return
 	}
 

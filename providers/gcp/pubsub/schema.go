@@ -23,8 +23,6 @@ const (
 	deletedSchemaName = "_deleted-schema_"
 
 	encodingUnspecified = "ENCODING_UNSPECIFIED"
-	encodingBinary      = "BINARY"
-	encodingJSON        = "JSON"
 )
 
 // schemaRevision is one committed revision of a schema.
@@ -88,6 +86,42 @@ func checkDefinition(def driver.PubSubSchemaDefinition) error {
 	return nil
 }
 
+// ValidateMessage checks a message against a stored schema or a definition.
+// Messages of protocol buffer schemas are not checked.
+func (m *Mock) ValidateMessage(ctx context.Context, in driver.PubSubMessageValidation) error {
+	if in.Encoding != driver.PubSubEncodingJSON && in.Encoding != driver.PubSubEncodingBinary {
+		return invalidArg("encoding must be JSON or BINARY")
+	}
+
+	def := in.Definition
+
+	if in.Schema != "" {
+		s, err := m.schemaAt(m.project(ctx), in.Schema)
+		if err != nil {
+			return err
+		}
+
+		def = driver.PubSubSchemaDefinition{Type: s.Type, Definition: s.Definition}
+	} else if err := checkDefinition(def); err != nil {
+		return err
+	}
+
+	if def.Type != driver.PubSubSchemaAvro {
+		return nil
+	}
+
+	schema, err := avro.Parse(def.Definition)
+	if err != nil {
+		return invalidArg("Invalid Avro schema: %v", err)
+	}
+
+	if !conforms([]*avro.Schema{schema}, in.Message, in.Encoding == driver.PubSubEncodingBinary) {
+		return invalidArg("The message does not conform to the schema.")
+	}
+
+	return nil
+}
+
 // CreateSchema creates a schema with its first revision.
 func (m *Mock) CreateSchema(ctx context.Context, name string, def driver.PubSubSchemaDefinition) (*driver.PubSubSchema, error) {
 	if err := pubsublimits.CheckID("schema", name); err != nil {
@@ -138,8 +172,13 @@ func (st *schemaState) find(revisionID string) int {
 // GetSchema returns a schema at its current revision, or at the one named after
 // an @.
 func (m *Mock) GetSchema(ctx context.Context, name string) (*driver.PubSubSchema, error) {
+	return m.schemaAt(m.project(ctx), name)
+}
+
+// schemaAt is GetSchema for a short name in project or a full name.
+func (m *Mock) schemaAt(project, name string) (*driver.PubSubSchema, error) {
 	id, revisionID, _ := strings.Cut(name, "@")
-	key := scope.Key(m.project(ctx), id)
+	key := schemaKey(project, id)
 
 	st, ok := m.schemas.Get(key)
 	if !ok {
@@ -298,7 +337,7 @@ func (m *Mock) checkSchemaSettings(project string, s *driver.PubSubSchemaSetting
 	}
 
 	switch s.Encoding {
-	case "", encodingUnspecified, encodingJSON, encodingBinary:
+	case "", encodingUnspecified, driver.PubSubEncodingJSON, driver.PubSubEncodingBinary:
 	default:
 		return invalidArg("schemaSettings.encoding must be JSON or BINARY")
 	}
@@ -363,7 +402,7 @@ func (m *Mock) checkConforms(project string, s *driver.PubSubSchemaSettings, msg
 	}
 
 	for i := range msgs {
-		if !conforms(revisions, []byte(msgs[i].Data), s.Encoding == encodingBinary) {
+		if !conforms(revisions, []byte(msgs[i].Data), s.Encoding == driver.PubSubEncodingBinary) {
 			return invalidArg("Request contains an invalid argument: the message does not conform to the schema %s", s.Schema)
 		}
 	}

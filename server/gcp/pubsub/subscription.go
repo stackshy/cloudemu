@@ -58,7 +58,7 @@ func (h *Handler) serveSubscriptionVerb(w http.ResponseWriter, r *http.Request, 
 
 func (h *Handler) createSubscription(w http.ResponseWriter, r *http.Request, project, name string) {
 	var body subscription
-	if !decodeJSON(w, r, &body) {
+	if !normalizeEnums(w, r, subscriptionEnums) || !decodeJSON(w, r, &body) {
 		return
 	}
 
@@ -155,7 +155,7 @@ func applySubscriptionDefaults(s *subscription) {
 // by updateMask into the stored config. filter/topic/name are immutable.
 func (h *Handler) patchSubscription(w http.ResponseWriter, r *http.Request, name string) {
 	var req updateSubscriptionRequest
-	if !decodeJSON(w, r, &req) {
+	if !normalizeEnums(w, r, updateSubscriptionEnums) || !decodeJSON(w, r, &req) {
 		return
 	}
 

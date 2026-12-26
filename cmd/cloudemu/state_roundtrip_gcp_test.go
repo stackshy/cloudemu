@@ -19,6 +19,8 @@ import (
 	fsadmin "cloud.google.com/go/firestore/apiv1/admin"
 	"cloud.google.com/go/firestore/apiv1/admin/adminpb"
 	"cloud.google.com/go/longrunning/autogen/longrunningpb"
+	gcppubsub "cloud.google.com/go/pubsub/v2/apiv1"
+	"cloud.google.com/go/pubsub/v2/apiv1/pubsubpb"
 	"cloud.google.com/go/storage"
 	billingbudgets "google.golang.org/api/billingbudgets/v1"
 	cloudasset "google.golang.org/api/cloudasset/v1"
@@ -53,6 +55,7 @@ func gcpRows() []servetest.Case {
 	return []servetest.Case{
 		{Name: "gcp/gcs/bucket+object", Create: gcsCreate, Read: gcsRead, Check: gcsCheck, Want: gcsWant()},
 		{Name: "gcp/pubsub/topic+subscription", Create: pubsubCreate, Read: pubsubRead, Want: pubsubWant()},
+		{Name: "gcp/pubsub/schema", Create: schemaCreate, Read: schemaRead, Check: schemaCheck, Want: schemaWant()},
 		{Name: "gcp/firestore/database+document", Create: firestoreCreate, Read: firestoreRead, Want: firestoreWant()},
 		{Name: "gcp/sql/instance", Create: sqlCreate, Read: sqlRead, Want: sqlWant()},
 		{Name: "gcp/compute/network", Create: networkCreate, Read: networkRead, Want: networkWant()},
@@ -307,6 +310,148 @@ func pubsubRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servete
 	}
 
 	return obs, observe(obs, "subscription", s)
+}
+
+const (
+	schemaRowID    = "rt-schema"
+	schemaRowName  = "projects/" + gcpProject + "/schemas/" + schemaRowID
+	schemaRowTopic = "projects/" + gcpProject + "/topics/rt-schema-topic"
+	schemaRowFirst = `{"type":"record","name":"Order","fields":[{"name":"id","type":"string"}]}`
+	schemaRowLast  = `{"type":"record","name":"Order","fields":[{"name":"id","type":"string"},{"name":"count","type":"int"}]}`
+)
+
+func schemaClient(ctx context.Context, e *servetest.Env) (*gcppubsub.SchemaClient, error) {
+	return gcppubsub.NewSchemaRESTClient(ctx, gcpOpts(e.Inst, "")...)
+}
+
+func topicClient(ctx context.Context, e *servetest.Env) (*gcppubsub.TopicAdminClient, error) {
+	return gcppubsub.NewTopicAdminRESTClient(ctx, gcpOpts(e.Inst, "")...)
+}
+
+// schemaCreate makes a schema of two revisions and a topic pinned to the
+// first.
+func schemaCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	if err := gcpEnsureProject(ctx, e.Inst, gcpProject); err != nil {
+		return nil, err
+	}
+
+	sc, err := schemaClient(ctx, e)
+	if err != nil {
+		return nil, err
+	}
+
+	defer sc.Close()
+
+	first, err := sc.CreateSchema(ctx, &pubsubpb.CreateSchemaRequest{
+		Parent: "projects/" + gcpProject, SchemaId: schemaRowID,
+		Schema: &pubsubpb.Schema{Type: pubsubpb.Schema_AVRO, Definition: schemaRowFirst},
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := sc.CommitSchema(ctx, &pubsubpb.CommitSchemaRequest{
+		Name: schemaRowName, Schema: &pubsubpb.Schema{Name: schemaRowName, Type: pubsubpb.Schema_AVRO, Definition: schemaRowLast},
+	}); err != nil {
+		return nil, err
+	}
+
+	tc, err := topicClient(ctx, e)
+	if err != nil {
+		return nil, err
+	}
+
+	defer tc.Close()
+
+	_, err = tc.CreateTopic(ctx, &pubsubpb.Topic{
+		Name: schemaRowTopic,
+		SchemaSettings: &pubsubpb.SchemaSettings{
+			Schema: schemaRowName, Encoding: pubsubpb.Encoding_JSON, LastRevisionId: first.GetRevisionId(),
+		},
+	})
+
+	return servetest.Ref{"first": schemaRowName + "@" + first.GetRevisionId()}, err
+}
+
+// schemaWant is what schemaCreate wrote, as schemaRead reports it.
+func schemaWant() servetest.Observed {
+	return servetest.Observed{
+		"current.definition":            quoted(schemaRowLast),
+		"current.name":                  quoted(schemaRowName),
+		"current.type":                  `"AVRO"`,
+		"first.definition":              quoted(schemaRowFirst),
+		"topic.schemaSettings.encoding": `"JSON"`,
+		"topic.schemaSettings.schema":   quoted(schemaRowName),
+	}
+}
+
+func schemaRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	sc, err := schemaClient(ctx, e)
+	if err != nil {
+		return nil, err
+	}
+
+	defer sc.Close()
+
+	obs := servetest.Observed{}
+
+	for prefix, name := range map[string]string{"current": schemaRowName, "first": r["first"]} {
+		s, err := sc.GetSchema(ctx, &pubsubpb.GetSchemaRequest{Name: name, View: pubsubpb.SchemaView_FULL})
+		if err != nil {
+			return nil, notFound(err)
+		}
+
+		if err := observeProto(obs, prefix, s); err != nil {
+			return nil, err
+		}
+	}
+
+	tc, err := topicClient(ctx, e)
+	if err != nil {
+		return nil, err
+	}
+
+	defer tc.Close()
+
+	t, err := tc.GetTopic(ctx, &pubsubpb.GetTopicRequest{Topic: schemaRowTopic})
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	return obs, observeProto(obs, "topic", t)
+}
+
+// schemaCheck validates messages against the stored schema after the round
+// trip.
+func schemaCheck(ctx context.Context, e *servetest.Env, _ servetest.Ref) error {
+	sc, err := schemaClient(ctx, e)
+	if err != nil {
+		return err
+	}
+
+	defer sc.Close()
+
+	validate := func(message string) error {
+		_, err := sc.ValidateMessage(ctx, &pubsubpb.ValidateMessageRequest{
+			Parent: "projects/" + gcpProject, SchemaSpec: &pubsubpb.ValidateMessageRequest_Name{Name: schemaRowName},
+			Message: []byte(message), Encoding: pubsubpb.Encoding_JSON,
+		})
+
+		return err
+	}
+
+	if err := validate(`{"id":"a","count":1}`); err != nil {
+		return fmt.Errorf("validate a message of the current revision: %w", err)
+	}
+
+	err = validate(`{"id":"a"}`)
+
+	var gerr *googleapi.Error
+	if !errors.As(err, &gerr) || gerr.Code != http.StatusBadRequest {
+		return fmt.Errorf("%w: validate a message without count: %v, want 400", errMismatch, err)
+	}
+
+	return nil
 }
 
 const (

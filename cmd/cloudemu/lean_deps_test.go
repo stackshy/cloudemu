@@ -51,6 +51,7 @@ var servicePBModules = []string{
 	"cloud.google.com/go/dataplex",
 	"cloud.google.com/go/artifactregistry",
 	"cloud.google.com/go/backupdr",
+	"cloud.google.com/go/pubsub",
 }
 
 // linkedGapicPB are the gapic pb packages the binary links on purpose:

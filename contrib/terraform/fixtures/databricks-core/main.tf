@@ -16,6 +16,16 @@ data "databricks_current_user" "me" {
   depends_on = [azurerm_databricks_workspace.ws]
 }
 
+resource "databricks_cluster" "cluster" {
+  cluster_name  = "cloudemu-tf-cluster"
+  num_workers   = 1
+  spark_version = "15.4.x-scala2.12"
+  node_type_id  = "Standard_DS3_v2"
+  custom_tags   = { env = var.tag_value }
+
+  depends_on = [azurerm_databricks_workspace.ws]
+}
+
 resource "databricks_job" "job" {
   name = "cloudemu-tf-job"
   tags = { env = var.tag_value }

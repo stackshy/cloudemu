@@ -18,6 +18,7 @@ require (
 	cloud.google.com/go/longrunning v1.2.0
 	cloud.google.com/go/managedkafka v1.0.0
 	cloud.google.com/go/orchestration v1.11.10
+	cloud.google.com/go/pubsub/v2 v2.6.0
 	cloud.google.com/go/redis v1.18.3
 	cloud.google.com/go/secretmanager v1.16.0
 	cloud.google.com/go/spanner v1.88.0

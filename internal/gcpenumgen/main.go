@@ -27,6 +27,7 @@ import (
 	functionsv1pb "cloud.google.com/go/functions/apiv1/functionspb"
 	functionsv2pb "cloud.google.com/go/functions/apiv2/functionspb"
 	"cloud.google.com/go/orchestration/airflow/service/apiv1/servicepb"
+	"cloud.google.com/go/pubsub/v2/apiv1/pubsubpb"
 	"cloud.google.com/go/redis/apiv1/redispb"
 	"google.golang.org/protobuf/reflect/protoreflect"
 )
@@ -95,6 +96,20 @@ func specs() []spec {
 				{Var: "instanceEnums", Root: (&redispb.Instance{}).ProtoReflect().Descriptor()},
 				{Var: "failoverEnums", Root: (&redispb.FailoverInstanceRequest{}).ProtoReflect().Descriptor()},
 				{Var: "rescheduleEnums", Root: (&redispb.RescheduleMaintenanceRequest{}).ProtoReflect().Descriptor()},
+			},
+		},
+		{
+			Dir:     "server/gcp/pubsub",
+			Package: "pubsub",
+			Tables: []table{
+				{Var: "schemaEnums", Root: (&pubsubpb.Schema{}).ProtoReflect().Descriptor()},
+				// ValidateSchemaRequest and CommitSchemaRequest hold the schema at the same path.
+				{Var: "schemaRequestEnums", Root: (&pubsubpb.CommitSchemaRequest{}).ProtoReflect().Descriptor()},
+				{Var: "validateMessageEnums", Root: (&pubsubpb.ValidateMessageRequest{}).ProtoReflect().Descriptor()},
+				{Var: "topicEnums", Root: (&pubsubpb.Topic{}).ProtoReflect().Descriptor()},
+				{Var: "updateTopicEnums", Root: (&pubsubpb.UpdateTopicRequest{}).ProtoReflect().Descriptor()},
+				{Var: "subscriptionEnums", Root: (&pubsubpb.Subscription{}).ProtoReflect().Descriptor()},
+				{Var: "updateSubscriptionEnums", Root: (&pubsubpb.UpdateSubscriptionRequest{}).ProtoReflect().Descriptor()},
 			},
 		},
 	}

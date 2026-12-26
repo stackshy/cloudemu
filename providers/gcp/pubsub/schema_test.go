@@ -194,3 +194,47 @@ func TestDeleteSchemaOnTopic(t *testing.T) {
 		assert.Equal(t, deleted, cerrors.IsFailedPrecondition(err), "%s: %v", name, err)
 	}
 }
+
+// TestValidateMessage checks messages against stored schemas, at a revision or
+// the current one, and against definitions sent along.
+func TestValidateMessage(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newTestMock()
+
+	first, err := m.CreateSchema(ctx, "order", avroDef(`"int"`))
+	require.NoError(t, err)
+	_, err = m.CommitSchema(ctx, "order", avroDef(`"string"`))
+	require.NoError(t, err)
+
+	proto := driver.PubSubSchemaDefinition{Type: driver.PubSubSchemaProtobuf, Definition: "message A {}"}
+	_, err = m.CreateSchema(ctx, "proto", proto)
+	require.NoError(t, err)
+
+	const full = "projects/test-project/schemas/order"
+
+	for name, tc := range map[string]struct {
+		in   driver.PubSubMessageValidation
+		want func(error) bool // nil when the message is valid
+	}{
+		"current revision":  {in: driver.PubSubMessageValidation{Schema: full, Message: []byte(`"a"`), Encoding: "JSON"}},
+		"does not conform":  {driver.PubSubMessageValidation{Schema: full, Message: []byte(`1`), Encoding: "JSON"}, cerrors.IsInvalidArgument},
+		"earlier revision":  {in: driver.PubSubMessageValidation{Schema: full + "@" + first.RevisionID, Message: []byte(`1`), Encoding: "JSON"}},
+		"short name":        {in: driver.PubSubMessageValidation{Schema: "order", Message: []byte(`"a"`), Encoding: "JSON"}},
+		"definition":        {in: driver.PubSubMessageValidation{Definition: avroDef(`"int"`), Message: []byte("\x02"), Encoding: "BINARY"}},
+		"binary as JSON":    {driver.PubSubMessageValidation{Definition: avroDef(`"int"`), Message: []byte("\x02"), Encoding: "JSON"}, cerrors.IsInvalidArgument},
+		"stored protobuf":   {in: driver.PubSubMessageValidation{Schema: "proto", Message: []byte("x"), Encoding: "BINARY"}},
+		"bad definition":    {driver.PubSubMessageValidation{Definition: avroDef("{"), Message: []byte("1"), Encoding: "JSON"}, cerrors.IsInvalidArgument},
+		"no schema":         {driver.PubSubMessageValidation{Message: []byte("1"), Encoding: "JSON"}, cerrors.IsInvalidArgument},
+		"no encoding":       {driver.PubSubMessageValidation{Schema: "order", Message: []byte(`"a"`)}, cerrors.IsInvalidArgument},
+		"missing schema":    {driver.PubSubMessageValidation{Schema: "gone", Message: []byte("1"), Encoding: "JSON"}, cerrors.IsNotFound},
+		"missing revision":  {driver.PubSubMessageValidation{Schema: "order@00000000", Message: []byte("1"), Encoding: "JSON"}, cerrors.IsNotFound},
+		"another project's": {driver.PubSubMessageValidation{Schema: "projects/other/schemas/order", Message: []byte("1"), Encoding: "JSON"}, cerrors.IsNotFound},
+	} {
+		err := m.ValidateMessage(ctx, tc.in)
+		if tc.want == nil {
+			assert.NoError(t, err, name)
+		} else {
+			assert.True(t, tc.want(err), "%s: %v", name, err)
+		}
+	}
+}

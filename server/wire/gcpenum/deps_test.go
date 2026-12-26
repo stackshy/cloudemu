@@ -18,6 +18,7 @@ var servicePBModules = []string{
 	"cloud.google.com/go/dataplex",
 	"cloud.google.com/go/artifactregistry",
 	"cloud.google.com/go/backupdr",
+	"cloud.google.com/go/pubsub",
 }
 
 // enumPackages are gcpenum and the handlers that use its generated tables,
@@ -32,6 +33,7 @@ var enumPackages = []string{
 	"github.com/stackshy/cloudemu/v2/server/gcp/memorystore",
 	"github.com/stackshy/cloudemu/v2/server/gcp/backupdr",
 	"github.com/stackshy/cloudemu/v2/server/gcp/dataplex",
+	"github.com/stackshy/cloudemu/v2/server/gcp/pubsub",
 	"github.com/stackshy/cloudemu/v2/server/gcp/gcs",
 }
 

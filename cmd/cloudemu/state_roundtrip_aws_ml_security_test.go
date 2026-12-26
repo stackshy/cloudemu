@@ -17,6 +17,8 @@ import (
 	agenttypes "github.com/aws/aws-sdk-go-v2/service/bedrockagent/types"
 	"github.com/aws/aws-sdk-go-v2/service/bedrockagentruntime"
 	runtimetypes "github.com/aws/aws-sdk-go-v2/service/bedrockagentruntime/types"
+	"github.com/aws/aws-sdk-go-v2/service/cloudtrail"
+	cttypes "github.com/aws/aws-sdk-go-v2/service/cloudtrail/types"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs"
 	logstypes "github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs/types"
 	cognito "github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider"
@@ -29,6 +31,9 @@ import (
 	hltypes "github.com/aws/aws-sdk-go-v2/service/healthlake/types"
 	"github.com/aws/aws-sdk-go-v2/service/kendra"
 	kendratypes "github.com/aws/aws-sdk-go-v2/service/kendra/types"
+	"github.com/aws/aws-sdk-go-v2/service/kms"
+	kmstypes "github.com/aws/aws-sdk-go-v2/service/kms/types"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/sagemaker"
 	smtypes "github.com/aws/aws-sdk-go-v2/service/sagemaker/types"
 	"github.com/aws/aws-sdk-go-v2/service/secretsmanager"
@@ -57,6 +62,8 @@ func awsMLSecurityRows() []servetest.Case {
 		{Name: "aws/cognito/user-pool", Create: cognitoCreate, Read: cognitoRead, Check: cognitoCheckSignIn, Want: cognitoWant()},
 		{Name: "aws/secretsmanager/secret", Create: awsSecretCreate, Read: awsSecretRead, Want: awsSecretWant()},
 		{Name: "aws/ssm/parameter", Create: awsSSMCreate, Read: awsSSMRead, Want: awsSSMWant()},
+		{Name: "aws/cloudtrail/trail", Create: trailCreate, Read: trailRead, Want: trailWant()},
+		{Name: "aws/kms/key", Create: kmsKeyCreate, Read: kmsKeyRead, Check: kmsKeyCheck, Want: kmsKeyWant()},
 	}
 }
 
@@ -1052,4 +1059,139 @@ func awsSSMRead(ctx context.Context, e *servetest.Env, _ servetest.Ref) (servete
 		awsGet(ctx, obs, "document", c.DescribeDocument, &ssm.DescribeDocumentInput{Name: document}),
 		awsGet(ctx, obs, "content", c.GetDocument, &ssm.GetDocumentInput{Name: document}),
 	)
+}
+
+const (
+	trailRowName   = "rt-trail"
+	trailRowBucket = "rt-trail-bucket"
+)
+
+func trailCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	if _, err := awsS3(e.Inst).CreateBucket(ctx, &s3.CreateBucketInput{Bucket: aws.String(trailRowBucket)}); err != nil {
+		return nil, err
+	}
+
+	c := cloudtrail.NewFromConfig(rowConfig(e))
+
+	t, err := c.CreateTrail(ctx, &cloudtrail.CreateTrailInput{
+		Name: aws.String(trailRowName), S3BucketName: aws.String(trailRowBucket), S3KeyPrefix: aws.String("audit"),
+		IncludeGlobalServiceEvents: aws.Bool(true), IsMultiRegionTrail: aws.Bool(true), EnableLogFileValidation: aws.Bool(true),
+		TagsList: []cttypes.Tag{{Key: aws.String("env"), Value: aws.String("prod")}},
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	name := aws.String(trailRowName)
+
+	_, errSelectors := c.PutEventSelectors(ctx, &cloudtrail.PutEventSelectorsInput{TrailName: name, EventSelectors: []cttypes.EventSelector{{
+		ReadWriteType: cttypes.ReadWriteTypeWriteOnly, IncludeManagementEvents: aws.Bool(true),
+		DataResources: []cttypes.DataResource{{
+			Type: aws.String("AWS::S3::Object"), Values: []string{"arn:aws:s3:::" + trailRowBucket + "/"},
+		}},
+	}}})
+	_, errStart := c.StartLogging(ctx, &cloudtrail.StartLoggingInput{Name: name})
+
+	return servetest.Ref{"arn": aws.ToString(t.TrailARN)}, errors.Join(errSelectors, errStart)
+}
+
+func trailWant() servetest.Observed {
+	return servetest.Observed{
+		"selectors.EventSelectors.0.DataResources.0.Values.0": `"arn:aws:s3:::` + trailRowBucket + `/"`,
+		"selectors.EventSelectors.0.ReadWriteType":            `"WriteOnly"`,
+		"status.IsLogging":                                    "true",
+		"tags.ResourceTagList.0.TagsList.0.Key":               `"env"`,
+		"tags.ResourceTagList.0.TagsList.0.Value":             `"prod"`,
+		"trail.Trail.IncludeGlobalServiceEvents":              "true",
+		"trail.Trail.IsMultiRegionTrail":                      "true",
+		"trail.Trail.LogFileValidationEnabled":                "true",
+		"trail.Trail.Name":                                    quoted(trailRowName),
+		"trail.Trail.S3BucketName":                            quoted(trailRowBucket),
+		"trail.Trail.S3KeyPrefix":                             `"audit"`,
+	}
+}
+
+func trailRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	c := cloudtrail.NewFromConfig(rowConfig(e))
+	obs := servetest.Observed{}
+	name := aws.String(trailRowName)
+
+	return obs, errors.Join(
+		awsGet(ctx, obs, "trail", c.GetTrail, &cloudtrail.GetTrailInput{Name: name}),
+		awsGet(ctx, obs, "status", c.GetTrailStatus, &cloudtrail.GetTrailStatusInput{Name: name}),
+		awsGet(ctx, obs, "selectors", c.GetEventSelectors, &cloudtrail.GetEventSelectorsInput{TrailName: name}),
+		awsGet(ctx, obs, "tags", c.ListTags, &cloudtrail.ListTagsInput{ResourceIdList: []string{r["arn"]}}),
+	)
+}
+
+const (
+	kmsRowAlias = "alias/rt-key"
+	kmsRowText  = "encrypted before the round trip"
+)
+
+func kmsKeyCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	c := kms.NewFromConfig(rowConfig(e))
+
+	k, err := c.CreateKey(ctx, &kms.CreateKeyInput{
+		Description: aws.String("round trip key"), Tags: []kmstypes.Tag{{TagKey: aws.String("env"), TagValue: aws.String("prod")}},
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	id := k.KeyMetadata.KeyId
+
+	_, errAlias := c.CreateAlias(ctx, &kms.CreateAliasInput{AliasName: aws.String(kmsRowAlias), TargetKeyId: id})
+	_, errRotate := c.EnableKeyRotation(ctx, &kms.EnableKeyRotationInput{KeyId: id, RotationPeriodInDays: aws.Int32(180)})
+
+	if err := errors.Join(errAlias, errRotate); err != nil {
+		return nil, err
+	}
+
+	sealed, err := c.Encrypt(ctx, &kms.EncryptInput{KeyId: id, Plaintext: []byte(kmsRowText)})
+	if err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"key": aws.ToString(id), "sealed": string(sealed.CiphertextBlob)}, nil
+}
+
+func kmsKeyWant() servetest.Observed {
+	return servetest.Observed{
+		"aliases.Aliases.0.AliasName":     quoted(kmsRowAlias),
+		"key.KeyMetadata.Description":     `"round trip key"`,
+		"key.KeyMetadata.Enabled":         "true",
+		"rotation.KeyRotationEnabled":     "true",
+		"rotation.RotationPeriodInDays":   "180",
+		"tags.Tags.0.TagKey":              `"env"`,
+		"tags.Tags.0.TagValue":            `"prod"`,
+	}
+}
+
+func kmsKeyRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	c := kms.NewFromConfig(rowConfig(e))
+	obs := servetest.Observed{}
+	id := aws.String(r["key"])
+
+	return obs, errors.Join(
+		awsGet(ctx, obs, "key", c.DescribeKey, &kms.DescribeKeyInput{KeyId: id}),
+		awsGet(ctx, obs, "aliases", c.ListAliases, &kms.ListAliasesInput{KeyId: id}),
+		awsGet(ctx, obs, "rotation", c.GetKeyRotationStatus, &kms.GetKeyRotationStatusInput{KeyId: id}),
+		awsGet(ctx, obs, "policy", c.GetKeyPolicy, &kms.GetKeyPolicyInput{KeyId: id}),
+		awsGet(ctx, obs, "tags", c.ListResourceTags, &kms.ListResourceTagsInput{KeyId: id}),
+	)
+}
+
+// kmsKeyCheck decrypts, after the round trip, what the key encrypted before it.
+func kmsKeyCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) error {
+	out, err := kms.NewFromConfig(rowConfig(e)).Decrypt(ctx, &kms.DecryptInput{CiphertextBlob: []byte(r["sealed"])})
+	if err != nil {
+		return err
+	}
+
+	if string(out.Plaintext) != kmsRowText {
+		return fmt.Errorf("%w: decrypted %q, want %q", errMismatch, out.Plaintext, kmsRowText)
+	}
+
+	return nil
 }

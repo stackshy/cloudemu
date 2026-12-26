@@ -11,6 +11,12 @@ const (
 	PubSubSchemaProtobuf = "PROTOCOL_BUFFER"
 )
 
+// The encodings a message of a schema may have.
+const (
+	PubSubEncodingJSON   = "JSON"
+	PubSubEncodingBinary = "BINARY"
+)
+
 // PubSubSchemaDefinition is the body of a schema revision.
 type PubSubSchemaDefinition struct {
 	Type       string
@@ -27,11 +33,22 @@ type PubSubSchema struct {
 	RevisionCreateTime time.Time
 }
 
+// PubSubMessageValidation is a message to check against a schema.
+type PubSubMessageValidation struct {
+	// Schema names a stored schema; when it is empty, Definition is the schema.
+	Schema     string
+	Definition PubSubSchemaDefinition
+	Message    []byte
+	Encoding   string
+}
+
 // PubSubSchemas is the GCP Pub/Sub schema surface. Names are looked up in the
 // request's project.
 type PubSubSchemas interface {
 	// ValidateSchema reports why a definition is not acceptable.
 	ValidateSchema(ctx context.Context, def PubSubSchemaDefinition) error
+	// ValidateMessage reports why a message does not conform to a schema.
+	ValidateMessage(ctx context.Context, in PubSubMessageValidation) error
 	CreateSchema(ctx context.Context, name string, def PubSubSchemaDefinition) (*PubSubSchema, error)
 	// GetSchema returns the current revision, or the one a name such as
 	// "orders@1a2b3c4d" names.

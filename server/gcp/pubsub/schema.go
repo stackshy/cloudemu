@@ -12,11 +12,12 @@ const (
 	schemaViewBasic = "BASIC"
 	schemaViewFull  = "FULL"
 
-	verbValidate       = "validate"
-	verbCommit         = "commit"
-	verbListRevisions  = "listRevisions"
-	verbRollback       = "rollback"
-	verbDeleteRevision = "deleteRevision"
+	verbValidate        = "validate"
+	verbValidateMessage = "validateMessage"
+	verbCommit          = "commit"
+	verbListRevisions   = "listRevisions"
+	verbRollback        = "rollback"
+	verbDeleteRevision  = "deleteRevision"
 )
 
 // schema is the Pub/Sub Schema resource shape.
@@ -39,7 +40,16 @@ type schemaRequest struct {
 	RevisionID string `json:"revisionId"`
 }
 
-// serveSchemas routes /v1/projects/{p}/schemas[:validate] and
+// validateMessageRequest is the body of schemas.validateMessage: Name is a
+// stored schema, Schema one sent along.
+type validateMessageRequest struct {
+	Name     string `json:"name"`
+	Schema   schema `json:"schema"`
+	Message  []byte `json:"message"`
+	Encoding string `json:"encoding"`
+}
+
+// serveSchemas routes /v1/projects/{p}/schemas[:validate|:validateMessage] and
 // /v1/projects/{p}/schemas/{id}[:verb].
 func (h *Handler) serveSchemas(w http.ResponseWriter, r *http.Request, parts []string, typeAction string) {
 	if len(parts) == partsTypeOnly {
@@ -90,6 +100,8 @@ func (h *Handler) serveSchemaCollection(w http.ResponseWriter, r *http.Request, 
 	switch {
 	case typeAction == verbValidate && r.Method == http.MethodPost:
 		h.validateSchema(w, r)
+	case typeAction == verbValidateMessage && r.Method == http.MethodPost:
+		h.validateMessage(w, r)
 	case typeAction == "" && r.Method == http.MethodPost:
 		h.createSchema(w, r)
 	case typeAction == "" && r.Method == http.MethodGet:
@@ -105,7 +117,7 @@ func (s *schema) definition() mqdriver.PubSubSchemaDefinition {
 
 func (h *Handler) validateSchema(w http.ResponseWriter, r *http.Request) {
 	var req schemaRequest
-	if !decodeJSON(w, r, &req) {
+	if !normalizeEnums(w, r, schemaRequestEnums) || !decodeJSON(w, r, &req) {
 		return
 	}
 
@@ -117,9 +129,26 @@ func (h *Handler) validateSchema(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{})
 }
 
+func (h *Handler) validateMessage(w http.ResponseWriter, r *http.Request) {
+	var req validateMessageRequest
+	if !normalizeEnums(w, r, validateMessageEnums) || !decodeJSON(w, r, &req) {
+		return
+	}
+
+	err := h.ps.ValidateMessage(r.Context(), mqdriver.PubSubMessageValidation{
+		Schema: req.Name, Definition: req.Schema.definition(), Message: req.Message, Encoding: req.Encoding,
+	})
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{})
+}
+
 func (h *Handler) createSchema(w http.ResponseWriter, r *http.Request) {
 	var body schema
-	if !decodeJSON(w, r, &body) {
+	if !normalizeEnums(w, r, schemaEnums) || !decodeJSON(w, r, &body) {
 		return
 	}
 
@@ -209,7 +238,7 @@ func (h *Handler) deleteSchema(w http.ResponseWriter, r *http.Request, name stri
 
 func (h *Handler) commitSchema(w http.ResponseWriter, r *http.Request, name string) {
 	var req schemaRequest
-	if !decodeJSON(w, r, &req) {
+	if !normalizeEnums(w, r, schemaRequestEnums) || !decodeJSON(w, r, &req) {
 		return
 	}
 

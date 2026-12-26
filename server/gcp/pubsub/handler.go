@@ -17,14 +17,17 @@
 package pubsub
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcpenum"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
@@ -257,6 +260,24 @@ func decodeJSONLimit(w http.ResponseWriter, r *http.Request, v any, limit int64)
 		writeError(w, http.StatusBadRequest, reasonInvalidArgument, "invalid JSON: "+err.Error())
 		return false
 	}
+
+	return true
+}
+
+// normalizeEnums turns the enum numbers the cloud.google.com/go/pubsub REST
+// clients send into the names the handler reads.
+func normalizeEnums(w http.ResponseWriter, r *http.Request, f gcpenum.Fields) bool {
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodyBytes))
+	if err == nil {
+		raw, err = gcpenum.Normalize(raw, f)
+	}
+
+	if err != nil {
+		writeError(w, http.StatusBadRequest, reasonInvalidArgument, "invalid JSON: "+err.Error())
+		return false
+	}
+
+	r.Body = io.NopCloser(bytes.NewReader(raw))
 
 	return true
 }
