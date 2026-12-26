@@ -10,7 +10,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/synapse/driver"
 )
 
-func assertSQLControl(t *testing.T, m *Mock, what string, state driver.SQLControlState) {
+func assertSQLControl(t *testing.T, m *Mock, what string, state driver.SettingState) {
 	t.Helper()
 
 	got, err := m.GetSQLControl(context.Background(), wsRef())
@@ -20,23 +20,23 @@ func assertSQLControl(t *testing.T, m *Mock, what string, state driver.SQLContro
 	})
 }
 
-func setSQLControl(t *testing.T, m *Mock, state driver.SQLControlState) {
+func setSQLControl(t *testing.T, m *Mock, state driver.SettingState) {
 	t.Helper()
 
 	got, err := m.SetSQLControl(context.Background(), wsRef(), state)
 	requireNoError(t, err)
-	assertEqual(t, "states of the reply", [2]driver.SQLControlState{got.DesiredState, got.ActualState}, [2]driver.SQLControlState{state, state})
+	assertEqual(t, "states of the reply", [2]driver.SettingState{got.DesiredState, got.ActualState}, [2]driver.SettingState{state, state})
 }
 
 func TestSQLControlDefaultsDisabled(t *testing.T) {
 	ctx := context.Background()
 	m := newWithWorkspace(t)
-	assertSQLControl(t, m, "new workspace", driver.SQLControlDisabled)
+	assertSQLControl(t, m, "new workspace", driver.SettingDisabled)
 
-	setSQLControl(t, m, driver.SQLControlEnabled)
-	assertSQLControl(t, m, "after enabling", driver.SQLControlEnabled)
+	setSQLControl(t, m, driver.SettingEnabled)
+	assertSQLControl(t, m, "after enabling", driver.SettingEnabled)
 
-	for _, bad := range []driver.SQLControlState{"", "Enabling", "Unknown"} {
+	for _, bad := range []driver.SettingState{"", "Enabling", "Unknown"} {
 		if _, err := m.SetSQLControl(ctx, wsRef(), bad); !cerrors.IsInvalidArgument(err) {
 			t.Errorf("desired state %q: error %v, want InvalidArgument", bad, err)
 		}
@@ -48,23 +48,23 @@ func TestSQLControlDefaultsDisabled(t *testing.T) {
 
 	_, _, err = m.CreateOrUpdateWorkspace(ctx, wsRef(), &driver.WorkspaceInput{Location: "westus"})
 	requireNoError(t, err)
-	assertSQLControl(t, m, "after a replace of the workspace", driver.SQLControlEnabled)
+	assertSQLControl(t, m, "after a replace of the workspace", driver.SettingEnabled)
 
-	setSQLControl(t, m, driver.SQLControlDisabled)
-	assertSQLControl(t, m, "after disabling", driver.SQLControlDisabled)
+	setSQLControl(t, m, driver.SettingDisabled)
+	assertSQLControl(t, m, "after disabling", driver.SettingDisabled)
 }
 
 func TestSQLControlRestored(t *testing.T) {
 	ctx := context.Background()
 	src := newWithWorkspace(t)
-	setSQLControl(t, src, driver.SQLControlEnabled)
+	setSQLControl(t, src, driver.SettingEnabled)
 
 	seg, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	requireNoError(t, err)
 
 	dst := New()
 	requireNoError(t, dst.Restore(ctx, seg))
-	assertSQLControl(t, dst, "restored workspace", driver.SQLControlEnabled)
+	assertSQLControl(t, dst, "restored workspace", driver.SettingEnabled)
 }
 
 func TestSQLControlGoneWithWorkspace(t *testing.T) {
@@ -79,18 +79,18 @@ func TestSQLControlGoneWithWorkspace(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			m := newWithWorkspace(t)
-			setSQLControl(t, m, driver.SQLControlEnabled)
+			setSQLControl(t, m, driver.SettingEnabled)
 			requireNoError(t, remove(m))
 
 			_, err := m.GetSQLControl(ctx, wsRef())
 			assertNotFound(t, "get", err, driver.ReasonParentNotFound, "workspace not found: Lake")
 
-			_, err = m.SetSQLControl(ctx, wsRef(), driver.SQLControlEnabled)
+			_, err = m.SetSQLControl(ctx, wsRef(), driver.SettingEnabled)
 			assertNotFound(t, "set", err, driver.ReasonParentNotFound, "workspace not found: Lake")
 
 			_, _, err = m.CreateOrUpdateWorkspace(ctx, wsRef(), &driver.WorkspaceInput{Location: "eastus"})
 			requireNoError(t, err)
-			assertSQLControl(t, m, "new workspace of the same name", driver.SQLControlDisabled)
+			assertSQLControl(t, m, "new workspace of the same name", driver.SettingDisabled)
 		})
 	}
 }

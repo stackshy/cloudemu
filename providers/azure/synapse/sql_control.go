@@ -9,18 +9,17 @@ import (
 )
 
 // SetSQLControl sets whether the workspace's managed identity may control its
-// SQL pools.
-func (m *Mock) SetSQLControl(_ context.Context, ws driver.WorkspaceRef, desired driver.SQLControlState) (*driver.SQLControl, error) {
-	enabled := strings.EqualFold(string(desired), string(driver.SQLControlEnabled))
-	if !enabled && !strings.EqualFold(string(desired), string(driver.SQLControlDisabled)) {
-		return nil, cerrors.Newf(cerrors.InvalidArgument, "desiredState must be %s or %s, not %q",
-			driver.SQLControlEnabled, driver.SQLControlDisabled, desired)
+// SQL pools. The actual state follows the desired one at once.
+func (m *Mock) SetSQLControl(_ context.Context, ws driver.WorkspaceRef, desired driver.SettingState) (*driver.SQLControl, error) {
+	desired, err := settingState("desiredState", desired)
+	if err != nil {
+		return nil, err
 	}
 
 	var out *driver.SQLControl
 
 	found := m.workspaces.Update(workspaceKey(ws), func(d *workspaceData) *workspaceData {
-		d.SQLControlEnabled = enabled
+		d.SQLControl = desired
 		out = d.sqlControl()
 
 		return d
@@ -42,16 +41,22 @@ func (m *Mock) GetSQLControl(_ context.Context, ws driver.WorkspaceRef) (*driver
 	return d.sqlControl(), nil
 }
 
-// sqlControl is the setting as Azure reports it once a change is done: the
-// actual state is the desired one.
 func (d *workspaceData) sqlControl() *driver.SQLControl {
-	state := driver.SQLControlDisabled
-	if d.SQLControlEnabled {
-		state = driver.SQLControlEnabled
-	}
-
 	return &driver.SQLControl{
 		ID:           d.Workspace.ID + "/managedIdentitySqlControlSettings/default",
-		DesiredState: state, ActualState: state,
+		DesiredState: d.SQLControl, ActualState: d.SQLControl,
 	}
+}
+
+// settingState returns state in Azure's spelling. field names it in the error
+// for anything but enabled or disabled.
+func settingState(field string, state driver.SettingState) (driver.SettingState, error) {
+	for _, known := range []driver.SettingState{driver.SettingEnabled, driver.SettingDisabled} {
+		if strings.EqualFold(string(state), string(known)) {
+			return known, nil
+		}
+	}
+
+	return "", cerrors.Newf(cerrors.InvalidArgument, "%s must be %s or %s, not %q",
+		field, driver.SettingEnabled, driver.SettingDisabled, state)
 }

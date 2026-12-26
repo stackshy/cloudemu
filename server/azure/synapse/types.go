@@ -109,6 +109,25 @@ type sqlPoolRespProps struct {
 	StorageAccountType string `json:"storageAccountType,omitempty"`
 }
 
+// sqlPoolSettingResponse is a transparentDataEncryption or geoBackupPolicies
+// resource; each uses one of the two properties.
+type sqlPoolSettingResponse struct {
+	ID         string              `json:"id"`
+	Name       string              `json:"name"`
+	Type       string              `json:"type"`
+	Location   string              `json:"location"`
+	Properties sqlPoolSettingProps `json:"properties"`
+}
+
+type sqlPoolSettingRequest struct {
+	Properties sqlPoolSettingProps `json:"properties"`
+}
+
+type sqlPoolSettingProps struct {
+	Status driver.SettingState `json:"status,omitempty"` // transparentDataEncryption
+	State  driver.SettingState `json:"state,omitempty"`  // geoBackupPolicies
+}
+
 // --- Big Data (Spark) pools ---
 
 type autoScale struct {
@@ -193,7 +212,7 @@ type integrationRuntimeStatusProps struct {
 type sqlControlRequest struct {
 	Properties struct {
 		Grant struct {
-			DesiredState driver.SQLControlState `json:"desiredState"`
+			DesiredState driver.SettingState `json:"desiredState"`
 		} `json:"grantSqlControlToManagedIdentity"`
 	} `json:"properties"`
 }
@@ -210,6 +229,6 @@ type sqlControlProps struct {
 }
 
 type sqlControlGrant struct {
-	DesiredState driver.SQLControlState `json:"desiredState"`
-	ActualState  driver.SQLControlState `json:"actualState"`
+	DesiredState driver.SettingState `json:"desiredState"`
+	ActualState  driver.SettingState `json:"actualState"`
 }

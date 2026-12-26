@@ -16,7 +16,7 @@ resource "azurerm_storage_account" "lake" {
 
 # The filesystem ID is a literal: an azurerm_storage_data_lake_gen2_filesystem
 # needs the storage data plane, which the provider cannot reach here.
-# The update step changes the tags and turns the setting off.
+# The update step changes the tags and flips the settings.
 resource "azurerm_synapse_workspace" "ws" {
   name                                 = "cloudemu-tf-synapse"
   resource_group_name                  = azurerm_resource_group.rg.name
@@ -33,10 +33,12 @@ resource "azurerm_synapse_workspace" "ws" {
 }
 
 resource "azurerm_synapse_sql_pool" "pool" {
-  name                 = "cloudemutfpool"
-  synapse_workspace_id = azurerm_synapse_workspace.ws.id
-  sku_name             = "DW100c"
-  create_mode          = "Default"
-  storage_account_type = "GRS"
-  tags                 = { env = var.tag_value }
+  name                      = "cloudemutfpool"
+  synapse_workspace_id      = azurerm_synapse_workspace.ws.id
+  sku_name                  = "DW100c"
+  create_mode               = "Default"
+  storage_account_type      = "GRS"
+  data_encrypted            = var.tag_value != "v1"
+  geo_backup_policy_enabled = var.tag_value == "v1"
+  tags                      = { env = var.tag_value }
 }

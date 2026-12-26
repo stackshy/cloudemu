@@ -43,7 +43,7 @@ type workspaceData struct {
 	SQLPools            map[string]driver.SQLPool            `json:"sqlPools"`
 	BigDataPools        map[string]driver.BigDataPool        `json:"bigDataPools"`
 	IntegrationRuntimes map[string]driver.IntegrationRuntime `json:"integrationRuntimes"`
-	SQLControlEnabled   bool                                 `json:"sqlControlEnabled"`
+	SQLControl          driver.SettingState                  `json:"sqlControl"`
 }
 
 func workspaceKey(ref driver.WorkspaceRef) string {

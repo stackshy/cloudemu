@@ -2,21 +2,20 @@ package driver
 
 import "context"
 
-// SQLControlState says whether the workspace's managed identity may control
-// its SQL pools.
-type SQLControlState string
+// SettingState turns a setting on or off.
+type SettingState string
 
-// States of the managed identity SQL control setting.
+// States of a setting.
 const (
-	SQLControlEnabled  SQLControlState = "Enabled"
-	SQLControlDisabled SQLControlState = "Disabled"
+	SettingEnabled  SettingState = "Enabled"
+	SettingDisabled SettingState = "Disabled"
 )
 
-// SQLControls manages the managed identity SQL control setting. Every
-// workspace has exactly one, disabled until it is set.
+// SQLControls manages whether a workspace's managed identity may control its
+// SQL pools. Every workspace has the setting, disabled until it is set.
 type SQLControls interface {
-	// SetSQLControl sets the desired state; any state but enabled or disabled is an InvalidArgument.
-	SetSQLControl(ctx context.Context, ws WorkspaceRef, desired SQLControlState) (*SQLControl, error)
+	// SetSQLControl sets the desired state.
+	SetSQLControl(ctx context.Context, ws WorkspaceRef, desired SettingState) (*SQLControl, error)
 	// GetSQLControl returns the setting.
 	GetSQLControl(ctx context.Context, ws WorkspaceRef) (*SQLControl, error)
 }
@@ -24,6 +23,6 @@ type SQLControls interface {
 // SQLControl is the managed identity SQL control setting of a workspace.
 type SQLControl struct {
 	ID           string
-	DesiredState SQLControlState
-	ActualState  SQLControlState
+	DesiredState SettingState
+	ActualState  SettingState
 }

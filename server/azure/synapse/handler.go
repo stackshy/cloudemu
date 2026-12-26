@@ -41,8 +41,9 @@ const (
 	actionStart  = "start"
 	actionStop   = "stop"
 
-	childMaxDepth    = 3 // workspaces/{w}/{child}/{name}
-	childActionDepth = 4 // ... /{name}/{action}
+	childMaxDepth       = 3 // workspaces/{w}/{child}/{name}
+	childActionDepth    = 4 // ... /{name}/{action}
+	sqlPoolSettingDepth = 5 // workspaces/{w}/sqlPools/{p}/{setting}/{settingName}
 )
 
 // Handler serves ARM Synapse requests.
@@ -93,8 +94,14 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // serveChild dispatches the child-resource routes under a workspace.
 func (h *Handler) serveChild(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
-	// {child}/{name}/{action} is the deepest workspace route.
-	if azurearm.TooDeep(w, r, rp, childActionDepth) {
+	// {child}/{name}/{action} is the deepest workspace route, except for the
+	// settings of a SQL pool.
+	maxDepth := childActionDepth
+	if _, ok := findSQLPoolSetting(rp); ok {
+		maxDepth = sqlPoolSettingDepth
+	}
+
+	if azurearm.TooDeep(w, r, rp, maxDepth) {
 		return
 	}
 
