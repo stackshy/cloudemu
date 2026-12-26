@@ -15,6 +15,7 @@ cmd/cloudemu:TestCLINet/cli/net-provider-not-running
 cmd/cloudemu:TestCLISnapshot/CL6-oci
 cmd/cloudemu:TestCaptureUnderLoadRace
 cmd/cloudemu:TestCheckPortFree
+cmd/cloudemu:TestCheckpointDoesNotCopyBodies
 cmd/cloudemu:TestDataPlaneIsARegularTarget
 cmd/cloudemu:TestDefaultPortChecks
 cmd/cloudemu:TestDialURL
@@ -168,7 +169,9 @@ cmd/cloudemu:TestServeRouter/k8s/router/openapi-v3
 cmd/cloudemu:TestServeRouter/k8s/router/openapi-v3-group
 cmd/cloudemu:TestServeRouter/k8s/router/unknown-cluster
 cmd/cloudemu:TestServeRouter/k8s/router/unknown-group
+cmd/cloudemu:TestServeScale/J08
 cmd/cloudemu:TestServeScale/J09
+cmd/cloudemu:TestServeScale/J10
 cmd/cloudemu:TestServeScope/oci/scope/compartment
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/k8s/deployment
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/oci/compartment
@@ -217,10 +220,12 @@ cmd/cloudemu:TestServeWireErrors/x17/k8s/shape
 cmd/cloudemu:TestServeWireErrors/x17/oci/reached
 cmd/cloudemu:TestServeWireErrors/x17/oci/shape
 cmd/cloudemu:TestServeWorkers/serve/k8s-ticks-independent
+cmd/cloudemu:TestSnapshotListReadsHeaderOnly
 cmd/cloudemu:TestSnapshotNeverHoldsChildWithoutParent/with_persist
 cmd/cloudemu:TestSnapshotNeverHoldsChildWithoutParent/without_persist
 cmd/cloudemu:TestSnapshotSaveDaemonDown
 cmd/cloudemu:TestSnapshotSaveListLoadDelete
+cmd/cloudemu:TestSnapshotSaveRejectsBundleWithoutEnd
 cmd/cloudemu:TestSplitHomeFlag
 cmd/cloudemu:TestStateRoundTrip
 cmd/cloudemu:TestStripFlag

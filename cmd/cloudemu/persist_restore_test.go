@@ -687,3 +687,46 @@ func metadataOnlyRestoreIsConsistent(t *testing.T) error {
 
 	return nil
 }
+
+const (
+	checkpointObjectMB = 32
+	checkpointBudgetMB = 8
+)
+
+// TestCheckpointDoesNotCopyBodies: a time-travel save shares the object bytes
+// of the live state, so it needs next to no memory for a large object.
+func TestCheckpointDoesNotCopyBodies(t *testing.T) {
+	inst := servetest.Start(t, servetest.WithLeg(servetest.LegOther), servetest.WithProviders(servetest.AWS))
+
+	gap := &servetest.Gap{Issues: []string{"B5"}, Symptom: "over budget"}
+	servetest.Expect(t, gap, "checkpoint", func() error {
+		ctx, c := t.Context(), awsS3(inst)
+
+		if _, err := c.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: aws.String("checkpoint")}); err != nil {
+			return err
+		}
+
+		if _, err := c.PutObject(ctx, &s3.PutObjectInput{
+			Bucket: aws.String("checkpoint"), Key: aws.String("large"),
+			Body: bytes.NewReader(make([]byte, checkpointObjectMB*mebibyte)),
+		}); err != nil {
+			return err
+		}
+
+		before := peakRSS(t, inst)
+
+		if err := inst.Admin().Save(ctx, "large"); err != nil {
+			return err
+		}
+
+		grown := peakRSS(t, inst) - before
+		t.Logf("a checkpoint of a %d MiB object grew the peak by %d KiB", checkpointObjectMB, grown>>10)
+
+		if grown >= checkpointBudgetMB*mebibyte {
+			return fmt.Errorf("%w: over budget: the checkpoint grew the peak memory by %d MiB, want under %d",
+				errUnexpected, grown/mebibyte, checkpointBudgetMB)
+		}
+
+		return nil
+	})
+}
