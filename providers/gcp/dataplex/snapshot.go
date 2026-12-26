@@ -10,24 +10,22 @@ import (
 
 var _ snapshot.Snapshottable = (*Mock)(nil)
 
-// dataplexSnapshot is the full serialized state of the Dataplex mock. Every store
-// holds fully-exported dpdriver value types keyed by their full GCP resource
-// name, so each round-trips through the generic memstore helper: no field
-// promotion is needed. opSeq is the operation-name counter, captured beside the
-// stores so restored operation ids do not collide with fresh ones. The wired deps
-// (m.opts) and the RWMutex are intentionally not serialized.
+// dataplexSnapshot is the full serialized state of the Dataplex mock. Every
+// store holds fully-exported dpdriver value types keyed by their full GCP
+// resource name, so each round-trips through the generic memstore helper: no
+// field promotion is needed. The operations are records of
+// providers/operations. The wired deps (m.opts) and the RWMutex are
+// intentionally not serialized.
 type dataplexSnapshot struct {
-	Lakes      json.RawMessage `json:"lakes,omitempty"`
-	Zones      json.RawMessage `json:"zones,omitempty"`
-	Assets     json.RawMessage `json:"assets,omitempty"`
-	Operations json.RawMessage `json:"operations,omitempty"`
-	OpSeq      uint64          `json:"opSeq,omitempty"`
+	Lakes  json.RawMessage `json:"lakes,omitempty"`
+	Zones  json.RawMessage `json:"zones,omitempty"`
+	Assets json.RawMessage `json:"assets,omitempty"`
 }
 
-// Snapshot captures every lake, zone, asset, and operation as JSON. IncludeBodies
-// is unused: Dataplex admin is control-plane only and holds no bulk object
-// bodies (the storage/BigQuery resources an asset references live in their own
-// services).
+// Snapshot captures every lake, zone and asset as JSON. IncludeBodies is
+// unused: Dataplex admin is control-plane only and holds no bulk object
+// bodies (the storage/BigQuery resources an asset references live in their
+// own services).
 func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -41,7 +39,6 @@ func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen,
 		{&snap.Lakes, m.lakes.Snapshot},
 		{&snap.Zones, m.zones.Snapshot},
 		{&snap.Assets, m.assets.Snapshot},
-		{&snap.Operations, m.operations.Snapshot},
 	}
 
 	for _, d := range dumps {
@@ -53,13 +50,11 @@ func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen,
 		*d.dst = b
 	}
 
-	snap.OpSeq = m.opSeq.Load()
-
 	return snapshot.Encoded(snap)
 }
 
-// Restore rebuilds every lake, zone, asset, and operation under its original
-// resource name.
+// Restore rebuilds every lake, zone and asset under its original resource
+// name.
 func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap dataplexSnapshot
 	if err := json.Unmarshal(seg.State, &snap); err != nil {
@@ -76,7 +71,6 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 		{snap.Lakes, m.lakes.LoadSnapshot},
 		{snap.Zones, m.zones.LoadSnapshot},
 		{snap.Assets, m.assets.LoadSnapshot},
-		{snap.Operations, m.operations.LoadSnapshot},
 	}
 
 	for _, l := range loads {
@@ -88,8 +82,6 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 			return fmt.Errorf("dataplex: restore store: %w", err)
 		}
 	}
-
-	m.opSeq.Store(snap.OpSeq)
 
 	return nil
 }

@@ -3184,7 +3184,7 @@
       },
       {
         "name": "GetOperation",
-        "doc": "GetOperation resolves a (done) long-running operation by name, for a"
+        "doc": "GetOperation resolves a (done) long-running operation by name."
       },
       {
         "name": "ListBackupVaults",
@@ -8488,7 +8488,7 @@
       },
       {
         "name": "GetOperation",
-        "doc": "GetOperation resolves a (done) long-running operation by name, for a"
+        "doc": "GetOperation resolves a (done) long-running operation by name."
       },
       {
         "name": "GetStream"
@@ -17719,6 +17719,32 @@
         "name": "Recorder",
         "doc": "Recorder is the write side. The operation stage of the interceptor chain",
         "operations": [
+          {
+            "name": "Record",
+            "doc": "Record stores the operation s describes and returns the record. A record"
+          }
+        ]
+      },
+      {
+        "name": "Store",
+        "doc": "Store is both sides of the registry. A provider whose driver calls return",
+        "operations": [
+          {
+            "name": "CancelOperation",
+            "doc": "CancelOperation marks the record canceled, or returns a NotFound error."
+          },
+          {
+            "name": "DeleteOperation",
+            "doc": "DeleteOperation removes the record, or returns a NotFound error."
+          },
+          {
+            "name": "GetOperation",
+            "doc": "GetOperation returns the record named name, or a NotFound error."
+          },
+          {
+            "name": "ListOperations",
+            "doc": "ListOperations returns the records of parent in creation order."
+          },
           {
             "name": "Record",
             "doc": "Record stores the operation s describes and returns the record. A record"

@@ -7,11 +7,12 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/providers/operations"
 	dfdriver "github.com/stackshy/cloudemu/v2/services/datafusion/driver"
 )
 
 func newMock() *Mock {
-	return New(config.NewOptions(config.WithProjectID("p")))
+	return New(config.NewOptions(config.WithProjectID("p")), operations.New(config.RealClock{}, operations.Limits{}))
 }
 
 func cfg(id string, fields map[string]json.RawMessage) *dfdriver.Config {
