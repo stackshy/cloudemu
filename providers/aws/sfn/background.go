@@ -47,8 +47,8 @@ func (unsupportedTask) Wait(context.Context, time.Duration, time.Duration) asl.T
 		Cause: "callback and activity integrations are not supported in EXPRESS workflows"}
 }
 
-// errMockClosed is the cancel cause of runs torn down by Close or Restore; such
-// a run leaves the execution record untouched.
+// errMockClosed is the cancel cause of runs torn down by Close; such a
+// run leaves the execution record untouched.
 var errMockClosed = errors.New("sfn: mock closed")
 
 // errUnchanged ends a Mutate callback that has nothing to write.
@@ -76,7 +76,7 @@ type liveTasks struct {
 	queued  map[string][]*pendingTask
 }
 
-// runGroup is the runs one Close or Restore stops together: every run's
+// runGroup is the runs one Close stops together: every run's
 // context derives from ctx, wg counts the runs, inline ones included, and
 // loops owns the interpreter goroutines.
 type runGroup struct {

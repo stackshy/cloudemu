@@ -200,7 +200,7 @@ func persistRestartRows() []persistRow {
 		{label: "P02", leg: servetest.LegOther, run: persistRefusesOtherSchemas},
 		{label: "P03", leg: servetest.LegOther, run: persistRefusesTruncatedFile},
 		{label: "P04", leg: servetest.LegAWS, run: persistSavedFileRestores},
-		{label: "P06", leg: servetest.LegOther, gap: badBundleGap("does not name the state file"), run: persistRefusesBadServices},
+		{label: "P06", leg: servetest.LegOther, run: persistRefusesBadServices},
 		{label: "P08a", leg: servetest.LegOther, run: persistFailedSaveIsLoud},
 		{label: "P13", leg: servetest.LegOther, run: startRefusesCorruptFile},
 		{label: "P15", leg: servetest.LegAWS, run: persistMetadataOnly},

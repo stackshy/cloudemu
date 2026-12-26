@@ -354,8 +354,9 @@ func TestSnapshotListsDrainingDeployment(t *testing.T) {
 	waitDrained(t, f.m)
 }
 
-// TestRestoreDuringDrainKeepsServedDeployment: a Restore that brings back a
-// function serving the draining deployment keeps that deployment.
+// TestRestoreDuringDrainKeepsServedDeployment: an install that brings back a
+// function serving the draining deployment closes the replaced mock, which ends
+// the drain, so the deployment stays.
 func TestRestoreDuringDrainKeepsServedDeployment(t *testing.T) {
 	f := newDrainFixture(t)
 	ctx := context.Background()
@@ -376,14 +377,18 @@ func TestRestoreDuringDrainKeepsServedDeployment(t *testing.T) {
 
 	updateCode(t, f.m, "v3")
 
-	if err := f.m.Restore(ctx, data); err != nil {
+	restored, _ := newEngineSettleMock(f.eng, true)
+	if err := restored.Restore(ctx, data); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := f.m.Close(); err != nil {
 		t.Fatal(err)
 	}
 
 	f.finish(t)
-	waitDrained(t, f.m)
 
-	if got := invokedCode(t, f.m, ""); got != "v1" {
+	if got := invokedCode(t, restored, ""); got != "v1" {
 		t.Errorf("restored function runs %q, want v1", got)
 	}
 }

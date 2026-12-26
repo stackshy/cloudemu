@@ -28,8 +28,13 @@ type keptDatabases struct {
 	entered chan struct{}
 	release chan struct{}
 
-	mu  sync.Mutex
-	ids map[string]bool
+	mu     sync.Mutex
+	ids    map[string]bool
+	resets int
+}
+
+func newKeptDatabases(slow string) *keptDatabases {
+	return &keptDatabases{slow: slow, entered: make(chan struct{}), release: make(chan struct{}), ids: map[string]bool{}}
 }
 
 func (e *keptDatabases) Provision(_ context.Context, req config.ProvisionRequest) (config.ProvisionResult, error) {
@@ -60,8 +65,16 @@ func (e *keptDatabases) ResetEngine(context.Context) error {
 	defer e.mu.Unlock()
 
 	clear(e.ids)
+	e.resets++
 
 	return nil
+}
+
+func (e *keptDatabases) resetCount() int {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	return e.resets
 }
 
 func (e *keptDatabases) holds(id string) bool {
@@ -77,9 +90,7 @@ var errDatabaseDropped = errors.New("CreateDBInstance(fresh) succeeded on the ne
 // old set before it empties the engine. A database created in that time is
 // not lost: the create waits until the reset is done.
 func TestResetKeepsDatabasesOfFreshSet(t *testing.T) {
-	engine := &keptDatabases{
-		slow: "old", entered: make(chan struct{}), release: make(chan struct{}), ids: map[string]bool{},
-	}
+	engine := newKeptDatabases("old")
 	app := newTestApp(t, Config{
 		Providers: []string{"aws"}, Host: "127.0.0.1", Ports: map[string]string{"aws": "0"}, Admin: true,
 		Engines: Engines{Database: engine},
@@ -118,14 +129,18 @@ func TestResetKeepsDatabasesOfFreshSet(t *testing.T) {
 	close(engine.release)
 	wg.Wait()
 
-	gap := &servetest.Gap{Issues: []string{"B2"}, Symptom: "the reset then dropped its database"}
-	servetest.Expect(t, gap, "fresh database", func() error {
+	servetest.Expect(t, nil, "fresh database", func() error {
 		if !engine.holds("fresh") {
 			return errDatabaseDropped
 		}
 
 		return nil
 	})
+
+	out, err := client.DescribeDBInstances(t.Context(), &rds.DescribeDBInstancesInput{})
+	if err != nil || len(out.DBInstances) != 1 || aws.ToString(out.DBInstances[0].DBInstanceIdentifier) != "fresh" {
+		t.Fatalf("instances after the reset = %+v, %v; want only fresh", out, err)
+	}
 }
 
 // postAdmin posts body to a /_cloudemu endpoint of srv.

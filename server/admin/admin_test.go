@@ -3,6 +3,7 @@ package admin_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/persist"
 	"github.com/stackshy/cloudemu/v2/server/admin"
 )
 
@@ -63,7 +66,7 @@ func TestBackendConcurrentSwap(t *testing.T) {
 func TestControlReset(t *testing.T) {
 	resets := 0
 	b := admin.NewBackend(handler("backend"))
-	c := admin.NewControl(b, func() error { resets++; b.Swap(handler("rebuilt")); return nil }, nil, nil, nil, nil)
+	c := admin.NewControl(b, func() ([]string, error) { resets++; b.Swap(handler("rebuilt")); return nil, nil }, nil, nil, nil, nil)
 
 	// Non-control paths pass through to the backend.
 	if got := do(t, c, http.MethodGet, "/some/aws/request"); got != "backend" {
@@ -86,7 +89,7 @@ func TestControlReset(t *testing.T) {
 
 func TestControlRoutes(t *testing.T) {
 	b := admin.NewBackend(handler("backend"))
-	c := admin.NewControl(b, func() error { return nil }, nil, nil, nil, nil) // nil seed → seed endpoint disabled
+	c := admin.NewControl(b, func() ([]string, error) { return nil, nil }, nil, nil, nil, nil) // nil seed → seed endpoint disabled
 
 	cases := []struct {
 		method, path string
@@ -112,7 +115,7 @@ func TestControlRoutes(t *testing.T) {
 func TestControlHealthCheck(t *testing.T) {
 	var problem map[string]string
 
-	c := admin.NewControl(admin.NewBackend(handler("backend")), func() error { return nil }, nil, nil, nil, nil)
+	c := admin.NewControl(admin.NewBackend(handler("backend")), func() ([]string, error) { return nil, nil }, nil, nil, nil, nil)
 	c.SetHealthCheck(func() map[string]string { return problem })
 
 	problem = map[string]string{"stateFile": "/data/state.json", "error": "read-only file system"}
@@ -142,7 +145,7 @@ func TestControlHealthCheck(t *testing.T) {
 func TestControlSeed(t *testing.T) {
 	var gotFixture string
 	b := admin.NewBackend(handler("backend"))
-	c := admin.NewControl(b, func() error { return nil }, func(_ context.Context, fixture []byte) (int, error) {
+	c := admin.NewControl(b, func() ([]string, error) { return nil, nil }, func(_ context.Context, fixture []byte) (int, error) {
 		gotFixture = string(fixture)
 		return 4, nil
 	}, nil, nil, nil)
@@ -160,7 +163,7 @@ func TestControlSeed(t *testing.T) {
 	}
 
 	// A seeder error surfaces as 400.
-	cErr := admin.NewControl(b, func() error { return nil }, func(context.Context, []byte) (int, error) {
+	cErr := admin.NewControl(b, func() ([]string, error) { return nil, nil }, func(context.Context, []byte) (int, error) {
 		return 0, errFixture
 	}, nil, nil, nil)
 	rec = httptest.NewRecorder()
@@ -174,9 +177,12 @@ func TestControlSnapshot(t *testing.T) {
 	b := admin.NewBackend(handler("backend"))
 
 	var restored string
-	c := admin.NewControl(b, func() error { return nil }, nil,
+	c := admin.NewControl(b, func() ([]string, error) { return nil, nil }, nil,
 		func() ([]byte, error) { return []byte(`{"schemaVersion":1}`), nil },
-		func(body []byte) error { restored = string(body); return nil },
+		func(body []byte) ([]string, error) {
+			restored = string(body)
+			return []string{"a pool still runs"}, nil
+		},
 		nil,
 	)
 
@@ -194,8 +200,12 @@ func TestControlSnapshot(t *testing.T) {
 		t.Fatalf("POST snapshot = %d, restored %q", rec.Code, restored)
 	}
 
+	if want := `{"status":"restored","warnings":["a pool still runs"]}`; strings.TrimSpace(rec.Body.String()) != want {
+		t.Fatalf("POST snapshot = %s, want %s", rec.Body, want)
+	}
+
 	// With nil snapshot/restore the endpoint is disabled (501).
-	off := admin.NewControl(b, func() error { return nil }, nil, nil, nil, nil)
+	off := admin.NewControl(b, func() ([]string, error) { return nil, nil }, nil, nil, nil, nil)
 	rec = httptest.NewRecorder()
 	off.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, admin.Prefix+"snapshot", nil))
 	if rec.Code != http.StatusNotImplemented {
@@ -210,7 +220,7 @@ func TestControlExtraHandler(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("extra:" + r.URL.Path))
 	})
-	c := admin.NewControl(b, func() error { return nil }, nil, nil, nil, extra)
+	c := admin.NewControl(b, func() ([]string, error) { return nil, nil }, nil, nil, nil, extra)
 
 	// An unknown control path is delegated to the extra handler.
 	rec := httptest.NewRecorder()
@@ -220,7 +230,7 @@ func TestControlExtraHandler(t *testing.T) {
 	}
 
 	// With no extra handler, an unknown control path is still a 404.
-	c2 := admin.NewControl(b, func() error { return nil }, nil, nil, nil, nil)
+	c2 := admin.NewControl(b, func() ([]string, error) { return nil, nil }, nil, nil, nil, nil)
 	rec = httptest.NewRecorder()
 	c2.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, admin.Prefix+"unknown", nil))
 	if rec.Code != http.StatusNotFound {
@@ -235,4 +245,36 @@ func do(t *testing.T, h http.Handler, method, path string) string {
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(method, path, nil))
 	return rec.Body.String()
+}
+
+// TestControlInstallErrors: a snapshot that does not load answers 400 with
+// every failure, and one that meets busy writers 503 with Retry-After, on
+// restore and on reset.
+func TestControlInstallErrors(t *testing.T) {
+	busy := &snapshot.BusyError{Writers: []snapshot.Writer{{Label: "PutObject"}}}
+	bad := fmt.Errorf("wrapped: %w", &persist.RestoreError{Failures: []error{errors.New("aws/s3: bad"), errors.New("gcp/ghost: unknown")}})
+
+	for _, tc := range []struct {
+		endpoint string
+		err      error
+		status   int
+		retry    string
+		want     string
+	}{
+		{"snapshot", bad, http.StatusBadRequest, "", `"failures":["aws/s3: bad","gcp/ghost: unknown"]`},
+		{"snapshot", busy, http.StatusServiceUnavailable, "1", "PutObject"},
+		{"snapshot", errors.New("not a snapshot"), http.StatusBadRequest, "", "not a snapshot"},
+		{"reset", busy, http.StatusServiceUnavailable, "1", "PutObject"},
+		{"reset", errors.New("no build"), http.StatusInternalServerError, "", "no build"},
+	} {
+		c := admin.NewControl(admin.NewBackend(handler("backend")), func() ([]string, error) { return nil, tc.err }, nil,
+			func() ([]byte, error) { return nil, nil }, func([]byte) ([]string, error) { return nil, tc.err }, nil)
+		rec := httptest.NewRecorder()
+		c.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, admin.Prefix+tc.endpoint, strings.NewReader("{}")))
+
+		if rec.Code != tc.status || rec.Header().Get("Retry-After") != tc.retry || !strings.Contains(rec.Body.String(), tc.want) {
+			t.Errorf("%s with %v = %d, Retry-After %q: %s; want %d, %q and %s",
+				tc.endpoint, tc.err, rec.Code, rec.Header().Get("Retry-After"), rec.Body, tc.status, tc.retry, tc.want)
+		}
+	}
 }

@@ -57,8 +57,7 @@ func TestFailedRestoreKeepsEngineData(t *testing.T) {
 
 	bad := corruptBundle(t, getSnapshot(t, awsURL))
 
-	gap := &servetest.Gap{Issues: []string{"B2"}, Symptom: "status 200|NoSuchBucket|does not exist"}
-	servetest.Expect(t, gap, "a refused restore keeps the engine data", func() error {
+	servetest.Expect(t, nil, "a refused restore keeps the engine data", func() error {
 		if code := post(t, awsURL+"/_cloudemu/snapshot", bytes.NewReader(bad)); code != http.StatusBadRequest {
 			return fmt.Errorf("%w: status %d, want 400", errRestoreStatus, code)
 		}

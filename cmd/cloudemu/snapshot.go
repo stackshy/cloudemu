@@ -173,11 +173,24 @@ func snapshotLoad(dir, name string) error {
 		return err
 	}
 
-	if _, err := snapshotRequest(api, http.MethodPost, body); err != nil {
+	answer, err := snapshotRequest(api, http.MethodPost, body)
+	if err != nil {
 		return err
 	}
 
 	fmt.Printf("loaded snapshot %q\n", name)
+
+	var loaded struct {
+		Warnings []string `json:"warnings"`
+	}
+
+	if err := json.Unmarshal(answer, &loaded); err != nil {
+		return fmt.Errorf("answer from server: %w", err)
+	}
+
+	for _, w := range loaded.Warnings {
+		fmt.Fprintln(os.Stderr, "warning:", w)
+	}
 
 	return nil
 }
@@ -305,8 +318,22 @@ func snapshotRequest(api adminAPI, method string, body []byte) ([]byte, error) {
 	}
 
 	if status != http.StatusOK {
-		return nil, fmt.Errorf("%w: %d %s: %s", errSnapServer, status, http.StatusText(status), strings.TrimSpace(string(rb)))
+		return nil, fmt.Errorf("%w: %d %s: %s", errSnapServer, status, http.StatusText(status), serverFailures(rb))
 	}
 
 	return rb, nil
+}
+
+// serverFailures is the readable form of a refused snapshot request: one line
+// per part that did not load when the server lists them, else the answer.
+func serverFailures(answer []byte) string {
+	var refused struct {
+		Failures []string `json:"failures"`
+	}
+
+	if err := json.Unmarshal(answer, &refused); err != nil || len(refused.Failures) == 0 {
+		return strings.TrimSpace(string(answer))
+	}
+
+	return "the snapshot does not load and nothing was changed:\n  " + strings.Join(refused.Failures, "\n  ")
 }

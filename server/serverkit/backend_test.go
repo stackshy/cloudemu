@@ -142,7 +142,7 @@ func TestK8sTicksIndependent(t *testing.T) {
 			t.Fatalf("%s: the ticked pod is %s, want Running", round, got)
 		}
 
-		if err := app.Rebuild(); err != nil {
+		if _, err := app.Rebuild(); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -291,7 +291,7 @@ func TestBackendRebuildWhileInUse(t *testing.T) {
 	}
 
 	for range rounds {
-		if err := app.Rebuild(); err != nil {
+		if _, err := app.Rebuild(); err != nil {
 			t.Error(err)
 		}
 	}
