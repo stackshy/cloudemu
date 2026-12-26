@@ -13036,6 +13036,10 @@
         "doc": "RunControlCommand runs a control command, such as .create table or"
       },
       {
+        "name": "RunQuery",
+        "doc": "RunQuery runs a query on a database. A query the emulator cannot run is"
+      },
+      {
         "name": "StartCluster",
         "doc": "StartCluster sets a cluster to Running."
       },
@@ -13124,6 +13128,10 @@
           {
             "name": "RunControlCommand",
             "doc": "RunControlCommand runs a control command, such as .create table or"
+          },
+          {
+            "name": "RunQuery",
+            "doc": "RunQuery runs a query on a database. A query the emulator cannot run is"
           }
         ]
       }

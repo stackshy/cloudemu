@@ -112,7 +112,7 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `kinesisvideo` | [KinesisVideo](./aws/kinesisvideo.md) | - | - | - | 17 |
 | `kms` | [KMS](./aws/kms.md) | - | - | - | 54 |
 | `kms-gcp` | - | - | [KMS](./gcp/kms.md) | - | 22 |
-| `kusto` | - | [Kusto](./azure/kusto.md) | - | - | 14 |
+| `kusto` | - | [Kusto](./azure/kusto.md) | - | - | 15 |
 | `loadbalancer` | [ELB](./aws/elb.md) | [LB](./azure/lb.md) | [LB](./gcp/lb.md) | - | 19 |
 | `loadtesting` | - | [LoadTesting](./azure/loadtesting.md) | - | - | 8 |
 | `location` | [Location](./aws/location.md) | - | - | - | 28 |
