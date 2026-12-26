@@ -193,7 +193,7 @@ func TestDoErrors(t *testing.T) {
 	}
 
 	slow := serve(t, func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() })
-	if _, err := New(20 * time.Millisecond).Do(t.Context(), Request{URL: slow}); err == nil {
+	if _, err := New(20*time.Millisecond).Do(t.Context(), Request{URL: slow}); err == nil {
 		t.Error("no error after the timeout")
 	}
 
