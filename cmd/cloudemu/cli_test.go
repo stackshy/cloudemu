@@ -38,8 +38,8 @@ func TestCLI(t *testing.T) {
 
 // cliRestartRow is one TestCLIRestart row: real CLI calls, a --persist
 // restart, then real CLI calls again. Each call starts with the name of its
-// tool, one of tools. want is a regexp the output of the last after call
-// must match.
+// tool, one of tools; the argument cliOutput stands for what the call before
+// it printed. want is a regexp the output of the last after call must match.
 type cliRestartRow struct {
 	name   string
 	leg    servetest.Leg
@@ -109,6 +109,7 @@ func TestCLIRestart(t *testing.T) {
 			want: `(?m)^1$`,
 		},
 		cliLayerRow(t),
+		cliLayerDownloadRow(t),
 	})
 }
 
@@ -158,6 +159,47 @@ func cliLayerRow(t *testing.T) cliRestartRow {
 			},
 		},
 		want: "^" + regexp.QuoteMeta(base64.StdEncoding.EncodeToString(sum[:])) + `\s+` + strconv.Itoa(len(zips["layer.zip"])) + `\s*$`,
+	}
+}
+
+// cliLayerDownloadRow publishes a layer, restarts, downloads the layer with
+// curl from the link GetLayerVersion returns, and publishes the download as
+// another layer: it has the hash of the first.
+func cliLayerDownloadRow(t *testing.T) cliRestartRow {
+	t.Helper()
+
+	b, err := layerDownloadZip()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	dir := t.TempDir()
+	layer, download := filepath.Join(dir, "layer.zip"), filepath.Join(dir, "download.zip")
+
+	if err := os.WriteFile(layer, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	sum := sha256.Sum256(b)
+
+	return cliRestartRow{
+		name: "aws-lambda-layer-download", leg: servetest.LegAWS, tools: []string{"aws", "curl"},
+		before: [][]string{{
+			"aws", "lambda", "publish-layer-version", "--layer-name", "cli-download", "--zip-file", "fileb://" + layer,
+		}},
+		after: [][]string{
+			{
+				"aws", "lambda", "get-layer-version", "--layer-name", "cli-download", "--version-number", "1",
+				"--query", "Content.Location", "--output", "text",
+			},
+			{"curl", "-q", "-fsS", "-o", download, cliOutput},
+			{
+				"aws", "lambda", "publish-layer-version", "--layer-name", "cli-download-copy", "--zip-file", "fileb://" + download,
+				"--query", "Content.CodeSha256", "--output", "text",
+			},
+		},
+		want: "^" + regexp.QuoteMeta(base64.StdEncoding.EncodeToString(sum[:])) + `\s*$`,
+		gap:  &servetest.Gap{Issues: []string{"def-lambda-layer-location"}, Symptom: "curl .*cloudemu-mock.* exited"},
 	}
 }
 
@@ -220,6 +262,9 @@ func cliRestartTools() map[string]cliTool {
 
 			return azCLI(ctx, t, inst)
 		}},
+		"curl": {cloud: servetest.AWS, setup: func(_ context.Context, t *testing.T, inst *servetest.Instance) (cli, error) {
+			return cli{path: servetest.RequireTool(t, "curl"), env: servetest.CLIEnv(t, inst, servetest.AWS)}, nil
+		}},
 	}
 }
 
@@ -235,7 +280,9 @@ func cliClouds(tools []string) ([]servetest.Cloud, error) {
 			return nil, fmt.Errorf("%w: TestCLIRestart has no setup for tool %q", errUnexpected, name)
 		}
 
-		clouds = append(clouds, tool.cloud)
+		if !slices.Contains(clouds, tool.cloud) {
+			clouds = append(clouds, tool.cloud)
+		}
 	}
 
 	return clouds, nil
@@ -285,6 +332,10 @@ func runCLIRestart(t *testing.T, inst *servetest.Instance, r cliRestartRow) erro
 	return nil
 }
 
+// cliOutput, as an argument of a step, is replaced by the output of the step
+// before it.
+const cliOutput = "{output}"
+
 // runCLISteps runs the calls in order and returns the output of the last.
 func runCLISteps(ctx context.Context, tools map[string]cli, steps [][]string) (string, error) {
 	var out string
@@ -295,8 +346,15 @@ func runCLISteps(ctx context.Context, tools map[string]cli, steps [][]string) (s
 			return "", fmt.Errorf("%w: step %v uses a tool the row does not list", errUnexpected, step)
 		}
 
+		args := slices.Clone(step[1:])
+		for i := range args {
+			if args[i] == cliOutput {
+				args[i] = strings.TrimSpace(out)
+			}
+		}
+
 		var err error
-		if out, err = c.ok(ctx, step[1:]...); err != nil {
+		if out, err = c.ok(ctx, args...); err != nil {
 			return "", err
 		}
 	}
