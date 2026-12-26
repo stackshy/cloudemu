@@ -63,7 +63,7 @@ func TestListPagination(t *testing.T) {
 				t.Fatalf("nextPageToken = %q on the last page", next)
 			}
 
-			for _, query := range []string{"", "?maxResults=0", "?maxResults=3", "?maxResults=4294967295"} {
+			for _, query := range []string{"", "?maxResults=0", "?maxResults=3", "?maxResults=2147483648", "?maxResults=4294967295"} {
 				ids, next = listIDs(t, ts, path+query, collection)
 				wantIDs(t, ids, "r1", "r2", "r3")
 

@@ -1,6 +1,7 @@
 package bigquery
 
 import (
+	"math"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -49,9 +50,14 @@ func listPage[T any](
 			return nil, "", false
 		}
 
+		// The cap keeps the size positive where int has 32 bits.
+		if n > math.MaxInt32 {
+			n = math.MaxInt32
+		}
+
 		// No page needs to be larger than the list itself.
 		if n > 0 {
-			params.Size = int(min(n, uint64(len(items))))
+			params.Size = min(int(n), len(items))
 		}
 	}
 
