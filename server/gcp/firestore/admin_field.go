@@ -87,7 +87,7 @@ func (h *AdminHandler) serveFieldCollection(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	h.listFields(w, p)
+	h.listFields(w, r, p)
 }
 
 // serveFieldResource handles a single field: GET and PATCH.
@@ -118,9 +118,11 @@ func (h *AdminHandler) getField(w http.ResponseWriter, p *adminPath) {
 // listFields implements FirestoreAdmin.ListFields for a collection group. Only
 // fields with an explicit (non-default) configuration are stored, which matches
 // the real API's default of listing fields that have been configured.
-func (h *AdminHandler) listFields(w http.ResponseWriter, p *adminPath) {
-	prefix := "projects/" + p.project + "/databases/" + p.database +
-		"/collectionGroups/" + p.collGroup + "/fields/"
+func (h *AdminHandler) listFields(w http.ResponseWriter, r *http.Request, p *adminPath) {
+	prefix := "projects/" + p.project + "/databases/" + p.database + "/collectionGroups/"
+	if p.collGroup != allCollGroups {
+		prefix += p.collGroup + "/fields/"
+	}
 
 	var out []map[string]any
 
@@ -134,12 +136,7 @@ func (h *AdminHandler) listFields(w http.ResponseWriter, p *adminPath) {
 		}
 	}
 
-	resp := map[string]any{}
-	if len(out) > 0 {
-		resp["fields"] = out
-	}
-
-	gcprest.WriteJSON(w, http.StatusOK, resp)
+	writeAdminList(w, r, segFields, out, jsonName, jsonIndexConfig, jsonTTLConfig)
 }
 
 // patchField implements FirestoreAdmin.UpdateField (an LRO). The database must

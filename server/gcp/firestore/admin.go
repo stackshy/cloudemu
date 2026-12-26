@@ -31,7 +31,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
-	"sort"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -39,6 +38,8 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcpfilter"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
@@ -165,6 +166,10 @@ func (h *AdminHandler) databaseExists(project, database string) bool {
 
 	return ok && reg.DatabaseExists(project, database)
 }
+
+// allCollGroups is the collection group id that lists every group of a
+// database, as gcloud does when no --collection-group is given.
+const allCollGroups = "-"
 
 // adminPath is a parsed Firestore Admin URL.
 type adminPath struct {
@@ -590,21 +595,17 @@ func (h *AdminHandler) serveOperationsCollection(w http.ResponseWriter, r *http.
 		return
 	}
 
-	h.listOperations(w, p)
+	h.listOperations(w, r, p)
 }
 
 // listOperations implements google.longrunning.Operations.ListOperations for a
-// database. Results are sorted by operation name and omitted when empty per
-// proto3 JSON rules.
-func (h *AdminHandler) listOperations(w http.ResponseWriter, p *adminPath) {
+// database.
+func (h *AdminHandler) listOperations(w http.ResponseWriter, r *http.Request, p *adminPath) {
 	prefix := "projects/" + p.project + "/databases/" + p.database + "/" + segOperations + "/"
-
-	keys := h.ops.Keys()
-	sort.Strings(keys)
 
 	var ops []map[string]any
 
-	for _, key := range keys {
+	for _, key := range h.ops.Keys() {
 		if !strings.HasPrefix(key, prefix) {
 			continue
 		}
@@ -614,12 +615,76 @@ func (h *AdminHandler) listOperations(w http.ResponseWriter, p *adminPath) {
 		}
 	}
 
+	writeAdminList(w, r, segOperations, ops, jsonName, "done", "metadata", "response", "error")
+}
+
+// writeAdminList writes the page of items that the filter, pageSize and
+// pageToken parameters select, sorted by resource name, under key. The filter
+// may only name filterFields. Without a pageSize the page holds every result.
+// An empty list is omitted per proto3 JSON rules.
+func writeAdminList(
+	w http.ResponseWriter, r *http.Request, key string, items []map[string]any, filterFields ...string,
+) {
+	q := r.URL.Query()
+
+	filter, err := gcpfilter.CompileAIP(q.Get("filter"), filterFields...)
+	if err != nil {
+		gcprest.WriteCErr(w, cerrors.Newf(cerrors.InvalidArgument,
+			"invalid filter %q; supported fields: %s", q.Get("filter"), strings.Join(filterFields, ", ")))
+		return
+	}
+
+	size, err := adminPageSize(q.Get("pageSize"), len(items))
+	if err != nil {
+		gcprest.WriteCErr(w, err)
+		return
+	}
+
+	kept := make([]map[string]any, 0, len(items))
+
+	for _, item := range items {
+		if filter.Match(item) {
+			kept = append(kept, item)
+		}
+	}
+
+	name := func(item map[string]any) string { return stringField(item, jsonName) }
+
+	page, next, err := gcplist.Page(kept, name, gcplist.Params{Size: size, Token: q.Get("pageToken")})
+	if err != nil {
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, err.Error()))
+		return
+	}
+
 	out := map[string]any{}
-	if len(ops) > 0 {
-		out[segOperations] = ops
+	if len(page) > 0 {
+		out[key] = page
+	}
+
+	if next != "" {
+		out["nextPageToken"] = next
 	}
 
 	gcprest.WriteJSON(w, http.StatusOK, out)
+}
+
+// adminPageSize parses a pageSize parameter, an int32. Absent or zero means
+// all results.
+func adminPageSize(raw string, all int) (int, error) {
+	if raw == "" {
+		return all, nil
+	}
+
+	n, err := strconv.ParseInt(raw, 10, 32)
+	if err != nil || n < 0 {
+		return 0, cerrors.Newf(cerrors.InvalidArgument, "invalid pageSize %q: must be a non-negative integer", raw)
+	}
+
+	if n == 0 {
+		return all, nil
+	}
+
+	return int(n), nil
 }
 
 // serveOperation handles GET (poll) and DELETE on an admin operation name.

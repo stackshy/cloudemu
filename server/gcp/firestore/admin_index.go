@@ -115,7 +115,7 @@ func (h *AdminHandler) serveIndexCollection(w http.ResponseWriter, r *http.Reque
 	case http.MethodPost:
 		h.createIndex(w, r, p)
 	case http.MethodGet:
-		h.listIndexes(w, p)
+		h.listIndexes(w, r, p)
 	default:
 		gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
 	}
@@ -190,10 +190,9 @@ func (h *AdminHandler) getIndex(w http.ResponseWriter, p *adminPath) {
 }
 
 // listIndexes implements FirestoreAdmin.ListIndexes for a collection group.
-func (h *AdminHandler) listIndexes(w http.ResponseWriter, p *adminPath) {
-	// A collection group of "-" lists the indexes of every group (gcloud).
+func (h *AdminHandler) listIndexes(w http.ResponseWriter, r *http.Request, p *adminPath) {
 	prefix := "projects/" + p.project + "/databases/" + p.database + "/collectionGroups/"
-	if p.collGroup != "-" {
+	if p.collGroup != allCollGroups {
 		prefix += p.collGroup + "/indexes/"
 	}
 
@@ -209,12 +208,7 @@ func (h *AdminHandler) listIndexes(w http.ResponseWriter, p *adminPath) {
 		}
 	}
 
-	resp := map[string]any{}
-	if len(out) > 0 {
-		resp["indexes"] = out
-	}
-
-	gcprest.WriteJSON(w, http.StatusOK, resp)
+	writeAdminList(w, r, segIndexes, out, jsonName, "queryScope", "apiScope", "fields", jsonState)
 }
 
 // deleteIndex implements FirestoreAdmin.DeleteIndex. Real DeleteIndex returns an

@@ -979,3 +979,134 @@ func TestFirestoreAdminCreateIndexConcurrentDuplicate(t *testing.T) {
 		t.Errorf("status counts = %v, want one 200 and %d 409", got, calls-1)
 	}
 }
+
+// listNames follows nextPageToken from path and returns the last name segment
+// of every item under key, one slice per page.
+func listNames(t *testing.T, ts *httptest.Server, path, key string) [][]string {
+	t.Helper()
+
+	var pages [][]string
+
+	token := ""
+
+	for {
+		out := expectREST(t, ts, http.MethodGet, path+"&pageToken="+token, "", http.StatusOK, "")
+
+		var resp map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(out), &resp); err != nil {
+			t.Fatalf("decode %s: %v", out, err)
+		}
+
+		var items []struct{ Name string }
+		if raw, ok := resp[key]; ok {
+			if err := json.Unmarshal(raw, &items); err != nil {
+				t.Fatalf("decode %s: %v", raw, err)
+			}
+		}
+
+		var page []string
+		for _, it := range items {
+			page = append(page, it.Name[strings.LastIndex(it.Name, "/")+1:])
+		}
+
+		pages = append(pages, page)
+		token = ""
+
+		if raw, ok := resp["nextPageToken"]; ok {
+			if err := json.Unmarshal(raw, &token); err != nil {
+				t.Fatalf("decode %s: %v", raw, err)
+			}
+		}
+
+		if token == "" {
+			return pages
+		}
+	}
+}
+
+// TestFirestoreAdminListPaging checks that the index, field and operation lists
+// return pageSize results at a time, each result once.
+func TestFirestoreAdminListPaging(t *testing.T) {
+	ts, _ := newAdminTestServer(t)
+
+	const db = "/v1/projects/p1/databases/(default)"
+
+	for _, name := range []string{"e3", "e1", "e2"} {
+		expectREST(t, ts, http.MethodPatch, db+"/collectionGroups/g/fields/"+name, `{"ttlConfig":{}}`, http.StatusOK, "")
+		expectREST(t, ts, http.MethodPost, db+"/collectionGroups/g/indexes",
+			`{"fields":[{"fieldPath":"`+name+`","order":"ASCENDING"},{"fieldPath":"z","order":"ASCENDING"}]}`, http.StatusOK, "")
+	}
+
+	for path, tc := range map[string]struct {
+		key   string
+		total int
+	}{
+		db + "/collectionGroups/g/fields":  {"fields", 3},
+		db + "/collectionGroups/-/indexes": {"indexes", 3},
+		db + "/operations":                 {"operations", 6},
+	} {
+		pages := listNames(t, ts, path+"?pageSize=2", tc.key)
+		seen := map[string]bool{}
+
+		for i, page := range pages {
+			if want := min(2, tc.total-2*i); len(page) != want {
+				t.Errorf("%s page %d = %v, want %d results", path, i, page, want)
+			}
+
+			for _, name := range page {
+				seen[name] = true
+			}
+		}
+
+		if len(seen) != tc.total {
+			t.Errorf("%s returned %d distinct results over %v, want %d", path, len(seen), pages, tc.total)
+		}
+
+		if all := listNames(t, ts, path+"?pageSize=0", tc.key); len(all) != 1 || len(all[0]) != tc.total {
+			t.Errorf("%s without a page size = %v, want one page of %d", path, all, tc.total)
+		}
+
+		for query, want := range map[string]string{
+			"pageSize=-1": "pageSize", "pageSize=x": "pageSize", "pageToken=bogus!": "pageToken",
+			"filter=bogus:1": "filter", "filter=(": "filter",
+		} {
+			out := expectREST(t, ts, http.MethodGet, path+"?"+query, "", http.StatusBadRequest, "INVALID_ARGUMENT")
+			if !strings.Contains(out, want) {
+				t.Errorf("GET %s?%s: %s does not name %s", path, query, out, want)
+			}
+		}
+	}
+}
+
+// TestFirestoreAdminListFilter checks the filters gcloud sends: "ttlConfig:*"
+// (fields ttls list), "indexConfig.usesAncestorConfig:false" (indexes fields
+// list), both over the "-" collection group, and operation filters.
+func TestFirestoreAdminListFilter(t *testing.T) {
+	ts, _ := newAdminTestServer(t)
+
+	const db = "/v1/projects/p1/databases/(default)"
+
+	expectREST(t, ts, http.MethodPatch, db+"/collectionGroups/g/fields/ttl", `{"ttlConfig":{}}`, http.StatusOK, "")
+	expectREST(t, ts, http.MethodPatch, db+"/collectionGroups/h/fields/idx", `{"indexConfig":{"indexes":[]}}`, http.StatusOK, "")
+	expectREST(t, ts, http.MethodPost, db+"/collectionGroups/g/indexes",
+		`{"fields":[{"fieldPath":"a","order":"ASCENDING"},{"fieldPath":"b","order":"ASCENDING"}]}`, http.StatusOK, "")
+
+	for _, tc := range []struct {
+		path, key string
+		want      int
+	}{
+		{"/collectionGroups/-/fields?", "fields", 2},
+		{"/collectionGroups/g/fields?", "fields", 1},
+		{"/collectionGroups/-/fields?filter=ttlConfig:*", "fields", 1},
+		{"/collectionGroups/h/fields?filter=ttlConfig:*", "fields", 0},
+		{"/collectionGroups/-/fields?filter=indexConfig.usesAncestorConfig:false", "fields", 1},
+		{"/collectionGroups/-/indexes?filter=queryScope=COLLECTION", "indexes", 1},
+		{"/collectionGroups/-/indexes?filter=queryScope=COLLECTION_GROUP", "indexes", 0},
+		{"/operations?filter=done:true", "operations", 3},
+		{"/operations?filter=done=false", "operations", 0},
+	} {
+		if got := listNames(t, ts, db+tc.path, tc.key); len(got) != 1 || len(got[0]) != tc.want {
+			t.Errorf("GET %s = %v, want %d results", tc.path, got, tc.want)
+		}
+	}
+}
