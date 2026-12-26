@@ -19,8 +19,9 @@ const verbList = "list"
 
 // cloudFlag is the cloud filter: a flag, a query key and a word of a printed line.
 const (
-	cloudFlag  = "cloud"
-	nativeFlag = "native"
+	cloudFlag     = "cloud"
+	nativeFlag    = "native"
+	operationFlag = "operation"
 )
 
 var errInjectUsage = errors.New(`usage: cloudemu inject <subcommand> [--home dir]
@@ -77,7 +78,7 @@ func injectSet(home string, args []string) error {
 	var rule admin.InjectRule
 
 	fs := faultFlagSet("inject set", &rule.FaultFilter)
-	fs.StringVar(&rule.Operation, "operation", "", "")
+	fs.StringVar(&rule.Operation, operationFlag, "", "")
 	fs.StringVar(&rule.Code, "code", "", "")
 	fs.StringVar(&rule.Message, "message", "", "")
 	fs.StringVar(&rule.Policy.Type, "policy", "", "")
@@ -127,7 +128,7 @@ func injectClear(home string, args []string) error {
 	)
 
 	fs := faultFlagSet("inject clear", &filter)
-	fs.StringVar(&operation, "operation", "", "")
+	fs.StringVar(&operation, operationFlag, "", "")
 
 	if err := parseFaultFlags(fs, args, errInjectUsage); err != nil {
 		return err
@@ -136,7 +137,7 @@ func injectClear(home string, args []string) error {
 	q := url.Values{}
 
 	for k, v := range map[string]string{
-		cloudFlag: filter.Cloud, "service": filter.Service, nativeFlag: filter.Native, "operation": operation,
+		cloudFlag: filter.Cloud, "service": filter.Service, nativeFlag: filter.Native, operationFlag: operation,
 	} {
 		if v != "" {
 			q.Set(k, v)
@@ -179,7 +180,7 @@ func injectLine(r *admin.InjectRule) string {
 func filterText(f admin.FaultFilter, operation string) string {
 	var out []string
 
-	for _, kv := range [][2]string{{cloudFlag, f.Cloud}, {"service", f.Service}, {nativeFlag, f.Native}, {"operation", operation}} {
+	for _, kv := range [][2]string{{cloudFlag, f.Cloud}, {"service", f.Service}, {nativeFlag, f.Native}, {operationFlag, operation}} {
 		if kv[1] != "" {
 			out = append(out, kv[0]+"="+kv[1])
 		}

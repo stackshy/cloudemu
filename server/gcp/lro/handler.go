@@ -99,6 +99,10 @@ func (r *Registry) RegisterWithMetadata(name string, response, metadata any) {
 
 // lookup returns the recorded entry for name and whether it was registered.
 func (r *Registry) lookup(name string) (e entry, found bool) {
+	if r == nil {
+		return entry{}, false
+	}
+
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
@@ -112,6 +116,10 @@ func (r *Registry) lookup(name string) (e entry, found bool) {
 // synchronously, the operation is already done, so canceling only flips its
 // terminal state for a subsequent Get. Reports whether name was registered.
 func (r *Registry) cancel(name string) bool {
+	if r == nil {
+		return false
+	}
+
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -130,6 +138,10 @@ func (r *Registry) cancel(name string) bool {
 // (only valid on a completed operation, which every CloudEmu operation already
 // is). Reports whether name was registered.
 func (r *Registry) delete(name string) bool {
+	if r == nil {
+		return false
+	}
+
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -206,8 +218,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	switch {
-	case h.reg == nil:
-		notFound(w, name)
 	case cancel:
 		h.serveCancel(w, name)
 	case r.Method == http.MethodDelete:
@@ -277,11 +287,6 @@ func (h *Handler) serveGet(w http.ResponseWriter, name string) {
 // /v1/operations/{op}), so their polls replay the stored operation too. A name
 // that was never registered, or a nil reg, is 404 NOT_FOUND.
 func ServeGet(w http.ResponseWriter, reg *Registry, name string) {
-	if reg == nil {
-		notFound(w, name)
-		return
-	}
-
 	e, found := reg.lookup(name)
 	if !found {
 		notFound(w, name)

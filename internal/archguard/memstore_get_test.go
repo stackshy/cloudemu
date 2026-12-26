@@ -59,7 +59,7 @@ const (
 )
 
 // binding is a value that came from a store.
-type storeBinding struct {
+type binding struct {
 	kind  flowKind
 	elem  flowKind  // element kind of a kindColl
 	texpr ast.Expr  // the value's type when known; for kindColl the element type
@@ -71,9 +71,9 @@ type storeBinding struct {
 // being summarised. A parameter is followed under two hypotheses: the caller
 // hands it the stored object itself (hyp[0]) or a copy of it (hyp[1]).
 type ref struct {
-	shared *storeBinding
+	shared *binding
 	param  int // parameter index, -1 for the receiver; valid when hyp is set
-	hyp    [2]*storeBinding
+	hyp    [2]*binding
 }
 
 func (r *ref) isParam() bool { return r != nil && (r.hyp[0] != nil || r.hyp[1] != nil) }
@@ -95,7 +95,7 @@ type event struct {
 type summary struct {
 	recv    [2]bool
 	params  [][2]bool
-	results []*storeBinding
+	results []*binding
 }
 
 func (s *summary) equal(o *summary) bool {
@@ -258,17 +258,17 @@ type funcScan struct {
 
 func (pf *pkgFlow) scan(fn *ast.FuncDecl) *funcScan {
 	w := &funcScan{pf: pf, file: pf.p.files[pf.p.declFile[fn]], events: map[string][]event{}, fields: map[string][]event{}, cbLits: map[*ast.FuncLit]bool{},
-		sum: &summary{params: make([][2]bool, len(storeParamNames(fn.Type)))}}
+		sum: &summary{params: make([][2]bool, len(paramNames(fn.Type)))}}
 
 	if fn.Type.Results != nil {
-		w.sum.results = make([]*storeBinding, fn.Type.Results.NumFields())
+		w.sum.results = make([]*binding, fn.Type.Results.NumFields())
 	}
 
 	if fn.Recv != nil && len(fn.Recv.List) > 0 {
 		w.bindParam(recvName(fn), -1, fn.Recv.List[0].Type, fn.Body)
 	}
 
-	for i, pn := range storeParamNames(fn.Type) {
+	for i, pn := range paramNames(fn.Type) {
 		w.bindParam(pn.name, i, pn.typ, fn.Body)
 	}
 
@@ -309,8 +309,8 @@ type paramName struct {
 	typ  ast.Expr
 }
 
-// storeParamNames flattens a parameter list; an unnamed parameter has name "".
-func storeParamNames(ft *ast.FuncType) []paramName {
+// paramNames flattens a parameter list; an unnamed parameter has name "".
+func paramNames(ft *ast.FuncType) []paramName {
 	var out []paramName
 
 	for _, f := range ft.Params.List {
@@ -335,14 +335,14 @@ func (w *funcScan) bindParam(name string, i int, typ ast.Expr, body *ast.BlockSt
 		typ = &ast.ArrayType{Elt: ell.Elt}
 	}
 
-	r := &ref{param: i, hyp: [2]*storeBinding{nil, {kind: kindVal, texpr: deref1(typ)}}}
+	r := &ref{param: i, hyp: [2]*binding{nil, {kind: kindVal, texpr: deref1(typ)}}}
 
 	switch u := w.underlying(typ).(type) {
 	case *ast.StarExpr, *ast.InterfaceType:
-		r.hyp[0] = &storeBinding{kind: kindPtr, texpr: typ}
+		r.hyp[0] = &binding{kind: kindPtr, texpr: typ}
 	case *ast.Ident:
 		if u.Name == "any" {
-			r.hyp[0] = &storeBinding{kind: kindPtr, texpr: typ}
+			r.hyp[0] = &binding{kind: kindPtr, texpr: typ}
 		}
 	}
 
@@ -359,7 +359,7 @@ func (w *funcScan) visit(n, parent ast.Node) {
 		w.rangeBind(n)
 	case *ast.FuncLit:
 		if !w.cbLits[n] {
-			for _, pn := range storeParamNames(n.Type) {
+			for _, pn := range paramNames(n.Type) {
 				w.bind(pn.name, n.Body.Pos(), n, nil)
 			}
 		}
@@ -536,7 +536,7 @@ func (w *funcScan) element(r *ref) *ref {
 	case r == nil:
 		return nil
 	case r.isParam():
-		out := &ref{param: r.param, hyp: [2]*storeBinding{w.elementOf(r.hyp[0]), w.elementOf(r.hyp[1])}}
+		out := &ref{param: r.param, hyp: [2]*binding{w.elementOf(r.hyp[0]), w.elementOf(r.hyp[1])}}
 		if out.isParam() {
 			return out
 		}
@@ -549,12 +549,12 @@ func (w *funcScan) element(r *ref) *ref {
 	return nil
 }
 
-func (w *funcScan) elementOf(b *storeBinding) *storeBinding {
+func (w *funcScan) elementOf(b *binding) *binding {
 	switch {
 	case b == nil:
 		return nil
 	case b.kind == kindColl:
-		return &storeBinding{kind: b.elem, texpr: b.texpr}
+		return &binding{kind: b.elem, texpr: b.texpr}
 	}
 
 	return w.deriveB(b, []pathOp{{kind: opIndex}}, false)
@@ -655,12 +655,12 @@ func isCallbackSource(method string) bool {
 }
 
 // storedValue is the binding of one value of store sf.
-func storedValue(sf storeField) *storeBinding {
+func storedValue(sf storeField) *binding {
 	if isStar(sf.elem) {
-		return &storeBinding{kind: kindPtr, texpr: sf.elem}
+		return &binding{kind: kindPtr, texpr: sf.elem}
 	}
 
-	return &storeBinding{kind: kindVal, texpr: sf.elem}
+	return &binding{kind: kindVal, texpr: sf.elem}
 }
 
 // callResult returns what the i-th result of call holds. append's result
@@ -686,7 +686,7 @@ func (w *funcScan) callResult(call *ast.CallExpr, i int) *ref {
 			}
 		case kindColl:
 			if i == 0 {
-				return &ref{shared: &storeBinding{kind: kindColl, elem: storedValue(sf).kind, texpr: sf.elem}}
+				return &ref{shared: &binding{kind: kindColl, elem: storedValue(sf).kind, texpr: sf.elem}}
 			}
 		}
 
@@ -761,7 +761,7 @@ func (w *funcScan) derived(e ast.Expr) *ref {
 	case r == nil:
 		return nil
 	case r.isParam():
-		out := &ref{param: r.param, hyp: [2]*storeBinding{w.deriveB(r.hyp[0], ops, addr), w.deriveB(r.hyp[1], ops, addr)}}
+		out := &ref{param: r.param, hyp: [2]*binding{w.deriveB(r.hyp[0], ops, addr), w.deriveB(r.hyp[1], ops, addr)}}
 		if out.isParam() {
 			return out
 		}
@@ -776,7 +776,7 @@ func (w *funcScan) derived(e ast.Expr) *ref {
 
 // deriveB returns the binding of the value ops reach from b, or of its
 // address when addr is set.
-func (w *funcScan) deriveB(b *storeBinding, ops []pathOp, addr bool) *storeBinding {
+func (w *funcScan) deriveB(b *binding, ops []pathOp, addr bool) *binding {
 	if b == nil || len(ops) == 0 && !addr {
 		return b
 	}
@@ -786,7 +786,7 @@ func (w *funcScan) deriveB(b *storeBinding, ops []pathOp, addr bool) *storeBindi
 		case len(ops) == 0:
 			return b
 		case ops[0].kind == opIndex:
-			return w.deriveB(&storeBinding{kind: b.elem, texpr: b.texpr}, ops[1:], addr)
+			return w.deriveB(&binding{kind: b.elem, texpr: b.texpr}, ops[1:], addr)
 		case ops[0].kind == opSlice:
 			return w.deriveB(b, ops[1:], addr)
 		}
@@ -798,14 +798,14 @@ func (w *funcScan) deriveB(b *storeBinding, ops []pathOp, addr bool) *storeBindi
 
 	switch {
 	case addr && shared:
-		return &storeBinding{kind: kindPtr, texpr: &ast.StarExpr{X: t}}
+		return &binding{kind: kindPtr, texpr: &ast.StarExpr{X: t}}
 	case addr:
-		return &storeBinding{kind: kindVal, texpr: t}
+		return &binding{kind: kindVal, texpr: t}
 	case isStar(w.underlying(t)):
-		return &storeBinding{kind: kindPtr, texpr: t}
+		return &binding{kind: kindPtr, texpr: t}
 	}
 
-	return &storeBinding{kind: kindVal, texpr: t}
+	return &binding{kind: kindVal, texpr: t}
 }
 
 // reach walks ops from b and reports whether the place they name is shared
@@ -813,7 +813,7 @@ func (w *funcScan) deriveB(b *storeBinding, ops []pathOp, addr bool) *storeBindi
 // holds is the stored object. The top of a kindVal value is a private copy:
 // only a map, a slice or a pointer below it leads into shared memory. A step
 // through an unknown type counts as shared when it indexes or dereferences.
-func (w *funcScan) reach(b *storeBinding, ops []pathOp) (bool, ast.Expr) {
+func (w *funcScan) reach(b *binding, ops []pathOp) (bool, ast.Expr) {
 	shared, t := b.kind == kindPtr, b.texpr
 	if shared {
 		t = deref1(t)
@@ -902,7 +902,7 @@ func (w *funcScan) localType(e ast.Expr) string {
 		return ""
 	}
 
-	var b *storeBinding
+	var b *binding
 
 	switch r := w.resolve(name, e.Pos()); {
 	case r.isParam():
@@ -915,7 +915,7 @@ func (w *funcScan) localType(e ast.Expr) string {
 		return ""
 	}
 
-	_, t := w.reach(&storeBinding{kind: kindVal, texpr: deref1(b.texpr)}, ops)
+	_, t := w.reach(&binding{kind: kindVal, texpr: deref1(b.texpr)}, ops)
 	if id, ok := deref1(t).(*ast.Ident); ok && w.pf.p.types[id.Name] != nil {
 		return id.Name
 	}
@@ -946,13 +946,13 @@ func (w *funcScan) write(n ast.Node, target ast.Expr, ref bool) {
 	}
 }
 
-func (w *funcScan) sharedWrite(b *storeBinding, ops []pathOp, ref bool) bool {
+func (w *funcScan) sharedWrite(b *binding, ops []pathOp, ref bool) bool {
 	if b.kind == kindColl {
 		switch {
 		case len(ops) == 0:
 			return false
 		case ops[0].kind == opIndex:
-			return w.sharedWrite(&storeBinding{kind: b.elem, texpr: b.texpr}, ops[1:], ref)
+			return w.sharedWrite(&binding{kind: b.elem, texpr: b.texpr}, ops[1:], ref)
 		case ops[0].kind == opSlice:
 			return w.sharedWrite(b, ops[1:], ref)
 		}
@@ -1052,11 +1052,11 @@ func (w *funcScan) storeEffects(c *ast.CallExpr) {
 
 // callback binds the value parameter of a store callback: a function
 // literal's second parameter, or the summary of a named function.
-func (w *funcScan) callback(c *ast.CallExpr, arg ast.Expr, v *storeBinding) {
+func (w *funcScan) callback(c *ast.CallExpr, arg ast.Expr, v *binding) {
 	if lit, ok := arg.(*ast.FuncLit); ok {
 		w.cbLits[lit] = true
 
-		for i, pn := range storeParamNames(lit.Type) {
+		for i, pn := range paramNames(lit.Type) {
 			var r *ref
 			if i == 1 {
 				r = &ref{shared: v}
@@ -1091,7 +1091,7 @@ func (w *funcScan) passes(c *ast.CallExpr, a ast.Expr, bits [2]bool, copied bool
 		return
 	}
 
-	hypOf := func(b *storeBinding) (int, bool) {
+	hypOf := func(b *binding) (int, bool) {
 		switch {
 		case b == nil || b.kind == kindColl:
 			return 0, false
@@ -1179,7 +1179,7 @@ func (w *funcScan) returns(rs *ast.ReturnStmt) {
 		}
 
 		if r != nil && r.shared != nil && (w.sum.results[i] == nil || r.shared.kind == kindPtr) {
-			w.sum.results[i] = &storeBinding{kind: r.shared.kind, elem: r.shared.elem, texpr: r.shared.texpr}
+			w.sum.results[i] = &binding{kind: r.shared.kind, elem: r.shared.elem, texpr: r.shared.texpr}
 		}
 	}
 }
