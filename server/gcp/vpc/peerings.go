@@ -176,6 +176,10 @@ func (h *Handler) applyPeering(ctx context.Context, rp gcprest.ResourcePath, pee
 	idx := slices.IndexFunc(peerings, func(e networkPeering) bool { return e.Name == p.Name })
 
 	if rp.Action == addPeeringAction {
+		if err := checkPeeringName(req, p.Name); err != nil {
+			return nil, err
+		}
+
 		if err := h.validateNewPeering(ctx, rp, p, peerings); err != nil {
 			return nil, err
 		}
@@ -209,6 +213,26 @@ func requestedPeering(req *peeringRequest) *networkPeering {
 	}
 
 	return p
+}
+
+// checkPeeringName requires the name of a new peering to comply with RFC1035.
+func checkPeeringName(req *peeringRequest, name string) error {
+	if validResourceName(name) {
+		return nil
+	}
+
+	field := "networkPeering.name"
+	if req.NetworkPeering == nil {
+		field = "name"
+	}
+
+	return invalidPeeringField(field, name, "Must be a match of regex '"+nameRegexText+"'")
+}
+
+// invalidPeeringField returns InvalidArgument in the wording compute uses for a
+// rejected field value.
+func invalidPeeringField(field, value, detail string) error {
+	return cerrors.Newf(cerrors.InvalidArgument, "Invalid value for field '%s': '%s'. %s", field, value, detail)
 }
 
 // validateNewPeering rejects an addPeering, with 400 as the compute API does,

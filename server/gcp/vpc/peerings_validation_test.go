@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strings"
 	"sync"
 	"testing"
 
@@ -135,4 +136,35 @@ func TestPartialUpdatePeeringKeepsOmittedFlags(t *testing.T) {
 		t.Errorf("export=%v import=%v exportPublic=%v want all true",
 			p.ExportCustomRoutes, p.ImportCustomRoutes, p.ExportSubnetRoutesWithPublicIp)
 	}
+}
+
+// TestAddPeeringNameValidation (GCP-108): a peering name must comply with
+// RFC1035, in networkPeering and in the older top-level field.
+func TestAddPeeringNameValidation(t *testing.T) {
+	ts := newGCPNetServer(t)
+
+	for _, n := range []string{"pn-a", "pn-b"} {
+		st, b := rawCall(t, ts, "POST", "global/networks", `{"name":"`+n+`","autoCreateSubnetworks":false}`)
+		wantCode(t, "seed "+n, st, http.StatusOK, b)
+	}
+
+	const add = "global/networks/pn-a/addPeering"
+
+	for _, name := range []string{"BAD_NAME", "1abc", "abc-", strings.Repeat("a", 64)} {
+		for field, body := range map[string]string{
+			"networkPeering.name": `{"networkPeering":{"name":"` + name + `","network":"global/networks/pn-b"}}`,
+			"name":                `{"name":"` + name + `","peerNetwork":"global/networks/pn-b"}`,
+		} {
+			st, b := rawCall(t, ts, "POST", add, body)
+			wantCode(t, body, st, http.StatusBadRequest, b)
+
+			if want := "'" + field + "': '" + name + "'"; !strings.Contains(errMessage(b), want) {
+				t.Errorf("%s: message %q, want it to contain %q", body, errMessage(b), want)
+			}
+		}
+	}
+
+	st, b := rawCall(t, ts, "POST", add,
+		`{"networkPeering":{"name":"`+strings.Repeat("a", 63)+`","network":"global/networks/pn-b"}}`)
+	wantCode(t, "63-character name", st, http.StatusOK, b)
 }
