@@ -211,18 +211,17 @@ type ec2ErrorEntry struct {
 	Message string `xml:"Message"`
 }
 
-// WriteEC2Error writes an EC2 error response.
-func WriteEC2Error(w http.ResponseWriter, status int, code, message string) {
-	writeError(w, status, code, message, ec2ErrorResponse{
-		Errors:    []ec2ErrorEntry{{Code: code, Message: message}},
+func writeEC2Entry(w http.ResponseWriter, e Entry, message string) {
+	writeError(w, e, message, ec2ErrorResponse{
+		Errors:    []ec2ErrorEntry{{Code: e.Code, Message: message}},
 		RequestID: RequestID,
 	})
 }
 
-func writeError(w http.ResponseWriter, status int, code, message string, body any) {
-	wire.NoteError(w, code, message)
+func writeError(w http.ResponseWriter, e Entry, message string, body any) {
+	wire.NoteError(w, e.Code, message)
 	w.Header().Set("Content-Type", "text/xml")
-	w.WriteHeader(status)
+	w.WriteHeader(e.Status)
 	fmt.Fprint(w, xml.Header)
 
 	_ = xml.NewEncoder(w).Encode(body)
@@ -250,37 +249,30 @@ const (
 	FaultReceiver = "Receiver"
 )
 
-// WriteErrorResponse writes an awsQuery error in the service's XML namespace,
-// with fault FaultSender for an error of the caller or FaultReceiver for one of
-// the service.
-func WriteErrorResponse(w http.ResponseWriter, status int, namespace, fault, code, message string) {
-	writeError(w, status, code, message, queryErrorResponse{
+// WriteQueryEntry writes the answer e as an awsQuery error in the service's XML
+// namespace. A 5xx is the service's fault, everything else the caller's.
+func WriteQueryEntry(w http.ResponseWriter, namespace string, e Entry, message string) {
+	fault := FaultSender
+	if e.Status >= http.StatusInternalServerError {
+		fault = FaultReceiver
+	}
+
+	writeError(w, e, message, queryErrorResponse{
 		Namespace: namespace,
-		Error:     queryErrorEntry{Type: fault, Code: code, Message: message},
+		Error:     queryErrorEntry{Type: fault, Code: e.Code, Message: message},
 		RequestID: RequestID,
 	})
 }
 
-// WriteQueryError writes an awsQuery error in the service's XML namespace. A
-// 5xx is the service's fault, everything else the caller's.
-func WriteQueryError(w http.ResponseWriter, namespace string, status int, code, message string) {
-	fault := FaultSender
-	if status >= http.StatusInternalServerError {
-		fault = FaultReceiver
-	}
-
-	WriteErrorResponse(w, status, namespace, fault, code, message)
-}
-
-// WriteRequestError writes an error of a request that no handler answers: the
-// EC2 envelope when the request is signed for EC2, else the awsQuery one.
-func WriteRequestError(w http.ResponseWriter, r *http.Request, status int, code, message string) {
+// WriteRequestEntry writes the answer e of a request that no handler answers:
+// the EC2 envelope when the request is signed for EC2, else the awsQuery one.
+func WriteRequestEntry(w http.ResponseWriter, r *http.Request, e Entry, message string) {
 	if CredentialScopeService(r.Header.Get("Authorization")) == "ec2" {
-		WriteEC2Error(w, status, code, message)
+		writeEC2Entry(w, e, message)
 		return
 	}
 
-	WriteQueryError(w, "", status, code, message)
+	WriteQueryEntry(w, "", e, message)
 }
 
 // CredentialScopeService extracts the service name from a SigV4 Authorization

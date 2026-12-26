@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
@@ -126,9 +127,9 @@ func (h *Handler) createAutoScalingGroup(w http.ResponseWriter, r *http.Request)
 	// A create with none is a client ValidationError, not a silent empty group.
 	if lcName == "" && ltName == "" && ltID == "" &&
 		r.Form.Get("InstanceId") == "" && !asgHasPrefix(r.Form, "MixedInstancesPolicy.") {
-		awsquery.WriteQueryError(w, asgNamespace, http.StatusBadRequest, "ValidationError",
+		writeASGErr(w, cerrors.NewReason(cerrors.InvalidArgument, codeValidationError,
 			"Valid requests must contain either a LaunchTemplate, LaunchConfigurationName, "+
-				"InstanceId or MixedInstancesPolicy parameter.")
+				"InstanceId or MixedInstancesPolicy parameter."))
 
 		return
 	}

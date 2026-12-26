@@ -2,8 +2,7 @@ server/aws/acm/handler.go	debt	F1	WS3-03m	6
 server/aws/aoss/handler.go	debt	F1	WS3-03m	5
 server/aws/apprunner/handler.go	debt	F1	WS3-03m	5
 server/aws/athena/handler.go	debt	F1	WS3-03m	6
-server/aws/authzgate.go	debt	F1	WS3-03m	2
-server/aws/cloudformation/handler.go	debt	F1	WS3-04m
+server/aws/authzgate.go	debt	F1	WS3-03m
 server/aws/cloudtrail/handler.go	debt	F1	WS3-03m	7
 server/aws/cloudwatchlogs/export_tasks.go	debt	F1	WS3-03m	2
 server/aws/cloudwatchlogs/handler.go	debt	F1	WS3-03m	7
@@ -22,30 +21,6 @@ server/aws/dynamodb/handler.go	debt	F1	WS3-03m	9
 server/aws/dynamodb/kinesis.go	debt	F1	WS3-03m	2
 server/aws/dynamodb/streams.go	debt	F1	WS3-03m	6
 server/aws/dynamodb/tags.go	debt	F1	WS3-03m
-server/aws/ec2/address.go	debt	F1	WS3-04m	4
-server/aws/ec2/authz.go	debt	F1	WS3-04m	2
-server/aws/ec2/auto_scaling.go	debt	F1	WS3-04m
-server/aws/ec2/endpoint.go	debt	F1	WS3-04m
-server/aws/ec2/handler.go	debt	F1	WS3-04m	3
-server/aws/ec2/image.go	debt	F1	WS3-04m
-server/aws/ec2/internet_gateway.go	debt	F1	WS3-04m
-server/aws/ec2/key_pair.go	debt	F1	WS3-04m	2
-server/aws/ec2/launch_template.go	debt	F1	WS3-04m	5
-server/aws/ec2/metadata.go	debt	F1	WS3-04m
-server/aws/ec2/nat_gateway.go	debt	F1	WS3-04m	3
-server/aws/ec2/network_acl.go	debt	F1	WS3-04m
-server/aws/ec2/network_interface.go	debt	F1	WS3-04m	4
-server/aws/ec2/networking_common.go	debt	F1	WS3-04m
-server/aws/ec2/operations.go	debt	F1	WS3-04m
-server/aws/ec2/placement_group.go	debt	F1	WS3-04m
-server/aws/ec2/route_table.go	debt	F1	WS3-04m	5
-server/aws/ec2/security_group.go	debt	F1	WS3-04m	5
-server/aws/ec2/snapshot.go	debt	F1	WS3-04m
-server/aws/ec2/subnet.go	debt	F1	WS3-04m	3
-server/aws/ec2/tags.go	debt	F1	WS3-04m	2
-server/aws/ec2/volume.go	debt	F1	WS3-04m	6
-server/aws/ec2/vpc.go	debt	F1	WS3-04m
-server/aws/ec2/vpc_attribute.go	debt	F1	WS3-04m	4
 server/aws/ecr/creation_templates.go	debt	F1	WS3-03m	2
 server/aws/ecr/handler.go	debt	F1	WS3-03m	10
 server/aws/ecr/image_scan.go	debt	F1	WS3-03m
@@ -59,28 +34,12 @@ server/aws/ecs/errors.go	debt	F1	WS3-03m	5
 server/aws/ecs/handler.go	debt	F1	WS3-03m
 server/aws/ecs/pagination.go	debt	F1	WS3-03m
 server/aws/ecs/task_protection.go	debt	F1	WS3-03m
-server/aws/elasticache/events.go	debt	F1	WS3-04m
-server/aws/elasticache/handler.go	debt	F1	WS3-04m
-server/aws/elasticache/operations.go	debt	F1	WS3-04m
-server/aws/elasticache/subnet_group.go	debt	F1	WS3-04m
-server/aws/elbv2/errors.go	debt	F1	WS3-04m
-server/aws/elbv2/handler.go	debt	F1	WS3-04m
-server/aws/elbv2/modify.go	debt	F1	WS3-04m
-server/aws/elbv2/trust_stores.go	debt	F1	WS3-04m
 server/aws/emr/handler.go	debt	F1	WS3-03m	4
 server/aws/eventbridge/handler.go	debt	F1	WS3-03m	9
 server/aws/eventbridge/operations.go	debt	F1	WS3-03m	4
 server/aws/eventbridge/permissions.go	debt	F1	WS3-03m
 server/aws/glue/handler.go	debt	F1	WS3-03m	8
 server/aws/healthlake/handler.go	debt	F1	WS3-03m	5
-server/aws/iam/account.go	debt	F1	WS3-04m	4
-server/aws/iam/account_authorization_details.go	debt	F1	WS3-04m
-server/aws/iam/handler.go	debt	F1	WS3-04m
-server/aws/iam/mfa_device.go	debt	F1	WS3-04m	6
-server/aws/iam/operations.go	debt	F1	WS3-04m
-server/aws/iam/permissions_boundary.go	debt	F1	WS3-04m	4
-server/aws/iam/service_linked_role.go	debt	F1	WS3-04m
-server/aws/iam/simulate.go	debt	F1	WS3-04m	4
 server/aws/kendra/handler.go	debt	F1	WS3-03m	5
 server/aws/keyspaces/handler.go	debt	F1	WS3-03m	5
 server/aws/keyspaces/optional.go	debt	F1	WS3-03m
@@ -97,15 +56,7 @@ server/aws/memorydb/handler.go	debt	F1	WS3-03m	7
 server/aws/memorydb/optional.go	debt	F1	WS3-03m	3
 server/aws/networkfirewall/errors.go	debt	F1	WS3-03m	6
 server/aws/networkfirewall/handler.go	debt	F1	WS3-03m
-server/aws/notimplemented.go	debt	F1	WS3-03m	3
-server/aws/rds/errors.go	debt	F1	WS3-04m
-server/aws/rds/handler.go	debt	F1	WS3-04m
-server/aws/rds/operations.go	debt	F1	WS3-04m	10
-server/aws/rds/subnet_group.go	debt	F1	WS3-04m
-server/aws/redshift/cluster_credentials.go	debt	F1	WS3-04m
-server/aws/redshift/handler.go	debt	F1	WS3-04m
-server/aws/redshift/operations.go	debt	F1	WS3-04m	5
-server/aws/redshift/paginate.go	debt	F1	WS3-04m
+server/aws/notimplemented.go	debt	F1	WS3-03m	2
 server/aws/resourceexplorer2/handler.go	debt	F1	WS3-05m	5
 server/aws/resourceexplorer2/ops.go	debt	F1	WS3-05m	3
 server/aws/resourcegroupstaggingapi/handler.go	debt	F1	WS3-03m	6
@@ -126,7 +77,6 @@ server/aws/secretsmanager/operations.go	debt	F1	WS3-03m	2
 server/aws/secretsmanager/resource_policy.go	debt	F1	WS3-03m	2
 server/aws/servicequotas/handler.go	debt	F1	WS3-03m	4
 server/aws/sfn/handler.go	debt	F1	WS3-03m	7
-server/aws/sns/handler.go	debt	F1	WS3-04m
 server/aws/sqs/handler.go	debt	F1	WS3-03m	15
 server/aws/sqs/request_validation.go	debt	F1	WS3-03m	6
 server/aws/ssm/documents.go	debt	F1	WS3-03m
@@ -135,9 +85,6 @@ server/aws/ssm/operations.go	debt	F1	WS3-03m	13
 server/aws/ssm/run_command.go	debt	F1	WS3-03m	4
 server/aws/ssm/service_settings.go	debt	F1	WS3-03m	2
 server/aws/ssm/tags.go	debt	F1	WS3-03m	2
-server/aws/sts/handler.go	debt	F1	WS3-04m
-server/aws/sts/operations.go	debt	F1	WS3-04m	2
-server/aws/sts/trust.go	debt	F1	WS3-04m
 server/aws/timestreamwrite/handler.go	debt	F1	WS3-03m	6
 server/aws/transfer/handler.go	debt	F1	WS3-03m	7
 server/aws/wafv2/handler.go	debt	F1	WS3-03m	7
@@ -586,7 +533,6 @@ server/oci/vcn/vcn.go	debt	F1	WS3-14	7
 server/oci/vcn/vnic.go	debt	F1	WS3-14	2
 server/oci/workrequest/workrequest.go	debt	F1	WS3-14	2
 server/wire/awsjson/awsjson.go	debt	F1	WS3-05m	3
-server/wire/awsquery/awsquery.go	debt	F1	WS3-04m	4
 server/wire/azurearm/azurearm.go	debt	F1	WS3-07m
 server/wire/gcprest/gcprest.go	debt	F1	WS3-08m
 server/wire/ocirest/ocirest.go	debt	F1	WS3-14

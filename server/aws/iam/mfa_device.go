@@ -6,6 +6,7 @@ import (
 	"encoding/xml"
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
@@ -66,7 +67,7 @@ type listMFADevicesResult struct {
 func (h *Handler) createVirtualMFADevice(w http.ResponseWriter, r *http.Request) {
 	mgr, ok := h.iam.(mfaDeviceManager)
 	if !ok {
-		awsquery.WriteQueryError(w, Namespace, http.StatusBadRequest, "InvalidAction", "MFA devices not supported")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "MFA devices not supported"))
 		return
 	}
 
@@ -90,7 +91,7 @@ func (h *Handler) createVirtualMFADevice(w http.ResponseWriter, r *http.Request)
 func (h *Handler) listMFADevices(w http.ResponseWriter, r *http.Request) {
 	mgr, ok := h.iam.(mfaDeviceManager)
 	if !ok {
-		awsquery.WriteQueryError(w, Namespace, http.StatusBadRequest, "InvalidAction", "MFA devices not supported")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "MFA devices not supported"))
 		return
 	}
 
@@ -125,7 +126,7 @@ type enableMFADeviceResponse struct {
 func (h *Handler) enableMFADevice(w http.ResponseWriter, r *http.Request) {
 	mgr, ok := h.iam.(mfaDeviceManager)
 	if !ok {
-		awsquery.WriteQueryError(w, Namespace, http.StatusBadRequest, "InvalidAction", "MFA devices not supported")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "MFA devices not supported"))
 		return
 	}
 
@@ -151,7 +152,7 @@ type deactivateMFADeviceResponse struct {
 func (h *Handler) deactivateMFADevice(w http.ResponseWriter, r *http.Request) {
 	mgr, ok := h.iam.(mfaDeviceManager)
 	if !ok {
-		awsquery.WriteQueryError(w, Namespace, http.StatusBadRequest, "InvalidAction", "MFA devices not supported")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "MFA devices not supported"))
 		return
 	}
 
@@ -175,7 +176,7 @@ type deleteVirtualMFADeviceResponse struct {
 func (h *Handler) deleteVirtualMFADevice(w http.ResponseWriter, r *http.Request) {
 	mgr, ok := h.iam.(mfaDeviceManager)
 	if !ok {
-		awsquery.WriteQueryError(w, Namespace, http.StatusBadRequest, "InvalidAction", "MFA devices not supported")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "MFA devices not supported"))
 		return
 	}
 
@@ -219,7 +220,7 @@ type listVirtualMFADevicesResult struct {
 func (h *Handler) listVirtualMFADevices(w http.ResponseWriter, r *http.Request) {
 	mgr, ok := h.iam.(mfaDeviceManager)
 	if !ok {
-		awsquery.WriteQueryError(w, Namespace, http.StatusBadRequest, "InvalidAction", "MFA devices not supported")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "MFA devices not supported"))
 		return
 	}
 

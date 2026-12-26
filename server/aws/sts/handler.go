@@ -22,6 +22,7 @@ import (
 	"context"
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsidentity"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
@@ -184,8 +185,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "DecodeAuthorizationMessage":
 		h.decodeAuthorizationMessage(w, r)
 	default:
-		awsquery.WriteQueryError(w, Namespace, http.StatusBadRequest,
-			"InvalidAction", "unknown STS action: "+r.Form.Get("Action"))
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "unknown STS action: "+r.Form.Get("Action")))
 	}
 }
 

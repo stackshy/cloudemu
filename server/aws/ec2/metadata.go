@@ -192,8 +192,7 @@ func (*Handler) describeInstanceTypes(w http.ResponseWriter, r *http.Request) {
 	for _, name := range names {
 		spec, ok := knownInstanceTypes[name]
 		if !ok {
-			awsquery.WriteEC2Error(w, http.StatusBadRequest, "InvalidInstanceType",
-				"The instance type '"+name+"' is not supported")
+			writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidInstanceType", "The instance type '"+name+"' is not supported"))
 
 			return
 		}
