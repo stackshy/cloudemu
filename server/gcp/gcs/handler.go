@@ -1481,22 +1481,32 @@ func parseContentRange(header string) (start, end, total int64, ok bool) {
 		return 0, rangeTotalUnknown, total, true
 	}
 
-	dash := strings.IndexByte(rangePart, '-')
-	if dash < 0 {
-		return 0, 0, 0, false
-	}
-
-	start, ok = parseNonNegInt64(rangePart[:dash])
-	if !ok {
-		return 0, 0, 0, false
-	}
-
-	end, ok = parseNonNegInt64(rangePart[dash+1:])
-	if !ok || end < start || (total != rangeTotalUnknown && end >= total) {
+	start, end, ok = parseByteSpan(rangePart)
+	if !ok || (total != rangeTotalUnknown && end >= total) {
 		return 0, 0, 0, false
 	}
 
 	return start, end, total, true
+}
+
+// parseByteSpan parses the "start-end" part of a Content-Range.
+func parseByteSpan(span string) (start, end int64, ok bool) {
+	first, last, found := strings.Cut(span, "-")
+	if !found {
+		return 0, 0, false
+	}
+
+	start, ok = parseNonNegInt64(first)
+	if !ok {
+		return 0, 0, false
+	}
+
+	end, ok = parseNonNegInt64(last)
+	if !ok || end < start {
+		return 0, 0, false
+	}
+
+	return start, end, true
 }
 
 func parseNonNegInt64(s string) (int64, bool) {
