@@ -387,6 +387,18 @@ func TestRoundTripPlanGroupsByLegAndFlags(t *testing.T) {
 		t.Fatalf("a DefaultTLS row must get its own instance: %d groups", len(groups))
 	}
 
+	auth := fakeCase(srv, "aws/sts/session")
+	auth.EnforceAuth = true
+
+	groups, _ = fakeRunner(t, srv, []Case{a, auth}, []Mode{ModeAdminRestore}, "").plan(ModeAdminRestore)
+	if len(groups) != 2 || groups[0].enforceAuth || !groups[1].enforceAuth {
+		t.Fatalf("an EnforceAuth row must get its own instance: %d groups", len(groups))
+	}
+
+	if shared, _ := sharedRows([]Case{a, auth}); len(shared) != 1 || shared[0].Name != a.Name {
+		t.Fatalf("shared rows = %d, want only %s", len(shared), a.Name)
+	}
+
 	t.Setenv(envLeg, string(LegOther))
 
 	groups, otherLeg = r.plan(ModeCrash)
