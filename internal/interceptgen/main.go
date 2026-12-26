@@ -135,6 +135,7 @@ func runOne(dir, service string) error {
 	}
 
 	path := filepath.Join(abs, genFile)
+
 	if src == nil {
 		reason, _, err := mockReason(abs)
 		if err != nil {
