@@ -90,6 +90,11 @@ func (h *Handler) listGlobalRoles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	window, ok := queryPage(w, r, defaultRolesListPage, maxRolesListPage)
+	if !ok {
+		return
+	}
+
 	full := strings.EqualFold(q.Get("view"), viewFull)
 	all := rolecatalog.Roles()
 	items := make([]role, 0, len(all))
@@ -98,14 +103,14 @@ func (h *Handler) listGlobalRoles(w http.ResponseWriter, r *http.Request) {
 		items = append(items, predefinedRoleJSON(&all[i], full))
 	}
 
-	page, next := paginate(items, pageSizeFor(r, defaultRolesListPage, maxRolesListPage), decodePageToken(pageTokenParam(r)))
+	page, next := paginate(items, window)
 	writeJSON(w, listRolesResponse{Roles: page, NextPageToken: next})
 }
 
 type queryRolesRequest struct {
 	FullResourceName string `json:"fullResourceName"`
 	View             string `json:"view"`
-	PageSize         int    `json:"pageSize"`
+	PageSize         int32  `json:"pageSize"`
 	PageToken        string `json:"pageToken"`
 }
 
@@ -127,6 +132,11 @@ func (h *Handler) queryGrantableRoles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	window, ok := newPageRequest(w, in.PageSize, in.PageToken, defaultGrantablePage, maxGrantablePage)
+	if !ok {
+		return
+	}
+
 	full := strings.EqualFold(in.View, viewFull)
 	all := rolecatalog.Roles()
 	items := make([]role, 0, len(all))
@@ -141,13 +151,7 @@ func (h *Handler) queryGrantableRoles(w http.ResponseWriter, r *http.Request) {
 
 	sort.Slice(items, func(i, j int) bool { return items[i].Name < items[j].Name })
 
-	size := in.PageSize
-	if size <= 0 {
-		size = defaultGrantablePage
-	}
-
-	size = min(size, maxGrantablePage)
-	page, next := paginate(items, size, decodePageToken(in.PageToken))
+	page, next := paginate(items, window)
 	writeJSON(w, listRolesResponse{Roles: page, NextPageToken: next})
 }
 
@@ -185,7 +189,7 @@ type permission struct {
 
 type queryPermissionsRequest struct {
 	FullResourceName string `json:"fullResourceName"`
-	PageSize         int    `json:"pageSize"`
+	PageSize         int32  `json:"pageSize"`
 	PageToken        string `json:"pageToken"`
 }
 
@@ -212,6 +216,11 @@ func (*Handler) queryTestablePermissions(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	window, ok := newPageRequest(w, in.PageSize, in.PageToken, defaultTestablePage, maxTestablePage)
+	if !ok {
+		return
+	}
+
 	cat := rolecatalog.Permissions()
 	items := make([]permission, 0, len(cat))
 
@@ -219,12 +228,6 @@ func (*Handler) queryTestablePermissions(w http.ResponseWriter, r *http.Request)
 		items = append(items, permission{Name: p.Name, Title: p.Title, Stage: p.Stage, CustomRolesSupportLevel: p.Support})
 	}
 
-	size := in.PageSize
-	if size <= 0 {
-		size = defaultTestablePage
-	}
-
-	size = min(size, maxTestablePage)
-	page, next := paginate(items, size, decodePageToken(in.PageToken))
+	page, next := paginate(items, window)
 	writeJSON(w, queryPermissionsResponse{Permissions: page, NextPageToken: next})
 }

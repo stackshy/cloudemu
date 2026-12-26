@@ -31,7 +31,7 @@ const (
 	// neverExpireTime is the end of validity of a user-managed key: without an
 	// expiry policy these keys never expire.
 	neverExpireTime = "9999-12-31T23:59:59Z"
-	decimalBase     = 10 // base for the uniqueId digit-range math
+	decimalBase     = 10
 
 	saEtagBytes     = 9
 	saRevTag        = "cloudemu.rev"
@@ -47,6 +47,7 @@ const (
 
 	defaultAccountsPage = 20
 	maxAccountsPage     = 100
+	pageSizeBits        = 32 // page_size is a proto int32
 )
 
 // --- ServiceAccounts ---
@@ -124,6 +125,11 @@ func (h *Handler) getServiceAccount(w http.ResponseWriter, r *http.Request, proj
 // can see". We treat it as match-all because there's no concept of caller
 // identity in the emulator.
 func (h *Handler) listServiceAccounts(w http.ResponseWriter, r *http.Request, project string) {
+	window, ok := queryPage(w, r, defaultAccountsPage, maxAccountsPage)
+	if !ok {
+		return
+	}
+
 	users, err := h.iam.ListUsers(r.Context())
 	if err != nil {
 		writeCErr(w, err)
@@ -156,7 +162,7 @@ func (h *Handler) listServiceAccounts(w http.ResponseWriter, r *http.Request, pr
 	// between requests and callers see duplicated or skipped accounts.
 	sort.Slice(matched, func(i, j int) bool { return matched[i].Name < matched[j].Name })
 
-	page, next := paginate(matched, pageSizeFor(r, defaultAccountsPage, maxAccountsPage), decodePageToken(pageTokenParam(r)))
+	page, next := paginate(matched, window)
 
 	writeJSON(w, listServiceAccountsResponse{Accounts: page, NextPageToken: next})
 }
@@ -328,6 +334,11 @@ func (h *Handler) getRole(w http.ResponseWriter, r *http.Request, project, roleI
 }
 
 func (h *Handler) listRoles(w http.ResponseWriter, r *http.Request, project string) {
+	window, ok := queryPage(w, r, defaultRolesListPage, maxRolesListPage)
+	if !ok {
+		return
+	}
+
 	q := r.URL.Query()
 	full := strings.EqualFold(q.Get("view"), viewFull)
 
@@ -346,7 +357,7 @@ func (h *Handler) listRoles(w http.ResponseWriter, r *http.Request, project stri
 	// across requests (no duplicated or skipped roles).
 	sort.Slice(matched, func(i, j int) bool { return matched[i].Name < matched[j].Name })
 
-	page, next := paginate(matched, pageSizeFor(r, defaultRolesListPage, maxRolesListPage), decodePageToken(pageTokenParam(r)))
+	page, next := paginate(matched, window)
 
 	writeJSON(w, listRolesResponse{Roles: page, NextPageToken: next})
 }
@@ -1065,33 +1076,59 @@ func requireEmptyBody(w http.ResponseWriter, r *http.Request) bool {
 
 // --- pagination ---
 
-// paginate returns the slice window starting at offset (capped to pageSize)
-// and the opaque nextPageToken for the following window, or "" when exhausted.
-func paginate[T any](items []T, pageSize, offset int) (page []T, nextToken string) {
-	if offset < 0 || offset >= len(items) {
+// paginate returns the window of items that p asks for and the opaque
+// nextPageToken for the following window, or "" when exhausted.
+func paginate[T any](items []T, p pageRequest) (page []T, nextToken string) {
+	if p.offset < 0 || p.offset >= len(items) {
 		return []T{}, ""
 	}
 
-	end := offset + pageSize
+	end := p.offset + p.size
 	if end >= len(items) {
-		return items[offset:], ""
+		return items[p.offset:], ""
 	}
 
-	return items[offset:end], encodePageToken(end)
+	return items[p.offset:end], encodePageToken(end)
 }
 
-// pageSizeFor reads ?pageSize, applying the method's default and maximum.
-func pageSizeFor(r *http.Request, def, limit int) int {
-	n, err := strconv.Atoi(r.URL.Query().Get("pageSize"))
-	if err != nil || n <= 0 {
-		return def
+// pageRequest is the window of a list a request asks for.
+type pageRequest struct {
+	size, offset int
+}
+
+// queryPage reads the pageSize and pageToken query parameters. It writes a 400
+// and returns false for an invalid one.
+func queryPage(w http.ResponseWriter, r *http.Request, def, limit int) (pageRequest, bool) {
+	q := r.URL.Query()
+	size := int64(0)
+
+	if raw := q.Get("pageSize"); raw != "" {
+		var err error
+		if size, err = strconv.ParseInt(raw, decimalBase, pageSizeBits); err != nil {
+			writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT",
+				"Invalid value at 'page_size' (TYPE_INT32), "+strconv.Quote(raw))
+			return pageRequest{}, false
+		}
 	}
 
-	return min(n, limit)
+	return newPageRequest(w, int32(size), q.Get("pageToken"), def, limit)
 }
 
-func pageTokenParam(r *http.Request) string {
-	return r.URL.Query().Get("pageToken")
+// newPageRequest applies the default to a zero size and the limit to a larger
+// one. It writes a 400 and returns false for a negative size.
+func newPageRequest(w http.ResponseWriter, size int32, token string, def, limit int) (pageRequest, bool) {
+	if size < 0 {
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT",
+			"Invalid value for page_size: "+strconv.Itoa(int(size))+". It must not be negative.")
+		return pageRequest{}, false
+	}
+
+	n := int(size)
+	if n == 0 {
+		n = def
+	}
+
+	return pageRequest{size: min(n, limit), offset: decodePageToken(token)}, true
 }
 
 // encodePageToken/decodePageToken carry a slice offset as an opaque base64 token.
