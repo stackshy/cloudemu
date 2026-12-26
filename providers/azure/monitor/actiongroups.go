@@ -2,10 +2,10 @@ package monitor
 
 import (
 	"context"
-	"io"
-	"net/http"
 	"strings"
 	"time"
+
+	"github.com/stackshy/cloudemu/v2/internal/outbound"
 )
 
 // Receiver type discriminators recorded on a delivery.
@@ -55,50 +55,34 @@ type actionGroupData struct {
 // WebhookDeliverer delivers an alert notification to a webhook receiver's URI.
 // New() defaults it to a real-HTTP implementation (httpWebhookDeliverer), so a
 // breach that targets an action group with webhook receivers performs the real
-// POST in production, mirroring how eventgrid.New wires a real httpClient and
-// POSTs to WebHook destinations. SetWebhookDeliverer is a test seam that swaps
+// POST in production, as eventgrid.New does for WebHook destinations. SetWebhookDeliverer is a test seam that swaps
 // in a fake so a test can assert delivery without a live receiver.
 type WebhookDeliverer interface {
 	Deliver(ctx context.Context, uri, payload string) error
 }
 
 // httpWebhookDeliverer is the production WebhookDeliverer: a best-effort real
-// HTTP POST of the alert payload to a webhook receiver's URI. It mirrors
-// eventgrid.Mock's postWebhook, a bounded http.Client, and errors are surfaced
+// HTTP POST of the alert payload to a webhook receiver's URI. Errors are surfaced
 // to the caller (deliverWebhook), which swallows them so a breach / PutMetricData
 // never fails because a receiver is unreachable.
 type httpWebhookDeliverer struct {
-	client *http.Client
+	client outbound.Client
 }
 
-// newHTTPWebhookDeliverer builds the default deliverer with a bounded client,
-// matching eventgrid.New's http.Client{Timeout: webhookDeliveryTimeout}.
+// newHTTPWebhookDeliverer builds the default deliverer with a bounded client.
 func newHTTPWebhookDeliverer() *httpWebhookDeliverer {
-	return &httpWebhookDeliverer{client: &http.Client{Timeout: webhookDeliveryTimeout}}
+	return &httpWebhookDeliverer{client: outbound.New(webhookDeliveryTimeout)}
 }
 
 // Deliver POSTs the payload to uri as the action-group webhook body, with the
 // JSON content-type real Azure action-group webhooks carry.
 func (d *httpWebhookDeliverer) Deliver(ctx context.Context, uri, payload string) error {
-	reqCtx, cancel := context.WithTimeout(ctx, webhookDeliveryTimeout)
-	defer cancel()
+	_, err := d.client.Do(ctx, outbound.Request{
+		Method: "POST", URL: uri, Body: []byte(payload),
+		Header: outbound.Header{"Content-Type": {"application/json; charset=utf-8"}},
+	})
 
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, uri, strings.NewReader(payload))
-	if err != nil {
-		return err
-	}
-
-	req.Header.Set("Content-Type", "application/json; charset=utf-8")
-
-	resp, err := d.client.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-
-	_, _ = io.Copy(io.Discard, resp.Body)
-
-	return nil
+	return err
 }
 
 // SetWebhookDeliverer overrides the webhook deliverer. It is a test seam: tests
@@ -143,7 +127,7 @@ func (m *Mock) ActionGroupDeliveries() []ActionGroupDelivery {
 // ALARM: each AlarmActions id is resolved against the registered action groups
 // and every receiver is recorded (and, for webhook receivers, POSTed by the
 // deliverer). A disabled action group delivers to none of its receivers.
-func (m *Mock) fireActionGroups(alarm *alarmData, newState string, now time.Time) {
+func (m *Mock) fireActionGroups(ctx context.Context, alarm *alarmData, newState string, now time.Time) {
 	for _, agID := range alarm.AlarmActions {
 		ag, ok := m.actionGroups.Get(strings.ToLower(agID))
 		if !ok || !ag.Enabled {
@@ -161,7 +145,7 @@ func (m *Mock) fireActionGroups(alarm *alarmData, newState string, now time.Time
 				Timestamp:     now,
 			})
 
-			m.deliverWebhook(rcv, alarm, newState, now)
+			m.deliverWebhook(ctx, rcv, alarm, newState, now)
 		}
 	}
 }
@@ -169,7 +153,8 @@ func (m *Mock) fireActionGroups(alarm *alarmData, newState string, now time.Time
 // deliverWebhook performs the best-effort HTTP POST for a webhook receiver
 // using the wired deliverer (a real-HTTP one by default from New); it is a
 // no-op for non-webhook receivers, or when a test cleared the deliverer to nil.
-func (m *Mock) deliverWebhook(rcv ActionGroupReceiver, alarm *alarmData, newState string, now time.Time) {
+// The POST goes on when the caller of ctx leaves.
+func (m *Mock) deliverWebhook(ctx context.Context, rcv ActionGroupReceiver, alarm *alarmData, newState string, now time.Time) {
 	if rcv.Type != receiverWebhook || rcv.Endpoint == "" {
 		return
 	}
@@ -182,7 +167,7 @@ func (m *Mock) deliverWebhook(rcv ActionGroupReceiver, alarm *alarmData, newStat
 		return
 	}
 
-	_ = deliverer.Deliver(context.Background(), rcv.Endpoint, alarmPayload(alarm, newState, now))
+	_ = deliverer.Deliver(context.WithoutCancel(ctx), rcv.Endpoint, alarmPayload(alarm, newState, now))
 }
 
 // recordDelivery appends one delivery under the store lock.

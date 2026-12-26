@@ -39,24 +39,30 @@ type Request struct {
 	Body        []byte
 }
 
-// Response is the answer with its body read.
+// Response is the answer. BodyErr is why Body is not all of it; a caller that
+// needs only the status may ignore it.
 type Response struct {
-	Status int
-	Header Header
-	Body   []byte
+	Status  int
+	Header  Header
+	Body    []byte
+	BodyErr error
 }
 
 // OK reports a 2xx status.
-func (r *Response) OK() bool {
+func (r Response) OK() bool {
 	return r.Status >= http.StatusOK && r.Status < http.StatusMultipleChoices
+}
+
+// Retryable reports a status a sender may retry: 429 or a 5xx.
+func (r Response) Retryable() bool {
+	return r.Status == http.StatusTooManyRequests || r.Status >= http.StatusInternalServerError
 }
 
 // Client sends requests to user endpoints. Do parks the write scope of ctx for
 // the round trip and the body read, so the caller holds no lock and its state is
-// consistent. When the answer starts but its body can't be read, Do returns
-// what it has of the answer with the error.
+// consistent. Its error means no answer came.
 type Client interface {
-	Do(ctx context.Context, r *Request) (*Response, error)
+	Do(ctx context.Context, r Request) (Response, error)
 }
 
 // Option changes the client New returns.
@@ -69,26 +75,24 @@ func WithoutRedirects() Option {
 	}
 }
 
-// WithMaxResponseBytes reads at most n bytes of a body and drops the rest.
+// WithMaxResponseBytes keeps at most n bytes of a body and drops the rest.
 func WithMaxResponseBytes(n int64) Option {
 	return func(c *client) { c.maxBody = n }
 }
 
-// WithTransport sends the requests through rt, for an endpoint whose
-// certificate the default transport does not trust.
-func WithTransport(rt http.RoundTripper) Option {
-	return func(c *client) { c.http.Transport = rt }
-}
+// maxResponseBytes is how much of a body a client keeps by default: callers
+// that only look at the status need none of it.
+const maxResponseBytes = 1 << 20
 
 type client struct {
 	http    http.Client
-	maxBody int64 // 0 reads all of it
+	maxBody int64
 }
 
 // New returns a Client whose requests, body included, end after timeout; 0
 // leaves that to ctx.
 func New(timeout time.Duration, opts ...Option) Client {
-	c := &client{http: http.Client{Timeout: timeout}}
+	c := &client{http: http.Client{Timeout: timeout}, maxBody: maxResponseBytes}
 	for _, o := range opts {
 		o(c)
 	}
@@ -96,15 +100,10 @@ func New(timeout time.Duration, opts ...Option) Client {
 	return c
 }
 
-func (c *client) Do(ctx context.Context, r *Request) (*Response, error) {
-	var body io.Reader
-	if r.Body != nil {
-		body = bytes.NewReader(r.Body)
-	}
-
-	req, err := http.NewRequestWithContext(ctx, r.Method, r.URL, body)
+func (c *client) Do(ctx context.Context, r Request) (Response, error) {
+	req, err := http.NewRequestWithContext(ctx, r.Method, r.URL, bytes.NewReader(r.Body))
 	if err != nil {
-		return nil, err
+		return Response{}, err
 	}
 
 	if r.Header != nil {
@@ -115,16 +114,11 @@ func (c *client) Do(ctx context.Context, r *Request) (*Response, error) {
 
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return nil, err
+		return Response{}, err
 	}
 	defer resp.Body.Close()
 
-	var in io.Reader = resp.Body
-	if c.maxBody > 0 {
-		in = io.LimitReader(in, c.maxBody)
-	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, c.maxBody))
 
-	data, err := io.ReadAll(in)
-
-	return &Response{Status: resp.StatusCode, Header: Header(resp.Header), Body: data}, err
+	return Response{Status: resp.StatusCode, Header: Header(resp.Header), Body: body, BodyErr: err}, nil
 }

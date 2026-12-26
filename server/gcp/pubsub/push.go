@@ -1,13 +1,12 @@
 package pubsub
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
-	"io"
 	"net/http"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/internal/outbound"
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 )
 
@@ -68,33 +67,19 @@ type FunctionInvoker interface {
 // POST with a bounded client. Transport errors and non-2xx responses report
 // "not accepted" so the message stays available for redelivery / pull.
 type httpPushDeliverer struct {
-	client *http.Client
+	client outbound.Client
 }
 
 func newHTTPPushDeliverer() *httpPushDeliverer {
-	return &httpPushDeliverer{client: &http.Client{Timeout: pushDeliveryTimeout}}
+	return &httpPushDeliverer{client: outbound.New(pushDeliveryTimeout)}
 }
 
 func (d *httpPushDeliverer) Deliver(ctx context.Context, endpoint string, body []byte) bool {
-	reqCtx, cancel := context.WithTimeout(ctx, pushDeliveryTimeout)
-	defer cancel()
+	resp, err := d.client.Do(ctx, outbound.Request{
+		Method: http.MethodPost, URL: endpoint, Body: body, Header: outbound.Header{"Content-Type": {contentTypeJSON}},
+	})
 
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, endpoint, bytes.NewReader(body))
-	if err != nil {
-		return false
-	}
-
-	req.Header.Set("Content-Type", contentTypeJSON)
-
-	resp, err := d.client.Do(req)
-	if err != nil {
-		return false
-	}
-	defer resp.Body.Close()
-
-	_, _ = io.Copy(io.Discard, resp.Body)
-
-	return resp.StatusCode >= http.StatusOK && resp.StatusCode < http.StatusMultipleChoices
+	return err == nil && resp.OK()
 }
 
 // deliverOne POSTs one message to a push endpoint, reporting whether it can be

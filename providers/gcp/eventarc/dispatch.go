@@ -1,16 +1,14 @@
 package eventarc
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
-	"io"
-	"net/http"
 	"path"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/internal/outbound"
 	"github.com/stackshy/cloudemu/v2/internal/recursionguard"
 	crdriver "github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
 	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
@@ -220,20 +218,16 @@ func (m *Mock) deliverCloudRun(ctx context.Context, dest *cloudRunDestination, e
 	}
 
 	resp, err := m.cloudRun.Invoke(ctx, dest.Service, crdriver.InvokeRequest{
-		Method: http.MethodPost, Path: reqPath, Headers: header, Body: body,
+		Method: "POST", Path: reqPath, Headers: header, Body: body,
 	})
 
-	return err == nil && resp != nil && accepted(resp.StatusCode)
-}
-
-func accepted(status int) bool {
-	return status >= http.StatusOK && status < http.StatusMultipleChoices
+	return err == nil && resp != nil && outbound.Response{Status: resp.StatusCode}.OK()
 }
 
 // binaryCloudEvent renders event in the CloudEvents binary content mode Eventarc
 // delivers over HTTP: the attributes as ce- headers and the data as the body.
-func binaryCloudEvent(ctx context.Context, event *ebdriver.Event) (header http.Header, body []byte) {
-	header = http.Header{}
+func binaryCloudEvent(ctx context.Context, event *ebdriver.Event) (header outbound.Header, body []byte) {
+	header = outbound.Header{}
 	header.Set("Content-Type", "application/json")
 	header.Set("Ce-Specversion", cloudEventSpecVersion)
 	header.Set("Ce-Id", event.ID)
@@ -257,25 +251,9 @@ func binaryCloudEvent(ctx context.Context, event *ebdriver.Event) (header http.H
 func (m *Mock) deliverHTTP(ctx context.Context, uri string, event *ebdriver.Event) bool {
 	header, body := binaryCloudEvent(ctx, event)
 
-	reqCtx, cancel := context.WithTimeout(ctx, deliveryTimeout)
-	defer cancel()
+	resp, err := m.httpClient.Do(ctx, outbound.Request{Method: "POST", URL: uri, Header: header, Body: body})
 
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, uri, bytes.NewReader(body))
-	if err != nil {
-		return false
-	}
-
-	req.Header = header
-
-	resp, err := m.httpClient.Do(req)
-	if err != nil {
-		return false
-	}
-	defer resp.Body.Close()
-
-	_, _ = io.Copy(io.Discard, resp.Body)
-
-	return accepted(resp.StatusCode)
+	return err == nil && resp.OK()
 }
 
 // renderCloudEvent builds the structured CloudEvents 1.0 envelope delivered to a

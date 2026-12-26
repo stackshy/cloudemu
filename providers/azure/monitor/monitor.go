@@ -99,7 +99,7 @@ type Mock struct {
 // New creates a new Azure Monitor mock with the given configuration options.
 // It installs a real-HTTP webhook deliverer by default so an alert breach that
 // fires an action group with webhook receivers actually POSTs to them in
-// production (mirroring eventgrid.New wiring a real httpClient). Tests may swap
+// production (as eventgrid.New does). Tests may swap
 // it via SetWebhookDeliverer.
 func New(opts *config.Options) *Mock {
 	return &Mock{
@@ -123,7 +123,7 @@ func (m *Mock) Clock() config.Clock {
 }
 
 // PutMetricData stores metric data points and evaluates any matching alarms.
-func (m *Mock) PutMetricData(_ context.Context, data []driver.MetricDatum) error {
+func (m *Mock) PutMetricData(ctx context.Context, data []driver.MetricDatum) error {
 	if len(data) == 0 {
 		return cerrors.New(cerrors.InvalidArgument, "metric data is required")
 	}
@@ -145,7 +145,7 @@ func (m *Mock) PutMetricData(_ context.Context, data []driver.MetricDatum) error
 		seen[metricKey{Namespace: data[i].Namespace, MetricName: data[i].MetricName}] = true
 	}
 
-	m.evaluateMetricAlarms(seen)
+	m.evaluateMetricAlarms(ctx, seen)
 
 	return nil
 }
@@ -314,8 +314,8 @@ func (m *Mock) ListMetrics(_ context.Context, namespace string) ([]string, error
 // CreateAlarm creates or updates a metric alert rule with the given configuration.
 //
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
-func (m *Mock) CreateAlarm(_ context.Context, cfg driver.AlarmConfig) error {
-	return m.createAlarm(&cfg, nil)
+func (m *Mock) CreateAlarm(ctx context.Context, cfg driver.AlarmConfig) error {
+	return m.createAlarm(ctx, &cfg, nil)
 }
 
 // CreateAlarmAllOf creates or replaces an alert with several criteria, as a
@@ -329,7 +329,7 @@ func (m *Mock) CreateAlarmAllOf(_ context.Context, cfgs []driver.AlarmConfig) er
 	}
 
 	if len(cfgs) == 1 {
-		return m.createAlarm(&cfgs[0], nil)
+		return m.createAlarm(ctx, &cfgs[0], nil)
 	}
 
 	criteria := make([]alarmCriterion, 0, len(cfgs))
@@ -347,7 +347,7 @@ func (m *Mock) CreateAlarmAllOf(_ context.Context, cfgs []driver.AlarmConfig) er
 		})
 	}
 
-	return m.createAlarm(&cfgs[0], criteria)
+	return m.createAlarm(ctx, &cfgs[0], criteria)
 }
 
 func copyStringMap(in map[string]string) map[string]string {
@@ -359,7 +359,7 @@ func copyStringMap(in map[string]string) map[string]string {
 	return out
 }
 
-func (m *Mock) createAlarm(cfg *driver.AlarmConfig, criteria []alarmCriterion) error {
+func (m *Mock) createAlarm(ctx context.Context, cfg *driver.AlarmConfig, criteria []alarmCriterion) error {
 	if cfg.Name == "" {
 		return cerrors.New(cerrors.InvalidArgument, "alarm name is required")
 	}
@@ -397,7 +397,7 @@ func (m *Mock) createAlarm(cfg *driver.AlarmConfig, criteria []alarmCriterion) e
 	m.alarms.Set(cfg.Name, alarm)
 	m.alarmMu.Unlock()
 
-	m.deliver([]*alertFire{fire})
+	m.deliver(ctx, []*alertFire{fire})
 
 	return nil
 }
@@ -415,8 +415,8 @@ func (m *Mock) DeleteAlarm(_ context.Context, name string) error {
 }
 
 // DescribeAlarms returns alarms matching the given names, or all alarms if names is empty.
-func (m *Mock) DescribeAlarms(_ context.Context, names []string) ([]driver.AlarmInfo, error) {
-	m.evaluateDue(m.opts.Clock.Now())
+func (m *Mock) DescribeAlarms(ctx context.Context, names []string) ([]driver.AlarmInfo, error) {
+	m.evaluateDue(ctx, m.opts.Clock.Now())
 
 	m.alarmMu.Lock()
 	defer m.alarmMu.Unlock()
@@ -448,7 +448,7 @@ func (m *Mock) DescribeAlarms(_ context.Context, names []string) ([]driver.Alarm
 
 // SetAlarmState manually sets the state of a metric alert rule. Like a
 // metric-driven transition, a state change records a history entry.
-func (m *Mock) SetAlarmState(_ context.Context, name, state, reason string) error {
+func (m *Mock) SetAlarmState(ctx context.Context, name, state, reason string) error {
 	if !alarmeval.ValidState(state) {
 		return cerrors.Newf(cerrors.InvalidArgument, "invalid alarm state %q: must be OK, ALARM or INSUFFICIENT_DATA", state)
 	}
@@ -474,7 +474,7 @@ func (m *Mock) SetAlarmState(_ context.Context, name, state, reason string) erro
 		return cerrors.Newf(cerrors.NotFound, "alarm %q not found", name)
 	}
 
-	m.deliver([]*alertFire{fire})
+	m.deliver(ctx, []*alertFire{fire})
 
 	return nil
 }
@@ -539,8 +539,8 @@ func (m *Mock) ListNotificationChannels(_ context.Context) ([]driver.Notificatio
 // GetAlarmHistory returns an alert rule's history entries newest-first (matching
 // CloudWatch's default TimestampDescending order); when limit > 0 it keeps the
 // newest limit entries.
-func (m *Mock) GetAlarmHistory(_ context.Context, alarmName string, limit int) ([]driver.AlarmHistoryEntry, error) {
-	m.evaluateDue(m.opts.Clock.Now())
+func (m *Mock) GetAlarmHistory(ctx context.Context, alarmName string, limit int) ([]driver.AlarmHistoryEntry, error) {
+	m.evaluateDue(ctx, m.opts.Clock.Now())
 
 	m.mu.RLock()
 	defer m.mu.RUnlock()

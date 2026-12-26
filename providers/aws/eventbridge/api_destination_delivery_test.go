@@ -13,6 +13,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
+	"github.com/stackshy/cloudemu/v2/internal/outbound"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/eventbus/driver"
@@ -353,7 +354,7 @@ func TestAPIDestinationTimeoutIsRetried(t *testing.T) {
 	f := newDeliveryFixture(t, apiKeyConnection(), slow.URL, "POST", driver.Target{
 		RetryPolicy: `{"MaximumRetryAttempts":1}`, DeadLetterConfig: `{"Arn":"` + queueA + `"}`,
 	})
-	f.m.SetHTTPClient(&http.Client{Timeout: 50 * time.Millisecond})
+	f.m.SetHTTPClient(outbound.New(50*time.Millisecond))
 
 	f.put(t, `{}`)
 
