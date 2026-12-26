@@ -28,12 +28,11 @@ type workspaceRequest struct {
 }
 
 type workspaceReqProps struct {
-	DefaultDataLakeStorage        *dataLakeStorage `json:"defaultDataLakeStorage,omitempty"`
-	SQLAdministratorLogin         string           `json:"sqlAdministratorLogin,omitempty"`
-	SQLAdministratorLoginPassword string           `json:"sqlAdministratorLoginPassword,omitempty"`
-	ManagedResourceGroupName      string           `json:"managedResourceGroupName,omitempty"`
-	ManagedVirtualNetwork         string           `json:"managedVirtualNetwork,omitempty"`
-	PublicNetworkAccess           string           `json:"publicNetworkAccess,omitempty"`
+	DefaultDataLakeStorage   *dataLakeStorage `json:"defaultDataLakeStorage,omitempty"`
+	SQLAdministratorLogin    string           `json:"sqlAdministratorLogin,omitempty"`
+	ManagedResourceGroupName string           `json:"managedResourceGroupName,omitempty"`
+	ManagedVirtualNetwork    string           `json:"managedVirtualNetwork,omitempty"`
+	PublicNetworkAccess      string           `json:"publicNetworkAccess,omitempty"`
 }
 
 type dataLakeStorage struct {

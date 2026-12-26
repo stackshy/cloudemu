@@ -22969,40 +22969,217 @@
   },
   {
     "service": "synapse",
-    "interface": "provider-native",
+    "interface": "Synapse",
     "operations": [
       {
-        "name": "CreateOrUpdate"
+        "name": "CreateOrUpdateBigDataPool",
+        "doc": "CreateOrUpdateBigDataPool creates or replaces a Spark pool."
       },
       {
-        "name": "Delete"
+        "name": "CreateOrUpdateIntegrationRuntime",
+        "doc": "CreateOrUpdateIntegrationRuntime creates or replaces an integration runtime."
       },
       {
-        "name": "Get"
+        "name": "CreateOrUpdateSQLPool",
+        "doc": "CreateOrUpdateSQLPool creates or replaces a SQL pool. A replace keeps its run state."
       },
       {
-        "name": "List"
+        "name": "CreateOrUpdateWorkspace",
+        "doc": "CreateOrUpdateWorkspace creates or replaces a workspace and keeps its children."
       },
       {
-        "name": "ListByResourceGroup"
+        "name": "DeleteBigDataPool",
+        "doc": "DeleteBigDataPool deletes a Spark pool."
       },
       {
-        "name": "ListByWorkspace"
+        "name": "DeleteIntegrationRuntime",
+        "doc": "DeleteIntegrationRuntime deletes an integration runtime."
       },
       {
-        "name": "Pause"
+        "name": "DeleteSQLPool",
+        "doc": "DeleteSQLPool deletes a SQL pool."
       },
       {
-        "name": "Resume"
+        "name": "DeleteWorkspace",
+        "doc": "DeleteWorkspace deletes a workspace with its pools and integration runtimes."
       },
       {
-        "name": "Start"
+        "name": "GetBigDataPool",
+        "doc": "GetBigDataPool returns one Spark pool."
       },
       {
-        "name": "Stop"
+        "name": "GetIntegrationRuntime",
+        "doc": "GetIntegrationRuntime returns one integration runtime."
       },
       {
-        "name": "Update"
+        "name": "GetSQLPool",
+        "doc": "GetSQLPool returns one SQL pool."
+      },
+      {
+        "name": "GetWorkspace",
+        "doc": "GetWorkspace returns one workspace."
+      },
+      {
+        "name": "ListBigDataPools",
+        "doc": "ListBigDataPools returns the Spark pools of a workspace, ordered by name."
+      },
+      {
+        "name": "ListIntegrationRuntimes",
+        "doc": "ListIntegrationRuntimes returns the integration runtimes of a workspace, ordered by name."
+      },
+      {
+        "name": "ListSQLPools",
+        "doc": "ListSQLPools returns the SQL pools of a workspace, ordered by name."
+      },
+      {
+        "name": "ListWorkspaces",
+        "doc": "ListWorkspaces returns a resource group's workspaces, or a subscription's when resourceGroup is empty."
+      },
+      {
+        "name": "PauseSQLPool",
+        "doc": "PauseSQLPool pauses a SQL pool."
+      },
+      {
+        "name": "PurgeResourceGroup",
+        "doc": "PurgeResourceGroup deletes every workspace of a resource group."
+      },
+      {
+        "name": "ResumeSQLPool",
+        "doc": "ResumeSQLPool brings a paused SQL pool online."
+      },
+      {
+        "name": "StartIntegrationRuntime",
+        "doc": "StartIntegrationRuntime starts an integration runtime and returns its status."
+      },
+      {
+        "name": "StopIntegrationRuntime",
+        "doc": "StopIntegrationRuntime stops an integration runtime."
+      },
+      {
+        "name": "UpdateSQLPool",
+        "doc": "UpdateSQLPool changes only the fields the input sets."
+      },
+      {
+        "name": "UpdateWorkspace",
+        "doc": "UpdateWorkspace changes only the fields the input sets."
+      }
+    ],
+    "optionalCapabilities": [
+      {
+        "name": "BigDataPools",
+        "doc": "BigDataPools manages the Spark pools of a workspace.",
+        "operations": [
+          {
+            "name": "CreateOrUpdateBigDataPool",
+            "doc": "CreateOrUpdateBigDataPool creates or replaces a Spark pool."
+          },
+          {
+            "name": "DeleteBigDataPool",
+            "doc": "DeleteBigDataPool deletes a Spark pool."
+          },
+          {
+            "name": "GetBigDataPool",
+            "doc": "GetBigDataPool returns one Spark pool."
+          },
+          {
+            "name": "ListBigDataPools",
+            "doc": "ListBigDataPools returns the Spark pools of a workspace, ordered by name."
+          }
+        ]
+      },
+      {
+        "name": "IntegrationRuntimes",
+        "doc": "IntegrationRuntimes manages the integration runtimes of a workspace.",
+        "operations": [
+          {
+            "name": "CreateOrUpdateIntegrationRuntime",
+            "doc": "CreateOrUpdateIntegrationRuntime creates or replaces an integration runtime."
+          },
+          {
+            "name": "DeleteIntegrationRuntime",
+            "doc": "DeleteIntegrationRuntime deletes an integration runtime."
+          },
+          {
+            "name": "GetIntegrationRuntime",
+            "doc": "GetIntegrationRuntime returns one integration runtime."
+          },
+          {
+            "name": "ListIntegrationRuntimes",
+            "doc": "ListIntegrationRuntimes returns the integration runtimes of a workspace, ordered by name."
+          },
+          {
+            "name": "StartIntegrationRuntime",
+            "doc": "StartIntegrationRuntime starts an integration runtime and returns its status."
+          },
+          {
+            "name": "StopIntegrationRuntime",
+            "doc": "StopIntegrationRuntime stops an integration runtime."
+          }
+        ]
+      },
+      {
+        "name": "SQLPools",
+        "doc": "SQLPools manages the dedicated SQL pools of a workspace.",
+        "operations": [
+          {
+            "name": "CreateOrUpdateSQLPool",
+            "doc": "CreateOrUpdateSQLPool creates or replaces a SQL pool. A replace keeps its run state."
+          },
+          {
+            "name": "DeleteSQLPool",
+            "doc": "DeleteSQLPool deletes a SQL pool."
+          },
+          {
+            "name": "GetSQLPool",
+            "doc": "GetSQLPool returns one SQL pool."
+          },
+          {
+            "name": "ListSQLPools",
+            "doc": "ListSQLPools returns the SQL pools of a workspace, ordered by name."
+          },
+          {
+            "name": "PauseSQLPool",
+            "doc": "PauseSQLPool pauses a SQL pool."
+          },
+          {
+            "name": "ResumeSQLPool",
+            "doc": "ResumeSQLPool brings a paused SQL pool online."
+          },
+          {
+            "name": "UpdateSQLPool",
+            "doc": "UpdateSQLPool changes only the fields the input sets."
+          }
+        ]
+      },
+      {
+        "name": "Workspaces",
+        "doc": "Workspaces manages the workspaces.",
+        "operations": [
+          {
+            "name": "CreateOrUpdateWorkspace",
+            "doc": "CreateOrUpdateWorkspace creates or replaces a workspace and keeps its children."
+          },
+          {
+            "name": "DeleteWorkspace",
+            "doc": "DeleteWorkspace deletes a workspace with its pools and integration runtimes."
+          },
+          {
+            "name": "GetWorkspace",
+            "doc": "GetWorkspace returns one workspace."
+          },
+          {
+            "name": "ListWorkspaces",
+            "doc": "ListWorkspaces returns a resource group's workspaces, or a subscription's when resourceGroup is empty."
+          },
+          {
+            "name": "PurgeResourceGroup",
+            "doc": "PurgeResourceGroup deletes every workspace of a resource group."
+          },
+          {
+            "name": "UpdateWorkspace",
+            "doc": "UpdateWorkspace changes only the fields the input sets."
+          }
+        ]
       }
     ],
     "providers": {

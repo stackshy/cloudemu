@@ -148,6 +148,7 @@ import (
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
+	syndriver "github.com/stackshy/cloudemu/v2/services/synapse/driver"
 	tabledriver "github.com/stackshy/cloudemu/v2/services/tablestorage/driver"
 )
 
@@ -313,6 +314,9 @@ type Drivers struct {
 	// EventHub serves Microsoft.EventHub/namespaces and their event hubs,
 	// consumer groups, authorization rules and network rule set.
 	EventHub ehdriver.EventHub
+	// Synapse serves Microsoft.Synapse/workspaces and their SQL pools, Spark
+	// pools and integration runtimes.
+	Synapse syndriver.Synapse
 	// LogAnalytics serves the Log Analytics
 	// (Microsoft.OperationalInsights/workspaces) ARM API against the logging
 	// driver. The workspace lifecycle maps onto the driver's log-group
@@ -940,10 +944,6 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 		containerAppsHandler = containerappssrv.New(d.ContainerApps)
 	}
 
-	// Synapse workspaces are resource-group-scoped, so the (always-on,
-	// driverless) Synapse handler joins the purge cascade. Registered further below.
-	synapseHandler := synapsesrv.New()
-
 	// Application Insights components (Microsoft.Insights/components) are
 	// resource-group-scoped, so the (always-on, driverless) handler joins the
 	// purge cascade. Registered further below.
@@ -1212,14 +1212,11 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 	// arrives in a later increment.
 	hs = append(hs, kustosrv.NewDataPlane())
 
-	// Synapse claims Microsoft.Synapse/workspaces (and their sqlPools,
-	// bigDataPools and integrationRuntimes): a distinct ARM provider name from
-	// every other Azure handler, so registration order is unconstrained. Like
-	// Kusto it is a self-contained control-plane handler with no backing
-	// driver (its state is workspace-scoped ARM containers), so it is always
-	// registered. Created above and joined to the resource-group purge cascade.
-	persistHandlerState(d.HandlerState, "azure/synapse", synapseHandler)
-	hs = append(hs, joined.purging(synapseHandler))
+	// Synapse claims Microsoft.Synapse, which no other handler serves, so its
+	// registration order does not matter.
+	if d.Synapse != nil {
+		hs = append(hs, joined.purging(synapsesrv.New(d.Synapse)))
+	}
 
 	// Application Insights components share the microsoft.insights ARM provider
 	// with the Azure Monitor handler above but claim the disjoint "components"

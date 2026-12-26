@@ -137,6 +137,7 @@ azure/signalr
 azure/sql
 azure/sqlvirtualmachine
 azure/streamanalytics
+azure/synapse
 azure/virtualmachines
 azure/vnet
 azure/webpubsub

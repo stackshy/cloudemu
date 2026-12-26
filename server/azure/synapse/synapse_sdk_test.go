@@ -50,7 +50,7 @@ func newServer(t *testing.T) *httptest.Server {
 	t.Helper()
 
 	cloudP := cloudemu.NewAzure()
-	srv := azureserver.New(azureserver.Drivers{SubscriptionID: subID, IAM: cloudP.IAM})
+	srv := azureserver.New(azureserver.Drivers{SubscriptionID: subID, IAM: cloudP.IAM, Synapse: cloudP.Synapse})
 	ts := httptest.NewTLSServer(srv)
 	t.Cleanup(ts.Close)
 
