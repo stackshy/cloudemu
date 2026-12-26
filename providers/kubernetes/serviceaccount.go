@@ -93,7 +93,7 @@ func (s *ClusterState) collectServiceAccountsLocked(namespace string) []corev1.S
 	return items
 }
 
-func (s *ClusterState) getServiceAccount(req *Request, namespace, name string) (*Result, error) {
+func (s *ClusterState) getServiceAccount(_ *Request, namespace, name string) (*Result, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 

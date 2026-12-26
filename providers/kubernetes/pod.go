@@ -154,7 +154,7 @@ func (s *ClusterState) collectPodsLocked(namespace string) []corev1.Pod {
 	return items
 }
 
-func (s *ClusterState) getPod(req *Request, namespace, name string) (*Result, error) {
+func (s *ClusterState) getPod(_ *Request, namespace, name string) (*Result, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 

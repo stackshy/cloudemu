@@ -160,21 +160,20 @@ func (m *Mock) Snapshot(_ context.Context, o snapshot.Options) (snapshot.Frozen,
 
 // snapshotLayers captures every layer without its zips, and returns the zips
 // of each layer by version beside them. The caller holds mu.
-func (m *Mock) snapshotLayers() (map[string]*layerSnapshot, map[string]map[int]memstore.Body, error) {
+func (m *Mock) snapshotLayers() (layers map[string]*layerSnapshot, contents map[string]map[int]memstore.Body, err error) {
 	if m.layers.Len() == 0 {
 		return nil, nil, nil
 	}
 
-	layers := make(map[string]*layerSnapshot, m.layers.Len())
-	contents := make(map[string]map[int]memstore.Body, m.layers.Len())
+	layers = make(map[string]*layerSnapshot, m.layers.Len())
+	contents = make(map[string]map[int]memstore.Body, m.layers.Len())
 
 	for name, ld := range m.layers.All() {
-		ls, err := snapshotLayer(ld)
-		if err != nil {
+		if layers[name], err = snapshotLayer(ld); err != nil {
 			return nil, nil, err
 		}
 
-		layers[name], contents[name] = ls, ld.content
+		contents[name] = ld.content
 	}
 
 	return layers, contents, nil
