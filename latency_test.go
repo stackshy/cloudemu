@@ -15,7 +15,6 @@ import (
 func TestLibraryLatency(t *testing.T) {
 	const latency = 50 * time.Millisecond
 
-	gap := &servetest.Gap{Issues: []string{"H2"}, Symptom: `took 0s`}
 	opt := config.WithLatency(latency)
 
 	// Built outside the timed call.
@@ -33,7 +32,7 @@ func TestLibraryLatency(t *testing.T) {
 
 	for _, r := range rows {
 		t.Run(r.name, func(t *testing.T) {
-			servetest.Expect(t, gap, r.name, func() error { return delayed(t.Context(), latency, r.call) })
+			servetest.Expect(t, nil, r.name, func() error { return delayed(t.Context(), latency, r.call) })
 		})
 	}
 }

@@ -2,7 +2,7 @@
 
 ## Overview
 
-CloudEmu keeps what a service does separate from which cloud provides it. There are three layers: a small driver interface per service, the interceptors around every driver call, and an in-memory provider mock per cloud. Every provider implements the same driver interface, so the cross-cutting behaviors (recording, metrics, rate limiting, error injection, chaos) and the wire servers work the same way for every cloud.
+CloudEmu keeps what a service does separate from which cloud provides it. There are three layers: a small driver interface per service, the interceptors around every driver call, and an in-memory provider mock per cloud. Every provider implements the same driver interface, so the cross-cutting behaviors (recording, metrics, latency, rate limiting, error injection, chaos) and the wire servers work the same way for every cloud.
 
 AWS, Azure and GCP are fully implemented. OCI is a fourth provider that is still being built (see [below](#fourth-provider-oci-in-progress)). The generated [capability coverage](coverage/README.md) is the source of truth for which services exist.
 
@@ -11,7 +11,7 @@ AWS, Azure and GCP are fully implemented. OCI is a fourth provider that is still
 ```mermaid
 flowchart TB
     L1{{"<b>Layer 1 · Driver interface</b> · services/&lt;svc&gt;/driver<br/>a minimal Go contract per service · no cloud SDK types"}}
-    L2["<b>Layer 2 · Interceptors</b> · features/intercept + intercept_gen.go<br/>recording · metrics · rate limiting · chaos · error injection<br/>one chain per provider, around every driver call"]
+    L2["<b>Layer 2 · Interceptors</b> · features/intercept + intercept_gen.go<br/>recording · metrics · latency · rate limiting · chaos · error injection<br/>one chain per provider, around every driver call"]
     L3["<b>Layer 3 · Provider mock</b> · providers/&lt;cloud&gt;/&lt;service&gt;<br/>an in-memory backend, one per cloud (aws · azure · gcp · oci)"]
     S[("State: internal/memstore Store&lt;V&gt;<br/>or an opt-in real engine")]
 
@@ -32,6 +32,7 @@ flowchart TB
 - `config.Interceptor` has one method, `Intercept(ctx, call, next)`. `call` names the cloud, service, native service and operation; the result and error are set once `next` returns.
 - The order comes from the stage an interceptor names, not from its place in the list: observe (recorder, metrics), latency, limit (rate limit), fault (chaos, then inject). An interceptor without a stage observes.
 - The recorder and the metrics collector see the result the caller gets, injected errors included. The rate limiter counts a wire request once, however many driver calls it makes.
+- `config.WithLatency` delays each driver call once, through `intercept.Delay`. Serve waits `--latency` in the listener instead, HTTP and gRPC, and does not hand it to the providers, so a request waits once however many driver calls it makes.
 - Calls one service makes on another inside a provider use the mock directly and do not pass the chain (`def-chaos-propagate`).
 - `intercept_gen.go` is written by `internal/interceptgen` and `clone_gen.go` by `internal/clonegen`. Never edit them by hand: change the driver or the mock and run `go generate ./...`.
 
@@ -51,7 +52,7 @@ flowchart LR
 ```
 
 - Standalone / SDK path. A real `aws-sdk-go-v2`, `azure-sdk-for-go` or `cloud.google.com/go` client (or a CLI, or an IaC tool) sends an HTTP request in the cloud's native wire format. The matching wire handler decodes it and calls the driver. You only change the client's endpoint. See [sdk-server.md](sdk-server.md) and [standalone-server.md](standalone-server.md).
-- Typed Go path. `cloudemu.NewAWS().S3.CreateBucket(...)` calls the service's API, which runs the provider's interceptors and then the mock (the driver implementation). Set recording, metrics, rate limiting, injection and chaos with `config.WithInterceptors`.
+- Typed Go path. `cloudemu.NewAWS().S3.CreateBucket(...)` calls the service's API, which runs the provider's interceptors and then the mock (the driver implementation). Set recording, metrics, rate limiting, injection and chaos with `config.WithInterceptors`, and a delay with `config.WithLatency`.
 
 In both cases the request reaches the driver interface, passes the interceptors, the provider mock handles it, and state lives in `memstore` unless a real engine is wired in.
 
@@ -247,7 +248,7 @@ The architecture audit found the issues below. `internal/servetest` parses this 
 | G1 | open | - | - | Business rules, data and time in the server layer |
 | G2 | open | - | WS1-P16 | Real clock outside the Server layer |
 | H1 | open | - | WS4-03b | Interceptor features on neither path |
-| H2 | open | - | WS4-08 | WithLatency does nothing |
+| H2 | fixed | - | WS4-08 | WithLatency does nothing |
 | H3 | open | - | WS4-31 | Serve features per cloud |
 | I1 | open | - | WS2-52 | Background jobs not stopped |
 | I2 | open | - | WS4-14 | Lock held while calling another service |
@@ -348,6 +349,7 @@ Ratchet guards read a file in `internal/archguard/testdata/` (`TestGuardSnapshot
 | `TestGuardNoServiceCallUnderLock` | in `providers/**`, between a top-level `Lock` or `RLock` (of the receiver or of a value the method holds) and its `Unlock`, no call on a receiver field typed as a `services/*/driver` interface or as `outbound.Client`, no call of a real engine (a method of a `config.<X>Engine` value, or a helper that is handed one), no `snapshot.Park` or `EnterContext` of the writer Gate, no `HoldKeys` or `ShareKey` of an `idempotency.Keys` (they may park), and no call of a method of the same receiver that makes one. Ratchet `testdata/lock_call.txt`, keyed `path:Type.Method` | `internal/archguard/lock_call_test.go` | W0-07 |
 | `TestGuardNoWriteThroughGet` | in `providers/**` and `services/**`, nothing writes through a value a `memstore.Store` or `memstore.Cell` hands out (a `Get`, `All`, `Filter`, `SortedValues` or `Page` result, a `Cell.Load` result, the value parameter of an `Any`, `Filter`, `RangeFrom`, `RangeBefore`, `RangeViewFrom` or `RangeViewBefore` callback, or what a same-package function returns from one of those): no assignment, `++`, `--`, `delete`, `clear`, `copy`, `maps.Copy`, in-place sort or `json.Unmarshal` that reaches the stored object, or a map, slice or pointer inside a value-store copy, and no call of a same-package function or method that writes the parameter or receiver it is handed; a variable bound from `Get` or `Load` is not read after an `Update` or `Mutate` of the same store in the same function. Ratchet `testdata/memstore_get.txt`, keyed `path:Func`, each line naming its migration commit (WS4-22 to WS4-26) | `internal/archguard/memstore_get_test.go` | W0-07 |
 | `TestGuardOneErrorMapperPerCodec` | outside `server/wire/**`, no map literal keyed by a `cerrors` code, no switch with a `cerrors` code case and no chain of two or more `cerrors.Is`/`cerrors.Is<Code>` checks in `server/**`; the `Codes` of a `wire.Table` in a service's `errors.go` are allowed. Ratchet `testdata/error_mapper.txt` | `internal/archguard/error_mapper_test.go` | W0-06 |
+| `TestGuardOneLatencyStep` | `intercept.Delay` is called only in `server/serverkit/middleware.go`, `server/serverkit/grpc.go` and `features/intercept/intercept.go`, and `config.Options.Latency` is read only by the chain, so a request is delayed once. Strict, no ratchet | `internal/archguard/latency_test.go` | WS4-08 |
 | `TestGuardOneServeLauncher` | tests start serve only through `servetest.Start`: no `"serve"` as the first element of a `[]string` literal or the first argument after the binary in `exec.Command`/`exec.CommandContext` (except `internal/servetest`, `contrib/testcontainers`, `contrib/server`) | `internal/archguard/launcher_test.go` | W0-03 |
 | `TestGuardOperationMarkersHaveRecorder` | a factory that calls `NewAPI` of a package with `//cloudemu:operation` markers passes a chain that the same function sets from `intercept.New` with `intercept.WithOperations`. Ratchet `testdata/operation_recorder.txt`, one line per factory file | `internal/archguard/operation_test.go` | WS4-37 |
 | `TestGuardOperationMarkersNotPathP` | no method with a `//cloudemu:operation` marker returns an `Operation`: its provider records that one itself | `internal/archguard/operation_test.go` | WS4-37 |
@@ -429,7 +431,7 @@ Guards that later commits add. This list is not parsed. Each guard moves to the 
 - WS2: `TestGuardDataPlaneHostResolution`, `TestGuardDatabricksRoutesUseWorkspace`.
 - WS3: `TestGuardErrorStatusThroughCodec`, `TestGuardServerErrorsAsLocal`, `TestGuardStagesPerCloud`, `TestGuardGatesHoldNoServiceKnowledge`, `TestGuardAzureMembersRegistered`, `TestGuardContainersPerCloud`.
 - The PR 1 guards that go are in [Guard replacements](#guard-replacements). `TestGuardRoutesDeclared` extends the `TestGuardNoCatchAll<Cloud>` probes, `TestGuardOneLatencyStep` (WS4-08) takes over the latency rule that is left in `TestGuardInterceptorsOncePerDriver`, and `TestGuardServerWiringPassesAPI` takes `TestGuardServerImportsNoProvider` to zero lines.
-- WS4: `TestGuardOneLatencyStep`, `TestGuardNoBackgroundContextInProviders`, `TestGuardNoJSONInTags`, `TestGuardTopologyHasNoCloudRules`, `TestGuardMetricsThroughStore`.
+- WS4: `TestGuardNoBackgroundContextInProviders`, `TestGuardNoJSONInTags`, `TestGuardTopologyHasNoCloudRules`, `TestGuardMetricsThroughStore`.
 
 ## Rules this PR enforces
 
@@ -440,7 +442,7 @@ One line per rule, with the guards that enforce it.
 - A shared concern is built once and every cloud plugs into it. A per-cloud copy is a violation: `TestGuardOneErrorMapperPerCodec`, `TestGuardOneServeLauncher`, `TestGuardWiringParityAWS` and its Azure, GCP and OCI siblings.
 - Every listener runs every gate stage (authenticate, scope, authorize, parent, lock, audit), and no handler runs its own copy of one: `TestGuardEveryListenerRunsEveryStage`, `TestGuardHandlersRunNoGateStage`, `TestGuardEveryListenerEnforcesAuth`, `TestGuardServeListsEveryListener`, `TestGuardEveryRouteNeedsAuth`.
 - Handlers only translate: they reach state through a `services/*/driver` interface, never a provider package, and validation, defaults and not-found or conflict checks are the provider's: `TestGuardServerImportsNoProvider`, `TestGuardHandlersCallNoOtherService`, `TestGuardHandlersWriteNoRules`.
-- Interceptors run once per driver, never a copy in a handler, gate, provider or serve path, and no portable wrapper stands beside them: `TestGuardNoPortableWrappers`, `TestGuardInterceptorsOncePerDriver`, `TestGuardFeaturesOnlyThroughChain`, `TestGuardInjectReachesEveryListener`.
+- Interceptors run once per driver, never a copy in a handler, gate, provider or serve path, and no portable wrapper stands beside them: `TestGuardNoPortableWrappers`, `TestGuardOneLatencyStep`, `TestGuardInterceptorsOncePerDriver`, `TestGuardFeaturesOnlyThroughChain`, `TestGuardInjectReachesEveryListener`.
 - An AWS query request goes to the service it is signed for (or whose endpoint host, queue URL or `Version` it names), never to whichever handler claims its `Action`: `TestGuardAWSQueryRoutesByService`.
 - Providers, services, features and internal packages take time from `config.Clock`: `TestGuardClock`.
 - Goroutines start only through the lifecycle package, with a context and a `Close`, and a provider's `Close` stops them: `TestGuardGoroutines`, `TestGuardProvidersCloseWorkers`.
@@ -529,6 +531,7 @@ Behaviour this PR changes on purpose, for the release notes. The commit that mak
 - Go library: `Query` of the Cosmos DB, Firestore and OCI NoSQL mocks matches the partition value by type, as DynamoDB does: the string `"5"` no longer finds an item whose key is the number 5, unless the OCI table declares the column numeric. `ExclusiveStartKey` may name an item that is gone. The OCI NoSQL mock's `QueryOCI` takes a page token and also returns the next one. `PageOrdered`, `PageByKey` and `SortByFields` of the database driver package are gone (WS4-36).
 - Go library: recording, metrics, rate limiting and error injection are interceptors: pass a `recorder.Recorder`, `metrics.Collector`, `ratelimit.Limiter` or `inject.Injector` to the provider with `config.WithInterceptors`. `recorder.New`, `metrics.NewCollector` and `ratelimit.New` need a clock and panic without one. `Injector.Set` and `Remove` take an `inject.Rule` (cloud, service, native service, operation; an empty field matches any) and `Check` a `*config.Call`. `Recorder.Record` takes a `recorder.Call`, which also holds the cloud and the native service. A collector keeps one series per name and label set instead of one entry per call: `All` and `Results` return series, `Query.Count` still counts calls. The limiter takes one token per wire request, not per driver call (WS4-06c).
 - Go library: the 27 portable packages `services/<svc>` (`storage.NewBucket`, `compute.NewCompute`, `database.NewDatabase` and the like) and their `WithRecorder`, `WithMetrics`, `WithRateLimiter`, `WithErrorInjection` and `WithLatency` options are gone. Call the field of the provider (`cloudemu.NewAWS().S3`) and pass interceptors with `config.WithInterceptors`. `services/<svc>/driver` stays (WS4-06d).
+- Latency: `config.WithLatency` delays every driver call made from Go; it did nothing. `serve --latency` delays gRPC calls too (WS4-08).
 - Go library: the value types, constants and pure helpers of the Azure Purview, Recovery Services, Redis Enterprise, SignalR, SQL virtual machine, Stream Analytics and Web PubSub mocks moved from `providers/azure/<service>` to `services/<service>/driver`, next to a new driver interface; the `Store` interfaces of their handlers are gone. The tags-at-scope types moved to `services/tagsatscope/driver`, and `server/azure/tags.New` needs a store: nil no longer gives a private one. The scale set types moved to the existing `services/compute/driver`, whose optional `ScaleSets` capability `cloud.VirtualMachines` implements (H1).
 - Internal: `memstore` `Update`, `UpdateOrDelete` and `Mutate` give the callback a clone when the stored type is a `Cloner` (the types in `internal/clonegen/types.txt`), so a write through a value from `Get` is lost at the next update; `TestGuardCloneStoresNoWriteThroughGet` fails such a write (WS4-20).
 - CloudWatch keeps metric data as CloudWatch does: at one second for 3 hours, one minute for 15 days, 5 minutes for 63 days and one hour for 455 days. It used to keep every datapoint forever. A query with a period shorter than the retained resolution returns nothing for that data, and a query start is rounded down to that resolution. A minute with more than 1,000 distinct values gives approximate percentiles; every other statistic is exact (WS4-28).
