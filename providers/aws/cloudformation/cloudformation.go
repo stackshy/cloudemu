@@ -39,10 +39,10 @@ type Mock struct {
 	// stacks cannot claim one export name and an export cannot lose its
 	// last guard while a stack starts importing it.
 	exportMu sync.Mutex
-	// stackOps orders the operations of each stack, by stack ID. stackOpsMu
+	// stackLocks orders the operations of each stack, by stack ID. stackLocksMu
 	// guards the map and the running and before fields of its values.
-	stackOps   map[string]*stackOp
-	stackOpsMu sync.Mutex
+	stackLocks   map[string]*stackLock
+	stackLocksMu sync.Mutex
 	// settleWindow is how long a stack operation stays *_IN_PROGRESS under
 	// AsyncSettle. Zero runs every operation to its end at once.
 	settleWindow time.Duration
@@ -122,11 +122,11 @@ func (m *Mock) activeRef(nameOrID string) (*stackRef, error) {
 	return m.ref(sd), nil
 }
 
-// stackOp orders the operations of one stack. mu is held from the start of an
+// stackLock orders the operations of one stack. mu is held from the start of an
 // operation, or of its last phase, until that has returned. That includes the
 // calls it makes to other services and through them to real engines, which can
 // take seconds, so a read or a snapshot never waits for it.
-type stackOp struct {
+type stackLock struct {
 	mu sync.Mutex
 
 	// running is set while an operation holds mu, and before is then the
@@ -161,14 +161,14 @@ func (sd *stackRef) tryLockOp() (unlock func(), ok bool) {
 	return sd.startOp(op), true
 }
 
-func (sd *stackRef) op() *stackOp {
-	sd.m.stackOpsMu.Lock()
-	defer sd.m.stackOpsMu.Unlock()
+func (sd *stackRef) op() *stackLock {
+	sd.m.stackLocksMu.Lock()
+	defer sd.m.stackLocksMu.Unlock()
 
-	op, ok := sd.m.stackOps[sd.id]
+	op, ok := sd.m.stackLocks[sd.id]
 	if !ok {
-		op = &stackOp{}
-		sd.m.stackOps[sd.id] = op
+		op = &stackLock{}
+		sd.m.stackLocks[sd.id] = op
 	}
 
 	return op
@@ -176,9 +176,9 @@ func (sd *stackRef) op() *stackOp {
 
 // startOp records the stack as it is before the operation. The caller holds
 // op.mu.
-func (sd *stackRef) startOp(op *stackOp) (unlock func()) {
-	sd.m.stackOpsMu.Lock()
-	defer sd.m.stackOpsMu.Unlock()
+func (sd *stackRef) startOp(op *stackLock) (unlock func()) {
+	sd.m.stackLocksMu.Lock()
+	defer sd.m.stackLocksMu.Unlock()
 
 	op.running = true
 	if cur, ok := sd.m.stacks.Get(sd.name); ok && cur.stack.ID == sd.id {
@@ -186,9 +186,9 @@ func (sd *stackRef) startOp(op *stackOp) (unlock func()) {
 	}
 
 	return func() {
-		sd.m.stackOpsMu.Lock()
+		sd.m.stackLocksMu.Lock()
 		op.running, op.before = false, nil
-		sd.m.stackOpsMu.Unlock()
+		sd.m.stackLocksMu.Unlock()
 
 		op.mu.Unlock()
 	}
@@ -199,15 +199,15 @@ func (sd *stackRef) startOp(op *stackOp) (unlock func()) {
 // was before it. A stack still being created has no such state, so it is
 // returned as a create that failed, and a DeleteStack removes what it made.
 func (m *Mock) wholeStack(name string) (*stackData, bool) {
-	m.stackOpsMu.Lock()
-	defer m.stackOpsMu.Unlock()
+	m.stackLocksMu.Lock()
+	defer m.stackLocksMu.Unlock()
 
 	sd, ok := m.stacks.Get(name)
 	if !ok {
 		return nil, false
 	}
 
-	op := m.stackOps[sd.stack.ID]
+	op := m.stackLocks[sd.stack.ID]
 
 	switch {
 	case op == nil || !op.running || sd.pending != nil: // pending: only its last phase is left
@@ -424,12 +424,12 @@ func (sd *stackRef) takeRetained(id, rtype, nameProp, name string) (old liveReso
 // (the provider factory) wire the AWS registry with SetRegistry.
 func New(opts *config.Options) *Mock {
 	return &Mock{
-		stacks:    memstore.New[*stackData](),
-		stackOps:  map[string]*stackOp{},
-		registry:  cfn.Registry{},
-		clock:     opts.Clock,
-		accountID: opts.AccountID,
-		region:    opts.Region,
+		stacks:     memstore.New[*stackData](),
+		stackLocks: map[string]*stackLock{},
+		registry:   cfn.Registry{},
+		clock:      opts.Clock,
+		accountID:  opts.AccountID,
+		region:     opts.Region,
 
 		settleWindow: opts.SettleDuration(settle.DefaultStackSettle),
 	}

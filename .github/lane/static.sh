@@ -1,6 +1,0 @@
-go build ./...
-go vet ./...
-test -z "$(gofmt -l $(git diff --name-only 6ffd6b4e26de69b1b6b2846fc30a84ab5c109e40 -- '*.go'))"
-golangci-lint run --timeout=9m --new-from-rev=6ffd6b4e26de69b1b6b2846fc30a84ab5c109e40 ./config ./internal/enginetest ./internal/interceptgen ./internal/lifecycle ./seed ./server/gcp/eventarc ./server/serverkit ./services/cache/cacheengine ./services/eventbus/driver ./services/relationaldb/dbengine  ./providers/aws/rds ./providers/aws/redshift ./providers/aws/memorydb ./providers/aws/cloudformation ./providers/gcp/memorystore ./providers/gcp/cloudsql ./providers/gcp/alloydb ./providers/azure/postgresflex ./providers/azure/mysqlflex ./providers/azure/cosmospostgresql ./providers/gcp/eventarc
-cd contrib/server && go vet . && golangci-lint run --timeout=9m --new-from-rev=6ffd6b4e26de69b1b6b2846fc30a84ab5c109e40 .
-go generate ./... ; git diff --stat | cat
