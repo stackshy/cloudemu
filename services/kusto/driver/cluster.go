@@ -57,6 +57,8 @@ type ClusterInput struct {
 type ClusterSettings struct {
 	EngineType             string `json:"engineType"`
 	PublicNetworkAccess    string `json:"publicNetworkAccess"`
+	PublicIPType           string `json:"publicIPType"`
+	RestrictOutbound       string `json:"restrictOutboundNetworkAccess"`
 	EnableStreamingIngest  *bool  `json:"enableStreamingIngest"`
 	EnableDiskEncryption   *bool  `json:"enableDiskEncryption"`
 	EnableDoubleEncryption *bool  `json:"enableDoubleEncryption"`
