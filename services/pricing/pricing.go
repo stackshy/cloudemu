@@ -227,7 +227,7 @@ var flatHourly = map[string]float64{
 	"gcp:forwarding-rule":     0.025,
 	"gcp:gke-cluster":         0.1,
 	"gcp:static-ip-idle":      0.01,
-	ociLoadBalancerKey:       ociLoadBalancerHourly,
+	ociLoadBalancerKey:        ociLoadBalancerHourly,
 }
 
 // storageGBMonth holds per-GB-month disk rates, keyed by provider disk SKU.
