@@ -56,7 +56,7 @@ func (m *Mock) RequestSpotInstances(
 		}
 
 		m.spot.Set(id, req)
-		m.record(id)
+		m.record(id, m.compartmentLocked(instances[i].ID))
 
 		out = append(out, *req.Clone())
 	}

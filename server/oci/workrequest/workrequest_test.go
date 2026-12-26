@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
 
@@ -12,82 +11,24 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/ociwork"
+	"github.com/stackshy/cloudemu/v2/providers/operations"
 	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 )
 
-func newStore() *workrequest.Store {
-	return workrequest.New(config.NewOptions(
-		config.WithClock(config.NewFakeClock(time.Date(2026, 8, 8, 12, 0, 0, 0, time.UTC))),
-		config.WithRegion("us-ashburn-1"),
-	))
+func newStore() *operations.Mock {
+	return operations.New(config.NewFakeClock(time.Date(2026, 8, 8, 12, 0, 0, 0, time.UTC)), operations.Limits{})
 }
 
-func TestAcceptRecordsSucceededRequest(t *testing.T) {
-	s := newStore()
+// accept records a finished work request and returns its id.
+func accept(t *testing.T, s *operations.Mock, operation, compartmentID string) string {
+	t.Helper()
 
-	id := s.Accept("CREATE_INSTANCE", "ocid1.compartment.oc1..abc", workrequest.Resource{
-		EntityType: "instance",
-		ActionType: workrequest.ActionCreated,
-		Identifier: "ocid1.instance.oc1.iad.xyz",
-	})
+	op, err := s.Record(ociwork.Request(config.NewOptions(config.WithRegion("us-ashburn-1")), "compute", compartmentID, operation))
+	require.NoError(t, err)
 
-	require.True(t, strings.HasPrefix(id, "ocid1.workrequest.oc1.iad."), "got %q", id)
-
-	wr, ok := s.Get(id)
-	require.True(t, ok)
-
-	// Mutations complete synchronously, so a waiter's first poll is terminal.
-	assert.Equal(t, workrequest.StatusSucceeded, wr.Status)
-	assert.InDelta(t, float32(100), wr.PercentComplete, 0.001)
-	assert.Equal(t, "CREATE_INSTANCE", wr.OperationType)
-	assert.Equal(t, "ocid1.compartment.oc1..abc", wr.CompartmentID)
-	assert.NotEmpty(t, wr.TimeFinished)
-	require.Len(t, wr.Resources, 1)
-	assert.Equal(t, "ocid1.instance.oc1.iad.xyz", wr.Resources[0].Identifier)
-}
-
-func TestGetMissingRequest(t *testing.T) {
-	s := newStore()
-
-	_, ok := s.Get("ocid1.workrequest.oc1.iad.missing")
-	assert.False(t, ok)
-}
-
-func TestListFiltersByCompartment(t *testing.T) {
-	s := newStore()
-	s.Accept("CREATE_INSTANCE", "compartment-a")
-	s.Accept("CREATE_VCN", "compartment-b")
-	s.Accept("DELETE_INSTANCE", "compartment-a")
-
-	tests := []struct {
-		name        string
-		compartment string
-		expectLen   int
-	}{
-		{name: "compartment a", compartment: "compartment-a", expectLen: 2},
-		{name: "compartment b", compartment: "compartment-b", expectLen: 1},
-		{name: "empty compartment returns all", compartment: "", expectLen: 3},
-		{name: "unknown compartment returns none", compartment: "compartment-z", expectLen: 0},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			assert.Len(t, s.List(tc.compartment), tc.expectLen)
-		})
-	}
-}
-
-func TestListPreservesCreationOrder(t *testing.T) {
-	s := newStore()
-	first := s.Accept("CREATE_INSTANCE", "c")
-	second := s.Accept("CREATE_VCN", "c")
-
-	got := s.List("c")
-
-	require.Len(t, got, 2)
-	assert.Equal(t, first, got[0].ID)
-	assert.Equal(t, second, got[1].ID)
+	return op.Name
 }
 
 func TestHandlerMatches(t *testing.T) {
@@ -124,7 +65,7 @@ func TestHandlerMatches(t *testing.T) {
 
 func TestHandlerServesSingleRequest(t *testing.T) {
 	s := newStore()
-	id := s.Accept("CREATE_INSTANCE", "ocid1.compartment.oc1..abc")
+	id := accept(t, s, "CREATE_INSTANCE", "ocid1.compartment.oc1..abc")
 	h := workrequest.NewHandler(s)
 
 	rec := httptest.NewRecorder()
@@ -132,10 +73,10 @@ func TestHandlerServesSingleRequest(t *testing.T) {
 
 	require.Equal(t, http.StatusOK, rec.Code)
 
-	var wr workrequest.WorkRequest
+	var wr ocirest.WorkRequestBody
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &wr))
 	assert.Equal(t, id, wr.ID)
-	assert.Equal(t, workrequest.StatusSucceeded, wr.Status)
+	assert.Equal(t, "SUCCEEDED", wr.Status)
 }
 
 func TestHandlerUnknownRequestIs404(t *testing.T) {
@@ -153,7 +94,7 @@ func TestHandlerUnknownRequestIs404(t *testing.T) {
 
 func TestHandlerSubCollectionsAreEmpty(t *testing.T) {
 	s := newStore()
-	id := s.Accept("CREATE_INSTANCE", "c")
+	id := accept(t, s, "CREATE_INSTANCE", "c")
 	h := workrequest.NewHandler(s)
 
 	for _, sub := range []string{"errors", "logs"} {
@@ -169,8 +110,8 @@ func TestHandlerSubCollectionsAreEmpty(t *testing.T) {
 
 func TestHandlerListsByCompartment(t *testing.T) {
 	s := newStore()
-	s.Accept("CREATE_INSTANCE", "compartment-a")
-	s.Accept("CREATE_VCN", "compartment-b")
+	accept(t, s, "CREATE_INSTANCE", "compartment-a")
+	accept(t, s, "CREATE_VCN", "compartment-b")
 	h := workrequest.NewHandler(s)
 
 	rec := httptest.NewRecorder()
@@ -179,7 +120,7 @@ func TestHandlerListsByCompartment(t *testing.T) {
 
 	require.Equal(t, http.StatusOK, rec.Code)
 
-	var got []workrequest.WorkRequest
+	var got []ocirest.WorkRequestBody
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
 	require.Len(t, got, 1)
 	assert.Equal(t, "CREATE_INSTANCE", got[0].OperationType)
@@ -189,7 +130,7 @@ func TestHandlerListRequiresCompartmentID(t *testing.T) {
 	// Real OCI ListWorkRequests 400s without compartmentId rather than
 	// listing across every compartment.
 	s := newStore()
-	s.Accept("CREATE_INSTANCE", "compartment-a")
+	accept(t, s, "CREATE_INSTANCE", "compartment-a")
 	h := workrequest.NewHandler(s)
 
 	rec := httptest.NewRecorder()
@@ -204,7 +145,7 @@ func TestHandlerListRequiresCompartmentID(t *testing.T) {
 
 func TestHandlerEchoesRequestID(t *testing.T) {
 	s := newStore()
-	id := s.Accept("CREATE_INSTANCE", "compartment-a")
+	id := accept(t, s, "CREATE_INSTANCE", "compartment-a")
 	h := workrequest.NewHandler(s)
 
 	req := httptest.NewRequest(http.MethodGet, "/20160918/workRequests/"+id, nil)

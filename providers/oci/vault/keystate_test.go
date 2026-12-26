@@ -29,34 +29,34 @@ func TestDisableAndEnableKey(t *testing.T) {
 	m := newTestMock()
 	vaultID, keyID := newVaultAndKey(t, m, testCompartment)
 
-	_, err := m.EnableKey(keyID, "")
+	_, err := m.EnableKey(t.Context(), keyID, "")
 	assert.True(t, cerrors.IsFailedPrecondition(err), "an ENABLED key cannot be enabled")
 
-	k, err := m.DisableKey(keyID, "")
+	k, err := m.DisableKey(t.Context(), keyID, "")
 	require.NoError(t, err)
 	assert.Equal(t, StateDisabled, k.LifecycleState)
 
-	_, err = m.DisableKey(keyID, "")
+	_, err = m.DisableKey(t.Context(), keyID, "")
 	assert.True(t, cerrors.IsFailedPrecondition(err), "a DISABLED key cannot be disabled")
 
 	// A disabled key cannot be rotated, updated or encrypt a new secret.
-	_, err = m.CreateKeyVersion(keyID)
+	_, err = m.CreateKeyVersion(t.Context(), keyID)
 	assert.True(t, cerrors.IsFailedPrecondition(err))
 
-	_, err = m.UpdateKey(keyID, Update{FreeformTags: map[string]string{"a": "b"}})
+	_, err = m.UpdateKey(t.Context(), keyID, Update{FreeformTags: map[string]string{"a": "b"}})
 	assert.True(t, cerrors.IsFailedPrecondition(err))
 
-	_, err = m.CreateOCISecret(&SecretSpec{VaultID: vaultID, KeyID: keyID, Name: "s"})
+	_, err = m.CreateOCISecret(t.Context(), &SecretSpec{VaultID: vaultID, KeyID: keyID, Name: "s"})
 	assert.True(t, cerrors.IsFailedPrecondition(err))
 
-	k, err = m.EnableKey(keyID, "")
+	k, err = m.EnableKey(t.Context(), keyID, "")
 	require.NoError(t, err)
 	assert.Equal(t, StateEnabled, k.LifecycleState)
 
-	_, err = m.CreateKeyVersion(keyID)
+	_, err = m.CreateKeyVersion(t.Context(), keyID)
 	require.NoError(t, err)
 
-	_, err = m.EnableKey("ocid1.key.oc1.iad.x", "")
+	_, err = m.EnableKey(t.Context(), "ocid1.key.oc1.iad.x", "")
 	assert.Equal(t, cerrors.NotFound, cerrors.GetCode(err))
 }
 
@@ -67,14 +67,14 @@ func TestUpdateThatChangesNothingPassesOnADisabledKey(t *testing.T) {
 	_, keyID := newVaultAndKey(t, m, testCompartment)
 
 	name, tags := "tf-key", map[string]string{"env": "dev"}
-	_, err := m.UpdateKey(keyID, Update{DisplayName: &name, FreeformTags: tags})
+	_, err := m.UpdateKey(t.Context(), keyID, Update{DisplayName: &name, FreeformTags: tags})
 	require.NoError(t, err)
 
-	disabled, err := m.DisableKey(keyID, "")
+	disabled, err := m.DisableKey(t.Context(), keyID, "")
 	require.NoError(t, err)
 
 	for _, upd := range []Update{{}, {DisplayName: &name, FreeformTags: tags}} {
-		k, err := m.UpdateKey(keyID, upd)
+		k, err := m.UpdateKey(t.Context(), keyID, upd)
 		require.NoError(t, err)
 		assert.Equal(t, disabled, k, "nothing changes, the etag included")
 	}
@@ -84,21 +84,21 @@ func TestUpdateThatChangesNothingPassesOnADisabledKey(t *testing.T) {
 		{DisplayName: &renamed},
 		{DisplayName: &name, FreeformTags: map[string]string{}},
 	} {
-		_, err = m.UpdateKey(keyID, upd)
+		_, err = m.UpdateKey(t.Context(), keyID, upd)
 		assert.True(t, cerrors.IsFailedPrecondition(err), "a real change still needs an ENABLED key")
 	}
 
-	_, err = m.UpdateKey(keyID, Update{IfMatch: "stale"})
+	_, err = m.UpdateKey(t.Context(), keyID, Update{IfMatch: "stale"})
 	require.Error(t, err, "if-match is still checked")
 
-	k, err := m.EnableKey(keyID, "")
+	k, err := m.EnableKey(t.Context(), keyID, "")
 	require.NoError(t, err)
 	assert.Equal(t, StateEnabled, k.LifecycleState)
 
-	_, err = m.ScheduleKeyDeletion(keyID, "", "")
+	_, err = m.ScheduleKeyDeletion(t.Context(), keyID, "", "")
 	require.NoError(t, err)
 
-	_, err = m.UpdateKey(keyID, Update{})
+	_, err = m.UpdateKey(t.Context(), keyID, Update{})
 	assert.True(t, cerrors.IsFailedPrecondition(err), "a key pending deletion takes no update")
 }
 
@@ -108,15 +108,15 @@ func TestDisabledKeyRefusesNewSecretContent(t *testing.T) {
 	m := newTestMock()
 	vaultID, keyID := newVaultAndKey(t, m, testCompartment)
 
-	s, err := m.CreateOCISecret(&SecretSpec{VaultID: vaultID, KeyID: keyID, Name: "s", Content: []byte("one")})
+	s, err := m.CreateOCISecret(t.Context(), &SecretSpec{VaultID: vaultID, KeyID: keyID, Name: "s", Content: []byte("one")})
 	require.NoError(t, err)
 
-	_, err = m.DisableKey(keyID, "")
+	_, err = m.DisableKey(t.Context(), keyID, "")
 	require.NoError(t, err)
 
 	content := &SecretUpdate{ContentGiven: true, Content: []byte("two")}
 
-	_, err = m.UpdateOCISecret(s.ID, content)
+	_, err = m.UpdateOCISecret(t.Context(), s.ID, content)
 	assert.True(t, cerrors.IsFailedPrecondition(err))
 
 	_, err = m.PutSecretValue(ctx, "s", []byte("two"))
@@ -127,13 +127,13 @@ func TestDisabledKeyRefusesNewSecretContent(t *testing.T) {
 	assert.Len(t, versions, 1, "a refused update adds no version")
 
 	description := "metadata needs no key"
-	_, err = m.UpdateOCISecret(s.ID, &SecretUpdate{Description: &description})
+	_, err = m.UpdateOCISecret(t.Context(), s.ID, &SecretUpdate{Description: &description})
 	require.NoError(t, err)
 
-	_, err = m.EnableKey(keyID, "")
+	_, err = m.EnableKey(t.Context(), keyID, "")
 	require.NoError(t, err)
 
-	_, err = m.UpdateOCISecret(s.ID, content)
+	_, err = m.UpdateOCISecret(t.Context(), s.ID, content)
 	require.NoError(t, err)
 }
 
@@ -141,20 +141,20 @@ func TestKeyPendingDeletionCannotBeSwitched(t *testing.T) {
 	m := newTestMock()
 	vaultID, keyID := newVaultAndKey(t, m, testCompartment)
 
-	_, err := m.ScheduleVaultDeletion(vaultID, "", "")
+	_, err := m.ScheduleVaultDeletion(t.Context(), vaultID, "", "")
 	require.NoError(t, err)
 
-	_, err = m.DisableKey(keyID, "")
+	_, err = m.DisableKey(t.Context(), keyID, "")
 	assert.True(t, cerrors.IsFailedPrecondition(err))
 
-	_, err = m.EnableKey(keyID, "")
+	_, err = m.EnableKey(t.Context(), keyID, "")
 	assert.True(t, cerrors.IsFailedPrecondition(err))
 
 	// The key's own cancellation does not bring its vault back.
-	_, err = m.CancelKeyDeletion(keyID, "")
+	_, err = m.CancelKeyDeletion(t.Context(), keyID, "")
 	require.NoError(t, err)
 
-	_, err = m.DisableKey(keyID, "")
+	_, err = m.DisableKey(t.Context(), keyID, "")
 	assert.True(t, cerrors.IsFailedPrecondition(err), "the vault is still pending deletion")
 }
 
@@ -164,22 +164,22 @@ func TestCancelDeletionKeepsAKeyDisabled(t *testing.T) {
 	m := newTestMock()
 	vaultID, keyID := newVaultAndKey(t, m, testCompartment)
 
-	_, err := m.DisableKey(keyID, "")
+	_, err := m.DisableKey(t.Context(), keyID, "")
 	require.NoError(t, err)
 
-	_, err = m.ScheduleKeyDeletion(keyID, "", "")
+	_, err = m.ScheduleKeyDeletion(t.Context(), keyID, "", "")
 	require.NoError(t, err)
 
-	k, err := m.CancelKeyDeletion(keyID, "")
+	k, err := m.CancelKeyDeletion(t.Context(), keyID, "")
 	require.NoError(t, err)
 	assert.Equal(t, StateDisabled, k.LifecycleState)
 	assert.Empty(t, k.TimeOfDeletion)
 
-	_, err = m.ScheduleVaultDeletion(vaultID, "", "")
+	_, err = m.ScheduleVaultDeletion(t.Context(), vaultID, "", "")
 	require.NoError(t, err)
 	requireState(t, m, keyID, StatePendingDeletion)
 
-	_, err = m.CancelVaultDeletion(vaultID, "")
+	_, err = m.CancelVaultDeletion(t.Context(), vaultID, "")
 	require.NoError(t, err)
 	requireState(t, m, keyID, StateDisabled)
 }
@@ -189,14 +189,14 @@ func TestKeySwitchSettlesUnderAsyncSettle(t *testing.T) {
 	m := New(config.NewOptions(config.WithClock(clock), config.WithAsyncSettle()))
 	vaultID, keyID := newVaultAndKey(t, m, testCompartment)
 
-	k, err := m.DisableKey(keyID, "")
+	k, err := m.DisableKey(t.Context(), keyID, "")
 	require.NoError(t, err)
 	assert.Equal(t, StateDisabling, k.LifecycleState)
 
 	for name, call := range map[string]func() error{
-		"enable":   func() error { _, err := m.EnableKey(keyID, ""); return err },
-		"schedule": func() error { _, err := m.ScheduleKeyDeletion(keyID, "", ""); return err },
-		"rotate":   func() error { _, err := m.CreateKeyVersion(keyID); return err },
+		"enable":   func() error { _, err := m.EnableKey(t.Context(), keyID, ""); return err },
+		"schedule": func() error { _, err := m.ScheduleKeyDeletion(t.Context(), keyID, "", ""); return err },
+		"rotate":   func() error { _, err := m.CreateKeyVersion(t.Context(), keyID); return err },
 	} {
 		assert.True(t, cerrors.IsFailedPrecondition(call()), "%s while DISABLING", name)
 	}
@@ -204,16 +204,16 @@ func TestKeySwitchSettlesUnderAsyncSettle(t *testing.T) {
 	clock.Advance(settle.DefaultKeyStateSettle)
 	requireState(t, m, keyID, StateDisabled)
 
-	k, err = m.EnableKey(keyID, "")
+	k, err = m.EnableKey(t.Context(), keyID, "")
 	require.NoError(t, err)
 	assert.Equal(t, StateEnabling, k.LifecycleState)
 
 	// A vault deletion cuts the switch short, and cancels back to its result.
-	_, err = m.ScheduleVaultDeletion(vaultID, "", "")
+	_, err = m.ScheduleVaultDeletion(t.Context(), vaultID, "", "")
 	require.NoError(t, err)
 	requireState(t, m, keyID, StatePendingDeletion)
 
-	_, err = m.CancelVaultDeletion(vaultID, "")
+	_, err = m.CancelVaultDeletion(t.Context(), vaultID, "")
 	require.NoError(t, err)
 	requireState(t, m, keyID, StateEnabled)
 }
@@ -224,7 +224,7 @@ func TestPortableCreateReplacesADisabledDefaultKey(t *testing.T) {
 	_, err := m.CreateSecret(t.Context(), driver.SecretConfig{Name: "a"}, []byte("v"))
 	require.NoError(t, err)
 
-	_, err = m.DisableKey(m.defaultKeyID, "")
+	_, err = m.DisableKey(t.Context(), m.defaultKeyID, "")
 	require.NoError(t, err)
 
 	disabled := m.defaultKeyID
@@ -243,10 +243,10 @@ func TestKeyVersionScheduledDeletion(t *testing.T) {
 
 	first := k.CurrentKeyVersion
 
-	_, err = m.ScheduleKeyVersionDeletion(keyID, first, "", "")
+	_, err = m.ScheduleKeyVersionDeletion(t.Context(), keyID, first, "", "")
 	assert.True(t, cerrors.IsFailedPrecondition(err), "the current version cannot be deleted")
 
-	_, err = m.CreateKeyVersion(keyID)
+	_, err = m.CreateKeyVersion(t.Context(), keyID)
 	require.NoError(t, err)
 
 	// The window is 7 to 30 days, inclusive; the clock reads 2026-01-01.
@@ -257,7 +257,7 @@ func TestKeyVersionScheduledDeletion(t *testing.T) {
 		"2026-01-31T00:00:01Z": false,
 		"tomorrow":             false,
 	} {
-		kv, err := m.ScheduleKeyVersionDeletion(keyID, first, at, "")
+		kv, err := m.ScheduleKeyVersionDeletion(t.Context(), keyID, first, at, "")
 		if !ok {
 			assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err), at)
 			continue
@@ -266,33 +266,33 @@ func TestKeyVersionScheduledDeletion(t *testing.T) {
 		require.NoError(t, err, at)
 		assert.Equal(t, at, kv.TimeOfDeletion)
 
-		_, err = m.CancelKeyVersionDeletion(keyID, first, "")
+		_, err = m.CancelKeyVersionDeletion(t.Context(), keyID, first, "")
 		require.NoError(t, err)
 	}
 
-	kv, err := m.ScheduleKeyVersionDeletion(keyID, first, "", "")
+	kv, err := m.ScheduleKeyVersionDeletion(t.Context(), keyID, first, "", "")
 	require.NoError(t, err)
 	assert.Equal(t, StatePendingDeletion, kv.LifecycleState)
 	assert.Equal(t, "2026-01-31T00:00:00Z", kv.TimeOfDeletion, "30 days by default")
 
-	_, err = m.ScheduleKeyVersionDeletion(keyID, first, "", "")
+	_, err = m.ScheduleKeyVersionDeletion(t.Context(), keyID, first, "", "")
 	assert.True(t, cerrors.IsFailedPrecondition(err), "already scheduled")
 
-	kv, err = m.CancelKeyVersionDeletion(keyID, first, "")
+	kv, err = m.CancelKeyVersionDeletion(t.Context(), keyID, first, "")
 	require.NoError(t, err)
 	assert.Equal(t, StateEnabled, kv.LifecycleState)
 	assert.Empty(t, kv.TimeOfDeletion)
 
-	_, err = m.CancelKeyVersionDeletion(keyID, first, "")
+	_, err = m.CancelKeyVersionDeletion(t.Context(), keyID, first, "")
 	assert.True(t, cerrors.IsFailedPrecondition(err), "not scheduled")
 
-	_, err = m.ScheduleKeyVersionDeletion(keyID, "ocid1.keyversion.oc1.iad.x", "", "")
+	_, err = m.ScheduleKeyVersionDeletion(t.Context(), keyID, "ocid1.keyversion.oc1.iad.x", "", "")
 	assert.Equal(t, cerrors.NotFound, cerrors.GetCode(err))
 
-	_, err = m.ScheduleKeyDeletion(keyID, "", "")
+	_, err = m.ScheduleKeyDeletion(t.Context(), keyID, "", "")
 	require.NoError(t, err)
 
-	_, err = m.ScheduleKeyVersionDeletion(keyID, first, "", "")
+	_, err = m.ScheduleKeyVersionDeletion(t.Context(), keyID, first, "", "")
 	assert.True(t, cerrors.IsFailedPrecondition(err), "the key is pending deletion")
 }
 
@@ -315,7 +315,7 @@ func etagCases(t *testing.T, m *Mock) []etagCase {
 
 	oldVersion := k.CurrentKeyVersion
 
-	_, err = m.CreateKeyVersion(keyID)
+	_, err = m.CreateKeyVersion(t.Context(), keyID)
 	require.NoError(t, err)
 
 	vaultEtag := func() string { v, _ := m.GetVault(vaultID); return v.Etag }
@@ -325,45 +325,48 @@ func etagCases(t *testing.T, m *Mock) []etagCase {
 	svEtag := func() string { v, _ := m.GetOCISecretVersion(s.ID, 1); return v.Etag }
 
 	return []etagCase{
-		{"update vault", func(e string) error { _, err := m.UpdateVault(vaultID, Update{IfMatch: e}); return err }, vaultEtag},
+		{"update vault", func(e string) error { _, err := m.UpdateVault(t.Context(), vaultID, Update{IfMatch: e}); return err }, vaultEtag},
 		{"move vault", func(e string) error {
-			_, err := m.ChangeVaultCompartment(vaultID, otherCompart, e)
+			_, err := m.ChangeVaultCompartment(t.Context(), vaultID, otherCompart, e)
 			return err
 		}, vaultEtag},
-		{"update key", func(e string) error { _, err := m.UpdateKey(keyID, Update{IfMatch: e}); return err }, keyEtag},
-		{"move key", func(e string) error { _, err := m.ChangeKeyCompartment(keyID, otherCompart, e); return err }, keyEtag},
-		{"disable key", func(e string) error { _, err := m.DisableKey(keyID, e); return err }, keyEtag},
-		{"enable key", func(e string) error { _, err := m.EnableKey(keyID, e); return err }, keyEtag},
+		{"update key", func(e string) error { _, err := m.UpdateKey(t.Context(), keyID, Update{IfMatch: e}); return err }, keyEtag},
+		{"move key", func(e string) error {
+			_, err := m.ChangeKeyCompartment(t.Context(), keyID, otherCompart, e)
+			return err
+		}, keyEtag},
+		{"disable key", func(e string) error { _, err := m.DisableKey(t.Context(), keyID, e); return err }, keyEtag},
+		{"enable key", func(e string) error { _, err := m.EnableKey(t.Context(), keyID, e); return err }, keyEtag},
 		{"schedule key version", func(e string) error {
-			_, err := m.ScheduleKeyVersionDeletion(keyID, oldVersion, "", e)
+			_, err := m.ScheduleKeyVersionDeletion(t.Context(), keyID, oldVersion, "", e)
 			return err
 		}, kvEtag},
 		{"cancel key version", func(e string) error {
-			_, err := m.CancelKeyVersionDeletion(keyID, oldVersion, e)
+			_, err := m.CancelKeyVersionDeletion(t.Context(), keyID, oldVersion, e)
 			return err
 		}, kvEtag},
-		{"schedule key", func(e string) error { _, err := m.ScheduleKeyDeletion(keyID, "", e); return err }, keyEtag},
-		{"cancel key", func(e string) error { _, err := m.CancelKeyDeletion(keyID, e); return err }, keyEtag},
-		{"schedule vault", func(e string) error { _, err := m.ScheduleVaultDeletion(vaultID, "", e); return err }, vaultEtag},
-		{"cancel vault", func(e string) error { _, err := m.CancelVaultDeletion(vaultID, e); return err }, vaultEtag},
+		{"schedule key", func(e string) error { _, err := m.ScheduleKeyDeletion(t.Context(), keyID, "", e); return err }, keyEtag},
+		{"cancel key", func(e string) error { _, err := m.CancelKeyDeletion(t.Context(), keyID, e); return err }, keyEtag},
+		{"schedule vault", func(e string) error { _, err := m.ScheduleVaultDeletion(t.Context(), vaultID, "", e); return err }, vaultEtag},
+		{"cancel vault", func(e string) error { _, err := m.CancelVaultDeletion(t.Context(), vaultID, e); return err }, vaultEtag},
 		{"update secret", func(e string) error {
-			_, err := m.UpdateOCISecret(s.ID, &SecretUpdate{IfMatch: e})
+			_, err := m.UpdateOCISecret(t.Context(), s.ID, &SecretUpdate{IfMatch: e})
 			return err
 		}, secretEtag},
 		{"move secret", func(e string) error {
-			_, err := m.ChangeSecretCompartment(s.ID, otherCompart, e)
+			_, err := m.ChangeSecretCompartment(t.Context(), s.ID, otherCompart, e)
 			return err
 		}, secretEtag},
 		{"schedule secret version", func(e string) error {
-			_, err := m.ScheduleSecretVersionDeletion(s.ID, 1, "", e)
+			_, err := m.ScheduleSecretVersionDeletion(t.Context(), s.ID, 1, "", e)
 			return err
 		}, svEtag},
 		{"cancel secret version", func(e string) error {
-			_, err := m.CancelSecretVersionDeletion(s.ID, 1, e)
+			_, err := m.CancelSecretVersionDeletion(t.Context(), s.ID, 1, e)
 			return err
 		}, svEtag},
-		{"schedule secret", func(e string) error { _, err := m.ScheduleOCISecretDeletion(s.ID, "", e); return err }, secretEtag},
-		{"cancel secret", func(e string) error { _, err := m.CancelOCISecretDeletion(s.ID, e); return err }, secretEtag},
+		{"schedule secret", func(e string) error { _, err := m.ScheduleOCISecretDeletion(t.Context(), s.ID, "", e); return err }, secretEtag},
+		{"cancel secret", func(e string) error { _, err := m.CancelOCISecretDeletion(t.Context(), s.ID, e); return err }, secretEtag},
 	}
 }
 
@@ -393,7 +396,7 @@ func TestEtagFollowsIndirectChanges(t *testing.T) {
 	k, err := m.GetKey(s.KeyID)
 	require.NoError(t, err)
 
-	_, err = m.CreateKeyVersion(s.KeyID)
+	_, err = m.CreateKeyVersion(t.Context(), s.KeyID)
 	require.NoError(t, err)
 
 	rotated, err := m.GetKey(s.KeyID)
@@ -414,7 +417,7 @@ func TestEtagFollowsIndirectChanges(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotEqual(t, s.Etag, updated.Etag)
 
-	_, err = m.ScheduleVaultDeletion(s.VaultID, "", "")
+	_, err = m.ScheduleVaultDeletion(t.Context(), s.VaultID, "", "")
 	require.NoError(t, err)
 
 	pending, err := m.GetKey(s.KeyID)
@@ -432,13 +435,13 @@ func TestSnapshotPreservesKeyStateAndEtags(t *testing.T) {
 
 	first := k.CurrentKeyVersion
 
-	_, err = src.CreateKeyVersion(keyID)
+	_, err = src.CreateKeyVersion(t.Context(), keyID)
 	require.NoError(t, err)
 
-	pending, err := src.ScheduleKeyVersionDeletion(keyID, first, "", "")
+	pending, err := src.ScheduleKeyVersionDeletion(t.Context(), keyID, first, "", "")
 	require.NoError(t, err)
 
-	disabling, err := src.DisableKey(keyID, "")
+	disabling, err := src.DisableKey(t.Context(), keyID, "")
 	require.NoError(t, err)
 	require.Equal(t, StateDisabling, disabling.LifecycleState)
 
@@ -458,7 +461,7 @@ func TestSnapshotPreservesKeyStateAndEtags(t *testing.T) {
 	assert.Equal(t, *pending, *kv)
 
 	// A deletion scheduled on a disabled key still cancels to DISABLED.
-	_, err = dst.ScheduleKeyDeletion(keyID, "", got.Etag)
+	_, err = dst.ScheduleKeyDeletion(t.Context(), keyID, "", got.Etag)
 	require.NoError(t, err)
 
 	data, err = snapshottest.Take(t.Context(), dst, snapshot.Options{})
@@ -467,7 +470,7 @@ func TestSnapshotPreservesKeyStateAndEtags(t *testing.T) {
 	again := newTestMock()
 	require.NoError(t, again.Restore(t.Context(), data))
 
-	restored, err := again.CancelKeyDeletion(keyID, "")
+	restored, err := again.CancelKeyDeletion(t.Context(), keyID, "")
 	require.NoError(t, err)
 	assert.Equal(t, StateDisabled, restored.LifecycleState)
 }
@@ -494,7 +497,7 @@ func TestConcurrentIfMatchAdmitsOneWriter(t *testing.T) {
 		go func() {
 			defer wg.Done()
 
-			if _, err := m.DisableKey(keyID, k.Etag); err == nil {
+			if _, err := m.DisableKey(t.Context(), keyID, k.Etag); err == nil {
 				mu.Lock()
 				wins++
 				mu.Unlock()

@@ -45,7 +45,7 @@ type flowLogData struct {
 }
 
 // CreateFlowLog enables flow logs on a VCN or subnet.
-func (m *Mock) CreateFlowLog(_ context.Context, cfg driver.FlowLogConfig) (*driver.FlowLog, error) {
+func (m *Mock) CreateFlowLog(ctx context.Context, cfg driver.FlowLogConfig) (*driver.FlowLog, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -74,7 +74,7 @@ func (m *Mock) CreateFlowLog(_ context.Context, cfg driver.FlowLogConfig) (*driv
 	}
 
 	m.flowLogs.Set(id, fl)
-	m.record(id)
+	m.record(ctx, id)
 
 	info := toFlowLogInfo(fl)
 

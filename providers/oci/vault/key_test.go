@@ -66,10 +66,10 @@ func TestCreateKey(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			m := newTestMock()
 
-			v, err := m.CreateVault(&VaultSpec{CompartmentID: testCompartment, DisplayName: "v"})
+			v, err := m.CreateVault(t.Context(), &VaultSpec{CompartmentID: testCompartment, DisplayName: "v"})
 			require.NoError(t, err)
 
-			info, err := m.CreateKey(&KeySpec{
+			info, err := m.CreateKey(t.Context(), &KeySpec{
 				CompartmentID:  testCompartment,
 				VaultID:        v.ID,
 				DisplayName:    "k",
@@ -96,24 +96,24 @@ func TestCreateKey(t *testing.T) {
 func TestCreateKeyRequiresAnActiveVault(t *testing.T) {
 	m := newTestMock()
 
-	v, err := m.CreateVault(&VaultSpec{CompartmentID: testCompartment, DisplayName: "v"})
+	v, err := m.CreateVault(t.Context(), &VaultSpec{CompartmentID: testCompartment, DisplayName: "v"})
 	require.NoError(t, err)
 
-	_, err = m.ScheduleVaultDeletion(v.ID, "", "")
+	_, err = m.ScheduleVaultDeletion(t.Context(), v.ID, "", "")
 	require.NoError(t, err)
 
 	shape := KeyShape{Algorithm: AlgorithmAES, Length: 32}
 
-	_, err = m.CreateKey(&KeySpec{CompartmentID: testCompartment, VaultID: v.ID, DisplayName: "k", Shape: shape})
+	_, err = m.CreateKey(t.Context(), &KeySpec{CompartmentID: testCompartment, VaultID: v.ID, DisplayName: "k", Shape: shape})
 	assert.Equal(t, cerrors.FailedPrecondition, cerrors.GetCode(err))
 
-	_, err = m.CreateKey(&KeySpec{CompartmentID: testCompartment, VaultID: "ocid1.vault.oc1.iad.x", DisplayName: "k", Shape: shape})
+	_, err = m.CreateKey(t.Context(), &KeySpec{CompartmentID: testCompartment, VaultID: "ocid1.vault.oc1.iad.x", DisplayName: "k", Shape: shape})
 	assert.Equal(t, cerrors.NotFound, cerrors.GetCode(err))
 
-	_, err = m.CreateKey(&KeySpec{CompartmentID: testCompartment, DisplayName: "k", Shape: shape})
+	_, err = m.CreateKey(t.Context(), &KeySpec{CompartmentID: testCompartment, DisplayName: "k", Shape: shape})
 	assert.Equal(t, cerrors.FailedPrecondition, cerrors.GetCode(err), "the sole vault is pending")
 
-	_, err = m.CreateKey(&KeySpec{CompartmentID: testCompartment, VaultID: v.ID, Shape: shape})
+	_, err = m.CreateKey(t.Context(), &KeySpec{CompartmentID: testCompartment, VaultID: v.ID, Shape: shape})
 	assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err))
 }
 
@@ -141,23 +141,23 @@ func TestKeyScheduledDeletionAndCancellation(t *testing.T) {
 	m := newTestMock()
 	_, keyID := newVaultAndKey(t, m, testCompartment)
 
-	scheduled, err := m.ScheduleKeyDeletion(keyID, "", "")
+	scheduled, err := m.ScheduleKeyDeletion(t.Context(), keyID, "", "")
 	require.NoError(t, err)
 	assert.Equal(t, StatePendingDeletion, scheduled.LifecycleState)
 	assert.Equal(t, "2026-01-31T00:00:00Z", scheduled.TimeOfDeletion)
 
-	_, err = m.ScheduleKeyDeletion(keyID, "", "")
+	_, err = m.ScheduleKeyDeletion(t.Context(), keyID, "", "")
 	assert.Equal(t, cerrors.FailedPrecondition, cerrors.GetCode(err))
 
 	// A key pending deletion cannot be rotated.
-	_, err = m.CreateKeyVersion(keyID)
+	_, err = m.CreateKeyVersion(t.Context(), keyID)
 	assert.Equal(t, cerrors.FailedPrecondition, cerrors.GetCode(err))
 
-	restored, err := m.CancelKeyDeletion(keyID, "")
+	restored, err := m.CancelKeyDeletion(t.Context(), keyID, "")
 	require.NoError(t, err)
 	assert.Equal(t, StateEnabled, restored.LifecycleState)
 
-	_, err = m.CancelKeyDeletion(keyID, "")
+	_, err = m.CancelKeyDeletion(t.Context(), keyID, "")
 	assert.Equal(t, cerrors.FailedPrecondition, cerrors.GetCode(err))
 }
 
@@ -168,7 +168,7 @@ func TestKeyRotationCreatesVersions(t *testing.T) {
 	first, err := m.GetKey(keyID)
 	require.NoError(t, err)
 
-	rotated, err := m.CreateKeyVersion(keyID)
+	rotated, err := m.CreateKeyVersion(t.Context(), keyID)
 	require.NoError(t, err)
 	assert.NotEqual(t, first.CurrentKeyVersion, rotated.ID)
 
@@ -199,22 +199,22 @@ func TestUpdateAndMoveKey(t *testing.T) {
 
 	name := "renamed"
 
-	got, err := m.UpdateKey(keyID, Update{DisplayName: &name, FreeformTags: map[string]string{"a": "b"}})
+	got, err := m.UpdateKey(t.Context(), keyID, Update{DisplayName: &name, FreeformTags: map[string]string{"a": "b"}})
 	require.NoError(t, err)
 	assert.Equal(t, "renamed", got.DisplayName)
 	assert.Equal(t, "b", got.FreeformTags["a"])
 
-	_, err = m.ChangeKeyCompartment(keyID, otherCompart, "")
+	_, err = m.ChangeKeyCompartment(t.Context(), keyID, otherCompart, "")
 	require.NoError(t, err)
 
 	movedKey, err := m.GetKey(keyID)
 	require.NoError(t, err)
 	assert.Equal(t, otherCompart, movedKey.CompartmentID)
 
-	assert.Equal(t, cerrors.InvalidArgument, errCode(m.ChangeKeyCompartment(keyID, "", "")))
-	assert.Equal(t, cerrors.NotFound, errCode(m.ChangeKeyCompartment("ocid1.key.oc1.iad.x", otherCompart, "")))
+	assert.Equal(t, cerrors.InvalidArgument, errCode(m.ChangeKeyCompartment(t.Context(), keyID, "", "")))
+	assert.Equal(t, cerrors.NotFound, errCode(m.ChangeKeyCompartment(t.Context(), "ocid1.key.oc1.iad.x", otherCompart, "")))
 
-	_, err = m.UpdateKey("ocid1.key.oc1.iad.x", Update{})
+	_, err = m.UpdateKey(t.Context(), "ocid1.key.oc1.iad.x", Update{})
 	assert.Equal(t, cerrors.NotFound, cerrors.GetCode(err))
 
 	_, err = m.GetKey("ocid1.key.oc1.iad.x")
@@ -229,11 +229,11 @@ func TestUpdateAndMoveKey(t *testing.T) {
 func TestKeyStatesAreEnabledAndResourceStatesAreActive(t *testing.T) {
 	m := newTestMock()
 
-	v, err := m.CreateVault(&VaultSpec{CompartmentID: testCompartment, DisplayName: "v"})
+	v, err := m.CreateVault(t.Context(), &VaultSpec{CompartmentID: testCompartment, DisplayName: "v"})
 	require.NoError(t, err)
 	assert.Equal(t, StateActive, v.LifecycleState, "a vault is ACTIVE")
 
-	k, err := m.CreateKey(&KeySpec{
+	k, err := m.CreateKey(t.Context(), &KeySpec{
 		CompartmentID: testCompartment, VaultID: v.ID, DisplayName: "k",
 		Shape: KeyShape{Algorithm: AlgorithmAES, Length: 32},
 	})
@@ -244,11 +244,11 @@ func TestKeyStatesAreEnabledAndResourceStatesAreActive(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, StateEnabled, kv.LifecycleState, "a key version is ENABLED, never ACTIVE")
 
-	rotated, err := m.CreateKeyVersion(k.ID)
+	rotated, err := m.CreateKeyVersion(t.Context(), k.ID)
 	require.NoError(t, err)
 	assert.Equal(t, StateEnabled, rotated.LifecycleState, "a rotated key version is ENABLED")
 
-	s, err := m.CreateOCISecret(&SecretSpec{
+	s, err := m.CreateOCISecret(t.Context(), &SecretSpec{
 		CompartmentID: testCompartment, VaultID: v.ID, KeyID: k.ID,
 		Name: "s", Content: []byte("v"),
 	})
@@ -267,7 +267,7 @@ func TestKeysWithoutAVaultResolveTheTenancysOnlyVault(t *testing.T) {
 	t.Run("no vault", func(t *testing.T) {
 		m := newTestMock()
 
-		_, err := m.CreateKey(&KeySpec{CompartmentID: testCompartment, DisplayName: "k", Shape: shape})
+		_, err := m.CreateKey(t.Context(), &KeySpec{CompartmentID: testCompartment, DisplayName: "k", Shape: shape})
 		assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err))
 
 		_, err = m.ListKeys(testCompartment, "")
@@ -278,7 +278,7 @@ func TestKeysWithoutAVaultResolveTheTenancysOnlyVault(t *testing.T) {
 		m := newTestMock()
 		vaultID, _ := newVaultAndKey(t, m, otherCompart)
 
-		k, err := m.CreateKey(&KeySpec{CompartmentID: testCompartment, DisplayName: "k", Shape: shape})
+		k, err := m.CreateKey(t.Context(), &KeySpec{CompartmentID: testCompartment, DisplayName: "k", Shape: shape})
 		require.NoError(t, err)
 		assert.Equal(t, vaultID, k.VaultID)
 		assert.Equal(t, testCompartment, k.CompartmentID)
@@ -293,10 +293,10 @@ func TestKeysWithoutAVaultResolveTheTenancysOnlyVault(t *testing.T) {
 		m := newTestMock()
 		vaultID, keyID := newVaultAndKey(t, m, testCompartment)
 
-		_, err := m.ScheduleVaultDeletion(vaultID, "", "")
+		_, err := m.ScheduleVaultDeletion(t.Context(), vaultID, "", "")
 		require.NoError(t, err)
 
-		_, err = m.CreateKey(&KeySpec{CompartmentID: testCompartment, DisplayName: "k", Shape: shape})
+		_, err = m.CreateKey(t.Context(), &KeySpec{CompartmentID: testCompartment, DisplayName: "k", Shape: shape})
 		assert.Equal(t, cerrors.FailedPrecondition, cerrors.GetCode(err))
 
 		keys, err := m.ListKeys(testCompartment, "")
@@ -316,7 +316,7 @@ func TestKeysWithoutAVaultResolveTheTenancysOnlyVault(t *testing.T) {
 			}},
 			{"one active, one pending", func(t *testing.T, m *Mock) {
 				retired, _ := newVaultAndKey(t, m, testCompartment)
-				_, err := m.ScheduleVaultDeletion(retired, "", "")
+				_, err := m.ScheduleVaultDeletion(t.Context(), retired, "", "")
 				require.NoError(t, err)
 				newVaultAndKey(t, m, testCompartment)
 			}},
@@ -331,7 +331,7 @@ func TestKeysWithoutAVaultResolveTheTenancysOnlyVault(t *testing.T) {
 				m := newTestMock()
 				tc.setup(t, m)
 
-				_, err := m.CreateKey(&KeySpec{CompartmentID: testCompartment, DisplayName: "k", Shape: shape})
+				_, err := m.CreateKey(t.Context(), &KeySpec{CompartmentID: testCompartment, DisplayName: "k", Shape: shape})
 				require.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err))
 				assert.Contains(t, err.Error(), "--oci-kms-endpoint-domain")
 

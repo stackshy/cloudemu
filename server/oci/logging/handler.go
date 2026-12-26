@@ -41,7 +41,6 @@ import (
 
 	logprovider "github.com/stackshy/cloudemu/v2/providers/oci/logging"
 	"github.com/stackshy/cloudemu/v2/server"
-	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 )
@@ -64,21 +63,7 @@ const (
 	actionChangeComp  = "changeCompartment"
 	actionChangeLogGp = "changeLogGroup"
 	actionPush        = "push"
-	entityTypeGroup   = "loggroup"
-	entityTypeLog     = "log"
 	specVersionOCI    = "1.0"
-)
-
-// Work request operations the asynchronous mutations record.
-const (
-	operationCreateGroup = "CREATE_LOG_GROUP"
-	operationUpdateGroup = "UPDATE_LOG_GROUP"
-	operationDeleteGroup = "DELETE_LOG_GROUP"
-	operationMoveGroup   = "MOVE_LOG_GROUP"
-	operationCreateLog   = "CREATE_LOG"
-	operationUpdateLog   = "UPDATE_LOG"
-	operationDeleteLog   = "DELETE_LOG"
-	operationMoveLog     = "MOVE_LOG"
 )
 
 // OCI error codes the handler raises itself.
@@ -104,15 +89,15 @@ type Extras interface {
 	GetGroup(ctx context.Context, id string) (*logprovider.LogGroup, error)
 	ListGroups(ctx context.Context, compartmentID, displayName string) ([]logprovider.LogGroup, error)
 	UpdateGroup(ctx context.Context, id string, u logprovider.LogGroupUpdate) (*logprovider.LogGroup, error)
-	DeleteGroup(ctx context.Context, id string) error
+	DeleteGroup(ctx context.Context, id string) (*logprovider.LogGroup, error)
 	MoveGroup(ctx context.Context, id, compartmentID string) error
 
 	CreateLog(ctx context.Context, groupID string, spec logprovider.LogSpec) (*logprovider.Log, error)
 	GetLog(ctx context.Context, groupID, logID string) (*logprovider.Log, error)
 	ListLogs(ctx context.Context, groupID string, f logprovider.LogFilter) ([]logprovider.Log, error)
 	UpdateLog(ctx context.Context, groupID, logID string, u logprovider.LogUpdate) (*logprovider.Log, error)
-	DeleteLog(ctx context.Context, groupID, logID string) error
-	MoveLog(ctx context.Context, groupID, logID, targetGroupID string) error
+	DeleteLog(ctx context.Context, groupID, logID string) (*logprovider.Log, error)
+	MoveLog(ctx context.Context, groupID, logID, targetGroupID string) (*logprovider.Log, error)
 
 	PutLogs(ctx context.Context, logID string, batches []logprovider.LogEntryBatch) error
 	SearchLogs(ctx context.Context, req logprovider.SearchRequest) (*logprovider.SearchResult, error)
@@ -121,7 +106,6 @@ type Extras interface {
 // Handler serves OCI Logging against a logging driver.
 type Handler struct {
 	extras Extras
-	work   *workrequest.Store
 
 	// compartmentExists reports whether a compartment OCID exists. It is nil
 	// unless SetCompartmentChecker wires it from Identity; a nil checker skips
@@ -131,10 +115,10 @@ type Handler struct {
 
 // New returns a Logging handler. work records the asynchronous log group and
 // log mutations; a nil store leaves those paths unserved.
-func New(l logdriver.Logging, work *workrequest.Store) *Handler {
+func New(l logdriver.Logging) *Handler {
 	extras, _ := l.(Extras)
 
-	return &Handler{extras: extras, work: work}
+	return &Handler{extras: extras}
 }
 
 // SetCompartmentChecker wires a compartment-existence check so a create or a
@@ -277,29 +261,11 @@ func unemulated(w http.ResponseWriter, r *http.Request, collection string) {
 		collection+" is not emulated; CloudEmu models log groups, logs, ingestion and search")
 }
 
-// accept records a work request for an asynchronous mutation and answers 202,
-// which is what real OCI returns from every log group and log mutation.
-func (h *Handler) accept(
-	w http.ResponseWriter, r *http.Request, operation, compartmentID, entityType, actionType, id string,
-) {
-	wrID := h.work.Accept(operation, compartmentID, workrequest.Resource{
-		EntityType: entityType,
-		ActionType: actionType,
-		Identifier: id,
-	})
-
-	ocirest.SetWorkRequestID(w, wrID)
+// accepted answers 202 with the work request a waiter polls, which is what real
+// OCI returns from every log group and log mutation.
+func accepted(w http.ResponseWriter, r *http.Request) {
+	ocirest.AcceptWorkRequest(w, r)
 	ocirest.WriteJSON(w, r, http.StatusAccepted, nil)
-}
-
-// requireWork reports whether asynchronous mutations can be served at all.
-func (h *Handler) requireWork(w http.ResponseWriter, r *http.Request) bool {
-	if h.work == nil {
-		ocirest.WriteError(w, r, http.StatusNotImplemented, codeNotImplemented, "work requests are not configured")
-		return false
-	}
-
-	return true
 }
 
 // parsePath splits /{version}/{collection}[/{id}[/{sub}[/{subId}[/actions/{action}]]]].

@@ -28,11 +28,11 @@ type peeringData struct {
 
 // CreatePeeringConnection connects two VCNs. Real OCI refuses overlapping
 // CIDR blocks, since the peer's addresses would be unroutable.
-func (m *Mock) CreatePeeringConnection(_ context.Context, cfg driver.PeeringConfig) (*driver.PeeringConnection, error) {
+func (m *Mock) CreatePeeringConnection(ctx context.Context, cfg driver.PeeringConfig) (*driver.PeeringConnection, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	p, err := m.createPeering(cfg, PeeringStatusPending)
+	p, err := m.createPeering(ctx, cfg, PeeringStatusPending)
 	if err != nil {
 		return nil, err
 	}
@@ -46,7 +46,7 @@ func (m *Mock) CreatePeeringConnection(_ context.Context, cfg driver.PeeringConf
 // already holding m.mu (connecting a pair of local peering gateways) can
 // reach it without re-entering. The peering OCID carries OCI's local peering
 // gateway type segment, which is what a route rule points at.
-func (m *Mock) createPeering(cfg driver.PeeringConfig, status string) (*peeringData, error) {
+func (m *Mock) createPeering(ctx context.Context, cfg driver.PeeringConfig, status string) (*peeringData, error) {
 	if cfg.RequesterVPC == "" || cfg.AccepterVPC == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "both requester and accepter VCN OCIDs are required")
 	}
@@ -76,7 +76,7 @@ func (m *Mock) createPeering(cfg driver.PeeringConfig, status string) (*peeringD
 	}
 
 	m.peerings.Set(id, p)
-	m.record(id)
+	m.record(ctx, id)
 
 	return p, nil
 }

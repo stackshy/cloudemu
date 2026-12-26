@@ -19,14 +19,14 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 	ctx := t.Context()
 	src := newTestMock()
 
-	v, err := src.CreateVault(&VaultSpec{
+	v, err := src.CreateVault(t.Context(), &VaultSpec{
 		CompartmentID: testCompartment,
 		DisplayName:   "prod",
 		FreeformTags:  map[string]string{"env": "prod"},
 	})
 	require.NoError(t, err)
 
-	k, err := src.CreateKey(&KeySpec{
+	k, err := src.CreateKey(t.Context(), &KeySpec{
 		CompartmentID: testCompartment,
 		VaultID:       v.ID,
 		DisplayName:   "master",
@@ -36,10 +36,10 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 	require.NoError(t, err)
 
 	// Rotate, so the key-versions store holds more than the create-time one.
-	rotated, err := src.CreateKeyVersion(k.ID)
+	rotated, err := src.CreateKeyVersion(t.Context(), k.ID)
 	require.NoError(t, err)
 
-	s, err := src.CreateOCISecret(&SecretSpec{
+	s, err := src.CreateOCISecret(t.Context(), &SecretSpec{
 		CompartmentID: testCompartment,
 		VaultID:       v.ID,
 		KeyID:         k.ID,
@@ -53,7 +53,7 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 
 	// A second version, so the restored secret must carry stages, not just one
 	// blob: version 2 becomes CURRENT and version 1 becomes PREVIOUS.
-	_, err = src.UpdateOCISecret(s.ID, &SecretUpdate{
+	_, err = src.UpdateOCISecret(t.Context(), s.ID, &SecretUpdate{
 		Content: []byte("v2-value"), ContentName: "two", ContentGiven: true,
 	})
 	require.NoError(t, err)
@@ -139,21 +139,21 @@ func TestSnapshotPreservesScheduledDeletion(t *testing.T) {
 
 	s := newSecret(t, src, testCompartment, "doomed", "v")
 
-	scheduled, err := src.ScheduleOCISecretDeletion(s.ID, "", "")
+	scheduled, err := src.ScheduleOCISecretDeletion(t.Context(), s.ID, "", "")
 	require.NoError(t, err)
 	require.Equal(t, StatePendingDeletion, scheduled.LifecycleState)
 
 	// A vault-level deletion too, so both lifecycles are covered.
-	otherVault, err := src.CreateVault(&VaultSpec{CompartmentID: testCompartment, DisplayName: "going"})
+	otherVault, err := src.CreateVault(t.Context(), &VaultSpec{CompartmentID: testCompartment, DisplayName: "going"})
 	require.NoError(t, err)
 
-	cascaded, err := src.CreateKey(&KeySpec{
+	cascaded, err := src.CreateKey(t.Context(), &KeySpec{
 		CompartmentID: testCompartment, VaultID: otherVault.ID, DisplayName: "k",
 		Shape: KeyShape{Algorithm: AlgorithmAES, Length: 32},
 	})
 	require.NoError(t, err)
 
-	_, err = src.ScheduleVaultDeletion(otherVault.ID, "", "")
+	_, err = src.ScheduleVaultDeletion(t.Context(), otherVault.ID, "", "")
 	require.NoError(t, err)
 
 	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
@@ -173,12 +173,12 @@ func TestSnapshotPreservesScheduledDeletion(t *testing.T) {
 
 	// The restored secret is still restorable, which proves the pending state
 	// came back as state rather than as a frozen projection.
-	restored, err := dst.CancelOCISecretDeletion(s.ID, "")
+	restored, err := dst.CancelOCISecretDeletion(t.Context(), s.ID, "")
 	require.NoError(t, err)
 	assert.Equal(t, StateActive, restored.LifecycleState)
 
 	// The keys the vault's deletion moved are still known as moved.
-	_, err = dst.CancelVaultDeletion(otherVault.ID, "")
+	_, err = dst.CancelVaultDeletion(t.Context(), otherVault.ID, "")
 	require.NoError(t, err)
 
 	gotKey, err := dst.GetKey(cascaded.ID)
@@ -234,7 +234,7 @@ func TestSnapshotRestoreDeepCopies(t *testing.T) {
 	dst := newTestMock()
 	require.NoError(t, dst.Restore(ctx, data))
 
-	_, err = dst.UpdateOCISecret(s.ID, &SecretUpdate{
+	_, err = dst.UpdateOCISecret(t.Context(), s.ID, &SecretUpdate{
 		Content: []byte("changed"), ContentGiven: true,
 		FreeformTags: map[string]string{"touched": "yes"},
 	})

@@ -8,6 +8,8 @@ import (
 
 // CreateGroup creates a log group. OCI-only: the portable driver has no
 // compartment or description.
+//
+//cloudemu:operation workrequest
 func (m *Mock) CreateGroup(_ context.Context, spec LogGroupSpec) (*LogGroup, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -92,6 +94,8 @@ func (m *Mock) ListGroups(_ context.Context, compartmentID, displayName string) 
 }
 
 // UpdateGroup replaces the mutable fields of a log group.
+//
+//cloudemu:operation workrequest
 func (m *Mock) UpdateGroup(_ context.Context, id string, u LogGroupUpdate) (*LogGroup, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -141,26 +145,33 @@ func (m *Mock) changeGroup(id string, fn func(*LogGroup)) *LogGroup {
 
 // DeleteGroup deletes an empty log group. Real OCI refuses to delete a group
 // that still holds logs, so this does too; the portable DeleteLogGroup is the
-// path that cascades.
-func (m *Mock) DeleteGroup(_ context.Context, id string) error {
+// path that cascades. It returns the group it deleted.
+//
+//cloudemu:operation workrequest
+func (m *Mock) DeleteGroup(_ context.Context, id string) (*LogGroup, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if !m.groups.Has(id) {
-		return cerrors.Newf(cerrors.NotFound, "log group %q not found", id)
+	g, ok := m.groups.Get(id)
+	if !ok {
+		return nil, cerrors.Newf(cerrors.NotFound, "log group %q not found", id)
 	}
 
 	if n := len(m.logsIn(id)); n > 0 {
-		return cerrors.Newf(cerrors.FailedPrecondition,
+		return nil, cerrors.Newf(cerrors.FailedPrecondition,
 			"log group %q still holds %d log(s); delete them before the group", id, n)
 	}
 
 	m.groups.Delete(id)
 
-	return nil
+	out := g.Clone()
+
+	return &out, nil
 }
 
 // MoveGroup moves a log group and its logs to another compartment.
+//
+//cloudemu:operation workrequest
 func (m *Mock) MoveGroup(_ context.Context, id, compartmentID string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
