@@ -268,7 +268,7 @@ type serverValue string
 var serverValueNames = map[int]serverValue{1: serverValueRequestTime}
 
 func (s *serverValue) UnmarshalJSON(b []byte) error {
-	if string(b) == "null" { // an unset field
+	if string(b) == jsonNull { // an unset field
 		return nil
 	}
 

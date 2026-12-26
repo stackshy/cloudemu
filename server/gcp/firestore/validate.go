@@ -25,6 +25,7 @@ const (
 
 	keyNullValue   = "nullValue"
 	keyDoubleValue = "doubleValue"
+	jsonNull       = "null"
 
 	// A map holding vectorTypeKey with the value vectorTypeName is a vector, the
 	// one use of a reserved field name a client may store.

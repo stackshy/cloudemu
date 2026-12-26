@@ -73,16 +73,12 @@ func notEqualNode(path *expr.PathOperand, val *expr.ValueOperand) expr.Node {
 // ARRAY_CONTAINS_ANY, whose value is a (non-empty) array. It rejects any other
 // operator before looking at the value.
 func listFilterNode(path *expr.PathOperand, ff *fieldFilter) (expr.Node, error) {
-	var build func(*expr.PathOperand, []any) expr.Node
-
-	switch ff.Op {
-	case opIn:
-		build = inNode
-	case opNotIn:
-		build = notInNode
-	case opArrayContainsAny:
-		build = arrayContainsAnyNode
-	default:
+	build, ok := map[fieldOp]func(*expr.PathOperand, []any) expr.Node{
+		opIn:               inNode,
+		opNotIn:            notInNode,
+		opArrayContainsAny: arrayContainsAnyNode,
+	}[ff.Op]
+	if !ok {
 		return nil, cerrors.Newf(cerrors.InvalidArgument, "unsupported op %q in the filter on field %q", ff.Op, ff.Field.FieldPath)
 	}
 

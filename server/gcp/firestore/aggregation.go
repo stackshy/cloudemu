@@ -48,7 +48,7 @@ type aggInt64 int64
 
 func (a *aggInt64) UnmarshalJSON(b []byte) error {
 	s := strings.Trim(string(b), `"`)
-	if s == "" || s == "null" {
+	if s == "" || s == jsonNull {
 		return nil
 	}
 
