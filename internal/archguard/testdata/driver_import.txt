@@ -1,4 +1,3 @@
-server/aws/cloudformation	debt	G1	G1-def-server-rules
 server/aws/resourcegroupstaggingapi	allow	-	reads every resource through the services/resourcediscovery engine, which holds the drivers
 server/azure/costmanagement	debt	G1	G1-def-server-rules
 server/azure/databricks/dbfs	debt	G1	WS2-31..36

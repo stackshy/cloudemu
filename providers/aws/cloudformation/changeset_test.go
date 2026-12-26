@@ -3,7 +3,6 @@ package cloudformation
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -14,6 +13,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	cfn "github.com/stackshy/cloudemu/v2/services/cloudformation"
+	cfndriver "github.com/stackshy/cloudemu/v2/services/cloudformation/driver"
 )
 
 const csV1 = `{"Resources":{
@@ -53,12 +53,9 @@ func describeCS(t *testing.T, m *Mock, stack, name string) *cfn.ChangeSet {
 func assertException(t *testing.T, err error, exception, msg string) {
 	t.Helper()
 
-	var named *cfn.ExceptionError
-	if !errors.As(err, &named) {
-		t.Fatalf("want %s, got %v", exception, err)
+	if got := cerrors.ReasonOf(err); got != exception {
+		t.Fatalf("want %s, got %q: %v", exception, got, err)
 	}
-
-	assertEqual(t, named.Exception(), exception, "exception")
 
 	if msg != "" {
 		assertEqual(t, cerrors.Message(err), msg, "message")
@@ -72,9 +69,8 @@ func assertValidation(t *testing.T, err error, msg string) {
 		t.Fatalf("want a ValidationError, got %v", err)
 	}
 
-	var named *cfn.ExceptionError
-	if errors.As(err, &named) {
-		t.Fatalf("want a ValidationError, got %s", named.Exception())
+	if reason := cerrors.ReasonOf(err); reason != "" {
+		t.Fatalf("want a ValidationError, got %s", reason)
 	}
 
 	if msg != "" {
@@ -157,7 +153,7 @@ func TestExecuteCreateChangeSet(t *testing.T) {
 	assertEqual(t, got.ExecutionStatus, cfn.ExecutionComplete, "execution status")
 
 	_, err := m.DescribeChangeSet(ctx, &cfn.DescribeChangeSetInput{StackName: "s", ChangeSetName: "cs2"})
-	assertException(t, err, cfn.ExceptionChangeSetNotFound, "ChangeSet [cs2] does not exist")
+	assertException(t, err, cfndriver.ExceptionChangeSetNotFound, "ChangeSet [cs2] does not exist")
 
 	list, err := m.ListChangeSets(ctx, &cfn.ListChangeSetsInput{StackName: "s"})
 	requireNoError(t, err)
@@ -195,7 +191,7 @@ func TestCreateChangeSetErrors(t *testing.T) {
 			"", "Stack:" + reviewID + " is in REVIEW_IN_PROGRESS state and can not be updated."},
 		{"duplicate name", cfn.CreateChangeSetInput{
 			StackName: "review", ChangeSetName: "c", ChangeSetType: cfn.ChangeSetTypeCreate, TemplateBody: csV1,
-		}, cfn.ExceptionAlreadyExists, "ChangeSet [c] already exists"},
+		}, cfndriver.ExceptionAlreadyExists, "ChangeSet [c] already exists"},
 		{"bad name", cfn.CreateChangeSetInput{StackName: "live", ChangeSetName: "1bad", TemplateBody: csV2},
 			"", "1 validation error detected: Value '1bad' at 'changeSetName' failed to satisfy constraint: " +
 				"Member must satisfy regular expression pattern: [a-zA-Z][-a-zA-Z0-9]*"},
@@ -276,7 +272,7 @@ func TestUpdateChangeSetDescribesAndExecutes(t *testing.T) {
 	assertEqual(t, describeCS(t, m, "s", "upd").ExecutionStatus, cfn.ExecutionComplete, "executed")
 
 	_, err = m.DescribeChangeSet(ctx, &cfn.DescribeChangeSetInput{ChangeSetName: other.ID})
-	assertException(t, err, cfn.ExceptionChangeSetNotFound, "")
+	assertException(t, err, cfndriver.ExceptionChangeSetNotFound, "")
 }
 
 func TestNoChangeChangeSetFails(t *testing.T) {
@@ -296,7 +292,7 @@ func TestNoChangeChangeSetFails(t *testing.T) {
 	assertEqual(t, len(got.Changes), 0, "changes")
 
 	err = m.ExecuteChangeSet(ctx, &cfn.ExecuteChangeSetInput{ChangeSetName: cs.ID})
-	assertException(t, err, cfn.ExceptionInvalidChangeSetStatus,
+	assertException(t, err, cfndriver.ExceptionInvalidChangeSetStatus,
 		"ChangeSet ["+cs.ID+"] cannot be executed in its current status of [FAILED]")
 
 	// UsePreviousTemplate with no other change is also empty.
@@ -316,7 +312,7 @@ func TestExecuteChangeSetStatusErrors(t *testing.T) {
 	requireNoError(t, m.ExecuteChangeSet(ctx, &cfn.ExecuteChangeSetInput{ChangeSetName: done.ID}))
 
 	err = m.ExecuteChangeSet(ctx, &cfn.ExecuteChangeSetInput{ChangeSetName: done.ID})
-	assertException(t, err, cfn.ExceptionInvalidChangeSetStatus,
+	assertException(t, err, cfndriver.ExceptionInvalidChangeSetStatus,
 		"ChangeSet ["+done.ID+"] cannot be executed in its current execution status of [EXECUTE_COMPLETE]")
 
 	// A direct UpdateStack makes the stack's open change sets obsolete.
@@ -327,7 +323,7 @@ func TestExecuteChangeSetStatusErrors(t *testing.T) {
 	assertEqual(t, describeCS(t, m, "s", "stale").ExecutionStatus, cfn.ExecutionObsolete, "obsolete")
 
 	err = m.ExecuteChangeSet(ctx, &cfn.ExecuteChangeSetInput{ChangeSetName: stale.ID})
-	assertException(t, err, cfn.ExceptionInvalidChangeSetStatus,
+	assertException(t, err, cfndriver.ExceptionInvalidChangeSetStatus,
 		"ChangeSet ["+stale.ID+"] cannot be executed in its current execution status of [OBSOLETE]")
 }
 
@@ -351,13 +347,13 @@ func TestChangeSetLookup(t *testing.T) {
 	assertValidation(t, err, "StackName must be specified if ChangeSetName is not specified as an ARN.")
 
 	_, err = m.DescribeChangeSet(ctx, &cfn.DescribeChangeSetInput{StackName: "s", ChangeSetName: "nope"})
-	assertException(t, err, cfn.ExceptionChangeSetNotFound, "ChangeSet [nope] does not exist")
+	assertException(t, err, cfndriver.ExceptionChangeSetNotFound, "ChangeSet [nope] does not exist")
 
 	_, err = m.DescribeChangeSet(ctx, &cfn.DescribeChangeSetInput{StackName: "missing", ChangeSetName: "c"})
-	assertException(t, err, cfn.ExceptionChangeSetNotFound, "ChangeSet [c] does not exist")
+	assertException(t, err, cfndriver.ExceptionChangeSetNotFound, "ChangeSet [c] does not exist")
 
 	err = m.ExecuteChangeSet(ctx, &cfn.ExecuteChangeSetInput{StackName: "s", ChangeSetName: "nope"})
-	assertException(t, err, cfn.ExceptionChangeSetNotFound, "")
+	assertException(t, err, cfndriver.ExceptionChangeSetNotFound, "")
 
 	_, err = m.ListChangeSets(ctx, &cfn.ListChangeSetsInput{StackName: "missing"})
 	assertValidation(t, err, "")
@@ -662,10 +658,10 @@ func TestDeleteChangeSet(t *testing.T) {
 	requireNoError(t, m.DeleteChangeSet(ctx, &cfn.DeleteChangeSetInput{StackName: "s", ChangeSetName: "c"}))
 
 	_, err := m.DescribeChangeSet(ctx, &cfn.DescribeChangeSetInput{ChangeSetName: cs.ID})
-	assertException(t, err, cfn.ExceptionChangeSetNotFound, "")
+	assertException(t, err, cfndriver.ExceptionChangeSetNotFound, "")
 
 	err = m.DeleteChangeSet(ctx, &cfn.DeleteChangeSetInput{ChangeSetName: cs.ID})
-	assertException(t, err, cfn.ExceptionChangeSetNotFound, "")
+	assertException(t, err, cfndriver.ExceptionChangeSetNotFound, "")
 
 	// By name, deleting a change set that is gone succeeds while the stack
 	// exists, which is what lets the CDK clear a fixed change set name.
@@ -692,7 +688,7 @@ func TestDeleteChangeSet(t *testing.T) {
 	requireNoError(t, m.DeleteStack(ctx, &cfn.DeleteStackInput{StackName: "s"}))
 
 	_, err = m.DescribeChangeSet(ctx, &cfn.DescribeChangeSetInput{ChangeSetName: again.ID})
-	assertException(t, err, cfn.ExceptionChangeSetNotFound, "")
+	assertException(t, err, cfndriver.ExceptionChangeSetNotFound, "")
 
 	gone, err := m.DescribeStacks(ctx, st.ID)
 	requireNoError(t, err)
@@ -868,8 +864,6 @@ func TestConcurrentExecuteOfTwoChangeSets(t *testing.T) {
 	time.Sleep(50 * time.Millisecond) // both have found their change set and wait
 	unlock()
 
-	var gone *cfn.ExceptionError
-
 	first, second := <-errs, <-errs
 	if first != nil {
 		first, second = second, first
@@ -877,8 +871,8 @@ func TestConcurrentExecuteOfTwoChangeSets(t *testing.T) {
 
 	requireNoError(t, first)
 
-	if !errors.As(second, &gone) || gone.Exception() != cfn.ExceptionChangeSetNotFound {
-		t.Fatalf("second execution: got %v, want %s", second, cfn.ExceptionChangeSetNotFound)
+	if cerrors.ReasonOf(second) != cfndriver.ExceptionChangeSetNotFound {
+		t.Fatalf("second execution: got %v, want %s", second, cfndriver.ExceptionChangeSetNotFound)
 	}
 }
 
@@ -955,7 +949,7 @@ func TestChangeSetClientTokens(t *testing.T) {
 		other := in
 		other.ClientToken = token
 		_, err = m.CreateChangeSet(ctx, &other)
-		assertException(t, err, cfn.ExceptionAlreadyExists, "ChangeSet [c] already exists")
+		assertException(t, err, cfndriver.ExceptionAlreadyExists, "ChangeSet [c] already exists")
 	}
 
 	exec := &cfn.ExecuteChangeSetInput{ChangeSetName: first.ID, ClientRequestToken: "run-1"}
@@ -964,7 +958,7 @@ func TestChangeSetClientTokens(t *testing.T) {
 	assertEqual(t, *p.updates, 1, "executed once")
 
 	err = m.ExecuteChangeSet(ctx, &cfn.ExecuteChangeSetInput{ChangeSetName: first.ID, ClientRequestToken: "run-2"})
-	assertException(t, err, cfn.ExceptionInvalidChangeSetStatus, "")
+	assertException(t, err, cfndriver.ExceptionInvalidChangeSetStatus, "")
 }
 
 // GetTemplateSummary on a stack still in review summarizes the template of

@@ -3,7 +3,6 @@ package cloudformation
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"maps"
 	"slices"
 	"strings"
@@ -12,6 +11,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	cfn "github.com/stackshy/cloudemu/v2/services/cloudformation"
+	cfndriver "github.com/stackshy/cloudemu/v2/services/cloudformation/driver"
 )
 
 // Error and status texts of the change set operations.
@@ -410,7 +410,8 @@ func (sd *stackRef) addChangeSet(rec *changeSetRecord) error {
 
 	return sd.tryEdit(func(cur *stackData) error {
 		if cur.changeSet(func(other *cfn.ChangeSet) bool { return other.Name == cs.Name }) != nil {
-			return cfn.NewException(cfn.ExceptionAlreadyExists, cerrors.Newf(cerrors.AlreadyExists, msgChangeSetExists, cs.Name))
+			return cerrors.NewReasonf(cerrors.AlreadyExists, cfndriver.ExceptionAlreadyExists,
+				msgChangeSetExists, cs.Name)
 		}
 
 		review := cur.stack.Status == cfn.StatusReviewInProgress
@@ -429,8 +430,8 @@ func (sd *stackRef) addChangeSet(rec *changeSetRecord) error {
 }
 
 func changeSetNotFound(nameOrID string) error {
-	return cfn.NewException(cfn.ExceptionChangeSetNotFound,
-		cerrors.Newf(cerrors.NotFound, msgChangeSetNotFound, nameOrID))
+	return cerrors.NewReasonf(cerrors.NotFound, cfndriver.ExceptionChangeSetNotFound,
+		msgChangeSetNotFound, nameOrID)
 }
 
 // lookupChangeSet finds a change set by ARN, or by name within stackName.
@@ -647,13 +648,13 @@ func executable(rec *changeSetRecord) error {
 	cs := &rec.ChangeSet
 
 	if cs.Status != cfn.ChangeSetStatusCreateComplete {
-		return cfn.NewException(cfn.ExceptionInvalidChangeSetStatus,
-			cerrors.Newf(cerrors.FailedPrecondition, msgCannotExecuteStatus, cs.ID, cs.Status))
+		return cerrors.NewReasonf(cerrors.FailedPrecondition, cfndriver.ExceptionInvalidChangeSetStatus,
+			msgCannotExecuteStatus, cs.ID, cs.Status)
 	}
 
 	if cs.ExecutionStatus != cfn.ExecutionAvailable {
-		return cfn.NewException(cfn.ExceptionInvalidChangeSetStatus,
-			cerrors.Newf(cerrors.FailedPrecondition, msgCannotExecuteExec, cs.ID, cs.ExecutionStatus))
+		return cerrors.NewReasonf(cerrors.FailedPrecondition, cfndriver.ExceptionInvalidChangeSetStatus,
+			msgCannotExecuteExec, cs.ID, cs.ExecutionStatus)
 	}
 
 	return nil
@@ -815,8 +816,7 @@ func (m *Mock) DeleteChangeSet(ctx context.Context, in *cfn.DeleteChangeSetInput
 
 	sd, rec, err := m.lookupChangeSet(in.ChangeSetName, in.StackName)
 
-	var named *cfn.ExceptionError
-	if errors.As(err, &named) && named.Exception() == cfn.ExceptionChangeSetNotFound && in.StackName != "" &&
+	if cerrors.ReasonOf(err) == cfndriver.ExceptionChangeSetNotFound && in.StackName != "" &&
 		!strings.HasPrefix(in.ChangeSetName, "arn:") {
 		if _, serr := m.activeStack(in.StackName); serr != nil {
 			return cerrors.Newf(cerrors.InvalidArgument, msgStackMissing, in.StackName)
@@ -833,8 +833,8 @@ func (m *Mock) DeleteChangeSet(ctx context.Context, in *cfn.DeleteChangeSetInput
 
 	return m.ref(sd).tryEdit(func(cur *stackData) error {
 		if r := cur.changeSetByID(id); r != nil && r.ChangeSet.ExecutionStatus == cfn.ExecutionInProgress {
-			return cfn.NewException(cfn.ExceptionInvalidChangeSetStatus,
-				cerrors.Newf(cerrors.FailedPrecondition, msgCannotDelete, id, r.ChangeSet.ExecutionStatus))
+			return cerrors.NewReasonf(cerrors.FailedPrecondition, cfndriver.ExceptionInvalidChangeSetStatus,
+				msgCannotDelete, id, r.ChangeSet.ExecutionStatus)
 		}
 
 		cur.changeSets = slices.DeleteFunc(cur.changeSets, func(r *changeSetRecord) bool { return r.ChangeSet.ID == id })

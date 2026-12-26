@@ -84,42 +84,42 @@ Content-Type: text/xml
 <ErrorResponse xmlns="http://cloudformation.amazonaws.com/doc/2010-05-15/"><Error><Type>Sender</Type><Code>ConcurrentModification</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 [reasons]
-## writeErr NewException(AlreadyExistsException)
+## writeErr reason(AlreadyExistsException)
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
 <ErrorResponse xmlns="http://cloudformation.amazonaws.com/doc/2010-05-15/"><Error><Type>Sender</Type><Code>AlreadyExistsException</Code><Message></Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
-## writeErr NewException(ChangeSetNotFound)
+## writeErr reason(ChangeSetNotFound)
 status: 404
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
 <ErrorResponse xmlns="http://cloudformation.amazonaws.com/doc/2010-05-15/"><Error><Type>Sender</Type><Code>ChangeSetNotFound</Code><Message></Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
-## writeErr NewException(InsufficientCapabilitiesException)
+## writeErr reason(InsufficientCapabilitiesException)
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
 <ErrorResponse xmlns="http://cloudformation.amazonaws.com/doc/2010-05-15/"><Error><Type>Sender</Type><Code>InsufficientCapabilitiesException</Code><Message></Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
-## writeErr NewException(InvalidChangeSetStatus)
+## writeErr reason(InvalidChangeSetStatus)
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
 <ErrorResponse xmlns="http://cloudformation.amazonaws.com/doc/2010-05-15/"><Error><Type>Sender</Type><Code>InvalidChangeSetStatus</Code><Message></Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
-## writeErr NewException(LimitExceededException)
+## writeErr reason(LimitExceededException)
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
 <ErrorResponse xmlns="http://cloudformation.amazonaws.com/doc/2010-05-15/"><Error><Type>Sender</Type><Code>LimitExceededException</Code><Message></Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
-## writeErr NewException(TokenAlreadyExistsException)
+## writeErr reason(TokenAlreadyExistsException)
 status: 400
 Content-Type: text/xml
 
