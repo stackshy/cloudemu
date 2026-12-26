@@ -49,6 +49,9 @@ const errorKey = "error"
 // statusKey is the JSON field that says what an endpoint did.
 const statusKey = "status"
 
+// statusStopped is the status of a stopped fault.
+const statusStopped = "stopped"
+
 // Backend is a hot-swappable http.Handler. Requests read the current handler
 // under a read lock; Swap replaces it under a write lock. A zero Backend is not
 // usable; construct with NewBackend.
@@ -231,6 +234,7 @@ func (c *Control) serveControl(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]string{errorKey: err.Error()})
 			return
 		}
+
 		writeJSON(w, http.StatusOK, map[string]any{statusKey: "seeded", "applied": applied})
 	case "snapshot":
 		c.serveSnapshot(w, r)
