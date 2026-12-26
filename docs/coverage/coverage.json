@@ -5094,6 +5094,10 @@
         "doc": "CancelExecution cancels the tasks of the named execution that have not"
       },
       {
+        "name": "CancelExecutionWithOptions",
+        "doc": "CancelExecutionWithOptions is CancelExecution with an etag precondition"
+      },
+      {
         "name": "CreateJob",
         "doc": "CreateJob stores a job spec. It does not run anything; RunJob does."
       },
@@ -5106,6 +5110,10 @@
         "doc": "DeleteExecution removes an execution and returns the removed value."
       },
       {
+        "name": "DeleteExecutionWithOptions",
+        "doc": "DeleteExecutionWithOptions is DeleteExecution with an etag precondition"
+      },
+      {
         "name": "DeleteJob",
         "doc": "DeleteJob removes a job and stops any container workloads its executions"
       },
@@ -5116,6 +5124,10 @@
       {
         "name": "DeleteRevision",
         "doc": "DeleteRevision removes a single revision of a service."
+      },
+      {
+        "name": "DeleteRevisionWithOptions",
+        "doc": "DeleteRevisionWithOptions is DeleteRevision with an etag precondition and"
       },
       {
         "name": "DeleteService",
