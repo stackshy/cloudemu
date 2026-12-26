@@ -27,11 +27,11 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/azure/resourcegroups"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
 const (
@@ -40,7 +40,6 @@ const (
 	typeNSG        = "networkSecurityGroups"
 	typeRouteTable = "routeTables"
 	typePublicIP   = "publicIPAddresses"
-	typeLocations  = "locations"
 	// internalTagPrefix marks the wire-internal bookkeeping tags (ARM name /
 	// resource-group anchors, association references) the (rg, name) lookups
 	// depend on; stripInternal hides them from responses and an UpdateTags PATCH
@@ -133,8 +132,7 @@ func (h *Handler) Matches(r *http.Request) bool {
 }
 
 // claims returns true for ARM URLs targeting Microsoft.Network/virtualNetworks
-// or networkSecurityGroups (and the locations operationStatuses sub-path used
-// by async polling).
+// or another type the handler serves.
 func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
@@ -147,7 +145,7 @@ func (*Handler) claims(r *http.Request) bool {
 
 	switch rp.ResourceType {
 	case typeVNet, typeNSG, typeRouteTable, typePublicIP, typePublicIPPrefix, typeNIC, typeNATGateway, typeASG,
-		typeVNGateway, typeLNGateway, typeConnection, typePrivateEndpoint, typePrivateLinkService, typeLocations:
+		typeVNGateway, typeLNGateway, typeConnection, typePrivateEndpoint, typePrivateLinkService:
 		return true
 	}
 
@@ -170,7 +168,6 @@ func (h *Handler) Routes() []server.Route {
 		typeConnection,
 		typePrivateEndpoint,
 		typePrivateLinkService,
-		typeLocations,
 		netdriver.AzureTypeNetworkWatchers,
 		netdriver.AzureTypeDdosProtectionPlans,
 		netdriver.AzureTypeVirtualWans,
@@ -187,18 +184,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if serveLocationsOperationStatus(w, rp) {
-		return
-	}
-
 	if r.Method == http.MethodPut && rp.ResourceName != "" {
 		// The Network resource provider answers 201 on create and 200 on
 		// replace, each with Azure-AsyncOperation.
-		azurearm.ServePut(w, r, rp, azurearm.PutTarget{Provider: providerName, DefaultLocation: defaultLoc, OperationID: idgen.UUID},
-			func(pw http.ResponseWriter, pr *http.Request) {
-				prp, _ := azurearm.ParsePath(pr.URL.Path)
-				h.routeByResourceType(pw, pr, prp)
-			})
+		azurearm.ServePut(w, r, func(pw http.ResponseWriter, pr *http.Request) {
+			prp, _ := azurearm.ParsePath(pr.URL.Path)
+			h.routeByResourceType(pw, pr, prp)
+		})
 
 		return
 	}
@@ -208,7 +200,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // routeByResourceType dispatches to the per-type router. Split out of ServeHTTP
 // so the dispatch stays under the cyclomatic-complexity gate as resource types
-// are added (the same reason serveLocationsOperationStatus is separate).
+// are added.
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) routeByResourceType(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
@@ -268,25 +260,6 @@ func (h *Handler) routeGatewayResourceType(w http.ResponseWriter, r *http.Reques
 	default:
 		return false
 	}
-
-	return true
-}
-
-// serveLocationsOperationStatus answers the locations/operationStatuses poll
-// URL that async (202) operations point at, reporting Succeeded. It returns true
-// when it handled the request. Split out of ServeHTTP so the main dispatch stays
-// under the cyclomatic-complexity gate as resource types are added.
-//
-//nolint:gocritic // rp is a request-scoped value
-func serveLocationsOperationStatus(w http.ResponseWriter, rp azurearm.ResourcePath) bool {
-	if rp.ResourceType != typeLocations || rp.SubResource != "operationStatuses" {
-		return false
-	}
-
-	azurearm.WriteJSON(w, http.StatusOK, map[string]string{
-		"name":   rp.SubResourceName,
-		"status": "Succeeded",
-	})
 
 	return true
 }
@@ -470,7 +443,7 @@ func (h *Handler) createVNet(w http.ResponseWriter, r *http.Request, rp azurearm
 		return
 	}
 
-	writeAcceptedAsync(w, r, rp.Subscription, "vnet-create-"+rp.ResourceName, h.vnetResponse(r.Context(), info, rp))
+	writeAcceptedAsync(w, r, h.vnetResponse(r.Context(), info, rp))
 }
 
 // invalidCIDRMessage returns the ARM message for the first prefix that is not
@@ -690,7 +663,7 @@ func (h *Handler) updateInlineSubnet(
 	prefixes := sub.Properties.addressPrefixList()
 	cidr := primaryPrefix(prefixes)
 
-	if cidr != "" && cidr != existing.CIDRBlock {
+	if cidr != "" {
 		if verr := h.validateSubnetCIDRs(ctx, vpcID, sub.Name, prefixes); verr != nil {
 			return verr
 		}
@@ -861,7 +834,7 @@ func (h *Handler) deleteVNet(w http.ResponseWriter, r *http.Request, rp azurearm
 		return
 	}
 
-	writeAcceptedAsync(w, r, rp.Subscription, "vnet-delete-"+rp.ResourceName, nil)
+	writeAcceptedAsync(w, r, nil)
 }
 
 // PurgePhase orders this purger in the resource-group cascade: virtual networks
@@ -1130,7 +1103,7 @@ func (h *Handler) createSubnet(w http.ResponseWriter, r *http.Request, rp azurea
 
 	body := toSubnetResponse(info, rp)
 
-	writeAcceptedAsync(w, r, rp.Subscription, "subnet-create-"+rp.SubResourceName, body)
+	writeAcceptedAsync(w, r, body)
 }
 
 // resolveSubnetNATGateway validates and resolves an optional natGateway
@@ -1237,13 +1210,13 @@ func (h *Handler) upsertSubnet(
 }
 
 // updateExistingSubnet applies an in-place CreateOrUpdate to an existing subnet:
-// it changes the address prefix when it differs and REPLACES the NSG / NAT
+// it writes the address prefix and REPLACES the NSG / NAT
 // gateway associations from the request body (an omitted reference, empty id,
 // clears that association, matching ARM's full-replacement semantics).
 func (h *Handler) updateExistingSubnet(
 	ctx context.Context, existing *netdriver.SubnetInfo, cidr, prefixTag, natGatewayID, nsgID, routeTableID string,
 ) (*netdriver.SubnetInfo, error) {
-	if cidr != "" && cidr != existing.CIDRBlock {
+	if cidr != "" {
 		if u, ok := h.net.(netdriver.SubnetCIDRUpdater); ok {
 			if err := u.UpdateSubnetCIDR(ctx, existing.ID, cidr); err != nil {
 				return nil, err
@@ -1424,7 +1397,7 @@ func (h *Handler) deleteSubnet(w http.ResponseWriter, r *http.Request, rp azurea
 		return
 	}
 
-	writeAcceptedAsync(w, r, rp.Subscription, "subnet-delete-"+rp.SubResourceName, nil)
+	writeAcceptedAsync(w, r, nil)
 }
 
 // subnetFree returns ARM's InUseSubnetCannotBeDeleted error when a NIC
@@ -1572,7 +1545,7 @@ func (h *Handler) createNSG(w http.ResponseWriter, r *http.Request, rp azurearm.
 		})
 	}
 
-	writeAcceptedAsync(w, r, rp.Subscription, "nsg-create-"+rp.ResourceName, h.nsgResponse(r.Context(), info, rp))
+	writeAcceptedAsync(w, r, h.nsgResponse(r.Context(), info, rp))
 }
 
 // upsertNSG reuses an existing NSG of the same name (idempotent re-PUT) or
@@ -1600,7 +1573,7 @@ func (h *Handler) upsertNSG(ctx context.Context, rg, name string,
 	if len(vpcs) > 0 {
 		anchor = vpcs[0].ID
 	} else {
-		v, vErr := h.net.CreateVPC(ctx, netdriver.VPCConfig{
+		v, vErr := h.net.CreateVPC(opdriver.WithoutSlot(ctx), netdriver.VPCConfig{
 			CIDRBlock: "10.0.0.0/16",
 			Tags:      map[string]string{armSyntheticAnchorTag: "true"},
 		})
@@ -1697,7 +1670,7 @@ func (h *Handler) deleteNSG(w http.ResponseWriter, r *http.Request, rp azurearm.
 		return
 	}
 
-	writeAcceptedAsync(w, r, rp.Subscription, "nsg-delete-"+rp.ResourceName, nil)
+	writeAcceptedAsync(w, r, nil)
 }
 
 // PublicIP operations.
@@ -1788,7 +1761,7 @@ func (h *Handler) createPublicIP(w http.ResponseWriter, r *http.Request, rp azur
 
 	body := h.toPublicIPResponse(r.Context(), info, rp)
 
-	writeAcceptedAsync(w, r, rp.Subscription, "publicip-create-"+rp.ResourceName, body)
+	writeAcceptedAsync(w, r, body)
 }
 
 // upsertPublicIP reuses an existing public IP of the same name (idempotent
@@ -1872,7 +1845,7 @@ func (h *Handler) deletePublicIP(w http.ResponseWriter, r *http.Request, rp azur
 		return
 	}
 
-	writeAcceptedAsync(w, r, rp.Subscription, "publicip-delete-"+rp.ResourceName, nil)
+	writeAcceptedAsync(w, r, nil)
 }
 
 // listPublicIPs lists public IPs in rp's resource group, or every public IP in
@@ -2369,25 +2342,13 @@ func (h *Handler) publicIPConfigurationRef(ctx context.Context, sub, publicIPARM
 //
 // We use sync-200-with-body for creates (when body is non-nil) and
 // 202-with-async-header for deletes.
-func writeAcceptedAsync(w http.ResponseWriter, r *http.Request, sub, opID string, body any) {
+func writeAcceptedAsync(w http.ResponseWriter, r *http.Request, body any) {
 	if body != nil {
 		azurearm.WriteJSON(w, http.StatusOK, body)
 		return
 	}
 
-	scheme := "http"
-	if r.TLS != nil {
-		scheme = "https"
-	}
-
-	statusURL := scheme + "://" + r.Host +
-		"/subscriptions/" + sub +
-		"/providers/Microsoft.Network/locations/eastus/operationStatuses/" + opID +
-		"?api-version=2023-09-01"
-
-	w.Header().Set("Azure-AsyncOperation", statusURL)
-	w.Header().Set("Location", statusURL)
-	w.Header().Set("Retry-After", "0")
+	azurearm.AcceptAsync(w, r)
 	w.WriteHeader(http.StatusAccepted)
 }
 

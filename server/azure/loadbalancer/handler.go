@@ -58,7 +58,6 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
@@ -138,12 +137,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if r.Method == http.MethodPut && rp.ResourceName != "" {
-		azurearm.ServePut(w, r, rp,
-			azurearm.PutTarget{Provider: providerName, DefaultLocation: defaultLBLocation, OperationID: idgen.UUID},
-			func(pw http.ResponseWriter, pr *http.Request) {
-				prp, _ := azurearm.ParsePath(pr.URL.Path)
-				h.route(pw, pr, &prp)
-			})
+		azurearm.ServePut(w, r, func(pw http.ResponseWriter, pr *http.Request) {
+			prp, _ := azurearm.ParsePath(pr.URL.Path)
+			h.route(pw, pr, &prp)
+		})
 
 		return
 	}

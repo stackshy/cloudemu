@@ -8,6 +8,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/providers/azure"
 	"github.com/stackshy/cloudemu/v2/providers/azure/aks"
 	"github.com/stackshy/cloudemu/v2/providers/azure/apimanagement"
 	"github.com/stackshy/cloudemu/v2/providers/azure/armdeployments"
@@ -25,7 +26,11 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/azure/virtualmachines"
 	"github.com/stackshy/cloudemu/v2/providers/azure/vnet"
 	"github.com/stackshy/cloudemu/v2/providers/operations"
+	aksdriver "github.com/stackshy/cloudemu/v2/services/aks/driver"
+	apimdriver "github.com/stackshy/cloudemu/v2/services/apimanagement/driver"
+	deploydriver "github.com/stackshy/cloudemu/v2/services/armdeployments/driver"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
+	appsdriver "github.com/stackshy/cloudemu/v2/services/containerapps/driver"
 	cpgdriver "github.com/stackshy/cloudemu/v2/services/cosmospostgresql/driver"
 	ehdriver "github.com/stackshy/cloudemu/v2/services/eventhub/driver"
 	kustodriver "github.com/stackshy/cloudemu/v2/services/kusto/driver"
@@ -36,6 +41,7 @@ import (
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
+	sqlvmdriver "github.com/stackshy/cloudemu/v2/services/sqlvirtualmachine/driver"
 	synapsedriver "github.com/stackshy/cloudemu/v2/services/synapse/driver"
 )
 
@@ -140,7 +146,7 @@ func TestClusterOperations(t *testing.T) {
 
 		return []opStep{
 			{name: "create", call: func(ctx context.Context) error {
-				return errOf(m.CreateOrUpdateCluster(ctx, aks.ClusterInput{Subscription: opSub, ResourceGroup: opRG, Name: "c", Location: west}))
+				return errOf(m.CreateOrUpdateCluster(ctx, aksdriver.ClusterInput{Subscription: opSub, ResourceGroup: opRG, Name: "c", Location: west}))
 			}},
 			{"stop", func(ctx context.Context) error { return errOf(m.StopCluster(ctx, opRG, "c")) }, "stop", "eastus", statusOnly, target},
 			{"start", func(ctx context.Context) error { return errOf(m.StartCluster(ctx, opRG, "c")) }, "start", "eastus", statusOnly, target},
@@ -152,7 +158,7 @@ func TestContainerAppsOperations(t *testing.T) {
 	checkOperations(t, "Microsoft.App", func(e opEnv) []opStep {
 		m := containerapps.NewAPI(containerapps.New(e.opts), e.chain, "containerapps")
 		env := func(ctx context.Context) error {
-			return errOf2(m.CreateOrUpdateEnvironment(ctx, opSub, opRG, "env", containerapps.EnvironmentInput{Location: "West US 2"}))
+			return errOf2(m.CreateOrUpdateEnvironment(ctx, opSub, opRG, "env", appsdriver.EnvironmentInput{Location: "West US 2"}))
 		}
 		envID := "/subscriptions/" + opSub + "/resourceGroups/" + opRG + "/providers/Microsoft.App/managedEnvironments/env"
 
@@ -160,11 +166,11 @@ func TestContainerAppsOperations(t *testing.T) {
 			{"environment", env, "create", west, statusOnly, "/managedEnvironments/env"},
 			{name: "environment again", call: env},
 			{"app", func(ctx context.Context) error {
-				return errOf2(m.CreateOrUpdateApp(ctx, opSub, opRG, "app", &containerapps.AppInput{Location: west, EnvironmentID: envID}))
+				return errOf2(m.CreateOrUpdateApp(ctx, opSub, opRG, "app", &appsdriver.AppInput{Location: west, EnvironmentID: envID}))
 			}, "create", west, statusOnly, "/containerApps/app"},
 			{"job", func(ctx context.Context) error {
-				return errOf2(m.CreateOrUpdateJob(ctx, opSub, opRG, "job", &containerapps.JobInput{
-					EnvironmentID: envID, Configuration: containerapps.JobConfiguration{ReplicaTimeout: 60},
+				return errOf2(m.CreateOrUpdateJob(ctx, opSub, opRG, "job", &appsdriver.JobInput{
+					EnvironmentID: envID, Configuration: appsdriver.JobConfiguration{ReplicaTimeout: 60},
 				}))
 			}, "create", "eastus", statusOnly, "/jobs/job"},
 		}
@@ -175,7 +181,7 @@ func TestAPIManagementOperations(t *testing.T) {
 	checkOperations(t, "Microsoft.ApiManagement", func(e opEnv) []opStep {
 		m := apimanagement.NewAPI(apimanagement.New(e.opts), e.chain, "apimanagement")
 		sku, capacity := "Developer", int32(1)
-		in := &apimanagement.ServiceInput{
+		in := &apimdriver.ServiceInput{
 			SkuName: &sku, SkuCapacity: &capacity,
 			Properties: json.RawMessage(`{"publisherName":"p","publisherEmail":"p@example.com"}`),
 		}
@@ -281,8 +287,8 @@ func TestSQLVirtualMachineOperations(t *testing.T) {
 
 		return []opStep{
 			{"create", func(ctx context.Context) error {
-				return errOf2(m.CreateOrUpdate(ctx, opSub, opRG, "vm", &sqlvirtualmachine.Input{
-					Location: west, Properties: sqlvirtualmachine.Properties{
+				return errOf2(m.CreateOrUpdate(ctx, opSub, opRG, "vm", &sqlvmdriver.Input{
+					Location: west, Properties: sqlvmdriver.Properties{
 						VirtualMachineResourceID: "/subscriptions/" + opSub + "/resourceGroups/" + opRG + "/providers/Microsoft.Compute/virtualMachines/vm",
 					},
 				}))
@@ -583,6 +589,8 @@ func TestComputeOperations(t *testing.T) {
 			accepted("start", "", func(ctx context.Context) error { return m.StartInstances(ctx, ids()) }),
 			accepted("restart", "", func(ctx context.Context) error { return m.RebootInstances(ctx, ids()) }),
 			accepted("assessPatches", "", func(ctx context.Context) error { return errOf(m.AssessPatches(ctx, vm)) }),
+			accepted("runCommand", "", func(ctx context.Context) error { return errOf(m.RunCommand(ctx, vm)) }),
+			accepted("reapply", "", func(ctx context.Context) error { return m.Reapply(ctx, vm) }),
 			accepted("deallocate", "", func(ctx context.Context) error { return m.Deallocate(ctx, vm) }),
 			accepted("delete", "", func(ctx context.Context) error { return m.DeleteInstances(ctx, ids()) }),
 			accepted("createOrUpdate", "", func(ctx context.Context) error {
@@ -620,12 +628,12 @@ func TestComputeOperations(t *testing.T) {
 func TestResourceManagerOperations(t *testing.T) {
 	checkOperations(t, "Microsoft.Resources", func(e opEnv) []opStep {
 		m := armdeployments.NewAPI(armdeployments.New(), e.chain, "armdeployments")
-		d := &armdeployments.Deployment{Subscription: opSub, ResourceGroup: opRG, Name: "d", CorrelationID: "C-1"}
+		d := &deploydriver.Deployment{Subscription: opSub, ResourceGroup: opRG, Name: "d", CorrelationID: "C-1"}
 		drop := func(ctx context.Context) error { return errOf(m.DeleteDeployment(ctx, opSub, opRG, "d")) }
 
 		return []opStep{
 			{"deploy", func(ctx context.Context) error {
-				return errOf(m.PutDeployment(ctx, d))
+				return errOf(m.CreateOrUpdateDeployment(ctx, d))
 			}, armdeployments.OperationDeploy, "", statusOnly, "/deployments/d"},
 			{"delete", drop, armdeployments.OperationDelete, "", locationOnly, "/deployments/d"},
 			{name: "delete again", call: drop},
@@ -665,5 +673,32 @@ func TestFailedCallLeavesNoOperation(t *testing.T) {
 
 	if ops, err := reg.ListOperations(t.Context(), opSub, opdriver.Filter{}); err != nil || len(ops) != 0 {
 		t.Errorf("operations = %+v, %v; want none", ops, err)
+	}
+}
+
+// TestFactoryRecordsMarkedOperations: a marked method called through the
+// factory's API leaves its record.
+func TestFactoryRecordsMarkedOperations(t *testing.T) {
+	p := azure.New()
+	ctx := scope.WithSubscription(t.Context(), opSub)
+
+	disk, err := p.VirtualMachines.CreateVolume(ctx, computedriver.VolumeConfig{Size: 8})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := p.VirtualMachines.DeleteVolume(ctx, disk.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	ops, err := p.Operations.ListOperations(ctx, opSub, opdriver.Filter{Service: "Microsoft.Compute"})
+	if err != nil || len(ops) != 2 {
+		t.Fatalf("operations = %+v, %v; want a create and a delete", ops, err)
+	}
+
+	for _, op := range ops {
+		if op.Target != disk.ID || op.Kind != opdriver.KindARM {
+			t.Errorf("operation = %+v, want one on %s", op, disk.ID)
+		}
 	}
 }

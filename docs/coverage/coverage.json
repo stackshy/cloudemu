@@ -1071,9 +1071,6 @@
     "interface": "provider-native",
     "operations": [
       {
-        "name": "ARMID"
-      },
-      {
         "name": "CheckNameAvailability"
       },
       {
@@ -1102,9 +1099,6 @@
       },
       {
         "name": "DiscoverServices"
-      },
-      {
-        "name": "Endpoints"
       },
       {
         "name": "GetAPI"
@@ -1164,9 +1158,6 @@
         "name": "PutResource"
       },
       {
-        "name": "RegionalGatewayURL"
-      },
-      {
         "name": "ResourceSecrets"
       },
       {
@@ -1184,12 +1175,6 @@
     "service": "appconfiguration",
     "interface": "provider-native",
     "operations": [
-      {
-        "name": "ARMID"
-      },
-      {
-        "name": "ConnectionString"
-      },
       {
         "name": "CreateOrUpdate"
       },
@@ -1835,6 +1820,10 @@
       {
         "name": "PurgeResourceGroup",
         "doc": "PurgeResourceGroup deletes every deployment of a resource group."
+      },
+      {
+        "name": "RecordWhatIf",
+        "doc": "RecordWhatIf takes the finished preview of the deployment at scope, its"
       }
     ],
     "optionalCapabilities": [
@@ -1864,9 +1853,6 @@
         "name": "DeleteCluster"
       },
       {
-        "name": "Error"
-      },
-      {
         "name": "GetCluster"
       },
       {
@@ -1883,9 +1869,6 @@
       },
       {
         "name": "PurgeResourceGroup"
-      },
-      {
-        "name": "Unwrap"
       },
       {
         "name": "UpdateCluster"
@@ -3316,9 +3299,6 @@
     "interface": "provider-native",
     "operations": [
       {
-        "name": "ARMID"
-      },
-      {
         "name": "AccountExists"
       },
       {
@@ -4670,9 +4650,6 @@
     "service": "chaosstudio",
     "interface": "provider-native",
     "operations": [
-      {
-        "name": "ARMID"
-      },
       {
         "name": "CreateOrUpdate"
       },
@@ -6089,9 +6066,6 @@
     "interface": "provider-native",
     "operations": [
       {
-        "name": "ARMID"
-      },
-      {
         "name": "CreateOrUpdate"
       },
       {
@@ -6110,13 +6084,7 @@
         "name": "ListBySubscription"
       },
       {
-        "name": "PrimaryConnectionString"
-      },
-      {
         "name": "PurgeResourceGroup"
-      },
-      {
-        "name": "SecondaryConnectionString"
       }
     ],
     "providers": {
@@ -7168,9 +7136,6 @@
     "interface": "provider-native",
     "operations": [
       {
-        "name": "ARMID"
-      },
-      {
         "name": "ActivateRevision"
       },
       {
@@ -7210,9 +7175,6 @@
         "name": "DiscoverJobs"
       },
       {
-        "name": "DomainVerificationID"
-      },
-      {
         "name": "GetApp"
       },
       {
@@ -7232,9 +7194,6 @@
       },
       {
         "name": "GetRevision"
-      },
-      {
-        "name": "Identity"
       },
       {
         "name": "ListAppSecrets"
@@ -7834,6 +7793,96 @@
           {
             "name": "UpdateContributorInsights",
             "doc": "UpdateContributorInsights enables or disables Contributor Insights for the"
+          }
+        ]
+      },
+      {
+        "name": "CosmosMeta",
+        "doc": "CosmosMeta is the Cosmos resource state beside the item tables: databases,",
+        "operations": [
+          {
+            "name": "ContainerSettings"
+          },
+          {
+            "name": "ContainerUpdatedAt"
+          },
+          {
+            "name": "DatabaseExists"
+          },
+          {
+            "name": "DatabaseKeys"
+          },
+          {
+            "name": "DatabaseUpdatedAt"
+          },
+          {
+            "name": "DeleteContainer"
+          },
+          {
+            "name": "DeleteDatabase"
+          },
+          {
+            "name": "DeleteRoleAssignment"
+          },
+          {
+            "name": "DeleteRoleDefinition"
+          },
+          {
+            "name": "DeleteScript"
+          },
+          {
+            "name": "GetRoleAssignment"
+          },
+          {
+            "name": "GetRoleDefinition"
+          },
+          {
+            "name": "GetScript"
+          },
+          {
+            "name": "ListRoleAssignments"
+          },
+          {
+            "name": "ListRoleDefinitions"
+          },
+          {
+            "name": "ListScripts"
+          },
+          {
+            "name": "MongoSettings"
+          },
+          {
+            "name": "Offer"
+          },
+          {
+            "name": "OfferKeys"
+          },
+          {
+            "name": "PurgeAccount"
+          },
+          {
+            "name": "PutDatabase"
+          },
+          {
+            "name": "PutRoleAssignment"
+          },
+          {
+            "name": "PutRoleDefinition"
+          },
+          {
+            "name": "PutScript"
+          },
+          {
+            "name": "RegisterDatabase"
+          },
+          {
+            "name": "SetContainerSettings"
+          },
+          {
+            "name": "SetMongoSettings"
+          },
+          {
+            "name": "SetOffer"
           }
         ]
       },
@@ -18095,6 +18144,21 @@
     "providers": {}
   },
   {
+    "service": "operations-azure",
+    "interface": "provider-native",
+    "operations": [
+      {
+        "name": "GetOperationResult"
+      },
+      {
+        "name": "GetOperationStatus"
+      }
+    ],
+    "providers": {
+      "azure": "Operations"
+    }
+  },
+  {
     "service": "parameterstore",
     "interface": "ParameterStore",
     "operations": [
@@ -19667,7 +19731,7 @@
       },
       {
         "name": "DeleteResourceGroup",
-        "doc": "DeleteResourceGroup deletes the group record, not the resources in it, and"
+        "doc": "DeleteResourceGroup deletes the group and runs purge to delete what is in it."
       },
       {
         "name": "GetResourceGroup"
@@ -19675,6 +19739,10 @@
       {
         "name": "ListResourceGroups",
         "doc": "ListResourceGroups lists a subscription's groups, ordered by name."
+      },
+      {
+        "name": "RecordMove",
+        "doc": "RecordMove is called once resources of the group moved, or were checked for a"
       },
       {
         "name": "UpdateResourceGroup",
