@@ -2,7 +2,6 @@ package pubsub
 
 import (
 	"encoding/base64"
-	"encoding/json"
 	"net/http"
 	"strconv"
 	"strings"
@@ -75,35 +74,3 @@ func messageSize(m *pubsubMessage) int {
 
 	return n
 }
-
-// deliveryConfigCount counts how many of the mutually exclusive delivery
-// configs (push, BigQuery, Cloud Storage, Bigtable) the subscription sets.
-func deliveryConfigCount(s *subscription) int {
-	n := 0
-
-	for _, raw := range []json.RawMessage{s.PushConfig, s.BigqueryConfig, s.CloudStorageConfig, s.BigtableConfig} {
-		if configSet(raw) {
-			n++
-		}
-	}
-
-	return n
-}
-
-// configSet reports whether raw is a non-empty config object. Absent, null and
-// {} mean "not set"; a pushConfig whose pushEndpoint is empty is the explicit
-// pull marker and also counts as not set.
-func configSet(raw json.RawMessage) bool {
-	var m map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &m); err != nil || len(m) == 0 {
-		return false
-	}
-
-	if ep, ok := m["pushEndpoint"]; ok && string(ep) == `""` && len(m) == 1 {
-		return false
-	}
-
-	return true
-}
-
-const deliveryConflictMsg = "Only one of push_config, bigquery_config, cloud_storage_config or bigtable_config may be set."

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"net/http/httptest"
+	"slices"
 	"testing"
 
 	"google.golang.org/api/option"
@@ -118,4 +119,63 @@ func TestPubSubTopicAndSchemaAfterRestore(t *testing.T) {
 	if err != nil || len(queues) != 1 || queues[0].Tags["env"] != "prod" {
 		t.Errorf("library view = %+v, %v; want the patched label", queues, err)
 	}
+}
+
+// TestPubSubAckAfterRestore pulls and acknowledges with the SDK on a provider
+// that went back to an older snapshot. An ack id handed out before the restore,
+// also one from after the snapshot, names no message after it, so an open
+// message is delivered again.
+func TestPubSubAckAfterRestore(t *testing.T) {
+	const (
+		topicRes = "projects/demo/topics/orders"
+		subRes   = "projects/demo/subscriptions/worker"
+	)
+
+	ctx := context.Background()
+	src := cloudemu.NewGCP()
+	svc := sdkServiceFor(t, src)
+
+	mustTopic(t, svc, topicRes)
+	mustSub(t, svc, subRes, &pubsubv1.Subscription{Topic: topicRes})
+	publish(t, svc, topicRes, text("done"), text("open"))
+
+	_, ids := pullData(t, svc, subRes)
+	if len(ids) != 2 {
+		t.Fatalf("pulled %d messages, want 2", len(ids))
+	}
+
+	ack(t, svc, subRes, ids[:1])
+
+	seg, err := snapshottest.Take(ctx, src.PubSub, snapshot.Options{})
+	if err != nil {
+		t.Fatalf("snapshot: %v", err)
+	}
+
+	publish(t, svc, topicRes, text("later"))
+
+	ids = append(ids, wantData(t, svc, subRes, "later")...)
+
+	dst := cloudemu.NewGCP()
+	if err = dst.PubSub.Restore(ctx, seg); err != nil {
+		t.Fatalf("restore: %v", err)
+	}
+
+	svc = sdkServiceFor(t, dst)
+
+	data, newIDs := pullData(t, svc, subRes)
+	if len(data) != 1 || data[0] != "open" || slices.Contains(ids, newIDs[0]) {
+		t.Fatalf("after restore pulled %v with %v, want open under an id not in %v", data, newIDs, ids)
+	}
+
+	ack(t, svc, subRes, ids)
+
+	if _, err = svc.Projects.Subscriptions.ModifyAckDeadline(subRes, &pubsubv1.ModifyAckDeadlineRequest{
+		AckIds: newIDs, ForceSendFields: []string{"AckDeadlineSeconds"},
+	}).Context(ctx).Do(); err != nil {
+		t.Fatalf("return the message: %v", err)
+	}
+
+	again := wantData(t, svc, subRes, "open")
+	ack(t, svc, subRes, again)
+	wantData(t, svc, subRes, "")
 }

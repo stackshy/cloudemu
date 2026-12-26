@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/pubsublimits"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
 	"github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
@@ -42,6 +43,10 @@ type topicLog struct {
 	Base     int                    `json:"base,omitempty"`
 	Messages []driver.PubSubMessage `json:"messages,omitempty"`
 }
+
+func topicName(project, name string) string { return idgen.GCPID(project, "topics", name) }
+
+func (m *Mock) hasTopic(project, name string) bool { return m.queues.Has(topicURL(project, name)) }
 
 func topicURL(project, name string) string {
 	return "projects/" + project + "/subscriptions/" + name
@@ -142,9 +147,9 @@ func (m *Mock) ListTopics(ctx context.Context) ([]driver.PubSubTopic, error) {
 	return out, nil
 }
 
-// DeleteTopic deletes a topic and keeps its message log.
+// DeleteTopic deletes a topic. Its message log and its subscriptions stay.
 func (m *Mock) DeleteTopic(ctx context.Context, name string) error {
-	if !m.queues.Delete(topicURL(m.project(ctx), name)) {
+	if !m.deleteQueue(topicURL(m.project(ctx), name)) {
 		return cerrors.Newf(cerrors.NotFound, "%s not found", name)
 	}
 
@@ -175,7 +180,8 @@ func (m *Mock) SetTopicIAMPolicy(
 	var stored *driver.PubSubIAMPolicy
 
 	err = qd.topic.Mutate(func(t *topicState) error {
-		stored, err = t.setPolicy(policy)
+		t.IAM, err = nextPolicy(t.IAM, policy)
+		stored = t.IAM.Clone()
 
 		return err
 	})
@@ -267,10 +273,17 @@ func (m *Mock) TopicLog(project, topic string) driver.PubSubTopicLog {
 //
 //cloudemu:nointercept retention drops delivered messages with it; no Pub/Sub operation
 func (m *Mock) TrimTopicLog(project, topic string, before int) {
-	m.logs.mu.Lock()
-	defer m.logs.mu.Unlock()
+	key := m.logKey(project, topic)
 
-	log, ok := m.logs.logs[m.logKey(project, topic)]
+	m.logs.trim(key, before)
+	m.subs.forgetBelow(key, before)
+}
+
+func (l *topicLogs) trim(key string, before int) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	log, ok := l.logs[key]
 	if !ok {
 		return
 	}
@@ -345,10 +358,9 @@ func updateTopic(settings *driver.PubSubTopicSettings, fields []string) func(*to
 	}
 }
 
-// setPolicy replaces the policy when the etag still matches, and returns a copy
-// of the new one.
-func (t *topicState) setPolicy(policy *driver.PubSubIAMPolicy) (*driver.PubSubIAMPolicy, error) {
-	current := currentPolicy(t.IAM).Etag
+// nextPolicy is the policy that replaces old, provided its etag still matches.
+func nextPolicy(old, policy *driver.PubSubIAMPolicy) (*driver.PubSubIAMPolicy, error) {
+	current := currentPolicy(old).Etag
 	if policy.Etag != "" && policy.Etag != current {
 		return nil, cerrors.NewReason(cerrors.FailedPrecondition, driver.PubSubEtagMismatch,
 			"there were concurrent policy changes; please retry the whole read-modify-write with the new etag")
@@ -360,9 +372,8 @@ func (t *topicState) setPolicy(policy *driver.PubSubIAMPolicy) (*driver.PubSubIA
 	}
 
 	next.Etag = resourceiam.NextEtag(current)
-	t.IAM = next
 
-	return next.Clone(), nil
+	return next, nil
 }
 
 // forgetSchema is the edit that points a topic of project at the deleted schema

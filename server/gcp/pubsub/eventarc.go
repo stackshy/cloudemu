@@ -24,13 +24,6 @@ const (
 	maxRedeliveriesPerTick = 100
 )
 
-// The backoff and retention Eventarc sets on the subscriptions it creates for
-// triggers: an event is retried for 24 hours.
-const (
-	triggerRetryPolicy = `{"minimumBackoff":"10s","maximumBackoff":"600s"}`
-	triggerRetention   = "86400s"
-)
-
 // TriggerDeliverer receives the messages of the subscriptions Eventarc manages,
 // reporting whether the trigger's destination accepted the message. message is
 // the PubsubMessage JSON. routed is set for an event Eventarc itself put on the
@@ -42,9 +35,8 @@ type TriggerDeliverer interface {
 // triggerJob is one message waiting to be delivered to a trigger, for the
 // state generation it was queued in.
 type triggerJob struct {
-	sub string
-	idx int
-	gen uint64
+	lease mqdriver.PubSubTriggerLease
+	gen   uint64
 }
 
 // SetTriggerDeliverer wires Eventarc, so a publish reaches the triggers
@@ -58,7 +50,9 @@ func (h *Handler) SetTriggerDeliverer(d TriggerDeliverer) {
 
 // TopicExists reports whether the topic, given by full resource name, exists.
 func (h *Handler) TopicExists(ctx context.Context, topic string) bool {
-	return h.topicExists(ctx, scope.FromPath(topic), shortName(topic)) == nil
+	_, err := h.ps.GetTopic(scope.WithProject(ctx, scope.FromPath(topic)), shortName(topic))
+
+	return err == nil
 }
 
 // CreateManagedTopic creates a topic for Eventarc.
@@ -79,43 +73,23 @@ func (h *Handler) CreateManagedSubscription(ctx context.Context, subscriptionRef
 		return cerrors.Newf(cerrors.NotFound, "Resource '%s' was not found", topic)
 	}
 
-	cfg := subscription{
-		Name: subscriptionRef, Topic: topic, AckDeadlineSeconds: defaultAckDeadlineSeconds,
-		RetryPolicy: json.RawMessage(triggerRetryPolicy), MessageRetentionDuration: triggerRetention,
-	}
-	applySubscriptionDefaults(&cfg)
-
-	key := h.keyFor(scope.FromPath(subscriptionRef), shortName(subscriptionRef))
-
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	if _, exists := h.subs[key]; exists {
+	err := h.ps.AddTriggerSubscription(subscriptionRef, topic, trigger)
+	if cerrors.IsAlreadyExists(err) {
 		return cerrors.Newf(cerrors.AlreadyExists, "Resource '%s' already exists", subscriptionRef)
 	}
 
-	h.newSub(key, h.keyFor(scope.FromPath(topic), shortName(topic)), &cfg, nil)
-	h.subs[key].trigger = trigger
-
-	return nil
+	return err
 }
 
 // DeleteManagedTopic removes a topic Eventarc created. A topic that is already
 // gone is left alone.
 func (h *Handler) DeleteManagedTopic(ctx context.Context, topic string) {
-	if h.ps.DeleteTopic(scope.WithProject(ctx, scope.FromPath(topic)), shortName(topic)) != nil {
-		return
-	}
-
-	h.orphanSubscriptions(h.keyFor(scope.FromPath(topic), shortName(topic)))
+	_ = h.ps.DeleteTopic(scope.WithProject(ctx, scope.FromPath(topic)), shortName(topic))
 }
 
 // DeleteManagedSubscription removes a trigger's subscription.
-func (h *Handler) DeleteManagedSubscription(_ context.Context, subscriptionRef string) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	delete(h.subs, h.keyFor(scope.FromPath(subscriptionRef), shortName(subscriptionRef)))
+func (h *Handler) DeleteManagedSubscription(ctx context.Context, subscriptionRef string) {
+	_ = h.ps.DeleteSubscription(scope.WithProject(ctx, scope.FromPath(subscriptionRef)), shortName(subscriptionRef))
 }
 
 // PublishEvent publishes an event Eventarc routes through a trigger's transport
@@ -155,9 +129,7 @@ func (h *Handler) stopTriggersLocked() {
 		h.retryTimer = nil
 	}
 
-	for _, sub := range h.subs {
-		sub.inflight = nil
-	}
+	h.ps.ReleaseTriggerLeases()
 }
 
 // deliveryCtxLocked is the context deliveries of the current state run under.
@@ -180,46 +152,31 @@ func headerDepth(r *http.Request) int {
 	return recursionguard.Depth(r.Context())
 }
 
-// queueTriggers schedules the first delivery of just-published messages to the
-// trigger subscriptions among subs.
-func (h *Handler) queueTriggers(subs []pushSub, msgs []publishedMessage) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	for i := range subs {
-		sub, ok := h.subs[subs[i].name]
-		if !ok || sub.trigger == "" {
-			continue
-		}
-
-		for j := range msgs {
-			h.enqueueTriggerLocked(subs[i].name, sub, msgs[j].idx)
-		}
-	}
-
-	h.startTriggerWorkersLocked()
+// Tick retries the trigger deliveries that are due and reports whether there was
+// one. The serve scheduler calls it through the provider.
+func (h *Handler) Tick(_ context.Context, now time.Time) bool {
+	return h.queueTriggers(h.ps.TriggerSubscriptions(), now, maxRedeliveriesPerTick)
 }
 
-// redeliverTriggers queues the undelivered messages of every trigger
-// subscription whose backoff has passed. It reports whether any was queued.
-func (h *Handler) redeliverTriggers(now time.Time) bool {
+// queueTriggers queues up to limit messages of each trigger subscription that
+// are due by now, and arms the retry timer for the next one it left out. It
+// reports whether it queued any.
+func (h *Handler) queueTriggers(subs []mqdriver.PubSubPushTarget, now time.Time, limit int) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+
+	if h.closed {
+		return false
+	}
 
 	queued := false
 
-	for key, sub := range h.subs {
-		if sub.trigger == "" || sub.cfg.Detached {
-			continue
-		}
+	for i := range subs {
+		room := min(limit, maxTriggerQueue-len(h.triggerQueue))
+		leases, next := h.ps.LeaseTriggerMessages(subs[i].Project, subs[i].Name, now, room)
 
-		due, next := dueTriggerMessages(sub, h.topicLog(sub.topic), now)
-		for _, idx := range due {
-			if !h.enqueueTriggerLocked(key, sub, idx) {
-				next = now
-				break
-			}
-
+		for _, l := range leases {
+			h.triggerQueue = append(h.triggerQueue, triggerJob{lease: l, gen: h.triggerGen})
 			queued = true
 		}
 
@@ -231,66 +188,6 @@ func (h *Handler) redeliverTriggers(now time.Time) bool {
 	h.startTriggerWorkersLocked()
 
 	return queued
-}
-
-// dueTriggerMessages lists the messages of a trigger subscription that are
-// waiting for a delivery attempt, and when the next one not listed is due (zero
-// when none is). Expired messages are dropped.
-func dueTriggerMessages(sub *subState, ts topicLog, now time.Time) (due []int, next time.Time) {
-	leased := make(map[int]bool, len(sub.outstanding))
-	for _, l := range sub.outstanding {
-		leased[l.msgIdx] = true
-	}
-
-	for idx := ts.Base; idx < ts.end() && idx < sub.endOr(); idx++ {
-		if sub.acked[idx] || sub.inflight[idx] || leased[idx] {
-			continue
-		}
-
-		if at := sub.notBefore[idx]; now.Before(at) {
-			next = earliest(next, at)
-			continue
-		}
-
-		if len(due) == maxRedeliveriesPerTick {
-			return due, now
-		}
-
-		if !sub.holds(ts, now.Sub(ts.at(idx).PublishTime)) {
-			sub.acked[idx] = true
-			continue
-		}
-
-		due = append(due, idx)
-	}
-
-	return due, next
-}
-
-// earliest is the earlier of two times, a zero next meaning none yet.
-func earliest(next, at time.Time) time.Time {
-	if next.IsZero() || at.Before(next) {
-		return at
-	}
-
-	return next
-}
-
-// enqueueTriggerLocked queues one delivery unless it is already in flight or
-// the queue is full; a message left out is picked up by a later Tick.
-func (h *Handler) enqueueTriggerLocked(key string, sub *subState, idx int) bool {
-	if h.closed || sub.inflight[idx] || len(h.triggerQueue) >= maxTriggerQueue {
-		return false
-	}
-
-	if sub.inflight == nil {
-		sub.inflight = make(map[int]bool)
-	}
-
-	sub.inflight[idx] = true
-	h.triggerQueue = append(h.triggerQueue, triggerJob{sub: key, idx: idx, gen: h.triggerGen})
-
-	return true
 }
 
 func (h *Handler) startTriggerWorkersLocked() {
@@ -309,12 +206,8 @@ func (h *Handler) startTriggerWorkersLocked() {
 type triggerTarget struct {
 	deliverer TriggerDeliverer
 	ctx       context.Context //nolint:containedctx // the delivery's cancellable context
-	trigger   string
-	topic     string
-	sub       string
+	to        *mqdriver.PubSubTriggerDelivery
 	message   []byte
-	routed    bool
-	depth     int
 }
 
 // runTriggerWorker delivers queued messages until the queue is empty.
@@ -338,64 +231,47 @@ func (h *Handler) runTriggerWorker() {
 			continue
 		}
 
-		ctx := recursionguard.WithDepth(target.ctx, target.depth)
-		accepted := target.deliverer.DeliverPubSub(ctx, target.trigger, target.topic, target.sub, target.message, target.routed)
+		to := target.to
+		ctx := recursionguard.WithDepth(target.ctx, to.Message.Depth)
+		accepted := target.deliverer.DeliverPubSub(ctx, to.Trigger, to.Topic, to.Subscription, target.message, to.Message.Routed)
 		h.settleTrigger(job, accepted)
 	}
 }
 
-// triggerTargetLocked resolves a queued job, dropping it when the message was
-// acked, expired or its subscription is gone.
+// triggerTargetLocked resolves a queued job, with ok false when the message
+// needs no delivery any more.
 func (h *Handler) triggerTargetLocked(job triggerJob) (triggerTarget, bool) {
-	sub, ok := h.subs[job.sub]
-	if !ok || job.gen != h.triggerGen {
+	if job.gen != h.triggerGen || h.triggers == nil {
 		return triggerTarget{}, false
 	}
 
-	ts := h.topicLog(sub.topic)
-	if h.triggers == nil || sub.acked[job.idx] || job.idx < ts.Base || job.idx >= ts.end() {
-		delete(sub.inflight, job.idx)
+	to, ok := h.ps.TriggerDelivery(job.lease)
+	if !ok {
 		return triggerTarget{}, false
 	}
 
-	stored := ts.at(job.idx)
-
-	body, err := json.Marshal(buildPubsubMessage(stored))
+	body, err := json.Marshal(buildPubsubMessage(&to.Message))
 	if err != nil {
-		delete(sub.inflight, job.idx)
 		return triggerTarget{}, false
 	}
 
-	return triggerTarget{
-		deliverer: h.triggers, ctx: h.deliveryCtxLocked(), trigger: sub.trigger, topic: sub.cfg.Topic,
-		sub: sub.cfg.Name, message: body, routed: stored.Routed, depth: stored.Depth,
-	}, true
+	return triggerTarget{deliverer: h.triggers, ctx: h.deliveryCtxLocked(), to: to, message: body}, true
 }
 
-// settleTrigger acks an accepted message, and otherwise counts the attempt and
-// schedules a retry or a dead letter forward.
+// settleTrigger records how a delivery ended and arms the retry timer when the
+// message is due again.
 func (h *Handler) settleTrigger(job triggerJob, accepted bool) {
-	h.mu.Lock()
-
-	if sub, ok := h.subs[job.sub]; ok && job.gen == h.triggerGen {
-		delete(sub.inflight, job.idx)
-
-		switch {
-		case job.idx < h.topicLog(sub.topic).Base:
-		case accepted:
-			sub.acked[job.idx] = true
-			delete(sub.deliveryAttempts, job.idx)
-			delete(sub.notBefore, job.idx)
-		default:
-			sub.deliveryAttempts[job.idx]++
-			h.deliveryFailed(sub, job.idx, h.now())
-			h.scheduleRetryLocked(sub.notBefore[job.idx])
-		}
+	retryAt, pending := h.ps.SettleTriggerDelivery(context.Background(), job.lease, accepted)
+	if !pending {
+		return
 	}
 
-	h.mu.Unlock()
+	h.mu.Lock()
+	defer h.mu.Unlock()
 
-	h.flushDeadLetters(context.Background())
+	if job.gen == h.triggerGen {
+		h.scheduleRetryLocked(retryAt)
+	}
 }
 
 // minRetryDelay spaces retries of a subscription that has no backoff.
@@ -434,5 +310,5 @@ func (h *Handler) retryFired(gen uint64) {
 	h.retryTimer = nil
 	h.mu.Unlock()
 
-	h.redeliverTriggers(h.now())
+	h.Tick(context.Background(), h.now())
 }

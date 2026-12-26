@@ -71,27 +71,7 @@ func (h *Handler) deleteTopic(w http.ResponseWriter, r *http.Request, name strin
 		return
 	}
 
-	h.orphanSubscriptions(h.key(r, name))
-
 	writeJSON(w, http.StatusOK, map[string]any{})
-}
-
-// orphanSubscriptions detaches the subscriptions of a deleted topic: real
-// Pub/Sub reports their topic as "_deleted-topic_". The message log is kept so
-// published messages can still drain, but a topic recreated under the same name
-// does not reattach them.
-func (h *Handler) orphanSubscriptions(topicKey string) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	end := h.topicLog(topicKey).end()
-
-	for _, sub := range h.subs {
-		if sub.topic == topicKey && sub.end == nil {
-			sub.end = &end
-			sub.cfg.Topic = deletedTopicName
-		}
-	}
 }
 
 func (h *Handler) listTopics(w http.ResponseWriter, r *http.Request) {
@@ -101,19 +81,32 @@ func (h *Handler) listTopics(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	items := make([]topic, 0, len(topics))
-	for i := range topics {
-		items = append(items, toTopic(&topics[i]))
-	}
-
-	page, err := pagination.PaginateSorted(items, func(a, b topic) bool { return a.Name < b.Name },
-		r.URL.Query().Get("pageToken"), pageSize(r))
-	if err != nil {
-		writeError(w, http.StatusBadRequest, reasonInvalidArgument, "invalid pageToken")
+	page, ok := listPage(w, r, topics, toTopic, func(t *topic) string { return t.Name })
+	if !ok {
 		return
 	}
 
 	writeJSON(w, http.StatusOK, listTopicsResponse{Topics: page.Items, NextPageToken: page.NextPageToken})
+}
+
+// listPage converts found to its wire form and returns the page r asks for,
+// sorted by name. It writes the error and reports false for a bad token.
+func listPage[T, W any](
+	w http.ResponseWriter, r *http.Request, found []T, toWire func(*T) W, name func(*W) string,
+) (pagination.Page[W], bool) {
+	items := make([]W, 0, len(found))
+	for i := range found {
+		items = append(items, toWire(&found[i]))
+	}
+
+	page, err := pagination.PaginateSorted(items, func(a, b W) bool { return name(&a) < name(&b) },
+		r.URL.Query().Get("pageToken"), pageSize(r))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, reasonInvalidArgument, "invalid pageToken")
+		return page, false
+	}
+
+	return page, true
 }
 
 func (h *Handler) publish(w http.ResponseWriter, r *http.Request, project, name string) {
@@ -155,7 +148,7 @@ func (h *Handler) publish(w http.ResponseWriter, r *http.Request, project, name 
 
 	// Fan out to push endpoints and event-triggered functions best-effort: a
 	// slow or failing target never fails the publish.
-	h.dispatchAdded(r.Context(), project, name, &added)
+	h.DeliverAdded(r.Context(), project, name, &added)
 
 	out := publishResponse{MessageIDs: make([]string, 0, len(added.Messages))}
 	for i := range added.Messages {
@@ -189,27 +182,23 @@ func (h *Handler) publishStored(ctx context.Context, project, topic string, msg 
 	}
 
 	added := h.ps.AppendMessages(project, topic, []mqdriver.PubSubMessage{*msg})
-	h.dispatchAdded(ctx, project, topic, &added)
+	h.DeliverAdded(ctx, project, topic, &added)
 
 	return added.Messages[0].ID
 }
 
-// dispatchAdded delivers messages just added to a topic's log to its push
+// DeliverAdded delivers messages just added to a topic's log to its push
 // subscriptions, triggers and functions.
-func (h *Handler) dispatchAdded(ctx context.Context, project, topic string, added *mqdriver.PubSubTopicLog) {
+func (h *Handler) DeliverAdded(ctx context.Context, project, topic string, added *mqdriver.PubSubTopicLog) {
 	delivery := make([]publishedMessage, 0, len(added.Messages))
 	for i := range added.Messages {
 		delivery = append(delivery, publishedMessage{idx: added.Base + i, msg: buildPubsubMessage(&added.Messages[i])})
 	}
 
-	topicKey := h.keyFor(project, topic)
+	targets := h.ps.PushTargets(project, topic, added.Base)
+	h.prune(project, topic)
 
-	h.mu.Lock()
-	pushSubs := h.pushSubscribersLocked(topicKey, added.Base)
-	h.pruneLocked(topicKey)
-	h.mu.Unlock()
-
-	h.dispatchPublished(ctx, project, topic, delivery, pushSubs)
+	h.dispatchPublished(ctx, project, topic, delivery, targets)
 }
 
 func writeTopic(w http.ResponseWriter, t *mqdriver.PubSubTopic, err error) {
