@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/stackshy/cloudemu/v2/internal/reconcile"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/services/containerinstances/driver"
 )
@@ -13,10 +14,11 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 
 // ciSnapshot is the full serialized state of the Azure Container Instances mock.
 // The groups store holds an unexported *groupData whose fields (the container
-// group plus its engine handle/engine-backed flag) are unexported, so it is
+// group plus its engine-backed flag) are unexported, so it is
 // promoted to an exported form keyed by the composite ARM key
 // (subscription/resourceGroup/name). The wired opts and the live container-engine
-// workload are not serialized: a restored group reports its stored state.
+// workload and its handle are not serialized: a restored group reports its stored
+// state until ReconcileEngines runs it again.
 type ciSnapshot struct {
 	Groups map[string]*groupSnapshot `json:"groups,omitempty"`
 }
@@ -24,7 +26,6 @@ type ciSnapshot struct {
 // groupSnapshot mirrors groupData (all fields unexported).
 type groupSnapshot struct {
 	Group        driver.ContainerGroup `json:"group"`
-	Handle       string                `json:"handle,omitempty"`
 	EngineBacked bool                  `json:"engineBacked,omitempty"`
 }
 
@@ -37,7 +38,7 @@ func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen,
 		snap.Groups = make(map[string]*groupSnapshot, m.groups.Len())
 		for key, gd := range m.groups.All() {
 			snap.Groups[key] = &groupSnapshot{
-				Group: gd.group, Handle: gd.handle, EngineBacked: gd.engineBacked,
+				Group: gd.group, EngineBacked: gd.engineBacked,
 			}
 		}
 	}
@@ -55,8 +56,36 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	}
 
 	for key, gs := range snap.Groups {
-		m.groups.Set(key, &groupData{group: gs.Group, handle: gs.Handle, engineBacked: gs.EngineBacked})
+		m.groups.Set(key, &groupData{group: gs.Group, engineBacked: gs.EngineBacked})
 	}
 
 	return nil
+}
+
+// ReconcileEngines runs the containers of every engine-backed group again. Only
+// a group with restart policy Always is still running: the others ran to
+// completion, and a second run would repeat what they did, so they keep the
+// recorded result and lose the logs the engine held.
+func (m *Mock) ReconcileEngines(ctx context.Context) error {
+	if m.opts.ContainerEngine == nil {
+		return nil
+	}
+
+	return reconcile.Each("container group", m.groups.Keys(), func(key string) error {
+		release := m.engineOps.HoldKeys(ctx, key)
+		defer release()
+
+		data, ok := m.groups.Get(key)
+		if !ok || !data.engineBacked {
+			return nil
+		}
+
+		if effectiveRestartPolicy(data.group.RestartPolicy) == restartPolicyAlways {
+			return m.runGroup(ctx, key, data)
+		}
+
+		m.commitRun(key, &groupData{group: data.group})
+
+		return nil
+	})
 }

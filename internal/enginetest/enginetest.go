@@ -4,6 +4,7 @@
 package enginetest
 
 import (
+	"cmp"
 	"context"
 	"maps"
 	"slices"
@@ -22,11 +23,33 @@ var errNotFound = cerrors.New(cerrors.NotFound, "enginetest: no such object")
 // Recorder keeps the calls of every engine built on it, in order, as
 // "<engine>.<method>" such as "database.Provision".
 type Recorder struct {
-	mu    sync.Mutex
-	calls []string
-	held  *held
+	// Host is the address the database, cache and compute engines report.
+	// Empty means 127.0.0.1, and no address for an instance.
+	Host string
+
+	mu       sync.Mutex
+	calls    []string
+	requests []any
+	held     *held
 
 	failDeprovision bool
+}
+
+// request keeps what an engine was asked to start.
+func (r *Recorder) request(req any) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.requests = append(r.requests, req)
+}
+
+// Requests returns what the engines were asked to start: the argument of each
+// Provision, Deploy and Run.
+func (r *Recorder) Requests() []any {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return slices.Clone(r.requests)
 }
 
 func (r *Recorder) record(name string) {
@@ -100,10 +123,12 @@ func (r *Recorder) Options() []config.Option {
 // Database is a recording config.DatabaseEngine.
 type Database struct{ r *Recorder }
 
-func (e *Database) Provision(context.Context, config.ProvisionRequest) (config.ProvisionResult, error) {
+//nolint:gocritic // hugeParam: the engine interface takes the request by value.
+func (e *Database) Provision(_ context.Context, req config.ProvisionRequest) (config.ProvisionResult, error) {
+	e.r.request(req)
 	e.r.record("database.Provision")
 
-	return config.ProvisionResult{Host: loopback, Port: 5432}, nil
+	return config.ProvisionResult{Host: cmp.Or(e.r.Host, loopback), Port: 5432}, nil
 }
 
 func (e *Database) Deprovision(context.Context, string) error {
@@ -129,10 +154,11 @@ func (e *Database) Close() error {
 // Cache is a recording config.CacheEngine.
 type Cache struct{ r *Recorder }
 
-func (e *Cache) Provision(context.Context, config.CacheProvisionRequest) (config.ProvisionResult, error) {
+func (e *Cache) Provision(_ context.Context, req config.CacheProvisionRequest) (config.ProvisionResult, error) {
+	e.r.request(req)
 	e.r.record("cache.Provision")
 
-	return config.ProvisionResult{Host: loopback, Port: 6379}, nil
+	return config.ProvisionResult{Host: cmp.Or(e.r.Host, loopback), Port: 6379}, nil
 }
 
 func (e *Cache) Deprovision(context.Context, string) error {
@@ -158,7 +184,9 @@ func (e *Cache) Close() error {
 // Function is a recording config.FunctionEngine.
 type Function struct{ r *Recorder }
 
-func (e *Function) Deploy(context.Context, config.FunctionDeployment) error {
+//nolint:gocritic // hugeParam: the engine interface takes the request by value.
+func (e *Function) Deploy(_ context.Context, req config.FunctionDeployment) error {
+	e.r.request(req)
 	e.r.record("function.Deploy")
 
 	return nil
@@ -193,10 +221,11 @@ func (e *Function) Close() error {
 // Compute is a recording config.ComputeEngine.
 type Compute struct{ r *Recorder }
 
-func (e *Compute) Provision(context.Context, config.ComputeProvisionRequest) (config.ComputeProvisionResult, error) {
+func (e *Compute) Provision(_ context.Context, req config.ComputeProvisionRequest) (config.ComputeProvisionResult, error) {
+	e.r.request(req)
 	e.r.record("compute.Provision")
 
-	return config.ComputeProvisionResult{}, nil
+	return config.ComputeProvisionResult{IP: e.r.Host}, nil
 }
 
 func (e *Compute) ConsoleOutput(context.Context, string) ([]byte, error) {
@@ -229,6 +258,7 @@ func (e *Compute) Close() error {
 type Container struct{ r *Recorder }
 
 func (e *Container) Run(_ context.Context, spec config.ContainerRunSpec) (string, error) {
+	e.r.request(spec)
 	e.r.record("container.Run")
 
 	return "handle-" + spec.Name, nil
