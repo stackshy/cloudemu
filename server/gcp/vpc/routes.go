@@ -234,10 +234,12 @@ func (h *Handler) checkRouteBody(w http.ResponseWriter, r *http.Request, raw jso
 }
 
 // checkRouteFields validates the route fields that need no lookup: destRange,
-// priority and the single next hop.
+// priority, the single next hop, and its IP address or gateway.
 func checkRouteFields(w http.ResponseWriter, b *routeBody) bool {
-	if _, _, err := net.ParseCIDR(b.DestRange); err != nil {
-		writeInvalidField(w, "resource.destRange", b.DestRange, "Invalid IPv4 or IPv6 range.")
+	if _, ok := parseCIDR(b.DestRange); !ok {
+		writeInvalidField(w, "resource.destRange", b.DestRange,
+			"Must be an IPv4 or IPv6 CIDR range that starts at its network address.")
+
 		return false
 	}
 
@@ -266,7 +268,22 @@ func checkRouteFields(w http.ResponseWriter, b *routeBody) bool {
 		return false
 	}
 
+	if b.NextHopGateway != "" && !isInternetGatewayRef(b.NextHopGateway) {
+		writeInvalidField(w, "resource.nextHopGateway", b.NextHopGateway,
+			"The only supported gateway is "+defaultInternetGateway+".")
+
+		return false
+	}
+
 	return true
+}
+
+// isInternetGatewayRef reports whether ref names the default internet gateway,
+// by bare name or by partial or full URL.
+func isInternetGatewayRef(ref string) bool {
+	const partial = "global/gateways/" + defaultInternetGateway
+
+	return ref == defaultInternetGateway || ref == partial || strings.HasSuffix(ref, "/"+partial)
 }
 
 // qualifyTunnelRef expands a partial nextHopVpnTunnel reference into its self

@@ -380,3 +380,46 @@ func TestAddressScopeValidation(t *testing.T) {
 		}
 	}
 }
+
+// TestRouteGatewayAndRangeValidation (GCP-609): the only next hop gateway is
+// default-internet-gateway, in any of its reference forms, and destRange must
+// be a network address.
+func TestRouteGatewayAndRangeValidation(t *testing.T) {
+	ts := newGCPNetServer(t)
+
+	st, b := rawCall(t, ts, "POST", "global/networks", `{"name":"n1","autoCreateSubnetworks":false}`)
+	wantCode(t, "seed", st, 200, b)
+
+	insert := func(name, destRange, gateway string) (int, map[string]any) {
+		return rawCall(t, ts, "POST", "global/routes", `{"name":"`+name+`","network":"global/networks/n1","destRange":"`+
+			destRange+`","nextHopGateway":"`+gateway+`"}`)
+	}
+
+	const gw = "default-internet-gateway"
+
+	for _, c := range []struct{ destRange, gateway, want string }{
+		{"192.168.30.0/24", "not-a-gateway", "'resource.nextHopGateway': 'not-a-gateway'"},
+		{"192.168.30.0/24", "global/gateways/other", "'resource.nextHopGateway': 'global/gateways/other'"},
+		{"192.168.30.0/24", "global/networks/" + gw, "'resource.nextHopGateway': 'global/networks/" + gw + "'"},
+		{"192.168.30.1/24", gw, "'resource.destRange': '192.168.30.1/24'"},
+		{"2001:db8::1/32", gw, "'resource.destRange': '2001:db8::1/32'"},
+	} {
+		st, b := insert("bad", c.destRange, c.gateway)
+		wantCode(t, c.destRange+" via "+c.gateway, st, 400, b)
+
+		if !strings.Contains(errMessage(b), c.want) {
+			t.Errorf("message %q, want it to contain %q", errMessage(b), c.want)
+		}
+	}
+
+	for i, gateway := range []string{
+		gw, "global/gateways/" + gw, "projects/" + testProject + "/global/gateways/" + gw,
+		"https://www.googleapis.com/compute/v1/projects/" + testProject + "/global/gateways/" + gw,
+	} {
+		st, b := insert("ok"+strconv.Itoa(i), "192.168.30.0/24", gateway)
+		wantCode(t, "gateway "+gateway, st, 200, b)
+	}
+
+	st, b = insert("ok-v6", "2001:db8::/32", gw)
+	wantCode(t, "IPv6 range", st, 200, b)
+}
