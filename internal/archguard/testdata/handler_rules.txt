@@ -56,7 +56,6 @@ server/azure/containerinstances	debt	G1	G1-def-server-rules
 server/azure/cosmosaccount	debt	G1	G1-def-server-rules	11
 server/azure/cosmosdb	debt	G1	G1-def-server-rules	60
 server/azure/cosmospostgresql	debt	G1	G1-def-server-rules
-server/azure/costmanagement	debt	G1	G1-def-server-rules
 server/azure/databricks/dbfs	debt	G1	G1-def-server-rules	20
 server/azure/databricks/gitcredentials	debt	G1	G1-def-server-rules	5
 server/azure/databricks/pipelines	debt	G1	G1-def-server-rules	6
@@ -90,7 +89,7 @@ server/azure/postgresflex	debt	G1	G1-def-server-rules	4
 server/azure/privatedns	debt	G1	G1-def-server-rules
 server/azure/providers	debt	G1	G1-def-server-rules
 server/azure/queue	debt	G1	G1-def-server-rules	15
-server/azure/resourcegraph	debt	G1	G1-def-server-rules	9
+server/azure/resourcegraph	debt	G1	G1-def-server-rules	8
 server/azure/resourcegroups	debt	G1	G1-def-server-rules	17
 server/azure/servicebus	debt	G1	G1-def-server-rules	5
 server/azure/snapshots	debt	G1	G1-def-server-rules	7

@@ -254,10 +254,10 @@ func newCostServerURL(t *testing.T) string {
 	require.NoError(t, err)
 
 	srv := azureserver.New(azureserver.Drivers{
-		VirtualMachines:   cloudP.VirtualMachines,
-		Network:           cloudP.VNet,
-		ResourceDiscovery: cloudP.ResourceDiscovery,
-		SubscriptionID:    "123456789012",
+		VirtualMachines: cloudP.VirtualMachines,
+		Network:         cloudP.VNet,
+		CostManagement:  cloudP.CostManagement,
+		SubscriptionID:  "123456789012",
 	})
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)

@@ -1558,6 +1558,7 @@ services/cosmospostgresql/driver.CosmosPostgreSQL.StopCluster(context.Context, s
 services/cosmospostgresql/driver.CosmosPostgreSQL.UpdateCluster(context.Context, string, string, ClusterPatch) (*Cluster, error)
 services/cosmospostgresql/driver.CosmosPostgreSQL.UpdateCoordinatorConfiguration(context.Context, string, string, string, string) (*ServerConfiguration, error)
 services/cosmospostgresql/driver.CosmosPostgreSQL.UpdateNodeConfiguration(context.Context, string, string, string, string) (*ServerConfiguration, error)
+services/cost/driver.CostManagement.QueryUsage(context.Context, string, *QueryDefinition) (*QueryResult, error)
 services/database/driver.Backuper.CreateBackup(context.Context, string, string) (BackupInfo, error)
 services/database/driver.Backuper.DeleteBackup(context.Context, string) (BackupInfo, error)
 services/database/driver.Backuper.DescribeBackup(context.Context, string) (BackupInfo, error)

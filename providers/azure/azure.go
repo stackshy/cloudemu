@@ -29,6 +29,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/azure/containerinstances"
 	"github.com/stackshy/cloudemu/v2/providers/azure/cosmosdb"
 	"github.com/stackshy/cloudemu/v2/providers/azure/cosmospostgresql"
+	"github.com/stackshy/cloudemu/v2/providers/azure/costmanagement"
 	"github.com/stackshy/cloudemu/v2/providers/azure/databricks"
 	"github.com/stackshy/cloudemu/v2/providers/azure/datafactory"
 	"github.com/stackshy/cloudemu/v2/providers/azure/devcenter"
@@ -247,6 +248,9 @@ type Provider struct {
 	PropertyOverlay    *armoverlay.Mock        `snapshot:"propertyoverlay"`
 
 	ResourceDiscovery *resourcediscovery.Engine
+	// CostManagement prices the resources of ResourceDiscovery. It holds no
+	// state, so it has no snapshot key.
+	CostManagement *costmanagement.API
 
 	// SubscriptionID is the Azure subscription id this provider serves. Azure
 	// uses the account id as the subscription id (see the resourcediscovery.New
@@ -412,6 +416,7 @@ func New(opts ...config.Option) *Provider {
 			},
 		},
 	)
+	p.CostManagement = costmanagement.NewAPI(costmanagement.New(p.ResourceDiscovery, o.Clock), chain, "costmanagement")
 
 	return p
 }

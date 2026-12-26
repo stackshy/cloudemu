@@ -66,8 +66,8 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `containerregistry` | [ECR](./aws/ecr.md) | [ACR](./azure/acr.md) | [ArtifactRegistry](./gcp/artifactregistry.md) | - | 15 |
 | `cosmosaccount` | - | [Cosmosaccount](./azure/cosmosaccount.md) | - | - | 10 |
 | `cosmospostgresql` | - | [CosmosPostgreSQL](./azure/cosmospostgresql.md) | - | - | 34 |
+| `cost` | - | [CostManagement](./azure/costmanagement.md) | - | - | 1 |
 | `costexplorer` | [CostExplorer](./aws/costexplorer.md) | - | - | - | 7 |
-| `costmanagement` | - | [Costmanagement](./azure/costmanagement.md) | - | - | 1 |
 | `database` | [DynamoDB](./aws/dynamodb.md) | [CosmosDB](./azure/cosmosdb.md) | [Firestore](./gcp/firestore.md) | [NoSQL](./oci/nosql.md) | 24 |
 | `databricks` | - | [Databricks](./azure/databricks.md) | - | - | 46 |
 | `datacatalog` | - | - | [DataCatalog](./gcp/datacatalog.md) | - | 21 |
@@ -142,7 +142,7 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `oauth` | - | - | [OAuth](./gcp/oauth.md) | - | 1 |
 | `opensearch` | [OpenSearch](./aws/opensearch.md) | - | - | - | 96 |
 | `operations` | - | - | - | - | 4 |
-| `operations-azure` | - | [Operations](./azure/operations.md) | - | - | 0 |
+| `operations-azure` | - | [Operations](./azure/operations.md) | - | - | 2 |
 | `parameterstore` | [SSM](./aws/ssm.md) | - | - | - | 9 |
 | `postgresflex` | - | [PostgresFlex](./azure/postgresflex.md) | - | - | 21 |
 | `predefinedtags` | - | [PredefinedTags](./azure/predefinedtags.md) | - | - | 5 |

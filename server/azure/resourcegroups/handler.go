@@ -599,7 +599,7 @@ func (h *Handler) exportResources(ctx context.Context, group string, filter []st
 
 	for i := range all {
 		res := &all[i]
-		if !strings.EqualFold(resourcegraph.ResourceGroupOf(res.ARN), group) {
+		if !strings.EqualFold(resourcediscovery.AzureResourceGroupOf(res.ARN), group) {
 			continue
 		}
 
@@ -650,7 +650,7 @@ func containsFold(list []string, want string) bool {
 // object rather than being omitted, matching the shape of a real response.
 func exportResourceEntry(r *resourcediscovery.Resource) map[string]any {
 	entry := map[string]any{
-		"type":       resourcegraph.AzureType(r.Service, r.Type),
+		"type":       resourcediscovery.AzureType(r.Service, r.Type),
 		"apiVersion": templateAPIVersion,
 		"name":       r.ID,
 		"properties": map[string]any{},

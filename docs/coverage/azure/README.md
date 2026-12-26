@@ -26,7 +26,7 @@ Services cloudemu emulates for Azure, by native name. Back to the [cross-provide
 | [CosmosDB](./cosmosdb.md) | `database` | 24 |
 | [CosmosPostgreSQL](./cosmospostgresql.md) | `cosmospostgresql` | 34 |
 | [Cosmosaccount](./cosmosaccount.md) | (provider-native) | 10 |
-| [Costmanagement](./costmanagement.md) | (provider-native) | 1 |
+| [CostManagement](./costmanagement.md) | `cost` | 1 |
 | [DNS](./dns.md) | `dns` | 16 |
 | [DataFactory](./datafactory.md) | `datafactory` | 6 |
 | [Databricks](./databricks.md) | `databricks` | 46 |
@@ -61,7 +61,7 @@ Services cloudemu emulates for Azure, by native name. Back to the [cross-provide
 | [Monitor](./monitor.md) | `monitoring` | 12 |
 | [MySQLFlex](./mysqlflex.md) | `relationaldb` | 21 |
 | [NotificationHubs](./notificationhubs.md) | `notification` | 9 |
-| [Operations](./operations.md) | (provider-native) | 0 |
+| [Operations](./operations.md) | (provider-native) | 2 |
 | [PostgresFlex](./postgresflex.md) | (provider-native) | 21 |
 | [PredefinedTags](./predefinedtags.md) | `predefinedtags` | 5 |
 | [PrivateDNS](./privatedns.md) | `privatedns` | 13 |

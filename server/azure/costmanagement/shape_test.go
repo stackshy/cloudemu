@@ -31,7 +31,7 @@ func TestQueryDateRangeFollowsClock(t *testing.T) {
 	require.NoError(t, err)
 
 	ts := httptest.NewTLSServer(azureserver.New(azureserver.Drivers{
-		VirtualMachines: cloudP.VirtualMachines, ResourceDiscovery: cloudP.ResourceDiscovery,
+		VirtualMachines: cloudP.VirtualMachines, CostManagement: cloudP.CostManagement,
 		SubscriptionID: "123456789012", Clock: fc,
 	}))
 	t.Cleanup(ts.Close)
