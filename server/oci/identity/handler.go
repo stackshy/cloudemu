@@ -197,10 +197,13 @@ func New(drv iamdriver.IAM, work *workrequest.Store) *Handler {
 func (*Handler) Routes() []server.Route {
 	collections := []string{segUsers, segGroups, segMemberships, segDynamicGroups, segPolicies, segCompartments}
 
-	routes := []server.Route{
-		{Service: "limits", Match: server.Match{Template: quotasPath + "/**"}},
-		{Service: routeService, Match: server.Match{Template: pathPrefix + segUsers + "/{id}/" + segAPIKeys + "/{fingerprint?}"}},
-	}
+	const perCollection = 2
+
+	routes := make([]server.Route, 0, perCollection*(len(collections)+1))
+	routes = append(routes,
+		server.Route{Service: "limits", Match: server.Match{Template: quotasPath + "/**"}},
+		server.Route{Service: routeService, Match: server.Match{Template: pathPrefix + segUsers + "/{id}/" + segAPIKeys + "/{fingerprint?}"}},
+	)
 
 	for _, c := range collections {
 		base := pathPrefix + c

@@ -312,6 +312,21 @@ func TestRouterTemplates(t *testing.T) {
 	})
 }
 
+// TestRouterEscapedSlash checks that a path parameter with an escaped slash, such
+// as an ARN, is one segment of a template.
+func TestRouterEscapedSlash(t *testing.T) {
+	rt := newRouter(t,
+		&routed{name: "control", routes: []server.Route{route("t", server.Match{Template: "/flows/**"})}},
+		&routed{name: "run", routes: []server.Route{route("t", server.Match{Template: "/flows/{id}/executions/{arn}"})}},
+	)
+
+	checkProbes(t, rt, []probe{
+		{name: "plain", target: "/flows/f1/executions/run-1", want: "run"},
+		{name: "escaped slash", target: "/flows/f1/executions/arn:aws:bedrock:flow%2Ff1%2Frun", want: "run"},
+		{name: "plain slash", target: "/flows/f1/executions/a/b", want: "control"},
+	})
+}
+
 // TestRouterNormalizers checks that normalizers run in order before matching
 // and that Resolve returns the request they produced.
 func TestRouterNormalizers(t *testing.T) {

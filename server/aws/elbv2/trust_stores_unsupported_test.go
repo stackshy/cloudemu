@@ -32,6 +32,11 @@ func TestTrustStoreOpsUnsupportedBackend(t *testing.T) {
 			t.Fatalf("%s: handler does not claim the action", op)
 		}
 
+		// The server parses the form before it routes.
+		if err := req.ParseForm(); err != nil {
+			t.Fatal(err)
+		}
+
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req)
 

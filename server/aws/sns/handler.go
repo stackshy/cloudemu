@@ -182,6 +182,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if r.Method == http.MethodGet {
+		// A SubscribeURL carries its call in the query, which no normalizer reads.
+		_ = r.ParseForm()
+	}
+
 	action := r.Form.Get("Action")
 
 	switch action {

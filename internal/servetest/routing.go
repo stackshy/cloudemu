@@ -412,7 +412,7 @@ func CheckNoCatchAll(tb testing.TB, cloud string, handlers []server.Handler, pro
 	for name, probe := range probes {
 		for _, h := range handlers {
 			route := claimedBy(h, probe())
-			if route == nil || (route.Catchall && slices.Contains(storage, name)) {
+			if route == nil || isStorageAnswer(route, name, storage) {
 				continue
 			}
 
@@ -433,6 +433,12 @@ func CheckNoCatchAll(tb testing.TB, cloud string, handlers []server.Handler, pro
 			tb.Errorf("%s: %s no longer claims its probe: remove the line", CatchAllFile, key)
 		}
 	}
+}
+
+// isStorageAnswer reports whether route is an object store's catch-all and
+// probe one it may answer.
+func isStorageAnswer(route *server.Route, probe string, storage []string) bool {
+	return route.Catchall && slices.Contains(storage, probe)
 }
 
 // CheckBodyIntact sends a body larger than any routing peek limit through the
@@ -463,7 +469,7 @@ func CheckBodyIntact(tb testing.TB, handlers []server.Handler) {
 
 	for _, h := range handlers {
 		for _, sh := range shapes {
-			req := httptest.NewRequest(sh.method, sh.path, bytes.NewReader(body))
+			req := httptest.NewRequestWithContext(tb.Context(), sh.method, sh.path, bytes.NewReader(body))
 			req.Header.Set("Content-Type", sh.ctype)
 
 			claimedBy(h, req)

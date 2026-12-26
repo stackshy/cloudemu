@@ -444,7 +444,7 @@ func (e *entry) pathMatches(k *requestKeys) bool {
 		return false
 	}
 
-	return !e.hasTmpl || e.tmpl.match(k.segs)
+	return !e.hasTmpl || e.tmpl.match(k.segs) || (k.escSegs != nil && e.tmpl.match(k.escSegs))
 }
 
 // requestKeys holds what routing reads from one request, each part computed
@@ -453,6 +453,7 @@ type requestKeys struct {
 	r        *http.Request
 	host     string
 	segs     []string
+	escSegs  []string // segs with an escaped slash kept inside its segment; nil without one
 	signing  string
 	signed   bool
 	q        url.Values
@@ -460,7 +461,28 @@ type requestKeys struct {
 }
 
 func newRequestKeys(r *http.Request) *requestKeys {
-	return &requestKeys{r: r, host: hostOf(r), segs: splitPath(r.URL.Path)}
+	return &requestKeys{r: r, host: hostOf(r), segs: splitPath(r.URL.Path), escSegs: escapedSegments(r.URL)}
+}
+
+// escapedSegments returns the unescaped segments of a path that holds an
+// escaped slash: an ARN or an S3 URI as one path parameter. It returns nil for
+// any other path.
+func escapedSegments(u *url.URL) []string {
+	if !strings.Contains(strings.ToLower(u.RawPath), "%2f") {
+		return nil
+	}
+
+	segs := splitPath(u.RawPath)
+	for i, s := range segs {
+		seg, err := url.PathUnescape(s)
+		if err != nil {
+			return nil
+		}
+
+		segs[i] = seg
+	}
+
+	return segs
 }
 
 func (k *requestKeys) signingName() string {

@@ -193,7 +193,8 @@ const signingName = "bedrock"
 // prefix.
 func (*Handler) Routes() []server.Route {
 	prefixes := slices.Concat(collectionPrefixes, registryPrefixes, asyncJobPrefixes, marketplaceAgreementPrefixes,
-		[]string{prefixRuntime, prefixApplyGuardrail, pathProvisionedList, pathLogging, pathTagResource, pathUntagResource, pathListTags})
+		[]string{prefixRuntime, prefixApplyGuardrail, pathProvisionedList, pathLogging, pathTagResource, pathUntagResource, pathListTags,
+			prefixEvalJobStop, pathCreateFMAgreement, pathDeleteFMAgreement})
 	slices.Sort(prefixes)
 
 	prefixes = slices.Compact(prefixes)

@@ -93,14 +93,19 @@ func (h *Handler) Routes() []server.Route {
 		{Service: armProviderName, Match: server.Match{Template: oauthExchangePath}, Owns: h.claims},
 		{Service: armProviderName, Match: server.Match{Template: oauthTokenPath}, Owns: isRegistryTokenRequest},
 		{Service: armProviderName, Match: server.Match{Template: v2Prefix + "**"}, Owns: h.claims},
+		// The token POST, when no Entra ID token handler takes it.
+		{Service: armProviderName, Owns: isTokenPath},
 	}
 }
 
+// isTokenPath reports whether r is addressed to /oauth2/token.
+func isTokenPath(r *http.Request) bool { return r.URL.Path == oauthTokenPath }
+
 // isRegistryTokenRequest reports whether r, addressed to /oauth2/token, is
-// the registry's: a POST there is an Entra ID token request, which the AAD
-// token handler serves.
+// the registry's: on a server with an Entra ID token handler a POST there is
+// that handler's.
 func isRegistryTokenRequest(r *http.Request) bool {
-	return r.Method != http.MethodPost && r.URL.Path == oauthTokenPath
+	return r.Method != http.MethodPost && isTokenPath(r)
 }
 
 // ServeHTTP routes on the path tail and method.

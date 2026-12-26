@@ -193,7 +193,7 @@ Cover, at minimum:
 - Driver CRUD, including the not-found and already-exists paths
 - Compartment filtering: a resource in another compartment must not list
 - OCID shape for each resource type the service mints
-- Handler routing: what the routes claim and, importantly, what it does not
+- Handler routing: what the routes claim and, importantly, what they do not
 - The wire response for one success and one error per operation family
 
 An SDK-compat test using `github.com/oracle/oci-go-sdk` against
