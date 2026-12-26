@@ -30,8 +30,10 @@ resource "google_cloudfunctions2_function" "function" {
     }
   }
 
+  # The update deploys a new revision of the function's service.
   service_config {
-    available_memory = "256M"
-    timeout_seconds  = 60
+    available_memory      = "256M"
+    timeout_seconds       = 60
+    environment_variables = { STAGE = var.tag_value }
   }
 }
