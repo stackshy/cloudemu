@@ -24,7 +24,7 @@ provider "google" {
   region       = "us-central1"
   access_token = "cloudemu"
 
-  billing_budgets_custom_endpoint  = "${var.endpoint}/v1/"
+  billing_custom_endpoint          = "${var.endpoint}/v1/"
   cloud_billing_custom_endpoint    = "${var.endpoint}/"
   resource_manager_custom_endpoint = "${var.endpoint}/"
 }

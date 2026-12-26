@@ -12,6 +12,8 @@ import (
 // CloudBilling is the Cloud Billing and Budget API control plane. Accounts are
 // addressed by id, the {id} of "billingAccounts/{id}", budgets by account id
 // and budget id, projects by project id.
+//
+//cloudemu:primary
 type CloudBilling interface {
 	CreateBillingAccount(ctx context.Context, account *BillingAccount) (*BillingAccount, error)
 	GetBillingAccount(ctx context.Context, accountID string) (*BillingAccount, error)
