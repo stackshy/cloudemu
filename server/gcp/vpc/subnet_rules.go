@@ -36,6 +36,11 @@ const (
 	minSubnetPrefixLen = 4
 	maxSubnetPrefixLen = 29
 	subnetMaskDetail   = "Must be an IPv4 range with a mask from /4 to /29."
+
+	// The only mask of an IPv6 secondary range (subnetworks reference,
+	// secondaryIpRanges[].ipCidrRange). A primary range is IPv4 only.
+	ipv6SecondaryPrefixLen = 64
+	secondaryMaskDetail    = "Must be an IPv4 range with a mask from /4 to /29 or an IPv6 range with a /64 mask."
 )
 
 // subnetGeneration returns the mutation counter of a subnetwork: it starts at
@@ -100,11 +105,19 @@ func checkSubnetBody(w http.ResponseWriter, req *subnetworkRequest) bool {
 }
 
 // validSubnetMask reports whether n is an IPv4 range of a size a subnetwork may
-// have, as a primary or a secondary range.
+// have. It is the whole rule for a primary range.
 func validSubnetMask(n *net.IPNet) bool {
 	ones, bits := n.Mask.Size()
 
 	return bits == ipv4Bits && ones >= minSubnetPrefixLen && ones <= maxSubnetPrefixLen
+}
+
+// validSecondaryMask reports whether n may be a secondary range: an IPv4 range
+// of a subnetwork's size, or an IPv6 /64.
+func validSecondaryMask(n *net.IPNet) bool {
+	ones, bits := n.Mask.Size()
+
+	return validSubnetMask(n) || (bits == ipv6Bits && ones == ipv6SecondaryPrefixLen)
 }
 
 // checkSubnetEnums rejects a purpose or stackType that the compute API does not
@@ -281,9 +294,9 @@ func ownCandidates(primary string, secondary []secondaryRange) ([]candidate, err
 			return nil, cerrors.Newf(cerrors.InvalidArgument, "Invalid secondary IpCidrRange: %s.", s.IPCIDRRange)
 		}
 
-		if !validSubnetMask(n) {
+		if !validSecondaryMask(n) {
 			return nil, cerrors.Newf(cerrors.InvalidArgument,
-				"Invalid value for field 'resource.secondaryIpRanges[%d].ipCidrRange': '%s'. %s", i, s.IPCIDRRange, subnetMaskDetail)
+				"Invalid value for field 'resource.secondaryIpRanges[%d].ipCidrRange': '%s'. %s", i, s.IPCIDRRange, secondaryMaskDetail)
 		}
 
 		if s.RangeName == "" || names[s.RangeName] {

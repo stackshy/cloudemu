@@ -485,7 +485,7 @@ func TestSubnetEnumValidation(t *testing.T) {
 
 // TestSubnetPrefixLength (GCP-111): an IPv4 range of a subnetwork has a mask
 // between /4 and /29, whether it is the primary range, a secondary range or the
-// range of an expansion.
+// range of an expansion. Only a secondary range may be IPv6, with a /64 mask.
 func TestSubnetPrefixLength(t *testing.T) {
 	ts := newGCPNetServer(t)
 
@@ -495,6 +495,7 @@ func TestSubnetPrefixLength(t *testing.T) {
 		primary  = "'resource.ipCidrRange': "
 		pods     = "'resource.secondaryIpRanges[1].ipCidrRange': "
 		maskHint = "/4 to /29"
+		ipv6Hint = "IPv6 range with a /64 mask"
 	)
 
 	st, b := rawCall(t, ts, "POST", "global/networks", `{"name":"n1","autoCreateSubnetworks":false}`)
@@ -513,10 +514,16 @@ func TestSubnetPrefixLength(t *testing.T) {
 		return `"secondaryIpRanges":[{"rangeName":"ok","ipCidrRange":"10.60.0.0/29"},{"rangeName":"pods","ipCidrRange":"` + cidr + `"}]`
 	}
 
-	for _, cidr := range []string{"10.29.0.0/32", "10.29.0.0/31", "10.29.0.0/30", "0.0.0.0/3", "fd20::/64"} {
+	for _, cidr := range []string{"10.29.0.0/32", "10.29.0.0/31", "10.29.0.0/30", "0.0.0.0/3", "fd20::/63", "fd20::/65", "fd20::/29"} {
 		reject("POST", subnets, `{"name":"bad",`+network+`,"ipCidrRange":"`+cidr+`"}`, primary+"'"+cidr+"'")
-		reject("POST", subnets, `{"name":"bad",`+network+`,"ipCidrRange":"10.40.0.0/24",`+secondary(cidr)+`}`, pods+"'"+cidr+"'")
+
+		body := `{"name":"bad",` + network + `,"ipCidrRange":"10.40.0.0/24",` + secondary(cidr) + `}`
+		reject("POST", subnets, body, pods+"'"+cidr+"'")
+		reject("POST", subnets, body, ipv6Hint)
 	}
+
+	// The primary range is IPv4 only, a secondary range is not.
+	reject("POST", subnets, `{"name":"bad",`+network+`,"ipCidrRange":"fd20::/64"}`, primary+"'fd20::/64'")
 
 	st, b = rawCall(t, ts, "GET", subnets+"/bad", "")
 	wantCode(t, "get a rejected subnetwork", st, 404, b)
@@ -538,6 +545,30 @@ func TestSubnetPrefixLength(t *testing.T) {
 
 	st, b = rawCall(t, ts, "POST", subnets+"/small/expandIpCidrRange", `{"ipCidrRange":"10.29.0.0/28"}`)
 	wantCode(t, "expand to /28", st, 200, b)
+
+	st, b = rawCall(t, ts, "POST", subnets, `{"name":"v6",`+network+`,"ipCidrRange":"10.41.0.0/24",`+
+		`"secondaryIpRanges":[{"rangeName":"pods","ipCidrRange":"fd20::/64"}]}`)
+	wantCode(t, "insert with an IPv6 /64 secondary range", st, 200, b)
+
+	_, got = rawCall(t, ts, "GET", subnets+"/v6", "")
+	if ranges, _ := got["secondaryIpRanges"].([]any); len(ranges) != 1 || ranges[0].(map[string]any)["ipCidrRange"] != "fd20::/64" {
+		t.Errorf("secondaryIpRanges = %v, want fd20::/64", got["secondaryIpRanges"])
+	}
+
+	fingerprint, _ = got["fingerprint"].(string)
+	patch := func(cidr string) string {
+		return `{"fingerprint":"` + fingerprint + `","secondaryIpRanges":[{"rangeName":"pods","ipCidrRange":"` + cidr + `"}]}`
+	}
+
+	st, b = rawCall(t, ts, "PATCH", subnets+"/v6", patch("fd20:0:0:2::/63"))
+	wantCode(t, "patch to an IPv6 /63 secondary range", st, 400, b)
+
+	st, b = rawCall(t, ts, "PATCH", subnets+"/v6", patch("fd20:0:0:1::/64"))
+	wantCode(t, "patch to an IPv6 /64 secondary range", st, 200, b)
+
+	st, b = rawCall(t, ts, "POST", subnets, `{"name":"v6-dup",`+network+`,"ipCidrRange":"10.42.0.0/24",`+
+		`"secondaryIpRanges":[{"rangeName":"pods","ipCidrRange":"fd20:0:0:1::/64"}]}`)
+	wantCode(t, "insert with a taken IPv6 secondary range", st, 400, b)
 }
 
 // TestSubnetRoleNeedsProxyPurpose (GCP-122): a subnetwork without a purpose is
