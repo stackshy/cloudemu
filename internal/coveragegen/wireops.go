@@ -45,11 +45,6 @@ var nativeWireOperations = map[string][]string{ //nolint:gochecknoglobals // gen
 		"GetCostAndUsage", "GetCostForecast", "GetDimensionValues", "GetSavingsPlansCoverage", "GetSavingsPlansUtilization",
 		"GetSavingsPlansUtilizationDetails", "GetTags",
 	},
-	"aws/servicequotas": {
-		"GetAWSDefaultServiceQuota", "GetServiceQuota", "ListAWSDefaultServiceQuotas",
-		"ListRequestedServiceQuotaChangeHistory", "ListServiceQuotas",
-		"RequestServiceQuotaIncrease",
-	},
 	"aws/s3control": {
 		opListTagsForResource, opTagResource, opUntagResource,
 	},
