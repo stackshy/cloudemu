@@ -1,0 +1,9 @@
+# https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/Programming.Errors.html
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ThrottlingException
+
+{
+  "Message": "injected x16",
+  "__type": "ThrottlingException"
+}
