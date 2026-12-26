@@ -22,6 +22,7 @@ const (
 	defaultRolesListPage  = 300
 	maxRolesListPage      = 1000
 	fullResourceNameField = "fullResourceName"
+	showDeletedParam      = "showDeleted"
 )
 
 // isGlobalPath reports whether path is one of the project-less IAM paths:
@@ -92,6 +93,11 @@ func (h *Handler) listGlobalRoles(w http.ResponseWriter, r *http.Request) {
 
 	window, ok := queryPage(w, r, defaultRolesListPage, maxRolesListPage)
 	if !ok {
+		return
+	}
+
+	// Predefined roles are never deleted, so the value only has to be valid.
+	if _, ok = queryBool(w, q, showDeletedParam); !ok {
 		return
 	}
 

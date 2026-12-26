@@ -342,13 +342,18 @@ func (h *Handler) listRoles(w http.ResponseWriter, r *http.Request, project stri
 	q := r.URL.Query()
 	full := strings.EqualFold(q.Get("view"), viewFull)
 
+	showDeleted, ok := queryBool(w, q, showDeletedParam)
+	if !ok {
+		return
+	}
+
 	matched, err := h.customRolesInScope(r, project, full)
 	if err != nil {
 		writeCErr(w, err)
 		return
 	}
 
-	if strings.EqualFold(q.Get("showDeleted"), "true") {
+	if showDeleted {
 		matched = append(matched, h.deletedRolesOf(r, project, full)...)
 	}
 
