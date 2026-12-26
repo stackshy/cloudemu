@@ -394,6 +394,21 @@ func TestQueryGrantableRolesMatchesResourceType(t *testing.T) {
 			[]string{"roles/aiplatform.tensorboardWebAppUser"},
 		},
 		{
+			"//discoveryengine.googleapis.com/" + parent + "/locations/global/collections/c",
+			[]string{"roles/discoveryengine.agentAdmin", "roles/discoveryengine.viewer"},
+			[]string{"roles/discoveryengine.notebookEditor"},
+		},
+		{
+			"//discoveryengine.googleapis.com/" + parent + "/locations/global/collections/c/engines/e",
+			[]string{"roles/discoveryengine.agentAdmin", "roles/discoveryengine.viewer"},
+			[]string{"roles/discoveryengine.notebookEditor"},
+		},
+		{
+			"//discoveryengine.googleapis.com/" + parent + "/locations/global/collections/c/dataStores/d",
+			[]string{"roles/discoveryengine.viewer"},
+			[]string{"roles/discoveryengine.agentAdmin", "roles/discoveryengine.notebookEditor"},
+		},
+		{
 			"//proximitybeacon.googleapis.com/beacons/3!0123",
 			[]string{"roles/proximitybeacon.attachmentViewer"},
 			[]string{objectViewer},

@@ -72,6 +72,15 @@ func childTypes() map[string]string {
 			"zoneActions zones",
 		"dataplex.zones":      "assetActions assets entities partitions zoneActions",
 		"datastore.databases": allChildTypes,
+		"discoveryengine.collections": "agentFiles agentIamProposals agents analytics answers assistAnswers assistants " +
+			"branches cannedQueries completionConfigs completionSuggestions connectorRuns controls conversations " +
+			"dataConnectors dataStores documents engines models schemas servingConfigs sessions siteSearchEngines " +
+			"sitemaps suggestionDenyListEntries targetSites userEvents widgetConfigs",
+		"discoveryengine.dataStores": "answers branches completionConfigs completionSuggestions controls conversations " +
+			"documents models schemas servingConfigs sessions siteSearchEngines sitemaps suggestionDenyListEntries " +
+			"targetSites userEvents widgetConfigs",
+		"discoveryengine.engines": "agentFiles agentIamProposals agents analytics answers assistAnswers assistants " +
+			"cannedQueries completionConfigs controls conversations servingConfigs sessions widgetConfigs",
 		"dns.managedZones":    "changes dnsKeys managedZoneOperations resourceRecordSets",
 		"gkehub.memberships":  "membershipbindings membershipfeatures rbacrolebindings",
 		"healthcare.datasets": allChildTypes,
