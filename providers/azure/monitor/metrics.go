@@ -103,7 +103,7 @@ func periodOrDefault(period int) int { return max(period, minPeriodSeconds) }
 //
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
 func (m *Mock) GetMetricData(_ context.Context, input driver.GetMetricInput) (*driver.MetricDataResult, error) {
-	start := m.metrics.Align(input.StartTime)
+	start := m.metrics.Align(input.Namespace, input.StartTime)
 	match := func(dims map[string]string) bool { return matchDimensions(dims, input.Dimensions) }
 	data := m.datums(input.Namespace, input.MetricName, input.Unit, match, start, input.EndTime, input.Period)
 

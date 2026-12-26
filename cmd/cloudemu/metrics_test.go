@@ -40,11 +40,7 @@ func TestServeMetrics(t *testing.T) {
 		{Name: "serve/cloudwatch-putmetricdata-quota", Leg: servetest.LegAWS, Run: cloudWatchPutQuota},
 		{Name: "serve/cloudwatch-alarm-action", Leg: servetest.LegAWS, Run: cloudWatchAlarmAction},
 		{Name: "serve/azure-metric-alert-fires", Leg: servetest.LegAzure, Run: azureMetricAlertFires},
-		{
-			Name: "serve/gcp-alert-policy-fires", Leg: servetest.LegGCP, Run: gcpAlertPolicyFires,
-			// No condition of a policy made through the API is evaluated against its metric.
-			Gap: &servetest.Gap{Issues: []string{"J1"}, Symptom: "got no incident"},
-		},
+		{Name: "serve/gcp-alert-policy-fires", Leg: servetest.LegGCP, Run: gcpAlertPolicyFires},
 		{Name: "serve/gcp-createtimeseries-rate", Leg: servetest.LegGCP, Run: gcpTimeSeriesRate},
 	})
 }
