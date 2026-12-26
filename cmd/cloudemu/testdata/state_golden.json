@@ -7082,6 +7082,7 @@
           "spokes": {},
           "operations": {}
         },
+        "operations": {},
         "privateca": {
           "pools": {},
           "authorities": {},

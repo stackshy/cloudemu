@@ -4,7 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"github.com/stackshy/cloudemu/v2/services/scope"
+	"net/http"
+	"net/http/httptest"
 	"sort"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -15,6 +18,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/features/metrics"
 	"github.com/stackshy/cloudemu/v2/features/ratelimit"
 	"github.com/stackshy/cloudemu/v2/features/recorder"
+	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	"github.com/stackshy/cloudemu/v2/services/cost"
 	"github.com/stackshy/cloudemu/v2/services/database/driver"
@@ -35,6 +39,7 @@ import (
 	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 	loggingdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 	notifdriver "github.com/stackshy/cloudemu/v2/services/notification/driver"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 	sagemakerdriver "github.com/stackshy/cloudemu/v2/services/sagemaker/driver"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
@@ -9577,3 +9582,48 @@ func TestSageMakerEndpointLifecycle(t *testing.T) {
 
 // weightPtr returns a pointer to a variant weight (the driver field is a pointer: nil means "omitted").
 func weightPtr(v float64) *float64 { return &v }
+
+// libraryOperation is one row of TestLibraryOperationsMatchServe.
+type libraryOperation struct {
+	name string
+	// start makes a long-running call through the Go library and returns the
+	// wire server of the same provider and the URL a client polls.
+	start func(t *testing.T) (srv http.Handler, poll string)
+	// want is part of the poll's answer.
+	want string
+}
+
+// TestLibraryOperationsMatchServe: a long-running call made through the
+// library leaves the operation a wire client polls, as the same call over the
+// wire does. Every service whose operations are records has a row.
+func TestLibraryOperationsMatchServe(t *testing.T) {
+	const gcpOp = "projects/p/locations/l/operations/op-1"
+
+	for _, tc := range []libraryOperation{
+		{
+			name: "gcp-registry",
+			start: func(t *testing.T) (http.Handler, string) {
+				t.Helper()
+
+				p := NewGCP()
+				if _, err := p.Operations.Record(opdriver.Start{Name: gcpOp, Kind: opdriver.KindLRO, Parent: "projects/p/locations/l"}); err != nil {
+					t.Fatal(err)
+				}
+
+				return gcpserver.NewFromProvider(p), "/v1/" + gcpOp
+			},
+			want: `"done":true,"name":"` + gcpOp + `"`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv, poll := tc.start(t)
+
+			w := httptest.NewRecorder()
+			srv.ServeHTTP(w, httptest.NewRequest(http.MethodGet, poll, nil))
+
+			if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), tc.want) {
+				t.Errorf("GET %s = %d %s, want 200 with %s", poll, w.Code, w.Body, tc.want)
+			}
+		})
+	}
+}

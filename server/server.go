@@ -13,6 +13,8 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
 // Handler is a self-contained protocol handler served by a Server. Matches
@@ -152,6 +154,10 @@ func (s *Server) SetRouter(fn func(*http.Request) (h Handler, decided bool)) {
 // ServeHTTP dispatches to the first handler whose Matches returns true, or
 // responds 501 Not Implemented if no handler matches.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// Every dispatch gets its own slot, one inside another request included,
+	// so a sub-request never fills the slot of the request around it.
+	r = r.WithContext(opdriver.WithSlot(r.Context()))
+
 	if s.preDispatch != nil {
 		var proceed bool
 		if r, proceed = s.preDispatch(w, r); !proceed {
