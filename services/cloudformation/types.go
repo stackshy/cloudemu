@@ -49,6 +49,7 @@ const (
 
 // The API and its types live in the driver package; these names stay for the
 // library users of this package.
+
 type (
 	API                              = driver.API
 	AccountLimit                     = driver.AccountLimit

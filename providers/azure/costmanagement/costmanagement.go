@@ -24,6 +24,12 @@ const currency = "USD"
 // aggregation (or an aggregation omits its column name).
 const defaultCostColumn = "Cost"
 
+// Column types.
+const (
+	typeNumber = "Number"
+	typeString = "String"
+)
+
 // keySep separates the per-dimension values of a composite grouping key. It is
 // a control byte that cannot occur in any dimension value.
 const keySep = "\x00"
@@ -109,18 +115,18 @@ func buildColumns(costCols []string, dateCol driver.Column, hasDate bool, groupN
 	columns := make([]driver.Column, 0, len(costCols)+len(groupNames)+trailingSlots)
 
 	for _, name := range costCols {
-		columns = append(columns, driver.Column{Name: name, Type: "Number"})
+		columns = append(columns, driver.Column{Name: name, Type: typeNumber})
 	}
 
 	for _, name := range groupNames {
-		columns = append(columns, driver.Column{Name: name, Type: "String"})
+		columns = append(columns, driver.Column{Name: name, Type: typeString})
 	}
 
 	if hasDate {
 		columns = append(columns, dateCol)
 	}
 
-	return append(columns, driver.Column{Name: "Currency", Type: "String"})
+	return append(columns, driver.Column{Name: "Currency", Type: typeString})
 }
 
 // dailyRows spreads the estate over each day in the query's time period, one row
@@ -290,7 +296,7 @@ func groupingNames(def *driver.QueryDefinition) []string {
 func granularityColumn(gran string) (driver.Column, bool) {
 	switch gran {
 	case granularityDaily:
-		return driver.Column{Name: "UsageDate", Type: "Number"}, true
+		return driver.Column{Name: "UsageDate", Type: typeNumber}, true
 	case granularityMonthly:
 		return driver.Column{Name: "BillingMonth", Type: "Datetime"}, true
 	default:
