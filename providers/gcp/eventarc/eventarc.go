@@ -107,10 +107,6 @@ func (m *Mock) CreateEventBus(_ context.Context, cfg driver.EventBusConfig) (*dr
 		return nil, errors.New(errors.InvalidArgument, "channel name is required")
 	}
 
-	if m.buses.Has(cfg.Name) {
-		return nil, errors.Newf(errors.AlreadyExists, "channel %q already exists", cfg.Name)
-	}
-
 	channelID := fmt.Sprintf(
 		"projects/%s/locations/%s/channels/%s",
 		m.opts.ProjectID, m.opts.Region, cfg.Name,
@@ -136,7 +132,9 @@ func (m *Mock) CreateEventBus(_ context.Context, cfg driver.EventBusConfig) (*dr
 		events: []driver.Event{},
 	}
 
-	m.buses.Set(cfg.Name, bd)
+	if !m.buses.SetIfAbsent(cfg.Name, bd) {
+		return nil, errors.Newf(errors.AlreadyExists, "channel %q already exists", cfg.Name)
+	}
 
 	result := info
 
