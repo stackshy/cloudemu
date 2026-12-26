@@ -59,9 +59,9 @@ func (h *Handler) serveMachineTypesRoute(w http.ResponseWriter, r *http.Request,
 
 //nolint:gocritic // rp is a request-scoped value
 func getMachineType(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, catalog computedriver.GCPMachineTypeCatalog) {
-	mt, ok := catalog.LookupMachineTypeGCP(rp.ResourceName)
-	if !ok {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unknown machine type: "+rp.ResourceName)
+	mt, err := catalog.LookupMachineTypeGCP(rp.ResourceName)
+	if err != nil {
+		gcprest.WriteCErr(w, err)
 		return
 	}
 

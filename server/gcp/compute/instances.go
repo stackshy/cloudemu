@@ -183,7 +183,7 @@ func (h *Handler) validateDiskSources(ctx context.Context, disks []attachedDisk,
 			continue
 		}
 
-		if err := checkDiskSourceZone("resource.disks["+strconv.Itoa(i)+"].source", disks[i].Source, zone); err != nil {
+		if err := h.checkDiskSourceZone("resource.disks["+strconv.Itoa(i)+"].source", disks[i].Source, zone); err != nil {
 			return err
 		}
 
@@ -272,7 +272,7 @@ func (h *Handler) diskVolumeID(
 	ctx context.Context, diskName string, d *attachedDisk, rp gcprest.ResourcePath,
 ) (string, error) {
 	if d.InitializeParams == nil && d.Source != "" {
-		if err := checkDiskSourceZone("resource.source", d.Source, rp.ScopeName); err != nil {
+		if err := h.checkDiskSourceZone("resource.source", d.Source, rp.ScopeName); err != nil {
 			return "", err
 		}
 
@@ -308,16 +308,14 @@ func (h *Handler) diskVolumeID(
 	return vol.ID, nil
 }
 
-// checkDiskSourceZone rejects a zonal disk source URL whose zone does not match
-// the instance's zone. Bare disk names and URLs without a zone segment are left
-// to the zone-scoped lookup.
-func checkDiskSourceZone(field, source, instanceZone string) error {
-	sourceZone := zoneFromDiskURL(source)
-	if sourceZone == "" || sourceZone == instanceZone {
-		return nil
+// checkDiskSourceZone returns the driver's error for a zonal disk source URL whose
+// zone does not match the instance's zone.
+func (h *Handler) checkDiskSourceZone(field, source, instanceZone string) error {
+	if v, ok := h.compute.(computedriver.GCPInstanceValidator); ok {
+		return v.ValidateDiskSourceZoneGCP(field, source, instanceZone)
 	}
 
-	return invalidField(field, source, "The disk must be in the same zone as the instance.")
+	return nil
 }
 
 // insertDiskName resolves the Disk resource name for a disks[] entry: an
@@ -548,30 +546,11 @@ func (h *Handler) action(
 	gcprest.WriteJSON(w, http.StatusOK, h.instanceOp(r, rp, inst.ID, opType))
 }
 
-const (
-	minSerialPort = 1
-	maxSerialPort = 4
-)
-
-func parseSerialPort(raw string) error {
-	if raw == "" {
-		return nil
-	}
-
-	port, err := strconv.Atoi(raw)
-	if err != nil || port < minSerialPort || port > maxSerialPort {
-		return invalidField("port", raw, "Valid serial port numbers are 1 through 4.")
-	}
-
-	return nil
-}
-
 // getSerialPortOutput handles GET .../instances/{name}/serialPort.
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) getSerialPortOutput(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	if err := parseSerialPort(r.URL.Query().Get("port")); err != nil {
-		gcprest.WriteCErr(w, err)
+	if v, ok := h.compute.(computedriver.GCPInstanceValidator); ok && !writeIfErr(w, v.ValidateSerialPortGCP(r.URL.Query().Get("port"))) {
 		return
 	}
 

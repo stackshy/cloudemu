@@ -15,7 +15,7 @@ import (
 )
 
 // gcpImageNameTag is the tag we round-trip the image name through.
-const gcpImageNameTag = "cloudemu:gcpImageName"
+const gcpImageNameTag = computedriver.GCPImageNameTag
 
 // Internal tags round-tripping the GCP-specific image fields the portable
 // compute driver model does not carry, so a read reflects them.

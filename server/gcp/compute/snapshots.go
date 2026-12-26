@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 	"strconv"
-	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
@@ -62,7 +61,7 @@ func (h *Handler) insertSnapshot(w http.ResponseWriter, r *http.Request, rp gcpr
 		return
 	}
 
-	if !checkSnapshotName(w, req.Name) {
+	if !h.checkSnapshotName(w, req.Name) {
 		return
 	}
 
@@ -77,7 +76,13 @@ func (h *Handler) insertSnapshot(w http.ResponseWriter, r *http.Request, rp gcpr
 		}
 	}
 
-	driverDiskID, err := h.resolveSourceDiskID(r.Context(), rp.Project, req.SourceDisk)
+	resolver, ok := h.compute.(computedriver.GCPSourceDiskResolver)
+	if !ok {
+		writeNotImplemented(w, "snapshot sourceDisk")
+		return
+	}
+
+	driverDiskID, err := resolver.SourceDiskIDGCP(r.Context(), rp.Project, req.SourceDisk)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
@@ -207,38 +212,14 @@ func findSnapshotByName(ctx context.Context, c computedriver.Compute, name strin
 	return nil, cerrors.Newf(cerrors.NotFound, "snapshot %s not found", name)
 }
 
-// resolveSourceDiskID maps a sourceDisk URL to the driver-internal volume ID of
-// the disk in the project and zone the URL names. A URL without a project means
-// a disk of the caller's project.
-func (h *Handler) resolveSourceDiskID(ctx context.Context, project, sourceDisk string) (string, error) {
-	if sourceDisk == "" {
-		return "", cerrors.New(cerrors.InvalidArgument, "sourceDisk is required")
+// checkSnapshotName writes the driver's error for a missing or malformed name of a
+// new snapshot.
+func (h *Handler) checkSnapshotName(w http.ResponseWriter, name string) bool {
+	if v, ok := h.compute.(computedriver.GCPSnapshotValidator); ok {
+		return writeIfErr(w, v.ValidateSnapshotNameGCP(name))
 	}
 
-	idx := strings.LastIndex(sourceDisk, "/disks/")
-	if idx < 0 {
-		return sourceDisk, nil
-	}
-
-	// Only zonal disks exist here, so a regional disk URL names no disk.
-	zone := zoneFromDiskURL(sourceDisk)
-	if zone == "" {
-		return "", resourceNotFound(sourceDisk)
-	}
-
-	name := sourceDisk[idx+len("/disks/"):]
-	diskCtx, owner := refScope(ctx, project, sourceDisk)
-
-	vol, err := findDiskByName(diskCtx, h.compute, name, zone)
-	if cerrors.IsNotFound(err) {
-		return "", resourceNotFound("projects/" + owner + "/zones/" + zone + "/disks/" + name)
-	}
-
-	if err != nil {
-		return "", err
-	}
-
-	return vol.ID, nil
+	return true
 }
 
 //nolint:gocritic // rp is a request-scoped value

@@ -449,7 +449,7 @@ func (h *Handler) updateInstance(w http.ResponseWriter, r *http.Request, rp gcpr
 		return
 	}
 
-	change, err := planInstanceUpdate(inst, &current, &req.instanceRequest, rp)
+	change, err := h.planInstanceUpdate(inst, &current, &req.instanceRequest, rp)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
@@ -530,7 +530,7 @@ func (h *Handler) applyInstanceUpdate(
 // into the record changes it asks for.
 //
 //nolint:gocritic // rp is a request-scoped value
-func planInstanceUpdate(
+func (h *Handler) planInstanceUpdate(
 	inst *computedriver.Instance, current *instanceResponse, req *instanceRequest, rp gcprest.ResourcePath,
 ) (*instanceChange, error) {
 	change := &instanceChange{update: gcecompute.InstanceUpdateGCP{Set: map[string]string{}}}
@@ -543,7 +543,7 @@ func planInstanceUpdate(
 		return nil, err
 	}
 
-	if err := planMachineAndCPU(change, inst, req, rp); err != nil {
+	if err := h.planMachineAndCPU(change, inst, req, rp); err != nil {
 		return nil, err
 	}
 
@@ -557,11 +557,11 @@ func planInstanceUpdate(
 }
 
 //nolint:gocritic // rp is a request-scoped value
-func planMachineAndCPU(
+func (h *Handler) planMachineAndCPU(
 	change *instanceChange, inst *computedriver.Instance, req *instanceRequest, rp gcprest.ResourcePath,
 ) error {
 	if t := machineTypeShort(req.MachineType); t != "" && t != inst.InstanceType {
-		if err := checkMachineType(t, rp.Project, rp.ScopeName); err != nil {
+		if err := h.checkMachineType(t, rp.Project, rp.ScopeName); err != nil {
 			return err
 		}
 

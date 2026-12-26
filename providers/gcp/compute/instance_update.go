@@ -1,10 +1,14 @@
 package compute
 
 import (
+	"encoding/json"
+
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/compute"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
+
+var _ driver.GCPAccessConfigAdder = (*Mock)(nil)
 
 // InstanceUpdateGCP is a change to the parts of an instance that live on the
 // record. Set entries are merged into the tag map and Remove keys deleted; an
@@ -20,6 +24,27 @@ type InstanceUpdateGCP struct {
 	// Precondition, when set, is checked against the stored instance under the
 	// write lock; false refuses the change as a stale read.
 	Precondition func(*driver.Instance) bool
+}
+
+// AddAccessConfigGCP gives the network interface nic of an instance its access
+// config, given as JSON. The check that it has none yet and the write happen under
+// one store lock.
+func (m *Mock) AddAccessConfigGCP(instanceID, nic string, config json.RawMessage) error {
+	added, err := json.Marshal([]json.RawMessage{config})
+	if err != nil {
+		return cerrors.Newf(cerrors.InvalidArgument, "access config of %s is not valid JSON", nic)
+	}
+
+	u := &InstanceUpdateGCP{Set: map[string]string{driver.GCPAccessConfigsTag: string(added)}}
+
+	return m.updateInstance(instanceID, u, func(old *instanceData) error {
+		var current []json.RawMessage
+		if json.Unmarshal([]byte(old.Tags[driver.GCPAccessConfigsTag]), &current) == nil && len(current) > 0 {
+			return tooManyAccessConfigs("networkInterface", nic)
+		}
+
+		return nil
+	})
 }
 
 // ErrStaleInstance reports that an instance changed since the caller read it.

@@ -44,22 +44,6 @@ func requiredField(field string) error {
 	return cerrors.Newf(cerrors.InvalidArgument, "Required field '%s' not specified", field)
 }
 
-// checkSnapshotName rejects a missing or malformed name of a new snapshot,
-// writing the 400.
-func checkSnapshotName(w http.ResponseWriter, name string) bool {
-	if name == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "snapshot name required")
-		return false
-	}
-
-	if err := gcecompute.ValidateResourceName(name); err != nil {
-		gcprest.WriteCErr(w, err)
-		return false
-	}
-
-	return true
-}
-
 // validateInsert checks an instances.insert body before anything is created, so
 // a rejected request leaves no instance or disk behind.
 func (h *Handler) validateInsert(ctx context.Context, req *instanceRequest, project, zone string) error {
@@ -67,7 +51,7 @@ func (h *Handler) validateInsert(ctx context.Context, req *instanceRequest, proj
 		return err
 	}
 
-	if err := checkMachineType(req.MachineType, project, zone); err != nil {
+	if err := h.checkMachineType(req.MachineType, project, zone); err != nil {
 		return err
 	}
 
@@ -87,7 +71,7 @@ func (h *Handler) validateInsert(ctx context.Context, req *instanceRequest, proj
 		return err
 	}
 
-	if err := checkAccessConfigs(req.NetworkInterfaces); err != nil {
+	if err := h.checkAccessConfigs(req.NetworkInterfaces); err != nil {
 		return err
 	}
 
@@ -100,37 +84,36 @@ func (h *Handler) validateInsert(ctx context.Context, req *instanceRequest, proj
 	return nil
 }
 
-// checkAccessConfigs rejects a network interface with more than one access
-// config.
-func checkAccessConfigs(nics []networkInterface) error {
+// checkAccessConfigs applies the driver's rule for access configs to each network
+// interface.
+func (h *Handler) checkAccessConfigs(nics []networkInterface) error {
+	rules, ok := h.compute.(computedriver.GCPInstanceValidator)
+	if !ok {
+		return nil
+	}
+
 	for i := range nics {
-		if configs := nics[i].AccessConfigs; len(configs) > 1 {
-			return tooManyAccessConfigs("resource.networkInterfaces["+strconv.Itoa(i)+"].accessConfigs", configs[1].Name)
+		names := make([]string, 0, len(nics[i].AccessConfigs))
+		for j := range nics[i].AccessConfigs {
+			names = append(names, nics[i].AccessConfigs[j].Name)
+		}
+
+		field := "resource.networkInterfaces[" + strconv.Itoa(i) + "].accessConfigs"
+		if err := rules.ValidateAccessConfigsGCP(field, names); err != nil {
+			return err
 		}
 	}
 
 	return nil
 }
 
-func tooManyAccessConfigs(field, value string) error {
-	return invalidField(field, value, "At most one access config currently supported per network interface.")
-}
-
-func checkMachineType(machineType, project, zone string) error {
-	if machineType == "" {
-		return requiredField("resource.machineType")
+// checkMachineType applies the driver's rules for the machine type of an instance.
+func (h *Handler) checkMachineType(machineType, project, zone string) error {
+	if v, ok := h.compute.(computedriver.GCPInstanceValidator); ok {
+		return v.ValidateMachineTypeGCP(project, zone, machineType)
 	}
 
-	name := machineTypeShort(machineType)
-	if gcecompute.KnownMachineType(name) {
-		return nil
-	}
-
-	if problem := gcecompute.CustomMachineTypeProblem(name); problem != "" {
-		return invalidField("resource.machineType", name, problem)
-	}
-
-	return resourceNotFound("projects/" + project + "/zones/" + zone + "/machineTypes/" + name)
+	return nil
 }
 
 // checkNetwork rejects a reference to a network that does not exist. A Shared
@@ -299,26 +282,12 @@ func (h *Handler) ownImageSizeGb(ctx context.Context, project, name string, fami
 }
 
 // ownImage finds a stored image by name, or the newest one of a family. It
-// returns nil when the driver cannot resolve families.
+// returns nil when the driver cannot look images up.
 func (h *Handler) ownImage(ctx context.Context, project, name string, family bool) (*computedriver.ImageInfo, error) {
-	if family {
-		lookup, ok := h.compute.(imageFamilyLookup)
-		if !ok {
-			return nil, nil
-		}
-
-		img, found := lookup.ImageFromFamilyGCP(ctx, name)
-		if !found {
-			return nil, resourceNotFound("projects/" + project + "/global/images/family/" + name)
-		}
-
-		return &img, nil
+	finder, ok := h.compute.(computedriver.GCPImageFinder)
+	if !ok {
+		return nil, nil
 	}
 
-	img, err := findImageByName(ctx, h.compute, name)
-	if cerrors.IsNotFound(err) {
-		return nil, resourceNotFound("projects/" + project + "/global/images/" + name)
-	}
-
-	return img, err
+	return finder.FindImageGCP(ctx, project, name, family)
 }

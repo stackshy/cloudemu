@@ -2,7 +2,7 @@ package compute
 
 import (
 	"context"
-	"errors"
+	"encoding/json"
 	"net/http"
 	"strconv"
 	"strings"
@@ -122,7 +122,7 @@ func (h *Handler) setMachineType(w http.ResponseWriter, r *http.Request, rp gcpr
 		return
 	}
 
-	if err := checkMachineType(body.MachineType, rp.Project, rp.ScopeName); err != nil {
+	if err := h.checkMachineType(body.MachineType, rp.Project, rp.ScopeName); err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
@@ -254,21 +254,14 @@ func (h *Handler) addAccessConfig(w http.ResponseWriter, r *http.Request, rp gcp
 		return
 	}
 
-	updater, ok := h.compute.(instanceUpdater)
+	adder, ok := h.compute.(computedriver.GCPAccessConfigAdder)
 	if !ok {
 		writeNotImplemented(w, "instance addAccessConfig")
 		return
 	}
 
-	added := []accessConfig{fillAccessConfigDefaults(&body, rp.ResourceName, 0)}
-
-	err := updater.UpdateInstanceGCP(inst.ID, &gcecompute.InstanceUpdateGCP{
-		Set:          map[string]string{keyAccessConfigs: encodeJSON(added)},
-		Precondition: func(now *computedriver.Instance) bool { return len(decodeAccessConfigs(now.Tags)) == 0 },
-	})
-	if errors.Is(err, gcecompute.ErrStaleInstance) {
-		err = tooManyAccessConfigs("networkInterface", nicName)
-	}
+	config := fillAccessConfigDefaults(&body, rp.ResourceName, 0)
+	err := adder.AddAccessConfigGCP(inst.ID, nicName, json.RawMessage(encodeJSON(config)))
 
 	h.finishInstanceOp(w, r, rp, inst.ID, "addAccessConfig", err)
 }

@@ -6,13 +6,18 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
-var _ driver.GCPLabelValidator = (*Mock)(nil)
+var (
+	_ driver.GCPLabelValidator    = (*Mock)(nil)
+	_ driver.GCPInstanceValidator = (*Mock)(nil)
+	_ driver.GCPSnapshotValidator = (*Mock)(nil)
+)
 
 // resourceNamePattern is the RFC 1035 label rule Compute Engine applies to
 // instance, disk and image names.
@@ -34,6 +39,28 @@ var (
 
 func resourceNotFound(path string) error {
 	return cerrors.Newf(cerrors.NotFound, "The resource '%s' was not found", path)
+}
+
+func invalidField(field, value, why string) error {
+	return cerrors.Newf(cerrors.InvalidArgument, "Invalid value for field '%s': '%s'. %s", field, value, why)
+}
+
+// lastSegment returns the part of a resource reference after its last slash.
+func lastSegment(ref string) string {
+	return ref[strings.LastIndex(ref, "/")+1:]
+}
+
+// zoneOfRef returns the zone a resource reference names, or "" when it names
+// none.
+func zoneOfRef(ref string) string {
+	parts := strings.Split(ref, "/")
+	for i := 0; i+1 < len(parts); i++ {
+		if parts[i] == driver.GCPScopeZones {
+			return parts[i+1]
+		}
+	}
+
+	return ""
 }
 
 // ValidateResourceName checks a new resource's name against RFC 1035.
@@ -190,4 +217,78 @@ func FindDiskType(name string) (DiskType, bool) {
 	}
 
 	return DiskType{}, false
+}
+
+// ValidateMachineTypeGCP rejects a missing or unknown machine type and a custom
+// one outside the limits of its series.
+func (*Mock) ValidateMachineTypeGCP(project, zone, machineType string) error {
+	const field = "resource.machineType"
+
+	if machineType == "" {
+		return cerrors.Newf(cerrors.InvalidArgument, "Required field '%s' not specified", field)
+	}
+
+	name := lastSegment(machineType)
+	if KnownMachineType(name) {
+		return nil
+	}
+
+	if problem := CustomMachineTypeProblem(name); problem != "" {
+		return invalidField(field, name, problem)
+	}
+
+	return resourceNotFound("projects/" + project + "/zones/" + zone + "/machineTypes/" + name)
+}
+
+// ValidateAccessConfigsGCP rejects a network interface with more than one access
+// config.
+func (*Mock) ValidateAccessConfigsGCP(field string, names []string) error {
+	if len(names) > 1 {
+		return tooManyAccessConfigs(field, names[1])
+	}
+
+	return nil
+}
+
+func tooManyAccessConfigs(field, value string) error {
+	return invalidField(field, value, "At most one access config currently supported per network interface.")
+}
+
+// ValidateDiskSourceZoneGCP rejects a zonal disk source outside the zone of the
+// instance. A bare disk name and a reference without a zone are accepted.
+func (*Mock) ValidateDiskSourceZoneGCP(field, source, instanceZone string) error {
+	if zone := zoneOfRef(source); zone != "" && zone != instanceZone {
+		return invalidField(field, source, "The disk must be in the same zone as the instance.")
+	}
+
+	return nil
+}
+
+const (
+	minSerialPort = 1
+	maxSerialPort = 4
+)
+
+// ValidateSerialPortGCP rejects a serial port an instance does not have. An empty
+// port is the default one.
+func (*Mock) ValidateSerialPortGCP(raw string) error {
+	if raw == "" {
+		return nil
+	}
+
+	port, err := strconv.Atoi(raw)
+	if err != nil || port < minSerialPort || port > maxSerialPort {
+		return invalidField("port", raw, "Valid serial port numbers are 1 through 4.")
+	}
+
+	return nil
+}
+
+// ValidateSnapshotNameGCP rejects a missing or malformed name of a new snapshot.
+func (*Mock) ValidateSnapshotNameGCP(name string) error {
+	if name == "" {
+		return cerrors.New(cerrors.InvalidArgument, "snapshot name required")
+	}
+
+	return ValidateResourceName(name)
 }

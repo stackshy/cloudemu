@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
@@ -342,8 +343,13 @@ func KnownMachineType(name string) bool {
 }
 
 // LookupMachineTypeGCP is LookupMachineType for the wire layer.
-func (*Mock) LookupMachineTypeGCP(name string) (driver.GCPMachineType, bool) {
-	return LookupMachineType(name)
+func (*Mock) LookupMachineTypeGCP(name string) (driver.GCPMachineType, error) {
+	mt, ok := LookupMachineType(name)
+	if !ok {
+		return driver.GCPMachineType{}, cerrors.New(cerrors.NotFound, "unknown machine type: "+name)
+	}
+
+	return mt, nil
 }
 
 // PredefinedMachineTypesGCP is PredefinedMachineTypes for the wire layer.

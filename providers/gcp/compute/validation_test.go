@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/projectctx"
+	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
 func TestKnownMachineType(t *testing.T) {
@@ -182,4 +184,157 @@ func assertRefused(t *testing.T, err error, code cerrors.Code, want string) {
 	if cerrors.GetCode(err) != code || cerrors.Message(err) != want {
 		t.Errorf("error = %v, want %v %q", err, code, want)
 	}
+}
+
+func TestValidateMachineTypeGCP(t *testing.T) {
+	m := newTestMock()
+
+	for _, ok := range []string{"e2-micro", "zones/us-central1-a/machineTypes/e2-medium", "n2-custom-4-8192"} {
+		assertNil(t, m.ValidateMachineTypeGCP("p", "us-central1-a", ok))
+	}
+
+	assertRefused(t, m.ValidateMachineTypeGCP("p", "us-central1-a", ""), cerrors.InvalidArgument,
+		"Required field 'resource.machineType' not specified")
+	assertRefused(t, m.ValidateMachineTypeGCP("p", "us-central1-a", "zones/z/machineTypes/nope-99"), cerrors.NotFound,
+		"The resource 'projects/p/zones/us-central1-a/machineTypes/nope-99' was not found")
+	assertRefused(t, m.ValidateMachineTypeGCP("p", "us-central1-a", "n2-custom-4"), cerrors.InvalidArgument,
+		"Invalid value for field 'resource.machineType': 'n2-custom-4'. "+customFormatProblem)
+
+	_, err := m.LookupMachineTypeGCP("nope-99")
+	assertRefused(t, err, cerrors.NotFound, "unknown machine type: nope-99")
+}
+
+func TestValidateInstanceFieldsGCP(t *testing.T) {
+	m := newTestMock()
+
+	assertNil(t, m.ValidateAccessConfigsGCP("f", nil))
+	assertNil(t, m.ValidateAccessConfigsGCP("f", []string{"one"}))
+	assertRefused(t, m.ValidateAccessConfigsGCP("f", []string{"one", "two"}), cerrors.InvalidArgument,
+		"Invalid value for field 'f': 'two'. At most one access config currently supported per network interface.")
+
+	for _, source := range []string{"disk-1", "global/disks/disk-1", "projects/p/zones/us-central1-a/disks/disk-1"} {
+		assertNil(t, m.ValidateDiskSourceZoneGCP("f", source, "us-central1-a"))
+	}
+
+	assertRefused(t, m.ValidateDiskSourceZoneGCP("f", "zones/us-east1-b/disks/d", "us-central1-a"), cerrors.InvalidArgument,
+		"Invalid value for field 'f': 'zones/us-east1-b/disks/d'. The disk must be in the same zone as the instance.")
+
+	for _, port := range []string{"", "1", "4"} {
+		assertNil(t, m.ValidateSerialPortGCP(port))
+	}
+
+	for _, port := range []string{"0", "5", "-1", "x"} {
+		assertRefused(t, m.ValidateSerialPortGCP(port), cerrors.InvalidArgument,
+			"Invalid value for field 'port': '"+port+"'. Valid serial port numbers are 1 through 4.")
+	}
+}
+
+func TestAddAccessConfigGCP(t *testing.T) {
+	m := newTestMock()
+
+	vms, err := m.RunInstances(t.Context(), driver.InstanceConfig{InstanceType: "e2-micro"}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	id := vms[0].ID
+	second := "Invalid value for field 'networkInterface': 'nic0'. " +
+		"At most one access config currently supported per network interface."
+
+	assertNil(t, m.AddAccessConfigGCP(id, "nic0", []byte(`{"name":"a"}`)))
+	assertRefused(t, m.AddAccessConfigGCP(id, "nic0", []byte(`{"name":"b"}`)), cerrors.InvalidArgument, second)
+
+	got, err := m.DescribeInstances(t.Context(), []string{id}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if tag := got[0].Tags[driver.GCPAccessConfigsTag]; tag != `[{"name":"a"}]` {
+		t.Errorf("access configs = %s, want only the first", tag)
+	}
+
+	// An interface whose access config was deleted takes a new one.
+	assertNil(t, m.UpdateInstanceGCP(id, &InstanceUpdateGCP{Set: map[string]string{driver.GCPAccessConfigsTag: "[]"}}))
+	assertNil(t, m.AddAccessConfigGCP(id, "nic0", []byte(`{"name":"b"}`)))
+
+	if err := m.AddAccessConfigGCP("gone", "nic0", []byte(`{}`)); !cerrors.IsNotFound(err) {
+		t.Errorf("missing instance = %v, want NotFound", err)
+	}
+}
+
+func TestSnapshotSourceGCP(t *testing.T) {
+	m := newTestMock()
+	ctx := projectctx.WithProject(t.Context(), "p")
+
+	assertNil(t, m.ValidateSnapshotNameGCP("snap-1"))
+	assertRefused(t, m.ValidateSnapshotNameGCP(""), cerrors.InvalidArgument, "snapshot name required")
+	assertRefused(t, m.ValidateSnapshotNameGCP("Snap"), cerrors.InvalidArgument, cerrors.Message(ValidateResourceName("Snap")))
+
+	newDisk := func(project, zone string) string {
+		vol, err := m.CreateVolume(projectctx.WithProject(ctx, project), driver.VolumeConfig{
+			Size: 10, AvailabilityZone: zone, Tags: map[string]string{driver.GCPDiskNameTag: "d"},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return vol.ID
+	}
+
+	inA, inB, other := newDisk("p", "us-central1-a"), newDisk("p", "us-central1-b"), newDisk("q", "us-central1-a")
+
+	for ref, want := range map[string]string{
+		"zones/us-central1-a/disks/d":            inA,
+		"projects/p/zones/us-central1-b/disks/d": inB,
+		"projects/q/zones/us-central1-a/disks/d": other,
+		"disk-id":                                "disk-id",
+	} {
+		if got, err := m.SourceDiskIDGCP(ctx, "p", ref); err != nil || got != want {
+			t.Errorf("SourceDiskIDGCP(%s) = %q, %v, want %q", ref, got, err, want)
+		}
+	}
+
+	for ref, want := range map[string]string{
+		"projects/q/zones/us-central1-b/disks/d": "projects/q/zones/us-central1-b/disks/d",
+		"zones/us-central1-a/disks/gone":         "projects/p/zones/us-central1-a/disks/gone",
+		"projects/p/regions/us-central1/disks/d": "projects/p/regions/us-central1/disks/d",
+	} {
+		_, err := m.SourceDiskIDGCP(ctx, "p", ref)
+		assertRefused(t, err, cerrors.NotFound, "The resource '"+want+"' was not found")
+	}
+
+	_, err := m.SourceDiskIDGCP(ctx, "p", "")
+	assertRefused(t, err, cerrors.InvalidArgument, "sourceDisk is required")
+}
+
+func TestFindImageGCP(t *testing.T) {
+	m := newTestMock()
+	ctx := projectctx.WithProject(t.Context(), "p")
+
+	for _, cfg := range []driver.ImageConfig{
+		{Name: "untagged"},
+		{Name: "record", Tags: map[string]string{driver.GCPImageNameTag: "web-1", ImageFamilyTag: "web"}},
+		{Name: "record", Tags: map[string]string{driver.GCPImageNameTag: "web-2", ImageFamilyTag: "web"}},
+	} {
+		if _, err := m.CreateImage(ctx, cfg); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for _, name := range []string{"untagged", "web-1"} {
+		if _, err := m.FindImageGCP(ctx, "p", name, false); err != nil {
+			t.Errorf("image %s: %v", name, err)
+		}
+	}
+
+	img, err := m.FindImageGCP(ctx, "p", "web", true)
+	if err != nil || img.Tags[driver.GCPImageNameTag] != "web-2" {
+		t.Errorf("newest of family web = %+v, %v, want web-2", img, err)
+	}
+
+	_, err = m.FindImageGCP(ctx, "p", "record", false)
+	assertRefused(t, err, cerrors.NotFound, "The resource 'projects/p/global/images/record' was not found")
+
+	_, err = m.FindImageGCP(ctx, "p", "db", true)
+	assertRefused(t, err, cerrors.NotFound, "The resource 'projects/p/global/images/family/db' was not found")
 }

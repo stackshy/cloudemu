@@ -1,6 +1,17 @@
 package driver
 
-import "encoding/json"
+import (
+	"context"
+	"encoding/json"
+)
+
+// Tags the wire handler writes and the provider reads: the names the client gave a
+// disk and an image, and the JSON list of an instance's access configs.
+const (
+	GCPDiskNameTag      = "cloudemu:gcpDiskName"
+	GCPImageNameTag     = "cloudemu:gcpImageName"
+	GCPAccessConfigsTag = "cloudemu:gcp:accessconfigs"
+)
 
 // Scope types of a zonal and a regional resource, as resource paths name them.
 const (
@@ -30,6 +41,62 @@ type GCPLocationCatalog interface {
 	CheckInstanceGroupManagerScopeGCP(project, scopeType, scope string) error
 }
 
+// GCPInstanceValidator is an OPTIONAL, type-asserted capability implemented only
+// by the GCP compute provider. It applies Compute Engine's rules for instances.
+type GCPInstanceValidator interface {
+	// ValidateMachineTypeGCP checks the machineType of a new instance, a name or a
+	// URL: InvalidArgument when it is missing or an invalid custom type, NotFound
+	// when there is no such type.
+	ValidateMachineTypeGCP(project, zone, machineType string) error
+	// ValidateAccessConfigsGCP returns InvalidArgument when names, the access
+	// configs of one network interface, are more than one. field is the request
+	// field they came from.
+	ValidateAccessConfigsGCP(field string, names []string) error
+	// ValidateDiskSourceZoneGCP returns InvalidArgument when source, the reference
+	// of a disk to attach, names another zone than instanceZone. field is the
+	// request field it came from.
+	ValidateDiskSourceZoneGCP(field, source, instanceZone string) error
+	// ValidateSerialPortGCP returns InvalidArgument when port is not the number of
+	// a serial port. An empty port is the default one.
+	ValidateSerialPortGCP(port string) error
+}
+
+// GCPAccessConfigAdder is an OPTIONAL, type-asserted capability implemented only
+// by the GCP compute provider (compute.instances.addAccessConfig).
+type GCPAccessConfigAdder interface {
+	// AddAccessConfigGCP gives the network interface nic of an instance its access
+	// config, a JSON object. An interface that has one already is an
+	// InvalidArgument.
+	AddAccessConfigGCP(instanceID, nic string, config json.RawMessage) error
+}
+
+// GCPSnapshotValidator is an OPTIONAL, type-asserted capability implemented only
+// by the GCP compute provider.
+type GCPSnapshotValidator interface {
+	// ValidateSnapshotNameGCP returns InvalidArgument when the name of a new
+	// snapshot is missing or malformed.
+	ValidateSnapshotNameGCP(name string) error
+}
+
+// GCPSourceDiskResolver is an OPTIONAL, type-asserted capability implemented only
+// by the GCP compute provider.
+type GCPSourceDiskResolver interface {
+	// SourceDiskIDGCP returns the volume ID of the disk that sourceDisk, the source
+	// of a new snapshot, names. A reference that names no project means a disk of
+	// project. One without a disks segment is returned as it is. A missing
+	// reference is an InvalidArgument, a missing disk NotFound.
+	SourceDiskIDGCP(ctx context.Context, project, sourceDisk string) (string, error)
+}
+
+// GCPImageFinder is an OPTIONAL, type-asserted capability implemented only by the
+// GCP compute provider.
+type GCPImageFinder interface {
+	// FindImageGCP returns the image called name of the project ctx addresses, or
+	// the newest image of the family called name, or NotFound. project names that
+	// project in the error.
+	FindImageGCP(ctx context.Context, project, name string, family bool) (*ImageInfo, error)
+}
+
 // GCPMachineType is a predefined or custom Compute Engine machine type. MemoryMb
 // is 0 when Google does not publish the memory of the type.
 type GCPMachineType struct {
@@ -44,8 +111,8 @@ type GCPMachineType struct {
 // use (compute.machineTypes get and list).
 type GCPMachineTypeCatalog interface {
 	// LookupMachineTypeGCP returns the predefined or custom machine type of the
-	// given name, or false when there is none.
-	LookupMachineTypeGCP(name string) (GCPMachineType, bool)
+	// given name, or NotFound.
+	LookupMachineTypeGCP(name string) (GCPMachineType, error)
 	// PredefinedMachineTypesGCP returns every predefined machine type, sorted by
 	// name.
 	PredefinedMachineTypesGCP() []GCPMachineType

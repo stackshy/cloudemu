@@ -16,7 +16,7 @@ import (
 
 // gcpDiskNameTag is the tag key used to round-trip the GCP disk name through
 // the underlying compute driver, since the driver indexes by its own ID.
-const gcpDiskNameTag = "cloudemu:gcpDiskName"
+const gcpDiskNameTag = computedriver.GCPDiskNameTag
 
 // gcpDiskSourceImageTag round-trips the sourceImage URL the caller created the
 // disk from, so a read echoes it (real GCP retains sourceImage/sourceImageId).
@@ -357,7 +357,7 @@ func (h *Handler) createSnapshotFromDisk(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
-	if !checkSnapshotName(w, req.Name) {
+	if !h.checkSnapshotName(w, req.Name) {
 		return
 	}
 

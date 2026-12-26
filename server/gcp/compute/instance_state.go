@@ -24,7 +24,7 @@ const (
 	keyMetadata           = "cloudemu:gcp:metadata"
 	keyNetwork            = "cloudemu:gcp:network"
 	keyZone               = "cloudemu:gcp:zone"
-	keyAccessConfigs      = "cloudemu:gcp:accessconfigs"
+	keyAccessConfigs      = computedriver.GCPAccessConfigsTag
 	keyServiceAccts       = "cloudemu:gcp:serviceaccounts"
 	keyDeletionProtection = "cloudemu:gcp:deletionprotection"
 	keyProject            = "cloudemu:gcp:project"
