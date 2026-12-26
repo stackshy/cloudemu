@@ -97,7 +97,6 @@ server/azure/mongocluster/firewall.go:import providers/azure/mongocluster	debt	H
 server/azure/mongocluster/handler.go:import providers/azure/mongocluster	debt	H1	WS4-02c
 server/azure/mongocluster/types.go:import providers/azure/mongocluster	debt	H1	WS4-02c
 server/azure/resourcegroups/handler.go:import providers/azure/resourcegroups	debt	H1	DEF-driver-azure-mgmt
-server/gcp/cloudasset/handler.go:import providers/gcp/cloudasset	debt	H1	WS2-27
 server/gcp/clouddns/operations.go:import providers/gcp/clouddns	debt	H1	WS4-02c
 server/gcp/cloudfunctions/gen2.go:import providers/gcp/cloudfunctions	debt	H1	WS4-02c
 server/gcp/cloudfunctions/handler.go:import providers/gcp/cloudfunctions	debt	H1	WS4-02c
@@ -121,7 +120,6 @@ server/gcp/eventarc/validate.go:import providers/gcp/eventarc	debt	H1	WS4-02c
 server/gcp/filestore/handler.go:import providers/gcp/filestore	debt	H1	WS2-24
 server/gcp/filestore/operations.go:import providers/gcp/filestore	debt	H1	WS2-24
 server/gcp/firestore/admin_state.go:import providers/gcp/firestore	debt	H1	WS4-02c
-server/gcp/gcp.go:import providers/gcp/cloudasset	debt	H1	WS2-27
 server/gcp/gcp.go:import providers/gcp/filestore	debt	H1	WS2-24
 server/gcp/gcp.go:import providers/gcp/monitoring	debt	H1	WS4-02c
 server/gcp/gcp.go:import providers/kubernetes	debt	H1	WS4-02c
