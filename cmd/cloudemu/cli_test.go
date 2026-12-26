@@ -127,6 +127,23 @@ func TestCLIRestart(t *testing.T) {
 			want: `(?m)^https://clikusto\.eastus\.kusto\.windows\.net$`,
 		},
 		{
+			name: "az-cosmos-container", leg: servetest.LegAzure, tools: []string{"az"},
+			before: [][]string{
+				{"az", "group", "create", "-n", "cli-cosmos-rg", "-l", "eastus"},
+				{"az", "cosmosdb", "create", "-g", "cli-cosmos-rg", "-n", "clicosmos"},
+				{"az", "cosmosdb", "sql", "database", "create", "-g", "cli-cosmos-rg", "-a", "clicosmos", "-n", "cli-db"},
+				{
+					"az", "cosmosdb", "sql", "container", "create", "-g", "cli-cosmos-rg", "-a", "clicosmos", "-d", "cli-db",
+					"-n", "cli-items", "-p", "/pk", "--ttl", "3600",
+				},
+			},
+			after: [][]string{{
+				"az", "cosmosdb", "sql", "container", "show", "-g", "cli-cosmos-rg", "-a", "clicosmos", "-d", "cli-db", "-n", "cli-items",
+				"--query", "[name, resource.partitionKey.paths[0], to_string(resource.defaultTtl)]", "-o", "tsv",
+			}},
+			want: `(?m)^cli-items\s+/pk\s+3600$`,
+		},
+		{
 			name: "aws-transact-token", leg: servetest.LegAWS, tools: []string{"aws"},
 			before: [][]string{
 				{
