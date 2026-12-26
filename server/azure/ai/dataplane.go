@@ -10,6 +10,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	csdriver "github.com/stackshy/cloudemu/v2/services/azureai/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -19,8 +20,8 @@ const (
 )
 
 // DataPlaneHandler serves the Azure OpenAI inference + Assistants data plane and
-// AML online-endpoint scoring. Routing is path-based; the account scope is
-// derived from the request Host subdomain (e.g. {account}.openai.azure.com).
+// AML online-endpoint scoring. Routing is path-based; the account is the one
+// the scope stage read from the host ({account}.openai.azure.com).
 type DataPlaneHandler struct {
 	dp csdriver.DataPlane
 }
@@ -41,8 +42,8 @@ func (*DataPlaneHandler) claims(r *http.Request) bool {
 // Routes declares the Azure OpenAI and online endpoint scoring paths.
 func (h *DataPlaneHandler) Routes() []server.Route {
 	return []server.Route{
-		{Service: csProvider, Match: server.Match{PathPrefix: openaiRoot}, Owns: h.claims},
-		{Service: mlProvider, Match: server.Match{Template: scorePath}, Owns: h.claims},
+		{Service: csProvider, DataPlane: scope.DataPlaneCognitive, Match: server.Match{PathPrefix: openaiRoot}, Owns: h.claims},
+		{Service: mlProvider, DataPlane: scope.DataPlaneCognitive, Match: server.Match{Template: scorePath}, Owns: h.claims},
 	}
 }
 
@@ -55,7 +56,7 @@ func (h *DataPlaneHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	parts := strings.Split(strings.Trim(strings.TrimPrefix(r.URL.Path, "/openai"), "/"), "/")
-	account := accountFromHost(r.Host)
+	account := hostResource(r)
 
 	switch parts[0] {
 	case collDeployments:
@@ -69,32 +70,17 @@ func (h *DataPlaneHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// accountFromHost extracts the account label from an Azure AI data-plane host
-// such as {account}.openai.azure.com. Falls back to "default" for hosts that
-// don't carry an account subdomain (e.g. a bare httptest 127.0.0.1).
-func accountFromHost(host string) string {
-	host, _, _ = strings.Cut(host, ":")
-	for _, infix := range []string{".openai.", ".services.ai.", ".cognitiveservices."} {
-		if i := strings.Index(host, infix); i > 0 {
-			return host[:i]
-		}
+// defaultAccount holds the data of requests whose host names no account.
+const defaultAccount = "default"
+
+// hostResource returns the account r addresses, or for a scoring call the
+// online endpoint.
+func hostResource(r *http.Request) string {
+	if req, _ := scope.FromContext(r.Context()); req.DataPlane.Key != "" {
+		return req.DataPlane.Key
 	}
 
-	return "default"
-}
-
-// endpointFromHost extracts the AML online-endpoint name from an inference host
-// such as {endpoint}.{region}.inference.ml.azure.com (region optional), taking
-// the leading DNS label. Falls back to accountFromHost for other hosts.
-func endpointFromHost(host string) string {
-	host, _, _ = strings.Cut(host, ":")
-	if i := strings.Index(host, ".inference.ml.azure.com"); i > 0 {
-		label, _, _ := strings.Cut(host[:i], ".")
-
-		return label
-	}
-
-	return accountFromHost(host)
+	return defaultAccount
 }
 
 func (h *DataPlaneHandler) serveInference(w http.ResponseWriter, r *http.Request, account string, parts []string) {
@@ -280,7 +266,7 @@ func (h *DataPlaneHandler) score(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	out, cerr := h.dp.ScoreOnlineEndpoint(r.Context(), endpointFromHost(r.Host), body)
+	out, cerr := h.dp.ScoreOnlineEndpoint(r.Context(), hostResource(r), body)
 	if cerr != nil {
 		dpCErr(w, cerr)
 

@@ -8,6 +8,7 @@ import (
 
 // The kinds routes declare.
 const (
+	DataPlaneCognitive  = "cognitive"
 	DataPlaneCosmos     = "cosmos"
 	DataPlaneDatabricks = "databricks"
 	DataPlaneEventGrid  = "eventgrid"

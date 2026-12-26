@@ -18,6 +18,11 @@ func TestDataPlaneKinds(t *testing.T) {
 	tests := []struct {
 		name, kind, host, header, want string
 	}{
+		{"openai host", scope.DataPlaneCognitive, "MyAcct.openai.azure.com:443", "", "MyAcct"},
+		{"cognitive services host in US Gov", scope.DataPlaneCognitive, "acct.cognitiveservices.azure.us", "", "acct"},
+		{"ai services host", scope.DataPlaneCognitive, "acct.services.ai.azure.com", "", "acct"},
+		{"online endpoint regional host", scope.DataPlaneCognitive, "score1.eastus.inference.ml.azure.com", "", "score1"},
+		{"cognitive default", scope.DataPlaneCognitive, "127.0.0.1:4568", "", ""},
 		{"cosmos host", scope.DataPlaneCosmos, "Acct.documents.azure.com:443", "", "acct"},
 		{"cosmos regional host", scope.DataPlaneCosmos, "acct-eastus.documents.azure.cn", "", "acct-eastus"},
 		{"cosmos default", scope.DataPlaneCosmos, "127.0.0.1:4568", "", ""},

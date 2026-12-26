@@ -1,6 +1,4 @@
 server/azure/aad/aad.go:baseURL	allow	-	writes the host into a URL of the response
-server/azure/ai/dataplane.go:DataPlaneHandler.ServeHTTP	debt	A5	WS2-28g
-server/azure/ai/dataplane.go:DataPlaneHandler.score	debt	A5	WS2-28g
 server/azure/authgate.go:newAuthGate	allow	-	checks the audience of the bearer token against the host
 server/azure/blobstorage/findblobs.go:serviceEndpoint	allow	-	writes the host into a URL of the response
 server/azure/blobstorage/handler.go:Handler.ServeHTTP	allow	-	reads the storage account with azurearm.StorageHost, the parser of the storage kind

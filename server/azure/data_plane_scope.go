@@ -29,6 +29,7 @@ func dataPlaneKinds() map[string]scope.DataPlaneKind {
 	kinds := map[string]scope.DataPlaneKind{}
 
 	for _, k := range []scope.DataPlaneKind{
+		{Service: scope.DataPlaneCognitive, HostSuffix: cognitiveHostSuffixes(), KeepCase: true, Parse: hostLabel},
 		{
 			Service: scope.DataPlaneCosmos, Parse: hostLabel,
 			HostSuffix: []string{".documents.azure.com", ".documents.azure.cn", ".documents.azure.us"},
@@ -51,6 +52,17 @@ func dataPlaneKinds() map[string]scope.DataPlaneKind {
 	}
 
 	return kinds
+}
+
+// cognitiveHostSuffixes are the endpoints of an Azure AI account, and of the
+// Machine Learning online endpoints the same handler scores.
+func cognitiveHostSuffixes() []string {
+	return []string{
+		".openai.azure.com", ".openai.azure.cn", ".openai.azure.us",
+		".cognitiveservices.azure.com", ".cognitiveservices.azure.cn", ".cognitiveservices.azure.us",
+		".services.ai.azure.com", ".services.ai.azure.cn", ".services.ai.azure.us",
+		".inference.ml.azure.com",
+	}
 }
 
 // databricksWorkspace returns the workspace host, or without one the ARM id of
