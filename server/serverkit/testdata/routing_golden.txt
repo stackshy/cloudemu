@@ -199,6 +199,57 @@ POST - /TagResource Content-Type:application/json body={"resourceArn":"arn:aws:s
 GET - /resourcepolicy/arn:aws:bedrock:us-east-1:000000000000:knowledge-base/kb1 -> *bedrockagent.Handler
 GET - /agents/a1/ -> *bedrockagent.Handler
 
+# A query request that names no service (unsigned, and no Version or one no API
+# has) goes by its action.
+POST - / Content-Type:application/x-www-form-urlencoded body=Action=DescribeDBInstances&Version=2015-01-01 -> *rds.Handler
+POST - / Content-Type:application/x-www-form-urlencoded body=Action=ListRoles&Version=2015-01-01 -> *iam.Handler
+POST - / Content-Type:application/x-www-form-urlencoded body=Action=DescribeClusters&Version=2015-01-01 -> *redshift.Handler
+POST - / Content-Type:application/x-www-form-urlencoded body=Action=DescribeLoadBalancers&Version=2015-01-01 -> *elbv2.Handler
+POST - / Content-Type:application/x-www-form-urlencoded body=Action=DescribeCacheClusters&Version=2015-01-01 -> *elasticache.Handler
+POST - / Content-Type:application/x-www-form-urlencoded body=Action=ListTopics&Version=2015-01-01 -> *sns.Handler
+POST - / Content-Type:application/x-www-form-urlencoded body=Action=GetCallerIdentity&Version=2015-01-01 -> *sts.Handler
+POST - / Content-Type:application/x-www-form-urlencoded body=Action=ListStacks&Version=2015-01-01 -> *cloudformation.Handler
+POST - / Content-Type:application/x-www-form-urlencoded body=Action=CreateQueue -> *ec2.Handler
+POST - / Content-Type:application/x-www-form-urlencoded body=Action=CreateTopic -> *sns.Handler
+POST - / Content-Type:application/x-www-form-urlencoded body=Action=CreateUser -> *iam.Handler
+POST - / Content-Type:application/x-www-form-urlencoded body=Action=GetCallerIdentity -> *sts.Handler
+POST - / Content-Type:application/x-www-form-urlencoded body=Action=RunInstances -> *ec2.Handler
+POST - / Content-Type:application/x-www-form-urlencoded body=Action=CreateAutoScalingGroup -> *ec2.Handler
+POST - / Content-Type:application/x-www-form-urlencoded body=Action=CreateLoadBalancer -> *elbv2.Handler
+POST - / Content-Type:application/x-www-form-urlencoded body=Action=CreateStack -> *cloudformation.Handler
+POST - / Content-Type:application/x-www-form-urlencoded body=Action=CreateDBInstance -> *rds.Handler
+POST - / Content-Type:application/x-www-form-urlencoded body=Action=CreateCluster -> *redshift.Handler
+POST - / Content-Type:application/x-www-form-urlencoded body=Action=CreateCacheCluster -> *elasticache.Handler
+POST - / Content-Type:application/x-www-form-urlencoded body=Action=PutMetricData -> *ec2.Handler
+POST - / Content-Type:application/x-www-form-urlencoded body=Action=DescribeTags -> *ec2.Handler
+POST - / Content-Type:application/x-www-form-urlencoded body=Action=ListTagsForResource -> *ec2.Handler
+POST - / Content-Type:application/x-www-form-urlencoded body=Action=AddTagsToResource -> *ec2.Handler
+POST - / Content-Type:application/x-www-form-urlencoded body=Action=DescribeEvents -> *rds.Handler
+POST - / Content-Type:application/x-www-form-urlencoded body=Action=CreateSnapshot -> *ec2.Handler
+POST - / Content-Type:application/x-www-form-urlencoded body=Action=DeleteUser -> *iam.Handler
+POST - / Content-Type:application/x-www-form-urlencoded body=Action=FrobnicateThings -> *ec2.Handler
+
+# DescribeEvents is an action of three services.
+POST - / sigv4=rds Content-Type:application/x-www-form-urlencoded body=Action=DescribeEvents&Version=2014-10-31 -> *rds.Handler
+POST - / sigv4=redshift Content-Type:application/x-www-form-urlencoded body=Action=DescribeEvents&Version=2012-12-01 -> *redshift.Handler
+
+# EKS paths outside /clusters, and the /v1/ paths CodeArtifact owns beside MQ,
+# Batch, AppSync and Kafka; the ones it does not own go to S3 or the tags' service.
+GET - /access-policies -> *eks.Handler
+GET - /addons/supported-versions -> *eks.Handler
+POST - /v1/domains Content-Type:application/json body={} -> *codeartifact.Handler
+POST - /v1/repositories Content-Type:application/json body={} -> *codeartifact.Handler
+POST - /v1/packages Content-Type:application/json body={} -> *codeartifact.Handler
+POST - /v1/package-groups Content-Type:application/json body={} -> *codeartifact.Handler
+GET - /v1/domain?domain=ghost-domain -> *codeartifact.Handler
+GET - /v1/domain/unknown -> *s3.Handler
+GET - /v1/package/unknown -> *s3.Handler
+GET - /v1/tags -> *batch.Handler
+POST - /v1/tags?resourceArn=arn:aws:mq:us-east-1:123456789012:broker:b-1 Content-Type:application/json body={} -> *batch.Handler
+PUT - /artifact-bucket -> *s3.Handler
+PUT - /artifact-bucket/v1/domain body=payload -> *s3.Handler
+GET - /artifact-bucket/v1/domain -> *s3.Handler
+
 [k8s]
 GET - /openapi/v2 -> kubernetes:200:swagger-2.0
 GET - /openapi/v2 Accept:application/com.github.proto-openapi.spec.v2@v1.0+protobuf -> kubernetes:200:application/octet-stream

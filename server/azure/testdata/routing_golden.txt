@@ -176,6 +176,12 @@ GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/pro
 # status. On the bare host a first segment that names an account belongs to
 # that account: Table does this today; blob and queue rows pin it with
 # expected-after account.
+
+# Data-plane paths on a bare host that share the wire with Blob storage.
+GET - /dbs -> *cosmosdb.Handler
+GET - /default/secrets -> *keyvault.Handler
+GET - /acr/v1/_catalog -> *acr.Handler
+
 [storage]
 GET - /same1/box/k -> *blobstorage.Handler:default expected-after account
 GET same1.blob.core.windows.net /box/k -> *blobstorage.Handler:account
