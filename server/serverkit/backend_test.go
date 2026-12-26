@@ -68,7 +68,8 @@ func TestBackendCapabilitiesPerCloud(t *testing.T) {
 		}
 
 		for i, src := range b.Ticks {
-			if src.Interval <= 0 || len(src.List()) == 0 {
+			// No OCI service does time-driven work yet.
+			if src.Interval <= 0 || (len(src.List()) == 0 && b.Name != providerOCI) {
 				t.Errorf("%s tick source %d: interval %v, %d tickables", b.Name, i, src.Interval, len(src.List()))
 			}
 		}
@@ -101,6 +102,9 @@ func TestK8sTicksIndependent(t *testing.T) {
 	}
 
 	for _, round := range []string{"first set", "after a reset"} {
+		// The data plane has a clock of its own.
+		app.k8s.SetClock(clock)
+
 		uid := seedK8sCluster(t, app)
 		pods := "/k8s/" + uid + "/api/v1/namespaces/default/pods"
 

@@ -25,7 +25,7 @@ func (m *Mock) ResolveInstance(_ context.Context, ref string) (string, error) {
 	}
 
 	for id, inst := range m.instances.All() {
-		if idgen.GCPNumericID(id) == ref || m.instancePath(inst) == path {
+		if idgen.GCPNumericID(id) == ref || (path != "" && m.instancePath(inst) == path) {
 			return id, nil
 		}
 	}
