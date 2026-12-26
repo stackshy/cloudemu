@@ -542,7 +542,7 @@ func TestGen1PatchReplacesSource(t *testing.T) {
 		t.Fatalf("patch = %d %s", code, reply)
 	}
 
-	if got := string(eng.deployed["src-fn"]); got != "uploaded" {
+	if got := string(eng.deployed[functionName("src-fn")]); got != "uploaded" {
 		t.Errorf("deployed after a patch of description = %q", got)
 	}
 
@@ -550,7 +550,7 @@ func TestGen1PatchReplacesSource(t *testing.T) {
 		t.Fatalf("patch = %d %s", code, reply)
 	}
 
-	if got := string(eng.deployed["src-fn"]); got != "b.zip" {
+	if got := string(eng.deployed[functionName("src-fn")]); got != "b.zip" {
 		t.Errorf("deployed after a patch of the source = %q", got)
 	}
 

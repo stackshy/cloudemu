@@ -115,21 +115,21 @@ func (h *Handler) InvokeForObjectEvent(ctx context.Context, bucket, eventType st
 	}
 }
 
-// storageTargetsLocked snapshots the gen1 and gen2 function (short) names
-// whose eventTrigger is a Cloud Storage trigger bound to bucket and eventType.
+// storageTargetsLocked snapshots the resource names of the gen1 and gen2
+// functions whose eventTrigger is a Cloud Storage trigger bound to bucket and eventType.
 func (h *Handler) storageTargetsLocked(bucket, eventType string) (gen1, gen2 []string) {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 
 	for _, key := range h.gen1Names() {
 		if meta := h.loadGen1(key); meta != nil && gen1StorageTriggerMatches(meta.eventTrigger, bucket, eventType) {
-			gen1 = append(gen1, lastSegment(key))
+			gen1 = append(gen1, key)
 		}
 	}
 
 	for _, name := range h.gen2Names() {
 		if fn := h.loadGen2(name); fn != nil && gen2StorageTriggerMatches(fn.EventTrigger, bucket, eventType) {
-			gen2 = append(gen2, lastSegment(fn.Name))
+			gen2 = append(gen2, name)
 		}
 	}
 

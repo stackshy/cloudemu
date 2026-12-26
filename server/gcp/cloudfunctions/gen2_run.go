@@ -2,6 +2,8 @@ package cloudfunctions
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"maps"
 	"net/http"
 	"slices"
@@ -25,6 +27,9 @@ const (
 	ingressInternal  = "ALLOW_INTERNAL_ONLY"
 	ingressGCLB      = "ALLOW_INTERNAL_AND_GCLB"
 	gcfArtifactsRepo = "gcf-artifacts"
+
+	maxServiceIDLen      = 63
+	scopedServiceHashLen = 4 // bytes
 )
 
 // RunServices is the part of Cloud Run a 2nd gen deploy needs.
@@ -45,43 +50,81 @@ func runServiceID(function string) string {
 	return strings.ReplaceAll(strings.ToLower(function), "_", "-")
 }
 
+// scopedRunServiceID is the service name of a function whose own name is taken in
+// another region or project: the name with a hash of the function's resource name.
+func scopedRunServiceID(p v2Path) string {
+	sum := sha256.Sum256([]byte(p.fullName()))
+	suffix := "-" + hex.EncodeToString(sum[:scopedServiceHashLen])
+
+	id := runServiceID(p.name)
+	id = id[:min(len(id), maxServiceIDLen-len(suffix))]
+
+	return strings.TrimRight(id, "-") + suffix
+}
+
 // backingService is what Cloud Run holds under a function's service name.
 type backingService struct {
+	id string
 	// svc is nil when the name is free.
 	svc *rundrv.Service
 	// owned reports the service Cloud Functions deployed for this function.
 	owned bool
-	// elsewhere reports a service of the same name in another region or
-	// project.
-	elsewhere bool
 }
 
-// lookupRunService finds the service of p's name and decides whose it is. Only
-// an owned service is ever updated or deleted.
+// lookupRunService finds the service of a function, or the name a new one gets,
+// and decides whose it is. Only an owned service is ever updated or deleted.
+//
+// Real service names are unique per region, but Cloud Run here keys them by name
+// alone. When a service of another region or project has the function's name, the
+// function gets a name of its own instead.
 func (h *Handler) lookupRunService(ctx context.Context, p v2Path) (backingService, error) {
-	svc, err := h.run.GetService(ctx, runServiceID(p.name))
-	if cerrors.IsNotFound(err) {
-		return backingService{}, nil
-	}
+	scoped := scopedRunServiceID(p)
 
+	svc, err := h.runService(ctx, scoped)
 	if err != nil {
 		return backingService{}, err
 	}
 
-	here := svc.Location == p.location && (svc.Project == "" || svc.Project == p.project)
-	owned := here && svc.Annotations[rundrv.AnnotationFunctionID] == p.name
+	if svc != nil && ownsRunService(p, svc) {
+		return backingService{id: scoped, svc: svc, owned: true}, nil
+	}
 
-	return backingService{svc: svc, owned: owned, elsewhere: !here}, nil
+	id := runServiceID(p.name)
+
+	svc, err = h.runService(ctx, id)
+	if err != nil {
+		return backingService{}, err
+	}
+
+	if svc != nil && !inScope(p, svc) {
+		return backingService{id: scoped}, nil
+	}
+
+	return backingService{id: id, svc: svc, owned: svc != nil && ownsRunService(p, svc)}, nil
+}
+
+// runService returns the service named id, nil when there is none.
+func (h *Handler) runService(ctx context.Context, id string) (*rundrv.Service, error) {
+	svc, err := h.run.GetService(ctx, id)
+	if cerrors.IsNotFound(err) {
+		return nil, nil
+	}
+
+	return svc, err
+}
+
+func inScope(p v2Path, svc *rundrv.Service) bool {
+	return svc.Location == p.location && (svc.Project == "" || svc.Project == p.project)
+}
+
+func ownsRunService(p v2Path, svc *rundrv.Service) bool {
+	return inScope(p, svc) && svc.Annotations[rundrv.AnnotationFunctionID] == p.name
 }
 
 // deployRunService creates or redeploys the service of a function and records
 // it on fn. A service the function already owns, left over from an earlier
 // deploy, is adopted. Another owner's service of the same name in the same
 // region fails the deploy untouched.
-//
-// Real service names are unique per region, but Cloud Run here keys them by
-// name alone, so a same-named service in another region fails the deploy too:
-// the function must not resolve to it.
 func (h *Handler) deployRunService(ctx context.Context, p v2Path, fn *gen2Function) error {
 	if h.run == nil {
 		return nil
@@ -96,19 +139,19 @@ func (h *Handler) deployRunService(ctx context.Context, p v2Path, fn *gen2Functi
 
 	switch {
 	case found.svc == nil:
-		svc, err = h.run.CreateService(ctx, runServiceConfig(p, fn))
+		svc, err = h.run.CreateService(ctx, runServiceConfig(p, fn, found.id))
 	case found.owned:
 		// The etag keeps a concurrent replacement of the service safe.
 		fn.revisionSeq = max(fn.revisionSeq, int(found.svc.Generation)+1)
-		cfg := runServiceConfig(p, fn)
+		cfg := runServiceConfig(p, fn, found.id)
 		cfg.Etag = found.svc.Etag
 		svc, err = h.run.UpdateService(ctx, cfg)
 	default:
-		return runNameTaken(p)
+		return runNameTaken(found.id)
 	}
 
 	if cerrors.IsAlreadyExists(err) {
-		return runNameTaken(p)
+		return runNameTaken(found.id)
 	}
 
 	if err != nil {
@@ -120,10 +163,10 @@ func (h *Handler) deployRunService(ctx context.Context, p v2Path, fn *gen2Functi
 	return nil
 }
 
-func runNameTaken(p v2Path) error {
+func runNameTaken(id string) error {
 	return cerrors.Newf(cerrors.AlreadyExists,
 		"Could not create Cloud Run service %s. A Cloud Run service with this name already exists. "+
-			"Please redeploy the function with a different name.", runServiceID(p.name))
+			"Please redeploy the function with a different name.", id)
 }
 
 // deleteRunService removes the service of a deleted function and its IAM
@@ -134,19 +177,17 @@ func (h *Handler) deleteRunService(ctx context.Context, p v2Path) error {
 	}
 
 	found, err := h.lookupRunService(ctx, p)
-	if err != nil || (found.svc != nil && !found.owned && !found.elsewhere) {
+	if err != nil || (found.svc != nil && !found.owned) {
 		return err
 	}
 
-	id := runServiceID(p.name)
-
 	if found.owned {
-		if err := h.run.DeleteService(ctx, id); err != nil {
+		if err := h.run.DeleteService(ctx, found.id); err != nil {
 			return err
 		}
 	}
 
-	h.iam.Delete("projects/" + p.project + "/locations/" + p.location + "/services/" + id)
+	h.iam.Delete("projects/" + p.project + "/locations/" + p.location + "/services/" + found.id)
 
 	return nil
 }
@@ -171,11 +212,10 @@ func bindRunService(p v2Path, fn *gen2Function, svc *rundrv.Service) {
 }
 
 // runServiceConfig translates a function into the service Cloud Functions
-// deploys for it. The image tag carries the deploy generation, so every
+// deploys for it under id. The image tag carries the deploy generation, so every
 // redeploy cuts a new revision.
-func runServiceConfig(p v2Path, fn *gen2Function) rundrv.ServiceConfig {
+func runServiceConfig(p v2Path, fn *gen2Function, id string) rundrv.ServiceConfig {
 	sc := fn.ServiceConfig
-	id := runServiceID(p.name)
 	image := p.location + "-docker.pkg.dev/" + p.project + "/" + gcfArtifactsRepo + "/" + id +
 		":version_" + strconv.Itoa(fn.revisionSeq)
 

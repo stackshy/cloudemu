@@ -47,3 +47,34 @@ func TestInvokeFunctionBackedService(t *testing.T) {
 		t.Fatalf("Invoke of a failing function = %+v, %v", resp, err)
 	}
 }
+
+// TestInvokeFunctionBackedServiceOfAProject checks that the service of a function
+// runs the function of its own project and location.
+func TestInvokeFunctionBackedServiceOfAProject(t *testing.T) {
+	m := newMock(t, nil)
+	ctx := context.Background()
+
+	cfg := svcCfg()
+	cfg.Project, cfg.Location = "p", "europe-west1"
+	cfg.Annotations = map[string]string{driver.AnnotationFunctionID: "my_fn"}
+
+	if _, err := m.CreateService(ctx, cfg); err != nil {
+		t.Fatalf("CreateService: %v", err)
+	}
+
+	var called string
+
+	m.SetFunctionInvoker(functionInvokerFunc(func(_ context.Context, in sdrv.InvokeInput) (*sdrv.InvokeOutput, error) {
+		called = in.FunctionName
+
+		return &sdrv.InvokeOutput{StatusCode: 200}, nil
+	}))
+
+	if _, err := m.Invoke(ctx, cfg.Name, driver.InvokeRequest{}); err != nil {
+		t.Fatalf("Invoke: %v", err)
+	}
+
+	if want := "projects/p/locations/europe-west1/functions/my_fn"; called != want {
+		t.Errorf("function = %q, want %q", called, want)
+	}
+}

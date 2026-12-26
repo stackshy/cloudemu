@@ -11,7 +11,7 @@ import (
 
 // gen2 functions live in the handler's document store as a rich v2 resource
 // (buildConfig/serviceConfig/eventTrigger), but they are ALSO registered in the
-// shared serverless driver keyed by their short name, exactly like gen1, so
+// shared serverless driver keyed by their resource name, exactly like gen1, so
 // the invoke data plane resolves them: the v2 :call action and event delivery
 // (Pub/Sub / Eventarc) both funnel through h.fn.Invoke and return the same
 // invoke result model as gen1 (canned echo by default, or the real
@@ -144,7 +144,7 @@ func (h *Handler) serveV2Call(w http.ResponseWriter, r *http.Request, p v2Path) 
 	}
 
 	out, err := h.fn.Invoke(r.Context(), sdrv.InvokeInput{
-		FunctionName: p.name,
+		FunctionName: p.fullName(),
 		Payload:      []byte(req.Data),
 		InvokeType:   "RequestResponse",
 	})

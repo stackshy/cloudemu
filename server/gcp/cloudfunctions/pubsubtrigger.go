@@ -83,8 +83,8 @@ func (h *Handler) InvokeForTopic(ctx context.Context, project, topic string, eve
 	h.invokeGen2Targets(ctx, project, topic, gen2Targets, event)
 }
 
-// pubsubTargetsLocked snapshots the gen1 and gen2 function (short) names whose
-// eventTrigger targets topic.
+// pubsubTargetsLocked snapshots the resource names of the gen1 and gen2 functions
+// whose eventTrigger targets topic.
 func (h *Handler) pubsubTargetsLocked(project, topic string) (gen1, gen2 []string) {
 	fullTopic := "projects/" + project + "/topics/" + topic
 
@@ -93,13 +93,13 @@ func (h *Handler) pubsubTargetsLocked(project, topic string) (gen1, gen2 []strin
 
 	for _, key := range h.gen1Names() {
 		if meta := h.loadGen1(key); meta != nil && gen1PubsubTriggerMatches(meta.eventTrigger, topic, fullTopic) {
-			gen1 = append(gen1, lastSegment(key))
+			gen1 = append(gen1, key)
 		}
 	}
 
 	for _, name := range h.gen2Names() {
 		if fn := h.loadGen2(name); fn != nil && fn.EventTrigger != nil && topicRefMatches(fn.EventTrigger.PubsubTopic, topic, fullTopic) {
-			gen2 = append(gen2, lastSegment(fn.Name))
+			gen2 = append(gen2, name)
 		}
 	}
 
@@ -122,7 +122,7 @@ func (h *Handler) invokeGen2Targets(ctx context.Context, project, topic string, 
 	}
 
 	for _, name := range targets {
-		payload, err := json.Marshal(buildGen2PubsubEvent(project, topic, name, msg))
+		payload, err := json.Marshal(buildGen2PubsubEvent(project, topic, lastSegment(name), msg))
 		if err != nil {
 			continue
 		}

@@ -85,7 +85,7 @@ func TestUpdateFunctionRedeploysNewSource(t *testing.T) {
 		t.Fatalf("patch status = %d, want 200", code)
 	}
 
-	if got := string(eng.deployed["updfn"]); got != "codeB" {
+	if got := string(eng.deployed[functionName("updfn")]); got != "codeB" {
 		t.Fatalf("PATCH did not redeploy code B to the engine: got %q", got)
 	}
 
@@ -113,7 +113,7 @@ func TestUpdateFunctionMetadataOnlyKeepsCode(t *testing.T) {
 		t.Fatalf("patch status = %d, want 200", code)
 	}
 
-	if got := string(eng.deployed["metafn"]); got != "codeA" {
+	if got := string(eng.deployed[functionName("metafn")]); got != "codeA" {
 		t.Fatalf("metadata-only PATCH changed deployed code to %q, want codeA unchanged", got)
 	}
 

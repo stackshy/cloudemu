@@ -5,7 +5,6 @@ import (
 	"strconv"
 	"time"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
@@ -17,9 +16,9 @@ func (m *Mock) PublishVersion(_ context.Context, functionName, description strin
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	fd, ok := m.funcs.Get(functionName)
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "function %s not found", functionName)
+	key, fd, err := m.lookup(functionName)
+	if err != nil {
+		return nil, err
 	}
 
 	verNum := fd.nextVersion
@@ -36,7 +35,7 @@ func (m *Mock) PublishVersion(_ context.Context, functionName, description strin
 		createdAt: now,
 	}
 	fd.versions = append(fd.versions, vd)
-	m.funcs.Set(functionName, fd)
+	m.funcs.Set(key, fd)
 
 	return &driver.FunctionVersion{
 		FunctionName: functionName,
@@ -49,9 +48,9 @@ func (m *Mock) PublishVersion(_ context.Context, functionName, description strin
 
 // ListVersions returns all published generations for a function.
 func (m *Mock) ListVersions(_ context.Context, functionName string) ([]driver.FunctionVersion, error) {
-	fd, ok := m.funcs.Get(functionName)
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "function %s not found", functionName)
+	_, fd, err := m.lookup(functionName)
+	if err != nil {
+		return nil, err
 	}
 
 	result := make([]driver.FunctionVersion, 0, len(fd.versions)+1)

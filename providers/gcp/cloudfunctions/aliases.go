@@ -11,9 +11,9 @@ import (
 
 // CreateAlias creates a new traffic split alias pointing to a specific function version.
 func (m *Mock) CreateAlias(_ context.Context, cfg driver.AliasConfig) (*driver.Alias, error) {
-	fd, ok := m.funcs.Get(cfg.FunctionName)
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "function %s not found", cfg.FunctionName)
+	_, fd, err := m.lookup(cfg.FunctionName)
+	if err != nil {
+		return nil, err
 	}
 
 	if fd.aliases.Has(cfg.Name) {
@@ -48,9 +48,9 @@ func (m *Mock) CreateAlias(_ context.Context, cfg driver.AliasConfig) (*driver.A
 
 // UpdateAlias updates an existing traffic split alias.
 func (m *Mock) UpdateAlias(_ context.Context, cfg driver.AliasConfig) (*driver.Alias, error) {
-	fd, ok := m.funcs.Get(cfg.FunctionName)
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "function %s not found", cfg.FunctionName)
+	_, fd, err := m.lookup(cfg.FunctionName)
+	if err != nil {
+		return nil, err
 	}
 
 	ad, ok := fd.aliases.Get(cfg.Name)
@@ -83,9 +83,9 @@ func (m *Mock) UpdateAlias(_ context.Context, cfg driver.AliasConfig) (*driver.A
 
 // DeleteAlias removes a traffic split alias from a function.
 func (m *Mock) DeleteAlias(_ context.Context, functionName, aliasName string) error {
-	fd, ok := m.funcs.Get(functionName)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "function %s not found", functionName)
+	_, fd, err := m.lookup(functionName)
+	if err != nil {
+		return err
 	}
 
 	if !fd.aliases.Has(aliasName) {
@@ -99,9 +99,9 @@ func (m *Mock) DeleteAlias(_ context.Context, functionName, aliasName string) er
 
 // GetAlias retrieves a specific traffic split alias for a function.
 func (m *Mock) GetAlias(_ context.Context, functionName, aliasName string) (*driver.Alias, error) {
-	fd, ok := m.funcs.Get(functionName)
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "function %s not found", functionName)
+	_, fd, err := m.lookup(functionName)
+	if err != nil {
+		return nil, err
 	}
 
 	ad, ok := fd.aliases.Get(aliasName)
@@ -116,9 +116,9 @@ func (m *Mock) GetAlias(_ context.Context, functionName, aliasName string) (*dri
 
 // ListAliases returns all traffic split aliases for a function.
 func (m *Mock) ListAliases(_ context.Context, functionName string) ([]driver.Alias, error) {
-	fd, ok := m.funcs.Get(functionName)
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "function %s not found", functionName)
+	_, fd, err := m.lookup(functionName)
+	if err != nil {
+		return nil, err
 	}
 
 	all := fd.aliases.All()

@@ -37,7 +37,7 @@ func (h *Handler) functionForV2(ctx context.Context, p v2Path) (*gen2Function, e
 		return fn, nil
 	}
 
-	info, err := h.fn.GetFunction(ctx, p.name)
+	info, err := h.fn.GetFunction(ctx, p.fullName())
 	if err != nil {
 		return nil, err
 	}

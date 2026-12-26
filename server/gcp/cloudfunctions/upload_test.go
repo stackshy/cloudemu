@@ -51,6 +51,9 @@ func (e *recordingEngine) Remove(_ context.Context, _ string) error { return nil
 
 const functionsPath = "/v1/projects/p1/locations/us-central1/functions"
 
+// functionName is the resource name of a function under functionsPath, the name
+// an engine deploys it by.
+func functionName(id string) string { return strings.TrimPrefix(functionsPath, "/v1/") + "/" + id }
 
 func newUploadServer(t *testing.T) (*httptest.Server, *recordingEngine) {
 	t.Helper()
@@ -136,12 +139,12 @@ func TestUploadStagingHappyPath(t *testing.T) {
 		t.Fatalf("create status = %d", code)
 	}
 
-	if got := string(eng.deployed["fn1"]); got != "zip-bytes" {
+	if got := string(eng.deployed[functionName("fn1")]); got != "zip-bytes" {
 		t.Fatalf("deployed code = %q", got)
 	}
 
-	if eng.frames["fn1"] != "http" {
-		t.Fatalf("framework = %q, want http", eng.frames["fn1"])
+	if eng.frames[functionName("fn1")] != "http" {
+		t.Fatalf("framework = %q, want http", eng.frames[functionName("fn1")])
 	}
 }
 
@@ -295,7 +298,7 @@ func TestGen2UploadIsStoredInReportedBucket(t *testing.T) {
 			t.Fatalf("create = %d %s", code, reply)
 		}
 
-		if got := string(eng.deployed["up-"+content]); got != content {
+		if got := string(eng.deployed[runParent+"/functions/up-"+content]); got != content {
 			t.Errorf("deployed = %q, want %q", got, content)
 		}
 	}

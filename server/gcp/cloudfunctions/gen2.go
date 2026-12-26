@@ -414,13 +414,13 @@ func (h *Handler) createV2(w http.ResponseWriter, r *http.Request, p v2Path) {
 	// event delivery resolve it like gen1. The driver is the authority on name
 	// uniqueness across gen1 AND gen2, so a duplicate create is rejected here
 	// before anything lands in the gen2 map.
-	if err := h.registerGen2Driver(r.Context(), name, &fn); err != nil {
+	if err := h.registerGen2Driver(r.Context(), key, &fn); err != nil {
 		writeErr(w, err)
 		return
 	}
 
 	if err := h.deployRunService(r.Context(), p, &fn); err != nil {
-		_ = h.fn.DeleteFunction(r.Context(), name)
+		_ = h.fn.DeleteFunction(r.Context(), key)
 
 		writeDeployErr(w, err)
 
@@ -432,7 +432,7 @@ func (h *Handler) createV2(w http.ResponseWriter, r *http.Request, p v2Path) {
 		h.mu.Unlock()
 		// The driver guards uniqueness, so this is unreachable in practice; roll
 		// back the driver registration to keep the two stores consistent.
-		_ = h.fn.DeleteFunction(r.Context(), name)
+		_ = h.fn.DeleteFunction(r.Context(), key)
 		writeError(w, http.StatusConflict, "ALREADY_EXISTS", "function "+name+" already exists")
 
 		return
@@ -528,7 +528,7 @@ func (h *Handler) patchV2(w http.ResponseWriter, r *http.Request, p v2Path) {
 
 	// Keep the driver-backed function in sync so a later :call / event delivery
 	// runs the patched runtime, env and (if the patch carried new source) code.
-	if err := h.syncGen2Driver(r.Context(), p.name, updated, source); err != nil {
+	if err := h.syncGen2Driver(r.Context(), p.fullName(), updated, source); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -625,7 +625,7 @@ func (h *Handler) deleteV2(w http.ResponseWriter, r *http.Request, p v2Path) {
 
 	// Drop the driver-backed function too so the invoke path no longer resolves
 	// it. Best-effort: a missing driver entry is not an error.
-	_ = h.fn.DeleteFunction(r.Context(), p.name)
+	_ = h.fn.DeleteFunction(r.Context(), key)
 
 	op := h.mintV2Operation(p, emptyResponse(), operationMetadata(p, fn, opDelete()))
 	writeJSON(w, http.StatusOK, op)

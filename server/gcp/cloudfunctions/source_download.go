@@ -58,7 +58,7 @@ func (h *Handler) sourceArchive(ctx context.Context, p v2Path) ([]byte, error) {
 	}
 
 	if backend, ok := h.fn.(sourceStore); ok {
-		return backend.FunctionSource(p.name)
+		return backend.FunctionSource(p.fullName())
 	}
 
 	return nil, cerrors.Newf(cerrors.NotFound, "function %s has no source archive to download", p.name)

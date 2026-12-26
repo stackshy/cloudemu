@@ -176,9 +176,7 @@ func (h *Handler) validateDestination(ctx context.Context, dest *destinationJSON
 			return nil
 		}
 
-		name := lastSegment(dest.CloudFunction)
-
-		if _, err := h.functions.GetFunction(ctx, name); err != nil {
+		if _, err := h.functions.GetFunction(ctx, dest.CloudFunction); err != nil {
 			return cerrors.Newf(cerrors.NotFound, "destination cloud function %q not found", dest.CloudFunction)
 		}
 	case dest.CloudRun != nil && dest.CloudRun.Service != "":

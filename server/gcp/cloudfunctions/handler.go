@@ -18,6 +18,7 @@ package cloudfunctions
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -26,7 +27,6 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -593,8 +593,11 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request, p functionPath)
 		return
 	}
 
+	scope := p
+	scope.name = name
+
 	cfg := sdrv.FunctionConfig{
-		Name:        name,
+		Name:        scope.fullName(),
 		Runtime:     body.Runtime,
 		Handler:     body.EntryPoint,
 		Memory:      int(body.AvailableMemory),
@@ -625,8 +628,6 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request, p functionPath)
 		return
 	}
 
-	scope := p
-	scope.name = name
 	h.putGen1Meta(scope.fullName(), newGen1Meta(&body, p.project))
 
 	resource := h.toCloudFunction(info, p)
@@ -709,7 +710,7 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request, p functionPath) {
 		return
 	}
 
-	info, err := h.fn.GetFunction(r.Context(), p.name)
+	info, err := h.fn.GetFunction(r.Context(), p.fullName())
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -730,9 +731,12 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, p functionPath) {
 		return
 	}
 
-	// Sort by name so pagination over the base64 offset token is stable across
-	// calls (the provider store iterates a map in unspecified order).
-	sort.Slice(infos, func(i, j int) bool { return infos[i].Name < infos[j].Name })
+	// Sort by id, then by where the function is, so pagination over the base64
+	// offset token is stable across calls (the provider store iterates a map in
+	// unspecified order).
+	slices.SortFunc(infos, func(a, b sdrv.FunctionInfo) int {
+		return cmp.Or(strings.Compare(a.Name, b.Name), strings.Compare(a.ARN, b.ARN))
+	})
 
 	matched := h.gen1Functions(p, infos)
 	matched = slices.DeleteFunc(matched, func(cf cloudFunction) bool { return !filter.Match(cf) })
@@ -748,21 +752,24 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, p functionPath) {
 
 // gen1Functions renders the functions a v1 list returns: 1st gen only (gen2
 // functions share the driver store but are managed through the v2 API), in the
-// project and location asked for, where location "-" spans all of them. A
-// function created through the Go library has no recorded location, so it is
-// listed wherever it is asked for.
+// project and location asked for, where location "-" spans all of them. The ARN
+// of a function is its resource name. One created through the Go library has no
+// location there: it is listed where a patch recorded it, or else wherever it is
+// asked for.
 func (h *Handler) gen1Functions(p functionPath, infos []sdrv.FunctionInfo) []cloudFunction {
 	gen2, recorded := h.recordedScopes()
 
 	out := make([]cloudFunction, 0, len(infos))
 
 	for i := range infos {
-		if gen2[infos[i].Name] {
+		if gen2[infos[i].ARN] {
 			continue
 		}
 
 		scopes := recorded[infos[i].Name]
-		if len(scopes) == 0 {
+		if scope, ok := parseFunctionsPath("/v1/" + infos[i].ARN); ok {
+			scopes = []functionPath{scope}
+		} else if len(scopes) == 0 {
 			scopes = []functionPath{h.unrecordedScope(p)}
 		}
 
@@ -777,15 +784,15 @@ func (h *Handler) gen1Functions(p functionPath, infos []sdrv.FunctionInfo) []clo
 	return out
 }
 
-// recordedScopes returns, by function id, which functions are gen2 and where
-// the gen1 ones were created.
+// recordedScopes returns the resource names of the gen2 functions and, by
+// function id, where the gen1 ones have metadata.
 func (h *Handler) recordedScopes() (gen2 map[string]bool, gen1 map[string][]functionPath) {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 
 	gen2 = map[string]bool{}
 	for _, name := range h.gen2Names() {
-		gen2[lastSegment(name)] = true
+		gen2[name] = true
 	}
 
 	gen1 = map[string][]functionPath{}
@@ -832,7 +839,7 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request, p functionPath)
 	}
 
 	cfg := sdrv.FunctionConfig{
-		Name:        p.name,
+		Name:        p.fullName(),
 		Runtime:     body.Runtime,
 		Handler:     body.EntryPoint,
 		Memory:      int(body.AvailableMemory),
@@ -851,7 +858,7 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request, p functionPath)
 		}
 	}
 
-	info, err := h.fn.UpdateFunction(r.Context(), p.name, cfg)
+	info, err := h.fn.UpdateFunction(r.Context(), p.fullName(), cfg)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -864,7 +871,7 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request, p functionPath)
 
 	// The archive of the previous source is not the one of a repository source.
 	if body.SourceRepository != nil && len(cfg.Code) == 0 {
-		h.dropSource(p.name)
+		h.dropSource(p.fullName())
 	}
 
 	resource := h.toCloudFunction(info, p)
@@ -877,7 +884,7 @@ func (h *Handler) delete(w http.ResponseWriter, r *http.Request, p functionPath)
 		return
 	}
 
-	if err := h.fn.DeleteFunction(r.Context(), p.name); err != nil {
+	if err := h.fn.DeleteFunction(r.Context(), p.fullName()); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -911,7 +918,7 @@ func (h *Handler) serveCall(w http.ResponseWriter, r *http.Request, p functionPa
 	}
 
 	out, err := h.fn.Invoke(r.Context(), sdrv.InvokeInput{
-		FunctionName: p.name,
+		FunctionName: p.fullName(),
 		Payload:      []byte(req.Data),
 		InvokeType:   "RequestResponse",
 	})

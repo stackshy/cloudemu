@@ -70,12 +70,12 @@ func TestSourceArchiveURLRunsRealCode(t *testing.T) {
 
 	// The GCS object bytes must reach the engine (real code), under the http
 	// framework contract gen1 uses, not a silent echo stub.
-	if got := string(eng.deployed["arcfn"]); got != string(archive) {
+	if got := string(eng.deployed[functionName("arcfn")]); got != string(archive) {
 		t.Fatalf("archive bytes did not reach the engine: got %q", got)
 	}
 
-	if eng.frames["arcfn"] != "http" {
-		t.Fatalf("framework = %q, want http", eng.frames["arcfn"])
+	if eng.frames[functionName("arcfn")] != "http" {
+		t.Fatalf("framework = %q, want http", eng.frames[functionName("arcfn")])
 	}
 }
 
@@ -258,7 +258,7 @@ func TestDownloadURLServesDeployedSource(t *testing.T) {
 
 	wantDownload(t, ts, "latest", http.StatusOK, "v2")
 
-	if got := string(eng.deployed["pinned"]); got != "v1" {
+	if got := string(eng.deployed[runParent+"/functions/pinned"]); got != "v1" {
 		t.Errorf("engine runs %q, want the archive of the pinned generation", got)
 	}
 }

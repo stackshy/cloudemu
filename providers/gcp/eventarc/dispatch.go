@@ -34,7 +34,7 @@ const destinationTargetID = "destination"
 // cloudEventSpecVersion is the CloudEvents spec version Eventarc delivers with.
 const cloudEventSpecVersion = "1.0"
 
-// FunctionInvoker invokes a Cloud Function by its (short) name with the
+// FunctionInvoker invokes a Cloud Function by its resource name with the
 // CloudEvent payload. The cloudfunctions.Mock satisfies this via Invoke, so a
 // trigger whose destination is a Cloud Function fires the function on a matching
 // event, mirroring the Pub/Sub -> Cloud Functions delivery wired in #803.
@@ -183,7 +183,7 @@ func (m *Mock) stamp(event *ebdriver.Event) {
 func (m *Mock) dispatchDestination(ctx context.Context, dest *triggerDestination, event *ebdriver.Event) bool {
 	switch {
 	case dest.CloudFunction != "":
-		return m.deliverFunction(ctx, lastSegment(dest.CloudFunction), event)
+		return m.deliverFunction(ctx, dest.CloudFunction, event)
 	case dest.CloudRun != nil && dest.CloudRun.Service != "":
 		return m.deliverCloudRun(ctx, dest.CloudRun, event)
 	case dest.HTTPEndpoint != nil && dest.HTTPEndpoint.URI != "":

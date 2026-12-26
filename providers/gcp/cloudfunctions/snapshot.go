@@ -19,7 +19,7 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 // invisible to json.Marshal, so both are promoted to exported forms keyed by
 // their resource name. The mappings store holds a fully-exported
 // *EventSourceMappingInfo and round-trips through the generic memstore helper.
-// The registered Go handlers (funcData.handler and m.handlers), the wired
+// The registered Go handlers (m.handlers), the wired
 // monitoring/opts deps, and the mutex are intentionally not serialized: a
 // restored function reports its stored config and versions, and a Go handler is
 // re-registered by the host process. The deployment package of a function is an
@@ -33,7 +33,7 @@ type funcsSnapshot struct {
 }
 
 // funcSnapshot mirrors funcData, promoting its unexported info/versions/aliases
-// and concurrency. The live handler func is intentionally omitted.
+// and concurrency.
 type funcSnapshot struct {
 	Info         driver.FunctionInfo       `json:"info"`
 	EngineBacked bool                      `json:"engineBacked,omitempty"`
@@ -162,14 +162,15 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	m.restoreFuncs(snap.Funcs)
-	m.restoreLayers(snap.Layers)
-
+	// The documents come first: they name the functions of an older snapshot.
 	if len(snap.Documents) > 0 {
 		if err := m.docs.LoadSnapshot(snap.Documents); err != nil {
 			return fmt.Errorf("cloudfunctions: restore documents: %w", err)
 		}
 	}
+
+	m.restoreFuncs(snap.Funcs)
+	m.restoreLayers(snap.Layers)
 
 	if len(snap.Mappings) > 0 {
 		if err := m.mappings.LoadSnapshot(snap.Mappings); err != nil {
@@ -180,10 +181,15 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 	return nil
 }
 
-// restoreFuncs reinstates each promoted funcData. The handler stays nil until the
+// restoreFuncs reinstates each promoted funcData. Its Go handler is back once the
 // host re-registers it. The caller holds m.mu.
 func (m *Mock) restoreFuncs(funcs map[string]*funcSnapshot) {
-	for name, fs := range funcs {
+	for key, fs := range funcs {
+		name := m.restoredName(key)
+		if name != key {
+			fs.Info.ARN = name
+		}
+
 		fd := funcData{
 			info: fs.Info, engineBacked: fs.EngineBacked,
 			nextVersion: fs.NextVersion, concurrency: fs.Concurrency,

@@ -286,20 +286,45 @@ func TestSDKGen2RunSideEffects(t *testing.T) {
 	}
 }
 
+// TestSDKGen2ServiceNameTakenInAnotherRegion checks that a service of another
+// region does not stop a function of its name, and is left alone.
 func TestSDKGen2ServiceNameTakenInAnotherRegion(t *testing.T) {
 	fns, runs, _ := newFunctionsAndRun(t)
 	ctx := context.Background()
 	west := "projects/demo/locations/europe-west1"
+	name := runParent + "/functions/shared"
 
 	if _, err := runs.Projects.Locations.Services.Create(west, userService("gcr.io/demo/w")).
 		ServiceId("shared").Context(ctx).Do(); err != nil {
 		t.Fatalf("create service elsewhere: %v", err)
 	}
 
-	_, err := fns.Projects.Locations.Functions.Create(runParent, gen2Body()).FunctionId("shared").Context(ctx).Do()
-	wantAPIError(t, err, http.StatusConflict)
+	if _, err := fns.Projects.Locations.Functions.Create(runParent, gen2Body()).FunctionId("shared").Context(ctx).Do(); err != nil {
+		t.Fatalf("create: %v", err)
+	}
 
-	_, err = fns.Projects.Locations.Functions.Get(runParent + "/functions/shared").Context(ctx).Do()
+	patch := &cloudfunctions2.Function{ServiceConfig: &cloudfunctions2.ServiceConfig{AvailableMemory: "1Gi"}}
+	if _, err := fns.Projects.Locations.Functions.Patch(name, patch).
+		UpdateMask("serviceConfig.availableMemory").Context(ctx).Do(); err != nil {
+		t.Fatalf("patch: %v", err)
+	}
+
+	fn, err := fns.Projects.Locations.Functions.Get(name).Context(ctx).Do()
+	if err != nil || fn.ServiceConfig.Service == runParent+"/services/shared" {
+		t.Fatalf("get = %+v, %v", fn, err)
+	}
+
+	own, err := runs.Projects.Locations.Services.Get(fn.ServiceConfig.Service).Context(ctx).Do()
+	if err != nil || own.Uri != fn.ServiceConfig.Uri || own.Generation != 2 ||
+		own.Template.Containers[0].Resources.Limits["memory"] != "1Gi" {
+		t.Fatalf("service of the function = %+v, %v", own, err)
+	}
+
+	if _, err := fns.Projects.Locations.Functions.Delete(name).Context(ctx).Do(); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+
+	_, err = runs.Projects.Locations.Services.Get(fn.ServiceConfig.Service).Context(ctx).Do()
 	wantAPIError(t, err, http.StatusNotFound)
 
 	svc, err := runs.Projects.Locations.Services.Get(west + "/services/shared").Context(ctx).Do()
