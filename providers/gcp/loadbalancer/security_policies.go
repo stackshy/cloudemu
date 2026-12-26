@@ -199,6 +199,8 @@ func (m *Mock) editRules(ctx context.Context, scope, policy string,
 }
 
 // AddGCPSecurityPolicyRule adds a rule at an unused priority.
+//
+//cloudemu:operation compute
 func (m *Mock) AddGCPSecurityPolicyRule(ctx context.Context, scope, policy string, rule map[string]any) error {
 	return m.editRules(ctx, scope, policy, func(rules []map[string]any) ([]map[string]any, error) {
 		return append(rules, cloneBody(rule)), nil
@@ -206,6 +208,8 @@ func (m *Mock) AddGCPSecurityPolicyRule(ctx context.Context, scope, policy strin
 }
 
 // PatchGCPSecurityPolicyRule merges rule onto the rule at priority.
+//
+//cloudemu:operation compute
 func (m *Mock) PatchGCPSecurityPolicyRule(ctx context.Context, scope, policy string, priority int, rule map[string]any) error {
 	return m.editRules(ctx, scope, policy, func(rules []map[string]any) ([]map[string]any, error) {
 		i := ruleIndex(rules, priority)
@@ -223,6 +227,8 @@ func (m *Mock) PatchGCPSecurityPolicyRule(ctx context.Context, scope, policy str
 
 // RemoveGCPSecurityPolicyRule removes the rule at priority. The default rule
 // cannot be removed.
+//
+//cloudemu:operation compute
 func (m *Mock) RemoveGCPSecurityPolicyRule(ctx context.Context, scope, policy string, priority int) error {
 	return m.editRules(ctx, scope, policy, func(rules []map[string]any) ([]map[string]any, error) {
 		i := ruleIndex(rules, priority)

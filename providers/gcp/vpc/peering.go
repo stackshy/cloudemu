@@ -212,6 +212,8 @@ func (m *Mock) ListGCPPeerings(_ context.Context, project, network string) ([]dr
 }
 
 // AddGCPPeering adds a peering to a network after the checks GCP makes.
+//
+//cloudemu:operation compute
 func (m *Mock) AddGCPPeering(_ context.Context, project, network string, p *driver.GCPNetworkPeering) error {
 	return m.changePeerings(project, network, p.Name, func(v *vpcData, existing []storedPeering, _ int) ([]storedPeering, error) {
 		if err := m.checkNewPeering(project, v, p, existing); err != nil {
@@ -223,6 +225,8 @@ func (m *Mock) AddGCPPeering(_ context.Context, project, network string, p *driv
 }
 
 // RemoveGCPPeering removes the named peering from a network.
+//
+//cloudemu:operation compute
 func (m *Mock) RemoveGCPPeering(_ context.Context, project, network, name string) error {
 	return m.changePeerings(project, network, name, func(_ *vpcData, existing []storedPeering, idx int) ([]storedPeering, error) {
 		if idx < 0 {
@@ -234,6 +238,8 @@ func (m *Mock) RemoveGCPPeering(_ context.Context, project, network, name string
 }
 
 // UpdateGCPPeering changes the mutable fields p sets on the named peering.
+//
+//cloudemu:operation compute
 func (m *Mock) UpdateGCPPeering(_ context.Context, project, network string, p *driver.GCPNetworkPeering) error {
 	return m.changePeerings(project, network, p.Name, func(_ *vpcData, existing []storedPeering, idx int) ([]storedPeering, error) {
 		if idx < 0 {

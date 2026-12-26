@@ -371,3 +371,70 @@ func TestConcurrentOperations(t *testing.T) {
 		}
 	}
 }
+
+// TestOperationRegistryRetention: a parent keeps its newest records up to the
+// cap, a delete makes room, and another parent is not touched.
+func TestOperationRegistryRetention(t *testing.T) {
+	const (
+		limit = 500
+		extra = 25
+		zone  = "projects/p/zones/z"
+	)
+
+	m := New(testClock(), Limits{PerParent: limit})
+	other := record(t, m, "projects/p/global", "other")
+
+	minted := make([]string, 0, limit+extra)
+	for i := range limit + extra {
+		minted = append(minted, record(t, m, zone, fmt.Sprintf("op-%d", i)).Name)
+	}
+
+	got, err := m.ListOperations(context.Background(), zone, opdriver.Filter{})
+	requireNoError(t, err)
+
+	names := make([]string, 0, len(got))
+	for i := range got {
+		names = append(names, got[i].Name)
+	}
+
+	assertEqual(t, names, minted[extra:])
+
+	for _, name := range minted[:extra] {
+		_, err := m.GetOperation(context.Background(), name)
+		assertNotFound(t, err)
+	}
+
+	_, err = m.GetOperation(context.Background(), other.Name)
+	requireNoError(t, err)
+
+	requireNoError(t, m.DeleteOperation(context.Background(), minted[len(minted)-1]))
+	record(t, m, zone, "next")
+
+	_, err = m.GetOperation(context.Background(), minted[extra])
+	requireNoError(t, err)
+
+	got, err = m.ListOperations(context.Background(), zone, opdriver.Filter{})
+	requireNoError(t, err)
+	assertEqual(t, len(got), limit)
+}
+
+// TestOperationRegistryCreateDeleteBounded: a deleted record leaves nothing
+// behind, and neither does a parent without records.
+func TestOperationRegistryCreateDeleteBounded(t *testing.T) {
+	m := New(testClock(), Limits{PerParent: 500})
+	keep := record(t, m, testParent, "keep")
+
+	for i := range 10000 {
+		op := record(t, m, testParent, fmt.Sprintf("op-%d", i))
+		requireNoError(t, m.DeleteOperation(context.Background(), op.Name))
+	}
+
+	assertEqual(t, m.parents[testParent], []string{keep.Name})
+	assertEqual(t, m.records.Len(), 1)
+
+	_, err := m.GetOperation(context.Background(), keep.Name)
+	requireNoError(t, err)
+
+	requireNoError(t, m.DeleteOperation(context.Background(), keep.Name))
+	assertEqual(t, len(m.parents), 0)
+}

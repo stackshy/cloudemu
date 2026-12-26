@@ -23,6 +23,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/features/recorder"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/providers/gcp"
+	gcpcompute "github.com/stackshy/cloudemu/v2/providers/gcp/compute"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	assetdriver "github.com/stackshy/cloudemu/v2/services/cloudasset/driver"
 	rundriver "github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
@@ -9693,6 +9694,22 @@ func TestLibraryOperationsMatchServe(t *testing.T) {
 				return gcpserver.NewFromProvider(p), "/v1/" + onlyOperation(t, p)
 			},
 			want: `"operationType":"CREATE","status":"DONE"`,
+		},
+		{
+			name: "compute",
+			start: func(t *testing.T) (http.Handler, string) {
+				t.Helper()
+
+				p := NewGCP(config.WithProjectID("p"))
+				if _, err := p.GCE.CreateVolume(t.Context(), computedriver.VolumeConfig{
+					Size: 10, AvailabilityZone: "us-east1-b", Tags: map[string]string{gcpcompute.DiskNameTag: "d1"},
+				}); err != nil {
+					t.Fatal(err)
+				}
+
+				return gcpserver.NewFromProvider(p), "/compute/v1/" + onlyOperation(t, p, "projects/p/zones/us-east1-b")
+			},
+			want: `/compute/v1/projects/p/zones/us-east1-b/disks/d1"`,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
