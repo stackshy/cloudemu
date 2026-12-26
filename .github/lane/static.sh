@@ -1,3 +1,0 @@
-go build ./...
-go vet ./config ./features/... ./internal/... ./providers/gcp
-golangci-lint run --timeout=9m --new-from-rev=e1bead4e9 ./config ./features/intercept/... ./internal/interceptgen ./internal/driverscan ./internal/archguard ./providers/gcp

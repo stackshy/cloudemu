@@ -19,6 +19,8 @@ const (
 	// opHelperSuffix turns an intercept function into the one that also
 	// records an operation: Call1 into Call1Op.
 	opHelperSuffix = "Op"
+
+	boolType = "bool"
 )
 
 var (
@@ -54,7 +56,9 @@ func operationMethods(dir string, wrapped []driverscan.Method) (map[string]opMet
 
 	out := map[string]opMethod{}
 
-	for _, mk := range list {
+	for i := range list {
+		mk := &list[i]
+
 		om, err := operationMethod(dir, mk, wrapped)
 		if err != nil {
 			return nil, fmt.Errorf("%s:%d: %s.%s: %w", filepath.Join(dir, mk.File), mk.Line, mk.Recv, mk.Method, err)
@@ -66,7 +70,7 @@ func operationMethods(dir string, wrapped []driverscan.Method) (map[string]opMet
 	return out, nil
 }
 
-func operationMethod(dir string, mk driverscan.Marker, wrapped []driverscan.Method) (opMethod, error) {
+func operationMethod(dir string, mk *driverscan.Marker, wrapped []driverscan.Method) (opMethod, error) {
 	if !slices.Contains(opdriver.Kinds(), mk.Arg) {
 		return opMethod{}, fmt.Errorf("%w, not %q", errOpKind, mk.Arg)
 	}
@@ -113,7 +117,7 @@ func returnsOperation(m *driverscan.Method) bool {
 // describe method takes the context, m's parameters and its results but the
 // error, and returns (opdriver.Start, bool). pm is m prepared.
 func prepareOperation(m *driverscan.Method, pm *method, om *opMethod, imports *importSet) (*operation, error) {
-	if !slices.Contains([]string{"Call0", "CallE", "Call1", "Call2"}, pm.helper) {
+	if !slices.Contains(recordingHelpers(), pm.helper+opHelperSuffix) {
 		return nil, fmt.Errorf("%s Mock.%s (%s): %w", m.File, m.Name, strings.Join(m.Results, ", "), errOpArity)
 	}
 
@@ -144,6 +148,9 @@ func prepareOperation(m *driverscan.Method, pm *method, om *opMethod, imports *i
 	return &operation{kind: om.kind, helper: pm.helper + opHelperSuffix, describe: om.describe.Name, start: start}, nil
 }
 
+// recordingHelpers returns the intercept functions that record an operation.
+func recordingHelpers() []string { return []string{"Call0Op", "CallEOp", "Call1Op", "Call2Op"} }
+
 // valueResults is pm's result list without the error.
 func valueResults(pm *method) []string {
 	if n := len(pm.results); n > 0 && pm.results[n-1] == errorType {
@@ -156,7 +163,7 @@ func valueResults(pm *method) []string {
 // describes reports whether d takes a context and the types in want, and
 // returns start and a bool. Types compare as the generated file names them.
 func describes(d *driverscan.Method, want []string, start string, imports *importSet) (bool, error) {
-	if !d.CtxFirst || len(d.Params) != len(want)+1 || len(d.Results) != 2 || d.Results[1] != "bool" {
+	if !d.CtxFirst || len(d.Params) != len(want)+1 || !slices.Equal(d.Results[min(1, len(d.Results)):], []string{boolType}) {
 		return false, nil
 	}
 
