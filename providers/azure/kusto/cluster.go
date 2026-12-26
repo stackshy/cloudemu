@@ -22,6 +22,8 @@ const (
 	// The defaults ARM fills in when a create leaves a property out.
 	defaultEngineType          = "V3"
 	defaultPublicNetworkAccess = "Enabled"
+	defaultPublicIPType        = "IPv4"
+	defaultRestrictOutbound    = "Disabled"
 	defaultSKUName             = "Standard_D11_v2"
 	defaultSKUTier             = "Standard"
 )
@@ -257,6 +259,8 @@ func withDefaults(in driver.ClusterSettings) driver.ClusterSettings {
 	return overlay(driver.ClusterSettings{
 		EngineType:             defaultEngineType,
 		PublicNetworkAccess:    defaultPublicNetworkAccess,
+		PublicIPType:           defaultPublicIPType,
+		RestrictOutbound:       defaultRestrictOutbound,
 		EnableStreamingIngest:  &no,
 		EnableDiskEncryption:   &no,
 		EnableDoubleEncryption: &no,
@@ -270,6 +274,8 @@ func overlay(base, in driver.ClusterSettings) driver.ClusterSettings {
 	return driver.ClusterSettings{
 		EngineType:             orString(in.EngineType, base.EngineType),
 		PublicNetworkAccess:    orString(in.PublicNetworkAccess, base.PublicNetworkAccess),
+		PublicIPType:           orString(in.PublicIPType, base.PublicIPType),
+		RestrictOutbound:       orString(in.RestrictOutbound, base.RestrictOutbound),
 		EnableStreamingIngest:  orBool(in.EnableStreamingIngest, base.EnableStreamingIngest),
 		EnableDiskEncryption:   orBool(in.EnableDiskEncryption, base.EnableDiskEncryption),
 		EnableDoubleEncryption: orBool(in.EnableDoubleEncryption, base.EnableDoubleEncryption),
