@@ -10,12 +10,12 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/monitoring/metricstore"
 	"github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 
 const (
 	maxSeriesPerWrite = 200
-	minSampling       = 5 * time.Second
 	maxPointAge       = 25 * time.Hour
 	maxPointLead      = 5 * time.Minute
 	autoDescription   = "Auto created custom metric."
@@ -40,7 +40,7 @@ func (m *Mock) GCPWriteTimeSeries(_ context.Context, project string, series []dr
 
 	var failures []string
 
-	written := map[metricKey]bool{}
+	updated := map[metricstore.Metric]bool{}
 	seen := map[string]bool{}
 
 	m.gcpMu.Lock()
@@ -54,12 +54,12 @@ func (m *Mock) GCPWriteTimeSeries(_ context.Context, project string, series []dr
 			continue
 		}
 
-		written[metricKey{Namespace: ns, MetricName: metric}] = true
+		updated[metricstore.Metric{Namespace: ns, Name: metric}] = true
 	}
 
 	m.gcpMu.Unlock()
 
-	m.evaluateMetricAlarms(written)
+	m.evaluateMetricAlarms(updated)
 
 	if len(failures) > 0 {
 		return cerrors.Newf(cerrors.InvalidArgument, "One or more TimeSeries could not be written: %s",
@@ -91,8 +91,7 @@ func (m *Mock) writeSeriesLocked(project string, s *driver.GCPTimeSeries, seen m
 		return err
 	}
 
-	datum := newDatum(project, s, kind, valueType, start)
-	sid := m.seriesOf(s.MetricType, &datum)
+	sid := writtenID(project, s, kind, valueType)
 	id := sid.key()
 
 	if seen[id] {
@@ -101,7 +100,8 @@ func (m *Mock) writeSeriesLocked(project string, s *driver.GCPTimeSeries, seen m
 
 	seen[id] = true
 
-	if err := m.appendPoint(id, s.MetricType, &datum); err != nil {
+	datum := newDatum(&sid, s, start)
+	if err := m.metrics.PutCloudMonitoringPoint(&datum); err != nil {
 		return err
 	}
 
@@ -217,9 +217,9 @@ func (m *Mock) checkInterval(kind string, start, end time.Time) (time.Time, erro
 	return start, nil
 }
 
-func newDatum(project string, s *driver.GCPTimeSeries, kind, valueType string, start time.Time) driver.MetricDatum {
-	p := s.Points[0]
-
+// writtenID is the identity of the series a write names. Its resource has the
+// project of the request when it names none.
+func writtenID(project string, s *driver.GCPTimeSeries, kind, valueType string) seriesID {
 	resLabels := maps.Clone(s.ResourceLabels)
 	if resLabels == nil {
 		resLabels = map[string]string{}
@@ -229,17 +229,19 @@ func newDatum(project string, s *driver.GCPTimeSeries, kind, valueType string, s
 		resLabels[labelProject] = project
 	}
 
-	dims := maps.Clone(resLabels)
-	maps.Copy(dims, s.MetricLabels)
+	return seriesID{
+		project: project, metricType: s.MetricType, metricLabels: s.MetricLabels,
+		resourceType: s.ResourceType, resourceLabels: resLabels, metricKind: kind, valueType: valueType,
+	}
+}
 
+func newDatum(id *seriesID, s *driver.GCPTimeSeries, start time.Time) driver.MetricDatum {
+	p := s.Points[0]
 	ns, metric := splitMetricType(s.MetricType)
 	d := driver.MetricDatum{
-		Namespace: ns, MetricName: metric, Unit: s.Unit, Dimensions: dims, Timestamp: p.EndTime,
+		Namespace: ns, MetricName: metric, Unit: s.Unit, Dimensions: storedDims(id), Timestamp: p.EndTime,
 		GCP: &driver.GCPPointMeta{
-			Project: project, MetricLabels: maps.Clone(s.MetricLabels),
-			ResourceType: s.ResourceType, ResourceLabels: resLabels,
-			MetricKind: kind, ValueType: valueType, StartTime: start,
-			BoolValue: p.Value.Bool, Int64Value: p.Value.Int64,
+			StartTime: start, BoolValue: p.Value.Bool, Int64Value: p.Value.Int64,
 			StringValue: p.Value.String, Distribution: p.Value.Distribution,
 		},
 	}
@@ -256,55 +258,6 @@ func newDatum(project string, s *driver.GCPTimeSeries, kind, valueType string, s
 	}
 
 	return d
-}
-
-// appendPoint stores d if it is newer than the series' latest point.
-func (m *Mock) appendPoint(id, mtype string, d *driver.MetricDatum) error {
-	key := metricKey{Namespace: d.Namespace, MetricName: d.MetricName}
-
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	index := m.latestLocked(key, mtype)
-
-	if latest, ok := index[id]; ok {
-		if !d.Timestamp.After(latest) {
-			return cerrors.Newf(cerrors.InvalidArgument, "Points must be written in order. One or more of the points "+
-				"specified had an older end time than the most recent point")
-		}
-
-		if d.Timestamp.Sub(latest) < minSampling {
-			return cerrors.Newf(cerrors.InvalidArgument, "One or more points were written more frequently than the "+
-				"maximum sampling period configured for the metric")
-		}
-	}
-
-	m.metrics[key] = append(m.metrics[key], *d)
-	index[id] = d.Timestamp
-
-	return nil
-}
-
-// latestLocked returns the newest timestamp of each series of a metric.
-func (m *Mock) latestLocked(key metricKey, mtype string) map[string]time.Time {
-	if index, ok := m.latest[key]; ok {
-		return index
-	}
-
-	index := map[string]time.Time{}
-
-	for i := range m.metrics[key] {
-		d := &m.metrics[key][i]
-		s := m.seriesOf(mtype, d)
-
-		if id := s.key(); d.Timestamp.After(index[id]) {
-			index[id] = d.Timestamp
-		}
-	}
-
-	m.latest[key] = index
-
-	return index
 }
 
 // upsertAutoDescriptor creates the descriptor of a metric written for the first
