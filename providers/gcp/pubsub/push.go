@@ -44,8 +44,8 @@ type deliveries struct {
 	client outbound.Client
 
 	mu        sync.Mutex
-	triggers  driver.PubSubTriggerDeliverer
-	functions driver.PubSubFunctionInvoker
+	triggers  triggerDeliverer
+	functions functionInvoker
 	// lines holds the pushes that wait for an earlier message with the same
 	// ordering key. A key is present while a worker serves its line. waiting
 	// counts the pushes of all lines.
@@ -70,7 +70,7 @@ func newDeliveries(o *config.Options) deliveries {
 	}
 }
 
-func (d *deliveries) receivers() (driver.PubSubTriggerDeliverer, driver.PubSubFunctionInvoker) {
+func (d *deliveries) receivers() (triggers triggerDeliverer, functions functionInvoker) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 
@@ -156,11 +156,15 @@ func (m *Mock) dropDeliveries() {
 	m.ReleaseTriggerLeases()
 }
 
+// functionInvoker is the Cloud Functions handler. A failing function does not
+// fail the publish.
+type functionInvoker = interface {
+	InvokeForTopic(ctx context.Context, project, topic string, event []byte)
+}
+
 // SetFunctionInvoker wires Cloud Functions, so a publish invokes every function
 // whose event trigger names the topic.
-//
-//cloudemu:nointercept wiring; no Pub/Sub operation
-func (m *Mock) SetFunctionInvoker(f driver.PubSubFunctionInvoker) {
+func (m *Mock) SetFunctionInvoker(f functionInvoker) {
 	m.deliveries.mu.Lock()
 	defer m.deliveries.mu.Unlock()
 
@@ -247,7 +251,11 @@ func (m *Mock) leasePushes(topicKey string, first, end int) []pushJob {
 		leased := s.leased()
 
 		for idx := max(first, s.Start, log.Base); idx < min(end, log.end()); idx++ {
-			if !s.Acked[idx] && !leased[idx] && s.Delivering[idx] == 0 && s.wants(log, idx, now) {
+			switch {
+			case s.Acked[idx] || leased[idx] || s.Delivering[idx] != 0:
+			case !s.wants(log, idx, now):
+				s.Acked[idx] = true
+			default:
 				out = append(out, pushJob{lease: m.subs.leaseDelivery(s, idx), line: s.line(log.at(idx).OrderingKey)})
 			}
 		}

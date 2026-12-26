@@ -26,11 +26,15 @@ const (
 	minRetryDelay = time.Second
 )
 
+// triggerDeliverer is the Eventarc handler. It reports whether the trigger's
+// destination accepted the message.
+type triggerDeliverer = interface {
+	DeliverPubSub(ctx context.Context, trigger, topic, subscription string, message []byte, routed bool) bool
+}
+
 // SetTriggerDeliverer wires Eventarc, so a publish reaches the triggers
 // subscribed to the topic.
-//
-//cloudemu:nointercept wiring; no Pub/Sub operation
-func (m *Mock) SetTriggerDeliverer(d driver.PubSubTriggerDeliverer) {
+func (m *Mock) SetTriggerDeliverer(d triggerDeliverer) {
 	m.deliveries.mu.Lock()
 	defer m.deliveries.mu.Unlock()
 
@@ -76,7 +80,7 @@ func (m *Mock) queueTriggers(ctx context.Context, subs []driver.PubSubPushTarget
 	return queued
 }
 
-func (m *Mock) deliverToTrigger(ctx context.Context, to driver.PubSubTriggerDeliverer, l driver.PubSubTriggerLease) {
+func (m *Mock) deliverToTrigger(ctx context.Context, to triggerDeliverer, l driver.PubSubTriggerLease) {
 	d, ok := m.TriggerDelivery(l)
 	if !ok {
 		return

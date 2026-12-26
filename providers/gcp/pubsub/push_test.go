@@ -232,7 +232,13 @@ func TestPushKeepsOrder(t *testing.T) {
 	}, pushWait, 5*time.Millisecond)
 
 	assert.Equal(t, want, got)
-	assert.Empty(t, pull(t, m, "push"))
+
+	// Nobody pulls: the pushed messages and the filtered one leave the log.
+	require.Eventually(t, func() bool {
+		m.PruneTopicLog(testProject, "orders")
+
+		return len(m.TopicLog(testProject, "orders").Messages) == 0
+	}, pushWait, 5*time.Millisecond)
 }
 
 type invoker struct{ topics []string }

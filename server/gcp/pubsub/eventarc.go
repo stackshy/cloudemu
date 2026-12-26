@@ -11,9 +11,17 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
+// TriggerDeliverer receives the messages of the subscriptions Eventarc manages,
+// reporting whether the trigger's destination accepted the message. message is
+// the PubsubMessage JSON. routed is set for an event Eventarc itself put on the
+// transport topic (see PublishEvent); any other message is a publisher's.
+type TriggerDeliverer = interface {
+	DeliverPubSub(ctx context.Context, trigger, topic, subscription string, message []byte, routed bool) bool
+}
+
 // SetTriggerDeliverer wires Eventarc, so a publish reaches the triggers
 // subscribed to the topic.
-func (h *Handler) SetTriggerDeliverer(d mqdriver.PubSubTriggerDeliverer) { h.ps.SetTriggerDeliverer(d) }
+func (h *Handler) SetTriggerDeliverer(d TriggerDeliverer) { h.ps.SetTriggerDeliverer(d) }
 
 // TopicExists reports whether the topic, given by full resource name, exists.
 func (h *Handler) TopicExists(ctx context.Context, topic string) bool {

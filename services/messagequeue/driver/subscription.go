@@ -187,21 +187,6 @@ type PubSubTriggerDelivery struct {
 	Message      PubSubMessage
 }
 
-// PubSubTriggerDeliverer receives the messages of the subscriptions Eventarc
-// manages, reporting whether the trigger's destination accepted the message.
-// message is the PubsubMessage JSON. routed is set for an event Eventarc itself
-// put on the transport topic; any other message is a publisher's.
-type PubSubTriggerDeliverer interface {
-	DeliverPubSub(ctx context.Context, trigger, topic, subscription string, message []byte, routed bool) bool
-}
-
-// PubSubFunctionInvoker delivers a published message to every Cloud Function
-// whose event trigger names the topic. event is the PubsubMessage JSON. A
-// failing function does not fail the publish.
-type PubSubFunctionInvoker interface {
-	InvokeForTopic(ctx context.Context, project, topic string, event []byte)
-}
-
 // PubSubDeliveries hands messages to push endpoints and Eventarc triggers and
 // records what became of them.
 type PubSubDeliveries interface {
@@ -226,9 +211,4 @@ type PubSubDeliveries interface {
 	SettleTriggerDelivery(ctx context.Context, lease PubSubTriggerLease, accepted bool) (retryAt time.Time, pending bool)
 	// ReleaseTriggerLeases voids every lease.
 	ReleaseTriggerLeases()
-
-	// SetTriggerDeliverer wires Eventarc.
-	SetTriggerDeliverer(d PubSubTriggerDeliverer)
-	// SetFunctionInvoker wires Cloud Functions.
-	SetFunctionInvoker(f PubSubFunctionInvoker)
 }

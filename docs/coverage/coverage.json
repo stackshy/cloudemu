@@ -14979,6 +14979,10 @@
             "doc": "AppendMessages adds messages without checks, for the services that"
           },
           {
+            "name": "PublishEvent",
+            "doc": "PublishEvent adds a message like AppendMessages and delivers it like"
+          },
+          {
             "name": "TopicLog"
           },
           {
@@ -15008,7 +15012,7 @@
           },
           {
             "name": "PublishMessages",
-            "doc": "PublishMessages checks the messages against the topic's schema and adds"
+            "doc": "PublishMessages checks the messages against the topic's schema, adds them"
           },
           {
             "name": "SetTopicIAMPolicy",
