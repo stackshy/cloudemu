@@ -20,6 +20,7 @@ const (
 	defaultTestablePage   = 100
 	maxTestablePage       = 1000
 	defaultRolesListPage  = 300
+	maxRolesListPage      = 1000
 	fullResourceNameField = "fullResourceName"
 )
 
@@ -97,7 +98,7 @@ func (h *Handler) listGlobalRoles(w http.ResponseWriter, r *http.Request) {
 		items = append(items, predefinedRoleJSON(&all[i], full))
 	}
 
-	page, next := paginate(items, pageSizeFor(r, defaultRolesListPage), decodePageToken(pageTokenParam(r)))
+	page, next := paginate(items, pageSizeFor(r, defaultRolesListPage, maxRolesListPage), decodePageToken(pageTokenParam(r)))
 	writeJSON(w, listRolesResponse{Roles: page, NextPageToken: next})
 }
 

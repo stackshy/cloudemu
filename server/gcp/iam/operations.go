@@ -45,8 +45,8 @@ const (
 	keyAlgRSA1024      = "KEY_ALG_RSA_1024"
 	stageAlpha         = "ALPHA"
 
-	defaultPageSize = 100
-	maxPageSize     = 1000
+	defaultAccountsPage = 20
+	maxAccountsPage     = 100
 )
 
 // --- ServiceAccounts ---
@@ -156,7 +156,7 @@ func (h *Handler) listServiceAccounts(w http.ResponseWriter, r *http.Request, pr
 	// between requests and callers see duplicated or skipped accounts.
 	sort.Slice(matched, func(i, j int) bool { return matched[i].Name < matched[j].Name })
 
-	page, next := paginate(matched, pageSizeParam(r), decodePageToken(pageTokenParam(r)))
+	page, next := paginate(matched, pageSizeFor(r, defaultAccountsPage, maxAccountsPage), decodePageToken(pageTokenParam(r)))
 
 	writeJSON(w, listServiceAccountsResponse{Accounts: page, NextPageToken: next})
 }
@@ -346,7 +346,7 @@ func (h *Handler) listRoles(w http.ResponseWriter, r *http.Request, project stri
 	// across requests (no duplicated or skipped roles).
 	sort.Slice(matched, func(i, j int) bool { return matched[i].Name < matched[j].Name })
 
-	page, next := paginate(matched, pageSizeFor(r, defaultRolesListPage), decodePageToken(pageTokenParam(r)))
+	page, next := paginate(matched, pageSizeFor(r, defaultRolesListPage, maxRolesListPage), decodePageToken(pageTokenParam(r)))
 
 	writeJSON(w, listRolesResponse{Roles: page, NextPageToken: next})
 }
@@ -1080,21 +1080,14 @@ func paginate[T any](items []T, pageSize, offset int) (page []T, nextToken strin
 	return items[offset:end], encodePageToken(end)
 }
 
-// pageSizeParam reads ?pageSize, clamping to a sane default/max.
-func pageSizeParam(r *http.Request) int { return pageSizeFor(r, defaultPageSize) }
-
-// pageSizeFor is pageSizeParam with a caller-chosen default.
-func pageSizeFor(r *http.Request, def int) int {
+// pageSizeFor reads ?pageSize, applying the method's default and maximum.
+func pageSizeFor(r *http.Request, def, limit int) int {
 	n, err := strconv.Atoi(r.URL.Query().Get("pageSize"))
 	if err != nil || n <= 0 {
 		return def
 	}
 
-	if n > maxPageSize {
-		return maxPageSize
-	}
-
-	return n
+	return min(n, limit)
 }
 
 func pageTokenParam(r *http.Request) string {
