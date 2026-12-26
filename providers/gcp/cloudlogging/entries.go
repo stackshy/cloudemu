@@ -41,6 +41,9 @@ const (
 	defaultStream = "default"
 	insertIDBytes = 16
 
+	// ellipsis ends a truncated label key or value.
+	ellipsis = "..."
+
 	cloudFunctionsLog = "cloudfunctions.googleapis.com/cloud-functions"
 
 	labelProjectID = "project_id"
@@ -304,18 +307,24 @@ func mergeLabels(base, override map[string]string) map[string]string {
 	return out
 }
 
-// truncateLabels cuts oversized keys and values, as Cloud Logging does.
+// truncateLabels cuts oversized keys and values to the limit, ellipsis
+// included, as Cloud Logging does.
 func truncateLabels(in map[string]string) map[string]string {
 	if in == nil {
 		return nil
 	}
 
 	cut := func(s string, n int) string {
-		for len(s) > n || !utf8.ValidString(s) {
-			s = s[:min(len(s), n)-1]
+		suffix := ""
+		if len(s) > n {
+			s, suffix = s[:n-len(ellipsis)], ellipsis
 		}
 
-		return s
+		for !utf8.ValidString(s) {
+			s = s[:len(s)-1]
+		}
+
+		return s + suffix
 	}
 
 	out := make(map[string]string, len(in))

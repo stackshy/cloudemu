@@ -271,3 +271,22 @@ func TestWriteEntriesRejectsTwoPayloads(t *testing.T) {
 		driver.GCPLogEntry{ProtoPayload: object}, driver.GCPLogEntry{Severity: "INFO"}))
 	assert.Len(t, list(t, m, ""), 4)
 }
+
+func TestWriteEntriesTruncatesLabels(t *testing.T) {
+	m := newTestMock()
+	fits, value := strings.Repeat("f", maxLabelKeyBytes), strings.Repeat("v", maxLabelValueBytes)
+
+	require.NoError(t, write(m, driver.GCPLogEntry{Labels: map[string]string{
+		fits:                           value,
+		strings.Repeat("k", 600):       value + "v",
+		strings.Repeat("é", 300):       "two byte runes",
+		"x" + strings.Repeat("é", 300): "odd offset",
+	}}))
+
+	assert.Equal(t, map[string]string{
+		fits:                                   value,
+		strings.Repeat("k", 509) + "...":       value[:len(value)-3] + "...",
+		strings.Repeat("é", 254) + "...":       "two byte runes",
+		"x" + strings.Repeat("é", 254) + "...": "odd offset",
+	}, list(t, m, "")[0].Labels)
+}
