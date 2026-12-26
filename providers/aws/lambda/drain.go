@@ -81,7 +81,7 @@ func (m *Mock) drainDeployments(ctx context.Context, keys []string) {
 		// The request that retired the deployment ends before the removal runs,
 		// so the removal waits on the provider's drain pool, which Close ends.
 		queued := m.drains.Submit(func(ctx context.Context) {
-			if m.awaitIdle(ctx, key) && !m.keepRestored(key) {
+			if m.awaitIdle(ctx, key) {
 				m.removeDrained(ctx, key)
 			}
 		})
@@ -104,22 +104,6 @@ func (m *Mock) awaitIdle(ctx context.Context, key string) bool {
 // engine they would remove from is closed with the provider.
 func (m *Mock) Close() error {
 	return m.drains.Close()
-}
-
-// keepRestored ends the drain of key without a removal, and reports true, when
-// a Restore that ran during the drain brought back a function that serves key.
-func (m *Mock) keepRestored(key string) bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	fd, ok := m.funcs.Get(m.draining[key])
-	if !ok || !fd.servesEngineKey(key) {
-		return false
-	}
-
-	delete(m.draining, key)
-
-	return true
 }
 
 // removeDrained removes the draining deployment under key and ends its drain. A
