@@ -172,6 +172,18 @@ func TestSDKPubSubValidateProtobufTypes(t *testing.T) {
 		repeated group Result = 1 { required string url = 2; }
 		oneof kind { group Extra = 3 { optional int32 n = 4; } }
 	}`
+	const escapes = `syntax = "proto2"; message M {
+		optional string a = 1 [default = "it\'s"];
+		optional string b = 2 [default = "who\?"];
+		optional string c = 3 [default = 'say \"hi\"'];
+	}`
+	const nestedExtend = `syntax = "proto2"; message M {
+		optional string a = 1;
+		extensions 100 to 199;
+		extend M {
+			optional string b = 100;
+		}
+	}`
 	svc := newSDKService(t)
 
 	for _, tc := range []struct {
@@ -191,6 +203,9 @@ func TestSDKPubSubValidateProtobufTypes(t *testing.T) {
 		{"group", group, "JSON", `{"result":[{"url":"x"}],"extra":{"n":1}}`, true},
 		{"group wire", group, "BINARY", "\x0b\x12\x01x\x0c", true},
 		{"group missing required", group, "BINARY", "\x0b\x0c", false},
+		{"proto2 string escapes", escapes, "JSON", `{"a":"x","b":"y","c":"z"}`, true},
+		{"nested extend", nestedExtend, "JSON", `{"a":"x"}`, true},
+		{"unclosed nested extend", `syntax = "proto2"; message M { extensions 100 to 199; extend M { optional string b = 100; }`, "JSON", `{}`, false},
 		{"invalid schema", `syntax = "proto3"; message M { Missing a = 1; }`, "JSON", `{}`, false},
 		{"missing brace", `message M {`, "JSON", `{}`, false},
 	} {

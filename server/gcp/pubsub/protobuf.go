@@ -34,8 +34,9 @@ func parseProto(def string) (protoreflect.MessageDescriptor, error) {
 
 	p.src.Init(strings.NewReader(def))
 	p.src.Error = func(_ *scanner.Scanner, msg string) {
-		// Protobuf permits multi-character strings in single quotes.
-		if msg != "invalid char literal" {
+		// Protobuf permits multi-character strings in single quotes and
+		// string escapes such as \' in double quotes and \?.
+		if msg != "invalid char literal" && msg != "invalid char escape" {
 			p.failed = true
 		}
 	}
@@ -89,6 +90,29 @@ func (p *protoParser) expect(s string) {
 func (p *protoParser) skipStatement() {
 	for p.token != "" && !p.accept(";") {
 		p.next()
+	}
+}
+
+func (p *protoParser) skipBlock() {
+	if !p.accept("{") {
+		p.failed = true
+		return
+	}
+
+	depth := 1
+
+	for !p.failed && depth > 0 {
+		switch p.next() {
+		case "{":
+			depth++
+			if p.depth+depth > maxProtoDepth {
+				p.failed = true
+			}
+		case "}":
+			depth--
+		case "":
+			p.failed = true
+		}
 	}
 }
 
@@ -179,6 +203,9 @@ func (p *protoParser) messageBody(m *descriptorpb.DescriptorProto) {
 			m.EnumType = append(m.EnumType, p.enum())
 		case p.accept("oneof"):
 			p.oneof(m)
+		case p.accept("extend"):
+			p.qualifiedName()
+			p.skipBlock()
 		case p.accept(protoOption), p.accept(protoReserved), p.accept("extensions"):
 			p.skipStatement()
 		case p.accept(";"):
