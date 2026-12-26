@@ -18,9 +18,9 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/providers/azure/sqlvirtualmachine"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/sqlvirtualmachine/driver"
 )
 
 const (
@@ -29,26 +29,13 @@ const (
 	armType      = providerName + "/" + resourceType
 )
 
-// Store is the minimal SQL-virtual-machine backend the handler needs.
-// *sqlvirtualmachine.Mock satisfies it.
-type Store interface {
-	CreateOrUpdate(ctx context.Context, sub, rg, name string,
-		in *sqlvirtualmachine.Input) (sqlvirtualmachine.Record, bool, error)
-	Get(ctx context.Context, sub, rg, name string) (sqlvirtualmachine.Record, error)
-	UpdateTags(ctx context.Context, sub, rg, name string, tags map[string]string) (sqlvirtualmachine.Record, error)
-	Delete(ctx context.Context, sub, rg, name string) (bool, error)
-	ListByResourceGroup(ctx context.Context, sub, rg string) ([]sqlvirtualmachine.Record, error)
-	ListBySubscription(ctx context.Context, sub string) ([]sqlvirtualmachine.Record, error)
-	PurgeResourceGroup(ctx context.Context, sub, rg string) error
-}
-
 // Handler serves Microsoft.SqlVirtualMachine/sqlVirtualMachines ARM requests.
 type Handler struct {
-	store Store
+	store driver.SQLVirtualMachines
 }
 
 // New returns a SQL-virtual-machine handler backed by store.
-func New(store Store) *Handler {
+func New(store driver.SQLVirtualMachines) *Handler {
 	return &Handler{store: store}
 }
 
@@ -126,7 +113,7 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp *azu
 		return
 	}
 
-	in := sqlvirtualmachine.Input{Location: req.Location, Tags: req.Tags}
+	in := driver.Input{Location: req.Location, Tags: req.Tags}
 	if req.Properties != nil {
 		in.Properties = *req.Properties
 	}
@@ -203,7 +190,7 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, rp *azurearm.Reso
 	}
 
 	var (
-		recs []sqlvirtualmachine.Record
+		recs []driver.Record
 		err  error
 	)
 

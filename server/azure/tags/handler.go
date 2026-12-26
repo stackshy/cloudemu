@@ -28,9 +28,10 @@ import (
 	"net/http/httptest"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/providers/azure/tagsatscope"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/scope"
+	"github.com/stackshy/cloudemu/v2/services/tagsatscope/driver"
 )
 
 const (
@@ -46,29 +47,23 @@ const (
 // resource scopes go to the resource itself through router, in the order store
 // gives them; subscription scopes use store.
 type Handler struct {
-	store  Store
+	store  Backend
 	router http.Handler
 }
 
-// Store is the tags-at-scope store the handler reads and writes. The
-// provider's *tagsatscope.API satisfies it.
-type Store interface {
+// Backend is the tags-at-scope store: the handler's reads and writes, plus the
+// move and delete cascades of the server. The provider's *tagsatscope.API
+// satisfies it.
+type Backend interface {
+	driver.TagsAtScope
 	Get(scope string) map[string]string
-	Apply(ctx context.Context, scope string, op tagsatscope.Op, tags map[string]string) map[string]string
-	ApplyToResource(
-		ctx context.Context, scope string, op tagsatscope.Op, tags map[string]string, res tagsatscope.ResourceTags,
-	) (map[string]string, error)
 	Delete(scope string)
-	PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error
+	MoveTree(mv scope.Move)
+	EvictTree(id string)
 }
 
-// New returns a tags-at-scope handler over store. A nil store gives the handler
-// a private one.
-func New(store Store) *Handler {
-	if store == nil {
-		store = tagsatscope.New()
-	}
-
+// New returns a tags-at-scope handler over store.
+func New(store Backend) *Handler {
 	return &Handler{store: store}
 }
 
@@ -111,7 +106,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := tagsatscope.CheckScope(scope); err != nil {
+	if err := driver.CheckScope(scope); err != nil {
 		azurearm.WriteCErr(w, err)
 		return
 	}
@@ -131,7 +126,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // tagChange is what a PUT, PATCH or DELETE does to a tag set.
 type tagChange struct {
-	op   tagsatscope.Op
+	op   driver.Op
 	tags map[string]string
 }
 
@@ -149,14 +144,14 @@ func decodeChange(w http.ResponseWriter, r *http.Request) (*tagChange, bool) {
 			return nil, false
 		}
 
-		return &tagChange{op: tagsatscope.OpReplace, tags: body.Properties.Tags}, true
+		return &tagChange{op: driver.OpReplace, tags: body.Properties.Tags}, true
 	case http.MethodPatch:
 		var body tagsPatchBody
 		if !azurearm.DecodeJSON(w, r, &body) {
 			return nil, false
 		}
 
-		op, err := tagsatscope.ParseOp(body.Operation)
+		op, err := driver.ParseOp(body.Operation)
 		if err != nil {
 			azurearm.WriteCErr(w, err)
 			return nil, false
@@ -164,7 +159,7 @@ func decodeChange(w http.ResponseWriter, r *http.Request) (*tagChange, bool) {
 
 		return &tagChange{op: op, tags: body.Properties.Tags}, true
 	case http.MethodDelete:
-		return &tagChange{op: tagsatscope.OpReplace}, true
+		return &tagChange{op: driver.OpReplace}, true
 	default:
 		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
 		return nil, false
@@ -286,7 +281,7 @@ type routedResource struct {
 	scope  string
 }
 
-var _ tagsatscope.ResourceTags = routedResource{}
+var _ driver.ResourceTags = routedResource{}
 
 // Tags reads the resource and returns its tags.
 func (t routedResource) Tags(ctx context.Context) (map[string]string, error) {

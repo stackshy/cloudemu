@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
 // Per-instance power states a materialized scale-set VM reports. They mirror
@@ -20,52 +21,10 @@ const (
 	scaleSetVMDeallocated = "deallocated"
 )
 
-// ScaleSet is an Azure Virtual Machine Scale Set (VMSS). Only the fields a
-// discoverer prices on are modeled: the SKU (VM size / tier / instance count)
-// and the per-VM profile (Spot priority, hybrid-benefit license, OS type).
-type ScaleSet struct {
-	Name string
-	ID   string
-	// Subscription is the subscription the scale set was created in. Empty for
-	// one created through the portable API.
-	Subscription string
-	Location     string
-	SKUName      string
-	SKUTier      string
-	Capacity     int
-	// CapacityZero must be set true when Capacity==0 is an explicit
-	// scale-in-to-zero request rather than an omitted field. Without it,
-	// CreateScaleSet cannot tell "capacity not specified" (default to 1)
-	// apart from "capacity explicitly 0" (honor it): real Azure
-	// tooling sends the latter via a nullable capacity field.
-	CapacityZero bool
-	Priority     string // Spot / Regular
-	LicenseType  string
-	OSType       string // Linux / Windows
-	Tags         map[string]string
-	// ResourceGroup is the ARM resource group the scale set belongs to, so a
-	// resource-group cascade delete can find and tear down its scale sets.
-	ResourceGroup string
-	// Instances are the per-instance VMs materialized from Capacity. Each holds
-	// its ordinal instanceId and mutable power/provisioning state so a VMSS VM
-	// can be enumerated, addressed, powered off, and deleted individually
-	// (Microsoft.Compute/virtualMachineScaleSets/{vmss}/virtualMachines).
-	Instances []ScaleSetVM
-}
-
-// ScaleSetVM is one materialized virtual machine of a scale set. instanceId is
-// the string ordinal ("0", "1", …) Azure addresses the VM by; the name Azure
-// renders is "{vmss}_{instanceId}", built by the wire layer.
-type ScaleSetVM struct {
-	InstanceID        string
-	ProvisioningState string
-	PowerState        string // running / stopped / deallocated
-}
-
 // CreateScaleSet stores a VMSS, defaulting the fields real Azure fills in.
 //
-//nolint:gocritic // hugeParam: s mirrors the scaleSetStore interface signature.
-func (m *Mock) CreateScaleSet(_ context.Context, s ScaleSet) (*ScaleSet, error) {
+//nolint:gocritic // hugeParam: s mirrors the driver.ScaleSets interface signature.
+func (m *Mock) CreateScaleSet(_ context.Context, s driver.ScaleSet) (*driver.ScaleSet, error) {
 	if s.Name == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "scale set name is required")
 	}
@@ -95,7 +54,7 @@ func (m *Mock) CreateScaleSet(_ context.Context, s ScaleSet) (*ScaleSet, error) 
 // place. A zero capacity is defaulted to 1 only when it wasn't explicitly
 // requested; an explicit "capacity":0 (scale-in-to-zero) is honored: a VMSS at
 // capacity 0 is a valid, running-with-no-instances state.
-func (m *Mock) applyScaleSetDefaults(s *ScaleSet) {
+func (m *Mock) applyScaleSetDefaults(s *driver.ScaleSet) {
 	if s.ID == "" {
 		s.ID = fmt.Sprintf(
 			"/subscriptions/sub/resourceGroups/rg/providers/Microsoft.Compute/virtualMachineScaleSets/%s", s.Name)
@@ -133,12 +92,12 @@ func (m *Mock) applyScaleSetDefaults(s *ScaleSet) {
 // the next monotonic ordinals (so a gap left by a deleted instance is not
 // reused); scaling in drops the highest-ordinal instances, matching Azure's
 // default scale-in ordering.
-func reconcileScaleSetVMs(existing []ScaleSetVM, capacity int) []ScaleSetVM {
+func reconcileScaleSetVMs(existing []driver.ScaleSetVM, capacity int) []driver.ScaleSetVM {
 	if capacity < 0 {
 		capacity = 0
 	}
 
-	out := make([]ScaleSetVM, len(existing))
+	out := make([]driver.ScaleSetVM, len(existing))
 	copy(out, existing)
 	sortScaleSetVMs(out)
 
@@ -147,7 +106,7 @@ func reconcileScaleSetVMs(existing []ScaleSetVM, capacity int) []ScaleSetVM {
 	}
 
 	for next := nextOrdinal(out); len(out) < capacity; next++ {
-		out = append(out, ScaleSetVM{
+		out = append(out, driver.ScaleSetVM{
 			InstanceID:        strconv.Itoa(next),
 			ProvisioningState: "Succeeded",
 			PowerState:        scaleSetVMRunning,
@@ -159,7 +118,7 @@ func reconcileScaleSetVMs(existing []ScaleSetVM, capacity int) []ScaleSetVM {
 
 // sortScaleSetVMs orders instances by numeric ordinal ascending; a non-numeric
 // id (never produced by us) sorts after the numeric ones by string.
-func sortScaleSetVMs(vms []ScaleSetVM) {
+func sortScaleSetVMs(vms []driver.ScaleSetVM) {
 	sort.SliceStable(vms, func(i, j int) bool {
 		a, aok := ordinalOf(vms[i].InstanceID)
 		b, bok := ordinalOf(vms[j].InstanceID)
@@ -178,7 +137,7 @@ func sortScaleSetVMs(vms []ScaleSetVM) {
 
 // nextOrdinal returns the smallest ordinal not already in use, one past the
 // highest numeric instanceId, or 0 when there are none.
-func nextOrdinal(vms []ScaleSetVM) int {
+func nextOrdinal(vms []driver.ScaleSetVM) int {
 	next := 0
 
 	for i := range vms {
@@ -231,7 +190,7 @@ func matchesOrAny(recorded, want string) bool {
 
 // ListScaleSetVMs returns the materialized VMs of a scale set (ARM VMSS VMs
 // List). Returns NotFound when no scale set with that name exists.
-func (m *Mock) ListScaleSetVMs(_ context.Context, subscription, resourceGroup, vmssName string) ([]ScaleSetVM, error) {
+func (m *Mock) ListScaleSetVMs(_ context.Context, subscription, resourceGroup, vmssName string) ([]driver.ScaleSetVM, error) {
 	key, ok := m.findScaleSetKey(subscription, resourceGroup, vmssName)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "virtualMachineScaleSet %q not found", vmssName)
@@ -239,14 +198,14 @@ func (m *Mock) ListScaleSetVMs(_ context.Context, subscription, resourceGroup, v
 
 	set, _ := m.scaleSets.Get(key)
 
-	out := make([]ScaleSetVM, len(set.Instances))
+	out := make([]driver.ScaleSetVM, len(set.Instances))
 	copy(out, set.Instances)
 
 	return out, nil
 }
 
 // GetScaleSetVM returns a single materialized VM of a scale set by instanceId.
-func (m *Mock) GetScaleSetVM(_ context.Context, subscription, resourceGroup, vmssName, instanceID string) (*ScaleSetVM, error) {
+func (m *Mock) GetScaleSetVM(_ context.Context, subscription, resourceGroup, vmssName, instanceID string) (*driver.ScaleSetVM, error) {
 	key, ok := m.findScaleSetKey(subscription, resourceGroup, vmssName)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "virtualMachineScaleSet %q not found", vmssName)
@@ -274,7 +233,7 @@ func (m *Mock) DeleteScaleSetVM(_ context.Context, subscription, resourceGroup, 
 
 	found := false
 
-	m.scaleSets.Update(key, func(s *ScaleSet) *ScaleSet {
+	m.scaleSets.Update(key, func(s *driver.ScaleSet) *driver.ScaleSet {
 		for i := range s.Instances {
 			if s.Instances[i].InstanceID != instanceID {
 				continue
@@ -313,7 +272,7 @@ func (m *Mock) PowerScaleSetVM(_ context.Context, subscription, resourceGroup, v
 
 	found := false
 
-	m.scaleSets.Update(key, func(s *ScaleSet) *ScaleSet {
+	m.scaleSets.Update(key, func(s *driver.ScaleSet) *driver.ScaleSet {
 		for i := range s.Instances {
 			if s.Instances[i].InstanceID == instanceID {
 				s.Instances[i].PowerState = power
@@ -353,7 +312,7 @@ func (m *Mock) PowerScaleSet(_ context.Context, subscription, resourceGroup, vms
 	targets := instanceIDSet(instanceIDs)
 	matched := make(map[string]bool, len(instanceIDs))
 
-	m.scaleSets.Update(key, func(s *ScaleSet) *ScaleSet {
+	m.scaleSets.Update(key, func(s *driver.ScaleSet) *driver.ScaleSet {
 		for i := range s.Instances {
 			if targets != nil && !targets[s.Instances[i].InstanceID] {
 				continue
@@ -394,33 +353,21 @@ func instanceIDSet(ids []string) map[string]bool {
 	return set
 }
 
-// ScaleSetPatch carries the mutable fields a whole-VMSS PATCH (ARM
-// VirtualMachineScaleSets Update) can change. A zero-valued field leaves the
-// stored value untouched; a non-nil Tags map replaces the tag set wholesale
-// (an empty map wipes it), matching ARM resource-level PATCH semantics; a
-// non-nil Capacity rescales the set, reconciling its materialized instances.
-type ScaleSetPatch struct {
-	Tags        map[string]string
-	SKUName     string
-	SKUTier     string
-	Capacity    *int64
-	Priority    string
-	LicenseType string
-}
-
 // UpdateScaleSet merge-patches a stored VMSS and returns the full updated
 // resource. Returns NotFound when no scale set with that name exists.
 //
 //nolint:gocritic // patch mirrors a request-scoped value passed once per call.
-func (m *Mock) UpdateScaleSet(_ context.Context, subscription, resourceGroup, name string, patch ScaleSetPatch) (*ScaleSet, error) {
+func (m *Mock) UpdateScaleSet(
+	_ context.Context, subscription, resourceGroup, name string, patch driver.ScaleSetPatch,
+) (*driver.ScaleSet, error) {
 	key, ok := m.findScaleSetKey(subscription, resourceGroup, name)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "virtualMachineScaleSet %q not found", name)
 	}
 
-	var out ScaleSet
+	var out driver.ScaleSet
 
-	m.scaleSets.Update(key, func(s *ScaleSet) *ScaleSet {
+	m.scaleSets.Update(key, func(s *driver.ScaleSet) *driver.ScaleSet {
 		applyScaleSetPatch(s, patch)
 		out = *s
 
@@ -433,7 +380,7 @@ func (m *Mock) UpdateScaleSet(_ context.Context, subscription, resourceGroup, na
 // applyScaleSetPatch merges the supplied mutable fields into s in place.
 //
 //nolint:gocritic // patch mirrors a request-scoped value passed once per call.
-func applyScaleSetPatch(s *ScaleSet, patch ScaleSetPatch) {
+func applyScaleSetPatch(s *driver.ScaleSet, patch driver.ScaleSetPatch) {
 	if patch.Tags != nil {
 		s.Tags = patch.Tags
 	}
@@ -489,10 +436,10 @@ func (m *Mock) DeleteScaleSet(_ context.Context, subscription, resourceGroup, na
 }
 
 // ListScaleSets returns every stored VMSS.
-func (m *Mock) ListScaleSets(_ context.Context) ([]ScaleSet, error) {
+func (m *Mock) ListScaleSets(_ context.Context) ([]driver.ScaleSet, error) {
 	stored := m.scaleSets.SortedValues()
 
-	out := make([]ScaleSet, 0, len(stored))
+	out := make([]driver.ScaleSet, 0, len(stored))
 	for _, s := range stored {
 		out = append(out, *s)
 	}

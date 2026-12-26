@@ -1,37 +1,19 @@
 package virtualmachines
 
 import (
-	"context"
 	"net/http"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	providervm "github.com/stackshy/cloudemu/v2/providers/azure/virtualmachines"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
-
-// scaleSetStore is the subset of the Azure virtualmachines mock the handler
-// type-asserts to when serving virtualMachineScaleSets. Drivers that don't
-// implement it (e.g. AWS/GCP compute) fall through to 501.
-type scaleSetStore interface {
-	CreateScaleSet(ctx context.Context, s providervm.ScaleSet) (*providervm.ScaleSet, error)
-	ListScaleSets(ctx context.Context) ([]providervm.ScaleSet, error)
-	DeleteScaleSet(ctx context.Context, subscription, resourceGroup, name string) error
-	ListScaleSetVMs(ctx context.Context, subscription, resourceGroup, vmssName string) ([]providervm.ScaleSetVM, error)
-	GetScaleSetVM(ctx context.Context, subscription, resourceGroup, vmssName, instanceID string) (*providervm.ScaleSetVM, error)
-	DeleteScaleSetVM(ctx context.Context, subscription, resourceGroup, vmssName, instanceID string) error
-	PowerScaleSetVM(ctx context.Context, subscription, resourceGroup, vmssName, instanceID, action string) error
-	PowerScaleSet(ctx context.Context, subscription, resourceGroup, vmssName, action string, instanceIDs []string) error
-	UpdateScaleSet(
-		ctx context.Context, subscription, resourceGroup, name string, patch providervm.ScaleSetPatch,
-	) (*providervm.ScaleSet, error)
-}
 
 // serveScaleSet dispatches PUT/GET on Microsoft.Compute/virtualMachineScaleSets.
 //
 //nolint:gocritic // rp is a request-scoped value passed once per request
 func (h *Handler) serveScaleSet(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
-	store, ok := h.compute.(scaleSetStore)
+	store, ok := h.compute.(computedriver.ScaleSets)
 	if !ok {
 		writeNotImplemented(w, "virtualMachineScaleSets")
 		return
@@ -74,14 +56,14 @@ func (h *Handler) serveScaleSet(w http.ResponseWriter, r *http.Request, rp azure
 // SDK's BeginUpdate poller accepts a synchronous 200 carrying the final body.
 //
 //nolint:gocritic // rp is a request-scoped value
-func updateScaleSet(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store scaleSetStore) {
+func updateScaleSet(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store computedriver.ScaleSets) {
 	var req vmssRequest
 
 	if !azurearm.DecodeJSON(w, r, &req) {
 		return
 	}
 
-	patch := providervm.ScaleSetPatch{Tags: req.Tags}
+	patch := computedriver.ScaleSetPatch{Tags: req.Tags}
 
 	if req.SKU != nil {
 		patch.SKUName = req.SKU.Name
@@ -109,7 +91,7 @@ func updateScaleSet(w http.ResponseWriter, r *http.Request, rp azurearm.Resource
 // NotFound.
 //
 //nolint:gocritic // rp is a request-scoped value
-func deleteScaleSet(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store scaleSetStore) {
+func deleteScaleSet(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store computedriver.ScaleSets) {
 	if err := store.DeleteScaleSet(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName); err != nil {
 		azurearm.WriteCErr(w, err)
 		return
@@ -121,7 +103,7 @@ func deleteScaleSet(w http.ResponseWriter, r *http.Request, rp azurearm.Resource
 // createScaleSet handles PUT virtualMachineScaleSets/{name}.
 //
 //nolint:gocritic // rp is a request-scoped value
-func createScaleSet(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store scaleSetStore) {
+func createScaleSet(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store computedriver.ScaleSets) {
 	if rp.ResourceGroup == "" {
 		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "missing resourceGroups segment")
 		return
@@ -133,7 +115,7 @@ func createScaleSet(w http.ResponseWriter, r *http.Request, rp azurearm.Resource
 		return
 	}
 
-	set := providervm.ScaleSet{
+	set := computedriver.ScaleSet{
 		Name:          rp.ResourceName,
 		ID:            azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, resourceTypeScaleSets, rp.ResourceName),
 		Location:      req.Location,
@@ -170,7 +152,7 @@ func createScaleSet(w http.ResponseWriter, r *http.Request, rp azurearm.Resource
 // getScaleSet handles GET virtualMachineScaleSets/{name}.
 //
 //nolint:gocritic // rp is a request-scoped value
-func getScaleSet(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store scaleSetStore) {
+func getScaleSet(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store computedriver.ScaleSets) {
 	sets, err := store.ListScaleSets(r.Context())
 	if err != nil {
 		azurearm.WriteCErr(w, err)
@@ -192,7 +174,7 @@ func getScaleSet(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePat
 // listScaleSets handles GET virtualMachineScaleSets (collection).
 //
 //nolint:gocritic // rp is a request-scoped value
-func listScaleSets(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store scaleSetStore) {
+func listScaleSets(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store computedriver.ScaleSets) {
 	sets, err := store.ListScaleSets(r.Context())
 	if err != nil {
 		azurearm.WriteCErr(w, err)
@@ -222,7 +204,7 @@ func listScaleSets(w http.ResponseWriter, r *http.Request, rp azurearm.ResourceP
 // no recorded scope, such as one created through the Go API, matches any.
 //
 //nolint:gocritic // rp is a request-scoped value
-func inScaleSetScope(s *providervm.ScaleSet, rp azurearm.ResourcePath) bool {
+func inScaleSetScope(s *computedriver.ScaleSet, rp azurearm.ResourcePath) bool {
 	if s.Subscription != "" && !strings.EqualFold(s.Subscription, rp.Subscription) {
 		return false
 	}
@@ -233,7 +215,7 @@ func inScaleSetScope(s *providervm.ScaleSet, rp azurearm.ResourcePath) bool {
 // toVMSSResponse maps a stored ScaleSet onto the ARM wire shape.
 //
 //nolint:gocritic // rp is a value type passed once per response build
-func toVMSSResponse(s *providervm.ScaleSet, rp azurearm.ResourcePath) vmssResponse {
+func toVMSSResponse(s *computedriver.ScaleSet, rp azurearm.ResourcePath) vmssResponse {
 	return vmssResponse{
 		ID:       azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, resourceTypeScaleSets, s.Name),
 		Name:     s.Name,

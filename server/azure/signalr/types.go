@@ -3,7 +3,7 @@ package signalr
 import (
 	"encoding/json"
 
-	"github.com/stackshy/cloudemu/v2/providers/azure/signalr"
+	"github.com/stackshy/cloudemu/v2/services/signalr/driver"
 )
 
 // signalRRequest is the ARM PUT/PATCH body. location, tags, kind, sku and
@@ -137,7 +137,7 @@ type listResponse struct {
 }
 
 // toResponse projects a stored resource onto its ARM wire representation.
-func toResponse(s *signalr.SignalR) signalRResponse {
+func toResponse(s *driver.SignalR) signalRResponse {
 	return signalRResponse{
 		ID:         s.ARMID(),
 		Name:       s.Name,
@@ -151,7 +151,7 @@ func toResponse(s *signalr.SignalR) signalRResponse {
 	}
 }
 
-func toPropertiesResponse(s *signalr.SignalR) propertiesResponse {
+func toPropertiesResponse(s *driver.SignalR) propertiesResponse {
 	return propertiesResponse{
 		ProvisioningState:   s.ProvisioningState,
 		ExternalIP:          s.ExternalIP,
@@ -170,7 +170,7 @@ func toPropertiesResponse(s *signalr.SignalR) propertiesResponse {
 	}
 }
 
-func toKeysResponse(s *signalr.SignalR) keysResponse {
+func toKeysResponse(s *driver.SignalR) keysResponse {
 	return keysResponse{
 		PrimaryKey:                s.PrimaryKey,
 		SecondaryKey:              s.SecondaryKey,
@@ -179,7 +179,7 @@ func toKeysResponse(s *signalr.SignalR) keysResponse {
 	}
 }
 
-func toSkuWire(in *signalr.Sku) *skuWire {
+func toSkuWire(in *driver.Sku) *skuWire {
 	if in == nil {
 		return nil
 	}
@@ -187,7 +187,7 @@ func toSkuWire(in *signalr.Sku) *skuWire {
 	return &skuWire{Name: in.Name, Tier: in.Tier, Size: in.Size, Capacity: in.Capacity}
 }
 
-func toIdentityResponse(in *signalr.Identity) *identityResponse {
+func toIdentityResponse(in *driver.Identity) *identityResponse {
 	if in == nil {
 		return nil
 	}
@@ -204,7 +204,7 @@ func toIdentityResponse(in *signalr.Identity) *identityResponse {
 	return out
 }
 
-func toCorsWire(in *signalr.Cors) *corsWire {
+func toCorsWire(in *driver.Cors) *corsWire {
 	if in == nil {
 		return nil
 	}
@@ -212,7 +212,7 @@ func toCorsWire(in *signalr.Cors) *corsWire {
 	return &corsWire{AllowedOrigins: in.AllowedOrigins}
 }
 
-func toFeaturesWire(in []signalr.Feature) []featureWire {
+func toFeaturesWire(in []driver.Feature) []featureWire {
 	if len(in) == 0 {
 		return nil
 	}
@@ -225,7 +225,7 @@ func toFeaturesWire(in []signalr.Feature) []featureWire {
 	return out
 }
 
-func toUpstreamWire(in []signalr.UpstreamTemplate) *upstreamWire {
+func toUpstreamWire(in []driver.UpstreamTemplate) *upstreamWire {
 	if len(in) == 0 {
 		return nil
 	}
@@ -253,17 +253,17 @@ func toTLSWire(clientCertEnabled *bool) *tlsWire {
 
 // toDriverIdentity maps a wire identity request onto the driver identity. Only
 // the type and the user-assigned id keys are carried; the mock mints the ids.
-func toDriverIdentity(in *identityRequest) *signalr.Identity {
+func toDriverIdentity(in *identityRequest) *driver.Identity {
 	if in == nil {
 		return nil
 	}
 
-	out := &signalr.Identity{Type: in.Type}
+	out := &driver.Identity{Type: in.Type}
 
 	if len(in.UserAssigned) > 0 {
-		out.UserAssigned = make(map[string]signalr.UserAssignedValue, len(in.UserAssigned))
+		out.UserAssigned = make(map[string]driver.UserAssignedValue, len(in.UserAssigned))
 		for id := range in.UserAssigned {
-			out.UserAssigned[id] = signalr.UserAssignedValue{}
+			out.UserAssigned[id] = driver.UserAssignedValue{}
 		}
 	}
 
@@ -272,46 +272,46 @@ func toDriverIdentity(in *identityRequest) *signalr.Identity {
 
 // toDriverSku maps a wire sku onto the driver sku (name and capacity only; the
 // mock derives tier and size).
-func toDriverSku(in *skuWire) *signalr.Sku {
+func toDriverSku(in *skuWire) *driver.Sku {
 	if in == nil {
 		return nil
 	}
 
-	return &signalr.Sku{Name: in.Name, Tier: in.Tier, Size: in.Size, Capacity: in.Capacity}
+	return &driver.Sku{Name: in.Name, Tier: in.Tier, Size: in.Size, Capacity: in.Capacity}
 }
 
 // toDriverCors maps a wire cors onto the driver type.
-func toDriverCors(in *corsWire) *signalr.Cors {
+func toDriverCors(in *corsWire) *driver.Cors {
 	if in == nil {
 		return nil
 	}
 
-	return &signalr.Cors{AllowedOrigins: in.AllowedOrigins}
+	return &driver.Cors{AllowedOrigins: in.AllowedOrigins}
 }
 
 // toDriverFeatures maps wire features onto the driver type.
-func toDriverFeatures(in []featureWire) []signalr.Feature {
+func toDriverFeatures(in []featureWire) []driver.Feature {
 	if len(in) == 0 {
 		return nil
 	}
 
-	out := make([]signalr.Feature, 0, len(in))
+	out := make([]driver.Feature, 0, len(in))
 	for i := range in {
-		out = append(out, signalr.Feature{Flag: in[i].Flag, Value: in[i].Value, Properties: in[i].Properties})
+		out = append(out, driver.Feature{Flag: in[i].Flag, Value: in[i].Value, Properties: in[i].Properties})
 	}
 
 	return out
 }
 
 // toDriverUpstream maps a wire upstream block onto the driver templates.
-func toDriverUpstream(in *upstreamWire) []signalr.UpstreamTemplate {
+func toDriverUpstream(in *upstreamWire) []driver.UpstreamTemplate {
 	if in == nil || len(in.Templates) == 0 {
 		return nil
 	}
 
-	out := make([]signalr.UpstreamTemplate, 0, len(in.Templates))
+	out := make([]driver.UpstreamTemplate, 0, len(in.Templates))
 	for i := range in.Templates {
-		out = append(out, signalr.UpstreamTemplate{
+		out = append(out, driver.UpstreamTemplate{
 			URLTemplate:     in.Templates[i].URLTemplate,
 			HubPattern:      in.Templates[i].HubPattern,
 			EventPattern:    in.Templates[i].EventPattern,

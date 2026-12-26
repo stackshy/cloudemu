@@ -10,19 +10,20 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/azure/signalr"
+	"github.com/stackshy/cloudemu/v2/services/signalr/driver"
 )
 
 func newMock() *signalr.Mock {
 	return signalr.New(config.NewOptions())
 }
 
-func standardInput() *signalr.Input {
-	return &signalr.Input{
+func standardInput() *driver.Input {
+	return &driver.Input{
 		Location: "East US",
 		Tags:     map[string]string{"env": "dev"},
-		Sku:      &signalr.Sku{Name: "Standard_S1", Capacity: 1},
-		Identity: &signalr.Identity{Type: "SystemAssigned"},
-		Cors:     &signalr.Cors{AllowedOrigins: []string{"https://example.com"}},
+		Sku:      &driver.Sku{Name: "Standard_S1", Capacity: 1},
+		Identity: &driver.Identity{Type: "SystemAssigned"},
+		Cors:     &driver.Cors{AllowedOrigins: []string{"https://example.com"}},
 	}
 }
 
@@ -103,7 +104,7 @@ func TestUpdatePreservesComputedFields(t *testing.T) {
 	}
 
 	in := standardInput()
-	in.Sku = &signalr.Sku{Name: "Standard_S1", Capacity: 5}
+	in.Sku = &driver.Sku{Name: "Standard_S1", Capacity: 5}
 	in.Tags = map[string]string{"env": "prod"}
 
 	updated, isNew, err := m.CreateOrUpdate(ctx, "sub", "rg", "sig1", in)
@@ -150,7 +151,7 @@ func TestSkuTierDerivation(t *testing.T) {
 	for name, wantTier := range cases {
 		m := newMock()
 
-		in := &signalr.Input{Location: "East US", Sku: &signalr.Sku{Name: name, Capacity: 1}}
+		in := &driver.Input{Location: "East US", Sku: &driver.Sku{Name: name, Capacity: 1}}
 
 		got, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "sig-"+name, in)
 		if err != nil {
@@ -167,7 +168,7 @@ func TestValidateRejectsMissingFields(t *testing.T) {
 	ctx := context.Background()
 	m := newMock()
 
-	if _, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "sig1", &signalr.Input{}); !cerrors.IsInvalidArgument(err) {
+	if _, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "sig1", &driver.Input{}); !cerrors.IsInvalidArgument(err) {
 		t.Errorf("missing location: err = %v, want InvalidArgument", err)
 	}
 }

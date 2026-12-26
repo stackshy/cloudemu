@@ -7,12 +7,12 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
-	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
+	"github.com/stackshy/cloudemu/v2/services/redisenterprise/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
+// on Mock.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -25,10 +25,7 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 	return &API{Mock: m, chain: chain, native: native}
 }
 
-func (a *API) CreateOrUpdateCluster(ctx context.Context, sub string, rg string, name string, location string, in *ClusterInput) (Cluster, bool, error) {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
+func (a *API) CreateOrUpdateCluster(ctx context.Context, sub string, rg string, name string, location string, in *driver.ClusterInput) (driver.Cluster, bool, error) {
 	if a.chain == nil {
 		return a.Mock.CreateOrUpdateCluster(ctx, sub, rg, name, location, in)
 	}
@@ -37,15 +34,12 @@ func (a *API) CreateOrUpdateCluster(ctx context.Context, sub string, rg string, 
 		func() map[string]any {
 			return map[string]any{"sub": sub, "rg": rg, "name": name, "location": location, "in": in}
 		},
-		func(ctx context.Context) (Cluster, bool, error) {
+		func(ctx context.Context) (driver.Cluster, bool, error) {
 			return a.Mock.CreateOrUpdateCluster(ctx, sub, rg, name, location, in)
 		})
 }
 
-func (a *API) CreateOrUpdateDatabase(ctx context.Context, sub string, rg string, cluster string, name string, in *DatabaseInput) (Database, bool, error) {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
+func (a *API) CreateOrUpdateDatabase(ctx context.Context, sub string, rg string, cluster string, name string, in *driver.DatabaseInput) (driver.Database, bool, error) {
 	if a.chain == nil {
 		return a.Mock.CreateOrUpdateDatabase(ctx, sub, rg, cluster, name, in)
 	}
@@ -54,15 +48,12 @@ func (a *API) CreateOrUpdateDatabase(ctx context.Context, sub string, rg string,
 		func() map[string]any {
 			return map[string]any{"sub": sub, "rg": rg, "cluster": cluster, "name": name, "in": in}
 		},
-		func(ctx context.Context) (Database, bool, error) {
+		func(ctx context.Context) (driver.Database, bool, error) {
 			return a.Mock.CreateOrUpdateDatabase(ctx, sub, rg, cluster, name, in)
 		})
 }
 
 func (a *API) DeleteCluster(ctx context.Context, sub string, rg string, name string) (bool, error) {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
 	if a.chain == nil {
 		return a.Mock.DeleteCluster(ctx, sub, rg, name)
 	}
@@ -73,9 +64,6 @@ func (a *API) DeleteCluster(ctx context.Context, sub string, rg string, name str
 }
 
 func (a *API) DeleteDatabase(ctx context.Context, sub string, rg string, cluster string, name string) (bool, error) {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
 	if a.chain == nil {
 		return a.Mock.DeleteDatabase(ctx, sub, rg, cluster, name)
 	}
@@ -85,90 +73,75 @@ func (a *API) DeleteDatabase(ctx context.Context, sub string, rg string, cluster
 		func(ctx context.Context) (bool, error) { return a.Mock.DeleteDatabase(ctx, sub, rg, cluster, name) })
 }
 
-func (a *API) DiscoverClusters(ctx context.Context) ([]Cluster, error) {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
+func (a *API) DiscoverClusters(ctx context.Context) ([]driver.Cluster, error) {
 	if a.chain == nil {
 		return a.Mock.DiscoverClusters(ctx)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "redisenterprise", Native: a.native, Operation: "DiscoverClusters", CanFail: true},
 		nil,
-		func(ctx context.Context) ([]Cluster, error) { return a.Mock.DiscoverClusters(ctx) })
+		func(ctx context.Context) ([]driver.Cluster, error) { return a.Mock.DiscoverClusters(ctx) })
 }
 
-func (a *API) GetCluster(ctx context.Context, sub string, rg string, name string) (Cluster, error) {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
+func (a *API) GetCluster(ctx context.Context, sub string, rg string, name string) (driver.Cluster, error) {
 	if a.chain == nil {
 		return a.Mock.GetCluster(ctx, sub, rg, name)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "redisenterprise", Native: a.native, Operation: "GetCluster", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name} },
-		func(ctx context.Context) (Cluster, error) { return a.Mock.GetCluster(ctx, sub, rg, name) })
+		func(ctx context.Context) (driver.Cluster, error) { return a.Mock.GetCluster(ctx, sub, rg, name) })
 }
 
-func (a *API) GetDatabase(ctx context.Context, sub string, rg string, cluster string, name string) (Database, error) {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
+func (a *API) GetDatabase(ctx context.Context, sub string, rg string, cluster string, name string) (driver.Database, error) {
 	if a.chain == nil {
 		return a.Mock.GetDatabase(ctx, sub, rg, cluster, name)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "redisenterprise", Native: a.native, Operation: "GetDatabase", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "cluster": cluster, "name": name} },
-		func(ctx context.Context) (Database, error) { return a.Mock.GetDatabase(ctx, sub, rg, cluster, name) })
+		func(ctx context.Context) (driver.Database, error) {
+			return a.Mock.GetDatabase(ctx, sub, rg, cluster, name)
+		})
 }
 
-func (a *API) ListClustersByResourceGroup(ctx context.Context, sub string, rg string) ([]Cluster, error) {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
+func (a *API) ListClustersByResourceGroup(ctx context.Context, sub string, rg string) ([]driver.Cluster, error) {
 	if a.chain == nil {
 		return a.Mock.ListClustersByResourceGroup(ctx, sub, rg)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "redisenterprise", Native: a.native, Operation: "ListClustersByResourceGroup", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg} },
-		func(ctx context.Context) ([]Cluster, error) { return a.Mock.ListClustersByResourceGroup(ctx, sub, rg) })
+		func(ctx context.Context) ([]driver.Cluster, error) {
+			return a.Mock.ListClustersByResourceGroup(ctx, sub, rg)
+		})
 }
 
-func (a *API) ListClustersBySubscription(ctx context.Context, sub string) ([]Cluster, error) {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
+func (a *API) ListClustersBySubscription(ctx context.Context, sub string) ([]driver.Cluster, error) {
 	if a.chain == nil {
 		return a.Mock.ListClustersBySubscription(ctx, sub)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "redisenterprise", Native: a.native, Operation: "ListClustersBySubscription", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub} },
-		func(ctx context.Context) ([]Cluster, error) { return a.Mock.ListClustersBySubscription(ctx, sub) })
+		func(ctx context.Context) ([]driver.Cluster, error) {
+			return a.Mock.ListClustersBySubscription(ctx, sub)
+		})
 }
 
-func (a *API) ListDatabasesByCluster(ctx context.Context, sub string, rg string, cluster string) ([]Database, error) {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
+func (a *API) ListDatabasesByCluster(ctx context.Context, sub string, rg string, cluster string) ([]driver.Database, error) {
 	if a.chain == nil {
 		return a.Mock.ListDatabasesByCluster(ctx, sub, rg, cluster)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "redisenterprise", Native: a.native, Operation: "ListDatabasesByCluster", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "cluster": cluster} },
-		func(ctx context.Context) ([]Database, error) {
+		func(ctx context.Context) ([]driver.Database, error) {
 			return a.Mock.ListDatabasesByCluster(ctx, sub, rg, cluster)
 		})
 }
 
 func (a *API) PurgeResourceGroup(ctx context.Context, sub string, rg string) error {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
 	if a.chain == nil {
 		return a.Mock.PurgeResourceGroup(ctx, sub, rg)
 	}

@@ -8,12 +8,12 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
-	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
+	"github.com/stackshy/cloudemu/v2/services/recoveryservices/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
+// on Mock.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,10 +26,7 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 	return &API{Mock: m, chain: chain, native: native}
 }
 
-func (a *API) CreateOrUpdatePolicy(ctx context.Context, sub string, rg string, vault string, name string, properties json.RawMessage) (BackupPolicy, bool, error) {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
+func (a *API) CreateOrUpdatePolicy(ctx context.Context, sub string, rg string, vault string, name string, properties json.RawMessage) (driver.BackupPolicy, bool, error) {
 	if a.chain == nil {
 		return a.Mock.CreateOrUpdatePolicy(ctx, sub, rg, vault, name, properties)
 	}
@@ -38,15 +35,12 @@ func (a *API) CreateOrUpdatePolicy(ctx context.Context, sub string, rg string, v
 		func() map[string]any {
 			return map[string]any{"sub": sub, "rg": rg, "vault": vault, "name": name, "properties": properties}
 		},
-		func(ctx context.Context) (BackupPolicy, bool, error) {
+		func(ctx context.Context) (driver.BackupPolicy, bool, error) {
 			return a.Mock.CreateOrUpdatePolicy(ctx, sub, rg, vault, name, properties)
 		})
 }
 
-func (a *API) CreateOrUpdateVault(ctx context.Context, sub string, rg string, name string, location string, in *VaultInput) (Vault, bool, error) {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
+func (a *API) CreateOrUpdateVault(ctx context.Context, sub string, rg string, name string, location string, in *driver.VaultInput) (driver.Vault, bool, error) {
 	if a.chain == nil {
 		return a.Mock.CreateOrUpdateVault(ctx, sub, rg, name, location, in)
 	}
@@ -55,15 +49,12 @@ func (a *API) CreateOrUpdateVault(ctx context.Context, sub string, rg string, na
 		func() map[string]any {
 			return map[string]any{"sub": sub, "rg": rg, "name": name, "location": location, "in": in}
 		},
-		func(ctx context.Context) (Vault, bool, error) {
+		func(ctx context.Context) (driver.Vault, bool, error) {
 			return a.Mock.CreateOrUpdateVault(ctx, sub, rg, name, location, in)
 		})
 }
 
 func (a *API) DeletePolicy(ctx context.Context, sub string, rg string, vault string, name string) (bool, error) {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
 	if a.chain == nil {
 		return a.Mock.DeletePolicy(ctx, sub, rg, vault, name)
 	}
@@ -74,9 +65,6 @@ func (a *API) DeletePolicy(ctx context.Context, sub string, rg string, vault str
 }
 
 func (a *API) DeleteVault(ctx context.Context, sub string, rg string, name string) (bool, error) {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
 	if a.chain == nil {
 		return a.Mock.DeleteVault(ctx, sub, rg, name)
 	}
@@ -86,114 +74,93 @@ func (a *API) DeleteVault(ctx context.Context, sub string, rg string, name strin
 		func(ctx context.Context) (bool, error) { return a.Mock.DeleteVault(ctx, sub, rg, name) })
 }
 
-func (a *API) DiscoverVaults(ctx context.Context) ([]Vault, error) {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
+func (a *API) DiscoverVaults(ctx context.Context) ([]driver.Vault, error) {
 	if a.chain == nil {
 		return a.Mock.DiscoverVaults(ctx)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "recoveryservices", Native: a.native, Operation: "DiscoverVaults", CanFail: true},
 		nil,
-		func(ctx context.Context) ([]Vault, error) { return a.Mock.DiscoverVaults(ctx) })
+		func(ctx context.Context) ([]driver.Vault, error) { return a.Mock.DiscoverVaults(ctx) })
 }
 
-func (a *API) GetPolicy(ctx context.Context, sub string, rg string, vault string, name string) (BackupPolicy, error) {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
+func (a *API) GetPolicy(ctx context.Context, sub string, rg string, vault string, name string) (driver.BackupPolicy, error) {
 	if a.chain == nil {
 		return a.Mock.GetPolicy(ctx, sub, rg, vault, name)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "recoveryservices", Native: a.native, Operation: "GetPolicy", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "vault": vault, "name": name} },
-		func(ctx context.Context) (BackupPolicy, error) { return a.Mock.GetPolicy(ctx, sub, rg, vault, name) })
+		func(ctx context.Context) (driver.BackupPolicy, error) {
+			return a.Mock.GetPolicy(ctx, sub, rg, vault, name)
+		})
 }
 
-func (a *API) GetStorageConfig(ctx context.Context, sub string, rg string, vault string) (Config, error) {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
+func (a *API) GetStorageConfig(ctx context.Context, sub string, rg string, vault string) (driver.Config, error) {
 	if a.chain == nil {
 		return a.Mock.GetStorageConfig(ctx, sub, rg, vault)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "recoveryservices", Native: a.native, Operation: "GetStorageConfig", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "vault": vault} },
-		func(ctx context.Context) (Config, error) { return a.Mock.GetStorageConfig(ctx, sub, rg, vault) })
+		func(ctx context.Context) (driver.Config, error) { return a.Mock.GetStorageConfig(ctx, sub, rg, vault) })
 }
 
-func (a *API) GetVault(ctx context.Context, sub string, rg string, name string) (Vault, error) {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
+func (a *API) GetVault(ctx context.Context, sub string, rg string, name string) (driver.Vault, error) {
 	if a.chain == nil {
 		return a.Mock.GetVault(ctx, sub, rg, name)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "recoveryservices", Native: a.native, Operation: "GetVault", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name} },
-		func(ctx context.Context) (Vault, error) { return a.Mock.GetVault(ctx, sub, rg, name) })
+		func(ctx context.Context) (driver.Vault, error) { return a.Mock.GetVault(ctx, sub, rg, name) })
 }
 
-func (a *API) GetVaultConfig(ctx context.Context, sub string, rg string, vault string) (Config, error) {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
+func (a *API) GetVaultConfig(ctx context.Context, sub string, rg string, vault string) (driver.Config, error) {
 	if a.chain == nil {
 		return a.Mock.GetVaultConfig(ctx, sub, rg, vault)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "recoveryservices", Native: a.native, Operation: "GetVaultConfig", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "vault": vault} },
-		func(ctx context.Context) (Config, error) { return a.Mock.GetVaultConfig(ctx, sub, rg, vault) })
+		func(ctx context.Context) (driver.Config, error) { return a.Mock.GetVaultConfig(ctx, sub, rg, vault) })
 }
 
-func (a *API) ListPolicies(ctx context.Context, sub string, rg string, vault string) ([]BackupPolicy, error) {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
+func (a *API) ListPolicies(ctx context.Context, sub string, rg string, vault string) ([]driver.BackupPolicy, error) {
 	if a.chain == nil {
 		return a.Mock.ListPolicies(ctx, sub, rg, vault)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "recoveryservices", Native: a.native, Operation: "ListPolicies", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "vault": vault} },
-		func(ctx context.Context) ([]BackupPolicy, error) { return a.Mock.ListPolicies(ctx, sub, rg, vault) })
+		func(ctx context.Context) ([]driver.BackupPolicy, error) {
+			return a.Mock.ListPolicies(ctx, sub, rg, vault)
+		})
 }
 
-func (a *API) ListVaultsByResourceGroup(ctx context.Context, sub string, rg string) ([]Vault, error) {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
+func (a *API) ListVaultsByResourceGroup(ctx context.Context, sub string, rg string) ([]driver.Vault, error) {
 	if a.chain == nil {
 		return a.Mock.ListVaultsByResourceGroup(ctx, sub, rg)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "recoveryservices", Native: a.native, Operation: "ListVaultsByResourceGroup", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg} },
-		func(ctx context.Context) ([]Vault, error) { return a.Mock.ListVaultsByResourceGroup(ctx, sub, rg) })
+		func(ctx context.Context) ([]driver.Vault, error) {
+			return a.Mock.ListVaultsByResourceGroup(ctx, sub, rg)
+		})
 }
 
-func (a *API) ListVaultsBySubscription(ctx context.Context, sub string) ([]Vault, error) {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
+func (a *API) ListVaultsBySubscription(ctx context.Context, sub string) ([]driver.Vault, error) {
 	if a.chain == nil {
 		return a.Mock.ListVaultsBySubscription(ctx, sub)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "recoveryservices", Native: a.native, Operation: "ListVaultsBySubscription", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub} },
-		func(ctx context.Context) ([]Vault, error) { return a.Mock.ListVaultsBySubscription(ctx, sub) })
+		func(ctx context.Context) ([]driver.Vault, error) { return a.Mock.ListVaultsBySubscription(ctx, sub) })
 }
 
 func (a *API) PurgeResourceGroup(ctx context.Context, sub string, rg string) error {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
 	if a.chain == nil {
 		return a.Mock.PurgeResourceGroup(ctx, sub, rg)
 	}
@@ -203,43 +170,36 @@ func (a *API) PurgeResourceGroup(ctx context.Context, sub string, rg string) err
 		func(ctx context.Context) error { return a.Mock.PurgeResourceGroup(ctx, sub, rg) })
 }
 
-func (a *API) UpdateStorageConfig(ctx context.Context, sub string, rg string, vault string, props json.RawMessage) (Config, error) {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
+func (a *API) UpdateStorageConfig(ctx context.Context, sub string, rg string, vault string, props json.RawMessage) (driver.Config, error) {
 	if a.chain == nil {
 		return a.Mock.UpdateStorageConfig(ctx, sub, rg, vault, props)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "recoveryservices", Native: a.native, Operation: "UpdateStorageConfig", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "vault": vault, "props": props} },
-		func(ctx context.Context) (Config, error) {
+		func(ctx context.Context) (driver.Config, error) {
 			return a.Mock.UpdateStorageConfig(ctx, sub, rg, vault, props)
 		})
 }
 
-func (a *API) UpdateVault(ctx context.Context, sub string, rg string, name string, in *VaultInput) (Vault, error) {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
+func (a *API) UpdateVault(ctx context.Context, sub string, rg string, name string, in *driver.VaultInput) (driver.Vault, error) {
 	if a.chain == nil {
 		return a.Mock.UpdateVault(ctx, sub, rg, name, in)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "recoveryservices", Native: a.native, Operation: "UpdateVault", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name, "in": in} },
-		func(ctx context.Context) (Vault, error) { return a.Mock.UpdateVault(ctx, sub, rg, name, in) })
+		func(ctx context.Context) (driver.Vault, error) { return a.Mock.UpdateVault(ctx, sub, rg, name, in) })
 }
 
-func (a *API) UpdateVaultConfig(ctx context.Context, sub string, rg string, vault string, props json.RawMessage) (Config, error) {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
+func (a *API) UpdateVaultConfig(ctx context.Context, sub string, rg string, vault string, props json.RawMessage) (driver.Config, error) {
 	if a.chain == nil {
 		return a.Mock.UpdateVaultConfig(ctx, sub, rg, vault, props)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "recoveryservices", Native: a.native, Operation: "UpdateVaultConfig", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "vault": vault, "props": props} },
-		func(ctx context.Context) (Config, error) { return a.Mock.UpdateVaultConfig(ctx, sub, rg, vault, props) })
+		func(ctx context.Context) (driver.Config, error) {
+			return a.Mock.UpdateVaultConfig(ctx, sub, rg, vault, props)
+		})
 }

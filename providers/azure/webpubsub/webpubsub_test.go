@@ -10,21 +10,22 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/azure/webpubsub"
+	"github.com/stackshy/cloudemu/v2/services/webpubsub/driver"
 )
 
 func newMock() *webpubsub.Mock {
 	return webpubsub.New(config.NewOptions())
 }
 
-func standardInput() *webpubsub.Input {
-	return &webpubsub.Input{
+func standardInput() *driver.Input {
+	return &driver.Input{
 		Location: "East US",
 		Tags:     map[string]string{"env": "dev"},
-		Sku:      &webpubsub.Sku{Name: "Standard_S1", Capacity: 1},
-		Identity: &webpubsub.Identity{Type: "SystemAssigned"},
-		LiveTrace: &webpubsub.LiveTrace{
+		Sku:      &driver.Sku{Name: "Standard_S1", Capacity: 1},
+		Identity: &driver.Identity{Type: "SystemAssigned"},
+		LiveTrace: &driver.LiveTrace{
 			Enabled:    "true",
-			Categories: []webpubsub.LiveTraceCategory{{Name: "ConnectivityLogs", Enabled: "true"}},
+			Categories: []driver.LiveTraceCategory{{Name: "ConnectivityLogs", Enabled: "true"}},
 		},
 	}
 }
@@ -110,7 +111,7 @@ func TestUpdatePreservesComputedFields(t *testing.T) {
 	}
 
 	in := standardInput()
-	in.Sku = &webpubsub.Sku{Name: "Standard_S1", Capacity: 5}
+	in.Sku = &driver.Sku{Name: "Standard_S1", Capacity: 5}
 	in.Tags = map[string]string{"env": "prod"}
 
 	updated, isNew, err := m.CreateOrUpdate(ctx, "sub", "rg", "wps1", in)
@@ -157,7 +158,7 @@ func TestSkuTierDerivation(t *testing.T) {
 	for name, wantTier := range cases {
 		m := newMock()
 
-		in := &webpubsub.Input{Location: "East US", Sku: &webpubsub.Sku{Name: name, Capacity: 1}}
+		in := &driver.Input{Location: "East US", Sku: &driver.Sku{Name: name, Capacity: 1}}
 
 		got, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "wps-"+name, in)
 		if err != nil {
@@ -174,7 +175,7 @@ func TestValidateRejectsMissingFields(t *testing.T) {
 	ctx := context.Background()
 	m := newMock()
 
-	if _, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "wps1", &webpubsub.Input{}); !cerrors.IsInvalidArgument(err) {
+	if _, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "wps1", &driver.Input{}); !cerrors.IsInvalidArgument(err) {
 		t.Errorf("missing location: err = %v, want InvalidArgument", err)
 	}
 }
