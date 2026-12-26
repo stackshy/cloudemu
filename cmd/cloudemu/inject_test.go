@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"regexp"
@@ -11,6 +12,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/network/armnetwork"
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resources/armresources"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 
@@ -28,6 +32,10 @@ func TestServeInject(t *testing.T) {
 		{
 			Name: "serve/inject-s3-throttled/shape", Leg: servetest.LegAWS, Opts: onAWS,
 			Gap: &servetest.Gap{Issues: []string{"F1"}, Symptom: `status 500, want 503`}, Run: injectS3Shape,
+		},
+		{
+			Name: "azure/deployments/what-if-read-error", Opts: []servetest.Option{servetest.WithProviders(servetest.Azure)},
+			Gap: &servetest.Gap{Issues: []string{"G1"}, Symptom: `changeType Create for an unreadable resource`}, Run: whatIfReadError,
 		},
 		{Name: "cli/inject-aws-cli", Leg: servetest.LegAWS, Opts: onAWS, Run: cliInjectAWS},
 		{Name: "cli/inject-and-chaos-verbs", Leg: servetest.LegAWS, Opts: onAWS, Run: cliFaultVerbs},
@@ -251,4 +259,90 @@ func bigtableCreateInstances(ctx context.Context, inst *servetest.Instance, _ *c
 
 		return createBigtableInstance(ctx, addr, "", fmt.Sprintf("fault-%d", n))
 	}, nil
+}
+
+// whatIfReadError previews a virtual network that exists while its reads
+// fail: What-If cannot know the change, so it reports the resource Unsupported
+// with the reason instead of Create.
+func whatIfReadError(t *testing.T, inst *servetest.Instance) error {
+	const (
+		group = "rt-whatif-error"
+		name  = "unreadable"
+	)
+
+	ctx := t.Context()
+
+	if err := azGroup(ctx, inst, group, nil); err != nil {
+		return err
+	}
+
+	vnets, err := armnetwork.NewVirtualNetworksClient(azureSubscription, sdkCred(), azureOpts(inst))
+	if err != nil {
+		return err
+	}
+
+	create, err := vnets.BeginCreateOrUpdate(ctx, group, name, armnetwork.VirtualNetwork{
+		Location: to.Ptr(azLocation),
+		Properties: &armnetwork.VirtualNetworkPropertiesFormat{
+			AddressSpace: &armnetwork.AddressSpace{AddressPrefixes: []*string{to.Ptr("10.72.0.0/16")}},
+		},
+	}, nil)
+	if err != nil {
+		return err
+	}
+
+	if _, err := create.PollUntilDone(ctx, nil); err != nil {
+		return err
+	}
+
+	if err := inst.Admin().Inject(ctx, &servetest.Fault{
+		Native: "vnet", Operation: "DescribeVPCs", Code: "Internal", Message: "injected read failure",
+	}); err != nil {
+		return err
+	}
+
+	deployments, err := armresources.NewDeploymentsClient(azureSubscription, sdkCred(), azureOpts(inst))
+	if err != nil {
+		return err
+	}
+
+	preview, err := deployments.BeginWhatIf(ctx, group, "preview", armresources.DeploymentWhatIf{
+		Properties: &armresources.DeploymentWhatIfProperties{
+			Mode: to.Ptr(armresources.DeploymentModeIncremental),
+			Template: json.RawMessage(`{
+				"$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+				"contentVersion": "1.0.0.0",
+				"resources": [{
+					"type": "Microsoft.Network/virtualNetworks", "apiVersion": "2023-09-01", "name": "` + name + `", "location": "eastus",
+					"properties": {"addressSpace": {"addressPrefixes": ["10.72.0.0/16"]}}
+				}]
+			}`),
+		},
+	}, nil)
+	if err != nil {
+		return err
+	}
+
+	res, err := preview.PollUntilDone(ctx, nil)
+	if err != nil {
+		return err
+	}
+
+	for _, c := range res.Properties.Changes {
+		if !strings.HasSuffix(*c.ResourceID, "/virtualNetworks/"+name) {
+			continue
+		}
+
+		if *c.ChangeType != armresources.ChangeTypeUnsupported {
+			return fmt.Errorf("%w: changeType %s for an unreadable resource, want Unsupported", errUnexpected, *c.ChangeType)
+		}
+
+		if c.UnsupportedReason == nil || !strings.Contains(*c.UnsupportedReason, "injected read failure") {
+			return fmt.Errorf("%w: unsupportedReason %v, want the error of the read", errUnexpected, c.UnsupportedReason)
+		}
+
+		return nil
+	}
+
+	return fmt.Errorf("%w: What-If reports no change for %s", errUnexpected, name)
 }
