@@ -514,19 +514,25 @@ func mergeMasked(existing, body map[string]any, id string, paths []string) map[s
 }
 
 // splitFieldPath splits a Firestore field-path string on its unescaped '.'
-// separators. A segment wrapped in backticks may contain '.' literally; the
-// backticks are stripped. Examples: "a.b" → ["a","b"]; "`a.b`.c" → ["a.b","c"].
-// (Backslash-escaped backticks inside a quoted segment are not handled; the
-// common unescaped and backtick-quoted cases are.)
+// separators. A segment wrapped in backticks may contain any character, with a
+// backtick or backslash escaped by a backslash; the quoting is stripped.
+// Examples: "a.b" → ["a","b"]; "`a.b`.c" → ["a.b","c"]; "`a\`b`" → ["a`b"].
 func splitFieldPath(path string) []string {
 	var (
-		segs   []string
-		b      strings.Builder
-		inTick bool
+		segs    []string
+		b       strings.Builder
+		inTick  bool
+		escaped bool
 	)
 
 	for _, r := range path {
 		switch {
+		case escaped:
+			b.WriteRune(r)
+
+			escaped = false
+		case r == '\\' && inTick:
+			escaped = true
 		case r == '`':
 			inTick = !inTick
 		case r == '.' && !inTick:

@@ -109,7 +109,7 @@ func orderByFieldsPresent(item map[string]any, orderBy []orderByClause) bool {
 	return true
 }
 
-// fieldPresent reports whether the dotted field path exists in item, walking
+// fieldPresent reports whether the field path exists in item, walking
 // nested maps. Unlike resolveField it distinguishes an absent field from one
 // explicitly set to null: a present-but-null field is present.
 func fieldPresent(item map[string]any, path string) bool {
@@ -119,7 +119,7 @@ func fieldPresent(item map[string]any, path string) bool {
 
 	cur := item
 
-	segs := strings.Split(path, ".")
+	segs := splitFieldPath(path)
 	for i, seg := range segs {
 		v, ok := cur[seg]
 		if !ok {
@@ -310,7 +310,7 @@ func resolveField(item map[string]any, path string) any {
 
 	var cur any = item
 
-	for _, seg := range strings.Split(path, ".") {
+	for _, seg := range splitFieldPath(path) {
 		m, ok := cur.(map[string]any)
 		if !ok {
 			return nil

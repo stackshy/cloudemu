@@ -1,8 +1,6 @@
 package firestore
 
 import (
-	"strings"
-
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/database/driver/expr"
 )
@@ -215,7 +213,7 @@ func arrayMembers(v value) ([]any, error) {
 }
 
 func fieldPathToOperand(path string) *expr.PathOperand {
-	segments := strings.Split(path, ".")
+	segments := splitFieldPath(path)
 
 	parts := make([]expr.PathPart, 0, len(segments))
 	for _, name := range segments {
