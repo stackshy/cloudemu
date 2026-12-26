@@ -158,7 +158,7 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `route53resolver` | [Route53Resolver](./aws/route53resolver.md) | - | - | - | 72 |
 | `s3control` | [S3Control](./aws/s3control.md) | - | - | - | 3 |
 | `sagemaker` | [SageMaker](./aws/sagemaker.md) | - | - | - | 207 |
-| `savingsplans` | [SavingsPlans](./aws/savingsplans.md) | - | - | - | 9 |
+| `savingsplans` | [SavingsPlans](./aws/savingsplans.md) | - | - | - | 10 |
 | `scheduler` | - | - | [Scheduler](./gcp/scheduler.md) | - | 8 |
 | `secrets` | [SecretsManager](./aws/secretsmanager.md) | [KeyVault](./azure/keyvault.md) | [SecretManager](./gcp/secretmanager.md) | [Vault](./oci/vault.md) | 7 |
 | `securesourcemanager` | - | - | [SecureSourceManager](./gcp/securesourcemanager.md) | - | 15 |
