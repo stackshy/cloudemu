@@ -204,7 +204,7 @@ func TestComputeBatchClientForms(t *testing.T) {
 	parts := readBatchResponse(t, makeBatchRequest(t, ts, []byte(body), `"===1=="`))
 
 	// The second call has no HTTP version, the last one is of another API.
-	want := []int{http.StatusOK, http.StatusBadRequest, http.StatusOK, http.StatusNotFound, http.StatusBadRequest}
+	want := []int{http.StatusOK, http.StatusOK, http.StatusOK, http.StatusNotFound, http.StatusBadRequest}
 	if len(parts) != len(want) {
 		t.Fatalf("got %d parts, want %d", len(parts), len(want))
 	}
@@ -212,6 +212,41 @@ func TestComputeBatchClientForms(t *testing.T) {
 	for i, p := range parts {
 		if id := fmt.Sprintf("<response-u-u+%d>", i); p.contentID != id || p.resp.StatusCode != want[i] {
 			t.Errorf("part %d: id=%q status=%d, want %q %d: %s", i, p.contentID, p.resp.StatusCode, id, want[i], p.body)
+		}
+	}
+}
+
+// TestComputeBatchCallWithoutVersion covers calls whose request line has no
+// HTTP version, the form Google's batch guide writes its examples in.
+func TestComputeBatchCallWithoutVersion(t *testing.T) {
+	ts := newBatchTestServer(t)
+
+	const disks = "/compute/v1/projects/cloudemu/zones/us-central1-a/disks"
+
+	for _, tc := range []struct {
+		name, call string
+		want       int
+		wantBody   string
+	}{
+		{"headers and body", "POST " + disks + "\r\nContent-Type: application/json\r\n\r\n" + `{"name":"d1"}`, http.StatusOK, "insert"},
+		{"content length", "POST " + disks + "\nContent-Length: 13\n\n" + `{"name":"d2"}`, http.StatusOK, "insert"},
+		{"body only", "POST " + disks + "\r\n\r\n" + `{"name":"d3"}`, http.StatusOK, "insert"},
+		{"headers only", "GET " + disks + "/d1\r\nAccept: application/json\r\n\r\n", http.StatusOK, `"d1"`},
+		{"headers without a blank line", "GET " + disks + "/d2\nAccept: application/json", http.StatusOK, `"d2"`},
+		{"request line only", "GET " + disks + "/d3", http.StatusOK, `"d3"`},
+		{"trailing space", "GET " + disks + "/d3 \r\n\r\n", http.StatusOK, `"d3"`},
+		{"no path", "GET\r\n\r\n", http.StatusBadRequest, "malformed HTTP request"},
+		{"bad version", "GET " + disks + " HTTP/x\r\n\r\n", http.StatusBadRequest, "malformed HTTP version"},
+	} {
+		body := "--b\r\nContent-Type: application/http\r\n\r\n" + tc.call + "\r\n--b--"
+
+		parts := readBatchResponse(t, makeBatchRequest(t, ts, []byte(body), "b"))
+		if len(parts) != 1 {
+			t.Fatalf("%s: got %d parts, want 1", tc.name, len(parts))
+		}
+
+		if got := parts[0]; got.resp.StatusCode != tc.want || !strings.Contains(string(got.body), tc.wantBody) {
+			t.Errorf("%s: status=%d body=%s, want %d with %q", tc.name, got.resp.StatusCode, got.body, tc.want, tc.wantBody)
 		}
 	}
 }

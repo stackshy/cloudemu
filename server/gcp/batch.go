@@ -10,6 +10,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/textproto"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -32,6 +33,7 @@ const (
 	headerContentType = "Content-Type"
 	headerContentLen  = "Content-Length"
 	headerEnd         = "\r\n\r\n"
+	defaultVersion    = " HTTP/1.1"
 	reasonBadBatch    = "badRequest"
 )
 
@@ -177,8 +179,8 @@ func (h *batchHandler) run(outer *http.Request, raw []byte) *batchResponse {
 }
 
 // parseBatchCall parses the HTTP request held by one part of a batch. Clients
-// may leave out the blank line after the headers when there is no body, and the
-// Content-Length when there is one.
+// may leave out the HTTP version of the request line, the blank line after the
+// headers when there is no body, and the Content-Length when there is one.
 func parseBatchCall(raw []byte) (*http.Request, error) {
 	raw = bytes.TrimLeft(raw, "\r\n")
 
@@ -186,7 +188,7 @@ func parseBatchCall(raw []byte) (*http.Request, error) {
 		raw = append(raw, headerEnd...)
 	}
 
-	br := bufio.NewReader(bytes.NewReader(raw))
+	br := bufio.NewReader(bytes.NewReader(withHTTPVersion(raw)))
 
 	call, err := http.ReadRequest(br)
 	if err != nil {
@@ -208,6 +210,21 @@ func parseBatchCall(raw []byte) (*http.Request, error) {
 	}
 
 	return call, nil
+}
+
+// withHTTPVersion returns the call with HTTP/1.1 added to a request line that
+// holds only a method and a path. Any other call is returned as it is.
+func withHTTPVersion(raw []byte) []byte {
+	const methodAndPath = 2
+
+	line, rest, _ := bytes.Cut(raw, []byte("\n"))
+
+	fields := bytes.Fields(line)
+	if len(fields) != methodAndPath {
+		return raw
+	}
+
+	return slices.Concat(bytes.Join(fields, []byte(" ")), []byte(defaultVersion+"\r\n"), rest)
 }
 
 // writeBatchPart writes one response as an application/http part.
