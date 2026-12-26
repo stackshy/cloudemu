@@ -88,7 +88,7 @@ Fix every issue. If you need a `//nolint` directive, add a comment explaining wh
 
 1. Add types and methods to the driver interface (`services/<service>/driver/driver.go`).
 2. Implement them in all 3 providers (AWS, Azure, GCP).
-3. Wire them through the portable API layer (`services/<service>/<service>.go`).
+3. Run `go generate ./...`. It rewrites `intercept_gen.go` and `clone_gen.go`, so the interceptors cover the new methods; never edit those files by hand. Then add the wire handler in `server/<cloud>/<service>/`.
 4. Add integration tests to `cloudemu_test.go`.
 5. Add unit tests to each provider's test file.
 6. Run the linter and the full test suite.
@@ -98,8 +98,8 @@ Fix every issue. If you need a `//nolint` directive, add a comment explaining wh
 1. Create the driver interface in `services/<service>/driver/driver.go`.
 2. Create provider implementations in `providers/{aws,azure,gcp}/<service>/`.
 3. Add a field to each Provider struct.
-4. Initialize it in each `New()` factory.
-5. Add the portable API wrapper.
+4. Run `go generate ./...` and initialize the service in each `New()` factory with its generated `NewAPI` and the provider's interceptor chain.
+5. Add the wire handler in `server/<cloud>/<service>/`.
 6. Add tests.
 
 ### Rules
