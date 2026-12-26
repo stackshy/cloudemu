@@ -59,6 +59,12 @@ type GCPNetworkRules interface {
 	// CheckGCPRouteInsert checks the name and fields of a new route, and returns
 	// its priority: the requested one or the default.
 	CheckGCPRouteInsert(ctx context.Context, name string, body json.RawMessage) (priority int, err error)
+
+	// CheckGCPPeeringInsert checks the fields of a new network peering.
+	CheckGCPPeeringInsert(ctx context.Context, spec *GCPPeeringSpec) error
+	// CheckGCPPeeringChange checks a request that updates or removes the peering
+	// it names.
+	CheckGCPPeeringChange(ctx context.Context, spec *GCPPeeringSpec) error
 }
 
 // GCPRequiredFieldError reports a required field that a request leaves out.
@@ -134,4 +140,14 @@ type GCPFirewallSpec struct {
 type GCPFirewallRule struct {
 	IPProtocol string
 	Ports      []string
+}
+
+// GCPPeeringSpec holds the fields of a network peering request that have rules.
+// An unset field is empty.
+type GCPPeeringSpec struct {
+	Name string
+	// NameField is the request field that Name came from, for the error.
+	NameField      string
+	StackType      string
+	UpdateStrategy string
 }

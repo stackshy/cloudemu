@@ -29,7 +29,6 @@ const (
 	dualStackType = "IPV4_IPV6"
 
 	updateStrategyIndependent = "INDEPENDENT"
-	updateStrategyConsensus   = "CONSENSUS"
 	updateStrategyUnspecified = "UNSPECIFIED"
 )
 
@@ -152,7 +151,13 @@ func (h *Handler) routeNetworkAction(w http.ResponseWriter, r *http.Request, rp 
 		return
 	}
 
-	peerings, err := h.applyPeering(r.Context(), rp, decodePeerings(v.Tags), &req)
+	p := requestedPeering(&req)
+	if err = h.checkPeering(r.Context(), rp.Action, &req, p); err != nil {
+		writeRuleError(w, err)
+		return
+	}
+
+	peerings, err := h.applyPeering(r.Context(), rp, decodePeerings(v.Tags), p)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
@@ -167,31 +172,16 @@ func (h *Handler) routeNetworkAction(w http.ResponseWriter, r *http.Request, rp 
 		resourceNetworks, rp.ResourceName, rp.Action))
 }
 
-// applyPeering returns the network's peerings after the action, or the error
-// that rejects it.
+// applyPeering returns the network's peerings after the action on p, or the
+// error that rejects it.
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) applyPeering(ctx context.Context, rp gcprest.ResourcePath, peerings []networkPeering,
-	req *peeringRequest,
+	p *networkPeering,
 ) ([]networkPeering, error) {
-	p := requestedPeering(req)
-	if p.Name == "" {
-		return nil, cerrors.New(cerrors.InvalidArgument, "peering name required")
-	}
-
-	if rp.Action != removePeeringAction {
-		if err := checkPeeringEnums(p); err != nil {
-			return nil, err
-		}
-	}
-
 	idx := slices.IndexFunc(peerings, func(e networkPeering) bool { return e.Name == p.Name })
 
 	if rp.Action == addPeeringAction {
-		if err := checkPeeringName(req, p.Name); err != nil {
-			return nil, err
-		}
-
 		if err := h.validateNewPeering(ctx, rp, p, peerings); err != nil {
 			return nil, err
 		}
@@ -227,42 +217,25 @@ func requestedPeering(req *peeringRequest) *networkPeering {
 	return p
 }
 
-// checkPeeringName requires the name of a new peering to comply with RFC1035.
-func checkPeeringName(req *peeringRequest, name string) error {
-	if validResourceName(name) {
-		return nil
-	}
-
-	field := "networkPeering.name"
+// checkPeering runs the provider's checks of a peering action. The stack type and
+// update strategy of a removal are ignored.
+func (h *Handler) checkPeering(ctx context.Context, action string, req *peeringRequest, p *networkPeering) error {
+	spec := &netdriver.GCPPeeringSpec{Name: p.Name, NameField: "networkPeering.name"}
 	if req.NetworkPeering == nil {
-		field = "name"
+		spec.NameField = "name"
 	}
 
-	return invalidPeeringField(field, name, "Must be a match of regex '"+nameRegexText+"'")
-}
-
-// checkPeeringEnums rejects a stackType or updateStrategy that the compute API
-// does not define.
-func checkPeeringEnums(p *networkPeering) error {
-	switch p.StackType {
-	case "", defaultStackType, dualStackType:
-	default:
-		return invalidPeeringField("networkPeering.stackType", p.StackType, "Must be IPV4_ONLY or IPV4_IPV6.")
+	if action != removePeeringAction {
+		spec.StackType, spec.UpdateStrategy = p.StackType, p.UpdateStrategy
 	}
 
-	switch p.UpdateStrategy {
-	case "", updateStrategyUnspecified, updateStrategyIndependent, updateStrategyConsensus:
-	default:
-		return invalidPeeringField("networkPeering.updateStrategy", p.UpdateStrategy, "Must be INDEPENDENT or CONSENSUS.")
-	}
+	return h.checkRules(func(rules netdriver.GCPNetworkRules) error {
+		if action == addPeeringAction {
+			return rules.CheckGCPPeeringInsert(ctx, spec)
+		}
 
-	return nil
-}
-
-// invalidPeeringField returns InvalidArgument in the wording compute uses for a
-// rejected field value.
-func invalidPeeringField(field, value, detail string) error {
-	return cerrors.Newf(cerrors.InvalidArgument, "Invalid value for field '%s': '%s'. %s", field, value, detail)
+		return rules.CheckGCPPeeringChange(ctx, spec)
+	})
 }
 
 // validateNewPeering rejects an addPeering, with 400 as the compute API does,
