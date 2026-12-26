@@ -26,17 +26,36 @@ type uploadStaging struct {
 }
 
 type stagedUpload struct {
-	seq  uint64
-	code []byte
+	seq    uint64
+	code   []byte
+	target uploadTarget
+}
+
+// uploadTarget is the bucket object the v2 generateUploadUrl reported as the
+// storageSource of an upload. It is zero for a 1st gen upload, which has none.
+type uploadTarget struct {
+	project string
+	bucket  string
+	object  string
 }
 
 func newUploadStaging() *uploadStaging {
 	return &uploadStaging{byID: map[string]stagedUpload{}}
 }
 
-// stage records (or replaces) the bytes for token, evicting the oldest entry
-// first when a new token would exceed the cap.
+// reserve opens an empty slot for token whose upload belongs at target.
+func (s *uploadStaging) reserve(token string, target uploadTarget) {
+	s.put(token, stagedUpload{target: target})
+}
+
+// stage records (or replaces) the bytes for token.
 func (s *uploadStaging) stage(token string, code []byte) {
+	s.put(token, stagedUpload{code: code})
+}
+
+// put sets the slot of token, evicting the oldest entry first when a new token
+// would exceed the cap.
+func (s *uploadStaging) put(token string, u stagedUpload) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -45,17 +64,19 @@ func (s *uploadStaging) stage(token string, code []byte) {
 	}
 
 	s.seq++
-	s.byID[token] = stagedUpload{seq: s.seq, code: code}
+	u.seq = s.seq
+	s.byID[token] = u
 }
 
-// has reports whether token has a staged slot.
-func (s *uploadStaging) has(token string) bool {
+// target returns where the upload of token belongs, and whether token has a
+// staged slot.
+func (s *uploadStaging) target(token string) (uploadTarget, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	_, ok := s.byID[token]
+	u, ok := s.byID[token]
 
-	return ok
+	return u.target, ok
 }
 
 // take removes token's slot and returns its bytes.

@@ -13,13 +13,6 @@ type sourceStore interface {
 	DropFunctionSource(name string)
 }
 
-// uploadBucket is the bucket the v2 generateUploadUrl reports as the location
-// of an uploaded source. It is not a bucket of the GCS backend: the upload is
-// kept with the function.
-func uploadBucket(p v2Path) string {
-	return "gcf-v2-uploads-" + p.project
-}
-
 // generateDownloadURLV2 serves the v2 functions:generateDownloadUrl. The URL
 // points back at this server's downloadSource action, as the upload URL does at
 // uploadSource.

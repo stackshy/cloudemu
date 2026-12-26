@@ -714,20 +714,17 @@ func (h *Handler) generateUploadURLV2(w http.ResponseWriter, r *http.Request, p 
 		return
 	}
 
-	// Stage a slot so a subsequent PUT to the returned URL (handled by the shared
-	// v1 uploadSource endpoint) is accepted. The deploy that names it takes the
-	// bytes as the source of its function.
-	h.uploads.stage(token, nil)
+	// Reserve a slot so a subsequent PUT to the returned URL (handled by the
+	// shared v1 uploadSource endpoint) is accepted and stored at storageSource.
+	source := &gen2StorageSource{Bucket: uploadBucket(p), Object: token + ".zip"}
+	h.uploads.reserve(token, uploadTarget{project: p.project, bucket: source.Bucket, object: source.Object})
 
 	uploadURL := requestScheme(r) + "://" + r.Host + pathPrefix + p.project + "/" + locationsSeg + "/" + p.location +
 		"/" + functionsSeg + ":" + actionUploadSource + "?token=" + token
 
 	writeJSON(w, http.StatusOK, gen2UploadURLResponse{
-		UploadURL: uploadURL,
-		StorageSource: &gen2StorageSource{
-			Bucket: uploadBucket(p),
-			Object: token + ".zip",
-		},
+		UploadURL:     uploadURL,
+		StorageSource: source,
 	})
 }
 

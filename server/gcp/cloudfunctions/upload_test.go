@@ -51,6 +51,7 @@ func (e *recordingEngine) Remove(_ context.Context, _ string) error { return nil
 
 const functionsPath = "/v1/projects/p1/locations/us-central1/functions"
 
+
 func newUploadServer(t *testing.T) (*httptest.Server, *recordingEngine) {
 	t.Helper()
 
@@ -246,5 +247,61 @@ func getJSON(t *testing.T, url string, out any) {
 
 	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
 		t.Fatalf("decode %s: %v", url, err)
+	}
+}
+
+// TestGen2UploadIsStoredInReportedBucket checks that an upload lands at the
+// storageSource generateUploadUrl reported, and that a deploy from it runs it.
+func TestGen2UploadIsStoredInReportedBucket(t *testing.T) {
+	ts, eng, cloud := newArchiveServer(t)
+	ctx := context.Background()
+
+	for _, content := range []string{"first", "second"} {
+		code, reply := send(t, http.MethodPost, ts.URL+v2Functions+":generateUploadUrl", "{}")
+		if code != http.StatusOK {
+			t.Fatalf("generateUploadUrl = %d %s", code, reply)
+		}
+
+		var up struct {
+			UploadURL     string `json:"uploadUrl"`
+			StorageSource struct {
+				Bucket string `json:"bucket"`
+				Object string `json:"object"`
+			} `json:"storageSource"`
+		}
+		if err := json.Unmarshal([]byte(reply), &up); err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+
+		if code := put(t, up.UploadURL, []byte(content)); code != http.StatusOK {
+			t.Fatalf("PUT = %d", code)
+		}
+
+		src := up.StorageSource
+
+		obj, err := cloud.GCS.GetObject(ctx, src.Bucket, src.Object)
+		if err != nil || string(obj.Data) != content || obj.Info.ContentType != "application/zip" {
+			t.Fatalf("uploaded object = %+v, %v, want %q", obj, err, content)
+		}
+
+		// The project in the upload path owns the bucket.
+		if owner, err := cloud.GCS.BucketProject(ctx, src.Bucket); err != nil || owner != "demo" {
+			t.Errorf("bucket project = %q, %v", owner, err)
+		}
+
+		body := `{"buildConfig":{"runtime":"python312","entryPoint":"h","source":{"storageSource":{"bucket":"` +
+			src.Bucket + `","object":"` + src.Object + `"}}}}`
+		if code, reply := send(t, http.MethodPost, ts.URL+v2Functions+"?functionId=up-"+content, body); code != http.StatusOK {
+			t.Fatalf("create = %d %s", code, reply)
+		}
+
+		if got := string(eng.deployed["up-"+content]); got != content {
+			t.Errorf("deployed = %q, want %q", got, content)
+		}
+	}
+
+	unknown := ts.URL + v2Functions + ":uploadSource?token=deadbeef"
+	if code := put(t, unknown, []byte("x")); code != http.StatusNotFound {
+		t.Errorf("PUT with an unknown token = %d, want 404", code)
 	}
 }

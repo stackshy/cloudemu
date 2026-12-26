@@ -395,8 +395,9 @@ func requestScheme(r *http.Request) string {
 	return "http"
 }
 
-// uploadSource accepts the PUT of a source zip to a generated upload URL and
-// stores the raw bytes under the URL's token for create to consume. It mirrors
+// uploadSource accepts the PUT of a source zip to a generated upload URL. The
+// bytes of a v2 upload go to the bucket object its storageSource named; those of
+// a v1 upload are kept under the URL's token for create to consume. It mirrors
 // the signed-URL PUT clients make to GCS: no Authorization, content-type
 // application/zip.
 func (h *Handler) uploadSource(w http.ResponseWriter, r *http.Request) {
@@ -406,7 +407,9 @@ func (h *Handler) uploadSource(w http.ResponseWriter, r *http.Request) {
 	}
 
 	token := r.URL.Query().Get("token")
-	if token == "" || !h.uploads.has(token) {
+
+	target, ok := h.uploads.target(token)
+	if !ok {
 		writeError(w, http.StatusNotFound, "NOT_FOUND", "unknown or expired upload token")
 		return
 	}
@@ -417,7 +420,15 @@ func (h *Handler) uploadSource(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.uploads.stage(token, body)
+	stored, err := h.storeUpload(r.Context(), target, body)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	if !stored {
+		h.uploads.stage(token, body)
+	}
 
 	// GCS answers a signed-URL PUT with 200 and an empty body.
 	w.WriteHeader(http.StatusOK)

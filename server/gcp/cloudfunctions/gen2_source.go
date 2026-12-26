@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
@@ -35,6 +36,37 @@ func newSourcePatch(cur, updated, patch *gen2Function, mask updateMask) sourcePa
 	}
 }
 
+// uploadStore is an ObjectStore that can keep an uploaded source.
+type uploadStore interface {
+	CreateBucket(ctx context.Context, name string) error
+	PutObject(ctx context.Context, bucket, key string, data []byte, contentType string, metadata map[string]string) error
+}
+
+// uploadBucket is the bucket the v2 generateUploadUrl reports as the location
+// of an uploaded source. A domain-scoped project id (example.com:app) holds a
+// colon, which a bucket name cannot.
+func uploadBucket(p v2Path) string {
+	return "gcf-v2-uploads-" + strings.ReplaceAll(p.project, ":", "-")
+}
+
+// storeUpload writes an uploaded source to its bucket, which the first upload of
+// a project creates. It reports false when there is no bucket to write to: a 1st
+// gen upload, or a server without a GCS backend.
+func (h *Handler) storeUpload(ctx context.Context, target uploadTarget, data []byte) (bool, error) {
+	store, ok := h.objects.(uploadStore)
+	if !ok || target.bucket == "" {
+		return false, nil
+	}
+
+	ctx = projectctx.WithProject(ctx, target.project)
+
+	if err := store.CreateBucket(ctx, target.bucket); err != nil && !cerrors.IsAlreadyExists(err) {
+		return false, err
+	}
+
+	return true, store.PutObject(ctx, target.bucket, target.object, data, contentTypeZip, nil)
+}
+
 // loadGen2Source sets the code of cfg to the source archive of fn: the staged
 // upload or the bucket object its storageSource names. The function keeps these
 // bytes, so a later change of the object does not reach it. A source without an
@@ -46,8 +78,9 @@ func (h *Handler) loadGen2Source(ctx context.Context, fn *gen2Function, cfg *sdr
 		return nil
 	}
 
-	code, staged := h.uploads.take(strings.TrimSuffix(source.StorageSource.Object, ".zip"))
-	if !staged {
+	// The slot of an upload that went to the bucket is empty.
+	code, _ := h.uploads.take(strings.TrimSuffix(source.StorageSource.Object, ".zip"))
+	if len(code) == 0 {
 		var err error
 
 		code, err = h.bucketSource(ctx, source.StorageSource)
