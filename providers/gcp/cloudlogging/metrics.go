@@ -16,6 +16,7 @@ const (
 	kindDelta        = "DELTA"
 	typeBool         = "BOOL"
 	typeInt64        = "INT64"
+	typeString       = "STRING"
 	typeDistribution = "DISTRIBUTION"
 
 	// The unspecified enum values mean the same as an unset field.
@@ -114,7 +115,7 @@ func checkDescriptor(mm *driver.LogBasedMetric) error {
 			path+"metric_kind' (type.googleapis.com/google.api.MetricDescriptor.MetricKind), %q", mm.MetricKind)
 	}
 
-	if !slices.Contains([]string{typeBool, typeInt64, "DOUBLE", "STRING", typeDistribution, "MONEY"}, mm.ValueType) {
+	if !slices.Contains([]string{typeBool, typeInt64, "DOUBLE", typeString, typeDistribution, "MONEY"}, mm.ValueType) {
 		return errors.Newf(errors.InvalidArgument,
 			path+"value_type' (type.googleapis.com/google.api.MetricDescriptor.ValueType), %q", mm.ValueType)
 	}
@@ -126,7 +127,7 @@ func checkDescriptor(mm *driver.LogBasedMetric) error {
 	}
 
 	for i, l := range mm.Labels {
-		if !slices.Contains([]string{"", "STRING", typeBool, typeInt64}, l.ValueType) {
+		if !slices.Contains([]string{"", typeString, typeBool, typeInt64}, l.ValueType) {
 			return errors.Newf(errors.InvalidArgument,
 				path+"labels[%d].value_type' (type.googleapis.com/google.api.LabelDescriptor.ValueType), %q", i, l.ValueType)
 		}
