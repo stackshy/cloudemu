@@ -1,0 +1,8 @@
+# https://docs.oracle.com/en-us/iaas/Content/API/References/apierrors.htm
+status: 429
+Content-Type: application/json
+
+{
+  "code": "TooManyRequests",
+  "message": "injected x16"
+}

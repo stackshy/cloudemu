@@ -1,0 +1,13 @@
+# https://kubernetes.io/docs/reference/kubernetes-api/common-definitions/status/
+status: 403
+Content-Type: application/json
+
+{
+  "apiVersion": "v1",
+  "code": 403,
+  "kind": "Status",
+  "message": "injected x17",
+  "metadata": {},
+  "reason": "Forbidden",
+  "status": "Failure"
+}
