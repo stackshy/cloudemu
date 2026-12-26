@@ -1274,7 +1274,10 @@ func (h *Handler) upload(w http.ResponseWriter, r *http.Request, rest string) {
 // headers), mints a session id, and returns 200 with a Location header giving
 // the session URI the client PUTs chunks to.
 func (h *Handler) initResumable(w http.ResponseWriter, r *http.Request, bucket string, pre storagedriver.GCSPrecondition) {
-	meta := h.readResumableInitMetadata(r)
+	meta, ok := readResumableInitMetadata(w, r)
+	if !ok {
+		return
+	}
 
 	// The `name` query parameter overrides the metadata name when both are
 	// present (GCS Objects: insert contract), and is the sole source when the
@@ -1317,24 +1320,25 @@ func (h *Handler) initResumable(w http.ResponseWriter, r *http.Request, bucket s
 }
 
 // readResumableInitMetadata parses the optional JSON object metadata carried in
-// the resumable init POST body. A missing or unparseable body yields a zero
-// value (name/content-type then come from the query and upload headers).
-func (*Handler) readResumableInitMetadata(r *http.Request) uploadMetadata {
-	if r.Body == nil {
-		return uploadMetadata{}
+// the resumable init POST body. A missing body yields a zero value
+// (name/content-type then come from the query and upload headers); one that does
+// not parse is answered with a 400 and ok=false.
+func readResumableInitMetadata(w http.ResponseWriter, r *http.Request) (meta uploadMetadata, ok bool) {
+	raw, ok := readBody(w, r)
+	if !ok {
+		return meta, false
 	}
 
-	raw, err := io.ReadAll(io.LimitReader(r.Body, maxPutBodyBytes))
-	if err != nil || len(bytes.TrimSpace(raw)) == 0 {
-		return uploadMetadata{}
+	if len(bytes.TrimSpace(raw)) == 0 {
+		return meta, true
 	}
 
-	var meta uploadMetadata
-	if uErr := json.Unmarshal(raw, &meta); uErr != nil {
-		return uploadMetadata{}
+	if err := json.Unmarshal(raw, &meta); err != nil {
+		writeError(w, http.StatusBadRequest, "parseError", err.Error())
+		return meta, false
 	}
 
-	return meta
+	return meta, true
 }
 
 // uploadResumableChunk appends one Content-Range chunk to its session's buffer.

@@ -555,3 +555,26 @@ func TestListMaxResultsValidation(t *testing.T) {
 		t.Errorf("maxResults=1 returned %v, want one object", items)
 	}
 }
+
+// TestResumableInitMalformedMetadata checks that a resumable session does not
+// start from a metadata body that is not a JSON object, while a missing body
+// stays valid.
+func TestResumableInitMalformedMetadata(t *testing.T) {
+	g := newRawGCS(t)
+	g.createBucket("resumable-json")
+
+	const path = "/upload/storage/v1/b/resumable-json/o?uploadType=resumable&name=k"
+
+	for _, bad := range []string{"{not json", `{"metadata":`, `["k"]`} {
+		status, hdr, body := g.do(http.MethodPost, path, bad)
+		if status != http.StatusBadRequest || !strings.Contains(body, `"reason":"parseError"`) || hdr.Get("Location") != "" {
+			t.Errorf("body %q: got %d %s (Location %q), want 400 parseError", bad, status, body, hdr.Get("Location"))
+		}
+	}
+
+	for _, good := range []string{"", " \n", `{"contentType":"text/plain"}`} {
+		if status, hdr, body := g.do(http.MethodPost, path, good); status != http.StatusOK || hdr.Get("Location") == "" {
+			t.Errorf("body %q: got %d %s, want 200 with a session URI", good, status, body)
+		}
+	}
+}
