@@ -173,12 +173,15 @@ type TablePatch struct {
 	LabelsSet        bool     // as DatasetPatch.LabelsSet
 	LabelsRemoved    []string // as DatasetPatch.LabelsRemoved
 	TimePartitioning *TimePartitioning
-	Clustering       []string
-	ClusteringSet    bool
-	View             *ViewDefinition // a patch keeps the query or dialect it omits
-	ExpirationTime   *time.Time
-	Etag             string   // as DatasetPatch.Etag
-	IfMatch          []string // as DatasetPatch.IfMatch
+	// TimePartitioningSet, with a nil TimePartitioning, clears the partitioning.
+	TimePartitioningSet bool
+	Clustering          []string
+	ClusteringSet       bool
+	View                *ViewDefinition // a patch keeps the query or dialect it omits
+	ViewSet             bool            // with a nil View, clears the view
+	ExpirationTime      *time.Time
+	Etag                string   // as DatasetPatch.Etag
+	IfMatch             []string // as DatasetPatch.IfMatch
 }
 
 // TableReference identifies a table.

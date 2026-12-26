@@ -539,3 +539,34 @@ func TestViewUseLegacySQL(t *testing.T) {
 		wantView(t, mustDo(t, ts, http.MethodGet, path, ""), "SELECT 3", true)
 	}
 }
+
+// TestPatchNullClearsTableField covers the documented way to delete a field: a
+// PATCH that sends null for it.
+func TestPatchNullClearsTableField(t *testing.T) {
+	ts := newServer(t)
+	tables := datasetsPath() + "/ds1/tables"
+
+	mustDo(t, ts, http.MethodPost, datasetsPath(), `{"datasetReference":{"datasetId":"ds1"}}`)
+	mustDo(t, ts, http.MethodPost, tables, `{"tableReference":{"tableId":"t1"},"description":"d","friendlyName":"f",
+		"schema":{"fields":[{"name":"ts","type":"TIMESTAMP"}]},"clustering":{"fields":["ts"]},"expirationTime":"4102444800000",
+		"timePartitioning":{"type":"DAY","field":"ts","expirationMs":"86400000"}}`)
+	mustDo(t, ts, http.MethodPost, tables, `{"tableReference":{"tableId":"v1"},"view":{"query":"SELECT 1"}}`)
+
+	for _, field := range []string{"description", "friendlyName", "schema", "clustering", "expirationTime", "timePartitioning"} {
+		if tbl := mustDo(t, ts, http.MethodPatch, tables+"/t1", `{"labels":{"k":"v"}}`); tbl[field] == nil {
+			t.Fatalf("a PATCH without %s cleared it", field)
+		}
+
+		mustDo(t, ts, http.MethodPatch, tables+"/t1", `{"`+field+`":null}`)
+
+		if tbl := mustDo(t, ts, http.MethodGet, tables+"/t1", ""); tbl[field] != nil {
+			t.Fatalf("%s = %v after a PATCH with null, want none", field, tbl[field])
+		}
+	}
+
+	mustDo(t, ts, http.MethodPatch, tables+"/v1", `{"view":null}`)
+
+	if tbl := mustDo(t, ts, http.MethodGet, tables+"/v1", ""); tbl["view"] != nil || tbl["type"] != "TABLE" {
+		t.Fatalf("view = %v, type = %v after a PATCH with null, want a TABLE without a view", tbl["view"], tbl["type"])
+	}
+}

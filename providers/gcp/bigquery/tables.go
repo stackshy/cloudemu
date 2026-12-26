@@ -179,7 +179,7 @@ func applyTableSubResources(tbl *driver.Table, patch *driver.TablePatch, replace
 	if patch.TimePartitioning != nil {
 		tp := *patch.TimePartitioning
 		tbl.TimePartitioning = &tp
-	} else if replace {
+	} else if patch.TimePartitioningSet || replace {
 		tbl.TimePartitioning = nil
 	}
 
@@ -191,8 +191,12 @@ func applyTableSubResources(tbl *driver.Table, patch *driver.TablePatch, replace
 
 	if patch.View != nil {
 		tbl.View = mergeView(tbl.View, patch.View, replace)
-	} else if replace {
+	} else if tbl.View != nil && (patch.ViewSet || replace) {
 		tbl.View = nil
+
+		if tbl.Type == tableTypeView {
+			tbl.Type = tableTypeTable
+		}
 	}
 
 	if patch.ExpirationTime != nil {

@@ -219,6 +219,7 @@ func tablePatchFromBody(w http.ResponseWriter, body []byte) (*driver.TablePatch,
 // expiration fields of a table patch from the supplied keys.
 func tablePatchSubResources(patch *driver.TablePatch, wt *wireTable, keys map[string]bool) {
 	if keys["timePartitioning"] {
+		patch.TimePartitioningSet = true
 		patch.TimePartitioning = timePartitioningFromWire(wt.TimePartitioning)
 	}
 
@@ -230,6 +231,7 @@ func tablePatchSubResources(patch *driver.TablePatch, wt *wireTable, keys map[st
 	}
 
 	if keys["view"] {
+		patch.ViewSet = true
 		patch.View = viewFromWire(wt.View)
 	}
 
