@@ -269,8 +269,8 @@ func (h *Handler) createRole(w http.ResponseWriter, r *http.Request, project str
 		return
 	}
 
-	if bad := invalidPermission(project, in.Role.IncludedPermissions); bad != "" {
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Permission "+bad+" is not valid.")
+	if msg := validatePermissions(project, in.Role.IncludedPermissions); msg != "" {
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", msg)
 		return
 	}
 
@@ -546,8 +546,8 @@ func (h *Handler) updateRole(w http.ResponseWriter, r *http.Request, project, ro
 		return
 	}
 
-	if bad := applyRoleMask(project, &props, &in, mask); bad != "" {
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Permission "+bad+" is not valid.")
+	if msg := applyRoleMask(project, &props, &in, mask); msg != "" {
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", msg)
 		return
 	}
 
@@ -645,12 +645,12 @@ func (h *Handler) roleTombstoned(r *http.Request, roleID string) bool {
 	return found
 }
 
-// applyRoleMask copies the masked fields of in onto props. It returns the
-// first invalid permission for scope and leaves props untouched when one is found.
+// applyRoleMask copies the masked fields of in onto props. It returns the 400
+// message for a permission invalid in scope, and then leaves props untouched, or "".
 func applyRoleMask(scope string, props *roleProps, in *role, mask maskSet) string {
 	if mask.has("includedPermissions") {
-		if bad := invalidPermission(scope, in.IncludedPermissions); bad != "" {
-			return bad
+		if msg := validatePermissions(scope, in.IncludedPermissions); msg != "" {
+			return msg
 		}
 
 		props.IncludedPermissions = in.IncludedPermissions

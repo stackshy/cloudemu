@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 
 	iamv1 "google.golang.org/api/iam/v1"
@@ -296,5 +297,35 @@ func TestQueryGrantableRolesMatchesResourceType(t *testing.T) {
 				t.Errorf("%s: %s is not grantable there", tc.resource, name)
 			}
 		}
+	}
+}
+
+// TestCustomRoleRejectsEmptyPermission pins GCP-056: an empty permission is
+// invalid itself and does not hide the ones after it.
+func TestCustomRoleRejectsEmptyPermission(t *testing.T) {
+	svc := newSDKService(t)
+	name := createMaskRole(t, svc, "projects/"+testProject)
+
+	for _, perms := range []string{`["","nonsense"]`, `[""]`, `["storage.buckets.get",""]`} {
+		for _, parent := range []string{"projects/" + testProject, "organizations/475012345678"} {
+			code, out := iamCall(t, svc, http.MethodPost, "/v1/"+parent+"/roles",
+				`{"roleId":"empty_perm","role":{"title":"Archive viewer","includedPermissions":`+perms+`}}`, "")
+			requireErrorBody(t, code, out, `Permission "" is not valid.`)
+		}
+
+		code, out := iamCall(t, svc, http.MethodPatch, "/v1/"+name+"?updateMask=includedPermissions",
+			`{"includedPermissions":`+perms+`}`, "")
+		requireErrorBody(t, code, out, `Permission "" is not valid.`)
+	}
+
+	got, err := svc.Projects.Roles.Get(name).Do()
+	if err != nil || strings.Join(got.IncludedPermissions, ",") != "compute.instances.get,compute.instances.list" {
+		t.Fatalf("role after rejected patches = %+v, err %v", got, err)
+	}
+
+	// A role without permissions stays valid.
+	if code, out := iamCall(t, svc, http.MethodPost, "/v1/projects/"+testProject+"/roles",
+		`{"roleId":"no_perms","role":{"title":"No permissions","includedPermissions":[]}}`, ""); code != http.StatusOK {
+		t.Fatalf("role without permissions = HTTP %d %v", code, out)
 	}
 }

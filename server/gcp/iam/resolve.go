@@ -18,23 +18,31 @@ const (
 	folderResMgrPrefix  = "resourcemanager.folders."
 )
 
-// invalidPermission returns the first permission no custom role in scope may
-// include, or "" when all are valid. Project-level custom roles cannot include
+// validatePermissions returns the 400 message for the first permission no custom
+// role in scope may include, or "" when all are valid. Project-level custom roles cannot include
 // organization- or folder-level Resource Manager permissions.
-func invalidPermission(scope string, perms []string) string {
+func validatePermissions(scope string, perms []string) string {
 	projectScope := !strings.HasPrefix(scope, orgScopePrefix)
 
 	for _, p := range perms {
 		if !rolecatalog.Valid(p) {
-			return p
+			return invalidPermissionMessage(p)
 		}
 
 		if projectScope && (strings.HasPrefix(p, orgOnlyResMgrPrefix) || strings.HasPrefix(p, folderResMgrPrefix)) {
-			return p
+			return invalidPermissionMessage(p)
 		}
 	}
 
 	return ""
+}
+
+func invalidPermissionMessage(perm string) string {
+	if perm == "" {
+		perm = `""`
+	}
+
+	return "Permission " + perm + " is not valid."
 }
 
 // resolveAccountRequest resolves the account a request names, by email or
