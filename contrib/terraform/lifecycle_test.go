@@ -132,6 +132,7 @@ func lifecycleRows() []lifecycleRow {
 		{Name: "azure-aro", Leg: legAzure, Backends: serve},
 		{Name: "azure-containers-events", Leg: legAzure, Backends: serve},
 		{Name: "azure-core", Leg: legAzure, Backends: serve},
+		{Name: "azure-eventgrid", Leg: legAzure, Backends: serve},
 		{Name: "azure-eventhub", Leg: legAzure, Backends: serve},
 		{Name: "basic", Leg: legAWS, Backends: both},
 		{Name: "cloudwatch-alarms", Leg: legAWS, Backends: both},
