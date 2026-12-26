@@ -134,7 +134,7 @@ func (h *Handler) setProxyField(w http.ResponseWriter, r *http.Request, rp gcpre
 		return
 	}
 
-	h.editGCPResource(w, r, rp, rp.Action, func(res *lbdriver.GCPResource) {
+	h.editGCPResource(w, r, rp, func(res *lbdriver.GCPResource) {
 		if res.Body == nil {
 			res.Body = map[string]any{}
 		}
@@ -248,7 +248,7 @@ func (h *Handler) editSecurityRule(w http.ResponseWriter, r *http.Request, rp gc
 		return
 	}
 
-	h.writeResourceOp(w, r, rp, rp.Action)
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
 //nolint:gocritic // rp is a request-scoped value
@@ -285,7 +285,7 @@ func (h *Handler) endpointGroupAction(w http.ResponseWriter, r *http.Request, rp
 		return true
 	}
 
-	h.writeResourceOp(w, r, rp, rp.Action)
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 
 	return true
 }

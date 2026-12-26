@@ -15,7 +15,7 @@ const gcpImageDescriptionTag = "cloudemu:gcpImageDescription"
 
 // imageDeprecator is the GCE Mock's images.deprecate capability.
 type imageDeprecator interface {
-	DeprecateImageGCP(imageID string, d *gcecompute.ImageDeprecation) error
+	DeprecateImageGCP(ctx context.Context, imageID string, d *gcecompute.ImageDeprecation) error
 }
 
 // validateImage checks an images.insert body: it needs a source, and a source
@@ -70,13 +70,12 @@ func (h *Handler) deprecateImage(w http.ResponseWriter, r *http.Request, rp gcpr
 		return
 	}
 
-	if err := deprecator.DeprecateImageGCP(img.ID, &body); err != nil {
+	if err := deprecator.DeprecateImageGCP(r.Context(), img.ID, &body); err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.ops.RecordDoneTarget(hostFromRequest(r), rp.Project, gcprest.ScopeGlobal, "",
-		resourceImages, rp.ResourceName, numericID(img.ID), "deprecate"))
+	gcprest.WriteComputeOperation(w, r, hostFromRequest(r))
 }
 
 // patchImage handles PATCH .../global/images/{image}: description, family and
@@ -114,13 +113,12 @@ func (h *Handler) patchImage(w http.ResponseWriter, r *http.Request, rp gcprest.
 
 	set, remove := imagePatchTags(img, body.Description, body.Family, body.Labels)
 
-	if err := labeler.SetImageLabelsGCP(img.ID, set, remove); err != nil {
+	if err := labeler.SetImageLabelsGCP(r.Context(), img.ID, set, remove); err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.ops.RecordDoneTarget(hostFromRequest(r), rp.Project, gcprest.ScopeGlobal, "",
-		resourceImages, rp.ResourceName, numericID(img.ID), "patch"))
+	gcprest.WriteComputeOperation(w, r, hostFromRequest(r))
 }
 
 func imagePatchTags(

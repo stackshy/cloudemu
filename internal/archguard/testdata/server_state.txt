@@ -205,9 +205,6 @@ server/wire.ShutdownNotifier.ch	process	-	shutdown signal of the serve process
 server/wire.ShutdownNotifier.once	process	-	shutdown signal of the serve process
 server/wire/awsidentity.Resolver.minted	debt	A7	WS2-39
 server/wire/awsidentity.Resolver.mu	debt	A7	WS2-39
-server/wire/gcprest.OperationRegistry.buckets	debt	C1	WS2-12
-server/wire/gcprest.OperationRegistry.mu	debt	C1	WS2-12
-server/wire/gcprest.OperationRegistry.ops	debt	C1	WS2-12
 services/cost.Tracker.costs	interceptor	-	library cost tracker the caller feeds; like the recorder it holds observations, not resources
 services/cost.Tracker.mu	interceptor	-	library cost tracker the caller feeds; like the recorder it holds observations, not resources
 services/database/driver.RequestScope.finalize	building-block	-	per-request scope carried in the context and dropped when the request ends

@@ -24,7 +24,7 @@ import (
 // pool's node count.
 func TestSDKGKENodePoolNodeCountRoundTrip(t *testing.T) {
 	cloud := cloudemu.NewGCP()
-	srv := gcpserver.New(gcpserver.Drivers{GKE: cloud.GKE, Compute: cloud.GCE})
+	srv := gcpserver.New(gcpserver.Drivers{GKE: cloud.GKE, Compute: cloud.GCE, Operations: cloud.Operations})
 
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
