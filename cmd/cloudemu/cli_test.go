@@ -182,6 +182,18 @@ func TestCLIRestart(t *testing.T) {
 			after: [][]string{cliPubSubPull()},
 			want:  `^kept\s*$`,
 		},
+		{
+			name: "aws-re2-default-view", leg: servetest.LegAWS, tools: []string{"aws"},
+			before: [][]string{
+				{
+					"aws", "resource-explorer-2", "create-view", "--view-name", "cli-default",
+					"--query", "View.ViewArn", "--output", "text",
+				},
+				{"aws", "resource-explorer-2", "associate-default-view", "--view-arn", cliOutput},
+			},
+			after: [][]string{{"aws", "resource-explorer-2", "get-default-view", "--query", "ViewArn", "--output", "text"}},
+			want:  `(?m)^arn:aws:resource-explorer-2:[^:]+:[0-9]{12}:view/cli-default/`,
+		},
 	})
 }
 
@@ -456,8 +468,8 @@ func runCLIRestart(t *testing.T, inst *servetest.Instance, r cliRestartRow) erro
 	return nil
 }
 
-// cliOutput, as an argument of a step, is replaced by the output of the step
-// before it.
+// cliOutput, in an argument of a step, is replaced by the output of the step
+// before it, for an id the server makes up.
 const cliOutput = "{output}"
 
 // runCLISteps runs the calls in order and returns the output of the last.
@@ -472,9 +484,7 @@ func runCLISteps(ctx context.Context, tools map[string]cli, steps [][]string) (s
 
 		args := slices.Clone(step[1:])
 		for i := range args {
-			if args[i] == cliOutput {
-				args[i] = strings.TrimSpace(out)
-			}
+			args[i] = strings.ReplaceAll(args[i], cliOutput, strings.TrimSpace(out))
 		}
 
 		var err error

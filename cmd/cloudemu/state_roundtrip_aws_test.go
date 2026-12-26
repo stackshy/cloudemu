@@ -61,6 +61,10 @@ func awsRows() []servetest.Case {
 		{Name: "aws/savingsplans/plan", Create: spCreate, Read: spRead, Check: spCheckOtherRegion, Want: spWant()},
 		{Name: "aws/resourceexplorer2/view", Create: rxCreate, Read: rxRead, Want: rxWant()},
 		{
+			Name: "aws/resourceexplorer2/default-view", Create: rxDefaultViewCreate, Read: rxDefaultViewRead,
+			Want: rxDefaultViewWant(),
+		},
+		{
 			Name: "aws/sts/session", EnforceAuth: true, Create: stsSessionCreate, Read: stsSessionRead, Check: stsSessionCheck,
 			Want: stsSessionWant(),
 		},
@@ -987,12 +991,7 @@ func rxCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
 		return nil, err
 	}
 
-	viewARN := aws.ToString(view.View.ViewArn)
-	if _, err := c.AssociateDefaultView(ctx, &resourceexplorer2.AssociateDefaultViewInput{ViewArn: aws.String(viewARN)}); err != nil {
-		return nil, err
-	}
-
-	return servetest.Ref{"index": aws.ToString(idx.Arn), "view": viewARN}, nil
+	return servetest.Ref{"index": aws.ToString(idx.Arn), "view": aws.ToString(view.View.ViewArn)}, nil
 }
 
 // rxWant is what rxCreate wrote, as rxRead reports it.
@@ -1027,14 +1026,57 @@ func rxRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.O
 	obs["index.state"] = string(idx.State)
 	obs["index.createdAt"] = aws.ToTime(idx.CreatedAt).UTC().String()
 
-	def, err := c.GetDefaultView(ctx, &resourceexplorer2.GetDefaultViewInput{})
-	if err != nil {
-		return nil, fmt.Errorf("default view: %w", err)
+	return obs, nil
+}
+
+// rxDefaultViewCreate makes two views and moves the default from the first to
+// the second. A region has one default view, so no other row sets it.
+func rxDefaultViewCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	c := awsResourceExplorer(e.Inst)
+
+	var last string
+
+	for _, name := range []string{"rt-first", "rt-default"} {
+		view, err := c.CreateView(ctx, &resourceexplorer2.CreateViewInput{ViewName: aws.String(name)})
+		if err != nil {
+			return nil, err
+		}
+
+		last = aws.ToString(view.View.ViewArn)
+		if _, err := c.AssociateDefaultView(ctx, &resourceexplorer2.AssociateDefaultViewInput{ViewArn: aws.String(last)}); err != nil {
+			return nil, err
+		}
 	}
 
-	obs["defaultView"] = aws.ToString(def.ViewArn)
+	return servetest.Ref{"view": last}, nil
+}
 
-	return obs, nil
+// rxDefaultViewWant is what rxDefaultViewCreate wrote, as rxDefaultViewRead
+// reports it.
+func rxDefaultViewWant() servetest.Observed {
+	return servetest.Observed{"defaultView": "rt-default"}
+}
+
+func rxDefaultViewRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	c := awsResourceExplorer(e.Inst)
+
+	def, err := c.GetDefaultView(ctx, &resourceexplorer2.GetDefaultViewInput{})
+	if err != nil {
+		return nil, err
+	}
+
+	if arn := aws.ToString(def.ViewArn); arn != r["view"] {
+		return nil, fmt.Errorf("%w: default view is %q, want %s", servetest.ErrNotFound, arn, r["view"])
+	}
+
+	view, err := c.GetView(ctx, &resourceexplorer2.GetViewInput{ViewArn: def.ViewArn})
+	if err != nil {
+		return nil, notFound(err, "ResourceNotFoundException")
+	}
+
+	return servetest.Observed{
+		"defaultView": aws.ToString(view.View.ViewName), "arn": aws.ToString(view.View.ViewArn),
+	}, nil
 }
 
 const (
