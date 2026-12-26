@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http/httptest"
 	"slices"
@@ -11,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	functions "cloud.google.com/go/functions/apiv2"
+	"cloud.google.com/go/functions/apiv2/functionspb"
 	gcs "cloud.google.com/go/storage"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob"
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -26,6 +29,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/features/ratelimit"
 	"github.com/stackshy/cloudemu/v2/features/recorder"
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
@@ -62,6 +66,7 @@ func TestLibraryFeatures(t *testing.T) {
 		{"library/in-process-oci", libInProcessOCI},
 		{"library/interceptor-sees-sdk-call", libInterceptorSeesSDKCall},
 		{"library/recorder-and-inject-on-provider", libRecorderAndInjectOnProvider},
+		{"gcp/cloudfunctions/gen2-provider-clock", libGen2ProviderClock},
 	}
 
 	for _, r := range rows {
@@ -570,4 +575,67 @@ func libRecorderAndInjectOnProvider(t *testing.T, ctx context.Context) {
 			}
 		})
 	}
+}
+
+// libGen2ProviderClock: the times of a 2nd gen function and of its operation
+// come from the clock of the provider.
+func libGen2ProviderClock(t *testing.T, ctx context.Context) {
+	const (
+		parent = "projects/p/locations/us-central1"
+		want   = "2030-01-02T03:04:05Z"
+	)
+
+	at, err := time.Parse(time.RFC3339, want)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ts := httptest.NewServer(gcpserver.NewFromProvider(NewGCP(config.WithClock(config.NewFakeClock(at)))))
+	t.Cleanup(ts.Close)
+
+	c, err := functions.NewFunctionRESTClient(ctx, sdkconfig.GCP(ts.URL, ts.Client(), "")...)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = c.Close() })
+
+	servetest.Expect(t, nil, "gen2 function times", func() error {
+		op, err := c.CreateFunction(ctx, &functionspb.CreateFunctionRequest{
+			Parent: parent, FunctionId: "clock",
+			Function: &functionspb.Function{BuildConfig: &functionspb.BuildConfig{Runtime: "go121", EntryPoint: "F"}},
+		})
+		if err != nil {
+			return err
+		}
+
+		if _, err = op.Wait(ctx); err != nil {
+			return err
+		}
+
+		meta, err := op.Metadata()
+		if err != nil {
+			return err
+		}
+
+		fn, err := c.GetFunction(ctx, &functionspb.GetFunctionRequest{Name: parent + "/functions/clock"})
+		if err != nil {
+			return err
+		}
+
+		for _, got := range []struct {
+			field string
+			at    time.Time
+		}{
+			{"updateTime", fn.GetUpdateTime().AsTime()},
+			{"createTime", fn.GetCreateTime().AsTime()},
+			{"operation createTime", meta.GetCreateTime().AsTime()},
+		} {
+			if !got.at.Equal(at) {
+				return fmt.Errorf("%s %s, want %s", got.field, got.at.Format(time.RFC3339), want)
+			}
+		}
+
+		return nil
+	})
 }

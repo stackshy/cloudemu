@@ -103,7 +103,7 @@ server/azure/subscriptions	debt	G1	G1-def-server-rules
 server/azure/synapse	debt	G1	G1-def-server-rules
 server/azure/tablestorage	debt	G1	G1-def-server-rules	9
 server/azure/tags	debt	G1	G1-def-server-rules	2
-server/azure/virtualmachines	debt	G1	G1-def-server-rules	67
+server/azure/virtualmachines	debt	G1	G1-def-server-rules	62
 server/azure/vnet	debt	G1	G1-def-server-rules	74
 server/gcp/accesscontextmanager	debt	G1	G1-def-server-rules	2
 server/gcp/alloydb	debt	G1	G1-def-server-rules	4
@@ -116,7 +116,7 @@ server/gcp/certificatemanager	debt	G1	G1-def-server-rules	4
 server/gcp/cloudasset	debt	G1	G1-def-server-rules	4
 server/gcp/clouddeploy	debt	G1	G1-def-server-rules	3
 server/gcp/clouddns	debt	G1	G1-def-server-rules	17
-server/gcp/cloudfunctions	debt	G1	G1-def-server-rules	30
+server/gcp/cloudfunctions	debt	G1	G1-def-server-rules	9
 server/gcp/cloudids	debt	G1	G1-def-server-rules	2
 server/gcp/cloudlogging	debt	G1	G1-def-server-rules	3
 server/gcp/cloudrun	debt	G1	G1-def-server-rules	7

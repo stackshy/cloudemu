@@ -9,8 +9,8 @@ import (
 	"net/http"
 	"strings"
 
-	azfunctions "github.com/stackshy/cloudemu/v2/providers/azure/functions"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
 const (
@@ -114,7 +114,7 @@ type configWriteRequest struct {
 // config/appSettings while track-1 SDKs send config/appsettings.
 //
 //nolint:gocritic // rp travels the dispatch chain once per request.
-func (*Handler) serveConfig(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store azureFunctionApps) {
+func (*Handler) serveConfig(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store sdrv.FunctionApps) {
 	name := strings.ToLower(rp.SubResourceName)
 	action := strings.ToLower(rp.SubResourceAction)
 
@@ -143,7 +143,7 @@ func (*Handler) serveConfig(w http.ResponseWriter, r *http.Request, rp azurearm.
 //
 //nolint:gocritic // rp travels the dispatch chain once per request.
 func serveBuiltinConfig(
-	w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store azureFunctionApps, name, action string,
+	w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store sdrv.FunctionApps, name, action string,
 ) bool {
 	switch name {
 	case configNameAppSettings:
@@ -171,7 +171,7 @@ func serveBuiltinConfig(
 
 //nolint:gocritic // rp travels the dispatch chain once per request.
 func serveAppSettingsConfig(
-	w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store azureFunctionApps, action string,
+	w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store sdrv.FunctionApps, action string,
 ) {
 	switch {
 	case action == actionList && r.Method == http.MethodPost:
@@ -205,7 +205,7 @@ func configDocOp(method, action string, doc configDoc) string {
 
 //nolint:gocritic // rp travels the dispatch chain once per request.
 func serveConfigDoc(
-	w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store azureFunctionApps,
+	w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store sdrv.FunctionApps,
 	name string, doc configDoc, action string,
 ) {
 	meta, err := store.GetSiteMeta(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName)
@@ -230,7 +230,7 @@ func serveConfigDoc(
 // document has no default and was never written.
 //
 //nolint:gocritic // rp travels the dispatch chain once per request.
-func readConfigDoc(w http.ResponseWriter, rp azurearm.ResourcePath, meta *azfunctions.SiteMeta, name string, doc configDoc) {
+func readConfigDoc(w http.ResponseWriter, rp azurearm.ResourcePath, meta *sdrv.SiteMeta, name string, doc configDoc) {
 	props, ok := meta.Configs[name]
 	if !ok && doc.def == "" {
 		azurearm.WriteError(w, http.StatusNotFound, "NotFound", "no "+name+" configuration is set for the site")
@@ -245,7 +245,7 @@ func readConfigDoc(w http.ResponseWriter, rp azurearm.ResourcePath, meta *azfunc
 }
 
 //nolint:gocritic // rp travels the dispatch chain once per request.
-func deleteConfigDoc(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store azureFunctionApps, name string) {
+func deleteConfigDoc(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store sdrv.FunctionApps, name string) {
 	if _, err := store.SetSiteConfigBlob(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName,
 		name, nil); err != nil {
 		azurearm.WriteCErr(w, err)
@@ -257,7 +257,7 @@ func deleteConfigDoc(w http.ResponseWriter, r *http.Request, rp azurearm.Resourc
 
 //nolint:gocritic // rp travels the dispatch chain once per request.
 func putConfigDoc(
-	w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store azureFunctionApps,
+	w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store sdrv.FunctionApps,
 	name string, doc configDoc,
 ) {
 	props, ok := decodeConfigProps(w, r)
@@ -293,8 +293,8 @@ func putConfigDoc(
 
 //nolint:gocritic // rp travels the dispatch chain once per request.
 func markAuthSettingsV2(
-	r *http.Request, rp azurearm.ResourcePath, store azureFunctionApps, meta *azfunctions.SiteMeta,
-) (*azfunctions.SiteMeta, error) {
+	r *http.Request, rp azurearm.ResourcePath, store sdrv.FunctionApps, meta *sdrv.SiteMeta,
+) (*sdrv.SiteMeta, error) {
 	v1 := map[string]any{}
 
 	raw, ok := meta.Configs[configNameAuthSettings]
@@ -317,7 +317,7 @@ func markAuthSettingsV2(
 // service defaults, PUT replaces it and PATCH merges into it.
 //
 //nolint:gocritic // rp travels the dispatch chain once per request.
-func serveConfigWeb(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store azureFunctionApps) {
+func serveConfigWeb(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store sdrv.FunctionApps) {
 	if r.Method != http.MethodGet && r.Method != http.MethodPut && r.Method != http.MethodPatch {
 		writeConfigMethodNotAllowed(w)
 		return
@@ -350,9 +350,9 @@ func serveConfigWeb(w http.ResponseWriter, r *http.Request, rp azurearm.Resource
 //
 //nolint:gocritic // rp travels the dispatch chain once per request.
 func writeConfigWeb(
-	w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store azureFunctionApps,
-	meta *azfunctions.SiteMeta,
-) (*azfunctions.SiteMeta, error) {
+	w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store sdrv.FunctionApps,
+	meta *sdrv.SiteMeta,
+) (*sdrv.SiteMeta, error) {
 	props, ok := decodeConfigProps(w, r)
 	if !ok {
 		return nil, nil
@@ -377,7 +377,7 @@ func writeConfigWeb(
 	}
 
 	return store.PatchSiteMeta(r.Context(), rp.Subscription, meta.ResourceGroup, rp.ResourceName,
-		azfunctions.SiteMetaPatch{
+		sdrv.SiteMetaPatch{
 			LinuxFxVersion: knobs.LinuxFxVersion,
 			AlwaysOn:       knobs.AlwaysOn,
 			FtpsState:      knobs.FtpsState,
@@ -387,7 +387,7 @@ func writeConfigWeb(
 
 // webConfigProps is the config/web properties: defaults, then the stored
 // siteConfig, then the modeled knobs and the app settings.
-func webConfigProps(meta *azfunctions.SiteMeta) map[string]any {
+func webConfigProps(meta *sdrv.SiteMeta) map[string]any {
 	out := map[string]any{}
 	overlayJSON(out, json.RawMessage(webConfigDefault))
 	overlayJSON(out, meta.SiteConfig)
@@ -492,7 +492,7 @@ func validateConnectionStrings(raw json.RawMessage) error {
 }
 
 //nolint:gocritic // rp is request-scoped.
-func configBody(rp azurearm.ResourcePath, meta *azfunctions.SiteMeta, name string, props json.RawMessage) configEnvelope {
+func configBody(rp azurearm.ResourcePath, meta *sdrv.SiteMeta, name string, props json.RawMessage) configEnvelope {
 	return configEnvelope{
 		ID:         siteID(rp) + "/config/" + name,
 		Name:       name,
@@ -506,7 +506,7 @@ func configBody(rp azurearm.ResourcePath, meta *azfunctions.SiteMeta, name strin
 // password is minted once at site create, so repeated calls agree.
 //
 //nolint:gocritic // rp travels the dispatch chain once per request.
-func listPublishingCredentials(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store azureFunctionApps) {
+func listPublishingCredentials(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store sdrv.FunctionApps) {
 	meta, err := store.GetSiteMeta(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName)
 	if err != nil {
 		azurearm.WriteCErr(w, err)

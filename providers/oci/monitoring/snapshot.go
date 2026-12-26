@@ -14,33 +14,16 @@ import (
 var _ snapshot.Snapshottable = (*Mock)(nil)
 
 // monitoringSnapshot is the full serialized state of the OCI Monitoring mock.
-// Series and alarms carry exported forms because metricSeries and alarmRecord
-// have entirely unexported fields; notification channels are a fully-exported
-// driver type and round-trip through the generic memstore helper. Each map is
-// keyed by its store's key (series key / alarm OCID / channel OCID) so a restore
-// reinstates every entry under the same identity. The mutex and *config.Options
-// are intentionally not serialized.
+// The metric store saves its own series. Alarms carry an exported form because
+// alarmRecord has entirely unexported fields; notification channels are a
+// fully-exported driver type and round-trip through the generic memstore
+// helper. Alarms and channels are keyed by their OCID so a restore reinstates
+// every entry under the same identity. The mutexes and *config.Options are
+// intentionally not serialized.
 type monitoringSnapshot struct {
-	Series   map[string]*seriesSnapshot `json:"series,omitempty"`
-	Alarms   map[string]*alarmSnapshot  `json:"alarms,omitempty"`
-	Channels json.RawMessage            `json:"channels,omitempty"`
-}
-
-// seriesSnapshot mirrors metricSeries, promoting its unexported fields (and the
-// unexported metricPoint samples) to exported ones so they survive JSON.
-type seriesSnapshot struct {
-	Place         scope.Scope       `json:"place,omitempty"`
-	Namespace     string            `json:"namespace,omitempty"`
-	ResourceGroup string            `json:"resourceGroup,omitempty"`
-	Name          string            `json:"name,omitempty"`
-	Dimensions    map[string]string `json:"dimensions,omitempty"`
-	Points        []pointSnapshot   `json:"points,omitempty"`
-}
-
-// pointSnapshot is the exported form of metricPoint.
-type pointSnapshot struct {
-	Timestamp time.Time `json:"timestamp"`
-	Value     float64   `json:"value"`
+	Metrics  json.RawMessage           `json:"metrics,omitempty"`
+	Alarms   map[string]*alarmSnapshot `json:"alarms,omitempty"`
+	Channels json.RawMessage           `json:"channels,omitempty"`
 }
 
 // alarmSnapshot mirrors alarmRecord, promoting its unexported fields to exported
@@ -70,39 +53,16 @@ func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen,
 		return nil, fmt.Errorf("monitoring: snapshot channels: %w", err)
 	}
 
+	metrics, err := m.metrics.Snapshot()
+	if err != nil {
+		return nil, fmt.Errorf("monitoring: snapshot metrics: %w", err)
+	}
+
 	return snapshot.Encoded(monitoringSnapshot{
-		Series:   m.snapshotSeries(),
+		Metrics:  metrics,
 		Alarms:   m.snapshotAlarms(),
 		Channels: channels,
 	})
-}
-
-// snapshotSeries promotes each stored metric series to its exported form.
-// Callers hold m.mu.
-func (m *Mock) snapshotSeries() map[string]*seriesSnapshot {
-	if m.series.Len() == 0 {
-		return nil
-	}
-
-	out := make(map[string]*seriesSnapshot, m.series.Len())
-
-	for key, s := range m.series.All() {
-		points := make([]pointSnapshot, 0, len(s.points))
-		for _, p := range s.points {
-			points = append(points, pointSnapshot{Timestamp: p.timestamp, Value: p.value})
-		}
-
-		out[key] = &seriesSnapshot{
-			Place:         s.place,
-			Namespace:     s.namespace,
-			ResourceGroup: s.resourceGroup,
-			Name:          s.name,
-			Dimensions:    copyTags(s.dimensions),
-			Points:        points,
-		}
-	}
-
-	return out
 }
 
 // snapshotAlarms promotes each stored alarm to its exported form. Callers hold
@@ -132,8 +92,8 @@ func (m *Mock) snapshotAlarms() map[string]*alarmSnapshot {
 	return out
 }
 
-// Restore rebuilds the mock's state under the original identities: each series
-// key, alarm OCID and channel OCID is preserved, so a restored alarm's history
+// Restore rebuilds the mock's state under the original identities: each metric
+// series, alarm OCID and channel OCID is preserved, so a restored alarm's history
 // and a restored series' samples come back intact.
 func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap monitoringSnapshot
@@ -144,7 +104,12 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	m.restoreSeries(snap.Series)
+	if len(snap.Metrics) != 0 {
+		if err := m.metrics.Restore(snap.Metrics); err != nil {
+			return fmt.Errorf("monitoring: %w", err)
+		}
+	}
+
 	m.restoreAlarms(snap.Alarms)
 
 	if len(snap.Channels) != 0 {
@@ -154,26 +119,6 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	}
 
 	return nil
-}
-
-// restoreSeries reinstates each metric series under its original key. Callers
-// hold m.mu.
-func (m *Mock) restoreSeries(series map[string]*seriesSnapshot) {
-	for key, s := range series {
-		points := make([]metricPoint, 0, len(s.Points))
-		for _, p := range s.Points {
-			points = append(points, metricPoint{timestamp: p.Timestamp, value: p.Value})
-		}
-
-		m.series.Set(key, &metricSeries{
-			place:         s.Place,
-			namespace:     s.Namespace,
-			resourceGroup: s.ResourceGroup,
-			name:          s.Name,
-			dimensions:    copyTags(s.Dimensions),
-			points:        points,
-		})
-	}
 }
 
 // restoreAlarms reinstates each alarm under its original OCID. Callers hold m.mu.

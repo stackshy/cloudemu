@@ -3,7 +3,7 @@ package devcenter
 import (
 	"encoding/json"
 
-	"github.com/stackshy/cloudemu/v2/providers/azure/devcenter"
+	"github.com/stackshy/cloudemu/v2/services/devcenter/driver"
 )
 
 // devCenterRequest is the ARM PUT/PATCH body. location, tags and identity are
@@ -82,7 +82,7 @@ type listResponse struct {
 }
 
 // toResponse projects a stored resource onto its ARM wire representation.
-func toResponse(s *devcenter.DevCenter) devCenterResponse {
+func toResponse(s *driver.DevCenter) devCenterResponse {
 	return devCenterResponse{
 		ID:         s.ARMID(),
 		Name:       s.Name,
@@ -94,7 +94,7 @@ func toResponse(s *devcenter.DevCenter) devCenterResponse {
 	}
 }
 
-func toPropertiesResponse(s *devcenter.DevCenter) propertiesResponse {
+func toPropertiesResponse(s *driver.DevCenter) propertiesResponse {
 	out := propertiesResponse{
 		ProvisioningState: s.ProvisioningState,
 		DevCenterURI:      s.DevCenterURI,
@@ -108,7 +108,7 @@ func toPropertiesResponse(s *devcenter.DevCenter) propertiesResponse {
 	return out
 }
 
-func toIdentityResponse(in *devcenter.Identity) *identityResponse {
+func toIdentityResponse(in *driver.Identity) *identityResponse {
 	if in == nil {
 		return nil
 	}
@@ -127,17 +127,17 @@ func toIdentityResponse(in *devcenter.Identity) *identityResponse {
 
 // toDriverIdentity maps a wire identity request onto the driver identity. Only
 // the type and the user-assigned id keys are carried; the mock mints the ids.
-func toDriverIdentity(in *identityRequest) *devcenter.Identity {
+func toDriverIdentity(in *identityRequest) *driver.Identity {
 	if in == nil {
 		return nil
 	}
 
-	out := &devcenter.Identity{Type: in.Type}
+	out := &driver.Identity{Type: in.Type}
 
 	if len(in.UserAssigned) > 0 {
-		out.UserAssigned = make(map[string]devcenter.UserAssignedValue, len(in.UserAssigned))
+		out.UserAssigned = make(map[string]driver.UserAssignedValue, len(in.UserAssigned))
 		for id := range in.UserAssigned {
-			out.UserAssigned[id] = devcenter.UserAssignedValue{}
+			out.UserAssigned[id] = driver.UserAssignedValue{}
 		}
 	}
 

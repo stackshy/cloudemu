@@ -11,7 +11,6 @@ import (
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/persist"
-	azureiam "github.com/stackshy/cloudemu/v2/providers/azure/iam"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
@@ -160,7 +159,7 @@ func TestRoleAssignmentsSurviveRestoreAzure(t *testing.T) {
 		scope        = "/subscriptions/11111111-1111-1111-1111-111111111111"
 	)
 
-	if _, _, err := src.IAM.PutRoleAssignment(ctx, &azureiam.RoleAssignmentConfig{
+	if _, _, err := src.IAM.PutRoleAssignment(ctx, &iamdriver.RoleAssignmentConfig{
 		ID:               assignmentID,
 		RoleDefinitionID: roleDefID,
 		PrincipalID:      principalID,

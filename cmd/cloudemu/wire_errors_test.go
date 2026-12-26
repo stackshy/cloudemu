@@ -637,7 +637,7 @@ func s3NoSuchKey(ctx context.Context, inst *servetest.Instance, c *capture) erro
 func s3InjectedUnavailable(ctx context.Context, inst *servetest.Instance, c *capture) error {
 	s3c := s3.NewFromConfig(awsCaptured(inst, awsRegion, c), func(o *s3.Options) { o.UsePathStyle = true })
 
-	if err := inst.Admin().Inject(ctx, servetest.Fault{Native: "s3", Code: "Unavailable", Message: "injected outage"}); err != nil {
+	if err := inst.Admin().Inject(ctx, &servetest.Fault{Native: "s3", Code: "Unavailable", Message: "injected outage"}); err != nil {
 		return err
 	}
 
@@ -765,7 +765,7 @@ func keyVaultSecretNotFound(ctx context.Context, inst *servetest.Instance, c *ca
 }
 
 func keyVaultInjectedThrottled(ctx context.Context, inst *servetest.Instance, c *capture) error {
-	if err := inst.Admin().Inject(ctx, servetest.Fault{Native: "keyvault", Code: "Throttled", Message: "injected throttle"}); err != nil {
+	if err := inst.Admin().Inject(ctx, &servetest.Fault{Native: "keyvault", Code: "Throttled", Message: "injected throttle"}); err != nil {
 		return err
 	}
 
@@ -773,7 +773,7 @@ func keyVaultInjectedThrottled(ctx context.Context, inst *servetest.Instance, c 
 }
 
 func blobInjectedThrottled(ctx context.Context, inst *servetest.Instance, c *capture) error {
-	err := inst.Admin().Inject(ctx, servetest.Fault{Native: "blobstorage", Operation: "GetObject", Code: "Throttled", Message: "injected throttle"})
+	err := inst.Admin().Inject(ctx, &servetest.Fault{Native: "blobstorage", Operation: "GetObject", Code: "Throttled", Message: "injected throttle"})
 	if err != nil {
 		return err
 	}
@@ -885,7 +885,7 @@ func gcsInjectedThrottled(ctx context.Context, inst *servetest.Instance, c *capt
 	}
 	defer client.Close()
 
-	if err := inst.Admin().Inject(ctx, servetest.Fault{Native: "gcs", Code: "Throttled", Message: "injected throttle"}); err != nil {
+	if err := inst.Admin().Inject(ctx, &servetest.Fault{Native: "gcs", Code: "Throttled", Message: "injected throttle"}); err != nil {
 		return err
 	}
 
@@ -938,7 +938,7 @@ func bigtableInjectedUnauthenticated(ctx context.Context, inst *servetest.Instan
 	defer ac.Close()
 
 	fault := servetest.Fault{Native: "bigtable", Code: "Unauthenticated", Message: "injected credentials error"}
-	if err := inst.Admin().Inject(ctx, fault); err != nil {
+	if err := inst.Admin().Inject(ctx, &fault); err != nil {
 		return err
 	}
 
@@ -1118,7 +1118,7 @@ func sqsInjectedThrottled(ctx context.Context, inst *servetest.Instance, c *capt
 		return fmt.Errorf("setup: %w", err)
 	}
 
-	if err := inst.Admin().Inject(ctx, servetest.Fault{Native: "sqs", Code: "Throttled", Message: "injected throttle"}); err != nil {
+	if err := inst.Admin().Inject(ctx, &servetest.Fault{Native: "sqs", Code: "Throttled", Message: "injected throttle"}); err != nil {
 		return err
 	}
 
@@ -1128,7 +1128,7 @@ func sqsInjectedThrottled(ctx context.Context, inst *servetest.Instance, c *capt
 }
 
 func dynamoDBInjectedUnavailable(ctx context.Context, inst *servetest.Instance, c *capture) error {
-	err := inst.Admin().Inject(ctx, servetest.Fault{Native: "dynamodb", Code: "Unavailable", Message: "injected outage"})
+	err := inst.Admin().Inject(ctx, &servetest.Fault{Native: "dynamodb", Code: "Unavailable", Message: "injected outage"})
 	if err != nil {
 		return err
 	}
@@ -1187,7 +1187,7 @@ func lambdaInjectedThrottled(ctx context.Context, inst *servetest.Instance, c *c
 		return fmt.Errorf("setup: %w", err)
 	}
 
-	if err := inst.Admin().Inject(ctx, servetest.Fault{Native: "lambda", Operation: "Invoke", Code: "Throttled", Message: "injected throttle"}); err != nil {
+	if err := inst.Admin().Inject(ctx, &servetest.Fault{Native: "lambda", Operation: "Invoke", Code: "Throttled", Message: "injected throttle"}); err != nil {
 		return err
 	}
 
@@ -1268,7 +1268,7 @@ func cloudWatchInjectedThrottled(ctx context.Context, inst *servetest.Instance, 
 		return fmt.Errorf("setup: %w", err)
 	}
 
-	if err := inst.Admin().Inject(ctx, servetest.Fault{Native: "cloudwatch", Code: "Throttled", Message: "injected throttle"}); err != nil {
+	if err := inst.Admin().Inject(ctx, &servetest.Fault{Native: "cloudwatch", Code: "Throttled", Message: "injected throttle"}); err != nil {
 		return err
 	}
 

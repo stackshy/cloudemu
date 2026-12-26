@@ -735,7 +735,7 @@ func cliSQSThrottled(t *testing.T, inst *servetest.Instance) error {
 		return err
 	}
 
-	if err := inst.Admin().Inject(ctx, servetest.Fault{Native: "sqs", Code: "Throttled", Message: "injected throttle"}); err != nil {
+	if err := inst.Admin().Inject(ctx, &servetest.Fault{Native: "sqs", Code: "Throttled", Message: "injected throttle"}); err != nil {
 		return err
 	}
 

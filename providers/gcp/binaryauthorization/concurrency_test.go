@@ -2,12 +2,11 @@ package binaryauthorization_test
 
 import (
 	"context"
-	"errors"
 	"sync"
 	"sync/atomic"
 	"testing"
 
-	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/binaryauthorization/driver"
 )
 
@@ -39,7 +38,7 @@ func TestConcurrentSetIamPolicy(t *testing.T) {
 		p.Bindings = append(p.Bindings, driver.IAMBinding{Role: "roles/viewer", Members: []string{"user:x@y.com"}})
 
 		_, err = m.SetIamPolicy(ctx, a.Name, *p)
-		if err != nil && !errors.Is(err, resourceiam.ErrAborted) {
+		if err != nil && cerrors.GetCode(err) != cerrors.Aborted {
 			t.Errorf("SetIamPolicy: %v", err)
 		}
 

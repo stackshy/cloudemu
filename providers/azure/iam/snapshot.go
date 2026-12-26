@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
 var _ snapshot.Snapshottable = (*Mock)(nil)
@@ -33,7 +34,7 @@ type iamSnapshot struct {
 	// (principal, roleDefinition, scope bindings). It has no AWS-shaped
 	// equivalent so it is not one of the generic memstore-backed stores above;
 	// its fully-exported RoleAssignmentInfo values round-trip directly.
-	RoleAssignments map[string]*RoleAssignmentInfo `json:"roleAssignments,omitempty"`
+	RoleAssignments map[string]*driver.RoleAssignmentInfo `json:"roleAssignments,omitempty"`
 }
 
 // policySnapshot mirrors policyData, promoting its unexported version list and
@@ -86,8 +87,8 @@ func (m *Mock) snapshotPolicies() map[string]*policySnapshot {
 
 // snapshotRoleAssignments returns a defensive copy of the role-assignment
 // store so the caller's returned map is independent of later mutations.
-func (m *Mock) snapshotRoleAssignments() map[string]*RoleAssignmentInfo {
-	out := make(map[string]*RoleAssignmentInfo, len(m.roleAssignments))
+func (m *Mock) snapshotRoleAssignments() map[string]*driver.RoleAssignmentInfo {
+	out := make(map[string]*driver.RoleAssignmentInfo, len(m.roleAssignments))
 
 	for id, a := range m.roleAssignments {
 		cp := *a

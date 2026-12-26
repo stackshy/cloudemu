@@ -6,6 +6,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/enginetest"
+	"github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
 // TestEngineCallDoesNotHoldServiceLock stops each operation in the middle of
@@ -45,7 +46,7 @@ func TestEngineCallDoesNotHoldServiceLock(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			if _, err := m.UpsertSiteMeta(ctx, SiteMeta{Name: "real-fn", Subscription: "sub", ResourceGroup: "rg"}); err != nil {
+			if _, err := m.UpsertSiteMeta(ctx, driver.SiteMeta{Name: "real-fn", Subscription: "sub", ResourceGroup: "rg"}); err != nil {
 				t.Fatal(err)
 			}
 

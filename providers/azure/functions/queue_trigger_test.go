@@ -58,10 +58,10 @@ func seedTriggeredApp(
 	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: app, Runtime: "node"})
 	require.NoError(t, err)
 
-	_, err = m.UpsertSiteMeta(ctx, SiteMeta{Name: app, Subscription: "sub", ResourceGroup: "rg"})
+	_, err = m.UpsertSiteMeta(ctx, driver.SiteMeta{Name: app, Subscription: "sub", ResourceGroup: "rg"})
 	require.NoError(t, err)
 
-	_, _, err = m.CreateSiteFunction(ctx, app, SiteFunction{Name: "fn1", Config: cfg})
+	_, _, err = m.CreateSiteFunction(ctx, app, driver.SiteFunction{Name: "fn1", Config: cfg})
 	require.NoError(t, err)
 
 	var count int32
@@ -116,9 +116,9 @@ func TestDeliverFunctionTriggerSkipsDisabledFunction(t *testing.T) {
 
 	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "disabled-app", Runtime: "node"})
 	require.NoError(t, err)
-	_, err = m.UpsertSiteMeta(ctx, SiteMeta{Name: "disabled-app", Subscription: "sub", ResourceGroup: "rg"})
+	_, err = m.UpsertSiteMeta(ctx, driver.SiteMeta{Name: "disabled-app", Subscription: "sub", ResourceGroup: "rg"})
 	require.NoError(t, err)
-	_, _, err = m.CreateSiteFunction(ctx, "disabled-app", SiteFunction{
+	_, _, err = m.CreateSiteFunction(ctx, "disabled-app", driver.SiteFunction{
 		Name: "fn1", Config: queueTriggerConfig("queueTrigger", "orders"), IsDisabled: true,
 	})
 	require.NoError(t, err)
@@ -196,9 +196,9 @@ func TestDeliverTopicFunctionTriggerSkipsDisabledFunction(t *testing.T) {
 
 	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "disabled-app", Runtime: "node"})
 	require.NoError(t, err)
-	_, err = m.UpsertSiteMeta(ctx, SiteMeta{Name: "disabled-app", Subscription: "sub", ResourceGroup: "rg"})
+	_, err = m.UpsertSiteMeta(ctx, driver.SiteMeta{Name: "disabled-app", Subscription: "sub", ResourceGroup: "rg"})
 	require.NoError(t, err)
-	_, _, err = m.CreateSiteFunction(ctx, "disabled-app", SiteFunction{
+	_, _, err = m.CreateSiteFunction(ctx, "disabled-app", driver.SiteFunction{
 		Name: "fn1", Config: topicTriggerConfig("orders", "billing"), IsDisabled: true,
 	})
 	require.NoError(t, err)

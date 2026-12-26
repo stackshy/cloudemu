@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/stackshy/cloudemu/v2/providers/azure/managedidentity"
+	"github.com/stackshy/cloudemu/v2/services/managedidentity/driver"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
 
@@ -23,7 +24,7 @@ func (d managedIdentityDiscovery) DiscoverResources(
 		return nil, err
 	}
 
-	return projectDiscovery(ids, func(id *managedidentity.Identity) resourcediscovery.DiscoveredResource {
+	return projectDiscovery(ids, func(id *driver.Identity) resourcediscovery.DiscoveredResource {
 		return resourcediscovery.DiscoveredResource{
 			Service: resourcediscovery.ServiceIAM,
 			Type:    resourcediscovery.TypeUserAssignedIdentity,

@@ -1586,6 +1586,12 @@ services/database/driver.Database.UntagResource(context.Context, string, []strin
 services/database/driver.Database.UpdateItem(context.Context, UpdateItemInput) (map[string]any, error)
 services/database/driver.Database.UpdateStreamConfig(context.Context, string, StreamConfig) error
 services/database/driver.Database.UpdateTTL(context.Context, string, TTLConfig) error
+services/database/driver.FirestoreDocuments.BatchWrite(context.Context, string, string, []FirestoreWrite) (*FirestoreCommitResult, error)
+services/database/driver.FirestoreDocuments.BeginTransaction(context.Context, string, string) (string, error)
+services/database/driver.FirestoreDocuments.Commit(context.Context, FirestoreCommit) (*FirestoreCommitResult, error)
+services/database/driver.FirestoreDocuments.ReadDocuments(context.Context, FirestoreRead) (*FirestoreReadResult, error)
+services/database/driver.FirestoreDocuments.ReadTime() time.Time
+services/database/driver.FirestoreDocuments.RollbackTransaction(context.Context, string) error
 services/database/driver.GlobalTabler.CreateGlobalTable(context.Context, string, []string) (GlobalTableInfo, error)
 services/database/driver.GlobalTabler.DescribeGlobalTable(context.Context, string) (GlobalTableInfo, error)
 services/database/driver.GlobalTabler.ListGlobalTables(context.Context, string) ([]GlobalTableInfo, error)
@@ -4024,6 +4030,16 @@ services/serverless/driver.FunctionDocuments.DeleteFunctionDocument(context.Cont
 services/serverless/driver.FunctionDocuments.Document(string) (json.RawMessage, bool)
 services/serverless/driver.FunctionDocuments.DocumentKeys(string) []string
 services/serverless/driver.FunctionDocuments.WriteFunctionDocument(context.Context, FunctionDocumentWrite) error
+services/serverless/driver.GCPFunctions.BumpGen1Metadata(context.Context, string, Gen1Metadata, []string) error
+services/serverless/driver.GCPFunctions.CreateGen2Function(context.Context, string, Gen2Function) (*Gen2Function, error)
+services/serverless/driver.GCPFunctions.DeleteGen1Metadata(context.Context, string) error
+services/serverless/driver.GCPFunctions.DeleteGen2Function(context.Context, string) (*Gen2Function, error)
+services/serverless/driver.GCPFunctions.Gen1Metadata(context.Context, string) (*Gen1Metadata, error)
+services/serverless/driver.GCPFunctions.GetGen2Function(context.Context, string) (*Gen2Function, error)
+services/serverless/driver.GCPFunctions.ListGen1Metadata(context.Context) ([]Gen1Metadata, error)
+services/serverless/driver.GCPFunctions.ListGen2Functions(context.Context) ([]Gen2Function, error)
+services/serverless/driver.GCPFunctions.PutGen1Metadata(context.Context, string, Gen1Metadata) error
+services/serverless/driver.GCPFunctions.UpdateGen2Function(context.Context, string, Gen2Function, []string) (*Gen2Function, error)
 services/serverless/driver.LayerContents.GetLayerVersionContent(context.Context, string, int) ([]byte, error)
 services/serverless/driver.LayerLocations.OpenLayerLocation(context.Context, LayerLocation) ([]byte, error)
 services/serverless/driver.Serverless.CreateAlias(context.Context, AliasConfig) (*Alias, error)

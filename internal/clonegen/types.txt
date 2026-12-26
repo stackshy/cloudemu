@@ -139,8 +139,6 @@ github.com/stackshy/cloudemu/v2/providers/azure/containerinstances.*groupData
 github.com/stackshy/cloudemu/v2/providers/azure/eventgrid.*busData
 github.com/stackshy/cloudemu/v2/providers/azure/eventgrid.*ruleData
 github.com/stackshy/cloudemu/v2/providers/azure/eventhub.*namespaceData
-github.com/stackshy/cloudemu/v2/providers/azure/functions.*SiteFunction
-github.com/stackshy/cloudemu/v2/providers/azure/functions.*SiteMeta
 github.com/stackshy/cloudemu/v2/providers/azure/functions.*aliasData
 github.com/stackshy/cloudemu/v2/providers/azure/functions.*layerData
 github.com/stackshy/cloudemu/v2/providers/azure/functions.funcData
@@ -214,7 +212,6 @@ github.com/stackshy/cloudemu/v2/providers/oci/logging.*Log
 github.com/stackshy/cloudemu/v2/providers/oci/logging.*LogGroup
 github.com/stackshy/cloudemu/v2/providers/oci/logging.*logRecord
 github.com/stackshy/cloudemu/v2/providers/oci/monitoring.*alarmRecord
-github.com/stackshy/cloudemu/v2/providers/oci/monitoring.*metricSeries
 github.com/stackshy/cloudemu/v2/providers/oci/monitoring.OCIAlarmSpec
 github.com/stackshy/cloudemu/v2/providers/oci/nosql.*Index
 github.com/stackshy/cloudemu/v2/providers/oci/nosql.*tableData
@@ -465,7 +462,12 @@ github.com/stackshy/cloudemu/v2/services/secrets/driver.SecretInfo
 github.com/stackshy/cloudemu/v2/services/securesourcemanager/driver.Resource
 github.com/stackshy/cloudemu/v2/services/serverless/driver.*EventSourceMappingInfo
 github.com/stackshy/cloudemu/v2/services/serverless/driver.*LayerVersion
+github.com/stackshy/cloudemu/v2/services/serverless/driver.*SiteFunction
+github.com/stackshy/cloudemu/v2/services/serverless/driver.*SiteMeta
 github.com/stackshy/cloudemu/v2/services/serverless/driver.CodeSigningConfig
+github.com/stackshy/cloudemu/v2/services/serverless/driver.Gen1FailurePolicy
+github.com/stackshy/cloudemu/v2/services/serverless/driver.Gen1Metadata
+github.com/stackshy/cloudemu/v2/services/serverless/driver.Gen2Function
 github.com/stackshy/cloudemu/v2/services/servicedirectory/driver.Endpoint
 github.com/stackshy/cloudemu/v2/services/servicedirectory/driver.Namespace
 github.com/stackshy/cloudemu/v2/services/servicedirectory/driver.Service

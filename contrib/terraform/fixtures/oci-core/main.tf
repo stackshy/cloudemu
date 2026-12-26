@@ -64,3 +64,17 @@ resource "oci_logging_log_group" "logs" {
   display_name   = "cloudemu-tf-logs"
   freeform_tags  = { env = var.tag_value }
 }
+
+resource "oci_monitoring_alarm" "latency" {
+  compartment_id        = oci_identity_compartment.c.id
+  metric_compartment_id = oci_identity_compartment.c.id
+  display_name          = "cloudemu-tf-latency"
+  namespace             = "cloudemu_tf"
+  query                 = "Latency[5m].mean() > 80"
+  pending_duration      = "PT5M"
+  severity              = "CRITICAL"
+  body                  = "Latency is high"
+  destinations          = [oci_ons_notification_topic.topic.id]
+  is_enabled            = true
+  freeform_tags         = { env = var.tag_value }
+}

@@ -1,2 +1,1 @@
-providers/oci/monitoring.metricSeries.points	debt	J1	WS4-31
-providers/oci/monitoring.seriesSnapshot.Points	debt	J1	WS4-31
+

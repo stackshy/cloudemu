@@ -421,7 +421,8 @@ func New(opts ...config.Option) *Provider {
 // been constructed.
 func wireCrossService(p *Provider) {
 	p.VirtualMachines.SetMonitoring(p.Monitor.Mock.AutoMetrics())
-	p.VirtualMachines.SetNICAttacher(p.VNet.Mock)
+	p.VirtualMachines.SetNetworkInterfaces(p.VNet.Mock)
+	p.VirtualMachines.SetKeyVault(p.KeyVault.Mock)
 	p.VNet.SetVMPower(p.VirtualMachines.Mock)
 	p.VNet.SetLoadBalancers(p.LB.Mock)
 	p.VNet.SetPrivateDNS(p.PrivateDNS.Mock)

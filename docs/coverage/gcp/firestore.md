@@ -32,6 +32,23 @@ GCP's `database` service · portable interface `driver.Database` · [GCP index](
 | `UpdateStreamConfig` | Streams / Change Feed |
 | `UpdateTTL` | TTL |
 
+## Optional capabilities
+
+Discovered by type assertion; only some providers implement these.
+
+### FirestoreDocuments
+
+FirestoreDocuments is an OPTIONAL capability, discovered by type assertion
+
+| Operation | Description |
+| --- | --- |
+| `BatchWrite` | BatchWrite applies each write on its own and reports each outcome. |
+| `BeginTransaction` | BeginTransaction opens a transaction on a database and returns its token. |
+| `Commit` | Commit applies every write or none. It fails with Aborted when a document |
+| `ReadDocuments` | ReadDocuments reads documents at one point in time. Inside a transaction |
+| `ReadTime` | ReadTime is the time of a read made now: never before a commit already |
+| `RollbackTransaction` | RollbackTransaction drops an open transaction. An unknown token is ignored. |
+
 ## Not in scope
 
 _Not documented yet. See the [emulator boundary](../../../README.md) for cloudemu-wide non-goals._

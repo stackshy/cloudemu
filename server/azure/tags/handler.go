@@ -85,7 +85,7 @@ func (h *Handler) EvictTree(id string) {
 }
 
 // MoveTree re-keys the tag sets of a resource that moved to another group.
-func (h *Handler) MoveTree(mv scope.Move) {
+func (h *Handler) MoveTree(mv armscope.Move) {
 	h.store.MoveTree(mv)
 }
 
