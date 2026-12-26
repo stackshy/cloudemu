@@ -29,7 +29,7 @@ const (
 func (h *Handler) createCluster(w http.ResponseWriter, r *http.Request, rt *route) {
 	id := r.URL.Query().Get(clusterIDParam)
 
-	if h.poller == nil {
+	if h.shared {
 		// An empty body names no other service's cluster; it falls through to
 		// the driver's validation (400), as on real Managed Kafka.
 		if probe := probeBody(r); len(probe) > 0 && !isKafkaBody(probe) {
@@ -54,7 +54,7 @@ func (h *Handler) createCluster(w http.ResponseWriter, r *http.Request, rt *rout
 		return
 	}
 
-	h.writeOperation(w, op, fromDriverCluster(c), clusterTypeURL)
+	writeOperation(w, op, fromDriverCluster(c), clusterTypeURL)
 }
 
 func (h *Handler) getCluster(w http.ResponseWriter, r *http.Request, rt *route) {
@@ -109,7 +109,7 @@ func (h *Handler) updateCluster(w http.ResponseWriter, r *http.Request, rt *rout
 		return
 	}
 
-	h.writeOperation(w, op, fromDriverCluster(c), clusterTypeURL)
+	writeOperation(w, op, fromDriverCluster(c), clusterTypeURL)
 }
 
 // deleteCluster handles DELETE .../clusters/{c}; the LRO response is Empty.
@@ -120,7 +120,7 @@ func (h *Handler) deleteCluster(w http.ResponseWriter, r *http.Request, rt *rout
 		return
 	}
 
-	h.writeOperation(w, op, struct{}{}, emptyTypeURL)
+	writeOperation(w, op, struct{}{}, emptyTypeURL)
 }
 
 // createTopic handles POST .../topics?topicId=; synchronous, returns the Topic.

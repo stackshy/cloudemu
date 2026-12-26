@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 	"github.com/stackshy/cloudemu/v2/services/servicenetworking/driver"
@@ -52,7 +51,7 @@ func (h *OperationsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // delete.
 func operationResponse(op *opdriver.Operation) (json.RawMessage, error) {
 	if op.Result == nil {
-		return opmeta.Empty(), nil
+		return gcprest.EmptyAny(), nil
 	}
 
 	var conn driver.Connection

@@ -11,20 +11,17 @@ import (
 var _ snapshot.Snapshottable = (*Mock)(nil)
 
 // managedkafkaSnapshot is the full serialized state of the Managed Kafka mock.
-// Every store holds fully-exported mkdriver value types keyed by their full GCP
-// resource name, so each round-trips through the generic memstore helper. opSeq
-// is the operation-name counter, captured beside the stores so restored
-// operation ids do not collide with fresh ones. The wired deps (m.opts) and the
-// RWMutex are intentionally not serialized.
+// Every store holds fully-exported mkdriver value types keyed by their full
+// GCP resource name, so each round-trips through the generic memstore helper.
+// The operations are records of providers/operations. The wired deps (m.opts)
+// and the RWMutex are intentionally not serialized.
 type managedkafkaSnapshot struct {
-	Clusters   json.RawMessage `json:"clusters,omitempty"`
-	Topics     json.RawMessage `json:"topics,omitempty"`
-	Operations json.RawMessage `json:"operations,omitempty"`
-	OpSeq      uint64          `json:"opSeq,omitempty"`
+	Clusters json.RawMessage `json:"clusters,omitempty"`
+	Topics   json.RawMessage `json:"topics,omitempty"`
 }
 
-// Snapshot captures every cluster, topic and operation as JSON. IncludeBodies is
-// unused: Managed Kafka is control-plane only and holds no bulk object bodies.
+// Snapshot captures every cluster and topic as JSON. IncludeBodies is unused:
+// Managed Kafka is control-plane only and holds no bulk object bodies.
 func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -37,7 +34,6 @@ func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen,
 	}{
 		{&snap.Clusters, m.clusters.Snapshot},
 		{&snap.Topics, m.topics.Snapshot},
-		{&snap.Operations, m.operations.Snapshot},
 	}
 
 	for _, d := range dumps {
@@ -49,13 +45,10 @@ func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen,
 		*d.dst = b
 	}
 
-	snap.OpSeq = m.opSeq.Load()
-
 	return snapshot.Encoded(snap)
 }
 
-// Restore rebuilds every cluster, topic and operation under its original
-// resource name.
+// Restore rebuilds every cluster and topic under its original resource name.
 func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap managedkafkaSnapshot
 	if err := json.Unmarshal(seg.State, &snap); err != nil {
@@ -71,7 +64,6 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	}{
 		{snap.Clusters, m.clusters.LoadSnapshot},
 		{snap.Topics, m.topics.LoadSnapshot},
-		{snap.Operations, m.operations.LoadSnapshot},
 	}
 
 	for _, l := range loads {
@@ -83,8 +75,6 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 			return fmt.Errorf("managedkafka: restore store: %w", err)
 		}
 	}
-
-	m.opSeq.Store(snap.OpSeq)
 
 	return nil
 }

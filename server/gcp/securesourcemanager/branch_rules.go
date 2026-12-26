@@ -71,15 +71,19 @@ func branchRuleJSON(res *ssmdriver.Resource) (json.RawMessage, error) {
 	return json.Marshal(m)
 }
 
-func (h *Handler) writeBranchRuleOp(w http.ResponseWriter, op *ssmdriver.Operation, res *ssmdriver.Resource) {
+func writeBranchRuleOp(w http.ResponseWriter, op *ssmdriver.Operation, res *ssmdriver.Resource) {
 	raw, err := branchRuleJSON(res)
 	if err != nil {
 		gcprest.WriteError(w, http.StatusInternalServerError, "internalError", err.Error())
 		return
 	}
 
-	resp := (&collection{typeURL: branchRuleTypeURL}).responseAny(raw)
-	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op.Name, resp))
+	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true, Response: branchRuleAny(raw)})
+}
+
+// branchRuleAny is a branch rule as the response of an operation.
+func branchRuleAny(raw json.RawMessage) json.RawMessage {
+	return (&collection{typeURL: branchRuleTypeURL}).responseAny(raw)
 }
 
 func (h *Handler) createBranchRule(w http.ResponseWriter, r *http.Request, rt *route) {
@@ -106,7 +110,7 @@ func (h *Handler) createBranchRule(w http.ResponseWriter, r *http.Request, rt *r
 		return
 	}
 
-	h.writeBranchRuleOp(w, op, res)
+	writeBranchRuleOp(w, op, res)
 }
 
 func (h *Handler) getBranchRule(w http.ResponseWriter, r *http.Request, rt *route) {
@@ -173,7 +177,7 @@ func (h *Handler) patchBranchRule(w http.ResponseWriter, r *http.Request, rt *ro
 		return
 	}
 
-	h.writeBranchRuleOp(w, op, res)
+	writeBranchRuleOp(w, op, res)
 }
 
 func (h *Handler) deleteBranchRule(w http.ResponseWriter, r *http.Request, rt *route) {
@@ -184,5 +188,5 @@ func (h *Handler) deleteBranchRule(w http.ResponseWriter, r *http.Request, rt *r
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op.Name, nil))
+	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true})
 }

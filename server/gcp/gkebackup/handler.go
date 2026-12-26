@@ -21,12 +21,10 @@
 //
 // Location-scoped operations: Backup for GKE's operations live under
 // /v1/projects/{p}/locations/{l}/operations, the same space the shared GCP LRO
-// poller owns. Matches returns false for operation paths when a shared registry
-// is wired, letting that poller win; a standalone package server (no registry)
-// serves its own polls. The backupPlans/restorePlans resource-type guard keeps
-// this handler disjoint from every other /v1/projects/ handler (Composer's
-// environments, Cloud Deploy's pipelines/targets, Certificate Manager's
-// certificates, …).
+// poller owns. This handler never claims them. The backupPlans/restorePlans
+// resource-type guard keeps this handler disjoint from every other
+// /v1/projects/ handler (Composer's environments, Cloud Deploy's
+// pipelines/targets, Certificate Manager's certificates, …).
 package gkebackup
 
 import (
@@ -35,7 +33,6 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	gkbdriver "github.com/stackshy/cloudemu/v2/services/gkebackup/driver"
 )
@@ -44,7 +41,6 @@ const (
 	pathPrefix       = "/v1/projects/"
 	projectsSeg      = "projects"
 	locationsSeg     = "locations"
-	operationsSeg    = "operations"
 	backupPlansColl  = "backupPlans"
 	restorePlansColl = "restorePlans"
 	minResourceParts = 4 // [projects, {p}, locations, {l}]
@@ -83,12 +79,6 @@ type collection struct {
 type Handler struct {
 	db gkbdriver.GKEBackup
 
-	// ops records created operations with the shared poller so a client that
-	// polls the returned operation name gets the typed response (and unknown
-	// names 404). Nil in a standalone package server, where this handler serves
-	// its own /operations/ poll.
-	ops *lro.Registry
-
 	// shared turns on the rules for a server that also mounts Backup and DR;
 	// see shared.go.
 	shared bool
@@ -96,10 +86,6 @@ type Handler struct {
 
 // New returns a Backup for GKE handler backed by db.
 func New(db gkbdriver.GKEBackup) *Handler { return &Handler{db: db} }
-
-// SetOperationRegistry wires the shared LRO poller so created operations are
-// resolvable (with their response) through the full server's operations host.
-func (h *Handler) SetOperationRegistry(reg *lro.Registry) { h.ops = reg }
 
 // collections binds the two resource collections to h's driver method values,
 // keyed by their path segment.
@@ -123,12 +109,12 @@ func (h *Handler) collections() map[string]*collection {
 type route struct {
 	project  string
 	location string
-	resource string // "backupPlans" | "restorePlans" | "operations"
-	name     string // resource id or operation id; empty for the collection
+	resource string // "backupPlans" | "restorePlans"
+	name     string // resource id; empty for the collection
 }
 
-// parseRoute extracts the components of a Backup for GKE v1 path. It recognizes
-// only the backupPlans, restorePlans, and operations resources under a locations
+// parseRoute extracts the components of a Backup for GKE v1 path. It
+// recognizes only the backupPlans and restorePlans resources under a locations
 // scope.
 func parseRoute(urlPath string) (route, bool) {
 	if !strings.HasPrefix(urlPath, pathPrefix) {
@@ -156,25 +142,17 @@ func parseRoute(urlPath string) (route, bool) {
 // knownResource reports whether seg is a resource collection this handler
 // serves.
 func knownResource(seg string) bool {
-	return seg == backupPlansColl || seg == restorePlansColl || seg == operationsSeg
+	return seg == backupPlansColl || seg == restorePlansColl
 }
 
-// Matches claims /v1/projects/{p}/locations/{l}/{backupPlans|restorePlans|
-// operations}[/…] paths. The resource-segment guard keeps it disjoint from the
-// other /v1/projects/ handlers. An operations path is claimed only when this
-// handler has no shared LRO registry (a standalone package server); in an
-// assembled server the shared poller owns it.
+// Matches claims /v1/projects/{p}/locations/{l}/{backupPlans|restorePlans}[/…]
+// paths. The resource-segment guard keeps it disjoint from the other
+// /v1/projects/ handlers. The shared poller (server/gcp/lro) serves the
+// operations.
 func (h *Handler) Matches(r *http.Request) bool {
 	rt, ok := parseRoute(r.URL.Path)
-	if !ok {
-		return false
-	}
 
-	if rt.resource == operationsSeg && h.ops != nil {
-		return false
-	}
-
-	return !h.yieldsShared(r, rt)
+	return ok && !h.yieldsShared(r, rt)
 }
 
 // ServeHTTP routes on the parsed path and method.
@@ -182,11 +160,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rt, ok := parseRoute(r.URL.Path)
 	if !ok {
 		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unrecognized Backup for GKE path")
-		return
-	}
-
-	if rt.resource == operationsSeg {
-		h.serveOperation(w, r)
 		return
 	}
 

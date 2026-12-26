@@ -27,9 +27,7 @@
 //
 // Location-scoped operations: Secure Source Manager's operations live under
 // /v1/projects/{p}/locations/{l}/operations, the same space the shared GCP LRO
-// poller owns. Matches returns false for operation paths when a shared registry
-// is wired, letting that poller win; a standalone package server (no registry)
-// serves its own polls.
+// poller owns. This handler never claims them.
 //
 // # Path collisions on /instances AND /repositories
 //
@@ -66,7 +64,6 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
@@ -78,7 +75,6 @@ const (
 	pathPrefix       = "/v1/projects/"
 	projectsSeg      = "projects"
 	locationsSeg     = "locations"
-	operationsSeg    = "operations"
 	instancesColl    = "instances"
 	repositoriesColl = "repositories"
 	branchRulesColl  = "branchRules"
@@ -128,12 +124,6 @@ type collection struct {
 type Handler struct {
 	db ssmdriver.SecureSourceManager
 
-	// ops records created operations with the shared poller so a client that
-	// polls the returned operation name gets the typed response (and unknown
-	// names 404). Nil in a standalone package server, where this handler serves
-	// its own /operations/ poll.
-	ops *lro.Registry
-
 	// iam stores instance and repository IAM policies keyed by resource name.
 	iam gcpiam.Store
 }
@@ -145,10 +135,6 @@ func New(db ssmdriver.SecureSourceManager) *Handler {
 
 // SetIAMStore wires the shared resource IAM store.
 func (h *Handler) SetIAMStore(s gcpiam.Store) { h.iam = s }
-
-// SetOperationRegistry wires the shared LRO poller so created operations are
-// resolvable (with their response) through the full server's operations host.
-func (h *Handler) SetOperationRegistry(reg *lro.Registry) { h.ops = reg }
 
 // collections binds the two resource collections to h's driver method values,
 // keyed by their path segment.
@@ -179,15 +165,15 @@ func (h *Handler) deleteRepository(ctx context.Context, project, location, id st
 type route struct {
 	project  string
 	location string
-	resource string // "instances" | "repositories" | "operations" | "branchRules"
+	resource string // "instances" | "repositories" | "branchRules"
 	repo     string // parent repository id; branchRules only
-	name     string // resource id or operation id; empty for the collection
+	name     string // resource id; empty for the collection
 	verb     string // IAM colon verb on the resource (getIamPolicy, ...)
 }
 
 // parseRoute extracts the components of a Secure Source Manager v1 path. It
-// recognizes only the instances, repositories, and operations resources under a
-// locations scope.
+// recognizes only the instances and repositories resources under a locations
+// scope.
 func parseRoute(urlPath string) (route, bool) {
 	if !strings.HasPrefix(urlPath, pathPrefix) {
 		return route{}, false
@@ -233,15 +219,14 @@ func parseBranchRuleRoute(project, location string, rest []string) (route, bool)
 // knownResource reports whether seg is a resource collection this handler
 // serves.
 func knownResource(seg string) bool {
-	return seg == instancesColl || seg == repositoriesColl || seg == operationsSeg
+	return seg == instancesColl || seg == repositoriesColl
 }
 
-// Matches claims /v1/projects/{p}/locations/{l}/{instances|repositories|
-// operations}[/…] paths. Operations are claimed only when this handler has no
-// shared LRO registry (a standalone package server); in an assembled server the
-// shared poller owns them. Both instances (shared with Filestore/Memorystore)
-// and repositories (shared with Artifact Registry) are claimed selectively by
-// content (create) and ownership (item/list): see the package doc.
+// Matches claims /v1/projects/{p}/locations/{l}/{instances|repositories}[/…]
+// paths. The shared poller (server/gcp/lro) serves the operations. Both
+// instances (shared with Filestore/Memorystore) and repositories (shared with
+// Artifact Registry) are claimed selectively by content (create) and ownership
+// (item/list): see the package doc.
 func (h *Handler) Matches(r *http.Request) bool {
 	rt, ok := parseRoute(r.URL.Path)
 	if !ok {
@@ -249,8 +234,6 @@ func (h *Handler) Matches(r *http.Request) bool {
 	}
 
 	switch rt.resource {
-	case operationsSeg:
-		return h.ops == nil
 	case branchRulesColl:
 		return !sharedpath.Yield(r, sharedpath.SecureSourceManager, sharedpath.ArtifactRegistry, sharedpath.Dataform)
 	case repositoriesColl:
@@ -406,11 +389,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rt, ok := parseRoute(r.URL.Path)
 	if !ok {
 		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unrecognized Secure Source Manager path")
-		return
-	}
-
-	if rt.resource == operationsSeg {
-		h.serveOperation(w, r)
 		return
 	}
 

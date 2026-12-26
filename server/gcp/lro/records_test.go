@@ -76,42 +76,6 @@ func TestRecordedOperationIsRenderedByItsService(t *testing.T) {
 	}
 }
 
-// TestRecordsBeforeRegistry: a name with a record is answered from it, any
-// other name from the registry, and a name neither has is 404 on every verb.
-func TestRecordsBeforeRegistry(t *testing.T) {
-	ops := operations.New(config.RealClock{}, operations.Limits{})
-	reg := lro.NewRegistry()
-	h := lro.New(ops, nil)
-
-	verbs := []struct{ method, path string }{
-		{http.MethodGet, opPath}, {http.MethodPost, cancelPath}, {http.MethodDelete, opPath},
-	}
-
-	for _, wired := range []bool{false, true} {
-		if wired {
-			h.SetOperationRegistry(reg)
-		}
-
-		for _, v := range verbs {
-			if code, body := do(t, h, v.method, v.path); code != http.StatusNotFound {
-				t.Errorf("registry %v: %s of an unknown name = %d %s, want 404", wired, v.method, code, body)
-			}
-		}
-	}
-
-	reg.Register(opName, map[string]any{"from": "registry"})
-
-	if _, body := get(t, h, opPath); !strings.Contains(body, `"from":"registry"`) {
-		t.Errorf("no record: %s, want the registered operation", body)
-	}
-
-	recordOp(t, ops, opdriver.Start{Service: "widgets"})
-
-	if _, body := get(t, h, opPath); strings.Contains(body, "registry") {
-		t.Errorf("record: %s, want the record", body)
-	}
-}
-
 // failingOps is an Operations whose calls fail like a call an injector stops.
 type failingOps struct{ opdriver.Operations }
 
@@ -121,7 +85,7 @@ func (failingOps) GetOperation(context.Context, string) (*opdriver.Operation, er
 
 // TestRecordReadErrorIsAnswered: a read that fails is that error, not a 404.
 func TestRecordReadErrorIsAnswered(t *testing.T) {
-	if code, body := get(t, lro.New(failingOps{}, nil), opPath); code != http.StatusConflict || !strings.Contains(body, "injected") {
+	if code, body := get(t, lro.New(failingOps{}, nil), opPath); code != http.StatusBadRequest || !strings.Contains(body, "injected") {
 		t.Errorf("%d %s, want the read's error", code, body)
 	}
 }

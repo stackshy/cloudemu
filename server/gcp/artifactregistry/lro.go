@@ -3,7 +3,6 @@ package artifactregistry
 import (
 	"encoding/json"
 
-	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
@@ -25,7 +24,7 @@ func (OperationRenderer) RenderOperationResult(op *opdriver.Operation) (response
 	metadata = operationMetadata(op)
 
 	if op.Result == nil {
-		return opmeta.Empty(), metadata, nil
+		return gcprest.EmptyAny(), metadata, nil
 	}
 
 	var repo crdriver.Repository
@@ -42,5 +41,5 @@ func (OperationRenderer) RenderOperationResult(op *opdriver.Operation) (response
 }
 
 func operationMetadata(*opdriver.Operation) json.RawMessage {
-	return opmeta.Response(struct{}{}, opMetaTypeURL)
+	return gcprest.AnyOrNil(struct{}{}, opMetaTypeURL)
 }

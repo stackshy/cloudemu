@@ -7,18 +7,16 @@ package managedkafka
 
 import (
 	"context"
-	"fmt"
-	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
+	"github.com/stackshy/cloudemu/v2/providers/operations"
 	mkdriver "github.com/stackshy/cloudemu/v2/services/managedkafka/driver"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
 var _ mkdriver.ManagedKafka = (*Mock)(nil)
@@ -41,18 +39,9 @@ const (
 	// apiVersion is the OperationMetadata.apiVersion every operation reports.
 	apiVersion = "v1"
 
-	// maxOperations bounds the operation store: the oldest operation is evicted
-	// once more than this many exist, so a long-lived emulator does not grow
-	// without bound. Every operation is done when returned, so an evicted name
-	// only matters to a caller that polls it far later (it is then NOT_FOUND,
-	// as a garbage-collected real operation is).
-	maxOperations = 1000
-
 	opCreate = "create"
 	opUpdate = "update"
 	opDelete = "delete"
-
-	opNameMarker = "/operations/operation-"
 )
 
 // Mock is the in-memory Managed Kafka control-plane implementation. Clusters and
@@ -60,26 +49,27 @@ const (
 type Mock struct {
 	mu sync.RWMutex
 
-	clusters   *memstore.Store[mkdriver.Cluster]
-	topics     *memstore.Store[mkdriver.Topic]
-	operations *memstore.Store[mkdriver.Operation]
+	clusters *memstore.Store[mkdriver.Cluster]
+	topics   *memstore.Store[mkdriver.Topic]
 
 	// creating overlays a transient CREATING window (keyed by cluster name) on
 	// the stored ACTIVE state; inert unless config.Options.AsyncSettle is set.
 	creating *settle.Set
 
-	opSeq atomic.Uint64
-	opts  *config.Options
+	opts *config.Options
+	// ops holds the operations the mutating calls return.
+	ops opdriver.Store
 }
 
 // New creates a new Managed Kafka mock.
-func New(opts *config.Options) *Mock {
+// The operations it returns are recorded in ops and read back from it.
+func New(opts *config.Options, ops opdriver.Store) *Mock {
 	return &Mock{
-		clusters:   memstore.New[mkdriver.Cluster](),
-		topics:     memstore.New[mkdriver.Topic](),
-		operations: memstore.New[mkdriver.Operation](),
-		creating:   settle.NewSet(),
-		opts:       opts,
+		clusters: memstore.New[mkdriver.Cluster](),
+		topics:   memstore.New[mkdriver.Topic](),
+		creating: settle.NewSet(),
+		opts:     opts,
+		ops:      ops,
 	}
 }
 
@@ -93,59 +83,25 @@ func topicName(project, location, clusterID, id string) string {
 	return clusterName(project, location, clusterID) + "/" + topicsColl + "/" + id
 }
 
-// newOp records a completed operation scoped to the project+location it acted in
-// and returns it, evicting the oldest operation past maxOperations. The caller
+// newOp records the completed operation that did opType on target and returns
+// it. res is the resource as the call left it, nil after a delete. The caller
 // holds the write lock.
-func (m *Mock) newOp(project, location, opType, target string) *mkdriver.Operation {
-	now := m.opts.Clock.Now().UTC()
-	scope := "projects/" + project + "/locations/" + location
-	op := mkdriver.Operation{
-		Name:       fmt.Sprintf("%s%s%d-%s", scope, opNameMarker, m.opSeq.Add(1), idgen.UUID()),
-		Done:       true,
-		TargetName: target,
-		Type:       opType,
-		APIVersion: apiVersion,
-		CreateTime: now,
-		EndTime:    now,
-	}
-	m.operations.Set(op.Name, op)
-	m.evictOldestOps()
-
-	return &op
-}
-
-// evictOldestOps drops the lowest-sequence operations until at most
-// maxOperations remain. The caller holds the write lock.
-func (m *Mock) evictOldestOps() {
-	for m.operations.Len() > maxOperations {
-		oldest, oldestSeq := "", uint64(0)
-
-		for _, k := range m.operations.Keys() {
-			if seq := opSeqOf(k); oldest == "" || seq < oldestSeq {
-				oldest, oldestSeq = k, seq
-			}
-		}
-
-		m.operations.Delete(oldest)
-	}
-}
-
-// opSeqOf parses the sequence number out of an operation name
-// ".../operations/operation-{seq}-{uuid}"; an unparseable name sorts first.
-func opSeqOf(name string) uint64 {
-	_, rest, ok := strings.Cut(name, opNameMarker)
-	if !ok {
-		return 0
-	}
-
-	digits, _, _ := strings.Cut(rest, "-")
-
-	seq, err := strconv.ParseUint(digits, 10, 64)
+func (m *Mock) newOp(project, location, opType, target string, res *mkdriver.Cluster) (*mkdriver.Operation, error) {
+	rec, err := operations.RecordResult(m.ops,
+		operations.LocationStart(m.opts.Clock, mkdriver.OperationService, project, location, opType, target), res)
 	if err != nil {
-		return 0
+		return nil, err
 	}
 
-	return seq
+	return toOperation(&rec), nil
+}
+
+// toOperation is a record in the driver's shape.
+func toOperation(rec *opdriver.Operation) *mkdriver.Operation {
+	return &mkdriver.Operation{
+		Name: rec.Name, Done: rec.Done, TargetName: rec.Target, Type: rec.Type,
+		APIVersion: apiVersion, CreateTime: rec.Created, EndTime: rec.Ended,
+	}
 }
 
 // observe returns a clone of stored with its settle window overlaid on State.
@@ -186,8 +142,12 @@ func (m *Mock) CreateCluster(_ context.Context, c *mkdriver.Cluster) (*mkdriver.
 	m.clusters.Set(key, stored)
 	m.creating.Begin(key, stateCreating, now, m.opts.SettleDuration(settle.DefaultClusterSettle))
 
-	op := m.newOp(c.Project, c.Location, opCreate, key)
 	out := m.observe(key, &stored)
+
+	op, err := m.newOp(c.Project, c.Location, opCreate, key, &out)
+	if err != nil {
+		return nil, nil, err
+	}
 
 	return &out, op, nil
 }
@@ -258,8 +218,12 @@ func (m *Mock) UpdateCluster(_ context.Context, c *mkdriver.Cluster, mask []stri
 	next.UpdateTime = m.opts.Clock.Now().UTC()
 	m.clusters.Set(key, next)
 
-	op := m.newOp(c.Project, c.Location, opUpdate, key)
 	out := m.observe(key, &next)
+
+	op, err := m.newOp(c.Project, c.Location, opUpdate, key, &out)
+	if err != nil {
+		return nil, nil, err
+	}
 
 	return &out, op, nil
 }
@@ -285,21 +249,18 @@ func (m *Mock) DeleteCluster(_ context.Context, project, location, id string) (*
 		}
 	}
 
-	return m.newOp(project, location, opDelete, key), nil
+	return m.newOp(project, location, opDelete, key, nil)
 }
 
-// GetOperation returns a long-running operation this mock created, by name. An
-// unknown (never created, or evicted) name is NOT_FOUND, as in the real API.
-func (m *Mock) GetOperation(_ context.Context, name string) (*mkdriver.Operation, error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	op, ok := m.operations.Get(name)
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "operation %q not found", name)
+// GetOperation returns an operation of this service by name, or a NotFound
+// error.
+func (m *Mock) GetOperation(ctx context.Context, name string) (*mkdriver.Operation, error) {
+	rec, err := operations.Owned(ctx, m.ops, mkdriver.OperationService, name)
+	if err != nil {
+		return nil, err
 	}
 
-	return &op, nil
+	return toOperation(rec), nil
 }
 
 // clusterNotFound builds the NOT_FOUND error carrying the full resource name.

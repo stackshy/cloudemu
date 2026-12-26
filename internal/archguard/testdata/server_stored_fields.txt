@@ -27,4 +27,3 @@ server/azure/eventgrid.scopedSubRecord	debt	A1	WS2-45	5
 server/azure/eventgrid.systemTopicRecord	debt	A1	WS2-45	8
 server/azure/eventgrid.topicKeyGens	debt	A1	WS2-45	2
 server/azure/resourcegroups.operation	debt	C1	WS2-15	4
-server/gcp/lro.entry	debt	C1	WS2-09	3

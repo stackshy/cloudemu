@@ -43,7 +43,7 @@ func (h *Handler) createWorkflow(w http.ResponseWriter, r *http.Request, rt rout
 		return
 	}
 
-	h.writeResourceOperation(w, op, res)
+	writeResourceOperation(w, op, res)
 }
 
 // getWorkflow handles GET .../workflows/{id}.
@@ -110,33 +110,13 @@ func (h *Handler) patchWorkflow(w http.ResponseWriter, r *http.Request, rt route
 		return
 	}
 
-	h.writeResourceOperation(w, op, res)
+	writeResourceOperation(w, op, res)
 }
 
 // deleteWorkflow handles DELETE .../workflows/{id}. The operation completes
 // inline with no response.
 func (h *Handler) deleteWorkflow(w http.ResponseWriter, r *http.Request, rt route) {
 	op, err := h.db.DeleteWorkflow(r.Context(), rt.project, rt.location, rt.name)
-	if err != nil {
-		gcprest.WriteCErr(w, err)
-		return
-	}
-
-	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op.Name, nil))
-}
-
-// serveOperation resolves a (done) long-running operation poll for a standalone
-// package server (no shared registry). The operation resource name is the
-// request path without the /v1/ version prefix.
-func (h *Handler) serveOperation(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		writeMethodNotAllowed(w)
-		return
-	}
-
-	name := strings.TrimPrefix(r.URL.Path, "/v1/")
-
-	op, err := h.db.GetOperation(r.Context(), name)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
@@ -160,25 +140,14 @@ func writeResource(w http.ResponseWriter, res *wdriver.Resource) {
 
 // writeResourceOperation writes a completed operation carrying the resource as
 // its Any-typed response (create/patch).
-func (h *Handler) writeResourceOperation(w http.ResponseWriter, op *wdriver.Operation, res *wdriver.Resource) {
+func writeResourceOperation(w http.ResponseWriter, op *wdriver.Operation, res *wdriver.Resource) {
 	raw, err := toResourceJSON(res)
 	if err != nil {
 		gcprest.WriteError(w, http.StatusInternalServerError, "internalError", err.Error())
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op.Name, responseAny(raw)))
-}
-
-// doneOperation builds a completed google.longrunning.Operation and records it
-// with the shared LRO poller (a no-op on a nil registry) so a client polling the
-// returned name resolves the same done operation (with its response).
-func (h *Handler) doneOperation(name string, resp json.RawMessage) operationJSON {
-	if h.ops != nil {
-		h.ops.Register(name, resp)
-	}
-
-	return operationJSON{Name: name, Done: true, Response: resp}
+	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true, Response: responseAny(raw)})
 }
 
 // parseMask splits a comma-separated updateMask query param into field paths.

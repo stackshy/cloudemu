@@ -30,6 +30,8 @@ provider "google" {
 
   certificate_manager_custom_endpoint = "${var.endpoint}/v1/"
   datastream_custom_endpoint          = "${var.endpoint}/v1/"
+  privateca_custom_endpoint           = "${var.endpoint}/v1/"
+  workflows_custom_endpoint           = "${var.endpoint}/v1/"
 }
 
 # API Gateway is only in the beta provider, which calls /v1beta/.

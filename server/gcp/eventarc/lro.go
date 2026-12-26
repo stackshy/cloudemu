@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"net/http"
 
-	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
@@ -57,16 +56,16 @@ func resourceTypeURL(collection string) string {
 }
 
 func operationMetadata(op *opdriver.Operation) json.RawMessage {
-	return opmeta.Metadata(opMetaTypeURL, op.Ended, op.Target, op.Type)
+	return gcprest.OperationMetadata(opMetaTypeURL, op.Ended, op.Target, op.Type)
 }
 
 // writeTriggerOp answers a finished trigger call with its operation, which
 // carries the trigger.
 func writeTriggerOp(w http.ResponseWriter, r *http.Request, rt *route, rule *ebdriver.Rule) {
-	opmeta.WriteRecorded(w, r, opmeta.Response(toTriggerJSON(rt.project, rt.location, rule), triggerTypeURL), operationMetadata)
+	gcprest.WriteRecorded(w, r, gcprest.AnyOrNil(toTriggerJSON(rt.project, rt.location, rule), triggerTypeURL), operationMetadata)
 }
 
 // writeResourceOp is writeTriggerOp for the other collections.
 func writeResourceOp(w http.ResponseWriter, r *http.Request, res *ebdriver.EventarcResource) {
-	opmeta.WriteRecorded(w, r, opmeta.Response(resourceJSON(res), resourceTypeURL(res.Ref.Kind)), operationMetadata)
+	gcprest.WriteRecorded(w, r, gcprest.AnyOrNil(resourceJSON(res), resourceTypeURL(res.Ref.Kind)), operationMetadata)
 }

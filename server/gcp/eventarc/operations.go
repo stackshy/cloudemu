@@ -12,7 +12,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	eaprov "github.com/stackshy/cloudemu/v2/providers/gcp/eventarc"
-	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
@@ -336,7 +335,7 @@ func (h *Handler) deleteTrigger(w http.ResponseWriter, r *http.Request, rt *rout
 
 	existing, err := h.rule(r.Context(), rt)
 	if cerrors.IsNotFound(err) && isTrue(r, "allowMissing") {
-		opmeta.WriteRecorded(w, r, opmeta.Response(triggerJSON{Name: name}, triggerTypeURL), operationMetadata)
+		gcprest.WriteRecorded(w, r, gcprest.AnyOrNil(triggerJSON{Name: name}, triggerTypeURL), operationMetadata)
 
 		return
 	}

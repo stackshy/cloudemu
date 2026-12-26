@@ -105,7 +105,7 @@ func (h *Handler) runTransition(w http.ResponseWriter, r *http.Request, rt *rout
 		return
 	}
 
-	h.writeResourceOperation(w, m, op, res)
+	writeResourceOperation(w, m, op, res)
 }
 
 // activateAuthority reads the signed pemCaCertificate and activates a subordinate
@@ -123,7 +123,7 @@ func (h *Handler) activateAuthority(w http.ResponseWriter, r *http.Request, rt *
 		return
 	}
 
-	h.writeResourceOperation(w, m, op, res)
+	writeResourceOperation(w, m, op, res)
 }
 
 // fetchAuthorityCSR returns the deterministic PEM CSR of a subordinate CA awaiting

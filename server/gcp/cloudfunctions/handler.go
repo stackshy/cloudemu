@@ -30,7 +30,6 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	cfprov "github.com/stackshy/cloudemu/v2/providers/gcp/cloudfunctions"
-	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpenum"
@@ -683,7 +682,7 @@ func (h *Handler) delete(w http.ResponseWriter, r *http.Request, p functionPath)
 		return
 	}
 
-	writeOp(w, r, opmeta.Empty(), nil)
+	writeOp(w, r, gcprest.EmptyAny(), nil)
 }
 
 func (h *Handler) serveCall(w http.ResponseWriter, r *http.Request, p functionPath) {

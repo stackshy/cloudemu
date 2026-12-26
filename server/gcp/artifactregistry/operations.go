@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
-	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpenum"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
@@ -43,7 +42,7 @@ func (h *Handler) createRepository(w http.ResponseWriter, r *http.Request, rt *r
 		return
 	}
 
-	opmeta.WriteRecorded(w, r, opmeta.Response(toRepositoryJSON(rt.project, rt.location, repo, 0), repositoryTypeURL), operationMetadata)
+	gcprest.WriteRecorded(w, r, gcprest.AnyOrNil(toRepositoryJSON(rt.project, rt.location, repo, 0), repositoryTypeURL), operationMetadata)
 }
 
 // repositoryIDParam reads the create-repository id from the request query. The
@@ -398,7 +397,7 @@ func (h *Handler) deleteRepository(w http.ResponseWriter, r *http.Request, rt *r
 
 	gcpiam.DeletePolicies(r.Context(), h.iam, repositoryResourceName(rt.project, rt.location, rt.repository))
 
-	opmeta.WriteRecorded(w, r, opmeta.Empty(), operationMetadata)
+	gcprest.WriteRecorded(w, r, gcprest.EmptyAny(), operationMetadata)
 }
 
 func (h *Handler) listDockerImages(w http.ResponseWriter, r *http.Request, rt *route) {

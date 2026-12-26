@@ -21,7 +21,16 @@ import (
 	dfdriver "github.com/stackshy/cloudemu/v2/services/datafusion/driver"
 	dpdriver "github.com/stackshy/cloudemu/v2/services/dataplex/driver"
 	dsdriver "github.com/stackshy/cloudemu/v2/services/datastream/driver"
+	gkbdriver "github.com/stackshy/cloudemu/v2/services/gkebackup/driver"
+	ghdriver "github.com/stackshy/cloudemu/v2/services/gkehub/driver"
+	mkdriver "github.com/stackshy/cloudemu/v2/services/managedkafka/driver"
+	msdriver "github.com/stackshy/cloudemu/v2/services/metastore/driver"
+	nccdriver "github.com/stackshy/cloudemu/v2/services/networkconnectivity/driver"
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
+	pcadriver "github.com/stackshy/cloudemu/v2/services/privateca/driver"
+	ssmdriver "github.com/stackshy/cloudemu/v2/services/securesourcemanager/driver"
+	vpcdriver "github.com/stackshy/cloudemu/v2/services/vpcaccess/driver"
+	wfdriver "github.com/stackshy/cloudemu/v2/services/workflows/driver"
 )
 
 // pathPCall creates and deletes one resource of a service whose provider
@@ -40,7 +49,7 @@ type pathPCall struct {
 // polls both operations, with a longrunning client, on a server that has only
 // the restored records: the create still reports the resource.
 func TestPathPOperationsAfterRestore(t *testing.T) {
-	for _, c := range pathPCalls() {
+	for _, c := range append(pathPCalls(), pathPLocationCalls()...) {
 		t.Run(c.service, func(t *testing.T) {
 			src := gcp.New(config.WithProjectID("demo"), config.WithRegion("us-central1"))
 
@@ -274,6 +283,119 @@ func pathPCalls() []pathPCall {
 			},
 			func(ctx context.Context, p *gcp.Provider) error {
 				_, err := p.Datastream.DeleteConnectionProfile(ctx, "demo", "us-central1", "r1")
+				return err
+			},
+		},
+	}
+}
+
+// pathPLocationCalls are the calls of the services whose operations the shared
+// poller alone answers.
+func pathPLocationCalls() []pathPCall {
+	return []pathPCall{
+		{
+			gkbdriver.OperationService, "backupPlans/r1", "gkebackup.v1.BackupPlan", false,
+			func(ctx context.Context, p *gcp.Provider) error {
+				_, _, err := p.GKEBackup.CreateBackupPlan(ctx, &gkbdriver.Config{Project: "demo", Location: "us-central1", ID: "r1"})
+				return err
+			},
+			func(ctx context.Context, p *gcp.Provider) error {
+				_, err := p.GKEBackup.DeleteBackupPlan(ctx, "demo", "us-central1", "r1")
+				return err
+			},
+		},
+		{
+			ghdriver.OperationService, "memberships/r1", "gkehub.v1.Membership", false,
+			func(ctx context.Context, p *gcp.Provider) error {
+				_, _, err := p.GKEHub.CreateMembership(ctx, &ghdriver.Config{Project: "demo", Location: "us-central1", ID: "r1"})
+				return err
+			},
+			func(ctx context.Context, p *gcp.Provider) error {
+				_, err := p.GKEHub.DeleteMembership(ctx, "demo", "us-central1", "r1")
+				return err
+			},
+		},
+		{
+			msdriver.OperationService, "services/r1", "metastore.v1.Service", false,
+			func(ctx context.Context, p *gcp.Provider) error {
+				_, _, err := p.Metastore.CreateService(ctx, &msdriver.Config{Project: "demo", Location: "us-central1", ID: "r1"})
+				return err
+			},
+			func(ctx context.Context, p *gcp.Provider) error {
+				_, err := p.Metastore.DeleteService(ctx, "demo", "us-central1", "r1")
+				return err
+			},
+		},
+		{
+			nccdriver.OperationService, "hubs/r1", "networkconnectivity.v1.Hub", false,
+			func(ctx context.Context, p *gcp.Provider) error {
+				_, _, err := p.NetworkConnectivity.CreateHub(ctx, &nccdriver.Config{Project: "demo", Location: "us-central1", ID: "r1"})
+				return err
+			},
+			func(ctx context.Context, p *gcp.Provider) error {
+				_, err := p.NetworkConnectivity.DeleteHub(ctx, "demo", "us-central1", "r1")
+				return err
+			},
+		},
+		{
+			pcadriver.OperationService, "caPools/r1", "security.privateca.v1.CaPool", false,
+			func(ctx context.Context, p *gcp.Provider) error {
+				_, _, err := p.PrivateCA.CreateCaPool(ctx, &pcadriver.Config{Project: "demo", Location: "us-central1", ID: "r1"})
+				return err
+			},
+			func(ctx context.Context, p *gcp.Provider) error {
+				_, err := p.PrivateCA.DeleteCaPool(ctx, "demo", "us-central1", "r1")
+				return err
+			},
+		},
+		{
+			ssmdriver.OperationService, "instances/r1", "securesourcemanager.v1.Instance", false,
+			func(ctx context.Context, p *gcp.Provider) error {
+				_, _, err := p.SecureSourceManager.CreateInstance(ctx, &ssmdriver.Config{Project: "demo", Location: "us-central1", ID: "r1"})
+				return err
+			},
+			func(ctx context.Context, p *gcp.Provider) error {
+				_, err := p.SecureSourceManager.DeleteInstance(ctx, "demo", "us-central1", "r1", false)
+				return err
+			},
+		},
+		{
+			vpcdriver.OperationService, "connectors/r1", "vpcaccess.v1.Connector", false,
+			func(ctx context.Context, p *gcp.Provider) error {
+				_, _, err := p.VPCAccess.CreateConnector(ctx, &vpcdriver.Config{
+					Project: "demo", Location: "us-central1", ID: "r1",
+					Fields: map[string]json.RawMessage{"network": json.RawMessage(`"default"`), "ipCidrRange": json.RawMessage(`"10.8.0.0/28"`)},
+				})
+				return err
+			},
+			func(ctx context.Context, p *gcp.Provider) error {
+				_, err := p.VPCAccess.DeleteConnector(ctx, "demo", "us-central1", "r1")
+				return err
+			},
+		},
+		{
+			wfdriver.OperationService, "workflows/r1", "workflows.v1.Workflow", false,
+			func(ctx context.Context, p *gcp.Provider) error {
+				_, _, err := p.Workflows.CreateWorkflow(ctx, &wfdriver.Config{Project: "demo", Location: "us-central1", ID: "r1"})
+				return err
+			},
+			func(ctx context.Context, p *gcp.Provider) error {
+				_, err := p.Workflows.DeleteWorkflow(ctx, "demo", "us-central1", "r1")
+				return err
+			},
+		},
+		{
+			mkdriver.OperationService, "clusters/r1", "managedkafka.v1.Cluster", true,
+			func(ctx context.Context, p *gcp.Provider) error {
+				_, _, err := p.ManagedKafka.CreateCluster(ctx, &mkdriver.Cluster{
+					Project: "demo", Location: "us-central1", ID: "r1", VcpuCount: 3, MemoryBytes: 3 << 30,
+					Subnets: []string{"projects/demo/regions/us-central1/subnetworks/s"},
+				})
+
+				return err
+			},
+			func(ctx context.Context, p *gcp.Provider) error {
+				_, err := p.ManagedKafka.DeleteCluster(ctx, "demo", "us-central1", "r1")
 				return err
 			},
 		},

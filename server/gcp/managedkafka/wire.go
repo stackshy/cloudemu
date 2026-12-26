@@ -331,31 +331,32 @@ func fromDriverTopic(t *mkdriver.Topic) topicJSON {
 }
 
 // writeOperation writes a completed operation whose response is v (typed as
-// typeURL) and whose metadata is the driver operation's OperationMetadata, and
-// records both with the LRO poller, so a client polling the returned name
-// resolves the same done operation.
-func (h *Handler) writeOperation(w http.ResponseWriter, op *mkdriver.Operation, v any, typeURL string) {
+// typeURL) and whose metadata is the driver operation's OperationMetadata.
+func writeOperation(w http.ResponseWriter, op *mkdriver.Operation, v any, typeURL string) {
 	resp, err := gcprest.TypedAny(v, typeURL)
 	if err != nil {
 		gcprest.WriteError(w, http.StatusInternalServerError, "internalError", err.Error())
 		return
 	}
 
-	meta, err := gcprest.TypedAny(operationMetadataJSON{
+	meta, err := operationMetadata(op)
+	if err != nil {
+		gcprest.WriteError(w, http.StatusInternalServerError, "internalError", err.Error())
+		return
+	}
+
+	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Metadata: meta, Done: true, Response: resp})
+}
+
+// operationMetadata renders the OperationMetadata Any of op.
+func operationMetadata(op *mkdriver.Operation) (json.RawMessage, error) {
+	return gcprest.TypedAny(operationMetadataJSON{
 		CreateTime: gcprest.FormatTime(op.CreateTime),
 		EndTime:    gcprest.FormatTime(op.EndTime),
 		Target:     op.TargetName,
 		Verb:       op.Type,
 		APIVersion: op.APIVersion,
 	}, opMetaTypeURL)
-	if err != nil {
-		gcprest.WriteError(w, http.StatusInternalServerError, "internalError", err.Error())
-		return
-	}
-
-	h.ops.RegisterWithMetadata(op.Name, resp, meta)
-
-	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Metadata: meta, Done: true, Response: resp})
 }
 
 // clusterName builds the full cluster resource name.

@@ -10,7 +10,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	mkprovider "github.com/stackshy/cloudemu/v2/providers/gcp/managedkafka"
-	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
+	"github.com/stackshy/cloudemu/v2/providers/operations"
 	mkdriver "github.com/stackshy/cloudemu/v2/services/managedkafka/driver"
 )
 
@@ -19,7 +19,7 @@ const loc = "/v1/projects/p/locations/us-central1"
 func sharedHandler(t *testing.T) *Handler {
 	t.Helper()
 
-	mock := mkprovider.New(config.NewOptions(config.WithProjectID("p")))
+	mock := mkprovider.New(config.NewOptions(config.WithProjectID("p")), operations.New(config.RealClock{}, operations.Limits{}))
 
 	_, _, err := mock.CreateCluster(context.Background(), &mkdriver.Cluster{
 		Project: "p", Location: "us-central1", ID: "owned",
@@ -31,7 +31,7 @@ func sharedHandler(t *testing.T) *Handler {
 	}
 
 	h := New(mock)
-	h.SetOperationRegistry(lro.NewRegistry())
+	h.SetSharedPath()
 
 	return h
 }
@@ -93,9 +93,9 @@ func TestMatchesRestoresProbedBody(t *testing.T) {
 }
 
 func TestMatchesStandaloneClaimsEverything(t *testing.T) {
-	h := New(mkprovider.New(config.NewOptions(config.WithProjectID("p"))))
+	h := New(mkprovider.New(config.NewOptions(config.WithProjectID("p")), operations.New(config.RealClock{}, operations.Limits{})))
 
-	for _, path := range []string{loc + "/clusters", loc + "/clusters/any", loc + "/operations/op-1"} {
+	for _, path := range []string{loc + "/clusters", loc + "/clusters/any"} {
 		if !h.Matches(request(http.MethodGet, path, "")) {
 			t.Fatalf("standalone handler should claim %s", path)
 		}

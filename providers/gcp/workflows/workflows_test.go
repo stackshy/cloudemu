@@ -9,13 +9,14 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
+	"github.com/stackshy/cloudemu/v2/providers/operations"
 	wdriver "github.com/stackshy/cloudemu/v2/services/workflows/driver"
 )
 
 func newMock(t *testing.T) *Mock {
 	t.Helper()
 
-	return New(config.NewOptions(config.WithProjectID("p")))
+	return New(config.NewOptions(config.WithProjectID("p")), operations.New(config.RealClock{}, operations.Limits{}))
 }
 
 func fields(kv map[string]string) map[string]json.RawMessage {
@@ -35,7 +36,7 @@ func TestWorkflowCRUD(t *testing.T) {
 		Project: "p", Location: "us-central1", ID: "wf",
 		Fields: fields(map[string]string{
 			"description":    "hello",
-			"sourceContents": "main:\n  steps: []",
+			"sourceContents": `main:\n  steps: []`,
 			"serviceAccount": "sa@p.iam.gserviceaccount.com",
 		}),
 	}

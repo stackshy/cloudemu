@@ -5,7 +5,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
@@ -395,7 +394,7 @@ func (h *Handler) deleteV2(w http.ResponseWriter, r *http.Request, p v2Path) {
 		gcpiam.DeletePolicies(r.Context(), h.iam, fn.ServiceConfig.Service)
 	}
 
-	writeOp(w, r, opmeta.Empty(), nil)
+	writeOp(w, r, gcprest.EmptyAny(), nil)
 }
 
 func (h *Handler) generateUploadURLV2(w http.ResponseWriter, r *http.Request, p v2Path) {
