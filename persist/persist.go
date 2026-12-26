@@ -18,10 +18,11 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
-	"sort"
+	"slices"
 	"syscall"
 
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
@@ -60,16 +61,6 @@ type Snapshot struct {
 	FormatVersion int                      `json:"formatVersion"`
 	Meta          *Meta                    `json:"meta,omitempty"`
 	Providers     map[string]ProviderState `json:"providers,omitempty"`
-
-	// Kubernetes is the serialized shared Kubernetes data-plane (APIServer
-	// state keyed by cluster UID). It is NOT part of any single provider:
-	// AWS/Azure/GCP all register clusters into the same data plane, so it lives
-	// at the top level rather than under Providers. It is populated and consumed
-	// by the caller (server/serverkit), NOT by the generic ExportAll/RestoreAll,
-	// which stay strictly provider-only: a direct ExportAll caller therefore gets
-	// a k8s-less snapshot and must attach/restore this field itself if it wires a
-	// data plane. Left nil (omitted) when no Kubernetes data plane is running.
-	Kubernetes json.RawMessage `json:"kubernetes,omitempty"`
 
 	// Bodies holds the object bodies of every service by digest. Two objects
 	// with the same content, in one cloud or two, share one entry.
@@ -113,13 +104,18 @@ type Options struct {
 // ExportAll captures the state of every provider in targets into one Snapshot.
 // It is the whole-emulator core shared by the persist-on-stop path and the
 // snapshot admin endpoint. Each provider's value is its SnapshotServices() map.
+//
+// Providers are captured in the order of their names, so the clouds that
+// register Kubernetes clusters (aws, azure, gcp) come before kubernetes. A
+// cluster created in between is then saved in the data plane only, and never
+// as a cloud's cluster with no data plane behind it.
 func ExportAll(ctx context.Context, targets map[string]Services, opts Options) (Snapshot, error) {
 	snap := Snapshot{
 		Format: Format, FormatVersion: FormatVersion,
 		Providers: make(map[string]ProviderState, len(targets)), Bodies: snapshot.BodyTable{},
 	}
 
-	for name := range targets {
+	for _, name := range sortedKeys(targets) {
 		ps, err := exportServices(ctx, targets[name], opts, snap.Bodies)
 		if err != nil {
 			return Snapshot{}, fmt.Errorf("export %s: %w", name, err)
@@ -144,7 +140,8 @@ func RestoreAll(ctx context.Context, snap *Snapshot, targets map[string]Services
 // This is how AWS multi-region restore creates a region provider for an
 // "aws@<region>" key that has no live provider yet. When ensure is nil, or
 // returns ok=false, the key is skipped exactly as before; an ensure error stops
-// the restore.
+// the restore. Providers are restored in the order ExportAll captures them,
+// because GKE adds its nodes to the data plane once that is back.
 func RestoreAllWithFactory(
 	ctx context.Context, snap *Snapshot, targets map[string]Services, ensure func(providerKey string) (Services, bool, error),
 ) error {
@@ -154,7 +151,7 @@ func RestoreAllWithFactory(
 		idgen.AdvanceTo(snap.Providers[name].IDCounter)
 	}
 
-	for name := range snap.Providers {
+	for _, name := range sortedKeys(snap.Providers) {
 		svcs, ok := targets[name]
 		if !ok {
 			if ensure == nil {
@@ -255,14 +252,7 @@ func Restore(ctx context.Context, services Services, ps *ProviderState) error {
 // advances the counter for every provider up front. bodies holds the object
 // bodies of the services.
 func restoreServices(ctx context.Context, services Services, ps *ProviderState, bodies snapshot.BodyTable) error {
-	names := make([]string, 0, len(ps.Services))
-	for name := range ps.Services {
-		names = append(names, name)
-	}
-
-	sort.Strings(names)
-
-	for _, name := range names {
+	for _, name := range sortedKeys(ps.Services) {
 		s, ok := services[name]
 		if !ok {
 			// The snapshot carries a service this build no longer exposes (a
@@ -286,16 +276,7 @@ func restoreServices(ctx context.Context, services Services, ps *ProviderState, 
 	return nil
 }
 
-func sortedKeys(services Services) []string {
-	names := make([]string, 0, len(services))
-	for name := range services {
-		names = append(names, name)
-	}
-
-	sort.Strings(names)
-
-	return names
-}
+func sortedKeys[V any](m map[string]V) []string { return slices.Sorted(maps.Keys(m)) }
 
 // WriteFile writes the snapshot as indented JSON, creating parent directories.
 func (s Snapshot) WriteFile(path string) error {

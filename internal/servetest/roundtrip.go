@@ -861,7 +861,7 @@ func (n nesting) top() bool { return n.brackets == 0 && n.parens == 0 }
 // admin-restore mode, runs every Create, and returns the snapshot keys whose
 // segment differs from the export taken before the first Create. Keys are
 // <provider>/<service>, with every AWS region written aws@<region>, plus the
-// top-level sections such as kubernetes. Case.Modes is ignored.
+// top-level sections such as bodies. Case.Modes is ignored.
 func SnapshotChanges(t *testing.T, cases []Case, leg Leg) map[string]bool {
 	t.Helper()
 
