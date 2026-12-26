@@ -9707,9 +9707,23 @@ func TestLibraryOperationsMatchServe(t *testing.T) {
 					t.Fatal(err)
 				}
 
-				return gcpserver.NewFromProvider(p), "/compute/v1/" + onlyOperation(t, p, "projects/p/zones/us-east1-b")
+				return gcpserver.NewFromProvider(p), "/compute/v1/" + onlyOperation(t, p)
 			},
 			want: `/compute/v1/projects/p/zones/us-east1-b/disks/d1"`,
+		},
+		{
+			name: "firestore",
+			start: func(t *testing.T) (http.Handler, string) {
+				t.Helper()
+
+				p := NewGCP()
+				if _, err := p.Firestore.CreateFirestoreDatabase(t.Context(), driver.FirestoreDatabase{Project: "p", DatabaseID: "db"}); err != nil {
+					t.Fatal(err)
+				}
+
+				return gcpserver.NewFromProvider(p), "/v1/" + onlyOperation(t, p)
+			},
+			want: `"name":"projects/p/databases/db"`,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
