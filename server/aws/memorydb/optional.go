@@ -36,7 +36,7 @@ func (h *Handler) serveOptional(w http.ResponseWriter, r *http.Request, op strin
 		opDescribeMRPGs, opDescribeMRParams:
 		mr, ok := h.db.(mdbdriver.MultiRegion)
 		if !ok {
-			awsjson.WriteError(w, http.StatusBadRequest, "InvalidParameterValueException", "multi-region not supported")
+			awsjson.WriteError(w, http.StatusBadRequest, typeInvalidParameterValue, "multi-region not supported")
 			return true
 		}
 
@@ -46,7 +46,7 @@ func (h *Handler) serveOptional(w http.ResponseWriter, r *http.Request, op strin
 	case opDescribeRNs, opDescribeRNOffers, opPurchaseRNOffer:
 		rn, ok := h.db.(mdbdriver.ReservedNodes)
 		if !ok {
-			awsjson.WriteError(w, http.StatusBadRequest, "InvalidParameterValueException", "reserved nodes not supported")
+			awsjson.WriteError(w, http.StatusBadRequest, typeInvalidParameterValue, "reserved nodes not supported")
 			return true
 		}
 
@@ -56,7 +56,7 @@ func (h *Handler) serveOptional(w http.ResponseWriter, r *http.Request, op strin
 	case opDescribeSvcUpd, opBatchUpdate:
 		su, ok := h.db.(mdbdriver.ServiceUpdates)
 		if !ok {
-			awsjson.WriteError(w, http.StatusBadRequest, "InvalidParameterValueException", "service updates not supported")
+			awsjson.WriteError(w, http.StatusBadRequest, typeInvalidParameterValue, "service updates not supported")
 			return true
 		}
 

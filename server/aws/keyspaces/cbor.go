@@ -193,7 +193,7 @@ func writeCBORFromJSON(w http.ResponseWriter, rec *bufferedResponse) {
 
 	var decoded any
 	if err := dec.Decode(&decoded); err != nil {
-		writeCBORError(w, http.StatusInternalServerError, "InternalServerException", "cannot re-encode response: "+err.Error())
+		writeCBORError(w, http.StatusInternalServerError, typeInternalServer, "cannot re-encode response: "+err.Error())
 		return
 	}
 
@@ -208,7 +208,7 @@ func writeCBORFromJSON(w http.ResponseWriter, rec *bufferedResponse) {
 
 	payload, err := jsonValueToCBOR("", decoded)
 	if err != nil {
-		writeCBORError(w, http.StatusInternalServerError, "InternalServerException", err.Error())
+		writeCBORError(w, http.StatusInternalServerError, typeInternalServer, err.Error())
 		return
 	}
 
@@ -223,7 +223,7 @@ func writeCBOR(w http.ResponseWriter, status int, payload any) {
 	body, err := cborEncMode.Marshal(payload)
 	if err != nil {
 		status = http.StatusInternalServerError
-		body, _ = cborEncMode.Marshal(map[string]any{"__type": "InternalServerException", "message": err.Error()})
+		body, _ = cborEncMode.Marshal(map[string]any{"__type": typeInternalServer, "message": err.Error()})
 	}
 
 	w.Header().Set(smithyProtocolHeader, rpcV2CBOR)

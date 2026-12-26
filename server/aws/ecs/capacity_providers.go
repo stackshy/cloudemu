@@ -123,7 +123,7 @@ func (h *Handler) describeCapacityProviders(w http.ResponseWriter, r *http.Reque
 
 	page, err := pagination.Paginate(providers, req.NextToken, maxResults)
 	if err != nil {
-		awsjson.WriteError(w, http.StatusBadRequest, "InvalidParameterException", "invalid nextToken: "+err.Error())
+		awsjson.WriteError(w, http.StatusBadRequest, typeInvalidParameter, "invalid nextToken: "+err.Error())
 
 		return
 	}
