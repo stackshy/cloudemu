@@ -21,7 +21,7 @@ func errorTable() wire.Table[awscbor.Entry] {
 		cerrors.AlreadyExists:     {Status: http.StatusBadRequest, Type: codeResourceAlreadyExists},
 		cerrors.InvalidArgument:   {Status: http.StatusBadRequest, Type: errInvalidParameterValue},
 		cerrors.Internal:          {Status: http.StatusInternalServerError, Type: errInternal},
-		cerrors.ResourceExhausted: {Status: http.StatusBadRequest, Type: "LimitExceeded"},
+		cerrors.ResourceExhausted: {Status: http.StatusBadRequest, Type: codeLimitExceeded},
 	}})
 }
 
@@ -59,7 +59,8 @@ func writeErrorShape(w http.ResponseWriter, status int, code, shape, msg string)
 // drops the text.
 func shapeMembers(shape, msg string) map[string]any {
 	switch shape {
-	case "ConcurrentModificationException", "ConflictException", "InternalServiceFault", errLimitExceeded, errResourceNotFoundException:
+	case "ConcurrentModificationException", "ConflictException", shapeInternalServiceFault, errLimitExceeded,
+		errResourceNotFoundException:
 		return map[string]any{"Message": msg}
 	default:
 		return nil

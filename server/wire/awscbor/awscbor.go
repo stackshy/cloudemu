@@ -52,7 +52,7 @@ func WriteError(w http.ResponseWriter, status int, errType, message string) {
 }
 
 // WriteErrorFields writes an rpc-v2-cbor error with the extra members of its
-// modelled shape.
+// modeled shape.
 func WriteErrorFields(w http.ResponseWriter, status int, errType, message string, extra map[string]any) {
 	payload := map[string]any{"__type": errType, "message": message}
 	maps.Copy(payload, extra)

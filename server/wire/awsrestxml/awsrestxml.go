@@ -19,51 +19,51 @@ type Entry struct {
 	Code   string
 }
 
-// Codes that both error shapes send.
-const (
-	codeAccessDenied       = "AccessDenied"
-	codeInvalidArgument    = "InvalidArgument"
-	codeNotImplemented     = "NotImplemented"
-	codeServiceUnavailable = "ServiceUnavailable"
-)
+const codeNotImplemented = "NotImplemented"
+
+// commonErrors holds the answers both error shapes share.
+func commonErrors() wire.Table[Entry] {
+	return wire.Table[Entry]{Codes: map[cerrors.Code]Entry{
+		cerrors.InvalidArgument:  {http.StatusBadRequest, "InvalidArgument"},
+		cerrors.PermissionDenied: {http.StatusForbidden, "AccessDenied"},
+		cerrors.Unimplemented:    {http.StatusNotImplemented, codeNotImplemented},
+		cerrors.Unavailable:      {http.StatusServiceUnavailable, "ServiceUnavailable"},
+	}}
+}
 
 // S3Errors holds the S3 answers. S3 Control starts from them too.
 // https://docs.aws.amazon.com/AmazonS3/latest/API/ErrorResponses.html
+//
+//nolint:dupl // a data table; its answers differ from ErrorResponseErrors
 func S3Errors() wire.Table[Entry] {
-	return wire.Table[Entry]{Codes: map[cerrors.Code]Entry{
+	return commonErrors().With(wire.Table[Entry]{Codes: map[cerrors.Code]Entry{
 		cerrors.NotFound:           {http.StatusNotFound, "NoSuchKey"},
 		cerrors.AlreadyExists:      {http.StatusConflict, "BucketAlreadyOwnedByYou"},
-		cerrors.InvalidArgument:    {http.StatusBadRequest, codeInvalidArgument},
 		cerrors.FailedPrecondition: {http.StatusConflict, "BucketNotEmpty"},
-		cerrors.PermissionDenied:   {http.StatusForbidden, codeAccessDenied},
 		cerrors.Throttled:          {http.StatusServiceUnavailable, "SlowDown"},
 		cerrors.Internal:           {http.StatusInternalServerError, "InternalError"},
-		cerrors.Unimplemented:      {http.StatusNotImplemented, codeNotImplemented},
 		cerrors.ResourceExhausted:  {http.StatusBadRequest, "TooManyBuckets"},
-		cerrors.Unavailable:        {http.StatusServiceUnavailable, codeServiceUnavailable},
 		cerrors.Unauthenticated:    {http.StatusForbidden, "InvalidAccessKeyId"},
 		cerrors.Aborted:            {http.StatusConflict, "OperationAborted"},
-	}}
+	}})
 }
 
 // ErrorResponseErrors holds the answers Route 53 and CloudFront share. Each
 // replaces the codes its own API reference documents.
 // https://docs.aws.amazon.com/Route53/latest/APIReference/CommonErrors.html
+//
+//nolint:dupl // a data table; its answers differ from S3Errors
 func ErrorResponseErrors() wire.Table[Entry] {
-	return wire.Table[Entry]{Codes: map[cerrors.Code]Entry{
+	return commonErrors().With(wire.Table[Entry]{Codes: map[cerrors.Code]Entry{
 		cerrors.NotFound:           {http.StatusNotFound, "NoSuchResource"},
 		cerrors.AlreadyExists:      {http.StatusConflict, "EntityAlreadyExists"},
-		cerrors.InvalidArgument:    {http.StatusBadRequest, codeInvalidArgument},
 		cerrors.FailedPrecondition: {http.StatusPreconditionFailed, "PreconditionFailed"},
-		cerrors.PermissionDenied:   {http.StatusForbidden, codeAccessDenied},
 		cerrors.Throttled:          {http.StatusBadRequest, "Throttling"},
 		cerrors.Internal:           {http.StatusInternalServerError, "InternalFailure"},
-		cerrors.Unimplemented:      {http.StatusNotImplemented, codeNotImplemented},
 		cerrors.ResourceExhausted:  {http.StatusBadRequest, "LimitExceeded"},
-		cerrors.Unavailable:        {http.StatusServiceUnavailable, codeServiceUnavailable},
 		cerrors.Unauthenticated:    {http.StatusForbidden, "InvalidClientTokenId"},
 		cerrors.Aborted:            {http.StatusConflict, "ConcurrentModification"},
-	}}
+	}})
 }
 
 type s3Error struct {
