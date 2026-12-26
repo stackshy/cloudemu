@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"google.golang.org/api/googleapi"
@@ -14,22 +15,24 @@ import (
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/persist"
 	gcpprovider "github.com/stackshy/cloudemu/v2/providers/gcp"
+	"github.com/stackshy/cloudemu/v2/server"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	cloudrunsrv "github.com/stackshy/cloudemu/v2/server/gcp/cloudrun"
 )
 
 // TestOperationPollReplaysOrIs404 pins GRUN-01: polling a create operation
 // returns the stored operation with its typed Service response, and a name
-// that was never minted is 404, both for the standalone handler and the full
-// server (where the operation lives in the shared registry).
+// that was never minted is 404, both for the standalone handlers and the full
+// server.
 func TestOperationPollReplaysOrIs404(t *testing.T) {
 	tests := []struct {
 		name    string
 		handler func(*gcpprovider.Provider) http.Handler
 	}{
 		{name: "standalone handler", handler: func(c *gcpprovider.Provider) http.Handler {
-			return cloudrunsrv.New(c.CloudRun)
+			return server.MustNew(server.Gates{Cloud: "gcp"}, cloudrunsrv.New(c.CloudRun), cloudrunsrv.NewOperations(c.Operations))
 		}},
 		{name: "full server", handler: func(c *gcpprovider.Provider) http.Handler {
 			return gcpserver.NewFromProvider(c)
@@ -76,4 +79,76 @@ func TestOperationPollReplaysOrIs404(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestRunOperationsAfterRestore: operations are polled and listed, in creation
+// order, from a server on the restored state.
+func TestRunOperationsAfterRestore(t *testing.T) {
+	src := cloudemu.NewGCP(config.WithContainerEngine(nil))
+	services := runServices(t, src)
+
+	var names []string
+
+	for _, id := range []string{"one", "two"} {
+		op, err := services.Services.Create(parent, sdkService()).ServiceId(id).Context(t.Context()).Do()
+		if err != nil {
+			t.Fatalf("Services.Create: %v", err)
+		}
+
+		names = append(names, op.Name)
+	}
+
+	ops := runServices(t, restored(t, src)).Operations
+
+	list, err := ops.List(parent).Context(t.Context()).Do()
+	if err != nil || len(list.Operations) != 2 || list.Operations[0].Name != names[0] || list.Operations[1].Name != names[1] {
+		t.Fatalf("Operations.List = %+v, %v; want %v", list, err, names)
+	}
+
+	got, err := ops.Get(names[1]).Context(t.Context()).Do()
+	if err != nil || !got.Done || !strings.Contains(string(got.Response), parent+"/services/two") {
+		t.Fatalf("Operations.Get = %+v, %v", got, err)
+	}
+}
+
+func runServices(t *testing.T, p *gcpprovider.Provider) *run.ProjectsLocationsService {
+	t.Helper()
+
+	ts := httptest.NewServer(gcpserver.NewFromProvider(p))
+	t.Cleanup(ts.Close)
+
+	svc, err := run.NewService(t.Context(), option.WithEndpoint(ts.URL), option.WithoutAuthentication())
+	if err != nil {
+		t.Fatalf("run.NewService: %v", err)
+	}
+
+	return svc.Projects.Locations
+}
+
+// restored returns a new provider with the state of src.
+func restored(t *testing.T, src *gcpprovider.Provider) *gcpprovider.Provider {
+	t.Helper()
+
+	dst := cloudemu.NewGCP()
+
+	from, err := src.SnapshotServices()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	to, err := dst.SnapshotServices()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	snap, err := persist.ExportAll(t.Context(), map[string]persist.Services{"gcp": from}, persist.Options{})
+	if err != nil {
+		t.Fatalf("export: %v", err)
+	}
+
+	if err := persist.RestoreAll(t.Context(), &snap, map[string]persist.Services{"gcp": to}); err != nil {
+		t.Fatalf("restore: %v", err)
+	}
+
+	return dst
 }
