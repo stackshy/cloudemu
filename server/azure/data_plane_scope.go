@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server"
+	eventgridsrv "github.com/stackshy/cloudemu/v2/server/azure/eventgrid"
 	keyvaultsrv "github.com/stackshy/cloudemu/v2/server/azure/keyvault"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -36,6 +37,7 @@ func dataPlaneKinds() map[string]scope.DataPlaneKind {
 			Service: scope.DataPlaneDatabricks, HostSuffix: []string{databricksHostSuffix}, Header: databricksHeader,
 			Parse: databricksWorkspace,
 		},
+		{Service: scope.DataPlaneEventGrid, HostSuffix: eventgridsrv.HostSuffixes(), KeepCase: true, Parse: hostLabel},
 		{Service: scope.DataPlaneKeyVault, HostSuffix: keyvaultsrv.HostSuffixes(), KeepCase: true, Parse: hostLabel},
 		{Service: scope.DataPlaneKusto, HostSuffix: []string{kustoHostSuffix}, Parse: kustoCluster},
 		{

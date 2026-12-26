@@ -11,6 +11,7 @@ import (
 	egprov "github.com/stackshy/cloudemu/v2/providers/azure/eventgrid"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -87,27 +88,31 @@ func parseNamespaceOp(path string) (namespaceOp, bool) {
 	return namespaceOp{}, false
 }
 
-// claims accepts POSTs to a namespace topic or subscription operation on an
-// Event Grid host.
-func (*NamespaceDataPlaneHandler) claims(r *http.Request) bool {
-	if r.Method != http.MethodPost || topicFromHost(r.Host) == "" {
-		return false
-	}
-
+// isNamespaceOp reports whether r addresses a namespace topic or subscription
+// operation.
+func isNamespaceOp(r *http.Request) bool {
 	_, ok := parseNamespaceOp(r.URL.Path)
 
 	return ok
 }
 
 // Routes declares the namespace topic operations on an Event Grid host.
-func (h *NamespaceDataPlaneHandler) Routes() []server.Route {
+func (*NamespaceDataPlaneHandler) Routes() []server.Route {
+	suffixes := HostSuffixes()
+
+	hosts := make([]string, len(suffixes))
+	for i, s := range suffixes {
+		hosts[i] = "*" + s
+	}
+
 	return []server.Route{{
-		Service: providerName, Match: server.Match{Hosts: []string{"*eventgrid*"}, Methods: []string{http.MethodPost}}, Owns: h.claims,
+		Service: providerName, DataPlane: scope.DataPlaneEventGrid,
+		Match: server.Match{Hosts: hosts, Methods: []string{http.MethodPost}}, Owns: isNamespaceOp,
 	}}
 }
 
 func (h *NamespaceDataPlaneHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	ns := topicFromHost(r.Host)
+	ns := hostResource(r)
 	op, _ := parseNamespaceOp(r.URL.Path)
 
 	k1, k2, err := h.queues.NamespaceKeysByName(ns)

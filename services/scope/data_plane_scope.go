@@ -10,6 +10,7 @@ import (
 const (
 	DataPlaneCosmos     = "cosmos"
 	DataPlaneDatabricks = "databricks"
+	DataPlaneEventGrid  = "eventgrid"
 	DataPlaneKeyVault   = "keyvault"
 	DataPlaneKusto      = "kusto"
 	DataPlaneSearch     = "search"

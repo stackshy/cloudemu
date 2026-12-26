@@ -12,6 +12,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // publishPath is the data-plane publish path a topic endpoint exposes:
@@ -65,33 +66,29 @@ func (*PublishHandler) claims(r *http.Request) bool {
 // Routes declares the event publish path.
 func (p *PublishHandler) Routes() []server.Route {
 	return []server.Route{{
-		Service: providerName, Match: server.Match{Template: publishPath, Methods: []string{http.MethodPost}}, Owns: p.claims,
+		Service: providerName, DataPlane: scope.DataPlaneEventGrid,
+		Match: server.Match{Template: publishPath, Methods: []string{http.MethodPost}}, Owns: p.claims,
 	}}
 }
 
-// topicFromHost extracts the topic name from an Event Grid topic host of the
-// form {topic}.{region}-1.eventgrid.azure.net.
-func topicFromHost(host string) string {
-	if i := strings.IndexByte(host, ':'); i >= 0 {
-		host = host[:i]
-	}
+// HostSuffixes returns the DNS suffixes of the topic and namespace endpoints in
+// every cloud, each with its leading dot.
+func HostSuffixes() []string {
+	return []string{".eventgrid.azure.net", ".eventgrid.azure.cn", ".eventgrid.azure.us"}
+}
 
-	label, _, ok := strings.Cut(host, ".")
-	if !ok {
-		return ""
-	}
+// hostResource returns the topic or namespace the request's host names, or ""
+// when the host is not an Event Grid endpoint.
+func hostResource(r *http.Request) string {
+	req, _ := scope.FromContext(r.Context())
 
-	if !strings.Contains(host, "eventgrid") {
-		return ""
-	}
-
-	return label
+	return req.DataPlane.Key
 }
 
 // ServeHTTP authenticates the publisher, decodes the batch in the topic's input
 // schema and publishes it to the topic named by the request Host.
 func (p *PublishHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	topic := topicFromHost(r.Host)
+	topic := hostResource(r)
 	if topic == "" {
 		azurearm.WriteError(w, http.StatusBadRequest, "InvalidRequest",
 			"publish host must be {topic}.{region}-1.eventgrid.azure.net")
