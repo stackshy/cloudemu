@@ -1,8 +1,12 @@
 package iam_test
 
 import (
+	"fmt"
 	"net/http"
+	"net/url"
 	"testing"
+
+	iamv1 "google.golang.org/api/iam/v1"
 )
 
 // roleLists are the paths of the methods that list roles with query parameters.
@@ -52,5 +56,94 @@ func TestInvalidRoleViewIsRejected(t *testing.T) {
 
 	if code, out = query("FULL"); code != http.StatusOK {
 		t.Errorf("queryGrantableRoles view FULL = HTTP %d %v", code, out)
+	}
+}
+
+// TestPageTokenIsBoundToItsRequest pins GCP-081: a page token continues only
+// the list it came from, though the page size may change.
+func TestPageTokenIsBoundToItsRequest(t *testing.T) {
+	svc := newSDKService(t)
+	other := "projects/other-project"
+
+	for _, parent := range []string{"projects/" + testProject, other} {
+		for i := range 3 {
+			if _, err := svc.Projects.Roles.Create(parent, &iamv1.CreateRoleRequest{
+				RoleId: fmt.Sprintf("paged_%d", i),
+				Role:   &iamv1.Role{Title: "paged", IncludedPermissions: []string{"storage.buckets.get"}},
+			}).Do(); err != nil {
+				t.Fatalf("create role: %v", err)
+			}
+
+			if _, err := svc.Projects.ServiceAccounts.Create(parent, &iamv1.CreateServiceAccountRequest{
+				AccountId: fmt.Sprintf("paged-%d", i),
+			}).Do(); err != nil {
+				t.Fatalf("create account: %v", err)
+			}
+		}
+	}
+
+	get := func(path string) func(string) (int, map[string]any) {
+		return func(params string) (int, map[string]any) {
+			return iamCall(t, svc, http.MethodGet, path+"?"+params, "", "")
+		}
+	}
+
+	// Each case lists with from, then sends its token to a request that differs.
+	project := "/v1/projects/" + testProject
+	for _, tc := range []struct {
+		name     string
+		from, to func(string) (int, map[string]any)
+		params   string // extra parameters of the second request
+	}{
+		{"predefined roles view", get("/v1/roles"), get("/v1/roles"), "&view=FULL"},
+		{"project roles view", get(project + "/roles"), get(project + "/roles"), "&view=FULL"},
+		{"project roles showDeleted", get(project + "/roles"), get(project + "/roles"), "&showDeleted=true"},
+		{"another project's roles", get(project + "/roles"), get("/v1/" + other + "/roles"), ""},
+		{"predefined to project roles", get("/v1/roles"), get(project + "/roles"), ""},
+		{"another project's accounts", get(project + "/serviceAccounts"), get("/v1/" + other + "/serviceAccounts"), ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			code, out := tc.from("pageSize=1")
+			token, _ := out["nextPageToken"].(string)
+
+			if code != http.StatusOK || token == "" {
+				t.Fatalf("first page = HTTP %d %v", code, out)
+			}
+
+			query := "pageToken=" + url.QueryEscape(token)
+
+			code, out = tc.to("pageSize=1&" + query + tc.params)
+			requireErrorBody(t, code, out, fmt.Sprintf(
+				"Invalid value for page_token: %q. Except for page_size, all arguments must match the call that returned the token.", token))
+
+			if code, out = tc.from("pageSize=2&" + query); code != http.StatusOK {
+				t.Errorf("same list with another page size = HTTP %d %v", code, out)
+			}
+		})
+	}
+
+	post := func(path, resource, token, extra string) (int, map[string]any) {
+		return iamCall(t, svc, http.MethodPost, path, `{"fullResourceName":"//cloudresourcemanager.googleapis.com/`+resource+
+			`","pageSize":1,"pageToken":"`+token+`"`+extra+`}`, "")
+	}
+
+	for _, path := range []string{"/v1/roles:queryGrantableRoles", "/v1/permissions:queryTestablePermissions"} {
+		_, out := post(path, "projects/"+testProject, "", "")
+		token, _ := out["nextPageToken"].(string)
+
+		if code, got := post(path, other, token, ""); code != http.StatusBadRequest {
+			t.Errorf("%s with another resource's token = HTTP %d %v", path, code, got)
+		}
+
+		if code, got := post(path, "projects/"+testProject, token, ""); code != http.StatusOK {
+			t.Errorf("%s with its own token = HTTP %d %v", path, code, got)
+		}
+	}
+
+	_, out := post("/v1/roles:queryGrantableRoles", "projects/"+testProject, "", "")
+	token, _ := out["nextPageToken"].(string)
+
+	if code, got := post("/v1/roles:queryGrantableRoles", "projects/"+testProject, token, `,"view":"FULL"`); code != http.StatusBadRequest {
+		t.Errorf("queryGrantableRoles with another view's token = HTTP %d %v", code, got)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 
 	rolecatalog "github.com/stackshy/cloudemu/v2/providers/gcp/iam/catalog"
@@ -92,17 +93,20 @@ func (h *Handler) listGlobalRoles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	window, ok := queryPage(w, r, defaultRolesListPage, maxRolesListPage)
+	full, ok := wantsFullView(w, q.Get("view"))
 	if !ok {
 		return
 	}
 
-	// Predefined roles are never deleted, so the value only has to be valid.
-	if _, ok = queryBool(w, q, showDeletedParam); !ok {
+	// Predefined roles are never deleted, so showDeleted changes no result.
+	showDeleted, ok := queryBool(w, q, showDeletedParam)
+	if !ok {
 		return
 	}
 
-	full, ok := wantsFullView(w, q.Get("view"))
+	key := listKey(globalRolesPath, strconv.FormatBool(full), strconv.FormatBool(showDeleted))
+
+	window, ok := queryPage(w, r, key, defaultRolesListPage, maxRolesListPage)
 	if !ok {
 		return
 	}
@@ -143,12 +147,14 @@ func (h *Handler) queryGrantableRoles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	window, ok := newPageRequest(w, in.PageSize, in.PageToken, defaultGrantablePage, maxGrantablePage)
+	full, ok := wantsFullView(w, in.View)
 	if !ok {
 		return
 	}
 
-	full, ok := wantsFullView(w, in.View)
+	key := listKey(queryGrantablePath, in.FullResourceName, strconv.FormatBool(full))
+
+	window, ok := newPageRequest(w, key, in.PageSize, in.PageToken, defaultGrantablePage, maxGrantablePage)
 	if !ok {
 		return
 	}
@@ -231,7 +237,9 @@ func (*Handler) queryTestablePermissions(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	window, ok := newPageRequest(w, in.PageSize, in.PageToken, defaultTestablePage, maxTestablePage)
+	key := listKey(queryTestablePath, in.FullResourceName)
+
+	window, ok := newPageRequest(w, key, in.PageSize, in.PageToken, defaultTestablePage, maxTestablePage)
 	if !ok {
 		return
 	}

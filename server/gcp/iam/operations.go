@@ -48,6 +48,8 @@ const (
 	defaultAccountsPage = 20
 	maxAccountsPage     = 100
 	pageSizeBits        = 32 // page_size is a proto int32
+	listKeyBytes        = 9
+	pageTokenSep        = ":"
 )
 
 // --- ServiceAccounts ---
@@ -125,7 +127,7 @@ func (h *Handler) getServiceAccount(w http.ResponseWriter, r *http.Request, proj
 // can see". We treat it as match-all because there's no concept of caller
 // identity in the emulator.
 func (h *Handler) listServiceAccounts(w http.ResponseWriter, r *http.Request, project string) {
-	window, ok := queryPage(w, r, defaultAccountsPage, maxAccountsPage)
+	window, ok := queryPage(w, r, listKey(serviceAccountsSeg, project), defaultAccountsPage, maxAccountsPage)
 	if !ok {
 		return
 	}
@@ -334,11 +336,6 @@ func (h *Handler) getRole(w http.ResponseWriter, r *http.Request, project, roleI
 }
 
 func (h *Handler) listRoles(w http.ResponseWriter, r *http.Request, project string) {
-	window, ok := queryPage(w, r, defaultRolesListPage, maxRolesListPage)
-	if !ok {
-		return
-	}
-
 	q := r.URL.Query()
 
 	full, ok := wantsFullView(w, q.Get("view"))
@@ -347,6 +344,13 @@ func (h *Handler) listRoles(w http.ResponseWriter, r *http.Request, project stri
 	}
 
 	showDeleted, ok := queryBool(w, q, showDeletedParam)
+	if !ok {
+		return
+	}
+
+	key := listKey(rolesSeg, project, strconv.FormatBool(full), strconv.FormatBool(showDeleted))
+
+	window, ok := queryPage(w, r, key, defaultRolesListPage, maxRolesListPage)
 	if !ok {
 		return
 	}
@@ -1100,17 +1104,31 @@ func paginate[T any](items []T, p pageRequest) (page []T, nextToken string) {
 		return items[p.offset:], ""
 	}
 
-	return items[p.offset:end], encodePageToken(end)
+	return items[p.offset:end], encodePageToken(p.key, end)
 }
 
 // pageRequest is the window of a list a request asks for.
 type pageRequest struct {
+	key          string // listKey of the request
 	size, offset int
+}
+
+// listKey identifies a list by its method and by every argument but the page
+// size and token. A page token carries the key of the list it continues.
+// https://google.aip.dev/158
+func listKey(method string, args ...string) string {
+	h := sha256.New()
+
+	for _, part := range append([]string{method}, args...) {
+		h.Write([]byte(strconv.Quote(part)))
+	}
+
+	return base64.RawStdEncoding.EncodeToString(h.Sum(nil)[:listKeyBytes])
 }
 
 // queryPage reads the pageSize and pageToken query parameters. It writes a 400
 // and returns false for an invalid one.
-func queryPage(w http.ResponseWriter, r *http.Request, def, limit int) (pageRequest, bool) {
+func queryPage(w http.ResponseWriter, r *http.Request, key string, def, limit int) (pageRequest, bool) {
 	q := r.URL.Query()
 	size := int64(0)
 
@@ -1123,13 +1141,13 @@ func queryPage(w http.ResponseWriter, r *http.Request, def, limit int) (pageRequ
 		}
 	}
 
-	return newPageRequest(w, int32(size), q.Get("pageToken"), def, limit)
+	return newPageRequest(w, key, int32(size), q.Get("pageToken"), def, limit)
 }
 
 // newPageRequest applies the default to a zero size and the limit to a larger
-// one. It writes a 400 and returns false for a negative size or a token this
-// server did not issue.
-func newPageRequest(w http.ResponseWriter, size int32, token string, def, limit int) (pageRequest, bool) {
+// one. It writes a 400 and returns false for a negative size, a token this
+// server did not issue, or a token of a list other than key.
+func newPageRequest(w http.ResponseWriter, key string, size int32, token string, def, limit int) (pageRequest, bool) {
 	if size < 0 {
 		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT",
 			"Invalid value for page_size: "+strconv.Itoa(int(size))+". It must not be negative.")
@@ -1141,35 +1159,42 @@ func newPageRequest(w http.ResponseWriter, size int32, token string, def, limit 
 		n = def
 	}
 
-	offset, ok := decodePageToken(token)
+	if token == "" {
+		return pageRequest{key: key, size: min(n, limit)}, true
+	}
+
+	tokenKey, offset, ok := decodePageToken(token)
 	if !ok {
 		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT",
 			"Invalid value for page_token: "+strconv.Quote(token)+".")
 		return pageRequest{}, false
 	}
 
-	return pageRequest{size: min(n, limit), offset: offset}, true
-}
-
-// encodePageToken/decodePageToken carry a slice offset as an opaque base64 token.
-// Decoding accepts only what encoding emits; no token means the first page.
-func encodePageToken(offset int) string {
-	return base64.StdEncoding.EncodeToString([]byte(strconv.Itoa(offset)))
-}
-
-func decodePageToken(tok string) (offset int, ok bool) {
-	if tok == "" {
-		return 0, true
+	if tokenKey != key {
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Invalid value for page_token: "+strconv.Quote(token)+
+			". Except for page_size, all arguments must match the call that returned the token.")
+		return pageRequest{}, false
 	}
 
+	return pageRequest{key: key, size: min(n, limit), offset: offset}, true
+}
+
+// encodePageToken/decodePageToken carry a listKey and a slice offset as an
+// opaque base64 token. Decoding accepts only what encoding emits.
+func encodePageToken(key string, offset int) string {
+	return base64.StdEncoding.EncodeToString([]byte(key + pageTokenSep + strconv.Itoa(offset)))
+}
+
+func decodePageToken(tok string) (key string, offset int, ok bool) {
 	b, err := base64.StdEncoding.DecodeString(tok)
 	if err != nil {
-		return 0, false
+		return "", 0, false
 	}
 
-	offset, err = strconv.Atoi(string(b))
+	key, rawOffset, _ := strings.Cut(string(b), pageTokenSep)
+	offset, err = strconv.Atoi(rawOffset)
 
-	return offset, err == nil && offset > 0 && encodePageToken(offset) == tok
+	return key, offset, err == nil && offset > 0 && encodePageToken(key, offset) == tok
 }
 
 // writeCErr maps canonical cloudemu errors to GCP JSON error envelopes.
