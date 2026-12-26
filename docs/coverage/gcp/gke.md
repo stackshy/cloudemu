@@ -3,11 +3,12 @@
 
 provider-native `gke` wire service (GCP-only) · no portable driver · [GCP index](./README.md)
 
-## Operations (32)
+## Operations (33)
 
 | Operation | Description |
 | --- | --- |
 | `CancelOperation` |  |
+| `ClusterCA` |  |
 | `CompleteIPRotation` |  |
 | `CreateCluster` |  |
 | `CreateNodePool` |  |
