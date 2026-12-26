@@ -26,6 +26,33 @@ GCP's `messagequeue` service · portable interface `driver.MessageQueue` · [GCP
 
 Discovered by type assertion; only some providers implement these.
 
+### PubSubCursors
+
+PubSubCursors reads and moves the cursors of subscriptions, for snapshots and
+
+| Operation | Description |
+| --- | --- |
+| `NeededFrom` | NeededFrom is the first index of a topic's log that a subscription or the |
+| `SeekSubscription` | SeekSubscription replaces what the subscription has acknowledged. |
+| `SeekSubscriptionToTime` | SeekSubscriptionToTime acknowledges what was published before t, and |
+| `SubscriptionCursor` |  |
+| `SubscriptionTopic` | SubscriptionTopic is the topic whose log the subscription reads, also |
+
+### PubSubDeliveries
+
+PubSubDeliveries hands messages to push endpoints and Eventarc triggers and
+
+| Operation | Description |
+| --- | --- |
+| `AckPushed` | AckPushed acknowledges a message a push endpoint accepted. |
+| `AddTriggerSubscription` | AddTriggerSubscription subscribes an Eventarc trigger to a topic. Both |
+| `LeaseTriggerMessages` | LeaseTriggerMessages leases up to limit messages that are due at now. next |
+| `PushTargets` | PushTargets lists the subscriptions the message at that index of a |
+| `ReleaseTriggerLeases` | ReleaseTriggerLeases voids every lease. |
+| `SettleTriggerDelivery` | SettleTriggerDelivery ends a lease. When the message was not accepted, |
+| `TriggerDelivery` | TriggerDelivery resolves a lease, or drops it when the message needs no |
+| `TriggerSubscriptions` |  |
+
 ### PubSubSchemas
 
 PubSubSchemas is the GCP Pub/Sub schema surface. Names are looked up in the
@@ -41,6 +68,26 @@ PubSubSchemas is the GCP Pub/Sub schema surface. Names are looked up in the
 | `ListSchemas` |  |
 | `RollbackSchema` | RollbackSchema adds a revision that copies an earlier one. |
 | `ValidateSchema` | ValidateSchema reports why a definition is not acceptable. |
+
+### PubSubSubscriptions
+
+PubSubSubscriptions is the GCP Pub/Sub subscription surface. Names are looked
+
+| Operation | Description |
+| --- | --- |
+| `Acknowledge` | Acknowledge ends the leases the ack ids name. An id without a live lease |
+| `CreateSubscription` | CreateSubscription subscribes to a topic. Only messages published from |
+| `DeleteSubscription` |  |
+| `DetachSubscription` | DetachSubscription ends the delivery of messages to a subscription. |
+| `GetSubscription` |  |
+| `GetSubscriptionIAMPolicy` |  |
+| `ListSubscriptions` |  |
+| `ListTopicSubscriptions` | ListTopicSubscriptions lists the subscriptions of a topic, which may be in |
+| `ModifyAckDeadline` | ModifyAckDeadline restarts the leases with a new deadline. 0 returns the |
+| `ModifyPushConfig` |  |
+| `Pull` | Pull leases up to maxMessages messages for the ack deadline. |
+| `SetSubscriptionIAMPolicy` | SetSubscriptionIAMPolicy replaces the policy under the etag rule of |
+| `UpdateSubscription` | UpdateSubscription applies the named fields of settings. |
 
 ### PubSubTopicLogs
 

@@ -20,6 +20,7 @@ const verbList = "list"
 // cloudFlag is the cloud filter: a flag, a query key and a word of a printed line.
 const (
 	cloudFlag     = "cloud"
+	serviceFlag   = "service"
 	nativeFlag    = "native"
 	operationFlag = "operation"
 )
@@ -54,7 +55,7 @@ func runInject(args []string) error {
 func faultFlagSet(name string, f *admin.FaultFilter) *flag.FlagSet {
 	fs := newFlagSet(name)
 	fs.StringVar(&f.Cloud, cloudFlag, "", "")
-	fs.StringVar(&f.Service, "service", "", "")
+	fs.StringVar(&f.Service, serviceFlag, "", "")
 	fs.StringVar(&f.Native, nativeFlag, "", "")
 
 	return fs
@@ -137,7 +138,7 @@ func injectClear(home string, args []string) error {
 	q := url.Values{}
 
 	for k, v := range map[string]string{
-		cloudFlag: filter.Cloud, "service": filter.Service, nativeFlag: filter.Native, operationFlag: operation,
+		cloudFlag: filter.Cloud, serviceFlag: filter.Service, nativeFlag: filter.Native, operationFlag: operation,
 	} {
 		if v != "" {
 			q.Set(k, v)
@@ -180,7 +181,7 @@ func injectLine(r *admin.InjectRule) string {
 func filterText(f admin.FaultFilter, operation string) string {
 	var out []string
 
-	for _, kv := range [][2]string{{cloudFlag, f.Cloud}, {"service", f.Service}, {nativeFlag, f.Native}, {operationFlag, operation}} {
+	for _, kv := range [][2]string{{cloudFlag, f.Cloud}, {serviceFlag, f.Service}, {nativeFlag, f.Native}, {operationFlag, operation}} {
 		if kv[1] != "" {
 			out = append(out, kv[0]+"="+kv[1])
 		}

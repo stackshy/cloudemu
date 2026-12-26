@@ -168,6 +168,9 @@ func (a *API) GetIntegrationRuntime(ctx context.Context, ws driver.WorkspaceRef,
 }
 
 func (a *API) GetSQLControl(ctx context.Context, ws driver.WorkspaceRef) (*driver.SQLControl, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetSQLControl(ctx, ws)
 	}
@@ -303,6 +306,9 @@ func (a *API) ResumeSQLPool(ctx context.Context, ws driver.WorkspaceRef, name st
 }
 
 func (a *API) SetSQLControl(ctx context.Context, ws driver.WorkspaceRef, desired driver.SettingState) (*driver.SQLControl, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SetSQLControl(ctx, ws, desired)
 	}
@@ -313,6 +319,9 @@ func (a *API) SetSQLControl(ctx context.Context, ws driver.WorkspaceRef, desired
 }
 
 func (a *API) SetSQLPoolEncryption(ctx context.Context, ws driver.WorkspaceRef, name string, state driver.SettingState) (*driver.SQLPool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SetSQLPoolEncryption(ctx, ws, name, state)
 	}
@@ -325,6 +334,9 @@ func (a *API) SetSQLPoolEncryption(ctx context.Context, ws driver.WorkspaceRef, 
 }
 
 func (a *API) SetSQLPoolGeoBackup(ctx context.Context, ws driver.WorkspaceRef, name string, state driver.SettingState) (*driver.SQLPool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SetSQLPoolGeoBackup(ctx, ws, name, state)
 	}

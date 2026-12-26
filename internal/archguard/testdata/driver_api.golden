@@ -2458,6 +2458,7 @@ services/loadbalancer/driver.AzureLoadBalancers.DeleteAzureLBNatRule(context.Con
 services/loadbalancer/driver.AzureLoadBalancers.DeleteAzureLoadBalancer(context.Context, string, string) error
 services/loadbalancer/driver.AzureLoadBalancers.GetAzureLoadBalancer(context.Context, string, string) (*AzureLoadBalancer, error)
 services/loadbalancer/driver.AzureLoadBalancers.ListAzureLoadBalancers(context.Context, string) ([]AzureLoadBalancer, error)
+services/loadbalancer/driver.AzureLoadBalancers.PurgeAzureLoadBalancer(context.Context, string, string) error
 services/loadbalancer/driver.AzureLoadBalancers.UpsertAzureLBBackendPool(context.Context, string, string, string) (*AzureLoadBalancer, error)
 services/loadbalancer/driver.AzureLoadBalancers.UpsertAzureLBNatRule(context.Context, string, string, string, AzureLBNatRule) (*AzureLoadBalancer, error)
 services/loadbalancer/driver.CapacityReservationManager.DescribeCapacityReservation(context.Context, string) (*CapacityReservation, error)
@@ -2771,6 +2772,19 @@ services/messagequeue/driver.MessageQueue.ReceiveMessagesWithOptions(context.Con
 services/messagequeue/driver.MessageQueue.SendMessage(context.Context, SendMessageInput) (*SendMessageOutput, error)
 services/messagequeue/driver.MessageQueue.SendMessageBatch(context.Context, string, []BatchSendEntry) (*BatchSendResult, error)
 services/messagequeue/driver.MessageQueue.SetQueueAttributes(context.Context, string, map[string]int) error
+services/messagequeue/driver.PubSubCursors.NeededFrom(string, string) int
+services/messagequeue/driver.PubSubCursors.SeekSubscription(string, string, map[int]bool) error
+services/messagequeue/driver.PubSubCursors.SeekSubscriptionToTime(string, string, time.Time) error
+services/messagequeue/driver.PubSubCursors.SubscriptionCursor(string, string) (*PubSubCursor, error)
+services/messagequeue/driver.PubSubCursors.SubscriptionTopic(string, string) (string, string, bool)
+services/messagequeue/driver.PubSubDeliveries.AckPushed(string, string, int)
+services/messagequeue/driver.PubSubDeliveries.AddTriggerSubscription(string, string, string) error
+services/messagequeue/driver.PubSubDeliveries.LeaseTriggerMessages(string, string, time.Time, int) ([]PubSubTriggerLease, time.Time)
+services/messagequeue/driver.PubSubDeliveries.PushTargets(string, string, int) []PubSubPushTarget
+services/messagequeue/driver.PubSubDeliveries.ReleaseTriggerLeases()
+services/messagequeue/driver.PubSubDeliveries.SettleTriggerDelivery(context.Context, PubSubTriggerLease, bool) (time.Time, bool)
+services/messagequeue/driver.PubSubDeliveries.TriggerDelivery(PubSubTriggerLease) (*PubSubTriggerDelivery, bool)
+services/messagequeue/driver.PubSubDeliveries.TriggerSubscriptions() []PubSubPushTarget
 services/messagequeue/driver.PubSubSchemas.CommitSchema(context.Context, string, PubSubSchemaDefinition) (*PubSubSchema, error)
 services/messagequeue/driver.PubSubSchemas.CreateSchema(context.Context, string, PubSubSchemaDefinition) (*PubSubSchema, error)
 services/messagequeue/driver.PubSubSchemas.DeleteSchema(context.Context, string) error
@@ -2780,6 +2794,19 @@ services/messagequeue/driver.PubSubSchemas.ListSchemaRevisions(context.Context, 
 services/messagequeue/driver.PubSubSchemas.ListSchemas(context.Context) ([]PubSubSchema, error)
 services/messagequeue/driver.PubSubSchemas.RollbackSchema(context.Context, string, string) (*PubSubSchema, error)
 services/messagequeue/driver.PubSubSchemas.ValidateSchema(context.Context, PubSubSchemaDefinition) error
+services/messagequeue/driver.PubSubSubscriptions.Acknowledge(context.Context, string, []string) ([]string, error)
+services/messagequeue/driver.PubSubSubscriptions.CreateSubscription(context.Context, string, *PubSubSubscriptionSettings) (*PubSubSubscription, error)
+services/messagequeue/driver.PubSubSubscriptions.DeleteSubscription(context.Context, string) error
+services/messagequeue/driver.PubSubSubscriptions.DetachSubscription(context.Context, string) error
+services/messagequeue/driver.PubSubSubscriptions.GetSubscription(context.Context, string) (*PubSubSubscription, error)
+services/messagequeue/driver.PubSubSubscriptions.GetSubscriptionIAMPolicy(context.Context, string) (*PubSubIAMPolicy, error)
+services/messagequeue/driver.PubSubSubscriptions.ListSubscriptions(context.Context) ([]PubSubSubscription, error)
+services/messagequeue/driver.PubSubSubscriptions.ListTopicSubscriptions(context.Context, string) ([]PubSubSubscription, error)
+services/messagequeue/driver.PubSubSubscriptions.ModifyAckDeadline(context.Context, string, []string, int) ([]string, error)
+services/messagequeue/driver.PubSubSubscriptions.ModifyPushConfig(context.Context, string, json.RawMessage) error
+services/messagequeue/driver.PubSubSubscriptions.Pull(context.Context, string, int) ([]PubSubReceivedMessage, error)
+services/messagequeue/driver.PubSubSubscriptions.SetSubscriptionIAMPolicy(context.Context, string, *PubSubIAMPolicy) (*PubSubIAMPolicy, error)
+services/messagequeue/driver.PubSubSubscriptions.UpdateSubscription(context.Context, string, *PubSubSubscriptionSettings, []string) (*PubSubSubscription, error)
 services/messagequeue/driver.PubSubTopicLogs.AppendMessages(string, string, []PubSubMessage) PubSubTopicLog
 services/messagequeue/driver.PubSubTopicLogs.TopicLog(string, string) PubSubTopicLog
 services/messagequeue/driver.PubSubTopicLogs.TrimTopicLog(string, string, int)
@@ -2915,6 +2942,7 @@ services/networking/driver.AzureApplicationSecurityGroups.DeleteAzureApplication
 services/networking/driver.AzureApplicationSecurityGroups.GetAzureApplicationSecurityGroup(context.Context, string, string) (AzureApplicationSecurityGroup, bool)
 services/networking/driver.AzureApplicationSecurityGroups.ListAzureApplicationSecurityGroups(context.Context, string) []AzureApplicationSecurityGroup
 services/networking/driver.AzureApplicationSecurityGroups.PutAzureApplicationSecurityGroup(context.Context, AzureApplicationSecurityGroup) AzureApplicationSecurityGroup
+services/networking/driver.AzureEffectiveRoutes.ListAzureEffectiveRoutes(context.Context, string, string) ([]AzureEffectiveRoute, error)
 services/networking/driver.AzureNetworkGateways.DeleteAzureLocalNetworkGateway(context.Context, string, string) bool
 services/networking/driver.AzureNetworkGateways.DeleteAzureVirtualNetworkGateway(context.Context, string, string) bool
 services/networking/driver.AzureNetworkGateways.DeleteAzureVirtualNetworkGatewayConnection(context.Context, string, string) bool

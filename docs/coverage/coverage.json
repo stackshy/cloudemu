@@ -4905,9 +4905,6 @@
         "name": "SetStackPolicy"
       },
       {
-        "name": "TickPhase"
-      },
-      {
         "name": "UpdateStack"
       },
       {
@@ -13268,13 +13265,18 @@
             "doc": "DeleteAzureLBNatRule removes a single inbound NAT rule by name, leaving"
           },
           {
-            "name": "DeleteAzureLoadBalancer"
+            "name": "DeleteAzureLoadBalancer",
+            "doc": "DeleteAzureLoadBalancer removes the load balancer. While a network"
           },
           {
             "name": "GetAzureLoadBalancer"
           },
           {
             "name": "ListAzureLoadBalancers"
+          },
+          {
+            "name": "PurgeAzureLoadBalancer",
+            "doc": "PurgeAzureLoadBalancer removes the load balancer even while a network"
           },
           {
             "name": "UpsertAzureLBBackendPool",
@@ -14754,6 +14756,68 @@
         ]
       },
       {
+        "name": "PubSubCursors",
+        "doc": "PubSubCursors reads and moves the cursors of subscriptions, for snapshots and",
+        "operations": [
+          {
+            "name": "NeededFrom",
+            "doc": "NeededFrom is the first index of a topic's log that a subscription or the"
+          },
+          {
+            "name": "SeekSubscription",
+            "doc": "SeekSubscription replaces what the subscription has acknowledged."
+          },
+          {
+            "name": "SeekSubscriptionToTime",
+            "doc": "SeekSubscriptionToTime acknowledges what was published before t, and"
+          },
+          {
+            "name": "SubscriptionCursor"
+          },
+          {
+            "name": "SubscriptionTopic",
+            "doc": "SubscriptionTopic is the topic whose log the subscription reads, also"
+          }
+        ]
+      },
+      {
+        "name": "PubSubDeliveries",
+        "doc": "PubSubDeliveries hands messages to push endpoints and Eventarc triggers and",
+        "operations": [
+          {
+            "name": "AckPushed",
+            "doc": "AckPushed acknowledges a message a push endpoint accepted."
+          },
+          {
+            "name": "AddTriggerSubscription",
+            "doc": "AddTriggerSubscription subscribes an Eventarc trigger to a topic. Both"
+          },
+          {
+            "name": "LeaseTriggerMessages",
+            "doc": "LeaseTriggerMessages leases up to limit messages that are due at now. next"
+          },
+          {
+            "name": "PushTargets",
+            "doc": "PushTargets lists the subscriptions the message at that index of a"
+          },
+          {
+            "name": "ReleaseTriggerLeases",
+            "doc": "ReleaseTriggerLeases voids every lease."
+          },
+          {
+            "name": "SettleTriggerDelivery",
+            "doc": "SettleTriggerDelivery ends a lease. When the message was not accepted,"
+          },
+          {
+            "name": "TriggerDelivery",
+            "doc": "TriggerDelivery resolves a lease, or drops it when the message needs no"
+          },
+          {
+            "name": "TriggerSubscriptions"
+          }
+        ]
+      },
+      {
         "name": "PubSubSchemas",
         "doc": "PubSubSchemas is the GCP Pub/Sub schema surface. Names are looked up in the",
         "operations": [
@@ -14790,6 +14854,59 @@
           {
             "name": "ValidateSchema",
             "doc": "ValidateSchema reports why a definition is not acceptable."
+          }
+        ]
+      },
+      {
+        "name": "PubSubSubscriptions",
+        "doc": "PubSubSubscriptions is the GCP Pub/Sub subscription surface. Names are looked",
+        "operations": [
+          {
+            "name": "Acknowledge",
+            "doc": "Acknowledge ends the leases the ack ids name. An id without a live lease"
+          },
+          {
+            "name": "CreateSubscription",
+            "doc": "CreateSubscription subscribes to a topic. Only messages published from"
+          },
+          {
+            "name": "DeleteSubscription"
+          },
+          {
+            "name": "DetachSubscription",
+            "doc": "DetachSubscription ends the delivery of messages to a subscription."
+          },
+          {
+            "name": "GetSubscription"
+          },
+          {
+            "name": "GetSubscriptionIAMPolicy"
+          },
+          {
+            "name": "ListSubscriptions"
+          },
+          {
+            "name": "ListTopicSubscriptions",
+            "doc": "ListTopicSubscriptions lists the subscriptions of a topic, which may be in"
+          },
+          {
+            "name": "ModifyAckDeadline",
+            "doc": "ModifyAckDeadline restarts the leases with a new deadline. 0 returns the"
+          },
+          {
+            "name": "ModifyPushConfig"
+          },
+          {
+            "name": "Pull",
+            "doc": "Pull leases up to maxMessages messages for the ack deadline."
+          },
+          {
+            "name": "SetSubscriptionIAMPolicy",
+            "doc": "SetSubscriptionIAMPolicy replaces the policy under the etag rule of"
+          },
+          {
+            "name": "UpdateSubscription",
+            "doc": "UpdateSubscription applies the named fields of settings."
           }
         ]
       },
@@ -15597,6 +15714,16 @@
         ]
       },
       {
+        "name": "AzureEffectiveRoutes",
+        "doc": "AzureEffectiveRoutes is an OPTIONAL, type-asserted capability next to",
+        "operations": [
+          {
+            "name": "ListAzureEffectiveRoutes",
+            "doc": "ListAzureEffectiveRoutes returns the system routes of the network"
+          }
+        ]
+      },
+      {
         "name": "AzureNetworkGateways",
         "doc": "AzureNetworkGateways is the Azure-only site-to-site VPN surface. Each resource",
         "operations": [
@@ -15806,7 +15933,7 @@
         "operations": [
           {
             "name": "DeleteAzurePrivateDNSZoneGroup",
-            "doc": "DeleteAzurePrivateDNSZoneGroup removes one group, or returns NotFound."
+            "doc": "DeleteAzurePrivateDNSZoneGroup removes one group and its records, or"
           },
           {
             "name": "GetAzurePrivateDNSZoneGroup",
@@ -15828,7 +15955,7 @@
         "operations": [
           {
             "name": "DeleteAzurePrivateEndpoint",
-            "doc": "DeleteAzurePrivateEndpoint removes the endpoint, reporting whether it existed."
+            "doc": "DeleteAzurePrivateEndpoint removes the endpoint and the records its DNS"
           },
           {
             "name": "DeleteAzurePrivateLinkService",

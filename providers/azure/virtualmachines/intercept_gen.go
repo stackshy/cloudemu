@@ -1622,6 +1622,9 @@ func (a *API) RequestSpotInstances(ctx context.Context, cfg driver.SpotRequestCo
 }
 
 func (a *API) ResolveInstance(ctx context.Context, ref string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ResolveInstance(ctx, ref)
 	}

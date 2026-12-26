@@ -145,12 +145,9 @@ func (h *Handler) ensureSystemKey(ctx context.Context, email string) (string, *r
 		return "", nil, err
 	}
 
-	priv := privateKeyFromPEM(k.SecretAccessKey)
-	if priv == nil {
-		return "", nil, errKeyVanished
-	}
+	priv, err := parsePrivateKey(k.SecretAccessKey)
 
-	return k.AccessKeyID, priv, nil
+	return k.AccessKeyID, priv, err
 }
 
 // findSystemKey returns the account's Google-managed key, or a nil key when it

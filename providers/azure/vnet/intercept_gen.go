@@ -1135,6 +1135,21 @@ func (a *API) ListAzureApplicationSecurityGroups(ctx context.Context, resourceGr
 		})
 }
 
+func (a *API) ListAzureEffectiveRoutes(ctx context.Context, resourceGroup string, name string) ([]driver.AzureEffectiveRoute, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListAzureEffectiveRoutes(ctx, resourceGroup, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "ListAzureEffectiveRoutes", CanFail: true},
+		func() map[string]any { return map[string]any{"resourceGroup": resourceGroup, "name": name} },
+		func(ctx context.Context) ([]driver.AzureEffectiveRoute, error) {
+			return a.Mock.ListAzureEffectiveRoutes(ctx, resourceGroup, name)
+		})
+}
+
 func (a *API) ListAzureLocalNetworkGateways(ctx context.Context, resourceGroup string) []driver.AzureLocalNetworkGateway {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
