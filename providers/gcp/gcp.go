@@ -185,10 +185,14 @@ type Provider struct {
 	EnforceAuth bool
 }
 
+// operationsPerParent is how many operations the provider keeps for each
+// parent, such as a project's location. Past it the oldest is dropped.
+const operationsPerParent = 1000
+
 // New creates a new GCP provider with all mock services.
 func New(opts ...config.Option) *Provider {
 	o := config.NewOptions(opts...)
-	ops := operations.New(o.Clock, operations.Limits{})
+	ops := operations.New(o.Clock, operations.Limits{PerParent: operationsPerParent})
 	chain := intercept.New(o, "gcp", intercept.WithOperations(ops))
 	p := &Provider{
 		GCS:                  gcs.NewAPI(gcs.New(o), chain, "gcs"),
