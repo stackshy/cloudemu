@@ -469,7 +469,7 @@ func (h *Handler) listV2(w http.ResponseWriter, r *http.Request, p v2Path) {
 		return
 	}
 
-	order, err := parseOrderBy(r.URL.Query().Get("orderBy"))
+	order, err := h.parseOrderBy(r.URL.Query().Get("orderBy"))
 	if err != nil {
 		writeErr(w, err)
 		return

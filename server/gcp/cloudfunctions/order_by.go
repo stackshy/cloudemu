@@ -5,13 +5,6 @@ import (
 	"reflect"
 	"slices"
 	"strings"
-
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
-)
-
-const (
-	orderAscending  = "asc"
-	orderDescending = "desc"
 )
 
 // orderTerm is one field of an orderBy: the way to it through the structs of
@@ -24,7 +17,7 @@ type orderTerm struct {
 // parseOrderBy reads the orderBy parameter of the v2 list, a comma separated
 // list of fields in the syntax of https://google.aip.dev/132#ordering. A field
 // sorts ascending unless "desc" follows it, and a dot reaches into a subfield.
-func parseOrderBy(raw string) ([]orderTerm, error) {
+func (h *Handler) parseOrderBy(raw string) ([]orderTerm, error) {
 	if strings.TrimSpace(raw) == "" {
 		return nil, nil
 	}
@@ -35,17 +28,14 @@ func parseOrderBy(raw string) ([]orderTerm, error) {
 		field, direction, _ := strings.Cut(strings.TrimSpace(part), " ")
 		direction = strings.TrimSpace(direction)
 
-		if direction != "" && direction != orderAscending && direction != orderDescending {
-			return nil, cerrors.Newf(cerrors.InvalidArgument,
-				"order_by: invalid direction %q of field %q; must be \"asc\" or \"desc\".", direction, field)
+		index, scalar := sortableField(lowerCamel(field))
+
+		descending, err := h.functionRules().FunctionOrderDescending(field, direction, scalar)
+		if err != nil {
+			return nil, err
 		}
 
-		index, ok := sortableField(lowerCamel(field))
-		if !ok {
-			return nil, cerrors.Newf(cerrors.InvalidArgument, "order_by: cannot sort functions by field %q.", field)
-		}
-
-		terms = append(terms, orderTerm{index: index, descending: direction == orderDescending})
+		terms = append(terms, orderTerm{index: index, descending: descending})
 	}
 
 	return terms, nil

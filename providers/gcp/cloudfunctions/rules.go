@@ -241,3 +241,22 @@ func hasEventFilter(filters []EventFilter, attr string) bool {
 
 	return false
 }
+
+// Rules holds the stateless Cloud Functions rules shared with wrapped drivers.
+type Rules struct{}
+
+// FunctionOrderDescending validates the field and direction of a v2 orderBy term.
+func (Rules) FunctionOrderDescending(field, direction string, scalar bool) (bool, error) {
+	const descending = "desc"
+
+	if direction != "" && direction != "asc" && direction != descending {
+		return false, cerrors.Newf(cerrors.InvalidArgument,
+			"order_by: invalid direction %q of field %q, must be \"asc\" or \"desc\".", direction, field)
+	}
+
+	if !scalar {
+		return false, cerrors.Newf(cerrors.InvalidArgument, "order_by: cannot sort functions by field %q.", field)
+	}
+
+	return direction == descending, nil
+}

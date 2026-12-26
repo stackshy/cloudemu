@@ -65,6 +65,7 @@ type funcData struct {
 
 // Mock is an in-memory mock implementation of Google Cloud Functions.
 type Mock struct {
+	Rules
 	*Documents
 	funcs      *memstore.Store[funcData]
 	layers     *memstore.Store[*layerData]

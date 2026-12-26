@@ -642,6 +642,16 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request, p functionPath)
 	h.writeGen1Op(w, resourceAsResponse(resource, "CloudFunction"))
 }
 
+// functionRules keeps the GCP rules in force when a wrapper exposes only
+// the portable driver. All function operations still go through h.fn.
+func (h *Handler) functionRules() sdrv.CloudFunctionRules {
+	if rules, ok := h.fn.(sdrv.CloudFunctionRules); ok {
+		return rules
+	}
+
+	return cfprov.Rules{}
+}
+
 // runtimeValidator checks a runtime against the backend's support table,
 // generation and clock.
 type runtimeValidator interface {

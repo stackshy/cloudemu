@@ -134,3 +134,29 @@ func TestValidateRuntimeForEnv(t *testing.T) {
 	clock.Set(time.Date(2027, 11, 1, 0, 0, 0, 0, time.UTC))
 	assert.True(t, cerrors.IsInvalidArgument(m.ValidateRuntimeForEnv("function.runtime", "nodejs22", EnvironmentGen2)))
 }
+
+func TestFunctionOrderDirection(t *testing.T) {
+	m := New(config.NewOptions())
+	for _, tc := range []struct {
+		field, direction string
+		scalar, desc     bool
+		invalid          string
+	}{
+		{"name", "", true, false, ""},
+		{"name", "asc", true, false, ""},
+		{"name", "desc", true, true, ""},
+		{"name", "down", true, false, "down"},
+		{"labels", "", false, false, "labels"},
+		{"unknown", "desc", false, false, "unknown"},
+	} {
+		desc, err := m.FunctionOrderDescending(tc.field, tc.direction, tc.scalar)
+		if tc.invalid != "" {
+			require.True(t, cerrors.IsInvalidArgument(err))
+			assert.Contains(t, err.Error(), tc.invalid)
+			continue
+		}
+
+		require.NoError(t, err)
+		assert.Equal(t, tc.desc, desc)
+	}
+}
