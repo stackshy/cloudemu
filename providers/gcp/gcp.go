@@ -69,6 +69,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/gcp/workflows"
 	"github.com/stackshy/cloudemu/v2/providers/operations"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
+	resourcemanagerdriver "github.com/stackshy/cloudemu/v2/services/resourcemanager/driver"
 )
 
 // gkeDiscovery adapts the GKE mock to the resourcediscovery KubernetesClusters
@@ -163,8 +164,7 @@ type Provider struct {
 	// ResourceIAM holds the getIamPolicy/setIamPolicy policies of resources
 	// with no IAM model of their own (BigQuery, Spanner, Cloud DNS, ...).
 	ResourceIAM *resourceiam.API `snapshot:"resourceiam"`
-	// ResourceManager holds Cloud Resource Manager projects and their
-	// operations.
+	// ResourceManager holds Cloud Resource Manager projects.
 	ResourceManager *resourcemanagerprov.API `snapshot:"resourcemanager"`
 	// Operations holds the records of the long-running operations the services
 	// started, which a client polls.
@@ -250,14 +250,13 @@ func New(opts ...config.Option) *Provider {
 		ServiceNetworking:    servicenetworkingprov.NewAPI(servicenetworkingprov.New(o), chain, "servicenetworking"),
 		CloudAsset:           cloudassetprov.NewAPI(cloudassetprov.New(o), chain, "cloudasset"),
 		ResourceIAM:          resourceiam.NewAPI(resourceiam.New(), chain, "resourceiam"),
-		ResourceManager:      resourcemanagerprov.NewAPI(resourcemanagerprov.New(), chain, "resourcemanager"),
+		ResourceManager:      resourcemanagerprov.NewAPI(resourcemanagerprov.New(o.Clock, ops), chain, "resourcemanager"),
 		Operations:           operations.NewAPI(ops, chain, "operations"),
 		ProjectID:            o.ProjectID,
 		Region:               o.Region,
 		Clock:                o.Clock,
 		EnforceAuth:          o.EnforceAuth,
 	}
-	p.ResourceManager.SetClock(o.Clock)
 	p.NetworkConnectivity.SetProjectNumberResolver(p.ResourceManager.Mock.IDForNumber)
 	p.GCE.SetMonitoring(p.CloudMonitoring.Mock.AutoMetrics())
 	// Instances and internal forwarding rules lease their IPs in the VPC's
@@ -319,7 +318,7 @@ func New(opts ...config.Option) *Provider {
 	)
 	p.CloudAsset.SetInventory(p.ResourceDiscovery)
 	p.CloudAsset.SetProjectNumberResolver(func(number string) (string, bool) {
-		if number == resourcemanagerprov.ImplicitNumber { // the number every project reports that was not created
+		if number == resourcemanagerdriver.ImplicitProjectNumber { // the number every project reports that was not created
 			return o.ProjectID, true
 		}
 

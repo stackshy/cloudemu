@@ -18819,6 +18819,15 @@
         ]
       },
       {
+        "name": "InstanceBackups",
+        "doc": "InstanceBackups deletes a backup run through the instance it belongs to. A",
+        "operations": [
+          {
+            "name": "DeleteBackupRun"
+          }
+        ]
+      },
+      {
         "name": "ManagedInstances",
         "doc": "ManagedInstances is an OPTIONAL Azure SQL capability covering SQL Managed",
         "operations": [
@@ -18974,6 +18983,18 @@
         "operations": [
           {
             "name": "PromoteReplica"
+          }
+        ]
+      },
+      {
+        "name": "ReplicaReplication",
+        "doc": "ReplicaReplication starts and stops replication on a read replica. The",
+        "operations": [
+          {
+            "name": "StartReplica"
+          },
+          {
+            "name": "StopReplica"
           }
         ]
       },
@@ -19387,9 +19408,6 @@
         "doc": "GetAncestry returns the project and the resources above it, bottom up."
       },
       {
-        "name": "GetOperation"
-      },
-      {
         "name": "GetProject"
       },
       {
@@ -19399,10 +19417,6 @@
       {
         "name": "MoveProject",
         "doc": "MoveProject puts an ACTIVE project under parent."
-      },
-      {
-        "name": "RecordOperation",
-        "doc": "RecordOperation stores a completed operation and returns its name."
       },
       {
         "name": "SearchProjects",
