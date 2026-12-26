@@ -12,13 +12,14 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/providers/operations"
 	dpdriver "github.com/stackshy/cloudemu/v2/services/dataproc/driver"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
 var _ dpdriver.Dataproc = (*Mock)(nil)
@@ -36,19 +37,20 @@ const (
 type Mock struct {
 	mu sync.RWMutex
 
-	clusters   *memstore.Store[dpdriver.Cluster]
-	operations *memstore.Store[dpdriver.Operation]
+	clusters *memstore.Store[dpdriver.Cluster]
 
-	opSeq atomic.Uint64
-	opts  *config.Options
+	opts *config.Options
+	// ops holds the operations the mutating calls return.
+	ops opdriver.Store
 }
 
-// New creates a new Dataproc mock.
-func New(opts *config.Options) *Mock {
+// New creates a new Dataproc mock. The operations it returns are recorded in
+// ops and read back from it.
+func New(opts *config.Options, ops opdriver.Store) *Mock {
 	return &Mock{
-		clusters:   memstore.New[dpdriver.Cluster](),
-		operations: memstore.New[dpdriver.Operation](),
-		opts:       opts,
+		clusters: memstore.New[dpdriver.Cluster](),
+		opts:     opts,
+		ops:      ops,
 	}
 }
 
@@ -58,18 +60,29 @@ func clusterName(project, region, name string) string {
 }
 
 // newOp records a completed operation scoped to the project+region it acted in
-// and returns it. The caller holds the write lock.
-func (m *Mock) newOp(project, region, opType, target string) *dpdriver.Operation {
+// and returns it. cluster is the cluster as the call left it, nil after a
+// delete. The caller holds the write lock.
+func (m *Mock) newOp(project, region, opType, target string, cluster *dpdriver.Cluster) (*dpdriver.Operation, error) {
 	scope := "projects/" + project + "/regions/" + region
-	op := dpdriver.Operation{
-		Name:       fmt.Sprintf("%s/operations/dataproc-%s-%d", scope, opType, m.opSeq.Add(1)),
-		Done:       true,
-		TargetName: target,
-		Type:       opType,
-	}
-	m.operations.Set(op.Name, op)
 
-	return &op
+	rec, err := operations.RecordResult(m.ops, opdriver.Start{
+		Name:    scope + "/operations/" + idgen.GenerateID("dataproc-"+opType+"-"),
+		Kind:    opdriver.KindLRO,
+		Service: dpdriver.OperationService,
+		Parent:  scope,
+		Type:    opType,
+		Target:  target,
+	}, cluster)
+	if err != nil {
+		return nil, err
+	}
+
+	return toOperation(&rec), nil
+}
+
+// toOperation is a record in the driver's shape.
+func toOperation(rec *opdriver.Operation) *dpdriver.Operation {
+	return &dpdriver.Operation{Name: rec.Name, Done: rec.Done, TargetName: rec.Target, Type: rec.Type}
 }
 
 // CreateCluster provisions a new cluster, RUNNING immediately.
@@ -111,7 +124,11 @@ func (m *Mock) CreateCluster(
 	}
 	m.clusters.Set(key, cluster.Clone())
 
-	op := m.newOp(cfg.ProjectID, cfg.Region, "create", key)
+	op, err := m.newOp(cfg.ProjectID, cfg.Region, "create", key, &cluster)
+	if err != nil {
+		return nil, nil, err
+	}
+
 	out := cluster.Clone()
 
 	return &out, op, nil
@@ -169,7 +186,11 @@ func (m *Mock) UpdateCluster(
 	applyUpdate(&c, cfg, project, region)
 	m.clusters.Set(key, c)
 
-	op := m.newOp(project, region, "update", key)
+	op, err := m.newOp(project, region, "update", key, &c)
+	if err != nil {
+		return nil, nil, err
+	}
+
 	out := c.Clone()
 
 	return &out, op, nil
@@ -216,23 +237,18 @@ func (m *Mock) DeleteCluster(_ context.Context, project, region, name string) (*
 
 	m.clusters.Delete(key)
 
-	return m.newOp(project, region, "delete", key), nil
+	return m.newOp(project, region, "delete", key, nil)
 }
 
 // GetOperation returns a recorded (done) long-running operation by name. An
 // operation that was never created is NOT_FOUND, matching real GCP.
-func (m *Mock) GetOperation(_ context.Context, name string) (*dpdriver.Operation, error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	op, ok := m.operations.Get(name)
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "operation %q not found", name)
+func (m *Mock) GetOperation(ctx context.Context, name string) (*dpdriver.Operation, error) {
+	rec, err := operations.Owned(ctx, m.ops, dpdriver.OperationService, name)
+	if err != nil {
+		return nil, err
 	}
 
-	out := op
-
-	return &out, nil
+	return toOperation(rec), nil
 }
 
 // normalizeConfig fills the service-supplied defaults a real Dataproc create

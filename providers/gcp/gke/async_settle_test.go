@@ -7,6 +7,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
+	"github.com/stackshy/cloudemu/v2/providers/operations"
 )
 
 // newAsyncMock builds a GKE mock with AsyncSettle enabled and a FakeClock so
@@ -20,7 +21,7 @@ func newAsyncMock() (*Mock, *config.FakeClock) {
 		config.WithAsyncSettle(),
 	)
 
-	return New(opts), fc
+	return New(opts, operations.New(opts.Clock, operations.Limits{})), fc
 }
 
 // TestAsyncSettleClusterCreate pins the AsyncSettle transitions for

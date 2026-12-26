@@ -17892,6 +17892,32 @@
             "doc": "Record stores the operation s describes and returns the record. A record"
           }
         ]
+      },
+      {
+        "name": "Store",
+        "doc": "Store is both sides of the registry. A provider whose driver calls return",
+        "operations": [
+          {
+            "name": "CancelOperation",
+            "doc": "CancelOperation marks the record canceled, or returns a NotFound error."
+          },
+          {
+            "name": "DeleteOperation",
+            "doc": "DeleteOperation removes the record, or returns a NotFound error."
+          },
+          {
+            "name": "GetOperation",
+            "doc": "GetOperation returns the record named name, or a NotFound error."
+          },
+          {
+            "name": "ListOperations",
+            "doc": "ListOperations returns the records of parent in creation order."
+          },
+          {
+            "name": "Record",
+            "doc": "Record stores the operation s describes and returns the record. A record"
+          }
+        ]
       }
     ],
     "providers": {}

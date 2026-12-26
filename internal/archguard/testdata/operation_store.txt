@@ -5,17 +5,13 @@ providers/aws/sfn/asl/choice.go:ChoiceRule.ops	allow	-	comparison operators of a
 providers/gcp/accesscontextmanager/accesscontextmanager.go:Mock.operations	debt	C1	WS2-08
 providers/gcp/apigateway/apigateway.go:Mock.operations	debt	C1	WS2-08
 providers/gcp/backupdr/backupdr.go:Mock.operations	debt	C1	WS2-08
-providers/gcp/bigtable/bigtable.go:Mock.operations	debt	C1	WS2-10
 providers/gcp/certificatemanager/certificatemanager.go:Mock.operations	debt	C1	WS2-08
 providers/gcp/clouddeploy/clouddeploy.go:Mock.operations	debt	C1	WS2-08
-providers/gcp/clouddns/dns.go:Mock.zoneOps	debt	C1	WS2-10
 providers/gcp/cloudids/cloudids.go:Mock.operations	debt	C1	WS2-08
 providers/gcp/composer/composer.go:Mock.operations	debt	C1	WS2-08
 providers/gcp/datafusion/datafusion.go:Mock.operations	debt	C1	WS2-08
 providers/gcp/dataplex/dataplex.go:Mock.operations	debt	C1	WS2-08
-providers/gcp/dataproc/dataproc.go:Mock.operations	debt	C1	WS2-10
 providers/gcp/datastream/datastream.go:Mock.operations	debt	C1	WS2-08
-providers/gcp/gke/gke.go:Mock.operations	debt	C1	WS2-10
 providers/gcp/gkebackup/gkebackup.go:Mock.operations	debt	C1	WS2-09
 providers/gcp/gkehub/gkehub.go:Mock.operations	debt	C1	WS2-09
 providers/gcp/managedkafka/managedkafka.go:Mock.operations	debt	C1	WS2-09
@@ -24,8 +20,6 @@ providers/gcp/networkconnectivity/networkconnectivity.go:Mock.operations	debt	C1
 providers/gcp/privateca/privateca.go:Mock.operations	debt	C1	WS2-09
 providers/gcp/resourcemanager/resourcemanager.go:state.Ops	debt	C1	WS2-13
 providers/gcp/securesourcemanager/securesourcemanager.go:Mock.operations	debt	C1	WS2-09
-providers/gcp/spanner/spanner.go:Mock.operations	debt	C1	WS2-10
-providers/gcp/vertexai/vertexai.go:Mock.operations	debt	C1	WS2-10
 providers/gcp/vpcaccess/vpcaccess.go:Mock.operations	debt	C1	WS2-09
 providers/gcp/workflows/workflows.go:Mock.operations	debt	C1	WS2-09
 server/aws/elasticache/ops_table.go:var.extendedOps	allow	-	static dispatch table of API operations

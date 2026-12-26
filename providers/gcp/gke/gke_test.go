@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/providers/operations"
 )
 
 func int64Ptr(v int64) *int64 { return &v }
@@ -19,7 +20,7 @@ func newTestMock() *Mock {
 		config.WithProjectID("mock-project"),
 	)
 
-	return New(opts)
+	return New(opts, operations.New(opts.Clock, operations.Limits{}))
 }
 
 func TestCreateCluster(t *testing.T) {

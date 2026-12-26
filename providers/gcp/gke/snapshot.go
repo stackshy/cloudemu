@@ -11,16 +11,16 @@ import (
 var _ snapshot.Snapshottable = (*Mock)(nil)
 
 // gkeSnapshot is the full serialized state of the GKE mock. Every stored value
-// type (Cluster/NodePool/Operation) is fully exported, so the stores round-trip
+// type (Cluster/NodePool) is fully exported, so the stores round-trip
 // through the generic memstore helper keyed by their ids (node pools keyed
 // "cluster/nodePool"); k8sUIDs preserves the UID each cluster registered with the
-// shared Kubernetes data plane. The wired *config.Options, monitoring backend,
+// shared Kubernetes data plane. The operations are records of
+// providers/operations. The wired *config.Options, monitoring backend,
 // and *kubernetes.APIServer are intentionally not serialized.
 type gkeSnapshot struct {
-	Clusters   json.RawMessage   `json:"clusters,omitempty"`
-	NodePools  json.RawMessage   `json:"nodePools,omitempty"`
-	Operations json.RawMessage   `json:"operations,omitempty"`
-	K8sUIDs    map[string]string `json:"k8sUids,omitempty"`
+	Clusters  json.RawMessage   `json:"clusters,omitempty"`
+	NodePools json.RawMessage   `json:"nodePools,omitempty"`
+	K8sUIDs   map[string]string `json:"k8sUids,omitempty"`
 }
 
 // Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
@@ -46,7 +46,6 @@ func (m *Mock) snapshotStores(snap *gkeSnapshot) error {
 	}{
 		{&snap.Clusters, m.clusters.Snapshot},
 		{&snap.NodePools, m.nodePools.Snapshot},
-		{&snap.Operations, m.operations.Snapshot},
 	}
 
 	for _, d := range dumps {
@@ -90,7 +89,6 @@ func (m *Mock) restoreStores(snap *gkeSnapshot) error {
 	}{
 		{snap.Clusters, m.clusters.LoadSnapshot},
 		{snap.NodePools, m.nodePools.LoadSnapshot},
-		{snap.Operations, m.operations.LoadSnapshot},
 	}
 
 	for _, l := range loads {

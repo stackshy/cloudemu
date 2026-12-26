@@ -10,20 +10,17 @@ import (
 
 var _ snapshot.Snapshottable = (*Mock)(nil)
 
-// dataprocSnapshot is the full serialized state of the Dataproc mock. Both stores
-// hold fully-exported dpdriver value types keyed by their full GCP resource name
-// (projects/{p}/regions/{r}/clusters/{c} and .../operations/{op}), so each
-// round-trips through the generic memstore helper: no field promotion is needed.
-// opSeq is the operation-name counter, captured beside the stores so restored
-// operation ids do not collide with fresh ones. The wired deps (m.opts) and the
+// dataprocSnapshot is the full serialized state of the Dataproc mock. The
+// clusters are fully-exported dpdriver values keyed by their full GCP resource
+// name (projects/{p}/regions/{r}/clusters/{c}), so they round-trip through the
+// generic memstore helper: no field promotion is needed. The operations are
+// records of providers/operations. The wired deps (m.opts) and the
 // RWMutex are intentionally not serialized.
 type dataprocSnapshot struct {
-	Clusters   json.RawMessage `json:"clusters,omitempty"`
-	Operations json.RawMessage `json:"operations,omitempty"`
-	OpSeq      uint64          `json:"opSeq,omitempty"`
+	Clusters json.RawMessage `json:"clusters,omitempty"`
 }
 
-// Snapshot captures every cluster and operation as JSON. IncludeBodies is unused:
+// Snapshot captures every cluster as JSON. IncludeBodies is unused:
 // Dataproc admin is control-plane only and holds no bulk object bodies.
 func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	m.mu.RLock()
@@ -31,29 +28,17 @@ func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen,
 
 	var snap dataprocSnapshot
 
-	dumps := []struct {
-		dst *json.RawMessage
-		fn  func() ([]byte, error)
-	}{
-		{&snap.Clusters, m.clusters.Snapshot},
-		{&snap.Operations, m.operations.Snapshot},
+	b, err := m.clusters.Snapshot()
+	if err != nil {
+		return nil, fmt.Errorf("dataproc: snapshot store: %w", err)
 	}
 
-	for _, d := range dumps {
-		b, err := d.fn()
-		if err != nil {
-			return nil, fmt.Errorf("dataproc: snapshot store: %w", err)
-		}
-
-		*d.dst = b
-	}
-
-	snap.OpSeq = m.opSeq.Load()
+	snap.Clusters = b
 
 	return snapshot.Encoded(snap)
 }
 
-// Restore rebuilds every cluster and operation under its original resource name.
+// Restore rebuilds every cluster under its original resource name.
 func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap dataprocSnapshot
 	if err := json.Unmarshal(seg.State, &snap); err != nil {
@@ -63,25 +48,13 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	loads := []struct {
-		src json.RawMessage
-		fn  func([]byte) error
-	}{
-		{snap.Clusters, m.clusters.LoadSnapshot},
-		{snap.Operations, m.operations.LoadSnapshot},
+	if len(snap.Clusters) == 0 {
+		return nil
 	}
 
-	for _, l := range loads {
-		if len(l.src) == 0 {
-			continue
-		}
-
-		if err := l.fn(l.src); err != nil {
-			return fmt.Errorf("dataproc: restore store: %w", err)
-		}
+	if err := m.clusters.LoadSnapshot(snap.Clusters); err != nil {
+		return fmt.Errorf("dataproc: restore store: %w", err)
 	}
-
-	m.opSeq.Store(snap.OpSeq)
 
 	return nil
 }

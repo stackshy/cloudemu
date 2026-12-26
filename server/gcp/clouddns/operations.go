@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	clouddnsprovider "github.com/stackshy/cloudemu/v2/providers/gcp/clouddns"
@@ -199,7 +198,6 @@ func (h *Handler) seedApexRecords(r *http.Request, info *dnsdriver.ZoneInfo) {
 		Kind:      kindChange,
 		Additions: additions,
 		Status:    changeStatusDone,
-		StartTime: time.Now().UTC().Format(time.RFC3339),
 	}
 	h.recordChange(r, info.ID, &change)
 }
@@ -569,7 +567,6 @@ func (h *Handler) commitChange(r *http.Request, id string, req *changeJSON) (cha
 		Additions: withKind(req.Additions),
 		Deletions: withKind(req.Deletions),
 		Status:    changeStatusDone,
-		StartTime: time.Now().UTC().Format(time.RFC3339),
 	}
 
 	h.recordChange(r, id, &change)
@@ -730,7 +727,7 @@ func duplicateRRSet(sets []resourceRecordSetJSON) (name, rtype string, dup bool)
 }
 
 // recordChange appends the change to the provider's per-zone log, which assigns
-// its id. A driver without the GCP extras keeps no log.
+// its id and start time. A driver without the GCP extras keeps no log.
 func (h *Handler) recordChange(r *http.Request, zoneID string, change *changeJSON) {
 	x, ok := h.dns.(dnsdriver.GCPExtras)
 	if !ok {
@@ -738,12 +735,11 @@ func (h *Handler) recordChange(r *http.Request, zoneID string, change *changeJSO
 	}
 
 	rec, err := x.AppendChange(r.Context(), zoneID, &dnsdriver.GCPChange{
-		StartTime: change.StartTime,
 		Additions: recordsFromJSON(zoneID, change.Additions),
 		Deletions: recordsFromJSON(zoneID, change.Deletions),
 	})
 	if err == nil {
-		change.ID = rec.ID
+		change.ID, change.StartTime = rec.ID, rec.StartTime
 	}
 }
 
