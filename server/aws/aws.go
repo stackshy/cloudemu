@@ -776,12 +776,7 @@ func handlers(d Drivers) ([]server.Handler, authzSets) {
 	}
 
 	if d.CloudWatch != nil {
-		// The VPC driver optionally supplies derived AWS/IPAM metrics; surface
-		// them through CloudWatch when it implements the capability.
-		ipamMetrics, _ := d.VPC.(netdriver.IPAMMetrics)
-		cw := cloudwatch.New(d.CloudWatch)
-		cw.SetIPAMMetrics(ipamMetrics)
-		hs = append(hs, query(cw, queryCloudWatch))
+		hs = append(hs, query(cloudwatch.New(d.CloudWatch), queryCloudWatch))
 	}
 
 	// DynamoDB, DynamoDB Streams and SQS route on X-Amz-Target but name their
