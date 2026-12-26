@@ -301,16 +301,16 @@ func claimsRequest(r *http.Request) bool {
 		return true
 	}
 
-	return isFunctionURLHost(r.Host) ||
-		strings.HasPrefix(r.URL.Path, pathPrefix) ||
-		strings.HasPrefix(r.URL.Path, tagsPrefix) ||
-		strings.HasPrefix(r.URL.Path, esmPrefix) ||
-		strings.HasPrefix(r.URL.Path, concurrencyWritePrefix) ||
-		strings.HasPrefix(r.URL.Path, concurrencyReadPrefix) ||
-		strings.HasPrefix(r.URL.Path, layersPrefix) ||
-		strings.HasPrefix(r.URL.Path, functionURLPrefix) ||
-		strings.HasPrefix(r.URL.Path, eventInvokeConfigPrefix) ||
-		isCodeSigningOrAccountPath(r.URL.Path)
+	for _, p := range []string{
+		pathPrefix, tagsPrefix, esmPrefix, concurrencyWritePrefix, concurrencyReadPrefix,
+		layersPrefix, functionURLPrefix, eventInvokeConfigPrefix,
+	} {
+		if strings.HasPrefix(r.URL.Path, p) {
+			return true
+		}
+	}
+
+	return isFunctionURLHost(r.Host) || isCodeSigningOrAccountPath(r.URL.Path)
 }
 
 // isCodeSigningOrAccountPath reports whether path is under the code signing

@@ -45,6 +45,8 @@ import (
 	"github.com/stackshy/cloudemu/v2/persist"
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
 	eksprov "github.com/stackshy/cloudemu/v2/providers/aws/eks"
+	azureprovider "github.com/stackshy/cloudemu/v2/providers/azure"
+	gcpprovider "github.com/stackshy/cloudemu/v2/providers/gcp"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	"github.com/stackshy/cloudemu/v2/seed"
 	"github.com/stackshy/cloudemu/v2/server/admin"
@@ -466,7 +468,7 @@ func (a *App) persistBanner() persistInfo {
 }
 
 // baseOptsFor clones Config.BaseOptions and appends the latency/auth/settle options, so
-// the caller's slice is never mutated and buildProvider's Azure copy starts from
+// the caller's slice is never mutated and newAzure's copy starts from
 // a stable base.
 func baseOptsFor(cfg *Config) []config.Option {
 	baseOpts := append([]config.Option(nil), cfg.BaseOptions...)
@@ -762,13 +764,8 @@ func (a *App) buildProvider(
 			mux: mux,
 		}, nil
 	case providerGCP:
-		cloud := cloudemu.NewGCP(opts...)
-		d := gcpserver.DriversFrom(cloud)
-		d.AdminToken = a.adminToken
-		d.K8sAPI = k8s
-		d.K8sVerifiers = k8sVerifiers
+		cloud, d := a.newGCP(k8s, k8sVerifiers, opts)
 		set.gcpBigtable = d.Bigtable
-		cloud.GKE.SetK8sAPI(k8s)
 
 		snap, err := cloud.SnapshotServices()
 		if err != nil {
@@ -789,17 +786,7 @@ func (a *App) buildProvider(
 			snap: snap,
 		}, nil
 	case providerAzure:
-		// Azure subscriptions are GUIDs, unlike the 12-digit AWS account id.
-		// Give the Azure provider its own subscription so resource ids and
-		// Resource Graph scoping use a real Azure GUID (WithAccountID is
-		// last-wins). Copy opts so the override never leaks into another
-		// provider's option list.
-		azureOpts := append(slices.Clone(opts), config.WithAccountID(a.cfg.AzureSubscription))
-		cloud := cloudemu.NewAzure(azureOpts...)
-		d := azureserver.DriversFrom(cloud)
-		d.K8sAPI = k8s
-		cloud.AKS.SetK8sAPI(k8s)
-		cloud.ARO.SetK8sAPI(k8s)
+		cloud, d := a.newAzure(k8s, opts)
 
 		snap, err := cloud.SnapshotServices()
 		if err != nil {
@@ -850,6 +837,38 @@ func (a *App) buildProvider(
 	}
 
 	return builtProvider{}, nil
+}
+
+// newGCP builds the GCP provider and its drivers on the shared Kubernetes data
+// plane.
+func (a *App) newGCP(
+	k8s *kubernetes.APIServer, k8sVerifiers *kubeserver.Verifiers, opts []config.Option,
+) (*gcpprovider.Provider, gcpserver.Drivers) {
+	cloud := cloudemu.NewGCP(opts...)
+	cloud.GKE.SetK8sAPI(k8s)
+
+	d := gcpserver.DriversFrom(cloud)
+	d.AdminToken = a.adminToken
+	d.K8sAPI = k8s
+	d.K8sVerifiers = k8sVerifiers
+
+	return cloud, d
+}
+
+// newAzure builds the Azure provider and its drivers on the shared Kubernetes
+// data plane. Azure subscriptions are GUIDs, unlike the 12-digit AWS account
+// id, so the provider gets its own: resource ids and Resource Graph scoping
+// then use a real one. WithAccountID is last-wins; opts is copied so the
+// override never leaks into another provider's option list.
+func (a *App) newAzure(k8s *kubernetes.APIServer, opts []config.Option) (*azureprovider.Provider, azureserver.Drivers) {
+	cloud := cloudemu.NewAzure(append(slices.Clone(opts), config.WithAccountID(a.cfg.AzureSubscription))...)
+	cloud.AKS.SetK8sAPI(k8s)
+	cloud.ARO.SetK8sAPI(k8s)
+
+	d := azureserver.DriversFrom(cloud)
+	d.K8sAPI = k8s
+
+	return cloud, d
 }
 
 // buildAWSMux constructs the AWS region-dispatch mux: a base (default-region)
