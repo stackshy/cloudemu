@@ -7793,6 +7793,24 @@
         ]
       },
       {
+        "name": "CosmosDocuments",
+        "doc": "CosmosDocuments is the Azure Cosmos DB document surface. Each call checks and",
+        "operations": [
+          {
+            "name": "DeleteDocument",
+            "doc": "DeleteDocument returns the document it deleted."
+          },
+          {
+            "name": "PatchDocument",
+            "doc": "PatchDocument applies the operations in order, or none when one fails."
+          },
+          {
+            "name": "WriteDocument",
+            "doc": "WriteDocument stores doc and returns it as stored. created reports that no"
+          }
+        ]
+      },
+      {
         "name": "CosmosMeta",
         "doc": "CosmosMeta is the Cosmos resource state beside the item tables: databases,",
         "operations": [

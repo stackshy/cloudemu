@@ -681,6 +681,8 @@ Behaviour this PR changes on purpose, for the release notes. The commit that mak
 - Wire: `PostMetricData` refuses a datapoint of two hours ago or older, or of 10 minutes ahead or more, more than 20 dimensions and more than 50 metric streams with 400 `InvalidParameter`; these used to be stored. The typed Go API answers `InvalidArgument` (WS4-31).
 - OCI Monitoring: once it holds 100,000 series, new series of the metrics the emulator sends itself are dropped, with one log line (WS4-31).
 - Snapshots: the OCI Monitoring section has `metrics`, one entry per series with its aggregated datapoints, instead of `series` (WS4-31).
+- Wire: a Cosmos DB `_etag` has the shape of a real one and is never handed out twice, so an `If-Match` with an `_etag` from before a restore or restart answers 412. The counter used to restart and the stale write went through (WS2-37, A3).
+- Go library: every document write of the Cosmos DB mock (`PutItem`, `UpdateItem`, `BatchPutItems`, `TransactWriteItems`) sets `_etag` and `_ts` and enforces the unique keys of the container; a batch that breaks one returns `AlreadyExists` and stores nothing. `TransactWriteItems` fires function triggers too. The mock gains `WriteDocument`, `PatchDocument` and `DeleteDocument` with `If-Match` (`driver.CosmosDocuments`). `server/azure.Drivers.CosmosDB` and `server/azure/cosmosdb.New` take the `cosmosdb.Backend` interface, which the mock implements (WS2-37).
 
 ## Testing like a real user
 

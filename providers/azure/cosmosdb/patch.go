@@ -1,37 +1,27 @@
 package cosmosdb
 
-// Partial document update (PATCH .../docs/{id}). The request body carries up
-// to ten JSON Patch style operations (add, set, replace, remove, incr, move)
-// and an optional SQL condition ("FROM c WHERE ..."); see
-// https://learn.microsoft.com/azure/cosmos-db/partial-document-update.
+// Partial document update: up to ten JSON Patch style operations (add, set,
+// replace, remove, incr, move) and an optional SQL condition ("FROM c WHERE
+// ..."); see https://learn.microsoft.com/azure/cosmos-db/partial-document-update.
 
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"net/http"
+	"maps"
 	"strconv"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
+	"github.com/stackshy/cloudemu/v2/services/database/driver"
 	"github.com/stackshy/cloudemu/v2/services/database/driver/cosmossql"
 	"github.com/stackshy/cloudemu/v2/services/database/driver/expr"
 )
 
-const maxPatchOperations = 10
-
-type patchOperation struct {
-	Op    string          `json:"op"`
-	Path  string          `json:"path"`
-	From  string          `json:"from,omitempty"`
-	Value json.RawMessage `json:"value,omitempty"`
-}
-
-type patchRequest struct {
-	Condition  string           `json:"condition,omitempty"`
-	Operations []patchOperation `json:"operations"`
-}
+const (
+	maxPatchOperations = 10
+	// idAttr is the document id, which no patch may change.
+	idAttr = "id"
+)
 
 // Patch operation types.
 const (
@@ -43,104 +33,48 @@ const (
 	patchMove    = "move"
 )
 
-// errDocumentTooLarge marks a write whose resulting document exceeds the
-// item size limit; writeErr maps it to 413.
-var errDocumentTooLarge = errors.New("document exceeds the maximum item size")
-
-// checkDocumentSize rejects a patched document larger than maxDocumentBytes.
-func checkDocumentSize(doc map[string]any) error {
-	raw, err := json.Marshal(doc)
-	if err != nil {
-		return patchInvalid("The patched document is not valid JSON.")
-	}
-
-	if len(raw) > maxDocumentBytes {
-		return errDocumentTooLarge
-	}
-
-	return nil
-}
-
-func patchInvalid(format string, args ...any) error {
-	return cerrors.Newf(cerrors.InvalidArgument, format, args...)
-}
-
-// patchDocumentRequest serves the PATCH case of documentResource.
-func (h *Handler) patchDocumentRequest(
-	w http.ResponseWriter, r *http.Request, coll string, cfg *dbdriver.TableConfig, keyMap map[string]any,
-) {
-	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
-
-	var req patchRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "BadRequest", "invalid JSON: "+err.Error())
-		return
-	}
-
-	item, etag, err := h.patchDocument(r.Context(), coll, cfg, keyMap, &req, ifMatch(r))
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	h.addSystemProps(item, newDocLocation(coll, cfg))
-	w.Header().Set("ETag", etag)
-	writeJSON(w, http.StatusOK, item)
-}
-
-// patchDocument applies the operations to the stored document under the
-// container's write lock. Every check (existence, If-Match, condition,
-// operation validity) runs before anything is written, so a rejected patch
-// leaves the document unchanged.
-func (h *Handler) patchDocument(
-	ctx context.Context, coll string, cfg *dbdriver.TableConfig, keyMap map[string]any, req *patchRequest, ifMatchTag string,
-) (doc map[string]any, etag string, err error) {
-	if len(req.Operations) == 0 {
-		return nil, "", patchInvalid("The patch request must contain at least one operation.")
-	}
-
-	if len(req.Operations) > maxPatchOperations {
-		return nil, "", patchInvalid("The number of patch operations can't exceed %d.", maxPatchOperations)
-	}
-
-	unlock := h.writeMu.lock(coll)
-	defer unlock()
-
-	existing, gerr := h.db.GetItem(ctx, coll, keyMap)
-	if gerr != nil || h.attrs.expired(coll, cfg, existing) {
-		return nil, "", cerrors.New(cerrors.NotFound, "Entity with the specified id does not exist in the system.")
-	}
-
-	if cerr := checkIfMatch(ifMatchTag, existing); cerr != nil {
-		return nil, "", cerr
-	}
-
-	if cerr := checkPatchCondition(req.Condition, existing); cerr != nil {
-		return nil, "", cerr
-	}
-
-	doc, err = h.patchedDocument(ctx, coll, cfg, existing, req.Operations)
-	if err != nil {
-		return nil, "", err
-	}
-
-	etag = h.stampWrite(doc)
-
-	if perr := h.db.PutItem(ctx, coll, doc); perr != nil {
-		return nil, "", perr
-	}
-
-	h.attrs.recordWrite(coll, cfg, doc)
-
-	return doc, etag, nil
-}
-
-// patchedDocument applies ops to a copy of existing and checks the result
-// against the item size limit and the container's unique keys.
-func (h *Handler) patchedDocument(
-	ctx context.Context, coll string, cfg *dbdriver.TableConfig, existing map[string]any, ops []patchOperation,
+// PatchDocument applies the operations to a document. Every check (existence,
+// If-Match, condition, operation validity, size) comes before the write, so a
+// rejected patch leaves the document unchanged.
+func (m *Mock) PatchDocument(
+	ctx context.Context, container string, key map[string]any, patch *driver.CosmosPatch, ifMatch string,
 ) (map[string]any, error) {
-	doc, _ := copyJSONValue(existing).(map[string]any)
+	if len(patch.Operations) == 0 {
+		return nil, patchInvalid("The patch request must contain at least one operation.")
+	}
+
+	if len(patch.Operations) > maxPatchOperations {
+		return nil, patchInvalid("The number of patch operations can't exceed %d.", maxPatchOperations)
+	}
+
+	var patched map[string]any
+
+	err := m.write(ctx, container, func(td *tableData) ([]docWrite, error) {
+		k := itemKey(&td.config, key)
+
+		current, err := m.existing(td, k, ifMatch)
+		if err != nil {
+			return nil, err
+		}
+
+		if condErr := checkPatchCondition(patch.Condition, current); condErr != nil {
+			return nil, condErr
+		}
+
+		patched, err = patchedDocument(&td.config, current, patch.Operations)
+
+		return []docWrite{{key: k, doc: patched}}, err
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return maps.Clone(patched), nil
+}
+
+// patchedDocument applies ops to a copy of current and checks its size.
+func patchedDocument(cfg *driver.TableConfig, current map[string]any, ops []driver.CosmosPatchOperation) (map[string]any, error) {
+	doc, _ := copyJSONValue(current).(map[string]any)
 
 	for i := range ops {
 		if err := applyPatchOperation(doc, &ops[i], cfg); err != nil {
@@ -148,15 +82,20 @@ func (h *Handler) patchedDocument(
 		}
 	}
 
-	if err := checkDocumentSize(doc); err != nil {
-		return nil, err
+	raw, err := json.Marshal(doc)
+	if err != nil {
+		return nil, patchInvalid("The patched document is not valid JSON.")
 	}
 
-	if err := h.checkUniqueKeys(ctx, coll, cfg, doc); err != nil {
-		return nil, err
+	if len(raw) > driver.CosmosMaxDocumentBytes {
+		return nil, cerrors.NewReason(cerrors.InvalidArgument, driver.CosmosDocumentTooLarge, "Request size is too large")
 	}
 
 	return doc, nil
+}
+
+func patchInvalid(format string, args ...any) error {
+	return cerrors.Newf(cerrors.InvalidArgument, format, args...)
 }
 
 // checkPatchCondition evaluates the optional "FROM c WHERE ..." predicate
@@ -171,19 +110,23 @@ func checkPatchCondition(condition string, doc map[string]any) error {
 		return patchInvalid("The patch condition is invalid: %s", cerrors.Message(err))
 	}
 
-	matched, err := cosmosFilter([]map[string]any{doc}, stmt.Where)
+	if stmt.Where == nil {
+		return nil
+	}
+
+	matched, err := expr.Eval(stmt.Where, doc)
 	if err != nil {
 		return patchInvalid("The patch condition is invalid: %s", cerrors.Message(err))
 	}
 
-	if len(matched) == 0 {
-		return cerrors.New(cerrors.FailedPrecondition, "One of the specified pre-condition is not met.")
+	if !matched {
+		return preconditionFailed()
 	}
 
 	return nil
 }
 
-func applyPatchOperation(doc map[string]any, op *patchOperation, cfg *dbdriver.TableConfig) error {
+func applyPatchOperation(doc map[string]any, op *driver.CosmosPatchOperation, cfg *driver.TableConfig) error {
 	segs, err := parsePatchPath(op.Path)
 	if err != nil {
 		return err
@@ -207,7 +150,7 @@ func applyPatchOperation(doc map[string]any, op *patchOperation, cfg *dbdriver.T
 	}
 }
 
-func applyValueOperation(doc map[string]any, op *patchOperation, segs []string) error {
+func applyValueOperation(doc map[string]any, op *driver.CosmosPatchOperation, segs []string) error {
 	if len(op.Value) == 0 {
 		return patchInvalid("The patch operation '%s' on path '%s' requires a value.", op.Op, op.Path)
 	}
@@ -233,7 +176,7 @@ func applyValueOperation(doc map[string]any, op *patchOperation, segs []string) 
 	return err
 }
 
-func applyMove(doc map[string]any, op *patchOperation, segs []string, cfg *dbdriver.TableConfig) error {
+func applyMove(doc map[string]any, op *driver.CosmosPatchOperation, segs []string, cfg *driver.TableConfig) error {
 	fromSegs, err := parsePatchPath(op.From)
 	if err != nil {
 		return err
@@ -274,7 +217,7 @@ func parsePatchPath(pointer string) ([]string, error) {
 	return segs, nil
 }
 
-func immutablePatchPath(segs []string, cfg *dbdriver.TableConfig) bool {
+func immutablePatchPath(segs []string, cfg *driver.TableConfig) bool {
 	if len(segs) != 1 {
 		return false
 	}
@@ -395,7 +338,7 @@ func replaceAt(parent any, last string, value any, path string) (any, error) {
 }
 
 func incrementAt(parent any, last string, value any, path string) (any, error) {
-	delta, ok := numericValue(value)
+	delta, ok := numberOf(value)
 	if !ok {
 		return nil, patchInvalid("The value of the incr operation on path '%s' must be a number.", path)
 	}
@@ -414,11 +357,18 @@ func incrementAt(parent any, last string, value any, path string) (any, error) {
 }
 
 func numberOf(v any) (float64, bool) {
-	if n, ok := v.(expr.Number); ok {
+	switch n := v.(type) {
+	case float64:
+		return n, true
+	case int64:
+		return float64(n), true
+	case int:
+		return float64(n), true
+	case expr.Number:
 		return n.Float()
+	default:
+		return 0, false
 	}
-
-	return numericValue(v)
 }
 
 // removeAt deletes the value at segs and returns it.

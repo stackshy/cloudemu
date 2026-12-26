@@ -72,7 +72,15 @@ func TestViewFollowsEveryWrite(t *testing.T) {
 		require.Equal(t, st.want, viewEntries(t, s, "rank"), st.name)
 	}
 
+	if !s.HasView("rank") || s.HasView("other") {
+		t.Error("HasView does not match the views added")
+	}
+
 	s.DropView("rank")
+
+	if s.HasView("rank") {
+		t.Error("HasView finds a dropped view")
+	}
 	require.Empty(t, viewEntries(t, s, "rank"))
 	s.Set("y", "1/x")
 }

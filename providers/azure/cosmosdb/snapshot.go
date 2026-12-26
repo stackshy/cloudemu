@@ -46,15 +46,7 @@ func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen,
 	snap := cosmosSnapshot{Tables: make(map[string]*tableSnapshot, len(m.tables)), Meta: m.meta.snapshot()}
 
 	for name, td := range m.tables {
-		snap.Tables[name] = &tableSnapshot{
-			Config:        td.config,
-			Items:         td.items.All(),
-			TTLConfig:     td.ttlConfig,
-			StreamConfig:  td.streamConfig,
-			StreamRecords: td.streamRecords,
-			SeqCounter:    td.seqCounter.Load(),
-			Tags:          td.tags,
-		}
+		snap.Tables[name] = td.snapshot()
 	}
 
 	if len(m.accountAttrs) > 0 {
@@ -63,6 +55,22 @@ func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen,
 	}
 
 	return snapshot.Encoded(snap)
+}
+
+// snapshot copies the container between two writes. The caller holds Mock.mu.
+func (td *tableData) snapshot() *tableSnapshot {
+	td.mu.RLock()
+	defer td.mu.RUnlock()
+
+	return &tableSnapshot{
+		Config:        td.config,
+		Items:         td.items.All(),
+		TTLConfig:     td.ttlConfig,
+		StreamConfig:  td.streamConfig,
+		StreamRecords: td.streamRecords,
+		SeqCounter:    td.seqCounter.Load(),
+		Tags:          td.tags,
+	}
 }
 
 // Restore rebuilds every container under its original name and item keys,

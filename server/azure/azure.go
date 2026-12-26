@@ -186,7 +186,7 @@ type Drivers struct {
 	// TableStorage serves the Azure Table Storage data-plane REST API against
 	// the tablestorage driver.
 	TableStorage tabledriver.TableStorage
-	// CosmosDB must also carry the Cosmos resource state (cosmosdb.Store), as
+	// CosmosDB must also carry the Cosmos resource state (cosmosdb.Backend), as
 	// the provider's CosmosDB does; a driver without it is not served.
 	CosmosDB dbdriver.Database
 	// ManagedCassandra serves Microsoft.DocumentDB/cassandraClusters (Azure
@@ -1043,7 +1043,7 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 
 	// Cosmos DB matches on /dbs/* paths; register before the catch-all
 	// blob handler.
-	if cosmosDB, ok := d.CosmosDB.(cosmosdb.Store); ok {
+	if cosmosDB, ok := d.CosmosDB.(cosmosdb.Backend); ok {
 		cosmosDataPlane := cosmosdb.New(cosmosDB)
 		hs = append(hs, cosmosDataPlane)
 		// Cosmos SQL-API ARM control plane (sqlDatabases / containers /

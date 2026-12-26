@@ -78,6 +78,21 @@ func (a *API) CreateTable(ctx context.Context, cfg driver.TableConfig) error {
 		func(ctx context.Context) error { return a.Mock.CreateTable(ctx, cfg) })
 }
 
+func (a *API) DeleteDocument(ctx context.Context, container string, key map[string]any, ifMatch string) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteDocument(ctx, container, key, ifMatch)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "DeleteDocument", CanFail: true},
+		func() map[string]any { return map[string]any{"container": container, "key": key, "ifMatch": ifMatch} },
+		func(ctx context.Context) (map[string]any, error) {
+			return a.Mock.DeleteDocument(ctx, container, key, ifMatch)
+		})
+}
+
 func (a *API) DeleteIndex(ctx context.Context, table string, indexName string) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -225,6 +240,23 @@ func (a *API) ListTagsOfResource(ctx context.Context, table string) (map[string]
 		func(ctx context.Context) (map[string]string, error) { return a.Mock.ListTagsOfResource(ctx, table) })
 }
 
+func (a *API) PatchDocument(ctx context.Context, container string, key map[string]any, patch *driver.CosmosPatch, ifMatch string) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.PatchDocument(ctx, container, key, patch, ifMatch)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "PatchDocument", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"container": container, "key": key, "patch": patch, "ifMatch": ifMatch}
+		},
+		func(ctx context.Context) (map[string]any, error) {
+			return a.Mock.PatchDocument(ctx, container, key, patch, ifMatch)
+		})
+}
+
 func (a *API) PutItem(ctx context.Context, table string, item map[string]any) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -367,5 +399,22 @@ func (a *API) UpdateTableAttributes(ctx context.Context, table string, fn func(d
 		func() map[string]any { return map[string]any{"table": table, "fn": fn} },
 		func(ctx context.Context) (driver.AccountAttributes, error) {
 			return a.Mock.UpdateTableAttributes(ctx, table, fn)
+		})
+}
+
+func (a *API) WriteDocument(ctx context.Context, container string, arg2 map[string]any, mode driver.CosmosWriteMode, ifMatch string) (map[string]any, bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.WriteDocument(ctx, container, arg2, mode, ifMatch)
+	}
+
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "WriteDocument", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"container": container, "doc": arg2, "mode": mode, "ifMatch": ifMatch}
+		},
+		func(ctx context.Context) (map[string]any, bool, error) {
+			return a.Mock.WriteDocument(ctx, container, arg2, mode, ifMatch)
 		})
 }

@@ -27,7 +27,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
-	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
+	"github.com/stackshy/cloudemu/v2/server/azure/cosmosdb"
 )
 
 type armFakeCred struct{}
@@ -80,7 +80,7 @@ func newSQLEnv(t *testing.T) sqlEnv {
 
 // newSQLEnvWith is newSQLEnv over a given Cosmos backend, so a test can serve
 // a restored provider.
-func newSQLEnvWith(t *testing.T, cosmos dbdriver.Database) sqlEnv {
+func newSQLEnvWith(t *testing.T, cosmos cosmosdb.Backend) sqlEnv {
 	t.Helper()
 
 	srv := azureserver.New(azureserver.Drivers{CosmosDB: cosmos})
