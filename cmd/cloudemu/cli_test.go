@@ -1011,7 +1011,7 @@ func cliAzVNetUnavailable(t *testing.T, inst *servetest.Instance) error {
 		}
 	}
 
-	if err := inst.Admin().Inject(ctx, servetest.Fault{Native: "vnet", Code: "Unavailable", Message: "injected outage"}); err != nil {
+	if err := inst.Admin().Inject(ctx, &servetest.Fault{Native: "vnet", Code: "Unavailable", Message: "injected outage"}); err != nil {
 		return err
 	}
 

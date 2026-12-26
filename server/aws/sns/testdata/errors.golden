@@ -4,111 +4,111 @@ status: 404
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>NotFound</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>NotFound</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://sns.amazonaws.com/doc/2010-03-31/"><Error><Type>Sender</Type><Code>NotFound</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr AlreadyExists
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>InvalidParameter</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InvalidParameter</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://sns.amazonaws.com/doc/2010-03-31/"><Error><Type>Sender</Type><Code>InvalidParameter</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr InvalidArgument
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>InvalidParameter</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InvalidParameter</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://sns.amazonaws.com/doc/2010-03-31/"><Error><Type>Sender</Type><Code>InvalidParameter</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr FailedPrecondition
-status: 500
+status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://sns.amazonaws.com/doc/2010-03-31/"><Error><Type>Sender</Type><Code>ValidationError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr PermissionDenied
-status: 500
+status: 403
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://sns.amazonaws.com/doc/2010-03-31/"><Error><Type>Sender</Type><Code>AuthorizationError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr Throttled
-status: 500
+status: 429
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://sns.amazonaws.com/doc/2010-03-31/"><Error><Type>Sender</Type><Code>Throttled</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr Internal
 status: 500
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://sns.amazonaws.com/doc/2010-03-31/"><Error><Type>Receiver</Type><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr Unimplemented
-status: 500
+status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://sns.amazonaws.com/doc/2010-03-31/"><Error><Type>Sender</Type><Code>InvalidAction</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr ResourceExhausted
-status: 500
+status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://sns.amazonaws.com/doc/2010-03-31/"><Error><Type>Sender</Type><Code>LimitExceeded</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr Unavailable
-status: 500
+status: 503
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://sns.amazonaws.com/doc/2010-03-31/"><Error><Type>Receiver</Type><Code>ServiceUnavailable</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr Unauthenticated
-status: 500
+status: 403
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://sns.amazonaws.com/doc/2010-03-31/"><Error><Type>Sender</Type><Code>InvalidClientTokenId</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 ## writeErr Aborted
-status: 500
+status: 409
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://sns.amazonaws.com/doc/2010-03-31/"><Error><Type>Sender</Type><Code>ConcurrentModification</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 [pairs]
-## awsquery.WriteXMLError 400 InvalidAction
+## awsquery.WriteQueryError 400 InvalidAction
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>InvalidAction</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InvalidAction</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://sns.amazonaws.com/doc/2010-03-31/"><Error><Type>Sender</Type><Code>InvalidAction</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
-## awsquery.WriteXMLError 400 InvalidParameter
+## awsquery.WriteQueryError 400 InvalidParameter
 status: 400
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>InvalidParameter</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InvalidParameter</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://sns.amazonaws.com/doc/2010-03-31/"><Error><Type>Sender</Type><Code>InvalidParameter</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
-## awsquery.WriteXMLError 404 NotFound
+## awsquery.WriteQueryError 404 NotFound
 status: 404
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>NotFound</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>NotFound</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://sns.amazonaws.com/doc/2010-03-31/"><Error><Type>Sender</Type><Code>NotFound</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
-## awsquery.WriteXMLError 500 InternalError
+## awsquery.WriteQueryError 500 InternalError
 status: 500
 Content-Type: text/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Response><Errors><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestID>{reqid}</RequestID><RequestId>{reqid}</RequestId></Response>
+<ErrorResponse xmlns="http://sns.amazonaws.com/doc/2010-03-31/"><Error><Type>Receiver</Type><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 

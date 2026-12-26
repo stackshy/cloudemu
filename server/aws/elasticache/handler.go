@@ -249,7 +249,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		awsquery.WriteXMLError(w, http.StatusBadRequest,
+		awsquery.WriteQueryError(w, Namespace, http.StatusBadRequest,
 			"InvalidAction", "unknown ElastiCache action: "+r.Form.Get("Action"))
 	}
 }

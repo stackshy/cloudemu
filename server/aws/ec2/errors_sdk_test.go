@@ -17,7 +17,6 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/features/inject"
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
-	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
 
@@ -27,25 +26,22 @@ var errInjectedShape = errors.New("wrong answer to an injected error")
 // as the status and code of
 // https://docs.aws.amazon.com/AWSEC2/latest/APIReference/errors-overview.html.
 func TestErrorsInjected(t *testing.T) {
-	gap := &servetest.Gap{Issues: []string{"F1"}, Symptom: `status 500 InternalError`}
-
 	for _, tt := range []struct {
 		code   cerrors.Code
 		status int
 		want   string
-		gap    *servetest.Gap
 	}{
-		{cerrors.Throttled, http.StatusServiceUnavailable, "RequestLimitExceeded", gap},
-		{cerrors.PermissionDenied, http.StatusForbidden, "UnauthorizedOperation", gap},
-		{cerrors.Unauthenticated, http.StatusUnauthorized, "AuthFailure", gap},
-		{cerrors.Unavailable, http.StatusServiceUnavailable, "Unavailable", gap},
-		{cerrors.Unimplemented, http.StatusBadRequest, "InvalidAction", nil},
-		{cerrors.NotFound, http.StatusBadRequest, "InvalidVpcID.NotFound", nil},
+		{cerrors.Throttled, http.StatusServiceUnavailable, "RequestLimitExceeded"},
+		{cerrors.PermissionDenied, http.StatusForbidden, "UnauthorizedOperation"},
+		{cerrors.Unauthenticated, http.StatusUnauthorized, "AuthFailure"},
+		{cerrors.Unavailable, http.StatusServiceUnavailable, "Unavailable"},
+		{cerrors.Unimplemented, http.StatusBadRequest, "InvalidAction"},
+		{cerrors.NotFound, http.StatusBadRequest, "InvalidVpcID.NotFound"},
 	} {
 		t.Run(tt.code.String(), func(t *testing.T) {
-			servetest.Expect(t, tt.gap, tt.code.String(), func() error {
-				return injectedDescribeVpcs(t, tt.code, tt.status, tt.want)
-			})
+			if err := injectedDescribeVpcs(t, tt.code, tt.status, tt.want); err != nil {
+				t.Fatal(err)
+			}
 		})
 	}
 }

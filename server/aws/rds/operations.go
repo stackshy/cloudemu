@@ -22,7 +22,7 @@ func paginateRDS[T any](w http.ResponseWriter, r *http.Request,
 		func(a, b T) bool { return key(&a) < key(&b) },
 		r.Form.Get("Marker"), formInt(r.Form.Get("MaxRecords")))
 	if err != nil {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidParameterValue", "invalid Marker")
+		awsquery.WriteQueryError(w, Namespace, http.StatusBadRequest, "InvalidParameterValue", "invalid Marker")
 		return pagination.Page[T]{}, false
 	}
 
@@ -143,7 +143,7 @@ func tagsByPrefix(form url.Values, prefix string) map[string]string {
 func (h *Handler) createDBInstance(w http.ResponseWriter, r *http.Request) {
 	ret, _, ok := parseBackupRetentionParam(r.Form, defaultBackupRetentionPeriod)
 	if !ok {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidParameterValue", invalidBackupRetentionIntMsg)
+		awsquery.WriteQueryError(w, Namespace, http.StatusBadRequest, "InvalidParameterValue", invalidBackupRetentionIntMsg)
 		return
 	}
 
@@ -173,7 +173,7 @@ func (h *Handler) describeDBInstances(w http.ResponseWriter, r *http.Request) {
 
 	filters := parseInstanceFilters(r.Form)
 	if name, ok := unknownInstanceFilter(filters); !ok {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidParameterValue",
+		awsquery.WriteQueryError(w, Namespace, http.StatusBadRequest, "InvalidParameterValue",
 			"Unrecognized RDS filter: "+name)
 
 		return
@@ -320,7 +320,7 @@ func (h *Handler) modifyDBInstance(w http.ResponseWriter, r *http.Request) {
 
 	ret, retSet, ok := parseBackupRetentionParam(form, 0)
 	if !ok {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidParameterValue", invalidBackupRetentionIntMsg)
+		awsquery.WriteQueryError(w, Namespace, http.StatusBadRequest, "InvalidParameterValue", invalidBackupRetentionIntMsg)
 		return
 	}
 
@@ -401,7 +401,7 @@ func (h *Handler) deleteDBInstance(w http.ResponseWriter, r *http.Request) {
 	// via ModifyDBInstance first. Real RDS rejects with InvalidParameterCombination
 	// and leaves the instance untouched.
 	if last.DeletionProtection {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidParameterCombination",
+		awsquery.WriteQueryError(w, Namespace, http.StatusBadRequest, "InvalidParameterCombination",
 			"Cannot delete protected DB Instance, please disable deletion protection and try again.")
 
 		return
@@ -416,7 +416,7 @@ func (h *Handler) deleteDBInstance(w http.ResponseWriter, r *http.Request) {
 	if last.ClusterID == "" && !formBool(r.Form.Get("SkipFinalSnapshot")) {
 		finalID = r.Form.Get("FinalDBSnapshotIdentifier")
 		if finalID == "" {
-			awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidParameterCombination",
+			awsquery.WriteQueryError(w, Namespace, http.StatusBadRequest, "InvalidParameterCombination",
 				"FinalDBSnapshotIdentifier is required unless SkipFinalSnapshot is true")
 
 			return
@@ -521,7 +521,7 @@ func (h *Handler) createDBCluster(w http.ResponseWriter, r *http.Request) {
 
 	ret, _, ok := parseBackupRetentionParam(form, 0)
 	if !ok {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidParameterValue", invalidBackupRetentionIntMsg)
+		awsquery.WriteQueryError(w, Namespace, http.StatusBadRequest, "InvalidParameterValue", invalidBackupRetentionIntMsg)
 		return
 	}
 
@@ -597,7 +597,7 @@ func (h *Handler) modifyDBCluster(w http.ResponseWriter, r *http.Request) {
 
 	ret, retSet, ok := parseBackupRetentionParam(form, 0)
 	if !ok {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidParameterValue", invalidBackupRetentionIntMsg)
+		awsquery.WriteQueryError(w, Namespace, http.StatusBadRequest, "InvalidParameterValue", invalidBackupRetentionIntMsg)
 		return
 	}
 
@@ -659,7 +659,7 @@ func (h *Handler) deleteDBCluster(w http.ResponseWriter, r *http.Request) {
 	// A deletion-protected cluster cannot be deleted; the flag must be cleared via
 	// ModifyDBCluster first. Real RDS rejects with InvalidParameterCombination.
 	if last.DeletionProtection {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidParameterCombination",
+		awsquery.WriteQueryError(w, Namespace, http.StatusBadRequest, "InvalidParameterCombination",
 			"Cannot delete protected DB Cluster, please disable deletion protection and try again.")
 
 		return
@@ -671,7 +671,7 @@ func (h *Handler) deleteDBCluster(w http.ResponseWriter, r *http.Request) {
 	if !formBool(r.Form.Get("SkipFinalSnapshot")) {
 		finalID := r.Form.Get("FinalDBSnapshotIdentifier")
 		if finalID == "" {
-			awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidParameterCombination",
+			awsquery.WriteQueryError(w, Namespace, http.StatusBadRequest, "InvalidParameterCombination",
 				"FinalDBSnapshotIdentifier is required unless SkipFinalSnapshot is true")
 
 			return

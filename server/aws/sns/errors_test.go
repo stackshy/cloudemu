@@ -39,17 +39,17 @@ func TestErrorsGolden(t *testing.T) {
 	}
 
 	codes("writeErr", func(w http.ResponseWriter, r *http.Request, err error) { writeErr(w, err) })
-	pair("awsquery.WriteXMLError 400 InvalidAction", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 400, "InvalidAction", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteQueryError 400 InvalidAction", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteQueryError(w, Namespace, 400, "InvalidAction", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 400 InvalidParameter", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 400, "InvalidParameter", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteQueryError 400 InvalidParameter", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteQueryError(w, Namespace, 400, "InvalidParameter", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 404 NotFound", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 404, "NotFound", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteQueryError 404 NotFound", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteQueryError(w, Namespace, 404, "NotFound", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 500 InternalError", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 500, "InternalError", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteQueryError 500 InternalError", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteQueryError(w, Namespace, 500, "InternalError", servetest.ErrorGoldenMessage)
 	})
 
 	servetest.CheckErrorsGolden(t, "testdata/errors.golden", *updateErrorsGolden, cases)

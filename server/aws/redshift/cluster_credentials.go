@@ -16,7 +16,7 @@ type clusterCredentialIssuer interface {
 func (h *Handler) getClusterCredentials(w http.ResponseWriter, r *http.Request) {
 	issuer, ok := h.db.(clusterCredentialIssuer)
 	if !ok {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidAction", "GetClusterCredentials is not supported")
+		awsquery.WriteQueryError(w, Namespace, http.StatusBadRequest, "InvalidAction", "GetClusterCredentials is not supported")
 		return
 	}
 

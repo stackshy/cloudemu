@@ -54,7 +54,7 @@ func Forbids(k iamdriver.SessionKind, action string) bool {
 func (h *Handler) mintCredentials(w http.ResponseWriter, r *http.Request, owner iamdriver.SessionOwner) (credentials, bool) {
 	s, err := h.sessions.IssueSession(r.Context(), durationFromForm(r), owner)
 	if err != nil {
-		awsquery.WriteXMLError(w, http.StatusInternalServerError, "InternalFailure", cerrors.Message(err))
+		awsquery.WriteQueryError(w, Namespace, http.StatusInternalServerError, "InternalFailure", cerrors.Message(err))
 
 		return credentials{}, false
 	}

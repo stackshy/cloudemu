@@ -41,7 +41,7 @@ func validPolicyDocument(doc string) bool {
 
 // writeMalformedPolicy emits the IAM MalformedPolicyDocument error (HTTP 400).
 func writeMalformedPolicy(w http.ResponseWriter, message string) {
-	awsquery.WriteXMLError(w, http.StatusBadRequest, codeMalformedPolicy, message)
+	awsquery.WriteQueryError(w, Namespace, http.StatusBadRequest, codeMalformedPolicy, message)
 }
 
 // defaultPolicyVersionID is the version a freshly created policy starts with.

@@ -164,7 +164,7 @@ func (h *Handler) getAccountAuthorizationDetails(w http.ResponseWriter, r *http.
 
 	filter, invalid := parseGAADFilter(r.Form)
 	if invalid != "" {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "ValidationError",
+		awsquery.WriteQueryError(w, Namespace, http.StatusBadRequest, "ValidationError",
 			"Value '"+invalid+"' at 'filter' failed to satisfy constraint: "+
 				"Member must satisfy enum value set: "+
 				"[User, Role, Group, LocalManagedPolicy, AWSManagedPolicy]")

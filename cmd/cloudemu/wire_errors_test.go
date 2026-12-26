@@ -85,11 +85,11 @@ func TestServeWireErrors(t *testing.T) {
 	rows := []wireErrorRow{
 		{Label: "x03", Name: "aws/error/dynamodb-not-found", Code: "ResourceNotFoundException", Status: http.StatusBadRequest, Call: dynamoDBNotFound},
 		{Label: "x01", Name: "aws/error/ec2-query", Code: "InvalidVpcID.NotFound", Status: http.StatusBadRequest,
-			Gap: f1Gap(`golden diff`), Call: ec2VPCNotFound},
+			Call: ec2VPCNotFound},
 		{Label: "x02", Name: "aws/error/iam-query", Code: "NoSuchEntity", Status: http.StatusNotFound,
-			Gap: f1Gap(`golden diff`), Call: iamUserNotFound},
+			Call: iamUserNotFound},
 		{Label: "injected-sns-throttled", Name: "aws/error/sns-throttled", Code: "Throttled", Status: http.StatusTooManyRequests,
-			Gap: f1Gap(`SDK code "InternalError"`), Call: snsInjectedThrottled},
+			Call: snsInjectedThrottled},
 		{Label: "x05", Name: "aws/error/s3-nosuchkey", Code: "NoSuchKey", Status: http.StatusNotFound, Call: s3NoSuchKey},
 		{Label: "x06a", Name: "aws/error/s3-bucket-already-owned", Code: "BucketAlreadyOwnedByYou", Status: http.StatusConflict,
 			Call: s3BucketAlreadyOwned},
@@ -131,11 +131,6 @@ func TestServeWireErrors(t *testing.T) {
 	}
 
 	runServeRows(t, serveRows)
-}
-
-// f1Gap marks a row whose codec does not answer as documented yet.
-func f1Gap(symptom string) *servetest.Gap {
-	return &servetest.Gap{Issues: []string{"F1"}, Symptom: symptom}
 }
 
 func (r wireErrorRow) serveRow() serveRow {
@@ -266,8 +261,8 @@ func faultCells() []faultCell {
 			wireAnswer{"AccessDeniedException", http.StatusBadRequest, `SDK code "InternalServerError"`},
 		},
 		"sns-query": {
-			wireAnswer{"Throttled", http.StatusTooManyRequests, `SDK code "InternalError"`},
-			wireAnswer{"AuthorizationError", http.StatusForbidden, `SDK code "InternalError"`},
+			wireAnswer{"Throttled", http.StatusTooManyRequests, ""},
+			wireAnswer{"AuthorizationError", http.StatusForbidden, ""},
 		},
 		"lambda-restjson": {
 			throttled: wireAnswer{
@@ -854,7 +849,7 @@ func armInjectedUnavailable(ctx context.Context, inst *servetest.Instance, c *ca
 		return fmt.Errorf("setup: %w", err)
 	}
 
-	if err := inst.Admin().Inject(ctx, servetest.Fault{Native: "vnet", Code: "Unavailable", Message: "injected outage"}); err != nil {
+	if err := inst.Admin().Inject(ctx, &servetest.Fault{Native: "vnet", Code: "Unavailable", Message: "injected outage"}); err != nil {
 		return err
 	}
 
@@ -869,7 +864,7 @@ func dnsInjectedThrottled(ctx context.Context, inst *servetest.Instance, c *capt
 		return err
 	}
 
-	if err := inst.Admin().Inject(ctx, servetest.Fault{Native: "clouddns", Code: "Throttled", Message: "injected throttle"}); err != nil {
+	if err := inst.Admin().Inject(ctx, &servetest.Fault{Native: "clouddns", Code: "Throttled", Message: "injected throttle"}); err != nil {
 		return err
 	}
 
@@ -886,7 +881,7 @@ func ociInjectedUnauthenticated(ctx context.Context, inst *servetest.Instance, c
 
 	vn.HTTPClient = c
 
-	f := servetest.Fault{Native: "vcn", Code: "Unauthenticated", Message: "injected credential failure"}
+	f := &servetest.Fault{Native: "vcn", Code: "Unauthenticated", Message: "injected credential failure"}
 	if err := inst.Admin().Inject(ctx, f); err != nil {
 		return err
 	}
@@ -946,7 +941,7 @@ func snsInjectedThrottled(ctx context.Context, inst *servetest.Instance, c *capt
 		return fmt.Errorf("setup: %w", err)
 	}
 
-	if err := inst.Admin().Inject(ctx, servetest.Fault{Native: "sns", Code: "Throttled", Message: "injected throttle"}); err != nil {
+	if err := inst.Admin().Inject(ctx, &servetest.Fault{Native: "sns", Code: "Throttled", Message: "injected throttle"}); err != nil {
 		return err
 	}
 

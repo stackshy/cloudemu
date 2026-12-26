@@ -14,7 +14,7 @@ import (
 // extension interface an operation needs. It maps to a generic ELBv2 error so
 // the SDK sees a real API error rather than a silent success.
 func writeUnsupported(w http.ResponseWriter, op string) {
-	awsquery.WriteXMLError(w, http.StatusBadRequest,
+	awsquery.WriteQueryError(w, Namespace, http.StatusBadRequest,
 		"UnsupportedProtocol", "operation not supported by this backend: "+op)
 }
 
