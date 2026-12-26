@@ -18,4 +18,3 @@ func (h *DataPlaneHandler) serveMgmt(w http.ResponseWriter, r *http.Request, req
 
 	writeV1(w, tables)
 }
-
