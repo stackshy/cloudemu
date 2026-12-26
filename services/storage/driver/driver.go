@@ -1491,6 +1491,11 @@ type GCSExtensions interface {
 		ctx context.Context, bucket, key string, data []byte, contentType string,
 		metadata map[string]string, attrs *GCSObjectAttrs, pre GCSPrecondition,
 	) (*ObjectInfo, error)
+	// CheckUploadChunkGCS checks one chunk of a resumable upload before its bytes
+	// are kept: the body must be as long as its Content-Range says, and the
+	// upload must not already hold more than the declared total. A bad chunk is
+	// an InvalidArgument error.
+	CheckUploadChunkGCS(ctx context.Context, chunk *GCSUploadChunk) error
 	// GetObjectGCS returns an object's bytes+info, selecting a specific
 	// generation when generation is non-nil (else the live object).
 	GetObjectGCS(ctx context.Context, bucket, key string, generation *int64) (*Object, error)
@@ -1567,6 +1572,21 @@ type GCSExtensions interface {
 	// DeleteNotificationConfig removes a bucket's notification config by id
 	// (Notifications: delete).
 	DeleteNotificationConfig(ctx context.Context, bucket, id string) error
+}
+
+// GCSUploadChunk is one request of a resumable upload.
+type GCSUploadChunk struct {
+	// ContentRange is the header as sent, for error messages.
+	ContentRange string
+	// Start and End are the inclusive byte range of the header. A request that
+	// carries no bytes ("bytes */total") has Start 0 and End -1.
+	Start, End int64
+	// Total is the declared object size, negative while unknown.
+	Total int64
+	// Size is the length of the request body.
+	Size int64
+	// Held is how many bytes the upload holds before this chunk.
+	Held int64
 }
 
 // GCSNotificationConfig is one bucket Pub/Sub notification configuration: which

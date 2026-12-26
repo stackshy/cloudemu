@@ -1336,18 +1336,17 @@ func (h *Handler) uploadResumableChunk(w http.ResponseWriter, r *http.Request, s
 
 	contentRange := r.Header.Get("Content-Range")
 
-	start, total, problem := chunkRange(contentRange, int64(len(data)))
-	if problem != "" {
-		writeError(w, http.StatusBadRequest, "invalid", problem)
+	start, end, total, ok := parseContentRange(contentRange)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "invalid", fmt.Sprintf("malformed Content-Range %q", contentRange))
 		return
 	}
 
-	buffered, contiguous := sess.appendChunk(start, data)
-
-	if total != rangeTotalUnknown && buffered > total {
-		writeError(w, http.StatusBadRequest, "invalid", fmt.Sprintf(
-			"Invalid request. The upload already holds %d byte(s), more than Content-Range %q declares.", buffered, contentRange))
-
+	buffered, contiguous, err := sess.appendChunk(r.Context(), h.ext, data, &storagedriver.GCSUploadChunk{
+		ContentRange: contentRange, Start: start, End: end, Total: total, Size: int64(len(data)),
+	})
+	if err != nil {
+		writeErr(w, err)
 		return
 	}
 
@@ -1362,41 +1361,34 @@ func (h *Handler) uploadResumableChunk(w http.ResponseWriter, r *http.Request, s
 	h.commitResumable(w, r, sessionID, sess)
 }
 
-// chunkRange reads a chunk's Content-Range and checks it against the size of the
-// request body: ranges are inclusive, and "bytes */total" carries no bytes. A
-// non-empty problem is the message for the 400 answer.
-func chunkRange(header string, size int64) (start, total int64, problem string) {
-	start, end, total, ok := parseContentRange(header)
-	if !ok {
-		return 0, 0, fmt.Sprintf("malformed Content-Range %q", header)
-	}
-
-	if want := end - start + 1; size != want {
-		return 0, 0, fmt.Sprintf("Invalid request. There were %d byte(s) in the request body. "+
-			"There should have been %d byte(s) according to the Content-Range header %q.", size, want, header)
-	}
-
-	return start, total, ""
-}
-
-// appendChunk appends a contiguous chunk's bytes and reports the resulting
-// buffered length. contiguous is false when a bytes-carrying chunk begins past
-// the current buffer length (a gap). Nothing is appended in that case. A
-// status-probe (no bytes) or an already-buffered replay no-ops but stays
-// contiguous.
-func (s *resumableSession) appendChunk(start int64, data []byte) (buffered int64, contiguous bool) {
+// appendChunk has the driver check a chunk against the bytes the session holds,
+// then appends a contiguous one and reports the resulting buffered length.
+// contiguous is false when a bytes-carrying chunk begins past the current buffer
+// length (a gap). Nothing is appended in that case. A status-probe (no bytes) or
+// an already-buffered replay no-ops but stays contiguous.
+func (s *resumableSession) appendChunk(
+	ctx context.Context, ext storagedriver.GCSExtensions, data []byte, chunk *storagedriver.GCSUploadChunk,
+) (buffered int64, contiguous bool, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if len(data) > 0 && start > int64(len(s.buf)) {
-		return int64(len(s.buf)), false
+	chunk.Held = int64(len(s.buf))
+
+	if ext != nil {
+		if err = ext.CheckUploadChunkGCS(ctx, chunk); err != nil {
+			return chunk.Held, false, err
+		}
 	}
 
-	if len(data) > 0 && start == int64(len(s.buf)) {
+	if len(data) > 0 && chunk.Start > chunk.Held {
+		return chunk.Held, false, nil
+	}
+
+	if len(data) > 0 && chunk.Start == chunk.Held {
 		s.buf = append(s.buf, data...)
 	}
 
-	return int64(len(s.buf)), true
+	return int64(len(s.buf)), true, nil
 }
 
 // writeResumeIncomplete signals the client that the bytes so far are stored and

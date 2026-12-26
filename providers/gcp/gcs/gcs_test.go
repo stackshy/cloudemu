@@ -2,6 +2,7 @@ package gcs
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -1169,4 +1170,42 @@ func TestCheckBucketGCS(t *testing.T) {
 		requireCode(t, err, cerrors.NotFound)
 		assert.Equal(t, "bucket missing not found", cerrors.Message(err))
 	}
+}
+
+func TestCheckUploadChunkGCS(t *testing.T) {
+	m := newTestMock()
+
+	for name, tc := range map[string]struct {
+		chunk driver.GCSUploadChunk
+		want  string
+	}{
+		"full chunk":         {chunk: driver.GCSUploadChunk{ContentRange: "bytes 0-4/10", End: 4, Total: 10, Size: 5}},
+		"unknown total":      {chunk: driver.GCSUploadChunk{ContentRange: "bytes 5-9/*", Start: 5, End: 9, Total: -1, Size: 5, Held: 5}},
+		"probe":              {chunk: driver.GCSUploadChunk{ContentRange: "bytes */10", End: -1, Total: 10, Held: 5}},
+		"probe of all bytes": {chunk: driver.GCSUploadChunk{ContentRange: "bytes */5", End: -1, Total: 5, Held: 5}},
+		"empty object":       {chunk: driver.GCSUploadChunk{ContentRange: "bytes */0", End: -1}},
+		"body longer":        {driver.GCSUploadChunk{ContentRange: "bytes 0-4/10", End: 4, Total: 10, Size: 8}, sizeProblem(8, 5, "bytes 0-4/10")},
+		"body shorter":       {driver.GCSUploadChunk{ContentRange: "bytes 0-9/10", End: 9, Total: 10, Size: 5}, sizeProblem(5, 10, "bytes 0-9/10")},
+		"probe with a body":  {driver.GCSUploadChunk{ContentRange: "bytes */10", End: -1, Total: 10, Size: 3}, sizeProblem(3, 0, "bytes */10")},
+		"holds more than total": {
+			driver.GCSUploadChunk{ContentRange: "bytes */3", End: -1, Total: 3, Held: 5},
+			`Invalid request. The upload already holds 5 byte(s), more than Content-Range "bytes */3" declares.`,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := m.CheckUploadChunkGCS(context.Background(), &tc.chunk)
+			if tc.want == "" {
+				require.NoError(t, err)
+				return
+			}
+
+			requireCode(t, err, cerrors.InvalidArgument)
+			assert.Equal(t, tc.want, cerrors.Message(err))
+		})
+	}
+}
+
+func sizeProblem(got, want int, contentRange string) string {
+	return fmt.Sprintf("Invalid request. There were %d byte(s) in the request body. "+
+		"There should have been %d byte(s) according to the Content-Range header %q.", got, want, contentRange)
 }

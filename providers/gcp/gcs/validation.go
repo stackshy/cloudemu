@@ -1,6 +1,7 @@
 package gcs
 
 import (
+	"context"
 	"encoding/json"
 	"maps"
 	"net/http"
@@ -263,6 +264,23 @@ func verifyChecksums(data []byte, wantMD5, wantCRC32C string) error {
 	if wantCRC32C != "" && wantCRC32C != gotCRC {
 		return cerrors.Newf(cerrors.InvalidArgument,
 			"Provided CRC32C %q doesn't match calculated CRC32C %q.", wantCRC32C, gotCRC)
+	}
+
+	return nil
+}
+
+// CheckUploadChunkGCS checks a resumable upload chunk against its Content-Range
+// and the bytes the upload already holds.
+func (*Mock) CheckUploadChunkGCS(_ context.Context, chunk *driver.GCSUploadChunk) error {
+	if want := chunk.End - chunk.Start + 1; chunk.Size != want {
+		return cerrors.Newf(cerrors.InvalidArgument, "Invalid request. There were %d byte(s) in the request body. "+
+			"There should have been %d byte(s) according to the Content-Range header %q.", chunk.Size, want, chunk.ContentRange)
+	}
+
+	if chunk.Total >= 0 && chunk.Held > chunk.Total {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"Invalid request. The upload already holds %d byte(s), more than Content-Range %q declares.",
+			chunk.Held, chunk.ContentRange)
 	}
 
 	return nil
