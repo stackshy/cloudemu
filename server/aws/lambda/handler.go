@@ -163,11 +163,6 @@ const (
 	maxEphemeralStorageMB = 10240
 )
 
-// defaultLayerCodeSize is the CodeSize reported for an imported layer whose
-// content was not published to this emulator (e.g. an S3-sourced layer we did
-// not fetch), so the Layers list still carries a non-zero size.
-const defaultLayerCodeSize int64 = 1024
-
 // policyManager is the AWS-specific resource-policy surface (AddPermission /
 // GetPolicy / RemovePermission). It's not part of the portable Serverless
 // driver (resource policies are a Lambda concept), so the handler type-asserts
@@ -729,11 +724,6 @@ func (h *Handler) serveConfiguration(w http.ResponseWriter, r *http.Request, op 
 		return
 	}
 
-	if err := h.validateLayers(r.Context(), req.Layers); err != nil {
-		writeErr(w, err)
-		return
-	}
-
 	if err := validateEphemeralStorage(req.EphemeralStorage); err != nil {
 		writeErr(w, err)
 		return
@@ -747,6 +737,7 @@ func (h *Handler) serveConfiguration(w http.ResponseWriter, r *http.Request, op 
 		Description: req.Description,
 		Memory:      req.MemorySize,
 		Timeout:     req.Timeout,
+		Layers:      req.Layers,
 	}
 	if req.Environment != nil {
 		cfg.Environment = req.Environment.Variables
@@ -763,7 +754,6 @@ func (h *Handler) serveConfiguration(w http.ResponseWriter, r *http.Request, op 
 		DeadLetterConfig: toDriverDeadLetter(req.DeadLetterConfig),
 		TracingConfig:    toDriverTracing(req.TracingConfig),
 		EphemeralStorage: toDriverEphemeral(req.EphemeralStorage),
-		Layers:           h.resolveLayers(req.Layers),
 	}, false)
 
 	writeJSON(w, http.StatusOK, toConfiguration(info, awsCfg))
@@ -787,10 +777,10 @@ func (h *Handler) writePublished(
 
 // serveCode handles PUT .../{name}/code (UpdateFunctionCode). It resolves the
 // new deployment package the same way create does (an inline ZipFile or an
-// S3-sourced artifact fetched from the in-process S3 backend, with any layer
-// content overlaid), then redeploys it to the engine via the provider so
-// update-function-code runs the new real code instead of leaving the stale
-// deployment in place. A request with no usable source is a hard error.
+// S3-sourced artifact fetched from the in-process S3 backend), then redeploys
+// it to the engine via the provider, so update-function-code runs the new real
+// code instead of leaving the stale deployment in place. A request with no
+// usable source is a hard error.
 func (h *Handler) serveCode(w http.ResponseWriter, r *http.Request, op opID, name string) {
 	if op != opUpdateFunctionCode {
 		writeError(w, http.StatusMethodNotAllowed, "InvalidRequestException", "method not allowed")
@@ -810,12 +800,6 @@ func (h *Handler) serveCode(w http.ResponseWriter, r *http.Request, op opID, nam
 	code, err := h.resolveCode(r.Context(), &functionCode{
 		ZipFile: req.ZipFile, S3Bucket: req.S3Bucket, S3Key: req.S3Key,
 	})
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	code, err = h.overlayLayers(code, req.Layers)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -1122,8 +1106,9 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 }
 
 // validateCreate runs the CreateFunction checks that precede any state change:
-// model constraints, the request itself, its layers and its code signing
-// config. It writes the error and returns false on the first failure.
+// model constraints, the request itself and its code signing config. It writes
+// the error and returns false on the first failure. The provider checks the
+// layers before it creates anything.
 func (h *Handler) validateCreate(w http.ResponseWriter, r *http.Request, req *createFunctionRequest) bool {
 	if !checkModelConstraints(w, req.Role, req.Environment) {
 		return false
@@ -1134,16 +1119,11 @@ func (h *Handler) validateCreate(w http.ResponseWriter, r *http.Request, req *cr
 		return false
 	}
 
-	if err := h.validateLayers(r.Context(), req.Layers); err != nil {
-		writeErr(w, err)
-		return false
-	}
-
 	return h.checkCodeSigningConfigExists(w, r, req.CodeSigningConfigArn)
 }
 
 // createFunctionConfig builds the portable FunctionConfig a CreateFunction
-// request creates, with its code resolved and its layers overlaid.
+// request creates, with its code resolved.
 func (h *Handler) createFunctionConfig(ctx context.Context, req *createFunctionRequest) (sdrv.FunctionConfig, error) {
 	cfg := sdrv.FunctionConfig{
 		Name:        req.FunctionName,
@@ -1154,17 +1134,13 @@ func (h *Handler) createFunctionConfig(ctx context.Context, req *createFunctionR
 		Memory:      req.MemorySize,
 		Timeout:     req.Timeout,
 		Tags:        req.Tags,
+		Layers:      req.Layers,
 	}
 	if req.Environment != nil {
 		cfg.Environment = req.Environment.Variables
 	}
 
 	code, err := h.resolveCode(ctx, req.Code)
-	if err != nil {
-		return sdrv.FunctionConfig{}, err
-	}
-
-	code, err = h.overlayLayers(code, req.Layers)
 	if err != nil {
 		return sdrv.FunctionConfig{}, err
 	}
@@ -1276,8 +1252,8 @@ func validateEphemeralStorage(e *ephemeralStorageEnvelope) error {
 }
 
 // createAWSConfig assembles the AWS-only settings supplied on a CreateFunction
-// request (VpcConfig/DeadLetterConfig/TracingConfig plus Architectures,
-// EphemeralStorage and the imported Layers) for applyAWSConfig to store.
+// request (VpcConfig/DeadLetterConfig/TracingConfig plus Architectures and
+// EphemeralStorage) for applyAWSConfig to store.
 func (h *Handler) createAWSConfig(req *createFunctionRequest) sdrv.AWSFunctionConfig {
 	return sdrv.AWSFunctionConfig{
 		VPCConfig:        toDriverVPCConfig(req.VpcConfig),
@@ -1285,7 +1261,6 @@ func (h *Handler) createAWSConfig(req *createFunctionRequest) sdrv.AWSFunctionCo
 		TracingConfig:    toDriverTracing(req.TracingConfig),
 		Architectures:    req.Architectures,
 		EphemeralStorage: toDriverEphemeral(req.EphemeralStorage),
-		Layers:           h.resolveLayers(req.Layers),
 	}
 }
 
@@ -1328,53 +1303,12 @@ func (h *Handler) versionAWSConfig(
 	return &cfg
 }
 
-// validateLayers checks that every layer version ARN a CreateFunction /
-// UpdateFunctionConfiguration request references actually exists, matching
-// real Lambda, which rejects an unknown or malformed layer version ARN with
-// InvalidParameterValueException instead of silently accepting it.
-func (h *Handler) validateLayers(ctx context.Context, arns []string) error {
-	for _, arn := range arns {
-		name, version, ok := parseLayerARN(arn)
-		if !ok {
-			return cerrors.Newf(cerrors.InvalidArgument, "Layer version %s is not a valid layer version ARN", arn)
-		}
-
-		if _, err := h.fn.GetLayerVersion(ctx, name, version); err != nil {
-			return cerrors.Newf(cerrors.InvalidArgument, "Layer version %s does not exist", arn)
-		}
-	}
-
-	return nil
-}
-
-// resolveLayers maps the requested layer ARNs to the echoed Layers list,
-// resolving each layer version's CodeSize from its published content when the layer
-// was published to this emulator, or a sane default otherwise.
-func (h *Handler) resolveLayers(arns []string) []sdrv.FunctionLayer {
-	if len(arns) == 0 {
-		return nil
-	}
-
-	out := make([]sdrv.FunctionLayer, 0, len(arns))
-
-	for _, arn := range arns {
-		size := int64(len(h.layerContentFor(arn)))
-		if size == 0 {
-			size = defaultLayerCodeSize
-		}
-
-		out = append(out, sdrv.FunctionLayer{ARN: arn, CodeSize: size})
-	}
-
-	return out
-}
-
-// resolveCode returns the deployment-package bytes for a CreateFunction request.
-// An inline Code.ZipFile wins; otherwise an S3Bucket/S3Key pair is fetched from
-// the in-process S3 backend so a function deployed the way Terraform/SAM/CDK
-// deploy it (an uploaded artifact, not an inline zip) runs real code instead of
-// silently falling back to the echo stub. A code that references S3 with no S3
-// backend wired is a hard error rather than a silent stub.
+// resolveCode returns the zip a CreateFunction, UpdateFunctionCode or
+// PublishLayerVersion request carries. An inline ZipFile wins; otherwise an
+// S3Bucket/S3Key pair is fetched from the in-process S3 backend, so an artifact
+// deployed the way Terraform/SAM/CDK do it (uploaded, not inline) runs real code
+// instead of silently falling back to the echo stub. A code that references S3
+// with no S3 backend wired is a hard error rather than a silent stub.
 func (h *Handler) resolveCode(ctx context.Context, code *functionCode) ([]byte, error) {
 	if code == nil {
 		return nil, nil
@@ -1394,7 +1328,7 @@ func (h *Handler) resolveCode(ctx context.Context, code *functionCode) ([]byte, 
 
 	if h.objects == nil {
 		return nil, cerrors.New(cerrors.InvalidArgument,
-			"function code references S3 but no S3 backend is wired; deploy with an inline Code.ZipFile")
+			"the code references S3 but no S3 backend is wired; send an inline ZipFile")
 	}
 
 	obj, err := h.objects.GetObject(ctx, code.S3Bucket, code.S3Key)

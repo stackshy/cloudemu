@@ -290,7 +290,7 @@ providers.
 ## Notes
 
 - Object bodies (S3, Cloud Storage, Azure blobs, OCI objects, ECR layers,
-  CodeArtifact assets, Lambda layer zips) are not in the state of their service.
+  CodeArtifact assets, Lambda function and layer zips) are not in the state of their service.
   The state names each body by the SHA-256 of its chunks, and the top-level
   `bodies` map of the file holds every distinct chunk once, so the same content
   stored in ten objects, or in two clouds, takes the room of one. A restore checks

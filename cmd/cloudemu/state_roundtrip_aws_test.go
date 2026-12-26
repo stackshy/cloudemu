@@ -55,10 +55,7 @@ func awsRows() []servetest.Case {
 		{Name: "aws/ec2/reserved-instance", Create: riCreate, Read: riRead, Want: riWant()},
 		{Name: "aws/savingsplans/plan", Create: spCreate, Read: spRead, Check: spCheckOtherRegion, Want: spWant()},
 		{Name: "aws/resourceexplorer2/view", Create: rxCreate, Read: rxRead, Want: rxWant()},
-		{
-			Name: "aws/lambda/layer-bytes", Create: layerCreate, Read: layerRead, Check: layerCheck, Want: layerWant(),
-			Gap: &servetest.Gap{Issues: []string{"A2"}, Symptom: "function CodeSize"},
-		},
+		{Name: "aws/lambda/layer-bytes", Create: layerCreate, Read: layerRead, Check: layerCheck, Want: layerWant()},
 	}
 }
 

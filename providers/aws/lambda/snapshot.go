@@ -35,9 +35,8 @@ type lambdaSnapshot struct {
 }
 
 // funcSnapshot mirrors funcData. Versions carry each published version's config
-// and code identity (CodeSHA256), not the raw deployment-package bytes, which
-// the mock does not retain, so republished code is still identified after a
-// restore; aliases are captured by name.
+// and code identity (CodeSHA256), not its zip, which the mock does not retain;
+// aliases are captured by name.
 type funcSnapshot struct {
 	Info         driver.FunctionInfo `json:"info"`
 	EngineBacked bool                `json:"engineBacked,omitempty"`
@@ -67,6 +66,11 @@ type funcSnapshot struct {
 	ProvisionedConcurrencyConfigs map[string]driver.ProvisionedConcurrencyConfig `json:"provisionedConcurrencyConfigs,omitempty"`
 	// CodeSigningConfigARN is the attached code signing config, if any.
 	CodeSigningConfigARN string `json:"codeSigningConfigArn,omitempty"`
+	// Code is the function's own zip and LayerContents the zips of the layers
+	// it imports, in the order of AWSConfig.Layers. They are kept only when the
+	// snapshot includes bodies.
+	Code          *snapshot.BodyRef   `json:"code,omitempty"`
+	LayerContents []*snapshot.BodyRef `json:"layerContents,omitempty"`
 }
 
 // versionSnapshot mirrors versionData (all fields unexported). Config carries the
@@ -106,7 +110,7 @@ type layerVersionPolicySnapshot struct {
 
 // Snapshot captures the mock's entire state. Published function versions retain only their
 // code identity (CodeSHA256) and config, not raw deployment-package bytes. IncludeBodies gates the
-// only bulk bodies the mock keeps: layer version zips.
+// bulk bodies the mock keeps: function and layer version zips.
 func (m *Mock) Snapshot(_ context.Context, o snapshot.Options) (snapshot.Frozen, error) {
 	// Held until the state is copied: funcData's policy and config maps are
 	// edited in place under mu.
@@ -121,12 +125,20 @@ func (m *Mock) Snapshot(_ context.Context, o snapshot.Options) (snapshot.Frozen,
 		}
 	}
 
-	layers, err := m.snapshotLayers()
-	if err != nil {
-		return nil, err
-	}
+	contents := make(map[string]map[int]memstore.Body, m.layers.Len())
 
-	snap.Layers = layers
+	if m.layers.Len() > 0 {
+		snap.Layers = make(map[string]*layerSnapshot, m.layers.Len())
+
+		for name, ld := range m.layers.All() {
+			ls, err := snapshotLayer(ld)
+			if err != nil {
+				return nil, err
+			}
+
+			snap.Layers[name], contents[name] = ls, ld.content
+		}
+	}
 
 	mappings, err := m.mappings.Snapshot()
 	if err != nil {
@@ -149,8 +161,12 @@ func (m *Mock) Snapshot(_ context.Context, o snapshot.Options) (snapshot.Frozen,
 
 	if o.IncludeBodies {
 		for name, ls := range snap.Layers {
-			if ld, ok := m.layers.Get(name); ok {
-				ls.Content = snapshotLayerContent(ld, bodies)
+			ls.Content = snapshotLayerContent(contents[name], bodies)
+		}
+
+		for name, fs := range snap.Funcs {
+			if fd, ok := m.funcs.Get(name); ok {
+				fs.Code, fs.LayerContents = snapshotPackage(fd.pkg, bodies)
 			}
 		}
 	}
@@ -158,22 +174,14 @@ func (m *Mock) Snapshot(_ context.Context, o snapshot.Options) (snapshot.Frozen,
 	return bodies.Frozen(snap), nil
 }
 
-// snapshotLayers captures every layer without its zip bytes.
-func (m *Mock) snapshotLayers() (map[string]*layerSnapshot, error) {
-	out := make(map[string]*layerSnapshot, m.layers.Len())
-
-	for name, ld := range m.layers.All() {
-		vers, err := ld.versions.Snapshot()
-		if err != nil {
-			return nil, fmt.Errorf("lambda: snapshot layer versions: %w", err)
-		}
-
-		out[name] = &layerSnapshot{
-			Versions: vers, NextVer: ld.nextVer, Permissions: snapshotLayerPermissions(ld),
-		}
+// snapshotLayer captures one layer without the zips of its versions.
+func snapshotLayer(ld *layerData) (*layerSnapshot, error) {
+	vers, err := json.Marshal(ld.versions)
+	if err != nil {
+		return nil, fmt.Errorf("lambda: snapshot layer versions: %w", err)
 	}
 
-	return out, nil
+	return &layerSnapshot{Versions: vers, NextVer: ld.nextVer, Permissions: snapshotLayerPermissions(ld)}, nil
 }
 
 // snapshotLayerPermissions captures ld's per-version resource policies, keyed
@@ -194,17 +202,29 @@ func snapshotLayerPermissions(ld *layerData) map[string]*layerVersionPolicySnaps
 	return out
 }
 
-func snapshotLayerContent(ld *layerData, bodies *snapshot.Bodies) map[string]*snapshot.BodyRef {
-	if len(ld.content) == 0 {
+func snapshotLayerContent(content map[int]memstore.Body, bodies *snapshot.Bodies) map[string]*snapshot.BodyRef {
+	if len(content) == 0 {
 		return nil
 	}
 
-	out := make(map[string]*snapshot.BodyRef, len(ld.content))
-	for ver, b := range ld.content {
+	out := make(map[string]*snapshot.BodyRef, len(content))
+	for ver, b := range content {
 		out[strconv.Itoa(ver)] = bodies.Ref(b)
 	}
 
 	return out
+}
+
+func snapshotPackage(p deploymentPackage, bodies *snapshot.Bodies) (code *snapshot.BodyRef, layers []*snapshot.BodyRef) {
+	if p.code.Len() > 0 {
+		code = bodies.Ref(p.code)
+	}
+
+	for _, l := range p.layers {
+		layers = append(layers, bodies.Ref(l))
+	}
+
+	return code, layers
 }
 
 func snapshotFunc(fd *funcData, draining []string) *funcSnapshot {
@@ -245,13 +265,24 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 		return fmt.Errorf("lambda: parse snapshot: %w", err)
 	}
 
+	funcs := make(map[string]funcData, len(snap.Funcs))
+
+	for name, fs := range snap.Funcs {
+		fd, err := m.restoreFunc(seg, name, fs)
+		if err != nil {
+			return err
+		}
+
+		funcs[name] = fd
+	}
+
 	m.mu.Lock()
 	// In-flight engine calls belong to the replaced state: their finalize sees
 	// its reservation gone and does not write over a restored entry.
 	clear(m.engineOps)
 
-	for name, fs := range snap.Funcs {
-		m.funcs.Set(name, m.restoreFunc(name, fs))
+	for name := range funcs {
+		m.funcs.Set(name, funcs[name])
 		// Settle windows are not persisted: a restored function reports its
 		// terminal state.
 		m.clearSettle(name)
@@ -283,14 +314,14 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 }
 
 // restoreLayerData rebuilds one layer's *layerData from its snapshot: the
-// version store, the monotonic version counter, and any per-version resource
+// versions, the monotonic version counter, and any per-version resource
 // policies (skipping a policy entry whose key isn't a valid version number,
 // snapshot JSON tampered with out of band, never produced by Snapshot itself).
 func restoreLayerData(seg snapshot.Segment, ls *layerSnapshot) (*layerData, error) {
-	ld := &layerData{versions: memstore.New[*driver.LayerVersion](), nextVer: ls.NextVer}
+	ld := &layerData{nextVer: ls.NextVer}
 
 	if len(ls.Versions) > 0 {
-		if err := ld.versions.LoadSnapshot(ls.Versions); err != nil {
+		if err := json.Unmarshal(ls.Versions, &ld.versions); err != nil {
 			return nil, fmt.Errorf("lambda: restore layer versions: %w", err)
 		}
 	}
@@ -344,9 +375,38 @@ func restoreLayerContent(seg snapshot.Segment, in map[string]*snapshot.BodyRef) 
 	return out, nil
 }
 
-func (m *Mock) restoreFunc(name string, fs *funcSnapshot) funcData {
+func restorePackage(seg snapshot.Segment, fs *funcSnapshot) (deploymentPackage, error) {
+	var p deploymentPackage
+
+	if fs.Code != nil {
+		code, _, err := seg.Body(*fs.Code)
+		if err != nil {
+			return p, fmt.Errorf("code: %w", err)
+		}
+
+		p.code = code
+	}
+
+	for _, ref := range fs.LayerContents {
+		content, _, err := seg.Body(*ref)
+		if err != nil {
+			return p, fmt.Errorf("layers: %w", err)
+		}
+
+		p.layers = append(p.layers, content)
+	}
+
+	return p, nil
+}
+
+func (m *Mock) restoreFunc(seg snapshot.Segment, name string, fs *funcSnapshot) (funcData, error) {
+	pkg, err := restorePackage(seg, fs)
+	if err != nil {
+		return funcData{}, fmt.Errorf("lambda: restore function %s: %w", name, err)
+	}
+
 	fd := funcData{
-		info: fs.Info, engineBacked: fs.EngineBacked, engineName: fs.EngineName, nextVersion: fs.NextVersion,
+		pkg: pkg, info: fs.Info, engineBacked: fs.EngineBacked, engineName: fs.EngineName, nextVersion: fs.NextVersion,
 		retired: slices.Clone(fs.RetiredEngineNames),
 		aliases: memstore.New[*aliasData](), concurrency: fs.Concurrency,
 		policies: fs.Policies, urlConfigs: fs.URLConfigs, awsConfig: fs.AWSConfig,
@@ -372,5 +432,5 @@ func (m *Mock) restoreFunc(name string, fs *funcSnapshot) funcData {
 		fd.aliases.Set(k, &aliasData{alias: a})
 	}
 
-	return fd
+	return fd, nil
 }

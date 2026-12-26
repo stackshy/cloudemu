@@ -10,6 +10,7 @@ import (
 // DeadLetterConfig, TracingConfig) for a function. When create is true, AWS
 // create-time defaults apply (TracingConfig defaults to {Mode: "PassThrough"});
 // when false, only the non-nil fields are overlaid, leaving the rest unchanged.
+// cfg.Layers is ignored: FunctionConfig.Layers sets the layers.
 // It implements the AWS-only optional interface the Lambda server type-asserts
 // for, keeping these AWS-specific settings off the provider-agnostic Serverless
 // surface.
@@ -31,7 +32,7 @@ func (m *Mock) SetFunctionAWSConfig(ctx context.Context, name string, cfg driver
 			TracingConfig:    tracingConfigOrDefault(cfg.TracingConfig),
 			Architectures:    cloneArchitectures(cfg.Architectures),
 			EphemeralStorage: cloneEphemeralStorage(cfg.EphemeralStorage),
-			Layers:           cloneLayers(cfg.Layers),
+			Layers:           fd.awsConfig.Layers,
 		}
 		m.funcs.Set(name, fd)
 
@@ -68,10 +69,6 @@ func overlayAWSConfig(dst *driver.AWSFunctionConfig, cfg driver.AWSFunctionConfi
 
 	if cfg.EphemeralStorage != nil {
 		dst.EphemeralStorage = cloneEphemeralStorage(cfg.EphemeralStorage)
-	}
-
-	if cfg.Layers != nil {
-		dst.Layers = cloneLayers(cfg.Layers)
 	}
 }
 

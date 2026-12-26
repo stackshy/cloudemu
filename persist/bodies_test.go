@@ -209,7 +209,10 @@ func TestSameBodyRestoresEverywhere(t *testing.T) {
 
 	must(t, persist.RestoreAll(ctx, &loaded, c.targets(t)))
 
-	got := map[string][]byte{"aws/lambda layer": aws.Lambda.LayerVersionContent("assets", 1)}
+	zip, zipErr := aws.Lambda.GetLayerVersionContent(ctx, "assets", 1)
+	must(t, zipErr)
+
+	got := map[string][]byte{"aws/lambda layer": zip}
 
 	s3Obj, s3Err := aws.S3.GetObject(ctx, "assets", "k")
 	gcsObj, gcsErr := gcp.GCS.GetObject(ctx, "assets", "k")

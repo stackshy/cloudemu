@@ -205,8 +205,8 @@ func TestAddLayerVersionPermissionCOWIndependence(t *testing.T) {
 
 // TestLayerVersionPermissionConcurrentRaceFree hammers a single layer version's
 // resource policy with concurrent Add/Get/RemoveLayerVersionPermission calls.
-// Every one of these paths reads or mutates layerData.permissions under
-// layerData.mu; without it the -race detector flags a data race. Must run clean
+// Every one of these paths reads or mutates layerData.permissions through the
+// layers store; with a plain write the -race detector flags a data race. Must run clean
 // under `go test -race`.
 func TestLayerVersionPermissionConcurrentRaceFree(t *testing.T) {
 	m := newTestMock()

@@ -19,7 +19,7 @@ func (m *Mock) resolveLayerVersionARN(name string, version int) (string, error) 
 		return "", cerrors.Newf(cerrors.NotFound, "layer %s not found", name)
 	}
 
-	lv, ok := ld.versions.Get(strconv.Itoa(version))
+	lv, ok := ld.versions[strconv.Itoa(version)]
 	if !ok {
 		return "", cerrors.Newf(cerrors.NotFound, "layer %s version %d not found", name, version)
 	}

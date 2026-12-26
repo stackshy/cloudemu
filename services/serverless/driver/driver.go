@@ -314,8 +314,8 @@ type AWSFunctionConfig struct {
 	Architectures []string
 	// EphemeralStorage is the /tmp size; nil means the handler emits the default 512.
 	EphemeralStorage *EphemeralStorage
-	// Layers is the ordered list of imported layer versions echoed back on the
-	// function configuration.
+	// Layers is the ordered list of imported layer versions. It is read-only:
+	// FunctionConfig.Layers sets it, on create and update.
 	Layers []FunctionLayer
 }
 
@@ -331,6 +331,10 @@ type FunctionConfig struct {
 	Environment map[string]string
 	Tags        map[string]string
 	Code        []byte // deployment package (.zip); deployed to a FunctionEngine (if configured) on create/update to run real code
+	// Layers is the ordered list of layer version ARNs the function imports
+	// (AWS Lambda only). In an update nil keeps the current layers and an empty
+	// list removes them.
+	Layers []string
 	// Framework selects the FunctionEngine invocation contract. "" (default) is
 	// the event contract fn(event, context) used by AWS Lambda / Azure
 	// Functions; "http" is the functions-framework request/response contract

@@ -74,7 +74,11 @@ func updateInProgress(arn string) error {
 // function of that name left under it is still being removed.
 //
 //nolint:gocritic // hugeParam: info is copied into the entry.
-func (m *Mock) deployNewFunction(ctx context.Context, cfg *driver.FunctionConfig, info driver.FunctionInfo) (*driver.FunctionInfo, error) {
+func (m *Mock) deployNewFunction(
+	ctx context.Context, cfg *driver.FunctionConfig, info driver.FunctionInfo, layers *layerImports,
+) (*driver.FunctionInfo, error) {
+	pkg := deploymentPackage{}.with(cfg.Code, layers)
+
 	m.mu.Lock()
 
 	if _, ok := m.funcs.Get(cfg.Name); ok || m.engineBusy(cfg.Name) {
@@ -93,9 +97,9 @@ func (m *Mock) deployNewFunction(ctx context.Context, cfg *driver.FunctionConfig
 
 	defer m.release(cfg.Name, token)
 
-	backed, err := funcengine.Deploy(ctx, m.opts.FunctionEngine, &deploy)
+	backed, err := m.deployPackage(ctx, &deploy, pkg)
 	if err != nil {
-		return nil, cerrors.Newf(cerrors.InvalidArgument, "deploy function %s: %v", cfg.Name, err)
+		return nil, cerrors.Newf(cerrors.InvalidArgument, "deploy function %s: %s", cfg.Name, cerrors.Message(err))
 	}
 
 	m.mu.Lock()
@@ -104,7 +108,11 @@ func (m *Mock) deployNewFunction(ctx context.Context, cfg *driver.FunctionConfig
 
 	_, appeared := m.funcs.Get(cfg.Name)
 	if !appeared {
-		fd := m.newFuncData(info, backed)
+		fd := m.newFuncData(info, pkg, backed)
+		if layers != nil {
+			fd.awsConfig.Layers = layers.refs
+		}
+
 		if backed {
 			fd.engineName = engineNameFor(cfg.Name, deploy.Name)
 		}
@@ -174,32 +182,76 @@ func (m *Mock) DeleteFunction(ctx context.Context, name string) error {
 
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
 func (m *Mock) UpdateFunction(ctx context.Context, name string, cfg driver.FunctionConfig) (*driver.FunctionInfo, error) {
-	if len(cfg.Code) == 0 {
-		m.mu.Lock()
-		defer m.mu.Unlock()
-
-		return m.commitUpdate(ctx, name, cfg, nil)
-	}
-
-	// A code update re-deploys to the engine using the post-merge runtime and
-	// handler, so the function runs the new code, not the stale deployment.
-	plan, err := m.reserveCodeUpdate(ctx, name, cfg)
+	layers, err := m.importLayers(cfg.Layers)
 	if err != nil {
 		return nil, err
 	}
 
+	plan, info, err := m.startUpdate(ctx, name, cfg, layers)
+	if err != nil || plan == nil {
+		return info, err
+	}
+
 	defer m.release(name, plan.token)
 
-	backed, err := funcengine.Deploy(ctx, m.opts.FunctionEngine, &driver.FunctionConfig{
+	// The engine gets the post-merge runtime and handler, so the function runs
+	// the new code and layers, not the stale deployment.
+	backed, err := m.deployPackage(ctx, &driver.FunctionConfig{
 		Name: plan.key, Runtime: plan.info.Runtime, Handler: plan.info.Handler,
-		Code: cfg.Code, Environment: plan.info.Environment, Timeout: plan.info.Timeout,
-	})
+		Environment: plan.info.Environment, Timeout: plan.info.Timeout,
+	}, plan.pkg)
 
 	info, stale, err := m.finalizeCodeUpdate(ctx, name, cfg, plan, backed, err)
 
 	m.drainDeployments(ctx, stale)
 
 	return info, err
+}
+
+// startUpdate commits an update the engine does not see and returns the updated
+// function. For new code, or other layers of a function that runs in the
+// engine, it reserves the function instead and returns the plan to deploy.
+//
+//nolint:gocritic // hugeParam: cfg is the by-value driver config.
+func (m *Mock) startUpdate(
+	ctx context.Context, name string, cfg driver.FunctionConfig, layers *layerImports,
+) (*codeUpdatePlan, *driver.FunctionInfo, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	fd, ok := m.funcs.Get(name)
+	if !ok {
+		return nil, nil, m.errFunctionNotFound(ctx, name, "")
+	}
+
+	if len(cfg.Code) == 0 && (layers == nil || !fd.engineBacked || fd.pkg.code.Len() == 0) {
+		info, err := m.commitUpdate(ctx, name, cfg, layers, nil)
+
+		return nil, info, err
+	}
+
+	plan, err := m.reserveCodeUpdate(&fd, cfg, layers)
+
+	return plan, nil, err
+}
+
+// deployPackage deploys pkg under fn's name and settings, and reports whether
+// the function is engine-backed. The merged zip is built only when an engine
+// runs it.
+func (m *Mock) deployPackage(ctx context.Context, fn *driver.FunctionConfig, pkg deploymentPackage) (bool, error) {
+	if m.opts.FunctionEngine == nil {
+		return false, nil
+	}
+
+	code, err := pkg.engineZip()
+	if err != nil {
+		return false, err
+	}
+
+	deploy := *fn
+	deploy.Code = code
+
+	return funcengine.Deploy(ctx, m.opts.FunctionEngine, &deploy)
 }
 
 // finalizeCodeUpdate applies a code update's deploy result to the function as
@@ -239,10 +291,11 @@ func (m *Mock) finalizeCodeUpdate(
 			partial = []string{plan.key}
 		}
 
-		return nil, m.beginDrain(name, partial), cerrors.Newf(cerrors.InvalidArgument, "deploy function %s: %v", name, deployErr)
+		return nil, m.beginDrain(name, partial), cerrors.Newf(cerrors.InvalidArgument,
+			"deploy function %s: %s", name, cerrors.Message(deployErr))
 	}
 
-	info, err := m.commitUpdate(ctx, name, cfg, &codeDeploy{backed: backed, key: plan.key})
+	info, err := m.commitUpdate(ctx, name, cfg, plan.layers, &codeDeploy{backed: backed, key: plan.key})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -266,33 +319,27 @@ func (m *Mock) takeRetired(name string) []string {
 }
 
 // codeUpdatePlan is a reserved code update: the merged configuration to deploy,
-// the engine key to deploy it to, the engine keys the function held when it
-// was reserved, and the reservation token.
+// the package and the engine key to deploy it to, the new layers (nil:
+// unchanged), the engine keys the function held when it was reserved, and the
+// reservation token.
 type codeUpdatePlan struct {
-	info  driver.FunctionInfo
-	key   string
-	held  []string
-	token uint64
+	info   driver.FunctionInfo
+	pkg    deploymentPackage
+	layers *layerImports
+	key    string
+	held   []string
+	token  uint64
 }
 
-// reserveCodeUpdate validates a code update against the current function and
-// reserves the function for the engine deploy.
+// reserveCodeUpdate validates an update of code or layers against fd, the
+// current function, and reserves the function for the engine deploy. Callers
+// hold m.mu.
 //
 //nolint:gocritic // hugeParam: cfg is the by-value driver config.
-func (m *Mock) reserveCodeUpdate(
-	ctx context.Context, name string, cfg driver.FunctionConfig,
-) (*codeUpdatePlan, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	fd, ok := m.funcs.Get(name)
-	if !ok {
-		return nil, m.errFunctionNotFound(ctx, name, "")
-	}
-
+func (m *Mock) reserveCodeUpdate(fd *funcData, cfg driver.FunctionConfig, layers *layerImports) (*codeUpdatePlan, error) {
 	// Refused while Pending creation or while an update (an AsyncSettle window
 	// or an engine deploy) is InProgress.
-	if err := m.checkUpdatable(&fd); err != nil {
+	if err := m.checkUpdatable(fd); err != nil {
 		return nil, err
 	}
 
@@ -302,6 +349,7 @@ func (m *Mock) reserveCodeUpdate(
 	}
 
 	return &codeUpdatePlan{
-		info: info, key: m.updateEngineKey(&fd), held: fd.engineKeys(), token: m.reserve(name),
+		info: info, pkg: fd.pkg.with(cfg.Code, layers), layers: layers,
+		key: m.updateEngineKey(fd), held: fd.engineKeys(), token: m.reserve(info.Name),
 	}, nil
 }

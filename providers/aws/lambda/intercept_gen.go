@@ -379,6 +379,16 @@ func (a *API) GetLayerVersion(ctx context.Context, name string, version int) (*d
 		})
 }
 
+func (a *API) GetLayerVersionContent(ctx context.Context, name string, version int) ([]byte, error) {
+	if a.chain == nil {
+		return a.Mock.GetLayerVersionContent(ctx, name, version)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "serverless", Native: a.native, Operation: "GetLayerVersionContent", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name, "version": version} },
+		func(ctx context.Context) ([]byte, error) { return a.Mock.GetLayerVersionContent(ctx, name, version) })
+}
+
 func (a *API) GetLayerVersionPolicy(ctx context.Context, name string, version int) (string, string, error) {
 	if a.chain == nil {
 		return a.Mock.GetLayerVersionPolicy(ctx, name, version)

@@ -7,6 +7,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/server/wire/awsauthz"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
+	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
 // Condition keys this handler sets (Service Authorization Reference, AWS
@@ -196,7 +197,7 @@ func (c *checkSet) layers(arns []string) {
 // layerVersionARN rebuilds a layer version ARN in this account, or "" (an
 // unknown resource) when arn is not one.
 func (c *checkSet) layerVersionARN(arn string) string {
-	name, version, ok := parseLayerARN(arn)
+	name, version, ok := sdrv.ParseLayerVersionARN(arn)
 	if !ok {
 		return ""
 	}
