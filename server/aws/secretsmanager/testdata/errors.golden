@@ -40,23 +40,23 @@ X-Amzn-Errortype: InvalidRequestException
 }
 
 ## writeErr PermissionDenied
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServiceError
+X-Amzn-Errortype: AccessDeniedException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServiceError"
+  "__type": "AccessDeniedException"
 }
 
 ## writeErr Throttled
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServiceError
+X-Amzn-Errortype: ThrottlingException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServiceError"
+  "__type": "ThrottlingException"
 }
 
 ## writeErr Internal
@@ -70,13 +70,13 @@ X-Amzn-Errortype: InternalServiceError
 }
 
 ## writeErr Unimplemented
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServiceError
+X-Amzn-Errortype: UnknownOperationException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServiceError"
+  "__type": "UnknownOperationException"
 }
 
 ## writeErr ResourceExhausted
@@ -90,33 +90,33 @@ X-Amzn-Errortype: LimitExceededException
 }
 
 ## writeErr Unavailable
-status: 500
+status: 503
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServiceError
+X-Amzn-Errortype: ServiceUnavailable
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServiceError"
+  "__type": "ServiceUnavailable"
 }
 
 ## writeErr Unauthenticated
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServiceError
+X-Amzn-Errortype: UnrecognizedClientException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServiceError"
+  "__type": "UnrecognizedClientException"
 }
 
 ## writeErr Aborted
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServiceError
+X-Amzn-Errortype: InvalidRequestException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServiceError"
+  "__type": "InvalidRequestException"
 }
 
 ## writeListErr NotFound
@@ -160,23 +160,23 @@ X-Amzn-Errortype: InvalidRequestException
 }
 
 ## writeListErr PermissionDenied
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServiceError
+X-Amzn-Errortype: AccessDeniedException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServiceError"
+  "__type": "AccessDeniedException"
 }
 
 ## writeListErr Throttled
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServiceError
+X-Amzn-Errortype: ThrottlingException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServiceError"
+  "__type": "ThrottlingException"
 }
 
 ## writeListErr Internal
@@ -190,13 +190,13 @@ X-Amzn-Errortype: InternalServiceError
 }
 
 ## writeListErr Unimplemented
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServiceError
+X-Amzn-Errortype: UnknownOperationException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServiceError"
+  "__type": "UnknownOperationException"
 }
 
 ## writeListErr ResourceExhausted
@@ -210,33 +210,33 @@ X-Amzn-Errortype: LimitExceededException
 }
 
 ## writeListErr Unavailable
-status: 500
+status: 503
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServiceError
+X-Amzn-Errortype: ServiceUnavailable
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServiceError"
+  "__type": "ServiceUnavailable"
 }
 
 ## writeListErr Unauthenticated
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServiceError
+X-Amzn-Errortype: UnrecognizedClientException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServiceError"
+  "__type": "UnrecognizedClientException"
 }
 
 ## writeListErr Aborted
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServiceError
+X-Amzn-Errortype: InvalidRequestException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServiceError"
+  "__type": "InvalidRequestException"
 }
 
 [reasons]

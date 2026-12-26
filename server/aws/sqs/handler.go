@@ -11,7 +11,6 @@ package sqs
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"sort"
 	"strconv"
@@ -988,21 +987,6 @@ func moveTaskResult(t *mqdriver.MessageMoveTask) map[string]any {
 	return entry
 }
 
-// writeMoveTaskErr maps canonical errors to the SQS message-move error codes.
-func writeMoveTaskErr(w http.ResponseWriter, err error) {
-	switch {
-	case cerrors.IsNotFound(err):
-		awsjson.WriteError(w, http.StatusBadRequest, "ResourceNotFoundException", cerrors.Message(err))
-	case cerrors.IsFailedPrecondition(err):
-		awsjson.WriteErrorQueryCompat(w, http.StatusBadRequest,
-			"UnsupportedOperation", errQueryCodeUnsupportedOperation, cerrors.Message(err))
-	case cerrors.IsInvalidArgument(err):
-		awsjson.WriteError(w, http.StatusBadRequest, "InvalidParameterValue", cerrors.Message(err))
-	default:
-		awsjson.WriteError(w, http.StatusInternalServerError, "InternalError", cerrors.Message(err))
-	}
-}
-
 func (h *Handler) addPermission(w http.ResponseWriter, r *http.Request) {
 	perm, ok := h.mq.(queuePermissioner)
 	if !ok {
@@ -1247,24 +1231,6 @@ func derefInt(p *int) int {
 	}
 
 	return *p
-}
-
-// writeErr maps CloudEmu canonical errors to SQS-shaped HTTP error responses.
-func writeErr(w http.ResponseWriter, err error) {
-	switch {
-	case errors.Is(err, mqdriver.ErrMissingParameter), errors.Is(err, mqdriver.ErrMissingMessageGroupID):
-		awsjson.WriteError(w, http.StatusBadRequest, "MissingParameter", cerrors.Message(err))
-	case errors.Is(err, mqdriver.ErrInvalidMessageContents):
-		awsjson.WriteError(w, http.StatusBadRequest, "InvalidMessageContents", cerrors.Message(err))
-	case cerrors.IsNotFound(err):
-		awsjson.WriteErrorQueryCompat(w, http.StatusBadRequest, errNonExistentQueue, errQueryCodeNonExistentQueue, cerrors.Message(err))
-	case cerrors.IsAlreadyExists(err):
-		awsjson.WriteErrorQueryCompat(w, http.StatusBadRequest, "QueueNameExists", errQueryCodeQueueAlreadyExists, cerrors.Message(err))
-	case cerrors.IsInvalidArgument(err):
-		awsjson.WriteError(w, http.StatusBadRequest, "InvalidParameterValue", cerrors.Message(err))
-	default:
-		awsjson.WriteError(w, http.StatusInternalServerError, "InternalError", cerrors.Message(err))
-	}
 }
 
 // IAMService returns the IAM service prefix of the operations this handler

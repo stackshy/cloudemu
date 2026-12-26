@@ -5,11 +5,9 @@
 package memorydb
 
 import (
-	stderrors "errors"
 	"net/http"
 	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	mdbdriver "github.com/stackshy/cloudemu/v2/services/memorydb/driver"
@@ -118,48 +116,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		awsjson.WriteError(w, http.StatusBadRequest, "InvalidParameterValueException", "unknown MemoryDB operation: "+op)
+		awsjson.WriteError(w, http.StatusBadRequest, typeInvalidParameterValue, "unknown MemoryDB operation: "+op)
 	}
-}
-
-// writeErr maps a canonical error to a MemoryDB fault for the given resource
-// (e.g. resource="Cluster" → ClusterNotFoundFault / ClusterAlreadyExistsFault).
-func writeErr(w http.ResponseWriter, resource string, err error) {
-	msg := wireMessage(err)
-
-	// A referenced resource that does not exist carries its own kind, so it maps
-	// to the specific <Kind>NotFoundFault rather than the operation's resource.
-	var nf *mdbdriver.NotFoundError
-	if stderrors.As(err, &nf) {
-		awsjson.WriteError(w, http.StatusBadRequest, nf.Kind+"NotFoundFault", msg)
-		return
-	}
-
-	var api *mdbdriver.APIError
-	if stderrors.As(err, &api) {
-		awsjson.WriteError(w, http.StatusBadRequest, api.Fault, msg)
-		return
-	}
-
-	switch {
-	case cerrors.IsNotFound(err):
-		awsjson.WriteError(w, http.StatusBadRequest, resource+"NotFoundFault", msg)
-	case cerrors.IsAlreadyExists(err):
-		awsjson.WriteError(w, http.StatusBadRequest, resource+"AlreadyExistsFault", msg)
-	case cerrors.IsInvalidArgument(err), cerrors.IsFailedPrecondition(err):
-		awsjson.WriteError(w, http.StatusBadRequest, "InvalidParameterValueException", msg)
-	default:
-		awsjson.WriteError(w, http.StatusInternalServerError, "InternalServerErrorException", msg)
-	}
-}
-
-func wireMessage(err error) string {
-	var ce *cerrors.Error
-	if stderrors.As(err, &ce) {
-		return ce.Message
-	}
-
-	return err.Error()
 }
 
 // IAMService returns the IAM service prefix of the operations this handler

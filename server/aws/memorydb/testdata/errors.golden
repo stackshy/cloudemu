@@ -40,23 +40,23 @@ X-Amzn-Errortype: InvalidParameterValueException
 }
 
 ## writeErr(ACL) PermissionDenied
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: AccessDeniedException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "AccessDeniedException"
 }
 
 ## writeErr(ACL) Throttled
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: ThrottlingException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "ThrottlingException"
 }
 
 ## writeErr(ACL) Internal
@@ -70,53 +70,53 @@ X-Amzn-Errortype: InternalServerErrorException
 }
 
 ## writeErr(ACL) Unimplemented
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: UnknownOperationException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "UnknownOperationException"
 }
 
 ## writeErr(ACL) ResourceExhausted
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: LimitExceededException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "LimitExceededException"
 }
 
 ## writeErr(ACL) Unavailable
-status: 500
+status: 503
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: ServiceUnavailable
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "ServiceUnavailable"
 }
 
 ## writeErr(ACL) Unauthenticated
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: UnrecognizedClientException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "UnrecognizedClientException"
 }
 
 ## writeErr(ACL) Aborted
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: ConcurrentModificationException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "ConcurrentModificationException"
 }
 
 ## writeErr(Cluster) NotFound
@@ -160,23 +160,23 @@ X-Amzn-Errortype: InvalidParameterValueException
 }
 
 ## writeErr(Cluster) PermissionDenied
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: AccessDeniedException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "AccessDeniedException"
 }
 
 ## writeErr(Cluster) Throttled
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: ThrottlingException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "ThrottlingException"
 }
 
 ## writeErr(Cluster) Internal
@@ -190,53 +190,53 @@ X-Amzn-Errortype: InternalServerErrorException
 }
 
 ## writeErr(Cluster) Unimplemented
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: UnknownOperationException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "UnknownOperationException"
 }
 
 ## writeErr(Cluster) ResourceExhausted
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: LimitExceededException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "LimitExceededException"
 }
 
 ## writeErr(Cluster) Unavailable
-status: 500
+status: 503
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: ServiceUnavailable
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "ServiceUnavailable"
 }
 
 ## writeErr(Cluster) Unauthenticated
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: UnrecognizedClientException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "UnrecognizedClientException"
 }
 
 ## writeErr(Cluster) Aborted
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: ConcurrentModificationException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "ConcurrentModificationException"
 }
 
 ## writeErr(MultiRegionCluster) NotFound
@@ -280,23 +280,23 @@ X-Amzn-Errortype: InvalidParameterValueException
 }
 
 ## writeErr(MultiRegionCluster) PermissionDenied
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: AccessDeniedException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "AccessDeniedException"
 }
 
 ## writeErr(MultiRegionCluster) Throttled
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: ThrottlingException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "ThrottlingException"
 }
 
 ## writeErr(MultiRegionCluster) Internal
@@ -310,53 +310,53 @@ X-Amzn-Errortype: InternalServerErrorException
 }
 
 ## writeErr(MultiRegionCluster) Unimplemented
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: UnknownOperationException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "UnknownOperationException"
 }
 
 ## writeErr(MultiRegionCluster) ResourceExhausted
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: LimitExceededException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "LimitExceededException"
 }
 
 ## writeErr(MultiRegionCluster) Unavailable
-status: 500
+status: 503
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: ServiceUnavailable
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "ServiceUnavailable"
 }
 
 ## writeErr(MultiRegionCluster) Unauthenticated
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: UnrecognizedClientException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "UnrecognizedClientException"
 }
 
 ## writeErr(MultiRegionCluster) Aborted
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: ConcurrentModificationException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "ConcurrentModificationException"
 }
 
 ## writeErr(MultiRegionParameterGroup) NotFound
@@ -400,23 +400,23 @@ X-Amzn-Errortype: InvalidParameterValueException
 }
 
 ## writeErr(MultiRegionParameterGroup) PermissionDenied
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: AccessDeniedException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "AccessDeniedException"
 }
 
 ## writeErr(MultiRegionParameterGroup) Throttled
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: ThrottlingException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "ThrottlingException"
 }
 
 ## writeErr(MultiRegionParameterGroup) Internal
@@ -430,53 +430,53 @@ X-Amzn-Errortype: InternalServerErrorException
 }
 
 ## writeErr(MultiRegionParameterGroup) Unimplemented
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: UnknownOperationException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "UnknownOperationException"
 }
 
 ## writeErr(MultiRegionParameterGroup) ResourceExhausted
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: LimitExceededException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "LimitExceededException"
 }
 
 ## writeErr(MultiRegionParameterGroup) Unavailable
-status: 500
+status: 503
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: ServiceUnavailable
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "ServiceUnavailable"
 }
 
 ## writeErr(MultiRegionParameterGroup) Unauthenticated
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: UnrecognizedClientException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "UnrecognizedClientException"
 }
 
 ## writeErr(MultiRegionParameterGroup) Aborted
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: ConcurrentModificationException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "ConcurrentModificationException"
 }
 
 ## writeErr(ParameterGroup) NotFound
@@ -520,23 +520,23 @@ X-Amzn-Errortype: InvalidParameterValueException
 }
 
 ## writeErr(ParameterGroup) PermissionDenied
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: AccessDeniedException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "AccessDeniedException"
 }
 
 ## writeErr(ParameterGroup) Throttled
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: ThrottlingException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "ThrottlingException"
 }
 
 ## writeErr(ParameterGroup) Internal
@@ -550,53 +550,53 @@ X-Amzn-Errortype: InternalServerErrorException
 }
 
 ## writeErr(ParameterGroup) Unimplemented
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: UnknownOperationException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "UnknownOperationException"
 }
 
 ## writeErr(ParameterGroup) ResourceExhausted
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: LimitExceededException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "LimitExceededException"
 }
 
 ## writeErr(ParameterGroup) Unavailable
-status: 500
+status: 503
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: ServiceUnavailable
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "ServiceUnavailable"
 }
 
 ## writeErr(ParameterGroup) Unauthenticated
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: UnrecognizedClientException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "UnrecognizedClientException"
 }
 
 ## writeErr(ParameterGroup) Aborted
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: ConcurrentModificationException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "ConcurrentModificationException"
 }
 
 ## writeErr(ReservedNode) NotFound
@@ -640,23 +640,23 @@ X-Amzn-Errortype: InvalidParameterValueException
 }
 
 ## writeErr(ReservedNode) PermissionDenied
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: AccessDeniedException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "AccessDeniedException"
 }
 
 ## writeErr(ReservedNode) Throttled
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: ThrottlingException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "ThrottlingException"
 }
 
 ## writeErr(ReservedNode) Internal
@@ -670,53 +670,53 @@ X-Amzn-Errortype: InternalServerErrorException
 }
 
 ## writeErr(ReservedNode) Unimplemented
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: UnknownOperationException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "UnknownOperationException"
 }
 
 ## writeErr(ReservedNode) ResourceExhausted
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: LimitExceededException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "LimitExceededException"
 }
 
 ## writeErr(ReservedNode) Unavailable
-status: 500
+status: 503
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: ServiceUnavailable
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "ServiceUnavailable"
 }
 
 ## writeErr(ReservedNode) Unauthenticated
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: UnrecognizedClientException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "UnrecognizedClientException"
 }
 
 ## writeErr(ReservedNode) Aborted
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: ConcurrentModificationException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "ConcurrentModificationException"
 }
 
 ## writeErr(ReservedNodesOffering) NotFound
@@ -760,23 +760,23 @@ X-Amzn-Errortype: InvalidParameterValueException
 }
 
 ## writeErr(ReservedNodesOffering) PermissionDenied
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: AccessDeniedException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "AccessDeniedException"
 }
 
 ## writeErr(ReservedNodesOffering) Throttled
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: ThrottlingException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "ThrottlingException"
 }
 
 ## writeErr(ReservedNodesOffering) Internal
@@ -790,53 +790,53 @@ X-Amzn-Errortype: InternalServerErrorException
 }
 
 ## writeErr(ReservedNodesOffering) Unimplemented
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: UnknownOperationException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "UnknownOperationException"
 }
 
 ## writeErr(ReservedNodesOffering) ResourceExhausted
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: LimitExceededException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "LimitExceededException"
 }
 
 ## writeErr(ReservedNodesOffering) Unavailable
-status: 500
+status: 503
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: ServiceUnavailable
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "ServiceUnavailable"
 }
 
 ## writeErr(ReservedNodesOffering) Unauthenticated
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: UnrecognizedClientException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "UnrecognizedClientException"
 }
 
 ## writeErr(ReservedNodesOffering) Aborted
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: ConcurrentModificationException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "ConcurrentModificationException"
 }
 
 ## writeErr(ServiceUpdate) NotFound
@@ -880,23 +880,23 @@ X-Amzn-Errortype: InvalidParameterValueException
 }
 
 ## writeErr(ServiceUpdate) PermissionDenied
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: AccessDeniedException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "AccessDeniedException"
 }
 
 ## writeErr(ServiceUpdate) Throttled
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: ThrottlingException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "ThrottlingException"
 }
 
 ## writeErr(ServiceUpdate) Internal
@@ -910,53 +910,53 @@ X-Amzn-Errortype: InternalServerErrorException
 }
 
 ## writeErr(ServiceUpdate) Unimplemented
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: UnknownOperationException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "UnknownOperationException"
 }
 
 ## writeErr(ServiceUpdate) ResourceExhausted
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: LimitExceededException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "LimitExceededException"
 }
 
 ## writeErr(ServiceUpdate) Unavailable
-status: 500
+status: 503
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: ServiceUnavailable
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "ServiceUnavailable"
 }
 
 ## writeErr(ServiceUpdate) Unauthenticated
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: UnrecognizedClientException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "UnrecognizedClientException"
 }
 
 ## writeErr(ServiceUpdate) Aborted
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: ConcurrentModificationException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "ConcurrentModificationException"
 }
 
 ## writeErr(Snapshot) NotFound
@@ -1000,23 +1000,23 @@ X-Amzn-Errortype: InvalidParameterValueException
 }
 
 ## writeErr(Snapshot) PermissionDenied
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: AccessDeniedException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "AccessDeniedException"
 }
 
 ## writeErr(Snapshot) Throttled
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: ThrottlingException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "ThrottlingException"
 }
 
 ## writeErr(Snapshot) Internal
@@ -1030,53 +1030,53 @@ X-Amzn-Errortype: InternalServerErrorException
 }
 
 ## writeErr(Snapshot) Unimplemented
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: UnknownOperationException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "UnknownOperationException"
 }
 
 ## writeErr(Snapshot) ResourceExhausted
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: LimitExceededException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "LimitExceededException"
 }
 
 ## writeErr(Snapshot) Unavailable
-status: 500
+status: 503
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: ServiceUnavailable
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "ServiceUnavailable"
 }
 
 ## writeErr(Snapshot) Unauthenticated
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: UnrecognizedClientException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "UnrecognizedClientException"
 }
 
 ## writeErr(Snapshot) Aborted
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: ConcurrentModificationException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "ConcurrentModificationException"
 }
 
 ## writeErr(SubnetGroup) NotFound
@@ -1120,23 +1120,23 @@ X-Amzn-Errortype: InvalidParameterValueException
 }
 
 ## writeErr(SubnetGroup) PermissionDenied
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: AccessDeniedException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "AccessDeniedException"
 }
 
 ## writeErr(SubnetGroup) Throttled
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: ThrottlingException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "ThrottlingException"
 }
 
 ## writeErr(SubnetGroup) Internal
@@ -1150,53 +1150,53 @@ X-Amzn-Errortype: InternalServerErrorException
 }
 
 ## writeErr(SubnetGroup) Unimplemented
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: UnknownOperationException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "UnknownOperationException"
 }
 
 ## writeErr(SubnetGroup) ResourceExhausted
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: LimitExceededException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "LimitExceededException"
 }
 
 ## writeErr(SubnetGroup) Unavailable
-status: 500
+status: 503
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: ServiceUnavailable
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "ServiceUnavailable"
 }
 
 ## writeErr(SubnetGroup) Unauthenticated
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: UnrecognizedClientException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "UnrecognizedClientException"
 }
 
 ## writeErr(SubnetGroup) Aborted
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: ConcurrentModificationException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "ConcurrentModificationException"
 }
 
 ## writeErr(Tag) NotFound
@@ -1240,23 +1240,23 @@ X-Amzn-Errortype: InvalidParameterValueException
 }
 
 ## writeErr(Tag) PermissionDenied
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: AccessDeniedException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "AccessDeniedException"
 }
 
 ## writeErr(Tag) Throttled
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: ThrottlingException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "ThrottlingException"
 }
 
 ## writeErr(Tag) Internal
@@ -1270,53 +1270,53 @@ X-Amzn-Errortype: InternalServerErrorException
 }
 
 ## writeErr(Tag) Unimplemented
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: UnknownOperationException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "UnknownOperationException"
 }
 
 ## writeErr(Tag) ResourceExhausted
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: LimitExceededException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "LimitExceededException"
 }
 
 ## writeErr(Tag) Unavailable
-status: 500
+status: 503
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: ServiceUnavailable
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "ServiceUnavailable"
 }
 
 ## writeErr(Tag) Unauthenticated
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: UnrecognizedClientException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "UnrecognizedClientException"
 }
 
 ## writeErr(Tag) Aborted
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: ConcurrentModificationException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "ConcurrentModificationException"
 }
 
 ## writeErr(User) NotFound
@@ -1360,23 +1360,23 @@ X-Amzn-Errortype: InvalidParameterValueException
 }
 
 ## writeErr(User) PermissionDenied
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: AccessDeniedException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "AccessDeniedException"
 }
 
 ## writeErr(User) Throttled
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: ThrottlingException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "ThrottlingException"
 }
 
 ## writeErr(User) Internal
@@ -1390,53 +1390,53 @@ X-Amzn-Errortype: InternalServerErrorException
 }
 
 ## writeErr(User) Unimplemented
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: UnknownOperationException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "UnknownOperationException"
 }
 
 ## writeErr(User) ResourceExhausted
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: LimitExceededException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "LimitExceededException"
 }
 
 ## writeErr(User) Unavailable
-status: 500
+status: 503
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: ServiceUnavailable
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "ServiceUnavailable"
 }
 
 ## writeErr(User) Unauthenticated
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: UnrecognizedClientException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "UnrecognizedClientException"
 }
 
 ## writeErr(User) Aborted
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServerErrorException
+X-Amzn-Errortype: ConcurrentModificationException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalServerErrorException"
+  "__type": "ConcurrentModificationException"
 }
 
 [reasons]

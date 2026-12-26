@@ -10,12 +10,10 @@ package emr
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/config"
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	emrprovider "github.com/stackshy/cloudemu/v2/providers/aws/emr"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
@@ -122,22 +120,6 @@ func dispatch[Req any](
 	}
 
 	wire.WriteJSON(w, out)
-}
-
-// writeErr maps a store/validation error to the closest EMR JSON error type.
-func writeErr(w http.ResponseWriter, err error) {
-	msg := cerrors.Message(err)
-
-	var verr *driver.ValidationError
-
-	switch {
-	case errors.As(err, &verr):
-		awsjson.WriteError(w, http.StatusBadRequest, "ValidationException", verr.Error())
-	case cerrors.IsInvalidArgument(err), cerrors.IsFailedPrecondition(err):
-		awsjson.WriteError(w, http.StatusBadRequest, "InvalidRequestException", msg)
-	default:
-		awsjson.WriteError(w, http.StatusInternalServerError, "InternalFailure", msg)
-	}
 }
 
 // IAMService returns the IAM service prefix of the operations this handler

@@ -4,32 +4,34 @@ import (
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	nfdriver "github.com/stackshy/cloudemu/v2/services/networkfirewall/driver"
 )
 
+// typeInvalidRequest answers more than one error.
+const typeInvalidRequest = "InvalidRequestException"
+
+// errorTable holds the Network Firewall exceptions that differ from the shared ones.
+func errorTable() wire.Table[awsjson.Entry] {
+	return awsjson.Errors().With(wire.Table[awsjson.Entry]{Codes: map[cerrors.Code]awsjson.Entry{
+		cerrors.AlreadyExists:      {Status: http.StatusBadRequest, Type: typeInvalidRequest},
+		cerrors.InvalidArgument:    {Status: http.StatusBadRequest, Type: typeInvalidRequest},
+		cerrors.FailedPrecondition: {Status: http.StatusBadRequest, Type: nfdriver.ExInvalidOperation},
+		cerrors.Internal:           {Status: http.StatusInternalServerError, Type: "InternalServerError"},
+		cerrors.Aborted:            {Status: http.StatusBadRequest, Type: nfdriver.ExInvalidToken},
+	}})
+}
+
 // writeErr renders err as the Network Firewall exception it represents: a typed
 // driver error carries its exact exception name; everything else maps by code.
 func writeErr(w http.ResponseWriter, err error) {
-	msg := cerrors.Message(err)
-
 	if ex, ok := nfdriver.ExceptionOf(err); ok {
-		awsjson.WriteError(w, http.StatusBadRequest, ex, msg)
+		awsjson.WriteError(w, http.StatusBadRequest, ex, cerrors.Message(err))
 		return
 	}
 
-	switch {
-	case cerrors.IsNotFound(err):
-		awsjson.WriteError(w, http.StatusBadRequest, "ResourceNotFoundException", msg)
-	case cerrors.IsFailedPrecondition(err):
-		awsjson.WriteError(w, http.StatusBadRequest, nfdriver.ExInvalidOperation, msg)
-	case cerrors.IsAlreadyExists(err), cerrors.IsInvalidArgument(err):
-		// A duplicate name is a request error: InvalidRequestException is the one
-		// exception every Create operation models.
-		awsjson.WriteError(w, http.StatusBadRequest, "InvalidRequestException", msg)
-	default:
-		awsjson.WriteError(w, http.StatusInternalServerError, "InternalServerError", msg)
-	}
+	awsjson.WriteCErr(w, errorTable(), err)
 }
 
 // capability returns the optional operation family T the driver implements, or

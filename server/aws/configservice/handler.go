@@ -10,7 +10,6 @@ package configservice
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"strings"
 
@@ -105,30 +104,6 @@ func dispatch[Req any](
 	}
 
 	wire.WriteJSON(w, out)
-}
-
-// writeErr maps a driver error to the closest Config JSON error type. Errors
-// tagged with a specific Config exception (via driver.APIError) take precedence
-// via errors.As so distinct exceptions surface as themselves rather than a
-// generic code map.
-func writeErr(w http.ResponseWriter, err error) {
-	var apiErr *cfgdriver.APIError
-	if errors.As(err, &apiErr) {
-		awsjson.WriteError(w, http.StatusBadRequest, apiErr.Exception, err.Error())
-
-		return
-	}
-
-	switch {
-	case cerrors.IsNotFound(err):
-		awsjson.WriteError(w, http.StatusBadRequest, "ResourceNotFoundException", err.Error())
-	case cerrors.IsInvalidArgument(err):
-		awsjson.WriteError(w, http.StatusBadRequest, "ValidationException", err.Error())
-	case cerrors.IsFailedPrecondition(err):
-		awsjson.WriteError(w, http.StatusBadRequest, "ResourceInUseException", err.Error())
-	default:
-		awsjson.WriteError(w, http.StatusInternalServerError, "InternalFailure", err.Error())
-	}
 }
 
 // IAMService returns the IAM service prefix of the operations this handler

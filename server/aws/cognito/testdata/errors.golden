@@ -10,13 +10,13 @@ X-Amzn-Errortype: ResourceNotFoundException
 }
 
 ## writeErr AlreadyExists
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalErrorException
+X-Amzn-Errortype: InvalidParameterException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalErrorException"
+  "__type": "InvalidParameterException"
 }
 
 ## writeErr InvalidArgument
@@ -30,33 +30,33 @@ X-Amzn-Errortype: InvalidParameterException
 }
 
 ## writeErr FailedPrecondition
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalErrorException
+X-Amzn-Errortype: InvalidParameterException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalErrorException"
+  "__type": "InvalidParameterException"
 }
 
 ## writeErr PermissionDenied
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalErrorException
+X-Amzn-Errortype: AccessDeniedException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalErrorException"
+  "__type": "AccessDeniedException"
 }
 
 ## writeErr Throttled
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalErrorException
+X-Amzn-Errortype: TooManyRequestsException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalErrorException"
+  "__type": "TooManyRequestsException"
 }
 
 ## writeErr Internal
@@ -70,13 +70,13 @@ X-Amzn-Errortype: InternalErrorException
 }
 
 ## writeErr Unimplemented
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalErrorException
+X-Amzn-Errortype: UnknownOperationException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalErrorException"
+  "__type": "UnknownOperationException"
 }
 
 ## writeErr ResourceExhausted
@@ -90,33 +90,33 @@ X-Amzn-Errortype: TooManyRequestsException
 }
 
 ## writeErr Unavailable
-status: 500
+status: 503
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalErrorException
+X-Amzn-Errortype: ServiceUnavailable
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalErrorException"
+  "__type": "ServiceUnavailable"
 }
 
 ## writeErr Unauthenticated
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalErrorException
+X-Amzn-Errortype: UnrecognizedClientException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalErrorException"
+  "__type": "UnrecognizedClientException"
 }
 
 ## writeErr Aborted
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalErrorException
+X-Amzn-Errortype: ConcurrentModificationException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalErrorException"
+  "__type": "ConcurrentModificationException"
 }
 
 ## writeWellKnownError NotFound

@@ -49,7 +49,7 @@ func extractRestoreTimestamp(w http.ResponseWriter, r *http.Request) (time.Time,
 
 	rest, err := json.Marshal(fields)
 	if err != nil {
-		awsjson.WriteError(w, http.StatusInternalServerError, "InternalServerException", err.Error())
+		awsjson.WriteError(w, http.StatusInternalServerError, typeInternalServer, err.Error())
 		return time.Time{}, nil, false
 	}
 

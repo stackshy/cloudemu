@@ -16,7 +16,7 @@ func paginateARNs(
 ) (items []string, next string, ok bool) {
 	page, err := pagination.Paginate(arns, nextToken, maxResults)
 	if err != nil {
-		awsjson.WriteError(w, http.StatusBadRequest, "InvalidParameterException", "invalid nextToken: "+err.Error())
+		awsjson.WriteError(w, http.StatusBadRequest, typeInvalidParameter, "invalid nextToken: "+err.Error())
 
 		return nil, "", false
 	}

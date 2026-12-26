@@ -32,33 +32,35 @@ X-Amzn-Errortype: InvalidParameterValue
 }
 
 ## writeErr FailedPrecondition
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalError
+X-Amzn-Errortype: UnsupportedOperation
+X-Amzn-Query-Error: AWS.SimpleQueueService.UnsupportedOperation;Sender
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalError"
+  "__type": "UnsupportedOperation"
 }
 
 ## writeErr PermissionDenied
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalError
+X-Amzn-Errortype: AccessDeniedException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalError"
+  "__type": "AccessDeniedException"
 }
 
 ## writeErr Throttled
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalError
+X-Amzn-Errortype: RequestThrottled
+X-Amzn-Query-Error: RequestThrottled;Sender
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalError"
+  "__type": "RequestThrottled"
 }
 
 ## writeErr Internal
@@ -72,53 +74,55 @@ X-Amzn-Errortype: InternalError
 }
 
 ## writeErr Unimplemented
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalError
+X-Amzn-Errortype: UnsupportedOperation
+X-Amzn-Query-Error: AWS.SimpleQueueService.UnsupportedOperation;Sender
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalError"
+  "__type": "UnsupportedOperation"
 }
 
 ## writeErr ResourceExhausted
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalError
+X-Amzn-Errortype: OverLimit
+X-Amzn-Query-Error: OverLimit;Sender
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalError"
+  "__type": "OverLimit"
 }
 
 ## writeErr Unavailable
-status: 500
+status: 503
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalError
+X-Amzn-Errortype: ServiceUnavailable
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalError"
+  "__type": "ServiceUnavailable"
 }
 
 ## writeErr Unauthenticated
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalError
+X-Amzn-Errortype: UnrecognizedClientException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalError"
+  "__type": "UnrecognizedClientException"
 }
 
 ## writeErr Aborted
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalError
+X-Amzn-Errortype: ConcurrentModificationException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalError"
+  "__type": "ConcurrentModificationException"
 }
 
 ## writeMoveTaskErr NotFound
@@ -132,13 +136,14 @@ X-Amzn-Errortype: ResourceNotFoundException
 }
 
 ## writeMoveTaskErr AlreadyExists
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalError
+X-Amzn-Errortype: QueueNameExists
+X-Amzn-Query-Error: QueueAlreadyExists;Sender
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalError"
+  "__type": "QueueNameExists"
 }
 
 ## writeMoveTaskErr InvalidArgument
@@ -163,23 +168,24 @@ X-Amzn-Query-Error: AWS.SimpleQueueService.UnsupportedOperation;Sender
 }
 
 ## writeMoveTaskErr PermissionDenied
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalError
+X-Amzn-Errortype: AccessDeniedException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalError"
+  "__type": "AccessDeniedException"
 }
 
 ## writeMoveTaskErr Throttled
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalError
+X-Amzn-Errortype: RequestThrottled
+X-Amzn-Query-Error: RequestThrottled;Sender
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalError"
+  "__type": "RequestThrottled"
 }
 
 ## writeMoveTaskErr Internal
@@ -193,53 +199,55 @@ X-Amzn-Errortype: InternalError
 }
 
 ## writeMoveTaskErr Unimplemented
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalError
+X-Amzn-Errortype: UnsupportedOperation
+X-Amzn-Query-Error: AWS.SimpleQueueService.UnsupportedOperation;Sender
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalError"
+  "__type": "UnsupportedOperation"
 }
 
 ## writeMoveTaskErr ResourceExhausted
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalError
+X-Amzn-Errortype: OverLimit
+X-Amzn-Query-Error: OverLimit;Sender
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalError"
+  "__type": "OverLimit"
 }
 
 ## writeMoveTaskErr Unavailable
-status: 500
+status: 503
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalError
+X-Amzn-Errortype: ServiceUnavailable
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalError"
+  "__type": "ServiceUnavailable"
 }
 
 ## writeMoveTaskErr Unauthenticated
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalError
+X-Amzn-Errortype: UnrecognizedClientException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalError"
+  "__type": "UnrecognizedClientException"
 }
 
 ## writeMoveTaskErr Aborted
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalError
+X-Amzn-Errortype: ConcurrentModificationException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalError"
+  "__type": "ConcurrentModificationException"
 }
 
 ## writeReceiptErr NotFound
@@ -285,23 +293,24 @@ X-Amzn-Errortype: ReceiptHandleIsInvalid
 }
 
 ## writeReceiptErr PermissionDenied
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalError
+X-Amzn-Errortype: AccessDeniedException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalError"
+  "__type": "AccessDeniedException"
 }
 
 ## writeReceiptErr Throttled
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalError
+X-Amzn-Errortype: RequestThrottled
+X-Amzn-Query-Error: RequestThrottled;Sender
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalError"
+  "__type": "RequestThrottled"
 }
 
 ## writeReceiptErr Internal
@@ -315,53 +324,55 @@ X-Amzn-Errortype: InternalError
 }
 
 ## writeReceiptErr Unimplemented
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalError
+X-Amzn-Errortype: UnsupportedOperation
+X-Amzn-Query-Error: AWS.SimpleQueueService.UnsupportedOperation;Sender
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalError"
+  "__type": "UnsupportedOperation"
 }
 
 ## writeReceiptErr ResourceExhausted
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalError
+X-Amzn-Errortype: OverLimit
+X-Amzn-Query-Error: OverLimit;Sender
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalError"
+  "__type": "OverLimit"
 }
 
 ## writeReceiptErr Unavailable
-status: 500
+status: 503
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalError
+X-Amzn-Errortype: ServiceUnavailable
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalError"
+  "__type": "ServiceUnavailable"
 }
 
 ## writeReceiptErr Unauthenticated
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalError
+X-Amzn-Errortype: UnrecognizedClientException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalError"
+  "__type": "UnrecognizedClientException"
 }
 
 ## writeReceiptErr Aborted
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalError
+X-Amzn-Errortype: ConcurrentModificationException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "InternalError"
+  "__type": "ConcurrentModificationException"
 }
 
 [reasons]

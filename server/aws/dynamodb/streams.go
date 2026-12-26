@@ -463,24 +463,6 @@ func decodeIterator(token string) (streamCursor, error) {
 	return c, nil
 }
 
-// writeStreamsErr maps CloudEmu errors to DynamoDB Streams HTTP error responses.
-// A missing table/stream and a disabled stream both surface as
-// ResourceNotFoundException, matching real DynamoDB Streams.
-func writeStreamsErr(w http.ResponseWriter, err error) {
-	msg := errMessage(err)
-
-	switch {
-	case cerrors.IsNotFound(err):
-		awsjson.WriteError(w, http.StatusBadRequest, "ResourceNotFoundException", msg)
-	case cerrors.IsFailedPrecondition(err):
-		awsjson.WriteError(w, http.StatusBadRequest, "ResourceNotFoundException", msg)
-	case cerrors.IsInvalidArgument(err):
-		awsjson.WriteError(w, http.StatusBadRequest, "ValidationException", msg)
-	default:
-		awsjson.WriteError(w, http.StatusInternalServerError, "InternalServerError", msg)
-	}
-}
-
 // IAMService returns the IAM service prefix of the operations this handler
 // serves. DynamoDB Streams actions are in the dynamodb namespace.
 func (*StreamsHandler) IAMService() string { return iamServicePrefix }

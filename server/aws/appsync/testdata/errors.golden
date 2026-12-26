@@ -27,27 +27,27 @@ X-Amzn-Errortype: BadRequestException
 }
 
 ## Handler.respondAssociation FailedPrecondition
-status: 500
+status: 400
 Content-Type: application/json
-X-Amzn-Errortype: InternalFailureException
+X-Amzn-Errortype: BadRequestException
 
 {
   "message": "golden \"msg\" & <tag>"
 }
 
 ## Handler.respondAssociation PermissionDenied
-status: 500
+status: 403
 Content-Type: application/json
-X-Amzn-Errortype: InternalFailureException
+X-Amzn-Errortype: AccessDeniedException
 
 {
   "message": "golden \"msg\" & <tag>"
 }
 
 ## Handler.respondAssociation Throttled
-status: 500
+status: 429
 Content-Type: application/json
-X-Amzn-Errortype: InternalFailureException
+X-Amzn-Errortype: ThrottlingException
 
 {
   "message": "golden \"msg\" & <tag>"
@@ -63,45 +63,45 @@ X-Amzn-Errortype: InternalFailureException
 }
 
 ## Handler.respondAssociation Unimplemented
-status: 500
+status: 404
 Content-Type: application/json
-X-Amzn-Errortype: InternalFailureException
+X-Amzn-Errortype: UnknownOperationException
 
 {
   "message": "golden \"msg\" & <tag>"
 }
 
 ## Handler.respondAssociation ResourceExhausted
-status: 500
+status: 429
 Content-Type: application/json
-X-Amzn-Errortype: InternalFailureException
+X-Amzn-Errortype: LimitExceededException
 
 {
   "message": "golden \"msg\" & <tag>"
 }
 
 ## Handler.respondAssociation Unavailable
-status: 500
+status: 503
 Content-Type: application/json
-X-Amzn-Errortype: InternalFailureException
+X-Amzn-Errortype: ServiceUnavailableException
 
 {
   "message": "golden \"msg\" & <tag>"
 }
 
 ## Handler.respondAssociation Unauthenticated
-status: 500
+status: 403
 Content-Type: application/json
-X-Amzn-Errortype: InternalFailureException
+X-Amzn-Errortype: UnrecognizedClientException
 
 {
   "message": "golden \"msg\" & <tag>"
 }
 
 ## Handler.respondAssociation Aborted
-status: 500
+status: 409
 Content-Type: application/json
-X-Amzn-Errortype: InternalFailureException
+X-Amzn-Errortype: ConcurrentModificationException
 
 {
   "message": "golden \"msg\" & <tag>"
@@ -135,27 +135,27 @@ X-Amzn-Errortype: BadRequestException
 }
 
 ## Handler.respondCache FailedPrecondition
-status: 500
+status: 400
 Content-Type: application/json
-X-Amzn-Errortype: InternalFailureException
+X-Amzn-Errortype: BadRequestException
 
 {
   "message": "golden \"msg\" & <tag>"
 }
 
 ## Handler.respondCache PermissionDenied
-status: 500
+status: 403
 Content-Type: application/json
-X-Amzn-Errortype: InternalFailureException
+X-Amzn-Errortype: AccessDeniedException
 
 {
   "message": "golden \"msg\" & <tag>"
 }
 
 ## Handler.respondCache Throttled
-status: 500
+status: 429
 Content-Type: application/json
-X-Amzn-Errortype: InternalFailureException
+X-Amzn-Errortype: ThrottlingException
 
 {
   "message": "golden \"msg\" & <tag>"
@@ -171,45 +171,45 @@ X-Amzn-Errortype: InternalFailureException
 }
 
 ## Handler.respondCache Unimplemented
-status: 500
+status: 404
 Content-Type: application/json
-X-Amzn-Errortype: InternalFailureException
+X-Amzn-Errortype: UnknownOperationException
 
 {
   "message": "golden \"msg\" & <tag>"
 }
 
 ## Handler.respondCache ResourceExhausted
-status: 500
+status: 429
 Content-Type: application/json
-X-Amzn-Errortype: InternalFailureException
+X-Amzn-Errortype: LimitExceededException
 
 {
   "message": "golden \"msg\" & <tag>"
 }
 
 ## Handler.respondCache Unavailable
-status: 500
+status: 503
 Content-Type: application/json
-X-Amzn-Errortype: InternalFailureException
+X-Amzn-Errortype: ServiceUnavailableException
 
 {
   "message": "golden \"msg\" & <tag>"
 }
 
 ## Handler.respondCache Unauthenticated
-status: 500
+status: 403
 Content-Type: application/json
-X-Amzn-Errortype: InternalFailureException
+X-Amzn-Errortype: UnrecognizedClientException
 
 {
   "message": "golden \"msg\" & <tag>"
 }
 
 ## Handler.respondCache Aborted
-status: 500
+status: 409
 Content-Type: application/json
-X-Amzn-Errortype: InternalFailureException
+X-Amzn-Errortype: ConcurrentModificationException
 
 {
   "message": "golden \"msg\" & <tag>"
@@ -243,27 +243,27 @@ X-Amzn-Errortype: BadRequestException
 }
 
 ## Handler.respondDomain FailedPrecondition
-status: 500
+status: 400
 Content-Type: application/json
-X-Amzn-Errortype: InternalFailureException
+X-Amzn-Errortype: BadRequestException
 
 {
   "message": "golden \"msg\" & <tag>"
 }
 
 ## Handler.respondDomain PermissionDenied
-status: 500
+status: 403
 Content-Type: application/json
-X-Amzn-Errortype: InternalFailureException
+X-Amzn-Errortype: AccessDeniedException
 
 {
   "message": "golden \"msg\" & <tag>"
 }
 
 ## Handler.respondDomain Throttled
-status: 500
+status: 429
 Content-Type: application/json
-X-Amzn-Errortype: InternalFailureException
+X-Amzn-Errortype: ThrottlingException
 
 {
   "message": "golden \"msg\" & <tag>"
@@ -279,45 +279,45 @@ X-Amzn-Errortype: InternalFailureException
 }
 
 ## Handler.respondDomain Unimplemented
-status: 500
+status: 404
 Content-Type: application/json
-X-Amzn-Errortype: InternalFailureException
+X-Amzn-Errortype: UnknownOperationException
 
 {
   "message": "golden \"msg\" & <tag>"
 }
 
 ## Handler.respondDomain ResourceExhausted
-status: 500
+status: 429
 Content-Type: application/json
-X-Amzn-Errortype: InternalFailureException
+X-Amzn-Errortype: LimitExceededException
 
 {
   "message": "golden \"msg\" & <tag>"
 }
 
 ## Handler.respondDomain Unavailable
-status: 500
+status: 503
 Content-Type: application/json
-X-Amzn-Errortype: InternalFailureException
+X-Amzn-Errortype: ServiceUnavailableException
 
 {
   "message": "golden \"msg\" & <tag>"
 }
 
 ## Handler.respondDomain Unauthenticated
-status: 500
+status: 403
 Content-Type: application/json
-X-Amzn-Errortype: InternalFailureException
+X-Amzn-Errortype: UnrecognizedClientException
 
 {
   "message": "golden \"msg\" & <tag>"
 }
 
 ## Handler.respondDomain Aborted
-status: 500
+status: 409
 Content-Type: application/json
-X-Amzn-Errortype: InternalFailureException
+X-Amzn-Errortype: ConcurrentModificationException
 
 {
   "message": "golden \"msg\" & <tag>"
@@ -351,27 +351,27 @@ X-Amzn-Errortype: BadRequestException
 }
 
 ## Handler.respondEmpty FailedPrecondition
-status: 500
+status: 400
 Content-Type: application/json
-X-Amzn-Errortype: InternalFailureException
+X-Amzn-Errortype: BadRequestException
 
 {
   "message": "golden \"msg\" & <tag>"
 }
 
 ## Handler.respondEmpty PermissionDenied
-status: 500
+status: 403
 Content-Type: application/json
-X-Amzn-Errortype: InternalFailureException
+X-Amzn-Errortype: AccessDeniedException
 
 {
   "message": "golden \"msg\" & <tag>"
 }
 
 ## Handler.respondEmpty Throttled
-status: 500
+status: 429
 Content-Type: application/json
-X-Amzn-Errortype: InternalFailureException
+X-Amzn-Errortype: ThrottlingException
 
 {
   "message": "golden \"msg\" & <tag>"
@@ -387,45 +387,45 @@ X-Amzn-Errortype: InternalFailureException
 }
 
 ## Handler.respondEmpty Unimplemented
-status: 500
+status: 404
 Content-Type: application/json
-X-Amzn-Errortype: InternalFailureException
+X-Amzn-Errortype: UnknownOperationException
 
 {
   "message": "golden \"msg\" & <tag>"
 }
 
 ## Handler.respondEmpty ResourceExhausted
-status: 500
+status: 429
 Content-Type: application/json
-X-Amzn-Errortype: InternalFailureException
+X-Amzn-Errortype: LimitExceededException
 
 {
   "message": "golden \"msg\" & <tag>"
 }
 
 ## Handler.respondEmpty Unavailable
-status: 500
+status: 503
 Content-Type: application/json
-X-Amzn-Errortype: InternalFailureException
+X-Amzn-Errortype: ServiceUnavailableException
 
 {
   "message": "golden \"msg\" & <tag>"
 }
 
 ## Handler.respondEmpty Unauthenticated
-status: 500
+status: 403
 Content-Type: application/json
-X-Amzn-Errortype: InternalFailureException
+X-Amzn-Errortype: UnrecognizedClientException
 
 {
   "message": "golden \"msg\" & <tag>"
 }
 
 ## Handler.respondEmpty Aborted
-status: 500
+status: 409
 Content-Type: application/json
-X-Amzn-Errortype: InternalFailureException
+X-Amzn-Errortype: ConcurrentModificationException
 
 {
   "message": "golden \"msg\" & <tag>"
@@ -459,27 +459,27 @@ X-Amzn-Errortype: BadRequestException
 }
 
 ## writeErr FailedPrecondition
-status: 500
+status: 400
 Content-Type: application/json
-X-Amzn-Errortype: InternalFailureException
+X-Amzn-Errortype: BadRequestException
 
 {
   "message": "golden \"msg\" & <tag>"
 }
 
 ## writeErr PermissionDenied
-status: 500
+status: 403
 Content-Type: application/json
-X-Amzn-Errortype: InternalFailureException
+X-Amzn-Errortype: AccessDeniedException
 
 {
   "message": "golden \"msg\" & <tag>"
 }
 
 ## writeErr Throttled
-status: 500
+status: 429
 Content-Type: application/json
-X-Amzn-Errortype: InternalFailureException
+X-Amzn-Errortype: ThrottlingException
 
 {
   "message": "golden \"msg\" & <tag>"
@@ -495,45 +495,45 @@ X-Amzn-Errortype: InternalFailureException
 }
 
 ## writeErr Unimplemented
-status: 500
+status: 404
 Content-Type: application/json
-X-Amzn-Errortype: InternalFailureException
+X-Amzn-Errortype: UnknownOperationException
 
 {
   "message": "golden \"msg\" & <tag>"
 }
 
 ## writeErr ResourceExhausted
-status: 500
+status: 429
 Content-Type: application/json
-X-Amzn-Errortype: InternalFailureException
+X-Amzn-Errortype: LimitExceededException
 
 {
   "message": "golden \"msg\" & <tag>"
 }
 
 ## writeErr Unavailable
-status: 500
+status: 503
 Content-Type: application/json
-X-Amzn-Errortype: InternalFailureException
+X-Amzn-Errortype: ServiceUnavailableException
 
 {
   "message": "golden \"msg\" & <tag>"
 }
 
 ## writeErr Unauthenticated
-status: 500
+status: 403
 Content-Type: application/json
-X-Amzn-Errortype: InternalFailureException
+X-Amzn-Errortype: UnrecognizedClientException
 
 {
   "message": "golden \"msg\" & <tag>"
 }
 
 ## writeErr Aborted
-status: 500
+status: 409
 Content-Type: application/json
-X-Amzn-Errortype: InternalFailureException
+X-Amzn-Errortype: ConcurrentModificationException
 
 {
   "message": "golden \"msg\" & <tag>"

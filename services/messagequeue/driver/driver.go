@@ -8,27 +8,33 @@ import (
 	"github.com/stackshy/cloudemu/v2/errors"
 )
 
+// Reasons of the errors below: the SQS error codes.
+const (
+	ReasonMissingParameter       = "MissingParameter"
+	ReasonInvalidMessageContents = "InvalidMessageContents"
+)
+
 // ErrMissingParameter is returned by SendMessage when the message body is
 // empty. Real SQS rejects that as MissingParameter, not InvalidParameterValue.
 // It carries InvalidArgument so generic handling still sees a bad request,
-// and the SQS wire layer matches it with errors.Is.
+// and its reason is the SQS error code.
 //
 //nolint:revive // exact SQS MissingParameter wording, surfaced verbatim to the SDK
-var ErrMissingParameter = errors.New(errors.InvalidArgument,
+var ErrMissingParameter = errors.NewReason(errors.InvalidArgument, ReasonMissingParameter,
 	"The request must contain the parameter MessageBody.")
 
 // ErrMissingMessageGroupID is returned by SendMessage when a FIFO queue gets a
 // message with no MessageGroupId. Real SQS reports it as MissingParameter.
 //
 //nolint:revive // exact SQS MissingParameter wording, surfaced verbatim to the SDK
-var ErrMissingMessageGroupID = errors.New(errors.InvalidArgument,
+var ErrMissingMessageGroupID = errors.NewReason(errors.InvalidArgument, ReasonMissingParameter,
 	"The request must contain the parameter MessageGroupId.")
 
 // ErrInvalidMessageContents is returned by SendMessage when the body holds a
 // character outside the set SQS allows, or is not valid UTF-8. Real SQS
 // reports it as InvalidMessageContents. It carries InvalidArgument for the
 // same reason as ErrMissingParameter.
-var ErrInvalidMessageContents = errors.New(errors.InvalidArgument,
+var ErrInvalidMessageContents = errors.NewReason(errors.InvalidArgument, ReasonInvalidMessageContents,
 	"Invalid binary character was found in the message body, the set of allowed characters is "+
 		"#x9 | #xA | #xD | #x20 to #xD7FF | #xE000 to #xFFFD | #x10000 to #x10FFFF")
 

@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
@@ -355,7 +354,7 @@ func toTagList(tags map[string]string) []map[string]string {
 // cerrors phrasing. The ErrorMessage is a stable, AWS-plausible string keyed on
 // the surfaced error code.
 func failedResource(arn string, err error) map[string]string {
-	code := awsErrorCode(err)
+	code := errorTable().Resolve(err).Type
 
 	msg := "An internal error occurred while processing the resource"
 	if code == errInvalidParameter {
@@ -363,24 +362,6 @@ func failedResource(arn string, err error) map[string]string {
 	}
 
 	return map[string]string{"ErrorCode": code, "ErrorMessage": msg}
-}
-
-func awsErrorCode(err error) string {
-	switch {
-	case cerrors.IsNotFound(err), cerrors.IsInvalidArgument(err):
-		return errInvalidParameter
-	default:
-		return "InternalServiceException"
-	}
-}
-
-func writeErr(w http.ResponseWriter, err error) {
-	switch {
-	case cerrors.IsNotFound(err), cerrors.IsInvalidArgument(err):
-		awsjson.WriteError(w, http.StatusBadRequest, errInvalidParameter, err.Error())
-	default:
-		awsjson.WriteError(w, http.StatusInternalServerError, "InternalServiceException", err.Error())
-	}
 }
 
 // IAMService returns the IAM service prefix of the operations this handler

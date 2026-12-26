@@ -13,7 +13,6 @@ import (
 	"net/http"
 	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
@@ -167,44 +166,6 @@ func sentinelException(err error) string {
 		return "UnsupportedOperationException"
 	default:
 		return ""
-	}
-}
-
-// writeErr maps a driver error to the closest KMS JSON error type. Sentinel
-// errors take precedence so distinct crypto/state failures reach the client as
-// their real typed exceptions rather than a generic ValidationException.
-func writeErr(w http.ResponseWriter, err error) {
-	msg := cerrors.Message(err)
-
-	var apiErr *kmsdriver.APIError
-	if errors.As(err, &apiErr) {
-		status := http.StatusBadRequest
-		if cerrors.GetCode(err) == cerrors.Internal {
-			status = http.StatusInternalServerError
-		}
-
-		awsjson.WriteError(w, status, apiErr.Exception, msg)
-
-		return
-	}
-
-	if exc := sentinelException(err); exc != "" {
-		awsjson.WriteError(w, http.StatusBadRequest, exc, msg)
-
-		return
-	}
-
-	switch {
-	case cerrors.IsNotFound(err):
-		awsjson.WriteError(w, http.StatusBadRequest, "NotFoundException", msg)
-	case cerrors.IsAlreadyExists(err):
-		awsjson.WriteError(w, http.StatusBadRequest, "AlreadyExistsException", msg)
-	case cerrors.IsInvalidArgument(err):
-		awsjson.WriteError(w, http.StatusBadRequest, "ValidationException", msg)
-	case cerrors.IsFailedPrecondition(err):
-		awsjson.WriteError(w, http.StatusBadRequest, "KMSInvalidStateException", msg)
-	default:
-		awsjson.WriteError(w, http.StatusInternalServerError, "KMSInternalException", msg)
 	}
 }
 

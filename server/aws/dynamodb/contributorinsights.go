@@ -153,7 +153,7 @@ func (h *Handler) listContributorInsights(w http.ResponseWriter, r *http.Request
 // to ResourceNotFoundException.
 func writeContributorInsightsErr(w http.ResponseWriter, err error) {
 	if cerrors.IsNotFound(err) {
-		awsjson.WriteError(w, http.StatusBadRequest, "ResourceNotFoundException", errMessage(err))
+		awsjson.WriteError(w, http.StatusBadRequest, "ResourceNotFoundException", cerrors.Message(err))
 		return
 	}
 
