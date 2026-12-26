@@ -55,7 +55,7 @@ server/azure/cache	debt	G1	G1-def-server-rules	12
 server/azure/containerapps	debt	G1	G1-def-server-rules
 server/azure/containerinstances	debt	G1	G1-def-server-rules
 server/azure/cosmosaccount	debt	G1	G1-def-server-rules	11
-server/azure/cosmosdb	debt	G1	G1-def-server-rules	39
+server/azure/cosmosdb	debt	G1	G1-def-server-rules	38
 server/azure/cosmospostgresql	debt	G1	G1-def-server-rules
 server/azure/costmanagement	debt	G1	G1-def-server-rules
 server/azure/databricks/dbfs	debt	G1	G1-def-server-rules	20
