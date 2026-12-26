@@ -1,6 +1,7 @@
 package cloudwatch
 
 import (
+	"errors"
 	"flag"
 	"net/http"
 	"testing"
@@ -48,34 +49,34 @@ func TestErrorsGolden(t *testing.T) {
 	codes("writeTagRouteErr", func(w http.ResponseWriter, r *http.Request, err error) { writeTagRouteErr(w, err) })
 	codes("writeTagRouteQueryErr", func(w http.ResponseWriter, r *http.Request, err error) { writeTagRouteQueryErr(w, err) })
 	reason("Handler.serveQuery wireError{code=InvalidFormat status=400}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).serveQuery(w, r, "action", &wireError{code: "InvalidFormat", status: 400, msg: servetest.ErrorGoldenMessage})
+		new(Handler).serveQuery(w, r, "action", errors.New(servetest.ErrorGoldenMessage))
 	})
 	reason("Handler.serveQuery wireError{code=InvalidParameterCombination status=400}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).serveQuery(w, r, "action", &wireError{code: "InvalidParameterCombination", status: 400, msg: servetest.ErrorGoldenMessage})
+		new(Handler).serveQuery(w, r, "action", errors.New(servetest.ErrorGoldenMessage))
 	})
 	reason("Handler.serveQuery wireError{code=InvalidParameterInput status=400}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).serveQuery(w, r, "action", &wireError{code: "InvalidParameterInput", status: 400, msg: servetest.ErrorGoldenMessage})
+		new(Handler).serveQuery(w, r, "action", errors.New(servetest.ErrorGoldenMessage))
 	})
 	reason("Handler.serveQuery wireError{code=InvalidParameterValue status=400}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).serveQuery(w, r, "action", &wireError{code: "InvalidParameterValue", status: 400, msg: servetest.ErrorGoldenMessage})
+		new(Handler).serveQuery(w, r, "action", errors.New(servetest.ErrorGoldenMessage))
 	})
 	reason("Handler.serveQuery wireError{code=LimitExceededException status=400}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).serveQuery(w, r, "action", &wireError{code: "LimitExceededException", status: 400, msg: servetest.ErrorGoldenMessage})
+		new(Handler).serveQuery(w, r, "action", errors.New(servetest.ErrorGoldenMessage))
 	})
 	reason("Handler.serveQuery wireError{code=MissingParameter status=400}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).serveQuery(w, r, "action", &wireError{code: "MissingParameter", status: 400, msg: servetest.ErrorGoldenMessage})
+		new(Handler).serveQuery(w, r, "action", errors.New(servetest.ErrorGoldenMessage))
 	})
 	reason("Handler.serveQuery wireError{code=ResourceNotFound shape=DashboardNotFoundError status=404}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).serveQuery(w, r, "action", &wireError{code: "ResourceNotFound", shape: "DashboardNotFoundError", status: 404, msg: servetest.ErrorGoldenMessage})
+		new(Handler).serveQuery(w, r, "action", errors.New(servetest.ErrorGoldenMessage))
 	})
 	reason("Handler.serveQuery wireError{code=ResourceNotFoundException status=404}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).serveQuery(w, r, "action", &wireError{code: "ResourceNotFoundException", status: 404, msg: servetest.ErrorGoldenMessage})
+		new(Handler).serveQuery(w, r, "action", errors.New(servetest.ErrorGoldenMessage))
 	})
 	reason("Handler.serveQuery wireError{code=UnknownOperationException status=400}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).serveQuery(w, r, "action", &wireError{code: "UnknownOperationException", status: 400, msg: servetest.ErrorGoldenMessage})
+		new(Handler).serveQuery(w, r, "action", errors.New(servetest.ErrorGoldenMessage))
 	})
 	reason("Handler.serveQuery wireError{code=ValidationError status=400}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).serveQuery(w, r, "action", &wireError{code: "ValidationError", status: 400, msg: servetest.ErrorGoldenMessage})
+		new(Handler).serveQuery(w, r, "action", errors.New(servetest.ErrorGoldenMessage))
 	})
 	reason("Handler.serveQuery cloudwatch.errTaggingUnsupported", func(w http.ResponseWriter, r *http.Request) {
 		new(Handler).serveQuery(w, r, "action", errTaggingUnsupported)
@@ -117,237 +118,237 @@ func TestErrorsGolden(t *testing.T) {
 		new(Handler).serveQuery(w, r, "action", cerrors.New(cerrors.Aborted, "T"))
 	})
 	reason("writeDriverErr wireError{code=InvalidFormat status=400}", func(w http.ResponseWriter, r *http.Request) {
-		writeDriverErr(w, &wireError{code: "InvalidFormat", status: 400, msg: servetest.ErrorGoldenMessage})
+		writeDriverErr(w, newWireError("InvalidFormat", servetest.ErrorGoldenMessage))
 	})
 	reason("writeDriverErr wireError{code=InvalidParameterCombination status=400}", func(w http.ResponseWriter, r *http.Request) {
-		writeDriverErr(w, &wireError{code: "InvalidParameterCombination", status: 400, msg: servetest.ErrorGoldenMessage})
+		writeDriverErr(w, newWireError("InvalidParameterCombination", servetest.ErrorGoldenMessage))
 	})
 	reason("writeDriverErr wireError{code=InvalidParameterInput status=400}", func(w http.ResponseWriter, r *http.Request) {
-		writeDriverErr(w, &wireError{code: "InvalidParameterInput", status: 400, msg: servetest.ErrorGoldenMessage})
+		writeDriverErr(w, newWireError("InvalidParameterInput", servetest.ErrorGoldenMessage))
 	})
 	reason("writeDriverErr wireError{code=InvalidParameterValue status=400}", func(w http.ResponseWriter, r *http.Request) {
-		writeDriverErr(w, &wireError{code: "InvalidParameterValue", status: 400, msg: servetest.ErrorGoldenMessage})
+		writeDriverErr(w, newWireError("InvalidParameterValue", servetest.ErrorGoldenMessage))
 	})
 	reason("writeDriverErr wireError{code=LimitExceededException status=400}", func(w http.ResponseWriter, r *http.Request) {
-		writeDriverErr(w, &wireError{code: "LimitExceededException", status: 400, msg: servetest.ErrorGoldenMessage})
+		writeDriverErr(w, newWireError("LimitExceededException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeDriverErr wireError{code=MissingParameter status=400}", func(w http.ResponseWriter, r *http.Request) {
-		writeDriverErr(w, &wireError{code: "MissingParameter", status: 400, msg: servetest.ErrorGoldenMessage})
+		writeDriverErr(w, newWireError("MissingParameter", servetest.ErrorGoldenMessage))
 	})
 	reason("writeDriverErr wireError{code=ResourceNotFound shape=DashboardNotFoundError status=404}", func(w http.ResponseWriter, r *http.Request) {
-		writeDriverErr(w, &wireError{code: "ResourceNotFound", shape: "DashboardNotFoundError", status: 404, msg: servetest.ErrorGoldenMessage})
+		writeDriverErr(w, newNotFoundError(errDashboardNotFound, servetest.ErrorGoldenMessage))
 	})
 	reason("writeDriverErr wireError{code=ResourceNotFoundException status=404}", func(w http.ResponseWriter, r *http.Request) {
-		writeDriverErr(w, &wireError{code: "ResourceNotFoundException", status: 404, msg: servetest.ErrorGoldenMessage})
+		writeDriverErr(w, newNotFoundError("ResourceNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeDriverErr wireError{code=UnknownOperationException status=400}", func(w http.ResponseWriter, r *http.Request) {
-		writeDriverErr(w, &wireError{code: "UnknownOperationException", status: 400, msg: servetest.ErrorGoldenMessage})
+		writeDriverErr(w, newWireError("UnknownOperationException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeDriverErr wireError{code=ValidationError status=400}", func(w http.ResponseWriter, r *http.Request) {
-		writeDriverErr(w, &wireError{code: "ValidationError", status: 400, msg: servetest.ErrorGoldenMessage})
+		writeDriverErr(w, newWireError("ValidationError", servetest.ErrorGoldenMessage))
 	})
 	reason("writeMetricStreamDriverErr wireError{code=InvalidFormat status=400}", func(w http.ResponseWriter, r *http.Request) {
-		writeMetricStreamDriverErr(w, &wireError{code: "InvalidFormat", status: 400, msg: servetest.ErrorGoldenMessage})
+		writeMetricStreamDriverErr(w, newWireError("InvalidFormat", servetest.ErrorGoldenMessage))
 	})
 	reason("writeMetricStreamDriverErr wireError{code=InvalidParameterCombination status=400}", func(w http.ResponseWriter, r *http.Request) {
-		writeMetricStreamDriverErr(w, &wireError{code: "InvalidParameterCombination", status: 400, msg: servetest.ErrorGoldenMessage})
+		writeMetricStreamDriverErr(w, newWireError("InvalidParameterCombination", servetest.ErrorGoldenMessage))
 	})
 	reason("writeMetricStreamDriverErr wireError{code=InvalidParameterInput status=400}", func(w http.ResponseWriter, r *http.Request) {
-		writeMetricStreamDriverErr(w, &wireError{code: "InvalidParameterInput", status: 400, msg: servetest.ErrorGoldenMessage})
+		writeMetricStreamDriverErr(w, newWireError("InvalidParameterInput", servetest.ErrorGoldenMessage))
 	})
 	reason("writeMetricStreamDriverErr wireError{code=InvalidParameterValue status=400}", func(w http.ResponseWriter, r *http.Request) {
-		writeMetricStreamDriverErr(w, &wireError{code: "InvalidParameterValue", status: 400, msg: servetest.ErrorGoldenMessage})
+		writeMetricStreamDriverErr(w, newWireError("InvalidParameterValue", servetest.ErrorGoldenMessage))
 	})
 	reason("writeMetricStreamDriverErr wireError{code=LimitExceededException status=400}", func(w http.ResponseWriter, r *http.Request) {
-		writeMetricStreamDriverErr(w, &wireError{code: "LimitExceededException", status: 400, msg: servetest.ErrorGoldenMessage})
+		writeMetricStreamDriverErr(w, newWireError("LimitExceededException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeMetricStreamDriverErr wireError{code=MissingParameter status=400}", func(w http.ResponseWriter, r *http.Request) {
-		writeMetricStreamDriverErr(w, &wireError{code: "MissingParameter", status: 400, msg: servetest.ErrorGoldenMessage})
+		writeMetricStreamDriverErr(w, newWireError("MissingParameter", servetest.ErrorGoldenMessage))
 	})
 	reason("writeMetricStreamDriverErr wireError{code=ResourceNotFound shape=DashboardNotFoundError status=404}", func(w http.ResponseWriter, r *http.Request) {
-		writeMetricStreamDriverErr(w, &wireError{code: "ResourceNotFound", shape: "DashboardNotFoundError", status: 404, msg: servetest.ErrorGoldenMessage})
+		writeMetricStreamDriverErr(w, newNotFoundError(errDashboardNotFound, servetest.ErrorGoldenMessage))
 	})
 	reason("writeMetricStreamDriverErr wireError{code=ResourceNotFoundException status=404}", func(w http.ResponseWriter, r *http.Request) {
-		writeMetricStreamDriverErr(w, &wireError{code: "ResourceNotFoundException", status: 404, msg: servetest.ErrorGoldenMessage})
+		writeMetricStreamDriverErr(w, newNotFoundError("ResourceNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeMetricStreamDriverErr wireError{code=UnknownOperationException status=400}", func(w http.ResponseWriter, r *http.Request) {
-		writeMetricStreamDriverErr(w, &wireError{code: "UnknownOperationException", status: 400, msg: servetest.ErrorGoldenMessage})
+		writeMetricStreamDriverErr(w, newWireError("UnknownOperationException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeMetricStreamDriverErr wireError{code=ValidationError status=400}", func(w http.ResponseWriter, r *http.Request) {
-		writeMetricStreamDriverErr(w, &wireError{code: "ValidationError", status: 400, msg: servetest.ErrorGoldenMessage})
+		writeMetricStreamDriverErr(w, newWireError("ValidationError", servetest.ErrorGoldenMessage))
 	})
 	reason("writeMetricStreamQueryDriverErr wireError{code=InvalidFormat status=400}", func(w http.ResponseWriter, r *http.Request) {
-		writeMetricStreamQueryDriverErr(w, &wireError{code: "InvalidFormat", status: 400, msg: servetest.ErrorGoldenMessage})
+		writeMetricStreamQueryDriverErr(w, newWireError("InvalidFormat", servetest.ErrorGoldenMessage))
 	})
 	reason("writeMetricStreamQueryDriverErr wireError{code=InvalidParameterCombination status=400}", func(w http.ResponseWriter, r *http.Request) {
-		writeMetricStreamQueryDriverErr(w, &wireError{code: "InvalidParameterCombination", status: 400, msg: servetest.ErrorGoldenMessage})
+		writeMetricStreamQueryDriverErr(w, newWireError("InvalidParameterCombination", servetest.ErrorGoldenMessage))
 	})
 	reason("writeMetricStreamQueryDriverErr wireError{code=InvalidParameterInput status=400}", func(w http.ResponseWriter, r *http.Request) {
-		writeMetricStreamQueryDriverErr(w, &wireError{code: "InvalidParameterInput", status: 400, msg: servetest.ErrorGoldenMessage})
+		writeMetricStreamQueryDriverErr(w, newWireError("InvalidParameterInput", servetest.ErrorGoldenMessage))
 	})
 	reason("writeMetricStreamQueryDriverErr wireError{code=InvalidParameterValue status=400}", func(w http.ResponseWriter, r *http.Request) {
-		writeMetricStreamQueryDriverErr(w, &wireError{code: "InvalidParameterValue", status: 400, msg: servetest.ErrorGoldenMessage})
+		writeMetricStreamQueryDriverErr(w, newWireError("InvalidParameterValue", servetest.ErrorGoldenMessage))
 	})
 	reason("writeMetricStreamQueryDriverErr wireError{code=LimitExceededException status=400}", func(w http.ResponseWriter, r *http.Request) {
-		writeMetricStreamQueryDriverErr(w, &wireError{code: "LimitExceededException", status: 400, msg: servetest.ErrorGoldenMessage})
+		writeMetricStreamQueryDriverErr(w, newWireError("LimitExceededException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeMetricStreamQueryDriverErr wireError{code=MissingParameter status=400}", func(w http.ResponseWriter, r *http.Request) {
-		writeMetricStreamQueryDriverErr(w, &wireError{code: "MissingParameter", status: 400, msg: servetest.ErrorGoldenMessage})
+		writeMetricStreamQueryDriverErr(w, newWireError("MissingParameter", servetest.ErrorGoldenMessage))
 	})
 	reason("writeMetricStreamQueryDriverErr wireError{code=ResourceNotFound shape=DashboardNotFoundError status=404}", func(w http.ResponseWriter, r *http.Request) {
-		writeMetricStreamQueryDriverErr(w, &wireError{code: "ResourceNotFound", shape: "DashboardNotFoundError", status: 404, msg: servetest.ErrorGoldenMessage})
+		writeMetricStreamQueryDriverErr(w, newNotFoundError(errDashboardNotFound, servetest.ErrorGoldenMessage))
 	})
 	reason("writeMetricStreamQueryDriverErr wireError{code=ResourceNotFoundException status=404}", func(w http.ResponseWriter, r *http.Request) {
-		writeMetricStreamQueryDriverErr(w, &wireError{code: "ResourceNotFoundException", status: 404, msg: servetest.ErrorGoldenMessage})
+		writeMetricStreamQueryDriverErr(w, newNotFoundError("ResourceNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeMetricStreamQueryDriverErr wireError{code=UnknownOperationException status=400}", func(w http.ResponseWriter, r *http.Request) {
-		writeMetricStreamQueryDriverErr(w, &wireError{code: "UnknownOperationException", status: 400, msg: servetest.ErrorGoldenMessage})
+		writeMetricStreamQueryDriverErr(w, newWireError("UnknownOperationException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeMetricStreamQueryDriverErr wireError{code=ValidationError status=400}", func(w http.ResponseWriter, r *http.Request) {
-		writeMetricStreamQueryDriverErr(w, &wireError{code: "ValidationError", status: 400, msg: servetest.ErrorGoldenMessage})
+		writeMetricStreamQueryDriverErr(w, newWireError("ValidationError", servetest.ErrorGoldenMessage))
 	})
 	reason("writeQueryDriverErr wireError{code=InvalidFormat status=400}", func(w http.ResponseWriter, r *http.Request) {
-		writeQueryDriverErr(w, &wireError{code: "InvalidFormat", status: 400, msg: servetest.ErrorGoldenMessage})
+		writeQueryDriverErr(w, newWireError("InvalidFormat", servetest.ErrorGoldenMessage))
 	})
 	reason("writeQueryDriverErr wireError{code=InvalidParameterCombination status=400}", func(w http.ResponseWriter, r *http.Request) {
-		writeQueryDriverErr(w, &wireError{code: "InvalidParameterCombination", status: 400, msg: servetest.ErrorGoldenMessage})
+		writeQueryDriverErr(w, newWireError("InvalidParameterCombination", servetest.ErrorGoldenMessage))
 	})
 	reason("writeQueryDriverErr wireError{code=InvalidParameterInput status=400}", func(w http.ResponseWriter, r *http.Request) {
-		writeQueryDriverErr(w, &wireError{code: "InvalidParameterInput", status: 400, msg: servetest.ErrorGoldenMessage})
+		writeQueryDriverErr(w, newWireError("InvalidParameterInput", servetest.ErrorGoldenMessage))
 	})
 	reason("writeQueryDriverErr wireError{code=InvalidParameterValue status=400}", func(w http.ResponseWriter, r *http.Request) {
-		writeQueryDriverErr(w, &wireError{code: "InvalidParameterValue", status: 400, msg: servetest.ErrorGoldenMessage})
+		writeQueryDriverErr(w, newWireError("InvalidParameterValue", servetest.ErrorGoldenMessage))
 	})
 	reason("writeQueryDriverErr wireError{code=LimitExceededException status=400}", func(w http.ResponseWriter, r *http.Request) {
-		writeQueryDriverErr(w, &wireError{code: "LimitExceededException", status: 400, msg: servetest.ErrorGoldenMessage})
+		writeQueryDriverErr(w, newWireError("LimitExceededException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeQueryDriverErr wireError{code=MissingParameter status=400}", func(w http.ResponseWriter, r *http.Request) {
-		writeQueryDriverErr(w, &wireError{code: "MissingParameter", status: 400, msg: servetest.ErrorGoldenMessage})
+		writeQueryDriverErr(w, newWireError("MissingParameter", servetest.ErrorGoldenMessage))
 	})
 	reason("writeQueryDriverErr wireError{code=ResourceNotFound shape=DashboardNotFoundError status=404}", func(w http.ResponseWriter, r *http.Request) {
-		writeQueryDriverErr(w, &wireError{code: "ResourceNotFound", shape: "DashboardNotFoundError", status: 404, msg: servetest.ErrorGoldenMessage})
+		writeQueryDriverErr(w, newNotFoundError(errDashboardNotFound, servetest.ErrorGoldenMessage))
 	})
 	reason("writeQueryDriverErr wireError{code=ResourceNotFoundException status=404}", func(w http.ResponseWriter, r *http.Request) {
-		writeQueryDriverErr(w, &wireError{code: "ResourceNotFoundException", status: 404, msg: servetest.ErrorGoldenMessage})
+		writeQueryDriverErr(w, newNotFoundError("ResourceNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeQueryDriverErr wireError{code=UnknownOperationException status=400}", func(w http.ResponseWriter, r *http.Request) {
-		writeQueryDriverErr(w, &wireError{code: "UnknownOperationException", status: 400, msg: servetest.ErrorGoldenMessage})
+		writeQueryDriverErr(w, newWireError("UnknownOperationException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeQueryDriverErr wireError{code=ValidationError status=400}", func(w http.ResponseWriter, r *http.Request) {
-		writeQueryDriverErr(w, &wireError{code: "ValidationError", status: 400, msg: servetest.ErrorGoldenMessage})
+		writeQueryDriverErr(w, newWireError("ValidationError", servetest.ErrorGoldenMessage))
 	})
 	reason("writeTagRouteErr wireError{code=InvalidFormat status=400}", func(w http.ResponseWriter, r *http.Request) {
-		writeTagRouteErr(w, &wireError{code: "InvalidFormat", status: 400, msg: servetest.ErrorGoldenMessage})
+		writeTagRouteErr(w, newWireError("InvalidFormat", servetest.ErrorGoldenMessage))
 	})
 	reason("writeTagRouteErr wireError{code=InvalidParameterCombination status=400}", func(w http.ResponseWriter, r *http.Request) {
-		writeTagRouteErr(w, &wireError{code: "InvalidParameterCombination", status: 400, msg: servetest.ErrorGoldenMessage})
+		writeTagRouteErr(w, newWireError("InvalidParameterCombination", servetest.ErrorGoldenMessage))
 	})
 	reason("writeTagRouteErr wireError{code=InvalidParameterInput status=400}", func(w http.ResponseWriter, r *http.Request) {
-		writeTagRouteErr(w, &wireError{code: "InvalidParameterInput", status: 400, msg: servetest.ErrorGoldenMessage})
+		writeTagRouteErr(w, newWireError("InvalidParameterInput", servetest.ErrorGoldenMessage))
 	})
 	reason("writeTagRouteErr wireError{code=InvalidParameterValue status=400}", func(w http.ResponseWriter, r *http.Request) {
-		writeTagRouteErr(w, &wireError{code: "InvalidParameterValue", status: 400, msg: servetest.ErrorGoldenMessage})
+		writeTagRouteErr(w, newWireError("InvalidParameterValue", servetest.ErrorGoldenMessage))
 	})
 	reason("writeTagRouteErr wireError{code=LimitExceededException status=400}", func(w http.ResponseWriter, r *http.Request) {
-		writeTagRouteErr(w, &wireError{code: "LimitExceededException", status: 400, msg: servetest.ErrorGoldenMessage})
+		writeTagRouteErr(w, newWireError("LimitExceededException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeTagRouteErr wireError{code=MissingParameter status=400}", func(w http.ResponseWriter, r *http.Request) {
-		writeTagRouteErr(w, &wireError{code: "MissingParameter", status: 400, msg: servetest.ErrorGoldenMessage})
+		writeTagRouteErr(w, newWireError("MissingParameter", servetest.ErrorGoldenMessage))
 	})
 	reason("writeTagRouteErr wireError{code=ResourceNotFound shape=DashboardNotFoundError status=404}", func(w http.ResponseWriter, r *http.Request) {
-		writeTagRouteErr(w, &wireError{code: "ResourceNotFound", shape: "DashboardNotFoundError", status: 404, msg: servetest.ErrorGoldenMessage})
+		writeTagRouteErr(w, newNotFoundError(errDashboardNotFound, servetest.ErrorGoldenMessage))
 	})
 	reason("writeTagRouteErr wireError{code=ResourceNotFoundException status=404}", func(w http.ResponseWriter, r *http.Request) {
-		writeTagRouteErr(w, &wireError{code: "ResourceNotFoundException", status: 404, msg: servetest.ErrorGoldenMessage})
+		writeTagRouteErr(w, newNotFoundError("ResourceNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeTagRouteErr wireError{code=UnknownOperationException status=400}", func(w http.ResponseWriter, r *http.Request) {
-		writeTagRouteErr(w, &wireError{code: "UnknownOperationException", status: 400, msg: servetest.ErrorGoldenMessage})
+		writeTagRouteErr(w, newWireError("UnknownOperationException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeTagRouteErr wireError{code=ValidationError status=400}", func(w http.ResponseWriter, r *http.Request) {
-		writeTagRouteErr(w, &wireError{code: "ValidationError", status: 400, msg: servetest.ErrorGoldenMessage})
+		writeTagRouteErr(w, newWireError("ValidationError", servetest.ErrorGoldenMessage))
 	})
 	reason("writeTagRouteErr cloudwatch.errTaggingUnsupported", func(w http.ResponseWriter, r *http.Request) { writeTagRouteErr(w, errTaggingUnsupported) })
 	reason("writeTagRouteQueryErr wireError{code=InvalidFormat status=400}", func(w http.ResponseWriter, r *http.Request) {
-		writeTagRouteQueryErr(w, &wireError{code: "InvalidFormat", status: 400, msg: servetest.ErrorGoldenMessage})
+		writeTagRouteQueryErr(w, newWireError("InvalidFormat", servetest.ErrorGoldenMessage))
 	})
 	reason("writeTagRouteQueryErr wireError{code=InvalidParameterCombination status=400}", func(w http.ResponseWriter, r *http.Request) {
-		writeTagRouteQueryErr(w, &wireError{code: "InvalidParameterCombination", status: 400, msg: servetest.ErrorGoldenMessage})
+		writeTagRouteQueryErr(w, newWireError("InvalidParameterCombination", servetest.ErrorGoldenMessage))
 	})
 	reason("writeTagRouteQueryErr wireError{code=InvalidParameterInput status=400}", func(w http.ResponseWriter, r *http.Request) {
-		writeTagRouteQueryErr(w, &wireError{code: "InvalidParameterInput", status: 400, msg: servetest.ErrorGoldenMessage})
+		writeTagRouteQueryErr(w, newWireError("InvalidParameterInput", servetest.ErrorGoldenMessage))
 	})
 	reason("writeTagRouteQueryErr wireError{code=InvalidParameterValue status=400}", func(w http.ResponseWriter, r *http.Request) {
-		writeTagRouteQueryErr(w, &wireError{code: "InvalidParameterValue", status: 400, msg: servetest.ErrorGoldenMessage})
+		writeTagRouteQueryErr(w, newWireError("InvalidParameterValue", servetest.ErrorGoldenMessage))
 	})
 	reason("writeTagRouteQueryErr wireError{code=LimitExceededException status=400}", func(w http.ResponseWriter, r *http.Request) {
-		writeTagRouteQueryErr(w, &wireError{code: "LimitExceededException", status: 400, msg: servetest.ErrorGoldenMessage})
+		writeTagRouteQueryErr(w, newWireError("LimitExceededException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeTagRouteQueryErr wireError{code=MissingParameter status=400}", func(w http.ResponseWriter, r *http.Request) {
-		writeTagRouteQueryErr(w, &wireError{code: "MissingParameter", status: 400, msg: servetest.ErrorGoldenMessage})
+		writeTagRouteQueryErr(w, newWireError("MissingParameter", servetest.ErrorGoldenMessage))
 	})
 	reason("writeTagRouteQueryErr wireError{code=ResourceNotFound shape=DashboardNotFoundError status=404}", func(w http.ResponseWriter, r *http.Request) {
-		writeTagRouteQueryErr(w, &wireError{code: "ResourceNotFound", shape: "DashboardNotFoundError", status: 404, msg: servetest.ErrorGoldenMessage})
+		writeTagRouteQueryErr(w, newNotFoundError(errDashboardNotFound, servetest.ErrorGoldenMessage))
 	})
 	reason("writeTagRouteQueryErr wireError{code=ResourceNotFoundException status=404}", func(w http.ResponseWriter, r *http.Request) {
-		writeTagRouteQueryErr(w, &wireError{code: "ResourceNotFoundException", status: 404, msg: servetest.ErrorGoldenMessage})
+		writeTagRouteQueryErr(w, newNotFoundError("ResourceNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeTagRouteQueryErr wireError{code=UnknownOperationException status=400}", func(w http.ResponseWriter, r *http.Request) {
-		writeTagRouteQueryErr(w, &wireError{code: "UnknownOperationException", status: 400, msg: servetest.ErrorGoldenMessage})
+		writeTagRouteQueryErr(w, newWireError("UnknownOperationException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeTagRouteQueryErr wireError{code=ValidationError status=400}", func(w http.ResponseWriter, r *http.Request) {
-		writeTagRouteQueryErr(w, &wireError{code: "ValidationError", status: 400, msg: servetest.ErrorGoldenMessage})
+		writeTagRouteQueryErr(w, newWireError("ValidationError", servetest.ErrorGoldenMessage))
 	})
 	reason("writeTagRouteQueryErr cloudwatch.errTaggingUnsupported", func(w http.ResponseWriter, r *http.Request) { writeTagRouteQueryErr(w, errTaggingUnsupported) })
 	pair("jsonWriter.writeError 400 SerializationException SerializationException", func(w http.ResponseWriter, r *http.Request) {
-		(&jsonWriter{w: w}).writeError(400, "SerializationException", "SerializationException", servetest.ErrorGoldenMessage)
+		writeDriverErr(&jsonWriter{w: w}, cerrors.NewReason(cerrors.InvalidArgument, "SerializationException", servetest.ErrorGoldenMessage))
 	})
 	pair("jsonWriter.writeError 403 AccessDeniedException AccessDeniedException", func(w http.ResponseWriter, r *http.Request) {
-		(&jsonWriter{w: w}).writeError(403, "AccessDeniedException", "AccessDeniedException", servetest.ErrorGoldenMessage)
+		writeDriverErr(&jsonWriter{w: w}, cerrors.New(cerrors.PermissionDenied, servetest.ErrorGoldenMessage))
 	})
 	pair("writeCBORError 400 InvalidParameterValue", func(w http.ResponseWriter, r *http.Request) {
-		writeCBORError(w, 400, "InvalidParameterValue", servetest.ErrorGoldenMessage)
+		writeDriverErr(w, cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage))
 	})
 	pair("writeCBORError 400 InvalidRequest", func(w http.ResponseWriter, r *http.Request) {
-		writeCBORError(w, 400, "InvalidRequest", servetest.ErrorGoldenMessage)
+		writeDriverErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidRequest", servetest.ErrorGoldenMessage))
 	})
 	pair("writeCBORError 400 ResourceAlreadyExists", func(w http.ResponseWriter, r *http.Request) {
-		writeCBORError(w, 400, "ResourceAlreadyExists", servetest.ErrorGoldenMessage)
+		writeDriverErr(w, cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage))
 	})
 	pair("writeCBORError 400 SerializationException", func(w http.ResponseWriter, r *http.Request) {
-		writeCBORError(w, 400, "SerializationException", servetest.ErrorGoldenMessage)
+		writeDriverErr(w, cerrors.NewReason(cerrors.InvalidArgument, "SerializationException", servetest.ErrorGoldenMessage))
 	})
 	pair("writeCBORError 400 UnknownOperationException", func(w http.ResponseWriter, r *http.Request) {
-		writeCBORError(w, 400, "UnknownOperationException", servetest.ErrorGoldenMessage)
+		writeDriverErr(w, cerrors.New(cerrors.Unimplemented, servetest.ErrorGoldenMessage))
 	})
 	pair("writeCBORError 403 AccessDeniedException", func(w http.ResponseWriter, r *http.Request) {
-		writeCBORError(w, 403, "AccessDeniedException", servetest.ErrorGoldenMessage)
+		writeDriverErr(w, cerrors.New(cerrors.PermissionDenied, servetest.ErrorGoldenMessage))
 	})
 	pair("writeCBORError 404 ResourceNotFound", func(w http.ResponseWriter, r *http.Request) {
-		writeCBORError(w, 404, "ResourceNotFound", servetest.ErrorGoldenMessage)
+		writeDriverErr(w, cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage))
 	})
 	pair("writeCBORError 404 ResourceNotFoundException", func(w http.ResponseWriter, r *http.Request) {
-		writeCBORError(w, 404, "ResourceNotFoundException", servetest.ErrorGoldenMessage)
+		writeMetricStreamDriverErr(w, cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage))
 	})
 	pair("writeCBORError 500 InternalServiceError", func(w http.ResponseWriter, r *http.Request) {
-		writeCBORError(w, 500, "InternalServiceError", servetest.ErrorGoldenMessage)
+		writeDriverErr(w, cerrors.New(cerrors.Internal, servetest.ErrorGoldenMessage))
 	})
 	pair("writeQueryError 400 InvalidAction", func(w http.ResponseWriter, r *http.Request) {
-		writeQueryError(w, 400, "InvalidAction", servetest.ErrorGoldenMessage)
+		writeQueryDriverErr(w, cerrors.New(cerrors.Unimplemented, servetest.ErrorGoldenMessage))
 	})
 	pair("writeQueryError 400 InvalidParameterValue", func(w http.ResponseWriter, r *http.Request) {
-		writeQueryError(w, 400, "InvalidParameterValue", servetest.ErrorGoldenMessage)
+		writeQueryDriverErr(w, cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage))
 	})
 	pair("writeQueryError 400 MalformedQueryString", func(w http.ResponseWriter, r *http.Request) {
-		writeQueryError(w, 400, "MalformedQueryString", servetest.ErrorGoldenMessage)
+		writeQueryDriverErr(w, cerrors.NewReason(cerrors.InvalidArgument, "MalformedQueryString", servetest.ErrorGoldenMessage))
 	})
 	pair("writeQueryError 403 AccessDenied", func(w http.ResponseWriter, r *http.Request) {
-		writeQueryError(w, 403, "AccessDenied", servetest.ErrorGoldenMessage)
+		writeQueryDriverErr(w, cerrors.New(cerrors.PermissionDenied, servetest.ErrorGoldenMessage))
 	})
 	pair("writeQueryError 404 ResourceNotFoundException", func(w http.ResponseWriter, r *http.Request) {
-		writeQueryError(w, 404, "ResourceNotFoundException", servetest.ErrorGoldenMessage)
+		writeMetricStreamQueryDriverErr(w, cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage))
 	})
 	pair("writeQueryError 500 InternalFailure", func(w http.ResponseWriter, r *http.Request) {
-		writeQueryError(w, 500, "InternalFailure", servetest.ErrorGoldenMessage)
+		writeQueryDriverErr(w, cerrors.New(cerrors.Internal, servetest.ErrorGoldenMessage))
 	})
 
 	servetest.CheckErrorsGolden(t, "testdata/errors.golden", *updateErrorsGolden, cases)

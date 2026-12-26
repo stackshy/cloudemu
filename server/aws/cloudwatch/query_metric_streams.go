@@ -16,13 +16,14 @@ import (
 	"strconv"
 	"time"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 
 func (h *Handler) queryPutMetricStream(w http.ResponseWriter, r *http.Request) {
 	store, ok := h.monitoring.(metricStreamStore)
 	if !ok {
-		writeQueryError(w, http.StatusBadRequest, "InvalidAction", "metric streams not supported")
+		writeQueryDriverErr(w, cerrors.New(cerrors.Unimplemented, "metric streams not supported"))
 		return
 	}
 
@@ -48,7 +49,7 @@ func (h *Handler) queryPutMetricStream(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) queryGetMetricStream(w http.ResponseWriter, r *http.Request) {
 	store, ok := h.monitoring.(metricStreamStore)
 	if !ok {
-		writeQueryError(w, http.StatusBadRequest, "InvalidAction", "metric streams not supported")
+		writeQueryDriverErr(w, cerrors.New(cerrors.Unimplemented, "metric streams not supported"))
 		return
 	}
 
@@ -77,7 +78,7 @@ func (h *Handler) queryGetMetricStream(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) queryListMetricStreams(w http.ResponseWriter, r *http.Request) {
 	store, ok := h.monitoring.(metricStreamStore)
 	if !ok {
-		writeQueryError(w, http.StatusBadRequest, "InvalidAction", "metric streams not supported")
+		writeQueryDriverErr(w, cerrors.New(cerrors.Unimplemented, "metric streams not supported"))
 		return
 	}
 
@@ -126,7 +127,7 @@ func (h *Handler) queryListMetricStreams(w http.ResponseWriter, r *http.Request)
 func (h *Handler) queryDeleteMetricStream(w http.ResponseWriter, r *http.Request) {
 	store, ok := h.monitoring.(metricStreamStore)
 	if !ok {
-		writeQueryError(w, http.StatusBadRequest, "InvalidAction", "metric streams not supported")
+		writeQueryDriverErr(w, cerrors.New(cerrors.Unimplemented, "metric streams not supported"))
 		return
 	}
 
@@ -141,7 +142,7 @@ func (h *Handler) queryDeleteMetricStream(w http.ResponseWriter, r *http.Request
 func (h *Handler) queryStartMetricStreams(w http.ResponseWriter, r *http.Request) {
 	store, ok := h.monitoring.(metricStreamStore)
 	if !ok {
-		writeQueryError(w, http.StatusBadRequest, "InvalidAction", "metric streams not supported")
+		writeQueryDriverErr(w, cerrors.New(cerrors.Unimplemented, "metric streams not supported"))
 		return
 	}
 
@@ -156,7 +157,7 @@ func (h *Handler) queryStartMetricStreams(w http.ResponseWriter, r *http.Request
 func (h *Handler) queryStopMetricStreams(w http.ResponseWriter, r *http.Request) {
 	store, ok := h.monitoring.(metricStreamStore)
 	if !ok {
-		writeQueryError(w, http.StatusBadRequest, "InvalidAction", "metric streams not supported")
+		writeQueryDriverErr(w, cerrors.New(cerrors.Unimplemented, "metric streams not supported"))
 		return
 	}
 
