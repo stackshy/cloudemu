@@ -331,6 +331,7 @@ func (m *Mock) deleteAlarmsLocked(names []string) ([]*alarmStateEvent, error) {
 			events = append(events, configEventLocked(operationDelete, a, nil))
 
 			m.alarms.Delete(name)
+			m.metrics.Unwatch(name, alarmMetrics(a))
 
 			continue
 		}

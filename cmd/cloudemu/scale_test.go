@@ -49,13 +49,11 @@ const (
 // TestServeScale holds the scale rows: what serve keeps, and how fast it
 // answers, stays bounded as requests and resources add up.
 func TestServeScale(t *testing.T) {
-	overBudget := &servetest.Gap{Issues: []string{"J1"}, Symptom: "over budget"}
-
 	runServeRows(t, []serveRow{
-		{Name: "J01", Leg: servetest.LegAWS, Gap: overBudget, Run: scaleRequestMetricState},
-		{Name: "J03", Leg: servetest.LegAWS, Gap: overBudget, Run: scaleAlarmOnRequestMetric},
+		{Name: "J01", Leg: servetest.LegAWS, Run: scaleRequestMetricState},
+		{Name: "J03", Leg: servetest.LegAWS, Run: scaleAlarmOnRequestMetric},
 		{
-			Name: "J05", Leg: servetest.LegAWS, Gap: overBudget, Run: scaleIdleQueues,
+			Name: "J05", Leg: servetest.LegAWS, Run: scaleIdleQueues,
 			Opts: []servetest.Option{servetest.WithFlags("--tick-interval", j05Tick)},
 		},
 	})
