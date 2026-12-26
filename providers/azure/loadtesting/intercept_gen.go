@@ -7,6 +7,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/services/loadtesting/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
@@ -24,14 +25,14 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 	return &API{Mock: m, chain: chain, native: native}
 }
 
-func (a *API) CreateOrUpdate(ctx context.Context, sub string, rg string, name string, in Input) (LoadTest, bool, error) {
+func (a *API) CreateOrUpdate(ctx context.Context, sub string, rg string, name string, in driver.Input) (driver.LoadTest, bool, error) {
 	if a.chain == nil {
 		return a.Mock.CreateOrUpdate(ctx, sub, rg, name, in)
 	}
 
 	return intercept.Call2(ctx, a.chain, config.Op{Service: "loadtesting", Native: a.native, Operation: "CreateOrUpdate", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name, "in": in} },
-		func(ctx context.Context) (LoadTest, bool, error) {
+		func(ctx context.Context) (driver.LoadTest, bool, error) {
 			return a.Mock.CreateOrUpdate(ctx, sub, rg, name, in)
 		})
 }
@@ -46,44 +47,44 @@ func (a *API) Delete(ctx context.Context, sub string, rg string, name string) (b
 		func(ctx context.Context) (bool, error) { return a.Mock.Delete(ctx, sub, rg, name) })
 }
 
-func (a *API) DiscoverLoadTests(ctx context.Context) ([]LoadTest, error) {
+func (a *API) DiscoverLoadTests(ctx context.Context) ([]driver.LoadTest, error) {
 	if a.chain == nil {
 		return a.Mock.DiscoverLoadTests(ctx)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "loadtesting", Native: a.native, Operation: "DiscoverLoadTests", CanFail: true},
 		nil,
-		func(ctx context.Context) ([]LoadTest, error) { return a.Mock.DiscoverLoadTests(ctx) })
+		func(ctx context.Context) ([]driver.LoadTest, error) { return a.Mock.DiscoverLoadTests(ctx) })
 }
 
-func (a *API) Get(ctx context.Context, sub string, rg string, name string) (LoadTest, error) {
+func (a *API) Get(ctx context.Context, sub string, rg string, name string) (driver.LoadTest, error) {
 	if a.chain == nil {
 		return a.Mock.Get(ctx, sub, rg, name)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "loadtesting", Native: a.native, Operation: "Get", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name} },
-		func(ctx context.Context) (LoadTest, error) { return a.Mock.Get(ctx, sub, rg, name) })
+		func(ctx context.Context) (driver.LoadTest, error) { return a.Mock.Get(ctx, sub, rg, name) })
 }
 
-func (a *API) ListByResourceGroup(ctx context.Context, sub string, rg string) ([]LoadTest, error) {
+func (a *API) ListByResourceGroup(ctx context.Context, sub string, rg string) ([]driver.LoadTest, error) {
 	if a.chain == nil {
 		return a.Mock.ListByResourceGroup(ctx, sub, rg)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "loadtesting", Native: a.native, Operation: "ListByResourceGroup", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg} },
-		func(ctx context.Context) ([]LoadTest, error) { return a.Mock.ListByResourceGroup(ctx, sub, rg) })
+		func(ctx context.Context) ([]driver.LoadTest, error) { return a.Mock.ListByResourceGroup(ctx, sub, rg) })
 }
 
-func (a *API) ListBySubscription(ctx context.Context, sub string) ([]LoadTest, error) {
+func (a *API) ListBySubscription(ctx context.Context, sub string) ([]driver.LoadTest, error) {
 	if a.chain == nil {
 		return a.Mock.ListBySubscription(ctx, sub)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "loadtesting", Native: a.native, Operation: "ListBySubscription", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub} },
-		func(ctx context.Context) ([]LoadTest, error) { return a.Mock.ListBySubscription(ctx, sub) })
+		func(ctx context.Context) ([]driver.LoadTest, error) { return a.Mock.ListBySubscription(ctx, sub) })
 }
 
 func (a *API) PurgeResourceGroup(ctx context.Context, sub string, rg string) error {

@@ -9,8 +9,8 @@ import (
 	"net/http"
 	"strings"
 
-	azfunctions "github.com/stackshy/cloudemu/v2/providers/azure/functions"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
 const (
@@ -230,7 +230,7 @@ func serveConfigDoc(
 // document has no default and was never written.
 //
 //nolint:gocritic // rp travels the dispatch chain once per request.
-func readConfigDoc(w http.ResponseWriter, rp azurearm.ResourcePath, meta *azfunctions.SiteMeta, name string, doc configDoc) {
+func readConfigDoc(w http.ResponseWriter, rp azurearm.ResourcePath, meta *sdrv.SiteMeta, name string, doc configDoc) {
 	props, ok := meta.Configs[name]
 	if !ok && doc.def == "" {
 		azurearm.WriteError(w, http.StatusNotFound, "NotFound", "no "+name+" configuration is set for the site")
@@ -293,8 +293,8 @@ func putConfigDoc(
 
 //nolint:gocritic // rp travels the dispatch chain once per request.
 func markAuthSettingsV2(
-	r *http.Request, rp azurearm.ResourcePath, store sdrv.FunctionApps, meta *azfunctions.SiteMeta,
-) (*azfunctions.SiteMeta, error) {
+	r *http.Request, rp azurearm.ResourcePath, store sdrv.FunctionApps, meta *sdrv.SiteMeta,
+) (*sdrv.SiteMeta, error) {
 	v1 := map[string]any{}
 
 	raw, ok := meta.Configs[configNameAuthSettings]
@@ -351,8 +351,8 @@ func serveConfigWeb(w http.ResponseWriter, r *http.Request, rp azurearm.Resource
 //nolint:gocritic // rp travels the dispatch chain once per request.
 func writeConfigWeb(
 	w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store sdrv.FunctionApps,
-	meta *azfunctions.SiteMeta,
-) (*azfunctions.SiteMeta, error) {
+	meta *sdrv.SiteMeta,
+) (*sdrv.SiteMeta, error) {
 	props, ok := decodeConfigProps(w, r)
 	if !ok {
 		return nil, nil
@@ -377,7 +377,7 @@ func writeConfigWeb(
 	}
 
 	return store.PatchSiteMeta(r.Context(), rp.Subscription, meta.ResourceGroup, rp.ResourceName,
-		azfunctions.SiteMetaPatch{
+		sdrv.SiteMetaPatch{
 			LinuxFxVersion: knobs.LinuxFxVersion,
 			AlwaysOn:       knobs.AlwaysOn,
 			FtpsState:      knobs.FtpsState,
@@ -387,7 +387,7 @@ func writeConfigWeb(
 
 // webConfigProps is the config/web properties: defaults, then the stored
 // siteConfig, then the modeled knobs and the app settings.
-func webConfigProps(meta *azfunctions.SiteMeta) map[string]any {
+func webConfigProps(meta *sdrv.SiteMeta) map[string]any {
 	out := map[string]any{}
 	overlayJSON(out, json.RawMessage(webConfigDefault))
 	overlayJSON(out, meta.SiteConfig)
@@ -492,7 +492,7 @@ func validateConnectionStrings(raw json.RawMessage) error {
 }
 
 //nolint:gocritic // rp is request-scoped.
-func configBody(rp azurearm.ResourcePath, meta *azfunctions.SiteMeta, name string, props json.RawMessage) configEnvelope {
+func configBody(rp azurearm.ResourcePath, meta *sdrv.SiteMeta, name string, props json.RawMessage) configEnvelope {
 	return configEnvelope{
 		ID:         siteID(rp) + "/config/" + name,
 		Name:       name,

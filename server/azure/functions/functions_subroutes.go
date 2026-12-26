@@ -5,8 +5,8 @@ import (
 	"io"
 	"net/http"
 
-	azfunctions "github.com/stackshy/cloudemu/v2/providers/azure/functions"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
 // serveFunctions routes the deployed-function sub-tree: the functions
@@ -86,7 +86,7 @@ func createFunction(w http.ResponseWriter, r *http.Request, rp azurearm.Resource
 		return
 	}
 
-	fn, created, err := store.CreateSiteFunction(r.Context(), rp.ResourceName, azfunctions.SiteFunction{
+	fn, created, err := store.CreateSiteFunction(r.Context(), rp.ResourceName, sdrv.SiteFunction{
 		Name:       rp.SubResourceName,
 		Config:     req.Properties.Config,
 		Language:   req.Properties.Language,

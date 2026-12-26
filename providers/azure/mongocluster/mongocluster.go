@@ -40,13 +40,10 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/services/mongocluster/driver"
 )
 
 const (
-	// providerNamespace is the ARM provider namespace.
-	providerNamespace = "Microsoft.DocumentDB"
-	// clusterType is the ARM cluster resource type segment.
-	clusterType = "mongoClusters"
 	// stateSucceeded is the terminal provisioning state a synchronous ARM PUT
 	// reaches immediately.
 	stateSucceeded = "Succeeded"
@@ -70,102 +67,22 @@ const (
 	connStringOptions = "?tls=true&authMechanism=SCRAM-SHA-256&retrywrites=false&maxIdleTimeMS=120000"
 )
 
-// Compute is the compute tier of a mongo cluster (properties.compute).
-type Compute struct {
-	Tier string `json:"tier,omitempty"`
-}
-
-// Storage is the storage allocation of a mongo cluster (properties.storage).
-type Storage struct {
-	SizeGb *int64 `json:"sizeGb,omitempty"`
-}
-
-// Sharding is the shard layout of a mongo cluster (properties.sharding).
-type Sharding struct {
-	ShardCount *int32 `json:"shardCount,omitempty"`
-}
-
-// HighAvailability is the high-availability mode of a mongo cluster
-// (properties.highAvailability). TargetMode is one of Disabled, SameZone or
-// ZoneRedundantPreferred.
-type HighAvailability struct {
-	TargetMode string `json:"targetMode,omitempty"`
-}
-
-// Cluster is a stored Microsoft.DocumentDB/mongoClusters resource. Subscription,
-// ResourceGroup and Name preserve the caller's casing; the computed fields are
-// minted at create and never regenerated on a read.
-type Cluster struct {
-	Subscription  string            `json:"subscription"`
-	ResourceGroup string            `json:"resourceGroup"`
-	Name          string            `json:"name"`
-	Location      string            `json:"location"`
-	Tags          map[string]string `json:"tags,omitempty"`
-
-	AdministratorUserName string            `json:"administratorUserName,omitempty"`
-	ServerVersion         string            `json:"serverVersion,omitempty"`
-	CreateMode            string            `json:"createMode,omitempty"`
-	PublicNetworkAccess   string            `json:"publicNetworkAccess,omitempty"`
-	PreviewFeatures       []string          `json:"previewFeatures,omitempty"`
-	Compute               *Compute          `json:"compute,omitempty"`
-	Storage               *Storage          `json:"storage,omitempty"`
-	Sharding              *Sharding         `json:"sharding,omitempty"`
-	HighAvailability      *HighAvailability `json:"highAvailability,omitempty"`
-
-	// Computed, stable fields.
-	ProvisioningState string `json:"provisioningState"`
-	ClusterStatus     string `json:"clusterStatus"`
-	ConnectionString  string `json:"connectionString"`
-}
-
-// ARMID returns the fully-qualified ARM resource id of the cluster.
-func (c *Cluster) ARMID() string {
-	return idgen.AzureID(c.Subscription, c.ResourceGroup, providerNamespace, clusterType, c.Name)
-}
-
-// ConnectionStringEntry is one named connection string returned by the
-// listConnectionStrings action.
-type ConnectionStringEntry struct {
-	Name             string
-	ConnectionString string
-	Description      string
-}
-
-// ClusterInput carries the mutable fields of a cluster create/update request. The
-// pointer/slice fields distinguish "not supplied" (nil, preserve existing) from an
-// explicit value, so a PATCH overlays only what it names. AdministratorPassword is
-// write-only: it is stored transiently to shape the connection string but never
-// echoed.
-type ClusterInput struct {
-	Tags                  map[string]string
-	AdministratorUserName *string
-	AdministratorPassword *string
-	ServerVersion         *string
-	CreateMode            *string
-	PublicNetworkAccess   *string
-	PreviewFeatures       []string
-	Compute               *Compute
-	Storage               *Storage
-	Sharding              *Sharding
-	HighAvailability      *HighAvailability
-}
-
 // Mock is the in-memory backend for mongo clusters.
 type Mock struct {
 	mu       sync.RWMutex
-	clusters *memstore.Store[*Cluster]
+	clusters *memstore.Store[*driver.Cluster]
 	// firewall holds every cluster's firewall rules, keyed by firewallKey.
-	firewall map[string]FirewallRule
+	firewall map[string]driver.FirewallRule
 }
 
 // New creates an empty mongo-cluster mock.
 func New(_ *config.Options) *Mock {
-	return &Mock{clusters: memstore.New[*Cluster](), firewall: make(map[string]FirewallRule)}
+	return &Mock{clusters: memstore.New[*driver.Cluster](), firewall: make(map[string]driver.FirewallRule)}
 }
 
 // clusterKey is the case-insensitive store key for a cluster.
 func clusterKey(sub, rg, name string) string {
-	return strings.ToLower(idgen.AzureID(sub, rg, providerNamespace, clusterType, name))
+	return strings.ToLower(idgen.AzureID(sub, rg, driver.ProviderNamespace, driver.ClusterType, name))
 }
 
 // CreateOrUpdateCluster creates a new cluster or updates an existing one. The
@@ -174,10 +91,10 @@ func clusterKey(sub, rg, name string) string {
 // and is preserved on update. It returns the stored cluster and whether it was
 // newly created.
 func (m *Mock) CreateOrUpdateCluster(
-	_ context.Context, sub, rg, name, location string, in *ClusterInput,
-) (Cluster, bool, error) {
+	_ context.Context, sub, rg, name, location string, in *driver.ClusterInput,
+) (driver.Cluster, bool, error) {
 	if err := validateCluster(sub, rg, name, location); err != nil {
-		return Cluster{}, false, err
+		return driver.Cluster{}, false, err
 	}
 
 	m.mu.Lock()
@@ -188,7 +105,7 @@ func (m *Mock) CreateOrUpdateCluster(
 	existing, existed := m.clusters.Get(k)
 	created := !existed
 
-	var c Cluster
+	var c driver.Cluster
 	if existed {
 		c = *existing
 	} else {
@@ -204,8 +121,8 @@ func (m *Mock) CreateOrUpdateCluster(
 
 // newCluster seeds a fresh cluster with its immutable identity and its computed,
 // stable fields.
-func newCluster(sub, rg, name, location string) Cluster {
-	return Cluster{
+func newCluster(sub, rg, name, location string) driver.Cluster {
+	return driver.Cluster{
 		Subscription:        sub,
 		ResourceGroup:       rg,
 		Name:                name,
@@ -213,20 +130,20 @@ func newCluster(sub, rg, name, location string) Cluster {
 		ServerVersion:       defaultServerVersion,
 		CreateMode:          defaultCreateMode,
 		PublicNetworkAccess: defaultPublicNetworkAccess,
-		HighAvailability:    &HighAvailability{TargetMode: haDisabled},
+		HighAvailability:    &driver.HighAvailability{TargetMode: haDisabled},
 		ProvisioningState:   stateSucceeded,
 		ClusterStatus:       statusReady,
 	}
 }
 
 // GetCluster returns the cluster, or a NotFound error.
-func (m *Mock) GetCluster(_ context.Context, sub, rg, name string) (Cluster, error) {
+func (m *Mock) GetCluster(_ context.Context, sub, rg, name string) (driver.Cluster, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	c, ok := m.clusters.Get(clusterKey(sub, rg, name))
 	if !ok {
-		return Cluster{}, cerrors.Newf(cerrors.NotFound, "mongo cluster %q not found", name)
+		return driver.Cluster{}, cerrors.Newf(cerrors.NotFound, "mongo cluster %q not found", name)
 	}
 
 	return cloneCluster(c), nil
@@ -244,16 +161,16 @@ func (m *Mock) DeleteCluster(_ context.Context, sub, rg, name string) (bool, err
 }
 
 // ListClustersByResourceGroup returns every cluster in the group, sorted by name.
-func (m *Mock) ListClustersByResourceGroup(_ context.Context, sub, rg string) ([]Cluster, error) {
-	return m.filterClusters(func(c *Cluster) bool {
+func (m *Mock) ListClustersByResourceGroup(_ context.Context, sub, rg string) ([]driver.Cluster, error) {
+	return m.filterClusters(func(c *driver.Cluster) bool {
 		return strings.EqualFold(c.Subscription, sub) && strings.EqualFold(c.ResourceGroup, rg)
 	}), nil
 }
 
 // ListClustersBySubscription returns every cluster in the subscription, sorted by
 // name.
-func (m *Mock) ListClustersBySubscription(_ context.Context, sub string) ([]Cluster, error) {
-	return m.filterClusters(func(c *Cluster) bool {
+func (m *Mock) ListClustersBySubscription(_ context.Context, sub string) ([]driver.Cluster, error) {
+	return m.filterClusters(func(c *driver.Cluster) bool {
 		return strings.EqualFold(c.Subscription, sub)
 	}), nil
 }
@@ -261,7 +178,7 @@ func (m *Mock) ListClustersBySubscription(_ context.Context, sub string) ([]Clus
 // ListConnectionStrings returns the cluster's connection strings, the stable,
 // minted default string. It errors with NotFound if the cluster is absent. The
 // returned strings embed a literal "<password>" placeholder, never the secret.
-func (m *Mock) ListConnectionStrings(_ context.Context, sub, rg, name string) ([]ConnectionStringEntry, error) {
+func (m *Mock) ListConnectionStrings(_ context.Context, sub, rg, name string) ([]driver.ConnectionStringEntry, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -270,7 +187,7 @@ func (m *Mock) ListConnectionStrings(_ context.Context, sub, rg, name string) ([
 		return nil, cerrors.Newf(cerrors.NotFound, "mongo cluster %q not found", name)
 	}
 
-	return []ConnectionStringEntry{{
+	return []driver.ConnectionStringEntry{{
 		Name:             "default",
 		ConnectionString: c.ConnectionString,
 		Description:      "default connection string",
@@ -278,8 +195,8 @@ func (m *Mock) ListConnectionStrings(_ context.Context, sub, rg, name string) ([
 }
 
 // DiscoverClusters returns every stored cluster, for the inventory walk.
-func (m *Mock) DiscoverClusters(_ context.Context) ([]Cluster, error) {
-	return m.filterClusters(func(*Cluster) bool { return true }), nil
+func (m *Mock) DiscoverClusters(_ context.Context) ([]driver.Cluster, error) {
+	return m.filterClusters(func(*driver.Cluster) bool { return true }), nil
 }
 
 // PurgeResourceGroup deletes every cluster under sub/rg, so a resource-group
@@ -299,11 +216,11 @@ func (m *Mock) PurgeResourceGroup(_ context.Context, sub, rg string) error {
 }
 
 // filterClusters returns the clusters matching pred, sorted by name.
-func (m *Mock) filterClusters(pred func(*Cluster) bool) []Cluster {
+func (m *Mock) filterClusters(pred func(*driver.Cluster) bool) []driver.Cluster {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	var out []Cluster
+	var out []driver.Cluster
 
 	for _, c := range m.clusters.All() {
 		if pred(c) {
@@ -321,7 +238,7 @@ func (m *Mock) filterClusters(pred func(*Cluster) bool) []Cluster {
 // stored value is preserved, so a PATCH merges only what it names. The connection
 // string is (re)minted only when it is still empty (i.e. once, at create) so it
 // stays stable across every later update.
-func applyClusterInput(c *Cluster, in *ClusterInput) {
+func applyClusterInput(c *driver.Cluster, in *driver.ClusterInput) {
 	if in.Tags != nil {
 		c.Tags = maps.Clone(in.Tags)
 	}
@@ -340,7 +257,7 @@ func applyClusterInput(c *Cluster, in *ClusterInput) {
 
 // applyClusterScalars overlays the string-valued properties. Each is skipped when
 // nil or empty, so a PATCH that omits it preserves the stored value.
-func applyClusterScalars(c *Cluster, in *ClusterInput) {
+func applyClusterScalars(c *driver.Cluster, in *driver.ClusterInput) {
 	if in.AdministratorUserName != nil && *in.AdministratorUserName != "" {
 		c.AdministratorUserName = *in.AdministratorUserName
 	}
@@ -360,9 +277,9 @@ func applyClusterScalars(c *Cluster, in *ClusterInput) {
 
 // applyClusterBlocks overlays the nested compute/storage/sharding/highAvailability
 // blocks, deep-copying each so callers never alias the backing store.
-func applyClusterBlocks(c *Cluster, in *ClusterInput) {
+func applyClusterBlocks(c *driver.Cluster, in *driver.ClusterInput) {
 	if in.Compute != nil {
-		c.Compute = &Compute{Tier: in.Compute.Tier}
+		c.Compute = &driver.Compute{Tier: in.Compute.Tier}
 	}
 
 	if in.Storage != nil {
@@ -374,7 +291,7 @@ func applyClusterBlocks(c *Cluster, in *ClusterInput) {
 	}
 
 	if in.HighAvailability != nil && in.HighAvailability.TargetMode != "" {
-		c.HighAvailability = &HighAvailability{TargetMode: in.HighAvailability.TargetMode}
+		c.HighAvailability = &driver.HighAvailability{TargetMode: in.HighAvailability.TargetMode}
 	}
 }
 
@@ -406,12 +323,12 @@ func validateCluster(sub, rg, name, location string) error {
 }
 
 // cloneStorage deep-copies a storage block so callers never alias the backing store.
-func cloneStorage(in *Storage) *Storage {
+func cloneStorage(in *driver.Storage) *driver.Storage {
 	if in == nil {
 		return nil
 	}
 
-	out := &Storage{}
+	out := &driver.Storage{}
 
 	if in.SizeGb != nil {
 		v := *in.SizeGb
@@ -422,12 +339,12 @@ func cloneStorage(in *Storage) *Storage {
 }
 
 // cloneSharding deep-copies a sharding block so callers never alias the backing store.
-func cloneSharding(in *Sharding) *Sharding {
+func cloneSharding(in *driver.Sharding) *driver.Sharding {
 	if in == nil {
 		return nil
 	}
 
-	out := &Sharding{}
+	out := &driver.Sharding{}
 
 	if in.ShardCount != nil {
 		v := *in.ShardCount
@@ -438,7 +355,7 @@ func cloneSharding(in *Sharding) *Sharding {
 }
 
 // cloneCluster deep-copies a stored cluster so callers never alias the backing store.
-func cloneCluster(c *Cluster) Cluster {
+func cloneCluster(c *driver.Cluster) driver.Cluster {
 	out := *c
 	out.Tags = maps.Clone(c.Tags)
 	out.PreviewFeatures = slices.Clone(c.PreviewFeatures)

@@ -12,6 +12,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/azure/logic"
+	"github.com/stackshy/cloudemu/v2/services/logic/driver"
 )
 
 var t0 = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC) //nolint:gochecknoglobals // fixed test epoch
@@ -28,18 +29,18 @@ func TestCreateMintsComputedFields(t *testing.T) {
 	ctx := context.Background()
 	m, _ := newMock()
 
-	wf, created, err := m.CreateOrUpdate(ctx, "sub", "rg", "wf1", &logic.Input{
+	wf, created, err := m.CreateOrUpdate(ctx, "sub", "rg", "wf1", &driver.Input{
 		Location:   "West Europe",
 		Tags:       map[string]string{"env": "dev"},
 		Definition: json.RawMessage(def),
 		Parameters: json.RawMessage(`{"p":{"value":1}}`),
-		Identity:   &logic.Identity{Type: "SystemAssigned"},
+		Identity:   &driver.Identity{Type: "SystemAssigned"},
 	})
 	if err != nil || !created {
 		t.Fatalf("create: err=%v created=%v", err, created)
 	}
 
-	if wf.State != logic.StateEnabled {
+	if wf.State != driver.StateEnabled {
 		t.Errorf("default state = %q, want Enabled", wf.State)
 	}
 
@@ -76,14 +77,14 @@ func TestUpdatePreservesComputedFieldsAndMovesVersion(t *testing.T) {
 	ctx := context.Background()
 	m, fc := newMock()
 
-	first, _, _ := m.CreateOrUpdate(ctx, "sub", "rg", "wf1", &logic.Input{Location: "eastus", State: "disabled"})
-	if first.State != logic.StateDisabled {
+	first, _, _ := m.CreateOrUpdate(ctx, "sub", "rg", "wf1", &driver.Input{Location: "eastus", State: "disabled"})
+	if first.State != driver.StateDisabled {
 		t.Fatalf("state canonicalisation: got %q", first.State)
 	}
 
 	fc.Advance(time.Minute)
 
-	second, created, err := m.CreateOrUpdate(ctx, "sub", "rg", "wf1", &logic.Input{
+	second, created, err := m.CreateOrUpdate(ctx, "sub", "rg", "wf1", &driver.Input{
 		Location:   "westus", // immutable: ignored
 		Definition: json.RawMessage(def),
 	})
@@ -99,7 +100,7 @@ func TestUpdatePreservesComputedFieldsAndMovesVersion(t *testing.T) {
 		t.Errorf("times = %v/%v", second.CreatedTime, second.ChangedTime)
 	}
 
-	if second.State != logic.StateDisabled {
+	if second.State != driver.StateDisabled {
 		t.Errorf("state not preserved when omitted: %q", second.State)
 	}
 
@@ -112,7 +113,7 @@ func TestEnableDisableToggleAndKeepVersion(t *testing.T) {
 	ctx := context.Background()
 	m, fc := newMock()
 
-	created, _, _ := m.CreateOrUpdate(ctx, "sub", "rg", "wf1", &logic.Input{Location: "eastus"})
+	created, _, _ := m.CreateOrUpdate(ctx, "sub", "rg", "wf1", &driver.Input{Location: "eastus"})
 
 	fc.Advance(time.Hour)
 
@@ -121,7 +122,7 @@ func TestEnableDisableToggleAndKeepVersion(t *testing.T) {
 		t.Fatalf("disable: %v", err)
 	}
 
-	if disabled.State != logic.StateDisabled || disabled.Version() != created.Version() {
+	if disabled.State != driver.StateDisabled || disabled.Version() != created.Version() {
 		t.Errorf("disable: state=%q version=%q", disabled.State, disabled.Version())
 	}
 
@@ -130,12 +131,12 @@ func TestEnableDisableToggleAndKeepVersion(t *testing.T) {
 	}
 
 	got, _ := m.Get(ctx, "sub", "rg", "wf1")
-	if got.State != logic.StateDisabled {
+	if got.State != driver.StateDisabled {
 		t.Errorf("stored state = %q", got.State)
 	}
 
 	enabled, err := m.Enable(ctx, "sub", "rg", "wf1")
-	if err != nil || enabled.State != logic.StateEnabled {
+	if err != nil || enabled.State != driver.StateEnabled {
 		t.Errorf("enable: err=%v state=%q", err, enabled.State)
 	}
 
@@ -152,7 +153,7 @@ func TestValidation(t *testing.T) {
 	ctx := context.Background()
 	m, _ := newMock()
 
-	cases := map[string]logic.Input{
+	cases := map[string]driver.Input{
 		"missing location": {},
 		"service state":    {Location: "eastus", State: "Deleted"},
 	}
@@ -177,7 +178,7 @@ func TestListDeleteAndPurge(t *testing.T) {
 	m, _ := newMock()
 
 	for _, p := range [][3]string{{"sub", "rg", "b"}, {"sub", "rg", "a"}, {"sub", "rg2", "c"}, {"other", "rg", "d"}} {
-		if _, _, err := m.CreateOrUpdate(ctx, p[0], p[1], p[2], &logic.Input{Location: "eastus"}); err != nil {
+		if _, _, err := m.CreateOrUpdate(ctx, p[0], p[1], p[2], &driver.Input{Location: "eastus"}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -214,7 +215,7 @@ func TestReturnedValuesDoNotAliasStore(t *testing.T) {
 	ctx := context.Background()
 	m, _ := newMock()
 
-	wf, _, _ := m.CreateOrUpdate(ctx, "sub", "rg", "wf1", &logic.Input{
+	wf, _, _ := m.CreateOrUpdate(ctx, "sub", "rg", "wf1", &driver.Input{
 		Location:   "eastus",
 		Tags:       map[string]string{"k": "v"},
 		Definition: json.RawMessage(def),
@@ -232,8 +233,8 @@ func TestSnapshotRestore(t *testing.T) {
 	ctx := context.Background()
 	m, _ := newMock()
 
-	orig, _, _ := m.CreateOrUpdate(ctx, "sub", "rg", "wf1", &logic.Input{
-		Location: "eastus", Definition: json.RawMessage(def), State: logic.StateDisabled,
+	orig, _, _ := m.CreateOrUpdate(ctx, "sub", "rg", "wf1", &driver.Input{
+		Location: "eastus", Definition: json.RawMessage(def), State: driver.StateDisabled,
 	})
 
 	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
@@ -251,7 +252,7 @@ func TestSnapshotRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got.AccessEndpoint != orig.AccessEndpoint || got.State != logic.StateDisabled ||
+	if got.AccessEndpoint != orig.AccessEndpoint || got.State != driver.StateDisabled ||
 		got.Version() != orig.Version() || string(got.Definition) != def {
 		t.Errorf("restore drift: got %+v, want %+v", got, orig)
 	}

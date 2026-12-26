@@ -26,7 +26,6 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	azfunctions "github.com/stackshy/cloudemu/v2/providers/azure/functions"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
@@ -306,7 +305,7 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp azur
 func (h *Handler) upsertSiteMeta(
 	r *http.Request, rp azurearm.ResourcePath, req createSiteRequest, settings []nameValue,
 	siteConfig json.RawMessage,
-) *azfunctions.SiteMeta {
+) *sdrv.SiteMeta {
 	store, ok := h.siteStore()
 	if !ok {
 		return nil
@@ -317,7 +316,7 @@ func (h *Handler) upsertSiteMeta(
 		location = defaultLocation
 	}
 
-	meta, err := store.UpsertSiteMeta(r.Context(), azfunctions.SiteMeta{
+	meta, err := store.UpsertSiteMeta(r.Context(), sdrv.SiteMeta{
 		Name:           rp.ResourceName,
 		Subscription:   rp.Subscription,
 		ResourceGroup:  rp.ResourceGroup,
@@ -425,13 +424,13 @@ func patchFunctionConfig(
 //nolint:gocritic // rp/req travel the dispatch chain once per request.
 func (h *Handler) patchSiteMeta(
 	r *http.Request, rp azurearm.ResourcePath, req patchSiteRequest, settings []nameValue, hasSettings bool,
-) *azfunctions.SiteMeta {
+) *sdrv.SiteMeta {
 	store, ok := h.siteStore()
 	if !ok {
 		return nil
 	}
 
-	patch := azfunctions.SiteMetaPatch{Location: req.Location, Kind: req.Kind}
+	patch := sdrv.SiteMetaPatch{Location: req.Location, Kind: req.Kind}
 
 	if req.Identity != nil {
 		patch.Identity = toSiteMetaIdentity(req.Identity)
@@ -492,7 +491,7 @@ func (h *Handler) getFunction(ctx context.Context, rp azurearm.ResourcePath) (*s
 // (subscription, resourceGroup), or nil when absent or out of scope.
 //
 //nolint:gocritic // rp travels the dispatch chain once per request.
-func (h *Handler) siteMeta(r *http.Request, rp azurearm.ResourcePath) *azfunctions.SiteMeta {
+func (h *Handler) siteMeta(r *http.Request, rp azurearm.ResourcePath) *sdrv.SiteMeta {
 	store, ok := h.siteStore()
 	if !ok {
 		return nil
@@ -719,7 +718,7 @@ func createPlan(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath
 		return
 	}
 
-	plan, err := store.CreateAppServicePlan(r.Context(), azfunctions.AppServicePlan{
+	plan, err := store.CreateAppServicePlan(r.Context(), sdrv.AppServicePlan{
 		Name:          rp.ResourceName,
 		Subscription:  rp.Subscription,
 		ResourceGroup: rp.ResourceGroup,
@@ -814,7 +813,7 @@ func getPlan(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, s
 }
 
 //nolint:gocritic // rp is request-scoped.
-func toServerFarmResource(rp azurearm.ResourcePath, plan *azfunctions.AppServicePlan) serverFarmResource {
+func toServerFarmResource(rp azurearm.ResourcePath, plan *sdrv.AppServicePlan) serverFarmResource {
 	location := plan.Location
 	if location == "" {
 		location = defaultLocation
@@ -911,7 +910,7 @@ func upsertFunction(r *http.Request, fn sdrv.Serverless, cfg sdrv.FunctionConfig
 // secrets.
 //
 //nolint:gocritic // rp is request-scoped.
-func toSiteResource(rp azurearm.ResourcePath, info *sdrv.FunctionInfo, meta *azfunctions.SiteMeta) siteResource {
+func toSiteResource(rp azurearm.ResourcePath, info *sdrv.FunctionInfo, meta *sdrv.SiteMeta) siteResource {
 	location := defaultLocation
 	provisioningState := "Succeeded"
 	kind := functionAppKind
@@ -1009,17 +1008,17 @@ func extractHandlerSetting(settings []nameValue) (handler string, remaining []na
 // Only Type and the UserAssignedIdentities keys (the identity resource IDs to
 // attach) are meaningful on input; principalId/tenantId/clientId are read-only
 // and discarded. Returns nil when the request omitted the identity block.
-func toSiteMetaIdentity(in *siteIdentity) *azfunctions.SiteIdentity {
+func toSiteMetaIdentity(in *siteIdentity) *sdrv.SiteIdentity {
 	if in == nil {
 		return nil
 	}
 
-	out := &azfunctions.SiteIdentity{Type: in.Type}
+	out := &sdrv.SiteIdentity{Type: in.Type}
 
 	if len(in.UserAssignedIdentities) > 0 {
-		out.UserAssigned = make(map[string]azfunctions.UserAssignedIdentity, len(in.UserAssignedIdentities))
+		out.UserAssigned = make(map[string]sdrv.UserAssignedIdentity, len(in.UserAssignedIdentities))
 		for id := range in.UserAssignedIdentities {
-			out.UserAssigned[id] = azfunctions.UserAssignedIdentity{}
+			out.UserAssigned[id] = sdrv.UserAssignedIdentity{}
 		}
 	}
 
@@ -1030,7 +1029,7 @@ func toSiteMetaIdentity(in *siteIdentity) *azfunctions.SiteIdentity {
 // provider shape, echoing each user-assigned identity's synthesized
 // principalId/clientId. Returns nil when the site has no identity attached, so
 // the response omits the field entirely (matching real Azure).
-func fromSiteMetaIdentity(in *azfunctions.SiteIdentity) *siteIdentity {
+func fromSiteMetaIdentity(in *sdrv.SiteIdentity) *siteIdentity {
 	if in == nil {
 		return nil
 	}

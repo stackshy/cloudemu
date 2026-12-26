@@ -7,6 +7,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/services/managedidentity/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
@@ -24,19 +25,19 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 	return &API{Mock: m, chain: chain, native: native}
 }
 
-func (a *API) CreateOrUpdate(ctx context.Context, sub string, rg string, name string, in Input) (Identity, bool, error) {
+func (a *API) CreateOrUpdate(ctx context.Context, sub string, rg string, name string, in driver.Input) (driver.Identity, bool, error) {
 	if a.chain == nil {
 		return a.Mock.CreateOrUpdate(ctx, sub, rg, name, in)
 	}
 
 	return intercept.Call2(ctx, a.chain, config.Op{Service: "managedidentity", Native: a.native, Operation: "CreateOrUpdate", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name, "in": in} },
-		func(ctx context.Context) (Identity, bool, error) {
+		func(ctx context.Context) (driver.Identity, bool, error) {
 			return a.Mock.CreateOrUpdate(ctx, sub, rg, name, in)
 		})
 }
 
-func (a *API) CreateOrUpdateFIC(ctx context.Context, sub string, rg string, identity string, name string, in FICInput) (FederatedCredential, bool, error) {
+func (a *API) CreateOrUpdateFIC(ctx context.Context, sub string, rg string, identity string, name string, in driver.FICInput) (driver.FederatedCredential, bool, error) {
 	if a.chain == nil {
 		return a.Mock.CreateOrUpdateFIC(ctx, sub, rg, identity, name, in)
 	}
@@ -45,7 +46,7 @@ func (a *API) CreateOrUpdateFIC(ctx context.Context, sub string, rg string, iden
 		func() map[string]any {
 			return map[string]any{"sub": sub, "rg": rg, "identity": identity, "name": name, "in": in}
 		},
-		func(ctx context.Context) (FederatedCredential, bool, error) {
+		func(ctx context.Context) (driver.FederatedCredential, bool, error) {
 			return a.Mock.CreateOrUpdateFIC(ctx, sub, rg, identity, name, in)
 		})
 }
@@ -70,66 +71,66 @@ func (a *API) DeleteFIC(ctx context.Context, sub string, rg string, identity str
 		func(ctx context.Context) bool { return a.Mock.DeleteFIC(ctx, sub, rg, identity, name) })
 }
 
-func (a *API) DiscoverIdentities(ctx context.Context) ([]Identity, error) {
+func (a *API) DiscoverIdentities(ctx context.Context) ([]driver.Identity, error) {
 	if a.chain == nil {
 		return a.Mock.DiscoverIdentities(ctx)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "managedidentity", Native: a.native, Operation: "DiscoverIdentities", CanFail: true},
 		nil,
-		func(ctx context.Context) ([]Identity, error) { return a.Mock.DiscoverIdentities(ctx) })
+		func(ctx context.Context) ([]driver.Identity, error) { return a.Mock.DiscoverIdentities(ctx) })
 }
 
-func (a *API) Get(ctx context.Context, sub string, rg string, name string) (Identity, error) {
+func (a *API) Get(ctx context.Context, sub string, rg string, name string) (driver.Identity, error) {
 	if a.chain == nil {
 		return a.Mock.Get(ctx, sub, rg, name)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "managedidentity", Native: a.native, Operation: "Get", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name} },
-		func(ctx context.Context) (Identity, error) { return a.Mock.Get(ctx, sub, rg, name) })
+		func(ctx context.Context) (driver.Identity, error) { return a.Mock.Get(ctx, sub, rg, name) })
 }
 
-func (a *API) GetFIC(ctx context.Context, sub string, rg string, identity string, name string) (FederatedCredential, error) {
+func (a *API) GetFIC(ctx context.Context, sub string, rg string, identity string, name string) (driver.FederatedCredential, error) {
 	if a.chain == nil {
 		return a.Mock.GetFIC(ctx, sub, rg, identity, name)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "managedidentity", Native: a.native, Operation: "GetFIC", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "identity": identity, "name": name} },
-		func(ctx context.Context) (FederatedCredential, error) {
+		func(ctx context.Context) (driver.FederatedCredential, error) {
 			return a.Mock.GetFIC(ctx, sub, rg, identity, name)
 		})
 }
 
-func (a *API) ListByResourceGroup(ctx context.Context, sub string, rg string) ([]Identity, error) {
+func (a *API) ListByResourceGroup(ctx context.Context, sub string, rg string) ([]driver.Identity, error) {
 	if a.chain == nil {
 		return a.Mock.ListByResourceGroup(ctx, sub, rg)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "managedidentity", Native: a.native, Operation: "ListByResourceGroup", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg} },
-		func(ctx context.Context) ([]Identity, error) { return a.Mock.ListByResourceGroup(ctx, sub, rg) })
+		func(ctx context.Context) ([]driver.Identity, error) { return a.Mock.ListByResourceGroup(ctx, sub, rg) })
 }
 
-func (a *API) ListBySubscription(ctx context.Context, sub string) ([]Identity, error) {
+func (a *API) ListBySubscription(ctx context.Context, sub string) ([]driver.Identity, error) {
 	if a.chain == nil {
 		return a.Mock.ListBySubscription(ctx, sub)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "managedidentity", Native: a.native, Operation: "ListBySubscription", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub} },
-		func(ctx context.Context) ([]Identity, error) { return a.Mock.ListBySubscription(ctx, sub) })
+		func(ctx context.Context) ([]driver.Identity, error) { return a.Mock.ListBySubscription(ctx, sub) })
 }
 
-func (a *API) ListFICs(ctx context.Context, sub string, rg string, identity string) ([]FederatedCredential, error) {
+func (a *API) ListFICs(ctx context.Context, sub string, rg string, identity string) ([]driver.FederatedCredential, error) {
 	if a.chain == nil {
 		return a.Mock.ListFICs(ctx, sub, rg, identity)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "managedidentity", Native: a.native, Operation: "ListFICs", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "identity": identity} },
-		func(ctx context.Context) ([]FederatedCredential, error) {
+		func(ctx context.Context) ([]driver.FederatedCredential, error) {
 			return a.Mock.ListFICs(ctx, sub, rg, identity)
 		})
 }

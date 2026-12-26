@@ -7,6 +7,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/services/logic/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
@@ -24,14 +25,14 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 	return &API{Mock: m, chain: chain, native: native}
 }
 
-func (a *API) CreateOrUpdate(ctx context.Context, sub string, rg string, name string, in *Input) (Workflow, bool, error) {
+func (a *API) CreateOrUpdate(ctx context.Context, sub string, rg string, name string, in *driver.Input) (driver.Workflow, bool, error) {
 	if a.chain == nil {
 		return a.Mock.CreateOrUpdate(ctx, sub, rg, name, in)
 	}
 
 	return intercept.Call2(ctx, a.chain, config.Op{Service: "logic", Native: a.native, Operation: "CreateOrUpdate", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name, "in": in} },
-		func(ctx context.Context) (Workflow, bool, error) {
+		func(ctx context.Context) (driver.Workflow, bool, error) {
 			return a.Mock.CreateOrUpdate(ctx, sub, rg, name, in)
 		})
 }
@@ -46,67 +47,67 @@ func (a *API) Delete(ctx context.Context, sub string, rg string, name string) (b
 		func(ctx context.Context) (bool, error) { return a.Mock.Delete(ctx, sub, rg, name) })
 }
 
-func (a *API) Disable(ctx context.Context, sub string, rg string, name string) (Workflow, error) {
+func (a *API) Disable(ctx context.Context, sub string, rg string, name string) (driver.Workflow, error) {
 	if a.chain == nil {
 		return a.Mock.Disable(ctx, sub, rg, name)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "logic", Native: a.native, Operation: "Disable", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name} },
-		func(ctx context.Context) (Workflow, error) { return a.Mock.Disable(ctx, sub, rg, name) })
+		func(ctx context.Context) (driver.Workflow, error) { return a.Mock.Disable(ctx, sub, rg, name) })
 }
 
-func (a *API) DiscoverWorkflows(ctx context.Context) ([]Workflow, error) {
+func (a *API) DiscoverWorkflows(ctx context.Context) ([]driver.Workflow, error) {
 	if a.chain == nil {
 		return a.Mock.DiscoverWorkflows(ctx)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "logic", Native: a.native, Operation: "DiscoverWorkflows", CanFail: true},
 		nil,
-		func(ctx context.Context) ([]Workflow, error) { return a.Mock.DiscoverWorkflows(ctx) })
+		func(ctx context.Context) ([]driver.Workflow, error) { return a.Mock.DiscoverWorkflows(ctx) })
 }
 
-func (a *API) Enable(ctx context.Context, sub string, rg string, name string) (Workflow, error) {
+func (a *API) Enable(ctx context.Context, sub string, rg string, name string) (driver.Workflow, error) {
 	if a.chain == nil {
 		return a.Mock.Enable(ctx, sub, rg, name)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "logic", Native: a.native, Operation: "Enable", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name} },
-		func(ctx context.Context) (Workflow, error) { return a.Mock.Enable(ctx, sub, rg, name) })
+		func(ctx context.Context) (driver.Workflow, error) { return a.Mock.Enable(ctx, sub, rg, name) })
 }
 
-func (a *API) Get(ctx context.Context, sub string, rg string, name string) (Workflow, error) {
+func (a *API) Get(ctx context.Context, sub string, rg string, name string) (driver.Workflow, error) {
 	if a.chain == nil {
 		return a.Mock.Get(ctx, sub, rg, name)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "logic", Native: a.native, Operation: "Get", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name} },
-		func(ctx context.Context) (Workflow, error) { return a.Mock.Get(ctx, sub, rg, name) })
+		func(ctx context.Context) (driver.Workflow, error) { return a.Mock.Get(ctx, sub, rg, name) })
 }
 
-func (a *API) ListByResourceGroup(ctx context.Context, sub string, rg string) ([]Workflow, error) {
+func (a *API) ListByResourceGroup(ctx context.Context, sub string, rg string) ([]driver.Workflow, error) {
 	if a.chain == nil {
 		return a.Mock.ListByResourceGroup(ctx, sub, rg)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "logic", Native: a.native, Operation: "ListByResourceGroup", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg} },
-		func(ctx context.Context) ([]Workflow, error) { return a.Mock.ListByResourceGroup(ctx, sub, rg) })
+		func(ctx context.Context) ([]driver.Workflow, error) { return a.Mock.ListByResourceGroup(ctx, sub, rg) })
 }
 
-func (a *API) ListBySubscription(ctx context.Context, sub string) ([]Workflow, error) {
+func (a *API) ListBySubscription(ctx context.Context, sub string) ([]driver.Workflow, error) {
 	if a.chain == nil {
 		return a.Mock.ListBySubscription(ctx, sub)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "logic", Native: a.native, Operation: "ListBySubscription", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub} },
-		func(ctx context.Context) ([]Workflow, error) { return a.Mock.ListBySubscription(ctx, sub) })
+		func(ctx context.Context) ([]driver.Workflow, error) { return a.Mock.ListBySubscription(ctx, sub) })
 }
 
-func (a *API) ListCallbackURL(ctx context.Context, sub string, rg string, name string, triggerName string) (CallbackURL, error) {
+func (a *API) ListCallbackURL(ctx context.Context, sub string, rg string, name string, triggerName string) (driver.CallbackURL, error) {
 	if a.chain == nil {
 		return a.Mock.ListCallbackURL(ctx, sub, rg, name, triggerName)
 	}
@@ -115,7 +116,7 @@ func (a *API) ListCallbackURL(ctx context.Context, sub string, rg string, name s
 		func() map[string]any {
 			return map[string]any{"sub": sub, "rg": rg, "name": name, "triggerName": triggerName}
 		},
-		func(ctx context.Context) (CallbackURL, error) {
+		func(ctx context.Context) (driver.CallbackURL, error) {
 			return a.Mock.ListCallbackURL(ctx, sub, rg, name, triggerName)
 		})
 }
@@ -130,12 +131,12 @@ func (a *API) PurgeResourceGroup(ctx context.Context, sub string, rg string) err
 		func(ctx context.Context) error { return a.Mock.PurgeResourceGroup(ctx, sub, rg) })
 }
 
-func (a *API) Update(ctx context.Context, sub string, rg string, name string, patch Patch) (Workflow, error) {
+func (a *API) Update(ctx context.Context, sub string, rg string, name string, patch driver.Patch) (driver.Workflow, error) {
 	if a.chain == nil {
 		return a.Mock.Update(ctx, sub, rg, name, patch)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "logic", Native: a.native, Operation: "Update", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name, "patch": patch} },
-		func(ctx context.Context) (Workflow, error) { return a.Mock.Update(ctx, sub, rg, name, patch) })
+		func(ctx context.Context) (driver.Workflow, error) { return a.Mock.Update(ctx, sub, rg, name, patch) })
 }

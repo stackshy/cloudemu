@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/stackshy/cloudemu/v2/providers/azure/managedgrafana"
+	"github.com/stackshy/cloudemu/v2/services/managedgrafana/driver"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
 
@@ -22,7 +23,7 @@ func (d managedGrafanaDiscovery) DiscoverResources(
 		return nil, err
 	}
 
-	return projectDiscovery(items, func(s *managedgrafana.Grafana) resourcediscovery.DiscoveredResource {
+	return projectDiscovery(items, func(s *driver.Grafana) resourcediscovery.DiscoveredResource {
 		return resourcediscovery.DiscoveredResource{
 			Service: resourcediscovery.ServiceManagedGrafana,
 			Type:    resourcediscovery.TypeGrafana,
@@ -38,7 +39,7 @@ func (d managedGrafanaDiscovery) DiscoverResources(
 // managedGrafanaProps projects a grafana resource's provisioning state into its
 // inventory row's properties bag. Returns nil when unset so an empty properties
 // block is omitted.
-func managedGrafanaProps(s *managedgrafana.Grafana) map[string]any {
+func managedGrafanaProps(s *driver.Grafana) map[string]any {
 	if s.ProvisioningState == "" {
 		return nil
 	}

@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"strings"
 
-	azfunctions "github.com/stackshy/cloudemu/v2/providers/azure/functions"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
 const (
@@ -196,7 +196,7 @@ func nonNilMap(m map[string]string) map[string]string {
 // toFunctionEnvelope renders a deployed function as its ARM FunctionEnvelope.
 //
 //nolint:gocritic // rp is request-scoped.
-func toFunctionEnvelope(rp azurearm.ResourcePath, fn *azfunctions.SiteFunction) functionEnvelope {
+func toFunctionEnvelope(rp azurearm.ResourcePath, fn *sdrv.SiteFunction) functionEnvelope {
 	site := rp.ResourceName
 
 	return functionEnvelope{

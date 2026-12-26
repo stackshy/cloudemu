@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"strings"
 
-	azfunctions "github.com/stackshy/cloudemu/v2/providers/azure/functions"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
 const (
@@ -84,7 +84,7 @@ func putPublishingPolicy(
 }
 
 //nolint:gocritic // rp is request-scoped.
-func toPublishingPolicy(rp azurearm.ResourcePath, meta *azfunctions.SiteMeta, kind string) publishingPolicy {
+func toPublishingPolicy(rp azurearm.ResourcePath, meta *sdrv.SiteMeta, kind string) publishingPolicy {
 	allow, ok := meta.PublishingPolicies[kind]
 	if !ok {
 		allow = true

@@ -27,7 +27,6 @@ import (
 	"net/http"
 	"strings"
 
-	azureiam "github.com/stackshy/cloudemu/v2/providers/azure/iam"
 	"github.com/stackshy/cloudemu/v2/server"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -200,5 +199,5 @@ func parseAuthPath(urlPath string) (scope, kind, id string, ok bool) {
 // scope reads "/subscriptions/..." even when a client sends
 // "//subscriptions/..." (azurerm does); the empty path becomes "/".
 func normalizeScope(raw string) string {
-	return azureiam.CanonicalScope(raw)
+	return iamdriver.CanonicalScope(raw)
 }

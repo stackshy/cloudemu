@@ -35,18 +35,13 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/services/managedlustre/driver"
 )
 
 const (
-	// providerNamespace is the ARM provider namespace.
-	providerNamespace = "Microsoft.StorageCache"
-	// resourceType is the ARM resource type segment.
-	resourceType = "amlFilesystems"
 	// stateSucceeded is the terminal provisioning state a synchronous ARM PUT
 	// reaches immediately.
 	stateSucceeded = "Succeeded"
-	// lustreVersion is the reported Lustre software version (matches real Azure).
-	lustreVersion = "2.15.0"
 	// defaultImportPrefix is the HSM import prefix real Azure applies by default.
 	defaultImportPrefix = "/"
 	// mgsFirstOctet / mgsSecondOctet anchor the synthetic MGS address in a
@@ -65,130 +60,10 @@ const (
 	archivePercentComplete = 100
 )
 
-// Sku is the pricing tier of an amlFilesystem. Only Name is carried; real Azure
-// echoes just {name} (e.g. AMLFS-Durable-Premium-250).
-type Sku struct {
-	Name string `json:"name"`
-}
-
-// UserAssignedValue is the pair of ids Azure mints for a user-assigned identity
-// once it is attached to a resource.
-type UserAssignedValue struct {
-	PrincipalID string `json:"principalId"`
-	ClientID    string `json:"clientId"`
-}
-
-// Identity is a managed identity attached to an amlFilesystem. Managed Lustre
-// supports only UserAssigned (or None); the user-assigned ids are minted on
-// assignment and stored so they stay stable.
-type Identity struct {
-	Type         string                       `json:"type"`
-	TenantID     string                       `json:"tenantId,omitempty"`
-	UserAssigned map[string]UserAssignedValue `json:"userAssignedIdentities,omitempty"`
-}
-
-// MaintenanceWindow is the start of the weekly 30-minute maintenance window.
-type MaintenanceWindow struct {
-	DayOfWeek    string `json:"dayOfWeek"`
-	TimeOfDayUTC string `json:"timeOfDayUTC"`
-}
-
-// HsmSettings are the hydrate/archive blob-container settings.
-type HsmSettings struct {
-	Container             string   `json:"container,omitempty"`
-	ImportPrefix          string   `json:"importPrefix,omitempty"`
-	LoggingContainer      string   `json:"loggingContainer,omitempty"`
-	ImportPrefixesInitial []string `json:"importPrefixesInitial,omitempty"`
-}
-
-// ArchiveStatus is the status of a single archive operation.
-type ArchiveStatus struct {
-	State              string `json:"state,omitempty"`
-	LastStartedTime    string `json:"lastStartedTime,omitempty"`
-	LastCompletionTime string `json:"lastCompletionTime,omitempty"`
-	PercentComplete    int    `json:"percentComplete,omitempty"`
-	ErrorCode          string `json:"errorCode,omitempty"`
-	ErrorMessage       string `json:"errorMessage,omitempty"`
-}
-
-// Archive is one archive-status entry under hsm.archiveStatus.
-type Archive struct {
-	FilesystemPath string        `json:"filesystemPath,omitempty"`
-	Status         ArchiveStatus `json:"status"`
-}
-
-// KeyVaultKeyReference locates a customer-managed encryption key in Key Vault.
-type KeyVaultKeyReference struct {
-	KeyURL      string `json:"keyUrl,omitempty"`
-	SourceVault string `json:"sourceVault,omitempty"`
-}
-
-// EncryptionSettings carry the optional customer-managed key configuration.
-type EncryptionSettings struct {
-	KeyEncryptionKey *KeyVaultKeyReference `json:"keyEncryptionKey,omitempty"`
-}
-
-// AmlFilesystem is a stored Microsoft.StorageCache/amlFilesystems resource.
-// Subscription, ResourceGroup and Name preserve the caller's casing; the
-// computed fields are minted at create and preserved across updates.
-type AmlFilesystem struct {
-	Subscription  string            `json:"subscription"`
-	ResourceGroup string            `json:"resourceGroup"`
-	Name          string            `json:"name"`
-	Location      string            `json:"location"`
-	Tags          map[string]string `json:"tags,omitempty"`
-	Sku           *Sku              `json:"sku,omitempty"`
-	Identity      *Identity         `json:"identity,omitempty"`
-	Zones         []string          `json:"zones,omitempty"`
-
-	// Writable properties.
-	StorageCapacityTiB float64             `json:"storageCapacityTiB"`
-	FilesystemSubnet   string              `json:"filesystemSubnet,omitempty"`
-	MaintenanceWindow  *MaintenanceWindow  `json:"maintenanceWindow,omitempty"`
-	Hsm                *HsmSettings        `json:"hsm,omitempty"`
-	Encryption         *EncryptionSettings `json:"encryptionSettings,omitempty"`
-
-	// Computed, stable fields.
-	ProvisioningState         string    `json:"provisioningState"`
-	MgsAddress                string    `json:"mgsAddress"`
-	ThroughputProvisionedMBps int       `json:"throughputProvisionedMBps"`
-	ClusterUUID               string    `json:"clusterUuid"`
-	ArchiveStatus             []Archive `json:"archiveStatus,omitempty"`
-}
-
-// ARMID returns the fully-qualified ARM resource id.
-func (s *AmlFilesystem) ARMID() string {
-	return idgen.AzureID(s.Subscription, s.ResourceGroup, providerNamespace, resourceType, s.Name)
-}
-
-// MountCommand is the recommended Lustre mount command, deterministic from the
-// MGS address.
-func (s *AmlFilesystem) MountCommand() string {
-	return "mount -t lustre " + s.MgsAddress + "@tcp:/lustrefs /lustre/lustrefs"
-}
-
-// LustreVersion returns the reported Lustre software version.
-func (*AmlFilesystem) LustreVersion() string { return lustreVersion }
-
-// Input carries the mutable fields of a create/update request. Pointer/slice
-// fields distinguish "not supplied" (nil, preserve existing) from an explicit
-// value, so a PATCH overlays only what it names.
-type Input struct {
-	Tags               map[string]string
-	Sku                *Sku
-	Identity           *Identity
-	Zones              []string
-	StorageCapacityTiB *float64
-	FilesystemSubnet   *string
-	MaintenanceWindow  *MaintenanceWindow
-	Hsm                *HsmSettings
-	Encryption         *EncryptionSettings
-}
-
 // Mock is the in-memory backend for amlFilesystems resources.
 type Mock struct {
 	mu    sync.RWMutex
-	store *memstore.Store[*AmlFilesystem]
+	store *memstore.Store[*driver.AmlFilesystem]
 
 	// tenantID is the single AAD tenant this estate belongs to; every attached
 	// identity reports it. Deterministic, so it survives a restart unpersisted.
@@ -199,7 +74,7 @@ type Mock struct {
 // New creates an empty Managed Lustre mock.
 func New(o *config.Options) *Mock {
 	return &Mock{
-		store:    memstore.New[*AmlFilesystem](),
+		store:    memstore.New[*driver.AmlFilesystem](),
 		tenantID: idgen.SyntheticGUID("cloudemu/azure/tenant"),
 		opts:     o,
 	}
@@ -207,7 +82,7 @@ func New(o *config.Options) *Mock {
 
 // key is the case-insensitive store key for a resource.
 func key(sub, rg, name string) string {
-	return strings.ToLower(idgen.AzureID(sub, rg, providerNamespace, resourceType, name))
+	return strings.ToLower(idgen.AzureID(sub, rg, driver.ProviderNamespace, driver.ResourceType, name))
 }
 
 // CreateOrUpdate creates a new amlFilesystem or updates an existing one. The
@@ -215,7 +90,7 @@ func key(sub, rg, name string) string {
 // minted once at create and preserved across updates so they stay stable.
 // Location is immutable and preserved on update. It returns the stored resource
 // and whether it was newly created.
-func (m *Mock) CreateOrUpdate(_ context.Context, sub, rg, name, location string, in *Input) (AmlFilesystem, bool, error) {
+func (m *Mock) CreateOrUpdate(_ context.Context, sub, rg, name, location string, in *driver.Input) (driver.AmlFilesystem, bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -225,10 +100,10 @@ func (m *Mock) CreateOrUpdate(_ context.Context, sub, rg, name, location string,
 	created := !existed
 
 	if err := validate(sub, rg, name, in, created); err != nil {
-		return AmlFilesystem{}, false, err
+		return driver.AmlFilesystem{}, false, err
 	}
 
-	var s AmlFilesystem
+	var s driver.AmlFilesystem
 	if existed {
 		s = *existing
 	} else {
@@ -246,10 +121,10 @@ func (m *Mock) CreateOrUpdate(_ context.Context, sub, rg, name, location string,
 
 // newAmlFilesystem seeds a fresh resource with its immutable identity and the
 // deterministic MGS address and cluster uuid derived from its resource id.
-func newAmlFilesystem(sub, rg, name, location string) AmlFilesystem {
+func newAmlFilesystem(sub, rg, name, location string) driver.AmlFilesystem {
 	id := key(sub, rg, name)
 
-	return AmlFilesystem{
+	return driver.AmlFilesystem{
 		Subscription:      sub,
 		ResourceGroup:     rg,
 		Name:              name,
@@ -261,13 +136,13 @@ func newAmlFilesystem(sub, rg, name, location string) AmlFilesystem {
 }
 
 // Get returns the resource, or a NotFound error.
-func (m *Mock) Get(_ context.Context, sub, rg, name string) (AmlFilesystem, error) {
+func (m *Mock) Get(_ context.Context, sub, rg, name string) (driver.AmlFilesystem, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	s, ok := m.store.Get(key(sub, rg, name))
 	if !ok {
-		return AmlFilesystem{}, cerrors.Newf(cerrors.NotFound, "aml filesystem %q not found", name)
+		return driver.AmlFilesystem{}, cerrors.Newf(cerrors.NotFound, "aml filesystem %q not found", name)
 	}
 
 	return clone(s), nil
@@ -320,9 +195,9 @@ func (m *Mock) mutateArchive(sub, rg, name, filesystemPath, state string) error 
 	now := m.opts.Clock.Now().UTC().Format("2006-01-02T15:04:05.000Z")
 
 	updated := *s
-	updated.ArchiveStatus = []Archive{{
+	updated.ArchiveStatus = []driver.Archive{{
 		FilesystemPath: path,
-		Status: ArchiveStatus{
+		Status: driver.ArchiveStatus{
 			State:              state,
 			LastStartedTime:    now,
 			LastCompletionTime: now,
@@ -336,22 +211,22 @@ func (m *Mock) mutateArchive(sub, rg, name, filesystemPath, state string) error 
 }
 
 // ListByResourceGroup returns every resource in the group, sorted by name.
-func (m *Mock) ListByResourceGroup(_ context.Context, sub, rg string) ([]AmlFilesystem, error) {
-	return m.filter(func(s *AmlFilesystem) bool {
+func (m *Mock) ListByResourceGroup(_ context.Context, sub, rg string) ([]driver.AmlFilesystem, error) {
+	return m.filter(func(s *driver.AmlFilesystem) bool {
 		return strings.EqualFold(s.Subscription, sub) && strings.EqualFold(s.ResourceGroup, rg)
 	}), nil
 }
 
 // ListBySubscription returns every resource in the subscription, sorted by name.
-func (m *Mock) ListBySubscription(_ context.Context, sub string) ([]AmlFilesystem, error) {
-	return m.filter(func(s *AmlFilesystem) bool {
+func (m *Mock) ListBySubscription(_ context.Context, sub string) ([]driver.AmlFilesystem, error) {
+	return m.filter(func(s *driver.AmlFilesystem) bool {
 		return strings.EqualFold(s.Subscription, sub)
 	}), nil
 }
 
 // DiscoverAmlFilesystems returns every stored resource, for the inventory walk.
-func (m *Mock) DiscoverAmlFilesystems(_ context.Context) ([]AmlFilesystem, error) {
-	return m.filter(func(*AmlFilesystem) bool { return true }), nil
+func (m *Mock) DiscoverAmlFilesystems(_ context.Context) ([]driver.AmlFilesystem, error) {
+	return m.filter(func(*driver.AmlFilesystem) bool { return true }), nil
 }
 
 // PurgeResourceGroup deletes every amlFilesystem under sub/rg, so a
@@ -370,11 +245,11 @@ func (m *Mock) PurgeResourceGroup(_ context.Context, sub, rg string) error {
 }
 
 // filter returns the resources matching pred, sorted by name for a stable order.
-func (m *Mock) filter(pred func(*AmlFilesystem) bool) []AmlFilesystem {
+func (m *Mock) filter(pred func(*driver.AmlFilesystem) bool) []driver.AmlFilesystem {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	var out []AmlFilesystem
+	var out []driver.AmlFilesystem
 
 	for _, s := range m.store.All() {
 		if pred(s) {
@@ -390,13 +265,13 @@ func (m *Mock) filter(pred func(*AmlFilesystem) bool) []AmlFilesystem {
 // applyInput overlays the mutable request fields onto s, leaving the immutable
 // location and computed fields untouched. A nil pointer/slice field means "not
 // supplied": the stored value is preserved, so a PATCH merges only what it names.
-func applyInput(s *AmlFilesystem, in *Input) {
+func applyInput(s *driver.AmlFilesystem, in *driver.Input) {
 	if in.Tags != nil {
 		s.Tags = maps.Clone(in.Tags)
 	}
 
 	if in.Sku != nil && in.Sku.Name != "" {
-		s.Sku = &Sku{Name: in.Sku.Name}
+		s.Sku = &driver.Sku{Name: in.Sku.Name}
 	}
 
 	if in.Zones != nil {
@@ -427,8 +302,8 @@ func applyInput(s *AmlFilesystem, in *Input) {
 
 // resolveHsm normalizes incoming HSM settings, defaulting the import prefix to
 // "/" as real Azure does.
-func resolveHsm(in *HsmSettings) *HsmSettings {
-	out := &HsmSettings{
+func resolveHsm(in *driver.HsmSettings) *driver.HsmSettings {
+	out := &driver.HsmSettings{
 		Container:             in.Container,
 		ImportPrefix:          in.ImportPrefix,
 		LoggingContainer:      in.LoggingContainer,
@@ -444,7 +319,7 @@ func resolveHsm(in *HsmSettings) *HsmSettings {
 // mintComputed (re)derives the stable, service-minted fields. mgsAddress and the
 // cluster uuid are seeded at create and preserved; throughput recomputes from
 // the (possibly updated) sku and storage capacity.
-func mintComputed(s *AmlFilesystem) {
+func mintComputed(s *driver.AmlFilesystem) {
 	s.ProvisioningState = stateSucceeded
 	s.ThroughputProvisionedMBps = int(s.StorageCapacityTiB) * throughputPerTiB(s.Sku)
 }
@@ -452,7 +327,7 @@ func mintComputed(s *AmlFilesystem) {
 // throughputPerTiB extracts the per-TiB throughput encoded in the sku name's
 // trailing number (AMLFS-Durable-Premium-250 -> 250 MB/s per TiB). An unparsable
 // or nil sku yields 0.
-func throughputPerTiB(sku *Sku) int {
+func throughputPerTiB(sku *driver.Sku) int {
 	if sku == nil {
 		return 0
 	}
@@ -474,18 +349,18 @@ func throughputPerTiB(sku *Sku) int {
 // deterministic ids Azure mints on assignment. Ids already minted on the stored
 // resource are preserved so they stay stable across updates. A nil or "None"
 // identity resolves to nil.
-func (m *Mock) resolveIdentity(in *Identity, existing *AmlFilesystem, existed bool) *Identity {
+func (m *Mock) resolveIdentity(in *driver.Identity, existing *driver.AmlFilesystem, existed bool) *driver.Identity {
 	if in == nil || in.Type == "" || strings.EqualFold(in.Type, "None") {
 		return nil
 	}
 
-	out := &Identity{Type: in.Type, TenantID: m.tenantID}
+	out := &driver.Identity{Type: in.Type, TenantID: m.tenantID}
 
 	if len(in.UserAssigned) == 0 {
 		return out
 	}
 
-	out.UserAssigned = make(map[string]UserAssignedValue, len(in.UserAssigned))
+	out.UserAssigned = make(map[string]driver.UserAssignedValue, len(in.UserAssigned))
 
 	for id := range in.UserAssigned {
 		if existed && existing.Identity != nil {
@@ -495,7 +370,7 @@ func (m *Mock) resolveIdentity(in *Identity, existing *AmlFilesystem, existed bo
 			}
 		}
 
-		out.UserAssigned[id] = UserAssignedValue{
+		out.UserAssigned[id] = driver.UserAssignedValue{
 			PrincipalID: idgen.SyntheticGUID("ua-principal/" + strings.ToLower(id)),
 			ClientID:    idgen.SyntheticGUID("ua-client/" + strings.ToLower(id)),
 		}
@@ -526,7 +401,7 @@ func octet(hexPair string) string {
 // validate rejects a create/update with missing required fields. On create the
 // sku name, storage capacity and filesystem subnet are required; a PATCH may
 // omit them (preserving the stored value), so they are enforced only on create.
-func validate(sub, rg, name string, in *Input, created bool) error {
+func validate(sub, rg, name string, in *driver.Input, created bool) error {
 	switch {
 	case sub == "":
 		return cerrors.New(cerrors.InvalidArgument, "subscription is required")
@@ -544,7 +419,7 @@ func validate(sub, rg, name string, in *Input, created bool) error {
 }
 
 // validateCreateRequired enforces the fields real Azure requires on create.
-func validateCreateRequired(in *Input) error {
+func validateCreateRequired(in *driver.Input) error {
 	switch {
 	case in.Sku == nil || in.Sku.Name == "":
 		return cerrors.New(cerrors.InvalidArgument, "sku.name is required")
@@ -558,7 +433,7 @@ func validateCreateRequired(in *Input) error {
 }
 
 // clone deep-copies a stored resource so callers never alias the backing store.
-func clone(s *AmlFilesystem) AmlFilesystem {
+func clone(s *driver.AmlFilesystem) driver.AmlFilesystem {
 	out := *s
 	out.Tags = maps.Clone(s.Tags)
 	out.Zones = slices.Clone(s.Zones)
@@ -590,12 +465,12 @@ func clone(s *AmlFilesystem) AmlFilesystem {
 }
 
 // cloneEncryption deep-copies the optional encryption settings.
-func cloneEncryption(in *EncryptionSettings) *EncryptionSettings {
+func cloneEncryption(in *driver.EncryptionSettings) *driver.EncryptionSettings {
 	if in == nil {
 		return nil
 	}
 
-	out := &EncryptionSettings{}
+	out := &driver.EncryptionSettings{}
 
 	if in.KeyEncryptionKey != nil {
 		kek := *in.KeyEncryptionKey
