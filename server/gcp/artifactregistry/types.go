@@ -173,15 +173,6 @@ type listFilesResponse struct {
 	NextPageToken string     `json:"nextPageToken,omitempty"`
 }
 
-// operationJSON is a google.longrunning.Operation. Artifact Registry's create
-// and delete are async; the mock returns a completed operation immediately.
-type operationJSON struct {
-	Name     string          `json:"name"`
-	Done     bool            `json:"done"`
-	Metadata json.RawMessage `json:"metadata,omitempty"`
-	Response any             `json:"response,omitempty"`
-}
-
 const (
 	dockerFormat      = "DOCKER"
 	formatUnspecified = "FORMAT_UNSPECIFIED"

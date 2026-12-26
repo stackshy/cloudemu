@@ -159,6 +159,8 @@ func (m *Mock) unreserve(name string) {
 }
 
 // CreateCache creates a new Memorystore instance.
+//
+//cloudemu:operation lro
 func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver.CacheInfo, error) {
 	if cfg.Name == "" {
 		return nil, errors.New(errors.InvalidArgument, "cache name is required")
@@ -258,6 +260,8 @@ func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver
 }
 
 // DeleteCache deletes a Memorystore instance by name.
+//
+//cloudemu:operation lro
 func (m *Mock) DeleteCache(ctx context.Context, name string) error {
 	release := m.engineOps.HoldKeys(ctx, name)
 	defer release()
@@ -335,6 +339,8 @@ func (m *Mock) ListCaches(_ context.Context, filter scope.Scope) ([]driver.Cache
 // UpdateCache replaces the mutable fields of an existing cache, using ARM
 // CreateOrUpdate-on-existing semantics (node type and tags come from the
 // request; identity, endpoint, and CreatedAt are preserved).
+//
+//cloudemu:operation lro
 func (m *Mock) UpdateCache(_ context.Context, cfg driver.CacheConfig) (*driver.CacheInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
