@@ -37,12 +37,13 @@ func New() *Mock {
 }
 
 // workspaceData is a stored workspace with its children, each by its
-// lower-case name.
+// lower-case name, and whether its managed identity may control the SQL pools.
 type workspaceData struct {
 	Workspace           driver.Workspace                     `json:"workspace"`
 	SQLPools            map[string]driver.SQLPool            `json:"sqlPools"`
 	BigDataPools        map[string]driver.BigDataPool        `json:"bigDataPools"`
 	IntegrationRuntimes map[string]driver.IntegrationRuntime `json:"integrationRuntimes"`
+	SQLControl          driver.SettingState                  `json:"sqlControl"`
 }
 
 func workspaceKey(ref driver.WorkspaceRef) string {

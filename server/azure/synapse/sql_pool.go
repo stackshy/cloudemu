@@ -9,6 +9,11 @@ import (
 )
 
 func (h *Handler) serveSQLPool(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
+	if s, ok := findSQLPoolSetting(rp); ok {
+		h.serveSQLPoolSetting(w, r, rp, &s)
+		return
+	}
+
 	switch {
 	case rp.SubResourceName == "":
 		if onlyGet(w, r) {

@@ -68,6 +68,7 @@ func newWorkspace(ref driver.WorkspaceRef) *workspaceData {
 		SQLPools:            map[string]driver.SQLPool{},
 		BigDataPools:        map[string]driver.BigDataPool{},
 		IntegrationRuntimes: map[string]driver.IntegrationRuntime{},
+		SQLControl:          driver.SettingDisabled,
 	}
 }
 

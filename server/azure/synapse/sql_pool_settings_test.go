@@ -9,8 +9,6 @@ import (
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/synapse/armsynapse"
-
-	"github.com/stackshy/cloudemu/v2/internal/servetest"
 )
 
 const settingsPool = "dwpool"
@@ -40,10 +38,25 @@ func TestSQLPoolSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	gap := &servetest.Gap{Issues: []string{"def-synapse-msi-sql-control"}, Symptom: `InvalidResourceType`}
+	if err := poolEncryption(ctx, f); err != nil {
+		t.Errorf("transparent data encryption: %v", err)
+	}
 
-	servetest.Expect(t, gap, "transparent data encryption", func() error { return poolEncryption(ctx, f) })
-	servetest.Expect(t, gap, "geo backup policy", func() error { return poolGeoBackup(ctx, f) })
+	if err := poolGeoBackup(ctx, f); err != nil {
+		t.Errorf("geo backup policy: %v", err)
+	}
+
+	pool := "/subscriptions/" + subID + "/resourceGroups/" + rgName + "/providers/Microsoft.Synapse/workspaces/" + wsName +
+		"/sqlPools/" + settingsPool
+	if err := errors.Join(
+		wantStatus(ctx, ts, http.MethodGet, pool+"/transparentDataEncryption/other", http.StatusNotFound),
+		wantStatus(ctx, ts, http.MethodGet, pool+"/geoBackupPolicies/other", http.StatusNotFound),
+		wantStatus(ctx, ts, http.MethodGet, pool+"/geoBackupPolicies/Default/deeper", http.StatusNotFound),
+		wantStatus(ctx, ts, http.MethodDelete, pool+"/geoBackupPolicies/Default", http.StatusMethodNotAllowed),
+		wantStatus(ctx, ts, http.MethodPost, pool+"/geoBackupPolicies", http.StatusMethodNotAllowed),
+	); err != nil {
+		t.Error(err)
+	}
 }
 
 func poolEncryption(ctx context.Context, f *armsynapse.ClientFactory) error {
