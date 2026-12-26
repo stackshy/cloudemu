@@ -130,6 +130,8 @@ func checkSubnetEnums(w http.ResponseWriter, req *subnetworkRequest) bool {
 	return true
 }
 
+// checkSubnetRole rejects an unknown role, or any role on a subnetwork that is
+// not proxy-only. An empty purpose is the default one, PRIVATE.
 func checkSubnetRole(w http.ResponseWriter, role, purpose string) bool {
 	if role == "" {
 		return true
@@ -140,7 +142,7 @@ func checkSubnetRole(w http.ResponseWriter, role, purpose string) bool {
 		return false
 	}
 
-	if purpose != "" && !isProxyPurpose(purpose) {
+	if !isProxyPurpose(purpose) {
 		writeInvalidField(w, "resource.role", role, "Role is only valid for proxy-only subnetworks.")
 		return false
 	}

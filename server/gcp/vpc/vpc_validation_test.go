@@ -539,3 +539,60 @@ func TestSubnetPrefixLength(t *testing.T) {
 	st, b = rawCall(t, ts, "POST", subnets+"/small/expandIpCidrRange", `{"ipCidrRange":"10.29.0.0/28"}`)
 	wantCode(t, "expand to /28", st, 200, b)
 }
+
+// TestSubnetRoleNeedsProxyPurpose (GCP-122): a subnetwork without a purpose is
+// PRIVATE, so it takes a role no more than one inserted as PRIVATE does.
+func TestSubnetRoleNeedsProxyPurpose(t *testing.T) {
+	ts := newGCPNetServer(t)
+
+	const subnets = "regions/us-central1/subnetworks"
+
+	st, b := rawCall(t, ts, "POST", "global/networks", `{"name":"n1","autoCreateSubnetworks":false}`)
+	wantCode(t, "seed network", st, 200, b)
+
+	insert := func(name, third, fields string) (int, map[string]any) {
+		return rawCall(t, ts, "POST", subnets,
+			`{"name":"`+name+`","network":"global/networks/n1","ipCidrRange":"10.7.`+third+`.0/24"`+fields+`}`)
+	}
+
+	setRole := func(name, role string) (int, map[string]any) {
+		t.Helper()
+
+		_, got := rawCall(t, ts, "GET", subnets+"/"+name, "")
+		fingerprint, _ := got["fingerprint"].(string)
+
+		return rawCall(t, ts, "PATCH", subnets+"/"+name, `{"fingerprint":"`+fingerprint+`","role":"`+role+`"}`)
+	}
+
+	wantRoleError := func(what string, st int, b map[string]any) {
+		t.Helper()
+		wantCode(t, what, st, 400, b)
+
+		if !strings.Contains(errMessage(b), "'resource.role': 'ACTIVE'") {
+			t.Errorf("%s: message %q does not name resource.role", what, errMessage(b))
+		}
+	}
+
+	st, b = insert("bad", "0", `,"role":"ACTIVE"`)
+	wantRoleError("insert a role without a purpose", st, b)
+
+	for third, c := range []struct{ name, fields string }{
+		{"unset", ""}, {"private", `,"purpose":"PRIVATE"`},
+	} {
+		st, b = insert(c.name, strconv.Itoa(third), c.fields)
+		wantCode(t, "insert "+c.name, st, 200, b)
+
+		st, b = setRole(c.name, "ACTIVE")
+		wantRoleError("patch "+c.name, st, b)
+	}
+
+	st, b = insert("proxy", "9", `,"purpose":"REGIONAL_MANAGED_PROXY","role":"ACTIVE"`)
+	wantCode(t, "insert proxy", st, 200, b)
+
+	st, b = setRole("proxy", "BACKUP")
+	wantCode(t, "patch proxy", st, 200, b)
+
+	if _, b = rawCall(t, ts, "GET", subnets+"/proxy", ""); b["role"] != "BACKUP" {
+		t.Errorf("proxy role = %v, want BACKUP", b["role"])
+	}
+}
