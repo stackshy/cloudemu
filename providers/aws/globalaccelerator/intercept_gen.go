@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/globalaccelerator/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateAccelerator(ctx context.Context, in *driver.CreateAcceleratorInput) (*driver.Accelerator, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateAccelerator(ctx, in)
 	}
@@ -36,6 +40,9 @@ func (a *API) CreateAccelerator(ctx context.Context, in *driver.CreateAccelerato
 }
 
 func (a *API) CreateEndpointGroup(ctx context.Context, in *driver.CreateEndpointGroupInput) (*driver.EndpointGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateEndpointGroup(ctx, in)
 	}
@@ -46,6 +53,9 @@ func (a *API) CreateEndpointGroup(ctx context.Context, in *driver.CreateEndpoint
 }
 
 func (a *API) CreateListener(ctx context.Context, in *driver.CreateListenerInput) (*driver.Listener, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateListener(ctx, in)
 	}
@@ -56,6 +66,9 @@ func (a *API) CreateListener(ctx context.Context, in *driver.CreateListenerInput
 }
 
 func (a *API) DeleteAccelerator(ctx context.Context, arn string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteAccelerator(ctx, arn)
 	}
@@ -66,6 +79,9 @@ func (a *API) DeleteAccelerator(ctx context.Context, arn string) error {
 }
 
 func (a *API) DeleteEndpointGroup(ctx context.Context, arn string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteEndpointGroup(ctx, arn)
 	}
@@ -76,6 +92,9 @@ func (a *API) DeleteEndpointGroup(ctx context.Context, arn string) error {
 }
 
 func (a *API) DeleteListener(ctx context.Context, arn string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteListener(ctx, arn)
 	}
@@ -86,6 +105,9 @@ func (a *API) DeleteListener(ctx context.Context, arn string) error {
 }
 
 func (a *API) DescribeAccelerator(ctx context.Context, arn string) (*driver.Accelerator, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeAccelerator(ctx, arn)
 	}
@@ -96,6 +118,9 @@ func (a *API) DescribeAccelerator(ctx context.Context, arn string) (*driver.Acce
 }
 
 func (a *API) DescribeAcceleratorAttributes(ctx context.Context, arn string) (*driver.AcceleratorAttributes, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeAcceleratorAttributes(ctx, arn)
 	}
@@ -108,6 +133,9 @@ func (a *API) DescribeAcceleratorAttributes(ctx context.Context, arn string) (*d
 }
 
 func (a *API) DescribeEndpointGroup(ctx context.Context, arn string) (*driver.EndpointGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeEndpointGroup(ctx, arn)
 	}
@@ -120,6 +148,9 @@ func (a *API) DescribeEndpointGroup(ctx context.Context, arn string) (*driver.En
 }
 
 func (a *API) DescribeListener(ctx context.Context, arn string) (*driver.Listener, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeListener(ctx, arn)
 	}
@@ -130,6 +161,9 @@ func (a *API) DescribeListener(ctx context.Context, arn string) (*driver.Listene
 }
 
 func (a *API) ListAccelerators(ctx context.Context, page driver.Page) ([]*driver.Accelerator, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListAccelerators(ctx, page)
 	}
@@ -142,6 +176,9 @@ func (a *API) ListAccelerators(ctx context.Context, page driver.Page) ([]*driver
 }
 
 func (a *API) ListEndpointGroups(ctx context.Context, listenerArn string, page driver.Page) ([]*driver.EndpointGroup, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListEndpointGroups(ctx, listenerArn, page)
 	}
@@ -154,6 +191,9 @@ func (a *API) ListEndpointGroups(ctx context.Context, listenerArn string, page d
 }
 
 func (a *API) ListListeners(ctx context.Context, acceleratorArn string, page driver.Page) ([]*driver.Listener, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListListeners(ctx, acceleratorArn, page)
 	}
@@ -166,6 +206,9 @@ func (a *API) ListListeners(ctx context.Context, acceleratorArn string, page dri
 }
 
 func (a *API) ListTagsForResource(ctx context.Context, resourceArn string) (map[string]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTagsForResource(ctx, resourceArn)
 	}
@@ -178,6 +221,9 @@ func (a *API) ListTagsForResource(ctx context.Context, resourceArn string) (map[
 }
 
 func (a *API) TagResource(ctx context.Context, resourceArn string, tags map[string]string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TagResource(ctx, resourceArn, tags)
 	}
@@ -188,6 +234,9 @@ func (a *API) TagResource(ctx context.Context, resourceArn string, tags map[stri
 }
 
 func (a *API) UntagResource(ctx context.Context, resourceArn string, tagKeys []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UntagResource(ctx, resourceArn, tagKeys)
 	}
@@ -198,6 +247,9 @@ func (a *API) UntagResource(ctx context.Context, resourceArn string, tagKeys []s
 }
 
 func (a *API) UpdateAccelerator(ctx context.Context, in *driver.UpdateAcceleratorInput) (*driver.Accelerator, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateAccelerator(ctx, in)
 	}
@@ -208,6 +260,9 @@ func (a *API) UpdateAccelerator(ctx context.Context, in *driver.UpdateAccelerato
 }
 
 func (a *API) UpdateAcceleratorAttributes(ctx context.Context, in *driver.UpdateAcceleratorAttributesInput) (*driver.AcceleratorAttributes, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateAcceleratorAttributes(ctx, in)
 	}
@@ -220,6 +275,9 @@ func (a *API) UpdateAcceleratorAttributes(ctx context.Context, in *driver.Update
 }
 
 func (a *API) UpdateEndpointGroup(ctx context.Context, in *driver.UpdateEndpointGroupInput) (*driver.EndpointGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateEndpointGroup(ctx, in)
 	}
@@ -230,6 +288,9 @@ func (a *API) UpdateEndpointGroup(ctx context.Context, in *driver.UpdateEndpoint
 }
 
 func (a *API) UpdateListener(ctx context.Context, in *driver.UpdateListenerInput) (*driver.Listener, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateListener(ctx, in)
 	}

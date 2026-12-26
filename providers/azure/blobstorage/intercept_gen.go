@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) AbortMultipartUpload(ctx context.Context, bucket string, arg2 string, uploadID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AbortMultipartUpload(ctx, bucket, arg2, uploadID)
 	}
@@ -36,6 +40,9 @@ func (a *API) AbortMultipartUpload(ctx context.Context, bucket string, arg2 stri
 }
 
 func (a *API) AccountEncryption(ctx context.Context, account string) (driver.AccountEncryption, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AccountEncryption(ctx, account)
 	}
@@ -48,6 +55,9 @@ func (a *API) AccountEncryption(ctx context.Context, account string) (driver.Acc
 }
 
 func (a *API) AccountSetting(ctx context.Context, account string, kind string) (driver.AccountSetting, bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AccountSetting(ctx, account, kind)
 	}
@@ -60,6 +70,9 @@ func (a *API) AccountSetting(ctx context.Context, account string, kind string) (
 }
 
 func (a *API) AcquireContainerLease(ctx context.Context, container string, durationSeconds int32, proposedLeaseID string) (*driver.BlobLeaseResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AcquireContainerLease(ctx, container, durationSeconds, proposedLeaseID)
 	}
@@ -74,6 +87,9 @@ func (a *API) AcquireContainerLease(ctx context.Context, container string, durat
 }
 
 func (a *API) AcquireLease(ctx context.Context, container string, blob string, durationSeconds int32, proposedLeaseID string) (*driver.BlobLeaseResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AcquireLease(ctx, container, blob, durationSeconds, proposedLeaseID)
 	}
@@ -88,6 +104,9 @@ func (a *API) AcquireLease(ctx context.Context, container string, blob string, d
 }
 
 func (a *API) AppendBlock(ctx context.Context, container string, blob string, data []byte) (int64, int, *driver.ObjectInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AppendBlock(ctx, container, blob, data)
 	}
@@ -100,6 +119,9 @@ func (a *API) AppendBlock(ctx context.Context, container string, blob string, da
 }
 
 func (a *API) AppendBlockWithConditions(ctx context.Context, container string, blob string, data []byte, cond driver.AppendBlockConditions) (int64, int, *driver.ObjectInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AppendBlockWithConditions(ctx, container, blob, data, cond)
 	}
@@ -114,6 +136,9 @@ func (a *API) AppendBlockWithConditions(ctx context.Context, container string, b
 }
 
 func (a *API) BlobImmutability(ctx context.Context, container string, blob string) (driver.BlobImmutabilityPolicy, bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.BlobImmutability(ctx, container, blob)
 	}
@@ -126,6 +151,9 @@ func (a *API) BlobImmutability(ctx context.Context, container string, blob strin
 }
 
 func (a *API) BlobLease(ctx context.Context, container string, blob string) (driver.LeaseProperties, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.BlobLease(ctx, container, blob)
 	}
@@ -138,6 +166,9 @@ func (a *API) BlobLease(ctx context.Context, container string, blob string) (dri
 }
 
 func (a *API) BlobServiceProperties(ctx context.Context, account string) (driver.BlobServiceProperties, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.BlobServiceProperties(ctx, account)
 	}
@@ -150,6 +181,9 @@ func (a *API) BlobServiceProperties(ctx context.Context, account string) (driver
 }
 
 func (a *API) BreakContainerLease(ctx context.Context, container string, breakPeriod *int32) (int32, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.BreakContainerLease(ctx, container, breakPeriod)
 	}
@@ -162,6 +196,9 @@ func (a *API) BreakContainerLease(ctx context.Context, container string, breakPe
 }
 
 func (a *API) BreakLease(ctx context.Context, container string, blob string, breakPeriod *int32) (int32, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.BreakLease(ctx, container, blob, breakPeriod)
 	}
@@ -174,6 +211,9 @@ func (a *API) BreakLease(ctx context.Context, container string, blob string, bre
 }
 
 func (a *API) BucketAttributes(ctx context.Context, bucket string) (driver.AccountAttributes, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.BucketAttributes(ctx, bucket)
 	}
@@ -186,6 +226,9 @@ func (a *API) BucketAttributes(ctx context.Context, bucket string) (driver.Accou
 }
 
 func (a *API) ChangeContainerLease(ctx context.Context, container string, leaseID string, proposedLeaseID string) (*driver.BlobLeaseResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ChangeContainerLease(ctx, container, leaseID, proposedLeaseID)
 	}
@@ -200,6 +243,9 @@ func (a *API) ChangeContainerLease(ctx context.Context, container string, leaseI
 }
 
 func (a *API) ChangeLease(ctx context.Context, container string, blob string, leaseID string, proposedLeaseID string) (*driver.BlobLeaseResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ChangeLease(ctx, container, blob, leaseID, proposedLeaseID)
 	}
@@ -214,6 +260,9 @@ func (a *API) ChangeLease(ctx context.Context, container string, blob string, le
 }
 
 func (a *API) CheckBlobLease(ctx context.Context, container string, blob string, headerLeaseID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CheckBlobLease(ctx, container, blob, headerLeaseID)
 	}
@@ -226,6 +275,9 @@ func (a *API) CheckBlobLease(ctx context.Context, container string, blob string,
 }
 
 func (a *API) CheckContainerLease(ctx context.Context, container string, headerLeaseID string, requireID bool) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CheckContainerLease(ctx, container, headerLeaseID, requireID)
 	}
@@ -240,6 +292,9 @@ func (a *API) CheckContainerLease(ctx context.Context, container string, headerL
 }
 
 func (a *API) ClearPage(ctx context.Context, container string, blob string, start int64, end int64) (*driver.ObjectInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ClearPage(ctx, container, blob, start, end)
 	}
@@ -254,6 +309,9 @@ func (a *API) ClearPage(ctx context.Context, container string, blob string, star
 }
 
 func (a *API) CommitBlockList(ctx context.Context, container string, blob string, blocks []driver.BlockListEntry, contentType string, props *driver.BlobProperties, metadata map[string]string) (*driver.ObjectInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CommitBlockList(ctx, container, blob, blocks, contentType, props, metadata)
 	}
@@ -268,6 +326,9 @@ func (a *API) CommitBlockList(ctx context.Context, container string, blob string
 }
 
 func (a *API) CompleteMultipartUpload(ctx context.Context, bucket string, key string, uploadID string, parts []driver.UploadPart) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CompleteMultipartUpload(ctx, bucket, key, uploadID, parts)
 	}
@@ -282,6 +343,9 @@ func (a *API) CompleteMultipartUpload(ctx context.Context, bucket string, key st
 }
 
 func (a *API) ContainerAccessPolicy(ctx context.Context, container string) (string, []driver.SignedIdentifier, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ContainerAccessPolicy(ctx, container)
 	}
@@ -294,6 +358,9 @@ func (a *API) ContainerAccessPolicy(ctx context.Context, container string) (stri
 }
 
 func (a *API) ContainerEncryptionScope(ctx context.Context, container string) (driver.ContainerEncryptionScope, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ContainerEncryptionScope(ctx, container)
 	}
@@ -306,6 +373,9 @@ func (a *API) ContainerEncryptionScope(ctx context.Context, container string) (d
 }
 
 func (a *API) ContainerLease(ctx context.Context, container string) (driver.LeaseProperties, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ContainerLease(ctx, container)
 	}
@@ -318,6 +388,9 @@ func (a *API) ContainerLease(ctx context.Context, container string) (driver.Leas
 }
 
 func (a *API) ContainerMetadata(ctx context.Context, container string) (map[string]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ContainerMetadata(ctx, container)
 	}
@@ -328,6 +401,9 @@ func (a *API) ContainerMetadata(ctx context.Context, container string) (map[stri
 }
 
 func (a *API) CopyObject(ctx context.Context, dstBucket string, dstKey string, src driver.CopySource) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CopyObject(ctx, dstBucket, dstKey, src)
 	}
@@ -338,6 +414,9 @@ func (a *API) CopyObject(ctx context.Context, dstBucket string, dstKey string, s
 }
 
 func (a *API) CopyObjectV2(ctx context.Context, req *driver.CopyObjectRequest) (*driver.CopyObjectResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CopyObjectV2(ctx, req)
 	}
@@ -348,6 +427,9 @@ func (a *API) CopyObjectV2(ctx context.Context, req *driver.CopyObjectRequest) (
 }
 
 func (a *API) CreateAppendBlob(ctx context.Context, container string, blob string, contentType string, metadata map[string]string) (*driver.ObjectInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateAppendBlob(ctx, container, blob, contentType, metadata)
 	}
@@ -362,6 +444,9 @@ func (a *API) CreateAppendBlob(ctx context.Context, container string, blob strin
 }
 
 func (a *API) CreateBlobSnapshot(ctx context.Context, container string, blob string) (string, *driver.ObjectInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateBlobSnapshot(ctx, container, blob)
 	}
@@ -374,6 +459,9 @@ func (a *API) CreateBlobSnapshot(ctx context.Context, container string, blob str
 }
 
 func (a *API) CreateBucket(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateBucket(ctx, name)
 	}
@@ -384,6 +472,9 @@ func (a *API) CreateBucket(ctx context.Context, name string) error {
 }
 
 func (a *API) CreateMultipartUpload(ctx context.Context, bucket string, key string, contentType string) (*driver.MultipartUpload, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateMultipartUpload(ctx, bucket, key, contentType)
 	}
@@ -396,6 +487,9 @@ func (a *API) CreateMultipartUpload(ctx context.Context, bucket string, key stri
 }
 
 func (a *API) CreatePageBlob(ctx context.Context, container string, blob string, size int64, props *driver.BlobProperties, metadata map[string]string) (*driver.ObjectInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreatePageBlob(ctx, container, blob, size, props, metadata)
 	}
@@ -410,6 +504,9 @@ func (a *API) CreatePageBlob(ctx context.Context, container string, blob string,
 }
 
 func (a *API) CreateStorageAccount(ctx context.Context, arg1 driver.StorageAccountRef) (bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateStorageAccount(ctx, arg1)
 	}
@@ -420,6 +517,9 @@ func (a *API) CreateStorageAccount(ctx context.Context, arg1 driver.StorageAccou
 }
 
 func (a *API) DeleteAccountSetting(ctx context.Context, account string, kind string) (bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteAccountSetting(ctx, account, kind)
 	}
@@ -430,6 +530,9 @@ func (a *API) DeleteAccountSetting(ctx context.Context, account string, kind str
 }
 
 func (a *API) DeleteBlobImmutabilityPolicy(ctx context.Context, container string, blob string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteBlobImmutabilityPolicy(ctx, container, blob)
 	}
@@ -440,6 +543,9 @@ func (a *API) DeleteBlobImmutabilityPolicy(ctx context.Context, container string
 }
 
 func (a *API) DeleteBlobSnapshots(ctx context.Context, container string, blob string, mode string) (bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteBlobSnapshots(ctx, container, blob, mode)
 	}
@@ -450,6 +556,9 @@ func (a *API) DeleteBlobSnapshots(ctx context.Context, container string, blob st
 }
 
 func (a *API) DeleteBlobVersion(ctx context.Context, container string, blob string, versionID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteBlobVersion(ctx, container, blob, versionID)
 	}
@@ -462,6 +571,9 @@ func (a *API) DeleteBlobVersion(ctx context.Context, container string, blob stri
 }
 
 func (a *API) DeleteBucket(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteBucket(ctx, name)
 	}
@@ -472,6 +584,9 @@ func (a *API) DeleteBucket(ctx context.Context, name string) error {
 }
 
 func (a *API) DeleteBucketPolicy(ctx context.Context, bucket string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteBucketPolicy(ctx, bucket)
 	}
@@ -482,6 +597,9 @@ func (a *API) DeleteBucketPolicy(ctx context.Context, bucket string) error {
 }
 
 func (a *API) DeleteBucketTagging(ctx context.Context, bucket string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteBucketTagging(ctx, bucket)
 	}
@@ -492,6 +610,9 @@ func (a *API) DeleteBucketTagging(ctx context.Context, bucket string) error {
 }
 
 func (a *API) DeleteCORSConfig(ctx context.Context, bucket string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteCORSConfig(ctx, bucket)
 	}
@@ -502,6 +623,9 @@ func (a *API) DeleteCORSConfig(ctx context.Context, bucket string) error {
 }
 
 func (a *API) DeleteLeasedContainer(ctx context.Context, container string, headerLeaseID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteLeasedContainer(ctx, container, headerLeaseID)
 	}
@@ -512,6 +636,9 @@ func (a *API) DeleteLeasedContainer(ctx context.Context, container string, heade
 }
 
 func (a *API) DeleteObject(ctx context.Context, bucket string, key string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteObject(ctx, bucket, key)
 	}
@@ -522,6 +649,9 @@ func (a *API) DeleteObject(ctx context.Context, bucket string, key string) error
 }
 
 func (a *API) DeleteObjectTagging(ctx context.Context, bucket string, key string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteObjectTagging(ctx, bucket, key)
 	}
@@ -532,6 +662,9 @@ func (a *API) DeleteObjectTagging(ctx context.Context, bucket string, key string
 }
 
 func (a *API) DeleteStorageAccount(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteStorageAccount(ctx, name)
 	}
@@ -542,6 +675,9 @@ func (a *API) DeleteStorageAccount(ctx context.Context, name string) error {
 }
 
 func (a *API) EvaluateLifecycle(ctx context.Context, bucket string) ([]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.EvaluateLifecycle(ctx, bucket)
 	}
@@ -552,6 +688,9 @@ func (a *API) EvaluateLifecycle(ctx context.Context, bucket string) ([]string, e
 }
 
 func (a *API) FindBlobsByTags(ctx context.Context, container string, match map[string]string) ([]driver.TaggedBlob, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.FindBlobsByTags(ctx, container, match)
 	}
@@ -564,6 +703,9 @@ func (a *API) FindBlobsByTags(ctx context.Context, container string, match map[s
 }
 
 func (a *API) ForceDeleteContainer(ctx context.Context, container string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ForceDeleteContainer(ctx, container)
 	}
@@ -574,6 +716,9 @@ func (a *API) ForceDeleteContainer(ctx context.Context, container string) error 
 }
 
 func (a *API) GeneratePresignedURL(ctx context.Context, req driver.PresignedURLRequest) (*driver.PresignedURL, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GeneratePresignedURL(ctx, req)
 	}
@@ -584,6 +729,9 @@ func (a *API) GeneratePresignedURL(ctx context.Context, req driver.PresignedURLR
 }
 
 func (a *API) GetBlobSnapshot(ctx context.Context, container string, blob string, snapshot string) (*driver.Object, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetBlobSnapshot(ctx, container, blob, snapshot)
 	}
@@ -598,6 +746,9 @@ func (a *API) GetBlobSnapshot(ctx context.Context, container string, blob string
 }
 
 func (a *API) GetBlobVersion(ctx context.Context, container string, blob string, versionID string) (*driver.Object, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetBlobVersion(ctx, container, blob, versionID)
 	}
@@ -612,6 +763,9 @@ func (a *API) GetBlobVersion(ctx context.Context, container string, blob string,
 }
 
 func (a *API) GetBlockList(ctx context.Context, container string, blob string) ([]driver.BlockInfo, []driver.BlockInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetBlockList(ctx, container, blob)
 	}
@@ -624,6 +778,9 @@ func (a *API) GetBlockList(ctx context.Context, container string, blob string) (
 }
 
 func (a *API) GetBucketPolicy(ctx context.Context, bucket string) (*driver.BucketPolicy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetBucketPolicy(ctx, bucket)
 	}
@@ -634,6 +791,9 @@ func (a *API) GetBucketPolicy(ctx context.Context, bucket string) (*driver.Bucke
 }
 
 func (a *API) GetBucketTagging(ctx context.Context, bucket string) (map[string]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetBucketTagging(ctx, bucket)
 	}
@@ -644,6 +804,9 @@ func (a *API) GetBucketTagging(ctx context.Context, bucket string) (map[string]s
 }
 
 func (a *API) GetBucketVersioning(ctx context.Context, bucket string) (bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetBucketVersioning(ctx, bucket)
 	}
@@ -654,6 +817,9 @@ func (a *API) GetBucketVersioning(ctx context.Context, bucket string) (bool, err
 }
 
 func (a *API) GetCORSConfig(ctx context.Context, bucket string) (*driver.CORSConfig, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetCORSConfig(ctx, bucket)
 	}
@@ -664,6 +830,9 @@ func (a *API) GetCORSConfig(ctx context.Context, bucket string) (*driver.CORSCon
 }
 
 func (a *API) GetEncryptionConfig(ctx context.Context, bucket string) (*driver.EncryptionConfig, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetEncryptionConfig(ctx, bucket)
 	}
@@ -676,6 +845,9 @@ func (a *API) GetEncryptionConfig(ctx context.Context, bucket string) (*driver.E
 }
 
 func (a *API) GetEncryptionScope(ctx context.Context, account string, name string) (driver.EncryptionScope, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetEncryptionScope(ctx, account, name)
 	}
@@ -688,6 +860,9 @@ func (a *API) GetEncryptionScope(ctx context.Context, account string, name strin
 }
 
 func (a *API) GetLifecycleConfig(ctx context.Context, bucket string) (*driver.LifecycleConfig, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetLifecycleConfig(ctx, bucket)
 	}
@@ -700,6 +875,9 @@ func (a *API) GetLifecycleConfig(ctx context.Context, bucket string) (*driver.Li
 }
 
 func (a *API) GetObject(ctx context.Context, bucket string, key string) (*driver.Object, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetObject(ctx, bucket, key)
 	}
@@ -710,6 +888,9 @@ func (a *API) GetObject(ctx context.Context, bucket string, key string) (*driver
 }
 
 func (a *API) GetObjectTagging(ctx context.Context, bucket string, key string) (map[string]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetObjectTagging(ctx, bucket, key)
 	}
@@ -720,6 +901,9 @@ func (a *API) GetObjectTagging(ctx context.Context, bucket string, key string) (
 }
 
 func (a *API) GetPageRanges(ctx context.Context, container string, blob string) ([]driver.PageRange, int64, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetPageRanges(ctx, container, blob)
 	}
@@ -732,6 +916,9 @@ func (a *API) GetPageRanges(ctx context.Context, container string, blob string) 
 }
 
 func (a *API) GetStorageAccount(ctx context.Context, name string) (driver.StorageAccountRef, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetStorageAccount(ctx, name)
 	}
@@ -744,6 +931,9 @@ func (a *API) GetStorageAccount(ctx context.Context, name string) (driver.Storag
 }
 
 func (a *API) HeadBlobVersion(ctx context.Context, container string, blob string, versionID string) (*driver.ObjectInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.HeadBlobVersion(ctx, container, blob, versionID)
 	}
@@ -758,6 +948,9 @@ func (a *API) HeadBlobVersion(ctx context.Context, container string, blob string
 }
 
 func (a *API) HeadObject(ctx context.Context, bucket string, key string) (*driver.ObjectInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.HeadObject(ctx, bucket, key)
 	}
@@ -768,6 +961,9 @@ func (a *API) HeadObject(ctx context.Context, bucket string, key string) (*drive
 }
 
 func (a *API) ListAccountContainers(ctx context.Context, account string) ([]driver.BucketInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListAccountContainers(ctx, account)
 	}
@@ -780,6 +976,9 @@ func (a *API) ListAccountContainers(ctx context.Context, account string) ([]driv
 }
 
 func (a *API) ListBlobVersions(ctx context.Context, container string, opts driver.ListOptions) (*driver.VersionListResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListBlobVersions(ctx, container, opts)
 	}
@@ -792,6 +991,9 @@ func (a *API) ListBlobVersions(ctx context.Context, container string, opts drive
 }
 
 func (a *API) ListBuckets(ctx context.Context) ([]driver.BucketInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListBuckets(ctx)
 	}
@@ -802,6 +1004,9 @@ func (a *API) ListBuckets(ctx context.Context) ([]driver.BucketInfo, error) {
 }
 
 func (a *API) ListDeletedBlobs(ctx context.Context, container string, opts driver.ListOptions) (*driver.DeletedBlobListResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListDeletedBlobs(ctx, container, opts)
 	}
@@ -814,6 +1019,9 @@ func (a *API) ListDeletedBlobs(ctx context.Context, container string, opts drive
 }
 
 func (a *API) ListEncryptionScopes(ctx context.Context, account string) ([]driver.EncryptionScope, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListEncryptionScopes(ctx, account)
 	}
@@ -826,6 +1034,9 @@ func (a *API) ListEncryptionScopes(ctx context.Context, account string) ([]drive
 }
 
 func (a *API) ListMultipartUploads(ctx context.Context, bucket string) ([]driver.MultipartUpload, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListMultipartUploads(ctx, bucket)
 	}
@@ -838,6 +1049,9 @@ func (a *API) ListMultipartUploads(ctx context.Context, bucket string) ([]driver
 }
 
 func (a *API) ListObjects(ctx context.Context, bucket string, opts driver.ListOptions) (*driver.ListResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListObjects(ctx, bucket, opts)
 	}
@@ -848,6 +1062,9 @@ func (a *API) ListObjects(ctx context.Context, bucket string, opts driver.ListOp
 }
 
 func (a *API) ListParts(ctx context.Context, bucket string, arg2 string, uploadID string) ([]driver.UploadPart, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListParts(ctx, bucket, arg2, uploadID)
 	}
@@ -860,6 +1077,9 @@ func (a *API) ListParts(ctx context.Context, bucket string, arg2 string, uploadI
 }
 
 func (a *API) ListStorageAccountKeys(ctx context.Context, account string) ([]driver.AccountKey, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListStorageAccountKeys(ctx, account)
 	}
@@ -872,6 +1092,9 @@ func (a *API) ListStorageAccountKeys(ctx context.Context, account string) ([]dri
 }
 
 func (a *API) ListStorageAccounts(ctx context.Context) ([]driver.StorageAccountRef, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListStorageAccounts(ctx)
 	}
@@ -882,6 +1105,9 @@ func (a *API) ListStorageAccounts(ctx context.Context) ([]driver.StorageAccountR
 }
 
 func (a *API) MoveStorageAccount(ctx context.Context, name string, sub string, rg string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.MoveStorageAccount(ctx, name, sub, rg)
 	}
@@ -892,6 +1118,9 @@ func (a *API) MoveStorageAccount(ctx context.Context, name string, sub string, r
 }
 
 func (a *API) PurgeResourceGroup(ctx context.Context, sub string, rg string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PurgeResourceGroup(ctx, sub, rg)
 	}
@@ -902,6 +1131,9 @@ func (a *API) PurgeResourceGroup(ctx context.Context, sub string, rg string) err
 }
 
 func (a *API) PutBlockBlob(ctx context.Context, bucket string, key string, data []byte, props *driver.BlobProperties, metadata map[string]string) (*driver.ObjectInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutBlockBlob(ctx, bucket, key, data, props, metadata)
 	}
@@ -916,6 +1148,9 @@ func (a *API) PutBlockBlob(ctx context.Context, bucket string, key string, data 
 }
 
 func (a *API) PutBucketPolicy(ctx context.Context, bucket string, policy driver.BucketPolicy) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutBucketPolicy(ctx, bucket, policy)
 	}
@@ -926,6 +1161,9 @@ func (a *API) PutBucketPolicy(ctx context.Context, bucket string, policy driver.
 }
 
 func (a *API) PutBucketTagging(ctx context.Context, bucket string, tags map[string]string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutBucketTagging(ctx, bucket, tags)
 	}
@@ -936,6 +1174,9 @@ func (a *API) PutBucketTagging(ctx context.Context, bucket string, tags map[stri
 }
 
 func (a *API) PutCORSConfig(ctx context.Context, bucket string, cfg driver.CORSConfig) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutCORSConfig(ctx, bucket, cfg)
 	}
@@ -946,6 +1187,9 @@ func (a *API) PutCORSConfig(ctx context.Context, bucket string, cfg driver.CORSC
 }
 
 func (a *API) PutEncryptionConfig(ctx context.Context, bucket string, cfg driver.EncryptionConfig) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutEncryptionConfig(ctx, bucket, cfg)
 	}
@@ -956,6 +1200,9 @@ func (a *API) PutEncryptionConfig(ctx context.Context, bucket string, cfg driver
 }
 
 func (a *API) PutEncryptionScope(ctx context.Context, account string, in *driver.EncryptionScope) (driver.EncryptionScope, bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutEncryptionScope(ctx, account, in)
 	}
@@ -968,6 +1215,9 @@ func (a *API) PutEncryptionScope(ctx context.Context, account string, in *driver
 }
 
 func (a *API) PutLifecycleConfig(ctx context.Context, bucket string, cfg driver.LifecycleConfig) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutLifecycleConfig(ctx, bucket, cfg)
 	}
@@ -978,6 +1228,9 @@ func (a *API) PutLifecycleConfig(ctx context.Context, bucket string, cfg driver.
 }
 
 func (a *API) PutObject(ctx context.Context, bucket string, key string, data []byte, contentType string, metadata map[string]string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutObject(ctx, bucket, key, data, contentType, metadata)
 	}
@@ -992,6 +1245,9 @@ func (a *API) PutObject(ctx context.Context, bucket string, key string, data []b
 }
 
 func (a *API) PutObjectTagging(ctx context.Context, bucket string, key string, tags map[string]string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutObjectTagging(ctx, bucket, key, tags)
 	}
@@ -1002,6 +1258,9 @@ func (a *API) PutObjectTagging(ctx context.Context, bucket string, key string, t
 }
 
 func (a *API) PutPage(ctx context.Context, container string, blob string, start int64, end int64, data []byte) (*driver.ObjectInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutPage(ctx, container, blob, start, end, data)
 	}
@@ -1016,6 +1275,9 @@ func (a *API) PutPage(ctx context.Context, container string, blob string, start 
 }
 
 func (a *API) RegenerateStorageAccountKey(ctx context.Context, account string, keyName string) ([]driver.AccountKey, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RegenerateStorageAccountKey(ctx, account, keyName)
 	}
@@ -1028,6 +1290,9 @@ func (a *API) RegenerateStorageAccountKey(ctx context.Context, account string, k
 }
 
 func (a *API) ReleaseContainerLease(ctx context.Context, container string, leaseID string) (*driver.BlobLeaseResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ReleaseContainerLease(ctx, container, leaseID)
 	}
@@ -1040,6 +1305,9 @@ func (a *API) ReleaseContainerLease(ctx context.Context, container string, lease
 }
 
 func (a *API) ReleaseLease(ctx context.Context, container string, blob string, leaseID string) (*driver.BlobLeaseResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ReleaseLease(ctx, container, blob, leaseID)
 	}
@@ -1052,6 +1320,9 @@ func (a *API) ReleaseLease(ctx context.Context, container string, blob string, l
 }
 
 func (a *API) RenewContainerLease(ctx context.Context, container string, leaseID string) (*driver.BlobLeaseResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RenewContainerLease(ctx, container, leaseID)
 	}
@@ -1064,6 +1335,9 @@ func (a *API) RenewContainerLease(ctx context.Context, container string, leaseID
 }
 
 func (a *API) RenewLease(ctx context.Context, container string, blob string, leaseID string) (*driver.BlobLeaseResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RenewLease(ctx, container, blob, leaseID)
 	}
@@ -1076,6 +1350,9 @@ func (a *API) RenewLease(ctx context.Context, container string, blob string, lea
 }
 
 func (a *API) SetAccountSetting(ctx context.Context, account string, kind string, props []byte) (driver.AccountSetting, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SetAccountSetting(ctx, account, kind, props)
 	}
@@ -1088,6 +1365,9 @@ func (a *API) SetAccountSetting(ctx context.Context, account string, kind string
 }
 
 func (a *API) SetBlobImmutabilityPolicy(ctx context.Context, container string, blob string, policy driver.BlobImmutabilityPolicy) (driver.BlobImmutabilityPolicy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SetBlobImmutabilityPolicy(ctx, container, blob, policy)
 	}
@@ -1100,6 +1380,9 @@ func (a *API) SetBlobImmutabilityPolicy(ctx context.Context, container string, b
 }
 
 func (a *API) SetBlobLegalHold(ctx context.Context, container string, blob string, hold bool) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SetBlobLegalHold(ctx, container, blob, hold)
 	}
@@ -1110,6 +1393,9 @@ func (a *API) SetBlobLegalHold(ctx context.Context, container string, blob strin
 }
 
 func (a *API) SetBlobMetadata(ctx context.Context, container string, blob string, metadata map[string]string) (*driver.ObjectInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SetBlobMetadata(ctx, container, blob, metadata)
 	}
@@ -1124,6 +1410,9 @@ func (a *API) SetBlobMetadata(ctx context.Context, container string, blob string
 }
 
 func (a *API) SetBlobProperties(ctx context.Context, container string, blob string, props *driver.BlobProperties) (*driver.ObjectInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SetBlobProperties(ctx, container, blob, props)
 	}
@@ -1136,6 +1425,9 @@ func (a *API) SetBlobProperties(ctx context.Context, container string, blob stri
 }
 
 func (a *API) SetBlobServiceProperties(ctx context.Context, account string, props driver.BlobServiceProperties) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SetBlobServiceProperties(ctx, account, props)
 	}
@@ -1146,6 +1438,9 @@ func (a *API) SetBlobServiceProperties(ctx context.Context, account string, prop
 }
 
 func (a *API) SetBlobTier(ctx context.Context, container string, blob string, tier string) (int, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SetBlobTier(ctx, container, blob, tier)
 	}
@@ -1156,6 +1451,9 @@ func (a *API) SetBlobTier(ctx context.Context, container string, blob string, ti
 }
 
 func (a *API) SetBucketVersioning(ctx context.Context, bucket string, enabled bool) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SetBucketVersioning(ctx, bucket, enabled)
 	}
@@ -1166,6 +1464,9 @@ func (a *API) SetBucketVersioning(ctx context.Context, bucket string, enabled bo
 }
 
 func (a *API) SetContainerAccessPolicy(ctx context.Context, container string, publicAccess string, policies []driver.SignedIdentifier) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SetContainerAccessPolicy(ctx, container, publicAccess, policies)
 	}
@@ -1180,6 +1481,9 @@ func (a *API) SetContainerAccessPolicy(ctx context.Context, container string, pu
 }
 
 func (a *API) SetContainerEncryptionScope(ctx context.Context, container string, scope driver.ContainerEncryptionScope) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SetContainerEncryptionScope(ctx, container, scope)
 	}
@@ -1190,6 +1494,9 @@ func (a *API) SetContainerEncryptionScope(ctx context.Context, container string,
 }
 
 func (a *API) SetContainerMetadata(ctx context.Context, container string, metadata map[string]string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SetContainerMetadata(ctx, container, metadata)
 	}
@@ -1200,6 +1507,9 @@ func (a *API) SetContainerMetadata(ctx context.Context, container string, metada
 }
 
 func (a *API) SoftDeleteEnabled(ctx context.Context) (bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SoftDeleteEnabled(ctx)
 	}
@@ -1210,6 +1520,9 @@ func (a *API) SoftDeleteEnabled(ctx context.Context) (bool, error) {
 }
 
 func (a *API) StageBlock(ctx context.Context, container string, blob string, blockID string, data []byte) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StageBlock(ctx, container, blob, blockID, data)
 	}
@@ -1222,6 +1535,9 @@ func (a *API) StageBlock(ctx context.Context, container string, blob string, blo
 }
 
 func (a *API) UndeleteBlob(ctx context.Context, container string, blob string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UndeleteBlob(ctx, container, blob)
 	}
@@ -1232,6 +1548,9 @@ func (a *API) UndeleteBlob(ctx context.Context, container string, blob string) e
 }
 
 func (a *API) UpdateBucketAttributes(ctx context.Context, name string, fn func(driver.AccountAttributes) driver.AccountAttributes) (driver.AccountAttributes, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateBucketAttributes(ctx, name, fn)
 	}
@@ -1244,6 +1563,9 @@ func (a *API) UpdateBucketAttributes(ctx context.Context, name string, fn func(d
 }
 
 func (a *API) UploadPart(ctx context.Context, bucket string, arg2 string, uploadID string, partNumber int, data []byte) (*driver.UploadPart, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UploadPart(ctx, bucket, arg2, uploadID, partNumber, data)
 	}
@@ -1258,6 +1580,9 @@ func (a *API) UploadPart(ctx context.Context, bucket string, arg2 string, upload
 }
 
 func (a *API) VersioningEnabled(ctx context.Context) (bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.VersioningEnabled(ctx)
 	}

@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	dcdriver "github.com/stackshy/cloudemu/v2/services/datacatalog/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateEntry(ctx context.Context, cfg *dcdriver.EntryConfig) (*dcdriver.Entry, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateEntry(ctx, cfg)
 	}
@@ -36,6 +40,9 @@ func (a *API) CreateEntry(ctx context.Context, cfg *dcdriver.EntryConfig) (*dcdr
 }
 
 func (a *API) CreateEntryGroup(ctx context.Context, cfg *dcdriver.EntryGroupConfig) (*dcdriver.EntryGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateEntryGroup(ctx, cfg)
 	}
@@ -46,6 +53,9 @@ func (a *API) CreateEntryGroup(ctx context.Context, cfg *dcdriver.EntryGroupConf
 }
 
 func (a *API) CreateTag(ctx context.Context, cfg *dcdriver.TagConfig) (*dcdriver.Tag, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateTag(ctx, cfg)
 	}
@@ -56,6 +66,9 @@ func (a *API) CreateTag(ctx context.Context, cfg *dcdriver.TagConfig) (*dcdriver
 }
 
 func (a *API) CreateTagTemplate(ctx context.Context, cfg *dcdriver.TagTemplateConfig) (*dcdriver.TagTemplate, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateTagTemplate(ctx, cfg)
 	}
@@ -66,6 +79,9 @@ func (a *API) CreateTagTemplate(ctx context.Context, cfg *dcdriver.TagTemplateCo
 }
 
 func (a *API) CreateTagTemplateField(ctx context.Context, cfg *dcdriver.TagTemplateFieldConfig) (*dcdriver.TagTemplate, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateTagTemplateField(ctx, cfg)
 	}
@@ -78,6 +94,9 @@ func (a *API) CreateTagTemplateField(ctx context.Context, cfg *dcdriver.TagTempl
 }
 
 func (a *API) DeleteEntry(ctx context.Context, project string, location string, entryGroup string, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteEntry(ctx, project, location, entryGroup, id)
 	}
@@ -90,6 +109,9 @@ func (a *API) DeleteEntry(ctx context.Context, project string, location string, 
 }
 
 func (a *API) DeleteEntryGroup(ctx context.Context, project string, location string, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteEntryGroup(ctx, project, location, id)
 	}
@@ -100,6 +122,9 @@ func (a *API) DeleteEntryGroup(ctx context.Context, project string, location str
 }
 
 func (a *API) DeleteTag(ctx context.Context, parent *dcdriver.TagParent, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteTag(ctx, parent, id)
 	}
@@ -110,6 +135,9 @@ func (a *API) DeleteTag(ctx context.Context, parent *dcdriver.TagParent, id stri
 }
 
 func (a *API) DeleteTagTemplate(ctx context.Context, project string, location string, id string, force bool) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteTagTemplate(ctx, project, location, id, force)
 	}
@@ -122,6 +150,9 @@ func (a *API) DeleteTagTemplate(ctx context.Context, project string, location st
 }
 
 func (a *API) DeleteTagTemplateField(ctx context.Context, project string, location string, template string, fieldID string, arg5 bool) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteTagTemplateField(ctx, project, location, template, fieldID, arg5)
 	}
@@ -136,6 +167,9 @@ func (a *API) DeleteTagTemplateField(ctx context.Context, project string, locati
 }
 
 func (a *API) GetEntry(ctx context.Context, project string, location string, entryGroup string, id string) (*dcdriver.Entry, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetEntry(ctx, project, location, entryGroup, id)
 	}
@@ -150,6 +184,9 @@ func (a *API) GetEntry(ctx context.Context, project string, location string, ent
 }
 
 func (a *API) GetEntryGroup(ctx context.Context, project string, location string, id string) (*dcdriver.EntryGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetEntryGroup(ctx, project, location, id)
 	}
@@ -162,6 +199,9 @@ func (a *API) GetEntryGroup(ctx context.Context, project string, location string
 }
 
 func (a *API) GetTagTemplate(ctx context.Context, project string, location string, id string) (*dcdriver.TagTemplate, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetTagTemplate(ctx, project, location, id)
 	}
@@ -174,6 +214,9 @@ func (a *API) GetTagTemplate(ctx context.Context, project string, location strin
 }
 
 func (a *API) ListEntries(ctx context.Context, project string, location string, entryGroup string) ([]dcdriver.Entry, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListEntries(ctx, project, location, entryGroup)
 	}
@@ -188,6 +231,9 @@ func (a *API) ListEntries(ctx context.Context, project string, location string, 
 }
 
 func (a *API) ListEntryGroups(ctx context.Context, project string, location string) ([]dcdriver.EntryGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListEntryGroups(ctx, project, location)
 	}
@@ -200,6 +246,9 @@ func (a *API) ListEntryGroups(ctx context.Context, project string, location stri
 }
 
 func (a *API) ListTags(ctx context.Context, parent *dcdriver.TagParent) ([]dcdriver.Tag, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTags(ctx, parent)
 	}
@@ -210,6 +259,9 @@ func (a *API) ListTags(ctx context.Context, parent *dcdriver.TagParent) ([]dcdri
 }
 
 func (a *API) PatchEntry(ctx context.Context, cfg *dcdriver.EntryConfig, mask []string) (*dcdriver.Entry, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PatchEntry(ctx, cfg, mask)
 	}
@@ -220,6 +272,9 @@ func (a *API) PatchEntry(ctx context.Context, cfg *dcdriver.EntryConfig, mask []
 }
 
 func (a *API) PatchEntryGroup(ctx context.Context, cfg *dcdriver.EntryGroupConfig, mask []string) (*dcdriver.EntryGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PatchEntryGroup(ctx, cfg, mask)
 	}
@@ -230,6 +285,9 @@ func (a *API) PatchEntryGroup(ctx context.Context, cfg *dcdriver.EntryGroupConfi
 }
 
 func (a *API) PatchTag(ctx context.Context, cfg *dcdriver.TagConfig, mask []string) (*dcdriver.Tag, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PatchTag(ctx, cfg, mask)
 	}
@@ -240,6 +298,9 @@ func (a *API) PatchTag(ctx context.Context, cfg *dcdriver.TagConfig, mask []stri
 }
 
 func (a *API) PatchTagTemplate(ctx context.Context, cfg *dcdriver.TagTemplateConfig, mask []string) (*dcdriver.TagTemplate, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PatchTagTemplate(ctx, cfg, mask)
 	}
@@ -252,6 +313,9 @@ func (a *API) PatchTagTemplate(ctx context.Context, cfg *dcdriver.TagTemplateCon
 }
 
 func (a *API) PatchTagTemplateField(ctx context.Context, cfg *dcdriver.TagTemplateFieldConfig, mask []string) (*dcdriver.TagTemplate, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PatchTagTemplateField(ctx, cfg, mask)
 	}

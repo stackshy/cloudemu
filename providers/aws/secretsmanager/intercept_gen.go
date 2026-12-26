@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CancelRotateSecret(ctx context.Context, name string) (*driver.SecretInfo, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CancelRotateSecret(ctx, name)
 	}
@@ -38,6 +42,9 @@ func (a *API) CancelRotateSecret(ctx context.Context, name string) (*driver.Secr
 }
 
 func (a *API) CreateSecret(ctx context.Context, cfg driver.SecretConfig, value []byte) (*driver.SecretInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateSecret(ctx, cfg, value)
 	}
@@ -48,6 +55,9 @@ func (a *API) CreateSecret(ctx context.Context, cfg driver.SecretConfig, value [
 }
 
 func (a *API) DeleteResourcePolicy(ctx context.Context, name string) (*driver.SecretInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteResourcePolicy(ctx, name)
 	}
@@ -58,6 +68,9 @@ func (a *API) DeleteResourcePolicy(ctx context.Context, name string) (*driver.Se
 }
 
 func (a *API) DeleteSecret(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteSecret(ctx, name)
 	}
@@ -68,6 +81,9 @@ func (a *API) DeleteSecret(ctx context.Context, name string) error {
 }
 
 func (a *API) DeleteSecretWithOptions(ctx context.Context, name string, recoveryWindow *int64, force bool) (*driver.SecretInfo, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteSecretWithOptions(ctx, name, recoveryWindow, force)
 	}
@@ -82,6 +98,9 @@ func (a *API) DeleteSecretWithOptions(ctx context.Context, name string, recovery
 }
 
 func (a *API) GetResourcePolicy(ctx context.Context, name string) (*driver.SecretInfo, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetResourcePolicy(ctx, name)
 	}
@@ -94,6 +113,9 @@ func (a *API) GetResourcePolicy(ctx context.Context, name string) (*driver.Secre
 }
 
 func (a *API) GetSecret(ctx context.Context, name string) (*driver.SecretInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetSecret(ctx, name)
 	}
@@ -104,6 +126,9 @@ func (a *API) GetSecret(ctx context.Context, name string) (*driver.SecretInfo, e
 }
 
 func (a *API) GetSecretValue(ctx context.Context, name string, versionID string) (*driver.SecretVersion, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetSecretValue(ctx, name, versionID)
 	}
@@ -116,6 +141,9 @@ func (a *API) GetSecretValue(ctx context.Context, name string, versionID string)
 }
 
 func (a *API) GetSecretValueStage(ctx context.Context, name string, versionID string, stage string) (*driver.SecretVersion, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetSecretValueStage(ctx, name, versionID, stage)
 	}
@@ -128,6 +156,9 @@ func (a *API) GetSecretValueStage(ctx context.Context, name string, versionID st
 }
 
 func (a *API) ListSecretVersions(ctx context.Context, name string) ([]driver.SecretVersion, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListSecretVersions(ctx, name)
 	}
@@ -138,6 +169,9 @@ func (a *API) ListSecretVersions(ctx context.Context, name string) ([]driver.Sec
 }
 
 func (a *API) ListSecrets(ctx context.Context) ([]driver.SecretInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListSecrets(ctx)
 	}
@@ -148,6 +182,9 @@ func (a *API) ListSecrets(ctx context.Context) ([]driver.SecretInfo, error) {
 }
 
 func (a *API) ListSecretsPage(ctx context.Context, opts *driver.ListSecretsOptions) (*driver.ListSecretsResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListSecretsPage(ctx, opts)
 	}
@@ -158,6 +195,9 @@ func (a *API) ListSecretsPage(ctx context.Context, opts *driver.ListSecretsOptio
 }
 
 func (a *API) ListSecretsWithOptions(ctx context.Context, includePlannedDeletion bool) ([]driver.SecretInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListSecretsWithOptions(ctx, includePlannedDeletion)
 	}
@@ -170,6 +210,9 @@ func (a *API) ListSecretsWithOptions(ctx context.Context, includePlannedDeletion
 }
 
 func (a *API) MarkVersionBinary(ctx context.Context, name string, versionID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.MarkVersionBinary(ctx, name, versionID)
 	}
@@ -180,6 +223,9 @@ func (a *API) MarkVersionBinary(ctx context.Context, name string, versionID stri
 }
 
 func (a *API) PutResourcePolicy(ctx context.Context, name string, policy string) (*driver.SecretInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutResourcePolicy(ctx, name, policy)
 	}
@@ -192,6 +238,9 @@ func (a *API) PutResourcePolicy(ctx context.Context, name string, policy string)
 }
 
 func (a *API) PutSecretValue(ctx context.Context, name string, value []byte) (*driver.SecretVersion, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutSecretValue(ctx, name, value)
 	}
@@ -204,6 +253,9 @@ func (a *API) PutSecretValue(ctx context.Context, name string, value []byte) (*d
 }
 
 func (a *API) PutSecretValueStaged(ctx context.Context, name string, value []byte, clientRequestToken string, versionStages []string) (*driver.SecretVersion, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutSecretValueStaged(ctx, name, value, clientRequestToken, versionStages)
 	}
@@ -218,6 +270,9 @@ func (a *API) PutSecretValueStaged(ctx context.Context, name string, value []byt
 }
 
 func (a *API) RemoveRegionsFromReplication(ctx context.Context, name string, regions []string) (*driver.SecretInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RemoveRegionsFromReplication(ctx, name, regions)
 	}
@@ -230,6 +285,9 @@ func (a *API) RemoveRegionsFromReplication(ctx context.Context, name string, reg
 }
 
 func (a *API) ReplicateSecretToRegions(ctx context.Context, name string, regions []driver.SecretReplicaRegion, arg3 bool) (*driver.SecretInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ReplicateSecretToRegions(ctx, name, regions, arg3)
 	}
@@ -242,6 +300,9 @@ func (a *API) ReplicateSecretToRegions(ctx context.Context, name string, regions
 }
 
 func (a *API) RestoreSecret(ctx context.Context, name string) (*driver.SecretInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RestoreSecret(ctx, name)
 	}
@@ -252,6 +313,9 @@ func (a *API) RestoreSecret(ctx context.Context, name string) (*driver.SecretInf
 }
 
 func (a *API) RotateSecret(ctx context.Context, name string, rotationLambdaARN string, rules driver.SecretRotationRules, rotateImmediately bool) (*driver.SecretVersion, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RotateSecret(ctx, name, rotationLambdaARN, rules, rotateImmediately)
 	}
@@ -266,6 +330,9 @@ func (a *API) RotateSecret(ctx context.Context, name string, rotationLambdaARN s
 }
 
 func (a *API) SecretDeletionDate(ctx context.Context, name string) (string, bool) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SecretDeletionDate(ctx, name)
 	}
@@ -276,6 +343,9 @@ func (a *API) SecretDeletionDate(ctx context.Context, name string) (string, bool
 }
 
 func (a *API) SecretMetadata(ctx context.Context, name string) (*driver.SecretInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SecretMetadata(ctx, name)
 	}
@@ -286,6 +356,9 @@ func (a *API) SecretMetadata(ctx context.Context, name string) (*driver.SecretIn
 }
 
 func (a *API) SecretRotationDetails(ctx context.Context, name string) (*driver.SecretRotationInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SecretRotationDetails(ctx, name)
 	}
@@ -298,6 +371,9 @@ func (a *API) SecretRotationDetails(ctx context.Context, name string) (*driver.S
 }
 
 func (a *API) SecretVersionStages(ctx context.Context, name string) (map[string][]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SecretVersionStages(ctx, name)
 	}
@@ -308,6 +384,9 @@ func (a *API) SecretVersionStages(ctx context.Context, name string) (map[string]
 }
 
 func (a *API) StopReplicationToReplica(ctx context.Context, name string) (*driver.SecretInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StopReplicationToReplica(ctx, name)
 	}
@@ -320,6 +399,9 @@ func (a *API) StopReplicationToReplica(ctx context.Context, name string) (*drive
 }
 
 func (a *API) TagSecret(ctx context.Context, name string, tags map[string]string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TagSecret(ctx, name, tags)
 	}
@@ -330,6 +412,9 @@ func (a *API) TagSecret(ctx context.Context, name string, tags map[string]string
 }
 
 func (a *API) UntagSecret(ctx context.Context, name string, keys []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UntagSecret(ctx, name, keys)
 	}
@@ -340,6 +425,9 @@ func (a *API) UntagSecret(ctx context.Context, name string, keys []string) error
 }
 
 func (a *API) UpdateSecret(ctx context.Context, name string, description string, value []byte) (*driver.SecretInfo, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateSecret(ctx, name, description, value)
 	}
@@ -352,6 +440,9 @@ func (a *API) UpdateSecret(ctx context.Context, name string, description string,
 }
 
 func (a *API) UpdateSecretVersionStage(ctx context.Context, name string, versionStage string, removeFrom string, moveTo string) (*driver.SecretInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateSecretVersionStage(ctx, name, versionStage, removeFrom, moveTo)
 	}

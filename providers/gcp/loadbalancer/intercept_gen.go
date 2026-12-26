@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) AddGCPSecurityPolicyRule(ctx context.Context, scope string, policy string, rule map[string]any) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AddGCPSecurityPolicyRule(ctx, scope, policy, rule)
 	}
@@ -36,6 +40,9 @@ func (a *API) AddGCPSecurityPolicyRule(ctx context.Context, scope string, policy
 }
 
 func (a *API) AttachGCPNetworkEndpoints(ctx context.Context, scope string, group string, endpoints []map[string]any) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AttachGCPNetworkEndpoints(ctx, scope, group, endpoints)
 	}
@@ -46,6 +53,9 @@ func (a *API) AttachGCPNetworkEndpoints(ctx context.Context, scope string, group
 }
 
 func (a *API) ConnectGCPServiceAttachment(ctx context.Context, region string, name string, ep driver.GCPPSCEndpoint) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ConnectGCPServiceAttachment(ctx, region, name, ep)
 	}
@@ -58,6 +68,9 @@ func (a *API) ConnectGCPServiceAttachment(ctx context.Context, region string, na
 }
 
 func (a *API) CreateListener(ctx context.Context, cfg driver.ListenerConfig) (*driver.ListenerInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateListener(ctx, cfg)
 	}
@@ -68,6 +81,9 @@ func (a *API) CreateListener(ctx context.Context, cfg driver.ListenerConfig) (*d
 }
 
 func (a *API) CreateLoadBalancer(ctx context.Context, cfg driver.LBConfig) (*driver.LBInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateLoadBalancer(ctx, cfg)
 	}
@@ -78,6 +94,9 @@ func (a *API) CreateLoadBalancer(ctx context.Context, cfg driver.LBConfig) (*dri
 }
 
 func (a *API) CreateRule(ctx context.Context, cfg driver.RuleConfig) (*driver.RuleInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateRule(ctx, cfg)
 	}
@@ -88,6 +107,9 @@ func (a *API) CreateRule(ctx context.Context, cfg driver.RuleConfig) (*driver.Ru
 }
 
 func (a *API) CreateTargetGroup(ctx context.Context, cfg driver.TargetGroupConfig) (*driver.TargetGroupInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateTargetGroup(ctx, cfg)
 	}
@@ -98,6 +120,9 @@ func (a *API) CreateTargetGroup(ctx context.Context, cfg driver.TargetGroupConfi
 }
 
 func (a *API) DeleteGCPBackendBucket(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteGCPBackendBucket(ctx, name)
 	}
@@ -108,6 +133,9 @@ func (a *API) DeleteGCPBackendBucket(ctx context.Context, name string) error {
 }
 
 func (a *API) DeleteGCPResource(ctx context.Context, collection string, scope string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteGCPResource(ctx, collection, scope, name)
 	}
@@ -118,6 +146,9 @@ func (a *API) DeleteGCPResource(ctx context.Context, collection string, scope st
 }
 
 func (a *API) DeleteGCPServiceAttachment(ctx context.Context, region string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteGCPServiceAttachment(ctx, region, name)
 	}
@@ -128,6 +159,9 @@ func (a *API) DeleteGCPServiceAttachment(ctx context.Context, region string, nam
 }
 
 func (a *API) DeleteListener(ctx context.Context, arn string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteListener(ctx, arn)
 	}
@@ -138,6 +172,9 @@ func (a *API) DeleteListener(ctx context.Context, arn string) error {
 }
 
 func (a *API) DeleteLoadBalancer(ctx context.Context, arn string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteLoadBalancer(ctx, arn)
 	}
@@ -148,6 +185,9 @@ func (a *API) DeleteLoadBalancer(ctx context.Context, arn string) error {
 }
 
 func (a *API) DeleteRule(ctx context.Context, ruleARN string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteRule(ctx, ruleARN)
 	}
@@ -158,6 +198,9 @@ func (a *API) DeleteRule(ctx context.Context, ruleARN string) error {
 }
 
 func (a *API) DeleteTargetGroup(ctx context.Context, arn string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteTargetGroup(ctx, arn)
 	}
@@ -168,6 +211,9 @@ func (a *API) DeleteTargetGroup(ctx context.Context, arn string) error {
 }
 
 func (a *API) DeregisterTargets(ctx context.Context, targetGroupARN string, targets []driver.Target) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeregisterTargets(ctx, targetGroupARN, targets)
 	}
@@ -178,6 +224,9 @@ func (a *API) DeregisterTargets(ctx context.Context, targetGroupARN string, targ
 }
 
 func (a *API) DescribeListeners(ctx context.Context, lbARN string) ([]driver.ListenerInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeListeners(ctx, lbARN)
 	}
@@ -188,6 +237,9 @@ func (a *API) DescribeListeners(ctx context.Context, lbARN string) ([]driver.Lis
 }
 
 func (a *API) DescribeLoadBalancers(ctx context.Context, arns []string) ([]driver.LBInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeLoadBalancers(ctx, arns)
 	}
@@ -198,6 +250,9 @@ func (a *API) DescribeLoadBalancers(ctx context.Context, arns []string) ([]drive
 }
 
 func (a *API) DescribeRules(ctx context.Context, listenerARN string) ([]driver.RuleInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeRules(ctx, listenerARN)
 	}
@@ -208,6 +263,9 @@ func (a *API) DescribeRules(ctx context.Context, listenerARN string) ([]driver.R
 }
 
 func (a *API) DescribeTargetGroups(ctx context.Context, arns []string) ([]driver.TargetGroupInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeTargetGroups(ctx, arns)
 	}
@@ -220,6 +278,9 @@ func (a *API) DescribeTargetGroups(ctx context.Context, arns []string) ([]driver
 }
 
 func (a *API) DescribeTargetHealth(ctx context.Context, targetGroupARN string) ([]driver.TargetHealth, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeTargetHealth(ctx, targetGroupARN)
 	}
@@ -232,6 +293,9 @@ func (a *API) DescribeTargetHealth(ctx context.Context, targetGroupARN string) (
 }
 
 func (a *API) DetachGCPNetworkEndpoints(ctx context.Context, scope string, group string, endpoints []map[string]any) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DetachGCPNetworkEndpoints(ctx, scope, group, endpoints)
 	}
@@ -242,6 +306,9 @@ func (a *API) DetachGCPNetworkEndpoints(ctx context.Context, scope string, group
 }
 
 func (a *API) DisconnectGCPServiceAttachment(ctx context.Context, region string, name string, pscConnectionID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DisconnectGCPServiceAttachment(ctx, region, name, pscConnectionID)
 	}
@@ -256,6 +323,9 @@ func (a *API) DisconnectGCPServiceAttachment(ctx context.Context, region string,
 }
 
 func (a *API) GCPPSCConnectionStatus(ctx context.Context, region string, name string, pscConnectionID string) string {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GCPPSCConnectionStatus(ctx, region, name, pscConnectionID)
 	}
@@ -270,6 +340,9 @@ func (a *API) GCPPSCConnectionStatus(ctx context.Context, region string, name st
 }
 
 func (a *API) GetGCPBackendBucket(ctx context.Context, name string) (*driver.GCPResource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetGCPBackendBucket(ctx, name)
 	}
@@ -280,6 +353,9 @@ func (a *API) GetGCPBackendBucket(ctx context.Context, name string) (*driver.GCP
 }
 
 func (a *API) GetGCPResource(ctx context.Context, collection string, scope string, name string) (*driver.GCPResource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetGCPResource(ctx, collection, scope, name)
 	}
@@ -292,6 +368,9 @@ func (a *API) GetGCPResource(ctx context.Context, collection string, scope strin
 }
 
 func (a *API) GetGCPSecurityPolicyRule(ctx context.Context, scope string, policy string, priority int) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetGCPSecurityPolicyRule(ctx, scope, policy, priority)
 	}
@@ -304,6 +383,9 @@ func (a *API) GetGCPSecurityPolicyRule(ctx context.Context, scope string, policy
 }
 
 func (a *API) GetGCPServiceAttachment(ctx context.Context, region string, name string) (*driver.GCPResource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetGCPServiceAttachment(ctx, region, name)
 	}
@@ -316,6 +398,9 @@ func (a *API) GetGCPServiceAttachment(ctx context.Context, region string, name s
 }
 
 func (a *API) GetLBAttributes(ctx context.Context, lbARN string) (*driver.LBAttributes, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetLBAttributes(ctx, lbARN)
 	}
@@ -326,6 +411,9 @@ func (a *API) GetLBAttributes(ctx context.Context, lbARN string) (*driver.LBAttr
 }
 
 func (a *API) InsertGCPBackendBucket(ctx context.Context, res driver.GCPResource) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.InsertGCPBackendBucket(ctx, res)
 	}
@@ -336,6 +424,9 @@ func (a *API) InsertGCPBackendBucket(ctx context.Context, res driver.GCPResource
 }
 
 func (a *API) InsertGCPServiceAttachment(ctx context.Context, res driver.GCPResource) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.InsertGCPServiceAttachment(ctx, res)
 	}
@@ -346,6 +437,9 @@ func (a *API) InsertGCPServiceAttachment(ctx context.Context, res driver.GCPReso
 }
 
 func (a *API) ListGCPBackendBuckets(ctx context.Context) ([]driver.GCPResource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListGCPBackendBuckets(ctx)
 	}
@@ -356,6 +450,9 @@ func (a *API) ListGCPBackendBuckets(ctx context.Context) ([]driver.GCPResource, 
 }
 
 func (a *API) ListGCPNetworkEndpoints(ctx context.Context, scope string, group string) ([]map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListGCPNetworkEndpoints(ctx, scope, group)
 	}
@@ -368,6 +465,9 @@ func (a *API) ListGCPNetworkEndpoints(ctx context.Context, scope string, group s
 }
 
 func (a *API) ListGCPResources(ctx context.Context, collection string, scope string) ([]driver.GCPResource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListGCPResources(ctx, collection, scope)
 	}
@@ -380,6 +480,9 @@ func (a *API) ListGCPResources(ctx context.Context, collection string, scope str
 }
 
 func (a *API) ListGCPServiceAttachments(ctx context.Context, region string) ([]driver.GCPResource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListGCPServiceAttachments(ctx, region)
 	}
@@ -392,6 +495,9 @@ func (a *API) ListGCPServiceAttachments(ctx context.Context, region string) ([]d
 }
 
 func (a *API) ModifyListener(ctx context.Context, input driver.ModifyListenerInput) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ModifyListener(ctx, input)
 	}
@@ -402,6 +508,9 @@ func (a *API) ModifyListener(ctx context.Context, input driver.ModifyListenerInp
 }
 
 func (a *API) PatchGCPBackendService(ctx context.Context, name string, mutate func(*driver.TargetGroupInfo)) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PatchGCPBackendService(ctx, name, mutate)
 	}
@@ -412,6 +521,9 @@ func (a *API) PatchGCPBackendService(ctx context.Context, name string, mutate fu
 }
 
 func (a *API) PatchGCPForwardingRule(ctx context.Context, name string, mutate func(*driver.LBInfo) error) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PatchGCPForwardingRule(ctx, name, mutate)
 	}
@@ -422,6 +534,9 @@ func (a *API) PatchGCPForwardingRule(ctx context.Context, name string, mutate fu
 }
 
 func (a *API) PatchGCPSecurityPolicyRule(ctx context.Context, scope string, policy string, priority int, rule map[string]any) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PatchGCPSecurityPolicyRule(ctx, scope, policy, priority, rule)
 	}
@@ -436,6 +551,9 @@ func (a *API) PatchGCPSecurityPolicyRule(ctx context.Context, scope string, poli
 }
 
 func (a *API) PutGCPResource(ctx context.Context, res driver.GCPResource) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutGCPResource(ctx, res)
 	}
@@ -446,6 +564,9 @@ func (a *API) PutGCPResource(ctx context.Context, res driver.GCPResource) error 
 }
 
 func (a *API) PutLBAttributes(ctx context.Context, lbARN string, attrs driver.LBAttributes) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutLBAttributes(ctx, lbARN, attrs)
 	}
@@ -456,6 +577,9 @@ func (a *API) PutLBAttributes(ctx context.Context, lbARN string, attrs driver.LB
 }
 
 func (a *API) RegisterTargets(ctx context.Context, targetGroupARN string, targets []driver.Target) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RegisterTargets(ctx, targetGroupARN, targets)
 	}
@@ -466,6 +590,9 @@ func (a *API) RegisterTargets(ctx context.Context, targetGroupARN string, target
 }
 
 func (a *API) RemoveGCPSecurityPolicyRule(ctx context.Context, scope string, policy string, priority int) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RemoveGCPSecurityPolicyRule(ctx, scope, policy, priority)
 	}
@@ -478,6 +605,9 @@ func (a *API) RemoveGCPSecurityPolicyRule(ctx context.Context, scope string, pol
 }
 
 func (a *API) SetTargetHealth(ctx context.Context, targetGroupARN string, targetID string, state string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SetTargetHealth(ctx, targetGroupARN, targetID, state)
 	}
@@ -490,6 +620,9 @@ func (a *API) SetTargetHealth(ctx context.Context, targetGroupARN string, target
 }
 
 func (a *API) UpdateGCPBackendBucket(ctx context.Context, name string, mutate func(*driver.GCPResource) error) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateGCPBackendBucket(ctx, name, mutate)
 	}
@@ -500,6 +633,9 @@ func (a *API) UpdateGCPBackendBucket(ctx context.Context, name string, mutate fu
 }
 
 func (a *API) UpdateGCPResource(ctx context.Context, collection string, scope string, name string, mutate func(*driver.GCPResource)) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateGCPResource(ctx, collection, scope, name, mutate)
 	}
@@ -512,6 +648,9 @@ func (a *API) UpdateGCPResource(ctx context.Context, collection string, scope st
 }
 
 func (a *API) UpdateGCPServiceAttachment(ctx context.Context, region string, name string, mutate func(*driver.GCPResource) error) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateGCPServiceAttachment(ctx, region, name, mutate)
 	}
@@ -522,6 +661,9 @@ func (a *API) UpdateGCPServiceAttachment(ctx context.Context, region string, nam
 }
 
 func (a *API) ValidateGCPBody(ctx context.Context, collection string, body map[string]any, insert bool) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ValidateGCPBody(ctx, collection, body, insert)
 	}

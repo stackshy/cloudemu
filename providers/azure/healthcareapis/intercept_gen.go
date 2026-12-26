@@ -7,11 +7,12 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -25,6 +26,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateOrUpdateDicom(ctx context.Context, sub string, rg string, workspace string, name string, location string, in *DicomInput) (DicomService, bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateOrUpdateDicom(ctx, sub, rg, workspace, name, location, in)
 	}
@@ -39,6 +43,9 @@ func (a *API) CreateOrUpdateDicom(ctx context.Context, sub string, rg string, wo
 }
 
 func (a *API) CreateOrUpdateFhir(ctx context.Context, sub string, rg string, workspace string, name string, location string, in *FhirInput) (FhirService, bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateOrUpdateFhir(ctx, sub, rg, workspace, name, location, in)
 	}
@@ -53,6 +60,9 @@ func (a *API) CreateOrUpdateFhir(ctx context.Context, sub string, rg string, wor
 }
 
 func (a *API) CreateOrUpdateWorkspace(ctx context.Context, sub string, rg string, name string, location string, in *WorkspaceInput) (Workspace, bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateOrUpdateWorkspace(ctx, sub, rg, name, location, in)
 	}
@@ -67,6 +77,9 @@ func (a *API) CreateOrUpdateWorkspace(ctx context.Context, sub string, rg string
 }
 
 func (a *API) DeleteDicom(ctx context.Context, sub string, rg string, workspace string, name string) (bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteDicom(ctx, sub, rg, workspace, name)
 	}
@@ -79,6 +92,9 @@ func (a *API) DeleteDicom(ctx context.Context, sub string, rg string, workspace 
 }
 
 func (a *API) DeleteFhir(ctx context.Context, sub string, rg string, workspace string, name string) (bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteFhir(ctx, sub, rg, workspace, name)
 	}
@@ -91,6 +107,9 @@ func (a *API) DeleteFhir(ctx context.Context, sub string, rg string, workspace s
 }
 
 func (a *API) DeleteWorkspace(ctx context.Context, sub string, rg string, name string) (bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteWorkspace(ctx, sub, rg, name)
 	}
@@ -101,6 +120,9 @@ func (a *API) DeleteWorkspace(ctx context.Context, sub string, rg string, name s
 }
 
 func (a *API) DiscoverWorkspaces(ctx context.Context) ([]Workspace, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DiscoverWorkspaces(ctx)
 	}
@@ -111,6 +133,9 @@ func (a *API) DiscoverWorkspaces(ctx context.Context) ([]Workspace, error) {
 }
 
 func (a *API) GetDicom(ctx context.Context, sub string, rg string, workspace string, name string) (DicomService, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetDicom(ctx, sub, rg, workspace, name)
 	}
@@ -123,6 +148,9 @@ func (a *API) GetDicom(ctx context.Context, sub string, rg string, workspace str
 }
 
 func (a *API) GetFhir(ctx context.Context, sub string, rg string, workspace string, name string) (FhirService, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetFhir(ctx, sub, rg, workspace, name)
 	}
@@ -135,6 +163,9 @@ func (a *API) GetFhir(ctx context.Context, sub string, rg string, workspace stri
 }
 
 func (a *API) GetWorkspace(ctx context.Context, sub string, rg string, name string) (Workspace, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetWorkspace(ctx, sub, rg, name)
 	}
@@ -145,6 +176,9 @@ func (a *API) GetWorkspace(ctx context.Context, sub string, rg string, name stri
 }
 
 func (a *API) ListDicomByWorkspace(ctx context.Context, sub string, rg string, workspace string) ([]DicomService, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListDicomByWorkspace(ctx, sub, rg, workspace)
 	}
@@ -157,6 +191,9 @@ func (a *API) ListDicomByWorkspace(ctx context.Context, sub string, rg string, w
 }
 
 func (a *API) ListFhirByWorkspace(ctx context.Context, sub string, rg string, workspace string) ([]FhirService, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListFhirByWorkspace(ctx, sub, rg, workspace)
 	}
@@ -169,6 +206,9 @@ func (a *API) ListFhirByWorkspace(ctx context.Context, sub string, rg string, wo
 }
 
 func (a *API) ListWorkspacesByResourceGroup(ctx context.Context, sub string, rg string) ([]Workspace, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListWorkspacesByResourceGroup(ctx, sub, rg)
 	}
@@ -181,6 +221,9 @@ func (a *API) ListWorkspacesByResourceGroup(ctx context.Context, sub string, rg 
 }
 
 func (a *API) ListWorkspacesBySubscription(ctx context.Context, sub string) ([]Workspace, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListWorkspacesBySubscription(ctx, sub)
 	}
@@ -191,6 +234,9 @@ func (a *API) ListWorkspacesBySubscription(ctx context.Context, sub string) ([]W
 }
 
 func (a *API) PurgeResourceGroup(ctx context.Context, sub string, rg string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PurgeResourceGroup(ctx, sub, rg)
 	}

@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	mkdriver "github.com/stackshy/cloudemu/v2/services/managedkafka/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateCluster(ctx context.Context, c *mkdriver.Cluster) (*mkdriver.Cluster, *mkdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateCluster(ctx, c)
 	}
@@ -38,6 +42,9 @@ func (a *API) CreateCluster(ctx context.Context, c *mkdriver.Cluster) (*mkdriver
 }
 
 func (a *API) CreateTopic(ctx context.Context, t *mkdriver.Topic) (*mkdriver.Topic, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateTopic(ctx, t)
 	}
@@ -48,6 +55,9 @@ func (a *API) CreateTopic(ctx context.Context, t *mkdriver.Topic) (*mkdriver.Top
 }
 
 func (a *API) DeleteCluster(ctx context.Context, project string, location string, id string) (*mkdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteCluster(ctx, project, location, id)
 	}
@@ -60,6 +70,9 @@ func (a *API) DeleteCluster(ctx context.Context, project string, location string
 }
 
 func (a *API) DeleteTopic(ctx context.Context, project string, location string, clusterID string, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteTopic(ctx, project, location, clusterID, id)
 	}
@@ -72,6 +85,9 @@ func (a *API) DeleteTopic(ctx context.Context, project string, location string, 
 }
 
 func (a *API) GetCluster(ctx context.Context, project string, location string, id string) (*mkdriver.Cluster, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetCluster(ctx, project, location, id)
 	}
@@ -84,6 +100,9 @@ func (a *API) GetCluster(ctx context.Context, project string, location string, i
 }
 
 func (a *API) GetOperation(ctx context.Context, name string) (*mkdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetOperation(ctx, name)
 	}
@@ -94,6 +113,9 @@ func (a *API) GetOperation(ctx context.Context, name string) (*mkdriver.Operatio
 }
 
 func (a *API) GetTopic(ctx context.Context, project string, location string, clusterID string, id string) (*mkdriver.Topic, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetTopic(ctx, project, location, clusterID, id)
 	}
@@ -108,6 +130,9 @@ func (a *API) GetTopic(ctx context.Context, project string, location string, clu
 }
 
 func (a *API) ListClusters(ctx context.Context, project string, location string) ([]mkdriver.Cluster, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListClusters(ctx, project, location)
 	}
@@ -120,6 +145,9 @@ func (a *API) ListClusters(ctx context.Context, project string, location string)
 }
 
 func (a *API) ListTopics(ctx context.Context, project string, location string, clusterID string) ([]mkdriver.Topic, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTopics(ctx, project, location, clusterID)
 	}
@@ -134,6 +162,9 @@ func (a *API) ListTopics(ctx context.Context, project string, location string, c
 }
 
 func (a *API) UpdateCluster(ctx context.Context, c *mkdriver.Cluster, mask []string) (*mkdriver.Cluster, *mkdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateCluster(ctx, c, mask)
 	}
@@ -146,6 +177,9 @@ func (a *API) UpdateCluster(ctx context.Context, c *mkdriver.Cluster, mask []str
 }
 
 func (a *API) UpdateTopic(ctx context.Context, t *mkdriver.Topic, mask []string) (*mkdriver.Topic, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateTopic(ctx, t, mask)
 	}

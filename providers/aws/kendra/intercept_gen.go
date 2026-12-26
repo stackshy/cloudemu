@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/kendra/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) BatchDeleteDocument(ctx context.Context, in *driver.DeleteDocumentsInput) ([]driver.FailedDocument, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.BatchDeleteDocument(ctx, in)
 	}
@@ -36,6 +40,9 @@ func (a *API) BatchDeleteDocument(ctx context.Context, in *driver.DeleteDocument
 }
 
 func (a *API) BatchDeleteFeaturedResultsSet(ctx context.Context, indexID string, ids []string) ([]driver.BatchDeleteError, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.BatchDeleteFeaturedResultsSet(ctx, indexID, ids)
 	}
@@ -48,6 +55,9 @@ func (a *API) BatchDeleteFeaturedResultsSet(ctx context.Context, indexID string,
 }
 
 func (a *API) BatchGetDocumentStatus(ctx context.Context, indexID string, docs []driver.DocumentInfo) (*driver.DocumentStatusResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.BatchGetDocumentStatus(ctx, indexID, docs)
 	}
@@ -60,6 +70,9 @@ func (a *API) BatchGetDocumentStatus(ctx context.Context, indexID string, docs [
 }
 
 func (a *API) BatchPutDocument(ctx context.Context, in *driver.PutDocumentsInput) ([]driver.FailedDocument, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.BatchPutDocument(ctx, in)
 	}
@@ -70,6 +83,9 @@ func (a *API) BatchPutDocument(ctx context.Context, in *driver.PutDocumentsInput
 }
 
 func (a *API) ClearQuerySuggestions(ctx context.Context, indexID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ClearQuerySuggestions(ctx, indexID)
 	}
@@ -80,6 +96,9 @@ func (a *API) ClearQuerySuggestions(ctx context.Context, indexID string) error {
 }
 
 func (a *API) CreateAccessControlConfiguration(ctx context.Context, in *driver.CreateAccessControlInput) (*driver.AccessControlConfiguration, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateAccessControlConfiguration(ctx, in)
 	}
@@ -92,6 +111,9 @@ func (a *API) CreateAccessControlConfiguration(ctx context.Context, in *driver.C
 }
 
 func (a *API) CreateDataSource(ctx context.Context, in *driver.CreateDataSourceInput) (*driver.DataSource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateDataSource(ctx, in)
 	}
@@ -102,6 +124,9 @@ func (a *API) CreateDataSource(ctx context.Context, in *driver.CreateDataSourceI
 }
 
 func (a *API) CreateExperience(ctx context.Context, in *driver.CreateExperienceInput) (*driver.Experience, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateExperience(ctx, in)
 	}
@@ -112,6 +137,9 @@ func (a *API) CreateExperience(ctx context.Context, in *driver.CreateExperienceI
 }
 
 func (a *API) CreateFaq(ctx context.Context, in *driver.CreateFaqInput) (*driver.Faq, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateFaq(ctx, in)
 	}
@@ -122,6 +150,9 @@ func (a *API) CreateFaq(ctx context.Context, in *driver.CreateFaqInput) (*driver
 }
 
 func (a *API) CreateFeaturedResultsSet(ctx context.Context, in *driver.CreateFeaturedResultsSetInput) (*driver.FeaturedResultsSet, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateFeaturedResultsSet(ctx, in)
 	}
@@ -134,6 +165,9 @@ func (a *API) CreateFeaturedResultsSet(ctx context.Context, in *driver.CreateFea
 }
 
 func (a *API) CreateIndex(ctx context.Context, in *driver.CreateIndexInput) (*driver.Index, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateIndex(ctx, in)
 	}
@@ -144,6 +178,9 @@ func (a *API) CreateIndex(ctx context.Context, in *driver.CreateIndexInput) (*dr
 }
 
 func (a *API) CreateQuerySuggestionsBlockList(ctx context.Context, in *driver.CreateBlockListInput) (*driver.BlockList, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateQuerySuggestionsBlockList(ctx, in)
 	}
@@ -156,6 +193,9 @@ func (a *API) CreateQuerySuggestionsBlockList(ctx context.Context, in *driver.Cr
 }
 
 func (a *API) CreateThesaurus(ctx context.Context, in *driver.CreateThesaurusInput) (*driver.Thesaurus, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateThesaurus(ctx, in)
 	}
@@ -166,6 +206,9 @@ func (a *API) CreateThesaurus(ctx context.Context, in *driver.CreateThesaurusInp
 }
 
 func (a *API) DeleteAccessControlConfiguration(ctx context.Context, indexID string, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteAccessControlConfiguration(ctx, indexID, id)
 	}
@@ -176,6 +219,9 @@ func (a *API) DeleteAccessControlConfiguration(ctx context.Context, indexID stri
 }
 
 func (a *API) DeleteDataSource(ctx context.Context, indexID string, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteDataSource(ctx, indexID, id)
 	}
@@ -186,6 +232,9 @@ func (a *API) DeleteDataSource(ctx context.Context, indexID string, id string) e
 }
 
 func (a *API) DeleteExperience(ctx context.Context, indexID string, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteExperience(ctx, indexID, id)
 	}
@@ -196,6 +245,9 @@ func (a *API) DeleteExperience(ctx context.Context, indexID string, id string) e
 }
 
 func (a *API) DeleteFaq(ctx context.Context, indexID string, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteFaq(ctx, indexID, id)
 	}
@@ -206,6 +258,9 @@ func (a *API) DeleteFaq(ctx context.Context, indexID string, id string) error {
 }
 
 func (a *API) DeleteIndex(ctx context.Context, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteIndex(ctx, id)
 	}
@@ -216,6 +271,9 @@ func (a *API) DeleteIndex(ctx context.Context, id string) error {
 }
 
 func (a *API) DeletePrincipalMapping(ctx context.Context, in *driver.DeletePrincipalMappingInput) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeletePrincipalMapping(ctx, in)
 	}
@@ -226,6 +284,9 @@ func (a *API) DeletePrincipalMapping(ctx context.Context, in *driver.DeletePrinc
 }
 
 func (a *API) DeleteQuerySuggestionsBlockList(ctx context.Context, indexID string, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteQuerySuggestionsBlockList(ctx, indexID, id)
 	}
@@ -236,6 +297,9 @@ func (a *API) DeleteQuerySuggestionsBlockList(ctx context.Context, indexID strin
 }
 
 func (a *API) DeleteThesaurus(ctx context.Context, indexID string, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteThesaurus(ctx, indexID, id)
 	}
@@ -246,6 +310,9 @@ func (a *API) DeleteThesaurus(ctx context.Context, indexID string, id string) er
 }
 
 func (a *API) DescribeAccessControlConfiguration(ctx context.Context, indexID string, id string) (*driver.AccessControlConfiguration, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeAccessControlConfiguration(ctx, indexID, id)
 	}
@@ -258,6 +325,9 @@ func (a *API) DescribeAccessControlConfiguration(ctx context.Context, indexID st
 }
 
 func (a *API) DescribeDataSource(ctx context.Context, indexID string, id string) (*driver.DataSource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeDataSource(ctx, indexID, id)
 	}
@@ -270,6 +340,9 @@ func (a *API) DescribeDataSource(ctx context.Context, indexID string, id string)
 }
 
 func (a *API) DescribeExperience(ctx context.Context, indexID string, id string) (*driver.Experience, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeExperience(ctx, indexID, id)
 	}
@@ -282,6 +355,9 @@ func (a *API) DescribeExperience(ctx context.Context, indexID string, id string)
 }
 
 func (a *API) DescribeFaq(ctx context.Context, indexID string, id string) (*driver.Faq, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeFaq(ctx, indexID, id)
 	}
@@ -292,6 +368,9 @@ func (a *API) DescribeFaq(ctx context.Context, indexID string, id string) (*driv
 }
 
 func (a *API) DescribeFeaturedResultsSet(ctx context.Context, indexID string, id string) (*driver.FeaturedResultsSetView, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeFeaturedResultsSet(ctx, indexID, id)
 	}
@@ -304,6 +383,9 @@ func (a *API) DescribeFeaturedResultsSet(ctx context.Context, indexID string, id
 }
 
 func (a *API) DescribeIndex(ctx context.Context, id string) (*driver.Index, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeIndex(ctx, id)
 	}
@@ -314,6 +396,9 @@ func (a *API) DescribeIndex(ctx context.Context, id string) (*driver.Index, erro
 }
 
 func (a *API) DescribePrincipalMapping(ctx context.Context, indexID string, dataSourceID string, groupID string) (*driver.PrincipalMappingDescription, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribePrincipalMapping(ctx, indexID, dataSourceID, groupID)
 	}
@@ -328,6 +413,9 @@ func (a *API) DescribePrincipalMapping(ctx context.Context, indexID string, data
 }
 
 func (a *API) DescribeQuerySuggestionsBlockList(ctx context.Context, indexID string, id string) (*driver.BlockList, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeQuerySuggestionsBlockList(ctx, indexID, id)
 	}
@@ -340,6 +428,9 @@ func (a *API) DescribeQuerySuggestionsBlockList(ctx context.Context, indexID str
 }
 
 func (a *API) DescribeQuerySuggestionsConfig(ctx context.Context, indexID string) (*driver.SuggestionsConfig, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeQuerySuggestionsConfig(ctx, indexID)
 	}
@@ -352,6 +443,9 @@ func (a *API) DescribeQuerySuggestionsConfig(ctx context.Context, indexID string
 }
 
 func (a *API) DescribeThesaurus(ctx context.Context, indexID string, id string) (*driver.Thesaurus, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeThesaurus(ctx, indexID, id)
 	}
@@ -364,6 +458,9 @@ func (a *API) DescribeThesaurus(ctx context.Context, indexID string, id string) 
 }
 
 func (a *API) GetQuerySuggestions(ctx context.Context, in *driver.GetSuggestionsInput) (*driver.SuggestionsResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetQuerySuggestions(ctx, in)
 	}
@@ -376,6 +473,9 @@ func (a *API) GetQuerySuggestions(ctx context.Context, in *driver.GetSuggestions
 }
 
 func (a *API) ListAccessControlConfigurations(ctx context.Context, indexID string, page driver.Page) ([]driver.AccessControlConfiguration, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListAccessControlConfigurations(ctx, indexID, page)
 	}
@@ -388,6 +488,9 @@ func (a *API) ListAccessControlConfigurations(ctx context.Context, indexID strin
 }
 
 func (a *API) ListDataSourceSyncJobs(ctx context.Context, in *driver.ListSyncJobsInput) ([]driver.SyncJob, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListDataSourceSyncJobs(ctx, in)
 	}
@@ -400,6 +503,9 @@ func (a *API) ListDataSourceSyncJobs(ctx context.Context, in *driver.ListSyncJob
 }
 
 func (a *API) ListDataSources(ctx context.Context, indexID string, page driver.Page) ([]driver.DataSource, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListDataSources(ctx, indexID, page)
 	}
@@ -412,6 +518,9 @@ func (a *API) ListDataSources(ctx context.Context, indexID string, page driver.P
 }
 
 func (a *API) ListExperiences(ctx context.Context, indexID string, page driver.Page) ([]driver.Experience, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListExperiences(ctx, indexID, page)
 	}
@@ -424,6 +533,9 @@ func (a *API) ListExperiences(ctx context.Context, indexID string, page driver.P
 }
 
 func (a *API) ListFaqs(ctx context.Context, indexID string, page driver.Page) ([]driver.Faq, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListFaqs(ctx, indexID, page)
 	}
@@ -434,6 +546,9 @@ func (a *API) ListFaqs(ctx context.Context, indexID string, page driver.Page) ([
 }
 
 func (a *API) ListFeaturedResultsSets(ctx context.Context, indexID string, page driver.Page) ([]driver.FeaturedResultsSet, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListFeaturedResultsSets(ctx, indexID, page)
 	}
@@ -446,6 +561,9 @@ func (a *API) ListFeaturedResultsSets(ctx context.Context, indexID string, page 
 }
 
 func (a *API) ListGroupsOlderThanOrderingID(ctx context.Context, in *driver.ListGroupsInput) ([]driver.GroupSummary, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListGroupsOlderThanOrderingID(ctx, in)
 	}
@@ -458,6 +576,9 @@ func (a *API) ListGroupsOlderThanOrderingID(ctx context.Context, in *driver.List
 }
 
 func (a *API) ListIndices(ctx context.Context, page driver.Page) ([]driver.Index, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListIndices(ctx, page)
 	}
@@ -468,6 +589,9 @@ func (a *API) ListIndices(ctx context.Context, page driver.Page) ([]driver.Index
 }
 
 func (a *API) ListQuerySuggestionsBlockLists(ctx context.Context, indexID string, page driver.Page) ([]driver.BlockList, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListQuerySuggestionsBlockLists(ctx, indexID, page)
 	}
@@ -480,6 +604,9 @@ func (a *API) ListQuerySuggestionsBlockLists(ctx context.Context, indexID string
 }
 
 func (a *API) ListTagsForResource(ctx context.Context, resourceARN string) ([]driver.Tag, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTagsForResource(ctx, resourceARN)
 	}
@@ -490,6 +617,9 @@ func (a *API) ListTagsForResource(ctx context.Context, resourceARN string) ([]dr
 }
 
 func (a *API) ListThesauri(ctx context.Context, indexID string, page driver.Page) ([]driver.Thesaurus, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListThesauri(ctx, indexID, page)
 	}
@@ -502,6 +632,9 @@ func (a *API) ListThesauri(ctx context.Context, indexID string, page driver.Page
 }
 
 func (a *API) PutPrincipalMapping(ctx context.Context, in *driver.PutPrincipalMappingInput) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutPrincipalMapping(ctx, in)
 	}
@@ -512,6 +645,9 @@ func (a *API) PutPrincipalMapping(ctx context.Context, in *driver.PutPrincipalMa
 }
 
 func (a *API) Query(ctx context.Context, in *driver.QueryInput) (*driver.QueryOutput, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Query(ctx, in)
 	}
@@ -522,6 +658,9 @@ func (a *API) Query(ctx context.Context, in *driver.QueryInput) (*driver.QueryOu
 }
 
 func (a *API) Retrieve(ctx context.Context, in *driver.RetrieveInput) (*driver.RetrieveOutput, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Retrieve(ctx, in)
 	}
@@ -532,6 +671,9 @@ func (a *API) Retrieve(ctx context.Context, in *driver.RetrieveInput) (*driver.R
 }
 
 func (a *API) StartDataSourceSyncJob(ctx context.Context, indexID string, dataSourceID string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StartDataSourceSyncJob(ctx, indexID, dataSourceID)
 	}
@@ -544,6 +686,9 @@ func (a *API) StartDataSourceSyncJob(ctx context.Context, indexID string, dataSo
 }
 
 func (a *API) StopDataSourceSyncJob(ctx context.Context, indexID string, dataSourceID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StopDataSourceSyncJob(ctx, indexID, dataSourceID)
 	}
@@ -554,6 +699,9 @@ func (a *API) StopDataSourceSyncJob(ctx context.Context, indexID string, dataSou
 }
 
 func (a *API) TagResource(ctx context.Context, resourceARN string, tags []driver.Tag) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TagResource(ctx, resourceARN, tags)
 	}
@@ -564,6 +712,9 @@ func (a *API) TagResource(ctx context.Context, resourceARN string, tags []driver
 }
 
 func (a *API) UntagResource(ctx context.Context, resourceARN string, tagKeys []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UntagResource(ctx, resourceARN, tagKeys)
 	}
@@ -574,6 +725,9 @@ func (a *API) UntagResource(ctx context.Context, resourceARN string, tagKeys []s
 }
 
 func (a *API) UpdateAccessControlConfiguration(ctx context.Context, in *driver.UpdateAccessControlInput) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateAccessControlConfiguration(ctx, in)
 	}
@@ -584,6 +738,9 @@ func (a *API) UpdateAccessControlConfiguration(ctx context.Context, in *driver.U
 }
 
 func (a *API) UpdateDataSource(ctx context.Context, in *driver.UpdateDataSourceInput) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateDataSource(ctx, in)
 	}
@@ -594,6 +751,9 @@ func (a *API) UpdateDataSource(ctx context.Context, in *driver.UpdateDataSourceI
 }
 
 func (a *API) UpdateExperience(ctx context.Context, in *driver.UpdateExperienceInput) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateExperience(ctx, in)
 	}
@@ -604,6 +764,9 @@ func (a *API) UpdateExperience(ctx context.Context, in *driver.UpdateExperienceI
 }
 
 func (a *API) UpdateFeaturedResultsSet(ctx context.Context, in *driver.UpdateFeaturedResultsSetInput) (*driver.FeaturedResultsSet, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateFeaturedResultsSet(ctx, in)
 	}
@@ -616,6 +779,9 @@ func (a *API) UpdateFeaturedResultsSet(ctx context.Context, in *driver.UpdateFea
 }
 
 func (a *API) UpdateIndex(ctx context.Context, in *driver.UpdateIndexInput) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateIndex(ctx, in)
 	}
@@ -626,6 +792,9 @@ func (a *API) UpdateIndex(ctx context.Context, in *driver.UpdateIndexInput) erro
 }
 
 func (a *API) UpdateQuerySuggestionsBlockList(ctx context.Context, in *driver.UpdateBlockListInput) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateQuerySuggestionsBlockList(ctx, in)
 	}
@@ -636,6 +805,9 @@ func (a *API) UpdateQuerySuggestionsBlockList(ctx context.Context, in *driver.Up
 }
 
 func (a *API) UpdateQuerySuggestionsConfig(ctx context.Context, in *driver.UpdateSuggestionsConfigInput) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateQuerySuggestionsConfig(ctx, in)
 	}
@@ -646,6 +818,9 @@ func (a *API) UpdateQuerySuggestionsConfig(ctx context.Context, in *driver.Updat
 }
 
 func (a *API) UpdateThesaurus(ctx context.Context, in *driver.UpdateThesaurusInput) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateThesaurus(ctx, in)
 	}

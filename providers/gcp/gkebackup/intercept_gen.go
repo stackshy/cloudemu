@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	gkbdriver "github.com/stackshy/cloudemu/v2/services/gkebackup/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateBackupPlan(ctx context.Context, arg1 *gkbdriver.Config) (*gkbdriver.Resource, *gkbdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateBackupPlan(ctx, arg1)
 	}
@@ -38,6 +42,9 @@ func (a *API) CreateBackupPlan(ctx context.Context, arg1 *gkbdriver.Config) (*gk
 }
 
 func (a *API) CreateRestorePlan(ctx context.Context, arg1 *gkbdriver.Config) (*gkbdriver.Resource, *gkbdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateRestorePlan(ctx, arg1)
 	}
@@ -50,6 +57,9 @@ func (a *API) CreateRestorePlan(ctx context.Context, arg1 *gkbdriver.Config) (*g
 }
 
 func (a *API) DeleteBackupPlan(ctx context.Context, project string, location string, id string) (*gkbdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteBackupPlan(ctx, project, location, id)
 	}
@@ -62,6 +72,9 @@ func (a *API) DeleteBackupPlan(ctx context.Context, project string, location str
 }
 
 func (a *API) DeleteRestorePlan(ctx context.Context, project string, location string, id string) (*gkbdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteRestorePlan(ctx, project, location, id)
 	}
@@ -74,6 +87,9 @@ func (a *API) DeleteRestorePlan(ctx context.Context, project string, location st
 }
 
 func (a *API) GetBackupPlan(ctx context.Context, project string, location string, id string) (*gkbdriver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetBackupPlan(ctx, project, location, id)
 	}
@@ -86,6 +102,9 @@ func (a *API) GetBackupPlan(ctx context.Context, project string, location string
 }
 
 func (a *API) GetOperation(ctx context.Context, name string) (*gkbdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetOperation(ctx, name)
 	}
@@ -96,6 +115,9 @@ func (a *API) GetOperation(ctx context.Context, name string) (*gkbdriver.Operati
 }
 
 func (a *API) GetRestorePlan(ctx context.Context, project string, location string, id string) (*gkbdriver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetRestorePlan(ctx, project, location, id)
 	}
@@ -108,6 +130,9 @@ func (a *API) GetRestorePlan(ctx context.Context, project string, location strin
 }
 
 func (a *API) ListBackupPlans(ctx context.Context, project string, location string) ([]gkbdriver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListBackupPlans(ctx, project, location)
 	}
@@ -120,6 +145,9 @@ func (a *API) ListBackupPlans(ctx context.Context, project string, location stri
 }
 
 func (a *API) ListRestorePlans(ctx context.Context, project string, location string) ([]gkbdriver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListRestorePlans(ctx, project, location)
 	}
@@ -132,6 +160,9 @@ func (a *API) ListRestorePlans(ctx context.Context, project string, location str
 }
 
 func (a *API) PatchBackupPlan(ctx context.Context, arg1 *gkbdriver.Config, mask []string) (*gkbdriver.Resource, *gkbdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PatchBackupPlan(ctx, arg1, mask)
 	}
@@ -144,6 +175,9 @@ func (a *API) PatchBackupPlan(ctx context.Context, arg1 *gkbdriver.Config, mask 
 }
 
 func (a *API) PatchRestorePlan(ctx context.Context, arg1 *gkbdriver.Config, mask []string) (*gkbdriver.Resource, *gkbdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PatchRestorePlan(ctx, arg1, mask)
 	}

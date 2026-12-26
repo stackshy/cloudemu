@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/tablestorage/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) ApplyBatch(ctx context.Context, table string, ops []driver.BatchOp) ([]driver.BatchResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ApplyBatch(ctx, table, ops)
 	}
@@ -36,6 +40,9 @@ func (a *API) ApplyBatch(ctx context.Context, table string, ops []driver.BatchOp
 }
 
 func (a *API) CreateTable(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateTable(ctx, name)
 	}
@@ -46,6 +53,9 @@ func (a *API) CreateTable(ctx context.Context, name string) error {
 }
 
 func (a *API) DeleteEntity(ctx context.Context, table string, partitionKey string, rowKey string, ifMatch string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteEntity(ctx, table, partitionKey, rowKey, ifMatch)
 	}
@@ -58,6 +68,9 @@ func (a *API) DeleteEntity(ctx context.Context, table string, partitionKey strin
 }
 
 func (a *API) DeleteTable(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteTable(ctx, name)
 	}
@@ -68,6 +81,9 @@ func (a *API) DeleteTable(ctx context.Context, name string) error {
 }
 
 func (a *API) GetEntity(ctx context.Context, table string, partitionKey string, rowKey string) (driver.Entity, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetEntity(ctx, table, partitionKey, rowKey)
 	}
@@ -82,6 +98,9 @@ func (a *API) GetEntity(ctx context.Context, table string, partitionKey string, 
 }
 
 func (a *API) InsertEntity(ctx context.Context, table string, partitionKey string, rowKey string, entity driver.Entity) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.InsertEntity(ctx, table, partitionKey, rowKey, entity)
 	}
@@ -96,6 +115,9 @@ func (a *API) InsertEntity(ctx context.Context, table string, partitionKey strin
 }
 
 func (a *API) ListTables(ctx context.Context) ([]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTables(ctx)
 	}
@@ -106,6 +128,9 @@ func (a *API) ListTables(ctx context.Context) ([]string, error) {
 }
 
 func (a *API) QueryEntities(ctx context.Context, table string, opts driver.QueryOptions) (driver.QueryResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.QueryEntities(ctx, table, opts)
 	}
@@ -116,6 +141,9 @@ func (a *API) QueryEntities(ctx context.Context, table string, opts driver.Query
 }
 
 func (a *API) UpdateEntity(ctx context.Context, table string, partitionKey string, rowKey string, entity driver.Entity, mode driver.UpdateMode, ifMatch string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateEntity(ctx, table, partitionKey, rowKey, entity, mode, ifMatch)
 	}

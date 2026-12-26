@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/binaryauthorization/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateAttestor(ctx context.Context, project string, attestorID string, cfg driver.AttestorConfig) (*driver.Attestor, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateAttestor(ctx, project, attestorID, cfg)
 	}
@@ -38,6 +42,9 @@ func (a *API) CreateAttestor(ctx context.Context, project string, attestorID str
 }
 
 func (a *API) DeleteAttestor(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteAttestor(ctx, name)
 	}
@@ -48,6 +55,9 @@ func (a *API) DeleteAttestor(ctx context.Context, name string) error {
 }
 
 func (a *API) GetAttestor(ctx context.Context, name string) (*driver.Attestor, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetAttestor(ctx, name)
 	}
@@ -58,6 +68,9 @@ func (a *API) GetAttestor(ctx context.Context, name string) (*driver.Attestor, e
 }
 
 func (a *API) GetIamPolicy(ctx context.Context, name string) (*driver.IAMPolicy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetIamPolicy(ctx, name)
 	}
@@ -68,6 +81,9 @@ func (a *API) GetIamPolicy(ctx context.Context, name string) (*driver.IAMPolicy,
 }
 
 func (a *API) GetPolicy(ctx context.Context, project string) (*driver.Policy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetPolicy(ctx, project)
 	}
@@ -78,6 +94,9 @@ func (a *API) GetPolicy(ctx context.Context, project string) (*driver.Policy, er
 }
 
 func (a *API) ListAttestors(ctx context.Context, project string) ([]driver.Attestor, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListAttestors(ctx, project)
 	}
@@ -88,6 +107,9 @@ func (a *API) ListAttestors(ctx context.Context, project string) ([]driver.Attes
 }
 
 func (a *API) SetIamPolicy(ctx context.Context, name string, policy driver.IAMPolicy) (*driver.IAMPolicy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SetIamPolicy(ctx, name, policy)
 	}
@@ -98,6 +120,9 @@ func (a *API) SetIamPolicy(ctx context.Context, name string, policy driver.IAMPo
 }
 
 func (a *API) TestIamPermissions(ctx context.Context, name string, permissions []string) ([]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TestIamPermissions(ctx, name, permissions)
 	}
@@ -108,6 +133,9 @@ func (a *API) TestIamPermissions(ctx context.Context, name string, permissions [
 }
 
 func (a *API) UpdateAttestor(ctx context.Context, cfg driver.AttestorConfig) (*driver.Attestor, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateAttestor(ctx, cfg)
 	}
@@ -118,6 +146,9 @@ func (a *API) UpdateAttestor(ctx context.Context, cfg driver.AttestorConfig) (*d
 }
 
 func (a *API) UpdatePolicy(ctx context.Context, project string, cfg *driver.PolicyConfig) (*driver.Policy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdatePolicy(ctx, project, cfg)
 	}

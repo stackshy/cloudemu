@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/azuresearch/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) AutocompleteDocuments(ctx context.Context, service string, index string, searchText string, arg4 string, top int) ([]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AutocompleteDocuments(ctx, service, index, searchText, arg4, top)
 	}
@@ -40,6 +44,9 @@ func (a *API) AutocompleteDocuments(ctx context.Context, service string, index s
 }
 
 func (a *API) CountDocuments(ctx context.Context, service string, index string) (int64, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CountDocuments(ctx, service, index)
 	}
@@ -50,6 +57,9 @@ func (a *API) CountDocuments(ctx context.Context, service string, index string) 
 }
 
 func (a *API) CreateOrUpdateAlias(ctx context.Context, service string, alias driver.Alias) (*driver.Alias, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateOrUpdateAlias(ctx, service, alias)
 	}
@@ -62,6 +72,9 @@ func (a *API) CreateOrUpdateAlias(ctx context.Context, service string, alias dri
 }
 
 func (a *API) CreateOrUpdateDataSource(ctx context.Context, service string, ds driver.DataSource) (*driver.DataSource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateOrUpdateDataSource(ctx, service, ds)
 	}
@@ -74,6 +87,9 @@ func (a *API) CreateOrUpdateDataSource(ctx context.Context, service string, ds d
 }
 
 func (a *API) CreateOrUpdateIndex(ctx context.Context, service string, idx driver.Index) (*driver.Index, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateOrUpdateIndex(ctx, service, idx)
 	}
@@ -84,6 +100,9 @@ func (a *API) CreateOrUpdateIndex(ctx context.Context, service string, idx drive
 }
 
 func (a *API) CreateOrUpdateIndexer(ctx context.Context, service string, cfg driver.IndexerConfig) (*driver.Indexer, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateOrUpdateIndexer(ctx, service, cfg)
 	}
@@ -96,6 +115,9 @@ func (a *API) CreateOrUpdateIndexer(ctx context.Context, service string, cfg dri
 }
 
 func (a *API) CreateOrUpdateSkillset(ctx context.Context, service string, sk driver.Skillset) (*driver.Skillset, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateOrUpdateSkillset(ctx, service, sk)
 	}
@@ -108,6 +130,9 @@ func (a *API) CreateOrUpdateSkillset(ctx context.Context, service string, sk dri
 }
 
 func (a *API) CreateOrUpdateSynonymMap(ctx context.Context, service string, sm driver.SynonymMap) (*driver.SynonymMap, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateOrUpdateSynonymMap(ctx, service, sm)
 	}
@@ -120,6 +145,9 @@ func (a *API) CreateOrUpdateSynonymMap(ctx context.Context, service string, sm d
 }
 
 func (a *API) CreateQueryKey(ctx context.Context, resourceGroup string, name string, keyName string) (*driver.QueryKey, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateQueryKey(ctx, resourceGroup, name, keyName)
 	}
@@ -134,6 +162,9 @@ func (a *API) CreateQueryKey(ctx context.Context, resourceGroup string, name str
 }
 
 func (a *API) CreateService(ctx context.Context, cfg driver.ServiceConfig) (*driver.Service, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateService(ctx, cfg)
 	}
@@ -144,6 +175,9 @@ func (a *API) CreateService(ctx context.Context, cfg driver.ServiceConfig) (*dri
 }
 
 func (a *API) DeleteAlias(ctx context.Context, service string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteAlias(ctx, service, name)
 	}
@@ -154,6 +188,9 @@ func (a *API) DeleteAlias(ctx context.Context, service string, name string) erro
 }
 
 func (a *API) DeleteDataSource(ctx context.Context, service string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteDataSource(ctx, service, name)
 	}
@@ -164,6 +201,9 @@ func (a *API) DeleteDataSource(ctx context.Context, service string, name string)
 }
 
 func (a *API) DeleteIndex(ctx context.Context, service string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteIndex(ctx, service, name)
 	}
@@ -174,6 +214,9 @@ func (a *API) DeleteIndex(ctx context.Context, service string, name string) erro
 }
 
 func (a *API) DeleteIndexer(ctx context.Context, service string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteIndexer(ctx, service, name)
 	}
@@ -184,6 +227,9 @@ func (a *API) DeleteIndexer(ctx context.Context, service string, name string) er
 }
 
 func (a *API) DeletePrivateEndpointConnection(ctx context.Context, resourceGroup string, name string, connName string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeletePrivateEndpointConnection(ctx, resourceGroup, name, connName)
 	}
@@ -198,6 +244,9 @@ func (a *API) DeletePrivateEndpointConnection(ctx context.Context, resourceGroup
 }
 
 func (a *API) DeleteQueryKey(ctx context.Context, resourceGroup string, name string, queryKey string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteQueryKey(ctx, resourceGroup, name, queryKey)
 	}
@@ -210,6 +259,9 @@ func (a *API) DeleteQueryKey(ctx context.Context, resourceGroup string, name str
 }
 
 func (a *API) DeleteService(ctx context.Context, resourceGroup string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteService(ctx, resourceGroup, name)
 	}
@@ -220,6 +272,9 @@ func (a *API) DeleteService(ctx context.Context, resourceGroup string, name stri
 }
 
 func (a *API) DeleteSharedPrivateLink(ctx context.Context, resourceGroup string, name string, linkName string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteSharedPrivateLink(ctx, resourceGroup, name, linkName)
 	}
@@ -234,6 +289,9 @@ func (a *API) DeleteSharedPrivateLink(ctx context.Context, resourceGroup string,
 }
 
 func (a *API) DeleteSkillset(ctx context.Context, service string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteSkillset(ctx, service, name)
 	}
@@ -244,6 +302,9 @@ func (a *API) DeleteSkillset(ctx context.Context, service string, name string) e
 }
 
 func (a *API) DeleteSynonymMap(ctx context.Context, service string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteSynonymMap(ctx, service, name)
 	}
@@ -254,6 +315,9 @@ func (a *API) DeleteSynonymMap(ctx context.Context, service string, name string)
 }
 
 func (a *API) GetAlias(ctx context.Context, service string, name string) (*driver.Alias, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetAlias(ctx, service, name)
 	}
@@ -264,6 +328,9 @@ func (a *API) GetAlias(ctx context.Context, service string, name string) (*drive
 }
 
 func (a *API) GetDataSource(ctx context.Context, service string, name string) (*driver.DataSource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetDataSource(ctx, service, name)
 	}
@@ -274,6 +341,9 @@ func (a *API) GetDataSource(ctx context.Context, service string, name string) (*
 }
 
 func (a *API) GetDocument(ctx context.Context, service string, index string, docKey string) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetDocument(ctx, service, index, docKey)
 	}
@@ -286,6 +356,9 @@ func (a *API) GetDocument(ctx context.Context, service string, index string, doc
 }
 
 func (a *API) GetIndex(ctx context.Context, service string, name string) (*driver.Index, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetIndex(ctx, service, name)
 	}
@@ -296,6 +369,9 @@ func (a *API) GetIndex(ctx context.Context, service string, name string) (*drive
 }
 
 func (a *API) GetIndexer(ctx context.Context, service string, name string) (*driver.Indexer, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetIndexer(ctx, service, name)
 	}
@@ -306,6 +382,9 @@ func (a *API) GetIndexer(ctx context.Context, service string, name string) (*dri
 }
 
 func (a *API) GetIndexerStatus(ctx context.Context, service string, name string) (*driver.IndexerStatus, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetIndexerStatus(ctx, service, name)
 	}
@@ -318,6 +397,9 @@ func (a *API) GetIndexerStatus(ctx context.Context, service string, name string)
 }
 
 func (a *API) GetPrivateEndpointConnection(ctx context.Context, resourceGroup string, name string, connName string) (*driver.PrivateEndpointConnection, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetPrivateEndpointConnection(ctx, resourceGroup, name, connName)
 	}
@@ -332,6 +414,9 @@ func (a *API) GetPrivateEndpointConnection(ctx context.Context, resourceGroup st
 }
 
 func (a *API) GetService(ctx context.Context, resourceGroup string, name string) (*driver.Service, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetService(ctx, resourceGroup, name)
 	}
@@ -342,6 +427,9 @@ func (a *API) GetService(ctx context.Context, resourceGroup string, name string)
 }
 
 func (a *API) GetServiceStatistics(ctx context.Context, service string) (*driver.ServiceStatistics, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetServiceStatistics(ctx, service)
 	}
@@ -354,6 +442,9 @@ func (a *API) GetServiceStatistics(ctx context.Context, service string) (*driver
 }
 
 func (a *API) GetSharedPrivateLink(ctx context.Context, resourceGroup string, name string, linkName string) (*driver.SharedPrivateLink, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetSharedPrivateLink(ctx, resourceGroup, name, linkName)
 	}
@@ -368,6 +459,9 @@ func (a *API) GetSharedPrivateLink(ctx context.Context, resourceGroup string, na
 }
 
 func (a *API) GetSkillset(ctx context.Context, service string, name string) (*driver.Skillset, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetSkillset(ctx, service, name)
 	}
@@ -378,6 +472,9 @@ func (a *API) GetSkillset(ctx context.Context, service string, name string) (*dr
 }
 
 func (a *API) GetSynonymMap(ctx context.Context, service string, name string) (*driver.SynonymMap, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetSynonymMap(ctx, service, name)
 	}
@@ -388,6 +485,9 @@ func (a *API) GetSynonymMap(ctx context.Context, service string, name string) (*
 }
 
 func (a *API) IndexDocuments(ctx context.Context, service string, index string, actions []driver.IndexAction) ([]driver.IndexResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.IndexDocuments(ctx, service, index, actions)
 	}
@@ -400,6 +500,9 @@ func (a *API) IndexDocuments(ctx context.Context, service string, index string, 
 }
 
 func (a *API) ListAdminKeys(ctx context.Context, resourceGroup string, name string) (*driver.AdminKeys, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListAdminKeys(ctx, resourceGroup, name)
 	}
@@ -412,6 +515,9 @@ func (a *API) ListAdminKeys(ctx context.Context, resourceGroup string, name stri
 }
 
 func (a *API) ListAliases(ctx context.Context, service string) ([]driver.Alias, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListAliases(ctx, service)
 	}
@@ -422,6 +528,9 @@ func (a *API) ListAliases(ctx context.Context, service string) ([]driver.Alias, 
 }
 
 func (a *API) ListDataSources(ctx context.Context, service string) ([]driver.DataSource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListDataSources(ctx, service)
 	}
@@ -432,6 +541,9 @@ func (a *API) ListDataSources(ctx context.Context, service string) ([]driver.Dat
 }
 
 func (a *API) ListIndexers(ctx context.Context, service string) ([]driver.Indexer, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListIndexers(ctx, service)
 	}
@@ -442,6 +554,9 @@ func (a *API) ListIndexers(ctx context.Context, service string) ([]driver.Indexe
 }
 
 func (a *API) ListIndexes(ctx context.Context, service string) ([]driver.Index, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListIndexes(ctx, service)
 	}
@@ -452,6 +567,9 @@ func (a *API) ListIndexes(ctx context.Context, service string) ([]driver.Index, 
 }
 
 func (a *API) ListPrivateEndpointConnections(ctx context.Context, resourceGroup string, name string) ([]driver.PrivateEndpointConnection, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListPrivateEndpointConnections(ctx, resourceGroup, name)
 	}
@@ -464,6 +582,9 @@ func (a *API) ListPrivateEndpointConnections(ctx context.Context, resourceGroup 
 }
 
 func (a *API) ListQueryKeys(ctx context.Context, resourceGroup string, name string) ([]driver.QueryKey, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListQueryKeys(ctx, resourceGroup, name)
 	}
@@ -476,6 +597,9 @@ func (a *API) ListQueryKeys(ctx context.Context, resourceGroup string, name stri
 }
 
 func (a *API) ListServices(ctx context.Context) ([]driver.Service, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListServices(ctx)
 	}
@@ -486,6 +610,9 @@ func (a *API) ListServices(ctx context.Context) ([]driver.Service, error) {
 }
 
 func (a *API) ListServicesByResourceGroup(ctx context.Context, resourceGroup string) ([]driver.Service, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListServicesByResourceGroup(ctx, resourceGroup)
 	}
@@ -498,6 +625,9 @@ func (a *API) ListServicesByResourceGroup(ctx context.Context, resourceGroup str
 }
 
 func (a *API) ListSharedPrivateLinks(ctx context.Context, resourceGroup string, name string) ([]driver.SharedPrivateLink, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListSharedPrivateLinks(ctx, resourceGroup, name)
 	}
@@ -510,6 +640,9 @@ func (a *API) ListSharedPrivateLinks(ctx context.Context, resourceGroup string, 
 }
 
 func (a *API) ListSkillsets(ctx context.Context, service string) ([]driver.Skillset, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListSkillsets(ctx, service)
 	}
@@ -520,6 +653,9 @@ func (a *API) ListSkillsets(ctx context.Context, service string) ([]driver.Skill
 }
 
 func (a *API) ListSynonymMaps(ctx context.Context, service string) ([]driver.SynonymMap, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListSynonymMaps(ctx, service)
 	}
@@ -530,6 +666,9 @@ func (a *API) ListSynonymMaps(ctx context.Context, service string) ([]driver.Syn
 }
 
 func (a *API) PurgeResourceGroup(ctx context.Context, arg1 string, resourceGroup string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PurgeResourceGroup(ctx, arg1, resourceGroup)
 	}
@@ -540,6 +679,9 @@ func (a *API) PurgeResourceGroup(ctx context.Context, arg1 string, resourceGroup
 }
 
 func (a *API) PutPrivateEndpointConnection(ctx context.Context, resourceGroup string, name string, connName string, status string) (*driver.PrivateEndpointConnection, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutPrivateEndpointConnection(ctx, resourceGroup, name, connName, status)
 	}
@@ -554,6 +696,9 @@ func (a *API) PutPrivateEndpointConnection(ctx context.Context, resourceGroup st
 }
 
 func (a *API) PutSharedPrivateLink(ctx context.Context, resourceGroup string, name string, linkName string, groupID string, privateLinkID string) (*driver.SharedPrivateLink, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutSharedPrivateLink(ctx, resourceGroup, name, linkName, groupID, privateLinkID)
 	}
@@ -568,6 +713,9 @@ func (a *API) PutSharedPrivateLink(ctx context.Context, resourceGroup string, na
 }
 
 func (a *API) RegenerateAdminKey(ctx context.Context, resourceGroup string, name string, which string) (*driver.AdminKeys, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RegenerateAdminKey(ctx, resourceGroup, name, which)
 	}
@@ -582,6 +730,9 @@ func (a *API) RegenerateAdminKey(ctx context.Context, resourceGroup string, name
 }
 
 func (a *API) ResetIndexer(ctx context.Context, service string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ResetIndexer(ctx, service, name)
 	}
@@ -592,6 +743,9 @@ func (a *API) ResetIndexer(ctx context.Context, service string, name string) err
 }
 
 func (a *API) RunIndexer(ctx context.Context, service string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RunIndexer(ctx, service, name)
 	}
@@ -602,6 +756,9 @@ func (a *API) RunIndexer(ctx context.Context, service string, name string) error
 }
 
 func (a *API) SearchDocuments(ctx context.Context, service string, index string, req driver.SearchRequest) (*driver.SearchResponse, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SearchDocuments(ctx, service, index, req)
 	}
@@ -614,6 +771,9 @@ func (a *API) SearchDocuments(ctx context.Context, service string, index string,
 }
 
 func (a *API) SuggestDocuments(ctx context.Context, service string, index string, searchText string, arg4 string, top int) ([]driver.SuggestResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SuggestDocuments(ctx, service, index, searchText, arg4, top)
 	}
@@ -628,6 +788,9 @@ func (a *API) SuggestDocuments(ctx context.Context, service string, index string
 }
 
 func (a *API) UpdateService(ctx context.Context, resourceGroup string, name string, replicas int, partitions int, tags map[string]string) (*driver.Service, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateService(ctx, resourceGroup, name, replicas, partitions, tags)
 	}

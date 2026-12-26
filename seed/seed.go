@@ -19,6 +19,7 @@ import (
 	"unicode"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
@@ -263,7 +264,8 @@ func IgnoreExisting() Option {
 // an invalid fixture is rejected before anything is created. Writes are not
 // transactional: on a mid-write failure (e.g. seeding a backend that isn't
 // empty), earlier resources remain. Reset and retry against a fresh backend,
-// or pass IgnoreExisting to tolerate resources that already exist.
+// or pass IgnoreExisting to tolerate resources that already exist. Side effects
+// the drivers defer (lifecycle.Defer) run once, when Apply returns.
 //
 //nolint:gocritic // hugeParam: Fixtures is passed by value to keep the stable public Apply signature.
 func Apply(ctx context.Context, f Fixtures, t Target, opts ...Option) error {
@@ -275,6 +277,9 @@ func Apply(ctx context.Context, f Fixtures, t Target, opts ...Option) error {
 	if err := f.Validate(t); err != nil {
 		return err
 	}
+
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
 
 	if err := applyBuckets(ctx, f.Buckets, t.Storage, o.ignoreExisting); err != nil {
 		return err

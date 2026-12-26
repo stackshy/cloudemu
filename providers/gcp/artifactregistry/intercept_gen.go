@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateRepository(ctx context.Context, cfg driver.RepositoryConfig) (*driver.Repository, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateRepository(ctx, cfg)
 	}
@@ -36,6 +40,9 @@ func (a *API) CreateRepository(ctx context.Context, cfg driver.RepositoryConfig)
 }
 
 func (a *API) CreateTag(ctx context.Context, repository string, digest string, tag string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateTag(ctx, repository, digest, tag)
 	}
@@ -46,6 +53,9 @@ func (a *API) CreateTag(ctx context.Context, repository string, digest string, t
 }
 
 func (a *API) DeleteImage(ctx context.Context, repository string, reference string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteImage(ctx, repository, reference)
 	}
@@ -56,6 +66,9 @@ func (a *API) DeleteImage(ctx context.Context, repository string, reference stri
 }
 
 func (a *API) DeleteLifecyclePolicy(ctx context.Context, repository string) (*driver.LifecyclePolicy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteLifecyclePolicy(ctx, repository)
 	}
@@ -68,6 +81,9 @@ func (a *API) DeleteLifecyclePolicy(ctx context.Context, repository string) (*dr
 }
 
 func (a *API) DeleteRepository(ctx context.Context, name string, force bool) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteRepository(ctx, name, force)
 	}
@@ -78,6 +94,9 @@ func (a *API) DeleteRepository(ctx context.Context, name string, force bool) err
 }
 
 func (a *API) EvaluateLifecyclePolicy(ctx context.Context, repository string) ([]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.EvaluateLifecyclePolicy(ctx, repository)
 	}
@@ -88,6 +107,9 @@ func (a *API) EvaluateLifecyclePolicy(ctx context.Context, repository string) ([
 }
 
 func (a *API) GetImage(ctx context.Context, repository string, reference string) (*driver.ImageDetail, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetImage(ctx, repository, reference)
 	}
@@ -100,6 +122,9 @@ func (a *API) GetImage(ctx context.Context, repository string, reference string)
 }
 
 func (a *API) GetImageScanResults(ctx context.Context, repository string, reference string) (*driver.ScanResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetImageScanResults(ctx, repository, reference)
 	}
@@ -112,6 +137,9 @@ func (a *API) GetImageScanResults(ctx context.Context, repository string, refere
 }
 
 func (a *API) GetLifecyclePolicy(ctx context.Context, repository string) (*driver.LifecyclePolicy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetLifecyclePolicy(ctx, repository)
 	}
@@ -124,6 +152,9 @@ func (a *API) GetLifecyclePolicy(ctx context.Context, repository string) (*drive
 }
 
 func (a *API) GetRepository(ctx context.Context, name string) (*driver.Repository, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetRepository(ctx, name)
 	}
@@ -134,6 +165,9 @@ func (a *API) GetRepository(ctx context.Context, name string) (*driver.Repositor
 }
 
 func (a *API) ListImages(ctx context.Context, repository string) ([]driver.ImageDetail, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListImages(ctx, repository)
 	}
@@ -144,6 +178,9 @@ func (a *API) ListImages(ctx context.Context, repository string) ([]driver.Image
 }
 
 func (a *API) ListRepositories(ctx context.Context) ([]driver.Repository, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListRepositories(ctx)
 	}
@@ -154,6 +191,9 @@ func (a *API) ListRepositories(ctx context.Context) ([]driver.Repository, error)
 }
 
 func (a *API) PatchTag(ctx context.Context, repository string, digest string, tag string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PatchTag(ctx, repository, digest, tag)
 	}
@@ -164,6 +204,9 @@ func (a *API) PatchTag(ctx context.Context, repository string, digest string, ta
 }
 
 func (a *API) PutImage(ctx context.Context, manifest *driver.ImageManifest) (*driver.ImageDetail, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutImage(ctx, manifest)
 	}
@@ -174,6 +217,9 @@ func (a *API) PutImage(ctx context.Context, manifest *driver.ImageManifest) (*dr
 }
 
 func (a *API) PutLifecyclePolicy(ctx context.Context, repository string, policy driver.LifecyclePolicy) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutLifecyclePolicy(ctx, repository, policy)
 	}
@@ -184,6 +230,9 @@ func (a *API) PutLifecyclePolicy(ctx context.Context, repository string, policy 
 }
 
 func (a *API) StartImageScan(ctx context.Context, repository string, reference string) (*driver.ScanResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StartImageScan(ctx, repository, reference)
 	}
@@ -196,6 +245,9 @@ func (a *API) StartImageScan(ctx context.Context, repository string, reference s
 }
 
 func (a *API) TagImage(ctx context.Context, repository string, sourceRef string, targetTag string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TagImage(ctx, repository, sourceRef, targetTag)
 	}
@@ -208,6 +260,9 @@ func (a *API) TagImage(ctx context.Context, repository string, sourceRef string,
 }
 
 func (a *API) UntagImage(ctx context.Context, repository string, digest string, tag string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UntagImage(ctx, repository, digest, tag)
 	}
@@ -218,6 +273,9 @@ func (a *API) UntagImage(ctx context.Context, repository string, digest string, 
 }
 
 func (a *API) UpdateRepository(ctx context.Context, name string, tags map[string]string) (*driver.Repository, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateRepository(ctx, name, tags)
 	}

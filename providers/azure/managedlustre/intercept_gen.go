@@ -7,11 +7,12 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -25,6 +26,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) Archive(ctx context.Context, sub string, rg string, name string, filesystemPath string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Archive(ctx, sub, rg, name, filesystemPath)
 	}
@@ -37,6 +41,9 @@ func (a *API) Archive(ctx context.Context, sub string, rg string, name string, f
 }
 
 func (a *API) CancelArchive(ctx context.Context, sub string, rg string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CancelArchive(ctx, sub, rg, name)
 	}
@@ -47,6 +54,9 @@ func (a *API) CancelArchive(ctx context.Context, sub string, rg string, name str
 }
 
 func (a *API) CreateOrUpdate(ctx context.Context, sub string, rg string, name string, location string, in *Input) (AmlFilesystem, bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateOrUpdate(ctx, sub, rg, name, location, in)
 	}
@@ -61,6 +71,9 @@ func (a *API) CreateOrUpdate(ctx context.Context, sub string, rg string, name st
 }
 
 func (a *API) Delete(ctx context.Context, sub string, rg string, name string) (bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Delete(ctx, sub, rg, name)
 	}
@@ -71,6 +84,9 @@ func (a *API) Delete(ctx context.Context, sub string, rg string, name string) (b
 }
 
 func (a *API) DiscoverAmlFilesystems(ctx context.Context) ([]AmlFilesystem, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DiscoverAmlFilesystems(ctx)
 	}
@@ -81,6 +97,9 @@ func (a *API) DiscoverAmlFilesystems(ctx context.Context) ([]AmlFilesystem, erro
 }
 
 func (a *API) Get(ctx context.Context, sub string, rg string, name string) (AmlFilesystem, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Get(ctx, sub, rg, name)
 	}
@@ -91,6 +110,9 @@ func (a *API) Get(ctx context.Context, sub string, rg string, name string) (AmlF
 }
 
 func (a *API) ListByResourceGroup(ctx context.Context, sub string, rg string) ([]AmlFilesystem, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListByResourceGroup(ctx, sub, rg)
 	}
@@ -101,6 +123,9 @@ func (a *API) ListByResourceGroup(ctx context.Context, sub string, rg string) ([
 }
 
 func (a *API) ListBySubscription(ctx context.Context, sub string) ([]AmlFilesystem, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListBySubscription(ctx, sub)
 	}
@@ -111,6 +136,9 @@ func (a *API) ListBySubscription(ctx context.Context, sub string) ([]AmlFilesyst
 }
 
 func (a *API) PurgeResourceGroup(ctx context.Context, sub string, rg string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PurgeResourceGroup(ctx, sub, rg)
 	}

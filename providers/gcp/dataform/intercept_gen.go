@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	dfdriver "github.com/stackshy/cloudemu/v2/services/dataform/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateRepository(ctx context.Context, cfg *dfdriver.RepositoryConfig) (*dfdriver.Repository, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateRepository(ctx, cfg)
 	}
@@ -36,6 +40,9 @@ func (a *API) CreateRepository(ctx context.Context, cfg *dfdriver.RepositoryConf
 }
 
 func (a *API) DeleteRepository(ctx context.Context, project string, location string, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteRepository(ctx, project, location, id)
 	}
@@ -46,6 +53,9 @@ func (a *API) DeleteRepository(ctx context.Context, project string, location str
 }
 
 func (a *API) GetRepository(ctx context.Context, project string, location string, id string) (*dfdriver.Repository, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetRepository(ctx, project, location, id)
 	}
@@ -58,6 +68,9 @@ func (a *API) GetRepository(ctx context.Context, project string, location string
 }
 
 func (a *API) ListRepositories(ctx context.Context, project string, location string) ([]dfdriver.Repository, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListRepositories(ctx, project, location)
 	}
@@ -70,6 +83,9 @@ func (a *API) ListRepositories(ctx context.Context, project string, location str
 }
 
 func (a *API) PatchRepository(ctx context.Context, cfg *dfdriver.RepositoryConfig, mask []string) (*dfdriver.Repository, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PatchRepository(ctx, cfg, mask)
 	}

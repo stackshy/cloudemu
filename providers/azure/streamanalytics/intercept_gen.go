@@ -8,11 +8,12 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateOrUpdateChild(ctx context.Context, sub string, rg string, job string, kind string, name string, properties json.RawMessage) (Child, bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateOrUpdateChild(ctx, sub, rg, job, kind, name, properties)
 	}
@@ -40,6 +44,9 @@ func (a *API) CreateOrUpdateChild(ctx context.Context, sub string, rg string, jo
 }
 
 func (a *API) CreateOrUpdateJob(ctx context.Context, sub string, rg string, name string, location string, in *JobInput) (StreamingJob, bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateOrUpdateJob(ctx, sub, rg, name, location, in)
 	}
@@ -54,6 +61,9 @@ func (a *API) CreateOrUpdateJob(ctx context.Context, sub string, rg string, name
 }
 
 func (a *API) DeleteChild(ctx context.Context, sub string, rg string, job string, kind string, name string) (bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteChild(ctx, sub, rg, job, kind, name)
 	}
@@ -66,6 +76,9 @@ func (a *API) DeleteChild(ctx context.Context, sub string, rg string, job string
 }
 
 func (a *API) DeleteJob(ctx context.Context, sub string, rg string, name string) (bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteJob(ctx, sub, rg, name)
 	}
@@ -76,6 +89,9 @@ func (a *API) DeleteJob(ctx context.Context, sub string, rg string, name string)
 }
 
 func (a *API) DiscoverJobs(ctx context.Context) ([]StreamingJob, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DiscoverJobs(ctx)
 	}
@@ -86,6 +102,9 @@ func (a *API) DiscoverJobs(ctx context.Context) ([]StreamingJob, error) {
 }
 
 func (a *API) GetChild(ctx context.Context, sub string, rg string, job string, kind string, name string) (Child, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetChild(ctx, sub, rg, job, kind, name)
 	}
@@ -98,6 +117,9 @@ func (a *API) GetChild(ctx context.Context, sub string, rg string, job string, k
 }
 
 func (a *API) GetJob(ctx context.Context, sub string, rg string, name string) (StreamingJob, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetJob(ctx, sub, rg, name)
 	}
@@ -108,6 +130,9 @@ func (a *API) GetJob(ctx context.Context, sub string, rg string, name string) (S
 }
 
 func (a *API) JobChildren(ctx context.Context, sub string, rg string, job string) ([]Child, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.JobChildren(ctx, sub, rg, job)
 	}
@@ -118,6 +143,9 @@ func (a *API) JobChildren(ctx context.Context, sub string, rg string, job string
 }
 
 func (a *API) JobExists(ctx context.Context, sub string, rg string, name string) bool {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.JobExists(ctx, sub, rg, name)
 	}
@@ -128,6 +156,9 @@ func (a *API) JobExists(ctx context.Context, sub string, rg string, name string)
 }
 
 func (a *API) ListChildren(ctx context.Context, sub string, rg string, job string, kind string) ([]Child, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListChildren(ctx, sub, rg, job, kind)
 	}
@@ -138,6 +169,9 @@ func (a *API) ListChildren(ctx context.Context, sub string, rg string, job strin
 }
 
 func (a *API) ListJobsByResourceGroup(ctx context.Context, sub string, rg string) ([]StreamingJob, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListJobsByResourceGroup(ctx, sub, rg)
 	}
@@ -148,6 +182,9 @@ func (a *API) ListJobsByResourceGroup(ctx context.Context, sub string, rg string
 }
 
 func (a *API) ListJobsBySubscription(ctx context.Context, sub string) ([]StreamingJob, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListJobsBySubscription(ctx, sub)
 	}
@@ -158,6 +195,9 @@ func (a *API) ListJobsBySubscription(ctx context.Context, sub string) ([]Streami
 }
 
 func (a *API) PurgeResourceGroup(ctx context.Context, sub string, rg string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PurgeResourceGroup(ctx, sub, rg)
 	}
@@ -168,6 +208,9 @@ func (a *API) PurgeResourceGroup(ctx context.Context, sub string, rg string) err
 }
 
 func (a *API) ScaleJob(ctx context.Context, sub string, rg string, name string, streamingUnits *int) (StreamingJob, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ScaleJob(ctx, sub, rg, name, streamingUnits)
 	}
@@ -182,6 +225,9 @@ func (a *API) ScaleJob(ctx context.Context, sub string, rg string, name string, 
 }
 
 func (a *API) StartJob(ctx context.Context, sub string, rg string, name string, outputStartMode string, outputStartTime string) (StreamingJob, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StartJob(ctx, sub, rg, name, outputStartMode, outputStartTime)
 	}
@@ -196,6 +242,9 @@ func (a *API) StartJob(ctx context.Context, sub string, rg string, name string, 
 }
 
 func (a *API) StopJob(ctx context.Context, sub string, rg string, name string) (StreamingJob, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StopJob(ctx, sub, rg, name)
 	}
@@ -206,6 +255,9 @@ func (a *API) StopJob(ctx context.Context, sub string, rg string, name string) (
 }
 
 func (a *API) TestChild(ctx context.Context, sub string, rg string, job string, kind string, name string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TestChild(ctx, sub, rg, job, kind, name)
 	}
