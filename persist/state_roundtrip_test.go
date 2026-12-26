@@ -134,9 +134,9 @@ func mustWire(t *testing.T, h http.Handler, calls []wireCall) {
 	}
 }
 
-// TestPubSubHandlerStateSurvivesRestore covers GPS-N1: subscriptions, their
-// config and Pub/Sub snapshots live in the wire handler, so a restart used to
-// drop them and Terraform recreated the subscriptions.
+// TestPubSubHandlerStateSurvivesRestore covers GPS-N1: a restart used to drop
+// the subscriptions, their config and the Pub/Sub snapshots, which the wire
+// handler holds, and Terraform recreated the subscriptions.
 // Both orders are covered: restore into a running server (serve --persist) and
 // a server attached after the restore.
 func TestPubSubHandlerStateSurvivesRestore(t *testing.T) {

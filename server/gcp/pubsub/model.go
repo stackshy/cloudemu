@@ -2,71 +2,15 @@ package pubsub
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
 	"log"
 	"net/http"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
-
-const (
-	defaultAckDeadlineSeconds = 10
-	// defaultMessageRetentionDuration is Pub/Sub's server-assigned subscription
-	// message retention when the field is omitted on create: 7 days.
-	defaultMessageRetentionDuration = "604800s"
-	// defaultExpirationTTL is the ttl of the expirationPolicy Pub/Sub assigns a
-	// subscription created without one: 31 days.
-	defaultExpirationTTL = "2678400s"
-	// subscriptionStateActive is the output-only state real Pub/Sub reports for a
-	// healthy subscription.
-	subscriptionStateActive = "ACTIVE"
-	// defaultMaxDeliveryAttempts is Pub/Sub's default when a deadLetterPolicy
-	// sets a dead-letter topic but omits maxDeliveryAttempts.
-	defaultMaxDeliveryAttempts = 5
-	// deletedTopicName is what real Pub/Sub reports as a subscription's topic
-	// after the topic it was attached to is deleted.
-	deletedTopicName = "_deleted-topic_"
-
-	maskLabels           = "labels"
-	maskMessageRetention = "messageRetentionDuration"
-)
-
-// lease is an outstanding (delivered, not-yet-acked) message on a subscription.
-type lease struct {
-	msgIdx   int
-	deadline time.Time
-}
-
-// subState is a subscription's full native state: its config (round-tripped
-// verbatim) plus independent delivery cursor over its topic's message log.
-type subState struct {
-	cfg        subscription
-	topic      string // scope.Key of the topic whose log backs this subscription
-	createTime time.Time
-
-	acked            map[int]bool      // message indices already acknowledged
-	outstanding      map[string]*lease // ackID -> leased message
-	deliveryAttempts map[int]int       // per-index delivery count (dead-letter surface)
-	notBefore        map[int]time.Time // retry-policy backoff per index
-	start            int               // first index published after the subscription was created
-	end              *int              // set when the topic is deleted: no later index is delivered
-	iam              *iamPolicy
-
-	// trigger names the Eventarc trigger that owns this subscription.
-	trigger string
-	// inflight marks the messages queued for or in delivery to the trigger.
-	inflight map[int]bool
-
-	// filter is the parsed (immutable) subscription filter. nil means no filter
-	// was set, so every message is deliverable.
-	filter filterExpr
-}
 
 // snapState captures a subscription's ack cursor for later seek/replay.
 type snapState struct {
@@ -83,20 +27,23 @@ type Backend interface {
 	mqdriver.PubSubTopics
 	mqdriver.PubSubTopicLogs
 	mqdriver.PubSubSchemas
+	mqdriver.PubSubSubscriptions
+	mqdriver.PubSubDeliveries
+	mqdriver.PubSubCursors
+
+	Clock() config.Clock
 }
 
 // Handler serves Pub/Sub v1 REST requests. The provider holds the topics, their
-// message logs and the schemas; the delivery cursors of the subscriptions and
-// the snapshots live here.
+// message logs, the schemas and the subscriptions; the snapshots live here.
 type Handler struct {
 	ps Backend
 
 	// defaultProject owns requests and cross-service publishes that name no
-	// project. Every map below is keyed by scope.Key(project, name).
+	// project. The snapshots are keyed by scope.Key(project, name).
 	defaultProject string
 
 	mu        sync.RWMutex
-	subs      map[string]*subState
 	snapshots map[string]*snapState
 
 	// pushDeliverer POSTs the push envelope to a push subscription's endpoint on
@@ -119,19 +66,6 @@ type Handler struct {
 	// retryTimer wakes the earliest pending trigger retry at retryAt.
 	retryTimer *time.Timer
 	retryAt    time.Time
-
-	ackCounter atomic.Uint64
-
-	// deadLetters are forwards queued under mu, published once it is released.
-	deadLetters []deadLetter
-
-	// now is the provider's clock when it has one.
-	now func() time.Time
-}
-
-// clocked is implemented by the provider mock to share its time source.
-type clocked interface {
-	Clock() config.Clock
 }
 
 // New returns a Pub/Sub handler backed by ps. defaultProject owns calls that
@@ -143,14 +77,8 @@ func New(ps Backend, defaultProject string) *Handler {
 	h := &Handler{
 		ps:             ps,
 		defaultProject: defaultProject,
-		subs:           make(map[string]*subState),
 		snapshots:      make(map[string]*snapState),
 		pushDeliverer:  newHTTPPushDeliverer(),
-		now:            func() time.Time { return time.Now().UTC() },
-	}
-
-	if c, ok := ps.(clocked); ok && c.Clock() != nil {
-		h.now = func() time.Time { return c.Clock().Now().UTC() }
 	}
 
 	if a, ok := ps.(wireAttacher); ok {
@@ -164,6 +92,8 @@ func New(ps Backend, defaultProject string) *Handler {
 
 	return h
 }
+
+func (h *Handler) now() time.Time { return h.ps.Clock().Now().UTC() }
 
 // keyFor is the store key of name in project, or in the default project when
 // project is empty.
@@ -180,242 +110,18 @@ func (h *Handler) key(r *http.Request, name string) string {
 	return h.keyFor(scope.ProjectOr(r.Context(), h.defaultProject), name)
 }
 
-// refKeyIn is the store key of a resource reference. A full name such as
+// resourceRef splits a resource reference. A full name such as
 // "projects/{p}/topics/{t}" resolves in its own project, which is how a
 // subscription reaches a topic in another project; a short name resolves in
 // project.
-func (h *Handler) refKeyIn(project, ref string) string {
+func (h *Handler) resourceRef(project, ref string) (refProject, name string) {
 	if p := scope.FromPath(ref); p != "" {
 		project = p
 	}
 
-	return h.keyFor(project, shortName(ref))
-}
-
-// inProject reports whether a store key belongs to project.
-func inProject(key, project string) bool {
-	p, _, _ := scope.Split(key)
-
-	return p == project
-}
-
-// newSub registers a subscription that starts fresh: all messages already on
-// the topic are treated as consumed, so it only receives future publishes
-// (matching real Pub/Sub, where a new subscription has no backlog).
-func (h *Handler) newSub(key, topicKey string, cfg *subscription, filter filterExpr) {
-	h.subs[key] = h.emptySub(topicKey, cfg, filter)
-
-	ts := h.topicLog(topicKey)
-
-	h.subs[key].start = ts.end()
-	for i := ts.Base; i < ts.end(); i++ {
-		h.subs[key].acked[i] = true
-	}
-}
-
-func (h *Handler) emptySub(topicKey string, cfg *subscription, filter filterExpr) *subState {
-	return &subState{
-		cfg:              *cfg,
-		topic:            topicKey,
-		createTime:       h.now(),
-		acked:            make(map[int]bool),
-		outstanding:      make(map[string]*lease),
-		deliveryAttempts: make(map[int]int),
-		notBefore:        make(map[int]time.Time),
-		filter:           filter,
-	}
-}
-
-// deliver selects up to maxMessages deliverable messages for a subscription,
-// leasing each for ackDeadline. Expired leases are swept first so nacked or
-// deadline-lapsed messages redeliver. The caller holds h.mu.
-//
-// When the subscription has enableMessageOrdering set, delivery additionally
-// enforces per-ordering-key sequencing: once a message with a given ordering
-// key is outstanding (delivered but not yet acked), no later message sharing
-// that key is delivered until the earlier one is acked, matching real Pub/Sub,
-// which holds back subsequent same-key messages rather than fanning them out
-// concurrently.
-func (h *Handler) deliver(sub *subState, maxMessages int) []receivedMessage {
-	ts := h.topicLog(sub.topic)
-	now := h.now()
-	h.sweepExpired(sub, now)
-
-	leased := leasedIndices(sub)
-	ackDeadline := effectiveAckDeadline(sub)
-	gate := newOrderingGate(sub.cfg.EnableMessageOrdering)
-
-	// maxMessages is caller-controlled; do not use it as an allocation hint (a
-	// huge value would be an unbounded allocation). The append-driven slice grows
-	// only as real messages are delivered, and the loop below stops at
-	// maxMessages, so the result stays bounded by the actual message count.
-	var out []receivedMessage
-
-	for idx := ts.Base; idx < ts.end() && idx < sub.endOr(); idx++ {
-		if len(out) >= maxMessages {
-			break
-		}
-
-		if sub.acked[idx] {
-			continue
-		}
-
-		// Unacked messages neither the subscription nor the topic retains are
-		// discarded.
-		if !sub.holds(ts, now.Sub(ts.at(idx).PublishTime)) {
-			sub.acked[idx] = true
-			continue
-		}
-
-		key := ts.at(idx).OrderingKey
-		if gate.blocked(key) {
-			continue
-		}
-
-		if leased[idx] || now.Before(sub.notBefore[idx]) {
-			gate.hold(key)
-			continue
-		}
-
-		msg, delivered := h.tryDeliver(sub, ts, idx, now, ackDeadline)
-		if !delivered {
-			continue
-		}
-
-		gate.hold(key)
-
-		out = append(out, msg)
+	if project == "" {
+		project = h.defaultProject
 	}
 
-	return out
-}
-
-// orderingGate enforces real Pub/Sub's per-ordering-key sequencing across one
-// deliver() call: once a message with a given key is outstanding or has just
-// been handed out, later messages sharing that key are held back until the
-// earlier one is acked. Gating is a no-op when the subscription has
-// enableMessageOrdering disabled or the message carries no ordering key.
-type orderingGate struct {
-	enabled     bool
-	blockedKeys map[string]bool
-}
-
-func newOrderingGate(enabled bool) *orderingGate {
-	return &orderingGate{enabled: enabled, blockedKeys: make(map[string]bool)}
-}
-
-// blocked reports whether a message with this ordering key must be skipped
-// this round because an earlier same-key message is still outstanding.
-func (g *orderingGate) blocked(key string) bool {
-	return g.enabled && key != "" && g.blockedKeys[key]
-}
-
-// hold marks key as outstanding, blocking later same-key messages until the
-// subscription's ack cursor advances past it.
-func (g *orderingGate) hold(key string) {
-	if g.enabled && key != "" {
-		g.blockedKeys[key] = true
-	}
-}
-
-// tryDeliver decides one message's fate for a subscription: filtered-out and
-// dead-lettered messages are auto-acked and not returned; otherwise the message
-// is leased and returned. The caller holds h.mu.
-func (h *Handler) tryDeliver(
-	sub *subState, ts topicLog, idx int, now time.Time, ackDeadline int,
-) (receivedMessage, bool) {
-	// A message the filter rejects is never delivered and never backlogged:
-	// real Pub/Sub auto-acknowledges it for this subscription.
-	if sub.filter != nil && !sub.filter.eval(ts.at(idx).Attributes) {
-		sub.acked[idx] = true
-		return receivedMessage{}, false
-	}
-
-	// The limit may already be spent if the dead letter policy was added or
-	// tightened after those deliveries.
-	if h.deadLetterSpent(sub, idx) {
-		return receivedMessage{}, false
-	}
-
-	sub.deliveryAttempts[idx]++
-	attempts := sub.deliveryAttempts[idx]
-
-	ackID := fmt.Sprintf("ack-%d", h.ackCounter.Add(1))
-	sub.outstanding[ackID] = &lease{msgIdx: idx, deadline: now.Add(time.Duration(ackDeadline) * time.Second)}
-
-	attempt := 0
-	if len(sub.cfg.DeadLetterPolicy) > 0 {
-		attempt = attempts
-	}
-
-	return buildReceived(ackID, ts.at(idx), attempt), true
-}
-
-func leasedIndices(sub *subState) map[int]bool {
-	leased := make(map[int]bool, len(sub.outstanding))
-	for _, l := range sub.outstanding {
-		leased[l.msgIdx] = true
-	}
-
-	return leased
-}
-
-func effectiveAckDeadline(sub *subState) int {
-	if sub.cfg.AckDeadlineSeconds <= 0 {
-		return defaultAckDeadlineSeconds
-	}
-
-	return sub.cfg.AckDeadlineSeconds
-}
-
-// parseDeadLetter extracts the dead-letter topic reference and effective
-// max-delivery-attempts from a subscription's deadLetterPolicy raw JSON.
-func parseDeadLetter(raw json.RawMessage) (topicRef string, maxAttempts int, ok bool) {
-	if len(raw) == 0 {
-		return "", 0, false
-	}
-
-	var p deadLetterPolicyJSON
-	if err := json.Unmarshal(raw, &p); err != nil || p.DeadLetterTopic == "" {
-		return "", 0, false
-	}
-
-	maxAttempts = p.MaxDeliveryAttempts
-	if maxAttempts <= 0 {
-		maxAttempts = defaultMaxDeliveryAttempts
-	}
-
-	return p.DeadLetterTopic, maxAttempts, true
-}
-
-// sweepExpired drops leases whose deadline has passed: the message is dead
-// lettered when its attempts are spent, and otherwise redelivered after any
-// retry backoff. The caller holds h.mu.
-func (h *Handler) sweepExpired(sub *subState, now time.Time) {
-	for id, l := range sub.outstanding {
-		if now.After(l.deadline) {
-			delete(sub.outstanding, id)
-			h.deliveryFailed(sub, l.msgIdx, l.deadline)
-		}
-	}
-}
-
-// backoff delays redelivery of idx per the retry policy: exponential from the
-// minimum, capped at the maximum, counted from when the delivery failed.
-func (s *subState) backoff(idx int, from time.Time) {
-	lo, hi, ok := backoffBounds(s.cfg.RetryPolicy)
-	if !ok {
-		return
-	}
-
-	d := lo
-	for i := 1; i < s.deliveryAttempts[idx] && d < hi; i++ {
-		d *= 2
-	}
-
-	s.notBefore[idx] = from.Add(min(d, hi))
-}
-
-func buildReceived(ackID string, msg *mqdriver.PubSubMessage, deliveryAttempt int) receivedMessage {
-	return receivedMessage{AckID: ackID, DeliveryAttempt: deliveryAttempt, Message: buildPubsubMessage(msg)}
+	return project, shortName(ref)
 }

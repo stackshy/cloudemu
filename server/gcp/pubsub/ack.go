@@ -2,11 +2,11 @@ package pubsub
 
 import (
 	"net/http"
-	"sort"
-	"time"
+
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
-// ---------- Acknowledge / ModifyAckDeadline ----------
+// ---------- Pull / Acknowledge / ModifyAckDeadline ----------
 
 const (
 	// invalidAckIDReason is the per-ackId ErrorInfo metadata value the client
@@ -15,58 +15,80 @@ const (
 	invalidAckIDMsg    = "Some acknowledgement ids in the request were invalid."
 )
 
+func (h *Handler) pull(w http.ResponseWriter, r *http.Request, name string) {
+	var req pullRequest
+	if !decodePost(w, r, &req) {
+		return
+	}
+
+	msgs, err := h.ps.Pull(r.Context(), name, req.MaxMessages)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	h.pruneFor(r, name)
+
+	var out pullResponse
+	for i := range msgs {
+		out.ReceivedMessages = append(out.ReceivedMessages, receivedMessage{
+			AckID: msgs[i].AckID, DeliveryAttempt: msgs[i].DeliveryAttempt, Message: buildPubsubMessage(&msgs[i].Message),
+		})
+	}
+
+	writeJSON(w, http.StatusOK, out)
+}
+
 func (h *Handler) acknowledge(w http.ResponseWriter, r *http.Request, name string) {
 	var req acknowledgeRequest
-	if !decodeAckRequest(w, r, &req) {
+	if !decodePost(w, r, &req) {
 		return
 	}
 
-	if len(req.AckIDs) == 0 {
-		writeError(w, http.StatusBadRequest, reasonInvalidArgument, "ackIds must not be empty")
-		return
-	}
-
-	h.withLeases(w, r, name, req.AckIDs, func(sub *subState, id string, l *lease) {
-		sub.acked[l.msgIdx] = true
-		delete(sub.deliveryAttempts, l.msgIdx)
-		delete(sub.notBefore, l.msgIdx)
-		delete(sub.outstanding, id)
-	})
+	invalid, err := h.ps.Acknowledge(r.Context(), name, req.AckIDs)
+	h.writeAcked(w, r, name, invalid, err)
 }
 
 func (h *Handler) modifyAckDeadline(w http.ResponseWriter, r *http.Request, name string) {
 	var req modifyAckDeadlineRequest
-	if !decodeAckRequest(w, r, &req) {
+	if !decodePost(w, r, &req) {
 		return
 	}
 
-	if len(req.AckIDs) == 0 {
-		writeError(w, http.StatusBadRequest, reasonInvalidArgument, "ackIds must not be empty")
-		return
-	}
-
-	if req.AckDeadlineSeconds < 0 || req.AckDeadlineSeconds > maxAckDeadlineSeconds {
-		writeError(w, http.StatusBadRequest, reasonInvalidArgument, "ackDeadlineSeconds must be between 0 and 600")
-		return
-	}
-
-	h.withLeases(w, r, name, req.AckIDs, func(sub *subState, id string, l *lease) {
-		now := h.now()
-
-		// ackDeadlineSeconds == 0 nacks the message: it is redelivered at once,
-		// or after the retry policy backoff.
-		if req.AckDeadlineSeconds == 0 {
-			delete(sub.outstanding, id)
-			h.deliveryFailed(sub, l.msgIdx, now)
-
-			return
-		}
-
-		l.deadline = now.Add(time.Duration(req.AckDeadlineSeconds) * time.Second)
-	})
+	invalid, err := h.ps.ModifyAckDeadline(r.Context(), name, req.AckIDs, req.AckDeadlineSeconds)
+	h.writeAcked(w, r, name, invalid, err)
 }
 
-func decodeAckRequest(w http.ResponseWriter, r *http.Request, v any) bool {
+func (h *Handler) writeAcked(w http.ResponseWriter, r *http.Request, name string, invalid []string, err error) {
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	h.pruneFor(r, name)
+
+	if len(invalid) == 0 {
+		writeJSON(w, http.StatusOK, map[string]any{})
+		return
+	}
+
+	reasons := make(map[string]string, len(invalid))
+	for _, id := range invalid {
+		reasons[id] = invalidAckIDReason
+	}
+
+	writeAckError(w, reasons)
+}
+
+// pruneFor trims the log a subscription of the request's project reads.
+func (h *Handler) pruneFor(r *http.Request, name string) {
+	project, topic, ok := h.ps.SubscriptionTopic(scope.ProjectOr(r.Context(), h.defaultProject), name)
+	if ok {
+		h.prune(project, topic)
+	}
+}
+
+func decodePost(w http.ResponseWriter, r *http.Request, v any) bool {
 	if r.Method != http.MethodPost {
 		writeError(w, http.StatusMethodNotAllowed, reasonMethodNotAllowed, "method not allowed")
 		return false
@@ -75,61 +97,13 @@ func decodeAckRequest(w http.ResponseWriter, r *http.Request, v any) bool {
 	return decodeJSON(w, r, v)
 }
 
-// withLeases applies fn to every live lease named by ackIDs. On an exactly-once
-// subscription an unknown or expired ackId fails the request (the valid ones
-// still apply); otherwise it is ignored.
-func (h *Handler) withLeases(
-	w http.ResponseWriter, r *http.Request, name string, ackIDs []string, fn func(*subState, string, *lease),
-) {
-	h.mu.Lock()
-
-	sub, ok := h.subs[h.key(r, name)]
-	if !ok {
-		h.mu.Unlock()
-		writeError(w, http.StatusNotFound, reasonNotFound, "subscription "+name+" not found")
-
-		return
-	}
-
-	invalid := map[string]string{}
-	now := h.now()
-
-	for _, id := range ackIDs {
-		l, has := sub.outstanding[id]
-		if !has || (sub.cfg.EnableExactlyOnceDelivery && now.After(l.deadline)) {
-			invalid[id] = invalidAckIDReason
-			continue
-		}
-
-		fn(sub, id, l)
-	}
-
-	exactlyOnce := sub.cfg.EnableExactlyOnceDelivery
-	h.pruneLocked(sub.topic)
-	h.mu.Unlock()
-
-	h.flushDeadLetters(r.Context())
-
-	if exactlyOnce && len(invalid) > 0 {
-		writeAckError(w, invalid)
-		return
-	}
-
-	writeJSON(w, http.StatusOK, map[string]any{})
-}
-
-func writeAckError(w http.ResponseWriter, invalid map[string]string) {
-	ids := make([]string, 0, len(invalid))
-	for id := range invalid {
-		ids = append(ids, id)
-	}
-
-	sort.Strings(ids)
-
+// writeAckError answers the ack ids an exactly-once subscription refused, each
+// with its reason.
+func writeAckError(w http.ResponseWriter, reasons map[string]string) {
 	writeError(w, http.StatusBadRequest, reasonInvalidArgument, invalidAckIDMsg, map[string]any{
 		"@type":    "type.googleapis.com/google.rpc.ErrorInfo",
 		"reason":   "EXACTLY_ONCE_ACKID_FAILURE",
 		"domain":   "pubsub.googleapis.com",
-		"metadata": invalid,
+		"metadata": reasons,
 	})
 }

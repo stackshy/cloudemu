@@ -5,6 +5,7 @@ import (
 	"sort"
 	"time"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/internal/pubsublimits"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -42,55 +43,55 @@ func (h *Handler) createSnapshot(w http.ResponseWriter, r *http.Request, project
 		return
 	}
 
-	subShort := shortName(body.Subscription)
-	key := h.keyFor(project, name)
-
 	if err := pubsublimits.CheckLabels(body.Labels); err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	h.mu.Lock()
-	h.sweepSnapshotsLocked(h.now())
-
-	sub, ok := h.subs[h.refKeyIn(project, body.Subscription)]
-	if !ok {
-		h.mu.Unlock()
-		writeError(w, http.StatusNotFound, reasonNotFound, "subscription "+subShort+" not found")
-
+	snap, err := h.addSnapshot(project, name, &body)
+	if err != nil {
+		writeErr(w, err)
 		return
+	}
+
+	writeJSON(w, http.StatusOK, snapshotJSON(project, name, snap))
+}
+
+func (h *Handler) addSnapshot(project, name string, body *createSnapshotRequest) (*snapState, error) {
+	key := h.keyFor(project, name)
+	now := h.now()
+
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	h.sweepSnapshotsLocked(now)
+
+	cursor, err := h.ps.SubscriptionCursor(h.resourceRef(project, body.Subscription))
+	if err != nil {
+		return nil, err
 	}
 
 	if _, exists := h.snapshots[key]; exists {
-		h.mu.Unlock()
-		writeError(w, http.StatusConflict, reasonAlreadyExists, "snapshot "+name+" already exists")
-
-		return
+		return nil, cerrors.Newf(cerrors.AlreadyExists, "snapshot %s already exists", name)
 	}
 
 	// The lifetime is 7 days minus the age of the oldest unacked message.
-	now := h.now()
-	lifetime := snapshotTTL - h.oldestUnackedAge(sub, now)
-
+	lifetime := snapshotTTL - cursor.OldestUnacked
 	if lifetime < minSnapshotLifetime {
-		h.mu.Unlock()
-		writeError(w, http.StatusBadRequest, reasonFailedPrecondition,
+		return nil, cerrors.New(cerrors.FailedPrecondition,
 			"the subscription's backlog is too old: the snapshot would expire in less than 1 hour")
-
-		return
 	}
 
 	snap := &snapState{
-		topic:      sub.topic,
-		acked:      copyIntSet(sub.acked),
+		topic:      scope.Key(cursor.TopicProject, cursor.Topic),
+		acked:      cursor.Acked,
 		labels:     body.Labels,
 		createTime: now,
 		expireTime: now.Add(lifetime),
 	}
 	h.snapshots[key] = snap
-	h.mu.Unlock()
 
-	writeJSON(w, http.StatusOK, snapshotJSON(project, name, snap))
+	return snap, nil
 }
 
 func (h *Handler) getSnapshot(w http.ResponseWriter, project, name string) {
@@ -164,86 +165,49 @@ func (h *Handler) listTopicSnapshots(w http.ResponseWriter, project, topicShort 
 	writeJSON(w, http.StatusOK, listTopicSnapshotsResponse{Snapshots: names})
 }
 
-// seek rewinds a subscription's ack cursor to a snapshot or a timestamp.
+// seek moves a subscription's cursor to a snapshot or a timestamp.
 func (h *Handler) seek(w http.ResponseWriter, r *http.Request, name string) {
-	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, reasonMethodNotAllowed, "method not allowed")
-		return
-	}
-
 	var req seekRequest
-	if !decodeJSON(w, r, &req) {
+	if !decodePost(w, r, &req) {
 		return
 	}
 
-	status, reason, msg := h.applySeek(r, name, req)
-	if status != http.StatusOK {
-		writeError(w, status, reason, msg)
-		return
-	}
-
-	writeJSON(w, http.StatusOK, map[string]any{})
+	writeEmpty(w, h.applySeek(scope.ProjectOr(r.Context(), h.defaultProject), name, &req))
 }
 
-// applySeek mutates the subscription's ack cursor and reports the HTTP outcome.
-func (h *Handler) applySeek(r *http.Request, name string, req seekRequest) (status int, reason, msg string) {
+func (h *Handler) applySeek(project, name string, req *seekRequest) error {
+	// Under the lock, so prune does not drop what the seek brings back.
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
-	sub, ok := h.subs[h.key(r, name)]
+	topicProject, topic, ok := h.ps.SubscriptionTopic(project, name)
 	if !ok {
-		return http.StatusNotFound, reasonNotFound, "subscription " + name + " not found"
+		return cerrors.Newf(cerrors.NotFound, "subscription %s not found", name)
 	}
 
 	switch {
 	case req.Snapshot != "":
 		h.sweepSnapshotsLocked(h.now())
 
-		snap, sok := h.snapshots[h.refKeyIn(scope.ProjectOr(r.Context(), h.defaultProject), req.Snapshot)]
-		if !sok {
-			return http.StatusNotFound, reasonNotFound, "snapshot not found"
+		snap, ok := h.snapshots[scope.Key(h.resourceRef(project, req.Snapshot))]
+		if !ok {
+			return cerrors.New(cerrors.NotFound, "snapshot not found")
 		}
 
-		if snap.topic != sub.topic {
-			return http.StatusBadRequest, reasonFailedPrecondition, "the snapshot's topic does not match the subscription's topic"
+		if snap.topic != scope.Key(topicProject, topic) {
+			return cerrors.New(cerrors.FailedPrecondition, "the snapshot's topic does not match the subscription's topic")
 		}
 
-		sub.acked = copyIntSet(snap.acked)
+		return h.ps.SeekSubscription(project, name, snap.acked)
 	case req.Time != "":
 		t, err := time.Parse(time.RFC3339Nano, req.Time)
 		if err != nil {
-			return http.StatusBadRequest, reasonInvalidArgument, "invalid time: " + err.Error()
+			return cerrors.Newf(cerrors.InvalidArgument, "invalid time: %v", err)
 		}
 
-		h.seekToTime(sub, t)
+		return h.ps.SeekSubscriptionToTime(project, name, t)
 	default:
-		return http.StatusBadRequest, reasonInvalidArgument, "seek requires time or snapshot"
-	}
-
-	sub.outstanding = make(map[string]*lease)
-	sub.notBefore = make(map[int]time.Time)
-	// A seek restarts delivery attempt counting.
-	sub.deliveryAttempts = make(map[int]int)
-
-	return http.StatusOK, "", ""
-}
-
-// seekToTime acks everything published before t and makes retained messages
-// published from t on unacked again. Acked messages that were not retained stay
-// acked. The caller holds h.mu.
-func (h *Handler) seekToTime(sub *subState, t time.Time) {
-	ts := h.topicLog(sub.topic)
-	now := h.now()
-
-	for i := ts.Base; i < ts.end(); i++ {
-		published := ts.at(i).PublishTime
-
-		switch {
-		case published.Before(t):
-			sub.acked[i] = true
-		case sub.replayable(ts, i, now.Sub(published)):
-			delete(sub.acked, i)
-		}
+		return cerrors.New(cerrors.InvalidArgument, "seek requires time or snapshot")
 	}
 }
 
@@ -256,13 +220,4 @@ func snapshotJSON(project, name string, snap *snapState) snapshot {
 		ExpireTime: snap.expireTime.Format(time.RFC3339Nano),
 		Labels:     snap.labels,
 	}
-}
-
-func copyIntSet(src map[int]bool) map[int]bool {
-	dst := make(map[int]bool, len(src))
-	for k, v := range src {
-		dst[k] = v
-	}
-
-	return dst
 }
