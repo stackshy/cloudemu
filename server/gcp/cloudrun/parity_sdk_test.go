@@ -990,3 +990,65 @@ func TestListPageParameters(t *testing.T) {
 		t.Fatalf("second page = %+v err=%v, want the other service", second, err)
 	}
 }
+
+// TestPathsOutsideTheAPIAre404 pins GCP-152: an extra, empty or misplaced path
+// segment, or a verb the resource does not have, addresses no method, so the
+// call is a 404 and does not act on the resource the path starts with.
+func TestPathsOutsideTheAPIAre404(t *testing.T) {
+	svc, url := newRunWithURL(t)
+	ctx := context.Background()
+	jobs := svc.Projects.Locations.Jobs
+	rev := createTwoRevisions(t, svc, "web").Name
+
+	if _, err := jobs.Create(parent, jobWith(1, 0, "busybox")).JobId("batch").Context(ctx).Do(); err != nil {
+		t.Fatal(err)
+	}
+
+	op, err := jobs.Run(parent+"/jobs/batch", &run.GoogleCloudRunV2RunJobRequest{}).Context(ctx).Do()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var exec run.GoogleCloudRunV2Execution
+	decodeOpResponse(t, op, &exec)
+
+	service, job := parent+"/services/web", parent+"/jobs/batch"
+	serving, runNS := "/apis/serving.knative.dev/v1/namespaces/"+project, "/apis/run.googleapis.com/v1/namespaces/"+project
+
+	for _, call := range []struct{ method, path string }{
+		{http.MethodGet, "/v2/" + service + "/bogus/x"},
+		{http.MethodDelete, "/v2/" + service + "/bogus"},
+		{http.MethodDelete, "/v2/" + service + "/"},
+		{http.MethodDelete, "/v2/" + service + ":"},
+		{http.MethodDelete, "/v2/" + service + "/executions/x"},
+		{http.MethodDelete, "/v2/" + rev + "/bogus"},
+		{http.MethodDelete, "/v2/" + rev + ":bogus"},
+		{http.MethodDelete, "/v2/" + job + "/bogus"},
+		{http.MethodDelete, "/v2/" + job + "/revisions/x"},
+		{http.MethodPost, "/v2/" + job + ":run/bogus"},
+		{http.MethodDelete, "/v2/" + exec.Name + "/bogus"},
+		{http.MethodDelete, "/v2/" + exec.Name + "/bogus/x"},
+		{http.MethodGet, "/v2/" + exec.Name + "/tasks/" + lastSeg(exec.Name) + "-0/bogus"},
+		{http.MethodGet, "/v2/" + op.Name + "/bogus"},
+		{http.MethodDelete, serving + "/services/web:bogus"},
+		{http.MethodDelete, serving + "/revisions/" + lastSeg(rev) + ":bogus"},
+		{http.MethodDelete, serving + "/services/web/bogus"},
+		{http.MethodPost, runNS + "/jobs/batch:bogus"},
+		{http.MethodPost, runNS + "/executions/" + lastSeg(exec.Name) + ":run"},
+	} {
+		code, body := rawCall(t, call.method, url+call.path, "")
+		if code != http.StatusNotFound || !strings.Contains(body, `"NOT_FOUND"`) {
+			t.Errorf("%s %s = %d %.200s, want 404 NOT_FOUND", call.method, call.path, code, body)
+		}
+	}
+
+	for _, name := range []string{service, rev, job, exec.Name, exec.Name + "/tasks/" + lastSeg(exec.Name) + "-0", op.Name} {
+		if code, body := rawCall(t, http.MethodGet, url+"/v2/"+name, ""); code != http.StatusOK {
+			t.Errorf("GET %s after the 404 calls = %d %.200s, want 200", name, code, body)
+		}
+	}
+
+	if got, err := jobs.Get(job).Context(ctx).Do(); err != nil || got.ExecutionCount != 1 {
+		t.Errorf("job = %+v err=%v, want still 1 execution", got, err)
+	}
+}

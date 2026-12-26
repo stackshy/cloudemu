@@ -71,7 +71,10 @@ func parseKnative(r *http.Request) (knRequest, bool) {
 
 	k := knRequest{project: parts[0], kind: parts[1], region: regionOfHost(r.Host)}
 	if len(parts) == maxParts {
-		k.name, k.action, _ = splitColon(parts[2])
+		var ok bool
+		if k.name, k.action, ok = splitVerb(parts[2]); !ok || !hasVerb(k.kind, k.action) {
+			return knRequest{}, false
+		}
 	}
 
 	serving := prefix == servingPrefix
@@ -82,6 +85,21 @@ func parseKnative(r *http.Request) (knRequest, bool) {
 	}
 
 	return k, slices.Contains(known, k.kind)
+}
+
+// hasVerb reports whether resources of kind have the custom method verb. Every
+// kind has "", the plain resource path.
+func hasVerb(kind, verb string) bool {
+	switch verb {
+	case "":
+		return true
+	case actionRun:
+		return kind == kindJobs
+	case actionCancel:
+		return kind == kindExecutions
+	default:
+		return false
+	}
 }
 
 func regionOfHost(host string) string {
@@ -120,7 +138,7 @@ func (k *knRequest) lookup(r *http.Request, kind, id string) (ctx context.Contex
 func (h *Handler) serveKnative(w http.ResponseWriter, r *http.Request) {
 	k, ok := parseKnative(r)
 	if !ok {
-		writeError(w, http.StatusNotFound, "NOT_FOUND", "unsupported path")
+		writeNoMethod(w, r)
 		return
 	}
 

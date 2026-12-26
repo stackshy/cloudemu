@@ -168,8 +168,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	p, ok := parsePath(r.URL.Path)
-	if !ok {
-		writeError(w, http.StatusNotFound, "NOT_FOUND", "unsupported path")
+	if !ok || p.noMethod {
+		writeNoMethod(w, r)
 		return
 	}
 
@@ -547,10 +547,12 @@ type crPath struct {
 	tasks    bool   // .../executions/{e}/tasks
 	taskName string // task id
 	action   string // run | getIamPolicy | setIamPolicy | testIamPermissions
+	noMethod bool   // no API method has this path
 }
 
 // parsePath extracts components from a Cloud Run v2 URL, returning ok=false for
-// any path this handler does not serve.
+// any path this handler does not serve. A path below a Cloud Run collection that
+// the API does not define is this handler's too, with noMethod set.
 func parsePath(path string) (crPath, bool) {
 	if !strings.HasPrefix(path, pathPrefix) {
 		return crPath{}, false
@@ -562,7 +564,6 @@ func parsePath(path string) (crPath, bool) {
 		minParts = 4 // {project}/locations/{location}/{kind}
 		idxScope = 1
 		idxKind  = 3
-		idxName  = 4
 	)
 
 	if len(parts) < minParts || parts[idxScope] != locationsSeg {
@@ -572,14 +573,8 @@ func parsePath(path string) (crPath, bool) {
 	p := crPath{project: parts[0], location: parts[2], kind: parts[idxKind]}
 
 	switch p.kind {
-	case operationsSeg:
-		if len(parts) > idxName {
-			p.name, p.action, _ = splitColon(parts[idxName])
-		}
-
-		return p, true
-	case jobsSeg, servicesSeg:
-		parseTail(parts, idxName, &p)
+	case operationsSeg, jobsSeg, servicesSeg:
+		p.noMethod = !parseTail(parts[minParts:], &p)
 
 		return p, true
 	default:
@@ -587,51 +582,76 @@ func parsePath(path string) (crPath, bool) {
 	}
 }
 
-// parseTail reads the {name}[:action] and sub-collection segments after
-// .../{jobs|services}.
-func parseTail(parts []string, idxName int, p *crPath) {
-	if len(parts) <= idxName {
-		return // collection
+// parseTail reads the {name}[:action] and sub-collection segments after the
+// kind. It reports whether they spell a path of the API: an extra, empty or
+// misplaced segment does not, so it cannot act on the resource before it.
+func parseTail(tail []string, p *crPath) bool {
+	if len(tail) == 0 {
+		return true // collection
 	}
 
-	if base, action, ok := splitColon(parts[idxName]); ok {
-		p.name = base
-		p.action = action
-
-		return
+	var ok bool
+	if p.name, p.action, ok = splitVerb(tail[0]); !ok {
+		return false
 	}
 
-	p.name = parts[idxName]
-
-	const (
-		idxSub     = 5
-		idxSubName = 6
-	)
-
-	if len(parts) > idxSub {
-		p.sub = parts[idxSub]
+	if len(tail) == 1 {
+		return true
 	}
 
-	if len(parts) > idxSubName {
-		p.subName = parts[idxSubName]
+	p.sub = tail[1]
 
-		if base, op, ok := splitColon(p.subName); ok {
-			p.subName, p.subOp = base, op
-		}
+	const idxSubName = 2
+
+	return p.action == "" && p.sub == childSeg(p.kind) && parseChild(tail[idxSubName:], p)
+}
+
+// childSeg is the sub-collection of a kind ("" for none).
+func childSeg(kind string) string {
+	switch kind {
+	case jobsSeg:
+		return executionsSeg
+	case servicesSeg:
+		return revisionsSeg
+	default:
+		return ""
+	}
+}
+
+// parseChild reads the segments after .../executions or .../revisions. Only an
+// execution has verbs and tasks.
+func parseChild(tail []string, p *crPath) bool {
+	if len(tail) == 0 {
+		return true
 	}
 
-	const (
-		idxTasks    = 7
-		idxTaskName = 8
-	)
-
-	if len(parts) > idxTasks && parts[idxTasks] == tasksSeg {
-		p.tasks = true
+	var ok bool
+	if p.subName, p.subOp, ok = splitVerb(tail[0]); !ok {
+		return false
 	}
 
-	if len(parts) > idxTaskName {
-		p.taskName = parts[idxTaskName]
+	if len(tail) == 1 {
+		return p.subOp == "" || p.sub == executionsSeg
 	}
+
+	const taskItem = 3 // {execution}/tasks/{task}
+
+	p.tasks = p.sub == executionsSeg && p.subOp == "" && tail[1] == tasksSeg
+	if len(tail) == taskItem {
+		p.taskName = tail[taskItem-1]
+
+		return p.tasks && p.taskName != ""
+	}
+
+	return p.tasks && len(tail) < taskItem
+}
+
+// splitVerb splits a {name}[:verb] segment. It reports false when the name, or
+// the verb after a colon, is empty.
+func splitVerb(s string) (name, verb string, ok bool) {
+	name, verb, found := splitColon(s)
+
+	return name, verb, name != "" && (!found || verb != "")
 }
 
 func splitColon(s string) (base, action string, ok bool) {
@@ -879,6 +899,11 @@ func writeError(w http.ResponseWriter, status int, reason, msg string) {
 	writeJSON(w, status, map[string]any{
 		"error": map[string]any{"code": status, "message": msg, "status": reason},
 	})
+}
+
+// writeNoMethod answers a request for a path that no API method has.
+func writeNoMethod(w http.ResponseWriter, r *http.Request) {
+	writeError(w, http.StatusNotFound, "NOT_FOUND", "The requested URL "+r.URL.Path+" was not found on this server.")
 }
 
 // writeErr maps a driver error to its wire envelope. The message is always
