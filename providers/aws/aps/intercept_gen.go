@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/aps/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateAlertManagerDefinition(ctx context.Context, workspaceID string, data string) (*driver.AlertManagerDefinition, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateAlertManagerDefinition(ctx, workspaceID, data)
 	}
@@ -38,6 +42,9 @@ func (a *API) CreateAlertManagerDefinition(ctx context.Context, workspaceID stri
 }
 
 func (a *API) CreateLoggingConfiguration(ctx context.Context, workspaceID string, logGroupArn string) (*driver.LoggingConfiguration, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateLoggingConfiguration(ctx, workspaceID, logGroupArn)
 	}
@@ -50,6 +57,9 @@ func (a *API) CreateLoggingConfiguration(ctx context.Context, workspaceID string
 }
 
 func (a *API) CreateRuleGroupsNamespace(ctx context.Context, in *driver.RuleGroupsNamespaceInput) (*driver.RuleGroupsNamespace, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateRuleGroupsNamespace(ctx, in)
 	}
@@ -62,6 +72,9 @@ func (a *API) CreateRuleGroupsNamespace(ctx context.Context, in *driver.RuleGrou
 }
 
 func (a *API) CreateWorkspace(ctx context.Context, in *driver.CreateWorkspaceInput) (*driver.Workspace, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateWorkspace(ctx, in)
 	}
@@ -72,6 +85,9 @@ func (a *API) CreateWorkspace(ctx context.Context, in *driver.CreateWorkspaceInp
 }
 
 func (a *API) DeleteAlertManagerDefinition(ctx context.Context, workspaceID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteAlertManagerDefinition(ctx, workspaceID)
 	}
@@ -82,6 +98,9 @@ func (a *API) DeleteAlertManagerDefinition(ctx context.Context, workspaceID stri
 }
 
 func (a *API) DeleteLoggingConfiguration(ctx context.Context, workspaceID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteLoggingConfiguration(ctx, workspaceID)
 	}
@@ -92,6 +111,9 @@ func (a *API) DeleteLoggingConfiguration(ctx context.Context, workspaceID string
 }
 
 func (a *API) DeleteRuleGroupsNamespace(ctx context.Context, workspaceID string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteRuleGroupsNamespace(ctx, workspaceID, name)
 	}
@@ -102,6 +124,9 @@ func (a *API) DeleteRuleGroupsNamespace(ctx context.Context, workspaceID string,
 }
 
 func (a *API) DeleteWorkspace(ctx context.Context, workspaceID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteWorkspace(ctx, workspaceID)
 	}
@@ -112,6 +137,9 @@ func (a *API) DeleteWorkspace(ctx context.Context, workspaceID string) error {
 }
 
 func (a *API) DescribeAlertManagerDefinition(ctx context.Context, workspaceID string) (*driver.AlertManagerDefinition, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeAlertManagerDefinition(ctx, workspaceID)
 	}
@@ -124,6 +152,9 @@ func (a *API) DescribeAlertManagerDefinition(ctx context.Context, workspaceID st
 }
 
 func (a *API) DescribeLoggingConfiguration(ctx context.Context, workspaceID string) (*driver.LoggingConfiguration, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeLoggingConfiguration(ctx, workspaceID)
 	}
@@ -136,6 +167,9 @@ func (a *API) DescribeLoggingConfiguration(ctx context.Context, workspaceID stri
 }
 
 func (a *API) DescribeRuleGroupsNamespace(ctx context.Context, workspaceID string, name string) (*driver.RuleGroupsNamespace, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeRuleGroupsNamespace(ctx, workspaceID, name)
 	}
@@ -148,6 +182,9 @@ func (a *API) DescribeRuleGroupsNamespace(ctx context.Context, workspaceID strin
 }
 
 func (a *API) DescribeWorkspace(ctx context.Context, workspaceID string) (*driver.Workspace, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeWorkspace(ctx, workspaceID)
 	}
@@ -160,6 +197,9 @@ func (a *API) DescribeWorkspace(ctx context.Context, workspaceID string) (*drive
 }
 
 func (a *API) ListRuleGroupsNamespaces(ctx context.Context, workspaceID string, name string, page driver.Page) ([]driver.RuleGroupsNamespace, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListRuleGroupsNamespaces(ctx, workspaceID, name, page)
 	}
@@ -172,6 +212,9 @@ func (a *API) ListRuleGroupsNamespaces(ctx context.Context, workspaceID string, 
 }
 
 func (a *API) ListTagsForResource(ctx context.Context, resourceArn string) (map[string]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTagsForResource(ctx, resourceArn)
 	}
@@ -184,6 +227,9 @@ func (a *API) ListTagsForResource(ctx context.Context, resourceArn string) (map[
 }
 
 func (a *API) ListWorkspaces(ctx context.Context, alias string, page driver.Page) ([]driver.Workspace, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListWorkspaces(ctx, alias, page)
 	}
@@ -196,6 +242,9 @@ func (a *API) ListWorkspaces(ctx context.Context, alias string, page driver.Page
 }
 
 func (a *API) PutAlertManagerDefinition(ctx context.Context, workspaceID string, data string) (*driver.AlertManagerDefinition, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutAlertManagerDefinition(ctx, workspaceID, data)
 	}
@@ -208,6 +257,9 @@ func (a *API) PutAlertManagerDefinition(ctx context.Context, workspaceID string,
 }
 
 func (a *API) PutRuleGroupsNamespace(ctx context.Context, in *driver.RuleGroupsNamespaceInput) (*driver.RuleGroupsNamespace, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutRuleGroupsNamespace(ctx, in)
 	}
@@ -220,6 +272,9 @@ func (a *API) PutRuleGroupsNamespace(ctx context.Context, in *driver.RuleGroupsN
 }
 
 func (a *API) TagResource(ctx context.Context, resourceArn string, tags map[string]string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TagResource(ctx, resourceArn, tags)
 	}
@@ -230,6 +285,9 @@ func (a *API) TagResource(ctx context.Context, resourceArn string, tags map[stri
 }
 
 func (a *API) UntagResource(ctx context.Context, resourceArn string, tagKeys []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UntagResource(ctx, resourceArn, tagKeys)
 	}
@@ -240,6 +298,9 @@ func (a *API) UntagResource(ctx context.Context, resourceArn string, tagKeys []s
 }
 
 func (a *API) UpdateLoggingConfiguration(ctx context.Context, workspaceID string, logGroupArn string) (*driver.LoggingConfiguration, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateLoggingConfiguration(ctx, workspaceID, logGroupArn)
 	}
@@ -252,6 +313,9 @@ func (a *API) UpdateLoggingConfiguration(ctx context.Context, workspaceID string
 }
 
 func (a *API) UpdateWorkspaceAlias(ctx context.Context, workspaceID string, alias string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateWorkspaceAlias(ctx, workspaceID, alias)
 	}

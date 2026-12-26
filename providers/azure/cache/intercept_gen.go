@@ -8,13 +8,14 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/cache/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -28,6 +29,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver.CacheInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateCache(ctx, cfg)
 	}
@@ -38,6 +42,9 @@ func (a *API) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver.
 }
 
 func (a *API) Decr(ctx context.Context, cacheName string, key string) (int64, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Decr(ctx, cacheName, key)
 	}
@@ -48,6 +55,9 @@ func (a *API) Decr(ctx context.Context, cacheName string, key string) (int64, er
 }
 
 func (a *API) DecrBy(ctx context.Context, cacheName string, key string, delta int64) (int64, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DecrBy(ctx, cacheName, key, delta)
 	}
@@ -58,6 +68,9 @@ func (a *API) DecrBy(ctx context.Context, cacheName string, key string, delta in
 }
 
 func (a *API) Delete(ctx context.Context, cacheName string, key string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Delete(ctx, cacheName, key)
 	}
@@ -68,6 +81,9 @@ func (a *API) Delete(ctx context.Context, cacheName string, key string) error {
 }
 
 func (a *API) DeleteCache(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteCache(ctx, name)
 	}
@@ -78,6 +94,9 @@ func (a *API) DeleteCache(ctx context.Context, name string) error {
 }
 
 func (a *API) DeleteFirewallRule(ctx context.Context, cache string, name string) (bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteFirewallRule(ctx, cache, name)
 	}
@@ -88,6 +107,9 @@ func (a *API) DeleteFirewallRule(ctx context.Context, cache string, name string)
 }
 
 func (a *API) DeletePatchSchedule(ctx context.Context, cache string) (bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeletePatchSchedule(ctx, cache)
 	}
@@ -98,6 +120,9 @@ func (a *API) DeletePatchSchedule(ctx context.Context, cache string) (bool, erro
 }
 
 func (a *API) Expire(ctx context.Context, cacheName string, key string, ttl time.Duration) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Expire(ctx, cacheName, key, ttl)
 	}
@@ -108,6 +133,9 @@ func (a *API) Expire(ctx context.Context, cacheName string, key string, ttl time
 }
 
 func (a *API) FlushAll(ctx context.Context, cacheName string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.FlushAll(ctx, cacheName)
 	}
@@ -118,6 +146,9 @@ func (a *API) FlushAll(ctx context.Context, cacheName string) error {
 }
 
 func (a *API) Get(ctx context.Context, cacheName string, key string) (*driver.Item, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Get(ctx, cacheName, key)
 	}
@@ -128,6 +159,9 @@ func (a *API) Get(ctx context.Context, cacheName string, key string) (*driver.It
 }
 
 func (a *API) GetCache(ctx context.Context, name string) (*driver.CacheInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetCache(ctx, name)
 	}
@@ -138,6 +172,9 @@ func (a *API) GetCache(ctx context.Context, name string) (*driver.CacheInfo, err
 }
 
 func (a *API) GetFirewallRule(ctx context.Context, cache string, name string) (driver.FirewallRule, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetFirewallRule(ctx, cache, name)
 	}
@@ -150,6 +187,9 @@ func (a *API) GetFirewallRule(ctx context.Context, cache string, name string) (d
 }
 
 func (a *API) GetPatchSchedule(ctx context.Context, cache string) ([]driver.PatchScheduleEntry, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetPatchSchedule(ctx, cache)
 	}
@@ -162,6 +202,9 @@ func (a *API) GetPatchSchedule(ctx context.Context, cache string) ([]driver.Patc
 }
 
 func (a *API) GetTTL(ctx context.Context, cacheName string, key string) (time.Duration, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetTTL(ctx, cacheName, key)
 	}
@@ -172,6 +215,9 @@ func (a *API) GetTTL(ctx context.Context, cacheName string, key string) (time.Du
 }
 
 func (a *API) Incr(ctx context.Context, cacheName string, key string) (int64, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Incr(ctx, cacheName, key)
 	}
@@ -182,6 +228,9 @@ func (a *API) Incr(ctx context.Context, cacheName string, key string) (int64, er
 }
 
 func (a *API) IncrBy(ctx context.Context, cacheName string, key string, delta int64) (int64, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.IncrBy(ctx, cacheName, key, delta)
 	}
@@ -192,6 +241,9 @@ func (a *API) IncrBy(ctx context.Context, cacheName string, key string, delta in
 }
 
 func (a *API) Keys(ctx context.Context, cacheName string, pattern string) ([]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Keys(ctx, cacheName, pattern)
 	}
@@ -202,6 +254,9 @@ func (a *API) Keys(ctx context.Context, cacheName string, pattern string) ([]str
 }
 
 func (a *API) ListCacheKeys(ctx context.Context, name string) (string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListCacheKeys(ctx, name)
 	}
@@ -212,6 +267,9 @@ func (a *API) ListCacheKeys(ctx context.Context, name string) (string, string, e
 }
 
 func (a *API) ListCaches(ctx context.Context, filter scope.Scope) ([]driver.CacheInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListCaches(ctx, filter)
 	}
@@ -222,6 +280,9 @@ func (a *API) ListCaches(ctx context.Context, filter scope.Scope) ([]driver.Cach
 }
 
 func (a *API) ListFirewallRules(ctx context.Context, cache string) ([]driver.FirewallRule, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListFirewallRules(ctx, cache)
 	}
@@ -232,6 +293,9 @@ func (a *API) ListFirewallRules(ctx context.Context, cache string) ([]driver.Fir
 }
 
 func (a *API) Persist(ctx context.Context, cacheName string, key string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Persist(ctx, cacheName, key)
 	}
@@ -242,6 +306,9 @@ func (a *API) Persist(ctx context.Context, cacheName string, key string) error {
 }
 
 func (a *API) PurgeResourceGroup(ctx context.Context, subscription string, resourceGroup string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PurgeResourceGroup(ctx, subscription, resourceGroup)
 	}
@@ -254,6 +321,9 @@ func (a *API) PurgeResourceGroup(ctx context.Context, subscription string, resou
 }
 
 func (a *API) PutFirewallRule(ctx context.Context, cache string, rule driver.FirewallRule) (bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutFirewallRule(ctx, cache, rule)
 	}
@@ -264,6 +334,9 @@ func (a *API) PutFirewallRule(ctx context.Context, cache string, rule driver.Fir
 }
 
 func (a *API) RegenerateCacheKey(ctx context.Context, name string, keyType string) (string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RegenerateCacheKey(ctx, name, keyType)
 	}
@@ -276,6 +349,9 @@ func (a *API) RegenerateCacheKey(ctx context.Context, name string, keyType strin
 }
 
 func (a *API) Set(ctx context.Context, cacheName string, key string, value []byte, ttl time.Duration) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Set(ctx, cacheName, key, value, ttl)
 	}
@@ -288,6 +364,9 @@ func (a *API) Set(ctx context.Context, cacheName string, key string, value []byt
 }
 
 func (a *API) SetPatchSchedule(ctx context.Context, cache string, entries []driver.PatchScheduleEntry) (bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SetPatchSchedule(ctx, cache, entries)
 	}
@@ -298,6 +377,9 @@ func (a *API) SetPatchSchedule(ctx context.Context, cache string, entries []driv
 }
 
 func (a *API) UpdateCache(ctx context.Context, cfg driver.CacheConfig) (*driver.CacheInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateCache(ctx, cfg)
 	}

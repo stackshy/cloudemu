@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/batch/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CancelJob(ctx context.Context, jobID string, reason string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CancelJob(ctx, jobID, reason)
 	}
@@ -36,6 +40,9 @@ func (a *API) CancelJob(ctx context.Context, jobID string, reason string) error 
 }
 
 func (a *API) CreateComputeEnvironment(ctx context.Context, in driver.CreateComputeEnvironmentInput) (*driver.ComputeEnvironment, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateComputeEnvironment(ctx, in)
 	}
@@ -48,6 +55,9 @@ func (a *API) CreateComputeEnvironment(ctx context.Context, in driver.CreateComp
 }
 
 func (a *API) CreateJobQueue(ctx context.Context, in driver.CreateJobQueueInput) (*driver.JobQueue, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateJobQueue(ctx, in)
 	}
@@ -58,6 +68,9 @@ func (a *API) CreateJobQueue(ctx context.Context, in driver.CreateJobQueueInput)
 }
 
 func (a *API) CreateSchedulingPolicy(ctx context.Context, in driver.CreateSchedulingPolicyInput) (*driver.SchedulingPolicy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateSchedulingPolicy(ctx, in)
 	}
@@ -70,6 +83,9 @@ func (a *API) CreateSchedulingPolicy(ctx context.Context, in driver.CreateSchedu
 }
 
 func (a *API) DeleteComputeEnvironment(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteComputeEnvironment(ctx, name)
 	}
@@ -80,6 +96,9 @@ func (a *API) DeleteComputeEnvironment(ctx context.Context, name string) error {
 }
 
 func (a *API) DeleteJobQueue(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteJobQueue(ctx, name)
 	}
@@ -90,6 +109,9 @@ func (a *API) DeleteJobQueue(ctx context.Context, name string) error {
 }
 
 func (a *API) DeleteSchedulingPolicy(ctx context.Context, arn string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteSchedulingPolicy(ctx, arn)
 	}
@@ -100,6 +122,9 @@ func (a *API) DeleteSchedulingPolicy(ctx context.Context, arn string) error {
 }
 
 func (a *API) DeregisterJobDefinition(ctx context.Context, nameRevisionOrARN string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeregisterJobDefinition(ctx, nameRevisionOrARN)
 	}
@@ -110,6 +135,9 @@ func (a *API) DeregisterJobDefinition(ctx context.Context, nameRevisionOrARN str
 }
 
 func (a *API) DescribeComputeEnvironments(ctx context.Context, names []string) ([]driver.ComputeEnvironment, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeComputeEnvironments(ctx, names)
 	}
@@ -122,6 +150,9 @@ func (a *API) DescribeComputeEnvironments(ctx context.Context, names []string) (
 }
 
 func (a *API) DescribeJobDefinitions(ctx context.Context, in driver.DescribeJobDefinitionsInput) ([]driver.JobDefinition, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeJobDefinitions(ctx, in)
 	}
@@ -134,6 +165,9 @@ func (a *API) DescribeJobDefinitions(ctx context.Context, in driver.DescribeJobD
 }
 
 func (a *API) DescribeJobQueues(ctx context.Context, names []string) ([]driver.JobQueue, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeJobQueues(ctx, names)
 	}
@@ -144,6 +178,9 @@ func (a *API) DescribeJobQueues(ctx context.Context, names []string) ([]driver.J
 }
 
 func (a *API) DescribeJobs(ctx context.Context, jobIDs []string) ([]driver.Job, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeJobs(ctx, jobIDs)
 	}
@@ -154,6 +191,9 @@ func (a *API) DescribeJobs(ctx context.Context, jobIDs []string) ([]driver.Job, 
 }
 
 func (a *API) DescribeSchedulingPolicies(ctx context.Context, arns []string) ([]driver.SchedulingPolicy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeSchedulingPolicies(ctx, arns)
 	}
@@ -166,6 +206,9 @@ func (a *API) DescribeSchedulingPolicies(ctx context.Context, arns []string) ([]
 }
 
 func (a *API) ListJobs(ctx context.Context, in driver.ListJobsInput) (*driver.ListJobsOutput, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListJobs(ctx, in)
 	}
@@ -176,6 +219,9 @@ func (a *API) ListJobs(ctx context.Context, in driver.ListJobsInput) (*driver.Li
 }
 
 func (a *API) ListSchedulingPolicies(ctx context.Context) ([]driver.SchedulingPolicy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListSchedulingPolicies(ctx)
 	}
@@ -188,6 +234,9 @@ func (a *API) ListSchedulingPolicies(ctx context.Context) ([]driver.SchedulingPo
 }
 
 func (a *API) ListTagsForResource(ctx context.Context, arn string) (map[string]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTagsForResource(ctx, arn)
 	}
@@ -198,6 +247,9 @@ func (a *API) ListTagsForResource(ctx context.Context, arn string) (map[string]s
 }
 
 func (a *API) RegisterJobDefinition(ctx context.Context, in driver.RegisterJobDefinitionInput) (*driver.JobDefinition, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RegisterJobDefinition(ctx, in)
 	}
@@ -208,6 +260,9 @@ func (a *API) RegisterJobDefinition(ctx context.Context, in driver.RegisterJobDe
 }
 
 func (a *API) SubmitJob(ctx context.Context, in driver.SubmitJobInput) (*driver.Job, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SubmitJob(ctx, in)
 	}
@@ -218,6 +273,9 @@ func (a *API) SubmitJob(ctx context.Context, in driver.SubmitJobInput) (*driver.
 }
 
 func (a *API) TagResource(ctx context.Context, arn string, tags map[string]string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TagResource(ctx, arn, tags)
 	}
@@ -228,6 +286,9 @@ func (a *API) TagResource(ctx context.Context, arn string, tags map[string]strin
 }
 
 func (a *API) TerminateJob(ctx context.Context, jobID string, reason string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TerminateJob(ctx, jobID, reason)
 	}
@@ -238,6 +299,9 @@ func (a *API) TerminateJob(ctx context.Context, jobID string, reason string) err
 }
 
 func (a *API) UntagResource(ctx context.Context, arn string, keys []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UntagResource(ctx, arn, keys)
 	}
@@ -248,6 +312,9 @@ func (a *API) UntagResource(ctx context.Context, arn string, keys []string) erro
 }
 
 func (a *API) UpdateComputeEnvironment(ctx context.Context, in driver.UpdateComputeEnvironmentInput) (*driver.ComputeEnvironment, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateComputeEnvironment(ctx, in)
 	}
@@ -260,6 +327,9 @@ func (a *API) UpdateComputeEnvironment(ctx context.Context, in driver.UpdateComp
 }
 
 func (a *API) UpdateJobQueue(ctx context.Context, in driver.UpdateJobQueueInput) (*driver.JobQueue, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateJobQueue(ctx, in)
 	}
@@ -270,6 +340,9 @@ func (a *API) UpdateJobQueue(ctx context.Context, in driver.UpdateJobQueueInput)
 }
 
 func (a *API) UpdateSchedulingPolicy(ctx context.Context, in driver.UpdateSchedulingPolicyInput) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateSchedulingPolicy(ctx, in)
 	}

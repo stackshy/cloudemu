@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/database/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) BatchGetItems(ctx context.Context, table string, keys []map[string]any) ([]map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.BatchGetItems(ctx, table, keys)
 	}
@@ -36,6 +40,9 @@ func (a *API) BatchGetItems(ctx context.Context, table string, keys []map[string
 }
 
 func (a *API) BatchPutItems(ctx context.Context, table string, items []map[string]any) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.BatchPutItems(ctx, table, items)
 	}
@@ -46,6 +53,9 @@ func (a *API) BatchPutItems(ctx context.Context, table string, items []map[strin
 }
 
 func (a *API) ChangeOCITableCompartment(ctx context.Context, compartmentID string, nameOrID string, toCompartmentID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ChangeOCITableCompartment(ctx, compartmentID, nameOrID, toCompartmentID)
 	}
@@ -60,6 +70,9 @@ func (a *API) ChangeOCITableCompartment(ctx context.Context, compartmentID strin
 }
 
 func (a *API) CreateIndex(ctx context.Context, table string, cfg driver.GSIConfig) (*driver.IndexInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateIndex(ctx, table, cfg)
 	}
@@ -70,6 +83,9 @@ func (a *API) CreateIndex(ctx context.Context, table string, cfg driver.GSIConfi
 }
 
 func (a *API) CreateOCIIndex(ctx context.Context, compartmentID string, nameOrID string, spec IndexSpec, ifNotExists bool) (*Index, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateOCIIndex(ctx, compartmentID, nameOrID, spec, ifNotExists)
 	}
@@ -84,6 +100,9 @@ func (a *API) CreateOCIIndex(ctx context.Context, compartmentID string, nameOrID
 }
 
 func (a *API) CreateOCITable(ctx context.Context, spec TableSpec) (*Table, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateOCITable(ctx, spec)
 	}
@@ -94,6 +113,9 @@ func (a *API) CreateOCITable(ctx context.Context, spec TableSpec) (*Table, error
 }
 
 func (a *API) CreateTable(ctx context.Context, cfg driver.TableConfig) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateTable(ctx, cfg)
 	}
@@ -104,6 +126,9 @@ func (a *API) CreateTable(ctx context.Context, cfg driver.TableConfig) error {
 }
 
 func (a *API) DeleteIndex(ctx context.Context, table string, indexName string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteIndex(ctx, table, indexName)
 	}
@@ -114,6 +139,9 @@ func (a *API) DeleteIndex(ctx context.Context, table string, indexName string) e
 }
 
 func (a *API) DeleteItem(ctx context.Context, table string, key map[string]any) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteItem(ctx, table, key)
 	}
@@ -124,6 +152,9 @@ func (a *API) DeleteItem(ctx context.Context, table string, key map[string]any) 
 }
 
 func (a *API) DeleteOCIIndex(ctx context.Context, compartmentID string, nameOrID string, indexName string, ifExists bool) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteOCIIndex(ctx, compartmentID, nameOrID, indexName, ifExists)
 	}
@@ -138,6 +169,9 @@ func (a *API) DeleteOCIIndex(ctx context.Context, compartmentID string, nameOrID
 }
 
 func (a *API) DeleteOCIRow(ctx context.Context, compartmentID string, nameOrID string, key map[string]string) (bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteOCIRow(ctx, compartmentID, nameOrID, key)
 	}
@@ -150,6 +184,9 @@ func (a *API) DeleteOCIRow(ctx context.Context, compartmentID string, nameOrID s
 }
 
 func (a *API) DeleteOCITable(ctx context.Context, compartmentID string, nameOrID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteOCITable(ctx, compartmentID, nameOrID)
 	}
@@ -160,6 +197,9 @@ func (a *API) DeleteOCITable(ctx context.Context, compartmentID string, nameOrID
 }
 
 func (a *API) DeleteTable(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteTable(ctx, name)
 	}
@@ -170,6 +210,9 @@ func (a *API) DeleteTable(ctx context.Context, name string) error {
 }
 
 func (a *API) DescribeIndex(ctx context.Context, table string, indexName string) (*driver.IndexInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeIndex(ctx, table, indexName)
 	}
@@ -182,6 +225,9 @@ func (a *API) DescribeIndex(ctx context.Context, table string, indexName string)
 }
 
 func (a *API) DescribeTTL(ctx context.Context, table string) (*driver.TTLConfig, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeTTL(ctx, table)
 	}
@@ -192,6 +238,9 @@ func (a *API) DescribeTTL(ctx context.Context, table string) (*driver.TTLConfig,
 }
 
 func (a *API) DescribeTable(ctx context.Context, name string) (*driver.TableConfig, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeTable(ctx, name)
 	}
@@ -202,6 +251,9 @@ func (a *API) DescribeTable(ctx context.Context, name string) (*driver.TableConf
 }
 
 func (a *API) GetItem(ctx context.Context, table string, key map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetItem(ctx, table, key)
 	}
@@ -212,6 +264,9 @@ func (a *API) GetItem(ctx context.Context, table string, key map[string]any) (ma
 }
 
 func (a *API) GetOCIIndex(ctx context.Context, compartmentID string, nameOrID string, indexName string) (*Index, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetOCIIndex(ctx, compartmentID, nameOrID, indexName)
 	}
@@ -226,6 +281,9 @@ func (a *API) GetOCIIndex(ctx context.Context, compartmentID string, nameOrID st
 }
 
 func (a *API) GetOCIRow(ctx context.Context, compartmentID string, nameOrID string, key map[string]string) (*Row, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetOCIRow(ctx, compartmentID, nameOrID, key)
 	}
@@ -238,6 +296,9 @@ func (a *API) GetOCIRow(ctx context.Context, compartmentID string, nameOrID stri
 }
 
 func (a *API) GetOCITable(ctx context.Context, compartmentID string, nameOrID string) (*Table, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetOCITable(ctx, compartmentID, nameOrID)
 	}
@@ -248,6 +309,9 @@ func (a *API) GetOCITable(ctx context.Context, compartmentID string, nameOrID st
 }
 
 func (a *API) GetStreamRecords(ctx context.Context, table string, arg2 int, arg3 string) (*driver.StreamIterator, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetStreamRecords(ctx, table, arg2, arg3)
 	}
@@ -260,6 +324,9 @@ func (a *API) GetStreamRecords(ctx context.Context, table string, arg2 int, arg3
 }
 
 func (a *API) ListIndexes(ctx context.Context, table string) ([]driver.IndexInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListIndexes(ctx, table)
 	}
@@ -270,6 +337,9 @@ func (a *API) ListIndexes(ctx context.Context, table string) ([]driver.IndexInfo
 }
 
 func (a *API) ListOCIIndexes(ctx context.Context, compartmentID string, nameOrID string, indexName string) ([]Index, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListOCIIndexes(ctx, compartmentID, nameOrID, indexName)
 	}
@@ -284,6 +354,9 @@ func (a *API) ListOCIIndexes(ctx context.Context, compartmentID string, nameOrID
 }
 
 func (a *API) ListOCITables(ctx context.Context, compartmentID string, name string) ([]Table, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListOCITables(ctx, compartmentID, name)
 	}
@@ -294,6 +367,9 @@ func (a *API) ListOCITables(ctx context.Context, compartmentID string, name stri
 }
 
 func (a *API) ListTables(ctx context.Context) ([]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTables(ctx)
 	}
@@ -304,6 +380,9 @@ func (a *API) ListTables(ctx context.Context) ([]string, error) {
 }
 
 func (a *API) ListTagsOfResource(ctx context.Context, table string) (map[string]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTagsOfResource(ctx, table)
 	}
@@ -314,6 +393,9 @@ func (a *API) ListTagsOfResource(ctx context.Context, table string) (map[string]
 }
 
 func (a *API) PutItem(ctx context.Context, table string, item map[string]any) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutItem(ctx, table, item)
 	}
@@ -324,6 +406,9 @@ func (a *API) PutItem(ctx context.Context, table string, item map[string]any) er
 }
 
 func (a *API) PutOCIRow(ctx context.Context, compartmentID string, nameOrID string, value map[string]any, opts WriteOptions) (*PutRowResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutOCIRow(ctx, compartmentID, nameOrID, value, opts)
 	}
@@ -338,6 +423,9 @@ func (a *API) PutOCIRow(ctx context.Context, compartmentID string, nameOrID stri
 }
 
 func (a *API) Query(ctx context.Context, input driver.QueryInput) (*driver.QueryResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Query(ctx, input)
 	}
@@ -348,6 +436,9 @@ func (a *API) Query(ctx context.Context, input driver.QueryInput) (*driver.Query
 }
 
 func (a *API) QueryOCI(ctx context.Context, compartmentID string, statement string, token string, limit int) ([]map[string]any, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.QueryOCI(ctx, compartmentID, statement, token, limit)
 	}
@@ -362,6 +453,9 @@ func (a *API) QueryOCI(ctx context.Context, compartmentID string, statement stri
 }
 
 func (a *API) Scan(ctx context.Context, input driver.ScanInput) (*driver.QueryResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Scan(ctx, input)
 	}
@@ -372,6 +466,9 @@ func (a *API) Scan(ctx context.Context, input driver.ScanInput) (*driver.QueryRe
 }
 
 func (a *API) TagResource(ctx context.Context, table string, tags map[string]string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TagResource(ctx, table, tags)
 	}
@@ -382,6 +479,9 @@ func (a *API) TagResource(ctx context.Context, table string, tags map[string]str
 }
 
 func (a *API) TransactWriteItems(ctx context.Context, table string, puts []map[string]any, deletes []map[string]any) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TransactWriteItems(ctx, table, puts, deletes)
 	}
@@ -392,6 +492,9 @@ func (a *API) TransactWriteItems(ctx context.Context, table string, puts []map[s
 }
 
 func (a *API) UntagResource(ctx context.Context, table string, tagKeys []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UntagResource(ctx, table, tagKeys)
 	}
@@ -402,6 +505,9 @@ func (a *API) UntagResource(ctx context.Context, table string, tagKeys []string)
 }
 
 func (a *API) UpdateItem(ctx context.Context, input driver.UpdateItemInput) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateItem(ctx, input)
 	}
@@ -412,6 +518,9 @@ func (a *API) UpdateItem(ctx context.Context, input driver.UpdateItemInput) (map
 }
 
 func (a *API) UpdateOCITable(ctx context.Context, compartmentID string, nameOrID string, upd TableUpdate) (*Table, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateOCITable(ctx, compartmentID, nameOrID, upd)
 	}
@@ -426,6 +535,9 @@ func (a *API) UpdateOCITable(ctx context.Context, compartmentID string, nameOrID
 }
 
 func (a *API) UpdateStreamConfig(ctx context.Context, table string, arg2 driver.StreamConfig) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateStreamConfig(ctx, table, arg2)
 	}
@@ -436,6 +548,9 @@ func (a *API) UpdateStreamConfig(ctx context.Context, table string, arg2 driver.
 }
 
 func (a *API) UpdateTTL(ctx context.Context, table string, cfg driver.TTLConfig) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateTTL(ctx, table, cfg)
 	}

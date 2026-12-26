@@ -9,12 +9,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -28,6 +29,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) BatchGetRepositoryScanningConfiguration(ctx context.Context, names []string) ([]driver.RepositoryScanningConfiguration, []driver.RepositoryScanningConfigurationFailure, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.BatchGetRepositoryScanningConfiguration(ctx, names)
 	}
@@ -40,6 +44,9 @@ func (a *API) BatchGetRepositoryScanningConfiguration(ctx context.Context, names
 }
 
 func (a *API) CancelLayerUpload(ctx context.Context, repository string, uploadID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CancelLayerUpload(ctx, repository, uploadID)
 	}
@@ -50,6 +57,9 @@ func (a *API) CancelLayerUpload(ctx context.Context, repository string, uploadID
 }
 
 func (a *API) CompleteLayerUpload(ctx context.Context, repository string, uploadID string, digest string, data []byte) (int64, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CompleteLayerUpload(ctx, repository, uploadID, digest, data)
 	}
@@ -64,6 +74,9 @@ func (a *API) CompleteLayerUpload(ctx context.Context, repository string, upload
 }
 
 func (a *API) CreatePullThroughCacheRule(ctx context.Context, rule *driver.PullThroughCacheRule) (driver.PullThroughCacheRule, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreatePullThroughCacheRule(ctx, rule)
 	}
@@ -76,6 +89,9 @@ func (a *API) CreatePullThroughCacheRule(ctx context.Context, rule *driver.PullT
 }
 
 func (a *API) CreateRepository(ctx context.Context, cfg driver.RepositoryConfig) (*driver.Repository, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateRepository(ctx, cfg)
 	}
@@ -86,6 +102,9 @@ func (a *API) CreateRepository(ctx context.Context, cfg driver.RepositoryConfig)
 }
 
 func (a *API) CreateRepositoryCreationTemplate(ctx context.Context, t *driver.RepositoryCreationTemplate) (driver.RepositoryCreationTemplate, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateRepositoryCreationTemplate(ctx, t)
 	}
@@ -98,6 +117,9 @@ func (a *API) CreateRepositoryCreationTemplate(ctx context.Context, t *driver.Re
 }
 
 func (a *API) CreateRepositoryFromTemplate(ctx context.Context, name string, appliedFor string) (*driver.Repository, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateRepositoryFromTemplate(ctx, name, appliedFor)
 	}
@@ -110,6 +132,9 @@ func (a *API) CreateRepositoryFromTemplate(ctx context.Context, name string, app
 }
 
 func (a *API) DeleteImage(ctx context.Context, repository string, reference string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteImage(ctx, repository, reference)
 	}
@@ -120,6 +145,9 @@ func (a *API) DeleteImage(ctx context.Context, repository string, reference stri
 }
 
 func (a *API) DeleteLifecyclePolicy(ctx context.Context, repository string) (*driver.LifecyclePolicy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteLifecyclePolicy(ctx, repository)
 	}
@@ -132,6 +160,9 @@ func (a *API) DeleteLifecyclePolicy(ctx context.Context, repository string) (*dr
 }
 
 func (a *API) DeletePullThroughCacheRule(ctx context.Context, prefix string) (driver.PullThroughCacheRule, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeletePullThroughCacheRule(ctx, prefix)
 	}
@@ -144,6 +175,9 @@ func (a *API) DeletePullThroughCacheRule(ctx context.Context, prefix string) (dr
 }
 
 func (a *API) DeleteRegistryPolicy(ctx context.Context) (string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteRegistryPolicy(ctx)
 	}
@@ -154,6 +188,9 @@ func (a *API) DeleteRegistryPolicy(ctx context.Context) (string, string, error) 
 }
 
 func (a *API) DeleteRepository(ctx context.Context, name string, force bool) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteRepository(ctx, name, force)
 	}
@@ -164,6 +201,9 @@ func (a *API) DeleteRepository(ctx context.Context, name string, force bool) err
 }
 
 func (a *API) DeleteRepositoryCreationTemplate(ctx context.Context, prefix string) (driver.RepositoryCreationTemplate, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteRepositoryCreationTemplate(ctx, prefix)
 	}
@@ -176,6 +216,9 @@ func (a *API) DeleteRepositoryCreationTemplate(ctx context.Context, prefix strin
 }
 
 func (a *API) DeleteRepositoryPolicy(ctx context.Context, repository string) (string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteRepositoryPolicy(ctx, repository)
 	}
@@ -188,6 +231,9 @@ func (a *API) DeleteRepositoryPolicy(ctx context.Context, repository string) (st
 }
 
 func (a *API) DescribeImageReplicationStatus(ctx context.Context, repository string, reference string) ([]driver.ImageReplicationStatus, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeImageReplicationStatus(ctx, repository, reference)
 	}
@@ -200,6 +246,9 @@ func (a *API) DescribeImageReplicationStatus(ctx context.Context, repository str
 }
 
 func (a *API) DescribePullThroughCacheRules(ctx context.Context, prefixes []string) ([]driver.PullThroughCacheRule, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribePullThroughCacheRules(ctx, prefixes)
 	}
@@ -212,6 +261,9 @@ func (a *API) DescribePullThroughCacheRules(ctx context.Context, prefixes []stri
 }
 
 func (a *API) DescribeRegistry(ctx context.Context) (string, driver.ReplicationConfiguration, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeRegistry(ctx)
 	}
@@ -224,6 +276,9 @@ func (a *API) DescribeRegistry(ctx context.Context) (string, driver.ReplicationC
 }
 
 func (a *API) DescribeRepositoryCreationTemplates(ctx context.Context, prefixes []string) ([]driver.RepositoryCreationTemplate, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeRepositoryCreationTemplates(ctx, prefixes)
 	}
@@ -236,6 +291,9 @@ func (a *API) DescribeRepositoryCreationTemplates(ctx context.Context, prefixes 
 }
 
 func (a *API) EvaluateLifecyclePolicy(ctx context.Context, repository string) ([]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.EvaluateLifecyclePolicy(ctx, repository)
 	}
@@ -246,6 +304,9 @@ func (a *API) EvaluateLifecyclePolicy(ctx context.Context, repository string) ([
 }
 
 func (a *API) GetAccountSetting(ctx context.Context, name string) (string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetAccountSetting(ctx, name)
 	}
@@ -256,6 +317,9 @@ func (a *API) GetAccountSetting(ctx context.Context, name string) (string, strin
 }
 
 func (a *API) GetAuthorizationToken(ctx context.Context) (string, string, time.Time, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetAuthorizationToken(ctx)
 	}
@@ -266,6 +330,9 @@ func (a *API) GetAuthorizationToken(ctx context.Context) (string, string, time.T
 }
 
 func (a *API) GetBlob(ctx context.Context, repository string, digest string) ([]byte, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetBlob(ctx, repository, digest)
 	}
@@ -276,6 +343,9 @@ func (a *API) GetBlob(ctx context.Context, repository string, digest string) ([]
 }
 
 func (a *API) GetImage(ctx context.Context, repository string, reference string) (*driver.ImageDetail, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetImage(ctx, repository, reference)
 	}
@@ -288,6 +358,9 @@ func (a *API) GetImage(ctx context.Context, repository string, reference string)
 }
 
 func (a *API) GetImageScanResults(ctx context.Context, repository string, reference string) (*driver.ScanResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetImageScanResults(ctx, repository, reference)
 	}
@@ -300,6 +373,9 @@ func (a *API) GetImageScanResults(ctx context.Context, repository string, refere
 }
 
 func (a *API) GetLifecyclePolicy(ctx context.Context, repository string) (*driver.LifecyclePolicy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetLifecyclePolicy(ctx, repository)
 	}
@@ -312,6 +388,9 @@ func (a *API) GetLifecyclePolicy(ctx context.Context, repository string) (*drive
 }
 
 func (a *API) GetLifecyclePolicyPreview(ctx context.Context, repository string) ([]driver.LifecyclePreviewResult, string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetLifecyclePolicyPreview(ctx, repository)
 	}
@@ -324,6 +403,9 @@ func (a *API) GetLifecyclePolicyPreview(ctx context.Context, repository string) 
 }
 
 func (a *API) GetRegistryPolicy(ctx context.Context) (string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetRegistryPolicy(ctx)
 	}
@@ -334,6 +416,9 @@ func (a *API) GetRegistryPolicy(ctx context.Context) (string, string, error) {
 }
 
 func (a *API) GetRegistryScanningConfiguration(ctx context.Context) (string, driver.RegistryScanningConfiguration, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetRegistryScanningConfiguration(ctx)
 	}
@@ -346,6 +431,9 @@ func (a *API) GetRegistryScanningConfiguration(ctx context.Context) (string, dri
 }
 
 func (a *API) GetRepository(ctx context.Context, name string) (*driver.Repository, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetRepository(ctx, name)
 	}
@@ -356,6 +444,9 @@ func (a *API) GetRepository(ctx context.Context, name string) (*driver.Repositor
 }
 
 func (a *API) GetRepositoryPolicy(ctx context.Context, repository string) (string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetRepositoryPolicy(ctx, repository)
 	}
@@ -366,6 +457,9 @@ func (a *API) GetRepositoryPolicy(ctx context.Context, repository string) (strin
 }
 
 func (a *API) GetSignedBlob(ctx context.Context, region string, accountID string, repository string, digest string, query url.Values) ([]byte, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetSignedBlob(ctx, region, accountID, repository, digest, query)
 	}
@@ -380,6 +474,9 @@ func (a *API) GetSignedBlob(ctx context.Context, region string, accountID string
 }
 
 func (a *API) ImageScanFindings(ctx context.Context, repository string, reference string) (*driver.ImageScanFindings, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ImageScanFindings(ctx, repository, reference)
 	}
@@ -392,6 +489,9 @@ func (a *API) ImageScanFindings(ctx context.Context, repository string, referenc
 }
 
 func (a *API) LayerUploadStatus(ctx context.Context, repository string, uploadID string) (int64, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.LayerUploadStatus(ctx, repository, uploadID)
 	}
@@ -402,6 +502,9 @@ func (a *API) LayerUploadStatus(ctx context.Context, repository string, uploadID
 }
 
 func (a *API) ListImages(ctx context.Context, repository string) ([]driver.ImageDetail, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListImages(ctx, repository)
 	}
@@ -412,6 +515,9 @@ func (a *API) ListImages(ctx context.Context, repository string) ([]driver.Image
 }
 
 func (a *API) ListRepositories(ctx context.Context) ([]driver.Repository, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListRepositories(ctx)
 	}
@@ -422,6 +528,9 @@ func (a *API) ListRepositories(ctx context.Context) ([]driver.Repository, error)
 }
 
 func (a *API) ListRepositoryTags(ctx context.Context, name string) (map[string]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListRepositoryTags(ctx, name)
 	}
@@ -432,6 +541,9 @@ func (a *API) ListRepositoryTags(ctx context.Context, name string) (map[string]s
 }
 
 func (a *API) LookupImage(ctx context.Context, repository string, reference string) (*driver.ImageDetail, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.LookupImage(ctx, repository, reference)
 	}
@@ -444,6 +556,9 @@ func (a *API) LookupImage(ctx context.Context, repository string, reference stri
 }
 
 func (a *API) MissingBlobs(ctx context.Context, repository string, digests []string) ([]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.MissingBlobs(ctx, repository, digests)
 	}
@@ -454,6 +569,9 @@ func (a *API) MissingBlobs(ctx context.Context, repository string, digests []str
 }
 
 func (a *API) MountBlob(ctx context.Context, repository string, from string, digest string) (int64, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.MountBlob(ctx, repository, from, digest)
 	}
@@ -464,6 +582,9 @@ func (a *API) MountBlob(ctx context.Context, repository string, from string, dig
 }
 
 func (a *API) PresignBlobDownload(ctx context.Context, registryID string, repository string, digest string) (string, url.Values, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PresignBlobDownload(ctx, registryID, repository, digest)
 	}
@@ -478,6 +599,9 @@ func (a *API) PresignBlobDownload(ctx context.Context, registryID string, reposi
 }
 
 func (a *API) PresignLayerDownload(ctx context.Context, registryID string, repository string, digest string) (string, url.Values, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PresignLayerDownload(ctx, registryID, repository, digest)
 	}
@@ -492,6 +616,9 @@ func (a *API) PresignLayerDownload(ctx context.Context, registryID string, repos
 }
 
 func (a *API) PreviewLifecyclePolicy(ctx context.Context, repository string, override *driver.LifecyclePolicy) ([]driver.LifecyclePreviewResult, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PreviewLifecyclePolicy(ctx, repository, override)
 	}
@@ -504,6 +631,9 @@ func (a *API) PreviewLifecyclePolicy(ctx context.Context, repository string, ove
 }
 
 func (a *API) PutAccountSetting(ctx context.Context, name string, value string) (string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutAccountSetting(ctx, name, value)
 	}
@@ -514,6 +644,9 @@ func (a *API) PutAccountSetting(ctx context.Context, name string, value string) 
 }
 
 func (a *API) PutBlob(ctx context.Context, repository string, digest string, data []byte) (int64, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutBlob(ctx, repository, digest, data)
 	}
@@ -524,6 +657,9 @@ func (a *API) PutBlob(ctx context.Context, repository string, digest string, dat
 }
 
 func (a *API) PutImage(ctx context.Context, manifest *driver.ImageManifest) (*driver.ImageDetail, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutImage(ctx, manifest)
 	}
@@ -534,6 +670,9 @@ func (a *API) PutImage(ctx context.Context, manifest *driver.ImageManifest) (*dr
 }
 
 func (a *API) PutImageScanningConfiguration(ctx context.Context, repository string, scanOnPush bool) (*driver.Repository, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutImageScanningConfiguration(ctx, repository, scanOnPush)
 	}
@@ -546,6 +685,9 @@ func (a *API) PutImageScanningConfiguration(ctx context.Context, repository stri
 }
 
 func (a *API) PutImageTagMutability(ctx context.Context, repository string, mutability string) (*driver.Repository, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutImageTagMutability(ctx, repository, mutability)
 	}
@@ -558,6 +700,9 @@ func (a *API) PutImageTagMutability(ctx context.Context, repository string, muta
 }
 
 func (a *API) PutLifecyclePolicy(ctx context.Context, repository string, policy driver.LifecyclePolicy) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutLifecyclePolicy(ctx, repository, policy)
 	}
@@ -568,6 +713,9 @@ func (a *API) PutLifecyclePolicy(ctx context.Context, repository string, policy 
 }
 
 func (a *API) PutRegistryPolicy(ctx context.Context, policyText string) (string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutRegistryPolicy(ctx, policyText)
 	}
@@ -578,6 +726,9 @@ func (a *API) PutRegistryPolicy(ctx context.Context, policyText string) (string,
 }
 
 func (a *API) PutRegistryScanningConfiguration(ctx context.Context, cfg driver.RegistryScanningConfiguration) (driver.RegistryScanningConfiguration, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutRegistryScanningConfiguration(ctx, cfg)
 	}
@@ -590,6 +741,9 @@ func (a *API) PutRegistryScanningConfiguration(ctx context.Context, cfg driver.R
 }
 
 func (a *API) PutReplicationConfiguration(ctx context.Context, cfg driver.ReplicationConfiguration) (driver.ReplicationConfiguration, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutReplicationConfiguration(ctx, cfg)
 	}
@@ -602,6 +756,9 @@ func (a *API) PutReplicationConfiguration(ctx context.Context, cfg driver.Replic
 }
 
 func (a *API) SetRepositoryPolicy(ctx context.Context, repository string, policyText string) (string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SetRepositoryPolicy(ctx, repository, policyText)
 	}
@@ -614,6 +771,9 @@ func (a *API) SetRepositoryPolicy(ctx context.Context, repository string, policy
 }
 
 func (a *API) StartImageScan(ctx context.Context, repository string, reference string) (*driver.ScanResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StartImageScan(ctx, repository, reference)
 	}
@@ -626,6 +786,9 @@ func (a *API) StartImageScan(ctx context.Context, repository string, reference s
 }
 
 func (a *API) StartLayerUpload(ctx context.Context, repository string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StartLayerUpload(ctx, repository)
 	}
@@ -636,6 +799,9 @@ func (a *API) StartLayerUpload(ctx context.Context, repository string) (string, 
 }
 
 func (a *API) StartLifecyclePolicyPreview(ctx context.Context, repository string, override *driver.LifecyclePolicy) (string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StartLifecyclePolicyPreview(ctx, repository, override)
 	}
@@ -648,6 +814,9 @@ func (a *API) StartLifecyclePolicyPreview(ctx context.Context, repository string
 }
 
 func (a *API) StatBlob(ctx context.Context, repository string, digest string) (int64, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StatBlob(ctx, repository, digest)
 	}
@@ -658,6 +827,9 @@ func (a *API) StatBlob(ctx context.Context, repository string, digest string) (i
 }
 
 func (a *API) TagImage(ctx context.Context, repository string, sourceRef string, targetTag string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TagImage(ctx, repository, sourceRef, targetTag)
 	}
@@ -670,6 +842,9 @@ func (a *API) TagImage(ctx context.Context, repository string, sourceRef string,
 }
 
 func (a *API) TagRepository(ctx context.Context, name string, tags map[string]string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TagRepository(ctx, name, tags)
 	}
@@ -680,6 +855,9 @@ func (a *API) TagRepository(ctx context.Context, name string, tags map[string]st
 }
 
 func (a *API) UntagRepository(ctx context.Context, name string, keys []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UntagRepository(ctx, name, keys)
 	}
@@ -690,6 +868,9 @@ func (a *API) UntagRepository(ctx context.Context, name string, keys []string) e
 }
 
 func (a *API) UpdatePullThroughCacheRule(ctx context.Context, prefix string, credentialARN *string, customRoleARN *string) (driver.PullThroughCacheRule, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdatePullThroughCacheRule(ctx, prefix, credentialARN, customRoleARN)
 	}
@@ -704,6 +885,9 @@ func (a *API) UpdatePullThroughCacheRule(ctx context.Context, prefix string, cre
 }
 
 func (a *API) UpdateRepositoryCreationTemplate(ctx context.Context, prefix string, upd *driver.RepositoryCreationTemplateUpdate) (driver.RepositoryCreationTemplate, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateRepositoryCreationTemplate(ctx, prefix, upd)
 	}
@@ -716,6 +900,9 @@ func (a *API) UpdateRepositoryCreationTemplate(ctx context.Context, prefix strin
 }
 
 func (a *API) UploadLayerPart(ctx context.Context, repository string, uploadID string, start int64, data []byte) (int64, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UploadLayerPart(ctx, repository, uploadID, start, data)
 	}
@@ -730,6 +917,9 @@ func (a *API) UploadLayerPart(ctx context.Context, repository string, uploadID s
 }
 
 func (a *API) ValidatePullThroughCacheRule(ctx context.Context, prefix string) (driver.PullThroughCacheRuleValidation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ValidatePullThroughCacheRule(ctx, prefix)
 	}

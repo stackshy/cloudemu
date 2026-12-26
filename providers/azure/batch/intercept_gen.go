@@ -7,11 +7,12 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -25,6 +26,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) AccountExists(ctx context.Context, sub string, rg string, name string) bool {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AccountExists(ctx, sub, rg, name)
 	}
@@ -35,6 +39,9 @@ func (a *API) AccountExists(ctx context.Context, sub string, rg string, name str
 }
 
 func (a *API) CreateOrUpdateAccount(ctx context.Context, sub string, rg string, name string, location string, in *AccountInput) (Account, bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateOrUpdateAccount(ctx, sub, rg, name, location, in)
 	}
@@ -49,6 +56,9 @@ func (a *API) CreateOrUpdateAccount(ctx context.Context, sub string, rg string, 
 }
 
 func (a *API) CreateOrUpdatePool(ctx context.Context, sub string, rg string, account string, name string, in *PoolInput) (Pool, bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateOrUpdatePool(ctx, sub, rg, account, name, in)
 	}
@@ -63,6 +73,9 @@ func (a *API) CreateOrUpdatePool(ctx context.Context, sub string, rg string, acc
 }
 
 func (a *API) DeleteAccount(ctx context.Context, sub string, rg string, name string) (bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteAccount(ctx, sub, rg, name)
 	}
@@ -73,6 +86,9 @@ func (a *API) DeleteAccount(ctx context.Context, sub string, rg string, name str
 }
 
 func (a *API) DeletePool(ctx context.Context, sub string, rg string, account string, name string) (bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeletePool(ctx, sub, rg, account, name)
 	}
@@ -83,6 +99,9 @@ func (a *API) DeletePool(ctx context.Context, sub string, rg string, account str
 }
 
 func (a *API) DiscoverAccounts(ctx context.Context) ([]Account, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DiscoverAccounts(ctx)
 	}
@@ -93,6 +112,9 @@ func (a *API) DiscoverAccounts(ctx context.Context) ([]Account, error) {
 }
 
 func (a *API) GetAccount(ctx context.Context, sub string, rg string, name string) (Account, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetAccount(ctx, sub, rg, name)
 	}
@@ -103,6 +125,9 @@ func (a *API) GetAccount(ctx context.Context, sub string, rg string, name string
 }
 
 func (a *API) GetPool(ctx context.Context, sub string, rg string, account string, name string) (Pool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetPool(ctx, sub, rg, account, name)
 	}
@@ -113,6 +138,9 @@ func (a *API) GetPool(ctx context.Context, sub string, rg string, account string
 }
 
 func (a *API) ListAccountsByResourceGroup(ctx context.Context, sub string, rg string) ([]Account, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListAccountsByResourceGroup(ctx, sub, rg)
 	}
@@ -123,6 +151,9 @@ func (a *API) ListAccountsByResourceGroup(ctx context.Context, sub string, rg st
 }
 
 func (a *API) ListAccountsBySubscription(ctx context.Context, sub string) ([]Account, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListAccountsBySubscription(ctx, sub)
 	}
@@ -133,6 +164,9 @@ func (a *API) ListAccountsBySubscription(ctx context.Context, sub string) ([]Acc
 }
 
 func (a *API) ListKeys(ctx context.Context, sub string, rg string, name string) (AccountKeys, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListKeys(ctx, sub, rg, name)
 	}
@@ -143,6 +177,9 @@ func (a *API) ListKeys(ctx context.Context, sub string, rg string, name string) 
 }
 
 func (a *API) ListPoolsByAccount(ctx context.Context, sub string, rg string, account string) ([]Pool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListPoolsByAccount(ctx, sub, rg, account)
 	}
@@ -153,6 +190,9 @@ func (a *API) ListPoolsByAccount(ctx context.Context, sub string, rg string, acc
 }
 
 func (a *API) PurgeResourceGroup(ctx context.Context, sub string, rg string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PurgeResourceGroup(ctx, sub, rg)
 	}
@@ -163,6 +203,9 @@ func (a *API) PurgeResourceGroup(ctx context.Context, sub string, rg string) err
 }
 
 func (a *API) RegenerateKey(ctx context.Context, sub string, rg string, name string, keyName string) (AccountKeys, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RegenerateKey(ctx, sub, rg, name, keyName)
 	}
@@ -175,6 +218,9 @@ func (a *API) RegenerateKey(ctx context.Context, sub string, rg string, name str
 }
 
 func (a *API) Resize(ctx context.Context, sub string, rg string, account string, name string, targetDedicated *int, targetLowPriority *int) (Pool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Resize(ctx, sub, rg, account, name, targetDedicated, targetLowPriority)
 	}
@@ -189,6 +235,9 @@ func (a *API) Resize(ctx context.Context, sub string, rg string, account string,
 }
 
 func (a *API) StopResize(ctx context.Context, sub string, rg string, account string, name string) (Pool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StopResize(ctx, sub, rg, account, name)
 	}

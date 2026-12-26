@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) AlloyDBClusterInfo(ctx context.Context, id string) (*rdsdriver.AlloyDBClusterInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AlloyDBClusterInfo(ctx, id)
 	}
@@ -38,6 +42,9 @@ func (a *API) AlloyDBClusterInfo(ctx context.Context, id string) (*rdsdriver.All
 }
 
 func (a *API) AlloyDBInstanceInfo(ctx context.Context, clusterID string, instanceID string) (*rdsdriver.AlloyDBInstanceInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AlloyDBInstanceInfo(ctx, clusterID, instanceID)
 	}
@@ -50,6 +57,9 @@ func (a *API) AlloyDBInstanceInfo(ctx context.Context, clusterID string, instanc
 }
 
 func (a *API) CreateAlloyDBCluster(ctx context.Context, cfg rdsdriver.AlloyDBClusterConfig) (*rdsdriver.Cluster, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateAlloyDBCluster(ctx, cfg)
 	}
@@ -60,6 +70,9 @@ func (a *API) CreateAlloyDBCluster(ctx context.Context, cfg rdsdriver.AlloyDBClu
 }
 
 func (a *API) CreateAlloyDBInstance(ctx context.Context, cfg rdsdriver.AlloyDBInstanceConfig) (*rdsdriver.Instance, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateAlloyDBInstance(ctx, cfg)
 	}
@@ -70,6 +83,9 @@ func (a *API) CreateAlloyDBInstance(ctx context.Context, cfg rdsdriver.AlloyDBIn
 }
 
 func (a *API) CreateCluster(ctx context.Context, cfg rdsdriver.ClusterConfig) (*rdsdriver.Cluster, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateCluster(ctx, cfg)
 	}
@@ -80,6 +96,9 @@ func (a *API) CreateCluster(ctx context.Context, cfg rdsdriver.ClusterConfig) (*
 }
 
 func (a *API) CreateClusterSnapshot(ctx context.Context, cfg rdsdriver.ClusterSnapshotConfig) (*rdsdriver.ClusterSnapshot, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateClusterSnapshot(ctx, cfg)
 	}
@@ -92,6 +111,9 @@ func (a *API) CreateClusterSnapshot(ctx context.Context, cfg rdsdriver.ClusterSn
 }
 
 func (a *API) CreateDatabase(ctx context.Context, cfg rdsdriver.DatabaseConfig) (*rdsdriver.Database, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateDatabase(ctx, cfg)
 	}
@@ -102,6 +124,9 @@ func (a *API) CreateDatabase(ctx context.Context, cfg rdsdriver.DatabaseConfig) 
 }
 
 func (a *API) CreateInstance(ctx context.Context, cfg rdsdriver.InstanceConfig) (*rdsdriver.Instance, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateInstance(ctx, cfg)
 	}
@@ -112,6 +137,9 @@ func (a *API) CreateInstance(ctx context.Context, cfg rdsdriver.InstanceConfig) 
 }
 
 func (a *API) CreateSecondaryCluster(ctx context.Context, cfg rdsdriver.SecondaryClusterConfig) (*rdsdriver.Cluster, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateSecondaryCluster(ctx, cfg)
 	}
@@ -122,6 +150,9 @@ func (a *API) CreateSecondaryCluster(ctx context.Context, cfg rdsdriver.Secondar
 }
 
 func (a *API) CreateSnapshot(ctx context.Context, arg1 rdsdriver.SnapshotConfig) (*rdsdriver.Snapshot, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateSnapshot(ctx, arg1)
 	}
@@ -132,6 +163,9 @@ func (a *API) CreateSnapshot(ctx context.Context, arg1 rdsdriver.SnapshotConfig)
 }
 
 func (a *API) CreateUser(ctx context.Context, cfg rdsdriver.UserConfig) (*rdsdriver.User, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateUser(ctx, cfg)
 	}
@@ -142,6 +176,9 @@ func (a *API) CreateUser(ctx context.Context, cfg rdsdriver.UserConfig) (*rdsdri
 }
 
 func (a *API) DeleteAlloyDBCluster(ctx context.Context, id string, force bool) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteAlloyDBCluster(ctx, id, force)
 	}
@@ -152,6 +189,9 @@ func (a *API) DeleteAlloyDBCluster(ctx context.Context, id string, force bool) e
 }
 
 func (a *API) DeleteCluster(ctx context.Context, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteCluster(ctx, id)
 	}
@@ -162,6 +202,9 @@ func (a *API) DeleteCluster(ctx context.Context, id string) error {
 }
 
 func (a *API) DeleteClusterSnapshot(ctx context.Context, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteClusterSnapshot(ctx, id)
 	}
@@ -172,6 +215,9 @@ func (a *API) DeleteClusterSnapshot(ctx context.Context, id string) error {
 }
 
 func (a *API) DeleteDatabase(ctx context.Context, cluster string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteDatabase(ctx, cluster, name)
 	}
@@ -182,6 +228,9 @@ func (a *API) DeleteDatabase(ctx context.Context, cluster string, name string) e
 }
 
 func (a *API) DeleteInstance(ctx context.Context, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteInstance(ctx, id)
 	}
@@ -192,6 +241,9 @@ func (a *API) DeleteInstance(ctx context.Context, id string) error {
 }
 
 func (a *API) DeleteSnapshot(ctx context.Context, arg1 string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteSnapshot(ctx, arg1)
 	}
@@ -202,6 +254,9 @@ func (a *API) DeleteSnapshot(ctx context.Context, arg1 string) error {
 }
 
 func (a *API) DeleteUser(ctx context.Context, cluster string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteUser(ctx, cluster, name)
 	}
@@ -212,6 +267,9 @@ func (a *API) DeleteUser(ctx context.Context, cluster string, name string) error
 }
 
 func (a *API) DescribeClusterSnapshots(ctx context.Context, ids []string, clusterID string) ([]rdsdriver.ClusterSnapshot, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeClusterSnapshots(ctx, ids, clusterID)
 	}
@@ -224,6 +282,9 @@ func (a *API) DescribeClusterSnapshots(ctx context.Context, ids []string, cluste
 }
 
 func (a *API) DescribeClusters(ctx context.Context, ids []string) ([]rdsdriver.Cluster, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeClusters(ctx, ids)
 	}
@@ -234,6 +295,9 @@ func (a *API) DescribeClusters(ctx context.Context, ids []string) ([]rdsdriver.C
 }
 
 func (a *API) DescribeInstances(ctx context.Context, ids []string) ([]rdsdriver.Instance, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeInstances(ctx, ids)
 	}
@@ -244,6 +308,9 @@ func (a *API) DescribeInstances(ctx context.Context, ids []string) ([]rdsdriver.
 }
 
 func (a *API) DescribeSnapshots(ctx context.Context, arg1 []string, arg2 string) ([]rdsdriver.Snapshot, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeSnapshots(ctx, arg1, arg2)
 	}
@@ -256,6 +323,9 @@ func (a *API) DescribeSnapshots(ctx context.Context, arg1 []string, arg2 string)
 }
 
 func (a *API) FailoverInstance(ctx context.Context, clusterID string, instanceID string) (*rdsdriver.Instance, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.FailoverInstance(ctx, clusterID, instanceID)
 	}
@@ -268,6 +338,9 @@ func (a *API) FailoverInstance(ctx context.Context, clusterID string, instanceID
 }
 
 func (a *API) GetDatabase(ctx context.Context, cluster string, name string) (*rdsdriver.Database, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetDatabase(ctx, cluster, name)
 	}
@@ -278,6 +351,9 @@ func (a *API) GetDatabase(ctx context.Context, cluster string, name string) (*rd
 }
 
 func (a *API) GetUser(ctx context.Context, cluster string, name string) (*rdsdriver.User, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetUser(ctx, cluster, name)
 	}
@@ -288,6 +364,9 @@ func (a *API) GetUser(ctx context.Context, cluster string, name string) (*rdsdri
 }
 
 func (a *API) ListDatabases(ctx context.Context, cluster string) ([]rdsdriver.Database, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListDatabases(ctx, cluster)
 	}
@@ -298,6 +377,9 @@ func (a *API) ListDatabases(ctx context.Context, cluster string) ([]rdsdriver.Da
 }
 
 func (a *API) ListUsers(ctx context.Context, cluster string) ([]rdsdriver.User, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListUsers(ctx, cluster)
 	}
@@ -308,6 +390,9 @@ func (a *API) ListUsers(ctx context.Context, cluster string) ([]rdsdriver.User, 
 }
 
 func (a *API) ModifyCluster(ctx context.Context, id string, input rdsdriver.ModifyInstanceInput) (*rdsdriver.Cluster, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ModifyCluster(ctx, id, input)
 	}
@@ -318,6 +403,9 @@ func (a *API) ModifyCluster(ctx context.Context, id string, input rdsdriver.Modi
 }
 
 func (a *API) ModifyInstance(ctx context.Context, id string, input rdsdriver.ModifyInstanceInput) (*rdsdriver.Instance, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ModifyInstance(ctx, id, input)
 	}
@@ -328,6 +416,9 @@ func (a *API) ModifyInstance(ctx context.Context, id string, input rdsdriver.Mod
 }
 
 func (a *API) PromoteCluster(ctx context.Context, id string) (*rdsdriver.Cluster, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PromoteCluster(ctx, id)
 	}
@@ -338,6 +429,9 @@ func (a *API) PromoteCluster(ctx context.Context, id string) (*rdsdriver.Cluster
 }
 
 func (a *API) RebootInstance(ctx context.Context, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RebootInstance(ctx, id)
 	}
@@ -348,6 +442,9 @@ func (a *API) RebootInstance(ctx context.Context, id string) error {
 }
 
 func (a *API) RestartInstance(ctx context.Context, clusterID string, instanceID string) (*rdsdriver.Instance, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RestartInstance(ctx, clusterID, instanceID)
 	}
@@ -360,6 +457,9 @@ func (a *API) RestartInstance(ctx context.Context, clusterID string, instanceID 
 }
 
 func (a *API) RestoreClusterFromSnapshot(ctx context.Context, input rdsdriver.RestoreClusterInput) (*rdsdriver.Cluster, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RestoreClusterFromSnapshot(ctx, input)
 	}
@@ -372,6 +472,9 @@ func (a *API) RestoreClusterFromSnapshot(ctx context.Context, input rdsdriver.Re
 }
 
 func (a *API) RestoreInstanceFromSnapshot(ctx context.Context, arg1 rdsdriver.RestoreInstanceInput) (*rdsdriver.Instance, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RestoreInstanceFromSnapshot(ctx, arg1)
 	}
@@ -384,6 +487,9 @@ func (a *API) RestoreInstanceFromSnapshot(ctx context.Context, arg1 rdsdriver.Re
 }
 
 func (a *API) StartCluster(ctx context.Context, arg1 string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StartCluster(ctx, arg1)
 	}
@@ -394,6 +500,9 @@ func (a *API) StartCluster(ctx context.Context, arg1 string) error {
 }
 
 func (a *API) StartInstance(ctx context.Context, arg1 string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StartInstance(ctx, arg1)
 	}
@@ -404,6 +513,9 @@ func (a *API) StartInstance(ctx context.Context, arg1 string) error {
 }
 
 func (a *API) StopCluster(ctx context.Context, arg1 string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StopCluster(ctx, arg1)
 	}
@@ -414,6 +526,9 @@ func (a *API) StopCluster(ctx context.Context, arg1 string) error {
 }
 
 func (a *API) StopInstance(ctx context.Context, arg1 string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StopInstance(ctx, arg1)
 	}
@@ -424,6 +539,9 @@ func (a *API) StopInstance(ctx context.Context, arg1 string) error {
 }
 
 func (a *API) UpdateAlloyDBBackup(ctx context.Context, id string, update rdsdriver.AlloyDBBackupUpdate) (*rdsdriver.ClusterSnapshot, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateAlloyDBBackup(ctx, id, update)
 	}
@@ -436,6 +554,9 @@ func (a *API) UpdateAlloyDBBackup(ctx context.Context, id string, update rdsdriv
 }
 
 func (a *API) UpdateUser(ctx context.Context, cfg rdsdriver.UserConfig) (*rdsdriver.User, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateUser(ctx, cfg)
 	}
