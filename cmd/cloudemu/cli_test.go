@@ -32,6 +32,7 @@ func TestCLI(t *testing.T) {
 		{Name: "CL1", Leg: servetest.LegAWS, Run: cliAWS},
 		{Name: "CL1/ec2-missing-vpc", Leg: servetest.LegAWS, Run: cliAWSError("InvalidVpcID.NotFound", "ec2", "describe-vpcs", "--vpc-ids", "vpc-nope")},
 		{Name: "CL1/iam-missing-user", Leg: servetest.LegAWS, Run: cliAWSError("NoSuchEntity", "iam", "get-user", "--user-name", "nope")},
+		{Name: "CL1/sqs-throttled", Leg: servetest.LegAWS, Gap: f1Gap(`InternalFailure|InternalError`), Run: cliSQSThrottled},
 		{Name: "CL2", Leg: servetest.LegOther, Opts: []servetest.Option{servetest.WithProviders(servetest.AWS, servetest.K8s)}, Run: cliKubectl},
 		{Name: "CL4", Leg: servetest.LegAzure, Run: cliAz},
 		{Name: "CL4/vnet-show-unavailable", Leg: servetest.LegAzure, Run: cliAzVNetUnavailable},
@@ -429,6 +430,22 @@ func cliAWSError(code string, args ...string) func(t *testing.T, inst *servetest
 
 		return nil
 	}
+}
+
+// cliSQSThrottled is a throttled send: the aws CLI prints the documented code.
+func cliSQSThrottled(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+
+	queue, err := awsCLI(t, inst).ok(ctx, "sqs", "create-queue", "--queue-name", "throttled", "--query", "QueueUrl", "--output", "text")
+	if err != nil {
+		return err
+	}
+
+	if err := inst.Admin().Inject(ctx, servetest.Fault{Native: "sqs", Code: "Throttled", Message: "injected throttle"}); err != nil {
+		return err
+	}
+
+	return cliAWSError("RequestThrottled", "sqs", "send-message", "--queue-url", strings.TrimSpace(queue), "--message-body", "m")(t, inst)
 }
 
 func cliS3(ctx context.Context, t *testing.T, aws cli) error {
