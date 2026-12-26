@@ -1,7 +1,6 @@
 package monitoring
 
 import (
-	"context"
 	"slices"
 	"strconv"
 	"strings"
@@ -30,27 +29,13 @@ const (
 
 	combineUnspecified = "COMBINE_UNSPECIFIED"
 
-	// policyMetric names the placeholder series of a policy's backing alarm.
+	// policyMetric names the metric of a policy's alarm when the policy has no
+	// single one.
 	policyMetric = "metric"
 )
 
 func conditionKinds() []string {
 	return []string{condThreshold, condAbsent, condLog, condMQL, condPromQL, condSQL}
-}
-
-// createPolicyAlarm registers the backing alarm that carries the policy's
-// notification channels and incident state.
-func (m *Mock) createPolicyAlarm(_ context.Context, id string, doc map[string]any) (*incidentFire, error) {
-	return m.putAlarm(driver.AlarmConfig{
-		Name:               id,
-		Namespace:          "gcp",
-		MetricName:         policyMetric,
-		ComparisonOperator: "GreaterThanThreshold",
-		Period:             int(time.Minute / time.Second),
-		EvaluationPeriods:  1,
-		Stat:               "Average",
-		AlarmActions:       strList(doc, "notificationChannels"),
-	})
 }
 
 func (m *Mock) prepareAlertPolicyLocked(parent string, doc map[string]any) error {
@@ -177,7 +162,7 @@ func checkThreshold(field string, c map[string]any) error {
 		return err
 	}
 
-	if cmp := str(c, "comparison"); cmp != "COMPARISON_GT" && cmp != "COMPARISON_LT" {
+	if cmp := str(c, "comparison"); cmp != "COMPARISON_GT" && cmp != comparisonLess {
 		return invalidField(field+".comparison", "only COMPARISON_GT and COMPARISON_LT are supported.")
 	}
 

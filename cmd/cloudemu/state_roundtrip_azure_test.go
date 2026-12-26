@@ -2045,7 +2045,7 @@ func azMetricsRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (serv
 		Timespan: to.Ptr(now.Add(-24*time.Hour).Format(time.RFC3339) + "/" + now.Add(time.Hour).Format(time.RFC3339)),
 	})
 	if err != nil {
-		return nil, err
+		return nil, notFound(err)
 	}
 
 	obs := servetest.Observed{}

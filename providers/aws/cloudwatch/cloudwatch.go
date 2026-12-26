@@ -200,7 +200,7 @@ func (m *Mock) GetMetricData(_ context.Context, input driver.GetMetricInput) (*d
 		}
 	}
 
-	input.StartTime = m.metrics.Align(input.StartTime)
+	input.StartTime = m.metrics.Align(input.Namespace, input.StartTime)
 
 	return m.readMetric(&input), nil
 }
@@ -237,7 +237,7 @@ func periodOrDefault(period int) int {
 func (m *Mock) MetricUnits(_ context.Context, in *driver.GetMetricInput) []string {
 	units := []string{}
 
-	data := m.metricDatums(in.Namespace, in.MetricName, in.Dimensions, "", m.metrics.Align(in.StartTime), in.EndTime, in.Period)
+	data := m.metricDatums(in.Namespace, in.MetricName, in.Dimensions, "", m.metrics.Align(in.Namespace, in.StartTime), in.EndTime, in.Period)
 	for i := range data {
 		if u := alarmeval.EffectiveUnit(data[i].Unit); !slices.Contains(units, u) {
 			units = append(units, u)

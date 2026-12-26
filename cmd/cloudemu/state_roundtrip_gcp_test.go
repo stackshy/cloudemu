@@ -29,6 +29,7 @@ import (
 	"google.golang.org/api/container/v1"
 	file "google.golang.org/api/file/v1"
 	"google.golang.org/api/googleapi"
+	monitoring "google.golang.org/api/monitoring/v3"
 	"google.golang.org/api/option"
 	"google.golang.org/api/pubsub/v1"
 	servicenetworking "google.golang.org/api/servicenetworking/v1"
@@ -53,6 +54,10 @@ func gcpRows() []servetest.Case {
 	return []servetest.Case{
 		{Name: "gcp/gcs/bucket+object", Create: gcsCreate, Read: gcsRead, Check: gcsCheck, Want: gcsWant()},
 		{Name: "gcp/pubsub/topic+subscription", Create: pubsubCreate, Read: pubsubRead, Want: pubsubWant()},
+		{
+			Name: "gcp/monitoring/timeseries", Create: timeSeriesCreate, Read: timeSeriesRead, Check: timeSeriesCheck,
+			Want: timeSeriesWant(),
+		},
 		{Name: "gcp/firestore/database+document", Create: firestoreCreate, Read: firestoreRead, Want: firestoreWant()},
 		{Name: "gcp/sql/instance", Create: sqlCreate, Read: sqlRead, Want: sqlWant()},
 		{Name: "gcp/compute/network", Create: networkCreate, Read: networkRead, Want: networkWant()},
@@ -1671,4 +1676,134 @@ func resumablePut(ctx context.Context, inst *servetest.Instance, session, conten
 
 	return rawCall(ctx, inst, http.MethodPut, inst.URL[servetest.GCP]+u.RequestURI(), body,
 		map[string]string{"Content-Range": contentRange})
+}
+
+const timeSeriesRowBucket = "rt-metrics-gcs"
+
+// timeSeriesCreate reads an object twice, which sends request metrics, and
+// writes a point of a custom metric.
+func timeSeriesCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	b := gcpStorage(e.T, e.Inst).Bucket(timeSeriesRowBucket)
+	if err := b.Create(ctx, defaultProject, nil); err != nil {
+		return nil, err
+	}
+
+	w := b.Object("k").NewWriter(ctx)
+	if _, err := io.WriteString(w, "metric body"); err != nil {
+		return nil, err
+	}
+
+	if err := w.Close(); err != nil {
+		return nil, err
+	}
+
+	for range 2 {
+		if err := timeSeriesGet(ctx, b); err != nil {
+			return nil, err
+		}
+	}
+
+	mon, err := monitoring.NewService(ctx, sdkconfig.GCP(e.Inst.URL[servetest.GCP]+"/", nil, "")...)
+	if err != nil {
+		return nil, err
+	}
+
+	at := time.Now().UTC().Truncate(time.Second)
+
+	return servetest.Ref{"at": at.Format(time.RFC3339)}, gcpWritePoint(mon, "custom.googleapis.com/rt/depth", 7, at)
+}
+
+func timeSeriesGet(ctx context.Context, b *storage.BucketHandle) error {
+	r, err := b.Object("k").NewReader(ctx)
+	if err != nil {
+		return err
+	}
+
+	return drain(r)
+}
+
+func timeSeriesWant() servetest.Observed {
+	return servetest.Observed{"sent": "22 By", "custom": "7 at the written time"}
+}
+
+func timeSeriesRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	mon, err := monitoring.NewService(ctx, sdkconfig.GCP(e.Inst.URL[servetest.GCP]+"/", nil, "")...)
+	if err != nil {
+		return nil, err
+	}
+
+	list := func(filter string) (*monitoring.TimeSeries, error) {
+		now := time.Now().UTC()
+
+		res, err := mon.Projects.TimeSeries.List("projects/" + defaultProject).Filter(filter).
+			IntervalStartTime(now.Add(-24 * time.Hour).Format(time.RFC3339)).
+			IntervalEndTime(now.Add(time.Minute).Format(time.RFC3339)).Do()
+		if err != nil {
+			return nil, err
+		}
+
+		if len(res.TimeSeries) != 1 {
+			return nil, fmt.Errorf("%d time series for %s: %w", len(res.TimeSeries), filter, servetest.ErrNotFound)
+		}
+
+		return res.TimeSeries[0], nil
+	}
+
+	sent, err := list(`metric.type="storage.googleapis.com/network/sent_bytes_count" AND resource.labels.bucket_name="` +
+		timeSeriesRowBucket + `"`)
+	if err != nil {
+		return nil, err
+	}
+
+	total := 0.0
+	for _, p := range sent.Points {
+		total += *p.Value.DoubleValue
+	}
+
+	custom, err := list(`metric.type="custom.googleapis.com/rt/depth"`)
+	if err != nil {
+		return nil, err
+	}
+
+	when := "another time"
+	if len(custom.Points) == 1 && custom.Points[0].Interval.EndTime == r["at"] {
+		when = "the written time"
+	}
+
+	return servetest.Observed{
+		"sent": fmt.Sprintf("%v %s", total, sent.Unit), "custom": fmt.Sprintf("%v at %s", *custom.Points[0].Value.DoubleValue, when),
+	}, nil
+}
+
+// timeSeriesCheck reads the object once more, so the restored series goes on,
+// and writes the custom series too soon after its restored point.
+func timeSeriesCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) error {
+	if err := timeSeriesGet(ctx, gcpStorage(e.T, e.Inst).Bucket(timeSeriesRowBucket)); err != nil {
+		return err
+	}
+
+	got, err := timeSeriesRead(ctx, e, r)
+	if err != nil {
+		return err
+	}
+
+	if got["sent"] != "33 By" {
+		return fmt.Errorf("%w: sent bytes are %q after one more read, want 33 By", errMismatch, got["sent"])
+	}
+
+	mon, err := monitoring.NewService(ctx, sdkconfig.GCP(e.Inst.URL[servetest.GCP]+"/", nil, "")...)
+	if err != nil {
+		return err
+	}
+
+	at, err := time.Parse(time.RFC3339, r["at"])
+	if err != nil {
+		return err
+	}
+
+	if err := gcpWritePoint(mon, "custom.googleapis.com/rt/depth", 8, at.Add(time.Second)); err == nil {
+		return fmt.Errorf("%w: a point one second after the restored one was accepted", errMismatch)
+	}
+
+	return nil
 }
