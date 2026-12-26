@@ -55,6 +55,9 @@ GCSExtensions is an OPTIONAL GCS-specific capability, discovered by type
 | --- | --- |
 | `BucketAttrsGCS` | BucketAttrsGCS returns the bucket's GCS-specific attributes. |
 | `BucketIAMPolicy` | BucketIAMPolicy returns the bucket's IAM policy document verbatim |
+| `BucketIAMPolicyAtVersionGCS` | BucketIAMPolicyAtVersionGCS returns the bucket's IAM policy document for a |
+| `CheckBucketGCS` | CheckBucketGCS reports whether a request with the metageneration conditions |
+| `CheckUploadChunkGCS` | CheckUploadChunkGCS checks one chunk of a resumable upload before its bytes |
 | `CompareAndSetBucketIAMPolicy` | CompareAndSetBucketIAMPolicy atomically applies a setIamPolicy write |
 | `ComposeObjectGCS` | ComposeObjectGCS concatenates the source objects' bytes (in order) into |
 | `CreateNotificationConfig` | CreateNotificationConfig registers a Pub/Sub notification config on a |

@@ -21782,6 +21782,18 @@
             "doc": "BucketIAMPolicy returns the bucket's IAM policy document verbatim"
           },
           {
+            "name": "BucketIAMPolicyAtVersionGCS",
+            "doc": "BucketIAMPolicyAtVersionGCS returns the bucket's IAM policy document for a"
+          },
+          {
+            "name": "CheckBucketGCS",
+            "doc": "CheckBucketGCS reports whether a request with the metageneration conditions"
+          },
+          {
+            "name": "CheckUploadChunkGCS",
+            "doc": "CheckUploadChunkGCS checks one chunk of a resumable upload before its bytes"
+          },
+          {
             "name": "CompareAndSetBucketIAMPolicy",
             "doc": "CompareAndSetBucketIAMPolicy atomically applies a setIamPolicy write"
           },
