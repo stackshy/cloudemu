@@ -60,7 +60,6 @@ func gcpRows() []servetest.Case {
 			// Its own project, so its own instance: Check restores the server.
 			Name: "gcp/pubsub/ack-id-after-restore", Flags: []string{"--project-id", ackProject},
 			Create: ackIDCreate, Read: ackIDRead, Check: ackIDCheck, Want: ackIDWant(),
-			Gap: &servetest.Gap{Issues: []string{"A1"}, Symptom: "ack id reused"},
 		},
 		{Name: "gcp/firestore/database+document", Create: firestoreCreate, Read: firestoreRead, Want: firestoreWant()},
 		{Name: "gcp/sql/instance", Create: sqlCreate, Read: sqlRead, Want: sqlWant()},

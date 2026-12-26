@@ -368,6 +368,7 @@ github.com/stackshy/cloudemu/v2/services/messagequeue/driver.AzureNamespaceSetti
 github.com/stackshy/cloudemu/v2/services/messagequeue/driver.AzureQueueSettings
 github.com/stackshy/cloudemu/v2/services/messagequeue/driver.AzureSubscriptionSettings
 github.com/stackshy/cloudemu/v2/services/messagequeue/driver.AzureTopicSettings
+github.com/stackshy/cloudemu/v2/services/messagequeue/driver.PubSubSubscriptionSettings
 github.com/stackshy/cloudemu/v2/services/messagequeue/driver.PubSubTopicSettings
 github.com/stackshy/cloudemu/v2/services/metastore/driver.Resource
 github.com/stackshy/cloudemu/v2/services/monitoring/driver.*NotificationChannelInfo

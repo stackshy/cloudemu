@@ -4,16 +4,16 @@ package pubsub
 
 import (
 	"context"
+	"encoding/json"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
-	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
+// on Mock.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,10 +26,17 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 	return &API{Mock: m, chain: chain, native: native}
 }
 
-func (a *API) ChangeVisibility(ctx context.Context, queueURL string, receiptHandle string, timeout int) error {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
+func (a *API) Acknowledge(ctx context.Context, name string, ackIDs []string) ([]string, error) {
+	if a.chain == nil {
+		return a.Mock.Acknowledge(ctx, name, ackIDs)
+	}
 
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "Acknowledge", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name, "ackIDs": ackIDs} },
+		func(ctx context.Context) ([]string, error) { return a.Mock.Acknowledge(ctx, name, ackIDs) })
+}
+
+func (a *API) ChangeVisibility(ctx context.Context, queueURL string, receiptHandle string, timeout int) error {
 	if a.chain == nil {
 		return a.Mock.ChangeVisibility(ctx, queueURL, receiptHandle, timeout)
 	}
@@ -42,9 +49,6 @@ func (a *API) ChangeVisibility(ctx context.Context, queueURL string, receiptHand
 }
 
 func (a *API) CommitSchema(ctx context.Context, name string, def driver.PubSubSchemaDefinition) (*driver.PubSubSchema, error) {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
 	if a.chain == nil {
 		return a.Mock.CommitSchema(ctx, name, def)
 	}
@@ -55,9 +59,6 @@ func (a *API) CommitSchema(ctx context.Context, name string, def driver.PubSubSc
 }
 
 func (a *API) CreateQueue(ctx context.Context, cfg driver.QueueConfig) (*driver.QueueInfo, error) {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
 	if a.chain == nil {
 		return a.Mock.CreateQueue(ctx, cfg)
 	}
@@ -68,9 +69,6 @@ func (a *API) CreateQueue(ctx context.Context, cfg driver.QueueConfig) (*driver.
 }
 
 func (a *API) CreateSchema(ctx context.Context, name string, def driver.PubSubSchemaDefinition) (*driver.PubSubSchema, error) {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
 	if a.chain == nil {
 		return a.Mock.CreateSchema(ctx, name, def)
 	}
@@ -80,10 +78,19 @@ func (a *API) CreateSchema(ctx context.Context, name string, def driver.PubSubSc
 		func(ctx context.Context) (*driver.PubSubSchema, error) { return a.Mock.CreateSchema(ctx, name, def) })
 }
 
-func (a *API) CreateTopic(ctx context.Context, name string, settings *driver.PubSubTopicSettings) (*driver.PubSubTopic, error) {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
+func (a *API) CreateSubscription(ctx context.Context, name string, settings *driver.PubSubSubscriptionSettings) (*driver.PubSubSubscription, error) {
+	if a.chain == nil {
+		return a.Mock.CreateSubscription(ctx, name, settings)
+	}
 
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "CreateSubscription", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name, "settings": settings} },
+		func(ctx context.Context) (*driver.PubSubSubscription, error) {
+			return a.Mock.CreateSubscription(ctx, name, settings)
+		})
+}
+
+func (a *API) CreateTopic(ctx context.Context, name string, settings *driver.PubSubTopicSettings) (*driver.PubSubTopic, error) {
 	if a.chain == nil {
 		return a.Mock.CreateTopic(ctx, name, settings)
 	}
@@ -94,9 +101,6 @@ func (a *API) CreateTopic(ctx context.Context, name string, settings *driver.Pub
 }
 
 func (a *API) DeleteMessage(ctx context.Context, queueURL string, receiptHandle string) error {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
 	if a.chain == nil {
 		return a.Mock.DeleteMessage(ctx, queueURL, receiptHandle)
 	}
@@ -107,9 +111,6 @@ func (a *API) DeleteMessage(ctx context.Context, queueURL string, receiptHandle 
 }
 
 func (a *API) DeleteMessageBatch(ctx context.Context, queue string, entries []driver.BatchDeleteEntry) (*driver.BatchDeleteResult, error) {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
 	if a.chain == nil {
 		return a.Mock.DeleteMessageBatch(ctx, queue, entries)
 	}
@@ -122,9 +123,6 @@ func (a *API) DeleteMessageBatch(ctx context.Context, queue string, entries []dr
 }
 
 func (a *API) DeleteQueue(ctx context.Context, url string) error {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
 	if a.chain == nil {
 		return a.Mock.DeleteQueue(ctx, url)
 	}
@@ -135,9 +133,6 @@ func (a *API) DeleteQueue(ctx context.Context, url string) error {
 }
 
 func (a *API) DeleteSchema(ctx context.Context, name string) error {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
 	if a.chain == nil {
 		return a.Mock.DeleteSchema(ctx, name)
 	}
@@ -148,9 +143,6 @@ func (a *API) DeleteSchema(ctx context.Context, name string) error {
 }
 
 func (a *API) DeleteSchemaRevision(ctx context.Context, name string, revisionID string) (*driver.PubSubSchema, error) {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
 	if a.chain == nil {
 		return a.Mock.DeleteSchemaRevision(ctx, name, revisionID)
 	}
@@ -162,10 +154,17 @@ func (a *API) DeleteSchemaRevision(ctx context.Context, name string, revisionID 
 		})
 }
 
-func (a *API) DeleteTopic(ctx context.Context, name string) error {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
+func (a *API) DeleteSubscription(ctx context.Context, name string) error {
+	if a.chain == nil {
+		return a.Mock.DeleteSubscription(ctx, name)
+	}
 
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "DeleteSubscription", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name} },
+		func(ctx context.Context) error { return a.Mock.DeleteSubscription(ctx, name) })
+}
+
+func (a *API) DeleteTopic(ctx context.Context, name string) error {
 	if a.chain == nil {
 		return a.Mock.DeleteTopic(ctx, name)
 	}
@@ -175,10 +174,17 @@ func (a *API) DeleteTopic(ctx context.Context, name string) error {
 		func(ctx context.Context) error { return a.Mock.DeleteTopic(ctx, name) })
 }
 
-func (a *API) GetQueueAttributes(ctx context.Context, queue string) (*driver.QueueAttributes, error) {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
+func (a *API) DetachSubscription(ctx context.Context, name string) error {
+	if a.chain == nil {
+		return a.Mock.DetachSubscription(ctx, name)
+	}
 
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "DetachSubscription", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name} },
+		func(ctx context.Context) error { return a.Mock.DetachSubscription(ctx, name) })
+}
+
+func (a *API) GetQueueAttributes(ctx context.Context, queue string) (*driver.QueueAttributes, error) {
 	if a.chain == nil {
 		return a.Mock.GetQueueAttributes(ctx, queue)
 	}
@@ -191,9 +197,6 @@ func (a *API) GetQueueAttributes(ctx context.Context, queue string) (*driver.Que
 }
 
 func (a *API) GetQueueInfo(ctx context.Context, url string) (*driver.QueueInfo, error) {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
 	if a.chain == nil {
 		return a.Mock.GetQueueInfo(ctx, url)
 	}
@@ -204,9 +207,6 @@ func (a *API) GetQueueInfo(ctx context.Context, url string) (*driver.QueueInfo, 
 }
 
 func (a *API) GetSchema(ctx context.Context, name string) (*driver.PubSubSchema, error) {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
 	if a.chain == nil {
 		return a.Mock.GetSchema(ctx, name)
 	}
@@ -216,10 +216,31 @@ func (a *API) GetSchema(ctx context.Context, name string) (*driver.PubSubSchema,
 		func(ctx context.Context) (*driver.PubSubSchema, error) { return a.Mock.GetSchema(ctx, name) })
 }
 
-func (a *API) GetTopic(ctx context.Context, name string) (*driver.PubSubTopic, error) {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
+func (a *API) GetSubscription(ctx context.Context, name string) (*driver.PubSubSubscription, error) {
+	if a.chain == nil {
+		return a.Mock.GetSubscription(ctx, name)
+	}
 
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "GetSubscription", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name} },
+		func(ctx context.Context) (*driver.PubSubSubscription, error) {
+			return a.Mock.GetSubscription(ctx, name)
+		})
+}
+
+func (a *API) GetSubscriptionIAMPolicy(ctx context.Context, name string) (*driver.PubSubIAMPolicy, error) {
+	if a.chain == nil {
+		return a.Mock.GetSubscriptionIAMPolicy(ctx, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "GetSubscriptionIAMPolicy", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name} },
+		func(ctx context.Context) (*driver.PubSubIAMPolicy, error) {
+			return a.Mock.GetSubscriptionIAMPolicy(ctx, name)
+		})
+}
+
+func (a *API) GetTopic(ctx context.Context, name string) (*driver.PubSubTopic, error) {
 	if a.chain == nil {
 		return a.Mock.GetTopic(ctx, name)
 	}
@@ -230,9 +251,6 @@ func (a *API) GetTopic(ctx context.Context, name string) (*driver.PubSubTopic, e
 }
 
 func (a *API) GetTopicIAMPolicy(ctx context.Context, name string) (*driver.PubSubIAMPolicy, error) {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
 	if a.chain == nil {
 		return a.Mock.GetTopicIAMPolicy(ctx, name)
 	}
@@ -242,23 +260,17 @@ func (a *API) GetTopicIAMPolicy(ctx context.Context, name string) (*driver.PubSu
 		func(ctx context.Context) (*driver.PubSubIAMPolicy, error) { return a.Mock.GetTopicIAMPolicy(ctx, name) })
 }
 
-func (a *API) ListQueues(ctx context.Context, prefix string) ([]driver.QueueInfo, error) {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
+func (a *API) ListQueues(ctx context.Context, arg1 string) ([]driver.QueueInfo, error) {
 	if a.chain == nil {
-		return a.Mock.ListQueues(ctx, prefix)
+		return a.Mock.ListQueues(ctx, arg1)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "ListQueues", CanFail: true},
-		func() map[string]any { return map[string]any{"prefix": prefix} },
-		func(ctx context.Context) ([]driver.QueueInfo, error) { return a.Mock.ListQueues(ctx, prefix) })
+		func() map[string]any { return map[string]any{"prefix": arg1} },
+		func(ctx context.Context) ([]driver.QueueInfo, error) { return a.Mock.ListQueues(ctx, arg1) })
 }
 
 func (a *API) ListSchemaRevisions(ctx context.Context, name string) ([]driver.PubSubSchema, error) {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
 	if a.chain == nil {
 		return a.Mock.ListSchemaRevisions(ctx, name)
 	}
@@ -269,9 +281,6 @@ func (a *API) ListSchemaRevisions(ctx context.Context, name string) ([]driver.Pu
 }
 
 func (a *API) ListSchemas(ctx context.Context) ([]driver.PubSubSchema, error) {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
 	if a.chain == nil {
 		return a.Mock.ListSchemas(ctx)
 	}
@@ -281,10 +290,29 @@ func (a *API) ListSchemas(ctx context.Context) ([]driver.PubSubSchema, error) {
 		func(ctx context.Context) ([]driver.PubSubSchema, error) { return a.Mock.ListSchemas(ctx) })
 }
 
-func (a *API) ListTopics(ctx context.Context) ([]driver.PubSubTopic, error) {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
+func (a *API) ListSubscriptions(ctx context.Context) ([]driver.PubSubSubscription, error) {
+	if a.chain == nil {
+		return a.Mock.ListSubscriptions(ctx)
+	}
 
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "ListSubscriptions", CanFail: true},
+		nil,
+		func(ctx context.Context) ([]driver.PubSubSubscription, error) { return a.Mock.ListSubscriptions(ctx) })
+}
+
+func (a *API) ListTopicSubscriptions(ctx context.Context, topic string) ([]driver.PubSubSubscription, error) {
+	if a.chain == nil {
+		return a.Mock.ListTopicSubscriptions(ctx, topic)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "ListTopicSubscriptions", CanFail: true},
+		func() map[string]any { return map[string]any{"topic": topic} },
+		func(ctx context.Context) ([]driver.PubSubSubscription, error) {
+			return a.Mock.ListTopicSubscriptions(ctx, topic)
+		})
+}
+
+func (a *API) ListTopics(ctx context.Context) ([]driver.PubSubTopic, error) {
 	if a.chain == nil {
 		return a.Mock.ListTopics(ctx)
 	}
@@ -294,10 +322,29 @@ func (a *API) ListTopics(ctx context.Context) ([]driver.PubSubTopic, error) {
 		func(ctx context.Context) ([]driver.PubSubTopic, error) { return a.Mock.ListTopics(ctx) })
 }
 
-func (a *API) PublishMessages(ctx context.Context, topic string, msgs []driver.PubSubMessage) (driver.PubSubTopicLog, error) {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
+func (a *API) ModifyAckDeadline(ctx context.Context, name string, ackIDs []string, seconds int) ([]string, error) {
+	if a.chain == nil {
+		return a.Mock.ModifyAckDeadline(ctx, name, ackIDs, seconds)
+	}
 
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "ModifyAckDeadline", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name, "ackIDs": ackIDs, "seconds": seconds} },
+		func(ctx context.Context) ([]string, error) {
+			return a.Mock.ModifyAckDeadline(ctx, name, ackIDs, seconds)
+		})
+}
+
+func (a *API) ModifyPushConfig(ctx context.Context, name string, arg2 json.RawMessage) error {
+	if a.chain == nil {
+		return a.Mock.ModifyPushConfig(ctx, name, arg2)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "ModifyPushConfig", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name, "config": arg2} },
+		func(ctx context.Context) error { return a.Mock.ModifyPushConfig(ctx, name, arg2) })
+}
+
+func (a *API) PublishMessages(ctx context.Context, topic string, msgs []driver.PubSubMessage) (driver.PubSubTopicLog, error) {
 	if a.chain == nil {
 		return a.Mock.PublishMessages(ctx, topic, msgs)
 	}
@@ -309,10 +356,19 @@ func (a *API) PublishMessages(ctx context.Context, topic string, msgs []driver.P
 		})
 }
 
-func (a *API) PurgeQueue(ctx context.Context, queue string) error {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
+func (a *API) Pull(ctx context.Context, name string, maxMessages int) ([]driver.PubSubReceivedMessage, error) {
+	if a.chain == nil {
+		return a.Mock.Pull(ctx, name, maxMessages)
+	}
 
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "Pull", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name, "maxMessages": maxMessages} },
+		func(ctx context.Context) ([]driver.PubSubReceivedMessage, error) {
+			return a.Mock.Pull(ctx, name, maxMessages)
+		})
+}
+
+func (a *API) PurgeQueue(ctx context.Context, queue string) error {
 	if a.chain == nil {
 		return a.Mock.PurgeQueue(ctx, queue)
 	}
@@ -323,9 +379,6 @@ func (a *API) PurgeQueue(ctx context.Context, queue string) error {
 }
 
 func (a *API) ReceiveMessages(ctx context.Context, input driver.ReceiveMessageInput) ([]driver.Message, error) {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
 	if a.chain == nil {
 		return a.Mock.ReceiveMessages(ctx, input)
 	}
@@ -336,9 +389,6 @@ func (a *API) ReceiveMessages(ctx context.Context, input driver.ReceiveMessageIn
 }
 
 func (a *API) ReceiveMessagesWithOptions(ctx context.Context, queue string, opts driver.ReceiveOptions) ([]driver.Message, error) {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
 	if a.chain == nil {
 		return a.Mock.ReceiveMessagesWithOptions(ctx, queue, opts)
 	}
@@ -351,9 +401,6 @@ func (a *API) ReceiveMessagesWithOptions(ctx context.Context, queue string, opts
 }
 
 func (a *API) RollbackSchema(ctx context.Context, name string, revisionID string) (*driver.PubSubSchema, error) {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
 	if a.chain == nil {
 		return a.Mock.RollbackSchema(ctx, name, revisionID)
 	}
@@ -366,9 +413,6 @@ func (a *API) RollbackSchema(ctx context.Context, name string, revisionID string
 }
 
 func (a *API) SendMessage(ctx context.Context, input driver.SendMessageInput) (*driver.SendMessageOutput, error) {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
 	if a.chain == nil {
 		return a.Mock.SendMessage(ctx, input)
 	}
@@ -379,9 +423,6 @@ func (a *API) SendMessage(ctx context.Context, input driver.SendMessageInput) (*
 }
 
 func (a *API) SendMessageBatch(ctx context.Context, queue string, entries []driver.BatchSendEntry) (*driver.BatchSendResult, error) {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
 	if a.chain == nil {
 		return a.Mock.SendMessageBatch(ctx, queue, entries)
 	}
@@ -394,9 +435,6 @@ func (a *API) SendMessageBatch(ctx context.Context, queue string, entries []driv
 }
 
 func (a *API) SetQueueAttributes(ctx context.Context, queue string, attrs map[string]int) error {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
 	if a.chain == nil {
 		return a.Mock.SetQueueAttributes(ctx, queue, attrs)
 	}
@@ -406,10 +444,19 @@ func (a *API) SetQueueAttributes(ctx context.Context, queue string, attrs map[st
 		func(ctx context.Context) error { return a.Mock.SetQueueAttributes(ctx, queue, attrs) })
 }
 
-func (a *API) SetTopicIAMPolicy(ctx context.Context, name string, policy *driver.PubSubIAMPolicy) (*driver.PubSubIAMPolicy, error) {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
+func (a *API) SetSubscriptionIAMPolicy(ctx context.Context, name string, policy *driver.PubSubIAMPolicy) (*driver.PubSubIAMPolicy, error) {
+	if a.chain == nil {
+		return a.Mock.SetSubscriptionIAMPolicy(ctx, name, policy)
+	}
 
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "SetSubscriptionIAMPolicy", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name, "policy": policy} },
+		func(ctx context.Context) (*driver.PubSubIAMPolicy, error) {
+			return a.Mock.SetSubscriptionIAMPolicy(ctx, name, policy)
+		})
+}
+
+func (a *API) SetTopicIAMPolicy(ctx context.Context, name string, policy *driver.PubSubIAMPolicy) (*driver.PubSubIAMPolicy, error) {
 	if a.chain == nil {
 		return a.Mock.SetTopicIAMPolicy(ctx, name, policy)
 	}
@@ -421,10 +468,19 @@ func (a *API) SetTopicIAMPolicy(ctx context.Context, name string, policy *driver
 		})
 }
 
-func (a *API) UpdateTopic(ctx context.Context, name string, settings *driver.PubSubTopicSettings, fields []string) (*driver.PubSubTopic, error) {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
+func (a *API) UpdateSubscription(ctx context.Context, name string, settings *driver.PubSubSubscriptionSettings, fields []string) (*driver.PubSubSubscription, error) {
+	if a.chain == nil {
+		return a.Mock.UpdateSubscription(ctx, name, settings, fields)
+	}
 
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "UpdateSubscription", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name, "settings": settings, "fields": fields} },
+		func(ctx context.Context) (*driver.PubSubSubscription, error) {
+			return a.Mock.UpdateSubscription(ctx, name, settings, fields)
+		})
+}
+
+func (a *API) UpdateTopic(ctx context.Context, name string, settings *driver.PubSubTopicSettings, fields []string) (*driver.PubSubTopic, error) {
 	if a.chain == nil {
 		return a.Mock.UpdateTopic(ctx, name, settings, fields)
 	}
@@ -437,9 +493,6 @@ func (a *API) UpdateTopic(ctx context.Context, name string, settings *driver.Pub
 }
 
 func (a *API) ValidateSchema(ctx context.Context, def driver.PubSubSchemaDefinition) error {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
 	if a.chain == nil {
 		return a.Mock.ValidateSchema(ctx, def)
 	}

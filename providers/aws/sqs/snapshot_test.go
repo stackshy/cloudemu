@@ -3,6 +3,8 @@ package sqs
 import (
 	"bytes"
 	"context"
+	"strconv"
+	"sync"
 	"testing"
 	"time"
 
@@ -97,4 +99,43 @@ func TestSnapshotEmpty(t *testing.T) {
 	if !bytes.Equal(data.State, data2.State) {
 		t.Fatalf("empty snapshot not stable: %s vs %s", data.State, data2.State)
 	}
+}
+
+// TestSnapshotDuringSend takes snapshots while FIFO sends and receives change
+// the queue. Run it with -race.
+func TestSnapshotDuringSend(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newTestMock()
+
+	q, err := m.CreateQueue(ctx, driver.QueueConfig{Name: "events.fifo", FIFO: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var wg sync.WaitGroup
+
+	wg.Go(func() {
+		for i := range 200 {
+			_, err := m.SendMessage(ctx, driver.SendMessageInput{
+				QueueURL: q.URL, Body: "x", GroupID: "g" + strconv.Itoa(i), DeduplicationID: strconv.Itoa(i),
+			})
+			if err != nil {
+				t.Error(err)
+			}
+
+			_, err = m.ReceiveMessages(ctx, driver.ReceiveMessageInput{QueueURL: q.URL, MaxMessages: 1})
+			if err != nil {
+				t.Error(err)
+			}
+		}
+	})
+
+	for range 50 {
+		_, err := snapshottest.Take(ctx, m, snapshot.Options{IncludeBodies: true})
+		if err != nil {
+			t.Error(err)
+		}
+	}
+
+	wg.Wait()
 }
