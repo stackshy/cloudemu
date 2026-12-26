@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/database/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) BatchGetItems(ctx context.Context, table string, keys []map[string]any) ([]map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.BatchGetItems(ctx, table, keys)
 	}
@@ -36,6 +40,9 @@ func (a *API) BatchGetItems(ctx context.Context, table string, keys []map[string
 }
 
 func (a *API) BatchPutItems(ctx context.Context, table string, items []map[string]any) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.BatchPutItems(ctx, table, items)
 	}
@@ -46,6 +53,9 @@ func (a *API) BatchPutItems(ctx context.Context, table string, items []map[strin
 }
 
 func (a *API) CreateBackup(ctx context.Context, table string, backupName string) (driver.BackupInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateBackup(ctx, table, backupName)
 	}
@@ -58,6 +68,9 @@ func (a *API) CreateBackup(ctx context.Context, table string, backupName string)
 }
 
 func (a *API) CreateGlobalTable(ctx context.Context, name string, regions []string) (driver.GlobalTableInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateGlobalTable(ctx, name, regions)
 	}
@@ -70,6 +83,9 @@ func (a *API) CreateGlobalTable(ctx context.Context, name string, regions []stri
 }
 
 func (a *API) CreateIndex(ctx context.Context, table string, cfg driver.GSIConfig) (*driver.IndexInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateIndex(ctx, table, cfg)
 	}
@@ -80,6 +96,9 @@ func (a *API) CreateIndex(ctx context.Context, table string, cfg driver.GSIConfi
 }
 
 func (a *API) CreateTable(ctx context.Context, cfg driver.TableConfig) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateTable(ctx, cfg)
 	}
@@ -90,6 +109,9 @@ func (a *API) CreateTable(ctx context.Context, cfg driver.TableConfig) error {
 }
 
 func (a *API) DeleteBackup(ctx context.Context, backupArn string) (driver.BackupInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteBackup(ctx, backupArn)
 	}
@@ -100,6 +122,9 @@ func (a *API) DeleteBackup(ctx context.Context, backupArn string) (driver.Backup
 }
 
 func (a *API) DeleteIndex(ctx context.Context, table string, indexName string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteIndex(ctx, table, indexName)
 	}
@@ -110,6 +135,9 @@ func (a *API) DeleteIndex(ctx context.Context, table string, indexName string) e
 }
 
 func (a *API) DeleteItem(ctx context.Context, table string, key map[string]any) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteItem(ctx, table, key)
 	}
@@ -120,6 +148,9 @@ func (a *API) DeleteItem(ctx context.Context, table string, key map[string]any) 
 }
 
 func (a *API) DeleteItemConditional(ctx context.Context, table string, key map[string]any, cond driver.Condition) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteItemConditional(ctx, table, key, cond)
 	}
@@ -132,6 +163,9 @@ func (a *API) DeleteItemConditional(ctx context.Context, table string, key map[s
 }
 
 func (a *API) DeleteTable(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteTable(ctx, name)
 	}
@@ -142,6 +176,9 @@ func (a *API) DeleteTable(ctx context.Context, name string) error {
 }
 
 func (a *API) DescribeBackup(ctx context.Context, backupArn string) (driver.BackupInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeBackup(ctx, backupArn)
 	}
@@ -152,6 +189,9 @@ func (a *API) DescribeBackup(ctx context.Context, backupArn string) (driver.Back
 }
 
 func (a *API) DescribeContributorInsights(ctx context.Context, table string, index string) (string, float64, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeContributorInsights(ctx, table, index)
 	}
@@ -164,6 +204,9 @@ func (a *API) DescribeContributorInsights(ctx context.Context, table string, ind
 }
 
 func (a *API) DescribeGlobalTable(ctx context.Context, name string) (driver.GlobalTableInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeGlobalTable(ctx, name)
 	}
@@ -176,6 +219,9 @@ func (a *API) DescribeGlobalTable(ctx context.Context, name string) (driver.Glob
 }
 
 func (a *API) DescribeIndex(ctx context.Context, table string, indexName string) (*driver.IndexInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeIndex(ctx, table, indexName)
 	}
@@ -188,6 +234,9 @@ func (a *API) DescribeIndex(ctx context.Context, table string, indexName string)
 }
 
 func (a *API) DescribeKinesisStreamingDestination(ctx context.Context, table string) ([]driver.KinesisDestination, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeKinesisStreamingDestination(ctx, table)
 	}
@@ -200,6 +249,9 @@ func (a *API) DescribeKinesisStreamingDestination(ctx context.Context, table str
 }
 
 func (a *API) DescribeTTL(ctx context.Context, table string) (*driver.TTLConfig, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeTTL(ctx, table)
 	}
@@ -210,6 +262,9 @@ func (a *API) DescribeTTL(ctx context.Context, table string) (*driver.TTLConfig,
 }
 
 func (a *API) DescribeTable(ctx context.Context, name string) (*driver.TableConfig, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeTable(ctx, name)
 	}
@@ -220,6 +275,9 @@ func (a *API) DescribeTable(ctx context.Context, name string) (*driver.TableConf
 }
 
 func (a *API) DisableKinesisStreamingDestination(ctx context.Context, table string, streamArn string) (driver.KinesisDestination, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DisableKinesisStreamingDestination(ctx, table, streamArn)
 	}
@@ -232,6 +290,9 @@ func (a *API) DisableKinesisStreamingDestination(ctx context.Context, table stri
 }
 
 func (a *API) EnableKinesisStreamingDestination(ctx context.Context, table string, streamArn string, precision string) (driver.KinesisDestination, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.EnableKinesisStreamingDestination(ctx, table, streamArn, precision)
 	}
@@ -246,6 +307,9 @@ func (a *API) EnableKinesisStreamingDestination(ctx context.Context, table strin
 }
 
 func (a *API) GetItem(ctx context.Context, table string, key map[string]any) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetItem(ctx, table, key)
 	}
@@ -256,6 +320,9 @@ func (a *API) GetItem(ctx context.Context, table string, key map[string]any) (ma
 }
 
 func (a *API) GetPITR(ctx context.Context, table string) (bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetPITR(ctx, table)
 	}
@@ -266,6 +333,9 @@ func (a *API) GetPITR(ctx context.Context, table string) (bool, error) {
 }
 
 func (a *API) GetStreamRecords(ctx context.Context, table string, limit int, token string) (*driver.StreamIterator, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetStreamRecords(ctx, table, limit, token)
 	}
@@ -278,6 +348,9 @@ func (a *API) GetStreamRecords(ctx context.Context, table string, limit int, tok
 }
 
 func (a *API) ListBackups(ctx context.Context, tableName string) ([]driver.BackupInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListBackups(ctx, tableName)
 	}
@@ -288,6 +361,9 @@ func (a *API) ListBackups(ctx context.Context, tableName string) ([]driver.Backu
 }
 
 func (a *API) ListContributorInsights(ctx context.Context, table string) ([]driver.ContributorInsightsSummary, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListContributorInsights(ctx, table)
 	}
@@ -300,6 +376,9 @@ func (a *API) ListContributorInsights(ctx context.Context, table string) ([]driv
 }
 
 func (a *API) ListGlobalTables(ctx context.Context, regionFilter string) ([]driver.GlobalTableInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListGlobalTables(ctx, regionFilter)
 	}
@@ -312,6 +391,9 @@ func (a *API) ListGlobalTables(ctx context.Context, regionFilter string) ([]driv
 }
 
 func (a *API) ListIndexes(ctx context.Context, table string) ([]driver.IndexInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListIndexes(ctx, table)
 	}
@@ -322,6 +404,9 @@ func (a *API) ListIndexes(ctx context.Context, table string) ([]driver.IndexInfo
 }
 
 func (a *API) ListTables(ctx context.Context) ([]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTables(ctx)
 	}
@@ -332,6 +417,9 @@ func (a *API) ListTables(ctx context.Context) ([]string, error) {
 }
 
 func (a *API) ListTagsOfResource(ctx context.Context, table string) (map[string]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTagsOfResource(ctx, table)
 	}
@@ -342,6 +430,9 @@ func (a *API) ListTagsOfResource(ctx context.Context, table string) (map[string]
 }
 
 func (a *API) PITRWindow(ctx context.Context, table string) (float64, float64, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PITRWindow(ctx, table)
 	}
@@ -352,6 +443,9 @@ func (a *API) PITRWindow(ctx context.Context, table string) (float64, float64, e
 }
 
 func (a *API) PutItem(ctx context.Context, table string, arg2 map[string]any) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutItem(ctx, table, arg2)
 	}
@@ -362,6 +456,9 @@ func (a *API) PutItem(ctx context.Context, table string, arg2 map[string]any) er
 }
 
 func (a *API) PutItemConditional(ctx context.Context, table string, arg2 map[string]any, cond driver.Condition) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutItemConditional(ctx, table, arg2, cond)
 	}
@@ -374,6 +471,9 @@ func (a *API) PutItemConditional(ctx context.Context, table string, arg2 map[str
 }
 
 func (a *API) Query(ctx context.Context, input driver.QueryInput) (*driver.QueryResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Query(ctx, input)
 	}
@@ -384,6 +484,9 @@ func (a *API) Query(ctx context.Context, input driver.QueryInput) (*driver.Query
 }
 
 func (a *API) RestoreTableFromBackup(ctx context.Context, backupArn string, targetTable string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RestoreTableFromBackup(ctx, backupArn, targetTable)
 	}
@@ -394,6 +497,9 @@ func (a *API) RestoreTableFromBackup(ctx context.Context, backupArn string, targ
 }
 
 func (a *API) RestoreTableToPointInTime(ctx context.Context, sourceTable string, targetTable string, arg3 bool) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RestoreTableToPointInTime(ctx, sourceTable, targetTable, arg3)
 	}
@@ -408,6 +514,9 @@ func (a *API) RestoreTableToPointInTime(ctx context.Context, sourceTable string,
 }
 
 func (a *API) Scan(ctx context.Context, input driver.ScanInput) (*driver.QueryResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Scan(ctx, input)
 	}
@@ -418,6 +527,9 @@ func (a *API) Scan(ctx context.Context, input driver.ScanInput) (*driver.QueryRe
 }
 
 func (a *API) SetPITR(ctx context.Context, table string, enabled bool) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SetPITR(ctx, table, enabled)
 	}
@@ -428,6 +540,9 @@ func (a *API) SetPITR(ctx context.Context, table string, enabled bool) error {
 }
 
 func (a *API) SyncAttributeDefinitions(ctx context.Context, table string, defs []driver.AttributeDef) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SyncAttributeDefinitions(ctx, table, defs)
 	}
@@ -438,6 +553,9 @@ func (a *API) SyncAttributeDefinitions(ctx context.Context, table string, defs [
 }
 
 func (a *API) TagResource(ctx context.Context, table string, tags map[string]string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TagResource(ctx, table, tags)
 	}
@@ -448,6 +566,9 @@ func (a *API) TagResource(ctx context.Context, table string, tags map[string]str
 }
 
 func (a *API) TransactWrite(ctx context.Context, ops []driver.TransactOp, clientRequestToken string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TransactWrite(ctx, ops, clientRequestToken)
 	}
@@ -458,6 +579,9 @@ func (a *API) TransactWrite(ctx context.Context, ops []driver.TransactOp, client
 }
 
 func (a *API) TransactWriteItems(ctx context.Context, table string, puts []map[string]any, deletes []map[string]any) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TransactWriteItems(ctx, table, puts, deletes)
 	}
@@ -468,6 +592,9 @@ func (a *API) TransactWriteItems(ctx context.Context, table string, puts []map[s
 }
 
 func (a *API) UntagResource(ctx context.Context, table string, tagKeys []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UntagResource(ctx, table, tagKeys)
 	}
@@ -478,6 +605,9 @@ func (a *API) UntagResource(ctx context.Context, table string, tagKeys []string)
 }
 
 func (a *API) UpdateContributorInsights(ctx context.Context, table string, index string, enable bool) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateContributorInsights(ctx, table, index, enable)
 	}
@@ -490,6 +620,9 @@ func (a *API) UpdateContributorInsights(ctx context.Context, table string, index
 }
 
 func (a *API) UpdateGlobalTable(ctx context.Context, name string, addRegions []string, removeRegions []string) (driver.GlobalTableInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateGlobalTable(ctx, name, addRegions, removeRegions)
 	}
@@ -504,6 +637,9 @@ func (a *API) UpdateGlobalTable(ctx context.Context, name string, addRegions []s
 }
 
 func (a *API) UpdateItem(ctx context.Context, input driver.UpdateItemInput) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateItem(ctx, input)
 	}
@@ -514,6 +650,9 @@ func (a *API) UpdateItem(ctx context.Context, input driver.UpdateItemInput) (map
 }
 
 func (a *API) UpdateItemConditional(ctx context.Context, input driver.UpdateItemInput, cond driver.Condition) (map[string]any, map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateItemConditional(ctx, input, cond)
 	}
@@ -526,6 +665,9 @@ func (a *API) UpdateItemConditional(ctx context.Context, input driver.UpdateItem
 }
 
 func (a *API) UpdateKinesisStreamingDestination(ctx context.Context, table string, streamArn string, precision string) (driver.KinesisDestination, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateKinesisStreamingDestination(ctx, table, streamArn, precision)
 	}
@@ -540,6 +682,9 @@ func (a *API) UpdateKinesisStreamingDestination(ctx context.Context, table strin
 }
 
 func (a *API) UpdateStreamConfig(ctx context.Context, table string, cfg driver.StreamConfig) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateStreamConfig(ctx, table, cfg)
 	}
@@ -550,6 +695,9 @@ func (a *API) UpdateStreamConfig(ctx context.Context, table string, cfg driver.S
 }
 
 func (a *API) UpdateTTL(ctx context.Context, table string, cfg driver.TTLConfig) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateTTL(ctx, table, cfg)
 	}
@@ -560,6 +708,9 @@ func (a *API) UpdateTTL(ctx context.Context, table string, cfg driver.TTLConfig)
 }
 
 func (a *API) UpdateTableSettings(ctx context.Context, table string, tableClass string, deletionProtection *bool) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateTableSettings(ctx, table, tableClass, deletionProtection)
 	}
@@ -574,6 +725,9 @@ func (a *API) UpdateTableSettings(ctx context.Context, table string, tableClass 
 }
 
 func (a *API) UpdateThroughput(ctx context.Context, table string, billingMode string, rcu int64, wcu int64) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateThroughput(ctx, table, billingMode, rcu, wcu)
 	}
@@ -586,6 +740,9 @@ func (a *API) UpdateThroughput(ctx context.Context, table string, billingMode st
 }
 
 func (a *API) ValidateBatchWrite(ctx context.Context, table string, puts []map[string]any, deletes []map[string]any) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ValidateBatchWrite(ctx, table, puts, deletes)
 	}

@@ -8,11 +8,12 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CancelOperation(ctx context.Context, arg1 string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CancelOperation(ctx, arg1, name)
 	}
@@ -36,6 +40,9 @@ func (a *API) CancelOperation(ctx context.Context, arg1 string, name string) err
 }
 
 func (a *API) CompleteIPRotation(ctx context.Context, location string, name string) (*Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CompleteIPRotation(ctx, location, name)
 	}
@@ -46,6 +53,9 @@ func (a *API) CompleteIPRotation(ctx context.Context, location string, name stri
 }
 
 func (a *API) CreateCluster(ctx context.Context, input *CreateClusterInput) (*Cluster, *Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateCluster(ctx, input)
 	}
@@ -56,6 +66,9 @@ func (a *API) CreateCluster(ctx context.Context, input *CreateClusterInput) (*Cl
 }
 
 func (a *API) CreateNodePool(ctx context.Context, location string, clusterName string, spec *NodePoolSpec) (*NodePool, *Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateNodePool(ctx, location, clusterName, spec)
 	}
@@ -70,6 +83,9 @@ func (a *API) CreateNodePool(ctx context.Context, location string, clusterName s
 }
 
 func (a *API) DeleteCluster(ctx context.Context, location string, name string) (*Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteCluster(ctx, location, name)
 	}
@@ -80,6 +96,9 @@ func (a *API) DeleteCluster(ctx context.Context, location string, name string) (
 }
 
 func (a *API) DeleteNodePool(ctx context.Context, location string, clusterName string, name string) (*Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteNodePool(ctx, location, clusterName, name)
 	}
@@ -94,6 +113,9 @@ func (a *API) DeleteNodePool(ctx context.Context, location string, clusterName s
 }
 
 func (a *API) GetCluster(ctx context.Context, location string, name string) (*Cluster, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetCluster(ctx, location, name)
 	}
@@ -104,6 +126,9 @@ func (a *API) GetCluster(ctx context.Context, location string, name string) (*Cl
 }
 
 func (a *API) GetNodePool(ctx context.Context, location string, clusterName string, name string) (*NodePool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetNodePool(ctx, location, clusterName, name)
 	}
@@ -118,6 +143,9 @@ func (a *API) GetNodePool(ctx context.Context, location string, clusterName stri
 }
 
 func (a *API) GetOperation(ctx context.Context, arg1 string, name string) (*Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetOperation(ctx, arg1, name)
 	}
@@ -128,6 +156,9 @@ func (a *API) GetOperation(ctx context.Context, arg1 string, name string) (*Oper
 }
 
 func (a *API) ListClusters(ctx context.Context, location string) ([]Cluster, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListClusters(ctx, location)
 	}
@@ -138,6 +169,9 @@ func (a *API) ListClusters(ctx context.Context, location string) ([]Cluster, err
 }
 
 func (a *API) ListNodePools(ctx context.Context, location string, clusterName string) ([]NodePool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListNodePools(ctx, location, clusterName)
 	}
@@ -148,6 +182,9 @@ func (a *API) ListNodePools(ctx context.Context, location string, clusterName st
 }
 
 func (a *API) ListOperations(ctx context.Context, location string) ([]Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListOperations(ctx, location)
 	}
@@ -158,6 +195,9 @@ func (a *API) ListOperations(ctx context.Context, location string) ([]Operation,
 }
 
 func (a *API) RollbackNodePool(ctx context.Context, location string, clusterName string, name string) (*Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RollbackNodePool(ctx, location, clusterName, name)
 	}
@@ -172,6 +212,9 @@ func (a *API) RollbackNodePool(ctx context.Context, location string, clusterName
 }
 
 func (a *API) SetAddons(ctx context.Context, location string, name string, addons map[string]json.RawMessage) (*Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SetAddons(ctx, location, name, addons)
 	}
@@ -182,6 +225,9 @@ func (a *API) SetAddons(ctx context.Context, location string, name string, addon
 }
 
 func (a *API) SetClusterLogging(ctx context.Context, location string, name string, service string) (*Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SetClusterLogging(ctx, location, name, service)
 	}
@@ -194,6 +240,9 @@ func (a *API) SetClusterLogging(ctx context.Context, location string, name strin
 }
 
 func (a *API) SetClusterMonitoring(ctx context.Context, location string, name string, service string) (*Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SetClusterMonitoring(ctx, location, name, service)
 	}
@@ -206,6 +255,9 @@ func (a *API) SetClusterMonitoring(ctx context.Context, location string, name st
 }
 
 func (a *API) SetLegacyAbac(ctx context.Context, location string, name string, enabled bool) (*Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SetLegacyAbac(ctx, location, name, enabled)
 	}
@@ -218,6 +270,9 @@ func (a *API) SetLegacyAbac(ctx context.Context, location string, name string, e
 }
 
 func (a *API) SetLocations(ctx context.Context, location string, name string, locations []string) (*Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SetLocations(ctx, location, name, locations)
 	}
@@ -232,6 +287,9 @@ func (a *API) SetLocations(ctx context.Context, location string, name string, lo
 }
 
 func (a *API) SetMaintenancePolicy(ctx context.Context, location string, name string, policy json.RawMessage) (*Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SetMaintenancePolicy(ctx, location, name, policy)
 	}
@@ -244,6 +302,9 @@ func (a *API) SetMaintenancePolicy(ctx context.Context, location string, name st
 }
 
 func (a *API) SetMasterAuth(ctx context.Context, location string, name string, username string) (*Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SetMasterAuth(ctx, location, name, username)
 	}
@@ -256,6 +317,9 @@ func (a *API) SetMasterAuth(ctx context.Context, location string, name string, u
 }
 
 func (a *API) SetNetworkPolicy(ctx context.Context, location string, name string, np NetworkPolicy) (*Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SetNetworkPolicy(ctx, location, name, np)
 	}
@@ -266,6 +330,9 @@ func (a *API) SetNetworkPolicy(ctx context.Context, location string, name string
 }
 
 func (a *API) SetNodePoolAutoscaling(ctx context.Context, location string, clusterName string, name string, on bool, minNodes int64, maxNodes int64) (*Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SetNodePoolAutoscaling(ctx, location, clusterName, name, on, minNodes, maxNodes)
 	}
@@ -280,6 +347,9 @@ func (a *API) SetNodePoolAutoscaling(ctx context.Context, location string, clust
 }
 
 func (a *API) SetNodePoolManagement(ctx context.Context, location string, clusterName string, name string, autoUpgrade bool, autoRepair bool) (*Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SetNodePoolManagement(ctx, location, clusterName, name, autoUpgrade, autoRepair)
 	}
@@ -294,6 +364,9 @@ func (a *API) SetNodePoolManagement(ctx context.Context, location string, cluste
 }
 
 func (a *API) SetNodePoolSize(ctx context.Context, location string, clusterName string, name string, count int64) (*Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SetNodePoolSize(ctx, location, clusterName, name, count)
 	}
@@ -308,6 +381,9 @@ func (a *API) SetNodePoolSize(ctx context.Context, location string, clusterName 
 }
 
 func (a *API) SetResourceLabels(ctx context.Context, location string, name string, labels map[string]string, fingerprint string) (*Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SetResourceLabels(ctx, location, name, labels, fingerprint)
 	}
@@ -322,6 +398,9 @@ func (a *API) SetResourceLabels(ctx context.Context, location string, name strin
 }
 
 func (a *API) StartIPRotation(ctx context.Context, location string, name string) (*Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StartIPRotation(ctx, location, name)
 	}
@@ -332,6 +411,9 @@ func (a *API) StartIPRotation(ctx context.Context, location string, name string)
 }
 
 func (a *API) UpdateCluster(ctx context.Context, location string, name string, req *UpdateClusterInput) (*Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateCluster(ctx, location, name, req)
 	}
@@ -342,6 +424,9 @@ func (a *API) UpdateCluster(ctx context.Context, location string, name string, r
 }
 
 func (a *API) UpdateMaster(ctx context.Context, location string, name string, version string) (*Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateMaster(ctx, location, name, version)
 	}
@@ -354,6 +439,9 @@ func (a *API) UpdateMaster(ctx context.Context, location string, name string, ve
 }
 
 func (a *API) UpdateNodePool(ctx context.Context, location string, clusterName string, name string, input *UpdateNodePoolInput) (*Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateNodePool(ctx, location, clusterName, name, input)
 	}

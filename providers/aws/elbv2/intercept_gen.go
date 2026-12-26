@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) AddListenerCertificates(ctx context.Context, listenerARN string, certificateARNs []string) ([]driver.Certificate, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AddListenerCertificates(ctx, listenerARN, certificateARNs)
 	}
@@ -40,6 +44,9 @@ func (a *API) AddListenerCertificates(ctx context.Context, listenerARN string, c
 }
 
 func (a *API) AddResourceTags(ctx context.Context, arn string, tags map[string]string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AddResourceTags(ctx, arn, tags)
 	}
@@ -50,6 +57,9 @@ func (a *API) AddResourceTags(ctx context.Context, arn string, tags map[string]s
 }
 
 func (a *API) AddTrustStoreRevocations(ctx context.Context, arn string, srcs []driver.BundleSource) ([]driver.TrustStoreRevocation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AddTrustStoreRevocations(ctx, arn, srcs)
 	}
@@ -62,6 +72,9 @@ func (a *API) AddTrustStoreRevocations(ctx context.Context, arn string, srcs []d
 }
 
 func (a *API) CreateListener(ctx context.Context, cfg driver.ListenerConfig) (*driver.ListenerInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateListener(ctx, cfg)
 	}
@@ -72,6 +85,9 @@ func (a *API) CreateListener(ctx context.Context, cfg driver.ListenerConfig) (*d
 }
 
 func (a *API) CreateLoadBalancer(ctx context.Context, cfg driver.LBConfig) (*driver.LBInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateLoadBalancer(ctx, cfg)
 	}
@@ -82,6 +98,9 @@ func (a *API) CreateLoadBalancer(ctx context.Context, cfg driver.LBConfig) (*dri
 }
 
 func (a *API) CreateRule(ctx context.Context, cfg driver.RuleConfig) (*driver.RuleInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateRule(ctx, cfg)
 	}
@@ -92,6 +111,9 @@ func (a *API) CreateRule(ctx context.Context, cfg driver.RuleConfig) (*driver.Ru
 }
 
 func (a *API) CreateTargetGroup(ctx context.Context, cfg driver.TargetGroupConfig) (*driver.TargetGroupInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateTargetGroup(ctx, cfg)
 	}
@@ -102,6 +124,9 @@ func (a *API) CreateTargetGroup(ctx context.Context, cfg driver.TargetGroupConfi
 }
 
 func (a *API) CreateTrustStore(ctx context.Context, name string, src driver.BundleSource, tags map[string]string) (*driver.TrustStore, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateTrustStore(ctx, name, src, tags)
 	}
@@ -114,6 +139,9 @@ func (a *API) CreateTrustStore(ctx context.Context, name string, src driver.Bund
 }
 
 func (a *API) DeleteListener(ctx context.Context, arn string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteListener(ctx, arn)
 	}
@@ -124,6 +152,9 @@ func (a *API) DeleteListener(ctx context.Context, arn string) error {
 }
 
 func (a *API) DeleteLoadBalancer(ctx context.Context, arn string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteLoadBalancer(ctx, arn)
 	}
@@ -134,6 +165,9 @@ func (a *API) DeleteLoadBalancer(ctx context.Context, arn string) error {
 }
 
 func (a *API) DeleteRule(ctx context.Context, ruleARN string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteRule(ctx, ruleARN)
 	}
@@ -144,6 +178,9 @@ func (a *API) DeleteRule(ctx context.Context, ruleARN string) error {
 }
 
 func (a *API) DeleteSharedTrustStoreAssociation(ctx context.Context, trustStoreARN string, resourceARN string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteSharedTrustStoreAssociation(ctx, trustStoreARN, resourceARN)
 	}
@@ -158,6 +195,9 @@ func (a *API) DeleteSharedTrustStoreAssociation(ctx context.Context, trustStoreA
 }
 
 func (a *API) DeleteTargetGroup(ctx context.Context, arn string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteTargetGroup(ctx, arn)
 	}
@@ -168,6 +208,9 @@ func (a *API) DeleteTargetGroup(ctx context.Context, arn string) error {
 }
 
 func (a *API) DeleteTrustStore(ctx context.Context, arn string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteTrustStore(ctx, arn)
 	}
@@ -178,6 +221,9 @@ func (a *API) DeleteTrustStore(ctx context.Context, arn string) error {
 }
 
 func (a *API) DeregisterTargets(ctx context.Context, targetGroupARN string, targets []driver.Target) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeregisterTargets(ctx, targetGroupARN, targets)
 	}
@@ -188,6 +234,9 @@ func (a *API) DeregisterTargets(ctx context.Context, targetGroupARN string, targ
 }
 
 func (a *API) DescribeAccountLimits(ctx context.Context) ([]driver.AccountLimit, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeAccountLimits(ctx)
 	}
@@ -198,6 +247,9 @@ func (a *API) DescribeAccountLimits(ctx context.Context) ([]driver.AccountLimit,
 }
 
 func (a *API) DescribeCapacityReservation(ctx context.Context, lbARN string) (*driver.CapacityReservation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeCapacityReservation(ctx, lbARN)
 	}
@@ -210,6 +262,9 @@ func (a *API) DescribeCapacityReservation(ctx context.Context, lbARN string) (*d
 }
 
 func (a *API) DescribeListeners(ctx context.Context, lbARN string) ([]driver.ListenerInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeListeners(ctx, lbARN)
 	}
@@ -220,6 +275,9 @@ func (a *API) DescribeListeners(ctx context.Context, lbARN string) ([]driver.Lis
 }
 
 func (a *API) DescribeLoadBalancers(ctx context.Context, arns []string) ([]driver.LBInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeLoadBalancers(ctx, arns)
 	}
@@ -230,6 +288,9 @@ func (a *API) DescribeLoadBalancers(ctx context.Context, arns []string) ([]drive
 }
 
 func (a *API) DescribeRules(ctx context.Context, listenerARN string) ([]driver.RuleInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeRules(ctx, listenerARN)
 	}
@@ -240,6 +301,9 @@ func (a *API) DescribeRules(ctx context.Context, listenerARN string) ([]driver.R
 }
 
 func (a *API) DescribeSSLPolicies(ctx context.Context, names []string, lbType string) ([]driver.SSLPolicy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeSSLPolicies(ctx, names, lbType)
 	}
@@ -252,6 +316,9 @@ func (a *API) DescribeSSLPolicies(ctx context.Context, names []string, lbType st
 }
 
 func (a *API) DescribeTargetGroups(ctx context.Context, arns []string) ([]driver.TargetGroupInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeTargetGroups(ctx, arns)
 	}
@@ -264,6 +331,9 @@ func (a *API) DescribeTargetGroups(ctx context.Context, arns []string) ([]driver
 }
 
 func (a *API) DescribeTargetHealth(ctx context.Context, targetGroupARN string) ([]driver.TargetHealth, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeTargetHealth(ctx, targetGroupARN)
 	}
@@ -276,6 +346,9 @@ func (a *API) DescribeTargetHealth(ctx context.Context, targetGroupARN string) (
 }
 
 func (a *API) DescribeTrustStoreAssociations(ctx context.Context, arn string) ([]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeTrustStoreAssociations(ctx, arn)
 	}
@@ -286,6 +359,9 @@ func (a *API) DescribeTrustStoreAssociations(ctx context.Context, arn string) ([
 }
 
 func (a *API) DescribeTrustStoreRevocations(ctx context.Context, arn string, ids []int64) ([]driver.TrustStoreRevocation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeTrustStoreRevocations(ctx, arn, ids)
 	}
@@ -298,6 +374,9 @@ func (a *API) DescribeTrustStoreRevocations(ctx context.Context, arn string, ids
 }
 
 func (a *API) DescribeTrustStores(ctx context.Context, arns []string, names []string) ([]driver.TrustStore, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeTrustStores(ctx, arns, names)
 	}
@@ -310,6 +389,9 @@ func (a *API) DescribeTrustStores(ctx context.Context, arns []string, names []st
 }
 
 func (a *API) GetLBAttributes(ctx context.Context, lbARN string) (*driver.LBAttributes, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetLBAttributes(ctx, lbARN)
 	}
@@ -320,6 +402,9 @@ func (a *API) GetLBAttributes(ctx context.Context, lbARN string) (*driver.LBAttr
 }
 
 func (a *API) GetListener(ctx context.Context, listenerARN string) (*driver.ListenerInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetListener(ctx, listenerARN)
 	}
@@ -330,6 +415,9 @@ func (a *API) GetListener(ctx context.Context, listenerARN string) (*driver.List
 }
 
 func (a *API) GetListenerAttributes(ctx context.Context, listenerARN string) (map[string]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetListenerAttributes(ctx, listenerARN)
 	}
@@ -342,6 +430,9 @@ func (a *API) GetListenerAttributes(ctx context.Context, listenerARN string) (ma
 }
 
 func (a *API) GetResourcePolicy(ctx context.Context, resourceARN string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetResourcePolicy(ctx, resourceARN)
 	}
@@ -352,6 +443,9 @@ func (a *API) GetResourcePolicy(ctx context.Context, resourceARN string) (string
 }
 
 func (a *API) GetRule(ctx context.Context, ruleARN string) (*driver.RuleInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetRule(ctx, ruleARN)
 	}
@@ -362,6 +456,9 @@ func (a *API) GetRule(ctx context.Context, ruleARN string) (*driver.RuleInfo, er
 }
 
 func (a *API) GetTargetGroupAttributes(ctx context.Context, targetGroupARN string) (map[string]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetTargetGroupAttributes(ctx, targetGroupARN)
 	}
@@ -374,6 +471,9 @@ func (a *API) GetTargetGroupAttributes(ctx context.Context, targetGroupARN strin
 }
 
 func (a *API) GetTrustStoreBundle(ctx context.Context, arn string) (*driver.StoredObject, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetTrustStoreBundle(ctx, arn)
 	}
@@ -384,6 +484,9 @@ func (a *API) GetTrustStoreBundle(ctx context.Context, arn string) (*driver.Stor
 }
 
 func (a *API) GetTrustStoreRevocationContent(ctx context.Context, arn string, id int64) (*driver.StoredObject, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetTrustStoreRevocationContent(ctx, arn, id)
 	}
@@ -396,6 +499,9 @@ func (a *API) GetTrustStoreRevocationContent(ctx context.Context, arn string, id
 }
 
 func (a *API) ListListenerCertificates(ctx context.Context, listenerARN string) ([]driver.Certificate, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListListenerCertificates(ctx, listenerARN)
 	}
@@ -408,6 +514,9 @@ func (a *API) ListListenerCertificates(ctx context.Context, listenerARN string) 
 }
 
 func (a *API) ModifyCapacityReservation(ctx context.Context, lbARN string, minUnits *int32, reset bool) (*driver.CapacityReservation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ModifyCapacityReservation(ctx, lbARN, minUnits, reset)
 	}
@@ -420,6 +529,9 @@ func (a *API) ModifyCapacityReservation(ctx context.Context, lbARN string, minUn
 }
 
 func (a *API) ModifyListener(ctx context.Context, input driver.ModifyListenerInput) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ModifyListener(ctx, input)
 	}
@@ -430,6 +542,9 @@ func (a *API) ModifyListener(ctx context.Context, input driver.ModifyListenerInp
 }
 
 func (a *API) ModifyListenerAttributes(ctx context.Context, listenerARN string, updates map[string]string) (map[string]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ModifyListenerAttributes(ctx, listenerARN, updates)
 	}
@@ -442,6 +557,9 @@ func (a *API) ModifyListenerAttributes(ctx context.Context, listenerARN string, 
 }
 
 func (a *API) ModifyRule(ctx context.Context, input driver.ModifyRuleInput) (*driver.RuleInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ModifyRule(ctx, input)
 	}
@@ -452,6 +570,9 @@ func (a *API) ModifyRule(ctx context.Context, input driver.ModifyRuleInput) (*dr
 }
 
 func (a *API) ModifyTargetGroup(ctx context.Context, input driver.ModifyTargetGroupInput) (*driver.TargetGroupInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ModifyTargetGroup(ctx, input)
 	}
@@ -464,6 +585,9 @@ func (a *API) ModifyTargetGroup(ctx context.Context, input driver.ModifyTargetGr
 }
 
 func (a *API) ModifyTargetGroupAttributes(ctx context.Context, targetGroupARN string, updates map[string]string) (map[string]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ModifyTargetGroupAttributes(ctx, targetGroupARN, updates)
 	}
@@ -476,6 +600,9 @@ func (a *API) ModifyTargetGroupAttributes(ctx context.Context, targetGroupARN st
 }
 
 func (a *API) ModifyTrustStore(ctx context.Context, arn string, src driver.BundleSource) (*driver.TrustStore, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ModifyTrustStore(ctx, arn, src)
 	}
@@ -486,6 +613,9 @@ func (a *API) ModifyTrustStore(ctx context.Context, arn string, src driver.Bundl
 }
 
 func (a *API) PutLBAttributes(ctx context.Context, lbARN string, attrs driver.LBAttributes) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutLBAttributes(ctx, lbARN, attrs)
 	}
@@ -496,6 +626,9 @@ func (a *API) PutLBAttributes(ctx context.Context, lbARN string, attrs driver.LB
 }
 
 func (a *API) RegisterTargets(ctx context.Context, targetGroupARN string, targets []driver.Target) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RegisterTargets(ctx, targetGroupARN, targets)
 	}
@@ -506,6 +639,9 @@ func (a *API) RegisterTargets(ctx context.Context, targetGroupARN string, target
 }
 
 func (a *API) RemoveListenerCertificates(ctx context.Context, listenerARN string, certificateARNs []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RemoveListenerCertificates(ctx, listenerARN, certificateARNs)
 	}
@@ -520,6 +656,9 @@ func (a *API) RemoveListenerCertificates(ctx context.Context, listenerARN string
 }
 
 func (a *API) RemoveResourceTags(ctx context.Context, arn string, keys []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RemoveResourceTags(ctx, arn, keys)
 	}
@@ -530,6 +669,9 @@ func (a *API) RemoveResourceTags(ctx context.Context, arn string, keys []string)
 }
 
 func (a *API) RemoveTrustStoreRevocations(ctx context.Context, arn string, ids []int64) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RemoveTrustStoreRevocations(ctx, arn, ids)
 	}
@@ -540,6 +682,9 @@ func (a *API) RemoveTrustStoreRevocations(ctx context.Context, arn string, ids [
 }
 
 func (a *API) SetIPAddressType(ctx context.Context, lbARN string, ipAddressType string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SetIPAddressType(ctx, lbARN, ipAddressType)
 	}
@@ -550,6 +695,9 @@ func (a *API) SetIPAddressType(ctx context.Context, lbARN string, ipAddressType 
 }
 
 func (a *API) SetRulePriorities(ctx context.Context, pairs []driver.RulePriorityPair) ([]driver.RuleInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SetRulePriorities(ctx, pairs)
 	}
@@ -560,6 +708,9 @@ func (a *API) SetRulePriorities(ctx context.Context, pairs []driver.RulePriority
 }
 
 func (a *API) SetSecurityGroups(ctx context.Context, lbARN string, securityGroups []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SetSecurityGroups(ctx, lbARN, securityGroups)
 	}
@@ -570,6 +721,9 @@ func (a *API) SetSecurityGroups(ctx context.Context, lbARN string, securityGroup
 }
 
 func (a *API) SetSubnets(ctx context.Context, lbARN string, subnets []string) ([]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SetSubnets(ctx, lbARN, subnets)
 	}
@@ -580,6 +734,9 @@ func (a *API) SetSubnets(ctx context.Context, lbARN string, subnets []string) ([
 }
 
 func (a *API) SetTargetHealth(ctx context.Context, targetGroupARN string, targetID string, state string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SetTargetHealth(ctx, targetGroupARN, targetID, state)
 	}
@@ -592,6 +749,9 @@ func (a *API) SetTargetHealth(ctx context.Context, targetGroupARN string, target
 }
 
 func (a *API) UpdateLBAttributes(ctx context.Context, lbARN string, apply func(*driver.LBAttributes)) (*driver.LBAttributes, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateLBAttributes(ctx, lbARN, apply)
 	}

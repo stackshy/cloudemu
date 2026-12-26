@@ -7,13 +7,14 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -27,6 +28,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateEventBus(ctx context.Context, cfg driver.EventBusConfig) (*driver.EventBusInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateEventBus(ctx, cfg)
 	}
@@ -37,6 +41,9 @@ func (a *API) CreateEventBus(ctx context.Context, cfg driver.EventBusConfig) (*d
 }
 
 func (a *API) DeleteEventBus(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteEventBus(ctx, name)
 	}
@@ -47,6 +54,9 @@ func (a *API) DeleteEventBus(ctx context.Context, name string) error {
 }
 
 func (a *API) DeleteRule(ctx context.Context, eventBus string, ruleName string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteRule(ctx, eventBus, ruleName)
 	}
@@ -57,6 +67,9 @@ func (a *API) DeleteRule(ctx context.Context, eventBus string, ruleName string) 
 }
 
 func (a *API) DisableRule(ctx context.Context, eventBus string, ruleName string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DisableRule(ctx, eventBus, ruleName)
 	}
@@ -67,6 +80,9 @@ func (a *API) DisableRule(ctx context.Context, eventBus string, ruleName string)
 }
 
 func (a *API) EnableRule(ctx context.Context, eventBus string, ruleName string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.EnableRule(ctx, eventBus, ruleName)
 	}
@@ -77,6 +93,9 @@ func (a *API) EnableRule(ctx context.Context, eventBus string, ruleName string) 
 }
 
 func (a *API) GetEventBus(ctx context.Context, name string) (*driver.EventBusInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetEventBus(ctx, name)
 	}
@@ -87,6 +106,9 @@ func (a *API) GetEventBus(ctx context.Context, name string) (*driver.EventBusInf
 }
 
 func (a *API) GetEventHistory(ctx context.Context, eventBus string, limit int) ([]driver.Event, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetEventHistory(ctx, eventBus, limit)
 	}
@@ -97,6 +119,9 @@ func (a *API) GetEventHistory(ctx context.Context, eventBus string, limit int) (
 }
 
 func (a *API) GetRule(ctx context.Context, eventBus string, ruleName string) (*driver.Rule, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetRule(ctx, eventBus, ruleName)
 	}
@@ -107,6 +132,9 @@ func (a *API) GetRule(ctx context.Context, eventBus string, ruleName string) (*d
 }
 
 func (a *API) ListEventBuses(ctx context.Context, filter scope.Scope) ([]driver.EventBusInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListEventBuses(ctx, filter)
 	}
@@ -117,6 +145,9 @@ func (a *API) ListEventBuses(ctx context.Context, filter scope.Scope) ([]driver.
 }
 
 func (a *API) ListRules(ctx context.Context, eventBus string) ([]driver.Rule, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListRules(ctx, eventBus)
 	}
@@ -127,6 +158,9 @@ func (a *API) ListRules(ctx context.Context, eventBus string) ([]driver.Rule, er
 }
 
 func (a *API) ListTargets(ctx context.Context, eventBus string, ruleName string) ([]driver.Target, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTargets(ctx, eventBus, ruleName)
 	}
@@ -137,6 +171,9 @@ func (a *API) ListTargets(ctx context.Context, eventBus string, ruleName string)
 }
 
 func (a *API) PublishInBackground(ctx context.Context, events []driver.Event) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		a.Mock.PublishInBackground(ctx, events)
 
@@ -149,6 +186,9 @@ func (a *API) PublishInBackground(ctx context.Context, events []driver.Event) {
 }
 
 func (a *API) PurgeResourceGroup(ctx context.Context, subscription string, resourceGroup string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PurgeResourceGroup(ctx, subscription, resourceGroup)
 	}
@@ -161,6 +201,9 @@ func (a *API) PurgeResourceGroup(ctx context.Context, subscription string, resou
 }
 
 func (a *API) PutEvents(ctx context.Context, events []driver.Event) (*driver.PublishResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutEvents(ctx, events)
 	}
@@ -171,6 +214,9 @@ func (a *API) PutEvents(ctx context.Context, events []driver.Event) (*driver.Pub
 }
 
 func (a *API) PutRule(ctx context.Context, cfg *driver.RuleConfig) (*driver.Rule, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutRule(ctx, cfg)
 	}
@@ -181,6 +227,9 @@ func (a *API) PutRule(ctx context.Context, cfg *driver.RuleConfig) (*driver.Rule
 }
 
 func (a *API) PutTargets(ctx context.Context, eventBus string, ruleName string, targets []driver.Target) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutTargets(ctx, eventBus, ruleName, targets)
 	}
@@ -193,6 +242,9 @@ func (a *API) PutTargets(ctx context.Context, eventBus string, ruleName string, 
 }
 
 func (a *API) RemoveTargets(ctx context.Context, eventBus string, ruleName string, targetIDs []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RemoveTargets(ctx, eventBus, ruleName, targetIDs)
 	}
@@ -205,6 +257,9 @@ func (a *API) RemoveTargets(ctx context.Context, eventBus string, ruleName strin
 }
 
 func (a *API) SetEventBusTags(ctx context.Context, name string, tags map[string]string) (*driver.EventBusInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SetEventBusTags(ctx, name, tags)
 	}
@@ -217,6 +272,9 @@ func (a *API) SetEventBusTags(ctx context.Context, name string, tags map[string]
 }
 
 func (a *API) UpdateEventBus(ctx context.Context, cfg driver.EventBusConfig) (*driver.EventBusInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateEventBus(ctx, cfg)
 	}

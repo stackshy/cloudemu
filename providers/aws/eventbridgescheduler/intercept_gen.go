@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/eventbridgescheduler/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateSchedule(ctx context.Context, in *driver.ScheduleInput) (*driver.Schedule, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateSchedule(ctx, in)
 	}
@@ -36,6 +40,9 @@ func (a *API) CreateSchedule(ctx context.Context, in *driver.ScheduleInput) (*dr
 }
 
 func (a *API) CreateScheduleGroup(ctx context.Context, name string, tags map[string]string) (*driver.ScheduleGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateScheduleGroup(ctx, name, tags)
 	}
@@ -48,6 +55,9 @@ func (a *API) CreateScheduleGroup(ctx context.Context, name string, tags map[str
 }
 
 func (a *API) DeleteSchedule(ctx context.Context, group string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteSchedule(ctx, group, name)
 	}
@@ -58,6 +68,9 @@ func (a *API) DeleteSchedule(ctx context.Context, group string, name string) err
 }
 
 func (a *API) DeleteScheduleGroup(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteScheduleGroup(ctx, name)
 	}
@@ -68,6 +81,9 @@ func (a *API) DeleteScheduleGroup(ctx context.Context, name string) error {
 }
 
 func (a *API) GetSchedule(ctx context.Context, group string, name string) (*driver.Schedule, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetSchedule(ctx, group, name)
 	}
@@ -78,6 +94,9 @@ func (a *API) GetSchedule(ctx context.Context, group string, name string) (*driv
 }
 
 func (a *API) GetScheduleGroup(ctx context.Context, name string) (*driver.ScheduleGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetScheduleGroup(ctx, name)
 	}
@@ -88,6 +107,9 @@ func (a *API) GetScheduleGroup(ctx context.Context, name string) (*driver.Schedu
 }
 
 func (a *API) ListScheduleGroups(ctx context.Context, f driver.GroupFilter) ([]driver.ScheduleGroup, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListScheduleGroups(ctx, f)
 	}
@@ -100,6 +122,9 @@ func (a *API) ListScheduleGroups(ctx context.Context, f driver.GroupFilter) ([]d
 }
 
 func (a *API) ListSchedules(ctx context.Context, f driver.ScheduleFilter) ([]driver.Schedule, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListSchedules(ctx, f)
 	}
@@ -110,6 +135,9 @@ func (a *API) ListSchedules(ctx context.Context, f driver.ScheduleFilter) ([]dri
 }
 
 func (a *API) ListTagsForResource(ctx context.Context, resourceArn string) (map[string]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTagsForResource(ctx, resourceArn)
 	}
@@ -122,6 +150,9 @@ func (a *API) ListTagsForResource(ctx context.Context, resourceArn string) (map[
 }
 
 func (a *API) TagResource(ctx context.Context, resourceArn string, tags map[string]string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TagResource(ctx, resourceArn, tags)
 	}
@@ -132,6 +163,9 @@ func (a *API) TagResource(ctx context.Context, resourceArn string, tags map[stri
 }
 
 func (a *API) UntagResource(ctx context.Context, resourceArn string, tagKeys []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UntagResource(ctx, resourceArn, tagKeys)
 	}
@@ -142,6 +176,9 @@ func (a *API) UntagResource(ctx context.Context, resourceArn string, tagKeys []s
 }
 
 func (a *API) UpdateSchedule(ctx context.Context, in *driver.ScheduleInput) (*driver.Schedule, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateSchedule(ctx, in)
 	}

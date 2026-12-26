@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	vpcdriver "github.com/stackshy/cloudemu/v2/services/vpcaccess/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateConnector(ctx context.Context, cfg *vpcdriver.Config) (*vpcdriver.Resource, *vpcdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateConnector(ctx, cfg)
 	}
@@ -38,6 +42,9 @@ func (a *API) CreateConnector(ctx context.Context, cfg *vpcdriver.Config) (*vpcd
 }
 
 func (a *API) DeleteConnector(ctx context.Context, project string, location string, id string) (*vpcdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteConnector(ctx, project, location, id)
 	}
@@ -50,6 +57,9 @@ func (a *API) DeleteConnector(ctx context.Context, project string, location stri
 }
 
 func (a *API) GetConnector(ctx context.Context, project string, location string, id string) (*vpcdriver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetConnector(ctx, project, location, id)
 	}
@@ -62,6 +72,9 @@ func (a *API) GetConnector(ctx context.Context, project string, location string,
 }
 
 func (a *API) GetOperation(ctx context.Context, name string) (*vpcdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetOperation(ctx, name)
 	}
@@ -72,6 +85,9 @@ func (a *API) GetOperation(ctx context.Context, name string) (*vpcdriver.Operati
 }
 
 func (a *API) ListConnectors(ctx context.Context, project string, location string) ([]vpcdriver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListConnectors(ctx, project, location)
 	}
@@ -84,6 +100,9 @@ func (a *API) ListConnectors(ctx context.Context, project string, location strin
 }
 
 func (a *API) PatchConnector(ctx context.Context, cfg *vpcdriver.Config, mask []string) (*vpcdriver.Resource, *vpcdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PatchConnector(ctx, cfg, mask)
 	}

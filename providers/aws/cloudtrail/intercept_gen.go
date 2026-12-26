@@ -8,12 +8,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/cloudtrail/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -27,6 +28,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) AddTags(ctx context.Context, resourceID string, tags map[string]string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AddTags(ctx, resourceID, tags)
 	}
@@ -37,6 +41,9 @@ func (a *API) AddTags(ctx context.Context, resourceID string, tags map[string]st
 }
 
 func (a *API) CancelQuery(ctx context.Context, arg1 string, queryID string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CancelQuery(ctx, arg1, queryID)
 	}
@@ -47,6 +54,9 @@ func (a *API) CancelQuery(ctx context.Context, arg1 string, queryID string) (str
 }
 
 func (a *API) CreateChannel(ctx context.Context, name string, source string, dests []driver.Destination, tags map[string]string) (*driver.Channel, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateChannel(ctx, name, source, dests, tags)
 	}
@@ -61,6 +71,9 @@ func (a *API) CreateChannel(ctx context.Context, name string, source string, des
 }
 
 func (a *API) CreateDashboard(ctx context.Context, in driver.Dashboard) (*driver.Dashboard, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateDashboard(ctx, in)
 	}
@@ -71,6 +84,9 @@ func (a *API) CreateDashboard(ctx context.Context, in driver.Dashboard) (*driver
 }
 
 func (a *API) CreateEventDataStore(ctx context.Context, in driver.CreateEventDataStoreInput) (*driver.EventDataStore, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateEventDataStore(ctx, in)
 	}
@@ -81,6 +97,9 @@ func (a *API) CreateEventDataStore(ctx context.Context, in driver.CreateEventDat
 }
 
 func (a *API) CreateTrail(ctx context.Context, in driver.CreateTrailInput) (*driver.Trail, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateTrail(ctx, in)
 	}
@@ -91,6 +110,9 @@ func (a *API) CreateTrail(ctx context.Context, in driver.CreateTrailInput) (*dri
 }
 
 func (a *API) DeleteChannel(ctx context.Context, arn string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteChannel(ctx, arn)
 	}
@@ -101,6 +123,9 @@ func (a *API) DeleteChannel(ctx context.Context, arn string) error {
 }
 
 func (a *API) DeleteDashboard(ctx context.Context, nameOrARN string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteDashboard(ctx, nameOrARN)
 	}
@@ -111,6 +136,9 @@ func (a *API) DeleteDashboard(ctx context.Context, nameOrARN string) error {
 }
 
 func (a *API) DeleteEventDataStore(ctx context.Context, arn string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteEventDataStore(ctx, arn)
 	}
@@ -121,6 +149,9 @@ func (a *API) DeleteEventDataStore(ctx context.Context, arn string) error {
 }
 
 func (a *API) DeleteResourcePolicy(ctx context.Context, resourceARN string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteResourcePolicy(ctx, resourceARN)
 	}
@@ -131,6 +162,9 @@ func (a *API) DeleteResourcePolicy(ctx context.Context, resourceARN string) erro
 }
 
 func (a *API) DeleteTrail(ctx context.Context, nameOrARN string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteTrail(ctx, nameOrARN)
 	}
@@ -141,6 +175,9 @@ func (a *API) DeleteTrail(ctx context.Context, nameOrARN string) error {
 }
 
 func (a *API) DeregisterOrganizationDelegatedAdmin(ctx context.Context, delegatedAdminAccountID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeregisterOrganizationDelegatedAdmin(ctx, delegatedAdminAccountID)
 	}
@@ -153,6 +190,9 @@ func (a *API) DeregisterOrganizationDelegatedAdmin(ctx context.Context, delegate
 }
 
 func (a *API) DescribeQuery(ctx context.Context, arg1 string, queryID string, alias string) (*driver.Query, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeQuery(ctx, arg1, queryID, alias)
 	}
@@ -165,6 +205,9 @@ func (a *API) DescribeQuery(ctx context.Context, arg1 string, queryID string, al
 }
 
 func (a *API) DescribeTrails(ctx context.Context, nameList []string) ([]driver.Trail, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeTrails(ctx, nameList)
 	}
@@ -175,6 +218,9 @@ func (a *API) DescribeTrails(ctx context.Context, nameList []string) ([]driver.T
 }
 
 func (a *API) DisableFederation(ctx context.Context, edsARN string) (string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DisableFederation(ctx, edsARN)
 	}
@@ -185,6 +231,9 @@ func (a *API) DisableFederation(ctx context.Context, edsARN string) (string, str
 }
 
 func (a *API) EnableFederation(ctx context.Context, edsARN string, roleARN string) (string, string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.EnableFederation(ctx, edsARN, roleARN)
 	}
@@ -197,6 +246,9 @@ func (a *API) EnableFederation(ctx context.Context, edsARN string, roleARN strin
 }
 
 func (a *API) GenerateQuery(ctx context.Context, edsIDs []string, prompt string) (string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GenerateQuery(ctx, edsIDs, prompt)
 	}
@@ -207,6 +259,9 @@ func (a *API) GenerateQuery(ctx context.Context, edsIDs []string, prompt string)
 }
 
 func (a *API) GetChannel(ctx context.Context, arn string) (*driver.Channel, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetChannel(ctx, arn)
 	}
@@ -217,6 +272,9 @@ func (a *API) GetChannel(ctx context.Context, arn string) (*driver.Channel, erro
 }
 
 func (a *API) GetDashboard(ctx context.Context, nameOrARN string) (*driver.Dashboard, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetDashboard(ctx, nameOrARN)
 	}
@@ -227,6 +285,9 @@ func (a *API) GetDashboard(ctx context.Context, nameOrARN string) (*driver.Dashb
 }
 
 func (a *API) GetEventConfiguration(ctx context.Context, resourceARN string) (string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetEventConfiguration(ctx, resourceARN)
 	}
@@ -239,6 +300,9 @@ func (a *API) GetEventConfiguration(ctx context.Context, resourceARN string) (st
 }
 
 func (a *API) GetEventDataStore(ctx context.Context, arn string) (*driver.EventDataStore, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetEventDataStore(ctx, arn)
 	}
@@ -249,6 +313,9 @@ func (a *API) GetEventDataStore(ctx context.Context, arn string) (*driver.EventD
 }
 
 func (a *API) GetEventSelectors(ctx context.Context, trailName string) (string, []driver.EventSelector, []driver.AdvancedEventSelector, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetEventSelectors(ctx, trailName)
 	}
@@ -261,6 +328,9 @@ func (a *API) GetEventSelectors(ctx context.Context, trailName string) (string, 
 }
 
 func (a *API) GetImport(ctx context.Context, id string) (*driver.Import, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetImport(ctx, id)
 	}
@@ -271,6 +341,9 @@ func (a *API) GetImport(ctx context.Context, id string) (*driver.Import, error) 
 }
 
 func (a *API) GetInsightSelectors(ctx context.Context, trailName string, edsARN string) (string, string, []driver.InsightSelector, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetInsightSelectors(ctx, trailName, edsARN)
 	}
@@ -283,6 +356,9 @@ func (a *API) GetInsightSelectors(ctx context.Context, trailName string, edsARN 
 }
 
 func (a *API) GetQueryResults(ctx context.Context, arg1 string, queryID string, arg3 string, arg4 int32) (*driver.QueryResults, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetQueryResults(ctx, arg1, queryID, arg3, arg4)
 	}
@@ -297,6 +373,9 @@ func (a *API) GetQueryResults(ctx context.Context, arg1 string, queryID string, 
 }
 
 func (a *API) GetResourcePolicy(ctx context.Context, resourceARN string) (string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetResourcePolicy(ctx, resourceARN)
 	}
@@ -307,6 +386,9 @@ func (a *API) GetResourcePolicy(ctx context.Context, resourceARN string) (string
 }
 
 func (a *API) GetTrail(ctx context.Context, nameOrARN string) (*driver.Trail, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetTrail(ctx, nameOrARN)
 	}
@@ -317,6 +399,9 @@ func (a *API) GetTrail(ctx context.Context, nameOrARN string) (*driver.Trail, er
 }
 
 func (a *API) GetTrailStatus(ctx context.Context, nameOrARN string) (*driver.TrailStatus, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetTrailStatus(ctx, nameOrARN)
 	}
@@ -327,6 +412,9 @@ func (a *API) GetTrailStatus(ctx context.Context, nameOrARN string) (*driver.Tra
 }
 
 func (a *API) ListChannels(ctx context.Context, nextToken string, maxResults int32) ([]driver.Channel, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListChannels(ctx, nextToken, maxResults)
 	}
@@ -339,6 +427,9 @@ func (a *API) ListChannels(ctx context.Context, nextToken string, maxResults int
 }
 
 func (a *API) ListDashboards(ctx context.Context, nextToken string, maxResults int32) ([]driver.Dashboard, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListDashboards(ctx, nextToken, maxResults)
 	}
@@ -351,6 +442,9 @@ func (a *API) ListDashboards(ctx context.Context, nextToken string, maxResults i
 }
 
 func (a *API) ListEventDataStores(ctx context.Context, nextToken string, maxResults int32) ([]driver.EventDataStore, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListEventDataStores(ctx, nextToken, maxResults)
 	}
@@ -363,6 +457,9 @@ func (a *API) ListEventDataStores(ctx context.Context, nextToken string, maxResu
 }
 
 func (a *API) ListImportFailures(ctx context.Context, id string, arg2 string, arg3 int32) ([]driver.ImportFailure, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListImportFailures(ctx, id, arg2, arg3)
 	}
@@ -375,6 +472,9 @@ func (a *API) ListImportFailures(ctx context.Context, id string, arg2 string, ar
 }
 
 func (a *API) ListImports(ctx context.Context, arg1 string, importStatus string, nextToken string, maxResults int32) ([]driver.Import, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListImports(ctx, arg1, importStatus, nextToken, maxResults)
 	}
@@ -389,6 +489,9 @@ func (a *API) ListImports(ctx context.Context, arg1 string, importStatus string,
 }
 
 func (a *API) ListInsightsData(ctx context.Context, arg1 string) ([]driver.InsightDataPoint, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListInsightsData(ctx, arg1)
 	}
@@ -401,6 +504,9 @@ func (a *API) ListInsightsData(ctx context.Context, arg1 string) ([]driver.Insig
 }
 
 func (a *API) ListInsightsMetricData(ctx context.Context, arg1 string) ([]driver.InsightMetricPoint, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListInsightsMetricData(ctx, arg1)
 	}
@@ -413,6 +519,9 @@ func (a *API) ListInsightsMetricData(ctx context.Context, arg1 string) ([]driver
 }
 
 func (a *API) ListPublicKeys(ctx context.Context, arg1 time.Time, arg2 time.Time, arg3 string) ([]driver.PublicKey, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListPublicKeys(ctx, arg1, arg2, arg3)
 	}
@@ -425,6 +534,9 @@ func (a *API) ListPublicKeys(ctx context.Context, arg1 time.Time, arg2 time.Time
 }
 
 func (a *API) ListQueries(ctx context.Context, edsID string, nextToken string, maxResults int32) ([]driver.Query, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListQueries(ctx, edsID, nextToken, maxResults)
 	}
@@ -439,6 +551,9 @@ func (a *API) ListQueries(ctx context.Context, edsID string, nextToken string, m
 }
 
 func (a *API) ListTags(ctx context.Context, resourceIDs []string) (map[string]map[string]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTags(ctx, resourceIDs)
 	}
@@ -451,6 +566,9 @@ func (a *API) ListTags(ctx context.Context, resourceIDs []string) (map[string]ma
 }
 
 func (a *API) ListTrails(ctx context.Context, nextToken string) ([]driver.Trail, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTrails(ctx, nextToken)
 	}
@@ -461,6 +579,9 @@ func (a *API) ListTrails(ctx context.Context, nextToken string) ([]driver.Trail,
 }
 
 func (a *API) LookupEvents(ctx context.Context, in driver.LookupInput) ([]driver.Event, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.LookupEvents(ctx, in)
 	}
@@ -471,6 +592,9 @@ func (a *API) LookupEvents(ctx context.Context, in driver.LookupInput) ([]driver
 }
 
 func (a *API) PutEventConfiguration(ctx context.Context, resourceARN string, maxEventSize string) (string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutEventConfiguration(ctx, resourceARN, maxEventSize)
 	}
@@ -483,6 +607,9 @@ func (a *API) PutEventConfiguration(ctx context.Context, resourceARN string, max
 }
 
 func (a *API) PutEventSelectors(ctx context.Context, trailName string, sel []driver.EventSelector, adv []driver.AdvancedEventSelector) (string, []driver.EventSelector, []driver.AdvancedEventSelector, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutEventSelectors(ctx, trailName, sel, adv)
 	}
@@ -495,6 +622,9 @@ func (a *API) PutEventSelectors(ctx context.Context, trailName string, sel []dri
 }
 
 func (a *API) PutInsightSelectors(ctx context.Context, trailName string, edsARN string, sel []driver.InsightSelector) (string, string, []driver.InsightSelector, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutInsightSelectors(ctx, trailName, edsARN, sel)
 	}
@@ -507,6 +637,9 @@ func (a *API) PutInsightSelectors(ctx context.Context, trailName string, edsARN 
 }
 
 func (a *API) PutResourcePolicy(ctx context.Context, resourceARN string, policy string) (string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutResourcePolicy(ctx, resourceARN, policy)
 	}
@@ -519,6 +652,9 @@ func (a *API) PutResourcePolicy(ctx context.Context, resourceARN string, policy 
 }
 
 func (a *API) RegisterOrganizationDelegatedAdmin(ctx context.Context, memberAccountID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RegisterOrganizationDelegatedAdmin(ctx, memberAccountID)
 	}
@@ -531,6 +667,9 @@ func (a *API) RegisterOrganizationDelegatedAdmin(ctx context.Context, memberAcco
 }
 
 func (a *API) RemoveTags(ctx context.Context, resourceID string, tagKeys []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RemoveTags(ctx, resourceID, tagKeys)
 	}
@@ -541,6 +680,9 @@ func (a *API) RemoveTags(ctx context.Context, resourceID string, tagKeys []strin
 }
 
 func (a *API) RestoreEventDataStore(ctx context.Context, arn string) (*driver.EventDataStore, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RestoreEventDataStore(ctx, arn)
 	}
@@ -553,6 +695,9 @@ func (a *API) RestoreEventDataStore(ctx context.Context, arn string) (*driver.Ev
 }
 
 func (a *API) SearchSampleQueries(ctx context.Context, arg1 string, arg2 string, arg3 int32) ([]driver.SampleQuery, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SearchSampleQueries(ctx, arg1, arg2, arg3)
 	}
@@ -565,6 +710,9 @@ func (a *API) SearchSampleQueries(ctx context.Context, arg1 string, arg2 string,
 }
 
 func (a *API) StartDashboardRefresh(ctx context.Context, nameOrARN string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StartDashboardRefresh(ctx, nameOrARN)
 	}
@@ -575,6 +723,9 @@ func (a *API) StartDashboardRefresh(ctx context.Context, nameOrARN string) (stri
 }
 
 func (a *API) StartEventDataStoreIngestion(ctx context.Context, arn string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StartEventDataStoreIngestion(ctx, arn)
 	}
@@ -585,6 +736,9 @@ func (a *API) StartEventDataStoreIngestion(ctx context.Context, arn string) erro
 }
 
 func (a *API) StartImport(ctx context.Context, in driver.Import) (*driver.Import, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StartImport(ctx, in)
 	}
@@ -595,6 +749,9 @@ func (a *API) StartImport(ctx context.Context, in driver.Import) (*driver.Import
 }
 
 func (a *API) StartLogging(ctx context.Context, nameOrARN string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StartLogging(ctx, nameOrARN)
 	}
@@ -605,6 +762,9 @@ func (a *API) StartLogging(ctx context.Context, nameOrARN string) error {
 }
 
 func (a *API) StartQuery(ctx context.Context, edsID string, queryString string, deliveryS3URI string, queryStatement string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StartQuery(ctx, edsID, queryString, deliveryS3URI, queryStatement)
 	}
@@ -619,6 +779,9 @@ func (a *API) StartQuery(ctx context.Context, edsID string, queryString string, 
 }
 
 func (a *API) StopEventDataStoreIngestion(ctx context.Context, arn string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StopEventDataStoreIngestion(ctx, arn)
 	}
@@ -629,6 +792,9 @@ func (a *API) StopEventDataStoreIngestion(ctx context.Context, arn string) error
 }
 
 func (a *API) StopImport(ctx context.Context, id string) (*driver.Import, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StopImport(ctx, id)
 	}
@@ -639,6 +805,9 @@ func (a *API) StopImport(ctx context.Context, id string) (*driver.Import, error)
 }
 
 func (a *API) StopLogging(ctx context.Context, nameOrARN string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StopLogging(ctx, nameOrARN)
 	}
@@ -649,6 +818,9 @@ func (a *API) StopLogging(ctx context.Context, nameOrARN string) error {
 }
 
 func (a *API) UpdateChannel(ctx context.Context, arn string, name string, dests []driver.Destination) (*driver.Channel, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateChannel(ctx, arn, name, dests)
 	}
@@ -659,6 +831,9 @@ func (a *API) UpdateChannel(ctx context.Context, arn string, name string, dests 
 }
 
 func (a *API) UpdateDashboard(ctx context.Context, in driver.Dashboard) (*driver.Dashboard, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateDashboard(ctx, in)
 	}
@@ -669,6 +844,9 @@ func (a *API) UpdateDashboard(ctx context.Context, in driver.Dashboard) (*driver
 }
 
 func (a *API) UpdateEventDataStore(ctx context.Context, in driver.UpdateEventDataStoreInput) (*driver.EventDataStore, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateEventDataStore(ctx, in)
 	}
@@ -679,6 +857,9 @@ func (a *API) UpdateEventDataStore(ctx context.Context, in driver.UpdateEventDat
 }
 
 func (a *API) UpdateTrail(ctx context.Context, in driver.UpdateTrailInput) (*driver.Trail, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateTrail(ctx, in)
 	}

@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/applicationgateway/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateOrUpdateAzureApplicationGateway(ctx context.Context, rg string, name string, gw driver.AzureAppGateway) (*driver.AzureAppGateway, bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateOrUpdateAzureApplicationGateway(ctx, rg, name, gw)
 	}
@@ -38,6 +42,9 @@ func (a *API) CreateOrUpdateAzureApplicationGateway(ctx context.Context, rg stri
 }
 
 func (a *API) DeleteAzureApplicationGateway(ctx context.Context, rg string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteAzureApplicationGateway(ctx, rg, name)
 	}
@@ -48,6 +55,9 @@ func (a *API) DeleteAzureApplicationGateway(ctx context.Context, rg string, name
 }
 
 func (a *API) GetAzureApplicationGateway(ctx context.Context, rg string, name string) (*driver.AzureAppGateway, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetAzureApplicationGateway(ctx, rg, name)
 	}
@@ -60,6 +70,9 @@ func (a *API) GetAzureApplicationGateway(ctx context.Context, rg string, name st
 }
 
 func (a *API) ListAzureApplicationGateways(ctx context.Context, rg string) ([]driver.AzureAppGateway, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListAzureApplicationGateways(ctx, rg)
 	}
@@ -72,6 +85,9 @@ func (a *API) ListAzureApplicationGateways(ctx context.Context, rg string) ([]dr
 }
 
 func (a *API) SetAzureApplicationGatewayOperationalState(ctx context.Context, rg string, name string, state string) (*driver.AzureAppGateway, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SetAzureApplicationGatewayOperationalState(ctx, rg, name, state)
 	}

@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/backup/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateBackupPlan(ctx context.Context, in *driver.CreatePlanInput) (*driver.Plan, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateBackupPlan(ctx, in)
 	}
@@ -36,6 +40,9 @@ func (a *API) CreateBackupPlan(ctx context.Context, in *driver.CreatePlanInput) 
 }
 
 func (a *API) CreateBackupSelection(ctx context.Context, in *driver.CreateSelectionInput) (*driver.Selection, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateBackupSelection(ctx, in)
 	}
@@ -46,6 +53,9 @@ func (a *API) CreateBackupSelection(ctx context.Context, in *driver.CreateSelect
 }
 
 func (a *API) CreateBackupVault(ctx context.Context, in *driver.CreateVaultInput) (*driver.Vault, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateBackupVault(ctx, in)
 	}
@@ -56,6 +66,9 @@ func (a *API) CreateBackupVault(ctx context.Context, in *driver.CreateVaultInput
 }
 
 func (a *API) DeleteBackupPlan(ctx context.Context, id string) (*driver.Plan, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteBackupPlan(ctx, id)
 	}
@@ -66,6 +79,9 @@ func (a *API) DeleteBackupPlan(ctx context.Context, id string) (*driver.Plan, er
 }
 
 func (a *API) DeleteBackupSelection(ctx context.Context, planID string, selectionID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteBackupSelection(ctx, planID, selectionID)
 	}
@@ -76,6 +92,9 @@ func (a *API) DeleteBackupSelection(ctx context.Context, planID string, selectio
 }
 
 func (a *API) DeleteBackupVault(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteBackupVault(ctx, name)
 	}
@@ -86,6 +105,9 @@ func (a *API) DeleteBackupVault(ctx context.Context, name string) error {
 }
 
 func (a *API) DeleteBackupVaultAccessPolicy(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteBackupVaultAccessPolicy(ctx, name)
 	}
@@ -96,6 +118,9 @@ func (a *API) DeleteBackupVaultAccessPolicy(ctx context.Context, name string) er
 }
 
 func (a *API) DeleteBackupVaultLockConfiguration(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteBackupVaultLockConfiguration(ctx, name)
 	}
@@ -106,6 +131,9 @@ func (a *API) DeleteBackupVaultLockConfiguration(ctx context.Context, name strin
 }
 
 func (a *API) DeleteBackupVaultNotifications(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteBackupVaultNotifications(ctx, name)
 	}
@@ -116,6 +144,9 @@ func (a *API) DeleteBackupVaultNotifications(ctx context.Context, name string) e
 }
 
 func (a *API) DescribeBackupVault(ctx context.Context, name string) (*driver.Vault, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeBackupVault(ctx, name)
 	}
@@ -126,6 +157,9 @@ func (a *API) DescribeBackupVault(ctx context.Context, name string) (*driver.Vau
 }
 
 func (a *API) GetBackupPlan(ctx context.Context, id string, versionID string) (*driver.Plan, driver.PlanVersion, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetBackupPlan(ctx, id, versionID)
 	}
@@ -138,6 +172,9 @@ func (a *API) GetBackupPlan(ctx context.Context, id string, versionID string) (*
 }
 
 func (a *API) GetBackupSelection(ctx context.Context, planID string, selectionID string) (*driver.Selection, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetBackupSelection(ctx, planID, selectionID)
 	}
@@ -150,6 +187,9 @@ func (a *API) GetBackupSelection(ctx context.Context, planID string, selectionID
 }
 
 func (a *API) GetBackupVaultAccessPolicy(ctx context.Context, name string) (*driver.Vault, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetBackupVaultAccessPolicy(ctx, name)
 	}
@@ -162,6 +202,9 @@ func (a *API) GetBackupVaultAccessPolicy(ctx context.Context, name string) (*dri
 }
 
 func (a *API) GetBackupVaultNotifications(ctx context.Context, name string) (*driver.Vault, driver.Notifications, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetBackupVaultNotifications(ctx, name)
 	}
@@ -174,6 +217,9 @@ func (a *API) GetBackupVaultNotifications(ctx context.Context, name string) (*dr
 }
 
 func (a *API) ListBackupPlanVersions(ctx context.Context, id string, page driver.Page) (*driver.Plan, []driver.PlanVersion, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListBackupPlanVersions(ctx, id, page)
 	}
@@ -186,6 +232,9 @@ func (a *API) ListBackupPlanVersions(ctx context.Context, id string, page driver
 }
 
 func (a *API) ListBackupPlans(ctx context.Context, page driver.Page) ([]*driver.Plan, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListBackupPlans(ctx, page)
 	}
@@ -196,6 +245,9 @@ func (a *API) ListBackupPlans(ctx context.Context, page driver.Page) ([]*driver.
 }
 
 func (a *API) ListBackupSelections(ctx context.Context, planID string, page driver.Page) ([]*driver.Selection, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListBackupSelections(ctx, planID, page)
 	}
@@ -208,6 +260,9 @@ func (a *API) ListBackupSelections(ctx context.Context, planID string, page driv
 }
 
 func (a *API) ListBackupVaults(ctx context.Context, page driver.Page) ([]*driver.Vault, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListBackupVaults(ctx, page)
 	}
@@ -218,6 +273,9 @@ func (a *API) ListBackupVaults(ctx context.Context, page driver.Page) ([]*driver
 }
 
 func (a *API) ListTags(ctx context.Context, resourceArn string, page driver.Page) (map[string]string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTags(ctx, resourceArn, page)
 	}
@@ -230,6 +288,9 @@ func (a *API) ListTags(ctx context.Context, resourceArn string, page driver.Page
 }
 
 func (a *API) PutBackupVaultAccessPolicy(ctx context.Context, name string, policy string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutBackupVaultAccessPolicy(ctx, name, policy)
 	}
@@ -240,6 +301,9 @@ func (a *API) PutBackupVaultAccessPolicy(ctx context.Context, name string, polic
 }
 
 func (a *API) PutBackupVaultLockConfiguration(ctx context.Context, in *driver.PutVaultLockInput) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutBackupVaultLockConfiguration(ctx, in)
 	}
@@ -250,6 +314,9 @@ func (a *API) PutBackupVaultLockConfiguration(ctx context.Context, in *driver.Pu
 }
 
 func (a *API) PutBackupVaultNotifications(ctx context.Context, in *driver.PutVaultNotificationsInput) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutBackupVaultNotifications(ctx, in)
 	}
@@ -260,6 +327,9 @@ func (a *API) PutBackupVaultNotifications(ctx context.Context, in *driver.PutVau
 }
 
 func (a *API) TagResource(ctx context.Context, resourceArn string, tags map[string]string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TagResource(ctx, resourceArn, tags)
 	}
@@ -270,6 +340,9 @@ func (a *API) TagResource(ctx context.Context, resourceArn string, tags map[stri
 }
 
 func (a *API) UntagResource(ctx context.Context, resourceArn string, tagKeys []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UntagResource(ctx, resourceArn, tagKeys)
 	}
@@ -280,6 +353,9 @@ func (a *API) UntagResource(ctx context.Context, resourceArn string, tagKeys []s
 }
 
 func (a *API) UpdateBackupPlan(ctx context.Context, in *driver.UpdatePlanInput) (*driver.Plan, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateBackupPlan(ctx, in)
 	}

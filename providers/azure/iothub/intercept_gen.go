@@ -7,11 +7,12 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -25,6 +26,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateOrUpdateConsumerGroup(ctx context.Context, sub string, rg string, hub string, name string) (ConsumerGroup, bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateOrUpdateConsumerGroup(ctx, sub, rg, hub, name)
 	}
@@ -37,6 +41,9 @@ func (a *API) CreateOrUpdateConsumerGroup(ctx context.Context, sub string, rg st
 }
 
 func (a *API) CreateOrUpdateHub(ctx context.Context, sub string, rg string, name string, location string, in *HubInput) (Hub, bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateOrUpdateHub(ctx, sub, rg, name, location, in)
 	}
@@ -51,6 +58,9 @@ func (a *API) CreateOrUpdateHub(ctx context.Context, sub string, rg string, name
 }
 
 func (a *API) DeleteConsumerGroup(ctx context.Context, sub string, rg string, hub string, name string) (bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteConsumerGroup(ctx, sub, rg, hub, name)
 	}
@@ -61,6 +71,9 @@ func (a *API) DeleteConsumerGroup(ctx context.Context, sub string, rg string, hu
 }
 
 func (a *API) DeleteHub(ctx context.Context, sub string, rg string, name string) (bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteHub(ctx, sub, rg, name)
 	}
@@ -71,6 +84,9 @@ func (a *API) DeleteHub(ctx context.Context, sub string, rg string, name string)
 }
 
 func (a *API) DiscoverHubs(ctx context.Context) ([]Hub, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DiscoverHubs(ctx)
 	}
@@ -81,6 +97,9 @@ func (a *API) DiscoverHubs(ctx context.Context) ([]Hub, error) {
 }
 
 func (a *API) GetConsumerGroup(ctx context.Context, sub string, rg string, hub string, name string) (ConsumerGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetConsumerGroup(ctx, sub, rg, hub, name)
 	}
@@ -93,6 +112,9 @@ func (a *API) GetConsumerGroup(ctx context.Context, sub string, rg string, hub s
 }
 
 func (a *API) GetHub(ctx context.Context, sub string, rg string, name string) (Hub, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetHub(ctx, sub, rg, name)
 	}
@@ -103,6 +125,9 @@ func (a *API) GetHub(ctx context.Context, sub string, rg string, name string) (H
 }
 
 func (a *API) GetKeysForKeyName(ctx context.Context, sub string, rg string, name string, keyName string) (SharedAccessPolicy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetKeysForKeyName(ctx, sub, rg, name, keyName)
 	}
@@ -115,6 +140,9 @@ func (a *API) GetKeysForKeyName(ctx context.Context, sub string, rg string, name
 }
 
 func (a *API) ListConsumerGroups(ctx context.Context, sub string, rg string, hub string) ([]ConsumerGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListConsumerGroups(ctx, sub, rg, hub)
 	}
@@ -127,6 +155,9 @@ func (a *API) ListConsumerGroups(ctx context.Context, sub string, rg string, hub
 }
 
 func (a *API) ListHubsByResourceGroup(ctx context.Context, sub string, rg string) ([]Hub, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListHubsByResourceGroup(ctx, sub, rg)
 	}
@@ -137,6 +168,9 @@ func (a *API) ListHubsByResourceGroup(ctx context.Context, sub string, rg string
 }
 
 func (a *API) ListHubsBySubscription(ctx context.Context, sub string) ([]Hub, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListHubsBySubscription(ctx, sub)
 	}
@@ -147,6 +181,9 @@ func (a *API) ListHubsBySubscription(ctx context.Context, sub string) ([]Hub, er
 }
 
 func (a *API) ListKeys(ctx context.Context, sub string, rg string, name string) ([]SharedAccessPolicy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListKeys(ctx, sub, rg, name)
 	}
@@ -157,6 +194,9 @@ func (a *API) ListKeys(ctx context.Context, sub string, rg string, name string) 
 }
 
 func (a *API) PurgeResourceGroup(ctx context.Context, sub string, rg string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PurgeResourceGroup(ctx, sub, rg)
 	}

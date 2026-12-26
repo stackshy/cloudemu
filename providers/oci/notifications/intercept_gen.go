@@ -7,13 +7,14 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/notification/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -27,6 +28,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) ChangeSubscriptionCompartment(ctx context.Context, id string, compartmentID string, ifMatch string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ChangeSubscriptionCompartment(ctx, id, compartmentID, ifMatch)
 	}
@@ -41,6 +45,9 @@ func (a *API) ChangeSubscriptionCompartment(ctx context.Context, id string, comp
 }
 
 func (a *API) ConfirmSubscription(ctx context.Context, id string, token string, protocol string) (*ConfirmationResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ConfirmSubscription(ctx, id, token, protocol)
 	}
@@ -53,6 +60,9 @@ func (a *API) ConfirmSubscription(ctx context.Context, id string, token string, 
 }
 
 func (a *API) CreateSubscription(ctx context.Context, spec SubscriptionSpec) (*Subscription, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateSubscription(ctx, spec)
 	}
@@ -63,6 +73,9 @@ func (a *API) CreateSubscription(ctx context.Context, spec SubscriptionSpec) (*S
 }
 
 func (a *API) CreateTopic(ctx context.Context, cfg driver.TopicConfig) (*driver.TopicInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateTopic(ctx, cfg)
 	}
@@ -73,6 +86,9 @@ func (a *API) CreateTopic(ctx context.Context, cfg driver.TopicConfig) (*driver.
 }
 
 func (a *API) DeleteSubscription(ctx context.Context, id string, ifMatch string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteSubscription(ctx, id, ifMatch)
 	}
@@ -83,6 +99,9 @@ func (a *API) DeleteSubscription(ctx context.Context, id string, ifMatch string)
 }
 
 func (a *API) DeleteTopic(ctx context.Context, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteTopic(ctx, id)
 	}
@@ -93,6 +112,9 @@ func (a *API) DeleteTopic(ctx context.Context, id string) error {
 }
 
 func (a *API) DeleteTopicIfMatch(ctx context.Context, id string, ifMatch string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteTopicIfMatch(ctx, id, ifMatch)
 	}
@@ -103,6 +125,9 @@ func (a *API) DeleteTopicIfMatch(ctx context.Context, id string, ifMatch string)
 }
 
 func (a *API) GetSubscription(ctx context.Context, id string) (*Subscription, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetSubscription(ctx, id)
 	}
@@ -113,6 +138,9 @@ func (a *API) GetSubscription(ctx context.Context, id string) (*Subscription, er
 }
 
 func (a *API) GetTopic(ctx context.Context, id string) (*driver.TopicInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetTopic(ctx, id)
 	}
@@ -123,6 +151,9 @@ func (a *API) GetTopic(ctx context.Context, id string) (*driver.TopicInfo, error
 }
 
 func (a *API) ListOCISubscriptions(ctx context.Context, compartmentID string, topicID string) ([]Subscription, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListOCISubscriptions(ctx, compartmentID, topicID)
 	}
@@ -135,6 +166,9 @@ func (a *API) ListOCISubscriptions(ctx context.Context, compartmentID string, to
 }
 
 func (a *API) ListSubscriptions(ctx context.Context, topicID string) ([]driver.SubscriptionInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListSubscriptions(ctx, topicID)
 	}
@@ -147,6 +181,9 @@ func (a *API) ListSubscriptions(ctx context.Context, topicID string) ([]driver.S
 }
 
 func (a *API) ListTopics(ctx context.Context, filter scope.Scope) ([]driver.TopicInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTopics(ctx, filter)
 	}
@@ -157,6 +194,9 @@ func (a *API) ListTopics(ctx context.Context, filter scope.Scope) ([]driver.Topi
 }
 
 func (a *API) Publish(ctx context.Context, input driver.PublishInput) (*driver.PublishOutput, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Publish(ctx, input)
 	}
@@ -167,6 +207,9 @@ func (a *API) Publish(ctx context.Context, input driver.PublishInput) (*driver.P
 }
 
 func (a *API) PublishMessage(ctx context.Context, topicID string, spec MessageSpec) (*Message, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PublishMessage(ctx, topicID, spec)
 	}
@@ -177,6 +220,9 @@ func (a *API) PublishMessage(ctx context.Context, topicID string, spec MessageSp
 }
 
 func (a *API) ResendSubscriptionConfirmation(ctx context.Context, id string) (*Subscription, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ResendSubscriptionConfirmation(ctx, id)
 	}
@@ -189,6 +235,9 @@ func (a *API) ResendSubscriptionConfirmation(ctx context.Context, id string) (*S
 }
 
 func (a *API) Subscribe(ctx context.Context, cfg driver.SubscriptionConfig) (*driver.SubscriptionInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Subscribe(ctx, cfg)
 	}
@@ -199,6 +248,9 @@ func (a *API) Subscribe(ctx context.Context, cfg driver.SubscriptionConfig) (*dr
 }
 
 func (a *API) Unsubscribe(ctx context.Context, subscriptionID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Unsubscribe(ctx, subscriptionID)
 	}
@@ -209,6 +261,9 @@ func (a *API) Unsubscribe(ctx context.Context, subscriptionID string) error {
 }
 
 func (a *API) UnsubscribeByToken(ctx context.Context, id string, token string, protocol string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UnsubscribeByToken(ctx, id, token, protocol)
 	}
@@ -219,6 +274,9 @@ func (a *API) UnsubscribeByToken(ctx context.Context, id string, token string, p
 }
 
 func (a *API) UpdateSubscription(ctx context.Context, id string, patch SubscriptionPatch) (*Subscription, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateSubscription(ctx, id, patch)
 	}
@@ -229,6 +287,9 @@ func (a *API) UpdateSubscription(ctx context.Context, id string, patch Subscript
 }
 
 func (a *API) UpdateTopic(ctx context.Context, cfg driver.TopicConfig) (*driver.TopicInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateTopic(ctx, cfg)
 	}
@@ -239,6 +300,9 @@ func (a *API) UpdateTopic(ctx context.Context, cfg driver.TopicConfig) (*driver.
 }
 
 func (a *API) UpdateTopicAttributes(ctx context.Context, id string, description *string, tags map[string]string, ifMatch string) (*driver.TopicInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateTopicAttributes(ctx, id, description, tags, ifMatch)
 	}
@@ -253,6 +317,9 @@ func (a *API) UpdateTopicAttributes(ctx context.Context, id string, description 
 }
 
 func (a *API) UpdateTopicIfMatch(ctx context.Context, cfg driver.TopicConfig, ifMatch string) (*driver.TopicInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateTopicIfMatch(ctx, cfg, ifMatch)
 	}

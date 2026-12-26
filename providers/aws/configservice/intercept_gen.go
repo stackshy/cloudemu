@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/configservice/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) AssociateResourceTypes(ctx context.Context, recorderArn string, resourceTypes []string) (driver.ConfigurationRecorder, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AssociateResourceTypes(ctx, recorderArn, resourceTypes)
 	}
@@ -40,6 +44,9 @@ func (a *API) AssociateResourceTypes(ctx context.Context, recorderArn string, re
 }
 
 func (a *API) BatchGetAggregateResourceConfig(ctx context.Context, aggregatorName string, keys []driver.ResourceKey) ([]driver.ConfigurationItem, []driver.ResourceKey, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.BatchGetAggregateResourceConfig(ctx, aggregatorName, keys)
 	}
@@ -52,6 +59,9 @@ func (a *API) BatchGetAggregateResourceConfig(ctx context.Context, aggregatorNam
 }
 
 func (a *API) BatchGetResourceConfig(ctx context.Context, keys []driver.ResourceKey) ([]driver.ConfigurationItem, []driver.ResourceKey, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.BatchGetResourceConfig(ctx, keys)
 	}
@@ -64,6 +74,9 @@ func (a *API) BatchGetResourceConfig(ctx context.Context, keys []driver.Resource
 }
 
 func (a *API) DeleteAggregationAuthorization(ctx context.Context, authAccountID string, authRegion string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteAggregationAuthorization(ctx, authAccountID, authRegion)
 	}
@@ -76,6 +89,9 @@ func (a *API) DeleteAggregationAuthorization(ctx context.Context, authAccountID 
 }
 
 func (a *API) DeleteConfigRule(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteConfigRule(ctx, name)
 	}
@@ -86,6 +102,9 @@ func (a *API) DeleteConfigRule(ctx context.Context, name string) error {
 }
 
 func (a *API) DeleteConfigurationAggregator(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteConfigurationAggregator(ctx, name)
 	}
@@ -96,6 +115,9 @@ func (a *API) DeleteConfigurationAggregator(ctx context.Context, name string) er
 }
 
 func (a *API) DeleteConfigurationRecorder(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteConfigurationRecorder(ctx, name)
 	}
@@ -106,6 +128,9 @@ func (a *API) DeleteConfigurationRecorder(ctx context.Context, name string) erro
 }
 
 func (a *API) DeleteConformancePack(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteConformancePack(ctx, name)
 	}
@@ -116,6 +141,9 @@ func (a *API) DeleteConformancePack(ctx context.Context, name string) error {
 }
 
 func (a *API) DeleteConnector(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteConnector(ctx, name)
 	}
@@ -126,6 +154,9 @@ func (a *API) DeleteConnector(ctx context.Context, name string) error {
 }
 
 func (a *API) DeleteDeliveryChannel(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteDeliveryChannel(ctx, name)
 	}
@@ -136,6 +167,9 @@ func (a *API) DeleteDeliveryChannel(ctx context.Context, name string) error {
 }
 
 func (a *API) DeleteEvaluationResults(ctx context.Context, ruleName string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteEvaluationResults(ctx, ruleName)
 	}
@@ -146,6 +180,9 @@ func (a *API) DeleteEvaluationResults(ctx context.Context, ruleName string) erro
 }
 
 func (a *API) DeleteOrganizationConfigRule(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteOrganizationConfigRule(ctx, name)
 	}
@@ -156,6 +193,9 @@ func (a *API) DeleteOrganizationConfigRule(ctx context.Context, name string) err
 }
 
 func (a *API) DeleteOrganizationConformancePack(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteOrganizationConformancePack(ctx, name)
 	}
@@ -166,6 +206,9 @@ func (a *API) DeleteOrganizationConformancePack(ctx context.Context, name string
 }
 
 func (a *API) DeletePendingAggregationRequest(ctx context.Context, requesterAccountID string, requesterRegion string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeletePendingAggregationRequest(ctx, requesterAccountID, requesterRegion)
 	}
@@ -180,6 +223,9 @@ func (a *API) DeletePendingAggregationRequest(ctx context.Context, requesterAcco
 }
 
 func (a *API) DeleteRemediationConfiguration(ctx context.Context, ruleName string, arg2 string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteRemediationConfiguration(ctx, ruleName, arg2)
 	}
@@ -190,6 +236,9 @@ func (a *API) DeleteRemediationConfiguration(ctx context.Context, ruleName strin
 }
 
 func (a *API) DeleteRemediationExceptions(ctx context.Context, ruleName string, keys []driver.ResourceKey) ([]driver.ResourceKey, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteRemediationExceptions(ctx, ruleName, keys)
 	}
@@ -202,6 +251,9 @@ func (a *API) DeleteRemediationExceptions(ctx context.Context, ruleName string, 
 }
 
 func (a *API) DeleteResourceConfig(ctx context.Context, resourceType string, resourceID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteResourceConfig(ctx, resourceType, resourceID)
 	}
@@ -212,6 +264,9 @@ func (a *API) DeleteResourceConfig(ctx context.Context, resourceType string, res
 }
 
 func (a *API) DeleteRetentionConfiguration(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteRetentionConfiguration(ctx, name)
 	}
@@ -222,6 +277,9 @@ func (a *API) DeleteRetentionConfiguration(ctx context.Context, name string) err
 }
 
 func (a *API) DeleteServiceLinkedConfigurationRecorder(ctx context.Context, name string) (string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteServiceLinkedConfigurationRecorder(ctx, name)
 	}
@@ -234,6 +292,9 @@ func (a *API) DeleteServiceLinkedConfigurationRecorder(ctx context.Context, name
 }
 
 func (a *API) DeleteStoredQuery(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteStoredQuery(ctx, name)
 	}
@@ -244,6 +305,9 @@ func (a *API) DeleteStoredQuery(ctx context.Context, name string) error {
 }
 
 func (a *API) DeliverConfigSnapshot(ctx context.Context, channelName string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeliverConfigSnapshot(ctx, channelName)
 	}
@@ -254,6 +318,9 @@ func (a *API) DeliverConfigSnapshot(ctx context.Context, channelName string) (st
 }
 
 func (a *API) DescribeAggregateComplianceByConfigRules(ctx context.Context, aggregatorName string, page driver.Page) ([]driver.ConfigRule, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeAggregateComplianceByConfigRules(ctx, aggregatorName, page)
 	}
@@ -266,6 +333,9 @@ func (a *API) DescribeAggregateComplianceByConfigRules(ctx context.Context, aggr
 }
 
 func (a *API) DescribeAggregateComplianceByConformancePacks(ctx context.Context, aggregatorName string, page driver.Page) ([]driver.ConformancePack, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeAggregateComplianceByConformancePacks(ctx, aggregatorName, page)
 	}
@@ -278,6 +348,9 @@ func (a *API) DescribeAggregateComplianceByConformancePacks(ctx context.Context,
 }
 
 func (a *API) DescribeAggregationAuthorizations(ctx context.Context, page driver.Page) ([]driver.AggregationAuthorization, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeAggregationAuthorizations(ctx, page)
 	}
@@ -290,6 +363,9 @@ func (a *API) DescribeAggregationAuthorizations(ctx context.Context, page driver
 }
 
 func (a *API) DescribeComplianceByConfigRule(ctx context.Context, names []string, page driver.Page) ([]driver.ConfigRule, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeComplianceByConfigRule(ctx, names, page)
 	}
@@ -302,6 +378,9 @@ func (a *API) DescribeComplianceByConfigRule(ctx context.Context, names []string
 }
 
 func (a *API) DescribeComplianceByResource(ctx context.Context, resourceType string, resourceID string, page driver.Page) ([]driver.ConfigurationItem, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeComplianceByResource(ctx, resourceType, resourceID, page)
 	}
@@ -316,6 +395,9 @@ func (a *API) DescribeComplianceByResource(ctx context.Context, resourceType str
 }
 
 func (a *API) DescribeConfigRuleEvaluationStatus(ctx context.Context, names []string, page driver.Page) ([]driver.ConfigRule, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeConfigRuleEvaluationStatus(ctx, names, page)
 	}
@@ -328,6 +410,9 @@ func (a *API) DescribeConfigRuleEvaluationStatus(ctx context.Context, names []st
 }
 
 func (a *API) DescribeConfigRules(ctx context.Context, names []string, page driver.Page) ([]driver.ConfigRule, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeConfigRules(ctx, names, page)
 	}
@@ -340,6 +425,9 @@ func (a *API) DescribeConfigRules(ctx context.Context, names []string, page driv
 }
 
 func (a *API) DescribeConfigurationAggregatorSourcesStatus(ctx context.Context, name string, page driver.Page) ([]driver.ConfigurationAggregator, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeConfigurationAggregatorSourcesStatus(ctx, name, page)
 	}
@@ -352,6 +440,9 @@ func (a *API) DescribeConfigurationAggregatorSourcesStatus(ctx context.Context, 
 }
 
 func (a *API) DescribeConfigurationAggregators(ctx context.Context, names []string, page driver.Page) ([]driver.ConfigurationAggregator, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeConfigurationAggregators(ctx, names, page)
 	}
@@ -364,6 +455,9 @@ func (a *API) DescribeConfigurationAggregators(ctx context.Context, names []stri
 }
 
 func (a *API) DescribeConfigurationRecorderStatus(ctx context.Context, names []string) ([]driver.ConfigurationRecorder, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeConfigurationRecorderStatus(ctx, names)
 	}
@@ -376,6 +470,9 @@ func (a *API) DescribeConfigurationRecorderStatus(ctx context.Context, names []s
 }
 
 func (a *API) DescribeConfigurationRecorders(ctx context.Context, names []string) ([]driver.ConfigurationRecorder, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeConfigurationRecorders(ctx, names)
 	}
@@ -388,6 +485,9 @@ func (a *API) DescribeConfigurationRecorders(ctx context.Context, names []string
 }
 
 func (a *API) DescribeConformancePackCompliance(ctx context.Context, name string, page driver.Page) ([]driver.ConfigRule, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeConformancePackCompliance(ctx, name, page)
 	}
@@ -400,6 +500,9 @@ func (a *API) DescribeConformancePackCompliance(ctx context.Context, name string
 }
 
 func (a *API) DescribeConformancePackStatus(ctx context.Context, names []string, page driver.Page) ([]driver.ConformancePack, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeConformancePackStatus(ctx, names, page)
 	}
@@ -412,6 +515,9 @@ func (a *API) DescribeConformancePackStatus(ctx context.Context, names []string,
 }
 
 func (a *API) DescribeConformancePacks(ctx context.Context, names []string, page driver.Page) ([]driver.ConformancePack, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeConformancePacks(ctx, names, page)
 	}
@@ -424,6 +530,9 @@ func (a *API) DescribeConformancePacks(ctx context.Context, names []string, page
 }
 
 func (a *API) DescribeDeliveryChannelStatus(ctx context.Context, names []string) ([]driver.DeliveryChannel, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeDeliveryChannelStatus(ctx, names)
 	}
@@ -436,6 +545,9 @@ func (a *API) DescribeDeliveryChannelStatus(ctx context.Context, names []string)
 }
 
 func (a *API) DescribeDeliveryChannels(ctx context.Context, names []string) ([]driver.DeliveryChannel, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeDeliveryChannels(ctx, names)
 	}
@@ -448,6 +560,9 @@ func (a *API) DescribeDeliveryChannels(ctx context.Context, names []string) ([]d
 }
 
 func (a *API) DescribeOrganizationConfigRuleStatuses(ctx context.Context, names []string, page driver.Page) ([]driver.OrganizationConfigRule, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeOrganizationConfigRuleStatuses(ctx, names, page)
 	}
@@ -460,6 +575,9 @@ func (a *API) DescribeOrganizationConfigRuleStatuses(ctx context.Context, names 
 }
 
 func (a *API) DescribeOrganizationConfigRules(ctx context.Context, names []string, page driver.Page) ([]driver.OrganizationConfigRule, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeOrganizationConfigRules(ctx, names, page)
 	}
@@ -472,6 +590,9 @@ func (a *API) DescribeOrganizationConfigRules(ctx context.Context, names []strin
 }
 
 func (a *API) DescribeOrganizationConformancePackStatuses(ctx context.Context, names []string, page driver.Page) ([]driver.OrganizationConformancePack, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeOrganizationConformancePackStatuses(ctx, names, page)
 	}
@@ -484,6 +605,9 @@ func (a *API) DescribeOrganizationConformancePackStatuses(ctx context.Context, n
 }
 
 func (a *API) DescribeOrganizationConformancePacks(ctx context.Context, names []string, page driver.Page) ([]driver.OrganizationConformancePack, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeOrganizationConformancePacks(ctx, names, page)
 	}
@@ -496,6 +620,9 @@ func (a *API) DescribeOrganizationConformancePacks(ctx context.Context, names []
 }
 
 func (a *API) DescribePendingAggregationRequests(ctx context.Context, page driver.Page) ([]driver.PendingAggregationRequest, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribePendingAggregationRequests(ctx, page)
 	}
@@ -508,6 +635,9 @@ func (a *API) DescribePendingAggregationRequests(ctx context.Context, page drive
 }
 
 func (a *API) DescribeRemediationConfigurations(ctx context.Context, ruleNames []string) ([]driver.RemediationConfiguration, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeRemediationConfigurations(ctx, ruleNames)
 	}
@@ -520,6 +650,9 @@ func (a *API) DescribeRemediationConfigurations(ctx context.Context, ruleNames [
 }
 
 func (a *API) DescribeRemediationExceptions(ctx context.Context, ruleName string, keys []driver.ResourceKey, page driver.Page) ([]driver.RemediationException, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeRemediationExceptions(ctx, ruleName, keys, page)
 	}
@@ -532,6 +665,9 @@ func (a *API) DescribeRemediationExceptions(ctx context.Context, ruleName string
 }
 
 func (a *API) DescribeRemediationExecutionStatus(ctx context.Context, ruleName string, arg2 []driver.ResourceKey, page driver.Page) ([]driver.ResourceKey, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeRemediationExecutionStatus(ctx, ruleName, arg2, page)
 	}
@@ -544,6 +680,9 @@ func (a *API) DescribeRemediationExecutionStatus(ctx context.Context, ruleName s
 }
 
 func (a *API) DescribeRetentionConfigurations(ctx context.Context, names []string, page driver.Page) ([]driver.RetentionConfiguration, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeRetentionConfigurations(ctx, names, page)
 	}
@@ -556,6 +695,9 @@ func (a *API) DescribeRetentionConfigurations(ctx context.Context, names []strin
 }
 
 func (a *API) DisassociateResourceTypes(ctx context.Context, recorderArn string, resourceTypes []string) (driver.ConfigurationRecorder, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DisassociateResourceTypes(ctx, recorderArn, resourceTypes)
 	}
@@ -570,6 +712,9 @@ func (a *API) DisassociateResourceTypes(ctx context.Context, recorderArn string,
 }
 
 func (a *API) GetAggregateComplianceDetailsByConfigRule(ctx context.Context, aggregatorName string, ruleName string, arg3 string, arg4 string, page driver.Page) ([]driver.Evaluation, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetAggregateComplianceDetailsByConfigRule(ctx, aggregatorName, ruleName, arg3, arg4, page)
 	}
@@ -584,6 +729,9 @@ func (a *API) GetAggregateComplianceDetailsByConfigRule(ctx context.Context, agg
 }
 
 func (a *API) GetAggregateConfigRuleComplianceSummary(ctx context.Context, aggregatorName string, arg2 driver.Page) (int32, int32, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetAggregateConfigRuleComplianceSummary(ctx, aggregatorName, arg2)
 	}
@@ -596,6 +744,9 @@ func (a *API) GetAggregateConfigRuleComplianceSummary(ctx context.Context, aggre
 }
 
 func (a *API) GetAggregateConformancePackComplianceSummary(ctx context.Context, aggregatorName string, arg2 driver.Page) (int32, int32, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetAggregateConformancePackComplianceSummary(ctx, aggregatorName, arg2)
 	}
@@ -608,6 +759,9 @@ func (a *API) GetAggregateConformancePackComplianceSummary(ctx context.Context, 
 }
 
 func (a *API) GetAggregateDiscoveredResourceCounts(ctx context.Context, aggregatorName string, page driver.Page) (int64, []driver.ResourceCount, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetAggregateDiscoveredResourceCounts(ctx, aggregatorName, page)
 	}
@@ -620,6 +774,9 @@ func (a *API) GetAggregateDiscoveredResourceCounts(ctx context.Context, aggregat
 }
 
 func (a *API) GetAggregateResourceConfig(ctx context.Context, aggregatorName string, resourceType string, resourceID string) (*driver.ConfigurationItem, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetAggregateResourceConfig(ctx, aggregatorName, resourceType, resourceID)
 	}
@@ -634,6 +791,9 @@ func (a *API) GetAggregateResourceConfig(ctx context.Context, aggregatorName str
 }
 
 func (a *API) GetComplianceDetailsByConfigRule(ctx context.Context, ruleName string, page driver.Page) ([]driver.Evaluation, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetComplianceDetailsByConfigRule(ctx, ruleName, page)
 	}
@@ -646,6 +806,9 @@ func (a *API) GetComplianceDetailsByConfigRule(ctx context.Context, ruleName str
 }
 
 func (a *API) GetComplianceDetailsByResource(ctx context.Context, resourceType string, resourceID string, page driver.Page) ([]driver.Evaluation, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetComplianceDetailsByResource(ctx, resourceType, resourceID, page)
 	}
@@ -660,6 +823,9 @@ func (a *API) GetComplianceDetailsByResource(ctx context.Context, resourceType s
 }
 
 func (a *API) GetComplianceSummaryByConfigRule(ctx context.Context) (int32, int32, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetComplianceSummaryByConfigRule(ctx)
 	}
@@ -670,6 +836,9 @@ func (a *API) GetComplianceSummaryByConfigRule(ctx context.Context) (int32, int3
 }
 
 func (a *API) GetComplianceSummaryByResourceType(ctx context.Context, resourceTypes []string) (int32, int32, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetComplianceSummaryByResourceType(ctx, resourceTypes)
 	}
@@ -682,6 +851,9 @@ func (a *API) GetComplianceSummaryByResourceType(ctx context.Context, resourceTy
 }
 
 func (a *API) GetConformancePackComplianceDetails(ctx context.Context, name string, page driver.Page) ([]driver.Evaluation, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetConformancePackComplianceDetails(ctx, name, page)
 	}
@@ -694,6 +866,9 @@ func (a *API) GetConformancePackComplianceDetails(ctx context.Context, name stri
 }
 
 func (a *API) GetConformancePackComplianceSummary(ctx context.Context, names []string, page driver.Page) ([]driver.ConformancePack, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetConformancePackComplianceSummary(ctx, names, page)
 	}
@@ -706,6 +881,9 @@ func (a *API) GetConformancePackComplianceSummary(ctx context.Context, names []s
 }
 
 func (a *API) GetConnector(ctx context.Context, name string) (string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetConnector(ctx, name)
 	}
@@ -716,6 +894,9 @@ func (a *API) GetConnector(ctx context.Context, name string) (string, string, er
 }
 
 func (a *API) GetCustomRulePolicy(ctx context.Context, ruleName string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetCustomRulePolicy(ctx, ruleName)
 	}
@@ -726,6 +907,9 @@ func (a *API) GetCustomRulePolicy(ctx context.Context, ruleName string) (string,
 }
 
 func (a *API) GetDiscoveredResourceCounts(ctx context.Context, resourceTypes []string, page driver.Page) (int64, []driver.ResourceCount, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetDiscoveredResourceCounts(ctx, resourceTypes, page)
 	}
@@ -738,6 +922,9 @@ func (a *API) GetDiscoveredResourceCounts(ctx context.Context, resourceTypes []s
 }
 
 func (a *API) GetOrganizationConfigRuleDetailedStatus(ctx context.Context, name string, page driver.Page) ([]driver.OrganizationConfigRule, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetOrganizationConfigRuleDetailedStatus(ctx, name, page)
 	}
@@ -750,6 +937,9 @@ func (a *API) GetOrganizationConfigRuleDetailedStatus(ctx context.Context, name 
 }
 
 func (a *API) GetOrganizationConformancePackDetailedStatus(ctx context.Context, name string, page driver.Page) ([]driver.OrganizationConformancePack, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetOrganizationConformancePackDetailedStatus(ctx, name, page)
 	}
@@ -762,6 +952,9 @@ func (a *API) GetOrganizationConformancePackDetailedStatus(ctx context.Context, 
 }
 
 func (a *API) GetOrganizationCustomRulePolicy(ctx context.Context, name string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetOrganizationCustomRulePolicy(ctx, name)
 	}
@@ -772,6 +965,9 @@ func (a *API) GetOrganizationCustomRulePolicy(ctx context.Context, name string) 
 }
 
 func (a *API) GetResourceConfigHistory(ctx context.Context, resourceType string, resourceID string, page driver.Page) ([]driver.ConfigurationItem, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetResourceConfigHistory(ctx, resourceType, resourceID, page)
 	}
@@ -786,6 +982,9 @@ func (a *API) GetResourceConfigHistory(ctx context.Context, resourceType string,
 }
 
 func (a *API) GetResourceEvaluationSummary(ctx context.Context, evaluationID string) (string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetResourceEvaluationSummary(ctx, evaluationID)
 	}
@@ -798,6 +997,9 @@ func (a *API) GetResourceEvaluationSummary(ctx context.Context, evaluationID str
 }
 
 func (a *API) GetStoredQuery(ctx context.Context, name string) (*driver.StoredQuery, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetStoredQuery(ctx, name)
 	}
@@ -808,6 +1010,9 @@ func (a *API) GetStoredQuery(ctx context.Context, name string) (*driver.StoredQu
 }
 
 func (a *API) ListAggregateDiscoveredResources(ctx context.Context, aggregatorName string, resourceType string, page driver.Page) ([]driver.ResourceKey, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListAggregateDiscoveredResources(ctx, aggregatorName, resourceType, page)
 	}
@@ -822,6 +1027,9 @@ func (a *API) ListAggregateDiscoveredResources(ctx context.Context, aggregatorNa
 }
 
 func (a *API) ListConfigurationRecorders(ctx context.Context, page driver.Page) ([]driver.ConfigurationRecorder, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListConfigurationRecorders(ctx, page)
 	}
@@ -834,6 +1042,9 @@ func (a *API) ListConfigurationRecorders(ctx context.Context, page driver.Page) 
 }
 
 func (a *API) ListConformancePackComplianceScores(ctx context.Context, page driver.Page) ([]driver.ConformancePack, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListConformancePackComplianceScores(ctx, page)
 	}
@@ -846,6 +1057,9 @@ func (a *API) ListConformancePackComplianceScores(ctx context.Context, page driv
 }
 
 func (a *API) ListConnectors(ctx context.Context, page driver.Page) ([]string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListConnectors(ctx, page)
 	}
@@ -856,6 +1070,9 @@ func (a *API) ListConnectors(ctx context.Context, page driver.Page) ([]string, s
 }
 
 func (a *API) ListDiscoveredResources(ctx context.Context, resourceType string, ids []string, page driver.Page) ([]driver.ResourceKey, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListDiscoveredResources(ctx, resourceType, ids, page)
 	}
@@ -868,6 +1085,9 @@ func (a *API) ListDiscoveredResources(ctx context.Context, resourceType string, 
 }
 
 func (a *API) ListResourceEvaluations(ctx context.Context, page driver.Page) ([]string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListResourceEvaluations(ctx, page)
 	}
@@ -878,6 +1098,9 @@ func (a *API) ListResourceEvaluations(ctx context.Context, page driver.Page) ([]
 }
 
 func (a *API) ListStoredQueries(ctx context.Context, page driver.Page) ([]driver.StoredQuery, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListStoredQueries(ctx, page)
 	}
@@ -890,6 +1113,9 @@ func (a *API) ListStoredQueries(ctx context.Context, page driver.Page) ([]driver
 }
 
 func (a *API) ListTagsForResource(ctx context.Context, arn string, page driver.Page) (map[string]string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTagsForResource(ctx, arn, page)
 	}
@@ -902,6 +1128,9 @@ func (a *API) ListTagsForResource(ctx context.Context, arn string, page driver.P
 }
 
 func (a *API) PutAggregationAuthorization(ctx context.Context, authAccountID string, authRegion string, tags map[string]string) (driver.AggregationAuthorization, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutAggregationAuthorization(ctx, authAccountID, authRegion, tags)
 	}
@@ -916,6 +1145,9 @@ func (a *API) PutAggregationAuthorization(ctx context.Context, authAccountID str
 }
 
 func (a *API) PutConfigRule(ctx context.Context, rule driver.ConfigRule) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutConfigRule(ctx, rule)
 	}
@@ -926,6 +1158,9 @@ func (a *API) PutConfigRule(ctx context.Context, rule driver.ConfigRule) error {
 }
 
 func (a *API) PutConfigurationAggregator(ctx context.Context, agg driver.ConfigurationAggregator) (driver.ConfigurationAggregator, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutConfigurationAggregator(ctx, agg)
 	}
@@ -938,6 +1173,9 @@ func (a *API) PutConfigurationAggregator(ctx context.Context, agg driver.Configu
 }
 
 func (a *API) PutConfigurationRecorder(ctx context.Context, rec driver.ConfigurationRecorder) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutConfigurationRecorder(ctx, rec)
 	}
@@ -948,6 +1186,9 @@ func (a *API) PutConfigurationRecorder(ctx context.Context, rec driver.Configura
 }
 
 func (a *API) PutConformancePack(ctx context.Context, pack driver.ConformancePack) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutConformancePack(ctx, pack)
 	}
@@ -958,6 +1199,9 @@ func (a *API) PutConformancePack(ctx context.Context, pack driver.ConformancePac
 }
 
 func (a *API) PutConnector(ctx context.Context, name string, connectorAgentArn string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutConnector(ctx, name, connectorAgentArn)
 	}
@@ -968,6 +1212,9 @@ func (a *API) PutConnector(ctx context.Context, name string, connectorAgentArn s
 }
 
 func (a *API) PutDeliveryChannel(ctx context.Context, ch driver.DeliveryChannel) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutDeliveryChannel(ctx, ch)
 	}
@@ -978,6 +1225,9 @@ func (a *API) PutDeliveryChannel(ctx context.Context, ch driver.DeliveryChannel)
 }
 
 func (a *API) PutEvaluations(ctx context.Context, resultToken string, evals []driver.Evaluation, testMode bool) ([]driver.Evaluation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutEvaluations(ctx, resultToken, evals, testMode)
 	}
@@ -992,6 +1242,9 @@ func (a *API) PutEvaluations(ctx context.Context, resultToken string, evals []dr
 }
 
 func (a *API) PutExternalEvaluation(ctx context.Context, ruleName string, eval driver.Evaluation) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutExternalEvaluation(ctx, ruleName, eval)
 	}
@@ -1002,6 +1255,9 @@ func (a *API) PutExternalEvaluation(ctx context.Context, ruleName string, eval d
 }
 
 func (a *API) PutOrganizationConfigRule(ctx context.Context, rule driver.OrganizationConfigRule) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutOrganizationConfigRule(ctx, rule)
 	}
@@ -1012,6 +1268,9 @@ func (a *API) PutOrganizationConfigRule(ctx context.Context, rule driver.Organiz
 }
 
 func (a *API) PutOrganizationConformancePack(ctx context.Context, pack driver.OrganizationConformancePack) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutOrganizationConformancePack(ctx, pack)
 	}
@@ -1022,6 +1281,9 @@ func (a *API) PutOrganizationConformancePack(ctx context.Context, pack driver.Or
 }
 
 func (a *API) PutRemediationConfigurations(ctx context.Context, cfgs []driver.RemediationConfiguration) ([]driver.RemediationConfiguration, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutRemediationConfigurations(ctx, cfgs)
 	}
@@ -1034,6 +1296,9 @@ func (a *API) PutRemediationConfigurations(ctx context.Context, cfgs []driver.Re
 }
 
 func (a *API) PutRemediationExceptions(ctx context.Context, ruleName string, exceptions []driver.RemediationException) ([]driver.RemediationException, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutRemediationExceptions(ctx, ruleName, exceptions)
 	}
@@ -1046,6 +1311,9 @@ func (a *API) PutRemediationExceptions(ctx context.Context, ruleName string, exc
 }
 
 func (a *API) PutResourceConfig(ctx context.Context, item driver.ConfigurationItem) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutResourceConfig(ctx, item)
 	}
@@ -1056,6 +1324,9 @@ func (a *API) PutResourceConfig(ctx context.Context, item driver.ConfigurationIt
 }
 
 func (a *API) PutRetentionConfiguration(ctx context.Context, retentionDays int32) (driver.RetentionConfiguration, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutRetentionConfiguration(ctx, retentionDays)
 	}
@@ -1068,6 +1339,9 @@ func (a *API) PutRetentionConfiguration(ctx context.Context, retentionDays int32
 }
 
 func (a *API) PutServiceLinkedConfigurationRecorder(ctx context.Context, principal string, tags map[string]string) (string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutServiceLinkedConfigurationRecorder(ctx, principal, tags)
 	}
@@ -1080,6 +1354,9 @@ func (a *API) PutServiceLinkedConfigurationRecorder(ctx context.Context, princip
 }
 
 func (a *API) PutStoredQuery(ctx context.Context, query driver.StoredQuery, tags map[string]string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutStoredQuery(ctx, query, tags)
 	}
@@ -1090,6 +1367,9 @@ func (a *API) PutStoredQuery(ctx context.Context, query driver.StoredQuery, tags
 }
 
 func (a *API) PutThirdPartyServiceLinkedConfigurationRecorder(ctx context.Context, principal string, tags map[string]string) (string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutThirdPartyServiceLinkedConfigurationRecorder(ctx, principal, tags)
 	}
@@ -1102,6 +1382,9 @@ func (a *API) PutThirdPartyServiceLinkedConfigurationRecorder(ctx context.Contex
 }
 
 func (a *API) SelectAggregateResourceConfig(ctx context.Context, aggregatorName string, expression string, page driver.Page) ([]string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SelectAggregateResourceConfig(ctx, aggregatorName, expression, page)
 	}
@@ -1116,6 +1399,9 @@ func (a *API) SelectAggregateResourceConfig(ctx context.Context, aggregatorName 
 }
 
 func (a *API) SelectResourceConfig(ctx context.Context, expression string, page driver.Page) ([]string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SelectResourceConfig(ctx, expression, page)
 	}
@@ -1128,6 +1414,9 @@ func (a *API) SelectResourceConfig(ctx context.Context, expression string, page 
 }
 
 func (a *API) StartConfigRulesEvaluation(ctx context.Context, names []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StartConfigRulesEvaluation(ctx, names)
 	}
@@ -1138,6 +1427,9 @@ func (a *API) StartConfigRulesEvaluation(ctx context.Context, names []string) er
 }
 
 func (a *API) StartConfigurationRecorder(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StartConfigurationRecorder(ctx, name)
 	}
@@ -1148,6 +1440,9 @@ func (a *API) StartConfigurationRecorder(ctx context.Context, name string) error
 }
 
 func (a *API) StartRemediationExecution(ctx context.Context, ruleName string, keys []driver.ResourceKey) ([]driver.ResourceKey, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StartRemediationExecution(ctx, ruleName, keys)
 	}
@@ -1160,6 +1455,9 @@ func (a *API) StartRemediationExecution(ctx context.Context, ruleName string, ke
 }
 
 func (a *API) StartResourceEvaluation(ctx context.Context, resourceType string, arg2 string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StartResourceEvaluation(ctx, resourceType, arg2)
 	}
@@ -1172,6 +1470,9 @@ func (a *API) StartResourceEvaluation(ctx context.Context, resourceType string, 
 }
 
 func (a *API) StopConfigurationRecorder(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StopConfigurationRecorder(ctx, name)
 	}
@@ -1182,6 +1483,9 @@ func (a *API) StopConfigurationRecorder(ctx context.Context, name string) error 
 }
 
 func (a *API) TagResource(ctx context.Context, arn string, tags map[string]string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TagResource(ctx, arn, tags)
 	}
@@ -1192,6 +1496,9 @@ func (a *API) TagResource(ctx context.Context, arn string, tags map[string]strin
 }
 
 func (a *API) UntagResource(ctx context.Context, arn string, tagKeys []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UntagResource(ctx, arn, tagKeys)
 	}

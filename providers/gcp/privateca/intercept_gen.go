@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	pcadriver "github.com/stackshy/cloudemu/v2/services/privateca/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) ActivateCertificateAuthority(ctx context.Context, project string, location string, caPool string, id string, pemCaCertificate string) (*pcadriver.Resource, *pcadriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ActivateCertificateAuthority(ctx, project, location, caPool, id, pemCaCertificate)
 	}
@@ -40,6 +44,9 @@ func (a *API) ActivateCertificateAuthority(ctx context.Context, project string, 
 }
 
 func (a *API) CreateCaPool(ctx context.Context, cfg *pcadriver.Config) (*pcadriver.Resource, *pcadriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateCaPool(ctx, cfg)
 	}
@@ -52,6 +59,9 @@ func (a *API) CreateCaPool(ctx context.Context, cfg *pcadriver.Config) (*pcadriv
 }
 
 func (a *API) CreateCertificate(ctx context.Context, cfg *pcadriver.Config) (*pcadriver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateCertificate(ctx, cfg)
 	}
@@ -62,6 +72,9 @@ func (a *API) CreateCertificate(ctx context.Context, cfg *pcadriver.Config) (*pc
 }
 
 func (a *API) CreateCertificateAuthority(ctx context.Context, cfg *pcadriver.Config) (*pcadriver.Resource, *pcadriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateCertificateAuthority(ctx, cfg)
 	}
@@ -74,6 +87,9 @@ func (a *API) CreateCertificateAuthority(ctx context.Context, cfg *pcadriver.Con
 }
 
 func (a *API) CreateCertificateTemplate(ctx context.Context, cfg *pcadriver.Config) (*pcadriver.Resource, *pcadriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateCertificateTemplate(ctx, cfg)
 	}
@@ -86,6 +102,9 @@ func (a *API) CreateCertificateTemplate(ctx context.Context, cfg *pcadriver.Conf
 }
 
 func (a *API) DeleteCaPool(ctx context.Context, project string, location string, id string) (*pcadriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteCaPool(ctx, project, location, id)
 	}
@@ -98,6 +117,9 @@ func (a *API) DeleteCaPool(ctx context.Context, project string, location string,
 }
 
 func (a *API) DeleteCertificateAuthority(ctx context.Context, project string, location string, caPool string, id string) (*pcadriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteCertificateAuthority(ctx, project, location, caPool, id)
 	}
@@ -112,6 +134,9 @@ func (a *API) DeleteCertificateAuthority(ctx context.Context, project string, lo
 }
 
 func (a *API) DeleteCertificateTemplate(ctx context.Context, project string, location string, id string) (*pcadriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteCertificateTemplate(ctx, project, location, id)
 	}
@@ -124,6 +149,9 @@ func (a *API) DeleteCertificateTemplate(ctx context.Context, project string, loc
 }
 
 func (a *API) DisableCertificateAuthority(ctx context.Context, project string, location string, caPool string, id string) (*pcadriver.Resource, *pcadriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DisableCertificateAuthority(ctx, project, location, caPool, id)
 	}
@@ -138,6 +166,9 @@ func (a *API) DisableCertificateAuthority(ctx context.Context, project string, l
 }
 
 func (a *API) EnableCertificateAuthority(ctx context.Context, project string, location string, caPool string, id string) (*pcadriver.Resource, *pcadriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.EnableCertificateAuthority(ctx, project, location, caPool, id)
 	}
@@ -152,6 +183,9 @@ func (a *API) EnableCertificateAuthority(ctx context.Context, project string, lo
 }
 
 func (a *API) FetchCertificateAuthorityCSR(ctx context.Context, project string, location string, caPool string, id string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.FetchCertificateAuthorityCSR(ctx, project, location, caPool, id)
 	}
@@ -166,6 +200,9 @@ func (a *API) FetchCertificateAuthorityCSR(ctx context.Context, project string, 
 }
 
 func (a *API) GetCaPool(ctx context.Context, project string, location string, id string) (*pcadriver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetCaPool(ctx, project, location, id)
 	}
@@ -178,6 +215,9 @@ func (a *API) GetCaPool(ctx context.Context, project string, location string, id
 }
 
 func (a *API) GetCertificate(ctx context.Context, project string, location string, caPool string, id string) (*pcadriver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetCertificate(ctx, project, location, caPool, id)
 	}
@@ -192,6 +232,9 @@ func (a *API) GetCertificate(ctx context.Context, project string, location strin
 }
 
 func (a *API) GetCertificateAuthority(ctx context.Context, project string, location string, caPool string, id string) (*pcadriver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetCertificateAuthority(ctx, project, location, caPool, id)
 	}
@@ -206,6 +249,9 @@ func (a *API) GetCertificateAuthority(ctx context.Context, project string, locat
 }
 
 func (a *API) GetCertificateTemplate(ctx context.Context, project string, location string, id string) (*pcadriver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetCertificateTemplate(ctx, project, location, id)
 	}
@@ -218,6 +264,9 @@ func (a *API) GetCertificateTemplate(ctx context.Context, project string, locati
 }
 
 func (a *API) GetOperation(ctx context.Context, name string) (*pcadriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetOperation(ctx, name)
 	}
@@ -228,6 +277,9 @@ func (a *API) GetOperation(ctx context.Context, name string) (*pcadriver.Operati
 }
 
 func (a *API) ListCaPools(ctx context.Context, project string, location string) ([]pcadriver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListCaPools(ctx, project, location)
 	}
@@ -240,6 +292,9 @@ func (a *API) ListCaPools(ctx context.Context, project string, location string) 
 }
 
 func (a *API) ListCertificateAuthorities(ctx context.Context, project string, location string, caPool string) ([]pcadriver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListCertificateAuthorities(ctx, project, location, caPool)
 	}
@@ -254,6 +309,9 @@ func (a *API) ListCertificateAuthorities(ctx context.Context, project string, lo
 }
 
 func (a *API) ListCertificateTemplates(ctx context.Context, project string, location string) ([]pcadriver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListCertificateTemplates(ctx, project, location)
 	}
@@ -266,6 +324,9 @@ func (a *API) ListCertificateTemplates(ctx context.Context, project string, loca
 }
 
 func (a *API) ListCertificates(ctx context.Context, project string, location string, caPool string) ([]pcadriver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListCertificates(ctx, project, location, caPool)
 	}
@@ -280,6 +341,9 @@ func (a *API) ListCertificates(ctx context.Context, project string, location str
 }
 
 func (a *API) PatchCaPool(ctx context.Context, cfg *pcadriver.Config, mask []string) (*pcadriver.Resource, *pcadriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PatchCaPool(ctx, cfg, mask)
 	}
@@ -292,6 +356,9 @@ func (a *API) PatchCaPool(ctx context.Context, cfg *pcadriver.Config, mask []str
 }
 
 func (a *API) PatchCertificate(ctx context.Context, cfg *pcadriver.Config, mask []string) (*pcadriver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PatchCertificate(ctx, cfg, mask)
 	}
@@ -302,6 +369,9 @@ func (a *API) PatchCertificate(ctx context.Context, cfg *pcadriver.Config, mask 
 }
 
 func (a *API) PatchCertificateAuthority(ctx context.Context, cfg *pcadriver.Config, mask []string) (*pcadriver.Resource, *pcadriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PatchCertificateAuthority(ctx, cfg, mask)
 	}
@@ -314,6 +384,9 @@ func (a *API) PatchCertificateAuthority(ctx context.Context, cfg *pcadriver.Conf
 }
 
 func (a *API) PatchCertificateTemplate(ctx context.Context, cfg *pcadriver.Config, mask []string) (*pcadriver.Resource, *pcadriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PatchCertificateTemplate(ctx, cfg, mask)
 	}
@@ -326,6 +399,9 @@ func (a *API) PatchCertificateTemplate(ctx context.Context, cfg *pcadriver.Confi
 }
 
 func (a *API) RevokeCertificate(ctx context.Context, project string, location string, caPool string, id string, reason string) (*pcadriver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RevokeCertificate(ctx, project, location, caPool, id, reason)
 	}
@@ -340,6 +416,9 @@ func (a *API) RevokeCertificate(ctx context.Context, project string, location st
 }
 
 func (a *API) UndeleteCertificateAuthority(ctx context.Context, project string, location string, caPool string, id string) (*pcadriver.Resource, *pcadriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UndeleteCertificateAuthority(ctx, project, location, caPool, id)
 	}

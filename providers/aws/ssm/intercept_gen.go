@@ -7,13 +7,14 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	ssmdriver "github.com/stackshy/cloudemu/v2/providers/aws/ssm/driver"
 	"github.com/stackshy/cloudemu/v2/services/parameterstore/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -27,6 +28,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CancelCommand(ctx context.Context, commandID string, instanceIDs []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CancelCommand(ctx, commandID, instanceIDs)
 	}
@@ -37,6 +41,9 @@ func (a *API) CancelCommand(ctx context.Context, commandID string, instanceIDs [
 }
 
 func (a *API) CreateDocument(ctx context.Context, in *ssmdriver.CreateDocumentInput) (*ssmdriver.DocumentDescription, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateDocument(ctx, in)
 	}
@@ -49,6 +56,9 @@ func (a *API) CreateDocument(ctx context.Context, in *ssmdriver.CreateDocumentIn
 }
 
 func (a *API) DeleteDocument(ctx context.Context, ref ssmdriver.DocumentRef) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteDocument(ctx, ref)
 	}
@@ -59,6 +69,9 @@ func (a *API) DeleteDocument(ctx context.Context, ref ssmdriver.DocumentRef) err
 }
 
 func (a *API) DeleteParameter(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteParameter(ctx, name)
 	}
@@ -69,6 +82,9 @@ func (a *API) DeleteParameter(ctx context.Context, name string) error {
 }
 
 func (a *API) DeleteParameters(ctx context.Context, names []string) ([]string, []string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteParameters(ctx, names)
 	}
@@ -79,6 +95,9 @@ func (a *API) DeleteParameters(ctx context.Context, names []string) ([]string, [
 }
 
 func (a *API) DescribeDocument(ctx context.Context, ref ssmdriver.DocumentRef) (*ssmdriver.DocumentDescription, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeDocument(ctx, ref)
 	}
@@ -91,6 +110,9 @@ func (a *API) DescribeDocument(ctx context.Context, ref ssmdriver.DocumentRef) (
 }
 
 func (a *API) DescribeDocumentPermission(ctx context.Context, name string, permissionType string) ([]ssmdriver.AccountSharingInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeDocumentPermission(ctx, name, permissionType)
 	}
@@ -103,6 +125,9 @@ func (a *API) DescribeDocumentPermission(ctx context.Context, name string, permi
 }
 
 func (a *API) DescribeInstanceInformation(ctx context.Context, filters []ssmdriver.InstanceInformationFilter) ([]ssmdriver.InstanceInformation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeInstanceInformation(ctx, filters)
 	}
@@ -115,6 +140,9 @@ func (a *API) DescribeInstanceInformation(ctx context.Context, filters []ssmdriv
 }
 
 func (a *API) DescribeParameters(ctx context.Context) ([]driver.ParameterMetadata, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeParameters(ctx)
 	}
@@ -125,6 +153,9 @@ func (a *API) DescribeParameters(ctx context.Context) ([]driver.ParameterMetadat
 }
 
 func (a *API) GetCommandInvocation(ctx context.Context, commandID string, instanceID string, pluginName string) (*ssmdriver.CommandInvocation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetCommandInvocation(ctx, commandID, instanceID, pluginName)
 	}
@@ -139,6 +170,9 @@ func (a *API) GetCommandInvocation(ctx context.Context, commandID string, instan
 }
 
 func (a *API) GetDocument(ctx context.Context, ref ssmdriver.DocumentRef, format string) (*ssmdriver.DocumentContent, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetDocument(ctx, ref, format)
 	}
@@ -151,6 +185,9 @@ func (a *API) GetDocument(ctx context.Context, ref ssmdriver.DocumentRef, format
 }
 
 func (a *API) GetParameter(ctx context.Context, name string, withDecryption bool) (*driver.Parameter, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetParameter(ctx, name, withDecryption)
 	}
@@ -163,6 +200,9 @@ func (a *API) GetParameter(ctx context.Context, name string, withDecryption bool
 }
 
 func (a *API) GetParameterHistory(ctx context.Context, name string, withDecryption bool) ([]driver.Parameter, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetParameterHistory(ctx, name, withDecryption)
 	}
@@ -175,6 +215,9 @@ func (a *API) GetParameterHistory(ctx context.Context, name string, withDecrypti
 }
 
 func (a *API) GetParameters(ctx context.Context, names []string, withDecryption bool) ([]driver.Parameter, []string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetParameters(ctx, names, withDecryption)
 	}
@@ -187,6 +230,9 @@ func (a *API) GetParameters(ctx context.Context, names []string, withDecryption 
 }
 
 func (a *API) GetParametersByPath(ctx context.Context, in driver.GetByPathInput) ([]driver.Parameter, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetParametersByPath(ctx, in)
 	}
@@ -197,6 +243,9 @@ func (a *API) GetParametersByPath(ctx context.Context, in driver.GetByPathInput)
 }
 
 func (a *API) GetServiceSetting(ctx context.Context, settingID string) (*driver.ServiceSetting, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetServiceSetting(ctx, settingID)
 	}
@@ -209,6 +258,9 @@ func (a *API) GetServiceSetting(ctx context.Context, settingID string) (*driver.
 }
 
 func (a *API) LabelParameterVersion(ctx context.Context, name string, ver int64, labels []string) (int64, []string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.LabelParameterVersion(ctx, name, ver, labels)
 	}
@@ -221,6 +273,9 @@ func (a *API) LabelParameterVersion(ctx context.Context, name string, ver int64,
 }
 
 func (a *API) ListCommandInvocations(ctx context.Context, q ssmdriver.CommandQuery, details bool) ([]ssmdriver.CommandInvocation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListCommandInvocations(ctx, q, details)
 	}
@@ -233,6 +288,9 @@ func (a *API) ListCommandInvocations(ctx context.Context, q ssmdriver.CommandQue
 }
 
 func (a *API) ListCommands(ctx context.Context, q ssmdriver.CommandQuery) ([]ssmdriver.Command, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListCommands(ctx, q)
 	}
@@ -243,6 +301,9 @@ func (a *API) ListCommands(ctx context.Context, q ssmdriver.CommandQuery) ([]ssm
 }
 
 func (a *API) ListDocumentTags(ctx context.Context, name string) (map[string]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListDocumentTags(ctx, name)
 	}
@@ -253,6 +314,9 @@ func (a *API) ListDocumentTags(ctx context.Context, name string) (map[string]str
 }
 
 func (a *API) ListDocumentVersions(ctx context.Context, name string) ([]ssmdriver.DocumentVersionInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListDocumentVersions(ctx, name)
 	}
@@ -265,6 +329,9 @@ func (a *API) ListDocumentVersions(ctx context.Context, name string) ([]ssmdrive
 }
 
 func (a *API) ListDocuments(ctx context.Context, filters []ssmdriver.DocumentFilter) ([]ssmdriver.DocumentDescription, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListDocuments(ctx, filters)
 	}
@@ -277,6 +344,9 @@ func (a *API) ListDocuments(ctx context.Context, filters []ssmdriver.DocumentFil
 }
 
 func (a *API) ListParameterTags(ctx context.Context, name string) (map[string]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListParameterTags(ctx, name)
 	}
@@ -287,6 +357,9 @@ func (a *API) ListParameterTags(ctx context.Context, name string) (map[string]st
 }
 
 func (a *API) ModifyDocumentPermission(ctx context.Context, in *ssmdriver.ModifyPermissionInput) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ModifyDocumentPermission(ctx, in)
 	}
@@ -297,6 +370,9 @@ func (a *API) ModifyDocumentPermission(ctx context.Context, in *ssmdriver.Modify
 }
 
 func (a *API) PutParameter(ctx context.Context, cfg driver.PutConfig) (int64, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutParameter(ctx, cfg)
 	}
@@ -307,6 +383,9 @@ func (a *API) PutParameter(ctx context.Context, cfg driver.PutConfig) (int64, st
 }
 
 func (a *API) ResetServiceSetting(ctx context.Context, settingID string) (*driver.ServiceSetting, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ResetServiceSetting(ctx, settingID)
 	}
@@ -319,6 +398,9 @@ func (a *API) ResetServiceSetting(ctx context.Context, settingID string) (*drive
 }
 
 func (a *API) SendCommand(ctx context.Context, cfg ssmdriver.CommandConfig) (*ssmdriver.Command, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SendCommand(ctx, cfg)
 	}
@@ -329,6 +411,9 @@ func (a *API) SendCommand(ctx context.Context, cfg ssmdriver.CommandConfig) (*ss
 }
 
 func (a *API) TagDocument(ctx context.Context, name string, tags map[string]string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TagDocument(ctx, name, tags)
 	}
@@ -339,6 +424,9 @@ func (a *API) TagDocument(ctx context.Context, name string, tags map[string]stri
 }
 
 func (a *API) TagParameter(ctx context.Context, name string, tags map[string]string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TagParameter(ctx, name, tags)
 	}
@@ -349,6 +437,9 @@ func (a *API) TagParameter(ctx context.Context, name string, tags map[string]str
 }
 
 func (a *API) UntagDocument(ctx context.Context, name string, keys []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UntagDocument(ctx, name, keys)
 	}
@@ -359,6 +450,9 @@ func (a *API) UntagDocument(ctx context.Context, name string, keys []string) err
 }
 
 func (a *API) UntagParameter(ctx context.Context, name string, keys []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UntagParameter(ctx, name, keys)
 	}
@@ -369,6 +463,9 @@ func (a *API) UntagParameter(ctx context.Context, name string, keys []string) er
 }
 
 func (a *API) UpdateDocument(ctx context.Context, in *ssmdriver.UpdateDocumentInput) (*ssmdriver.DocumentDescription, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateDocument(ctx, in)
 	}
@@ -381,6 +478,9 @@ func (a *API) UpdateDocument(ctx context.Context, in *ssmdriver.UpdateDocumentIn
 }
 
 func (a *API) UpdateDocumentDefaultVersion(ctx context.Context, name string, arg2 string) (*ssmdriver.DefaultVersionResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateDocumentDefaultVersion(ctx, name, arg2)
 	}
@@ -393,6 +493,9 @@ func (a *API) UpdateDocumentDefaultVersion(ctx context.Context, name string, arg
 }
 
 func (a *API) UpdateServiceSetting(ctx context.Context, settingID string, value string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateServiceSetting(ctx, settingID, value)
 	}

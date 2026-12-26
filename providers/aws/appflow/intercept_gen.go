@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/appflow/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CancelFlowExecutions(ctx context.Context, flowName string, executionIDs []string) ([]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CancelFlowExecutions(ctx, flowName, executionIDs)
 	}
@@ -38,6 +42,9 @@ func (a *API) CancelFlowExecutions(ctx context.Context, flowName string, executi
 }
 
 func (a *API) CreateConnectorProfile(ctx context.Context, in *driver.CreateConnectorProfileInput) (*driver.ConnectorProfile, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateConnectorProfile(ctx, in)
 	}
@@ -50,6 +57,9 @@ func (a *API) CreateConnectorProfile(ctx context.Context, in *driver.CreateConne
 }
 
 func (a *API) CreateFlow(ctx context.Context, in *driver.CreateFlowInput) (*driver.Flow, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateFlow(ctx, in)
 	}
@@ -60,6 +70,9 @@ func (a *API) CreateFlow(ctx context.Context, in *driver.CreateFlowInput) (*driv
 }
 
 func (a *API) DeleteConnectorProfile(ctx context.Context, name string, forceDelete bool) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteConnectorProfile(ctx, name, forceDelete)
 	}
@@ -70,6 +83,9 @@ func (a *API) DeleteConnectorProfile(ctx context.Context, name string, forceDele
 }
 
 func (a *API) DeleteFlow(ctx context.Context, flowName string, forceDelete bool) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteFlow(ctx, flowName, forceDelete)
 	}
@@ -80,6 +96,9 @@ func (a *API) DeleteFlow(ctx context.Context, flowName string, forceDelete bool)
 }
 
 func (a *API) DescribeConnector(ctx context.Context, connectorType string, label string) (*driver.ConnectorConfiguration, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeConnector(ctx, connectorType, label)
 	}
@@ -92,6 +111,9 @@ func (a *API) DescribeConnector(ctx context.Context, connectorType string, label
 }
 
 func (a *API) DescribeConnectorEntity(ctx context.Context, in *driver.DescribeConnectorEntityInput) ([]driver.ConnectorEntityField, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeConnectorEntity(ctx, in)
 	}
@@ -104,6 +126,9 @@ func (a *API) DescribeConnectorEntity(ctx context.Context, in *driver.DescribeCo
 }
 
 func (a *API) DescribeConnectorProfiles(ctx context.Context, names []string, connectorType string, page driver.Page) ([]driver.ConnectorProfile, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeConnectorProfiles(ctx, names, connectorType, page)
 	}
@@ -118,6 +143,9 @@ func (a *API) DescribeConnectorProfiles(ctx context.Context, names []string, con
 }
 
 func (a *API) DescribeConnectors(ctx context.Context, connectorTypes []string, page driver.Page) ([]driver.ConnectorConfiguration, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeConnectors(ctx, connectorTypes, page)
 	}
@@ -130,6 +158,9 @@ func (a *API) DescribeConnectors(ctx context.Context, connectorTypes []string, p
 }
 
 func (a *API) DescribeFlow(ctx context.Context, flowName string) (*driver.Flow, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeFlow(ctx, flowName)
 	}
@@ -140,6 +171,9 @@ func (a *API) DescribeFlow(ctx context.Context, flowName string) (*driver.Flow, 
 }
 
 func (a *API) DescribeFlowExecutionRecords(ctx context.Context, flowName string, page driver.Page) ([]driver.FlowExecution, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeFlowExecutionRecords(ctx, flowName, page)
 	}
@@ -152,6 +186,9 @@ func (a *API) DescribeFlowExecutionRecords(ctx context.Context, flowName string,
 }
 
 func (a *API) ListConnectorEntities(ctx context.Context, in *driver.ListConnectorEntitiesInput) (map[string][]driver.ConnectorEntity, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListConnectorEntities(ctx, in)
 	}
@@ -164,6 +201,9 @@ func (a *API) ListConnectorEntities(ctx context.Context, in *driver.ListConnecto
 }
 
 func (a *API) ListConnectors(ctx context.Context, page driver.Page) ([]driver.ConnectorConfiguration, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListConnectors(ctx, page)
 	}
@@ -176,6 +216,9 @@ func (a *API) ListConnectors(ctx context.Context, page driver.Page) ([]driver.Co
 }
 
 func (a *API) ListFlows(ctx context.Context, page driver.Page) ([]driver.Flow, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListFlows(ctx, page)
 	}
@@ -186,6 +229,9 @@ func (a *API) ListFlows(ctx context.Context, page driver.Page) ([]driver.Flow, s
 }
 
 func (a *API) ListTagsForResource(ctx context.Context, resourceArn string) (map[string]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTagsForResource(ctx, resourceArn)
 	}
@@ -198,6 +244,9 @@ func (a *API) ListTagsForResource(ctx context.Context, resourceArn string) (map[
 }
 
 func (a *API) RegisterConnector(ctx context.Context, in *driver.RegisterConnectorInput) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RegisterConnector(ctx, in)
 	}
@@ -208,6 +257,9 @@ func (a *API) RegisterConnector(ctx context.Context, in *driver.RegisterConnecto
 }
 
 func (a *API) StartFlow(ctx context.Context, flowName string) (*driver.Flow, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StartFlow(ctx, flowName)
 	}
@@ -218,6 +270,9 @@ func (a *API) StartFlow(ctx context.Context, flowName string) (*driver.Flow, str
 }
 
 func (a *API) StopFlow(ctx context.Context, flowName string) (*driver.Flow, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StopFlow(ctx, flowName)
 	}
@@ -228,6 +283,9 @@ func (a *API) StopFlow(ctx context.Context, flowName string) (*driver.Flow, erro
 }
 
 func (a *API) TagResource(ctx context.Context, resourceArn string, tags map[string]string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TagResource(ctx, resourceArn, tags)
 	}
@@ -238,6 +296,9 @@ func (a *API) TagResource(ctx context.Context, resourceArn string, tags map[stri
 }
 
 func (a *API) UnregisterConnector(ctx context.Context, label string, forceDelete bool) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UnregisterConnector(ctx, label, forceDelete)
 	}
@@ -248,6 +309,9 @@ func (a *API) UnregisterConnector(ctx context.Context, label string, forceDelete
 }
 
 func (a *API) UntagResource(ctx context.Context, resourceArn string, tagKeys []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UntagResource(ctx, resourceArn, tagKeys)
 	}
@@ -258,6 +322,9 @@ func (a *API) UntagResource(ctx context.Context, resourceArn string, tagKeys []s
 }
 
 func (a *API) UpdateConnectorProfile(ctx context.Context, in *driver.UpdateConnectorProfileInput) (*driver.ConnectorProfile, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateConnectorProfile(ctx, in)
 	}
@@ -270,6 +337,9 @@ func (a *API) UpdateConnectorProfile(ctx context.Context, in *driver.UpdateConne
 }
 
 func (a *API) UpdateConnectorRegistration(ctx context.Context, in *driver.UpdateConnectorRegistrationInput) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateConnectorRegistration(ctx, in)
 	}
@@ -280,6 +350,9 @@ func (a *API) UpdateConnectorRegistration(ctx context.Context, in *driver.Update
 }
 
 func (a *API) UpdateFlow(ctx context.Context, in *driver.UpdateFlowInput) (*driver.Flow, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateFlow(ctx, in)
 	}

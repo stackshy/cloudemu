@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) AddPermission(ctx context.Context, queueURL string, label string, accountIDs []string, actions []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AddPermission(ctx, queueURL, label, accountIDs, actions)
 	}
@@ -40,6 +44,9 @@ func (a *API) AddPermission(ctx context.Context, queueURL string, label string, 
 }
 
 func (a *API) CancelMessageMoveTask(ctx context.Context, taskHandle string) (int64, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CancelMessageMoveTask(ctx, taskHandle)
 	}
@@ -50,6 +57,9 @@ func (a *API) CancelMessageMoveTask(ctx context.Context, taskHandle string) (int
 }
 
 func (a *API) ChangeVisibility(ctx context.Context, queueURL string, receiptHandle string, timeout int) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ChangeVisibility(ctx, queueURL, receiptHandle, timeout)
 	}
@@ -62,6 +72,9 @@ func (a *API) ChangeVisibility(ctx context.Context, queueURL string, receiptHand
 }
 
 func (a *API) CreateQueue(ctx context.Context, cfg driver.QueueConfig) (*driver.QueueInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateQueue(ctx, cfg)
 	}
@@ -72,6 +85,9 @@ func (a *API) CreateQueue(ctx context.Context, cfg driver.QueueConfig) (*driver.
 }
 
 func (a *API) DeleteMessage(ctx context.Context, queueURL string, receiptHandle string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteMessage(ctx, queueURL, receiptHandle)
 	}
@@ -82,6 +98,9 @@ func (a *API) DeleteMessage(ctx context.Context, queueURL string, receiptHandle 
 }
 
 func (a *API) DeleteMessageBatch(ctx context.Context, queue string, entries []driver.BatchDeleteEntry) (*driver.BatchDeleteResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteMessageBatch(ctx, queue, entries)
 	}
@@ -94,6 +113,9 @@ func (a *API) DeleteMessageBatch(ctx context.Context, queue string, entries []dr
 }
 
 func (a *API) DeleteQueue(ctx context.Context, url string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteQueue(ctx, url)
 	}
@@ -104,6 +126,9 @@ func (a *API) DeleteQueue(ctx context.Context, url string) error {
 }
 
 func (a *API) DeliverExternal(ctx context.Context, queueARN string, body string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeliverExternal(ctx, queueARN, body)
 	}
@@ -114,6 +139,9 @@ func (a *API) DeliverExternal(ctx context.Context, queueARN string, body string)
 }
 
 func (a *API) DeliverExternalFIFO(ctx context.Context, queueARN string, body string, groupID string, dedupID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeliverExternalFIFO(ctx, queueARN, body, groupID, dedupID)
 	}
@@ -128,6 +156,9 @@ func (a *API) DeliverExternalFIFO(ctx context.Context, queueARN string, body str
 }
 
 func (a *API) DeliverFromService(ctx context.Context, queueARN string, body string, groupID string, dedupID string, service string, sourceARN string, attrs map[string]driver.MessageAttributeValue) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeliverFromService(ctx, queueARN, body, groupID, dedupID, service, sourceARN, attrs)
 	}
@@ -142,6 +173,9 @@ func (a *API) DeliverFromService(ctx context.Context, queueARN string, body stri
 }
 
 func (a *API) GetQueueAttributes(ctx context.Context, queue string) (*driver.QueueAttributes, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetQueueAttributes(ctx, queue)
 	}
@@ -154,6 +188,9 @@ func (a *API) GetQueueAttributes(ctx context.Context, queue string) (*driver.Que
 }
 
 func (a *API) GetQueueInfo(ctx context.Context, url string) (*driver.QueueInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetQueueInfo(ctx, url)
 	}
@@ -164,6 +201,9 @@ func (a *API) GetQueueInfo(ctx context.Context, url string) (*driver.QueueInfo, 
 }
 
 func (a *API) ListDeadLetterSourceQueues(ctx context.Context, dlqURL string) ([]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListDeadLetterSourceQueues(ctx, dlqURL)
 	}
@@ -174,6 +214,9 @@ func (a *API) ListDeadLetterSourceQueues(ctx context.Context, dlqURL string) ([]
 }
 
 func (a *API) ListMessageMoveTasks(ctx context.Context, sourceARN string, maxResults int) ([]driver.MessageMoveTask, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListMessageMoveTasks(ctx, sourceARN, maxResults)
 	}
@@ -186,6 +229,9 @@ func (a *API) ListMessageMoveTasks(ctx context.Context, sourceARN string, maxRes
 }
 
 func (a *API) ListQueueTags(ctx context.Context, queueURL string) (map[string]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListQueueTags(ctx, queueURL)
 	}
@@ -196,6 +242,9 @@ func (a *API) ListQueueTags(ctx context.Context, queueURL string) (map[string]st
 }
 
 func (a *API) ListQueues(ctx context.Context, prefix string) ([]driver.QueueInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListQueues(ctx, prefix)
 	}
@@ -206,6 +255,9 @@ func (a *API) ListQueues(ctx context.Context, prefix string) ([]driver.QueueInfo
 }
 
 func (a *API) PurgeQueue(ctx context.Context, queue string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PurgeQueue(ctx, queue)
 	}
@@ -216,6 +268,9 @@ func (a *API) PurgeQueue(ctx context.Context, queue string) error {
 }
 
 func (a *API) ReceiveMessages(ctx context.Context, input driver.ReceiveMessageInput) ([]driver.Message, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ReceiveMessages(ctx, input)
 	}
@@ -226,6 +281,9 @@ func (a *API) ReceiveMessages(ctx context.Context, input driver.ReceiveMessageIn
 }
 
 func (a *API) ReceiveMessagesWithOptions(ctx context.Context, queue string, opts driver.ReceiveOptions) ([]driver.Message, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ReceiveMessagesWithOptions(ctx, queue, opts)
 	}
@@ -238,6 +296,9 @@ func (a *API) ReceiveMessagesWithOptions(ctx context.Context, queue string, opts
 }
 
 func (a *API) RemovePermission(ctx context.Context, queueURL string, label string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RemovePermission(ctx, queueURL, label)
 	}
@@ -248,6 +309,9 @@ func (a *API) RemovePermission(ctx context.Context, queueURL string, label strin
 }
 
 func (a *API) SendMessage(ctx context.Context, input driver.SendMessageInput) (*driver.SendMessageOutput, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SendMessage(ctx, input)
 	}
@@ -258,6 +322,9 @@ func (a *API) SendMessage(ctx context.Context, input driver.SendMessageInput) (*
 }
 
 func (a *API) SendMessageBatch(ctx context.Context, queue string, entries []driver.BatchSendEntry) (*driver.BatchSendResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SendMessageBatch(ctx, queue, entries)
 	}
@@ -270,6 +337,9 @@ func (a *API) SendMessageBatch(ctx context.Context, queue string, entries []driv
 }
 
 func (a *API) SetQueueAttributes(ctx context.Context, queue string, attrs map[string]int) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SetQueueAttributes(ctx, queue, attrs)
 	}
@@ -280,6 +350,9 @@ func (a *API) SetQueueAttributes(ctx context.Context, queue string, attrs map[st
 }
 
 func (a *API) SetQueueAttributesRaw(ctx context.Context, queue string, attrs map[string]string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SetQueueAttributesRaw(ctx, queue, attrs)
 	}
@@ -290,6 +363,9 @@ func (a *API) SetQueueAttributesRaw(ctx context.Context, queue string, attrs map
 }
 
 func (a *API) StartMessageMoveTask(ctx context.Context, sourceARN string, destARN string, maxRate int) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StartMessageMoveTask(ctx, sourceARN, destARN, maxRate)
 	}
@@ -304,6 +380,9 @@ func (a *API) StartMessageMoveTask(ctx context.Context, sourceARN string, destAR
 }
 
 func (a *API) TagQueue(ctx context.Context, queueURL string, tags map[string]string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TagQueue(ctx, queueURL, tags)
 	}
@@ -314,6 +393,9 @@ func (a *API) TagQueue(ctx context.Context, queueURL string, tags map[string]str
 }
 
 func (a *API) UntagQueue(ctx context.Context, queueURL string, keys []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UntagQueue(ctx, queueURL, keys)
 	}

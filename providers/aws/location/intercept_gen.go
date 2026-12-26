@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/location/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateGeofenceCollection(ctx context.Context, in *driver.CreateGeofenceCollectionInput) (*driver.GeofenceCollectionInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateGeofenceCollection(ctx, in)
 	}
@@ -38,6 +42,9 @@ func (a *API) CreateGeofenceCollection(ctx context.Context, in *driver.CreateGeo
 }
 
 func (a *API) CreateMap(ctx context.Context, in *driver.CreateMapInput) (*driver.MapInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateMap(ctx, in)
 	}
@@ -48,6 +55,9 @@ func (a *API) CreateMap(ctx context.Context, in *driver.CreateMapInput) (*driver
 }
 
 func (a *API) CreatePlaceIndex(ctx context.Context, in *driver.CreatePlaceIndexInput) (*driver.PlaceIndexInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreatePlaceIndex(ctx, in)
 	}
@@ -58,6 +68,9 @@ func (a *API) CreatePlaceIndex(ctx context.Context, in *driver.CreatePlaceIndexI
 }
 
 func (a *API) CreateRouteCalculator(ctx context.Context, in *driver.CreateRouteCalculatorInput) (*driver.RouteCalculatorInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateRouteCalculator(ctx, in)
 	}
@@ -70,6 +83,9 @@ func (a *API) CreateRouteCalculator(ctx context.Context, in *driver.CreateRouteC
 }
 
 func (a *API) CreateTracker(ctx context.Context, in *driver.CreateTrackerInput) (*driver.TrackerInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateTracker(ctx, in)
 	}
@@ -80,6 +96,9 @@ func (a *API) CreateTracker(ctx context.Context, in *driver.CreateTrackerInput) 
 }
 
 func (a *API) DeleteGeofenceCollection(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteGeofenceCollection(ctx, name)
 	}
@@ -90,6 +109,9 @@ func (a *API) DeleteGeofenceCollection(ctx context.Context, name string) error {
 }
 
 func (a *API) DeleteMap(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteMap(ctx, name)
 	}
@@ -100,6 +122,9 @@ func (a *API) DeleteMap(ctx context.Context, name string) error {
 }
 
 func (a *API) DeletePlaceIndex(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeletePlaceIndex(ctx, name)
 	}
@@ -110,6 +135,9 @@ func (a *API) DeletePlaceIndex(ctx context.Context, name string) error {
 }
 
 func (a *API) DeleteRouteCalculator(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteRouteCalculator(ctx, name)
 	}
@@ -120,6 +148,9 @@ func (a *API) DeleteRouteCalculator(ctx context.Context, name string) error {
 }
 
 func (a *API) DeleteTracker(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteTracker(ctx, name)
 	}
@@ -130,6 +161,9 @@ func (a *API) DeleteTracker(ctx context.Context, name string) error {
 }
 
 func (a *API) DescribeGeofenceCollection(ctx context.Context, name string) (*driver.GeofenceCollectionInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeGeofenceCollection(ctx, name)
 	}
@@ -142,6 +176,9 @@ func (a *API) DescribeGeofenceCollection(ctx context.Context, name string) (*dri
 }
 
 func (a *API) DescribeMap(ctx context.Context, name string) (*driver.MapInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeMap(ctx, name)
 	}
@@ -152,6 +189,9 @@ func (a *API) DescribeMap(ctx context.Context, name string) (*driver.MapInfo, er
 }
 
 func (a *API) DescribePlaceIndex(ctx context.Context, name string) (*driver.PlaceIndexInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribePlaceIndex(ctx, name)
 	}
@@ -162,6 +202,9 @@ func (a *API) DescribePlaceIndex(ctx context.Context, name string) (*driver.Plac
 }
 
 func (a *API) DescribeRouteCalculator(ctx context.Context, name string) (*driver.RouteCalculatorInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeRouteCalculator(ctx, name)
 	}
@@ -174,6 +217,9 @@ func (a *API) DescribeRouteCalculator(ctx context.Context, name string) (*driver
 }
 
 func (a *API) DescribeTracker(ctx context.Context, name string) (*driver.TrackerInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DescribeTracker(ctx, name)
 	}
@@ -184,6 +230,9 @@ func (a *API) DescribeTracker(ctx context.Context, name string) (*driver.Tracker
 }
 
 func (a *API) ListGeofenceCollections(ctx context.Context, page driver.Page) ([]driver.GeofenceCollectionInfo, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListGeofenceCollections(ctx, page)
 	}
@@ -196,6 +245,9 @@ func (a *API) ListGeofenceCollections(ctx context.Context, page driver.Page) ([]
 }
 
 func (a *API) ListMaps(ctx context.Context, page driver.Page) ([]driver.MapInfo, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListMaps(ctx, page)
 	}
@@ -206,6 +258,9 @@ func (a *API) ListMaps(ctx context.Context, page driver.Page) ([]driver.MapInfo,
 }
 
 func (a *API) ListPlaceIndexes(ctx context.Context, page driver.Page) ([]driver.PlaceIndexInfo, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListPlaceIndexes(ctx, page)
 	}
@@ -218,6 +273,9 @@ func (a *API) ListPlaceIndexes(ctx context.Context, page driver.Page) ([]driver.
 }
 
 func (a *API) ListRouteCalculators(ctx context.Context, page driver.Page) ([]driver.RouteCalculatorInfo, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListRouteCalculators(ctx, page)
 	}
@@ -230,6 +288,9 @@ func (a *API) ListRouteCalculators(ctx context.Context, page driver.Page) ([]dri
 }
 
 func (a *API) ListTagsForResource(ctx context.Context, resourceARN string) (map[string]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTagsForResource(ctx, resourceARN)
 	}
@@ -242,6 +303,9 @@ func (a *API) ListTagsForResource(ctx context.Context, resourceARN string) (map[
 }
 
 func (a *API) ListTrackers(ctx context.Context, page driver.Page) ([]driver.TrackerInfo, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTrackers(ctx, page)
 	}
@@ -252,6 +316,9 @@ func (a *API) ListTrackers(ctx context.Context, page driver.Page) ([]driver.Trac
 }
 
 func (a *API) TagResource(ctx context.Context, resourceARN string, tags map[string]string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TagResource(ctx, resourceARN, tags)
 	}
@@ -262,6 +329,9 @@ func (a *API) TagResource(ctx context.Context, resourceARN string, tags map[stri
 }
 
 func (a *API) UntagResource(ctx context.Context, resourceARN string, tagKeys []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UntagResource(ctx, resourceARN, tagKeys)
 	}
@@ -272,6 +342,9 @@ func (a *API) UntagResource(ctx context.Context, resourceARN string, tagKeys []s
 }
 
 func (a *API) UpdateGeofenceCollection(ctx context.Context, in *driver.UpdateGeofenceCollectionInput) (*driver.GeofenceCollectionInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateGeofenceCollection(ctx, in)
 	}
@@ -284,6 +357,9 @@ func (a *API) UpdateGeofenceCollection(ctx context.Context, in *driver.UpdateGeo
 }
 
 func (a *API) UpdateMap(ctx context.Context, in *driver.UpdateMapInput) (*driver.MapInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateMap(ctx, in)
 	}
@@ -294,6 +370,9 @@ func (a *API) UpdateMap(ctx context.Context, in *driver.UpdateMapInput) (*driver
 }
 
 func (a *API) UpdatePlaceIndex(ctx context.Context, in *driver.UpdatePlaceIndexInput) (*driver.PlaceIndexInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdatePlaceIndex(ctx, in)
 	}
@@ -304,6 +383,9 @@ func (a *API) UpdatePlaceIndex(ctx context.Context, in *driver.UpdatePlaceIndexI
 }
 
 func (a *API) UpdateRouteCalculator(ctx context.Context, in *driver.UpdateRouteCalculatorInput) (*driver.RouteCalculatorInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateRouteCalculator(ctx, in)
 	}
@@ -316,6 +398,9 @@ func (a *API) UpdateRouteCalculator(ctx context.Context, in *driver.UpdateRouteC
 }
 
 func (a *API) UpdateTracker(ctx context.Context, in *driver.UpdateTrackerInput) (*driver.TrackerInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateTracker(ctx, in)
 	}

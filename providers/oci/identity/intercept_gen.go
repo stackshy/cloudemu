@@ -8,12 +8,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -27,6 +28,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) AddRoleToInstanceProfile(ctx context.Context, arg1 string, arg2 string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AddRoleToInstanceProfile(ctx, arg1, arg2)
 	}
@@ -37,6 +41,9 @@ func (a *API) AddRoleToInstanceProfile(ctx context.Context, arg1 string, arg2 st
 }
 
 func (a *API) AddUserToGroup(ctx context.Context, userName string, groupName string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AddUserToGroup(ctx, userName, groupName)
 	}
@@ -47,6 +54,9 @@ func (a *API) AddUserToGroup(ctx context.Context, userName string, groupName str
 }
 
 func (a *API) AttachRolePolicy(ctx context.Context, arg1 string, arg2 string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AttachRolePolicy(ctx, arg1, arg2)
 	}
@@ -57,6 +67,9 @@ func (a *API) AttachRolePolicy(ctx context.Context, arg1 string, arg2 string) er
 }
 
 func (a *API) AttachUserPolicy(ctx context.Context, arg1 string, arg2 string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.AttachUserPolicy(ctx, arg1, arg2)
 	}
@@ -67,6 +80,9 @@ func (a *API) AttachUserPolicy(ctx context.Context, arg1 string, arg2 string) er
 }
 
 func (a *API) CheckPermission(ctx context.Context, arg1 string, action string, resource string) (bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CheckPermission(ctx, arg1, action, resource)
 	}
@@ -79,6 +95,9 @@ func (a *API) CheckPermission(ctx context.Context, arg1 string, action string, r
 }
 
 func (a *API) CreateAccessKey(ctx context.Context, cfg driver.AccessKeyConfig) (*driver.AccessKeyInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateAccessKey(ctx, cfg)
 	}
@@ -89,6 +108,9 @@ func (a *API) CreateAccessKey(ctx context.Context, cfg driver.AccessKeyConfig) (
 }
 
 func (a *API) CreateCompartment(ctx context.Context, spec CompartmentSpec) (*CompartmentInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateCompartment(ctx, spec)
 	}
@@ -99,6 +121,9 @@ func (a *API) CreateCompartment(ctx context.Context, spec CompartmentSpec) (*Com
 }
 
 func (a *API) CreateGroup(ctx context.Context, cfg driver.GroupConfig) (*driver.GroupInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateGroup(ctx, cfg)
 	}
@@ -109,6 +134,9 @@ func (a *API) CreateGroup(ctx context.Context, cfg driver.GroupConfig) (*driver.
 }
 
 func (a *API) CreateInstanceProfile(ctx context.Context, arg1 driver.InstanceProfileConfig) (*driver.InstanceProfileInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateInstanceProfile(ctx, arg1)
 	}
@@ -121,6 +149,9 @@ func (a *API) CreateInstanceProfile(ctx context.Context, arg1 driver.InstancePro
 }
 
 func (a *API) CreateOCIDynamicGroup(ctx context.Context, spec DynamicGroupSpec) (*DynamicGroupInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateOCIDynamicGroup(ctx, spec)
 	}
@@ -131,6 +162,9 @@ func (a *API) CreateOCIDynamicGroup(ctx context.Context, spec DynamicGroupSpec) 
 }
 
 func (a *API) CreateOCIGroup(ctx context.Context, spec PrincipalSpec) (*PrincipalInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateOCIGroup(ctx, spec)
 	}
@@ -141,6 +175,9 @@ func (a *API) CreateOCIGroup(ctx context.Context, spec PrincipalSpec) (*Principa
 }
 
 func (a *API) CreateOCIGroupMembership(ctx context.Context, userID string, groupID string) (*MembershipInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateOCIGroupMembership(ctx, userID, groupID)
 	}
@@ -153,6 +190,9 @@ func (a *API) CreateOCIGroupMembership(ctx context.Context, userID string, group
 }
 
 func (a *API) CreateOCIUser(ctx context.Context, spec PrincipalSpec) (*PrincipalInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateOCIUser(ctx, spec)
 	}
@@ -163,6 +203,9 @@ func (a *API) CreateOCIUser(ctx context.Context, spec PrincipalSpec) (*Principal
 }
 
 func (a *API) CreatePolicy(ctx context.Context, cfg driver.PolicyConfig) (*driver.PolicyInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreatePolicy(ctx, cfg)
 	}
@@ -173,6 +216,9 @@ func (a *API) CreatePolicy(ctx context.Context, cfg driver.PolicyConfig) (*drive
 }
 
 func (a *API) CreatePolicyVersion(ctx context.Context, cfg driver.PolicyVersionConfig) (*driver.PolicyVersionInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreatePolicyVersion(ctx, cfg)
 	}
@@ -185,6 +231,9 @@ func (a *API) CreatePolicyVersion(ctx context.Context, cfg driver.PolicyVersionC
 }
 
 func (a *API) CreateRole(ctx context.Context, cfg driver.RoleConfig) (*driver.RoleInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateRole(ctx, cfg)
 	}
@@ -195,6 +244,9 @@ func (a *API) CreateRole(ctx context.Context, cfg driver.RoleConfig) (*driver.Ro
 }
 
 func (a *API) CreateStatementPolicy(ctx context.Context, spec *PolicySpec) (*StatementPolicyInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateStatementPolicy(ctx, spec)
 	}
@@ -207,6 +259,9 @@ func (a *API) CreateStatementPolicy(ctx context.Context, spec *PolicySpec) (*Sta
 }
 
 func (a *API) CreateUser(ctx context.Context, cfg driver.UserConfig) (*driver.UserInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateUser(ctx, cfg)
 	}
@@ -217,6 +272,9 @@ func (a *API) CreateUser(ctx context.Context, cfg driver.UserConfig) (*driver.Us
 }
 
 func (a *API) DeleteAPIKey(ctx context.Context, userID string, fp string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteAPIKey(ctx, userID, fp)
 	}
@@ -227,6 +285,9 @@ func (a *API) DeleteAPIKey(ctx context.Context, userID string, fp string) error 
 }
 
 func (a *API) DeleteAccessKey(ctx context.Context, userName string, accessKeyID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteAccessKey(ctx, userName, accessKeyID)
 	}
@@ -237,6 +298,9 @@ func (a *API) DeleteAccessKey(ctx context.Context, userName string, accessKeyID 
 }
 
 func (a *API) DeleteCompartment(ctx context.Context, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteCompartment(ctx, id)
 	}
@@ -247,6 +311,9 @@ func (a *API) DeleteCompartment(ctx context.Context, id string) error {
 }
 
 func (a *API) DeleteGroup(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteGroup(ctx, name)
 	}
@@ -257,6 +324,9 @@ func (a *API) DeleteGroup(ctx context.Context, name string) error {
 }
 
 func (a *API) DeleteInstanceProfile(ctx context.Context, arg1 string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteInstanceProfile(ctx, arg1)
 	}
@@ -267,6 +337,9 @@ func (a *API) DeleteInstanceProfile(ctx context.Context, arg1 string) error {
 }
 
 func (a *API) DeleteOCIDynamicGroup(ctx context.Context, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteOCIDynamicGroup(ctx, id)
 	}
@@ -277,6 +350,9 @@ func (a *API) DeleteOCIDynamicGroup(ctx context.Context, id string) error {
 }
 
 func (a *API) DeleteOCIGroup(ctx context.Context, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteOCIGroup(ctx, id)
 	}
@@ -287,6 +363,9 @@ func (a *API) DeleteOCIGroup(ctx context.Context, id string) error {
 }
 
 func (a *API) DeleteOCIGroupMembership(ctx context.Context, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteOCIGroupMembership(ctx, id)
 	}
@@ -297,6 +376,9 @@ func (a *API) DeleteOCIGroupMembership(ctx context.Context, id string) error {
 }
 
 func (a *API) DeleteOCIUser(ctx context.Context, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteOCIUser(ctx, id)
 	}
@@ -307,6 +389,9 @@ func (a *API) DeleteOCIUser(ctx context.Context, id string) error {
 }
 
 func (a *API) DeletePolicy(ctx context.Context, arn string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeletePolicy(ctx, arn)
 	}
@@ -317,6 +402,9 @@ func (a *API) DeletePolicy(ctx context.Context, arn string) error {
 }
 
 func (a *API) DeletePolicyVersion(ctx context.Context, policyARN string, versionID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeletePolicyVersion(ctx, policyARN, versionID)
 	}
@@ -327,6 +415,9 @@ func (a *API) DeletePolicyVersion(ctx context.Context, policyARN string, version
 }
 
 func (a *API) DeleteRole(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteRole(ctx, name)
 	}
@@ -337,6 +428,9 @@ func (a *API) DeleteRole(ctx context.Context, name string) error {
 }
 
 func (a *API) DeleteStatementPolicy(ctx context.Context, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteStatementPolicy(ctx, id)
 	}
@@ -347,6 +441,9 @@ func (a *API) DeleteStatementPolicy(ctx context.Context, id string) error {
 }
 
 func (a *API) DeleteUser(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteUser(ctx, name)
 	}
@@ -357,6 +454,9 @@ func (a *API) DeleteUser(ctx context.Context, name string) error {
 }
 
 func (a *API) DetachRolePolicy(ctx context.Context, arg1 string, arg2 string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DetachRolePolicy(ctx, arg1, arg2)
 	}
@@ -367,6 +467,9 @@ func (a *API) DetachRolePolicy(ctx context.Context, arg1 string, arg2 string) er
 }
 
 func (a *API) DetachUserPolicy(ctx context.Context, arg1 string, arg2 string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DetachUserPolicy(ctx, arg1, arg2)
 	}
@@ -377,6 +480,9 @@ func (a *API) DetachUserPolicy(ctx context.Context, arg1 string, arg2 string) er
 }
 
 func (a *API) Evaluate(ctx context.Context, req *AccessRequest) (bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.Evaluate(ctx, req)
 	}
@@ -387,6 +493,9 @@ func (a *API) Evaluate(ctx context.Context, req *AccessRequest) (bool, error) {
 }
 
 func (a *API) GetCompartment(ctx context.Context, id string) (*CompartmentInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetCompartment(ctx, id)
 	}
@@ -397,6 +506,9 @@ func (a *API) GetCompartment(ctx context.Context, id string) (*CompartmentInfo, 
 }
 
 func (a *API) GetGroup(ctx context.Context, name string) (*driver.GroupInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetGroup(ctx, name)
 	}
@@ -407,6 +519,9 @@ func (a *API) GetGroup(ctx context.Context, name string) (*driver.GroupInfo, err
 }
 
 func (a *API) GetInstanceProfile(ctx context.Context, arg1 string) (*driver.InstanceProfileInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetInstanceProfile(ctx, arg1)
 	}
@@ -419,6 +534,9 @@ func (a *API) GetInstanceProfile(ctx context.Context, arg1 string) (*driver.Inst
 }
 
 func (a *API) GetOCIDynamicGroup(ctx context.Context, id string) (*DynamicGroupInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetOCIDynamicGroup(ctx, id)
 	}
@@ -429,6 +547,9 @@ func (a *API) GetOCIDynamicGroup(ctx context.Context, id string) (*DynamicGroupI
 }
 
 func (a *API) GetOCIGroup(ctx context.Context, id string) (*PrincipalInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetOCIGroup(ctx, id)
 	}
@@ -439,6 +560,9 @@ func (a *API) GetOCIGroup(ctx context.Context, id string) (*PrincipalInfo, error
 }
 
 func (a *API) GetOCIGroupMembership(ctx context.Context, id string) (*MembershipInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetOCIGroupMembership(ctx, id)
 	}
@@ -449,6 +573,9 @@ func (a *API) GetOCIGroupMembership(ctx context.Context, id string) (*Membership
 }
 
 func (a *API) GetOCIUser(ctx context.Context, id string) (*PrincipalInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetOCIUser(ctx, id)
 	}
@@ -459,6 +586,9 @@ func (a *API) GetOCIUser(ctx context.Context, id string) (*PrincipalInfo, error)
 }
 
 func (a *API) GetPolicy(ctx context.Context, arn string) (*driver.PolicyInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetPolicy(ctx, arn)
 	}
@@ -469,6 +599,9 @@ func (a *API) GetPolicy(ctx context.Context, arn string) (*driver.PolicyInfo, er
 }
 
 func (a *API) GetPolicyVersion(ctx context.Context, policyARN string, versionID string) (*driver.PolicyVersionInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetPolicyVersion(ctx, policyARN, versionID)
 	}
@@ -481,6 +614,9 @@ func (a *API) GetPolicyVersion(ctx context.Context, policyARN string, versionID 
 }
 
 func (a *API) GetRole(ctx context.Context, name string) (*driver.RoleInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetRole(ctx, name)
 	}
@@ -491,6 +627,9 @@ func (a *API) GetRole(ctx context.Context, name string) (*driver.RoleInfo, error
 }
 
 func (a *API) GetStatementPolicy(ctx context.Context, id string) (*StatementPolicyInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetStatementPolicy(ctx, id)
 	}
@@ -501,6 +640,9 @@ func (a *API) GetStatementPolicy(ctx context.Context, id string) (*StatementPoli
 }
 
 func (a *API) GetUser(ctx context.Context, name string) (*driver.UserInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetUser(ctx, name)
 	}
@@ -511,6 +653,9 @@ func (a *API) GetUser(ctx context.Context, name string) (*driver.UserInfo, error
 }
 
 func (a *API) ListAPIKeys(ctx context.Context, userID string) ([]driver.APIKeyInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListAPIKeys(ctx, userID)
 	}
@@ -521,6 +666,9 @@ func (a *API) ListAPIKeys(ctx context.Context, userID string) ([]driver.APIKeyIn
 }
 
 func (a *API) ListAccessKeys(ctx context.Context, userName string) ([]driver.AccessKeyInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListAccessKeys(ctx, userName)
 	}
@@ -531,6 +679,9 @@ func (a *API) ListAccessKeys(ctx context.Context, userName string) ([]driver.Acc
 }
 
 func (a *API) ListAttachedRolePolicies(ctx context.Context, arg1 string) ([]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListAttachedRolePolicies(ctx, arg1)
 	}
@@ -541,6 +692,9 @@ func (a *API) ListAttachedRolePolicies(ctx context.Context, arg1 string) ([]stri
 }
 
 func (a *API) ListAttachedUserPolicies(ctx context.Context, arg1 string) ([]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListAttachedUserPolicies(ctx, arg1)
 	}
@@ -551,6 +705,9 @@ func (a *API) ListAttachedUserPolicies(ctx context.Context, arg1 string) ([]stri
 }
 
 func (a *API) ListCompartments(ctx context.Context, parentID string, inSubtree bool) ([]CompartmentInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListCompartments(ctx, parentID, inSubtree)
 	}
@@ -563,6 +720,9 @@ func (a *API) ListCompartments(ctx context.Context, parentID string, inSubtree b
 }
 
 func (a *API) ListGroups(ctx context.Context) ([]driver.GroupInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListGroups(ctx)
 	}
@@ -573,6 +733,9 @@ func (a *API) ListGroups(ctx context.Context) ([]driver.GroupInfo, error) {
 }
 
 func (a *API) ListGroupsForUser(ctx context.Context, userName string) ([]driver.GroupInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListGroupsForUser(ctx, userName)
 	}
@@ -583,6 +746,9 @@ func (a *API) ListGroupsForUser(ctx context.Context, userName string) ([]driver.
 }
 
 func (a *API) ListInstanceProfiles(ctx context.Context) ([]driver.InstanceProfileInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListInstanceProfiles(ctx)
 	}
@@ -595,6 +761,9 @@ func (a *API) ListInstanceProfiles(ctx context.Context) ([]driver.InstanceProfil
 }
 
 func (a *API) ListOCIDynamicGroups(ctx context.Context, compartmentID string) ([]DynamicGroupInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListOCIDynamicGroups(ctx, compartmentID)
 	}
@@ -607,6 +776,9 @@ func (a *API) ListOCIDynamicGroups(ctx context.Context, compartmentID string) ([
 }
 
 func (a *API) ListOCIGroupMemberships(ctx context.Context, compartmentID string, userID string, groupID string) ([]MembershipInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListOCIGroupMemberships(ctx, compartmentID, userID, groupID)
 	}
@@ -621,6 +793,9 @@ func (a *API) ListOCIGroupMemberships(ctx context.Context, compartmentID string,
 }
 
 func (a *API) ListOCIGroups(ctx context.Context, compartmentID string) ([]PrincipalInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListOCIGroups(ctx, compartmentID)
 	}
@@ -631,6 +806,9 @@ func (a *API) ListOCIGroups(ctx context.Context, compartmentID string) ([]Princi
 }
 
 func (a *API) ListOCIUsers(ctx context.Context, compartmentID string) ([]PrincipalInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListOCIUsers(ctx, compartmentID)
 	}
@@ -641,6 +819,9 @@ func (a *API) ListOCIUsers(ctx context.Context, compartmentID string) ([]Princip
 }
 
 func (a *API) ListPolicies(ctx context.Context) ([]driver.PolicyInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListPolicies(ctx)
 	}
@@ -651,6 +832,9 @@ func (a *API) ListPolicies(ctx context.Context) ([]driver.PolicyInfo, error) {
 }
 
 func (a *API) ListPolicyVersions(ctx context.Context, policyARN string) ([]driver.PolicyVersionInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListPolicyVersions(ctx, policyARN)
 	}
@@ -663,6 +847,9 @@ func (a *API) ListPolicyVersions(ctx context.Context, policyARN string) ([]drive
 }
 
 func (a *API) ListRoles(ctx context.Context) ([]driver.RoleInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListRoles(ctx)
 	}
@@ -673,6 +860,9 @@ func (a *API) ListRoles(ctx context.Context) ([]driver.RoleInfo, error) {
 }
 
 func (a *API) ListStatementPolicies(ctx context.Context, compartmentID string) ([]StatementPolicyInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListStatementPolicies(ctx, compartmentID)
 	}
@@ -685,6 +875,9 @@ func (a *API) ListStatementPolicies(ctx context.Context, compartmentID string) (
 }
 
 func (a *API) ListUsers(ctx context.Context) ([]driver.UserInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListUsers(ctx)
 	}
@@ -695,6 +888,9 @@ func (a *API) ListUsers(ctx context.Context) ([]driver.UserInfo, error) {
 }
 
 func (a *API) RemoveRoleFromInstanceProfile(ctx context.Context, arg1 string, arg2 string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RemoveRoleFromInstanceProfile(ctx, arg1, arg2)
 	}
@@ -705,6 +901,9 @@ func (a *API) RemoveRoleFromInstanceProfile(ctx context.Context, arg1 string, ar
 }
 
 func (a *API) RemoveUserFromGroup(ctx context.Context, userName string, groupName string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RemoveUserFromGroup(ctx, userName, groupName)
 	}
@@ -715,6 +914,9 @@ func (a *API) RemoveUserFromGroup(ctx context.Context, userName string, groupNam
 }
 
 func (a *API) SetDefaultPolicyVersion(ctx context.Context, policyARN string, versionID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SetDefaultPolicyVersion(ctx, policyARN, versionID)
 	}
@@ -725,6 +927,9 @@ func (a *API) SetDefaultPolicyVersion(ctx context.Context, policyARN string, ver
 }
 
 func (a *API) SigningKey(ctx context.Context, keyID string) (*rsa.PublicKey, bool) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.SigningKey(ctx, keyID)
 	}
@@ -735,6 +940,9 @@ func (a *API) SigningKey(ctx context.Context, keyID string) (*rsa.PublicKey, boo
 }
 
 func (a *API) UpdateCompartment(ctx context.Context, id string, upd Update) (*CompartmentInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateCompartment(ctx, id, upd)
 	}
@@ -745,6 +953,9 @@ func (a *API) UpdateCompartment(ctx context.Context, id string, upd Update) (*Co
 }
 
 func (a *API) UpdateOCIDynamicGroup(ctx context.Context, id string, upd DynamicGroupUpdate) (*DynamicGroupInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateOCIDynamicGroup(ctx, id, upd)
 	}
@@ -757,6 +968,9 @@ func (a *API) UpdateOCIDynamicGroup(ctx context.Context, id string, upd DynamicG
 }
 
 func (a *API) UpdateOCIGroup(ctx context.Context, id string, upd Update) (*PrincipalInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateOCIGroup(ctx, id, upd)
 	}
@@ -767,6 +981,9 @@ func (a *API) UpdateOCIGroup(ctx context.Context, id string, upd Update) (*Princ
 }
 
 func (a *API) UpdateOCIUser(ctx context.Context, id string, upd Update) (*PrincipalInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateOCIUser(ctx, id, upd)
 	}
@@ -777,6 +994,9 @@ func (a *API) UpdateOCIUser(ctx context.Context, id string, upd Update) (*Princi
 }
 
 func (a *API) UpdateStatementPolicy(ctx context.Context, id string, upd PolicyUpdate) (*StatementPolicyInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateStatementPolicy(ctx, id, upd)
 	}
@@ -789,6 +1009,9 @@ func (a *API) UpdateStatementPolicy(ctx context.Context, id string, upd PolicyUp
 }
 
 func (a *API) UploadAPIKey(ctx context.Context, userID string, keyPEM string) (*driver.APIKeyInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UploadAPIKey(ctx, userID, keyPEM)
 	}

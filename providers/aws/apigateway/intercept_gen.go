@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/apigateway/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateAPIKey(ctx context.Context, in *driver.CreateAPIKeyInput) (*driver.APIKey, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateAPIKey(ctx, in)
 	}
@@ -36,6 +40,9 @@ func (a *API) CreateAPIKey(ctx context.Context, in *driver.CreateAPIKeyInput) (*
 }
 
 func (a *API) CreateAuthorizer(ctx context.Context, restAPIID string, in *driver.CreateAuthorizerInput) (*driver.Authorizer, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateAuthorizer(ctx, restAPIID, in)
 	}
@@ -48,6 +55,9 @@ func (a *API) CreateAuthorizer(ctx context.Context, restAPIID string, in *driver
 }
 
 func (a *API) CreateBasePathMapping(ctx context.Context, domain string, in driver.BasePathMapping) (*driver.BasePathMapping, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateBasePathMapping(ctx, domain, in)
 	}
@@ -60,6 +70,9 @@ func (a *API) CreateBasePathMapping(ctx context.Context, domain string, in drive
 }
 
 func (a *API) CreateDeployment(ctx context.Context, restAPIID string, in driver.CreateDeploymentInput) (*driver.Deployment, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateDeployment(ctx, restAPIID, in)
 	}
@@ -72,6 +85,9 @@ func (a *API) CreateDeployment(ctx context.Context, restAPIID string, in driver.
 }
 
 func (a *API) CreateDocumentationPart(ctx context.Context, restAPIID string, in *driver.CreateDocumentationPartInput) (*driver.DocumentationPart, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateDocumentationPart(ctx, restAPIID, in)
 	}
@@ -84,6 +100,9 @@ func (a *API) CreateDocumentationPart(ctx context.Context, restAPIID string, in 
 }
 
 func (a *API) CreateDocumentationVersion(ctx context.Context, restAPIID string, in driver.CreateDocumentationVersionInput) (*driver.DocumentationVersion, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateDocumentationVersion(ctx, restAPIID, in)
 	}
@@ -96,6 +115,9 @@ func (a *API) CreateDocumentationVersion(ctx context.Context, restAPIID string, 
 }
 
 func (a *API) CreateDomainName(ctx context.Context, in *driver.CreateDomainNameInput) (*driver.DomainName, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateDomainName(ctx, in)
 	}
@@ -106,6 +128,9 @@ func (a *API) CreateDomainName(ctx context.Context, in *driver.CreateDomainNameI
 }
 
 func (a *API) CreateModel(ctx context.Context, restAPIID string, in *driver.CreateModelInput) (*driver.Model, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateModel(ctx, restAPIID, in)
 	}
@@ -116,6 +141,9 @@ func (a *API) CreateModel(ctx context.Context, restAPIID string, in *driver.Crea
 }
 
 func (a *API) CreateRequestValidator(ctx context.Context, restAPIID string, in *driver.CreateRequestValidatorInput) (*driver.RequestValidator, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateRequestValidator(ctx, restAPIID, in)
 	}
@@ -128,6 +156,9 @@ func (a *API) CreateRequestValidator(ctx context.Context, restAPIID string, in *
 }
 
 func (a *API) CreateResource(ctx context.Context, restAPIID string, parentID string, pathPart string) (*driver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateResource(ctx, restAPIID, parentID, pathPart)
 	}
@@ -142,6 +173,9 @@ func (a *API) CreateResource(ctx context.Context, restAPIID string, parentID str
 }
 
 func (a *API) CreateRestAPI(ctx context.Context, in *driver.CreateRestAPIInput) (*driver.RestAPI, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateRestAPI(ctx, in)
 	}
@@ -152,6 +186,9 @@ func (a *API) CreateRestAPI(ctx context.Context, in *driver.CreateRestAPIInput) 
 }
 
 func (a *API) CreateStage(ctx context.Context, restAPIID string, in driver.CreateStageInput) (*driver.Stage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateStage(ctx, restAPIID, in)
 	}
@@ -162,6 +199,9 @@ func (a *API) CreateStage(ctx context.Context, restAPIID string, in driver.Creat
 }
 
 func (a *API) CreateUsagePlan(ctx context.Context, in *driver.CreateUsagePlanInput) (*driver.UsagePlan, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateUsagePlan(ctx, in)
 	}
@@ -172,6 +212,9 @@ func (a *API) CreateUsagePlan(ctx context.Context, in *driver.CreateUsagePlanInp
 }
 
 func (a *API) CreateUsagePlanKey(ctx context.Context, planID string, keyID string, keyType string) (*driver.UsagePlanKey, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateUsagePlanKey(ctx, planID, keyID, keyType)
 	}
@@ -184,6 +227,9 @@ func (a *API) CreateUsagePlanKey(ctx context.Context, planID string, keyID strin
 }
 
 func (a *API) CreateVpcLink(ctx context.Context, in *driver.CreateVpcLinkInput) (*driver.VpcLink, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateVpcLink(ctx, in)
 	}
@@ -194,6 +240,9 @@ func (a *API) CreateVpcLink(ctx context.Context, in *driver.CreateVpcLinkInput) 
 }
 
 func (a *API) DeleteAPIKey(ctx context.Context, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteAPIKey(ctx, id)
 	}
@@ -204,6 +253,9 @@ func (a *API) DeleteAPIKey(ctx context.Context, id string) error {
 }
 
 func (a *API) DeleteAuthorizer(ctx context.Context, restAPIID string, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteAuthorizer(ctx, restAPIID, id)
 	}
@@ -214,6 +266,9 @@ func (a *API) DeleteAuthorizer(ctx context.Context, restAPIID string, id string)
 }
 
 func (a *API) DeleteBasePathMapping(ctx context.Context, domain string, basePath string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteBasePathMapping(ctx, domain, basePath)
 	}
@@ -224,6 +279,9 @@ func (a *API) DeleteBasePathMapping(ctx context.Context, domain string, basePath
 }
 
 func (a *API) DeleteClientCertificate(ctx context.Context, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteClientCertificate(ctx, id)
 	}
@@ -234,6 +292,9 @@ func (a *API) DeleteClientCertificate(ctx context.Context, id string) error {
 }
 
 func (a *API) DeleteDeployment(ctx context.Context, restAPIID string, deploymentID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteDeployment(ctx, restAPIID, deploymentID)
 	}
@@ -244,6 +305,9 @@ func (a *API) DeleteDeployment(ctx context.Context, restAPIID string, deployment
 }
 
 func (a *API) DeleteDocumentationPart(ctx context.Context, restAPIID string, partID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteDocumentationPart(ctx, restAPIID, partID)
 	}
@@ -254,6 +318,9 @@ func (a *API) DeleteDocumentationPart(ctx context.Context, restAPIID string, par
 }
 
 func (a *API) DeleteDocumentationVersion(ctx context.Context, restAPIID string, version string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteDocumentationVersion(ctx, restAPIID, version)
 	}
@@ -264,6 +331,9 @@ func (a *API) DeleteDocumentationVersion(ctx context.Context, restAPIID string, 
 }
 
 func (a *API) DeleteDomainName(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteDomainName(ctx, name)
 	}
@@ -274,6 +344,9 @@ func (a *API) DeleteDomainName(ctx context.Context, name string) error {
 }
 
 func (a *API) DeleteGatewayResponse(ctx context.Context, restAPIID string, responseType string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteGatewayResponse(ctx, restAPIID, responseType)
 	}
@@ -284,6 +357,9 @@ func (a *API) DeleteGatewayResponse(ctx context.Context, restAPIID string, respo
 }
 
 func (a *API) DeleteIntegration(ctx context.Context, restAPIID string, resourceID string, httpMethod string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteIntegration(ctx, restAPIID, resourceID, httpMethod)
 	}
@@ -298,6 +374,9 @@ func (a *API) DeleteIntegration(ctx context.Context, restAPIID string, resourceI
 }
 
 func (a *API) DeleteIntegrationResponse(ctx context.Context, restAPIID string, resourceID string, httpMethod string, statusCode string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteIntegrationResponse(ctx, restAPIID, resourceID, httpMethod, statusCode)
 	}
@@ -312,6 +391,9 @@ func (a *API) DeleteIntegrationResponse(ctx context.Context, restAPIID string, r
 }
 
 func (a *API) DeleteMethod(ctx context.Context, restAPIID string, resourceID string, httpMethod string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteMethod(ctx, restAPIID, resourceID, httpMethod)
 	}
@@ -324,6 +406,9 @@ func (a *API) DeleteMethod(ctx context.Context, restAPIID string, resourceID str
 }
 
 func (a *API) DeleteMethodResponse(ctx context.Context, restAPIID string, resourceID string, httpMethod string, statusCode string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteMethodResponse(ctx, restAPIID, resourceID, httpMethod, statusCode)
 	}
@@ -338,6 +423,9 @@ func (a *API) DeleteMethodResponse(ctx context.Context, restAPIID string, resour
 }
 
 func (a *API) DeleteModel(ctx context.Context, restAPIID string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteModel(ctx, restAPIID, name)
 	}
@@ -348,6 +436,9 @@ func (a *API) DeleteModel(ctx context.Context, restAPIID string, name string) er
 }
 
 func (a *API) DeleteRequestValidator(ctx context.Context, restAPIID string, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteRequestValidator(ctx, restAPIID, id)
 	}
@@ -358,6 +449,9 @@ func (a *API) DeleteRequestValidator(ctx context.Context, restAPIID string, id s
 }
 
 func (a *API) DeleteResource(ctx context.Context, restAPIID string, resourceID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteResource(ctx, restAPIID, resourceID)
 	}
@@ -368,6 +462,9 @@ func (a *API) DeleteResource(ctx context.Context, restAPIID string, resourceID s
 }
 
 func (a *API) DeleteRestAPI(ctx context.Context, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteRestAPI(ctx, id)
 	}
@@ -378,6 +475,9 @@ func (a *API) DeleteRestAPI(ctx context.Context, id string) error {
 }
 
 func (a *API) DeleteStage(ctx context.Context, restAPIID string, stageName string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteStage(ctx, restAPIID, stageName)
 	}
@@ -388,6 +488,9 @@ func (a *API) DeleteStage(ctx context.Context, restAPIID string, stageName strin
 }
 
 func (a *API) DeleteUsagePlan(ctx context.Context, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteUsagePlan(ctx, id)
 	}
@@ -398,6 +501,9 @@ func (a *API) DeleteUsagePlan(ctx context.Context, id string) error {
 }
 
 func (a *API) DeleteUsagePlanKey(ctx context.Context, planID string, keyID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteUsagePlanKey(ctx, planID, keyID)
 	}
@@ -408,6 +514,9 @@ func (a *API) DeleteUsagePlanKey(ctx context.Context, planID string, keyID strin
 }
 
 func (a *API) DeleteVpcLink(ctx context.Context, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteVpcLink(ctx, id)
 	}
@@ -418,6 +527,9 @@ func (a *API) DeleteVpcLink(ctx context.Context, id string) error {
 }
 
 func (a *API) GenerateClientCertificate(ctx context.Context, in driver.GenerateClientCertificateInput) (*driver.ClientCertificate, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GenerateClientCertificate(ctx, in)
 	}
@@ -430,6 +542,9 @@ func (a *API) GenerateClientCertificate(ctx context.Context, in driver.GenerateC
 }
 
 func (a *API) GetAPIKey(ctx context.Context, id string, includeValue bool) (*driver.APIKey, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetAPIKey(ctx, id, includeValue)
 	}
@@ -440,6 +555,9 @@ func (a *API) GetAPIKey(ctx context.Context, id string, includeValue bool) (*dri
 }
 
 func (a *API) GetAPIKeys(ctx context.Context, in *driver.GetAPIKeysInput) (*driver.APIKeyPage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetAPIKeys(ctx, in)
 	}
@@ -450,6 +568,9 @@ func (a *API) GetAPIKeys(ctx context.Context, in *driver.GetAPIKeysInput) (*driv
 }
 
 func (a *API) GetAccount(ctx context.Context) (*driver.Account, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetAccount(ctx)
 	}
@@ -460,6 +581,9 @@ func (a *API) GetAccount(ctx context.Context) (*driver.Account, error) {
 }
 
 func (a *API) GetAuthorizer(ctx context.Context, restAPIID string, id string) (*driver.Authorizer, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetAuthorizer(ctx, restAPIID, id)
 	}
@@ -470,6 +594,9 @@ func (a *API) GetAuthorizer(ctx context.Context, restAPIID string, id string) (*
 }
 
 func (a *API) GetAuthorizers(ctx context.Context, restAPIID string, page driver.PageInput) (*driver.AuthorizerPage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetAuthorizers(ctx, restAPIID, page)
 	}
@@ -482,6 +609,9 @@ func (a *API) GetAuthorizers(ctx context.Context, restAPIID string, page driver.
 }
 
 func (a *API) GetBasePathMapping(ctx context.Context, domain string, basePath string) (*driver.BasePathMapping, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetBasePathMapping(ctx, domain, basePath)
 	}
@@ -494,6 +624,9 @@ func (a *API) GetBasePathMapping(ctx context.Context, domain string, basePath st
 }
 
 func (a *API) GetBasePathMappings(ctx context.Context, domain string, page driver.PageInput) (*driver.BasePathMappingPage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetBasePathMappings(ctx, domain, page)
 	}
@@ -506,6 +639,9 @@ func (a *API) GetBasePathMappings(ctx context.Context, domain string, page drive
 }
 
 func (a *API) GetClientCertificate(ctx context.Context, id string) (*driver.ClientCertificate, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetClientCertificate(ctx, id)
 	}
@@ -518,6 +654,9 @@ func (a *API) GetClientCertificate(ctx context.Context, id string) (*driver.Clie
 }
 
 func (a *API) GetClientCertificates(ctx context.Context, page driver.PageInput) (*driver.ClientCertificatePage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetClientCertificates(ctx, page)
 	}
@@ -530,6 +669,9 @@ func (a *API) GetClientCertificates(ctx context.Context, page driver.PageInput) 
 }
 
 func (a *API) GetDeployment(ctx context.Context, restAPIID string, deploymentID string) (*driver.Deployment, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetDeployment(ctx, restAPIID, deploymentID)
 	}
@@ -542,6 +684,9 @@ func (a *API) GetDeployment(ctx context.Context, restAPIID string, deploymentID 
 }
 
 func (a *API) GetDeployments(ctx context.Context, restAPIID string) ([]driver.Deployment, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetDeployments(ctx, restAPIID)
 	}
@@ -552,6 +697,9 @@ func (a *API) GetDeployments(ctx context.Context, restAPIID string) ([]driver.De
 }
 
 func (a *API) GetDocumentationPart(ctx context.Context, restAPIID string, partID string) (*driver.DocumentationPart, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetDocumentationPart(ctx, restAPIID, partID)
 	}
@@ -564,6 +712,9 @@ func (a *API) GetDocumentationPart(ctx context.Context, restAPIID string, partID
 }
 
 func (a *API) GetDocumentationParts(ctx context.Context, restAPIID string, in *driver.GetDocumentationPartsInput) (*driver.DocumentationPartPage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetDocumentationParts(ctx, restAPIID, in)
 	}
@@ -576,6 +727,9 @@ func (a *API) GetDocumentationParts(ctx context.Context, restAPIID string, in *d
 }
 
 func (a *API) GetDocumentationVersion(ctx context.Context, restAPIID string, version string) (*driver.DocumentationVersion, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetDocumentationVersion(ctx, restAPIID, version)
 	}
@@ -588,6 +742,9 @@ func (a *API) GetDocumentationVersion(ctx context.Context, restAPIID string, ver
 }
 
 func (a *API) GetDocumentationVersions(ctx context.Context, restAPIID string, page driver.PageInput) (*driver.DocumentationVersionPage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetDocumentationVersions(ctx, restAPIID, page)
 	}
@@ -600,6 +757,9 @@ func (a *API) GetDocumentationVersions(ctx context.Context, restAPIID string, pa
 }
 
 func (a *API) GetDomainName(ctx context.Context, name string) (*driver.DomainName, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetDomainName(ctx, name)
 	}
@@ -610,6 +770,9 @@ func (a *API) GetDomainName(ctx context.Context, name string) (*driver.DomainNam
 }
 
 func (a *API) GetDomainNames(ctx context.Context, page driver.PageInput) (*driver.DomainNamePage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetDomainNames(ctx, page)
 	}
@@ -620,6 +783,9 @@ func (a *API) GetDomainNames(ctx context.Context, page driver.PageInput) (*drive
 }
 
 func (a *API) GetExport(ctx context.Context, in *driver.GetExportInput) (*driver.Export, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetExport(ctx, in)
 	}
@@ -630,6 +796,9 @@ func (a *API) GetExport(ctx context.Context, in *driver.GetExportInput) (*driver
 }
 
 func (a *API) GetGatewayResponse(ctx context.Context, restAPIID string, responseType string) (*driver.GatewayResponse, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetGatewayResponse(ctx, restAPIID, responseType)
 	}
@@ -642,6 +811,9 @@ func (a *API) GetGatewayResponse(ctx context.Context, restAPIID string, response
 }
 
 func (a *API) GetGatewayResponses(ctx context.Context, restAPIID string, page driver.PageInput) (*driver.GatewayResponsePage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetGatewayResponses(ctx, restAPIID, page)
 	}
@@ -654,6 +826,9 @@ func (a *API) GetGatewayResponses(ctx context.Context, restAPIID string, page dr
 }
 
 func (a *API) GetIntegration(ctx context.Context, restAPIID string, resourceID string, httpMethod string) (*driver.Integration, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetIntegration(ctx, restAPIID, resourceID, httpMethod)
 	}
@@ -668,6 +843,9 @@ func (a *API) GetIntegration(ctx context.Context, restAPIID string, resourceID s
 }
 
 func (a *API) GetIntegrationResponse(ctx context.Context, restAPIID string, resourceID string, httpMethod string, statusCode string) (*driver.IntegrationResponse, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetIntegrationResponse(ctx, restAPIID, resourceID, httpMethod, statusCode)
 	}
@@ -682,6 +860,9 @@ func (a *API) GetIntegrationResponse(ctx context.Context, restAPIID string, reso
 }
 
 func (a *API) GetMethod(ctx context.Context, restAPIID string, resourceID string, httpMethod string) (*driver.Method, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetMethod(ctx, restAPIID, resourceID, httpMethod)
 	}
@@ -696,6 +877,9 @@ func (a *API) GetMethod(ctx context.Context, restAPIID string, resourceID string
 }
 
 func (a *API) GetMethodResponse(ctx context.Context, restAPIID string, resourceID string, httpMethod string, statusCode string) (*driver.MethodResponse, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetMethodResponse(ctx, restAPIID, resourceID, httpMethod, statusCode)
 	}
@@ -710,6 +894,9 @@ func (a *API) GetMethodResponse(ctx context.Context, restAPIID string, resourceI
 }
 
 func (a *API) GetModel(ctx context.Context, restAPIID string, name string) (*driver.Model, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetModel(ctx, restAPIID, name)
 	}
@@ -720,6 +907,9 @@ func (a *API) GetModel(ctx context.Context, restAPIID string, name string) (*dri
 }
 
 func (a *API) GetModels(ctx context.Context, restAPIID string, page driver.PageInput) (*driver.ModelPage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetModels(ctx, restAPIID, page)
 	}
@@ -730,6 +920,9 @@ func (a *API) GetModels(ctx context.Context, restAPIID string, page driver.PageI
 }
 
 func (a *API) GetRequestValidator(ctx context.Context, restAPIID string, id string) (*driver.RequestValidator, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetRequestValidator(ctx, restAPIID, id)
 	}
@@ -742,6 +935,9 @@ func (a *API) GetRequestValidator(ctx context.Context, restAPIID string, id stri
 }
 
 func (a *API) GetRequestValidators(ctx context.Context, restAPIID string, page driver.PageInput) (*driver.RequestValidatorPage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetRequestValidators(ctx, restAPIID, page)
 	}
@@ -754,6 +950,9 @@ func (a *API) GetRequestValidators(ctx context.Context, restAPIID string, page d
 }
 
 func (a *API) GetResource(ctx context.Context, restAPIID string, resourceID string) (*driver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetResource(ctx, restAPIID, resourceID)
 	}
@@ -766,6 +965,9 @@ func (a *API) GetResource(ctx context.Context, restAPIID string, resourceID stri
 }
 
 func (a *API) GetResources(ctx context.Context, restAPIID string) ([]driver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetResources(ctx, restAPIID)
 	}
@@ -776,6 +978,9 @@ func (a *API) GetResources(ctx context.Context, restAPIID string) ([]driver.Reso
 }
 
 func (a *API) GetRestAPI(ctx context.Context, id string) (*driver.RestAPI, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetRestAPI(ctx, id)
 	}
@@ -786,6 +991,9 @@ func (a *API) GetRestAPI(ctx context.Context, id string) (*driver.RestAPI, error
 }
 
 func (a *API) GetRestAPIs(ctx context.Context) ([]driver.RestAPI, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetRestAPIs(ctx)
 	}
@@ -796,6 +1004,9 @@ func (a *API) GetRestAPIs(ctx context.Context) ([]driver.RestAPI, error) {
 }
 
 func (a *API) GetStage(ctx context.Context, restAPIID string, stageName string) (*driver.Stage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetStage(ctx, restAPIID, stageName)
 	}
@@ -806,6 +1017,9 @@ func (a *API) GetStage(ctx context.Context, restAPIID string, stageName string) 
 }
 
 func (a *API) GetStages(ctx context.Context, restAPIID string) ([]driver.Stage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetStages(ctx, restAPIID)
 	}
@@ -816,6 +1030,9 @@ func (a *API) GetStages(ctx context.Context, restAPIID string) ([]driver.Stage, 
 }
 
 func (a *API) GetTags(ctx context.Context, arn string) (map[string]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetTags(ctx, arn)
 	}
@@ -826,6 +1043,9 @@ func (a *API) GetTags(ctx context.Context, arn string) (map[string]string, error
 }
 
 func (a *API) GetUsage(ctx context.Context, in *driver.GetUsageInput) (*driver.Usage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetUsage(ctx, in)
 	}
@@ -836,6 +1056,9 @@ func (a *API) GetUsage(ctx context.Context, in *driver.GetUsageInput) (*driver.U
 }
 
 func (a *API) GetUsagePlan(ctx context.Context, id string) (*driver.UsagePlan, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetUsagePlan(ctx, id)
 	}
@@ -846,6 +1069,9 @@ func (a *API) GetUsagePlan(ctx context.Context, id string) (*driver.UsagePlan, e
 }
 
 func (a *API) GetUsagePlanKey(ctx context.Context, planID string, keyID string) (*driver.UsagePlanKey, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetUsagePlanKey(ctx, planID, keyID)
 	}
@@ -858,6 +1084,9 @@ func (a *API) GetUsagePlanKey(ctx context.Context, planID string, keyID string) 
 }
 
 func (a *API) GetUsagePlanKeys(ctx context.Context, planID string, nameQuery string, page driver.PageInput) (*driver.UsagePlanKeyPage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetUsagePlanKeys(ctx, planID, nameQuery, page)
 	}
@@ -870,6 +1099,9 @@ func (a *API) GetUsagePlanKeys(ctx context.Context, planID string, nameQuery str
 }
 
 func (a *API) GetUsagePlans(ctx context.Context, keyID string, page driver.PageInput) (*driver.UsagePlanPage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetUsagePlans(ctx, keyID, page)
 	}
@@ -882,6 +1114,9 @@ func (a *API) GetUsagePlans(ctx context.Context, keyID string, page driver.PageI
 }
 
 func (a *API) GetVpcLink(ctx context.Context, id string) (*driver.VpcLink, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetVpcLink(ctx, id)
 	}
@@ -892,6 +1127,9 @@ func (a *API) GetVpcLink(ctx context.Context, id string) (*driver.VpcLink, error
 }
 
 func (a *API) GetVpcLinks(ctx context.Context, page driver.PageInput) (*driver.VpcLinkPage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetVpcLinks(ctx, page)
 	}
@@ -902,6 +1140,9 @@ func (a *API) GetVpcLinks(ctx context.Context, page driver.PageInput) (*driver.V
 }
 
 func (a *API) ImportDocumentationParts(ctx context.Context, restAPIID string, in driver.ImportDocumentationPartsInput) (*driver.DocumentationPartIDs, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ImportDocumentationParts(ctx, restAPIID, in)
 	}
@@ -914,6 +1155,9 @@ func (a *API) ImportDocumentationParts(ctx context.Context, restAPIID string, in
 }
 
 func (a *API) ImportRestAPI(ctx context.Context, in *driver.ImportRestAPIInput) (*driver.ImportResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ImportRestAPI(ctx, in)
 	}
@@ -924,6 +1168,9 @@ func (a *API) ImportRestAPI(ctx context.Context, in *driver.ImportRestAPIInput) 
 }
 
 func (a *API) InvokeRoute(ctx context.Context, req *driver.ProxyRequest) (*driver.ProxyResponse, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.InvokeRoute(ctx, req)
 	}
@@ -934,6 +1181,9 @@ func (a *API) InvokeRoute(ctx context.Context, req *driver.ProxyRequest) (*drive
 }
 
 func (a *API) PutGatewayResponse(ctx context.Context, restAPIID string, responseType string, in *driver.PutGatewayResponseInput) (*driver.GatewayResponse, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutGatewayResponse(ctx, restAPIID, responseType, in)
 	}
@@ -948,6 +1198,9 @@ func (a *API) PutGatewayResponse(ctx context.Context, restAPIID string, response
 }
 
 func (a *API) PutIntegration(ctx context.Context, restAPIID string, resourceID string, httpMethod string, in driver.PutIntegrationInput) (*driver.Integration, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutIntegration(ctx, restAPIID, resourceID, httpMethod, in)
 	}
@@ -962,6 +1215,9 @@ func (a *API) PutIntegration(ctx context.Context, restAPIID string, resourceID s
 }
 
 func (a *API) PutIntegrationResponse(ctx context.Context, restAPIID string, resourceID string, httpMethod string, statusCode string, in driver.PutIntegrationResponseInput) (*driver.IntegrationResponse, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutIntegrationResponse(ctx, restAPIID, resourceID, httpMethod, statusCode, in)
 	}
@@ -976,6 +1232,9 @@ func (a *API) PutIntegrationResponse(ctx context.Context, restAPIID string, reso
 }
 
 func (a *API) PutMethod(ctx context.Context, restAPIID string, resourceID string, httpMethod string, in driver.PutMethodInput) (*driver.Method, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutMethod(ctx, restAPIID, resourceID, httpMethod, in)
 	}
@@ -990,6 +1249,9 @@ func (a *API) PutMethod(ctx context.Context, restAPIID string, resourceID string
 }
 
 func (a *API) PutMethodResponse(ctx context.Context, restAPIID string, resourceID string, httpMethod string, statusCode string, in driver.PutMethodResponseInput) (*driver.MethodResponse, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutMethodResponse(ctx, restAPIID, resourceID, httpMethod, statusCode, in)
 	}
@@ -1004,6 +1266,9 @@ func (a *API) PutMethodResponse(ctx context.Context, restAPIID string, resourceI
 }
 
 func (a *API) PutRestAPI(ctx context.Context, restAPIID string, in *driver.PutRestAPIInput) (*driver.ImportResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutRestAPI(ctx, restAPIID, in)
 	}
@@ -1014,6 +1279,9 @@ func (a *API) PutRestAPI(ctx context.Context, restAPIID string, in *driver.PutRe
 }
 
 func (a *API) TagResource(ctx context.Context, arn string, tags map[string]string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TagResource(ctx, arn, tags)
 	}
@@ -1024,6 +1292,9 @@ func (a *API) TagResource(ctx context.Context, arn string, tags map[string]strin
 }
 
 func (a *API) TestInvokeAuthorizer(ctx context.Context, in *driver.TestInvokeAuthorizerInput) (*driver.TestInvokeAuthorizerOutput, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TestInvokeAuthorizer(ctx, in)
 	}
@@ -1036,6 +1307,9 @@ func (a *API) TestInvokeAuthorizer(ctx context.Context, in *driver.TestInvokeAut
 }
 
 func (a *API) TestInvokeMethod(ctx context.Context, in *driver.TestInvokeMethodInput) (*driver.TestInvokeMethodOutput, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TestInvokeMethod(ctx, in)
 	}
@@ -1048,6 +1322,9 @@ func (a *API) TestInvokeMethod(ctx context.Context, in *driver.TestInvokeMethodI
 }
 
 func (a *API) UntagResource(ctx context.Context, arn string, keys []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UntagResource(ctx, arn, keys)
 	}
@@ -1058,6 +1335,9 @@ func (a *API) UntagResource(ctx context.Context, arn string, keys []string) erro
 }
 
 func (a *API) UpdateAPIKey(ctx context.Context, id string, ops []driver.PatchOperation) (*driver.APIKey, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateAPIKey(ctx, id, ops)
 	}
@@ -1068,6 +1348,9 @@ func (a *API) UpdateAPIKey(ctx context.Context, id string, ops []driver.PatchOpe
 }
 
 func (a *API) UpdateAccount(ctx context.Context, ops []driver.PatchOperation) (*driver.Account, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateAccount(ctx, ops)
 	}
@@ -1078,6 +1361,9 @@ func (a *API) UpdateAccount(ctx context.Context, ops []driver.PatchOperation) (*
 }
 
 func (a *API) UpdateAuthorizer(ctx context.Context, restAPIID string, id string, ops []driver.PatchOperation) (*driver.Authorizer, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateAuthorizer(ctx, restAPIID, id, ops)
 	}
@@ -1090,6 +1376,9 @@ func (a *API) UpdateAuthorizer(ctx context.Context, restAPIID string, id string,
 }
 
 func (a *API) UpdateBasePathMapping(ctx context.Context, domain string, basePath string, ops []driver.PatchOperation) (*driver.BasePathMapping, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateBasePathMapping(ctx, domain, basePath, ops)
 	}
@@ -1102,6 +1391,9 @@ func (a *API) UpdateBasePathMapping(ctx context.Context, domain string, basePath
 }
 
 func (a *API) UpdateClientCertificate(ctx context.Context, id string, ops []driver.PatchOperation) (*driver.ClientCertificate, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateClientCertificate(ctx, id, ops)
 	}
@@ -1114,6 +1406,9 @@ func (a *API) UpdateClientCertificate(ctx context.Context, id string, ops []driv
 }
 
 func (a *API) UpdateDeployment(ctx context.Context, restAPIID string, deploymentID string, ops []driver.PatchOperation) (*driver.Deployment, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateDeployment(ctx, restAPIID, deploymentID, ops)
 	}
@@ -1128,6 +1423,9 @@ func (a *API) UpdateDeployment(ctx context.Context, restAPIID string, deployment
 }
 
 func (a *API) UpdateDocumentationPart(ctx context.Context, restAPIID string, partID string, ops []driver.PatchOperation) (*driver.DocumentationPart, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateDocumentationPart(ctx, restAPIID, partID, ops)
 	}
@@ -1140,6 +1438,9 @@ func (a *API) UpdateDocumentationPart(ctx context.Context, restAPIID string, par
 }
 
 func (a *API) UpdateDocumentationVersion(ctx context.Context, restAPIID string, version string, ops []driver.PatchOperation) (*driver.DocumentationVersion, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateDocumentationVersion(ctx, restAPIID, version, ops)
 	}
@@ -1152,6 +1453,9 @@ func (a *API) UpdateDocumentationVersion(ctx context.Context, restAPIID string, 
 }
 
 func (a *API) UpdateDomainName(ctx context.Context, name string, ops []driver.PatchOperation) (*driver.DomainName, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateDomainName(ctx, name, ops)
 	}
@@ -1162,6 +1466,9 @@ func (a *API) UpdateDomainName(ctx context.Context, name string, ops []driver.Pa
 }
 
 func (a *API) UpdateGatewayResponse(ctx context.Context, restAPIID string, responseType string, ops []driver.PatchOperation) (*driver.GatewayResponse, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateGatewayResponse(ctx, restAPIID, responseType, ops)
 	}
@@ -1176,6 +1483,9 @@ func (a *API) UpdateGatewayResponse(ctx context.Context, restAPIID string, respo
 }
 
 func (a *API) UpdateIntegration(ctx context.Context, restAPIID string, resourceID string, httpMethod string, ops []driver.PatchOperation) (*driver.Integration, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateIntegration(ctx, restAPIID, resourceID, httpMethod, ops)
 	}
@@ -1190,6 +1500,9 @@ func (a *API) UpdateIntegration(ctx context.Context, restAPIID string, resourceI
 }
 
 func (a *API) UpdateIntegrationResponse(ctx context.Context, restAPIID string, resourceID string, httpMethod string, statusCode string, ops []driver.PatchOperation) (*driver.IntegrationResponse, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateIntegrationResponse(ctx, restAPIID, resourceID, httpMethod, statusCode, ops)
 	}
@@ -1204,6 +1517,9 @@ func (a *API) UpdateIntegrationResponse(ctx context.Context, restAPIID string, r
 }
 
 func (a *API) UpdateMethod(ctx context.Context, restAPIID string, resourceID string, httpMethod string, ops []driver.PatchOperation) (*driver.Method, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateMethod(ctx, restAPIID, resourceID, httpMethod, ops)
 	}
@@ -1218,6 +1534,9 @@ func (a *API) UpdateMethod(ctx context.Context, restAPIID string, resourceID str
 }
 
 func (a *API) UpdateMethodResponse(ctx context.Context, restAPIID string, resourceID string, httpMethod string, statusCode string, ops []driver.PatchOperation) (*driver.MethodResponse, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateMethodResponse(ctx, restAPIID, resourceID, httpMethod, statusCode, ops)
 	}
@@ -1232,6 +1551,9 @@ func (a *API) UpdateMethodResponse(ctx context.Context, restAPIID string, resour
 }
 
 func (a *API) UpdateModel(ctx context.Context, restAPIID string, name string, ops []driver.PatchOperation) (*driver.Model, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateModel(ctx, restAPIID, name, ops)
 	}
@@ -1242,6 +1564,9 @@ func (a *API) UpdateModel(ctx context.Context, restAPIID string, name string, op
 }
 
 func (a *API) UpdateRequestValidator(ctx context.Context, restAPIID string, id string, ops []driver.PatchOperation) (*driver.RequestValidator, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateRequestValidator(ctx, restAPIID, id, ops)
 	}
@@ -1254,6 +1579,9 @@ func (a *API) UpdateRequestValidator(ctx context.Context, restAPIID string, id s
 }
 
 func (a *API) UpdateResource(ctx context.Context, restAPIID string, resourceID string, ops []driver.PatchOperation) (*driver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateResource(ctx, restAPIID, resourceID, ops)
 	}
@@ -1268,6 +1596,9 @@ func (a *API) UpdateResource(ctx context.Context, restAPIID string, resourceID s
 }
 
 func (a *API) UpdateRestAPI(ctx context.Context, id string, ops []driver.PatchOperation) (*driver.RestAPI, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateRestAPI(ctx, id, ops)
 	}
@@ -1278,6 +1609,9 @@ func (a *API) UpdateRestAPI(ctx context.Context, id string, ops []driver.PatchOp
 }
 
 func (a *API) UpdateStage(ctx context.Context, restAPIID string, stageName string, ops []driver.PatchOperation) (*driver.Stage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateStage(ctx, restAPIID, stageName, ops)
 	}
@@ -1292,6 +1626,9 @@ func (a *API) UpdateStage(ctx context.Context, restAPIID string, stageName strin
 }
 
 func (a *API) UpdateUsagePlan(ctx context.Context, id string, ops []driver.PatchOperation) (*driver.UsagePlan, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateUsagePlan(ctx, id, ops)
 	}
@@ -1302,6 +1639,9 @@ func (a *API) UpdateUsagePlan(ctx context.Context, id string, ops []driver.Patch
 }
 
 func (a *API) UpdateVpcLink(ctx context.Context, id string, ops []driver.PatchOperation) (*driver.VpcLink, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateVpcLink(ctx, id, ops)
 	}

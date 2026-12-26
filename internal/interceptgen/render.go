@@ -20,9 +20,13 @@ const (
 	contextPath   = "context"
 	configPath    = driverscan.ModulePath + "/config"
 	interceptPath = driverscan.ModulePath + "/features/intercept"
+	lifecyclePath = driverscan.ModulePath + "/internal/lifecycle"
 
 	// recv is the receiver name of every generated method.
 	recv = "a"
+
+	// flush is the local every generated method calls last.
+	flush = "done"
 
 	errorType = "error"
 
@@ -173,7 +177,7 @@ func newImportSet(scope map[string]bool) *importSet {
 	}
 
 	for _, p := range []struct{ path, name string }{
-		{contextPath, "context"}, {configPath, "config"}, {interceptPath, "intercept"},
+		{contextPath, "context"}, {configPath, "config"}, {interceptPath, "intercept"}, {lifecyclePath, "lifecycle"},
 	} {
 		s.add(p.path, p.name)
 	}
@@ -298,7 +302,7 @@ func render(pkg pkgInfo, service string, methods []driverscan.Method, ops map[st
 	fmt.Fprintf(&out, "%s\n\npackage %s\n\n%s\n", header, pkg.name, imports.source())
 	fmt.Fprintf(&out, `// API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *%[1]s.Chain
@@ -402,7 +406,7 @@ func rewriteType(text string, local map[string]string, imports *importSet) (stri
 // nameParams gives each parameter a name the body can use: unnamed, blank
 // and clashing names become argN. The Args key keeps the declared name.
 func nameParams(pm *method, taken map[string]bool) {
-	used := map[string]bool{recv: true, "ctx": true}
+	used := map[string]bool{recv: true, "ctx": true, flush: true}
 
 	for i := range pm.params {
 		p := &pm.params[i]
@@ -449,6 +453,8 @@ func writeMethod(b *bytes.Buffer, pm *method, service string, imports *importSet
 	inner := fmt.Sprintf("%s.Mock.%s(%s)", recv, pm.name, strings.Join(call, ", "))
 
 	fmt.Fprintf(b, "\nfunc (%s *API) %s(%s)%s {\n", recv, pm.name, strings.Join(sig, ", "), results)
+
+	fmt.Fprintf(b, "\tctx, %s := %s.Boundary(ctx)\n\tdefer %s()\n\n", flush, imports.byPath[lifecyclePath], flush)
 
 	ret := "return "
 	if len(pm.results) == 0 {

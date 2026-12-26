@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/vpclattice/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) BatchUpdateRules(ctx context.Context, serviceID string, listenerID string, updates []driver.RuleUpdate) ([]driver.Rule, []driver.RuleUpdateFailure, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.BatchUpdateRules(ctx, serviceID, listenerID, updates)
 	}
@@ -40,6 +44,9 @@ func (a *API) BatchUpdateRules(ctx context.Context, serviceID string, listenerID
 }
 
 func (a *API) CreateAccessLogSubscription(ctx context.Context, resourceIdentifier string, destinationARN string, logType string, tags map[string]string) (*driver.AccessLogSubscription, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateAccessLogSubscription(ctx, resourceIdentifier, destinationARN, logType, tags)
 	}
@@ -54,6 +61,9 @@ func (a *API) CreateAccessLogSubscription(ctx context.Context, resourceIdentifie
 }
 
 func (a *API) CreateListener(ctx context.Context, in *driver.CreateListenerInput) (*driver.Listener, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateListener(ctx, in)
 	}
@@ -64,6 +74,9 @@ func (a *API) CreateListener(ctx context.Context, in *driver.CreateListenerInput
 }
 
 func (a *API) CreateResourceConfiguration(ctx context.Context, in *driver.CreateResourceConfigurationInput) (*driver.ResourceConfiguration, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateResourceConfiguration(ctx, in)
 	}
@@ -76,6 +89,9 @@ func (a *API) CreateResourceConfiguration(ctx context.Context, in *driver.Create
 }
 
 func (a *API) CreateResourceGateway(ctx context.Context, in *driver.CreateResourceGatewayInput) (*driver.ResourceGateway, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateResourceGateway(ctx, in)
 	}
@@ -88,6 +104,9 @@ func (a *API) CreateResourceGateway(ctx context.Context, in *driver.CreateResour
 }
 
 func (a *API) CreateRule(ctx context.Context, in *driver.CreateRuleInput) (*driver.Rule, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateRule(ctx, in)
 	}
@@ -98,6 +117,9 @@ func (a *API) CreateRule(ctx context.Context, in *driver.CreateRuleInput) (*driv
 }
 
 func (a *API) CreateSNResourceAssociation(ctx context.Context, serviceNetworkID string, resourceConfigID string, privateDNS bool, tags map[string]string) (*driver.SNResourceAssociation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateSNResourceAssociation(ctx, serviceNetworkID, resourceConfigID, privateDNS, tags)
 	}
@@ -112,6 +134,9 @@ func (a *API) CreateSNResourceAssociation(ctx context.Context, serviceNetworkID 
 }
 
 func (a *API) CreateSNServiceAssociation(ctx context.Context, serviceNetworkID string, serviceID string, tags map[string]string) (*driver.SNServiceAssociation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateSNServiceAssociation(ctx, serviceNetworkID, serviceID, tags)
 	}
@@ -126,6 +151,9 @@ func (a *API) CreateSNServiceAssociation(ctx context.Context, serviceNetworkID s
 }
 
 func (a *API) CreateSNVpcAssociation(ctx context.Context, in *driver.CreateSNVpcAssociationInput) (*driver.SNVpcAssociation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateSNVpcAssociation(ctx, in)
 	}
@@ -138,6 +166,9 @@ func (a *API) CreateSNVpcAssociation(ctx context.Context, in *driver.CreateSNVpc
 }
 
 func (a *API) CreateService(ctx context.Context, in *driver.CreateServiceInput) (*driver.Service, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateService(ctx, in)
 	}
@@ -148,6 +179,9 @@ func (a *API) CreateService(ctx context.Context, in *driver.CreateServiceInput) 
 }
 
 func (a *API) CreateServiceNetwork(ctx context.Context, in *driver.CreateServiceNetworkInput) (*driver.ServiceNetwork, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateServiceNetwork(ctx, in)
 	}
@@ -158,6 +192,9 @@ func (a *API) CreateServiceNetwork(ctx context.Context, in *driver.CreateService
 }
 
 func (a *API) CreateTargetGroup(ctx context.Context, in *driver.CreateTargetGroupInput) (*driver.TargetGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateTargetGroup(ctx, in)
 	}
@@ -168,6 +205,9 @@ func (a *API) CreateTargetGroup(ctx context.Context, in *driver.CreateTargetGrou
 }
 
 func (a *API) DeleteAccessLogSubscription(ctx context.Context, identifier string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteAccessLogSubscription(ctx, identifier)
 	}
@@ -178,6 +218,9 @@ func (a *API) DeleteAccessLogSubscription(ctx context.Context, identifier string
 }
 
 func (a *API) DeleteAuthPolicy(ctx context.Context, resourceID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteAuthPolicy(ctx, resourceID)
 	}
@@ -188,6 +231,9 @@ func (a *API) DeleteAuthPolicy(ctx context.Context, resourceID string) error {
 }
 
 func (a *API) DeleteDomainVerification(ctx context.Context, identifier string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteDomainVerification(ctx, identifier)
 	}
@@ -198,6 +244,9 @@ func (a *API) DeleteDomainVerification(ctx context.Context, identifier string) e
 }
 
 func (a *API) DeleteListener(ctx context.Context, serviceID string, listenerID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteListener(ctx, serviceID, listenerID)
 	}
@@ -208,6 +257,9 @@ func (a *API) DeleteListener(ctx context.Context, serviceID string, listenerID s
 }
 
 func (a *API) DeleteResourceConfiguration(ctx context.Context, identifier string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteResourceConfiguration(ctx, identifier)
 	}
@@ -218,6 +270,9 @@ func (a *API) DeleteResourceConfiguration(ctx context.Context, identifier string
 }
 
 func (a *API) DeleteResourceEndpointAssociation(ctx context.Context, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteResourceEndpointAssociation(ctx, id)
 	}
@@ -228,6 +283,9 @@ func (a *API) DeleteResourceEndpointAssociation(ctx context.Context, id string) 
 }
 
 func (a *API) DeleteResourceGateway(ctx context.Context, identifier string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteResourceGateway(ctx, identifier)
 	}
@@ -238,6 +296,9 @@ func (a *API) DeleteResourceGateway(ctx context.Context, identifier string) erro
 }
 
 func (a *API) DeleteResourcePolicy(ctx context.Context, resourceARN string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteResourcePolicy(ctx, resourceARN)
 	}
@@ -248,6 +309,9 @@ func (a *API) DeleteResourcePolicy(ctx context.Context, resourceARN string) erro
 }
 
 func (a *API) DeleteRule(ctx context.Context, serviceID string, listenerID string, ruleID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteRule(ctx, serviceID, listenerID, ruleID)
 	}
@@ -260,6 +324,9 @@ func (a *API) DeleteRule(ctx context.Context, serviceID string, listenerID strin
 }
 
 func (a *API) DeleteSNResourceAssociation(ctx context.Context, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteSNResourceAssociation(ctx, id)
 	}
@@ -270,6 +337,9 @@ func (a *API) DeleteSNResourceAssociation(ctx context.Context, id string) error 
 }
 
 func (a *API) DeleteSNServiceAssociation(ctx context.Context, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteSNServiceAssociation(ctx, id)
 	}
@@ -280,6 +350,9 @@ func (a *API) DeleteSNServiceAssociation(ctx context.Context, id string) error {
 }
 
 func (a *API) DeleteSNVpcAssociation(ctx context.Context, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteSNVpcAssociation(ctx, id)
 	}
@@ -290,6 +363,9 @@ func (a *API) DeleteSNVpcAssociation(ctx context.Context, id string) error {
 }
 
 func (a *API) DeleteService(ctx context.Context, identifier string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteService(ctx, identifier)
 	}
@@ -300,6 +376,9 @@ func (a *API) DeleteService(ctx context.Context, identifier string) error {
 }
 
 func (a *API) DeleteServiceNetwork(ctx context.Context, identifier string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteServiceNetwork(ctx, identifier)
 	}
@@ -310,6 +389,9 @@ func (a *API) DeleteServiceNetwork(ctx context.Context, identifier string) error
 }
 
 func (a *API) DeleteTargetGroup(ctx context.Context, identifier string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteTargetGroup(ctx, identifier)
 	}
@@ -320,6 +402,9 @@ func (a *API) DeleteTargetGroup(ctx context.Context, identifier string) error {
 }
 
 func (a *API) DeregisterTargets(ctx context.Context, tgID string, in []driver.RegisteredTarget) ([]driver.RegisteredTarget, []driver.TargetFailure, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeregisterTargets(ctx, tgID, in)
 	}
@@ -332,6 +417,9 @@ func (a *API) DeregisterTargets(ctx context.Context, tgID string, in []driver.Re
 }
 
 func (a *API) GetAccessLogSubscription(ctx context.Context, identifier string) (*driver.AccessLogSubscription, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetAccessLogSubscription(ctx, identifier)
 	}
@@ -344,6 +432,9 @@ func (a *API) GetAccessLogSubscription(ctx context.Context, identifier string) (
 }
 
 func (a *API) GetAuthPolicy(ctx context.Context, resourceID string) (*driver.AuthPolicy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetAuthPolicy(ctx, resourceID)
 	}
@@ -354,6 +445,9 @@ func (a *API) GetAuthPolicy(ctx context.Context, resourceID string) (*driver.Aut
 }
 
 func (a *API) GetDomainVerification(ctx context.Context, identifier string) (*driver.DomainVerification, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetDomainVerification(ctx, identifier)
 	}
@@ -366,6 +460,9 @@ func (a *API) GetDomainVerification(ctx context.Context, identifier string) (*dr
 }
 
 func (a *API) GetListener(ctx context.Context, serviceID string, listenerID string) (*driver.Listener, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetListener(ctx, serviceID, listenerID)
 	}
@@ -378,6 +475,9 @@ func (a *API) GetListener(ctx context.Context, serviceID string, listenerID stri
 }
 
 func (a *API) GetResourceConfiguration(ctx context.Context, identifier string) (*driver.ResourceConfiguration, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetResourceConfiguration(ctx, identifier)
 	}
@@ -390,6 +490,9 @@ func (a *API) GetResourceConfiguration(ctx context.Context, identifier string) (
 }
 
 func (a *API) GetResourceGateway(ctx context.Context, identifier string) (*driver.ResourceGateway, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetResourceGateway(ctx, identifier)
 	}
@@ -402,6 +505,9 @@ func (a *API) GetResourceGateway(ctx context.Context, identifier string) (*drive
 }
 
 func (a *API) GetResourcePolicy(ctx context.Context, resourceARN string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetResourcePolicy(ctx, resourceARN)
 	}
@@ -412,6 +518,9 @@ func (a *API) GetResourcePolicy(ctx context.Context, resourceARN string) (string
 }
 
 func (a *API) GetRule(ctx context.Context, serviceID string, listenerID string, ruleID string) (*driver.Rule, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetRule(ctx, serviceID, listenerID, ruleID)
 	}
@@ -426,6 +535,9 @@ func (a *API) GetRule(ctx context.Context, serviceID string, listenerID string, 
 }
 
 func (a *API) GetSNResourceAssociation(ctx context.Context, id string) (*driver.SNResourceAssociation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetSNResourceAssociation(ctx, id)
 	}
@@ -438,6 +550,9 @@ func (a *API) GetSNResourceAssociation(ctx context.Context, id string) (*driver.
 }
 
 func (a *API) GetSNServiceAssociation(ctx context.Context, id string) (*driver.SNServiceAssociation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetSNServiceAssociation(ctx, id)
 	}
@@ -450,6 +565,9 @@ func (a *API) GetSNServiceAssociation(ctx context.Context, id string) (*driver.S
 }
 
 func (a *API) GetSNVpcAssociation(ctx context.Context, id string) (*driver.SNVpcAssociation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetSNVpcAssociation(ctx, id)
 	}
@@ -462,6 +580,9 @@ func (a *API) GetSNVpcAssociation(ctx context.Context, id string) (*driver.SNVpc
 }
 
 func (a *API) GetService(ctx context.Context, identifier string) (*driver.Service, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetService(ctx, identifier)
 	}
@@ -472,6 +593,9 @@ func (a *API) GetService(ctx context.Context, identifier string) (*driver.Servic
 }
 
 func (a *API) GetServiceNetwork(ctx context.Context, identifier string) (*driver.ServiceNetwork, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetServiceNetwork(ctx, identifier)
 	}
@@ -484,6 +608,9 @@ func (a *API) GetServiceNetwork(ctx context.Context, identifier string) (*driver
 }
 
 func (a *API) GetTargetGroup(ctx context.Context, identifier string) (*driver.TargetGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetTargetGroup(ctx, identifier)
 	}
@@ -494,6 +621,9 @@ func (a *API) GetTargetGroup(ctx context.Context, identifier string) (*driver.Ta
 }
 
 func (a *API) ListAccessLogSubscriptions(ctx context.Context) ([]driver.AccessLogSubscription, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListAccessLogSubscriptions(ctx)
 	}
@@ -506,6 +636,9 @@ func (a *API) ListAccessLogSubscriptions(ctx context.Context) ([]driver.AccessLo
 }
 
 func (a *API) ListDomainVerifications(ctx context.Context) ([]driver.DomainVerification, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListDomainVerifications(ctx)
 	}
@@ -518,6 +651,9 @@ func (a *API) ListDomainVerifications(ctx context.Context) ([]driver.DomainVerif
 }
 
 func (a *API) ListListeners(ctx context.Context, serviceID string) ([]driver.Listener, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListListeners(ctx, serviceID)
 	}
@@ -528,6 +664,9 @@ func (a *API) ListListeners(ctx context.Context, serviceID string) ([]driver.Lis
 }
 
 func (a *API) ListResourceConfigurations(ctx context.Context) ([]driver.ResourceConfiguration, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListResourceConfigurations(ctx)
 	}
@@ -540,6 +679,9 @@ func (a *API) ListResourceConfigurations(ctx context.Context) ([]driver.Resource
 }
 
 func (a *API) ListResourceEndpointAssociations(ctx context.Context) ([]driver.ResourceEndpointAssociation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListResourceEndpointAssociations(ctx)
 	}
@@ -552,6 +694,9 @@ func (a *API) ListResourceEndpointAssociations(ctx context.Context) ([]driver.Re
 }
 
 func (a *API) ListResourceGateways(ctx context.Context) ([]driver.ResourceGateway, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListResourceGateways(ctx)
 	}
@@ -562,6 +707,9 @@ func (a *API) ListResourceGateways(ctx context.Context) ([]driver.ResourceGatewa
 }
 
 func (a *API) ListRules(ctx context.Context, serviceID string, listenerID string) ([]driver.Rule, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListRules(ctx, serviceID, listenerID)
 	}
@@ -572,6 +720,9 @@ func (a *API) ListRules(ctx context.Context, serviceID string, listenerID string
 }
 
 func (a *API) ListSNResourceAssociations(ctx context.Context) ([]driver.SNResourceAssociation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListSNResourceAssociations(ctx)
 	}
@@ -584,6 +735,9 @@ func (a *API) ListSNResourceAssociations(ctx context.Context) ([]driver.SNResour
 }
 
 func (a *API) ListSNServiceAssociations(ctx context.Context) ([]driver.SNServiceAssociation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListSNServiceAssociations(ctx)
 	}
@@ -596,6 +750,9 @@ func (a *API) ListSNServiceAssociations(ctx context.Context) ([]driver.SNService
 }
 
 func (a *API) ListSNVpcAssociations(ctx context.Context) ([]driver.SNVpcAssociation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListSNVpcAssociations(ctx)
 	}
@@ -606,6 +763,9 @@ func (a *API) ListSNVpcAssociations(ctx context.Context) ([]driver.SNVpcAssociat
 }
 
 func (a *API) ListSNVpcEndpointAssociations(ctx context.Context, arg1 string) ([]driver.SNVpcAssociation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListSNVpcEndpointAssociations(ctx, arg1)
 	}
@@ -618,6 +778,9 @@ func (a *API) ListSNVpcEndpointAssociations(ctx context.Context, arg1 string) ([
 }
 
 func (a *API) ListServiceNetworks(ctx context.Context) ([]driver.ServiceNetwork, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListServiceNetworks(ctx)
 	}
@@ -628,6 +791,9 @@ func (a *API) ListServiceNetworks(ctx context.Context) ([]driver.ServiceNetwork,
 }
 
 func (a *API) ListServices(ctx context.Context) ([]driver.Service, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListServices(ctx)
 	}
@@ -638,6 +804,9 @@ func (a *API) ListServices(ctx context.Context) ([]driver.Service, error) {
 }
 
 func (a *API) ListTagsForResource(ctx context.Context, arn string) (map[string]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTagsForResource(ctx, arn)
 	}
@@ -648,6 +817,9 @@ func (a *API) ListTagsForResource(ctx context.Context, arn string) (map[string]s
 }
 
 func (a *API) ListTargetGroups(ctx context.Context) ([]driver.TargetGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTargetGroups(ctx)
 	}
@@ -658,6 +830,9 @@ func (a *API) ListTargetGroups(ctx context.Context) ([]driver.TargetGroup, error
 }
 
 func (a *API) ListTargets(ctx context.Context, tgID string) ([]driver.RegisteredTarget, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListTargets(ctx, tgID)
 	}
@@ -668,6 +843,9 @@ func (a *API) ListTargets(ctx context.Context, tgID string) ([]driver.Registered
 }
 
 func (a *API) PutAuthPolicy(ctx context.Context, resourceID string, policy string) (*driver.AuthPolicy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutAuthPolicy(ctx, resourceID, policy)
 	}
@@ -680,6 +858,9 @@ func (a *API) PutAuthPolicy(ctx context.Context, resourceID string, policy strin
 }
 
 func (a *API) PutResourcePolicy(ctx context.Context, resourceARN string, policy string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PutResourcePolicy(ctx, resourceARN, policy)
 	}
@@ -690,6 +871,9 @@ func (a *API) PutResourcePolicy(ctx context.Context, resourceARN string, policy 
 }
 
 func (a *API) RegisterTargets(ctx context.Context, tgID string, in []driver.RegisteredTarget) ([]driver.RegisteredTarget, []driver.TargetFailure, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.RegisterTargets(ctx, tgID, in)
 	}
@@ -702,6 +886,9 @@ func (a *API) RegisterTargets(ctx context.Context, tgID string, in []driver.Regi
 }
 
 func (a *API) StartDomainVerification(ctx context.Context, domainName string, tags map[string]string) (*driver.DomainVerification, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.StartDomainVerification(ctx, domainName, tags)
 	}
@@ -714,6 +901,9 @@ func (a *API) StartDomainVerification(ctx context.Context, domainName string, ta
 }
 
 func (a *API) TagResource(ctx context.Context, arn string, tags map[string]string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.TagResource(ctx, arn, tags)
 	}
@@ -724,6 +914,9 @@ func (a *API) TagResource(ctx context.Context, arn string, tags map[string]strin
 }
 
 func (a *API) UntagResource(ctx context.Context, arn string, keys []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UntagResource(ctx, arn, keys)
 	}
@@ -734,6 +927,9 @@ func (a *API) UntagResource(ctx context.Context, arn string, keys []string) erro
 }
 
 func (a *API) UpdateAccessLogSubscription(ctx context.Context, identifier string, destinationARN string) (*driver.AccessLogSubscription, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateAccessLogSubscription(ctx, identifier, destinationARN)
 	}
@@ -748,6 +944,9 @@ func (a *API) UpdateAccessLogSubscription(ctx context.Context, identifier string
 }
 
 func (a *API) UpdateListener(ctx context.Context, serviceID string, listenerID string, defaultAction []byte) (*driver.Listener, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateListener(ctx, serviceID, listenerID, defaultAction)
 	}
@@ -762,6 +961,9 @@ func (a *API) UpdateListener(ctx context.Context, serviceID string, listenerID s
 }
 
 func (a *API) UpdateResourceConfiguration(ctx context.Context, in *driver.UpdateResourceConfigurationInput) (*driver.ResourceConfiguration, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateResourceConfiguration(ctx, in)
 	}
@@ -774,6 +976,9 @@ func (a *API) UpdateResourceConfiguration(ctx context.Context, in *driver.Update
 }
 
 func (a *API) UpdateResourceGateway(ctx context.Context, identifier string, securityGroupIDs []string) (*driver.ResourceGateway, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateResourceGateway(ctx, identifier, securityGroupIDs)
 	}
@@ -788,6 +993,9 @@ func (a *API) UpdateResourceGateway(ctx context.Context, identifier string, secu
 }
 
 func (a *API) UpdateRule(ctx context.Context, serviceID string, listenerID string, ruleID string, priority int32, match []byte, action []byte) (*driver.Rule, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateRule(ctx, serviceID, listenerID, ruleID, priority, match, action)
 	}
@@ -802,6 +1010,9 @@ func (a *API) UpdateRule(ctx context.Context, serviceID string, listenerID strin
 }
 
 func (a *API) UpdateSNVpcAssociation(ctx context.Context, id string, securityGroupIDs []string) (*driver.SNVpcAssociation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateSNVpcAssociation(ctx, id, securityGroupIDs)
 	}
@@ -814,6 +1025,9 @@ func (a *API) UpdateSNVpcAssociation(ctx context.Context, id string, securityGro
 }
 
 func (a *API) UpdateService(ctx context.Context, in *driver.UpdateServiceInput) (*driver.Service, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateService(ctx, in)
 	}
@@ -824,6 +1038,9 @@ func (a *API) UpdateService(ctx context.Context, in *driver.UpdateServiceInput) 
 }
 
 func (a *API) UpdateServiceNetwork(ctx context.Context, identifier string, authType string) (*driver.ServiceNetwork, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateServiceNetwork(ctx, identifier, authType)
 	}
@@ -836,6 +1053,9 @@ func (a *API) UpdateServiceNetwork(ctx context.Context, identifier string, authT
 }
 
 func (a *API) UpdateTargetGroup(ctx context.Context, identifier string, healthCheck []byte) (*driver.TargetGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateTargetGroup(ctx, identifier, healthCheck)
 	}
