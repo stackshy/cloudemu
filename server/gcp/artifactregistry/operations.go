@@ -43,8 +43,7 @@ func (h *Handler) createRepository(w http.ResponseWriter, r *http.Request, rt *r
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(rt,
-		typedResponse(repositoryTypeURL, toRepositoryJSON(rt.project, rt.location, repo, 0))))
+	opmeta.WriteRecorded(w, r, opmeta.Response(toRepositoryJSON(rt.project, rt.location, repo, 0), repositoryTypeURL), operationMetadata)
 }
 
 // repositoryIDParam reads the create-repository id from the request query. The
@@ -124,29 +123,6 @@ func setCleanupPolicies(tags map[string]string, policies map[string]json.RawMess
 	if b, err := json.Marshal(policies); err == nil {
 		tags[cleanupPolicyTag] = string(b)
 	}
-}
-
-// repositoryTypeURL is the protobuf Any type URL a GAPIC client expects in a
-// done LRO's response so CreateRepositoryOperation.Wait() can decode it.
-const repositoryTypeURL = "type.googleapis.com/google.devtools.artifactregistry.v1.Repository"
-
-// typedResponse renders v as the JSON object a google.protobuf.Any expects: the
-// resource's fields plus an "@type" URL. Without @type a GAPIC .Wait() cannot
-// unmarshal the operation response.
-func typedResponse(typeURL string, v any) map[string]any {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return nil
-	}
-
-	m := map[string]any{}
-	if err := json.Unmarshal(b, &m); err != nil {
-		return nil
-	}
-
-	m["@type"] = typeURL
-
-	return m
 }
 
 func (h *Handler) getRepository(w http.ResponseWriter, r *http.Request, rt *route) {
@@ -422,7 +398,7 @@ func (h *Handler) deleteRepository(w http.ResponseWriter, r *http.Request, rt *r
 
 	gcpiam.DeletePolicies(r.Context(), h.iam, repositoryResourceName(rt.project, rt.location, rt.repository))
 
-	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(rt, nil))
+	opmeta.WriteRecorded(w, r, opmeta.Empty(), operationMetadata)
 }
 
 func (h *Handler) listDockerImages(w http.ResponseWriter, r *http.Request, rt *route) {
@@ -488,36 +464,4 @@ func pageSize(r *http.Request) int {
 	}
 
 	return n
-}
-
-// opMetaTypeURL is the Any type URL of Artifact Registry's (field-less)
-// OperationMetadata.
-const opMetaTypeURL = "type.googleapis.com/google.devtools.artifactregistry.v1.OperationMetadata"
-
-// doneOperation builds a completed long-running operation envelope and records
-// it with the shared LRO poller so a client polling the returned name resolves
-// the same done operation (with its typed response) in the full server. A nil
-// response is a delete, whose result is google.protobuf.Empty. Each call mints
-// a fresh operation id.
-func (h *Handler) doneOperation(rt *route, response any) operationJSON {
-	name := "projects/" + rt.project + "/locations/" + rt.location + "/operations/" + opmeta.NewID(h.clock.Now())
-
-	if response == nil {
-		response = opmeta.Empty()
-	}
-
-	meta := opmeta.Response(struct{}{}, opMetaTypeURL)
-
-	// A standalone package server (New without SetOperationRegistry) has no shared
-	// poller and answers its own /operations/ polls, so only register when wired.
-	if h.ops != nil {
-		h.ops.RegisterWithMetadata(name, response, meta)
-	}
-
-	return operationJSON{
-		Name:     name,
-		Done:     true,
-		Metadata: meta,
-		Response: response,
-	}
 }

@@ -8,12 +8,16 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/providers/gcp"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/compute"
+	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
 	assetdriver "github.com/stackshy/cloudemu/v2/services/cloudasset/driver"
 	rundriver "github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
+	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
+	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
+	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 	fndriver "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 	sndriver "github.com/stackshy/cloudemu/v2/services/servicenetworking/driver"
 )
@@ -48,7 +52,7 @@ func TestFactoryBuildsOperations(t *testing.T) {
 func TestFactoryRecordsMarkedOperations(t *testing.T) {
 	const parent = "projects/p/locations/us-central1"
 
-	p := gcp.New(config.WithContainerEngine(nil))
+	p := gcp.New(config.WithContainerEngine(nil), config.WithProjectID("p"), config.WithRegion("us-central1"))
 
 	if _, err := p.CloudRun.CreateService(t.Context(), rundriver.ServiceConfig{
 		Name: "web", Project: "p", Location: "us-central1", Containers: []rundriver.Container{{Image: "img"}},
@@ -73,11 +77,33 @@ func TestFactoryRecordsMarkedOperations(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	if _, err := p.AlloyDB.CreateAlloyDBCluster(t.Context(), rdsdriver.AlloyDBClusterConfig{ID: "c"}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := p.ArtifactRegistry.CreateRepository(t.Context(), crdriver.RepositoryConfig{Name: "r"}); err != nil {
+		t.Fatal(err)
+	}
+
+	channel := ebdriver.EventarcRef{Project: "p", Location: "us-central1", Kind: ebdriver.EventarcChannel, ID: "ch"}
+	if _, err := p.Eventarc.CreateEventarcResource(t.Context(), channel, map[string]any{}, false); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := p.Memorystore.CreateCache(t.Context(), cachedriver.CacheConfig{Name: "i", Engine: "redis"}); err != nil {
+		t.Fatal(err)
+	}
+
 	for service, target := range map[string]string{
 		assetdriver.OperationService:      "projects/p",
 		sndriver.OperationService:         network,
 		rundriver.OperationService:        parent + "/services/web",
 		fndriver.FunctionOperationService: parent + "/functions/f",
+
+		rdsdriver.AlloyDBOperationService:         parent + "/clusters/c",
+		crdriver.ArtifactRegistryOperationService: parent + "/repositories/r",
+		ebdriver.EventarcOperationService:         channel.Name(),
+		cachedriver.RedisOperationService:         parent + "/instances/i",
 	} {
 		ops, err := p.Operations.ListOperations(t.Context(), "projects/p", opdriver.Filter{Service: service, ParentPrefix: true})
 		if err != nil || len(ops) != 1 || ops[0].Target != target || ops[0].Kind != opdriver.KindLRO {

@@ -83,8 +83,7 @@ func (h *Handler) createCluster(w http.ResponseWriter, r *http.Request, p *alloy
 	}
 
 	info, _ := adb.AlloyDBClusterInfo(r.Context(), c.ID)
-	p.clusterID = c.ID // the operation targets the created cluster
-	writeJSON(w, http.StatusOK, h.doneOperation(p, "create-cluster", clusterTypeURL, h.toWireCluster(c, info)))
+	writeDoneOp(w, r, toWireCluster(c, info), clusterTypeURL)
 }
 
 func (h *Handler) listClusters(w http.ResponseWriter, r *http.Request, _ *alloyPath) {
@@ -104,7 +103,7 @@ func (h *Handler) listClusters(w http.ResponseWriter, r *http.Request, _ *alloyP
 
 	for i := range clusters {
 		info, _ := adb.AlloyDBClusterInfo(r.Context(), clusters[i].ID)
-		out.Clusters = append(out.Clusters, h.toWireCluster(&clusters[i], info))
+		out.Clusters = append(out.Clusters, toWireCluster(&clusters[i], info))
 	}
 
 	writeJSON(w, http.StatusOK, out)
@@ -160,7 +159,7 @@ func (h *Handler) getCluster(w http.ResponseWriter, r *http.Request, p *alloyPat
 	}
 
 	info, _ := adb.AlloyDBClusterInfo(r.Context(), p.clusterID)
-	writeJSON(w, http.StatusOK, h.toWireCluster(&clusters[0], info))
+	writeJSON(w, http.StatusOK, toWireCluster(&clusters[0], info))
 }
 
 func (h *Handler) patchCluster(w http.ResponseWriter, r *http.Request, p *alloyPath) {
@@ -197,7 +196,7 @@ func (h *Handler) patchCluster(w http.ResponseWriter, r *http.Request, p *alloyP
 	}
 
 	info, _ := adb.AlloyDBClusterInfo(r.Context(), c.ID)
-	writeJSON(w, http.StatusOK, h.doneOperation(p, "update-cluster", clusterTypeURL, h.toWireCluster(c, info)))
+	writeDoneOp(w, r, toWireCluster(c, info), clusterTypeURL)
 }
 
 func (h *Handler) deleteCluster(w http.ResponseWriter, r *http.Request, p *alloyPath) {
@@ -215,7 +214,7 @@ func (h *Handler) deleteCluster(w http.ResponseWriter, r *http.Request, p *alloy
 		return
 	}
 
-	writeJSON(w, http.StatusOK, h.doneOperation(p, "delete-cluster", "", nil))
+	writeDoneOp(w, r, nil, "")
 }
 
 func (h *Handler) promoteCluster(w http.ResponseWriter, r *http.Request, p *alloyPath) {
@@ -232,7 +231,7 @@ func (h *Handler) promoteCluster(w http.ResponseWriter, r *http.Request, p *allo
 	}
 
 	info, _ := adb.AlloyDBClusterInfo(r.Context(), c.ID)
-	writeJSON(w, http.StatusOK, h.doneOperation(p, "promote-cluster", clusterTypeURL, h.toWireCluster(c, info)))
+	writeDoneOp(w, r, toWireCluster(c, info), clusterTypeURL)
 }
 
 func (h *Handler) createSecondaryCluster(w http.ResponseWriter, r *http.Request, p *alloyPath) {
@@ -264,8 +263,7 @@ func (h *Handler) createSecondaryCluster(w http.ResponseWriter, r *http.Request,
 	}
 
 	info, _ := adb.AlloyDBClusterInfo(r.Context(), c.ID)
-	p.clusterID = c.ID
-	writeJSON(w, http.StatusOK, h.doneOperation(p, "create-secondary", clusterTypeURL, h.toWireCluster(c, info)))
+	writeDoneOp(w, r, toWireCluster(c, info), clusterTypeURL)
 }
 
 func (h *Handler) restoreCluster(w http.ResponseWriter, r *http.Request, p *alloyPath) {
@@ -295,6 +293,5 @@ func (h *Handler) restoreCluster(w http.ResponseWriter, r *http.Request, p *allo
 	}
 
 	info, _ := adb.AlloyDBClusterInfo(r.Context(), c.ID)
-	p.clusterID = c.ID
-	writeJSON(w, http.StatusOK, h.doneOperation(p, "restore-cluster", clusterTypeURL, h.toWireCluster(c, info)))
+	writeDoneOp(w, r, toWireCluster(c, info), clusterTypeURL)
 }

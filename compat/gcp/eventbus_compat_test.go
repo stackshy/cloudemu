@@ -31,7 +31,7 @@ import (
 // rather than being asserted here.
 func TestEventarcCompat(t *testing.T) {
 	provider := cloudemu.NewGCP()
-	sess := compat.BootGCP(t, gcpserver.Drivers{Eventarc: provider.Eventarc})
+	sess := compat.BootGCP(t, gcpserver.Drivers{Eventarc: provider.Eventarc, Operations: provider.Operations})
 	ctx := context.Background()
 
 	svc, err := eventarc.NewService(ctx,

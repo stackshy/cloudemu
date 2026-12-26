@@ -80,7 +80,7 @@ flowchart LR
 - `Server.ServeHTTP` puts an empty `Slot` in the context of every request it dispatches, a request dispatched inside another one included. The first operation of the request fills it, and the handler's codec renders it: `gcprest.LongRunning` and `gcprest.ComputeOperation`, `azurearm.AcceptAsync`, `ocirest.WorkRequest` and `ocirest.AcceptWorkRequest`. A library call has no slot.
 - A poll reads the record and renders it with the same codec. The shared GCP poller (`server/gcp/lro`) maps the record's `Service` to that service's `gcprest.ResultRenderer`.
 
-GCP has the registry today, and Compute Engine (with its networks and load balancers), Cloud Run, Cloud Functions, Cloud SQL, Resource Manager, the Firestore Admin API, Service Networking and Cloud Asset write to it. Until each of the others moves, it keeps its own operations, and the shared poller asks `lro.Registry` for a name that has no record. A `server/gcp` `Drivers` value filled by hand needs `Operations` for their operation polls; `DriversFrom` sets it.
+GCP has the registry today, and Compute Engine (with its networks and load balancers), Cloud Run, Cloud Functions, AlloyDB, Artifact Registry, Eventarc, Memorystore, Access Context Manager, API Gateway, Backup and DR, Certificate Manager, Cloud Deploy, Cloud IDS, Composer, Data Fusion, Dataplex, Datastream, Cloud SQL, Resource Manager, the Firestore Admin API, Service Networking and Cloud Asset write to it. Until each of the others moves, it keeps its own operations, and the shared poller asks `lro.Registry` for a name that has no record. A `server/gcp` `Drivers` value filled by hand needs `Operations` for their operation polls; `DriversFrom` sets it.
 
 ## Real data-plane engines
 
@@ -424,6 +424,15 @@ A pull request may not remove a test to get green. A test function or a CI row t
 | Test | Owner decision |
 |---|---|
 | `providers/gcp/composer:TestGetOperationUnknownIsDone` | 26: an unknown operation is 404, not done (WS2-08) |
+| `server/aws:TestCodeArtifactWinsBeforeS3AndLeavesSiblingsAlone` | 26: every request now goes through the declared routes; TestRoutingGolden checks the same requests (WS3-21) |
+| `server/aws:TestDeclaredRoutesMatchGolden` | 26: every request now goes through the declared routes; TestRoutingGolden checks the same requests (WS3-21) |
+| `server/aws:TestDeclaredRoutesMatchQueryDispatch` | 26: TestGuardAWSQueryRoutesByService and TestRoutingGolden check the same actions (WS3-21) |
+| `server/aws:TestDescribeEventsRoutedByCredentialScope` | 26: every request now goes through the declared routes; TestRoutingGolden checks the same requests (WS3-21) |
+| `server/aws:TestMatchesLeaveBodyIntact` | 26: TestRoutesLeaveBodyIntact checks the same bodies through the router (WS3-21) |
+| `server/aws:TestQueryProtocolHandlersWinBeforeEC2` | 26: every request now goes through the declared routes; TestRoutingGolden checks the same requests (WS3-21) |
+| `server/aws:TestRESTHandlersWinBeforeS3` | 26: every request now goes through the declared routes; TestRoutingGolden checks the same requests (WS3-21) |
+| `server/azure:TestDeclaredRoutesMatchGolden` | 26: every request now goes through the declared routes; TestRoutingGolden checks the same requests (WS3-21) |
+| `server/azure:TestSpecificHandlersWinBeforeBlobFallback` | 26: every request now goes through the declared routes; TestRoutingGolden checks the same requests (WS3-21) |
 | `server/gcp/alloydb:TestHandlerClaimsOperationsWhenStandalone` | 26: the services no longer keep their own operations, the shared registry answers (WS2-07) |
 | `server/gcp/artifactregistry:TestHandlerClaimsOperationsWhenStandalone` | 26: the services no longer keep their own operations, the shared registry answers (WS2-07) |
 | `server/gcp/backupdr:TestGAPICDeleteWaitStandalone` | 26: the service no longer keeps its own operations, the shared registry answers (WS2-08) |
@@ -431,6 +440,14 @@ A pull request may not remove a test to get green. A test function or a CI row t
 | `server/gcp/eventarc:TestHandlerClaimsOperationsWhenStandalone` | 26: the services no longer keep their own operations, the shared registry answers (WS2-07) |
 | `server/gcp/memorystore:TestHandlerClaimsOperationsWhenStandalone` | 26: the services no longer keep their own operations, the shared registry answers (WS2-07) |
 | `server/gcp/memorystore:TestStandaloneOperationPoll` | 26: the services no longer keep their own operations, the shared registry answers (WS2-07) |
+| `server/gcp:TestDeclaredRoutesMatchGolden` | 26: every request now goes through the declared routes; TestRoutingGolden checks the same requests (WS3-21) |
+| `server/gcp:TestGKEUnknownSubresource404` | 26: an unknown path is 501 UNIMPLEMENTED; TestGKEUnknownSubresource (WS3-21) |
+| `server/gcp:TestMatchesLeaveBodyIntact` | 26: TestRoutesLeaveBodyIntact checks the same bodies through the router (WS3-21) |
+| `server/gcp:TestSpecificHandlersWinBeforeFirestore` | 26: every request now goes through the declared routes; TestRoutingGolden checks the same requests (WS3-21) |
+| `server/oci:TestDeclaredRoutesMatchGolden` | 26: every request now goes through the declared routes; TestRoutingGolden checks the same requests (WS3-21) |
+| `server/oci:TestMatchesLeaveBodyIntact` | 26: TestRoutesLeaveBodyIntact checks the same bodies through the router (WS3-21) |
+| `server/serverkit:TestDeclaredRoutesMatchGolden` | 26: TestKubernetesRoutesMatchGolden checks the same rows (WS3-21) |
+| `server:TestRouterDecidesBeforeMatches` | 26: the hook is gone; TestQueryRoutes and TestUnclaimedRequestAnswersNotImplemented (WS3-21, WS3-22) |
 
 ## Planned guards
 

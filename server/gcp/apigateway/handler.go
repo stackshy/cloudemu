@@ -30,19 +30,16 @@
 // Location-scoped operations: the shared GCP LRO poller owns only the /v1/
 // operations space. The google-beta provider polls operations at its /v1beta/
 // base path, which the shared poller does not match. This handler therefore
-// always serves its own /v1beta/ operation polls and yields the /v1/ ones to the
-// shared poller when one is wired (a standalone package server serves its own).
+// serves the /v1beta/ operation polls and leaves the /v1/ ones to the shared
+// poller.
 // The apis/gateways/operations resource-type guard keeps this handler disjoint
 // from every other /v1/projects/ handler.
 package apigateway
 
 import (
-	"encoding/json"
 	"net/http"
 	"strings"
-	"sync"
 
-	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	agdriver "github.com/stackshy/cloudemu/v2/services/apigatewaygcp/driver"
 )
@@ -74,27 +71,12 @@ const (
 // Handler serves apigateway.googleapis.com requests against an APIGateway driver.
 type Handler struct {
 	db agdriver.APIGateway
-
-	// ops records created operations with the shared poller so a /v1/ SDK poll
-	// resolves the typed response (and unknown names 404). Nil in a standalone
-	// package server, where this handler serves its own /v1/ operation poll.
-	ops *lro.Registry
-
-	// mu guards responses, the typed response each minted operation carried,
-	// which a poll this handler answers (/v1beta/, or /v1/ standalone) replays.
-	mu        sync.RWMutex
-	responses map[string]json.RawMessage
 }
 
 // New returns an API Gateway handler backed by db.
 func New(db agdriver.APIGateway) *Handler {
-	return &Handler{db: db, responses: make(map[string]json.RawMessage)}
+	return &Handler{db: db}
 }
-
-// SetOperationRegistry wires the shared LRO poller so created operations are
-// resolvable (with their response) through the full server's /v1/ operations
-// host. The /v1beta/ operation space is always served by this handler.
-func (h *Handler) SetOperationRegistry(reg *lro.Registry) { h.ops = reg }
 
 // route holds the parsed components of an API Gateway path.
 type route struct {
@@ -205,21 +187,16 @@ func parseFlatTail(rt *route, rest []string) bool {
 	return len(rest) == 0 // item, else trailing junk
 }
 
-// Matches claims the apis/gateways/operations shapes on both version prefixes.
-// An operations path on /v1/ is yielded to the shared LRO poller when one is
-// wired; a /v1beta/ operations path is always claimed here, because the shared
-// poller only serves the /v1/ operations space.
+// Matches claims the apis/gateways/operations shapes on both version prefixes,
+// except a /v1/ operations path: the shared poller (server/gcp/lro) serves
+// those, and only those.
 func (h *Handler) Matches(r *http.Request) bool {
 	rt, ok := parseRoute(r.URL.Path)
 	if !ok {
 		return false
 	}
 
-	if rt.level == levelOperation && rt.version == apiV1 && h.ops != nil {
-		return false
-	}
-
-	return true
+	return rt.level != levelOperation || rt.version != apiV1
 }
 
 // ServeHTTP routes on the parsed path level and method.

@@ -25,7 +25,7 @@ import (
 // asserted here.
 func TestGCPContainerRegistryCompat(t *testing.T) {
 	provider := cloudemu.NewGCP()
-	sess := compat.BootGCP(t, gcpserver.Drivers{ArtifactRegistry: provider.ArtifactRegistry})
+	sess := compat.BootGCP(t, gcpserver.Drivers{ArtifactRegistry: provider.ArtifactRegistry, Operations: provider.Operations})
 	ctx := context.Background()
 
 	svcClient, err := ar.NewService(ctx,
@@ -135,7 +135,7 @@ func TestArtifactRegistryPackageVersionDelete(t *testing.T) {
 	)
 
 	provider := cloudemu.NewGCP()
-	sess := compat.BootGCP(t, gcpserver.Drivers{ArtifactRegistry: provider.ArtifactRegistry})
+	sess := compat.BootGCP(t, gcpserver.Drivers{ArtifactRegistry: provider.ArtifactRegistry, Operations: provider.Operations})
 	ctx := context.Background()
 
 	svcClient, err := ar.NewService(ctx,
