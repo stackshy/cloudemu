@@ -24,7 +24,7 @@ import (
 //
 //	# comment
 //	[section]
-//	<method> <host> <target> [<Header>:<value>]... [sigv4=<service>] [body=<body>] -> <winner> [expected-after <route>]
+//	<method> <host> <target> [<Header>:<value>]... [sigv4=<service>] [body=<body>] -> <winner> [expected-after <route>] [public <why>]
 //
 // host "-" keeps the request's default host. target is the path with an
 // optional query. sigv4=<service> adds a SigV4 Authorization header whose
@@ -37,6 +37,10 @@ import (
 //
 // expected-after names the route that will answer the row once the router
 // declares it; such a row's winner is pinned by hand and -update leaves it.
+//
+// public marks a request the real cloud answers without credentials, and why
+// says which rule of that cloud makes it so. Every other row must be refused
+// under --enforce-auth (CheckRoutesNeedAuth).
 type RoutingRow struct {
 	Line          int
 	Section       string
@@ -47,6 +51,7 @@ type RoutingRow struct {
 	Body          string
 	Winner        string
 	ExpectedAfter string
+	Public        string
 }
 
 // ErrBadRoutingRow means a routing golden line breaks the format.
@@ -55,6 +60,7 @@ var ErrBadRoutingRow = errors.New("servetest: bad routing golden row")
 const (
 	routingArrow         = "->"
 	routingExpectedAfter = "expected-after"
+	routingPublic        = "public"
 	routingNoHost        = "-"
 	routingRequestFields = 3 // method, host, target
 
@@ -170,16 +176,39 @@ func parseRoutingRow(line string) (RoutingRow, error) {
 		}
 	}
 
-	switch rest := tokens[arrow+1:]; {
-	case len(rest) == 1:
-		row.Winner = rest[0]
-	case len(rest) == 3 && rest[1] == routingExpectedAfter:
-		row.Winner, row.ExpectedAfter = rest[0], rest[2]
-	default:
-		return RoutingRow{}, fmt.Errorf("%w: want -> <winner> [expected-after <route>]: %s", ErrBadRoutingRow, line)
+	if err := row.addAnswerTokens(tokens[arrow+1:]); err != nil {
+		return RoutingRow{}, fmt.Errorf("%w: %s", err, line)
 	}
 
 	return row, nil
+}
+
+// addAnswerTokens reads what follows the arrow: the winner and its optional
+// expected-after and public pairs, in that order.
+func (r *RoutingRow) addAnswerTokens(tokens []string) error {
+	errAnswer := fmt.Errorf("%w: want -> <winner> [expected-after <route>] [public <why>]", ErrBadRoutingRow)
+
+	if len(tokens) == 0 {
+		return errAnswer
+	}
+
+	r.Winner = tokens[0]
+	rest := tokens[1:]
+
+	for _, pair := range []struct {
+		word string
+		to   *string
+	}{{routingExpectedAfter, &r.ExpectedAfter}, {routingPublic, &r.Public}} {
+		if len(rest) > 1 && rest[0] == pair.word && rest[1] != "" {
+			*pair.to, rest = rest[1], rest[2:]
+		}
+	}
+
+	if len(rest) != 0 {
+		return errAnswer
+	}
+
+	return nil
 }
 
 func (r *RoutingRow) addRequestToken(tok string) error {
@@ -299,13 +328,18 @@ func rewriteRoutingGolden(path string, rows []RoutingRow, got map[int]string) er
 		}
 
 		i := row.Line - 1
-		head, _, ok := strings.Cut(lines[i], " "+routingArrow+" ")
+		head, answer, ok := strings.Cut(lines[i], " "+routingArrow+" ")
 
 		if !ok {
 			return fmt.Errorf("%w: line %d has no %q", ErrBadRoutingRow, row.Line, routingArrow)
 		}
 
+		_, public, marked := strings.Cut(answer, " "+routingPublic+" ")
 		lines[i] = head + " " + routingArrow + " " + got[row.Line]
+
+		if marked {
+			lines[i] += " " + routingPublic + " " + public
+		}
 	}
 
 	return os.WriteFile(path, []byte(strings.Join(lines, "\n")), routingFileMode) //nolint:gosec // path is the test's own golden file
@@ -327,6 +361,49 @@ func CheckRoutingCoverage[H any](tb testing.TB, rows []RoutingRow, handlers []H)
 			tb.Errorf("no routing golden row reaches %s", name)
 		}
 	}
+}
+
+// CheckRoutesNeedAuth sends every row to a cloud's server h, built with auth
+// enforced, once without credentials and, when the row carries a signature,
+// once with its placeholder signature. Each must be refused with 401 or 403,
+// so a path the auth gate lets through, or a handler outside the gate, fails.
+// A row marked public must be answered: a refused one is a stale mark or a
+// gate stricter than the cloud. serve sends one row to the listener and
+// returns the status, so the caller fills placeholders.
+func CheckRoutesNeedAuth(tb testing.TB, rows []RoutingRow, serve func(RoutingRow) int) {
+	tb.Helper()
+
+	for i := range rows {
+		probes := rows[i].uncredentialed()
+		for j := range probes {
+			probe := &probes[j]
+			status := serve(*probe)
+			refused := status == http.StatusUnauthorized || status == http.StatusForbidden
+
+			switch {
+			case !refused && probe.Public == "":
+				tb.Errorf("%s: answered %d without valid credentials under --enforce-auth, want 401 or 403. Put the route "+
+					"behind the auth gate; only a request the real cloud answers to anyone is marked public", probe.Name(), status)
+			case refused && probe.Public != "":
+				tb.Errorf("%s: marked public (%s) but refused with %d", probe.Name(), probe.Public, status)
+			}
+		}
+	}
+}
+
+// uncredentialed returns the row without credentials and, for a signed row,
+// also the row as written, which keeps the credential scope routing reads.
+func (r *RoutingRow) uncredentialed() []RoutingRow {
+	bare := *r
+	bare.Header = r.Header.Clone()
+	bare.Header.Del("Authorization")
+	bare.Header.Del("X-Amz-Date")
+
+	if r.Header.Get("Authorization") == "" {
+		return []RoutingRow{bare}
+	}
+
+	return []RoutingRow{bare, *r}
 }
 
 // CatchAllFile lists, relative to the repository root, the requests no handler
