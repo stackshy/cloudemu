@@ -11,6 +11,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/monitoring/alarmeval"
 	"github.com/stackshy/cloudemu/v2/services/monitoring/driver"
@@ -81,6 +82,8 @@ type Mock struct {
 	opts             *config.Options
 	webhookDeliverer WebhookDeliverer
 	pubsubPublisher  PubSubPublisher
+	// webhooks runs the webhook deliveries; Close and Restore stop them.
+	webhooks *lifecycle.Pool
 }
 
 // New creates a new Cloud Monitoring mock with the given configuration options.
@@ -96,6 +99,7 @@ func New(opts *config.Options) *Mock {
 		resources:        memstore.New[*resource](),
 		opts:             opts,
 		webhookDeliverer: newHTTPWebhookDeliverer(),
+		webhooks:         lifecycle.NewPool(opts, "monitoring incident webhook", maxDeliveries, lifecycle.DefaultQueue),
 	}
 }
 

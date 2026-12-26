@@ -20,8 +20,8 @@ type alertFire struct {
 // Tick evaluates every alert rule that is due at now and reports whether any
 // rule changed state. It has the Tickable signature of the shared scheduler
 // seam. Reads already evaluate lazily, so nothing has to call it.
-func (m *Mock) Tick(ctx context.Context, now time.Time) bool {
-	return m.evaluateDue(ctx, now)
+func (m *Mock) Tick(_ context.Context, now time.Time) bool {
+	return m.evaluateDue(now)
 }
 
 // TickPhase runs the alert rules after the services that publish metrics in the same tick.
@@ -29,7 +29,7 @@ func (*Mock) TickPhase() int { return config.TickPhaseMonitor }
 
 // evaluateDue evaluates each alert rule whose evaluation interval has passed
 // since it was last evaluated. It reports whether any rule changed state.
-func (m *Mock) evaluateDue(ctx context.Context, now time.Time) bool {
+func (m *Mock) evaluateDue(now time.Time) bool {
 	var (
 		fires   []*alertFire
 		changed bool
@@ -49,14 +49,14 @@ func (m *Mock) evaluateDue(ctx context.Context, now time.Time) bool {
 
 	m.alarmMu.Unlock()
 
-	m.deliver(ctx, fires)
+	m.deliver(fires)
 
 	return changed
 }
 
 // evaluateMetricAlarms evaluates, right away, every alert rule on one of the
 // given metrics.
-func (m *Mock) evaluateMetricAlarms(ctx context.Context, keys map[metricKey]bool) {
+func (m *Mock) evaluateMetricAlarms(keys map[metricKey]bool) {
 	now := m.opts.Clock.Now()
 
 	var fires []*alertFire
@@ -72,7 +72,7 @@ func (m *Mock) evaluateMetricAlarms(ctx context.Context, keys map[metricKey]bool
 
 	m.alarmMu.Unlock()
 
-	m.deliver(ctx, fires)
+	m.deliver(fires)
 }
 
 // alarmParams projects an alert rule's thresholds onto the shared evaluator's Params.
@@ -162,10 +162,10 @@ func (m *Mock) transitionLocked(alarm *alarmData, newState, reason string, now t
 
 // deliver fires the action groups of each pending transition. Callers must
 // not hold alarmMu or mu, because a receiver may call back into this mock.
-func (m *Mock) deliver(ctx context.Context, fires []*alertFire) {
+func (m *Mock) deliver(fires []*alertFire) {
 	for _, f := range fires {
 		if f != nil {
-			m.fireActionGroups(ctx, &f.alarm, f.newState, f.now)
+			m.fireActionGroups(&f.alarm, f.newState, f.now)
 		}
 	}
 }

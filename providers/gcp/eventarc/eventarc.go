@@ -12,6 +12,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/outbound"
 	"github.com/stackshy/cloudemu/v2/services/eventbus/driver"
@@ -49,6 +50,9 @@ type Mock struct {
 	functions  FunctionInvoker
 	cloudRun   CloudRunInvoker
 	httpClient outbound.Client
+	// deliveries runs the HTTP endpoint deliveries of published events; Close
+	// and Restore stop them.
+	deliveries *lifecycle.Pool
 
 	// resMu makes the check-then-write of a resource atomic.
 	resMu     sync.Mutex
@@ -98,6 +102,7 @@ func New(opts *config.Options) *Mock {
 		resources:  memstore.New[*driver.EventarcResource](),
 		opts:       opts,
 		httpClient: outbound.New(deliveryTimeout),
+		deliveries: lifecycle.NewPool(opts, "eventarc delivery", maxDeliveries, lifecycle.DefaultQueue),
 	}
 }
 
