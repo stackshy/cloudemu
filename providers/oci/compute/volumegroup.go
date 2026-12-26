@@ -43,9 +43,7 @@ func (m *Mock) CreateVolumeGroup(_ context.Context, spec VolumeGroup) (*VolumeGr
 		})
 	}
 
-	out := g
-
-	return &out, nil
+	return g.Clone(), nil
 }
 
 // resolveGroupMembers validates a group's source and returns its member
@@ -104,10 +102,7 @@ func (m *Mock) GetVolumeGroup(_ context.Context, id string) (*VolumeGroup, error
 		return nil, volumeGroupNotFound(id)
 	}
 
-	out := *g
-	out.VolumeIDs = copyStrings(g.VolumeIDs)
-
-	return &out, nil
+	return g.Clone(), nil
 }
 
 // ListVolumeGroups returns the volume groups in a compartment.
@@ -115,19 +110,8 @@ func (m *Mock) ListVolumeGroups(_ context.Context, compartmentID string) ([]Volu
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	out := make([]VolumeGroup, 0)
-
-	for _, g := range m.volGroups.SortedValues() {
-		if s, _ := m.scopes.Get(g.ID); s.Compartment != compartmentID {
-			continue
-		}
-
-		item := *g
-		item.VolumeIDs = copyStrings(g.VolumeIDs)
-		out = append(out, item)
-	}
-
-	return out, nil
+	return listScoped(m, m.volGroups, compartmentID,
+		func(g *VolumeGroup) string { return g.ID }, nil), nil
 }
 
 // UpdateVolumeGroup changes a volume group's display name, membership and tags.
@@ -150,6 +134,8 @@ func (m *Mock) UpdateVolumeGroup(_ context.Context, id string, upd Update, volum
 		volumeIDs, size = members, total
 	}
 
+	var out *VolumeGroup
+
 	m.volGroups.Update(id, func(g *VolumeGroup) *VolumeGroup {
 		if upd.DisplayName != nil {
 			g.DisplayName = *upd.DisplayName
@@ -164,14 +150,12 @@ func (m *Mock) UpdateVolumeGroup(_ context.Context, id string, upd Update, volum
 			g.SizeInGBs = size
 		}
 
+		out = g.Clone()
+
 		return g
 	})
 
-	updated, _ := m.volGroups.Get(id)
-	out := *updated
-	out.VolumeIDs = copyStrings(updated.VolumeIDs)
-
-	return &out, nil
+	return out, nil
 }
 
 // DeleteVolumeGroup deletes a volume group. Its member volumes survive, as

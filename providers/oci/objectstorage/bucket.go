@@ -138,16 +138,18 @@ func validateBucketName(name string) error {
 // PARs follow it. Callers hold mu for writing.
 func (m *Mock) renameBucketLocked(bkt *bucketData, newName string) {
 	for _, id := range bkt.pars.Keys() {
-		if par, ok := bkt.pars.Get(id); ok {
+		bkt.pars.Update(id, func(par *parData) *parData {
 			par.Bucket = newName
-		}
+
+			return par
+		})
 	}
 
+	moved := bkt.Clone()
+	moved.Name = newName
+
 	m.buckets.Delete(bkt.Name)
-
-	bkt.Name = newName
-
-	m.buckets.Set(newName, bkt)
+	m.buckets.Set(newName, moved)
 }
 
 // bucketMovesLocked lists the byte moves that put a bucket's objects under
@@ -193,7 +195,7 @@ func engineRefsLocked(bkt *bucketData) []config.StorageRef {
 		}
 	}
 
-	for name, chain := range bkt.versions {
+	for name, chain := range bkt.versions.All() {
 		for _, v := range chain {
 			if !v.deleteMarker {
 				add(name, v.versionID)
@@ -241,20 +243,18 @@ func (m *Mock) CreateBucketWith(ctx context.Context, spec BucketSpec) (*Bucket, 
 		KMSKeyID:            spec.KMSKeyID,
 		AutoTiering:         orDefault(spec.AutoTiering, AutoTieringDisabled),
 		ObjectEventsEnabled: spec.ObjectEventsEnabled,
-		Metadata:            maps.Clone(spec.Metadata),
-		FreeformTags:        maps.Clone(spec.FreeformTags),
-		DefinedTags:         cloneDefinedTags(spec.DefinedTags),
+		Metadata:            spec.Metadata,
+		FreeformTags:        spec.FreeformTags,
+		DefinedTags:         spec.DefinedTags,
 		objects:             memstore.New[*objectData](),
 		multiparts:          memstore.New[*multipartUpload](),
 		pars:                memstore.New[*parData](),
 		retention:           memstore.New[*retentionRuleData](),
+		versions:            memstore.New[[]*objectVersion](),
 	}
 
-	if bkt.Versioning == VersioningEnabled {
-		bkt.versions = make(map[string][]*objectVersion)
-	}
-
-	m.buckets.Set(bkt.Name, bkt)
+	// The clone keeps nothing of the caller's maps.
+	m.buckets.Set(bkt.Name, bkt.Clone())
 
 	return projectBucket(bkt), nil
 }
@@ -309,6 +309,8 @@ func (m *Mock) UpdateBucket(ctx context.Context, name string, upd BucketUpdate) 
 	release := m.bucketOps.HoldKeys(ctx, keys...)
 	defer release()
 
+	upd = upd.Clone() // the bucket keeps the maps
+
 	return m.changeBucket(ctx, name, &upd, func(bkt *bucketData) error { return m.checkUpdateLocked(bkt, &upd) })
 }
 
@@ -318,7 +320,7 @@ func (m *Mock) UpdateBucket(ctx context.Context, name string, upd BucketUpdate) 
 func (m *Mock) changeBucket(
 	ctx context.Context, name string, upd *BucketUpdate, check func(*bucketData) error,
 ) (*Bucket, error) {
-	bkt, seeded, moves, err := m.planBucketChange(name, upd, check)
+	seeded, moves, err := m.planBucketChange(name, upd, check)
 	if err != nil {
 		return nil, err
 	}
@@ -327,7 +329,10 @@ func (m *Mock) changeBucket(
 		return nil, err
 	}
 
-	out := m.commitBucketChange(bkt, upd, seeded)
+	out, err := m.commitBucketChange(name, upd, seeded)
+	if err != nil {
+		return nil, err
+	}
 
 	for i := range moves {
 		m.purge(ctx, moves[i].from)
@@ -340,17 +345,17 @@ func (m *Mock) changeBucket(
 // objects without history and the byte moves it needs.
 func (m *Mock) planBucketChange(
 	name string, upd *BucketUpdate, check func(*bucketData) error,
-) (bkt *bucketData, seeded map[string]string, moves []engineMove, err error) {
+) (seeded map[string]string, moves []engineMove, err error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	bkt, err = m.bucketLocked(name)
+	bkt, err := m.bucketLocked(name)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, err
 	}
 
 	if err := check(bkt); err != nil {
-		return nil, nil, nil, err
+		return nil, nil, err
 	}
 
 	if upd.Versioning != nil && *upd.Versioning == VersioningEnabled {
@@ -362,25 +367,39 @@ func (m *Mock) planBucketChange(
 		newName = *upd.Name
 	}
 
-	return bkt, seeded, m.bucketMovesLocked(bkt, newName, seeded), nil
+	return seeded, m.bucketMovesLocked(bkt, newName, seeded), nil
 }
 
-func (m *Mock) commitBucketChange(bkt *bucketData, upd *BucketUpdate, seeded map[string]string) *Bucket {
+func (m *Mock) commitBucketChange(name string, upd *BucketUpdate, seeded map[string]string) (*Bucket, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if upd.Versioning != nil {
-		setVersioningLocked(bkt, *upd.Versioning, seeded)
-	}
+	if renamed(name, upd) {
+		bkt, err := m.bucketLocked(name)
+		if err != nil {
+			return nil, err
+		}
 
-	if renamed(bkt.Name, upd) {
 		m.renameBucketLocked(bkt, *upd.Name)
+		name = *upd.Name
 	}
 
-	applyUpdate(bkt, upd)
-	bkt.ETag = newETag()
+	var out *Bucket
 
-	return projectBucket(bkt)
+	err := m.changeBucketRecord(name, func(bkt *bucketData) error {
+		if upd.Versioning != nil {
+			bkt.Versioning = *upd.Versioning
+			startHistoryLocked(bkt, seeded)
+		}
+
+		applyUpdate(bkt, upd)
+		bkt.ETag = newETag()
+		out = projectBucket(bkt)
+
+		return nil
+	})
+
+	return out, err
 }
 
 // checkUpdateLocked applies the update's if-match and refuses a rename onto an
@@ -454,15 +473,15 @@ func applyUpdate(bkt *bucketData, upd *BucketUpdate) {
 	}
 
 	if upd.Metadata != nil {
-		bkt.Metadata = maps.Clone(upd.Metadata)
+		bkt.Metadata = upd.Metadata
 	}
 
 	if upd.FreeformTags != nil {
-		bkt.FreeformTags = maps.Clone(upd.FreeformTags)
+		bkt.FreeformTags = upd.FreeformTags
 	}
 
 	if upd.DefinedTags != nil {
-		bkt.DefinedTags = cloneDefinedTags(upd.DefinedTags)
+		bkt.DefinedTags = upd.DefinedTags
 	}
 }
 
@@ -495,6 +514,8 @@ func (m *Mock) ListBucketsIn(_ context.Context, compartmentID string) ([]Bucket,
 // projectBucket copies a bucket out from under mu, summing the objects it
 // holds for the approximate counts OCI reports on request.
 func projectBucket(bkt *bucketData) *Bucket {
+	bkt = bkt.Clone()
+
 	var count, size int64
 
 	for _, name := range bkt.objects.Keys() {
@@ -518,25 +539,12 @@ func projectBucket(bkt *bucketData) *Bucket {
 		KMSKeyID:            bkt.KMSKeyID,
 		AutoTiering:         bkt.AutoTiering,
 		ObjectEventsEnabled: bkt.ObjectEventsEnabled,
-		Metadata:            cloneMeta(bkt.Metadata),
-		FreeformTags:        cloneMeta(bkt.FreeformTags),
-		DefinedTags:         cloneDefinedTags(bkt.DefinedTags),
+		Metadata:            bkt.Metadata,
+		FreeformTags:        bkt.FreeformTags,
+		DefinedTags:         bkt.DefinedTags,
 		ApproximateCount:    count,
 		ApproximateSize:     size,
 	}
-}
-
-func cloneDefinedTags(in map[string]map[string]string) map[string]map[string]string {
-	if in == nil {
-		return nil
-	}
-
-	out := make(map[string]map[string]string, len(in))
-	for ns, kv := range in {
-		out[ns] = maps.Clone(kv)
-	}
-
-	return out
 }
 
 func orDefault(v, fallback string) string {
@@ -552,14 +560,11 @@ func (m *Mock) PutBucketTagging(_ context.Context, bucket string, tags map[strin
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	bkt, err := m.bucketLocked(bucket)
-	if err != nil {
-		return err
-	}
+	return m.changeBucketRecord(bucket, func(bkt *bucketData) error {
+		bkt.FreeformTags = maps.Clone(tags)
 
-	bkt.FreeformTags = maps.Clone(tags)
-
-	return nil
+		return nil
+	})
 }
 
 // GetBucketTagging returns a bucket's freeform tags.
@@ -584,14 +589,11 @@ func (m *Mock) DeleteBucketTagging(_ context.Context, bucket string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	bkt, err := m.bucketLocked(bucket)
-	if err != nil {
-		return err
-	}
+	return m.changeBucketRecord(bucket, func(bkt *bucketData) error {
+		bkt.FreeformTags = nil
 
-	bkt.FreeformTags = nil
-
-	return nil
+		return nil
+	})
 }
 
 // PutEncryptionConfig points a bucket at a KMS key. OCI encrypts every bucket
@@ -614,15 +616,12 @@ func (m *Mock) PutEncryptionConfig(_ context.Context, bucket string, cfg driver.
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	bkt, err := m.bucketLocked(bucket)
-	if err != nil {
-		return err
-	}
+	return m.changeBucketRecord(bucket, func(bkt *bucketData) error {
+		bkt.KMSKeyID = cfg.KeyID
+		bkt.ETag = newETag()
 
-	bkt.KMSKeyID = cfg.KeyID
-	bkt.ETag = newETag()
-
-	return nil
+		return nil
+	})
 }
 
 // GetEncryptionConfig reports the bucket's encryption. It is always enabled;

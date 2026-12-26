@@ -82,22 +82,26 @@ func (m *Mock) UpdateLogGroup(_ context.Context, cfg driver.LogGroupConfig) (*dr
 		return nil, err
 	}
 
-	if cfg.RetentionDays != 0 {
-		g.RetentionDays = cfg.RetentionDays
-	}
+	id := g.ID
+	updated := m.changeGroup(id, func(g *LogGroup) {
+		if cfg.RetentionDays != 0 {
+			g.RetentionDays = cfg.RetentionDays
+		}
 
-	if cfg.Tags != nil {
-		g.FreeformTags = copyTags(cfg.Tags)
-	}
+		if cfg.Tags != nil {
+			g.FreeformTags = copyTags(cfg.Tags)
+		}
+
+		if moving {
+			g.CompartmentID = cfg.Scope.Compartment
+		}
+	})
 
 	if moving {
-		g.CompartmentID = cfg.Scope.Compartment
-		m.moveLogsOf(g.ID, cfg.Scope.Compartment)
+		m.moveLogsOf(id, cfg.Scope.Compartment)
 	}
 
-	g.TimeLastModified = m.now()
-
-	info := m.toLogGroupInfo(g)
+	info := m.toLogGroupInfo(updated)
 
 	return &info, nil
 }
@@ -247,8 +251,8 @@ func (m *Mock) PutLogEvents(ctx context.Context, logGroup, streamName string, ev
 		batch.Entries = append(batch.Entries, LogEntryItem{Data: e.Message, Time: e.Timestamp})
 	}
 
-	count, bytes := m.ingest(rec, []LogEntryBatch{batch})
 	compartmentID, groupID, logID := rec.Log.CompartmentID, rec.Log.LogGroupID, rec.Log.ID
+	count, bytes := m.ingest(logID, []LogEntryBatch{batch})
 	mon := m.monitoring
 	m.mu.Unlock()
 

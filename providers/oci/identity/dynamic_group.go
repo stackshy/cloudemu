@@ -114,30 +114,36 @@ func (m *Mock) UpdateOCIDynamicGroup(
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	dg, ok := m.dynamicGroups.Get(id)
-	if !ok {
+	var out *DynamicGroupInfo
+
+	found, err := m.dynamicGroups.Mutate(id, func(p **dynamicGroup) error {
+		dg := *p
+
+		if upd.MatchingRule != nil && strings.TrimSpace(*upd.MatchingRule) == "" {
+			return cerrors.Newf(cerrors.InvalidArgument, "dynamic group %q needs a matching rule", dg.Name)
+		}
+
+		if upd.Description != nil {
+			dg.Description = *upd.Description
+		}
+
+		if upd.MatchingRule != nil {
+			dg.MatchingRule = *upd.MatchingRule
+		}
+
+		if upd.FreeformTags != nil {
+			dg.FreeformTags = copyTags(upd.FreeformTags)
+		}
+
+		out = toDynamicGroupInfo(dg)
+
+		return nil
+	})
+	if !found {
 		return nil, dynamicGroupNotFound(id)
 	}
 
-	if upd.MatchingRule != nil && strings.TrimSpace(*upd.MatchingRule) == "" {
-		return nil, cerrors.Newf(cerrors.InvalidArgument, "dynamic group %q needs a matching rule", dg.Name)
-	}
-
-	if upd.Description != nil {
-		dg.Description = *upd.Description
-	}
-
-	if upd.MatchingRule != nil {
-		dg.MatchingRule = *upd.MatchingRule
-	}
-
-	if upd.FreeformTags != nil {
-		dg.FreeformTags = copyTags(upd.FreeformTags)
-	}
-
-	m.dynamicGroups.Set(id, dg)
-
-	return toDynamicGroupInfo(dg), nil
+	return out, err
 }
 
 // DeleteOCIDynamicGroup deletes the dynamic group with the given OCID.

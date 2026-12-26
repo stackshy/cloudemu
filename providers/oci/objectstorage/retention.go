@@ -98,7 +98,7 @@ func (m *Mock) CreateRetentionRule(_ context.Context, bucket string, spec Retent
 		rule.TimeRuleLocked = spec.TimeRuleLocked.UTC().Format(timeFormat)
 	}
 
-	bkt.retention.Set(rule.ID, rule)
+	bkt.retention.Set(rule.ID, rule.Clone())
 
 	return projectRule(rule), nil
 }
@@ -176,25 +176,37 @@ func (m *Mock) UpdateRetentionRule(
 		return nil, err
 	}
 
-	rule, ok := bkt.retention.Get(ruleID)
-	if !ok {
+	var out *RetentionRule
+
+	found, err := bkt.retention.Mutate(ruleID, func(p **retentionRuleData) error {
+		rule := *p
+		if err := checkLockedUpdate(rule, spec, m.opts.Clock.Now()); err != nil {
+			return err
+		}
+
+		rule.DisplayName = spec.DisplayName
+		rule.Duration = nil
+		rule.TimeModified = m.now()
+		rule.ETag = newETag()
+
+		if spec.Duration != nil {
+			d := *spec.Duration
+			rule.Duration = &d
+		}
+
+		if spec.TimeRuleLocked != nil {
+			rule.TimeRuleLocked = spec.TimeRuleLocked.UTC().Format(timeFormat)
+		}
+
+		out = projectRule(rule)
+
+		return nil
+	})
+	if !found {
 		return nil, cerrors.Newf(cerrors.NotFound, "retention rule %q not found in bucket %q", ruleID, bucket)
 	}
 
-	if err := checkLockedUpdate(rule, spec, m.opts.Clock.Now()); err != nil {
-		return nil, err
-	}
-
-	rule.DisplayName = spec.DisplayName
-	rule.Duration = spec.Duration
-	rule.TimeModified = m.now()
-	rule.ETag = newETag()
-
-	if spec.TimeRuleLocked != nil {
-		rule.TimeRuleLocked = spec.TimeRuleLocked.UTC().Format(timeFormat)
-	}
-
-	return projectRule(rule), nil
+	return out, err
 }
 
 // checkLockedUpdate refuses a change that would weaken an active locked rule.
@@ -311,19 +323,7 @@ func retentionBlocksLocked(bkt *bucketData, name string, now time.Time) error {
 }
 
 func projectRule(rule *retentionRuleData) *RetentionRule {
-	out := &RetentionRule{
-		ID:             rule.ID,
-		DisplayName:    rule.DisplayName,
-		TimeRuleLocked: rule.TimeRuleLocked,
-		TimeCreated:    rule.TimeCreated,
-		TimeModified:   rule.TimeModified,
-		ETag:           rule.ETag,
-	}
+	out := RetentionRule(*rule.Clone())
 
-	if rule.Duration != nil {
-		d := *rule.Duration
-		out.Duration = &d
-	}
-
-	return out
+	return &out
 }

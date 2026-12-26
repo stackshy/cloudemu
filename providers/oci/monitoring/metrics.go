@@ -2,6 +2,7 @@ package monitoring
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -75,7 +76,9 @@ type metricSeries struct {
 	resourceGroup string
 	name          string
 	dimensions    map[string]string
-	points        []metricPoint
+	// points is append-only: a writer appends past the length every published
+	// copy sees, so clones share the array.
+	points []metricPoint //clonegen:share
 }
 
 // PostMetricData records metric data points against a compartment.
@@ -175,7 +178,7 @@ func (m *Mock) SummarizeOCIMetrics(
 	out := make([]OCIMetric, 0, len(selected))
 
 	for _, s := range selected {
-		stamps, values := aggregate(m.pointsOf(s), start, end, step, sel.stat)
+		stamps, values := aggregate(slices.Clone(s.points), start, end, step, sel.stat)
 		if len(stamps) == 0 {
 			continue
 		}
@@ -199,27 +202,32 @@ func (m *Mock) SummarizeOCIMetrics(
 func (m *Mock) appendPoint(compartmentID, resourceGroup string, d *driver.MetricDatum) {
 	key := seriesKey(compartmentID, resourceGroup, d)
 
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	s, ok := m.series.Get(key)
-	if !ok {
-		s = &metricSeries{
-			place:         scope.Scope{Compartment: compartmentID},
-			namespace:     d.Namespace,
-			resourceGroup: resourceGroup,
-			name:          d.MetricName,
-			dimensions:    copyTags(d.Dimensions),
-		}
-		m.series.Set(key, s)
-	}
-
 	ts := d.Timestamp
 	if ts.IsZero() {
 		ts = m.opts.Clock.Now().UTC()
 	}
 
-	s.points = append(s.points, metricPoint{timestamp: ts, value: d.Value})
+	point := metricPoint{timestamp: ts, value: d.Value}
+	add := func(s *metricSeries) *metricSeries {
+		s.points = append(s.points, point)
+
+		return s
+	}
+
+	// Nothing deletes a series, so a create that loses to another writer
+	// leaves one to append to.
+	if m.series.Update(key, add) || m.series.SetIfAbsent(key, &metricSeries{
+		place:         scope.Scope{Compartment: compartmentID},
+		namespace:     d.Namespace,
+		resourceGroup: resourceGroup,
+		name:          d.MetricName,
+		dimensions:    copyTags(d.Dimensions),
+		points:        []metricPoint{point},
+	}) {
+		return
+	}
+
+	m.series.Update(key, add)
 }
 
 // selectSeries returns the series in a compartment matching the filter and
@@ -228,9 +236,6 @@ func (m *Mock) selectSeries(
 	compartmentID string, filter OCIMetricFilter, preds []dimensionPredicate,
 ) []*metricSeries {
 	want := scope.Scope{Compartment: compartmentID}
-
-	m.mu.RLock()
-	defer m.mu.RUnlock()
 
 	var out []*metricSeries
 
@@ -243,14 +248,6 @@ func (m *Mock) selectSeries(
 	}
 
 	return out
-}
-
-// pointsOf copies a series' samples so callers read them without the lock.
-func (m *Mock) pointsOf(s *metricSeries) []metricPoint {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	return append([]metricPoint(nil), s.points...)
 }
 
 // window fills in the time range OCI defaults to when a caller omits one.
@@ -394,7 +391,8 @@ func reservedNamespace(s string) bool {
 	return strings.HasPrefix(lower, "oci_") || strings.HasPrefix(lower, "oracle_")
 }
 
-// aggregate buckets samples into fixed periods and reduces each with stat. A
+// aggregate buckets samples into fixed periods and reduces each with stat. It
+// sorts points in place, so callers pass a copy. A
 // step of zero or less would never advance the bucket, so it never gets one.
 func aggregate(points []metricPoint, start, end time.Time, step time.Duration, stat string) (stamps []time.Time, values []float64) {
 	if step <= 0 {

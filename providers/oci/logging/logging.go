@@ -116,29 +116,6 @@ type Log struct {
 	FreeformTags      map[string]string
 }
 
-// clone returns a copy of the group that shares no map with it.
-func (g *LogGroup) clone() LogGroup {
-	out := *g
-	out.FreeformTags = copyTags(g.FreeformTags)
-
-	return out
-}
-
-// clone returns a copy of the log that shares no pointer or map with it, so a
-// value handed to a caller is not written by a later mutation of the store.
-func (l *Log) clone() Log {
-	out := *l
-	out.FreeformTags = copyTags(l.FreeformTags)
-
-	if l.Configuration != nil {
-		cfg := *l.Configuration
-		cfg.Source.Parameters = copyTags(l.Configuration.Source.Parameters)
-		out.Configuration = &cfg
-	}
-
-	return out
-}
-
 // LogEntry is a single ingested log entry.
 type LogEntry struct {
 	ID           string
@@ -218,15 +195,16 @@ type LogFilter struct {
 // so the record round-trips through the generic memstore snapshot helper, which
 // serializes as JSON.
 type logRecord struct {
-	Log     Log
-	Entries []LogEntry
+	Log Log
+	// Entries is append-only: a writer appends past the length every published
+	// copy sees, so clones share the array.
+	Entries []LogEntry //clonegen:share
 }
 
 // Mock is an in-memory mock implementation of the OCI Logging service.
 type Mock struct {
-	// mu guards every store and the values they hold. Operations span more
-	// than one store — deleting a group walks the logs, search walks groups
-	// and logs together — so one lock covers them rather than each store's own.
+	// mu covers operations that span more than one store: deleting a group
+	// walks the logs, and search walks groups and logs together.
 	mu sync.RWMutex
 
 	groups *memstore.Store[*LogGroup]

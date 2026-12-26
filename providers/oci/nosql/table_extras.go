@@ -60,6 +60,7 @@ func (m *Mock) CreateOCITable(_ context.Context, spec TableSpec) (*Table, error)
 
 	t.IsAutoReclaimable = spec.IsAutoReclaimable
 	t.Tags = maps.Clone(spec.FreeformTags)
+	m.storeTable(t)
 
 	return ptr(toTable(t)), nil
 }
@@ -152,31 +153,34 @@ func (m *Mock) UpdateOCITable(_ context.Context, compartmentID, nameOrID string,
 		return nil, err
 	}
 
-	// Stage every change and keep it only when all of them hold, so a refused
-	// update leaves the table as it was.
-	staged := *t
-	staged.Schema = cloneSchema(&t.Schema)
+	updated, err := m.changeTable(t, func(t *tableData) error { return applyUpdate(t, &upd) })
+	if err != nil {
+		return nil, err
+	}
 
+	return ptr(toTable(updated)), nil
+}
+
+// applyUpdate edits t, the clone a store edit hands out. The rows, which every
+// clone shares, change only once every other part of the update has held.
+func applyUpdate(t *tableData, upd *TableUpdate) error {
 	var added, dropped []string
 
 	if upd.DDLStatement != "" {
-		if added, dropped, err = applyAlter(&staged, upd.DDLStatement); err != nil {
-			return nil, err
+		var err error
+		if added, dropped, err = applyAlter(t, upd.DDLStatement); err != nil {
+			return err
 		}
 	}
 
 	if upd.Limits != nil {
 		limits, err := normaliseLimits(*upd.Limits)
 		if err != nil {
-			return nil, err
+			return err
 		}
 
-		staged.Limits = limits
+		t.Limits = limits
 	}
-
-	t.Schema, t.DDLStatement, t.Limits = staged.Schema, staged.DDLStatement, staged.Limits
-	stripColumns(t, dropped)
-	fillColumns(t, added)
 
 	if upd.IsAutoReclaimable != nil {
 		t.IsAutoReclaimable = *upd.IsAutoReclaimable
@@ -186,9 +190,10 @@ func (m *Mock) UpdateOCITable(_ context.Context, compartmentID, nameOrID string,
 		t.Tags = maps.Clone(upd.FreeformTags)
 	}
 
-	t.TimeUpdated = m.now()
+	stripColumns(t, dropped)
+	fillColumns(t, added)
 
-	return ptr(toTable(t)), nil
+	return nil
 }
 
 // applyAlter applies one ALTER TABLE statement to a table, returning the
@@ -382,11 +387,12 @@ func (m *Mock) ChangeOCITableCompartment(_ context.Context, compartmentID, nameO
 			"table %q already exists in compartment %q", t.Name, toCompartmentID)
 	}
 
+	moved := t.Clone()
+	moved.Scope = scope.Scope{Compartment: toCompartmentID}
+	moved.TimeUpdated = m.now()
+
 	m.tables.Delete(tableKey(t.Scope.Compartment, t.Name))
-	t.Scope = scope.Scope{Compartment: toCompartmentID}
-	t.TimeUpdated = m.now()
-	m.tables.Set(key, t)
-	m.names.Set(t.ID, key)
+	m.storeTable(moved)
 
 	return nil
 }

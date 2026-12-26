@@ -47,9 +47,7 @@ func (m *Mock) createGroup(spec LogGroupSpec) (*LogGroup, error) {
 
 	m.groups.Set(g.ID, g)
 
-	out := g.clone()
-
-	return &out, nil
+	return g.Clone(), nil
 }
 
 // GetGroup returns a log group by OCID.
@@ -62,9 +60,7 @@ func (m *Mock) GetGroup(_ context.Context, id string) (*LogGroup, error) {
 		return nil, cerrors.Newf(cerrors.NotFound, "log group %q not found", id)
 	}
 
-	out := g.clone()
-
-	return &out, nil
+	return g.Clone(), nil
 }
 
 // ListGroups returns the log groups in a compartment, optionally narrowed to
@@ -89,7 +85,7 @@ func (m *Mock) ListGroups(_ context.Context, compartmentID, displayName string) 
 			continue
 		}
 
-		out = append(out, g.clone())
+		out = append(out, *g.Clone())
 	}
 
 	return out, nil
@@ -110,23 +106,37 @@ func (m *Mock) UpdateGroup(_ context.Context, id string, u LogGroupUpdate) (*Log
 			return nil, cerrors.Newf(cerrors.AlreadyExists,
 				"log group %q already exists in compartment %s", *u.DisplayName, g.CompartmentID)
 		}
-
-		g.DisplayName = *u.DisplayName
 	}
 
-	if u.Description != nil {
-		g.Description = *u.Description
-	}
+	return m.changeGroup(id, func(g *LogGroup) {
+		if u.DisplayName != nil {
+			g.DisplayName = *u.DisplayName
+		}
 
-	if u.FreeformTags != nil {
-		g.FreeformTags = copyTags(u.FreeformTags)
-	}
+		if u.Description != nil {
+			g.Description = *u.Description
+		}
 
-	g.TimeLastModified = m.now()
+		if u.FreeformTags != nil {
+			g.FreeformTags = copyTags(u.FreeformTags)
+		}
+	}), nil
+}
 
-	out := g.clone()
+// changeGroup edits the log group stored under id, stamps it as modified and
+// returns it. Callers hold m.mu and have found the group.
+func (m *Mock) changeGroup(id string, fn func(*LogGroup)) *LogGroup {
+	var out *LogGroup
 
-	return &out, nil
+	m.groups.Update(id, func(g *LogGroup) *LogGroup {
+		fn(g)
+		g.TimeLastModified = m.now()
+		out = g.Clone()
+
+		return g
+	})
+
+	return out
 }
 
 // DeleteGroup deletes an empty log group. Real OCI refuses to delete a group
@@ -169,24 +179,29 @@ func (m *Mock) MoveGroup(_ context.Context, id, compartmentID string) error {
 			"log group %q already exists in compartment %s", g.DisplayName, compartmentID)
 	}
 
-	g.CompartmentID = compartmentID
-	g.TimeLastModified = m.now()
+	m.changeGroup(id, func(g *LogGroup) { g.CompartmentID = compartmentID })
 	m.moveLogsOf(id, compartmentID)
 
 	return nil
 }
 
-// moveLogsOf carries a group's logs into its new compartment, replacing each
-// configuration rather than writing through a pointer a reader may hold.
-// Callers hold m.mu.
+// moveLogsOf carries a group's logs into its new compartment. Callers hold
+// m.mu.
 func (m *Mock) moveLogsOf(groupID, compartmentID string) {
 	for _, rec := range m.logsIn(groupID) {
-		rec.Log.CompartmentID = compartmentID
+		m.logs.Update(rec.Log.ID, func(rec *logRecord) *logRecord {
+			rec.Log.moveTo(compartmentID)
 
-		if rec.Log.Configuration != nil {
-			cfg := *rec.Log.Configuration
-			cfg.CompartmentID = compartmentID
-			rec.Log.Configuration = &cfg
-		}
+			return rec
+		})
+	}
+}
+
+// moveTo places a log and its configuration in a compartment.
+func (l *Log) moveTo(compartmentID string) {
+	l.CompartmentID = compartmentID
+
+	if l.Configuration != nil {
+		l.Configuration.CompartmentID = compartmentID
 	}
 }

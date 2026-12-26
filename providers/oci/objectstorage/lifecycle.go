@@ -3,6 +3,7 @@ package objectstorage
 import (
 	"context"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -65,14 +66,23 @@ func (m *Mock) PutLifecyclePolicy(_ context.Context, bucket string, rules []Life
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	bkt, err := m.bucketLocked(bucket)
+	// A policy always reads back with a list of rules, even an empty one.
+	if rules == nil {
+		rules = []LifecycleRule{}
+	}
+
+	policy := &LifecyclePolicy{Rules: rules, TimeCreated: m.now()}
+
+	err := m.changeBucketRecord(bucket, func(bkt *bucketData) error {
+		bkt.lifecycle = policy.Clone()
+
+		return nil
+	})
 	if err != nil {
 		return nil, err
 	}
 
-	bkt.lifecycle = &LifecyclePolicy{Rules: cloneLifecycleRules(rules), TimeCreated: m.now()}
-
-	return cloneLifecyclePolicy(bkt.lifecycle), nil
+	return policy.Clone(), nil
 }
 
 // GetLifecyclePolicy returns a bucket's lifecycle policy.
@@ -89,7 +99,7 @@ func (m *Mock) GetLifecyclePolicy(_ context.Context, bucket string) (*LifecycleP
 		return nil, cerrors.Newf(cerrors.NotFound, "no lifecycle policy for bucket %q", bucket)
 	}
 
-	return cloneLifecyclePolicy(bkt.lifecycle), nil
+	return bkt.lifecycle.Clone(), nil
 }
 
 // DeleteLifecyclePolicy removes a bucket's lifecycle policy.
@@ -97,18 +107,15 @@ func (m *Mock) DeleteLifecyclePolicy(_ context.Context, bucket string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	bkt, err := m.bucketLocked(bucket)
-	if err != nil {
-		return err
-	}
+	return m.changeBucketRecord(bucket, func(bkt *bucketData) error {
+		if bkt.lifecycle == nil {
+			return cerrors.Newf(cerrors.NotFound, "no lifecycle policy for bucket %q", bucket)
+		}
 
-	if bkt.lifecycle == nil {
-		return cerrors.Newf(cerrors.NotFound, "no lifecycle policy for bucket %q", bucket)
-	}
+		bkt.lifecycle = nil
 
-	bkt.lifecycle = nil
-
-	return nil
+		return nil
+	})
 }
 
 func validateLifecycleRule(r *LifecycleRule) error {
@@ -339,7 +346,7 @@ func fromPortableRule(r driver.LifecycleRule) []LifecycleRule {
 		rule.Name += suffix
 		rule.Action, rule.Target, rule.TimeAmount = action, target, int64(days)
 
-		rule.InclusionPrefixes = cloneStrings(base.InclusionPrefixes)
+		rule.InclusionPrefixes = slices.Clone(base.InclusionPrefixes)
 		out = append(out, rule)
 	}
 
@@ -421,29 +428,4 @@ func toPortableRule(r *LifecycleRule) (driver.LifecycleRule, bool) {
 	}
 
 	return out, true
-}
-
-func cloneLifecycleRules(in []LifecycleRule) []LifecycleRule {
-	out := make([]LifecycleRule, len(in))
-
-	for i := range in {
-		out[i] = in[i]
-		out[i].InclusionPrefixes = cloneStrings(in[i].InclusionPrefixes)
-		out[i].InclusionPatterns = cloneStrings(in[i].InclusionPatterns)
-		out[i].ExclusionPatterns = cloneStrings(in[i].ExclusionPatterns)
-	}
-
-	return out
-}
-
-func cloneLifecyclePolicy(p *LifecyclePolicy) *LifecyclePolicy {
-	return &LifecyclePolicy{Rules: cloneLifecycleRules(p.Rules), TimeCreated: p.TimeCreated}
-}
-
-func cloneStrings(in []string) []string {
-	if in == nil {
-		return nil
-	}
-
-	return append([]string(nil), in...)
 }
