@@ -107,6 +107,10 @@ func TestRun(t *testing.T) {
 		t.Errorf("no -rows exits %d, want 2", code)
 	}
 
+	if code := run([]string{"-rows", "terraform/oci", "-update", t.TempDir()}, &out, &errOut); code != 2 {
+		t.Errorf("-rows with -update exits %d, want 2", code)
+	}
+
 	floors, err := parseRows(rowsFile)
 	if err != nil {
 		t.Fatal(err)
@@ -256,13 +260,15 @@ func TestTerraformFloorsCountLifecycleSteps(t *testing.T) {
 
 		var out, errOut bytes.Buffer
 
-		if code := run([]string{"-rows", key, full}, &out, &errOut); code != exitOK {
+		listed := rowsOf(t, full, countedTests()[step])
+
+		if code := checkFile(full, key, floor, listed, &out, &errOut); code != exitOK {
 			t.Errorf("%s: every lifecycle step passed, exit %d: %s%s", key, code, out.String(), errOut.String())
 		}
 
 		out.Reset()
 
-		if code := run([]string{"-rows", key, cut}, &out, &errOut); code != exitProblems ||
+		if code := checkFile(cut, key, floor, listed, &out, &errOut); code != exitProblems ||
 			!strings.Contains(out.String(), "rows of TestTerraformLifecycle passed, want at least") {
 			t.Errorf("%s: a fixture cut to init exits %d, want %d with a minimum problem: %s", key, code, exitProblems, out.String())
 		}

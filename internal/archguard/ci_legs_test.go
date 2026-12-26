@@ -107,8 +107,8 @@ const realUserTestDir = "cmd/cloudemu/"
 // in binary and image mode. Every go test step of the Real-user, Terraform
 // and nightly jobs runs go test -json into a file and then runcheck on it
 // (parseJSONStep), which fails the step on any skip other than another leg
-// or another mode and on fewer rows than rows.txt lists for the step and
-// leg; the binary and image steps run every test of their packages (no -run,
+// or another mode and unless exactly the rows listed for the step and leg
+// ran; the binary and image steps run every test of their packages (no -run,
 // -skip or -short). The "Real-user (Docker)" gate needs the matrix; the Test
 // job starts serve only for guards (CLOUDEMU_SERVE=guards); every skip
 // servetest prints carries one of the fixed markers; no job, step or check is
@@ -1124,7 +1124,7 @@ func TestRealUserLegsCatches(t *testing.T) {
 		}, "default shell"},
 		"contrib-server-report-only": {func(wf *ciWorkflow) {
 			editJob(wf, "Contrib (server)", func(j *ciJob) {
-				editRunSteps(j, "go test -count=1 ./...", func(st *ciStep) { st.Run += " || echo advisory" })
+				editRunSteps(j, "go test", func(st *ciStep) { st.Run += " || echo advisory" })
 			})
 		}, "report-only"},
 		"binary-step-off": {func(wf *ciWorkflow) {
