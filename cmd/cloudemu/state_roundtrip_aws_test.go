@@ -65,15 +65,15 @@ func awsRows() []servetest.Case {
 		{Name: "aws/lambda/layer-bytes", Create: layerCreate, Read: layerRead, Check: layerCheck, Want: layerWant()},
 		{
 			Name: "aws/s3/multipart-upload", Create: s3MultipartCreate, Read: s3MultipartRead, Check: s3MultipartCheck,
-			Want: s3MultipartWant(), Gap: &servetest.Gap{Issues: []string{"A6"}, Symptom: "NoSuchUpload"},
+			Want: s3MultipartWant(),
 		},
 		{
 			Name: "aws/ecr/layer-upload", Create: ecrUploadCreate, Read: ecrUploadRead, Check: ecrUploadCheck,
-			Want: ecrUploadWant(), Gap: &servetest.Gap{Issues: []string{"A6"}, Symptom: "UploadNotFoundException"},
+			Want: ecrUploadWant(),
 		},
 		{
 			Name: "aws/kms/import-token", Create: kmsImportCreate, Read: kmsImportRead, Check: kmsImportCheck,
-			Want: kmsImportWant(), Gap: &servetest.Gap{Issues: []string{"A6"}, Symptom: "invalid or expired import token"},
+			Want: kmsImportWant(),
 		},
 	}
 }

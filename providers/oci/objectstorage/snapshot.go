@@ -21,11 +21,10 @@ type storageSnapshot struct {
 }
 
 // bucketSnapshot captures a bucket's OCI settings, its current objects, its
-// full version history, its pre-authenticated requests, its retention rules and
-// its lifecycle policy. Object names, version ids, PAR OCIDs and redemption
-// tokens are preserved, so an access URI issued before the snapshot still
-// redeems after the restore. In-progress multipart uploads are transient and
-// intentionally not captured, matching the other storage providers.
+// full version history, its pre-authenticated requests, its retention rules,
+// its lifecycle policy and its uncommitted multipart uploads. Object names,
+// version ids, PAR OCIDs and redemption tokens are preserved, so an access URI
+// issued before the snapshot still redeems after the restore.
 type bucketSnapshot struct {
 	ID                  string                        `json:"id"`
 	Name                string                        `json:"name"`
@@ -47,6 +46,18 @@ type bucketSnapshot struct {
 	Versions            map[string][]*versionSnapshot `json:"versions,omitempty"`
 	PARs                []*parSnapshot                `json:"pars,omitempty"`
 	Retention           []*retentionSnapshot          `json:"retention,omitempty"`
+	Multiparts          map[string]*multipartSnapshot `json:"multiparts,omitempty"`
+}
+
+// multipartSnapshot is an uncommitted upload. Parts holds the bytes by part
+// number, only when the snapshot includes bodies.
+type multipartSnapshot struct {
+	Object      string                    `json:"object"`
+	ContentType string                    `json:"contentType,omitempty"`
+	Metadata    map[string]string         `json:"metadata,omitempty"`
+	StorageTier string                    `json:"storageTier,omitempty"`
+	Parts       map[int]*snapshot.BodyRef `json:"parts,omitempty"`
+	TimeCreated string                    `json:"timeCreated,omitempty"`
 }
 
 // objectSnapshot is a current object. Body is nil when the StorageEngine holds
@@ -147,8 +158,33 @@ func snapshotBucket(bkt *bucketData, bodies *snapshot.Bodies) *bucketSnapshot {
 	snapshotVersions(bkt, bs, bodies)
 	snapshotPARs(bkt, bs)
 	snapshotRetention(bkt, bs)
+	snapshotMultiparts(bkt, bs, bodies)
 
 	return bs
+}
+
+func snapshotMultiparts(bkt *bucketData, bs *bucketSnapshot, bodies *snapshot.Bodies) {
+	if bkt.multiparts.Len() == 0 {
+		return
+	}
+
+	bs.Multiparts = make(map[string]*multipartSnapshot, bkt.multiparts.Len())
+
+	for _, mp := range bkt.multiparts.All() {
+		ms := &multipartSnapshot{
+			Object: mp.object, ContentType: mp.contentType, Metadata: mp.metadata,
+			StorageTier: mp.storageTier, TimeCreated: mp.timeCreated,
+		}
+
+		if bodies.IncludeBodies {
+			ms.Parts = make(map[int]*snapshot.BodyRef, len(mp.parts))
+			for n, data := range mp.parts {
+				ms.Parts[n] = bodies.Ref(memstore.NewBody(data))
+			}
+		}
+
+		bs.Multiparts[mp.id] = ms
+	}
 }
 
 func snapshotVersions(bkt *bucketData, bs *bucketSnapshot, bodies *snapshot.Bodies) {
@@ -233,7 +269,8 @@ func bodyRef(bodies *snapshot.Bodies, data memstore.Body, size int64) *snapshot.
 }
 
 // Restore rebuilds every bucket under its original name, with its objects,
-// version history, PARs, retention rules and lifecycle policy intact.
+// version history, PARs, retention rules, lifecycle policy and uncommitted
+// multipart uploads intact.
 func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap storageSnapshot
 	if err := json.Unmarshal(seg.State, &snap); err != nil {
@@ -291,7 +328,31 @@ func restoreBucket(seg snapshot.Segment, bs *bucketSnapshot, namespace string) (
 	restorePARs(bkt, bs)
 	restoreRetention(bkt, bs)
 
-	return bkt, nil
+	return bkt, restoreMultiparts(seg, bkt, bs)
+}
+
+func restoreMultiparts(seg snapshot.Segment, bkt *bucketData, bs *bucketSnapshot) error {
+	for id, ms := range bs.Multiparts {
+		mp := &multipartUpload{
+			id: id, object: ms.Object, contentType: ms.ContentType, metadata: ms.Metadata,
+			storageTier: ms.StorageTier, parts: make(map[int][]byte, len(ms.Parts)), timeCreated: ms.TimeCreated,
+		}
+
+		for n, ref := range ms.Parts {
+			body, omitted, err := seg.Body(*ref)
+			if err != nil {
+				return fmt.Errorf("upload %s part %d: %w", id, n, err)
+			}
+
+			if !omitted {
+				mp.parts[n] = body.Bytes()
+			}
+		}
+
+		bkt.multiparts.Set(id, mp)
+	}
+
+	return nil
 }
 
 // content is the bytes of a restored object with the values computed from them.

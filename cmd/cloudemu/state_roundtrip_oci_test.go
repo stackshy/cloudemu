@@ -31,7 +31,7 @@ func ociRows() []servetest.Case {
 		{Name: "oci/objectstorage/bucket+object", Create: ociObjectStorageCreate, Read: ociObjectStorageRead, Want: ociObjectStorageWant()},
 		{
 			Name: "oci/objectstorage/multipart", Create: ociUploadCreate, Read: ociUploadRead, Check: ociUploadCheck,
-			Want: ociUploadWant(), Gap: &servetest.Gap{Issues: []string{"A6"}, Symptom: "404"},
+			Want: ociUploadWant(),
 		},
 		{
 			Name: "oci/compute/iscsi-attachment", Create: iscsiCreate, Read: iscsiRead, Check: iscsiCheck, Want: iscsiWant(),

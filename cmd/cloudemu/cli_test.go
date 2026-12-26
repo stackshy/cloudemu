@@ -197,7 +197,6 @@ func cliMultipartRow(t *testing.T) cliRestartRow {
 			s3api("head-object", "--query", "ContentLength", "--output", "text"),
 		},
 		want: `(?m)^` + strconv.Itoa(len(body)) + `$`,
-		gap:  &servetest.Gap{Issues: []string{"A6"}, Symptom: "NoSuchUpload"},
 	}
 }
 
