@@ -83,14 +83,13 @@ type diskTypeAggregatedListResponse struct {
 // regions. diskTypes is read-only: every other method is 501.
 //
 //nolint:gocritic // rp is a request-scoped value
-func serveDiskTypesRoute(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
+func (h *Handler) serveDiskTypesRoute(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
 	if r.Method != http.MethodGet || rp.Action != "" {
 		writeNotImplemented(w, r.Method+" "+r.URL.Path)
 		return
 	}
 
-	if !diskTypeScopeKnown(&rp) {
-		scopeNotFound(w, rp)
+	if !h.checkDiskTypeScope(w, &rp) {
 		return
 	}
 
@@ -113,16 +112,18 @@ func serveDiskTypesRoute(w http.ResponseWriter, r *http.Request, rp gcprest.Reso
 		"The resource 'projects/"+rp.Project+"/"+rp.Scope+"/"+rp.ScopeName+"/diskTypes/"+rp.ResourceName+"' was not found")
 }
 
-// diskTypeScopeKnown reports whether rp addresses a zone or region in the
-// catalog.
-func diskTypeScopeKnown(rp *gcprest.ResourcePath) bool {
+// checkDiskTypeScope writes the 404 when rp does not address a zone or region
+// that exists.
+func (h *Handler) checkDiskTypeScope(w http.ResponseWriter, rp *gcprest.ResourcePath) bool {
 	switch rp.Scope {
 	case gcprest.ScopeZones:
-		return zoneKnown(rp.ScopeName)
+		return h.checkZone(w, rp.Project, rp.ScopeName)
 	case gcprest.ScopeRegions:
-		_, ok := findRegion(rp.ScopeName)
-		return ok
+		return h.checkRegion(w, rp.Project, rp.ScopeName)
 	}
+
+	gcprest.WriteError(w, http.StatusNotFound, "notFound",
+		"The resource 'projects/"+rp.Project+"/"+rp.Scope+"/"+rp.ScopeName+"' was not found")
 
 	return false
 }
@@ -161,12 +162,19 @@ func listDiskTypes(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePa
 // zonal catalog under every zone and the regional one under every region.
 //
 //nolint:gocritic // rp is a request-scoped value
-func aggregatedListDiskTypes(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	host := hostFromRequest(r)
-	all := make([]gcplist.Scoped[diskTypeResponse], 0, len(regionCatalog)*avgZonesPerRegion*len(gcecompute.ZonalDiskTypes()))
+func (h *Handler) aggregatedListDiskTypes(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
+	catalog, ok := h.locations()
+	if !ok {
+		writeNotImplemented(w, r.Method+" "+r.URL.Path)
+		return
+	}
 
-	for _, region := range regionCatalog {
-		for _, zone := range region.zoneNames() {
+	host := hostFromRequest(r)
+	regions := catalog.RegionsGCP()
+	all := make([]gcplist.Scoped[diskTypeResponse], 0, len(regions)*avgZonesPerRegion*len(gcecompute.ZonalDiskTypes()))
+
+	for _, region := range regions {
+		for _, zone := range region.Zones {
 			zonal := zonalDiskTypes()
 
 			for i := range zonal {
@@ -179,8 +187,8 @@ func aggregatedListDiskTypes(w http.ResponseWriter, r *http.Request, rp gcprest.
 
 		for i := range regionalDiskTypes {
 			all = append(all, gcplist.Scoped[diskTypeResponse]{
-				Scope: gcprest.ScopeRegions + "/" + region.name,
-				Item:  toDiskTypeResponse(&regionalDiskTypes[i], rp.Project, gcprest.ScopeRegions, region.name, host),
+				Scope: gcprest.ScopeRegions + "/" + region.Name,
+				Item:  toDiskTypeResponse(&regionalDiskTypes[i], rp.Project, gcprest.ScopeRegions, region.Name, host),
 			})
 		}
 	}

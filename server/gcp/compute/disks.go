@@ -76,7 +76,7 @@ func (h *Handler) insertDisk(w http.ResponseWriter, r *http.Request, rp gcprest.
 		return
 	}
 
-	if !checkZone(w, rp.Project, rp.ScopeName) {
+	if !h.checkZone(w, rp.Project, rp.ScopeName) {
 		return
 	}
 
@@ -136,7 +136,7 @@ func (h *Handler) getDisk(w http.ResponseWriter, r *http.Request, rp gcprest.Res
 
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) listDisks(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	if !checkZone(w, rp.Project, rp.ScopeName) {
+	if !h.checkZone(w, rp.Project, rp.ScopeName) {
 		return
 	}
 

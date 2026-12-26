@@ -60,28 +60,6 @@ func checkSnapshotName(w http.ResponseWriter, name string) bool {
 	return true
 }
 
-// checkZone rejects a zone that does not exist, writing the 404.
-func checkZone(w http.ResponseWriter, project, zone string) bool {
-	if zoneKnown(zone) {
-		return true
-	}
-
-	writeResourceNotFound(w, "projects/"+project+"/zones/"+zone)
-
-	return false
-}
-
-// checkRegion rejects a region that does not exist, writing the 404.
-func checkRegion(w http.ResponseWriter, project, region string) bool {
-	if _, ok := findRegion(region); ok {
-		return true
-	}
-
-	writeResourceNotFound(w, "projects/"+project+"/regions/"+region)
-
-	return false
-}
-
 // validateInsert checks an instances.insert body before anything is created, so
 // a rejected request leaves no instance or disk behind.
 func (h *Handler) validateInsert(ctx context.Context, req *instanceRequest, project, zone string) error {

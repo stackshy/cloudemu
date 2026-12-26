@@ -2,6 +2,34 @@ package driver
 
 import "encoding/json"
 
+// Scope types of a zonal and a regional resource, as resource paths name them.
+const (
+	GCPScopeZones   = "zones"
+	GCPScopeRegions = "regions"
+)
+
+// GCPRegion is a Compute Engine region and the names of its zones.
+type GCPRegion struct {
+	Name  string
+	Zones []string
+}
+
+// GCPLocationCatalog is an OPTIONAL, type-asserted capability implemented only by
+// the GCP compute provider. It knows the regions and zones that exist.
+type GCPLocationCatalog interface {
+	// RegionsGCP returns every region.
+	RegionsGCP() []GCPRegion
+	// GetRegionGCP returns a region, or NotFound. project names the caller's
+	// project in the error.
+	GetRegionGCP(project, name string) (GCPRegion, error)
+	// CheckZoneGCP returns NotFound when zone does not exist.
+	CheckZoneGCP(project, zone string) error
+	// CheckInstanceGroupManagerScopeGCP returns InvalidArgument when scopeType is
+	// neither GCPScopeZones nor GCPScopeRegions, and NotFound when the zone or
+	// region scope does not exist.
+	CheckInstanceGroupManagerScopeGCP(project, scopeType, scope string) error
+}
+
 // GCPMachineType is a predefined or custom Compute Engine machine type. MemoryMb
 // is 0 when Google does not publish the memory of the type.
 type GCPMachineType struct {

@@ -32,6 +32,10 @@ var (
 	labelValueRe = regexp.MustCompile(`^[\p{Ll}\p{Lo}\p{N}_-]{0,63}$`)
 )
 
+func resourceNotFound(path string) error {
+	return cerrors.Newf(cerrors.NotFound, "The resource '%s' was not found", path)
+}
+
 // ValidateResourceName checks a new resource's name against RFC 1035.
 func ValidateResourceName(name string) error {
 	if resourceNameRe.MatchString(name) {

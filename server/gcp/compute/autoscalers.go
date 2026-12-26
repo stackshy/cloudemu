@@ -20,7 +20,7 @@ type autoscalerListResponse struct {
 // Autoscalers cannot be created here, so the list is always empty.
 //
 //nolint:gocritic // rp is a request-scoped value
-func serveAutoscalersRoute(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
+func (h *Handler) serveAutoscalersRoute(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
 	if r.Method != http.MethodGet || rp.ResourceName != "" {
 		writeNotImplemented(w, r.Method+" "+r.URL.Path)
 		return
@@ -30,11 +30,11 @@ func serveAutoscalersRoute(w http.ResponseWriter, r *http.Request, rp gcprest.Re
 
 	switch rp.Scope {
 	case gcprest.ScopeZones:
-		if !checkZone(w, rp.Project, rp.ScopeName) {
+		if !h.checkZone(w, rp.Project, rp.ScopeName) {
 			return
 		}
 	case gcprest.ScopeRegions:
-		if !checkRegion(w, rp.Project, rp.ScopeName) {
+		if !h.checkRegion(w, rp.Project, rp.ScopeName) {
 			return
 		}
 

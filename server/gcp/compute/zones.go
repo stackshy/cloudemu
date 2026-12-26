@@ -6,6 +6,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
 // zoneResponse is compute#zone. Terraform's google_compute_instance calls
@@ -75,119 +76,6 @@ const (
 	avgZonesPerRegion = 3
 )
 
-// Zone letter sets shared by most regions.
-const (
-	lettersABC = "abc"
-	lettersBCD = "bcd"
-)
-
-// regionSpec is one region in the catalog with the zone letters GCP publishes.
-type regionSpec struct {
-	name    string
-	letters string
-}
-
-// regionCatalog is the set of real GCP regions and their zones. zones.get /
-// regions.get 404 for anything outside it, as the real API does.
-var regionCatalog = []regionSpec{ //nolint:gochecknoglobals // static lookup table
-	{"africa-south1", lettersABC},
-	{"asia-east1", lettersABC},
-	{"asia-east2", lettersABC},
-	{"asia-northeast1", lettersABC},
-	{"asia-northeast2", lettersABC},
-	{"asia-northeast3", lettersABC},
-	{"asia-south1", lettersABC},
-	{"asia-south2", lettersABC},
-	{"asia-southeast1", lettersABC},
-	{"asia-southeast2", lettersABC},
-	{"asia-southeast3", lettersABC},
-	{"australia-southeast1", lettersABC},
-	{"australia-southeast2", lettersABC},
-	{"europe-central2", lettersABC},
-	{"europe-north1", lettersABC},
-	{"europe-north2", lettersABC},
-	{"europe-southwest1", lettersABC},
-	{"europe-west1", lettersBCD},
-	{"europe-west10", lettersABC},
-	{"europe-west12", lettersABC},
-	{"europe-west2", lettersABC},
-	{"europe-west3", lettersABC},
-	{"europe-west4", lettersABC},
-	{"europe-west6", lettersABC},
-	{"europe-west8", lettersABC},
-	{"europe-west9", lettersABC},
-	{"me-central1", lettersABC},
-	{"me-central2", lettersABC},
-	{"me-west1", lettersABC},
-	{"northamerica-northeast1", lettersABC},
-	{"northamerica-northeast2", lettersABC},
-	{"northamerica-south1", lettersABC},
-	{"southamerica-east1", lettersABC},
-	{"southamerica-west1", lettersABC},
-	{"us-central1", "abcf"},
-	{"us-east1", lettersBCD},
-	{"us-east4", lettersABC},
-	{"us-east5", lettersABC},
-	{"us-south1", lettersABC},
-	{"us-west1", lettersABC},
-	{"us-west2", lettersABC},
-	{"us-west3", lettersABC},
-	{"us-west4", lettersABC},
-}
-
-func findRegion(name string) (regionSpec, bool) {
-	for _, r := range regionCatalog {
-		if r.name == name {
-			return r, true
-		}
-	}
-
-	return regionSpec{}, false
-}
-
-// aiZoneSuffixes returns the published AI zone suffixes for a region.
-// See https://cloud.google.com/compute/docs/regions-zones#ai-zones.
-func aiZoneSuffixes(region string) []string {
-	switch region {
-	case "europe-west4", "us-central1":
-		return []string{"ai1a"}
-	case "us-south1":
-		return []string{"ai1b"}
-	default:
-		return nil
-	}
-}
-
-// zoneNames returns the region's zone names, e.g. "us-central1-a" and any
-// published AI zones such as "us-central1-ai1a".
-func (r regionSpec) zoneNames() []string {
-	out := make([]string, 0, len(r.letters))
-	for _, l := range r.letters {
-		out = append(out, r.name+"-"+string(l))
-	}
-
-	for _, suffix := range aiZoneSuffixes(r.name) {
-		out = append(out, r.name+"-"+suffix)
-	}
-
-	return out
-}
-
-func zoneKnown(zone string) bool {
-	region, ok := findRegion(regionFromZone(zone))
-	if !ok {
-		return false
-	}
-
-	for _, z := range region.zoneNames() {
-		if z == zone {
-			return true
-		}
-	}
-
-	return false
-}
-
 // isScopeList reports whether urlPath is the bare zones.list / regions.list
 // collection (".../projects/{p}/zones" or ".../regions"), which ParsePath does
 // not model because it has no scope name.
@@ -208,27 +96,64 @@ func isScopeList(urlPath string) (project, scope string, ok bool) {
 	return parts[1], parts[2], true
 }
 
+// locations returns the compute capability that knows the regions and zones.
+func (h *Handler) locations() (computedriver.GCPLocationCatalog, bool) {
+	c, ok := h.compute.(computedriver.GCPLocationCatalog)
+
+	return c, ok
+}
+
+// checkZone writes the driver's error for a zone that does not exist.
+func (h *Handler) checkZone(w http.ResponseWriter, project, zone string) bool {
+	if c, ok := h.locations(); ok {
+		return writeIfErr(w, c.CheckZoneGCP(project, zone))
+	}
+
+	return true
+}
+
+// checkRegion writes the driver's error for a region that does not exist.
+func (h *Handler) checkRegion(w http.ResponseWriter, project, region string) bool {
+	if c, ok := h.locations(); ok {
+		_, err := c.GetRegionGCP(project, region)
+		return writeIfErr(w, err)
+	}
+
+	return true
+}
+
+// writeIfErr writes err when it is set and reports whether the request may go on.
+func writeIfErr(w http.ResponseWriter, err error) bool {
+	if err != nil {
+		gcprest.WriteCErr(w, err)
+		return false
+	}
+
+	return true
+}
+
 // serveScopeList answers zones.list and regions.list.
-func serveScopeList(w http.ResponseWriter, r *http.Request, project, scope string) {
-	if r.Method != http.MethodGet {
+func (h *Handler) serveScopeList(w http.ResponseWriter, r *http.Request, project, scope string) {
+	catalog, ok := h.locations()
+	if r.Method != http.MethodGet || !ok {
 		writeNotImplemented(w, r.Method+" "+r.URL.Path)
 		return
 	}
 
 	if scope == gcprest.ScopeRegions {
-		listRegions(w, r, project)
+		listRegions(w, r, project, catalog.RegionsGCP())
 		return
 	}
 
-	listZones(w, r, project)
+	listZones(w, r, project, catalog.RegionsGCP())
 }
 
-func listRegions(w http.ResponseWriter, r *http.Request, project string) {
+func listRegions(w http.ResponseWriter, r *http.Request, project string, regions []computedriver.GCPRegion) {
 	host := hostFromRequest(r)
-	items := make([]regionResponse, 0, len(regionCatalog))
+	items := make([]regionResponse, 0, len(regions))
 
-	for _, spec := range regionCatalog {
-		items = append(items, toRegionResponse(spec, project, host))
+	for i := range regions {
+		items = append(items, toRegionResponse(&regions[i], project, host))
 	}
 
 	page, next, ok := gcplist.FilterPage(w, r, items, func(x regionResponse) string { return x.Name })
@@ -245,12 +170,12 @@ func listRegions(w http.ResponseWriter, r *http.Request, project string) {
 	})
 }
 
-func listZones(w http.ResponseWriter, r *http.Request, project string) {
+func listZones(w http.ResponseWriter, r *http.Request, project string, regions []computedriver.GCPRegion) {
 	host := hostFromRequest(r)
-	items := make([]zoneResponse, 0, len(regionCatalog)*avgZonesPerRegion)
+	items := make([]zoneResponse, 0, len(regions)*avgZonesPerRegion)
 
-	for _, spec := range regionCatalog {
-		for _, z := range spec.zoneNames() {
+	for i := range regions {
+		for _, z := range regions[i].Zones {
 			items = append(items, toZoneResponse(z, project, host))
 		}
 	}
@@ -273,8 +198,9 @@ func listZones(w http.ResponseWriter, r *http.Request, project string) {
 // path; names outside the catalog are 404, as in the real API.
 //
 //nolint:gocritic // rp is a request-scoped value
-func serveScopeResource(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	if r.Method != http.MethodGet {
+func (h *Handler) serveScopeResource(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
+	catalog, ok := h.locations()
+	if r.Method != http.MethodGet || !ok {
 		writeNotImplemented(w, r.Method+" "+r.URL.Path)
 		return
 	}
@@ -282,29 +208,17 @@ func serveScopeResource(w http.ResponseWriter, r *http.Request, rp gcprest.Resou
 	host := hostFromRequest(r)
 
 	if rp.Scope == gcprest.ScopeRegions {
-		spec, ok := findRegion(rp.ScopeName)
-		if !ok {
-			scopeNotFound(w, rp)
-			return
+		region, err := catalog.GetRegionGCP(rp.Project, rp.ScopeName)
+		if writeIfErr(w, err) {
+			gcprest.WriteJSON(w, http.StatusOK, toRegionResponse(&region, rp.Project, host))
 		}
 
-		gcprest.WriteJSON(w, http.StatusOK, toRegionResponse(spec, rp.Project, host))
-
 		return
 	}
 
-	if !zoneKnown(rp.ScopeName) {
-		scopeNotFound(w, rp)
-		return
+	if writeIfErr(w, catalog.CheckZoneGCP(rp.Project, rp.ScopeName)) {
+		gcprest.WriteJSON(w, http.StatusOK, toZoneResponse(rp.ScopeName, rp.Project, host))
 	}
-
-	gcprest.WriteJSON(w, http.StatusOK, toZoneResponse(rp.ScopeName, rp.Project, host))
-}
-
-//nolint:gocritic // rp is a request-scoped value
-func scopeNotFound(w http.ResponseWriter, rp gcprest.ResourcePath) {
-	gcprest.WriteError(w, http.StatusNotFound, "notFound",
-		"The resource 'projects/"+rp.Project+"/"+rp.Scope+"/"+rp.ScopeName+"' was not found")
 }
 
 func toZoneResponse(zone, project, host string) zoneResponse {
@@ -323,22 +237,22 @@ func toZoneResponse(zone, project, host string) zoneResponse {
 	}
 }
 
-func toRegionResponse(spec regionSpec, project, host string) regionResponse {
+func toRegionResponse(region *computedriver.GCPRegion, project, host string) regionResponse {
 	base := host + "/compute/v1/projects/" + project
 
-	zones := spec.zoneNames()
-	for i := range zones {
-		zones[i] = base + "/zones/" + zones[i]
+	zones := make([]string, 0, len(region.Zones))
+	for _, z := range region.Zones {
+		zones = append(zones, base+"/zones/"+z)
 	}
 
 	return regionResponse{
 		Kind:              "compute#region",
-		ID:                numericID("region/" + spec.name),
+		ID:                numericID("region/" + region.Name),
 		CreationTimestamp: scopeCreationTimestamp,
-		Name:              spec.name,
-		Description:       spec.name,
+		Name:              region.Name,
+		Description:       region.Name,
 		Status:            statusUp,
-		SelfLink:          base + "/regions/" + spec.name,
+		SelfLink:          base + "/regions/" + region.Name,
 		Zones:             zones,
 		Quotas: []regionQuota{
 			{Metric: "CPUS", Limit: 24},

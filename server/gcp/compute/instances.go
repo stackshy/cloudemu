@@ -39,7 +39,7 @@ func (h *Handler) insertInstance(w http.ResponseWriter, r *http.Request, rp gcpr
 		return
 	}
 
-	if !checkZone(w, rp.Project, rp.ScopeName) {
+	if !h.checkZone(w, rp.Project, rp.ScopeName) {
 		return
 	}
 
@@ -394,7 +394,7 @@ func (h *Handler) getInstance(w http.ResponseWriter, r *http.Request, rp gcprest
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) listInstances(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	if !checkZone(w, rp.Project, rp.ScopeName) {
+	if !h.checkZone(w, rp.Project, rp.ScopeName) {
 		return
 	}
 

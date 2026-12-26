@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
 
 func TestKnownMachineType(t *testing.T) {
@@ -170,5 +172,14 @@ func assertNil(t *testing.T, err error) {
 
 	if err != nil {
 		t.Errorf("unexpected error: %v", err)
+	}
+}
+
+// assertRefused fails unless err has the code and exactly the message want.
+func assertRefused(t *testing.T, err error, code cerrors.Code, want string) {
+	t.Helper()
+
+	if cerrors.GetCode(err) != code || cerrors.Message(err) != want {
+		t.Errorf("error = %v, want %v %q", err, code, want)
 	}
 }

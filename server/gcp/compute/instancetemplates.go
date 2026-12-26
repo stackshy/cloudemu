@@ -185,7 +185,7 @@ func aggregatedListTemplates(w http.ResponseWriter, r *http.Request, rp gcprest.
 
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) insertTemplate(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, backend templateBackend) {
-	if rp.Scope == gcprest.ScopeRegions && !checkRegion(w, rp.Project, rp.ScopeName) {
+	if rp.Scope == gcprest.ScopeRegions && !h.checkRegion(w, rp.Project, rp.ScopeName) {
 		return
 	}
 

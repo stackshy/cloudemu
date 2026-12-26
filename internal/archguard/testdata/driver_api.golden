@@ -1284,6 +1284,10 @@ services/compute/driver.GCPInstanceGroupManagerReader.AllInstanceGroupManagersGC
 services/compute/driver.GCPInstanceGroupManagerReader.GetInstanceGroupManagerGCP(string, string, string) (GCPInstanceGroupManager, bool)
 services/compute/driver.GCPInstanceGroupManagerReader.ListInstanceGroupManagersGCP(string, string) []GCPInstanceGroupManager
 services/compute/driver.GCPLabelValidator.ValidateLabelsGCP(string, map[string]string) error
+services/compute/driver.GCPLocationCatalog.CheckInstanceGroupManagerScopeGCP(string, string, string) error
+services/compute/driver.GCPLocationCatalog.CheckZoneGCP(string, string) error
+services/compute/driver.GCPLocationCatalog.GetRegionGCP(string, string) (GCPRegion, error)
+services/compute/driver.GCPLocationCatalog.RegionsGCP() []GCPRegion
 services/compute/driver.GCPMachineTypeCatalog.LookupMachineTypeGCP(string) (GCPMachineType, bool)
 services/compute/driver.GCPMachineTypeCatalog.PredefinedMachineTypesGCP() []GCPMachineType
 services/compute/driver.GCPPublicImageCatalog.IsPublicImageProjectGCP(string) bool

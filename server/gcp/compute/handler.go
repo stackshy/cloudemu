@@ -148,7 +148,7 @@ func isScopeResource(rp *gcprest.ResourcePath) bool {
 // ServeHTTP routes the parsed path to the matching operation.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if project, scope, ok := isScopeList(r.URL.Path); ok {
-		serveScopeList(w, r, project, scope)
+		h.serveScopeList(w, r, project, scope)
 		return
 	}
 
@@ -171,7 +171,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if isScopeResource(&rp) {
-		serveScopeResource(w, r, rp)
+		h.serveScopeResource(w, r, rp)
 		return
 	}
 
@@ -213,7 +213,7 @@ func (h *Handler) serveAggregated(w http.ResponseWriter, r *http.Request, rp gcp
 			h.aggregatedListOperations(w, r, rp)
 			return
 		case resourceDiskTypes:
-			aggregatedListDiskTypes(w, r, rp)
+			h.aggregatedListDiskTypes(w, r, rp)
 			return
 		case resourceTemplates:
 			if backend, ok := h.compute.(templateBackend); ok {
@@ -243,13 +243,13 @@ func (h *Handler) routeResource(w http.ResponseWriter, r *http.Request, rp gcpre
 	case resourceMachineTyp:
 		h.serveMachineTypesRoute(w, r, rp)
 	case resourceDiskTypes:
-		serveDiskTypesRoute(w, r, rp)
+		h.serveDiskTypesRoute(w, r, rp)
 	case resourceMIGs:
 		h.serveInstanceGroupManagersRoute(w, r, rp)
 	case resourceTemplates:
 		h.serveInstanceTemplatesRoute(w, r, rp)
 	case resourceAutoscalers:
-		serveAutoscalersRoute(w, r, rp)
+		h.serveAutoscalersRoute(w, r, rp)
 	default:
 		return false
 	}

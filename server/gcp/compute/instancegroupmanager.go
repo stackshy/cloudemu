@@ -466,17 +466,16 @@ func decodeMIGInsert(w http.ResponseWriter, r *http.Request) (req migRequest, sp
 	return req, spec, true
 }
 
+// checkMIGScope writes the driver's error for a scope that cannot hold managed
+// instance groups.
+//
 //nolint:gocritic // rp is a request-scoped value
-func checkMIGScope(w http.ResponseWriter, rp gcprest.ResourcePath) bool {
-	switch rp.Scope {
-	case gcprest.ScopeRegions:
-		return checkRegion(w, rp.Project, rp.ScopeName)
-	case gcprest.ScopeZones:
-		return checkZone(w, rp.Project, rp.ScopeName)
-	default:
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "instance group managers must be created in a zone or region")
-		return false
+func (h *Handler) checkMIGScope(w http.ResponseWriter, rp gcprest.ResourcePath) bool {
+	if c, ok := h.locations(); ok {
+		return writeIfErr(w, c.CheckInstanceGroupManagerScopeGCP(rp.Project, rp.Scope, rp.ScopeName))
 	}
+
+	return true
 }
 
 //nolint:gocritic // rp is a request-scoped value
@@ -484,7 +483,7 @@ func (h *Handler) insertMIG(w http.ResponseWriter, r *http.Request, rp gcprest.R
 	h.tmplMu.Lock()
 	defer h.tmplMu.Unlock()
 
-	if !checkMIGScope(w, rp) {
+	if !h.checkMIGScope(w, rp) {
 		return
 	}
 
@@ -549,8 +548,8 @@ func (*Handler) getMIG(w http.ResponseWriter, r *http.Request, rp gcprest.Resour
 }
 
 //nolint:gocritic // rp is a request-scoped value
-func (*Handler) listMIGs(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, backend migBackend) {
-	if !checkMIGScope(w, rp) {
+func (h *Handler) listMIGs(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, backend migBackend) {
+	if !h.checkMIGScope(w, rp) {
 		return
 	}
 
