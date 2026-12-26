@@ -984,7 +984,7 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 	// purge cascade so a group delete drops its deployment history.
 	var deploymentsHandler *deploymentssrv.Handler
 	if d.ARMDeployments != nil {
-		deploymentsHandler = deploymentssrv.New(d.ARMDeployments, tenantID)
+		deploymentsHandler = deploymentssrv.New(d.ARMDeployments, tenantID, d.Clock)
 		hs = append(hs, joined.purging(deploymentsHandler))
 	}
 

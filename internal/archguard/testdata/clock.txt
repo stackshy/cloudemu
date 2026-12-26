@@ -33,7 +33,6 @@ server/azure/databricks/ucstorage/metastores.go:Handler.updateMetastore	debt	G1	
 server/azure/databricks/ucstorage/storage_credentials.go:Handler.createStorageCredential	debt	G1	WS2-30..36
 server/azure/databricks/ucstorage/volumes.go:Handler.createVolume	debt	G1	WS2-30..36
 server/azure/databricks/ucstorage/volumes.go:Handler.updateVolume	debt	G1	WS2-30..36
-server/azure/deployments/handler.go:New	debt	G1	WS2-65
 server/azure/eventgrid/namespace_dataplane.go:NamespaceDataPlaneHandler.ServeHTTP	debt	G1	WS3-33
 server/azure/eventgrid/publish.go:PublishHandler.ServeHTTP	debt	G1	WS3-33
 server/gcp/clouddns/operations.go:Handler.commitChange	debt	G1	WS2-10

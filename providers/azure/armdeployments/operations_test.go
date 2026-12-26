@@ -2,33 +2,32 @@ package armdeployments
 
 import (
 	"encoding/json"
+	"reflect"
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/services/armdeployments/driver"
 )
 
-// TestRecordWhatIfOperation: the operation of a preview carries the result its
+// TestWhatIfOperation: the operation of a preview carries the result its
 // Location URL answers.
-func TestRecordWhatIfOperation(t *testing.T) {
+func TestWhatIfOperation(t *testing.T) {
 	m := New()
 	scope := deploymentPath("sub-1", "rg", "d")
+	in := &driver.WhatIfInput{Scope: scope, Planned: []driver.PlannedResource{{ID: "/x", ReadErr: errGone}}}
 
-	res := &driver.WhatIfResult{Status: "Succeeded"}
-	res.Properties.Changes = []driver.WhatIfChange{{ResourceID: "/x", ChangeType: "Create"}}
-
-	out, err := m.RecordWhatIf(t.Context(), scope, res)
+	out, err := m.WhatIf(t.Context(), in)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	s, ok := m.recordWhatIfOperation(t.Context(), scope, res, out)
+	s, ok := m.whatIfOperation(t.Context(), in, out)
 	if !ok || s.Type != OperationWhatIf || s.ResultPath != s.Name || s.Target != scope || s.Parent != "sub-1" {
 		t.Errorf("start = %+v, %v", s, ok)
 	}
 
 	var got driver.WhatIfResult
-	if err := json.Unmarshal(s.Result, &got); err != nil || len(got.Properties.Changes) != 1 {
-		t.Errorf("result = %s, %v", s.Result, err)
+	if err := json.Unmarshal(s.Result, &got); err != nil || !reflect.DeepEqual(&got, out) {
+		t.Errorf("result = %s, %v; want %+v", s.Result, err, out)
 	}
 }
 

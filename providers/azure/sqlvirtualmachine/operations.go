@@ -15,7 +15,9 @@ import (
 func operation(sub, location, verb, target string) opdriver.Start {
 	loc := strings.ToLower(strings.ReplaceAll(location, " ", ""))
 
-	return opdriver.ARMStart(idgen.AzureOperationPath(sub, loc, driver.ProviderNamespace, idgen.UUID()), driver.ProviderNamespace, verb, target)
+	path := idgen.AzureOperationPath(sub, loc, driver.ProviderNamespace, idgen.UUID())
+
+	return opdriver.ARMStart(path, driver.ProviderNamespace, verb, target)
 }
 
 //nolint:gocritic // hugeParam: a describe function takes the parameters of its method.

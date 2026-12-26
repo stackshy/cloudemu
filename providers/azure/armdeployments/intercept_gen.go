@@ -98,18 +98,18 @@ func (a *API) PurgeResourceGroup(ctx context.Context, sub string, rg string) err
 		func(ctx context.Context) error { return a.Mock.PurgeResourceGroup(ctx, sub, rg) })
 }
 
-func (a *API) RecordWhatIf(ctx context.Context, arg1 string, res *driver.WhatIfResult) (*driver.WhatIfResult, error) {
+func (a *API) WhatIf(ctx context.Context, in *driver.WhatIfInput) (*driver.WhatIfResult, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
 	if a.chain == nil {
-		return a.Mock.RecordWhatIf(ctx, arg1, res)
+		return a.Mock.WhatIf(ctx, in)
 	}
 
-	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "armdeployments", Native: a.native, Operation: "RecordWhatIf", CanFail: true, OpKind: "arm"},
-		func() map[string]any { return map[string]any{"arg1": arg1, "res": res} },
-		func(ctx context.Context) (*driver.WhatIfResult, error) { return a.Mock.RecordWhatIf(ctx, arg1, res) },
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "armdeployments", Native: a.native, Operation: "WhatIf", CanFail: true, OpKind: "arm"},
+		func() map[string]any { return map[string]any{"in": in} },
+		func(ctx context.Context) (*driver.WhatIfResult, error) { return a.Mock.WhatIf(ctx, in) },
 		func(ctx context.Context, out *driver.WhatIfResult) (opdriver.Start, bool) {
-			return a.Mock.recordWhatIfOperation(ctx, arg1, res, out)
+			return a.Mock.whatIfOperation(ctx, in, out)
 		})
 }
