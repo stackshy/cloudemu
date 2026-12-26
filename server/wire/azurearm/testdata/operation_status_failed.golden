@@ -1,1 +1,0 @@
-{"endTime":"2025-06-01T12:00:00Z","error":{"code":"ResourceGroupDeletionBlocked","message":"vnet is in use"},"name":"op-1","startTime":"2025-06-01T12:00:00Z","status":"Failed"}

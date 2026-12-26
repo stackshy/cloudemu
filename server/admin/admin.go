@@ -23,9 +23,6 @@ import (
 	"net/http"
 	"strings"
 	"sync"
-
-	"github.com/stackshy/cloudemu/v2/features/chaos"
-	"github.com/stackshy/cloudemu/v2/features/inject"
 )
 
 // Prefix is the reserved path space for the control plane. No emulated cloud
@@ -96,11 +93,6 @@ type Control struct {
 	// tokenSum is the SHA-256 of the admin bearer token, or nil when the
 	// control plane is open. Set through RequireToken.
 	tokenSum []byte
-
-	// injector and chaos are the fault interceptors of the providers, or nil
-	// when the server has none. Set through SetFaults.
-	injector *inject.Injector
-	chaos    *chaos.Engine
 }
 
 // NewControl wraps backend with the control plane. reset must rebuild every
@@ -183,10 +175,6 @@ func (c *Control) serveControl(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if c.serveFaults(w, r, endpoint) {
-		return
-	}
-
 	switch endpoint {
 	case "reset":
 		if r.Method != http.MethodPost {
@@ -239,23 +227,6 @@ func (c *Control) serveControl(w http.ResponseWriter, r *http.Request) {
 
 		writeJSON(w, http.StatusNotFound, map[string]string{errorKey: "unknown control endpoint"})
 	}
-}
-
-// serveFaults answers the inject and chaos endpoints and reports whether
-// endpoint was one of them.
-func (c *Control) serveFaults(w http.ResponseWriter, r *http.Request, endpoint string) bool {
-	name, id, _ := strings.Cut(endpoint, "/")
-
-	switch {
-	case endpoint == injectEndpoint && c.injector != nil:
-		c.serveInject(w, r)
-	case name == chaosEndpoint && c.chaos != nil:
-		c.serveChaos(w, r, id)
-	default:
-		return false
-	}
-
-	return true
 }
 
 // serveHealth answers 200 {"status":"ok"}, or 503 with the health check's

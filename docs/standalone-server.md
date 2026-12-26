@@ -571,12 +571,6 @@ depending on which port you POST it to:
 }
 ```
 
-### Making calls fail
-
-`/_cloudemu/inject` and `/_cloudemu/chaos` (or `cloudemu inject` and `cloudemu
-chaos`) make chosen API calls fail or slow down. `reset` clears them. See
-[Chaos](chaos.md#on-a-running-server).
-
 ### Under `--enforce-auth`
 
 With `--enforce-auth` every `/_cloudemu` endpoint except `health` needs the
@@ -584,8 +578,8 @@ admin token as `Authorization: Bearer <token>` and returns `401` without it, so
 nobody can dump state (IAM secret keys included) or replace it anonymously.
 Set the token with `--admin-token` or `CLOUDEMU_ADMIN_TOKEN`; otherwise serve
 generates one and prints it once on stderr. `cloudemu start` writes it to
-`~/.cloudemu/admin-token`, where `cloudemu snapshot`, `net`, `cost`, `inject` and `chaos`
-pick it up (`CLOUDEMU_ADMIN_TOKEN` overrides the file).
+`~/.cloudemu/admin-token`, where `cloudemu snapshot`, `net` and `cost` pick it
+up (`CLOUDEMU_ADMIN_TOKEN` overrides the file).
 
 ```sh
 curl -X POST http://127.0.0.1:4566/_cloudemu/reset -H "Authorization: Bearer $CLOUDEMU_ADMIN_TOKEN"

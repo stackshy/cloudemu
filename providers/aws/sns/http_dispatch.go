@@ -209,6 +209,7 @@ func (m *Mock) attempt(ctx context.Context, disp *dispatcher, d *httpDelivery) {
 	d.tries++
 
 	retry, ok := m.post(ctx, d)
+
 	if ctx.Err() != nil {
 		return
 	}

@@ -1,6 +1,0 @@
-# https://docs.aws.amazon.com/sns/latest/api/API_Publish.html
-status: 403
-Content-Type: text/xml
-
-<?xml version="1.0" encoding="UTF-8"?>
-<ErrorResponse xmlns="http://sns.amazonaws.com/doc/2010-03-31/"><Error><Type>Sender</Type><Code>AuthorizationError</Code><Message>injected x17</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>

@@ -20,8 +20,6 @@ package chaos
 import (
 	"context"
 	"errors"
-	"maps"
-	"slices"
 	"sync"
 	"time"
 
@@ -55,11 +53,8 @@ type Scenario interface {
 // before its natural expiry.
 type Active struct {
 	engine *Engine
-	info   Info
+	id     uint64
 }
-
-// Info returns what was applied.
-func (a *Active) Info() Info { return a.info }
 
 // Stop removes the scenario from the engine. Safe to call multiple times.
 func (a *Active) Stop() {
@@ -67,7 +62,7 @@ func (a *Active) Stop() {
 		return
 	}
 
-	a.engine.Remove(a.info.ID)
+	a.engine.remove(a.id)
 }
 
 // Engine is the registry and dispatcher of active scenarios. It is a
@@ -81,10 +76,6 @@ type Engine struct {
 	active   map[uint64]Scenario
 	recorded []Recorded
 }
-
-// maxRecorded bounds the recorded events, so a scenario that runs for days in
-// serve does not grow without end. The older half is dropped at the limit.
-const maxRecorded = 100_000
 
 // Recorded captures one chaos event for post-test inspection.
 type Recorded struct {
@@ -133,37 +124,14 @@ func (e *Engine) Apply(s Scenario) *Active {
 	id := e.next
 	e.active[id] = s
 
-	return &Active{engine: e, info: infoOf(id, s)}
+	return &Active{engine: e, id: id}
 }
 
-// Remove stops the scenario with the given Info.ID and reports whether it was
-// still registered.
-func (e *Engine) Remove(id uint64) bool {
+func (e *Engine) remove(id uint64) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 
-	_, ok := e.active[id]
 	delete(e.active, id)
-
-	return ok
-}
-
-// Active returns the scenarios in effect now, oldest first.
-func (e *Engine) Active() []Info {
-	now := e.clock.Now()
-
-	e.mu.RLock()
-	defer e.mu.RUnlock()
-
-	out := make([]Info, 0, len(e.active))
-
-	for _, id := range slices.Sorted(maps.Keys(e.active)) {
-		if s := e.active[id]; s.Active(now) {
-			out = append(out, infoOf(id, s))
-		}
-	}
-
-	return out
 }
 
 // Stop removes every active scenario. Idiomatic to defer at test setup.
@@ -250,10 +218,6 @@ func (e *Engine) Check(c *config.Call) Effect {
 	}
 
 	if merged.Latency > 0 || merged.Error != nil {
-		if len(e.recorded) == maxRecorded {
-			e.recorded = slices.Clone(e.recorded[maxRecorded/2:])
-		}
-
 		e.recorded = append(e.recorded, Recorded{
 			When: now, Cloud: c.Cloud, Service: c.Service, Native: c.Native, Operation: c.Operation, Effect: merged,
 		})
@@ -263,8 +227,7 @@ func (e *Engine) Check(c *config.Call) Effect {
 }
 
 // Recorded returns a snapshot of every chaos event the engine has seen since
-// the last Reset, or the latest ones after 100,000. Useful for post-test
-// assertions.
+// the last Reset. Useful for post-test assertions.
 func (e *Engine) Recorded() []Recorded {
 	e.mu.RLock()
 	defer e.mu.RUnlock()

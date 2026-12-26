@@ -71,7 +71,6 @@ func DriversFrom(p *gcpprovider.Provider) Drivers {
 		Filestore:         p.Filestore,
 		CloudBilling:      p.CloudBilling,
 		ServiceNetworking: p.ServiceNetworking,
-		Operations:        p.Operations,
 		ResourceIAM:       p.ResourceIAM,
 		ResourceManager:   p.ResourceManager,
 		ProjectID:         p.ProjectID,

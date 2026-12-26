@@ -138,7 +138,6 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `notification` | [SNS](./aws/sns.md) | [NotificationHubs](./azure/notificationhubs.md) | [FCM](./gcp/fcm.md) | [Notifications](./oci/notifications.md) | 9 |
 | `oauth` | - | - | [OAuth](./gcp/oauth.md) | - | 1 |
 | `opensearch` | [OpenSearch](./aws/opensearch.md) | - | - | - | 96 |
-| `operations` | - | - | - | - | 4 |
 | `parameterstore` | [SSM](./aws/ssm.md) | - | - | - | 9 |
 | `postgresflex` | - | [PostgresFlex](./azure/postgresflex.md) | - | - | 21 |
 | `privateca` | - | - | [PrivateCA](./gcp/privateca.md) | - | 26 |

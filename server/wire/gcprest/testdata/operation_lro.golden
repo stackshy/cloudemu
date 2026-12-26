@@ -1,1 +1,0 @@
-{"done":true,"metadata":{"@type":"type.googleapis.com/x.OperationMetadata","verb":"create"},"name":"projects/p/locations/us/operations/op-1","response":{"@type":"type.googleapis.com/x.Widget","name":"widget-1"},"status":"DONE"}

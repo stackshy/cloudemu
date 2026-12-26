@@ -117,7 +117,6 @@ import (
 	nccdriver "github.com/stackshy/cloudemu/v2/services/networkconnectivity/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 	notifdriver "github.com/stackshy/cloudemu/v2/services/notification/driver"
-	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 	privatecadriver "github.com/stackshy/cloudemu/v2/services/privateca/driver"
 	rdbdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
@@ -163,9 +162,6 @@ type Drivers struct {
 	// Matches disambiguates by content and instance ownership, and it registers
 	// ahead of Cloud SQL (see New).
 	Spanner spannerdriver.Spanner
-	// Operations holds the long-running operation records of the provider. The
-	// shared location-operations poller reads them.
-	Operations opdriver.Operations
 	// ResourceIAM keeps the resource policies the BigQuery, Spanner, Cloud DNS,
 	// Compute, VPC and load-balancing handlers serve. Nil gets a fresh
 	// in-memory store.
@@ -561,14 +557,11 @@ func handlers(d Drivers) ([]server.Handler, *oauth.Store, *iam.Handler) {
 	// service handlers so it owns every GET /v1/projects/{p}/locations/{l}/
 	// operations/{op} uniformly, instead of alloydb greedily claiming (and
 	// 404ing) operations created by artifactregistry, eventarc, memorystore,
-	// etc. It reads the provider's operation records; a service that does not
-	// write them yet registers the operations it creates into opsReg. Either way
-	// the poller replays their typed response and 404s an operation name that
-	// was never created (as real GCP does).
+	// etc. Each service registers the operations it creates into opsReg so the
+	// poller replays their typed response and 404s an operation name that was
+	// never created (as real GCP does).
 	opsReg := lro.NewRegistry()
-	lroH := lro.New(d.Operations, nil)
-	lroH.SetOperationRegistry(opsReg)
-	hs = append(hs, lroH)
+	hs = append(hs, lro.New(opsReg))
 
 	if kafkaH != nil {
 		kafkaH.SetOperationRegistry(opsReg)

@@ -73,12 +73,7 @@ func generate(t target) ([]byte, error) {
 		}
 	}
 
-	ops, err := operationMethods(t.dir, methods)
-	if err != nil {
-		return nil, err
-	}
-
-	return render(pkg, t.service, methods, ops)
+	return render(pkg, t.service, methods)
 }
 
 // pkgInfo is what rendering needs to know about the target package.
@@ -260,7 +255,6 @@ type method struct {
 	params  []param // without the leading context
 	results []string
 	helper  string
-	op      *operation // nil when the method is not marked //cloudemu:operation
 }
 
 type param struct {
@@ -268,7 +262,7 @@ type param struct {
 	variadic       bool
 }
 
-func render(pkg pkgInfo, service string, methods []driverscan.Method, ops map[string]opMethod) ([]byte, error) {
+func render(pkg pkgInfo, service string, methods []driverscan.Method) ([]byte, error) {
 	imports := newImportSet(pkg.scope)
 
 	prepared := make([]method, 0, len(methods))
@@ -277,12 +271,6 @@ func render(pkg pkgInfo, service string, methods []driverscan.Method, ops map[st
 		pm, err := prepare(&m, imports)
 		if err != nil {
 			return nil, err
-		}
-
-		if om, marked := ops[m.Name]; marked {
-			if pm.op, err = prepareOperation(&m, &pm, &om, imports); err != nil {
-				return nil, err
-			}
 		}
 
 		prepared = append(prepared, pm)
@@ -479,21 +467,10 @@ func writeMethod(b *bytes.Buffer, pm *method, service string, imports *importSet
 		canFail = ", CanFail: true"
 	}
 
-	fn, opKind := pm.helper, ""
-	if pm.op != nil {
-		fn, opKind = pm.op.helper, fmt.Sprintf(", OpKind: %q", pm.op.kind)
-	}
-
-	fmt.Fprintf(b, "\t%s%s.%s(ctx, %s.chain, %s.Op{Service: %q, Native: %s.native, Operation: %q%s%s},\n",
-		ret, imports.byPath[interceptPath], fn, recv, imports.byPath[configPath], service, recv, pm.name, canFail, opKind)
+	fmt.Fprintf(b, "\t%s%s.%s(ctx, %s.chain, %s.Op{Service: %q, Native: %s.native, Operation: %q%s},\n",
+		ret, imports.byPath[interceptPath], pm.helper, recv, imports.byPath[configPath], service, recv, pm.name, canFail)
 	fmt.Fprintf(b, "\t\t%s,\n", argsFn)
-	fmt.Fprintf(b, "\t\tfunc(ctx %s.Context)%s { %s%s }", ctxPkg, results, ret, inner)
-
-	if pm.op != nil {
-		writeDescribe(b, pm, call, imports)
-	}
-
-	b.WriteString(")\n}\n")
+	fmt.Fprintf(b, "\t\tfunc(ctx %s.Context)%s { %s%s })\n}\n", ctxPkg, results, ret, inner)
 }
 
 func resultList(results []string) string {

@@ -52,7 +52,7 @@ type ErrorCase struct {
 // comparedErrorHeaders are the headers an X-row golden records: the ones a
 // client reads to parse an error.
 func comparedErrorHeaders() []string {
-	return []string{"Content-Type", "X-Amzn-Errortype", "X-Ms-Error-Code", "Www-Authenticate", "Retry-After"}
+	return []string{"Content-Type", "X-Amzn-Errortype", "X-Ms-Error-Code", "Www-Authenticate"}
 }
 
 // requestIDHeaders carry a request id; their values become {reqid}.
@@ -210,12 +210,7 @@ func (n errorNormaliser) json(v any) any {
 // normalised.
 func RenderError(status int, header http.Header, body []byte) (string, error) {
 	n := newErrorNormaliser()
-	header, body = n.boundaries(header.Clone(), body)
-
-	// How long to wait is the server's choice; that it says so is documented.
-	if header.Get("Retry-After") != "" {
-		header.Set("Retry-After", "{seconds}")
-	}
+	header, body = n.boundaries(header, body)
 
 	text, err := n.body(header.Get("Content-Type"), body, true)
 	if err != nil {

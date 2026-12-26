@@ -125,5 +125,6 @@ server/gcp/monitoring/handler.go:writeErr	debt	F1	WS3-08
 server/gcp/pubsub/handler.go:writeErr	debt	F1	WS3-08
 server/gcp/vpc/address_labels.go:Handler.setAddressLabels	debt	F1	WS3-08
 server/gcp/vpc/netresources.go:writeNetError	debt	F1	WS3-08
+server/grpc/bigtableadmin/bigtableadmin.go:var	debt	F1	WS3-08
 server/openshift/ocm/operations.go:writeCErr	debt	F1	WS3-09
 server/serverkit/timetravel.go:statusForError	debt	F1	WS3-14, the closer

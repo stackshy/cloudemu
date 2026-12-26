@@ -15,7 +15,6 @@ import (
 	"slices"
 
 	"github.com/stackshy/cloudemu/v2/features/intercept"
-	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
 // Handler is a self-contained protocol handler served by a Server. Matches
@@ -156,9 +155,7 @@ func (s *Server) SetRouter(fn func(*http.Request) (h Handler, decided bool)) {
 // responds 501 Not Implemented if no handler matches. It marks the request, so
 // an interceptor can tell the driver calls of one request from another's.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	// Every dispatch gets its own slot, one inside another request included,
-	// so a sub-request never fills the slot of the request around it.
-	r = r.WithContext(opdriver.WithSlot(intercept.WithRequest(r.Context())))
+	r = r.WithContext(intercept.WithRequest(r.Context()))
 
 	if s.preDispatch != nil {
 		var proceed bool

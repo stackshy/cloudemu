@@ -13,7 +13,7 @@ CloudEmu is an in-memory emulator for the AWS, Azure, GCP, OCI and Kubernetes AP
 - [Integration](integration.md): connect your existing app and tests to CloudEmu
 - [Terraform / OpenTofu](terraform.md): run Terraform/OpenTofu against CloudEmu (the `cloudemu-tf` wrapper or a manual provider config)
 - [Topology](topology.md): the network topology engine
-- [Chaos](chaos.md): fault, latency and throttling injection, in Go, over HTTP and from the command line
+- [Chaos](chaos.md): fault, latency and throttling injection on driver calls
 - [Persistence](persistence.md): snapshot and restore the whole emulator's state (opt-in, keeps resource IDs)
 - [Service integrations](service-integrations.md): cross-service deliveries that run in server mode, and what is not wired
 - [Auth and IAM](auth.md): opt-in request authentication and IAM authorization (`--enforce-auth`)

@@ -13,14 +13,6 @@ import (
 const opPath = "/v1/projects/p/locations/us/operations/op-1"
 const cancelPath = opPath + ":cancel"
 
-// withRegistry is a handler of services that write no records.
-func withRegistry(reg *lro.Registry) *lro.Handler {
-	h := lro.New(nil, nil)
-	h.SetOperationRegistry(reg)
-
-	return h
-}
-
 func get(t *testing.T, h *lro.Handler, path string) (int, string) {
 	t.Helper()
 	return do(t, h, http.MethodGet, path)
@@ -47,7 +39,7 @@ func TestRegisteredOperationReturnsResponse(t *testing.T) {
 	reg.Register("projects/p/locations/us/operations/op-1",
 		map[string]any{"name": "widget-1", "state": "READY"})
 
-	code, body := get(t, withRegistry(reg), opPath)
+	code, body := get(t, lro.New(reg), opPath)
 	if code != http.StatusOK {
 		t.Fatalf("code=%d body=%s (want 200)", code, body)
 	}
@@ -62,7 +54,7 @@ func TestRegisteredOperationReturnsResponse(t *testing.T) {
 // TestUnknownOperationIs404 verifies an operation name that was never registered
 // is 404 NOT_FOUND rather than masked as done.
 func TestUnknownOperationIs404(t *testing.T) {
-	code, body := get(t, withRegistry(lro.NewRegistry()), opPath)
+	code, body := get(t, lro.New(lro.NewRegistry()), opPath)
 	if code != http.StatusNotFound {
 		t.Fatalf("code=%d body=%s (want 404)", code, body)
 	}
@@ -75,7 +67,7 @@ func TestUnknownOperationIs404(t *testing.T) {
 // TestNilRegistryLegacyDone verifies a handler built without a registry keeps
 // the legacy always-done behaviour used by standalone package servers.
 func TestNilRegistryLegacyDone(t *testing.T) {
-	code, body := get(t, lro.New(nil, nil), opPath)
+	code, body := get(t, lro.New(nil), opPath)
 	if code != http.StatusOK || !strings.Contains(body, `"done":true`) {
 		t.Fatalf("code=%d body=%s (want 200 done:true)", code, body)
 	}
@@ -86,7 +78,7 @@ func TestNilRegistryLegacyDone(t *testing.T) {
 // cross-cutting bug this package closes: a bogus operation must 404 on every
 // verb, not just GET.
 func TestUnknownOperationCancelIs404(t *testing.T) {
-	code, body := do(t, withRegistry(lro.NewRegistry()), http.MethodPost, cancelPath)
+	code, body := do(t, lro.New(lro.NewRegistry()), http.MethodPost, cancelPath)
 	if code != http.StatusNotFound {
 		t.Fatalf("code=%d body=%s (want 404)", code, body)
 	}
@@ -95,7 +87,7 @@ func TestUnknownOperationCancelIs404(t *testing.T) {
 // TestUnknownOperationDeleteIs404 verifies DELETE on an operation name that
 // was never registered is 404 NOT_FOUND, not a fabricated success.
 func TestUnknownOperationDeleteIs404(t *testing.T) {
-	code, body := do(t, withRegistry(lro.NewRegistry()), http.MethodDelete, opPath)
+	code, body := do(t, lro.New(lro.NewRegistry()), http.MethodDelete, opPath)
 	if code != http.StatusNotFound {
 		t.Fatalf("code=%d body=%s (want 404)", code, body)
 	}
@@ -106,7 +98,7 @@ func TestUnknownOperationDeleteIs404(t *testing.T) {
 func TestCancelRegisteredOperationMarksCanceled(t *testing.T) {
 	reg := lro.NewRegistry()
 	reg.Register("projects/p/locations/us/operations/op-1", map[string]any{"ok": true})
-	h := withRegistry(reg)
+	h := lro.New(reg)
 
 	code, body := do(t, h, http.MethodPost, cancelPath)
 	if code != http.StatusOK {
@@ -135,7 +127,7 @@ func TestCancelRegisteredOperationMarksCanceled(t *testing.T) {
 func TestDeleteRegisteredOperationRemovesIt(t *testing.T) {
 	reg := lro.NewRegistry()
 	reg.Register("projects/p/locations/us/operations/op-1", map[string]any{"ok": true})
-	h := withRegistry(reg)
+	h := lro.New(reg)
 
 	code, body := do(t, h, http.MethodDelete, opPath)
 	if code != http.StatusOK {
@@ -152,7 +144,7 @@ func TestDeleteRegisteredOperationRemovesIt(t *testing.T) {
 // registry keeps unconditional success on cancel/delete too (standalone
 // package servers), matching its GET legacy fallback.
 func TestNilRegistryLegacyCancelAndDelete(t *testing.T) {
-	h := lro.New(nil, nil)
+	h := lro.New(nil)
 
 	if code, body := do(t, h, http.MethodPost, cancelPath); code != http.StatusOK {
 		t.Fatalf("cancel: code=%d body=%s (want 200)", code, body)
@@ -167,7 +159,7 @@ func TestNilRegistryLegacyCancelAndDelete(t *testing.T) {
 // the race detector guards the registry's mutex.
 func TestRegistryConcurrentAccess(t *testing.T) {
 	reg := lro.NewRegistry()
-	h := withRegistry(reg)
+	h := lro.New(reg)
 
 	var wg sync.WaitGroup
 
@@ -198,7 +190,7 @@ func TestRegisteredOperationReplaysMetadata(t *testing.T) {
 		map[string]any{"@type": "t/Resource"}, map[string]any{"@type": "t/OperationMetadata", "verb": "create"})
 	reg.Register("projects/p/locations/us/operations/op-2", nil)
 
-	h := withRegistry(reg)
+	h := lro.New(reg)
 
 	code, body := get(t, h, opPath)
 	if code != http.StatusOK || !strings.Contains(body, `"metadata":{"@type":"t/OperationMetadata","verb":"create"}`) ||

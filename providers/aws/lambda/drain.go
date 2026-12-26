@@ -94,7 +94,8 @@ func (m *Mock) drainDeployments(ctx context.Context, keys []string) {
 // awaitIdle waits, with the job's write scope parked, until no invocation runs
 // on key. It reports false when ctx ends first.
 func (m *Mock) awaitIdle(ctx context.Context, key string) bool {
-	defer snapshot.Park(ctx)()
+	unpark := snapshot.Park(ctx)
+	defer unpark()
 
 	return m.pins.wait(ctx, key)
 }

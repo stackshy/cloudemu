@@ -208,7 +208,8 @@ func (m *Mock) sleep(ctx context.Context, d time.Duration) bool {
 		return ctx.Err() == nil
 	}
 
-	defer snapshot.Park(ctx)()
+	unpark := snapshot.Park(ctx)
+	defer unpark()
 
 	select {
 	case <-m.opts.Clock.After(d):
@@ -318,7 +319,8 @@ func (m *Mock) sendToDestination(ctx context.Context, call *destinationCall) (st
 	}
 
 	// The endpoint may take its time, and the call changes no state.
-	defer snapshot.Park(ctx)()
+	unpark := snapshot.Park(ctx)
+	defer unpark()
 
 	resp, err := m.httpClient.Do(req)
 	if err != nil {

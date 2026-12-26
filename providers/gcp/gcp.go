@@ -66,7 +66,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/gcp/vpc"
 	vpcaccessprov "github.com/stackshy/cloudemu/v2/providers/gcp/vpcaccess"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/workflows"
-	"github.com/stackshy/cloudemu/v2/providers/operations"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
 
@@ -164,9 +163,6 @@ type Provider struct {
 	// ResourceManager holds Cloud Resource Manager projects and their
 	// operations.
 	ResourceManager *resourcemanagerprov.Mock `snapshot:"resourcemanager"`
-	// Operations holds the records of the long-running operations the services
-	// started, which a client polls.
-	Operations *operations.API `snapshot:"operations"`
 
 	ResourceDiscovery *resourcediscovery.Engine
 
@@ -188,8 +184,7 @@ type Provider struct {
 // New creates a new GCP provider with all mock services.
 func New(opts ...config.Option) *Provider {
 	o := config.NewOptions(opts...)
-	ops := operations.New(o.Clock, operations.Limits{})
-	chain := intercept.New(o, "gcp", intercept.WithOperations(ops))
+	chain := intercept.New(o, "gcp")
 	p := &Provider{
 		GCS:                  gcs.NewAPI(gcs.New(o), chain, "gcs"),
 		GCE:                  compute.NewAPI(compute.New(o), chain, "compute"),
@@ -248,7 +243,6 @@ func New(opts ...config.Option) *Provider {
 		CloudAsset:           cloudassetprov.New(),
 		ResourceIAM:          resourceiam.New(),
 		ResourceManager:      resourcemanagerprov.New(),
-		Operations:           operations.NewAPI(ops, chain, "operations"),
 		ProjectID:            o.ProjectID,
 		Region:               o.Region,
 		Clock:                o.Clock,
