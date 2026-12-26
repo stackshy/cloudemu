@@ -70,6 +70,8 @@ func (s *APIServer) Credentials(uid string) (ClusterCredentials, bool) {
 
 // VerifyToken reports whether cluster uid issued token: the token of its
 // kubeconfigs, or one its OpenShift OAuth server minted.
+//
+//cloudemu:nointercept the auth stage's check, not a caller's request
 func (s *APIServer) VerifyToken(uid, token string) bool {
 	state := s.Lookup(uid)
 	if state == nil || token == "" {

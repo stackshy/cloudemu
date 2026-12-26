@@ -164,7 +164,6 @@ func cliFaultVerbs(t *testing.T, inst *servetest.Instance) error {
 type injectProbe struct {
 	fault servetest.Fault
 	call  faultCall
-	gap   *servetest.Gap
 }
 
 // injectProbes holds one probe per listener, and one for the OpenShift
@@ -179,14 +178,8 @@ func injectProbes() map[string]injectProbe {
 		},
 		string(servetest.GCPGRPC): {fault: servetest.Fault{Native: "bigtable", Operation: "CreateInstance"}, call: bigtableCreateInstances},
 		string(servetest.OCI):     {fault: servetest.Fault{Native: "objectstorage", Operation: "ListBucketsIn"}, call: ociListBuckets},
-		string(servetest.K8s):     {fault: servetest.Fault{Cloud: "kubernetes"}, call: k8sGetConfigMap, gap: k8sNotInjectable()},
+		string(servetest.K8s):     {fault: servetest.Fault{Cloud: "kubernetes"}, call: k8sGetConfigMap},
 	}
-}
-
-// k8sNotInjectable is the gap of the Kubernetes data plane, whose methods run
-// no interceptors until WS4-03b.
-func k8sNotInjectable() *servetest.Gap {
-	return &servetest.Gap{Issues: []string{"H1"}, Symptom: `succeeded despite rule`}
 }
 
 const awsOCMProbe = "aws-ocm"
@@ -220,9 +213,9 @@ func TestGuardInjectReachesEveryListener(t *testing.T) {
 
 			p.fault.Code, p.fault.Message = "Unavailable", "injected "+key
 
-			servetest.Expect(t, p.gap, "listener "+key, func() error {
-				return injectReaches(t.Context(), inst, p.fault, p.call)
-			})
+			if err := injectReaches(t.Context(), inst, p.fault, p.call); err != nil {
+				t.Errorf("listener %s: %v", key, err)
+			}
 		})
 	}
 }

@@ -310,13 +310,9 @@ func faultCells() []faultCell {
 			c.Set, c.Code, c.Status = v.set, v.want.code, v.want.status
 			c.Fault.Code, c.Fault.Message = v.code, "injected "+v.set
 
-			switch {
-			case c.Codec == "k8s":
-				c.Reached, c.Shape = k8sNotInjectable(), &servetest.Gap{Issues: []string{"H1", "F1"}, Symptom: `the call succeeded`}
-			case v.want.gap != "":
+			c.Shape = nil
+			if v.want.gap != "" {
 				c.Shape = &servetest.Gap{Issues: []string{"F1"}, Symptom: v.want.gap}
-			default:
-				c.Shape = nil
 			}
 
 			out = append(out, c)
