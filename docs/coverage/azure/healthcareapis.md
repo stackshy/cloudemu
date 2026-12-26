@@ -20,7 +20,7 @@ Azure's `healthcareapis` service Â· portable interface `driver.HealthcareAPIs` Â
 | `ListFhirByWorkspace` | ListFhirByWorkspace returns every FHIR service under the workspace, sorted by name. |
 | `ListWorkspacesByResourceGroup` | ListWorkspacesByResourceGroup returns every workspace in the group, sorted by name. |
 | `ListWorkspacesBySubscription` | ListWorkspacesBySubscription returns every workspace in the subscription, sorted by name. |
-| `PurgeResourceGroup` | PurgeResourceGroup deletes every workspace and child service under sub/rg, so a resource-group delete cascades into its healthcareapis resources. |
+| `PurgeResourceGroup` | PurgeResourceGroup deletes every workspace and child service under sub/rg. |
 
 ## Not in scope
 

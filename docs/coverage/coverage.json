@@ -11455,7 +11455,7 @@
       },
       {
         "name": "PurgeResourceGroup",
-        "doc": "PurgeResourceGroup deletes every workspace and child service under sub/rg, so a resource-group delete cascades into its healthcareapis resources."
+        "doc": "PurgeResourceGroup deletes every workspace and child service under sub/rg."
       }
     ],
     "providers": {
