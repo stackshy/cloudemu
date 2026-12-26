@@ -7,8 +7,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/monitoring/alarmeval"
 	"github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -214,18 +216,38 @@ func (m *Mock) OCIAlarmHistory(_ context.Context, id string, limit int) ([]drive
 	return entries, nil
 }
 
+// Tick evaluates every alarm at now and applies the metric retention, also to
+// series nothing reads. Real OCI evaluates an alarm once a minute, so its
+// pending duration passes without new data. It reports whether any of that
+// changed state.
+func (m *Mock) Tick(_ context.Context, now time.Time) bool {
+	now = now.UTC()
+	changed := false
+
+	for id := range m.alarms.All() {
+		if m.evaluate(id, now) {
+			changed = true
+		}
+	}
+
+	return m.metrics.Compact(now) || changed
+}
+
+// TickPhase runs the alarms after the services that publish metrics in the same tick.
+func (*Mock) TickPhase() int { return config.TickPhaseMonitor }
+
 // evaluateAlarms re-evaluates every alarm watching metrics in a compartment.
-func (m *Mock) evaluateAlarms(compartmentID string) {
-	for _, rec := range m.alarms.SortedValues() {
+func (m *Mock) evaluateAlarms(compartmentID string, now time.Time) {
+	for id, rec := range m.alarms.All() {
 		if rec.spec.MetricCompartmentID == compartmentID {
-			m.evaluate(rec)
+			m.evaluate(id, now)
 		}
 	}
 }
 
 // evaluated re-evaluates one alarm and returns it as it is afterwards.
 func (m *Mock) evaluated(rec *alarmRecord) *alarmRecord {
-	m.evaluate(rec)
+	m.evaluate(rec.id, m.opts.Clock.Now().UTC())
 
 	if cur, ok := m.alarms.Get(rec.id); ok {
 		return cur
@@ -234,48 +256,64 @@ func (m *Mock) evaluated(rec *alarmRecord) *alarmRecord {
 	return rec
 }
 
-// evaluate compares an alarm's query against the samples in its window and
-// records any status change.
-func (m *Mock) evaluate(rec *alarmRecord) {
-	spec := &rec.spec
+// evaluate compares an alarm's query against the data in its window at now and
+// records any status change. An alarm without data keeps its status. It reports
+// whether the alarm changed.
+func (m *Mock) evaluate(id string, now time.Time) bool {
+	m.evalMu.Lock()
+	defer m.evalMu.Unlock()
 
+	rec, ok := m.alarms.Get(id)
+	if !ok {
+		return false
+	}
+
+	if !rec.spec.IsEnabled {
+		return m.transition(id, StatusSuspended, "Alarm is disabled", now)
+	}
+
+	matched, known := m.queryMatches(&rec.spec, now)
+
+	switch {
+	case !known:
+		return false
+	case !matched:
+		cleared := m.clearBreach(id)
+
+		return m.transition(id, StatusOK, "Alarm query did not match", now) || cleared
+	case m.breaching(id, now, pendingOf(rec.spec.PendingDuration)):
+		return m.transition(id, StatusFiring, "Alarm query matched", now) || rec.breachSince.IsZero()
+	default:
+		return rec.breachSince.IsZero()
+	}
+}
+
+// queryMatches reports whether an alarm's condition holds at now. known is false
+// when its window has no data. The window ends with now and starts on a whole
+// minute, as the stored data does.
+func (m *Mock) queryMatches(spec *OCIAlarmSpec, now time.Time) (matched, known bool) {
 	cond, err := parseQuery(spec.Query)
 	if err != nil {
-		return
+		return false, false
 	}
 
-	if !spec.IsEnabled {
-		m.transition(rec.id, StatusSuspended, "Alarm is disabled")
-		return
-	}
-
-	end := m.opts.Clock.Now().UTC()
+	interval := max(cond.interval, minResolution)
 	filter := OCIMetricFilter{
 		Namespace:     spec.Namespace,
 		ResourceGroup: spec.ResourceGroup,
 		Name:          cond.metricName,
 	}
 
-	var values []float64
+	var data []driver.MetricDatum
 
 	for _, s := range m.selectSeries(spec.MetricCompartmentID, filter, cond.dimensions) {
-		values = append(values, valuesIn(s.points, end.Add(-cond.interval), end, true)...)
+		// The end of a read is exclusive.
+		data = append(data, m.metrics.Query(s.key, now.Add(-interval).Truncate(minResolution), now.Add(1), interval)...)
 	}
 
-	if len(values) == 0 {
-		return
-	}
+	value, known := alarmeval.StatValue(data, cond.stat)
 
-	if compare(computeStat(values, cond.stat), cond.threshold, cond.operator) {
-		if m.breaching(rec.id, end, pendingOf(spec.PendingDuration)) {
-			m.transition(rec.id, StatusFiring, "Alarm query matched")
-		}
-
-		return
-	}
-
-	m.clearBreach(rec.id)
-	m.transition(rec.id, StatusOK, "Alarm query did not match")
+	return known && compare(value, cond.threshold, cond.operator), known
 }
 
 // breaching records when a breach was first seen and reports whether it has
@@ -297,32 +335,40 @@ func (m *Mock) breaching(id string, now time.Time, pending time.Duration) bool {
 	return fires
 }
 
-// clearBreach forgets a breach the alarm has recovered from.
-func (m *Mock) clearBreach(id string) {
+// clearBreach forgets a breach the alarm has recovered from. It reports whether
+// there was one.
+func (m *Mock) clearBreach(id string) bool {
 	if rec, ok := m.alarms.Get(id); !ok || rec.breachSince.IsZero() {
-		return
+		return false
 	}
 
-	m.alarms.Update(id, func(edit *alarmRecord) *alarmRecord {
+	return m.alarms.Update(id, func(edit *alarmRecord) *alarmRecord {
 		edit.breachSince = time.Time{}
 
 		return edit
 	})
 }
 
-// transition records a status change and its history entry.
-func (m *Mock) transition(id, status, reason string) {
+// transition records a status change at now and its history entry. It reports
+// whether the status changed.
+func (m *Mock) transition(id, status, reason string, now time.Time) bool {
 	if rec, ok := m.alarms.Get(id); !ok || rec.status == status {
-		return
+		return false
 	}
+
+	changed := false
 
 	m.alarms.Update(id, func(edit *alarmRecord) *alarmRecord {
 		if edit.status != status {
-			edit.moveTo(status, reason, m.opts.Clock.Now().UTC())
+			edit.moveTo(status, reason, now)
+
+			changed = true
 		}
 
 		return edit
 	})
+
+	return changed
 }
 
 // moveTo changes an alarm's status at now and adds the history entry.
@@ -443,8 +489,8 @@ func alarmDuration(raw string) time.Duration {
 }
 
 // pendingOf reads OCI's pendingDuration, an ISO-8601 duration such as PT5M. An
-// absent one fires on the first breach: this mock evaluates on PostMetricData
-// rather than on a timer, so OCI's PT1M default would never elapse on its own.
+// absent one fires on the first breach, so a program that uses the Go API without
+// ticks sees its alarm fire on the datapoint that breaches it.
 // An unreadable one never reaches here; validateFields rejects it at create.
 func pendingOf(raw string) time.Duration {
 	pending, _ := parsePending(raw)

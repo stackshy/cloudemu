@@ -2,22 +2,23 @@ package monitoring
 
 import (
 	"context"
-	"slices"
-	"sort"
+	"maps"
 	"strings"
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/monitoring/alarmeval"
+	"github.com/stackshy/cloudemu/v2/internal/monitoring/metricstore"
 	"github.com/stackshy/cloudemu/v2/services/monitoring/driver"
-	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
 	// defaultPeriod is the aggregation interval, in seconds, applied when a
 	// query names none.
 	defaultPeriod = 60
-	// minResolution is the finest interval real OCI aggregates at; a finer one
-	// is a query it answers with a 400 rather than an empty result.
+	// minResolution is the finest interval real OCI aggregates at, and the one
+	// the store keeps data at; a finer one is a query OCI answers with a 400
+	// rather than an empty result.
 	minResolution   = time.Minute
 	defaultLookback = 3 * time.Hour
 )
@@ -62,41 +63,40 @@ type OCIMetricQuery struct {
 	EndTime       time.Time
 }
 
-// metricPoint is one recorded sample.
-type metricPoint struct {
-	timestamp time.Time
-	value     float64
-}
+// The compartment and the resource group are part of a series' identity. The
+// store keeps them as dimensions whose names no caller can use, because a
+// dimension key holds no period.
+const (
+	compartmentDimension   = ".compartmentId"
+	resourceGroupDimension = ".resourceGroup"
+)
 
-// metricSeries is every sample posted for one metric identity: a compartment,
-// namespace, resource group, name and dimension set.
+// metricSeries describes one stored series: a compartment, namespace, resource
+// group, name and dimension set. Its data is in the store under key.
 type metricSeries struct {
-	place         scope.Scope
-	namespace     string
+	key           metricstore.SeriesKey
 	resourceGroup string
-	name          string
 	dimensions    map[string]string
-	// points is append-only: a writer appends past the length every published
-	// copy sees, so clones share the array.
-	points []metricPoint //clonegen:share
 }
 
 // PostMetricData records metric data points against a compartment.
 func (m *Mock) PostMetricData(_ context.Context, compartmentID, resourceGroup string, data []driver.MetricDatum) error {
-	return m.postMetricData(compartmentID, resourceGroup, data, false)
+	return m.postMetricData(compartmentID, resourceGroup, data, metricstore.OriginAPI)
 }
 
 // PostServiceMetricData records a sibling OCI service's own metrics against a
 // compartment. Unlike PostMetricData it admits the oci_ namespaces Oracle
-// reserves for service metrics, which only the service itself produces.
+// reserves for service metrics, which only the service itself produces, and has
+// no PostMetricData limits.
 func (m *Mock) PostServiceMetricData(_ context.Context, compartmentID string, data []driver.MetricDatum) error {
-	return m.postMetricData(compartmentID, "", data, true)
+	return m.postMetricData(compartmentID, "", data, metricstore.OriginInternal)
 }
 
-// postMetricData records metric data points. allowReserved admits the oci_
-// namespaces; only PostServiceMetricData sets it.
+// postMetricData records metric data points and evaluates the alarms on the
+// compartment. A caller's data has OCI's limits and may not use the oci_
+// namespaces; a sibling service's may.
 func (m *Mock) postMetricData(
-	compartmentID, resourceGroup string, data []driver.MetricDatum, allowReserved bool,
+	compartmentID, resourceGroup string, data []driver.MetricDatum, origin metricstore.Origin,
 ) error {
 	if compartmentID == "" {
 		return cerrors.New(cerrors.InvalidArgument, "compartmentId is required")
@@ -107,16 +107,24 @@ func (m *Mock) postMetricData(
 	}
 
 	for i := range data {
-		if err := validateDatum(&data[i], allowReserved); err != nil {
+		if err := validateDatum(&data[i], origin == metricstore.OriginInternal); err != nil {
 			return err
 		}
 	}
 
-	for i := range data {
-		m.appendPoint(compartmentID, resourceGroup, &data[i])
+	if origin == metricstore.OriginAPI {
+		if err := m.metrics.CheckOCIPut(data); err != nil {
+			return err
+		}
 	}
 
-	m.evaluateAlarms(compartmentID)
+	now := m.opts.Clock.Now().UTC()
+
+	for i := range data {
+		m.store(compartmentID, resourceGroup, &data[i], now, origin)
+	}
+
+	m.evaluateAlarms(compartmentID, now)
 
 	return nil
 }
@@ -135,10 +143,10 @@ func (m *Mock) ListOCIMetrics(
 	for _, s := range selected {
 		out = append(out, OCIMetric{
 			CompartmentID: compartmentID,
-			Namespace:     s.namespace,
+			Namespace:     s.key.Namespace,
 			ResourceGroup: s.resourceGroup,
-			Name:          s.name,
-			Dimensions:    copyTags(s.dimensions),
+			Name:          s.key.Name,
+			Dimensions:    s.dimensions,
 		})
 	}
 
@@ -146,7 +154,8 @@ func (m *Mock) ListOCIMetrics(
 }
 
 // SummarizeOCIMetrics aggregates each series matching the query into datapoints
-// spaced by the query's resolution.
+// spaced by the query's resolution. The start is rounded down to the minute, the
+// resolution of the stored data.
 //
 //nolint:gocritic // hugeParam: query is the request in full.
 func (m *Mock) SummarizeOCIMetrics(
@@ -174,21 +183,22 @@ func (m *Mock) SummarizeOCIMetrics(
 	}
 
 	start, end := m.window(query.StartTime, query.EndTime)
+	start = start.Truncate(minResolution)
 	selected := m.selectSeries(compartmentID, filter, sel.dimensions)
 	out := make([]OCIMetric, 0, len(selected))
 
 	for _, s := range selected {
-		stamps, values := aggregate(slices.Clone(s.points), start, end, step, sel.stat)
+		stamps, values := aggregate(m.metrics.Query(s.key, start, end, step), start, step, sel.stat)
 		if len(stamps) == 0 {
 			continue
 		}
 
 		out = append(out, OCIMetric{
 			CompartmentID: compartmentID,
-			Namespace:     s.namespace,
+			Namespace:     s.key.Namespace,
 			ResourceGroup: s.resourceGroup,
-			Name:          s.name,
-			Dimensions:    copyTags(s.dimensions),
+			Name:          s.key.Name,
+			Dimensions:    s.dimensions,
 			Resolution:    resolutionLabel(step),
 			Timestamps:    stamps,
 			Values:        values,
@@ -198,53 +208,46 @@ func (m *Mock) SummarizeOCIMetrics(
 	return out, nil
 }
 
-// appendPoint adds one sample to its series, creating the series on first sight.
-func (m *Mock) appendPoint(compartmentID, resourceGroup string, d *driver.MetricDatum) {
-	key := seriesKey(compartmentID, resourceGroup, d)
-
-	ts := d.Timestamp
-	if ts.IsZero() {
-		ts = m.opts.Clock.Now().UTC()
+// store adds one datum to its series. A datum without a timestamp is of now.
+func (m *Mock) store(compartmentID, resourceGroup string, d *driver.MetricDatum, now time.Time, origin metricstore.Origin) {
+	stored := *d
+	if stored.Timestamp.IsZero() {
+		stored.Timestamp = now
 	}
 
-	point := metricPoint{timestamp: ts, value: d.Value}
-	add := func(s *metricSeries) *metricSeries {
-		s.points = append(s.points, point)
-
-		return s
+	stored.Dimensions = maps.Clone(d.Dimensions)
+	if stored.Dimensions == nil {
+		stored.Dimensions = map[string]string{}
 	}
 
-	// Nothing deletes a series, so a create that loses to another writer
-	// leaves one to append to.
-	if m.series.Update(key, add) || m.series.SetIfAbsent(key, &metricSeries{
-		place:         scope.Scope{Compartment: compartmentID},
-		namespace:     d.Namespace,
-		resourceGroup: resourceGroup,
-		name:          d.MetricName,
-		dimensions:    copyTags(d.Dimensions),
-		points:        []metricPoint{point},
-	}) {
-		return
+	stored.Dimensions[compartmentDimension] = compartmentID
+	if resourceGroup != "" {
+		stored.Dimensions[resourceGroupDimension] = resourceGroup
 	}
 
-	m.series.Update(key, add)
+	m.metrics.Put(&stored, origin)
 }
 
 // selectSeries returns the series in a compartment matching the filter and
 // every dimension predicate a query's selector carried.
 func (m *Mock) selectSeries(
 	compartmentID string, filter OCIMetricFilter, preds []dimensionPredicate,
-) []*metricSeries {
-	want := scope.Scope{Compartment: compartmentID}
+) []metricSeries {
+	place := map[string]string{compartmentDimension: compartmentID}
+	if filter.ResourceGroup != "" {
+		place[resourceGroupDimension] = filter.ResourceGroup
+	}
 
-	var out []*metricSeries
+	var out []metricSeries
 
-	for _, s := range m.series.SortedValues() {
-		if !s.place.Matches(want) || !s.matches(filter, preds) {
-			continue
+	for _, found := range m.metrics.Match(filter.Namespace, filter.Name, place) {
+		s := metricSeries{key: found.Key, resourceGroup: found.Dimensions[resourceGroupDimension], dimensions: found.Dimensions}
+		delete(s.dimensions, compartmentDimension)
+		delete(s.dimensions, resourceGroupDimension)
+
+		if s.matchesDimensions(filter.Dimensions, preds) {
+			out = append(out, s)
 		}
-
-		out = append(out, s)
 	}
 
 	return out
@@ -261,19 +264,6 @@ func (m *Mock) window(start, end time.Time) (from, to time.Time) {
 	}
 
 	return start, end
-}
-
-func (s *metricSeries) matches(filter OCIMetricFilter, preds []dimensionPredicate) bool {
-	switch {
-	case filter.Namespace != "" && s.namespace != filter.Namespace:
-		return false
-	case filter.ResourceGroup != "" && s.resourceGroup != filter.ResourceGroup:
-		return false
-	case filter.Name != "" && s.name != filter.Name:
-		return false
-	}
-
-	return s.matchesDimensions(filter.Dimensions, preds)
 }
 
 // matchesDimensions tests a series against a filter's equality dimensions and
@@ -294,24 +284,6 @@ func (s *metricSeries) matchesDimensions(dimensions map[string]string, preds []d
 	return true
 }
 
-// seriesKey identifies a metric series. Dimensions are sorted so the same
-// dimension set always lands on the same series.
-func seriesKey(compartmentID, resourceGroup string, d *driver.MetricDatum) string {
-	keys := make([]string, 0, len(d.Dimensions))
-	for k := range d.Dimensions {
-		keys = append(keys, k)
-	}
-
-	sort.Strings(keys)
-
-	parts := make([]string, 0, len(keys))
-	for _, k := range keys {
-		parts = append(parts, k+"="+d.Dimensions[k])
-	}
-
-	return strings.Join([]string{compartmentID, d.Namespace, resourceGroup, d.MetricName, strings.Join(parts, ",")}, "|")
-}
-
 // resolutionOf returns the interval a summarize query aggregates by, preferring
 // an explicit resolution over the selector's own. Anything finer than
 // minResolution is a query real OCI refuses, so this one refuses it too.
@@ -330,8 +302,8 @@ func resolutionOf(interval time.Duration, resolution string) (time.Duration, err
 }
 
 // validateDatum rejects a data point real OCI would reject. Namespace and
-// dimension shapes are checked; the metadata, per-request datapoint cap and
-// ingestion time window are not.
+// dimension shapes are checked; the metadata is not. The limits of a call are
+// in metricstore.Store.CheckOCIPut.
 func validateDatum(d *driver.MetricDatum, allowReserved bool) error {
 	switch {
 	case d.Namespace == "":
@@ -391,51 +363,34 @@ func reservedNamespace(s string) bool {
 	return strings.HasPrefix(lower, "oci_") || strings.HasPrefix(lower, "oracle_")
 }
 
-// aggregate buckets samples into fixed periods and reduces each with stat. It
-// sorts points in place, so callers pass a copy. A
-// step of zero or less would never advance the bucket, so it never gets one.
-func aggregate(points []metricPoint, start, end time.Time, step time.Duration, stat string) (stamps []time.Time, values []float64) {
+// aggregate reduces the data of each period since start with stat. The data is
+// sorted, as the store returns it, so a period's data is a contiguous run. A step
+// of zero or less has no periods, so it becomes the default one.
+func aggregate(data []driver.MetricDatum, start time.Time, step time.Duration, stat string) (stamps []time.Time, values []float64) {
 	if step <= 0 {
 		step = defaultPeriod * time.Second
 	}
 
-	sort.Slice(points, func(i, j int) bool { return points[i].timestamp.Before(points[j].timestamp) })
-
 	stamps = make([]time.Time, 0)
 	values = make([]float64, 0)
 
-	for bucket := start; bucket.Before(end); bucket = bucket.Add(step) {
-		in := valuesIn(points, bucket, bucket.Add(step), false)
-		if len(in) == 0 {
-			continue
+	for from := 0; from < len(data); {
+		period := data[from].Timestamp.Sub(start) / step
+
+		to := from + 1
+		for to < len(data) && data[to].Timestamp.Sub(start)/step == period {
+			to++
 		}
 
-		stamps = append(stamps, bucket.UTC())
-		values = append(values, computeStat(in, stat))
+		if v, ok := alarmeval.StatValue(data[from:to], stat); ok {
+			stamps = append(stamps, start.Add(period*step).UTC())
+			values = append(values, v)
+		}
+
+		from = to
 	}
 
 	return stamps, values
-}
-
-// valuesIn returns the samples between from and to. Buckets abut, so they
-// exclude their end; an alarm window ends at now and must include it, or a
-// sample posted at now is missing from its own evaluation.
-func valuesIn(points []metricPoint, from, to time.Time, inclusiveEnd bool) []float64 {
-	var out []float64
-
-	for _, p := range points {
-		if p.timestamp.Before(from) || p.timestamp.After(to) {
-			continue
-		}
-
-		if !inclusiveEnd && p.timestamp.Equal(to) {
-			continue
-		}
-
-		out = append(out, p.value)
-	}
-
-	return out
 }
 
 // mergeSeries flattens summarized series into the portable single result.
@@ -448,46 +403,4 @@ func mergeSeries(metrics []OCIMetric) *driver.MetricDataResult {
 	}
 
 	return result
-}
-
-// computeStat reduces a bucket of values with the requested statistic.
-func computeStat(values []float64, stat string) float64 {
-	if len(values) == 0 {
-		return 0
-	}
-
-	switch stat {
-	case statSum:
-		return sumValues(values)
-	case statMinimum:
-		return reduce(values, func(cur, candidate float64) bool { return candidate < cur })
-	case statMaximum:
-		return reduce(values, func(cur, candidate float64) bool { return candidate > cur })
-	case statCount:
-		return float64(len(values))
-	default: // Average or unspecified
-		return sumValues(values) / float64(len(values))
-	}
-}
-
-func sumValues(values []float64) float64 {
-	sum := 0.0
-	for _, v := range values {
-		sum += v
-	}
-
-	return sum
-}
-
-// reduce returns the value for which better reports every other value worse.
-func reduce(values []float64, better func(cur, candidate float64) bool) float64 {
-	out := values[0]
-
-	for _, v := range values[1:] {
-		if better(out, v) {
-			out = v
-		}
-	}
-
-	return out
 }
