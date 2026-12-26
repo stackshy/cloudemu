@@ -66,6 +66,14 @@ func (h *Handler) serveLocations(w http.ResponseWriter, r *http.Request, rt loca
 		return
 	}
 
+	filter := r.URL.Query().Get("filter")
+
+	all, err = filterLocations(all, filter)
+	if err != nil {
+		gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument", "invalid filter: "+filter)
+		return
+	}
+
 	page, err := pagination.PaginateSorted(all,
 		func(a, b locationJSON) bool { return a.LocationID < b.LocationID },
 		pageToken(r), pageSize(r))
@@ -75,6 +83,23 @@ func (h *Handler) serveLocations(w http.ResponseWriter, r *http.Request, rt loca
 	}
 
 	gcprest.WriteJSON(w, http.StatusOK, listLocationsResponse{Locations: page.Items, NextPageToken: page.NextPageToken})
+}
+
+func filterLocations(all []locationJSON, filter string) ([]locationJSON, error) {
+	match, err := compileFilter(filter)
+	if err != nil {
+		return nil, err
+	}
+
+	out := make([]locationJSON, 0, len(all))
+
+	for _, l := range all {
+		if match(filterItem(l)) {
+			out = append(out, l)
+		}
+	}
+
+	return out, nil
 }
 
 func writeLocation(w http.ResponseWriter, all []locationJSON, id string) {

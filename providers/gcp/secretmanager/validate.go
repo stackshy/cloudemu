@@ -30,7 +30,12 @@ const (
 )
 
 // latestAlias is the reserved alias of the most recently created version.
-const latestAlias = "latest"
+// newAlias is reserved too. Neither may be assigned, in any letter case:
+// https://cloud.google.com/secret-manager/docs/assign-alias-to-secret-version
+const (
+	latestAlias = "latest"
+	newAlias    = "new"
+)
 
 const (
 	labelKeyExpr   = `^[\p{Ll}\p{Lo}][\p{Ll}\p{Lo}\p{N}_-]{0,62}$`
@@ -180,11 +185,16 @@ func checkAliases(info *driver.SecretInfo) error {
 	}
 
 	for alias, version := range info.VersionAliases {
-		if !matches(aliasExpr, alias) || alias == latestAlias || alias == "NEW" {
+		if !matches(aliasExpr, alias) {
 			return invalid("invalid version alias %q", alias)
 		}
 
-		if n, err := strconv.ParseInt(version, 10, 64); err != nil || n < 1 {
+		if strings.EqualFold(alias, latestAlias) || strings.EqualFold(alias, newAlias) {
+			return invalid("invalid version alias %q: %q and %q are reserved", alias, latestAlias, newAlias)
+		}
+
+		// Versions are looked up by the plain decimal form, so "01" and "+1" name none.
+		if n, err := strconv.ParseInt(version, 10, 64); err != nil || n < 1 || strconv.FormatInt(n, 10) != version {
 			return invalid("version alias %q must point to a version number, got %q", alias, version)
 		}
 	}
@@ -212,10 +222,6 @@ func checkDestroyTTL(info *driver.SecretInfo) error {
 // checkReplication validates the replica list and CMEK keys. An automatic
 // policy takes a global key, a replica takes a key in its own location.
 func checkReplication(info *driver.SecretInfo) error {
-	if info.KMSKeyID != "" && !matches(kmsKeyExpr, info.KMSKeyID) {
-		return invalid("invalid kmsKeyName %q", info.KMSKeyID)
-	}
-
 	rep := info.Replication
 	if rep == nil {
 		return nil
@@ -240,6 +246,23 @@ func checkReplication(info *driver.SecretInfo) error {
 	}
 
 	return nil
+}
+
+// checkSecretKey validates the CMEK key set on the secret itself. Only regional
+// secrets take one, and it must be in the secret's location:
+// https://cloud.google.com/secret-manager/docs/reference/rest/v1/projects.secrets
+func checkSecretKey(scope, key string) error {
+	if key == "" {
+		return nil
+	}
+
+	_, location := splitScope(scope)
+	if location == "" {
+		return invalid("customerManagedEncryption applies only to regional secrets: " +
+			"set the key of a global secret in its replication policy")
+	}
+
+	return checkKeyLocation(key, location)
 }
 
 func checkKeyLocation(key, location string) error {

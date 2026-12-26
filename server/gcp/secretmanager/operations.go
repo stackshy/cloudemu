@@ -55,8 +55,9 @@ func buildPatch(mask string, req *patchSecretRequest) *secretsdriver.GCPSecretPa
 			"rotation.nextRotationTime", "rotation.next_rotation_time"),
 		VersionDestroyTTL:    req.VersionDestroyTTL,
 		SetVersionDestroyTTL: maskHas(mask, "versionDestroyTtl", "version_destroy_ttl"),
-		SetKMSKeyName:        maskHas(mask, "customerManagedEncryption", "customer_managed_encryption"),
-		Etag:                 req.Etag,
+		SetKMSKeyName: maskHas(mask, "customerManagedEncryption", "customer_managed_encryption",
+			"customerManagedEncryption.kmsKeyName", "customer_managed_encryption.kms_key_name"),
+		Etag: req.Etag,
 	}
 
 	if req.CustomerManagedEncryption != nil {
@@ -76,13 +77,18 @@ func buildPatch(mask string, req *patchSecretRequest) *secretsdriver.GCPSecretPa
 	return patch
 }
 
-// patchableFields are the secret fields secrets.patch may change. replication
-// is immutable once a secret exists.
+// patchableFields are the field mask paths secrets.patch may change, each one
+// applied by buildPatch. replication is immutable once a secret exists. A mask
+// path cannot go inside a map or a list, so labels.foo is not one:
+// https://protobuf.dev/reference/protobuf/google.protobuf/#field-mask
 var patchableFields = map[string]bool{ //nolint:gochecknoglobals // immutable lookup table
 	"labels": true, "annotations": true, "topics": true, "rotation": true, "ttl": true,
 	"expireTime": true, "expire_time": true, "versionAliases": true, "version_aliases": true,
 	"versionDestroyTtl": true, "version_destroy_ttl": true,
 	"customerManagedEncryption": true, "customer_managed_encryption": true,
+	"customerManagedEncryption.kmsKeyName": true, "customer_managed_encryption.kms_key_name": true,
+	"rotation.rotationPeriod": true, "rotation.rotation_period": true,
+	"rotation.nextRotationTime": true, "rotation.next_rotation_time": true,
 }
 
 // checkUpdateMask validates a secrets.patch update mask: it is required and may
@@ -93,10 +99,8 @@ func checkUpdateMask(mask string) string {
 	}
 
 	for _, f := range strings.Split(mask, ",") {
-		// A nested path such as rotation.next_rotation_time is mutable when its
-		// top-level field is.
 		f = strings.TrimSpace(f)
-		if top, _, _ := strings.Cut(f, "."); !patchableFields[top] {
+		if !patchableFields[f] {
 			return "invalid update mask: field \"" + f + "\" cannot be updated"
 		}
 	}
@@ -157,9 +161,8 @@ func (h *Handler) createSecret(w http.ResponseWriter, r *http.Request, rt *route
 
 	id := r.URL.Query().Get("secretId")
 
-	// customerManagedEncryption on the secret itself is the regional form.
 	var kmsKey string
-	if isRegional(rt.project) && req.CustomerManagedEncryption != nil {
+	if req.CustomerManagedEncryption != nil {
 		kmsKey = req.CustomerManagedEncryption.KmsKeyName
 	}
 

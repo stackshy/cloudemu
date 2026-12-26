@@ -1,6 +1,7 @@
 package secretmanager_test
 
 import (
+	"strings"
 	"testing"
 
 	sm "google.golang.org/api/secretmanager/v1"
@@ -87,5 +88,103 @@ func TestRegionalSecrets(t *testing.T) {
 
 	if _, err := svc.Projects.Locations.Secrets.Delete(created.Name).Do(); err != nil {
 		t.Fatalf("delete regional: %v", err)
+	}
+}
+
+// TestPatchSecretNestedMask: a map entry is not a field mask path, so it is
+// rejected and changes nothing; a message subfield is applied (GCP-217).
+func TestPatchSecretNestedMask(t *testing.T) {
+	svc := newSMService(t)
+
+	const (
+		location = "projects/p/locations/us-central1"
+		key      = "projects/p/locations/us-central1/keyRings/r/cryptoKeys/k"
+	)
+
+	created, err := svc.Projects.Locations.Secrets.Create(location, &sm.Secret{
+		Labels: map[string]string{"a": "1"}, Topics: []*sm.Topic{{Name: "projects/p/topics/t"}},
+	}).SecretId("s").Do()
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	body := &sm.Secret{
+		Labels:                    map[string]string{"foo": "bar"},
+		Annotations:               map[string]string{"foo": "bar"},
+		VersionAliases:            map[string]string{"foo": "1"},
+		Rotation:                  &sm.Rotation{NextRotationTime: "2098-01-01T00:00:00Z"},
+		CustomerManagedEncryption: &sm.CustomerManagedEncryption{KmsKeyName: key},
+	}
+
+	for _, mask := range []string{
+		"labels.foo", "annotations.foo", "versionAliases.foo", "version_aliases.foo", "topics.name", "ttl.seconds",
+		"rotation.foo", "customerManagedEncryption.foo", "labels,labels.foo",
+	} {
+		_, err := svc.Projects.Locations.Secrets.Patch(created.Name, body).UpdateMask(mask).Do()
+		if !isHTTPStatus(err, 400) || !strings.Contains(err.Error(), mask[strings.LastIndex(mask, ",")+1:]) {
+			t.Errorf("mask %q: want a 400 naming the path, got %v", mask, err)
+		}
+	}
+
+	got, err := svc.Projects.Locations.Secrets.Get(created.Name).Do()
+	if err != nil || got.Etag != created.Etag || got.Labels["a"] != "1" {
+		t.Fatalf("rejected masks changed the secret: %+v %v", got, err)
+	}
+
+	for _, mask := range []string{"customerManagedEncryption.kmsKeyName", "customer_managed_encryption.kms_key_name"} {
+		got, err = svc.Projects.Locations.Secrets.Patch(created.Name, body).UpdateMask(mask).Do()
+		if err != nil || got.CustomerManagedEncryption == nil || got.CustomerManagedEncryption.KmsKeyName != key {
+			t.Errorf("mask %q: key not applied: %+v %v", mask, got, err)
+		}
+
+		if _, err = svc.Projects.Locations.Secrets.Patch(created.Name, &sm.Secret{}).UpdateMask(mask).Do(); err != nil {
+			t.Errorf("mask %q: clear the key: %v", mask, err)
+		}
+	}
+
+	got, err = svc.Projects.Locations.Secrets.Patch(created.Name, body).UpdateMask("rotation.nextRotationTime").Do()
+	if err != nil || got.Rotation == nil || got.Rotation.NextRotationTime == "" {
+		t.Errorf("rotation.nextRotationTime: %+v %v", got, err)
+	}
+}
+
+// TestSecretKeyIsRegionalOnly: customerManagedEncryption on the secret itself
+// needs a regional secret and a key in its location (GCP-218).
+func TestSecretKeyIsRegionalOnly(t *testing.T) {
+	svc := newSMService(t)
+	createScopedSecret(t, svc, "projects/p", "s", "v")
+
+	const location = "projects/p/locations/us-central1"
+
+	withKey := func(keyLocation string) *sm.Secret {
+		return &sm.Secret{CustomerManagedEncryption: &sm.CustomerManagedEncryption{
+			KmsKeyName: "projects/p/locations/" + keyLocation + "/keyRings/r/cryptoKeys/k",
+		}}
+	}
+
+	global := withKey("us-central1")
+	global.Replication = &sm.Replication{Automatic: &sm.Automatic{}}
+
+	if _, err := svc.Projects.Secrets.Create("projects/p", global).SecretId("g").Do(); !isHTTPStatus(err, 400) {
+		t.Errorf("create global with a key: want 400, got %v", err)
+	}
+
+	if _, err := svc.Projects.Secrets.Patch("projects/p/secrets/s", withKey("us-central1")).
+		UpdateMask("customerManagedEncryption").Do(); !isHTTPStatus(err, 400) {
+		t.Errorf("patch global with a key: want 400, got %v", err)
+	}
+
+	if _, err := svc.Projects.Locations.Secrets.Create(location, withKey("europe-west1")).SecretId("r").Do(); !isHTTPStatus(err, 400) {
+		t.Errorf("create regional with a key elsewhere: want 400, got %v", err)
+	}
+
+	created, err := svc.Projects.Locations.Secrets.Create(location, withKey("us-central1")).SecretId("r").Do()
+	if err != nil || created.CustomerManagedEncryption == nil {
+		t.Fatalf("create regional with its key: %+v %v", created, err)
+	}
+
+	if _, err := svc.Projects.Locations.Secrets.Patch(created.Name, withKey("asia-east1")).
+		UpdateMask("customerManagedEncryption").Do(); !isHTTPStatus(err, 400) {
+		t.Errorf("patch regional with a key elsewhere: want 400, got %v", err)
 	}
 }

@@ -138,7 +138,7 @@ type locationJSON struct {
 }
 
 type listLocationsResponse struct {
-	Locations     []locationJSON `json:"locations"`
+	Locations     []locationJSON `json:"locations,omitempty"`
 	NextPageToken string         `json:"nextPageToken,omitempty"`
 }
 
