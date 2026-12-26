@@ -6652,6 +6652,7 @@ formatVersion: 6
 /providers/azure/services/dns/zones/*/CallerReference string
 /providers/azure/services/dns/zones/*/CloudLoggingConfig null
 /providers/azure/services/dns/zones/*/Comment string
+/providers/azure/services/dns/zones/*/CreatedAt string
 /providers/azure/services/dns/zones/*/DNSName string
 /providers/azure/services/dns/zones/*/DNSSECConfig null
 /providers/azure/services/dns/zones/*/ForwardingConfig null
@@ -7858,12 +7859,14 @@ formatVersion: 6
 /providers/azure/services/mysqlflex/instances/*/CACertificateIdentifier string
 /providers/azure/services/mysqlflex/instances/*/ClusterID string
 /providers/azure/services/mysqlflex/instances/*/ConnectionName string
+/providers/azure/services/mysqlflex/instances/*/CopyTagsToSnapshot bool
 /providers/azure/services/mysqlflex/instances/*/CreatedAt string
 /providers/azure/services/mysqlflex/instances/*/DBName string
 /providers/azure/services/mysqlflex/instances/*/DBParameterGroupName string
 /providers/azure/services/mysqlflex/instances/*/DbiResourceID string
 /providers/azure/services/mysqlflex/instances/*/DeletionProtection bool
 /providers/azure/services/mysqlflex/instances/*/ElasticPoolID string
+/providers/azure/services/mysqlflex/instances/*/EnabledLogExports null
 /providers/azure/services/mysqlflex/instances/*/Endpoint string
 /providers/azure/services/mysqlflex/instances/*/Engine string
 /providers/azure/services/mysqlflex/instances/*/EngineVersion string
@@ -8053,12 +8056,14 @@ formatVersion: 6
 /providers/azure/services/postgresflex/instances/*/CACertificateIdentifier string
 /providers/azure/services/postgresflex/instances/*/ClusterID string
 /providers/azure/services/postgresflex/instances/*/ConnectionName string
+/providers/azure/services/postgresflex/instances/*/CopyTagsToSnapshot bool
 /providers/azure/services/postgresflex/instances/*/CreatedAt string
 /providers/azure/services/postgresflex/instances/*/DBName string
 /providers/azure/services/postgresflex/instances/*/DBParameterGroupName string
 /providers/azure/services/postgresflex/instances/*/DbiResourceID string
 /providers/azure/services/postgresflex/instances/*/DeletionProtection bool
 /providers/azure/services/postgresflex/instances/*/ElasticPoolID string
+/providers/azure/services/postgresflex/instances/*/EnabledLogExports null
 /providers/azure/services/postgresflex/instances/*/Endpoint string
 /providers/azure/services/postgresflex/instances/*/Engine string
 /providers/azure/services/postgresflex/instances/*/EngineVersion string
