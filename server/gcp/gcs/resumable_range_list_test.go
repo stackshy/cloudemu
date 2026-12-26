@@ -3,6 +3,8 @@ package gcs_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -411,5 +413,116 @@ func TestResumableChunkMustMatchContentRange(t *testing.T) {
 
 	if _, _, got := g.do(http.MethodGet, "/storage/v1/b/len-bucket/o/f.bin?alt=media", ""); got != "0123456789" {
 		t.Errorf("stored object = %q, want 0123456789", got)
+	}
+}
+
+// listNames returns the object names and prefixes of an objects.list request.
+func listNames(g *rawGCS, bucket, query string) (items, prefixes []string) {
+	g.t.Helper()
+
+	status, _, body := g.do(http.MethodGet, "/storage/v1/b/"+bucket+"/o?"+query, "")
+	if status != http.StatusOK {
+		g.t.Fatalf("list %s: %d %s", query, status, body)
+	}
+
+	var res struct {
+		Items    []struct{ Name string }
+		Prefixes []string
+	}
+
+	if err := json.Unmarshal([]byte(body), &res); err != nil {
+		g.t.Fatalf("list %s: %v", query, err)
+	}
+
+	for _, it := range res.Items {
+		items = append(items, it.Name)
+	}
+
+	return items, res.Prefixes
+}
+
+// TestListObjectsFilters checks startOffset, endOffset, matchGlob and
+// includeTrailingDelimiter on a live and on a versions=true listing.
+func TestListObjectsFilters(t *testing.T) {
+	g := newRawGCS(t)
+	g.createBucket("list-filters")
+
+	for _, name := range []string{"a/1.txt", "b/1.txt", "c.txt", "d/", "d/e/2.log"} {
+		g.upload("list-filters", name, "x")
+	}
+
+	for _, tc := range []struct {
+		query           string
+		items, prefixes string
+	}{
+		{"startOffset=b/", "b/1.txt c.txt d/ d/e/2.log", ""},
+		{"endOffset=c.txt", "a/1.txt b/1.txt", ""},
+		{"startOffset=b/&endOffset=c.txt", "b/1.txt", ""},
+		{"startOffset=b/&delimiter=/", "c.txt", "b/ d/"},
+		{"delimiter=/", "c.txt", "a/ b/ d/"},
+		{"delimiter=/&includeTrailingDelimiter=true", "c.txt d/", "a/ b/ d/"},
+		{"matchGlob=**/*.txt", "a/1.txt b/1.txt c.txt", ""},
+		{"matchGlob=*.txt", "c.txt", ""},
+		{"matchGlob=**.txt&startOffset=b", "b/1.txt c.txt", ""},
+		{"matchGlob=**.log&prefix=d/", "d/e/2.log", ""},
+		{"matchGlob=**/&delimiter=/", "", "a/ b/ d/ d/e/"},
+		{"matchGlob=*&delimiter=/", "c.txt", ""},
+	} {
+		for _, versions := range []string{"", "&versions=true"} {
+			items, prefixes := listNames(g, "list-filters", tc.query+versions)
+			if got := strings.Join(items, " "); got != tc.items {
+				t.Errorf("%s: items = %q, want %q", tc.query+versions, got, tc.items)
+			}
+
+			if got := strings.Join(prefixes, " "); got != tc.prefixes {
+				t.Errorf("%s: prefixes = %q, want %q", tc.query+versions, got, tc.prefixes)
+			}
+		}
+	}
+
+	for _, query := range []string{
+		"matchGlob=*.txt&delimiter=-", "matchGlob=%7Ba/b,c%7D", "matchGlob=" + strings.Repeat("a", 1025),
+	} {
+		status, _, body := g.do(http.MethodGet, "/storage/v1/b/list-filters/o?"+query, "")
+		if status != http.StatusBadRequest || !strings.Contains(body, `"reason":"invalidParameter"`) ||
+			!strings.Contains(body, "matchGlob") {
+			t.Errorf("%.40s: got %d %s, want 400 invalidParameter naming matchGlob", query, status, body)
+		}
+	}
+}
+
+// TestSDKGCSListFilters pages a filtered listing through the real SDK.
+func TestSDKGCSListFilters(t *testing.T) {
+	ctx := context.Background()
+	bucket := newGCSTestClient(t).Bucket("sdk-list-filters")
+
+	if err := bucket.Create(ctx, "p", nil); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	for _, name := range []string{"a/obj1", "b/obj1", "b/obj2", "c/obj1", "d/obj1"} {
+		writeGCSObject(t, ctx, bucket, name, []byte("x"))
+	}
+
+	it := bucket.Objects(ctx, &storage.Query{MatchGlob: "**obj1", StartOffset: "b/", EndOffset: "d/"})
+	it.PageInfo().MaxSize = 1
+
+	var names []string
+
+	for {
+		attrs, err := it.Next()
+		if errors.Is(err, iterator.Done) {
+			break
+		}
+
+		if err != nil {
+			t.Fatalf("Next: %v", err)
+		}
+
+		names = append(names, attrs.Name)
+	}
+
+	if got := strings.Join(names, " "); got != "b/obj1 c/obj1" {
+		t.Errorf("names = %q, want %q", got, "b/obj1 c/obj1")
 	}
 }

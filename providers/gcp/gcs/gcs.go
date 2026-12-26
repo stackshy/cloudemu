@@ -955,6 +955,11 @@ func (m *Mock) ListObjects(ctx context.Context, bucket string, opts driver.ListO
 		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
+	filter, err := newListFilter(&opts)
+	if err != nil {
+		return nil, err
+	}
+
 	allKeys := bkt.objects.Keys()
 	sort.Strings(allKeys)
 
@@ -963,18 +968,8 @@ func (m *Mock) ListObjects(ctx context.Context, bucket string, opts driver.ListO
 	commonPrefixSet := make(map[string]struct{})
 
 	for _, k := range allKeys {
-		if opts.Prefix != "" && !strings.HasPrefix(k, opts.Prefix) {
+		if !filter.match(k, commonPrefixSet) {
 			continue
-		}
-
-		if opts.Delimiter != "" {
-			rest := k[len(opts.Prefix):]
-
-			idx := strings.Index(rest, opts.Delimiter)
-			if idx >= 0 {
-				commonPrefixSet[opts.Prefix+rest[:idx+len(opts.Delimiter)]] = struct{}{}
-				continue
-			}
 		}
 
 		obj, objOk := bkt.objects.Get(k)
@@ -1769,24 +1764,20 @@ func (m *Mock) ListObjectGenerations(_ context.Context, bucket string, opts driv
 	return listEntries(collectAllVersions(bkt), &opts)
 }
 
-// listEntries folds, sorts and pages a generation listing, honoring the prefix
-// and delimiter.
+// listEntries filters, folds, sorts and pages a generation listing.
 func listEntries(all []*gcsObject, opts *driver.ListOptions) (*driver.ListResult, error) {
+	filter, err := newListFilter(opts)
+	if err != nil {
+		return nil, err
+	}
+
 	var matched []driver.ObjectInfo
 
 	prefixes := make(map[string]struct{})
 
 	for _, o := range all {
-		if opts.Prefix != "" && !strings.HasPrefix(o.Key, opts.Prefix) {
+		if !filter.match(o.Key, prefixes) {
 			continue
-		}
-
-		if opts.Delimiter != "" {
-			rest := o.Key[len(opts.Prefix):]
-			if idx := strings.Index(rest, opts.Delimiter); idx >= 0 {
-				prefixes[opts.Prefix+rest[:idx+len(opts.Delimiter)]] = struct{}{}
-				continue
-			}
 		}
 
 		matched = append(matched, toInfo(o, false))

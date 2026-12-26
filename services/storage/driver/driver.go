@@ -856,6 +856,15 @@ type ListOptions struct {
 	// that key, or after that version of the key when both are set.
 	KeyMarker       string
 	VersionIDMarker string
+	// StartOffset (inclusive) and EndOffset (exclusive) bound the listed names,
+	// MatchGlob filters them by a glob pattern, and IncludeTrailingDelimiter
+	// lists a name ending in the delimiter as an object as well as a prefix.
+	// They are the Cloud Storage objects.list parameters; the other providers
+	// ignore them.
+	StartOffset              string
+	EndOffset                string
+	MatchGlob                string
+	IncludeTrailingDelimiter bool
 }
 
 // ListResult is the result of a list operation.
@@ -1605,6 +1614,22 @@ func (e *GCSBadKMSKeyError) Error() string {
 
 // Unwrap returns the canonical error for the failure.
 func (e *GCSBadKMSKeyError) Unwrap() error {
+	return cerrors.New(cerrors.InvalidArgument, e.Error())
+}
+
+// GCSInvalidParameterError reports a Cloud Storage request parameter whose
+// value the service rejects.
+type GCSInvalidParameterError struct {
+	Name   string
+	Reason string
+}
+
+func (e *GCSInvalidParameterError) Error() string {
+	return "Invalid value for query parameter " + e.Name + ": " + e.Reason
+}
+
+// Unwrap returns the canonical error for the failure.
+func (e *GCSInvalidParameterError) Unwrap() error {
 	return cerrors.New(cerrors.InvalidArgument, e.Error())
 }
 

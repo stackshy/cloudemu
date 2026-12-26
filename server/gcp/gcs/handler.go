@@ -1803,6 +1803,11 @@ func (h *Handler) listObjects(w http.ResponseWriter, r *http.Request, bucket str
 		Delimiter: q.Get("delimiter"),
 		MaxKeys:   maxResults,
 		PageToken: q.Get("pageToken"),
+
+		StartOffset:              q.Get("startOffset"),
+		EndOffset:                q.Get("endOffset"),
+		MatchGlob:                q.Get("matchGlob"),
+		IncludeTrailingDelimiter: queryBool(q, "includeTrailingDelimiter"),
 	}
 
 	if queryBool(q, "softDeleted") {
@@ -2419,6 +2424,12 @@ func writeErr(w http.ResponseWriter, err error) {
 	var badKey *storagedriver.GCSBadKMSKeyError
 	if errors.As(err, &badKey) {
 		writeError(w, http.StatusBadRequest, "cloudKmsBadKey", msg)
+		return
+	}
+
+	var badParam *storagedriver.GCSInvalidParameterError
+	if errors.As(err, &badParam) {
+		writeError(w, http.StatusBadRequest, reasonInvalidParameter, msg)
 		return
 	}
 
