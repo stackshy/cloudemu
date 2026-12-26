@@ -230,20 +230,20 @@ func TestDeleteGroupRequiresItEmpty(t *testing.T) {
 	g := newGroup(t, m, compartmentA, "app-logs")
 	l := newCustomLog(t, m, g.ID, "stdout")
 
-	err := m.DeleteGroup(ctx, g.ID)
+	err := errOf(m.DeleteGroup(ctx, g.ID))
 	require.Error(t, err, "real OCI refuses to delete a group that still holds logs")
 	assert.Equal(t, cerrors.FailedPrecondition, cerrors.GetCode(err))
 
 	_, err = m.GetLog(ctx, g.ID, l.ID)
 	require.NoError(t, err, "a refused delete leaves the logs in place")
 
-	require.NoError(t, m.DeleteLog(ctx, g.ID, l.ID))
-	require.NoError(t, m.DeleteGroup(ctx, g.ID))
+	require.NoError(t, errOf(m.DeleteLog(ctx, g.ID, l.ID)))
+	require.NoError(t, errOf(m.DeleteGroup(ctx, g.ID)))
 
 	_, err = m.GetGroup(ctx, g.ID)
 	assert.Equal(t, cerrors.NotFound, cerrors.GetCode(err))
 
-	assert.Equal(t, cerrors.NotFound, cerrors.GetCode(m.DeleteGroup(ctx, g.ID)))
+	assert.Equal(t, cerrors.NotFound, cerrors.GetCode(errOf(m.DeleteGroup(ctx, g.ID))))
 }
 
 func TestPortableDeleteLogGroupCascades(t *testing.T) {
@@ -441,8 +441,8 @@ func TestUpdateAndDeleteLog(t *testing.T) {
 	assert.False(t, updated.IsEnabled)
 	assert.Equal(t, 90, updated.RetentionDuration)
 
-	require.NoError(t, m.DeleteLog(ctx, g.ID, l.ID))
-	assert.Equal(t, cerrors.NotFound, cerrors.GetCode(m.DeleteLog(ctx, g.ID, l.ID)))
+	require.NoError(t, errOf(m.DeleteLog(ctx, g.ID, l.ID)))
+	assert.Equal(t, cerrors.NotFound, cerrors.GetCode(errOf(m.DeleteLog(ctx, g.ID, l.ID))))
 }
 
 func TestPutLogs(t *testing.T) {
@@ -1669,7 +1669,7 @@ func TestMoveLog(t *testing.T) {
 			Entries: []ocilogging.LogEntryItem{{Data: "kept"}},
 		}})))
 
-		require.NoError(t, m.MoveLog(ctx, src.ID, l.ID, dst.ID))
+		require.NoError(t, errOf(m.MoveLog(ctx, src.ID, l.ID, dst.ID)))
 
 		got, err := m.GetLog(ctx, dst.ID, l.ID)
 		require.NoError(t, err)
@@ -1697,7 +1697,7 @@ func TestMoveLog(t *testing.T) {
 		})
 		require.NoError(t, err)
 
-		require.NoError(t, m.MoveLog(ctx, src.ID, l.ID, dst.ID))
+		require.NoError(t, errOf(m.MoveLog(ctx, src.ID, l.ID, dst.ID)))
 
 		got, err := m.GetLog(ctx, dst.ID, l.ID)
 		require.NoError(t, err)
@@ -1710,7 +1710,7 @@ func TestMoveLog(t *testing.T) {
 		g := newGroup(t, m, compartmentA, "src")
 		l := newCustomLog(t, m, g.ID, "stdout")
 
-		require.NoError(t, m.MoveLog(ctx, g.ID, l.ID, g.ID))
+		require.NoError(t, errOf(m.MoveLog(ctx, g.ID, l.ID, g.ID)))
 	})
 
 	tests := []struct {
@@ -1760,7 +1760,7 @@ func TestMoveLog(t *testing.T) {
 			m := newMock(t)
 			groupID, logID, target := tc.setup(m)
 
-			err := m.MoveLog(ctx, groupID, logID, target)
+			err := errOf(m.MoveLog(ctx, groupID, logID, target))
 			require.Error(t, err)
 			assert.Equal(t, tc.expectCode, cerrors.GetCode(err))
 		})
@@ -1841,3 +1841,6 @@ func TestSearchTheRootCompartmentByTenancy(t *testing.T) {
 	require.Error(t, err, "a tenancy names a compartment, not a log group")
 	assert.Contains(t, err.Error(), "is not a log group OCID")
 }
+
+// errOf keeps the error of a call whose value a test does not read.
+func errOf[T any](_ T, err error) error { return err }

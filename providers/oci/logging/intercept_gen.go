@@ -8,6 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
 	"github.com/stackshy/cloudemu/v2/services/logging/driver"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
@@ -31,9 +32,12 @@ func (a *API) CreateGroup(ctx context.Context, spec LogGroupSpec) (*LogGroup, er
 		return a.Mock.CreateGroup(ctx, spec)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "logging", Native: a.native, Operation: "CreateGroup", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "logging", Native: a.native, Operation: "CreateGroup", CanFail: true, OpKind: "workrequest"},
 		func() map[string]any { return map[string]any{"spec": spec} },
-		func(ctx context.Context) (*LogGroup, error) { return a.Mock.CreateGroup(ctx, spec) })
+		func(ctx context.Context) (*LogGroup, error) { return a.Mock.CreateGroup(ctx, spec) },
+		func(ctx context.Context, out *LogGroup) (opdriver.Start, bool) {
+			return a.Mock.createGroupOperation(ctx, spec, out)
+		})
 }
 
 func (a *API) CreateLog(ctx context.Context, groupID string, spec LogSpec) (*Log, error) {
@@ -41,9 +45,12 @@ func (a *API) CreateLog(ctx context.Context, groupID string, spec LogSpec) (*Log
 		return a.Mock.CreateLog(ctx, groupID, spec)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "logging", Native: a.native, Operation: "CreateLog", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "logging", Native: a.native, Operation: "CreateLog", CanFail: true, OpKind: "workrequest"},
 		func() map[string]any { return map[string]any{"groupID": groupID, "spec": spec} },
-		func(ctx context.Context) (*Log, error) { return a.Mock.CreateLog(ctx, groupID, spec) })
+		func(ctx context.Context) (*Log, error) { return a.Mock.CreateLog(ctx, groupID, spec) },
+		func(ctx context.Context, out *Log) (opdriver.Start, bool) {
+			return a.Mock.createLogOperation(ctx, groupID, spec, out)
+		})
 }
 
 func (a *API) CreateLogGroup(ctx context.Context, cfg driver.LogGroupConfig) (*driver.LogGroupInfo, error) {
@@ -68,24 +75,30 @@ func (a *API) CreateLogStream(ctx context.Context, logGroup string, streamName s
 		})
 }
 
-func (a *API) DeleteGroup(ctx context.Context, id string) error {
+func (a *API) DeleteGroup(ctx context.Context, id string) (*LogGroup, error) {
 	if a.chain == nil {
 		return a.Mock.DeleteGroup(ctx, id)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "logging", Native: a.native, Operation: "DeleteGroup", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "logging", Native: a.native, Operation: "DeleteGroup", CanFail: true, OpKind: "workrequest"},
 		func() map[string]any { return map[string]any{"id": id} },
-		func(ctx context.Context) error { return a.Mock.DeleteGroup(ctx, id) })
+		func(ctx context.Context) (*LogGroup, error) { return a.Mock.DeleteGroup(ctx, id) },
+		func(ctx context.Context, out *LogGroup) (opdriver.Start, bool) {
+			return a.Mock.deleteGroupOperation(ctx, id, out)
+		})
 }
 
-func (a *API) DeleteLog(ctx context.Context, groupID string, logID string) error {
+func (a *API) DeleteLog(ctx context.Context, groupID string, logID string) (*Log, error) {
 	if a.chain == nil {
 		return a.Mock.DeleteLog(ctx, groupID, logID)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "logging", Native: a.native, Operation: "DeleteLog", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "logging", Native: a.native, Operation: "DeleteLog", CanFail: true, OpKind: "workrequest"},
 		func() map[string]any { return map[string]any{"groupID": groupID, "logID": logID} },
-		func(ctx context.Context) error { return a.Mock.DeleteLog(ctx, groupID, logID) })
+		func(ctx context.Context) (*Log, error) { return a.Mock.DeleteLog(ctx, groupID, logID) },
+		func(ctx context.Context, out *Log) (opdriver.Start, bool) {
+			return a.Mock.deleteLogOperation(ctx, groupID, logID, out)
+		})
 }
 
 func (a *API) DeleteLogGroup(ctx context.Context, name string) error {
@@ -263,21 +276,27 @@ func (a *API) MoveGroup(ctx context.Context, id string, compartmentID string) er
 		return a.Mock.MoveGroup(ctx, id, compartmentID)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "logging", Native: a.native, Operation: "MoveGroup", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "logging", Native: a.native, Operation: "MoveGroup", CanFail: true, OpKind: "workrequest"},
 		func() map[string]any { return map[string]any{"id": id, "compartmentID": compartmentID} },
-		func(ctx context.Context) error { return a.Mock.MoveGroup(ctx, id, compartmentID) })
+		func(ctx context.Context) error { return a.Mock.MoveGroup(ctx, id, compartmentID) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.moveGroupOperation(ctx, id, compartmentID)
+		})
 }
 
-func (a *API) MoveLog(ctx context.Context, groupID string, logID string, targetGroupID string) error {
+func (a *API) MoveLog(ctx context.Context, groupID string, logID string, targetGroupID string) (*Log, error) {
 	if a.chain == nil {
 		return a.Mock.MoveLog(ctx, groupID, logID, targetGroupID)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "logging", Native: a.native, Operation: "MoveLog", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "logging", Native: a.native, Operation: "MoveLog", CanFail: true, OpKind: "workrequest"},
 		func() map[string]any {
 			return map[string]any{"groupID": groupID, "logID": logID, "targetGroupID": targetGroupID}
 		},
-		func(ctx context.Context) error { return a.Mock.MoveLog(ctx, groupID, logID, targetGroupID) })
+		func(ctx context.Context) (*Log, error) { return a.Mock.MoveLog(ctx, groupID, logID, targetGroupID) },
+		func(ctx context.Context, out *Log) (opdriver.Start, bool) {
+			return a.Mock.moveLogOperation(ctx, groupID, logID, targetGroupID, out)
+		})
 }
 
 func (a *API) PutLogEvents(ctx context.Context, logGroup string, streamName string, events []driver.LogEvent) error {
@@ -337,9 +356,12 @@ func (a *API) UpdateGroup(ctx context.Context, id string, u LogGroupUpdate) (*Lo
 		return a.Mock.UpdateGroup(ctx, id, u)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "logging", Native: a.native, Operation: "UpdateGroup", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "logging", Native: a.native, Operation: "UpdateGroup", CanFail: true, OpKind: "workrequest"},
 		func() map[string]any { return map[string]any{"id": id, "u": u} },
-		func(ctx context.Context) (*LogGroup, error) { return a.Mock.UpdateGroup(ctx, id, u) })
+		func(ctx context.Context) (*LogGroup, error) { return a.Mock.UpdateGroup(ctx, id, u) },
+		func(ctx context.Context, out *LogGroup) (opdriver.Start, bool) {
+			return a.Mock.updateGroupOperation(ctx, id, u, out)
+		})
 }
 
 func (a *API) UpdateLog(ctx context.Context, groupID string, logID string, u LogUpdate) (*Log, error) {
@@ -347,9 +369,12 @@ func (a *API) UpdateLog(ctx context.Context, groupID string, logID string, u Log
 		return a.Mock.UpdateLog(ctx, groupID, logID, u)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "logging", Native: a.native, Operation: "UpdateLog", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "logging", Native: a.native, Operation: "UpdateLog", CanFail: true, OpKind: "workrequest"},
 		func() map[string]any { return map[string]any{"groupID": groupID, "logID": logID, "u": u} },
-		func(ctx context.Context) (*Log, error) { return a.Mock.UpdateLog(ctx, groupID, logID, u) })
+		func(ctx context.Context) (*Log, error) { return a.Mock.UpdateLog(ctx, groupID, logID, u) },
+		func(ctx context.Context, out *Log) (opdriver.Start, bool) {
+			return a.Mock.updateLogOperation(ctx, groupID, logID, u, out)
+		})
 }
 
 func (a *API) UpdateLogGroup(ctx context.Context, cfg driver.LogGroupConfig) (*driver.LogGroupInfo, error) {

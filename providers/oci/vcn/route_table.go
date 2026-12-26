@@ -34,7 +34,7 @@ type rtAssocData struct {
 }
 
 // CreateRouteTable creates a route table in a VCN.
-func (m *Mock) CreateRouteTable(_ context.Context, cfg driver.RouteTableConfig) (*driver.RouteTable, error) {
+func (m *Mock) CreateRouteTable(ctx context.Context, cfg driver.RouteTableConfig) (*driver.RouteTable, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -47,18 +47,18 @@ func (m *Mock) CreateRouteTable(_ context.Context, cfg driver.RouteTableConfig) 
 		return nil, cerrors.Newf(cerrors.NotFound, "VCN %q not found", cfg.VPCID)
 	}
 
-	return m.addRouteTable(v, cfg.Tags, false), nil
+	return m.addRouteTable(ctx, v, cfg.Tags, false), nil
 }
 
 // newDefaultRouteTable creates the route table OCI attaches to a new VCN.
-func (m *Mock) newDefaultRouteTable(v *vcnData) string {
-	rt := m.addRouteTable(v, nil, true)
+func (m *Mock) newDefaultRouteTable(ctx context.Context, v *vcnData) string {
+	rt := m.addRouteTable(ctx, v, nil, true)
 
 	return rt.ID
 }
 
 // addRouteTable stores a route table seeded with the VCN's local route.
-func (m *Mock) addRouteTable(v *vcnData, tags map[string]string, isDefault bool) *driver.RouteTable {
+func (m *Mock) addRouteTable(ctx context.Context, v *vcnData, tags map[string]string, isDefault bool) *driver.RouteTable {
 	id := m.newOCID(typeRouteTable)
 	rt := &routeTableData{
 		ID:    id,
@@ -74,7 +74,7 @@ func (m *Mock) addRouteTable(v *vcnData, tags map[string]string, isDefault bool)
 	}
 
 	m.routeTables.Set(id, rt)
-	m.record(id)
+	m.record(ctx, id)
 
 	info := m.toRouteTableInfo(rt)
 

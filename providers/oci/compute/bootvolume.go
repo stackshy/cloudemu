@@ -17,9 +17,9 @@ func checkBootVolumeSize(size int) error {
 	return nil
 }
 
-// newBootVolume stores the volume an instance boots from. The caller holds
-// m.mu.
-func (m *Mock) newBootVolume(ad, imageID, displayName string, sizeInGBs int) string {
+// newBootVolume stores the volume an instance boots from, in the instance's
+// compartment. The caller holds m.mu.
+func (m *Mock) newBootVolume(instanceID, ad, imageID, displayName string, sizeInGBs int) string {
 	id := m.newOCID(typeBootVolume)
 	bv := &BootVolume{
 		ID:                 id,
@@ -36,7 +36,7 @@ func (m *Mock) newBootVolume(ad, imageID, displayName string, sizeInGBs int) str
 	}
 
 	m.bootVolumes.Set(id, bv)
-	m.record(id)
+	m.record(id, m.compartmentLocked(instanceID))
 
 	return id
 }
@@ -55,7 +55,7 @@ func (m *Mock) attachBootVolume(instanceID, bootVolumeID, ad string) string {
 	}
 
 	m.bootAttach.Set(id, a)
-	m.record(id)
+	m.record(id, m.compartmentLocked(instanceID))
 
 	return id
 }
@@ -88,7 +88,7 @@ func (m *Mock) addVNICAttachment(instanceID string, at placement, displayName st
 	}
 
 	m.vnicAttach.Set(id, a)
-	m.record(id)
+	m.record(id, m.compartmentLocked(instanceID))
 
 	return id
 }
@@ -96,8 +96,9 @@ func (m *Mock) addVNICAttachment(instanceID string, at placement, displayName st
 // CreateBootVolume creates a standalone boot volume, cloned from another boot
 // volume or restored from a backup.
 //
+//cloudemu:operation workrequest
 //nolint:gocritic // hugeParam: BootVolume is the value type being stored.
-func (m *Mock) CreateBootVolume(_ context.Context, spec BootVolume) (*BootVolume, error) {
+func (m *Mock) CreateBootVolume(ctx context.Context, spec BootVolume) (*BootVolume, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -130,7 +131,7 @@ func (m *Mock) CreateBootVolume(_ context.Context, spec BootVolume) (*BootVolume
 	}
 
 	m.bootVolumes.Set(id, &bv)
-	m.record(id)
+	m.record(id, m.callCompartment(ctx))
 
 	out := bv
 
@@ -236,6 +237,8 @@ func (m *Mock) UpdateBootVolume(_ context.Context, id string, upd Update, sizeIn
 
 // DeleteBootVolume deletes a boot volume, refusing while an instance is
 // attached to it.
+//
+//cloudemu:operation workrequest
 func (m *Mock) DeleteBootVolume(_ context.Context, id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -288,6 +291,8 @@ func (m *Mock) GetBootVolumeAttachment(_ context.Context, id string) (*BootVolum
 }
 
 // AttachBootVolume attaches a boot volume to a stopped instance.
+//
+//cloudemu:operation workrequest
 func (m *Mock) AttachBootVolume(_ context.Context, instanceID, bootVolumeID, displayName string) (
 	*BootVolumeAttachment, error,
 ) {
@@ -329,6 +334,8 @@ func (m *Mock) AttachBootVolume(_ context.Context, instanceID, bootVolumeID, dis
 }
 
 // DetachBootVolume detaches a boot volume attachment.
+//
+//cloudemu:operation workrequest
 func (m *Mock) DetachBootVolume(_ context.Context, attachmentID string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -381,6 +388,8 @@ func (m *Mock) GetVNICAttachment(_ context.Context, id string) (*VNICAttachment,
 
 // AttachVNIC adds a secondary VNIC to an instance, creating it in the VCN
 // service and recording the attachment.
+//
+//cloudemu:operation workrequest
 func (m *Mock) AttachVNIC(ctx context.Context, instanceID, subnetID, displayName, hostname string, nsgIDs []string) (
 	*VNICAttachment, error,
 ) {
@@ -431,6 +440,8 @@ func (m *Mock) recordVNICAttachment(instanceID string, at placement, displayName
 
 // DetachVNIC detaches a secondary VNIC and deletes it. The primary VNIC only
 // goes away with the instance, as it does in real OCI.
+//
+//cloudemu:operation workrequest
 func (m *Mock) DetachVNIC(ctx context.Context, attachmentID string) error {
 	vnicID, err := m.removeVNICAttachment(attachmentID)
 	if err != nil {

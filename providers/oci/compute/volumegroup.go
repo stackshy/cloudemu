@@ -9,8 +9,9 @@ import (
 // CreateVolumeGroup creates a consistency group over existing block and boot
 // volumes, or clones one from another group.
 //
+//cloudemu:operation workrequest
 //nolint:gocritic // hugeParam: VolumeGroup is the value type being stored.
-func (m *Mock) CreateVolumeGroup(_ context.Context, spec VolumeGroup) (*VolumeGroup, error) {
+func (m *Mock) CreateVolumeGroup(ctx context.Context, spec VolumeGroup) (*VolumeGroup, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -33,7 +34,7 @@ func (m *Mock) CreateVolumeGroup(_ context.Context, spec VolumeGroup) (*VolumeGr
 	}
 
 	m.volGroups.Set(id, &g)
-	m.record(id)
+	m.record(id, m.callCompartment(ctx))
 
 	for _, member := range members {
 		m.volumes.Update(member, func(v *volumeData) *volumeData {
@@ -176,6 +177,8 @@ func (m *Mock) UpdateVolumeGroup(_ context.Context, id string, upd Update, volum
 
 // DeleteVolumeGroup deletes a volume group. Its member volumes survive, as
 // they do in real OCI.
+//
+//cloudemu:operation workrequest
 func (m *Mock) DeleteVolumeGroup(_ context.Context, id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()

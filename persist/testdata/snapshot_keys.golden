@@ -208,5 +208,6 @@ oci/monitoring
 oci/nosql
 oci/notifications
 oci/objectstorage
+oci/operations
 oci/vault
 oci/vcn

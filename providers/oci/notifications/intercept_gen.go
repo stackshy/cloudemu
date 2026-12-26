@@ -8,6 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
 	"github.com/stackshy/cloudemu/v2/services/notification/driver"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
@@ -92,14 +93,19 @@ func (a *API) DeleteTopic(ctx context.Context, id string) error {
 		func(ctx context.Context) error { return a.Mock.DeleteTopic(ctx, id) })
 }
 
-func (a *API) DeleteTopicIfMatch(ctx context.Context, id string, ifMatch string) error {
+func (a *API) DeleteTopicIfMatch(ctx context.Context, id string, ifMatch string) (*driver.TopicInfo, error) {
 	if a.chain == nil {
 		return a.Mock.DeleteTopicIfMatch(ctx, id, ifMatch)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "notification", Native: a.native, Operation: "DeleteTopicIfMatch", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "notification", Native: a.native, Operation: "DeleteTopicIfMatch", CanFail: true, OpKind: "workrequest"},
 		func() map[string]any { return map[string]any{"id": id, "ifMatch": ifMatch} },
-		func(ctx context.Context) error { return a.Mock.DeleteTopicIfMatch(ctx, id, ifMatch) })
+		func(ctx context.Context) (*driver.TopicInfo, error) {
+			return a.Mock.DeleteTopicIfMatch(ctx, id, ifMatch)
+		},
+		func(ctx context.Context, out *driver.TopicInfo) (opdriver.Start, bool) {
+			return a.Mock.deleteTopicIfMatchOperation(ctx, id, ifMatch, out)
+		})
 }
 
 func (a *API) GetSubscription(ctx context.Context, id string) (*Subscription, error) {
@@ -257,9 +263,12 @@ func (a *API) UpdateTopicIfMatch(ctx context.Context, cfg driver.TopicConfig, if
 		return a.Mock.UpdateTopicIfMatch(ctx, cfg, ifMatch)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "notification", Native: a.native, Operation: "UpdateTopicIfMatch", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "notification", Native: a.native, Operation: "UpdateTopicIfMatch", CanFail: true, OpKind: "workrequest"},
 		func() map[string]any { return map[string]any{"cfg": cfg, "ifMatch": ifMatch} },
 		func(ctx context.Context) (*driver.TopicInfo, error) {
 			return a.Mock.UpdateTopicIfMatch(ctx, cfg, ifMatch)
+		},
+		func(ctx context.Context, out *driver.TopicInfo) (opdriver.Start, bool) {
+			return a.Mock.updateTopicIfMatchOperation(ctx, cfg, ifMatch, out)
 		})
 }

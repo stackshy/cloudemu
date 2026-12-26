@@ -12,9 +12,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/servetest/workrequests"
 	notifprovider "github.com/stackshy/cloudemu/v2/providers/oci/notifications"
 	ocinotif "github.com/stackshy/cloudemu/v2/server/oci/notifications"
-	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	notifdriver "github.com/stackshy/cloudemu/v2/services/notification/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -33,7 +33,7 @@ type fixture struct {
 	t       *testing.T
 	handler *ocinotif.Handler
 	mock    *notifprovider.Mock
-	work    *workrequest.Store
+	work    *workrequests.Registry
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -41,9 +41,9 @@ func newFixture(t *testing.T) *fixture {
 
 	opts := config.NewOptions(config.WithRegion("us-ashburn-1"), config.WithCompartmentID(compartment))
 	mock := notifprovider.New(opts)
-	work := workrequest.New(opts)
+	work := workrequests.New(opts)
 
-	return &fixture{t: t, handler: ocinotif.New(mock, work), mock: mock, work: work}
+	return &fixture{t: t, handler: ocinotif.New(notifprovider.NewAPI(mock, work.Chain, "notifications")), mock: mock, work: work}
 }
 
 // do sends a request through the handler and returns the recorder.
@@ -62,7 +62,7 @@ func (f *fixture) do(method, target string, body any) *httptest.ResponseRecorder
 
 	r := httptest.NewRequest(method, target, reader)
 	w := httptest.NewRecorder()
-	f.handler.ServeHTTP(w, r)
+	workrequests.Serve(f.handler).ServeHTTP(w, r)
 
 	return w
 }
@@ -84,21 +84,21 @@ func (f *fixture) doIfMatch(method, target, etag string, body any) *httptest.Res
 	r := httptest.NewRequest(method, target, reader)
 	r.Header.Set("if-match", etag)
 	w := httptest.NewRecorder()
-	f.handler.ServeHTTP(w, r)
+	workrequests.Serve(f.handler).ServeHTTP(w, r)
 
 	return w
 }
 
 // serve sends a raw request through a handler. It never fails the test, so it
 // is safe to call from goroutines.
-func serve(h http.Handler, method, target string, header http.Header, body []byte) *httptest.ResponseRecorder {
+func serve(h *ocinotif.Handler, method, target string, header http.Header, body []byte) *httptest.ResponseRecorder {
 	r := httptest.NewRequest(method, target, bytes.NewReader(body))
 	for k, v := range header {
 		r.Header[k] = v
 	}
 
 	w := httptest.NewRecorder()
-	h.ServeHTTP(w, r)
+	workrequests.Serve(h).ServeHTTP(w, r)
 
 	return w
 }
@@ -361,7 +361,7 @@ func TestDeleteTopicIsAsynchronous(t *testing.T) {
 	assert.Equal(t, compartment, wr.CompartmentID)
 	require.Len(t, wr.Resources, 1)
 	assert.Equal(t, topicID, wr.Resources[0].Identifier)
-	assert.Equal(t, workrequest.ActionDeleted, wr.Resources[0].ActionType)
+	assert.Equal(t, "DELETED", wr.Resources[0].ActionType)
 
 	w = f.do(http.MethodGet, "/20181201/topics/"+topicID, nil)
 	assert.Equal(t, http.StatusNotFound, w.Code)
@@ -673,13 +673,13 @@ func (portableOnly) Publish(context.Context, notifdriver.PublishInput) (*notifdr
 }
 
 func TestDriverWithoutExtrasAnswers501(t *testing.T) {
-	h := ocinotif.New(portableOnly{}, workrequest.New(config.NewOptions()))
+	h := ocinotif.New(portableOnly{})
 
 	r := httptest.NewRequest(http.MethodGet, "/20181201/topics?compartmentId="+compartment, nil)
 	w := httptest.NewRecorder()
 
 	require.True(t, h.Matches(r))
-	h.ServeHTTP(w, r)
+	workrequests.Serve(h).ServeHTTP(w, r)
 
 	require.Equal(t, http.StatusNotImplemented, w.Code)
 

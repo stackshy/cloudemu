@@ -1,6 +1,7 @@
 package vault
 
 import (
+	"context"
 	"maps"
 	"slices"
 
@@ -115,8 +116,8 @@ type keyVersionData struct {
 // CreateKey creates a master encryption key in a vault, along with its first
 // key version.
 //
-//cloudemu:nointercept H1-def-driverless-providers: the Vault and key operations have no driver
-func (m *Mock) CreateKey(spec *KeySpec) (*KeyInfo, error) {
+//cloudemu:operation workrequest
+func (m *Mock) CreateKey(_ context.Context, spec *KeySpec) (*KeyInfo, error) {
 	m.mu.RLock()
 	_, err := m.checkKeySpecLocked(spec)
 	m.mu.RUnlock()
@@ -268,8 +269,8 @@ func (m *Mock) ListKeys(compartmentID, vaultID string) ([]KeyInfo, error) {
 // accepted on a DISABLED key, and leaves it as it is: Terraform's oracle/oci
 // provider sends UpdateKey before EnableKey even when only the state changes.
 //
-//cloudemu:nointercept H1-def-driverless-providers: the Vault and key operations have no driver
-func (m *Mock) UpdateKey(id string, upd Update) (*KeyInfo, error) {
+//cloudemu:operation workrequest
+func (m *Mock) UpdateKey(_ context.Context, id string, upd Update) (*KeyInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -311,7 +312,9 @@ func (upd *Update) changesKey(k *keyData) bool {
 
 // ScheduleKeyDeletion marks a key for deletion at the given time, which must
 // fall between 7 and 30 days out.
-func (m *Mock) ScheduleKeyDeletion(id, at, ifMatch string) (*KeyInfo, error) {
+//
+//cloudemu:operation workrequest
+func (m *Mock) ScheduleKeyDeletion(_ context.Context, id, at, ifMatch string) (*KeyInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -338,7 +341,9 @@ func (m *Mock) ScheduleKeyDeletion(id, at, ifMatch string) (*KeyInfo, error) {
 
 // CancelKeyDeletion returns a key scheduled for deletion to the state it was
 // in before, ENABLED or DISABLED.
-func (m *Mock) CancelKeyDeletion(id, ifMatch string) (*KeyInfo, error) {
+//
+//cloudemu:operation workrequest
+func (m *Mock) CancelKeyDeletion(_ context.Context, id, ifMatch string) (*KeyInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -360,7 +365,9 @@ func (m *Mock) CancelKeyDeletion(id, ifMatch string) (*KeyInfo, error) {
 
 // ChangeKeyCompartment moves a key to another compartment and returns the
 // key's new etag.
-func (m *Mock) ChangeKeyCompartment(id, compartmentID, ifMatch string) (string, error) {
+//
+//cloudemu:operation workrequest
+func (m *Mock) ChangeKeyCompartment(_ context.Context, id, compartmentID, ifMatch string) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -374,7 +381,9 @@ func (m *Mock) ChangeKeyCompartment(id, compartmentID, ifMatch string) (string, 
 
 // CreateKeyVersion rotates a key: it mints a new version and makes it the
 // key's current one. Earlier versions stay readable, as in real OCI.
-func (m *Mock) CreateKeyVersion(keyID string) (*KeyVersionInfo, error) {
+//
+//cloudemu:operation workrequest
+func (m *Mock) CreateKeyVersion(_ context.Context, keyID string) (*KeyVersionInfo, error) {
 	shape, err := m.rotatableShape(keyID)
 	if err != nil {
 		return nil, err

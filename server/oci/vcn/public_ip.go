@@ -8,6 +8,7 @@ import (
 	vcnprovider "github.com/stackshy/cloudemu/v2/providers/oci/vcn"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // assignedEntityPrivateIP is the only entity kind a public IP can be assigned
@@ -55,7 +56,8 @@ func (h *Handler) createPublicIP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	info, err := h.net.AllocateAddress(r.Context(), netdriver.ElasticIPConfig{
+	ctx := scope.WithCompartment(r.Context(), req.CompartmentID)
+	info, err := h.net.AllocateAddress(ctx, netdriver.ElasticIPConfig{
 		AllocationMethod: lifetime,
 		Tags:             withInternal(req.FreeformTags, tagDisplayName, req.DisplayName),
 	})
@@ -63,8 +65,6 @@ func (h *Handler) createPublicIP(w http.ResponseWriter, r *http.Request) {
 		ocirest.WriteDriverError(w, r, err)
 		return
 	}
-
-	h.place(info.AllocationID, req.CompartmentID)
 
 	// OCI assigns at create; the portable driver splits allocate from
 	// associate, so an associate that fails has to release the address the

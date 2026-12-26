@@ -8,15 +8,9 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
-)
-
-// Work request operations the CIDR-block actions record.
-const (
-	operationAddCIDR    = "ADD_VCN_CIDR"
-	operationRemoveCIDR = "REMOVE_VCN_CIDR"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // serveVCN routes the VCN collection and the actions on a single VCN.
@@ -39,25 +33,20 @@ func (h *Handler) vcnAction(w http.ResponseWriter, r *http.Request, rt route) {
 
 	switch rt.Action {
 	case actionAddVCNCIDR:
-		h.changeVCNCIDR(w, r, rt.ID, operationAddCIDR, h.extras.AddVCNCIDR)
+		h.changeVCNCIDR(w, r, rt.ID, h.extras.AddVCNCIDR)
 	case actionRemoveVCNCIDR:
-		h.changeVCNCIDR(w, r, rt.ID, operationRemoveCIDR, h.extras.RemoveVCNCIDR)
+		h.changeVCNCIDR(w, r, rt.ID, h.extras.RemoveVCNCIDR)
 	default:
 		ocirest.WriteError(w, r, http.StatusNotFound, codeNotFound, "unknown action "+rt.Action)
 	}
 }
 
-// changeVCNCIDR applies one CIDR-block mutation and records the work request
+// changeVCNCIDR applies one CIDR-block mutation and names the work request
 // its caller waits on.
 func (h *Handler) changeVCNCIDR(
-	w http.ResponseWriter, r *http.Request, id, operation string,
+	w http.ResponseWriter, r *http.Request, id string,
 	apply func(ctx context.Context, vcnID, cidr string) error,
 ) {
-	if h.work == nil {
-		ocirest.WriteError(w, r, http.StatusNotImplemented, codeNotImplemented, "work requests are not configured")
-		return
-	}
-
 	var req vcnCIDRRequest
 
 	if !ocirest.DecodeJSON(w, r, &req) {
@@ -74,13 +63,7 @@ func (h *Handler) changeVCNCIDR(
 		return
 	}
 
-	wrID := h.work.Accept(operation, h.compartmentOf(id), workrequest.Resource{
-		EntityType: ocidType(id),
-		ActionType: workrequest.ActionUpdated,
-		Identifier: id,
-	})
-
-	ocirest.SetWorkRequestID(w, wrID)
+	ocirest.AcceptWorkRequest(w, r)
 	ocirest.WriteJSON(w, r, http.StatusAccepted, nil)
 }
 
@@ -130,7 +113,8 @@ func (h *Handler) createVCN(w http.ResponseWriter, r *http.Request) {
 		cidrs = []string{req.CIDRBlock}
 	}
 
-	info, err := h.net.CreateVPC(r.Context(), netdriver.VPCConfig{
+	ctx := scope.WithCompartment(r.Context(), req.CompartmentID)
+	info, err := h.net.CreateVPC(ctx, netdriver.VPCConfig{
 		CIDRBlock: cidrs[0],
 		Tags:      withInternal(req.FreeformTags, tagDisplayName, req.DisplayName, tagDNSLabel, req.DNSLabel),
 	})
@@ -139,19 +123,15 @@ func (h *Handler) createVCN(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.place(info.ID, req.CompartmentID)
-
 	// CreateVcn takes the whole list of blocks; the portable driver takes one,
 	// so the rest are added after and a refused block takes the half-built VCN
 	// down with it.
-	for _, cidr := range cidrs[1:] {
-		if err := h.extras.AddVCNCIDR(r.Context(), info.ID, cidr); err != nil {
-			_ = h.net.DeleteVPC(r.Context(), info.ID)
+	if err := h.extras.AddVCNCIDRs(r.Context(), info.ID, cidrs[1:]); err != nil {
+		_ = h.net.DeleteVPC(r.Context(), info.ID)
 
-			ocirest.WriteDriverError(w, r, err)
+		ocirest.WriteDriverError(w, r, err)
 
-			return
-		}
+		return
 	}
 
 	ocirest.WriteJSON(w, r, http.StatusOK, h.toVCNResponse(info))

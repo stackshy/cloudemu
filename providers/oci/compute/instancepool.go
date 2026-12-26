@@ -7,6 +7,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // Instance pool lifecycle states.
@@ -20,6 +21,10 @@ const (
 	PoolActionStart = "START"
 	PoolActionStop  = "STOP"
 	PoolActionReset = "RESET"
+	// The soft actions ask the guest first, which a mock with no guest cannot
+	// tell apart from the hard ones.
+	PoolActionSoftStop  = "SOFTSTOP"
+	PoolActionSoftReset = "SOFTRESET"
 )
 
 // percent is the divisor a PercentChangeInCapacity adjustment scales by.
@@ -93,7 +98,7 @@ func (p *poolData) UnmarshalJSON(data []byte) error {
 func (m *Mock) CreateAutoScalingGroup(
 	ctx context.Context, cfg driver.AutoScalingGroupConfig,
 ) (*driver.AutoScalingGroup, error) {
-	if err := m.reservePool(cfg); err != nil {
+	if err := m.reservePool(ctx, cfg); err != nil {
 		return nil, err
 	}
 
@@ -109,7 +114,7 @@ func (m *Mock) CreateAutoScalingGroup(
 // reservePool stores an empty instance pool, validating the request first.
 //
 //nolint:gocritic // hugeParam: mirrors CreateAutoScalingGroup.
-func (m *Mock) reservePool(cfg driver.AutoScalingGroupConfig) error {
+func (m *Mock) reservePool(ctx context.Context, cfg driver.AutoScalingGroupConfig) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -153,7 +158,7 @@ func (m *Mock) reservePool(cfg driver.AutoScalingGroupConfig) error {
 	}
 
 	m.pools.Set(id, p)
-	m.record(id)
+	m.record(id, m.callCompartment(ctx))
 
 	return nil
 }
@@ -192,6 +197,8 @@ type poolDelta struct {
 	Have   int
 	// Newest is the instance a shrink terminates next.
 	Newest string
+	// Compartment is the pool's, which its instances are launched in.
+	Compartment string
 }
 
 // syncPool brings a pool's membership to its size, one instance at a time. It
@@ -205,7 +212,7 @@ func (m *Mock) syncPool(ctx context.Context, name string) error {
 
 		switch {
 		case delta.Have < delta.Want:
-			instances, err := m.RunInstances(ctx, delta.Launch, 1)
+			instances, err := m.RunInstances(scope.WithCompartment(ctx, delta.Compartment), delta.Launch, 1)
 			if err != nil {
 				return err
 			}
@@ -237,7 +244,7 @@ func (m *Mock) poolDelta(name string) (poolDelta, bool) {
 		return poolDelta{}, false
 	}
 
-	delta := poolDelta{PoolID: p.ID, Launch: p.Launch, Want: p.Size, Have: len(p.InstanceIDs)}
+	delta := poolDelta{PoolID: p.ID, Launch: p.Launch, Want: p.Size, Have: len(p.InstanceIDs), Compartment: m.compartmentLocked(p.ID)}
 	if len(p.InstanceIDs) > 0 {
 		delta.Newest = p.InstanceIDs[len(p.InstanceIDs)-1]
 	}
@@ -305,6 +312,8 @@ func (m *Mock) DeleteAutoScalingGroup(ctx context.Context, name string, forceDel
 
 // TerminateInstancePool terminates a pool by OCID, which is how OCI addresses
 // it. Its instances go with it.
+//
+//cloudemu:operation workrequest
 func (m *Mock) TerminateInstancePool(ctx context.Context, id string) error {
 	name, err := m.poolName(id)
 	if err != nil {
@@ -514,11 +523,13 @@ func (m *Mock) policyTarget(asgName, policyName string) (int, error) {
 
 // CreateInstancePool creates a pool from an instance configuration, which is
 // how OCI creates one.
+//
+//cloudemu:operation workrequest
 func (m *Mock) CreateInstancePool(
 	ctx context.Context, displayName, configurationID string, size int,
 	placements []PoolPlacement, tags map[string]string,
 ) (*InstancePool, error) {
-	launch, err := m.launchConfigOf(configurationID, poolOverrides(placements))
+	launch, _, err := m.launchConfigOf(configurationID, poolOverrides(placements))
 	if err != nil {
 		return nil, err
 	}
@@ -538,7 +549,7 @@ func (m *Mock) CreateInstancePool(
 		cfg.AvailabilityZones = append(cfg.AvailabilityZones, p.AvailabilityDomain)
 	}
 
-	if err := m.reservePool(cfg); err != nil {
+	if err := m.reservePool(ctx, cfg); err != nil {
 		return nil, err
 	}
 
@@ -633,6 +644,8 @@ func (m *Mock) ListInstancePools(_ context.Context, compartmentID string) ([]Ins
 }
 
 // UpdateInstancePool changes a pool's display name, size and tags by OCID.
+//
+//cloudemu:operation workrequest
 func (m *Mock) UpdateInstancePool(ctx context.Context, id string, upd Update, size int) (*InstancePool, error) {
 	name, err := m.poolName(id)
 	if err != nil {
@@ -696,6 +709,8 @@ func (m *Mock) membersInState(ids []string, state string) []string {
 }
 
 // InstancePoolAction starts, stops or resets every instance in a pool.
+//
+//cloudemu:operation workrequest
 func (m *Mock) InstancePoolAction(ctx context.Context, id, action string) (*InstancePool, error) {
 	members, err := m.poolMemberIDs(id)
 	if err != nil {
@@ -707,15 +722,15 @@ func (m *Mock) InstancePoolAction(ctx context.Context, id, action string) (*Inst
 	switch action {
 	case PoolActionStart:
 		err, state = m.StartInstances(ctx, members), poolRunning
-	case PoolActionStop:
+	case PoolActionStop, PoolActionSoftStop:
 		// A pool action applies to the pool, so members already stopped are
 		// skipped rather than failing the whole pool on STOP's IncorrectState.
 		err, state = m.StopInstances(ctx, m.membersInState(members, driver.StateRunning)), poolStopped
-	case PoolActionReset:
+	case PoolActionReset, PoolActionSoftReset:
 		err, state = m.RebootInstances(ctx, members), poolRunning
 	default:
 		return nil, cerrors.Newf(cerrors.InvalidArgument,
-			"unsupported instance pool action %q: use START, STOP or RESET", action)
+			"unsupported instance pool action %q: use START, STOP, SOFTSTOP, RESET or SOFTRESET", action)
 	}
 
 	if err != nil {
