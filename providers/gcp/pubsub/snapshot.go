@@ -20,12 +20,13 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 // form. The wired function triggers, the monitoring backend, and
 // *config.Options are intentionally not captured.
 type pubsubSnapshot struct {
-	Queues        map[string]*queueSnapshot     `json:"queues,omitempty"`
-	TopicLogs     map[string]topicLog           `json:"topicLogs,omitempty"`
-	LastMessageID uint64                        `json:"lastMessageId,omitempty"`
-	Schemas       map[string]*schemaState       `json:"schemas,omitempty"`
-	Subscriptions map[string]*subscriptionState `json:"subscriptions,omitempty"`
-	Wire          json.RawMessage               `json:"wire,omitempty"`
+	Queues         map[string]*queueSnapshot     `json:"queues,omitempty"`
+	TopicLogs      map[string]topicLog           `json:"topicLogs,omitempty"`
+	LastMessageID  uint64                        `json:"lastMessageId,omitempty"`
+	Schemas        map[string]*schemaState       `json:"schemas,omitempty"`
+	Subscriptions  map[string]*subscriptionState `json:"subscriptions,omitempty"`
+	LastLeaseToken uint64                        `json:"lastLeaseToken,omitempty"`
+	Wire           json.RawMessage               `json:"wire,omitempty"`
 }
 
 // queueSnapshot mirrors queueData, promoting its unexported attribute fields,
@@ -64,7 +65,7 @@ func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen,
 		snap.Wire = wire
 	}
 
-	snap.Subscriptions = m.subs.copy()
+	snap.Subscriptions, snap.LastLeaseToken = m.subs.copy()
 
 	snap.Queues = make(map[string]*queueSnapshot, m.queues.Len())
 	for url, qd := range m.queues.All() {
@@ -135,7 +136,7 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 		return err
 	}
 
-	if err := m.subs.replace(snap.Subscriptions); err != nil {
+	if err := m.subs.replace(snap.Subscriptions, snap.LastLeaseToken); err != nil {
 		return err
 	}
 

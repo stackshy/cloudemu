@@ -38,7 +38,7 @@ const (
 // may be held while the logs or a topic are read, never the other way around.
 type subscriptions struct {
 	mu sync.Mutex
-	// lastToken numbers the trigger leases. Restore keeps it, so a lease of the
+	// lastToken numbers the trigger leases. It only grows, across a restore too, so a lease of the
 	// old state settles nothing.
 	lastToken uint64
 	byKey     map[string]*subscriptionState
@@ -431,11 +431,11 @@ func (m *Mock) orphanSubscriptions(topicKey string) {
 }
 
 // copy returns the subscriptions as they are now, without their leases.
-func (s *subscriptions) copy() map[string]*subscriptionState {
+func (s *subscriptions) copy() (subs map[string]*subscriptionState, lastToken uint64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	subs := make(map[string]*subscriptionState, len(s.byKey))
+	subs = make(map[string]*subscriptionState, len(s.byKey))
 
 	for key, sub := range s.byKey {
 		c := *sub
@@ -444,10 +444,10 @@ func (s *subscriptions) copy() map[string]*subscriptionState {
 		subs[key] = &c
 	}
 
-	return subs
+	return subs, s.lastToken
 }
 
-func (s *subscriptions) replace(subs map[string]*subscriptionState) error {
+func (s *subscriptions) replace(subs map[string]*subscriptionState, lastToken uint64) error {
 	next := make(map[string]*subscriptionState, len(subs))
 
 	for key, sub := range subs {
@@ -464,7 +464,7 @@ func (s *subscriptions) replace(subs map[string]*subscriptionState) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	s.byKey = next
+	s.byKey, s.lastToken = next, max(s.lastToken, lastToken)
 
 	return nil
 }
