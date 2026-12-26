@@ -1302,7 +1302,7 @@ func azKustoTableCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, e
 		".create table Events (id:long, name:string, ts:datetime)",
 		".ingest inline into table Events <| 1,first,2026-03-01T10:00:00Z\n9007199254740993,second,2026-03-01T11:00:00Z",
 	} {
-		if _, err := azKustoMgmt(ctx, e.Inst, command); err != nil {
+		if _, err := azKustoMgmt(ctx, e.Inst, s46Host, s46Database, command); err != nil {
 			return nil, err
 		}
 	}
@@ -1320,7 +1320,7 @@ func azKustoTableWant() servetest.Observed {
 }
 
 func azKustoTableRead(ctx context.Context, e *servetest.Env, _ servetest.Ref) (servetest.Observed, error) {
-	tables, err := azKustoMgmt(ctx, e.Inst, ".show tables")
+	tables, err := azKustoMgmt(ctx, e.Inst, s46Host, s46Database, ".show tables")
 	if err != nil {
 		return nil, err
 	}
@@ -1329,7 +1329,7 @@ func azKustoTableRead(ctx context.Context, e *servetest.Env, _ servetest.Ref) (s
 		return nil, fmt.Errorf("%w: table missing: .show tables = %v", servetest.ErrNotFound, tables)
 	}
 
-	schema, err := azKustoMgmt(ctx, e.Inst, ".show table Events cslschema")
+	schema, err := azKustoMgmt(ctx, e.Inst, s46Host, s46Database, ".show table Events cslschema")
 	if err != nil {
 		return nil, err
 	}
@@ -1338,7 +1338,7 @@ func azKustoTableRead(ctx context.Context, e *servetest.Env, _ servetest.Ref) (s
 		return nil, fmt.Errorf("%w: .show table = %v", errUnexpected, schema)
 	}
 
-	events, err := azKustoRun(e.Inst, func(c *kusto.Client) (*kusto.RowIterator, error) {
+	events, err := azKustoRun(e.Inst, s46Host, func(c *kusto.Client) (*kusto.RowIterator, error) {
 		return c.Query(ctx, s46Database, kql.New("Events"))
 	})
 	if err != nil {
@@ -1353,17 +1353,20 @@ func azKustoTableRead(ctx context.Context, e *servetest.Env, _ servetest.Ref) (s
 	return servetest.Observed{"schema": schema[0]["Schema"], "rows": strings.Join(rows, "; ")}, nil
 }
 
-// azKustoMgmt runs a control command and returns its rows by column name.
-func azKustoMgmt(ctx context.Context, inst *servetest.Instance, command string) ([]map[string]string, error) {
-	return azKustoRun(inst, func(c *kusto.Client) (*kusto.RowIterator, error) {
-		return c.Mgmt(ctx, s46Database, kql.New("").AddUnsafe(command))
+// azKustoMgmt runs a control command on a database of the cluster at host and
+// returns its rows by column name.
+func azKustoMgmt(ctx context.Context, inst *servetest.Instance, host, database, command string) ([]map[string]string, error) {
+	return azKustoRun(inst, host, func(c *kusto.Client) (*kusto.RowIterator, error) {
+		return c.Mgmt(ctx, database, kql.New("").AddUnsafe(command))
 	})
 }
 
-// azKustoRun makes one call on the query endpoint and returns its rows by
-// column name.
-func azKustoRun(inst *servetest.Instance, call func(*kusto.Client) (*kusto.RowIterator, error)) ([]map[string]string, error) {
-	c, err := kustoClient(inst, s46Host)
+// azKustoRun makes one call on the query endpoint of the cluster at host and
+// returns its rows by column name.
+func azKustoRun(
+	inst *servetest.Instance, host string, call func(*kusto.Client) (*kusto.RowIterator, error),
+) ([]map[string]string, error) {
+	c, err := kustoClient(inst, host)
 	if err != nil {
 		return nil, err
 	}

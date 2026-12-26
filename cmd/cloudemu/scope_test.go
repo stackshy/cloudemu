@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -13,8 +14,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Azure/azure-kusto-go/kusto"
+	kustoerrors "github.com/Azure/azure-kusto-go/kusto/data/errors"
+	"github.com/Azure/azure-kusto-go/kusto/kql"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/runtime"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/kusto/armkusto"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/monitor/armmonitor"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/network/armnetwork"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resources/armlocks"
@@ -64,6 +69,14 @@ func TestServeScope(t *testing.T) {
 		{Name: "azure/databricks/scim-user", Run: dbxIdentityScope},
 		{Name: "azure/databricks/pipeline-isolation", Run: dbxPipelineScope},
 		{Name: "azure/databricks/serving-endpoint-isolation", Run: dbxServingScope},
+		{
+			Name: "azure/kusto/cluster-isolation", Run: azKustoClusterIsolation,
+			Gap: &servetest.Gap{Issues: []string{"A2", "A5"}, Symptom: "table visible"},
+		},
+		{
+			Name: "azure/kusto/unknown-database-and-recreate", Run: azKustoUnknownDatabase,
+			Gap: &servetest.Gap{Issues: []string{"A2"}, Symptom: "unknown database accepted, tables survived recreate"},
+		},
 	})
 }
 
@@ -986,4 +999,158 @@ func dbxHidden(kind string, listed int, listErr error, read func() error) error 
 	}
 
 	return wantAPIError(kind+" visible in the other workspace", read(), http.StatusNotFound, "RESOURCE_DOES_NOT_EXIST")
+}
+
+const g26Group = "g26-rg"
+
+// g26Host is the query host of a cluster in the rows' region.
+func g26Host(cluster string) string { return cluster + "." + azLocation + ".kusto.windows.net" }
+
+// azKustoClusterIsolation is G26b: a table of one cluster does not exist on
+// another cluster, and the host of no cluster is 404 and keeps nothing.
+func azKustoClusterIsolation(t *testing.T, inst *servetest.Instance) error {
+	const one, two, nobody, database = "g26bone", "g26btwo", "g26bnobody", "db"
+
+	ctx := t.Context()
+
+	for _, cluster := range []string{one, two} {
+		if _, err := azKustoDatabase(ctx, &servetest.Env{Inst: inst}, g26Group, cluster, database); err != nil {
+			return fmt.Errorf("create cluster %s: %w", cluster, err)
+		}
+	}
+
+	create := func(cluster string) error {
+		_, err := azKustoMgmt(ctx, inst, g26Host(cluster), database, ".create table Events (id:long)")
+		return err
+	}
+
+	if err := create(one); err != nil {
+		return fmt.Errorf("create a table: %w", err)
+	}
+
+	tables, err := azKustoMgmt(ctx, inst, g26Host(two), database, ".show tables")
+	if err != nil {
+		return fmt.Errorf("list the tables of the other cluster: %w", err)
+	}
+
+	if len(tables) != 0 {
+		return fmt.Errorf("%w: table visible on the other cluster: %v", errUnexpected, tables)
+	}
+
+	if err := create(nobody); err != nil {
+		return wantKustoError("create a table on the host of no cluster", err, http.StatusNotFound, "EntityNotFound")
+	}
+
+	tables, err = azKustoMgmt(ctx, inst, g26Host(nobody), database, ".show tables")
+	if err != nil {
+		return fmt.Errorf("list the tables of no cluster: %w", err)
+	}
+
+	return fmt.Errorf("%w: table visible on the host of no cluster: %v", errUnexpected, tables)
+}
+
+// azKustoUnknownDatabase is G26c: a query and a .create table on a database
+// that does not exist are refused, and a database made again after its delete
+// is empty. It names every part that fails.
+func azKustoUnknownDatabase(t *testing.T, inst *servetest.Instance) error {
+	const cluster, database = "g26c", "db"
+
+	ctx := t.Context()
+	env := &servetest.Env{Inst: inst}
+	host := g26Host(cluster)
+
+	if _, err := azKustoDatabase(ctx, env, g26Group, cluster, database); err != nil {
+		return err
+	}
+
+	accepted, err := azKustoAcceptsUnknown(ctx, inst, host)
+	if err != nil {
+		return err
+	}
+
+	if _, err := azKustoMgmt(ctx, inst, host, database, ".create table Events (id:long)"); err != nil {
+		return fmt.Errorf("create a table: %w", err)
+	}
+
+	if err := azKustoDropDatabase(ctx, inst, cluster, database); err != nil {
+		return fmt.Errorf("delete the database: %w", err)
+	}
+
+	if _, err := azKustoDatabase(ctx, env, g26Group, cluster, database); err != nil {
+		return fmt.Errorf("create the database again: %w", err)
+	}
+
+	tables, err := azKustoMgmt(ctx, inst, host, database, ".show tables")
+	if err != nil {
+		return fmt.Errorf("list the tables of the new database: %w", err)
+	}
+
+	var failed []string
+	if accepted {
+		failed = append(failed, "unknown database accepted")
+	}
+
+	if len(tables) != 0 {
+		failed = append(failed, "tables survived recreate")
+	}
+
+	if len(failed) != 0 {
+		return fmt.Errorf("%w: %s", errUnexpected, strings.Join(failed, ", "))
+	}
+
+	return nil
+}
+
+// azKustoAcceptsUnknown reports whether .create table works on a database that
+// does not exist. When it is refused, a query must be refused too, both with
+// the error Kusto has for it.
+func azKustoAcceptsUnknown(ctx context.Context, inst *servetest.Instance, host string) (bool, error) {
+	const missing = "nodb"
+
+	_, err := azKustoMgmt(ctx, inst, host, missing, ".create table Events (id:long)")
+	if err == nil {
+		return true, nil
+	}
+
+	if err := wantKustoError("create a table in an unknown database", err, http.StatusBadRequest, "BadRequest_EntityNotFound"); err != nil {
+		return false, err
+	}
+
+	_, err = azKustoRun(inst, host, func(c *kusto.Client) (*kusto.RowIterator, error) {
+		return c.Query(ctx, missing, kql.New("Events"))
+	})
+
+	return false, wantKustoError("query an unknown database", err, http.StatusBadRequest, "BadRequest_EntityNotFound")
+}
+
+// azKustoDropDatabase deletes a database through ARM.
+func azKustoDropDatabase(ctx context.Context, inst *servetest.Instance, cluster, database string) error {
+	c, err := armkusto.NewDatabasesClient(azureSubscription, sdkCred(), azureOpts(inst))
+	if err != nil {
+		return err
+	}
+
+	p, err := c.BeginDelete(ctx, g26Group, cluster, database, nil)
+	if err != nil {
+		return err
+	}
+
+	_, err = p.PollUntilDone(ctx, azPollOpts())
+
+	return err
+}
+
+// wantKustoError checks that err is the answer of a Kusto endpoint with status
+// and code.
+func wantKustoError(op string, err error, status int, code string) error {
+	var he *kustoerrors.HttpError
+	if !errors.As(err, &he) {
+		return fmt.Errorf("%w: %s: %w, want %d %s", errUnexpected, op, err, status, code)
+	}
+
+	if he.StatusCode != status || !strings.Contains(he.Error(), `"`+code+`"`) {
+		return fmt.Errorf("%w: %s: status %d, want %d %s: %w", errUnexpected, op, he.StatusCode, status, code, he)
+	}
+
+	return nil
 }
