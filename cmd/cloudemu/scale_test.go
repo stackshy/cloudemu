@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"slices"
@@ -270,21 +271,29 @@ func fillBucket(ctx context.Context, c *s3.Client, bucket string, n int) error {
 		return fmt.Errorf("CreateBucket: %w", err)
 	}
 
-	g, ctx := errgroup.WithContext(ctx)
-	g.SetLimit(j06Writers)
+	errs := make(chan error, j06Writers)
 
-	for i := range n {
-		g.Go(func() error {
-			_, err := c.PutObject(ctx, &s3.PutObjectInput{Bucket: aws.String(bucket), Key: aws.String(listKey(i)), Body: strings.NewReader("")})
-			if err != nil {
-				return fmt.Errorf("PutObject: %w", err)
+	for w := range j06Writers {
+		go func() {
+			for i := w; i < n; i += j06Writers {
+				in := &s3.PutObjectInput{Bucket: aws.String(bucket), Key: aws.String(listKey(i)), Body: strings.NewReader("")}
+				if _, err := c.PutObject(ctx, in); err != nil {
+					errs <- fmt.Errorf("PutObject: %w", err)
+
+					return
+				}
 			}
 
-			return nil
-		})
+			errs <- nil
+		}()
 	}
 
-	return g.Wait()
+	var err error
+	for range j06Writers {
+		err = errors.Join(err, <-errs)
+	}
+
+	return err
 }
 
 // timedPages lists the last page of a bucket of n objects j06Lists times and

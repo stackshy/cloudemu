@@ -348,7 +348,7 @@ func restoreBucket(seg snapshot.Segment, bs *bucketSnapshot) (*bucketMeta, error
 		})
 	}
 
-	vs := versionState{objectLockEnabled: bs.ObjectLock, versionStatus: bs.VersionStatus, keys: memstore.New[struct{}]()}
+	vs := versionState{objectLockEnabled: bs.ObjectLock, versionStatus: bs.VersionStatus}
 	if d := bs.ObjectLockDefault; d != nil {
 		vs.lockDefault = &objectLockDefault{mode: d.Mode, days: d.Days, years: d.Years}
 	}
@@ -391,7 +391,6 @@ func restoreBucketVersions(seg snapshot.Segment, vs *versionState, bs *bucketSna
 		}
 
 		vs.versions[key] = out
-		vs.keys.Set(key, struct{}{})
 	}
 
 	return nil
