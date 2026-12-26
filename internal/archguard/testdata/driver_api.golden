@@ -1586,6 +1586,19 @@ services/database/driver.Database.UntagResource(context.Context, string, []strin
 services/database/driver.Database.UpdateItem(context.Context, UpdateItemInput) (map[string]any, error)
 services/database/driver.Database.UpdateStreamConfig(context.Context, string, StreamConfig) error
 services/database/driver.Database.UpdateTTL(context.Context, string, TTLConfig) error
+services/database/driver.FirestoreAdmin.CreateFirestoreDatabase(context.Context, FirestoreDatabase) (*FirestoreDatabase, error)
+services/database/driver.FirestoreAdmin.CreateFirestoreIndex(context.Context, FirestoreIndex) (*FirestoreIndex, error)
+services/database/driver.FirestoreAdmin.DeleteFirestoreDatabase(context.Context, string, string, string) (*FirestoreDatabase, error)
+services/database/driver.FirestoreAdmin.DeleteFirestoreIndex(context.Context, string) error
+services/database/driver.FirestoreAdmin.FinishFirestoreTransfer(context.Context, FirestoreTransfer) error
+services/database/driver.FirestoreAdmin.GetFirestoreDatabase(context.Context, string, string) (*FirestoreDatabase, error)
+services/database/driver.FirestoreAdmin.GetFirestoreField(context.Context, FirestoreFieldRef) (*FirestoreField, error)
+services/database/driver.FirestoreAdmin.GetFirestoreIndex(context.Context, string) (*FirestoreIndex, error)
+services/database/driver.FirestoreAdmin.ListFirestoreDatabases(context.Context, string) ([]FirestoreDatabase, error)
+services/database/driver.FirestoreAdmin.ListFirestoreFields(context.Context, string, string, string) ([]FirestoreField, error)
+services/database/driver.FirestoreAdmin.ListFirestoreIndexes(context.Context, string, string, string) ([]FirestoreIndex, error)
+services/database/driver.FirestoreAdmin.UpdateFirestoreDatabase(context.Context, string, string, FirestoreDatabaseUpdate) (*FirestoreDatabase, error)
+services/database/driver.FirestoreAdmin.UpdateFirestoreField(context.Context, FirestoreFieldRef, FirestoreFieldUpdate) (*FirestoreField, error)
 services/database/driver.GlobalTabler.CreateGlobalTable(context.Context, string, []string) (GlobalTableInfo, error)
 services/database/driver.GlobalTabler.DescribeGlobalTable(context.Context, string) (GlobalTableInfo, error)
 services/database/driver.GlobalTabler.ListGlobalTables(context.Context, string) ([]GlobalTableInfo, error)
