@@ -139,7 +139,7 @@ func (h *Handler) deleteResource(w http.ResponseWriter, r *http.Request, rt rout
 		return
 	}
 
-	h.iam.Delete(resourceName(col.seg, rt.project, rt.location, rt.name))
+	gcpiam.DeletePolicies(r.Context(), h.iam, resourceName(col.seg, rt.project, rt.location, rt.name))
 	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op.Name, nil))
 }
 

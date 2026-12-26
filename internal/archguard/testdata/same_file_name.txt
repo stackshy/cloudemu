@@ -685,7 +685,6 @@ providers/gcp/monitoring/uptime_check.go	drift	-	predates the rule; docs/STRUCTU
 providers/gcp/privateca/authorities.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/gcp/privateca/certificates.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/gcp/privateca/pem.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
-providers/gcp/resourceiam/etag.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/gcp/resourceiam/members.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/gcp/scheduler/groc.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/gcp/scheduler/groc_next.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line

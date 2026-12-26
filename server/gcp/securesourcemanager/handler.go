@@ -66,7 +66,6 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
 	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire"
@@ -141,7 +140,7 @@ type Handler struct {
 
 // New returns a Secure Source Manager handler backed by db.
 func New(db ssmdriver.SecureSourceManager) *Handler {
-	return &Handler{db: db, iam: resourceiam.New()}
+	return &Handler{db: db}
 }
 
 // SetIAMStore wires the shared resource IAM store.

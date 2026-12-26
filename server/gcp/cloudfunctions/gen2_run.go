@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	rundrv "github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
 )
 
@@ -146,7 +147,7 @@ func (h *Handler) deleteRunService(ctx context.Context, p v2Path) error {
 		}
 	}
 
-	h.iam.Delete("projects/" + p.project + "/locations/" + p.location + "/services/" + id)
+	gcpiam.DeletePolicies(ctx, h.iam, "projects/"+p.project+"/locations/"+p.location+"/services/"+id)
 
 	return nil
 }

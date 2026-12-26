@@ -14,6 +14,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	cfprov "github.com/stackshy/cloudemu/v2/providers/gcp/cloudfunctions"
 	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
@@ -516,7 +517,7 @@ func (h *Handler) deleteV2(w http.ResponseWriter, r *http.Request, p v2Path) {
 	// it. Best-effort: a missing driver entry is not an error.
 	_ = h.fn.DeleteFunction(r.Context(), p.name)
 
-	h.iam.Delete(key)
+	gcpiam.DeletePolicies(r.Context(), h.iam, key)
 
 	err := h.docs.DeleteFunctionDocument(r.Context(), sdrv.FunctionDocumentDelete{
 		Generation: sdrv.FunctionGen2, Name: key, Stages: deployStages(fn),

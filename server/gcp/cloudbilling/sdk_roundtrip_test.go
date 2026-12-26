@@ -21,7 +21,8 @@ const seedAccount = "billingAccounts/012345-567890-ABCDEF"
 func newServer(t *testing.T) string {
 	t.Helper()
 
-	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{CloudBilling: cloudemu.NewGCP().CloudBilling}))
+	cloud := cloudemu.NewGCP()
+	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{CloudBilling: cloud.CloudBilling, ResourceIAM: cloud.ResourceIAM}))
 	t.Cleanup(ts.Close)
 
 	return ts.URL

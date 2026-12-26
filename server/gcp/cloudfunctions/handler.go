@@ -31,7 +31,6 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	cfprov "github.com/stackshy/cloudemu/v2/providers/gcp/cloudfunctions"
-	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
 	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire"
@@ -142,7 +141,6 @@ func New(fn sdrv.Serverless, opts ...Option) *Handler {
 	h := &Handler{
 		fn:      fn,
 		uploads: uploads,
-		iam:     resourceiam.New(),
 	}
 
 	docs, ok := fn.(sdrv.FunctionDocuments)
@@ -658,7 +656,7 @@ func (h *Handler) delete(w http.ResponseWriter, r *http.Request, p functionPath)
 	}
 
 	key := p.fullName()
-	h.iam.Delete(key)
+	gcpiam.DeletePolicies(r.Context(), h.iam, key)
 
 	if err := h.removeDocument(r.Context(), sdrv.FunctionDocumentDelete{Generation: sdrv.FunctionGen1, Name: key}); err != nil {
 		writeErr(w, err)

@@ -45,7 +45,6 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -71,7 +70,7 @@ type Handler struct {
 
 // New returns an IAM handler backed by drv. clock checks JWT expiry.
 func New(drv iamdriver.IAM, clock config.Clock, opts ...Option) *Handler {
-	h := &Handler{iam: drv, clock: clock, policies: resourceiam.New()}
+	h := &Handler{iam: drv, clock: clock}
 
 	for _, opt := range opts {
 		opt(h)
