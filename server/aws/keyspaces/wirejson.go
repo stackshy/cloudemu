@@ -20,13 +20,13 @@ import (
 func writeJSON(w http.ResponseWriter, v any) {
 	raw, err := json.Marshal(v)
 	if err != nil {
-		awsjson.WriteError(w, http.StatusInternalServerError, "InternalServerException", err.Error())
+		awsjson.WriteError(w, http.StatusInternalServerError, typeInternalServer, err.Error())
 		return
 	}
 
 	var decoded any
 	if err := json.Unmarshal(raw, &decoded); err != nil {
-		awsjson.WriteError(w, http.StatusInternalServerError, "InternalServerException", err.Error())
+		awsjson.WriteError(w, http.StatusInternalServerError, typeInternalServer, err.Error())
 		return
 	}
 
