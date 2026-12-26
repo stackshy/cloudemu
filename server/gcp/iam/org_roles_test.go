@@ -476,8 +476,14 @@ func TestRoleEtagAcceptsEquivalentBase64(t *testing.T) {
 
 	rolePath := "/v1/projects/demo/roles/" + roleID
 
-	if code, out := call(h, http.MethodDelete, rolePath+"?etag=not-valid!!!", ""); code != http.StatusConflict {
-		t.Errorf("DELETE invalid base64 etag = %d %s, want 409", code, out)
+	for _, tc := range []struct{ label, method, path, body string }{
+		{"delete", http.MethodDelete, rolePath + "?etag=not-valid!!!", ""},
+		{"patch", http.MethodPatch, rolePath + "?updateMask=title", `{"title":"x","etag":"not-valid!!!"}`},
+	} {
+		code, out := call(h, tc.method, tc.path, tc.body)
+		if code != http.StatusBadRequest || !strings.Contains(out, "INVALID_ARGUMENT") || !strings.Contains(out, "not-valid!!!") {
+			t.Errorf("%s with a non-base64 etag = %d %s, want 400 INVALID_ARGUMENT naming the value", tc.label, code, out)
+		}
 	}
 
 	if code, out := call(h, http.MethodDelete, rolePath+"?etag=c3RhbGU=", ""); code != http.StatusConflict {
@@ -486,6 +492,11 @@ func TestRoleEtagAcceptsEquivalentBase64(t *testing.T) {
 
 	if code, out := call(h, http.MethodDelete, rolePath+"?etag="+url.QueryEscape(safe), ""); code != http.StatusOK {
 		t.Fatalf("DELETE with URL-safe etag %q (std %q) = %d %s, want 200", safe, tag, code, out)
+	}
+
+	if code, out := call(h, http.MethodPost, rolePath+":undelete", `{"etag":"not-valid!!!"}`); code != http.StatusBadRequest ||
+		!strings.Contains(out, "INVALID_ARGUMENT") {
+		t.Errorf("undelete with a non-base64 etag = %d %s, want 400 INVALID_ARGUMENT", code, out)
 	}
 
 	if code, out := call(h, http.MethodPost, rolePath+":undelete", `{"etag":"`+safe+`"}`); code != http.StatusOK {

@@ -435,8 +435,7 @@ func (h *Handler) deleteRole(w http.ResponseWriter, r *http.Request, project, ro
 		return
 	}
 
-	if staleRoleEtag(r.URL.Query().Get("etag"), project, roleID, &props) {
-		writeStaleRole(w)
+	if !requireCurrentRoleEtag(w, r.URL.Query().Get("etag"), project, roleID, &props) {
 		return
 	}
 
@@ -470,8 +469,7 @@ func (h *Handler) undeleteRole(w http.ResponseWriter, r *http.Request, project, 
 
 	if tomb, found := s.DeletedRole(r.Context(), roleID); found {
 		props, _ := decodeRoleProps(tomb.AssumeRolePolicyDoc)
-		if staleRoleEtag(in.Etag, project, roleID, &props) {
-			writeStaleRole(w)
+		if !requireCurrentRoleEtag(w, in.Etag, project, roleID, &props) {
 			return
 		}
 	}
@@ -484,11 +482,6 @@ func (h *Handler) undeleteRole(w http.ResponseWriter, r *http.Request, project, 
 
 	props, _ := decodeRoleProps(dr.AssumeRolePolicyDoc)
 	writeJSON(w, toRoleJSON(project, roleID, &props))
-}
-
-func writeStaleRole(w http.ResponseWriter) {
-	writeError(w, http.StatusConflict, "ABORTED",
-		"the role was modified since it was read; re-read it and retry with the new etag")
 }
 
 // updateRole handles PATCH .../roles/{roleId}. Unlike SA Patch the role
@@ -524,8 +517,7 @@ func (h *Handler) updateRole(w http.ResponseWriter, r *http.Request, project, ro
 		return
 	}
 
-	if staleRoleEtag(in.Etag, project, roleID, &props) {
-		writeStaleRole(w)
+	if !requireCurrentRoleEtag(w, in.Etag, project, roleID, &props) {
 		return
 	}
 
@@ -590,22 +582,30 @@ func (h *Handler) loadRoleProps(w http.ResponseWriter, r *http.Request, roleID s
 	return props, true
 }
 
-// staleRoleEtag reports whether a request etag is set and no longer matches.
-// Etags are proto bytes fields, so standard and URL-safe base64 encodings with
-// or without padding are compared by their decoded bytes.
-func staleRoleEtag(etag, project, roleID string, props *roleProps) bool {
+// requireCurrentRoleEtag checks a request etag, when set, against the role's
+// current one. It writes 400 for an etag that is not base64 and 409 for a stale
+// one, and returns false for both. Etags are proto bytes fields, so they are
+// compared by their decoded bytes, whatever base64 form the client sent.
+func requireCurrentRoleEtag(w http.ResponseWriter, etag, project, roleID string, props *roleProps) bool {
 	if etag == "" {
-		return false
+		return true
 	}
 
 	got, err := decodeProtoBytes(etag)
 	if err != nil {
-		return true
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT",
+			"Invalid value for etag: "+strconv.Quote(etag)+" is not base64-encoded.")
+		return false
 	}
 
 	want, _ := base64.StdEncoding.DecodeString(roleEtag(project, roleID, props))
+	if !bytes.Equal(got, want) {
+		writeError(w, http.StatusConflict, "ABORTED",
+			"the role was modified since it was read; re-read it and retry with the new etag")
+		return false
+	}
 
-	return !bytes.Equal(got, want)
+	return true
 }
 
 // roleTombstoned reports whether the custom role is soft-deleted.
