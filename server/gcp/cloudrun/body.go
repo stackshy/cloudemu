@@ -180,7 +180,8 @@ func bodyMessages() map[string]string {
 
 		"Container": "name image sourceCode:SourceCode command args env:EnvVar resources:ResourceRequirements " +
 			"ports:ContainerPort volumeMounts:VolumeMount workingDir livenessProbe:Probe startupProbe:Probe " +
-			"readinessProbe:Probe dependsOn baseImageUri buildInfo:BuildInfo sandboxLauncher",
+			"readinessProbe:Probe dependsOn baseImageUri buildInfo:BuildInfo sandboxLauncher " +
+			"buildConfig:BuildConfiguration",
 		"SourceCode":           "cloudStorageSource:CloudStorageSource inlinedSource:InlinedSource",
 		"CloudStorageSource":   "bucket object generation",
 		"InlinedSource":        "sources:SourceFile",
@@ -192,6 +193,15 @@ func bodyMessages() map[string]string {
 		"SecretKeySelector":    "secret version",
 		"ResourceRequirements": "limits cpuIdle startupCpuBoost",
 		"VolumeMount":          "name mountPath subPath",
+
+		// A container's buildConfig; a service's own buildConfig is BuildConfig.
+		"BuildConfiguration": "serviceAccount tags workerConfiguration:WorkerConfiguration " +
+			"dockerBuild:BuildConfigurationDockerBuild environmentVariables:EnvVar " +
+			"buildpacksBuild:BuildConfigurationBuildpacksBuild imageRepositoryUri",
+		"WorkerConfiguration":               "cloudBuildWorkerConfiguration:CloudBuildWorkerConfiguration",
+		"CloudBuildWorkerConfiguration":     "machineType workerPool",
+		"BuildConfigurationDockerBuild":     "", // has no fields
+		"BuildConfigurationBuildpacksBuild": "buildBaseImageUri cacheImageUri environmentVariables",
 
 		"Probe": "initialDelaySeconds timeoutSeconds periodSeconds failureThreshold httpGet:HTTPGetAction " +
 			"tcpSocket:TCPSocketAction grpc:GRPCAction",

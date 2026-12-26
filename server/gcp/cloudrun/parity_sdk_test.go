@@ -2,6 +2,7 @@ package cloudrun_test
 
 import (
 	"context"
+	"fmt"
 	"errors"
 	"io"
 	"net/http"
@@ -924,6 +925,59 @@ func TestKnownBodyFieldsAccepted(t *testing.T) {
 		`{"name":"`+parent+`/jobs/ok","overrides":{"containerOverrides":[{"clearArgs":true}]}}`); code != http.StatusOK ||
 		!strings.Contains(body, `"taskCount":3`) {
 		t.Fatalf("run = %d %s, want 200 with 3 tasks", code, body)
+	}
+}
+
+// TestContainerBuildConfig pins GCP-136: a container's buildConfig, which the
+// SDK in go.mod does not have yet, is accepted in a service and in a job, and an
+// unknown name anywhere inside it is still a 400 that names it.
+func TestContainerBuildConfig(t *testing.T) {
+	_, url := newRunWithURL(t)
+	base := url + "/v2/" + parent
+
+	const container = "containers[0].build_config"
+
+	parents := []struct{ name, path, body, at string }{
+		{"service", "/services?serviceId=", `{"template":{"containers":[{"image":"i","buildConfig":%s}]}}`, "service.template."},
+		{"job", "/jobs?jobId=", `{"template":{"template":{"containers":[{"image":"i","buildConfig":%s}]}}}`, "job.template.template."},
+	}
+
+	accepted := map[string]string{
+		"buildpacks": `{"serviceAccount":"projects/p/serviceAccounts/b@p.iam.gserviceaccount.com","tags":["t"],
+			"workerConfiguration":{"cloudBuildWorkerConfiguration":{"machineType":"E2_HIGHCPU_8","workerPool":"w"}},
+			"environmentVariables":[{"name":"A","value":"1"}],"imageRepositoryUri":"us-docker.pkg.dev/p/r",
+			"buildpacksBuild":{"buildBaseImageUri":"b","cacheImageUri":"c","environmentVariables":{"ANY_KEY":"v"}}}`,
+		"docker":     `{"dockerBuild":{}}`,
+		"snake-case": `{"worker_configuration":{"cloud_build_worker_configuration":{"machine_type":"E2_HIGHCPU_8"}}}`,
+	}
+
+	rejected := []struct{ config, key, at string }{
+		{`{"image":"x"}`, "image", ""},
+		{`{"workerConfiguration":{"pool":"x"}}`, "pool", ".worker_configuration"},
+		{
+			`{"workerConfiguration":{"cloudBuildWorkerConfiguration":{"machine":"x"}}}`, "machine",
+			".worker_configuration.cloud_build_worker_configuration",
+		},
+		{`{"dockerBuild":{"dockerfile":"x"}}`, "dockerfile", ".docker_build"},
+		{`{"buildpacksBuild":{"builder":"x"}}`, "builder", ".buildpacks_build"},
+		{`{"environmentVariables":[{"key":"x"}]}`, "key", ".environment_variables[0]"},
+	}
+
+	for _, p := range parents {
+		for id, config := range accepted {
+			if code, body := rawCall(t, http.MethodPost, base+p.path+id, fmt.Sprintf(p.body, config)); code != http.StatusOK {
+				t.Errorf("%s with a %s buildConfig = %d %s, want 200", p.name, id, code, body)
+			}
+		}
+
+		for _, r := range rejected {
+			want := fmt.Sprintf(`Unknown name \"%s\" at '%s': Cannot find field.`, r.key, p.at+container+r.at)
+
+			code, body := rawCall(t, http.MethodPost, base+p.path+"bad", fmt.Sprintf(p.body, r.config))
+			if code != http.StatusBadRequest || !strings.Contains(body, want) {
+				t.Errorf("%s with buildConfig %s = %d %s, want 400 with %s", p.name, r.config, code, body, want)
+			}
+		}
 	}
 }
 

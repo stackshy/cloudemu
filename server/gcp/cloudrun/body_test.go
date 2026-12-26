@@ -23,9 +23,15 @@ func TestBodyMessagesCoverSDK(t *testing.T) {
 		checkMessage(t, name, typ, seen)
 	}
 
+	// Messages of Google's live v2 definition that the SDK in go.mod does not have yet.
+	notInSDK := map[string]bool{
+		"SandboxTemplate": true, "SandboxConfiguration": true, "WorkloadIdentityConfig": true, "AmbientNetworking": true,
+		"BuildConfiguration": true, "WorkerConfiguration": true, "CloudBuildWorkerConfiguration": true,
+		"BuildConfigurationDockerBuild": true, "BuildConfigurationBuildpacksBuild": true,
+	}
+
 	for name := range bodyMessages() {
-		if !seen[name] && name != "SandboxTemplate" && name != "SandboxConfiguration" &&
-			name != "WorkloadIdentityConfig" && name != "AmbientNetworking" {
+		if !seen[name] && !notInSDK[name] {
 			t.Errorf("message %s is reachable from no request body", name)
 		}
 	}
