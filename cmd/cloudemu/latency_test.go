@@ -59,7 +59,7 @@ func TestServeLatency(t *testing.T) {
 		{
 			Name: "serve/latency-grpc", Leg: servetest.LegGCP,
 			Opts: []servetest.Option{latency, servetest.WithProviders(servetest.GCP, servetest.GCPGRPC)},
-			Gap:  &servetest.Gap{Issues: []string{"H2"}, Symptom: `took 0s`}, Run: serveLatencyGRPC,
+			Run:  serveLatencyGRPC,
 		},
 	})
 }

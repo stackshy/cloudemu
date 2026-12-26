@@ -347,7 +347,9 @@ A method that returns no error cannot fail, so it is left alone. For time-bounde
 
 ### 5. Latency Simulation
 
-`cloudemu serve --latency 20ms` delays every request. In Go, `chaos.LatencySpike` delays the calls it matches; see [Chaos](chaos.md).
+`config.WithLatency(20*time.Millisecond)` delays every driver call made from Go once, on the provider's clock. With a `config.FakeClock` the wait returns at once.
+
+`cloudemu serve --latency 20ms` delays every request once, over HTTP and gRPC, error answers included; `/_cloudemu` is not delayed. To slow down chosen calls for a while, use [Chaos](chaos.md).
 
 ### Example
 
