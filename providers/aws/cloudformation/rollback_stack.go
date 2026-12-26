@@ -27,7 +27,7 @@ func (m *Mock) RollbackStack(ctx context.Context, in *cfn.RollbackStackInput) (s
 		return sd.id, err
 	}
 
-	unlock := sd.lockOp()
+	unlock := sd.lockOp(ctx)
 	defer unlock()
 
 	op := &pendingOp{Kind: opRollbackCreate}

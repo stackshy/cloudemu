@@ -101,7 +101,7 @@ func (m *Mock) CreateStack(ctx context.Context, in *cfn.CreateStackInput) (*cfn.
 	sd := m.ref(created)
 
 	// Held until the create is done or pending, before the stack is visible.
-	unlock := sd.lockOp()
+	unlock := sd.lockOp(ctx)
 	defer unlock()
 
 	if !m.claimStackSlot(in.StackName, created) {
