@@ -34,7 +34,7 @@ const (
 	deliveryConflictMsg = "Only one of push_config, bigquery_config, cloud_storage_config or bigtable_config may be set."
 )
 
-// subscriptions holds the subscriptions by scope key. mu guards all of it. It
+// subscriptions holds the subscriptions and the snapshots by scope key. mu guards all of it. It
 // may be held while the logs or a topic are read, never the other way around.
 type subscriptions struct {
 	mu sync.Mutex
@@ -42,6 +42,7 @@ type subscriptions struct {
 	// old state settles nothing.
 	lastToken uint64
 	byKey     map[string]*subscriptionState
+	snapshots map[string]*snapshotState
 }
 
 // subscriptionState is a subscription and its cursor over the log of its topic.
@@ -430,27 +431,35 @@ func (m *Mock) orphanSubscriptions(topicKey string) {
 	}
 }
 
-// copy returns the subscriptions as they are now, without their leases.
-func (s *subscriptions) copy() (subs map[string]*subscriptionState, lastToken uint64) {
+// save copies the subscriptions, without their leases, and the snapshots into
+// snap.
+func (s *subscriptions) save(snap *pubsubSnapshot) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	subs = make(map[string]*subscriptionState, len(s.byKey))
+	snap.LastLeaseToken = s.lastToken
+	snap.Subscriptions = make(map[string]*subscriptionState, len(s.byKey))
+	snap.Snapshots = make(map[string]*snapshotState, len(s.snapshots))
 
 	for key, sub := range s.byKey {
 		c := *sub
 		c.Settings, c.IAM = sub.Settings.Clone(), sub.IAM.Clone()
 		c.Acked, c.DeliveryAttempts, c.NotBefore = maps.Clone(sub.Acked), maps.Clone(sub.DeliveryAttempts), maps.Clone(sub.NotBefore)
-		subs[key] = &c
+		snap.Subscriptions[key] = &c
 	}
 
-	return subs, s.lastToken
+	for key, st := range s.snapshots {
+		c := *st
+		c.Acked = maps.Clone(st.Acked)
+		snap.Snapshots[key] = &c
+	}
 }
 
-func (s *subscriptions) replace(subs map[string]*subscriptionState, lastToken uint64) error {
-	next := make(map[string]*subscriptionState, len(subs))
+// load replaces the subscriptions and the snapshots with the saved ones.
+func (s *subscriptions) load(snap *pubsubSnapshot) error {
+	subs := make(map[string]*subscriptionState, len(snap.Subscriptions))
 
-	for key, sub := range subs {
+	for key, sub := range snap.Subscriptions {
 		filter, err := parseFilter(sub.Settings.Filter)
 		if err != nil {
 			return err
@@ -458,13 +467,16 @@ func (s *subscriptions) replace(subs map[string]*subscriptionState, lastToken ui
 
 		sub.filter = filter
 		sub.fillMaps()
-		next[key] = sub
+		subs[key] = sub
 	}
+
+	snaps := make(map[string]*snapshotState, len(snap.Snapshots))
+	maps.Copy(snaps, snap.Snapshots)
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	s.byKey, s.lastToken = next, max(s.lastToken, lastToken)
+	s.byKey, s.snapshots, s.lastToken = subs, snaps, max(s.lastToken, snap.LastLeaseToken)
 
 	return nil
 }

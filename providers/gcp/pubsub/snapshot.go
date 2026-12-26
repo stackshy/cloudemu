@@ -14,8 +14,8 @@ import (
 var _ snapshot.Snapshottable = (*Mock)(nil)
 
 // pubsubSnapshot is the full serialized state of the Pub/Sub mock: every
-// topic+subscription queue keyed by its URL, the message logs, the schemas and
-// the subscriptions, plus the Pub/Sub snapshots the attached handler keeps.
+// topic+subscription queue keyed by its URL, the message logs, the schemas, the
+// subscriptions and the Pub/Sub snapshots.
 // queueData is built from unexported fields, so it is promoted to an exported
 // form. The wired function triggers, the monitoring backend, and
 // *config.Options are intentionally not captured.
@@ -25,8 +25,8 @@ type pubsubSnapshot struct {
 	LastMessageID  uint64                        `json:"lastMessageId,omitempty"`
 	Schemas        map[string]*schemaState       `json:"schemas,omitempty"`
 	Subscriptions  map[string]*subscriptionState `json:"subscriptions,omitempty"`
+	Snapshots      map[string]*snapshotState     `json:"snapshots,omitempty"`
 	LastLeaseToken uint64                        `json:"lastLeaseToken,omitempty"`
-	Wire           json.RawMessage               `json:"wire,omitempty"`
 }
 
 // queueSnapshot mirrors queueData, promoting its unexported attribute fields,
@@ -50,22 +50,9 @@ type queueSnapshot struct {
 func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	var snap pubsubSnapshot
 
-	m.mu.RLock()
-	ws := m.wire
-	m.mu.RUnlock()
-
 	// The cursors go first: a message published meanwhile is then in the log and
 	// not yet acknowledged, and never the other way around.
-	if ws != nil {
-		wire, err := ws.ExportWire()
-		if err != nil {
-			return nil, err
-		}
-
-		snap.Wire = wire
-	}
-
-	snap.Subscriptions, snap.LastLeaseToken = m.subs.copy()
+	m.subs.save(&snap)
 
 	snap.Queues = make(map[string]*queueSnapshot, m.queues.Len())
 	for url, qd := range m.queues.All() {
@@ -129,14 +116,14 @@ func snapshotQueue(qd *queueData) *queueSnapshot {
 
 // Restore rebuilds every queue under its original URL with its messages,
 // attributes, and dedup state intact, and replaces the message logs, the
-// subscriptions and the schemas.
+// subscriptions, the snapshots and the schemas.
 func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap pubsubSnapshot
 	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return err
 	}
 
-	if err := m.subs.replace(snap.Subscriptions, snap.LastLeaseToken); err != nil {
+	if err := m.subs.load(&snap); err != nil {
 		return err
 	}
 
@@ -153,23 +140,15 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 		}
 	}
 
-	if len(snap.Wire) == 0 {
-		return nil
-	}
-
-	m.mu.Lock()
+	m.mu.RLock()
 	ws := m.wire
+	m.mu.RUnlock()
 
-	if ws == nil {
-		m.pendingWire = snap.Wire
-	}
-	m.mu.Unlock()
-
-	if ws == nil {
-		return nil
+	if ws != nil {
+		ws.DropDeliveries()
 	}
 
-	return ws.ImportWire(snap.Wire)
+	return nil
 }
 
 func restoreQueue(qs *queueSnapshot) *queueData {

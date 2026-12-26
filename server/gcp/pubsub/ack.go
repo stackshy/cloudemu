@@ -84,7 +84,7 @@ func (h *Handler) writeAcked(w http.ResponseWriter, r *http.Request, name string
 func (h *Handler) pruneFor(r *http.Request, name string) {
 	project, topic, ok := h.ps.SubscriptionTopic(scope.ProjectOr(r.Context(), h.defaultProject), name)
 	if ok {
-		h.prune(project, topic)
+		h.ps.PruneTopicLog(project, topic)
 	}
 }
 

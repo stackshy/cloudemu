@@ -211,29 +211,3 @@ type PubSubDeliveries interface {
 	// ReleaseTriggerLeases voids every lease.
 	ReleaseTriggerLeases()
 }
-
-// PubSubCursor is what a subscription has acknowledged of its topic's log.
-type PubSubCursor struct {
-	TopicProject string
-	Topic        string
-	Acked        map[int]bool
-	// OldestUnacked is the age of the oldest message in the backlog.
-	OldestUnacked time.Duration
-}
-
-// PubSubCursors reads and moves the cursors of subscriptions, for snapshots and
-// seeks.
-type PubSubCursors interface {
-	SubscriptionCursor(project, name string) (*PubSubCursor, error)
-	// SeekSubscription replaces what the subscription has acknowledged.
-	SeekSubscription(project, name string, acked map[int]bool) error
-	// SeekSubscriptionToTime acknowledges what was published before t, and
-	// returns the retained messages published since to the backlog.
-	SeekSubscriptionToTime(project, name string, t time.Time) error
-	// SubscriptionTopic is the topic whose log the subscription reads, also
-	// after the topic is deleted.
-	SubscriptionTopic(project, name string) (topicProject, topic string, ok bool)
-	// NeededFrom is the first index of a topic's log that a subscription or the
-	// topic's retention still needs.
-	NeededFrom(project, topic string) int
-}
