@@ -13,6 +13,7 @@ import (
 	"net/netip"
 	"net/url"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -80,6 +81,15 @@ func gcpRows() []servetest.Case {
 		{Name: "gcp/operation/resourcemanager", Create: crmOpCreate, Read: crmOpRead, Want: crmOpWant()},
 		{Name: "gcp/operation/cloudasset-export", Create: exportOpCreate, Read: exportOpRead, Want: exportOpWant()},
 		{Name: "gcp/operation/servicenetworking", Create: snOpCreate, Read: snOpRead, Want: snOpWant()},
+		{
+			Name: "gcp/operation/sql", Create: sqlOpCreate, Read: sqlOpRead, Want: sqlOpWant(),
+			Gap: &servetest.Gap{Issues: []string{"C1"}, Symptom: `operation .*404`},
+		},
+		{
+			Name: "gcp/operation/name-not-reused-sql", Create: sqlNamesCreate, Read: sqlNamesRead, Check: sqlNamesCheck,
+			Want: sqlNamesWant(),
+			Gap:  &servetest.Gap{Issues: []string{"A3", "C1"}, Symptom: "name reused"},
+		},
 		{
 			Name: "gcp/cloudrun/list-operations", Create: runOpsCreate, Read: runOpsRead, Want: runOpsWant(),
 		},
@@ -912,6 +922,139 @@ func gkeOpRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetes
 	obs := servetest.Observed{}
 
 	return obs, observe(obs, "operation", op)
+}
+
+const (
+	s73Instance  = "rt-sql-op"
+	s103Instance = "rt-sql-names"
+	// s103Restarts is more operations than the rows of a server make before the
+	// round trip, so a counter that starts over reaches the old names.
+	s103Restarts = 40
+)
+
+// sqlPostgres is the smallest instance the operation rows insert.
+func sqlPostgres(name string) *sqladmin.DatabaseInstance {
+	return &sqladmin.DatabaseInstance{
+		Name: name, DatabaseVersion: "POSTGRES_15", Region: gcpRegion, Settings: &sqladmin.Settings{Tier: "db-f1-micro"},
+	}
+}
+
+// sqlOpCreate inserts an instance and keeps the name of its operation.
+func sqlOpCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	if err := gcpEnsureProject(ctx, e.Inst, gcpProject); err != nil {
+		return nil, err
+	}
+
+	svc, err := sqladmin.NewService(ctx, gcpOpts(e.Inst, "/")...)
+	if err != nil {
+		return nil, err
+	}
+
+	op, err := svc.Instances.Insert(gcpProject, sqlPostgres(s73Instance)).Context(ctx).Do()
+	if err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"operation": op.Name}, nil
+}
+
+// sqlOpWant is what sqlOpCreate wrote, as sqlOpRead reports it.
+func sqlOpWant() servetest.Observed {
+	return servetest.Observed{
+		"operation.operationType": `"CREATE"`,
+		"operation.status":        `"DONE"`,
+		"operation.targetId":      `"rt-sql-op"`,
+		"operation.targetProject": `"cloudemu-local"`,
+	}
+}
+
+func sqlOpRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	svc, err := sqladmin.NewService(ctx, gcpOpts(e.Inst, "/")...)
+	if err != nil {
+		return nil, err
+	}
+
+	op, err := svc.Operations.Get(gcpProject, r["operation"]).Context(ctx).Do()
+	if err != nil {
+		return nil, fmt.Errorf("operation %s: %w", r["operation"], notFound(err))
+	}
+
+	obs := servetest.Observed{}
+
+	return obs, observe(obs, "operation", op)
+}
+
+// sqlNamesCreate inserts an instance and restarts it, so two operation names
+// are taken before the round trip.
+func sqlNamesCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	if err := gcpEnsureProject(ctx, e.Inst, gcpProject); err != nil {
+		return nil, err
+	}
+
+	names, err := sqlInsertAndRestart(ctx, e, s103Instance, 1)
+	if err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"operations": strings.Join(names, " ")}, nil
+}
+
+// sqlInsertAndRestart inserts the instance name, restarts s103Instance the
+// given number of times and returns the names of all operations.
+func sqlInsertAndRestart(ctx context.Context, e *servetest.Env, name string, restarts int) ([]string, error) {
+	svc, err := sqladmin.NewService(ctx, gcpOpts(e.Inst, "/")...)
+	if err != nil {
+		return nil, err
+	}
+
+	insert, err := svc.Instances.Insert(gcpProject, sqlPostgres(name)).Context(ctx).Do()
+	if err != nil {
+		return nil, err
+	}
+
+	names := []string{insert.Name}
+
+	for range restarts {
+		restart, err := svc.Instances.Restart(gcpProject, s103Instance).Context(ctx).Do()
+		if err != nil {
+			return nil, err
+		}
+
+		names = append(names, restart.Name)
+	}
+
+	return names, nil
+}
+
+// sqlNamesWant is what sqlNamesCreate wrote, as sqlNamesRead reports it.
+func sqlNamesWant() servetest.Observed {
+	return servetest.Observed{"instance.name": `"rt-sql-names"`}
+}
+
+func sqlNamesRead(ctx context.Context, e *servetest.Env, _ servetest.Ref) (servetest.Observed, error) {
+	return sqlRead(ctx, e, servetest.Ref{"instance": s103Instance})
+}
+
+// sqlNamesCheck makes the same calls again: none may answer with an operation
+// name from before the round trip.
+func sqlNamesCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) error {
+	names, err := sqlInsertAndRestart(ctx, e, s103Instance+"-2", s103Restarts)
+	if err != nil {
+		return err
+	}
+
+	return namesNotReused(strings.Fields(r["operations"]), names)
+}
+
+// namesNotReused fails when one of names is also in before.
+func namesNotReused(before, names []string) error {
+	for _, name := range names {
+		if slices.Contains(before, name) {
+			return fmt.Errorf("%w: name reused: %s was an operation before the round trip", errMismatch, name)
+		}
+	}
+
+	return nil
 }
 
 const s79Project = "rt-crm-project"
