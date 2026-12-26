@@ -402,6 +402,15 @@ A pull request may not remove a test to get green. A test function or a CI row t
 | Test | Owner decision |
 |---|---|
 | `providers/gcp/composer:TestGetOperationUnknownIsDone` | 26: an unknown operation is 404, not done (WS2-08) |
+| `server/aws:TestCodeArtifactWinsBeforeS3AndLeavesSiblingsAlone` | 26: every request now goes through the declared routes; TestRoutingGolden checks the same requests (WS3-21) |
+| `server/aws:TestDeclaredRoutesMatchGolden` | 26: every request now goes through the declared routes; TestRoutingGolden checks the same requests (WS3-21) |
+| `server/aws:TestDeclaredRoutesMatchQueryDispatch` | 26: TestGuardAWSQueryRoutesByService and TestRoutingGolden check the same actions (WS3-21) |
+| `server/aws:TestDescribeEventsRoutedByCredentialScope` | 26: every request now goes through the declared routes; TestRoutingGolden checks the same requests (WS3-21) |
+| `server/aws:TestMatchesLeaveBodyIntact` | 26: TestRoutesLeaveBodyIntact checks the same bodies through the router (WS3-21) |
+| `server/aws:TestQueryProtocolHandlersWinBeforeEC2` | 26: every request now goes through the declared routes; TestRoutingGolden checks the same requests (WS3-21) |
+| `server/aws:TestRESTHandlersWinBeforeS3` | 26: every request now goes through the declared routes; TestRoutingGolden checks the same requests (WS3-21) |
+| `server/azure:TestDeclaredRoutesMatchGolden` | 26: every request now goes through the declared routes; TestRoutingGolden checks the same requests (WS3-21) |
+| `server/azure:TestSpecificHandlersWinBeforeBlobFallback` | 26: every request now goes through the declared routes; TestRoutingGolden checks the same requests (WS3-21) |
 | `server/gcp/alloydb:TestHandlerClaimsOperationsWhenStandalone` | 26: the services no longer keep their own operations, the shared registry answers (WS2-07) |
 | `server/gcp/artifactregistry:TestHandlerClaimsOperationsWhenStandalone` | 26: the services no longer keep their own operations, the shared registry answers (WS2-07) |
 | `server/gcp/backupdr:TestGAPICDeleteWaitStandalone` | 26: the service no longer keeps its own operations, the shared registry answers (WS2-08) |
@@ -409,6 +418,14 @@ A pull request may not remove a test to get green. A test function or a CI row t
 | `server/gcp/eventarc:TestHandlerClaimsOperationsWhenStandalone` | 26: the services no longer keep their own operations, the shared registry answers (WS2-07) |
 | `server/gcp/memorystore:TestHandlerClaimsOperationsWhenStandalone` | 26: the services no longer keep their own operations, the shared registry answers (WS2-07) |
 | `server/gcp/memorystore:TestStandaloneOperationPoll` | 26: the services no longer keep their own operations, the shared registry answers (WS2-07) |
+| `server/gcp:TestDeclaredRoutesMatchGolden` | 26: every request now goes through the declared routes; TestRoutingGolden checks the same requests (WS3-21) |
+| `server/gcp:TestGKEUnknownSubresource404` | 26: an unknown path is 501 UNIMPLEMENTED; TestGKEUnknownSubresource (WS3-21) |
+| `server/gcp:TestMatchesLeaveBodyIntact` | 26: TestRoutesLeaveBodyIntact checks the same bodies through the router (WS3-21) |
+| `server/gcp:TestSpecificHandlersWinBeforeFirestore` | 26: every request now goes through the declared routes; TestRoutingGolden checks the same requests (WS3-21) |
+| `server/oci:TestDeclaredRoutesMatchGolden` | 26: every request now goes through the declared routes; TestRoutingGolden checks the same requests (WS3-21) |
+| `server/oci:TestMatchesLeaveBodyIntact` | 26: TestRoutesLeaveBodyIntact checks the same bodies through the router (WS3-21) |
+| `server/serverkit:TestDeclaredRoutesMatchGolden` | 26: TestKubernetesRoutesMatchGolden checks the same rows (WS3-21) |
+| `server:TestRouterDecidesBeforeMatches` | 26: the hook is gone; TestQueryRoutes and TestUnclaimedRequestAnswersNotImplemented (WS3-21, WS3-22) |
 
 ## Planned guards
 
