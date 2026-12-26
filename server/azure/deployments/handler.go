@@ -53,6 +53,13 @@ const (
 	pageSize = 100
 )
 
+// The driver's what-if types.
+type (
+	whatIfResult   = driver.WhatIfResult
+	whatIfChange   = driver.WhatIfChange
+	propertyChange = driver.PropertyChange
+)
+
 // Backend is what the handler needs of the deployment provider: the deployment
 // operations, and the lookups the engine makes while it runs one.
 type Backend interface {

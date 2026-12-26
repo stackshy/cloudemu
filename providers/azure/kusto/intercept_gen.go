@@ -9,6 +9,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/features/intercept"
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/kusto/driver"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
@@ -34,10 +35,13 @@ func (a *API) CreateOrUpdateCluster(ctx context.Context, arg1 driver.ClusterRef,
 		return a.Mock.CreateOrUpdateCluster(ctx, arg1, in)
 	}
 
-	return intercept.Call2(ctx, a.chain, config.Op{Service: "kusto", Native: a.native, Operation: "CreateOrUpdateCluster", CanFail: true},
+	return intercept.Call2Op(ctx, a.chain, config.Op{Service: "kusto", Native: a.native, Operation: "CreateOrUpdateCluster", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"ref": arg1, "in": in} },
 		func(ctx context.Context) (*driver.Cluster, bool, error) {
 			return a.Mock.CreateOrUpdateCluster(ctx, arg1, in)
+		},
+		func(ctx context.Context, out *driver.Cluster, out2 bool) (opdriver.Start, bool) {
+			return a.Mock.createOrUpdateClusterOperation(ctx, arg1, in, out, out2)
 		})
 }
 
@@ -49,10 +53,13 @@ func (a *API) CreateOrUpdateDatabase(ctx context.Context, cluster driver.Cluster
 		return a.Mock.CreateOrUpdateDatabase(ctx, cluster, name, in)
 	}
 
-	return intercept.Call2(ctx, a.chain, config.Op{Service: "kusto", Native: a.native, Operation: "CreateOrUpdateDatabase", CanFail: true},
+	return intercept.Call2Op(ctx, a.chain, config.Op{Service: "kusto", Native: a.native, Operation: "CreateOrUpdateDatabase", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"cluster": cluster, "name": name, "in": in} },
 		func(ctx context.Context) (*driver.Database, bool, error) {
 			return a.Mock.CreateOrUpdateDatabase(ctx, cluster, name, in)
+		},
+		func(ctx context.Context, out *driver.Database, out2 bool) (opdriver.Start, bool) {
+			return a.Mock.createOrUpdateDatabaseOperation(ctx, cluster, name, in, out, out2)
 		})
 }
 
@@ -64,9 +71,12 @@ func (a *API) DeleteCluster(ctx context.Context, arg1 driver.ClusterRef) (bool, 
 		return a.Mock.DeleteCluster(ctx, arg1)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "kusto", Native: a.native, Operation: "DeleteCluster", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "kusto", Native: a.native, Operation: "DeleteCluster", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"ref": arg1} },
-		func(ctx context.Context) (bool, error) { return a.Mock.DeleteCluster(ctx, arg1) })
+		func(ctx context.Context) (bool, error) { return a.Mock.DeleteCluster(ctx, arg1) },
+		func(ctx context.Context, out bool) (opdriver.Start, bool) {
+			return a.Mock.deleteClusterOperation(ctx, arg1, out)
+		})
 }
 
 func (a *API) DeleteDatabase(ctx context.Context, cluster driver.ClusterRef, name string) (bool, error) {
@@ -77,9 +87,12 @@ func (a *API) DeleteDatabase(ctx context.Context, cluster driver.ClusterRef, nam
 		return a.Mock.DeleteDatabase(ctx, cluster, name)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "kusto", Native: a.native, Operation: "DeleteDatabase", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "kusto", Native: a.native, Operation: "DeleteDatabase", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"cluster": cluster, "name": name} },
-		func(ctx context.Context) (bool, error) { return a.Mock.DeleteDatabase(ctx, cluster, name) })
+		func(ctx context.Context) (bool, error) { return a.Mock.DeleteDatabase(ctx, cluster, name) },
+		func(ctx context.Context, out bool) (opdriver.Start, bool) {
+			return a.Mock.deleteDatabaseOperation(ctx, cluster, name, out)
+		})
 }
 
 func (a *API) GetCluster(ctx context.Context, arg1 driver.ClusterRef) (*driver.Cluster, error) {
@@ -187,9 +200,10 @@ func (a *API) StartCluster(ctx context.Context, arg1 driver.ClusterRef) error {
 		return a.Mock.StartCluster(ctx, arg1)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "kusto", Native: a.native, Operation: "StartCluster", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "kusto", Native: a.native, Operation: "StartCluster", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"ref": arg1} },
-		func(ctx context.Context) error { return a.Mock.StartCluster(ctx, arg1) })
+		func(ctx context.Context) error { return a.Mock.StartCluster(ctx, arg1) },
+		func(ctx context.Context) (opdriver.Start, bool) { return a.Mock.startClusterOperation(ctx, arg1) })
 }
 
 func (a *API) StopCluster(ctx context.Context, arg1 driver.ClusterRef) error {
@@ -200,9 +214,10 @@ func (a *API) StopCluster(ctx context.Context, arg1 driver.ClusterRef) error {
 		return a.Mock.StopCluster(ctx, arg1)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "kusto", Native: a.native, Operation: "StopCluster", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "kusto", Native: a.native, Operation: "StopCluster", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"ref": arg1} },
-		func(ctx context.Context) error { return a.Mock.StopCluster(ctx, arg1) })
+		func(ctx context.Context) error { return a.Mock.StopCluster(ctx, arg1) },
+		func(ctx context.Context) (opdriver.Start, bool) { return a.Mock.stopClusterOperation(ctx, arg1) })
 }
 
 func (a *API) UpdateCluster(ctx context.Context, arg1 driver.ClusterRef, in driver.ClusterInput) (*driver.Cluster, error) {
@@ -213,9 +228,12 @@ func (a *API) UpdateCluster(ctx context.Context, arg1 driver.ClusterRef, in driv
 		return a.Mock.UpdateCluster(ctx, arg1, in)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "kusto", Native: a.native, Operation: "UpdateCluster", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "kusto", Native: a.native, Operation: "UpdateCluster", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"ref": arg1, "in": in} },
-		func(ctx context.Context) (*driver.Cluster, error) { return a.Mock.UpdateCluster(ctx, arg1, in) })
+		func(ctx context.Context) (*driver.Cluster, error) { return a.Mock.UpdateCluster(ctx, arg1, in) },
+		func(ctx context.Context, out *driver.Cluster) (opdriver.Start, bool) {
+			return a.Mock.updateClusterOperation(ctx, arg1, in, out)
+		})
 }
 
 func (a *API) UpdateDatabase(ctx context.Context, cluster driver.ClusterRef, name string, in driver.DatabaseInput) (*driver.Database, error) {
@@ -226,9 +244,12 @@ func (a *API) UpdateDatabase(ctx context.Context, cluster driver.ClusterRef, nam
 		return a.Mock.UpdateDatabase(ctx, cluster, name, in)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "kusto", Native: a.native, Operation: "UpdateDatabase", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "kusto", Native: a.native, Operation: "UpdateDatabase", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"cluster": cluster, "name": name, "in": in} },
 		func(ctx context.Context) (*driver.Database, error) {
 			return a.Mock.UpdateDatabase(ctx, cluster, name, in)
+		},
+		func(ctx context.Context, out *driver.Database) (opdriver.Start, bool) {
+			return a.Mock.updateDatabaseOperation(ctx, cluster, name, in, out)
 		})
 }

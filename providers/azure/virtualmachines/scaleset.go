@@ -225,6 +225,8 @@ func (m *Mock) GetScaleSetVM(_ context.Context, subscription, resourceGroup, vms
 
 // DeleteScaleSetVM removes one instance from a scale set and decrements its
 // effective capacity, so a follow-up list reports one fewer VM.
+//
+//cloudemu:operation arm
 func (m *Mock) DeleteScaleSetVM(_ context.Context, subscription, resourceGroup, vmssName, instanceID string) error {
 	key, ok := m.findScaleSetKey(subscription, resourceGroup, vmssName)
 	if !ok {
@@ -259,6 +261,8 @@ func (m *Mock) DeleteScaleSetVM(_ context.Context, subscription, resourceGroup, 
 // PowerScaleSetVM applies a per-instance power action (start / poweroff /
 // deallocate / restart / reimage) to one VM of a scale set, updating its power
 // state. Unknown actions are rejected with InvalidArgument.
+//
+//cloudemu:operation arm
 func (m *Mock) PowerScaleSetVM(_ context.Context, subscription, resourceGroup, vmssName, instanceID, action string) error {
 	key, ok := m.findScaleSetKey(subscription, resourceGroup, vmssName)
 	if !ok {
@@ -298,6 +302,8 @@ func (m *Mock) PowerScaleSetVM(_ context.Context, subscription, resourceGroup, v
 // each affected instance's power state so a subsequent instanceView reflects it.
 // Returns NotFound when the scale set (or a named instance) does not exist and
 // InvalidArgument for an unknown action.
+//
+//cloudemu:operation arm
 func (m *Mock) PowerScaleSet(_ context.Context, subscription, resourceGroup, vmssName, action string, instanceIDs []string) error {
 	key, ok := m.findScaleSetKey(subscription, resourceGroup, vmssName)
 	if !ok {
@@ -426,6 +432,8 @@ func powerStateForAction(action string) (string, error) {
 
 // DeleteScaleSet removes a stored VMSS by name (ARM VMSS Delete). Returns
 // NotFound when no scale set with that name exists.
+//
+//cloudemu:operation arm
 func (m *Mock) DeleteScaleSet(_ context.Context, subscription, resourceGroup, name string) error {
 	key, ok := m.findScaleSetKey(subscription, resourceGroup, name)
 	if !ok || !m.scaleSets.Delete(key) {

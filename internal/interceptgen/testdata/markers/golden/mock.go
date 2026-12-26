@@ -51,5 +51,14 @@ func (*Mock) swapOperation(ctx context.Context, out string, a, b *Item) (opdrive
 	return opdriver.Start{}, false
 }
 
+// Drop returns a value and no error.
+//
+//cloudemu:operation arm
+func (*Mock) Drop(ctx context.Context, id string) bool { return true }
+
+func (*Mock) dropOperation(ctx context.Context, id string, dropped bool) (opdriver.Start, bool) {
+	return opdriver.Start{}, dropped
+}
+
 // Get is not long-running.
 func (*Mock) Get(ctx context.Context, id string) (*Item, error) { return &Item{ID: id}, nil }

@@ -32,6 +32,7 @@ func prefixKey(resourceGroup, name string) string {
 // PrefixLength (both immutable in real Azure) and only refreshes the mutable
 // fields.
 //
+//cloudemu:operation arm
 //nolint:gocritic // hugeParam: prefix mirrors the AzurePublicIPPrefixes driver signature.
 func (m *Mock) PutAzurePublicIPPrefix(
 	_ context.Context, prefix driver.AzurePublicIPPrefix,
@@ -86,6 +87,8 @@ func (m *Mock) GetAzurePublicIPPrefix(
 }
 
 // DeleteAzurePublicIPPrefix removes the prefix, reporting whether it existed.
+//
+//cloudemu:operation arm
 func (m *Mock) DeleteAzurePublicIPPrefix(_ context.Context, resourceGroup, name string) bool {
 	return m.azurePrefixes.Delete(prefixKey(resourceGroup, name))
 }

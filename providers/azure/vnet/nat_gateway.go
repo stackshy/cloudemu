@@ -68,6 +68,8 @@ func applyNATGatewayDefaults(cfg driver.NATGatewayConfig) driver.NATGatewayConfi
 // natGateways.properties.publicIpAddresses). Binding an already-associated
 // allocation is rejected, matching a public IP that can only serve one
 // resource at a time.
+//
+//cloudemu:operation arm
 func (m *Mock) CreateNATGateway(_ context.Context, cfg driver.NATGatewayConfig) (*driver.NATGateway, error) {
 	var vpcID string
 
@@ -150,6 +152,8 @@ func (m *Mock) bindNATGatewayAllocation(allocationID string) (string, error) {
 
 // DeleteNATGateway deletes the NAT gateway with the given ID, freeing any
 // bound Elastic IP allocation so it can be released or reused.
+//
+//cloudemu:operation arm
 func (m *Mock) DeleteNATGateway(_ context.Context, id string) error {
 	var allocationID string
 
@@ -187,6 +191,7 @@ func (m *Mock) DeleteNATGateway(_ context.Context, id string) error {
 // it fully atomic would require nesting the eips store lock inside a
 // natGateways Update callback, which the package deliberately avoids.
 //
+//cloudemu:operation arm
 //nolint:gocritic // hugeParam: cfg mirrors CreateNATGateway's driver signature.
 func (m *Mock) UpdateAzureNATGateway(_ context.Context, id string, cfg driver.NATGatewayConfig) error {
 	cfg = applyNATGatewayDefaults(cfg)

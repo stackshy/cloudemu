@@ -8,6 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
@@ -90,6 +91,36 @@ func (a *API) ListResourceGroups(ctx context.Context, sub string) ([]map[string]
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "resourcegroups", Native: a.native, Operation: "ListResourceGroups", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub} },
 		func(ctx context.Context) ([]map[string]any, error) { return a.Mock.ListResourceGroups(ctx, sub) })
+}
+
+func (a *API) RecordDelete(ctx context.Context, arg1 string, arg2 string, arg3 error) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.RecordDelete(ctx, arg1, arg2, arg3)
+	}
+
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "resourcegroups", Native: a.native, Operation: "RecordDelete", CanFail: true, OpKind: "arm"},
+		func() map[string]any { return map[string]any{"arg1": arg1, "arg2": arg2, "arg3": arg3} },
+		func(ctx context.Context) error { return a.Mock.RecordDelete(ctx, arg1, arg2, arg3) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.recordDeleteOperation(ctx, arg1, arg2, arg3)
+		})
+}
+
+func (a *API) RecordMove(ctx context.Context, arg1 string, arg2 string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.RecordMove(ctx, arg1, arg2)
+	}
+
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "resourcegroups", Native: a.native, Operation: "RecordMove", CanFail: true, OpKind: "arm"},
+		func() map[string]any { return map[string]any{"arg1": arg1, "arg2": arg2} },
+		func(ctx context.Context) error { return a.Mock.RecordMove(ctx, arg1, arg2) },
+		func(ctx context.Context) (opdriver.Start, bool) { return a.Mock.recordMoveOperation(ctx, arg1, arg2) })
 }
 
 func (a *API) UpdateResourceGroup(ctx context.Context, sub string, name string, changes map[string]any) (map[string]any, error) {

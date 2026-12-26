@@ -31,6 +31,7 @@ const (
 // CreateOrUpdateCluster creates a cluster, or replaces the settings of an
 // existing one.
 //
+//cloudemu:operation arm
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
 func (m *Mock) CreateOrUpdateCluster(
 	_ context.Context, ref driver.ClusterRef, in driver.ClusterInput,
@@ -101,6 +102,7 @@ func (m *Mock) nameTaken(name, location string) bool {
 // UpdateCluster replaces the settings in given. ARM replaces the tags as a
 // whole.
 //
+//cloudemu:operation arm
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
 func (m *Mock) UpdateCluster(_ context.Context, ref driver.ClusterRef, in driver.ClusterInput) (*driver.Cluster, error) {
 	return m.mutateCluster(ref, func(c *driver.Cluster) error {
@@ -158,16 +160,22 @@ func (m *Mock) ListClusters(_ context.Context, subscription, resourceGroup strin
 }
 
 // DeleteCluster deletes a cluster with its databases.
+//
+//cloudemu:operation arm
 func (m *Mock) DeleteCluster(_ context.Context, ref driver.ClusterRef) (bool, error) {
 	return m.clusters.Delete(clusterKey(ref)), nil
 }
 
 // StartCluster sets a cluster to Running.
+//
+//cloudemu:operation arm
 func (m *Mock) StartCluster(_ context.Context, ref driver.ClusterRef) error {
 	return m.setState(ref, driver.StateRunning)
 }
 
 // StopCluster sets a cluster to Stopped.
+//
+//cloudemu:operation arm
 func (m *Mock) StopCluster(_ context.Context, ref driver.ClusterRef) error {
 	return m.setState(ref, driver.StateStopped)
 }

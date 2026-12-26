@@ -135,6 +135,7 @@ func (m *Mock) publicAddress(allocID string) string {
 
 // AllocateAddress allocates a new public IP address.
 //
+//cloudemu:operation arm
 //nolint:gocritic // hugeParam: cfg is passed by value to satisfy the Networking driver interface.
 func (m *Mock) AllocateAddress(
 	_ context.Context, cfg driver.ElasticIPConfig,
@@ -177,6 +178,7 @@ func (m *Mock) AllocateAddress(
 // CreateOrUpdate PUT mutates the resource instead of minting a duplicate. The
 // allocation id, address and any existing association are preserved.
 //
+//cloudemu:operation arm
 //nolint:gocritic // hugeParam: cfg mirrors AllocateAddress's driver signature.
 func (m *Mock) UpdateAzurePublicIP(_ context.Context, allocationID string, cfg driver.ElasticIPConfig) error {
 	cfg = applyPublicIPDefaults(cfg)
@@ -219,6 +221,8 @@ func clearEIPAssociation(e *eipData) *eipData {
 // ReleaseAddress releases a public IP address. The still-associated guard and
 // the delete run in one locked span via UpdateOrDelete, so the address cannot
 // be associated between the check and the delete (no check-then-act race).
+//
+//cloudemu:operation arm
 func (m *Mock) ReleaseAddress(
 	_ context.Context, allocationID string,
 ) error {

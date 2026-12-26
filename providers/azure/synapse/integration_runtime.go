@@ -20,6 +20,8 @@ func integrationRuntimes() childKind[driver.IntegrationRuntime] {
 }
 
 // CreateOrUpdateIntegrationRuntime creates or replaces an integration runtime.
+//
+//cloudemu:operation arm
 func (m *Mock) CreateOrUpdateIntegrationRuntime(
 	_ context.Context, ws driver.WorkspaceRef, name string, properties json.RawMessage,
 ) (*driver.IntegrationRuntime, error) {
@@ -36,6 +38,8 @@ func (m *Mock) GetIntegrationRuntime(
 }
 
 // DeleteIntegrationRuntime deletes an integration runtime.
+//
+//cloudemu:operation arm
 func (m *Mock) DeleteIntegrationRuntime(_ context.Context, ws driver.WorkspaceRef, name string) (bool, error) {
 	return deleteChild(m, integrationRuntimes(), ws, name)
 }
@@ -48,6 +52,8 @@ func (m *Mock) ListIntegrationRuntimes(_ context.Context, ws driver.WorkspaceRef
 
 // StartIntegrationRuntime starts an integration runtime and returns its
 // status.
+//
+//cloudemu:operation arm
 func (m *Mock) StartIntegrationRuntime(
 	_ context.Context, ws driver.WorkspaceRef, name string,
 ) (*driver.IntegrationRuntimeStatus, error) {
@@ -63,6 +69,8 @@ func (m *Mock) StartIntegrationRuntime(
 
 // StopIntegrationRuntime stops an integration runtime. A read of a runtime
 // reports no run state, so there is nothing to record.
+//
+//cloudemu:operation arm
 func (m *Mock) StopIntegrationRuntime(_ context.Context, ws driver.WorkspaceRef, name string) error {
 	_, err := getChild(m, integrationRuntimes(), ws, name)
 

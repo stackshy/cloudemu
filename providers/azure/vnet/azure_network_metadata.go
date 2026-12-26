@@ -15,6 +15,8 @@ var _ driver.AzureNetworkMetadata = (*Mock)(nil)
 // is assigned on first write and preserved across every later PUT (a repeat
 // ARM CreateOrUpdate is a full replace of the other fields, but the identity
 // GUID must survive), matching how network interfaces preserve theirs.
+//
+//cloudemu:operation arm
 func (m *Mock) PutAzureVNetMetadata(_ context.Context, id string, meta driver.AzureVNetMetadata) error {
 	if existing, ok := m.azureVNetMeta.Get(id); ok && existing.ResourceGUID != "" {
 		meta.ResourceGUID = existing.ResourceGUID
@@ -47,6 +49,8 @@ func (m *Mock) DeleteAzureVNetMetadata(_ context.Context, id string) {
 // custom security rules) for the security group with the given driver id.
 // ResourceGUID is assigned on first write and preserved across every later
 // PUT, matching PutAzureVNetMetadata.
+//
+//cloudemu:operation arm
 func (m *Mock) PutAzureNSGMetadata(_ context.Context, id string, meta driver.AzureNSGMetadata) error {
 	if err := driver.ValidateAzureNSGRules(meta.SecurityRules); err != nil {
 		return err
@@ -83,6 +87,7 @@ func (m *Mock) DeleteAzureNSGMetadata(_ context.Context, id string) {
 // name via an atomic read-modify-write on the stored metadata, leaving every
 // sibling rule untouched. This is the SecurityRules sub-resource CRUD's mutation.
 //
+//cloudemu:operation arm
 //nolint:gocritic,dupl // hugeParam: fixed interface sig; dupl: parallels UpsertAzureRoute's COW clone-one-subresource shape by design.
 func (m *Mock) UpsertAzureNSGRule(_ context.Context, id string, rule driver.AzureNSGRule) (driver.AzureNSGMetadata, error) {
 	var (
@@ -130,6 +135,8 @@ func (m *Mock) UpsertAzureNSGRule(_ context.Context, id string, rule driver.Azur
 
 // DeleteAzureNSGRule removes a single custom security rule by name via an
 // atomic read-modify-write, leaving every sibling rule untouched.
+//
+//cloudemu:operation arm
 func (m *Mock) DeleteAzureNSGRule(_ context.Context, id, ruleName string) error {
 	ruleMissing := false
 
@@ -167,6 +174,8 @@ func (m *Mock) DeleteAzureNSGRule(_ context.Context, id, ruleName string) error 
 // PutAzureRouteTableMetadata stores the Azure-only route-table fields (region,
 // routes and user tags) for the route table with the given driver id, replacing
 // any previously stored metadata.
+//
+//cloudemu:operation arm
 func (m *Mock) PutAzureRouteTableMetadata(_ context.Context, id string, meta driver.AzureRouteTableMetadata) error {
 	m.azureRouteTableMeta.Set(id, cloneRouteTableMeta(meta))
 	return nil
@@ -193,6 +202,7 @@ func (m *Mock) DeleteAzureRouteTableMetadata(_ context.Context, id string) {
 // route (and the table's other fields) untouched. This is the routes sub-resource
 // CRUD's mutation.
 //
+//cloudemu:operation arm
 //nolint:dupl // parallels UpsertAzureNSGRule: the same COW clone-and-mutate-one-subresource shape over a distinct metadata type by design.
 func (m *Mock) UpsertAzureRoute(_ context.Context, id string, route driver.AzureRoute) (driver.AzureRouteTableMetadata, error) {
 	var updated driver.AzureRouteTableMetadata
@@ -229,6 +239,8 @@ func (m *Mock) UpsertAzureRoute(_ context.Context, id string, route driver.Azure
 
 // DeleteAzureRoute removes a single route by name via an atomic
 // read-modify-write, leaving every sibling route untouched.
+//
+//cloudemu:operation arm
 func (m *Mock) DeleteAzureRoute(_ context.Context, id, routeName string) error {
 	routeMissing := false
 

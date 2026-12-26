@@ -52,6 +52,8 @@ func nicKey(resourceGroup, name string) string {
 // CreateOrUpdateNetworkInterface creates a NIC or updates it in place. It is
 // idempotent by (resourceGroup, name): a second PUT to the same pair updates
 // the existing interface rather than creating a duplicate, matching ARM.
+//
+//cloudemu:operation arm
 func (m *Mock) CreateOrUpdateNetworkInterface(
 	ctx context.Context, resourceGroup, name string, cfg driver.AzureNICConfig,
 ) (*driver.AzureNIC, error) {
@@ -129,6 +131,8 @@ func (m *Mock) GetNetworkInterface(_ context.Context, resourceGroup, name string
 
 // DeleteNetworkInterface removes a NIC. A NIC attached to a VM cannot be
 // deleted, matching ARM's 400 NicInUse.
+//
+//cloudemu:operation arm
 func (m *Mock) DeleteNetworkInterface(_ context.Context, resourceGroup, name string) error {
 	m.nicMu.Lock()
 	defer m.nicMu.Unlock()

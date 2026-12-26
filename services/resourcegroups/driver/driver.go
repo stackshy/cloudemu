@@ -21,6 +21,9 @@ type ResourceGroups interface {
 	// DeleteResourceGroup deletes the group record, not the resources in it, and
 	// reports whether the group existed.
 	DeleteResourceGroup(ctx context.Context, subscription, name string) (bool, error)
+	// RecordMove is called once resources of the group moved, or were checked for a
+	// move.
+	RecordMove(ctx context.Context, subscription, name string) error
 	// ListResourceGroups lists a subscription's groups, ordered by name.
 	ListResourceGroups(ctx context.Context, subscription string) ([]map[string]any, error)
 }

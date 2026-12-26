@@ -15,15 +15,6 @@ const (
 	propertyArray  = "Array"
 )
 
-// propertyChange is one WhatIfPropertyChange.
-type propertyChange struct {
-	Path               string           `json:"path"`
-	PropertyChangeType string           `json:"propertyChangeType"`
-	Before             any              `json:"before,omitempty"`
-	After              any              `json:"after,omitempty"`
-	Children           []propertyChange `json:"children,omitempty"`
-}
-
 // diffDesired lists the changes deploying desired would make to before. Only
 // the properties desired sets are compared; nested objects flatten into
 // dotted paths and arrays report per-index children, as ARM's delta does.

@@ -21,6 +21,8 @@ type routeTableData struct {
 }
 
 // CreateRouteTable creates a route table for the specified VNet.
+//
+//cloudemu:operation arm
 func (m *Mock) CreateRouteTable(_ context.Context, cfg driver.RouteTableConfig) (*driver.RouteTable, error) {
 	if cfg.VPCID == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "VNet ID is required")
@@ -53,6 +55,8 @@ func (m *Mock) CreateRouteTable(_ context.Context, cfg driver.RouteTableConfig) 
 }
 
 // DeleteRouteTable deletes the route table with the given ID.
+//
+//cloudemu:operation arm
 func (m *Mock) DeleteRouteTable(_ context.Context, id string) error {
 	if !m.routeTables.Delete(id) {
 		return cerrors.Newf(cerrors.NotFound, "route table %q not found", id)

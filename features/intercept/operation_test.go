@@ -296,6 +296,12 @@ func TestOperationStageHelpers(t *testing.T) {
 
 			return []any{a}, err
 		}, `["a"]`},
+		{"Call1NOp", func(c *intercept.Chain, _ error) ([]any, error) {
+			a := intercept.Call1NOp(ctx, c, op, nil, func(context.Context) string { return "a" },
+				func(_ context.Context, a string) (opdriver.Start, bool) { return start(a) })
+
+			return []any{a}, nil
+		}, `["a"]`},
 		{"Call2Op", func(c *intercept.Chain, fail error) ([]any, error) {
 			a, b, err := intercept.Call2Op(ctx, c, op, nil, func(context.Context) (string, int, error) { return "a", 2, fail },
 				func(_ context.Context, a string, b int) (opdriver.Start, bool) { return start(a, b) })
@@ -311,7 +317,7 @@ func TestOperationStageHelpers(t *testing.T) {
 			plain, err := tc.call(nil, nil)
 			require.NoError(t, err)
 
-			if tc.name != "Call0Op" {
+			if tc.name != "Call0Op" && tc.name != "Call1NOp" {
 				_, err = tc.call(records, boom)
 				require.ErrorIs(t, err, boom)
 			}

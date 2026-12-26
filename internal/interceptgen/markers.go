@@ -149,7 +149,9 @@ func prepareOperation(m *driverscan.Method, pm *method, om *opMethod, imports *i
 }
 
 // recordingHelpers returns the intercept functions that record an operation.
-func recordingHelpers() []string { return []string{"Call0Op", "CallEOp", "Call1Op", "Call2Op"} }
+func recordingHelpers() []string {
+	return []string{"Call0Op", "CallEOp", "Call1Op", "Call1NOp", "Call2Op"}
+}
 
 // valueResults is pm's result list without the error.
 func valueResults(pm *method) []string {

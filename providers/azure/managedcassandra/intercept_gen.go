@@ -9,6 +9,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/features/intercept"
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	mcdriver "github.com/stackshy/cloudemu/v2/services/managedcassandra/driver"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
@@ -75,9 +76,12 @@ func (a *API) DeallocateCluster(ctx context.Context, rg string, name string) (*m
 		return a.Mock.DeallocateCluster(ctx, rg, name)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "managedcassandra", Native: a.native, Operation: "DeallocateCluster", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "managedcassandra", Native: a.native, Operation: "DeallocateCluster", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"rg": rg, "name": name} },
-		func(ctx context.Context) (*mcdriver.Cluster, error) { return a.Mock.DeallocateCluster(ctx, rg, name) })
+		func(ctx context.Context) (*mcdriver.Cluster, error) { return a.Mock.DeallocateCluster(ctx, rg, name) },
+		func(ctx context.Context, out *mcdriver.Cluster) (opdriver.Start, bool) {
+			return a.Mock.deallocateClusterOperation(ctx, rg, name, out)
+		})
 }
 
 func (a *API) DeleteCluster(ctx context.Context, rg string, name string) error {
@@ -142,9 +146,12 @@ func (a *API) InvokeCommand(ctx context.Context, rg string, name string, command
 		return a.Mock.InvokeCommand(ctx, rg, name, command, host)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "managedcassandra", Native: a.native, Operation: "InvokeCommand", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "managedcassandra", Native: a.native, Operation: "InvokeCommand", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"rg": rg, "name": name, "command": command, "host": host} },
-		func(ctx context.Context) (string, error) { return a.Mock.InvokeCommand(ctx, rg, name, command, host) })
+		func(ctx context.Context) (string, error) { return a.Mock.InvokeCommand(ctx, rg, name, command, host) },
+		func(ctx context.Context, out string) (opdriver.Start, bool) {
+			return a.Mock.invokeCommandOperation(ctx, rg, name, command, host, out)
+		})
 }
 
 func (a *API) ListClustersByResourceGroup(ctx context.Context, rg string) ([]mcdriver.Cluster, error) {
@@ -198,9 +205,12 @@ func (a *API) StartCluster(ctx context.Context, rg string, name string) (*mcdriv
 		return a.Mock.StartCluster(ctx, rg, name)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "managedcassandra", Native: a.native, Operation: "StartCluster", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "managedcassandra", Native: a.native, Operation: "StartCluster", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"rg": rg, "name": name} },
-		func(ctx context.Context) (*mcdriver.Cluster, error) { return a.Mock.StartCluster(ctx, rg, name) })
+		func(ctx context.Context) (*mcdriver.Cluster, error) { return a.Mock.StartCluster(ctx, rg, name) },
+		func(ctx context.Context, out *mcdriver.Cluster) (opdriver.Start, bool) {
+			return a.Mock.startClusterOperation(ctx, rg, name, out)
+		})
 }
 
 func (a *API) UpdateCluster(ctx context.Context, rg string, name string, patch mcdriver.ClusterPatch) (*mcdriver.Cluster, error) {

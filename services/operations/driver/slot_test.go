@@ -47,3 +47,13 @@ func TestSlotOfInnerRequest(t *testing.T) {
 	_, ok := opdriver.SlotFrom(outer).Operation()
 	assert.False(t, ok)
 }
+
+func TestWithoutSlot(t *testing.T) {
+	ctx := opdriver.WithSlot(context.Background())
+
+	assert.False(t, opdriver.SlotFrom(opdriver.WithoutSlot(ctx)).Fill(opdriver.Operation{Name: "inner"}))
+
+	_, filled := opdriver.SlotFrom(ctx).Operation()
+	assert.False(t, filled, "an inner call must not fill the request's slot")
+	assert.True(t, opdriver.SlotFrom(ctx).Fill(opdriver.Operation{Name: "outer"}))
+}

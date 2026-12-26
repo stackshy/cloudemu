@@ -9,6 +9,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/features/intercept"
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
@@ -60,10 +61,13 @@ func (a *API) CreateOrUpdateAzureLoadBalancer(ctx context.Context, rg string, na
 		return a.Mock.CreateOrUpdateAzureLoadBalancer(ctx, rg, name, lb)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "CreateOrUpdateAzureLoadBalancer", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "CreateOrUpdateAzureLoadBalancer", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"rg": rg, "name": name, "lb": lb} },
 		func(ctx context.Context) (*driver.AzureLoadBalancer, error) {
 			return a.Mock.CreateOrUpdateAzureLoadBalancer(ctx, rg, name, lb)
+		},
+		func(ctx context.Context, out *driver.AzureLoadBalancer) (opdriver.Start, bool) {
+			return a.Mock.createOrUpdateAzureLoadBalancerOperation(ctx, rg, name, lb, out)
 		})
 }
 
@@ -384,10 +388,13 @@ func (a *API) UpsertAzureLBBackendPool(ctx context.Context, rg string, name stri
 		return a.Mock.UpsertAzureLBBackendPool(ctx, rg, name, poolName)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "UpsertAzureLBBackendPool", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "UpsertAzureLBBackendPool", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"rg": rg, "name": name, "poolName": poolName} },
 		func(ctx context.Context) (*driver.AzureLoadBalancer, error) {
 			return a.Mock.UpsertAzureLBBackendPool(ctx, rg, name, poolName)
+		},
+		func(ctx context.Context, out *driver.AzureLoadBalancer) (opdriver.Start, bool) {
+			return a.Mock.upsertAzureLBBackendPoolOperation(ctx, rg, name, poolName, out)
 		})
 }
 
@@ -399,11 +406,14 @@ func (a *API) UpsertAzureLBNatRule(ctx context.Context, rg string, name string, 
 		return a.Mock.UpsertAzureLBNatRule(ctx, rg, name, natRuleName, rule)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "UpsertAzureLBNatRule", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "UpsertAzureLBNatRule", CanFail: true, OpKind: "arm"},
 		func() map[string]any {
 			return map[string]any{"rg": rg, "name": name, "natRuleName": natRuleName, "rule": rule}
 		},
 		func(ctx context.Context) (*driver.AzureLoadBalancer, error) {
 			return a.Mock.UpsertAzureLBNatRule(ctx, rg, name, natRuleName, rule)
+		},
+		func(ctx context.Context, out *driver.AzureLoadBalancer) (opdriver.Start, bool) {
+			return a.Mock.upsertAzureLBNatRuleOperation(ctx, rg, name, natRuleName, rule, out)
 		})
 }

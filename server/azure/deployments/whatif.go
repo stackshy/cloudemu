@@ -25,22 +25,6 @@ const (
 	resultFormatIDOnly = "ResourceIdOnly"
 )
 
-// whatIfResult is the WhatIfOperationResult a what-if poll returns.
-type whatIfResult struct {
-	Status     string `json:"status"`
-	Properties struct {
-		Changes []whatIfChange `json:"changes"`
-	} `json:"properties"`
-}
-
-type whatIfChange struct {
-	ResourceID string           `json:"resourceId"`
-	ChangeType string           `json:"changeType"`
-	Before     map[string]any   `json:"before,omitempty"`
-	After      map[string]any   `json:"after,omitempty"`
-	Delta      []propertyChange `json:"delta,omitempty"`
-}
-
 // startWhatIf previews a deployment. Each template resource is Create when it
 // does not exist, and otherwise NoChange or Modify by comparing the template's
 // properties with the resource as it is now (properties the template does not
