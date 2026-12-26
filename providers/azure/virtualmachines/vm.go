@@ -1111,6 +1111,30 @@ func (m *Mock) AssessPatches(_ context.Context, instanceID string) (time.Time, e
 	return m.opts.Clock.Now().UTC(), nil
 }
 
+// RunCommand runs a command in the guest of an instance. No guest is modeled,
+// so it prints nothing.
+//
+//cloudemu:operation arm
+func (m *Mock) RunCommand(_ context.Context, instanceID string) (*driver.AzureCommandOutput, error) {
+	if !m.instances.Has(instanceID) {
+		return nil, cerrors.Newf(cerrors.NotFound, "instance %q not found", instanceID)
+	}
+
+	return &driver.AzureCommandOutput{}, nil
+}
+
+// Reapply provisions an instance against its model again, which leaves it as
+// it is.
+//
+//cloudemu:operation arm
+func (m *Mock) Reapply(_ context.Context, instanceID string) error {
+	if !m.instances.Has(instanceID) {
+		return cerrors.Newf(cerrors.NotFound, "instance %q not found", instanceID)
+	}
+
+	return nil
+}
+
 // DescribeInstances returns instances matching the given IDs and filters.
 func (m *Mock) DescribeInstances(
 	_ context.Context, instanceIDs []string, filters []driver.DescribeFilter, _ ...driver.DescribeInstancesOptions,

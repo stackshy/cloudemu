@@ -14,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -373,7 +374,7 @@ func TestAzureDriverlessHandlerStateSurvivesRestore(t *testing.T) {
 }
 
 // TestAzureOperationPollSurvivesRestore: an operation issued before a snapshot
-// still polls after the restore instead of reading as unknown.
+// still polls after the restore, from its record in the provider.
 func TestAzureOperationPollSurvivesRestore(t *testing.T) {
 	const (
 		rg     = "/subscriptions/00000000-0000-0000-0000-0000000000af/resourceGroups/rg1"
@@ -393,7 +394,12 @@ func TestAzureOperationPollSurvivesRestore(t *testing.T) {
 		t.Fatalf("DELETE = %d, Location %q", rec.Code, loc)
 	}
 
-	path := strings.TrimPrefix(loc, "http://example.com")
+	poll, err := url.Parse(loc)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	path := poll.RequestURI()
 
 	for _, order := range []string{"server before restore", "server after restore"} {
 		dst := cloudemu.NewAzure()
@@ -407,6 +413,10 @@ func TestAzureOperationPollSurvivesRestore(t *testing.T) {
 
 		if dstSrv == nil {
 			dstSrv = azureserver.NewFromProvider(dst)
+		}
+
+		if op, err := dst.Operations.GetOperation(t.Context(), poll.Path); err != nil || op.Err != nil {
+			t.Errorf("%s: record %s = %+v, %v", order, poll.Path, op, err)
 		}
 
 		if code, body := doWire(t, dstSrv, wireCall{method: http.MethodGet, path: path}); code != http.StatusOK {

@@ -151,7 +151,7 @@ func (h *Handler) putJob(w http.ResponseWriter, r *http.Request, rp *azurearm.Re
 		return
 	}
 
-	writePut(w, r, rp, created, job.Location, toJobResponse(&job))
+	writePut(w, r, created, toJobResponse(&job))
 }
 
 func (h *Handler) patchJob(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {

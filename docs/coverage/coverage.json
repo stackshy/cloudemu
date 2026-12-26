@@ -18095,6 +18095,21 @@
     "providers": {}
   },
   {
+    "service": "operations-azure",
+    "interface": "provider-native",
+    "operations": [
+      {
+        "name": "GetOperationResult"
+      },
+      {
+        "name": "GetOperationStatus"
+      }
+    ],
+    "providers": {
+      "azure": "Operations"
+    }
+  },
+  {
     "service": "parameterstore",
     "interface": "ParameterStore",
     "operations": [

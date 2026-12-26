@@ -32,11 +32,11 @@ import (
 	"context"
 	"net/http"
 	"strings"
-	"sync"
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/azure/operations"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	"github.com/stackshy/cloudemu/v2/services/armdeployments/driver"
 )
@@ -77,16 +77,12 @@ type Handler struct {
 	// reports whether a lock forbids deleting a resource. Both are optional.
 	register func(sub, namespace string)
 	locked   func(resourceID string) bool
-
-	mu         sync.Mutex
-	whatIf     map[string]whatIfResult
-	whatIfKeys []string
 }
 
 // New returns a deployments handler over store. tenantID is what
 // subscription().tenantId evaluates to.
 func New(store Backend, tenantID string) *Handler {
-	return &Handler{store: store, tenant: tenantID, now: time.Now, whatIf: map[string]whatIfResult{}}
+	return &Handler{store: store, tenant: tenantID, now: time.Now}
 }
 
 // SetRouter installs the ARM router that deployed resources are created
@@ -213,10 +209,11 @@ func (h *Handler) Matches(r *http.Request) bool {
 	return h.claims(r)
 }
 
-// claims accepts deployments requests at resource-group and subscription scope.
+// claims accepts deployments requests at resource-group and subscription
+// scope, but for the polls of their operations, which are not the handler's.
 func (*Handler) claims(r *http.Request) bool {
 	_, ok := parseRoute(r.URL.Path)
-	return ok
+	return ok && !operations.IsPollPath(r.URL.Path)
 }
 
 // Routes declares the deployments resource type and the provider-less
@@ -280,13 +277,11 @@ type action struct {
 //
 //nolint:gochecknoglobals // read-only routing table
 var actions = map[string]action{
-	"validate":               {http.MethodPost, depthAction, (*Handler).validate},
-	"whatif":                 {http.MethodPost, depthAction, (*Handler).startWhatIf},
-	"exporttemplate":         {http.MethodPost, depthAction, (*Handler).exportTemplate},
-	"cancel":                 {http.MethodPost, depthAction, (*Handler).cancel},
-	"operations":             {http.MethodGet, 0, (*Handler).operations},
-	"operationstatuses":      {http.MethodGet, depthActionID, (*Handler).operationStatus},
-	"whatifoperationresults": {http.MethodGet, depthActionID, (*Handler).whatIfPoll},
+	"validate":       {http.MethodPost, depthAction, (*Handler).validate},
+	"whatif":         {http.MethodPost, depthAction, (*Handler).startWhatIf},
+	"exporttemplate": {http.MethodPost, depthAction, (*Handler).exportTemplate},
+	"cancel":         {http.MethodPost, depthAction, (*Handler).cancel},
+	"operations":     {http.MethodGet, 0, (*Handler).operations},
 }
 
 func (h *Handler) serveAction(w http.ResponseWriter, r *http.Request, rt *route) {
@@ -365,8 +360,7 @@ func (h *Handler) remove(w http.ResponseWriter, r *http.Request, rt *route) {
 		return
 	}
 
-	w.Header().Set("Location", statusURL(r, rt, "del-"+rt.name))
-	w.Header().Set("Retry-After", "0")
+	azurearm.AcceptAsync(w, r)
 	w.WriteHeader(http.StatusAccepted)
 }
 

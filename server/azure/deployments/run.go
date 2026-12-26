@@ -18,9 +18,6 @@ const (
 	modeIncremental = "Incremental"
 	modeComplete    = "Complete"
 
-	// headerAsyncOperation is ARM's poll-URL header.
-	headerAsyncOperation = "Azure-AsyncOperation"
-
 	stateSucceeded = "Succeeded"
 	stateFailed    = "Failed"
 
@@ -315,11 +312,7 @@ func (h *Handler) put(w http.ResponseWriter, r *http.Request, rt *route) {
 	// which is where ARM puts it on the operation-status poll.
 	body.Error = body.Properties.Error
 
-	asyncURL := statusURL(r, rt, "op-"+d.CorrelationID)
-
-	// Assigned directly so the header keeps ARM's Azure-AsyncOperation spelling.
-	w.Header()[headerAsyncOperation] = []string{asyncURL}
-	w.Header().Set("Retry-After", "0")
+	azurearm.AcceptAsync(w, r)
 	azurearm.WriteJSON(w, status, body)
 }
 

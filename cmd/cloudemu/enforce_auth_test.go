@@ -75,10 +75,7 @@ func enforceAuthRows() []serveRow {
 		{Name: "aws/auth/query-forms", Opts: auth, Run: awsQueryFormsAuthorized},
 		{Name: "aws/auth/lambda-layer-download", Opts: auth, Run: awsLayerDownloadUnsigned},
 		{Name: "azure/auth/bearer", Opts: auth, Run: azureBearer},
-		{
-			Name: "azure/auth/poll-url", Opts: auth, Run: azurePollNeedsToken,
-			Gap: &servetest.Gap{Issues: []string{"D1", "D2"}, Symptom: "without a token"},
-		},
+		{Name: "azure/auth/poll-url", Opts: auth, Run: azurePollNeedsToken},
 		{Name: "gcp/auth/bearer", Opts: auth, Run: gcpBearer},
 		{
 			Name: "openshift/auth/oauth",

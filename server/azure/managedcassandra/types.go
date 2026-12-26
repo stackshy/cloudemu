@@ -5,15 +5,13 @@ import (
 )
 
 const (
-	providerName         = "Microsoft.DocumentDB"
-	resourceType         = "cassandraClusters"
-	subResourceDCs       = "dataCenters"
-	actionDeallocate     = "deallocate"
-	actionStart          = "start"
-	actionInvokeCommand  = "invokeCommand"
-	actionStatus         = "status"
-	resourceLocations    = "locations"
-	subOperationStatuses = "operationStatuses"
+	providerName        = "Microsoft.DocumentDB"
+	resourceType        = "cassandraClusters"
+	subResourceDCs      = "dataCenters"
+	actionDeallocate    = "deallocate"
+	actionStart         = "start"
+	actionInvokeCommand = "invokeCommand"
+	actionStatus        = "status"
 	// childMaxDepth is the deepest child route: cassandraClusters/{c}/{child}/{name}.
 	childMaxDepth = 3
 
