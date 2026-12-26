@@ -72,7 +72,7 @@ func startTickServe(t *testing.T, provider string, tick time.Duration) *tickServ
 
 	var metrics metricPutter
 
-	for _, tk := range app.tickables {
+	for _, tk := range app.tickables(provider, 0) {
 		if m, ok := tk.(metricPutter); ok {
 			metrics = m
 
@@ -81,7 +81,7 @@ func startTickServe(t *testing.T, provider string, tick time.Duration) *tickServ
 	}
 
 	if metrics == nil {
-		t.Fatalf("%s has no tickable that takes metric data (tickables: %d)", provider, len(app.tickables))
+		t.Fatalf("%s has no tickable that takes metric data (tickables: %d)", provider, len(app.tickables(provider, 0)))
 	}
 
 	return &tickServe{app: app, clock: clock, api: api, hook: hook, hits: hits, metrics: metrics}

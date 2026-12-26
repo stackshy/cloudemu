@@ -262,12 +262,17 @@ const armNameTag = "cloudemu:azureName"
 // When inst was created directly through the portable driver (no ARM name
 // tag recorded), the internal instance id is used instead.
 func (m *Mock) armResourceID(inst *instanceData) string {
+	return armResourceIDIn(m.opts.AccountID, inst)
+}
+
+// armResourceIDIn is the ARM resource id of inst in subscription.
+func armResourceIDIn(subscription string, inst *instanceData) string {
 	name := inst.Tags[armNameTag]
 	if name == "" {
 		name = inst.ID
 	}
 
-	return idgen.AzureID(m.opts.AccountID, inst.ResourceGroup, "Microsoft.Compute", "virtualMachines", name)
+	return idgen.AzureID(subscription, inst.ResourceGroup, "Microsoft.Compute", "virtualMachines", name)
 }
 
 func (m *Mock) emitInstanceMetrics(ctx context.Context, inst *instanceData) {
@@ -1747,4 +1752,31 @@ func describeResources[T any](store *memstore.Store[*T], ids []string) []T {
 	}
 
 	return result
+}
+
+// ResolveInstance finds a VM by its Azure resource id, which is compared
+// without case like every ARM id, or by its driver id. A deleted VM has no
+// resource id any more.
+func (m *Mock) ResolveInstance(_ context.Context, ref string) (string, error) {
+	if m.instances.Has(ref) {
+		return ref, nil
+	}
+
+	for id, inst := range m.instances.All() {
+		if inst.State != driver.StateTerminated && strings.EqualFold(m.clientID(inst), strings.TrimSuffix(ref, "/")) {
+			return id, nil
+		}
+	}
+
+	return "", cerrors.Newf(cerrors.NotFound, "instance %s not found", ref)
+}
+
+// clientID is the resource id the ARM API returns for inst, in the
+// subscription the VM was created in.
+func (m *Mock) clientID(inst *instanceData) string {
+	if sub := inst.Tags[subTag]; sub != "" {
+		return armResourceIDIn(sub, inst)
+	}
+
+	return m.armResourceID(inst)
 }
