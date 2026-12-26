@@ -39,7 +39,7 @@ func (h *Handler) setLabels(w http.ResponseWriter, r *http.Request, rp gcprest.R
 		}
 	}
 
-	h.applyMutation(w, r, rp, inst.ID, "setLabels", body.Labels, remove, "")
+	h.applyMutation(w, r, inst.ID, body.Labels, remove, "")
 }
 
 // setMetadata handles POST .../instances/{name}/setMetadata.
@@ -62,8 +62,7 @@ func (h *Handler) setMetadata(w http.ResponseWriter, r *http.Request, rp gcprest
 		return
 	}
 
-	h.applyMutation(w, r, rp, inst.ID, "setMetadata",
-		map[string]string{keyMetadata: encodeJSON(body.Items)}, nil, "")
+	h.applyMutation(w, r, inst.ID, map[string]string{keyMetadata: encodeJSON(body.Items)}, nil, "")
 }
 
 // setTags handles POST .../instances/{name}/setTags.
@@ -86,8 +85,7 @@ func (h *Handler) setTags(w http.ResponseWriter, r *http.Request, rp gcprest.Res
 		return
 	}
 
-	h.applyMutation(w, r, rp, inst.ID, "setTags",
-		map[string]string{keyNetTags: encodeJSON(body.Items)}, nil, "")
+	h.applyMutation(w, r, inst.ID, map[string]string{keyNetTags: encodeJSON(body.Items)}, nil, "")
 }
 
 // setMachineType handles POST .../instances/{name}/setMachineType.
@@ -119,7 +117,7 @@ func (h *Handler) setMachineType(w http.ResponseWriter, r *http.Request, rp gcpr
 		return
 	}
 
-	h.applyMutation(w, r, rp, inst.ID, "setMachineType", nil, nil, machineTypeShort(body.MachineType))
+	h.applyMutation(w, r, inst.ID, nil, nil, machineTypeShort(body.MachineType))
 }
 
 // attachDisk handles POST .../instances/{name}/attachDisk. It flips the backing
@@ -156,8 +154,7 @@ func (h *Handler) attachDisk(w http.ResponseWriter, r *http.Request, rp gcprest.
 
 	disks := append(existing, disk)
 
-	h.applyMutation(w, r, rp, inst.ID, "attachDisk",
-		map[string]string{keyDisks: encodeJSON(disks)}, nil, "")
+	h.applyMutation(w, r, inst.ID, map[string]string{keyDisks: encodeJSON(disks)}, nil, "")
 }
 
 // detachDisk handles POST .../instances/{name}/detachDisk?deviceName=... It flips
@@ -202,8 +199,7 @@ func (h *Handler) detachDisk(w http.ResponseWriter, r *http.Request, rp gcprest.
 		return
 	}
 
-	h.applyMutation(w, r, rp, inst.ID, "detachDisk",
-		map[string]string{keyDisks: encodeJSON(kept)}, nil, "")
+	h.applyMutation(w, r, inst.ID, map[string]string{keyDisks: encodeJSON(kept)}, nil, "")
 }
 
 // detachDriverVolume flips the driver volume backing a detached disks[] entry
@@ -251,8 +247,7 @@ func (h *Handler) addAccessConfig(w http.ResponseWriter, r *http.Request, rp gcp
 	existing := decodeAccessConfigs(inst.Tags)
 	updated := append(existing, fillAccessConfigDefaults(&body, rp.ResourceName, len(existing)))
 
-	h.applyMutation(w, r, rp, inst.ID, "addAccessConfig",
-		map[string]string{keyAccessConfigs: encodeJSON(updated)}, nil, "")
+	h.applyMutation(w, r, inst.ID, map[string]string{keyAccessConfigs: encodeJSON(updated)}, nil, "")
 }
 
 // deleteAccessConfig handles POST .../instances/{name}/deleteAccessConfig?
@@ -295,8 +290,7 @@ func (h *Handler) deleteAccessConfig(w http.ResponseWriter, r *http.Request, rp 
 		return
 	}
 
-	h.applyMutation(w, r, rp, inst.ID, "deleteAccessConfig",
-		map[string]string{keyAccessConfigs: encodeJSON(kept)}, nil, "")
+	h.applyMutation(w, r, inst.ID, map[string]string{keyAccessConfigs: encodeJSON(kept)}, nil, "")
 }
 
 // setDeletionProtection handles POST .../instances/{name}/
@@ -321,7 +315,7 @@ func (h *Handler) setDeletionProtection(w http.ResponseWriter, r *http.Request, 
 		remove = append(remove, keyDeletionProtection)
 	}
 
-	h.applyMutation(w, r, rp, inst.ID, "setDeletionProtection", set, remove, "")
+	h.applyMutation(w, r, inst.ID, set, remove, "")
 }
 
 // applyMutation runs a GCP-specific instance mutation through the mutator
@@ -329,21 +323,20 @@ func (h *Handler) setDeletionProtection(w http.ResponseWriter, r *http.Request, 
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) applyMutation(
-	w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath,
-	instanceID, opType string, set map[string]string, remove []string, machineType string,
+	w http.ResponseWriter, r *http.Request, instanceID string, set map[string]string, remove []string, machineType string,
 ) {
 	mutator, ok := h.compute.(instanceMutator)
 	if !ok {
-		writeNotImplemented(w, "instance mutation: "+opType)
+		writeNotImplemented(w, "instance mutation")
 		return
 	}
 
-	if err := mutator.MutateInstanceGCP(instanceID, set, remove, machineType); err != nil {
+	if err := mutator.MutateInstanceGCP(r.Context(), instanceID, set, remove, machineType); err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.instanceOp(r, rp, instanceID, opType))
+	gcprest.WriteComputeOperation(w, r, hostFromRequest(r))
 }
 
 // fingerprintMatches enforces optimistic-concurrency on the update verbs: an

@@ -114,8 +114,7 @@ func (h *Handler) routeNetworkAction(w http.ResponseWriter, r *http.Request, rp 
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.ops.RecordDone(hostOf(r), rp.Project, gcprest.ScopeGlobal, "",
-		resourceNetworks, rp.ResourceName, rp.Action))
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
 // changePeering applies a peering action in the provider, which checks it and

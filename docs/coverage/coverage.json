@@ -4674,40 +4674,29 @@
   },
   {
     "service": "cloudasset",
-    "interface": "provider-native",
+    "interface": "CloudAsset",
     "operations": [
       {
-        "name": "BatchGetAssetsHistory"
-      },
-      {
-        "name": "CreateFeed"
+        "name": "CreateFeed",
+        "doc": "CreateFeed stores feed under its Name (\"{parent}/feeds/{id}\")."
       },
       {
         "name": "DeleteFeed"
       },
       {
-        "name": "ExportAssets"
+        "name": "ExportAssets",
+        "doc": "ExportAssets returns the assets that match the request. CloudEmu writes"
       },
       {
         "name": "GetFeed"
       },
       {
-        "name": "GetOperation"
+        "name": "ListFeeds",
+        "doc": "ListFeeds returns the feeds of parent sorted by name."
       },
       {
-        "name": "ListAssets"
-      },
-      {
-        "name": "ListFeeds"
-      },
-      {
-        "name": "SearchAllIamPolicies"
-      },
-      {
-        "name": "SearchAllResources"
-      },
-      {
-        "name": "UpdateFeed"
+        "name": "UpdateFeed",
+        "doc": "UpdateFeed sets the fields of patch that are set."
       }
     ],
     "providers": {
@@ -7890,6 +7879,58 @@
           },
           {
             "name": "SetOffer"
+          }
+        ]
+      },
+      {
+        "name": "FirestoreAdmin",
+        "doc": "FirestoreAdmin is the Firestore Admin API: databases, composite indexes and",
+        "operations": [
+          {
+            "name": "CreateFirestoreDatabase",
+            "doc": "CreateFirestoreDatabase stores db with its UID, etag and times, and"
+          },
+          {
+            "name": "CreateFirestoreIndex",
+            "doc": "CreateFirestoreIndex stores index under a new IndexID and returns it."
+          },
+          {
+            "name": "DeleteFirestoreDatabase",
+            "doc": "DeleteFirestoreDatabase removes the database with its documents, indexes"
+          },
+          {
+            "name": "DeleteFirestoreIndex"
+          },
+          {
+            "name": "FinishFirestoreTransfer",
+            "doc": "FinishFirestoreTransfer is the last step of an export or import, after the"
+          },
+          {
+            "name": "GetFirestoreDatabase"
+          },
+          {
+            "name": "GetFirestoreField",
+            "doc": "GetFirestoreField returns the configuration of a field, the inherited one"
+          },
+          {
+            "name": "GetFirestoreIndex"
+          },
+          {
+            "name": "ListFirestoreDatabases"
+          },
+          {
+            "name": "ListFirestoreFields",
+            "doc": "ListFirestoreFields lists the configured fields of a collection group."
+          },
+          {
+            "name": "ListFirestoreIndexes",
+            "doc": "ListFirestoreIndexes lists the indexes of a collection group, or of every"
+          },
+          {
+            "name": "UpdateFirestoreDatabase"
+          },
+          {
+            "name": "UpdateFirestoreField"
           }
         ]
       },
@@ -17892,6 +17933,32 @@
             "doc": "Record stores the operation s describes and returns the record. A record"
           }
         ]
+      },
+      {
+        "name": "Store",
+        "doc": "Store is both sides of the registry. A provider whose driver calls return",
+        "operations": [
+          {
+            "name": "CancelOperation",
+            "doc": "CancelOperation marks the record canceled, or returns a NotFound error."
+          },
+          {
+            "name": "DeleteOperation",
+            "doc": "DeleteOperation removes the record, or returns a NotFound error."
+          },
+          {
+            "name": "GetOperation",
+            "doc": "GetOperation returns the record named name, or a NotFound error."
+          },
+          {
+            "name": "ListOperations",
+            "doc": "ListOperations returns the records of parent in creation order."
+          },
+          {
+            "name": "Record",
+            "doc": "Record stores the operation s describes and returns the record. A record"
+          }
+        ]
       }
     ],
     "providers": {}
@@ -18987,6 +19054,15 @@
         ]
       },
       {
+        "name": "InstanceBackups",
+        "doc": "InstanceBackups deletes a backup run through the instance it belongs to. A",
+        "operations": [
+          {
+            "name": "DeleteBackupRun"
+          }
+        ]
+      },
+      {
         "name": "ManagedInstances",
         "doc": "ManagedInstances is an OPTIONAL Azure SQL capability covering SQL Managed",
         "operations": [
@@ -19142,6 +19218,18 @@
         "operations": [
           {
             "name": "PromoteReplica"
+          }
+        ]
+      },
+      {
+        "name": "ReplicaReplication",
+        "doc": "ReplicaReplication starts and stops replication on a read replica. The",
+        "operations": [
+          {
+            "name": "StartReplica"
+          },
+          {
+            "name": "StopReplica"
           }
         ]
       },
@@ -19570,7 +19658,7 @@
       },
       {
         "name": "RecordOperation",
-        "doc": "RecordOperation stores a completed operation and returns its name."
+        "doc": "RecordOperation stores a completed operation that no change above left,"
       },
       {
         "name": "SearchProjects",
@@ -22282,16 +22370,23 @@
   },
   {
     "service": "servicenetworking",
-    "interface": "provider-native",
+    "interface": "ServiceNetworking",
     "operations": [
       {
-        "name": "CreateConnection"
+        "name": "Connect",
+        "doc": "Connect peers a network with a service, replacing the network's"
       },
       {
-        "name": "DeleteConnection"
+        "name": "DeleteConnection",
+        "doc": "DeleteConnection removes the connection of a network. A network without"
       },
       {
-        "name": "ListConnections"
+        "name": "ListConnections",
+        "doc": "ListConnections returns the connection of a network, or every connection"
+      },
+      {
+        "name": "UpdateConnection",
+        "doc": "UpdateConnection sets the allocated ranges of a connection. It creates"
       }
     ],
     "providers": {

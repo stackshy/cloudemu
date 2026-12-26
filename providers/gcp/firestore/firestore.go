@@ -3,7 +3,6 @@ package firestore
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"maps"
 	"strconv"
@@ -76,8 +75,7 @@ type Mock struct {
 	databases    map[string]bool         // named databases, keyed by project and id
 	lastCommit   time.Time               // time of the last commit; the next one is later
 	transactions map[string]*transaction // open transactions by token, not saved
-	admin        AdminState
-	adminBlob    json.RawMessage // restored admin records awaiting registration
+	admin        adminRecords
 }
 
 // SetMonitoring sets the monitoring backend for auto-metric generation.
@@ -104,7 +102,7 @@ func (m *Mock) emitMetric(ctx context.Context, metricName string, value float64,
 
 // New creates a new Firestore mock.
 func New(opts *config.Options) *Mock {
-	return &Mock{collections: make(map[string]*collectionData), opts: opts}
+	return &Mock{collections: make(map[string]*collectionData), opts: opts, admin: newAdminRecords()}
 }
 
 func docKey(cfg driver.TableConfig, item map[string]any) string {

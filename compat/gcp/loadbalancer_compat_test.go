@@ -28,7 +28,7 @@ func TestLoadBalancerCompat(t *testing.T) {
 	)
 
 	cloud := cloudemu.NewGCP()
-	sess := compat.BootGCP(t, gcpserver.Drivers{LB: cloud.LB, Compute: cloud.GCE})
+	sess := compat.BootGCP(t, gcpserver.Drivers{LB: cloud.LB, Compute: cloud.GCE, Operations: cloud.Operations})
 	ctx := context.Background()
 
 	bsClient, err := gcpcompute.NewBackendServicesRESTClient(ctx,
@@ -140,7 +140,7 @@ func TestBackendServiceGetHealth(t *testing.T) {
 	const backendName = "compat-health-backend"
 
 	cloud := cloudemu.NewGCP()
-	sess := compat.BootGCP(t, gcpserver.Drivers{LB: cloud.LB, Compute: cloud.GCE})
+	sess := compat.BootGCP(t, gcpserver.Drivers{LB: cloud.LB, Compute: cloud.GCE, Operations: cloud.Operations})
 	ctx := context.Background()
 
 	bsClient, err := gcpcompute.NewBackendServicesRESTClient(ctx,

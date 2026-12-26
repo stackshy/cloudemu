@@ -72,6 +72,8 @@ func (m *Mock) dropLease(ctx context.Context, instanceID string) {
 // MoveInstanceNICGCP moves a stopped instance's interface to another
 // subnetwork: it leases the new IP first, writes the record, then frees the
 // lease that write replaced. A failed write leaves the instance's lease alone.
+//
+//cloudemu:operation compute
 func (m *Mock) MoveInstanceNICGCP(ctx context.Context, instanceID string, u *InstanceUpdateGCP) error {
 	inst, ok := m.instances.Get(instanceID)
 	if !ok {
@@ -92,7 +94,7 @@ func (m *Mock) MoveInstanceNICGCP(ctx context.Context, instanceID string, u *Ins
 		moved.PrivateIP = taken.ip
 	}
 
-	if err := m.UpdateStoppedInstanceGCP(instanceID, "network", &moved); err != nil {
+	if err := m.UpdateStoppedInstanceGCP(ctx, instanceID, "network", &moved); err != nil {
 		// The instance may hold this very lease: it had the IP before, or
 		// another move to the same IP won.
 		if cur, ok := m.instances.Get(instanceID); !ok || cur.lease() != taken {

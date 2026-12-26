@@ -110,10 +110,7 @@ func (h *Handler) insertImage(w http.ResponseWriter, r *http.Request, rp gcprest
 		return
 	}
 
-	op := h.ops.RecordDone(hostFromRequest(r), rp.Project, gcprest.ScopeGlobal, "",
-		"images", req.Name, "insert")
-
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	gcprest.WriteComputeOperation(w, r, hostFromRequest(r))
 }
 
 //nolint:gocritic // rp is a request-scoped value
@@ -173,10 +170,7 @@ func (h *Handler) deleteImage(w http.ResponseWriter, r *http.Request, rp gcprest
 
 	h.dropPolicy(r.Context(), rp)
 
-	op := h.ops.RecordDone(hostFromRequest(r), rp.Project, gcprest.ScopeGlobal, "",
-		"images", rp.ResourceName, "delete")
-
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	gcprest.WriteComputeOperation(w, r, hostFromRequest(r))
 }
 
 // setImageLabels handles POST .../global/images/{image}/setLabels, replacing
@@ -201,9 +195,9 @@ func (h *Handler) setImageLabels(w http.ResponseWriter, r *http.Request, rp gcpr
 		return
 	}
 
-	h.applyResourceSetLabels(w, r, rp, body, img.Tags, resourceImages,
+	h.applyResourceSetLabels(w, r, body, img.Tags,
 		func(set map[string]string, remove []string) error {
-			return labeler.SetImageLabelsGCP(img.ID, set, remove)
+			return labeler.SetImageLabelsGCP(r.Context(), img.ID, set, remove)
 		})
 }
 

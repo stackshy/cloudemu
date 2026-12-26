@@ -11,7 +11,7 @@ package loadbalancer
 // Surface: insert, get, list, patch (JSON merge patch), update (full replace),
 // delete, setEdgeSecurityPolicy, addSignedUrlKey, deleteSignedUrlKey. Every
 // mutation answers a DONE compute#operation
-// recorded in the shared OperationRegistry, polled at
+// polled at
 // /compute/v1/projects/{p}/global/operations/{op}.
 
 import (
@@ -168,7 +168,7 @@ func (h *Handler) backendBucketAction(w http.ResponseWriter, r *http.Request, rp
 		return
 	}
 
-	h.writeBackendBucketOp(w, r, rp, rp.ResourceName, actionSetEdgeSecurityPolicy)
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
 //nolint:gocritic // rp is a request-scoped value
@@ -206,7 +206,7 @@ func (h *Handler) insertBackendBucket(w http.ResponseWriter, r *http.Request, rp
 		return
 	}
 
-	h.writeBackendBucketOp(w, r, rp, name, opInsert)
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
 // mutateBackendBucket serves backendBuckets.patch (merge=true, RFC 7386 JSON
@@ -254,12 +254,7 @@ func (h *Handler) mutateBackendBucket(w http.ResponseWriter, r *http.Request, rp
 		return
 	}
 
-	verb := opUpdate
-	if merge {
-		verb = opPatch
-	}
-
-	h.writeBackendBucketOp(w, r, rp, rp.ResourceName, verb)
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
 // nextBackendBucketBody computes the body a patch or update produces from the
@@ -325,13 +320,7 @@ func (h *Handler) deleteBackendBucket(w http.ResponseWriter, r *http.Request, rp
 		return
 	}
 
-	h.writeBackendBucketOp(w, r, rp, rp.ResourceName, opDelete)
-}
-
-//nolint:gocritic // rp is a request-scoped value
-func (h *Handler) writeBackendBucketOp(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, name, opType string) {
-	op := h.ops.RecordDone(hostOf(r), rp.Project, rp.Scope, rp.ScopeName, resourceBackendBuckets, name, opType)
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
 // urlMapRefBackendBucket returns the name of a global url-map whose

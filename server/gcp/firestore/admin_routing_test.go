@@ -7,7 +7,7 @@ import (
 
 // TestAdminMatchesDisambiguation locks the routing contract between the admin
 // handler and the greedy data-plane handler: the admin handler claims the
-// databases / operations / indexes shapes and defers every .../documents path
+// databases / indexes / fields shapes and defers every .../documents path
 // (and colon custom-methods) to the data plane.
 func TestAdminMatchesDisambiguation(t *testing.T) {
 	admin := NewAdmin()
@@ -24,7 +24,6 @@ func TestAdminMatchesDisambiguation(t *testing.T) {
 		{http.MethodGet, "/v1/projects/p/databases/db1", true},
 		{http.MethodPatch, "/v1/projects/p/databases/db1", true},
 		{http.MethodDelete, "/v1/projects/p/databases/db1", true},
-		{http.MethodGet, "/v1/projects/p/databases/db1/operations/op-1", true},
 		{http.MethodPost, "/v1/projects/p/databases/db1/collectionGroups/cities/indexes", true},
 		{http.MethodGet, "/v1/projects/p/databases/db1/collectionGroups/cities/indexes/idx-1", true},
 		// collectionGroups/.../fields is admin-owned (single-field index/TTL config).
@@ -33,7 +32,9 @@ func TestAdminMatchesDisambiguation(t *testing.T) {
 		{http.MethodPatch, "/v1/projects/p/databases/db1/collectionGroups/cities/fields/basic", true},
 		{http.MethodGet, "/v1/projects/p/databases/db1/collectionGroups/__default__/fields/*", true},
 
-		// Data-plane-owned: admin must defer.
+		// Data-plane-owned: admin must defer. The operations handler, registered
+		// before both, takes the operation paths.
+		{http.MethodGet, "/v1/projects/p/databases/db1/operations/op-1", false},
 		{http.MethodPost, "/v1/projects/p/databases/db1/documents/cities", false},
 		{http.MethodGet, "/v1/projects/p/databases/db1/documents/cities/SF", false},
 		{http.MethodPost, "/v1/projects/p/databases/db1/documents:commit", false},
@@ -52,6 +53,26 @@ func TestAdminMatchesDisambiguation(t *testing.T) {
 		// registration order (admin first) is what actually separates them.
 		if !data.Matches(r) {
 			t.Errorf("data-plane.Matches(%s %s)=false; expected greedy match", c.method, c.path)
+		}
+	}
+}
+
+func TestOperationsMatches(t *testing.T) {
+	ops := NewOperations(nil)
+
+	for path, want := range map[string]bool{
+		"/v1/projects/p/databases/db1/operations/op-1":        true,
+		"/v1/projects/p/databases/(default)/operations/op-1":  true,
+		"/v1/projects/p/databases/db1/operations":             false,
+		"/v1/projects/p/databases/db1/operations/op-1:cancel": false,
+		"/v1/projects/p/databases/db1/documents/operations":   false,
+		"/v1/projects/p/locations/l/operations/op-1":          false,
+		"/v2/projects/p/databases/db1/operations/op-1":        false,
+	} {
+		r, _ := http.NewRequest(http.MethodGet, path, nil)
+
+		if got := ops.Matches(r); got != want {
+			t.Errorf("Matches(%s) = %v, want %v", path, got, want)
 		}
 	}
 }

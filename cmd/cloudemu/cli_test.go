@@ -52,6 +52,9 @@ func TestCLI(t *testing.T) {
 // restart, then real CLI calls again. Each call starts with the name of its
 // tool, one of tools; the argument cliOutput stands for what the call before
 // it printed. want is a regexp the output of the last after call must match.
+//
+// cliBeforeOutput in an after call stands for what the last before call
+// printed, such as a generated name.
 type cliRestartRow struct {
 	name   string
 	leg    servetest.Leg
@@ -225,6 +228,52 @@ func TestCLIRestart(t *testing.T) {
 			before: [][]string{{"gcloud", "storage", "buckets", "create", "gs://cli-token-bucket"}},
 			after:  [][]string{{"gcloud", "storage", "ls"}},
 			want:   `(?m)^gs://cli-token-bucket/$`,
+		},
+		{
+			name: "gcloud-vpc-peerings", leg: servetest.LegGCP, tools: []string{"gcloud"},
+			before: [][]string{{
+				"gcloud", "services", "vpc-peerings", "connect", "--network=cli-peering", "--ranges=cli-range-a,cli-range-b",
+			}},
+			after: [][]string{{
+				"gcloud", "services", "vpc-peerings", "list", "--network=cli-peering",
+				"--format=value(peering,reservedPeeringRanges.list())",
+			}},
+			want: `(?m)^servicenetworking-googleapis-com\s+cli-range-a,cli-range-b$`,
+		},
+		{
+			name: "gcloud-asset-feed", leg: servetest.LegGCP, tools: []string{"gcloud"},
+			before: [][]string{{
+				"gcloud", "asset", "feeds", "create", "cli-feed", "--project=cloudemu-local", "--content-type=resource",
+				"--asset-types=storage.googleapis.com/Bucket", "--pubsub-topic=projects/cloudemu-local/topics/cli-feed-topic",
+			}},
+			after: [][]string{{
+				"gcloud", "asset", "feeds", "describe", "cli-feed", "--project=cloudemu-local",
+				"--format=value(contentType,feedOutputConfig.pubsubDestination.topic)",
+			}},
+			want: `(?m)^RESOURCE\s+projects/cloudemu-local/topics/cli-feed-topic$`,
+		},
+		{
+			name: "gcloud-sql-operations", leg: servetest.LegGCP, tools: []string{"gcloud"},
+			before: [][]string{{
+				"gcloud", "sql", "instances", "create", "cli-sql-ops", "--database-version=POSTGRES_15",
+				"--tier=db-f1-micro", "--region=us-central1", "--async",
+			}},
+			after: [][]string{{
+				"gcloud", "sql", "operations", "list", "--instance=cli-sql-ops", "--format=value(operationType,status)",
+			}},
+			want: `(?m)^CREATE\s+DONE$`,
+		},
+		{
+			name: "gcloud-compute-operation", leg: servetest.LegGCP, tools: []string{"gcloud"},
+			before: [][]string{
+				{"gcloud", "compute", "disks", "create", "cli-op-disk", "--zone=us-central1-a", "--size=10GB"},
+				{"gcloud", "compute", "operations", "list", "--format=value(name)"},
+			},
+			after: [][]string{{
+				"gcloud", "compute", "operations", "describe", cliBeforeOutput, "--zone=us-central1-a",
+				"--format=value(operationType,status,targetLink.basename())",
+			}},
+			want: `(?m)^insert\s+DONE\s+cli-op-disk$`,
 		},
 	})
 }
@@ -1244,7 +1293,8 @@ func azCLI(ctx context.Context, t *testing.T, inst *servetest.Instance) (cli, er
 }
 
 // gcloudCLI returns gcloud aimed at inst: a private config dir on every call,
-// a fake token and an endpoint override per API the rows use.
+// a fake token and an endpoint override per API the rows use. An API without
+// an override goes through a proxy that ends at inst.
 func gcloudCLI(ctx context.Context, t *testing.T, inst *servetest.Instance) (cli, error) {
 	t.Helper()
 
@@ -1254,8 +1304,13 @@ func gcloudCLI(ctx context.Context, t *testing.T, inst *servetest.Instance) (cli
 		"CLOUDSDK_API_ENDPOINT_OVERRIDES_STORAGE="+gcp+"/storage/v1/",
 		"CLOUDSDK_API_ENDPOINT_OVERRIDES_IAM="+gcp+"/",
 		"CLOUDSDK_API_ENDPOINT_OVERRIDES_CLOUDBILLING="+gcp+"/",
+		"CLOUDSDK_API_ENDPOINT_OVERRIDES_CLOUDASSET="+gcp+"/",
+		"CLOUDSDK_API_ENDPOINT_OVERRIDES_CLOUDRESOURCEMANAGER="+gcp+"/",
+		"CLOUDSDK_API_ENDPOINT_OVERRIDES_SQL="+gcp+"/",
+		"CLOUDSDK_API_ENDPOINT_OVERRIDES_COMPUTE="+gcp+"/compute/v1/",
 		"CLOUDSDK_CORE_DISABLE_USAGE_REPORTING=true",
 		"CLOUDSDK_COMPONENT_MANAGER_DISABLE_UPDATE_CHECK=true")}
+	gcloud.env = append(gcloud.env, servetest.GcloudProxyEnv(t, inst)...)
 
 	// The config dir is private, so it holds no account; stop if it does.
 	account, err := gcloud.ok(ctx, "config", "list", "--format=value(core.account)")

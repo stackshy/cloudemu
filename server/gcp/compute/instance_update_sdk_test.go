@@ -16,7 +16,7 @@ import (
 
 func TestSDKGCEInstanceInsertValidation(t *testing.T) {
 	cloud := cloudemu.NewGCP()
-	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{Compute: cloud.GCE, Networking: cloud.VPC}))
+	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{Compute: cloud.GCE, Networking: cloud.VPC, Operations: cloud.Operations}))
 	t.Cleanup(ts.Close)
 
 	client, ctx := newSDKInstancesClient(t, ts), t.Context()

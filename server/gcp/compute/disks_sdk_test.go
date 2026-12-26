@@ -39,7 +39,7 @@ func newDisksSDKClient(t *testing.T, ts *httptest.Server) *gcpcompute.DisksClien
 // delete) using a real cloud.google.com/go DisksClient.
 func TestSDKDiskRoundTrip(t *testing.T) {
 	cloudP := cloudemu.NewGCP()
-	srv := gcpserver.New(gcpserver.Drivers{Compute: cloudP.GCE})
+	srv := gcpserver.New(gcpserver.Drivers{Compute: cloudP.GCE, Operations: cloudP.Operations})
 
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
@@ -120,7 +120,7 @@ func newGCPServer(t *testing.T) *httptest.Server {
 	t.Helper()
 
 	cloudP := cloudemu.NewGCP()
-	srv := gcpserver.New(gcpserver.Drivers{Compute: cloudP.GCE})
+	srv := gcpserver.New(gcpserver.Drivers{Compute: cloudP.GCE, Operations: cloudP.Operations})
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
 

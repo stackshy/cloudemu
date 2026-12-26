@@ -117,10 +117,6 @@ type Handler struct {
 	routes    bodyStore
 	// netRes serves the GCP-only collections (netresources.go).
 	netRes netdriver.GCPNetResourceStore
-	// ops records the compute#operation names this handler mints so the compute
-	// handler's shared /operations route (which serves these polls) resolves a
-	// real operation and 404s a bogus one. Nil in a package-level server.
-	ops *gcprest.OperationRegistry
 	// iam keeps subnetwork policies keyed by full resource name.
 	iam gcpiam.Store
 	// peerings and subnets reach the provider's network peering and
@@ -151,11 +147,6 @@ func New(n netdriver.Networking, compute instanceLister) *Handler {
 // SetIAMStore makes the handler keep subnetwork policies in s, the store
 // shared with the other GCP handlers.
 func (h *Handler) SetIAMStore(s gcpiam.Store) { h.iam = s }
-
-// SetOperationRegistry wires the shared compute-operation registry so the
-// operations this handler mints are resolvable (and unknown names 404) through
-// the compute handler's /operations poll route.
-func (h *Handler) SetOperationRegistry(reg *gcprest.OperationRegistry) { h.ops = reg }
 
 // Matches returns true for the compute networking URLs.
 func (h *Handler) Matches(r *http.Request) bool {
@@ -201,6 +192,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	r = r.WithContext(scope.WithProject(r.Context(), rp.Project))
+	r = gcprest.WithComputeChange(r, &rp)
 
 	switch rp.ResourceType {
 	case resourceNetworks:
@@ -412,10 +404,7 @@ func (h *Handler) insertNetwork(w http.ResponseWriter, r *http.Request, rp gcpre
 		}
 	}
 
-	op := h.ops.RecordDoneTarget(hostOf(r), rp.Project, gcprest.ScopeGlobal, "",
-		"networks", req.Name, numericID(v.ID), "insert")
-
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
 // networkStorage derives the internal CIDR and the tag set persisted for a
@@ -546,10 +535,7 @@ func (h *Handler) deleteNetwork(w http.ResponseWriter, r *http.Request, rp gcpre
 		return
 	}
 
-	op := h.ops.RecordDone(hostOf(r), rp.Project, gcprest.ScopeGlobal, "",
-		"networks", rp.ResourceName, "delete")
-
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
 // patchNetwork applies GCP merge-patch semantics to the mutable network fields
@@ -578,17 +564,12 @@ func (h *Handler) patchNetwork(w http.ResponseWriter, r *http.Request, rp gcpres
 		return
 	}
 
-	if tags := networkPatchTags(&req); len(tags) > 0 {
-		if err := h.net.UpdateVPCTags(r.Context(), v.ID, tags); err != nil {
-			gcprest.WriteCErr(w, err)
-			return
-		}
+	if err := h.net.UpdateVPCTags(r.Context(), v.ID, networkPatchTags(&req)); err != nil {
+		gcprest.WriteCErr(w, err)
+		return
 	}
 
-	op := h.ops.RecordDone(hostOf(r), rp.Project, gcprest.ScopeGlobal, "",
-		"networks", rp.ResourceName, "patch")
-
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
 // networkPatchTags translates the mutable fields a network patch carries into
@@ -674,16 +655,12 @@ func (h *Handler) insertSubnetwork(w http.ResponseWriter, r *http.Request, rp gc
 		Tags:             subnetTags(&req),
 	}
 
-	sub, err := h.net.CreateSubnet(r.Context(), cfg)
-	if err != nil {
+	if _, err := h.net.CreateSubnet(r.Context(), cfg); err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	op := h.ops.RecordDoneTarget(hostOf(r), rp.Project, gcprest.ScopeRegions, rp.ScopeName,
-		"subnetworks", req.Name, numericID(sub.ID), "insert")
-
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
 // subnetTags builds the tag set persisted for a subnetwork insert. purpose/
@@ -791,10 +768,7 @@ func (h *Handler) deleteSubnetwork(w http.ResponseWriter, r *http.Request, rp gc
 
 	gcpiam.DeletePolicies(r.Context(), h.iam, gcpiam.ComputeName(rp))
 
-	op := h.ops.RecordDone(hostOf(r), rp.Project, gcprest.ScopeRegions, rp.ScopeName,
-		"subnetworks", rp.ResourceName, "delete")
-
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
 // patchSubnetwork applies merge-patch semantics to the mutable subnetwork
@@ -830,10 +804,7 @@ func (h *Handler) patchSubnetwork(w http.ResponseWriter, r *http.Request, rp gcp
 		return
 	}
 
-	op := h.ops.RecordDone(hostOf(r), rp.Project, gcprest.ScopeRegions, rp.ScopeName,
-		"subnetworks", rp.ResourceName, "patch")
-
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
 // checkSubnetPatch validates a subnetwork patch against the live resource: the
@@ -906,10 +877,7 @@ func (h *Handler) setSubnetPrivateIPGoogleAccess(w http.ResponseWriter, r *http.
 		return
 	}
 
-	op := h.ops.RecordDone(hostOf(r), rp.Project, gcprest.ScopeRegions, rp.ScopeName,
-		"subnetworks", rp.ResourceName, setPGAAction)
-
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
 // subnetPatchTags translates a subnetwork patch into the tag keys to set and
@@ -976,10 +944,7 @@ func (h *Handler) expandSubnetIPCIDR(w http.ResponseWriter, r *http.Request, rp 
 		return
 	}
 
-	op := h.ops.RecordDone(hostOf(r), rp.Project, gcprest.ScopeRegions, rp.ScopeName,
-		"subnetworks", rp.ResourceName, expandAction)
-
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
 // checkExpandedRange validates the new primary range of an expansion: it must
@@ -1135,16 +1100,12 @@ func (h *Handler) insertFirewall(w http.ResponseWriter, r *http.Request, rp gcpr
 		Tags:        tags,
 	}
 
-	sg, err := h.net.CreateSecurityGroup(r.Context(), cfg)
-	if err != nil {
+	if _, err := h.net.CreateSecurityGroup(r.Context(), cfg); err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	op := h.ops.RecordDoneTarget(hostOf(r), rp.Project, gcprest.ScopeGlobal, "",
-		"firewalls", req.Name, numericID(sg.ID), "insert")
-
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
 // firewallVPC resolves the network a firewall attaches to. With no network
@@ -1225,10 +1186,7 @@ func (h *Handler) deleteFirewall(w http.ResponseWriter, r *http.Request, rp gcpr
 		return
 	}
 
-	op := h.ops.RecordDone(hostOf(r), rp.Project, gcprest.ScopeGlobal, "",
-		"firewalls", rp.ResourceName, "delete")
-
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
 // applyFirewallDefaults stamps the defaults GCP fills in when a firewall body
@@ -1324,10 +1282,7 @@ func (h *Handler) writeFirewall(w http.ResponseWriter, r *http.Request, rp gcpre
 		return
 	}
 
-	op := h.ops.RecordDone(hostOf(r), rp.Project, gcprest.ScopeGlobal, "",
-		"firewalls", rp.ResourceName, opType)
-
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
 // mergeFirewallPatch overwrites only the spec fields the patch actually

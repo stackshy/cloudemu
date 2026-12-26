@@ -47,6 +47,10 @@ var _ rdsdriver.RelationalDB = (*Mock)(nil)
 
 var _ rdsdriver.BackupRestorer = (*Mock)(nil)
 
+var _ rdsdriver.InstanceBackups = (*Mock)(nil)
+
+var _ rdsdriver.ReplicaReplication = (*Mock)(nil)
+
 // Mock is the in-memory GCP Cloud SQL implementation.
 type Mock struct {
 	mu sync.RWMutex
@@ -197,6 +201,7 @@ func cloneSnapshot(s rdsdriver.Snapshot) rdsdriver.Snapshot {
 // provisioning runs WITHOUT the lock so concurrent reads are never blocked, and
 // only the resulting reachable host:port is written back under the lock.
 //
+//cloudemu:operation sqladmin
 //nolint:gocritic // cfg matches the driver signature.
 func (m *Mock) CreateInstance(ctx context.Context, cfg rdsdriver.InstanceConfig) (*rdsdriver.Instance, error) {
 	if cfg.ID == "" {
@@ -428,6 +433,7 @@ func (m *Mock) DescribeInstances(_ context.Context, ids []string) ([]rdsdriver.I
 
 // ModifyInstance applies the supplied changes.
 //
+//cloudemu:operation sqladmin
 //nolint:gocritic // input matches the driver interface signature.
 func (m *Mock) ModifyInstance(
 	ctx context.Context, id string, input rdsdriver.ModifyInstanceInput,
@@ -610,6 +616,8 @@ func mergeSettingsExtra(stored, incoming string) string {
 
 // DeleteInstance removes an instance, unlinks it from any replica relationship,
 // and cascades to its children.
+//
+//cloudemu:operation sqladmin
 func (m *Mock) DeleteInstance(ctx context.Context, id string) error {
 	release := m.engineOps.HoldKeys(ctx, id)
 	defer release()
@@ -714,6 +722,8 @@ func (m *Mock) deleteChildren(instance string) {
 
 // StartInstance moves a stopped instance back to runnable. In Cloud SQL this
 // corresponds to setting settings.activationPolicy=ALWAYS.
+//
+//cloudemu:operation sqladmin
 func (m *Mock) StartInstance(_ context.Context, id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -726,6 +736,8 @@ func (m *Mock) StartInstance(_ context.Context, id string) error {
 // to stop an instance that is a read replica, or a primary that still has read
 // replicas: the guard and transition run under one lock so a replica cannot be
 // attached in the window between the check and the state change.
+//
+//cloudemu:operation sqladmin
 func (m *Mock) StopInstance(_ context.Context, id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -764,6 +776,8 @@ func (m *Mock) liveReplicas(inst *rdsdriver.Instance) []string {
 
 // RebootInstance cycles an instance through rebooting. In Cloud SQL this
 // corresponds to the :restart endpoint.
+//
+//cloudemu:operation sqladmin
 func (m *Mock) RebootInstance(_ context.Context, id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -858,6 +872,8 @@ func (*Mock) StopCluster(_ context.Context, _ string) error {
 
 // CreateSnapshot creates a backup run for an instance. Cloud SQL calls
 // these "backup runs"; the portable API exposes them as snapshots.
+//
+//cloudemu:operation sqladmin
 func (m *Mock) CreateSnapshot(_ context.Context, cfg rdsdriver.SnapshotConfig) (*rdsdriver.Snapshot, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -943,9 +959,27 @@ func (m *Mock) DeleteSnapshot(_ context.Context, id string) error {
 	return nil
 }
 
+// DeleteBackupRun removes the backup run backupRunID of the instance.
+//
+//cloudemu:operation sqladmin
+func (m *Mock) DeleteBackupRun(_ context.Context, instanceID, backupRunID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if snap, ok := m.snapshots.Get(backupRunID); !ok || snap.InstanceID != instanceID {
+		return cerrors.Newf(cerrors.NotFound, "backup run %q not found", backupRunID)
+	}
+
+	m.snapshots.Delete(backupRunID)
+
+	return nil
+}
+
 // RestoreInstanceFromSnapshot creates a new instance from a backup run and backs
 // it with a real database (when an engine is wired in) so the restored instance's
 // reported IP is reachable, not a synthetic host that resolves to nothing.
+//
+//cloudemu:operation sqladmin
 func (m *Mock) RestoreInstanceFromSnapshot(
 	ctx context.Context, input rdsdriver.RestoreInstanceInput,
 ) (*rdsdriver.Instance, error) {
@@ -1065,6 +1099,8 @@ func (m *Mock) planRestore(input *rdsdriver.RestoreInstanceInput) (rdsdriver.Ins
 // already exist and its engine/version/storage are overwritten from the
 // backup. Unlike RestoreInstanceFromSnapshot it never provisions a new
 // instance.
+//
+//cloudemu:operation sqladmin
 func (m *Mock) RestoreBackup(
 	_ context.Context, targetInstanceID, backupRunID string,
 ) (*rdsdriver.Instance, error) {

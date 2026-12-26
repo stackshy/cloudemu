@@ -573,7 +573,7 @@ func (h *Handler) deleteNodePool(w http.ResponseWriter, r *http.Request, p *gkeP
 		return
 	}
 
-	h.removeNodePoolMIG(p.project, zones, p.location, p.name, p.subName)
+	h.removeNodePoolMIG(r.Context(), p.project, zones, p.location, p.name, p.subName)
 
 	writeJSON(w, http.StatusOK, toOperationResource(op, p.ref()))
 }

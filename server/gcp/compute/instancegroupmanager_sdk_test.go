@@ -39,7 +39,7 @@ func newMIGSDKClient(t *testing.T, ts *httptest.Server) *gcpcompute.InstanceGrou
 // Terraform google provider reads a GKE node pool's node_count off it.
 func TestSDKInstanceGroupManagerRoundTrip(t *testing.T) {
 	cloudP := cloudemu.NewGCP()
-	srv := gcpserver.New(gcpserver.Drivers{Compute: cloudP.GCE})
+	srv := gcpserver.New(gcpserver.Drivers{Compute: cloudP.GCE, Operations: cloudP.Operations})
 
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
@@ -155,7 +155,7 @@ func TestSDKInstanceGroupManagerRoundTrip(t *testing.T) {
 // their zones/{zone} scope.
 func TestSDKInstanceGroupManagerAggregatedList(t *testing.T) {
 	cloudP := cloudemu.NewGCP()
-	srv := gcpserver.New(gcpserver.Drivers{Compute: cloudP.GCE})
+	srv := gcpserver.New(gcpserver.Drivers{Compute: cloudP.GCE, Operations: cloudP.Operations})
 
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)

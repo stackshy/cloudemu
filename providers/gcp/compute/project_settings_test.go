@@ -24,7 +24,7 @@ func TestSetCommonInstanceMetadataFingerprint(t *testing.T) {
 	m := newTestMock()
 	items := []MetadataItem{{Key: "k", Value: "v"}}
 
-	if err := m.SetCommonInstanceMetadataGCP("p1", "", items); err != nil {
+	if err := m.SetCommonInstanceMetadataGCP(t.Context(), "p1", "", items); err != nil {
 		t.Fatal(err)
 	}
 
@@ -33,7 +33,7 @@ func TestSetCommonInstanceMetadataFingerprint(t *testing.T) {
 		t.Fatalf("items = %+v", cur.Items)
 	}
 
-	if err := m.SetCommonInstanceMetadataGCP("p1", "stale", nil); !cerrors.IsFailedPrecondition(err) {
+	if err := m.SetCommonInstanceMetadataGCP(t.Context(), "p1", "stale", nil); !cerrors.IsFailedPrecondition(err) {
 		t.Fatalf("stale fingerprint err = %v, want FailedPrecondition", err)
 	}
 
@@ -41,7 +41,7 @@ func TestSetCommonInstanceMetadataFingerprint(t *testing.T) {
 		t.Fatalf("stale write changed state: %+v", got.Items)
 	}
 
-	if err := m.SetCommonInstanceMetadataGCP("p1", cur.Fingerprint(), nil); err != nil {
+	if err := m.SetCommonInstanceMetadataGCP(t.Context(), "p1", cur.Fingerprint(), nil); err != nil {
 		t.Fatalf("matching fingerprint: %v", err)
 	}
 
@@ -57,7 +57,7 @@ func TestSetCommonInstanceMetadataFingerprint(t *testing.T) {
 func TestSetDefaultNetworkTier(t *testing.T) {
 	m := newTestMock()
 
-	if err := m.SetDefaultNetworkTierGCP("p1", "STANDARD"); err != nil {
+	if err := m.SetDefaultNetworkTierGCP(t.Context(), "p1", "STANDARD"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -65,7 +65,7 @@ func TestSetDefaultNetworkTier(t *testing.T) {
 		t.Fatal("tier not stored")
 	}
 
-	if err := m.SetDefaultNetworkTierGCP("p1", "BOGUS"); !cerrors.IsInvalidArgument(err) {
+	if err := m.SetDefaultNetworkTierGCP(t.Context(), "p1", "BOGUS"); !cerrors.IsInvalidArgument(err) {
 		t.Fatalf("bogus tier err = %v", err)
 	}
 }
@@ -74,8 +74,8 @@ func TestProjectSettingsSurviveSnapshotRestore(t *testing.T) {
 	m := newTestMock()
 	ctx := context.Background()
 
-	_ = m.SetCommonInstanceMetadataGCP("p1", "", []MetadataItem{{Key: "a", Value: "b"}})
-	_ = m.SetDefaultNetworkTierGCP("p1", "STANDARD")
+	_ = m.SetCommonInstanceMetadataGCP(t.Context(), "p1", "", []MetadataItem{{Key: "a", Value: "b"}})
+	_ = m.SetDefaultNetworkTierGCP(t.Context(), "p1", "STANDARD")
 	want := m.GetProjectSettingsGCP("p1").Fingerprint()
 
 	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
@@ -160,19 +160,19 @@ func TestSetDiskAutoDeleteGCP(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := m.SetDiskAutoDeleteGCP(vol.ID, insts[0].ID, true); !cerrors.IsFailedPrecondition(err) {
+	if err := m.SetDiskAutoDeleteGCP(t.Context(), vol.ID, insts[0].ID, true); !cerrors.IsFailedPrecondition(err) {
 		t.Fatalf("unattached err = %v", err)
 	}
 
-	if err := m.AttachDiskGCP(insts[0].ID, vol.ID, "d0", true); err != nil {
+	if err := m.AttachDiskGCP(t.Context(), insts[0].ID, vol.ID, "d0", true); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := m.SetDiskAutoDeleteGCP(vol.ID, insts[0].ID, false); err != nil {
+	if err := m.SetDiskAutoDeleteGCP(t.Context(), vol.ID, insts[0].ID, false); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := m.SetDiskAutoDeleteGCP("missing", insts[0].ID, false); !cerrors.IsNotFound(err) {
+	if err := m.SetDiskAutoDeleteGCP(t.Context(), "missing", insts[0].ID, false); !cerrors.IsNotFound(err) {
 		t.Fatalf("missing err = %v", err)
 	}
 

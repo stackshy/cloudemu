@@ -6,17 +6,17 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/internal/computeop"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
 const (
-	// orgPrefix is the URL space of hierarchical firewall policies and their
-	// operations, which belong to no project.
+	// orgPrefix is the URL space of hierarchical firewall policies, which belong
+	// to no project.
 	orgPrefix = gcprest.BasePrefix + "locations/global/"
 
-	orgOperations         = "operations"
 	listAssociationsName  = "listAssociations"
 	policyTargetsListKind = "compute#firewallPoliciesListAssociations"
 
@@ -37,7 +37,7 @@ func isOrgPath(path string) bool {
 
 	first, _, _ := strings.Cut(rest, "/")
 
-	return first == netdriver.GCPColFirewallPolicies || first == orgOperations
+	return first == netdriver.GCPColFirewallPolicies
 }
 
 // routePolicyAction serves the rule and association verbs of a firewall
@@ -154,7 +154,7 @@ func (h *Handler) changePolicy(w http.ResponseWriter, r *http.Request, key netdr
 		return
 	}
 
-	h.writePolicyOp(w, r, key, "", action)
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
 // changeRule patches a rule when there is a body and removes it otherwise.
@@ -201,15 +201,7 @@ func sourcePolicyKey(r *http.Request, dst netdriver.GCPNetKey) netdriver.GCPNetK
 	return src
 }
 
-func (h *Handler) writePolicyOp(w http.ResponseWriter, r *http.Request, key netdriver.GCPNetKey, id, opType string) {
-	if key.Scope != netdriver.GCPScopeOrganization {
-		h.writeNetOp(w, r, key, id, opType)
-		return
-	}
-
-	h.writeOrgOp(w, r, key, h.policyParent(r, key), opType)
-}
-
+// policyParent is the node a hierarchical policy belongs to, "organizations/1".
 func (h *Handler) policyParent(r *http.Request, key netdriver.GCPNetKey) string {
 	rec, err := h.netRes.GetGCPNetResource(r.Context(), key)
 	if err != nil {
@@ -219,30 +211,22 @@ func (h *Handler) policyParent(r *http.Request, key netdriver.GCPNetKey) string 
 	return bodyString(rec.Body, "parent")
 }
 
-// writeOrgOp answers the done operation of a change to a hierarchical policy.
-// The name carries the parent's number ("org-{number}-operation-..."): gcloud
-// reads the parent it polls with out of it.
-func (h *Handler) writeOrgOp(w http.ResponseWriter, r *http.Request, key netdriver.GCPNetKey, parent, opType string) {
-	op := gcprest.NewDoneOperation(hostOf(r), "", netdriver.GCPScopeOrganization, "", key.Collection,
-		key.Name, opType)
-	op.TargetID = key.Name
-	op.Name = "org-" + lastSegment(parent) + "-" + op.Name
+// withOrgChange is gcprest.WithComputeChange for the project-less URLs. The
+// operation's name carries the parent's number ("org-{number}-operation-..."):
+// gcloud reads the parent it polls with out of it. The provider can't name the
+// parent of a policy it just deleted.
+func (h *Handler) withOrgChange(r *http.Request, key netdriver.GCPNetKey, action string) *http.Request {
+	c := computeop.Change{
+		Scope: computeop.ScopeOrganization, Collection: key.Collection, Name: key.Name, Type: gcprest.ComputeVerb(r.Method, action),
+	}
+	if key.Name != "" {
+		c.NamePrefix = "org-" + lastSegment(h.policyParent(r, key)) + "-"
+	}
 
-	h.ops.Record("", netdriver.GCPScopeOrganization, "", &op)
-	gcprest.WriteJSON(w, http.StatusOK, orgOperation(r, &op))
+	return r.WithContext(computeop.WithRequest(r.Context(), c))
 }
 
-// orgOperation points an operation's links at the project-less URL space.
-func orgOperation(r *http.Request, op *gcprest.Operation) gcprest.Operation {
-	out := *op
-	base := hostOf(r) + orgPrefix
-	out.SelfLink = base + orgOperations + "/" + out.Name
-	out.TargetLink = base + netdriver.GCPColFirewallPolicies + "/" + out.TargetID
-
-	return out
-}
-
-// serveOrg routes /compute/v1/locations/global/{firewallPolicies,operations}.
+// serveOrg routes /compute/v1/locations/global/firewallPolicies.
 func (h *Handler) serveOrg(w http.ResponseWriter, r *http.Request) {
 	parts := strings.Split(strings.TrimPrefix(r.URL.Path, orgPrefix), "/")
 
@@ -253,14 +237,14 @@ func (h *Handler) serveOrg(w http.ResponseWriter, r *http.Request) {
 	}
 
 	parts = append(parts, "", "")
-	collection, name, action := parts[0], parts[1], parts[2]
+	name, action := parts[1], parts[2]
 	key := netdriver.GCPNetKey{
 		Collection: netdriver.GCPColFirewallPolicies, Scope: netdriver.GCPScopeOrganization, Name: name,
 	}
 
+	r = h.withOrgChange(r, key, action)
+
 	switch {
-	case collection == orgOperations:
-		h.serveOrgOperation(w, r, name, action)
 	case name == "":
 		h.routeOrgCollection(w, r, key)
 	case name == listAssociationsName && action == "":
@@ -308,13 +292,12 @@ func (h *Handler) routeOrgCollection(w http.ResponseWriter, r *http.Request, key
 			return
 		}
 
-		rec, err := h.netRes.CreateGCPNetResource(r.Context(), key, body)
-		if err != nil {
+		if _, err := h.netRes.CreateGCPNetResource(r.Context(), key, body); err != nil {
 			writeNetError(w, err, false)
 			return
 		}
 
-		h.writePolicyOp(w, r, rec.GCPNetKey, rec.ID, "insert")
+		gcprest.WriteComputeOperation(w, r, hostOf(r))
 	default:
 		methodNotAllowed(w)
 	}
@@ -335,16 +318,14 @@ func (h *Handler) routeOrgPolicy(w http.ResponseWriter, r *http.Request, key net
 			return
 		}
 
-		h.writePolicyOp(w, r, key, "", "patch")
+		gcprest.WriteComputeOperation(w, r, hostOf(r))
 	case http.MethodDelete:
-		parent := h.policyParent(r, key)
-
 		if err := h.netRes.DeleteGCPNetResource(r.Context(), key); err != nil {
 			writeNetError(w, err, true)
 			return
 		}
 
-		h.writeOrgOp(w, r, key, parent, "delete")
+		gcprest.WriteComputeOperation(w, r, hostOf(r))
 	default:
 		methodNotAllowed(w)
 	}
@@ -363,17 +344,6 @@ func (h *Handler) listPolicyAssociations(w http.ResponseWriter, r *http.Request)
 	}
 
 	gcprest.WriteJSON(w, http.StatusOK, map[string]any{fieldKindName: policyTargetsListKind, "associations": assocs})
-}
-
-// serveOrgOperation answers the polls of organization operations.
-func (h *Handler) serveOrgOperation(w http.ResponseWriter, r *http.Request, name, action string) {
-	op, ok := h.ops.Get("", netdriver.GCPScopeOrganization, "", name)
-	if !ok || (action != "" && action != "wait") {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "The resource 'operations/"+name+"' was not found")
-		return
-	}
-
-	gcprest.WriteJSON(w, http.StatusOK, orgOperation(r, &op))
 }
 
 // regionEffectiveFirewalls serves regionNetworkFirewallPolicies

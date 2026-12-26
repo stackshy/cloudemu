@@ -11,14 +11,14 @@ import (
 func TestUpdateMIGDuringDelete(t *testing.T) {
 	m := newTestMock()
 
-	if err := m.CreateInstanceGroupManagerGCP(InstanceGroupManager{Name: "g", Zone: "z1", TargetSize: 1}); err != nil {
+	if err := m.CreateInstanceGroupManagerGCP(t.Context(), InstanceGroupManager{Name: "g", Zone: "z1", TargetSize: 1}); err != nil {
 		t.Fatal(err)
 	}
 
-	err := m.UpdateInstanceGroupManagerGCP("", "z1", "g", func(igm InstanceGroupManager) (InstanceGroupManager, error) {
+	err := m.UpdateInstanceGroupManagerGCP(t.Context(), "", "z1", "g", func(igm InstanceGroupManager) (InstanceGroupManager, error) {
 		igm.BaseInstanceName = "vm"
 
-		return igm, m.DeleteInstanceGroupManagerGCP("", "z1", "g")
+		return igm, m.DeleteInstanceGroupManagerGCP(t.Context(), "", "z1", "g")
 	})
 
 	if _, present := m.GetInstanceGroupManagerGCP("", "z1", "g"); !cerrors.IsNotFound(err) || present {
@@ -31,20 +31,20 @@ func TestUpdateMIGDuringDelete(t *testing.T) {
 func TestUpdateMIGDuringResize(t *testing.T) {
 	m := newTestMock()
 
-	if err := m.CreateInstanceGroupManagerGCP(InstanceGroupManager{Name: "g", Zone: "z1", TargetSize: 1}); err != nil {
+	if err := m.CreateInstanceGroupManagerGCP(t.Context(), InstanceGroupManager{Name: "g", Zone: "z1", TargetSize: 1}); err != nil {
 		t.Fatal(err)
 	}
 
 	edits := 0
 
-	err := m.UpdateInstanceGroupManagerGCP("", "z1", "g", func(igm InstanceGroupManager) (InstanceGroupManager, error) {
+	err := m.UpdateInstanceGroupManagerGCP(t.Context(), "", "z1", "g", func(igm InstanceGroupManager) (InstanceGroupManager, error) {
 		igm.BaseInstanceName = "vm"
 
 		if edits++; edits > 1 {
 			return igm, nil
 		}
 
-		return igm, m.ResizeInstanceGroupManagerGCP("", "z1", "g", 5)
+		return igm, m.ResizeInstanceGroupManagerGCP(t.Context(), "", "z1", "g", 5)
 	})
 	if err != nil {
 		t.Fatal(err)

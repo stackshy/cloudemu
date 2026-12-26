@@ -13,7 +13,10 @@ import (
 func TestDatabaseRegistry(t *testing.T) {
 	ctx := context.Background()
 	m := New(config.NewOptions())
-	m.RegisterDatabase("p", "named")
+
+	if _, err := m.CreateFirestoreDatabase(ctx, driver.FirestoreDatabase{Project: "p", DatabaseID: "named"}); err != nil {
+		t.Fatal(err)
+	}
 
 	if err := m.CreateTable(ctx, driver.TableConfig{Name: "p\x00named\x00c", PartitionKey: "id"}); err != nil {
 		t.Fatalf("CreateTable: %v", err)
@@ -35,10 +38,12 @@ func TestDatabaseRegistry(t *testing.T) {
 		}
 	}
 
-	restored.DropDatabase("p", "named")
+	if _, err := restored.DeleteFirestoreDatabase(ctx, "p", "named", ""); err != nil {
+		t.Fatal(err)
+	}
 
 	tables, err := restored.ListTables(ctx)
 	if err != nil || len(tables) != 0 || restored.DatabaseExists("p", "named") {
-		t.Errorf("after drop: tables %q, err %v", tables, err)
+		t.Errorf("after delete: tables %q, err %v", tables, err)
 	}
 }

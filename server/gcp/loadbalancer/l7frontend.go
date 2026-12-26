@@ -104,13 +104,7 @@ func (h *Handler) mutateInstanceGroupMembers(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	verb := actionAddInstances
-	if !add {
-		verb = actionRemoveInstances
-	}
-
-	op := h.ops.RecordDone(hostOf(r), rp.Project, rp.Scope, rp.ScopeName, rp.ResourceType, rp.ResourceName, verb)
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
 // listInstanceGroupInstances serves compute.instanceGroups.listInstances,

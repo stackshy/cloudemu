@@ -39,7 +39,7 @@ func TestErrorsGolden(t *testing.T) {
 	}
 
 	codes("Handler.finishInstanceOp", func(w http.ResponseWriter, r *http.Request, err error) {
-		new(Handler).finishInstanceOp(w, r, gcprest.ResourcePath{}, "instanceID", "opType", err)
+		new(Handler).finishInstanceOp(w, r, err)
 	})
 	codes("conflictIfExists", func(w http.ResponseWriter, r *http.Request, err error) {
 		conflictIfExists(w, err, servetest.ErrorGoldenMessage)

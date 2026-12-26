@@ -56,7 +56,7 @@ func newDisksSDKClientForSnap(t *testing.T, ts *httptest.Server) *gcpcompute.Dis
 // returns a creationTimestamp.
 func TestSDKSnapshotSourceDiskEcho(t *testing.T) {
 	cloudP := cloudemu.NewGCP()
-	srv := gcpserver.New(gcpserver.Drivers{Compute: cloudP.GCE})
+	srv := gcpserver.New(gcpserver.Drivers{Compute: cloudP.GCE, Operations: cloudP.Operations})
 
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
@@ -112,7 +112,7 @@ func TestSDKSnapshotSourceDiskEcho(t *testing.T) {
 
 func TestSDKSnapshotRoundTripGCP(t *testing.T) {
 	cloudP := cloudemu.NewGCP()
-	srv := gcpserver.New(gcpserver.Drivers{Compute: cloudP.GCE})
+	srv := gcpserver.New(gcpserver.Drivers{Compute: cloudP.GCE, Operations: cloudP.Operations})
 
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)

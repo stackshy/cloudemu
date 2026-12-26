@@ -46,6 +46,8 @@ func cloneAddress(a *driver.GCPAddress) driver.GCPAddress {
 // address leases its IP in its subnetwork: the one it names, or the first free.
 // A VPC_PEERING address with no address gets the first free aligned range.
 // Naming the ephemeral IP of a resource promotes that IP to the address.
+//
+//cloudemu:operation compute
 func (m *Mock) InsertGCPAddress(ctx context.Context, addr driver.GCPAddress) error {
 	obj, err := addressObject(addr.Body)
 	if err != nil {
@@ -136,6 +138,8 @@ func (m *Mock) ListGCPAddresses(ctx context.Context, project, addrScope string) 
 
 // DeleteGCPAddress removes the named address, or returns NotFound. An
 // internal address another resource uses is refused with FailedPrecondition.
+//
+//cloudemu:operation compute
 func (m *Mock) DeleteGCPAddress(ctx context.Context, project, addrScope, name string) error {
 	m.addrMu.Lock()
 	defer m.addrMu.Unlock()
@@ -177,6 +181,8 @@ func (m *Mock) AllocateGCPAddressIP(_ context.Context) (string, error) {
 
 // SetGCPAddressLabels replaces an address's labels under the store lock, so the
 // fingerprint check and the write are atomic against a concurrent setLabels.
+//
+//cloudemu:operation compute
 func (m *Mock) SetGCPAddressLabels(_ context.Context, project, scope, name string,
 	labels map[string]string, fingerprint string,
 ) error {

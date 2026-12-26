@@ -20,7 +20,7 @@ func TestListReadTimeFollowsClock(t *testing.T) {
 	fc := config.NewFakeClock(time.Date(2019, 4, 5, 6, 7, 8, 0, time.UTC))
 	cloudP := cloudemu.NewGCP(config.WithClock(fc))
 	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{
-		Storage: cloudP.GCS, ResourceDiscovery: cloudP.ResourceDiscovery, CloudAsset: cloudP.CloudAsset,
+		Storage: cloudP.GCS, ResourceDiscovery: cloudP.ResourceDiscovery, CloudAsset: cloudP.CloudAsset, Operations: cloudP.Operations,
 		ProjectID: "clock-project", Clock: fc,
 	}))
 	t.Cleanup(ts.Close)

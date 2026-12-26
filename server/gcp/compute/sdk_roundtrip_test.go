@@ -42,7 +42,7 @@ func newSDKInstancesClient(t *testing.T, ts *httptest.Server) *gcpcompute.Instan
 // InstancesClient so we know the wire shapes are SDK-compatible end to end.
 func TestSDKGCEInstanceRoundTrip(t *testing.T) {
 	cloudP := cloudemu.NewGCP()
-	srv := gcpserver.New(gcpserver.Drivers{Compute: cloudP.GCE})
+	srv := gcpserver.New(gcpserver.Drivers{Compute: cloudP.GCE, Operations: cloudP.Operations})
 
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
@@ -214,7 +214,7 @@ func TestSDKGCEInstanceNICRoundTrip(t *testing.T) {
 // instances). This creates an image with no instances present.
 func TestSDKGCEImageFromScratch(t *testing.T) {
 	cloudP := cloudemu.NewGCP()
-	srv := gcpserver.New(gcpserver.Drivers{Compute: cloudP.GCE})
+	srv := gcpserver.New(gcpserver.Drivers{Compute: cloudP.GCE, Operations: cloudP.Operations})
 
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)

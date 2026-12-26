@@ -14,6 +14,8 @@ var _ driver.GCPSubnetPatcher = (*Mock)(nil)
 // PatchGCPSubnet applies a change to a subnetwork and moves its generation up
 // by one, all under the store lock, so a change checked against one
 // generation can never land on another.
+//
+//cloudemu:operation compute
 func (m *Mock) PatchGCPSubnet(_ context.Context, id string, p driver.GCPSubnetPatch) error {
 	stale := false
 

@@ -25,6 +25,7 @@ var (
 // there.
 //
 //nolint:gocritic // hugeParam: interface method signature is fixed.
+//cloudemu:operation compute
 func (m *Mock) PutGCPResource(ctx context.Context, res driver.GCPResource) error {
 	res.Body = cloneBody(res.Body)
 	res.CreationTimestamp = m.opts.Clock.Now().UTC().Format(time.RFC3339)
@@ -70,6 +71,8 @@ func (m *Mock) ListGCPResources(ctx context.Context, collection, scope string) (
 }
 
 // DeleteGCPResource removes an opaque resource, returning NotFound when absent.
+//
+//cloudemu:operation compute
 func (m *Mock) DeleteGCPResource(ctx context.Context, collection, scope, name string) error {
 	if !m.gcpResources.Delete(m.resourceKey(ctx, collection, scope, name)) {
 		return cerrors.Newf(cerrors.NotFound, "%s %q not found", collection, name)
@@ -82,6 +85,8 @@ func (m *Mock) DeleteGCPResource(ctx context.Context, collection, scope, name st
 // holding the store lock across the read-modify-write, and stores the copy only
 // when it passes the collection's rules. Readers holding the old body never see
 // it change. Returns NotFound when the resource does not exist.
+//
+//cloudemu:operation compute
 func (m *Mock) UpdateGCPResource(ctx context.Context, collection, scope, name string, mutate func(*driver.GCPResource)) error {
 	return m.editResource(ctx, collection, scope, name, func(res *driver.GCPResource) error {
 		old, _ := res.Body[fieldFingerprint].(string)
@@ -154,6 +159,8 @@ func (m *Mock) editResource(ctx context.Context, collection, scope, name string,
 // driver name) under the store lock. mutate works on a copy with its own Tags
 // map, so an error leaves the stored record untouched. Returns NotFound when no
 // such rule exists.
+//
+//cloudemu:operation compute
 func (m *Mock) PatchGCPForwardingRule(ctx context.Context, name string, mutate func(*driver.LBInfo) error) error {
 	arn := idgen.GCPID(m.project(ctx), "forwardingRules", name)
 
@@ -184,6 +191,8 @@ func (m *Mock) PatchGCPForwardingRule(ctx context.Context, name string, mutate f
 // the store lock across the read-modify-write. mutate works on a copy with its
 // own Tags map, so readers holding the stored map never see it change. Returns
 // NotFound when no backend service with that name exists.
+//
+//cloudemu:operation compute
 func (m *Mock) PatchGCPBackendService(ctx context.Context, name string, mutate func(*driver.TargetGroupInfo)) error {
 	// CreateTargetGroup keys the store by GCPID(project, "backendServices", name),
 	// so the ARN is derivable from the request project and name without scanning.

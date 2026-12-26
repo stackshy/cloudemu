@@ -29,7 +29,6 @@ server/aws/ssm/tags.go:import providers/aws/ssm/driver	debt	H1	WS4-02c
 server/azure/eventgrid/namespace_dataplane.go:import providers/azure/eventgrid	debt	H1	DEF-driver-partial-ops
 server/azure/eventgrid/namespaces.go:import providers/azure/eventgrid	debt	H1	DEF-driver-partial-ops
 server/azure/resourcegroups/handler.go:import providers/azure/resourcegroups	debt	H1	DEF-driver-azure-mgmt
-server/gcp/cloudasset/handler.go:import providers/gcp/cloudasset	debt	H1	WS2-27
 server/gcp/clouddns/operations.go:import providers/gcp/clouddns	debt	H1	WS4-02c
 server/gcp/cloudfunctions/handler.go:import providers/gcp/cloudfunctions	debt	H1	WS4-02c
 server/gcp/cloudfunctions/runtimes.go:import providers/gcp/cloudfunctions	debt	H1	WS4-02c
@@ -51,11 +50,8 @@ server/gcp/eventarc/transport.go:import providers/gcp/eventarc	debt	H1	WS4-02c
 server/gcp/eventarc/validate.go:import providers/gcp/eventarc	debt	H1	WS4-02c
 server/gcp/filestore/handler.go:import providers/gcp/filestore	debt	H1	WS2-24
 server/gcp/filestore/operations.go:import providers/gcp/filestore	debt	H1	WS2-24
-server/gcp/firestore/admin_state.go:import providers/gcp/firestore	debt	H1	WS4-02c
-server/gcp/gcp.go:import providers/gcp/cloudasset	debt	H1	WS2-27
 server/gcp/gcp.go:import providers/gcp/filestore	debt	H1	WS2-24
 server/gcp/gcp.go:import providers/gcp/monitoring	debt	H1	WS4-02c
-server/gcp/gcp.go:import providers/gcp/servicenetworking	debt	H1	WS2-26
 server/gcp/gcp.go:import providers/kubernetes	debt	H1	WS4-02c
 server/gcp/gke/handler.go:import providers/gcp/gke	debt	H1	WS4-02c
 server/gcp/gke/instancegroupmanager.go:import providers/gcp/compute	debt	H1	DEF-driver-partial-ops
@@ -74,7 +70,6 @@ server/gcp/loadbalancer/handler.go:import providers/gcp/loadbalancer	debt	H1	WS4
 server/gcp/loadbalancer/operations.go:import providers/gcp/loadbalancer	debt	H1	WS4-02c
 server/gcp/loadbalancer/resources.go:import providers/gcp/loadbalancer	debt	H1	WS4-02c
 server/gcp/pubsub/wirestate.go:import providers/gcp/pubsub	debt	H1	WS4-02c
-server/gcp/servicenetworking/handler.go:import providers/gcp/servicenetworking	debt	H1	WS2-26
 server/oci/compute/bootvolume.go:import providers/oci/compute	debt	H1	WS4-02c
 server/oci/compute/convert.go:import providers/oci/compute	debt	H1	WS4-02c
 server/oci/compute/handler.go:import providers/oci/compute	debt	H1	WS4-02c

@@ -38,7 +38,7 @@ func newImagesSDKClient(t *testing.T, ts *httptest.Server) *gcpcompute.ImagesCli
 // all previously dropped.
 func TestSDKImageSourceDiskFields(t *testing.T) {
 	cloudP := cloudemu.NewGCP()
-	srv := gcpserver.New(gcpserver.Drivers{Compute: cloudP.GCE})
+	srv := gcpserver.New(gcpserver.Drivers{Compute: cloudP.GCE, Operations: cloudP.Operations})
 
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
@@ -111,7 +111,7 @@ func TestSDKImageSourceDiskFields(t *testing.T) {
 
 func TestSDKImageRoundTripGCP(t *testing.T) {
 	cloudP := cloudemu.NewGCP()
-	srv := gcpserver.New(gcpserver.Drivers{Compute: cloudP.GCE})
+	srv := gcpserver.New(gcpserver.Drivers{Compute: cloudP.GCE, Operations: cloudP.Operations})
 
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)

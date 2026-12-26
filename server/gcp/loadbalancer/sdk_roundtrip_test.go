@@ -26,7 +26,9 @@ func newGCPLBServer(t *testing.T) *httptest.Server {
 	// wired up. LB mutating ops return Operation envelopes the SDK polls there.
 	// This also proves the backendServices / forwardingRules resource types
 	// aren't shadowed by the compute (instances/operations/…) handler.
-	srv := gcpserver.New(gcpserver.Drivers{LB: cloudP.LB, Compute: cloudP.GCE, ResourceIAM: cloudP.ResourceIAM})
+	srv := gcpserver.New(gcpserver.Drivers{
+		LB: cloudP.LB, Compute: cloudP.GCE, ResourceIAM: cloudP.ResourceIAM, Operations: cloudP.Operations,
+	})
 
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)

@@ -75,10 +75,7 @@ func (h *Handler) insertBackendService(w http.ResponseWriter, r *http.Request, r
 		return
 	}
 
-	op := h.ops.RecordDone(hostOf(r), rp.Project, rp.Scope, rp.ScopeName,
-		resourceBackendServices, req.Name, "insert")
-
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
 // patchBackendService applies compute.backendServices.patch: it merges the
@@ -134,10 +131,7 @@ func (h *Handler) writeBackendServiceChange(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	op := h.ops.RecordDone(hostOf(r), rp.Project, rp.Scope, rp.ScopeName,
-		resourceBackendServices, rp.ResourceName, opType)
-
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
 // validateBackendServicePatch checks the health check and backend references a
@@ -352,10 +346,7 @@ func (h *Handler) deleteBackendService(w http.ResponseWriter, r *http.Request, r
 
 	gcpiam.DeletePolicies(r.Context(), h.iam, gcpiam.ComputeName(rp))
 
-	op := h.ops.RecordDone(hostOf(r), rp.Project, rp.Scope, rp.ScopeName,
-		resourceBackendServices, rp.ResourceName, "delete")
-
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
 // --- forwarding rules (load balancers) ---
@@ -427,10 +418,7 @@ func (h *Handler) insertForwardingRule(w http.ResponseWriter, r *http.Request, r
 		return
 	}
 
-	op := h.ops.RecordDoneTarget(hostOf(r), rp.Project, rp.Scope, rp.ScopeName,
-		resourceForwardingRules, req.Name, numericID(lb.ID), "insert")
-
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
 // linkForwardingRuleBackend turns a rule's backendService reference into a
@@ -529,10 +517,7 @@ func (h *Handler) deleteForwardingRule(w http.ResponseWriter, r *http.Request, r
 
 	h.disconnectPSCEndpoint(r.Context(), lb)
 
-	op := h.ops.RecordDone(hostOf(r), rp.Project, rp.Scope, rp.ScopeName,
-		resourceForwardingRules, rp.ResourceName, "delete")
-
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
 // --- lookups + response shaping ---

@@ -19,11 +19,11 @@ func TestInstanceTemplatesAndRegionalMIGSurviveSnapshot(t *testing.T) {
 	m := newTestMock()
 
 	spec := json.RawMessage(`{"name":"it1","properties":{"machineType":"e2-small"}}`)
-	if err := m.CreateInstanceTemplateGCP(InstanceTemplate{Name: "it1", Spec: spec}); err != nil {
+	if err := m.CreateInstanceTemplateGCP(t.Context(), InstanceTemplate{Name: "it1", Spec: spec}); err != nil {
 		t.Fatalf("CreateInstanceTemplateGCP: %v", err)
 	}
 
-	if err := m.CreateInstanceGroupManagerGCP(InstanceGroupManager{
+	if err := m.CreateInstanceGroupManagerGCP(t.Context(), InstanceGroupManager{
 		Name: "rmig", Region: "us-central1", TargetSize: 2, InstanceTemplate: "it1", Spec: json.RawMessage(`{"name":"rmig"}`),
 	}); err != nil {
 		t.Fatalf("CreateInstanceGroupManagerGCP: %v", err)
@@ -49,7 +49,7 @@ func TestInstanceTemplatesAndRegionalMIGSurviveSnapshot(t *testing.T) {
 		t.Fatalf("regional MIG after restore: ok=%v %+v", ok, igm)
 	}
 
-	if err := restored.DeleteInstanceTemplateGCP("", "", "it1"); err == nil {
+	if err := restored.DeleteInstanceTemplateGCP(t.Context(), "", "", "it1"); err == nil {
 		t.Fatal("delete template in use: want error")
 	}
 }
@@ -66,12 +66,13 @@ func TestDeleteInstanceTemplateRacesMIGWrites(t *testing.T) {
 		name := fmt.Sprintf("it-%d", i)
 
 		for _, tmpl := range []string{"base", name} {
-			if err := m.CreateInstanceTemplateGCP(InstanceTemplate{Name: tmpl}); err != nil {
+			if err := m.CreateInstanceTemplateGCP(t.Context(), InstanceTemplate{Name: tmpl}); err != nil {
 				t.Fatal(err)
 			}
 		}
 
-		if err := m.CreateInstanceGroupManagerGCP(InstanceGroupManager{Name: "patched", Zone: "z1", InstanceTemplate: "base"}); err != nil {
+		patched := InstanceGroupManager{Name: "patched", Zone: "z1", InstanceTemplate: "base"}
+		if err := m.CreateInstanceGroupManagerGCP(t.Context(), patched); err != nil {
 			t.Fatal(err)
 		}
 
@@ -80,15 +81,16 @@ func TestDeleteInstanceTemplateRacesMIGWrites(t *testing.T) {
 		var wg sync.WaitGroup
 
 		wg.Go(func() {
-			insertErr = m.CreateInstanceGroupManagerGCP(InstanceGroupManager{Name: "inserted", Zone: "z1", InstanceTemplate: name})
+			insertErr = m.CreateInstanceGroupManagerGCP(t.Context(), InstanceGroupManager{Name: "inserted", Zone: "z1", InstanceTemplate: name})
 		})
 		wg.Go(func() {
-			patchErr = m.UpdateInstanceGroupManagerGCP("", "z1", "patched", func(igm InstanceGroupManager) (InstanceGroupManager, error) {
+			ctx := t.Context()
+			patchErr = m.UpdateInstanceGroupManagerGCP(ctx, "", "z1", "patched", func(igm InstanceGroupManager) (InstanceGroupManager, error) {
 				igm.InstanceTemplate = name
 				return igm, nil
 			})
 		})
-		wg.Go(func() { deleteErr = m.DeleteInstanceTemplateGCP("", "", name) })
+		wg.Go(func() { deleteErr = m.DeleteInstanceTemplateGCP(t.Context(), "", "", name) })
 		wg.Wait()
 
 		_, kept := m.GetInstanceTemplateGCP("", "", name)
@@ -107,19 +109,21 @@ func TestDeleteInstanceTemplateRacesMIGWrites(t *testing.T) {
 func TestUpdateInstanceGroupManagerChecksTemplates(t *testing.T) {
 	m := newTestMock()
 
-	if err := m.CreateInstanceGroupManagerGCP(InstanceGroupManager{Name: "g", Zone: "z1", InstanceTemplate: "ghost"}); !cerrors.IsNotFound(err) {
+	ghost := InstanceGroupManager{Name: "g", Zone: "z1", InstanceTemplate: "ghost"}
+	if err := m.CreateInstanceGroupManagerGCP(t.Context(), ghost); !cerrors.IsNotFound(err) {
 		t.Fatalf("insert naming a missing template = %v, want NotFound", err)
 	}
 
-	if err := m.CreateInstanceTemplateGCP(InstanceTemplate{Name: "it"}); err != nil {
+	if err := m.CreateInstanceTemplateGCP(t.Context(), InstanceTemplate{Name: "it"}); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := m.CreateInstanceGroupManagerGCP(InstanceGroupManager{Name: "g", Zone: "z1", InstanceTemplate: "it", TargetSize: 2}); err != nil {
+	group := InstanceGroupManager{Name: "g", Zone: "z1", InstanceTemplate: "it", TargetSize: 2}
+	if err := m.CreateInstanceGroupManagerGCP(t.Context(), group); err != nil {
 		t.Fatal(err)
 	}
 
-	err := m.UpdateInstanceGroupManagerGCP("", "z1", "g", func(igm InstanceGroupManager) (InstanceGroupManager, error) {
+	err := m.UpdateInstanceGroupManagerGCP(t.Context(), "", "z1", "g", func(igm InstanceGroupManager) (InstanceGroupManager, error) {
 		igm.Spec = json.RawMessage(`{"versions":[{"instanceTemplate":"global/instanceTemplates/ghost"}]}`)
 		return igm, nil
 	})
@@ -131,7 +135,7 @@ func TestUpdateInstanceGroupManagerChecksTemplates(t *testing.T) {
 		t.Fatalf("a refused patch changed the group: %+v", got)
 	}
 
-	if err = m.UpdateInstanceGroupManagerGCP("", "z1", "missing", nil); !cerrors.IsNotFound(err) {
+	if err = m.UpdateInstanceGroupManagerGCP(t.Context(), "", "z1", "missing", nil); !cerrors.IsNotFound(err) {
 		t.Fatalf("patch of a missing group = %v", err)
 	}
 }

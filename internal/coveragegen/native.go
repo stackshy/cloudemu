@@ -19,7 +19,7 @@ const providerNativeInterface = "provider-native"
 // synthesizeNativeServices augments services with the provider-native wire
 // services each provider's HTTP server registers but that no portable driver
 // interface represents (EKS/AKS/GKE, STS, Redshift, the Azure ARM-infra
-// handlers, GCP LRO/servicenetworking/cloudasset, OCI work requests, …).
+// handlers, GCP LRO, OCI work requests, …).
 //
 // Without this, a service implemented only as a wire handler plus a provider
 // mock, with no services/<name>/driver interface, is invisible in docs/coverage,

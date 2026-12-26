@@ -5,17 +5,11 @@ import (
 	"net/http"
 
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 	"github.com/stackshy/cloudemu/v2/services/resourcemanager/driver"
 )
 
 const (
-	kindV1Create = "pc"
-	kindCreate   = "cp"
-	kindUpdate   = "up"
-	kindDelete   = "dp"
-	kindUndelete = "ud"
-	kindMove     = "mp"
-
 	keyType = "@type"
 	keyName = "name"
 
@@ -29,11 +23,11 @@ const (
 
 // v3MetaTypes names the metadata message of each v3 operation kind.
 var v3MetaTypes = map[string]string{ //nolint:gochecknoglobals // read-only lookup table
-	kindCreate:   "CreateProjectMetadata",
-	kindUpdate:   "UpdateProjectMetadata",
-	kindDelete:   "DeleteProjectMetadata",
-	kindUndelete: "UndeleteProjectMetadata",
-	kindMove:     "MoveProjectMetadata",
+	driver.OperationCreate:   "CreateProjectMetadata",
+	driver.OperationUpdate:   "UpdateProjectMetadata",
+	driver.OperationDelete:   "DeleteProjectMetadata",
+	driver.OperationUndelete: "UndeleteProjectMetadata",
+	driver.OperationMove:     "MoveProjectMetadata",
 }
 
 // operationJSON renders a completed (done) operation. Every project mutation
@@ -42,7 +36,7 @@ func operationJSON(name string, rec driver.Operation) map[string]any {
 	op := map[string]any{keyName: name, "done": true}
 	p := rec.Project
 
-	if rec.Kind == kindV1Create {
+	if rec.Kind == driver.OperationV1Create {
 		op["metadata"] = map[string]any{
 			keyType: v1CreationType, "createTime": gcprest.FormatTime(p.Created), "gettable": true, "ready": true,
 		}
@@ -52,7 +46,7 @@ func operationJSON(name string, rec driver.Operation) map[string]any {
 	}
 
 	meta := map[string]any{keyType: v3MetaPrefix + v3MetaTypes[rec.Kind]}
-	if rec.Kind == kindCreate {
+	if rec.Kind == driver.OperationCreate {
 		meta["createTime"] = gcprest.FormatTime(p.Created)
 		meta["gettable"] = true
 		meta["ready"] = true
@@ -62,6 +56,13 @@ func operationJSON(name string, rec driver.Operation) map[string]any {
 	op["response"] = withType(toV3(p), v3ProjectType)
 
 	return op
+}
+
+// writeOp answers a finished change with the operation it recorded.
+func writeOp(w http.ResponseWriter, r *http.Request, kind string, p *driver.Project) {
+	rec, _ := opdriver.SlotFrom(r.Context()).Operation()
+
+	gcprest.WriteJSON(w, http.StatusOK, operationJSON(rec.Name, driver.Operation{Kind: kind, Project: p}))
 }
 
 // withType adds the proto Any "@type" to a JSON-encodable message.

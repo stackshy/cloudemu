@@ -34,7 +34,7 @@ func frontEnds(t *testing.T, n int) []*computev1.Service {
 	out := make([]*computev1.Service, 0, n)
 
 	for range n {
-		ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{Networking: cloudP.VPC, Compute: cloudP.GCE}))
+		ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{Networking: cloudP.VPC, Compute: cloudP.GCE, Operations: cloudP.Operations}))
 		t.Cleanup(ts.Close)
 
 		svc, err := computev1.NewService(context.Background(), option.WithEndpoint(ts.URL+"/compute/v1/"),

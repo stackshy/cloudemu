@@ -117,12 +117,7 @@ func (h *Handler) v3Delete(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 
-	h.writeOp(w, r, kindDelete, p)
-}
-
-func (h *Handler) writeOp(w http.ResponseWriter, r *http.Request, kind string, p *driver.Project) {
-	rec := driver.Operation{Kind: kind, Project: p}
-	gcprest.WriteJSON(w, http.StatusOK, operationJSON(h.crm.RecordOperation(r.Context(), rec), rec))
+	writeOp(w, r, driver.OperationDelete, p)
 }
 
 func (h *Handler) v3Create(w http.ResponseWriter, r *http.Request) {
@@ -146,7 +141,7 @@ func (h *Handler) v3Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.writeOp(w, r, kindCreate, p)
+	writeOp(w, r, driver.OperationCreate, p)
 }
 
 func (h *Handler) v3Patch(w http.ResponseWriter, r *http.Request, id string) {
@@ -178,7 +173,7 @@ func (h *Handler) v3Patch(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 
-	h.writeOp(w, r, kindUpdate, p)
+	writeOp(w, r, driver.OperationUpdate, p)
 }
 
 func (h *Handler) v3Undelete(w http.ResponseWriter, r *http.Request, id string) {
@@ -188,7 +183,7 @@ func (h *Handler) v3Undelete(w http.ResponseWriter, r *http.Request, id string) 
 		return
 	}
 
-	h.writeOp(w, r, kindUndelete, p)
+	writeOp(w, r, driver.OperationUndelete, p)
 }
 
 func (h *Handler) v3Move(w http.ResponseWriter, r *http.Request, id string) {
@@ -216,7 +211,7 @@ func (h *Handler) v3Move(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 
-	h.writeOp(w, r, kindMove, p)
+	writeOp(w, r, driver.OperationMove, p)
 }
 
 // v3List serves projects.list, which requires a parent.

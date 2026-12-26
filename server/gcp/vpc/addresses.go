@@ -223,8 +223,7 @@ func (h *Handler) insertAddress(w http.ResponseWriter, r *http.Request, rp gcpre
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.ops.RecordDone(hostOf(r), rp.Project,
-		rp.Scope, rp.ScopeName, resourceAddresses, named.Name, "insert"))
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
 // enrichAddress fills the server-assigned fields real GCP stamps on a reserved
@@ -380,8 +379,7 @@ func (h *Handler) deleteAddress(w http.ResponseWriter, r *http.Request, rp gcpre
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.ops.RecordDone(host, rp.Project,
-		rp.Scope, rp.ScopeName, resourceAddresses, rp.ResourceName, "delete"))
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
 // instAccessConfigsTag mirrors the compute wire handler's internal tag key

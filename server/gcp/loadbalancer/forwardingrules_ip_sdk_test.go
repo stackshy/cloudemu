@@ -35,6 +35,7 @@ func newIPEnv(t *testing.T) *ipEnv {
 	cloudP := cloudemu.NewGCP()
 	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{
 		LB: cloudP.LB, Compute: cloudP.GCE, Networking: cloudP.VPC,
+		Operations: cloudP.Operations,
 	}))
 	t.Cleanup(ts.Close)
 

@@ -14,7 +14,7 @@ GCP's `resourcemanager` service Â· portable interface `driver.ResourceManager` Â
 | `GetProject` |  |
 | `ListProjects` | ListProjects returns the created projects in id order. |
 | `MoveProject` | MoveProject puts an ACTIVE project under parent. |
-| `RecordOperation` | RecordOperation stores a completed operation and returns its name. |
+| `RecordOperation` | RecordOperation stores a completed operation that no change above left, |
 | `SearchProjects` | SearchProjects returns the created projects a v3 query matches, in id |
 | `UndeleteProject` | UndeleteProject returns a DELETE_REQUESTED project to ACTIVE. |
 | `UpdateProject` | UpdateProject changes an ACTIVE project. |

@@ -70,7 +70,7 @@ func ComputeOperation(op *opdriver.Operation, host string) Operation {
 	out := Operation{
 		Kind:          computeOperationKind,
 		ID:            idgen.GCPNumericID(op.Name),
-		Name:          path.Base(op.Name),
+		Name:          op.Name[strings.LastIndexByte(op.Name, '/')+1:],
 		OperationType: op.Type,
 		TargetID:      op.TargetID,
 		TargetLink:    link(op.Target),

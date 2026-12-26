@@ -51,6 +51,5 @@ func (h *Handler) setAddressLabels(w http.ResponseWriter, r *http.Request, rp gc
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.ops.RecordDone(hostOf(r), rp.Project,
-		rp.Scope, rp.ScopeName, resourceAddresses, rp.ResourceName, setLabelsAction))
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }

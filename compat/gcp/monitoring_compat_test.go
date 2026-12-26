@@ -89,7 +89,7 @@ func TestGCEInstanceMonitoredResourceLabels(t *testing.T) {
 	const zone = "us-central1-a"
 
 	cloud := cloudemu.NewGCP()
-	sess := compat.BootGCP(t, gcpserver.Drivers{Compute: cloud.GCE, Monitoring: cloud.CloudMonitoring})
+	sess := compat.BootGCP(t, gcpserver.Drivers{Compute: cloud.GCE, Monitoring: cloud.CloudMonitoring, Operations: cloud.Operations})
 	ctx := context.Background()
 
 	opts := []option.ClientOption{

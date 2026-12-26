@@ -2,6 +2,7 @@ package compute
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"strconv"
@@ -18,13 +19,13 @@ import (
 // assertion so the shared compute driver interface stays unchanged, mirroring
 // the volumeResizer / resourceLabelMutator pattern used for disks/images.
 type migBackend interface {
-	CreateInstanceGroupManagerGCP(igm gcecompute.InstanceGroupManager) error
+	CreateInstanceGroupManagerGCP(ctx context.Context, igm gcecompute.InstanceGroupManager) error
 	GetInstanceGroupManagerGCP(project, zone, name string) (gcecompute.InstanceGroupManager, bool)
 	ListInstanceGroupManagersGCP(project, zone string) []gcecompute.InstanceGroupManager
 	AllInstanceGroupManagersGCP(project string) []gcecompute.InstanceGroupManager
-	DeleteInstanceGroupManagerGCP(project, zone, name string) error
-	ResizeInstanceGroupManagerGCP(project, zone, name string, size int) error
-	UpdateInstanceGroupManagerGCP(project, scope, name string,
+	DeleteInstanceGroupManagerGCP(ctx context.Context, project, zone, name string) error
+	ResizeInstanceGroupManagerGCP(ctx context.Context, project, zone, name string, size int) error
+	UpdateInstanceGroupManagerGCP(ctx context.Context, project, scope, name string,
 		edit func(gcecompute.InstanceGroupManager) (gcecompute.InstanceGroupManager, error)) error
 }
 
@@ -359,7 +360,7 @@ func (h *Handler) patchMIG(w http.ResponseWriter, r *http.Request, rp gcprest.Re
 
 	// The provider runs the merge on the group as stored, under the lock that
 	// also guards template deletes.
-	err := backend.UpdateInstanceGroupManagerGCP(rp.Project, rp.ScopeName, rp.ResourceName,
+	err := backend.UpdateInstanceGroupManagerGCP(r.Context(), rp.Project, rp.ScopeName, rp.ResourceName,
 		func(igm gcecompute.InstanceGroupManager) (gcecompute.InstanceGroupManager, error) {
 			return h.mergeMIGPatch(rp.Project, igm, patch)
 		})
@@ -368,10 +369,7 @@ func (h *Handler) patchMIG(w http.ResponseWriter, r *http.Request, rp gcprest.Re
 		return
 	}
 
-	op := h.ops.RecordDone(hostFromRequest(r), rp.Project, rp.Scope, rp.ScopeName,
-		"instanceGroupManagers", rp.ResourceName, "patch")
-
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	gcprest.WriteComputeOperation(w, r, hostFromRequest(r))
 }
 
 // mergeMIGPatch applies a JSON merge patch to a stored group: a field present
@@ -512,15 +510,12 @@ func (h *Handler) insertMIG(w http.ResponseWriter, r *http.Request, rp gcprest.R
 	}
 
 	// The provider checks the templates exist again as it stores the group.
-	if err = backend.CreateInstanceGroupManagerGCP(igm); err != nil {
+	if err = backend.CreateInstanceGroupManagerGCP(r.Context(), igm); err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	op := h.ops.RecordDone(hostFromRequest(r), rp.Project, rp.Scope, rp.ScopeName,
-		"instanceGroupManagers", req.Name, "insert")
-
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	gcprest.WriteComputeOperation(w, r, hostFromRequest(r))
 }
 
 //nolint:gocritic // rp is a request-scoped value
@@ -569,15 +564,12 @@ func (h *Handler) deleteMIG(w http.ResponseWriter, r *http.Request, rp gcprest.R
 		return
 	}
 
-	if err := backend.DeleteInstanceGroupManagerGCP(rp.Project, rp.ScopeName, rp.ResourceName); err != nil {
+	if err := backend.DeleteInstanceGroupManagerGCP(r.Context(), rp.Project, rp.ScopeName, rp.ResourceName); err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	op := h.ops.RecordDone(hostFromRequest(r), rp.Project, rp.Scope, rp.ScopeName,
-		"instanceGroupManagers", rp.ResourceName, "delete")
-
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	gcprest.WriteComputeOperation(w, r, hostFromRequest(r))
 }
 
 // resizeMIG handles POST .../instanceGroupManagers/{name}/resize?size=N, the
@@ -620,15 +612,12 @@ func (h *Handler) setMIGTargetSize(w http.ResponseWriter, r *http.Request, rp gc
 
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) applyMIGResize(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, backend migBackend, size int) {
-	if err := backend.ResizeInstanceGroupManagerGCP(rp.Project, rp.ScopeName, rp.ResourceName, size); err != nil {
+	if err := backend.ResizeInstanceGroupManagerGCP(r.Context(), rp.Project, rp.ScopeName, rp.ResourceName, size); err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	op := h.ops.RecordDone(hostFromRequest(r), rp.Project, rp.Scope, rp.ScopeName,
-		"instanceGroupManagers", rp.ResourceName, "resize")
-
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	gcprest.WriteComputeOperation(w, r, hostFromRequest(r))
 }
 
 // migScopedList is one zone's bucket in an aggregated MIG list.

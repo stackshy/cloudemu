@@ -31,12 +31,12 @@ func (s bodyStore) key(project, scope, name string) netdriver.GCPNetKey {
 	return netdriver.GCPNetKey{Collection: s.collection, Project: project, Scope: scope, Name: name}
 }
 
-func (s bodyStore) put(project, scope, name string, body json.RawMessage) error {
+func (s bodyStore) put(ctx context.Context, project, scope, name string, body json.RawMessage) error {
 	if s.store == nil {
 		return errNetResourcesUnsupported
 	}
 
-	return s.store.PutGCPNetResource(context.Background(), s.key(project, scope, name), body)
+	return s.store.PutGCPNetResource(ctx, s.key(project, scope, name), body)
 }
 
 func (s bodyStore) get(project, scope, name string) (json.RawMessage, bool) {
@@ -71,10 +71,10 @@ func (s bodyStore) list(project, scope string) []json.RawMessage {
 	return out
 }
 
-func (s bodyStore) delete(project, scope, name string) error {
+func (s bodyStore) delete(ctx context.Context, project, scope, name string) error {
 	if s.store == nil {
 		return errNetResourcesUnsupported
 	}
 
-	return s.store.DeleteGCPNetResource(context.Background(), s.key(project, scope, name))
+	return s.store.DeleteGCPNetResource(ctx, s.key(project, scope, name))
 }

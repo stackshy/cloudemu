@@ -276,6 +276,7 @@ github.com/stackshy/cloudemu/v2/services/binaryauthorization/driver.*IAMPolicy
 github.com/stackshy/cloudemu/v2/services/binaryauthorization/driver.*Policy
 github.com/stackshy/cloudemu/v2/services/cache/driver.ReplicationGroup
 github.com/stackshy/cloudemu/v2/services/certificatemanager/driver.Resource
+github.com/stackshy/cloudemu/v2/services/cloudasset/driver.Feed
 github.com/stackshy/cloudemu/v2/services/cloudbilling/driver.*Budget
 github.com/stackshy/cloudemu/v2/services/clouddeploy/driver.Resource
 github.com/stackshy/cloudemu/v2/services/cloudids/driver.Resource
@@ -471,6 +472,7 @@ github.com/stackshy/cloudemu/v2/services/serverless/driver.Gen2Function
 github.com/stackshy/cloudemu/v2/services/servicedirectory/driver.Endpoint
 github.com/stackshy/cloudemu/v2/services/servicedirectory/driver.Namespace
 github.com/stackshy/cloudemu/v2/services/servicedirectory/driver.Service
+github.com/stackshy/cloudemu/v2/services/servicenetworking/driver.Connection
 github.com/stackshy/cloudemu/v2/services/sesv2/driver.*Contact
 github.com/stackshy/cloudemu/v2/services/sesv2/driver.*CustomVerificationEmailTemplate
 github.com/stackshy/cloudemu/v2/services/sesv2/driver.*DedicatedIP

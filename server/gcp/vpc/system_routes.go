@@ -203,8 +203,7 @@ func (h *Handler) deleteSystemRoute(w http.ResponseWriter, r *http.Request, rp g
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.ops.RecordDone(hostOf(r), rp.Project,
-		gcprest.ScopeGlobal, "", resourceRoutes, rp.ResourceName, "delete"))
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
 // allRoutes merges the stored routes with the derived system routes.

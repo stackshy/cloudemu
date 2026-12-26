@@ -17,7 +17,7 @@ type instancePowerer interface {
 
 // instanceDiskAutoDeleter flips a disk's autoDelete flag in the backing store.
 type instanceDiskAutoDeleter interface {
-	SetDiskAutoDeleteGCP(volumeID, instanceID string, autoDelete bool) error
+	SetDiskAutoDeleteGCP(ctx context.Context, volumeID, instanceID string, autoDelete bool) error
 }
 
 // suspendInstance handles POST .../instances/{name}/suspend.
@@ -72,7 +72,7 @@ func (h *Handler) powerAction(
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.instanceOp(r, rp, inst.ID, opType))
+	gcprest.WriteComputeOperation(w, r, hostFromRequest(r))
 }
 
 // setDiskAutoDelete handles POST .../instances/{name}/setDiskAutoDelete?
@@ -127,8 +127,7 @@ func (h *Handler) setDiskAutoDelete(w http.ResponseWriter, r *http.Request, rp g
 		return
 	}
 
-	h.applyMutation(w, r, rp, inst.ID, "setDiskAutoDelete",
-		map[string]string{keyDisks: encodeJSON(disks)}, nil, "")
+	h.applyMutation(w, r, inst.ID, map[string]string{keyDisks: encodeJSON(disks)}, nil, "")
 }
 
 // setDriverAutoDelete mirrors the flag onto the backing driver volume. A
@@ -151,5 +150,5 @@ func (h *Handler) setDriverAutoDelete(
 		return nil
 	}
 
-	return setter.SetDiskAutoDeleteGCP(vol.ID, instanceID, autoDelete)
+	return setter.SetDiskAutoDeleteGCP(ctx, vol.ID, instanceID, autoDelete)
 }

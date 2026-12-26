@@ -1,6 +1,8 @@
 package compute
 
 import (
+	"context"
+
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
@@ -30,7 +32,9 @@ type InstanceUpdateGCP struct {
 var ErrStaleInstance = cerrors.New(cerrors.FailedPrecondition, "Supplied fingerprint does not match current fingerprint.")
 
 // UpdateInstanceGCP applies a change that is allowed in any state.
-func (m *Mock) UpdateInstanceGCP(instanceID string, u *InstanceUpdateGCP) error {
+//
+//cloudemu:operation compute
+func (m *Mock) UpdateInstanceGCP(_ context.Context, instanceID string, u *InstanceUpdateGCP) error {
 	return m.updateInstance(instanceID, u, nil)
 }
 
@@ -38,7 +42,9 @@ func (m *Mock) UpdateInstanceGCP(instanceID string, u *InstanceUpdateGCP) error 
 // instance (machine type, service account, CPU platform, name, network). The
 // state check and the write happen under one store lock, so a concurrent start
 // cannot slip between them. what names the refused change in the error.
-func (m *Mock) UpdateStoppedInstanceGCP(instanceID, what string, u *InstanceUpdateGCP) error {
+//
+//cloudemu:operation compute
+func (m *Mock) UpdateStoppedInstanceGCP(_ context.Context, instanceID, what string, u *InstanceUpdateGCP) error {
 	return m.updateInstance(instanceID, u, func(old *instanceData) error {
 		if old.State != driver.StateStopped && old.State != driver.StateTerminated {
 			return cerrors.Newf(cerrors.FailedPrecondition, "The instance must be stopped before its %s can be changed.", what)
@@ -97,7 +103,9 @@ func (m *Mock) updateInstance(instanceID string, u *InstanceUpdateGCP, allowed f
 // SimulateMaintenanceEventGCP checks that a host maintenance event can be
 // simulated: the instance must be running. The emulator has no host, so the
 // instance is unchanged.
-func (m *Mock) SimulateMaintenanceEventGCP(instanceID string) error {
+//
+//cloudemu:operation compute
+func (m *Mock) SimulateMaintenanceEventGCP(_ context.Context, instanceID string) error {
 	inst, ok := m.instances.Get(instanceID)
 	if !ok {
 		return cerrors.Newf(cerrors.NotFound, "instance %q not found", instanceID)

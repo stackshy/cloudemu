@@ -37,9 +37,22 @@ type Project struct {
 	Deleted time.Time
 }
 
+// OperationService is the Service of the operations of project changes.
+const OperationService = "cloudresourcemanager"
+
+// The Kind of a project operation, which is also the prefix of its name.
+const (
+	OperationV1Create = "pc" // a v1 create, which renders the v1 project
+	OperationCreate   = "cp"
+	OperationUpdate   = "up"
+	OperationDelete   = "dp"
+	OperationUndelete = "ud"
+	OperationMove     = "mp"
+)
+
 // Operation is a completed long-running operation and the project it produced.
 type Operation struct {
-	Kind    string // operation name prefix: pc (v1 create), cp, up, dp, ud, mp (v3)
+	Kind    string
 	Project *Project
 }
 
@@ -49,6 +62,9 @@ type CreateProjectInput struct {
 	Name   string
 	Parent *ResourceID
 	Labels map[string]string
+	// OperationKind is the kind of the operation the create leaves. Empty is
+	// OperationCreate.
+	OperationKind string
 }
 
 // UpdateProjectInput changes a project. Only non-nil fields are applied.
@@ -68,6 +84,7 @@ type ListProjectsInput struct {
 
 // ResourceManager is the project lifecycle. An id may be a project id or a
 // project number. A project id nobody created is implicit: it reads ACTIVE.
+// Every change leaves an operation, which GetOperation reads.
 //
 //cloudemu:primary
 type ResourceManager interface {
@@ -91,7 +108,8 @@ type ResourceManager interface {
 	// order.
 	SearchProjects(ctx context.Context, query string) ([]*Project, error)
 
-	// RecordOperation stores a completed operation and returns its name.
+	// RecordOperation stores a completed operation that no change above left,
+	// and returns its name.
 	RecordOperation(ctx context.Context, op Operation) string
 	GetOperation(ctx context.Context, name string) (Operation, error)
 }
