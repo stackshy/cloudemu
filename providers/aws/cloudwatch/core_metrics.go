@@ -10,11 +10,20 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 
+// SourceMetric is the current value of one metric. It has no timestamp: a
+// source keeps no history.
+type SourceMetric struct {
+	MetricName string
+	Value      float64
+	Unit       string
+	Dimensions map[string]string
+}
+
 // MetricSource is a service whose metrics are computed from its state when
 // they are read, instead of being put.
 type MetricSource interface {
 	// Metrics returns the current value of every metric of the source.
-	Metrics(ctx context.Context) []driver.MetricDatum
+	Metrics(ctx context.Context) []SourceMetric
 }
 
 // SetMetricSource adds the metrics of source to the namespace. The source is
@@ -30,7 +39,7 @@ func (m *Mock) SetMetricSource(namespace string, source MetricSource) {
 // sourced is what the metric sources returned at now, by namespace.
 type sourced struct {
 	now     time.Time
-	metrics map[string][]driver.MetricDatum
+	metrics map[string][]SourceMetric
 	// everyPeriod gives the current value to every period of a range and not
 	// only to the last one. A source has no history, and an alarm over
 	// several periods could not leave INSUFFICIENT_DATA with one datapoint.
@@ -40,11 +49,11 @@ type sourced struct {
 // readSources reads the sources of the namespaces that have one. Callers must
 // not hold alarmMu or mu.
 func (m *Mock) readSources(ctx context.Context, namespaces ...string) sourced {
-	src := sourced{now: m.opts.Clock.Now(), metrics: map[string][]driver.MetricDatum{}}
+	src := sourced{now: m.opts.Clock.Now(), metrics: map[string][]SourceMetric{}}
 
 	for _, ns := range namespaces {
 		if s := m.sources[ns]; s != nil && src.metrics[ns] == nil {
-			src.metrics[ns] = append([]driver.MetricDatum{}, s.Metrics(ctx)...)
+			src.metrics[ns] = append([]SourceMetric{}, s.Metrics(ctx)...)
 		}
 	}
 
@@ -115,7 +124,7 @@ func (s *sourced) identifiers(stored []driver.MetricIdentifier) []driver.MetricI
 // ended more than a period ago has no data, because the value it had then is
 // not known.
 func (s *sourced) datums(namespace, name string, dims map[string]string, from, to time.Time, period time.Duration) []driver.MetricDatum {
-	i := slices.IndexFunc(s.metrics[namespace], func(d driver.MetricDatum) bool {
+	i := slices.IndexFunc(s.metrics[namespace], func(d SourceMetric) bool {
 		return d.MetricName == name && hasDims(d.Dimensions, dims)
 	})
 	if i < 0 || to.Before(s.now.Add(-max(period, time.Minute))) {
@@ -129,10 +138,12 @@ func (s *sourced) datums(namespace, name string, dims map[string]string, from, t
 
 	var out []driver.MetricDatum
 
+	d := s.metrics[namespace][i]
+
 	for ; !at.Before(from); at = at.Add(-period) {
-		d := s.metrics[namespace][i]
-		d.Namespace, d.Timestamp = namespace, at
-		out = append(out, d)
+		out = append(out, driver.MetricDatum{
+			Namespace: namespace, MetricName: d.MetricName, Value: d.Value, Unit: d.Unit, Dimensions: d.Dimensions, Timestamp: at,
+		})
 
 		if !s.everyPeriod {
 			break

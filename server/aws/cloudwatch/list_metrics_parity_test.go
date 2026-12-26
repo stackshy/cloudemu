@@ -69,9 +69,9 @@ func cwProtocols() []cwProtocol {
 }
 
 // fakeIPAM is a fixed AWS/IPAM metrics source.
-type fakeIPAM []mondriver.MetricDatum
+type fakeIPAM []cwprovider.SourceMetric
 
-func (f fakeIPAM) Metrics(context.Context) []mondriver.MetricDatum { return f }
+func (f fakeIPAM) Metrics(context.Context) []cwprovider.SourceMetric { return f }
 
 func newWireServer(t *testing.T, ipam cwprovider.MetricSource) (*cwprovider.Mock, *httptest.Server) {
 	t.Helper()
@@ -646,7 +646,7 @@ func TestListMetricsParity(t *testing.T) {
 // on both protocols. The query path used to return none.
 func TestListMetricsIPAMParity(t *testing.T) {
 	ipam := fakeIPAM{{
-		Namespace: netdriver.IpamMetricNamespace, MetricName: "VpcIPUsage", Value: 3, Unit: "Percent",
+		MetricName: "VpcIPUsage", Value: 3, Unit: "Percent",
 		Dimensions: map[string]string{"IpamId": "ipam-1"},
 	}}
 

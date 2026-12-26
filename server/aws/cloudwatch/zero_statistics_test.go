@@ -8,7 +8,6 @@ import (
 	awscw "github.com/aws/aws-sdk-go-v2/service/cloudwatch"
 	cwtypes "github.com/aws/aws-sdk-go-v2/service/cloudwatch/types"
 
-	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
 func allStatistics() []cwtypes.Statistic {
@@ -104,9 +103,9 @@ func putZero(t *testing.T, w cwWire) time.Time {
 // both protocols. The query path had no IPAM branch and returned nothing.
 func TestGetMetricStatisticsIPAMParity(t *testing.T) {
 	ipam := fakeIPAM{
-		{Namespace: netdriver.IpamMetricNamespace, MetricName: "VpcIPUsage", Value: 7, Unit: "Percent",
+		{MetricName: "VpcIPUsage", Value: 7, Unit: "Percent",
 			Dimensions: map[string]string{"IpamId": "ipam-1"}},
-		{Namespace: netdriver.IpamMetricNamespace, MetricName: "FreeIPs", Value: 0, Unit: "Count",
+		{MetricName: "FreeIPs", Value: 0, Unit: "Count",
 			Dimensions: map[string]string{"IpamId": "ipam-1"}},
 	}
 

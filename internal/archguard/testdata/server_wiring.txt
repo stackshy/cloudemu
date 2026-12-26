@@ -37,4 +37,4 @@ server/gcp/vpc/handler.go:New:providers/gcp/resourceiam.New	debt	G1	G1-def-serve
 server/serverkit/serverkit.go:App.buildAWSMux:providers/aws.NewRegional	allow	-	serve composition root: it builds the providers the listeners serve
 server/serverkit/serverkit.go:App.buildProvider:.Mock	allow	-	seed.Target takes the raw mocks, so seeding is never recorded, injected or throttled	17
 server/serverkit/serverkit.go:App.newDataPlane:providers/kubernetes.NewAPIServer	allow	-	serve composition root: it builds the providers the listeners serve
-server/serverkit/serverkit.go:newAWSBuild:.Mock	allow	-	the identity resolver and the auth gate read the raw IAM mock, so their lookups are never recorded, injected or throttled	2
+server/serverkit/serverkit.go:newAWSBuild:.Mock	allow	-	the identity resolver and the auth gate read the raw IAM mock, so their lookups are never recorded, injected or throttled	1

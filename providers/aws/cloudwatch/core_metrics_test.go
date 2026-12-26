@@ -19,10 +19,10 @@ type fakeSource struct {
 	m *Mock
 
 	mu   sync.Mutex
-	data []driver.MetricDatum
+	data []SourceMetric
 }
 
-func (f *fakeSource) Metrics(ctx context.Context) []driver.MetricDatum {
+func (f *fakeSource) Metrics(ctx context.Context) []SourceMetric {
 	_, _ = f.m.AlarmTags(ctx, "none")
 	_ = f.m.RemoveAlarmTags(ctx, "none", nil)
 
@@ -32,7 +32,7 @@ func (f *fakeSource) Metrics(ctx context.Context) []driver.MetricDatum {
 	return slices.Clone(f.data)
 }
 
-func (f *fakeSource) set(data ...driver.MetricDatum) {
+func (f *fakeSource) set(data ...SourceMetric) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
@@ -45,14 +45,14 @@ func newSourced(t *testing.T) (*Mock, *fakeSource, *config.FakeClock) {
 	clock := config.NewFakeClock(time.Date(2026, time.March, 4, 12, 0, 30, 0, time.UTC))
 	m := New(config.NewOptions(config.WithClock(clock)))
 	src := &fakeSource{m: m}
-	src.set(usage("a", 40), usage("b", 80), driver.MetricDatum{MetricName: "Free", Value: 0, Unit: "Count"})
+	src.set(usage("a", 40), usage("b", 80), SourceMetric{MetricName: "Free", Value: 0, Unit: "Count"})
 	m.SetMetricSource(testSourceNamespace, src)
 
 	return m, src, clock
 }
 
-func usage(id string, value float64) driver.MetricDatum {
-	return driver.MetricDatum{
+func usage(id string, value float64) SourceMetric {
+	return SourceMetric{
 		MetricName: "Usage", Value: value, Unit: "Percent", Dimensions: map[string]string{"Id": id, "Family": "IPv4"},
 	}
 }

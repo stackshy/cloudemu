@@ -87,7 +87,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/aws/vpclattice"
 	"github.com/stackshy/cloudemu/v2/providers/aws/wafv2"
 	"github.com/stackshy/cloudemu/v2/providers/openshift/ocm"
-	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
@@ -105,13 +104,13 @@ type eksClusters interface {
 // source.
 type ipamMetrics struct{ vpc netdriver.IPAMMetrics }
 
-func (a ipamMetrics) Metrics(ctx context.Context) []mondriver.MetricDatum {
+func (a ipamMetrics) Metrics(ctx context.Context) []cloudwatch.SourceMetric {
 	metrics := a.vpc.IpamMetrics(ctx)
-	out := make([]mondriver.MetricDatum, 0, len(metrics))
+	out := make([]cloudwatch.SourceMetric, 0, len(metrics))
 
 	for _, m := range metrics {
-		out = append(out, mondriver.MetricDatum{
-			Namespace: m.Namespace, MetricName: m.MetricName, Value: m.Value, Unit: m.Unit, Dimensions: m.Dimensions,
+		out = append(out, cloudwatch.SourceMetric{
+			MetricName: m.MetricName, Value: m.Value, Unit: m.Unit, Dimensions: m.Dimensions,
 		})
 	}
 
