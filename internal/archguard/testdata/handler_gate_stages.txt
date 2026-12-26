@@ -1,9 +1,6 @@
 server/aws/apigateway/dataplane.go:Handler.serveInvocation	debt	D2	WS3-33
 server/aws/apigatewayv2/dataplane.go:DataPlane.ServeHTTP	debt	D2	WS3-33
 server/aws/aps/errors.go:statusForException	debt	F1	WS3-14
-server/aws/bedrock/errors.go:writeErr	debt	F1	WS3-14
-server/aws/bedrockagent/errors.go:writeErr	debt	F1	WS3-14
-server/aws/bedrockagentruntime/errors.go:writeErr	debt	F1	WS3-14
 server/aws/cloudfront/handler.go:Handler.WriteAccessDenied	debt	F2	WS3-31
 server/aws/cloudwatch/authz.go:Handler.WriteAccessDenied	debt	F2	WS3-31	3
 server/aws/codeartifact/errors.go:Handler.WriteAccessDenied	debt	F2	WS3-31
@@ -14,11 +11,8 @@ server/aws/ecr/dataplane.go:DataPlane.WriteAccessDenied	debt	D2	WS3-33
 server/aws/ecr/dataplane.go:DataPlane.WriteAuthError	debt	D2	WS3-33	2
 server/aws/ecr/dataplane.go:DataPlane.createOnPush	debt	D2	WS3-33
 server/aws/ecr/dataplane_blobs.go:DataPlane.servePresignedBlob	debt	D2	WS3-33
-server/aws/ecr/dataplane_blobs.go:writePresignedErr	debt	D2	WS3-33
 server/aws/grafana/errors.go:exceptionForCode	debt	F1	WS3-14
 server/aws/grafana/errors.go:statusForException	debt	F1	WS3-14
-server/aws/guardduty/errors.go:statusForException	debt	F1	WS3-14
-server/aws/kafka/errors.go:statusForException	debt	F1	WS3-14
 server/aws/keyspaces/cbor.go:CBORHandler.WriteAccessDenied	debt	F2	WS3-31
 server/aws/lambda/authz.go:writeAccessDenied	debt	F2	WS3-31
 server/aws/lambda/authz.go:writeFunctionURLForbidden	debt	D2	WS3-33

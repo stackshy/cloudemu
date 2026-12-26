@@ -37,12 +37,12 @@ func requireInvalidArg(t *testing.T, err error, want string) {
 func requireException(t *testing.T, err error, exception, want string) {
 	t.Helper()
 
-	var ex interface{ EKSException() (string, int) }
+	var ex interface{ EKSException() string }
 	if !errors.As(err, &ex) {
 		t.Fatalf("expected %s, got %v", exception, err)
 	}
 
-	if name, _ := ex.EKSException(); name != exception {
+	if name := ex.EKSException(); name != exception {
 		t.Fatalf("exception = %s, want %s (%v)", name, exception, err)
 	}
 
