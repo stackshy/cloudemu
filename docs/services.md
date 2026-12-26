@@ -1754,10 +1754,10 @@ a source cluster and detach on promote; clone-on-read on every path.
 
 ### OCI Vault
 
-**Optional capability:** `server/oci/vault.Extras` — OCI keeps secret storage
-and key management in one service, addresses everything by OCID, scopes it to a
-compartment and a vault, and only ever *schedules* a deletion. None of that fits
-the portable seven. Its value types live in `providers/oci/vault`.
+**Optional capabilities:** `OCIVaults`, `OCIKeys`, `OCICrypto` and `OCISecrets`
+in `services/secrets/driver`. OCI keeps secret storage and key management in one
+service, addresses everything by OCID, scopes it to a compartment and a vault,
+and only ever *schedules* a deletion. None of that fits the portable seven.
 **Provider:** `providers/oci/vault` | **Wire:** `server/oci/vault`
 
 OCI publishes Vault under two API versions and CloudEmu claims both, because one

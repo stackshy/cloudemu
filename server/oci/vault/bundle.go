@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"strconv"
 
-	vaultprovider "github.com/stackshy/cloudemu/v2/providers/oci/vault"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
+	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
 // serveBundles routes the secret-retrieval data plane, which reads secret
@@ -49,7 +49,7 @@ func (h *Handler) getBundle(w http.ResponseWriter, r *http.Request, secretID str
 		return
 	}
 
-	bundle, err := h.extras.GetSecretBundle(secretID, sel)
+	bundle, err := h.extras.GetSecretBundle(r.Context(), secretID, sel)
 	if err != nil {
 		writeDriverError(w, r, err)
 		return
@@ -70,7 +70,7 @@ func (h *Handler) getBundleByName(w http.ResponseWriter, r *http.Request, action
 		return
 	}
 
-	bundle, err := h.extras.GetSecretBundleByName(vaultIDOf(r), r.URL.Query().Get("secretName"), sel)
+	bundle, err := h.extras.GetSecretBundleByName(r.Context(), vaultIDOf(r), r.URL.Query().Get("secretName"), sel)
 	if err != nil {
 		writeDriverError(w, r, err)
 		return
@@ -80,7 +80,7 @@ func (h *Handler) getBundleByName(w http.ResponseWriter, r *http.Request, action
 }
 
 func (h *Handler) listBundleVersions(w http.ResponseWriter, r *http.Request, secretID string) {
-	infos, err := h.extras.ListSecretBundleVersions(secretID)
+	infos, err := h.extras.ListSecretBundleVersions(r.Context(), secretID)
 	if err != nil {
 		writeDriverError(w, r, err)
 		return
@@ -91,10 +91,10 @@ func (h *Handler) listBundleVersions(w http.ResponseWriter, r *http.Request, sec
 
 // bundleSelector reads the three mutually exclusive ways a bundle read names a
 // version. The driver rejects more than one; the handler only parses them.
-func bundleSelector(w http.ResponseWriter, r *http.Request) (vaultprovider.BundleSelector, bool) {
+func bundleSelector(w http.ResponseWriter, r *http.Request) (secretsdriver.OCIBundleSelector, bool) {
 	query := r.URL.Query()
 
-	sel := vaultprovider.BundleSelector{
+	sel := secretsdriver.OCIBundleSelector{
 		VersionName: query.Get("secretVersionName"),
 		Stage:       query.Get("stage"),
 	}
@@ -114,7 +114,7 @@ func bundleSelector(w http.ResponseWriter, r *http.Request) (vaultprovider.Bundl
 	return sel, true
 }
 
-func toBundleResponse(b *vaultprovider.SecretBundle) secretBundleResponse {
+func toBundleResponse(b *secretsdriver.OCISecretBundle) secretBundleResponse {
 	return secretBundleResponse{
 		SecretID:       b.SecretID,
 		VersionNumber:  b.VersionNumber,

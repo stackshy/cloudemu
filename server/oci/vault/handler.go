@@ -48,13 +48,11 @@ package vault
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"strconv"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	vaultprovider "github.com/stackshy/cloudemu/v2/providers/oci/vault"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
@@ -302,7 +300,7 @@ func isAction(rt route) bool {
 // writeDriverError writes a provider error, turning a failed if-match into 412
 // NoEtagMatch.
 func writeDriverError(w http.ResponseWriter, r *http.Request, err error) {
-	if errors.Is(err, vaultprovider.ErrNoEtagMatch) {
+	if cerrors.ReasonOf(err) == secretsdriver.OCINoEtagMatch {
 		ocirest.WriteError(w, r, http.StatusPreconditionFailed, codeNoEtagMatch, cerrors.Message(err))
 		return
 	}

@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"strings"
 
-	vaultprovider "github.com/stackshy/cloudemu/v2/providers/oci/vault"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
+	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
 // serveKeys routes the key collection and its key versions.
@@ -122,7 +122,7 @@ func (h *Handler) createKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	info, err := h.extras.CreateKey(r.Context(), &vaultprovider.KeySpec{
+	info, err := h.extras.CreateKey(r.Context(), &secretsdriver.OCIKeySpec{
 		CompartmentID:  req.CompartmentID,
 		VaultID:        h.keyVaultID(r),
 		DisplayName:    deref(req.DisplayName),
@@ -148,7 +148,7 @@ func (h *Handler) listKeys(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	infos, err := h.extras.ListKeys(compartmentID, h.keyVaultID(r))
+	infos, err := h.extras.ListKeys(r.Context(), compartmentID, h.keyVaultID(r))
 	if err != nil {
 		writeDriverError(w, r, err)
 		return
@@ -158,7 +158,7 @@ func (h *Handler) listKeys(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) getKey(w http.ResponseWriter, r *http.Request, id string) {
-	info, err := h.extras.GetKey(id)
+	info, err := h.extras.GetKey(r.Context(), id)
 	if err != nil {
 		writeDriverError(w, r, err)
 		return
@@ -186,7 +186,7 @@ func (h *Handler) updateKey(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 
-	info, err := h.extras.UpdateKey(r.Context(), id, vaultprovider.Update{
+	info, err := h.extras.UpdateKey(r.Context(), id, secretsdriver.OCIVaultUpdate{
 		DisplayName:  req.DisplayName,
 		FreeformTags: req.FreeformTags,
 		IfMatch:      ifMatch(r),
@@ -215,7 +215,7 @@ func (h *Handler) cancelKeyDeletion(w http.ResponseWriter, r *http.Request, id s
 // writeKey records the work request for a key mutation and writes the key it
 // produced.
 func (h *Handler) writeKey(
-	w http.ResponseWriter, r *http.Request, info *vaultprovider.KeyInfo, err error,
+	w http.ResponseWriter, r *http.Request, info *secretsdriver.OCIKeyInfo, err error,
 ) {
 	if err != nil {
 		writeDriverError(w, r, err)
@@ -262,7 +262,7 @@ func (h *Handler) keyVersionAction(w http.ResponseWriter, r *http.Request, keyID
 // writeKeyVersion records the work request for a key version mutation and
 // writes the version it produced.
 func (h *Handler) writeKeyVersion(
-	w http.ResponseWriter, r *http.Request, info *vaultprovider.KeyVersionInfo, err error,
+	w http.ResponseWriter, r *http.Request, info *secretsdriver.OCIKeyVersionInfo, err error,
 ) {
 	if err != nil {
 		writeDriverError(w, r, err)
@@ -277,7 +277,7 @@ func (h *Handler) writeKeyVersion(
 // listKeyVersions lists a key's versions. Real OCI takes no compartmentId
 // here — the key in the path already names one.
 func (h *Handler) listKeyVersions(w http.ResponseWriter, r *http.Request, keyID string) {
-	infos, err := h.extras.ListKeyVersions(keyID)
+	infos, err := h.extras.ListKeyVersions(r.Context(), keyID)
 	if err != nil {
 		writeDriverError(w, r, err)
 		return
@@ -292,7 +292,7 @@ func (h *Handler) getKeyVersion(w http.ResponseWriter, r *http.Request, keyID, v
 		return
 	}
 
-	info, err := h.extras.GetKeyVersion(keyID, versionID)
+	info, err := h.extras.GetKeyVersion(r.Context(), keyID, versionID)
 	if err != nil {
 		writeDriverError(w, r, err)
 		return
@@ -314,7 +314,7 @@ func vaultIDOf(r *http.Request) string {
 // ?vaultId=. With neither, the provider falls back to the tenancy's only vault.
 func (h *Handler) keyVaultID(r *http.Request) string {
 	if label, ok := endpointLabelOf(r.Host, h.endpointDomain); ok {
-		if id, found := h.extras.VaultIDByLabel(label); found {
+		if id, found := h.extras.VaultIDByLabel(r.Context(), label); found {
 			return id
 		}
 	}
@@ -347,15 +347,15 @@ func endpointLabelOf(host, domain string) (string, bool) {
 	return "", false
 }
 
-func toProviderShape(shape keyShape) vaultprovider.KeyShape {
-	return vaultprovider.KeyShape{
+func toProviderShape(shape keyShape) secretsdriver.OCIKeyShape {
+	return secretsdriver.OCIKeyShape{
 		Algorithm: shape.Algorithm,
 		Length:    shape.Length,
 		CurveID:   shape.CurveID,
 	}
 }
 
-func toKeyResponse(info *vaultprovider.KeyInfo) keyResponse {
+func toKeyResponse(info *secretsdriver.OCIKeyInfo) keyResponse {
 	return keyResponse{
 		ID:            info.ID,
 		CompartmentID: info.CompartmentID,
@@ -376,7 +376,7 @@ func toKeyResponse(info *vaultprovider.KeyInfo) keyResponse {
 	}
 }
 
-func toKeyVersionResponse(info *vaultprovider.KeyVersionInfo) keyVersionResponse {
+func toKeyVersionResponse(info *secretsdriver.OCIKeyVersionInfo) keyVersionResponse {
 	return keyVersionResponse{
 		ID:             info.ID,
 		KeyID:          info.KeyID,

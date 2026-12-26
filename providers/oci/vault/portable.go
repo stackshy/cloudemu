@@ -57,7 +57,7 @@ func (m *Mock) CreateSecret(
 			"secret %q is already scheduled for deletion", cfg.Name)
 	}
 
-	spec := &SecretSpec{
+	spec := &driver.OCISecretSpec{
 		VaultID:      vaultID,
 		KeyID:        keyID,
 		Name:         cfg.Name,
@@ -232,9 +232,9 @@ func (m *Mock) defaultVaultLocked() (vaultID, keyID string) {
 		return m.defaultVaultID, m.defaultKeyID
 	}
 
-	v := m.newVaultLocked(&VaultSpec{DisplayName: defaultVaultName}, VaultTypeDefault)
-	shape := KeyShape{Algorithm: AlgorithmAES, Length: 32}
-	k := m.newKeyLocked(&KeySpec{
+	v := m.newVaultLocked(&driver.OCIVaultSpec{DisplayName: defaultVaultName}, VaultTypeDefault)
+	shape := driver.OCIKeyShape{Algorithm: AlgorithmAES, Length: 32}
+	k := m.newKeyLocked(&driver.OCIKeySpec{
 		VaultID:     v.ID,
 		DisplayName: defaultKeyName,
 		Shape:       shape,
@@ -248,18 +248,18 @@ func (m *Mock) defaultVaultLocked() (vaultID, keyID string) {
 
 // portableSelector turns the portable version identifier into a bundle
 // selector. OCI numbers versions, so a non-numeric identifier cannot name one.
-func portableSelector(versionID string) (BundleSelector, error) {
+func portableSelector(versionID string) (driver.OCIBundleSelector, error) {
 	if versionID == "" {
-		return BundleSelector{}, nil
+		return driver.OCIBundleSelector{}, nil
 	}
 
 	n, err := strconv.ParseInt(versionID, 10, 64)
 	if err != nil {
-		return BundleSelector{}, cerrors.Newf(cerrors.InvalidArgument,
+		return driver.OCIBundleSelector{}, cerrors.Newf(cerrors.InvalidArgument,
 			"version %q is not an OCI secret version number", versionID)
 	}
 
-	return BundleSelector{VersionNumber: &n}, nil
+	return driver.OCIBundleSelector{VersionNumber: &n}, nil
 }
 
 // toPortableInfo projects a secret onto the portable shape. OCI has no ARN or
