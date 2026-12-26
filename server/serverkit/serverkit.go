@@ -47,7 +47,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/seed"
 	"github.com/stackshy/cloudemu/v2/server/admin"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
-	stssrv "github.com/stackshy/cloudemu/v2/server/aws/sts"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	cgrpc "github.com/stackshy/cloudemu/v2/server/grpc"
@@ -56,7 +55,6 @@ import (
 	ociserver "github.com/stackshy/cloudemu/v2/server/oci"
 	ocmserver "github.com/stackshy/cloudemu/v2/server/openshift/ocm"
 	"github.com/stackshy/cloudemu/v2/server/wire"
-	"github.com/stackshy/cloudemu/v2/server/wire/awsidentity"
 	btdriver "github.com/stackshy/cloudemu/v2/services/bigtable/driver"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
@@ -845,7 +843,7 @@ func (a *App) buildAWSMux(k8s *kubernetes.APIServer, k8sVerifiers *kubeserver.Ve
 	// cluster takes them before any AWS call.
 	if a.cfg.EnforceAuth {
 		k8sVerifiers.Register(kubernetes.DistributionEKS,
-			awsserver.EKSTokenVerifier(b.base.IAM, b.sts, b.base.AccountID, b.base.Clock))
+			awsserver.EKSTokenVerifier(b.base.IAM, b.base.STS, b.base.AccountID, b.base.Clock))
 	}
 
 	newRegional := func(region string) awsserver.RegionEntry {
@@ -864,11 +862,9 @@ func (a *App) buildAWSMux(k8s *kubernetes.APIServer, k8sVerifiers *kubeserver.Ve
 }
 
 // awsBuild is what every region of the AWS port is built from: the
-// default-region provider, the STS session store every region shares and the
-// function that wires one region's wire server.
+// default-region provider and the function that wires one region's wire server.
 type awsBuild struct {
 	base   *awsprovider.Provider
-	sts    *stssrv.SessionStore
 	server func(*awsprovider.Provider) http.Handler
 }
 
@@ -877,16 +873,6 @@ type awsBuild struct {
 // then the cost and Resource Explorer aggregator reads the base engine only.
 func newAWSBuild(k8s *kubernetes.APIServer, opts []config.Option, mux func() *awsserver.RegionMux) awsBuild {
 	base := cloudemu.NewAWS(opts...)
-
-	// One STS session store across every region: an ASIA credential minted in one
-	// region verifies in another (real STS tokens are global).
-	sharedSTS := stssrv.NewSessionStore(base.Clock)
-
-	// One identity resolver too, so a session minted in one region resolves
-	// to the same caller in every region. Identity lookups and the auth gate
-	// read the raw IAM mock: they are not caller requests, so interceptors
-	// never record, fail or throttle them.
-	sharedIdentities := awsidentity.New(base.AccountID, base.IAM.Mock)
 
 	// The aggregator fans cost / Resource-Explorer queries out over every live
 	// region's engine, resolved at call time so newly-created regions are
@@ -909,13 +895,13 @@ func newAWSBuild(k8s *kubernetes.APIServer, opts []config.Option, mux func() *aw
 
 	return awsBuild{
 		base: base,
-		sts:  sharedSTS,
 		server: func(prov *awsprovider.Provider) http.Handler {
 			d := awsserver.DriversFrom(prov)
 			d.K8sAPI = k8s
 			d.OCM = ocmHandler
-			d.STSSessions = sharedSTS
-			d.Identities = sharedIdentities
+			// Identity lookups and the auth gate read the raw IAM mock: they are
+			// not caller requests, so interceptors never record, fail or
+			// throttle them.
 			d.Authorizer = prov.IAM.Mock
 			d.CostExplorer = aggregator
 			d.ResourceExplorerLister = aggregator

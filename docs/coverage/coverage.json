@@ -11803,6 +11803,24 @@
         ]
       },
       {
+        "name": "Sessions",
+        "doc": "Sessions is an optional, AWS-only capability: the temporary security",
+        "operations": [
+          {
+            "name": "AuthenticateSession",
+            "doc": "AuthenticateSession returns the session of a temporary access key id that"
+          },
+          {
+            "name": "IssueSession",
+            "doc": "IssueSession returns new temporary credentials that act as owner and"
+          },
+          {
+            "name": "SessionOwner",
+            "doc": "SessionOwner returns who a temporary access key id acts as. It checks"
+          }
+        ]
+      },
+      {
         "name": "TrustEvaluator",
         "doc": "TrustEvaluator is an optional capability: an IAM implementation that",
         "operations": [

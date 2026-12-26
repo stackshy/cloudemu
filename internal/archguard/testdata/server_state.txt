@@ -67,8 +67,6 @@ server/aws/globalaccelerator.Handler.routes	static	-	route table built once when
 server/aws/glue.Handler.routes	static	-	route table built once when the handler is assembled
 server/aws/healthlake.Handler.routes	static	-	route table built once when the handler is assembled
 server/aws/kendra.Handler.routes	static	-	route table built once when the handler is assembled
-server/aws/sts.SessionStore.mu	debt	A7	WS2-39
-server/aws/sts.SessionStore.sessions	debt	A7	WS2-39
 server/aws/timestreamwrite.Handler.routes	static	-	route table built once when the handler is assembled
 server/azure.asyncOps.mu	debt	C1	WS2-15
 server/azure.asyncOps.order	debt	C1	WS2-15
@@ -204,8 +202,6 @@ server/serverkit.scheduler.entries	process	-	serve process: listeners, persisten
 server/serverkit.scheduler.wg	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
 server/serverkit/serverkit.go:New:snapshot.NewGate	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
 server/serverkit/serverkit.go:New:timetravel.New	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
-server/wire/awsidentity.Resolver.minted	debt	A7	WS2-39
-server/wire/awsidentity.Resolver.mu	debt	A7	WS2-39
 server/wire/gcprest.OperationRegistry.buckets	debt	C1	WS2-12
 server/wire/gcprest.OperationRegistry.mu	debt	C1	WS2-12
 server/wire/gcprest.OperationRegistry.ops	debt	C1	WS2-12

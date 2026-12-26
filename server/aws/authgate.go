@@ -2,15 +2,14 @@ package aws
 
 import (
 	"bytes"
-	"crypto/subtle"
 	"io"
 	"net/http"
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/authctx"
-	stssrv "github.com/stackshy/cloudemu/v2/server/aws/sts"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsauthz"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
@@ -19,10 +18,9 @@ import (
 )
 
 // tempCredentialPrefix marks STS-issued temporary access keys (ASIA). Their
-// secret is minted by STS, which, when EnforceAuth is on, records it in the
-// session store so the signature made with it can be SigV4-verified here like
-// a long-term AKIA key, and a forged ASIA credential (unknown/wrong secret)
-// is rejected.
+// secret is kept by the STS driver, so the signature made with it can be
+// SigV4-verified here like a long-term AKIA key, and a forged ASIA credential
+// (unknown/wrong secret) is rejected.
 const tempCredentialPrefix = "ASIA"
 
 // securityTokenParam carries an STS session token, as a header or, on a
@@ -33,7 +31,7 @@ const securityTokenParam = "X-Amz-Security-Token" //nolint:gosec // a header nam
 type gateConfig struct {
 	iam      iamdriver.IAM
 	scope    awsauthz.Scope
-	sessions *stssrv.SessionStore
+	sessions iamdriver.Sessions
 	clock    config.Clock
 	// match is the dispatcher's handler lookup. The public exemption and the
 	// authorization plan are bound to the handler it returns.
@@ -52,7 +50,7 @@ type gateConfig struct {
 // request body (downstream Matches/ParseForm read it), finds the handler
 // dispatch will pick, lets that handler's public (noAuth) operations through,
 // resolves the caller's secret via the IAM access-key resolver (long-term
-// AKIA keys) or the STS session store (temporary ASIA credentials), verifies
+// AKIA keys) or the STS driver (temporary ASIA credentials), verifies
 // the signature, and then authorizes the request against the caller's IAM
 // policies. It either attaches the principal to the request context
 // (proceed) or writes a 403 AWS error (stop).
@@ -83,13 +81,13 @@ func newAuthGate(g *gateConfig) func(http.ResponseWriter, *http.Request) (*http.
 		}
 
 		// Temporary STS credentials are verified against the secret STS recorded
-		// when it minted them (resolved from the session store), so a forged ASIA
+		// when it issued them, so a forged ASIA
 		// credential and an expired session are both rejected. The session is
 		// then authorized as its owner: a role session strictly against the
 		// role's policies, a GetSessionToken session as the user that minted it.
 		var (
 			principal authctx.Principal
-			kind      stssrv.SessionKind
+			kind      iamdriver.SessionKind
 			aerr      *sigv4.AuthError
 		)
 
@@ -112,17 +110,16 @@ func newAuthGate(g *gateConfig) func(http.ResponseWriter, *http.Request) (*http.
 	}
 }
 
-// verifyTempCredential authenticates an STS temporary (ASIA) credential. It
-// resolves the secret STS recorded for the presented access key id, rejects an
-// unknown key or one sent without its session token (InvalidClientTokenId) or an
-// expired session (ExpiredToken), then
-// SigV4-verifies the signature against that secret. When no session store is
-// wired the credential is unverifiable, so it fails closed. The principal is
-// the session's owner (see stssrv.SessionOwner), and kind is the
-// kind of session.
+// verifyTempCredential authenticates an STS temporary (ASIA) credential. The
+// STS driver finds its session: an unknown key or one sent without its session
+// token is InvalidClientTokenId, an expired session ExpiredToken. The signature
+// is then verified against the secret STS issued. Without an STS driver the
+// credential is unverifiable, so it fails closed. The principal is the
+// session's owner (see iamdriver.SessionOwner), and kind is the kind of
+// session.
 func verifyTempCredential(
-	r *http.Request, body []byte, akid, accountID string, sessions *stssrv.SessionStore, clock config.Clock,
-) (principal authctx.Principal, kind stssrv.SessionKind, aerr *sigv4.AuthError) {
+	r *http.Request, body []byte, akid, accountID string, sessions iamdriver.Sessions, clock config.Clock,
+) (principal authctx.Principal, kind iamdriver.SessionKind, aerr *sigv4.AuthError) {
 	invalid := &sigv4.AuthError{
 		Code:       "InvalidClientTokenId",
 		Message:    "The security token included in the request is invalid.",
@@ -130,20 +127,20 @@ func verifyTempCredential(
 	}
 
 	if sessions == nil {
-		return authctx.Principal{}, stssrv.KindNone, invalid
+		return authctx.Principal{}, iamdriver.SessionNone, invalid
 	}
 
-	sess, ok := sessions.Lookup(akid)
-	if !ok || !sessionTokenMatches(r, sess.SessionToken) {
-		return authctx.Principal{}, stssrv.KindNone, invalid
-	}
-
-	if clock.Now().UTC().After(sess.Expiration) {
-		return authctx.Principal{}, stssrv.KindNone, &sigv4.AuthError{
+	sess, err := sessions.AuthenticateSession(r.Context(), akid, sessionToken(r))
+	if cerrors.IsFailedPrecondition(err) {
+		return authctx.Principal{}, iamdriver.SessionNone, &sigv4.AuthError{
 			Code:       "ExpiredToken",
 			Message:    "The security token included in the request is expired.",
 			HTTPStatus: http.StatusForbidden,
 		}
+	}
+
+	if err != nil {
+		return authctx.Principal{}, iamdriver.SessionNone, invalid
 	}
 
 	lookup := func(id string) (string, authctx.Principal, bool) {
@@ -161,17 +158,14 @@ func verifyTempCredential(
 	return principal, sess.Owner.Kind, aerr
 }
 
-// sessionTokenMatches reports whether the request carries the session token
-// STS issued with the credential, in the X-Amz-Security-Token header or, for a
-// presigned URL, the query string. Real STS rejects a temporary key id presented
-// without its token.
-func sessionTokenMatches(r *http.Request, want string) bool {
-	got := r.Header.Get(securityTokenParam)
-	if got == "" {
-		got = r.URL.Query().Get(securityTokenParam)
+// sessionToken is the session token the request carries, in the
+// X-Amz-Security-Token header or, for a presigned URL, the query string.
+func sessionToken(r *http.Request) string {
+	if token := r.Header.Get(securityTokenParam); token != "" {
+		return token
 	}
 
-	return got != "" && subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1
+	return r.URL.Query().Get(securityTokenParam)
 }
 
 // resolverLookup adapts the IAM access-key resolver to sigv4.LookupFunc,
