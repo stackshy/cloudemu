@@ -199,6 +199,7 @@ cmd/cloudemu:TestServeEnginesImage/state/volume/gcp/managedkafka/cluster+topic
 cmd/cloudemu:TestServeEnginesImage/state/volume/gcp/metastore/service
 cmd/cloudemu:TestServeEnginesImage/state/volume/gcp/monitoring/timeseries
 cmd/cloudemu:TestServeEnginesImage/state/volume/gcp/networkconnectivity/hub+spoke
+cmd/cloudemu:TestServeEnginesImage/state/volume/gcp/oauth/token
 cmd/cloudemu:TestServeEnginesImage/state/volume/gcp/operation/bigtable-grpc
 cmd/cloudemu:TestServeEnginesImage/state/volume/gcp/operation/cancel-delete
 cmd/cloudemu:TestServeEnginesImage/state/volume/gcp/operation/gke
@@ -391,6 +392,7 @@ cmd/cloudemu:TestServeStateRoundTrip/volume/gcp/managedkafka/cluster+topic
 cmd/cloudemu:TestServeStateRoundTrip/volume/gcp/metastore/service
 cmd/cloudemu:TestServeStateRoundTrip/volume/gcp/monitoring/timeseries
 cmd/cloudemu:TestServeStateRoundTrip/volume/gcp/networkconnectivity/hub+spoke
+cmd/cloudemu:TestServeStateRoundTrip/volume/gcp/oauth/token
 cmd/cloudemu:TestServeStateRoundTrip/volume/gcp/operation/bigtable-grpc
 cmd/cloudemu:TestServeStateRoundTrip/volume/gcp/operation/cancel-delete
 cmd/cloudemu:TestServeStateRoundTrip/volume/gcp/operation/gke

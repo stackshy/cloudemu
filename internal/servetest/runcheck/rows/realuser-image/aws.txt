@@ -304,6 +304,7 @@ cmd/cloudemu:TestServeEnginesImage/state/volume/aws/sns/topic
 cmd/cloudemu:TestServeEnginesImage/state/volume/aws/sqs/active-queues
 cmd/cloudemu:TestServeEnginesImage/state/volume/aws/sqs/queue
 cmd/cloudemu:TestServeEnginesImage/state/volume/aws/ssm/parameter
+cmd/cloudemu:TestServeEnginesImage/state/volume/aws/sts/session
 cmd/cloudemu:TestServeEnginesImage/state/volume/aws/timestreamwrite/table
 cmd/cloudemu:TestServeEnginesImage/state/volume/aws/transfer/server
 cmd/cloudemu:TestServeEnginesImage/state/volume/aws/vpclattice/service
@@ -586,6 +587,7 @@ cmd/cloudemu:TestServeStateRoundTrip/volume/aws/sns/topic
 cmd/cloudemu:TestServeStateRoundTrip/volume/aws/sqs/active-queues
 cmd/cloudemu:TestServeStateRoundTrip/volume/aws/sqs/queue
 cmd/cloudemu:TestServeStateRoundTrip/volume/aws/ssm/parameter
+cmd/cloudemu:TestServeStateRoundTrip/volume/aws/sts/session
 cmd/cloudemu:TestServeStateRoundTrip/volume/aws/timestreamwrite/table
 cmd/cloudemu:TestServeStateRoundTrip/volume/aws/transfer/server
 cmd/cloudemu:TestServeStateRoundTrip/volume/aws/vpclattice/service
