@@ -1252,6 +1252,12 @@ jobs:
     # job RUNS (a classifier hiccup never silently skips a heavy job).
     if: ${{ !cancelled() && needs.changes.outputs.root != 'false' }}
     steps:
+      # The full-tree race run filled the runner's disk ("No space left on
+      # device"), so drop the preinstalled SDKs this job does not use.
+      - name: free disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+          df -h /
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0 # the PR's changed packages come from a diff with its base
