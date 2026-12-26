@@ -1,6 +1,7 @@
 package gcs
 
 import (
+	"math"
 	"net/http"
 	"net/url"
 	"slices"
@@ -16,6 +17,7 @@ const downloadAPIPrefix = "/download" + jsonAPIPrefix
 const (
 	paramIfMetagenerationMatch    = "ifMetagenerationMatch"
 	paramIfMetagenerationNotMatch = "ifMetagenerationNotMatch"
+	paramMaxResults               = "maxResults"
 
 	// reasonInvalidParameter is the GCS error reason for a bad URL parameter.
 	reasonInvalidParameter = "invalidParameter"
@@ -24,10 +26,12 @@ const (
 // invalidParameterError reports an integer query parameter with another value.
 type invalidParameterError struct {
 	name, value string
+	// want describes the accepted values.
+	want string
 }
 
 func (e *invalidParameterError) Error() string {
-	return "Invalid value '" + e.value + "' for query parameter " + e.name + ": must be an integer."
+	return "Invalid value '" + e.value + "' for query parameter " + e.name + ": must be " + e.want + "."
 }
 
 // queryInt64 reads an optional integer query parameter, nil when absent.
@@ -39,10 +43,31 @@ func queryInt64(q url.Values, name string) (*int64, error) {
 
 	n, err := strconv.ParseInt(v, 10, 64)
 	if err != nil {
-		return nil, &invalidParameterError{name: name, value: v}
+		return nil, &invalidParameterError{name: name, value: v, want: "an integer"}
 	}
 
 	return &n, nil
+}
+
+// pageSize reads maxResults, an unsigned 32-bit integer; an absent or zero one
+// selects def.
+func pageSize(q url.Values, def int) (int, error) {
+	n, err := queryInt64(q, paramMaxResults)
+	if err != nil {
+		return 0, err
+	}
+
+	if n == nil || *n == 0 {
+		return def, nil
+	}
+
+	if *n < 0 || *n > math.MaxUint32 {
+		return 0, &invalidParameterError{
+			name: paramMaxResults, value: q.Get(paramMaxResults), want: "an integer from 0 to 4294967295",
+		}
+	}
+
+	return int(*n), nil
 }
 
 // bucketPrecondition reads the metageneration conditions of a bucket request.

@@ -529,8 +529,12 @@ func (h *Handler) createBucket(w http.ResponseWriter, r *http.Request) {
 	writeResource(w, r, h.bucketView(r, body.Name, time.Now().UTC().Format(time.RFC3339)))
 }
 
-// defaultMaxBuckets is the buckets.list page size when maxResults is unset.
-const defaultMaxBuckets = 1000
+const (
+	// defaultMaxBuckets is the buckets.list page size when maxResults is unset.
+	defaultMaxBuckets = 1000
+	// defaultMaxObjects is the objects.list page size when maxResults is unset.
+	defaultMaxObjects = 1000
+)
 
 // listBuckets serves buckets.list. As in real GCS, project is required and only
 // that project's buckets are listed, sorted by name, filtered by prefix and
@@ -544,15 +548,18 @@ func (h *Handler) listBuckets(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	limit, err := pageSize(q, defaultMaxBuckets)
+	if err != nil {
+		writePreconditionOrErr(w, err)
+		return
+	}
+
+	limit = min(limit, defaultMaxBuckets)
+
 	buckets, err := h.bucket.ListBuckets(r.Context())
 	if err != nil {
 		writeErr(w, err)
 		return
-	}
-
-	limit := defaultMaxBuckets
-	if n, perr := strconv.Atoi(q.Get("maxResults")); perr == nil && n > 0 && n < limit {
-		limit = n
 	}
 
 	prefix, token := q.Get("prefix"), q.Get("pageToken")
@@ -1790,12 +1797,10 @@ func (h *Handler) listObjects(w http.ResponseWriter, r *http.Request, bucket str
 
 	q := r.URL.Query()
 
-	maxResults := 1000
-
-	if v := q.Get("maxResults"); v != "" {
-		if n, err := strconv.Atoi(v); err == nil && n > 0 {
-			maxResults = n
-		}
+	maxResults, err := pageSize(q, defaultMaxObjects)
+	if err != nil {
+		writePreconditionOrErr(w, err)
+		return
 	}
 
 	opts := storagedriver.ListOptions{

@@ -526,3 +526,32 @@ func TestSDKGCSListFilters(t *testing.T) {
 		t.Errorf("names = %q, want %q", got, "b/obj1 c/obj1")
 	}
 }
+
+// TestListMaxResultsValidation checks maxResults, an unsigned 32-bit integer, on
+// buckets.list and objects.list.
+func TestListMaxResultsValidation(t *testing.T) {
+	g := newRawGCS(t)
+	g.createBucket("max-results")
+	g.upload("max-results", "a", "x")
+	g.upload("max-results", "b", "x")
+
+	for _, list := range []string{"/storage/v1/b?project=p", "/storage/v1/b/max-results/o?prefix="} {
+		for _, bad := range []string{"-1", "abc", "1.5", "4294967296"} {
+			status, _, body := g.do(http.MethodGet, list+"&maxResults="+bad, "")
+			if status != http.StatusBadRequest || !strings.Contains(body, `"reason":"invalidParameter"`) ||
+				!strings.Contains(body, "maxResults") || !strings.Contains(body, "'"+bad+"'") {
+				t.Errorf("%s maxResults=%s: got %d %s, want 400 invalidParameter", list, bad, status, body)
+			}
+		}
+
+		for _, good := range []string{"", "1", "1000", "5000"} {
+			if status, _, body := g.do(http.MethodGet, list+"&maxResults="+good, ""); status != http.StatusOK {
+				t.Errorf("%s maxResults=%s: got %d %s, want 200", list, good, status, body)
+			}
+		}
+	}
+
+	if items, _ := listNames(g, "max-results", "maxResults=1"); len(items) != 1 {
+		t.Errorf("maxResults=1 returned %v, want one object", items)
+	}
+}
