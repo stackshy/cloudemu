@@ -359,7 +359,7 @@ func indexIDOf(rec *indexRecord, body map[string]any, density string, enterprise
 // boolSetting returns body[key] with an explicit false as nil: for a proto3 bool,
 // absent, null and false are the same value.
 func boolSetting(body map[string]any, key string) any {
-	if body[key] == false {
+	if v, ok := body[key].(bool); ok && !v {
 		return nil
 	}
 
