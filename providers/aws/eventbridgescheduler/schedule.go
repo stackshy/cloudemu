@@ -3,6 +3,8 @@ package eventbridgescheduler
 import (
 	"context"
 	"encoding/json"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/internal/idempotency"
@@ -129,7 +131,10 @@ func (m *Mock) ListSchedules(_ context.Context, f driver.ScheduleFilter) (schedu
 		matched = append(matched, *s)
 	}
 
-	start, end, next := paginate(len(matched), f.Page)
+	start, end, next, err := paginate(len(matched), f.Page)
+	if err != nil {
+		return nil, "", err
+	}
 
 	out := make([]driver.Schedule, 0, end-start)
 	for i := start; i < end; i++ {
@@ -140,11 +145,17 @@ func (m *Mock) ListSchedules(_ context.Context, f driver.ScheduleFilter) (schedu
 }
 
 // buildSchedule assembles a stored schedule from an input and the create/modify
-// timestamps, minting the stable arn and defaulting the state to ENABLED.
+// timestamps, minting the stable arn and defaulting the state to ENABLED and the
+// timezone to UTC.
 func (m *Mock) buildSchedule(in *driver.ScheduleInput, group string, created, modified time.Time) driver.Schedule {
 	state := in.State
 	if state == "" {
 		state = driver.ScheduleEnabled
+	}
+
+	timezone := in.ScheduleExpressionTimezone
+	if timezone == "" {
+		timezone = defaultTimezone
 	}
 
 	return driver.Schedule{
@@ -154,7 +165,7 @@ func (m *Mock) buildSchedule(in *driver.ScheduleInput, group string, created, mo
 		ActionAfterCompletion:      in.ActionAfterCompletion,
 		Description:                in.Description,
 		ScheduleExpression:         in.ScheduleExpression,
-		ScheduleExpressionTimezone: in.ScheduleExpressionTimezone,
+		ScheduleExpressionTimezone: timezone,
 		State:                      state,
 		KmsKeyArn:                  in.KmsKeyArn,
 		StartDate:                  copyRaw(in.StartDate),
@@ -175,6 +186,10 @@ func validateScheduleInput(in *driver.ScheduleInput) error {
 
 	if in.ScheduleExpression == "" {
 		return validation("ScheduleExpression is required")
+	}
+
+	if err := validateScheduleExpression(in.ScheduleExpression); err != nil {
+		return err
 	}
 
 	if len(in.FlexibleTimeWindow) == 0 {
@@ -246,4 +261,62 @@ func validateFlexibleTimeWindow(raw json.RawMessage) error {
 	}
 
 	return nil
+}
+
+// defaultTimezone is the timezone of a schedule that names none.
+const defaultTimezone = "UTC"
+
+const (
+	maxExpressionLength = 256
+	rateFieldCount      = 2 // rate(value unit)
+	cronFieldCount      = 6 // cron(minutes hours day-of-month month day-of-week year)
+	atLayout            = "2006-01-02T15:04:05"
+)
+
+// validateScheduleExpression checks that expr is one of the three forms AWS
+// takes: at(yyyy-mm-ddThh:mm:ss), rate(value unit) or cron(six fields). The
+// values of the cron fields are not checked.
+func validateScheduleExpression(expr string) error {
+	name, rest, ok := strings.Cut(expr, "(")
+	body, closed := strings.CutSuffix(rest, ")")
+
+	valid := false
+
+	if ok && closed && len(expr) <= maxExpressionLength {
+		switch name {
+		case "at":
+			_, err := time.Parse(atLayout, body)
+			valid = err == nil && len(body) == len(atLayout)
+		case "rate":
+			valid = validRate(body)
+		case "cron":
+			valid = len(strings.Fields(body)) == cronFieldCount
+		}
+	}
+
+	if !valid {
+		return validation("Invalid Schedule Expression %s.", expr)
+	}
+
+	return nil
+}
+
+// validRate reports whether body is a positive whole number and a unit. AWS
+// documents singular and plural units without tying them to the value.
+func validRate(body string) bool {
+	fields := strings.Fields(body)
+	if len(fields) != rateFieldCount {
+		return false
+	}
+
+	if value, err := strconv.Atoi(fields[0]); err != nil || value < 1 {
+		return false
+	}
+
+	switch fields[1] {
+	case "minute", "minutes", "hour", "hours", "day", "days":
+		return true
+	default:
+		return false
+	}
 }
