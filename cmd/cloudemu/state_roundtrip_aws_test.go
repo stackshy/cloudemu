@@ -59,6 +59,11 @@ func awsRows() []servetest.Case {
 		{Name: "aws/savingsplans/plan", Create: spCreate, Read: spRead, Check: spCheckOtherRegion, Want: spWant()},
 		{Name: "aws/resourceexplorer2/view", Create: rxCreate, Read: rxRead, Want: rxWant()},
 		{Name: "aws/lambda/layer-bytes", Create: layerCreate, Read: layerRead, Check: layerCheck, Want: layerWant()},
+		{
+			Name: "aws/lambda/layer-download", Create: layerDownloadCreate, Read: layerDownloadRead, Check: layerDownloadCheck,
+			Want: layerDownloadWant(),
+			Gap:  &servetest.Gap{Issues: []string{"def-lambda-layer-location"}, Symptom: layerDownloadSymptom},
+		},
 	}
 }
 
@@ -1171,6 +1176,83 @@ func layerCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) error {
 		if got != want {
 			return fmt.Errorf("%w: %s: %s, want %s", errMismatch, name, got, want)
 		}
+	}
+
+	return nil
+}
+
+const (
+	layerDownloadName = "rt-layer-download"
+	// layerDownloadSymptom is how a GET of a link to a made-up host fails.
+	layerDownloadSymptom = "lookup cloudemu-mock"
+)
+
+func layerDownloadZip() ([]byte, error) {
+	return zipOf("python/downloaded.py", "def greet():\n    return 'downloaded'\n")
+}
+
+func layerDownloadCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	content, err := layerDownloadZip()
+	if err != nil {
+		return nil, err
+	}
+
+	_, err = awsLambda(e.Inst).PublishLayerVersion(ctx, &lambda.PublishLayerVersionInput{
+		LayerName: aws.String(layerDownloadName), Content: &lambdatypes.LayerVersionContentInput{ZipFile: content},
+	})
+
+	return servetest.Ref{}, err
+}
+
+func layerDownloadWant() servetest.Observed { return servetest.Observed{"layer.Version": "1"} }
+
+// layerDownloadRead leaves out the link: every read signs a new one.
+func layerDownloadRead(ctx context.Context, e *servetest.Env, _ servetest.Ref) (servetest.Observed, error) {
+	out, err := layerDownloadVersion(ctx, e.Inst)
+	if err != nil {
+		return nil, err
+	}
+
+	obs := servetest.Observed{}
+
+	return obs, observe(obs, "layer", out, "ResultMetadata", "Content.Location")
+}
+
+func layerDownloadVersion(ctx context.Context, inst *servetest.Instance) (*lambda.GetLayerVersionOutput, error) {
+	out, err := awsLambda(inst).GetLayerVersion(ctx, &lambda.GetLayerVersionInput{
+		LayerName: aws.String(layerDownloadName), VersionNumber: aws.Int64(1),
+	})
+
+	return out, notFound(err, "ResourceNotFoundException")
+}
+
+// layerDownloadCheck downloads the layer the way a user does, with a plain GET
+// of Content.Location.
+func layerDownloadCheck(ctx context.Context, e *servetest.Env, _ servetest.Ref) error {
+	out, err := layerDownloadVersion(ctx, e.Inst)
+	if err != nil {
+		return err
+	}
+
+	return wantLayerDownload(ctx, e.Inst, out.Content)
+}
+
+// wantLayerDownload fetches the link of a layer version without credentials
+// and compares the zip with the hash Lambda reports.
+func wantLayerDownload(ctx context.Context, inst *servetest.Instance, content *lambdatypes.LayerVersionContentOutput) error {
+	resp, err := rawCall(ctx, inst, http.MethodGet, aws.ToString(content.Location), "", nil)
+	if err != nil {
+		return err
+	}
+
+	if err := resp.want("GET Content.Location", http.StatusOK); err != nil {
+		return err
+	}
+
+	sum := sha256.Sum256(resp.Body)
+	if got := base64.StdEncoding.EncodeToString(sum[:]); got != aws.ToString(content.CodeSha256) {
+		return fmt.Errorf("%w: the %d bytes at Content.Location hash to %s, want CodeSha256 %s",
+			errMismatch, len(resp.Body), got, aws.ToString(content.CodeSha256))
 	}
 
 	return nil
