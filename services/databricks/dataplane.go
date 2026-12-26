@@ -90,7 +90,7 @@ func (d *DataPlane) do(_ context.Context, op string, input any, fn func() (any, 
 	dur := time.Since(start)
 
 	if d.metrics != nil {
-		labels := map[string]string{"service": dataPlaneLabel, operationLabel: op}
+		labels := map[string]string{labelService: dataPlaneLabel, labelOperation: op}
 		d.metrics.Counter("calls_total", 1, labels)
 		d.metrics.Histogram("call_duration", dur, labels)
 

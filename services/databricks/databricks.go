@@ -18,8 +18,11 @@ import (
 // serviceLabel is the service label of the recorded, metered and injected calls.
 const serviceLabel = "databricks"
 
-// operationLabel names the operation in the metric labels of a call.
-const operationLabel = "operation"
+// The metric labels of a call.
+const (
+	labelService   = "service"
+	labelOperation = "operation"
+)
 
 // Databricks is the portable workspace type wrapping a driver with
 // cross-cutting concerns.
@@ -86,7 +89,7 @@ func (b *Databricks) do(_ context.Context, op string, input any, fn func() (any,
 	dur := time.Since(start)
 
 	if b.metrics != nil {
-		labels := map[string]string{"service": serviceLabel, operationLabel: op}
+		labels := map[string]string{labelService: serviceLabel, labelOperation: op}
 		b.metrics.Counter("calls_total", 1, labels)
 		b.metrics.Histogram("call_duration", dur, labels)
 

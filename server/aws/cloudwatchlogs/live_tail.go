@@ -75,7 +75,8 @@ func (h *Handler) startLiveTail(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 
-	defer context.AfterFunc(wire.Shutdown(r.Context()), cancel)()
+	stop := context.AfterFunc(wire.Shutdown(r.Context()), cancel)
+	defer stop()
 
 	sess, err := ext.StartLiveTail(ctx, &logdriver.StartLiveTailInput{
 		LogGroupIdentifiers:   req.LogGroupIdentifiers,
