@@ -63,14 +63,10 @@ func gcpRows() []servetest.Case {
 		{Name: "gcp/vpc/peering+range", Create: vpcPeeringCreate, Read: vpcPeeringRead, Want: vpcPeeringWant()},
 		{Name: "gcp/operation/gke", Create: gkeOpCreate, Read: gkeOpRead, Want: gkeOpWant()},
 		{Name: "gcp/operation/resourcemanager", Create: crmOpCreate, Read: crmOpRead, Want: crmOpWant()},
-		{
-			Name: "gcp/operation/sql", Create: sqlOpCreate, Read: sqlOpRead, Want: sqlOpWant(),
-			Gap: &servetest.Gap{Issues: []string{"C1"}, Symptom: `operation .*404`},
-		},
+		{Name: "gcp/operation/sql", Create: sqlOpCreate, Read: sqlOpRead, Want: sqlOpWant()},
 		{
 			Name: "gcp/operation/name-not-reused-sql", Create: sqlNamesCreate, Read: sqlNamesRead, Check: sqlNamesCheck,
 			Want: sqlNamesWant(),
-			Gap:  &servetest.Gap{Issues: []string{"A3", "C1"}, Symptom: "name reused"},
 		},
 		{
 			Name: "gcp/cloudrun/list-operations", Create: runOpsCreate, Read: runOpsRead, Want: runOpsWant(),
@@ -700,6 +696,9 @@ func gkeOpRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetes
 const (
 	s73Instance  = "rt-sql-op"
 	s103Instance = "rt-sql-names"
+	// s103Restarts is more operations than the rows of a server make before the
+	// round trip, so a counter that starts over reaches the old names.
+	s103Restarts = 40
 )
 
 // sqlPostgres is the smallest instance the operation rows insert.
@@ -761,7 +760,7 @@ func sqlNamesCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error
 		return nil, err
 	}
 
-	names, err := sqlInsertAndRestart(ctx, e, s103Instance)
+	names, err := sqlInsertAndRestart(ctx, e, s103Instance, 1)
 	if err != nil {
 		return nil, err
 	}
@@ -769,9 +768,9 @@ func sqlNamesCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error
 	return servetest.Ref{"operations": strings.Join(names, " ")}, nil
 }
 
-// sqlInsertAndRestart inserts the instance name, restarts s103Instance and
-// returns the names of both operations.
-func sqlInsertAndRestart(ctx context.Context, e *servetest.Env, name string) ([]string, error) {
+// sqlInsertAndRestart inserts the instance name, restarts s103Instance the
+// given number of times and returns the names of all operations.
+func sqlInsertAndRestart(ctx context.Context, e *servetest.Env, name string, restarts int) ([]string, error) {
 	svc, err := sqladmin.NewService(ctx, gcpOpts(e.Inst, "/")...)
 	if err != nil {
 		return nil, err
@@ -782,12 +781,18 @@ func sqlInsertAndRestart(ctx context.Context, e *servetest.Env, name string) ([]
 		return nil, err
 	}
 
-	restart, err := svc.Instances.Restart(gcpProject, s103Instance).Context(ctx).Do()
-	if err != nil {
-		return nil, err
+	names := []string{insert.Name}
+
+	for range restarts {
+		restart, err := svc.Instances.Restart(gcpProject, s103Instance).Context(ctx).Do()
+		if err != nil {
+			return nil, err
+		}
+
+		names = append(names, restart.Name)
 	}
 
-	return []string{insert.Name, restart.Name}, nil
+	return names, nil
 }
 
 // sqlNamesWant is what sqlNamesCreate wrote, as sqlNamesRead reports it.
@@ -799,10 +804,10 @@ func sqlNamesRead(ctx context.Context, e *servetest.Env, _ servetest.Ref) (serve
 	return sqlRead(ctx, e, servetest.Ref{"instance": s103Instance})
 }
 
-// sqlNamesCheck makes the same two calls again: neither may answer with an
-// operation name from before the round trip.
+// sqlNamesCheck makes the same calls again: none may answer with an operation
+// name from before the round trip.
 func sqlNamesCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) error {
-	names, err := sqlInsertAndRestart(ctx, e, s103Instance+"-2")
+	names, err := sqlInsertAndRestart(ctx, e, s103Instance+"-2", s103Restarts)
 	if err != nil {
 		return err
 	}

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	rm "github.com/stackshy/cloudemu/v2/providers/gcp/resourcemanager"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 )
 
@@ -93,15 +94,20 @@ func (h *Handler) v3Item(w http.ResponseWriter, r *http.Request, id string) {
 	case http.MethodPatch:
 		h.v3Patch(w, r, id)
 	case http.MethodDelete:
-		h.writeOp(w, kindDelete, h.st.remove(id))
+		h.v3Delete(w, id)
 	default:
 		methodNotAllowed(w)
 	}
 }
 
-func (h *Handler) writeOp(w http.ResponseWriter, kind string, p *project) {
-	rec := opRecord{Kind: kind, Project: p}
-	gcprest.WriteJSON(w, http.StatusOK, operationJSON(h.st.record(rec), rec))
+func (h *Handler) v3Delete(w http.ResponseWriter, id string) {
+	op, e := h.st.remove(id, rm.OperationDelete)
+	if e != nil {
+		writeAPIError(w, e)
+		return
+	}
+
+	writeOperation(w, op)
 }
 
 func (h *Handler) v3Create(w http.ResponseWriter, r *http.Request) {
@@ -118,13 +124,13 @@ func (h *Handler) v3Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	p, e := h.st.create(&project{ID: in.ProjectID, Name: in.DisplayName, Parent: parent, Labels: in.Labels})
+	op, e := h.st.create(&project{ID: in.ProjectID, Name: in.DisplayName, Parent: parent, Labels: in.Labels}, rm.OperationCreate)
 	if e != nil {
 		writeAPIError(w, e)
 		return
 	}
 
-	h.writeOp(w, kindCreate, p)
+	writeOperation(w, op)
 }
 
 func (h *Handler) v3Patch(w http.ResponseWriter, r *http.Request, id string) {
@@ -141,7 +147,7 @@ func (h *Handler) v3Patch(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 
-	p, e := h.st.update(id, func(p *project) {
+	_, op, e := h.st.update(id, rm.OperationUpdate, func(p *project) {
 		if (all || mask["displayName"]) && in.DisplayName != "" {
 			p.Name = in.DisplayName
 		}
@@ -155,17 +161,17 @@ func (h *Handler) v3Patch(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 
-	h.writeOp(w, kindUpdate, p)
+	writeOperation(w, op)
 }
 
 func (h *Handler) v3Undelete(w http.ResponseWriter, id string) {
-	p, e := h.st.undelete(id)
+	op, e := h.st.undelete(id, rm.OperationUndelete)
 	if e != nil {
 		writeAPIError(w, e)
 		return
 	}
 
-	h.writeOp(w, kindUndelete, p)
+	writeOperation(w, op)
 }
 
 func (h *Handler) v3Move(w http.ResponseWriter, r *http.Request, id string) {
@@ -187,13 +193,13 @@ func (h *Handler) v3Move(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 
-	p, e := h.st.update(id, func(p *project) { p.Parent = parent })
+	_, op, e := h.st.update(id, rm.OperationMove, func(p *project) { p.Parent = parent })
 	if e != nil {
 		writeAPIError(w, e)
 		return
 	}
 
-	h.writeOp(w, kindMove, p)
+	writeOperation(w, op)
 }
 
 // v3List serves projects.list (parent required) and projects.search.

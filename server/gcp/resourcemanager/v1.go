@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 
+	rm "github.com/stackshy/cloudemu/v2/providers/gcp/resourcemanager"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 )
 
@@ -65,7 +66,11 @@ func (h *Handler) v1Item(w http.ResponseWriter, r *http.Request, id string) {
 	case http.MethodPut:
 		h.v1Update(w, r, id)
 	case http.MethodDelete:
-		h.st.remove(id)
+		if _, e := h.st.remove(id, rm.NoOperation); e != nil {
+			writeAPIError(w, e)
+			return
+		}
+
 		gcprest.WriteJSON(w, http.StatusOK, struct{}{})
 	default:
 		methodNotAllowed(w)
@@ -84,15 +89,13 @@ func (h *Handler) v1Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	p, e := h.st.create(&project{ID: in.ProjectID, Name: in.Name, Parent: in.Parent, Labels: in.Labels})
+	op, e := h.st.create(&project{ID: in.ProjectID, Name: in.Name, Parent: in.Parent, Labels: in.Labels}, rm.OperationV1Create)
 	if e != nil {
 		writeAPIError(w, e)
 		return
 	}
 
-	rec := opRecord{Kind: kindV1Create, Project: p}
-	name := h.st.record(rec)
-	gcprest.WriteJSON(w, http.StatusOK, operationJSON(name, rec))
+	writeOperation(w, op)
 }
 
 func (h *Handler) v1Update(w http.ResponseWriter, r *http.Request, id string) {
@@ -111,7 +114,7 @@ func (h *Handler) v1Update(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 
-	p, e := h.st.update(id, func(p *project) {
+	p, _, e := h.st.update(id, rm.NoOperation, func(p *project) {
 		if in.Name != "" {
 			p.Name = in.Name
 		}
@@ -127,7 +130,7 @@ func (h *Handler) v1Update(w http.ResponseWriter, r *http.Request, id string) {
 }
 
 func (h *Handler) v1Undelete(w http.ResponseWriter, id string) {
-	if _, e := h.st.undelete(id); e != nil {
+	if _, e := h.st.undelete(id, rm.NoOperation); e != nil {
 		writeAPIError(w, e)
 		return
 	}

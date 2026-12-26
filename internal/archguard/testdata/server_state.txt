@@ -149,9 +149,6 @@ server/gcp/cloudasset.Handler.mu	debt	C1	WS2-27
 server/gcp/cloudasset.Handler.operations	debt	C1	WS2-27
 server/gcp/clouddns.Handler.opSeq	debt	A3	WS2-10
 server/gcp/cloudfunctions.Handler.mu	lock	G1	WS2-64
-server/gcp/cloudsql.Handler.mu	debt	C1	WS2-13
-server/gcp/cloudsql.Handler.opSeq	debt	C1	WS2-13
-server/gcp/cloudsql.Handler.ops	debt	C1	WS2-13
 server/gcp/eventarc.Handler.createMu	lock	G1	WS2-59
 server/gcp/firestore.AdminHandler.databases	debt	A1	WS2-47
 server/gcp/firestore.AdminHandler.fields	debt	A1	WS2-47

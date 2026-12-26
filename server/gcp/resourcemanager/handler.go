@@ -36,6 +36,7 @@ import (
 	rm "github.com/stackshy/cloudemu/v2/providers/gcp/resourcemanager"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
 const (
@@ -48,16 +49,15 @@ const (
 type Handler struct {
 	iam gcpiam.Store
 	st  *store
+	ops opdriver.Operations
 }
 
-// New returns a handler with its own policy store. The assembled server swaps
-// in the shared store with SetIAMStore.
-func New() *Handler {
-	return &Handler{iam: resourceiam.New(), st: &store{m: rm.New()}}
+// New returns a handler with its own policy store and a project store on clock
+// that keeps no operations. The assembled server swaps in the shared policy
+// store with SetIAMStore and the provider's projects with SetProjects.
+func New(clock config.Clock) *Handler {
+	return &Handler{iam: resourceiam.New(), st: &store{m: rm.New(clock, nil)}}
 }
-
-// SetClock makes project timestamps follow clk (a FakeClock in tests).
-func (h *Handler) SetClock(clk config.Clock) { h.st.m.SetClock(clk) }
 
 // SetProjects wires the provider-level project store, which persist snapshots.
 func (h *Handler) SetProjects(m *rm.Mock) {
@@ -65,6 +65,9 @@ func (h *Handler) SetProjects(m *rm.Mock) {
 		h.st = &store{m: m}
 	}
 }
+
+// SetOperations wires the operation records the project store writes.
+func (h *Handler) SetOperations(ops opdriver.Operations) { h.ops = ops }
 
 // SetIAMStore wires the shared resource IAM store.
 func (h *Handler) SetIAMStore(s gcpiam.Store) { h.iam = s }
@@ -180,7 +183,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case gcpiam.IsVerb(rt.verb):
 		gcpiam.Serve(w, r, rt.verb, rt.coll+"/"+rt.id, h.iam)
 	case rt.coll == opsColl:
-		h.getOperation(w, rt)
+		h.getOperation(w, r, rt)
 	case rt.version == versionV1:
 		h.serveV1(w, r, rt)
 	default:

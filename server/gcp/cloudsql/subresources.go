@@ -1,6 +1,7 @@
 package cloudsql
 
 import (
+	"context"
 	"net/http"
 
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
@@ -126,7 +127,7 @@ func (h *Handler) serveDatabasesRoute(w http.ResponseWriter, r *http.Request, p 
 			return
 		}
 
-		h.completeOp(w, p.project, "delete-db", "DELETE_DATABASE", "instances", p.name)
+		writeOperation(w, r, p)
 	default:
 		writeMethodNotAllowed(w)
 	}
@@ -155,7 +156,7 @@ func (h *Handler) updateDatabase(w http.ResponseWriter, r *http.Request, p *sqlP
 		return
 	}
 
-	h.completeOp(w, p.project, "update-db", "UPDATE_DATABASE", "instances", p.name)
+	writeOperation(w, r, p)
 }
 
 //nolint:dupl // mirrors the sibling insert handler by design.
@@ -173,7 +174,7 @@ func (h *Handler) insertDatabase(w http.ResponseWriter, r *http.Request, p *sqlP
 		return
 	}
 
-	h.completeOp(w, p.project, "insert-db", "CREATE_DATABASE", "instances", p.name)
+	writeOperation(w, r, p)
 }
 
 func (*Handler) getDatabase(w http.ResponseWriter, r *http.Request, p *sqlPath, db rdsdriver.Databases) {
@@ -265,7 +266,7 @@ func (h *Handler) insertUser(w http.ResponseWriter, r *http.Request, p *sqlPath,
 		return
 	}
 
-	h.completeOp(w, p.project, "insert-user", "CREATE_USER", "instances", p.name)
+	writeOperation(w, r, p)
 }
 
 func (*Handler) getUser(w http.ResponseWriter, r *http.Request, p *sqlPath, u rdsdriver.Users) {
@@ -309,7 +310,7 @@ func (h *Handler) updateUser(w http.ResponseWriter, r *http.Request, p *sqlPath,
 		return
 	}
 
-	h.completeOp(w, p.project, "update-user", "UPDATE_USER", "instances", p.name)
+	writeOperation(w, r, p)
 }
 
 func (h *Handler) deleteUser(w http.ResponseWriter, r *http.Request, p *sqlPath, u rdsdriver.Users) {
@@ -320,7 +321,7 @@ func (h *Handler) deleteUser(w http.ResponseWriter, r *http.Request, p *sqlPath,
 		return
 	}
 
-	h.completeOp(w, p.project, "delete-user", "DELETE_USER", "instances", p.name)
+	writeOperation(w, r, p)
 }
 
 func toWireUser(u *rdsdriver.User, project string) user {
@@ -358,7 +359,7 @@ func (h *Handler) serveSslCertsRoute(w http.ResponseWriter, r *http.Request, p *
 			return
 		}
 
-		h.completeOp(w, p.project, "delete-cert", "DELETE_SSL_CERT", "instances", p.name)
+		writeOperation(w, r, p)
 	default:
 		writeMethodNotAllowed(w)
 	}
@@ -382,7 +383,7 @@ func (h *Handler) insertSslCert(w http.ResponseWriter, r *http.Request, p *sqlPa
 	writeJSON(w, http.StatusOK, sslCertInsertResponse{
 		Kind:       "sql#sslCertsInsert",
 		ClientCert: clientCert{CertInfo: toWireSslCert(out), CertPrivateKey: mockKeyPEM},
-		Operation:  h.buildOp(p.project, "insert-cert", "CREATE_SSL_CERT", "instances", p.name),
+		Operation:  operationOf(r, p),
 	})
 }
 
@@ -441,7 +442,7 @@ func (h *Handler) cloneInstance(w http.ResponseWriter, r *http.Request, p *sqlPa
 		return
 	}
 
-	h.completeOp(w, p.project, "clone", "CLONE", "instances", body.CloneContext.DestinationInstanceName)
+	writeOperation(w, r, p)
 }
 
 func (h *Handler) failoverInstance(w http.ResponseWriter, r *http.Request, p *sqlPath) {
@@ -456,7 +457,7 @@ func (h *Handler) failoverInstance(w http.ResponseWriter, r *http.Request, p *sq
 		return
 	}
 
-	h.completeOp(w, p.project, "failover", "FAILOVER", "instances", p.name)
+	writeOperation(w, r, p)
 }
 
 func (h *Handler) promoteReplica(w http.ResponseWriter, r *http.Request, p *sqlPath) {
@@ -471,42 +472,32 @@ func (h *Handler) promoteReplica(w http.ResponseWriter, r *http.Request, p *sqlP
 		return
 	}
 
-	h.completeOp(w, p.project, "promote", "PROMOTE_REPLICA", "instances", p.name)
+	writeOperation(w, r, p)
 }
 
-// startReplica / stopReplica start and stop replication on a read replica.
-// Unlike Start/StopInstance they do not change the RUNNABLE state (a replica
-// stays running), and they require the target to actually be a replica,
-// matching real Cloud SQL, which errors otherwise.
+// startReplica and stopReplica start and stop replication on a read replica.
+// Unlike Start/StopInstance they do not change the RUNNABLE state.
 func (h *Handler) startReplica(w http.ResponseWriter, r *http.Request, p *sqlPath) {
-	if !h.requireReplica(w, r, p) {
-		return
-	}
-
-	h.completeOp(w, p.project, "start-replica", "START_REPLICA", "instances", p.name)
-}
-
-// requireReplica writes an error and returns false unless p.name is an existing
-// read replica (has a master).
-func (h *Handler) requireReplica(w http.ResponseWriter, r *http.Request, p *sqlPath) bool {
-	insts, err := h.db.DescribeInstances(r.Context(), []string{p.name})
-	if err != nil {
-		writeErr(w, err)
-		return false
-	}
-
-	if insts[0].ReadReplicaSource == "" {
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "instance is not a read replica: "+p.name)
-		return false
-	}
-
-	return true
+	h.setReplication(w, r, p, rdsdriver.ReplicaReplication.StartReplica)
 }
 
 func (h *Handler) stopReplica(w http.ResponseWriter, r *http.Request, p *sqlPath) {
-	if !h.requireReplica(w, r, p) {
+	h.setReplication(w, r, p, rdsdriver.ReplicaReplication.StopReplica)
+}
+
+func (h *Handler) setReplication(w http.ResponseWriter, r *http.Request, p *sqlPath,
+	set func(rdsdriver.ReplicaReplication, context.Context, string) error,
+) {
+	rr, ok := h.db.(rdsdriver.ReplicaReplication)
+	if !ok {
+		writeUnsupported(w, p.action)
 		return
 	}
 
-	h.completeOp(w, p.project, "stop-replica", "STOP_REPLICA", "instances", p.name)
+	if err := set(rr, r.Context(), p.name); err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	writeOperation(w, r, p)
 }
