@@ -7,11 +7,8 @@ import (
 	"time"
 
 	alloydb "google.golang.org/api/alloydb/v1"
-	"google.golang.org/api/googleapi"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
-	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
@@ -72,53 +69,6 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	return true
 }
 
-// AlloyDB Any type URLs a done operation carries.
-const (
-	clusterTypeURL  = "type.googleapis.com/google.cloud.alloydb.v1.Cluster"
-	instanceTypeURL = "type.googleapis.com/google.cloud.alloydb.v1.Instance"
-	backupTypeURL   = "type.googleapis.com/google.cloud.alloydb.v1.Backup"
-	opMetaTypeURL   = "type.googleapis.com/google.cloud.alloydb.v1.OperationMetadata"
-)
-
-// doneOperation builds a completed AlloyDB LRO envelope carrying the resource as
-// a typed Any response (google.protobuf.Empty when response is nil, i.e. a
-// delete) plus an OperationMetadata Any, and records it with the shared poller
-// so a client that polls the returned name resolves the same done operation.
-// verb is "<verb>-<kind>" (e.g. "create-cluster"); its first word is the
-// metadata verb. Each call mints a fresh operation id.
-func (h *Handler) doneOperation(p *alloyPath, verb, typeURL string, response any) *alloydb.Operation {
-	now := h.clock.Now()
-	name := "projects/" + p.project + "/locations/" + p.location + "/operations/" + opmeta.NewID(now)
-
-	resp := opmeta.Empty()
-	if response != nil {
-		resp = opmeta.Response(response, typeURL)
-	}
-
-	metaVerb, _, _ := strings.Cut(verb, "-")
-	meta := opmeta.Metadata(opMetaTypeURL, now, p.target(), metaVerb)
-
-	h.registry().RegisterWithMetadata(name, resp, meta)
-
-	return &alloydb.Operation{Name: name, Done: true, Response: googleapi.RawMessage(resp), Metadata: googleapi.RawMessage(meta)}
-}
-
-// target is the resource name an operation on p acts on.
-func (p *alloyPath) target() string {
-	base := "projects/" + p.project + "/locations/" + p.location
-
-	switch {
-	case p.backupID != "":
-		return base + "/backups/" + p.backupID
-	case p.clusterID != "" && p.subID != "":
-		return base + "/clusters/" + p.clusterID + "/" + p.sub + "/" + p.subID
-	case p.clusterID != "":
-		return base + "/clusters/" + p.clusterID
-	default:
-		return base + "/" + p.collection
-	}
-}
-
 // maskedMap is the value an update gives a map field: nil when updateMask
 // leaves the field alone, else val, empty when the body has none.
 func maskedMap(mask, field string, val map[string]string) map[string]string {
@@ -156,7 +106,7 @@ func (h *Handler) usersCap() (rdsdriver.Users, bool) {
 	return c, ok
 }
 
-func (*Handler) toWireCluster(c *rdsdriver.Cluster, info *rdsdriver.AlloyDBClusterInfo) *alloydb.Cluster {
+func toWireCluster(c *rdsdriver.Cluster, info *rdsdriver.AlloyDBClusterInfo) *alloydb.Cluster {
 	out := &alloydb.Cluster{
 		Name:            c.ARN,
 		DisplayName:     info.DisplayName,
@@ -195,7 +145,7 @@ func formatTime(t time.Time) string {
 	return t.UTC().Format(time.RFC3339Nano)
 }
 
-func (*Handler) toWireInstance(inst *rdsdriver.Instance, info *rdsdriver.AlloyDBInstanceInfo) *alloydb.Instance {
+func toWireInstance(inst *rdsdriver.Instance, info *rdsdriver.AlloyDBInstanceInfo) *alloydb.Instance {
 	out := &alloydb.Instance{
 		Name:             inst.ARN,
 		DisplayName:      inst.ID,
@@ -270,15 +220,4 @@ func toWireUser(p *alloyPath, u *rdsdriver.User) *alloydb.User {
 		UserType:      "ALLOYDB_BUILT_IN",
 		DatabaseRoles: u.DatabaseRoles,
 	}
-}
-
-// registry is the shared poller's registry in an assembled server, or the
-// handler's own in a standalone one, so a polled operation always replays the
-// typed response and metadata it was created with.
-func (h *Handler) registry() *lro.Registry {
-	if h.ops != nil {
-		return h.ops
-	}
-
-	return h.local
 }

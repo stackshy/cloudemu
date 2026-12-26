@@ -9,6 +9,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/features/intercept"
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/eventbus/driver"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
@@ -48,10 +49,13 @@ func (a *API) CreateEventarcResource(ctx context.Context, arg1 driver.EventarcRe
 		return a.Mock.CreateEventarcResource(ctx, arg1, spec, validateOnly)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "eventbus", Native: a.native, Operation: "CreateEventarcResource", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "eventbus", Native: a.native, Operation: "CreateEventarcResource", CanFail: true, OpKind: "lro"},
 		func() map[string]any { return map[string]any{"ref": arg1, "spec": spec, "validateOnly": validateOnly} },
 		func(ctx context.Context) (*driver.EventarcResource, error) {
 			return a.Mock.CreateEventarcResource(ctx, arg1, spec, validateOnly)
+		},
+		func(ctx context.Context, out *driver.EventarcResource) (opdriver.Start, bool) {
+			return a.Mock.createEventarcResourceOperation(ctx, arg1, spec, validateOnly, out)
 		})
 }
 
@@ -63,9 +67,12 @@ func (a *API) CreateEventarcTrigger(ctx context.Context, cfg *driver.EventarcTri
 		return a.Mock.CreateEventarcTrigger(ctx, cfg)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "eventbus", Native: a.native, Operation: "CreateEventarcTrigger", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "eventbus", Native: a.native, Operation: "CreateEventarcTrigger", CanFail: true, OpKind: "lro"},
 		func() map[string]any { return map[string]any{"cfg": cfg} },
-		func(ctx context.Context) (*driver.Rule, error) { return a.Mock.CreateEventarcTrigger(ctx, cfg) })
+		func(ctx context.Context) (*driver.Rule, error) { return a.Mock.CreateEventarcTrigger(ctx, cfg) },
+		func(ctx context.Context, out *driver.Rule) (opdriver.Start, bool) {
+			return a.Mock.createEventarcTriggerOperation(ctx, cfg, out)
+		})
 }
 
 func (a *API) DeleteEventBus(ctx context.Context, name string) error {
@@ -89,10 +96,29 @@ func (a *API) DeleteEventarcResource(ctx context.Context, arg1 driver.EventarcRe
 		return a.Mock.DeleteEventarcResource(ctx, arg1, etag, validateOnly)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "eventbus", Native: a.native, Operation: "DeleteEventarcResource", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "eventbus", Native: a.native, Operation: "DeleteEventarcResource", CanFail: true, OpKind: "lro"},
 		func() map[string]any { return map[string]any{"ref": arg1, "etag": etag, "validateOnly": validateOnly} },
 		func(ctx context.Context) (*driver.EventarcResource, error) {
 			return a.Mock.DeleteEventarcResource(ctx, arg1, etag, validateOnly)
+		},
+		func(ctx context.Context, out *driver.EventarcResource) (opdriver.Start, bool) {
+			return a.Mock.deleteEventarcResourceOperation(ctx, arg1, etag, validateOnly, out)
+		})
+}
+
+func (a *API) DeleteEventarcTrigger(ctx context.Context, del driver.EventarcTriggerDelete) (*driver.Rule, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteEventarcTrigger(ctx, del)
+	}
+
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "eventbus", Native: a.native, Operation: "DeleteEventarcTrigger", CanFail: true, OpKind: "lro"},
+		func() map[string]any { return map[string]any{"del": del} },
+		func(ctx context.Context) (*driver.Rule, error) { return a.Mock.DeleteEventarcTrigger(ctx, del) },
+		func(ctx context.Context, out *driver.Rule) (opdriver.Start, bool) {
+			return a.Mock.deleteEventarcTriggerOperation(ctx, del, out)
 		})
 }
 
@@ -282,6 +308,22 @@ func (a *API) MatchingTriggers(ctx context.Context, event *driver.Event) []Trigg
 		func(ctx context.Context) []TriggerRef { return a.Mock.MatchingTriggers(ctx, event) })
 }
 
+func (a *API) PutEventarcTrigger(ctx context.Context, w driver.EventarcTriggerWrite) (*driver.Rule, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.PutEventarcTrigger(ctx, w)
+	}
+
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "eventbus", Native: a.native, Operation: "PutEventarcTrigger", CanFail: true, OpKind: "lro"},
+		func() map[string]any { return map[string]any{"w": w} },
+		func(ctx context.Context) (*driver.Rule, error) { return a.Mock.PutEventarcTrigger(ctx, w) },
+		func(ctx context.Context, out *driver.Rule) (opdriver.Start, bool) {
+			return a.Mock.putEventarcTriggerOperation(ctx, w, out)
+		})
+}
+
 func (a *API) PutEvents(ctx context.Context, events []driver.Event) (*driver.PublishResult, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -359,11 +401,14 @@ func (a *API) UpdateEventarcResource(ctx context.Context, arg1 driver.EventarcRe
 		return a.Mock.UpdateEventarcResource(ctx, arg1, spec, mask, validateOnly)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "eventbus", Native: a.native, Operation: "UpdateEventarcResource", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "eventbus", Native: a.native, Operation: "UpdateEventarcResource", CanFail: true, OpKind: "lro"},
 		func() map[string]any {
 			return map[string]any{"ref": arg1, "spec": spec, "mask": mask, "validateOnly": validateOnly}
 		},
 		func(ctx context.Context) (*driver.EventarcResource, error) {
 			return a.Mock.UpdateEventarcResource(ctx, arg1, spec, mask, validateOnly)
+		},
+		func(ctx context.Context, out *driver.EventarcResource) (opdriver.Start, bool) {
+			return a.Mock.updateEventarcResourceOperation(ctx, arg1, spec, mask, validateOnly, out)
 		})
 }

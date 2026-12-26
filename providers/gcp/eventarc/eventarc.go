@@ -29,8 +29,6 @@ const (
 // Compile-time check that Mock implements driver.EventBus.
 var _ driver.EventBus = (*Mock)(nil)
 
-var _ driver.EventarcTriggers = (*Mock)(nil)
-
 type ruleData struct {
 	rule    driver.Rule
 	targets *memstore.Store[driver.Target] //clonegen:share
@@ -234,6 +232,8 @@ func (m *Mock) PutRule(_ context.Context, cfg *driver.RuleConfig) (*driver.Rule,
 
 // CreateEventarcTrigger stores a new trigger in one step, so its name is taken
 // before the transport is created, and drops it again when that fails.
+//
+//cloudemu:operation lro
 func (m *Mock) CreateEventarcTrigger(ctx context.Context, cfg *driver.EventarcTriggerConfig) (*driver.Rule, error) {
 	if cfg.Rule.Name == "" {
 		return nil, errors.New(errors.InvalidArgument, "trigger name is required")

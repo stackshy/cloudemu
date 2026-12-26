@@ -2,7 +2,6 @@ package eventarc
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"strconv"
 	"strings"
@@ -93,22 +92,20 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request, rt *route, body
 
 	rule := &ebdriver.Rule{
 		Name:         rt.id,
+		EventBus:     h.busFor(ctx, rt.project, rt.location),
 		EventPattern: encodeEventPattern(body.EventFilters),
 		Description:  encodeTriggerMeta(&meta),
 		Targets:      []ebdriver.Target{target},
 		CreatedAt:    meta.UpdateTime,
 	}
 
-	if !isTrue(r, "validateOnly") {
-		rule, err = h.store(ctx, rt, rule, &meta)
-		if err != nil {
-			gcprest.WriteCErr(w, err)
-			return
-		}
+	rule, err = h.store(ctx, rt, rule, &meta, isTrue(r, "validateOnly"))
+	if err != nil {
+		gcprest.WriteCErr(w, err)
+		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(rt, name, "create",
-		typedResponse(triggerTypeURL, toTriggerJSON(rt.project, rt.location, rule))))
+	writeTriggerOp(w, r, rt, rule)
 }
 
 func triggerExists(name string) error {
@@ -118,13 +115,20 @@ func triggerExists(name string) error {
 // store persists a new trigger. The provider creates its transport once the
 // name is taken and removes the trigger when that fails, so a failed Create
 // leaves nothing behind.
-func (h *Handler) store(ctx context.Context, rt *route, rule *ebdriver.Rule, meta *triggerMeta) (*ebdriver.Rule, error) {
+func (h *Handler) store(
+	ctx context.Context, rt *route, rule *ebdriver.Rule, meta *triggerMeta, validateOnly bool,
+) (*ebdriver.Rule, error) {
 	if h.triggers == nil {
-		return nil, cerrors.New(cerrors.Unimplemented, "this backend does not serve triggers")
+		return nil, errNoTriggers()
 	}
 
-	bus := h.busFor(ctx, rt.project, rt.location)
-	if err := h.ensureBus(ctx, rt.project, bus); err != nil {
+	if validateOnly {
+		return h.triggers.PutEventarcTrigger(ctx, ebdriver.EventarcTriggerWrite{
+			Ref: rt.ref(), Verb: "create", Rule: *rule, ValidateOnly: true,
+		})
+	}
+
+	if err := h.ensureBus(ctx, rt.project, rule.EventBus); err != nil {
 		return nil, err
 	}
 
@@ -133,9 +137,10 @@ func (h *Handler) store(ctx context.Context, rt *route, rule *ebdriver.Rule, met
 	// The boundary is set here, so the transport is there, or has failed, when
 	// done returns.
 	scoped, done := lifecycle.Boundary(ctx)
-	_, err := h.triggers.CreateEventarcTrigger(scoped, &ebdriver.EventarcTriggerConfig{
+	stored, err := h.triggers.CreateEventarcTrigger(scoped, &ebdriver.EventarcTriggerConfig{
+		Ref: rt.ref(),
 		Rule: ebdriver.RuleConfig{
-			Name: rt.id, EventBus: bus, EventPattern: rule.EventPattern, Description: rule.Description,
+			Name: rt.id, EventBus: rule.EventBus, EventPattern: rule.EventPattern, Description: rule.Description,
 		},
 		Targets: rule.Targets,
 		Transport: func(ctx context.Context) error {
@@ -156,7 +161,12 @@ func (h *Handler) store(ctx context.Context, rt *route, rule *ebdriver.Rule, met
 		return nil, transportErr
 	}
 
-	return h.rule(ctx, rt)
+	return stored, err
+}
+
+// errNoTriggers is the answer of a backend that cannot store triggers.
+func errNoTriggers() error {
+	return cerrors.New(cerrors.Unimplemented, "the event bus backend has no Eventarc triggers")
 }
 
 func (h *Handler) createTransport(ctx context.Context, rt *route, meta *triggerMeta) error {
@@ -267,28 +277,6 @@ func (h *Handler) checkChannel(ctx context.Context, name string) error {
 	return err
 }
 
-// triggerTypeURL is the protobuf Any type URL a GAPIC eventarc client expects
-// in a done LRO's response so CreateTriggerOperation.Wait() can decode it.
-const triggerTypeURL = "type.googleapis.com/google.cloud.eventarc.v1.Trigger"
-
-// typedResponse renders v as a google.protobuf.Any JSON object (resource fields
-// + "@type"); a GAPIC .Wait() can't unmarshal the response without @type.
-func typedResponse(typeURL string, v any) map[string]any {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return nil
-	}
-
-	m := map[string]any{}
-	if err := json.Unmarshal(b, &m); err != nil {
-		return nil
-	}
-
-	m["@type"] = typeURL
-
-	return m
-}
-
 func (h *Handler) getTrigger(w http.ResponseWriter, r *http.Request, rt *route) {
 	rule, err := h.rule(r.Context(), rt)
 	if err != nil {
@@ -348,8 +336,7 @@ func (h *Handler) deleteTrigger(w http.ResponseWriter, r *http.Request, rt *rout
 
 	existing, err := h.rule(r.Context(), rt)
 	if cerrors.IsNotFound(err) && isTrue(r, "allowMissing") {
-		gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(rt, name, "delete",
-			typedResponse(triggerTypeURL, triggerJSON{Name: name})))
+		opmeta.WriteRecorded(w, r, opmeta.Response(triggerJSON{Name: name}, triggerTypeURL), operationMetadata)
 
 		return
 	}
@@ -359,33 +346,43 @@ func (h *Handler) deleteTrigger(w http.ResponseWriter, r *http.Request, rt *rout
 		return
 	}
 
-	deleted := toTriggerJSON(rt.project, rt.location, existing)
-
-	if etag := r.URL.Query().Get("etag"); etag != "" && etag != deleted.Etag {
+	if etag := r.URL.Query().Get("etag"); etag != "" && etag != toTriggerJSON(rt.project, rt.location, existing).Etag {
 		writeCErr(w, cerrors.Newf(cerrors.FailedPrecondition, "etag mismatch for '%s'", name))
 		return
 	}
 
-	if !isTrue(r, "validateOnly") {
-		if err := h.remove(r.Context(), rt, existing); err != nil {
-			gcprest.WriteCErr(w, err)
-			return
-		}
+	deleted, err := h.remove(r.Context(), rt, existing.EventBus, isTrue(r, "validateOnly"))
+	if err != nil {
+		gcprest.WriteCErr(w, err)
+		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(rt, name, "delete", typedResponse(triggerTypeURL, deleted)))
+	writeTriggerOp(w, r, rt, deleted)
 }
 
-func (h *Handler) remove(ctx context.Context, rt *route, rule *ebdriver.Rule) error {
-	if err := h.bus.DeleteRule(ctx, h.busFor(ctx, rt.project, rt.location), rt.id); err != nil {
-		return err
+func (h *Handler) remove(ctx context.Context, rt *route, bus string, validateOnly bool) (*ebdriver.Rule, error) {
+	if h.triggers == nil {
+		return nil, errNoTriggers()
+	}
+
+	rule, err := h.triggers.DeleteEventarcTrigger(ctx, ebdriver.EventarcTriggerDelete{
+		Ref: rt.ref(), EventBus: bus, ValidateOnly: validateOnly,
+	})
+	if err != nil || validateOnly {
+		return rule, err
 	}
 
 	gcpiam.DeletePolicies(ctx, h.iam, triggerResourceName(rt.project, rt.location, rt.id))
 
 	meta := decodeTriggerMeta(rule.Description)
+	h.deleteTransport(ctx, &meta)
+
+	return rule, nil
+}
+
+func (h *Handler) deleteTransport(ctx context.Context, meta *triggerMeta) {
 	if h.transport == nil || meta.Subscription == "" {
-		return nil
+		return
 	}
 
 	h.transport.DeleteManagedSubscription(ctx, meta.Subscription)
@@ -393,8 +390,6 @@ func (h *Handler) remove(ctx context.Context, rt *route, rule *ebdriver.Rule) er
 	if meta.OwnsTopic {
 		h.transport.DeleteManagedTopic(ctx, meta.Topic)
 	}
-
-	return nil
 }
 
 // patchTrigger applies an updateTrigger call. Only the paths named in
@@ -431,15 +426,20 @@ func (h *Handler) patchTrigger(w http.ResponseWriter, r *http.Request, rt *route
 		return
 	}
 
-	if !isTrue(r, "validateOnly") {
-		if rule, err = h.replace(r.Context(), rt, rule); err != nil {
-			gcprest.WriteCErr(w, err)
-			return
-		}
+	if h.triggers == nil {
+		gcprest.WriteCErr(w, errNoTriggers())
+		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(rt, name, "update",
-		typedResponse(triggerTypeURL, toTriggerJSON(rt.project, rt.location, rule))))
+	rule, err = h.triggers.PutEventarcTrigger(r.Context(), ebdriver.EventarcTriggerWrite{
+		Ref: rt.ref(), Verb: "update", Rule: *rule, ValidateOnly: isTrue(r, "validateOnly"),
+	})
+	if err != nil {
+		gcprest.WriteCErr(w, err)
+		return
+	}
+
+	writeTriggerOp(w, r, rt, rule)
 }
 
 // patched returns the rule that results from applying the masked fields of body
@@ -487,23 +487,6 @@ func (h *Handler) patched(
 	return &rule, nil
 }
 
-// replace persists a patched rule and its destination.
-func (h *Handler) replace(ctx context.Context, rt *route, rule *ebdriver.Rule) (*ebdriver.Rule, error) {
-	bus := h.busFor(ctx, rt.project, rt.location)
-
-	if _, err := h.bus.PutRule(ctx, &ebdriver.RuleConfig{
-		Name: rt.id, EventBus: bus, EventPattern: rule.EventPattern, Description: rule.Description, State: rule.State,
-	}); err != nil {
-		return nil, err
-	}
-
-	if err := h.bus.PutTargets(ctx, bus, rt.id, rule.Targets); err != nil {
-		return nil, err
-	}
-
-	return h.rule(ctx, rt)
-}
-
 // ensureBus creates the backing event bus if it does not already exist,
 // recording the project as its scope.
 func (h *Handler) ensureBus(ctx context.Context, project, bus string) error {
@@ -517,29 +500,6 @@ func (h *Handler) ensureBus(ctx context.Context, project, bus string) error {
 	}
 
 	return nil
-}
-
-// opMetaTypeURL is the Any type URL of Eventarc's OperationMetadata.
-const opMetaTypeURL = "type.googleapis.com/google.cloud.eventarc.v1.OperationMetadata"
-
-// doneOperation builds a completed long-running operation envelope for a verb
-// on the named resource, with an OperationMetadata Any, and records it with the
-// shared LRO poller so a client polling the returned name resolves the same
-// done operation (with its typed response) in the full server. Each call mints
-// a fresh operation id.
-func (h *Handler) doneOperation(rt *route, target, verb string, response any) operationJSON {
-	now := h.clock.Now()
-	name := "projects/" + rt.project + "/locations/" + rt.location + "/operations/" + opmeta.NewID(now)
-	meta := opmeta.Metadata(opMetaTypeURL, now, target, verb)
-
-	h.ops.RegisterWithMetadata(name, response, meta)
-
-	return operationJSON{
-		Name:     name,
-		Done:     true,
-		Metadata: meta,
-		Response: response,
-	}
 }
 
 // writeCErr is gcprest.WriteCErr with a failed precondition, which Eventarc

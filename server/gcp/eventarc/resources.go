@@ -15,7 +15,6 @@ import (
 const (
 	providersSeg        = "providers"
 	verbListEnrollments = "listEnrollments"
-	typeURLPrefix       = "type.googleapis.com/google.cloud.eventarc.v1."
 	maxPageSize         = 1000
 )
 
@@ -259,14 +258,7 @@ func (h *Handler) createResource(w http.ResponseWriter, r *http.Request, rt *rou
 		}
 	}
 
-	h.writeResourceOp(w, rt, "create", res)
-}
-
-func (h *Handler) writeResourceOp(w http.ResponseWriter, rt *route, verb string, res *ebdriver.EventarcResource) {
-	typ, _ := resourceTypeOf(rt.collection)
-
-	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(rt, res.Ref.Name(), verb,
-		typedResponse(typeURLPrefix+typ.message, resourceJSON(res))))
+	writeResourceOp(w, r, res)
 }
 
 func (h *Handler) patchResource(w http.ResponseWriter, r *http.Request, rt *route) {
@@ -288,7 +280,7 @@ func (h *Handler) patchResource(w http.ResponseWriter, r *http.Request, rt *rout
 		return
 	}
 
-	h.writeResourceOp(w, rt, "update", res)
+	writeResourceOp(w, r, res)
 }
 
 func (h *Handler) deleteResource(w http.ResponseWriter, r *http.Request, rt *route) {
@@ -312,7 +304,7 @@ func (h *Handler) deleteResource(w http.ResponseWriter, r *http.Request, rt *rou
 		}
 	}
 
-	h.writeResourceOp(w, rt, "delete", res)
+	writeResourceOp(w, r, res)
 }
 
 func (h *Handler) serveGoogleChannelConfig(w http.ResponseWriter, r *http.Request, rt *route) {

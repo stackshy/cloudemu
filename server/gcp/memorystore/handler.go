@@ -12,15 +12,15 @@
 //	DELETE /v1/projects/{p}/locations/{l}/instances/{i}             : Delete (LRO)
 //	POST   .../instances/{i}:upgrade|failover|export|import|rescheduleMaintenance (LRO)
 //	GET    .../instances/{i}/authString                             : GetAuthString
-//	GET    /v1/projects/{p}/locations/{l}/operations/{op}           : Operations.Get
 //
 // Mutating ops return a google.longrunning.Operation with done=true so SDK
 // pollers terminate on the first response. The operation's `response` carries
-// the Instance (Create) or an empty object (Delete).
+// the Instance (Create) or an empty object (Delete). They are polled at
+// server/gcp/lro.
 //
-// Matches claims /v1/projects/{p}/locations/{l}/{instances|operations}/..., a
+// Matches claims /v1/projects/{p}/locations/{l}/instances/..., a
 // distinct sub-path within the /v1/projects/ family used by Firestore, IAM,
-// Secret Manager, etc. Its {instances|operations} guard is disjoint from those
+// Secret Manager, etc. Its instances guard is disjoint from those
 // (Cloud Functions uses functions/, GKE uses clusters/, …), so registration
 // order relative to them is unconstrained. Registered before the permissive
 // Firestore / GCS fallbacks so its paths aren't swallowed.
@@ -35,18 +35,16 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
 	pathPrefix       = "/v1/projects/"
 	locationsSeg     = "locations"
 	instancesSeg     = "instances"
-	operationsSeg    = "operations"
 	minResourceParts = 4 // [projects, {p}, locations, {l}]
 	subResourceParts = 3 // [instances, {i}, authString]
 
@@ -62,42 +60,28 @@ const (
 type Handler struct {
 	cache cachedriver.Cache
 
-	// ops records created operations with the shared poller so a client that
-	// polls the returned operation name gets the typed response (and unknown
-	// names 404). Nil in a standalone package server, where this handler serves
-	// its own /operations/ poll.
-	ops *lro.Registry
-
 	// shared leaves zonal locations to Filestore; Redis is regional only.
 	shared bool
-
-	// clock stamps operation ids.
-	clock config.Clock
 }
 
 // SetSharedPath turns on the rules for a server that also mounts Filestore.
 func (h *Handler) SetSharedPath() { h.shared = true }
 
-// SetOperationRegistry wires the shared LRO poller so created operations are
-// resolvable (with their response) through the full server's operations host.
-func (h *Handler) SetOperationRegistry(reg *lro.Registry) { h.ops = reg }
-
 // New returns a Memorystore handler backed by c.
 func New(c cachedriver.Cache) *Handler {
-	return &Handler{cache: c, clock: config.RealClock{}}
+	return &Handler{cache: c}
 }
 
 // route holds the parsed components of a Memorystore v1 path.
 type route struct {
 	project  string
 	location string
-	resource string // "instances" or "operations"
-	name     string // instance id or operation id; empty for the collection
+	name     string // instance id; empty for the collection
 	verb     string // instance verb: "upgrade", "failover", …, or "authString"
 }
 
 // parseRoute extracts the components of a Memorystore v1 path. It recognizes
-// only the instances and operations resources under a locations scope.
+// only the instances resource under a locations scope.
 func parseRoute(urlPath string) (route, bool) {
 	if !strings.HasPrefix(urlPath, pathPrefix) {
 		return route{}, false
@@ -111,12 +95,7 @@ func parseRoute(urlPath string) (route, bool) {
 	rt := route{project: parts[1], location: parts[3]}
 
 	rest := parts[minResourceParts:]
-	if len(rest) == 0 {
-		return route{}, false
-	}
-
-	rt.resource = rest[0]
-	if rt.resource != instancesSeg && rt.resource != operationsSeg {
+	if len(rest) == 0 || rest[0] != instancesSeg {
 		return route{}, false
 	}
 
@@ -124,14 +103,11 @@ func parseRoute(urlPath string) (route, bool) {
 	case 1:
 		return rt, true
 	case 2:
-		rt.name = rest[1]
-		if rt.resource == instancesSeg {
-			rt.name, rt.verb = splitVerb(rest[1])
-		}
+		rt.name, rt.verb = splitVerb(rest[1])
 
 		return rt, true
 	case subResourceParts:
-		if rt.resource != instancesSeg || rest[2] != authStringSeg {
+		if rest[2] != authStringSeg {
 			return route{}, false
 		}
 
@@ -159,24 +135,16 @@ func splitVerb(segment string) (name, verb string) {
 	return segment, ""
 }
 
-// Matches claims /v1/projects/{p}/locations/{l}/{instances|operations}[/...]
-// paths. The {instances|operations} guard keeps it disjoint from the other
-// /v1/projects/ handlers (functions, clusters, secrets, databases, …).
-//
-// An /operations/{op} path is claimed only when this handler has no shared
-// LRO registry (a standalone package server, which must answer its own polls).
-// In an assembled server h.ops is the same *lro.Registry the shared poller
-// consults, and that poller is registered ahead of this handler, so it always
-// wins first-match-wins routing for every verb (GET/cancel/DELETE) on every
-// operation name, known or not. This handler never needs to (and, per this
-// guard, no longer does) answer for operations it didn't create.
+// Matches claims /v1/projects/{p}/locations/{l}/instances[/...] paths. The
+// instances guard keeps it disjoint from the other /v1/projects/ handlers
+// (functions, clusters, secrets, databases, …).
 func (h *Handler) Matches(r *http.Request) bool {
 	rt, ok := parseRoute(r.URL.Path)
 	if !ok {
 		return false
 	}
 
-	if (rt.resource == operationsSeg && h.ops != nil) || (h.shared && sharedpath.IsZone(rt.location)) {
+	if h.shared && sharedpath.IsZone(rt.location) {
 		return false
 	}
 
@@ -191,14 +159,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	switch rt.resource {
-	case operationsSeg:
-		h.serveOperation(w, r, rt)
-	case instancesSeg:
-		h.serveInstances(w, r, rt)
-	default:
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unsupported resource: "+rt.resource)
-	}
+	r = r.WithContext(scope.WithRegion(scope.WithProject(r.Context(), rt.project), rt.location))
+
+	h.serveInstances(w, r, rt)
 }
 
 func (h *Handler) serveInstances(w http.ResponseWriter, r *http.Request, rt route) {
@@ -230,22 +193,6 @@ func (h *Handler) serveInstances(w http.ResponseWriter, r *http.Request, rt rout
 	default:
 		writeUnsupported(w)
 	}
-}
-
-// serveOperation handles Operations.Get. Because mutations complete inline (the
-// mutating handlers return a done=true operation), a subsequent poll GET simply
-// re-reports a completed operation. The operation state is not persisted, so we
-// synthesize a terminal operation for the requested id.
-func (h *Handler) serveOperation(w http.ResponseWriter, r *http.Request, rt route) {
-	if r.Method != http.MethodGet {
-		writeUnsupported(w)
-		return
-	}
-
-	gcprest.WriteJSON(w, http.StatusOK, operationJSON{
-		Name: operationResourceName(rt.project, rt.location, rt.name),
-		Done: true,
-	})
 }
 
 func writeUnsupported(w http.ResponseWriter) {
