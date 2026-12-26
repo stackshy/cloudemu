@@ -415,3 +415,24 @@ func TestScenarioThrottleRefills(t *testing.T) {
 		t.Fatalf("call a second later: %v", err)
 	}
 }
+
+// TestScenarioCompositeChildExpires: each scenario of a composite keeps its
+// own window, so a short outage ends while a longer spike goes on.
+func TestScenarioCompositeChildExpires(t *testing.T) {
+	clock := fakeClock()
+	e := chaos.New(clock)
+	e.Apply(chaos.Composite(
+		chaos.ServiceOutage("storage", time.Minute),
+		chaos.LatencySpike("storage", time.Second, time.Hour),
+	))
+
+	if eff := e.Check(call("storage", "Op")); eff.Error == nil || eff.Latency != time.Second {
+		t.Fatalf("inside both windows: %+v, want an error and 1s", eff)
+	}
+
+	clock.Advance(2 * time.Minute)
+
+	if eff := e.Check(call("storage", "Op")); eff.Error != nil || eff.Latency != time.Second {
+		t.Fatalf("after the outage window: %+v, want only 1s", eff)
+	}
+}

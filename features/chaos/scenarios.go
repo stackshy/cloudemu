@@ -229,6 +229,10 @@ func (c *composite) EffectOn(now time.Time, call *config.Call) Effect {
 	var out Effect
 
 	for _, s := range c.scenarios {
+		if !s.Active(now) {
+			continue
+		}
+
 		eff := s.EffectOn(now, call)
 		out.Latency += eff.Latency
 
