@@ -68,7 +68,7 @@ func generate(t target) ([]byte, error) {
 	idx := &typeIndex{root: moduleRoot(t.dir), scopes: map[string]*typeScope{}}
 
 	for _, m := range methods {
-		if err := checkSubClient(idx, t.dir, &m); err != nil {
+		if err = checkSubClient(idx, t.dir, &m); err != nil {
 			return nil, err
 		}
 	}
