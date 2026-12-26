@@ -39,7 +39,7 @@ func TestCLI(t *testing.T) {
 // cliRestartRow is one TestCLIRestart row: real CLI calls, a --persist
 // restart, then real CLI calls again. Each call starts with the name of its
 // tool, one of tools. want is a regexp the output of the last after call
-// must match.
+// must match. A cliLastOutput argument is what the call before it printed.
 type cliRestartRow struct {
 	name   string
 	leg    servetest.Leg
@@ -109,6 +109,19 @@ func TestCLIRestart(t *testing.T) {
 			want: `(?m)^1$`,
 		},
 		cliLayerRow(t),
+		{
+			name: "gcloud-redis-operation", leg: servetest.LegGCP, tools: []string{"gcloud"},
+			before: [][]string{{
+				"gcloud", "redis", "instances", "create", "cli-redis", "--region=us-central1", "--size=1", "--async",
+				"--format=value(name)",
+			}},
+			after: [][]string{{
+				"gcloud", "redis", "operations", "describe", cliLastOutput, "--region=us-central1",
+				"--format=value(done,metadata.verb,response.name)",
+			}},
+			want: `(?m)^True\s+create\s+projects/` + defaultProject + `/locations/us-central1/instances/cli-redis$`,
+			gap:  &servetest.Gap{Issues: []string{"C1"}, Symptom: "NOT_FOUND"},
+		},
 	})
 }
 
@@ -171,6 +184,9 @@ func cliTransactAddOne() []string {
 	}
 }
 
+// cliLastOutput stands for the trimmed output of the call before.
+const cliLastOutput = "{last output}"
+
 // cliRestartBudget bounds one TestCLIRestart row.
 const cliRestartBudget = 6 * time.Minute
 
@@ -220,6 +236,7 @@ func cliRestartTools() map[string]cliTool {
 
 			return azCLI(ctx, t, inst)
 		}},
+		"gcloud": {cloud: servetest.GCP, setup: gcloudCLI},
 	}
 }
 
@@ -267,13 +284,14 @@ func runCLIRestart(t *testing.T, inst *servetest.Instance, r cliRestartRow) erro
 		return err
 	}
 
-	if _, err := runCLISteps(ctx, tools, r.before); err != nil {
+	before, err := runCLISteps(ctx, tools, r.before, "")
+	if err != nil {
 		return err
 	}
 
 	inst.Restart(servetest.StopGraceful)
 
-	out, err := runCLISteps(ctx, tools, r.after)
+	out, err := runCLISteps(ctx, tools, r.after, before)
 	if err != nil {
 		return fmt.Errorf("after the restart: %w", err)
 	}
@@ -285,18 +303,22 @@ func runCLIRestart(t *testing.T, inst *servetest.Instance, r cliRestartRow) erro
 	return nil
 }
 
-// runCLISteps runs the calls in order and returns the output of the last.
-func runCLISteps(ctx context.Context, tools map[string]cli, steps [][]string) (string, error) {
-	var out string
-
+// runCLISteps runs the calls in order and returns the output of the last. out
+// is what the call before the first one printed.
+func runCLISteps(ctx context.Context, tools map[string]cli, steps [][]string, out string) (string, error) {
 	for _, step := range steps {
 		c, ok := tools[step[0]]
 		if !ok {
 			return "", fmt.Errorf("%w: step %v uses a tool the row does not list", errUnexpected, step)
 		}
 
+		args := slices.Clone(step[1:])
+		if i := slices.Index(args, cliLastOutput); i >= 0 {
+			args[i] = strings.TrimSpace(out)
+		}
+
 		var err error
-		if out, err = c.ok(ctx, step[1:]...); err != nil {
+		if out, err = c.ok(ctx, args...); err != nil {
 			return "", err
 		}
 	}
@@ -761,14 +783,13 @@ func azCLI(ctx context.Context, t *testing.T, inst *servetest.Instance) (cli, er
 	return az, nil
 }
 
-// cliGcloud is CL5: gcloud with a private config dir on every call, a fake
-// token and endpoint overrides creates and lists Pub/Sub topics and Cloud
-// Storage buckets in the default project, and updates a custom IAM role.
-func cliGcloud(t *testing.T, inst *servetest.Instance) error {
-	ctx := t.Context()
+// gcloudCLI is gcloud with a private config dir on every call, a fake token
+// and its endpoints on inst.
+func gcloudCLI(ctx context.Context, t *testing.T, inst *servetest.Instance) (cli, error) {
 	gcp := inst.URL[servetest.GCP]
 	gcloud := cli{path: servetest.RequireTool(t, "gcloud"), env: append(servetest.CLIEnv(t, inst, servetest.GCP),
 		"CLOUDSDK_API_ENDPOINT_OVERRIDES_PUBSUB="+gcp+"/",
+		"CLOUDSDK_API_ENDPOINT_OVERRIDES_REDIS="+gcp+"/",
 		"CLOUDSDK_API_ENDPOINT_OVERRIDES_STORAGE="+gcp+"/storage/v1/",
 		"CLOUDSDK_API_ENDPOINT_OVERRIDES_IAM="+gcp+"/",
 		"CLOUDSDK_CORE_DISABLE_USAGE_REPORTING=true",
@@ -777,11 +798,25 @@ func cliGcloud(t *testing.T, inst *servetest.Instance) error {
 	// The config dir is private, so it holds no account; stop if it does.
 	account, err := gcloud.ok(ctx, "config", "list", "--format=value(core.account)")
 	if err != nil {
-		return err
+		return cli{}, err
 	}
 
 	if strings.TrimSpace(account) != "" {
 		t.Fatalf("STOP: gcloud sees account %q in its private config", strings.TrimSpace(account))
+	}
+
+	return gcloud, nil
+}
+
+// cliGcloud is CL5: gcloud with a private config dir on every call, a fake
+// token and endpoint overrides creates and lists Pub/Sub topics and Cloud
+// Storage buckets in the default project, and updates a custom IAM role.
+func cliGcloud(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+
+	gcloud, err := gcloudCLI(ctx, t, inst)
+	if err != nil {
+		return err
 	}
 
 	for _, args := range [][]string{
@@ -811,7 +846,7 @@ func cliGcloud(t *testing.T, inst *servetest.Instance) error {
 		return fmt.Errorf("%w: storage ls = %q", errUnexpected, buckets)
 	}
 
-	if err := gcloudUpdatesRole(ctx, gcloud, gcp); err != nil {
+	if err := gcloudUpdatesRole(ctx, gcloud, inst.URL[servetest.GCP]); err != nil {
 		return err
 	}
 

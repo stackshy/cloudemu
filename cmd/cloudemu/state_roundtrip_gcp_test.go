@@ -33,6 +33,7 @@ import (
 	"google.golang.org/api/googleapi"
 	"google.golang.org/api/option"
 	"google.golang.org/api/pubsub/v1"
+	redis "google.golang.org/api/redis/v1"
 	run "google.golang.org/api/run/v2"
 	servicenetworking "google.golang.org/api/servicenetworking/v1"
 	spanner "google.golang.org/api/spanner/v1"
@@ -68,6 +69,10 @@ func gcpRows() []servetest.Case {
 		{
 			Name: "gcp/operation/cancel-delete", Create: cancelDeleteCreate, Read: cancelDeleteRead, Check: cancelDeleteCheck,
 			Want: cancelDeleteWant(),
+		},
+		{
+			Name: "gcp/operation/memorystore", Create: redisOpCreate, Read: redisOpRead, Want: redisOpWant(),
+			Gap: gcpOperationLost(),
 		},
 		{Name: "gcp/operation/spanner", Create: spannerOpCreate, Read: spannerOpRead, Want: spannerOpWant()},
 		{
@@ -929,6 +934,77 @@ func cancelDeleteCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) e
 	}
 
 	return nil
+}
+
+// The handler keeps the operations of this service in a registry of its own,
+// so no snapshot has them.
+func gcpOperationLost() *servetest.Gap {
+	return &servetest.Gap{Issues: []string{"C1"}, Symptom: `operation .*404`}
+}
+
+// redisOpCreate starts a Memorystore create and keeps its operation.
+func redisOpCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	if err := gcpEnsureProject(ctx, e.Inst, gcpProject); err != nil {
+		return nil, err
+	}
+
+	svc, err := redis.NewService(ctx, gcpOpts(e.Inst, "/")...)
+	if err != nil {
+		return nil, err
+	}
+
+	op, err := svc.Projects.Locations.Instances.Create(s107Parent, &redis.Instance{
+		Tier: "STANDARD_HA", MemorySizeGb: 5, DisplayName: "rt redis", RedisVersion: "REDIS_7_0", Labels: map[string]string{"env": "prod"},
+	}).InstanceId("rt-redis").Context(ctx).Do()
+	if err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"operation": op.Name}, nil
+}
+
+func redisOpWant() servetest.Observed {
+	const name = `"` + s107Parent + `/instances/rt-redis"`
+
+	return servetest.Observed{
+		"instance.displayName":            `"rt redis"`,
+		"instance.labels.env":             `"prod"`,
+		"instance.memorySizeGb":           "5",
+		"instance.name":                   name,
+		"instance.redisVersion":           `"REDIS_7_0"`,
+		"instance.tier":                   `"STANDARD_HA"`,
+		"operation.done":                  "true",
+		"operation.metadata.target":       name,
+		"operation.metadata.verb":         `"create"`,
+		"operation.response.displayName":  `"rt redis"`,
+		"operation.response.labels.env":   `"prod"`,
+		"operation.response.memorySizeGb": "5",
+		"operation.response.name":         name,
+	}
+}
+
+func redisOpRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	svc, err := redis.NewService(ctx, gcpOpts(e.Inst, "/")...)
+	if err != nil {
+		return nil, err
+	}
+
+	inst, err := svc.Projects.Locations.Instances.Get(s107Parent + "/instances/rt-redis").Context(ctx).Do()
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	op, err := svc.Projects.Locations.Operations.Get(r["operation"]).Context(ctx).Do()
+	if err != nil {
+		return nil, notFound(fmt.Errorf("operation %s: %w", r["operation"], err))
+	}
+
+	obs := servetest.Observed{}
+	if err := observe(obs, "instance", inst); err != nil {
+		return nil, err
+	}
+
+	return obs, observe(obs, "operation", op)
 }
 
 func spannerOpCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
