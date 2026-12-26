@@ -1,0 +1,165 @@
+package gcs
+
+import (
+	"context"
+	"fmt"
+	"sync"
+	"time"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/services/storage/driver"
+)
+
+// resumableUploadTTL is how long a session URI works, as in Cloud Storage.
+const resumableUploadTTL = 7 * 24 * time.Hour
+
+var _ driver.ResumableUploads = (*Mock)(nil)
+
+// resumableUploads holds the open sessions by ID.
+type resumableUploads struct {
+	mu       sync.Mutex
+	sessions map[string]*resumableUpload
+}
+
+// resumableUpload is an open session. target never changes, so a snapshot may
+// share it.
+type resumableUpload struct {
+	target    *driver.ResumableUpload
+	body      memstore.Body
+	created   time.Time
+	expiresAt time.Time
+}
+
+// resumableUploadSnapshot is an open session in a snapshot.
+type resumableUploadSnapshot struct {
+	Target    *driver.ResumableUpload `json:"target"`
+	Body      *snapshot.BodyRef       `json:"body"`
+	Created   time.Time               `json:"created"`
+	ExpiresAt time.Time               `json:"expiresAt"`
+}
+
+// getLocked returns the open session of id. Callers hold s.mu.
+func (s *resumableUploads) getLocked(id string, now time.Time) (*resumableUpload, error) {
+	u, ok := s.sessions[id]
+	if !ok || !now.Before(u.expiresAt) {
+		return nil, cerrors.New(cerrors.NotFound, "resumable upload session not found")
+	}
+
+	return u, nil
+}
+
+// putLocked adds a session. Callers hold s.mu.
+func (s *resumableUploads) putLocked(id string, u *resumableUpload) {
+	if s.sessions == nil {
+		s.sessions = map[string]*resumableUpload{}
+	}
+
+	s.sessions[id] = u
+}
+
+// take removes and returns the open session of id.
+func (s *resumableUploads) take(id string, now time.Time) (*resumableUpload, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	u, err := s.getLocked(id, now)
+	delete(s.sessions, id)
+
+	return u, err
+}
+
+func (s *resumableUploads) snapshot(bodies *snapshot.Bodies) map[string]*resumableUploadSnapshot {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if len(s.sessions) == 0 {
+		return nil
+	}
+
+	out := make(map[string]*resumableUploadSnapshot, len(s.sessions))
+	for id, u := range s.sessions {
+		out[id] = &resumableUploadSnapshot{
+			Target: u.target, Body: bodies.Ref(u.body), Created: u.created, ExpiresAt: u.expiresAt,
+		}
+	}
+
+	return out
+}
+
+// restore adds the saved sessions. One whose bytes were left out of the
+// snapshot holds none, so its client sends them again from the start.
+func (s *resumableUploads) restore(seg snapshot.Segment, saved map[string]*resumableUploadSnapshot) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	for id, u := range saved {
+		body, _, err := seg.Body(*u.Body)
+		if err != nil {
+			return fmt.Errorf("resumable upload %s: %w", id, err)
+		}
+
+		s.putLocked(id, &resumableUpload{target: u.Target, body: body, created: u.Created, expiresAt: u.ExpiresAt})
+	}
+
+	return nil
+}
+
+// StartResumableUpload implements driver.ResumableUploads. It also drops the
+// sessions that expired.
+func (m *Mock) StartResumableUpload(_ context.Context, up *driver.ResumableUpload) (string, error) {
+	id := idgen.GenerateID("resumable-")
+	now := m.opts.Clock.Now()
+	target, _ := memstore.CloneTree(up).(*driver.ResumableUpload)
+
+	m.resumables.mu.Lock()
+	defer m.resumables.mu.Unlock()
+
+	for old, u := range m.resumables.sessions {
+		if !now.Before(u.expiresAt) {
+			delete(m.resumables.sessions, old)
+		}
+	}
+
+	m.resumables.putLocked(id, &resumableUpload{target: target, created: now, expiresAt: now.Add(resumableUploadTTL)})
+
+	return id, nil
+}
+
+// AppendResumableUpload implements driver.ResumableUploads.
+func (m *Mock) AppendResumableUpload(_ context.Context, id string, offset int64, data []byte) (int64, error) {
+	m.resumables.mu.Lock()
+	defer m.resumables.mu.Unlock()
+
+	u, err := m.resumables.getLocked(id, m.opts.Clock.Now())
+	if err != nil {
+		return 0, err
+	}
+
+	if offset == u.body.Len() {
+		u.body = u.body.Append(data)
+	}
+
+	return u.body.Len(), nil
+}
+
+// TakeResumableUpload implements driver.ResumableUploads.
+func (m *Mock) TakeResumableUpload(_ context.Context, id string) (*driver.ResumableUpload, []byte, error) {
+	u, err := m.resumables.take(id, m.opts.Clock.Now())
+	if err != nil {
+		return nil, nil, err
+	}
+
+	target, _ := memstore.CloneTree(u.target).(*driver.ResumableUpload)
+
+	return target, u.body.Bytes(), nil
+}
+
+// CancelResumableUpload implements driver.ResumableUploads.
+func (m *Mock) CancelResumableUpload(_ context.Context, id string) error {
+	_, err := m.resumables.take(id, m.opts.Clock.Now())
+
+	return err
+}

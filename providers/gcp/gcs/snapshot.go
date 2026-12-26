@@ -15,13 +15,15 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 // gcsSnapshot is the full serialized state of the GCS mock: every bucket keyed
 // by name with its metadata, configuration sub-resources, and current objects,
 // plus the mock-level object-generation and notification-id counters so a
-// restore keeps minting past the restored maxima. In-progress multipart uploads
-// are transient and intentionally not captured.
+// restore keeps minting past the restored maxima, and the open resumable upload
+// sessions. In-progress multipart uploads are not captured.
 type gcsSnapshot struct {
 	Buckets  map[string]*bucketSnapshot `json:"buckets,omitempty"`
 	Gen      int64                      `json:"gen,omitempty"`
 	NotifGen int64                      `json:"notifGen,omitempty"`
 	HMACKeys map[string]*hmacKeyRecord  `json:"hmacKeys,omitempty"`
+	// ResumableUploads are the open sessions by ID.
+	ResumableUploads map[string]*resumableUploadSnapshot `json:"resumableUploads,omitempty"`
 }
 
 type bucketSnapshot struct {
@@ -94,7 +96,7 @@ type objectSnapshot struct {
 }
 
 // Snapshot captures every bucket's state. When IncludeBodies is false the
-// object bytes are left out (metadata-only).
+// bytes of objects and open uploads are left out (metadata-only).
 func (m *Mock) Snapshot(_ context.Context, o snapshot.Options) (snapshot.Frozen, error) {
 	snap := gcsSnapshot{
 		Buckets:  make(map[string]*bucketSnapshot, m.buckets.Len()),
@@ -116,6 +118,8 @@ func (m *Mock) Snapshot(_ context.Context, o snapshot.Options) (snapshot.Frozen,
 			snap.HMACKeys[id] = &cp
 		}
 	}
+
+	snap.ResumableUploads = m.resumables.snapshot(bodies)
 
 	return bodies.Frozen(snap), nil
 }
@@ -237,6 +241,10 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	for id, rec := range snap.HMACKeys {
 		cp := *rec
 		m.hmacKeys.Set(id, &cp)
+	}
+
+	if err := m.resumables.restore(seg, snap.ResumableUploads); err != nil {
+		return fmt.Errorf("gcs: %w", err)
 	}
 
 	return nil

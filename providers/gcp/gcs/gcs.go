@@ -206,6 +206,8 @@ type Mock struct {
 	// hmacKeys holds project-scoped service-account HMAC keys keyed by access id
 	// (Projects.hmacKeys). Lazily created in New so the store is always non-nil.
 	hmacKeys *memstore.Store[*hmacKeyRecord]
+	// resumables holds the open resumable upload sessions.
+	resumables resumableUploads
 }
 
 // SetMonitoring sets the monitoring backend for auto-metric generation.

@@ -36,6 +36,16 @@ func (a *API) AbortMultipartUpload(ctx context.Context, bucket string, arg2 stri
 		func(ctx context.Context) error { return a.Mock.AbortMultipartUpload(ctx, bucket, arg2, uploadID) })
 }
 
+func (a *API) AppendResumableUpload(ctx context.Context, id string, offset int64, data []byte) (int64, error) {
+	if a.chain == nil {
+		return a.Mock.AppendResumableUpload(ctx, id, offset, data)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "AppendResumableUpload", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id, "offset": offset, "data": data} },
+		func(ctx context.Context) (int64, error) { return a.Mock.AppendResumableUpload(ctx, id, offset, data) })
+}
+
 func (a *API) ApplyLifecycleGCS(ctx context.Context, bucket string) ([]string, error) {
 	if a.chain == nil {
 		return a.Mock.ApplyLifecycleGCS(ctx, bucket)
@@ -132,6 +142,16 @@ func (a *API) BucketSoftDeletePolicyGCS(ctx context.Context, bucket string) (int
 	return intercept.Call2(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "BucketSoftDeletePolicyGCS", CanFail: true},
 		func() map[string]any { return map[string]any{"bucket": bucket} },
 		func(ctx context.Context) (int64, string, error) { return a.Mock.BucketSoftDeletePolicyGCS(ctx, bucket) })
+}
+
+func (a *API) CancelResumableUpload(ctx context.Context, id string) error {
+	if a.chain == nil {
+		return a.Mock.CancelResumableUpload(ctx, id)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "CancelResumableUpload", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id} },
+		func(ctx context.Context) error { return a.Mock.CancelResumableUpload(ctx, id) })
 }
 
 func (a *API) CompareAndSetBucketIAMPolicy(ctx context.Context, bucket string, expectedEtag string, policyJSON []byte) ([]byte, error) {
@@ -902,6 +922,28 @@ func (a *API) SetLifecycleGCS(ctx context.Context, bucket string, doc []byte) er
 	return intercept.CallE(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "SetLifecycleGCS", CanFail: true},
 		func() map[string]any { return map[string]any{"bucket": bucket, "doc": doc} },
 		func(ctx context.Context) error { return a.Mock.SetLifecycleGCS(ctx, bucket, doc) })
+}
+
+func (a *API) StartResumableUpload(ctx context.Context, up *driver.ResumableUpload) (string, error) {
+	if a.chain == nil {
+		return a.Mock.StartResumableUpload(ctx, up)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "StartResumableUpload", CanFail: true},
+		func() map[string]any { return map[string]any{"up": up} },
+		func(ctx context.Context) (string, error) { return a.Mock.StartResumableUpload(ctx, up) })
+}
+
+func (a *API) TakeResumableUpload(ctx context.Context, id string) (*driver.ResumableUpload, []byte, error) {
+	if a.chain == nil {
+		return a.Mock.TakeResumableUpload(ctx, id)
+	}
+
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "TakeResumableUpload", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id} },
+		func(ctx context.Context) (*driver.ResumableUpload, []byte, error) {
+			return a.Mock.TakeResumableUpload(ctx, id)
+		})
 }
 
 func (a *API) TouchBucket(ctx context.Context, bucket string) error {

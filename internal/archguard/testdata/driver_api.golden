@@ -4108,6 +4108,10 @@ services/storage/driver.RawBucketConfig.DeleteBucketConfig(context.Context, stri
 services/storage/driver.RawBucketConfig.GetBucketConfig(context.Context, string, string) ([]byte, error)
 services/storage/driver.RawBucketConfig.PutBucketConfig(context.Context, string, string, []byte) error
 services/storage/driver.RegionalBucket.CreateBucketInRegion(context.Context, string, string) error
+services/storage/driver.ResumableUploads.AppendResumableUpload(context.Context, string, int64, []byte) (int64, error)
+services/storage/driver.ResumableUploads.CancelResumableUpload(context.Context, string) error
+services/storage/driver.ResumableUploads.StartResumableUpload(context.Context, *ResumableUpload) (string, error)
+services/storage/driver.ResumableUploads.TakeResumableUpload(context.Context, string) (*ResumableUpload, []byte, error)
 services/storage/driver.StorageAccountKeys.ListStorageAccountKeys(context.Context, string) ([]AccountKey, error)
 services/storage/driver.StorageAccountKeys.RegenerateStorageAccountKey(context.Context, string, string) ([]AccountKey, error)
 services/storage/driver.SystemPropsBucket.PutObjectWithSystemProps(context.Context, string, string, []byte, string, map[string]string, *ObjectSystemProps) error
