@@ -17,6 +17,7 @@ type Entry struct {
 // Codes that answer more than one error.
 const (
 	codeValidationError = "ValidationError"
+	codeInvalidAction   = "InvalidAction"
 	codeIncorrectState  = "IncorrectState"
 )
 
@@ -32,7 +33,7 @@ func QueryErrors() wire.Table[Entry] {
 		cerrors.PermissionDenied:   {http.StatusForbidden, "AccessDenied"},
 		cerrors.Throttled:          {http.StatusBadRequest, "Throttling"},
 		cerrors.Internal:           {http.StatusInternalServerError, "InternalFailure"},
-		cerrors.Unimplemented:      {http.StatusBadRequest, "InvalidAction"},
+		cerrors.Unimplemented:      {http.StatusBadRequest, codeInvalidAction},
 		cerrors.ResourceExhausted:  {http.StatusBadRequest, "LimitExceeded"},
 		cerrors.Unavailable:        {http.StatusServiceUnavailable, "ServiceUnavailable"},
 		cerrors.Unauthenticated:    {http.StatusForbidden, "InvalidClientTokenId"},
@@ -52,7 +53,7 @@ func EC2Errors() wire.Table[Entry] {
 		cerrors.PermissionDenied:   {http.StatusForbidden, "UnauthorizedOperation"},
 		cerrors.Throttled:          {http.StatusServiceUnavailable, "RequestLimitExceeded"},
 		cerrors.Internal:           {http.StatusInternalServerError, "InternalError"},
-		cerrors.Unimplemented:      {http.StatusBadRequest, "InvalidAction"},
+		cerrors.Unimplemented:      {http.StatusBadRequest, codeInvalidAction},
 		cerrors.ResourceExhausted:  {http.StatusBadRequest, "ResourceLimitExceeded"},
 		cerrors.Unavailable:        {http.StatusServiceUnavailable, "Unavailable"},
 		cerrors.Unauthenticated:    {http.StatusUnauthorized, "AuthFailure"},

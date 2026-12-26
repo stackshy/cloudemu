@@ -32,20 +32,17 @@ func errorTable(err error) wire.Table[awsquery.Entry] {
 	return awsquery.QueryErrors().With(wire.Table[awsquery.Entry]{Codes: map[cerrors.Code]awsquery.Entry{
 		cerrors.NotFound:           {Status: http.StatusNotFound, Code: notFoundCode(err)},
 		cerrors.AlreadyExists:      {Status: http.StatusBadRequest, Code: alreadyExistsCode(err)},
-		cerrors.InvalidArgument:    {Status: http.StatusBadRequest, Code: invalidArgumentCode(err)},
+		cerrors.InvalidArgument:    {Status: http.StatusBadRequest, Code: "InvalidParameterValue"},
 		cerrors.FailedPrecondition: {Status: http.StatusBadRequest, Code: invalidStateCode(err)},
 	}})
 }
 
-func invalidArgumentCode(err error) string {
-	if errors.Is(err, rdsdriver.ErrInvalidParameterCombination) {
-		return "InvalidParameterCombination"
-	}
-
-	return "InvalidParameterValue"
-}
-
 // writeErr writes err as RDS answers it.
 func writeErr(w http.ResponseWriter, err error) {
+	if errors.Is(err, rdsdriver.ErrInvalidParameterCombination) {
+		awsquery.WriteQueryError(w, Namespace, http.StatusBadRequest, "InvalidParameterCombination", cerrors.Message(err))
+		return
+	}
+
 	awsquery.WriteQueryCErr(w, Namespace, errorTable(err), err)
 }
