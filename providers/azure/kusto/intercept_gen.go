@@ -135,6 +135,16 @@ func (a *API) RunControlCommand(ctx context.Context, db driver.QueryDatabase, co
 		func(ctx context.Context) ([]driver.Table, error) { return a.Mock.RunControlCommand(ctx, db, command) })
 }
 
+func (a *API) RunQuery(ctx context.Context, db driver.QueryDatabase, arg2 string) (*driver.Table, error) {
+	if a.chain == nil {
+		return a.Mock.RunQuery(ctx, db, arg2)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "kusto", Native: a.native, Operation: "RunQuery", CanFail: true},
+		func() map[string]any { return map[string]any{"db": db, "query": arg2} },
+		func(ctx context.Context) (*driver.Table, error) { return a.Mock.RunQuery(ctx, db, arg2) })
+}
+
 func (a *API) StartCluster(ctx context.Context, arg1 driver.ClusterRef) error {
 	if a.chain == nil {
 		return a.Mock.StartCluster(ctx, arg1)

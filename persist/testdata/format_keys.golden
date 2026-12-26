@@ -7153,7 +7153,9 @@ formatVersion: 6
 /providers/azure/services/kusto/clusters/*/cluster/settings/enablePurge bool
 /providers/azure/services/kusto/clusters/*/cluster/settings/enableStreamingIngest bool
 /providers/azure/services/kusto/clusters/*/cluster/settings/engineType string
+/providers/azure/services/kusto/clusters/*/cluster/settings/publicIPType string
 /providers/azure/services/kusto/clusters/*/cluster/settings/publicNetworkAccess string
+/providers/azure/services/kusto/clusters/*/cluster/settings/restrictOutboundNetworkAccess string
 /providers/azure/services/kusto/clusters/*/cluster/sku object
 /providers/azure/services/kusto/clusters/*/cluster/sku/capacity number
 /providers/azure/services/kusto/clusters/*/cluster/sku/name string
@@ -7190,6 +7192,9 @@ formatVersion: 6
 /providers/azure/services/kusto/tables/*/columns/[]/name string
 /providers/azure/services/kusto/tables/*/columns/[]/type string
 /providers/azure/services/kusto/tables/*/name string
+/providers/azure/services/kusto/tables/*/rows array
+/providers/azure/services/kusto/tables/*/rows/[] array
+/providers/azure/services/kusto/tables/*/rows/[]/[] string
 /providers/azure/services/lb object
 /providers/azure/services/lb/azureLbs object
 /providers/azure/services/lb/azureLbs/* object
