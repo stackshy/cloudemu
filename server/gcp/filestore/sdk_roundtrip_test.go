@@ -35,8 +35,8 @@ func newServer(t *testing.T) *httptest.Server {
 	srv := gcpserver.New(gcpserver.Drivers{
 		Filestore:   cloud.Filestore,
 		Memorystore: cloud.Memorystore,
-		Operations:  cloud.Operations,
 		Firestore:   cloud.Firestore,
+		Operations:  cloud.Operations,
 		Clock:       clock,
 	})
 
@@ -160,9 +160,7 @@ func TestSDKFilestoreLifecycle(t *testing.T) {
 
 // TestSDKFilestoreOperationPollReturnsInstance guards that a client which POLLS
 // the create operation (rather than reading the inline response) receives the
-// Instance as a JSON object, not a base64-encoded string. The shared LRO handler
-// marshals a registered []byte as base64, so the response must be registered as
-// a json.RawMessage.
+// Instance as a JSON object, not a base64-encoded string.
 func TestSDKFilestoreOperationPollReturnsInstance(t *testing.T) {
 	ts := newServer(t)
 	svc := newFileService(t, ts)
@@ -376,5 +374,57 @@ func TestSDKFilestoreNotFound(t *testing.T) {
 	var gerr *googleapi.Error
 	if !errors.As(err, &gerr) || gerr.Code != 404 {
 		t.Fatalf("Get(missing): got %v, want 404", err)
+	}
+}
+
+// TestSDKFilestoreRestore: instances.restore records the backup on the file
+// share and answers with an operation that carries the instance. An instance
+// that does not exist is 404 and a share that does not exist is 400.
+func TestSDKFilestoreRestore(t *testing.T) {
+	svc := newFileService(t, newServer(t)).Projects.Locations
+	ctx := t.Context()
+
+	if _, err := svc.Instances.Create(parent(), &file.Instance{
+		Tier:       "ENTERPRISE",
+		FileShares: []*file.FileShareConfig{{Name: "share1", CapacityGb: 1024}},
+	}).InstanceId("nfs").Context(ctx).Do(); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	backup := parent() + "/backups/b1"
+
+	op, err := svc.Instances.Restore(fsName("nfs"), &file.RestoreInstanceRequest{
+		FileShare: "share1", SourceBackup: backup,
+	}).Context(ctx).Do()
+	if err != nil {
+		t.Fatalf("Restore: %v", err)
+	}
+
+	polled, err := svc.Operations.Get(op.Name).Context(ctx).Do()
+	if err != nil {
+		t.Fatalf("Operations.Get: %v", err)
+	}
+
+	var inst file.Instance
+	if err := json.Unmarshal(polled.Response, &inst); err != nil || len(inst.FileShares) != 1 ||
+		inst.FileShares[0].SourceBackup != backup {
+		t.Fatalf("polled response = %s, %v; want the share with its source backup", polled.Response, err)
+	}
+
+	for _, tc := range []struct {
+		name, share string
+		want        int
+	}{
+		{name: "missing", share: "share1", want: 404},
+		{name: "nfs", share: "other", want: 400},
+	} {
+		_, err := svc.Instances.Restore(fsName(tc.name), &file.RestoreInstanceRequest{
+			FileShare: tc.share, SourceBackup: backup,
+		}).Context(ctx).Do()
+
+		var gerr *googleapi.Error
+		if !errors.As(err, &gerr) || gerr.Code != tc.want {
+			t.Errorf("Restore(%s, %s) = %v, want %d", tc.name, tc.share, err, tc.want)
+		}
 	}
 }

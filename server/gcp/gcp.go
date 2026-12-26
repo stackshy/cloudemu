@@ -11,7 +11,6 @@ import (
 	"net/http"
 
 	"github.com/stackshy/cloudemu/v2/config"
-	filestoreprov "github.com/stackshy/cloudemu/v2/providers/gcp/filestore"
 	gcpmon "github.com/stackshy/cloudemu/v2/providers/gcp/monitoring"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	"github.com/stackshy/cloudemu/v2/server"
@@ -101,6 +100,7 @@ import (
 	datastreamdriver "github.com/stackshy/cloudemu/v2/services/datastream/driver"
 	dnsdriver "github.com/stackshy/cloudemu/v2/services/dns/driver"
 	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
+	filestoredriver "github.com/stackshy/cloudemu/v2/services/filestore/driver"
 	gkebackupdriver "github.com/stackshy/cloudemu/v2/services/gkebackup/driver"
 	gkehubdriver "github.com/stackshy/cloudemu/v2/services/gkehub/driver"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
@@ -401,7 +401,7 @@ type Drivers struct {
 	CloudAsset cloudassetdriver.CloudAsset
 	// Filestore, CloudBilling and ServiceNetworking hold those services'
 	// state. Leave one nil to omit its handler.
-	Filestore         *filestoreprov.Mock
+	Filestore         filestoredriver.Filestore
 	CloudBilling      billingdriver.CloudBilling
 	ServiceNetworking sndriver.ServiceNetworking
 	// OAuth holds the access tokens of the OAuth2 token endpoint and
@@ -564,6 +564,8 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 	renderers := map[string]gcprest.ResultRenderer{
 		sdrv.FunctionOperationService:   cloudfunctions.OperationRenderer{},
 		cloudrundriver.OperationService: cloudrunsrv.OperationRenderer{},
+
+		filestoredriver.OperationService: filestoresrv.OperationRenderer{},
 
 		crdriver.ArtifactRegistryOperationService: artifactregistry.OperationRenderer{},
 		ebdriver.EventarcOperationService:         eventarc.OperationRenderer{},
@@ -1190,7 +1192,6 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 	// prefix.
 	if d.Filestore != nil {
 		filestoreH := filestoresrv.New(d.Filestore)
-		filestoreH.SetOperationRegistry(opsReg)
 
 		if d.Memorystore != nil {
 			filestoreH.SetSharedPath()

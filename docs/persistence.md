@@ -120,7 +120,7 @@ provider: Compute Engine (with its networks and load balancers), Cloud Run,
 Cloud Functions, Cloud SQL, AlloyDB, Memorystore, Artifact Registry, Eventarc,
 Access Context Manager, API Gateway, Backup and DR, Certificate Manager, Cloud
 Deploy, Cloud IDS, Composer, Data Fusion, Dataplex, Datastream, Resource Manager,
-the Firestore Admin API, Service Networking and Cloud Asset exports so far. A
+the Firestore Admin API, Filestore, Service Networking and Cloud Asset exports so far. A
 client that started one before a restart can still poll it afterwards, and list
 it where the API has a list.
 

@@ -154,7 +154,7 @@ type Provider struct {
 	GKEBackup            *gkebackupprov.API           `snapshot:"gkebackup"`
 	GKEHub               *gkehubprov.API              `snapshot:"gkehub"`
 	DataFusion           *datafusionprov.API          `snapshot:"datafusion"`
-	Filestore            *filestoreprov.Mock          `snapshot:"filestore"`
+	Filestore            *filestoreprov.API           `snapshot:"filestore"`
 	CloudBilling         *cloudbillingprov.API        `snapshot:"cloudbilling"`
 	OAuth                *oauthprov.API               `snapshot:"oauth"`
 	ServiceNetworking    *servicenetworkingprov.API   `snapshot:"servicenetworking"`
@@ -244,7 +244,7 @@ func New(opts ...config.Option) *Provider {
 		GKEBackup:            gkebackupprov.NewAPI(gkebackupprov.New(o), chain, "gkebackup"),
 		GKEHub:               gkehubprov.NewAPI(gkehubprov.New(o), chain, "gkehub"),
 		DataFusion:           datafusionprov.NewAPI(datafusionprov.New(o, ops), chain, "datafusion"),
-		Filestore:            filestoreprov.New(o),
+		Filestore:            filestoreprov.NewAPI(filestoreprov.New(o), chain, "filestore"),
 		CloudBilling:         cloudbillingprov.NewAPI(cloudbillingprov.New(), chain, "cloudbilling"),
 		OAuth:                oauthprov.NewAPI(oauthprov.New(o), chain, "oauth"),
 		ServiceNetworking:    servicenetworkingprov.NewAPI(servicenetworkingprov.New(o), chain, "servicenetworking"),

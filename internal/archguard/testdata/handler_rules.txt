@@ -130,7 +130,7 @@ server/gcp/dataproc	debt	G1	G1-def-server-rules
 server/gcp/datastream	debt	G1	G1-def-server-rules	2
 server/gcp/eventarc	debt	G1	G1-def-server-rules	31
 server/gcp/fcm	debt	G1	G1-def-server-rules	4
-server/gcp/filestore	debt	G1	G1-def-server-rules	4
+server/gcp/filestore	debt	G1	G1-def-server-rules	3
 server/gcp/firestore	debt	G1	G1-def-server-rules	45
 server/gcp/gcs	debt	G1	G1-def-server-rules	37
 server/gcp/gke	debt	G1	G1-def-server-rules	6

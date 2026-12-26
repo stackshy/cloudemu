@@ -117,9 +117,6 @@ server/gcp/compute/publicimages.go:import providers/gcp/compute	debt	H1	DEF-driv
 server/gcp/eventarc/operations.go:import providers/gcp/eventarc	debt	H1	WS4-02c
 server/gcp/eventarc/transport.go:import providers/gcp/eventarc	debt	H1	WS4-02c
 server/gcp/eventarc/validate.go:import providers/gcp/eventarc	debt	H1	WS4-02c
-server/gcp/filestore/handler.go:import providers/gcp/filestore	debt	H1	WS2-24
-server/gcp/filestore/operations.go:import providers/gcp/filestore	debt	H1	WS2-24
-server/gcp/gcp.go:import providers/gcp/filestore	debt	H1	WS2-24
 server/gcp/gcp.go:import providers/gcp/monitoring	debt	H1	WS4-02c
 server/gcp/gcp.go:import providers/kubernetes	debt	H1	WS4-02c
 server/gcp/gke/handler.go:import providers/gcp/gke	debt	H1	WS4-02c
