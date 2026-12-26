@@ -8,9 +8,9 @@
 GET - /subscriptions -> *subscriptions.Handler
 GET - /tenants -> *tenants.Handler
 GET - /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Resources/resourcetypes?api-version=2023-01-01 -> *providers.Handler
-GET - /metadata/endpoints -> *aad.MetadataHandler
-POST - /oauth2/v2.0/token -> *aad.TokenHandler
-GET - /v2.0/.well-known/openid-configuration -> *aad.OpenIDHandler
+GET - /metadata/endpoints -> *aad.MetadataHandler public `clients read the cloud metadata before they sign in`
+POST - /oauth2/v2.0/token -> *aad.TokenHandler public `the token endpoint issues the credentials`
+GET - /v2.0/.well-known/openid-configuration -> *aad.OpenIDHandler public `OpenID discovery precedes sign-in`
 GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Authorization/locks/n1?api-version=2023-01-01 -> *locks.Handler
 GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Authorization/roleDefinitions/n1?api-version=2023-01-01 -> *iam.Handler
 GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Resources/deployments/n1?api-version=2023-01-01 -> *deployments.Handler
@@ -95,8 +95,8 @@ GET x1.vault.azure.net /certificates -> *keyvault.CertsHandler
 GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Storage/storageAccounts/n1?api-version=2023-01-01 -> *storageaccount.Handler
 
 # Handlers no simple ARM probe reaches.
-GET - /common/oauth2/v2.0/devicecode -> *aad.UnsupportedFlowHandler
-GET - /00000000-0000-0000-0000-000000000000/oauth2/v2.0/authorize -> *aad.UnsupportedFlowHandler
+GET - /common/oauth2/v2.0/devicecode -> *aad.UnsupportedFlowHandler public `part of the sign-in flow`
+GET - /00000000-0000-0000-0000-000000000000/oauth2/v2.0/authorize -> *aad.UnsupportedFlowHandler public `part of the sign-in flow`
 GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourcegroups?api-version=2021-04-01 -> *resourcegroups.Handler
 GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1?api-version=2021-04-01 -> *resourcegroups.Handler
 GET - /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Resources/tags/default?api-version=2021-04-01 -> *tags.Handler

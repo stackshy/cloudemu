@@ -122,12 +122,12 @@ GET - /io sigv4=s3 Content-Type:application/json body={} -> *s3.Handler
 # documents, Location, S3 Control and S3. /workspaces is shared by Grafana
 # and APS: the signing name picks.
 GET abc123.execute-api.us-east-1.amazonaws.com /prod/pets -> *apigateway.DataPlane
-GET {api}.execute-api.us-east-1.amazonaws.com /pets -> *apigatewayv2.DataPlane
-GET {api}.execute-api.us-east-1.amazonaws.com /$default/pets -> *apigatewayv2.DataPlane
+GET {api}.execute-api.us-east-1.amazonaws.com /pets -> *apigatewayv2.DataPlane public `an HTTP API route without an authorizer is open`
+GET {api}.execute-api.us-east-1.amazonaws.com /$default/pets -> *apigatewayv2.DataPlane public `an HTTP API route without an authorizer is open`
 GET - /restapis/abc123/prod/_user_request_/pets -> *apigateway.DataPlane
 POST - /service/KeyspacesService/operation/ListKeyspaces Smithy-Protocol:rpc-v2-cbor Content-Type:application/cbor -> *keyspaces.CBORHandler
-GET - /us-east-1_abc123/.well-known/jwks.json -> *cognito.WellKnown
-GET - /us-east-1_abc123/.well-known/openid-configuration -> *cognito.WellKnown
+GET - /us-east-1_abc123/.well-known/jwks.json -> *cognito.WellKnown public `a user pool publishes its signing keys and issuer`
+GET - /us-east-1_abc123/.well-known/openid-configuration -> *cognito.WellKnown public `a user pool publishes its signing keys and issuer`
 GET - /maps/v0/list-maps -> *location.Handler
 POST - /maps/v0/list-maps sigv4=geo -> *location.Handler
 GET - /workspaces sigv4=aps -> *aps.Handler
@@ -155,8 +155,8 @@ POST - / sigv4=sqs Content-Type:application/x-amz-json-1.0 X-Amz-Target:AmazonSQ
 
 # SNS links handed to subscribers: unsigned, and the SubscribeURL carries no
 # Version. Today the EC2 query handler claims the UnsubscribeURL.
-GET - /?Action=ConfirmSubscription&TopicArn=arn:aws:sns:us-east-1:000000000000:t1&Token=abc -> *sns.Handler
-GET - /SimpleNotificationService-0000000000000000000000.pem -> *sns.Handler
+GET - /?Action=ConfirmSubscription&TopicArn=arn:aws:sns:us-east-1:000000000000:t1&Token=abc -> *sns.Handler public `the token in the SubscribeURL is the credential`
+GET - /SimpleNotificationService-0000000000000000000000.pem -> *sns.Handler public `SNS publishes its signing certificate`
 GET - /?Action=Unsubscribe&SubscriptionArn=arn:aws:sns:us-east-1:000000000000:t1:abc -> *ec2.Handler
 
 # Query actions shared between services go by the signing name.
@@ -209,7 +209,7 @@ GET - /openapi/v3 -> kubernetes:200:openapi-v3-discovery
 GET - /openapi/v3/apis/apps/v1?hash=cloudemu -> kubernetes:200:openapi-3.0.0
 GET - /openapi/v3/api/v1?hash=cloudemu -> kubernetes:200:openapi-3.0.0
 GET - /k8s/{uid}/openapi/v3 -> kubernetes:200:openapi-v3-discovery
-GET - /k8s/{uid}/version -> kubernetes:200:application/json
+GET - /k8s/{uid}/version -> kubernetes:200:application/json public `system:public-info-viewer lets anyone read /version`
 GET - /k8s/{uid}/api -> kubernetes:200:APIVersions
 GET - /k8s/{uid}/apis -> kubernetes:200:APIGroupList
 GET - /k8s/{uid}/api/v1/namespaces -> kubernetes:200:NamespaceList
