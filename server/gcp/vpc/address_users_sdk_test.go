@@ -37,7 +37,7 @@ func newLeaseEnv(t *testing.T) *leaseEnv {
 	ctx := context.Background()
 	p := cloudemu.NewGCP()
 
-	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{Networking: p.VPC, Compute: p.GCE, LB: p.LB}))
+	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{Networking: p.VPC, Compute: p.GCE, LB: p.LB, Operations: p.Operations}))
 	t.Cleanup(ts.Close)
 
 	opts := []option.ClientOption{option.WithEndpoint(ts.URL), option.WithoutAuthentication(), option.WithHTTPClient(ts.Client())}

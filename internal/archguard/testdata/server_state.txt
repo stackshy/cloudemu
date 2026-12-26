@@ -182,9 +182,6 @@ server/serverkit/serverkit.go:New:chaos.New	process	-	serve process: listeners, 
 server/serverkit/serverkit.go:New:inject.NewInjector	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
 server/serverkit/serverkit.go:New:snapshot.NewGate	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
 server/serverkit/serverkit.go:New:timetravel.New	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
-server/wire/gcprest.OperationRegistry.buckets	debt	C1	WS2-12
-server/wire/gcprest.OperationRegistry.mu	debt	C1	WS2-12
-server/wire/gcprest.OperationRegistry.ops	debt	C1	WS2-12
 services/cost.Tracker.costs	interceptor	-	library cost tracker the caller feeds; like the recorder it holds observations, not resources
 services/cost.Tracker.mu	interceptor	-	library cost tracker the caller feeds; like the recorder it holds observations, not resources
 services/database/driver.RequestScope.finalize	building-block	-	per-request scope carried in the context and dropped when the request ends

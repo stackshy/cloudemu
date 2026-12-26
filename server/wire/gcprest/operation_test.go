@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -77,30 +78,53 @@ func TestComputeOperationGolden(t *testing.T) {
 		gcprest.ComputeOperation(computeRecord("projects/p/global", "projects/p/global/networks/n"), "http://h"))
 }
 
-// TestComputeOperationMatchesNewDoneOperation: a record renders as the
-// operation the compute handlers build today, but for the id, which is stable
-// for a name.
-func TestComputeOperationMatchesNewDoneOperation(t *testing.T) {
-	for _, tc := range []struct{ scope, scopeName, parent string }{
-		{gcprest.ScopeZones, "z", "projects/p/zones/z"},
-		{gcprest.ScopeRegions, "r", "projects/p/regions/r"},
-		{gcprest.ScopeGlobal, "", "projects/p/global"},
-	} {
-		want := gcprest.NewDoneOperation("http://h", "p", tc.scope, tc.scopeName, "things", "x", "delete")
+func TestNewDoneOperationFields(t *testing.T) {
+	op := gcprest.ComputeOperation(computeRecord("projects/p/zones/z", "projects/p/zones/z/instances/vm1"), "http://h")
 
-		at, err := time.Parse(time.RFC3339Nano, want.InsertTime)
-		if err != nil {
-			t.Fatal(err)
+	if op.Status != "DONE" || op.Progress != 100 {
+		t.Errorf("status = %s, progress = %d", op.Status, op.Progress)
+	}
+
+	if !strings.HasSuffix(op.TargetLink, "/instances/vm1") {
+		t.Errorf("targetLink = %s", op.TargetLink)
+	}
+
+	if !strings.Contains(op.Zone, "/zones/z") {
+		t.Errorf("zone = %s", op.Zone)
+	}
+}
+
+func TestNewDoneOperationGlobal(t *testing.T) {
+	op := gcprest.ComputeOperation(computeRecord("projects/p/global", "projects/p/global/networks/default"), "http://h")
+
+	if op.Zone != "" || op.Region != "" {
+		t.Errorf("a global operation has zone %q and region %q", op.Zone, op.Region)
+	}
+}
+
+// TestComputeOperationMatchesNewDoneOperation: every field of a done delete, per scope.
+func TestComputeOperationMatchesNewDoneOperation(t *testing.T) {
+	const (
+		at   = "2025-06-01T12:00:00.123Z"
+		base = "http://h/compute/v1/"
+	)
+
+	for _, tc := range []struct{ parent, zone, region string }{
+		{"projects/p/zones/z", base + "projects/p/zones/z", ""},
+		{"projects/p/regions/r", "", base + "projects/p/regions/r"},
+		{"projects/p/global", "", ""},
+	} {
+		rec := computeRecord(tc.parent, tc.parent+"/things/x")
+		rec.Type = "delete"
+
+		want := gcprest.Operation{
+			Kind: "compute#operation", ID: idgen.GCPNumericID(rec.Name), Name: "operation-1748779200123-0000002a",
+			OperationType: "delete", TargetLink: base + tc.parent + "/things/x", User: gcprest.OperationUser,
+			Status: "DONE", Progress: 100, InsertTime: at, StartTime: at, EndTime: at,
+			SelfLink: base + rec.Name, Zone: tc.zone, Region: tc.region,
 		}
 
-		name := tc.parent + "/operations/" + want.Name
-		want.ID = idgen.GCPNumericID(name)
-
-		got := gcprest.ComputeOperation(&opdriver.Operation{
-			Name: name, Parent: tc.parent, Type: "delete", Target: tc.parent + "/things/x",
-			Progress: 100, Created: at, Started: at, Ended: at,
-		}, "http://h")
-		if got != want {
+		if got := gcprest.ComputeOperation(rec, "http://h"); got != want {
 			t.Errorf("%s:\n got %+v\nwant %+v", tc.parent, got, want)
 		}
 	}

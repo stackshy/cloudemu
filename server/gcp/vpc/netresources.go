@@ -121,13 +121,12 @@ func (h *Handler) routeNetCollection(w http.ResponseWriter, r *http.Request, rp 
 		key := netKey(rp)
 		key.Name = rawName(body)
 
-		rec, err := h.netRes.CreateGCPNetResource(r.Context(), key, body)
-		if err != nil {
+		if _, err := h.netRes.CreateGCPNetResource(r.Context(), key, body); err != nil {
 			writeNetError(w, err, false)
 			return
 		}
 
-		h.writeNetOp(w, r, rec.GCPNetKey, rec.ID, "insert")
+		gcprest.WriteComputeOperation(w, r, hostOf(r))
 	case http.MethodGet:
 		h.listNet(w, r, netKey(rp), "")
 	default:
@@ -151,20 +150,19 @@ func (h *Handler) routeNetResource(w http.ResponseWriter, r *http.Request, key n
 			return
 		}
 
-		rec, err := h.netRes.PatchGCPNetResource(r.Context(), key, body)
-		if err != nil {
+		if _, err := h.netRes.PatchGCPNetResource(r.Context(), key, body); err != nil {
 			writeNetError(w, err, false)
 			return
 		}
 
-		h.writeNetOp(w, r, key, rec.ID, "patch")
+		gcprest.WriteComputeOperation(w, r, hostOf(r))
 	case r.Method == http.MethodDelete:
 		if err := h.netRes.DeleteGCPNetResource(r.Context(), key); err != nil {
 			writeNetError(w, err, true)
 			return
 		}
 
-		h.writeNetOp(w, r, key, "", "delete")
+		gcprest.WriteComputeOperation(w, r, hostOf(r))
 	default:
 		methodNotAllowed(w)
 	}
@@ -179,17 +177,6 @@ func patchableCollection(collection string) bool {
 	}
 
 	return true
-}
-
-// writeNetOp records and answers the done operation of a change to key.
-func (h *Handler) writeNetOp(w http.ResponseWriter, r *http.Request, key netdriver.GCPNetKey, id, opType string) {
-	scope, scopeName := gcprest.ScopeGlobal, ""
-	if key.Scope != gcprest.ScopeGlobal {
-		scope, scopeName = gcprest.ScopeRegions, key.Scope
-	}
-
-	gcprest.WriteJSON(w, http.StatusOK,
-		h.ops.RecordDoneTarget(hostOf(r), key.Project, scope, scopeName, key.Collection, key.Name, id, opType))
 }
 
 // netBody is a resource as served: references and the self link are absolute.
@@ -400,7 +387,7 @@ func (h *Handler) setNetLabels(w http.ResponseWriter, r *http.Request, key netdr
 		return
 	}
 
-	h.writeNetOp(w, r, key, "", setIPLabelsAction)
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
 func (h *Handler) vpnGatewayStatus(w http.ResponseWriter, r *http.Request, key netdriver.GCPNetKey) {
@@ -423,7 +410,7 @@ func (h *Handler) vpnGatewayStatus(w http.ResponseWriter, r *http.Request, key n
 // announcePrefix answers announce and withdraw. Only an advertised prefix
 // records a status; a delegated one just has to exist.
 func (h *Handler) announcePrefix(w http.ResponseWriter, r *http.Request, key netdriver.GCPNetKey, action string) {
-	var err error
+	patch := json.RawMessage(`{}`)
 
 	if key.Collection == netdriver.GCPColAdvertised {
 		status := statusAnnounced
@@ -431,15 +418,13 @@ func (h *Handler) announcePrefix(w http.ResponseWriter, r *http.Request, key net
 			status = statusNotAnnounced
 		}
 
-		_, err = h.netRes.PatchGCPNetResource(r.Context(), key, json.RawMessage(`{"status":"`+status+`"}`))
-	} else {
-		_, err = h.netRes.GetGCPNetResource(r.Context(), key)
+		patch = json.RawMessage(`{"status":"` + status + `"}`)
 	}
 
-	if err != nil {
+	if _, err := h.netRes.PatchGCPNetResource(r.Context(), key, patch); err != nil {
 		writeNetError(w, err, false)
 		return
 	}
 
-	h.writeNetOp(w, r, key, "", action)
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }

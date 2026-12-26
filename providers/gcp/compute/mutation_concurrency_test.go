@@ -58,21 +58,21 @@ func TestGCPMutatorsConcurrentWithReads(t *testing.T) {
 	// Disk label writers (copy-on-write replacement of the tag map).
 	spawn(func(w int) {
 		for i := range iters {
-			_ = m.SetVolumeLabelsGCP(vol.ID, map[string]string{"env": strconv.Itoa(w), "k": strconv.Itoa(i)}, nil)
+			_ = m.SetVolumeLabelsGCP(t.Context(), vol.ID, map[string]string{"env": strconv.Itoa(w), "k": strconv.Itoa(i)}, nil)
 		}
 	})
 
 	// Instance tag writers.
 	spawn(func(_ int) {
 		for i := range iters {
-			_ = m.MutateInstanceGCP(instID, map[string]string{"lbl": strconv.Itoa(i)}, nil, "")
+			_ = m.MutateInstanceGCP(t.Context(), instID, map[string]string{"lbl": strconv.Itoa(i)}, nil, "")
 		}
 	})
 
 	// Resize + attach/detach churn on the same disk.
 	spawn(func(_ int) {
 		for i := range iters {
-			_ = m.ResizeVolumeGCP(vol.ID, 10+i)
+			_ = m.ResizeVolumeGCP(t.Context(), vol.ID, 10+i)
 			_ = m.AttachVolume(ctx, vol.ID, instID, "dev")
 			_ = m.DetachVolume(ctx, vol.ID, "", "")
 		}
