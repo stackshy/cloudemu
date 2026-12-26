@@ -341,6 +341,37 @@ func peersBack(peer *netdriver.VPCInfo, name, project, peerProj string) bool {
 	return false
 }
 
+// peerNetwork is a network at the other end of a peering, with the context that
+// scopes driver calls to its project.
+type peerNetwork struct {
+	ctx  context.Context //nolint:containedctx // request-scoped, never outlives the call that built it
+	info *netdriver.VPCInfo
+	path string
+}
+
+// activePeers returns the networks that v has an ACTIVE peering with. ctx is
+// scoped to v's project.
+func (h *Handler) activePeers(ctx context.Context, v *netdriver.VPCInfo) []peerNetwork {
+	project := projectctx.ProjectOr(ctx, "")
+	name := tagOr(v.Tags, netNameTag, v.ID)
+
+	var out []peerNetwork
+
+	for _, p := range decodePeerings(v.Tags) {
+		peerProj := refProject(p.Network, project)
+		peerCtx := projectctx.WithProject(ctx, peerProj)
+
+		peer, err := findNetByName(peerCtx, h.net, lastSegment(p.Network))
+		if err != nil || !peersBack(peer, name, project, peerProj) {
+			continue
+		}
+
+		out = append(out, peerNetwork{ctx: peerCtx, info: peer, path: p.Network})
+	}
+
+	return out
+}
+
 // checkNoOverlap returns InvalidArgument when a subnet range, primary or
 // secondary, of one network overlaps one of the other.
 func (h *Handler) checkNoOverlap(ctx, peerCtx context.Context, selfID, peerID string) error {

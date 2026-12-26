@@ -129,9 +129,11 @@ type Handler struct {
 	ops *gcprest.OperationRegistry
 	// iam keeps subnetwork policies keyed by full resource name.
 	iam gcpiam.Store
-	// peeringMu serializes peering changes. Each one reads a network's
-	// peerings, checks the peer network, and writes the list back, so two
-	// concurrent changes must not interleave.
+	// peeringMu serializes peering and subnetwork range changes. A peering
+	// change reads a network's peerings, checks the peer network, and writes the
+	// list back; a range change checks the ranges of the peers before it stores
+	// its own. Two concurrent changes must not interleave. It is taken after
+	// subnetMu when both are held.
 	peeringMu sync.Mutex
 	// subnetMu makes a subnetwork's fingerprint check and write one step, so
 	// two concurrent patches cannot both pass the same fingerprint.
@@ -675,6 +677,9 @@ func (h *Handler) insertSubnetwork(w http.ResponseWriter, r *http.Request, rp gc
 		return
 	}
 
+	h.peeringMu.Lock()
+	defer h.peeringMu.Unlock()
+
 	// Subnetwork names are unique per region; a duplicate insert in the same
 	// region must 409. Without this the shadow subnet leaks. Get/delete resolve
 	// only the first match, so the second one can never be reached or removed.
@@ -866,6 +871,9 @@ func (h *Handler) patchSubnetwork(w http.ResponseWriter, r *http.Request, rp gcp
 		return
 	}
 
+	h.peeringMu.Lock()
+	defer h.peeringMu.Unlock()
+
 	if !h.checkSubnetPatch(w, r, s, &req) {
 		return
 	}
@@ -1035,6 +1043,9 @@ func (h *Handler) expandSubnetIPCIDR(w http.ResponseWriter, r *http.Request, rp 
 		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "ipCidrRange required")
 		return
 	}
+
+	h.peeringMu.Lock()
+	defer h.peeringMu.Unlock()
 
 	if err := h.checkExpandedRange(r.Context(), s, req.IPCIDRRange); err != nil {
 		gcprest.WriteCErr(w, err)
