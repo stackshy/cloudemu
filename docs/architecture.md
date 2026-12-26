@@ -419,11 +419,17 @@ Two more changes need a row. A ratchet file that the base branch does not have n
 
 ## Owner-approved test removals
 
-A pull request may not remove a test to get green. A test function or a CI row that goes away for good needs a row here on the base branch first: `<package directory>:<test>`, for example `providers/aws/s3:TestCopyObject` or `cmd/cloudemu:TestServeStateRoundTrip/snapshot-reset-restore/aws/s3`, and the owner decision that allows it. A row covers the subtests too. Only the owner adds rows. A moved or renamed test needs none (`TestGuardRowFloorsOnlyRise`).
+A pull request may not remove a test to get green. A test function or a CI row that goes away for good needs a row here on the base branch first: `<package directory>:<test>`, for example `providers/aws/s3:TestCopyObject` or `cmd/cloudemu:TestServeStateRoundTrip/snapshot-reset-restore/aws/s3`, and the owner decision that allows it. A row covers the subtests too. `<package directory>:*` covers all tests of a package, and only while the directory holds no Go file any more. Only the owner adds rows. A moved or renamed test needs none (`TestGuardRowFloorsOnlyRise`).
 
 | Test | Owner decision |
 |---|---|
+| `persist:TestRestoreNoWarnWhenAllServicesMatch` | 26: the warning is gone; TestRestoreFailsOnUnknownService |
+| `persist:TestRestoreWarnsOnUnmatchedService` | 26: an unknown service fails the restore; TestRestoreFailsOnUnknownService |
+| `providers/azure/databricks:TestCurrentUserOfAnOlderSnapshot` | 26: snapshots of older versions are refused, not converted; TestNewFailsOnOlderBuildStateFile, TestAdminRestoreRefusesOlderBuild |
+| `providers/gcp/cloudfunctions:TestWriteFunctionDocumentOperation` | 26: the document operation is gone; TestGen1Operations, TestGen2Operations (WS2-64) |
 | `providers/gcp/composer:TestGetOperationUnknownIsDone` | 26: an unknown operation is 404, not done (WS2-08) |
+| `providers/gcp/scheduler:TestPatchUnrelatedFieldOnLegacyInvalidSchedule` | 26: snapshots of older versions are refused, not converted; TestNewFailsOnOlderBuildStateFile, TestAdminRestoreRefusesOlderBuild |
+| `providers/gcp/securesourcemanager:TestBranchRuleSnapshotAndLegacyRestore` | 26: snapshots of older versions are refused, not converted; TestNewFailsOnOlderBuildStateFile, TestAdminRestoreRefusesOlderBuild, TestBranchRuleSnapshotRestore |
 | `server/aws:TestCodeArtifactWinsBeforeS3AndLeavesSiblingsAlone` | 26: every request now goes through the declared routes; TestRoutingGolden checks the same requests (WS3-21) |
 | `server/aws:TestDeclaredRoutesMatchGolden` | 26: every request now goes through the declared routes; TestRoutingGolden checks the same requests (WS3-21) |
 | `server/aws:TestDeclaredRoutesMatchQueryDispatch` | 26: TestGuardAWSQueryRoutesByService and TestRoutingGolden check the same actions (WS3-21) |
@@ -448,6 +454,31 @@ A pull request may not remove a test to get green. A test function or a CI row t
 | `server/oci:TestMatchesLeaveBodyIntact` | 26: TestRoutesLeaveBodyIntact checks the same bodies through the router (WS3-21) |
 | `server/serverkit:TestDeclaredRoutesMatchGolden` | 26: TestKubernetesRoutesMatchGolden checks the same rows (WS3-21) |
 | `server:TestRouterDecidesBeforeMatches` | 26: the hook is gone; TestQueryRoutes and TestUnclaimedRequestAnswersNotImplemented (WS3-21, WS3-22) |
+| `services/azureai:*` | 26: the portable package is deleted, the interceptors do its job; the root and provider tests call its operations (WS4-06c, WS4-06d) |
+| `services/azuresearch:*` | 26: the portable package is deleted, the interceptors do its job; the root and provider tests call its operations (WS4-06c, WS4-06d) |
+| `services/bedrock:*` | 26: the portable package is deleted, the interceptors do its job; the root and provider tests call its operations (WS4-06c, WS4-06d) |
+| `services/bedrockagent:*` | 26: the portable package is deleted, the interceptors do its job; the root and provider tests call its operations (WS4-06c, WS4-06d) |
+| `services/bedrockagentruntime:*` | 26: the portable package is deleted, the interceptors do its job; the root and provider tests call its operations (WS4-06c, WS4-06d) |
+| `services/cache:*` | 26: the portable package is deleted, the interceptors do its job; the root and provider tests call its operations (WS4-06c, WS4-06d) |
+| `services/compute:*` | 26: the portable package is deleted, the interceptors do its job; the root and provider tests call its operations (WS4-06c, WS4-06d) |
+| `services/containerregistry:*` | 26: the portable package is deleted, the interceptors do its job; the root and provider tests call its operations (WS4-06c, WS4-06d) |
+| `services/database:*` | 26: the portable package is deleted, the interceptors do its job; the root and provider tests call its operations (WS4-06c, WS4-06d) |
+| `services/databricks:*` | 26: the portable package is deleted, the interceptors do its job; the root and provider tests call its operations (WS4-06c, WS4-06d) |
+| `services/dns:*` | 26: the portable package is deleted, the interceptors do its job; the root and provider tests call its operations (WS4-06c, WS4-06d) |
+| `services/ecs:*` | 26: the portable package is deleted, the interceptors do its job; the root and provider tests call its operations (WS4-06c, WS4-06d) |
+| `services/eventbus:*` | 26: the portable package is deleted, the interceptors do its job; the root and provider tests call its operations (WS4-06c, WS4-06d) |
+| `services/iam:*` | 26: the portable package is deleted, the interceptors do its job; the root and provider tests call its operations (WS4-06c, WS4-06d) |
+| `services/loadbalancer:*` | 26: the portable package is deleted, the interceptors do its job; the root and provider tests call its operations (WS4-06c, WS4-06d) |
+| `services/logging:*` | 26: the portable package is deleted, the interceptors do its job; the root and provider tests call its operations (WS4-06c, WS4-06d) |
+| `services/messagequeue:*` | 26: the portable package is deleted, the interceptors do its job; the root and provider tests call its operations (WS4-06c, WS4-06d) |
+| `services/monitoring:*` | 26: the portable package is deleted, the interceptors do its job; the root and provider tests call its operations (WS4-06c, WS4-06d) |
+| `services/networking:*` | 26: the portable package is deleted, the interceptors do its job; the root and provider tests call its operations (WS4-06c, WS4-06d) |
+| `services/notification:*` | 26: the portable package is deleted, the interceptors do its job; the root and provider tests call its operations (WS4-06c, WS4-06d) |
+| `services/sagemaker:*` | 26: the portable package is deleted, the interceptors do its job; the root and provider tests call its operations (WS4-06c, WS4-06d) |
+| `services/secrets:*` | 26: the portable package is deleted, the interceptors do its job; the root and provider tests call its operations (WS4-06c, WS4-06d) |
+| `services/serverless:*` | 26: the portable package is deleted, the interceptors do its job; the root and provider tests call its operations (WS4-06c, WS4-06d) |
+| `services/storage:*` | 26: the portable package is deleted, the interceptors do its job; the root and provider tests call its operations (WS4-06c, WS4-06d) |
+| `services/vertexai:*` | 26: the portable package is deleted, the interceptors do its job; the root and provider tests call its operations (WS4-06c, WS4-06d) |
 
 ## Planned guards
 
