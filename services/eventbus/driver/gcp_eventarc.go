@@ -98,3 +98,26 @@ type EventarcResources interface {
 		ctx context.Context, ref EventarcRef, etag string, validateOnly bool,
 	) (*EventarcResource, error)
 }
+
+// EventarcTriggerConfig is a new GCP Eventarc trigger, stored as a rule of its
+// backing bus.
+type EventarcTriggerConfig struct {
+	Rule    RuleConfig
+	Targets []Target
+
+	// Transport creates the topic and subscription the trigger's events travel
+	// on. Nil creates none.
+	Transport func(ctx context.Context) error
+}
+
+// EventarcTriggers creates GCP Eventarc triggers. AWS and Azure event buses do
+// not implement it.
+type EventarcTriggers interface {
+	// CreateEventarcTrigger stores a trigger whose name is free on its bus.
+	// Of concurrent creates of one name exactly one succeeds; the others get
+	// AlreadyExists. Transport runs through lifecycle.Defer, after the name is
+	// taken and no lock is held. When it fails the trigger is removed again; a
+	// caller that needs the error keeps it in its Transport function and sets
+	// the lifecycle.Boundary itself.
+	CreateEventarcTrigger(ctx context.Context, cfg *EventarcTriggerConfig) (*Rule, error)
+}
