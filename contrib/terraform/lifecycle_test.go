@@ -129,6 +129,7 @@ func lifecycleRows() []lifecycleRow {
 		{Name: "aws-lambda-layer", Leg: legAWS, Backends: both, Steps: layerSteps()},
 		{Name: "aws-resourceexplorer", Leg: legAWS, Backends: both},
 		{Name: "aws-security-management", Leg: legAWS, Backends: both},
+		{Name: "aws-servicequotas", Leg: legAWS, Backends: both, Steps: quotaSteps(), Gaps: quotaRequestUnread()},
 		{Name: "azure-aro", Leg: legAzure, Backends: serve},
 		{Name: "azure-containers-events", Leg: legAzure, Backends: serve},
 		{Name: "azure-core", Leg: legAzure, Backends: serve},
@@ -155,6 +156,23 @@ func lifecycleRows() []lifecycleRow {
 // plan after an import is never empty, on real AWS too.
 func layerSteps() []step {
 	return slices.DeleteFunc(allSteps(), func(s step) bool { return s == stepImport })
+}
+
+// quotaSteps are the steps of the aws-servicequotas row. While a request is
+// open AWS takes no second one for the quota, so there is no in-place update.
+// An import has no request id, so it reads the applied value and not the
+// requested one, and a destroy leaves the quota and its history in place, so
+// an import after it finds the quota. All three are the same on real AWS.
+func quotaSteps() []step {
+	return []step{stepInit, stepApply, stepPlan, stepSnapshotRestore, stepPersistRestart, stepDestroy}
+}
+
+// quotaRequestUnread is A2: the quota requests are in no provider, and the
+// call Terraform reads its request back with is missing.
+func quotaRequestUnread() map[step]*servetest.Gap {
+	return map[step]*servetest.Gap{
+		stepApply: {Issues: []string{"A2"}, Symptom: `GetRequestedServiceQuotaChange`},
+	}
 }
 
 // caChangesOnRestart is A12: serve makes a new Kubernetes serving CA on every
