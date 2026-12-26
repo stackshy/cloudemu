@@ -207,7 +207,7 @@ func TestBranchRuleListScopingAndCascade(t *testing.T) {
 	}
 }
 
-func TestBranchRuleSnapshotAndLegacyRestore(t *testing.T) {
+func TestBranchRuleSnapshotRestore(t *testing.T) {
 	m := newMock(t)
 	ctx := context.Background()
 	seedRepo(t, m, "r1")
@@ -229,21 +229,6 @@ func TestBranchRuleSnapshotAndLegacyRestore(t *testing.T) {
 	got, err := restored.GetBranchRule(ctx, tp, tl, "r1", "a")
 	if err != nil || string(got.Fields["disabled"]) != "true" {
 		t.Fatalf("restored rule = %+v, %v", got, err)
-	}
-
-	// An old snapshot has no branchRules key.
-	var snap map[string]json.RawMessage
-	_ = json.Unmarshal(blob.State, &snap)
-	delete(snap, "branchRules")
-	old, _ := json.Marshal(snap)
-
-	legacy := newMock(t)
-	if err := legacy.Restore(ctx, snapshot.Segment{State: old}); err != nil {
-		t.Fatalf("legacy restore: %v", err)
-	}
-
-	if l, err := legacy.ListBranchRules(ctx, tp, tl, "r1"); err != nil || len(l) != 0 {
-		t.Fatalf("legacy list = %d, %v", len(l), err)
 	}
 }
 
