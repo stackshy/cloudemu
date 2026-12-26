@@ -372,3 +372,51 @@ func TestFirewallPatchNullClearsField(t *testing.T) {
 	st, b = rawCall(t, ts, "PATCH", "global/firewalls/fw", `{"allowed":null}`)
 	wantCode(t, "patch that leaves no rules", st, 400, b)
 }
+
+// TestFirewallPortValidation (GCP-112): every port of an allowed or denied entry
+// is a port number or an ascending range of them, on every verb that writes a
+// rule. Source ranges on an egress rule and destination ranges on an ingress
+// rule are valid.
+func TestFirewallPortValidation(t *testing.T) {
+	ts := newGCPNetServer(t)
+
+	st, b := rawCall(t, ts, "POST", "global/networks", `{"name":"n1","autoCreateSubnetworks":false}`)
+	wantCode(t, "seed network", st, 200, b)
+
+	rule := func(name, kind, ports string) string {
+		return `{"name":"` + name + `","network":"global/networks/n1","` + kind +
+			`":[{"IPProtocol":"icmp"},{"IPProtocol":"tcp","ports":["22",` + ports + `]}]}`
+	}
+
+	for _, kind := range []string{"allowed", "denied"} {
+		st, b = rawCall(t, ts, "POST", "global/firewalls", rule(kind, kind, `"80"`))
+		wantCode(t, "seed "+kind, st, 200, b)
+
+		for _, port := range []string{"99999", "65536", "-1", "http", "", "90-80", "80-65536", "80-90-100", "80-"} {
+			want := "'resource." + kind + "[1].ports[1]': '" + port + "'"
+
+			for _, w := range []struct{ method, path, name string }{
+				{"POST", "global/firewalls", "new"},
+				{"PATCH", "global/firewalls/" + kind, kind},
+				{"PUT", "global/firewalls/" + kind, kind},
+			} {
+				st, b = rawCall(t, ts, w.method, w.path, rule(w.name, kind, `"`+port+`"`))
+				if st != 400 || !strings.Contains(errMessage(b), want) {
+					t.Errorf("%s %s %q: status %d message %q, want 400 naming %s", w.method, kind, port, st, errMessage(b), want)
+				}
+			}
+		}
+	}
+
+	st, b = rawCall(t, ts, "GET", "global/firewalls/new", "")
+	wantCode(t, "get a rejected rule", st, 404, b)
+
+	for i, body := range []string{
+		rule("ok0", "allowed", `"0","65535","0-65535","12345-12349"`),
+		`{"name":"ok1","network":"global/networks/n1","direction":"EGRESS","sourceRanges":["10.0.0.0/8"],"allowed":[{"IPProtocol":"all"}]}`,
+		`{"name":"ok2","network":"global/networks/n1","destinationRanges":["10.0.0.0/8"],"allowed":[{"IPProtocol":"all"}]}`,
+	} {
+		st, b = rawCall(t, ts, "POST", "global/firewalls", body)
+		wantCode(t, "valid rule "+string(rune('0'+i)), st, 200, b)
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"net"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 )
@@ -158,7 +159,7 @@ func checkFirewallInsert(w http.ResponseWriter, req *firewallRequest) bool {
 }
 
 // checkFirewallFields validates the fields of a firewall body that need no
-// lookup: direction, priority and the source and destination ranges.
+// lookup: direction, priority, the source and destination ranges and the ports.
 func checkFirewallFields(w http.ResponseWriter, req *firewallRequest) bool {
 	switch req.Direction {
 	case "", directionIngress, directionEgress:
@@ -173,7 +174,46 @@ func checkFirewallFields(w http.ResponseWriter, req *firewallRequest) bool {
 	}
 
 	return checkFirewallRanges(w, "resource.sourceRanges", req.SourceRanges) &&
-		checkFirewallRanges(w, "resource.destinationRanges", req.DestinationRanges)
+		checkFirewallRanges(w, "resource.destinationRanges", req.DestinationRanges) &&
+		checkFirewallPorts(w, "resource.allowed", req.Allowed) &&
+		checkFirewallPorts(w, "resource.denied", req.Denied)
+}
+
+// checkFirewallPorts requires every port of an allowed or denied list to be a
+// port number or a range of them.
+func checkFirewallPorts(w http.ResponseWriter, field string, rules []firewallRule) bool {
+	for i := range rules {
+		for j, port := range rules[i].Ports {
+			if !validPortRange(port) {
+				writeInvalidField(w, field+"["+strconv.Itoa(i)+"].ports["+strconv.Itoa(j)+"]", port,
+					"Must be a port number between 0 and 65535 or a range of them.")
+
+				return false
+			}
+		}
+	}
+
+	return true
+}
+
+// validPortRange reports whether s is a port ("22") or an ascending port range
+// ("80-90").
+func validPortRange(s string) bool {
+	const portBits = 16
+
+	first, last, isRange := strings.Cut(s, "-")
+	if !isRange {
+		last = first
+	}
+
+	from, err := strconv.ParseUint(first, 10, portBits)
+	if err != nil {
+		return false
+	}
+
+	to, err := strconv.ParseUint(last, 10, portBits)
+
+	return err == nil && from <= to
 }
 
 // checkFirewallRanges requires every entry of a firewall range list to be an
