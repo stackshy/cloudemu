@@ -208,6 +208,7 @@ func (m *Mock) appendMessageToQueue(url string, msg *sqsMessage) bool {
 
 		return nil
 	})
+	m.markActive(url)
 
 	return true
 }

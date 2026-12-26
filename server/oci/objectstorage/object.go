@@ -396,13 +396,14 @@ func (h *Handler) listObjectsWith(w http.ResponseWriter, r *http.Request, bucket
 		})
 	}
 
+	// nextStartWith is an object name, the start of the next page. ListObjects
+	// has no opc-next-page header.
 	out.NextStartWith = next
-	ocirest.SetNextPage(w, next)
 	ocirest.WriteJSON(w, r, http.StatusOK, out)
 }
 
-// listOptions reads OCI's list parameters. OCI names the page cursor "start"
-// and the page size "limit".
+// listOptions reads OCI's list parameters. The page starts at the object name
+// "start", inclusive, and holds up to "limit" objects and prefixes.
 func listOptions(r *http.Request) driver.ListOptions {
 	q := r.URL.Query()
 
