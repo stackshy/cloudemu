@@ -150,7 +150,7 @@ func (h *Handler) deleteVolume(w http.ResponseWriter, r *http.Request) {
 		// An attached volume cannot be deleted; real EC2 answers VolumeInUse
 		// rather than the generic IncorrectState.
 		if cerrors.IsFailedPrecondition(err) {
-			awsquery.WriteEC2Error(w, http.StatusBadRequest, "VolumeInUse", cerrors.Message(err))
+			writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "VolumeInUse", cerrors.Message(err)))
 			return
 		}
 
@@ -289,7 +289,7 @@ func (h *Handler) attachVolume(w http.ResponseWriter, r *http.Request) {
 		// (no internal code prefix): AttachVolume's instance-lookup miss always
 		// starts with "instance ", distinct from a volume-lookup miss.
 		if cerrors.IsNotFound(err) && strings.HasPrefix(cerrors.Message(err), "instance ") {
-			awsquery.WriteEC2Error(w, http.StatusBadRequest, codeInvalidInstanceID, cerrors.Message(err))
+			writeErr(w, cerrors.NewReason(cerrors.NotFound, codeInvalidInstanceID, cerrors.Message(err)))
 			return
 		}
 
@@ -298,21 +298,21 @@ func (h *Handler) attachVolume(w http.ResponseWriter, r *http.Request) {
 		// Matched on the driver's clean message text (no internal code prefix):
 		// "is in availability zone" appears only in this case.
 		if cerrors.IsFailedPrecondition(err) && strings.Contains(err.Error(), "is in availability zone") {
-			awsquery.WriteEC2Error(w, http.StatusBadRequest, "InvalidVolume.ZoneMismatch", cerrors.Message(err))
+			writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "InvalidVolume.ZoneMismatch", cerrors.Message(err)))
 			return
 		}
 
 		// A volume already attached to an instance cannot be re-attached; real
 		// EC2 answers VolumeInUse rather than the generic IncorrectState.
 		if cerrors.IsFailedPrecondition(err) && strings.Contains(err.Error(), "is already attached to instance") {
-			awsquery.WriteEC2Error(w, http.StatusBadRequest, "VolumeInUse", cerrors.Message(err))
+			writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "VolumeInUse", cerrors.Message(err)))
 			return
 		}
 
 		// A volume can only attach to a running/stopped instance; attaching to a
 		// terminated or pending instance is IncorrectInstanceState.
 		if cerrors.IsFailedPrecondition(err) && strings.Contains(err.Error(), "can only attach to a running or stopped instance") {
-			awsquery.WriteEC2Error(w, http.StatusBadRequest, "IncorrectInstanceState", cerrors.Message(err))
+			writeErr(w, cerrors.New(cerrors.FailedPrecondition, cerrors.Message(err)))
 			return
 		}
 
@@ -353,7 +353,7 @@ func (h *Handler) detachVolume(w http.ResponseWriter, r *http.Request) {
 		// appears only in this case (distinct from the plain "is not
 		// attached" DetachVolume uses when the volume isn't attached at all).
 		if cerrors.IsNotFound(err) && strings.Contains(err.Error(), "is not attached to instance") {
-			awsquery.WriteEC2Error(w, http.StatusBadRequest, "InvalidAttachment.NotFound", cerrors.Message(err))
+			writeErr(w, cerrors.NewReason(cerrors.NotFound, "InvalidAttachment.NotFound", cerrors.Message(err)))
 			return
 		}
 

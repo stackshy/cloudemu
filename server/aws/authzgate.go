@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/authctx"
 	stssrv "github.com/stackshy/cloudemu/v2/server/aws/sts"
@@ -462,7 +463,7 @@ func writeAccessDenied(w http.ResponseWriter, r *http.Request, h server.Handler,
 	}
 
 	if isQueryShaped(r) {
-		awsquery.WriteRequestError(w, r, http.StatusForbidden, "AccessDenied", msg)
+		awsquery.WriteRequestCErr(w, r, cerrors.New(cerrors.PermissionDenied, msg))
 		return
 	}
 

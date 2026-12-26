@@ -10,6 +10,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
@@ -316,7 +317,7 @@ func (h *Handler) createTags(w http.ResponseWriter, r *http.Request) {
 	tags := awsquery.FlatTags(r.Form, "Tag")
 
 	if code, msg, ok := validateUserTags(tags); !ok {
-		awsquery.WriteEC2Error(w, http.StatusBadRequest, code, msg)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, code, msg))
 		return
 	}
 
@@ -328,7 +329,7 @@ func (h *Handler) createTags(w http.ResponseWriter, r *http.Request) {
 		}
 
 		if userTagCountAfter(existing, tags) > maxUserTagsPerResource {
-			awsquery.WriteEC2Error(w, http.StatusBadRequest, codeTagLimitExceeded, msgTagLimitExceeded)
+			writeErr(w, cerrors.NewReason(cerrors.ResourceExhausted, codeTagLimitExceeded, msgTagLimitExceeded))
 			return
 		}
 	}

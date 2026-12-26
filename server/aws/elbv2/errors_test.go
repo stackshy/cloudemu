@@ -7,7 +7,6 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
-	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	"github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 )
 
@@ -134,19 +133,19 @@ func TestErrorsGolden(t *testing.T) {
 		writeErr(w, cerrors.New(cerrors.AlreadyExists, "target group"))
 	})
 	pair("awsquery.WriteQueryError 400 InvalidAction", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteQueryError(w, Namespace, 400, "InvalidAction", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.Unimplemented, servetest.ErrorGoldenMessage))
 	})
 	pair("awsquery.WriteQueryError 400 TooManyCertificates", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteQueryError(w, Namespace, 400, "TooManyCertificates", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.ResourceExhausted, servetest.ErrorGoldenMessage))
 	})
 	pair("awsquery.WriteQueryError 400 UnsupportedProtocol", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteQueryError(w, Namespace, 400, "UnsupportedProtocol", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "UnsupportedProtocol", servetest.ErrorGoldenMessage))
 	})
 	pair("awsquery.WriteQueryError 400 ValidationError", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteQueryError(w, Namespace, 400, "ValidationError", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage))
 	})
 	pair("awsquery.WriteQueryError 500 InternalFailure", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteQueryError(w, Namespace, 500, "InternalFailure", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.Internal, servetest.ErrorGoldenMessage))
 	})
 	pair("writeUnsupported", func(w http.ResponseWriter, r *http.Request) { writeUnsupported(w, "op") })
 

@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strconv"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
@@ -82,7 +83,7 @@ type deleteAccountPasswordPolicyResponse struct {
 func (h *Handler) getAccountSummary(w http.ResponseWriter, r *http.Request) {
 	summarizer, ok := h.iam.(accountSummarizer)
 	if !ok {
-		awsquery.WriteQueryError(w, Namespace, http.StatusBadRequest, "InvalidAction", "GetAccountSummary not supported")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "GetAccountSummary not supported"))
 		return
 	}
 
@@ -114,7 +115,7 @@ func (h *Handler) getAccountSummary(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) getAccountPasswordPolicy(w http.ResponseWriter, r *http.Request) {
 	mgr, ok := h.iam.(passwordPolicyManager)
 	if !ok {
-		awsquery.WriteQueryError(w, Namespace, http.StatusBadRequest, "InvalidAction", "password policy not supported")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "password policy not supported"))
 		return
 	}
 
@@ -134,7 +135,7 @@ func (h *Handler) getAccountPasswordPolicy(w http.ResponseWriter, r *http.Reques
 func (h *Handler) updateAccountPasswordPolicy(w http.ResponseWriter, r *http.Request) {
 	mgr, ok := h.iam.(passwordPolicyManager)
 	if !ok {
-		awsquery.WriteQueryError(w, Namespace, http.StatusBadRequest, "InvalidAction", "password policy not supported")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "password policy not supported"))
 		return
 	}
 
@@ -152,7 +153,7 @@ func (h *Handler) updateAccountPasswordPolicy(w http.ResponseWriter, r *http.Req
 func (h *Handler) deleteAccountPasswordPolicy(w http.ResponseWriter, r *http.Request) {
 	mgr, ok := h.iam.(passwordPolicyManager)
 	if !ok {
-		awsquery.WriteQueryError(w, Namespace, http.StatusBadRequest, "InvalidAction", "password policy not supported")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "password policy not supported"))
 		return
 	}
 

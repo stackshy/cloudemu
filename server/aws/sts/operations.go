@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/authctx"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsauthz"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsidentity"
@@ -67,7 +68,7 @@ func (h *Handler) assumeRole(w http.ResponseWriter, r *http.Request) {
 	if !h.trustAllows(r, roleArn, roleName) {
 		// Real STS returns AccessDenied (403) both when the trust policy denies
 		// the caller and when the role does not exist (it does not disclose which).
-		awsquery.WriteQueryError(w, Namespace, http.StatusForbidden, "AccessDenied", assumeDeniedMessage(r, roleArn))
+		writeErr(w, cerrors.New(cerrors.PermissionDenied, assumeDeniedMessage(r, roleArn)))
 
 		return
 	}
@@ -357,8 +358,7 @@ func (h *Handler) mintCredentials(
 ) (credentials, bool) {
 	creds, err := h.synthCredentials(dur, identity, owner)
 	if err != nil {
-		awsquery.WriteQueryError(w, Namespace, http.StatusInternalServerError, "InternalFailure",
-			"could not generate temporary credentials")
+		writeErr(w, cerrors.New(cerrors.Internal, "could not generate temporary credentials"))
 
 		return credentials{}, false
 	}

@@ -96,8 +96,7 @@ func (h *Handler) importKeyPair(w http.ResponseWriter, r *http.Request) {
 
 	material, err := base64.StdEncoding.DecodeString(r.Form.Get("PublicKeyMaterial"))
 	if err != nil {
-		awsquery.WriteEC2Error(w, http.StatusBadRequest, "InvalidParameterValue",
-			"PublicKeyMaterial is not valid base64")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "PublicKeyMaterial is not valid base64"))
 		return
 	}
 
@@ -172,7 +171,7 @@ func toKeyPairSummaryXML(kp *computedriver.KeyPairInfo) keyPairSummaryXML {
 // the generic ResourceAlreadyExists; other codes use the shared mapping.
 func writeKeyPairErr(w http.ResponseWriter, err error) {
 	if cerrors.IsAlreadyExists(err) {
-		awsquery.WriteEC2Error(w, http.StatusBadRequest, "InvalidKeyPair.Duplicate", cerrors.Message(err))
+		writeErr(w, cerrors.NewReason(cerrors.AlreadyExists, "InvalidKeyPair.Duplicate", cerrors.Message(err)))
 		return
 	}
 

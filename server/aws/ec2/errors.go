@@ -26,7 +26,38 @@ func errorTable(notFoundCode, preconditionCode string) wire.Table[awsquery.Entry
 	return awsquery.EC2Errors().With(wire.Table[awsquery.Entry]{Codes: map[cerrors.Code]awsquery.Entry{
 		cerrors.NotFound:           {Status: http.StatusBadRequest, Code: notFoundCode},
 		cerrors.FailedPrecondition: {Status: http.StatusBadRequest, Code: preconditionCode},
-	}})
+	}, Reasons: requestReasons()})
+}
+
+// Codes that several handlers pick.
+const (
+	codeAllocationNotFound        = "InvalidAllocationID.NotFound"
+	codeInternetGatewayNotFound   = "InvalidInternetGatewayID.NotFound"
+	codeNatGatewayNotFound        = "InvalidNatGatewayID.NotFound"
+	codeSecurityGroupRuleNotFound = "InvalidSecurityGroupRuleId.NotFound"
+	codeSubnetNotFound            = "InvalidSubnetID.NotFound"
+	codeVpcNotFound               = "InvalidVpcID.NotFound"
+)
+
+// requestReasons holds the codes a handler picks itself: it knows which resource
+// or parameter of the request is wrong.
+func requestReasons() map[string]awsquery.Entry {
+	denied := awsquery.EC2Errors().Codes[cerrors.PermissionDenied].Status
+
+	return awsquery.Reasons(map[int][]string{
+		http.StatusBadRequest: {
+			codeInvalidInstanceID, codeTagLengthExceeded, codeTagLimitExceeded, "Client.CannotDelete", "InvalidAMIName.Duplicate",
+			codeAllocationNotFound, "InvalidAttachment.NotFound", "InvalidGroup.Duplicate", "InvalidInstanceType",
+			codeInternetGatewayNotFound, "InvalidKeyPair.Duplicate", "InvalidLaunchTemplateName.AlreadyExistsException",
+			codeNatGatewayNotFound, "InvalidNetworkInterface.InUse", "InvalidNetworkInterfaceID.NotFound",
+			"InvalidParameterCombination", "InvalidPermission.Duplicate", "InvalidPlacementGroup.Duplicate", "InvalidRequest",
+			"InvalidRoute.NotFound", "InvalidRouteTableID.NotFound", codeSecurityGroupRuleNotFound, "InvalidSnapshot.InUse",
+			"InvalidSubnet.Conflict", "InvalidSubnet.Range", codeSubnetNotFound, "InvalidTagKey.Malformed",
+			"InvalidVolume.ZoneMismatch", codeVpcNotFound, "InvalidVpcPeeringConnectionID.NotFound", "InvalidVpcRange",
+			"MissingParameter", "OperationNotPermitted", "Resource.AlreadyAssociated", "RouteAlreadyExists", "VolumeInUse",
+		},
+		denied: {"AccessDenied"},
+	})
 }
 
 // writeASGErr writes an error of the Auto Scaling operations, which speak
@@ -35,6 +66,9 @@ func errorTable(notFoundCode, preconditionCode string) wire.Table[awsquery.Entry
 func writeASGErr(w http.ResponseWriter, err error) {
 	awsquery.WriteQueryCErr(w, asgNamespace, asgErrorTable(), err)
 }
+
+// codeValidationError answers an Auto Scaling request without a launch source.
+const codeValidationError = "ValidationError"
 
 // asgErrorTable holds the Auto Scaling error codes.
 // https://docs.aws.amazon.com/autoscaling/ec2/APIReference/CommonErrors.html
@@ -45,7 +79,7 @@ func asgErrorTable() wire.Table[awsquery.Entry] {
 		cerrors.InvalidArgument:    {Status: http.StatusBadRequest, Code: "InvalidParameterValue"},
 		cerrors.FailedPrecondition: {Status: http.StatusBadRequest, Code: "ResourceInUse"},
 		cerrors.Internal:           {Status: http.StatusInternalServerError, Code: "InternalError"},
-	}})
+	}, Reasons: awsquery.Reasons(map[int][]string{http.StatusBadRequest: {codeValidationError}})})
 }
 
 // writeNetworkACLErr writes an error of the network ACL operations.

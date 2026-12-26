@@ -242,7 +242,7 @@ func writeAuthError(w http.ResponseWriter, r *http.Request, aerr *sigv4.AuthErro
 		return
 	}
 
-	awsquery.WriteRequestError(w, r, aerr.HTTPStatus, aerr.Code, aerr.Message)
+	awsquery.WriteRequestEntry(w, r, awsquery.Entry{Status: aerr.HTTPStatus, Code: aerr.Code}, aerr.Message)
 }
 
 func isJSONProtocol(r *http.Request) bool {

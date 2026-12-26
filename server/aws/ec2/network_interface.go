@@ -262,8 +262,7 @@ func (h *Handler) attachNetworkInterface(w http.ResponseWriter, r *http.Request)
 	if h.compute != nil {
 		insts, err := h.compute.DescribeInstances(r.Context(), []string{instanceID}, nil)
 		if err != nil || len(insts) == 0 {
-			awsquery.WriteEC2Error(w, http.StatusBadRequest, codeInvalidInstanceID,
-				"instance "+instanceID+" not found")
+			writeErr(w, cerrors.NewReason(cerrors.NotFound, codeInvalidInstanceID, "instance "+instanceID+" not found"))
 
 			return
 		}
@@ -291,7 +290,7 @@ func (h *Handler) attachNetworkInterface(w http.ResponseWriter, r *http.Request)
 // instance" appears only in this case.
 func writeENIAttachErr(w http.ResponseWriter, err error) {
 	if cerrors.IsFailedPrecondition(err) && strings.Contains(err.Error(), "is already attached to instance") {
-		awsquery.WriteEC2Error(w, http.StatusBadRequest, "InvalidNetworkInterface.InUse", cerrors.Message(err))
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "InvalidNetworkInterface.InUse", cerrors.Message(err)))
 		return
 	}
 
@@ -382,7 +381,7 @@ func (h *Handler) modifyNetworkInterfaceAttribute(w http.ResponseWriter, r *http
 // "is currently in use and cannot be deleted" appears only in this case.
 func writeENIDeleteErr(w http.ResponseWriter, err error) {
 	if cerrors.IsFailedPrecondition(err) && strings.Contains(err.Error(), "is currently in use and cannot be deleted") {
-		awsquery.WriteEC2Error(w, http.StatusBadRequest, "InvalidNetworkInterface.InUse", cerrors.Message(err))
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "InvalidNetworkInterface.InUse", cerrors.Message(err)))
 		return
 	}
 
@@ -429,6 +428,5 @@ func (h *Handler) networkInterfaces() (netdriver.NetworkInterfaces, bool) {
 }
 
 func writeUnsupportedENI(w http.ResponseWriter) {
-	awsquery.WriteEC2Error(w, http.StatusBadRequest, "InvalidAction",
-		"this driver does not model network interfaces")
+	writeErr(w, cerrors.New(cerrors.Unimplemented, "this driver does not model network interfaces"))
 }
