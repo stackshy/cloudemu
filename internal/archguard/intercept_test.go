@@ -97,12 +97,7 @@ func engineProblems(t *testing.T, s *source) []string {
 		onChain int
 	)
 
-	for _, rel := range s.filesWith(t, prodFiles(s.files, []string{engineDir + "/"}), "*"+engineName+")") {
-		f, err := s.parse(rel)
-		if err != nil {
-			t.Fatal(err)
-		}
-
+	for rel, f := range s.filesWith(t, prodFiles(s.files, []string{engineDir + "/"}), "*"+engineName+")") {
 		for _, d := range f.Decls {
 			fn, ok := d.(*ast.FuncDecl)
 			if !ok || !engineCall(fn) || driverscan.LifecycleMethod(fn.Name.Name) || marked[fn.Name.Name] {
