@@ -46,10 +46,19 @@ type APIResource struct {
 // discovery reads the live registry, so a CRD created at runtime surfaces its
 // group and resources immediately.
 func (s *ClusterState) discovery() Discovery {
-	defs := s.reg.allDefs()
+	return discoveryOf(s.reg.allDefs(), s.ServerVersion())
+}
+
+// BuiltinDiscovery is what every cluster serves before it has CRDs, at the
+// default version. It describes a request that names no cluster.
+func BuiltinDiscovery() Discovery {
+	return discoveryOf(registeredResources(), DefaultServerVersion())
+}
+
+func discoveryOf(defs []*resourceDef, ver version.Info) Discovery {
 	groups := discoveryGroupsFrom(defs)
 
-	out := Discovery{Version: s.ServerVersion(), Groups: make([]APIGroup, 0, len(groups)+1)}
+	out := Discovery{Version: ver, Groups: make([]APIGroup, 0, len(groups)+1)}
 	out.Groups = append(out.Groups, APIGroup{
 		Versions: []APIVersion{{Version: apiVersionV1, Resources: coreResourcesFrom(defs)}},
 	})
@@ -73,16 +82,6 @@ func groupResourcesFrom(defs []*resourceDef, group, ver string) []APIResource {
 		return metricsResources()
 	case schema.GroupVersion{Group: apiGroupAuthorization, Version: apiVersionV1}:
 		return authorizationResources()
-	default:
-		return builtinResourcesFrom(defs, group, ver)
-	}
-}
-
-// builtinResourcesFrom lists the stored resources of a group-version.
-func builtinResourcesFrom(defs []*resourceDef, group, ver string) []APIResource {
-	switch (schema.GroupVersion{Group: group, Version: ver}) {
-	case schema.GroupVersion{Version: apiVersionV1}:
-		return coreResourcesFrom(defs)
 	case schema.GroupVersion{Group: apiGroupApps, Version: apiVersionV1}:
 		return appsResourcesFrom(defs)
 	case schema.GroupVersion{Group: apiGroupPolicy, Version: apiVersionV1}:
@@ -141,49 +140,6 @@ func discoveryGroupsFrom(defs []*resourceDef) []groupVersion {
 	}
 
 	return out
-}
-
-// GroupVersion is an API group and version the server serves. Group is empty
-// for the core API.
-type GroupVersion struct {
-	Group, Version string
-}
-
-// ServedGroupVersions lists the built-in group-versions every cluster serves:
-// the core v1 API first, then each /apis group at each of its versions. The
-// OpenAPI documents are built from it.
-func ServedGroupVersions() []GroupVersion {
-	out := []GroupVersion{{Version: apiVersionV1}}
-
-	for _, gv := range discoveryGroupsFrom(registeredResources()) {
-		for _, v := range gv.versions {
-			out = append(out, GroupVersion{Group: gv.group, Version: v})
-		}
-	}
-
-	return out
-}
-
-// ServedKinds returns the distinct kinds the server serves in a group-version,
-// reusing the same source discovery is built from so the two can't drift.
-func ServedKinds(group, ver string) []string {
-	res := builtinResourcesFrom(registeredResources(), group, ver)
-	seen := map[string]bool{}
-	kinds := make([]string, 0, len(res))
-
-	for _, r := range res {
-		// Skip subresources (name contains '/', e.g. deployments/scale): they
-		// share their parent's Kind and aren't separately validated.
-		if strings.Contains(r.Name, "/") || seen[r.Kind] {
-			continue
-		}
-
-		seen[r.Kind] = true
-
-		kinds = append(kinds, r.Kind)
-	}
-
-	return kinds
 }
 
 // compareKubeVersions orders API versions by Kubernetes priority, highest
