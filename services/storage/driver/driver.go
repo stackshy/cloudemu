@@ -856,6 +856,15 @@ type ListOptions struct {
 	// that key, or after that version of the key when both are set.
 	KeyMarker       string
 	VersionIDMarker string
+	// StartOffset (inclusive) and EndOffset (exclusive) bound the listed names,
+	// MatchGlob filters them by a glob pattern, and IncludeTrailingDelimiter
+	// lists a name ending in the delimiter as an object as well as a prefix.
+	// They are the Cloud Storage objects.list parameters; the other providers
+	// ignore them.
+	StartOffset              string
+	EndOffset                string
+	MatchGlob                string
+	IncludeTrailingDelimiter bool
 }
 
 // ListResult is the result of a list operation.
@@ -1591,6 +1600,38 @@ func (e *GCSAPIError) Error() string { return e.Message }
 
 // Unwrap returns the canonical error for the failure.
 func (e *GCSAPIError) Unwrap() error { return e.Cause }
+
+// GCSBadKMSKeyError reports a default Cloud KMS key name that is not a key
+// resource name.
+type GCSBadKMSKeyError struct {
+	Name string
+}
+
+func (e *GCSBadKMSKeyError) Error() string {
+	return "Bad Cloud KMS key: '" + e.Name + "'. encryption.defaultKmsKeyName must have the form " +
+		"projects/PROJECT/locations/LOCATION/keyRings/KEY_RING/cryptoKeys/KEY."
+}
+
+// Unwrap returns the canonical error for the failure.
+func (e *GCSBadKMSKeyError) Unwrap() error {
+	return cerrors.New(cerrors.InvalidArgument, e.Error())
+}
+
+// GCSInvalidParameterError reports a Cloud Storage request parameter whose
+// value the service rejects.
+type GCSInvalidParameterError struct {
+	Name   string
+	Reason string
+}
+
+func (e *GCSInvalidParameterError) Error() string {
+	return "Invalid value for query parameter " + e.Name + ": " + e.Reason
+}
+
+// Unwrap returns the canonical error for the failure.
+func (e *GCSInvalidParameterError) Unwrap() error {
+	return cerrors.New(cerrors.InvalidArgument, e.Error())
+}
 
 // GCSRewriteRequest describes an Objects: rewrite (or legacy copy).
 type GCSRewriteRequest struct {

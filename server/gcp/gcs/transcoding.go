@@ -1,0 +1,76 @@
+package gcs
+
+import (
+	"bytes"
+	"compress/gzip"
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
+
+	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
+)
+
+const (
+	encodingGzip         = "gzip"
+	directiveNoTransform = "no-transform"
+)
+
+// servesDecompressed reports whether GCS answers a read of the object with
+// decompressive transcoding: the object is stored with Content-Encoding gzip,
+// the request does not accept gzip and the object's Cache-Control does not
+// forbid it (https://docs.cloud.google.com/storage/docs/transcoding).
+func servesDecompressed(r *http.Request, info *storagedriver.ObjectInfo) bool {
+	return strings.EqualFold(info.ContentEncoding, encodingGzip) &&
+		!listsToken(r.Header.Values("Accept-Encoding"), encodingGzip) &&
+		!listsToken([]string{info.CacheControl}, directiveNoTransform)
+}
+
+// listsToken reports whether comma-separated header values name token, in any
+// case. An entry with a zero quality value ("gzip;q=0") refuses the token.
+func listsToken(values []string, token string) bool {
+	for _, entry := range strings.Split(strings.Join(values, ","), ",") {
+		name, params, _ := strings.Cut(entry, ";")
+		if !strings.EqualFold(strings.TrimSpace(name), token) {
+			continue
+		}
+
+		quality, hasQuality := strings.CutPrefix(strings.ToLower(strings.TrimSpace(params)), "q=")
+		if q, err := strconv.ParseFloat(quality, 64); hasQuality && err == nil && q == 0 {
+			return false
+		}
+
+		return true
+	}
+
+	return false
+}
+
+// setDecompressedHeaders writes the headers of a transcoded read, without those
+// that describe the stored bytes: no Content-Encoding, no Content-Length and no
+// Accept-Ranges, as a Range header is ignored.
+func setDecompressedHeaders(w http.ResponseWriter, info *storagedriver.ObjectInfo) {
+	w.Header().Set("Content-Type", info.ContentType)
+	setObjectHeaders(w, info)
+	w.Header().Del("Content-Encoding")
+	w.Header().Del("Accept-Ranges")
+}
+
+// writeDecompressed answers a download with the decompressed object. It writes
+// nothing and returns false when the data is not gzip, whatever the object's
+// Content-Encoding says; GCS then serves the object as stored.
+func writeDecompressed(w http.ResponseWriter, obj *storagedriver.Object) bool {
+	zr, err := gzip.NewReader(bytes.NewReader(obj.Data))
+	if err != nil {
+		return false
+	}
+
+	setDecompressedHeaders(w, &obj.Info)
+	w.WriteHeader(http.StatusOK)
+	// Sending the headers now keeps net/http from adding the Content-Length of a
+	// short body.
+	_ = http.NewResponseController(w).Flush()
+	_, _ = io.Copy(w, zr) //nolint:gosec // G110: streamed to the client, never held in memory
+
+	return true
+}

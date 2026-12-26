@@ -2,10 +2,12 @@ package gcs
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 	"github.com/stretchr/testify/assert"
@@ -457,7 +459,7 @@ func TestAbortMultipartUpload(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := m.AbortMultipartUpload(ctx, tt.bucket, "", tt.uploadID)
+			err := m.AbortMultipartUpload(ctx, tt.bucket, "abort-me.bin", tt.uploadID)
 			switch {
 			case tt.wantErr:
 				require.Error(t, err)
@@ -1034,4 +1036,95 @@ func (m *monitoringMock) ListNotificationChannels(_ context.Context) ([]mondrive
 
 func (m *monitoringMock) GetAlarmHistory(_ context.Context, _ string, _ int) ([]mondriver.AlarmHistoryEntry, error) {
 	return nil, nil
+}
+
+// TestInvalidObjectNames checks the driver writes that do not share the wire
+// layer's write path.
+func TestInvalidObjectNames(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+	require.NoError(t, m.CreateBucket(ctx, "names"))
+	require.NoError(t, m.PutObject(ctx, "names", "src", []byte("data"), "", nil))
+
+	for _, name := range []string{"", ".", "..", "a\nb"} {
+		requireCode(t, m.PutObject(ctx, "names", name, nil, "", nil), cerrors.InvalidArgument)
+		requireCode(t, m.CopyObject(ctx, "names", name, driver.CopySource{Bucket: "names", Key: "src"}), cerrors.InvalidArgument)
+
+		_, err := m.CreateMultipartUpload(ctx, "names", name, "")
+		requireCode(t, err, cerrors.InvalidArgument)
+	}
+
+	list, err := m.ListObjects(ctx, "names", driver.ListOptions{})
+	require.NoError(t, err)
+	require.Len(t, list.Objects, 1)
+}
+
+// TestMultipartUploadKeyBinding checks that an upload can be used only with the
+// object name it was started for.
+func TestMultipartUploadKeyBinding(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+	require.NoError(t, m.CreateBucket(ctx, "bind"))
+
+	up, err := m.CreateMultipartUpload(ctx, "bind", "valid.txt", "")
+	require.NoError(t, err)
+
+	part, err := m.UploadPart(ctx, "bind", "valid.txt", up.UploadID, 1, []byte("data"))
+	require.NoError(t, err)
+
+	parts := []driver.UploadPart{*part}
+
+	for _, name := range []string{"", ".", "..", "a\nb", "other.txt"} {
+		requireCode(t, m.CompleteMultipartUpload(ctx, "bind", name, up.UploadID, parts), cerrors.NotFound)
+		requireCode(t, m.AbortMultipartUpload(ctx, "bind", name, up.UploadID), cerrors.NotFound)
+
+		_, err = m.UploadPart(ctx, "bind", name, up.UploadID, 1, []byte("changed"))
+		requireCode(t, err, cerrors.NotFound)
+
+		_, err = m.ListParts(ctx, "bind", name, up.UploadID)
+		requireCode(t, err, cerrors.NotFound)
+	}
+
+	list, err := m.ListObjects(ctx, "bind", driver.ListOptions{})
+	require.NoError(t, err)
+	require.Empty(t, list.Objects)
+
+	require.NoError(t, m.CompleteMultipartUpload(ctx, "bind", "valid.txt", up.UploadID, parts))
+
+	obj, err := m.GetObject(ctx, "bind", "valid.txt")
+	require.NoError(t, err)
+	require.Equal(t, []byte("data"), obj.Data)
+}
+
+// TestSetBucketAttrsValidation covers the location and storage class checks for
+// callers of the Go API.
+func TestSetBucketAttrsValidation(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+	requireNoError(t, m.CreateBucket(ctx, "attrs"))
+
+	for _, location := range []string{
+		"US", "eu", "Asia", "NAM4", "eur8", "ASIA1", "us-central1", "EUROPE-WEST12", "ME-CENTRAL2", // fixed codes
+		"AU", "CA", "DE", "IN", "IT", // configurable dual-regions
+		"us-central1-a", "US-CENTRAL1-AI1A", // zones
+	} {
+		requireNoError(t, m.SetBucketAttrsGCS(ctx, "attrs", location, ""))
+
+		attrs, err := m.BucketAttrsGCS(ctx, "attrs")
+		requireNoError(t, err)
+		assertEqual(t, strings.ToUpper(location), attrs.Location)
+	}
+
+	for _, bad := range [][2]string{
+		{"MARS-1", ""}, {"US-EAST9", ""}, {"mars-1-a", ""}, {"us-central1-", ""}, {"us-central1-a-b", ""}, {"US ", ""},
+		{"EU", "FAKE_CLASS"},
+	} {
+		if err := m.SetBucketAttrsGCS(ctx, "attrs", bad[0], bad[1]); !cerrors.IsInvalidArgument(err) {
+			t.Errorf("location %q class %q: got %v, want InvalidArgument", bad[0], bad[1], err)
+		}
+	}
+
+	attrs, err := m.BucketAttrsGCS(ctx, "attrs")
+	requireNoError(t, err)
+	assertEqual(t, "US-CENTRAL1-AI1A", attrs.Location)
 }

@@ -292,3 +292,156 @@ func TestGCSBucketIAMPolicyConcurrentSetIsAtomic(t *testing.T) {
 		t.Fatalf("expected exactly the single winning binding to persist, got %v", members)
 	}
 }
+
+const conditionalPolicy = `{"version":3,"bindings":[{"role":"roles/storage.objectViewer",` +
+	`"members":["user:bob@example.com"],"condition":{"title":"t","expression":"resource.name.startsWith('projects/_/buckets/x')"}}]}`
+
+// TestGCSBucketIAMRequestedPolicyVersion checks optionsRequestedPolicyVersion: a
+// policy with conditions needs 3 or greater, any other policy is served at
+// every version, and a value that is not an integer is rejected.
+func TestGCSBucketIAMRequestedPolicyVersion(t *testing.T) {
+	g := newRawGCS(t)
+	g.createBucket("iam-plain")
+	g.createBucket("iam-cond")
+
+	if status, _, resp := g.do(http.MethodPut, "/storage/v1/b/iam-cond/iam", conditionalPolicy); status != http.StatusOK {
+		t.Fatalf("set conditional policy: %d %s", status, resp)
+	}
+
+	for _, tc := range []struct {
+		bucket, query string
+		want          int
+	}{
+		{"iam-cond", "?optionsRequestedPolicyVersion=1", http.StatusBadRequest},
+		{"iam-cond", "?optionsRequestedPolicyVersion=2", http.StatusBadRequest},
+		{"iam-cond", "", http.StatusBadRequest},
+		{"iam-cond", "?optionsRequestedPolicyVersion=3", http.StatusOK},
+		{"iam-cond", "?optionsRequestedPolicyVersion=4", http.StatusOK},
+		{"iam-plain", "", http.StatusOK},
+		{"iam-plain", "?optionsRequestedPolicyVersion=1", http.StatusOK},
+		{"iam-plain", "?optionsRequestedPolicyVersion=3", http.StatusOK},
+		{"iam-plain", "?optionsRequestedPolicyVersion=abc", http.StatusBadRequest},
+	} {
+		status, _, resp := g.do(http.MethodGet, "/storage/v1/b/"+tc.bucket+"/iam"+tc.query, "")
+		if status != tc.want {
+			t.Errorf("%s%s: got %d %s, want %d", tc.bucket, tc.query, status, resp, tc.want)
+		}
+
+		if tc.want == http.StatusBadRequest &&
+			(!strings.Contains(resp, `"reason":"invalidParameter"`) || !strings.Contains(resp, "optionsRequestedPolicyVersion")) {
+			t.Errorf("%s%s: error does not name the parameter: %s", tc.bucket, tc.query, resp)
+		}
+	}
+
+	// The SDK's V3 handle asks for version 3, its default handle for version 1.
+	ctx := context.Background()
+
+	policy, err := g.client.Bucket("iam-cond").IAM().V3().Policy(ctx)
+	if err != nil || len(policy.Bindings) != 1 || policy.Bindings[0].GetCondition().GetTitle() != "t" {
+		t.Errorf("V3 policy = %+v, %v", policy, err)
+	}
+
+	_, err = g.client.Bucket("iam-cond").IAM().Policy(ctx)
+	wantAPIError(t, err, http.StatusBadRequest, "invalidParameter")
+}
+
+// TestGCSBucketIAMSetMethodAndVersion checks that setIamPolicy is served on PUT
+// only and that a policy sent without a version is stored as version 1, which
+// cannot carry conditions.
+func TestGCSBucketIAMSetMethodAndVersion(t *testing.T) {
+	g := newRawGCS(t)
+	g.createBucket("iam-set")
+
+	const (
+		path = "/storage/v1/b/iam-set/iam"
+		body = `{"bindings":[{"role":"roles/storage.objectViewer","members":["user:alice@example.com"]}]}`
+	)
+
+	status, _, resp := g.do(http.MethodPost, path, body)
+	if status != http.StatusMethodNotAllowed || !strings.Contains(resp, `"reason":"methodNotAllowed"`) {
+		t.Errorf("POST: got %d %s, want 405 methodNotAllowed", status, resp)
+	}
+
+	if _, _, resp = g.do(http.MethodGet, path, ""); strings.Contains(resp, "alice") {
+		t.Errorf("a rejected POST replaced the policy: %s", resp)
+	}
+
+	for name, conditional := range map[string]string{
+		"no version": strings.Replace(conditionalPolicy, `"version":3,`, "", 1),
+		"version 1":  strings.Replace(conditionalPolicy, `"version":3`, `"version":1`, 1),
+	} {
+		if status, _, resp = g.do(http.MethodPut, path, conditional); status != http.StatusBadRequest {
+			t.Errorf("conditional policy with %s: got %d %s, want 400", name, status, resp)
+		}
+	}
+
+	if status, _, resp = g.do(http.MethodPut, path, body); status != http.StatusOK || !strings.Contains(resp, `"version":1`) {
+		t.Errorf("PUT without version: got %d %s, want 200 with version 1", status, resp)
+	}
+
+	if _, _, resp = g.do(http.MethodGet, path, ""); !strings.Contains(resp, "alice") || !strings.Contains(resp, `"version":1`) {
+		t.Errorf("stored policy = %s, want alice at version 1", resp)
+	}
+
+	if status, _, resp = g.do(http.MethodPut, path, conditionalPolicy); status != http.StatusOK || !strings.Contains(resp, `"version":3`) {
+		t.Errorf("conditional policy at version 3: got %d %s", status, resp)
+	}
+}
+
+// TestGCSBucketIAMBindingValidation checks the role and member formats of
+// setIamPolicy and that a rejected policy is not stored.
+func TestGCSBucketIAMBindingValidation(t *testing.T) {
+	g := newRawGCS(t)
+	g.createBucket("iam-bindings")
+
+	const path = "/storage/v1/b/iam-bindings/iam"
+
+	set := func(role, member string) (int, string) {
+		status, _, body := g.do(http.MethodPut, path,
+			fmt.Sprintf(`{"bindings":[{"role":%q,"members":[%q]}]}`, role, member))
+
+		return status, body
+	}
+
+	const viewer = "roles/storage.objectViewer"
+
+	for _, tc := range []struct{ role, member, bad string }{
+		{"bogusRole", "allUsers", "bogusRole"},
+		{"", "allUsers", "role"},
+		{"roles/", "allUsers", "roles/"},
+		{"projects/p/storage.x", "allUsers", "projects/p/storage.x"},
+		{viewer, "notamember", "notamember"},
+		{viewer, "robot:x@example.com", "robot:x@example.com"},
+		{viewer, "user:", "user:"},
+	} {
+		status, body := set(tc.role, tc.member)
+		if status != http.StatusBadRequest || !strings.Contains(body, `"reason":"invalid"`) || !strings.Contains(body, tc.bad) {
+			t.Errorf("role %q member %q: got %d %s, want 400 naming %q", tc.role, tc.member, status, body, tc.bad)
+		}
+	}
+
+	if _, _, body := g.do(http.MethodGet, path, ""); !strings.Contains(body, `"etag":"CAE="`) {
+		t.Errorf("a rejected policy was stored: %s", body)
+	}
+
+	for _, role := range []string{
+		viewer, "roles/storage.legacyBucketReader", "roles/viewer", "projects/my-proj/roles/my_Role.v1",
+		"projects/example.com:my-proj/roles/custom", "organizations/123/roles/custom",
+	} {
+		if status, body := set(role, "allUsers"); status != http.StatusOK {
+			t.Errorf("role %q: got %d %s, want 200", role, status, body)
+		}
+	}
+
+	for _, member := range []string{
+		"allAuthenticatedUsers", "user:a@example.com", "serviceAccount:sa@p.iam.gserviceaccount.com",
+		"serviceAccount:p.svc.id.goog[ns/sa]", "group:g@example.com", "domain:example.com",
+		"projectOwner:p", "projectEditor:p", "projectViewer:p", "deleted:user:a@example.com?uid=1",
+		"principal://iam.googleapis.com/locations/global/workforcePools/w/subject/s",
+		"principalSet://iam.googleapis.com/locations/global/workforcePools/w/*",
+	} {
+		if status, body := set(viewer, member); status != http.StatusOK {
+			t.Errorf("member %q: got %d %s, want 200", member, status, body)
+		}
+	}
+}

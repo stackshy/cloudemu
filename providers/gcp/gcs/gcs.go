@@ -416,6 +416,10 @@ func (m *Mock) putObject(
 	ctx context.Context, bucket, key string, data []byte, contentType string,
 	metadata map[string]string, attrs *driver.GCSObjectAttrs, pre driver.GCSPrecondition,
 ) (*driver.ObjectInfo, error) {
+	if err := validateNewObject(key, attrs); err != nil {
+		return nil, err
+	}
+
 	return m.storeObject(ctx, bucket, key, data, contentType, metadata, attrs, pre, 0)
 }
 
@@ -624,7 +628,7 @@ func archiveVersion(bkt *bucketMeta, key string, current *gcsObject, exists bool
 // class when supplied, else the bucket's default class, else STANDARD.
 func defaultObjectStorageClass(bkt *bucketMeta, explicit string) string {
 	if explicit != "" {
-		return explicit
+		return strings.ToUpper(explicit)
 	}
 
 	bkt.mu.Lock()
@@ -688,9 +692,10 @@ func (m *Mock) DeleteObject(ctx context.Context, bucket, key string) error {
 }
 
 // deleteObject is the shared delete path. Preconditions are evaluated against
-// the live object. A generation-addressed delete is always permanent; a live
-// delete on a versioning-enabled bucket archives the current generation as
-// noncurrent instead of removing it.
+// the generation being deleted (the live object when none is given). A
+// generation-addressed delete is always permanent; a live delete on a
+// versioning-enabled bucket archives the current generation as noncurrent
+// instead of removing it.
 func (m *Mock) deleteObject(ctx context.Context, bucket, key string, generation *int64, pre driver.GCSPrecondition) error {
 	bkt, ok := m.buckets.Get(bucket)
 	if !ok {
@@ -700,10 +705,11 @@ func (m *Mock) deleteObject(ctx context.Context, bucket, key string, generation 
 	bkt.writeMu.Lock()
 	defer bkt.writeMu.Unlock()
 
-	current, exists := bkt.objects.Get(key)
-	if err := checkPrecondition(pre, current, exists); err != nil {
+	if err := checkDeletePrecondition(bkt, key, generation, pre); err != nil {
 		return err
 	}
+
+	current, exists := bkt.objects.Get(key)
 
 	if generation != nil {
 		return m.deleteGeneration(ctx, bkt, bucket, key, *generation, current, exists)
@@ -749,6 +755,34 @@ func (m *Mock) deleteObject(ctx context.Context, bucket, key string, generation 
 	m.emitMetric(ctx, "api/request_count", 1, map[string]string{"bucket_name": bucket})
 
 	return nil
+}
+
+// checkDeletePrecondition evaluates a delete's preconditions against the
+// generation it targets. A zero ifGenerationMatch or ifGenerationNotMatch asks
+// whether a live version exists, so it always looks at the live object.
+func checkDeletePrecondition(bkt *bucketMeta, key string, generation *int64, pre driver.GCSPrecondition) error {
+	live, liveExists := bkt.objects.Get(key)
+	if generation == nil {
+		return checkPrecondition(pre, live, liveExists)
+	}
+
+	var livePre driver.GCSPrecondition
+
+	if want := pre.IfGenerationMatch; want != nil && *want == 0 {
+		livePre.IfGenerationMatch, pre.IfGenerationMatch = want, nil
+	}
+
+	if want := pre.IfGenerationNotMatch; want != nil && *want == 0 {
+		livePre.IfGenerationNotMatch, pre.IfGenerationNotMatch = want, nil
+	}
+
+	if err := checkPrecondition(livePre, live, liveExists); err != nil {
+		return err
+	}
+
+	target, exists := findGeneration(bkt, key, generation)
+
+	return checkPrecondition(pre, target, exists)
 }
 
 // DeleteObjectGCS deletes an object honoring pre and optional generation
@@ -921,6 +955,11 @@ func (m *Mock) ListObjects(ctx context.Context, bucket string, opts driver.ListO
 		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
+	filter, err := newListFilter(&opts)
+	if err != nil {
+		return nil, err
+	}
+
 	allKeys := bkt.objects.Keys()
 	sort.Strings(allKeys)
 
@@ -929,18 +968,8 @@ func (m *Mock) ListObjects(ctx context.Context, bucket string, opts driver.ListO
 	commonPrefixSet := make(map[string]struct{})
 
 	for _, k := range allKeys {
-		if opts.Prefix != "" && !strings.HasPrefix(k, opts.Prefix) {
+		if !filter.match(k, commonPrefixSet) {
 			continue
-		}
-
-		if opts.Delimiter != "" {
-			rest := k[len(opts.Prefix):]
-
-			idx := strings.Index(rest, opts.Delimiter)
-			if idx >= 0 {
-				commonPrefixSet[opts.Prefix+rest[:idx+len(opts.Delimiter)]] = struct{}{}
-				continue
-			}
 		}
 
 		obj, objOk := bkt.objects.Get(k)
@@ -1024,6 +1053,10 @@ func splitListPage(items []gcsListEntry) (objects []driver.ObjectInfo, prefixes 
 }
 
 func (m *Mock) CopyObject(ctx context.Context, dstBucket, dstKey string, src driver.CopySource) error {
+	if err := validateObjectName(dstKey); err != nil {
+		return err
+	}
+
 	srcBkt, ok := m.buckets.Get(src.Bucket)
 	if !ok {
 		return cerrors.Newf(cerrors.NotFound, "source bucket %q not found", src.Bucket)
@@ -1135,6 +1168,10 @@ func (m *Mock) GeneratePresignedURL(_ context.Context, req driver.PresignedURLRe
 func (m *Mock) CreateMultipartUpload(
 	_ context.Context, bucket, key, contentType string,
 ) (*driver.MultipartUpload, error) {
+	if err := validateObjectName(key); err != nil {
+		return nil, err
+	}
+
 	bkt, ok := m.buckets.Get(bucket)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
@@ -1156,17 +1193,29 @@ func (m *Mock) CreateMultipartUpload(
 	}, nil
 }
 
+// uploadFor returns the in-progress upload uploadID of key. An upload ID is
+// bound to the object name it was created for, so it cannot be used to write an
+// object under another name, or one whose name was never checked.
+func uploadFor(bkt *bucketMeta, key, uploadID string) (*gcsMultipartUpload, error) {
+	mp, ok := bkt.multiparts.Get(uploadID)
+	if !ok || mp.key != key {
+		return nil, cerrors.Newf(cerrors.NotFound, "upload %q not found", uploadID)
+	}
+
+	return mp, nil
+}
+
 func (m *Mock) UploadPart(
-	_ context.Context, bucket, _, uploadID string, partNumber int, data []byte,
+	_ context.Context, bucket, key, uploadID string, partNumber int, data []byte,
 ) (*driver.UploadPart, error) {
 	bkt, ok := m.buckets.Get(bucket)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
-	mp, ok := bkt.multiparts.Get(uploadID)
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "upload %q not found", uploadID)
+	mp, err := uploadFor(bkt, key, uploadID)
+	if err != nil {
+		return nil, err
 	}
 
 	dataCopy := make([]byte, len(data))
@@ -1185,15 +1234,15 @@ func (m *Mock) UploadPart(
 
 // ListParts returns the parts buffered so far for an in-progress upload,
 // ordered by part number.
-func (m *Mock) ListParts(_ context.Context, bucket, _, uploadID string) ([]driver.UploadPart, error) {
+func (m *Mock) ListParts(_ context.Context, bucket, key, uploadID string) ([]driver.UploadPart, error) {
 	bkt, ok := m.buckets.Get(bucket)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
-	mp, ok := bkt.multiparts.Get(uploadID)
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "upload %q not found", uploadID)
+	mp, err := uploadFor(bkt, key, uploadID)
+	if err != nil {
+		return nil, err
 	}
 
 	mp.mu.Lock()
@@ -1226,9 +1275,9 @@ func (m *Mock) CompleteMultipartUpload(
 		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
-	mp, ok := bkt.multiparts.Get(uploadID)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "upload %q not found", uploadID)
+	mp, err := uploadFor(bkt, key, uploadID)
+	if err != nil {
+		return err
 	}
 
 	mp.mu.Lock()
@@ -1256,7 +1305,7 @@ func (m *Mock) CompleteMultipartUpload(
 	stored := data
 
 	if m.opts.StorageEngine != nil {
-		err := storageengine.Put(ctx, m.opts.StorageEngine, config.StorageObject{
+		err = storageengine.Put(ctx, m.opts.StorageEngine, config.StorageObject{
 			Bucket: bucket, Key: key, Data: data, ContentType: mp.contentType,
 		})
 		if err != nil {
@@ -1311,14 +1360,14 @@ func assembleGCSPartsInOrder(allParts map[int][]byte, parts []driver.UploadPart)
 	return data
 }
 
-func (m *Mock) AbortMultipartUpload(_ context.Context, bucket, _, uploadID string) error {
+func (m *Mock) AbortMultipartUpload(_ context.Context, bucket, key, uploadID string) error {
 	bkt, ok := m.buckets.Get(bucket)
 	if !ok {
 		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
-	if !bkt.multiparts.Has(uploadID) {
-		return cerrors.Newf(cerrors.NotFound, "upload %q not found", uploadID)
+	if _, err := uploadFor(bkt, key, uploadID); err != nil {
+		return err
 	}
 
 	bkt.multiparts.Delete(uploadID)
@@ -1540,11 +1589,15 @@ func (m *Mock) DeleteObjectTagging(_ context.Context, bucket, key string) error 
 	return nil
 }
 
-// PutBucketTagging sets labels on a bucket.
+// PutBucketTagging replaces the labels on a bucket.
 func (m *Mock) PutBucketTagging(_ context.Context, bucket string, tags map[string]string) error {
 	bkt, ok := m.buckets.Get(bucket)
 	if !ok {
 		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
+	}
+
+	if err := validateLabels(tags); err != nil {
+		return err
 	}
 
 	copied := make(map[string]string, len(tags))
@@ -1711,24 +1764,20 @@ func (m *Mock) ListObjectGenerations(_ context.Context, bucket string, opts driv
 	return listEntries(collectAllVersions(bkt), &opts)
 }
 
-// listEntries folds, sorts and pages a generation listing, honoring the prefix
-// and delimiter.
+// listEntries filters, folds, sorts and pages a generation listing.
 func listEntries(all []*gcsObject, opts *driver.ListOptions) (*driver.ListResult, error) {
+	filter, err := newListFilter(opts)
+	if err != nil {
+		return nil, err
+	}
+
 	var matched []driver.ObjectInfo
 
 	prefixes := make(map[string]struct{})
 
 	for _, o := range all {
-		if opts.Prefix != "" && !strings.HasPrefix(o.Key, opts.Prefix) {
+		if !filter.match(o.Key, prefixes) {
 			continue
-		}
-
-		if opts.Delimiter != "" {
-			rest := o.Key[len(opts.Prefix):]
-			if idx := strings.Index(rest, opts.Delimiter); idx >= 0 {
-				prefixes[opts.Prefix+rest[:idx+len(opts.Delimiter)]] = struct{}{}
-				continue
-			}
 		}
 
 		matched = append(matched, toInfo(o, false))
@@ -1804,6 +1853,18 @@ func collectAllVersions(bkt *bucketMeta) []*gcsObject {
 // SetBucketAttrsGCS records the bucket's location and default storage class;
 // empty values leave the current value unchanged.
 func (m *Mock) SetBucketAttrsGCS(_ context.Context, bucket, location, storageClass string) error {
+	// Real GCS normalizes and returns bucket locations in upper case
+	// (e.g. "US-CENTRAL1", "EU"), regardless of the case supplied at create.
+	location = strings.ToUpper(location)
+
+	if err := validateLocation(location); err != nil {
+		return err
+	}
+
+	if err := validateStorageClass(storageClass); err != nil {
+		return err
+	}
+
 	bkt, ok := m.buckets.Get(bucket)
 	if !ok {
 		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
@@ -1813,13 +1874,11 @@ func (m *Mock) SetBucketAttrsGCS(_ context.Context, bucket, location, storageCla
 	defer bkt.mu.Unlock()
 
 	if location != "" {
-		// Real GCS normalizes and returns bucket locations in upper case
-		// (e.g. "US-CENTRAL1", "EU"), regardless of the case supplied at create.
-		bkt.location = strings.ToUpper(location)
+		bkt.location = location
 	}
 
 	if storageClass != "" {
-		bkt.storageClass = storageClass
+		bkt.storageClass = strings.ToUpper(storageClass)
 	}
 
 	return nil
@@ -1869,6 +1928,10 @@ func (m *Mock) CompareAndSetBucketIAMPolicy(_ context.Context, bucket, expectedE
 	bkt, ok := m.buckets.Get(bucket)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
+	}
+
+	if err := validateIAMBindings(policyJSON); err != nil {
+		return nil, err
 	}
 
 	bkt.mu.Lock()

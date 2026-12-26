@@ -17,7 +17,7 @@ const (
 	etagMetagenerationTag = 0x08
 )
 
-// verbatimSettings are the bucket fields stored and returned as sent.
+// verbatimSettings are the bucket fields stored and returned as raw JSON.
 func verbatimSettings(res *bucketResource) map[string]*json.RawMessage {
 	return map[string]*json.RawMessage{
 		"website":    &res.Website,
@@ -74,6 +74,10 @@ func (h *Handler) withBucketSettings(ctx context.Context, name string, res *buck
 func (h *Handler) applyCreateSettings(r *http.Request, body *bucketResource) error {
 	ctx := r.Context()
 
+	if err := h.applyCreateAttrs(ctx, body); err != nil {
+		return err
+	}
+
 	if err := h.applyIAMConfig(ctx, body.Name, body.IamConfiguration); err != nil {
 		return err
 	}
@@ -98,6 +102,21 @@ func (h *Handler) applyCreateSettings(r *http.Request, body *bucketResource) err
 	}
 
 	return h.applyBucketACLs(r, body.Name, body)
+}
+
+// applyCreateAttrs sets the location, storage class and labels of a new bucket.
+func (h *Handler) applyCreateAttrs(ctx context.Context, body *bucketResource) error {
+	if h.ext != nil {
+		if err := h.ext.SetBucketAttrsGCS(ctx, body.Name, body.Location, body.StorageClass); err != nil {
+			return err
+		}
+	}
+
+	if len(body.Labels) == 0 {
+		return nil
+	}
+
+	return h.bucket.PutBucketTagging(ctx, body.Name, body.Labels)
 }
 
 // applyBucketSettings applies softDeletePolicy, defaultEventBasedHold and the
@@ -139,12 +158,10 @@ func (h *Handler) applyVerbatimSettings(
 	for key := range verbatimSettings(body) {
 		if v, ok := sent[key]; ok {
 			patch[key] = v
-		} else if replace {
-			patch[key] = json.RawMessage("null")
 		}
 	}
 
-	return h.settings.SetBucketExtrasGCS(ctx, name, patch)
+	return h.settings.SetBucketExtrasGCS(ctx, name, patch, replace)
 }
 
 func (h *Handler) applySoftDelete(ctx context.Context, name string, p *softDeletePolicy) error {
@@ -199,10 +216,15 @@ func applyExplicitNulls(method string, raw []byte, body *bucketResource) {
 
 // bucketReadPrecondition evaluates ifMetagenerationMatch/NotMatch on a
 // buckets.get.
-func (h *Handler) bucketReadPrecondition(r *http.Request, name string) (int, bool) {
-	pre := parsePrecondition(r.URL.Query())
+func (h *Handler) bucketReadPrecondition(r *http.Request, name string) (status int, short bool, err error) {
+	pre, err := bucketPrecondition(r.URL.Query())
+	if err != nil {
+		return 0, false, err
+	}
 
-	return evalReadPrecondition(pre, 0, h.bucketMetageneration(r.Context(), name))
+	status, short = evalReadPrecondition(pre, 0, h.bucketMetageneration(r.Context(), name))
+
+	return status, short, nil
 }
 
 // bucketCreated returns the bucket's creation time.

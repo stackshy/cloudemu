@@ -3,6 +3,8 @@ package gcs_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -329,5 +331,250 @@ func TestSDKGCSDeleteBucketWithNoncurrentVersions(t *testing.T) {
 
 	if err := bucket.Delete(ctx); err == nil {
 		t.Errorf("bucket.Delete succeeded but noncurrent versions remain; expected not-empty error")
+	}
+}
+
+// TestResumableInitUnknownBucket: a session cannot be started in a bucket that
+// does not exist, on the plain upload path or gcloud's.
+func TestResumableInitUnknownBucket(t *testing.T) {
+	g := newRawGCS(t)
+	g.createBucket("real-bucket")
+
+	for _, prefix := range []string{"", "/resumable"} {
+		path := func(bucket string) string {
+			return prefix + "/upload/storage/v1/b/" + bucket + "/o?uploadType=resumable&name=x.txt"
+		}
+
+		status, hdr, body := g.do(http.MethodPost, path("no-such-bucket"), "{}")
+		if status != http.StatusNotFound || hdr.Get("Location") != "" {
+			t.Errorf("unknown bucket: %d, Location %q; want 404 and none", status, hdr.Get("Location"))
+		}
+
+		if !strings.Contains(body, `"reason":"notFound"`) || !strings.Contains(body, "no-such-bucket") {
+			t.Errorf("unknown bucket: body %s", body)
+		}
+
+		if status, hdr, _ = g.do(http.MethodPost, path("real-bucket"), "{}"); status != http.StatusOK || hdr.Get("Location") == "" {
+			t.Errorf("existing bucket: %d, Location %q; want 200 and a session", status, hdr.Get("Location"))
+		}
+	}
+}
+
+// TestResumableChunkMustMatchContentRange: a chunk whose body is not as long as
+// its Content-Range says is refused and stores nothing, so the session can go on.
+func TestResumableChunkMustMatchContentRange(t *testing.T) {
+	g := newRawGCS(t)
+	g.createBucket("len-bucket")
+
+	_, hdr, _ := g.do(http.MethodPost, "/upload/storage/v1/b/len-bucket/o?uploadType=resumable&name=f.bin", "{}")
+	session := hdr.Get("Location")
+
+	steps := []struct {
+		contentRange, body string
+		status             int
+		stored             string // Range header of the answer
+	}{
+		{"bytes 0-9/10", "01234", http.StatusBadRequest, ""},
+		{"bytes */10", "0123456789", http.StatusBadRequest, ""},
+		{"bytes 0-10/10", "0123456789X", http.StatusBadRequest, ""},
+		{"bytes */10", "", http.StatusPermanentRedirect, ""},
+		{"bytes 0-4/10", "01234", http.StatusPermanentRedirect, "bytes=0-4"},
+		{"bytes 5-9/10", "56789XYZ", http.StatusBadRequest, ""},
+		{"bytes */3", "", http.StatusBadRequest, ""},
+		{"bytes */10", "", http.StatusPermanentRedirect, "bytes=0-4"},
+		{"bytes 5-9/10", "56789", http.StatusOK, ""},
+	}
+
+	for _, s := range steps {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodPut, session, strings.NewReader(s.body))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		req.Header.Set("Content-Range", s.contentRange)
+
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		raw, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+
+		if resp.StatusCode != s.status || resp.Header.Get("Range") != s.stored {
+			t.Fatalf("%s with %d bytes: %d Range %q (%s), want %d %q",
+				s.contentRange, len(s.body), resp.StatusCode, resp.Header.Get("Range"), raw, s.status, s.stored)
+		}
+
+		if s.status == http.StatusBadRequest && !strings.Contains(string(raw), s.contentRange) {
+			t.Errorf("%s: error does not name the range: %s", s.contentRange, raw)
+		}
+	}
+
+	if _, _, got := g.do(http.MethodGet, "/storage/v1/b/len-bucket/o/f.bin?alt=media", ""); got != "0123456789" {
+		t.Errorf("stored object = %q, want 0123456789", got)
+	}
+}
+
+// listNames returns the object names and prefixes of an objects.list request.
+func listNames(g *rawGCS, bucket, query string) (items, prefixes []string) {
+	g.t.Helper()
+
+	status, _, body := g.do(http.MethodGet, "/storage/v1/b/"+bucket+"/o?"+query, "")
+	if status != http.StatusOK {
+		g.t.Fatalf("list %s: %d %s", query, status, body)
+	}
+
+	var res struct {
+		Items    []struct{ Name string }
+		Prefixes []string
+	}
+
+	if err := json.Unmarshal([]byte(body), &res); err != nil {
+		g.t.Fatalf("list %s: %v", query, err)
+	}
+
+	for _, it := range res.Items {
+		items = append(items, it.Name)
+	}
+
+	return items, res.Prefixes
+}
+
+// TestListObjectsFilters checks startOffset, endOffset, matchGlob and
+// includeTrailingDelimiter on a live and on a versions=true listing.
+func TestListObjectsFilters(t *testing.T) {
+	g := newRawGCS(t)
+	g.createBucket("list-filters")
+
+	for _, name := range []string{"a/1.txt", "b/1.txt", "c.txt", "d/", "d/e/2.log"} {
+		g.upload("list-filters", name, "x")
+	}
+
+	for _, tc := range []struct {
+		query           string
+		items, prefixes string
+	}{
+		{"startOffset=b/", "b/1.txt c.txt d/ d/e/2.log", ""},
+		{"endOffset=c.txt", "a/1.txt b/1.txt", ""},
+		{"startOffset=b/&endOffset=c.txt", "b/1.txt", ""},
+		{"startOffset=b/&delimiter=/", "c.txt", "b/ d/"},
+		{"delimiter=/", "c.txt", "a/ b/ d/"},
+		{"delimiter=/&includeTrailingDelimiter=true", "c.txt d/", "a/ b/ d/"},
+		{"matchGlob=**/*.txt", "a/1.txt b/1.txt c.txt", ""},
+		{"matchGlob=*.txt", "c.txt", ""},
+		{"matchGlob=**.txt&startOffset=b", "b/1.txt c.txt", ""},
+		{"matchGlob=**.log&prefix=d/", "d/e/2.log", ""},
+		{"matchGlob=**/&delimiter=/", "", "a/ b/ d/ d/e/"},
+		{"matchGlob=*&delimiter=/", "c.txt", ""},
+	} {
+		for _, versions := range []string{"", "&versions=true"} {
+			items, prefixes := listNames(g, "list-filters", tc.query+versions)
+			if got := strings.Join(items, " "); got != tc.items {
+				t.Errorf("%s: items = %q, want %q", tc.query+versions, got, tc.items)
+			}
+
+			if got := strings.Join(prefixes, " "); got != tc.prefixes {
+				t.Errorf("%s: prefixes = %q, want %q", tc.query+versions, got, tc.prefixes)
+			}
+		}
+	}
+
+	for _, query := range []string{
+		"matchGlob=*.txt&delimiter=-", "matchGlob=%7Ba/b,c%7D", "matchGlob=" + strings.Repeat("a", 1025),
+	} {
+		status, _, body := g.do(http.MethodGet, "/storage/v1/b/list-filters/o?"+query, "")
+		if status != http.StatusBadRequest || !strings.Contains(body, `"reason":"invalidParameter"`) ||
+			!strings.Contains(body, "matchGlob") {
+			t.Errorf("%.40s: got %d %s, want 400 invalidParameter naming matchGlob", query, status, body)
+		}
+	}
+}
+
+// TestSDKGCSListFilters pages a filtered listing through the real SDK.
+func TestSDKGCSListFilters(t *testing.T) {
+	ctx := context.Background()
+	bucket := newGCSTestClient(t).Bucket("sdk-list-filters")
+
+	if err := bucket.Create(ctx, "p", nil); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	for _, name := range []string{"a/obj1", "b/obj1", "b/obj2", "c/obj1", "d/obj1"} {
+		writeGCSObject(t, ctx, bucket, name, []byte("x"))
+	}
+
+	it := bucket.Objects(ctx, &storage.Query{MatchGlob: "**obj1", StartOffset: "b/", EndOffset: "d/"})
+	it.PageInfo().MaxSize = 1
+
+	var names []string
+
+	for {
+		attrs, err := it.Next()
+		if errors.Is(err, iterator.Done) {
+			break
+		}
+
+		if err != nil {
+			t.Fatalf("Next: %v", err)
+		}
+
+		names = append(names, attrs.Name)
+	}
+
+	if got := strings.Join(names, " "); got != "b/obj1 c/obj1" {
+		t.Errorf("names = %q, want %q", got, "b/obj1 c/obj1")
+	}
+}
+
+// TestListMaxResultsValidation checks maxResults, an unsigned 32-bit integer, on
+// buckets.list and objects.list.
+func TestListMaxResultsValidation(t *testing.T) {
+	g := newRawGCS(t)
+	g.createBucket("max-results")
+	g.upload("max-results", "a", "x")
+	g.upload("max-results", "b", "x")
+
+	for _, list := range []string{"/storage/v1/b?project=p", "/storage/v1/b/max-results/o?prefix="} {
+		for _, bad := range []string{"-1", "abc", "1.5", "4294967296"} {
+			status, _, body := g.do(http.MethodGet, list+"&maxResults="+bad, "")
+			if status != http.StatusBadRequest || !strings.Contains(body, `"reason":"invalidParameter"`) ||
+				!strings.Contains(body, "maxResults") || !strings.Contains(body, "'"+bad+"'") {
+				t.Errorf("%s maxResults=%s: got %d %s, want 400 invalidParameter", list, bad, status, body)
+			}
+		}
+
+		for _, good := range []string{"", "1", "1000", "5000", "4294967295"} {
+			if status, _, body := g.do(http.MethodGet, list+"&maxResults="+good, ""); status != http.StatusOK {
+				t.Errorf("%s maxResults=%s: got %d %s, want 200", list, good, status, body)
+			}
+		}
+	}
+
+	if items, _ := listNames(g, "max-results", "maxResults=1"); len(items) != 1 {
+		t.Errorf("maxResults=1 returned %v, want one object", items)
+	}
+}
+
+// TestResumableInitMalformedMetadata checks that a resumable session does not
+// start from a metadata body that is not a JSON object, while a missing body
+// stays valid.
+func TestResumableInitMalformedMetadata(t *testing.T) {
+	g := newRawGCS(t)
+	g.createBucket("resumable-json")
+
+	const path = "/upload/storage/v1/b/resumable-json/o?uploadType=resumable&name=k"
+
+	for _, bad := range []string{"{not json", `{"metadata":`, `["k"]`} {
+		status, hdr, body := g.do(http.MethodPost, path, bad)
+		if status != http.StatusBadRequest || !strings.Contains(body, `"reason":"parseError"`) || hdr.Get("Location") != "" {
+			t.Errorf("body %q: got %d %s (Location %q), want 400 parseError", bad, status, body, hdr.Get("Location"))
+		}
+	}
+
+	for _, good := range []string{"", " \n", `{"contentType":"text/plain"}`} {
+		if status, hdr, body := g.do(http.MethodPost, path, good); status != http.StatusOK || hdr.Get("Location") == "" {
+			t.Errorf("body %q: got %d %s, want 200 with a session URI", good, status, body)
+		}
 	}
 }

@@ -1,11 +1,196 @@
 package gcs
 
 import (
+	"encoding/json"
+	"maps"
 	"net/http"
+	"regexp"
+	"slices"
+	"strings"
+	"unicode/utf8"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
+
+// maxBucketLabels is the most labels one bucket accepts.
+const maxBucketLabels = 64
+
+// The label rules of https://cloud.google.com/storage/docs/tags-and-labels:
+// at most 63 lowercase or international letters, digits, underscores and
+// dashes; a key is not empty and starts with a letter.
+var (
+	labelKeyPattern   = regexp.MustCompile(`^[\p{Ll}\p{Lo}][\p{Ll}\p{Lo}\p{N}_-]{0,62}$`)
+	labelValuePattern = regexp.MustCompile(`^[\p{Ll}\p{Lo}\p{N}_-]{0,63}$`)
+)
+
+// validateLabels checks a bucket's complete label set.
+func validateLabels(labels map[string]string) error {
+	if len(labels) > maxBucketLabels {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"A bucket can have at most %d labels, got %d.", maxBucketLabels, len(labels))
+	}
+
+	for _, k := range slices.Sorted(maps.Keys(labels)) {
+		if !labelKeyPattern.MatchString(k) {
+			return cerrors.Newf(cerrors.InvalidArgument, "Invalid label key %q: a key must start with a lowercase letter "+
+				"and contain at most 63 lowercase letters, digits, underscores or dashes.", k)
+		}
+
+		if v := labels[k]; !labelValuePattern.MatchString(v) {
+			return cerrors.Newf(cerrors.InvalidArgument, "Invalid value %q for label %q: a value can contain "+
+				"at most 63 lowercase letters, digits, underscores or dashes.", v, k)
+		}
+	}
+
+	return nil
+}
+
+// validateStorageClass checks the storage class a write asks for; empty selects
+// the bucket's default. The names are those of
+// https://cloud.google.com/storage/docs/storage-classes, legacy ones included,
+// in any case: Google's own examples send "nearline".
+func validateStorageClass(class string) error {
+	switch strings.ToUpper(class) {
+	case "", gcsDefaultStorageClass, "NEARLINE", "COLDLINE", "ARCHIVE", "RAPID",
+		"MULTI_REGIONAL", "REGIONAL", "DURABLE_REDUCED_AVAILABILITY":
+		return nil
+	default:
+		return cerrors.Newf(cerrors.InvalidArgument, "Invalid storage class: '%s'", class)
+	}
+}
+
+// ValidateStorageClassGCS checks the default storage class of a bucket request
+// before any of the request is applied.
+func (*Mock) ValidateStorageClassGCS(class string) error {
+	return validateStorageClass(class)
+}
+
+// zoneSuffixPattern is what follows the region in a zone code: "-A", or "-AI1A"
+// for an AI zone.
+var zoneSuffixPattern = regexp.MustCompile(`-(?:AI\d+)?[A-Z]$`)
+
+// validateLocation checks a bucket's upper case location code; empty selects
+// the default. The codes are those of
+// https://cloud.google.com/storage/docs/locations.
+func validateLocation(code string) error {
+	if code == "" || isMultiRegionCode(code) || isRegionCode(zoneSuffixPattern.ReplaceAllString(code, "")) {
+		return nil
+	}
+
+	return cerrors.Newf(cerrors.InvalidArgument, "The specified location constraint is not valid: '%s'", code)
+}
+
+// isMultiRegionCode reports whether code names a multi-region, a predefined
+// dual-region or the area of a configurable dual-region.
+func isMultiRegionCode(code string) bool {
+	switch code {
+	case "ASIA", "EU", "US",
+		"ASIA1", "EUR4", "EUR5", "EUR7", "EUR8", "NAM4",
+		"AU", "CA", "DE", "IN", "IT":
+		return true
+	default:
+		return false
+	}
+}
+
+func isRegionCode(code string) bool {
+	switch code {
+	case "AFRICA-SOUTH1",
+		"ASIA-EAST1", "ASIA-EAST2", "ASIA-NORTHEAST1", "ASIA-NORTHEAST2", "ASIA-NORTHEAST3",
+		"ASIA-SOUTH1", "ASIA-SOUTH2", "ASIA-SOUTHEAST1", "ASIA-SOUTHEAST2", "ASIA-SOUTHEAST3",
+		"AUSTRALIA-SOUTHEAST1", "AUSTRALIA-SOUTHEAST2",
+		"EUROPE-CENTRAL2", "EUROPE-NORTH1", "EUROPE-NORTH2", "EUROPE-SOUTHWEST1",
+		"EUROPE-WEST1", "EUROPE-WEST2", "EUROPE-WEST3", "EUROPE-WEST4", "EUROPE-WEST6",
+		"EUROPE-WEST8", "EUROPE-WEST9", "EUROPE-WEST10", "EUROPE-WEST12",
+		"ME-CENTRAL1", "ME-CENTRAL2", "ME-WEST1",
+		"NORTHAMERICA-NORTHEAST1", "NORTHAMERICA-NORTHEAST2", "NORTHAMERICA-SOUTH1",
+		"SOUTHAMERICA-EAST1", "SOUTHAMERICA-WEST1",
+		"US-CENTRAL1", "US-EAST1", "US-EAST4", "US-EAST5", "US-SOUTH1",
+		"US-WEST1", "US-WEST2", "US-WEST3", "US-WEST4":
+		return true
+	default:
+		return false
+	}
+}
+
+// iamRolePattern matches a predefined or basic role and a custom role of a
+// project or organization, the role names of
+// https://cloud.google.com/iam/docs/roles-overview.
+var iamRolePattern = regexp.MustCompile(`^(?:(?:projects|organizations)/[^/\s]+/)?roles/[A-Za-z0-9_.]+$`)
+
+// validateIAMBindings checks the role and members of every binding in a bucket
+// IAM policy document.
+func validateIAMBindings(policyJSON []byte) error {
+	var policy struct {
+		Bindings []struct {
+			Role    string   `json:"role"`
+			Members []string `json:"members"`
+		} `json:"bindings"`
+	}
+
+	if err := json.Unmarshal(policyJSON, &policy); err != nil {
+		return cerrors.Newf(cerrors.InvalidArgument, "invalid IAM policy document: %v", err)
+	}
+
+	for _, b := range policy.Bindings {
+		if !iamRolePattern.MatchString(b.Role) {
+			return cerrors.Newf(cerrors.InvalidArgument, "Invalid role '%s': a role has the form roles/ROLE, "+
+				"projects/PROJECT_ID/roles/ROLE or organizations/ORG_ID/roles/ROLE.", b.Role)
+		}
+
+		if err := resourceiam.CheckMembers(b.Members); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+const (
+	// maxObjectNameBytes is the longest object name, in UTF-8 bytes.
+	maxObjectNameBytes = 1024
+	// acmeChallengePrefix is the one name prefix GCS reserves.
+	acmeChallengePrefix = ".well-known/acme-challenge/"
+)
+
+// validateObjectName applies the naming rules of
+// https://cloud.google.com/storage/docs/objects#naming to a new object's name.
+func validateObjectName(name string) error {
+	var reason string
+
+	switch {
+	case name == "" || len(name) > maxObjectNameBytes:
+		reason = "a name must be 1 to 1024 bytes long"
+	case !utf8.ValidString(name):
+		reason = "a name must be valid UTF-8"
+	case name == "." || name == "..":
+		reason = "a name cannot be '.' or '..'"
+	case strings.ContainsAny(name, "\r\n"):
+		reason = "a name cannot contain carriage return or line feed characters"
+	case strings.HasPrefix(name, acmeChallengePrefix):
+		reason = "a name cannot start with '" + acmeChallengePrefix + "'"
+	default:
+		return nil
+	}
+
+	return cerrors.Newf(cerrors.InvalidArgument, "Invalid object name: %q: %s.", name, reason)
+}
+
+// validateNewObject checks the name and storage class of an object write; nil
+// attrs name no storage class.
+func validateNewObject(key string, attrs *driver.GCSObjectAttrs) error {
+	if err := validateObjectName(key); err != nil {
+		return err
+	}
+
+	if attrs == nil {
+		return nil
+	}
+
+	return validateStorageClass(attrs.StorageClass)
+}
 
 // verifyChecksums rejects an upload whose declared MD5 or CRC32C does not match
 // the received bytes.

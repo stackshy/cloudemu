@@ -84,3 +84,34 @@ func (g *rawGCS) upload(bucket, object, data string) {
 		g.t.Fatalf("upload %s: %d %s", object, status, body)
 	}
 }
+
+// send sends a bodyless request with exactly the given headers, so the client
+// neither adds Accept-Encoding nor decompresses the answer by itself.
+func (g *rawGCS) send(method, path string, headers map[string]string) (*http.Response, string) {
+	g.t.Helper()
+
+	req, err := http.NewRequestWithContext(context.Background(), method, g.url+path, http.NoBody)
+	if err != nil {
+		g.t.Fatalf("new request: %v", err)
+	}
+
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+
+	client := &http.Client{Transport: &http.Transport{DisableCompression: true, DisableKeepAlives: true}}
+
+	resp, err := client.Do(req)
+	if err != nil {
+		g.t.Fatalf("%s %s: %v", method, path, err)
+	}
+
+	defer resp.Body.Close()
+
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		g.t.Fatalf("read %s %s: %v", method, path, err)
+	}
+
+	return resp, string(raw)
+}
