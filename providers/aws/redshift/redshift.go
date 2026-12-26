@@ -122,6 +122,10 @@ type Mock struct {
 	eventSubs        *memstore.Store[EventSubscription]
 	tagsByARN        map[string]map[string]string // ResourceName (ARN) -> tags
 
+	// engineDatabases holds what a cluster's real database was made with, by
+	// cluster id, to make it again after a restore.
+	engineDatabases *memstore.Store[engineDatabase]
+
 	// clusterSettle overlays a transient creating/modifying window (keyed by
 	// cluster id) over a cluster's stored "available" state so create/modify report
 	// the real Redshift intermediate state before settling. It is a no-op unless
@@ -143,6 +147,7 @@ func New(opts *config.Options) *Mock {
 		parameterGroups:  memstore.New[ParameterGroup](),
 		subnetGroups:     memstore.New[SubnetGroup](),
 		eventSubs:        memstore.New[EventSubscription](),
+		engineDatabases:  memstore.New[engineDatabase](),
 		clusterSettle:    settle.NewSet(),
 		opts:             opts,
 	}
@@ -760,6 +765,8 @@ func (m *Mock) provisionEngine(ctx context.Context, cluster *rdbdriver.Cluster, 
 		return err
 	}
 
+	m.engineDatabases.Set(cfg.ID, engineDatabase{Name: dbName, Password: cfg.MasterUserPassword})
+
 	if shared.Endpoint != "" {
 		cluster.Endpoint = shared.Endpoint
 		cluster.Port = shared.Port
@@ -819,7 +826,17 @@ func (m *Mock) rotatePassword(ctx context.Context, id string, input *rdbdriver.M
 
 	inst := rdbdriver.Instance{ID: cluster.ID, Engine: cluster.Engine, DBName: cluster.DatabaseName, MasterUsername: cluster.MasterUsername}
 
-	return dbengine.RotatePassword(ctx, m.opts.DatabaseEngine, &inst, input.MasterUserPassword)
+	if err := dbengine.RotatePassword(ctx, m.opts.DatabaseEngine, &inst, input.MasterUserPassword); err != nil {
+		return err
+	}
+
+	m.engineDatabases.Update(id, func(db engineDatabase) engineDatabase {
+		db.Password = input.MasterUserPassword
+
+		return db
+	})
+
+	return nil
 }
 
 // checkModify returns the cluster input may be applied to.
@@ -1019,6 +1036,7 @@ func (m *Mock) DeleteCluster(ctx context.Context, id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.clusters.Delete(id)
+	m.engineDatabases.Delete(id)
 	delete(m.tagsByARN, cluster.ARN)
 	m.clusterSettle.Clear(id)
 
