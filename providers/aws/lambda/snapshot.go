@@ -125,20 +125,12 @@ func (m *Mock) Snapshot(_ context.Context, o snapshot.Options) (snapshot.Frozen,
 		}
 	}
 
-	contents := make(map[string]map[int]memstore.Body, m.layers.Len())
-
-	if m.layers.Len() > 0 {
-		snap.Layers = make(map[string]*layerSnapshot, m.layers.Len())
-
-		for name, ld := range m.layers.All() {
-			ls, err := snapshotLayer(ld)
-			if err != nil {
-				return nil, err
-			}
-
-			snap.Layers[name], contents[name] = ls, ld.content
-		}
+	layers, contents, err := m.snapshotLayers()
+	if err != nil {
+		return nil, err
 	}
+
+	snap.Layers = layers
 
 	mappings, err := m.mappings.Snapshot()
 	if err != nil {
@@ -160,18 +152,45 @@ func (m *Mock) Snapshot(_ context.Context, o snapshot.Options) (snapshot.Frozen,
 	bodies := &snapshot.Bodies{Options: o}
 
 	if o.IncludeBodies {
-		for name, ls := range snap.Layers {
-			ls.Content = snapshotLayerContent(contents[name], bodies)
-		}
-
-		for name, fs := range snap.Funcs {
-			if fd, ok := m.funcs.Get(name); ok {
-				fs.Code, fs.LayerContents = snapshotPackage(fd.pkg, bodies)
-			}
-		}
+		m.snapshotZips(&snap, contents, bodies)
 	}
 
 	return bodies.Frozen(snap), nil
+}
+
+// snapshotLayers captures every layer without its zips, and returns the zips
+// of each layer by version beside them. The caller holds mu.
+func (m *Mock) snapshotLayers() (map[string]*layerSnapshot, map[string]map[int]memstore.Body, error) {
+	if m.layers.Len() == 0 {
+		return nil, nil, nil
+	}
+
+	layers := make(map[string]*layerSnapshot, m.layers.Len())
+	contents := make(map[string]map[int]memstore.Body, m.layers.Len())
+
+	for name, ld := range m.layers.All() {
+		ls, err := snapshotLayer(ld)
+		if err != nil {
+			return nil, nil, err
+		}
+
+		layers[name], contents[name] = ls, ld.content
+	}
+
+	return layers, contents, nil
+}
+
+// snapshotZips adds the layer and function zips to snap. The caller holds mu.
+func (m *Mock) snapshotZips(snap *lambdaSnapshot, contents map[string]map[int]memstore.Body, bodies *snapshot.Bodies) {
+	for name, ls := range snap.Layers {
+		ls.Content = snapshotLayerContent(contents[name], bodies)
+	}
+
+	for name, fs := range snap.Funcs {
+		if fd, ok := m.funcs.Get(name); ok {
+			fs.Code, fs.LayerContents = snapshotPackage(fd.pkg, bodies)
+		}
+	}
 }
 
 // snapshotLayer captures one layer without the zips of its versions.
@@ -276,18 +295,7 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 		funcs[name] = fd
 	}
 
-	m.mu.Lock()
-	// In-flight engine calls belong to the replaced state: their finalize sees
-	// its reservation gone and does not write over a restored entry.
-	clear(m.engineOps)
-
-	for name := range funcs {
-		m.funcs.Set(name, funcs[name])
-		// Settle windows are not persisted: a restored function reports its
-		// terminal state.
-		m.clearSettle(name)
-	}
-	m.mu.Unlock()
+	m.replaceFuncs(funcs)
 
 	for name, ls := range snap.Layers {
 		ld, err := restoreLayerData(seg, ls)
@@ -311,6 +319,23 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	}
 
 	return nil
+}
+
+// replaceFuncs stores the restored functions.
+func (m *Mock) replaceFuncs(funcs map[string]funcData) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	// In-flight engine calls belong to the replaced state: their finalize sees
+	// its reservation gone and does not write over a restored entry.
+	clear(m.engineOps)
+
+	for name := range funcs {
+		m.funcs.Set(name, funcs[name])
+		// Settle windows are not persisted: a restored function reports its
+		// terminal state.
+		m.clearSettle(name)
+	}
 }
 
 // restoreLayerData rebuilds one layer's *layerData from its snapshot: the

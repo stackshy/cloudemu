@@ -125,7 +125,7 @@ func (s *ClusterState) collectDeploymentsLocked(namespace string) []appsv1.Deplo
 	return items
 }
 
-func (s *ClusterState) getDeployment(req *Request, namespace, name string) (*Result, error) {
+func (s *ClusterState) getDeployment(_ *Request, namespace, name string) (*Result, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 

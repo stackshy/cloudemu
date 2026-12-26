@@ -682,6 +682,7 @@ func newServer(d Drivers, hs []server.Handler, sets authzSets) *server.Server {
 	// that rewritten request. The region stamper does not depend on auth being
 	// on, and adds no request-path change beyond a context value.
 	var authGate func(http.ResponseWriter, *http.Request) (*http.Request, bool)
+
 	if d.EnforceAuth {
 		authorizer := d.Authorizer
 		if authorizer == nil {
