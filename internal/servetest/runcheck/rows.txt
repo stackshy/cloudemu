@@ -37,7 +37,7 @@ realuser-kubectl/other 3
 terraform/aws-inprocess 87
 terraform/aws-serve 109
 terraform/azure 50
-terraform/gcp 60
+terraform/gcp 80
 terraform/k8s 10
 terraform/oci 10
 

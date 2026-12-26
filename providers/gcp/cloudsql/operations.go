@@ -90,12 +90,14 @@ func (m *Mock) restoreBackupOperation(
 		rdsdriver.OperationDetail{Instance: targetInstanceID, BackupRunID: backupRunID})
 }
 
+//nolint:gocritic // hugeParam: a describe function takes the parameters of its method.
 func (m *Mock) createDatabaseOperation(
 	ctx context.Context, cfg rdsdriver.DatabaseConfig, _ *rdsdriver.Database,
 ) (opdriver.Start, bool) {
 	return m.instanceOperation(ctx, opCreateDatabase, cfg.Server)
 }
 
+//nolint:gocritic // hugeParam: a describe function takes the parameters of its method.
 func (m *Mock) updateDatabaseOperation(
 	ctx context.Context, cfg rdsdriver.DatabaseConfig, _ *rdsdriver.Database,
 ) (opdriver.Start, bool) {

@@ -50,9 +50,7 @@ import (
 
 // gcpRows are the GCP and gRPC state round-trip rows (plan 6.1). They use
 // serve's --project-id (the default cloudemu-local, or the one a row passes)
-// and make sure it exists with sdkconfig.EnsureGCPProject first. S76
-// (gcp/operation/firestore-admin) is not here: the createDatabase operation
-// is 404 after every round trip today, so it lands with WS2-47t.
+// and make sure it exists with sdkconfig.EnsureGCPProject first.
 func gcpRows() []servetest.Case {
 	return []servetest.Case{
 		{Name: "gcp/gcs/bucket+object", Create: gcsCreate, Read: gcsRead, Check: gcsCheck, Want: gcsWant()},
@@ -63,10 +61,23 @@ func gcpRows() []servetest.Case {
 		{Name: "gcp/vpc/peering+range", Create: vpcPeeringCreate, Read: vpcPeeringRead, Want: vpcPeeringWant()},
 		{Name: "gcp/operation/gke", Create: gkeOpCreate, Read: gkeOpRead, Want: gkeOpWant()},
 		{Name: "gcp/operation/resourcemanager", Create: crmOpCreate, Read: crmOpRead, Want: crmOpWant()},
+		{
+			Name: "gcp/operation/compute", Create: computeOpCreate, Read: computeOpRead, Want: computeOpWant(),
+		},
+		{
+			Name: "gcp/operation/compute-zone", Create: zoneOpCreate, Read: zoneOpRead, Want: zoneOpWant(),
+		},
 		{Name: "gcp/operation/sql", Create: sqlOpCreate, Read: sqlOpRead, Want: sqlOpWant()},
 		{
 			Name: "gcp/operation/name-not-reused-sql", Create: sqlNamesCreate, Read: sqlNamesRead, Check: sqlNamesCheck,
 			Want: sqlNamesWant(),
+		},
+		{
+			Name: "gcp/operation/firestore-admin", Create: firestoreOpCreate, Read: firestoreOpRead, Want: firestoreOpWant(),
+		},
+		{
+			Name: "gcp/operation/name-not-reused-firestore", Create: firestoreNamesCreate, Read: firestoreNamesRead,
+			Check: firestoreNamesCheck, Want: firestoreNamesWant(),
 		},
 		{
 			Name: "gcp/cloudrun/list-operations", Create: runOpsCreate, Read: runOpsRead, Want: runOpsWant(),
@@ -424,6 +435,131 @@ func firestoreRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (serv
 	return obs, observeProto(obs, "database", db)
 }
 
+const (
+	s76Database  = "rt-fs-op"
+	s103Database = "rt-fs-names"
+)
+
+// createFirestoreDatabase creates a database and returns the name of the
+// operation.
+func createFirestoreDatabase(ctx context.Context, ac *fsadmin.FirestoreAdminClient, id string) (string, error) {
+	op, err := ac.CreateDatabase(ctx, &adminpb.CreateDatabaseRequest{
+		Parent: "projects/" + gcpProject, DatabaseId: id,
+		Database: &adminpb.Database{Type: adminpb.Database_FIRESTORE_NATIVE, LocationId: gcpRegion},
+	})
+	if err != nil {
+		return "", err
+	}
+
+	return op.Name(), nil
+}
+
+func firestoreDatabaseOp(ctx context.Context, e *servetest.Env, id string) (servetest.Ref, error) {
+	if err := gcpEnsureProject(ctx, e.Inst, gcpProject); err != nil {
+		return nil, err
+	}
+
+	ac, err := firestoreAdmin(ctx, e.Inst)
+	if err != nil {
+		return nil, err
+	}
+
+	defer ac.Close()
+
+	name, err := createFirestoreDatabase(ctx, ac, id)
+	if err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"operation": name}, nil
+}
+
+func firestoreOpCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	return firestoreDatabaseOp(ctx, e, s76Database)
+}
+
+// firestoreOpWant is what firestoreOpCreate wrote, as firestoreOpRead reports it.
+func firestoreOpWant() servetest.Observed {
+	return servetest.Observed{
+		"database.name": `"projects/cloudemu-local/databases/rt-fs-op"`, "database.locationId": `"us-central1"`,
+	}
+}
+
+// firestoreOpRead polls the operation: it is done and answers with the database.
+func firestoreOpRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	ac, err := firestoreAdmin(ctx, e.Inst)
+	if err != nil {
+		return nil, err
+	}
+
+	defer ac.Close()
+
+	db, err := ac.CreateDatabaseOperation(r["operation"]).Poll(ctx)
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	if db == nil {
+		return nil, fmt.Errorf("%w: operation %s is not done", errMismatch, r["operation"])
+	}
+
+	obs := servetest.Observed{}
+
+	return obs, observeProto(obs, "database", db)
+}
+
+func firestoreNamesCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	return firestoreDatabaseOp(ctx, e, s103Database)
+}
+
+// firestoreNamesWant is what firestoreNamesCreate wrote, as firestoreNamesRead
+// reports it.
+func firestoreNamesWant() servetest.Observed {
+	return servetest.Observed{"database.name": `"projects/cloudemu-local/databases/rt-fs-names"`}
+}
+
+func firestoreNamesRead(ctx context.Context, e *servetest.Env, _ servetest.Ref) (servetest.Observed, error) {
+	ac, err := firestoreAdmin(ctx, e.Inst)
+	if err != nil {
+		return nil, err
+	}
+
+	defer ac.Close()
+
+	db, err := ac.GetDatabase(ctx, &adminpb.GetDatabaseRequest{Name: "projects/" + gcpProject + "/databases/" + s103Database})
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	obs := servetest.Observed{}
+
+	return obs, observeProto(obs, "database", db)
+}
+
+// firestoreNamesCheck creates more databases: none of their operations may have
+// the last part of the name from before the round trip.
+func firestoreNamesCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) error {
+	ac, err := firestoreAdmin(ctx, e.Inst)
+	if err != nil {
+		return err
+	}
+
+	defer ac.Close()
+
+	names := make([]string, 0, s103Restarts)
+
+	for i := range s103Restarts {
+		name, err := createFirestoreDatabase(ctx, ac, fmt.Sprintf("%s-%d", s103Database, i))
+		if err != nil {
+			return err
+		}
+
+		names = append(names, path.Base(name))
+	}
+
+	return namesNotReused([]string{path.Base(r["operation"])}, names)
+}
+
 const s63Instance = "rt-sql"
 
 func sqlCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
@@ -706,6 +842,116 @@ func sqlPostgres(name string) *sqladmin.DatabaseInstance {
 	return &sqladmin.DatabaseInstance{
 		Name: name, DatabaseVersion: "POSTGRES_15", Region: gcpRegion, Settings: &sqladmin.Settings{Tier: "db-f1-micro"},
 	}
+}
+
+const (
+	s74Network = "rt-op-net"
+	s106Disk   = "rt-op-disk"
+	// s106Zone is a zone no other row uses, so the aggregated list holds only
+	// what this row made there.
+	s106Zone = "europe-west4-b"
+)
+
+func computeService(ctx context.Context, e *servetest.Env) (*compute.Service, error) {
+	return compute.NewService(ctx, gcpOpts(e.Inst, "/compute/v1/")...)
+}
+
+// computeOpCreate inserts a network and keeps the name of its global operation.
+func computeOpCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	if err := gcpEnsureProject(ctx, e.Inst, gcpProject); err != nil {
+		return nil, err
+	}
+
+	svc, err := computeService(ctx, e)
+	if err != nil {
+		return nil, err
+	}
+
+	op, err := svc.Networks.Insert(gcpProject, &compute.Network{
+		Name: s74Network, AutoCreateSubnetworks: false, ForceSendFields: []string{"AutoCreateSubnetworks"},
+	}).Context(ctx).Do()
+	if err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"operation": op.Name}, nil
+}
+
+// computeOpWant is what computeOpCreate wrote, as computeOpRead reports it.
+func computeOpWant() servetest.Observed {
+	return servetest.Observed{"operation": "insert DONE networks/rt-op-net"}
+}
+
+func computeOpRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	svc, err := computeService(ctx, e)
+	if err != nil {
+		return nil, err
+	}
+
+	op, err := svc.GlobalOperations.Get(gcpProject, r["operation"]).Context(ctx).Do()
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	return servetest.Observed{
+		"operation": computeOpLine(op), "operation.id": strconv.FormatUint(op.Id, 10), "operation.insertTime": op.InsertTime,
+	}, nil
+}
+
+// computeOpLine is the operation's type, status and target.
+func computeOpLine(op *compute.Operation) string {
+	target := strings.Split(op.TargetLink, "/")
+
+	return op.OperationType + " " + op.Status + " " + strings.Join(target[max(0, len(target)-2):], "/")
+}
+
+// zoneOpCreate inserts a disk and keeps the name of its zone operation.
+func zoneOpCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	if err := gcpEnsureProject(ctx, e.Inst, gcpProject); err != nil {
+		return nil, err
+	}
+
+	svc, err := computeService(ctx, e)
+	if err != nil {
+		return nil, err
+	}
+
+	op, err := svc.Disks.Insert(gcpProject, s106Zone, &compute.Disk{Name: s106Disk, SizeGb: 10}).Context(ctx).Do()
+	if err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"operation": op.Name}, nil
+}
+
+// zoneOpWant is what zoneOpCreate wrote, as zoneOpRead reports it.
+func zoneOpWant() servetest.Observed {
+	return servetest.Observed{"operation": "insert DONE disks/rt-op-disk", "aggregated": "insert DONE disks/rt-op-disk"}
+}
+
+// zoneOpRead gets the operation in its zone and finds it in the aggregated list.
+func zoneOpRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	svc, err := computeService(ctx, e)
+	if err != nil {
+		return nil, err
+	}
+
+	op, err := svc.ZoneOperations.Get(gcpProject, s106Zone, r["operation"]).Context(ctx).Do()
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	list, err := svc.GlobalOperations.AggregatedList(gcpProject).Context(ctx).Do()
+	if err != nil {
+		return nil, err
+	}
+
+	var listed []string
+	for _, o := range list.Items["zones/"+s106Zone].Operations {
+		listed = append(listed, computeOpLine(o))
+	}
+
+	return servetest.Observed{"operation": computeOpLine(op), "aggregated": strings.Join(listed, ", ")}, nil
 }
 
 // sqlOpCreate inserts an instance and keeps the name of its operation.

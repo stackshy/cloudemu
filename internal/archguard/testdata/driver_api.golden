@@ -1528,6 +1528,19 @@ services/database/driver.Database.UntagResource(context.Context, string, []strin
 services/database/driver.Database.UpdateItem(context.Context, UpdateItemInput) (map[string]any, error)
 services/database/driver.Database.UpdateStreamConfig(context.Context, string, StreamConfig) error
 services/database/driver.Database.UpdateTTL(context.Context, string, TTLConfig) error
+services/database/driver.FirestoreAdmin.CreateFirestoreDatabase(context.Context, FirestoreDatabase) (*FirestoreDatabase, error)
+services/database/driver.FirestoreAdmin.CreateFirestoreIndex(context.Context, FirestoreIndex) (*FirestoreIndex, error)
+services/database/driver.FirestoreAdmin.DeleteFirestoreDatabase(context.Context, string, string, string) (*FirestoreDatabase, error)
+services/database/driver.FirestoreAdmin.DeleteFirestoreIndex(context.Context, string) error
+services/database/driver.FirestoreAdmin.FinishFirestoreTransfer(context.Context, FirestoreTransfer) error
+services/database/driver.FirestoreAdmin.GetFirestoreDatabase(context.Context, string, string) (*FirestoreDatabase, error)
+services/database/driver.FirestoreAdmin.GetFirestoreField(context.Context, FirestoreFieldRef) (*FirestoreField, error)
+services/database/driver.FirestoreAdmin.GetFirestoreIndex(context.Context, string) (*FirestoreIndex, error)
+services/database/driver.FirestoreAdmin.ListFirestoreDatabases(context.Context, string) ([]FirestoreDatabase, error)
+services/database/driver.FirestoreAdmin.ListFirestoreFields(context.Context, string, string, string) ([]FirestoreField, error)
+services/database/driver.FirestoreAdmin.ListFirestoreIndexes(context.Context, string, string, string) ([]FirestoreIndex, error)
+services/database/driver.FirestoreAdmin.UpdateFirestoreDatabase(context.Context, string, string, FirestoreDatabaseUpdate) (*FirestoreDatabase, error)
+services/database/driver.FirestoreAdmin.UpdateFirestoreField(context.Context, FirestoreFieldRef, FirestoreFieldUpdate) (*FirestoreField, error)
 services/database/driver.GlobalTabler.CreateGlobalTable(context.Context, string, []string) (GlobalTableInfo, error)
 services/database/driver.GlobalTabler.DescribeGlobalTable(context.Context, string) (GlobalTableInfo, error)
 services/database/driver.GlobalTabler.ListGlobalTables(context.Context, string) ([]GlobalTableInfo, error)
@@ -3457,6 +3470,7 @@ services/relationaldb/driver.GlobalClusters.DeleteGlobalCluster(context.Context,
 services/relationaldb/driver.GlobalClusters.DescribeGlobalClusters(context.Context, []string) ([]GlobalCluster, error)
 services/relationaldb/driver.GlobalClusters.ModifyGlobalCluster(context.Context, string, string, string) (*GlobalCluster, error)
 services/relationaldb/driver.GlobalClusters.RemoveFromGlobalCluster(context.Context, string, string) (*GlobalCluster, error)
+services/relationaldb/driver.InstanceBackups.DeleteBackupRun(context.Context, string, string) error
 services/relationaldb/driver.ManagedInstances.CreateManagedDatabase(context.Context, ManagedDatabaseConfig) (*ManagedDatabase, error)
 services/relationaldb/driver.ManagedInstances.CreateManagedInstance(context.Context, ManagedInstanceConfig) (*ManagedInstance, error)
 services/relationaldb/driver.ManagedInstances.DeleteManagedDatabase(context.Context, string, string) error
@@ -3517,6 +3531,8 @@ services/relationaldb/driver.RelationalDB.StartInstance(context.Context, string)
 services/relationaldb/driver.RelationalDB.StopCluster(context.Context, string) error
 services/relationaldb/driver.RelationalDB.StopInstance(context.Context, string) error
 services/relationaldb/driver.ReplicaPromotion.PromoteReplica(context.Context, string) error
+services/relationaldb/driver.ReplicaReplication.StartReplica(context.Context, string) error
+services/relationaldb/driver.ReplicaReplication.StopReplica(context.Context, string) error
 services/relationaldb/driver.ScopedDelete.DeleteInstanceInScope(context.Context, string, scope.Scope) error
 services/relationaldb/driver.ServerConnectionPolicies.GetConnectionPolicy(context.Context, string) (string, error)
 services/relationaldb/driver.ServerConnectionPolicies.SetConnectionPolicy(context.Context, string, string) (string, error)

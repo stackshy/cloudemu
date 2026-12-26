@@ -70,6 +70,7 @@ func New(opts *config.Options) *Mock {
 // CreateLoadBalancer creates a new forwarding rule (load balancer).
 //
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
+//cloudemu:operation compute
 func (m *Mock) CreateLoadBalancer(ctx context.Context, cfg driver.LBConfig) (*driver.LBInfo, error) {
 	if cfg.Name == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "load balancer name is required")
@@ -123,6 +124,8 @@ func (m *Mock) CreateLoadBalancer(ctx context.Context, cfg driver.LBConfig) (*dr
 }
 
 // DeleteLoadBalancer deletes a forwarding rule (load balancer) by resource name (ARN).
+//
+//cloudemu:operation compute
 func (m *Mock) DeleteLoadBalancer(ctx context.Context, arn string) error {
 	var lb driver.LBInfo
 
@@ -172,6 +175,7 @@ func (m *Mock) DescribeLoadBalancers(ctx context.Context, arns []string) ([]driv
 // CreateTargetGroup creates a new backend service (target group).
 //
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
+//cloudemu:operation compute
 func (m *Mock) CreateTargetGroup(ctx context.Context, cfg driver.TargetGroupConfig) (*driver.TargetGroupInfo, error) {
 	if cfg.Name == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "backend service name is required")
@@ -215,6 +219,8 @@ func (m *Mock) CreateTargetGroup(ctx context.Context, cfg driver.TargetGroupConf
 }
 
 // DeleteTargetGroup deletes a backend service (target group) by resource name (ARN).
+//
+//cloudemu:operation compute
 func (m *Mock) DeleteTargetGroup(_ context.Context, arn string) error {
 	if !m.tgs.Delete(arn) {
 		return cerrors.Newf(cerrors.NotFound, "backend service %q not found", arn)

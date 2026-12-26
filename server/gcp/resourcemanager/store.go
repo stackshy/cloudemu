@@ -15,6 +15,15 @@ const (
 	stateActive          = rm.StateActive
 	stateDeleteRequested = rm.StateDeleteRequested
 
+	opService   = rm.OperationService
+	noOperation = rm.NoOperation
+	opV1Create  = rm.OperationV1Create
+	opCreate    = rm.OperationCreate
+	opUpdate    = rm.OperationUpdate
+	opDelete    = rm.OperationDelete
+	opUndelete  = rm.OperationUndelete
+	opMove      = rm.OperationMove
+
 	minProjectIDLen = 6
 	maxProjectIDLen = 30
 	minNameLen      = 4
@@ -92,7 +101,7 @@ func (s *store) create(in *project, op string) (*operation, *apiError) {
 	return rec, wireErr(err)
 }
 
-func (s *store) update(id, op string, apply func(*project)) (*project, *operation, *apiError) {
+func (s *store) update(id, op string, apply func(*project)) (p *project, rec *operation, apiErr *apiError) {
 	p, rec, err := s.m.Update(id, op, apply)
 
 	return p, rec, wireErr(err)

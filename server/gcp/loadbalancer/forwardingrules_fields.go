@@ -213,8 +213,7 @@ func (h *Handler) setForwardingRuleLabels(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	h.mutateForwardingRule(w, r, rp, actionSetLabels,
-		"Labels fingerprint either invalid or resource labels have changed",
+	h.mutateForwardingRule(w, r, rp, "Labels fingerprint either invalid or resource labels have changed",
 		func(lb *lbdriver.LBInfo) (bool, error) {
 			var cur map[string]string
 
@@ -245,8 +244,7 @@ func (h *Handler) patchForwardingRule(w http.ResponseWriter, r *http.Request, rp
 		return
 	}
 
-	h.mutateForwardingRule(w, r, rp, "patch",
-		"Fingerprint either invalid or resource has changed",
+	h.mutateForwardingRule(w, r, rp, "Fingerprint either invalid or resource has changed",
 		func(lb *lbdriver.LBInfo) (bool, error) {
 			if req.Fingerprint != "" && !providerlb.SameFingerprint(req.Fingerprint, generationFingerprint(lb.Name, lb.Tags, frGenerationTag)) {
 				return false, errStaleFingerprint
@@ -292,7 +290,7 @@ func (h *Handler) setForwardingRuleTarget(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	h.mutateForwardingRule(w, r, rp, actionSetTarget, "Fingerprint either invalid or resource has changed",
+	h.mutateForwardingRule(w, r, rp, "Fingerprint either invalid or resource has changed",
 		func(lb *lbdriver.LBInfo) (bool, error) {
 			return setTagIfChanged(lb.Tags, frTargetTag, req.Target), nil
 		})
@@ -335,7 +333,7 @@ func setTagIfChanged(tags map[string]string, key, value string) bool {
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) mutateForwardingRule(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath,
-	opType, staleMsg string, mutate func(*lbdriver.LBInfo) (bool, error),
+	staleMsg string, mutate func(*lbdriver.LBInfo) (bool, error),
 ) {
 	patcher, ok := h.lb.(lbdriver.GCPForwardingRulePatcher)
 	if !ok {
@@ -370,8 +368,5 @@ func (h *Handler) mutateForwardingRule(w http.ResponseWriter, r *http.Request, r
 		return
 	}
 
-	op := h.ops.RecordDone(hostOf(r), rp.Project, rp.Scope, rp.ScopeName,
-		resourceForwardingRules, rp.ResourceName, opType)
-
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }

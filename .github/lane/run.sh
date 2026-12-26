@@ -17,7 +17,7 @@ else
     case "$l" in ''|'#'*) continue;; esac
     if [ "$l" = "go vet ./..." ] && [ -f "$RUNNER_TEMP/lane/affected.py" ]; then   # the join and CI vet the whole tree
       python3 "$RUNNER_TEMP/lane/affected.py" "$(cat "$RUNNER_TEMP/lane/base")" > "$RUNNER_TEMP/vet.txt" 2> "$RUNNER_TEMP/vet.why"
-      LABEL="go vet ./... (changed packages and all their users: $(head -1 "$RUNNER_TEMP/vet.why"))"; one "$LABEL" xargs go vet < "$RUNNER_TEMP/vet.txt"; continue
+      LABEL="go vet ./... (only changed packages: $(head -1 "$RUNNER_TEMP/vet.why"))"; one "$LABEL" xargs go vet < "$RUNNER_TEMP/vet.txt"; continue
     fi
     LABEL="${l:0:220}"; one "$l" bash -eo pipefail -c "$l" < /dev/null
   done < "$2"

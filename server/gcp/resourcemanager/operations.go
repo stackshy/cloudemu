@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"net/http"
 
-	rm "github.com/stackshy/cloudemu/v2/providers/gcp/resourcemanager"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
@@ -24,11 +23,11 @@ const (
 
 // v3MetaTypes names the metadata message of each v3 operation type.
 var v3MetaTypes = map[string]string{ //nolint:gochecknoglobals // read-only lookup table
-	rm.OperationCreate:   "CreateProjectMetadata",
-	rm.OperationUpdate:   "UpdateProjectMetadata",
-	rm.OperationDelete:   "DeleteProjectMetadata",
-	rm.OperationUndelete: "UndeleteProjectMetadata",
-	rm.OperationMove:     "MoveProjectMetadata",
+	opCreate:   "CreateProjectMetadata",
+	opUpdate:   "UpdateProjectMetadata",
+	opDelete:   "DeleteProjectMetadata",
+	opUndelete: "UndeleteProjectMetadata",
+	opMove:     "MoveProjectMetadata",
 }
 
 // OperationRenderer renders the messages of a project operation: the project as
@@ -42,12 +41,12 @@ func (OperationRenderer) RenderOperationResult(op *opdriver.Operation) (response
 		return nil, nil, err
 	}
 
-	if op.Type == rm.OperationV1Create {
+	if op.Type == opV1Create {
 		return typed(toV1(&p), v1ProjectType, creationStatus(&p), v1CreationType)
 	}
 
 	meta := map[string]any{}
-	if op.Type == rm.OperationCreate {
+	if op.Type == opCreate {
 		meta = creationStatus(&p)
 	}
 
@@ -86,7 +85,7 @@ func (h *Handler) getOperation(w http.ResponseWriter, r *http.Request, rt route)
 
 	if h.ops != nil {
 		op, err := h.ops.GetOperation(r.Context(), name)
-		if err == nil && op.Service == rm.OperationService {
+		if err == nil && op.Service == opService {
 			writeOperation(w, op)
 			return
 		}

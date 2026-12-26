@@ -577,13 +577,11 @@ func handlers(d Drivers) ([]server.Handler, *oauth.Store, *iam.Handler) {
 		kafkaH.SetOperationRegistry(opsReg)
 	}
 
-	// Shared compute-operation registry. The compute handler's /operations route
-	// serves every compute#operation poll (its own, plus the networks and load-
-	// balancing handlers', which mint compute operations but have no operations
-	// route of their own). Sharing one registry lets an Insert/Delete poll resolve
-	// a real operation and 404 a name that was never issued, uniformly across the
-	// three handlers.
-	computeOps := gcprest.NewOperationRegistry()
+	// The compute, networking and load balancing providers record compute
+	// operations in one place, and one handler serves their polls.
+	if d.Operations != nil {
+		hs = append(hs, compute.NewOperations(d.Operations))
+	}
 
 	var computeH *compute.Handler
 
@@ -593,7 +591,6 @@ func handlers(d Drivers) ([]server.Handler, *oauth.Store, *iam.Handler) {
 		// d.Networking (may be nil) lets insert allocate the instance's private
 		// networkIP from the referenced subnetwork's CIDR.
 		computeH = compute.New(d.Compute, d.Networking)
-		computeH.SetOperationRegistry(computeOps)
 		computeH.SetIAMStore(iamStore)
 		hs = append(hs, computeH)
 	}
@@ -602,7 +599,6 @@ func handlers(d Drivers) ([]server.Handler, *oauth.Store, *iam.Handler) {
 		// d.Compute (may be nil) lets the subnetwork delete guard reject removing a
 		// subnet that still has instances.
 		netH = vpc.New(d.Networking, d.Compute)
-		netH.SetOperationRegistry(computeOps)
 		netH.SetIAMStore(iamStore)
 		hs = append(hs, netH)
 	}
@@ -621,12 +617,9 @@ func handlers(d Drivers) ([]server.Handler, *oauth.Store, *iam.Handler) {
 	// instances / operations / disks / snapshots / images and networks claims
 	// networks / subnetworks / firewalls. gcprest.ParsePath keys dispatch on the
 	// resource-type segment, so first-match-wins routing is unambiguous and
-	// registration order relative to those two is unconstrained. Mutating LB ops
-	// return operation envelopes the SDK polls via the compute handler's
-	// /global/operations route.
+	// registration order relative to those two is unconstrained.
 	if d.LB != nil {
 		lbH := lbsrv.New(d.LB)
-		lbH.SetOperationRegistry(computeOps)
 		lbH.SetIAMStore(iamStore)
 		lbH.SetNetworking(d.Networking)
 
@@ -1297,6 +1290,10 @@ func handlers(d Drivers) ([]server.Handler, *oauth.Store, *iam.Handler) {
 		// and defers .../documents to the data plane. First-match-wins keeps the
 		// two disjoint on one server (google_firestore_database provisions via the
 		// admin handler; app document reads/writes hit the data plane).
+		if d.Operations != nil {
+			hs = append(hs, firestore.NewOperations(d.Operations))
+		}
+
 		data := firestore.New(d.Firestore, firestore.WithClock(d.Clock))
 		hs = append(hs, firestore.NewAdmin(firestore.WithData(data), firestore.WithObjectStore(d.Storage)))
 		hs = append(hs, data)

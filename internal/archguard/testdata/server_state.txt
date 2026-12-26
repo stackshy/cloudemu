@@ -150,17 +150,11 @@ server/gcp/cloudasset.Handler.operations	debt	C1	WS2-27
 server/gcp/clouddns.Handler.opSeq	debt	A3	WS2-10
 server/gcp/cloudfunctions.Handler.mu	lock	G1	WS2-64
 server/gcp/eventarc.Handler.createMu	lock	G1	WS2-59
-server/gcp/firestore.AdminHandler.databases	debt	A1	WS2-47
-server/gcp/firestore.AdminHandler.fields	debt	A1	WS2-47
-server/gcp/firestore.AdminHandler.indexes	debt	A1	WS2-47
-server/gcp/firestore.AdminHandler.opSeq	debt	C1	WS2-47
-server/gcp/firestore.AdminHandler.ops	debt	C1	WS2-47
 server/gcp/firestore.Handler.commitMu	lock	G1	WS2-63
 server/gcp/firestore.Handler.lastCommit	debt	G1	WS2-63
 server/gcp/firestore.Handler.timeMu	lock	G1	WS2-63
 server/gcp/firestore.transactionRegistry.mu	debt	G1	WS2-63
 server/gcp/firestore.transactionRegistry.state	debt	G1	WS2-63
-server/gcp/firestore/admin.go:NewAdmin:memstore.New	debt	A1	WS2-47	4
 server/gcp/lro.Registry.mu	debt	C1	WS2-09
 server/gcp/lro.Registry.ops	debt	C1	WS2-09
 server/gcp/oauth.Store.mu	debt	A7	WS2-40
@@ -205,9 +199,6 @@ server/wire.ShutdownNotifier.ch	process	-	shutdown signal of the serve process
 server/wire.ShutdownNotifier.once	process	-	shutdown signal of the serve process
 server/wire/awsidentity.Resolver.minted	debt	A7	WS2-39
 server/wire/awsidentity.Resolver.mu	debt	A7	WS2-39
-server/wire/gcprest.OperationRegistry.buckets	debt	C1	WS2-12
-server/wire/gcprest.OperationRegistry.mu	debt	C1	WS2-12
-server/wire/gcprest.OperationRegistry.ops	debt	C1	WS2-12
 services/cost.Tracker.costs	interceptor	-	library cost tracker the caller feeds; like the recorder it holds observations, not resources
 services/cost.Tracker.mu	interceptor	-	library cost tracker the caller feeds; like the recorder it holds observations, not resources
 services/database/driver.RequestScope.finalize	building-block	-	per-request scope carried in the context and dropped when the request ends

@@ -1,4 +1,5 @@
 go build ./...
 go vet ./...
-golangci-lint run --timeout=9m --new-from-rev=d55bdadeee0ff204a98736616c0cf178eb4e2c5a ./providers/gcp/... ./server/gcp/... ./services/relationaldb/... ./cmd/... ./persist/... .
-go test -race -count=1 ./providers/gcp/cloudsql ./providers/gcp/resourcemanager
+test -z "$(gofmt -l cloudemu_test.go cmd providers/gcp server/gcp server/wire/gcprest internal services contrib)"
+golangci-lint run --timeout=9m --new-from-rev=d55bdadeee0ff204a98736616c0cf178eb4e2c5a ./providers/gcp/... ./server/gcp/... ./server/wire/gcprest/... ./internal/computeop/... ./services/... ./cmd/... ./persist/... .
+go test -race -count=1 ./providers/gcp/cloudsql ./providers/gcp/resourcemanager ./providers/gcp/compute ./providers/gcp/vpc ./providers/gcp/loadbalancer ./providers/gcp/firestore

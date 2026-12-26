@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"strings"
 
-	rm "github.com/stackshy/cloudemu/v2/providers/gcp/resourcemanager"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 )
 
@@ -101,7 +100,7 @@ func (h *Handler) v3Item(w http.ResponseWriter, r *http.Request, id string) {
 }
 
 func (h *Handler) v3Delete(w http.ResponseWriter, id string) {
-	op, e := h.st.remove(id, rm.OperationDelete)
+	op, e := h.st.remove(id, opDelete)
 	if e != nil {
 		writeAPIError(w, e)
 		return
@@ -124,7 +123,7 @@ func (h *Handler) v3Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	op, e := h.st.create(&project{ID: in.ProjectID, Name: in.DisplayName, Parent: parent, Labels: in.Labels}, rm.OperationCreate)
+	op, e := h.st.create(&project{ID: in.ProjectID, Name: in.DisplayName, Parent: parent, Labels: in.Labels}, opCreate)
 	if e != nil {
 		writeAPIError(w, e)
 		return
@@ -147,7 +146,7 @@ func (h *Handler) v3Patch(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 
-	_, op, e := h.st.update(id, rm.OperationUpdate, func(p *project) {
+	_, op, e := h.st.update(id, opUpdate, func(p *project) {
 		if (all || mask["displayName"]) && in.DisplayName != "" {
 			p.Name = in.DisplayName
 		}
@@ -165,7 +164,7 @@ func (h *Handler) v3Patch(w http.ResponseWriter, r *http.Request, id string) {
 }
 
 func (h *Handler) v3Undelete(w http.ResponseWriter, id string) {
-	op, e := h.st.undelete(id, rm.OperationUndelete)
+	op, e := h.st.undelete(id, opUndelete)
 	if e != nil {
 		writeAPIError(w, e)
 		return
@@ -193,7 +192,7 @@ func (h *Handler) v3Move(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 
-	_, op, e := h.st.update(id, rm.OperationMove, func(p *project) { p.Parent = parent })
+	_, op, e := h.st.update(id, opMove, func(p *project) { p.Parent = parent })
 	if e != nil {
 		writeAPIError(w, e)
 		return
