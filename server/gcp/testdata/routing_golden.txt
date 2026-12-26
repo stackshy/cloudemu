@@ -188,6 +188,7 @@ GET - /v1/projects/demo/locations/us-central1/repositories/df1 -> *dataform.Hand
 GET - /v1/projects/demo/instances -> *cloudsql.Handler
 GET - /v1/projects/demo/instances/i1 -> *cloudsql.Handler
 GET - /v1/projects/demo/instances/i1/databases -> *cloudsql.Handler
+GET - /v1/projects/demo/operations -> *cloudsql.OperationsHandler
 GET - /v1/projects/demo/instances/i1/operations -> *spanner.Handler
 GET - /v1/projects/demo/instances/i1/databases/db1/sessions -> *spanner.Handler
 GET - /v1/projects/demo/instanceConfigs -> *spanner.Handler

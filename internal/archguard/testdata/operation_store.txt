@@ -22,7 +22,6 @@ providers/gcp/managedkafka/managedkafka.go:Mock.operations	debt	C1	WS2-09
 providers/gcp/metastore/metastore.go:Mock.operations	debt	C1	WS2-09
 providers/gcp/networkconnectivity/networkconnectivity.go:Mock.operations	debt	C1	WS2-09
 providers/gcp/privateca/privateca.go:Mock.operations	debt	C1	WS2-09
-providers/gcp/resourcemanager/resourcemanager.go:state.Ops	debt	C1	WS2-13
 providers/gcp/securesourcemanager/securesourcemanager.go:Mock.operations	debt	C1	WS2-09
 providers/gcp/spanner/spanner.go:Mock.operations	debt	C1	WS2-10
 providers/gcp/vertexai/vertexai.go:Mock.operations	debt	C1	WS2-10
@@ -34,7 +33,6 @@ server/aws/sagemaker/handler.go:Handler.ops	allow	-	dispatch table of API operat
 server/aws/ssm/handler.go:Handler.ops	allow	-	dispatch table of API operations
 server/azure/resourcegroups/handler.go:Handler.ops	debt	C1	WS2-15
 server/gcp/cloudasset/handler.go:Handler.operations	debt	C1	WS2-27
-server/gcp/cloudsql/handler.go:Handler.ops	debt	C1	WS2-13
 server/gcp/firestore/admin.go:AdminHandler.ops	debt	C1	WS2-47
 server/gcp/firestore/handler.go:var.compositeOpNames	allow	-	names of Firestore query operators
 server/gcp/firestore/handler.go:var.fieldOpNames	allow	-	names of Firestore query operators
