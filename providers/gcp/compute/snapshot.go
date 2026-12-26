@@ -167,6 +167,7 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 	}
 
 	m.adoptLegacyRecords()
+	m.restoreInstanceGroups()
 
 	c := snap.Counters
 	m.ipCounter.Store(c.IP)
@@ -233,6 +234,16 @@ func (m *Mock) restoreASGs(asgs map[string]*asgSnapshot) error {
 	}
 
 	return nil
+}
+
+// restoreInstanceGroups records the instance group of every restored MIG, which a
+// snapshot taken before the load balancer kept those names does not hold.
+func (m *Mock) restoreInstanceGroups() {
+	migs := m.migs.All()
+	for key := range migs {
+		igm := migs[key]
+		m.setInstanceGroup(igm.Project, igm.Scope(), igm.Name, true)
+	}
 }
 
 // adoptLegacyRecords places instances, disks, images and snapshots restored

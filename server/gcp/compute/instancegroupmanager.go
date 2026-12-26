@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	gcecompute "github.com/stackshy/cloudemu/v2/providers/gcp/compute"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
@@ -21,7 +22,7 @@ type migBackend interface {
 	GetInstanceGroupManagerGCP(project, zone, name string) (gcecompute.InstanceGroupManager, bool)
 	ListInstanceGroupManagersGCP(project, zone string) []gcecompute.InstanceGroupManager
 	AllInstanceGroupManagersGCP(project string) []gcecompute.InstanceGroupManager
-	DeleteInstanceGroupManagerGCP(project, zone, name string) error
+	DeleteUnusedInstanceGroupManagerGCP(project, scope, name string) error
 	ResizeInstanceGroupManagerGCP(project, zone, name string, size int) error
 	PatchInstanceGroupManagerGCP(project, scope, name string, patched gcecompute.InstanceGroupManager) error
 }
@@ -466,17 +467,34 @@ func decodeMIGInsert(w http.ResponseWriter, r *http.Request) (req migRequest, sp
 }
 
 //nolint:gocritic // rp is a request-scoped value
+func checkMIGScope(w http.ResponseWriter, rp gcprest.ResourcePath) bool {
+	switch rp.Scope {
+	case gcprest.ScopeRegions:
+		return checkRegion(w, rp.Project, rp.ScopeName)
+	case gcprest.ScopeZones:
+		return checkZone(w, rp.Project, rp.ScopeName)
+	default:
+		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "instance group managers must be created in a zone or region")
+		return false
+	}
+}
+
+//nolint:gocritic // rp is a request-scoped value
 func (h *Handler) insertMIG(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, backend migBackend) {
 	h.tmplMu.Lock()
 	defer h.tmplMu.Unlock()
 
-	if rp.Scope != gcprest.ScopeZones && rp.Scope != gcprest.ScopeRegions {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "instance group managers must be created in a zone or region")
+	if !checkMIGScope(w, rp) {
 		return
 	}
 
 	req, spec, ok := decodeMIGInsert(w, r)
 	if !ok {
+		return
+	}
+
+	if err := gcecompute.ValidateResourceName(req.Name); err != nil {
+		gcprest.WriteCErr(w, err)
 		return
 	}
 
@@ -532,6 +550,10 @@ func (*Handler) getMIG(w http.ResponseWriter, r *http.Request, rp gcprest.Resour
 
 //nolint:gocritic // rp is a request-scoped value
 func (*Handler) listMIGs(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, backend migBackend) {
+	if !checkMIGScope(w, rp) {
+		return
+	}
+
 	igms := backend.ListInstanceGroupManagersGCP(rp.Project, rp.ScopeName)
 	host := hostFromRequest(r)
 	out := make([]migResponse, 0, len(igms))
@@ -556,14 +578,13 @@ func (*Handler) listMIGs(w http.ResponseWriter, r *http.Request, rp gcprest.Reso
 
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) deleteMIG(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, backend migBackend) {
-	if _, ok := backend.GetInstanceGroupManagerGCP(rp.Project, rp.ScopeName, rp.ResourceName); !ok {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound",
-			"The resource 'instanceGroupManagers/"+rp.ResourceName+"' was not found")
-
+	err := backend.DeleteUnusedInstanceGroupManagerGCP(rp.Project, rp.ScopeName, rp.ResourceName)
+	if cerrors.IsFailedPrecondition(err) {
+		gcprest.WriteError(w, http.StatusBadRequest, "resourceInUseByAnotherResource", cerrors.Message(err))
 		return
 	}
 
-	if err := backend.DeleteInstanceGroupManagerGCP(rp.Project, rp.ScopeName, rp.ResourceName); err != nil {
+	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}

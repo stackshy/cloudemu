@@ -12,7 +12,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 )
 
-var zoneScope = regexp.MustCompile(`-[a-z]$`)
+var zoneScope = regexp.MustCompile(`-(?:[a-z]|ai\d+[a-z])$`)
 
 // aggregatedKinds maps a collection with an aggregatedList method to its list
 // kind.
@@ -131,6 +131,10 @@ func (h *Handler) aggregatedItems(ctx context.Context, rp gcprest.ResourcePath, 
 				Scope: scopeSegment(list[i].Scope), Item: gcpResourceJSON(&list[i], path, host),
 			})
 		}
+	}
+
+	if rp.ResourceType == resourceInstanceGroups {
+		out = append(out, h.aggregatedManagedInstanceGroupItems(rp.Project, host)...)
 	}
 
 	return out, nil

@@ -1280,6 +1280,13 @@ services/compute/driver.Compute.StopInstances(context.Context, []string) error
 services/compute/driver.Compute.TerminateInstances(context.Context, []string) error
 services/compute/driver.Compute.UpdateAutoScalingGroup(context.Context, string, int, int, int) error
 services/compute/driver.ConsoleReader.GetConsoleOutput(context.Context, string) ([]byte, error)
+services/compute/driver.GCPInstanceGroupManagerReader.AllInstanceGroupManagersGCP(string) []GCPInstanceGroupManager
+services/compute/driver.GCPInstanceGroupManagerReader.GetInstanceGroupManagerGCP(string, string, string) (GCPInstanceGroupManager, bool)
+services/compute/driver.GCPInstanceGroupManagerReader.ListInstanceGroupManagersGCP(string, string) []GCPInstanceGroupManager
+services/compute/driver.GCPLabelValidator.ValidateLabelsGCP(string, map[string]string) error
+services/compute/driver.GCPMachineTypeCatalog.LookupMachineTypeGCP(string) (GCPMachineType, bool)
+services/compute/driver.GCPMachineTypeCatalog.PredefinedMachineTypesGCP() []GCPMachineType
+services/compute/driver.GCPPublicImageCatalog.IsPublicImageProjectGCP(string) bool
 services/compute/driver.IamInstanceProfileAssociator.AssociateIamInstanceProfile(context.Context, string, string, string) (*IamInstanceProfileAssociation, error)
 services/compute/driver.IamInstanceProfileAssociator.DescribeIamInstanceProfileAssociations(context.Context, DescribeIamInstanceProfileAssociationsInput) ([]IamInstanceProfileAssociation, error)
 services/compute/driver.IamInstanceProfileAssociator.DisassociateIamInstanceProfile(context.Context, string) (*IamInstanceProfileAssociation, error)
@@ -2394,6 +2401,9 @@ services/loadbalancer/driver.GCPComputeResourceStore.ListGCPResources(context.Co
 services/loadbalancer/driver.GCPComputeResourceStore.PutGCPResource(context.Context, GCPResource) error
 services/loadbalancer/driver.GCPComputeResourceStore.UpdateGCPResource(context.Context, string, string, string, func(*GCPResource)) error
 services/loadbalancer/driver.GCPForwardingRulePatcher.PatchGCPForwardingRule(context.Context, string, func(*LBInfo) error) error
+services/loadbalancer/driver.GCPManagedInstanceGroups.ClaimGCPManagedInstanceGroup(string, string, string) error
+services/loadbalancer/driver.GCPManagedInstanceGroups.RetireGCPManagedInstanceGroup(string, string, string) error
+services/loadbalancer/driver.GCPManagedInstanceGroups.SetGCPManagedInstanceGroup(string, string, string, bool)
 services/loadbalancer/driver.GCPNetworkEndpointStore.AttachGCPNetworkEndpoints(context.Context, string, string, []map[string]any) error
 services/loadbalancer/driver.GCPNetworkEndpointStore.DetachGCPNetworkEndpoints(context.Context, string, string, []map[string]any) error
 services/loadbalancer/driver.GCPNetworkEndpointStore.ListGCPNetworkEndpoints(context.Context, string, string) ([]map[string]any, error)

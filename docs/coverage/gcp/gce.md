@@ -57,6 +57,41 @@ ConsoleReader is an optional capability a Compute implementation may provide
 | --- | --- |
 | `GetConsoleOutput` |  |
 
+### GCPInstanceGroupManagerReader
+
+GCPInstanceGroupManagerReader is an OPTIONAL, type-asserted capability
+
+| Operation | Description |
+| --- | --- |
+| `AllInstanceGroupManagersGCP` | AllInstanceGroupManagersGCP returns the groups of every zone and region. |
+| `GetInstanceGroupManagerGCP` | GetInstanceGroupManagerGCP returns a group by its zone or region and name. |
+| `ListInstanceGroupManagersGCP` | ListInstanceGroupManagersGCP returns the groups of a zone or region. |
+
+### GCPLabelValidator
+
+GCPLabelValidator is an OPTIONAL, type-asserted capability implemented only by
+
+| Operation | Description |
+| --- | --- |
+| `ValidateLabelsGCP` | ValidateLabelsGCP returns InvalidArgument when labels are too many or one |
+
+### GCPMachineTypeCatalog
+
+GCPMachineTypeCatalog is an OPTIONAL, type-asserted capability implemented
+
+| Operation | Description |
+| --- | --- |
+| `LookupMachineTypeGCP` | LookupMachineTypeGCP returns the predefined or custom machine type of the |
+| `PredefinedMachineTypesGCP` | PredefinedMachineTypesGCP returns every predefined machine type, sorted by |
+
+### GCPPublicImageCatalog
+
+GCPPublicImageCatalog is an OPTIONAL, type-asserted capability implemented only
+
+| Operation | Description |
+| --- | --- |
+| `IsPublicImageProjectGCP` | IsPublicImageProjectGCP reports whether project is a public image project. |
+
 ## Not in scope
 
 _Not documented yet. See the [emulator boundary](../../../README.md) for cloudemu-wide non-goals._

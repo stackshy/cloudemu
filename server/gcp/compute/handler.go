@@ -44,6 +44,8 @@ const (
 	resourceMachineTyp = "machineTypes"
 	resourceDiskTypes  = "diskTypes"
 	resourceMIGs       = "instanceGroupManagers"
+
+	resourceAutoscalers = "autoscalers"
 )
 
 // actionSetLabels is the lowercased setLabels verb, shared by the instance,
@@ -121,7 +123,7 @@ func (*Handler) Matches(r *http.Request) bool {
 
 	switch rp.ResourceType {
 	case resourceInstances, resourceOperations, resourceDisks, resourceSnapshots,
-		resourceImages, resourceMachineTyp, resourceDiskTypes, resourceMIGs, resourceTemplates:
+		resourceImages, resourceMachineTyp, resourceDiskTypes, resourceMIGs, resourceTemplates, resourceAutoscalers:
 		return true
 	}
 
@@ -239,13 +241,15 @@ func (h *Handler) routeResource(w http.ResponseWriter, r *http.Request, rp gcpre
 	case resourceImages:
 		h.serveImagesRoute(w, r, rp)
 	case resourceMachineTyp:
-		serveMachineTypesRoute(w, r, rp)
+		h.serveMachineTypesRoute(w, r, rp)
 	case resourceDiskTypes:
 		serveDiskTypesRoute(w, r, rp)
 	case resourceMIGs:
 		h.serveInstanceGroupManagersRoute(w, r, rp)
 	case resourceTemplates:
 		h.serveInstanceTemplatesRoute(w, r, rp)
+	case resourceAutoscalers:
+		serveAutoscalersRoute(w, r, rp)
 	default:
 		return false
 	}

@@ -25,7 +25,7 @@ const gcpDiskSourceImageTag = "cloudemu:gcpDiskSourceImage"
 // diskRequest mirrors the subset of GCP compute#disk we accept on insert.
 type diskRequest struct {
 	Name        string            `json:"name"`
-	SizeGb      flexInt           `json:"sizeGb,omitempty"`
+	SizeGb      *flexInt          `json:"sizeGb,omitempty"`
 	Type        string            `json:"type,omitempty"`
 	SourceImage string            `json:"sourceImage,omitempty"`
 	Labels      map[string]string `json:"labels,omitempty"`
@@ -96,7 +96,9 @@ func (h *Handler) insertDisk(w http.ResponseWriter, r *http.Request, rp gcprest.
 	}
 
 	tags := mergeDiskTags(req.Labels, req.Name, req.SourceImage)
+	putIfSet(tags, gcpDiskSourceImageIDTag, h.sourceImageID(r.Context(), rp.Project, req.SourceImage))
 	putIfSet(tags, gcpDiskSourceSnapshotTag, req.SourceSnapshot)
+	putIfSet(tags, gcpDiskSourceSnapshotIDTag, h.sourceSnapshotID(r.Context(), rp.Project, req.SourceSnapshot))
 	putIfSet(tags, gcpDiskDescriptionTag, req.Description)
 
 	cfg := computedriver.VolumeConfig{
@@ -134,6 +136,10 @@ func (h *Handler) getDisk(w http.ResponseWriter, r *http.Request, rp gcprest.Res
 
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) listDisks(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
+	if !checkZone(w, rp.Project, rp.ScopeName) {
+		return
+	}
+
 	vols, err := h.compute.DescribeVolumes(r.Context(), nil)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
@@ -239,6 +245,11 @@ func (h *Handler) resizeDisk(w http.ResponseWriter, r *http.Request, rp gcprest.
 		return
 	}
 
+	if err := gcecompute.ValidateDiskSize("sizeGb", vol.VolumeType, newSize); err != nil {
+		gcprest.WriteCErr(w, err)
+		return
+	}
+
 	resizer, ok := h.compute.(volumeResizer)
 	if !ok {
 		writeNotImplemented(w, "disk resize")
@@ -277,6 +288,11 @@ func (h *Handler) applyResourceSetLabels(
 	body setLabelsRequest, currentTags map[string]string, resourceType string,
 	mutate func(set map[string]string, remove []string) error,
 ) {
+	if err := gcecompute.ValidateLabels(fieldSetLabels, body.Labels); err != nil {
+		gcprest.WriteCErr(w, err)
+		return
+	}
+
 	if !fingerprintMatches(body.LabelFingerprint, labelFingerprintFor(userLabels(currentTags))) {
 		writeConditionNotMet(w, "labelFingerprint")
 		return
@@ -341,13 +357,17 @@ func (h *Handler) createSnapshotFromDisk(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
-	if req.Name == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "snapshot name required")
+	if !checkSnapshotName(w, req.Name) {
 		return
 	}
 
 	vol, err := findDiskByName(r.Context(), h.compute, rp.ResourceName, rp.ScopeName)
 	if err != nil {
+		gcprest.WriteCErr(w, err)
+		return
+	}
+
+	if err := gcecompute.ValidateLabels(fieldResourceLabels, req.Labels); err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
@@ -474,6 +494,7 @@ const diskStatusReady = "READY"
 func toDiskResponse(vol *computedriver.VolumeInfo, rp gcprest.ResourcePath, host string, users []string) diskResponse {
 	name := tagOr(vol.Tags, gcpDiskNameTag, rp.ResourceName)
 	sourceImage := vol.Tags[gcpDiskSourceImageTag]
+	sourceSnapshot := vol.Tags[gcpDiskSourceSnapshotTag]
 
 	// A disk is zonal: its identity (zone, selfLink, type link) derives from the
 	// disk's own AvailabilityZone, not the request scope, so a read never
@@ -483,7 +504,7 @@ func toDiskResponse(vol *computedriver.VolumeInfo, rp gcprest.ResourcePath, host
 		zone = rp.ScopeName
 	}
 
-	resp := diskResponse{
+	return diskResponse{
 		Kind:              "compute#disk",
 		ID:                numericID(vol.ID),
 		Name:              name,
@@ -493,23 +514,15 @@ func toDiskResponse(vol *computedriver.VolumeInfo, rp gcprest.ResourcePath, host
 		Zone:              host + "/compute/v1/projects/" + rp.Project + "/zones/" + zone,
 		SelfLink:          gcprest.SelfLink(host, rp.Project, gcprest.ScopeZones, zone, "disks", name),
 		SourceImage:       sourceImage,
+		SourceImageID:     recordedSourceID(vol.Tags, gcpDiskSourceImageIDTag, sourceImage),
 		Users:             users,
 		Labels:            userLabels(vol.Tags),
 		LabelFingerprint:  labelFingerprintFor(userLabels(vol.Tags)),
 		CreationTimestamp: vol.CreatedAt,
-		SourceSnapshot:    vol.Tags[gcpDiskSourceSnapshotTag],
+		SourceSnapshot:    sourceSnapshot,
+		SourceSnapshotID:  recordedSourceID(vol.Tags, gcpDiskSourceSnapshotIDTag, sourceSnapshot),
 		Description:       vol.Tags[gcpDiskDescriptionTag],
 	}
-
-	if resp.SourceSnapshot != "" {
-		resp.SourceSnapshotID = numericID(resp.SourceSnapshot)
-	}
-
-	if sourceImage != "" {
-		resp.SourceImageID = numericID(sourceImage)
-	}
-
-	return resp
 }
 
 // diskUsersByName maps each disk name to the self-links of the instances it is

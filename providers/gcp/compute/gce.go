@@ -16,6 +16,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/compute"
 	"github.com/stackshy/cloudemu/v2/services/compute/computeengine"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
+	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 
@@ -154,6 +155,9 @@ type Mock struct {
 	snapCounter     atomic.Int64
 	imgCounter      atomic.Int64
 	monitoring      mondriver.Monitoring
+	// instanceGroups owns the names of the instance groups behind migs. Nil in a
+	// compute mock used without a load balancer.
+	instanceGroups lbdriver.GCPManagedInstanceGroups
 }
 
 // SetMonitoring sets the monitoring backend for auto-metric generation.

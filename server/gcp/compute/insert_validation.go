@@ -3,12 +3,14 @@ package compute
 import (
 	"context"
 	"net/http"
+	"strconv"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	gcecompute "github.com/stackshy/cloudemu/v2/providers/gcp/compute"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
@@ -17,6 +19,13 @@ const defaultNetworkName = "default"
 
 // defaultImageSizeGb is the boot disk size of an image whose size is unknown.
 const defaultImageSizeGb = 10
+
+// The labels field of an insert or update body and of a setLabels body, as
+// errors name it.
+const (
+	fieldResourceLabels = "resource.labels"
+	fieldSetLabels      = "labels"
+)
 
 // vpcNameTag mirrors the tag the VPC handler stores a network's name under.
 const vpcNameTag = "cloudemu:gcpNetName"
@@ -35,6 +44,22 @@ func requiredField(field string) error {
 	return cerrors.Newf(cerrors.InvalidArgument, "Required field '%s' not specified", field)
 }
 
+// checkSnapshotName rejects a missing or malformed name of a new snapshot,
+// writing the 400.
+func checkSnapshotName(w http.ResponseWriter, name string) bool {
+	if name == "" {
+		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "snapshot name required")
+		return false
+	}
+
+	if err := gcecompute.ValidateResourceName(name); err != nil {
+		gcprest.WriteCErr(w, err)
+		return false
+	}
+
+	return true
+}
+
 // checkZone rejects a zone that does not exist, writing the 404.
 func checkZone(w http.ResponseWriter, project, zone string) bool {
 	if zoneKnown(zone) {
@@ -42,6 +67,17 @@ func checkZone(w http.ResponseWriter, project, zone string) bool {
 	}
 
 	writeResourceNotFound(w, "projects/"+project+"/zones/"+zone)
+
+	return false
+}
+
+// checkRegion rejects a region that does not exist, writing the 404.
+func checkRegion(w http.ResponseWriter, project, region string) bool {
+	if _, ok := findRegion(region); ok {
+		return true
+	}
+
+	writeResourceNotFound(w, "projects/"+project+"/regions/"+region)
 
 	return false
 }
@@ -57,7 +93,7 @@ func (h *Handler) validateInsert(ctx context.Context, req *instanceRequest, proj
 		return err
 	}
 
-	if err := gcecompute.ValidateLabelCount(len(req.Labels)); err != nil {
+	if err := gcecompute.ValidateLabels(fieldResourceLabels, req.Labels); err != nil {
 		return err
 	}
 
@@ -73,6 +109,10 @@ func (h *Handler) validateInsert(ctx context.Context, req *instanceRequest, proj
 		return err
 	}
 
+	if err := checkAccessConfigs(req.NetworkInterfaces); err != nil {
+		return err
+	}
+
 	for i := range req.Disks {
 		if err := h.checkInitializeParams(ctx, project, zone, req.Disks[i].InitializeParams); err != nil {
 			return err
@@ -82,16 +122,37 @@ func (h *Handler) validateInsert(ctx context.Context, req *instanceRequest, proj
 	return nil
 }
 
+// checkAccessConfigs rejects a network interface with more than one access
+// config.
+func checkAccessConfigs(nics []networkInterface) error {
+	for i := range nics {
+		if configs := nics[i].AccessConfigs; len(configs) > 1 {
+			return tooManyAccessConfigs("resource.networkInterfaces["+strconv.Itoa(i)+"].accessConfigs", configs[1].Name)
+		}
+	}
+
+	return nil
+}
+
+func tooManyAccessConfigs(field, value string) error {
+	return invalidField(field, value, "At most one access config currently supported per network interface.")
+}
+
 func checkMachineType(machineType, project, zone string) error {
 	if machineType == "" {
 		return requiredField("resource.machineType")
 	}
 
-	if name := machineTypeShort(machineType); !gcecompute.KnownMachineType(name) {
-		return resourceNotFound("projects/" + project + "/zones/" + zone + "/machineTypes/" + name)
+	name := machineTypeShort(machineType)
+	if gcecompute.KnownMachineType(name) {
+		return nil
 	}
 
-	return nil
+	if problem := gcecompute.CustomMachineTypeProblem(name); problem != "" {
+		return invalidField("resource.machineType", name, problem)
+	}
+
+	return resourceNotFound("projects/" + project + "/zones/" + zone + "/machineTypes/" + name)
 }
 
 // checkNetwork rejects a reference to a network that does not exist. A Shared
@@ -181,6 +242,10 @@ func (h *Handler) checkInitializeParams(ctx context.Context, project, zone strin
 		return err
 	}
 
+	if err := checkInitializeDiskSize(p); err != nil {
+		return err
+	}
+
 	_, err := h.sourceImageSizeGb(ctx, project, p.SourceImage)
 
 	return err
@@ -247,28 +312,35 @@ func (h *Handler) sourceImageSizeGb(ctx context.Context, project, ref string) (i
 }
 
 func (h *Handler) ownImageSizeGb(ctx context.Context, project, name string, family bool) (int, error) {
-	if family {
-		lookup, ok := h.compute.(imageFamilyLookup)
-		if !ok {
-			return 0, nil
-		}
-
-		img, found := lookup.ImageFromFamilyGCP(ctx, name)
-		if !found {
-			return 0, resourceNotFound("projects/" + project + "/global/images/family/" + name)
-		}
-
-		return atoiOrZero(img.Tags[gcpImageDiskSizeGbTag]), nil
-	}
-
-	img, err := findImageByName(ctx, h.compute, name)
-	if cerrors.IsNotFound(err) {
-		return 0, resourceNotFound("projects/" + project + "/global/images/" + name)
-	}
-
-	if err != nil {
+	img, err := h.ownImage(ctx, project, name, family)
+	if err != nil || img == nil {
 		return 0, err
 	}
 
 	return atoiOrZero(img.Tags[gcpImageDiskSizeGbTag]), nil
+}
+
+// ownImage finds a stored image by name, or the newest one of a family. It
+// returns nil when the driver cannot resolve families.
+func (h *Handler) ownImage(ctx context.Context, project, name string, family bool) (*computedriver.ImageInfo, error) {
+	if family {
+		lookup, ok := h.compute.(imageFamilyLookup)
+		if !ok {
+			return nil, nil
+		}
+
+		img, found := lookup.ImageFromFamilyGCP(ctx, name)
+		if !found {
+			return nil, resourceNotFound("projects/" + project + "/global/images/family/" + name)
+		}
+
+		return &img, nil
+	}
+
+	img, err := findImageByName(ctx, h.compute, name)
+	if cerrors.IsNotFound(err) {
+		return nil, resourceNotFound("projects/" + project + "/global/images/" + name)
+	}
+
+	return img, err
 }

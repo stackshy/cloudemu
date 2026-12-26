@@ -33,7 +33,7 @@ func zonalDiskTypes() []diskTypeSpec {
 	out := make([]diskTypeSpec, 0, len(types))
 
 	for _, t := range types {
-		out = append(out, diskTypeSpec{t.Name, t.Description, t.ValidSize, strconv.Itoa(t.DefaultSizeGb)})
+		out = append(out, diskTypeSpec{t.Name, t.Description, t.ValidSize(), strconv.Itoa(t.DefaultSizeGb)})
 	}
 
 	return out

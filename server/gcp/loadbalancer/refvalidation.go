@@ -19,6 +19,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 )
 
 // validGCPBalancingModes are the GCP-recognized backendService.backends[].balancingMode
@@ -384,7 +385,8 @@ func refZone(ref string) (zone, name string) {
 
 // validateBackendRefs rejects a backend-service create/patch whose backends[]
 // names an instance group or network endpoint group that does not exist, or
-// sets an unrecognized balancingMode.
+// sets an unrecognized balancingMode. The provider checks the groups again under
+// its lock when it stores the backend service.
 func (h *Handler) validateBackendRefs(ctx context.Context, backends []backend) error {
 	store, ok := h.gcpStore()
 
@@ -398,17 +400,12 @@ func (h *Handler) validateBackendRefs(ctx context.Context, backends []backend) e
 			continue
 		}
 
-		collection, scope, name := parseGroupRef(backends[i].Group)
+		collection, scope, name := lbdriver.ParseGCPBackendGroup(backends[i].Group)
 		if collection == "" {
 			continue
 		}
 
-		err := errOtherProject
-		if refInProject(backends[i].Group, projectctx.ProjectOr(ctx, "")) {
-			_, err = store.GetGCPResource(ctx, collection, scope, name)
-		}
-
-		if err != nil {
+		if err := h.lookupBackendGroup(ctx, store, backends[i].Group, collection, scope, name); err != nil {
 			if cerrors.IsNotFound(err) {
 				return cerrors.Newf(cerrors.InvalidArgument,
 					"Invalid value for field 'resource.backends[%d].group': '%s'. The referenced %s resource cannot be found.",
@@ -420,6 +417,21 @@ func (h *Handler) validateBackendRefs(ctx context.Context, backends []backend) e
 	}
 
 	return nil
+}
+
+func (h *Handler) lookupBackendGroup(
+	ctx context.Context, store lbdriver.GCPComputeResourceStore, group, collection, scope, name string,
+) error {
+	if !refInProject(group, projectctx.ProjectOr(ctx, "")) {
+		return errOtherProject
+	}
+
+	_, err := store.GetGCPResource(ctx, collection, scope, name)
+	if cerrors.IsNotFound(err) && h.managedInstanceGroupExists(ctx, collection, scope, name) {
+		return nil
+	}
+
+	return err
 }
 
 // errOtherProject stands in for a lookup of a reference to another project

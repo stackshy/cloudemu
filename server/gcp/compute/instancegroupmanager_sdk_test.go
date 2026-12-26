@@ -2,6 +2,7 @@ package compute_test
 
 import (
 	"context"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -203,3 +204,34 @@ func TestSDKInstanceGroupManagerAggregatedList(t *testing.T) {
 }
 
 func ptrInt32(v int32) *int32 { return &v }
+
+// TestGCEInstanceGroupManagerNegativeTargetSize checks that insert, patch and
+// resize all refuse a negative size, naming the field, and that zero is valid.
+func TestGCEInstanceGroupManagerNegativeTargetSize(t *testing.T) {
+	ts := reviewServer(t)
+	migs := zonesBase + "/instanceGroupManagers"
+
+	expectCode(t, ts, 200, http.MethodPost, globalBase+"/instanceTemplates",
+		`{"name":"size-t","properties":{"machineType":"e2-micro"}}`)
+
+	out := expectCode(t, ts, 400, http.MethodPost, migs,
+		`{"name":"neg","instanceTemplate":"global/instanceTemplates/size-t","targetSize":-3}`)
+	if msg := errorMessage(out); !strings.Contains(msg, "'resource.targetSize': '-3'") {
+		t.Errorf("insert message=%q, want the field and value", msg)
+	}
+
+	expectCode(t, ts, 404, http.MethodGet, migs+"/neg", "")
+
+	expectCode(t, ts, 200, http.MethodPost, migs,
+		`{"name":"zero","instanceTemplate":"global/instanceTemplates/size-t","targetSize":0}`)
+
+	out = expectCode(t, ts, 400, http.MethodPatch, migs+"/zero", `{"targetSize":-1}`)
+	if msg := errorMessage(out); !strings.Contains(msg, "'resource.targetSize': '-1'") {
+		t.Errorf("patch message=%q, want the field and value", msg)
+	}
+
+	out = expectCode(t, ts, 400, http.MethodPost, migs+"/zero/resize?size=-2", "")
+	if msg := errorMessage(out); !strings.Contains(msg, "'size': '-2'") {
+		t.Errorf("resize message=%q, want the field and value", msg)
+	}
+}

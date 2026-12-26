@@ -539,6 +539,10 @@ func planInstanceUpdate(
 		return nil, err
 	}
 
+	if err := gcecompute.ValidateLabels(fieldResourceLabels, req.Labels); err != nil {
+		return nil, err
+	}
+
 	if err := planMachineAndCPU(change, inst, req, rp); err != nil {
 		return nil, err
 	}

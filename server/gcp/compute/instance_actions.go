@@ -2,11 +2,14 @@ package compute
 
 import (
 	"context"
+	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 
 	gcecompute "github.com/stackshy/cloudemu/v2/providers/gcp/compute"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
 // setLabels handles POST .../instances/{name}/setLabels: it replaces the
@@ -21,6 +24,11 @@ func (h *Handler) setLabels(w http.ResponseWriter, r *http.Request, rp gcprest.R
 
 	inst, err := findInZone(r.Context(), h.compute, rp.ResourceName, rp.ScopeName)
 	if err != nil {
+		gcprest.WriteCErr(w, err)
+		return
+	}
+
+	if err := gcecompute.ValidateLabels(fieldSetLabels, body.Labels); err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
@@ -227,13 +235,12 @@ func (h *Handler) detachDriverVolume(
 }
 
 // addAccessConfig handles POST .../instances/{name}/addAccessConfig?
-// networkInterface=nic0, appending an external-IP accessConfig to the
-// instance's network interface. CloudEmu models a single nic0, so
-// networkInterface is accepted (and validated when non-empty) but not used to
-// select among multiple NICs. Server-side defaults (type/name/networkTier,
-// and a synthesized ephemeral natIP when the caller left it empty) are filled
-// the same way instances.insert fills them, so a client that adds an
-// accessConfig with no natIP gets one back on the next Get.
+// networkInterface=nic0, giving the instance's network interface its external-IP
+// accessConfig. CloudEmu models a single nic0, so any other networkInterface is
+// refused, as is a second accessConfig on the interface. Server-side defaults
+// (type/name/networkTier, and a synthesized ephemeral natIP when the caller left
+// it empty) are filled the same way instances.insert fills them, so a client
+// that adds an accessConfig with no natIP gets one back on the next Get.
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) addAccessConfig(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
@@ -242,17 +249,28 @@ func (h *Handler) addAccessConfig(w http.ResponseWriter, r *http.Request, rp gcp
 		return
 	}
 
-	inst, err := findInZone(r.Context(), h.compute, rp.ResourceName, rp.ScopeName)
-	if err != nil {
-		gcprest.WriteCErr(w, err)
+	inst, ok := h.nicTarget(w, r, rp)
+	if !ok {
 		return
 	}
 
-	existing := decodeAccessConfigs(inst.Tags)
-	updated := append(existing, fillAccessConfigDefaults(&body, rp.ResourceName, len(existing)))
+	updater, ok := h.compute.(instanceUpdater)
+	if !ok {
+		writeNotImplemented(w, "instance addAccessConfig")
+		return
+	}
 
-	h.applyMutation(w, r, rp, inst.ID, "addAccessConfig",
-		map[string]string{keyAccessConfigs: encodeJSON(updated)}, nil, "")
+	added := []accessConfig{fillAccessConfigDefaults(&body, rp.ResourceName, 0)}
+
+	err := updater.UpdateInstanceGCP(inst.ID, &gcecompute.InstanceUpdateGCP{
+		Set:          map[string]string{keyAccessConfigs: encodeJSON(added)},
+		Precondition: func(now *computedriver.Instance) bool { return len(decodeAccessConfigs(now.Tags)) == 0 },
+	})
+	if errors.Is(err, gcecompute.ErrStaleInstance) {
+		err = tooManyAccessConfigs("networkInterface", nicName)
+	}
+
+	h.finishInstanceOp(w, r, rp, inst.ID, "addAccessConfig", err)
 }
 
 // deleteAccessConfig handles POST .../instances/{name}/deleteAccessConfig?
@@ -270,9 +288,8 @@ func (h *Handler) deleteAccessConfig(w http.ResponseWriter, r *http.Request, rp 
 		return
 	}
 
-	inst, err := findInZone(r.Context(), h.compute, rp.ResourceName, rp.ScopeName)
-	if err != nil {
-		gcprest.WriteCErr(w, err)
+	inst, ok := h.nicTarget(w, r, rp)
+	if !ok {
 		return
 	}
 
@@ -301,10 +318,21 @@ func (h *Handler) deleteAccessConfig(w http.ResponseWriter, r *http.Request, rp 
 
 // setDeletionProtection handles POST .../instances/{name}/
 // setDeletionProtection?deletionProtection=true|false, toggling whether
-// instances.delete refuses to remove the instance.
+// instances.delete refuses to remove the instance. The parameter defaults to
+// true.
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) setDeletionProtection(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
+	enabled := true
+
+	if raw := r.URL.Query().Get("deletionProtection"); raw != "" {
+		var err error
+		if enabled, err = strconv.ParseBool(raw); err != nil {
+			gcprest.WriteCErr(w, invalidField("deletionProtection", raw, "Must be true or false."))
+			return
+		}
+	}
+
 	inst, err := findInZone(r.Context(), h.compute, rp.ResourceName, rp.ScopeName)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
@@ -315,7 +343,7 @@ func (h *Handler) setDeletionProtection(w http.ResponseWriter, r *http.Request, 
 
 	var remove []string
 
-	if r.URL.Query().Get("deletionProtection") == tagValueTrue {
+	if enabled {
 		set[keyDeletionProtection] = tagValueTrue
 	} else {
 		remove = append(remove, keyDeletionProtection)

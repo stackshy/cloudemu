@@ -351,3 +351,98 @@ func TestSDKMIGInstanceTemplateReference(t *testing.T) {
 		t.Fatalf("delete template after MIG gone: %v", err)
 	}
 }
+
+// TestSDKInstanceTemplateAndMIGValidation checks that instance template and
+// managed instance group inserts reject invalid RFC 1035 names (400) and
+// unknown zones/regions (404), while valid scopes and names still succeed.
+func TestSDKInstanceTemplateAndMIGValidation(t *testing.T) {
+	ts := newGCPTestServer(t)
+	global, regional := templateClients(t, ts)
+	migs := newMIGSDKClient(t, ts)
+	ctx := t.Context()
+
+	if _, err := global.Insert(ctx, &computepb.InsertInstanceTemplateRequest{
+		Project: testProject, InstanceTemplateResource: templateBody("BAD_TMPL!", "e2-micro"),
+	}); err == nil || !strings.Contains(err.Error(), "400") || !strings.Contains(err.Error(), "BAD_TMPL!") {
+		t.Errorf("global template BAD_TMPL!: err=%v, want 400 naming BAD_TMPL!", err)
+	}
+
+	if _, err := regional.Insert(ctx, &computepb.InsertRegionInstanceTemplateRequest{
+		Project: testProject, Region: "fake-region-1", InstanceTemplateResource: templateBody("BAD_TMPL!", "e2-micro"),
+	}); err == nil || !strings.Contains(err.Error(), "404") || !strings.Contains(err.Error(), "fake-region-1") {
+		t.Errorf("regional template fake-region-1: err=%v, want 404 naming fake-region-1", err)
+	}
+
+	if _, err := regional.Insert(ctx, &computepb.InsertRegionInstanceTemplateRequest{
+		Project: testProject, Region: "us-central1", InstanceTemplateResource: templateBody("BAD_TMPL!", "e2-micro"),
+	}); err == nil || !strings.Contains(err.Error(), "400") || !strings.Contains(err.Error(), "BAD_TMPL!") {
+		t.Errorf("regional template BAD_TMPL!: err=%v, want 400 naming BAD_TMPL!", err)
+	}
+
+	link := mustInsertTemplate(t, ts, "valid-tmpl-1")
+
+	if _, err := migs.Insert(ctx, &computepb.InsertInstanceGroupManagerRequest{
+		Project: testProject, Zone: "fake-zone-a",
+		InstanceGroupManagerResource: &computepb.InstanceGroupManager{
+			Name: ptrStr("BAD_MIG!"), InstanceTemplate: ptrStr(link), TargetSize: ptrInt32(1),
+		},
+	}); err == nil || !strings.Contains(err.Error(), "404") || !strings.Contains(err.Error(), "fake-zone-a") {
+		t.Errorf("zonal MIG fake-zone-a: err=%v, want 404 naming fake-zone-a", err)
+	}
+
+	if _, err := migs.Insert(ctx, &computepb.InsertInstanceGroupManagerRequest{
+		Project: testProject, Zone: testZone,
+		InstanceGroupManagerResource: &computepb.InstanceGroupManager{
+			Name: ptrStr("BAD_MIG!"), InstanceTemplate: ptrStr(link), TargetSize: ptrInt32(1),
+		},
+	}); err == nil || !strings.Contains(err.Error(), "400") || !strings.Contains(err.Error(), "BAD_MIG!") {
+		t.Errorf("zonal MIG BAD_MIG!: err=%v, want 400 naming BAD_MIG!", err)
+	}
+
+	op, err := migs.Insert(ctx, &computepb.InsertInstanceGroupManagerRequest{
+		Project: testProject, Zone: testZone,
+		InstanceGroupManagerResource: &computepb.InstanceGroupManager{
+			Name: ptrStr("valid-mig-1"), InstanceTemplate: ptrStr(link), TargetSize: ptrInt32(1),
+		},
+	})
+	if err != nil {
+		t.Fatalf("valid MIG insert: %v", err)
+	}
+
+	if err := op.Wait(ctx); err != nil {
+		t.Fatalf("valid MIG insert wait: %v", err)
+	}
+
+	out := expectCode(t, ts, 404, "POST", "/compute/v1/projects/"+testProject+"/regions/fake-region-1/instanceGroupManagers",
+		`{"name":"valid-rmig-1","instanceTemplate":"global/instanceTemplates/valid-tmpl-1","targetSize":1}`)
+	if msg := errorMessage(out); !strings.Contains(msg, "fake-region-1") {
+		t.Errorf("regional MIG fake-region-1 message=%q, want fake-region-1", msg)
+	}
+
+	// Published AI zones must be accepted; fabricated AI zones must 404.
+	for _, aiZone := range []string{"us-central1-ai1a", "europe-west4-ai1a"} {
+		aiOp, err := migs.Insert(ctx, &computepb.InsertInstanceGroupManagerRequest{
+			Project: testProject, Zone: aiZone,
+			InstanceGroupManagerResource: &computepb.InstanceGroupManager{
+				Name: ptrStr("valid-ai-mig"), InstanceTemplate: ptrStr(link), TargetSize: ptrInt32(1),
+			},
+		})
+		if err != nil {
+			t.Errorf("zonal MIG in AI zone %s: err=%v, want 200", aiZone, err)
+			continue
+		}
+
+		if err := aiOp.Wait(ctx); err != nil {
+			t.Errorf("zonal MIG in AI zone %s wait: %v", aiZone, err)
+		}
+	}
+
+	if _, err := migs.Insert(ctx, &computepb.InsertInstanceGroupManagerRequest{
+		Project: testProject, Zone: "us-central1-ai9z",
+		InstanceGroupManagerResource: &computepb.InstanceGroupManager{
+			Name: ptrStr("bad-ai-mig"), InstanceTemplate: ptrStr(link), TargetSize: ptrInt32(1),
+		},
+	}); err == nil || !strings.Contains(err.Error(), "404") || !strings.Contains(err.Error(), "us-central1-ai9z") {
+		t.Errorf("zonal MIG us-central1-ai9z: err=%v, want 404 naming us-central1-ai9z", err)
+	}
+}

@@ -2,6 +2,9 @@ package compute_test
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
+	"strings"
 	"testing"
 
 	gcpcompute "cloud.google.com/go/compute/apiv1"
@@ -361,5 +364,57 @@ func TestSDKPatchMIG(t *testing.T) {
 
 	if _, err := tmpl.Delete(ctx, &computepb.DeleteInstanceTemplateRequest{Project: testProject, InstanceTemplate: "new"}); err == nil {
 		t.Fatal("delete template in use after patch: want 400")
+	}
+}
+
+// TestPublicImagesListFilterAndPaging verifies public image lists honor
+// maxResults and filter, and that every Compute Engine list honors orderBy.
+func TestPublicImagesListFilterAndPaging(t *testing.T) {
+	ts := newGCPTestServer(t)
+
+	page := rawPage(t, ts.URL+"/compute/v1/projects/debian-cloud/global/images?maxResults=1", http.StatusOK)
+	var items []struct {
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal(page.Items, &items); err != nil {
+		t.Fatalf("decode items: %v", err)
+	}
+	if len(items) != 1 || page.NextPageToken == "" {
+		t.Errorf("maxResults=1: count=%d nextPageToken=%q, want 1 and non-empty token", len(items), page.NextPageToken)
+	}
+
+	filtered := rawPage(t, ts.URL+"/compute/v1/projects/debian-cloud/global/images?filter=name%3Ddoes-not-exist", http.StatusOK)
+	var none []json.RawMessage
+	if err := json.Unmarshal(filtered.Items, &none); err != nil {
+		t.Fatalf("decode filtered items: %v", err)
+	}
+	if len(none) != 0 {
+		t.Errorf("filter=name=does-not-exist: count=%d, want 0", len(none))
+	}
+
+	zones := rawPage(t, ts.URL+"/compute/v1/projects/"+testProject+"/zones?maxResults=3&orderBy=name%20desc", http.StatusOK)
+	var zoneItems []struct {
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal(zones.Items, &zoneItems); err != nil {
+		t.Fatalf("decode zones: %v", err)
+	}
+	if len(zoneItems) != 3 || !strings.HasPrefix(zoneItems[0].Name, "us-") {
+		t.Errorf("zones orderBy=name desc: got %v, want descending starting with us-*", zoneItems)
+	}
+
+	for _, p := range []string{"debian-cloud/global/images", testProject + "/zones", testProject + "/aggregated/disks"} {
+		rawPage(t, ts.URL+"/compute/v1/projects/"+p+"?orderBy=size", http.StatusBadRequest)
+	}
+
+	for _, name := range []string{"op-1", "op-2"} {
+		expectCode(t, ts, http.StatusOK, http.MethodPost, "/compute/v1/projects/"+testProject+"/zones/"+testZone+"/disks",
+			`{"name":"`+name+`","sizeGb":"10"}`)
+	}
+
+	ops := rawPage(t, ts.URL+"/compute/v1/projects/"+testProject+"/zones/"+testZone+
+		"/operations?maxResults=1&orderBy=creationTimestamp%20desc", http.StatusOK)
+	if !strings.Contains(string(ops.Items), "/disks/op-2") {
+		t.Errorf("newest operation first: got %s, want the one of op-2", ops.Items)
 	}
 }

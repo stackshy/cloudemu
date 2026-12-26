@@ -245,7 +245,7 @@ func (h *Handler) instanceGroupMembers(ctx context.Context, group string) []stri
 		return nil
 	}
 
-	collection, scope, name := parseGroupRef(group)
+	collection, scope, name := lbdriver.ParseGCPBackendGroup(group)
 	if collection == "" || collection == resourceNEGs || !refInProject(group, projectctx.ProjectOr(ctx, "")) {
 		return nil
 	}
@@ -256,37 +256,6 @@ func (h *Handler) instanceGroupMembers(ctx context.Context, group string) []stri
 	}
 
 	return sortedMembers(membersOf(res.Body))
-}
-
-// parseGroupRef splits a backend group reference into (collection, scope,
-// name). A ".../zones/{z}/instanceGroups/{n}" reference maps to the zonal
-// instanceGroups collection, ".../regions/{r}/instanceGroups/{n}" to
-// regionInstanceGroups, and a ".../networkEndpointGroups/{n}" reference in any
-// scope to networkEndpointGroups. Any other shape returns "".
-func parseGroupRef(ref string) (collection, scope, name string) {
-	parts := strings.Split(ref, "/")
-
-	for i := 0; i+2 < len(parts); i++ {
-		if parts[i] == gcprest.ScopeGlobal && parts[i+1] == resourceNEGs {
-			return resourceNEGs, gcprest.ScopeGlobal, parts[i+2]
-		}
-
-		if i+3 >= len(parts) || (parts[i] != gcprest.ScopeZones && parts[i] != gcprest.ScopeRegions) {
-			continue
-		}
-
-		switch {
-		case parts[i+2] == resourceNEGs:
-			return resourceNEGs, parts[i+1], parts[i+3]
-		case parts[i+2] != resourceInstanceGroups:
-		case parts[i] == gcprest.ScopeZones:
-			return resourceInstanceGroups, parts[i+1], parts[i+3]
-		default:
-			return resourceRegionInstanceGroups, parts[i+1], parts[i+3]
-		}
-	}
-
-	return "", "", ""
 }
 
 //nolint:gocritic // rp is a request-scoped value
@@ -687,14 +656,14 @@ const (
 	bsSessionAffinityTag = "cloudemu:gcpBsSessionAffinity"
 	bsTimeoutSecTag      = "cloudemu:gcpBsTimeoutSec"
 	bsCreationTag        = "cloudemu:gcpBsCreationTimestamp"
-	bsBackendsTag        = "cloudemu:gcpBsBackends"
+	bsBackendsTag        = lbdriver.GCPBackendServiceBackendsTag
 	bsConnDrainTag       = "cloudemu:gcpBsConnectionDraining"
 	bsCdnPolicyTag       = "cloudemu:gcpBsCdnPolicy"
 	bsEnableCDNTag       = "cloudemu:gcpBsEnableCDN"
 	bsNetworkTag         = "cloudemu:gcpBsNetwork"
 	// bsNameTag/bsScopeTag carry the client-facing name and scope key so a
 	// scope-prefixed driver record re-emits its real name at its real scope.
-	bsNameTag  = "cloudemu:gcpBsName"
+	bsNameTag  = lbdriver.GCPBackendServiceNameTag
 	bsScopeTag = "cloudemu:gcpBsScope"
 )
 

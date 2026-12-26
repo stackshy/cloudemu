@@ -145,11 +145,29 @@ func findRegion(name string) (regionSpec, bool) {
 	return regionSpec{}, false
 }
 
-// zoneNames returns the region's zone names, e.g. "us-central1-a".
+// aiZoneSuffixes returns the published AI zone suffixes for a region.
+// See https://cloud.google.com/compute/docs/regions-zones#ai-zones.
+func aiZoneSuffixes(region string) []string {
+	switch region {
+	case "europe-west4", "us-central1":
+		return []string{"ai1a"}
+	case "us-south1":
+		return []string{"ai1b"}
+	default:
+		return nil
+	}
+}
+
+// zoneNames returns the region's zone names, e.g. "us-central1-a" and any
+// published AI zones such as "us-central1-ai1a".
 func (r regionSpec) zoneNames() []string {
 	out := make([]string, 0, len(r.letters))
 	for _, l := range r.letters {
 		out = append(out, r.name+"-"+string(l))
+	}
+
+	for _, suffix := range aiZoneSuffixes(r.name) {
+		out = append(out, r.name+"-"+suffix)
 	}
 
 	return out

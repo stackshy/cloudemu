@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	gcecompute "github.com/stackshy/cloudemu/v2/providers/gcp/compute"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
@@ -72,11 +73,17 @@ func servePublicImages(w http.ResponseWriter, r *http.Request, rp gcprest.Resour
 			out = append(out, toPublicImageResponse(&imgs[i], host))
 		}
 
+		items, next, ok := gcplist.FilterPage(w, r, out, func(x imageResponse) string { return x.Name })
+		if !ok {
+			return
+		}
+
 		gcprest.WriteJSON(w, http.StatusOK, imageListResponse{
-			Kind:     imageListKind,
-			ID:       "projects/" + rp.Project + "/global/images",
-			Items:    out,
-			SelfLink: gcprest.SelfLink(host, rp.Project, gcprest.ScopeGlobal, "", "images", ""),
+			Kind:          imageListKind,
+			ID:            "projects/" + rp.Project + "/global/images",
+			Items:         items,
+			NextPageToken: next,
+			SelfLink:      gcprest.SelfLink(host, rp.Project, gcprest.ScopeGlobal, "", "images", ""),
 		})
 	case rp.ResourceName == imageFamilySegment && rp.Action != "":
 		img, ok := gcecompute.PublicImageFromFamily(rp.Project, rp.Action)
@@ -105,10 +112,15 @@ func writeImageFamilyNotFound(w http.ResponseWriter, rp gcprest.ResourcePath) {
 		"The resource 'projects/"+rp.Project+"/global/images/family/"+rp.Action+"' was not found")
 }
 
+// publicImageID is the id of an image in a public image project.
+func publicImageID(project, name string) string {
+	return numericID(project + "/" + name)
+}
+
 func toPublicImageResponse(img *gcecompute.PublicImage, host string) imageResponse {
 	resp := imageResponse{
 		Kind:              imageKind,
-		ID:                numericID(img.Project + "/" + img.Name),
+		ID:                publicImageID(img.Project, img.Name),
 		Name:              img.Name,
 		Status:            diskStatusReady,
 		SelfLink:          gcprest.SelfLink(host, img.Project, gcprest.ScopeGlobal, "", "images", img.Name),

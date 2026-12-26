@@ -1,12 +1,18 @@
 package compute
 
 import (
+	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
+
+var _ driver.GCPLabelValidator = (*Mock)(nil)
 
 // resourceNamePattern is the RFC 1035 label rule Compute Engine applies to
 // instance, disk and image names.
@@ -21,17 +27,9 @@ const MaxLabels = 64
 var (
 	resourceNameRe = regexp.MustCompile(`^` + resourceNamePattern + `$`)
 
-	// machineTypeRe covers the predefined shapes ({series}-{class}-{size}) of
-	// the published machine families (TPU VMs included), the shared-core and
-	// bare metal types and custom shapes.
-	machineTypeRe = regexp.MustCompile(`^(` +
-		`f1-micro|g1-small|e2-(micro|small|medium)|x4-[0-9]+-[0-9]+t-metal|` +
-		`(e2|n1|n2|n2d|n4|n4a|n4d|c2|c2d|c3|c3d|c4|c4a|c4d|c4n|t2a|t2d|h3|h4d|z3|` +
-		`m1|m2|m3|m4|x4|a2|a3|a4|a4x|g2|g4|ct3|ct3p|ct4p|ct5e|ct5l|ct5lp|ct5p|ct6e)-` +
-		`(standard|highmem|highcpu|megamem|ultramem|hypermem|highgpu|megagpu|ultragpu|edgegpu|maxgpu|hightpu)` +
-		`(-[0-9]+[a-z]*)+(-(lssd|metal|standardlssd|highlssd|nolssd))*|` +
-		`((e2|n1|n2|n2d|n4|n4a|n4d|g2)-)?custom(-(micro|small|medium))?(-[0-9]+)+(-ext)?` +
-		`)$`)
+	// Label keys and values allow international letters that have no upper case.
+	labelKeyRe   = regexp.MustCompile(`^[\p{Ll}\p{Lo}][\p{Ll}\p{Lo}\p{N}_-]{0,62}$`)
+	labelValueRe = regexp.MustCompile(`^[\p{Ll}\p{Lo}\p{N}_-]{0,63}$`)
 )
 
 // ValidateResourceName checks a new resource's name against RFC 1035.
@@ -44,14 +42,36 @@ func ValidateResourceName(name string) error {
 		"Invalid value for field 'resource.name': '%s'. Must be a match of regex '(?:%s)'", name, resourceNamePattern)
 }
 
-// ValidateLabelCount rejects a resource with more than MaxLabels labels.
-func ValidateLabelCount(n int) error {
-	if n <= MaxLabels {
-		return nil
+// ValidateLabelsGCP is ValidateLabels for the wire layer.
+func (*Mock) ValidateLabelsGCP(field string, labels map[string]string) error {
+	return ValidateLabels(field, labels)
+}
+
+// ValidateLabels checks the number and the format of a resource's labels. field
+// is the request field they came from, as the error names it.
+func ValidateLabels(field string, labels map[string]string) error {
+	if len(labels) > MaxLabels {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"Invalid value for field '%s': %d labels. A resource can have at most %d labels", field, len(labels), MaxLabels)
 	}
 
-	return cerrors.Newf(cerrors.InvalidArgument,
-		"Invalid value for field 'resource.labels': %d labels. A resource can have at most %d labels", n, MaxLabels)
+	for _, k := range slices.Sorted(maps.Keys(labels)) {
+		if !labelKeyRe.MatchString(k) {
+			return cerrors.Newf(cerrors.InvalidArgument,
+				"Invalid value for field '%s': '%s'. Label keys must start with a lowercase letter, contain only lowercase letters, "+
+					"numeric characters, underscores and dashes, and be 1 to 63 characters long. International characters are allowed.",
+				field, k)
+		}
+
+		if v := labels[k]; !labelValueRe.MatchString(v) {
+			return cerrors.Newf(cerrors.InvalidArgument,
+				"Invalid value for field '%s': '%s'. The value of label '%s' can contain only lowercase letters, numeric characters, "+
+					"underscores and dashes, and be at most 63 characters long. International characters are allowed.",
+				field, v, k)
+		}
+	}
+
+	return nil
 }
 
 // ValidateHostname checks a custom instance hostname: an RFC 1035 fully
@@ -74,12 +94,6 @@ func ValidateHostname(hostname string) error {
 	}
 
 	return nil
-}
-
-// KnownMachineType reports whether name has the shape of a Compute Engine
-// machine type.
-func KnownMachineType(name string) bool {
-	return machineTypeRe.MatchString(name)
 }
 
 // CPUPlatformAutomatic clears a minimum CPU platform.
@@ -113,27 +127,50 @@ func ValidateMinCPUPlatform(platform string) error {
 type DiskType struct {
 	Name          string
 	Description   string
-	ValidSize     string
+	MinSizeGb     int
+	MaxSizeGb     int
 	DefaultSizeGb int
 }
 
+// ValidSize is the size range as diskTypes reports it, e.g. "10GB-65536GB".
+func (t DiskType) ValidSize() string {
+	return fmt.Sprintf("%dGB-%dGB", t.MinSizeGb, t.MaxSizeGb)
+}
+
 const (
-	standardDiskRange = "10GB-65536GB"
+	minStandardDiskGb = 10
+	maxDiskGb         = 65536
 	diskTypeStandard  = "pd-standard"
 )
+
+// DiskTypeLocalSSD is the disk type of the SSDs physically attached to a VM.
+const DiskTypeLocalSSD = "local-ssd"
 
 // ZonalDiskTypes is the disk type catalog of a zone.
 func ZonalDiskTypes() []DiskType {
 	return []DiskType{
-		{"hyperdisk-balanced", "Hyperdisk Balanced Persistent Disk", "4GB-65536GB", 100},
-		{"hyperdisk-extreme", "Hyperdisk Extreme Persistent Disk", "64GB-65536GB", 1000},
-		{"hyperdisk-throughput", "Hyperdisk Throughput Persistent Disk", "2048GB-32768GB", 2048},
-		{"local-ssd", "Local SSD", "375GB-375GB", 375},
-		{"pd-balanced", "Balanced Persistent Disk", standardDiskRange, 100},
-		{"pd-extreme", "Extreme Persistent Disk", "500GB-65536GB", 1000},
-		{"pd-ssd", "SSD Persistent Disk", standardDiskRange, 100},
-		{diskTypeStandard, "Standard Persistent Disk", standardDiskRange, 500},
+		{"hyperdisk-balanced", "Hyperdisk Balanced Persistent Disk", 4, maxDiskGb, 100},
+		{"hyperdisk-extreme", "Hyperdisk Extreme Persistent Disk", 64, maxDiskGb, 1000},
+		{"hyperdisk-throughput", "Hyperdisk Throughput Persistent Disk", 2048, 32768, 2048},
+		{DiskTypeLocalSSD, "Local SSD", 375, 375, 375},
+		{"pd-balanced", "Balanced Persistent Disk", minStandardDiskGb, maxDiskGb, 100},
+		{"pd-extreme", "Extreme Persistent Disk", 500, maxDiskGb, 1000},
+		{"pd-ssd", "SSD Persistent Disk", minStandardDiskGb, maxDiskGb, 100},
+		{diskTypeStandard, "Standard Persistent Disk", minStandardDiskGb, maxDiskGb, 500},
 	}
+}
+
+// ValidateDiskSize rejects a disk size outside the range of its type. An empty
+// diskType is pd-standard; a type missing from the catalog is not checked.
+func ValidateDiskSize(field, diskType string, sizeGb int) error {
+	t, ok := FindDiskType(diskType)
+	if !ok || (sizeGb >= t.MinSizeGb && sizeGb <= t.MaxSizeGb) {
+		return nil
+	}
+
+	return cerrors.Newf(cerrors.InvalidArgument,
+		"Invalid value for field '%s': '%d'. The size of a %s disk must be between %d GB and %d GB.",
+		field, sizeGb, t.Name, t.MinSizeGb, t.MaxSizeGb)
 }
 
 // FindDiskType looks up a zonal disk type; an empty name is pd-standard.

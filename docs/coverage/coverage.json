@@ -6576,6 +6576,58 @@
         ]
       },
       {
+        "name": "GCPInstanceGroupManagerReader",
+        "doc": "GCPInstanceGroupManagerReader is an OPTIONAL, type-asserted capability",
+        "operations": [
+          {
+            "name": "AllInstanceGroupManagersGCP",
+            "doc": "AllInstanceGroupManagersGCP returns the groups of every zone and region."
+          },
+          {
+            "name": "GetInstanceGroupManagerGCP",
+            "doc": "GetInstanceGroupManagerGCP returns a group by its zone or region and name."
+          },
+          {
+            "name": "ListInstanceGroupManagersGCP",
+            "doc": "ListInstanceGroupManagersGCP returns the groups of a zone or region."
+          }
+        ]
+      },
+      {
+        "name": "GCPLabelValidator",
+        "doc": "GCPLabelValidator is an OPTIONAL, type-asserted capability implemented only by",
+        "operations": [
+          {
+            "name": "ValidateLabelsGCP",
+            "doc": "ValidateLabelsGCP returns InvalidArgument when labels are too many or one"
+          }
+        ]
+      },
+      {
+        "name": "GCPMachineTypeCatalog",
+        "doc": "GCPMachineTypeCatalog is an OPTIONAL, type-asserted capability implemented",
+        "operations": [
+          {
+            "name": "LookupMachineTypeGCP",
+            "doc": "LookupMachineTypeGCP returns the predefined or custom machine type of the"
+          },
+          {
+            "name": "PredefinedMachineTypesGCP",
+            "doc": "PredefinedMachineTypesGCP returns every predefined machine type, sorted by"
+          }
+        ]
+      },
+      {
+        "name": "GCPPublicImageCatalog",
+        "doc": "GCPPublicImageCatalog is an OPTIONAL, type-asserted capability implemented only",
+        "operations": [
+          {
+            "name": "IsPublicImageProjectGCP",
+            "doc": "IsPublicImageProjectGCP reports whether project is a public image project."
+          }
+        ]
+      },
+      {
         "name": "IamInstanceProfileAssociator",
         "doc": "IamInstanceProfileAssociator is an optional AWS-only capability for attaching",
         "operations": [
@@ -12942,7 +12994,7 @@
         "operations": [
           {
             "name": "DeleteGCPResource",
-            "doc": "DeleteGCPResource removes the resource, returning NotFound when absent."
+            "doc": "DeleteGCPResource removes the resource, returning NotFound when absent. An"
           },
           {
             "name": "GetGCPResource",
@@ -12968,6 +13020,24 @@
         "operations": [
           {
             "name": "PatchGCPForwardingRule"
+          }
+        ]
+      },
+      {
+        "name": "GCPManagedInstanceGroups",
+        "doc": "GCPManagedInstanceGroups is an OPTIONAL capability implemented only by the GCP",
+        "operations": [
+          {
+            "name": "ClaimGCPManagedInstanceGroup",
+            "doc": "ClaimGCPManagedInstanceGroup takes the name for a new managed group,"
+          },
+          {
+            "name": "RetireGCPManagedInstanceGroup",
+            "doc": "RetireGCPManagedInstanceGroup starts the delete of a managed group. It"
+          },
+          {
+            "name": "SetGCPManagedInstanceGroup",
+            "doc": "SetGCPManagedInstanceGroup records without any check that the managed group"
           }
         ]
       },
