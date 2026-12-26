@@ -77,9 +77,12 @@ func enforceAuthRows() []serveRow {
 		{Name: "aws/auth/dynamodb-shape", Opts: auth, Run: awsDynamoDBAuthShape},
 		{Name: "aws/auth/query-forms", Opts: auth, Run: awsQueryFormsAuthorized},
 		{Name: "aws/auth/lambda-layer-download", Opts: auth, Run: awsLayerDownloadUnsigned},
+		{Name: "aws/auth/unknown-route-unauthenticated", Opts: auth, Run: awsUnknownRouteUnauthenticated},
 		{Name: "azure/auth/bearer", Opts: auth, Run: azureBearer},
 		{Name: "azure/auth/poll-url", Opts: auth, Run: azurePollNeedsToken},
+		{Name: "azure/auth/unknown-route-unauthenticated", Opts: auth, Run: azureUnknownRouteUnauthenticated},
 		{Name: "gcp/auth/bearer", Opts: auth, Run: gcpBearer},
+		{Name: "gcp/auth/unknown-route-unauthenticated", Opts: auth, Run: gcpUnknownRouteUnauthenticated},
 		{
 			Name: "openshift/auth/oauth",
 			Opts: append(auth, servetest.WithProviders(servetest.Azure, servetest.K8s)),
@@ -595,6 +598,67 @@ func wantQueueMessages(ctx context.Context, c *sqs.Client, queueURL, want string
 
 	if got := attrs.Attributes[string(sqstypes.QueueAttributeNameApproximateNumberOfMessages)]; got != want {
 		return fmt.Errorf("%w: queue holds %s messages, want %s", errUnexpected, got, want)
+	}
+
+	return nil
+}
+
+// awsUnknownRouteUnauthenticated: an unsigned call of a service nothing serves
+// is refused before it is told that nothing serves it.
+func awsUnknownRouteUnauthenticated(t *testing.T, inst *servetest.Instance) error {
+	resp, err := rawCall(t.Context(), inst, http.MethodPost, inst.URL[servetest.AWS]+"/", "{}", map[string]string{
+		"Content-Type": "application/x-amz-json-1.1",
+		"X-Amz-Target": "FrobService.DoFrob",
+	})
+	if err != nil {
+		return err
+	}
+
+	const op = "unsigned call of an unknown target"
+
+	if err := resp.want(op, http.StatusBadRequest, http.StatusForbidden); err != nil {
+		return err
+	}
+
+	if typ, _ := resp.jsonField("__type").(string); !strings.Contains(typ, "MissingAuthenticationToken") {
+		return fmt.Errorf("%w: %s: __type %q, want MissingAuthenticationToken: %s", errUnexpected, op, typ, resp.Body)
+	}
+
+	return nil
+}
+
+// azureUnknownRouteUnauthenticated: an unknown resource provider without a
+// token answers 401, and 501 with one.
+func azureUnknownRouteUnauthenticated(t *testing.T, inst *servetest.Instance) error {
+	return unknownRouteNeedsToken(t, inst, armURL(inst, "/providers/Microsoft.Frob/x", "2021-04-01"), armHeaders()["Authorization"])
+}
+
+// gcpUnknownRouteUnauthenticated: an unknown API without a token answers 401,
+// and 501 with one.
+func gcpUnknownRouteUnauthenticated(t *testing.T, inst *servetest.Instance) error {
+	return unknownRouteNeedsToken(t, inst, inst.URL[servetest.GCP]+"/v1/projects/"+defaultProject+"/frobs", "Bearer "+inst.AdminToken)
+}
+
+// unknownRouteNeedsToken wants 401 from u without credentials and 501 with
+// auth, the Authorization header of a caller the cloud knows.
+func unknownRouteNeedsToken(t *testing.T, inst *servetest.Instance, u, auth string) error {
+	for _, c := range []struct {
+		name, auth string
+		status     int
+	}{{"without a token", "", http.StatusUnauthorized}, {"with a token", auth, http.StatusNotImplemented}} {
+		hdr := map[string]string{}
+		if c.auth != "" {
+			hdr["Authorization"] = c.auth
+		}
+
+		resp, err := rawCall(t.Context(), inst, http.MethodGet, u, "", hdr)
+		if err != nil {
+			return err
+		}
+
+		if err := resp.want("unknown route "+c.name, c.status); err != nil {
+			return err
+		}
 	}
 
 	return nil
