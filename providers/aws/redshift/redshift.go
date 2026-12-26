@@ -984,43 +984,22 @@ func (m *Mock) DeleteCluster(ctx context.Context, id string) error {
 	release := m.engineOps.HoldKeys(ctx, id)
 	defer release()
 
-	// No engine wired in: remove the row under a single lock, as before.
-	if m.opts.DatabaseEngine == nil {
-		m.mu.Lock()
-		defer m.mu.Unlock()
-
-		cluster, ok := m.clusters.Get(id)
-		if !ok {
-			return cerrors.Newf(cerrors.NotFound, "Redshift cluster %q not found", id)
-		}
-
-		m.clusters.Delete(id)
-		delete(m.tagsByARN, cluster.ARN)
-		m.clusterSettle.Clear(id)
-
-		return nil
-	}
-
-	// Capture the engine family under the lock, deprovision the real database
-	// WITHOUT it, then remove the row under a re-acquired lock.
 	m.mu.Lock()
-	cluster, ok := m.clusters.Get(id)
-	m.mu.Unlock()
 
+	cluster, ok := m.clusters.Get(id)
 	if !ok {
+		m.mu.Unlock()
+
 		return cerrors.Newf(cerrors.NotFound, "Redshift cluster %q not found", id)
 	}
 
-	inst := rdbdriver.Instance{ID: id, Engine: cluster.Engine}
-	if err := dbengine.Deprovision(ctx, m.opts.DatabaseEngine, &inst); err != nil {
-		return err
-	}
-
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	m.clusters.Delete(id)
 	delete(m.tagsByARN, cluster.ARN)
 	m.clusterSettle.Clear(id)
+	m.mu.Unlock()
+
+	inst := rdbdriver.Instance{ID: id, Engine: cluster.Engine}
+	dbengine.Release(ctx, m.opts.DatabaseEngine, &inst, m.opts.EngineTeardownFailed)
 
 	return nil
 }
