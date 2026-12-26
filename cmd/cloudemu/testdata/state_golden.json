@@ -29133,6 +29133,7 @@
           },
           "opSeq": 2
         },
+        "operations": {},
         "privateca": {
           "pools": {
             "projects/cloudemu-local/locations/us-central1/caPools/rt-pool": {
