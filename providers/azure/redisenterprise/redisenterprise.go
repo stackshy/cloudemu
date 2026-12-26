@@ -40,15 +40,10 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/services/redisenterprise/driver"
 )
 
 const (
-	// providerNamespace is the ARM provider namespace.
-	providerNamespace = "Microsoft.Cache"
-	// clusterType is the ARM cluster resource type segment.
-	clusterType = "redisEnterprise"
-	// databaseType is the ARM child resource type segment.
-	databaseType = "databases"
 	// stateSucceeded is the terminal provisioning state a synchronous ARM PUT
 	// reaches immediately.
 	stateSucceeded = "Succeeded"
@@ -74,121 +69,11 @@ const (
 	defaultModuleVersion = "1.0.0"
 )
 
-// Sku is the pricing tier of a redisEnterprise cluster. Name encodes the tier and
-// size (e.g. Enterprise_E10, EnterpriseFlash_F300); Capacity is the unit count
-// (the "-N" suffix of Terraform's sku_name).
-type Sku struct {
-	Name     string `json:"name"`
-	Capacity *int   `json:"capacity,omitempty"`
-}
-
-// UserAssignedValue is the pair of ids Azure mints for a user-assigned identity
-// once it is attached to a resource.
-type UserAssignedValue struct {
-	PrincipalID string `json:"principalId"`
-	ClientID    string `json:"clientId"`
-}
-
-// Identity is a managed identity attached to a redisEnterprise cluster. Type is
-// one of SystemAssigned, UserAssigned or "SystemAssigned,UserAssigned".
-// PrincipalID and TenantID are populated only for a system-assigned identity.
-type Identity struct {
-	Type         string                       `json:"type"`
-	PrincipalID  string                       `json:"principalId,omitempty"`
-	TenantID     string                       `json:"tenantId,omitempty"`
-	UserAssigned map[string]UserAssignedValue `json:"userAssignedIdentities,omitempty"`
-}
-
-// Cluster is a stored Microsoft.Cache/redisEnterprise resource. Subscription,
-// ResourceGroup and Name preserve the caller's casing; the computed fields are
-// minted at create and never regenerated on a read.
-type Cluster struct {
-	Subscription  string            `json:"subscription"`
-	ResourceGroup string            `json:"resourceGroup"`
-	Name          string            `json:"name"`
-	Location      string            `json:"location"`
-	Tags          map[string]string `json:"tags,omitempty"`
-	Sku           *Sku              `json:"sku,omitempty"`
-	Zones         []string          `json:"zones,omitempty"`
-	Identity      *Identity         `json:"identity,omitempty"`
-
-	MinimumTLSVersion string `json:"minimumTlsVersion,omitempty"`
-
-	// Computed, stable fields.
-	HostName          string `json:"hostName"`
-	ProvisioningState string `json:"provisioningState"`
-	ResourceState     string `json:"resourceState"`
-	RedisVersion      string `json:"redisVersion"`
-}
-
-// Module is one Redis module loaded into a database (e.g. RediSearch, RedisBloom).
-// Name and Args round-trip verbatim; Version is minted by the service.
-type Module struct {
-	Name    string `json:"name"`
-	Args    string `json:"args"`
-	Version string `json:"version"`
-}
-
-// Database is a stored Microsoft.Cache/redisEnterprise/databases child resource.
-// It is keyed under its parent cluster; deleting the cluster cascades to it.
-type Database struct {
-	Subscription  string `json:"subscription"`
-	ResourceGroup string `json:"resourceGroup"`
-	ClusterName   string `json:"clusterName"`
-	Name          string `json:"name"`
-
-	ClientProtocol   string   `json:"clientProtocol"`
-	ClusteringPolicy string   `json:"clusteringPolicy"`
-	EvictionPolicy   string   `json:"evictionPolicy"`
-	Port             *int     `json:"port,omitempty"`
-	Modules          []Module `json:"modules,omitempty"`
-	GroupNickname    string   `json:"groupNickname,omitempty"`
-
-	// Computed, stable fields.
-	ProvisioningState string `json:"provisioningState"`
-	ResourceState     string `json:"resourceState"`
-	PrimaryKey        string `json:"primaryKey"`
-	SecondaryKey      string `json:"secondaryKey"`
-}
-
-// ARMID returns the fully-qualified ARM resource id of the cluster.
-func (c *Cluster) ARMID() string {
-	return idgen.AzureID(c.Subscription, c.ResourceGroup, providerNamespace, clusterType, c.Name)
-}
-
-// ARMID returns the fully-qualified ARM resource id of the database, nested under
-// its parent cluster.
-func (d *Database) ARMID() string {
-	return idgen.AzureID(d.Subscription, d.ResourceGroup, providerNamespace, clusterType, d.ClusterName) +
-		"/" + databaseType + "/" + d.Name
-}
-
-// ClusterInput carries the mutable fields of a cluster create/update request. The
-// pointer/slice fields distinguish "not supplied" (nil, preserve existing) from an
-// explicit value, so a PATCH overlays only what it names.
-type ClusterInput struct {
-	Tags              map[string]string
-	Sku               *Sku
-	Zones             []string
-	Identity          *Identity
-	MinimumTLSVersion *string
-}
-
-// DatabaseInput carries the mutable fields of a database create/update request.
-type DatabaseInput struct {
-	ClientProtocol   *string
-	ClusteringPolicy *string
-	EvictionPolicy   *string
-	Port             *int
-	Modules          []Module
-	GroupNickname    *string
-}
-
 // Mock is the in-memory backend for redisEnterprise clusters and their databases.
 type Mock struct {
 	mu        sync.RWMutex
-	clusters  *memstore.Store[*Cluster]
-	databases *memstore.Store[*Database]
+	clusters  *memstore.Store[*driver.Cluster]
+	databases *memstore.Store[*driver.Database]
 
 	// tenantID is the single AAD tenant this estate belongs to; every
 	// system-assigned identity reports it. Deterministic, so it survives a
@@ -199,20 +84,20 @@ type Mock struct {
 // New creates an empty redisEnterprise mock.
 func New(_ *config.Options) *Mock {
 	return &Mock{
-		clusters:  memstore.New[*Cluster](),
-		databases: memstore.New[*Database](),
+		clusters:  memstore.New[*driver.Cluster](),
+		databases: memstore.New[*driver.Database](),
 		tenantID:  idgen.SyntheticGUID("cloudemu/azure/tenant"),
 	}
 }
 
 // clusterKey is the case-insensitive store key for a cluster.
 func clusterKey(sub, rg, name string) string {
-	return strings.ToLower(idgen.AzureID(sub, rg, providerNamespace, clusterType, name))
+	return strings.ToLower(idgen.AzureID(sub, rg, driver.ProviderNamespace, driver.ClusterType, name))
 }
 
 // databaseKey is the case-insensitive store key for a database under a cluster.
 func databaseKey(sub, rg, cluster, name string) string {
-	return clusterKey(sub, rg, cluster) + "/" + databaseType + "/" + strings.ToLower(name)
+	return clusterKey(sub, rg, cluster) + "/" + driver.DatabaseType + "/" + strings.ToLower(name)
 }
 
 // CreateOrUpdateCluster creates a new cluster or updates an existing one. The
@@ -221,10 +106,10 @@ func databaseKey(sub, rg, cluster, name string) string {
 // is immutable in real Azure and is preserved on update. It returns the stored
 // cluster and whether it was newly created.
 func (m *Mock) CreateOrUpdateCluster(
-	_ context.Context, sub, rg, name, location string, in *ClusterInput,
-) (Cluster, bool, error) {
+	_ context.Context, sub, rg, name, location string, in *driver.ClusterInput,
+) (driver.Cluster, bool, error) {
 	if err := validateCluster(sub, rg, name, location); err != nil {
-		return Cluster{}, false, err
+		return driver.Cluster{}, false, err
 	}
 
 	m.mu.Lock()
@@ -236,10 +121,10 @@ func (m *Mock) CreateOrUpdateCluster(
 	created := !existed
 
 	if created && (in.Sku == nil || in.Sku.Name == "") {
-		return Cluster{}, false, cerrors.New(cerrors.InvalidArgument, "sku.name is required")
+		return driver.Cluster{}, false, cerrors.New(cerrors.InvalidArgument, "sku.name is required")
 	}
 
-	var c Cluster
+	var c driver.Cluster
 	if existed {
 		c = *existing
 	} else {
@@ -263,8 +148,8 @@ func (m *Mock) CreateOrUpdateCluster(
 
 // newCluster seeds a fresh cluster with its immutable identity and its computed,
 // stable fields.
-func newCluster(sub, rg, name, location string) Cluster {
-	return Cluster{
+func newCluster(sub, rg, name, location string) driver.Cluster {
+	return driver.Cluster{
 		Subscription:      sub,
 		ResourceGroup:     rg,
 		Name:              name,
@@ -278,13 +163,13 @@ func newCluster(sub, rg, name, location string) Cluster {
 }
 
 // GetCluster returns the cluster, or a NotFound error.
-func (m *Mock) GetCluster(_ context.Context, sub, rg, name string) (Cluster, error) {
+func (m *Mock) GetCluster(_ context.Context, sub, rg, name string) (driver.Cluster, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	c, ok := m.clusters.Get(clusterKey(sub, rg, name))
 	if !ok {
-		return Cluster{}, cerrors.Newf(cerrors.NotFound, "redisEnterprise cluster %q not found", name)
+		return driver.Cluster{}, cerrors.Newf(cerrors.NotFound, "redisEnterprise cluster %q not found", name)
 	}
 
 	return cloneCluster(c), nil
@@ -298,7 +183,7 @@ func (m *Mock) DeleteCluster(_ context.Context, sub, rg, name string) (bool, err
 
 	existed := m.clusters.Delete(clusterKey(sub, rg, name))
 
-	prefix := clusterKey(sub, rg, name) + "/" + databaseType + "/"
+	prefix := clusterKey(sub, rg, name) + "/" + driver.DatabaseType + "/"
 	for dk := range m.databases.All() {
 		if strings.HasPrefix(dk, prefix) {
 			m.databases.Delete(dk)
@@ -309,23 +194,23 @@ func (m *Mock) DeleteCluster(_ context.Context, sub, rg, name string) (bool, err
 }
 
 // ListClustersByResourceGroup returns every cluster in the group, sorted by name.
-func (m *Mock) ListClustersByResourceGroup(_ context.Context, sub, rg string) ([]Cluster, error) {
-	return m.filterClusters(func(c *Cluster) bool {
+func (m *Mock) ListClustersByResourceGroup(_ context.Context, sub, rg string) ([]driver.Cluster, error) {
+	return m.filterClusters(func(c *driver.Cluster) bool {
 		return strings.EqualFold(c.Subscription, sub) && strings.EqualFold(c.ResourceGroup, rg)
 	}), nil
 }
 
 // ListClustersBySubscription returns every cluster in the subscription, sorted by
 // name.
-func (m *Mock) ListClustersBySubscription(_ context.Context, sub string) ([]Cluster, error) {
-	return m.filterClusters(func(c *Cluster) bool {
+func (m *Mock) ListClustersBySubscription(_ context.Context, sub string) ([]driver.Cluster, error) {
+	return m.filterClusters(func(c *driver.Cluster) bool {
 		return strings.EqualFold(c.Subscription, sub)
 	}), nil
 }
 
 // DiscoverClusters returns every stored cluster, for the inventory walk.
-func (m *Mock) DiscoverClusters(_ context.Context) ([]Cluster, error) {
-	return m.filterClusters(func(*Cluster) bool { return true }), nil
+func (m *Mock) DiscoverClusters(_ context.Context) ([]driver.Cluster, error) {
+	return m.filterClusters(func(*driver.Cluster) bool { return true }), nil
 }
 
 // PurgeResourceGroup deletes every cluster and database under sub/rg, so a
@@ -350,11 +235,11 @@ func (m *Mock) PurgeResourceGroup(_ context.Context, sub, rg string) error {
 }
 
 // filterClusters returns the clusters matching pred, sorted by name.
-func (m *Mock) filterClusters(pred func(*Cluster) bool) []Cluster {
+func (m *Mock) filterClusters(pred func(*driver.Cluster) bool) []driver.Cluster {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	var out []Cluster
+	var out []driver.Cluster
 
 	for _, c := range m.clusters.All() {
 		if pred(c) {
@@ -371,7 +256,7 @@ func (m *Mock) filterClusters(pred func(*Cluster) bool) []Cluster {
 // immutable location and computed fields untouched. A nil pointer/slice means
 // "not supplied": the stored value is preserved, so a PATCH merges only what it
 // names.
-func applyClusterInput(c *Cluster, in *ClusterInput) {
+func applyClusterInput(c *driver.Cluster, in *driver.ClusterInput) {
 	if in.Tags != nil {
 		c.Tags = maps.Clone(in.Tags)
 	}
@@ -396,12 +281,12 @@ func applyClusterInput(c *Cluster, in *ClusterInput) {
 // resolveIdentity normalizes an incoming managed identity, synthesizing the
 // deterministic ids Azure mints on assignment. A nil or "None" identity resolves
 // to nil.
-func (m *Mock) resolveIdentity(in *Identity, sub, rg, name string) *Identity {
+func (m *Mock) resolveIdentity(in *driver.Identity, sub, rg, name string) *driver.Identity {
 	if in == nil || in.Type == "" || strings.EqualFold(in.Type, "None") {
 		return nil
 	}
 
-	out := &Identity{Type: in.Type}
+	out := &driver.Identity{Type: in.Type}
 
 	if strings.Contains(strings.ToLower(in.Type), "systemassigned") {
 		id := clusterKey(sub, rg, name)
@@ -410,9 +295,9 @@ func (m *Mock) resolveIdentity(in *Identity, sub, rg, name string) *Identity {
 	}
 
 	if len(in.UserAssigned) > 0 {
-		out.UserAssigned = make(map[string]UserAssignedValue, len(in.UserAssigned))
+		out.UserAssigned = make(map[string]driver.UserAssignedValue, len(in.UserAssigned))
 		for id := range in.UserAssigned {
-			out.UserAssigned[id] = UserAssignedValue{
+			out.UserAssigned[id] = driver.UserAssignedValue{
 				PrincipalID: idgen.SyntheticGUID("ua-principal/" + strings.ToLower(id)),
 				ClientID:    idgen.SyntheticGUID("ua-client/" + strings.ToLower(id)),
 			}
@@ -457,17 +342,17 @@ func validateCluster(sub, rg, name, location string) error {
 // preserved across updates. It returns the stored database and whether it was
 // newly created.
 func (m *Mock) CreateOrUpdateDatabase(
-	_ context.Context, sub, rg, cluster, name string, in *DatabaseInput,
-) (Database, bool, error) {
+	_ context.Context, sub, rg, cluster, name string, in *driver.DatabaseInput,
+) (driver.Database, bool, error) {
 	if err := validateDatabase(sub, rg, cluster, name); err != nil {
-		return Database{}, false, err
+		return driver.Database{}, false, err
 	}
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	if _, ok := m.clusters.Get(clusterKey(sub, rg, cluster)); !ok {
-		return Database{}, false, cerrors.Newf(cerrors.NotFound,
+		return driver.Database{}, false, cerrors.Newf(cerrors.NotFound,
 			"redisEnterprise cluster %q not found", cluster)
 	}
 
@@ -476,7 +361,7 @@ func (m *Mock) CreateOrUpdateDatabase(
 	existing, existed := m.databases.Get(k)
 	created := !existed
 
-	var d Database
+	var d driver.Database
 	if existed {
 		d = *existing
 	} else {
@@ -492,10 +377,10 @@ func (m *Mock) CreateOrUpdateDatabase(
 
 // newDatabase seeds a fresh database with its immutable identity, its ARM defaults
 // and its computed, stable fields.
-func newDatabase(sub, rg, cluster, name string) Database {
+func newDatabase(sub, rg, cluster, name string) driver.Database {
 	id := databaseKey(sub, rg, cluster, name)
 
-	return Database{
+	return driver.Database{
 		Subscription:      sub,
 		ResourceGroup:     rg,
 		ClusterName:       cluster,
@@ -511,13 +396,13 @@ func newDatabase(sub, rg, cluster, name string) Database {
 }
 
 // GetDatabase returns the database, or a NotFound error.
-func (m *Mock) GetDatabase(_ context.Context, sub, rg, cluster, name string) (Database, error) {
+func (m *Mock) GetDatabase(_ context.Context, sub, rg, cluster, name string) (driver.Database, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	d, ok := m.databases.Get(databaseKey(sub, rg, cluster, name))
 	if !ok {
-		return Database{}, cerrors.Newf(cerrors.NotFound, "redisEnterprise database %q not found", name)
+		return driver.Database{}, cerrors.Newf(cerrors.NotFound, "redisEnterprise database %q not found", name)
 	}
 
 	return cloneDatabase(d), nil
@@ -532,13 +417,13 @@ func (m *Mock) DeleteDatabase(_ context.Context, sub, rg, cluster, name string) 
 }
 
 // ListDatabasesByCluster returns every database under the cluster, sorted by name.
-func (m *Mock) ListDatabasesByCluster(_ context.Context, sub, rg, cluster string) ([]Database, error) {
+func (m *Mock) ListDatabasesByCluster(_ context.Context, sub, rg, cluster string) ([]driver.Database, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	prefix := clusterKey(sub, rg, cluster) + "/" + databaseType + "/"
+	prefix := clusterKey(sub, rg, cluster) + "/" + driver.DatabaseType + "/"
 
-	var out []Database
+	var out []driver.Database
 
 	for k, d := range m.databases.All() {
 		if strings.HasPrefix(k, prefix) {
@@ -571,7 +456,7 @@ func validateDatabase(sub, rg, cluster, name string) error {
 // computed fields untouched. A nil pointer/slice means "not supplied": the stored
 // (or default) value is preserved, so a PATCH merges only what it names. Modules
 // round-trip verbatim, each stamped with a stable version.
-func applyDatabaseInput(d *Database, in *DatabaseInput) {
+func applyDatabaseInput(d *driver.Database, in *driver.DatabaseInput) {
 	if in.ClientProtocol != nil && *in.ClientProtocol != "" {
 		d.ClientProtocol = *in.ClientProtocol
 	}
@@ -597,7 +482,7 @@ func applyDatabaseInput(d *Database, in *DatabaseInput) {
 
 // applyDatabasePort overlays a supplied port, defaulting to the ARM default when
 // none is set yet.
-func applyDatabasePort(d *Database, port *int) {
+func applyDatabasePort(d *driver.Database, port *int) {
 	if port != nil {
 		p := *port
 		d.Port = &p
@@ -611,8 +496,8 @@ func applyDatabasePort(d *Database, port *int) {
 
 // resolveModules normalizes an incoming module list, stamping each with a stable
 // version so a read echoes the version real Azure computes.
-func resolveModules(in []Module) []Module {
-	out := make([]Module, 0, len(in))
+func resolveModules(in []driver.Module) []driver.Module {
+	out := make([]driver.Module, 0, len(in))
 
 	for i := range in {
 		version := in[i].Version
@@ -620,7 +505,7 @@ func resolveModules(in []Module) []Module {
 			version = defaultModuleVersion
 		}
 
-		out = append(out, Module{Name: in[i].Name, Args: in[i].Args, Version: version})
+		out = append(out, driver.Module{Name: in[i].Name, Args: in[i].Args, Version: version})
 	}
 
 	return out
@@ -635,12 +520,12 @@ func mintKey(seed string) string {
 }
 
 // cloneSku deep-copies a sku so callers never alias the backing store.
-func cloneSku(in *Sku) *Sku {
+func cloneSku(in *driver.Sku) *driver.Sku {
 	if in == nil {
 		return nil
 	}
 
-	out := &Sku{Name: in.Name}
+	out := &driver.Sku{Name: in.Name}
 
 	if in.Capacity != nil {
 		c := *in.Capacity
@@ -652,7 +537,7 @@ func cloneSku(in *Sku) *Sku {
 
 // cloneCluster deep-copies a stored cluster so callers never alias the backing
 // store.
-func cloneCluster(c *Cluster) Cluster {
+func cloneCluster(c *driver.Cluster) driver.Cluster {
 	out := *c
 	out.Tags = maps.Clone(c.Tags)
 	out.Zones = slices.Clone(c.Zones)
@@ -669,7 +554,7 @@ func cloneCluster(c *Cluster) Cluster {
 
 // cloneDatabase deep-copies a stored database so callers never alias the backing
 // store.
-func cloneDatabase(d *Database) Database {
+func cloneDatabase(d *driver.Database) driver.Database {
 	out := *d
 	out.Modules = slices.Clone(d.Modules)
 

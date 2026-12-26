@@ -1,0 +1,149 @@
+// Package driver defines the contract for Azure Web PubSub
+// (Microsoft.SignalRService/webPubSub): the ARM control plane of the instances.
+//
+// Web PubSub is Azure-only, so AWS and GCP have no counterpart. A get of a
+// missing instance returns NotFound. A delete reports whether it existed,
+// because ARM answers the delete of an absent resource with success.
+package driver
+
+import (
+	"context"
+
+	"github.com/stackshy/cloudemu/v2/internal/idgen"
+)
+
+const (
+	// ProviderNamespace is the ARM provider namespace shared with SignalR.
+	ProviderNamespace = "Microsoft.SignalRService"
+	// ResourceType is the ARM resource type segment.
+	ResourceType = "webPubSub"
+	// DefaultVersion is the reported Web PubSub service version.
+	DefaultVersion = "1.0"
+)
+
+// WebPubSubService manages the Web PubSub instances.
+//
+//cloudemu:primary
+type WebPubSubService interface {
+	// CreateOrUpdate creates a new webPubSub resource or updates an existing one.
+	// Computed fields (hostName, externalIP, ports, keys, identity ids) are minted
+	// once at create and preserved across updates, so they stay stable. Location
+	// is immutable in real Azure and is preserved on update. It returns the stored
+	// resource and whether it was newly created.
+	CreateOrUpdate(ctx context.Context, sub, rg, name string, in *Input) (WebPubSub, bool, error)
+	// Get returns the resource, or a NotFound error.
+	Get(ctx context.Context, sub, rg, name string) (WebPubSub, error)
+	// Delete removes the resource, reporting whether it existed.
+	Delete(ctx context.Context, sub, rg, name string) (bool, error)
+	// ListByResourceGroup returns every resource in the group, sorted by name.
+	ListByResourceGroup(ctx context.Context, sub, rg string) ([]WebPubSub, error)
+	// ListBySubscription returns every resource in the subscription, sorted by name.
+	ListBySubscription(ctx context.Context, sub string) ([]WebPubSub, error)
+	// PurgeResourceGroup deletes every webPubSub resource under sub/rg.
+	PurgeResourceGroup(ctx context.Context, sub, rg string) error
+}
+
+// Sku is the pricing tier of a webPubSub resource. Name is required (e.g.
+// Free_F1, Standard_S1, Premium_P1, Premium_P2); Tier and Size are derived from
+// Name to match what real Azure echoes back. Capacity is the unit count.
+type Sku struct {
+	Name     string `json:"name"`
+	Tier     string `json:"tier,omitempty"`
+	Size     string `json:"size,omitempty"`
+	Capacity int    `json:"capacity,omitempty"`
+}
+
+// UserAssignedValue is the pair of ids Azure mints for a user-assigned identity
+// once it is attached to a resource.
+type UserAssignedValue struct {
+	PrincipalID string `json:"principalId"`
+	ClientID    string `json:"clientId"`
+}
+
+// Identity is a managed identity attached to a webPubSub resource. Type is one
+// of SystemAssigned, UserAssigned or "SystemAssigned,UserAssigned". PrincipalID
+// and TenantID are populated only for a system-assigned identity.
+type Identity struct {
+	Type         string                       `json:"type"`
+	PrincipalID  string                       `json:"principalId,omitempty"`
+	TenantID     string                       `json:"tenantId,omitempty"`
+	UserAssigned map[string]UserAssignedValue `json:"userAssignedIdentities,omitempty"`
+}
+
+// LiveTraceCategory is one live-trace category toggle (ConnectivityLogs,
+// MessagingLogs, HttpRequestLogs). Enabled is the Azure "true"/"false" string.
+type LiveTraceCategory struct {
+	Name    string `json:"name"`
+	Enabled string `json:"enabled"`
+}
+
+// LiveTrace is the resource's live-trace configuration. Enabled is the master
+// "true"/"false" toggle; Categories carries the per-category toggles. Stored
+// verbatim so it round-trips without drift.
+type LiveTrace struct {
+	Enabled    string              `json:"enabled,omitempty"`
+	Categories []LiveTraceCategory `json:"categories,omitempty"`
+}
+
+// WebPubSub is a stored Microsoft.SignalRService/webPubSub resource.
+// Subscription, ResourceGroup and Name preserve the caller's casing; the
+// computed fields are minted at create and never regenerated on a read.
+type WebPubSub struct {
+	Subscription  string            `json:"subscription"`
+	ResourceGroup string            `json:"resourceGroup"`
+	Name          string            `json:"name"`
+	Location      string            `json:"location"`
+	Tags          map[string]string `json:"tags,omitempty"`
+	Kind          string            `json:"kind,omitempty"`
+	Sku           *Sku              `json:"sku,omitempty"`
+	Identity      *Identity         `json:"identity,omitempty"`
+
+	PublicNetworkAccess  string     `json:"publicNetworkAccess,omitempty"`
+	DisableLocalAuth     *bool      `json:"disableLocalAuth,omitempty"`
+	DisableAadAuth       *bool      `json:"disableAadAuth,omitempty"`
+	TLSClientCertEnabled *bool      `json:"tlsClientCertEnabled,omitempty"`
+	LiveTrace            *LiveTrace `json:"liveTrace,omitempty"`
+
+	HostName          string `json:"hostName"`
+	ExternalIP        string `json:"externalIP"`
+	PublicPort        int    `json:"publicPort"`
+	ServerPort        int    `json:"serverPort"`
+	Version           string `json:"version"`
+	ProvisioningState string `json:"provisioningState"`
+	PrimaryKey        string `json:"primaryKey"`
+	SecondaryKey      string `json:"secondaryKey"`
+}
+
+// ARMID returns the fully-qualified ARM resource id.
+func (s *WebPubSub) ARMID() string {
+	return idgen.AzureID(s.Subscription, s.ResourceGroup, ProviderNamespace, ResourceType, s.Name)
+}
+
+// PrimaryConnectionString is the connection string built from the primary key.
+func (s *WebPubSub) PrimaryConnectionString() string {
+	return connectionString(s.HostName, s.PrimaryKey)
+}
+
+// SecondaryConnectionString is the connection string built from the secondary key.
+func (s *WebPubSub) SecondaryConnectionString() string {
+	return connectionString(s.HostName, s.SecondaryKey)
+}
+
+// Input carries the mutable fields of a create/update request.
+type Input struct {
+	Location             string
+	Tags                 map[string]string
+	Kind                 string
+	Sku                  *Sku
+	Identity             *Identity
+	PublicNetworkAccess  string
+	DisableLocalAuth     *bool
+	DisableAadAuth       *bool
+	TLSClientCertEnabled *bool
+	LiveTrace            *LiveTrace
+}
+
+// connectionString builds the Web PubSub connection string for a host and key.
+func connectionString(host, accessKey string) string {
+	return "Endpoint=https://" + host + ";AccessKey=" + accessKey + ";Version=" + DefaultVersion + ";"
+}

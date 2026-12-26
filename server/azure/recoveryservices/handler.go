@@ -21,9 +21,9 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
-	"github.com/stackshy/cloudemu/v2/providers/azure/recoveryservices"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/recoveryservices/driver"
 )
 
 const (
@@ -40,40 +40,14 @@ const (
 	vaultStorageConfigName = "vaultstorageconfig"
 )
 
-// Store is the minimal Recovery Services backend the handler needs.
-// *recoveryservices.Mock satisfies it.
-type Store interface {
-	CreateOrUpdateVault(
-		ctx context.Context, sub, rg, name, location string, in *recoveryservices.VaultInput,
-	) (recoveryservices.Vault, bool, error)
-	UpdateVault(ctx context.Context, sub, rg, name string, in *recoveryservices.VaultInput) (recoveryservices.Vault, error)
-	GetVault(ctx context.Context, sub, rg, name string) (recoveryservices.Vault, error)
-	DeleteVault(ctx context.Context, sub, rg, name string) (bool, error)
-	ListVaultsByResourceGroup(ctx context.Context, sub, rg string) ([]recoveryservices.Vault, error)
-	ListVaultsBySubscription(ctx context.Context, sub string) ([]recoveryservices.Vault, error)
-	PurgeResourceGroup(ctx context.Context, sub, rg string) error
-
-	GetVaultConfig(ctx context.Context, sub, rg, vault string) (recoveryservices.Config, error)
-	UpdateVaultConfig(ctx context.Context, sub, rg, vault string, props json.RawMessage) (recoveryservices.Config, error)
-	GetStorageConfig(ctx context.Context, sub, rg, vault string) (recoveryservices.Config, error)
-	UpdateStorageConfig(ctx context.Context, sub, rg, vault string, props json.RawMessage) (recoveryservices.Config, error)
-
-	CreateOrUpdatePolicy(
-		ctx context.Context, sub, rg, vault, name string, props json.RawMessage,
-	) (recoveryservices.BackupPolicy, bool, error)
-	GetPolicy(ctx context.Context, sub, rg, vault, name string) (recoveryservices.BackupPolicy, error)
-	DeletePolicy(ctx context.Context, sub, rg, vault, name string) (bool, error)
-	ListPolicies(ctx context.Context, sub, rg, vault string) ([]recoveryservices.BackupPolicy, error)
-}
-
 // Handler serves Microsoft.RecoveryServices/vaults (and nested child resources)
 // ARM requests.
 type Handler struct {
-	store Store
+	store driver.RecoveryServices
 }
 
 // New returns a Recovery Services handler backed by store.
-func New(store Store) *Handler {
+func New(store driver.RecoveryServices) *Handler {
 	return &Handler{store: store}
 }
 
@@ -122,11 +96,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	switch strings.ToLower(rp.SubResource) {
-	case recoveryservices.PolicySegment:
+	case driver.PolicySegment:
 		h.servePolicy(w, r, &rp)
-	case recoveryservices.ConfigSegment:
+	case driver.ConfigSegment:
 		h.serveVaultConfig(w, r, &rp)
-	case recoveryservices.StorageConfigSegment:
+	case driver.StorageConfigSegment:
 		h.serveStorageConfig(w, r, &rp)
 	default:
 		azurearm.WriteUnknownType(w, r, &rp)
@@ -230,7 +204,7 @@ func (h *Handler) listVaults(w http.ResponseWriter, r *http.Request, rp *azurear
 	}
 
 	var (
-		items []recoveryservices.Vault
+		items []driver.Vault
 		err   error
 	)
 

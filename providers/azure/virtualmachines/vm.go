@@ -206,7 +206,7 @@ type Mock struct {
 	snapshots    *memstore.Store[*driver.SnapshotInfo]
 	images       *memstore.Store[*driver.ImageInfo]
 	keyPairs     *memstore.Store[*driver.KeyPairInfo]
-	scaleSets    *memstore.Store[*ScaleSet]
+	scaleSets    *memstore.Store[*driver.ScaleSet]
 	diskAccess   *memstore.Store[string]
 	// vmExtensions holds VM extensions keyed by instance id and name.
 	vmExtensions *memstore.Store[*driver.AzureVMExtension]
@@ -344,7 +344,7 @@ func New(opts *config.Options) *Mock {
 		snapshots:    memstore.New[*driver.SnapshotInfo](),
 		images:       memstore.New[*driver.ImageInfo](),
 		keyPairs:     memstore.New[*driver.KeyPairInfo](),
-		scaleSets:    memstore.New[*ScaleSet](),
+		scaleSets:    memstore.New[*driver.ScaleSet](),
 		diskAccess:   memstore.New[string](),
 		vmExtensions: memstore.New[*driver.AzureVMExtension](),
 

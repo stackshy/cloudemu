@@ -3,7 +3,7 @@ package purview
 import (
 	"encoding/json"
 
-	"github.com/stackshy/cloudemu/v2/providers/azure/purview"
+	"github.com/stackshy/cloudemu/v2/services/purview/driver"
 )
 
 // accountRequest is the ARM PUT/PATCH body. location, tags, identity and sku are
@@ -104,7 +104,7 @@ type listResponse struct {
 }
 
 // toResponse projects a stored resource onto its ARM wire representation.
-func toResponse(s *purview.Account) accountResponse {
+func toResponse(s *driver.Account) accountResponse {
 	out := accountResponse{
 		ID:         s.ARMID(),
 		Name:       s.Name,
@@ -122,7 +122,7 @@ func toResponse(s *purview.Account) accountResponse {
 	return out
 }
 
-func toPropertiesResponse(s *purview.Account) propertiesResponse {
+func toPropertiesResponse(s *driver.Account) propertiesResponse {
 	out := propertiesResponse{
 		ProvisioningState:        s.ProvisioningState,
 		PublicNetworkAccess:      s.PublicNetworkAccess,
@@ -150,7 +150,7 @@ func toPropertiesResponse(s *purview.Account) propertiesResponse {
 	return out
 }
 
-func toIdentityResponse(in *purview.Identity) *identityResponse {
+func toIdentityResponse(in *driver.Identity) *identityResponse {
 	if in == nil {
 		return nil
 	}
@@ -169,17 +169,17 @@ func toIdentityResponse(in *purview.Identity) *identityResponse {
 
 // toDriverIdentity maps a wire identity request onto the driver identity. Only
 // the type and the user-assigned id keys are carried; the mock mints the ids.
-func toDriverIdentity(in *identityRequest) *purview.Identity {
+func toDriverIdentity(in *identityRequest) *driver.Identity {
 	if in == nil {
 		return nil
 	}
 
-	out := &purview.Identity{Type: in.Type}
+	out := &driver.Identity{Type: in.Type}
 
 	if len(in.UserAssigned) > 0 {
-		out.UserAssigned = make(map[string]purview.UserAssignedValue, len(in.UserAssigned))
+		out.UserAssigned = make(map[string]driver.UserAssignedValue, len(in.UserAssigned))
 		for id := range in.UserAssigned {
-			out.UserAssigned[id] = purview.UserAssignedValue{}
+			out.UserAssigned[id] = driver.UserAssignedValue{}
 		}
 	}
 
@@ -190,14 +190,14 @@ func toDriverIdentity(in *identityRequest) *purview.Identity {
 // fields are carried through verbatim so an absent field falls back to the
 // stored (or default) value in the driver, which makes a PATCH body, where
 // every field is optional, merge correctly on its own.
-func inputFromRequest(req *accountRequest) purview.Input {
-	in := purview.Input{
+func inputFromRequest(req *accountRequest) driver.Input {
+	in := driver.Input{
 		Tags:     req.Tags,
 		Identity: toDriverIdentity(req.Identity),
 	}
 
 	if req.Sku != nil {
-		in.Sku = &purview.Sku{Name: req.Sku.Name, Capacity: req.Sku.Capacity}
+		in.Sku = &driver.Sku{Name: req.Sku.Name, Capacity: req.Sku.Capacity}
 	}
 
 	if req.Properties != nil {
