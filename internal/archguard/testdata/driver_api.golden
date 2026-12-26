@@ -3802,6 +3802,10 @@ services/servicedirectory/driver.ServiceDirectory.ListServices(context.Context, 
 services/servicedirectory/driver.ServiceDirectory.PatchEndpoint(context.Context, *EndpointConfig, []string) (*Endpoint, error)
 services/servicedirectory/driver.ServiceDirectory.PatchNamespace(context.Context, *NamespaceConfig, []string) (*Namespace, error)
 services/servicedirectory/driver.ServiceDirectory.PatchService(context.Context, *ServiceConfig, []string) (*Service, error)
+services/servicenetworking/driver.ServiceNetworking.Connect(context.Context, ConnectionConfig) (*Connection, error)
+services/servicenetworking/driver.ServiceNetworking.DeleteConnection(context.Context, string) error
+services/servicenetworking/driver.ServiceNetworking.ListConnections(context.Context, string) ([]Connection, error)
+services/servicenetworking/driver.ServiceNetworking.UpdateConnection(context.Context, ConnectionConfig) (*Connection, error)
 services/sesv2/driver.SESV2.BatchGetMetricData(context.Context, []string) (map[string][]int64, error)
 services/sesv2/driver.SESV2.CancelExportJob(context.Context, string) error
 services/sesv2/driver.SESV2.CreateConfigurationSet(context.Context, CreateConfigurationSetInput) error

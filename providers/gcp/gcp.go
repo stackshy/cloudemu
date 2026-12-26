@@ -154,7 +154,7 @@ type Provider struct {
 	DataFusion           *datafusionprov.API          `snapshot:"datafusion"`
 	Filestore            *filestoreprov.Mock          `snapshot:"filestore"`
 	CloudBilling         *cloudbillingprov.Mock       `snapshot:"cloudbilling"`
-	ServiceNetworking    *servicenetworkingprov.Mock  `snapshot:"servicenetworking"`
+	ServiceNetworking    *servicenetworkingprov.API   `snapshot:"servicenetworking"`
 	// CloudAsset holds the Cloud Asset Inventory feeds; asset search reads
 	// the other services through ResourceDiscovery.
 	CloudAsset *cloudassetprov.Mock `snapshot:"cloudasset"`
@@ -244,7 +244,7 @@ func New(opts ...config.Option) *Provider {
 		DataFusion:           datafusionprov.NewAPI(datafusionprov.New(o), chain, "datafusion"),
 		Filestore:            filestoreprov.New(o),
 		CloudBilling:         cloudbillingprov.New(),
-		ServiceNetworking:    servicenetworkingprov.New(),
+		ServiceNetworking:    servicenetworkingprov.NewAPI(servicenetworkingprov.New(o), chain, "servicenetworking"),
 		CloudAsset:           cloudassetprov.New(),
 		ResourceIAM:          resourceiam.New(),
 		ResourceManager:      resourcemanagerprov.New(),
