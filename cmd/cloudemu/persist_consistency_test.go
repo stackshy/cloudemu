@@ -7,6 +7,8 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -15,16 +17,23 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/eventgrid/armeventgrid/v2"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	v4 "github.com/aws/aws-sdk-go-v2/aws/signer/v4"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs"
 	cwltypes "github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs/types"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
+	awseks "github.com/aws/aws-sdk-go-v2/service/eks"
+	ekstypes "github.com/aws/aws-sdk-go-v2/service/eks/types"
 	"github.com/aws/aws-sdk-go-v2/service/kinesis"
 	kinesistypes "github.com/aws/aws-sdk-go-v2/service/kinesis/types"
+	"github.com/aws/aws-sdk-go-v2/service/lambda"
+	lambdatypes "github.com/aws/aws-sdk-go-v2/service/lambda/types"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 	"github.com/aws/smithy-go/middleware"
@@ -508,4 +517,640 @@ func TestKubectlExecWithPersistence(t *testing.T) {
 			t.Fatalf("configmap exec-%d round = %q after the crash restart, want %d", i, got, i)
 		}
 	}
+}
+
+// Sizes of the one-instant rows.
+const (
+	p10Snapshots     = 50
+	p10Workers       = 4
+	p18Snapshots     = 20
+	eksExports       = 300
+	eksWorkers       = 4
+	childExports     = 300
+	childWorkers     = 4
+	churnPause       = 5 * time.Millisecond // keeps the state of a long churn small
+	busyExportBudget = 10 * time.Second
+	instantBudget    = 10 * time.Minute
+)
+
+var (
+	// errOrphan means a snapshot holds a child whose parent it does not hold.
+	errOrphan = errors.New("orphan in a snapshot")
+	// errNoDataPlane means a snapshot holds a cluster and no data plane for it.
+	errNoDataPlane = errors.New("no data plane in the snapshot")
+	// errDeleting means a snapshot holds a resource that is being deleted.
+	errDeleting = errors.New("resource in state Deleting in a snapshot")
+)
+
+// TestPersistConsistency holds the rows about what one snapshot contains.
+func TestPersistConsistency(t *testing.T) {
+	runServeRows(t, []serveRow{{
+		Name: "P10", Leg: servetest.LegOther, Run: snapshotsUnderChurn(p10Snapshots, p10Snapshots),
+		Opts: []servetest.Option{servetest.WithProviders(servetest.AWS, servetest.Azure)},
+		Gap:  &servetest.Gap{Issues: []string{"B3"}, Symptom: "orphan", Flaky: true},
+	}})
+}
+
+// churnStep is one round of a churn worker: it creates a parent and a child
+// and deletes both.
+type churnStep func(ctx context.Context, worker, round int) error
+
+// startChurn runs every step on n workers, round after round, until stop,
+// which lets the rounds end and returns the first error.
+func startChurn(ctx context.Context, n int, steps ...churnStep) (stop func() error) {
+	var (
+		over atomic.Bool
+		wg   sync.WaitGroup
+		errs = make(chan error, n*len(steps))
+	)
+
+	for s, step := range steps {
+		for w := range n {
+			wg.Go(func() {
+				for round := 0; !over.Load(); round++ {
+					if err := step(ctx, s*n+w, round); err != nil {
+						errs <- fmt.Errorf("churn round %d: %w", round, err)
+
+						return
+					}
+				}
+			})
+		}
+	}
+
+	return func() error {
+		over.Store(true)
+		wg.Wait()
+		close(errs)
+
+		return <-errs
+	}
+}
+
+// exportState takes a snapshot. A server whose writers are busy answers 503
+// and asks for a retry, as `cloudemu snapshot save` does.
+func exportState(ctx context.Context, inst *servetest.Instance) ([]byte, error) {
+	for deadline := time.Now().Add(busyExportBudget); ; {
+		b, err := inst.Admin().Export(ctx)
+		if err == nil || !strings.Contains(err.Error(), "writers busy") || time.Now().After(deadline) {
+			return b, err
+		}
+
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+// churnedExports takes n snapshots of inst while steps run on workers. It
+// returns the files in dir that hold them: together they are too large for the
+// memory of a CI machine.
+func churnedExports(ctx context.Context, dir string, inst *servetest.Instance, n, workers int, steps ...churnStep) ([]string, error) {
+	for i, step := range steps {
+		steps[i] = func(ctx context.Context, worker, round int) error {
+			time.Sleep(churnPause)
+
+			return step(ctx, worker, round)
+		}
+	}
+
+	stop := startChurn(ctx, workers, steps...)
+
+	files := make([]string, 0, n)
+
+	for i := range n {
+		b, err := exportState(ctx, inst)
+		if err == nil {
+			files = append(files, filepath.Join(dir, fmt.Sprintf("%04d.json", i)))
+			err = os.WriteFile(files[i], b, 0o600)
+		}
+
+		if err != nil {
+			return nil, errors.Join(err, stop())
+		}
+	}
+
+	return files, stop()
+}
+
+// eachSnapshot calls check with the snapshot in each file.
+func eachSnapshot(files []string, check func(state []byte) error) error {
+	for i, file := range files {
+		state, err := os.ReadFile(file)
+		if err == nil {
+			err = check(state)
+		}
+
+		if err != nil {
+			return fmt.Errorf("snapshot %d: %w", i, err)
+		}
+	}
+
+	return nil
+}
+
+// snapshotsUnderChurn returns the row of P10 and J09: snapshots taken while a
+// VPC with a subnet and a resource group with a VNet come and go restore into
+// a second instance with no child whose parent is missing. pr snapshots in a
+// pull request, large ones under CLOUDEMU_SCALE=1.
+func snapshotsUnderChurn(pr, large int) func(t *testing.T, inst *servetest.Instance) error {
+	return func(t *testing.T, inst *servetest.Instance) error {
+		ctx, cancel := context.WithTimeout(t.Context(), instantBudget)
+		defer cancel()
+
+		azure, err := newAzureClients(ctx, inst)
+		if err != nil {
+			return err
+		}
+
+		files, err := churnedExports(ctx, t.TempDir(), inst, servetest.Size(pr, large), p10Workers, vpcChurn(awsEC2(inst)), vnetChurn(azure))
+		if err != nil {
+			return err
+		}
+
+		second := servetest.Start(t, servetest.WithLeg(servetest.LegOther), servetest.WithProviders(servetest.AWS, servetest.Azure))
+
+		return eachSnapshot(files, func(state []byte) error {
+			if err := restoreState(ctx, second, state); err != nil {
+				return err
+			}
+
+			return errors.Join(noOrphanSubnet(ctx, awsEC2(second)), noOrphanInGroups(ctx, second))
+		})
+	}
+}
+
+func vpcChurn(c *ec2.Client) churnStep {
+	return func(ctx context.Context, worker, _ int) error {
+		cidr := func(mask int) *string { return aws.String(fmt.Sprintf("10.%d.0.0/%d", worker, mask)) }
+
+		v, err := c.CreateVpc(ctx, &ec2.CreateVpcInput{CidrBlock: cidr(16)})
+		if err != nil {
+			return err
+		}
+
+		s, err := c.CreateSubnet(ctx, &ec2.CreateSubnetInput{VpcId: v.Vpc.VpcId, CidrBlock: cidr(24)})
+		if err != nil {
+			return err
+		}
+
+		if _, err := c.DeleteSubnet(ctx, &ec2.DeleteSubnetInput{SubnetId: s.Subnet.SubnetId}); err != nil {
+			return err
+		}
+
+		_, err = c.DeleteVpc(ctx, &ec2.DeleteVpcInput{VpcId: v.Vpc.VpcId})
+
+		return err
+	}
+}
+
+func vnetChurn(c *azureClients) churnStep {
+	return func(ctx context.Context, worker, round int) error {
+		rg := fmt.Sprintf("rg-churn-%d-%d", worker, round)
+		if err := c.group(ctx, rg); err != nil {
+			return err
+		}
+
+		if err := c.vnet(ctx, rg, "vnet"); err != nil {
+			return err
+		}
+
+		return c.deleteGroup(ctx, rg)
+	}
+}
+
+func (c *azureClients) deleteGroup(ctx context.Context, rg string) error {
+	poller, err := c.groups.BeginDelete(ctx, rg, nil)
+	if err != nil {
+		return fmt.Errorf("delete resource group %s: %w", rg, err)
+	}
+
+	_, err = poller.PollUntilDone(ctx, nil)
+
+	return err
+}
+
+func noOrphanSubnet(ctx context.Context, c *ec2.Client) error {
+	vpcs, err := c.DescribeVpcs(ctx, &ec2.DescribeVpcsInput{})
+	if err != nil {
+		return err
+	}
+
+	subnets, err := c.DescribeSubnets(ctx, &ec2.DescribeSubnetsInput{})
+	if err != nil {
+		return err
+	}
+
+	have := map[string]bool{}
+	for _, v := range vpcs.Vpcs {
+		have[aws.ToString(v.VpcId)] = true
+	}
+
+	for _, s := range subnets.Subnets {
+		if !have[aws.ToString(s.VpcId)] {
+			return fmt.Errorf("%w: subnet %s of the missing VPC %s", errOrphan, aws.ToString(s.SubnetId), aws.ToString(s.VpcId))
+		}
+	}
+
+	return nil
+}
+
+// groupMember is a listed ARM resource: its id and provisioning state.
+type groupMember struct{ id, state string }
+
+// noOrphanInGroups lists the storage accounts, VNets, Service Bus namespaces
+// and Event Grid topics of inst. Each one's resource group exists and none is
+// being deleted.
+func noOrphanInGroups(ctx context.Context, inst *servetest.Instance) error {
+	c, err := newAzureClients(ctx, inst)
+	if err != nil {
+		return err
+	}
+
+	groups := map[string]bool{}
+
+	for p := c.groups.NewListPager(nil); p.More(); {
+		page, err := p.NextPage(ctx)
+		if err != nil {
+			return err
+		}
+
+		for _, g := range page.Value {
+			groups[strings.ToLower(*g.Name)] = true
+
+			if g.Properties != nil && *g.Properties.ProvisioningState == "Deleting" {
+				return fmt.Errorf("%w: %s", errDeleting, *g.ID)
+			}
+		}
+	}
+
+	members, err := c.members(ctx, inst)
+	if err != nil {
+		return err
+	}
+
+	for _, m := range members {
+		if m.state == "Deleting" {
+			return fmt.Errorf("%w: %s", errDeleting, m.id)
+		}
+
+		// /subscriptions/{sub}/resourceGroups/{rg}/...
+		if part := strings.Split(m.id, "/"); len(part) < 5 || !groups[strings.ToLower(part[4])] {
+			return fmt.Errorf("%w: %s of a missing resource group", errOrphan, m.id)
+		}
+	}
+
+	return nil
+}
+
+func (c *azureClients) members(ctx context.Context, inst *servetest.Instance) (out []groupMember, err error) {
+	for p := c.accounts.NewListPager(nil); p.More(); {
+		page, err := p.NextPage(ctx)
+		if err != nil {
+			return nil, err
+		}
+
+		for _, a := range page.Value {
+			out = append(out, groupMember{*a.ID, string(*a.Properties.ProvisioningState)})
+		}
+	}
+
+	for p := c.vnets.NewListAllPager(nil); p.More(); {
+		page, err := p.NextPage(ctx)
+		if err != nil {
+			return nil, err
+		}
+
+		for _, v := range page.Value {
+			out = append(out, groupMember{*v.ID, string(*v.Properties.ProvisioningState)})
+		}
+	}
+
+	for p := c.sbus.NewListPager(nil); p.More(); {
+		page, err := p.NextPage(ctx)
+		if err != nil {
+			return nil, err
+		}
+
+		for _, n := range page.Value {
+			out = append(out, groupMember{*n.ID, *n.Properties.ProvisioningState})
+		}
+	}
+
+	topics, err := eventGridTopics(inst)
+	if err != nil {
+		return nil, err
+	}
+
+	for p := topics.NewListBySubscriptionPager(nil); p.More(); {
+		page, err := p.NextPage(ctx)
+		if err != nil {
+			return nil, err
+		}
+
+		for _, tp := range page.Value {
+			out = append(out, groupMember{*tp.ID, string(*tp.Properties.ProvisioningState)})
+		}
+	}
+
+	return out, nil
+}
+
+func eventGridTopics(inst *servetest.Instance) (*armeventgrid.TopicsClient, error) {
+	return armeventgrid.NewTopicsClient(azureSub, sdkconfig.AzureCredential(), azureOpts(inst))
+}
+
+// TestRGDeleteNeverSnapshotsDeleting is row P18: snapshots taken while the
+// delete of a resource group removes its storage account, VNet and Service Bus
+// namespace hold neither a resource whose group is gone nor one in state
+// Deleting.
+func TestRGDeleteNeverSnapshotsDeleting(t *testing.T) {
+	servetest.SkipInShort(t, "builds and execs a binary")
+
+	on := servetest.Options(servetest.WithLeg(servetest.LegAzure), servetest.WithProviders(servetest.Azure))
+	inst := servetest.Start(t, on)
+
+	servetest.Expect(t, &servetest.Gap{Issues: []string{"B3"}, Symptom: "Deleting|orphan", Flaky: true}, "P18", func() error {
+		ctx, cancel := context.WithTimeout(t.Context(), instantBudget)
+		defer cancel()
+
+		states, err := exportsDuringGroupDelete(ctx, inst, p18Snapshots)
+		if err != nil {
+			return err
+		}
+
+		second := servetest.Start(t, on)
+
+		for i, state := range states {
+			if err := restoreState(ctx, second, state); err != nil {
+				return fmt.Errorf("snapshot %d: %w", i, err)
+			}
+
+			if err := noOrphanInGroups(ctx, second); err != nil {
+				return fmt.Errorf("snapshot %d: %w", i, err)
+			}
+		}
+
+		return nil
+	})
+}
+
+// exportsDuringGroupDelete deletes one filled resource group after the other
+// and returns the snapshots taken while a delete ran, n or more.
+func exportsDuringGroupDelete(ctx context.Context, inst *servetest.Instance, n int) (states [][]byte, err error) {
+	c, err := newAzureClients(ctx, inst)
+	if err != nil {
+		return nil, err
+	}
+
+	for i := 0; len(states) < n; i++ {
+		rg := fmt.Sprintf("rg-p18-%d", i)
+
+		if err := c.group(ctx, rg); err != nil {
+			return nil, err
+		}
+
+		if err := errors.Join(c.storageAccount(ctx, rg, fmt.Sprintf("p18account%d", i)), c.vnet(ctx, rg, "p18-vnet"),
+			c.serviceBus(ctx, rg, fmt.Sprintf("p18-bus-ns-%d", i))); err != nil {
+			return nil, err
+		}
+
+		deleted := make(chan error, 1)
+		go func() { deleted <- c.deleteGroup(ctx, rg) }()
+
+		for running := true; running; {
+			b, err := exportState(ctx, inst)
+			if err != nil {
+				return nil, errors.Join(err, <-deleted)
+			}
+
+			states = append(states, b)
+
+			select {
+			case err := <-deleted:
+				if err != nil {
+					return nil, err
+				}
+
+				running = false
+			default:
+			}
+		}
+	}
+
+	return states, nil
+}
+
+// TestEKSClusterAndDataPlaneOneInstant: a snapshot taken while EKS clusters
+// come and go holds the data plane of every cluster it holds.
+func TestEKSClusterAndDataPlaneOneInstant(t *testing.T) {
+	servetest.Heavy(t)
+
+	inst := servetest.Start(t, servetest.WithLeg(servetest.LegOther), servetest.WithProviders(servetest.AWS, servetest.K8s))
+
+	servetest.Expect(t, &servetest.Gap{Issues: []string{"B3"}, Symptom: "no data plane", Flaky: true}, "EKS and data plane", func() error {
+		ctx, cancel := context.WithTimeout(t.Context(), instantBudget)
+		defer cancel()
+
+		c := awsEKS(inst) // one client keeps its connections
+
+		churn := func(ctx context.Context, worker, round int) error {
+			name := fmt.Sprintf("instant-%d-%d", worker, round)
+			if _, err := c.CreateCluster(ctx, &awseks.CreateClusterInput{
+				Name: aws.String(name), RoleArn: aws.String("arn:aws:iam::123456789012:role/eks"),
+				ResourcesVpcConfig: &ekstypes.VpcConfigRequest{SubnetIds: []string{"subnet-a", "subnet-b"}},
+			}); err != nil {
+				return err
+			}
+
+			_, err := c.DeleteCluster(ctx, &awseks.DeleteClusterInput{Name: aws.String(name)})
+
+			return err
+		}
+
+		files, err := churnedExports(ctx, t.TempDir(), inst, eksExports, eksWorkers, churn)
+		if err != nil {
+			return err
+		}
+
+		return eachSnapshot(files, everyClusterHasDataPlane)
+	})
+}
+
+func everyClusterHasDataPlane(state []byte) error {
+	var snap struct {
+		Providers map[string]struct {
+			Services struct {
+				EKS struct {
+					Clusters map[string]json.RawMessage `json:"clusters"`
+					K8sUIDs  map[string]string          `json:"k8sUids"`
+				} `json:"eks"`
+				DataPlane struct {
+					Clusters map[string]json.RawMessage `json:"clusters"`
+				} `json:"dataplane"`
+			} `json:"services"`
+		} `json:"providers"`
+	}
+
+	if err := json.Unmarshal(state, &snap); err != nil {
+		return err
+	}
+
+	eks, plane := snap.Providers["aws@"+awsRegion].Services.EKS, snap.Providers["kubernetes"].Services.DataPlane
+
+	for name := range eks.Clusters {
+		uid := eks.K8sUIDs[name]
+		if _, ok := plane.Clusters[uid]; uid == "" || !ok {
+			return fmt.Errorf("%w: cluster %s (uid %q)", errNoDataPlane, name, uid)
+		}
+	}
+
+	return nil
+}
+
+// TestSnapshotNeverHoldsChildWithoutParent: snapshots taken while Event Grid
+// topics with their resource group and Lambda mappings with their queue come
+// and go hold the parent of each child, with and without background saves.
+func TestSnapshotNeverHoldsChildWithoutParent(t *testing.T) {
+	servetest.Heavy(t)
+
+	for name, opts := range map[string][]servetest.Option{
+		"without persist": nil,
+		"with persist":    {servetest.WithPersist("scheduled"), servetest.WithFlags("--persist-interval", "150ms")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			on := servetest.Options(servetest.WithLeg(servetest.LegOther), servetest.WithProviders(servetest.AWS, servetest.Azure))
+			inst := servetest.Start(t, append(opts, on)...)
+
+			servetest.Expect(t, &servetest.Gap{Issues: []string{"B3"}, Symptom: "orphan", Flaky: true}, name, func() error {
+				return childrenKeepParents(t, inst, on)
+			})
+		})
+	}
+}
+
+func childrenKeepParents(t *testing.T, inst *servetest.Instance, on servetest.Option) error {
+	ctx, cancel := context.WithTimeout(t.Context(), instantBudget)
+	defer cancel()
+
+	topics, err := topicChurn(ctx, inst)
+	if err != nil {
+		return err
+	}
+
+	mappings, err := mappingChurn(ctx, inst)
+	if err != nil {
+		return err
+	}
+
+	files, err := churnedExports(ctx, t.TempDir(), inst, childExports, childWorkers, topics, mappings)
+	if err != nil {
+		return err
+	}
+
+	second := servetest.Start(t, on)
+
+	return eachSnapshot(files, func(state []byte) error {
+		if err := restoreState(ctx, second, state); err != nil {
+			return err
+		}
+
+		return errors.Join(noOrphanInGroups(ctx, second), noOrphanMapping(ctx, second))
+	})
+}
+
+func topicChurn(ctx context.Context, inst *servetest.Instance) (churnStep, error) {
+	c, err := newAzureClients(ctx, inst)
+	if err != nil {
+		return nil, err
+	}
+
+	topics, err := eventGridTopics(inst)
+	if err != nil {
+		return nil, err
+	}
+
+	return func(ctx context.Context, worker, round int) error {
+		rg := fmt.Sprintf("rg-topic-%d-%d", worker, round)
+		if err := c.group(ctx, rg); err != nil {
+			return err
+		}
+
+		poller, err := topics.BeginCreateOrUpdate(ctx, rg, "topic-"+rg, armeventgrid.Topic{Location: to.Ptr("eastus")}, nil)
+		if err != nil {
+			return err
+		}
+
+		if _, err := poller.PollUntilDone(ctx, nil); err != nil {
+			return err
+		}
+
+		return c.deleteGroup(ctx, rg)
+	}, nil
+}
+
+func mappingChurn(ctx context.Context, inst *servetest.Instance) (churnStep, error) {
+	const fn = "instant-fn"
+
+	zip, err := layerFunctionZip()
+	if err != nil {
+		return nil, err
+	}
+
+	lc, qc := awsLambda(inst), awsSQS(inst)
+
+	if _, err := lc.CreateFunction(ctx, &lambda.CreateFunctionInput{
+		FunctionName: aws.String(fn), Role: aws.String("arn:aws:iam::000000000000:role/fn"), Handler: aws.String("index.handler"),
+		Runtime: lambdatypes.RuntimePython312, Code: &lambdatypes.FunctionCode{ZipFile: zip},
+	}); err != nil {
+		return nil, err
+	}
+
+	return func(ctx context.Context, worker, round int) error {
+		name := fmt.Sprintf("instant-%d-%d", worker, round)
+
+		q, err := qc.CreateQueue(ctx, &sqs.CreateQueueInput{QueueName: aws.String(name)})
+		if err != nil {
+			return err
+		}
+
+		m, err := lc.CreateEventSourceMapping(ctx, &lambda.CreateEventSourceMappingInput{
+			FunctionName: aws.String(fn), EventSourceArn: aws.String("arn:aws:sqs:" + awsRegion + ":000000000000:" + name),
+		})
+		if err != nil {
+			return err
+		}
+
+		if _, err := lc.DeleteEventSourceMapping(ctx, &lambda.DeleteEventSourceMappingInput{UUID: m.UUID}); err != nil {
+			return err
+		}
+
+		_, err = qc.DeleteQueue(ctx, &sqs.DeleteQueueInput{QueueUrl: q.QueueUrl})
+
+		return err
+	}, nil
+}
+
+func noOrphanMapping(ctx context.Context, inst *servetest.Instance) error {
+	queues, err := awsSQS(inst).ListQueues(ctx, &sqs.ListQueuesInput{})
+	if err != nil {
+		return err
+	}
+
+	have := map[string]bool{}
+	for _, u := range queues.QueueUrls {
+		have[u[strings.LastIndex(u, "/")+1:]] = true
+	}
+
+	maps, err := awsLambda(inst).ListEventSourceMappings(ctx, &lambda.ListEventSourceMappingsInput{})
+	if err != nil {
+		return err
+	}
+
+	for _, m := range maps.EventSourceMappings {
+		arn := aws.ToString(m.EventSourceArn)
+		if !have[arn[strings.LastIndex(arn, ":")+1:]] {
+			return fmt.Errorf("%w: event source mapping %s of the missing queue %s", errOrphan, aws.ToString(m.UUID), arn)
+		}
+	}
+
+	return nil
 }

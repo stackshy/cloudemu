@@ -37,6 +37,7 @@ cmd/cloudemu:TestLeanBinaryHasNoServicePB
 cmd/cloudemu:TestMetadataOnlyRestoreIsConsistent
 cmd/cloudemu:TestParseSnapshotFlags
 cmd/cloudemu:TestPersistRestartPolicy/P04
+cmd/cloudemu:TestPersistRestartPolicy/P08b
 cmd/cloudemu:TestPersistRestartPolicy/P15
 cmd/cloudemu:TestPersistRestartPolicy/P16
 cmd/cloudemu:TestPollTCP
