@@ -3901,6 +3901,13 @@ services/servicedirectory/driver.ServiceDirectory.ListServices(context.Context, 
 services/servicedirectory/driver.ServiceDirectory.PatchEndpoint(context.Context, *EndpointConfig, []string) (*Endpoint, error)
 services/servicedirectory/driver.ServiceDirectory.PatchNamespace(context.Context, *NamespaceConfig, []string) (*Namespace, error)
 services/servicedirectory/driver.ServiceDirectory.PatchService(context.Context, *ServiceConfig, []string) (*Service, error)
+services/servicequotas/driver.ServiceQuotas.GetAWSDefaultServiceQuota(context.Context, string, string) (*Quota, error)
+services/servicequotas/driver.ServiceQuotas.GetRequestedServiceQuotaChange(context.Context, string) (*ChangeRequest, error)
+services/servicequotas/driver.ServiceQuotas.GetServiceQuota(context.Context, string, string) (*Quota, error)
+services/servicequotas/driver.ServiceQuotas.ListAWSDefaultServiceQuotas(context.Context, string) ([]Quota, error)
+services/servicequotas/driver.ServiceQuotas.ListRequestedServiceQuotaChangeHistory(context.Context, string, string) ([]ChangeRequest, error)
+services/servicequotas/driver.ServiceQuotas.ListServiceQuotas(context.Context, string) ([]Quota, error)
+services/servicequotas/driver.ServiceQuotas.RequestServiceQuotaIncrease(context.Context, string, string, float64) (*ChangeRequest, error)
 services/sesv2/driver.SESV2.BatchGetMetricData(context.Context, []string) (map[string][]int64, error)
 services/sesv2/driver.SESV2.CancelExportJob(context.Context, string) error
 services/sesv2/driver.SESV2.CreateConfigurationSet(context.Context, CreateConfigurationSetInput) error
