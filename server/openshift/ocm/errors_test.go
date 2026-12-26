@@ -2,9 +2,7 @@ package ocm
 
 import (
 	"encoding/json"
-	"errors"
 	"flag"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -49,29 +47,22 @@ func TestErrorsGolden(t *testing.T) {
 	servetest.CheckErrorsGolden(t, "testdata/errors.golden", *updateErrorsGolden, cases)
 }
 
-var errReason = errors.New("wrong OCM error")
-
 // TestErrorReason: the reason of an OCM error is the text rosa prints, without
 // the emulator's code or component name.
 func TestErrorReason(t *testing.T) {
-	h := New(ocm.New(config.NewOptions()))
-	gap := &servetest.Gap{Issues: []string{"F1"}, Symptom: `reason "NotFound: ocm: `}
+	rec := httptest.NewRecorder()
+	New(ocm.New(config.NewOptions())).ServeHTTP(rec,
+		httptest.NewRequest(http.MethodGet, "/api/clusters_mgmt/v1/clusters/nope", http.NoBody))
 
-	servetest.Expect(t, gap, "cluster", func() error {
-		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/clusters_mgmt/v1/clusters/nope", http.NoBody))
+	var body struct {
+		Reason string `json:"reason"`
+	}
 
-		var body struct {
-			Reason string `json:"reason"`
-		}
-		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
-			return err
-		}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
 
-		if want := "Cluster 'nope' not found"; rec.Code != http.StatusNotFound || body.Reason != want {
-			return fmt.Errorf("%w: status %d, reason %q, want %q", errReason, rec.Code, body.Reason, want)
-		}
-
-		return nil
-	})
+	if want := "Cluster 'nope' not found"; rec.Code != http.StatusNotFound || body.Reason != want {
+		t.Fatalf("status %d, reason %q, want 404 %q", rec.Code, body.Reason, want)
+	}
 }
