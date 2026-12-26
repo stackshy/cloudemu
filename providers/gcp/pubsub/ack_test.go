@@ -193,6 +193,56 @@ func TestAckStateAfterRestore(t *testing.T) {
 	}
 }
 
+// TestDeadLetterAfterRestore returns a message until one attempt is left and
+// lets the last one fail in a mock restored from the snapshot, which has no
+// handler attached.
+func TestDeadLetterAfterRestore(t *testing.T) {
+	ctx := context.Background()
+	src, _ := newTestMock()
+	order := map[string]string{"kind": "order"}
+
+	addTopic(t, src, "orders", "dead")
+	addSub(t, src, "worker", driver.PubSubSubscriptionSettings{
+		Topic: "orders", Filter: `attributes.kind = "order"`,
+		DeadLetterPolicy: &driver.PubSubDeadLetterPolicy{DeadLetterTopic: "dead", MaxDeliveryAttempts: 5},
+	})
+	addSub(t, src, "undertaker", driver.PubSubSubscriptionSettings{Topic: "dead"})
+	publish(src, "orders", body("refund"), driver.PubSubMessage{Data: "poison", Attributes: order})
+
+	nack := func(m *Mock, attempt int) {
+		t.Helper()
+
+		got := pull(t, m, "worker")
+		require.Len(t, got, 1, "the filter leaves the refund out")
+		require.Equal(t, attempt, got["poison"].DeliveryAttempt)
+
+		_, err := m.ModifyAckDeadline(ctx, "worker", []string{got["poison"].AckID}, 0)
+		require.NoError(t, err)
+	}
+
+	for attempt := 1; attempt < 5; attempt++ {
+		nack(src, attempt)
+	}
+
+	seg, err := snapshottest.Take(ctx, src, snapshot.Options{})
+	require.NoError(t, err)
+
+	dst, _ := newTestMock()
+	require.NoError(t, dst.Restore(ctx, seg))
+
+	nack(dst, 5)
+
+	dead := pull(t, dst, "undertaker")
+	require.Len(t, dead, 1)
+	assert.Equal(t, "5", dead["poison"].Message.Attributes["CloudPubSubDeadLetterSourceDeliveryCount"])
+
+	publish(dst, "orders", body("refund"), driver.PubSubMessage{Data: "next", Attributes: order})
+
+	got := pull(t, dst, "worker")
+	assert.Len(t, got, 1)
+	assert.Contains(t, got, "next")
+}
+
 func TestTrimForgetsCursorEntries(t *testing.T) {
 	m, _ := newTestMock()
 

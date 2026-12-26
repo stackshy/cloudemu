@@ -141,11 +141,11 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	}
 
 	m.mu.RLock()
-	ws := m.wire
+	d := m.deliverer
 	m.mu.RUnlock()
 
-	if ws != nil {
-		ws.DropDeliveries()
+	if d != nil {
+		d.DropDeliveries()
 	}
 
 	return nil

@@ -15,4 +15,3 @@ server/azure/azure.go:handlers:azure/eventgrid	debt	A1	WS2-45	2
 server/azure/azure.go:handlers:azure/resourcegroup-operations	debt	C1	WS2-15	2
 server/azure/azure.go:persistHandlerState	debt	A1	WS2-46	2
 server/gcp/firestore/admin.go:NewAdmin:RegisterAdminState	debt	A1	WS2-47
-server/gcp/pubsub/model.go:New:AttachWireState	debt	A1	WS2-51

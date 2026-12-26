@@ -2,6 +2,7 @@ package pubsub
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -10,7 +11,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/internal/recursionguard"
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
-	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 func (h *Handler) serveTopic(w http.ResponseWriter, r *http.Request, project, name, action string) {
@@ -125,15 +125,17 @@ func (h *Handler) publish(w http.ResponseWriter, r *http.Request, project, name 
 		return
 	}
 
-	if msg := validatePublish(req.Messages); msg != "" {
-		writeError(w, http.StatusBadRequest, reasonInvalidArgument, msg)
-		return
-	}
-
 	msgs := make([]mqdriver.PubSubMessage, 0, len(req.Messages))
+
 	for i := range req.Messages {
+		data, err := base64.StdEncoding.DecodeString(req.Messages[i].Data)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, reasonInvalidArgument, "The data field of a message must be valid base64.")
+			return
+		}
+
 		msgs = append(msgs, mqdriver.PubSubMessage{
-			Data:        decodeData(req.Messages[i].Data),
+			Data:        string(data),
 			Attributes:  req.Messages[i].Attributes,
 			OrderingKey: req.Messages[i].OrderingKey,
 			Depth:       headerDepth(r),
@@ -231,11 +233,4 @@ func (t *topic) settings() *mqdriver.PubSubTopicSettings {
 		MessageStoragePolicy:     t.MessageStoragePolicy,
 		SatisfiesPZS:             t.SatisfiesPzs,
 	}
-}
-
-// topicExists reports a NotFound error unless the project has the topic.
-func (h *Handler) topicExists(ctx context.Context, project, name string) error {
-	_, err := h.ps.GetTopic(scope.WithProject(ctx, project), name)
-
-	return err
 }

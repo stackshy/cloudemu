@@ -14,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -45,6 +46,7 @@ import (
 	kmsdriver "github.com/stackshy/cloudemu/v2/services/kms/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 	spdriver "github.com/stackshy/cloudemu/v2/services/spanner/driver"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 	tsdriver "github.com/stackshy/cloudemu/v2/services/tablestorage/driver"
@@ -135,10 +137,11 @@ func mustWire(t *testing.T, h http.Handler, calls []wireCall) {
 }
 
 // TestPubSubHandlerStateSurvivesRestore covers GPS-N1: a restart used to drop
-// the subscriptions, their config and the Pub/Sub snapshots, which the wire
-// handler holds, and Terraform recreated the subscriptions.
-// Both orders are covered: restore into a running server (serve --persist) and
-// a server attached after the restore.
+// the subscriptions, their config and the Pub/Sub snapshots, and Terraform
+// recreated the subscriptions. The provider holds them, so a restored one has
+// them without a server. Both orders of restore and server are covered too:
+// restore into a running server (serve --persist) and a server attached after
+// the restore.
 func TestPubSubHandlerStateSurvivesRestore(t *testing.T) {
 	const base = "/v1/projects/p1/"
 
@@ -154,6 +157,21 @@ func TestPubSubHandlerStateSurvivesRestore(t *testing.T) {
 		{http.MethodPut, base + "subscriptions/s2-id", `{"topic":"projects/p1/topics/t1-id"}`},
 		{http.MethodPut, base + "snapshots/snap1", `{"subscription":"projects/p1/subscriptions/s2-id","labels":{"x":"y"}}`},
 		{http.MethodPost, base + "topics/t1-id:publish", `{"messages":[{"data":"aGk=","attributes":{"k":"v"}}]}`},
+	})
+
+	t.Run("provider without a server", func(t *testing.T) {
+		dst := cloudemu.NewGCP()
+		roundTrip(t, "gcp", snapServices(t, src), snapServices(t, dst))
+
+		want, got := pubSubState(t, src), pubSubState(t, dst)
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("state after restore = %+v, want %+v", got, want)
+		}
+
+		msgs, err := dst.PubSub.Pull(scope.WithProject(context.Background(), "p1"), "s2-id", 5)
+		if err != nil || len(msgs) != 1 || msgs[0].Message.Data != "hi" {
+			t.Fatalf("pull after restore = %+v, %v, want the published message", msgs, err)
+		}
 	})
 
 	reads := []string{
@@ -179,6 +197,35 @@ func TestPubSubHandlerStateSurvivesRestore(t *testing.T) {
 		roundTrip(t, "gcp", snapServices(t, src), snapServices(t, dst))
 		assertSameReads(t, srcSrv, gcpserver.NewFromProvider(dst), reads)
 	})
+}
+
+// pubSubState reads the topics, subscriptions and snapshots of project p1 from
+// the provider.
+func pubSubState(t *testing.T, p *gcp.Provider) []any {
+	t.Helper()
+
+	ctx := scope.WithProject(context.Background(), "p1")
+
+	topics, err := p.PubSub.ListTopics(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	subs, err := p.PubSub.ListSubscriptions(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	snaps, err := p.PubSub.ListSnapshots(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(topics) != 1 || len(subs) != 2 || len(snaps) != 1 {
+		t.Fatalf("read %d topics, %d subscriptions and %d snapshots, want 1, 2 and 1", len(topics), len(subs), len(snaps))
+	}
+
+	return []any{topics, subs, snaps}
 }
 
 // TestAzureHandlerStateSurvivesRestore covers AZOBS-N5 and the tags/locks

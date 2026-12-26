@@ -112,6 +112,14 @@ func (h *Handler) Close() error {
 	return nil
 }
 
+// DropDeliveries drops the trigger deliveries of a state that was replaced.
+func (h *Handler) DropDeliveries() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	h.stopTriggersLocked()
+}
+
 // stopTriggersLocked drops the queued and pending trigger deliveries of the
 // current state and cancels the ones in flight. Workers finish the delivery
 // they are on and exit, so the pool is idle and ready for the next state.

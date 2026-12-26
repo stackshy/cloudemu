@@ -10,7 +10,6 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/avro"
-	"github.com/stackshy/cloudemu/v2/internal/pubsublimits"
 	"github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -90,7 +89,7 @@ func checkDefinition(def driver.PubSubSchemaDefinition) error {
 
 // CreateSchema creates a schema with its first revision.
 func (m *Mock) CreateSchema(ctx context.Context, name string, def driver.PubSubSchemaDefinition) (*driver.PubSubSchema, error) {
-	if err := pubsublimits.CheckID("schema", name); err != nil {
+	if err := checkID("schema", name); err != nil {
 		return nil, err
 	}
 

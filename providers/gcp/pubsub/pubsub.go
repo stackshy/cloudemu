@@ -99,13 +99,12 @@ type Mock struct {
 	triggers   map[string]FunctionTrigger // subscriptionURL -> trigger
 	monitoring mondriver.Monitoring
 
-	// wire is the REST handler, which delivers to push endpoints and triggers.
-	wire WireState
+	deliverer deliverer
 }
 
-// WireState is implemented by the Pub/Sub REST handler, which delivers the
-// messages.
-type WireState interface {
+// deliverer is the REST handler, which sends messages to push endpoints and
+// Eventarc triggers. It holds no state of Pub/Sub, only deliveries on their way.
+type deliverer = interface {
 	// DropDeliveries drops the trigger deliveries of a state that was replaced.
 	DropDeliveries()
 	// DeliverAdded delivers messages the provider added to a topic's log to the
@@ -113,11 +112,11 @@ type WireState interface {
 	DeliverAdded(ctx context.Context, project, topic string, added *driver.PubSubTopicLog)
 }
 
-// Close stops the background work of the attached handler, such as Eventarc
+// Close stops the background work of the deliverer, such as Eventarc
 // trigger deliveries, when this state is replaced or shut down.
 func (m *Mock) Close() error {
 	m.mu.RLock()
-	c, ok := m.wire.(io.Closer)
+	c, ok := m.deliverer.(io.Closer)
 	m.mu.RUnlock()
 
 	if !ok {
@@ -127,12 +126,13 @@ func (m *Mock) Close() error {
 	return c.Close()
 }
 
-// AttachWireState registers the handler that delivers messages.
-func (m *Mock) AttachWireState(ws WireState) {
+// SetDeliverer sets what delivers the messages the provider adds to a topic,
+// such as dead letters.
+func (m *Mock) SetDeliverer(d deliverer) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	m.wire = ws
+	m.deliverer = d
 }
 
 // SetMonitoring sets the monitoring backend for auto-metric generation.
@@ -817,12 +817,12 @@ func (m *Mock) Clock() config.Clock {
 }
 
 // Tick forwards the messages whose last delivery attempt lapsed by now to their
-// dead letter topics, and runs the attached handler's trigger retries.
+// dead letter topics, and runs the deliverer's trigger retries.
 func (m *Mock) Tick(ctx context.Context, now time.Time) bool {
 	lapsed := m.expireLeases(ctx, now)
 
 	m.mu.RLock()
-	t, ok := m.wire.(config.Tickable)
+	t, ok := m.deliverer.(config.Tickable)
 	m.mu.RUnlock()
 
 	return (ok && t.Tick(ctx, now)) || lapsed
