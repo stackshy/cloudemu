@@ -3,7 +3,9 @@ package wire_test
 import (
 	"flag"
 	"net/http"
+	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -13,11 +15,11 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 )
 
-// TestErrorsMatrixGolden pins what each shared codec mapper answers today for
-// every cerrors code, in testdata/errors_matrix/<codec>.golden. The codec
-// tables replace these mappers; a commit may change only the codes it names.
-// The -update flag is declared by errors_test.go in package wire.
-func TestErrorsMatrixGolden(t *testing.T) {
+// TestGuardCodecCoversEveryCode: every codec answers every cerrors code as its
+// testdata/errors_matrix/<codec>.golden says, answers 500 only for Internal
+// and sends cerrors.Message as the message. A commit may change only the codes
+// it names. The -update flag is declared by errors_test.go in package wire.
+func TestGuardCodecCoversEveryCode(t *testing.T) {
 	codecs := []struct {
 		name  string
 		write func(w http.ResponseWriter, r *http.Request, err error)
@@ -27,17 +29,13 @@ func TestErrorsMatrixGolden(t *testing.T) {
 		{"ocirest", ocirest.WriteDriverError},
 	}
 
-	codes := []cerrors.Code{
-		cerrors.NotFound, cerrors.AlreadyExists, cerrors.InvalidArgument, cerrors.FailedPrecondition, cerrors.PermissionDenied,
-		cerrors.Throttled, cerrors.Internal, cerrors.Unimplemented, cerrors.ResourceExhausted, cerrors.Unavailable,
-		cerrors.Unauthenticated, cerrors.Aborted,
-	}
-
 	for _, codec := range codecs {
 		t.Run(codec.name, func(t *testing.T) {
-			cases := make([]servetest.ErrorCase, 0, len(codes))
+			cases := make([]servetest.ErrorCase, 0, len(cerrors.Codes()))
 
-			for _, code := range codes {
+			for _, code := range cerrors.Codes() {
+				checkCodecAnswer(t, code, codec.write)
+
 				cases = append(cases, servetest.ErrorCase{
 					Section: servetest.ErrorSectionCodes,
 					Name:    code.String(),
@@ -50,5 +48,24 @@ func TestErrorsMatrixGolden(t *testing.T) {
 			path := filepath.Join("testdata", "errors_matrix", codec.name+".golden")
 			servetest.CheckErrorsGolden(t, path, flag.Lookup("update").Value.String() == "true", cases)
 		})
+	}
+}
+
+// checkCodecAnswer writes one error of code and checks that only Internal is a
+// 500 and that the text holds the message without the internal code prefix.
+func checkCodecAnswer(t *testing.T, code cerrors.Code, write func(w http.ResponseWriter, r *http.Request, err error)) {
+	t.Helper()
+
+	const msg = "the plain message"
+
+	rec := httptest.NewRecorder()
+	write(rec, httptest.NewRequest(http.MethodGet, "/", http.NoBody), cerrors.New(code, msg))
+
+	if (rec.Code == http.StatusInternalServerError) != (code == cerrors.Internal) {
+		t.Errorf("%s answers %d; only Internal is a 500, so give the code its own entry", code, rec.Code)
+	}
+
+	if body := rec.Body.String(); !strings.Contains(body, msg) || strings.Contains(body, code.String()+": "+msg) {
+		t.Errorf("%s answers %q, want the message %q without a code prefix", code, body, msg)
 	}
 }

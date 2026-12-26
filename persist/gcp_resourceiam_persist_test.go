@@ -1,10 +1,10 @@
 package persist_test
 
 import (
-	"errors"
 	"testing"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
 )
 
@@ -39,7 +39,7 @@ func TestGCPResourceIAMPoliciesSurviveRestore(t *testing.T) {
 		t.Fatalf("restored policy = %+v, want %+v", got, set)
 	}
 
-	if _, err := dst.ResourceIAM.Set(res, resourceiam.Policy{Etag: resourceiam.InitialEtag()}, ""); !errors.Is(err, resourceiam.ErrAborted) {
+	if _, err := dst.ResourceIAM.Set(res, resourceiam.Policy{Etag: resourceiam.InitialEtag()}, ""); cerrors.GetCode(err) != cerrors.Aborted {
 		t.Fatalf("restored store accepted a stale etag: %v", err)
 	}
 
