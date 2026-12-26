@@ -7,6 +7,8 @@ import (
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/kinesisvideo/driver"
 )
 
@@ -44,24 +46,22 @@ func statusForException(exception string) int {
 	}
 }
 
-// exceptionForCode maps a canonical cloudemu code to a Kinesis Video exception
-// name for errors that did not carry an explicit driver.APIError tag.
-func exceptionForCode(err error) (status int, errType string) {
-	switch {
-	case cerrors.IsNotFound(err):
-		return http.StatusNotFound, driver.ExResourceNotFound
-	case cerrors.IsAlreadyExists(err):
-		return http.StatusConflict, driver.ExResourceInUse
-	case cerrors.IsInvalidArgument(err):
-		return http.StatusBadRequest, driver.ExInvalidArgument
-	default:
-		return http.StatusInternalServerError, "InternalFailure"
-	}
+// errorTable holds the Kinesis Video exceptions that differ from the shared ones.
+func errorTable() wire.Table[awsjson.Entry] {
+	return awsjson.RESTErrors().With(wire.Table[awsjson.Entry]{Codes: map[cerrors.Code]awsjson.Entry{
+		cerrors.AlreadyExists:      {Status: http.StatusConflict, Type: driver.ExResourceInUse},
+		cerrors.InvalidArgument:    {Status: http.StatusBadRequest, Type: driver.ExInvalidArgument},
+		cerrors.FailedPrecondition: {Status: http.StatusConflict, Type: driver.ExResourceInUse},
+		cerrors.Throttled:          {Status: http.StatusBadRequest, Type: "ClientLimitExceededException"},
+		cerrors.Internal:           {Status: http.StatusInternalServerError, Type: "InternalFailure"},
+		cerrors.ResourceExhausted:  {Status: http.StatusBadRequest, Type: "AccountStreamLimitExceededException"},
+		cerrors.Aborted:            {Status: http.StatusBadRequest, Type: driver.ExVersionMismatch},
+	}})
 }
 
 // writeErr maps a driver error to the precise Kinesis Video exception. Tagged
 // driver.APIError values are honored first so the exact exception name is
-// preserved; untagged errors fall back to the canonical-code mapping.
+// preserved; untagged errors resolve through the shared table.
 func writeErr(w http.ResponseWriter, err error) {
 	msg := cerrors.Message(err)
 
@@ -72,8 +72,8 @@ func writeErr(w http.ResponseWriter, err error) {
 		return
 	}
 
-	status, errType := exceptionForCode(err)
-	writeError(w, status, errType, msg)
+	e := errorTable().Resolve(err)
+	writeError(w, e.Status, e.Type, msg)
 }
 
 func notFoundPath(w http.ResponseWriter, path string) {
