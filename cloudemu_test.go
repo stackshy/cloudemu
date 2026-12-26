@@ -25,6 +25,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/cost"
 	"github.com/stackshy/cloudemu/v2/services/database/driver"
 	dnsdriver "github.com/stackshy/cloudemu/v2/services/dns/driver"
+	filestoredriver "github.com/stackshy/cloudemu/v2/services/filestore/driver"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
@@ -9648,6 +9649,22 @@ func TestLibraryOperationsMatchServe(t *testing.T) {
 				return gcpserver.NewFromProvider(p), "/v2/" + onlyOperation(t, p)
 			},
 			want: `"name":"projects/p/locations/l/functions/f"`,
+		},
+		{
+			name: "filestore",
+			start: func(t *testing.T) (http.Handler, string) {
+				t.Helper()
+
+				p := NewGCP()
+				if _, err := p.Filestore.CreateInstance(t.Context(), &filestoredriver.InstanceConfig{
+					Name: "projects/p/locations/l/instances/nfs", Tier: filestoredriver.TierBasicHDD,
+				}); err != nil {
+					t.Fatal(err)
+				}
+
+				return gcpserver.NewFromProvider(p), "/v1/" + onlyOperation(t, p)
+			},
+			want: `"name":"projects/p/locations/l/instances/nfs"`,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
