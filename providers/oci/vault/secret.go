@@ -339,7 +339,7 @@ func (m *Mock) ChangeSecretCompartment(id, compartmentID, ifMatch string) (strin
 		return "", err
 	}
 
-	if err := checkMove(compartmentID, s.Etag, ifMatch); err != nil {
+	if err = checkMove(compartmentID, s.Etag, ifMatch); err != nil {
 		return "", err
 	}
 

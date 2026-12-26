@@ -147,12 +147,10 @@ func (m *Mock) AddNetworkACLRule(_ context.Context, aclID string, rule *driver.N
 			}
 		}
 
-		rules := append(sl.Rules, added)
-		sort.SliceStable(rules, func(i, j int) bool {
-			return rules[i].RuleNumber < rules[j].RuleNumber
+		sl.Rules = append(sl.Rules, added)
+		sort.SliceStable(sl.Rules, func(i, j int) bool {
+			return sl.Rules[i].RuleNumber < sl.Rules[j].RuleNumber
 		})
-
-		sl.Rules = rules
 
 		return nil
 	})

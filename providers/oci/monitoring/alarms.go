@@ -171,13 +171,13 @@ func (m *Mock) applySpec(rec *alarmRecord, spec *OCIAlarmSpec) (*alarmRecord, er
 
 	var updated *alarmRecord
 
-	if !m.alarms.Update(rec.id, func(rec *alarmRecord) *alarmRecord {
-		rec.spec = spec.Clone()
-		rec.timeUpdated = m.opts.Clock.Now().UTC()
-		rec.breachSince = time.Time{} // A new condition starts a new pending window.
-		updated = rec
+	if !m.alarms.Update(rec.id, func(next *alarmRecord) *alarmRecord {
+		next.spec = spec.Clone()
+		next.timeUpdated = m.opts.Clock.Now().UTC()
+		next.breachSince = time.Time{} // A new condition starts a new pending window.
+		updated = next
 
-		return rec
+		return next
 	}) {
 		return nil, alarmNotFound(rec.id)
 	}

@@ -180,8 +180,8 @@ func (m *Mock) UpdateRetentionRule(
 
 	found, err := bkt.retention.Mutate(ruleID, func(p **retentionRuleData) error {
 		rule := *p
-		if err := checkLockedUpdate(rule, spec, m.opts.Clock.Now()); err != nil {
-			return err
+		if lockErr := checkLockedUpdate(rule, spec, m.opts.Clock.Now()); lockErr != nil {
+			return lockErr
 		}
 
 		rule.DisplayName = spec.DisplayName
