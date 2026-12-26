@@ -84,7 +84,7 @@ func scopeOfResource(n resourceName, isType func(resource string) bool) permissi
 	kind := n.path[last]
 
 	switch kind {
-	case "projects", "folders", "organizations":
+	case projectsSeg, foldersSeg, organizationsSeg:
 		if service == resourceManagerService {
 			return permissionScope{everything: true}
 		}

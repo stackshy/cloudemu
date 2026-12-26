@@ -12,6 +12,10 @@ const (
 	serviceDomain  = ".googleapis.com"
 	storageService = "storage"
 
+	projectsSeg      = "projects"
+	foldersSeg       = "folders"
+	organizationsSeg = "organizations"
+
 	minResourcePath = 2 // a collection and an ID
 	// maxStoragePath splits projects/_/buckets/{b}/objects/{o} into its parts;
 	// the object name may itself contain slashes.
@@ -71,9 +75,9 @@ func parseResourceName(full string) (resourceName, bool) {
 // or organization the resource is or lives in, or "" when it is in neither.
 func (n resourceName) customRoleScope() string {
 	switch n.path[0] {
-	case "projects":
+	case projectsSeg:
 		return n.path[1]
-	case "organizations":
+	case organizationsSeg:
 		return orgScope(n.path[1])
 	}
 
