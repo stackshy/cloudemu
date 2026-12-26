@@ -65,10 +65,7 @@ func TestServeScale(t *testing.T) {
 			Name: "J05", Leg: servetest.LegAWS, Run: scaleIdleQueues,
 			Opts: []servetest.Option{servetest.WithFlags("--tick-interval", j05Tick)},
 		},
-		{
-			Name: "J06", Leg: servetest.LegAWS, Run: scaleListPage,
-			Gap: &servetest.Gap{Issues: []string{"J2"}, Symptom: "over budget: .* ratio"},
-		},
+		{Name: "J06", Leg: servetest.LegAWS, Run: scaleListPage},
 	})
 }
 

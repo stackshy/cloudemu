@@ -53,6 +53,10 @@ func awsRows() []servetest.Case {
 			Want: transactTokenWant(),
 		},
 		{Name: "aws/sqs/queue", Create: sqsQueueCreate, Read: sqsQueueRead, Check: sqsQueueCheck, Want: sqsQueueWant()},
+		{
+			Name: "aws/sqs/active-queues", Create: activeQueuesCreate, Read: activeQueuesRead, Check: activeQueuesCheck,
+			Want: activeQueuesWant(), Flags: []string{"--tick-interval", "200ms"},
+		},
 		{Name: "aws/cloudwatch/metrics", Create: metricsCreate, Read: metricsRead, Check: metricsCheck, Want: metricsWant()},
 		{Name: "aws/ocm/cluster", Create: ocmClusterCreate, Read: ocmClusterRead, Want: ocmClusterWant()},
 		{Name: "aws/ec2/reserved-instance", Create: riCreate, Read: riRead, Want: riWant()},
@@ -651,6 +655,118 @@ func sqsQueueCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) error
 	}
 
 	return nil
+}
+
+const (
+	activeRowQueue = "rt-active-queue"
+	activeRowWait  = 30 * time.Second
+)
+
+// activeQueuesCreate sends a message to a queue and waits for the first
+// sample of its CloudWatch gauges, which only an active queue publishes.
+func activeQueuesCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	c := awsSQS(e.Inst)
+
+	q, err := c.CreateQueue(ctx, &sqs.CreateQueueInput{QueueName: aws.String(activeRowQueue)})
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := c.SendMessage(ctx, &sqs.SendMessageInput{QueueUrl: q.QueueUrl, MessageBody: aws.String(sqsRowBody)}); err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"queue": activeRowQueue}, awaitGaugeSamples(ctx, e, 0)
+}
+
+func activeQueuesWant() servetest.Observed { return servetest.Observed{"visible": "Maximum=1 Count"} }
+
+// activeQueuesRead reads the gauge from CloudWatch only: an action on the
+// queue would make it active.
+func activeQueuesRead(ctx context.Context, e *servetest.Env, _ servetest.Ref) (servetest.Observed, error) {
+	points, err := visibleGauge(ctx, e)
+	if err != nil {
+		return nil, err
+	}
+
+	if len(points) == 0 {
+		return nil, servetest.ErrNotFound
+	}
+
+	last := points[len(points)-1]
+
+	return servetest.Observed{"visible": fmt.Sprintf("Maximum=%v %s", aws.ToFloat64(last.Maximum), last.Unit)}, nil
+}
+
+// activeQueuesCheck restores the state as if it were a minute old, when the
+// next sample is due: the queue publishes it without any action on it.
+func activeQueuesCheck(ctx context.Context, e *servetest.Env, _ servetest.Ref) error {
+	before, err := visibleGauge(ctx, e)
+	if err != nil {
+		return err
+	}
+
+	state, err := e.Inst.Admin().Export(ctx)
+	if err != nil {
+		return err
+	}
+
+	now := time.Now()
+
+	if state, err = servetest.ShiftTimes(state, now, now.Add(-time.Minute-time.Second)); err != nil {
+		return err
+	}
+
+	if err := restoreState(ctx, e.Inst, state); err != nil {
+		return err
+	}
+
+	return awaitGaugeSamples(ctx, e, gaugeSamples(before))
+}
+
+// awaitGaugeSamples waits for more than n samples of the row's gauge.
+func awaitGaugeSamples(ctx context.Context, e *servetest.Env, n float64) error {
+	for deadline := time.Now().Add(activeRowWait); time.Now().Before(deadline); time.Sleep(200 * time.Millisecond) {
+		points, err := visibleGauge(ctx, e)
+		if err != nil {
+			return err
+		}
+
+		if gaugeSamples(points) > n {
+			return nil
+		}
+	}
+
+	return fmt.Errorf("%w: queue %s published no new gauge sample within %v", errMismatch, activeRowQueue, activeRowWait)
+}
+
+func gaugeSamples(points []cwtypes.Datapoint) float64 {
+	n := 0.0
+	for i := range points {
+		n += aws.ToFloat64(points[i].SampleCount)
+	}
+
+	return n
+}
+
+// visibleGauge reads the minutes of ApproximateNumberOfMessagesVisible of the
+// row's queue, oldest first.
+func visibleGauge(ctx context.Context, e *servetest.Env) ([]cwtypes.Datapoint, error) {
+	now := time.Now().UTC()
+
+	out, err := awsCloudWatch(e.Inst).GetMetricStatistics(ctx, &cloudwatch.GetMetricStatisticsInput{
+		Namespace: aws.String("AWS/SQS"), MetricName: aws.String("ApproximateNumberOfMessagesVisible"),
+		Dimensions: []cwtypes.Dimension{{Name: aws.String("QueueName"), Value: aws.String(activeRowQueue)}},
+		StartTime:  aws.Time(now.Add(-time.Hour)), EndTime: aws.Time(now.Add(time.Minute)), Period: aws.Int32(60),
+		Statistics: []cwtypes.Statistic{cwtypes.StatisticMaximum, cwtypes.StatisticSampleCount},
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	slices.SortFunc(out.Datapoints, func(a, b cwtypes.Datapoint) int { return a.Timestamp.Compare(*b.Timestamp) })
+
+	return out.Datapoints, nil
 }
 
 const ocmClustersPath = "/api/clusters_mgmt/v1/clusters"

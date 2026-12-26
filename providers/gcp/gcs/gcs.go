@@ -25,7 +25,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/idempotency"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
-	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
@@ -376,18 +375,12 @@ func objectChecksums(data []byte, composite bool) (md5b64, crc32cb64 string) {
 	return md5b64, crc32cb64
 }
 
-// toInfo projects a stored object into the driver's ObjectInfo. When cloneMeta
-// is true the metadata map is deep-copied (callers that hand the info straight
-// to an external consumer); list paths pass false and clone only the page.
-func toInfo(o *gcsObject, cloneMeta bool) driver.ObjectInfo {
-	meta := o.Metadata
-	if cloneMeta {
-		meta = maps.Clone(o.Metadata)
-	}
-
+// toInfo projects a stored object into the driver's ObjectInfo, with its own
+// copy of the metadata.
+func toInfo(o *gcsObject) driver.ObjectInfo {
 	return driver.ObjectInfo{
 		Key: o.Key, Size: o.Size, ContentType: o.ContentType, ETag: objectETag(o.Generation, o.Metageneration),
-		LastModified: o.LastModified, Created: o.Created, Metadata: meta,
+		LastModified: o.LastModified, Created: o.Created, Metadata: maps.Clone(o.Metadata),
 		Generation: o.Generation, Metageneration: o.Metageneration,
 		MD5: o.MD5, CRC32C: o.CRC32C,
 		CacheControl: o.CacheControl, ContentEncoding: o.ContentEncoding,
@@ -587,7 +580,7 @@ func (m *Mock) writeObject(ctx context.Context, bkt *bucketMeta, key string, w *
 
 	m.replaceObject(bkt, obj, replaced, now)
 
-	info := toInfo(obj, true)
+	info := toInfo(obj)
 	info.RetentionExpiration = retentionExpiration(bkt, obj)
 
 	return &info, nil
@@ -725,7 +718,7 @@ func (m *Mock) GetObject(ctx context.Context, bucket, key string) (*driver.Objec
 	m.emitMetric(ctx, "network/sent_bytes_count", float64(obj.Size), dims)
 
 	return &driver.Object{
-		Info: toInfo(obj, true),
+		Info: toInfo(obj),
 		Data: dataCopy,
 	}, nil
 }
@@ -932,7 +925,7 @@ func (m *Mock) GetObjectGCS(ctx context.Context, bucket, key string, generation 
 	m.emitMetric(ctx, "api/request_count", 1, dims)
 	m.emitMetric(ctx, "network/sent_bytes_count", float64(obj.Size), dims)
 
-	info := toInfo(obj, true)
+	info := toInfo(obj)
 	info.RetentionExpiration = retentionExpiration(bkt, obj)
 
 	return &driver.Object{Info: info, Data: dataCopy}, nil
@@ -951,7 +944,7 @@ func (m *Mock) HeadObjectGCS(_ context.Context, bucket, key string, generation *
 		return nil, cerrors.Newf(cerrors.NotFound, "object %q not found in bucket %q", key, bucket)
 	}
 
-	info := toInfo(obj, true)
+	info := toInfo(obj)
 	info.RetentionExpiration = retentionExpiration(bkt, obj)
 
 	return &info, nil
@@ -991,117 +984,9 @@ func (m *Mock) HeadObject(_ context.Context, bucket, key string) (*driver.Object
 		return nil, cerrors.Newf(cerrors.NotFound, "object %q not found in bucket %q", key, bucket)
 	}
 
-	info := toInfo(obj, true)
+	info := toInfo(obj)
 
 	return &info, nil
-}
-
-func (m *Mock) ListObjects(ctx context.Context, bucket string, opts driver.ListOptions) (*driver.ListResult, error) {
-	bkt, ok := m.buckets.Get(bucket)
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
-	}
-
-	allKeys := bkt.objects.Keys()
-	sort.Strings(allKeys)
-
-	var matchedObjects []driver.ObjectInfo
-
-	commonPrefixSet := make(map[string]struct{})
-
-	for _, k := range allKeys {
-		if opts.Prefix != "" && !strings.HasPrefix(k, opts.Prefix) {
-			continue
-		}
-
-		if opts.Delimiter != "" {
-			rest := k[len(opts.Prefix):]
-
-			idx := strings.Index(rest, opts.Delimiter)
-			if idx >= 0 {
-				commonPrefixSet[opts.Prefix+rest[:idx+len(opts.Delimiter)]] = struct{}{}
-				continue
-			}
-		}
-
-		obj, objOk := bkt.objects.Get(k)
-		if !objOk {
-			continue
-		}
-
-		matchedObjects = append(matchedObjects, toInfo(obj, false))
-	}
-
-	entries := foldedListEntries(matchedObjects, commonPrefixSet)
-
-	maxKeys := opts.MaxKeys
-	if maxKeys <= 0 {
-		maxKeys = gcsDefaultMaxKeys
-	}
-
-	page, err := pagination.Paginate(entries, opts.PageToken, maxKeys)
-	if err != nil {
-		return nil, cerrors.Newf(cerrors.InvalidArgument, "invalid page token: %v", err)
-	}
-
-	objects, prefixes := splitListPage(page.Items)
-
-	m.emitMetric(ctx, "api/request_count", 1, map[string]string{dimBucketName: bucket})
-
-	return &driver.ListResult{
-		Objects:        objects,
-		CommonPrefixes: prefixes,
-		NextPageToken:  page.NextPageToken,
-		IsTruncated:    page.HasMore,
-	}, nil
-}
-
-// gcsListEntry is one item in a folded delimiter listing (either a matched
-// object or a rolled-up common prefix) carrying the lexicographic sort key.
-type gcsListEntry struct {
-	name     string
-	isPrefix bool
-	obj      driver.ObjectInfo
-}
-
-// foldedListEntries merges the matched objects and rolled-up common prefixes
-// into a single lexicographically sorted stream, so a delimiter listing counts
-// each prefix toward maxResults and returns it on exactly one page (the page
-// position is carried in the offset token). Prefixes are already deduped by the
-// set, so each appears once.
-func foldedListEntries(objects []driver.ObjectInfo, prefixSet map[string]struct{}) []gcsListEntry {
-	entries := make([]gcsListEntry, 0, len(objects)+len(prefixSet))
-
-	for i := range objects {
-		entries = append(entries, gcsListEntry{name: objects[i].Key, obj: objects[i]})
-	}
-
-	for p := range prefixSet {
-		entries = append(entries, gcsListEntry{name: p, isPrefix: true})
-	}
-
-	sort.SliceStable(entries, func(i, j int) bool { return entries[i].name < entries[j].name })
-
-	return entries
-}
-
-// splitListPage separates a folded page back into object infos and common
-// prefixes (order preserved). Object metadata is cloned only for the page
-// actually returned: cloning every match would make a paged scan O(bucket)
-// allocations per request.
-func splitListPage(items []gcsListEntry) (objects []driver.ObjectInfo, prefixes []string) {
-	for i := range items {
-		if items[i].isPrefix {
-			prefixes = append(prefixes, items[i].name)
-			continue
-		}
-
-		info := items[i].obj
-		info.Metadata = maps.Clone(info.Metadata)
-		objects = append(objects, info)
-	}
-
-	return objects, prefixes
 }
 
 func (m *Mock) CopyObject(ctx context.Context, dstBucket, dstKey string, src driver.CopySource) error {
@@ -1720,7 +1605,7 @@ func (m *Mock) UpdateObjectGCS(
 
 	bkt.objects.Set(key, next)
 
-	info := toInfo(next, true)
+	info := toInfo(next)
 	info.RetentionExpiration = retentionExpiration(bkt, next)
 
 	return &info, nil
@@ -1758,84 +1643,6 @@ func mergeMetadata(cur map[string]string, patch map[string]*string) map[string]s
 	}
 
 	return out
-}
-
-// ListObjectGenerations returns every generation (current + archived) of the
-// objects matching opts, for a versions=true listing.
-func (m *Mock) ListObjectGenerations(_ context.Context, bucket string, opts driver.ListOptions) (*driver.ListResult, error) {
-	bkt, ok := m.buckets.Get(bucket)
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
-	}
-
-	return listEntries(m.collectAllVersions(bkt), &opts)
-}
-
-// listEntries folds a generation listing, honoring the prefix and delimiter,
-// and pages it in (name, generation) order.
-func listEntries(all []*gcsObject, opts *driver.ListOptions) (*driver.ListResult, error) {
-	var matched []driver.ObjectInfo
-
-	prefixes := make(map[string]struct{})
-
-	for _, o := range all {
-		if opts.Prefix != "" && !strings.HasPrefix(o.Key, opts.Prefix) {
-			continue
-		}
-
-		if opts.Delimiter != "" {
-			rest := o.Key[len(opts.Prefix):]
-			if idx := strings.Index(rest, opts.Delimiter); idx >= 0 {
-				prefixes[opts.Prefix+rest[:idx+len(opts.Delimiter)]] = struct{}{}
-				continue
-			}
-		}
-
-		matched = append(matched, toInfo(o, false))
-	}
-
-	maxKeys := opts.MaxKeys
-	if maxKeys <= 0 {
-		maxKeys = gcsDefaultMaxKeys
-	}
-
-	page, next, err := pagination.SortedPage(foldedListEntries(matched, prefixes), func(e gcsListEntry) []string {
-		return []string{e.name, pagination.IntPosition(e.obj.Generation)}
-	}, pagination.Ascending, opts.PageToken, maxKeys)
-	if err != nil {
-		return nil, cerrors.Newf(cerrors.InvalidArgument, "invalid page token: %v", err)
-	}
-
-	objects, common := splitListPage(page)
-
-	return &driver.ListResult{
-		Objects:        objects,
-		CommonPrefixes: common,
-		NextPageToken:  next,
-		IsTruncated:    next != "",
-	}, nil
-}
-
-// collectAllVersions returns archived-then-current generations for every key
-// (including keys whose live generation was deleted but whose noncurrent
-// generations are retained), in no order: listEntries sorts them. It takes the
-// record lock, so a generation on its way from live to noncurrent is listed
-// exactly once.
-func (m *Mock) collectAllVersions(bkt *bucketMeta) []*gcsObject {
-	unlock := m.lockWrites(bkt.Name)
-	defer unlock()
-
-	var all []*gcsObject
-
-	for _, archived := range bkt.versions.All() {
-		all = append(all, archived...)
-	}
-
-	for _, cur := range bkt.objects.All() {
-		all = append(all, cur)
-	}
-
-	return all
 }
 
 // SetBucketAttrsGCS records the bucket's location and default storage class;
