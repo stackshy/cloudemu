@@ -3,11 +3,11 @@ package vpc
 import (
 	"encoding/json"
 	"net/http"
-	"strconv"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
 // Cloud Routers carry the NAT configuration that gives instances on a private
@@ -65,96 +65,40 @@ func (h *Handler) routeRouters(w http.ResponseWriter, r *http.Request, rp gcpres
 	}
 }
 
-// ASNs a Cloud Router can use: the RFC 6996 private ranges, and the one public
-// ASN Google reserves for Partner Interconnect.
-const (
-	minPrivateASN16        = 64512
-	maxPrivateASN16        = 65534
-	minPrivateASN32        = 4200000000
-	maxPrivateASN32        = 4294967294
-	partnerInterconnectASN = 16550
-)
-
-const (
-	natIPAllocateAuto   = "AUTO_ONLY"
-	natIPAllocateManual = "MANUAL_ONLY"
-)
-
-// routerBody is the slice of a router this handler needs to read. Everything
-// the caller sends is stored verbatim and echoed back, so a caller that patches
-// an unmodelled field still reads it.
-type routerBody struct {
-	Name string `json:"name"`
-	Bgp  struct {
-		Asn json.Number `json:"asn"`
-	} `json:"bgp"`
-	Nats []struct {
-		NatIPAllocateOption string `json:"natIpAllocateOption"`
-	} `json:"nats"`
-}
-
-// checkRouterFields validates the router fields that need no lookup: the BGP
-// ASN and the NAT IP allocation option of each NAT gateway.
-func checkRouterFields(w http.ResponseWriter, req *routerBody) bool {
-	if asn := req.Bgp.Asn.String(); asn != "" && !validRouterASN(asn) {
-		writeInvalidField(w, "resource.bgp.asn", asn,
-			"Must be a private ASN (64512-65534 or 4200000000-4294967294) or 16550.")
-
-		return false
-	}
-
-	for i := range req.Nats {
-		switch opt := req.Nats[i].NatIPAllocateOption; opt {
-		case "", natIPAllocateAuto, natIPAllocateManual:
-		default:
-			writeInvalidField(w, "resource.nats["+strconv.Itoa(i)+"].natIpAllocateOption", opt,
-				"Must be AUTO_ONLY or MANUAL_ONLY.")
-
-			return false
-		}
-	}
-
-	return true
-}
-
-// validRouterASN reports whether s is an ASN a Cloud Router can use.
-func validRouterASN(s string) bool {
-	asn, err := strconv.ParseInt(s, 10, 64)
-	if err != nil {
-		return false
-	}
-
-	return asn == partnerInterconnectASN ||
-		(asn >= minPrivateASN16 && asn <= maxPrivateASN16) ||
-		(asn >= minPrivateASN32 && asn <= maxPrivateASN32)
-}
-
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) insertRouter(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	body, req, ok := decodeRouter(w, r)
+	body, name, ok := decodeRouter(w, r)
 	if !ok {
 		return
 	}
 
-	if !checkResourceName(w, req.Name) || !checkRouterFields(w, &req) || !h.checkRouterNetwork(w, r, body) {
+	if err := h.checkRules(func(rules netdriver.GCPNetworkRules) error {
+		return rules.CheckGCPRouterInsert(r.Context(), name, body)
+	}); err != nil {
+		writeRuleError(w, err)
 		return
 	}
 
-	if _, exists := h.routers.get(rp.Project, rp.ScopeName, req.Name); exists {
+	if _, err := resolveNetwork(r.Context(), h.net, bodyNetwork(body)); err != nil {
+		gcprest.WriteCErr(w, err)
+		return
+	}
+
+	if _, exists := h.routers.get(rp.Project, rp.ScopeName, name); exists {
 		gcprest.WriteError(w, http.StatusConflict, "alreadyExists",
-			"router "+req.Name+" already exists")
+			"router "+name+" already exists")
 
 		return
 	}
 
-	if err := h.routers.put(rp.Project, rp.ScopeName, req.Name,
-		enrichRouter(body, rp, hostOf(r), req.Name, nil)); err != nil {
+	if err := h.routers.put(rp.Project, rp.ScopeName, name,
+		enrichRouter(body, rp, hostOf(r), name, nil)); err != nil {
 		writeNetError(w, err, false)
 		return
 	}
 
 	op := h.ops.RecordDone(hostOf(r), rp.Project, gcprest.ScopeRegions, rp.ScopeName,
-		resourceRouters, req.Name, "insert")
+		resourceRouters, name, "insert")
 
 	gcprest.WriteJSON(w, http.StatusOK, op)
 }
@@ -207,13 +151,16 @@ func (h *Handler) patchRouter(w http.ResponseWriter, r *http.Request, rp gcprest
 		return
 	}
 
-	body, req, ok := decodeRouter(w, r)
-	if !ok || !checkRouterFields(w, &req) {
+	body, _, ok := decodeRouter(w, r)
+	if !ok {
 		return
 	}
 
 	merged := mergeRouterPatch(prior, body)
-	if !checkRouterNetworkUnchanged(w, rp.Project, prior, merged) {
+	if err := h.checkRules(func(rules netdriver.GCPNetworkRules) error {
+		return rules.CheckGCPRouterChange(r.Context(), rp.Project, prior, body, merged)
+	}); err != nil {
+		writeRuleError(w, err)
 		return
 	}
 
@@ -240,8 +187,15 @@ func (h *Handler) updateRouter(w http.ResponseWriter, r *http.Request, rp gcpres
 		return
 	}
 
-	body, req, ok := decodeRouter(w, r)
-	if !ok || !checkRouterFields(w, &req) || !checkRouterNetworkUnchanged(w, rp.Project, prior, body) {
+	body, _, ok := decodeRouter(w, r)
+	if !ok {
+		return
+	}
+
+	if err := h.checkRules(func(rules netdriver.GCPNetworkRules) error {
+		return rules.CheckGCPRouterChange(r.Context(), rp.Project, prior, body, body)
+	}); err != nil {
+		writeRuleError(w, err)
 		return
 	}
 
@@ -257,54 +211,8 @@ func (h *Handler) updateRouter(w http.ResponseWriter, r *http.Request, rp gcpres
 	gcprest.WriteJSON(w, http.StatusOK, op)
 }
 
-// checkRouterNetwork requires the router's network and that it exists.
-func (h *Handler) checkRouterNetwork(w http.ResponseWriter, r *http.Request, body json.RawMessage) bool {
-	network, ok := requiredRouterNetwork(w, body)
-	if !ok {
-		return false
-	}
-
-	if _, err := resolveNetwork(r.Context(), h.net, network); err != nil {
-		gcprest.WriteCErr(w, err)
-		return false
-	}
-
-	return true
-}
-
-// checkRouterNetworkUnchanged rejects a patch or update whose resulting router
-// has no network or a different one: a router stays on the network it was
-// created on.
-func checkRouterNetworkUnchanged(w http.ResponseWriter, project string, prior, next json.RawMessage) bool {
-	requested, ok := requiredRouterNetwork(w, next)
-	if !ok {
-		return false
-	}
-
-	current := routerNetwork(prior)
-	if lastSegment(requested) == lastSegment(current) &&
-		refProject(requested, project) == refProject(current, project) {
-		return true
-	}
-
-	writeInvalidField(w, "resource.network", requested, "The network of a router cannot be changed.")
-
-	return false
-}
-
-// requiredRouterNetwork returns the network of a router body, or answers 400
-// when it names none.
-func requiredRouterNetwork(w http.ResponseWriter, body json.RawMessage) (string, bool) {
-	network := routerNetwork(body)
-	if network == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "required", "Required field 'resource.network' not specified")
-	}
-
-	return network, network != ""
-}
-
-// routerNetwork returns the network reference of a router body, or "".
-func routerNetwork(body json.RawMessage) string {
+// bodyNetwork returns the network reference of a router or route body, or "".
+func bodyNetwork(body json.RawMessage) string {
 	var b struct {
 		Network string `json:"network"`
 	}
@@ -550,19 +458,22 @@ func setDefaultInt(m map[string]any, key string, v int) {
 }
 
 // decodeRouter reads the request body once, returning both the raw bytes to
-// store and the fields this handler acts on.
-func decodeRouter(w http.ResponseWriter, r *http.Request) (json.RawMessage, routerBody, bool) {
-	var raw json.RawMessage
-	if !gcprest.DecodeJSON(w, r, &raw) {
-		return nil, routerBody{}, false
+// store and the router's name. Everything the caller sends is stored verbatim
+// and echoed back, so a caller that patches an unmodelled field still reads it.
+func decodeRouter(w http.ResponseWriter, r *http.Request) (body json.RawMessage, name string, ok bool) {
+	if !gcprest.DecodeJSON(w, r, &body) {
+		return nil, "", false
 	}
 
-	var parsed routerBody
-	if err := json.Unmarshal(raw, &parsed); err != nil {
+	var named struct {
+		Name string `json:"name"`
+	}
+
+	if err := json.Unmarshal(body, &named); err != nil {
 		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "malformed body")
 
-		return nil, routerBody{}, false
+		return nil, "", false
 	}
 
-	return raw, parsed, true
+	return body, named.Name, true
 }

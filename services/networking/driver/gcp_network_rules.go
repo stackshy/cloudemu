@@ -49,6 +49,16 @@ type GCPNetworkRules interface {
 	// GCPFirewallDefaults returns spec with an omitted network, direction and
 	// priority filled in.
 	GCPFirewallDefaults(ctx context.Context, spec *GCPFirewallSpec) *GCPFirewallSpec
+
+	// CheckGCPRouterInsert checks the name and fields of a new Cloud Router.
+	CheckGCPRouterInsert(ctx context.Context, name string, body json.RawMessage) error
+	// CheckGCPRouterChange checks the body a patch or update sends for the Cloud
+	// Router prior of project, and next, the router as the request leaves it: it
+	// must stay on its network.
+	CheckGCPRouterChange(ctx context.Context, project string, prior, body, next json.RawMessage) error
+	// CheckGCPRouteInsert checks the name and fields of a new route, and returns
+	// its priority: the requested one or the default.
+	CheckGCPRouteInsert(ctx context.Context, name string, body json.RawMessage) (priority int, err error)
 }
 
 // GCPRequiredFieldError reports a required field that a request leaves out.

@@ -2,9 +2,7 @@ package vpc
 
 import (
 	"encoding/json"
-	"net"
 	"net/http"
-	"strconv"
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/internal/projectctx"
@@ -69,7 +67,18 @@ func (h *Handler) insertRoute(w http.ResponseWriter, r *http.Request, rp gcprest
 	}
 
 	name := rawName(raw)
-	if !checkResourceName(w, name) || !h.checkRouteBody(w, r, raw) {
+
+	var priority int
+
+	if err := h.checkRules(func(rules netdriver.GCPNetworkRules) (err error) {
+		priority, err = rules.CheckGCPRouteInsert(r.Context(), name, raw)
+		return err
+	}); err != nil {
+		writeRuleError(w, err)
+		return
+	}
+
+	if !h.checkRouteReferences(w, r, raw) {
 		return
 	}
 
@@ -78,7 +87,7 @@ func (h *Handler) insertRoute(w http.ResponseWriter, r *http.Request, rp gcprest
 		return
 	}
 
-	if err := h.routes.put(rp.Project, gcprest.ScopeGlobal, name, enrichRoute(raw, rp, hostOf(r), name)); err != nil {
+	if err := h.routes.put(rp.Project, gcprest.ScopeGlobal, name, enrichRoute(raw, rp, hostOf(r), name, priority)); err != nil {
 		writeNetError(w, err, false)
 		return
 	}
@@ -138,16 +147,17 @@ func (h *Handler) deleteRoute(w http.ResponseWriter, r *http.Request, rp gcprest
 }
 
 // enrichRoute stamps the server-assigned fields (kind, id, selfLink,
-// creationTimestamp, routeType) onto a route while preserving the caller's
-// routing spec (destRange, priority). An omitted priority gets the default. It also normalizes the reference fields (network and
-// the global next-hop references) to fully-qualified self-link URLs, matching
-// real GCP's read shape so a caller (Terraform google_compute_route) that sends
-// a relative "global/networks/default" doesn't read back a value that never
-// stops diffing against the API's absolute self-link. Without this a Get returns
-// the caller's raw relative reference verbatim.
+// creationTimestamp, routeType) and the priority the provider settled onto a
+// route while preserving the caller's routing spec. It also normalizes the
+// reference fields (network and the global next-hop references) to
+// fully-qualified self-link URLs, matching real GCP's read shape so a caller
+// (Terraform google_compute_route) that sends a relative
+// "global/networks/default" doesn't read back a value that never stops diffing
+// against the API's absolute self-link. Without this a Get returns the caller's
+// raw relative reference verbatim.
 //
 //nolint:gocritic // rp is a request-scoped value
-func enrichRoute(raw json.RawMessage, rp gcprest.ResourcePath, host, name string) json.RawMessage {
+func enrichRoute(raw json.RawMessage, rp gcprest.ResourcePath, host, name string, priority int) json.RawMessage {
 	var body map[string]any
 	if err := json.Unmarshal(raw, &body); err != nil || body == nil {
 		return raw
@@ -158,10 +168,7 @@ func enrichRoute(raw json.RawMessage, rp gcprest.ResourcePath, host, name string
 	body["selfLink"] = gcprest.SelfLink(host, rp.Project, gcprest.ScopeGlobal, "", resourceRoutes, name)
 	body["creationTimestamp"] = nowRFC3339()
 	body["routeType"] = staticRouteType
-
-	if body["priority"] == nil {
-		body["priority"] = defaultRoutePriority
-	}
+	body["priority"] = priority
 
 	qualifyGlobalRef(body, "network", host, rp.Project, "networks")
 	qualifyGlobalRef(body, "nextHopNetwork", host, rp.Project, "networks")
@@ -190,36 +197,16 @@ func qualifyGlobalRef(body map[string]any, field, host, project, collection stri
 	body[field] = gcprest.SelfLink(host, project, gcprest.ScopeGlobal, "", collection, lastSegment(raw))
 }
 
-// routeBody is the part of a route insert body the validation reads.
-type routeBody struct {
-	Network         string `json:"network"`
-	DestRange       string `json:"destRange"`
-	Priority        *int   `json:"priority"`
-	NextHopInstance string `json:"nextHopInstance"`
-	NextHopIP       string `json:"nextHopIp"`
-	NextHopGateway  string `json:"nextHopGateway"`
-	NextHopVPN      string `json:"nextHopVpnTunnel"`
-	NextHopILB      string `json:"nextHopIlb"`
-}
-
-// checkRouteBody applies the checks compute runs on routes.insert: a valid
-// destRange, a priority in range, exactly one next hop, an existing network
-// and, for nextHopInstance, an existing instance.
-func (h *Handler) checkRouteBody(w http.ResponseWriter, r *http.Request, raw json.RawMessage) bool {
-	var b routeBody
-	if err := json.Unmarshal(raw, &b); err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "malformed route body")
-		return false
+// checkRouteReferences answers 404 when a route that passed the provider's
+// checks names a network, VPN tunnel or instance that does not exist.
+func (h *Handler) checkRouteReferences(w http.ResponseWriter, r *http.Request, raw json.RawMessage) bool {
+	var b struct {
+		Network         string `json:"network"`
+		NextHopInstance string `json:"nextHopInstance"`
+		NextHopVPN      string `json:"nextHopVpnTunnel"`
 	}
 
-	if !checkRouteFields(w, &b) {
-		return false
-	}
-
-	if b.Network == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "required", "Required field 'resource.network' not specified")
-		return false
-	}
+	_ = json.Unmarshal(raw, &b)
 
 	if _, err := resolveNetwork(r.Context(), h.net, b.Network); err != nil {
 		gcprest.WriteCErr(w, err)
@@ -231,59 +218,6 @@ func (h *Handler) checkRouteBody(w http.ResponseWriter, r *http.Request, raw jso
 	}
 
 	return h.checkNextHopInstance(w, r, b.NextHopInstance)
-}
-
-// checkRouteFields validates the route fields that need no lookup: destRange,
-// priority, the single next hop, and its IP address or gateway.
-func checkRouteFields(w http.ResponseWriter, b *routeBody) bool {
-	if _, ok := parseCIDR(b.DestRange); !ok {
-		writeInvalidField(w, "resource.destRange", b.DestRange,
-			"Must be an IPv4 or IPv6 CIDR range that starts at its network address.")
-
-		return false
-	}
-
-	if b.Priority != nil && (*b.Priority < 0 || *b.Priority > maxRoutePriority) {
-		writeInvalidField(w, "resource.priority", strconv.Itoa(*b.Priority), "Must be between 0 and 65535.")
-		return false
-	}
-
-	hops := 0
-
-	for _, v := range []string{b.NextHopInstance, b.NextHopIP, b.NextHopGateway, b.NextHopVPN, b.NextHopILB} {
-		if v != "" {
-			hops++
-		}
-	}
-
-	if hops != 1 {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid",
-			"Exactly one of nextHopInstance, nextHopIp, nextHopVpnTunnel, nextHopGateway or nextHopIlb must be specified.")
-
-		return false
-	}
-
-	if b.NextHopIP != "" && net.ParseIP(b.NextHopIP) == nil {
-		writeInvalidField(w, "resource.nextHopIp", b.NextHopIP, "Invalid IP address.")
-		return false
-	}
-
-	if b.NextHopGateway != "" && !isInternetGatewayRef(b.NextHopGateway) {
-		writeInvalidField(w, "resource.nextHopGateway", b.NextHopGateway,
-			"The only supported gateway is "+defaultInternetGateway+".")
-
-		return false
-	}
-
-	return true
-}
-
-// isInternetGatewayRef reports whether ref names the default internet gateway,
-// by bare name or by partial or full URL.
-func isInternetGatewayRef(ref string) bool {
-	const partial = "global/gateways/" + defaultInternetGateway
-
-	return ref == defaultInternetGateway || ref == partial || strings.HasSuffix(ref, "/"+partial)
 }
 
 // qualifyTunnelRef expands a partial nextHopVpnTunnel reference into its self

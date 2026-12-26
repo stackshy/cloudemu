@@ -9,7 +9,6 @@ import (
 
 const (
 	maxResourceNameLen = 63
-	maxRoutePriority   = 65535
 	nameRegexText      = "(?:[a-z](?:[-a-z0-9]{0,61}[a-z0-9])?)"
 )
 

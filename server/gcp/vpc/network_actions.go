@@ -307,8 +307,7 @@ func (h *Handler) networkUser(ctx context.Context, project, netName string, tags
 	}
 
 	for _, raw := range h.routes.list(project, gcprest.ScopeGlobal) {
-		var b routeBody
-		if json.Unmarshal(raw, &b) == nil && lastSegment(b.Network) == netName {
+		if lastSegment(bodyNetwork(raw)) == netName {
 			return "projects/" + project + "/global/routes/" + rawName(raw)
 		}
 	}

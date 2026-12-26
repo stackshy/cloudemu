@@ -2891,6 +2891,9 @@ services/networking/driver.GCPNetworkRules.CheckGCPFirewallChange(context.Contex
 services/networking/driver.GCPNetworkRules.CheckGCPFirewallInsert(context.Context, *GCPFirewallSpec) error
 services/networking/driver.GCPNetworkRules.CheckGCPNetworkInsert(context.Context, *GCPNetworkSpec) error
 services/networking/driver.GCPNetworkRules.CheckGCPNetworkPatch(context.Context, *GCPNetworkSpec) error
+services/networking/driver.GCPNetworkRules.CheckGCPRouteInsert(context.Context, string, json.RawMessage) (int, error)
+services/networking/driver.GCPNetworkRules.CheckGCPRouterChange(context.Context, string, json.RawMessage, json.RawMessage, json.RawMessage) error
+services/networking/driver.GCPNetworkRules.CheckGCPRouterInsert(context.Context, string, json.RawMessage) error
 services/networking/driver.GCPNetworkRules.CheckGCPSubnetworkExpansion(context.Context, string, string) error
 services/networking/driver.GCPNetworkRules.CheckGCPSubnetworkInsert(context.Context, *GCPSubnetworkSpec) (string, error)
 services/networking/driver.GCPNetworkRules.CheckGCPSubnetworkPatch(context.Context, *GCPSubnetworkState, *GCPSubnetworkSpec) (string, error)
