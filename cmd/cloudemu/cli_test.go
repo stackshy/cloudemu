@@ -45,6 +45,7 @@ func TestCLI(t *testing.T) {
 		{Name: "CL4/keyvault-secret-missing", Leg: servetest.LegAzure, Run: cliAzKeyVaultSecretMissing},
 		{Name: "CL5", Leg: servetest.LegGCP, Run: cliGcloud},
 		{Name: "CL5/storage-ls-missing", Leg: servetest.LegGCP, Run: cliGcloudMissingBucket},
+		{Name: "CL5/disk-delete-attached", Leg: servetest.LegGCP, Run: cliGcloudDeleteAttachedDisk},
 	})
 }
 
@@ -1353,6 +1354,33 @@ func cliGcloudMissingBucket(t *testing.T, inst *servetest.Instance) error {
 
 	if !strings.Contains(r.errOut, "gs://nope not found: 404") {
 		return fmt.Errorf("%w: gcloud storage ls exited %d: %s", errUnexpected, r.code, r.errOut)
+	}
+
+	return nil
+}
+
+// cliGcloudDeleteAttachedDisk deletes a disk an instance still uses: gcloud
+// names the reason Compute documents for it.
+func cliGcloudDeleteAttachedDisk(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+
+	if err := attachDisk(ctx, inst, nil); err != nil {
+		return err
+	}
+
+	gcloud, err := gcloudCLI(ctx, t, inst)
+	if err != nil {
+		return err
+	}
+
+	r, err := gcloud.fails(ctx, "compute", "disks", "delete", conflictDisk, "--zone="+conflictZone, "--quiet",
+		"--log-http", "--project="+defaultProject)
+	if err != nil {
+		return err
+	}
+
+	if out := r.out + r.errOut; !strings.Contains(out, "resourceInUseByAnotherResource") {
+		return fmt.Errorf("%w: gcloud compute disks delete exited %d: %s", errUnexpected, r.code, out)
 	}
 
 	return nil

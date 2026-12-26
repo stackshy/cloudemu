@@ -1,0 +1,16 @@
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 409,
+    "errors": [
+      {
+        "message": "etag mismatch for dataset cloudemu-local:stale_etag",
+        "reason": "aborted"
+      }
+    ],
+    "message": "etag mismatch for dataset cloudemu-local:stale_etag",
+    "status": "ABORTED"
+  }
+}
