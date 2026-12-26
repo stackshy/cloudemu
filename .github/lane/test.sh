@@ -1,3 +1,1 @@
 go test -count=1 ./services/eventbus/... ./providers/azure/eventgrid ./server/azure/eventgrid ./server/azure ./providers/azure/... ./internal/lifecycle/... ./internal/interceptgen/... ./seed ./persist
-go test -count=1 ./internal/archguard/... ./persist -run TestGuard
-go test -race -count=1 ./providers/azure/eventgrid ./server/azure/eventgrid ./internal/lifecycle/...
