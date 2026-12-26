@@ -65,6 +65,9 @@ func gcpRows() []servetest.Case {
 			Create: ackIDCreate, Read: ackIDRead, Check: ackIDCheck, Want: ackIDWant(),
 		},
 		{Name: "gcp/pubsub/seek", Create: seekCreate, Read: seekRead, Check: seekCheck, Want: seekWant()},
+		{
+			Name: "gcp/pubsub/dead-letter", Create: deadLetterCreate, Read: deadLetterRead, Check: deadLetterCheck, Want: deadLetterWant(),
+		},
 		{Name: "gcp/firestore/database+document", Create: firestoreCreate, Read: firestoreRead, Want: firestoreWant()},
 		{Name: "gcp/sql/instance", Create: sqlCreate, Read: sqlRead, Want: sqlWant()},
 		{Name: "gcp/compute/network", Create: networkCreate, Read: networkRead, Want: networkWant()},
@@ -651,6 +654,166 @@ func seekCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) error {
 	}
 
 	return seekPullAck(ctx, svc, rtSeekBody)
+}
+
+const (
+	rtDLTopic    = "projects/" + gcpProject + "/topics/rt-dl-topic"
+	rtDLDead     = "projects/" + gcpProject + "/topics/rt-dl-dead"
+	rtDLSub      = "projects/" + gcpProject + "/subscriptions/rt-dl-subscription"
+	rtDLDeadSub  = "projects/" + gcpProject + "/subscriptions/rt-dl-dead-subscription"
+	rtDLAttempts = 5
+)
+
+// deadLetterCreate publishes one message that matches the subscription's filter
+// and one that does not, and returns the first one until a single delivery
+// attempt is left.
+func deadLetterCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	if err := gcpEnsureProject(ctx, e.Inst, gcpProject); err != nil {
+		return nil, err
+	}
+
+	svc, err := pubsubClient(ctx, e)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, name := range []string{rtDLTopic, rtDLDead} {
+		if _, err := svc.Projects.Topics.Create(name, &pubsub.Topic{}).Context(ctx).Do(); err != nil {
+			return nil, err
+		}
+	}
+
+	for name, sub := range map[string]*pubsub.Subscription{
+		rtDLDeadSub: {Topic: rtDLDead},
+		rtDLSub: {
+			Topic: rtDLTopic, Filter: `attributes.kind = "order"`, MessageRetentionDuration: "1200s",
+			DeadLetterPolicy: &pubsub.DeadLetterPolicy{DeadLetterTopic: rtDLDead, MaxDeliveryAttempts: rtDLAttempts},
+		},
+	} {
+		if _, err := svc.Projects.Subscriptions.Create(name, sub).Context(ctx).Do(); err != nil {
+			return nil, err
+		}
+	}
+
+	if err := deadLetterPublish(ctx, svc, "poison"); err != nil {
+		return nil, err
+	}
+
+	for attempt := int64(1); attempt < rtDLAttempts; attempt++ {
+		if err := deadLetterNack(ctx, svc, "poison", attempt); err != nil {
+			return nil, err
+		}
+	}
+
+	return servetest.Ref{"subscription": rtDLSub}, nil
+}
+
+// deadLetterPublish publishes body as an order, and a refund that the filter
+// leaves out.
+func deadLetterPublish(ctx context.Context, svc *pubsub.Service, body string) error {
+	_, err := svc.Projects.Topics.Publish(rtDLTopic, &pubsub.PublishRequest{Messages: []*pubsub.PubsubMessage{
+		{Data: base64.StdEncoding.EncodeToString([]byte("refund")), Attributes: map[string]string{"kind": "refund"}},
+		{Data: base64.StdEncoding.EncodeToString([]byte(body)), Attributes: map[string]string{"kind": "order"}},
+	}}).Context(ctx).Do()
+
+	return err
+}
+
+// deadLetterNack pulls the one message the filtered subscription has ready and
+// returns it for redelivery.
+func deadLetterNack(ctx context.Context, svc *pubsub.Service, body string, attempt int64) error {
+	msg, err := deadLetterPull(ctx, svc, rtDLSub, body)
+	if err != nil {
+		return err
+	}
+
+	if msg.DeliveryAttempt != attempt {
+		return fmt.Errorf("%w: delivery attempt %d, want %d", errMismatch, msg.DeliveryAttempt, attempt)
+	}
+
+	_, err = svc.Projects.Subscriptions.ModifyAckDeadline(rtDLSub, &pubsub.ModifyAckDeadlineRequest{
+		AckIds: []string{msg.AckId}, ForceSendFields: []string{"AckDeadlineSeconds"},
+	}).Context(ctx).Do()
+
+	return err
+}
+
+// deadLetterPull pulls the one message sub should have ready.
+func deadLetterPull(ctx context.Context, svc *pubsub.Service, sub, body string) (*pubsub.ReceivedMessage, error) {
+	resp, err := svc.Projects.Subscriptions.Pull(sub, &pubsub.PullRequest{MaxMessages: 10}).Context(ctx).Do()
+	if err != nil {
+		return nil, err
+	}
+
+	if len(resp.ReceivedMessages) != 1 {
+		return nil, fmt.Errorf("%w: pulled %d messages from %s, want 1", errMismatch, len(resp.ReceivedMessages), sub)
+	}
+
+	if got := resp.ReceivedMessages[0].Message.Data; got != base64.StdEncoding.EncodeToString([]byte(body)) {
+		return nil, fmt.Errorf("%w: pulled %s from %s, want %q in base64", errMismatch, got, sub, body)
+	}
+
+	return resp.ReceivedMessages[0], nil
+}
+
+// deadLetterWant is what deadLetterCreate wrote, as deadLetterRead reports it.
+func deadLetterWant() servetest.Observed {
+	return servetest.Observed{
+		"subscription.name":                                 strconv.Quote(rtDLSub),
+		"subscription.topic":                                strconv.Quote(rtDLTopic),
+		"subscription.filter":                               strconv.Quote(`attributes.kind = "order"`),
+		"subscription.messageRetentionDuration":             `"1200s"`,
+		"subscription.deadLetterPolicy.deadLetterTopic":     strconv.Quote(rtDLDead),
+		"subscription.deadLetterPolicy.maxDeliveryAttempts": strconv.Itoa(rtDLAttempts),
+	}
+}
+
+func deadLetterRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	svc, err := pubsubClient(ctx, e)
+	if err != nil {
+		return nil, err
+	}
+
+	s, err := svc.Projects.Subscriptions.Get(r["subscription"]).Context(ctx).Do()
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	obs := servetest.Observed{}
+
+	return obs, observe(obs, "subscription", s)
+}
+
+// deadLetterCheck runs after the round trip: the attempts made before it count,
+// so the next failed one moves the message to the dead letter topic, and the
+// filter still leaves a refund out.
+func deadLetterCheck(ctx context.Context, e *servetest.Env, _ servetest.Ref) error {
+	svc, err := pubsubClient(ctx, e)
+	if err != nil {
+		return err
+	}
+
+	if err := deadLetterNack(ctx, svc, "poison", rtDLAttempts); err != nil {
+		return err
+	}
+
+	dead, err := deadLetterPull(ctx, svc, rtDLDeadSub, "poison")
+	if err != nil {
+		return err
+	}
+
+	const count = "CloudPubSubDeadLetterSourceDeliveryCount"
+	if got := dead.Message.Attributes[count]; got != strconv.Itoa(rtDLAttempts) {
+		return fmt.Errorf("%w: %s = %q, want %d", errMismatch, count, got, rtDLAttempts)
+	}
+
+	if err := deadLetterPublish(ctx, svc, "next"); err != nil {
+		return err
+	}
+
+	_, err = deadLetterPull(ctx, svc, rtDLSub, "next")
+
+	return err
 }
 
 const (
