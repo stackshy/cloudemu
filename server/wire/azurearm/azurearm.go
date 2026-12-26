@@ -189,9 +189,10 @@ const (
 	codeLinkedAuthFailed   = "LinkedAuthorizationFailed"
 )
 
-// errorTable holds the ARM answer of every cerrors code.
+// Errors holds the ARM answer of every cerrors code. A service replaces the
+// codes its resource provider documents.
 // https://learn.microsoft.com/en-us/azure/azure-resource-manager/troubleshooting/common-deployment-errors
-func errorTable() wire.Table[Entry] {
+func Errors() wire.Table[Entry] {
 	return wire.Table[Entry]{
 		Codes: map[cerrors.Code]Entry{
 			cerrors.NotFound:           {Status: http.StatusNotFound, Code: "ResourceNotFound"},
@@ -220,7 +221,13 @@ const throttleRetryAfter = "1"
 // WriteCErr maps a CloudEmu canonical error to the matching ARM HTTP status
 // and code. Used by handlers so error mapping is consistent across services.
 func WriteCErr(w http.ResponseWriter, err error) {
-	e := errorTable().Resolve(err)
+	WriteCErrFrom(w, Errors(), err)
+}
+
+// WriteCErrFrom is WriteCErr with the answers of errs: Errors with the
+// overrides of one service.
+func WriteCErrFrom(w http.ResponseWriter, errs wire.Table[Entry], err error) {
+	e := errs.Resolve(err)
 	if e.RetryAfter {
 		w.Header().Set(retryAfterHeader, throttleRetryAfter)
 	}

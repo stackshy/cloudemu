@@ -33,12 +33,12 @@ Content-Type: application/json
 }
 
 ## writeCErr FailedPrecondition
-status: 500
+status: 403
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalServerError",
+    "code": "Forbidden",
     "message": "golden \"msg\" & <tag>"
   }
 }
@@ -55,12 +55,12 @@ Content-Type: application/json
 }
 
 ## writeCErr Throttled
-status: 500
+status: 429
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalServerError",
+    "code": "Throttled",
     "message": "golden \"msg\" & <tag>"
   }
 }
@@ -77,56 +77,56 @@ Content-Type: application/json
 }
 
 ## writeCErr Unimplemented
-status: 500
+status: 501
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalServerError",
+    "code": "NotImplemented",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## writeCErr ResourceExhausted
-status: 500
+status: 429
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalServerError",
+    "code": "Throttled",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## writeCErr Unavailable
-status: 500
+status: 503
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalServerError",
+    "code": "ServiceUnavailable",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## writeCErr Unauthenticated
-status: 500
+status: 401
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalServerError",
+    "code": "Unauthorized",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## writeCErr Aborted
-status: 500
+status: 412
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalServerError",
+    "code": "PreconditionFailed",
     "message": "golden \"msg\" & <tag>"
   }
 }
@@ -165,34 +165,34 @@ Content-Type: application/json
 }
 
 ## writeCertErr FailedPrecondition
-status: 500
+status: 403
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalServerError",
+    "code": "Forbidden",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## writeCertErr PermissionDenied
-status: 500
+status: 403
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalServerError",
+    "code": "Forbidden",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## writeCertErr Throttled
-status: 500
+status: 429
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalServerError",
+    "code": "Throttled",
     "message": "golden \"msg\" & <tag>"
   }
 }
@@ -209,56 +209,56 @@ Content-Type: application/json
 }
 
 ## writeCertErr Unimplemented
-status: 500
+status: 501
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalServerError",
+    "code": "NotImplemented",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## writeCertErr ResourceExhausted
-status: 500
+status: 429
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalServerError",
+    "code": "Throttled",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## writeCertErr Unavailable
-status: 500
+status: 503
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalServerError",
+    "code": "ServiceUnavailable",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## writeCertErr Unauthenticated
-status: 500
+status: 401
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalServerError",
+    "code": "Unauthorized",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## writeCertErr Aborted
-status: 500
+status: 412
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalServerError",
+    "code": "PreconditionFailed",
     "message": "golden \"msg\" & <tag>"
   }
 }
@@ -297,34 +297,34 @@ Content-Type: application/json
 }
 
 ## writeConfigErr FailedPrecondition
-status: 500
+status: 403
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalServerError",
+    "code": "Forbidden",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## writeConfigErr PermissionDenied
-status: 500
+status: 403
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalServerError",
+    "code": "Forbidden",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## writeConfigErr Throttled
-status: 500
+status: 429
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalServerError",
+    "code": "Throttled",
     "message": "golden \"msg\" & <tag>"
   }
 }
@@ -341,56 +341,56 @@ Content-Type: application/json
 }
 
 ## writeConfigErr Unimplemented
-status: 500
+status: 501
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalServerError",
+    "code": "NotImplemented",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## writeConfigErr ResourceExhausted
-status: 500
+status: 429
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalServerError",
+    "code": "Throttled",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## writeConfigErr Unavailable
-status: 500
+status: 503
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalServerError",
+    "code": "ServiceUnavailable",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## writeConfigErr Unauthenticated
-status: 500
+status: 401
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalServerError",
+    "code": "Unauthorized",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## writeConfigErr Aborted
-status: 500
+status: 412
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalServerError",
+    "code": "PreconditionFailed",
     "message": "golden \"msg\" & <tag>"
   }
 }
@@ -584,12 +584,12 @@ Content-Type: application/json
 }
 
 ## writeKeyErr Throttled
-status: 500
+status: 429
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalServerError",
+    "code": "Throttled",
     "message": "golden \"msg\" & <tag>"
   }
 }
@@ -606,56 +606,56 @@ Content-Type: application/json
 }
 
 ## writeKeyErr Unimplemented
-status: 500
+status: 501
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalServerError",
+    "code": "NotImplemented",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## writeKeyErr ResourceExhausted
-status: 500
+status: 429
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalServerError",
+    "code": "Throttled",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## writeKeyErr Unavailable
-status: 500
+status: 503
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalServerError",
+    "code": "ServiceUnavailable",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## writeKeyErr Unauthenticated
-status: 500
+status: 401
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalServerError",
+    "code": "Unauthorized",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## writeKeyErr Aborted
-status: 500
+status: 412
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalServerError",
+    "code": "PreconditionFailed",
     "message": "golden \"msg\" & <tag>"
   }
 }
@@ -949,7 +949,7 @@ Content-Type: application/json
   }
 }
 
-## writeErrInner 409 Conflict ObjectIsDeletedButRecoverable
+## azurearm.WriteDataPlaneError 409 Conflict ObjectIsDeletedButRecoverable
 status: 409
 Content-Type: application/json
 
