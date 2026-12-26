@@ -58,39 +58,47 @@ func checkExpiry(expire, created time.Time) error {
 	return nil
 }
 
-func (m *Mock) storeBackup(b *spdriver.Backup, opType, source string) (*spdriver.Backup, *spdriver.Operation, error) {
-	m.backups.Set(b.Name, *b)
-
+// recordBackup returns the backup b with the operation that made it.
+func (m *Mock) recordBackup(b *spdriver.Backup, opType, source string) (*spdriver.Backup, *spdriver.Operation, error) {
 	// The operation never reports the schema, so it does not keep a copy.
 	snap := cloneBackup(b)
 	snap.DDL = nil
+
 	op, err := m.record(&spdriver.Operation{Type: opType, TargetName: b.Name, Backup: &snap, SourceBackup: source}, "")
 	if err != nil {
 		return nil, nil, err
 	}
 
-	out := cloneBackup(b)
-
-	return &out, op, nil
+	return b, op, nil
 }
 
 // CreateBackup backs up a database of the same instance.
 func (m *Mock) CreateBackup(_ context.Context, cfg *spdriver.CreateBackupConfig) (*spdriver.Backup, *spdriver.Operation, error) {
+	b, err := m.addBackup(cfg)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return m.recordBackup(b, spdriver.OpCreateBackup, "")
+}
+
+// addBackup saves the backup of cfg and returns a copy.
+func (m *Mock) addBackup(cfg *spdriver.CreateBackupConfig) (*spdriver.Backup, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	if err := m.checkNewBackup(cfg.Name, cfg.ExpireTime); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
 	instance, _, _ := strings.Cut(cfg.Name, "/backups/")
 	if !strings.HasPrefix(cfg.Database, instance+"/databases/") {
-		return nil, nil, cerrors.New(cerrors.InvalidArgument, "database must be in the same instance as the backup")
+		return nil, cerrors.New(cerrors.InvalidArgument, "database must be in the same instance as the backup")
 	}
 
 	db, ok := m.databases.Get(cfg.Database)
 	if !ok {
-		return nil, nil, notFound("database", cfg.Database)
+		return nil, notFound("database", cfg.Database)
 	}
 
 	now := m.opts.Clock.Now().UTC()
@@ -99,7 +107,7 @@ func (m *Mock) CreateBackup(_ context.Context, cfg *spdriver.CreateBackupConfig)
 	if cfg.VersionTime.IsZero() {
 		version = now
 	} else if version.After(now) || version.Before(m.view(&db).EarliestVersionTime) {
-		return nil, nil, cerrors.New(cerrors.InvalidArgument, "version_time is outside the database's version retention period")
+		return nil, cerrors.New(cerrors.InvalidArgument, "version_time is outside the database's version retention period")
 	}
 
 	b := spdriver.Backup{
@@ -109,26 +117,40 @@ func (m *Mock) CreateBackup(_ context.Context, cfg *spdriver.CreateBackupConfig)
 		KMSKeyName: db.KMSKeyName, KMSKeyNames: slices.Clone(db.KMSKeyNames),
 	}
 
-	return m.storeBackup(&b, spdriver.OpCreateBackup, "")
+	m.backups.Set(b.Name, b)
+
+	out := cloneBackup(&b)
+
+	return &out, nil
 }
 
 // CopyBackup copies a backup into an instance.
 func (m *Mock) CopyBackup(_ context.Context, cfg spdriver.CopyBackupConfig) (*spdriver.Backup, *spdriver.Operation, error) {
+	b, err := m.addBackupCopy(&cfg)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return m.recordBackup(b, spdriver.OpCopyBackup, cfg.SourceBackup)
+}
+
+// addBackupCopy saves the copy cfg asks for and returns a copy of it.
+func (m *Mock) addBackupCopy(cfg *spdriver.CopyBackupConfig) (*spdriver.Backup, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	if err := m.checkNewBackup(cfg.Name, cfg.ExpireTime); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
 	source, ok := m.backups.Get(cfg.SourceBackup)
 	if !ok {
-		return nil, nil, notFound("backup", cfg.SourceBackup)
+		return nil, notFound("backup", cfg.SourceBackup)
 	}
 
 	// A copy cannot outlive what its source was allowed.
 	if !source.MaxExpireTime.IsZero() && cfg.ExpireTime.After(source.MaxExpireTime) {
-		return nil, nil, cerrors.New(cerrors.InvalidArgument,
+		return nil, cerrors.New(cerrors.InvalidArgument,
 			"expire_time must be at most 366 days from the create time of the source backup")
 	}
 
@@ -137,7 +159,11 @@ func (m *Mock) CopyBackup(_ context.Context, cfg spdriver.CopyBackupConfig) (*sp
 	b.CreateTime = m.opts.Clock.Now().UTC()
 	b.ExpireTime = cfg.ExpireTime.UTC()
 
-	return m.storeBackup(&b, spdriver.OpCopyBackup, cfg.SourceBackup)
+	m.backups.Set(b.Name, b)
+
+	out := cloneBackup(&b)
+
+	return &out, nil
 }
 
 // GetBackup returns a backup by full name.
@@ -246,21 +272,36 @@ func (m *Mock) RestoreDatabase(_ context.Context, name, backup string) (*spdrive
 		return nil, nil, err
 	}
 
+	db, err := m.addRestored(name, backup)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	op, err := m.record(&spdriver.Operation{Type: spdriver.OpRestoreDatabase, TargetName: name, Database: m.opView(db)}, "")
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return db, op, nil
+}
+
+// addRestored saves the database name with the content of backup.
+func (m *Mock) addRestored(name, backup string) (*spdriver.Database, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	instance, _, _ := strings.Cut(name, "/databases/")
 	if err := m.checkNewDatabase(instance, name); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
 	b, ok := m.backups.Get(backup)
 	if !ok {
-		return nil, nil, notFound("backup", backup)
+		return nil, notFound("backup", backup)
 	}
 
 	if err := m.checkRestoreTarget(instance, b.Name); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
 	now := m.opts.Clock.Now().UTC()
@@ -274,10 +315,5 @@ func (m *Mock) RestoreDatabase(_ context.Context, name, backup string) (*spdrive
 	}
 	m.databases.Set(name, db)
 
-	op, err := m.record(&spdriver.Operation{Type: spdriver.OpRestoreDatabase, TargetName: name, Database: m.opView(&db)}, "")
-	if err != nil {
-		return nil, nil, err
-	}
-
-	return m.view(&db), op, nil
+	return m.view(&db), nil
 }

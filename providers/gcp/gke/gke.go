@@ -506,22 +506,42 @@ func (m *Mock) CreateCluster(_ context.Context, input *CreateClusterInput) (*Clu
 		return nil, nil, err
 	}
 
-	// Deferred before the unlock so Nodes are built without m.mu held.
+	// The bootstrap/explicit node pools provision alongside the cluster in real
+	// GKE, so they share the cluster's settle window rather than their own
+	// standalone CreateNodePool window.
+	now, settleDur := m.opts.Clock.Now().UTC(), m.opts.SettleDuration(settle.DefaultGKEClusterSettle)
+
 	defer m.syncNodes(input.Location, input.Name)
 
+	cluster, err := m.addCluster(input, now, settleDur)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	op, err := m.recordOperationAsync("CREATE_CLUSTER", input.Location,
+		"locations/"+input.Location+"/clusters/"+input.Name, now, settleDur)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	m.emitClusterMetrics(input.Name)
+
+	return cluster, op, nil
+}
+
+// addCluster builds and saves the cluster of input with its node pools.
+func (m *Mock) addCluster(input *CreateClusterInput, now time.Time, settleDur time.Duration) (*Cluster, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	key := clusterKey(input.Location, input.Name)
 	if _, ok := m.clusters.Get(key); ok {
-		return nil, nil, cerrors.Newf(cerrors.AlreadyExists, "cluster %q already exists", input.Name)
+		return nil, cerrors.Newf(cerrors.AlreadyExists, "cluster %q already exists", input.Name)
 	}
-
-	now := m.opts.Clock.Now().UTC()
 
 	cluster, err := buildCluster(input, key, now)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
 	// Bootstrap default node pool when none specified. This matches real GKE. The
@@ -533,17 +553,12 @@ func (m *Mock) CreateCluster(_ context.Context, input *CreateClusterInput) (*Clu
 	}
 
 	if err := resolveSpecVersions(pools, &cluster); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-
-	// The bootstrap/explicit node pools provision alongside the cluster in real
-	// GKE, so they share the cluster's settle window rather than their own
-	// standalone CreateNodePool window.
-	settleDur := m.opts.SettleDuration(settle.DefaultGKEClusterSettle)
 
 	built, err := buildPools(pools, &cluster, now)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
 	m.storePoolsLocked(&cluster, built, now, settleDur)
@@ -556,18 +571,10 @@ func (m *Mock) CreateCluster(_ context.Context, input *CreateClusterInput) (*Clu
 	m.clusters.Set(key, cluster)
 	m.clusterSettle.Begin(key, statusProvisioning, now, settleDur)
 
-	op, err := m.recordOperationAsync("CREATE_CLUSTER", input.Location,
-		"locations/"+input.Location+"/clusters/"+input.Name, now, settleDur)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	m.emitClusterMetrics(input.Name)
-
 	out := cluster
 	out.Status = m.clusterState(key, out.Status)
 
-	return &out, op, nil
+	return &out, nil
 }
 
 // storePoolsLocked saves the new cluster's pools. Caller holds m.mu.
@@ -1093,12 +1100,22 @@ func sortedKeys(s *memstore.Store[NodePool]) []string {
 func (m *Mock) DeleteCluster(_ context.Context, location, name string) (*Operation, error) {
 	defer m.syncNodes(location, name)
 
+	if err := m.removeCluster(location, name); err != nil {
+		return nil, err
+	}
+
+	return m.recordOperation("DELETE_CLUSTER", location,
+		"locations/"+location+"/clusters/"+name)
+}
+
+// removeCluster drops the cluster with its node pools and Kubernetes state.
+func (m *Mock) removeCluster(location, name string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	key := clusterKey(location, name)
 	if !m.clusters.Has(key) {
-		return nil, cerrors.Newf(cerrors.NotFound, "cluster %q not found in %q", name, location)
+		return cerrors.Newf(cerrors.NotFound, "cluster %q not found in %q", name, location)
 	}
 
 	m.clusters.Delete(key)
@@ -1119,8 +1136,7 @@ func (m *Mock) DeleteCluster(_ context.Context, location, name string) (*Operati
 		delete(m.k8sUIDs, key)
 	}
 
-	return m.recordOperation("DELETE_CLUSTER", location,
-		"locations/"+location+"/clusters/"+name)
+	return nil
 }
 
 // SetClusterLogging implements :setLogging (logging-service URI).
@@ -1158,24 +1174,18 @@ func (m *Mock) SetLegacyAbac(_ context.Context, location, name string, enabled b
 func (m *Mock) SetResourceLabels(
 	_ context.Context, location, name string, labels map[string]string, fingerprint string,
 ) (*Operation, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	if err := m.updateCluster(location, name, func(c *Cluster) error {
+		if fingerprint != "" && fingerprint != labelFingerprint(c.ResourceLabels) {
+			return cerrors.Newf(cerrors.FailedPrecondition,
+				"labelFingerprint %q does not match current labels", fingerprint)
+		}
 
-	key := clusterKey(location, name)
+		c.ResourceLabels = copyLabels(labels)
 
-	c, ok := m.clusters.Get(key)
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "cluster %q not found in %q", name, location)
+		return nil
+	}); err != nil {
+		return nil, err
 	}
-
-	if fingerprint != "" && fingerprint != labelFingerprint(c.ResourceLabels) {
-		return nil, cerrors.Newf(cerrors.FailedPrecondition,
-			"labelFingerprint %q does not match current labels", fingerprint)
-	}
-
-	c.ResourceLabels = copyLabels(labels)
-	bumpEtag(&c)
-	m.clusters.Set(key, c)
 
 	return m.recordOperation("SET_LABELS", location,
 		"locations/"+location+"/clusters/"+name)
@@ -1206,6 +1216,21 @@ func (m *Mock) mutateCluster(
 func (m *Mock) mutateClusterOp(
 	opType, location, name string, fn func(*Cluster),
 ) (*Operation, error) {
+	if err := m.updateCluster(location, name, func(c *Cluster) error {
+		fn(c)
+
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+
+	return m.recordOperation(opType, location,
+		"locations/"+location+"/clusters/"+name)
+}
+
+// updateCluster applies fn to a cluster and advances its etag. An error of fn
+// leaves the cluster as it was.
+func (m *Mock) updateCluster(location, name string, fn func(*Cluster) error) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -1213,16 +1238,17 @@ func (m *Mock) mutateClusterOp(
 
 	c, ok := m.clusters.Get(key)
 	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "cluster %q not found in %q", name, location)
+		return cerrors.Newf(cerrors.NotFound, "cluster %q not found in %q", name, location)
 	}
 
-	fn(&c)
-	bumpEtag(&c)
+	if err := fn(&c); err != nil {
+		return err
+	}
 
+	bumpEtag(&c)
 	m.clusters.Set(key, c)
 
-	return m.recordOperation(opType, location,
-		"locations/"+location+"/clusters/"+name)
+	return nil
 }
 
 // CreateNodePool registers a new node pool inside an existing cluster.
@@ -1237,8 +1263,28 @@ func (m *Mock) CreateNodePool(
 		return nil, nil, err
 	}
 
+	now, settleDur := m.opts.Clock.Now().UTC(), m.opts.SettleDuration(settle.DefaultGKENodePoolSettle)
+
 	defer m.syncNodes(location, clusterName)
 
+	np, err := m.addNodePool(location, clusterName, spec, now, settleDur)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	op, err := m.recordOperationAsync("CREATE_NODE_POOL", location,
+		"locations/"+location+"/clusters/"+clusterName+"/nodePools/"+spec.Name, now, settleDur)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return np, op, nil
+}
+
+// addNodePool builds and saves the node pool of spec.
+func (m *Mock) addNodePool(
+	location, clusterName string, spec *NodePoolSpec, now time.Time, settleDur time.Duration,
+) (*NodePool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -1246,15 +1292,13 @@ func (m *Mock) CreateNodePool(
 
 	cluster, ok := m.clusters.Get(cKey)
 	if !ok {
-		return nil, nil, cerrors.Newf(cerrors.NotFound, "cluster %q not found in %q", clusterName, location)
+		return nil, cerrors.Newf(cerrors.NotFound, "cluster %q not found in %q", clusterName, location)
 	}
 
 	npKey := nodePoolKey(location, clusterName, spec.Name)
 	if _, exists := m.nodePools.Get(npKey); exists {
-		return nil, nil, cerrors.Newf(cerrors.AlreadyExists, "node pool %q already exists in cluster %q", spec.Name, clusterName)
+		return nil, cerrors.Newf(cerrors.AlreadyExists, "node pool %q already exists in cluster %q", spec.Name, clusterName)
 	}
-
-	now := m.opts.Clock.Now().UTC()
 
 	poolSpec := *spec
 
@@ -1265,39 +1309,31 @@ func (m *Mock) CreateNodePool(
 
 	pv, err := resolvePoolVersion(poolSpec.Version, poolChannel, masterOrStub(cluster.MasterVersion), cluster.NodeVersion)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
 	poolSpec.Version = pv
 
 	if err := validateLocations(location, poolSpec.Locations); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
 	np := nodePoolFromSpec(&poolSpec, clusterName, location, cluster.Locations, now)
 	if err := checkClusterTotal(cluster.Autopilot, m.poolsWithLocked(location, clusterName, &np, nil)); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
 	m.nodePools.Set(npKey, np)
-
-	settleDur := m.opts.SettleDuration(settle.DefaultGKENodePoolSettle)
 	m.nodePoolSettle.Begin(npKey, statusProvisioning, now, settleDur)
 
 	cluster.NodePoolNames = append(cluster.NodePoolNames, np.Name)
 	bumpEtag(&cluster)
 	m.clusters.Set(cKey, cluster)
 
-	op, err := m.recordOperationAsync("CREATE_NODE_POOL", location,
-		"locations/"+location+"/clusters/"+clusterName+"/nodePools/"+spec.Name, now, settleDur)
-	if err != nil {
-		return nil, nil, err
-	}
-
 	out := np
 	out.Status = m.nodePoolState(npKey, out.Status)
 
-	return &out, op, nil
+	return &out, nil
 }
 
 // GetNodePool returns one node pool.
@@ -1524,12 +1560,22 @@ func masterOrStub(v string) string {
 func (m *Mock) DeleteNodePool(_ context.Context, location, clusterName, name string) (*Operation, error) {
 	defer m.syncNodes(location, clusterName)
 
+	if err := m.removeNodePool(location, clusterName, name); err != nil {
+		return nil, err
+	}
+
+	return m.recordOperation("DELETE_NODE_POOL", location,
+		"locations/"+location+"/clusters/"+clusterName+"/nodePools/"+name)
+}
+
+// removeNodePool drops a node pool and its name in the cluster.
+func (m *Mock) removeNodePool(location, clusterName, name string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	npKey := nodePoolKey(location, clusterName, name)
 	if !m.nodePools.Has(npKey) {
-		return nil, cerrors.Newf(cerrors.NotFound, "node pool %q not found in cluster %q", name, clusterName)
+		return cerrors.Newf(cerrors.NotFound, "node pool %q not found in cluster %q", name, clusterName)
 	}
 
 	m.nodePools.Delete(npKey)
@@ -1541,8 +1587,7 @@ func (m *Mock) DeleteNodePool(_ context.Context, location, clusterName, name str
 		m.clusters.Set(clusterKey(location, clusterName), cluster)
 	}
 
-	return m.recordOperation("DELETE_NODE_POOL", location,
-		"locations/"+location+"/clusters/"+clusterName+"/nodePools/"+name)
+	return nil
 }
 
 // SetNodePoolSize resizes a node pool to count nodes.
@@ -1606,8 +1651,22 @@ func (m *Mock) RollbackNodePool(_ context.Context, location, clusterName, name s
 func (m *Mock) mutateNodePool(
 	location, clusterName, name, opType string, fn func(*NodePool),
 ) (*Operation, error) {
+	now, settleDur := m.opts.Clock.Now().UTC(), m.opts.SettleDuration(settle.DefaultGKEReconcileSettle)
+
 	defer m.syncNodes(location, clusterName)
 
+	if err := m.updateNodePool(location, clusterName, name, fn, now, settleDur); err != nil {
+		return nil, err
+	}
+
+	return m.recordOperationAsync(opType, location,
+		"locations/"+location+"/clusters/"+clusterName+"/nodePools/"+name, now, settleDur)
+}
+
+// updateNodePool applies fn to a node pool and starts its settle window.
+func (m *Mock) updateNodePool(
+	location, clusterName, name string, fn func(*NodePool), now time.Time, settleDur time.Duration,
+) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -1615,7 +1674,7 @@ func (m *Mock) mutateNodePool(
 
 	np, ok := m.nodePools.Get(key)
 	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "node pool %q not found in cluster %q", name, clusterName)
+		return cerrors.Newf(cerrors.NotFound, "node pool %q not found in cluster %q", name, clusterName)
 	}
 
 	fn(&np)
@@ -1625,18 +1684,15 @@ func (m *Mock) mutateNodePool(
 			*p = np
 		}
 	}); err != nil {
-		return nil, err
+		return err
 	}
 
 	m.nodePools.Set(key, np)
 	m.touchClusterLocked(location, clusterName)
 
-	now := m.opts.Clock.Now().UTC()
-	settleDur := m.opts.SettleDuration(settle.DefaultGKEReconcileSettle)
 	m.nodePoolSettle.Begin(key, statusReconciling, now, settleDur)
 
-	return m.recordOperationAsync(opType, location,
-		"locations/"+location+"/clusters/"+clusterName+"/nodePools/"+name, now, settleDur)
+	return nil
 }
 
 // GetOperation returns one previously-recorded operation. The location is

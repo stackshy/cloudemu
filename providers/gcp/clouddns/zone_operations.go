@@ -31,8 +31,9 @@ func zoneOperationName(zoneID, id string) string {
 // RecordZoneOperation appends an operation to the zone's log and stamps its
 // start time. Its id is one past the zone's newest operation, the first is "1".
 func (m *Mock) RecordZoneOperation(ctx context.Context, zoneID string, op *driver.ZoneOperation) (*driver.ZoneOperation, error) {
-	m.extMu.Lock()
-	defer m.extMu.Unlock()
+	// The next id and the record are one step for this zone.
+	release := m.zoneLogs.HoldKeys(ctx, zoneID)
+	defer release()
 
 	if !m.zones.Has(zoneID) {
 		return nil, cerrors.Newf(cerrors.NotFound, "managed zone %q not found", zoneID)
@@ -66,7 +67,7 @@ func (m *Mock) RecordZoneOperation(ctx context.Context, zoneID string, op *drive
 }
 
 // nextZoneOperationID returns the id of the zone's next operation. The caller
-// holds extMu.
+// holds the zone's key.
 func (m *Mock) nextZoneOperationID(ctx context.Context, zoneID string) (string, error) {
 	recs, err := m.zoneOperations(ctx, zoneID)
 	if err != nil || len(recs) == 0 {

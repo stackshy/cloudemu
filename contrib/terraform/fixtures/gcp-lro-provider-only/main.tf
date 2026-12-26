@@ -17,17 +17,11 @@ resource "google_container_cluster" "gke" {
   resource_labels     = { env = var.tag_value }
 }
 
+# No google_dns_record_set: its client cannot use an http endpoint, the provider
+# makes "http://hostv1/" of it and panics.
 resource "google_dns_managed_zone" "zone" {
   name        = "cloudemu-tf-lro-zone"
   dns_name    = "cloudemu-tf-lro.test."
   description = "zone ${var.tag_value}"
   labels      = { env = var.tag_value }
-}
-
-resource "google_dns_record_set" "www" {
-  managed_zone = google_dns_managed_zone.zone.name
-  name         = "www.${google_dns_managed_zone.zone.dns_name}"
-  type         = "A"
-  ttl          = 300
-  rrdatas      = ["192.0.2.10"]
 }

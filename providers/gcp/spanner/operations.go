@@ -15,7 +15,7 @@ import (
 func operationName(target, id string) string { return target + "/operations/" + id }
 
 // record stores the finished operation op describes under op.TargetName and
-// returns it. An empty id gets a generated one. The caller holds the write lock.
+// returns it. An empty id gets a generated one.
 func (m *Mock) record(op *spdriver.Operation, id string) (*spdriver.Operation, error) {
 	if id == "" {
 		id = idgen.GenerateID("spanner-" + op.Type + "-")
@@ -107,9 +107,6 @@ func (m *Mock) GetOperation(ctx context.Context, name string) (*spdriver.Operati
 // parent is an instance, database or backup name, and must exist. A dropped
 // database keeps its history, so its instance still lists it.
 func (m *Mock) ListOperations(ctx context.Context, parent string) ([]spdriver.Operation, error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
 	if !m.instances.Has(parent) && !m.databases.Has(parent) && !m.backups.Has(parent) {
 		return nil, notFound("resource", parent)
 	}

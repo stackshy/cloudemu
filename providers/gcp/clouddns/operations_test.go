@@ -130,3 +130,36 @@ func TestLogTimesFromClock(t *testing.T) {
 		t.Errorf("operation = %+v, %v; want start time %s", op, err, want)
 	}
 }
+
+// TestZoneOperationIDsConcurrent: operations logged at the same time each get
+// their own id.
+func TestZoneOperationIDsConcurrent(t *testing.T) {
+	const callers = 16
+
+	ctx := t.Context()
+	m := newTestMock()
+
+	zone, err := m.CreateZone(ctx, driver.ZoneConfig{Name: "z"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	errs := make(chan error, callers)
+
+	for range callers {
+		go func() {
+			_, err := m.RecordZoneOperation(ctx, zone.ID, &driver.ZoneOperation{Type: "update"})
+			errs <- err
+		}()
+	}
+
+	for range callers {
+		if err := <-errs; err != nil {
+			t.Error(err)
+		}
+	}
+
+	if ops, err := m.ListZoneOperations(ctx, zone.ID); err != nil || len(ops) != callers {
+		t.Errorf("%d operations, %v; want %d", len(ops), err, callers)
+	}
+}

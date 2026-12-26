@@ -115,6 +115,7 @@ func (m *Mock) CreateCluster(_ context.Context, cfg btdriver.CreateClusterConfig
 	}
 
 	c, _ := m.clusters.Get(cfg.Name)
+
 	op, err := m.newOp("create-cluster", cfg.Name, btdriver.OperationResult{Cluster: &c})
 	if err != nil {
 		return nil, nil, err

@@ -14,6 +14,9 @@ import (
 // operationService is the Service of the operations Vertex AI records.
 const operationService = "vertexai"
 
+// responseName is the field of an operation's response that names the resource.
+const responseName = "name"
+
 // rpcInternal is google.rpc.Code INTERNAL.
 const rpcInternal = 13
 
@@ -48,7 +51,7 @@ func (m *Mock) recordOp(name, parent, resourceName string) (*driver.Operation, e
 		Parent:  parent,
 		Target:  resourceName,
 		Detail:  metadata,
-	}, &map[string]any{"name": resourceName})
+	}, &map[string]any{responseName: resourceName})
 	if err != nil {
 		return nil, err
 	}

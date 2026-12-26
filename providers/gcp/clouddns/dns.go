@@ -9,6 +9,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/idempotency"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/dns/driver"
@@ -35,7 +36,7 @@ type Mock struct {
 	recMu sync.RWMutex
 
 	// extMu serializes the check-then-write spans of the GCP-only extras
-	// (policies, response policies, rules, changes, zone operations).
+	// (policies, response policies, rules, changes).
 	extMu            sync.Mutex
 	policies         *memstore.Store[driver.GCPPolicy]
 	responsePolicies *memstore.Store[driver.GCPResponsePolicy]
@@ -44,6 +45,8 @@ type Mock struct {
 
 	// ops holds the managed zone operations.
 	ops opdriver.Store
+	// zoneLogs lets one caller at a time change a zone's operation log.
+	zoneLogs idempotency.Keys
 }
 
 // New creates a new Cloud DNS mock with the given configuration options. The
@@ -212,6 +215,18 @@ func (m *Mock) CreateZone(_ context.Context, cfg driver.ZoneConfig) (*driver.Zon
 // a zone that still holds a record set besides the apex SOA and NS ones
 // (containerNotEmpty), and deletes those with the zone.
 func (m *Mock) DeleteZone(ctx context.Context, id string) error {
+	release := m.zoneLogs.HoldKeys(ctx, id)
+	defer release()
+
+	if err := m.removeZone(id); err != nil {
+		return err
+	}
+
+	return m.deleteZoneOperations(ctx, id)
+}
+
+// removeZone drops an empty zone with its apex record sets and changes.
+func (m *Mock) removeZone(id string) error {
 	m.recMu.Lock()
 	defer m.recMu.Unlock()
 
@@ -227,10 +242,6 @@ func (m *Mock) DeleteZone(ctx context.Context, id string) error {
 			return cerrors.New(cerrors.FailedPrecondition,
 				"the managed zone still has user-created record sets and cannot be deleted")
 		}
-	}
-
-	if err := m.deleteZoneOperations(ctx, id); err != nil {
-		return err
 	}
 
 	m.zones.Delete(id)

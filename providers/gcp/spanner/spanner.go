@@ -14,6 +14,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/idempotency"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/providers/operations"
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
@@ -34,6 +35,8 @@ type Mock struct {
 	opts *config.Options
 	// ops holds the operations the mutating calls return.
 	ops opdriver.Store
+	// ddl runs the DDL updates of a database one at a time.
+	ddl idempotency.Keys
 }
 
 // New creates a new Spanner admin mock. The operations it returns are recorded
@@ -94,11 +97,23 @@ func (m *Mock) CreateInstance(_ context.Context, cfg spdriver.CreateInstanceConf
 		return nil, nil, err
 	}
 
+	inst, err := m.addInstance(&cfg, nodes, units, edition)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return m.recordInstance(inst, spdriver.OpCreateInstance)
+}
+
+// addInstance saves the instance of cfg with its checked capacity and edition.
+func (m *Mock) addInstance(
+	cfg *spdriver.CreateInstanceConfig, nodes, units int64, edition string,
+) (*spdriver.Instance, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	if m.instances.Has(cfg.Name) {
-		return nil, nil, cerrors.Newf(cerrors.AlreadyExists, "instance %q already exists", cfg.Name)
+		return nil, cerrors.Newf(cerrors.AlreadyExists, "instance %q already exists", cfg.Name)
 	}
 
 	now := m.opts.Clock.Now().UTC()
@@ -121,24 +136,18 @@ func (m *Mock) CreateInstance(_ context.Context, cfg spdriver.CreateInstanceConf
 	}
 
 	if err := m.checkDisplayName(cfg.Name, cfg.DisplayName); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
 	if err := autoscale(&inst); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
 	m.instances.Set(cfg.Name, inst)
 
-	snap := cloneInstance(&inst)
-	op, err := m.record(&spdriver.Operation{Type: spdriver.OpCreateInstance, TargetName: cfg.Name, Instance: &snap}, "")
-	if err != nil {
-		return nil, nil, err
-	}
-
 	out := cloneInstance(&inst)
 
-	return &out, op, nil
+	return &out, nil
 }
 
 // GetInstance returns an instance by full name.
@@ -178,42 +187,56 @@ func (m *Mock) ListInstances(_ context.Context, project string) ([]spdriver.Inst
 func (m *Mock) UpdateInstance(
 	_ context.Context, name string, cfg spdriver.UpdateInstanceConfig,
 ) (*spdriver.Instance, *spdriver.Operation, error) {
+	inst, err := m.updateInstance(name, &cfg)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return m.recordInstance(inst, spdriver.OpUpdateInstance)
+}
+
+// recordInstance returns inst with the operation that left it so.
+func (m *Mock) recordInstance(inst *spdriver.Instance, opType string) (*spdriver.Instance, *spdriver.Operation, error) {
+	op, err := m.record(&spdriver.Operation{Type: opType, TargetName: inst.Name, Instance: inst}, "")
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return inst, op, nil
+}
+
+// updateInstance saves the masked update cfg of an instance.
+func (m *Mock) updateInstance(name string, cfg *spdriver.UpdateInstanceConfig) (*spdriver.Instance, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	inst, ok := m.instances.Get(name)
 	if !ok {
-		return nil, nil, notFound("instance", name)
+		return nil, notFound("instance", name)
 	}
 
 	// With no mask (direct driver callers) every non-zero field is written.
 	mask := cfg.FieldMask
 	if len(mask) == 0 {
-		mask = presentFields(&cfg)
+		mask = presentFields(cfg)
 	}
 
-	if err := applyInstanceUpdate(&inst, &cfg, mask); err != nil {
-		return nil, nil, err
+	if err := applyInstanceUpdate(&inst, cfg, mask); err != nil {
+		return nil, err
 	}
 
 	if maskHas(mask, "displayname") {
 		if err := m.checkDisplayName(name, inst.DisplayName); err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 	}
 
 	inst.UpdateTime = m.opts.Clock.Now().UTC()
 	m.instances.Set(name, inst)
 
-	snap := cloneInstance(&inst)
-	op, err := m.record(&spdriver.Operation{Type: spdriver.OpUpdateInstance, TargetName: name, Instance: &snap}, "")
-	if err != nil {
-		return nil, nil, err
-	}
-
 	out := cloneInstance(&inst)
 
-	return &out, op, nil
+	return &out, nil
 }
 
 func presentFields(cfg *spdriver.UpdateInstanceConfig) []string {
