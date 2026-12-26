@@ -109,6 +109,17 @@ func TestCLIRestart(t *testing.T) {
 			want: `(?m)^1$`,
 		},
 		cliLayerRow(t),
+		{
+			name: "gcloud-filestore", leg: servetest.LegGCP, tools: []string{"gcloud"},
+			before: [][]string{{
+				"gcloud", "filestore", "instances", "create", "cli-nfs", "--async", "--zone", "us-central1-a", "--tier", "BASIC_HDD",
+				"--file-share", "name=share1,capacity=1TB", "--network", "name=default",
+			}},
+			after: [][]string{{
+				"gcloud", "filestore", "instances", "describe", "cli-nfs", "--zone", "us-central1-a", "--format", "value(name,tier,state)",
+			}},
+			want: `/locations/us-central1-a/instances/cli-nfs\s+BASIC_HDD\s+READY`,
+		},
 	})
 }
 
@@ -220,6 +231,7 @@ func cliRestartTools() map[string]cliTool {
 
 			return azCLI(ctx, t, inst)
 		}},
+		"gcloud": {cloud: servetest.GCP, setup: gcloudCLI},
 	}
 }
 
@@ -766,22 +778,10 @@ func azCLI(ctx context.Context, t *testing.T, inst *servetest.Instance) (cli, er
 // Storage buckets in the default project, and updates a custom IAM role.
 func cliGcloud(t *testing.T, inst *servetest.Instance) error {
 	ctx := t.Context()
-	gcp := inst.URL[servetest.GCP]
-	gcloud := cli{path: servetest.RequireTool(t, "gcloud"), env: append(servetest.CLIEnv(t, inst, servetest.GCP),
-		"CLOUDSDK_API_ENDPOINT_OVERRIDES_PUBSUB="+gcp+"/",
-		"CLOUDSDK_API_ENDPOINT_OVERRIDES_STORAGE="+gcp+"/storage/v1/",
-		"CLOUDSDK_API_ENDPOINT_OVERRIDES_IAM="+gcp+"/",
-		"CLOUDSDK_CORE_DISABLE_USAGE_REPORTING=true",
-		"CLOUDSDK_COMPONENT_MANAGER_DISABLE_UPDATE_CHECK=true")}
 
-	// The config dir is private, so it holds no account; stop if it does.
-	account, err := gcloud.ok(ctx, "config", "list", "--format=value(core.account)")
+	gcloud, err := gcloudCLI(ctx, t, inst)
 	if err != nil {
 		return err
-	}
-
-	if strings.TrimSpace(account) != "" {
-		t.Fatalf("STOP: gcloud sees account %q in its private config", strings.TrimSpace(account))
 	}
 
 	for _, args := range [][]string{
@@ -811,11 +811,36 @@ func cliGcloud(t *testing.T, inst *servetest.Instance) error {
 		return fmt.Errorf("%w: storage ls = %q", errUnexpected, buckets)
 	}
 
-	if err := gcloudUpdatesRole(ctx, gcloud, gcp); err != nil {
+	if err := gcloudUpdatesRole(ctx, gcloud, inst.URL[servetest.GCP]); err != nil {
 		return err
 	}
 
 	return cliGcloudStorageCp(t, gcloud)
+}
+
+// gcloudCLI is the gcloud CLI aimed at inst, with a private config directory,
+// a fake token and endpoint overrides.
+func gcloudCLI(ctx context.Context, t *testing.T, inst *servetest.Instance) (cli, error) {
+	gcp := inst.URL[servetest.GCP]
+	gcloud := cli{path: servetest.RequireTool(t, "gcloud"), env: append(servetest.CLIEnv(t, inst, servetest.GCP),
+		"CLOUDSDK_API_ENDPOINT_OVERRIDES_PUBSUB="+gcp+"/",
+		"CLOUDSDK_API_ENDPOINT_OVERRIDES_STORAGE="+gcp+"/storage/v1/",
+		"CLOUDSDK_API_ENDPOINT_OVERRIDES_IAM="+gcp+"/",
+		"CLOUDSDK_API_ENDPOINT_OVERRIDES_FILE="+gcp+"/",
+		"CLOUDSDK_CORE_DISABLE_USAGE_REPORTING=true",
+		"CLOUDSDK_COMPONENT_MANAGER_DISABLE_UPDATE_CHECK=true")}
+
+	// The config dir is private, so it holds no account; stop if it does.
+	account, err := gcloud.ok(ctx, "config", "list", "--format=value(core.account)")
+	if err != nil {
+		return cli{}, err
+	}
+
+	if strings.TrimSpace(account) != "" {
+		t.Fatalf("STOP: gcloud sees account %q in its private config", strings.TrimSpace(account))
+	}
+
+	return gcloud, nil
 }
 
 // gcloudUpdatesRole updates a custom role whose etag has + or /. gcloud reads
