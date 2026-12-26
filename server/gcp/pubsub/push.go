@@ -3,7 +3,6 @@ package pubsub
 import (
 	"context"
 	"encoding/json"
-	"net/http"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/internal/outbound"
@@ -76,7 +75,7 @@ func newHTTPPushDeliverer() *httpPushDeliverer {
 
 func (d *httpPushDeliverer) Deliver(ctx context.Context, endpoint string, body []byte) bool {
 	resp, err := d.client.Do(ctx, outbound.Request{
-		Method: http.MethodPost, URL: endpoint, Body: body, Header: outbound.Header{"Content-Type": {contentTypeJSON}},
+		Method: outbound.MethodPost, URL: endpoint, Body: body, Header: outbound.Header{"Content-Type": {contentTypeJSON}},
 	})
 
 	return err == nil && resp.OK()

@@ -132,7 +132,7 @@ func (m *Mock) post(ctx context.Context, d *httpDelivery) (retry, ok bool) {
 		header[snsRawHeader] = []string{attrTrueValue}
 	}
 
-	resp, err := m.httpClient.Do(ctx, outbound.Request{Method: "POST", URL: d.endpoint, Header: header, Body: []byte(d.body)})
+	resp, err := m.httpClient.Do(ctx, outbound.Request{Method: outbound.MethodPost, URL: d.endpoint, Header: header, Body: []byte(d.body)})
 	if err != nil {
 		return ctx.Err() == nil, false
 	}

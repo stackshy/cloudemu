@@ -156,7 +156,7 @@ func buildTokenRequest(o *driver.ConnectionOAuth) (outbound.Request, error) {
 	form := tokenParams(o, query)
 	req := outbound.Request{Method: o.HTTPMethod, Header: outbound.Header{}}
 
-	if o.HTTPMethod == "GET" {
+	if o.HTTPMethod == httpGET {
 		maps.Copy(query, form)
 	} else {
 		req.Body = []byte(form.Encode())

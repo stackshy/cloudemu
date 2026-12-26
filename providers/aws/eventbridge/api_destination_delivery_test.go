@@ -354,7 +354,7 @@ func TestAPIDestinationTimeoutIsRetried(t *testing.T) {
 	f := newDeliveryFixture(t, apiKeyConnection(), slow.URL, "POST", driver.Target{
 		RetryPolicy: `{"MaximumRetryAttempts":1}`, DeadLetterConfig: `{"Arn":"` + queueA + `"}`,
 	})
-	f.m.SetHTTPClient(outbound.New(50*time.Millisecond))
+	f.m.SetHTTPClient(outbound.New(50 * time.Millisecond))
 
 	f.put(t, `{}`)
 

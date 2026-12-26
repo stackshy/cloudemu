@@ -322,7 +322,7 @@ func (m *Mock) postWebhook(ctx context.Context, url string, body []byte, content
 	// endpoint that re-enters PutEvents keeps counting toward the cap.
 	header.Set(recursionguard.DepthHeader, strconv.Itoa(depth+1))
 
-	_, _ = m.httpClient.Do(ctx, outbound.Request{Method: "POST", URL: url, Header: header, Body: body})
+	_, _ = m.httpClient.Do(ctx, outbound.Request{Method: outbound.MethodPost, URL: url, Header: header, Body: body})
 }
 
 func eventDataOrEmpty(detail string) json.RawMessage {

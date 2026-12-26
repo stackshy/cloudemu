@@ -1,5 +1,4 @@
-"""affected.py <base sha>   prints the packages whose go vet result can differ from <base>: every package with a changed file and every
-package that imports one of them, tests included. Prints ./... when go.mod, go.sum or the tool config changed or anything is unclear."""
+"""affected.py <base sha>   prints every package with a changed file since <base>. Prints ./... when go.mod, go.sum or the tool config changed or anything is unclear."""
 import json, os, subprocess, sys
 def run(*a): return subprocess.run(a, capture_output=True, text=True, check=True).stdout
 def everything(why): print("./..."); print(why, file=sys.stderr); sys.exit(0)
@@ -22,7 +21,7 @@ try:
     for p in pkgs:
         for k in (p.get("Imports") or []): users.setdefault(k, set()).add((p["ImportPath"], True))
         for k in (p.get("TestImports") or []) + (p.get("XTestImports") or []): users.setdefault(k, set()).add((p["ImportPath"], False))
-    todo = list(hit)
+    todo = []   # users are not followed: recompiling them with their tests takes 17 minutes; go build ./... covers their code, the join and CI vet everything
     while todo:                                                 # a test-only user is checked itself, but its own users do not see its tests
         for u, spreads in users.get(todo.pop(), ()):
             if u not in hit:

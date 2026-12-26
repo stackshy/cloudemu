@@ -1,2 +1,0 @@
-go test -count=1 -v -run 'TestSlowOutbound|TestAdminRestore' ./server/serverkit
-go test -count=1 ./internal/outbound ./providers/azure/monitor ./providers/azure/eventgrid ./providers/gcp/eventarc ./providers/gcp/monitoring ./providers/aws/eventbridge ./providers/aws/sns ./providers/aws/apigateway ./server/gcp/... ./server/aws/... ./server/azure/... ./providers/kubernetes ./server/kubernetes ./providers

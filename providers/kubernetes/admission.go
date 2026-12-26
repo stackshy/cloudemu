@@ -350,7 +350,7 @@ func (s *ClusterState) postAdmissionReview(
 	defer cancel()
 
 	resp, err := s.admissionClient.Do(ctx, outbound.Request{
-		Method: "POST", URL: wh.url, Body: body, Header: outbound.Header{"Content-Type": {contentTypeJSON}},
+		Method: outbound.MethodPost, URL: wh.url, Body: body, Header: outbound.Header{"Content-Type": {contentTypeJSON}},
 	})
 	if err != nil || resp.BodyErr != nil {
 		return nil, false

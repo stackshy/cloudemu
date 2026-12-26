@@ -218,7 +218,7 @@ func (m *Mock) deliverCloudRun(ctx context.Context, dest *cloudRunDestination, e
 	}
 
 	resp, err := m.cloudRun.Invoke(ctx, dest.Service, crdriver.InvokeRequest{
-		Method: "POST", Path: reqPath, Headers: header, Body: body,
+		Method: outbound.MethodPost, Path: reqPath, Headers: header, Body: body,
 	})
 
 	return err == nil && resp != nil && outbound.Response{Status: resp.StatusCode}.OK()
@@ -251,7 +251,7 @@ func binaryCloudEvent(ctx context.Context, event *ebdriver.Event) (header outbou
 func (m *Mock) deliverHTTP(ctx context.Context, uri string, event *ebdriver.Event) bool {
 	header, body := binaryCloudEvent(ctx, event)
 
-	resp, err := m.httpClient.Do(ctx, outbound.Request{Method: "POST", URL: uri, Header: header, Body: body})
+	resp, err := m.httpClient.Do(ctx, outbound.Request{Method: outbound.MethodPost, URL: uri, Header: header, Body: body})
 
 	return err == nil && resp.OK()
 }

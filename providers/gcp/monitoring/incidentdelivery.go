@@ -55,7 +55,7 @@ func newHTTPWebhookDeliverer() *httpWebhookDeliverer {
 // content-type real Cloud Monitoring webhook channels carry.
 func (d *httpWebhookDeliverer) Deliver(ctx context.Context, url, payload string) error {
 	_, err := d.client.Do(ctx, outbound.Request{
-		Method: "POST", URL: url, Body: []byte(payload),
+		Method: outbound.MethodPost, URL: url, Body: []byte(payload),
 		Header: outbound.Header{"Content-Type": {"application/json; charset=utf-8"}},
 	})
 

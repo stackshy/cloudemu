@@ -17,6 +17,9 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
+// MethodPost is the method most deliveries use.
+const MethodPost = http.MethodPost
+
 // Header holds header values by name. Names are sent as they are written in
 // the map; Set and Get use the canonical form.
 type Header map[string][]string

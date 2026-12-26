@@ -78,7 +78,7 @@ func newHTTPWebhookDeliverer() *httpWebhookDeliverer {
 // JSON content-type real Azure action-group webhooks carry.
 func (d *httpWebhookDeliverer) Deliver(ctx context.Context, uri, payload string) error {
 	_, err := d.client.Do(ctx, outbound.Request{
-		Method: "POST", URL: uri, Body: []byte(payload),
+		Method: outbound.MethodPost, URL: uri, Body: []byte(payload),
 		Header: outbound.Header{"Content-Type": {"application/json; charset=utf-8"}},
 	})
 
