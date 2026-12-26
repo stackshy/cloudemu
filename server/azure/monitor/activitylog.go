@@ -62,7 +62,11 @@ func (h *ActivityLogHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		EndTime:       filterTime(r.URL.Query().Get("$filter"), "le"),
 	}
 
-	events := h.rec.ListActivityLogEvents(q)
+	events, err := h.rec.ListActivityLogEvents(r.Context(), q)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
 
 	value := make([]map[string]any, 0, len(events))
 	for i := range events {

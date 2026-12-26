@@ -2197,6 +2197,34 @@ services/iam/driver.Sessions.AuthenticateSession(context.Context, string, string
 services/iam/driver.Sessions.IssueSession(context.Context, time.Duration, SessionOwner) (*Session, error)
 services/iam/driver.Sessions.SessionOwner(context.Context, string) (SessionOwner, bool)
 services/iam/driver.TrustEvaluator.EvaluateTrust(context.Context, *TrustRequest) TrustResult
+services/insights/driver.DiagnosticSettings.CreateOrUpdateDiagnosticSetting(context.Context, string, string, map[string]any) (*DiagnosticSetting, bool, error)
+services/insights/driver.DiagnosticSettings.DeleteDiagnosticSetting(context.Context, string, string) (bool, error)
+services/insights/driver.DiagnosticSettings.GetDiagnosticSetting(context.Context, string, string) (*DiagnosticSetting, error)
+services/insights/driver.DiagnosticSettings.ListDiagnosticSettings(context.Context, string) ([]DiagnosticSetting, error)
+services/insights/driver.DiagnosticSettings.ListDiagnosticSettingsCategories(context.Context, string) ([]DiagnosticSettingsCategory, error)
+services/insights/driver.Insights embeds DiagnosticSettings
+services/insights/driver.Insights embeds Resources
+services/insights/driver.Insights embeds TestNotifications
+services/insights/driver.Resources.CreateOrUpdateResource(context.Context, *Resource, string) (*Resource, bool, error)
+services/insights/driver.Resources.DeleteResource(context.Context, ResourceRef) (bool, error)
+services/insights/driver.Resources.GetResource(context.Context, ResourceRef) (*Resource, error)
+services/insights/driver.Resources.ListResources(context.Context, string, string, string) ([]Resource, error)
+services/insights/driver.Resources.PurgeResourceGroup(context.Context, string, string) error
+services/insights/driver.Resources.UpdateResource(context.Context, ResourceRef, *ResourceUpdate, string) (*Resource, error)
+services/insights/driver.TestNotifications.CreateTestNotification(context.Context, ResourceRef, map[string]any) (*TestNotification, error)
+services/insights/driver.TestNotifications.GetTestNotification(context.Context, ResourceRef, string) (*TestNotification, error)
+services/insightscomponents/driver.Components.CreateAPIKey(context.Context, ComponentRef, *APIKeyInput) (*APIKey, error)
+services/insightscomponents/driver.Components.CreateOrUpdateComponent(context.Context, ComponentRef, *ComponentInput) (*Component, error)
+services/insightscomponents/driver.Components.DeleteAPIKey(context.Context, ComponentRef, string) (*APIKey, error)
+services/insightscomponents/driver.Components.DeleteComponent(context.Context, ComponentRef) (bool, error)
+services/insightscomponents/driver.Components.GetAPIKey(context.Context, ComponentRef, string) (*APIKey, error)
+services/insightscomponents/driver.Components.GetBillingFeatures(context.Context, ComponentRef) (map[string]any, error)
+services/insightscomponents/driver.Components.GetComponent(context.Context, ComponentRef) (*Component, error)
+services/insightscomponents/driver.Components.ListAPIKeys(context.Context, ComponentRef) ([]APIKey, error)
+services/insightscomponents/driver.Components.ListComponents(context.Context, string, string) ([]Component, error)
+services/insightscomponents/driver.Components.PurgeResourceGroup(context.Context, string, string) error
+services/insightscomponents/driver.Components.UpdateBillingFeatures(context.Context, ComponentRef, *BillingFeaturesInput) (map[string]any, error)
+services/insightscomponents/driver.Components.UpdateComponent(context.Context, ComponentRef, *ComponentInput) (*Component, error)
 services/kafka/driver.Kafka.BatchAssociateScramSecret(context.Context, string, []string) ([]json.RawMessage, error)
 services/kafka/driver.Kafka.BatchDisassociateScramSecret(context.Context, string, []string) ([]json.RawMessage, error)
 services/kafka/driver.Kafka.CreateCluster(context.Context, CreateClusterInput) (*Cluster, error)
@@ -2839,6 +2867,7 @@ services/metastore/driver.Metastore.GetService(context.Context, string, string, 
 services/metastore/driver.Metastore.ListServices(context.Context, string, string) ([]Resource, error)
 services/metastore/driver.Metastore.PatchService(context.Context, *Config, []string) (*Resource, *Operation, error)
 services/monitoring/driver.ActivityLogRecorder.ListActivityLogEvents(ActivityLogQuery) []ActivityLogEvent
+services/monitoring/driver.ActivityLogRecorder.ListActivityLogEvents(context.Context, ActivityLogQuery) ([]ActivityLogEvent, error)
 services/monitoring/driver.ActivityLogRecorder.RecordActivityLogEvent(*ActivityLogEvent)
 services/monitoring/driver.GCPMonitoring.GCPCreate(context.Context, string, string, string, map[string]any) (map[string]any, error)
 services/monitoring/driver.GCPMonitoring.GCPDelete(context.Context, string, string, bool) error
@@ -2847,6 +2876,7 @@ services/monitoring/driver.GCPMonitoring.GCPList(context.Context, string, string
 services/monitoring/driver.GCPMonitoring.GCPListTimeSeries(context.Context, *GCPTimeSeriesQuery) ([]GCPTimeSeries, error)
 services/monitoring/driver.GCPMonitoring.GCPUpdate(context.Context, string, string, map[string]any, []string) (map[string]any, error)
 services/monitoring/driver.GCPMonitoring.GCPWriteTimeSeries(context.Context, string, []GCPTimeSeries) error
+services/monitoring/driver.MetricDefinitionLister.ListMetricDefinitions(context.Context, string) ([]MetricDefinition, error)
 services/monitoring/driver.Monitoring.CreateAlarm(context.Context, AlarmConfig) error
 services/monitoring/driver.Monitoring.CreateNotificationChannel(context.Context, NotificationChannelConfig) (*NotificationChannelInfo, error)
 services/monitoring/driver.Monitoring.DeleteAlarm(context.Context, string) error

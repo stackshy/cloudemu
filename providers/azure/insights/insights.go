@@ -1,64 +1,36 @@
-// Package insights holds the Azure Monitor ARM resources that have no portable
-// driver behind them: metric alerts, action groups, activity log alerts,
-// autoscale settings, scheduled query rules, data collection rules and web tests
+// Package insights is the in-memory backend of the Azure Monitor ARM resources:
+// metric alerts, action groups, activity log alerts, autoscale settings,
+// scheduled query rules, data collection rules and web tests
 // (Microsoft.Insights), Log Analytics solutions (Microsoft.OperationsManagement),
-// diagnostic settings and action group test notifications. The store validates
-// each resource the way Azure Monitor does and fills in the fields Azure
-// computes, and it is Snapshottable so serve --persist keeps it. The wire
-// handlers in server/azure/monitor only translate ARM requests onto it.
+// diagnostic settings and action group test notifications. It validates each
+// resource the way Azure Monitor does, fills in the fields Azure computes and
+// keeps the alarm engine of the monitoring service in step with the metric
+// alerts and action groups.
 package insights
 
 import (
+	"context"
 	"sort"
 	"strings"
 	"sync"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/services/insights/driver"
 )
 
-// ARM resource provider namespaces served by this store.
-const (
-	ProviderInsights   = "Microsoft.Insights"
-	ProviderOperations = "Microsoft.OperationsManagement"
-)
-
-// Resource types, spelled as the REST reference spells them.
-const (
-	TypeMetricAlerts        = "metricAlerts"
-	TypeActionGroups        = "actionGroups"
-	TypeActivityLogAlerts   = "activityLogAlerts"
-	TypeAutoscaleSettings   = "autoscaleSettings"
-	TypeScheduledQueryRules = "scheduledQueryRules"
-	TypeDataCollectionRules = "dataCollectionRules"
-	TypeWebTests            = "webtests"
-	TypeSolutions           = "solutions"
-)
-
-// Resource is one stored ARM resource. Properties holds the caller's properties
-// plus the computed ones. Extra holds the other top-level fields a type uses
-// (kind, plan, identity, etag) so they round-trip.
-type Resource struct {
-	Subscription  string            `json:"subscription"`
-	ResourceGroup string            `json:"resourceGroup"`
-	Type          string            `json:"type"`
-	Name          string            `json:"name"`
-	Location      string            `json:"location,omitempty"`
-	Tags          map[string]string `json:"tags,omitempty"`
-	Properties    map[string]any    `json:"properties,omitempty"`
-	Extra         map[string]any    `json:"extra,omitempty"`
-}
+var _ driver.Insights = (*Mock)(nil)
 
 // Mock is the persisted store. mu serializes the writes that check existing
 // state before storing (create-vs-update, per-resource limits, sink conflicts).
-//
-//cloudemu:nointercept H1-def-driverless-providers: no driver interface
 type Mock struct {
 	mu            sync.Mutex
-	resources     *memstore.Store[*Resource]
-	diagnostics   *memstore.Store[*DiagnosticSetting]
-	notifications *memstore.Store[*TestNotification]
+	resources     *memstore.Store[driver.Resource]
+	diagnostics   *memstore.Store[driver.DiagnosticSetting]
+	notifications *memstore.Store[driver.TestNotification]
 	opts          *config.Options
+	alarms        alarmEngine
 }
 
 // New returns an empty store. A nil opts uses the real clock.
@@ -68,87 +40,235 @@ func New(opts *config.Options) *Mock {
 	}
 
 	return &Mock{
-		resources:     memstore.New[*Resource](),
-		diagnostics:   memstore.New[*DiagnosticSetting](),
-		notifications: memstore.New[*TestNotification](),
+		resources:     memstore.New[driver.Resource](),
+		diagnostics:   memstore.New[driver.DiagnosticSetting](),
+		notifications: memstore.New[driver.TestNotification](),
 		opts:          opts,
 	}
+}
+
+// SetMonitoring sets the monitoring service that evaluates the metric alerts
+// and delivers to the action groups. Without one they are stored only.
+func (m *Mock) SetMonitoring(alarms alarmEngine) {
+	m.alarms = alarms
 }
 
 func resourceKey(sub, rg, typ, name string) string {
 	return strings.ToLower(sub + "/" + rg + "/" + typ + "/" + name)
 }
 
-// Get returns the resource of type typ named name in sub/rg.
-func (m *Mock) Get(sub, rg, typ, name string) (*Resource, bool) {
-	return m.resources.Get(resourceKey(sub, rg, typ, name))
+func refKey(ref driver.ResourceRef) string {
+	return resourceKey(ref.Subscription, ref.ResourceGroup, ref.Type, ref.Name)
 }
 
-// Put validates res, fills in its computed fields and stores it. apiVersion is
-// the request's api-version, recorded by types that report the version they
-// were created with. It reports whether the resource is new.
-func (m *Mock) Put(res *Resource, apiVersion string) (stored *Resource, created bool, err error) {
+func notFound(ref driver.ResourceRef) error {
+	return cerrors.Newf(cerrors.NotFound, "The Resource '%s/%s' under resource group '%s' was not found.",
+		ref.Type, ref.Name, ref.ResourceGroup)
+}
+
+// GetResource returns one resource.
+func (m *Mock) GetResource(_ context.Context, ref driver.ResourceRef) (*driver.Resource, error) {
+	res, ok := m.resources.Get(refKey(ref))
+	if !ok {
+		return nil, notFound(ref)
+	}
+
+	out := res.Clone()
+
+	return &out, nil
+}
+
+// CreateOrUpdateResource validates res, fills in its computed fields and stores
+// it. It reports whether the resource is new.
+func (m *Mock) CreateOrUpdateResource(
+	ctx context.Context, res *driver.Resource, apiVersion string,
+) (stored *driver.Resource, created bool, err error) {
+	next := res.Clone()
+	key := resourceKey(res.Subscription, res.ResourceGroup, res.Type, res.Name)
+
+	return m.save(ctx, key, apiVersion, func(*driver.Resource) (*driver.Resource, error) { return &next, nil })
+}
+
+// UpdateResource merges update over the stored resource and stores the result.
+func (m *Mock) UpdateResource(
+	ctx context.Context, ref driver.ResourceRef, update *driver.ResourceUpdate, apiVersion string,
+) (*driver.Resource, error) {
+	stored, _, err := m.save(ctx, refKey(ref), apiVersion, func(existing *driver.Resource) (*driver.Resource, error) {
+		if existing == nil {
+			return nil, notFound(ref)
+		}
+
+		return merge(existing, update), nil
+	})
+
+	return stored, err
+}
+
+// merge applies update over a copy of existing.
+func merge(existing *driver.Resource, update *driver.ResourceUpdate) *driver.Resource {
+	merged := existing.Clone()
+	merged.Properties = mergeObject(merged.Properties, update.Properties)
+	merged.Extra = mergeObject(merged.Extra, update.Extra)
+
+	if update.Location != "" {
+		merged.Location = update.Location
+	}
+
+	if update.SetTags {
+		merged.Tags = nil
+
+		for k, v := range update.Tags {
+			if merged.Tags == nil {
+				merged.Tags = make(map[string]string, len(update.Tags))
+			}
+
+			merged.Tags[k] = v
+		}
+	}
+
+	return &merged
+}
+
+// mergeObject sets a copy of each key of overlay in base.
+func mergeObject(base, overlay map[string]any) map[string]any {
+	if base == nil && overlay != nil {
+		base = make(map[string]any, len(overlay))
+	}
+
+	for k, v := range overlay {
+		base[k] = memstore.CloneTree(v)
+	}
+
+	return base
+}
+
+// save stores what next makes of the resource at key (nil when there is none)
+// and hands it to the alarm engine. The previous version comes back when the
+// alarm engine refuses it.
+func (m *Mock) save(
+	ctx context.Context, key, apiVersion string, next func(existing *driver.Resource) (*driver.Resource, error),
+) (stored *driver.Resource, created bool, err error) {
+	res, existing, err := m.put(key, apiVersion, next)
+	if err != nil {
+		return nil, false, err
+	}
+
+	if err := m.wire(ctx, res); err != nil {
+		m.putBack(key, existing)
+
+		return nil, false, err
+	}
+
+	out := res.Clone()
+
+	return &out, existing == nil, nil
+}
+
+func (m *Mock) put(
+	key, apiVersion string, next func(existing *driver.Resource) (*driver.Resource, error),
+) (res, existing *driver.Resource, err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if old, ok := m.resources.Get(key); ok {
+		existing = &old
+	}
+
+	if res, err = next(existing); err != nil {
+		return nil, nil, err
+	}
+
+	if res.Type == driver.TypeMetricAlerts {
+		if err := m.checkActionGroups(actionGroupIDs(res.Properties)); err != nil {
+			return nil, nil, err
+		}
+	}
+
 	if res.Properties == nil {
 		res.Properties = map[string]any{}
 	}
 
 	if err := validate(res); err != nil {
-		return nil, false, err
+		return nil, nil, err
 	}
 
-	key := resourceKey(res.Subscription, res.ResourceGroup, res.Type, res.Name)
-
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	existing, existed := m.resources.Get(key)
-
 	applyComputed(res, existing, apiVersion)
-	m.resources.Set(key, res)
+	m.resources.Set(key, *res)
 
-	return res, !existed, nil
+	return res, existing, nil
 }
 
-// PutBack stores res as it is, with no validation and no computed fields. The
-// handler puts the previous version back with it when the wiring of a write
-// fails.
-func (m *Mock) PutBack(res *Resource) {
+// putBack undoes a write: the previous version returns, or the new resource goes.
+func (m *Mock) putBack(key string, previous *driver.Resource) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	m.resources.Set(resourceKey(res.Subscription, res.ResourceGroup, res.Type, res.Name), res)
+	if previous == nil {
+		m.resources.Delete(key)
+
+		return
+	}
+
+	m.resources.Set(key, *previous)
 }
 
-// Delete removes a resource, reporting whether it existed.
-func (m *Mock) Delete(sub, rg, typ, name string) bool {
+// DeleteResource removes a resource, reporting whether it existed. An action
+// group that an alert names is refused: a breach could no longer resolve it.
+func (m *Mock) DeleteResource(ctx context.Context, ref driver.ResourceRef) (bool, error) {
+	res, ok, err := m.remove(ref)
+	if err != nil || !ok {
+		return false, err
+	}
+
+	m.unwire(ctx, &res)
+
+	return true, nil
+}
+
+func (m *Mock) remove(ref driver.ResourceRef) (res driver.Resource, ok bool, err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	return m.resources.Delete(resourceKey(sub, rg, typ, name))
+	if strings.EqualFold(ref.Type, driver.TypeActionGroups) {
+		if user := m.actionGroupUser(actionGroupID(ref)); user != "" {
+			return res, false, cerrors.Newf(cerrors.FailedPrecondition,
+				"action group %q is in use by %s and cannot be deleted", ref.Name, user)
+		}
+	}
+
+	res, ok = m.resources.Get(refKey(ref))
+	m.resources.Delete(refKey(ref))
+
+	return res, ok, nil
 }
 
-// List returns the resources of one type in a subscription, narrowed to one
-// resource group when rg is not empty, sorted by name.
-func (m *Mock) List(sub, rg, typ string) []*Resource {
-	out := m.filter(func(r *Resource) bool {
+// ListResources returns the resources of one type in a subscription, narrowed
+// to one resource group when rg is not empty, sorted by group and name.
+func (m *Mock) ListResources(_ context.Context, sub, rg, typ string) ([]driver.Resource, error) {
+	found := m.filter(func(r *driver.Resource) bool {
 		return strings.EqualFold(r.Subscription, sub) && strings.EqualFold(r.Type, typ) &&
 			(rg == "" || strings.EqualFold(r.ResourceGroup, rg))
 	})
 
-	return out
+	out := make([]driver.Resource, 0, len(found))
+	for i := range found {
+		out = append(out, found[i].Clone())
+	}
+
+	return out, nil
 }
 
-// ListType returns every resource of one type across all scopes, for
-// cross-resource reference checks.
-func (m *Mock) ListType(typ string) []*Resource {
-	return m.filter(func(r *Resource) bool { return strings.EqualFold(r.Type, typ) })
+// ofType returns every resource of one type across all scopes. The values are
+// the stored ones: read only.
+func (m *Mock) ofType(typ string) []driver.Resource {
+	return m.filter(func(r *driver.Resource) bool { return strings.EqualFold(r.Type, typ) })
 }
 
-func (m *Mock) filter(keep func(*Resource) bool) []*Resource {
-	var out []*Resource
+func (m *Mock) filter(keep func(*driver.Resource) bool) []driver.Resource {
+	var out []driver.Resource
 
 	for _, r := range m.resources.All() {
-		if keep(r) {
+		if keep(&r) {
 			out = append(out, r)
 		}
 	}
@@ -164,20 +284,24 @@ func (m *Mock) filter(keep func(*Resource) bool) []*Resource {
 	return out
 }
 
-// PurgeResourceGroup deletes every resource and diagnostic setting in sub/rg
-// and returns the removed resources.
-func (m *Mock) PurgeResourceGroup(sub, rg string) []*Resource {
-	var removed []*Resource
+// PurgeResourceGroup deletes every resource and diagnostic setting in sub/rg.
+// The in-use check of an action group does not apply: the alerts of the group
+// go with it.
+func (m *Mock) PurgeResourceGroup(ctx context.Context, sub, rg string) error {
+	removed := m.filter(func(r *driver.Resource) bool {
+		return strings.EqualFold(r.Subscription, sub) && strings.EqualFold(r.ResourceGroup, rg)
+	})
 
-	for k, r := range m.resources.All() {
-		if strings.EqualFold(r.Subscription, sub) && strings.EqualFold(r.ResourceGroup, rg) {
-			removed = append(removed, r)
+	for i := range removed {
+		r := &removed[i]
+		m.resources.Delete(resourceKey(r.Subscription, r.ResourceGroup, r.Type, r.Name))
+	}
 
-			m.resources.Delete(k)
-		}
+	for i := range removed {
+		m.unwire(ctx, &removed[i])
 	}
 
 	m.purgeDiagnostics(sub, rg)
 
-	return removed
+	return nil
 }
