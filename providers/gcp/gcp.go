@@ -156,7 +156,7 @@ type Provider struct {
 	Filestore            *filestoreprov.Mock          `snapshot:"filestore"`
 	CloudBilling         *cloudbillingprov.API        `snapshot:"cloudbilling"`
 	OAuth                *oauthprov.API               `snapshot:"oauth"`
-	ServiceNetworking    *servicenetworkingprov.Mock  `snapshot:"servicenetworking"`
+	ServiceNetworking    *servicenetworkingprov.API   `snapshot:"servicenetworking"`
 	// CloudAsset holds the Cloud Asset Inventory feeds; asset search reads
 	// the other services through ResourceDiscovery.
 	CloudAsset *cloudassetprov.Mock `snapshot:"cloudasset"`
@@ -247,7 +247,7 @@ func New(opts ...config.Option) *Provider {
 		Filestore:            filestoreprov.New(o),
 		CloudBilling:         cloudbillingprov.NewAPI(cloudbillingprov.New(), chain, "cloudbilling"),
 		OAuth:                oauthprov.NewAPI(oauthprov.New(o), chain, "oauth"),
-		ServiceNetworking:    servicenetworkingprov.New(),
+		ServiceNetworking:    servicenetworkingprov.NewAPI(servicenetworkingprov.New(o), chain, "servicenetworking"),
 		CloudAsset:           cloudassetprov.New(),
 		ResourceIAM:          resourceiam.NewAPI(resourceiam.New(), chain, "resourceiam"),
 		ResourceManager:      resourcemanagerprov.NewAPI(resourcemanagerprov.New(), chain, "resourcemanager"),
