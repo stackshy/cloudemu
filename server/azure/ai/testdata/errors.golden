@@ -176,12 +176,12 @@ Content-Type: application/json
 }
 
 ## writeMLDelete PermissionDenied
-status: 500
+status: 403
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "AuthorizationFailed",
     "message": "golden \"msg\" & <tag>"
   }
 }
