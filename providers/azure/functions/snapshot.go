@@ -79,22 +79,8 @@ func (m *Mock) Snapshot(_ context.Context, o snapshot.Options) (snapshot.Frozen,
 		}
 	}
 
-	if m.layers.Len() > 0 {
-		snap.Layers = make(map[string]*layerSnapshot, m.layers.Len())
-
-		for _, name := range m.layers.Keys() {
-			ld, ok := m.layers.Get(name)
-			if !ok {
-				continue
-			}
-
-			vers, err := ld.versions.Snapshot()
-			if err != nil {
-				return nil, fmt.Errorf("functions: snapshot layer versions: %w", err)
-			}
-
-			snap.Layers[name] = &layerSnapshot{Versions: vers, NextVer: ld.nextVer}
-		}
+	if err := m.snapshotLayers(&snap); err != nil {
+		return nil, err
 	}
 
 	if err := m.snapshotGenericStores(&snap); err != nil {
@@ -114,6 +100,30 @@ func (m *Mock) Snapshot(_ context.Context, o snapshot.Options) (snapshot.Frozen,
 	}
 
 	return bodies.Frozen(snap), nil
+}
+
+func (m *Mock) snapshotLayers(snap *functionsSnapshot) error {
+	if m.layers.Len() == 0 {
+		return nil
+	}
+
+	snap.Layers = make(map[string]*layerSnapshot, m.layers.Len())
+
+	for _, name := range m.layers.Keys() {
+		ld, ok := m.layers.Get(name)
+		if !ok {
+			continue
+		}
+
+		vers, err := ld.versions.Snapshot()
+		if err != nil {
+			return fmt.Errorf("functions: snapshot layer versions: %w", err)
+		}
+
+		snap.Layers[name] = &layerSnapshot{Versions: vers, NextVer: ld.nextVer}
+	}
+
+	return nil
 }
 
 func (m *Mock) snapshotGenericStores(snap *functionsSnapshot) error {

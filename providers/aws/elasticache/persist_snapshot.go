@@ -269,7 +269,6 @@ func (m *Mock) reconcileGroup(ctx context.Context, id string) error {
 	}
 
 	m.mu.Lock()
-	//nolint:gocritic // hugeParam: the store holds groups by value.
 	kept := m.replicationGroups.Update(id, func(cur cachedriver.ReplicationGroup) cachedriver.ReplicationGroup {
 		cur.PrimaryAddress, cur.PrimaryPort = rg.PrimaryAddress, rg.PrimaryPort
 		cur.ConfigurationAddress, cur.ConfigurationPort = rg.ConfigurationAddress, rg.ConfigurationPort

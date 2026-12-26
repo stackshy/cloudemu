@@ -121,6 +121,7 @@ func (r *Recorder) Options() []config.Option {
 // Database is a recording config.DatabaseEngine.
 type Database struct{ r *Recorder }
 
+//nolint:gocritic // hugeParam: the engine interface takes the request by value.
 func (e *Database) Provision(_ context.Context, req config.ProvisionRequest) (config.ProvisionResult, error) {
 	e.r.request(req)
 	e.r.record("database.Provision")
@@ -181,6 +182,7 @@ func (e *Cache) Close() error {
 // Function is a recording config.FunctionEngine.
 type Function struct{ r *Recorder }
 
+//nolint:gocritic // hugeParam: the engine interface takes the request by value.
 func (e *Function) Deploy(_ context.Context, req config.FunctionDeployment) error {
 	e.r.request(req)
 	e.r.record("function.Deploy")
