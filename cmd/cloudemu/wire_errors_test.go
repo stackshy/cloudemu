@@ -29,28 +29,16 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/security/keyvault/azsecrets"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob"
 	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/service/cloudwatch"
-	cwtypes "github.com/aws/aws-sdk-go-v2/service/cloudwatch/types"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
-	ddbtypes "github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
-	"github.com/aws/aws-sdk-go-v2/service/lambda"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
-	"github.com/aws/aws-sdk-go-v2/service/sns"
 	"github.com/aws/smithy-go"
 	"github.com/oracle/oci-go-sdk/v65/common"
 	"github.com/oracle/oci-go-sdk/v65/core"
-	"github.com/oracle/oci-go-sdk/v65/objectstorage"
-	"google.golang.org/api/compute/v1"
 	"google.golang.org/api/googleapi"
 	pubsub "google.golang.org/api/pubsub/v1"
 	"google.golang.org/grpc/status"
-	corev1 "k8s.io/api/core/v1"
-	kerrors "k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/client-go/kubernetes"
 
-	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
@@ -66,7 +54,6 @@ var updateGoldens = flag.Bool("update", false, "rewrite the goldens under testda
 type wireErrorRow struct {
 	Label  string
 	Name   string
-	Leg    servetest.Leg // CI leg of a row whose name does not start with a cloud
 	Opts   []servetest.Option
 	Gap    *servetest.Gap
 	Code   string
@@ -107,215 +94,12 @@ func TestServeWireErrors(t *testing.T) {
 	serveRows := make([]serveRow, 0, len(rows))
 
 	for _, r := range rows {
-		serveRows = append(serveRows, r.serveRow())
-	}
-
-	for _, c := range faultCells() {
-		serveRows = append(serveRows, c.reached(), c.shape())
+		serveRows = append(serveRows, serveRow{Name: r.Name, Opts: r.Opts, Gap: r.Gap, Run: func(t *testing.T, inst *servetest.Instance) error {
+			return r.check(t, inst)
+		}})
 	}
 
 	runServeRows(t, serveRows)
-}
-
-func (r wireErrorRow) serveRow() serveRow {
-	return serveRow{Name: r.Name, Leg: r.Leg, Opts: r.Opts, Gap: r.Gap, Run: func(t *testing.T, inst *servetest.Instance) error {
-		return r.check(t, inst)
-	}}
-}
-
-// faultCell is one codec of x16 (Throttled) or x17 (PermissionDenied): an SDK
-// call that succeeds, and fails once Fault is injected into its provider call.
-type faultCell struct {
-	Set, Codec string // the cell is <Set>/<Codec>, its golden <Set>-<Codec>
-	Leg        servetest.Leg
-	Clouds     []servetest.Cloud
-	Fault      servetest.Fault
-	Reached    *servetest.Gap // while the injected error does not reach the client
-	Shape      *servetest.Gap // while the answer is not the documented one
-	Code       string
-	Status     int
-	Call       faultCall
-}
-
-// faultCall prepares a call that succeeds however often it runs.
-type faultCall func(ctx context.Context, inst *servetest.Instance, c *capture) (func() error, error)
-
-// reached is the row that needs the injected error to arrive, in any shape.
-func (c faultCell) reached() serveRow {
-	return serveRow{
-		Name: c.Set + "/" + c.Codec + "/reached", Leg: c.Leg, Opts: []servetest.Option{servetest.WithProviders(c.Clouds...)},
-		Gap: c.Reached, Run: func(t *testing.T, inst *servetest.Instance) error {
-			return injectReaches(t.Context(), inst, c.Fault, c.Call)
-		},
-	}
-}
-
-// shape is the row that compares the answer with the documented one.
-func (c faultCell) shape() serveRow {
-	return wireErrorRow{
-		Label: c.Set + "-" + c.Codec, Name: c.Set + "/" + c.Codec + "/shape", Leg: c.Leg,
-		Opts: []servetest.Option{servetest.WithProviders(c.Clouds...)}, Gap: c.Shape, Code: c.Code, Status: c.Status,
-		Call: func(ctx context.Context, inst *servetest.Instance, cp *capture) error {
-			call, err := c.Call(ctx, inst, cp)
-			if err != nil {
-				return fmt.Errorf("setup: %w", err)
-			}
-
-			if err := inst.Admin().Inject(ctx, c.Fault); err != nil {
-				return err
-			}
-
-			return call()
-		},
-	}.serveRow()
-}
-
-// injectReaches runs the call without the fault, with it and after it is
-// removed: only the one with it fails, and with the injected message.
-func injectReaches(ctx context.Context, inst *servetest.Instance, f servetest.Fault, prepare faultCall) error {
-	call, err := prepare(ctx, inst, newCapture(inst))
-	if err != nil {
-		return fmt.Errorf("setup: %w", err)
-	}
-
-	if err := call(); err != nil {
-		return fmt.Errorf("before the rule: %w", err)
-	}
-
-	if err := inst.Admin().Inject(ctx, f); err != nil {
-		return err
-	}
-
-	if err := call(); err == nil {
-		return fmt.Errorf("%w: the call succeeded despite rule %+v", errUnexpected, f)
-	} else if !strings.Contains(err.Error(), f.Message) {
-		return fmt.Errorf("%w: the call failed without the injected message %q: %w", errUnexpected, f.Message, err)
-	}
-
-	if err := inst.Admin().ClearInject(ctx, f); err != nil {
-		return err
-	}
-
-	if err := call(); err != nil {
-		return fmt.Errorf("after the rule was removed: %w", err)
-	}
-
-	return nil
-}
-
-// faultCells are the x16 and x17 cells: how each protocol renders a throttled
-// and a denied call.
-func faultCells() []faultCell {
-	onAWS, onAzure := []servetest.Cloud{servetest.AWS}, []servetest.Cloud{servetest.Azure}
-	onGCP, onOCI := []servetest.Cloud{servetest.GCP}, []servetest.Cloud{servetest.OCI}
-	onK8s := []servetest.Cloud{servetest.AWS, servetest.K8s}
-
-	cells := []faultCell{
-		{Codec: "s3", Leg: servetest.LegAWS, Clouds: onAWS, Fault: servetest.Fault{Native: "s3", Operation: "PutObject"}, Call: s3PutObject},
-		{Codec: "dynamodb", Leg: servetest.LegAWS, Clouds: onAWS, Fault: servetest.Fault{Native: "dynamodb", Operation: "PutItemConditional"},
-			Call: dynamoDBPutItem},
-		{Codec: "sns-query", Leg: servetest.LegAWS, Clouds: onAWS, Fault: servetest.Fault{Native: "sns", Operation: "Publish"}, Call: snsPublish},
-		{Codec: "lambda-restjson", Leg: servetest.LegAWS, Clouds: onAWS, Fault: servetest.Fault{Native: "lambda", Operation: "ListFunctions"},
-			Call: lambdaListFunctions},
-		// The error arrives, but as an InternalServiceFault, whose text the SDK
-		// reads from "Message" while the codec sends "message".
-		{Codec: "cbor", Leg: servetest.LegAWS, Clouds: onAWS, Fault: servetest.Fault{Native: "cloudwatch", Operation: "PutMetricData"},
-			Call:    cloudWatchPutMetricData,
-			Reached: &servetest.Gap{Issues: []string{"F1"}, Symptom: `failed without the injected message .*InternalServiceError`}},
-		// Resource groups have no driver API a rule can select, so the ARM
-		// cell lists virtual networks.
-		{Codec: "azure-arm", Leg: servetest.LegAzure, Clouds: onAzure, Fault: servetest.Fault{Native: "vnet", Operation: "DescribeVPCs"},
-			Call: armListVNets},
-		{Codec: "gcp-oneplatform", Leg: servetest.LegGCP, Clouds: onGCP,
-			Fault: servetest.Fault{Cloud: "gcp", Service: "compute", Operation: "DescribeInstances"}, Call: gcpListInstances},
-		{Codec: "oci", Leg: servetest.LegOther, Clouds: onOCI, Fault: servetest.Fault{Native: "objectstorage", Operation: "ListBucketsIn"},
-			Call: ociListBuckets},
-		{Codec: "k8s", Leg: servetest.LegOther, Clouds: onK8s, Fault: servetest.Fault{Cloud: "kubernetes"}, Call: k8sGetConfigMap},
-	}
-
-	// The error each codec documents, and what it answers instead. An empty
-	// code has no cell.
-	answers := map[string]struct{ throttled, denied wireAnswer }{
-		"s3": {
-			wireAnswer{"SlowDown", http.StatusServiceUnavailable, `SDK code "InternalError"`},
-			wireAnswer{"AccessDenied", http.StatusForbidden, ""},
-		},
-		"dynamodb": {
-			wireAnswer{"ThrottlingException", http.StatusBadRequest, `SDK code "InternalServerError"`},
-			wireAnswer{"AccessDeniedException", http.StatusBadRequest, `SDK code "InternalServerError"`},
-		},
-		"sns-query": {
-			wireAnswer{"Throttled", http.StatusTooManyRequests, `SDK code "InternalError"`},
-			wireAnswer{"AuthorizationError", http.StatusForbidden, `SDK code "InternalError"`},
-		},
-		"lambda-restjson": {
-			throttled: wireAnswer{
-				"TooManyRequestsException", http.StatusTooManyRequests,
-				`"Reason": "ReservedFunctionConcurrentInvocationLimitExceeded"`,
-			},
-		},
-		"cbor": {
-			throttled: wireAnswer{"ThrottlingException", http.StatusBadRequest, `SDK code "InternalServiceError"`},
-		},
-		"azure-arm": {
-			wireAnswer{"TooManyRequests", http.StatusTooManyRequests, `SDK code "InternalError"`},
-			wireAnswer{"AuthorizationFailed", http.StatusForbidden, `SDK code "InternalError"`},
-		},
-		// The Compute client reads the reason of errors[0]; the google.rpc
-		// status is in the golden.
-		"gcp-oneplatform": {
-			wireAnswer{"rateLimitExceeded", http.StatusTooManyRequests, `SDK code "internalError"`},
-			wireAnswer{"forbidden", http.StatusForbidden, `SDK code "internalError"`},
-		},
-		"oci": {
-			wireAnswer{"TooManyRequests", http.StatusTooManyRequests, ""},
-			wireAnswer{"NotAuthorizedOrNotFound", http.StatusNotFound, ""},
-		},
-		"k8s": {
-			wireAnswer{"TooManyRequests", http.StatusTooManyRequests, ""},
-			wireAnswer{"Forbidden", http.StatusForbidden, ""},
-		},
-	}
-
-	var out []faultCell
-
-	for _, c := range cells {
-		for _, v := range []struct {
-			set, code string
-			want      wireAnswer
-		}{
-			{"x16", "Throttled", answers[c.Codec].throttled},
-			{"x17", "PermissionDenied", answers[c.Codec].denied},
-		} {
-			if v.want.code == "" {
-				continue
-			}
-
-			c.Set, c.Code, c.Status = v.set, v.want.code, v.want.status
-			c.Fault.Code, c.Fault.Message = v.code, "injected "+v.set
-
-			switch {
-			case c.Codec == "k8s":
-				c.Reached, c.Shape = k8sNotInjectable(), &servetest.Gap{Issues: []string{"H1", "F1"}, Symptom: `the call succeeded`}
-			case v.want.gap != "":
-				c.Shape = &servetest.Gap{Issues: []string{"F1"}, Symptom: v.want.gap}
-			default:
-				c.Shape = nil
-			}
-
-			out = append(out, c)
-		}
-	}
-
-	return out
-}
-
-// wireAnswer is the code the SDK parses and the HTTP status of an answer, with
-// the symptom of the mismatch while the codec answers something else.
-type wireAnswer struct {
-	code   string
-	status int
-	gap    string
 }
 
 // check runs the row's call and compares what the SDK parsed and what the
@@ -426,14 +210,13 @@ func (c *capture) lastResponse() *rawResponse {
 
 // wireCodeOf is the error code the SDK parsed: the AWS error code, the Azure
 // error code, the google.rpc status name (or the GCS reason) of a REST error,
-// the gRPC code name, the OCI service code, or the Kubernetes Status reason.
+// the gRPC code name, or the OCI service code.
 func wireCodeOf(err error) string {
 	var (
 		api  smithy.APIError
 		az   *azcore.ResponseError
 		gapi *googleapi.Error
 		oci  common.ServiceError
-		k8s  kerrors.APIStatus
 	)
 
 	switch {
@@ -459,8 +242,6 @@ func wireCodeOf(err error) string {
 		return body.Error.Status
 	case errors.As(err, &oci):
 		return oci.GetCode()
-	case errors.As(err, &k8s):
-		return string(k8s.Status().Reason)
 	}
 
 	if s, ok := status.FromError(err); ok {
@@ -797,150 +578,4 @@ func ociNotFound(ctx context.Context, inst *servetest.Instance, c *capture) erro
 	_, err = vn.GetVcn(ctx, core.GetVcnRequest{VcnId: common.String("ocid1.vcn.oc1.iad.aaaaaaaamissingx20")})
 
 	return err
-}
-
-func s3PutObject(ctx context.Context, inst *servetest.Instance, c *capture) (func() error, error) {
-	s3c := s3.NewFromConfig(awsCaptured(inst, awsRegion, c), func(o *s3.Options) { o.UsePathStyle = true })
-	bucket := aws.String("fault-bucket")
-
-	_, err := s3c.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: bucket})
-
-	return func() error {
-		_, err := s3c.PutObject(ctx, &s3.PutObjectInput{Bucket: bucket, Key: aws.String("k"), Body: strings.NewReader("body")})
-
-		return err
-	}, err
-}
-
-func dynamoDBPutItem(ctx context.Context, inst *servetest.Instance, c *capture) (func() error, error) {
-	ddb := dynamodb.NewFromConfig(awsCaptured(inst, awsRegion, c))
-	table := aws.String("fault-table")
-
-	_, err := ddb.CreateTable(ctx, &dynamodb.CreateTableInput{
-		TableName: table, BillingMode: ddbtypes.BillingModePayPerRequest,
-		AttributeDefinitions: []ddbtypes.AttributeDefinition{{AttributeName: aws.String("pk"), AttributeType: ddbtypes.ScalarAttributeTypeS}},
-		KeySchema:            []ddbtypes.KeySchemaElement{{AttributeName: aws.String("pk"), KeyType: ddbtypes.KeyTypeHash}},
-	})
-
-	return func() error {
-		_, err := ddb.PutItem(ctx, &dynamodb.PutItemInput{
-			TableName: table, Item: map[string]ddbtypes.AttributeValue{"pk": &ddbtypes.AttributeValueMemberS{Value: "a"}},
-		})
-
-		return err
-	}, err
-}
-
-func snsPublish(ctx context.Context, inst *servetest.Instance, c *capture) (func() error, error) {
-	client := sns.NewFromConfig(awsCaptured(inst, awsRegion, c))
-
-	topic, err := client.CreateTopic(ctx, &sns.CreateTopicInput{Name: aws.String("fault-topic")})
-	if err != nil {
-		return nil, err
-	}
-
-	return func() error {
-		_, err := client.Publish(ctx, &sns.PublishInput{TopicArn: topic.TopicArn, Message: aws.String("hello")})
-
-		return err
-	}, nil
-}
-
-func lambdaListFunctions(ctx context.Context, inst *servetest.Instance, c *capture) (func() error, error) {
-	client := lambda.NewFromConfig(awsCaptured(inst, awsRegion, c))
-
-	return func() error {
-		_, err := client.ListFunctions(ctx, &lambda.ListFunctionsInput{})
-
-		return err
-	}, nil
-}
-
-func cloudWatchPutMetricData(ctx context.Context, inst *servetest.Instance, c *capture) (func() error, error) {
-	client := cloudwatch.NewFromConfig(awsCaptured(inst, awsRegion, c))
-
-	return func() error {
-		_, err := client.PutMetricData(ctx, &cloudwatch.PutMetricDataInput{
-			Namespace:  aws.String("Fault"),
-			MetricData: []cwtypes.MetricDatum{{MetricName: aws.String("m"), Value: aws.Float64(1)}},
-		})
-
-		return err
-	}, nil
-}
-
-func armListVNets(ctx context.Context, inst *servetest.Instance, c *capture) (func() error, error) {
-	if err := ensureAzureSubscription(ctx, inst, azureSub); err != nil {
-		return nil, err
-	}
-
-	vnets, err := armnetwork.NewVirtualNetworksClient(azureSub, sdkconfig.AzureCredential(),
-		sdkconfig.AzureClientOptions(inst.URL[servetest.Azure], c.client()))
-
-	return func() error {
-		_, err := vnets.NewListAllPager(nil).NextPage(ctx)
-
-		return err
-	}, err
-}
-
-func gcpListInstances(ctx context.Context, inst *servetest.Instance, c *capture) (func() error, error) {
-	svc, err := compute.NewService(ctx, sdkconfig.GCP(inst.URL[servetest.GCP]+"/compute/v1/", c.client(), "")...)
-
-	return func() error {
-		_, err := svc.Instances.List(defaultProject, "us-central1-a").Context(ctx).Do()
-
-		return err
-	}, err
-}
-
-func ociListBuckets(ctx context.Context, inst *servetest.Instance, c *capture) (func() error, error) {
-	client, err := ociObjectStorage(inst)
-	if err != nil {
-		return nil, err
-	}
-
-	client.HTTPClient = c
-
-	ns, err := client.GetNamespace(ctx, objectstorage.GetNamespaceRequest{RequestMetadata: ociNoRetry()})
-
-	return func() error {
-		_, err := client.ListBuckets(ctx, objectstorage.ListBucketsRequest{
-			NamespaceName: ns.Value, CompartmentId: common.String(config.DefaultTenancyOCID), RequestMetadata: ociNoRetry(),
-		})
-
-		return err
-	}, err
-}
-
-func k8sGetConfigMap(ctx context.Context, inst *servetest.Instance, c *capture) (func() error, error) {
-	endpoint, err := eksCluster(ctx, inst, "fault-eks")
-	if err != nil {
-		return nil, err
-	}
-
-	cfg, err := k8sConfig(ctx, inst, endpoint, "")
-	if err != nil {
-		return nil, err
-	}
-
-	cfg.Wrap(func(rt http.RoundTripper) http.RoundTripper {
-		c.base = rt
-
-		return c
-	})
-
-	cs, err := kubernetes.NewForConfig(cfg)
-	if err != nil {
-		return nil, err
-	}
-
-	configMaps := cs.CoreV1().ConfigMaps("default")
-	_, err = configMaps.Create(ctx, &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "fault-config"}}, metav1.CreateOptions{})
-
-	return func() error {
-		_, err := configMaps.Get(ctx, "fault-config", metav1.GetOptions{})
-
-		return err
-	}, err
 }

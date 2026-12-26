@@ -77,6 +77,7 @@ func runSyntheticExecSession(ctx context.Context, req *ExecRequest, streams *Str
 	// container to receive them. Both end when the caller closes the streams,
 	// before the request does.
 	drains := lifecycle.NewGroup()
+
 	context.AfterFunc(ctx, func() { _ = drains.Close() })
 
 	for _, in := range []io.Reader{streams.Stdin, streams.Resize} {

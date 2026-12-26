@@ -59,8 +59,7 @@ func (d *denyAll) take() []config.Call {
 // deny-all interceptor, then calls every exported context-first method of
 // every API field with zero arguments. Each call must reach the interceptor
 // once, labeled with the cloud of the field's package
-// (providers/<cloud>/...; a cloud-neutral package directly under providers/
-// has the provider's cloud), the field's native label (natives[field], else
+// (providers/<cloud>/...), the field's native label (natives[field], else
 // the package name) and the method name, and must stop there: a method with
 // an error result returns the interceptor's error, and none runs the mock.
 // Lifecycle plumbing and //cloudemu:nointercept methods are skipped.
@@ -68,8 +67,7 @@ func RunEveryCallIntercepted(t *testing.T, newProvider func(...config.Option) an
 	t.Helper()
 
 	deny := &denyAll{}
-	provider := providerStruct(t, newProvider(config.WithInterceptors(deny)))
-	fields := apiFields(provider)
+	fields := apiFields(providerStruct(t, newProvider(config.WithInterceptors(deny))))
 
 	if len(fields) == 0 {
 		t.Fatal("the provider has no API field")
@@ -79,11 +77,7 @@ func RunEveryCallIntercepted(t *testing.T, newProvider func(...config.Option) an
 
 	for _, f := range fields {
 		pkg := f.api.Type().Elem().PkgPath()
-
-		cloud, _, inCloud := strings.Cut(strings.TrimPrefix(pkg, providersPath), "/")
-		if !inCloud {
-			cloud = path.Base(provider.Type().PkgPath())
-		}
+		cloud, _, _ := strings.Cut(strings.TrimPrefix(pkg, providersPath), "/")
 
 		native := natives[f.name]
 		if native == "" {

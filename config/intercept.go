@@ -19,9 +19,6 @@ const (
 	StageLimit
 	// StageFault fails calls: chaos, then inject.
 	StageFault
-	// StageOperation is innermost, around the provider alone: it records the
-	// long-running operation of a call that succeeded.
-	StageOperation
 )
 
 // Op names one driver call. Service is the capability label from
@@ -32,9 +29,6 @@ type Op struct {
 	// CanFail is false for a method with no error result: interceptors may
 	// observe it but cannot fail it.
 	CanFail bool
-	// OpKind is the kind of operation the provider's //cloudemu:operation
-	// marker gives a long-running method, empty for any other.
-	OpKind string
 }
 
 // Call is one driver call as an interceptor sees it.

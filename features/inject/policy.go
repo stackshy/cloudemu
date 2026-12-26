@@ -87,8 +87,3 @@ func (p *Countdown) ShouldInject() bool {
 	r := atomic.AddInt64(&p.remaining, -1)
 	return r >= 0
 }
-
-// Remaining returns how many more calls the countdown fails.
-func (p *Countdown) Remaining() int {
-	return int(max(atomic.LoadInt64(&p.remaining), 0))
-}

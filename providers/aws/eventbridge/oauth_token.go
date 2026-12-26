@@ -104,7 +104,8 @@ func (m *Mock) fetchOAuthToken(ctx context.Context, o *driver.ConnectionOAuth) (
 		return cachedToken{}, err
 	}
 
-	defer snapshot.Park(ctx)()
+	unpark := snapshot.Park(ctx)
+	defer unpark()
 
 	resp, err := m.httpClient.Do(req)
 	if err != nil {

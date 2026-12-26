@@ -23,18 +23,6 @@ func runNet(_ []string) error {
 	return errors.New("net is only supported on Unix/macOS")
 }
 
-// runInject is unavailable off Unix for the same reason: it talks to the
-// background daemon via its run directory.
-func runInject(_ []string) error {
-	return errors.New("inject is only supported on Unix/macOS; POST to /_cloudemu/inject instead")
-}
-
-// runChaos is unavailable off Unix for the same reason: it talks to the
-// background daemon via its run directory.
-func runChaos(_ []string) error {
-	return errors.New("chaos is only supported on Unix/macOS; POST to /_cloudemu/chaos instead")
-}
-
 // runCost is unavailable off Unix for the same reason: it talks to the
 // background daemon via its run directory.
 func runCost(_ []string) error {

@@ -11,7 +11,6 @@ import (
 	"sync"
 
 	"github.com/stackshy/cloudemu/v2/config"
-	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
 // Chain is the sorted interceptor list of one provider.
@@ -19,20 +18,14 @@ type Chain struct {
 	cloud string
 	clock config.Clock
 	list  []config.Interceptor // sorted by stage
-	rec   opdriver.Recorder    // nil when the provider keeps no operation records
 }
 
-// New returns the chain for cloud, or nil when it has nothing to do: no
-// interceptor is configured and no option gives it work. Interceptors are
-// sorted stably by stage; one with no stage is StageObserve.
-func New(o *config.Options, cloud string, opts ...ChainOption) *Chain {
-	if o == nil || (len(o.Interceptors) == 0 && len(opts) == 0) {
+// New returns the chain for cloud, or nil when no interceptor is
+// configured. Interceptors are sorted stably by stage; one with no stage is
+// StageObserve.
+func New(o *config.Options, cloud string) *Chain {
+	if o == nil {
 		return nil
-	}
-
-	c := &Chain{cloud: cloud, clock: o.Clock}
-	for _, opt := range opts {
-		opt(c)
 	}
 
 	list := make([]config.Interceptor, 0, len(o.Interceptors))
@@ -43,15 +36,13 @@ func New(o *config.Options, cloud string, opts ...ChainOption) *Chain {
 		}
 	}
 
-	if len(list) == 0 && !c.Records() {
+	if len(list) == 0 {
 		return nil
 	}
 
 	slices.SortStableFunc(list, func(a, b config.Interceptor) int { return cmp.Compare(stageOf(a), stageOf(b)) })
 
-	c.list = list
-
-	return c
+	return &Chain{cloud: cloud, clock: o.Clock, list: list}
 }
 
 func stageOf(in config.Interceptor) config.Stage {

@@ -3326,11 +3326,6 @@ services/opensearch/driver.OpenSearch.UpdatePackageScope(context.Context, string
 services/opensearch/driver.OpenSearch.UpdateScheduledAction(context.Context, string, string, string, string, int64) (map[string]json.RawMessage, error)
 services/opensearch/driver.OpenSearch.UpdateVpcEndpoint(context.Context, string, VpcOptions) (*VpcEndpoint, error)
 services/opensearch/driver.OpenSearch.UpgradeDomain(context.Context, string, string, bool, map[string]string) (string, error)
-services/operations/driver.Operations.CancelOperation(context.Context, string) (*Operation, error)
-services/operations/driver.Operations.DeleteOperation(context.Context, string) error
-services/operations/driver.Operations.GetOperation(context.Context, string) (*Operation, error)
-services/operations/driver.Operations.ListOperations(context.Context, string, Filter) ([]Operation, error)
-services/operations/driver.Recorder.Record(Start) (Operation, error)
 services/parameterstore/driver.ParameterStore.DeleteParameter(context.Context, string) error
 services/parameterstore/driver.ParameterStore.DeleteParameters(context.Context, []string) ([]string, []string, error)
 services/parameterstore/driver.ParameterStore.DescribeParameters(context.Context) ([]ParameterMetadata, error)

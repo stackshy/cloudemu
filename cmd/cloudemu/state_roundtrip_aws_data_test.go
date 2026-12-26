@@ -216,6 +216,7 @@ func emrWant() servetest.Observed {
 		"cluster.Cluster.Configurations.0.Properties.spark.executor.memory": `"4g"`,
 		"cluster.Cluster.Tags.0.Value":                                      `"prod"`,
 		"groups.InstanceGroups.1.Configurations.0.Classification":           `"yarn-site"`,
+
 		"groups.InstanceGroups.1.Configurations.0.Properties.yarn.nodemanager.vmem-check-enabled": `"false"`,
 		"groups.InstanceGroups.1.InstanceType":                                                    `"m5.2xlarge"`,
 		"steps.Steps.0.Name":                                                                      `"rt-step"`,

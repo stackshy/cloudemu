@@ -28,7 +28,6 @@ import (
 	"google.golang.org/protobuf/types/known/anypb"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	btdriver "github.com/stackshy/cloudemu/v2/services/bigtable/driver"
 )
 
@@ -164,13 +163,36 @@ func setResponse(op *longrunningpb.Operation, resp proto.Message) error {
 	return nil
 }
 
+// grpcCodeFor maps each canonical cloudemu error code to the gRPC status code
+// the real Bigtable Admin API returns for the same condition.
+//
+//nolint:gochecknoglobals // static error-code lookup table
+var grpcCodeFor = map[cerrors.Code]codes.Code{
+	cerrors.NotFound:           codes.NotFound,
+	cerrors.AlreadyExists:      codes.AlreadyExists,
+	cerrors.InvalidArgument:    codes.InvalidArgument,
+	cerrors.FailedPrecondition: codes.FailedPrecondition,
+	cerrors.PermissionDenied:   codes.PermissionDenied,
+	cerrors.Throttled:          codes.ResourceExhausted,
+	cerrors.ResourceExhausted:  codes.ResourceExhausted,
+	cerrors.Unimplemented:      codes.Unimplemented,
+	cerrors.Unavailable:        codes.Unavailable,
+	cerrors.Internal:           codes.Internal,
+}
+
 // toStatus maps a canonical cloudemu error to the matching gRPC status, using
 // only the human message (never the internal code name), so SDKs see the same
-// codes the real Bigtable Admin API returns.
+// codes the real Bigtable Admin API returns. Unmapped codes fall back to
+// Internal.
 func toStatus(err error) error {
 	if err == nil {
 		return nil
 	}
 
-	return status.Error(gcprest.RPCCode(cerrors.GetCode(err)), cerrors.Message(err))
+	code, ok := grpcCodeFor[cerrors.GetCode(err)]
+	if !ok {
+		code = codes.Internal
+	}
+
+	return status.Error(code, cerrors.Message(err))
 }

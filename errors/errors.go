@@ -70,18 +70,6 @@ func (c Code) String() string {
 	return fmt.Sprintf("Code(%d)", int(c))
 }
 
-// ParseCode returns the code whose String is name, such as "Throttled". OK is
-// not an error, so it is not found.
-func ParseCode(name string) (Code, bool) {
-	for _, c := range Codes() {
-		if c.String() == name {
-			return c, true
-		}
-	}
-
-	return OK, false
-}
-
 // Error is a cloudemu error with a code and message.
 //
 // Reason is the service's documented name for the failure (for example
