@@ -23035,7 +23035,7 @@
       },
       {
         "name": "CreateOrUpdateSQLPool",
-        "doc": "CreateOrUpdateSQLPool creates or replaces a SQL pool. A replace keeps its run state."
+        "doc": "CreateOrUpdateSQLPool creates or replaces a SQL pool. A replace keeps its run state,"
       },
       {
         "name": "CreateOrUpdateWorkspace",
@@ -23064,6 +23064,10 @@
       {
         "name": "GetIntegrationRuntime",
         "doc": "GetIntegrationRuntime returns one integration runtime."
+      },
+      {
+        "name": "GetSQLControl",
+        "doc": "GetSQLControl returns the setting."
       },
       {
         "name": "GetSQLPool",
@@ -23100,6 +23104,18 @@
       {
         "name": "ResumeSQLPool",
         "doc": "ResumeSQLPool brings a paused SQL pool online."
+      },
+      {
+        "name": "SetSQLControl",
+        "doc": "SetSQLControl sets the desired state."
+      },
+      {
+        "name": "SetSQLPoolEncryption",
+        "doc": "SetSQLPoolEncryption turns transparent data encryption of a SQL pool on or off."
+      },
+      {
+        "name": "SetSQLPoolGeoBackup",
+        "doc": "SetSQLPoolGeoBackup turns geo backups of a SQL pool on or off."
       },
       {
         "name": "StartIntegrationRuntime",
@@ -23172,12 +23188,26 @@
         ]
       },
       {
+        "name": "SQLControls",
+        "doc": "SQLControls manages whether a workspace's managed identity may control its",
+        "operations": [
+          {
+            "name": "GetSQLControl",
+            "doc": "GetSQLControl returns the setting."
+          },
+          {
+            "name": "SetSQLControl",
+            "doc": "SetSQLControl sets the desired state."
+          }
+        ]
+      },
+      {
         "name": "SQLPools",
         "doc": "SQLPools manages the dedicated SQL pools of a workspace.",
         "operations": [
           {
             "name": "CreateOrUpdateSQLPool",
-            "doc": "CreateOrUpdateSQLPool creates or replaces a SQL pool. A replace keeps its run state."
+            "doc": "CreateOrUpdateSQLPool creates or replaces a SQL pool. A replace keeps its run state,"
           },
           {
             "name": "DeleteSQLPool",
@@ -23198,6 +23228,14 @@
           {
             "name": "ResumeSQLPool",
             "doc": "ResumeSQLPool brings a paused SQL pool online."
+          },
+          {
+            "name": "SetSQLPoolEncryption",
+            "doc": "SetSQLPoolEncryption turns transparent data encryption of a SQL pool on or off."
+          },
+          {
+            "name": "SetSQLPoolGeoBackup",
+            "doc": "SetSQLPoolGeoBackup turns geo backups of a SQL pool on or off."
           },
           {
             "name": "UpdateSQLPool",

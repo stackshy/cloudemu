@@ -11,8 +11,9 @@ const (
 	SettingDisabled SettingState = "Disabled"
 )
 
-// SQLControls manages whether a workspace's managed identity may control its
-// SQL pools. Every workspace has the setting, disabled until it is set.
+// SQLControls manages the managed identity SQL control setting: whether the
+// identity of a workspace may control its SQL pools. Every workspace has the
+// setting, disabled until it is set.
 type SQLControls interface {
 	// SetSQLControl sets the desired state.
 	SetSQLControl(ctx context.Context, ws WorkspaceRef, desired SettingState) (*SQLControl, error)

@@ -32,8 +32,34 @@
      }
     },
     {
+     "name": "seed gomod",
+     "continue-on-error": true,
+     "uses": "actions/download-artifact@v4",
+     "with": {
+      "name": "gomod",
+      "path": "/tmp/seed",
+      "run-id": "51916309101",
+      "github-token": "${{ github.token }}"
+     }
+    },
+    {
+     "name": "seed gocache",
+     "continue-on-error": true,
+     "uses": "actions/download-artifact@v4",
+     "with": {
+      "name": "gocache",
+      "path": "/tmp/seed",
+      "run-id": "51916309101",
+      "github-token": "${{ github.token }}"
+     }
+    },
+    {
+     "name": "unpack the seed",
+     "run": "mkdir -p ~/go/pkg/mod ~/.cache/go-build\nfor f in /tmp/seed/*.tar.zst; do [ -f \"$f\" ] || continue; tar --zstd -xf \"$f\" -C ~ && rm -f \"$f\"; done\ntrue"
+    },
+    {
      "name": "make the tree equal to the lane",
-     "run": "cp -r .github/lane \"$RUNNER_TEMP/lane\"\ngit reset -q 3a3ecb9abd1760f02778cc68705d245b738712ed\nrm -rf .github/lane .github/workflows/lane.yml\ngit status --short | head -60"
+     "run": "cp -r .github/lane \"$RUNNER_TEMP/lane\"\ngit reset -q 08b155f278321a85885ee83e0b23c6dfb4343f9a\nrm -rf .github/lane .github/workflows/lane.yml\ngit status --short | head -60"
     },
     {
      "name": "run",
@@ -41,8 +67,8 @@
     }
    ]
   },
-  "tf": {
-   "name": "tf",
+  "static": {
+   "name": "static",
    "runs-on": "ubuntu-latest",
    "timeout-minutes": 75,
    "steps": [
@@ -61,8 +87,38 @@
      }
     },
     {
+     "name": "seed gomod",
+     "continue-on-error": true,
+     "uses": "actions/download-artifact@v4",
+     "with": {
+      "name": "gomod",
+      "path": "/tmp/seed",
+      "run-id": "51916309101",
+      "github-token": "${{ github.token }}"
+     }
+    },
+    {
+     "name": "seed gocache-race",
+     "continue-on-error": true,
+     "uses": "actions/download-artifact@v4",
+     "with": {
+      "name": "gocache-race",
+      "path": "/tmp/seed",
+      "run-id": "51916309101",
+      "github-token": "${{ github.token }}"
+     }
+    },
+    {
+     "name": "unpack the seed",
+     "run": "mkdir -p ~/go/pkg/mod ~/.cache/go-build\nfor f in /tmp/seed/*.tar.zst; do [ -f \"$f\" ] || continue; tar --zstd -xf \"$f\" -C ~ && rm -f \"$f\"; done\ntrue"
+    },
+    {
      "name": "make the tree equal to the lane",
-     "run": "cp -r .github/lane \"$RUNNER_TEMP/lane\"\ngit reset -q 3a3ecb9abd1760f02778cc68705d245b738712ed\nrm -rf .github/lane .github/workflows/lane.yml\ngit status --short | head -60"
+     "run": "cp -r .github/lane \"$RUNNER_TEMP/lane\"\ngit reset -q 08b155f278321a85885ee83e0b23c6dfb4343f9a\nrm -rf .github/lane .github/workflows/lane.yml\ngit status --short | head -60"
+    },
+    {
+     "name": "golangci-lint v2.16.0",
+     "run": "set -o pipefail\nfor i in 1 2 3; do curl -sSfL --retry 5 --retry-all-errors https://raw.githubusercontent.com/golangci/golangci-lint/v2.16.0/install.sh | sh -s -- -b \"$(go env GOPATH)/bin\" v2.16.0 && exit 0; sleep 10; done; exit 1"
     },
     {
      "uses": "opentofu/setup-opentofu@v1",
@@ -72,36 +128,7 @@
     },
     {
      "name": "run",
-     "run": "export PATH=\"$(go env GOPATH)/bin:$PATH\"\nbash \"$RUNNER_TEMP/lane/run.sh\" script \"$RUNNER_TEMP/lane/tf.sh\""
-    }
-   ]
-  },
-  "u": {
-   "name": "u",
-   "runs-on": "ubuntu-latest",
-   "timeout-minutes": 75,
-   "steps": [
-    {
-     "uses": "actions/checkout@v4",
-     "with": {
-      "fetch-depth": 0,
-      "persist-credentials": false
-     }
-    },
-    {
-     "uses": "actions/setup-go@v5",
-     "with": {
-      "go-version": "1.25",
-      "cache": false
-     }
-    },
-    {
-     "name": "make the tree equal to the lane",
-     "run": "cp -r .github/lane \"$RUNNER_TEMP/lane\"\ngit reset -q 3a3ecb9abd1760f02778cc68705d245b738712ed\nrm -rf .github/lane .github/workflows/lane.yml\ngit status --short | head -60"
-    },
-    {
-     "name": "run",
-     "run": "export PATH=\"$(go env GOPATH)/bin:$PATH\"\nbash \"$RUNNER_TEMP/lane/run.sh\" lines \"$RUNNER_TEMP/lane/u.sh\""
+     "run": "export PATH=\"$(go env GOPATH)/bin:$PATH\"\nbash \"$RUNNER_TEMP/lane/run.sh\" lines \"$RUNNER_TEMP/lane/static.sh\""
     }
    ]
   }

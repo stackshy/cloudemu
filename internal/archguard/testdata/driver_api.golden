@@ -4132,15 +4132,20 @@ services/synapse/driver.IntegrationRuntimes.GetIntegrationRuntime(context.Contex
 services/synapse/driver.IntegrationRuntimes.ListIntegrationRuntimes(context.Context, WorkspaceRef) ([]IntegrationRuntime, error)
 services/synapse/driver.IntegrationRuntimes.StartIntegrationRuntime(context.Context, WorkspaceRef, string) (*IntegrationRuntimeStatus, error)
 services/synapse/driver.IntegrationRuntimes.StopIntegrationRuntime(context.Context, WorkspaceRef, string) error
+services/synapse/driver.SQLControls.GetSQLControl(context.Context, WorkspaceRef) (*SQLControl, error)
+services/synapse/driver.SQLControls.SetSQLControl(context.Context, WorkspaceRef, SettingState) (*SQLControl, error)
 services/synapse/driver.SQLPools.CreateOrUpdateSQLPool(context.Context, WorkspaceRef, string, *SQLPoolInput) (*SQLPool, error)
 services/synapse/driver.SQLPools.DeleteSQLPool(context.Context, WorkspaceRef, string) (bool, error)
 services/synapse/driver.SQLPools.GetSQLPool(context.Context, WorkspaceRef, string) (*SQLPool, error)
 services/synapse/driver.SQLPools.ListSQLPools(context.Context, WorkspaceRef) ([]SQLPool, error)
 services/synapse/driver.SQLPools.PauseSQLPool(context.Context, WorkspaceRef, string) (*SQLPool, error)
 services/synapse/driver.SQLPools.ResumeSQLPool(context.Context, WorkspaceRef, string) (*SQLPool, error)
+services/synapse/driver.SQLPools.SetSQLPoolEncryption(context.Context, WorkspaceRef, string, SettingState) (*SQLPool, error)
+services/synapse/driver.SQLPools.SetSQLPoolGeoBackup(context.Context, WorkspaceRef, string, SettingState) (*SQLPool, error)
 services/synapse/driver.SQLPools.UpdateSQLPool(context.Context, WorkspaceRef, string, *SQLPoolInput) (*SQLPool, error)
 services/synapse/driver.Synapse embeds BigDataPools
 services/synapse/driver.Synapse embeds IntegrationRuntimes
+services/synapse/driver.Synapse embeds SQLControls
 services/synapse/driver.Synapse embeds SQLPools
 services/synapse/driver.Synapse embeds Workspaces
 services/synapse/driver.Workspaces.CreateOrUpdateWorkspace(context.Context, WorkspaceRef, *WorkspaceInput) (*Workspace, bool, error)

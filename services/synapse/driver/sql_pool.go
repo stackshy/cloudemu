@@ -10,8 +10,9 @@ const (
 
 // SQLPools manages the dedicated SQL pools of a workspace.
 type SQLPools interface {
-	// CreateOrUpdateSQLPool creates or replaces a SQL pool. A replace keeps its run state,
-	// encryption and geo backup setting. A new pool is not encrypted and has geo backups.
+	// CreateOrUpdateSQLPool creates or replaces a SQL pool.
+	// A replace keeps its run state, encryption and geo backup setting. A new
+	// pool is not encrypted and has geo backups.
 	CreateOrUpdateSQLPool(ctx context.Context, ws WorkspaceRef, name string, in *SQLPoolInput) (*SQLPool, error)
 	// UpdateSQLPool changes only the fields the input sets.
 	UpdateSQLPool(ctx context.Context, ws WorkspaceRef, name string, in *SQLPoolInput) (*SQLPool, error)
