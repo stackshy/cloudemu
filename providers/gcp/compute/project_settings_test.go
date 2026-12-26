@@ -9,6 +9,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
+	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
 func TestProjectSettingsDefaults(t *testing.T) {
@@ -33,8 +34,8 @@ func TestSetCommonInstanceMetadataFingerprint(t *testing.T) {
 		t.Fatalf("items = %+v", cur.Items)
 	}
 
-	if err := m.SetCommonInstanceMetadataGCP("p1", "stale", nil); !cerrors.IsFailedPrecondition(err) {
-		t.Fatalf("stale fingerprint err = %v, want FailedPrecondition", err)
+	if err := m.SetCommonInstanceMetadataGCP("p1", "stale", nil); cerrors.ReasonOf(err) != netdriver.GCPReasonConditionNotMet {
+		t.Fatalf("stale fingerprint err = %v, want %s", err, netdriver.GCPReasonConditionNotMet)
 	}
 
 	if got := m.GetProjectSettingsGCP("p1"); len(got.Items) != 1 {
@@ -183,5 +184,43 @@ func TestSetDiskAutoDeleteGCP(t *testing.T) {
 	vols, _ := m.DescribeVolumes(ctx, []string{vol.ID})
 	if len(vols) != 1 || vols[0].State != "available" {
 		t.Fatalf("autoDelete=false disk should survive delete: %+v", vols)
+	}
+}
+
+// TestFailedPreconditionReason: a disk in use and a stale fingerprint name the
+// reason Compute documents, so the wire answers 400 and 412.
+func TestFailedPreconditionReason(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+
+	insts, err := m.RunInstances(ctx, driver.InstanceConfig{ImageID: "img"}, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	vol, err := m.CreateVolume(ctx, driver.VolumeConfig{Size: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := m.AttachDiskGCP(insts[0].ID, vol.ID, "d0", false); err != nil {
+		t.Fatal(err)
+	}
+
+	stale := &InstanceUpdateGCP{Precondition: func(*driver.Instance) bool { return false }}
+
+	for _, tt := range []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"attach an attached disk", m.AttachDiskGCP(insts[1].ID, vol.ID, "d0", false), netdriver.GCPReasonResourceInUse},
+		{"delete an attached disk", m.DeleteVolume(ctx, vol.ID), netdriver.GCPReasonResourceInUse},
+		{"stale instance", m.UpdateInstanceGCP(insts[0].ID, stale), netdriver.GCPReasonConditionNotMet},
+		{"stale project metadata", m.SetCommonInstanceMetadataGCP("p1", "stale", nil), netdriver.GCPReasonConditionNotMet},
+	} {
+		if !cerrors.IsFailedPrecondition(tt.err) || cerrors.ReasonOf(tt.err) != tt.want {
+			t.Errorf("%s: err = %v, reason %q, want %s", tt.name, tt.err, cerrors.ReasonOf(tt.err), tt.want)
+		}
 	}
 }

@@ -109,7 +109,7 @@ func (m *Mock) applyTable(
 		tbl := *p
 
 		if patch.Etag != "" && patch.Etag != tbl.Etag {
-			return cerrors.Newf(cerrors.FailedPrecondition, "etag mismatch for table %s:%s.%s", project, datasetID, tableID)
+			return cerrors.Newf(cerrors.Aborted, "etag mismatch for table %s:%s.%s", project, datasetID, tableID)
 		}
 
 		applyTableFields(tbl, patch, replace)

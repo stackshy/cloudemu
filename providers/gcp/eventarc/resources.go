@@ -415,7 +415,7 @@ func (m *Mock) DeleteEventarcResource(
 	}
 
 	if etag != "" && etag != res.Etag {
-		return nil, errors.Newf(errors.FailedPrecondition, "etag mismatch for '%s'", ref.Name())
+		return nil, errors.Newf(errors.Aborted, "etag mismatch for '%s'", ref.Name())
 	}
 
 	if !validateOnly {

@@ -135,7 +135,7 @@ func (m *Mock) ListGCPAddresses(ctx context.Context, project, addrScope string) 
 }
 
 // DeleteGCPAddress removes the named address, or returns NotFound. An
-// internal address another resource uses is refused with FailedPrecondition.
+// internal address another resource uses is refused with GCPReasonResourceInUse.
 func (m *Mock) DeleteGCPAddress(ctx context.Context, project, addrScope, name string) error {
 	m.addrMu.Lock()
 	defer m.addrMu.Unlock()
@@ -190,7 +190,7 @@ func (m *Mock) SetGCPAddressLabels(_ context.Context, project, scope, name strin
 		}
 
 		if fingerprint == "" || !driver.GCPSameFingerprint(fingerprint, addressLabelFingerprint(labelsOf(obj))) {
-			opErr = cerrors.New(cerrors.FailedPrecondition,
+			opErr = cerrors.NewReason(cerrors.FailedPrecondition, driver.GCPReasonConditionNotMet,
 				"Labels fingerprint either invalid or resource labels have changed")
 
 			return a

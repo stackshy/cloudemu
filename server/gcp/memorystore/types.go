@@ -618,13 +618,7 @@ func (h *Handler) lookup(w http.ResponseWriter, r *http.Request, rt *route) (*ca
 	return info, true
 }
 
-// writeError maps a driver error to the Google shape. FAILED_PRECONDITION is a
-// 400 on this API.
+// writeError maps a driver error to the Google shape.
 func writeError(w http.ResponseWriter, err error) {
-	if cerrors.IsFailedPrecondition(err) {
-		gcprest.WriteError(w, http.StatusBadRequest, "failedPrecondition", cerrors.Message(err))
-		return
-	}
-
 	gcprest.WriteCErr(w, err)
 }

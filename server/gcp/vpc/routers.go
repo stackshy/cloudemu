@@ -91,7 +91,7 @@ func (h *Handler) insertRouter(w http.ResponseWriter, r *http.Request, rp gcpres
 
 	if err := h.routers.put(rp.Project, rp.ScopeName, req.Name,
 		enrichRouter(body, rp, hostOf(r), req.Name)); err != nil {
-		writeNetError(w, err, false)
+		writeNetError(w, err)
 		return
 	}
 
@@ -156,7 +156,7 @@ func (h *Handler) patchRouter(w http.ResponseWriter, r *http.Request, rp gcprest
 
 	if err := h.routers.put(rp.Project, rp.ScopeName, rp.ResourceName,
 		enrichRouter(mergeRouterPatch(prior, body), rp, hostOf(r), rp.ResourceName)); err != nil {
-		writeNetError(w, err, false)
+		writeNetError(w, err)
 		return
 	}
 
@@ -184,7 +184,7 @@ func (h *Handler) updateRouter(w http.ResponseWriter, r *http.Request, rp gcpres
 
 	if err := h.routers.put(rp.Project, rp.ScopeName, rp.ResourceName,
 		enrichRouter(body, rp, hostOf(r), rp.ResourceName)); err != nil {
-		writeNetError(w, err, false)
+		writeNetError(w, err)
 		return
 	}
 
@@ -225,7 +225,7 @@ func (h *Handler) deleteRouter(w http.ResponseWriter, r *http.Request, rp gcpres
 			return
 		}
 
-		writeNetError(w, err, true)
+		writeNetError(w, err)
 
 		return
 	}

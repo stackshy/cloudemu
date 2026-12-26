@@ -376,7 +376,7 @@ func (h *Handler) deleteAddress(w http.ResponseWriter, r *http.Request, rp gcpre
 
 	// The provider refuses an internal address another resource still uses.
 	if err := h.addresses.delete(r.Context(), rp.Project, scopeOf(rp), rp.ResourceName); err != nil {
-		writeNetError(w, err, true)
+		writeNetError(w, err)
 		return
 	}
 

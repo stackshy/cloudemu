@@ -6,7 +6,6 @@ import (
 	"strconv"
 	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	cmdriver "github.com/stackshy/cloudemu/v2/services/certificatemanager/driver"
@@ -238,14 +237,7 @@ func pageSize(r *http.Request) int {
 	return n
 }
 
-// writeCErr maps a canonical error to a GCP error response. Certificate
-// Manager reports FAILED_PRECONDITION as HTTP 400 (the shared gcprest mapping
-// renders it as 409), so that one code is handled here.
+// writeCErr maps a canonical error to a GCP error response.
 func writeCErr(w http.ResponseWriter, err error) {
-	if cerrors.IsFailedPrecondition(err) {
-		gcprest.WriteError(w, http.StatusBadRequest, "failedPrecondition", cerrors.Message(err))
-		return
-	}
-
 	gcprest.WriteCErr(w, err)
 }

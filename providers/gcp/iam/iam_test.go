@@ -1006,7 +1006,7 @@ func TestPatchRoleRevision(t *testing.T) {
 		switch {
 		case perr == nil:
 			won++
-		case !errors.As(perr, &stale) || !cerrors.IsFailedPrecondition(perr):
+		case !errors.As(perr, &stale) || cerrors.GetCode(perr) != cerrors.Aborted:
 			t.Fatalf("losing patch = %v, want a stale revision", perr)
 		}
 	}

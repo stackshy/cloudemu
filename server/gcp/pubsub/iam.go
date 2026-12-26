@@ -3,7 +3,6 @@ package pubsub
 import (
 	"net/http"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 )
@@ -126,11 +125,6 @@ func (h *Handler) setTopicIamPolicy(w http.ResponseWriter, r *http.Request, name
 }
 
 func writePolicy(w http.ResponseWriter, pol *mqdriver.PubSubIAMPolicy, err error) {
-	if cerrors.ReasonOf(err) == mqdriver.PubSubEtagMismatch {
-		writeError(w, http.StatusConflict, reasonAborted, cerrors.Message(err))
-		return
-	}
-
 	if err != nil {
 		writeErr(w, err)
 		return

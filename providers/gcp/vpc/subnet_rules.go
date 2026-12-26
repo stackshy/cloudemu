@@ -40,7 +40,7 @@ func (m *Mock) PatchGCPSubnet(_ context.Context, id string, p driver.GCPSubnetPa
 	}
 
 	if stale {
-		return cerrors.New(cerrors.FailedPrecondition, "Precondition Failed")
+		return cerrors.NewReason(cerrors.FailedPrecondition, driver.GCPReasonConditionNotMet, "Precondition Failed")
 	}
 
 	return nil

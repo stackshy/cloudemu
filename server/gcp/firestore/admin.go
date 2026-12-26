@@ -463,6 +463,7 @@ func (h *AdminHandler) deleteDatabase(w http.ResponseWriter, r *http.Request, p 
 		return
 	}
 
+	// The API documents FAILED_PRECONDITION, not ABORTED, for a stale etag.
 	if etag := r.URL.Query().Get("etag"); etag != "" && etag != rec.etag {
 		gcprest.WriteCErr(w, cerrors.New(cerrors.FailedPrecondition, "etag mismatch"))
 		return

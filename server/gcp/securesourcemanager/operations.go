@@ -2,12 +2,10 @@ package securesourcemanager
 
 import (
 	"encoding/json"
-	"errors"
 	"net/http"
 	"strconv"
 	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
@@ -291,19 +289,7 @@ func (h *Handler) serveIAM(w http.ResponseWriter, r *http.Request, rt *route, co
 	gcpiam.Serve(w, r, rt.verb, resourceName(col.seg, rt.project, rt.location, rt.name), h.iam)
 }
 
-// writeCErr maps a canonical error to a GCP error response. Secure Source
-// Manager reports FAILED_PRECONDITION as HTTP 400 (the shared gcprest mapping
-// renders it as 409), so that one code is handled here.
+// writeCErr maps a canonical error to a GCP error response.
 func writeCErr(w http.ResponseWriter, err error) {
-	if errors.Is(err, ssmdriver.ErrBranchRuleEtagMismatch) {
-		gcprest.WriteError(w, http.StatusConflict, "aborted", err.Error())
-		return
-	}
-
-	if cerrors.IsFailedPrecondition(err) {
-		gcprest.WriteError(w, http.StatusBadRequest, "failedPrecondition", cerrors.Message(err))
-		return
-	}
-
 	gcprest.WriteCErr(w, err)
 }

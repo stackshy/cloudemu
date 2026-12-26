@@ -522,10 +522,9 @@ func (h *Handler) deleteNetwork(w http.ResponseWriter, r *http.Request, rp gcpre
 	// The provider refuses to delete a network still referenced by a subnetwork
 	// or firewall (see vpc.Mock.DeleteVPC), so the guard is authoritative at the
 	// driver layer and protects every caller, not just the wire. Real GCP answers
-	// 400 resourceInUseByAnotherResource rather than the generic 409 conditionNotMet
-	// WriteCErr maps FailedPrecondition to, so translate that one case here, and
-	// re-derive the child's user-facing name so the message names the resource the
-	// caller typed, not the provider error's internal driver id. An auto mode
+	// 400 resourceInUseByAnotherResource. Re-derive the child's user-facing name so
+	// the message names the resource the caller typed, not the provider error's
+	// internal driver id. An auto mode
 	// network's own subnetworks go with it.
 	if user := h.networkUser(r.Context(), rp.Project, rp.ResourceName); user != "" {
 		gcprest.WriteError(w, http.StatusBadRequest, "resourceInUseByAnotherResource",
@@ -536,7 +535,7 @@ func (h *Handler) deleteNetwork(w http.ResponseWriter, r *http.Request, rp gcpre
 	}
 
 	if err := h.net.DeleteVPC(r.Context(), v.ID); err != nil {
-		if cerrors.IsFailedPrecondition(err) {
+		if cerrors.ReasonOf(err) == netdriver.GCPReasonResourceInUse {
 			gcprest.WriteError(w, http.StatusBadRequest, "resourceInUseByAnotherResource",
 				h.networkInUseMessage(r.Context(), v.ID, rp.ResourceName, err))
 
@@ -787,7 +786,7 @@ func (h *Handler) deleteSubnetwork(w http.ResponseWriter, r *http.Request, rp gc
 	// The provider refuses a subnetwork that still leases an IP to an
 	// instance, an address or a forwarding rule.
 	if err := h.net.DeleteSubnet(r.Context(), s.ID); err != nil {
-		writeNetError(w, err, true)
+		writeNetError(w, err)
 		return
 	}
 
@@ -828,7 +827,7 @@ func (h *Handler) patchSubnetwork(w http.ResponseWriter, r *http.Request, rp gcp
 	set, remove := subnetPatchTags(&req)
 
 	if err := h.patchSubnet(r.Context(), s.ID, netdriver.GCPSubnetPatch{IfGeneration: &gen, SetTags: set, RemoveTags: remove}); err != nil {
-		writeNetError(w, err, false)
+		writeNetError(w, err)
 		return
 	}
 
@@ -904,7 +903,7 @@ func (h *Handler) setSubnetPrivateIPGoogleAccess(w http.ResponseWriter, r *http.
 	}
 
 	if err = h.patchSubnet(r.Context(), s.ID, patch); err != nil {
-		writeNetError(w, err, false)
+		writeNetError(w, err)
 		return
 	}
 
@@ -974,7 +973,7 @@ func (h *Handler) expandSubnetIPCIDR(w http.ResponseWriter, r *http.Request, rp 
 	gen := subnetGeneration(s.Tags)
 
 	if err := h.patchSubnet(r.Context(), s.ID, netdriver.GCPSubnetPatch{IfGeneration: &gen, CIDRBlock: req.IPCIDRRange}); err != nil {
-		writeNetError(w, err, false)
+		writeNetError(w, err)
 		return
 	}
 

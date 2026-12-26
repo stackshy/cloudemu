@@ -117,7 +117,7 @@ func TestBranchRuleLifecycleEtagMaskValidateOnly(t *testing.T) {
 	// Stale etag -> sentinel.
 	_, _, err = m.PatchBranchRule(ctx, ruleCfg("r1", "b", rawJSON(map[string]string{"disabled": "true", "etag": `"stale"`})),
 		[]string{"disabled"}, false)
-	if !errors.Is(err, ssmdriver.ErrBranchRuleEtagMismatch) {
+	if !errors.Is(err, ssmdriver.ErrBranchRuleEtagMismatch) || cerrors.GetCode(err) != cerrors.Aborted {
 		t.Fatalf("stale etag err = %v", err)
 	}
 

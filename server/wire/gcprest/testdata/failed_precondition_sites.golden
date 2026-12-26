@@ -1,0 +1,170 @@
+# Every place that builds a FailedPrecondition or Aborted error a Google API can answer.
+# package function | code | reason | answer | message
+#
+# A stale etag is Aborted (409). A failed precondition is a 400 unless its reason
+# has another documented status. Check a new line against the API reference, then
+# rewrite the file with: go test ./server/wire/gcprest -run TestFailedPreconditionSitesGolden -update
+internal/statemachine Transition | FailedPrecondition |  | 400 failedPrecondition | transition from %s to %s not allowed for resource %s
+providers/gcp/alloydb CreateSecondaryCluster | FailedPrecondition |  | 400 failedPrecondition | cluster %q is not a PRIMARY; cannot create a secondary from it
+providers/gcp/alloydb DeleteAlloyDBCluster | FailedPrecondition |  | 400 failedPrecondition | cluster %q contains instances; delete them first or set force=true to delete them with the cluster
+providers/gcp/alloydb PromoteCluster | FailedPrecondition |  | 400 failedPrecondition | cluster %q is not a SECONDARY
+providers/gcp/alloydb checkNewInstance | FailedPrecondition |  | 400 failedPrecondition | AlloyDB cluster %q already has a PRIMARY instance
+providers/gcp/alloydb checkNewInstance | FailedPrecondition |  | 400 failedPrecondition | SECONDARY instance requires a SECONDARY cluster; %q is %s
+providers/gcp/alloydb instanceAction | FailedPrecondition |  | 400 failedPrecondition | failover is only valid on a PRIMARY instance; %q is %s
+providers/gcp/alloydb planPrimary | FailedPrecondition |  | 400 failedPrecondition | AlloyDB cluster %q already has a PRIMARY instance
+providers/gcp/artifactregistry DeleteRepository | FailedPrecondition |  | 400 failedPrecondition | repository %q is not empty; use force to delete
+providers/gcp/artifactregistry PatchTag | FailedPrecondition |  | 400 failedPrecondition | repository %q has immutable tags; tag %q cannot be updated
+providers/gcp/artifactregistry UntagImage | FailedPrecondition |  | 400 failedPrecondition | repository %q has immutable tags; tag %q cannot be deleted
+providers/gcp/artifactregistry checkTagMutability | FailedPrecondition |  | 400 failedPrecondition | tag %q already exists and repository has IMMUTABLE tag mutability
+providers/gcp/backupdr DeleteBackupVault | FailedPrecondition |  | 400 failedPrecondition | backup vault %q contains %d backups; set force=true to delete it with its data sources
+providers/gcp/backupdr checkLock | FailedPrecondition |  | 400 failedPrecondition | backup vault %q is locked since %s; backupMinimumEnforcedRetentionDuration can only be increased (currently %s)
+providers/gcp/backupdr checkLock | FailedPrecondition |  | 400 failedPrecondition | backup vault %q is locked since %s; effectiveTime cannot be changed
+providers/gcp/backupdr staleEtagErr | Aborted | (Reason) | 409 aborted | backup vault %q: %s
+providers/gcp/bigquery DeleteDataset | FailedPrecondition | resourceInUse | 400 resourceInUse | dataset %s:%s is still in use; set deleteContents to delete it with its tables
+providers/gcp/bigquery applyDataset | Aborted |  | 409 aborted | etag mismatch for dataset %s:%s
+providers/gcp/bigquery applyTable | Aborted |  | 409 aborted | etag mismatch for table %s:%s.%s
+providers/gcp/bigtable DeleteCluster | FailedPrecondition |  | 400 failedPrecondition | cannot delete the last cluster of instance %q
+providers/gcp/bigtable DeleteTable | FailedPrecondition |  | 400 failedPrecondition | table %q has deletion protection enabled
+providers/gcp/certificatemanager DeleteCertificate | FailedPrecondition |  | 400 failedPrecondition | certificate %q is referenced by a certificate map entry
+providers/gcp/certificatemanager DeleteCertificateMap | FailedPrecondition |  | 400 failedPrecondition | certificate map %q has certificate map entries and cannot be deleted
+providers/gcp/clouddns DeleteZone | FailedPrecondition | containerNotEmpty | table of server/gcp/clouddns | the managed zone still has user-created record sets and cannot be deleted
+providers/gcp/clouddns checkCNAME | FailedPrecondition | CNAMEConflict | table of server/gcp/clouddns | the resource record set at %s would have a CNAME alongside another type
+providers/gcp/clouddns checkDeletionsMatch | FailedPrecondition | conditionNotMet | table of server/gcp/clouddns | the deletion for %s (%s) does not match the existing record set
+providers/gcp/cloudlogging DeleteBucket | FailedPrecondition |  | 400 failedPrecondition | bucket %q cannot be deleted
+providers/gcp/cloudlogging DeleteBucket | FailedPrecondition |  | 400 failedPrecondition | locked bucket %q cannot be deleted
+providers/gcp/cloudlogging DeleteSink | FailedPrecondition |  | 400 failedPrecondition | Sink %s cannot be deleted.
+providers/gcp/cloudlogging DeleteView | FailedPrecondition |  | 400 failedPrecondition | View %s cannot be deleted.
+providers/gcp/cloudlogging UpdateSink | FailedPrecondition |  | 400 failedPrecondition | Sink %s cannot be modified.
+providers/gcp/cloudlogging UpdateView | FailedPrecondition |  | 400 failedPrecondition | The filter of view %s cannot be changed.
+providers/gcp/cloudlogging checkBucketUpdate | FailedPrecondition |  | 400 failedPrecondition | bucket %q cannot be modified
+providers/gcp/cloudlogging checkBucketUpdate | FailedPrecondition |  | 400 failedPrecondition | log analytics of bucket %q cannot be disabled
+providers/gcp/cloudlogging checkLockedUpdate | FailedPrecondition |  | 400 failedPrecondition | bucket %q is locked and cannot be unlocked
+providers/gcp/cloudlogging checkLockedUpdate | FailedPrecondition |  | 400 failedPrecondition | retention period of locked bucket %q cannot be changed
+providers/gcp/cloudrun checkEtag | Aborted |  | 409 aborted | etag does not match the current resource; re-read it and retry
+providers/gcp/cloudrun checkRevisionDeletable | FailedPrecondition |  | 400 failedPrecondition | revision %q is serving %d%% of traffic on service %q and cannot be deleted
+providers/gcp/cloudrun checkRevisionDeletable | FailedPrecondition |  | 400 failedPrecondition | revision %q is tagged %q on service %q and cannot be deleted
+providers/gcp/cloudrun checkRevisionDeletable | FailedPrecondition |  | 400 failedPrecondition | revision %q is the latest revision of service %q and cannot be deleted
+providers/gcp/cloudrun checkRevisionDeletable | FailedPrecondition |  | 400 failedPrecondition | revision %q is the only revision of service %q and cannot be deleted
+providers/gcp/cloudrun secretValue | FailedPrecondition |  | 400 failedPrecondition | secret %q version %s is %s
+providers/gcp/cloudrun secretValue | FailedPrecondition |  | 400 failedPrecondition | secret %q: %s
+providers/gcp/cloudsql FailoverInstance | FailedPrecondition |  | table of server/gcp/cloudsql | Cloud SQL instance %q is a read replica; failover applies to the primary
+providers/gcp/cloudsql PromoteReplica | FailedPrecondition |  | table of server/gcp/cloudsql | Cloud SQL instance %q is not a read replica
+providers/gcp/cloudsql RebootInstance | FailedPrecondition |  | table of server/gcp/cloudsql | Cloud SQL instance %q is in state %q; restart requires %q
+providers/gcp/cloudsql checkActivationLocked | FailedPrecondition |  | table of server/gcp/cloudsql | Cloud SQL instance %q is in state %q; %s requires %q
+providers/gcp/cloudsql checkDelete | FailedPrecondition |  | table of server/gcp/cloudsql | Cloud SQL instance %q cannot be deleted because it has read replicas %v; delete or promote them first
+providers/gcp/cloudsql checkDelete | FailedPrecondition |  | table of server/gcp/cloudsql | Cloud SQL instance %q has deletion protection enabled
+providers/gcp/cloudsql checkModifyLocked | FailedPrecondition |  | table of server/gcp/cloudsql | Precondition check failed.
+providers/gcp/cloudsql stopGuardLocked | FailedPrecondition |  | table of server/gcp/cloudsql | Cloud SQL instance %q cannot be stopped because it has read replicas %v; delete them first
+providers/gcp/cloudsql stopGuardLocked | FailedPrecondition |  | table of server/gcp/cloudsql | Cloud SQL instance %q is a read replica and cannot be stopped; promote or delete it instead
+providers/gcp/cloudsql transitionInstanceLocked | FailedPrecondition |  | table of server/gcp/cloudsql | Cloud SQL instance %q is in state %q; %s requires %q
+providers/gcp/cloudtasks CreateQueue | FailedPrecondition |  | 400 failedPrecondition | The queue cannot be created because a queue with this name existed in the last 7 days
+providers/gcp/compute AttachDiskGCP | FailedPrecondition | resourceInUseByAnotherResource | 400 resourceInUseByAnotherResource | disk %q already attached
+providers/gcp/compute DeleteAutoScalingGroup | FailedPrecondition |  | 400 failedPrecondition | instance group %q has instances; use forceDelete
+providers/gcp/compute DeleteInstanceTemplateGCP | FailedPrecondition | resourceInUseByAnotherResource | 400 resourceInUseByAnotherResource | The instance_template resource 'projects/%s/%s' is already being used by '%s'
+providers/gcp/compute DeleteVolume | FailedPrecondition | resourceInUseByAnotherResource | 400 resourceInUseByAnotherResource | disk %q is attached
+providers/gcp/compute DetachVolume | FailedPrecondition |  | 400 failedPrecondition | disk %q is not attached
+providers/gcp/compute ModifyInstance | FailedPrecondition |  | 400 failedPrecondition | instance %q must be stopped to modify
+providers/gcp/compute SetCommonInstanceMetadataGCP | FailedPrecondition | conditionNotMet | 412 conditionNotMet | common instance metadata fingerprint does not match
+providers/gcp/compute SetDiskAutoDeleteGCP | FailedPrecondition |  | 400 failedPrecondition | disk %q is not attached to instance %q
+providers/gcp/compute SimulateMaintenanceEventGCP | FailedPrecondition |  | 400 failedPrecondition | The instance must be running to simulate a maintenance event.
+providers/gcp/compute UpdateStoppedInstanceGCP | FailedPrecondition |  | 400 failedPrecondition | The instance must be stopped before its %s can be changed.
+providers/gcp/compute transitionInstances | FailedPrecondition |  | 400 failedPrecondition | cannot %s instance %q: %v
+providers/gcp/compute var | FailedPrecondition | conditionNotMet | 412 conditionNotMet | Supplied fingerprint does not match current fingerprint.
+providers/gcp/datacatalog DeleteTagTemplate | FailedPrecondition |  | 400 failedPrecondition | tag template %q still has %d dependent tag(s); set force=true to delete
+providers/gcp/datacatalog DeleteTagTemplateField | FailedPrecondition |  | 400 failedPrecondition | cannot delete the last field of a tag template
+providers/gcp/datafusion restartAllowed | FailedPrecondition |  | 400 failedPrecondition | instance is in state %s and cannot be restarted (must be ACTIVE)
+providers/gcp/eventarc DeleteEventarcResource | Aborted |  | 409 aborted | etag mismatch for '%s'
+providers/gcp/firestore GetStreamRecords | FailedPrecondition |  | 400 failedPrecondition | listeners not enabled
+providers/gcp/gcs CompareAndSetBucketIAMPolicy | FailedPrecondition | conditionNotMet | table of server/gcp/gcs | conditionNotMet: bucket IAM policy etag mismatch
+providers/gcp/gcs DeleteBucket | FailedPrecondition | notEmpty | table of server/gcp/gcs | The bucket you tried to delete was not empty.
+providers/gcp/gcs LockBucketRetentionPolicyGCS | FailedPrecondition |  | table of server/gcp/gcs | bucket %q has no retention policy to lock
+providers/gcp/gcs checkGenerationMatch | FailedPrecondition | conditionNotMet | table of server/gcp/gcs | conditionNotMet: ifGenerationMatch
+providers/gcp/gcs checkGenerationNotMatch | FailedPrecondition | conditionNotMet | table of server/gcp/gcs | conditionNotMet: ifGenerationNotMatch
+providers/gcp/gcs checkMetagenerationConditions | FailedPrecondition | conditionNotMet | table of server/gcp/gcs | conditionNotMet: ifMetagenerationMatch
+providers/gcp/gcs checkMetagenerationConditions | FailedPrecondition | conditionNotMet | table of server/gcp/gcs | conditionNotMet: ifMetagenerationNotMatch
+providers/gcp/gcs composeSource | FailedPrecondition | conditionNotMet | table of server/gcp/gcs | conditionNotMet: source ifGenerationMatch
+providers/gcp/gcs papError | FailedPrecondition | conditionNotMet | table of server/gcp/gcs | ...
+providers/gcp/gcs softDeleteError | FailedPrecondition | (reason) | table of server/gcp/gcs | ...
+providers/gcp/gke SetResourceLabels | Aborted |  | 409 aborted | labelFingerprint %q does not match current labels
+providers/gcp/iam CreateRole | FailedPrecondition |  | 400 failedPrecondition | You can't create a role_id (%s) where there is an existing role with that role_id in a deleted state.
+providers/gcp/iam DeletePolicyVersion | FailedPrecondition |  | 400 failedPrecondition | cannot delete the default version %q of policy %q
+providers/gcp/iam UndeleteRole | FailedPrecondition |  | 400 failedPrecondition | role %q can no longer be undeleted
+providers/gcp/iam UndeleteRole | FailedPrecondition |  | 400 failedPrecondition | role %q is not deleted
+providers/gcp/iam checkKeyQuota | FailedPrecondition |  | 400 failedPrecondition | Precondition check failed.
+providers/gcp/iam liveRoleAt | FailedPrecondition |  | 400 failedPrecondition | ...
+providers/gcp/kms DestroyCryptoKeyVersion | FailedPrecondition |  | 400 failedPrecondition | CryptoKeyVersion in state %s cannot be destroyed
+providers/gcp/kms Encrypt | FailedPrecondition |  | 400 failedPrecondition | %s has no primary version
+providers/gcp/kms RestoreCryptoKeyVersion | FailedPrecondition |  | 400 failedPrecondition | only a DESTROY_SCHEDULED version can be restored, not one in state %s
+providers/gcp/kms UpdateCryptoKeyPrimaryVersion | FailedPrecondition |  | 400 failedPrecondition | the primary version must be ENABLED
+providers/gcp/kms UpdateCryptoKeyVersion | FailedPrecondition |  | 400 failedPrecondition | cannot move version from %s to %s
+providers/gcp/kms errUnsupportedAlg | FailedPrecondition |  | 400 failedPrecondition | algorithm %s is not supported by the emulator's data plane
+providers/gcp/kms usableVersion | FailedPrecondition |  | 400 failedPrecondition | %s has purpose %s; this operation requires %s
+providers/gcp/kms usableVersion | FailedPrecondition |  | 400 failedPrecondition | %s is not enabled, current state is: %s
+providers/gcp/memorystore FailoverCache | FailedPrecondition |  | 400 failedPrecondition | failover is only supported on STANDARD_HA instances
+providers/gcp/memorystore RescheduleMaintenance | FailedPrecondition |  | 400 failedPrecondition | instance %q has no scheduled maintenance
+providers/gcp/monitoring deleteChannelLocked | FailedPrecondition |  | 400 failedPrecondition | Cannot delete notification channel %s: it is referenced by %d alerting policies.
+providers/gcp/monitoring deleteChildGroupsLocked | FailedPrecondition |  | 400 failedPrecondition | Group %s has child groups and cannot be deleted.
+providers/gcp/privateca DeleteCaPool | FailedPrecondition |  | 400 failedPrecondition | caPool %q still has certificate authorities; delete them first
+providers/gcp/privateca DeleteCertificateAuthority | FailedPrecondition |  | 400 failedPrecondition | certificate authority %q is already DELETED
+providers/gcp/privateca FetchCertificateAuthorityCSR | FailedPrecondition |  | 400 failedPrecondition | certificate authority %q is not AWAITING_USER_ACTIVATION; no CSR to fetch
+providers/gcp/privateca RevokeCertificate | FailedPrecondition |  | 400 failedPrecondition | certificate %q is already revoked
+providers/gcp/privateca transitionCA | FailedPrecondition |  | 400 failedPrecondition | certificate authority %q is in state %s; cannot %s
+providers/gcp/pubsub DeleteSchemaRevision | FailedPrecondition |  | 400 failedPrecondition | cannot delete the only revision of a schema; delete the schema instead
+providers/gcp/pubsub checkConforms | FailedPrecondition |  | 400 failedPrecondition | a schema revision the topic is pinned to has been deleted
+providers/gcp/pubsub checkConforms | FailedPrecondition |  | 400 failedPrecondition | the topic's schema has been deleted
+providers/gcp/pubsub setPolicy | Aborted | ABORTED | 409 aborted | there were concurrent policy changes; please retry the whole read-modify-write with the new etag
+providers/gcp/resourceiam StaleEtag | Aborted |  | 409 aborted | there were concurrent policy changes; please retry the whole read-modify-write with the new etag
+providers/gcp/resourcemanager Undelete | FailedPrecondition |  | 400 failedPrecondition | project ... is not in DELETE_REQUESTED state
+providers/gcp/resourcemanager Update | FailedPrecondition |  | 400 failedPrecondition | project ... is not ACTIVE: ...
+providers/gcp/secretmanager DeleteSecretWithEtag | FailedPrecondition | etagMismatch | 400 failedPrecondition | etag mismatch for secret %q
+providers/gcp/secretmanager DestroySecretVersion | FailedPrecondition |  | 400 failedPrecondition | version %q is already destroyed
+providers/gcp/secretmanager GetSecretValue | FailedPrecondition |  | 400 failedPrecondition | Secret Version %q is in %s state.
+providers/gcp/secretmanager PatchSecret | FailedPrecondition | etagMismatch | 400 failedPrecondition | etag mismatch for secret %q
+providers/gcp/secretmanager mutateVersion | FailedPrecondition | etagMismatch | 400 failedPrecondition | etag mismatch for version %q of secret %q
+providers/gcp/secretmanager setState | FailedPrecondition |  | 400 failedPrecondition | version %q is destroyed
+providers/gcp/securesourcemanager DeleteInstance | FailedPrecondition |  | 400 failedPrecondition | instance %q still hosts repositories; delete them first or set force
+providers/gcp/securesourcemanager PatchBranchRule | Aborted | (Reason) | 409 aborted | branch rule %q: %s
+providers/gcp/spanner DropDatabase | FailedPrecondition |  | 400 failedPrecondition | database %q has drop protection enabled
+providers/gcp/spanner checkDeletable | FailedPrecondition |  | 400 failedPrecondition | cannot delete instance %q: database %q has drop protection enabled
+providers/gcp/spanner checkDeletable | FailedPrecondition |  | 400 failedPrecondition | cannot delete instance %q: it still has backups
+providers/gcp/vertexai Predict | FailedPrecondition |  | 400 failedPrecondition | Endpoint %q does not have any deployed models
+providers/gcp/vertexai setRuntimeState | FailedPrecondition |  | 400 failedPrecondition | notebook runtime %q is %s; cannot transition to %s
+providers/gcp/vertexai setScheduleState | FailedPrecondition |  | 400 failedPrecondition | schedule %q is %s; cannot transition to %s
+providers/gcp/vpc AssociateAddress | FailedPrecondition |  | 400 failedPrecondition | address %q is already associated
+providers/gcp/vpc AttachInternetGateway | FailedPrecondition |  | 400 failedPrecondition | internet gateway %q is already attached
+providers/gcp/vpc DeleteGCPNetResource | FailedPrecondition | resourceInUseByAnotherResource | 400 resourceInUseByAnotherResource | The resource '%s' is already being used by '%s'
+providers/gcp/vpc DeleteGCPNetResource | FailedPrecondition | resourceInUseByAnotherResource | 400 resourceInUseByAnotherResource | The resource '%s' is already being used: remove its associations first
+providers/gcp/vpc DeleteInternetGateway | FailedPrecondition |  | 400 failedPrecondition | internet gateway %q is still attached
+providers/gcp/vpc DeleteNetworkACL | FailedPrecondition |  | 400 failedPrecondition | cannot delete default firewall policy %q
+providers/gcp/vpc DeleteSubnet | FailedPrecondition | resourceInUseByAnotherResource | 400 resourceInUseByAnotherResource | The subnetwork resource '%s' is already being used by '%s'
+providers/gcp/vpc DetachInternetGateway | FailedPrecondition |  | 400 failedPrecondition | internet gateway %q is not attached to VPC %q
+providers/gcp/vpc PatchGCPSubnet | FailedPrecondition | conditionNotMet | 412 conditionNotMet | Precondition Failed
+providers/gcp/vpc ReleaseAddress | FailedPrecondition |  | 400 failedPrecondition | address %q is still associated
+providers/gcp/vpc SetGCPAddressLabels | FailedPrecondition | conditionNotMet | 412 conditionNotMet | Labels fingerprint either invalid or resource labels have changed
+providers/gcp/vpc SetGCPNetResourceLabels | FailedPrecondition | conditionNotMet | 412 conditionNotMet | Labels fingerprint either invalid or resource labels have changed
+providers/gcp/vpc checkFingerprint | FailedPrecondition | conditionNotMet | 412 conditionNotMet | Supplied fingerprint does not match current fingerprint.
+providers/gcp/vpc networkInUse | FailedPrecondition | resourceInUseByAnotherResource | 400 resourceInUseByAnotherResource | The network resource '%s' is already being used by '%s'
+providers/gcp/vpc releaseAddress | FailedPrecondition | resourceInUseByAnotherResource | 400 resourceInUseByAnotherResource | The address resource '%s' is already being used by '%s'
+providers/gcp/vpc settlePeering | FailedPrecondition |  | 400 failedPrecondition | peering %q is in state %q, expected %q
+server/gcp/cloudsql restoreInstance | FailedPrecondition |  | table of server/gcp/cloudsql | backend does not support restoreBackup
+server/gcp/compute validateDiskSources | FailedPrecondition | resourceInUseByAnotherResource | 400 resourceInUseByAnotherResource | disk %q is already attached to another instance
+server/gcp/eventarc deleteTrigger | Aborted |  | 409 aborted | etag mismatch for '%s'
+server/gcp/eventarc patchTrigger | Aborted |  | 409 aborted | etag mismatch for '%s'
+server/gcp/firestore deleteDatabase | FailedPrecondition |  | 400 failedPrecondition | database %q has delete protection enabled
+server/gcp/firestore deleteDatabase | FailedPrecondition |  | 400 failedPrecondition | etag mismatch
+server/gcp/gcs checkBucketMetagenerationPrecondition | FailedPrecondition | conditionNotMet | table of server/gcp/gcs | conditionNotMet: ifMetagenerationMatch
+server/gcp/gcs checkBucketMetagenerationPrecondition | FailedPrecondition | conditionNotMet | table of server/gcp/gcs | conditionNotMet: ifMetagenerationNotMatch
+server/gcp/loadbalancer var | FailedPrecondition | conditionNotMet | 412 conditionNotMet | stale fingerprint
+services/backupdr/driver var | Aborted | etagMismatch | 409 aborted | etag does not match the current backup vault etag
+services/iam/driver Unwrap | Aborted |  | 409 aborted | role %s was modified since it was read
+services/networking/driver AzureNICInUse | FailedPrecondition | NicInUse | 400 failedPrecondition | network interface %s is used by existing resource %s
+services/resourcediscovery driverAs | FailedPrecondition |  | 400 failedPrecondition | %s driver does not support tagging
+services/resourcediscovery driverAs | FailedPrecondition |  | 400 failedPrecondition | %s driver not configured on engine
+services/resourcediscovery tagDynamoDB | FailedPrecondition |  | 400 failedPrecondition | database driver not configured on engine
+services/resourcediscovery tagEC2Network | FailedPrecondition |  | 400 failedPrecondition | networking driver not configured on engine
+services/resourcediscovery tagS3 | FailedPrecondition |  | 400 failedPrecondition | storage driver not configured on engine
+services/securesourcemanager/driver var | Aborted | etagMismatch | 409 aborted | etag does not match the current branch rule; re-read and retry
+services/storage/driver var | FailedPrecondition |  | 400 failedPrecondition | Object restore is already in progress
+services/storage/driver var | FailedPrecondition |  | 400 failedPrecondition | This action is not allowed against this storage tier.
+services/storage/driver var | FailedPrecondition |  | 400 failedPrecondition | Versioning must be 'Enabled' on the bucket to apply a Object Lock configuration
+services/storage/driver var | FailedPrecondition | InvalidObjectState | 400 failedPrecondition | The operation is not valid for the object's storage class

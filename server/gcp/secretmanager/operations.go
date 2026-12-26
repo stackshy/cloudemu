@@ -10,7 +10,6 @@ import (
 	"strconv"
 	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
@@ -399,30 +398,9 @@ func (h *Handler) patchSecret(w http.ResponseWriter, r *http.Request, rt *route)
 	gcprest.WriteJSON(w, http.StatusOK, toSecretJSON(rt.project, info))
 }
 
-// writePreconditionErr writes the 400 FAILED_PRECONDITION response Secret
-// Manager gives a stale etag (https://cloud.google.com/secret-manager/docs/etags)
-// and reports whether err was one.
-// The caller maps any other error itself.
-func writePreconditionErr(w http.ResponseWriter, err error) bool {
-	if cerrors.ReasonOf(err) != secretsdriver.GCPReasonEtagMismatch {
-		return false
-	}
-
-	gcprest.WriteError(w, http.StatusBadRequest, "failedPrecondition", cerrors.Message(err))
-
-	return true
-}
-
-// writeSecretErr maps the Secret Manager errors the shared gcprest mapping
-// does not: a stale etag and FAILED_PRECONDITION are both HTTP 400 here.
+// writeSecretErr maps a canonical error to a GCP error response.
 func writeSecretErr(w http.ResponseWriter, err error) {
-	switch {
-	case writePreconditionErr(w, err):
-	case cerrors.IsFailedPrecondition(err):
-		gcprest.WriteError(w, http.StatusBadRequest, "failedPrecondition", cerrors.Message(err))
-	default:
-		gcprest.WriteCErr(w, err)
-	}
+	gcprest.WriteCErr(w, err)
 }
 
 // mutateVersion applies an enable/disable/destroy lifecycle verb to a version.

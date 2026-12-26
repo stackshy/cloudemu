@@ -29,6 +29,16 @@ const GCPNetworkNameTag = "cloudemu:gcpNetName"
 // network, so deleting the network deletes it too.
 const GCPAutoSubnetTag = "cloudemu:gcpAutoCreated"
 
+// Reasons of the Compute Engine network errors that a FailedPrecondition alone
+// does not tell apart.
+// https://cloud.google.com/compute/docs/troubleshooting/troubleshooting-api-errors
+const (
+	// GCPReasonConditionNotMet is a fingerprint that is not the current one.
+	GCPReasonConditionNotMet = "conditionNotMet"
+	// GCPReasonResourceInUse is a delete of a resource another one still uses.
+	GCPReasonResourceInUse = "resourceInUseByAnotherResource"
+)
+
 // GCPSameFingerprint compares two base64 fingerprints in either alphabet:
 // gcloud re-encodes the one it read with the URL-safe one before sending it
 // back.
@@ -104,9 +114,9 @@ type GCPNetResourceStore interface {
 	// empty scope lists every scope; an empty project every project.
 	ListGCPNetResources(ctx context.Context, collection, project, scope string) ([]GCPNetResource, error)
 	// PatchGCPNetResource merges patch into the resource. A stale fingerprint
-	// returns FailedPrecondition and an immutable field InvalidArgument.
+	// returns GCPReasonConditionNotMet and an immutable field InvalidArgument.
 	PatchGCPNetResource(ctx context.Context, key GCPNetKey, patch json.RawMessage) (*GCPNetResource, error)
-	// DeleteGCPNetResource removes the resource, or returns FailedPrecondition
+	// DeleteGCPNetResource removes the resource, or returns GCPReasonResourceInUse
 	// while another resource still refers to it.
 	DeleteGCPNetResource(ctx context.Context, key GCPNetKey) error
 	SetGCPNetResourceLabels(ctx context.Context, key GCPNetKey, labels map[string]string, fingerprint string) error

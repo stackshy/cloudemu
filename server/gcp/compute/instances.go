@@ -11,6 +11,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
+	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
 // statusTerminated is GCP Compute's status for stopped/terminated instances.
@@ -178,7 +179,7 @@ func (h *Handler) validateDiskSources(ctx context.Context, disks []attachedDisk,
 		}
 
 		if vol.State == driverVolumeInUse {
-			return cerrors.Newf(cerrors.FailedPrecondition,
+			return cerrors.NewReasonf(cerrors.FailedPrecondition, netdriver.GCPReasonResourceInUse,
 				"disk %q is already attached to another instance", lastSegment(disks[i].Source))
 		}
 	}

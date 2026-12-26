@@ -3,6 +3,7 @@ package compute
 import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
+	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
 // InstanceUpdateGCP is a change to the parts of an instance that live on the
@@ -27,7 +28,8 @@ type InstanceUpdateGCP struct {
 }
 
 // ErrStaleInstance reports that an instance changed since the caller read it.
-var ErrStaleInstance = cerrors.New(cerrors.FailedPrecondition, "Supplied fingerprint does not match current fingerprint.")
+var ErrStaleInstance = cerrors.NewReason(cerrors.FailedPrecondition, netdriver.GCPReasonConditionNotMet,
+	"Supplied fingerprint does not match current fingerprint.")
 
 // UpdateInstanceGCP applies a change that is allowed in any state.
 func (m *Mock) UpdateInstanceGCP(instanceID string, u *InstanceUpdateGCP) error {

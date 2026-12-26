@@ -10,6 +10,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
+	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
 // TestInstanceTemplatesAndRegionalMIGSurviveSnapshot proves instance templates
@@ -98,7 +99,7 @@ func TestDeleteInstanceTemplateRacesMIGWrites(t *testing.T) {
 			t.Fatalf("round %d: template deleted while a MIG write naming it landed (insert %v, patch %v)", i, insertErr, patchErr)
 		case deleteErr == nil && (!cerrors.IsNotFound(insertErr) || !cerrors.IsNotFound(patchErr)):
 			t.Fatalf("round %d: writes after the delete = %v, %v; want NotFound", i, insertErr, patchErr)
-		case deleteErr != nil && (!cerrors.IsFailedPrecondition(deleteErr) || !kept):
+		case deleteErr != nil && (cerrors.ReasonOf(deleteErr) != netdriver.GCPReasonResourceInUse || !kept):
 			t.Fatalf("round %d: delete = %v, template kept %v; want in use", i, deleteErr, kept)
 		}
 	}

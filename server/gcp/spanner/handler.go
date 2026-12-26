@@ -39,7 +39,6 @@ import (
 	"net/http"
 	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire"
@@ -309,14 +308,8 @@ func writeOperation(w http.ResponseWriter, op *spdriver.Operation, err error) {
 	gcprest.WriteJSON(w, http.StatusOK, toWireOperation(op))
 }
 
-// writeErr is gcprest.WriteCErr with the 400 real Spanner sends for
-// FAILED_PRECONDITION.
+// writeErr maps a backend error.
 func writeErr(w http.ResponseWriter, err error) {
-	if cerrors.IsFailedPrecondition(err) {
-		gcprest.WriteError(w, http.StatusBadRequest, "failedPrecondition", cerrors.Message(err))
-		return
-	}
-
 	gcprest.WriteCErr(w, err)
 }
 

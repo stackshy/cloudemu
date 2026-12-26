@@ -175,7 +175,7 @@ func TestSDKArtifactRegistryTagsCreateConcurrentDuplicate(t *testing.T) {
 // TestSDKArtifactRegistryTagsDeleteImmutableGuard guards the immutableTags
 // enforcement B-finding: a Docker repository created with
 // dockerConfig.immutableTags=true rejects tags.delete with FAILED_PRECONDITION
-// (mapped to HTTP 409 by the shared gcprest codec), while an identical
+// (HTTP 400), while an identical
 // non-immutable repository allows it.
 func TestSDKArtifactRegistryTagsDeleteImmutableGuard(t *testing.T) {
 	svc, reg := newARService(t)
@@ -185,7 +185,7 @@ func TestSDKArtifactRegistryTagsDeleteImmutableGuard(t *testing.T) {
 		pkgName, _ := setupTaggedRepo(t, svc, reg, "immdelete", true)
 
 		_, err := svc.Projects.Locations.Repositories.Packages.Tags.Delete(pkgName + "/tags/v1").Context(ctx).Do()
-		assertGoogleAPICode(t, err, 409)
+		assertGoogleAPICode(t, err, 400)
 
 		// The tag must still be there after the rejected delete.
 		if _, err := svc.Projects.Locations.Repositories.Packages.Tags.
@@ -235,7 +235,7 @@ func TestSDKArtifactRegistryTagsPatchImmutableGuard(t *testing.T) {
 		_, err := svc.Projects.Locations.Repositories.Packages.Tags.
 			Patch(pkgName+"/tags/v1", &ar.Tag{Version: pkgName + "/versions/" + digest}).
 			UpdateMask("version").Context(ctx).Do()
-		assertGoogleAPICode(t, err, 409)
+		assertGoogleAPICode(t, err, 400)
 	})
 
 	t.Run("mutable repo allows patch to the same version", func(t *testing.T) {

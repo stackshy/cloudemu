@@ -39,7 +39,7 @@ func TestErrorsGolden(t *testing.T) {
 	}
 
 	codes("writeAddressErr", func(w http.ResponseWriter, r *http.Request, err error) { writeAddressErr(gcprest.Legacy(w), err) })
-	codes("writeNetError", func(w http.ResponseWriter, r *http.Request, err error) { writeNetError(gcprest.Legacy(w), err, false) })
+	codes("writeNetError", func(w http.ResponseWriter, r *http.Request, err error) { writeNetError(gcprest.Legacy(w), err) })
 	pair("gcprest.WriteError 400 invalid", func(w http.ResponseWriter, r *http.Request) {
 		gcprest.WriteError(gcprest.Legacy(w), 400, "invalid", servetest.ErrorGoldenMessage)
 	})

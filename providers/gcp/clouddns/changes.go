@@ -251,7 +251,8 @@ func (m *Mock) checkDeletionsMatch(zoneID string, deletions []driver.RecordInfo)
 		}
 
 		if !sameRecordSet(rec, d) {
-			return cerrors.Newf(cerrors.FailedPrecondition, "the deletion for %s (%s) does not match the existing record set", d.Name, d.Type)
+			return cerrors.NewReasonf(cerrors.FailedPrecondition, driver.ReasonDeletionMismatch,
+				"the deletion for %s (%s) does not match the existing record set", d.Name, d.Type)
 		}
 	}
 

@@ -75,7 +75,7 @@ func (h *Handler) insertRoute(w http.ResponseWriter, r *http.Request, rp gcprest
 	}
 
 	if err := h.routes.put(rp.Project, gcprest.ScopeGlobal, name, enrichRoute(raw, rp, hostOf(r), name)); err != nil {
-		writeNetError(w, err, false)
+		writeNetError(w, err)
 		return
 	}
 
@@ -288,7 +288,7 @@ func (h *Handler) checkNextHopTunnel(w http.ResponseWriter, r *http.Request, ref
 		Scope: region, Name: name,
 	})
 	if err != nil {
-		writeNetError(w, err, false)
+		writeNetError(w, err)
 		return false
 	}
 

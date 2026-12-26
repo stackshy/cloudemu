@@ -949,6 +949,6 @@ func writeError(w http.ResponseWriter, status int, reason, msg string) {
 }
 
 func writeErr(w http.ResponseWriter, err error) {
-	e := gcprest.RPCErrors().Resolve(err)
+	e := gcprest.Errors().Resolve(err)
 	writeError(w, e.HTTP, e.Status, cerrors.Message(err))
 }

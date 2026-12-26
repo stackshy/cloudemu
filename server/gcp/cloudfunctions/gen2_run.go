@@ -3,7 +3,6 @@ package cloudfunctions
 import (
 	"context"
 	"maps"
-	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -149,17 +148,6 @@ func (h *Handler) deleteRunService(ctx context.Context, p v2Path) error {
 	h.iam.Delete("projects/" + p.project + "/locations/" + p.location + "/services/" + id)
 
 	return nil
-}
-
-// writeDeployErr reports a failed Cloud Run deploy. A precondition failure,
-// such as a concurrent change to the service, is a 400 like other Google APIs.
-func writeDeployErr(w http.ResponseWriter, err error) {
-	if cerrors.IsFailedPrecondition(err) {
-		writeError(w, http.StatusBadRequest, "FAILED_PRECONDITION", cerrors.Message(err))
-		return
-	}
-
-	writeErr(w, err)
 }
 
 func bindRunService(p v2Path, fn *gen2Function, svc *rundrv.Service) {

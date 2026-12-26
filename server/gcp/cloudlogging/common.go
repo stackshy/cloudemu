@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 )
 
@@ -37,14 +36,8 @@ func (c crud) serve(w http.ResponseWriter, r *http.Request, id string) {
 	writeMethodNotAllowed(w)
 }
 
-// writeErr maps a backend error. Cloud Logging is a gRPC-transcoded API, so
-// FAILED_PRECONDITION is HTTP 400, not 409.
+// writeErr maps a backend error.
 func writeErr(w http.ResponseWriter, err error) {
-	if cerrors.IsFailedPrecondition(err) {
-		gcprest.WriteError(w, http.StatusBadRequest, "failedPrecondition", cerrors.Message(err))
-		return
-	}
-
 	gcprest.WriteCErr(w, err)
 }
 

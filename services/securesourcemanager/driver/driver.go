@@ -32,14 +32,15 @@ package driver
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"time"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
 
 // ErrBranchRuleEtagMismatch is returned by PatchBranchRule when the etag sent in
-// the request body differs from the stored branch rule's current etag. The wire
-// layer renders it as HTTP 409 ABORTED.
-var ErrBranchRuleEtagMismatch = errors.New("etag does not match the current branch rule; re-read and retry")
+// the request body differs from the stored branch rule's current etag.
+var ErrBranchRuleEtagMismatch = cerrors.NewReason(cerrors.Aborted, "etagMismatch",
+	"etag does not match the current branch rule; re-read and retry")
 
 // Resource is one Secure Source Manager control-plane resource (an instance or a
 // repository). Name components are stored separately so the full resource name

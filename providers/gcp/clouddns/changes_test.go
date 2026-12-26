@@ -53,7 +53,7 @@ func TestApplyRecordChangesAllOrNothing(t *testing.T) {
 		{"missing deletion", []driver.RecordChange{del(rrset("gone.ex.com.", "A", "192.0.2.9")), add(rrset("new.ex.com.", "A", "192.0.2.2"))},
 			cerrors.IsNotFound},
 		{"deletion with another ttl", []driver.RecordChange{del(stale), add(rrset("new.ex.com.", "A", "192.0.2.2"))},
-			cerrors.IsFailedPrecondition},
+			func(err error) bool { return cerrors.ReasonOf(err) == driver.ReasonDeletionMismatch }},
 		{"addition that exists", []driver.RecordChange{add(rrset("new.ex.com.", "A", "192.0.2.2")), add(rrset("www.ex.com.", "A", "192.0.2.3"))},
 			cerrors.IsAlreadyExists},
 		{"cname beside an A", []driver.RecordChange{add(rrset("new.ex.com.", "A", "192.0.2.2")), add(rrset("www.ex.com.", "CNAME", "other.ex.com."))},

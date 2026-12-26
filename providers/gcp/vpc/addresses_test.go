@@ -55,8 +55,8 @@ func TestGCPAddressStoreLifecycle(t *testing.T) {
 	_, err = m.GetGCPAddress(ctx, "p", "global", "nope")
 	assert.True(t, cerrors.IsNotFound(err))
 
-	assert.True(t, cerrors.IsFailedPrecondition(m.SetGCPAddressLabels(ctx, "p", "global", "a", nil, "")))
-	assert.True(t, cerrors.IsFailedPrecondition(m.SetGCPAddressLabels(ctx, "p", "global", "a", nil, "stale")))
+	assert.Equal(t, driver.GCPReasonConditionNotMet, cerrors.ReasonOf(m.SetGCPAddressLabels(ctx, "p", "global", "a", nil, "")))
+	assert.Equal(t, driver.GCPReasonConditionNotMet, cerrors.ReasonOf(m.SetGCPAddressLabels(ctx, "p", "global", "a", nil, "stale")))
 	assert.True(t, cerrors.IsNotFound(m.SetGCPAddressLabels(ctx, "p", "global", "nope", nil, fp)))
 
 	require.NoError(t, m.SetGCPAddressLabels(ctx, "p", "global", "a", map[string]string{"env": "prod"}, fp))

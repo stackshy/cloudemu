@@ -43,7 +43,7 @@ func writeError(w http.ResponseWriter, status int, gcpStatus, msg string) {
 
 // writeCErr maps a CloudEmu canonical error to the matching GCP HTTP status.
 func writeCErr(w http.ResponseWriter, err error) {
-	e := gcprest.RPCErrors().Resolve(err)
+	e := gcprest.Errors().Resolve(err)
 	writeError(w, e.HTTP, e.Status, cerrors.Message(err))
 }
 

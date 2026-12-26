@@ -18,6 +18,11 @@ import (
 	"time"
 )
 
+// ReasonDatasetInUse is a FailedPrecondition for a delete of a dataset that still
+// holds tables.
+// https://cloud.google.com/bigquery/docs/error-messages
+const ReasonDatasetInUse = "resourceInUse"
+
 // BigQuery is the metadata control plane for datasets and tables.
 //
 //cloudemu:primary
@@ -38,7 +43,7 @@ type BigQuery interface {
 	// cleared).
 	UpdateDataset(ctx context.Context, project, datasetID string, ds *DatasetPatch) (*Dataset, error)
 	// DeleteDataset removes the dataset. When deleteContents is false and the
-	// dataset still holds tables, it returns FailedPrecondition.
+	// dataset still holds tables, it returns ReasonDatasetInUse.
 	DeleteDataset(ctx context.Context, project, datasetID string, deleteContents bool) error
 
 	// InsertTable creates a table under project/datasetID. It returns
@@ -90,7 +95,7 @@ type DatasetPatch struct {
 	Access                   []AccessEntry
 	AccessSet                bool // true when the request supplied an access array
 	// Etag, when non-empty, is an optimistic-concurrency precondition: the
-	// request is rejected with FailedPrecondition when it does not match the
+	// request is rejected with Aborted when it does not match the
 	// dataset's current etag.
 	Etag string
 }
