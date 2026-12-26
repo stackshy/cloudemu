@@ -1,7 +1,6 @@
 package cloudrun
 
 import (
-	"fmt"
 	"regexp"
 	"slices"
 	"strconv"

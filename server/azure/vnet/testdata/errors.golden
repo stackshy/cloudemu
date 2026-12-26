@@ -44,23 +44,24 @@ Content-Type: application/json
 }
 
 ## writeARMCodeError PermissionDenied
-status: 500
+status: 403
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "AuthorizationFailed",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## writeARMCodeError Throttled
-status: 500
+status: 429
 Content-Type: application/json
+Retry-After: 1
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "TooManyRequests",
     "message": "golden \"msg\" & <tag>"
   }
 }
@@ -77,12 +78,12 @@ Content-Type: application/json
 }
 
 ## writeARMCodeError Unimplemented
-status: 500
+status: 501
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "NotImplemented",
     "message": "golden \"msg\" & <tag>"
   }
 }
@@ -99,34 +100,34 @@ Content-Type: application/json
 }
 
 ## writeARMCodeError Unavailable
-status: 500
+status: 503
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "ServiceUnavailable",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## writeARMCodeError Unauthenticated
-status: 500
+status: 401
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "InvalidAuthenticationToken",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## writeARMCodeError Aborted
-status: 500
+status: 412
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "PreconditionFailed",
     "message": "golden \"msg\" & <tag>"
   }
 }
@@ -170,23 +171,24 @@ Content-Type: application/json
 }
 
 ## writeDeleteErr PermissionDenied
-status: 500
+status: 403
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "AuthorizationFailed",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## writeDeleteErr Throttled
-status: 500
+status: 429
 Content-Type: application/json
+Retry-After: 1
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "TooManyRequests",
     "message": "golden \"msg\" & <tag>"
   }
 }
@@ -203,12 +205,12 @@ Content-Type: application/json
 }
 
 ## writeDeleteErr Unimplemented
-status: 500
+status: 501
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "NotImplemented",
     "message": "golden \"msg\" & <tag>"
   }
 }
@@ -225,34 +227,34 @@ Content-Type: application/json
 }
 
 ## writeDeleteErr Unavailable
-status: 500
+status: 503
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "ServiceUnavailable",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## writeDeleteErr Unauthenticated
-status: 500
+status: 401
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "InvalidAuthenticationToken",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## writeDeleteErr Aborted
-status: 500
+status: 412
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "PreconditionFailed",
     "message": "golden \"msg\" & <tag>"
   }
 }
@@ -296,23 +298,24 @@ Content-Type: application/json
 }
 
 ## writeDeleteResult PermissionDenied
-status: 500
+status: 403
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "AuthorizationFailed",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## writeDeleteResult Throttled
-status: 500
+status: 429
 Content-Type: application/json
+Retry-After: 1
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "TooManyRequests",
     "message": "golden \"msg\" & <tag>"
   }
 }
@@ -329,12 +332,12 @@ Content-Type: application/json
 }
 
 ## writeDeleteResult Unimplemented
-status: 500
+status: 501
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "NotImplemented",
     "message": "golden \"msg\" & <tag>"
   }
 }
@@ -351,34 +354,34 @@ Content-Type: application/json
 }
 
 ## writeDeleteResult Unavailable
-status: 500
+status: 503
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "ServiceUnavailable",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## writeDeleteResult Unauthenticated
-status: 500
+status: 401
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "InvalidAuthenticationToken",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## writeDeleteResult Aborted
-status: 500
+status: 412
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "PreconditionFailed",
     "message": "golden \"msg\" & <tag>"
   }
 }
@@ -428,23 +431,24 @@ Content-Type: application/json
 }
 
 ## writeNetResourceErr PermissionDenied
-status: 500
+status: 403
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "AuthorizationFailed",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## writeNetResourceErr Throttled
-status: 500
+status: 429
 Content-Type: application/json
+Retry-After: 1
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "TooManyRequests",
     "message": "golden \"msg\" & <tag>"
   }
 }
@@ -461,12 +465,12 @@ Content-Type: application/json
 }
 
 ## writeNetResourceErr Unimplemented
-status: 500
+status: 501
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "NotImplemented",
     "message": "golden \"msg\" & <tag>"
   }
 }
@@ -483,34 +487,34 @@ Content-Type: application/json
 }
 
 ## writeNetResourceErr Unavailable
-status: 500
+status: 503
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "ServiceUnavailable",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## writeNetResourceErr Unauthenticated
-status: 500
+status: 401
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "InvalidAuthenticationToken",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## writeNetResourceErr Aborted
-status: 500
+status: 412
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "PreconditionFailed",
     "message": "golden \"msg\" & <tag>"
   }
 }
@@ -560,23 +564,24 @@ Content-Type: application/json
 }
 
 ## writePeeringErr PermissionDenied
-status: 500
+status: 403
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "AuthorizationFailed",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## writePeeringErr Throttled
-status: 500
+status: 429
 Content-Type: application/json
+Retry-After: 1
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "TooManyRequests",
     "message": "golden \"msg\" & <tag>"
   }
 }
@@ -593,12 +598,12 @@ Content-Type: application/json
 }
 
 ## writePeeringErr Unimplemented
-status: 500
+status: 501
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "NotImplemented",
     "message": "golden \"msg\" & <tag>"
   }
 }
@@ -615,34 +620,34 @@ Content-Type: application/json
 }
 
 ## writePeeringErr Unavailable
-status: 500
+status: 503
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "ServiceUnavailable",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## writePeeringErr Unauthenticated
-status: 500
+status: 401
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "InvalidAuthenticationToken",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## writePeeringErr Aborted
-status: 500
+status: 412
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "PreconditionFailed",
     "message": "golden \"msg\" & <tag>"
   }
 }
@@ -692,23 +697,24 @@ Content-Type: application/json
 }
 
 ## writePutChildErr PermissionDenied
-status: 500
+status: 403
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "AuthorizationFailed",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## writePutChildErr Throttled
-status: 500
+status: 429
 Content-Type: application/json
+Retry-After: 1
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "TooManyRequests",
     "message": "golden \"msg\" & <tag>"
   }
 }
@@ -725,12 +731,12 @@ Content-Type: application/json
 }
 
 ## writePutChildErr Unimplemented
-status: 500
+status: 501
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "NotImplemented",
     "message": "golden \"msg\" & <tag>"
   }
 }
@@ -747,34 +753,34 @@ Content-Type: application/json
 }
 
 ## writePutChildErr Unavailable
-status: 500
+status: 503
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "ServiceUnavailable",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## writePutChildErr Unauthenticated
-status: 500
+status: 401
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "InvalidAuthenticationToken",
     "message": "golden \"msg\" & <tag>"
   }
 }
 
 ## writePutChildErr Aborted
-status: 500
+status: 412
 Content-Type: application/json
 
 {
   "error": {
-    "code": "InternalError",
+    "code": "PreconditionFailed",
     "message": "golden \"msg\" & <tag>"
   }
 }

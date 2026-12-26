@@ -49,7 +49,6 @@ package cloudrun
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 	"slices"
