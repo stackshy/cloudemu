@@ -37,14 +37,10 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/services/streamanalytics/driver"
 )
 
 const (
-	// providerNamespace is the ARM provider namespace.
-	providerNamespace = "Microsoft.StreamAnalytics"
-	// jobType is the ARM streaming-job resource type segment.
-	jobType = "streamingjobs"
-
 	// stateSucceeded is the terminal provisioningState a synchronous ARM PUT
 	// reaches immediately.
 	stateSucceeded = "Succeeded"
@@ -71,63 +67,12 @@ const (
 	createdDateLayout = "2006-01-02T15:04:05.000Z07:00"
 )
 
-// StreamingJob is a stored Microsoft.StreamAnalytics/streamingjobs resource.
-// Subscription, ResourceGroup and Name preserve the caller's casing; the
-// computed fields are minted at create and never regenerated on a read.
-type StreamingJob struct {
-	Subscription  string            `json:"subscription"`
-	ResourceGroup string            `json:"resourceGroup"`
-	Name          string            `json:"name"`
-	Location      string            `json:"location"`
-	Tags          map[string]string `json:"tags,omitempty"`
-
-	SkuName                            string `json:"skuName"`
-	EventsOutOfOrderPolicy             string `json:"eventsOutOfOrderPolicy,omitempty"`
-	OutputErrorPolicy                  string `json:"outputErrorPolicy,omitempty"`
-	EventsOutOfOrderMaxDelayInSeconds  *int   `json:"eventsOutOfOrderMaxDelayInSeconds,omitempty"`
-	EventsLateArrivalMaxDelayInSeconds *int   `json:"eventsLateArrivalMaxDelayInSeconds,omitempty"`
-	DataLocale                         string `json:"dataLocale,omitempty"`
-	CompatibilityLevel                 string `json:"compatibilityLevel,omitempty"`
-	JobType                            string `json:"jobType,omitempty"`
-	OutputStartMode                    string `json:"outputStartMode,omitempty"`
-	OutputStartTime                    string `json:"outputStartTime,omitempty"`
-
-	// Computed, stable fields.
-	JobID             string `json:"jobId"`
-	ProvisioningState string `json:"provisioningState"`
-	JobState          string `json:"jobState"`
-	CreatedDate       string `json:"createdDate"`
-	Etag              string `json:"etag"`
-}
-
-// ARMID returns the fully-qualified ARM resource id of the job.
-func (j *StreamingJob) ARMID() string {
-	return idgen.AzureID(j.Subscription, j.ResourceGroup, providerNamespace, jobType, j.Name)
-}
-
-// JobInput carries the mutable fields of a job create/update request. Pointer
-// fields distinguish "not supplied" (nil, preserve existing) from an explicit
-// value, so a PATCH overlays only what it names while a create seeds defaults.
-type JobInput struct {
-	Tags                               map[string]string
-	SkuName                            *string
-	EventsOutOfOrderPolicy             *string
-	OutputErrorPolicy                  *string
-	EventsOutOfOrderMaxDelayInSeconds  *int
-	EventsLateArrivalMaxDelayInSeconds *int
-	DataLocale                         *string
-	CompatibilityLevel                 *string
-	JobType                            *string
-	OutputStartMode                    *string
-	OutputStartTime                    *string
-}
-
 // Mock is the in-memory backend for streaming jobs and their child resources.
 type Mock struct {
 	mu       sync.RWMutex
 	clock    config.Clock
-	jobs     *memstore.Store[*StreamingJob]
-	children *memstore.Store[*Child]
+	jobs     *memstore.Store[*driver.StreamingJob]
+	children *memstore.Store[*driver.Child]
 }
 
 // New creates an empty Stream Analytics mock. The clock stamps a job's stable
@@ -141,14 +86,14 @@ func New(opts *config.Options) *Mock {
 
 	return &Mock{
 		clock:    clock,
-		jobs:     memstore.New[*StreamingJob](),
-		children: memstore.New[*Child](),
+		jobs:     memstore.New[*driver.StreamingJob](),
+		children: memstore.New[*driver.Child](),
 	}
 }
 
 // jobKey is the case-insensitive store key for a streaming job.
 func jobKey(sub, rg, name string) string {
-	return strings.ToLower(idgen.AzureID(sub, rg, providerNamespace, jobType, name))
+	return strings.ToLower(idgen.AzureID(sub, rg, driver.ProviderNamespace, driver.JobType, name))
 }
 
 // CreateOrUpdateJob creates a new streaming job or updates an existing one. The
@@ -157,10 +102,10 @@ func jobKey(sub, rg, name string) string {
 // real Azure and is preserved on update. It returns the stored job and whether
 // it was newly created.
 func (m *Mock) CreateOrUpdateJob(
-	_ context.Context, sub, rg, name, location string, in *JobInput,
-) (StreamingJob, bool, error) {
+	_ context.Context, sub, rg, name, location string, in *driver.JobInput,
+) (driver.StreamingJob, bool, error) {
 	if err := validateJob(sub, rg, name, location); err != nil {
-		return StreamingJob{}, false, err
+		return driver.StreamingJob{}, false, err
 	}
 
 	m.mu.Lock()
@@ -171,7 +116,7 @@ func (m *Mock) CreateOrUpdateJob(
 	existing, existed := m.jobs.Get(k)
 	created := !existed
 
-	var j StreamingJob
+	var j driver.StreamingJob
 	if existed {
 		j = *existing
 	} else {
@@ -188,10 +133,10 @@ func (m *Mock) CreateOrUpdateJob(
 // newJob seeds a fresh job with its immutable identity, ARM defaults and its
 // computed, stable fields. The jobId derives deterministically from the
 // resource id so it is stable yet distinct per job.
-func (m *Mock) newJob(sub, rg, name, location string) StreamingJob {
+func (m *Mock) newJob(sub, rg, name, location string) driver.StreamingJob {
 	id := jobKey(sub, rg, name)
 
-	return StreamingJob{
+	return driver.StreamingJob{
 		Subscription:       sub,
 		ResourceGroup:      rg,
 		Name:               name,
@@ -208,13 +153,13 @@ func (m *Mock) newJob(sub, rg, name, location string) StreamingJob {
 }
 
 // GetJob returns the job, or a NotFound error.
-func (m *Mock) GetJob(_ context.Context, sub, rg, name string) (StreamingJob, error) {
+func (m *Mock) GetJob(_ context.Context, sub, rg, name string) (driver.StreamingJob, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	j, ok := m.jobs.Get(jobKey(sub, rg, name))
 	if !ok {
-		return StreamingJob{}, cerrors.Newf(cerrors.NotFound, "streaming job %q not found", name)
+		return driver.StreamingJob{}, cerrors.Newf(cerrors.NotFound, "streaming job %q not found", name)
 	}
 
 	return cloneJob(j), nil
@@ -239,22 +184,22 @@ func (m *Mock) DeleteJob(_ context.Context, sub, rg, name string) (bool, error) 
 }
 
 // ListJobsByResourceGroup returns every job in the group, sorted by name.
-func (m *Mock) ListJobsByResourceGroup(_ context.Context, sub, rg string) ([]StreamingJob, error) {
-	return m.filterJobs(func(j *StreamingJob) bool {
+func (m *Mock) ListJobsByResourceGroup(_ context.Context, sub, rg string) ([]driver.StreamingJob, error) {
+	return m.filterJobs(func(j *driver.StreamingJob) bool {
 		return strings.EqualFold(j.Subscription, sub) && strings.EqualFold(j.ResourceGroup, rg)
 	}), nil
 }
 
 // ListJobsBySubscription returns every job in the subscription, sorted by name.
-func (m *Mock) ListJobsBySubscription(_ context.Context, sub string) ([]StreamingJob, error) {
-	return m.filterJobs(func(j *StreamingJob) bool {
+func (m *Mock) ListJobsBySubscription(_ context.Context, sub string) ([]driver.StreamingJob, error) {
+	return m.filterJobs(func(j *driver.StreamingJob) bool {
 		return strings.EqualFold(j.Subscription, sub)
 	}), nil
 }
 
 // DiscoverJobs returns every stored job, for the inventory walk.
-func (m *Mock) DiscoverJobs(_ context.Context) ([]StreamingJob, error) {
-	return m.filterJobs(func(*StreamingJob) bool { return true }), nil
+func (m *Mock) DiscoverJobs(_ context.Context) ([]driver.StreamingJob, error) {
+	return m.filterJobs(func(*driver.StreamingJob) bool { return true }), nil
 }
 
 // JobExists reports whether the named job is stored, without cloning it.
@@ -287,11 +232,11 @@ func (m *Mock) PurgeResourceGroup(_ context.Context, sub, rg string) error {
 }
 
 // filterJobs returns the jobs matching pred, sorted by name.
-func (m *Mock) filterJobs(pred func(*StreamingJob) bool) []StreamingJob {
+func (m *Mock) filterJobs(pred func(*driver.StreamingJob) bool) []driver.StreamingJob {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	var out []StreamingJob
+	var out []driver.StreamingJob
 
 	for _, j := range m.jobs.All() {
 		if pred(j) {
@@ -309,7 +254,7 @@ func (m *Mock) filterJobs(pred func(*StreamingJob) bool) []StreamingJob {
 // "not supplied": the stored (or default) value is preserved, so a PATCH merges
 // only what it names. A non-nil tags map replaces the whole set, matching ARM
 // resource-level PATCH tags semantics.
-func applyJobIdentity(j *StreamingJob, in *JobInput) {
+func applyJobIdentity(j *driver.StreamingJob, in *driver.JobInput) {
 	if in.Tags != nil {
 		j.Tags = maps.Clone(in.Tags)
 	}
@@ -338,7 +283,7 @@ func applyJobIdentity(j *StreamingJob, in *JobInput) {
 // applyJobPolicies overlays the event-ordering / output-error policy request
 // fields onto j. The int-pointer fields let an explicit 0 round-trip while a
 // nil preserves the stored value.
-func applyJobPolicies(j *StreamingJob, in *JobInput) {
+func applyJobPolicies(j *driver.StreamingJob, in *driver.JobInput) {
 	if in.EventsOutOfOrderPolicy != nil {
 		j.EventsOutOfOrderPolicy = *in.EventsOutOfOrderPolicy
 	}
@@ -383,7 +328,7 @@ func validateJob(sub, rg, name, location string) error {
 }
 
 // cloneJob deep-copies a stored job so callers never alias the backing store.
-func cloneJob(j *StreamingJob) StreamingJob {
+func cloneJob(j *driver.StreamingJob) driver.StreamingJob {
 	out := *j
 	out.Tags = maps.Clone(j.Tags)
 	out.EventsOutOfOrderMaxDelayInSeconds = cloneIntPtr(j.EventsOutOfOrderMaxDelayInSeconds)

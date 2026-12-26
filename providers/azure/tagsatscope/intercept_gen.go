@@ -7,12 +7,12 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
-	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
+	"github.com/stackshy/cloudemu/v2/services/tagsatscope/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
+// on Mock.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -25,10 +25,7 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 	return &API{Mock: m, chain: chain, native: native}
 }
 
-func (a *API) Apply(ctx context.Context, scopeID string, op Op, tags map[string]string) map[string]string {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
+func (a *API) Apply(ctx context.Context, scopeID string, op driver.Op, tags map[string]string) map[string]string {
 	if a.chain == nil {
 		return a.Mock.Apply(ctx, scopeID, op, tags)
 	}
@@ -38,10 +35,7 @@ func (a *API) Apply(ctx context.Context, scopeID string, op Op, tags map[string]
 		func(ctx context.Context) map[string]string { return a.Mock.Apply(ctx, scopeID, op, tags) })
 }
 
-func (a *API) ApplyToResource(ctx context.Context, scopeID string, op Op, tags map[string]string, res ResourceTags) (map[string]string, error) {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
+func (a *API) ApplyToResource(ctx context.Context, scopeID string, op driver.Op, tags map[string]string, res driver.ResourceTags) (map[string]string, error) {
 	if a.chain == nil {
 		return a.Mock.ApplyToResource(ctx, scopeID, op, tags, res)
 	}
@@ -54,9 +48,6 @@ func (a *API) ApplyToResource(ctx context.Context, scopeID string, op Op, tags m
 }
 
 func (a *API) PurgeResourceGroup(ctx context.Context, subscription string, resourceGroup string) error {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
 	if a.chain == nil {
 		return a.Mock.PurgeResourceGroup(ctx, subscription, resourceGroup)
 	}

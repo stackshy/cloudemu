@@ -8,6 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/providers/azure/sqlvirtualmachine"
+	"github.com/stackshy/cloudemu/v2/services/sqlvirtualmachine/driver"
 )
 
 const (
@@ -25,11 +26,11 @@ func vmID(vm string) string {
 		"/providers/Microsoft.Compute/virtualMachines/" + vm
 }
 
-func createInput(vm string) *sqlvirtualmachine.Input {
-	return &sqlvirtualmachine.Input{
+func createInput(vm string) *driver.Input {
+	return &driver.Input{
 		Location: "eastus",
 		Tags:     map[string]string{"env": "prod", "team": "data"},
-		Properties: sqlvirtualmachine.Properties{
+		Properties: driver.Properties{
 			VirtualMachineResourceID: vmID(vm),
 			SQLServerLicenseType:     "PAYG",
 			SQLImageOffer:            "SQL2022-WS2022",
@@ -251,10 +252,10 @@ func TestDeleteAndPurge(t *testing.T) {
 	}
 }
 
-func createInputRG(group, vm string) *sqlvirtualmachine.Input {
-	return &sqlvirtualmachine.Input{
+func createInputRG(group, vm string) *driver.Input {
+	return &driver.Input{
 		Location: "eastus",
-		Properties: sqlvirtualmachine.Properties{
+		Properties: driver.Properties{
 			VirtualMachineResourceID: "/subscriptions/" + sub + "/resourceGroups/" + group +
 				"/providers/Microsoft.Compute/virtualMachines/" + vm,
 		},

@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/stackshy/cloudemu/v2/providers/azure/recoveryservices"
+	"github.com/stackshy/cloudemu/v2/services/recoveryservices/driver"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
 
@@ -24,7 +25,7 @@ func (d recoveryServicesDiscovery) DiscoverResources(
 		return nil, err
 	}
 
-	return projectDiscovery(items, func(v *recoveryservices.Vault) resourcediscovery.DiscoveredResource {
+	return projectDiscovery(items, func(v *driver.Vault) resourcediscovery.DiscoveredResource {
 		props := map[string]any{}
 		if v.ProvisioningState != "" {
 			props["provisioningState"] = v.ProvisioningState

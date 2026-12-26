@@ -143,14 +143,21 @@ import (
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 	notifdriver "github.com/stackshy/cloudemu/v2/services/notification/driver"
 	pddriver "github.com/stackshy/cloudemu/v2/services/privatedns/driver"
+	purviewdriver "github.com/stackshy/cloudemu/v2/services/purview/driver"
+	rsvdriver "github.com/stackshy/cloudemu/v2/services/recoveryservices/driver"
+	redisentdriver "github.com/stackshy/cloudemu/v2/services/redisenterprise/driver"
 	rdbdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
+	signalrdriver "github.com/stackshy/cloudemu/v2/services/signalr/driver"
+	sqlvmdriver "github.com/stackshy/cloudemu/v2/services/sqlvirtualmachine/driver"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
+	asadriver "github.com/stackshy/cloudemu/v2/services/streamanalytics/driver"
 	syndriver "github.com/stackshy/cloudemu/v2/services/synapse/driver"
 	tabledriver "github.com/stackshy/cloudemu/v2/services/tablestorage/driver"
+	wpsdriver "github.com/stackshy/cloudemu/v2/services/webpubsub/driver"
 )
 
 // Drivers bundles the driver interfaces the Azure server can expose. Leave a
@@ -193,9 +200,9 @@ type Drivers struct {
 	// LoadTesting serves Microsoft.LoadTestService/loadTests.
 	LoadTesting loadtestingsrv.Store
 	// SignalR serves Microsoft.SignalRService/signalR.
-	SignalR signalrsrv.Store
+	SignalR signalrdriver.SignalRService
 	// WebPubSub serves Microsoft.SignalRService/webPubSub.
-	WebPubSub webpubsubsrv.Store
+	WebPubSub wpsdriver.WebPubSubService
 	// Communication serves Microsoft.Communication/communicationServices.
 	Communication communicationsrv.Store
 	// DigitalTwins serves Microsoft.DigitalTwins/digitalTwinsInstances.
@@ -211,7 +218,7 @@ type Drivers struct {
 	// (alerts, action groups, autoscale, query rules, data collection rules, web
 	// tests, solutions) and diagnostic settings. Nil gives a private one.
 	Insights  *insightsprov.Mock
-	ScopeTags ScopeTagStore
+	ScopeTags tagssrv.Backend
 	// PredefinedTags holds the subscription's predefined tag names and values
 	// (PUT/DELETE tagNames). Nil gives the handler a private store.
 	PredefinedTags *predefinedtags.Mock
@@ -228,7 +235,7 @@ type Drivers struct {
 	// DevCenter serves Microsoft.DevCenter/devcenters.
 	DevCenter devcentersrv.Store
 	// Purview serves Microsoft.Purview/accounts.
-	Purview purviewsrv.Store
+	Purview purviewdriver.Purview
 	// ChaosStudio serves Microsoft.Chaos/experiments.
 	ChaosStudio chaosstudiosrv.Store
 	// ElasticSan serves Microsoft.ElasticSan/elasticSans.
@@ -239,7 +246,7 @@ type Drivers struct {
 	AppConfiguration appconfigsrv.Store
 	// RedisEnterprise serves Microsoft.Cache/redisEnterprise plus its nested
 	// databases child resource.
-	RedisEnterprise redisenterprisesrv.Store
+	RedisEnterprise redisentdriver.RedisEnterprise
 	// HealthcareApis serves Microsoft.HealthcareApis/workspaces plus its nested
 	// fhirservices and dicomservices child resources.
 	HealthcareApis healthcareapissrv.Store
@@ -252,11 +259,11 @@ type Drivers struct {
 	// StreamAnalytics serves Microsoft.StreamAnalytics/streamingjobs plus its
 	// nested transformation/inputs/outputs/functions child resources and the
 	// job start/stop/scale actions.
-	StreamAnalytics streamanalyticssrv.Store
+	StreamAnalytics asadriver.StreamAnalytics
 	// RecoveryServices serves Microsoft.RecoveryServices/vaults plus its nested
 	// backupPolicies collection and the backupconfig / backupstorageconfig
 	// singletons.
-	RecoveryServices recoveryservicessrv.Store
+	RecoveryServices rsvdriver.RecoveryServices
 	// IoTHub serves Microsoft.Devices/IotHubs plus its listkeys /
 	// getKeysForKeyName actions and the nested event-hub consumer groups.
 	IoTHub iothubsrv.Store
@@ -269,7 +276,7 @@ type Drivers struct {
 	Logic logicsrv.Store
 	// SQLVirtualMachine serves Microsoft.SqlVirtualMachine/sqlVirtualMachines:
 	// the SQL-management overlay on a compute VM.
-	SQLVirtualMachine sqlvirtualmachinesrv.Store
+	SQLVirtualMachine sqlvmdriver.SQLVirtualMachines
 	// ContainerApps serves Microsoft.App managedEnvironments, containerApps and jobs.
 	ContainerApps containerappssrv.Store
 	// ARO serves Microsoft.RedHatOpenShift/openShiftClusters (Azure Red Hat
@@ -390,15 +397,6 @@ type Drivers struct {
 // defaultTenantID is reported when Drivers.TenantID is unset, so a caller
 // verifying an account always sees a well-formed tenant GUID.
 const defaultTenantID = "11111111-1111-1111-1111-111111111111"
-
-// ScopeTagStore is the tags-at-scope store as the server uses it: the tags
-// handler's reads and writes, plus the move and delete cascades. The
-// provider's *tagsatscope.API satisfies it.
-type ScopeTagStore interface {
-	tagssrv.Store
-	MoveTree(mv scope.Move)
-	EvictTree(id string)
-}
 
 // New returns a server that speaks the Azure ARM JSON wire protocol for every
 // non-nil driver in d. Routing is path-based on
@@ -533,7 +531,7 @@ type wiring struct {
 	deployments *deploymentssrv.Handler
 	iam         *iam.Handler
 	routed      []interface{ SetRouter(router http.Handler) }
-	scopeTags   ScopeTagStore
+	scopeTags   tagssrv.Backend
 	hooks
 }
 
