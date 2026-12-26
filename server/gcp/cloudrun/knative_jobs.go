@@ -367,10 +367,10 @@ func (h *Handler) knExecutionWrite(w http.ResponseWriter, r *http.Request, k *kn
 }
 
 // runningState is the v1 name of a task's state. It differs from the stored one
-// only in the spelling of Cancelled.
+// only in the spelling of the canceled state.
 func runningState(t *driver.Task) string {
 	if t.State == taskStateCanceled {
-		return "Cancelled"
+		return "Cancelled" //nolint:misspell // the v1 API spells the state this way.
 	}
 
 	return t.State

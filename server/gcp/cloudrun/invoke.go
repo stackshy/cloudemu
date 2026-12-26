@@ -110,8 +110,9 @@ func inboundDepth(r *http.Request) int {
 }
 
 // resolveServiceByHost finds the stored service whose generated URL host, or
-// the host of one of its traffic tags ({tag}---{service host}), matches host, or a NotFound error when none does, the shape a real Cloud
-// Run host that addresses no deployed service would 404 as.
+// the host of one of its traffic tags ({tag}---{service host}), matches host.
+// It returns a NotFound error when none does, the shape a real Cloud Run host
+// that addresses no deployed service would 404 as.
 func (h *Handler) resolveServiceByHost(r *http.Request, host string) (*driver.Service, error) {
 	svcs, err := h.cr.ListServices(r.Context())
 	if err != nil {
