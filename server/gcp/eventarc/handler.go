@@ -26,7 +26,6 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
 	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
@@ -84,7 +83,7 @@ type Handler struct {
 
 // New returns an Eventarc handler backed by b.
 func New(b ebdriver.EventBus) *Handler {
-	h := &Handler{bus: b, clock: config.RealClock{}, iam: resourceiam.New()}
+	h := &Handler{bus: b, clock: config.RealClock{}}
 	h.resources, _ = b.(ebdriver.EventarcResources)
 	h.triggers, _ = b.(ebdriver.EventarcTriggers)
 

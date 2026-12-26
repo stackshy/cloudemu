@@ -15,6 +15,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	cfprov "github.com/stackshy/cloudemu/v2/providers/gcp/cloudfunctions"
 	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 )
 
 // gen2Function is the GCP Cloud Functions gen2 (v2 API) resource shape. gen2 is
@@ -530,7 +531,7 @@ func (h *Handler) deleteV2(w http.ResponseWriter, r *http.Request, p v2Path) {
 		return
 	}
 
-	h.iam.Delete(key)
+	gcpiam.DeletePolicies(r.Context(), h.iam, key)
 
 	if err := h.deleteRunService(r.Context(), p); err != nil {
 		writeErr(w, err)

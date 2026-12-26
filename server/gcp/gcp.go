@@ -13,10 +13,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	cloudassetprov "github.com/stackshy/cloudemu/v2/providers/gcp/cloudasset"
 	filestoreprov "github.com/stackshy/cloudemu/v2/providers/gcp/filestore"
-	kmsprov "github.com/stackshy/cloudemu/v2/providers/gcp/kms"
 	gcpmon "github.com/stackshy/cloudemu/v2/providers/gcp/monitoring"
-	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
-	resourcemanagerprov "github.com/stackshy/cloudemu/v2/providers/gcp/resourcemanager"
 	servicenetworkingprov "github.com/stackshy/cloudemu/v2/providers/gcp/servicenetworking"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	"github.com/stackshy/cloudemu/v2/server"
@@ -79,7 +76,6 @@ import (
 	vpcaccesssrv "github.com/stackshy/cloudemu/v2/server/gcp/vpcaccess"
 	workflowssrv "github.com/stackshy/cloudemu/v2/server/gcp/workflows"
 	kubeserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
-	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	acmdriver "github.com/stackshy/cloudemu/v2/services/accesscontextmanager/driver"
 	agdriver "github.com/stackshy/cloudemu/v2/services/apigatewaygcp/driver"
@@ -109,6 +105,7 @@ import (
 	gkebackupdriver "github.com/stackshy/cloudemu/v2/services/gkebackup/driver"
 	gkehubdriver "github.com/stackshy/cloudemu/v2/services/gkehub/driver"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
+	kmsdriver "github.com/stackshy/cloudemu/v2/services/kms/driver"
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 	mkdriver "github.com/stackshy/cloudemu/v2/services/managedkafka/driver"
@@ -121,6 +118,8 @@ import (
 	privatecadriver "github.com/stackshy/cloudemu/v2/services/privateca/driver"
 	rdbdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
+	resourceiamdriver "github.com/stackshy/cloudemu/v2/services/resourceiam/driver"
+	resourcemanagerdriver "github.com/stackshy/cloudemu/v2/services/resourcemanager/driver"
 	scheddriver "github.com/stackshy/cloudemu/v2/services/scheduler/driver"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 	securesourcemanagerdriver "github.com/stackshy/cloudemu/v2/services/securesourcemanager/driver"
@@ -167,12 +166,12 @@ type Drivers struct {
 	// shared location-operations poller reads them.
 	Operations opdriver.Operations
 	// ResourceIAM keeps the resource policies the BigQuery, Spanner, Cloud DNS,
-	// Compute, VPC and load-balancing handlers serve. Nil gets a fresh
-	// in-memory store.
-	ResourceIAM gcpiam.Store
-	// ResourceManager keeps the Cloud Resource Manager projects, so persist can
-	// snapshot them. Nil gets a fresh in-memory store.
-	ResourceManager *resourcemanagerprov.Mock
+	// Compute, VPC and load-balancing handlers serve. Nil answers their IAM verbs
+	// with 501.
+	ResourceIAM resourceiamdriver.ResourceIAM
+	// ResourceManager serves the cloudresourcemanager.googleapis.com v1 and v3
+	// projects against the resourcemanager driver. Leave nil to omit the handler.
+	ResourceManager resourcemanagerdriver.ResourceManager
 	// Dataproc serves the dataproc.googleapis.com v1 cluster control plane against
 	// the dataproc driver. Its paths live under /v1/projects/{p}/regions/{r}/
 	// {clusters|operations}; the handler's Matches narrows on the regions keyword
@@ -212,10 +211,9 @@ type Drivers struct {
 	// and never collide with certificatemanager's location-level certificates), and
 	// its location-scoped operation polls are owned by the shared LRO poller.
 	PrivateCA privatecadriver.PrivateCA
-	// KMS holds Cloud KMS key rings, crypto keys and versions with their key
-	// material. Nil gets a fresh in-memory mock, so the KMS handler is always
-	// registered; the provider-backed one is what serve --persist snapshots.
-	KMS *kmsprov.Mock
+	// KMS serves the cloudkms.googleapis.com v1 key rings, crypto keys and
+	// versions against the Cloud KMS driver. Leave nil to omit the handler.
+	KMS kmsdriver.CloudKMS
 	// GKEBackup serves the gkebackup.googleapis.com v1 backup-plan and
 	// restore-plan control plane against the gkebackup driver. Its paths live
 	// under /v1/projects/{p}/locations/{l}/{backupPlans|restorePlans}[/…]; the
@@ -482,11 +480,6 @@ func assemble(d Drivers) *server.Server {
 func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 	var hs []server.Handler
 
-	iamStore := d.ResourceIAM
-	if iamStore == nil {
-		iamStore = resourceiam.New()
-	}
-
 	// Authentication: the token endpoint registers first (a bare /token or
 	// /oauth2/v4/token would otherwise fall to a catch-all), and the opt-in gate
 	// only exists under EnforceAuth. Both resolve keys through the IAM handler.
@@ -494,7 +487,7 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 
 	if d.IAM != nil {
 		iamH = iam.New(d.IAM, d.Clock, iam.WithAccessTokens(d.OAuth))
-		iamH.SetIAMStore(iamStore)
+		iamH.SetIAMStore(d.ResourceIAM)
 
 		if d.OAuth != nil {
 			hs = append(hs, oauth.NewHandler(d.OAuth, iamH, d.Clock))
@@ -506,12 +499,9 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 	// first because it claims /v1/operations/pc.* by prefix, ahead of Cloud
 	// Functions and Access Context Manager, which claim /v1/operations/ too, and
 	// because its single-segment /v1/projects/{p} claim must precede Firestore.
-	// It has no driver (a self-contained store), so it is always registered.
-	crmH := resourcemanager.New()
-	crmH.SetIAMStore(iamStore)
-	crmH.SetProjects(d.ResourceManager)
-	crmH.SetClock(d.Clock)
-	hs = append(hs, crmH)
+	if d.ResourceManager != nil {
+		hs = append(hs, resourcemanager.New(d.ResourceManager, d.ResourceIAM))
+	}
 
 	// Managed Kafka shares the exact /v1/projects/{p}/locations/{l}/clusters[/…]
 	// grammar with GKE and AlloyDB (all greedy on that collection), so it
@@ -595,7 +585,7 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 		// networkIP from the referenced subnetwork's CIDR.
 		computeH = compute.New(d.Compute, d.Networking)
 		computeH.SetOperationRegistry(computeOps)
-		computeH.SetIAMStore(iamStore)
+		computeH.SetIAMStore(d.ResourceIAM)
 		hs = append(hs, computeH)
 	}
 
@@ -604,7 +594,7 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 		// subnet that still has instances.
 		netH = vpc.New(d.Networking, d.Compute)
 		netH.SetOperationRegistry(computeOps)
-		netH.SetIAMStore(iamStore)
+		netH.SetIAMStore(d.ResourceIAM)
 		hs = append(hs, netH)
 	}
 
@@ -628,7 +618,7 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 	if d.LB != nil {
 		lbH := lbsrv.New(d.LB)
 		lbH.SetOperationRegistry(computeOps)
-		lbH.SetIAMStore(iamStore)
+		lbH.SetIAMStore(d.ResourceIAM)
 		lbH.SetNetworking(d.Networking)
 
 		if d.Storage != nil {
@@ -676,7 +666,7 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 
 		cfHandler = cloudfunctions.New(d.CloudFunctions, cfOpts...)
 		cfHandler.SetOperationRegistry(opsReg)
-		cfHandler.SetIAMStore(iamStore)
+		cfHandler.SetIAMStore(d.ResourceIAM)
 
 		if d.CloudRun != nil {
 			// A 2nd gen function deploys a Cloud Run service.
@@ -693,7 +683,7 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 	if d.CloudRun != nil {
 		crH := cloudrunsrv.New(d.CloudRun)
 		crH.SetOperationRegistry(opsReg)
-		crH.SetIAMStore(iamStore)
+		crH.SetIAMStore(d.ResourceIAM)
 
 		if ms := d.Metastore; ms != nil {
 			crH.SetServiceIAMRival(func(ctx context.Context, project, location, id string) bool {
@@ -746,7 +736,7 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 	// handler is unconstrained.
 	if d.BigQuery != nil {
 		bqH := bigqueryserver.New(d.BigQuery)
-		bqH.SetIAMStore(iamStore)
+		bqH.SetIAMStore(d.ResourceIAM)
 		hs = append(hs, bqH)
 	}
 
@@ -757,7 +747,7 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 	// through to Cloud SQL below.
 	if d.Spanner != nil {
 		spannerH := spannersrv.New(d.Spanner)
-		spannerH.SetIAMStore(iamStore)
+		spannerH.SetIAMStore(d.ResourceIAM)
 		if d.CloudSQL != nil {
 			spannerH.SetSharedPath()
 		}
@@ -843,7 +833,7 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 	if d.PrivateCA != nil {
 		privatecaH := privatecasrv.New(d.PrivateCA)
 		privatecaH.SetOperationRegistry(opsReg)
-		privatecaH.SetIAMStore(iamStore)
+		privatecaH.SetIAMStore(d.ResourceIAM)
 		hs = append(hs, privatecaH)
 	}
 
@@ -980,7 +970,7 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 	if d.SecureSourceManager != nil {
 		ssmH := securesourcemanagersrv.New(d.SecureSourceManager)
 		ssmH.SetOperationRegistry(opsReg)
-		ssmH.SetIAMStore(iamStore)
+		ssmH.SetIAMStore(d.ResourceIAM)
 		hs = append(hs, ssmH)
 	}
 
@@ -1107,7 +1097,7 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 	if d.ArtifactRegistry != nil {
 		arH := artifactregistry.New(d.ArtifactRegistry)
 		arH.SetOperationRegistry(opsReg)
-		arH.SetIAMStore(iamStore)
+		arH.SetIAMStore(d.ResourceIAM)
 		hs = append(hs, arH)
 	}
 
@@ -1126,7 +1116,7 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 	if d.Eventarc != nil {
 		eaH = eventarc.New(d.Eventarc)
 		eaH.SetOperationRegistry(opsReg)
-		eaH.SetIAMStore(iamStore)
+		eaH.SetIAMStore(d.ResourceIAM)
 		eaH.SetClock(d.Clock)
 
 		// Destination validation: a trigger create/patch is rejected when it
@@ -1162,7 +1152,7 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 	// GCS fallback for consistency with the other handlers.
 	if d.CloudDNS != nil {
 		dnsH := clouddns.New(d.CloudDNS)
-		dnsH.SetIAMStore(iamStore)
+		dnsH.SetIAMStore(d.ResourceIAM)
 		hs = append(hs, dnsH)
 	}
 
@@ -1251,33 +1241,20 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 	// suffix guard keeps it disjoint from Firestore's /v1/projects/{p}/databases.
 	if d.CloudBilling != nil {
 		billingH := cloudbilling.New(d.CloudBilling)
-		billingH.SetIAMStore(iamStore)
+		billingH.SetIAMStore(d.ResourceIAM)
 		hs = append(hs, billingH)
 	}
 
-	// Project-level IAM policy (cloudresourcemanager.googleapis.com):
-	// POST /v1/projects/{p}:{get,set}IamPolicy / :testIamPermissions. This is
-	// the surface google_project_iam_member/_binding/_policy/_audit_config drive
-	// via etag read-modify-write. It has no driver (the project policy is a
-	// wire-only store) so it is always registered; the
-	// colon-verb single-segment guard keeps it disjoint from every other
-	// /v1/projects/ handler, but it must precede Firestore's permissive prefix.
 	// Cloud KMS (cloudkms.googleapis.com) matches /v1/projects/{p}/locations/{l}/
 	// keyRings[/…]. Its keyRings resource-type guard is disjoint from every other
 	// /v1/projects/ handler (Memorystore's instances, GKE's clusters, Cloud
 	// Functions' functions, Eventarc's triggers, Scheduler's jobs, Vertex AI,
 	// Artifact Registry's repositories), so registration order among them is
-	// unconstrained. It has no portable driver. The control-plane state is a
-	// self-contained store (like Cloud Billing and project IAM above) so the
-	// handler is always registered; it must precede Firestore's permissive
-	// /v1/projects/ prefix. d.Clock makes create/destroy timestamps
-	// deterministic under a FakeClock.
-	kmsMock := d.KMS
-	if kmsMock == nil {
-		kmsMock = kmsprov.New(&config.Options{Clock: d.Clock})
+	// unconstrained; it must precede Firestore's permissive /v1/projects/
+	// prefix.
+	if d.KMS != nil {
+		hs = append(hs, kmssrv.New(d.KMS, d.ResourceIAM))
 	}
-
-	hs = append(hs, kmssrv.New(kmsMock, iamStore))
 
 	if d.Firestore != nil {
 		// The Firestore Admin API (projects.databases[.collectionGroups.indexes])

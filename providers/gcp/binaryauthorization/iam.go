@@ -5,8 +5,8 @@ import (
 	"slices"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
 	"github.com/stackshy/cloudemu/v2/services/binaryauthorization/driver"
+	resourceiamdriver "github.com/stackshy/cloudemu/v2/services/resourceiam/driver"
 )
 
 // GetIamPolicy returns the attestor's stored IAM policy. An existing attestor
@@ -22,7 +22,7 @@ func (m *Mock) GetIamPolicy(_ context.Context, name string) (*driver.IAMPolicy, 
 	}
 
 	if a.IAMPolicy == nil {
-		return &driver.IAMPolicy{Version: 1, Etag: resourceiam.InitialEtag()}, nil
+		return &driver.IAMPolicy{Version: 1, Etag: resourceiamdriver.InitialEtag()}, nil
 	}
 
 	return a.IAMPolicy.Clone(), nil
@@ -40,13 +40,13 @@ func (m *Mock) SetIamPolicy(_ context.Context, name string, policy driver.IAMPol
 		return nil, cerrors.Newf(cerrors.NotFound, "attestor %q not found", name)
 	}
 
-	cur := resourceiam.InitialEtag()
+	cur := resourceiamdriver.InitialEtag()
 	if a.IAMPolicy != nil {
 		cur = a.IAMPolicy.Etag
 	}
 
 	if policy.Etag != "" && policy.Etag != cur {
-		return nil, resourceiam.StaleEtag()
+		return nil, resourceiamdriver.StaleEtag()
 	}
 
 	stored := policy.Clone()
@@ -54,7 +54,7 @@ func (m *Mock) SetIamPolicy(_ context.Context, name string, policy driver.IAMPol
 		stored.Version = 1
 	}
 
-	stored.Etag = resourceiam.NextEtag(cur)
+	stored.Etag = resourceiamdriver.NextEtag(cur)
 	a = a.Clone()
 	a.IAMPolicy = stored
 	m.attestors.Set(name, a)

@@ -23,6 +23,7 @@ import (
 	"google.golang.org/api/option"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
+	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
@@ -32,7 +33,8 @@ import (
 func newGapicKMS(t *testing.T) *kms.KeyManagementClient {
 	t.Helper()
 
-	srv := gcpserver.New(gcpserver.Drivers{Clock: config.NewFakeClock(time.Date(2026, 9, 6, 12, 0, 0, 0, time.UTC))})
+	cloud := cloudemu.NewGCP(config.WithClock(config.NewFakeClock(time.Date(2026, 9, 6, 12, 0, 0, 0, time.UTC))))
+	srv := gcpserver.New(gcpserver.Drivers{KMS: cloud.KMS, ResourceIAM: cloud.ResourceIAM})
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
 

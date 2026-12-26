@@ -3,6 +3,7 @@ package bigquery
 import (
 	"net/http"
 
+	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	"github.com/stackshy/cloudemu/v2/services/bigquery/driver"
 )
@@ -103,7 +104,7 @@ func (h *Handler) deleteTable(w http.ResponseWriter, r *http.Request, rt route) 
 		return
 	}
 
-	h.iam.Delete(tableResource(rt))
+	gcpiam.DeletePolicies(r.Context(), h.iam, tableResource(rt))
 
 	w.WriteHeader(http.StatusNoContent)
 }

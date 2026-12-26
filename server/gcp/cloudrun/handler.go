@@ -57,7 +57,6 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
 	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
 	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
 	"github.com/stackshy/cloudemu/v2/server/wire"
@@ -104,7 +103,7 @@ type Handler struct {
 
 // New returns a Cloud Run handler backed by cr.
 func New(cr driver.CloudRun) *Handler {
-	return &Handler{cr: cr, iam: resourceiam.New(), ops: lro.NewRegistry()}
+	return &Handler{cr: cr, ops: lro.NewRegistry()}
 }
 
 // SetIAMStore wires the shared resource IAM store.
