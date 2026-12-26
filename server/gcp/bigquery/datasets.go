@@ -82,7 +82,7 @@ func (h *Handler) listDatasets(w http.ResponseWriter, r *http.Request, rt route)
 
 	gcprest.WriteJSON(w, http.StatusOK, datasetList{
 		Kind:          kindDatasetList,
-		Etag:          "cloudemu",
+		Etag:          listEtag,
 		NextPageToken: next,
 		Datasets:      items,
 	})

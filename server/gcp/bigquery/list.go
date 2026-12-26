@@ -22,6 +22,9 @@ const (
 	anyLabelValue  = "*"
 	filterAnd      = "AND"
 
+	// listEtag is the fixed etag of every list page.
+	listEtag = "cloudemu"
+
 	// hiddenPrefix starts the ID of a hidden dataset.
 	hiddenPrefix = "_"
 )

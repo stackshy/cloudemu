@@ -66,7 +66,7 @@ func (h *Handler) listTables(w http.ResponseWriter, r *http.Request, rt route) {
 
 	gcprest.WriteJSON(w, http.StatusOK, tableList{
 		Kind:          kindTableList,
-		Etag:          "cloudemu",
+		Etag:          listEtag,
 		NextPageToken: next,
 		Tables:        items,
 		TotalItems:    len(tables),
