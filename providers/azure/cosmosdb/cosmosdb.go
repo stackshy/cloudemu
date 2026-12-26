@@ -13,6 +13,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/itemindex"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/database/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
@@ -41,12 +42,18 @@ const (
 	defaultFeedLimit = 100
 )
 
+// Metrics a request emits.
+const (
+	metricRequests     = "TotalRequests"
+	metricRequestUnits = "TotalRequestUnits"
+)
+
 // Compile-time check that Mock implements driver.Database.
 var _ driver.Database = (*Mock)(nil)
 
 type tableData struct {
 	config        driver.TableConfig
-	items         *memstore.Store[map[string]any]
+	items         *memstore.Store[map[string]any] // with a view for the container and each index, for Query and Scan
 	ttlConfig     driver.TTLConfig
 	streamConfig  driver.StreamConfig
 	streamRecords []driver.StreamRecord
@@ -223,7 +230,7 @@ func (m *Mock) CreateTable(_ context.Context, cfg driver.TableConfig) error {
 		return cerrors.Newf(cerrors.AlreadyExists, "container %s already exists", cfg.Name)
 	}
 
-	m.tables[cfg.Name] = &tableData{config: cfg, items: memstore.New[map[string]any]()}
+	m.tables[cfg.Name] = &tableData{config: cfg, items: itemindex.NewItems[map[string]any](itemindex.Views(&cfg))}
 	m.meta.touchContainer(cfg.Name)
 
 	return nil
@@ -323,7 +330,7 @@ func (m *Mock) PutItem(ctx context.Context, table string, item map[string]any) e
 	trigger := maps.Clone(item)
 	m.mu.Unlock()
 
-	m.emitMetric(table, map[string]float64{"TotalRequests": 1, "TotalRequestUnits": 1})
+	m.emitMetric(table, map[string]float64{metricRequests: 1, metricRequestUnits: 1})
 	m.dispatchFunctionTrigger(ctx, table, trigger)
 
 	return nil
@@ -351,7 +358,7 @@ func (m *Mock) GetItem(_ context.Context, table string, key map[string]any) (map
 		return nil, cerrors.New(cerrors.NotFound, "item not found")
 	}
 
-	m.emitMetric(table, map[string]float64{"TotalRequests": 1, "TotalRequestUnits": 1})
+	m.emitMetric(table, map[string]float64{metricRequests: 1, metricRequestUnits: 1})
 
 	return maps.Clone(item), nil
 }
@@ -389,7 +396,7 @@ func (m *Mock) UpdateItem(ctx context.Context, input driver.UpdateItemInput) (ma
 	trigger := maps.Clone(updated)
 	m.mu.Unlock()
 
-	m.emitMetric(input.Table, map[string]float64{"TotalRequests": 1, "TotalRequestUnits": 1})
+	m.emitMetric(input.Table, map[string]float64{metricRequests: 1, metricRequestUnits: 1})
 	m.dispatchFunctionTrigger(ctx, input.Table, trigger)
 
 	return maps.Clone(updated), nil
@@ -415,111 +422,9 @@ func (m *Mock) DeleteItem(_ context.Context, table string, key map[string]any) e
 
 	m.mu.Unlock()
 
-	m.emitMetric(table, map[string]float64{"TotalRequests": 1, "TotalRequestUnits": 1})
+	m.emitMetric(table, map[string]float64{metricRequests: 1, metricRequestUnits: 1})
 
 	return nil
-}
-
-// Query executes a query against a container.
-//
-//nolint:gocritic // hugeParam: interface method signature cannot be changed.
-func (m *Mock) Query(_ context.Context, input driver.QueryInput) (*driver.QueryResult, error) {
-	m.mu.RLock()
-	td, exists := m.tables[input.Table]
-	m.mu.RUnlock()
-
-	if !exists {
-		return nil, cerrors.Newf(cerrors.NotFound, "container %s not found", input.Table)
-	}
-
-	pkField, skField, err := resolveKeyFields(td, input.IndexName)
-	if err != nil {
-		return nil, err
-	}
-
-	matched := m.matchQueryItems(td, pkField, skField, &input)
-
-	limit := input.Limit
-	if limit <= 0 {
-		limit = 100
-	}
-
-	// Order by the queried keys (index keys for GSI queries); the
-	// continuation key carries base + index keys like the real service.
-	keyFields := []string{td.config.PartitionKey, td.config.SortKey}
-	if input.IndexName != "" {
-		keyFields = append(keyFields, pkField, skField)
-	}
-	result, err := driver.PageOrdered(matched, pkField, skField, keyFields,
-		limit, input.PageToken, input.ExclusiveStartKey, input.SortDescending,
-		func(it map[string]any) string { return itemKey(td.config, it) })
-	if err != nil {
-		return nil, err
-	}
-
-	m.emitMetric(input.Table, map[string]float64{"TotalRequests": 1, "TotalRequestUnits": float64(len(result.Items))})
-
-	return result, nil
-}
-
-func resolveKeyFields(td *tableData, indexName string) (pkField, skField string, err error) {
-	pkField = td.config.PartitionKey
-	skField = td.config.SortKey
-
-	if indexName == "" {
-		return pkField, skField, nil
-	}
-
-	for _, gsi := range td.config.GSIs {
-		if gsi.Name == indexName {
-			return gsi.PartitionKey, gsi.SortKey, nil
-		}
-	}
-
-	return "", "", cerrors.Newf(cerrors.NotFound, "index %s not found", indexName)
-}
-
-// Scan scans all items in a container with optional filters.
-func (m *Mock) Scan(_ context.Context, input driver.ScanInput) (*driver.QueryResult, error) {
-	m.mu.RLock()
-	td, exists := m.tables[input.Table]
-	m.mu.RUnlock()
-
-	if !exists {
-		return nil, cerrors.Newf(cerrors.NotFound, "container %s not found", input.Table)
-	}
-
-	allItems := td.items.All()
-
-	var matched []map[string]any
-
-	for _, item := range allItems {
-		if m.isItemExpired(td, item) {
-			continue
-		}
-
-		if matchesFilters(item, input.Filters) {
-			matched = append(matched, item)
-		}
-	}
-
-	limit := input.Limit
-	if limit <= 0 {
-		limit = 100
-	}
-
-	result, err := driver.PageOrdered(matched,
-		td.config.PartitionKey, td.config.SortKey,
-		[]string{td.config.PartitionKey, td.config.SortKey},
-		limit, input.PageToken, input.ExclusiveStartKey, false,
-		func(it map[string]any) string { return itemKey(td.config, it) })
-	if err != nil {
-		return nil, err
-	}
-
-	m.emitMetric(input.Table, map[string]float64{"TotalRequests": 1, "TotalRequestUnits": float64(len(result.Items))})
-
-	return result, nil
 }
 
 // BatchPutItems stores multiple items in a container.
@@ -656,38 +561,6 @@ func matchesSingleScanFilter(item map[string]any, f driver.ScanFilter) bool {
 	default:
 		return false
 	}
-}
-
-func (m *Mock) matchQueryItems(
-	td *tableData, pkField, skField string, input *driver.QueryInput,
-) []map[string]any {
-	allItems := td.items.All()
-
-	var matched []map[string]any
-
-	for _, item := range allItems {
-		if m.isItemExpired(td, item) {
-			continue
-		}
-
-		pkVal := fmt.Sprintf("%v", item[pkField])
-		if pkVal != fmt.Sprintf("%v", input.KeyCondition.PartitionVal) {
-			continue
-		}
-
-		if input.KeyCondition.SortOp != "" && skField != "" {
-			skVal := fmt.Sprintf("%v", item[skField])
-			condSK := fmt.Sprintf("%v", input.KeyCondition.SortVal)
-
-			if !applySortCondition(skVal, input.KeyCondition.SortOp, condSK, input.KeyCondition.SortValEnd) {
-				continue
-			}
-		}
-
-		matched = append(matched, item)
-	}
-
-	return matched
 }
 
 // UpdateTTL configures TTL for a container.
@@ -982,6 +855,7 @@ func (m *Mock) CreateIndex(_ context.Context, table string, cfg driver.GSIConfig
 	}
 
 	td.config.GSIs = append(td.config.GSIs, cfg)
+	itemindex.Add(td.items, itemindex.Global(&td.config, &cfg))
 
 	return &driver.IndexInfo{
 		Name:         cfg.Name,
@@ -1004,6 +878,8 @@ func (m *Mock) DeleteIndex(_ context.Context, table, indexName string) error {
 	for i, gsi := range td.config.GSIs {
 		if gsi.Name == indexName {
 			td.config.GSIs = append(td.config.GSIs[:i], td.config.GSIs[i+1:]...)
+			td.items.DropView(indexName)
+
 			return nil
 		}
 	}

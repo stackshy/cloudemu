@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/services/database/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -153,8 +152,8 @@ func (t *tableData) UnmarshalJSON(data []byte) error {
 		Tags:              d.Tags,
 		Indexes:           d.Indexes,
 		ttl:               d.TTL,
-		items:             memstore.New[map[string]any](),
 	}
+	t.items = newItems(t)
 
 	for _, item := range d.Items {
 		row := retypeRow(&t.Schema, item)

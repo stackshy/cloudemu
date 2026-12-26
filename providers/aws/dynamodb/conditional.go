@@ -141,7 +141,7 @@ func (m *Mock) PutItemConditional(
 		return nil, err
 	}
 
-	td.setItem(key, stored)
+	td.items.Set(key, stored)
 	m.recordStreamEvent(td, oldItem, stored, hadOld)
 	m.mu.Unlock()
 	m.flushStreamDeliveries(ctx)
@@ -186,7 +186,7 @@ func (m *Mock) DeleteItemConditional(
 		return nil, err
 	}
 
-	td.deleteItem(k)
+	td.items.Delete(k)
 
 	if hadOld {
 		m.recordStreamRemove(td, oldItem)
@@ -251,7 +251,7 @@ func (m *Mock) UpdateItemConditional(
 		return nil, nil, verr
 	}
 
-	td.setItem(k, result)
+	td.items.Set(k, result)
 	m.recordStreamEvent(td, oldItem, result, true)
 	m.mu.Unlock()
 	m.flushStreamDeliveries(ctx)
@@ -620,13 +620,13 @@ func (m *Mock) commitTransactMutations(plans []txMutation) {
 		case p.isNoop:
 			continue
 		case p.isDelete:
-			p.td.deleteItem(p.key)
+			p.td.items.Delete(p.key)
 
 			if p.hadOld {
 				m.recordStreamRemove(p.td, p.oldItem)
 			}
 		default:
-			p.td.setItem(p.key, p.newItem)
+			p.td.items.Set(p.key, p.newItem)
 			m.recordStreamEvent(p.td, p.oldItem, p.newItem, p.hadOld)
 		}
 	}

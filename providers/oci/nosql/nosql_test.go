@@ -573,26 +573,26 @@ func TestQueryOCISelectAndDelete(t *testing.T) {
 		map[string]any{"id": float64(2), "email": "c@x.com", "name": "Grace"}, nosql.WriteOptions{})
 	require.NoError(t, err)
 
-	rows, err := m.QueryOCI(context.Background(), compartmentA, "SELECT * FROM users", 0)
+	rows, _, err := m.QueryOCI(context.Background(), compartmentA, "SELECT * FROM users", "", 0)
 	require.NoError(t, err)
 	assert.Len(t, rows, 3)
 
-	rows, err = m.QueryOCI(context.Background(), compartmentA, "SELECT * FROM users WHERE name = 'Ada'", 0)
+	rows, _, err = m.QueryOCI(context.Background(), compartmentA, "SELECT * FROM users WHERE name = 'Ada'", "", 0)
 	require.NoError(t, err)
 	assert.Len(t, rows, 2)
 
-	rows, err = m.QueryOCI(context.Background(), compartmentA, "SELECT * FROM users", 1)
+	rows, _, err = m.QueryOCI(context.Background(), compartmentA, "SELECT * FROM users", "", 1)
 	require.NoError(t, err)
 	assert.Len(t, rows, 1)
 
 	// The multi-delete path: OCI's REST API has no MultiDelete operation, so
 	// DELETE FROM over the query endpoint is how several rows go at once.
-	rows, err = m.QueryOCI(context.Background(), compartmentA, "DELETE FROM users WHERE id = 1", 0)
+	rows, _, err = m.QueryOCI(context.Background(), compartmentA, "DELETE FROM users WHERE id = 1", "", 0)
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
 	assert.Equal(t, 2, rows[0]["NumRowsDeleted"])
 
-	rows, err = m.QueryOCI(context.Background(), compartmentA, "SELECT * FROM users", 0)
+	rows, _, err = m.QueryOCI(context.Background(), compartmentA, "SELECT * FROM users", "", 0)
 	require.NoError(t, err)
 	assert.Len(t, rows, 1)
 }
@@ -660,7 +660,7 @@ func TestQueryOCIRejectsUnsupported(t *testing.T) {
 			m, _ := newMock(t)
 			createUsers(t, m)
 
-			_, err := m.QueryOCI(context.Background(), tc.compartment, tc.statement, 0)
+			_, _, err := m.QueryOCI(context.Background(), tc.compartment, tc.statement, "", 0)
 
 			require.Error(t, err)
 			assert.Equal(t, tc.expectCode, cerrors.GetCode(err))
@@ -1109,12 +1109,12 @@ func TestQueryOCIScopesTableByCompartment(t *testing.T) {
 		map[string]any{"id": float64(1), "email": "a@example.com", "name": "Ada"}, nosql.WriteOptions{})
 	require.NoError(t, err)
 
-	rows, err := m.QueryOCI(ctx, compartmentA, "SELECT * FROM users", 0)
+	rows, _, err := m.QueryOCI(ctx, compartmentA, "SELECT * FROM users", "", 0)
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
 	assert.Equal(t, "Ada", rows[0]["name"])
 
-	rows, err = m.QueryOCI(ctx, compartmentB, "SELECT * FROM users", 0)
+	rows, _, err = m.QueryOCI(ctx, compartmentB, "SELECT * FROM users", "", 0)
 	require.NoError(t, err)
 	assert.Empty(t, rows)
 }
@@ -1411,7 +1411,7 @@ func TestQueryOCINumericLiterals(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			rows, err := m.QueryOCI(ctx, compartmentA, "SELECT * FROM readings WHERE "+tc.where, 0)
+			rows, _, err := m.QueryOCI(ctx, compartmentA, "SELECT * FROM readings WHERE "+tc.where, "", 0)
 			require.NoError(t, err)
 
 			if tc.match {
@@ -1447,7 +1447,7 @@ func TestCompositeKeysDoNotCollide(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "first", first.Value["v"])
 
-	rows, err := m.QueryOCI(ctx, compartmentA, "SELECT * FROM kv", 0)
+	rows, _, err := m.QueryOCI(ctx, compartmentA, "SELECT * FROM kv", "", 0)
 	require.NoError(t, err)
 	assert.Len(t, rows, 2)
 }
@@ -1702,7 +1702,7 @@ func TestAlterDropColumn(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotContains(t, row.Value, "name")
 
-	rows, err := m.QueryOCI(ctx, compartmentA, "SELECT * FROM users", 0)
+	rows, _, err := m.QueryOCI(ctx, compartmentA, "SELECT * FROM users", "", 0)
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
 	assert.NotContains(t, rows[0], "name")
@@ -1722,7 +1722,7 @@ func TestColumnAndIndexNamesFoldCase(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, map[string]any{"id": int64(1), "email": "a@b.c", "name": "Ada"}, row.Value)
 
-	rows, err := m.QueryOCI(ctx, compartmentA, "SELECT * FROM users WHERE ID = 1 AND Name = 'Ada'", 0)
+	rows, _, err := m.QueryOCI(ctx, compartmentA, "SELECT * FROM users WHERE ID = 1 AND Name = 'Ada'", "", 0)
 	require.NoError(t, err)
 	assert.Len(t, rows, 1)
 
@@ -1771,7 +1771,7 @@ func TestQueryLiteralsAreQuoteAware(t *testing.T) {
 	}
 
 	for _, tc := range tests {
-		rows, err := m.QueryOCI(ctx, compartmentA, tc.statement, 0)
+		rows, _, err := m.QueryOCI(ctx, compartmentA, tc.statement, "", 0)
 		require.NoError(t, err, tc.statement)
 		assert.Len(t, rows, tc.expect, tc.statement)
 	}
@@ -1798,7 +1798,7 @@ func TestAlterAddFillsExistingRows(t *testing.T) {
 	assert.Contains(t, row.Value, "n")
 	assert.Nil(t, row.Value["n"])
 
-	rows, err := m.QueryOCI(ctx, compartmentA, "SELECT * FROM users WHERE k = 3", 0)
+	rows, _, err := m.QueryOCI(ctx, compartmentA, "SELECT * FROM users WHERE k = 3", "", 0)
 	require.NoError(t, err)
 	assert.Len(t, rows, 1)
 }
@@ -1865,7 +1865,7 @@ func TestIntegerRanges(t *testing.T) {
 
 			require.NoError(t, err)
 
-			rows, err := m.QueryOCI(ctx, compartmentA, "SELECT * FROM nums", 0)
+			rows, _, err := m.QueryOCI(ctx, compartmentA, "SELECT * FROM nums", "", 0)
 			require.NoError(t, err)
 
 			ids := make([]any, 0, len(rows))

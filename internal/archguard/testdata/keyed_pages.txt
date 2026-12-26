@@ -1,7 +1,1 @@
 providers/aws/sagemaker/lineage.go:Mock.QueryLineage	allow	-	pages the vertices a graph walk reaches from one start ARN, not a store listing
-providers/azure/cosmosdb/cosmosdb.go:Mock.Query	debt	J2	WS4-36 server/azure/cosmosdb TestQueryScanPaginators
-providers/azure/cosmosdb/cosmosdb.go:Mock.Scan	debt	J2	WS4-36 server/azure/cosmosdb TestQueryScanPaginators
-providers/gcp/firestore/firestore.go:Mock.Query	debt	J2	WS4-36 server/gcp/firestore TestQueryScanPaginators
-providers/gcp/firestore/firestore.go:Mock.Scan	debt	J2	WS4-36 server/gcp/firestore TestQueryScanPaginators
-providers/oci/nosql/rows.go:Mock.Query	debt	J2	WS4-36 server/oci/nosql TestQueryScanPaginators
-providers/oci/nosql/rows.go:Mock.Scan	debt	J2	WS4-36 server/oci/nosql TestQueryScanPaginators

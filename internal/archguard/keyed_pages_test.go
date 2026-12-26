@@ -3,8 +3,6 @@ package archguard
 import (
 	"go/ast"
 	"maps"
-	"os"
-	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -24,9 +22,8 @@ const paginationImport = modulePath + "/internal/pagination"
 // RangeFrom from the last key of the previous page); a list in another order
 // the API defines uses pagination.SortedPage (a page after the position of
 // the previous page's last item). A site stops the search, so its callers
-// are not sites. A debt line's note is "<owner commit> <server package>
-// <paginator test>": the SDK paginator test the fix commits. An allow line
-// names a site that pages a computed result, not a listing.
+// are not sites. There is no debt class: an allow line names a site that
+// pages a computed result, not a listing.
 func TestGuardKeyedPages(t *testing.T) {
 	s := repo(t)
 
@@ -37,8 +34,7 @@ func TestGuardKeyedPages(t *testing.T) {
 		sites = append(sites, keyedPageSites(p, pagers)...)
 	}
 
-	checkRatchetClasses(t, "keyed_pages", sites, classDebt, classAllow)
-	checkKeyedPageNotes(t, s.root)
+	checkRatchetClasses(t, "keyed_pages", sites, classAllow)
 }
 
 func TestKeyedPagesFixtures(t *testing.T) {
@@ -52,36 +48,6 @@ func TestKeyedPagesFixtures(t *testing.T) {
 
 		return out
 	})
-}
-
-// checkKeyedPageNotes checks that each debt line names its owner commit, an
-// existing server package and a paginator test.
-func checkKeyedPageNotes(t *testing.T, root string) {
-	t.Helper()
-
-	lines, err := readRatchet(path.Join("testdata", "keyed_pages.txt"))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	for _, l := range lines {
-		if l.Class != classDebt {
-			continue
-		}
-
-		f := strings.Fields(l.Note)
-		if len(f) != 3 || !strings.HasPrefix(f[1], "server/") || !strings.HasPrefix(f[2], "Test") ||
-			!strings.Contains(f[2], "Paginator") {
-			t.Errorf("testdata/keyed_pages.txt:%d: note %q: want <owner commit> server/<cloud>/<svc> Test<Name>Paginator",
-				l.Line, l.Note)
-
-			continue
-		}
-
-		if st, err := os.Stat(path.Join(root, f[1])); err != nil || !st.IsDir() {
-			t.Errorf("testdata/keyed_pages.txt:%d: server package %s does not exist", l.Line, f[1])
-		}
-	}
 }
 
 // pageRole is what a function does with a whole store: read it, page a

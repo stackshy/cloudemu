@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/itemindex"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/services/database/driver"
 )
@@ -169,7 +169,7 @@ func (m *Mock) restoreState(snap *firestoreSnapshot, collections map[string]*col
 func (cs *collectionSnapshot) restore() (*collectionData, error) {
 	cd := &collectionData{
 		config:        cs.Config,
-		items:         memstore.New[map[string]any](),
+		items:         itemindex.NewItems[map[string]any](itemindex.Views(&cs.Config)),
 		ttlConfig:     cs.TTLConfig,
 		streamConfig:  cs.StreamConfig,
 		streamRecords: cs.StreamRecords,

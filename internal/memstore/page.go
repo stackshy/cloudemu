@@ -21,7 +21,7 @@ func (s *Store[V]) Page(after string, limit int, keep func(key string, v V) bool
 
 	more := false
 
-	s.idx.ascend(after, after != "", func(k string) bool {
+	s.idx.keys.ascend(after, after != "", func(k string) bool {
 		v := s.items[k]
 		if keep != nil && !keep(k, v) {
 			return true
@@ -63,10 +63,24 @@ func (s *Store[V]) RangeBefore(before string, chunk int, fn func(key string, v V
 	s.rangeKeys(before, chunk, fn, (*btree).descend)
 }
 
-// rangeKeys runs RangeFrom or RangeBefore: walk is the index walk in the
-// range's direction.
-func (s *Store[V]) rangeKeys(from string, chunk int, fn func(key string, v V) bool,
-	walk func(t *btree, from string, strict bool, fn func(key string) bool),
+// treeWalk is a walk of an index in a range's direction.
+type treeWalk func(t *btree, from string, strict bool, fn func(key string) bool)
+
+// rangeKeys runs RangeFrom or RangeBefore.
+func (s *Store[V]) rangeKeys(from string, chunk int, fn func(key string, v V) bool, walk treeWalk) {
+	rangeChunks(from, chunk, fn, func(from string, strict bool, add func(key string, v V) bool) {
+		s.rlockIndexed()
+		defer s.mu.RUnlock()
+
+		walk(s.idx.keys, from, strict, func(k string) bool { return add(k, s.items[k]) })
+	})
+}
+
+// rangeChunks calls fn for the entries read hands out, a chunk at a time:
+// read runs under the store's lock and passes entries to add until add
+// returns false, and fn runs after it returned.
+func rangeChunks[V any](from string, chunk int, fn func(key string, v V) bool,
+	read func(from string, strict bool, add func(key string, v V) bool),
 ) {
 	if chunk <= 0 {
 		chunk = defaultRangeChunk
@@ -78,13 +92,11 @@ func (s *Store[V]) rangeKeys(from string, chunk int, fn func(key string, v V) bo
 	for {
 		keys, vals = keys[:0], vals[:0]
 
-		s.rlockIndexed()
-		walk(s.idx, from, strict, func(k string) bool {
-			keys, vals = append(keys, k), append(vals, s.items[k])
+		read(from, strict, func(k string, v V) bool {
+			keys, vals = append(keys, k), append(vals, v)
 
 			return len(keys) < chunk
 		})
-		s.mu.RUnlock()
 
 		for i, k := range keys {
 			if !fn(k, vals[i]) {
@@ -107,15 +119,15 @@ func (s *Store[V]) rlockIndexed() {
 	for {
 		s.mu.RLock()
 
-		if s.idx != nil {
+		if s.idx.keys != nil {
 			return
 		}
 
 		s.mu.RUnlock()
 		s.mu.Lock()
 
-		if s.idx == nil {
-			s.idx = buildIndex(s.items)
+		if s.idx.keys == nil {
+			s.idx.keys = buildIndex(s.items)
 		}
 
 		s.mu.Unlock()

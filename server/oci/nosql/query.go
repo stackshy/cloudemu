@@ -55,7 +55,7 @@ func (h *Handler) runQuery(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	items, err := h.extras.QueryOCI(r.Context(), req.CompartmentID, req.Statement, 0)
+	items, next, err := h.extras.QueryOCI(r.Context(), req.CompartmentID, req.Statement, ocirest.Page(r), ocirest.Limit(r))
 	if err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
@@ -65,5 +65,6 @@ func (h *Handler) runQuery(w http.ResponseWriter, r *http.Request) {
 		items = []map[string]any{}
 	}
 
-	ocirest.WriteJSON(w, r, http.StatusOK, queryResultCollection{Items: paginate(w, r, items)})
+	ocirest.SetNextPage(w, next)
+	ocirest.WriteJSON(w, r, http.StatusOK, queryResultCollection{Items: items})
 }

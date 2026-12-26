@@ -62,9 +62,6 @@ const ttlExpiryColumn = "_ttlExpiration"
 // is hidden the same way as ttlExpiryColumn.
 const rowVersionColumn = "_rowVersion"
 
-// defaultPageLimit is the page size a query or scan falls back to.
-const defaultPageLimit = 100
-
 // TableLimits is OCI's throughput and storage allocation for a table.
 type TableLimits struct {
 	MaxReadUnits    int
@@ -189,7 +186,7 @@ type tableData struct {
 	// table-level one so a portable caller and the DDL cannot overwrite
 	// each other. A row expires when either says so.
 	ttl   driver.TTLConfig
-	items *memstore.Store[map[string]any]
+	items *memstore.Store[map[string]any] // with a view for the table and each index, for Query and Scan
 }
 
 // Mock is an in-memory mock implementation of OCI NoSQL Database.
@@ -458,23 +455,6 @@ func toUnix(v any) (int64, bool) {
 	return 0, false
 }
 
-// liveItems returns the table's unexpired rows, stripped of bookkeeping.
-// Callers must hold m.mu.
-func (m *Mock) liveItems(t *tableData) []map[string]any {
-	all := t.items.All()
-	out := make([]map[string]any, 0, len(all))
-
-	for _, item := range all {
-		if m.expired(t, item) {
-			continue
-		}
-
-		out = append(out, visible(item))
-	}
-
-	return out
-}
-
 // CreateTable creates a table from the portable config. OCI is DDL-driven, so
 // the equivalent statement is synthesized and reported by GetTable; every
 // column takes OCI's STRING type, which is all the portable shape declares.
@@ -534,8 +514,8 @@ func (m *Mock) newTable(
 		TimeCreated:    now,
 		TimeUpdated:    now,
 		Scope:          scope.Scope{Compartment: compartmentID},
-		items:          memstore.New[map[string]any](),
 	}
+	t.items = newItems(t)
 
 	m.tables.Set(key, t)
 	m.names.Set(t.ID, key)

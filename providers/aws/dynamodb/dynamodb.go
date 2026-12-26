@@ -15,6 +15,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/itemindex"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/recursionguard"
 	"github.com/stackshy/cloudemu/v2/internal/regionctx"
@@ -79,7 +80,7 @@ func (it item) Clone() item {
 
 type tableData struct {
 	config        driver.TableConfig
-	items         *memstore.Store[item]
+	items         *memstore.Store[item] // with a view for the table and each index, for Query and Scan
 	ttlConfig     driver.TTLConfig
 	streamConfig  driver.StreamConfig
 	streamRecords []driver.StreamRecord
@@ -91,11 +92,6 @@ type tableData struct {
 	// keyed by index name ("" for the table itself; see contributorinsights.go).
 	kinesisDests map[string]driver.KinesisDestination
 	ci           map[string]ciRecord
-	// order indexes items in DynamoDB key order for Query and Scan: one entry
-	// per item and view (the table and each secondary index), mapping the view
-	// name and the item's order key to its key in items (see query.go). It
-	// is derived from items and config and never saved.
-	order *memstore.Store[string]
 }
 
 // DynamoDB table/GSI lifecycle states and their settle durations. A real table
@@ -555,7 +551,7 @@ func (m *Mock) CreateTable(ctx context.Context, cfg driver.TableConfig) error {
 	cfg.CreatedAtUnix = float64(m.opts.Clock.Now().Unix())
 	cfg.TableID = uuidV4()
 
-	td := &tableData{items: memstore.New[item](), order: memstore.New[string]()}
+	td := &tableData{items: itemindex.NewItems[item](itemindex.Views(&cfg))}
 
 	if cfg.StreamEnabled {
 		viewType := cfg.StreamViewType
@@ -1054,7 +1050,7 @@ func (m *Mock) BatchPutItems(ctx context.Context, table string, items []map[stri
 	for _, item := range items {
 		key := itemKey(td.config, item)
 		oldItem, hadOld := td.items.Get(key)
-		td.setItem(key, item)
+		td.items.Set(key, item)
 
 		m.recordStreamEvent(td, oldItem, item, hadOld)
 	}
@@ -1414,7 +1410,7 @@ func (m *Mock) applyTransactPuts(td *tableData, puts []map[string]any) {
 	for _, item := range puts {
 		key := itemKey(td.config, item)
 		oldItem, hadOld := td.items.Get(key)
-		td.setItem(key, item)
+		td.items.Set(key, item)
 		m.recordStreamEvent(td, oldItem, item, hadOld)
 	}
 }
@@ -1423,7 +1419,7 @@ func (m *Mock) applyTransactDeletes(td *tableData, deletes []map[string]any) {
 	for _, key := range deletes {
 		k := itemKey(td.config, key)
 		oldItem, hadOld := td.items.Get(k)
-		td.deleteItem(k)
+		td.items.Delete(k)
 
 		if hadOld {
 			m.recordStreamRemove(td, oldItem)
@@ -1440,7 +1436,7 @@ func (m *Mock) deleteExpired(td *tableData, k string) {
 	defer m.mu.Unlock()
 
 	if it, ok := td.items.Get(k); ok && m.isItemExpired(td, it) {
-		td.deleteItem(k)
+		td.items.Delete(k)
 	}
 }
 
@@ -1657,7 +1653,7 @@ func (m *Mock) CreateIndex(_ context.Context, table string, cfg driver.GSIConfig
 	}
 
 	td.config.GSIs = append(td.config.GSIs, cfg)
-	td.indexItems(indexNamed(&td.config, cfg.Name))
+	itemindex.Add(td.items, itemindex.Global(&td.config, &cfg))
 
 	now := m.opts.Clock.Now()
 	key := gsiSettleKey(table, cfg.Name)
@@ -1684,7 +1680,7 @@ func (m *Mock) DeleteIndex(_ context.Context, table, indexName string) error {
 	for i, gsi := range td.config.GSIs {
 		if gsi.Name == indexName {
 			td.config.GSIs = append(td.config.GSIs[:i], td.config.GSIs[i+1:]...)
-			td.dropIndex(indexName)
+			td.items.DropView(indexName)
 
 			m.gsiSettle.Clear(gsiSettleKey(table, indexName))
 

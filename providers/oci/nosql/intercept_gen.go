@@ -347,17 +347,17 @@ func (a *API) Query(ctx context.Context, input driver.QueryInput) (*driver.Query
 		func(ctx context.Context) (*driver.QueryResult, error) { return a.Mock.Query(ctx, input) })
 }
 
-func (a *API) QueryOCI(ctx context.Context, compartmentID string, statement string, limit int) ([]map[string]any, error) {
+func (a *API) QueryOCI(ctx context.Context, compartmentID string, statement string, token string, limit int) ([]map[string]any, string, error) {
 	if a.chain == nil {
-		return a.Mock.QueryOCI(ctx, compartmentID, statement, limit)
+		return a.Mock.QueryOCI(ctx, compartmentID, statement, token, limit)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "QueryOCI", CanFail: true},
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "QueryOCI", CanFail: true},
 		func() map[string]any {
-			return map[string]any{"compartmentID": compartmentID, "statement": statement, "limit": limit}
+			return map[string]any{"compartmentID": compartmentID, "statement": statement, "token": token, "limit": limit}
 		},
-		func(ctx context.Context) ([]map[string]any, error) {
-			return a.Mock.QueryOCI(ctx, compartmentID, statement, limit)
+		func(ctx context.Context) ([]map[string]any, string, error) {
+			return a.Mock.QueryOCI(ctx, compartmentID, statement, token, limit)
 		})
 }
 
