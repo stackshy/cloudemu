@@ -44,8 +44,8 @@ func (m *Mock) engineBusy(name string) bool {
 	return ok
 }
 
-// release drops name's reservation if it is still the one token made; a
-// Restore in between may have cleared it, and a later call may own the name.
+// release drops name's reservation if it is still the one token made: the
+// reservation may have ended with its result, and a later call may own the name.
 func (m *Mock) release(name string, token uint64) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

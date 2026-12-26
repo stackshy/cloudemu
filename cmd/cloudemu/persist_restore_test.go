@@ -39,18 +39,13 @@ func TestPersistRestorePolicy(t *testing.T) {
 // persistRestoreRows are the rows of TestPersistRestorePolicy.
 func persistRestoreRows() []persistRow {
 	return []persistRow{
-		{label: "P05", leg: servetest.LegAWS, gap: badBundleGap("live state changed"), run: restoreCorruptService},
-		{label: "P05-no-bodies", leg: servetest.LegAWS, gap: badBundleGap("live state changed"), run: restoreBundleWithoutBodies},
-		{label: "P06", leg: servetest.LegOther, gap: badBundleGap("live state changed"), run: loadCorruptService},
-		{label: "P12", leg: servetest.LegAWS, gap: badBundleGap("status 200"), run: restoreUnknownService},
-		{label: "P14", leg: servetest.LegOther, gap: badBundleGap("status 200"), run: restoreStoppedProviders},
+		{label: "P05", leg: servetest.LegAWS, run: restoreCorruptService},
+		{label: "P05-no-bodies", leg: servetest.LegAWS, run: restoreBundleWithoutBodies},
+		{label: "P06", leg: servetest.LegOther, run: loadCorruptService},
+		{label: "P12", leg: servetest.LegAWS, run: restoreUnknownService},
+		{label: "P14", leg: servetest.LegOther, run: restoreStoppedProviders},
 		{label: "P14-empty-sections", leg: servetest.LegOther, run: restoreEmptySectionsOfStoppedProviders},
 	}
-}
-
-// badBundleGap is the gap of a row about a bundle that must not load.
-func badBundleGap(symptom string) *servetest.Gap {
-	return &servetest.Gap{Issues: []string{"B2"}, Symptom: symptom}
 }
 
 const (
