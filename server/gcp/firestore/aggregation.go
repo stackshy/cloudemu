@@ -217,6 +217,7 @@ func aggregateAliases(aggs []aggregation) ([]string, *apiError) {
 		}
 
 		seen[alias] = true
+
 		aliases = append(aliases, alias)
 	}
 

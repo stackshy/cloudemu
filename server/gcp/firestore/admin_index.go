@@ -267,7 +267,7 @@ func buildIndexRecord(p *adminPath, body map[string]any) (indexRecord, error) {
 	// density other than SPARSE_ALL.
 	enterprise := rec.apiScope == apiScopeMongoDB || density != densitySparseAll
 
-	if err := validateIndexFields(&rec, enterprise); err != nil {
+	if err = validateIndexFields(&rec, enterprise); err != nil {
 		return indexRecord{}, err
 	}
 

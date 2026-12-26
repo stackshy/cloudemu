@@ -239,7 +239,7 @@ func fieldConfigObject(body map[string]any, key, message string) (map[string]any
 
 	cfg, ok := raw.(map[string]any)
 	if !ok {
-		shown, _ := json.Marshal(raw) //nolint:errcheck // raw was decoded from JSON
+		shown, _ := json.Marshal(raw) // cannot fail: raw was decoded from JSON
 
 		return nil, cerrors.Newf(cerrors.InvalidArgument,
 			"Invalid value at 'field.%s' (google.firestore.admin.v1.Field.%s), %s", key, message, shown)
