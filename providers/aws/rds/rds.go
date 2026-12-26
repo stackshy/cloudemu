@@ -418,7 +418,14 @@ func (m *Mock) CreateInstance(ctx context.Context, cfg rdsdriver.InstanceConfig)
 		return nil, err
 	}
 
-	out := m.finalizeInstance(cfg.ID, cfg.ClusterID, inst, plan)
+	out, err := m.finalizeInstance(cfg.ID, cfg.ClusterID, inst, plan)
+	if err != nil {
+		if !plan.clusterMember {
+			dbengine.Release(ctx, m.opts.DatabaseEngine, &inst, m.opts.EngineTeardownFailed)
+		}
+
+		return nil, err
+	}
 
 	release()
 	m.emitInstanceMetrics(cfg.ID, cfg.Engine, cpuMetricRunning, connectionsRunning)
@@ -689,19 +696,23 @@ func (m *Mock) runCreateProvision(
 
 // finalizeInstance writes the engine's reachable host:port back onto the reserved
 // row (and, for a provisioned member, points the cluster endpoints at it) under
-// the lock, returning the finalized instance.
+// the lock, returning the finalized instance. It fails when the row is gone: a
+// restore replaced the state during the engine call.
 //
 //nolint:gocritic // inst is finalized and returned by value on purpose.
-func (m *Mock) finalizeInstance(id, clusterID string, inst rdsdriver.Instance, plan createPlan) rdsdriver.Instance {
+func (m *Mock) finalizeInstance(id, clusterID string, inst rdsdriver.Instance, plan createPlan) (rdsdriver.Instance, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if stored, ok := m.instances.Get(id); ok {
-		stored.Endpoint = inst.Endpoint
-		stored.Port = inst.Port
-		m.instances.Set(id, stored)
-		inst = stored
+	stored, ok := m.instances.Get(id)
+	if !ok {
+		return inst, cerrors.Newf(cerrors.Unavailable, "DB instance %q was removed by a restore while it was created", id)
 	}
+
+	stored.Endpoint = inst.Endpoint
+	stored.Port = inst.Port
+	m.instances.Set(id, stored)
+	inst = stored
 
 	if plan.clusterMember {
 		if cluster, ok := m.clusters.Get(clusterID); ok {
@@ -712,7 +723,7 @@ func (m *Mock) finalizeInstance(id, clusterID string, inst rdsdriver.Instance, p
 		}
 	}
 
-	return inst
+	return inst, nil
 }
 
 // rollbackReserved undoes reserveInstance when provisioning fails: it removes the
@@ -1262,18 +1273,7 @@ func (m *Mock) DeleteInstance(ctx context.Context, id string) error {
 			"DB instance %q has read replicas %v; promote or delete them first", id, inst.ReadReplicaTargets)
 	}
 
-	// Tear down the real database backing the instance, if any. A cluster member
-	// shares the cluster-owned database (keyed by the cluster, not the member), so
-	// it is left for DeleteCluster to tear down once. Deleting one member must
-	// not drop a database its siblings still use.
-	if inst.ClusterID == "" {
-		if err := dbengine.Deprovision(ctx, m.opts.DatabaseEngine, &inst); err != nil {
-			return err
-		}
-	}
-
 	m.mu.Lock()
-	defer m.mu.Unlock()
 
 	if inst.ClusterID != "" {
 		cluster, ok := m.clusters.Get(inst.ClusterID)
@@ -1297,6 +1297,15 @@ func (m *Mock) DeleteInstance(ctx context.Context, id string) error {
 	m.clearPendingResourceLocked(inst.ARN)
 	m.instSettle.Clear(id)
 	m.recordEvent(ctx, evInstanceDeleted, id, inst.ARN)
+	m.mu.Unlock()
+
+	// Tear down the real database backing the instance, if any. A cluster member
+	// shares the cluster-owned database (keyed by the cluster, not the member), so
+	// it is left for DeleteCluster to tear down once. Deleting one member must
+	// not drop a database its siblings still use.
+	if inst.ClusterID == "" {
+		dbengine.Release(ctx, m.opts.DatabaseEngine, &inst, m.opts.EngineTeardownFailed)
+	}
 
 	return nil
 }
@@ -1713,19 +1722,16 @@ func (m *Mock) DeleteCluster(ctx context.Context, id string) error {
 			"DB cluster %q still has %d member instance(s); delete them first", id, len(cluster.Members))
 	}
 
-	// Tear down the cluster's shared real database (provisioned by its members
-	// under the cluster's own engine key), if any.
-	shared := rdsdriver.Instance{ID: id, Engine: cluster.Engine}
-	if err := dbengine.Deprovision(ctx, m.opts.DatabaseEngine, &shared); err != nil {
-		return err
-	}
-
 	m.mu.Lock()
-	defer m.mu.Unlock()
-
 	m.clusters.Delete(id)
 	delete(m.clusterCreds, id)
 	m.clearPendingResourceLocked(cluster.ARN)
+	m.mu.Unlock()
+
+	// Tear down the cluster's shared real database (provisioned by its members
+	// under the cluster's own engine key), if any.
+	shared := rdsdriver.Instance{ID: id, Engine: cluster.Engine}
+	dbengine.Release(ctx, m.opts.DatabaseEngine, &shared, m.opts.EngineTeardownFailed)
 
 	return nil
 }

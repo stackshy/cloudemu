@@ -13,6 +13,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/idempotency"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	cpgdriver "github.com/stackshy/cloudemu/v2/services/cosmospostgresql/driver"
 	dbengine "github.com/stackshy/cloudemu/v2/services/relationaldb/dbengine"
@@ -45,6 +46,10 @@ var _ cpgdriver.CosmosPostgreSQL = (*Mock)(nil)
 // keyed by full resource path segments (rg[/cluster[/child]]).
 type Mock struct {
 	mu sync.RWMutex
+
+	// engineOps holds a cluster while its real database is created or removed,
+	// so no engine call runs under mu.
+	engineOps idempotency.Keys
 
 	clusters      *memstore.Store[cpgdriver.Cluster]                   // key = "rg/name"
 	firewallRules *memstore.Store[cpgdriver.FirewallRule]              // key = "rg/cluster/name"
@@ -171,6 +176,9 @@ func (m *Mock) CreateOrUpdateCluster(ctx context.Context, cfg cpgdriver.CreateCl
 		return nil, false, err
 	}
 
+	release := m.engineOps.HoldKeys(ctx, clusterKey(cfg.ResourceGroup, cfg.Name))
+	defer release()
+
 	c, created, err := m.storeCluster(&cfg)
 	if err != nil {
 		return nil, false, err
@@ -278,7 +286,7 @@ func (m *Mock) backClusterWithEngine(ctx context.Context, cfg *cpgdriver.CreateC
 	}
 
 	if err := dbengine.Provision(ctx, m.opts.DatabaseEngine, &inst, &provCfg); err != nil {
-		_ = m.DeleteCluster(ctx, cfg.ResourceGroup, cfg.Name)
+		m.removeCluster(cfg.ResourceGroup, cfg.Name)
 
 		return err
 	}
@@ -542,38 +550,32 @@ func setInt(dst, v *int) {
 // DeleteCluster removes a cluster and cascade-deletes its children, tearing down
 // the real Postgres database backing it when a DatabaseEngine is wired in.
 func (m *Mock) DeleteCluster(ctx context.Context, rg, name string) error {
-	key := clusterKey(rg, name)
+	release := m.engineOps.HoldKeys(ctx, clusterKey(rg, name))
+	defer release()
 
-	m.mu.Lock()
-	if _, ok := m.clusters.Get(key); !ok {
-		m.mu.Unlock()
-
+	if !m.removeCluster(rg, name) {
 		return cerrors.Newf(cerrors.NotFound, "cosmos postgresql cluster %q not found", name)
 	}
 
-	// No engine wired: keep the original single-lock flow.
-	if m.opts.DatabaseEngine == nil {
-		defer m.mu.Unlock()
-		m.deleteClusterLocked(rg, name)
-
-		return nil
-	}
-	m.mu.Unlock()
-
-	// Engine wired: tear down the real coordinator database WITHOUT holding the
-	// provider lock (it is a real container/process teardown), then remove the
-	// row under a re-acquired lock, mirroring the create path and the RDS
-	// reserve→provision→finalize pattern so a delete never stalls concurrent reads.
 	inst := rdsdriver.Instance{ID: name, Engine: enginePostgres}
-	if err := dbengine.Deprovision(ctx, m.opts.DatabaseEngine, &inst); err != nil {
-		return err
-	}
-
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.deleteClusterLocked(rg, name)
+	dbengine.Release(ctx, m.opts.DatabaseEngine, &inst, m.opts.EngineTeardownFailed)
 
 	return nil
+}
+
+// removeCluster deletes the record of a cluster with its children, and reports
+// whether there was one.
+func (m *Mock) removeCluster(rg, name string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if !m.clusters.Has(clusterKey(rg, name)) {
+		return false
+	}
+
+	m.deleteClusterLocked(rg, name)
+
+	return true
 }
 
 // deleteClusterLocked removes the cluster row + its children and fixes replica
