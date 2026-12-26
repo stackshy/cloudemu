@@ -383,20 +383,15 @@ func (a *App) newFlusher() *flusher {
 		a.exportMu.RLock()
 		defer a.exportMu.RUnlock()
 
-		// Capture the provider targets AND the Kubernetes data plane in ONE
-		// rebuildMu section: reading them under separate locks could pair a stale
-		// a.k8s from before a reset with fresh targets after it (a dangling-UID
-		// hazard). exportSnapshot then captures providers before k8s.
 		a.rebuildMu.Lock()
 		targets, err := a.snapTargetsLocked()
-		k8s := a.k8s
 		a.rebuildMu.Unlock()
 
 		if err != nil {
 			return err
 		}
 
-		return snapshotState(ctx, a.cfg.StateFile, includeAssets, targets, k8s)
+		return snapshotState(ctx, a.cfg.StateFile, includeAssets, targets)
 	}
 
 	return newFlusher(
@@ -487,14 +482,13 @@ func baseOptsFor(cfg *Config) []config.Option {
 func (a *App) applyBootState() error {
 	if a.cfg.Persist {
 		// New() runs this single-threaded before Serve binds listeners, so reading
-		// the live targets / k8s (both set by the Rebuild() in New) is safe here;
-		// the helpers still take rebuildMu, which is uncontended at this point.
+		// the live targets (set by the Rebuild() in New) is safe here.
 		targets, err := a.snapTargetsLocked()
 		if err != nil {
 			return err
 		}
 
-		if err := restoreState(context.Background(), a.cfg.StateFile, targets, a.awsRegionEnsure(), a.k8s); err != nil {
+		if err := restoreState(context.Background(), a.cfg.StateFile, targets, a.awsRegionEnsure()); err != nil {
 			return fmt.Errorf("restore persisted state: %w", err)
 		}
 	}
@@ -585,7 +579,7 @@ func (a *App) newDataPlane() *kubernetes.APIServer {
 		return nil
 	}
 
-	k8s := kubernetes.NewAPIServer()
+	k8s := kubernetes.NewAPIServer(a.baseOpts...)
 	// Tell the data plane the address it is reachable on, so the
 	// managed-Kubernetes control planes can advertise an endpoint that actually
 	// answers. https, because the listener is served with a cert signed by the CA
@@ -931,14 +925,24 @@ func newAWSBuild(k8s *kubernetes.APIServer, opts []config.Option, mux func() *aw
 	}
 }
 
-// snapTargetsLocked returns the persist targets for every provider, expanding
-// AWS into its per-region keys: "aws" for the shared global services (captured
-// once) and "aws@<region>" for each live region's regional services. Both come
-// from snapshot.Discover. The caller holds rebuildMu.
+// snapTargetsLocked returns the persist targets for every provider and for the
+// Kubernetes data plane, expanding AWS into its per-region keys: "aws" for the
+// shared global services (captured once) and "aws@<region>" for each live
+// region's regional services. They come from snapshot.Discover. The caller
+// holds rebuildMu, so all of them are of one provider set.
 func (a *App) snapTargetsLocked() (map[string]persist.Services, error) {
-	out := make(map[string]persist.Services, len(a.snapTargets)+len(a.sel))
+	out := make(map[string]persist.Services, len(a.snapTargets)+len(a.sel)+1)
 	for k, v := range a.snapTargets {
 		out[k] = v
+	}
+
+	if a.k8s != nil {
+		_, services, err := snapshot.Discover(kubernetes.Targets{DataPlane: a.k8s})
+		if err != nil {
+			return nil, err
+		}
+
+		out[backendK8s] = services
 	}
 
 	if a.awsMux == nil {
@@ -987,24 +991,19 @@ func (a *App) awsRegionEnsure() func(string) (persist.Services, bool, error) {
 }
 
 // restoreSnapshot loads snap into the freshly-rebuilt providers, creating any AWS
-// region present in the snapshot but not yet live, then restores the shared
-// Kubernetes data plane. The caller has already Rebuild()'d to empty.
+// region present in the snapshot but not yet live. The caller has already
+// Rebuild()'d to empty.
 func (a *App) restoreSnapshot(ctx context.Context, snap *persist.Snapshot) error {
 	a.rebuildMu.Lock()
 	targets, err := a.snapTargetsLocked()
 	ensure := a.awsRegionEnsure()
-	k8s := a.k8s
 	a.rebuildMu.Unlock()
 
 	if err != nil {
 		return err
 	}
 
-	if err := persist.RestoreAllWithFactory(ctx, snap, targets, ensure); err != nil {
-		return err
-	}
-
-	return restoreKubernetes(ctx, snap, k8s)
+	return persist.RestoreAllWithFactory(ctx, snap, targets, ensure)
 }
 
 // closeProviders closes each provider best-effort, stopping its background
@@ -1064,20 +1063,15 @@ func (a *App) snapshot() ([]byte, error) {
 	a.exportMu.RLock()
 	defer a.exportMu.RUnlock()
 
-	// Capture provider targets AND the Kubernetes data plane in one rebuildMu
-	// section (see the flusher save's note); exportSnapshot enforces the
-	// providers-before-Kubernetes ordering, shared with the flusher path so the
-	// two never drift.
 	a.rebuildMu.Lock()
 	cur, err := a.snapTargetsLocked()
-	k8s := a.k8s
 	a.rebuildMu.Unlock()
 
 	if err != nil {
 		return nil, err
 	}
 
-	snap, err := exportSnapshot(context.Background(), cur, k8s, true)
+	snap, err := persist.ExportAll(context.Background(), cur, persist.Options{IncludeAssets: true})
 	if err != nil {
 		return nil, err
 	}
@@ -1102,9 +1096,8 @@ func (a *App) restore(body []byte) error {
 	}
 
 	// restoreSnapshot captures the post-Rebuild targets under rebuildMu, creates
-	// any AWS region present in the snapshot but not yet live, restores every
-	// provider, and then the shared Kubernetes data plane against the SAME
-	// APIServer instance the fresh providers were wired to.
+	// any AWS region present in the snapshot but not yet live, and restores every
+	// provider, the Kubernetes data plane the fresh providers use among them.
 	if err := a.restoreSnapshot(context.Background(), &snap); err != nil {
 		return err
 	}
