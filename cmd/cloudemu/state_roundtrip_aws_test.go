@@ -59,7 +59,6 @@ func awsRows() []servetest.Case {
 		{
 			Name: "aws/lambda/layer-download", Create: layerDownloadCreate, Read: layerDownloadRead, Check: layerDownloadCheck,
 			Want: layerDownloadWant(),
-			Gap:  &servetest.Gap{Issues: []string{"def-lambda-layer-location"}, Symptom: layerDownloadSymptom},
 		},
 	}
 }
@@ -970,7 +969,8 @@ func layerRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetes
 
 	obs := servetest.Observed{}
 
-	if err := observe(obs, "layer", out, "ResultMetadata"); err != nil {
+	// Every read signs a new link to the zip.
+	if err := observe(obs, "layer", out, "ResultMetadata", "Content.Location"); err != nil {
 		return nil, err
 	}
 
@@ -1035,11 +1035,7 @@ func layerCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) error {
 	return nil
 }
 
-const (
-	layerDownloadName = "rt-layer-download"
-	// layerDownloadSymptom is how a GET of a link to a made-up host fails.
-	layerDownloadSymptom = "lookup cloudemu-mock"
-)
+const layerDownloadName = "rt-layer-download"
 
 func layerDownloadZip() ([]byte, error) {
 	return zipOf("python/downloaded.py", "def greet():\n    return 'downloaded'\n")

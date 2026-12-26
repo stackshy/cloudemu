@@ -6,6 +6,10 @@ import (
 	"testing"
 )
 
+// layerQuery is the query of a link to a layer version's zip.
+const layerQuery = "?X-Amz-Credential=cloudemu/20260101/us-east-1/lambda/aws4_request&X-Amz-Date=20260101T000000Z" +
+	"&X-Amz-SignedHeaders=host&X-Amz-Signature=00"
+
 func TestClassify(t *testing.T) {
 	cases := []struct {
 		method, target, host string
@@ -69,6 +73,9 @@ func TestClassify(t *testing.T) {
 			op: opRemoveLayerVersionPermission, route: routeLayers, name: "l", item: "2",
 		},
 		{method: "GET", target: "/2018-10-31/layers/l/other", op: opUnknown, route: routeLayers},
+		{method: "GET", target: "/snapshots/1/l/2" + layerQuery, op: opDownloadLayerVersion, route: routeLayerLocation},
+		{method: "HEAD", target: "/snapshots/1/l/2" + layerQuery, op: opDownloadLayerVersion, route: routeLayerLocation},
+		{method: "PUT", target: "/snapshots/1/l/2" + layerQuery, op: opUnknown, route: routeLayerLocation},
 
 		{method: "POST", target: "/2021-10-31/functions/f/url?Qualifier=prod", op: opCreateFunctionURLConfig, route: routeFunctionURL, name: "f", qualifier: "prod"},
 		{method: "GET", target: "/2021-10-31/functions/f/urls", op: opListFunctionURLConfigs, route: routeFunctionURL, name: "f"},

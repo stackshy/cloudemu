@@ -1,0 +1,74 @@
+{
+ "name": "Lane check",
+ "on": {
+  "push": {
+   "branches": [
+    "lane/**"
+   ]
+  }
+ },
+ "permissions": {
+  "contents": "read",
+  "actions": "read"
+ },
+ "jobs": {
+  "gen": {
+   "name": "gen",
+   "runs-on": "ubuntu-latest",
+   "timeout-minutes": 75,
+   "steps": [
+    {
+     "uses": "actions/checkout@v4",
+     "with": {
+      "fetch-depth": 0,
+      "persist-credentials": false
+     }
+    },
+    {
+     "uses": "actions/setup-go@v5",
+     "with": {
+      "go-version": "1.25",
+      "cache": false
+     }
+    },
+    {
+     "name": "make the tree equal to the lane",
+     "run": "cp -r .github/lane \"$RUNNER_TEMP/lane\"\ngit reset -q e6fc208141ade95802071a36db871d32bdea4884\nrm -rf .github/lane .github/workflows/lane.yml\ngit status --short | head -60"
+    },
+    {
+     "name": "run",
+     "run": "export PATH=\"$(go env GOPATH)/bin:$PATH\"\nbash \"$RUNNER_TEMP/lane/run.sh\" script \"$RUNNER_TEMP/lane/gen.sh\""
+    }
+   ]
+  },
+  "unit": {
+   "name": "unit",
+   "runs-on": "ubuntu-latest",
+   "timeout-minutes": 75,
+   "steps": [
+    {
+     "uses": "actions/checkout@v4",
+     "with": {
+      "fetch-depth": 0,
+      "persist-credentials": false
+     }
+    },
+    {
+     "uses": "actions/setup-go@v5",
+     "with": {
+      "go-version": "1.25",
+      "cache": false
+     }
+    },
+    {
+     "name": "make the tree equal to the lane",
+     "run": "cp -r .github/lane \"$RUNNER_TEMP/lane\"\ngit reset -q e6fc208141ade95802071a36db871d32bdea4884\nrm -rf .github/lane .github/workflows/lane.yml\ngit status --short | head -60"
+    },
+    {
+     "name": "run",
+     "run": "export PATH=\"$(go env GOPATH)/bin:$PATH\"\nbash \"$RUNNER_TEMP/lane/run.sh\" lines \"$RUNNER_TEMP/lane/unit.sh\""
+    }
+   ]
+  }
+ }
+}
