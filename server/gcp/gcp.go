@@ -563,6 +563,11 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 	lroH := lro.New(d.Operations, map[string]gcprest.ResultRenderer{
 		sdrv.FunctionOperationService:   cloudfunctions.OperationRenderer{},
 		cloudrundriver.OperationService: cloudrunsrv.OperationRenderer{},
+
+		crdriver.ArtifactRegistryOperationService: artifactregistry.OperationRenderer{},
+		ebdriver.EventarcOperationService:         eventarc.OperationRenderer{},
+		cachedriver.RedisOperationService:         memorystoresrv.OperationRenderer{},
+		rdbdriver.AlloyDBOperationService:         alloydbsrv.OperationRenderer{},
 	})
 	lroH.SetOperationRegistry(opsReg)
 	hs = append(hs, lroH)
@@ -1068,7 +1073,6 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 	// owns (see alloydb/shared.go and gke/shared.go).
 	if d.AlloyDB != nil {
 		alloyH := alloydbsrv.New(d.AlloyDB)
-		alloyH.SetOperationRegistry(opsReg)
 
 		if d.GKE != nil {
 			alloyH.SetSharedPath(gkeNamer{m: d.GKE})
@@ -1111,7 +1115,6 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 	// among the /v1/projects/ family, before Firestore's catch-all.
 	if d.ArtifactRegistry != nil {
 		arH := artifactregistry.New(d.ArtifactRegistry)
-		arH.SetOperationRegistry(opsReg)
 		arH.SetIAMStore(d.ResourceIAM)
 		hs = append(hs, arH)
 	}
@@ -1129,10 +1132,8 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 	var eaH *eventarc.Handler
 
 	if d.Eventarc != nil {
-		eaH = eventarc.New(d.Eventarc)
-		eaH.SetOperationRegistry(opsReg)
+		eaH = eventarc.New(d.Eventarc, d.Clock)
 		eaH.SetIAMStore(d.ResourceIAM)
-		eaH.SetClock(d.Clock)
 
 		// Destination validation: a trigger create/patch is rejected when it
 		// names a Cloud Function / Cloud Run service that doesn't exist,
@@ -1210,7 +1211,6 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 	if d.Memorystore != nil {
 		msH := memorystoresrv.New(d.Memorystore)
 		msH.SetSharedPath()
-		msH.SetOperationRegistry(opsReg)
 		hs = append(hs, msH)
 	}
 

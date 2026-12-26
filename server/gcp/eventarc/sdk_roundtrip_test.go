@@ -3,7 +3,9 @@ package eventarc_test
 import (
 	"context"
 	"errors"
+	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	eventarc "google.golang.org/api/eventarc/v1"
@@ -23,7 +25,9 @@ func newEventarcService(t *testing.T) *eventarc.Service {
 	t.Helper()
 
 	cloud := cloudemu.NewGCP()
-	srv := gcpserver.New(gcpserver.Drivers{Eventarc: cloud.Eventarc, ResourceIAM: cloud.ResourceIAM})
+	srv := gcpserver.New(gcpserver.Drivers{
+		Eventarc: cloud.Eventarc, ResourceIAM: cloud.ResourceIAM, Operations: cloud.Operations,
+	})
 
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
@@ -330,5 +334,33 @@ func TestSDKEventarcListPagination(t *testing.T) {
 
 	if len(second.Triggers) != 1 {
 		t.Fatalf("page 2 = %d triggers, want 1", len(second.Triggers))
+	}
+}
+
+// TestUnknownOperationIs404: the shared registry answers the poll of the
+// operation a create returned, and a name no call was given is 404 NOT_FOUND.
+func TestUnknownOperationIs404(t *testing.T) {
+	svc := newEventarcService(t)
+
+	op, err := svc.Projects.Locations.Channels.Create(parent(), &eventarc.Channel{}).
+		ChannelId("polled").Context(t.Context()).Do()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	polled, err := svc.Projects.Locations.Operations.Get(op.Name).Context(t.Context()).Do()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !polled.Done || polled.Name != op.Name || len(polled.Response) == 0 {
+		t.Errorf("poll = %+v, want %s done with its response", polled, op.Name)
+	}
+
+	_, err = svc.Projects.Locations.Operations.Get(parent() + "/operations/never-created").Context(t.Context()).Do()
+
+	var apiErr *googleapi.Error
+	if !errors.As(err, &apiErr) || apiErr.Code != http.StatusNotFound || !strings.Contains(apiErr.Body, `"status":"NOT_FOUND"`) {
+		t.Errorf("poll of an unknown operation = %v, want 404 NOT_FOUND", err)
 	}
 }

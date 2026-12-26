@@ -3,6 +3,7 @@ package alloydb_test
 import (
 	"context"
 	"errors"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -12,9 +13,9 @@ import (
 	"google.golang.org/api/googleapi"
 	"google.golang.org/api/option"
 
+	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
-	alloyprov "github.com/stackshy/cloudemu/v2/providers/gcp/alloydb"
-	alloysrv "github.com/stackshy/cloudemu/v2/server/gcp/alloydb"
+	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
 const (
@@ -22,15 +23,24 @@ const (
 	testLocation = "us-central1"
 )
 
-func newSDKClient(t *testing.T) *alloydb.Service {
+// newServer serves AlloyDB and its operations, with region as the provider's
+// default.
+func newServer(t *testing.T, region string) *httptest.Server {
 	t.Helper()
 
 	fc := config.NewFakeClock(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
-	opts := config.NewOptions(config.WithClock(fc), config.WithRegion(testLocation), config.WithProjectID(testProject))
+	cloud := cloudemu.NewGCP(config.WithClock(fc), config.WithRegion(region), config.WithProjectID(testProject))
 
-	h := alloysrv.New(alloyprov.New(opts))
-	ts := httptest.NewServer(h)
+	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{AlloyDB: cloud.AlloyDB, Operations: cloud.Operations, Clock: fc}))
 	t.Cleanup(ts.Close)
+
+	return ts
+}
+
+func newSDKClient(t *testing.T) *alloydb.Service {
+	t.Helper()
+
+	ts := newServer(t, testLocation)
 
 	svc, err := alloydb.NewService(context.Background(),
 		option.WithEndpoint(ts.URL),
@@ -457,10 +467,7 @@ func TestSDKAlloyDBClusterMetadata(t *testing.T) {
 }
 
 func TestAlloyDBRawGetPromoteRejected(t *testing.T) {
-	fc := config.NewFakeClock(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
-	opts := config.NewOptions(config.WithClock(fc), config.WithRegion(testLocation), config.WithProjectID(testProject))
-	ts := httptest.NewServer(alloysrv.New(alloyprov.New(opts)))
-	t.Cleanup(ts.Close)
+	ts := newServer(t, testLocation)
 
 	// A GET on the :promote custom method must not trigger the state change.
 	resp, err := ts.Client().Get(ts.URL + "/v1/" + parent() + "/clusters/c1:promote")
@@ -500,5 +507,35 @@ func TestSDKAlloyDBBackupReadBack(t *testing.T) {
 	if got.ClusterName != cluster || got.Labels["env"] != "prod" || got.CreateTime != "2025-01-01T00:00:00Z" {
 		t.Errorf("backup = clusterName %q labels %v createTime %q, want %q, env=prod and the create time",
 			got.ClusterName, got.Labels, got.CreateTime, cluster)
+	}
+}
+
+// TestUnknownOperationIs404: the shared registry answers the poll of the
+// operation a create returned, and a name no call was given is 404 NOT_FOUND.
+func TestUnknownOperationIs404(t *testing.T) {
+	svc := newSDKClient(t)
+
+	op, err := svc.Projects.Locations.Clusters.Create(parent(), &alloydb.Cluster{
+		InitialUser:   &alloydb.UserPassword{User: "postgres", Password: "pw"},
+		NetworkConfig: &alloydb.NetworkConfig{Network: "projects/demo/global/networks/default"},
+	}).ClusterId("polled").Context(t.Context()).Do()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	polled, err := svc.Projects.Locations.Operations.Get(op.Name).Context(t.Context()).Do()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !polled.Done || polled.Name != op.Name || len(polled.Response) == 0 {
+		t.Errorf("poll = %+v, want %s done with its response", polled, op.Name)
+	}
+
+	_, err = svc.Projects.Locations.Operations.Get(parent() + "/operations/never-created").Context(t.Context()).Do()
+
+	var apiErr *googleapi.Error
+	if !errors.As(err, &apiErr) || apiErr.Code != http.StatusNotFound || !strings.Contains(apiErr.Body, `"status":"NOT_FOUND"`) {
+		t.Errorf("poll of an unknown operation = %v, want 404 NOT_FOUND", err)
 	}
 }

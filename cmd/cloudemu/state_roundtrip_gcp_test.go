@@ -105,10 +105,7 @@ func gcpRows() []servetest.Case {
 			Name: "gcp/operation/cancel-delete", Create: cancelDeleteCreate, Read: cancelDeleteRead, Check: cancelDeleteCheck,
 			Want: cancelDeleteWant(),
 		},
-		{
-			Name: "gcp/operation/memorystore", Create: redisOpCreate, Read: redisOpRead, Want: redisOpWant(),
-			Gap: gcpOperationLost(),
-		},
+		{Name: "gcp/operation/memorystore", Create: redisOpCreate, Read: redisOpRead, Want: redisOpWant()},
 		{Name: "gcp/operation/spanner", Create: spannerOpCreate, Read: spannerOpRead, Want: spannerOpWant()},
 		{
 			Name: "gcp/bigtable/table-grpc", Clouds: []servetest.Cloud{servetest.GCPGRPC},
@@ -1631,12 +1628,6 @@ func cancelDeleteCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) e
 	}
 
 	return nil
-}
-
-// The handler keeps the operations of this service in a registry of its own,
-// so no snapshot has them.
-func gcpOperationLost() *servetest.Gap {
-	return &servetest.Gap{Issues: []string{"C1"}, Symptom: `operation .*404`}
 }
 
 // redisOpCreate starts a Memorystore create and keeps its operation.

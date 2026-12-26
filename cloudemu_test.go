@@ -9725,6 +9725,64 @@ func TestLibraryOperationsMatchServe(t *testing.T) {
 			},
 			want: `"name":"projects/p/databases/db"`,
 		},
+		{
+			name: "alloydb",
+			start: func(t *testing.T) (http.Handler, string) {
+				t.Helper()
+
+				p := NewGCP(config.WithProjectID("p"), config.WithRegion("l"))
+				if _, err := p.AlloyDB.CreateAlloyDBCluster(t.Context(), rdsdriver.AlloyDBClusterConfig{ID: "c", Location: "l"}); err != nil {
+					t.Fatal(err)
+				}
+
+				return gcpserver.NewFromProvider(p), "/v1/" + onlyOperation(t, p)
+			},
+			want: `"name":"projects/p/locations/l/clusters/c"`,
+		},
+		{
+			name: "artifactregistry",
+			start: func(t *testing.T) (http.Handler, string) {
+				t.Helper()
+
+				p := NewGCP(config.WithProjectID("p"), config.WithRegion("l"))
+				if _, err := p.ArtifactRegistry.CreateRepository(t.Context(), crdriver.RepositoryConfig{Name: "r"}); err != nil {
+					t.Fatal(err)
+				}
+
+				return gcpserver.NewFromProvider(p), "/v1/" + onlyOperation(t, p)
+			},
+			want: `"name":"projects/p/locations/l/repositories/r"`,
+		},
+		{
+			name: "eventarc",
+			start: func(t *testing.T) (http.Handler, string) {
+				t.Helper()
+
+				p := NewGCP()
+				ref := ebdriver.EventarcRef{Project: "p", Location: "l", Kind: ebdriver.EventarcChannel, ID: "ch"}
+
+				if _, err := p.Eventarc.CreateEventarcResource(t.Context(), ref, map[string]any{}, false); err != nil {
+					t.Fatal(err)
+				}
+
+				return gcpserver.NewFromProvider(p), "/v1/" + onlyOperation(t, p)
+			},
+			want: `"name":"projects/p/locations/l/channels/ch"`,
+		},
+		{
+			name: "memorystore",
+			start: func(t *testing.T) (http.Handler, string) {
+				t.Helper()
+
+				p := NewGCP(config.WithProjectID("p"), config.WithRegion("l"))
+				if _, err := p.Memorystore.CreateCache(t.Context(), cachedriver.CacheConfig{Name: "i", Engine: "redis"}); err != nil {
+					t.Fatal(err)
+				}
+
+				return gcpserver.NewFromProvider(p), "/v1/" + onlyOperation(t, p)
+			},
+			want: `"name":"projects/p/locations/l/instances/i"`,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv, poll := tc.start(t)
