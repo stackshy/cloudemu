@@ -348,6 +348,20 @@ func TestSDKGCPIAMKeyFileAndValidity(t *testing.T) {
 		t.Fatalf("validity window empty: after=%q before=%q", key.ValidAfterTime, key.ValidBeforeTime)
 	}
 
+	const wantNeverExpire = "9999-12-31T23:59:59Z"
+	if key.ValidBeforeTime != wantNeverExpire {
+		t.Fatalf("validBeforeTime = %q, want %q (default keys never expire)", key.ValidBeforeTime, wantNeverExpire)
+	}
+
+	got, err := svc.Projects.ServiceAccounts.Keys.Get(key.Name).Context(ctx).Do()
+	if err != nil {
+		t.Fatalf("Keys.Get: %v", err)
+	}
+
+	if got.ValidBeforeTime != wantNeverExpire {
+		t.Fatalf("Keys.Get validBeforeTime = %q, want %q", got.ValidBeforeTime, wantNeverExpire)
+	}
+
 	raw, err := base64.StdEncoding.DecodeString(key.PrivateKeyData)
 	if err != nil {
 		t.Fatalf("privateKeyData is not base64: %v", err)

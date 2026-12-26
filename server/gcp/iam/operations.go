@@ -26,8 +26,11 @@ const (
 	maxBodyBytes = 1 << 20
 
 	saUniqueIDDigits = 21 // real GCP service-account uniqueIds are 21-digit numerics
-	keyValidityYears = 10 // user-managed key default validity window
-	decimalBase      = 10 // base for the uniqueId digit-range math
+	keyValidityYears = 10 // X.509 certificate validity window
+	// neverExpireTime is the validBeforeTime Google assigns to user-managed
+	// service account keys created without an expiry policy.
+	neverExpireTime = "9999-12-31T23:59:59Z"
+	decimalBase     = 10 // base for the uniqueId digit-range math
 
 	saEtagBytes     = 9
 	saRevTag        = "cloudemu.rev"
@@ -928,11 +931,6 @@ func toKeyJSON(project, email, keyID, private, createdAt string, disabled bool) 
 		validAfter = time.Now().UTC().Format(time.RFC3339)
 	}
 
-	validBefore := validAfter
-	if t, err := time.Parse(time.RFC3339, validAfter); err == nil {
-		validBefore = t.AddDate(keyValidityYears, 0, 0).UTC().Format(time.RFC3339)
-	}
-
 	out := serviceAccountKey{
 		Name: "projects/" + project + "/serviceAccounts/" + email +
 			"/keys/" + keyID,
@@ -940,7 +938,7 @@ func toKeyJSON(project, email, keyID, private, createdAt string, disabled bool) 
 		KeyAlgorithm:    keyAlgRSA2048,
 		PrivateKeyData:  private,
 		ValidAfterTime:  validAfter,
-		ValidBeforeTime: validBefore,
+		ValidBeforeTime: neverExpireTime,
 		KeyOrigin:       "GOOGLE_PROVIDED",
 		Disabled:        disabled,
 	}
