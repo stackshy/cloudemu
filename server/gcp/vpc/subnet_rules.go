@@ -29,6 +29,12 @@ const (
 	purposePeerMigration        = "PEER_MIGRATION"
 
 	ipv6OnlyStackType = "IPV6_ONLY"
+
+	// The shortest and longest mask of a subnetwork's IPv4 range
+	// (cloud.google.com/vpc/docs/subnets#ipv4-ranges).
+	minSubnetPrefixLen = 4
+	maxSubnetPrefixLen = 29
+	subnetMaskDetail   = "Must be an IPv4 range with a mask from /4 to /29."
 )
 
 // subnetGeneration returns the mutation counter of a subnetwork: it starts at
@@ -75,13 +81,27 @@ func subnetRole(tags map[string]string) string {
 // depend on other resources: range syntax, purpose, stack type and role.
 func checkSubnetBody(w http.ResponseWriter, req *subnetworkRequest) bool {
 	if req.IPCIDRRange != "" {
-		if _, ok := parseCIDR(req.IPCIDRRange); !ok {
+		n, ok := parseCIDR(req.IPCIDRRange)
+		if !ok {
 			writeInvalidField(w, "resource.ipCidrRange", req.IPCIDRRange, "Invalid CIDR range.")
+			return false
+		}
+
+		if !validSubnetMask(n) {
+			writeInvalidField(w, "resource.ipCidrRange", req.IPCIDRRange, subnetMaskDetail)
 			return false
 		}
 	}
 
 	return checkSubnetEnums(w, req) && checkSubnetRole(w, req.Role, req.Purpose)
+}
+
+// validSubnetMask reports whether n is an IPv4 range of a size a subnetwork may
+// have, as a primary or a secondary range.
+func validSubnetMask(n *net.IPNet) bool {
+	ones, bits := n.Mask.Size()
+
+	return bits == ipv4Bits && ones >= minSubnetPrefixLen && ones <= maxSubnetPrefixLen
 }
 
 // checkSubnetEnums rejects a purpose or stackType that the compute API does not
@@ -239,7 +259,7 @@ func (h *Handler) checkPeeringRanges(ctx context.Context, self *netdriver.VPCInf
 }
 
 // ownCandidates parses a subnetwork's own ranges and rejects a malformed
-// secondary range, a duplicate or empty range name, or ranges overlapping each
+// or wrongly sized secondary range, a duplicate or empty range name, or ranges overlapping each
 // other.
 func ownCandidates(primary string, secondary []secondaryRange) ([]candidate, error) {
 	var mine []candidate
@@ -250,10 +270,15 @@ func ownCandidates(primary string, secondary []secondaryRange) ([]candidate, err
 
 	names := map[string]bool{}
 
-	for _, s := range secondary {
+	for i, s := range secondary {
 		n, ok := parseCIDR(s.IPCIDRRange)
 		if !ok {
 			return nil, cerrors.Newf(cerrors.InvalidArgument, "Invalid secondary IpCidrRange: %s.", s.IPCIDRRange)
+		}
+
+		if !validSubnetMask(n) {
+			return nil, cerrors.Newf(cerrors.InvalidArgument,
+				"Invalid value for field 'resource.secondaryIpRanges[%d].ipCidrRange': '%s'. %s", i, s.IPCIDRRange, subnetMaskDetail)
 		}
 
 		if s.RangeName == "" || names[s.RangeName] {

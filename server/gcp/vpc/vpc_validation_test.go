@@ -482,3 +482,60 @@ func TestSubnetEnumValidation(t *testing.T) {
 		reject("patch", field, st, b)
 	}
 }
+
+// TestSubnetPrefixLength (GCP-111): an IPv4 range of a subnetwork has a mask
+// between /4 and /29, whether it is the primary range, a secondary range or the
+// range of an expansion.
+func TestSubnetPrefixLength(t *testing.T) {
+	ts := newGCPNetServer(t)
+
+	const (
+		subnets  = "regions/us-central1/subnetworks"
+		network  = `"network":"global/networks/n1"`
+		primary  = "'resource.ipCidrRange': "
+		pods     = "'resource.secondaryIpRanges[1].ipCidrRange': "
+		maskHint = "/4 to /29"
+	)
+
+	st, b := rawCall(t, ts, "POST", "global/networks", `{"name":"n1","autoCreateSubnetworks":false}`)
+	wantCode(t, "seed network", st, 200, b)
+
+	reject := func(method, path, body, want string) {
+		t.Helper()
+
+		st, b := rawCall(t, ts, method, path, body)
+		if msg := errMessage(b); st != 400 || !strings.Contains(msg, want) || !strings.Contains(msg, maskHint) {
+			t.Errorf("%s %s: status %d message %q, want 400 with %s and %s", method, body, st, msg, want, maskHint)
+		}
+	}
+
+	secondary := func(cidr string) string {
+		return `"secondaryIpRanges":[{"rangeName":"ok","ipCidrRange":"10.60.0.0/29"},{"rangeName":"pods","ipCidrRange":"` + cidr + `"}]`
+	}
+
+	for _, cidr := range []string{"10.29.0.0/32", "10.29.0.0/31", "10.29.0.0/30", "0.0.0.0/3", "fd20::/64"} {
+		reject("POST", subnets, `{"name":"bad",`+network+`,"ipCidrRange":"`+cidr+`"}`, primary+"'"+cidr+"'")
+		reject("POST", subnets, `{"name":"bad",`+network+`,"ipCidrRange":"10.40.0.0/24",`+secondary(cidr)+`}`, pods+"'"+cidr+"'")
+	}
+
+	st, b = rawCall(t, ts, "GET", subnets+"/bad", "")
+	wantCode(t, "get a rejected subnetwork", st, 404, b)
+
+	st, b = rawCall(t, ts, "POST", subnets, `{"name":"small",`+network+`,"ipCidrRange":"10.29.0.0/29",`+secondary("10.61.0.0/29")+`}`)
+	wantCode(t, "insert /29", st, 200, b)
+
+	st, b = rawCall(t, ts, "POST", "global/networks", `{"name":"n2","autoCreateSubnetworks":false}`)
+	wantCode(t, "second network", st, 200, b)
+
+	st, b = rawCall(t, ts, "POST", subnets, `{"name":"big","network":"global/networks/n2","ipCidrRange":"240.0.0.0/4"}`)
+	wantCode(t, "insert /4", st, 200, b)
+
+	_, got := rawCall(t, ts, "GET", subnets+"/small", "")
+	fingerprint, _ := got["fingerprint"].(string)
+
+	reject("PATCH", subnets+"/small", `{"fingerprint":"`+fingerprint+`",`+secondary("10.62.0.0/30")+`}`, pods+"'10.62.0.0/30'")
+	reject("POST", subnets+"/small/expandIpCidrRange", `{"ipCidrRange":"0.0.0.0/3"}`, "'ipCidrRange': '0.0.0.0/3'")
+
+	st, b = rawCall(t, ts, "POST", subnets+"/small/expandIpCidrRange", `{"ipCidrRange":"10.29.0.0/28"}`)
+	wantCode(t, "expand to /28", st, 200, b)
+}

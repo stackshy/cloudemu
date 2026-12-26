@@ -1078,14 +1078,19 @@ func (h *Handler) expandSubnetIPCIDR(w http.ResponseWriter, r *http.Request, rp 
 
 // checkExpandedRange validates the new primary range of an expansion: it must
 // strictly contain the current one (expandIpCidrRange only grows a range), be a
-// network-aligned range, and not overlap any other range of the network.
+// network-aligned range of a valid size, and not overlap any other range of the network.
 func (h *Handler) checkExpandedRange(ctx context.Context, s *netdriver.SubnetInfo, cidr string) error {
 	if err := validateSuperset(s.CIDRBlock, cidr); err != nil {
 		return err
 	}
 
-	if _, ok := parseCIDR(cidr); !ok {
+	n, ok := parseCIDR(cidr)
+	if !ok {
 		return cerrors.Newf(cerrors.InvalidArgument, "Invalid value for field 'ipCidrRange': '%s'. Invalid CIDR range.", cidr)
+	}
+
+	if !validSubnetMask(n) {
+		return cerrors.Newf(cerrors.InvalidArgument, "Invalid value for field 'ipCidrRange': '%s'. %s", cidr, subnetMaskDetail)
 	}
 
 	var secondary []secondaryRange
