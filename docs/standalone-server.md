@@ -172,7 +172,7 @@ cloudemu snapshot delete baseline
 ```
 
 Each snapshot is one JSON file under `~/.cloudemu/snapshots/<name>.json` (change
-the directory with `--home`). You can read it, diff it and share it: copy the file
+the directory with `--home`). You can read it and share it: copy the file
 to a teammate and `snapshot load` gives them the same state.
 
 `save` and `load` talk to the running server's control plane, so they need the

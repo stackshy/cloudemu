@@ -1,11 +1,11 @@
 package persist_test
 
 import (
-	"encoding/json"
 	"testing"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/persist"
+	"github.com/stackshy/cloudemu/v2/persist/persisttest"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
@@ -50,25 +50,15 @@ func TestOCIProviderRoundTripPreservesCrossRefs(t *testing.T) {
 	}
 
 	// Export the whole OCI provider and restore into a completely fresh one.
-	snap, err := persist.ExportAll(ctx,
+	snap, err := persisttest.Export(ctx,
 		map[string]persist.Services{"oci": snapServices(t, src)}, persist.Options{})
 	if err != nil {
-		t.Fatalf("ExportAll: %v", err)
-	}
-
-	raw, err := json.Marshal(snap)
-	if err != nil {
-		t.Fatalf("marshal snapshot: %v", err)
-	}
-
-	var got persist.Snapshot
-	if err = json.Unmarshal(raw, &got); err != nil {
-		t.Fatalf("unmarshal snapshot: %v", err)
+		t.Fatalf("export: %v", err)
 	}
 
 	dst := cloudemu.NewOCI()
-	if err = persist.RestoreAll(ctx, &got, map[string]persist.Services{"oci": snapServices(t, dst)}); err != nil {
-		t.Fatalf("RestoreAll: %v", err)
+	if err = persisttest.Restore(ctx, snap, map[string]persist.Services{"oci": snapServices(t, dst)}); err != nil {
+		t.Fatalf("restore: %v", err)
 	}
 
 	// The subnet keeps its OCID and its VCNID cross-reference resolves to the

@@ -1028,15 +1028,17 @@ func eksChurn(inst *servetest.Instance) churnStep {
 func everyClusterHasDataPlane(state []byte) error {
 	var snap struct {
 		Providers map[string]struct {
-			Services struct {
-				EKS struct {
+			EKS struct {
+				State struct {
 					Clusters map[string]json.RawMessage `json:"clusters"`
 					K8sUIDs  map[string]string          `json:"k8sUids"`
-				} `json:"eks"`
-				DataPlane struct {
+				} `json:"state"`
+			} `json:"eks"`
+			DataPlane struct {
+				State struct {
 					Clusters map[string]json.RawMessage `json:"clusters"`
-				} `json:"dataplane"`
-			} `json:"services"`
+				} `json:"state"`
+			} `json:"dataplane"`
 		} `json:"providers"`
 	}
 
@@ -1044,7 +1046,7 @@ func everyClusterHasDataPlane(state []byte) error {
 		return err
 	}
 
-	eks, plane := snap.Providers["aws@"+awsRegion].Services.EKS, snap.Providers["kubernetes"].Services.DataPlane
+	eks, plane := snap.Providers["aws@"+awsRegion].EKS.State, snap.Providers["kubernetes"].DataPlane.State
 
 	for name := range eks.Clusters {
 		uid := eks.K8sUIDs[name]

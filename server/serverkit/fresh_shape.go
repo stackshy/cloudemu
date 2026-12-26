@@ -2,7 +2,6 @@ package serverkit
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -18,7 +17,7 @@ var errNotRunning = errors.New("not running, and the snapshot holds state for it
 
 // stoppedFailures returns one failure per section of dropped that is not
 // empty: a service of it has another shape than in a fresh provider.
-func (a *App) stoppedFailures(ctx context.Context, dropped map[string]persist.ProviderState) []error {
+func (a *App) stoppedFailures(ctx context.Context, dropped map[string]persist.Segments) []error {
 	var failures []error
 
 	for _, key := range slices.Sorted(maps.Keys(dropped)) {
@@ -31,8 +30,8 @@ func (a *App) stoppedFailures(ctx context.Context, dropped map[string]persist.Pr
 
 		var held []string
 
-		for _, svc := range slices.Sorted(maps.Keys(dropped[key].Services)) {
-			if want, ok := fresh[svc]; !ok || persist.Shape(dropped[key].Services[svc]) != want {
+		for _, svc := range slices.Sorted(maps.Keys(dropped[key])) {
+			if want, ok := fresh[svc]; !ok || persist.Shape(dropped[key][svc]) != want {
 				held = append(held, svc)
 			}
 		}
@@ -62,7 +61,7 @@ func (a *App) freshShape(ctx context.Context, key string) (map[string]string, er
 }
 
 // freshServices exports a provider built for it, without engines.
-func (a *App) freshServices(ctx context.Context, key string) (map[string]json.RawMessage, error) {
+func (a *App) freshServices(ctx context.Context, key string) (persist.Segments, error) {
 	var sel []string
 	if key != backendK8s {
 		sel = []string{sectionOf(key)}
@@ -87,7 +86,15 @@ func (a *App) freshServices(ctx context.Context, key string) (map[string]json.Ra
 		}
 	}
 
-	ps, err := persist.Export(ctx, services, persist.Options{})
+	frozen, err := persist.Freeze(ctx, map[string]persist.Services{key: services}, persist.Options{}, a.clock, 0)
+	if err != nil {
+		return nil, err
+	}
 
-	return ps.Services, err
+	fresh, err := frozen.Capture(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	return fresh.Providers[key], nil
 }

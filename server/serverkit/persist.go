@@ -17,23 +17,34 @@ import (
 func (a *App) fillFromStateFile(ctx context.Context, set *providerSet) error {
 	path := a.cfg.StateFile
 
-	snap, err := persist.ReadFile(path)
+	state, err := readStateFile(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) || emptyFile(path) {
 			return nil // first run, nothing to restore
 		}
 
-		return fmt.Errorf("restore persisted state: %w: move or delete it to start empty", err)
+		return fmt.Errorf("restore persisted state: state file %s: %w; the file was not changed: move or delete it to start empty",
+			path, err)
 	}
 
-	a.dropStopped(&snap)
+	kept, _ := a.dropStopped(state)
 
-	if err := set.restoreInto(ctx, &snap); err != nil {
+	if err := set.restoreInto(ctx, kept); err != nil {
 		return fmt.Errorf("restore persisted state: state file %s: %w; the file was not changed: move or delete it to start empty",
 			path, err)
 	}
 
 	return nil
+}
+
+func readStateFile(path string) (*persist.Capture, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+
+	return persist.ReadBundle(f)
 }
 
 // emptyFile reports whether path is a regular file of zero bytes.

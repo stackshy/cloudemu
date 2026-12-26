@@ -4,12 +4,13 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"slices"
 	"sync"
 )
 
-// PageChunkSize is the most bytes an edit (WriteAt, Zero, Append) puts in one
-// chunk, so a small write copies one chunk and not the whole object.
+// PageChunkSize is the most bytes NewBody and an edit (WriteAt, Zero, Append) put
+// in one chunk, so a small write copies one chunk and not the whole object.
 const PageChunkSize = 4 << 20
 
 // Chunk is a run of bytes that never changes. Bodies share chunks, and a
@@ -35,6 +36,13 @@ func (c *Chunk) Len() int { return len(c.data) }
 // and kept.
 func (c *Chunk) Digest() string { return c.digest() }
 
+// WriteTo writes the bytes of c to w.
+func (c *Chunk) WriteTo(w io.Writer) (int64, error) {
+	n, err := w.Write(c.data)
+
+	return int64(n), err
+}
+
 // MarshalJSON writes the bytes as a base64 string.
 func (c *Chunk) MarshalJSON() ([]byte, error) { return json.Marshal(c.data) }
 
@@ -58,13 +66,19 @@ type Body struct {
 	size   int64
 }
 
-// NewBody returns a Body holding a copy of b in one chunk.
+// NewBody returns a Body holding a copy of b, in chunks of PageChunkSize, so
+// nothing that saves or restores it needs a buffer for a whole large object.
 func NewBody(b []byte) Body {
 	if len(b) == 0 {
 		return Body{}
 	}
 
-	return BodyFromChunks([]*Chunk{newChunk(slices.Clone(b))})
+	cs := make([]*Chunk, 0, (len(b)+PageChunkSize-1)/PageChunkSize)
+	for piece := range slices.Chunk(slices.Clone(b), PageChunkSize) {
+		cs = append(cs, newChunk(piece))
+	}
+
+	return BodyFromChunks(cs)
 }
 
 // BodyFromChunks returns the Body made of cs in order.
@@ -139,7 +153,7 @@ func (b Body) Append(p []byte) Body {
 	if n := len(cs); n > 0 && cs[n-1].Len()+len(p) <= PageChunkSize {
 		cs[n-1] = newChunk(slices.Concat(cs[n-1].data, p))
 	} else {
-		cs = append(cs, newChunk(slices.Clone(p)))
+		cs = append(cs, NewBody(p).chunks...)
 	}
 
 	return Body{chunks: cs, size: b.size + int64(len(p))}

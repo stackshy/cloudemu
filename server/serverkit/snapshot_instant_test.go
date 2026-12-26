@@ -1,6 +1,7 @@
 package serverkit
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -43,7 +44,7 @@ func TestSnapshotIsOneInstant(t *testing.T) {
 			written <- nil
 		}()
 
-		data, err := app.snapshot()
+		data, err := bundleOf(app)
 		if err == nil {
 			err = sameNames(data)
 		}
@@ -76,7 +77,7 @@ func writeEverywhere(app *App, cluster, name string) error {
 // sameNames reports an error when a part of the snapshot holds fewer or more
 // of the names than another one.
 func sameNames(data []byte) error {
-	snap, err := persist.Decode(data)
+	snap, err := persist.ReadBundle(bytes.NewReader(data))
 	if err != nil {
 		return err
 	}

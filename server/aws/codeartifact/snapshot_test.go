@@ -10,6 +10,7 @@ import (
 	catypes "github.com/aws/aws-sdk-go-v2/service/codeartifact/types"
 
 	"github.com/stackshy/cloudemu/v2/persist"
+	"github.com/stackshy/cloudemu/v2/persist/persisttest"
 )
 
 // TestAssetBytesSurviveProviderRestore publishes an asset, restores the
@@ -27,7 +28,7 @@ func TestAssetBytesSurviveProviderRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	snap, err := persist.Export(ctx, from, persist.Options{IncludeAssets: true})
+	snap, err := persisttest.Save(ctx, from, persist.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatalf("export: %v", err)
 	}
@@ -37,7 +38,7 @@ func TestAssetBytesSurviveProviderRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := persist.Restore(ctx, to, &snap); err != nil {
+	if err := persisttest.Load(ctx, to, snap); err != nil {
 		t.Fatalf("restore: %v", err)
 	}
 

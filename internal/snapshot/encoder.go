@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 )
@@ -15,8 +16,9 @@ var (
 
 // Encoder collects what one Frozen writes.
 type Encoder struct {
-	state  json.RawMessage
-	bodies BodyTable
+	state   json.RawMessage
+	bodies  BodyTable
+	digests []string // of every chunk of Body, in any order and with doubles
 }
 
 // State marshals v as the service's state.
@@ -39,6 +41,8 @@ func (e *Encoder) State(v any) error {
 // already.
 func (e *Encoder) Body(b memstore.Body) {
 	for _, c := range b.Chunks() {
+		e.digests = append(e.digests, c.Digest())
+
 		if _, ok := e.bodies[c.Digest()]; !ok {
 			e.bodies[c.Digest()] = c
 		}
@@ -57,7 +61,9 @@ func Encode(ctx context.Context, f Frozen, bodies BodyTable) (Segment, error) {
 		return Segment{}, errNoState
 	}
 
-	return Segment{State: e.state, Bodies: bodies}, nil
+	slices.Sort(e.digests)
+
+	return Segment{State: e.state, Bodies: bodies, Digests: slices.Compact(e.digests)}, nil
 }
 
 // marshal encodes v. A RawMessage is JSON already, so it is not encoded again.

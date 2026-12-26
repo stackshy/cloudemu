@@ -387,14 +387,14 @@ func fcmRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.
 	var snap struct {
 		Providers struct {
 			GCP struct {
-				Services struct {
-					FCM struct {
+				FCM struct {
+					State struct {
 						Topics map[string]struct {
 							Info     map[string]any   `json:"info"`
 							Messages []map[string]any `json:"messages"`
 						} `json:"topics"`
-					} `json:"fcm"`
-				} `json:"services"`
+					} `json:"state"`
+				} `json:"fcm"`
 			} `json:"gcp"`
 		} `json:"providers"`
 	}
@@ -403,7 +403,7 @@ func fcmRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.
 		return nil, err
 	}
 
-	for _, topic := range snap.Providers.GCP.Services.FCM.Topics {
+	for _, topic := range snap.Providers.GCP.FCM.State.Topics {
 		for _, m := range topic.Messages {
 			if m["ID"] != r["message"] {
 				continue

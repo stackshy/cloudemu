@@ -3,7 +3,6 @@ package serverkit
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -13,7 +12,6 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/internal/enginetest"
-	"github.com/stackshy/cloudemu/v2/persist"
 )
 
 func newTestApp(t *testing.T, cfg Config) *App {
@@ -57,12 +55,7 @@ func TestEnginesKeptOnResetAndRestore(t *testing.T) {
 	}
 
 	// A snapshot restore replaces the state too, so it resets too.
-	snap := persist.Snapshot{Format: persist.Format, FormatVersion: persist.FormatVersion}
-	body, err := json.Marshal(snap)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := app.restore(body); err != nil {
+	if _, err := app.restore(bytes.NewReader(emptyBundle(t))); err != nil {
 		t.Fatalf("restore: %v", err)
 	}
 	if n, closed := rec.Count("cache.ResetEngine"), rec.Count("cache.Close"); n != 2 || closed != 0 {
@@ -144,9 +137,7 @@ func TestRestoreIsDestructive(t *testing.T) {
 
 	// Restore an empty (but schema-valid) snapshot: the pre-existing bucket must
 	// be gone.
-	snap := persist.Snapshot{Format: persist.Format, FormatVersion: persist.FormatVersion}
-	body, _ := json.Marshal(snap)
-	if _, err := app.restore(body); err != nil {
+	if _, err := app.restore(bytes.NewReader(emptyBundle(t))); err != nil {
 		t.Fatalf("restore: %v", err)
 	}
 

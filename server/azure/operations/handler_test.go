@@ -23,6 +23,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/persist"
+	"github.com/stackshy/cloudemu/v2/persist/persisttest"
 	azureprovider "github.com/stackshy/cloudemu/v2/providers/azure"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 	"github.com/stackshy/cloudemu/v2/server/azure/operations"
@@ -90,12 +91,12 @@ func (s *restartable) restart() {
 		s.t.Fatal(err)
 	}
 
-	snap, err := persist.ExportAll(s.t.Context(), map[string]persist.Services{"azure": src}, persist.Options{})
+	snap, err := persisttest.Export(s.t.Context(), map[string]persist.Services{"azure": src}, persist.Options{})
 	if err != nil {
 		s.t.Fatal(err)
 	}
 
-	if err := persist.RestoreAll(s.t.Context(), &snap, map[string]persist.Services{"azure": dst}); err != nil {
+	if err := persisttest.Restore(s.t.Context(), snap, map[string]persist.Services{"azure": dst}); err != nil {
 		s.t.Fatal(err)
 	}
 

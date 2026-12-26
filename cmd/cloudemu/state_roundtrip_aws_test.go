@@ -749,9 +749,7 @@ func activeQueuesCheck(ctx context.Context, e *servetest.Env, _ servetest.Ref) e
 		return err
 	}
 
-	now := time.Now()
-
-	if state, err = servetest.ShiftTimes(state, now, now.Add(-time.Minute-time.Second)); err != nil {
+	if state, err = minuteOld(ctx, state); err != nil {
 		return err
 	}
 

@@ -18,6 +18,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/persist"
+	"github.com/stackshy/cloudemu/v2/persist/persisttest"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -45,7 +46,7 @@ func TestServiceBusAndQueueStorageBothRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ps, err := persist.Export(ctx, srcServices, persist.Options{})
+	ps, err := persisttest.Save(ctx, srcServices, persist.Options{})
 	if err != nil {
 		t.Fatalf("export: %v", err)
 	}
@@ -57,7 +58,7 @@ func TestServiceBusAndQueueStorageBothRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := persist.Restore(ctx, dstServices, &ps); err != nil {
+	if err := persisttest.Load(ctx, dstServices, ps); err != nil {
 		t.Fatalf("restore: %v", err)
 	}
 

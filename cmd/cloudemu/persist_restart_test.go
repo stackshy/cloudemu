@@ -28,6 +28,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/persist"
+	"github.com/stackshy/cloudemu/v2/persist/persisttest"
 )
 
 const (
@@ -233,9 +234,7 @@ func persistRefusesOtherSchemas(t *testing.T, on servetest.Option) error {
 
 // persistRefusesTruncatedFile is P03: the first half of a valid state file.
 func persistRefusesTruncatedFile(t *testing.T, on servetest.Option) error {
-	snap := persist.Snapshot{Format: persist.Format, FormatVersion: persist.FormatVersion, Meta: &persist.Meta{Name: "p03"}}
-
-	valid, err := json.MarshalIndent(snap, "", "  ")
+	valid, err := persisttest.Bundle(t.Context(), &persist.Capture{Meta: persist.Meta{Name: "p03"}})
 	if err != nil {
 		return err
 	}
@@ -292,7 +291,7 @@ func persistRefusesBadServices(t *testing.T, on servetest.Option) error {
 		return err
 	}
 
-	corrupt, err := editServices(export, awsUSEast1, func(s map[string]json.RawMessage) { s["sqs"] = json.RawMessage(corruptState) })
+	corrupt, err := editServices(t.Context(), export, awsUSEast1, func(s persist.Segments) { s["sqs"] = json.RawMessage(corruptState) })
 	if err != nil {
 		return err
 	}
@@ -301,14 +300,7 @@ func persistRefusesBadServices(t *testing.T, on servetest.Option) error {
 		return fmt.Errorf("corrupt sqs: %w", err)
 	}
 
-	var snap persist.Snapshot
-	if err := json.Unmarshal(export, &snap); err != nil {
-		return err
-	}
-
-	snap.Bodies = nil
-
-	bodiless, err := json.Marshal(snap)
+	bodiless, err := withoutBodies(t.Context(), export)
 	if err != nil {
 		return err
 	}

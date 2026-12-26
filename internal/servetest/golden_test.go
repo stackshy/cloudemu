@@ -31,15 +31,15 @@ func TestContainsReportsMissingRetypedAndChanged(t *testing.T) {
 }
 
 func TestKeyPathsAbstractsNamesAndIDs(t *testing.T) {
-	a := `{"format":"f","providers":{"aws":{"services":{"s3":{"bucket-1":{"Name":"x","Tags":[{"k":"v"}]}}}}}}`
-	b := `{"format":"g","providers":{"aws":{"services":{"s3":{"other-2":{"Name":"y","Tags":[]}}}}}}`
+	a := `{"format":"f","providers":{"aws":{"s3":{"state":{"bucket-1":{"Name":"x","Tags":[{"k":"v"}]}}}}}}`
+	b := `{"format":"g","providers":{"aws":{"s3":{"state":{"other-2":{"Name":"y","Tags":[]}}}}}}`
 
 	pa, err := KeyPaths([]byte(a))
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if !slices.Contains(pa, "/providers/aws/services/*/*/Name string") || !slices.Contains(pa, "/providers/aws/services/*/*/Tags/[]/k string") {
+	if !slices.Contains(pa, "/providers/aws/*/state/*/Name string") || !slices.Contains(pa, "/providers/aws/*/state/*/Tags/[]/k string") {
 		t.Fatalf("KeyPaths = %q", pa)
 	}
 
@@ -52,7 +52,7 @@ func TestKeyPathsAbstractsNamesAndIDs(t *testing.T) {
 		t.Fatal("KeyPaths ignored the element shape of Tags")
 	}
 
-	pb = append(pb, "/providers/aws/services/*/*/Tags/[] object", "/providers/aws/services/*/*/Tags/[]/k string")
+	pb = append(pb, "/providers/aws/*/state/*/Tags/[] object", "/providers/aws/*/state/*/Tags/[]/k string")
 	slices.Sort(pb)
 
 	if !slices.Equal(pa, pb) {

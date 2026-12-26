@@ -40,6 +40,8 @@ type Segment struct {
 	State json.RawMessage
 	// Bodies resolves the BodyRefs in State.
 	Bodies BodySource
+	// Digests names the chunks State refers to, sorted. Encode sets it.
+	Digests []string
 }
 
 // Body returns the bytes ref names. omitted is true, and the body empty, when

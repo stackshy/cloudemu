@@ -59,6 +59,7 @@ func runServe(args []string) error {
 	}
 
 	cfg := c.ToServerkitConfig(sel)
+	cfg.Version = version
 
 	app, err := serverkit.New(&cfg)
 	if err != nil {

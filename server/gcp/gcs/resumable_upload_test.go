@@ -65,7 +65,7 @@ func TestResumableAfterRestore(t *testing.T) {
 		t.Fatalf("%d bytes sent before the restore, want %d", n, chunk)
 	}
 
-	serve(restoredGCP(t, src, persist.Options{IncludeAssets: true}))
+	serve(restoredGCP(t, src, persist.Options{IncludeBodies: true}))
 
 	if _, err := w.Write(data[chunk+1:]); err != nil {
 		t.Fatalf("write after the restore: %v", err)

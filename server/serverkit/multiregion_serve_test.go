@@ -1,6 +1,7 @@
 package serverkit
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -123,7 +124,7 @@ func TestMultiRegionSnapshotResetRestore(t *testing.T) {
 	mrCreateTable(t, west, "west-table")
 	mrCreateTable(t, east, "east-table")
 
-	snap, err := app.snapshot()
+	snap, err := bundleOf(app)
 	if err != nil {
 		t.Fatalf("snapshot: %v", err)
 	}
@@ -154,7 +155,7 @@ func TestMultiRegionSnapshotResetRestore(t *testing.T) {
 	}
 
 	// Restore brings both regions back; us-west-2 has no live provider yet.
-	if _, err := app.restore(snap); err != nil {
+	if _, err := app.restore(bytes.NewReader(snap)); err != nil {
 		t.Fatalf("restore: %v", err)
 	}
 

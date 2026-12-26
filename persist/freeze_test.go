@@ -30,7 +30,7 @@ func TestFreezeEncodesLater(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	first, err := f.Encode(t.Context())
+	first, err := f.Capture(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +39,7 @@ func TestFreezeEncodesLater(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	second, err := f.Encode(t.Context())
+	second, err := f.Capture(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}

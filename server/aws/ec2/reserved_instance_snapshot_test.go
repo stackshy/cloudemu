@@ -13,6 +13,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/persist"
+	"github.com/stackshy/cloudemu/v2/persist/persisttest"
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
@@ -66,7 +67,7 @@ func TestReservedInstanceSurvivesProviderRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	snap, err := persist.Export(ctx, srcServices, persist.Options{})
+	snap, err := persisttest.Save(ctx, srcServices, persist.Options{})
 	if err != nil {
 		t.Fatalf("export: %v", err)
 	}
@@ -77,7 +78,7 @@ func TestReservedInstanceSurvivesProviderRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := persist.Restore(ctx, dstServices, &snap); err != nil {
+	if err := persisttest.Load(ctx, dstServices, snap); err != nil {
 		t.Fatalf("restore: %v", err)
 	}
 

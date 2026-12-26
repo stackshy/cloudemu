@@ -29,6 +29,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/persist"
+	"github.com/stackshy/cloudemu/v2/persist/persisttest"
 )
 
 // TestPersistRestorePolicy holds the rows that restore a bundle into a running
@@ -66,7 +67,7 @@ func restoreCorruptService(t *testing.T, on servetest.Option) error {
 		return err
 	}
 
-	bad, err := editServices(before, awsUSEast1, func(s map[string]json.RawMessage) { s["sqs"] = json.RawMessage(corruptState) })
+	bad, err := editServices(t.Context(), before, awsUSEast1, func(s persist.Segments) { s["sqs"] = json.RawMessage(corruptState) })
 	if err != nil {
 		return err
 	}
@@ -82,7 +83,7 @@ func restoreUnknownService(t *testing.T, on servetest.Option) error {
 		return err
 	}
 
-	bad, err := editServices(before, awsUSEast1, func(s map[string]json.RawMessage) { s["s3renamed"] = json.RawMessage(`{}`) })
+	bad, err := editServices(t.Context(), before, awsUSEast1, func(s persist.Segments) { s["s3renamed"] = json.RawMessage(`{}`) })
 	if err != nil {
 		return err
 	}
@@ -112,7 +113,7 @@ func loadCorruptService(t *testing.T, on servetest.Option) error {
 		return err
 	}
 
-	bad, err := editServices(saved, awsUSEast1, func(s map[string]json.RawMessage) { s["sqs"] = json.RawMessage(corruptState) })
+	bad, err := editServices(t.Context(), saved, awsUSEast1, func(s persist.Segments) { s["sqs"] = json.RawMessage(corruptState) })
 	if err != nil {
 		return err
 	}
@@ -179,19 +180,13 @@ func restoreBundleWithoutBodies(t *testing.T, on servetest.Option) error {
 		return err
 	}
 
-	var doc map[string]json.RawMessage
-	if err := json.Unmarshal(before, &doc); err != nil {
-		return err
-	}
+	ctx := t.Context()
 
-	delete(doc, "bodies")
-
-	bad, err := json.Marshal(doc)
+	bad, err := withoutBodies(ctx, before)
 	if err != nil {
 		return err
 	}
 
-	ctx := t.Context()
 	if err := refusedRestore(ctx, inst, before, bad, "s3"); err != nil {
 		return err
 	}
@@ -250,12 +245,12 @@ func liveStateKept(ctx context.Context, inst *servetest.Instance, before []byte)
 		return err
 	}
 
-	want, err := withoutIDCounters(before)
+	want, err := withoutIDCounter(before)
 	if err != nil {
 		return err
 	}
 
-	got, err := withoutIDCounters(after)
+	got, err := withoutIDCounter(after)
 	if err != nil {
 		return err
 	}
@@ -267,38 +262,65 @@ func liveStateKept(ctx context.Context, inst *servetest.Instance, before []byte)
 	return nil
 }
 
-// withoutIDCounters drops the shared id counter of every provider: it only
-// moves forward, and building a provider set to restore into uses ids.
-func withoutIDCounters(bundle []byte) ([]byte, error) {
-	var snap persist.Snapshot
-	if err := json.Unmarshal(bundle, &snap); err != nil {
+// withoutIDCounter is the state in bundle without the id counter: it only moves
+// forward, and building a provider set to restore into uses ids.
+func withoutIDCounter(bundle []byte) ([]byte, error) {
+	state, err := persist.ReadBundle(bytes.NewReader(bundle))
+	if err != nil {
 		return nil, err
 	}
 
-	for name, ps := range snap.Providers {
-		ps.IDCounter = 0
-		snap.Providers[name] = ps
+	state.IDCounter = 0
+
+	return json.Marshal(state)
+}
+
+// withoutBodies returns bundle without its object bodies, and with an end
+// marker that fits.
+func withoutBodies(ctx context.Context, bundle []byte) ([]byte, error) {
+	state, err := persist.ReadBundle(bytes.NewReader(bundle))
+	if err != nil {
+		return nil, err
 	}
 
-	return json.Marshal(snap)
+	state.Bodies = nil
+
+	return persisttest.Bundle(ctx, state)
+}
+
+// minuteOld returns bundle as if it was taken a minute ago.
+func minuteOld(ctx context.Context, bundle []byte) ([]byte, error) {
+	state, err := persist.ReadBundle(bytes.NewReader(bundle))
+	if err != nil {
+		return nil, err
+	}
+
+	now := time.Now()
+
+	err = shiftTimes(state, now, now.Add(-time.Minute-time.Second))
+	if err != nil {
+		return nil, err
+	}
+
+	return persisttest.Bundle(ctx, state)
 }
 
 // editServices returns bundle with the services of one provider section
 // changed by edit.
-func editServices(bundle []byte, provider string, edit func(map[string]json.RawMessage)) ([]byte, error) {
-	var snap persist.Snapshot
-	if err := json.Unmarshal(bundle, &snap); err != nil {
+func editServices(ctx context.Context, bundle []byte, provider string, edit func(persist.Segments)) ([]byte, error) {
+	state, err := persist.ReadBundle(bytes.NewReader(bundle))
+	if err != nil {
 		return nil, err
 	}
 
-	ps, ok := snap.Providers[provider]
+	services, ok := state.Providers[provider]
 	if !ok {
 		return nil, fmt.Errorf("%w: the bundle has no %s section", errMismatch, provider)
 	}
 
-	edit(ps.Services)
+	edit(services)
 
-	return json.Marshal(snap)
+	return persisttest.Bundle(ctx, state)
 }
 
 const p14eBucket = "p14e-kept"
@@ -374,12 +396,12 @@ func TestRestoreEmptyDataPlaneSection(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	snap, err := persist.Decode(bundle)
+	snap, err := persist.ReadBundle(bytes.NewReader(bundle))
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if len(snap.Providers["kubernetes"].Services["dataplane"]) == 0 {
+	if len(snap.Providers["kubernetes"]["dataplane"]) == 0 {
 		t.Fatal("the export of a server with the data plane has no kubernetes section; the test needs one")
 	}
 
@@ -441,12 +463,12 @@ func dataPlaneIsARegularTarget(t *testing.T) error {
 		return err
 	}
 
-	snap, err := persist.Decode(bundle)
+	snap, err := persist.ReadBundle(bytes.NewReader(bundle))
 	if err != nil {
 		return err
 	}
 
-	section, ok := snap.Providers["kubernetes"].Services["dataplane"]
+	section, ok := snap.Providers["kubernetes"]["dataplane"]
 	if !ok {
 		return fmt.Errorf("%w: providers.kubernetes.dataplane missing", errMismatch)
 	}
@@ -455,9 +477,9 @@ func dataPlaneIsARegularTarget(t *testing.T) error {
 		return fmt.Errorf("%w: providers.kubernetes.dataplane does not hold the ConfigMap", errMismatch)
 	}
 
-	snap.Providers["kubernetes"].Services["dataplane"] = json.RawMessage(`{"clusters":{"broken":{}}}`)
+	snap.Providers["kubernetes"]["dataplane"] = json.RawMessage(`{"clusters":{"broken":{}}}`)
 
-	if bundle, err = json.Marshal(snap); err != nil {
+	if bundle, err = persisttest.Bundle(ctx, snap); err != nil {
 		return err
 	}
 
@@ -698,8 +720,7 @@ const (
 func TestCheckpointDoesNotCopyBodies(t *testing.T) {
 	inst := servetest.Start(t, servetest.WithLeg(servetest.LegOther), servetest.WithProviders(servetest.AWS))
 
-	gap := &servetest.Gap{Issues: []string{"B5"}, Symptom: "over budget"}
-	servetest.Expect(t, gap, "checkpoint", func() error {
+	servetest.Expect(t, nil, "checkpoint", func() error {
 		ctx, c := t.Context(), awsS3(inst)
 
 		if _, err := c.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: aws.String("checkpoint")}); err != nil {

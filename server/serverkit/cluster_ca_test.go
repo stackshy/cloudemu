@@ -1,6 +1,7 @@
 package serverkit
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -58,7 +59,7 @@ func TestClusterCAEqualAcrossFlavours(t *testing.T) {
 		}
 	}
 
-	saved, err := app.snapshot()
+	saved, err := bundleOf(app)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +76,7 @@ func TestClusterCAEqualAcrossFlavours(t *testing.T) {
 		t.Error("the listener still serves the CA from before the reset")
 	}
 
-	if _, err := app.restore(saved); err != nil {
+	if _, err := app.restore(bytes.NewReader(saved)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -92,14 +93,14 @@ func TestRestoreKeepsClusterCAWithoutDataPlane(t *testing.T) {
 	on := newTestApp(t, Config{Providers: []string{"aws"}, Host: "127.0.0.1", K8sPort: "0", Ports: map[string]string{"aws": "0"}})
 	want := string(on.pki.CertPEM())
 
-	saved, err := on.snapshot()
+	saved, err := bundleOf(on)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	off := newTestApp(t, Config{Providers: []string{"aws"}, Host: "127.0.0.1", Ports: map[string]string{"aws": "0"}})
 
-	if _, err := off.restore(saved); err != nil {
+	if _, err := off.restore(bytes.NewReader(saved)); err != nil {
 		t.Fatal(err)
 	}
 

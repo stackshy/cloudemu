@@ -2,11 +2,11 @@ package persist_test
 
 import (
 	"context"
-	"encoding/json"
 	"testing"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/persist"
+	"github.com/stackshy/cloudemu/v2/persist/persisttest"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
@@ -55,24 +55,14 @@ func TestVPCInstanceCrossRefPreservedAcrossRestore(t *testing.T) {
 
 	// Export the whole emulator (compute + networking are both Snapshottable) and
 	// restore into a completely fresh provider.
-	snap, err := persist.ExportAll(ctx, map[string]persist.Services{"aws": snapServices(t, src)}, persist.Options{IncludeAssets: true})
+	snap, err := persisttest.Export(ctx, map[string]persist.Services{"aws": snapServices(t, src)}, persist.Options{IncludeBodies: true})
 	if err != nil {
-		t.Fatalf("ExportAll: %v", err)
-	}
-
-	raw, err := json.Marshal(snap)
-	if err != nil {
-		t.Fatalf("marshal snapshot: %v", err)
-	}
-
-	var got persist.Snapshot
-	if err := json.Unmarshal(raw, &got); err != nil {
-		t.Fatalf("unmarshal snapshot: %v", err)
+		t.Fatalf("export: %v", err)
 	}
 
 	dst := cloudemu.NewAWS()
-	if err := persist.RestoreAll(ctx, &got, map[string]persist.Services{"aws": snapServices(t, dst)}); err != nil {
-		t.Fatalf("RestoreAll: %v", err)
+	if err := persisttest.Restore(ctx, snap, map[string]persist.Services{"aws": snapServices(t, dst)}); err != nil {
+		t.Fatalf("restore: %v", err)
 	}
 
 	// The instance keeps its identity and every networking cross-reference.

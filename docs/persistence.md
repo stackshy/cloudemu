@@ -15,9 +15,9 @@ Two things to know about it:
   same resources after a restore. A restored EC2 instance keeps its original `i-…`
   ID.
 
-The snapshot is one readable JSON file that covers every provider plus the shared
-Kubernetes data plane, and it diffs cleanly in version control. It starts with
-`"format": "cloudemu-snapshot", "formatVersion": 6`.
+The snapshot is one JSON file, a bundle, that covers every provider plus the shared
+Kubernetes data plane. [Bundle format](#bundle-format) has its layout. It is one
+long line; `jq . state.json` makes it readable, and such a copy still loads.
 
 ## Which surface should I use?
 
@@ -136,7 +136,7 @@ is cut short, has another format version, is a directory or cannot be opened,
 that names the file and leaves the file as it is:
 
 ```text
-cloudemu: restore persisted state: state file ./state.json: parse snapshot: ...; the file was not changed: move or delete it to start empty
+cloudemu: restore persisted state: state file ./state.json: incomplete snapshot: it has no end marker; the file was not changed: move or delete it to start empty
 ```
 
 Move or delete the file to start empty. A missing file or an empty one is a
@@ -159,8 +159,8 @@ logs the error once and health answers the same 503 until a save succeeds.
 
 ### Crash-safe writes
 
-Each save is atomic. The file is written to a temp file, `fsync`ed, `rename`d onto
-the target, and then the parent directory is `fsync`ed. An interrupted write or
+Each save is atomic. The bundle streams into a temp file, which is `fsync`ed and
+`rename`d onto the target, and then the parent directory is `fsync`ed. An interrupted write or
 power loss leaves the previous snapshot (or none), never a truncated or empty state
 file. On macOS this is best-effort: Go's `File.Sync` issues `fsync(2)`, which
 doesn't flush the drive's own write cache. A full device flush needs
@@ -211,9 +211,14 @@ cloudemu snapshot delete baseline
 ```
 
 Each snapshot is a JSON file under `~/.cloudemu/snapshots/<name>.json` (change
-the directory with `--home`). You can read it, diff it, and share it: copy the file
+the directory with `--home`). You can read it and share it: copy the file
 to a teammate and `snapshot load` gives them the same state. Names match
 `[A-Za-z0-9._-]` (1 to 64 chars).
+
+`save` writes what the server sends to a temp file and checks the whole bundle
+while it arrives. The snapshot appears only when it is complete; a server that
+stops halfway leaves nothing behind and `save` fails. `list` reads only the start
+of each file, so it is quick for snapshots of any size.
 
 `save` and `load` talk to the running server's control plane, so they need the
 `--admin` plane (on by default). Any provider will do: they use the AWS, GCP or
@@ -280,11 +285,15 @@ at once, so a call to any provider port covers the whole emulator:
 curl http://127.0.0.1:4566/_cloudemu/snapshot > state.json
 
 # replace the whole-emulator state from a JSON document
-curl -X POST http://127.0.0.1:4566/_cloudemu/snapshot --data @state.json
+curl -X POST http://127.0.0.1:4566/_cloudemu/snapshot -T state.json
 ```
 
-Both return `501` when the server is started with `--admin=false`. A POST larger
-than 512 MiB is rejected. The export includes secret values such as IAM secret
+Both directions stream, so the size has no limit and a big state needs little
+memory beyond itself. An export that fails halfway breaks the connection, and
+the file then lacks its end and does not load. `?name=baseline` puts the name, the
+time and the CloudEmu version in the `meta` section.
+
+Both return `501` when the server is started with `--admin=false`. The export includes secret values such as IAM secret
 access keys, so under `--enforce-auth` both directions (and the named snapshots
 below) need `-H "Authorization: Bearer $CLOUDEMU_ADMIN_TOKEN"` and return `401`
 without it. See the control-plane section of
@@ -309,7 +318,7 @@ curl -X DELETE http://127.0.0.1:4566/_cloudemu/snapshot/exp                # dro
 ```
 
 `rewind` replaces the running state with the named checkpoint (the same as
-`snapshot load`). `fork` copies a checkpoint to a new name, so you can
+`snapshot load`). `fork` gives a checkpoint a second name, so you can
 start several experiments from one baseline. Like the endpoints above, these need
 the `--admin` plane.
 
@@ -319,7 +328,7 @@ In-process Go code can call the same functions directly. Each provider exposes
 `SnapshotServices()`, which returns the services that can snapshot themselves,
 keyed by the `snapshot:"<key>"` struct tag on each provider field. It returns an
 error when a service field has no tag, when a tagged field is nil, or when two
-fields share a key. `ExportAll`/`RestoreAll` take a `provider → services` map
+fields share a key. `Freeze` and `RestoreBundle` take a `provider → services` map
 (`persist/example_test.go` runs this flow):
 
 ```go
@@ -334,9 +343,23 @@ if err != nil {
     return err
 }
 
-// Capture and write to disk.
-snap, _ := persist.ExportAll(ctx, map[string]persist.Services{"aws": services}, persist.Options{IncludeAssets: true})
-_ = snap.WriteFile("state.json")
+// Take the state and write it. Nothing may write to the providers during
+// Freeze; WriteBundle can run next to new writes. The nil clock and the 0 mean
+// that Freeze has no time limit.
+frozen, err := persist.Freeze(ctx, map[string]persist.Services{"aws": services}, persist.Options{IncludeBodies: true}, nil, 0)
+if err != nil {
+    return err
+}
+
+out, err := os.Create("state.json")
+if err != nil {
+    return err
+}
+defer out.Close()
+
+if err := frozen.WriteBundle(ctx, out); err != nil {
+    return err
+}
 
 // Later, into a freshly built provider set:
 fresh := cloudemu.NewAWS()
@@ -345,8 +368,14 @@ if err != nil {
     return err
 }
 
-loaded, _ := persist.ReadFile("state.json")
-_ = persist.RestoreAll(ctx, &loaded, map[string]persist.Services{"aws": targets})
+in, err := os.Open("state.json")
+if err != nil {
+    return err
+}
+defer in.Close()
+
+_, err = persist.RestoreBundle(ctx, in, map[string]persist.Services{"aws": targets}, nil)
+return err
 ```
 
 The key comes from the tag, not the field name, so renaming a field keeps older
@@ -355,12 +384,43 @@ Global Accelerator, Savings Plans, STS and the ROSA cluster manager, OCM) `,glob
 saves those once under `aws` and every region's other services under
 `aws@<region>`.
 
-`persist.Options{IncludeAssets: false}` (the default) gives a metadata-only
-snapshot. `ReadFile` reads only format 6. Any other file fails with an error that
-names it, and the file is not changed. Restore into freshly built (empty)
-providers. `RestoreAll`, `Apply` and `Restore` return a `*persist.RestoreError` with
-every service that failed, an unknown service key or a provider without a target
+`persist.Options{IncludeBodies: false}` (the default) gives a metadata-only
+snapshot. To keep a state in memory, `Frozen.Capture` returns a `*persist.Capture`,
+which `Apply` restores as often as you like; it shares the object bodies with the
+running state, so it copies none. `ReadBundle` makes one from a bundle.
+`VerifyBundle` checks a bundle and keeps nothing of it, and `ReadBundleMeta` reads
+only its `meta`. A bundle that does not read fails with `ErrIncomplete`, `ErrDamaged`,
+`ErrFormat` or `ErrOlderBuild` before anything is restored.
+
+Restore into freshly built (empty) providers. `RestoreBundle` and `Apply` return a
+`*persist.RestoreError` with every service that failed, an unknown service key or a provider without a target
 included; throw the providers away then, because they hold a part of the snapshot.
+
+## Bundle format
+
+A bundle is one JSON object, without white space, whose members come in this order:
+
+```json
+{"format": "cloudemu-snapshot", "formatVersion": 6,
+ "meta": {"name": "baseline", "createdAt": "2026-01-02T03:04:05Z", "cloudemuVersion": "...", "providers": ["aws", "gcp"]},
+ "idCounter": 42,
+ "providers": {"aws@us-east-1": {"s3": {"state": {}, "bodies": ["<sha256>"]}}},
+ "bodies": {"<sha256>": "<base64>"},
+ "end": {"segments": 1, "bodies": 1, "sha256": "..."}}
+```
+
+- `meta` is there only for a named snapshot.
+- `idCounter` is the last number the ID generator gave out, so IDs made after a
+  restore are new.
+- `providers` has each service's `state`, and in `bodies` the digests of the object
+  bodies the state names.
+- The top-level `bodies` has the bytes, each distinct chunk once.
+- `end` comes last. It counts the services and the bodies, and its `sha256` covers
+  the ID counter, every state and every body digest. A bundle without `end` was cut
+  short, and one that does not match its `end` was changed. Neither loads.
+
+A bundle edited by hand does not match its `end`. To change a state, load it, change
+it through the cloud's API, and save it again.
 
 ## Notes
 

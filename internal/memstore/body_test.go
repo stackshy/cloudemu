@@ -135,6 +135,24 @@ func TestBodyBlankPagesShareOneChunk(t *testing.T) {
 	}
 }
 
+// TestBodyChunksAreBounded: a restore buffers one chunk at a time, so a large
+// object must not be a single one.
+func TestBodyChunksAreBounded(t *testing.T) {
+	data := bytes.Repeat([]byte("0123456"), PageChunkSize/3)
+
+	for name, b := range map[string]Body{"new": NewBody(data), "append": NewBody(data[:1]).Append(data[1:])} {
+		if !bytes.Equal(b.Bytes(), data) {
+			t.Errorf("%s: the content changed", name)
+		}
+
+		for _, c := range b.Chunks() {
+			if c.Len() > PageChunkSize {
+				t.Errorf("%s: a chunk of %d bytes, want at most %d", name, c.Len(), PageChunkSize)
+			}
+		}
+	}
+}
+
 // TestBodyDoesNotShareItsInput: the caller keeps its slices, and Bytes hands
 // out a copy.
 func TestBodyDoesNotShareItsInput(t *testing.T) {

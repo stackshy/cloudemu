@@ -30,6 +30,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/persist"
+	"github.com/stackshy/cloudemu/v2/persist/persisttest"
 	"github.com/stackshy/cloudemu/v2/providers/aws"
 	"github.com/stackshy/cloudemu/v2/providers/azure"
 	"github.com/stackshy/cloudemu/v2/providers/gcp"
@@ -79,7 +80,7 @@ func doWire(t *testing.T, h http.Handler, c wireCall) (int, string) {
 	return rec.Code, rec.Body.String()
 }
 
-// roundTrip exports services, JSON-encodes the snapshot, and restores it into
+// roundTrip writes services to a bundle and restores that into
 // dst, the way serve --persist does across a restart.
 func roundTrip(t *testing.T, cloud string, src, dst persist.Services) {
 	t.Helper()
@@ -93,23 +94,13 @@ func roundTripWith(t *testing.T, cloud string, src, dst persist.Services, opts p
 
 	ctx := context.Background()
 
-	snap, err := persist.ExportAll(ctx, map[string]persist.Services{cloud: src}, opts)
+	snap, err := persisttest.Export(ctx, map[string]persist.Services{cloud: src}, opts)
 	if err != nil {
-		t.Fatalf("ExportAll: %v", err)
+		t.Fatalf("export: %v", err)
 	}
 
-	raw, err := json.Marshal(snap)
-	if err != nil {
-		t.Fatalf("marshal snapshot: %v", err)
-	}
-
-	var got persist.Snapshot
-	if err := json.Unmarshal(raw, &got); err != nil {
-		t.Fatalf("unmarshal snapshot: %v", err)
-	}
-
-	if err := persist.RestoreAll(ctx, &got, map[string]persist.Services{cloud: dst}); err != nil {
-		t.Fatalf("RestoreAll: %v", err)
+	if err := persisttest.Restore(ctx, snap, map[string]persist.Services{cloud: dst}); err != nil {
+		t.Fatalf("restore: %v", err)
 	}
 }
 
@@ -348,17 +339,12 @@ func TestAzureDeploymentSnapshotHoldsNoSecureParameter(t *testing.T) {
 		{http.MethodPut, dep + apiVer, body},
 	})
 
-	snap, err := persist.ExportAll(context.Background(), map[string]persist.Services{"azure": snapServices(t, src)}, persist.Options{})
+	snap, err := persisttest.Export(context.Background(), map[string]persist.Services{"azure": snapServices(t, src)}, persist.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	raw, err := json.Marshal(snap)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if strings.Contains(string(raw), secret) {
+	if bytes.Contains(snap, []byte(secret)) {
 		t.Fatalf("snapshot contains the securestring parameter value")
 	}
 
@@ -692,7 +678,7 @@ func TestAzureDatabricksDataPlaneSurvivesRestore(t *testing.T) {
 	dstSrv := azureserver.NewFromProvider(dst)
 	// With file bytes, as serve --persist saves by default; a metadata-only save
 	// keeps the DBFS paths and drops their bytes.
-	roundTripWith(t, "azure", snapServices(t, src), snapServices(t, dst), persist.Options{IncludeAssets: true})
+	roundTripWith(t, "azure", snapServices(t, src), snapServices(t, dst), persist.Options{IncludeBodies: true})
 
 	assertSameReads(t, srcSrv, dstSrv, []string{
 		api + "secrets/list?scope=s", api + "secrets/get?scope=s&key=k", api + "token/list", api + "git-credentials/1",
@@ -812,7 +798,7 @@ func libraryLeg[P libraryFactory](
 		}
 
 		dst := newFactory()
-		roundTripWith(t, cloud, snapServices(t, src), snapServices(t, dst), persist.Options{IncludeAssets: true})
+		roundTripWith(t, cloud, snapServices(t, src), snapServices(t, dst), persist.Options{IncludeBodies: true})
 
 		if err := read(t, src); err != nil {
 			t.Fatalf("read on the source: %v", err)

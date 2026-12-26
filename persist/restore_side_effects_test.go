@@ -2,7 +2,6 @@ package persist_test
 
 import (
 	"context"
-	"encoding/json"
 	"os"
 	"runtime"
 	"strings"
@@ -15,6 +14,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/enginetest"
 	"github.com/stackshy/cloudemu/v2/internal/outbound"
 	"github.com/stackshy/cloudemu/v2/persist"
+	"github.com/stackshy/cloudemu/v2/persist/persisttest"
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
 	"github.com/stackshy/cloudemu/v2/seed"
 	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
@@ -54,19 +54,9 @@ func restoreEngineBackedHasNoSideEffects(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ps, err := persist.Export(ctx, srcServices, persist.Options{IncludeAssets: true})
+	ps, err := persisttest.Save(ctx, srcServices, persist.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatalf("export: %v", err)
-	}
-
-	raw, err := json.Marshal(ps)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	var state persist.ProviderState
-	if err := json.Unmarshal(raw, &state); err != nil {
-		t.Fatal(err)
 	}
 
 	if err := src.Close(); err != nil {
@@ -85,7 +75,7 @@ func restoreEngineBackedHasNoSideEffects(t *testing.T) {
 
 	before := moduleGoroutines()
 
-	if err := persist.Restore(ctx, dstServices, &state); err != nil {
+	if err := persisttest.Load(ctx, dstServices, ps); err != nil {
 		t.Fatalf("restore: %v", err)
 	}
 
@@ -141,7 +131,7 @@ func restoreGoldenHasNoSideEffects(t *testing.T) {
 
 	before := moduleGoroutines()
 
-	if err := persist.RestoreAll(t.Context(), snap, targets); err != nil {
+	if err := persist.Apply(t.Context(), snap, targets, nil); err != nil {
 		t.Fatalf("restore the golden state: %v", err)
 	}
 

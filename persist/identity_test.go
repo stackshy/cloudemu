@@ -2,11 +2,11 @@ package persist_test
 
 import (
 	"context"
-	"encoding/json"
 	"testing"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/persist"
+	"github.com/stackshy/cloudemu/v2/persist/persisttest"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
@@ -59,25 +59,15 @@ func TestIdentityPreservedAcrossRestore(t *testing.T) {
 	wantInstanceID := launched[0].ID
 
 	// Export the whole emulator to JSON bytes, exactly as the on-disk snapshot.
-	snap, err := persist.ExportAll(ctx, map[string]persist.Services{"aws": snapServices(t, src)}, persist.Options{IncludeAssets: true})
+	snap, err := persisttest.Export(ctx, map[string]persist.Services{"aws": snapServices(t, src)}, persist.Options{IncludeBodies: true})
 	if err != nil {
-		t.Fatalf("ExportAll: %v", err)
-	}
-
-	raw, err := json.Marshal(snap)
-	if err != nil {
-		t.Fatalf("marshal snapshot: %v", err)
-	}
-
-	var got persist.Snapshot
-	if err := json.Unmarshal(raw, &got); err != nil {
-		t.Fatalf("unmarshal snapshot: %v", err)
+		t.Fatalf("export: %v", err)
 	}
 
 	// Restore into a completely fresh provider.
 	dst := cloudemu.NewAWS()
-	if err := persist.RestoreAll(ctx, &got, map[string]persist.Services{"aws": snapServices(t, dst)}); err != nil {
-		t.Fatalf("RestoreAll: %v", err)
+	if err := persisttest.Restore(ctx, snap, map[string]persist.Services{"aws": snapServices(t, dst)}); err != nil {
+		t.Fatalf("restore: %v", err)
 	}
 
 	// EC2 instance keeps its identity and its SG cross-reference.

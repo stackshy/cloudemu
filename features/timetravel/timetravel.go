@@ -1,28 +1,25 @@
-// Package timetravel adds named in-memory state snapshots to a running
-// emulator, layered on the existing whole-emulator snapshot primitive.
+// Package timetravel adds named in-memory snapshots to a running emulator.
 //
-// It holds a registry of name -> serialized state, where each serialized state
-// is the marshaled persist.Snapshot produced by persist.ExportAll. On top of
-// that it offers three operations beyond a plain save/restore:
+// It holds a registry of name -> persist.Capture. On top of a plain
+// save and restore it offers:
 //
 //   - Rewind: restore live emulator state to a named snapshot (undo).
-//   - Fork:   copy a stored snapshot under a new name, so a "what-if" branch
-//     can be explored (rewind to it, mutate, re-save it) without disturbing the
+//   - Fork:   store a snapshot under a second name, so a "what-if" branch can
+//     be explored (rewind to it, mutate, re-save it) without disturbing the
 //     branch it was forked from or any other branch.
 //   - Save/List/Delete: manage the named snapshots by label.
 //
-// The registry is provider-agnostic: it drives the same capture/restore surface
-// persist already uses, wired in as two funcs, and never touches individual
-// provider mocks. Stored snapshots are independent byte copies, so forks are
-// isolated by construction: mutating one branch cannot reach another. It is
-// deterministic and fully in-memory; snapshot timestamps come from a
-// config.Clock so tests observe fixed times.
+// The registry reaches the state only through two funcs and never touches a
+// provider mock. A stored capture never changes, so forks share one, and it
+// shares the object bodies with the live state. Everything stays in memory, and
+// timestamps come from a config.Clock so tests observe fixed times.
 package timetravel
 
 import (
-	"encoding/json"
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"sync"
@@ -41,25 +38,24 @@ const maxNameLen = 64
 // path-traversal token if a caller ever persists it to disk.
 var nameRE = regexp.MustCompile(`^[A-Za-z0-9._-]{1,` + strconv.Itoa(maxNameLen) + `}$`)
 
-// CaptureFunc returns the whole-emulator live state as a marshaled
-// persist.Snapshot. Registry stores exactly these bytes under a label.
-type CaptureFunc func() ([]byte, error)
+// CaptureFunc returns the whole-emulator live state. The Registry keeps it and
+// nobody may change it later.
+type CaptureFunc func() (*persist.Capture, error)
 
-// RestoreFunc replaces the whole-emulator live state from a marshaled
-// persist.Snapshot. Registry passes back the bytes it stored. warnings are what
-// went wrong with the replaced state; an error means nothing changed.
-type RestoreFunc func(state []byte) (warnings []string, err error)
+// RestoreFunc replaces the whole-emulator live state with one that Registry
+// stored, and does not change it. warnings are what went wrong with the
+// replaced state; an error means nothing changed.
+type RestoreFunc func(state *persist.Capture) (warnings []string, err error)
 
-// entry is one stored named snapshot. data is an independent copy of the
-// captured bytes, so forks never alias each other.
+// entry is one stored named snapshot.
 type entry struct {
-	data       []byte
+	state      *persist.Capture
 	createdAt  time.Time
 	forkedFrom string
-	providers  []string
 }
 
-// Info describes a stored snapshot without exposing its bytes.
+// Info describes a stored snapshot. Size is the bytes of its encoded state and
+// object bodies.
 type Info struct {
 	Name       string    `json:"name"`
 	CreatedAt  time.Time `json:"createdAt"`
@@ -80,12 +76,8 @@ type Registry struct {
 }
 
 // New builds a registry that captures and restores live state through the given
-// funcs. A nil clock defaults to the real system clock.
+// funcs. clock gives the time of each snapshot.
 func New(clock config.Clock, capture CaptureFunc, restore RestoreFunc) *Registry {
-	if clock == nil {
-		clock = config.RealClock{}
-	}
-
 	return &Registry{
 		clock:   clock,
 		capture: capture,
@@ -103,25 +95,15 @@ func (r *Registry) Save(name string) error {
 		return errInvalidName(name)
 	}
 
-	data, err := r.capture()
+	state, err := r.capture()
 	if err != nil {
 		return fmt.Errorf("capture state: %w", err)
-	}
-
-	providers, err := providersOf(data)
-	if err != nil {
-		return err
 	}
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	r.entries[name] = &entry{
-		data:       cloneBytes(data),
-		createdAt:  r.clock.Now(),
-		providers:  providers,
-		forkedFrom: "",
-	}
+	r.entries[name] = &entry{state: state, createdAt: r.clock.Now()}
 
 	return nil
 }
@@ -137,7 +119,7 @@ func (r *Registry) Rewind(name string) (warnings []string, err error) {
 		return nil, errNotFound(name)
 	}
 
-	warnings, err = r.restore(cloneBytes(e.data))
+	warnings, err = r.restore(e.state)
 	if err != nil {
 		return nil, fmt.Errorf("restore state: %w", err)
 	}
@@ -145,9 +127,8 @@ func (r *Registry) Rewind(name string) (warnings []string, err error) {
 	return warnings, nil
 }
 
-// Fork copies the snapshot stored under from into a new, independent snapshot
-// named to. The copy is a distinct byte slice, so rewinding to and re-saving
-// either branch never affects the other. It fails if to already exists, so an
+// Fork stores the snapshot from under a second name, to. Rewinding to and
+// re-saving either branch never affects the other. It fails if to already exists, so an
 // existing branch is never silently clobbered.
 func (r *Registry) Fork(from, to string) error {
 	if !validName(to) {
@@ -166,12 +147,7 @@ func (r *Registry) Fork(from, to string) error {
 		return cerrors.Newf(cerrors.AlreadyExists, "snapshot %q already exists", to)
 	}
 
-	r.entries[to] = &entry{
-		data:       cloneBytes(src.data),
-		createdAt:  r.clock.Now(),
-		providers:  append([]string(nil), src.providers...),
-		forkedFrom: from,
-	}
+	r.entries[to] = &entry{state: src.state, createdAt: r.clock.Now(), forkedFrom: from}
 
 	return nil
 }
@@ -201,8 +177,8 @@ func (r *Registry) List() []Info {
 			Name:       name,
 			CreatedAt:  e.createdAt,
 			ForkedFrom: e.forkedFrom,
-			Providers:  append([]string(nil), e.providers...),
-			Size:       len(e.data),
+			Providers:  slices.Sorted(maps.Keys(e.state.Providers)),
+			Size:       e.state.Size(),
 		})
 	}
 
@@ -211,34 +187,8 @@ func (r *Registry) List() []Info {
 	return out
 }
 
-// providersOf parses a captured snapshot to list the providers it holds, which
-// doubles as a validation that the bytes are a well-formed snapshot of the
-// version this build understands.
-func providersOf(data []byte) ([]string, error) {
-	var snap persist.Snapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
-		return nil, cerrors.Newf(cerrors.Internal, "parse captured snapshot: %v", err)
-	}
-
-	names := make([]string, 0, len(snap.Providers))
-	for p := range snap.Providers {
-		names = append(names, p)
-	}
-
-	sort.Strings(names)
-
-	return names, nil
-}
-
 func validName(name string) bool {
 	return name != "." && name != ".." && nameRE.MatchString(name)
-}
-
-func cloneBytes(b []byte) []byte {
-	c := make([]byte, len(b))
-	copy(c, b)
-
-	return c
 }
 
 func errNotFound(name string) error {

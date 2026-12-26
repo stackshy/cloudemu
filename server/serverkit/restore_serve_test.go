@@ -1,6 +1,7 @@
 package serverkit
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	"github.com/stackshy/cloudemu/v2/persist"
+	"github.com/stackshy/cloudemu/v2/persist/persisttest"
 )
 
 type awsClients struct {
@@ -53,8 +55,40 @@ func export(ctx context.Context, srv *httptest.Server) ([]byte, error) {
 	return b, err
 }
 
+// bundleOf is the snapshot of app that GET /_cloudemu/snapshot sends.
+func bundleOf(app *App) ([]byte, error) {
+	write, err := app.snapshot(context.Background(), "")
+	if err != nil {
+		return nil, err
+	}
+
+	var b bytes.Buffer
+	err = write(&b)
+
+	return b.Bytes(), err
+}
+
+// emptyBundle is a bundle without a provider.
+func emptyBundle(t *testing.T) []byte {
+	t.Helper()
+
+	return bundled(t, &persist.Capture{})
+}
+
+// bundled is state as a bundle.
+func bundled(t *testing.T, state *persist.Capture) []byte {
+	t.Helper()
+
+	b, err := persisttest.Bundle(t.Context(), state)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return b
+}
+
 // mustExport is export decoded.
-func mustExport(t *testing.T, srv *httptest.Server) *persist.Snapshot {
+func mustExport(t *testing.T, srv *httptest.Server) *persist.Capture {
 	t.Helper()
 
 	b, err := export(t.Context(), srv)
@@ -62,25 +96,20 @@ func mustExport(t *testing.T, srv *httptest.Server) *persist.Snapshot {
 		t.Fatal(err)
 	}
 
-	snap, err := persist.Decode(b)
+	state, err := persist.ReadBundle(bytes.NewReader(b))
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	return &snap
+	return state
 }
 
-// refuseRestore posts snap to srv and wants a 400 that names every one of
+// refuseRestore posts state to srv and wants a 400 that names every one of
 // names in its failures.
-func refuseRestore(t *testing.T, srv *httptest.Server, snap *persist.Snapshot, names ...string) {
+func refuseRestore(t *testing.T, srv *httptest.Server, state *persist.Capture, names ...string) {
 	t.Helper()
 
-	body, err := json.Marshal(snap)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	code, answer := postAdmin(t, srv, "snapshot", body)
+	code, answer := postAdmin(t, srv, "snapshot", bundled(t, state))
 
 	var refused struct {
 		Failures []string `json:"failures"`
@@ -121,7 +150,7 @@ func TestAdminRestoreBadBundleKeepsState(t *testing.T) {
 	c := awsClientsFor(srv.URL)
 
 	bad := mustExport(t, srv)
-	bad.Providers["aws@us-east-1"].Services["sqs"] = json.RawMessage(`"corrupt"`)
+	bad.Providers["aws@us-east-1"]["sqs"] = json.RawMessage(`"corrupt"`)
 
 	if _, err := c.s3.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: aws.String("live")}); err != nil {
 		t.Fatal(err)
@@ -148,9 +177,9 @@ func TestRestoreFailsOnUnknownService(t *testing.T) {
 	_, srv := newRestoreServer(t, &Config{Providers: []string{"aws"}})
 
 	snap := mustExport(t, srv)
-	snap.Providers["aws"].Services["ghost"] = json.RawMessage(`{}`)
-	snap.Providers["aws@us-east-1"].Services["s3renamed"] = json.RawMessage(`{}`)
-	snap.Providers["other"] = persist.ProviderState{}
+	snap.Providers["aws"]["ghost"] = json.RawMessage(`{}`)
+	snap.Providers["aws@us-east-1"]["s3renamed"] = json.RawMessage(`{}`)
+	snap.Providers["other"] = persist.Segments{}
 
 	refuseRestore(t, srv, snap, "aws/ghost: ", "aws@us-east-1/s3renamed: ", "other: ")
 }
@@ -163,7 +192,7 @@ func TestRestoreStoppedProviders(t *testing.T) {
 	_, onlyAWS := newRestoreServer(t, &Config{Providers: []string{"aws"}})
 	_, onlyGCP := newGCPServer(t)
 
-	empty, err := json.Marshal(mustExport(t, src))
+	empty, err := export(t.Context(), src)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,9 +213,7 @@ func TestRestoreStoppedProviders(t *testing.T) {
 	}
 
 	full := mustExport(t, src)
-	full.Providers[backendK8s] = persist.ProviderState{
-		Services: map[string]json.RawMessage{backendK8s: json.RawMessage(`{"clusters":{"c-1":{}}}`)},
-	}
+	full.Providers[backendK8s] = persist.Segments{backendK8s: json.RawMessage(`{"clusters":{"c-1":{}}}`)}
 
 	refuseRestore(t, onlyAWS, full, "azure: not running", "gcp: not running", "kubernetes: not running")
 	refuseRestore(t, onlyGCP, full, "aws@us-east-1: not running", "azure: not running", "kubernetes: not running")

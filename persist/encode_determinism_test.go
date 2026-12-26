@@ -31,7 +31,7 @@ func TestGuardEncodeIsDeterministic(t *testing.T) {
 	snap, clock := goldenSnapshot(t)
 	targets := goldenTargets(t, snap, config.WithClock(clock))
 
-	if err := persist.RestoreAll(t.Context(), snap, targets); err != nil {
+	if err := persist.Apply(t.Context(), snap, targets, nil); err != nil {
 		t.Fatalf("restore the golden state: %v", err)
 	}
 

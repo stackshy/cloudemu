@@ -1027,8 +1027,7 @@ func exportSegments(t *testing.T, inst *Instance) map[string]string {
 
 // snapshotSegments splits an export into its keys, each with a canonical
 // form of its segment: object keys sorted and arrays sorted, so a pure
-// reorder between two exports is no change. A provider's idCounter is not a
-// segment.
+// reorder between two exports is no change.
 func snapshotSegments(b []byte) (map[string]string, error) {
 	var snap map[string]json.RawMessage
 	if err := json.Unmarshal(b, &snap); err != nil {
@@ -1039,7 +1038,7 @@ func snapshotSegments(b []byte) (map[string]string, error) {
 
 	for top, raw := range snap {
 		switch top {
-		case "format", "formatVersion", "meta": // the header, not state
+		case "format", "formatVersion", "meta", "idCounter", "end": // about the bundle, not state
 		case "providers":
 			if err := providerSegments(raw, out); err != nil {
 				return nil, err
@@ -1058,8 +1057,8 @@ func snapshotSegments(b []byte) (map[string]string, error) {
 }
 
 func providerSegments(raw json.RawMessage, out map[string]string) error {
-	var provs map[string]struct {
-		Services map[string]json.RawMessage `json:"services"`
+	var provs map[string]map[string]struct {
+		State json.RawMessage `json:"state"`
 	}
 
 	if err := json.Unmarshal(raw, &provs); err != nil {
@@ -1072,8 +1071,8 @@ func providerSegments(raw json.RawMessage, out map[string]string) error {
 			name += "@<region>"
 		}
 
-		for svc, seg := range provs[p].Services {
-			c, err := canonicalJSON(seg)
+		for svc, seg := range provs[p] {
+			c, err := canonicalJSON(seg.State)
 			if err != nil {
 				return err
 			}

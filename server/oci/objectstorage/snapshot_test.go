@@ -15,6 +15,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	"github.com/stackshy/cloudemu/v2/persist"
+	"github.com/stackshy/cloudemu/v2/persist/persisttest"
 	ociprovider "github.com/stackshy/cloudemu/v2/providers/oci"
 	ociserver "github.com/stackshy/cloudemu/v2/server/oci"
 )
@@ -73,7 +74,7 @@ func TestSDKObjectBodiesSurviveProviderRestore(t *testing.T) {
 		want []byte
 		md5  *string
 	}{
-		"with bodies":   {persist.Options{IncludeAssets: true}, data, object.OpcContentMd5},
+		"with bodies":   {persist.Options{IncludeBodies: true}, data, object.OpcContentMd5},
 		"metadata only": {persist.Options{}, []byte{}, empty.OpcContentMd5},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -104,14 +105,14 @@ func restoredOCI(t *testing.T, src *ociprovider.Provider, opts persist.Options) 
 	from, err := src.SnapshotServices()
 	require.NoError(t, err)
 
-	snap, err := persist.Export(context.Background(), from, opts)
+	snap, err := persisttest.Save(context.Background(), from, opts)
 	require.NoError(t, err)
 
 	dst := ociprovider.New()
 
 	to, err := dst.SnapshotServices()
 	require.NoError(t, err)
-	require.NoError(t, persist.Restore(context.Background(), to, &snap))
+	require.NoError(t, persisttest.Load(context.Background(), to, snap))
 
 	return dst
 }

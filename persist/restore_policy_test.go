@@ -11,6 +11,7 @@ import (
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/persist"
+	"github.com/stackshy/cloudemu/v2/persist/persisttest"
 )
 
 // corruptState is valid JSON that no service writes as its state.
@@ -26,15 +27,15 @@ func TestApplyReportsEveryBadService(t *testing.T) {
 	var want []string
 
 	for provider, ps := range snap.Providers {
-		ps.Services["ghost"] = json.RawMessage(`{}`)
+		ps["ghost"] = json.RawMessage(`{}`)
 
-		for key := range ps.Services {
-			ps.Services[key] = json.RawMessage(corruptState)
+		for key := range ps {
+			ps[key] = json.RawMessage(corruptState)
 			want = append(want, provider+"/"+key+": ")
 		}
 	}
 
-	snap.Providers["other"] = persist.ProviderState{}
+	snap.Providers["other"] = persist.Segments{}
 	want = append(want, "other: ")
 
 	var failed *persist.RestoreError
@@ -65,18 +66,22 @@ func TestRestoreFailsOnUnknownService(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ps, err := persist.Export(ctx, snapServices(t, src), persist.Options{})
+	state, err := persisttest.Capture(ctx, map[string]persist.Services{"aws": snapServices(t, src)}, persist.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if err := persist.Restore(ctx, snapServices(t, cloudemu.NewAWS()), &ps); err != nil {
+	restore := func() error {
+		return persist.Apply(ctx, state, map[string]persist.Services{"aws": snapServices(t, cloudemu.NewAWS())}, nil)
+	}
+
+	if err := restore(); err != nil {
 		t.Fatalf("restore with known services: %v", err)
 	}
 
-	ps.Services["ghostservice"] = json.RawMessage(`{"anything":true}`)
+	state.Providers["aws"]["ghostservice"] = json.RawMessage(`{"anything":true}`)
 
-	err = persist.Restore(ctx, snapServices(t, cloudemu.NewAWS()), &ps)
+	err = restore()
 	if err == nil || !strings.Contains(err.Error(), "ghostservice: unknown service") {
 		t.Fatalf("restore with an unknown service = %v, want an error naming it", err)
 	}
@@ -90,20 +95,20 @@ func TestGuardRestoreAllOrNothing(t *testing.T) {
 	snap, clock := goldenSnapshot(t)
 	live := goldenTargets(t, snap, config.WithClock(clock))
 
-	if err := persist.RestoreAll(t.Context(), snap, live); err != nil {
+	if err := persist.Apply(t.Context(), snap, live, nil); err != nil {
 		t.Fatalf("restore the golden state: %v", err)
 	}
 
 	before := exportBytes(t, live)
 
 	for provider, ps := range snap.Providers {
-		keys := slices.Sorted(maps.Keys(ps.Services))
+		keys := slices.Sorted(maps.Keys(ps))
 
 		for _, key := range []string{keys[0], keys[len(keys)/2], keys[len(keys)-1]} {
-			good := ps.Services[key]
-			ps.Services[key] = json.RawMessage(corruptState)
-			err := persist.RestoreAll(t.Context(), snap, goldenTargets(t, snap, config.WithClock(clock)))
-			ps.Services[key] = good
+			good := ps[key]
+			ps[key] = json.RawMessage(corruptState)
+			err := persist.Apply(t.Context(), snap, goldenTargets(t, snap, config.WithClock(clock)), nil)
+			ps[key] = good
 
 			var failed *persist.RestoreError
 			if !errors.As(err, &failed) || len(failed.Failures) != 1 ||
@@ -123,17 +128,14 @@ func TestGuardRestoreAllOrNothing(t *testing.T) {
 func exportBytes(t *testing.T, targets map[string]persist.Services) string {
 	t.Helper()
 
-	snap, err := persist.ExportAll(t.Context(), targets, persist.Options{IncludeAssets: true})
+	state, err := persisttest.Capture(t.Context(), targets, persist.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	for name, ps := range snap.Providers {
-		ps.IDCounter = 0
-		snap.Providers[name] = ps
-	}
+	state.IDCounter = 0
 
-	b, err := json.Marshal(snap)
+	b, err := json.Marshal(state)
 	if err != nil {
 		t.Fatal(err)
 	}

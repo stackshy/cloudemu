@@ -19,7 +19,6 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 
 	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/persist"
 	"github.com/stackshy/cloudemu/v2/server/admin"
 )
 
@@ -377,7 +376,7 @@ func TestFailedSaveIsLoud(t *testing.T) {
 		t.Fatalf("health stayed unhealthy after the directory became writable:\n%s", out.String())
 	}
 
-	if _, err := persist.ReadFile(stateFile); err != nil {
+	if _, err := readStateFile(stateFile); err != nil {
 		t.Fatalf("health is 200 but the state file is not saved: %v", err)
 	}
 

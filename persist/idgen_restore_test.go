@@ -1,15 +1,15 @@
 package persist_test
 
 import (
+	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
-	"strings"
 	"testing"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/persist"
+	"github.com/stackshy/cloudemu/v2/persist/persisttest"
 	awsprov "github.com/stackshy/cloudemu/v2/providers/aws"
 	azureprov "github.com/stackshy/cloudemu/v2/providers/azure"
 	gcpprov "github.com/stackshy/cloudemu/v2/providers/gcp"
@@ -54,30 +54,20 @@ func checkNoIDReuse[P any](t *testing.T, key string, newP func() P, svcs func(P)
 		t.Fatalf("create before snapshot: %v", err)
 	}
 
-	snap, err := persist.ExportAll(ctx, map[string]persist.Services{key: svcs(src)}, persist.Options{IncludeAssets: true})
+	snap, err := persisttest.Export(ctx, map[string]persist.Services{key: svcs(src)}, persist.Options{IncludeBodies: true})
 	if err != nil {
-		t.Fatalf("ExportAll: %v", err)
+		t.Fatalf("export: %v", err)
 	}
 
-	if got, want := snap.Providers[key].IDCounter, idgen.Counter(); got != want {
+	if got, want := recordedCounter(t, snap), idgen.Counter(); got != want {
 		t.Fatalf("snapshot recorded id counter %d, want %d", got, want)
-	}
-
-	raw, err := json.Marshal(snap)
-	if err != nil {
-		t.Fatalf("marshal: %v", err)
-	}
-
-	var loaded persist.Snapshot
-	if err := json.Unmarshal(raw, &loaded); err != nil {
-		t.Fatalf("unmarshal: %v", err)
 	}
 
 	idgen.Reset()
 
 	dst := newP()
-	if err := persist.RestoreAll(ctx, &loaded, map[string]persist.Services{key: svcs(dst)}); err != nil {
-		t.Fatalf("RestoreAll: %v", err)
+	if err := persisttest.Restore(ctx, snap, map[string]persist.Services{key: svcs(dst)}); err != nil {
+		t.Fatalf("restore: %v", err)
 	}
 
 	second, err := tc.create(ctx, dst, 2)
@@ -89,17 +79,28 @@ func checkNoIDReuse[P any](t *testing.T, key string, newP func() P, svcs func(P)
 		t.Fatalf("id %q reused after restore", first)
 	}
 
-	after, err := persist.ExportAll(ctx, map[string]persist.Services{key: svcs(dst)}, persist.Options{IncludeAssets: true})
+	after, err := persisttest.Export(ctx, map[string]persist.Services{key: svcs(dst)}, persist.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatalf("ExportAll after restore: %v", err)
 	}
 
-	state, _ := json.Marshal(after)
 	for _, id := range []string{first, second} {
-		if !strings.Contains(string(state), id) {
+		if !bytes.Contains(after, []byte(id)) {
 			t.Fatalf("restored state lost %q", id)
 		}
 	}
+}
+
+// recordedCounter is the id counter in a bundle.
+func recordedCounter(t *testing.T, bundle []byte) uint64 {
+	t.Helper()
+
+	c, err := persist.ReadBundle(bytes.NewReader(bundle))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return c.IDCounter
 }
 
 func runIDCases[P any](t *testing.T, key string, newP func() P, svcs func(P) persist.Services, cases []idCase[P]) {
@@ -390,17 +391,17 @@ func TestRestoreDoesNotRewindIDCounter(t *testing.T) {
 	ctx := t.Context()
 	src := cloudemu.NewAWS()
 
-	snap, err := persist.ExportAll(ctx, map[string]persist.Services{"aws": snapServices(t, src)}, persist.Options{})
+	snap, err := persisttest.Export(ctx, map[string]persist.Services{"aws": snapServices(t, src)}, persist.Options{})
 	if err != nil {
-		t.Fatalf("ExportAll: %v", err)
+		t.Fatalf("export: %v", err)
 	}
 
-	idgen.AdvanceTo(snap.Providers["aws"].IDCounter + 1000)
+	idgen.AdvanceTo(recordedCounter(t, snap) + 1000)
 	before := idgen.Counter()
 
 	dst := cloudemu.NewAWS()
-	if err := persist.RestoreAll(ctx, &snap, map[string]persist.Services{"aws": snapServices(t, dst)}); err != nil {
-		t.Fatalf("RestoreAll: %v", err)
+	if err := persisttest.Restore(ctx, snap, map[string]persist.Services{"aws": snapServices(t, dst)}); err != nil {
+		t.Fatalf("restore: %v", err)
 	}
 
 	if got := idgen.Counter(); got < before {
@@ -408,8 +409,7 @@ func TestRestoreDoesNotRewindIDCounter(t *testing.T) {
 	}
 }
 
-// TestSingleProviderRestoreAdvancesIDCounter covers the per-provider
-// Export/Restore entry points, not just ExportAll/RestoreAll.
+// TestSingleProviderRestoreAdvancesIDCounter covers a bundle of one provider.
 func TestSingleProviderRestoreAdvancesIDCounter(t *testing.T) {
 	ctx := t.Context()
 	src := cloudemu.NewAWS()
@@ -418,18 +418,18 @@ func TestSingleProviderRestoreAdvancesIDCounter(t *testing.T) {
 		t.Fatalf("run instances: %v", err)
 	}
 
-	ps, err := persist.Export(ctx, snapServices(t, src), persist.Options{})
+	ps, err := persisttest.Save(ctx, snapServices(t, src), persist.Options{})
 	if err != nil {
-		t.Fatalf("Export: %v", err)
+		t.Fatalf("export: %v", err)
 	}
 
 	idgen.Reset()
 
-	if err := persist.Restore(ctx, snapServices(t, cloudemu.NewAWS()), &ps); err != nil {
-		t.Fatalf("Restore: %v", err)
+	if err := persisttest.Load(ctx, snapServices(t, cloudemu.NewAWS()), ps); err != nil {
+		t.Fatalf("restore: %v", err)
 	}
 
-	if got := idgen.Counter(); got < ps.IDCounter {
-		t.Fatalf("counter %d not advanced to %d", got, ps.IDCounter)
+	if got, want := idgen.Counter(), recordedCounter(t, ps); got < want {
+		t.Fatalf("counter %d not advanced to %d", got, want)
 	}
 }

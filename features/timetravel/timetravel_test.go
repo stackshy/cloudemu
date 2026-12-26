@@ -3,7 +3,6 @@ package timetravel_test
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"slices"
 	"testing"
 	"time"
@@ -13,13 +12,14 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/features/timetravel"
 	"github.com/stackshy/cloudemu/v2/persist"
+	"github.com/stackshy/cloudemu/v2/persist/persisttest"
 	"github.com/stackshy/cloudemu/v2/providers/aws"
 	"github.com/stackshy/cloudemu/v2/providers/azure"
 )
 
 // awsWorld is a minimal live-state harness: it captures the current provider's
-// whole-emulator state via persist.ExportAll and restores it into a FRESH,
-// empty provider via persist.RestoreAll, exactly the reset-then-restore the
+// whole-emulator state as a persist.Capture and restores it into a FRESH,
+// empty provider via persist.Apply, exactly the reset-then-restore the
 // standalone server does on a rewind. Reassigning p on restore means later
 // captures observe the restored state.
 type awsWorld struct {
@@ -36,26 +36,16 @@ func (w *awsWorld) services() (map[string]persist.Services, error) {
 	return map[string]persist.Services{"aws": services}, nil
 }
 
-func (w *awsWorld) capture() ([]byte, error) {
+func (w *awsWorld) capture() (*persist.Capture, error) {
 	targets, err := w.services()
 	if err != nil {
 		return nil, err
 	}
 
-	snap, err := persist.ExportAll(w.ctx, targets, persist.Options{IncludeAssets: true})
-	if err != nil {
-		return nil, err
-	}
-
-	return json.Marshal(snap)
+	return persisttest.Capture(w.ctx, targets, persist.Options{IncludeBodies: true})
 }
 
-func (w *awsWorld) restore(state []byte) ([]string, error) {
-	var snap persist.Snapshot
-	if err := json.Unmarshal(state, &snap); err != nil {
-		return nil, err
-	}
-
+func (w *awsWorld) restore(state *persist.Capture) ([]string, error) {
 	w.p = cloudemu.NewAWS() // wipe to empty before loading, like the server
 
 	targets, err := w.services()
@@ -63,7 +53,7 @@ func (w *awsWorld) restore(state []byte) ([]string, error) {
 		return nil, err
 	}
 
-	return nil, persist.RestoreAll(w.ctx, &snap, targets)
+	return nil, persist.Apply(w.ctx, state, targets, nil)
 }
 
 func (w *awsWorld) createBucket(t *testing.T, name string) {
@@ -182,7 +172,7 @@ func TestListReportsMetadata(t *testing.T) {
 // delete paths carry the right canonical error codes.
 func TestErrorsAndDelete(t *testing.T) {
 	w := &awsWorld{ctx: context.Background(), p: cloudemu.NewAWS()}
-	reg := timetravel.New(nil, w.capture, w.restore) // nil clock -> real clock default
+	reg := timetravel.New(config.RealClock{}, w.capture, w.restore)
 
 	if _, err := reg.Rewind("missing"); !cerrors.IsNotFound(err) {
 		t.Fatalf("rewind missing: got %v, want NotFound", err)
@@ -228,27 +218,16 @@ type azureWorld struct {
 	p   *azure.Provider
 }
 
-func (w *azureWorld) capture() ([]byte, error) {
+func (w *azureWorld) capture() (*persist.Capture, error) {
 	services, err := w.p.SnapshotServices()
 	if err != nil {
 		return nil, err
 	}
 
-	snap, err := persist.ExportAll(w.ctx, map[string]persist.Services{"azure": services},
-		persist.Options{IncludeAssets: true})
-	if err != nil {
-		return nil, err
-	}
-
-	return json.Marshal(snap)
+	return persisttest.Capture(w.ctx, map[string]persist.Services{"azure": services}, persist.Options{IncludeBodies: true})
 }
 
-func (w *azureWorld) restore(state []byte) ([]string, error) {
-	var snap persist.Snapshot
-	if err := json.Unmarshal(state, &snap); err != nil {
-		return nil, err
-	}
-
+func (w *azureWorld) restore(state *persist.Capture) ([]string, error) {
 	w.p = cloudemu.NewAzure()
 
 	services, err := w.p.SnapshotServices()
@@ -256,7 +235,7 @@ func (w *azureWorld) restore(state []byte) ([]string, error) {
 		return nil, err
 	}
 
-	return nil, persist.RestoreAll(w.ctx, &snap, map[string]persist.Services{"azure": services})
+	return nil, persist.Apply(w.ctx, state, map[string]persist.Services{"azure": services}, nil)
 }
 
 func (w *azureWorld) body(t *testing.T, container, blob string) []byte {
@@ -285,7 +264,7 @@ func newAzureWorld(t *testing.T) (*azureWorld, *timetravel.Registry) {
 		t.Fatalf("create container: %v", err)
 	}
 
-	return w, timetravel.New(nil, w.capture, w.restore)
+	return w, timetravel.New(config.RealClock{}, w.capture, w.restore)
 }
 
 // TestRewindAfterPutPageRestoresCheckpointBody: Put Page writes into the page

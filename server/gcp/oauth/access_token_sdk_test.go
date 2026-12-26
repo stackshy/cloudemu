@@ -16,6 +16,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	"github.com/stackshy/cloudemu/v2/persist"
+	"github.com/stackshy/cloudemu/v2/persist/persisttest"
 	gcpprovider "github.com/stackshy/cloudemu/v2/providers/gcp"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
@@ -48,7 +49,7 @@ func restoreInto(t *testing.T, from, to *gcpprovider.Provider) {
 		t.Fatal(err)
 	}
 
-	ps, err := persist.Export(t.Context(), src, persist.Options{})
+	ps, err := persisttest.Save(t.Context(), src, persist.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +59,7 @@ func restoreInto(t *testing.T, from, to *gcpprovider.Provider) {
 		t.Fatal(err)
 	}
 
-	if err := persist.Restore(t.Context(), dst, &ps); err != nil {
+	if err := persisttest.Load(t.Context(), dst, ps); err != nil {
 		t.Fatal(err)
 	}
 }

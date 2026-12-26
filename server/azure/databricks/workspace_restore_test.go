@@ -1,9 +1,7 @@
 package databricks_test
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"net/http/httptest"
 	"testing"
 
@@ -13,6 +11,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/persist"
+	"github.com/stackshy/cloudemu/v2/persist/persisttest"
 	azureprovider "github.com/stackshy/cloudemu/v2/providers/azure"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 	dbxdriver "github.com/stackshy/cloudemu/v2/services/databricks/driver"
@@ -79,18 +78,14 @@ func copyState(t *testing.T, src, dst *azureprovider.Provider) []byte {
 	from, err := src.SnapshotServices()
 	require.NoError(t, err)
 
-	snap, err := persist.Export(ctx, from, persist.Options{IncludeAssets: true})
+	saved, err := persisttest.Save(ctx, from, persist.Options{IncludeBodies: true})
 	require.NoError(t, err)
-
-	var saved bytes.Buffer
-
-	require.NoError(t, json.NewEncoder(&saved).Encode(snap))
 
 	to, err := dst.SnapshotServices()
 	require.NoError(t, err)
-	require.NoError(t, persist.Restore(ctx, to, &snap))
+	require.NoError(t, persisttest.Load(ctx, to, saved))
 
-	return saved.Bytes()
+	return saved
 }
 
 func workspaceClient(t *testing.T, p *azureprovider.Provider, host string) *databricks.WorkspaceClient {

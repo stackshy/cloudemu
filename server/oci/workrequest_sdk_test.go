@@ -12,6 +12,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/persist"
+	"github.com/stackshy/cloudemu/v2/persist/persisttest"
 	ociprovider "github.com/stackshy/cloudemu/v2/providers/oci"
 	ociserver "github.com/stackshy/cloudemu/v2/server/oci"
 )
@@ -36,14 +37,14 @@ func TestWorkRequestAfterRestore(t *testing.T) {
 	services, err := p.SnapshotServices()
 	require.NoError(t, err)
 
-	saved, err := persist.Export(ctx, services, persist.Options{})
+	saved, err := persisttest.Save(ctx, services, persist.Options{})
 	require.NoError(t, err)
 
 	fresh := ociprovider.New()
 
 	freshServices, err := fresh.SnapshotServices()
 	require.NoError(t, err)
-	require.NoError(t, persist.Restore(ctx, freshServices, &saved))
+	require.NoError(t, persisttest.Load(ctx, freshServices, saved))
 
 	restored := httptest.NewServer(ociserver.New(ociserver.DriversFrom(fresh)))
 	defer restored.Close()

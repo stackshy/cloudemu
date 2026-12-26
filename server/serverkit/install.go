@@ -2,7 +2,6 @@ package serverkit
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"maps"
 	"slices"
@@ -268,16 +267,16 @@ func startStep(name string, fn func() error) installStep {
 	}
 }
 
-// restoreInto loads snap into set, a freshly built one, and reports every
-// failure in one *persist.RestoreError. AWS regions of snap that set does not
+// restoreInto loads state into set, a freshly built one, and reports every
+// failure in one *persist.RestoreError. AWS regions of state that set does not
 // have yet are created.
-func (s *providerSet) restoreInto(ctx context.Context, snap *persist.Snapshot) error {
+func (s *providerSet) restoreInto(ctx context.Context, state *persist.Capture) error {
 	targets, err := s.persistTargets()
 	if err != nil {
 		return err
 	}
 
-	return persist.Apply(ctx, snap, targets, s.awsRegionEnsure())
+	return persist.Apply(ctx, state, targets, s.awsRegionEnsure())
 }
 
 // sectionOf returns the provider a snapshot key belongs to: "aws" for "aws"
@@ -288,12 +287,14 @@ func sectionOf(key string) string {
 	return p
 }
 
-// dropStopped removes the sections of snap that belong to providers serve
-// knows but does not run, the Kubernetes data plane included, and returns the
-// removed ones by key. A key of no known provider stays, so the restore fails
-// on it.
-func (a *App) dropStopped(snap *persist.Snapshot) (dropped map[string]persist.ProviderState) {
-	dropped = map[string]persist.ProviderState{}
+// dropStopped splits off the sections of state that belong to providers serve
+// knows but does not run, the Kubernetes data plane included. A key of no known
+// provider stays, so the restore fails on it. state is not changed: time travel
+// may restore it again.
+func (a *App) dropStopped(state *persist.Capture) (kept *persist.Capture, dropped map[string]persist.Segments) {
+	rest := *state
+	rest.Providers = maps.Clone(state.Providers)
+	dropped = map[string]persist.Segments{}
 
 	known := []string{providerAWS, providerAzure, providerGCP, providerOCI, backendK8s}
 
@@ -302,41 +303,23 @@ func (a *App) dropStopped(snap *persist.Snapshot) (dropped map[string]persist.Pr
 		running = append(running, backendK8s)
 	}
 
-	for key, ps := range maps.Clone(snap.Providers) {
+	for key, services := range state.Providers {
 		if p := sectionOf(key); slices.Contains(known, p) && !slices.Contains(running, p) {
-			dropped[key] = ps
+			dropped[key] = services
 
-			delete(snap.Providers, key)
+			delete(rest.Providers, key)
 		}
 	}
 
-	keepClusterCA(snap, dropped)
+	// The clusters advertise the CA also when the data plane is off.
+	if ca, ok := dropped[backendK8s][clusterCAService]; ok {
+		dropped[backendK8s] = maps.Clone(dropped[backendK8s])
+		delete(dropped[backendK8s], clusterCAService)
 
-	return dropped
-}
-
-// keepClusterCA puts the CA of a dropped Kubernetes section back into snap:
-// the clusters advertise it also when the data plane is off.
-func keepClusterCA(snap *persist.Snapshot, dropped map[string]persist.ProviderState) {
-	ps, ok := dropped[backendK8s]
-	if !ok {
-		return
+		rest.Providers[backendK8s] = persist.Segments{clusterCAService: ca}
 	}
 
-	ca, ok := ps.Services[clusterCAService]
-	if !ok {
-		return
-	}
-
-	rest := maps.Clone(ps.Services)
-	delete(rest, clusterCAService)
-
-	kept := ps
-	kept.Services = map[string]json.RawMessage{clusterCAService: ca}
-	snap.Providers[backendK8s] = kept
-
-	ps.Services = rest
-	dropped[backendK8s] = ps
+	return &rest, dropped
 }
 
 // restoreFailures returns what persist.Apply reported, one error per part.

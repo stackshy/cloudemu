@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
+	"github.com/stackshy/cloudemu/v2/persist"
+	"github.com/stackshy/cloudemu/v2/persist/persisttest"
 	"github.com/stackshy/cloudemu/v2/server/serverkit"
 )
 
@@ -112,12 +114,17 @@ func TestCLIAdminCommandsUnderEnforceAuth(t *testing.T) {
 func TestAdminEndpointOnEveryListener(t *testing.T) {
 	t.Setenv(adminTokenEnv, "")
 
+	bundle, err := persisttest.Bundle(t.Context(), &persist.Capture{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	control := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.URL.Path != "/_cloudemu/snapshot":
 			http.NotFound(w, r)
 		case r.Method == http.MethodGet:
-			_, _ = w.Write([]byte(`{"format":"cloudemu-snapshot","formatVersion":6,"providers":{}}`))
+			_, _ = w.Write(bundle)
 		default:
 			_, _ = w.Write([]byte(`{"status":"restored"}`))
 		}

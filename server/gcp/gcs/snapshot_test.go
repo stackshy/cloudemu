@@ -11,6 +11,7 @@ import (
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	"github.com/stackshy/cloudemu/v2/persist"
+	"github.com/stackshy/cloudemu/v2/persist/persisttest"
 	gcpprovider "github.com/stackshy/cloudemu/v2/providers/gcp"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
@@ -57,7 +58,7 @@ func TestSDKObjectBodiesSurviveProviderRestore(t *testing.T) {
 		want []byte
 		sums *storage.ObjectAttrs
 	}{
-		"with bodies":   {persist.Options{IncludeAssets: true}, data, attrs(b, "k")},
+		"with bodies":   {persist.Options{IncludeBodies: true}, data, attrs(b, "k")},
 		"metadata only": {persist.Options{}, nil, attrs(b, "empty")},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -89,7 +90,7 @@ func restoredGCP(t *testing.T, src *gcpprovider.Provider, opts persist.Options) 
 		t.Fatal(err)
 	}
 
-	snap, err := persist.Export(context.Background(), from, opts)
+	snap, err := persisttest.Save(context.Background(), from, opts)
 	if err != nil {
 		t.Fatalf("export: %v", err)
 	}
@@ -101,7 +102,7 @@ func restoredGCP(t *testing.T, src *gcpprovider.Provider, opts persist.Options) 
 		t.Fatal(err)
 	}
 
-	if err := persist.Restore(context.Background(), to, &snap); err != nil {
+	if err := persisttest.Load(context.Background(), to, snap); err != nil {
 		t.Fatalf("restore: %v", err)
 	}
 

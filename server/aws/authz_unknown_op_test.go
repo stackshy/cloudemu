@@ -12,6 +12,7 @@ import (
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/persist"
+	"github.com/stackshy/cloudemu/v2/persist/persisttest"
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
 	"github.com/stackshy/cloudemu/v2/server"
 )
@@ -27,18 +28,18 @@ func providerState(t *testing.T, cloud *awsprovider.Provider) []byte {
 		t.Fatal(err)
 	}
 
-	ps, err := persist.Export(context.Background(), services, persist.Options{IncludeAssets: true})
+	state, err := persisttest.Capture(context.Background(), map[string]persist.Services{"aws": services}, persist.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatalf("export: %v", err)
 	}
 
-	delete(ps.Services, "cloudtrail")
+	delete(state.Providers["aws"], "cloudtrail")
 
 	// The id counter moves with every id minted (CloudTrail event ids too);
 	// it is not resource state.
-	ps.IDCounter = 0
+	state.IDCounter = 0
 
-	raw, err := json.Marshal(ps)
+	raw, err := json.Marshal(state)
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}

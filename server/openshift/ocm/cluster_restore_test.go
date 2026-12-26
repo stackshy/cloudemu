@@ -2,7 +2,6 @@ package ocm_test
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -10,6 +9,7 @@ import (
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/persist"
+	"github.com/stackshy/cloudemu/v2/persist/persisttest"
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 	ocmserver "github.com/stackshy/cloudemu/v2/server/openshift/ocm"
@@ -47,14 +47,9 @@ func TestROSAClusterThroughOCMSurvivesRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	snap, err := persist.ExportAll(ctx, map[string]persist.Services{"aws": services}, persist.Options{})
+	snap, err := persisttest.Export(ctx, map[string]persist.Services{"aws": services}, persist.Options{})
 	if err != nil {
 		t.Fatalf("export: %v", err)
-	}
-
-	raw, err := json.Marshal(snap)
-	if err != nil {
-		t.Fatal(err)
 	}
 
 	// Reset: a fresh provider, then restore the saved state into it.
@@ -65,17 +60,12 @@ func TestROSAClusterThroughOCMSurvivesRestore(t *testing.T) {
 		t.Fatalf("cluster before restore: %d, want 404", got.status)
 	}
 
-	var loaded persist.Snapshot
-	if err := json.Unmarshal(raw, &loaded); err != nil {
-		t.Fatal(err)
-	}
-
 	targets, err := dst.SnapshotServices()
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if err := persist.RestoreAll(ctx, &loaded, map[string]persist.Services{"aws": targets}); err != nil {
+	if err := persisttest.Restore(ctx, snap, map[string]persist.Services{"aws": targets}); err != nil {
 		t.Fatalf("restore: %v", err)
 	}
 

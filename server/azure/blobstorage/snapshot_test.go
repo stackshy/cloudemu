@@ -15,6 +15,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/persist"
+	"github.com/stackshy/cloudemu/v2/persist/persisttest"
 	azureprovider "github.com/stackshy/cloudemu/v2/providers/azure"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
@@ -88,7 +89,7 @@ func TestSDKBlobBodiesSurviveProviderRestore(t *testing.T) {
 	names := []string{"block", "page", "append"}
 
 	t.Run("with bodies", func(t *testing.T) {
-		restored := envFor(t, restoredAzure(t, src, persist.Options{IncludeAssets: true}))
+		restored := envFor(t, restoredAzure(t, src, persist.Options{IncludeBodies: true}))
 
 		for _, name := range names {
 			want, wantTag := e.readBlob(t, name)
@@ -159,7 +160,7 @@ func restoredAzure(t *testing.T, src *azureprovider.Provider, opts persist.Optio
 		t.Fatal(err)
 	}
 
-	snap, err := persist.Export(context.Background(), from, opts)
+	snap, err := persisttest.Save(context.Background(), from, opts)
 	if err != nil {
 		t.Fatalf("export: %v", err)
 	}
@@ -171,7 +172,7 @@ func restoredAzure(t *testing.T, src *azureprovider.Provider, opts persist.Optio
 		t.Fatal(err)
 	}
 
-	if err := persist.Restore(context.Background(), to, &snap); err != nil {
+	if err := persisttest.Load(context.Background(), to, snap); err != nil {
 		t.Fatalf("restore: %v", err)
 	}
 

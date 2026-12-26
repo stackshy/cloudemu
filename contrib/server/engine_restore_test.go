@@ -23,6 +23,7 @@ import (
 	realpostgres "github.com/stackshy/cloudemu/v2/contrib/realengine/postgres"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/persist"
+	"github.com/stackshy/cloudemu/v2/persist/persisttest"
 )
 
 var (
@@ -97,14 +98,14 @@ func TestFailedRestoreKeepsEngineData(t *testing.T) {
 func corruptBundle(t *testing.T, bundle string) []byte {
 	t.Helper()
 
-	var snap persist.Snapshot
-	if err := json.Unmarshal([]byte(bundle), &snap); err != nil {
+	state, err := persist.ReadBundle(strings.NewReader(bundle))
+	if err != nil {
 		t.Fatal(err)
 	}
 
-	snap.Providers["aws@us-east-1"].Services["sqs"] = json.RawMessage(`"corrupt"`)
+	state.Providers["aws@us-east-1"]["sqs"] = json.RawMessage(`"corrupt"`)
 
-	bad, err := json.Marshal(snap)
+	bad, err := persisttest.Bundle(t.Context(), state)
 	if err != nil {
 		t.Fatal(err)
 	}

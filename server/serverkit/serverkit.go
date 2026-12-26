@@ -26,6 +26,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -96,6 +97,7 @@ const (
 // its engine flags. It carries no behavior.
 type Config struct {
 	Providers []string // selected providers, already parsed: aws,azure,gcp,oci
+	Version   string   // the build, for the meta of named snapshots; may be empty
 
 	Host          string            // host/interface to bind
 	Ports         map[string]string // per-provider bind ports, keys aws/azure/gcp/oci (and optionally k8s)
@@ -351,9 +353,8 @@ func New(cfg *Config) (*App, error) {
 		a.k8sBackend, a.k8sCurrent = a.newBackend(backendK8s)
 	}
 
-	// The registry captures/restores whole-emulator state through the same funcs
-	// the snapshot endpoint uses, so rewind/fork reuse them.
-	a.timetravel = timetravel.New(config.RealClock{}, a.snapshot, a.restore)
+	// A rewind installs its state like the snapshot endpoint does.
+	a.timetravel = timetravel.New(a.clock, a.checkpoint, a.restoreState)
 
 	// Build the providers before serving. A provider struct that
 	// snapshot.Discover refuses fails here, not at the first save.
@@ -424,6 +425,7 @@ func (a *App) configureVCR() error {
 		Mode:         vcr.Mode(a.cfg.VCRMode),
 		CassettePath: a.cfg.VCRCassette,
 		Strict:       a.cfg.VCRStrict,
+		Clock:        a.clock,
 	})
 	if err != nil {
 		return err
@@ -971,19 +973,30 @@ func (a *App) seedFor(provider string) func(context.Context, []byte) (int, error
 	}
 }
 
-// restore replaces the whole state with the posted snapshot, all of it or
-// nothing: the snapshot is loaded into a fresh provider set first, and an error
-// lists every part that did not load. A section of a provider that is not
-// running is an error unless it is empty.
-func (a *App) restore(body []byte) (warnings []string, err error) {
-	snap, err := persist.Decode(body)
+// restore replaces the whole state with the posted bundle, all of it or nothing.
+func (a *App) restore(bundle io.Reader) (warnings []string, err error) {
+	// The state of a reset just before is garbage as large as the bundle may be.
+	// Without this the two are in memory together until the next collection.
+	runtime.GC()
+
+	state, err := persist.ReadBundle(bundle)
 	if err != nil {
 		return nil, err
 	}
 
+	return a.restoreState(state)
+}
+
+// restoreState replaces the whole state with state, all of it or nothing: it is
+// loaded into a fresh provider set first, and an error lists every part that did
+// not load. A section of a provider that is not running is an error unless it is
+// empty.
+func (a *App) restoreState(state *persist.Capture) (warnings []string, err error) {
+	kept, dropped := a.dropStopped(state)
+
 	warnings, err = a.install(func(ctx context.Context, set *providerSet) error {
-		failures := a.stoppedFailures(ctx, a.dropStopped(&snap))
-		failures = append(failures, restoreFailures(set.restoreInto(ctx, &snap))...)
+		failures := a.stoppedFailures(ctx, dropped)
+		failures = append(failures, restoreFailures(set.restoreInto(ctx, kept))...)
 
 		if len(failures) > 0 {
 			return &persist.RestoreError{Failures: failures}
@@ -1327,8 +1340,10 @@ func (a *App) newTicker() *scheduler {
 	s := newScheduler(o.Clock, o.StateGate, a.markDirty)
 
 	for _, b := range a.currentBackends() {
+		name := b.Name // an entry that held b would keep the first state in memory after a reset
+
 		for i, src := range b.Ticks {
-			s.add(src.Interval, func() []config.Tickable { return a.tickables(b.Name, i) })
+			s.add(src.Interval, func() []config.Tickable { return a.tickables(name, i) })
 		}
 	}
 

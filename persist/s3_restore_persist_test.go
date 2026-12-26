@@ -2,11 +2,11 @@ package persist_test
 
 import (
 	"context"
-	"encoding/json"
 	"testing"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/persist"
+	"github.com/stackshy/cloudemu/v2/persist/persisttest"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -44,23 +44,13 @@ func TestS3StorageClassAndRestorePersist(t *testing.T) {
 		t.Fatalf("put v2: %v", err)
 	}
 
-	ps, err := persist.Export(ctx, snapServices(t, src), persist.Options{IncludeAssets: true})
+	ps, err := persisttest.Save(ctx, snapServices(t, src), persist.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatalf("export: %v", err)
 	}
 
-	raw, err := json.Marshal(ps)
-	if err != nil {
-		t.Fatalf("marshal: %v", err)
-	}
-
-	var state persist.ProviderState
-	if err := json.Unmarshal(raw, &state); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
-
 	dst := cloudemu.NewAWS()
-	if err := persist.Restore(ctx, snapServices(t, dst), &state); err != nil {
+	if err := persisttest.Load(ctx, snapServices(t, dst), ps); err != nil {
 		t.Fatalf("restore state: %v", err)
 	}
 

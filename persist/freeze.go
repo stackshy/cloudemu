@@ -2,7 +2,6 @@ package persist
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"path"
@@ -17,6 +16,10 @@ import (
 // Frozen is the state of every provider at the moment of a Freeze. Writers may
 // go on while it is encoded.
 type Frozen struct {
+	// Meta goes into the bundle, with the providers of the Frozen filled in,
+	// unless it is nil. Set it before WriteBundle.
+	Meta *Meta
+
 	providers map[string]map[string]snapshot.Frozen
 	// idCounter is the shared id counter (internal/idgen) read after the
 	// services were frozen, so it is at least the suffix of every id in them.
@@ -109,7 +112,7 @@ func freeze(ctx context.Context, targets map[string]Services, opts Options, at *
 				at.Store(&service)
 			}
 
-			state, err := s.Snapshot(ctx, snapshot.Options{IncludeBodies: opts.IncludeAssets})
+			state, err := s.Snapshot(ctx, opts)
 			if err != nil {
 				return nil, fmt.Errorf("snapshot %s: %w", service, err)
 			}
@@ -121,33 +124,4 @@ func freeze(ctx context.Context, targets map[string]Services, opts Options, at *
 	f.idCounter = idgen.Counter()
 
 	return f, nil
-}
-
-// Encode returns f as a Snapshot. It can be called more than once.
-func (f *Frozen) Encode(ctx context.Context) (Snapshot, error) {
-	snap := Snapshot{
-		Format: Format, FormatVersion: FormatVersion,
-		Providers: make(map[string]ProviderState, len(f.providers)), Bodies: snapshot.BodyTable{},
-	}
-
-	for _, provider := range sortedKeys(f.providers) {
-		ps := ProviderState{IDCounter: f.idCounter}
-
-		for _, name := range sortedKeys(f.providers[provider]) {
-			seg, err := snapshot.Encode(ctx, f.providers[provider][name], snap.Bodies)
-			if err != nil {
-				return Snapshot{}, fmt.Errorf("encode %s: %w", path.Join(provider, name), err)
-			}
-
-			if ps.Services == nil {
-				ps.Services = map[string]json.RawMessage{}
-			}
-
-			ps.Services[name] = seg.State
-		}
-
-		snap.Providers[provider] = ps
-	}
-
-	return snap, nil
 }

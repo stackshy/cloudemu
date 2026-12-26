@@ -242,6 +242,7 @@ cmd/cloudemu:TestSnapshotNeverHoldsChildWithoutParent/without_persist
 cmd/cloudemu:TestSnapshotSaveDaemonDown
 cmd/cloudemu:TestSnapshotSaveListLoadDelete
 cmd/cloudemu:TestSnapshotSaveRejectsBundleWithoutEnd
+cmd/cloudemu:TestSnapshotStreamsBothWays
 cmd/cloudemu:TestSplitHomeFlag
 cmd/cloudemu:TestStateRoundTrip
 cmd/cloudemu:TestStripFlag

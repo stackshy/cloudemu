@@ -15,6 +15,7 @@ import (
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/persist"
+	"github.com/stackshy/cloudemu/v2/persist/persisttest"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
 
@@ -44,7 +45,7 @@ func TestLambdaLayerAfterRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	snap, err := persist.Export(ctx, srcServices, persist.Options{IncludeAssets: true})
+	snap, err := persisttest.Save(ctx, srcServices, persist.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatalf("export: %v", err)
 	}
@@ -57,7 +58,7 @@ func TestLambdaLayerAfterRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := persist.Restore(ctx, dstServices, &snap); err != nil {
+	if err := persisttest.Load(ctx, dstServices, snap); err != nil {
 		t.Fatalf("restore: %v", err)
 	}
 

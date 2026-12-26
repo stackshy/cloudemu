@@ -16,6 +16,7 @@ import (
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/persist"
+	"github.com/stackshy/cloudemu/v2/persist/persisttest"
 	gcpprovider "github.com/stackshy/cloudemu/v2/providers/gcp"
 	"github.com/stackshy/cloudemu/v2/server"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
@@ -141,12 +142,12 @@ func restored(t *testing.T, src *gcpprovider.Provider) *gcpprovider.Provider {
 		t.Fatal(err)
 	}
 
-	snap, err := persist.ExportAll(t.Context(), map[string]persist.Services{"gcp": from}, persist.Options{})
+	snap, err := persisttest.Export(t.Context(), map[string]persist.Services{"gcp": from}, persist.Options{})
 	if err != nil {
 		t.Fatalf("export: %v", err)
 	}
 
-	if err := persist.RestoreAll(t.Context(), &snap, map[string]persist.Services{"gcp": to}); err != nil {
+	if err := persisttest.Restore(t.Context(), snap, map[string]persist.Services{"gcp": to}); err != nil {
 		t.Fatalf("restore: %v", err)
 	}
 

@@ -1,7 +1,6 @@
 package serverkit
 
 import (
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -9,7 +8,6 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/persist"
 )
 
 // waitUntil polls cond for up to five seconds.
@@ -141,10 +139,7 @@ func TestInstallWithBusyWriterChangesNothing(t *testing.T) {
 		t.Fatalf("seed = %d %s", code, body)
 	}
 
-	empty, err := json.Marshal(persist.Snapshot{Format: persist.Format, FormatVersion: persist.FormatVersion})
-	if err != nil {
-		t.Fatal(err)
-	}
+	empty := emptyBundle(t)
 
 	if code, body := postAdmin(t, srv, "snapshot/cp", nil); code != http.StatusOK {
 		t.Fatalf("save = %d %s", code, body)

@@ -1,17 +1,15 @@
 package persist_test
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/persist"
+	"github.com/stackshy/cloudemu/v2/persist/persisttest"
 	"github.com/stackshy/cloudemu/v2/seed"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
@@ -44,24 +42,13 @@ func TestExportRestoreRoundTrip(t *testing.T) {
 		t.Fatalf("seed source: %v", err)
 	}
 
-	ps, err := persist.Export(ctx, snapServices(t, src), persist.Options{IncludeAssets: true})
+	ps, err := persisttest.Save(ctx, snapServices(t, src), persist.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatalf("export: %v", err)
 	}
 
-	// Round-trip through JSON exactly as the on-disk snapshot would.
-	raw, err := json.Marshal(ps)
-	if err != nil {
-		t.Fatalf("marshal: %v", err)
-	}
-
-	var restored persist.ProviderState
-	if err := json.Unmarshal(raw, &restored); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
-
 	dst := cloudemu.NewAWS()
-	if err := persist.Restore(ctx, snapServices(t, dst), &restored); err != nil {
+	if err := persisttest.Load(ctx, snapServices(t, dst), ps); err != nil {
 		t.Fatalf("restore: %v", err)
 	}
 
@@ -104,10 +91,8 @@ func TestExportRestoreRoundTrip(t *testing.T) {
 	}
 }
 
-// TestExportAllRestoreAllMultiProvider covers the whole-emulator core used by
-// both the persist-on-stop path and the snapshot admin endpoint: ExportAll
-// captures every provider into one Snapshot, and RestoreAll puts each back into
-// the matching target.
+// TestExportAllRestoreAllMultiProvider: one bundle holds every provider, and a restore
+// puts each back into the matching target.
 func TestExportAllRestoreAllMultiProvider(t *testing.T) {
 	ctx := context.Background()
 
@@ -123,21 +108,12 @@ func TestExportAllRestoreAllMultiProvider(t *testing.T) {
 		t.Fatalf("seed gcp: %v", err)
 	}
 
-	snap, err := persist.ExportAll(ctx, map[string]persist.Services{
+	snap, err := persisttest.Export(ctx, map[string]persist.Services{
 		"aws": snapServices(t, aws),
 		"gcp": snapServices(t, gcp),
-	}, persist.Options{IncludeAssets: true})
+	}, persist.Options{IncludeBodies: true})
 	if err != nil {
-		t.Fatalf("ExportAll: %v", err)
-	}
-	if snap.FormatVersion != persist.FormatVersion || len(snap.Providers) != 2 {
-		t.Fatalf("ExportAll snapshot = %+v", snap)
-	}
-
-	raw, _ := json.Marshal(snap)
-	var got persist.Snapshot
-	if err := json.Unmarshal(raw, &got); err != nil {
-		t.Fatalf("unmarshal: %v", err)
+		t.Fatalf("export: %v", err)
 	}
 
 	aws2, gcp2 := cloudemu.NewAWS(), cloudemu.NewGCP()
@@ -145,8 +121,8 @@ func TestExportAllRestoreAllMultiProvider(t *testing.T) {
 		"aws": snapServices(t, aws2),
 		"gcp": snapServices(t, gcp2),
 	}
-	if err := persist.RestoreAll(ctx, &got, dst); err != nil {
-		t.Fatalf("RestoreAll: %v", err)
+	if err := persisttest.Restore(ctx, snap, dst); err != nil {
+		t.Fatalf("restore: %v", err)
 	}
 
 	ao, err := aws2.S3.GetObject(ctx, "a", "k")
@@ -168,10 +144,10 @@ func dataOf(o *storagedriver.Object) []byte {
 }
 
 // TestExportMetadataOnlyOmitsBodies verifies the default (metadata-only) export
-// records object keys/metadata but drops the bytes, and that IncludeAssets keeps
+// records object keys/metadata but drops the bytes, and that IncludeBodies keeps
 // them. This is the flag that keeps the snapshot file KB-sized by default. With the AWS
 // S3 mock now snapshotting itself, the guarantee is asserted through a restore:
-// metadata-only keeps the object but empties its bytes, while IncludeAssets
+// metadata-only keeps the object but empties its bytes, while IncludeBodies
 // keeps them.
 func TestExportMetadataOnlyOmitsBodies(t *testing.T) {
 	ctx := context.Background()
@@ -185,13 +161,13 @@ func TestExportMetadataOnlyOmitsBodies(t *testing.T) {
 	}
 
 	// Metadata-only: the object is restored (still listed) but its bytes are gone.
-	meta, err := persist.Export(ctx, snapServices(t, src), persist.Options{IncludeAssets: false})
+	meta, err := persisttest.Save(ctx, snapServices(t, src), persist.Options{IncludeBodies: false})
 	if err != nil {
 		t.Fatalf("export metadata-only: %v", err)
 	}
 
 	metaDst := cloudemu.NewAWS()
-	if err := persist.Restore(ctx, snapServices(t, metaDst), &meta); err != nil {
+	if err := persisttest.Load(ctx, snapServices(t, metaDst), meta); err != nil {
 		t.Fatalf("restore metadata-only: %v", err)
 	}
 
@@ -211,14 +187,14 @@ func TestExportMetadataOnlyOmitsBodies(t *testing.T) {
 		t.Fatalf("metadata-only kept body: %q", mo.Data)
 	}
 
-	// IncludeAssets: the bytes survive.
-	full, err := persist.Export(ctx, snapServices(t, src), persist.Options{IncludeAssets: true})
+	// IncludeBodies: the bytes survive.
+	full, err := persisttest.Save(ctx, snapServices(t, src), persist.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatalf("export with assets: %v", err)
 	}
 
 	fullDst := cloudemu.NewAWS()
-	if err := persist.Restore(ctx, snapServices(t, fullDst), &full); err != nil {
+	if err := persisttest.Load(ctx, snapServices(t, fullDst), full); err != nil {
 		t.Fatalf("restore with assets: %v", err)
 	}
 
@@ -231,12 +207,11 @@ func TestExportMetadataOnlyOmitsBodies(t *testing.T) {
 	}
 }
 
-// TestRestoreEmptyIsNoError confirms an empty/zero snapshot restores cleanly:
-// a missing state file (first ever start) must not error.
+// TestRestoreEmptyIsNoError confirms an empty snapshot restores cleanly.
 func TestRestoreEmptyIsNoError(t *testing.T) {
 	ctx := context.Background()
 	dst := cloudemu.NewAWS()
-	if err := persist.Restore(ctx, snapServices(t, dst), &persist.ProviderState{}); err != nil {
+	if err := persist.Apply(ctx, &persist.Capture{}, map[string]persist.Services{"aws": snapServices(t, dst)}, nil); err != nil {
 		t.Fatalf("restore empty: %v", err)
 	}
 }
@@ -255,13 +230,13 @@ func TestExportRestorePreservesGSIs(t *testing.T) {
 		t.Fatalf("create table with GSI: %v", err)
 	}
 
-	ps, err := persist.Export(ctx, snapServices(t, src), persist.Options{})
+	ps, err := persisttest.Save(ctx, snapServices(t, src), persist.Options{})
 	if err != nil {
 		t.Fatalf("export: %v", err)
 	}
 
 	dst := cloudemu.NewAWS()
-	if err := persist.Restore(ctx, snapServices(t, dst), &ps); err != nil {
+	if err := persisttest.Load(ctx, snapServices(t, dst), ps); err != nil {
 		t.Fatalf("restore: %v", err)
 	}
 
@@ -274,140 +249,21 @@ func TestExportRestorePreservesGSIs(t *testing.T) {
 	}
 }
 
-// TestSnapshotFileRoundTrip covers the on-disk layer: WriteFile then ReadFile
-// preserves content, and an unknown format version is rejected rather than
-// silently mis-restored.
-func TestSnapshotFileRoundTrip(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "sub", "snapshot.json")
-
-	snap := persist.Snapshot{
-		Format:        persist.Format,
-		FormatVersion: persist.FormatVersion,
-		Providers: map[string]persist.ProviderState{
-			"aws": {Services: map[string]json.RawMessage{"secretsmanager": json.RawMessage(`{"k":"v"}`)}},
-		},
-	}
-	if err := snap.WriteFile(path); err != nil {
-		t.Fatalf("WriteFile: %v", err)
-	}
-
-	got, err := persist.ReadFile(path)
-	if err != nil {
-		t.Fatalf("ReadFile: %v", err)
-	}
-	if got.FormatVersion != persist.FormatVersion || len(got.Providers["aws"].Services) != 1 {
-		t.Fatalf("round-trip mismatch: %+v", got)
-	}
-
-	// A snapshot of a future/unknown format version must be rejected, not mis-parsed.
-	bad := filepath.Join(t.TempDir(), "bad.json")
-	if err := os.WriteFile(bad, []byte(`{"format":"cloudemu-snapshot","formatVersion":999}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := persist.ReadFile(bad); !errors.Is(err, persist.ErrFormat) {
-		t.Fatalf("ReadFile(unknown format version) = %v, want ErrFormat", err)
-	}
-}
-
-// TestReadRejectsSchema5: a file the last schema 5 build saved fails to read
-// with an error that names the file, and the file is not changed.
+// TestReadRejectsSchema5: a file the last schema 5 build saved does not read as
+// a bundle.
 func TestReadRejectsSchema5(t *testing.T) {
-	fixture, err := os.ReadFile(filepath.Join("..", "cmd", "cloudemu", "testdata", "state_schema5.json"))
+	f, err := os.Open(filepath.Join("..", "cmd", "cloudemu", "testdata", "state_schema5.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer f.Close()
 
-	path := filepath.Join(t.TempDir(), "state.json")
-	if err := os.WriteFile(path, fixture, 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	_, err = persist.ReadFile(path)
+	_, err = persist.ReadBundle(f)
 	if !errors.Is(err, persist.ErrOlderBuild) {
-		t.Fatalf("ReadFile(schema 5) = %v, want ErrOlderBuild", err)
+		t.Fatalf("ReadBundle(schema 5) = %v, want ErrOlderBuild", err)
 	}
 
-	want := "state file " + path + ": written by an older build (schema 5); this build reads format 6; the file was not changed"
-	if err.Error() != want {
-		t.Fatalf("ReadFile(schema 5) error = %q, want %q", err, want)
-	}
-
-	if got, _ := os.ReadFile(path); !bytes.Equal(got, fixture) {
-		t.Fatal("ReadFile changed the file")
-	}
-}
-
-// TestWriteFileFreshNestedDirAndOverwrite exercises the durable-write path: a
-// write into a fresh multi-level directory (MkdirAll + file fsync + parent-dir
-// fsync) succeeds and round-trips, and a second write atomically replaces the
-// existing target rather than failing on the rename.
-func TestWriteFileFreshNestedDirAndOverwrite(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "a", "b", "c", "snapshot.json")
-
-	snap := persist.Snapshot{
-		Format:        persist.Format,
-		FormatVersion: persist.FormatVersion,
-		Providers: map[string]persist.ProviderState{
-			"aws": {Services: map[string]json.RawMessage{"s3": json.RawMessage(`{"one":1}`)}},
-		},
-	}
-	if err := snap.WriteFile(path); err != nil {
-		t.Fatalf("WriteFile (fresh nested dir): %v", err)
-	}
-
-	got, err := persist.ReadFile(path)
-	if err != nil {
-		t.Fatalf("ReadFile: %v", err)
-	}
-	if len(got.Providers["aws"].Services) != 1 {
-		t.Fatalf("round-trip mismatch: %+v", got)
-	}
-
-	// Overwrite the existing target: the rename must replace it atomically.
-	snap2 := persist.Snapshot{
-		Format:        persist.Format,
-		FormatVersion: persist.FormatVersion,
-		Providers: map[string]persist.ProviderState{
-			"aws": {Services: map[string]json.RawMessage{"s3": json.RawMessage(`{"one":1}`), "ec2": json.RawMessage(`{"two":2}`)}},
-		},
-	}
-	if err := snap2.WriteFile(path); err != nil {
-		t.Fatalf("WriteFile (overwrite existing): %v", err)
-	}
-
-	got2, err := persist.ReadFile(path)
-	if err != nil {
-		t.Fatalf("ReadFile after overwrite: %v", err)
-	}
-	if len(got2.Providers["aws"].Services) != 2 {
-		t.Fatalf("overwrite not reflected: %+v", got2)
-	}
-}
-
-// TestReadFileErrorNamesFile: whatever is wrong with a state file, the error
-// says which file, so serve's refusal to start points at it.
-func TestReadFileErrorNamesFile(t *testing.T) {
-	dir := t.TempDir()
-
-	cases := map[string]func(path string) error{
-		"missing":    func(string) error { return nil },
-		"directory":  func(path string) error { return os.Mkdir(path, 0o700) },
-		"not json":   func(path string) error { return os.WriteFile(path, []byte("{ not json"), 0o600) },
-		"truncated":  func(path string) error { return os.WriteFile(path, []byte(`{"schemaVersion": 5, "provi`), 0o600) },
-		"empty":      func(path string) error { return os.WriteFile(path, nil, 0o600) },
-		"old schema": func(path string) error { return os.WriteFile(path, []byte(`{"schemaVersion": 4}`), 0o600) },
-		"new schema": func(path string) error { return os.WriteFile(path, []byte(`{"schemaVersion": 99}`), 0o600) },
-	}
-
-	for name, write := range cases {
-		path := filepath.Join(dir, strings.ReplaceAll(name, " ", "-")+".json")
-		if err := write(path); err != nil {
-			t.Fatal(err)
-		}
-
-		_, err := persist.ReadFile(path)
-		if err == nil || !strings.Contains(err.Error(), path) {
-			t.Errorf("%s: ReadFile error = %v, want one naming %s", name, err, path)
-		}
+	if want := "written by an older build (schema 5); this build reads format 6"; err.Error() != want {
+		t.Fatalf("ReadBundle(schema 5) error = %q, want %q", err, want)
 	}
 }

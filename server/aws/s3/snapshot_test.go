@@ -12,6 +12,7 @@ import (
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	"github.com/stackshy/cloudemu/v2/persist"
+	"github.com/stackshy/cloudemu/v2/persist/persisttest"
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
@@ -55,7 +56,7 @@ func TestSDKObjectBodiesSurviveProviderRestore(t *testing.T) {
 		old, live []byte
 		etags     [2]*string
 	}{
-		"with bodies":   {persist.Options{IncludeAssets: true}, old, live, [2]*string{first.ETag, second.ETag}},
+		"with bodies":   {persist.Options{IncludeBodies: true}, old, live, [2]*string{first.ETag, second.ETag}},
 		"metadata only": {persist.Options{}, nil, nil, [2]*string{aws.String(emptyETag), aws.String(emptyETag)}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -78,7 +79,7 @@ func restoredAWS(t *testing.T, src *awsprovider.Provider, opts persist.Options) 
 		t.Fatal(err)
 	}
 
-	snap, err := persist.Export(context.Background(), from, opts)
+	snap, err := persisttest.Save(context.Background(), from, opts)
 	if err != nil {
 		t.Fatalf("export: %v", err)
 	}
@@ -90,7 +91,7 @@ func restoredAWS(t *testing.T, src *awsprovider.Provider, opts persist.Options) 
 		t.Fatal(err)
 	}
 
-	if err := persist.Restore(context.Background(), to, &snap); err != nil {
+	if err := persisttest.Load(context.Background(), to, snap); err != nil {
 		t.Fatalf("restore: %v", err)
 	}
 

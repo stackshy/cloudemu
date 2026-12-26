@@ -1,6 +1,7 @@
 package persist_test
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -17,10 +18,16 @@ import (
 // (cmd/cloudemu/testdata/state_golden.json) and returns it with a clock that
 // stands at the time it was taken, so nothing in it has expired, and with a
 // cluster CA that has its private key.
-func goldenSnapshot(t *testing.T) (*persist.Snapshot, config.Clock) {
+func goldenSnapshot(t *testing.T) (*persist.Capture, config.Clock) {
 	t.Helper()
 
-	snap, err := persist.ReadFile(filepath.Join("..", "cmd", "cloudemu", "testdata", "state_golden.json"))
+	f, err := os.Open(filepath.Join("..", "cmd", "cloudemu", "testdata", "state_golden.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+
+	snap, err := persist.ReadBundle(f)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,16 +37,16 @@ func goldenSnapshot(t *testing.T) (*persist.Snapshot, config.Clock) {
 		t.Fatalf("golden state: meta.createdAt: %v", err)
 	}
 
-	if snap.Providers["kubernetes"].Services["pki"], err = servetest.FreshClusterCA(taken); err != nil {
+	if snap.Providers["kubernetes"]["pki"], err = servetest.FreshClusterCA(taken); err != nil {
 		t.Fatal(err)
 	}
 
-	return &snap, config.NewFakeClock(taken)
+	return snap, config.NewFakeClock(taken)
 }
 
 // goldenTargets builds fresh AWS, Azure, GCP and OCI providers with opts and
 // a Kubernetes data plane and returns their services, keyed as serve keys them.
-func goldenTargets(t *testing.T, snap *persist.Snapshot, opts ...config.Option) map[string]persist.Services {
+func goldenTargets(t *testing.T, snap *persist.Capture, opts ...config.Option) map[string]persist.Services {
 	t.Helper()
 
 	aws, azure, gcp, oci := cloudemu.NewAWS(opts...), cloudemu.NewAzure(opts...), cloudemu.NewGCP(opts...), cloudemu.NewOCI(opts...)

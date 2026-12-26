@@ -1,6 +1,7 @@
 package persist_test
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 
@@ -26,8 +27,15 @@ func Example() {
 		return
 	}
 
-	snap, err := persist.ExportAll(ctx, map[string]persist.Services{"aws": services}, persist.Options{IncludeAssets: true})
+	frozen, err := persist.Freeze(ctx, map[string]persist.Services{"aws": services},
+		persist.Options{IncludeBodies: true}, nil, 0) // no clock: there is no time limit
 	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	var bundle bytes.Buffer // or a file
+	if err := frozen.WriteBundle(ctx, &bundle); err != nil {
 		fmt.Println(err)
 		return
 	}
@@ -40,7 +48,7 @@ func Example() {
 		return
 	}
 
-	if err := persist.RestoreAll(ctx, &snap, map[string]persist.Services{"aws": targets}); err != nil {
+	if _, err := persist.RestoreBundle(ctx, &bundle, map[string]persist.Services{"aws": targets}, nil); err != nil {
 		fmt.Println(err)
 		return
 	}

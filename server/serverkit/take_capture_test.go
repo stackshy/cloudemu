@@ -1,6 +1,7 @@
 package serverkit
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -124,7 +125,7 @@ func TestBusyWriterSkipsSaveNeverWritesPartly(t *testing.T) {
 	release()
 	c.flusher.runSave()
 
-	if _, err := persist.ReadFile(c.cfg.StateFile); err != nil {
+	if _, err := readStateFile(c.cfg.StateFile); err != nil {
 		t.Fatalf("the save after the request: %v", err)
 	}
 }
@@ -241,7 +242,7 @@ func TestLongSkipRunEscalatesTo503(t *testing.T) {
 		t.Fatalf("health stays 503 after the writer ended:\n%s", c.out.String())
 	}
 
-	if _, err := persist.ReadFile(c.cfg.StateFile); err != nil {
+	if _, err := readStateFile(c.cfg.StateFile); err != nil {
 		t.Fatalf("health is 200 but the state is not saved: %v", err)
 	}
 }
@@ -334,7 +335,7 @@ func TestFreezeWatchdogResumesWriters(t *testing.T) {
 
 	for range 2 {
 		var stuck *persist.StuckError
-		if _, err := app.snapshot(); !errors.As(err, &stuck) || stuck.Service != "broken/stuck" {
+		if _, err := bundleOf(app); !errors.As(err, &stuck) || stuck.Service != "broken/stuck" {
 			t.Fatalf("snapshot with a stuck service = %v, want a StuckError naming broken/stuck", err)
 		}
 
@@ -352,7 +353,7 @@ func TestFreezeWatchdogResumesWriters(t *testing.T) {
 	close(svc.release)
 	<-stuck.Done
 
-	if _, err := app.snapshot(); err != nil {
+	if _, err := bundleOf(app); err != nil {
 		t.Fatalf("snapshot after the service answered: %v", err)
 	}
 }
@@ -399,14 +400,14 @@ func TestTakeCaptureUnderWriters(t *testing.T) {
 	})
 
 	for range 30 {
-		data, err := app.snapshot()
+		data, err := bundleOf(app)
 		if err != nil {
 			t.Error(err)
 
 			break
 		}
 
-		if _, err := persist.Decode(data); err != nil {
+		if _, err := persist.ReadBundle(bytes.NewReader(data)); err != nil {
 			t.Error(err)
 
 			break

@@ -7,7 +7,6 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"slices"
 	"strconv"
@@ -17,6 +16,7 @@ import (
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/persist"
+	"github.com/stackshy/cloudemu/v2/persist/persisttest"
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
 	azureprovider "github.com/stackshy/cloudemu/v2/providers/azure"
 	gcpprovider "github.com/stackshy/cloudemu/v2/providers/gcp"
@@ -147,25 +147,20 @@ func holdsBytes(text, data []byte) bool {
 func TestNoBodiesInsideSegments(t *testing.T) {
 	data := marker(t)
 
-	snap, err := persist.ExportAll(t.Context(), assetTargets(t, data), persist.Options{IncludeAssets: true})
+	snap, err := persisttest.Capture(t.Context(), assetTargets(t, data), persist.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	for provider, ps := range snap.Providers {
-		for key, state := range ps.Services {
+		for key, state := range ps {
 			if holdsBytes(state, data) {
 				t.Errorf("the state of %s/%s holds object bytes", provider, key)
 			}
 		}
 	}
 
-	table, err := json.Marshal(snap.Bodies)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if !holdsBytes(table, data) {
+	if _, ok := snap.Bodies[digestHex(data)]; !ok {
 		t.Error("the body table does not hold the bytes")
 	}
 }
@@ -175,7 +170,7 @@ func TestNoBodiesInsideSegments(t *testing.T) {
 func TestSameBodyIsOneChunk(t *testing.T) {
 	data := marker(t)
 
-	snap, err := persist.ExportAll(t.Context(), assetTargets(t, data), persist.Options{IncludeAssets: true})
+	snap, err := persisttest.Capture(t.Context(), assetTargets(t, data), persist.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -186,20 +181,12 @@ func TestSameBodyIsOneChunk(t *testing.T) {
 	}
 }
 
-// TestSameBodyRestoresEverywhere writes the snapshot to a file, reads it back
-// and restores it: every service has its bytes again.
+// TestSameBodyRestoresEverywhere writes a bundle and restores it: every service
+// has its bytes again.
 func TestSameBodyRestoresEverywhere(t *testing.T) {
 	ctx, data := t.Context(), marker(t)
 
-	snap, err := persist.ExportAll(ctx, assetTargets(t, data), persist.Options{IncludeAssets: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	path := t.TempDir() + "/state.json"
-	must(t, snap.WriteFile(path))
-
-	loaded, err := persist.ReadFile(path)
+	snap, err := persisttest.Export(ctx, assetTargets(t, data), persist.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,7 +194,7 @@ func TestSameBodyRestoresEverywhere(t *testing.T) {
 	c := emptyClouds()
 	aws, azure, gcp, oci := c.aws, c.azure, c.gcp, c.oci
 
-	must(t, persist.RestoreAll(ctx, &loaded, c.targets(t)))
+	must(t, persisttest.Restore(ctx, snap, c.targets(t)))
 
 	zip, zipErr := aws.Lambda.GetLayerVersionContent(ctx, "assets", 1)
 	must(t, zipErr)

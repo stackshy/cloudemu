@@ -14,6 +14,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/persist"
+	"github.com/stackshy/cloudemu/v2/persist/persisttest"
 )
 
 // goldenState is the AdminRestore export of every state row's Create step
@@ -28,7 +29,8 @@ const goldenState = "testdata/state_golden.json"
 // instance and exports it again: every key path of the golden must come back
 // with the same JSON type and value. Fields the export adds are allowed. The
 // golden's times are moved to now first, so state that expires does not make
-// the test fail once the file is an hour old.
+// the test fail once the file is an hour old. The end marker sums up the values,
+// so it is left out of the comparison.
 func TestGoldenStateRestores(t *testing.T) {
 	servetest.SkipInShort(t, "builds and execs a binary")
 
@@ -51,48 +53,82 @@ func TestGoldenStateRestores(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, d := range servetest.Contains(golden, got) {
+	var want map[string]json.RawMessage
+	if err := json.Unmarshal(golden, &want); err != nil {
+		t.Fatal(err)
+	}
+
+	delete(want, "end")
+
+	wanted, err := json.Marshal(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, d := range servetest.Contains(wanted, got) {
 		t.Error(d)
 	}
 }
 
 // freshGoldenState reads the golden without its meta, which an export of the
 // admin endpoint does not have, and with its times moved from meta.createdAt to
-// now, by whole minutes: metric points are kept at the start of a minute. The cluster CA is a new one, because the golden holds no private key.
+// now, by whole minutes: metric points are kept at the start of a minute. The
+// cluster CA is a new one, because the golden holds no private key.
 func freshGoldenState(t *testing.T) []byte {
 	t.Helper()
 
-	snap, err := persist.ReadFile(goldenState)
+	f, err := os.Open(goldenState)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+
+	state, err := persist.ReadBundle(f)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if snap.Meta == nil {
+	if state.Meta.CreatedAt == "" {
 		t.Fatalf("%s has no meta.createdAt; rewrite it with -update", goldenState)
 	}
 
-	taken, err := time.Parse(time.RFC3339, snap.Meta.CreatedAt)
+	taken, err := time.Parse(time.RFC3339, state.Meta.CreatedAt)
 	if err != nil {
 		t.Fatalf("%s: meta.createdAt: %v", goldenState, err)
 	}
 
-	snap.Meta = nil
+	state.Meta = persist.Meta{}
 
-	if snap.Providers["kubernetes"].Services["pki"], err = servetest.FreshClusterCA(taken); err != nil {
+	if state.Providers["kubernetes"]["pki"], err = servetest.FreshClusterCA(taken); err != nil {
 		t.Fatal(err)
 	}
 
-	b, err := json.Marshal(snap)
+	now := taken.Add(time.Since(taken).Truncate(time.Minute))
+
+	err = shiftTimes(state, taken, now)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	fresh, err := servetest.ShiftTimes(b, taken, taken.Add(time.Since(taken).Truncate(time.Minute)))
+	fresh, err := persisttest.Bundle(t.Context(), state)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	return fresh
+}
+
+// shiftTimes moves the times in every service of state (servetest.ShiftTimes).
+func shiftTimes(state *persist.Capture, from, to time.Time) (err error) {
+	for _, services := range state.Providers {
+		for name, segment := range services {
+			if services[name], err = servetest.ShiftTimes(segment, from, to); err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
 }
 
 // updateGoldenState writes export as the golden, with the time it was taken,
@@ -102,22 +138,27 @@ func freshGoldenState(t *testing.T) []byte {
 func updateGoldenState(t *testing.T, export []byte) {
 	t.Helper()
 
-	snap, err := persist.Decode(export)
+	state, err := persist.ReadBundle(bytes.NewReader(export))
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	snap.Meta = &persist.Meta{CreatedAt: time.Now().UTC().Format(time.RFC3339)}
-
-	export, err = json.Marshal(snap)
-	if err != nil {
-		t.Fatal(err)
-	}
+	state.Meta.CreatedAt = time.Now().UTC().Format(time.RFC3339)
 
 	// Rows make real key pairs. The file needs a string there, not a private
 	// key in the repository.
-	export = regexp.MustCompile(`-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----`).
-		ReplaceAll(export, []byte("private key left out"))
+	privateKey := regexp.MustCompile(`-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----`)
+
+	for _, services := range state.Providers {
+		for name, segment := range services {
+			services[name] = privateKey.ReplaceAll(segment, []byte("private key left out"))
+		}
+	}
+
+	export, err = persisttest.Bundle(t.Context(), state)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	want, err := servetest.KeyPaths(export)
 	if err != nil {

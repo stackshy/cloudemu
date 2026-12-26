@@ -1,9 +1,10 @@
 package persist_test
 
 import (
+	"encoding/json"
 	"flag"
+	"maps"
 	"os"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -11,6 +12,7 @@ import (
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/persist"
+	"github.com/stackshy/cloudemu/v2/persist/persisttest"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 )
 
@@ -71,7 +73,8 @@ func TestGuardSnapshotKeys(t *testing.T) {
 // tags on the provider structs: the AWS global services (OCM among them) under
 // "aws" and the regional ones under "aws@<region>", as the region mux splits
 // them, the Azure, GCP and OCI services, the Kubernetes data plane and its CA, and the
-// top-level sections of persist.Snapshot other than the header and the provider map.
+// top-level members of a bundle other than the header, the provider map and the
+// end marker.
 func snapshotKeys(t *testing.T) []string {
 	t.Helper()
 
@@ -101,17 +104,31 @@ func snapshotKeys(t *testing.T) []string {
 
 	add("kubernetes", k8s)
 
-	st := reflect.TypeFor[persist.Snapshot]()
-	for i := range st.NumField() {
-		name, _, _ := strings.Cut(st.Field(i).Tag.Get("json"), ",")
-		if !slices.Contains([]string{"format", "formatVersion", "meta", "providers"}, name) {
-			out = append(out, name)
-		}
-	}
+	out = append(out, bundleMembers(t)...)
 
 	slices.Sort(out)
 
 	return out
+}
+
+func bundleMembers(t *testing.T) []string {
+	t.Helper()
+
+	bundle, err := persisttest.Export(t.Context(), nil, persist.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var members map[string]json.RawMessage
+	if err := json.Unmarshal(bundle, &members); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, k := range []string{"format", "formatVersion", "meta", "idCounter", "providers", "end"} {
+		delete(members, k)
+	}
+
+	return slices.Collect(maps.Keys(members))
 }
 
 func lineSet(text string) map[string]bool {

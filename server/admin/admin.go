@@ -37,10 +37,6 @@ const Prefix = "/_cloudemu/"
 // maxFixtureBytes caps a seed request body.
 const maxFixtureBytes = 32 << 20 // 32 MiB
 
-// maxSnapshotBytes caps a restore request body. Snapshots can carry object
-// bodies, so this is larger than a seed fixture.
-const maxSnapshotBytes = 512 << 20 // 512 MiB
-
 // healthEndpoint is the liveness probe, the one control endpoint that stays
 // open when RequireToken is set.
 const healthEndpoint = "health"
@@ -83,6 +79,16 @@ func (b *Backend) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.ServeHTTP(w, r)
 }
 
+// SnapshotFunc takes a snapshot of the whole emulator and returns the function
+// that writes it as a bundle. The snapshot is taken when it returns, and an
+// error means there is none. The bundle describes itself with name unless that
+// is empty.
+type SnapshotFunc func(ctx context.Context, name string) (write func(w io.Writer) error, err error)
+
+// RestoreFunc replaces the state of the whole emulator with the bundle, all of
+// it or nothing.
+type RestoreFunc func(bundle io.Reader) (warnings []string, err error)
+
 // Control fronts a Backend with the /_cloudemu control plane. Requests outside
 // the control prefix pass through to the backend unchanged. reset is shared
 // across every provider's Control so a single call rebuilds the whole emulator.
@@ -93,8 +99,8 @@ type Control struct {
 	backend  *Backend
 	reset    func() (warnings []string, err error)
 	seed     func(ctx context.Context, fixture []byte) (int, error)
-	snapshot func() ([]byte, error)
-	restore  func(snapshot []byte) (warnings []string, err error)
+	snapshot SnapshotFunc
+	restore  RestoreFunc
 	extra    http.Handler
 
 	// healthCheck adds fields to the health answer and says whether serve is
@@ -112,22 +118,21 @@ type Control struct {
 }
 
 // NewControl wraps backend with the control plane. reset must rebuild every
-// backend (including this one) to a clean state. seed, snapshot, and restore
-// may each be nil, which disables the corresponding endpoint. snapshot returns
-// the whole-emulator state as JSON; restore replaces it from that JSON, all of
-// it or nothing. The warnings of reset and restore are what went wrong with the
-// replaced state after the new one was in place. extra,
-// if non-nil, handles any /_cloudemu/* path the built-in endpoints don't (e.g.
-// the network-topology endpoints); a nil extra leaves those paths a 404.
+// backend (including this one) to a clean state. seed, export and restore may
+// each be nil, which disables the corresponding endpoint. The warnings of reset
+// and restore are what went wrong with the replaced state after the new one was
+// in place. extra, if non-nil, handles any /_cloudemu/* path the built-in
+// endpoints don't (e.g. the network-topology endpoints); a nil extra leaves
+// those paths a 404.
 func NewControl(
 	backend *Backend,
 	reset func() (warnings []string, err error),
 	seed func(ctx context.Context, fixture []byte) (int, error),
-	snapshot func() ([]byte, error),
-	restore func(snapshot []byte) (warnings []string, err error),
+	export SnapshotFunc,
+	restore RestoreFunc,
 	extra http.Handler,
 ) *Control {
-	return &Control{backend: backend, reset: reset, seed: seed, snapshot: snapshot, restore: restore, extra: extra}
+	return &Control{backend: backend, reset: reset, seed: seed, snapshot: export, restore: restore, extra: extra}
 }
 
 // SetHealthCheck puts the fields check returns in the health answer, such as
@@ -288,9 +293,10 @@ func (c *Control) serveHealth(w http.ResponseWriter) {
 }
 
 // serveSnapshot handles GET /_cloudemu/snapshot (export the whole-emulator state
-// as JSON) and POST /_cloudemu/snapshot (replace it from the posted JSON). Both
-// act on every provider, like reset, so a call to any provider port covers the
-// whole emulator.
+// as a bundle, named with ?name=) and POST /_cloudemu/snapshot (replace it from
+// the posted bundle). Both act on every provider, like reset, so a call to any
+// provider port covers the whole emulator. Bundles are streamed and have no size
+// limit.
 func (c *Control) serveSnapshot(w http.ResponseWriter, r *http.Request) {
 	if c.snapshot == nil || c.restore == nil {
 		writeJSON(w, http.StatusNotImplemented, map[string]string{errorKey: "snapshots are not available on this server"})
@@ -299,29 +305,25 @@ func (c *Control) serveSnapshot(w http.ResponseWriter, r *http.Request) {
 
 	switch r.Method {
 	case http.MethodGet:
-		data, err := c.snapshot()
+		write, err := c.snapshot(r.Context(), r.URL.Query().Get("name"))
 		if err != nil {
 			WriteStateError(w, http.StatusInternalServerError, err)
 			return
 		}
 
 		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write(data)
+
+		if err := write(w); err != nil {
+			// The status is sent. Cut the connection, so the client does not
+			// take what it has for the whole bundle.
+			panic(http.ErrAbortHandler)
+		}
 	case http.MethodPost:
-		body, err := io.ReadAll(io.LimitReader(r.Body, maxSnapshotBytes+1))
+		warnings, err := c.restore(r.Body)
 		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{errorKey: "read snapshot: " + err.Error()})
-			return
-		}
+			// A client that is still sending would miss the answer.
+			_, _ = io.Copy(io.Discard, r.Body)
 
-		if len(body) > maxSnapshotBytes {
-			writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{errorKey: "snapshot exceeds 512 MiB"})
-			return
-		}
-
-		warnings, err := c.restore(body)
-		if err != nil {
 			WriteStateError(w, http.StatusBadRequest, err)
 			return
 		}

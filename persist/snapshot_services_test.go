@@ -3,8 +3,6 @@ package persist_test
 import (
 	"context"
 	"errors"
-	"os"
-	"path/filepath"
 	"reflect"
 	"sort"
 	"strings"
@@ -173,8 +171,6 @@ func TestSnapshotServicesOCIDiscovered(t *testing.T) {
 // silently mis-restored. One from before format 6 says it is from an older
 // build.
 func TestReadFileRejectsIncompatibleSchema(t *testing.T) {
-	dir := t.TempDir()
-
 	for _, tc := range []struct {
 		body string
 		want error
@@ -186,14 +182,9 @@ func TestReadFileRejectsIncompatibleSchema(t *testing.T) {
 		{`{"format":"other","formatVersion":6}`, persist.ErrFormat, "this build reads"},
 		{`{}`, persist.ErrFormat, "this build reads"},
 	} {
-		path := filepath.Join(dir, "snap.json")
-		if err := os.WriteFile(path, []byte(tc.body), 0o600); err != nil {
-			t.Fatal(err)
-		}
-
-		_, err := persist.ReadFile(path)
+		_, err := persist.ReadBundle(strings.NewReader(tc.body))
 		if !errors.Is(err, tc.want) || !strings.Contains(err.Error(), tc.msg) {
-			t.Fatalf("ReadFile(%s) = %v, want %v naming %q", tc.body, err, tc.want, tc.msg)
+			t.Fatalf("ReadBundle(%s) = %v, want %v naming %q", tc.body, err, tc.want, tc.msg)
 		}
 	}
 }

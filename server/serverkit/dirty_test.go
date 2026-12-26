@@ -1,7 +1,7 @@
 package serverkit
 
 import (
-	"encoding/json"
+	"bytes"
 	"errors"
 	"io"
 	"net/http"
@@ -9,8 +9,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/stackshy/cloudemu/v2/persist"
 )
 
 // newPersistTestApp builds an admin-enabled, persisting App with a scheduled
@@ -144,13 +142,7 @@ func TestDirtySeamAdminMutationsMarkDirty(t *testing.T) {
 
 	// restore
 	app.flusher.dirty.Store(false)
-	snap := persist.Snapshot{Format: persist.Format, FormatVersion: persist.FormatVersion}
-	body, err := json.Marshal(snap)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if _, err := app.restore(body); err != nil {
+	if _, err := app.restore(bytes.NewReader(emptyBundle(t))); err != nil {
 		t.Fatalf("restore: %v", err)
 	}
 

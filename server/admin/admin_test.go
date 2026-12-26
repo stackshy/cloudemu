@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -178,10 +179,12 @@ func TestControlSnapshot(t *testing.T) {
 
 	var restored string
 	c := admin.NewControl(b, func() ([]string, error) { return nil, nil }, nil,
-		func() ([]byte, error) { return []byte(`{"schemaVersion":1}`), nil },
-		func(body []byte) ([]string, error) {
+		bundle(`{"schemaVersion":1}`),
+		func(r io.Reader) ([]string, error) {
+			body, err := io.ReadAll(r)
 			restored = string(body)
-			return []string{"a pool still runs"}, nil
+
+			return []string{"a pool still runs"}, err
 		},
 		nil,
 	)
@@ -210,6 +213,66 @@ func TestControlSnapshot(t *testing.T) {
 	off.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, admin.Prefix+"snapshot", nil))
 	if rec.Code != http.StatusNotImplemented {
 		t.Fatalf("disabled snapshot = %d, want 501", rec.Code)
+	}
+}
+
+// bundle is a SnapshotFunc of a fixed body.
+func bundle(body string) admin.SnapshotFunc {
+	return func(context.Context, string) (func(io.Writer) error, error) {
+		return func(w io.Writer) error {
+			_, err := io.WriteString(w, body)
+
+			return err
+		}, nil
+	}
+}
+
+// TestControlSnapshotStream: the name of the query reaches the snapshot, one
+// that cannot be taken is an error answer, and one that breaks off halfway
+// breaks the connection, so no client takes it for a whole one.
+func TestControlSnapshotStream(t *testing.T) {
+	var taken, broken error
+
+	name := ""
+	c := admin.NewControl(admin.NewBackend(handler("backend")), func() ([]string, error) { return nil, nil }, nil,
+		func(_ context.Context, n string) (func(io.Writer) error, error) {
+			name = n
+
+			return func(w io.Writer) error {
+				_, _ = io.WriteString(w, strings.Repeat("x", 1<<20))
+
+				return broken
+			}, taken
+		},
+		func(io.Reader) ([]string, error) { return nil, nil }, nil)
+
+	srv := httptest.NewServer(c)
+	defer srv.Close()
+
+	get := func() (int, int, error) {
+		resp, err := srv.Client().Get(srv.URL + admin.Prefix + "snapshot?name=nightly")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+
+		b, err := io.ReadAll(resp.Body)
+
+		return resp.StatusCode, len(b), err
+	}
+
+	if code, n, err := get(); code != http.StatusOK || n != 1<<20 || err != nil || name != "nightly" {
+		t.Fatalf("snapshot = %d, %d bytes, %v, name %q; want 200, 1 MiB and the name", code, n, err, name)
+	}
+
+	broken = errors.New("disk full")
+	if _, _, err := get(); err == nil {
+		t.Fatal("a snapshot that broke off halfway reads as a whole one")
+	}
+
+	taken = errors.New("no state")
+	if code, _, _ := get(); code != http.StatusInternalServerError {
+		t.Fatalf("a snapshot that cannot be taken = %d, want 500", code)
 	}
 }
 
@@ -268,7 +331,7 @@ func TestControlInstallErrors(t *testing.T) {
 		{"reset", errors.New("no build"), http.StatusInternalServerError, "", "no build"},
 	} {
 		c := admin.NewControl(admin.NewBackend(handler("backend")), func() ([]string, error) { return nil, tc.err }, nil,
-			func() ([]byte, error) { return nil, nil }, func([]byte) ([]string, error) { return nil, tc.err }, nil)
+			bundle(""), func(io.Reader) ([]string, error) { return nil, tc.err }, nil)
 		rec := httptest.NewRecorder()
 		c.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, admin.Prefix+tc.endpoint, strings.NewReader("{}")))
 

@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -24,6 +25,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/persist"
+	"github.com/stackshy/cloudemu/v2/persist/persisttest"
 )
 
 func TestValidSnapshotName(t *testing.T) {
@@ -55,17 +57,25 @@ func TestParseSnapshotFlags(t *testing.T) {
 }
 
 func TestSnapshotSaveListLoadDelete(t *testing.T) {
-	var posted string
+	var (
+		posted []byte
+		asked  string
+	)
+
+	bundle, err := persisttest.Export(t.Context(), map[string]persist.Services{"aws": {}}, persist.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet {
-			_, _ = w.Write([]byte(`{"format":"cloudemu-snapshot","formatVersion":6,"providers":{"aws":{}}}`))
+			asked = r.URL.Query().Get("name")
+			_, _ = w.Write(bundle)
 
 			return
 		}
 
-		b, _ := io.ReadAll(r.Body)
-		posted = string(b)
+		posted, _ = io.ReadAll(r.Body)
 		_, _ = w.Write([]byte(`{"status":"restored"}`))
 	}))
 	defer srv.Close()
@@ -83,6 +93,10 @@ func TestSnapshotSaveListLoadDelete(t *testing.T) {
 		t.Fatalf("saved file missing: %v", err)
 	}
 
+	if asked != "s1" {
+		t.Fatalf("save asked for a snapshot named %q, want s1", asked)
+	}
+
 	// a second save without --force is refused
 	if err := snapshotSave(dir, "s1", false); !errors.Is(err, errSnapExists) {
 		t.Fatalf("save(exists) = %v, want errSnapExists", err)
@@ -92,12 +106,8 @@ func TestSnapshotSaveListLoadDelete(t *testing.T) {
 	if err := snapshotLoad(dir, "s1"); err != nil {
 		t.Fatalf("load: %v", err)
 	}
-	var got persist.Snapshot
-	if err := json.Unmarshal([]byte(posted), &got); err != nil {
-		t.Fatalf("posted snapshot is not JSON: %v", err)
-	}
-	if got.Format != persist.Format || got.FormatVersion != persist.FormatVersion || got.Meta == nil || got.Meta.Name != "s1" {
-		t.Fatalf("posted snapshot missing format/meta: %s", posted)
+	if !bytes.Equal(posted, bundle) {
+		t.Fatalf("posted snapshot = %s, want the one the server sent", posted)
 	}
 
 	// loading a missing snapshot is a clear error
@@ -128,8 +138,7 @@ func TestSnapshotSaveRejectsBundleWithoutEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	gap := &servetest.Gap{Issues: []string{"B5"}, Symptom: "exit 0|file installed"}
-	servetest.Expect(t, gap, "save", func() error {
+	servetest.Expect(t, nil, "save", func() error {
 		if err := runSnapshot([]string{"save", "cut", "--home", home}); err == nil {
 			return fmt.Errorf("%w: exit 0 for a bundle without an end", errUnexpected)
 		}
@@ -161,8 +170,7 @@ func TestSnapshotListReadsHeaderOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	gap := &servetest.Gap{Issues: []string{"B5"}, Symptom: "list failed"}
-	servetest.Expect(t, gap, "list", func() error {
+	servetest.Expect(t, nil, "list", func() error {
 		files, err := os.ReadDir(snapshotsDir(home))
 		if err != nil {
 			return err
