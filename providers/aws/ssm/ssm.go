@@ -1,10 +1,6 @@
 // Package ssm provides an in-memory mock implementation of AWS Systems Manager
 // (SSM) Parameter Store.
 //
-// This is the Layer-3 driver implementation. The portable Layer-1 wrapper that
-// adds recording/metrics/rate-limiting/error-injection/latency lives in the
-// module-root parameterstore package (parameterstore/parameterstore.go).
-//
 // When a KMS backend is wired (SetKMSCrypto), a SecureString parameter's value
 // is encrypted through real KMS: PutParameter stores genuine ciphertext,
 // GetParameter/GetParameters with WithDecryption=true return the decrypted
