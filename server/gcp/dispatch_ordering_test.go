@@ -42,6 +42,24 @@ func fullGCPServer(t *testing.T) *httptest.Server {
 func TestSpecificHandlersWinBeforeFirestore(t *testing.T) {
 	ts := fullGCPServer(t)
 
+	// Pub/Sub omits an empty topics list, so its marker needs a topic to show.
+	put, err := http.NewRequest(http.MethodPut, ts.URL+"/v1/projects/demo/topics/marker", //nolint:noctx // short-lived test request
+		strings.NewReader("{}"))
+	if err != nil {
+		t.Fatalf("new request: %v", err)
+	}
+
+	created, err := ts.Client().Do(put)
+	if err != nil {
+		t.Fatalf("create topic: %v", err)
+	}
+
+	created.Body.Close()
+
+	if created.StatusCode != http.StatusOK {
+		t.Fatalf("create topic = %d, want 200", created.StatusCode)
+	}
+
 	cases := []struct {
 		name   string
 		path   string
