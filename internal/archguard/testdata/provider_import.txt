@@ -19,9 +19,6 @@ server/aws/redshift/handler.go:import providers/aws/redshift	debt	H1	WS4-02c
 server/aws/redshift/parameter_group.go:import providers/aws/redshift	debt	H1	WS4-02c
 server/aws/resourceexplorer2/handler.go:import providers/aws/resourceexplorer2	debt	H1	WS2-22
 server/aws/s3/notification.go:import providers/aws/s3	debt	H1	WS4-02c
-server/aws/savingsplans/handler.go:import providers/aws/savingsplans	debt	H1	WS2-20
-server/aws/savingsplans/rates.go:import providers/aws/savingsplans	debt	H1	WS2-20
-server/aws/savingsplans/types.go:import providers/aws/savingsplans	debt	H1	WS2-20
 server/aws/sqs/authz.go:import providers/aws/sqs	debt	H1	WS4-02c
 server/aws/sqs/query.go:import providers/aws/sqs	debt	H1	WS4-02c
 server/aws/ssm/documents.go:Handler.documents	debt	H1	WS4-02c

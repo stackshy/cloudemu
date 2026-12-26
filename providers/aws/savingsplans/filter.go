@@ -5,15 +5,7 @@ import (
 	"strconv"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-)
-
-// Offering property names. SavingsPlanOfferingFilterAttribute and
-// SavingsPlanOfferingPropertyKey are the same closed enum: region |
-// instanceFamily.
-// https://docs.aws.amazon.com/savingsplans/latest/APIReference/API_SavingsPlanOfferingFilterElement.html
-const (
-	PropRegion         = "region"
-	PropInstanceFamily = "instanceFamily"
+	"github.com/stackshy/cloudemu/v2/services/savingsplans/driver"
 )
 
 // Filter names DescribeSavingsPlans understands (SavingsPlansFilterName). Others
@@ -29,27 +21,10 @@ const (
 	filterPaymentOption = "payment-option"
 )
 
-// Filter is one {"name", "values"} filter element. DescribeSavingsPlans and
-// the offering describes share this shape.
-type Filter struct {
-	Name   string   `json:"name"`
-	Values []string `json:"values"`
-}
-
-// PlanFilter is a DescribeSavingsPlans predicate: explicit id/ARN/state lists
-// plus attribute filters. A plan matches when it satisfies every populated
-// dimension (AND across dimensions, OR within a dimension's value list).
-type PlanFilter struct {
-	IDs    []string
-	ARNs   []string
-	States []string
-	Attrs  []Filter
-}
-
-// matches reports whether plan p satisfies the filter. state is the plan's
+// planMatches reports whether plan p satisfies the filter. state is the plan's
 // clock-derived effective state, so the States dimension filters on the live
 // lifecycle, not the value frozen at creation.
-func (f *PlanFilter) matches(p *Plan, state string) bool {
+func planMatches(f *driver.PlanFilter, p *driver.Plan, state string) bool {
 	if !inList(f.IDs, p.ID) || !inList(f.ARNs, p.ARN) || !inList(f.States, state) {
 		return false
 	}
@@ -65,7 +40,7 @@ func (f *PlanFilter) matches(p *Plan, state string) bool {
 
 // planAttrMatches reports whether plan p satisfies one attribute filter. An
 // unknown filter name is tolerated (matches).
-func planAttrMatches(p *Plan, attr Filter) bool {
+func planAttrMatches(p *driver.Plan, attr driver.Filter) bool {
 	var got string
 
 	switch attr.Name {
@@ -90,29 +65,12 @@ func planAttrMatches(p *Plan, attr Filter) bool {
 	return slices.Contains(attr.Values, got)
 }
 
-// OfferingFilter is a DescribeSavingsPlansOfferings predicate. Every populated
-// dimension must match (AND across dimensions, OR within a list).
-// https://docs.aws.amazon.com/savingsplans/latest/APIReference/API_DescribeSavingsPlansOfferings.html
-type OfferingFilter struct {
-	IDs            []string
-	PlanTypes      []string
-	PaymentOptions []string
-	Durations      []int64
-	Currencies     []string
-	Descriptions   []string
-	ServiceCodes   []string
-	UsageTypes     []string
-	Operations     []string
-	ProductType    string
-	Attrs          []Filter
-}
-
-// validate rejects a filters[] name outside the closed
-// SavingsPlanOfferingFilterAttribute enum, so a typo (e.g. "instancefamily")
-// fails instead of silently matching every offering.
-func (f *OfferingFilter) validate() error {
+// validateOfferingFilter rejects a filter name outside the closed
+// SavingsPlanOfferingFilterAttribute enum (region | instanceFamily), so a typo
+// such as "instancefamily" fails instead of matching every offering.
+func validateOfferingFilter(f *driver.OfferingFilter) error {
 	for _, attr := range f.Attrs {
-		if attr.Name != PropRegion && attr.Name != PropInstanceFamily {
+		if attr.Name != driver.PropRegion && attr.Name != driver.PropInstanceFamily {
 			return cerrors.Newf(cerrors.InvalidArgument,
 				"invalid filter name %q: must be one of [region, instanceFamily]", attr.Name)
 		}
@@ -121,8 +79,8 @@ func (f *OfferingFilter) validate() error {
 	return nil
 }
 
-// matches reports whether offering o satisfies the filter.
-func (f *OfferingFilter) matches(o *Offering) bool {
+// offeringMatches reports whether offering o satisfies the filter.
+func offeringMatches(f *driver.OfferingFilter, o *driver.Offering) bool {
 	dims := []struct {
 		list []string
 		got  string
@@ -130,7 +88,7 @@ func (f *OfferingFilter) matches(o *Offering) bool {
 		{f.IDs, o.ID},
 		{f.PlanTypes, o.PlanType},
 		{f.PaymentOptions, o.PaymentOption},
-		{f.Currencies, CurrencyUSD},
+		{f.Currencies, driver.CurrencyUSD},
 		{f.Descriptions, o.Description},
 		{f.ServiceCodes, o.ServiceCode},
 		{f.UsageTypes, o.UsageType},
@@ -151,35 +109,15 @@ func (f *OfferingFilter) matches(o *Offering) bool {
 		return false
 	}
 
+	props := o.Properties()
+
 	for _, attr := range f.Attrs {
-		got, ok := o.Properties()[attr.Name]
-		if !ok || !slices.Contains(attr.Values, got) {
+		if !slices.ContainsFunc(props, func(p driver.Property) bool {
+			return p.Name == attr.Name && slices.Contains(attr.Values, p.Value)
+		}) {
 			return false
 		}
 	}
 
 	return true
-}
-
-// Properties returns the SavingsPlanOfferingProperty set of o: region and
-// instanceFamily for a region/family-scoped EC2Instance offering, none for
-// region-spanning offerings.
-func (o *Offering) Properties() map[string]string {
-	props := map[string]string{}
-
-	if o.Region != "" {
-		props[PropRegion] = o.Region
-	}
-
-	if o.EC2Family != "" {
-		props[PropInstanceFamily] = o.EC2Family
-	}
-
-	return props
-}
-
-// inList reports whether v is in list; an empty list means the dimension is
-// unfiltered.
-func inList(list []string, v string) bool {
-	return len(list) == 0 || slices.Contains(list, v)
 }
