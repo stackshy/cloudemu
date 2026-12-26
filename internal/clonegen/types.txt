@@ -130,6 +130,7 @@ github.com/stackshy/cloudemu/v2/providers/aws/wafv2.*ruleGroupData
 github.com/stackshy/cloudemu/v2/providers/aws/wafv2.*webACLData
 github.com/stackshy/cloudemu/v2/providers/azure/eventhub.*namespaceData
 github.com/stackshy/cloudemu/v2/providers/azure/servicebus.*namespaceState
+github.com/stackshy/cloudemu/v2/providers/azure/synapse.*workspaceData
 github.com/stackshy/cloudemu/v2/providers/azure/virtualmachines.*instanceData
 github.com/stackshy/cloudemu/v2/providers/gcp/compute.*instanceData
 github.com/stackshy/cloudemu/v2/providers/gcp/pubsub.*schemaState
@@ -267,6 +268,15 @@ github.com/stackshy/cloudemu/v2/services/sesv2/driver.*MultiRegionEndpoint
 github.com/stackshy/cloudemu/v2/services/sesv2/driver.*ReputationEntity
 github.com/stackshy/cloudemu/v2/services/sesv2/driver.SuppressedDestination
 github.com/stackshy/cloudemu/v2/services/sesv2/driver.TenantResource
+github.com/stackshy/cloudemu/v2/services/synapse/driver.AutoPause
+github.com/stackshy/cloudemu/v2/services/synapse/driver.AutoScale
+github.com/stackshy/cloudemu/v2/services/synapse/driver.BigDataPool
+github.com/stackshy/cloudemu/v2/services/synapse/driver.BigDataPoolSettings
+github.com/stackshy/cloudemu/v2/services/synapse/driver.DataLakeStorage
+github.com/stackshy/cloudemu/v2/services/synapse/driver.IntegrationRuntime
+github.com/stackshy/cloudemu/v2/services/synapse/driver.SKU
+github.com/stackshy/cloudemu/v2/services/synapse/driver.SQLPool
+github.com/stackshy/cloudemu/v2/services/synapse/driver.Workspace
 github.com/stackshy/cloudemu/v2/services/vpclattice/driver.*AccessLogSubscription
 github.com/stackshy/cloudemu/v2/services/vpclattice/driver.*AuthPolicy
 github.com/stackshy/cloudemu/v2/services/vpclattice/driver.*DomainVerification

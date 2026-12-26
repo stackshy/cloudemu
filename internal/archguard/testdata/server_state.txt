@@ -140,9 +140,6 @@ server/azure/resourcegroups.Handler.moveMu	lock	G1	WS3-35c
 server/azure/resourcegroups.Handler.mu	lock	G1	WS3-35
 server/azure/resourcegroups.Handler.ops	debt	C1	WS2-15
 server/azure/resourcegroups.Handler.opsMu	debt	C1	WS2-15
-server/azure/synapse.Handler.mu	debt	A1	WS2-18
-server/azure/synapse.Handler.workspaces	debt	A1	WS2-18
-server/azure/synapse/handler.go:New:memstore.New	debt	A1	WS2-18
 server/gcp/apigateway.Handler.mu	debt	C1	WS2-08
 server/gcp/apigateway.Handler.responses	debt	C1	WS2-08
 server/gcp/cloudasset.Handler.mu	debt	C1	WS2-27

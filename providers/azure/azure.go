@@ -74,6 +74,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/azure/sql"
 	"github.com/stackshy/cloudemu/v2/providers/azure/sqlvirtualmachine"
 	"github.com/stackshy/cloudemu/v2/providers/azure/streamanalytics"
+	"github.com/stackshy/cloudemu/v2/providers/azure/synapse"
 	"github.com/stackshy/cloudemu/v2/providers/azure/tablestorage"
 	"github.com/stackshy/cloudemu/v2/providers/azure/tagsatscope"
 	"github.com/stackshy/cloudemu/v2/providers/azure/virtualmachines"
@@ -196,6 +197,7 @@ type Provider struct {
 	ContainerInstances *containerinstances.API  `snapshot:"containerinstances"`
 	EventGrid          *eventgrid.API           `snapshot:"eventgrid"`
 	EventHub           *eventhub.API            `snapshot:"eventhub"`
+	Synapse            *synapse.API             `snapshot:"synapse"`
 	SQL                *sql.API                 `snapshot:"sql"`
 	PostgresFlex       *postgresflex.API        `snapshot:"postgresflex"`
 	MySQLFlex          *mysqlflex.API           `snapshot:"mysqlflex"`
@@ -292,6 +294,7 @@ func New(opts ...config.Option) *Provider {
 		ContainerInstances: containerinstances.NewAPI(containerinstances.New(o), chain, "containerinstances"),
 		EventGrid:          eventgrid.NewAPI(eventgrid.New(o), chain, "eventgrid"),
 		EventHub:           eventhub.NewAPI(eventhub.New(o), chain, "eventhub"),
+		Synapse:            synapse.NewAPI(synapse.New(), chain, "synapse"),
 		SQL:                sql.NewAPI(sql.New(o), chain, "sql"),
 		PostgresFlex:       postgresflex.NewAPI(postgresflex.New(o), chain, "postgresflex"),
 		MySQLFlex:          mysqlflex.NewAPI(mysqlflex.New(o), chain, "mysqlflex"),

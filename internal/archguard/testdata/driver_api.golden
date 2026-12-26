@@ -4113,6 +4113,33 @@ services/storage/driver.VersionedBucket.HeadObjectVersion(context.Context, strin
 services/storage/driver.VersionedBucket.ListObjectVersions(context.Context, string, ListOptions) (*VersionListResult, error)
 services/storage/driver.VersionedBucket.SetVersioningStatus(context.Context, string, string) error
 services/storage/driver.VersionedBucket.VersioningStatus(context.Context, string) (string, error)
+services/synapse/driver.BigDataPools.CreateOrUpdateBigDataPool(context.Context, WorkspaceRef, string, *BigDataPoolInput) (*BigDataPool, error)
+services/synapse/driver.BigDataPools.DeleteBigDataPool(context.Context, WorkspaceRef, string) (bool, error)
+services/synapse/driver.BigDataPools.GetBigDataPool(context.Context, WorkspaceRef, string) (*BigDataPool, error)
+services/synapse/driver.BigDataPools.ListBigDataPools(context.Context, WorkspaceRef) ([]BigDataPool, error)
+services/synapse/driver.IntegrationRuntimes.CreateOrUpdateIntegrationRuntime(context.Context, WorkspaceRef, string, json.RawMessage) (*IntegrationRuntime, error)
+services/synapse/driver.IntegrationRuntimes.DeleteIntegrationRuntime(context.Context, WorkspaceRef, string) (bool, error)
+services/synapse/driver.IntegrationRuntimes.GetIntegrationRuntime(context.Context, WorkspaceRef, string) (*IntegrationRuntime, error)
+services/synapse/driver.IntegrationRuntimes.ListIntegrationRuntimes(context.Context, WorkspaceRef) ([]IntegrationRuntime, error)
+services/synapse/driver.IntegrationRuntimes.StartIntegrationRuntime(context.Context, WorkspaceRef, string) (*IntegrationRuntimeStatus, error)
+services/synapse/driver.IntegrationRuntimes.StopIntegrationRuntime(context.Context, WorkspaceRef, string) error
+services/synapse/driver.SQLPools.CreateOrUpdateSQLPool(context.Context, WorkspaceRef, string, *SQLPoolInput) (*SQLPool, error)
+services/synapse/driver.SQLPools.DeleteSQLPool(context.Context, WorkspaceRef, string) (bool, error)
+services/synapse/driver.SQLPools.GetSQLPool(context.Context, WorkspaceRef, string) (*SQLPool, error)
+services/synapse/driver.SQLPools.ListSQLPools(context.Context, WorkspaceRef) ([]SQLPool, error)
+services/synapse/driver.SQLPools.PauseSQLPool(context.Context, WorkspaceRef, string) (*SQLPool, error)
+services/synapse/driver.SQLPools.ResumeSQLPool(context.Context, WorkspaceRef, string) (*SQLPool, error)
+services/synapse/driver.SQLPools.UpdateSQLPool(context.Context, WorkspaceRef, string, *SQLPoolInput) (*SQLPool, error)
+services/synapse/driver.Synapse embeds BigDataPools
+services/synapse/driver.Synapse embeds IntegrationRuntimes
+services/synapse/driver.Synapse embeds SQLPools
+services/synapse/driver.Synapse embeds Workspaces
+services/synapse/driver.Workspaces.CreateOrUpdateWorkspace(context.Context, WorkspaceRef, *WorkspaceInput) (*Workspace, bool, error)
+services/synapse/driver.Workspaces.DeleteWorkspace(context.Context, WorkspaceRef) (bool, error)
+services/synapse/driver.Workspaces.GetWorkspace(context.Context, WorkspaceRef) (*Workspace, error)
+services/synapse/driver.Workspaces.ListWorkspaces(context.Context, string, string) ([]Workspace, error)
+services/synapse/driver.Workspaces.PurgeResourceGroup(context.Context, string, string) error
+services/synapse/driver.Workspaces.UpdateWorkspace(context.Context, WorkspaceRef, *WorkspaceInput) (*Workspace, error)
 services/tablestorage/driver.TableStorage.ApplyBatch(context.Context, string, []BatchOp) ([]BatchResult, error)
 services/tablestorage/driver.TableStorage.CreateTable(context.Context, string) error
 services/tablestorage/driver.TableStorage.DeleteEntity(context.Context, string, string, string, string) error
