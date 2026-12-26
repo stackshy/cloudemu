@@ -3,7 +3,7 @@
 
 provider-native `iothub` wire service (Azure-only) · no portable driver · [Azure index](./README.md)
 
-## Operations (15)
+## Operations (16)
 
 | Operation | Description |
 | --- | --- |
@@ -17,11 +17,12 @@ provider-native `iothub` wire service (Azure-only) · no portable driver · [Azu
 | `GetConsumerGroup` |  |
 | `GetHub` |  |
 | `GetKeysForKeyName` |  |
+| `Holds` |  |
 | `ListConsumerGroups` |  |
 | `ListHubsByResourceGroup` |  |
 | `ListHubsBySubscription` |  |
 | `ListKeys` |  |
-| `PurgeResourceGroup` |  |
+| `Purge` |  |
 
 ## Not in scope
 

@@ -18,6 +18,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	k8sserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
 	"github.com/stackshy/cloudemu/v2/services/aro/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -184,7 +185,7 @@ func TestARO_PurgeResourceGroup(t *testing.T) {
 	goneURL := serverURLFromKubeconfig(t, m.Kubeconfig(testSub, testRG, "gone-1"))
 	goneUID := goneURL[strings.LastIndex(goneURL, "/")+1:]
 
-	if err := m.PurgeResourceGroup(ctx, testSub, strings.ToUpper(testRG)); err != nil {
+	if err := m.Purge(ctx, scope.Scope{Subscription: testSub, ResourceGroup: strings.ToUpper(testRG)}); err != nil {
 		t.Fatalf("PurgeResourceGroup: %v", err)
 	}
 

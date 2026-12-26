@@ -151,21 +151,6 @@ func (a *API) ListDatabases(ctx context.Context, cluster driver.ClusterRef) ([]d
 		func(ctx context.Context) ([]driver.Database, error) { return a.Mock.ListDatabases(ctx, cluster) })
 }
 
-func (a *API) PurgeResourceGroup(ctx context.Context, subscription string, resourceGroup string) error {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
-	if a.chain == nil {
-		return a.Mock.PurgeResourceGroup(ctx, subscription, resourceGroup)
-	}
-
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "kusto", Native: a.native, Operation: "PurgeResourceGroup", CanFail: true},
-		func() map[string]any {
-			return map[string]any{"subscription": subscription, "resourceGroup": resourceGroup}
-		},
-		func(ctx context.Context) error { return a.Mock.PurgeResourceGroup(ctx, subscription, resourceGroup) })
-}
-
 func (a *API) RunControlCommand(ctx context.Context, db driver.QueryDatabase, command string) ([]driver.Table, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

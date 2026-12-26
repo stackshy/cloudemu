@@ -40,6 +40,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -366,20 +367,20 @@ func (m *Mock) GetKeysForKeyName(_ context.Context, sub, rg, name, keyName strin
 	return SharedAccessPolicy{}, cerrors.Newf(cerrors.NotFound, "shared access policy %q not found", keyName)
 }
 
-// PurgeResourceGroup deletes every hub and consumer group under sub/rg, so a
+// Purge deletes every hub and consumer group under sub/rg, so a
 // resource-group delete cascades into its IoT Hub resources.
-func (m *Mock) PurgeResourceGroup(_ context.Context, sub, rg string) error {
+func (m *Mock) Purge(_ context.Context, in scope.Scope) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	for k, h := range m.hubs.All() {
-		if strings.EqualFold(h.Subscription, sub) && strings.EqualFold(h.ResourceGroup, rg) {
+		if strings.EqualFold(h.Subscription, in.Subscription) && strings.EqualFold(h.ResourceGroup, in.ResourceGroup) {
 			m.hubs.Delete(k)
 		}
 	}
 
 	for k, c := range m.consumerGroups.All() {
-		if strings.EqualFold(c.Subscription, sub) && strings.EqualFold(c.ResourceGroup, rg) {
+		if strings.EqualFold(c.Subscription, in.Subscription) && strings.EqualFold(c.ResourceGroup, in.ResourceGroup) {
 			m.consumerGroups.Delete(k)
 		}
 	}

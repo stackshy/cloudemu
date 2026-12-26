@@ -48,8 +48,6 @@ type RecoveryServices interface {
 	ListVaultsByResourceGroup(ctx context.Context, sub, rg string) ([]Vault, error)
 	// ListVaultsBySubscription returns every vault in the subscription, sorted by name.
 	ListVaultsBySubscription(ctx context.Context, sub string) ([]Vault, error)
-	// PurgeResourceGroup deletes every vault, policy and config under sub/rg.
-	PurgeResourceGroup(ctx context.Context, sub, rg string) error
 	// GetVaultConfig returns the vault's backup config, with soft-delete on until it is set.
 	GetVaultConfig(ctx context.Context, sub, rg, vault string) (Config, error)
 	// UpdateVaultConfig merges the supplied properties onto the vault's backup config (its defaults when unset).

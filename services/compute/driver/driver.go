@@ -780,14 +780,6 @@ type AzureVMDeleter interface {
 	DeleteInstances(ctx context.Context, instanceIDs []string) error
 }
 
-// AzureResourceGroupPurger is an optional Azure-only capability that tears down
-// every compute resource recorded under a resource group of a subscription:
-// VMs, scale sets, managed disks, snapshots, images and SSH public keys. It
-// backs the ARM resource-group delete cascade.
-type AzureResourceGroupPurger interface {
-	PurgeComputeResourceGroup(ctx context.Context, subscription, resourceGroup string) error
-}
-
 // AzureCommandOutput is what a run command printed in the guest of a VM.
 type AzureCommandOutput struct {
 	Stdout string `json:"stdout"`

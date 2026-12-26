@@ -13,6 +13,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/azure/apimanagement"
 	"github.com/stackshy/cloudemu/v2/services/apimanagement/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 func props(t *testing.T, s *driver.Service) map[string]any {
@@ -240,7 +241,7 @@ func TestSoftDeleteRetentionPurgeAndRestore(t *testing.T) {
 
 	create(t, m, "apim1")
 
-	if err := m.PurgeResourceGroup(ctx, sub, rg); err != nil {
+	if err := m.Purge(ctx, scope.Scope{Subscription: sub, ResourceGroup: rg}); err != nil {
 		t.Fatal(err)
 	}
 

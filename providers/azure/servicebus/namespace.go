@@ -262,14 +262,14 @@ func (m *Mock) DeleteNamespace(ctx context.Context, ref driver.AzureNamespaceRef
 	return m.dropNamespace(ctx, namespaceKey(ref.Name), func(ns *namespaceState) bool { return ns.inScope(ref) }), nil
 }
 
-// PurgeResourceGroup deletes every namespace of a resource group, as deleting
+// Purge deletes every namespace of a resource group, as deleting
 // the group does.
-func (m *Mock) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
+func (m *Mock) Purge(ctx context.Context, in scope.Scope) error {
 	for _, key := range m.namespaces.Keys() {
 		m.dropNamespace(ctx, key, func(ns *namespaceState) bool {
 			sc := scope.Scope{Subscription: ns.Subscription, ResourceGroup: ns.ResourceGroup}
 
-			return sc.InResourceGroup(subscription, resourceGroup)
+			return sc.InResourceGroup(in.Subscription, in.ResourceGroup)
 		})
 	}
 

@@ -39,8 +39,6 @@ type SignalRService interface {
 	ListByResourceGroup(ctx context.Context, sub, rg string) ([]SignalR, error)
 	// ListBySubscription returns every resource in the subscription, sorted by name.
 	ListBySubscription(ctx context.Context, sub string) ([]SignalR, error)
-	// PurgeResourceGroup deletes every signalR resource under sub/rg.
-	PurgeResourceGroup(ctx context.Context, sub, rg string) error
 }
 
 // Sku is the pricing tier of a signalR resource. Name is required (e.g.

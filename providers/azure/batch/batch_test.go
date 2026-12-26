@@ -11,6 +11,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/azure/batch"
 	"github.com/stackshy/cloudemu/v2/services/azurebatch/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 func newMock() *batch.Mock { return batch.New(config.NewOptions()) }
@@ -401,7 +402,7 @@ func TestPurgeResourceGroupCascades(t *testing.T) {
 	createAccount(t, m)
 	createPool(t, m)
 
-	if err := m.PurgeResourceGroup(context.Background(), "sub", "rg"); err != nil {
+	if err := m.Purge(context.Background(), scope.Scope{Subscription: "sub", ResourceGroup: "rg"}); err != nil {
 		t.Fatalf("purge: %v", err)
 	}
 

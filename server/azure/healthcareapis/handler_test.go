@@ -12,6 +12,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/providers/azure/healthcareapis"
 	healthcareapissrv "github.com/stackshy/cloudemu/v2/server/azure/healthcareapis"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -277,7 +278,7 @@ func TestPurgeResourceGroupCascades(t *testing.T) {
 
 	_, _ = do(t, srv, http.MethodPut, wsBase+"ws1/dicomservices/dicom1"+apiVer, dicomBody)
 
-	if err := h.PurgeResourceGroup(context.Background(), "sub1", "rg1"); err != nil {
+	if err := mock.Purge(context.Background(), scope.Scope{Subscription: "sub1", ResourceGroup: "rg1"}); err != nil {
 		t.Fatalf("purge: %v", err)
 	}
 

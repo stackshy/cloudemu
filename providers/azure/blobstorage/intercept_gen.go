@@ -1117,19 +1117,6 @@ func (a *API) MoveStorageAccount(ctx context.Context, name string, sub string, r
 		func(ctx context.Context) error { return a.Mock.MoveStorageAccount(ctx, name, sub, rg) })
 }
 
-func (a *API) PurgeResourceGroup(ctx context.Context, sub string, rg string) error {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
-	if a.chain == nil {
-		return a.Mock.PurgeResourceGroup(ctx, sub, rg)
-	}
-
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "PurgeResourceGroup", CanFail: true},
-		func() map[string]any { return map[string]any{"sub": sub, "rg": rg} },
-		func(ctx context.Context) error { return a.Mock.PurgeResourceGroup(ctx, sub, rg) })
-}
-
 func (a *API) PutBlockBlob(ctx context.Context, bucket string, key string, data []byte, props *driver.BlobProperties, metadata map[string]string) (*driver.ObjectInfo, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

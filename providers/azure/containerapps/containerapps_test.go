@@ -9,6 +9,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/azure/containerapps"
 	"github.com/stackshy/cloudemu/v2/services/containerapps/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -225,7 +226,7 @@ func TestPurgeResourceGroupCascades(t *testing.T) {
 		t.Fatalf("create app: %v", err)
 	}
 
-	if err := m.PurgeResourceGroup(ctx, sub, rg); err != nil {
+	if err := m.Purge(ctx, scope.Scope{Subscription: sub, ResourceGroup: rg}); err != nil {
 		t.Fatalf("PurgeResourceGroup: %v", err)
 	}
 

@@ -1,2 +1,20 @@
 # <old signature><TAB><decision><TAB><commit>: a driver method an owner decision allows to change or go.
+services/armdeployments/driver.Deployments.PurgeResourceGroup(context.Context, string, string) error	OD-8	WS3-35
+services/compute/driver.AzureResourceGroupPurger.PurgeComputeResourceGroup(context.Context, string, string) error	OD-8	WS3-35
+services/eventbus/driver.EventGrid.PurgeResourceGroup(context.Context, string, string) error	OD-8	WS3-35
+services/eventhub/driver.Namespaces.PurgeResourceGroup(context.Context, string, string) error	OD-8	WS3-35
+services/insights/driver.Resources.PurgeResourceGroup(context.Context, string, string) error	OD-8	WS3-35
+services/insightscomponents/driver.Components.PurgeResourceGroup(context.Context, string, string) error	OD-8	WS3-35
+services/kusto/driver.Clusters.PurgeResourceGroup(context.Context, string, string) error	OD-8	WS3-35
+services/messagequeue/driver.AzureNamespaces.PurgeResourceGroup(context.Context, string, string) error	OD-8	WS3-35
 services/monitoring/driver.ActivityLogRecorder.ListActivityLogEvents(ActivityLogQuery) []ActivityLogEvent	OWNER-DECISIONS 23	DEF-driver-azure-insights
+services/purview/driver.Purview.PurgeResourceGroup(context.Context, string, string) error	OD-8	WS3-35
+services/recoveryservices/driver.RecoveryServices.PurgeResourceGroup(context.Context, string, string) error	OD-8	WS3-35
+services/redisenterprise/driver.RedisEnterprise.PurgeResourceGroup(context.Context, string, string) error	OD-8	WS3-35
+services/signalr/driver.SignalRService.PurgeResourceGroup(context.Context, string, string) error	OD-8	WS3-35
+services/sqlvirtualmachine/driver.SQLVirtualMachines.PurgeResourceGroup(context.Context, string, string) error	OD-8	WS3-35
+services/storage/driver.AzureStorageAccounts.PurgeResourceGroup(context.Context, string, string) error	OD-8	WS3-35
+services/streamanalytics/driver.StreamAnalytics.PurgeResourceGroup(context.Context, string, string) error	OD-8	WS3-35
+services/synapse/driver.Workspaces.PurgeResourceGroup(context.Context, string, string) error	OD-8	WS3-35
+services/tagsatscope/driver.TagsAtScope.PurgeResourceGroup(context.Context, string, string) error	OD-8	WS3-35
+services/webpubsub/driver.WebPubSubService.PurgeResourceGroup(context.Context, string, string) error	OD-8	WS3-35

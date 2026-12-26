@@ -69,9 +69,6 @@ type LockChecker interface {
 // target group, or on its subscription, blocks the move, as it does in Azure.
 // A lock on a listed resource does not; it moves with the resource.
 func (h *Handler) SetLockChecker(locks LockChecker) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
 	h.locks = locks
 }
 
@@ -82,9 +79,6 @@ type MoveObserver func(mv scope.Move)
 // SetMoveObserver wires the hook the server uses to re-key what it keeps by
 // resource id (unmodeled properties, locks, scope tags) when a resource moves.
 func (h *Handler) SetMoveObserver(observe MoveObserver) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
 	h.moveObserver = observe
 }
 
@@ -99,9 +93,6 @@ type IDRekeyer interface {
 // SetMovers replaces the movers a moveResources request is dispatched to. The
 // server calls it once every handler is registered.
 func (h *Handler) SetMovers(movers []ResourceMover) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
 	h.movers = movers
 }
 
@@ -196,9 +187,7 @@ func (h *Handler) planMove(ctx context.Context, sub, group string, req *moveRequ
 		return nil, merr
 	}
 
-	h.mu.RLock()
 	movers, locks := h.movers, h.locks
-	h.mu.RUnlock()
 
 	if merr := checkMoveLocks(locks, req.TargetResourceGroup); merr != nil {
 		return nil, merr
@@ -390,9 +379,7 @@ func groupScoped(id string) string {
 // re-keys what the server keeps by resource id (unmodeled properties, locks,
 // scope tags) from the old id to the new one.
 func (h *Handler) runMove(ctx context.Context, sub, group string, plan []plannedMove) error {
-	h.mu.RLock()
 	observe := h.moveObserver
-	h.mu.RUnlock()
 
 	for _, p := range plan {
 		if err := p.mover.MoveResource(ctx, p.id, p.target); err != nil {

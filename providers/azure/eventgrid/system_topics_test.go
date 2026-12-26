@@ -10,6 +10,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/eventbus/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const accountID = "/subscriptions/s1/resourceGroups/rg1/providers/Microsoft.Storage/storageAccounts/acct1"
@@ -127,7 +128,7 @@ func TestPurgeSystemTopicsStopsDelivery(t *testing.T) {
 	}
 
 	require.Equal(t, 2, publishBlobEvent(t, m))
-	require.NoError(t, m.PurgeResourceGroup(ctx, "S1", "RG1"))
+	require.NoError(t, m.Purge(ctx, scope.Scope{Subscription: "S1", ResourceGroup: "RG1"}))
 
 	list, err := m.ListSystemTopics(ctx, "s1", "")
 	require.NoError(t, err)

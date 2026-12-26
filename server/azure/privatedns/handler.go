@@ -38,7 +38,6 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server"
-	"github.com/stackshy/cloudemu/v2/server/azure/resourcegroups"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	pddriver "github.com/stackshy/cloudemu/v2/services/privatedns/driver"
 )
@@ -210,31 +209,6 @@ func (h *Handler) serveRecordListAll(w http.ResponseWriter, r *http.Request, rp 
 	}
 
 	h.listRecordsAll(w, r, rp)
-}
-
-// PurgePhase orders this purger in the resource-group cascade: private DNS
-// zones hold virtual network links, so they go with the network phase.
-func (*Handler) PurgePhase() int { return resourcegroups.PhaseNetwork }
-
-// PurgeResourceGroup deletes every Private DNS zone (cascading to its links and
-// records) stored under the given resource group, backing the resource-group
-// cascade delete. Best-effort: a single failure is returned but does not stop
-// the remaining teardown. The subscription is unused (single-estate emulator).
-func (h *Handler) PurgeResourceGroup(ctx context.Context, _, resourceGroup string) error {
-	zones, err := h.pdns.ListPrivateZones(ctx, resourceGroup)
-
-	var firstErr error
-	if err != nil {
-		firstErr = err
-	}
-
-	for i := range zones {
-		if derr := h.pdns.DeletePrivateZone(ctx, zones[i].ResourceGroup, zones[i].Name); derr != nil && firstErr == nil {
-			firstErr = derr
-		}
-	}
-
-	return firstErr
 }
 
 func writeMethodNotAllowed(w http.ResponseWriter) {

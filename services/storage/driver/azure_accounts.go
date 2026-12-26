@@ -74,8 +74,6 @@ type AzureStorageAccounts interface {
 	// DeleteStorageAccount removes the account and all of its data: containers
 	// (with their blobs), keys and account-level settings.
 	DeleteStorageAccount(ctx context.Context, name string) error
-	// PurgeResourceGroup deletes every account recorded under sub/rg.
-	PurgeResourceGroup(ctx context.Context, sub, rg string) error
 	// ListAccountContainers lists the containers of one account by bare name.
 	ListAccountContainers(ctx context.Context, account string) ([]BucketInfo, error)
 	// ForceDeleteContainer deletes a container together with its blobs, the

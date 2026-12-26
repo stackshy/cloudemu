@@ -29,7 +29,6 @@
 package deployments
 
 import (
-	"context"
 	"net/http"
 	"strings"
 	"time"
@@ -96,12 +95,6 @@ func (h *Handler) SetRegistrar(fn func(sub, namespace string)) { h.register = fn
 // SetLockCheck installs the check Complete mode uses to keep resources a
 // management lock protects from deletion.
 func (h *Handler) SetLockCheck(fn func(resourceID string) bool) { h.locked = fn }
-
-// PurgeResourceGroup removes a resource group's deployment history, so deleting
-// the group does not leave its deployments readable.
-func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	return h.store.PurgeResourceGroup(ctx, subscription, resourceGroup)
-}
 
 // route is a parsed deployments request path. rg is empty for a deployment at
 // subscription scope.

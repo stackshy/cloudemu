@@ -36,6 +36,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -379,14 +380,14 @@ func (m *Mock) DiscoverWorkflows(_ context.Context) ([]Workflow, error) {
 	return m.filter(func(*Workflow) bool { return true }), nil
 }
 
-// PurgeResourceGroup deletes every workflow under sub/rg, so a resource-group
+// Purge deletes every workflow under sub/rg, so a resource-group
 // delete cascades into its workflows.
-func (m *Mock) PurgeResourceGroup(_ context.Context, sub, rg string) error {
+func (m *Mock) Purge(_ context.Context, in scope.Scope) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	for k, wf := range m.store.All() {
-		if strings.EqualFold(wf.Subscription, sub) && strings.EqualFold(wf.ResourceGroup, rg) {
+		if strings.EqualFold(wf.Subscription, in.Subscription) && strings.EqualFold(wf.ResourceGroup, in.ResourceGroup) {
 			m.store.Delete(k)
 		}
 	}

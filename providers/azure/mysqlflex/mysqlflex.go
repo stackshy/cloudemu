@@ -507,15 +507,15 @@ func (m *Mock) DeleteInstanceInScope(ctx context.Context, id string, filter scop
 	return m.deleteInstanceScoped(ctx, id, filter)
 }
 
-// PurgeResourceGroup deletes every server recorded under the resource group,
+// Purge deletes every server recorded under the resource group,
 // with its databases, firewall rules and configurations. It backs the ARM
 // resource-group delete cascade. An unscoped server is never selected.
-func (m *Mock) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
+func (m *Mock) Purge(ctx context.Context, in scope.Scope) error {
 	var errs []error
 
 	for _, id := range m.instances.Keys() {
 		inst, ok := m.instances.Get(id)
-		if !ok || !inst.Scope.InResourceGroup(subscription, resourceGroup) {
+		if !ok || !inst.Scope.InResourceGroup(in.Subscription, in.ResourceGroup) {
 			continue
 		}
 

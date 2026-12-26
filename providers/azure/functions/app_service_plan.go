@@ -184,20 +184,20 @@ func (m *Mock) DeleteAppServicePlan(_ context.Context, subscription, resourceGro
 	return nil
 }
 
-// PurgeResourceGroup deletes every site (function app or web app) and then
+// Purge deletes every site (function app or web app) and then
 // every App Service plan recorded under the resource group. Sites go first so a
 // plan is no longer referenced when it is deleted. A plan still referenced by a
 // site in another resource group stays in place and is reported, as the real
 // Azure delete of that plan fails. It backs the ARM resource-group delete
 // cascade.
-func (m *Mock) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
+func (m *Mock) Purge(ctx context.Context, in scope.Scope) error {
 	sites, _ := m.ListSiteMeta(ctx, "", "")
 
 	var errs []error
 
 	for i := range sites {
 		s := &sites[i]
-		if !inGroup(s.Subscription, s.ResourceGroup, subscription, resourceGroup) {
+		if !inGroup(s.Subscription, s.ResourceGroup, in.Subscription, in.ResourceGroup) {
 			continue
 		}
 
@@ -212,7 +212,7 @@ func (m *Mock) PurgeResourceGroup(ctx context.Context, subscription, resourceGro
 	}
 
 	for _, p := range m.plans.SortedValues() {
-		if !inGroup(p.Subscription, p.ResourceGroup, subscription, resourceGroup) {
+		if !inGroup(p.Subscription, p.ResourceGroup, in.Subscription, in.ResourceGroup) {
 			continue
 		}
 

@@ -5,12 +5,10 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/config"
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/providers/operations"
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
-	"github.com/stackshy/cloudemu/v2/services/resourcegroups/driver"
 )
 
 const (
@@ -21,41 +19,7 @@ const (
 	// has no body to answer.
 	OperationDelete = "delete"
 	OperationMove   = "move"
-
-	// reasonDeletionBlocked is the reason ARM reports when part of a resource
-	// group could not be deleted.
-	reasonDeletionBlocked = "ResourceGroupDeletionBlocked"
 )
-
-// DeleteResourceGroup deletes the group sub/name and runs purge to delete what
-// is in it. When purge fails the group is put back, as ARM rolls it back, and
-// the operation reports the failure. A missing group is NotFound.
-//
-//cloudemu:operation arm
-func (m *Mock) DeleteResourceGroup(
-	ctx context.Context, sub, name string, purge func(context.Context) error,
-) (*driver.Deletion, error) {
-	m.mu.Lock()
-	group, existed := m.store.Get(key(sub, name))
-	m.store.Delete(key(sub, name))
-	m.mu.Unlock()
-
-	if !existed {
-		return nil, notFound(name)
-	}
-
-	if err := purge(opdriver.WithoutSlot(ctx)); err != nil {
-		m.Put(sub, name, group)
-
-		return &driver.Deletion{Failure: &opdriver.Error{
-			Code: cerrors.FailedPrecondition, Reason: reasonDeletionBlocked,
-			Message: "Deletion of resource group '" + name + "' failed as resources in it could not be deleted: " +
-				err.Error() + ". The provisioning state of the resource group will be rolled back.",
-		}}, nil
-	}
-
-	return &driver.Deletion{}, nil
-}
 
 // RecordMove is called once the resources of the group sub/name moved, or were
 // checked for a move.
@@ -65,13 +29,11 @@ func (*Mock) RecordMove(_ context.Context, _, _ string) error { return nil }
 
 // deleteResourceGroupOperation describes the delete under the group's name, so
 // the delete of a group that was created again replaces the record.
-func (*Mock) deleteResourceGroupOperation(
-	_ context.Context, sub, name string, _ func(context.Context) error, out *driver.Deletion,
-) (opdriver.Start, bool) {
+func (m *Mock) deleteResourceGroupOperation(_ context.Context, sub, name string, existed bool) (opdriver.Start, bool) {
 	s := operation(sub, OperationDelete, name, name)
-	s.Err = out.Failure
+	s.Err = m.takeFailure(sub, name)
 
-	return s, true
+	return s, existed
 }
 
 func (*Mock) recordMoveOperation(_ context.Context, sub, name string) (opdriver.Start, bool) {

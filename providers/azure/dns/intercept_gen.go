@@ -202,21 +202,6 @@ func (a *API) ListZones(ctx context.Context, filter scope.Scope) ([]driver.ZoneI
 		func(ctx context.Context) ([]driver.ZoneInfo, error) { return a.Mock.ListZones(ctx, filter) })
 }
 
-func (a *API) PurgeResourceGroup(ctx context.Context, subscription string, resourceGroup string) error {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
-	if a.chain == nil {
-		return a.Mock.PurgeResourceGroup(ctx, subscription, resourceGroup)
-	}
-
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "dns", Native: a.native, Operation: "PurgeResourceGroup", CanFail: true},
-		func() map[string]any {
-			return map[string]any{"subscription": subscription, "resourceGroup": resourceGroup}
-		},
-		func(ctx context.Context) error { return a.Mock.PurgeResourceGroup(ctx, subscription, resourceGroup) })
-}
-
 func (a *API) SetHealthCheckStatus(ctx context.Context, id string, status string) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

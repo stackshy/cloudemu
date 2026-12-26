@@ -7,7 +7,6 @@
 package kusto
 
 import (
-	"context"
 	"net/http"
 	"strconv"
 	"strings"
@@ -47,12 +46,6 @@ type Handler struct {
 // New returns a control-plane handler over k.
 func New(k driver.Kusto) *Handler {
 	return &Handler{kusto: k}
-}
-
-// PurgeResourceGroup deletes every cluster of a resource group, for the
-// resource-group cascade delete.
-func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	return h.kusto.PurgeResourceGroup(ctx, subscription, resourceGroup)
 }
 
 // kustoPath is a parsed Kusto ARM URL. segs holds the path segments that follow

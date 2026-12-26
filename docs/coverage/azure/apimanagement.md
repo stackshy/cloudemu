@@ -3,7 +3,7 @@
 
 provider-native `apimanagement` wire service (Azure-only) · no portable driver · [Azure index](./README.md)
 
-## Operations (32)
+## Operations (33)
 
 | Operation | Description |
 | --- | --- |
@@ -25,14 +25,15 @@ provider-native `apimanagement` wire service (Azure-only) · no portable driver 
 | `GetResource` |  |
 | `GetService` |  |
 | `GetTenantAccess` |  |
+| `Holds` |  |
 | `ListAPIs` |  |
 | `ListDeletedServices` |  |
 | `ListProducts` |  |
 | `ListResources` |  |
 | `ListServicesByResourceGroup` |  |
 | `ListServicesBySubscription` |  |
+| `Purge` |  |
 | `PurgeDeletedService` |  |
-| `PurgeResourceGroup` |  |
 | `PutPolicy` |  |
 | `PutPortalSetting` |  |
 | `PutResource` |  |

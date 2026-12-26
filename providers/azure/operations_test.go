@@ -8,6 +8,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/providers/azure"
 	"github.com/stackshy/cloudemu/v2/providers/azure/aks"
 	"github.com/stackshy/cloudemu/v2/providers/azure/apimanagement"
@@ -645,6 +646,10 @@ func TestResourceManagerOperations(t *testing.T) {
 		inner := vnet.NewAPI(vnet.New(e.opts), e.chain, "vnet")
 		m.Put(opSub, opRG, map[string]any{"location": west})
 
+		registry := containers.NewRegistry(containers.Cascade)
+		registry.Register(networkMaker{inner})
+		m.SetMembers(registry)
+
 		return []opStep{
 			{"move", func(ctx context.Context) error {
 				return m.RecordMove(ctx, opSub, opRG)
@@ -652,12 +657,17 @@ func TestResourceManagerOperations(t *testing.T) {
 			// The deletes of what is in the group leave the request the group's
 			// own operation.
 			{"delete", func(ctx context.Context) error {
-				return errOf(m.DeleteResourceGroup(ctx, opSub, opRG, func(ctx context.Context) error {
-					return errOf(inner.CreateVPC(ctx, netdriver.VPCConfig{CIDRBlock: "10.0.0.0/16"}))
-				}))
+				return errOf(m.DeleteResourceGroup(ctx, opSub, opRG))
 			}, resourcegroups.OperationDelete, "", locationOnly, "/resourceGroups/" + opRG},
 		}
 	})
+}
+
+// networkMaker is a member whose purge is itself a long-running call.
+type networkMaker struct{ *vnet.API }
+
+func (n networkMaker) Purge(ctx context.Context, _ scope.Scope) error {
+	return errOf(n.CreateVPC(ctx, netdriver.VPCConfig{CIDRBlock: "10.0.0.0/16"}))
 }
 
 // TestFailedCallLeavesNoOperation: a call the provider refuses starts nothing.

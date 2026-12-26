@@ -305,21 +305,6 @@ func (a *API) PauseSQLPool(ctx context.Context, ws driver.WorkspaceRef, name str
 		})
 }
 
-func (a *API) PurgeResourceGroup(ctx context.Context, subscription string, resourceGroup string) error {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
-	if a.chain == nil {
-		return a.Mock.PurgeResourceGroup(ctx, subscription, resourceGroup)
-	}
-
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "synapse", Native: a.native, Operation: "PurgeResourceGroup", CanFail: true},
-		func() map[string]any {
-			return map[string]any{"subscription": subscription, "resourceGroup": resourceGroup}
-		},
-		func(ctx context.Context) error { return a.Mock.PurgeResourceGroup(ctx, subscription, resourceGroup) })
-}
-
 func (a *API) ResumeSQLPool(ctx context.Context, ws driver.WorkspaceRef, name string) (*driver.SQLPool, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

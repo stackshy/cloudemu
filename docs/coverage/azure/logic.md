@@ -3,7 +3,7 @@
 
 provider-native `logic` wire service (Azure-only) · no portable driver · [Azure index](./README.md)
 
-## Operations (14)
+## Operations (15)
 
 | Operation | Description |
 | --- | --- |
@@ -15,10 +15,11 @@ provider-native `logic` wire service (Azure-only) · no portable driver · [Azur
 | `Enable` |  |
 | `Endpoints` |  |
 | `Get` |  |
+| `Holds` |  |
 | `ListByResourceGroup` |  |
 | `ListBySubscription` |  |
 | `ListCallbackURL` |  |
-| `PurgeResourceGroup` |  |
+| `Purge` |  |
 | `Update` |  |
 | `Version` |  |
 

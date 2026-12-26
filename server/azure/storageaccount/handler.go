@@ -876,35 +876,6 @@ func (h *Handler) deleteAccount(w http.ResponseWriter, r *http.Request, rp *azur
 	w.WriteHeader(http.StatusOK)
 }
 
-// PurgeResourceGroup deletes every storage account created under the given
-// resource group, with all of their containers and data, backing the
-// resource-group cascade delete. A driver that does not model accounts holds
-// none, so nothing matches.
-func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	if h.accounts == nil {
-		return nil
-	}
-
-	accounts, err := h.accounts.ListStorageAccounts(ctx)
-	if err != nil {
-		return err
-	}
-
-	rp := azurearm.ResourcePath{Subscription: subscription, ResourceGroup: resourceGroup}
-
-	for i := range accounts {
-		if !inScope(&accounts[i], &rp) {
-			continue
-		}
-
-		if err := h.purgeQueuesAndTables(ctx, accounts[i].Name); err != nil {
-			return err
-		}
-	}
-
-	return h.accounts.PurgeResourceGroup(ctx, subscription, resourceGroup)
-}
-
 // requireAccounts writes 501 and reports false when the driver does not model
 // storage accounts.
 func (h *Handler) requireAccounts(w http.ResponseWriter) bool {

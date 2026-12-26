@@ -14,7 +14,6 @@
 package recoveryservices
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -105,12 +104,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		azurearm.WriteUnknownType(w, r, &rp)
 	}
-}
-
-// PurgeResourceGroup deletes every vault and child under sub/rg so a
-// resource-group delete cascades into them.
-func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	return h.store.PurgeResourceGroup(ctx, subscription, resourceGroup)
 }
 
 // serveVault routes the top-level vault CRUD surface.

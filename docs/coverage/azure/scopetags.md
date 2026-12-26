@@ -3,13 +3,12 @@
 
 Azure's `tagsatscope` service · portable interface `driver.TagsAtScope` · [Azure index](./README.md)
 
-## Operations (3)
+## Operations (2)
 
 | Operation | Description |
 | --- | --- |
 | `Apply` | Apply changes the tag set at a scope and returns the new set. |
 | `ApplyToResource` | ApplyToResource changes the tags a resource holds itself and returns the new set. |
-| `PurgeResourceGroup` | PurgeResourceGroup drops the tag sets of a resource group and of everything in it. |
 
 ## Not in scope
 

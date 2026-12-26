@@ -1,0 +1,16 @@
+package search
+
+import (
+	"context"
+
+	"github.com/stackshy/cloudemu/v2/internal/containers"
+	"github.com/stackshy/cloudemu/v2/services/azuresearch/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
+)
+
+// Holds returns the id of a service in the resource group in, or "".
+func (m *Mock) Holds(_ context.Context, in scope.Scope) (string, error) {
+	return containers.Held(m.services, in, "Microsoft.Search", "searchServices", func(v *driver.Service) (scope.Scope, string) {
+		return scope.Scope{ResourceGroup: v.ResourceGroup}, v.Name
+	}), nil
+}

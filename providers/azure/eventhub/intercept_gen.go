@@ -298,21 +298,6 @@ func (a *API) ListNamespaces(ctx context.Context, subscription string, resourceG
 		})
 }
 
-func (a *API) PurgeResourceGroup(ctx context.Context, subscription string, resourceGroup string) error {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
-	if a.chain == nil {
-		return a.Mock.PurgeResourceGroup(ctx, subscription, resourceGroup)
-	}
-
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "eventhub", Native: a.native, Operation: "PurgeResourceGroup", CanFail: true},
-		func() map[string]any {
-			return map[string]any{"subscription": subscription, "resourceGroup": resourceGroup}
-		},
-		func(ctx context.Context) error { return a.Mock.PurgeResourceGroup(ctx, subscription, resourceGroup) })
-}
-
 func (a *API) PutNetworkRuleSet(ctx context.Context, ref driver.NamespaceRef, in *driver.NetworkRuleSet) (*driver.NetworkRuleSet, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

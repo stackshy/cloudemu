@@ -44,7 +44,7 @@ func newNSEnv(t *testing.T) *nsEnv {
 func newNSEnvFor(t *testing.T, p *azureprovider.Provider) *nsEnv {
 	t.Helper()
 
-	srv := azureserver.New(azureserver.Drivers{BlobStorage: p.BlobStorage})
+	srv := azureserver.New(azureserver.Drivers{BlobStorage: p.BlobStorage, ResourceGroups: p.ResourceGroups})
 	ts := httptest.NewTLSServer(srv)
 	t.Cleanup(ts.Close)
 

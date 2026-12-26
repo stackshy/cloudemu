@@ -3,7 +3,7 @@
 
 provider-native `communication` wire service (Azure-only) · no portable driver · [Azure index](./README.md)
 
-## Operations (7)
+## Operations (8)
 
 | Operation | Description |
 | --- | --- |
@@ -11,9 +11,10 @@ provider-native `communication` wire service (Azure-only) · no portable driver 
 | `Delete` |  |
 | `DiscoverCommunication` |  |
 | `Get` |  |
+| `Holds` |  |
 | `ListByResourceGroup` |  |
 | `ListBySubscription` |  |
-| `PurgeResourceGroup` |  |
+| `Purge` |  |
 
 ## Not in scope
 

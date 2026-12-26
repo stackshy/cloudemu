@@ -118,7 +118,6 @@ server/azure/databricks/wsfs.Handler.mu	debt	A5	WS2-32
 server/azure/databricks/wsfs.Handler.nextID	debt	A5	WS2-32
 server/azure/databricks/wsfs.Handler.objects	debt	A5	WS2-32
 server/azure/resourcegroups.Handler.moveMu	lock	G1	WS3-35c
-server/azure/resourcegroups.Handler.mu	lock	G1	WS3-35
 server/gcp/clouddns.Handler.opSeq	debt	A3	WS2-10
 server/gcp/cloudfunctions.Handler.mu	lock	G1	WS2-64
 server/gcp/firestore.Handler.commitMu	lock	G1	WS2-63

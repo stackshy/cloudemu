@@ -37,6 +37,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/azurebatch/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -253,20 +254,20 @@ func (m *Mock) AccountExists(_ context.Context, sub, rg, name string) bool {
 	return m.accounts.Has(accountKey(sub, rg, name))
 }
 
-// PurgeResourceGroup deletes every account and pool under sub/rg, so a
+// Purge deletes every account and pool under sub/rg, so a
 // resource-group delete cascades into its batch resources.
-func (m *Mock) PurgeResourceGroup(_ context.Context, sub, rg string) error {
+func (m *Mock) Purge(_ context.Context, in scope.Scope) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	for k, a := range m.accounts.All() {
-		if strings.EqualFold(a.Subscription, sub) && strings.EqualFold(a.ResourceGroup, rg) {
+		if strings.EqualFold(a.Subscription, in.Subscription) && strings.EqualFold(a.ResourceGroup, in.ResourceGroup) {
 			m.accounts.Delete(k)
 		}
 	}
 
 	for k, p := range m.pools.All() {
-		if strings.EqualFold(p.Subscription, sub) && strings.EqualFold(p.ResourceGroup, rg) {
+		if strings.EqualFold(p.Subscription, in.Subscription) && strings.EqualFold(p.ResourceGroup, in.ResourceGroup) {
 			m.pools.Delete(k)
 		}
 	}

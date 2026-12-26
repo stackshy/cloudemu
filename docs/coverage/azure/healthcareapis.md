@@ -3,7 +3,7 @@
 
 provider-native `healthcareapis` wire service (Azure-only) · no portable driver · [Azure index](./README.md)
 
-## Operations (16)
+## Operations (17)
 
 | Operation | Description |
 | --- | --- |
@@ -18,11 +18,12 @@ provider-native `healthcareapis` wire service (Azure-only) · no portable driver
 | `GetDicom` |  |
 | `GetFhir` |  |
 | `GetWorkspace` |  |
+| `Holds` |  |
 | `ListDicomByWorkspace` |  |
 | `ListFhirByWorkspace` |  |
 | `ListWorkspacesByResourceGroup` |  |
 | `ListWorkspacesBySubscription` |  |
-| `PurgeResourceGroup` |  |
+| `Purge` |  |
 
 ## Not in scope
 

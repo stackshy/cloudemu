@@ -42,8 +42,6 @@ type RedisEnterprise interface {
 	ListClustersByResourceGroup(ctx context.Context, sub, rg string) ([]Cluster, error)
 	// ListClustersBySubscription returns every cluster in the subscription, sorted by name.
 	ListClustersBySubscription(ctx context.Context, sub string) ([]Cluster, error)
-	// PurgeResourceGroup deletes every cluster and database under sub/rg.
-	PurgeResourceGroup(ctx context.Context, sub, rg string) error
 	// CreateOrUpdateDatabase creates a new database or updates an existing one under its parent cluster.
 	// The parent cluster must exist: otherwise it returns a NotFound error. The
 	// computed keys, provisioningState and resourceState are minted once at create

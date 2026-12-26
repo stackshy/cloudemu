@@ -119,12 +119,6 @@ func (h *Handler) serveChild(w http.ResponseWriter, r *http.Request, rp *azurear
 	}
 }
 
-// PurgeResourceGroup deletes the resource group's workspaces, backing the
-// resource-group cascade.
-func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	return h.synapse.PurgeResourceGroup(ctx, subscription, resourceGroup)
-}
-
 // workspaceRef names the workspace of an ARM path.
 func workspaceRef(rp *azurearm.ResourcePath) driver.WorkspaceRef {
 	return driver.WorkspaceRef{Subscription: rp.Subscription, ResourceGroup: rp.ResourceGroup, Name: rp.ResourceName}

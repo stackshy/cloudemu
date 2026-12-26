@@ -11,7 +11,6 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
-	"github.com/stackshy/cloudemu/v2/server/azure/resourcegroups"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
@@ -915,26 +914,6 @@ func (h *Handler) delete(w http.ResponseWriter, r *http.Request, rp azurearm.Res
 	}
 
 	writeAcceptedAsync(w, r)
-}
-
-// PurgePhase orders this purger in the resource-group cascade: virtual machines
-// go first: deleting them detaches the NICs and disks other purgers delete.
-func (*Handler) PurgePhase() int { return resourcegroups.PhaseCompute }
-
-// PurgeResourceGroup backs the resource-group cascade delete: it forwards to
-// the compute driver's PurgeComputeResourceGroup, which removes every VM, scale
-// set, managed disk, snapshot, image and SSH public key recorded under the
-// group in the subscription. Real Azure's group delete removes every managed
-// disk in the group regardless of a VM's attachment-scoped deleteOption. A
-// driver without the capability is reported as an error rather than silently
-// skipped.
-func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	p, ok := h.compute.(computedriver.AzureResourceGroupPurger)
-	if !ok {
-		return cerrors.Newf(cerrors.Unimplemented, "compute driver %T cannot purge a resource group", h.compute)
-	}
-
-	return p.PurgeComputeResourceGroup(ctx, subscription, resourceGroup)
 }
 
 // start handles POST virtualMachines/{name}/start.

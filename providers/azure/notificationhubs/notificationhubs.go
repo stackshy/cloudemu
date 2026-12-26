@@ -210,16 +210,16 @@ func deleteWhere[V any](s *memstore.Store[V], match func(string) bool) {
 	}
 }
 
-// PurgeResourceGroup deletes every namespace and hub created in
+// Purge deletes every namespace and hub created in
 // subscription/resourceGroup, with their namespace metadata, authorization
 // rules, PNS credentials and device registrations. It backs the ARM
 // resource-group delete cascade; an unscoped topic is never selected.
-func (m *Mock) PurgeResourceGroup(_ context.Context, subscription, resourceGroup string) error {
+func (m *Mock) Purge(_ context.Context, in scope.Scope) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	for key, td := range m.topics.All() {
-		if td.info.Scope.InResourceGroup(subscription, resourceGroup) {
+		if td.info.Scope.InResourceGroup(in.Subscription, in.ResourceGroup) {
 			m.dropLocked(key)
 		}
 	}

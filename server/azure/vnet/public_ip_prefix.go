@@ -291,17 +291,3 @@ func prefixSubscription(armID string) string {
 
 	return rp.Subscription
 }
-
-// purgePublicIPPrefixes deletes every public IP prefix in the resource group,
-// part of the PurgeResourceGroup cascade so prefixes don't orphan on RG delete.
-func (h *Handler) purgePublicIPPrefixes(ctx context.Context, resourceGroup string) {
-	svc, ok := h.prefixCap()
-	if !ok {
-		return
-	}
-
-	prefixes := svc.ListAzurePublicIPPrefixes(ctx, resourceGroup)
-	for i := range prefixes {
-		svc.DeleteAzurePublicIPPrefix(ctx, prefixes[i].ResourceGroup, prefixes[i].Name)
-	}
-}

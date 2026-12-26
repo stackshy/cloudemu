@@ -13,6 +13,7 @@ import (
 	azureiam "github.com/stackshy/cloudemu/v2/providers/azure/iam"
 	"github.com/stackshy/cloudemu/v2/server/azure/iam"
 	"github.com/stackshy/cloudemu/v2/services/iam/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -175,7 +176,7 @@ func TestManagementGroupAssignableScopeCoversAnyScope(t *testing.T) {
 	}
 }
 
-// TestHandlerPurgeResourceGroup drives the resource-group cascade hook.
+// TestHandlerPurgeResourceGroup: a role assignment goes with its resource group.
 func TestHandlerPurgeResourceGroup(t *testing.T) {
 	drv := azureiam.New(config.NewOptions())
 	h := iam.New(drv)
@@ -188,7 +189,7 @@ func TestHandlerPurgeResourceGroup(t *testing.T) {
 		t.Fatalf("create: %d %s", got.status, got.body)
 	}
 
-	if err := h.PurgeResourceGroup(context.Background(), testSubscription, "rg1"); err != nil {
+	if err := drv.Purge(context.Background(), scope.Scope{Subscription: testSubscription, ResourceGroup: "rg1"}); err != nil {
 		t.Fatal(err)
 	}
 

@@ -31,6 +31,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/containerapps/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -361,24 +362,28 @@ func (m *Mock) DiscoverApps(_ context.Context) ([]driver.ContainerApp, error) {
 	return m.filterApps(func(*driver.ContainerApp) bool { return true }), nil
 }
 
-// PurgeResourceGroup deletes every container app, job and environment under
-// sub/rg, so a resource-group delete cascades into its Container Apps resources.
+// Purge deletes every container app, job and environment in the resource
+// group in.
 // An environment that still hosts apps or jobs of another group stays and is
 // reported.
-func (m *Mock) PurgeResourceGroup(_ context.Context, sub, rg string) error {
+func (m *Mock) Purge(_ context.Context, in scope.Scope) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	inGroup := func(sub, rg string) bool {
+		return strings.EqualFold(sub, in.Subscription) && strings.EqualFold(rg, in.ResourceGroup)
+	}
+
 	apps := m.apps.All()
 	for k := range apps {
-		if strings.EqualFold(apps[k].Subscription, sub) && strings.EqualFold(apps[k].ResourceGroup, rg) {
+		if inGroup(apps[k].Subscription, apps[k].ResourceGroup) {
 			m.apps.Delete(k)
 		}
 	}
 
 	jobs := m.jobs.All()
 	for k := range jobs {
-		if strings.EqualFold(jobs[k].Subscription, sub) && strings.EqualFold(jobs[k].ResourceGroup, rg) {
+		if inGroup(jobs[k].Subscription, jobs[k].ResourceGroup) {
 			m.deleteJobLocked(k)
 		}
 	}
@@ -387,7 +392,7 @@ func (m *Mock) PurgeResourceGroup(_ context.Context, sub, rg string) error {
 
 	envs := m.envs.All()
 	for k := range envs {
-		if !strings.EqualFold(envs[k].Subscription, sub) || !strings.EqualFold(envs[k].ResourceGroup, rg) {
+		if !inGroup(envs[k].Subscription, envs[k].ResourceGroup) {
 			continue
 		}
 

@@ -3,7 +3,7 @@
 
 provider-native `mongocluster` wire service (Azure-only) · no portable driver · [Azure index](./README.md)
 
-## Operations (13)
+## Operations (14)
 
 | Operation | Description |
 | --- | --- |
@@ -15,11 +15,12 @@ provider-native `mongocluster` wire service (Azure-only) · no portable driver �
 | `DiscoverClusters` |  |
 | `GetCluster` |  |
 | `GetFirewallRule` |  |
+| `Holds` |  |
 | `ListClustersByResourceGroup` |  |
 | `ListClustersBySubscription` |  |
 | `ListConnectionStrings` |  |
 | `ListFirewallRules` |  |
-| `PurgeResourceGroup` |  |
+| `Purge` |  |
 
 ## Not in scope
 

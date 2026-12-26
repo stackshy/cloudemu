@@ -40,7 +40,6 @@ type Store interface {
 	DeleteWorkspace(ctx context.Context, sub, rg, name string) (bool, error)
 	ListWorkspacesByResourceGroup(ctx context.Context, sub, rg string) ([]healthcareapis.Workspace, error)
 	ListWorkspacesBySubscription(ctx context.Context, sub string) ([]healthcareapis.Workspace, error)
-	PurgeResourceGroup(ctx context.Context, sub, rg string) error
 
 	CreateOrUpdateFhir(
 		ctx context.Context, sub, rg, workspace, name, location string, in *healthcareapis.FhirInput,
@@ -110,12 +109,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		azurearm.WriteError(w, http.StatusNotFound, "InvalidResourceType", "unknown sub-resource "+rp.SubResource)
 	}
-}
-
-// PurgeResourceGroup deletes every healthcareapis workspace and child service under
-// sub/rg so a resource-group delete cascades into them.
-func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	return h.store.PurgeResourceGroup(ctx, subscription, resourceGroup)
 }
 
 // ---- workspace ----

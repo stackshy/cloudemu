@@ -191,11 +191,11 @@ func (m *Mock) setState(ref driver.ClusterRef, state string) error {
 	return err
 }
 
-// PurgeResourceGroup deletes every cluster of a resource group.
-func (m *Mock) PurgeResourceGroup(_ context.Context, subscription, resourceGroup string) error {
+// Purge deletes every cluster of a resource group.
+func (m *Mock) Purge(_ context.Context, in scope.Scope) error {
 	for key, d := range m.clusters.All() { //nolint:gocritic // rangeValCopy: a map of a few clusters
 		sc := scope.Scope{Subscription: d.Cluster.Subscription, ResourceGroup: d.Cluster.ResourceGroup}
-		if sc.InResourceGroup(subscription, resourceGroup) {
+		if sc.InResourceGroup(in.Subscription, in.ResourceGroup) {
 			m.clusters.Delete(key)
 		}
 	}

@@ -3,7 +3,7 @@
 
 Azure's `redisenterprise` service · portable interface `driver.RedisEnterprise` · [Azure index](./README.md)
 
-## Operations (10)
+## Operations (9)
 
 | Operation | Description |
 | --- | --- |
@@ -16,7 +16,6 @@ Azure's `redisenterprise` service · portable interface `driver.RedisEnterprise`
 | `ListClustersByResourceGroup` | ListClustersByResourceGroup returns every cluster in the group, sorted by name. |
 | `ListClustersBySubscription` | ListClustersBySubscription returns every cluster in the subscription, sorted by name. |
 | `ListDatabasesByCluster` | ListDatabasesByCluster returns every database under the cluster, sorted by name. |
-| `PurgeResourceGroup` | PurgeResourceGroup deletes every cluster and database under sub/rg. |
 
 ## Not in scope
 

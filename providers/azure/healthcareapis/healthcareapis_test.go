@@ -7,6 +7,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/providers/azure/healthcareapis"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 func newMock() *healthcareapis.Mock {
@@ -262,7 +263,7 @@ func TestPurgeResourceGroupKeepsSiblings(t *testing.T) {
 	_, _, _ = m.CreateOrUpdateWorkspace(context.Background(), "sub", "other", "ws2", "West US", &healthcareapis.WorkspaceInput{})
 	_, _, _ = m.CreateOrUpdateFhir(context.Background(), "sub", "rg", "ws1", "fhir1", "West US", &healthcareapis.FhirInput{})
 
-	if err := m.PurgeResourceGroup(context.Background(), "sub", "rg"); err != nil {
+	if err := m.Purge(context.Background(), scope.Scope{Subscription: "sub", ResourceGroup: "rg"}); err != nil {
 		t.Fatalf("purge: %v", err)
 	}
 

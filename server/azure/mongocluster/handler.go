@@ -48,7 +48,6 @@ type Store interface {
 	GetFirewallRule(ctx context.Context, sub, rg, cluster, name string) (mongocluster.FirewallRule, error)
 	ListFirewallRules(ctx context.Context, sub, rg, cluster string) ([]mongocluster.FirewallRule, error)
 	DeleteFirewallRule(ctx context.Context, sub, rg, cluster, name string) (bool, error)
-	PurgeResourceGroup(ctx context.Context, sub, rg string) error
 }
 
 // Handler serves Microsoft.DocumentDB/mongoClusters ARM requests.
@@ -111,12 +110,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	h.serveCluster(w, r, &rp)
-}
-
-// PurgeResourceGroup deletes every mongo cluster under sub/rg so a resource-group
-// delete cascades into them.
-func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	return h.store.PurgeResourceGroup(ctx, subscription, resourceGroup)
 }
 
 // serveCluster routes the top-level cluster surface.

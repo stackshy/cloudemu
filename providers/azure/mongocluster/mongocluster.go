@@ -40,6 +40,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -282,14 +283,14 @@ func (m *Mock) DiscoverClusters(_ context.Context) ([]Cluster, error) {
 	return m.filterClusters(func(*Cluster) bool { return true }), nil
 }
 
-// PurgeResourceGroup deletes every cluster under sub/rg, so a resource-group
+// Purge deletes every cluster under sub/rg, so a resource-group
 // delete cascades into its mongo clusters.
-func (m *Mock) PurgeResourceGroup(_ context.Context, sub, rg string) error {
+func (m *Mock) Purge(_ context.Context, in scope.Scope) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	for k, c := range m.clusters.All() {
-		if strings.EqualFold(c.Subscription, sub) && strings.EqualFold(c.ResourceGroup, rg) {
+		if strings.EqualFold(c.Subscription, in.Subscription) && strings.EqualFold(c.ResourceGroup, in.ResourceGroup) {
 			m.dropClusterRules(k)
 			m.clusters.Delete(k)
 		}

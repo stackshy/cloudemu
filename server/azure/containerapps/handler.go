@@ -84,8 +84,6 @@ type Store interface {
 	ListEnvStorages(ctx context.Context, sub, rg, env string) ([]driver.EnvStorage, error)
 
 	JobStore
-
-	PurgeResourceGroup(ctx context.Context, sub, rg string) error
 }
 
 // Handler serves Microsoft.App ARM requests.
@@ -141,12 +139,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		h.serveApp(w, r, &rp)
 	}
-}
-
-// PurgeResourceGroup deletes every Container Apps resource under sub/rg so a
-// resource-group delete cascades into them (resourcegroups.ResourceGroupPurger).
-func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	return h.store.PurgeResourceGroup(ctx, subscription, resourceGroup)
 }
 
 func (h *Handler) serveEnvironment(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {

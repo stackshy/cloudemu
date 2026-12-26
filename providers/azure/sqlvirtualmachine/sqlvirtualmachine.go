@@ -25,6 +25,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 	"github.com/stackshy/cloudemu/v2/services/sqlvirtualmachine/driver"
 )
 
@@ -170,16 +171,16 @@ func (m *Mock) DiscoverSQLVirtualMachines(_ context.Context) ([]driver.Record, e
 	return m.filter(func(driver.Record) bool { return true }), nil
 }
 
-// PurgeResourceGroup deletes every record under sub/rg, so a resource-group
+// Purge deletes every record under sub/rg, so a resource-group
 // delete cascades into its SQL virtual machines.
-func (m *Mock) PurgeResourceGroup(_ context.Context, sub, rg string) error {
+func (m *Mock) Purge(_ context.Context, in scope.Scope) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	all := m.store.All()
 	for k := range all {
 		rec := all[k]
-		if strings.EqualFold(rec.Subscription, sub) && strings.EqualFold(rec.ResourceGroup, rg) {
+		if strings.EqualFold(rec.Subscription, in.Subscription) && strings.EqualFold(rec.ResourceGroup, in.ResourceGroup) {
 			m.store.Delete(k)
 		}
 	}

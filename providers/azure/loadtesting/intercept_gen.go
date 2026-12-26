@@ -104,16 +104,3 @@ func (a *API) ListBySubscription(ctx context.Context, sub string) ([]LoadTest, e
 		func() map[string]any { return map[string]any{"sub": sub} },
 		func(ctx context.Context) ([]LoadTest, error) { return a.Mock.ListBySubscription(ctx, sub) })
 }
-
-func (a *API) PurgeResourceGroup(ctx context.Context, sub string, rg string) error {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
-	if a.chain == nil {
-		return a.Mock.PurgeResourceGroup(ctx, sub, rg)
-	}
-
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "loadtesting", Native: a.native, Operation: "PurgeResourceGroup", CanFail: true},
-		func() map[string]any { return map[string]any{"sub": sub, "rg": rg} },
-		func(ctx context.Context) error { return a.Mock.PurgeResourceGroup(ctx, sub, rg) })
-}
