@@ -6,9 +6,9 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/authctx"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsauthz"
-	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
@@ -256,8 +256,7 @@ func refusedUnderEnforceAuth(w http.ResponseWriter, r *http.Request, action, unt
 		return false
 	}
 
-	awsquery.WriteQueryError(w, Namespace, http.StatusForbidden, "AccessDenied",
-		action+" is not available under --enforce-auth until "+until)
+	writeErr(w, cerrors.New(cerrors.PermissionDenied, action+" is not available under --enforce-auth until "+until))
 
 	return true
 }

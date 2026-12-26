@@ -5,6 +5,7 @@ import (
 	"encoding/xml"
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
@@ -221,6 +222,5 @@ func toSubnetGroupXML(sg *rdsdriver.SubnetGroup) dbSubnetGroupXML {
 // this, not the message. Routing it through the generic error mapping would
 // have produced InvalidParameterValue while the message claimed otherwise.
 func writeUnsupported(w http.ResponseWriter, what string) {
-	awsquery.WriteQueryError(w, Namespace, http.StatusBadRequest, "InvalidAction",
-		"this driver does not model "+what)
+	writeErr(w, cerrors.New(cerrors.Unimplemented, "this driver does not model "+what))
 }

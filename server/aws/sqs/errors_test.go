@@ -97,13 +97,13 @@ func TestErrorsGolden(t *testing.T) {
 		awsjson.WriteErrorQueryCompat(w, 400, "UnsupportedOperation", "AWS.SimpleQueueService.UnsupportedOperation;Sender", servetest.ErrorGoldenMessage)
 	})
 	pair("writeQueryError 400 Sender InvalidAction", func(w http.ResponseWriter, r *http.Request) {
-		writeQueryError(w, 400, "Sender", "InvalidAction", servetest.ErrorGoldenMessage)
+		writeQueryErr(w, cerrors.New(cerrors.Unimplemented, servetest.ErrorGoldenMessage))
 	})
 	pair("writeQueryError 400 Sender InvalidParameterValue", func(w http.ResponseWriter, r *http.Request) {
-		writeQueryError(w, 400, "Sender", "InvalidParameterValue", servetest.ErrorGoldenMessage)
+		writeQueryErr(w, cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage))
 	})
 	pair("writeQueryError 400 Sender MalformedQueryString", func(w http.ResponseWriter, r *http.Request) {
-		writeQueryError(w, 400, "Sender", "MalformedQueryString", servetest.ErrorGoldenMessage)
+		writeQueryErr(w, cerrors.NewReason(cerrors.InvalidArgument, "MalformedQueryString", servetest.ErrorGoldenMessage))
 	})
 
 	servetest.CheckErrorsGolden(t, "testdata/errors.golden", *updateErrorsGolden, cases)

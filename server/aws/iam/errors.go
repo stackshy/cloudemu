@@ -15,6 +15,7 @@ import (
 const (
 	codeNoSuchEntity       = "NoSuchEntity"
 	codeEntityAlreadyExist = "EntityAlreadyExists"
+	codeValidationError    = "ValidationError"
 )
 
 // errorTable holds the IAM error codes.
@@ -26,7 +27,7 @@ func errorTable() wire.Table[awsquery.Entry] {
 		cerrors.InvalidArgument:    {Status: http.StatusBadRequest, Code: "InvalidInput"},
 		cerrors.FailedPrecondition: {Status: http.StatusConflict, Code: "DeleteConflict"},
 		cerrors.ResourceExhausted:  {Status: http.StatusConflict, Code: "LimitExceeded"},
-	}})
+	}, Reasons: awsquery.Reasons(map[int][]string{http.StatusBadRequest: {codeMalformedPolicy, codeValidationError}})})
 }
 
 // writeErr writes err as IAM answers it.

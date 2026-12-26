@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
@@ -235,8 +236,7 @@ func (h *Handler) deleteNetworkACLEntry(w http.ResponseWriter, r *http.Request) 
 func (h *Handler) replaceNetworkACLAssociation(w http.ResponseWriter, r *http.Request) {
 	assoc, ok := h.vpc.(netdriver.NetworkACLAssociator)
 	if !ok {
-		awsquery.WriteEC2Error(w, http.StatusBadRequest, "InvalidAction",
-			"ReplaceNetworkAclAssociation is not supported")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "ReplaceNetworkAclAssociation is not supported"))
 
 		return
 	}

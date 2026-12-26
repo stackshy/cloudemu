@@ -69,13 +69,17 @@ func EC2Errors() wire.Table[Entry] {
 
 // WriteEC2CErr writes the answer errs holds for err as an EC2 error.
 func WriteEC2CErr(w http.ResponseWriter, errs wire.Table[Entry], err error) {
-	e := errs.Resolve(err)
-	WriteEC2Error(w, e.Status, e.Code, cerrors.Message(err))
+	writeEC2Entry(w, errs.Resolve(err), cerrors.Message(err))
 }
 
 // WriteQueryCErr writes the answer errs holds for err as an awsQuery error in
 // the service's XML namespace.
 func WriteQueryCErr(w http.ResponseWriter, namespace string, errs wire.Table[Entry], err error) {
-	e := errs.Resolve(err)
-	WriteQueryError(w, namespace, e.Status, e.Code, cerrors.Message(err))
+	WriteQueryEntry(w, namespace, errs.Resolve(err), cerrors.Message(err))
+}
+
+// WriteRequestCErr writes the shared answer for an error of a request that no
+// handler answers.
+func WriteRequestCErr(w http.ResponseWriter, r *http.Request, err error) {
+	WriteRequestEntry(w, r, QueryErrors().Resolve(err), cerrors.Message(err))
 }

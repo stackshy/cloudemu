@@ -113,7 +113,7 @@ func toPlacementGroupXML(pg *computedriver.PlacementGroup) placementGroupXML {
 
 func writePlacementGroupErr(w http.ResponseWriter, err error) {
 	if cerrors.IsAlreadyExists(err) {
-		awsquery.WriteEC2Error(w, http.StatusBadRequest, "InvalidPlacementGroup.Duplicate", cerrors.Message(err))
+		writeErr(w, cerrors.NewReason(cerrors.AlreadyExists, "InvalidPlacementGroup.Duplicate", cerrors.Message(err)))
 		return
 	}
 

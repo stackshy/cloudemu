@@ -17,6 +17,8 @@ func errClusterSnapshotNotFound(id string) error {
 	return cerrors.Newf(cerrors.NotFound, "Redshift cluster snapshot %q not found", id)
 }
 
+const codeInvalidParameterCombination = "InvalidParameterCombination"
+
 // errorTable holds the Redshift error codes of err. The fault of a missing,
 // taken or busy resource names its type, which only the message carries.
 func errorTable(err error) wire.Table[awsquery.Entry] {
@@ -26,7 +28,7 @@ func errorTable(err error) wire.Table[awsquery.Entry] {
 		cerrors.InvalidArgument:    {Status: http.StatusBadRequest, Code: invalidArgumentCode(err)},
 		cerrors.FailedPrecondition: {Status: http.StatusBadRequest, Code: invalidStateCode(err)},
 		cerrors.ResourceExhausted:  {Status: http.StatusBadRequest, Code: "TagLimitExceededFault"},
-	}})
+	}, Reasons: awsquery.Reasons(map[int][]string{http.StatusBadRequest: {codeInvalidParameterCombination}})})
 }
 
 // writeErr writes err as Redshift answers it.

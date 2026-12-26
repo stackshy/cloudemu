@@ -24,6 +24,8 @@ func errorTable() wire.Table[awsquery.Entry] {
 // exception, such as InsufficientCapabilitiesException, is reported under that
 // name.
 func writeErr(w http.ResponseWriter, err error) {
+	errs := errorTable()
+
 	var named *cfn.ExceptionError
 	if errors.As(err, &named) {
 		status := http.StatusBadRequest
@@ -31,10 +33,9 @@ func writeErr(w http.ResponseWriter, err error) {
 			status = http.StatusNotFound
 		}
 
-		awsquery.WriteQueryError(w, Namespace, status, named.Exception(), cerrors.Message(err))
-
-		return
+		errs = errs.With(wire.Table[awsquery.Entry]{Reasons: awsquery.Reasons(map[int][]string{status: {named.Exception()}})})
+		err = cerrors.NewReason(cerrors.GetCode(err), named.Exception(), cerrors.Message(err))
 	}
 
-	awsquery.WriteQueryCErr(w, Namespace, errorTable(), err)
+	awsquery.WriteQueryCErr(w, Namespace, errs, err)
 }

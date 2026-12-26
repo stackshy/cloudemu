@@ -265,7 +265,7 @@ func writeVPCEndpointErr(w http.ResponseWriter, err error) {
 	// The only AlreadyExists an endpoint call raises is a second endpoint route
 	// for the same service in one route table.
 	if cerrors.IsAlreadyExists(err) {
-		awsquery.WriteEC2Error(w, http.StatusBadRequest, "RouteAlreadyExists", cerrors.Message(err))
+		writeErr(w, cerrors.NewReason(cerrors.AlreadyExists, "RouteAlreadyExists", cerrors.Message(err)))
 		return
 	}
 

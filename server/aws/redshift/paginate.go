@@ -3,8 +3,8 @@ package redshift
 import (
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
-	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 )
 
 // Redshift describe operations page on Marker + MaxRecords. MaxRecords is
@@ -29,7 +29,7 @@ func paginateRedshift[T any](items []T, id func(T) string, marker, maxRecords st
 // writeInvalidMarker reports an unreadable pagination Marker the way real
 // Redshift does: an InvalidParameterValue query-protocol error.
 func writeInvalidMarker(w http.ResponseWriter) {
-	awsquery.WriteQueryError(w, Namespace, http.StatusBadRequest, "InvalidParameterValue", "invalid Marker")
+	writeErr(w, cerrors.New(cerrors.InvalidArgument, "invalid Marker"))
 }
 
 // clampMaxRecords applies the Redshift MaxRecords contract: unset (<= 0)

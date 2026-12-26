@@ -133,7 +133,7 @@ func stripCodePrefix(msg, prefix string) string {
 // wrongly tell the caller the not-yet-created subnet/group/table is missing.
 func writeInvalidVPCIfMissing(w http.ResponseWriter, err error) bool {
 	if cerrors.IsNotFound(err) && strings.Contains(strings.ToLower(cerrors.Message(err)), "vpc ") {
-		awsquery.WriteEC2Error(w, http.StatusBadRequest, "InvalidVpcID.NotFound", cerrors.Message(err))
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, codeVpcNotFound, cerrors.Message(err)))
 		return true
 	}
 

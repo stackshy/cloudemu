@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
@@ -41,7 +42,7 @@ func validPolicyDocument(doc string) bool {
 
 // writeMalformedPolicy emits the IAM MalformedPolicyDocument error (HTTP 400).
 func writeMalformedPolicy(w http.ResponseWriter, message string) {
-	awsquery.WriteQueryError(w, Namespace, http.StatusBadRequest, codeMalformedPolicy, message)
+	writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, codeMalformedPolicy, message))
 }
 
 // defaultPolicyVersionID is the version a freshly created policy starts with.

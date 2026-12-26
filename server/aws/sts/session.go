@@ -6,9 +6,7 @@ import (
 	"strings"
 	"time"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/authctx"
-	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
@@ -54,7 +52,7 @@ func Forbids(k iamdriver.SessionKind, action string) bool {
 func (h *Handler) mintCredentials(w http.ResponseWriter, r *http.Request, owner iamdriver.SessionOwner) (credentials, bool) {
 	s, err := h.sessions.IssueSession(r.Context(), durationFromForm(r), owner)
 	if err != nil {
-		awsquery.WriteQueryError(w, Namespace, http.StatusInternalServerError, "InternalFailure", cerrors.Message(err))
+		writeErr(w, err)
 
 		return credentials{}, false
 	}

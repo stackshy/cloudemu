@@ -192,8 +192,8 @@ func (h *Handler) rebootCacheCluster(w http.ResponseWriter, r *http.Request) {
 	// list as every node.
 	nodeIDs := awsquery.ListStrings(r.Form, "CacheNodeIdsToReboot.CacheNodeId")
 	if len(nodeIDs) == 0 {
-		awsquery.WriteQueryError(w, Namespace, http.StatusBadRequest, "MissingParameter",
-			"The request must contain the parameter CacheNodeIdsToReboot")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, codeMissingParameter,
+			"The request must contain the parameter CacheNodeIdsToReboot"))
 
 		return
 	}

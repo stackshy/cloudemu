@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 )
 
@@ -198,6 +200,8 @@ func TestErrorEnvelopes(t *testing.T) {
 		return r
 	}
 
+	denied := func(status int) awsquery.Entry { return awsquery.Entry{Status: status, Code: "Denied"} }
+
 	tests := []struct {
 		name   string
 		status int
@@ -205,19 +209,20 @@ func TestErrorEnvelopes(t *testing.T) {
 		write  func(w http.ResponseWriter, status int)
 	}{
 		{"ec2", http.StatusBadRequest, ec2, func(w http.ResponseWriter, status int) {
-			awsquery.WriteEC2Error(w, status, "Denied", "no")
+			errs := wire.Table[awsquery.Entry]{Codes: map[cerrors.Code]awsquery.Entry{cerrors.PermissionDenied: denied(status)}}
+			awsquery.WriteEC2CErr(w, errs, cerrors.New(cerrors.PermissionDenied, "no"))
 		}},
 		{"query, the caller's fault", http.StatusForbidden, query(` xmlns="`+ns+`"`, "Sender"), func(w http.ResponseWriter, status int) {
-			awsquery.WriteQueryError(w, ns, status, "Denied", "no")
+			awsquery.WriteQueryEntry(w, ns, denied(status), "no")
 		}},
 		{"query, the service's fault", http.StatusServiceUnavailable, query(` xmlns="`+ns+`"`, "Receiver"), func(w http.ResponseWriter, status int) {
-			awsquery.WriteQueryError(w, ns, status, "Denied", "no")
+			awsquery.WriteQueryEntry(w, ns, denied(status), "no")
 		}},
 		{"no handler, signed for ec2", http.StatusForbidden, ec2, func(w http.ResponseWriter, status int) {
-			awsquery.WriteRequestError(w, signedFor("ec2"), status, "Denied", "no")
+			awsquery.WriteRequestEntry(w, signedFor("ec2"), denied(status), "no")
 		}},
 		{"no handler, signed for iam", http.StatusForbidden, query("", "Sender"), func(w http.ResponseWriter, status int) {
-			awsquery.WriteRequestError(w, signedFor("iam"), status, "Denied", "no")
+			awsquery.WriteRequestEntry(w, signedFor("iam"), denied(status), "no")
 		}},
 	}
 

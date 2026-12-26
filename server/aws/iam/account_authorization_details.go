@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
@@ -164,10 +165,10 @@ func (h *Handler) getAccountAuthorizationDetails(w http.ResponseWriter, r *http.
 
 	filter, invalid := parseGAADFilter(r.Form)
 	if invalid != "" {
-		awsquery.WriteQueryError(w, Namespace, http.StatusBadRequest, "ValidationError",
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, codeValidationError,
 			"Value '"+invalid+"' at 'filter' failed to satisfy constraint: "+
 				"Member must satisfy enum value set: "+
-				"[User, Role, Group, LocalManagedPolicy, AWSManagedPolicy]")
+				"[User, Role, Group, LocalManagedPolicy, AWSManagedPolicy]"))
 
 		return
 	}

@@ -26,6 +26,8 @@ func errClusterSnapshotNotFound(id string) error {
 	return cerrors.Newf(cerrors.NotFound, "DB cluster snapshot %q not found", id)
 }
 
+const codeInvalidParameterCombination = "InvalidParameterCombination"
+
 // errorTable holds the RDS error codes of err. The fault of a missing, taken or
 // busy resource names its type, which only the message carries.
 func errorTable(err error) wire.Table[awsquery.Entry] {
@@ -34,14 +36,13 @@ func errorTable(err error) wire.Table[awsquery.Entry] {
 		cerrors.AlreadyExists:      {Status: http.StatusBadRequest, Code: alreadyExistsCode(err)},
 		cerrors.InvalidArgument:    {Status: http.StatusBadRequest, Code: "InvalidParameterValue"},
 		cerrors.FailedPrecondition: {Status: http.StatusBadRequest, Code: invalidStateCode(err)},
-	}})
+	}, Reasons: awsquery.Reasons(map[int][]string{http.StatusBadRequest: {codeInvalidParameterCombination}})})
 }
 
 // writeErr writes err as RDS answers it.
 func writeErr(w http.ResponseWriter, err error) {
 	if errors.Is(err, rdsdriver.ErrInvalidParameterCombination) {
-		awsquery.WriteQueryError(w, Namespace, http.StatusBadRequest, "InvalidParameterCombination", cerrors.Message(err))
-		return
+		err = cerrors.NewReason(cerrors.InvalidArgument, codeInvalidParameterCombination, cerrors.Message(err))
 	}
 
 	awsquery.WriteQueryCErr(w, Namespace, errorTable(err), err)

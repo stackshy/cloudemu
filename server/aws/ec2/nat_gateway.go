@@ -170,11 +170,11 @@ func writeNatErr(w http.ResponseWriter, err error) {
 func writeCreateNatErr(w http.ResponseWriter, err error) {
 	switch {
 	case cerrors.IsNotFound(err) && strings.Contains(err.Error(), "subnet"):
-		awsquery.WriteEC2Error(w, http.StatusBadRequest, "InvalidSubnetID.NotFound", cerrors.Message(err))
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, codeSubnetNotFound, cerrors.Message(err)))
 	case strings.Contains(err.Error(), "InvalidAllocationID.NotFound:"):
-		awsquery.WriteEC2Error(w, http.StatusBadRequest, "InvalidAllocationID.NotFound", cerrors.Message(err))
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, codeAllocationNotFound, cerrors.Message(err)))
 	case strings.Contains(err.Error(), "MissingParameter:"):
-		awsquery.WriteEC2Error(w, http.StatusBadRequest, "MissingParameter", cerrors.Message(err))
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "MissingParameter", cerrors.Message(err)))
 	default:
 		writeNatErr(w, err)
 	}

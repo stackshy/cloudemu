@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	rdbdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
@@ -16,7 +17,7 @@ type clusterCredentialIssuer interface {
 func (h *Handler) getClusterCredentials(w http.ResponseWriter, r *http.Request) {
 	issuer, ok := h.db.(clusterCredentialIssuer)
 	if !ok {
-		awsquery.WriteQueryError(w, Namespace, http.StatusBadRequest, "InvalidAction", "GetClusterCredentials is not supported")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "GetClusterCredentials is not supported"))
 		return
 	}
 

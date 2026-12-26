@@ -42,6 +42,8 @@ const iamService = "sqs"
 // code they actually check. See errQueryCodeNonExistentQueue.
 const errNonExistentQueue = "QueueDoesNotExist"
 
+const errInvalidParameterValue = "InvalidParameterValue"
+
 // SQS's awsQueryCompatible legacy Query-protocol error codes, carried in the
 // X-Amzn-Query-Error response header alongside each JSON __type (see
 // errNonExistentQueue). Sourced from the SQS service model's per-shape
@@ -339,7 +341,7 @@ func (h *Handler) sendMessage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if reason := validateSystemAttributes(req.SystemAttributes); reason != "" {
-		awsjson.WriteError(w, http.StatusBadRequest, "InvalidParameterValue", reason)
+		awsjson.WriteError(w, http.StatusBadRequest, errInvalidParameterValue, reason)
 		return
 	}
 
@@ -614,7 +616,7 @@ func (h *Handler) sendMessageBatch(w http.ResponseWriter, r *http.Request) {
 
 	for i := range req.Entries {
 		if reason := validateSystemAttributes(req.Entries[i].SystemAttributes); reason != "" {
-			awsjson.WriteError(w, http.StatusBadRequest, "InvalidParameterValue", reason)
+			awsjson.WriteError(w, http.StatusBadRequest, errInvalidParameterValue, reason)
 			return
 		}
 	}

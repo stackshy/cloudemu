@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"testing"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
@@ -38,10 +39,10 @@ func TestErrorsGolden(t *testing.T) {
 		awsjson.WriteError(w, 404, "UnknownOperationException", servetest.ErrorGoldenMessage)
 	})
 	pair("awsquery.WriteRequestError 400 InvalidAction", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteRequestError(w, r, 400, "InvalidAction", servetest.ErrorGoldenMessage)
+		awsquery.WriteRequestCErr(w, r, cerrors.New(cerrors.Unimplemented, servetest.ErrorGoldenMessage))
 	})
 	pair("awsquery.WriteRequestError 403 AccessDenied", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteRequestError(w, r, 403, "AccessDenied", servetest.ErrorGoldenMessage)
+		awsquery.WriteRequestCErr(w, r, cerrors.New(cerrors.PermissionDenied, servetest.ErrorGoldenMessage))
 	})
 	pair("writeAccessDenied", func(w http.ResponseWriter, r *http.Request) {
 		writeAccessDenied(w, r, nil, servetest.ErrorGoldenMessage)
