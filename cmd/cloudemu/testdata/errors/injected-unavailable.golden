@@ -1,0 +1,10 @@
+# https://learn.microsoft.com/en-us/azure/azure-resource-manager/troubleshooting/common-deployment-errors
+status: 503
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "ServiceUnavailable",
+    "message": "injected outage"
+  }
+}

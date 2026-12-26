@@ -1,0 +1,17 @@
+# https://cloud.google.com/apis/design/errors
+status: 429
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 429,
+    "errors": [
+      {
+        "message": "injected throttle",
+        "reason": "rateLimitExceeded"
+      }
+    ],
+    "message": "injected throttle",
+    "status": "RESOURCE_EXHAUSTED"
+  }
+}
