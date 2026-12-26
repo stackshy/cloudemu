@@ -30,6 +30,8 @@ type Mock struct {
 	// (resourceGroup, name).
 	azureLBs *memstore.Store[driver.AzureLoadBalancer]
 	opts     *config.Options
+	// nics is where pool members come from; nil until the factory wires it.
+	nics NetworkInterfaces
 
 	healthMu sync.RWMutex
 	health   map[string]map[string]*driver.TargetHealth // tgARN -> targetID -> health
