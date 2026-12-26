@@ -78,10 +78,7 @@ func gcpRows() []servetest.Case {
 		{Name: "gcp/vpc/peering+range", Create: vpcPeeringCreate, Read: vpcPeeringRead, Want: vpcPeeringWant()},
 		{Name: "gcp/operation/gke", Create: gkeOpCreate, Read: gkeOpRead, Want: gkeOpWant()},
 		{Name: "gcp/operation/resourcemanager", Create: crmOpCreate, Read: crmOpRead, Want: crmOpWant()},
-		{
-			Name: "gcp/operation/servicenetworking", Create: snOpCreate, Read: snOpRead, Want: snOpWant(),
-			Gap: &servetest.Gap{Issues: []string{"C1"}, Symptom: `operation .*404`},
-		},
+		{Name: "gcp/operation/servicenetworking", Create: snOpCreate, Read: snOpRead, Want: snOpWant()},
 		{
 			Name: "gcp/cloudrun/list-operations", Create: runOpsCreate, Read: runOpsRead, Want: runOpsWant(),
 		},

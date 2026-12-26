@@ -14,7 +14,6 @@ import (
 	cloudassetprov "github.com/stackshy/cloudemu/v2/providers/gcp/cloudasset"
 	filestoreprov "github.com/stackshy/cloudemu/v2/providers/gcp/filestore"
 	gcpmon "github.com/stackshy/cloudemu/v2/providers/gcp/monitoring"
-	servicenetworkingprov "github.com/stackshy/cloudemu/v2/providers/gcp/servicenetworking"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	"github.com/stackshy/cloudemu/v2/server"
 	acmsrv "github.com/stackshy/cloudemu/v2/server/gcp/accesscontextmanager"
@@ -125,6 +124,7 @@ import (
 	securesourcemanagerdriver "github.com/stackshy/cloudemu/v2/services/securesourcemanager/driver"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 	sddriver "github.com/stackshy/cloudemu/v2/services/servicedirectory/driver"
+	sndriver "github.com/stackshy/cloudemu/v2/services/servicenetworking/driver"
 	spannerdriver "github.com/stackshy/cloudemu/v2/services/spanner/driver"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 	vertexaidriver "github.com/stackshy/cloudemu/v2/services/vertexai/driver"
@@ -403,7 +403,7 @@ type Drivers struct {
 	// state. Leave one nil to omit its handler.
 	Filestore         *filestoreprov.Mock
 	CloudBilling      billingdriver.CloudBilling
-	ServiceNetworking *servicenetworkingprov.Mock
+	ServiceNetworking sndriver.ServiceNetworking
 	// OAuth holds the access tokens of the OAuth2 token endpoint and
 	// generateAccessToken. Leave nil to omit both; the EnforceAuth gate then
 	// takes the admin token and self-signed JWTs only.
@@ -604,9 +604,11 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 	// Service Networking: a private-services connection is a provider record,
 	// and nothing in the emulator routes the peering it stands for.
 	if d.ServiceNetworking != nil {
-		snH := servicenetworking.New(d.ServiceNetworking)
-		snH.SetOperationRegistry(opsReg)
-		hs = append(hs, snH)
+		hs = append(hs, servicenetworking.New(d.ServiceNetworking))
+
+		if d.Operations != nil {
+			hs = append(hs, servicenetworking.NewOperations(d.Operations))
+		}
 	}
 
 	// Cloud Load Balancing shares the /compute/v1/projects/… URL space with the
