@@ -1,6 +1,7 @@
 package cloudasset
 
 import (
+	"cmp"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -23,7 +24,8 @@ func (h *Handler) serveFeedsCollection(w http.ResponseWriter, r *http.Request, p
 func (h *Handler) createFeed(w http.ResponseWriter, r *http.Request, parent string) {
 	body := readJSONBody(r)
 
-	feedID := strOrEmpty(body["feedId"])
+	// The Google libraries send the id in the body, Terraform in the query.
+	feedID := cmp.Or(strOrEmpty(body["feedId"]), r.URL.Query().Get("feedId"))
 	if feedID == "" {
 		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "feedId is required")
 		return
@@ -56,12 +58,7 @@ func (h *Handler) listFeeds(w http.ResponseWriter, r *http.Request, parent strin
 		return
 	}
 
-	out := make([]map[string]any, 0, len(feeds))
-	for i := range feeds {
-		out = append(out, feedToWire(&feeds[i]))
-	}
-
-	writeJSON(w, http.StatusOK, map[string]any{"feeds": out})
+	writeJSON(w, http.StatusOK, map[string]any{"feeds": feeds})
 }
 
 // serveFeedItem serves GET, PATCH and DELETE of one feed.
@@ -103,7 +100,7 @@ func writeFeed(w http.ResponseWriter, f *driver.Feed, err error) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, feedToWire(f))
+	writeJSON(w, http.StatusOK, f)
 }
 
 // feedPatch reads the fields a feed body sets.
@@ -151,38 +148,6 @@ func toStringMap(in map[string]any) map[string]string {
 		if s, ok := v.(string); ok {
 			out[k] = s
 		}
-	}
-
-	return out
-}
-
-func feedToWire(f *driver.Feed) map[string]any {
-	out := map[string]any{
-		"name": f.Name,
-	}
-
-	if len(f.AssetNames) > 0 {
-		out["assetNames"] = f.AssetNames
-	}
-
-	if len(f.AssetTypes) > 0 {
-		out["assetTypes"] = f.AssetTypes
-	}
-
-	if f.ContentType != "" {
-		out["contentType"] = f.ContentType
-	}
-
-	if f.Labels != nil {
-		out["labels"] = f.Labels
-	}
-
-	if f.FeedOutputConfig != nil {
-		out["feedOutputConfig"] = f.FeedOutputConfig
-	}
-
-	if f.Condition != nil {
-		out["condition"] = f.Condition
 	}
 
 	return out

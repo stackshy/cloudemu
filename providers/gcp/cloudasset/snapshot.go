@@ -28,7 +28,7 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 
 	m.feeds.Clear()
 
-	for name, f := range snap.Feeds { //nolint:gocritic // rangeValCopy: the store takes a value
+	for name, f := range snap.Feeds {
 		m.feeds.Set(name, f)
 	}
 

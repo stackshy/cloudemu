@@ -315,6 +315,13 @@ func New(opts ...config.Option) *Provider {
 		},
 	)
 	p.CloudAsset.SetInventory(p.ResourceDiscovery)
+	p.CloudAsset.SetProjectNumberResolver(func(number string) (string, bool) {
+		if number == resourcemanagerprov.ImplicitNumber { // the number every project reports that was not created
+			return o.ProjectID, true
+		}
+
+		return p.ResourceManager.IDForNumber(number)
+	})
 
 	return p
 }

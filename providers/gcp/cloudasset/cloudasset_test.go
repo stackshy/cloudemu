@@ -96,6 +96,47 @@ func TestFeedLifecycle(t *testing.T) {
 	}
 }
 
+// TestFeedByProjectNumber: a feed is the same one by project number and by
+// project ID, and answers with the ID.
+func TestFeedByProjectNumber(t *testing.T) {
+	m := newMock()
+	m.SetProjectNumberResolver(func(number string) (string, bool) { return "p", number == "42" })
+
+	const byNumber = "projects/42/feeds/a"
+
+	if f := createFeed(t, m, byNumber); f.Name != testFeed {
+		t.Errorf("created = %s, want %s", f.Name, testFeed)
+	}
+
+	if _, err := m.CreateFeed(t.Context(), feed(testFeed)); !cerrors.IsAlreadyExists(err) {
+		t.Errorf("create by ID = %v, want AlreadyExists", err)
+	}
+
+	if f := getFeed(t, m, byNumber); f.Name != testFeed {
+		t.Errorf("get by number = %s, want %s", f.Name, testFeed)
+	}
+
+	feeds, err := m.ListFeeds(t.Context(), "projects/42")
+	if err != nil || len(feeds) != 1 {
+		t.Errorf("list by number = %+v, %v; want the feed", feeds, err)
+	}
+
+	if _, err := m.UpdateFeed(t.Context(), byNumber, &driver.FeedPatch{AssetNames: []string{"n"}}); err != nil {
+		t.Errorf("update by number: %v", err)
+	}
+
+	if err := m.DeleteFeed(t.Context(), byNumber); err != nil {
+		t.Errorf("delete by number: %v", err)
+	}
+
+	createFeed(t, m, "projects/43/feeds/a")
+	createFeed(t, m, "folders/42/feeds/a")
+
+	if f := getFeed(t, m, "folders/42/feeds/a"); f.Name != "folders/42/feeds/a" {
+		t.Errorf("folder feed = %s, want its name unchanged", f.Name)
+	}
+}
+
 func TestUpdateFeedSetsOnlyThePatch(t *testing.T) {
 	m := newMock()
 	createFeed(t, m, testFeed)

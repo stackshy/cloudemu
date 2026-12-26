@@ -8,15 +8,36 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/cloudasset/driver"
 )
 
+const projectsPrefix = "projects/"
+
 func feedNotFound(name string) error {
 	return cerrors.Newf(cerrors.NotFound, "feed not found: %s", name)
+}
+
+// byProjectID returns a parent or feed name with a project number replaced by
+// the ID of the project, the form the feeds are stored under.
+func (m *Mock) byProjectID(name string) string {
+	project, ok := strings.CutPrefix(name, projectsPrefix)
+	if !ok {
+		return name
+	}
+
+	number, _, _ := strings.Cut(project, "/")
+
+	id, ok := m.projectID(number)
+	if !ok {
+		return name
+	}
+
+	return projectsPrefix + id + strings.TrimPrefix(project, number)
 }
 
 // CreateFeed stores feed under its name.
 func (m *Mock) CreateFeed(_ context.Context, feed *driver.Feed) (*driver.Feed, error) {
 	created := feed.Clone()
+	created.Name = m.byProjectID(feed.Name)
 
-	if !m.feeds.SetIfAbsent(feed.Name, feed.Clone()) {
+	if !m.feeds.SetIfAbsent(created.Name, created.Clone()) {
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "feed already exists: %s", feed.Name)
 	}
 
@@ -25,7 +46,7 @@ func (m *Mock) CreateFeed(_ context.Context, feed *driver.Feed) (*driver.Feed, e
 
 // GetFeed returns the named feed.
 func (m *Mock) GetFeed(_ context.Context, name string) (*driver.Feed, error) {
-	f, ok := m.feeds.Get(name)
+	f, ok := m.feeds.Get(m.byProjectID(name))
 	if !ok {
 		return nil, feedNotFound(name)
 	}
@@ -37,7 +58,7 @@ func (m *Mock) GetFeed(_ context.Context, name string) (*driver.Feed, error) {
 
 // ListFeeds returns the feeds of parent, sorted by name.
 func (m *Mock) ListFeeds(_ context.Context, parent string) ([]driver.Feed, error) {
-	prefix := parent + "/feeds/"
+	prefix := m.byProjectID(parent) + "/feeds/"
 	out := []driver.Feed{}
 
 	for _, f := range m.feeds.SortedValues() {
@@ -53,7 +74,7 @@ func (m *Mock) ListFeeds(_ context.Context, parent string) ([]driver.Feed, error
 func (m *Mock) UpdateFeed(_ context.Context, name string, patch *driver.FeedPatch) (*driver.Feed, error) {
 	var updated driver.Feed
 
-	found, err := m.feeds.Mutate(name, func(f *driver.Feed) error {
+	found, err := m.feeds.Mutate(m.byProjectID(name), func(f *driver.Feed) error {
 		applyPatch(f, patch)
 		*f = f.Clone() // the state keeps no memory of the caller's patch
 		updated = f.Clone()
@@ -99,7 +120,7 @@ func applyPatch(f *driver.Feed, patch *driver.FeedPatch) {
 
 // DeleteFeed removes the named feed.
 func (m *Mock) DeleteFeed(_ context.Context, name string) error {
-	if !m.feeds.Delete(name) {
+	if !m.feeds.Delete(m.byProjectID(name)) {
 		return feedNotFound(name)
 	}
 

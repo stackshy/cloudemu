@@ -1,3 +1,0 @@
-go test -count=1 ./services/servicenetworking/... ./services/cloudasset/... ./providers/gcp/servicenetworking ./providers/gcp/cloudasset ./providers/gcp ./server/gcp ./server/gcp/servicenetworking ./server/gcp/cloudasset ./cmd/cloudemu . ./internal/coveragegen ./internal/clonegen ./internal/servetest/... -run 'ServiceNetworking|CloudAsset|Operation|Golden|TestFactory|Coverage|Native|Clone|TestGuardRow|Export|Feed|Connection|Chaos'
-go test -count=1 ./internal/archguard/... ./persist -run TestGuard
-go test -race -count=1 ./providers/gcp/servicenetworking ./providers/gcp/cloudasset ./server/gcp/cloudasset ./server/gcp/servicenetworking

@@ -17,6 +17,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/features/chaos"
 	"github.com/stackshy/cloudemu/v2/persist"
 	"github.com/stackshy/cloudemu/v2/providers/gcp"
+	"github.com/stackshy/cloudemu/v2/providers/gcp/resourcemanager"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -90,6 +91,52 @@ func TestFeedSurvivesProviderRestore(t *testing.T) {
 	if got.ContentType != "RESOURCE" || len(got.AssetTypes) != 1 ||
 		got.FeedOutputConfig == nil || got.FeedOutputConfig.PubsubDestination.Topic != "projects/demo/topics/t" {
 		t.Fatalf("feed after restore = %+v", got)
+	}
+}
+
+// TestCreateFeedIDInQuery: Terraform sends the id of a new feed as a query
+// parameter; a create without an id is refused.
+func TestCreateFeedIDInQuery(t *testing.T) {
+	svc := client(t, cloudemu.NewGCP())
+	req := feedRequest()
+	req.FeedId = ""
+
+	f, err := svc.Feeds.Create("projects/demo", req).Context(t.Context()).Do(googleapi.QueryParameter("feedId", "q"))
+	if err != nil || f.Name != "projects/demo/feeds/q" {
+		t.Errorf("create with the id in the query = %+v, %v; want projects/demo/feeds/q", f, err)
+	}
+
+	_, err = svc.Feeds.Create("projects/demo", req).Context(t.Context()).Do()
+
+	var apiErr *googleapi.Error
+	if !errors.As(err, &apiErr) || apiErr.Code != http.StatusBadRequest {
+		t.Errorf("create without an id = %v, want 400", err)
+	}
+}
+
+// TestFeedByProjectNumber: gcloud creates a feed under the project's ID and
+// reads it under the number Resource Manager reports, for the provider's own
+// project and for a created one.
+func TestFeedByProjectNumber(t *testing.T) {
+	p := cloudemu.NewGCP()
+
+	made, err := p.ResourceManager.Create(&resourcemanager.Project{ID: "made"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	svc := client(t, p)
+
+	for id, number := range map[string]string{p.ProjectID: p.ResourceManager.Get(p.ProjectID).Number, made.ID: made.Number} {
+		created, err := svc.Feeds.Create("projects/"+id, feedRequest()).Context(t.Context()).Do()
+		if err != nil {
+			t.Fatalf("create in %s: %v", id, err)
+		}
+
+		got, err := svc.Feeds.Get("projects/" + number + "/feeds/kept").Context(t.Context()).Do()
+		if err != nil || got.Name != created.Name {
+			t.Errorf("get by number %s = %+v, %v; want %s", number, got, err, created.Name)
+		}
 	}
 }
 
