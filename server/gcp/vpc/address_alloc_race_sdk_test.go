@@ -30,7 +30,7 @@ func newRaceEnv(t *testing.T) *computev1.Service {
 	ctx := context.Background()
 	p := cloudemu.NewGCP()
 
-	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{Networking: p.VPC, Compute: p.GCE, LB: p.LB}))
+	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{Networking: p.VPC, Compute: p.GCE, LB: p.LB, Operations: p.Operations}))
 	t.Cleanup(ts.Close)
 
 	svc, err := computev1.NewService(ctx,

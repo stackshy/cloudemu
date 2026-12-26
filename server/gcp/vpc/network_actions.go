@@ -284,8 +284,7 @@ func (h *Handler) switchToCustomMode(w http.ResponseWriter, r *http.Request, rp 
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.ops.RecordDone(hostOf(r), rp.Project,
-		gcprest.ScopeGlobal, "", resourceNetworks, rp.ResourceName, switchToCustomModeAction))
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
 // networkUser returns the project-relative path of the first resource that

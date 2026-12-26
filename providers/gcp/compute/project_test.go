@@ -58,18 +58,18 @@ func TestMIGAndTemplateSameNameTwoProjects(t *testing.T) {
 	m := newTestMock()
 
 	for _, p := range []string{"", "p-b"} {
-		if err := m.CreateInstanceTemplateGCP(InstanceTemplate{Project: p, Name: "it"}); err != nil {
+		if err := m.CreateInstanceTemplateGCP(t.Context(), InstanceTemplate{Project: p, Name: "it"}); err != nil {
 			t.Fatalf("template in %q: %v", p, err)
 		}
 
-		if err := m.CreateInstanceGroupManagerGCP(InstanceGroupManager{
+		if err := m.CreateInstanceGroupManagerGCP(t.Context(), InstanceGroupManager{
 			Project: p, Name: "mig", Zone: "z1", TargetSize: 1, InstanceTemplate: "it",
 		}); err != nil {
 			t.Fatalf("mig in %q: %v", p, err)
 		}
 	}
 
-	if err := m.ResizeInstanceGroupManagerGCP("p-b", "z1", "mig", 4); err != nil {
+	if err := m.ResizeInstanceGroupManagerGCP(t.Context(), "p-b", "z1", "mig", 4); err != nil {
 		t.Fatal(err)
 	}
 
@@ -81,11 +81,11 @@ func TestMIGAndTemplateSameNameTwoProjects(t *testing.T) {
 		t.Errorf("p-c lists %d migs, want 0", n)
 	}
 
-	if err := m.DeleteInstanceGroupManagerGCP("p-b", "z1", "mig"); err != nil {
+	if err := m.DeleteInstanceGroupManagerGCP(t.Context(), "p-b", "z1", "mig"); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := m.DeleteInstanceTemplateGCP("p-b", "", "it"); err != nil {
+	if err := m.DeleteInstanceTemplateGCP(t.Context(), "p-b", "", "it"); err != nil {
 		t.Errorf("deleting p-b's template blocked by the default project's mig: %v", err)
 	}
 

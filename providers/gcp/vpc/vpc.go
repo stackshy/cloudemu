@@ -115,6 +115,8 @@ func New(opts *config.Options) *Mock {
 }
 
 // CreateVPC creates a new VPC network.
+//
+//cloudemu:operation compute
 func (m *Mock) CreateVPC(ctx context.Context, cfg driver.VPCConfig) (*driver.VPCInfo, error) {
 	if cfg.CIDRBlock == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "CIDR block is required")
@@ -152,6 +154,8 @@ func (m *Mock) CreateVPC(ctx context.Context, cfg driver.VPCConfig) (*driver.VPC
 // per-store locks cannot span all three, so a child inserted in the same instant
 // may slip past the check. Real GCP has the same eventual-consistency window;
 // the emulator does not model a cross-store lock, so the narrow gap is accepted.
+//
+//cloudemu:operation compute
 func (m *Mock) DeleteVPC(_ context.Context, id string) error {
 	if !m.vpcs.Has(id) {
 		return cerrors.Newf(cerrors.NotFound, "VPC %q not found", id)
@@ -227,6 +231,8 @@ func (m *Mock) DescribeVPCs(ctx context.Context, ids []string) ([]driver.VPCInfo
 }
 
 // CreateSubnet creates a new subnetwork.
+//
+//cloudemu:operation compute
 func (m *Mock) CreateSubnet(ctx context.Context, cfg driver.SubnetConfig) (*driver.SubnetInfo, error) {
 	if cfg.VPCID == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "VPC ID is required")
@@ -262,6 +268,8 @@ func (m *Mock) CreateSubnet(ctx context.Context, cfg driver.SubnetConfig) (*driv
 
 // DeleteSubnet deletes the subnetwork with the given ID. A subnetwork that
 // still leases an IP to a resource is refused, as GCP does.
+//
+//cloudemu:operation compute
 func (m *Mock) DeleteSubnet(_ context.Context, id string) error {
 	var inUse error
 
@@ -303,6 +311,8 @@ func (m *Mock) DescribeSubnets(ctx context.Context, ids []string) ([]driver.Subn
 }
 
 // CreateSecurityGroup creates a new firewall rule group.
+//
+//cloudemu:operation compute
 func (m *Mock) CreateSecurityGroup(ctx context.Context, cfg driver.SecurityGroupConfig) (*driver.SecurityGroupInfo, error) {
 	if cfg.Name == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "firewall rule name is required")
@@ -338,6 +348,8 @@ func (m *Mock) CreateSecurityGroup(ctx context.Context, cfg driver.SecurityGroup
 }
 
 // DeleteSecurityGroup deletes the firewall rule group with the given ID.
+//
+//cloudemu:operation compute
 func (m *Mock) DeleteSecurityGroup(_ context.Context, id string) error {
 	if !m.securityGroups.Delete(id) {
 		return cerrors.Newf(cerrors.NotFound, "firewall rule %q not found", id)
@@ -466,6 +478,8 @@ func (m *Mock) RemoveEgressRule(_ context.Context, groupID string, rule driver.S
 // calls these labels; the cross-cloud Networking interface uses the term tags.
 // The mutation runs under memstore.Update's lock; a fresh map is swapped in
 // so concurrent readers iterating the old map are unaffected.
+//
+//cloudemu:operation compute
 func (m *Mock) UpdateVPCTags(_ context.Context, id string, tags map[string]string) error {
 	if !m.vpcs.Update(id, func(v *vpcData) *vpcData {
 		v.Tags = mergeTagMap(v.Tags, tags)
@@ -478,6 +492,8 @@ func (m *Mock) UpdateVPCTags(_ context.Context, id string, tags map[string]strin
 }
 
 // RemoveVPCTags removes the given label keys from a network.
+//
+//cloudemu:operation compute
 func (m *Mock) RemoveVPCTags(_ context.Context, id string, keys []string) error {
 	if !m.vpcs.Update(id, func(v *vpcData) *vpcData {
 		v.Tags = removeTagMapKeys(v.Tags, keys)
@@ -490,6 +506,8 @@ func (m *Mock) RemoveVPCTags(_ context.Context, id string, keys []string) error 
 }
 
 // UpdateSubnetTags merges labels into the subnetwork's label map.
+//
+//cloudemu:operation compute
 func (m *Mock) UpdateSubnetTags(_ context.Context, id string, tags map[string]string) error {
 	if !m.subnets.Update(id, func(s *subnetData) *subnetData {
 		s.Tags = mergeTagMap(s.Tags, tags)
@@ -502,6 +520,8 @@ func (m *Mock) UpdateSubnetTags(_ context.Context, id string, tags map[string]st
 }
 
 // RemoveSubnetTags removes the given label keys from a subnetwork.
+//
+//cloudemu:operation compute
 func (m *Mock) RemoveSubnetTags(_ context.Context, id string, keys []string) error {
 	if !m.subnets.Update(id, func(s *subnetData) *subnetData {
 		s.Tags = removeTagMapKeys(s.Tags, keys)
@@ -514,6 +534,8 @@ func (m *Mock) RemoveSubnetTags(_ context.Context, id string, keys []string) err
 }
 
 // UpdateSecurityGroupTags merges labels into the firewall rule's label map.
+//
+//cloudemu:operation compute
 func (m *Mock) UpdateSecurityGroupTags(_ context.Context, id string, tags map[string]string) error {
 	if !m.securityGroups.Update(id, func(sg *sgData) *sgData {
 		sg.Tags = mergeTagMap(sg.Tags, tags)
@@ -526,6 +548,8 @@ func (m *Mock) UpdateSecurityGroupTags(_ context.Context, id string, tags map[st
 }
 
 // RemoveSecurityGroupTags removes the given label keys from a firewall rule.
+//
+//cloudemu:operation compute
 func (m *Mock) RemoveSecurityGroupTags(_ context.Context, id string, keys []string) error {
 	if !m.securityGroups.Update(id, func(sg *sgData) *sgData {
 		sg.Tags = removeTagMapKeys(sg.Tags, keys)
