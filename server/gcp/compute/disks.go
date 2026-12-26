@@ -136,6 +136,10 @@ func (h *Handler) getDisk(w http.ResponseWriter, r *http.Request, rp gcprest.Res
 
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) listDisks(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
+	if !checkZone(w, rp.Project, rp.ScopeName) {
+		return
+	}
+
 	vols, err := h.compute.DescribeVolumes(r.Context(), nil)
 	if err != nil {
 		gcprest.WriteCErr(w, err)

@@ -394,6 +394,10 @@ func (h *Handler) getInstance(w http.ResponseWriter, r *http.Request, rp gcprest
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) listInstances(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
+	if !checkZone(w, rp.Project, rp.ScopeName) {
+		return
+	}
+
 	instances, err := h.compute.DescribeInstances(r.Context(), nil, nil)
 	if err != nil {
 		gcprest.WriteCErr(w, err)

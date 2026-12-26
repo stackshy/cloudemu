@@ -39,6 +39,10 @@ func (h *Handler) serveMachineTypesRoute(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
+	if !checkZone(w, rp.Project, rp.ScopeName) {
+		return
+	}
+
 	catalog, ok := h.compute.(computedriver.GCPMachineTypeCatalog)
 	if !ok {
 		writeNotImplemented(w, "machineTypes")

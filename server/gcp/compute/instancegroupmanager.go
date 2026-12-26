@@ -550,6 +550,10 @@ func (*Handler) getMIG(w http.ResponseWriter, r *http.Request, rp gcprest.Resour
 
 //nolint:gocritic // rp is a request-scoped value
 func (*Handler) listMIGs(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, backend migBackend) {
+	if !checkMIGScope(w, rp) {
+		return
+	}
+
 	igms := backend.ListInstanceGroupManagersGCP(rp.Project, rp.ScopeName)
 	host := hostFromRequest(r)
 	out := make([]migResponse, 0, len(igms))
