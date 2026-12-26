@@ -206,11 +206,10 @@ func TestSDKPubSubNoSubscriptionDiscards(t *testing.T) {
 
 	mustTopic(t, svc, retTopic)
 	publish(t, svc, retTopic, text("lost"))
+	mustSub(t, svc, retSub, &pubsubv1.Subscription{Topic: retTopic})
 
-	res, err := svc.Projects.Subscriptions.Pull("projects/demo/subscriptions/ret-topic",
-		&pubsubv1.PullRequest{MaxMessages: 1}).Do()
-	if err != nil || len(res.ReceivedMessages) != 0 {
-		t.Fatalf("pull = %+v, %v; want nothing", res, err)
+	if res := pull(t, svc, retSub, 1); len(res.ReceivedMessages) != 0 {
+		t.Fatalf("pull = %+v; want nothing", res)
 	}
 }
 

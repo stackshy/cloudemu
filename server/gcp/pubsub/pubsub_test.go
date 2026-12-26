@@ -193,6 +193,11 @@ func TestPullEmpty(t *testing.T) {
 		t.Fatalf("create topic: %d", r.StatusCode)
 	}
 
+	sub := doRequest(t, srv, http.MethodPut, subURL("empty"), `{"topic":"projects/`+project+`/topics/empty"}`)
+	if sub.StatusCode != http.StatusOK {
+		t.Fatalf("create subscription: %d", sub.StatusCode)
+	}
+
 	resp := doRequest(t, srv, http.MethodPost, subURL("empty")+":pull", `{"maxMessages":1}`)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("pull = %d, want 200", resp.StatusCode)
@@ -201,6 +206,29 @@ func TestPullEmpty(t *testing.T) {
 	body := readBody(t, resp)
 	if strings.Contains(body, `"ackId"`) {
 		t.Fatalf("expected no messages, got %s", body)
+	}
+}
+
+// TestPullMissingSubscription guards that a pull never creates a subscription,
+// not even when a topic has the same name.
+func TestPullMissingSubscription(t *testing.T) {
+	srv := newServer(t)
+
+	if r := doRequest(t, srv, http.MethodPut, topicURL("ghost"), `{}`); r.StatusCode != http.StatusOK {
+		t.Fatalf("create topic: %d", r.StatusCode)
+	}
+
+	for _, name := range []string{"ghost", "no-topic-either"} {
+		pull := doRequest(t, srv, http.MethodPost, subURL(name)+":pull", `{"maxMessages":1}`)
+		body := readBody(t, pull)
+
+		if pull.StatusCode != http.StatusNotFound || !strings.Contains(body, `"NOT_FOUND"`) || !strings.Contains(body, name) {
+			t.Errorf("pull %s = %d %s, want 404 NOT_FOUND naming it", name, pull.StatusCode, body)
+		}
+
+		if get := doRequest(t, srv, http.MethodGet, subURL(name), ""); get.StatusCode != http.StatusNotFound {
+			t.Errorf("GET %s after the pull = %d %s, want 404", name, get.StatusCode, readBody(t, get))
+		}
 	}
 }
 

@@ -430,10 +430,10 @@ func (h *Handler) pull(w http.ResponseWriter, r *http.Request, name string) {
 
 	h.mu.Lock()
 
-	sub, err := h.resolveSubForPull(r, name)
-	if err != nil {
+	sub, ok := h.subs[h.key(r, name)]
+	if !ok {
 		h.mu.Unlock()
-		writeErr(w, err)
+		writeError(w, http.StatusNotFound, reasonNotFound, "subscription "+name+" not found")
 
 		return
 	}
@@ -454,26 +454,6 @@ func (h *Handler) pull(w http.ResponseWriter, r *http.Request, name string) {
 	h.flushDeadLetters(r.Context())
 
 	writeJSON(w, http.StatusOK, pullResponse{ReceivedMessages: msgs})
-}
-
-// resolveSubForPull returns the named subscription, lazily materializing an
-// implicit one when a same-named topic exists (legacy topic==subscription
-// tolerance). The implicit subscription reads the topic log from the start. The
-// caller holds h.mu.
-func (h *Handler) resolveSubForPull(r *http.Request, name string) (*subState, error) {
-	key := h.key(r, name)
-	if sub, ok := h.subs[key]; ok {
-		return sub, nil
-	}
-
-	if _, err := h.findQueueByName(r, name); err != nil {
-		return nil, err
-	}
-
-	sub := h.emptySub(key, &subscription{AckDeadlineSeconds: defaultAckDeadlineSeconds}, nil)
-	h.subs[key] = sub
-
-	return sub, nil
 }
 
 func (h *Handler) modifyPushConfig(w http.ResponseWriter, r *http.Request, name string) {
