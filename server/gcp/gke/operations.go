@@ -156,7 +156,7 @@ func (h *Handler) getCluster(w http.ResponseWriter, r *http.Request, p *gkePath)
 	pools, _ := h.gke.ListNodePools(r.Context(), p.location, p.name)
 
 	igmFor := h.igmURLsFunc(reqHost(r), p.project)
-	writeJSON(w, http.StatusOK, toClusterResource(c, p.ref(), h.gke.Endpoint(p.location, p.name), pools, igmFor))
+	writeJSON(w, http.StatusOK, toClusterResource(c, p.ref(), h.gke.Endpoint(p.location, p.name), h.gke.ClusterCA(), pools, igmFor))
 }
 
 func (h *Handler) listClusters(w http.ResponseWriter, r *http.Request, p *gkePath) {
@@ -172,7 +172,7 @@ func (h *Handler) listClusters(w http.ResponseWriter, r *http.Request, p *gkePat
 	for i := range clusters {
 		pools, _ := h.gke.ListNodePools(r.Context(), clusters[i].Location, clusters[i].Name)
 		endpoint := h.gke.Endpoint(clusters[i].Location, clusters[i].Name)
-		out.Clusters = append(out.Clusters, toClusterResource(&clusters[i], p.ref(), endpoint, pools, igmFor))
+		out.Clusters = append(out.Clusters, toClusterResource(&clusters[i], p.ref(), endpoint, h.gke.ClusterCA(), pools, igmFor))
 	}
 
 	writeJSON(w, http.StatusOK, out)

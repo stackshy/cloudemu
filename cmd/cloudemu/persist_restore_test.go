@@ -20,6 +20,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes"
 
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/persist"
@@ -157,12 +158,12 @@ func dataPlaneIsARegularTarget(t *testing.T) error {
 
 	inst := servetest.Start(t, servetest.WithLeg(servetest.LegOther), servetest.WithProviders(servetest.AWS, servetest.K8s))
 
-	endpoint, err := eksCluster(ctx, inst, "data-plane-target")
+	cfg, err := eksCluster(ctx, inst, "data-plane-target")
 	if err != nil {
 		return err
 	}
 
-	cs, err := k8sClientset(ctx, inst, endpoint, "")
+	cs, err := kubernetes.NewForConfig(cfg)
 	if err != nil {
 		return err
 	}
@@ -216,9 +217,7 @@ func dataPlaneIsARegularTarget(t *testing.T) error {
 func TestRestoreInstallsClusterCA(t *testing.T) {
 	servetest.SkipInShort(t, "builds and execs a binary")
 
-	gap := &servetest.Gap{Issues: []string{"A12"}, Symptom: "x509"}
-
-	servetest.Expect(t, gap, "restore-installs-cluster-ca", func() error {
+	servetest.Expect(t, nil, "restore-installs-cluster-ca", func() error {
 		return restoreInstallsClusterCA(t)
 	})
 }
@@ -260,7 +259,7 @@ func restoreInstallsClusterCA(t *testing.T) error {
 		return err
 	}
 
-	return verifyDataPlane(is.endpoint, was.caPEM)
+	return verifyDataPlane(is.Host, was.CAData)
 }
 
 const (

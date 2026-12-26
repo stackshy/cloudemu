@@ -17,7 +17,6 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/k8spki"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -121,6 +120,8 @@ type Mock struct {
 
 // New creates an ARO mock.
 func New(opts *config.Options) *Mock {
+	kubernetes.EnsureClusterCA(opts)
+
 	return &Mock{
 		clusters: memstore.New[OpenShiftCluster](),
 		opts:     opts,
@@ -431,7 +432,7 @@ func (m *Mock) Kubeconfig(subscription, rg, name string) []byte {
 	if m.k8sAPI != nil {
 		if uid, ok := m.k8sUIDs[clusterKey(subscription, rg, name)]; ok {
 			if base := m.k8sAPI.BaseURL(); base != "" {
-				return kubernetes.RenderKubeconfig(base, uid, name, m.k8sAPI.ClusterToken(uid))
+				return kubernetes.RenderKubeconfig(base, uid, name, m.k8sAPI.ClusterToken(uid), m.opts.ClusterCAData())
 			}
 		}
 	}
@@ -449,5 +450,5 @@ contexts:
     cluster: %s
     user: %s
 current-context: %s
-`, name, k8spki.CertificatePEM(), name, name, name, name)
+`, name, m.opts.ClusterCAData(), name, name, name, name)
 }

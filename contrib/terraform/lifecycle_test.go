@@ -145,7 +145,7 @@ func lifecycleRows() []lifecycleRow {
 		{Name: "gcp-filestore", Leg: legGCP, Backends: serve},
 		{Name: "gcp-services", Leg: legGCP, Backends: serve},
 		{Name: "gcp-servicenetworking", Leg: legGCP, Backends: serve},
-		{Name: "k8s-core", Leg: legK8s, Backends: serve, Gaps: caChangesOnRestart()},
+		{Name: "k8s-core", Leg: legK8s, Backends: serve},
 		{Name: "networking", Leg: legAWS, Backends: both},
 		{Name: "oci-core", Leg: legOCI, Backends: serve},
 	}
@@ -163,15 +163,6 @@ func layerSteps() []step {
 // is never empty, on real AWS too.
 func externalKeySteps() []step {
 	return slices.DeleteFunc(allSteps(), func(s step) bool { return s == stepImport })
-}
-
-// caChangesOnRestart is A12: serve makes a new Kubernetes serving CA on every
-// start, so after a --persist restart the CA in the provider block no longer
-// verifies the cluster, and every later step fails the same way.
-func caChangesOnRestart() map[step]*servetest.Gap {
-	gap := &servetest.Gap{Issues: []string{"A12"}, Symptom: `x509: certificate signed by unknown authority`}
-
-	return map[step]*servetest.Gap{stepPersistRestart: gap, stepDestroy: gap, stepImportMissing: gap}
 }
 
 // specialFixtures are fixture directories another test runs, by test name.
