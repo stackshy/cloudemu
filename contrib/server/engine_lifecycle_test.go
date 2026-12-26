@@ -172,3 +172,64 @@ func freshDatabaseAfterReset(ctx context.Context, t *testing.T, client *rds.Clie
 
 	return nil
 }
+
+// slowTeardown delays the removal of a database, as a loaded machine does.
+type slowTeardown struct {
+	config.DatabaseEngine
+	entered, release chan struct{}
+}
+
+func (e *slowTeardown) Deprovision(ctx context.Context, instanceID string) error {
+	close(e.entered)
+	<-e.release
+
+	return e.DatabaseEngine.Deprovision(ctx, instanceID)
+}
+
+// TestSlowEngineDoesNotBlockDescribe: while the real Postgres takes long to
+// drop a database, DescribeDBInstances of the real SDK still answers.
+func TestSlowEngineDoesNotBlockDescribe(t *testing.T) {
+	postgres := realpostgres.New(freePort(t))
+
+	t.Cleanup(func() { _ = postgres.Close() })
+
+	engine := &slowTeardown{DatabaseEngine: postgres, entered: make(chan struct{}), release: make(chan struct{})}
+	cfg := testConfig(t, engineSelection{db: dbPostgres})
+
+	awsURL, stop := startAWS(t, cfg, []config.Option{
+		config.WithAccountID(cfg.AccountID),
+		config.WithRegion(cfg.Region),
+		config.WithProjectID(cfg.ProjectID),
+		config.WithDatabaseEngine(engine),
+	})
+	defer stop()
+
+	client := rdsClient(t, awsURL)
+	createAndDescribeDB(t.Context(), t, client)
+
+	deleted := make(chan error, 1)
+
+	go func() {
+		_, err := client.DeleteDBInstance(t.Context(), &rds.DeleteDBInstanceInput{
+			DBInstanceIdentifier: aws.String("app-db"), SkipFinalSnapshot: aws.Bool(true),
+		})
+		deleted <- err
+	}()
+
+	<-engine.entered
+
+	servetest.Expect(t, nil, "describe during a slow teardown", func() error {
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+
+		_, err := client.DescribeDBInstances(ctx, &rds.DescribeDBInstancesInput{})
+
+		return err
+	})
+
+	close(engine.release)
+
+	if err := <-deleted; err != nil {
+		t.Fatalf("DeleteDBInstance: %v", err)
+	}
+}
