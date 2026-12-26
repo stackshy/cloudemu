@@ -2,6 +2,8 @@ package gcplist
 
 import (
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -110,6 +112,75 @@ func TestPageSurvivesChangesBetweenPages(t *testing.T) {
 		page, _, err := Page(tc.items, key, Params{Size: 2, Token: token})
 		if err != nil || strings.Join(page, "") != tc.want {
 			t.Errorf("%s: page %v err %v, want %q", tc.name, page, err, tc.want)
+		}
+	}
+}
+
+func TestComputeOrderBy(t *testing.T) {
+	for query, want := range map[string]Params{
+		"":                        {},
+		"name":                    {},
+		"name asc":                {},
+		"name desc":               {Desc: true},
+		"creationTimestamp desc":  {ByCreated: true, Desc: true},
+		" creationTimestamp ASC ": {ByCreated: true},
+	} {
+		p, err := Compute(url.Values{"orderBy": {query}})
+		if err != nil || p.Desc != want.Desc || p.ByCreated != want.ByCreated {
+			t.Errorf("orderBy %q = %+v, %v, want %+v", query, p, err, want)
+		}
+	}
+
+	for _, query := range []string{"size", "name sideways", "name asc extra", "name,creationTimestamp"} {
+		_, err := Compute(url.Values{"orderBy": {query}})
+		if !errors.Is(err, ErrInvalidOrderBy) || !strings.Contains(err.Error(), "'"+query+"'") {
+			t.Errorf("orderBy %q: err = %v, want ErrInvalidOrderBy naming the value", query, err)
+		}
+	}
+}
+
+// TestFilterPageOrder walks every page of a list in each order. The times are
+// in different zones and precisions, so comparing them as text would not do.
+func TestFilterPageOrder(t *testing.T) {
+	type item struct {
+		Name    string `json:"name"`
+		Created string `json:"creationTimestamp,omitempty"`
+		Insert  string `json:"insertTime,omitempty"`
+	}
+
+	items := []item{
+		{Name: "b", Created: "2026-01-01T10:00:00Z"},
+		{Name: "a", Created: "2026-01-01T10:00:00.5Z"},
+		{Name: "d", Created: "2026-01-01T09:00:00-08:00"},
+		{Name: "c", Insert: "2026-01-01T11:00:00Z"},
+		{Name: "e"},
+	}
+
+	for orderBy, want := range map[string]string{
+		"": "abcde", "name desc": "edcba", "creationTimestamp desc": "dcabe", "creationTimestamp": "ebacd",
+	} {
+		got, token := "", ""
+
+		for range items {
+			q := url.Values{"maxResults": {"2"}, "orderBy": {orderBy}, "pageToken": {token}}
+			r := httptest.NewRequest(http.MethodGet, "/?"+q.Encode(), http.NoBody)
+
+			page, next, ok := FilterPage(httptest.NewRecorder(), r, items, func(i item) string { return i.Name })
+			if !ok {
+				t.Fatalf("orderBy %q: rejected", orderBy)
+			}
+
+			for _, i := range page {
+				got += i.Name
+			}
+
+			if token = next; token == "" {
+				break
+			}
+		}
+
+		if got != want {
+			t.Errorf("orderBy %q = %s, want %s", orderBy, got, want)
 		}
 	}
 }
