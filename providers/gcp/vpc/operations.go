@@ -225,7 +225,7 @@ func (m *Mock) removeGCPPolicyRuleOperation(ctx context.Context, ref driver.GCPP
 	return m.netOperation(ctx, ref.Policy, ruleVerb("removeRule", "removePacketMirroringRule", ref.Mirroring))
 }
 
-func (m *Mock) cloneGCPPolicyRulesOperation(ctx context.Context, dst driver.GCPNetKey, _ driver.GCPNetKey) (opdriver.Start, bool) {
+func (m *Mock) cloneGCPPolicyRulesOperation(ctx context.Context, dst, _ driver.GCPNetKey) (opdriver.Start, bool) {
 	return m.netOperation(ctx, dst, "cloneRules")
 }
 
