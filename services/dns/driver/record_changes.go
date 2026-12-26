@@ -35,3 +35,12 @@ type RecordChangeBatcher interface {
 // ReasonCNAMEConflict is a FailedPrecondition for a change that would leave a
 // CNAME record set beside a record set of another type at one name.
 const ReasonCNAMEConflict = "CNAMEConflict"
+
+// Reasons of the other changes Cloud DNS refuses with a FailedPrecondition.
+// https://cloud.google.com/dns/docs/reference/json/v1/changes
+const (
+	// ReasonZoneNotEmpty is a delete of a zone that still holds record sets.
+	ReasonZoneNotEmpty = "containerNotEmpty"
+	// ReasonDeletionMismatch is a deletion that is not the stored record set.
+	ReasonDeletionMismatch = "conditionNotMet"
+)

@@ -88,7 +88,7 @@ func (h *Handler) writeEffectiveFirewalls(w http.ResponseWriter, r *http.Request
 
 	policies, err := h.effectivePolicies(r, rp, region)
 	if err != nil {
-		writeNetError(w, err, false)
+		writeNetError(w, err)
 		return
 	}
 

@@ -153,8 +153,16 @@ func TestPatchDatasetEtagPrecondition(t *testing.T) {
 	requireNoError(t, err)
 
 	_, err = m.PatchDataset(ctx, testProject, "ds1", &driver.DatasetPatch{Etag: "wrong"})
-	if !cerrors.IsFailedPrecondition(err) {
-		t.Fatalf("want FailedPrecondition on etag mismatch, got %v", err)
+	if cerrors.GetCode(err) != cerrors.Aborted {
+		t.Fatalf("want Aborted on etag mismatch, got %v", err)
+	}
+
+	_, err = m.InsertTable(ctx, testProject, "ds1", &driver.Table{TableID: "t"})
+	requireNoError(t, err)
+
+	_, err = m.PatchTable(ctx, testProject, "ds1", "t", &driver.TablePatch{Etag: "wrong"})
+	if cerrors.GetCode(err) != cerrors.Aborted {
+		t.Fatalf("want Aborted on table etag mismatch, got %v", err)
 	}
 }
 
@@ -168,9 +176,9 @@ func TestDeleteDatasetContentsGuard(t *testing.T) {
 	_, err = m.InsertTable(ctx, testProject, "ds1", &driver.Table{TableID: "t1"})
 	requireNoError(t, err)
 
-	// Non-empty without deleteContents -> FailedPrecondition.
-	if err := m.DeleteDataset(ctx, testProject, "ds1", false); !cerrors.IsFailedPrecondition(err) {
-		t.Fatalf("want FailedPrecondition, got %v", err)
+	// Non-empty without deleteContents is resourceInUse.
+	if err := m.DeleteDataset(ctx, testProject, "ds1", false); cerrors.ReasonOf(err) != driver.ReasonDatasetInUse {
+		t.Fatalf("want %s, got %v", driver.ReasonDatasetInUse, err)
 	}
 
 	// deleteContents=true succeeds.

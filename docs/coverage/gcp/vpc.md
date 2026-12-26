@@ -92,7 +92,7 @@ GCPNetResourceStore is the GCP-only networking resource surface.
 | `AddGCPPolicyRule` |  |
 | `CloneGCPPolicyRules` |  |
 | `CreateGCPNetResource` | CreateGCPNetResource validates body, fills the server-assigned fields and |
-| `DeleteGCPNetResource` | DeleteGCPNetResource removes the resource, or returns FailedPrecondition |
+| `DeleteGCPNetResource` | DeleteGCPNetResource removes the resource, or returns GCPReasonResourceInUse |
 | `GCPEffectivePolicies` | GCPEffectivePolicies returns the network firewall policies that apply to |
 | `GCPNetworkUser` | GCPNetworkUser returns the path of the first VPN gateway, packet |
 | `GCPVPNGatewayStatus` | GCPVPNGatewayStatus returns the tunnels of a HA VPN gateway, grouped by |

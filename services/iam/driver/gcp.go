@@ -50,8 +50,7 @@ type GCPExtras interface {
 }
 
 // StaleRevisionError reports a change made against a revision of a custom
-// role that is no longer current. It unwraps to a cerrors.FailedPrecondition
-// error; the GCP wire handler answers 409 ABORTED.
+// role that is no longer current. It unwraps to a cerrors.Aborted error.
 type StaleRevisionError struct {
 	Name string
 }
@@ -60,5 +59,5 @@ func (e *StaleRevisionError) Error() string { return e.Unwrap().Error() }
 
 // Unwrap returns the canonical error.
 func (e *StaleRevisionError) Unwrap() error {
-	return cerrors.Newf(cerrors.FailedPrecondition, "role %s was modified since it was read", e.Name)
+	return cerrors.Newf(cerrors.Aborted, "role %s was modified since it was read", e.Name)
 }

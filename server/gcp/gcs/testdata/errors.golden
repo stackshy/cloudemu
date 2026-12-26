@@ -523,6 +523,24 @@ Content-Type: application/xml
 <?xml version="1.0" encoding="UTF-8"?>
 <Error><Code>NoSuchBucket</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
 
+## writeErr GCSReasonNotEmpty
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 409,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "notEmpty"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
 ## writeErr GCSReasonEncryptedWithCustomerKey
 status: 400
 Content-Type: application/json

@@ -54,16 +54,16 @@ Content-Type: application/json
 }
 
 ## writeChangeErr FailedPrecondition
-status: 412
+status: 400
 Content-Type: application/json
 
 {
   "error": {
-    "code": 412,
+    "code": 400,
     "errors": [
       {
         "message": "golden \"msg\" & <tag>",
-        "reason": "conditionNotMet"
+        "reason": "failedPrecondition"
       }
     ],
     "message": "golden \"msg\" & <tag>",
@@ -270,16 +270,16 @@ Content-Type: application/json
 }
 
 ## writeNoContent FailedPrecondition
-status: 409
+status: 400
 Content-Type: application/json
 
 {
   "error": {
-    "code": 409,
+    "code": 400,
     "errors": [
       {
         "message": "golden \"msg\" & <tag>",
-        "reason": "conditionNotMet"
+        "reason": "failedPrecondition"
       }
     ],
     "message": "golden \"msg\" & <tag>",
@@ -486,16 +486,16 @@ Content-Type: application/json
 }
 
 ## writePolicy FailedPrecondition
-status: 409
+status: 400
 Content-Type: application/json
 
 {
   "error": {
-    "code": 409,
+    "code": 400,
     "errors": [
       {
         "message": "golden \"msg\" & <tag>",
-        "reason": "conditionNotMet"
+        "reason": "failedPrecondition"
       }
     ],
     "message": "golden \"msg\" & <tag>",
@@ -702,16 +702,16 @@ Content-Type: application/json
 }
 
 ## writeResponsePolicy FailedPrecondition
-status: 409
+status: 400
 Content-Type: application/json
 
 {
   "error": {
-    "code": 409,
+    "code": 400,
     "errors": [
       {
         "message": "golden \"msg\" & <tag>",
-        "reason": "conditionNotMet"
+        "reason": "failedPrecondition"
       }
     ],
     "message": "golden \"msg\" & <tag>",
@@ -918,16 +918,16 @@ Content-Type: application/json
 }
 
 ## writeRule FailedPrecondition
-status: 409
+status: 400
 Content-Type: application/json
 
 {
   "error": {
-    "code": 409,
+    "code": 400,
     "errors": [
       {
         "message": "golden \"msg\" & <tag>",
-        "reason": "conditionNotMet"
+        "reason": "failedPrecondition"
       }
     ],
     "message": "golden \"msg\" & <tag>",
@@ -1094,6 +1094,42 @@ Content-Type: application/json
       }
     ],
     "message": "the resource record set at  would have a CNAME alongside another type",
+    "status": "FAILED_PRECONDITION"
+  }
+}
+
+## writeChangeErr ReasonZoneNotEmpty
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 400,
+    "errors": [
+      {
+        "message": "golden \"msg\" & <tag>",
+        "reason": "containerNotEmpty"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>",
+    "status": "FAILED_PRECONDITION"
+  }
+}
+
+## writeChangeErr ReasonDeletionMismatch
+status: 412
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 412,
+    "errors": [
+      {
+        "message": "golden \"msg\" & <tag>",
+        "reason": "conditionNotMet"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>",
     "status": "FAILED_PRECONDITION"
   }
 }

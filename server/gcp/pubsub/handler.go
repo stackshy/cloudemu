@@ -289,6 +289,6 @@ func writeError(w http.ResponseWriter, status int, reason, msg string, details .
 // which never leak the internal error-taxonomy name into the message an SDK
 // surfaces to the caller.
 func writeErr(w http.ResponseWriter, err error) {
-	e := gcprest.RPCErrors().Resolve(err)
+	e := gcprest.Errors().Resolve(err)
 	writeError(w, e.HTTP, e.Status, cerrors.Message(err))
 }

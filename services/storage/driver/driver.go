@@ -1371,6 +1371,8 @@ const (
 	// GCSReasonConditionNotMet is a failed generation, metageneration or etag
 	// precondition, or a public grant under public access prevention.
 	GCSReasonConditionNotMet = "conditionNotMet"
+	// GCSReasonNotEmpty is a delete of a bucket that still holds objects.
+	GCSReasonNotEmpty = "notEmpty"
 	// GCSReasonForbidden is a change an object retention configuration refuses.
 	GCSReasonForbidden = "forbidden"
 	// GCSReasonRetentionPolicyNotMet and GCSReasonObjectUnderActiveHold block a

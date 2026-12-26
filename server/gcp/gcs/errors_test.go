@@ -48,6 +48,9 @@ func TestErrorsGolden(t *testing.T) {
 	reason("writeXMLErr NoSuchBucket", func(w http.ResponseWriter, r *http.Request) {
 		gcsxml.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, driver.GCSReasonNoSuchBucket, servetest.ErrorGoldenMessage))
 	})
+	reason("writeErr GCSReasonNotEmpty", func(w http.ResponseWriter, r *http.Request) {
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, driver.GCSReasonNotEmpty, servetest.ErrorGoldenMessage))
+	})
 	reason("writeErr GCSReasonEncryptedWithCustomerKey", func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, driver.GCSReasonEncryptedWithCustomerKey, servetest.ErrorGoldenMessage))
 	})

@@ -249,7 +249,7 @@ func TestDeleteNetworkAllOrNothing(t *testing.T) {
 	}
 
 	err = m.DeleteVPC(ctx, network)
-	wantCode(t, "delete a network with a leased IP", err, cerrors.FailedPrecondition)
+	wantReason(t, "delete a network with a leased IP", err, driver.GCPReasonResourceInUse)
 
 	const want = "The network resource 'projects/p1/global/networks/auto' is already being used by " +
 		"'projects/p1/regions/us-central1/forwardingRules/fr'"

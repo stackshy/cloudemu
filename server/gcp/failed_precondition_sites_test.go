@@ -21,7 +21,6 @@ import (
 	"google.golang.org/api/privateca/v1"
 
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
-	"github.com/stackshy/cloudemu/v2/internal/servetest"
 )
 
 var (
@@ -42,7 +41,6 @@ type preconditionSite struct {
 	http   int
 	status string // google.rpc status, empty for Compute
 	reason string
-	gap    *servetest.Gap
 	call   func(ctx context.Context, opts func(suffix string) []option.ClientOption) error
 }
 
@@ -54,25 +52,25 @@ func TestFailedPreconditionSites(t *testing.T) {
 		camel  = "failedPrecondition"
 	)
 
-	gap := &servetest.Gap{Issues: []string{"F1"}, Symptom: `status 409`}
-
 	for _, site := range []preconditionSite{
-		{"bigquery/dataset-in-use", http.StatusBadRequest, failed, "resourceInUse", gap, bigQueryDatasetInUse},
-		{"bigquery/stale-dataset-etag", http.StatusConflict, "ABORTED", "aborted", gap, bigQueryStaleDataset},
-		{"bigquery/stale-table-etag", http.StatusConflict, "ABORTED", "aborted", gap, bigQueryStaleTable},
-		{"bigtable/last-cluster", http.StatusBadRequest, failed, camel, gap, bigtableLastCluster},
-		{"compute/disk-attached-twice", http.StatusBadRequest, "", "resourceInUseByAnotherResource", gap, computeDiskAttachedTwice},
-		{"compute/stale-metadata", http.StatusPreconditionFailed, "", "conditionNotMet", nil, computeStaleMetadata},
-		{"container/stale-label-fingerprint", http.StatusConflict, "ABORTED", "", gap, gkeStaleLabels},
-		{"datacatalog/last-template-field", http.StatusBadRequest, failed, camel, gap, dataCatalogLastField},
-		{"eventarc/stale-bus-etag", http.StatusConflict, "ABORTED", "aborted", nil, eventarcStaleBus},
-		{"firestore/delete-protection", http.StatusBadRequest, failed, camel, gap, firestoreProtected},
-		{"firestore/stale-database-etag", http.StatusBadRequest, failed, camel, gap, firestoreStaleEtag},
-		{"privateca/pool-in-use", http.StatusBadRequest, failed, camel, gap, privateCAPoolInUse},
-		{"vertexai/schedule-paused-twice", http.StatusBadRequest, failed, camel, gap, vertexSchedulePausedTwice},
+		{"bigquery/dataset-in-use", http.StatusBadRequest, failed, "resourceInUse", bigQueryDatasetInUse},
+		{"bigquery/stale-dataset-etag", http.StatusConflict, "ABORTED", "aborted", bigQueryStaleDataset},
+		{"bigquery/stale-table-etag", http.StatusConflict, "ABORTED", "aborted", bigQueryStaleTable},
+		{"bigtable/last-cluster", http.StatusBadRequest, failed, camel, bigtableLastCluster},
+		{"compute/disk-attached-twice", http.StatusBadRequest, "", "resourceInUseByAnotherResource", computeDiskAttachedTwice},
+		{"compute/stale-metadata", http.StatusPreconditionFailed, "", "conditionNotMet", computeStaleMetadata},
+		{"container/stale-label-fingerprint", http.StatusConflict, "ABORTED", "", gkeStaleLabels},
+		{"datacatalog/last-template-field", http.StatusBadRequest, failed, camel, dataCatalogLastField},
+		{"eventarc/stale-bus-etag", http.StatusConflict, "ABORTED", "aborted", eventarcStaleBus},
+		{"firestore/delete-protection", http.StatusBadRequest, failed, camel, firestoreProtected},
+		{"firestore/stale-database-etag", http.StatusBadRequest, failed, camel, firestoreStaleEtag},
+		{"privateca/pool-in-use", http.StatusBadRequest, failed, camel, privateCAPoolInUse},
+		{"vertexai/schedule-paused-twice", http.StatusBadRequest, failed, camel, vertexSchedulePausedTwice},
 	} {
 		t.Run(site.name, func(t *testing.T) {
-			servetest.Expect(t, site.gap, site.name, func() error { return site.check(t) })
+			if err := site.check(t); err != nil {
+				t.Error(err)
+			}
 		})
 	}
 }

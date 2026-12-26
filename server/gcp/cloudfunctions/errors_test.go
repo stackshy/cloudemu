@@ -37,7 +37,6 @@ func TestErrorsGolden(t *testing.T) {
 		add(servetest.ErrorSectionPairs, name, write)
 	}
 
-	codes("writeDeployErr", func(w http.ResponseWriter, r *http.Request, err error) { writeDeployErr(w, err) })
 	codes("writeErr", func(w http.ResponseWriter, r *http.Request, err error) { writeErr(w, err) })
 	pair("writeError 400 FAILED_PRECONDITION", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "FAILED_PRECONDITION", servetest.ErrorGoldenMessage)

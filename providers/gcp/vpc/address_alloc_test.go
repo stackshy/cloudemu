@@ -56,6 +56,16 @@ func wantCode(t *testing.T, what string, err error, code cerrors.Code) {
 	}
 }
 
+// wantReason checks a failed precondition and its documented reason.
+func wantReason(t *testing.T, what string, err error, reason string) {
+	t.Helper()
+	wantCode(t, what, err, cerrors.FailedPrecondition)
+
+	if got := cerrors.ReasonOf(err); got != reason {
+		t.Errorf("%s: reason %q, want %s", what, got, reason)
+	}
+}
+
 func insertInternalAddress(ctx context.Context, m *vpc.Mock, name, subnet, ip string) error {
 	body, _ := json.Marshal(map[string]string{"name": name, "addressType": "INTERNAL", "subnetwork": subnet, "address": ip})
 
@@ -172,7 +182,7 @@ func TestReleaseReturnsReserved(t *testing.T) {
 	wantCode(t, "second user", err, cerrors.InvalidArgument)
 
 	err = m.DeleteGCPAddress(ctx, "p1", leaseRegion, "db-ip")
-	wantCode(t, "delete an address in use", err, cerrors.FailedPrecondition)
+	wantReason(t, "delete an address in use", err, driver.GCPReasonResourceInUse)
 
 	m.ReleaseSubnetIP(ctx, subnet, ip, vm)
 
@@ -212,7 +222,7 @@ func TestPromoteEphemeralIP(t *testing.T) {
 	}
 
 	wantCode(t, "a second address on the IP", insertInternalAddress(ctx, m, "again", subnet, ip), cerrors.InvalidArgument)
-	wantCode(t, "delete the address in use", m.DeleteGCPAddress(ctx, "p1", leaseRegion, "keep"), cerrors.FailedPrecondition)
+	wantReason(t, "delete the address in use", m.DeleteGCPAddress(ctx, "p1", leaseRegion, "keep"), driver.GCPReasonResourceInUse)
 
 	m.ReleaseSubnetIP(ctx, subnet, ip, vm)
 
@@ -311,7 +321,7 @@ func TestDeleteSubnetWithLeaseFails(t *testing.T) {
 	}
 
 	err = m.DeleteSubnet(ctx, subnet)
-	wantCode(t, "delete a leased subnetwork", err, cerrors.FailedPrecondition)
+	wantReason(t, "delete a leased subnetwork", err, driver.GCPReasonResourceInUse)
 
 	if !strings.Contains(err.Error(), "is already being used by '"+holder+"'") {
 		t.Fatalf("error %q does not name %s", err, holder)
@@ -402,7 +412,7 @@ func TestConcurrentReservationsAreDistinct(t *testing.T) {
 		t.Fatalf("%d distinct IPs, want %d", len(ips), n)
 	}
 
-	wantCode(t, "delete a subnetwork in use", m.DeleteSubnet(ctx, subnet), cerrors.FailedPrecondition)
+	wantReason(t, "delete a subnetwork in use", m.DeleteSubnet(ctx, subnet), driver.GCPReasonResourceInUse)
 
 	for _, undo := range del {
 		if err := undo(); err != nil {

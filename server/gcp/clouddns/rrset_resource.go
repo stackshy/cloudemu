@@ -144,7 +144,7 @@ func (h *Handler) changeRRSet(
 			return req, true
 		}
 
-		if attempt == rrsetAttempts || !cerrors.IsFailedPrecondition(err) || cerrors.ReasonOf(err) == dnsdriver.ReasonCNAMEConflict {
+		if attempt == rrsetAttempts || cerrors.ReasonOf(err) != dnsdriver.ReasonDeletionMismatch {
 			writeChangeErr(w, err)
 			return nil, false
 		}

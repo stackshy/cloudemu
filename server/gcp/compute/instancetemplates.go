@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	gcecompute "github.com/stackshy/cloudemu/v2/providers/gcp/compute"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
@@ -224,13 +223,7 @@ func (h *Handler) deleteTemplate(w http.ResponseWriter, r *http.Request, rp gcpr
 	}
 
 	if err := backend.DeleteInstanceTemplateGCP(r.Context(), rp.Project, templateRegion(&rp), name); err != nil {
-		if cerrors.IsFailedPrecondition(err) {
-			gcprest.WriteError(w, http.StatusBadRequest, "resourceInUseByAnotherResource", cerrors.Message(err))
-			return
-		}
-
 		gcprest.WriteCErr(w, err)
-
 		return
 	}
 

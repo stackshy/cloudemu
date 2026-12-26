@@ -8,6 +8,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	gcecompute "github.com/stackshy/cloudemu/v2/providers/gcp/compute"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 	resourcemanagerdriver "github.com/stackshy/cloudemu/v2/services/resourcemanager/driver"
 )
 
@@ -110,7 +111,7 @@ func (h *Handler) setCommonInstanceMetadata(w http.ResponseWriter, r *http.Reque
 	}
 
 	if err := backend.SetCommonInstanceMetadataGCP(r.Context(), project, body.Fingerprint, items); err != nil {
-		if cerrors.IsFailedPrecondition(err) {
+		if cerrors.ReasonOf(err) == netdriver.GCPReasonConditionNotMet {
 			writeConditionNotMet(w, "common instance metadata fingerprint")
 			return
 		}

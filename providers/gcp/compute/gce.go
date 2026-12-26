@@ -893,7 +893,7 @@ func (m *Mock) DeleteVolume(_ context.Context, id string) error {
 	}
 
 	if vol.State == stateInUse {
-		return cerrors.Newf(cerrors.FailedPrecondition, "disk %q is attached", id)
+		return cerrors.NewReasonf(cerrors.FailedPrecondition, netdriver.GCPReasonResourceInUse, "disk %q is attached", id)
 	}
 
 	m.volumes.Delete(id)
@@ -946,7 +946,7 @@ func (m *Mock) AttachDiskGCP(_ context.Context, instanceID, volumeID, device str
 
 	found := m.volumes.Update(volumeID, func(old *driver.VolumeInfo) *driver.VolumeInfo {
 		if old.State == stateInUse {
-			opErr = cerrors.Newf(cerrors.FailedPrecondition, "disk %q already attached", volumeID)
+			opErr = cerrors.NewReasonf(cerrors.FailedPrecondition, netdriver.GCPReasonResourceInUse, "disk %q already attached", volumeID)
 			return old
 		}
 

@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"maps"
 	"strconv"
 	"strings"
@@ -224,7 +223,8 @@ func (m *Mock) PatchBranchRule(_ context.Context, cfg *ssmdriver.Config, mask []
 	_ = json.Unmarshal(r.Fields[etagKey], &current)
 
 	if sentEtag != "" && sentEtag != current {
-		return nil, nil, fmt.Errorf("branch rule %q: %w", key, ssmdriver.ErrBranchRuleEtagMismatch)
+		return nil, nil, cerrors.NewReasonf(cerrors.Aborted, ssmdriver.ErrBranchRuleEtagMismatch.Reason,
+			"branch rule %q: %s", key, ssmdriver.ErrBranchRuleEtagMismatch.Message)
 	}
 
 	applyMask(&r, desired, cleanMask(mask))

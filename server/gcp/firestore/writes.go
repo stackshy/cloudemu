@@ -11,7 +11,7 @@ import (
 
 // errFromDriver converts a driver error to its Firestore wire form.
 func errFromDriver(err error) *apiError {
-	e := gcprest.RPCErrors().Resolve(err)
+	e := gcprest.Errors().Resolve(err)
 
 	return &apiError{code: e.HTTP, status: e.Status, msg: cerrors.Message(err)}
 }

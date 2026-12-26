@@ -347,7 +347,7 @@ func (h *Handler) deleteTrigger(w http.ResponseWriter, r *http.Request, rt *rout
 	}
 
 	if etag := r.URL.Query().Get("etag"); etag != "" && etag != toTriggerJSON(rt.project, rt.location, existing).Etag {
-		writeCErr(w, cerrors.Newf(cerrors.FailedPrecondition, "etag mismatch for '%s'", name))
+		writeCErr(w, cerrors.Newf(cerrors.Aborted, "etag mismatch for '%s'", name))
 		return
 	}
 
@@ -416,7 +416,7 @@ func (h *Handler) patchTrigger(w http.ResponseWriter, r *http.Request, rt *route
 	cur := toTriggerJSON(rt.project, rt.location, existing)
 
 	if body.Etag != "" && body.Etag != cur.Etag {
-		writeCErr(w, cerrors.Newf(cerrors.FailedPrecondition, "etag mismatch for '%s'", name))
+		writeCErr(w, cerrors.Newf(cerrors.Aborted, "etag mismatch for '%s'", name))
 		return
 	}
 
@@ -502,13 +502,7 @@ func (h *Handler) ensureBus(ctx context.Context, project, bus string) error {
 	return nil
 }
 
-// writeCErr is gcprest.WriteCErr with a failed precondition, which Eventarc
-// raises only for a stale etag, reported as the 409 ABORTED of AIP-154.
+// writeCErr maps a canonical error to a GCP error response.
 func writeCErr(w http.ResponseWriter, err error) {
-	if cerrors.IsFailedPrecondition(err) {
-		gcprest.WriteError(w, http.StatusConflict, "aborted", cerrors.Message(err))
-		return
-	}
-
 	gcprest.WriteCErr(w, err)
 }

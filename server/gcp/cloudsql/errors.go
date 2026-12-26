@@ -22,7 +22,7 @@ const (
 // errorTable holds the Cloud SQL answers that differ from the shared ones. The
 // errors[0] reason follows the HTTP status.
 func errorTable() wire.Table[gcprest.Entry] {
-	return gcprest.RPCErrors().With(wire.Table[gcprest.Entry]{
+	return gcprest.Errors().With(wire.Table[gcprest.Entry]{
 		Codes: map[cerrors.Code]gcprest.Entry{
 			cerrors.AlreadyExists:      {HTTP: http.StatusConflict, Status: statusAlreadyExists, Reason: reasonConflict},
 			cerrors.FailedPrecondition: {HTTP: http.StatusBadRequest, Status: statusFailedPrecondition, Reason: reasonInvalid},

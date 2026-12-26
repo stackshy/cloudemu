@@ -142,7 +142,7 @@ func (m *Mock) applyDataset(
 		info := &(*p).info
 
 		if patch.Etag != "" && patch.Etag != info.Etag {
-			return cerrors.Newf(cerrors.FailedPrecondition, "etag mismatch for dataset %s:%s", project, datasetID)
+			return cerrors.Newf(cerrors.Aborted, "etag mismatch for dataset %s:%s", project, datasetID)
 		}
 
 		applyDatasetFields(info, patch, replace)
@@ -169,7 +169,7 @@ func (m *Mock) DeleteDataset(_ context.Context, project, datasetID string, delet
 	}
 
 	if entry.tables.Len() > 0 && !deleteContents {
-		return cerrors.Newf(cerrors.FailedPrecondition,
+		return cerrors.NewReasonf(cerrors.FailedPrecondition, driver.ReasonDatasetInUse,
 			"dataset %s:%s is still in use; set deleteContents to delete it with its tables", project, datasetID)
 	}
 

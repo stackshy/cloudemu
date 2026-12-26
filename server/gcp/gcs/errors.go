@@ -34,6 +34,7 @@ func errorTable() wire.Table[gcprest.Entry] {
 			storagedriver.GCSReasonRetentionPolicyNotMet,
 			storagedriver.GCSReasonObjectUnderActiveHold,
 		},
+		http.StatusConflict: {storagedriver.GCSReasonNotEmpty},
 		http.StatusPreconditionFailed: {
 			storagedriver.GCSReasonConditionNotMet,
 			storagedriver.GCSReasonSoftDeletePolicyNotSet,

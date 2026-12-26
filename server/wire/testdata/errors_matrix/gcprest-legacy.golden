@@ -54,17 +54,17 @@ Content-Type: application/json
 }
 
 ## FailedPrecondition
-status: 409
+status: 400
 Content-Type: application/json
 
 {
   "error": {
-    "code": 409,
+    "code": 400,
     "errors": [
       {
         "domain": "global",
         "message": "golden \"msg\" & <tag>",
-        "reason": "conditionNotMet"
+        "reason": "failedPrecondition"
       }
     ],
     "message": "golden \"msg\" & <tag>"

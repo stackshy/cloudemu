@@ -146,6 +146,7 @@ func TestTopicIAMPolicyEtag(t *testing.T) {
 
 	_, err = m.SetTopicIAMPolicy(ctx, "orders", policy)
 	assert.Equal(t, driver.PubSubEtagMismatch, cerrors.ReasonOf(err), "%v", err)
+	assert.Equal(t, cerrors.Aborted, cerrors.GetCode(err))
 
 	policy.Bindings[0].Members[0], set.Bindings[0].Members[0] = "x", "y"
 

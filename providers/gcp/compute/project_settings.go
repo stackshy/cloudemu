@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
 // NetworkTierPremium is the default network tier of a project.
@@ -87,7 +88,7 @@ func (m *Mock) GetProjectSettingsGCP(project string) *ProjectSettings {
 
 // SetCommonInstanceMetadataGCP replaces the project's common instance metadata.
 // fingerprint, when non-empty, must match the current one; a mismatch is a
-// FailedPrecondition. GCP-specific; reached via a type assertion from the GCE
+// GCPReasonConditionNotMet. GCP-specific; reached via a type assertion from the GCE
 // handler.
 //
 //cloudemu:operation compute
@@ -99,7 +100,8 @@ func (m *Mock) SetCommonInstanceMetadataGCP(_ context.Context, project, fingerpr
 	m.projectSettings.SetIfAbsent(project, &ProjectSettings{})
 	m.projectSettings.Update(project, func(cur *ProjectSettings) *ProjectSettings {
 		if fingerprint != "" && !SameFingerprint(fingerprint, cur.Fingerprint()) {
-			opErr = cerrors.New(cerrors.FailedPrecondition, "common instance metadata fingerprint does not match")
+			opErr = cerrors.NewReason(cerrors.FailedPrecondition, netdriver.GCPReasonConditionNotMet,
+				"common instance metadata fingerprint does not match")
 			return cur
 		}
 

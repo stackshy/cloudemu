@@ -16735,7 +16735,7 @@
           },
           {
             "name": "DeleteGCPNetResource",
-            "doc": "DeleteGCPNetResource removes the resource, or returns FailedPrecondition"
+            "doc": "DeleteGCPNetResource removes the resource, or returns GCPReasonResourceInUse"
           },
           {
             "name": "GCPEffectivePolicies",

@@ -36,12 +36,12 @@ Content-Type: application/json
 }
 
 ## writeErr FailedPrecondition
-status: 409
+status: 400
 Content-Type: application/json
 
 {
   "error": {
-    "code": 409,
+    "code": 400,
     "message": "golden \"msg\" & <tag>",
     "status": "FAILED_PRECONDITION"
   }

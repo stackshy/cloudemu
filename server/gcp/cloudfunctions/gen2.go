@@ -5,7 +5,6 @@ import (
 	"strings"
 	"time"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
@@ -309,24 +308,12 @@ func (h *Handler) createV2(w http.ResponseWriter, r *http.Request, p v2Path) {
 // writeV2Deploy answers a finished gen2 create or patch.
 func writeV2Deploy(w http.ResponseWriter, r *http.Request, fn *sdrv.Gen2Function, err error) {
 	if err != nil {
-		writeDeployErr(w, err)
+		writeErr(w, err)
 		return
 	}
 
 	response, err := gcprest.TypedAny(gen2FunctionOf(fn), gen2FunctionTypeURL)
 	writeOp(w, r, response, err)
-}
-
-// writeDeployErr reports a failed deploy. A precondition failure, such as a
-// concurrent change to the Cloud Run service, is a 400 like in other Google
-// APIs.
-func writeDeployErr(w http.ResponseWriter, err error) {
-	if cerrors.IsFailedPrecondition(err) {
-		writeError(w, http.StatusBadRequest, "FAILED_PRECONDITION", cerrors.Message(err))
-		return
-	}
-
-	writeErr(w, err)
 }
 
 func (h *Handler) getV2(w http.ResponseWriter, r *http.Request, p v2Path) {

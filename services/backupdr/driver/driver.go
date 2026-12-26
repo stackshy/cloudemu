@@ -26,11 +26,11 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
 
-// ErrEtagMismatch is the error (wrapped) a patch or delete returns when the
+// ErrEtagMismatch is the error (errors.Is) a patch or delete returns when the
 // caller supplied an etag that no longer matches the stored vault. Real Backup
 // and DR rejects that write so a concurrent update is never silently
-// overwritten; wire layers map it to 409 ABORTED.
-var ErrEtagMismatch = cerrors.New(cerrors.FailedPrecondition, "etag does not match the current backup vault etag")
+// overwritten.
+var ErrEtagMismatch = cerrors.NewReason(cerrors.Aborted, "etagMismatch", "etag does not match the current backup vault etag")
 
 // EncryptionConfig mirrors the vault's optional customer-managed encryption key.
 type EncryptionConfig struct {

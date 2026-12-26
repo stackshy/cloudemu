@@ -50,7 +50,7 @@ type GCPAddressStore interface {
 	// SetGCPAddressLabels replaces the address's whole label set (an empty set
 	// removes every label) and recomputes labelFingerprint. fingerprint must be
 	// the current labelFingerprint: a missing or stale one returns
-	// FailedPrecondition with nothing changed. Returns NotFound when absent.
+	// GCPReasonConditionNotMet with nothing changed. Returns NotFound when absent.
 	SetGCPAddressLabels(ctx context.Context, project, scope, name string,
 		labels map[string]string, fingerprint string) error
 }

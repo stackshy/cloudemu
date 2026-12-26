@@ -143,7 +143,7 @@ func TestServeWireErrors(t *testing.T) {
 		{Label: "disk-in-use", Name: "gcp/error/disk-in-use", Code: "resourceInUseByAnotherResource", Status: http.StatusBadRequest,
 			Call: computeDiskInUse},
 		{Label: "bigquery-stale-etag", Name: "gcp/error/bigquery-stale-etag", Code: "aborted", Status: http.StatusConflict,
-			Gap: &servetest.Gap{Issues: []string{"F1"}, Symptom: `SDK code "conditionNotMet"`}, Call: bigQueryStaleEtag},
+			Call: bigQueryStaleEtag},
 		{Label: "injected-grpc-unauthenticated", Name: "gcp/error/grpc-unauthenticated", Code: "Unauthenticated",
 			Opts: []servetest.Option{servetest.WithProviders(servetest.GCP, servetest.GCPGRPC)}, Call: bigtableInjectedUnauthenticated},
 		{Label: "x13b", Name: "gcp/error/bigtable-grpc-not-found", Code: "NotFound",

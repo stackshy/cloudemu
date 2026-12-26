@@ -41,16 +41,16 @@ Content-Type: application/json
 }
 
 ## conflictIfExists FailedPrecondition
-status: 409
+status: 400
 Content-Type: application/json
 
 {
   "error": {
-    "code": 409,
+    "code": 400,
     "errors": [
       {
         "message": "golden \"msg\" & <tag>",
-        "reason": "conditionNotMet"
+        "reason": "failedPrecondition"
       }
     ],
     "message": "golden \"msg\" & <tag>",
@@ -257,16 +257,16 @@ Content-Type: application/json
 }
 
 ## writeBackendServiceErr FailedPrecondition
-status: 409
+status: 400
 Content-Type: application/json
 
 {
   "error": {
-    "code": 409,
+    "code": 400,
     "errors": [
       {
         "message": "golden \"msg\" & <tag>",
-        "reason": "conditionNotMet"
+        "reason": "failedPrecondition"
       }
     ],
     "message": "golden \"msg\" & <tag>",
@@ -473,16 +473,16 @@ Content-Type: application/json
 }
 
 ## writeResourceErr FailedPrecondition
-status: 409
+status: 400
 Content-Type: application/json
 
 {
   "error": {
-    "code": 409,
+    "code": 400,
     "errors": [
       {
         "message": "golden \"msg\" & <tag>",
-        "reason": "conditionNotMet"
+        "reason": "failedPrecondition"
       }
     ],
     "message": "golden \"msg\" & <tag>",

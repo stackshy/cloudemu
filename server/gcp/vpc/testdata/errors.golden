@@ -54,17 +54,17 @@ Content-Type: application/json
 }
 
 ## writeAddressErr FailedPrecondition
-status: 409
+status: 400
 Content-Type: application/json
 
 {
   "error": {
-    "code": 409,
+    "code": 400,
     "errors": [
       {
         "domain": "global",
         "message": "golden \"msg\" & <tag>",
-        "reason": "conditionNotMet"
+        "reason": "failedPrecondition"
       }
     ],
     "message": "golden \"msg\" & <tag>"
@@ -270,17 +270,17 @@ Content-Type: application/json
 }
 
 ## writeNetError FailedPrecondition
-status: 412
+status: 400
 Content-Type: application/json
 
 {
   "error": {
-    "code": 412,
+    "code": 400,
     "errors": [
       {
         "domain": "global",
         "message": "golden \"msg\" & <tag>",
-        "reason": "conditionNotMet"
+        "reason": "failedPrecondition"
       }
     ],
     "message": "golden \"msg\" & <tag>"

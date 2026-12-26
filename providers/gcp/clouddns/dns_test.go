@@ -370,7 +370,7 @@ func TestDeleteZoneRefusesNonEmptyZone(t *testing.T) {
 	}
 
 	err = m.DeleteZone(ctx, zone.ID)
-	require.True(t, cerrors.IsFailedPrecondition(err), "DeleteZone with a record: %v", err)
+	require.Equal(t, driver.ReasonZoneNotEmpty, cerrors.ReasonOf(err), "DeleteZone with a record: %v", err)
 
 	_, err = m.GetRecord(ctx, zone.ID, "www.example.com.", "A")
 	require.NoError(t, err, "record lost by a refused DeleteZone")

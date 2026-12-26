@@ -5,7 +5,6 @@ import (
 	"io"
 	"net/http"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/vertexai/driver"
 )
 
@@ -293,15 +292,6 @@ func (h *Handler) predict(w http.ResponseWriter, r *http.Request, endpoint strin
 		Endpoint: endpoint, Instances: req.Instances, Parameters: req.Parameters,
 	})
 	if err != nil {
-		// Real Vertex AI returns HTTP 400 FAILED_PRECONDITION when the endpoint
-		// has no deployed models; the shared codec maps FailedPrecondition to 409,
-		// so surface the 400 here to match the wire contract.
-		if cerrors.IsFailedPrecondition(err) {
-			writeError(w, http.StatusBadRequest, "FAILED_PRECONDITION", cerrors.Message(err))
-
-			return
-		}
-
 		writeCErr(w, err)
 
 		return
