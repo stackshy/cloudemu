@@ -1,0 +1,85 @@
+[codes]
+## NotFound
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InvalidID</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><RequestID>{reqid}</RequestID></Response>
+
+## AlreadyExists
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>ResourceAlreadyExists</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><RequestID>{reqid}</RequestID></Response>
+
+## InvalidArgument
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InvalidParameterValue</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><RequestID>{reqid}</RequestID></Response>
+
+## FailedPrecondition
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>IncorrectState</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><RequestID>{reqid}</RequestID></Response>
+
+## PermissionDenied
+status: 403
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>UnauthorizedOperation</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><RequestID>{reqid}</RequestID></Response>
+
+## Throttled
+status: 503
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>RequestLimitExceeded</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><RequestID>{reqid}</RequestID></Response>
+
+## Internal
+status: 500
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><RequestID>{reqid}</RequestID></Response>
+
+## Unimplemented
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InvalidAction</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><RequestID>{reqid}</RequestID></Response>
+
+## ResourceExhausted
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>ResourceLimitExceeded</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><RequestID>{reqid}</RequestID></Response>
+
+## Unavailable
+status: 503
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>Unavailable</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><RequestID>{reqid}</RequestID></Response>
+
+## Unauthenticated
+status: 401
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>AuthFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><RequestID>{reqid}</RequestID></Response>
+
+## Aborted
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>IncorrectState</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error></Errors><RequestID>{reqid}</RequestID></Response>
+

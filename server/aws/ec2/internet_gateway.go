@@ -227,7 +227,7 @@ func writeIGWErr(w http.ResponseWriter, err error) {
 // not the generic ResourceAlreadyExists.
 func writeAttachIGWErr(w http.ResponseWriter, err error) {
 	if cerrors.IsAlreadyExists(err) {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "Resource.AlreadyAssociated", cerrors.Message(err))
+		awsquery.WriteEC2Error(w, http.StatusBadRequest, "Resource.AlreadyAssociated", cerrors.Message(err))
 		return
 	}
 

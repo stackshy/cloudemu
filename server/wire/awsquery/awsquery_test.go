@@ -177,30 +177,63 @@ func TestWriteXMLResponse(t *testing.T) {
 	}
 }
 
-func TestWriteXMLError(t *testing.T) {
-	rr := httptest.NewRecorder()
+// Each protocol has its own envelope: an SDK reads only the one of its service.
+func TestErrorEnvelopes(t *testing.T) {
+	const (
+		head  = `<?xml version="1.0" encoding="UTF-8"?>` + "\n"
+		entry = `<Code>Denied</Code><Message>no</Message></Error>`
+		ec2   = head + `<Response><Errors><Error>` + entry + `</Errors><RequestID>` + awsquery.RequestID + `</RequestID></Response>`
+		ns    = "http://sns.amazonaws.com/doc/2010-03-31/"
+	)
 
-	awsquery.WriteXMLError(rr, http.StatusBadRequest, "InvalidParameter", "bad value")
-
-	if rr.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d, want 400", rr.Code)
+	query := func(xmlns, fault string) string {
+		return head + `<ErrorResponse` + xmlns + `><Error><Type>` + fault + `</Type>` + entry +
+			`<RequestId>` + awsquery.RequestID + `</RequestId></ErrorResponse>`
 	}
 
-	if ct := rr.Header().Get("Content-Type"); ct != "text/xml" {
-		t.Errorf("Content-Type = %q, want text/xml", ct)
+	signedFor := func(service string) *http.Request {
+		r := httptest.NewRequest(http.MethodPost, "/", http.NoBody)
+		r.Header.Set("Authorization", "AWS4-HMAC-SHA256 Credential=AKID/20260101/us-east-1/"+service+"/aws4_request, SignedHeaders=host")
+
+		return r
 	}
 
-	body := rr.Body.String()
-	if !strings.Contains(body, "<Code>InvalidParameter</Code>") {
-		t.Errorf("body should contain Code: %s", body)
+	tests := []struct {
+		name   string
+		status int
+		want   string
+		write  func(w http.ResponseWriter, status int)
+	}{
+		{"ec2", http.StatusBadRequest, ec2, func(w http.ResponseWriter, status int) {
+			awsquery.WriteEC2Error(w, status, "Denied", "no")
+		}},
+		{"query, the caller's fault", http.StatusForbidden, query(` xmlns="`+ns+`"`, "Sender"), func(w http.ResponseWriter, status int) {
+			awsquery.WriteQueryError(w, ns, status, "Denied", "no")
+		}},
+		{"query, the service's fault", http.StatusServiceUnavailable, query(` xmlns="`+ns+`"`, "Receiver"), func(w http.ResponseWriter, status int) {
+			awsquery.WriteQueryError(w, ns, status, "Denied", "no")
+		}},
+		{"no handler, signed for ec2", http.StatusForbidden, ec2, func(w http.ResponseWriter, status int) {
+			awsquery.WriteRequestError(w, signedFor("ec2"), status, "Denied", "no")
+		}},
+		{"no handler, signed for iam", http.StatusForbidden, query("", "Sender"), func(w http.ResponseWriter, status int) {
+			awsquery.WriteRequestError(w, signedFor("iam"), status, "Denied", "no")
+		}},
 	}
 
-	if !strings.Contains(body, "<Message>bad value</Message>") {
-		t.Errorf("body should contain Message: %s", body)
-	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rr := httptest.NewRecorder()
+			tt.write(rr, tt.status)
 
-	if !strings.Contains(body, "<RequestID>") {
-		t.Errorf("body should contain RequestID: %s", body)
+			if rr.Code != tt.status || rr.Header().Get("Content-Type") != "text/xml" {
+				t.Errorf("status %d, Content-Type %q, want %d and text/xml", rr.Code, rr.Header().Get("Content-Type"), tt.status)
+			}
+
+			if got := rr.Body.String(); got != tt.want {
+				t.Errorf("body:\n%s\nwant:\n%s", got, tt.want)
+			}
+		})
 	}
 }
 

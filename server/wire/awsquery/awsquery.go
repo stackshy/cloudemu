@@ -198,46 +198,34 @@ func WriteXMLResponse(w http.ResponseWriter, v any) {
 	_ = xml.NewEncoder(w).Encode(v)
 }
 
-// ErrorResponse is the AWS-style XML error body. It emits BOTH the EC2 query
-// shape (<Errors><Error>...</Error></Errors>) and the standard query shape
-// (<Error>...</Error> at the response root) so that:
-//
-//   - EC2 SDK (which parses xml:"Errors>Error>Code") finds the wrapped form.
-//   - RDS / Redshift / Neptune / DocumentDB SDKs (which parse xml:"Error>Code"
-//     against a wrappedErrorResponse) find the unwrapped form.
-//
-// The duplication is harmless: each SDK matches its own shape via XPath-style
-// xml tags and ignores the other.
-type ErrorResponse struct {
-	XMLName   xml.Name `xml:"Response"`
-	Errors    []Error  `xml:"Errors>Error"`
-	Error     Error    `xml:"Error"`
-	RequestID string   `xml:"RequestID"`
-	//nolint:revive,stylecheck,staticcheck // SDKs literally look for "RequestId", not "RequestID"; the second field is intentional.
-	RequestId string `xml:"RequestId"`
+// ec2ErrorResponse is the error body of the ec2Query protocol, which only EC2
+// speaks. Every other query service answers queryErrorResponse.
+type ec2ErrorResponse struct {
+	XMLName   xml.Name        `xml:"Response"`
+	Errors    []ec2ErrorEntry `xml:"Errors>Error"`
+	RequestID string          `xml:"RequestID"`
 }
 
-// Error is one error entry.
-type Error struct {
+type ec2ErrorEntry struct {
 	Code    string `xml:"Code"`
 	Message string `xml:"Message"`
 }
 
-// WriteXMLError writes an AWS-style XML error response. The response shape is
-// compatible with both the EC2 query SDK and the standard query SDKs (RDS,
-// Redshift, Neptune, DocumentDB).
-func WriteXMLError(w http.ResponseWriter, status int, code, message string) {
+// WriteEC2Error writes an EC2 error response.
+func WriteEC2Error(w http.ResponseWriter, status int, code, message string) {
+	writeError(w, status, code, message, ec2ErrorResponse{
+		Errors:    []ec2ErrorEntry{{Code: code, Message: message}},
+		RequestID: RequestID,
+	})
+}
+
+func writeError(w http.ResponseWriter, status int, code, message string, body any) {
 	wire.NoteError(w, code, message)
 	w.Header().Set("Content-Type", "text/xml")
 	w.WriteHeader(status)
 	fmt.Fprint(w, xml.Header)
 
-	_ = xml.NewEncoder(w).Encode(ErrorResponse{
-		Errors:    []Error{{Code: code, Message: message}},
-		Error:     Error{Code: code, Message: message},
-		RequestID: RequestID,
-		RequestId: RequestID,
-	})
+	_ = xml.NewEncoder(w).Encode(body)
 }
 
 // queryErrorResponse is the error body of the awsQuery protocol (SQS, SNS,
@@ -266,15 +254,33 @@ const (
 // with fault FaultSender for an error of the caller or FaultReceiver for one of
 // the service.
 func WriteErrorResponse(w http.ResponseWriter, status int, namespace, fault, code, message string) {
-	w.Header().Set("Content-Type", "text/xml")
-	w.WriteHeader(status)
-	fmt.Fprint(w, xml.Header)
-
-	_ = xml.NewEncoder(w).Encode(queryErrorResponse{
+	writeError(w, status, code, message, queryErrorResponse{
 		Namespace: namespace,
 		Error:     queryErrorEntry{Type: fault, Code: code, Message: message},
 		RequestID: RequestID,
 	})
+}
+
+// WriteQueryError writes an awsQuery error in the service's XML namespace. A
+// 5xx is the service's fault, everything else the caller's.
+func WriteQueryError(w http.ResponseWriter, namespace string, status int, code, message string) {
+	fault := FaultSender
+	if status >= http.StatusInternalServerError {
+		fault = FaultReceiver
+	}
+
+	WriteErrorResponse(w, status, namespace, fault, code, message)
+}
+
+// WriteRequestError writes an error of a request that no handler answers: the
+// EC2 envelope when the request is signed for EC2, else the awsQuery one.
+func WriteRequestError(w http.ResponseWriter, r *http.Request, status int, code, message string) {
+	if CredentialScopeService(r.Header.Get("Authorization")) == "ec2" {
+		WriteEC2Error(w, status, code, message)
+		return
+	}
+
+	WriteQueryError(w, "", status, code, message)
 }
 
 // CredentialScopeService extracts the service name from a SigV4 Authorization

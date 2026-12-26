@@ -29,7 +29,7 @@ func paginateRedshift[T any](items []T, id func(T) string, marker, maxRecords st
 // writeInvalidMarker reports an unreadable pagination Marker the way real
 // Redshift does: an InvalidParameterValue query-protocol error.
 func writeInvalidMarker(w http.ResponseWriter) {
-	awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidParameterValue", "invalid Marker")
+	awsquery.WriteQueryError(w, Namespace, http.StatusBadRequest, "InvalidParameterValue", "invalid Marker")
 }
 
 // clampMaxRecords applies the Redshift MaxRecords contract: unset (<= 0)
