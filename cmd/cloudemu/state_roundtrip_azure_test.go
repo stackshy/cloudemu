@@ -16,6 +16,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Azure/azure-kusto-go/kusto"
+	kustoerrors "github.com/Azure/azure-kusto-go/kusto/data/errors"
+	"github.com/Azure/azure-kusto-go/kusto/data/table"
+	"github.com/Azure/azure-kusto-go/kusto/kql"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/runtime"
@@ -71,6 +75,10 @@ func azureRows() []servetest.Case {
 			Want: azEventGridWant(),
 		},
 		{Name: "azure/kusto/cluster+database", Create: azKustoCreate, Read: azKustoRead, Want: azKustoWant()},
+		{
+			Name: "azure/kusto/table", Create: azKustoTableCreate, Read: azKustoTableRead, Want: azKustoTableWant(),
+			Gap: &servetest.Gap{Issues: []string{"A2"}, Symptom: "table missing"},
+		},
 		{Name: "azure/vnet/network+subnet", Create: azVNetCreate, Read: azVNetRead, Want: azVNetWant()},
 		{Name: "azure/sql/server+database", Create: azSQLCreate, Read: azSQLRead, Want: azSQLWant()},
 		{Name: "azure/keyvault/vault+secret", Create: azKeyVaultCreate, Read: azKeyVaultRead, Want: azKeyVaultWant()},
@@ -931,7 +939,13 @@ const (
 )
 
 func azKustoCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
-	if err := azGroup(ctx, e.Inst, s45Group, nil); err != nil {
+	return azKustoDatabase(ctx, e, s45Group, s45Cluster, s45Database)
+}
+
+// azKustoDatabase creates resource group rg with a cluster that has one
+// database.
+func azKustoDatabase(ctx context.Context, e *servetest.Env, rg, cluster, database string) (servetest.Ref, error) {
+	if err := azGroup(ctx, e.Inst, rg, nil); err != nil {
 		return nil, err
 	}
 
@@ -940,7 +954,7 @@ func azKustoCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error)
 		return nil, err
 	}
 
-	cl, err := f.NewClustersClient().BeginCreateOrUpdate(ctx, s45Group, s45Cluster, armkusto.Cluster{
+	cl, err := f.NewClustersClient().BeginCreateOrUpdate(ctx, rg, cluster, armkusto.Cluster{
 		Location: to.Ptr(azLocation),
 		SKU: &armkusto.AzureSKU{
 			Name: to.Ptr(armkusto.AzureSKUNameStandardD11V2), Tier: to.Ptr(armkusto.AzureSKUTierStandard), Capacity: to.Ptr[int32](2),
@@ -954,7 +968,7 @@ func azKustoCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error)
 		return nil, err
 	}
 
-	db, err := f.NewDatabasesClient().BeginCreateOrUpdate(ctx, s45Group, s45Cluster, s45Database, &armkusto.ReadWriteDatabase{
+	db, err := f.NewDatabasesClient().BeginCreateOrUpdate(ctx, rg, cluster, database, &armkusto.ReadWriteDatabase{
 		Kind: to.Ptr(armkusto.KindReadWrite), Location: to.Ptr(azLocation),
 		Properties: &armkusto.ReadWriteDatabaseProperties{SoftDeletePeriod: to.Ptr("P30D"), HotCachePeriod: to.Ptr("P7D")},
 	}, nil)
@@ -966,7 +980,7 @@ func azKustoCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error)
 		return nil, err
 	}
 
-	return servetest.Ref{"group": s45Group}, nil
+	return servetest.Ref{"group": rg}, nil
 }
 
 // azKustoWant is what azKustoCreate wrote, as azKustoRead reports it.
@@ -1007,6 +1021,92 @@ func azKustoRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servet
 	}
 
 	return obs, observe(obs, "database", db.DatabaseClassification)
+}
+
+const (
+	s46Group    = "rt-rg-kusto-table"
+	s46Cluster  = "rtkustotables"
+	s46Database = "rttables"
+	s46Host     = s46Cluster + "." + azLocation + ".kusto.windows.net"
+)
+
+func azKustoTableCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	if _, err := azKustoDatabase(ctx, e, s46Group, s46Cluster, s46Database); err != nil {
+		return nil, err
+	}
+
+	_, err := azKustoMgmt(ctx, e.Inst, ".create table Events (id:long, name:string, ts:datetime)")
+
+	return servetest.Ref{}, err
+}
+
+// azKustoTableWant is what azKustoTableCreate wrote, as azKustoTableRead
+// reports it.
+func azKustoTableWant() servetest.Observed {
+	return servetest.Observed{"schema": "id:long,name:string,ts:datetime"}
+}
+
+func azKustoTableRead(ctx context.Context, e *servetest.Env, _ servetest.Ref) (servetest.Observed, error) {
+	tables, err := azKustoMgmt(ctx, e.Inst, ".show tables")
+	if err != nil {
+		return nil, err
+	}
+
+	if len(tables) != 1 || tables[0]["TableName"] != "Events" {
+		return nil, fmt.Errorf("%w: table missing: .show tables = %v", servetest.ErrNotFound, tables)
+	}
+
+	schema, err := azKustoMgmt(ctx, e.Inst, ".show table Events cslschema")
+	if err != nil {
+		return nil, err
+	}
+
+	if len(schema) != 1 {
+		return nil, fmt.Errorf("%w: .show table = %v", errUnexpected, schema)
+	}
+
+	return servetest.Observed{"schema": schema[0]["Schema"]}, nil
+}
+
+// azKustoMgmt runs a control command and returns its rows by column name.
+func azKustoMgmt(ctx context.Context, inst *servetest.Instance, command string) ([]map[string]string, error) {
+	c, err := kustoClient(inst, s46Host)
+	if err != nil {
+		return nil, err
+	}
+
+	defer c.Close()
+
+	it, err := c.Mgmt(ctx, s46Database, kql.New("").AddUnsafe(command))
+	if err != nil {
+		return nil, err
+	}
+
+	defer it.Stop()
+
+	return kustoRows(it)
+}
+
+// kustoRows drains it into one map of column name to value per row.
+func kustoRows(it *kusto.RowIterator) ([]map[string]string, error) {
+	var rows []map[string]string
+
+	err := it.DoOnRowOrError(func(r *table.Row, inline *kustoerrors.Error) error {
+		if inline != nil {
+			return inline
+		}
+
+		row := map[string]string{}
+		for i, col := range r.ColumnTypes {
+			row[col.Name] = r.Values[i].String()
+		}
+
+		rows = append(rows, row)
+
+		return nil
+	})
+
+	return rows, err
 }
 
 const (
