@@ -20,7 +20,6 @@ const (
 	base10 = 10
 )
 
-//nolint:gochecknoglobals // compiled once, read-only
 var (
 	tableName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_-]*$|^\[\s*(?:'[^']+'|"[^"]+")\s*\]$`)
 	decimal   = regexp.MustCompile(`^[+-]?\d+(\.\d+)?([eE][+-]?\d+)?$`)
@@ -142,7 +141,7 @@ func Value(t driver.ColumnType, text string) any {
 
 	text = strings.TrimSpace(text)
 
-	switch t {
+	switch t { //nolint:exhaustive // the default handles the types kept as text
 	case driver.TypeLong:
 		return integer(text, bits64)
 	case driver.TypeInt:
@@ -202,7 +201,7 @@ func dateTime(text string) any {
 func textValue(t driver.ColumnType, text string) any {
 	valid := false
 
-	switch t {
+	switch t { //nolint:exhaustive // strings are always valid here, the others parsed before
 	case driver.TypeGUID:
 		valid = guid.MatchString(text)
 		text = strings.ToLower(text)
