@@ -1,10 +1,10 @@
 package iam
 
 import (
+	"net/http"
 	"regexp"
 	"slices"
 	"strconv"
-	"strings"
 )
 
 // Field limits of the IAM v1 ServiceAccount and Role resources.
@@ -17,60 +17,24 @@ const (
 	maxRoleDescBytes    = 300
 	maxRolePermissions  = 3000
 	maxRoleBytes        = 64 << 10
-
-	// maxProjectIDLen is the length limit of a project ID, without its domain.
-	maxProjectIDLen = 30
 )
 
-var (
-	roleIDPattern = regexp.MustCompile(`^[a-zA-Z0-9_.]{3,64}$`)
+var roleIDPattern = regexp.MustCompile(`^[a-zA-Z0-9_.]{3,64}$`)
 
-	// projectIDPattern is a project ID (lowercase letters, digits and hyphens,
-	// starting with a letter and not ending with a hyphen).
-	projectIDPattern = regexp.MustCompile(`^[a-z]([a-z0-9-]*[a-z0-9])?$`)
-	// domainPattern is the domain of a domain-scoped project
-	// ("example.com:my-project").
-	domainPattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$`)
-	// numericIDPattern is a project number or an organization ID.
-	numericIDPattern = regexp.MustCompile(`^\d+$`)
-)
-
-// validateParent returns the 400 message for a create call whose parent is not
-// a complete project or organization ID, or "". scope is a project or an
-// orgScope. Project IDs shorter than Google's 6 characters are accepted, because
-// an emulator project is often named like "demo".
-// https://cloud.google.com/resource-manager/docs/creating-managing-projects
-func validateParent(scope string) string {
-	if org, ok := strings.CutPrefix(scope, orgScopePrefix); ok {
-		if numericIDPattern.MatchString(org) {
-			return ""
-		}
-
-		return "Invalid organization ID '" + org + "' in parent '" + roleParent(scope) + "': it must be numeric."
+// checkParent asks the provider whether parent can hold the resource a request
+// creates. It writes the error and returns false when it cannot.
+func (h *Handler) checkParent(w http.ResponseWriter, parent string) bool {
+	s, ok := h.store(w)
+	if !ok {
+		return false
 	}
 
-	id := scope
-
-	if domain, rest, scoped := strings.Cut(scope, domainSep); scoped {
-		if !domainPattern.MatchString(domain) {
-			return invalidProjectMessage(scope)
-		}
-
-		id = rest
-	} else if numericIDPattern.MatchString(scope) {
-		return ""
+	if err := s.CheckParent(parent); err != nil {
+		writeCErr(w, err)
+		return false
 	}
 
-	if len(id) > maxProjectIDLen || !projectIDPattern.MatchString(id) {
-		return invalidProjectMessage(scope)
-	}
-
-	return ""
-}
-
-func invalidProjectMessage(project string) string {
-	return "Invalid project ID '" + project + "' in parent 'projects/" + project + "': it must be at most " +
-		strconv.Itoa(maxProjectIDLen) + " lowercase letters, digits and hyphens, start with a letter and not end with a hyphen."
+	return true
 }
 
 // validateRoleID returns the 400 message for a bad roleId, or "".

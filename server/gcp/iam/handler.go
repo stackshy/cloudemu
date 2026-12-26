@@ -255,8 +255,7 @@ func (h *Handler) serveAPI(w http.ResponseWriter, r *http.Request) {
 	}
 
 	rt, badProject, ok := parseRoute(r.URL.Path)
-	if badProject != "" {
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", invalidProjectMessage(badProject))
+	if badProject != "" && !h.checkParent(w, "projects/"+badProject) {
 		return
 	}
 

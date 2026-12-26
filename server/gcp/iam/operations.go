@@ -55,8 +55,7 @@ const (
 // --- ServiceAccounts ---
 
 func (h *Handler) createServiceAccount(w http.ResponseWriter, r *http.Request, project string) {
-	if msg := validateParent(project); msg != "" {
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", msg)
+	if !h.checkParent(w, roleParent(project)) {
 		return
 	}
 
@@ -254,8 +253,7 @@ func (h *Handler) updateServiceAccount(w http.ResponseWriter, r *http.Request, p
 // --- Roles ---
 
 func (h *Handler) createRole(w http.ResponseWriter, r *http.Request, project string) {
-	if msg := validateParent(project); msg != "" {
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", msg)
+	if !h.checkParent(w, roleParent(project)) {
 		return
 	}
 
@@ -269,8 +267,13 @@ func (h *Handler) createRole(w http.ResponseWriter, r *http.Request, project str
 		return
 	}
 
-	if msg := validatePermissions(project, in.Role.IncludedPermissions); msg != "" {
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", msg)
+	s, ok := h.store(w)
+	if !ok {
+		return
+	}
+
+	if err := s.CheckRolePermissions(roleParent(project), in.Role.IncludedPermissions); err != nil {
+		writeCErr(w, err)
 		return
 	}
 
@@ -546,10 +549,19 @@ func (h *Handler) updateRole(w http.ResponseWriter, r *http.Request, project, ro
 		return
 	}
 
-	if msg := applyRoleMask(project, &props, &in, mask); msg != "" {
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", msg)
+	s, ok := h.store(w)
+	if !ok {
 		return
 	}
+
+	if mask.has("includedPermissions") {
+		if err := s.CheckRolePermissions(roleParent(project), in.IncludedPermissions); err != nil {
+			writeCErr(w, err)
+			return
+		}
+	}
+
+	applyRoleMask(&props, &in, mask)
 
 	if msg := validateRoleProps(&props); msg != "" {
 		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", msg)
@@ -645,14 +657,9 @@ func (h *Handler) roleTombstoned(r *http.Request, roleID string) bool {
 	return found
 }
 
-// applyRoleMask copies the masked fields of in onto props. It returns the 400
-// message for a permission invalid in scope, and then leaves props untouched, or "".
-func applyRoleMask(scope string, props *roleProps, in *role, mask maskSet) string {
+// applyRoleMask copies the masked fields of in onto props.
+func applyRoleMask(props *roleProps, in *role, mask maskSet) {
 	if mask.has("includedPermissions") {
-		if msg := validatePermissions(scope, in.IncludedPermissions); msg != "" {
-			return msg
-		}
-
 		props.IncludedPermissions = in.IncludedPermissions
 	}
 
@@ -667,8 +674,6 @@ func applyRoleMask(scope string, props *roleProps, in *role, mask maskSet) strin
 	if mask.has("stage") {
 		props.Stage = in.Stage
 	}
-
-	return ""
 }
 
 // --- Service Account Keys ---

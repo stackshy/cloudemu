@@ -212,7 +212,6 @@ server/gcp/gke/update_fields.go:import providers/gcp/gke	debt	H1	WS4-02c
 server/gcp/gke_token.go:import providers/kubernetes	debt	H1	WS4-02c
 server/gcp/iam/handler.go:import providers/gcp/resourceiam	debt	H1	WS4-02c
 server/gcp/iam/predefined.go:import providers/gcp/iam/catalog	debt	H1	WS4-02c
-server/gcp/iam/resolve.go:import providers/gcp/iam/catalog	debt	H1	WS4-02c
 server/gcp/iam/verbs.go:import providers/gcp/iam/catalog	debt	H1	WS4-02c
 server/gcp/kms/dataplane.go:import providers/gcp/kms	debt	H1	WS4-02c
 server/gcp/kms/handler.go:import providers/gcp/kms	debt	H1	WS4-02c
