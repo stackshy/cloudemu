@@ -8,11 +8,12 @@ import (
 )
 
 func (h *Handler) listObjects(w http.ResponseWriter, r *http.Request, bucket string) {
-	h.listObjectsWith(w, r, bucket, listOptions(r))
+	opts := listOptions(r)
+	h.listObjectsWith(w, r, bucket, &opts)
 }
 
-func (h *Handler) listObjectsWith(w http.ResponseWriter, r *http.Request, bucket string, opts driver.ListOptions) {
-	objects, prefixes, next, err := h.extras.ListObjectDetails(r.Context(), bucket, opts)
+func (h *Handler) listObjectsWith(w http.ResponseWriter, r *http.Request, bucket string, opts *driver.ListOptions) {
+	objects, prefixes, next, err := h.extras.ListObjectDetails(r.Context(), bucket, *opts)
 	if err != nil {
 		writeDriverError(w, r, err)
 		return
