@@ -144,8 +144,7 @@ func TestRestoredEngineResourcesAreReachable(t *testing.T) {
 		t.Fatalf("restore status = %d, want 200", code)
 	}
 
-	servetest.Expect(t, &servetest.Gap{Issues: []string{"B2"}, Symptom: "connection refused|does not exist"},
-		"a restored RDS instance is reachable", func() error { return checkEmptyDatabase(ctx, client, dsn) })
+	servetest.Expect(t, nil, "a restored RDS instance is reachable", func() error { return checkEmptyDatabase(ctx, client, dsn) })
 }
 
 // checkEmptyDatabase connects to the restored instance with the DSN it had,
@@ -224,8 +223,7 @@ func TestEngineFunctionWorksAfterResetRewind(t *testing.T) {
 		}
 	}
 
-	servetest.Expect(t, &servetest.Gap{Issues: []string{"B2"}, Symptom: "not deployed|ServiceException"},
-		"a rewound function runs its code", func() error { return invokeGreet(ctx, client) })
+	servetest.Expect(t, nil, "a rewound function runs its code", func() error { return invokeGreet(ctx, client) })
 }
 
 func invokeGreet(ctx context.Context, client *lambda.Client) error {
