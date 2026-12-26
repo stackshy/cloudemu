@@ -175,13 +175,9 @@ func (m *Mock) SetTopicIAMPolicy(
 	var stored *driver.PubSubIAMPolicy
 
 	err = qd.topic.Mutate(func(t *topicState) error {
-		if err := setPolicy(policy)(t); err != nil {
-			return err
-		}
+		stored, err = t.setPolicy(policy)
 
-		stored = t.IAM.Clone()
-
-		return nil
+		return err
 	})
 
 	return stored, err
@@ -349,25 +345,24 @@ func updateTopic(settings *driver.PubSubTopicSettings, fields []string) func(*to
 	}
 }
 
-// setPolicy is the edit that replaces the policy when the etag still matches.
-func setPolicy(policy *driver.PubSubIAMPolicy) func(*topicState) error {
-	return func(t *topicState) error {
-		current := currentPolicy(t.IAM).Etag
-		if policy.Etag != "" && policy.Etag != current {
-			return cerrors.NewReason(cerrors.FailedPrecondition, driver.PubSubEtagMismatch,
-				"there were concurrent policy changes; please retry the whole read-modify-write with the new etag")
-		}
-
-		next := policy.Clone()
-		if next.Version == 0 {
-			next.Version = 1
-		}
-
-		next.Etag = resourceiam.NextEtag(current)
-		t.IAM = next
-
-		return nil
+// setPolicy replaces the policy when the etag still matches, and returns a copy
+// of the new one.
+func (t *topicState) setPolicy(policy *driver.PubSubIAMPolicy) (*driver.PubSubIAMPolicy, error) {
+	current := currentPolicy(t.IAM).Etag
+	if policy.Etag != "" && policy.Etag != current {
+		return nil, cerrors.NewReason(cerrors.FailedPrecondition, driver.PubSubEtagMismatch,
+			"there were concurrent policy changes; please retry the whole read-modify-write with the new etag")
 	}
+
+	next := policy.Clone()
+	if next.Version == 0 {
+		next.Version = 1
+	}
+
+	next.Etag = resourceiam.NextEtag(current)
+	t.IAM = next
+
+	return next.Clone(), nil
 }
 
 // forgetSchema is the edit that points a topic of project at the deleted schema
