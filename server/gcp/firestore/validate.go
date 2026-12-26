@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -15,15 +17,23 @@ import (
 
 const (
 	maxResourceIDBytes = 1500
+	maxFieldNameBytes  = 1500
+	maxLatitude        = 90
+	maxLongitude       = 180
 	autoIDLength       = 20
 	autoIDAlphabet     = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
 
 	keyNullValue   = "nullValue"
 	keyDoubleValue = "doubleValue"
+
+	// A map holding vectorTypeKey with the value vectorTypeName is a vector, the
+	// one use of a reserved field name a client may store.
+	vectorTypeKey  = "__type__"
+	vectorTypeName = "__vector__"
 )
 
 var (
-	reservedID  = regexp.MustCompile(`^__.*__$`)
+	reservedID  = regexp.MustCompile(`^__.*__$`) // also reserved as a field name
 	datastoreID = regexp.MustCompile(`^__id\d+__$`)
 )
 
@@ -210,6 +220,99 @@ func validateDocumentPath(collection, id string) *apiError {
 	}
 
 	return nil
+}
+
+// validateFields checks the field names and values of a document, or of a map
+// value at the field path parent, before they are stored.
+func validateFields(parent string, fields map[string]value) *apiError {
+	for _, name := range slices.Sorted(maps.Keys(fields)) { // sorted so the error is stable
+		v := fields[name]
+
+		if !isVectorType(parent, name, &v) {
+			if err := validateFieldName(parent, name); err != nil {
+				return err
+			}
+		}
+
+		if err := validateValue(joinFieldPath(parent, name), &v); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// validateFieldName applies the field name rules. parent is the path of the map
+// holding the field, empty for a top-level field.
+func validateFieldName(parent, name string) *apiError {
+	in := ""
+	if parent != "" {
+		in = fmt.Sprintf(" in %q", parent)
+	}
+
+	switch {
+	case name == "":
+		return invalidArgument(fmt.Sprintf("Field name%s cannot be empty.", in))
+	case len(name) > maxFieldNameBytes:
+		return invalidArgument(fmt.Sprintf("Field name%s is longer than %d bytes.", in, maxFieldNameBytes))
+	case reservedID.MatchString(name):
+		return invalidArgument(fmt.Sprintf("Field name %q%s is invalid because it is reserved.", name, in))
+	default:
+		return nil
+	}
+}
+
+// isVectorType reports whether a field is the type marker of a vector, which is
+// always a map value and never the document itself.
+func isVectorType(parent, name string, v *value) bool {
+	return parent != "" && name == vectorTypeKey && v.StringValue != nil && *v.StringValue == vectorTypeName
+}
+
+// validateValue checks the value of the field at path and everything nested in
+// it.
+func validateValue(path string, v *value) *apiError {
+	switch {
+	case v.GeoPointValue != nil:
+		return validateGeoPoint(path, v.GeoPointValue)
+	case v.MapValue != nil:
+		return validateFields(path, v.MapValue.Fields)
+	case v.ArrayValue != nil:
+		return validateElements(path, v.ArrayValue)
+	default:
+		return nil
+	}
+}
+
+func validateElements(path string, arr *arrayValue) *apiError {
+	for i := range arr.Values {
+		if err := validateValue(fmt.Sprintf("%s[%d]", path, i), &arr.Values[i]); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func validateGeoPoint(path string, g *geoPoint) *apiError {
+	switch {
+	case math.Abs(g.Latitude) > maxLatitude:
+		return invalidArgument(fmt.Sprintf("Field %q has latitude %v, which is not between -%d and %d.",
+			path, g.Latitude, maxLatitude, maxLatitude))
+	case math.Abs(g.Longitude) > maxLongitude:
+		return invalidArgument(fmt.Sprintf("Field %q has longitude %v, which is not between -%d and %d.",
+			path, g.Longitude, maxLongitude, maxLongitude))
+	default:
+		return nil
+	}
+}
+
+// joinFieldPath extends a field path for an error message.
+func joinFieldPath(parent, name string) string {
+	if parent == "" {
+		return name
+	}
+
+	return parent + "." + name
 }
 
 // autoID returns a random 20 character document id, the form Firestore assigns.

@@ -224,6 +224,12 @@ func (h *Handler) stage(
 		}
 	}
 
+	if op.Update != nil {
+		if aerr := validateFields("", op.Update.Fields); aerr != nil {
+			return nil, writeResult{}, aerr
+		}
+	}
+
 	existing, exists, gerr := h.stagedExisting(ctx, overlay, p.tableKey(), id)
 	if gerr != nil {
 		return nil, writeResult{}, errFromDriver(gerr)

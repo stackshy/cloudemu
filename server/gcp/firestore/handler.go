@@ -1325,6 +1325,11 @@ func (h *Handler) createDocument(w http.ResponseWriter, r *http.Request, p fires
 		return
 	}
 
+	if aerr := validateFields("", inDoc.Fields); aerr != nil {
+		aerr.write(w)
+		return
+	}
+
 	// CreateDocument with an explicit id must fail if that id already exists,
 	// rather than silently overwriting (real Firestore returns ALREADY_EXISTS).
 	if explicitID {
@@ -1349,7 +1354,9 @@ func (h *Handler) createDocument(w http.ResponseWriter, r *http.Request, p fires
 		return
 	}
 
-	writeJSON(w, http.StatusOK, mapToDocument(item, p, docID))
+	doc := mapToDocument(item, p, docID)
+	applyFieldMask(&doc, r.URL.Query()["mask.fieldPaths"])
+	writeJSON(w, http.StatusOK, doc)
 }
 
 // ensureCollection lazily creates a Firestore collection (driver table keyed on
@@ -1526,6 +1533,11 @@ func (h *Handler) updateDocument(w http.ResponseWriter, r *http.Request, p fires
 		}
 	}
 
+	if aerr := validateFields("", inDoc.Fields); aerr != nil {
+		aerr.write(w)
+		return
+	}
+
 	// Hold commitMu so the precondition check and the write are one atomic
 	// section relative to every :commit and other PATCH/DELETE.
 	h.commitMu.Lock()
@@ -1574,7 +1586,9 @@ func (h *Handler) updateDocument(w http.ResponseWriter, r *http.Request, p fires
 		return
 	}
 
-	writeJSON(w, http.StatusOK, mapToDocument(item, p, p.documentID))
+	doc := mapToDocument(item, p, p.documentID)
+	applyFieldMask(&doc, r.URL.Query()["mask.fieldPaths"])
+	writeJSON(w, http.StatusOK, doc)
 }
 
 // deleteDocument handles the raw DELETE verb. Real Firestore's DeleteDocument
