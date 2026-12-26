@@ -11,9 +11,9 @@
 //	             modifyPushConfig/seek, getIamPolicy/setIamPolicy/testIamPermissions
 //	snapshots    create/get/list/delete
 //
-// The provider holds the topics with their message logs, and the schemas. The
-// delivery to subscriptions (independent fan-out, ordering keys, snapshots,
-// seek) is modeled in this handler.
+// The provider holds the topics with their message logs, the schemas and the
+// subscriptions with their cursors. The snapshots and the delivery to push
+// endpoints and triggers are still in this handler.
 package pubsub
 
 import (
@@ -115,7 +115,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case resTopics:
 		h.serveTopic(w, r, project, name, action)
 	case resSubscriptions:
-		h.serveSubscription(w, r, project, name, action)
+		h.serveSubscription(w, r, name, action)
 	case resSnapshots:
 		h.serveSnapshot(w, r, project, name, action)
 	default:
@@ -133,7 +133,7 @@ func (h *Handler) serveCollection(w http.ResponseWriter, r *http.Request, projec
 	case resTopics:
 		h.listTopics(w, r)
 	case resSubscriptions:
-		h.listSubscriptions(w, r, project)
+		h.listSubscriptions(w, r)
 	case resSnapshots:
 		h.listSnapshots(w, r, project)
 	default:
@@ -150,7 +150,7 @@ func (h *Handler) serveNested(w http.ResponseWriter, r *http.Request, project, b
 
 	switch sub {
 	case resSubscriptions:
-		h.listTopicSubscriptions(w, r, project, name)
+		h.listTopicSubscriptions(w, r, name)
 	case resSnapshots:
 		h.listTopicSnapshots(w, project, name)
 	default:

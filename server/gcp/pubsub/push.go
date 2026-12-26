@@ -23,23 +23,6 @@ type pushEnvelope struct {
 	Subscription string        `json:"subscription"`
 }
 
-// pushConfigJSON is the parsed subscription.pushConfig: only pushEndpoint is
-// needed to know where to POST.
-type pushConfigJSON struct {
-	PushEndpoint string            `json:"pushEndpoint"`
-	Attributes   map[string]string `json:"attributes,omitempty"`
-}
-
-// pushSub is a snapshot of one push subscription: its short name (map key), its
-// resource name (echoed in the envelope) and the endpoint to POST to.
-type pushSub struct {
-	name     string
-	fullName string
-	endpoint string
-	// trigger is set for an Eventarc trigger's subscription.
-	trigger string
-}
-
 // publishedMessage pairs a just-stored message's topic-log index (so a
 // successful push can auto-ack it for that subscription) with the wire message
 // pushed / delivered to a function.
@@ -99,14 +82,14 @@ func (d *httpPushDeliverer) Deliver(ctx context.Context, endpoint string, body [
 
 // deliverOne POSTs one message to a push endpoint, reporting whether it can be
 // acked.
-func (h *Handler) deliverOne(ctx context.Context, ps *pushSub, msg *pubsubMessage) bool {
+func (h *Handler) deliverOne(ctx context.Context, to *mqdriver.PubSubPushTarget, msg *pubsubMessage) bool {
 	if h.pushDeliverer == nil {
 		return false
 	}
 
-	body, err := json.Marshal(pushEnvelope{Message: *msg, Subscription: ps.fullName})
+	body, err := json.Marshal(pushEnvelope{Message: *msg, Subscription: subscriptionName(to.Project, to.Name)})
 
-	return err == nil && h.pushDeliverer.Deliver(ctx, ps.endpoint, body)
+	return err == nil && h.pushDeliverer.Deliver(ctx, to.Endpoint, body)
 }
 
 // SetPushDeliverer overrides the push deliverer. Test seam: a test injects a
@@ -141,43 +124,6 @@ func buildPubsubMessage(msg *mqdriver.PubSubMessage) pubsubMessage {
 	}
 }
 
-// pushSubscribersLocked snapshots the push subscriptions on a topic: those with
-// a pushConfig.pushEndpoint set that are not detached. A subscription created
-// after message idx was published does not get it. The caller holds h.mu.
-func (h *Handler) pushSubscribersLocked(topicKey string, idx int) []pushSub {
-	var subs []pushSub
-
-	for name, sub := range h.subs {
-		if sub.topic != topicKey || sub.cfg.Detached || sub.end != nil || idx < sub.start {
-			continue
-		}
-
-		endpoint := pushEndpoint(sub.cfg.PushConfig)
-		if endpoint == "" && sub.trigger == "" {
-			continue
-		}
-
-		subs = append(subs, pushSub{name: name, fullName: sub.cfg.Name, endpoint: endpoint, trigger: sub.trigger})
-	}
-
-	return subs
-}
-
-// pushEndpoint extracts pushConfig.pushEndpoint from a subscription's raw
-// pushConfig JSON, returning "" when the subscription has no push endpoint.
-func pushEndpoint(raw json.RawMessage) string {
-	if len(raw) == 0 {
-		return ""
-	}
-
-	var pc pushConfigJSON
-	if err := json.Unmarshal(raw, &pc); err != nil {
-		return ""
-	}
-
-	return pc.PushEndpoint
-}
-
 // PublishToTopic is PublishMessage for producers that do not need the id,
 // notably GCS object-change notifications. A nil data payload is delivered as
 // an empty body.
@@ -196,20 +142,20 @@ func (h *Handler) PublishToTopic(ctx context.Context, project, topicShort string
 //     unaccepted message is left for redelivery / pull;
 //   - Eventarc trigger subscriptions are queued for asynchronous delivery.
 func (h *Handler) dispatchPublished(
-	ctx context.Context, project, topicShort string, msgs []publishedMessage, pushSubs []pushSub,
+	ctx context.Context, project, topicShort string, msgs []publishedMessage, targets []mqdriver.PubSubPushTarget,
 ) {
-	var plain, triggers []pushSub
+	var plain, triggers []mqdriver.PubSubPushTarget
 
-	for i := range pushSubs {
-		if pushSubs[i].trigger != "" {
-			triggers = append(triggers, pushSubs[i])
+	for i := range targets {
+		if targets[i].Trigger != "" {
+			triggers = append(triggers, targets[i])
 		} else {
-			plain = append(plain, pushSubs[i])
+			plain = append(plain, targets[i])
 		}
 	}
 
 	if len(triggers) > 0 {
-		h.queueTriggers(triggers, msgs)
+		h.queueTriggers(triggers, h.now(), maxTriggerQueue)
 	}
 
 	h.invokeFunctions(ctx, project, topicShort, msgs)
@@ -231,32 +177,12 @@ func (h *Handler) invokeFunctions(ctx context.Context, project, topicShort strin
 	}
 }
 
-func (h *Handler) deliverPush(ctx context.Context, pushSubs []pushSub, msgs []publishedMessage) {
-	type ack struct {
-		sub string
-		idx int
-	}
-
-	var acks []ack
-
-	for i := range pushSubs {
+func (h *Handler) deliverPush(ctx context.Context, targets []mqdriver.PubSubPushTarget, msgs []publishedMessage) {
+	for i := range targets {
 		for j := range msgs {
-			if h.deliverOne(ctx, &pushSubs[i], &msgs[j].msg) {
-				acks = append(acks, ack{sub: pushSubs[i].name, idx: msgs[j].idx})
+			if h.deliverOne(ctx, &targets[i], &msgs[j].msg) {
+				h.ps.AckPushed(targets[i].Project, targets[i].Name, msgs[j].idx)
 			}
 		}
 	}
-
-	if len(acks) == 0 {
-		return
-	}
-
-	h.mu.Lock()
-	for _, a := range acks {
-		// The message may have been pruned while it was being delivered.
-		if sub, ok := h.subs[a.sub]; ok && a.idx >= h.topicLog(sub.topic).Base {
-			sub.acked[a.idx] = true
-		}
-	}
-	h.mu.Unlock()
 }
