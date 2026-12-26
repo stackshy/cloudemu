@@ -57,6 +57,7 @@ func newGen1Meta(body *cloudFunction) *gen1Meta {
 // defaultGen1Meta supplies metadata for functions created through the Go API.
 func (h *Handler) defaultGen1Meta(project string) *gen1Meta {
 	var body cloudFunction
+
 	h.applyGen1Defaults(&body, functionPath{project: project})
 
 	return newGen1Meta(&body)
