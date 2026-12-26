@@ -51,7 +51,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	route, ok := h.routes[op]
 	if !ok {
-		awsjson.WriteError(w, http.StatusBadRequest, "InvalidRequestException", "unknown operation: "+op)
+		awsjson.WriteError(w, http.StatusBadRequest, typeInvalidRequest, "unknown operation: "+op)
 		return
 	}
 

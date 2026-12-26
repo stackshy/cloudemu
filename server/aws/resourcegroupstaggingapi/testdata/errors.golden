@@ -5,18 +5,18 @@ Content-Type: application/x-amz-json-1.0
 X-Amzn-Errortype: InvalidParameterException
 
 {
-  "Message": "NotFound: golden \"msg\" & <tag>",
+  "Message": "golden \"msg\" & <tag>",
   "__type": "InvalidParameterException"
 }
 
 ## writeErr AlreadyExists
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServiceException
+X-Amzn-Errortype: InvalidParameterException
 
 {
-  "Message": "AlreadyExists: golden \"msg\" & <tag>",
-  "__type": "InternalServiceException"
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidParameterException"
 }
 
 ## writeErr InvalidArgument
@@ -25,38 +25,38 @@ Content-Type: application/x-amz-json-1.0
 X-Amzn-Errortype: InvalidParameterException
 
 {
-  "Message": "InvalidArgument: golden \"msg\" & <tag>",
+  "Message": "golden \"msg\" & <tag>",
   "__type": "InvalidParameterException"
 }
 
 ## writeErr FailedPrecondition
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServiceException
+X-Amzn-Errortype: InvalidParameterException
 
 {
-  "Message": "FailedPrecondition: golden \"msg\" & <tag>",
-  "__type": "InternalServiceException"
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidParameterException"
 }
 
 ## writeErr PermissionDenied
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServiceException
+X-Amzn-Errortype: AccessDeniedException
 
 {
-  "Message": "PermissionDenied: golden \"msg\" & <tag>",
-  "__type": "InternalServiceException"
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "AccessDeniedException"
 }
 
 ## writeErr Throttled
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServiceException
+X-Amzn-Errortype: ThrottledException
 
 {
-  "Message": "Throttled: golden \"msg\" & <tag>",
-  "__type": "InternalServiceException"
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ThrottledException"
 }
 
 ## writeErr Internal
@@ -65,58 +65,58 @@ Content-Type: application/x-amz-json-1.0
 X-Amzn-Errortype: InternalServiceException
 
 {
-  "Message": "Internal: golden \"msg\" & <tag>",
+  "Message": "golden \"msg\" & <tag>",
   "__type": "InternalServiceException"
 }
 
 ## writeErr Unimplemented
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServiceException
+X-Amzn-Errortype: UnknownOperationException
 
 {
-  "Message": "Unimplemented: golden \"msg\" & <tag>",
-  "__type": "InternalServiceException"
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "UnknownOperationException"
 }
 
 ## writeErr ResourceExhausted
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServiceException
+X-Amzn-Errortype: LimitExceededException
 
 {
-  "Message": "ResourceExhausted: golden \"msg\" & <tag>",
-  "__type": "InternalServiceException"
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "LimitExceededException"
 }
 
 ## writeErr Unavailable
-status: 500
+status: 503
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServiceException
+X-Amzn-Errortype: ServiceUnavailable
 
 {
-  "Message": "Unavailable: golden \"msg\" & <tag>",
-  "__type": "InternalServiceException"
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServiceUnavailable"
 }
 
 ## writeErr Unauthenticated
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServiceException
+X-Amzn-Errortype: UnrecognizedClientException
 
 {
-  "Message": "Unauthenticated: golden \"msg\" & <tag>",
-  "__type": "InternalServiceException"
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "UnrecognizedClientException"
 }
 
 ## writeErr Aborted
-status: 500
+status: 400
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: InternalServiceException
+X-Amzn-Errortype: ConcurrentModificationException
 
 {
-  "Message": "Aborted: golden \"msg\" & <tag>",
-  "__type": "InternalServiceException"
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ConcurrentModificationException"
 }
 
 [pairs]
