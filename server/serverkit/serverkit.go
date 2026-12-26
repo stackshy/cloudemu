@@ -1203,7 +1203,7 @@ func (a *App) Serve(ctx context.Context) error {
 		return err
 	}
 
-	if err := eps.matchServers(servers); err != nil {
+	if err = eps.matchServers(servers); err != nil {
 		return err
 	}
 

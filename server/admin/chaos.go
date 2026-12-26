@@ -60,7 +60,7 @@ func (c *Control) serveChaos(w http.ResponseWriter, r *http.Request, id string) 
 		writeJSON(w, http.StatusOK, map[string]any{"scenarios": out})
 	case r.Method == http.MethodDelete:
 		c.chaos.Stop()
-		writeJSON(w, http.StatusOK, map[string]string{statusKey: "stopped"})
+		writeJSON(w, http.StatusOK, map[string]string{statusKey: statusStopped})
 	default:
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{errorKey: "chaos requires GET, POST or DELETE"})
 	}
@@ -74,7 +74,7 @@ func (c *Control) stopScenario(w http.ResponseWriter, id string) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]string{statusKey: "stopped"})
+	writeJSON(w, http.StatusOK, map[string]string{statusKey: statusStopped})
 }
 
 func chaosID(n uint64) string { return chaosIDPrefix + strconv.FormatUint(n, 10) }
