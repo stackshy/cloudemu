@@ -121,9 +121,11 @@ func certManagerCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, er
 	auth, cert := gcpGlobalLocation+"/dnsAuthorizations/rt-auth", gcpGlobalLocation+"/certificates/rt-cert"
 	certMap := gcpGlobalLocation + "/certificateMaps/rt-map"
 
-	return servetest.Ref{
+	ref := servetest.Ref{
 		"auth": auth, "certificate": cert, "map": certMap, "entry": certMap + "/certificateMapEntries/rt-entry",
-	}, errors.Join(
+	}
+
+	return ref, errors.Join(
 		gcpDo(loc.DnsAuthorizations.Create(gcpGlobalLocation, &certificatemanager.DnsAuthorization{
 			Domain: "rt.example.com", Description: "kept", Labels: map[string]string{"env": "prod"},
 		}).DnsAuthorizationId("rt-auth").Context(ctx).Do),
@@ -241,9 +243,11 @@ func iamCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
 		return nil, err
 	}
 
-	return servetest.Ref{
+	ref := servetest.Ref{
 		"account": sa.Name, "key": kept.Name, "disabledKey": disabled.Name, "role": gcpProjectName + "/roles/rtRole",
-	}, errors.Join(
+	}
+
+	return ref, errors.Join(
 		gcpDo(accounts.Keys.Disable(disabled.Name, &iam.DisableServiceAccountKeyRequest{}).Context(ctx).Do),
 		gcpDo(svc.Projects.Roles.Create(gcpProjectName, &iam.CreateRoleRequest{
 			RoleId: "rtRole", Role: &iam.Role{
