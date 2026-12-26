@@ -18,6 +18,7 @@ import (
 	"github.com/Azure/azure-kusto-go/kusto"
 	kustoerrors "github.com/Azure/azure-kusto-go/kusto/data/errors"
 	"github.com/Azure/azure-kusto-go/kusto/kql"
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/runtime"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/kusto/armkusto"
@@ -61,6 +62,11 @@ func TestServeScope(t *testing.T) {
 			Name: "azure/scope/subscription",
 			Opts: []servetest.Option{servetest.WithFlags("--azure-subscription", scopeSubA, "--azure-subscription", scopeSubB)},
 			Run:  azureSubscriptionScope,
+		},
+		{
+			Name: "azure/scope/unknown-subscription",
+			Gap:  &servetest.Gap{Issues: []string{"D3"}, Symptom: "201"},
+			Run:  azureUnknownSubscription,
 		},
 		{Name: "gcp/scope/project", Run: gcpProjectScope},
 		{Name: "oci/scope/compartment", Opts: []servetest.Option{servetest.WithProviders(servetest.OCI)}, Run: ociCompartmentScope},
@@ -432,6 +438,25 @@ func azureSubscriptionScope(t *testing.T, inst *servetest.Instance) error {
 	}
 
 	return nil
+}
+
+// azureUnknownSubscription is G22b: a resource group create in a subscription
+// that serve was not started with is refused.
+func azureUnknownSubscription(t *testing.T, inst *servetest.Instance) error {
+	groups, err := armresources.NewResourceGroupsClient("dddddddd-0000-0000-0000-000000000004", sdkconfig.AzureCredential(), azureOpts(inst))
+	if err != nil {
+		return err
+	}
+
+	var raw *http.Response
+
+	_, err = groups.CreateOrUpdate(policy.WithCaptureResponse(t.Context(), &raw), "rg-g22b",
+		armresources.ResourceGroup{Location: to.Ptr("eastus")}, nil)
+	if err == nil {
+		return fmt.Errorf("%w: create in an unknown subscription answered %d", errUnexpected, raw.StatusCode)
+	}
+
+	return wantAPIError("create in an unknown subscription", err, http.StatusNotFound, "SubscriptionNotFound")
 }
 
 // gcpProjectScope is G23: a network made in project p1 is not read or listed
