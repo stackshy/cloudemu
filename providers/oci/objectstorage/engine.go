@@ -61,10 +61,10 @@ func (m *Mock) moveBytes(ctx context.Context, moves []engineMove) error {
 		return nil
 	}
 
-	for i, mv := range moves {
-		if err := storageengine.Copy(ctx, m.opts.StorageEngine, mv.to, mv.from); err != nil {
-			for _, done := range moves[:i] {
-				m.purge(ctx, done.to)
+	for i := range moves {
+		if err := storageengine.Copy(ctx, m.opts.StorageEngine, moves[i].to, moves[i].from); err != nil {
+			for done := range moves[:i] {
+				m.purge(ctx, moves[done].to)
 			}
 
 			return err

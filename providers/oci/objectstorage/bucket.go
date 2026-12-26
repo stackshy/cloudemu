@@ -329,8 +329,8 @@ func (m *Mock) changeBucket(
 
 	out := m.commitBucketChange(bkt, upd, seeded)
 
-	for _, mv := range moves {
-		m.purge(ctx, mv.from)
+	for i := range moves {
+		m.purge(ctx, moves[i].from)
 	}
 
 	return out, nil

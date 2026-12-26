@@ -63,8 +63,8 @@ func (m *Mock) changeVersioning(ctx context.Context, bucket, status string, chec
 	setVersioningLocked(bkt, status, seeded)
 	m.mu.Unlock()
 
-	for _, mv := range moves {
-		m.purge(ctx, mv.from)
+	for i := range moves {
+		m.purge(ctx, moves[i].from)
 	}
 
 	return nil
