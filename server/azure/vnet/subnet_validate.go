@@ -2,11 +2,11 @@ package vnet
 
 import (
 	"context"
-	"errors"
 	"net"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
@@ -102,6 +102,18 @@ func armCodeError(code, msg string) error {
 	return &armCodeErr{code: code, msg: msg}
 }
 
+// codeVnetAddressSpacesOverlap answers a refused peering and a refused rule.
+const codeVnetAddressSpacesOverlap = "VnetAddressSpacesOverlap"
+
+// ruleErrorTable holds the ARM codes of the network rule violations.
+func ruleErrorTable() wire.Table[azurearm.Entry] {
+	return azurearm.Errors().With(wire.Table[azurearm.Entry]{Reasons: map[string]azurearm.Entry{
+		netdriver.AzureReasonSecurityRuleInvalidPriority: {Status: http.StatusBadRequest, Code: "SecurityRuleInvalidPriority"},
+		netdriver.AzureReasonSecurityRuleConflict:        {Status: http.StatusBadRequest, Code: "SecurityRuleConflict"},
+		netdriver.AzureReasonVnetAddressSpacesOverlap:    {Status: http.StatusBadRequest, Code: codeVnetAddressSpacesOverlap},
+	}})
+}
+
 // writeARMCodeError renders an armCodeErr as the real ARM 400 with its
 // specific code, falling back to the generic canonical-error mapping for
 // anything else (so callers can pass any validation error straight through).
@@ -111,13 +123,7 @@ func writeARMCodeError(w http.ResponseWriter, err error) {
 		return
 	}
 
-	var re *netdriver.AzureRuleError
-	if errors.As(err, &re) {
-		azurearm.WriteError(w, http.StatusBadRequest, re.Code, re.Message)
-		return
-	}
-
-	azurearm.WriteCErr(w, err)
+	azurearm.WriteCErrFrom(w, ruleErrorTable(), err)
 }
 
 // vnetAddressPrefixesByID returns the full address-space prefix list for the

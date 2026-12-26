@@ -285,8 +285,7 @@ func (*Handler) deleteNIC(w http.ResponseWriter, r *http.Request, rp azurearm.Re
 	if err := svc.DeleteNetworkInterface(r.Context(), rp.ResourceGroup, rp.ResourceName); err != nil {
 		// A NIC attached to a VM: ARM answers 400 NicInUse, not the generic 409
 		// WriteCErr would emit.
-		var inUse *netdriver.AzureNICInUseError
-		if errors.As(err, &inUse) {
+		if inUse, ok := cerrors.DetailOf[netdriver.AzureNICHolder](err); ok {
 			nicID := azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, typeNIC, rp.ResourceName)
 			azurearm.WriteError(w, http.StatusBadRequest, "NicInUse", "Network Interface "+nicID+
 				" is used by existing resource "+inUse.VMID+". In order to delete the network interface, it must be"+

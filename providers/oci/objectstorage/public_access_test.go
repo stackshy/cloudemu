@@ -2,7 +2,6 @@ package objectstorage_test
 
 import (
 	"context"
-	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -72,15 +71,6 @@ func TestNotFoundCodes(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	code := func(err error) string {
-		var se *objectstorage.ServiceError
-		if errors.As(err, &se) {
-			return se.Code
-		}
-
-		return ""
-	}
-
 	_, getErr := m.GetObject(ctx, "read", "nope")
 	_, headErr := m.HeadObject(ctx, "read", "nope")
 	_, missingBucketErr := m.GetObject(ctx, "missing", "a.txt")
@@ -97,7 +87,7 @@ func TestNotFoundCodes(t *testing.T) {
 		"DeleteObject of a missing object":   {m.DeleteObject(ctx, "read", "nope"), "ObjectNotFound"},
 		"DeleteBucket of a missing bucket":   {m.DeleteBucket(ctx, "missing"), "BucketNotFound"},
 	} {
-		assert.Equal(t, c.want, code(c.err), name)
+		assert.Equal(t, c.want, cerrors.ReasonOf(c.err), name)
 		assert.True(t, cerrors.IsNotFound(c.err), "%s: %v is not a portable not-found error", name, c.err)
 	}
 }

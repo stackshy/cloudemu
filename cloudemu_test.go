@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"github.com/stackshy/cloudemu/v2/services/scope"
+	"slices"
 	"sort"
 	"sync/atomic"
 	"testing"
@@ -3741,6 +3742,35 @@ func TestDatabaseStreams(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A canceled transaction names its failed operations through the library.
+func TestDynamoDBCancellationReasonDetail(t *testing.T) {
+	ctx := context.Background()
+	p := NewAWS()
+
+	if err := p.DynamoDB.CreateTable(ctx, driver.TableConfig{Name: "t", PartitionKey: "pk"}); err != nil {
+		t.Fatalf("CreateTable: %v", err)
+	}
+
+	if err := p.DynamoDB.PutItem(ctx, "t", map[string]any{"pk": "exists"}); err != nil {
+		t.Fatalf("PutItem: %v", err)
+	}
+
+	err := p.DynamoDB.TransactWrite(ctx, []driver.TransactOp{
+		{Kind: driver.TransactPut, Table: "t", Item: map[string]any{"pk": "new"}},
+		{Kind: driver.TransactPut, Table: "t", Item: map[string]any{"pk": "exists"},
+			Condition: driver.Condition{Expression: "attribute_not_exists(pk)"}},
+	}, "")
+
+	if got := cerrors.ReasonOf(err); got != driver.ReasonTransactionCanceled {
+		t.Fatalf("reason = %q, want %q (%v)", got, driver.ReasonTransactionCanceled, err)
+	}
+
+	canceled, ok := cerrors.DetailOf[driver.CancellationReasons](err)
+	if !ok || !slices.Equal(canceled.FailedConditions, []int{1}) {
+		t.Fatalf("detail = %+v, want FailedConditions [1]", canceled)
 	}
 }
 

@@ -51,7 +51,9 @@ func TestErrorsGolden(t *testing.T) {
 	codes("writeRule", func(w http.ResponseWriter, r *http.Request, err error) {
 		writeRule(w, new(driver.GCPResponsePolicyRule), err)
 	})
-	reason("writeChangeErr CNAMEConflictError{}", func(w http.ResponseWriter, r *http.Request) { writeChangeErr(w, &driver.CNAMEConflictError{}) })
+	reason("writeChangeErr CNAMEConflictError{}", func(w http.ResponseWriter, r *http.Request) {
+		writeChangeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, driver.ReasonCNAMEConflict, "the resource record set at  would have a CNAME alongside another type"))
+	})
 	pair("gcprest.WriteError 400 badRequest", func(w http.ResponseWriter, r *http.Request) {
 		gcprest.WriteError(w, 400, "badRequest", servetest.ErrorGoldenMessage)
 	})

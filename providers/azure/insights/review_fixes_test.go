@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
 
 func webTest(props map[string]any) *Resource {
@@ -31,11 +32,11 @@ func TestWebTestRequiredFields(t *testing.T) {
 
 	for _, field := range []string{"SyntheticMonitorId", "Name"} {
 		_, _, err := m.Put(webTest(map[string]any{field: nil}), "2022-06-15")
-		wantBadRequest(t, err, CodeBadRequest, field)
+		wantBadRequest(t, err, ReasonInvalidProperty, field)
 	}
 
 	_, _, err := m.Put(webTest(map[string]any{"Kind": "tcp"}), "2022-06-15")
-	wantBadRequest(t, err, CodeBadRequest, "kind")
+	wantBadRequest(t, err, ReasonInvalidProperty, "kind")
 
 	for _, kind := range []string{"ping", "multistep", "standard"} {
 		got, _, err := m.Put(webTest(map[string]any{"Kind": kind}), "2022-06-15")
@@ -62,10 +63,10 @@ func TestScheduledQueryRuleDurations(t *testing.T) {
 	}
 
 	_, _, err := m.Put(rule(map[string]any{"muteActionsDuration": "soon"}), "2023-03-15-preview")
-	wantBadRequest(t, err, CodeBadRequest, "muteActionsDuration")
+	wantBadRequest(t, err, ReasonInvalidProperty, "muteActionsDuration")
 
 	_, _, err = m.Put(rule(map[string]any{"severity": float64(9)}), "2023-03-15-preview")
-	wantBadRequest(t, err, CodeBadRequest, "Severity")
+	wantBadRequest(t, err, ReasonInvalidProperty, "Severity")
 }
 
 func TestRecreatedDCRGetsNewImmutableID(t *testing.T) {
@@ -116,8 +117,8 @@ func TestUncatalogedTypeAcceptsAnyCategory(t *testing.T) {
 func TestMalformedDestinationRejected(t *testing.T) {
 	for _, dest := range []string{"w1", "/subscriptions/s/resourceGroups/r", "not/a/resource/id"} {
 		_, _, err := New(nil).PutDiagnosticSetting(ws, "d", map[string]any{"workspaceId": dest})
-		if err == nil || ARMCode(err) != "" {
-			t.Fatalf("destination %q: err=%v code=%q, want plain InvalidArgument", dest, err, ARMCode(err))
+		if err == nil || cerrors.ReasonOf(err) != "" {
+			t.Fatalf("destination %q: err=%v reason=%q, want plain InvalidArgument", dest, err, cerrors.ReasonOf(err))
 		}
 	}
 }

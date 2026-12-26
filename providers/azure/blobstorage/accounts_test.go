@@ -2,7 +2,6 @@ package blobstorage
 
 import (
 	"context"
-	"errors"
 	"testing"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -180,12 +179,12 @@ func TestCreateStorageAccountOwnership(t *testing.T) {
 				t.Fatal("created = true for an existing account")
 			}
 
-			var exists *driver.AccountExistsError
-			if tt.wantErr != errors.As(err, &exists) {
+			owner, taken := cerrors.DetailOf[driver.AzureAccountOwner](err)
+			if tt.wantErr != taken {
 				t.Fatalf("err = %v, wantErr %v", err, tt.wantErr)
 			}
 
-			if tt.wantErr && (!cerrors.IsAlreadyExists(err) || exists.ResourceGroup != "rgA") {
+			if tt.wantErr && (!cerrors.IsAlreadyExists(err) || owner.ResourceGroup != "rgA") {
 				t.Fatalf("err = %#v, want AlreadyExists owned by rgA", err)
 			}
 

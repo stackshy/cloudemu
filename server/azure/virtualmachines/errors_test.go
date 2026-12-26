@@ -59,7 +59,7 @@ func TestErrorsGolden(t *testing.T) {
 	codes("writePutErr", func(w http.ResponseWriter, r *http.Request, err error) { writePutErr(w, err) })
 	codes("writeVMPutErr", func(w http.ResponseWriter, r *http.Request, err error) { writeVMPutErr(w, "subscription", err) })
 	reason("writeVMPutErr AzureNICInUseError{}", func(w http.ResponseWriter, r *http.Request) {
-		writeVMPutErr(w, "subscription", &driverpkg.AzureNICInUseError{})
+		writeVMPutErr(w, "subscription", driverpkg.AzureNICInUse(driverpkg.AzureNICHolder{}))
 	})
 	pair("azurearm.WriteChildNotImplemented", func(w http.ResponseWriter, r *http.Request) {
 		azurearm.WriteChildNotImplemented(w, new(azurearm.ResourcePath))

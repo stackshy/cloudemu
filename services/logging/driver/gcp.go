@@ -251,18 +251,12 @@ type ListEntriesRequest struct {
 	PageToken     string
 }
 
-// EntryErrors is returned by WriteEntries for a partialSuccess request whose
-// invalid entries were rejected. Err is one of the entry errors; Entries is
-// keyed by the entry's index in the request.
-type EntryErrors struct {
-	Err     error
+// EntryFailures is the detail of the error WriteEntries returns for a
+// partialSuccess request whose invalid entries were rejected. The error is one
+// of the entry errors; Entries is keyed by the entry's index in the request.
+type EntryFailures struct {
 	Entries map[int]error
 }
-
-func (e *EntryErrors) Error() string { return e.Err.Error() }
-
-// Unwrap exposes the representative error so callers can read its code.
-func (e *EntryErrors) Unwrap() error { return e.Err }
 
 // GCPLogging is an optional interface implemented by the GCP logging backend for
 // Cloud Logging surfaces (entries, sinks, exclusions, log-based metrics,

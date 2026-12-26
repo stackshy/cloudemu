@@ -18,9 +18,7 @@ import (
 
 // Blob service error codes shared by several operations.
 const (
-	codeInvalidHeaderValue = "InvalidHeaderValue"
-	codeInvalidBlobType    = "InvalidBlobType"
-	msgInvalidBlobType     = "The blob type is invalid for this operation."
+	msgInvalidBlobType = "The blob type is invalid for this operation."
 )
 
 const (
@@ -165,10 +163,8 @@ func assembleBlocks(
 	for _, e := range entries {
 		block, ok := resolveBlock(e, staged, committed)
 		if !ok {
-			return nil, nil, nil, &driver.BlobOpError{
-				Status: http.StatusBadRequest, Code: "InvalidBlockList",
-				Message: fmt.Sprintf("The specified block list is invalid: block %q (%s) not found for blob %q.", e.ID, e.List, blob),
-			}
+			return nil, nil, nil, cerrors.NewReasonf(cerrors.InvalidArgument, driver.BlobReasonInvalidBlockList,
+				"The specified block list is invalid: block %q (%s) not found for blob %q.", e.ID, e.List, blob)
 		}
 
 		data = append(data, block...)
@@ -306,10 +302,8 @@ func validAccessTier(tier string) bool {
 // invalidTierError is the 400 InvalidHeaderValue real Azure returns for an
 // x-ms-access-tier value it does not know.
 func invalidTierError(tier string) error {
-	return &driver.BlobOpError{
-		Status: http.StatusBadRequest, Code: codeInvalidHeaderValue,
-		Message: fmt.Sprintf("invalid x-ms-access-tier %q: must be one of Hot, Cool, Cold, Archive", tier),
-	}
+	return cerrors.NewReasonf(cerrors.InvalidArgument, driver.BlobReasonInvalidHeaderValue,
+		"invalid x-ms-access-tier %q: must be one of Hot, Cool, Cold, Archive", tier)
 }
 
 // CreateBlobSnapshot captures an immutable snapshot of a blob. Snapshots are
@@ -422,9 +416,7 @@ func (m *Mock) AppendBlockWithConditions(
 
 	err = m.mutateBlob(container, blob, func(ctr *containerMeta, obj *blobObject) error {
 		if obj.BlobType != blobTypeAppend {
-			return &driver.BlobOpError{
-				Status: http.StatusConflict, Code: codeInvalidBlobType, Message: msgInvalidBlobType,
-			}
+			return cerrors.NewReason(cerrors.FailedPrecondition, driver.BlobReasonInvalidBlobType, msgInvalidBlobType)
 		}
 
 		// Immutable storage (WORM): appending to a protected append blob is blocked.
@@ -462,17 +454,13 @@ func (m *Mock) AppendBlockWithConditions(
 // x-ms-blob-condition-appendpos to an append of n bytes onto a blob of size.
 func checkAppendConditions(size, n int64, cond driver.AppendBlockConditions) error {
 	if cond.MaxSize != nil && size+n > *cond.MaxSize {
-		return &driver.BlobOpError{
-			Status: http.StatusPreconditionFailed, Code: "MaxBlobSizeConditionNotMet",
-			Message: "The max blob size condition specified was not met.",
-		}
+		return cerrors.NewReason(cerrors.FailedPrecondition, driver.BlobReasonMaxBlobSizeConditionNotMet,
+			"The max blob size condition specified was not met.")
 	}
 
 	if cond.AppendPosition != nil && size != *cond.AppendPosition {
-		return &driver.BlobOpError{
-			Status: http.StatusPreconditionFailed, Code: "AppendPositionConditionNotMet",
-			Message: "The append position condition specified was not met.",
-		}
+		return cerrors.NewReason(cerrors.FailedPrecondition, driver.BlobReasonAppendPositionConditionNotMet,
+			"The append position condition specified was not met.")
 	}
 
 	return nil
@@ -591,10 +579,8 @@ func (m *Mock) DeleteBlobSnapshots(_ context.Context, container, blob, mode stri
 	switch mode {
 	case "":
 		if len(snapKeys) > 0 {
-			return false, &driver.BlobOpError{
-				Status: http.StatusConflict, Code: "SnapshotsPresent",
-				Message: "the specified blob has snapshots and no x-ms-delete-snapshots header was specified",
-			}
+			return false, cerrors.NewReason(cerrors.FailedPrecondition, driver.BlobReasonSnapshotsPresent,
+				"the specified blob has snapshots and no x-ms-delete-snapshots header was specified")
 		}
 
 		return true, nil

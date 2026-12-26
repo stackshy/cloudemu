@@ -43,112 +43,112 @@ func TestErrorsGolden(t *testing.T) {
 
 	codes("writeErr", func(w http.ResponseWriter, r *http.Request, err error) { writeErr(w, err) })
 	reason("Handler.writeBlobErr BlobOpError{Code=AppendPositionConditionNotMet Status=412}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).writeBlobErr(w, r, "container", &driver.BlobOpError{Code: "AppendPositionConditionNotMet", Status: 412, Message: servetest.ErrorGoldenMessage})
+		new(Handler).writeBlobErr(w, r, "container", cerrors.NewReason(cerrors.FailedPrecondition, driver.BlobReasonAppendPositionConditionNotMet, servetest.ErrorGoldenMessage))
 	})
 	reason("Handler.writeBlobErr BlobOpError{Code=BlobArchived Status=409}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).writeBlobErr(w, r, "container", &driver.BlobOpError{Code: "BlobArchived", Status: 409, Message: servetest.ErrorGoldenMessage})
+		new(Handler).writeBlobErr(w, r, "container", cerrors.NewReason(cerrors.FailedPrecondition, driver.BlobReasonBlobArchived, servetest.ErrorGoldenMessage))
 	})
 	reason("Handler.writeBlobErr BlobOpError{Code=BlobImmutableDueToLegalHold Status=409}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).writeBlobErr(w, r, "container", &driver.BlobOpError{Code: "BlobImmutableDueToLegalHold", Status: 409, Message: servetest.ErrorGoldenMessage})
+		new(Handler).writeBlobErr(w, r, "container", cerrors.NewReason(cerrors.FailedPrecondition, driver.BlobReasonBlobImmutableDueToLegalHold, servetest.ErrorGoldenMessage))
 	})
 	reason("Handler.writeBlobErr BlobOpError{Code=BlobImmutableDueToPolicy Status=409}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).writeBlobErr(w, r, "container", &driver.BlobOpError{Code: "BlobImmutableDueToPolicy", Status: 409, Message: servetest.ErrorGoldenMessage})
+		new(Handler).writeBlobErr(w, r, "container", cerrors.NewReason(cerrors.FailedPrecondition, driver.BlobReasonBlobImmutableDueToPolicy, servetest.ErrorGoldenMessage))
 	})
 	reason("Handler.writeBlobErr BlobOpError{Code=ContainerBeingDeleted Status=409}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).writeBlobErr(w, r, "container", &driver.BlobOpError{Code: "ContainerBeingDeleted", Status: 409, Message: servetest.ErrorGoldenMessage})
+		new(Handler).writeBlobErr(w, r, "container", cerrors.NewReason(cerrors.FailedPrecondition, driver.BlobReasonContainerBeingDeleted, servetest.ErrorGoldenMessage))
 	})
 	reason("Handler.writeBlobErr BlobOpError{Code=InvalidBlobType Status=409}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).writeBlobErr(w, r, "container", &driver.BlobOpError{Code: "InvalidBlobType", Status: 409, Message: servetest.ErrorGoldenMessage})
+		new(Handler).writeBlobErr(w, r, "container", cerrors.NewReason(cerrors.FailedPrecondition, driver.BlobReasonInvalidBlobType, servetest.ErrorGoldenMessage))
 	})
 	reason("Handler.writeBlobErr BlobOpError{Code=InvalidBlockList Status=400}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).writeBlobErr(w, r, "container", &driver.BlobOpError{Code: "InvalidBlockList", Status: 400, Message: servetest.ErrorGoldenMessage})
+		new(Handler).writeBlobErr(w, r, "container", cerrors.NewReason(cerrors.InvalidArgument, driver.BlobReasonInvalidBlockList, servetest.ErrorGoldenMessage))
 	})
 	reason("Handler.writeBlobErr BlobOpError{Code=InvalidHeaderValue Status=400}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).writeBlobErr(w, r, "container", &driver.BlobOpError{Code: "InvalidHeaderValue", Status: 400, Message: servetest.ErrorGoldenMessage})
+		new(Handler).writeBlobErr(w, r, "container", cerrors.NewReason(cerrors.InvalidArgument, driver.BlobReasonInvalidHeaderValue, servetest.ErrorGoldenMessage))
 	})
 	reason("Handler.writeBlobErr BlobOpError{Code=InvalidPageRange Status=416}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).writeBlobErr(w, r, "container", &driver.BlobOpError{Code: "InvalidPageRange", Status: 416, Message: servetest.ErrorGoldenMessage})
+		new(Handler).writeBlobErr(w, r, "container", cerrors.NewReason(cerrors.InvalidArgument, driver.BlobReasonInvalidPageRange, servetest.ErrorGoldenMessage))
 	})
 	reason("Handler.writeBlobErr BlobOpError{Code=LeaseAlreadyPresent Status=409}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).writeBlobErr(w, r, "container", &driver.BlobOpError{Code: "LeaseAlreadyPresent", Status: 409, Message: servetest.ErrorGoldenMessage})
+		new(Handler).writeBlobErr(w, r, "container", cerrors.NewReason(cerrors.FailedPrecondition, driver.BlobReasonLeaseAlreadyPresent, servetest.ErrorGoldenMessage))
 	})
 	reason("Handler.writeBlobErr BlobOpError{Code=LeaseIdMismatchWithLeaseOperation Status=409}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).writeBlobErr(w, r, "container", &driver.BlobOpError{Code: "LeaseIdMismatchWithLeaseOperation", Status: 409, Message: servetest.ErrorGoldenMessage})
+		new(Handler).writeBlobErr(w, r, "container", cerrors.NewReason(cerrors.FailedPrecondition, driver.BlobReasonLeaseIDMismatchWithLeaseOperation, servetest.ErrorGoldenMessage))
 	})
 	reason("Handler.writeBlobErr BlobOpError{Code=LeaseIdMissing Status=412}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).writeBlobErr(w, r, "container", &driver.BlobOpError{Code: "LeaseIdMissing", Status: 412, Message: servetest.ErrorGoldenMessage})
+		new(Handler).writeBlobErr(w, r, "container", cerrors.NewReason(cerrors.FailedPrecondition, driver.BlobReasonLeaseIDMissing, servetest.ErrorGoldenMessage))
 	})
 	reason("Handler.writeBlobErr BlobOpError{Code=LeaseIsBreakingAndCannotBeAcquired Status=409}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).writeBlobErr(w, r, "container", &driver.BlobOpError{Code: "LeaseIsBreakingAndCannotBeAcquired", Status: 409, Message: servetest.ErrorGoldenMessage})
+		new(Handler).writeBlobErr(w, r, "container", cerrors.NewReason(cerrors.FailedPrecondition, driver.BlobReasonLeaseIsBreakingAndCannotBeAcquired, servetest.ErrorGoldenMessage))
 	})
 	reason("Handler.writeBlobErr BlobOpError{Code=LeaseIsBreakingAndCannotBeChanged Status=409}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).writeBlobErr(w, r, "container", &driver.BlobOpError{Code: "LeaseIsBreakingAndCannotBeChanged", Status: 409, Message: servetest.ErrorGoldenMessage})
+		new(Handler).writeBlobErr(w, r, "container", cerrors.NewReason(cerrors.FailedPrecondition, driver.BlobReasonLeaseIsBreakingAndCannotBeChanged, servetest.ErrorGoldenMessage))
 	})
 	reason("Handler.writeBlobErr BlobOpError{Code=LeaseIsBrokenAndCannotBeRenewed Status=409}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).writeBlobErr(w, r, "container", &driver.BlobOpError{Code: "LeaseIsBrokenAndCannotBeRenewed", Status: 409, Message: servetest.ErrorGoldenMessage})
+		new(Handler).writeBlobErr(w, r, "container", cerrors.NewReason(cerrors.FailedPrecondition, driver.BlobReasonLeaseIsBrokenAndCannotBeRenewed, servetest.ErrorGoldenMessage))
 	})
 	reason("Handler.writeBlobErr BlobOpError{Code=LeaseNotPresentWithLeaseOperation Status=409}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).writeBlobErr(w, r, "container", &driver.BlobOpError{Code: "LeaseNotPresentWithLeaseOperation", Status: 409, Message: servetest.ErrorGoldenMessage})
+		new(Handler).writeBlobErr(w, r, "container", cerrors.NewReason(cerrors.FailedPrecondition, driver.BlobReasonLeaseNotPresentWithLeaseOperation, servetest.ErrorGoldenMessage))
 	})
 	reason("Handler.writeBlobErr BlobOpError{Code=MaxBlobSizeConditionNotMet Status=412}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).writeBlobErr(w, r, "container", &driver.BlobOpError{Code: "MaxBlobSizeConditionNotMet", Status: 412, Message: servetest.ErrorGoldenMessage})
+		new(Handler).writeBlobErr(w, r, "container", cerrors.NewReason(cerrors.FailedPrecondition, driver.BlobReasonMaxBlobSizeConditionNotMet, servetest.ErrorGoldenMessage))
 	})
 	reason("Handler.writeBlobErr BlobOpError{Code=SnapshotsPresent Status=409}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).writeBlobErr(w, r, "container", &driver.BlobOpError{Code: "SnapshotsPresent", Status: 409, Message: servetest.ErrorGoldenMessage})
+		new(Handler).writeBlobErr(w, r, "container", cerrors.NewReason(cerrors.FailedPrecondition, driver.BlobReasonSnapshotsPresent, servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr BlobOpError{Code=AppendPositionConditionNotMet Status=412}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.BlobOpError{Code: "AppendPositionConditionNotMet", Status: 412, Message: servetest.ErrorGoldenMessage})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, driver.BlobReasonAppendPositionConditionNotMet, servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr BlobOpError{Code=BlobArchived Status=409}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.BlobOpError{Code: "BlobArchived", Status: 409, Message: servetest.ErrorGoldenMessage})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, driver.BlobReasonBlobArchived, servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr BlobOpError{Code=BlobImmutableDueToLegalHold Status=409}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.BlobOpError{Code: "BlobImmutableDueToLegalHold", Status: 409, Message: servetest.ErrorGoldenMessage})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, driver.BlobReasonBlobImmutableDueToLegalHold, servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr BlobOpError{Code=BlobImmutableDueToPolicy Status=409}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.BlobOpError{Code: "BlobImmutableDueToPolicy", Status: 409, Message: servetest.ErrorGoldenMessage})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, driver.BlobReasonBlobImmutableDueToPolicy, servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr BlobOpError{Code=ContainerBeingDeleted Status=409}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.BlobOpError{Code: "ContainerBeingDeleted", Status: 409, Message: servetest.ErrorGoldenMessage})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, driver.BlobReasonContainerBeingDeleted, servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr BlobOpError{Code=InvalidBlobType Status=409}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.BlobOpError{Code: "InvalidBlobType", Status: 409, Message: servetest.ErrorGoldenMessage})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, driver.BlobReasonInvalidBlobType, servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr BlobOpError{Code=InvalidBlockList Status=400}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.BlobOpError{Code: "InvalidBlockList", Status: 400, Message: servetest.ErrorGoldenMessage})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, driver.BlobReasonInvalidBlockList, servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr BlobOpError{Code=InvalidHeaderValue Status=400}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.BlobOpError{Code: "InvalidHeaderValue", Status: 400, Message: servetest.ErrorGoldenMessage})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, driver.BlobReasonInvalidHeaderValue, servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr BlobOpError{Code=InvalidPageRange Status=416}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.BlobOpError{Code: "InvalidPageRange", Status: 416, Message: servetest.ErrorGoldenMessage})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, driver.BlobReasonInvalidPageRange, servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr BlobOpError{Code=LeaseAlreadyPresent Status=409}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.BlobOpError{Code: "LeaseAlreadyPresent", Status: 409, Message: servetest.ErrorGoldenMessage})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, driver.BlobReasonLeaseAlreadyPresent, servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr BlobOpError{Code=LeaseIdMismatchWithLeaseOperation Status=409}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.BlobOpError{Code: "LeaseIdMismatchWithLeaseOperation", Status: 409, Message: servetest.ErrorGoldenMessage})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, driver.BlobReasonLeaseIDMismatchWithLeaseOperation, servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr BlobOpError{Code=LeaseIdMissing Status=412}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.BlobOpError{Code: "LeaseIdMissing", Status: 412, Message: servetest.ErrorGoldenMessage})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, driver.BlobReasonLeaseIDMissing, servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr BlobOpError{Code=LeaseIsBreakingAndCannotBeAcquired Status=409}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.BlobOpError{Code: "LeaseIsBreakingAndCannotBeAcquired", Status: 409, Message: servetest.ErrorGoldenMessage})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, driver.BlobReasonLeaseIsBreakingAndCannotBeAcquired, servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr BlobOpError{Code=LeaseIsBreakingAndCannotBeChanged Status=409}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.BlobOpError{Code: "LeaseIsBreakingAndCannotBeChanged", Status: 409, Message: servetest.ErrorGoldenMessage})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, driver.BlobReasonLeaseIsBreakingAndCannotBeChanged, servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr BlobOpError{Code=LeaseIsBrokenAndCannotBeRenewed Status=409}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.BlobOpError{Code: "LeaseIsBrokenAndCannotBeRenewed", Status: 409, Message: servetest.ErrorGoldenMessage})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, driver.BlobReasonLeaseIsBrokenAndCannotBeRenewed, servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr BlobOpError{Code=LeaseNotPresentWithLeaseOperation Status=409}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.BlobOpError{Code: "LeaseNotPresentWithLeaseOperation", Status: 409, Message: servetest.ErrorGoldenMessage})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, driver.BlobReasonLeaseNotPresentWithLeaseOperation, servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr BlobOpError{Code=MaxBlobSizeConditionNotMet Status=412}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.BlobOpError{Code: "MaxBlobSizeConditionNotMet", Status: 412, Message: servetest.ErrorGoldenMessage})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, driver.BlobReasonMaxBlobSizeConditionNotMet, servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr BlobOpError{Code=SnapshotsPresent Status=409}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.BlobOpError{Code: "SnapshotsPresent", Status: 409, Message: servetest.ErrorGoldenMessage})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, driver.BlobReasonSnapshotsPresent, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 400 InvalidBlockList", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "InvalidBlockList", servetest.ErrorGoldenMessage)

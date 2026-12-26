@@ -505,24 +505,19 @@ type AzureNIC struct {
 	VirtualMachineID       string // set while attached to a VM
 }
 
-// AzureNICInUseError reports a network interface that is attached to a VM
-// other than the caller, on an attach to a second VM or on a delete. It
-// unwraps to a FailedPrecondition cerrors value, so code that only checks the
-// canonical code keeps working; ARM wire handlers match the type to answer
-// 400 NicInUse.
-type AzureNICInUseError struct {
+// AzureNICHolder is the detail of an AzureReasonNICInUse error: a network
+// interface that is attached to a VM other than the caller, on an attach to a
+// second VM or on a delete.
+type AzureNICHolder struct {
 	ResourceGroup string
 	Name          string
 	VMID          string // ARM id of the VM holding the interface
 }
 
-func (e *AzureNICInUseError) Error() string {
-	return "network interface " + e.Name + " is used by existing resource " + e.VMID
-}
-
-// Unwrap exposes the canonical FailedPrecondition code.
-func (e *AzureNICInUseError) Unwrap() error {
-	return cerrors.New(cerrors.FailedPrecondition, e.Error())
+// AzureNICInUse returns the AzureReasonNICInUse error of an attached interface.
+func AzureNICInUse(h AzureNICHolder) error {
+	return cerrors.NewReasonf(cerrors.FailedPrecondition, AzureReasonNICInUse,
+		"network interface %s is used by existing resource %s", h.Name, h.VMID).WithDetails(h)
 }
 
 // AzureNetworkInterfaces is the Azure-specific network-interface surface,

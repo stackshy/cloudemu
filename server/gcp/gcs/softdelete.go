@@ -81,7 +81,7 @@ func (h *Handler) restoreObject(w http.ResponseWriter, r *http.Request, bucket, 
 
 	info, err := h.softDelete.RestoreObjectGCS(r.Context(), bucket, key, gen, parsePrecondition(r.URL.Query()))
 	if err != nil {
-		writePreconditionOrErr(w, err)
+		writeErr(w, err)
 		return
 	}
 

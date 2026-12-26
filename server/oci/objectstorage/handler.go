@@ -86,6 +86,7 @@ const (
 // Error codes the handler raises itself.
 const (
 	codeInvalidParameter = "InvalidParameter"
+	codeIfMatchFailed    = "IfMatchFailed"
 	codeMethodNotAllowed = "MethodNotAllowed"
 	codeNotImplemented   = "NotImplemented"
 	codeNotFound         = "NotAuthorizedOrNotFound"

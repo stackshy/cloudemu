@@ -27,10 +27,9 @@ func (m *Mock) UpsertAzureVNetPeering(_ context.Context, vnetID string, peering 
 
 	// Peered VNets cannot share address space.
 	if overlap := driver.OverlappingAzurePrefixes(local, peering.RemoteAddressSpace); len(overlap) > 0 {
-		return driver.AzureVNetPeering{}, &driver.AzureRuleError{
-			Code: driver.AzureCodeVnetAddressSpacesOverlap, Prefixes: overlap,
-			Message: "virtual networks cannot be peered because their address spaces overlap: " + strings.Join(overlap, ", "),
-		}
+		return driver.AzureVNetPeering{}, cerrors.NewReason(cerrors.InvalidArgument, driver.AzureReasonVnetAddressSpacesOverlap,
+			"virtual networks cannot be peered because their address spaces overlap: "+strings.Join(overlap, ", ")).
+			WithDetails(driver.AzureOverlappingPrefixes{Prefixes: overlap})
 	}
 
 	// Ensure the key exists so the Update below always finds it: a VNet's

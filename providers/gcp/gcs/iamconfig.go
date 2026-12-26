@@ -3,7 +3,6 @@ package gcs
 import (
 	"context"
 	"encoding/json"
-	"net/http"
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -82,10 +81,7 @@ const papEnforced = "enforced"
 func papError() error {
 	const message = "Public access prevention is enforced on this bucket."
 
-	return &driver.GCSAPIError{
-		Status: http.StatusPreconditionFailed, Reason: "conditionNotMet", Message: message,
-		Cause: cerrors.New(cerrors.FailedPrecondition, message),
-	}
+	return cerrors.NewReason(cerrors.FailedPrecondition, driver.GCSReasonConditionNotMet, message)
 }
 
 func publicEntity(entity string) bool {

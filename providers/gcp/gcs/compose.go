@@ -88,7 +88,8 @@ func composeSource(bkt *bucketMeta, s driver.GCSComposeSource) (*gcsObject, erro
 	}
 
 	if s.IfGenerationMatch != nil && obj.Generation != *s.IfGenerationMatch {
-		return nil, &driver.GCSPreconditionError{Message: "conditionNotMet: source ifGenerationMatch"}
+		return nil, cerrors.NewReason(cerrors.FailedPrecondition, driver.GCSReasonConditionNotMet,
+			"conditionNotMet: source ifGenerationMatch")
 	}
 
 	return obj, nil

@@ -3,7 +3,6 @@ package aro_test
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -436,15 +435,14 @@ func TestARO_ClusterVersionFollowsRequestedVersion(t *testing.T) {
 
 	// ARM cannot change the version: the ARO RP update policy rejects it with
 	// PropertyChangeNotAllowed, on PATCH and on re-PUT alike.
-	var pc *aro.PropertyChangeError
-
-	if _, err := m.UpdateCluster(ctx, testSub, testRG, "ocp1", aro.ClusterUpdate{Version: "4.12.1"}); !errors.As(err, &pc) {
-		t.Fatalf("PATCH to another version: err = %v, want PropertyChangeError", err)
+	if _, err := m.UpdateCluster(ctx, testSub, testRG, "ocp1", aro.ClusterUpdate{Version: "4.12.1"}); cerrors.ReasonOf(err) != aro.ReasonPropertyChangeNotAllowed {
+		t.Fatalf("PATCH to another version: err = %v, want PropertyChangeNotAllowed", err)
 	}
 
 	in.Version = "4.16.1"
-	if _, err := m.CreateOrUpdateCluster(ctx, in); !errors.As(err, &pc) || pc.Property != "properties.clusterProfile.version" {
-		t.Fatalf("re-PUT with another version: err = %v, want PropertyChangeError on the version", err)
+	if _, err := m.CreateOrUpdateCluster(ctx, in); cerrors.ReasonOf(err) != aro.ReasonPropertyChangeNotAllowed ||
+		!strings.Contains(err.Error(), "'properties.clusterProfile.version'") {
+		t.Fatalf("re-PUT with another version: err = %v, want PropertyChangeNotAllowed on the version", err)
 	}
 
 	// The same version, an omitted version and a tags-only PATCH are accepted.

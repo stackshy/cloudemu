@@ -53,41 +53,30 @@ type TransactOp struct {
 	ExprValues       map[string]any
 }
 
-// ConditionalCheckFailed is returned by a conditional write whose
-// ConditionExpression evaluated to false. Item carries the conflicting stored
-// item (nil when the item was absent) so the wire layer can satisfy
+// Reasons of the DynamoDB conditional write errors.
+const (
+	// ReasonConditionalCheckFailed is a conditional write whose
+	// ConditionExpression evaluated to false. Its detail is a ReturnedItem.
+	ReasonConditionalCheckFailed = "ConditionalCheckFailed"
+	// ReasonTransactionCanceled is an atomic transaction with a
+	// ConditionExpression that evaluated to false; no write is applied. Its
+	// detail is a CancellationReasons.
+	ReasonTransactionCanceled = "TransactionCanceled"
+	// ReasonIdempotentParameterMismatch is an atomic transaction replayed with a
+	// ClientRequestToken that was already used within the idempotency window for
+	// a different request body.
+	ReasonIdempotentParameterMismatch = "IdempotentParameterMismatch"
+)
+
+// ReturnedItem carries the conflicting stored item (nil when the item was
+// absent), so the wire layer can satisfy
 // ReturnValuesOnConditionCheckFailure=ALL_OLD without a second, racy lookup.
-type ConditionalCheckFailed struct {
+type ReturnedItem struct {
 	Item map[string]any
 }
 
-// Error reports the exact DynamoDB message a ConditionalCheckFailedException
-// carries.
-func (*ConditionalCheckFailed) Error() string { return "The conditional request failed" }
-
-// TransactionCanceled is returned by an atomic transaction when one or more
-// ConditionExpressions evaluated to false. FailedConditions holds the indices
-// (in request order) of the operations whose condition failed; the wire layer
-// maps them onto the per-operation CancellationReasons array (ConditionalCheckFailed
-// for those indices, None for the rest). No write is applied when this is returned.
-type TransactionCanceled struct {
+// CancellationReasons holds the indices (in request order) of the operations of
+// a canceled transaction whose condition failed.
+type CancellationReasons struct {
 	FailedConditions []int
-}
-
-// Error describes the transaction cancellation. The verbatim DynamoDB wire
-// message is written by the wire layer, not here.
-func (*TransactionCanceled) Error() string {
-	return "transaction canceled: one or more condition checks failed"
-}
-
-// IdempotentParameterMismatch is returned by an atomic transaction replayed with
-// a ClientRequestToken that was already used within the idempotency window for a
-// DIFFERENT request body. Real DynamoDB rejects this with an
-// IdempotentParameterMismatchException; the wire layer maps this type onto it.
-type IdempotentParameterMismatch struct{}
-
-// Error reports the DynamoDB message an IdempotentParameterMismatchException
-// carries.
-func (*IdempotentParameterMismatch) Error() string {
-	return "Request parameters do not match the parameters of a previous call with the same client request token"
 }

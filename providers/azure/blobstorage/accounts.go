@@ -20,7 +20,7 @@ var _ driver.AzureStorageAccountMover = (*Mock)(nil)
 // exists in the same resource group is an update (created=false). A record with
 // no subscription (a Go library caller that sent none) matches any caller and
 // is stamped with the caller's subscription. Any other owner is reported as
-// *driver.AccountExistsError so the caller can choose the real error code.
+// driver.AzureReasonAccountExists so the caller can choose the real error code.
 func (m *Mock) CreateStorageAccount(ctx context.Context, a driver.StorageAccountRef) (bool, error) {
 	if a.Name == "" {
 		return false, cerrors.New(cerrors.InvalidArgument, "storage account name cannot be empty")
@@ -29,7 +29,7 @@ func (m *Mock) CreateStorageAccount(ctx context.Context, a driver.StorageAccount
 	// The default account owns the default namespace (the bare data-plane
 	// host and every portable Bucket call), so its name is never available.
 	if isDefaultAccount(a.Name) {
-		return false, &driver.AccountExistsError{Name: a.Name}
+		return false, accountExists(a.Name, driver.AzureAccountOwner{})
 	}
 
 	// Wait for a delete of the same name to finish removing its blobs' bytes.
@@ -51,9 +51,7 @@ func (m *Mock) CreateStorageAccount(ctx context.Context, a driver.StorageAccount
 	}
 
 	if !subscriptionsCompatible(cur.Subscription, a.Subscription) || !strings.EqualFold(cur.ResourceGroup, a.ResourceGroup) {
-		return false, &driver.AccountExistsError{
-			Name: cur.Name, Subscription: cur.Subscription, ResourceGroup: cur.ResourceGroup,
-		}
+		return false, accountExists(cur.Name, driver.AzureAccountOwner{Subscription: cur.Subscription, ResourceGroup: cur.ResourceGroup})
 	}
 
 	if cur.Subscription == "" && a.Subscription != "" {
@@ -317,4 +315,9 @@ func (m *Mock) MoveStorageAccount(_ context.Context, name, sub, rg string) error
 	})
 
 	return nil
+}
+
+func accountExists(name string, owner driver.AzureAccountOwner) error {
+	return cerrors.NewReasonf(cerrors.AlreadyExists, driver.AzureReasonAccountExists,
+		"storage account %q already exists", name).WithDetails(owner)
 }

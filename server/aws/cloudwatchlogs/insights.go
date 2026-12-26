@@ -1,10 +1,10 @@
 package cloudwatchlogs
 
 import (
-	"errors"
 	"net/http"
 	"time"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
@@ -58,16 +58,16 @@ func (h *Handler) startQuery(w http.ResponseWriter, r *http.Request) {
 // MalformedQueryException with its queryCompileError location, and anything
 // else as writeErr does.
 func writeQueryErr(w http.ResponseWriter, err error) {
-	var mq *logdriver.MalformedQueryError
-	if !errors.As(err, &mq) {
+	at, malformed := cerrors.DetailOf[logdriver.QueryCompileError](err)
+	if !malformed {
 		writeErr(w, err)
 		return
 	}
 
-	awsjson.WriteErrorFields(w, http.StatusBadRequest, "MalformedQueryException", mq.Message, map[string]any{
+	awsjson.WriteErrorFields(w, http.StatusBadRequest, "MalformedQueryException", cerrors.Message(err), map[string]any{
 		"queryCompileError": map[string]any{
-			"location": map[string]int{"startCharOffset": mq.Start, "endCharOffset": mq.End},
-			"message":  mq.Message,
+			"location": map[string]int{"startCharOffset": at.Start, "endCharOffset": at.End},
+			"message":  cerrors.Message(err),
 		},
 	})
 }

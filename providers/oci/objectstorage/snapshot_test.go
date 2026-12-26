@@ -1,7 +1,6 @@
 package objectstorage_test
 
 import (
-	"net/http"
 	"testing"
 	"time"
 
@@ -194,7 +193,7 @@ func TestPARsDoNotCollideAfterRestore(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, tc.par.ID, resolved.ID)
 		assert.Equal(t, tc.bucket, resolved.Bucket)
-		assert.True(t, objectstorage.PARAllows(resolved, http.MethodGet, tc.object))
+		assert.True(t, objectstorage.PARAllows(resolved, driver.PARAccessRead, tc.object))
 	}
 }
 

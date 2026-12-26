@@ -7,6 +7,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/errors"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 )
 
@@ -67,7 +68,7 @@ func TestCapacityReservationErrors(t *testing.T) {
 	gw, err := m.CreateLoadBalancer(ctx, driver.LBConfig{Name: "gw", Type: "gateway", Subnets: []string{"subnet-1"}})
 	requireNoError(t, err)
 
-	if _, err = m.DescribeCapacityReservation(ctx, "arn:nope"); codeOf(err) != driver.ErrCodeLoadBalancerNotFound {
+	if _, err = m.DescribeCapacityReservation(ctx, "arn:nope"); cerrors.ReasonOf(err) != driver.ELBReasonLoadBalancerNotFound {
 		t.Fatalf("describe unknown: %v", err)
 	}
 
@@ -78,10 +79,10 @@ func TestCapacityReservationErrors(t *testing.T) {
 		reset bool
 		code  string
 	}{
-		{"unknown lb", "arn:nope", i32(100), false, driver.ErrCodeLoadBalancerNotFound},
-		{"below minimum", lb.ARN, i32(99), false, driver.ErrCodeInvalidConfigurationRequest},
-		{"above maximum", lb.ARN, i32(15001), false, driver.ErrCodeCapacityUnitsLimitExceeded},
-		{"gateway below zonal minimum", gw.ARN, i32(2749), false, driver.ErrCodeInvalidConfigurationRequest},
+		{"unknown lb", "arn:nope", i32(100), false, driver.ELBReasonLoadBalancerNotFound},
+		{"below minimum", lb.ARN, i32(99), false, driver.ELBReasonInvalidConfigurationRequest},
+		{"above maximum", lb.ARN, i32(15001), false, driver.ELBReasonCapacityUnitsLimitExceeded},
+		{"gateway below zonal minimum", gw.ARN, i32(2749), false, driver.ELBReasonInvalidConfigurationRequest},
 		{"neither", lb.ARN, nil, false, "invalid"},
 		{"both", lb.ARN, i32(100), true, "invalid"},
 	}
@@ -98,7 +99,7 @@ func TestCapacityReservationErrors(t *testing.T) {
 				return
 			}
 
-			if codeOf(err) != tc.code {
+			if cerrors.ReasonOf(err) != tc.code {
 				t.Fatalf("err = %v, want %s", err, tc.code)
 			}
 		})
@@ -119,7 +120,7 @@ func TestCapacityReservationPendingAndDecreaseLimit(t *testing.T) {
 		t.Fatalf("zone state = %s, want pending", got.Zones[0].State)
 	}
 
-	if _, err = m.ModifyCapacityReservation(ctx, lb.ARN, i32(4000), false); codeOf(err) != driver.ErrCodeCapacityReservationPending {
+	if _, err = m.ModifyCapacityReservation(ctx, lb.ARN, i32(4000), false); cerrors.ReasonOf(err) != driver.ELBReasonCapacityReservationPending {
 		t.Fatalf("modify while pending: %v", err)
 	}
 
@@ -135,7 +136,7 @@ func TestCapacityReservationPendingAndDecreaseLimit(t *testing.T) {
 
 	fc.Advance(time.Minute)
 
-	if _, err = m.ModifyCapacityReservation(ctx, lb.ARN, i32(units-1), false); codeOf(err) != driver.ErrCodeCapacityDecreaseLimitExceeded {
+	if _, err = m.ModifyCapacityReservation(ctx, lb.ARN, i32(units-1), false); cerrors.ReasonOf(err) != driver.ELBReasonCapacityDecreaseLimitExceeded {
 		t.Fatalf("decrease limit err = %v", err)
 	}
 
@@ -173,9 +174,9 @@ func TestCapacityReservationLimitsByType(t *testing.T) {
 		units int32
 		code  string
 	}{
-		{"nlb alb minimum rejected", nlb.ARN, 100, driver.ErrCodeInvalidConfigurationRequest},
-		{"nlb below two-zone minimum", nlb.ARN, 5499, driver.ErrCodeInvalidConfigurationRequest},
-		{"nlb above two-zone maximum", nlb.ARN, 90001, driver.ErrCodeCapacityUnitsLimitExceeded},
+		{"nlb alb minimum rejected", nlb.ARN, 100, driver.ELBReasonInvalidConfigurationRequest},
+		{"nlb below two-zone minimum", nlb.ARN, 5499, driver.ELBReasonInvalidConfigurationRequest},
+		{"nlb above two-zone maximum", nlb.ARN, 90001, driver.ELBReasonCapacityUnitsLimitExceeded},
 		{"nlb above alb maximum accepted", nlb.ARN, 20000, ""},
 		{"gateway accepted", gw.ARN, 2750, ""},
 		{"gateway has no per-lb maximum", gw.ARN, 200000, ""},
@@ -187,7 +188,7 @@ func TestCapacityReservationLimitsByType(t *testing.T) {
 
 			got, err := m.ModifyCapacityReservation(ctx, tc.arn, i32(tc.units), false)
 			if tc.code != "" {
-				if codeOf(err) != tc.code {
+				if cerrors.ReasonOf(err) != tc.code {
 					t.Fatalf("err = %v, want %s", err, tc.code)
 				}
 

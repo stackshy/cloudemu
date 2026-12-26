@@ -44,10 +44,10 @@ func TestErrorsGolden(t *testing.T) {
 
 	codes("writeErr", func(w http.ResponseWriter, r *http.Request, err error) { writeErr(w, err) })
 	reason("writeErr PropertyChangeError{Property=location}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &aro.PropertyChangeError{Property: "location"})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, aro.ReasonPropertyChangeNotAllowed, "Changing property 'location' is not allowed."))
 	})
 	reason("writeErr PropertyChangeError{Property=properties.clusterProfile.version}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &aro.PropertyChangeError{Property: "properties.clusterProfile.version"})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, aro.ReasonPropertyChangeNotAllowed, "Changing property 'properties.clusterProfile.version' is not allowed."))
 	})
 	pair("azurearm.WriteError 400 InvalidPath", func(w http.ResponseWriter, r *http.Request) {
 		azurearm.WriteError(w, 400, "InvalidPath", servetest.ErrorGoldenMessage)

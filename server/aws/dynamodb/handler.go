@@ -6,7 +6,6 @@ package dynamodb
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"regexp"
@@ -177,8 +176,8 @@ func projectionBlock(projType string, nonKey []string) map[string]any {
 // ConditionExpression(s) and applies the mutation under a single hold of the
 // table lock, closing the check-then-act TOCTOU window a handler-level
 // pre-check would leave open. A failed condition surfaces as a
-// *dbdriver.ConditionalCheckFailed (single write) or *dbdriver.TransactionCanceled
-// (transaction).
+// dbdriver.ReasonConditionalCheckFailed (single write) or
+// dbdriver.ReasonTransactionCanceled (transaction).
 type conditionalWriter interface {
 	PutItemConditional(ctx context.Context, table string, item map[string]any, cond dbdriver.Condition) (map[string]any, error)
 	DeleteItemConditional(ctx context.Context, table string, key map[string]any, cond dbdriver.Condition) (map[string]any, error)
@@ -221,16 +220,15 @@ func writeConditionalCheckFailed(w http.ResponseWriter, conflict map[string]any,
 
 // handleConditionalError writes the response for an error returned by a
 // conditional write, returning true when it handled one. A
-// *dbdriver.ConditionalCheckFailed becomes a ConditionalCheckFailedException;
+// dbdriver.ReturnedItem detail becomes a ConditionalCheckFailedException;
 // anything else is mapped by writeErr.
 func handleConditionalError(w http.ResponseWriter, err error, returnValuesOnCondFail string) bool {
 	if err == nil {
 		return false
 	}
 
-	var ccf *dbdriver.ConditionalCheckFailed
-	if errors.As(err, &ccf) {
-		writeConditionalCheckFailed(w, ccf.Item, returnValuesOnCondFail)
+	if found, ok := cerrors.DetailOf[dbdriver.ReturnedItem](err); ok {
+		writeConditionalCheckFailed(w, found.Item, returnValuesOnCondFail)
 		return true
 	}
 

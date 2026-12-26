@@ -3,7 +3,6 @@ package secretmanager
 
 import (
 	"context"
-	"fmt"
 	"hash/crc32"
 	"maps"
 	"slices"
@@ -12,6 +11,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/errors"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -258,7 +258,7 @@ func (m *Mock) DeleteSecretWithEtag(ctx context.Context, name, etag string) erro
 	// Checked and deleted under the store lock, like settle.
 	m.secrets.UpdateOrDelete(m.key(ctx, name), func(cur *secretData) (*secretData, bool) {
 		if etagMismatch(etag, cur.info.Etag) {
-			mismatch = &driver.GCPSecretPreconditionError{Message: fmt.Sprintf("etag mismatch for secret %q", name)}
+			mismatch = cerrors.NewReasonf(cerrors.FailedPrecondition, driver.GCPReasonEtagMismatch, "etag mismatch for secret %q", name)
 		}
 
 		return cur, mismatch != nil

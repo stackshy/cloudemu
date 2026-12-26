@@ -116,7 +116,7 @@ func (m *Mock) beginTrustStoreSettle(arn string) {
 }
 
 func trustStoreNotFound(arn string) error {
-	return &driver.CodedError{Code: driver.ErrCodeTrustStoreNotFound, Message: fmt.Sprintf("Trust store '%s' not found", arn)}
+	return cerrors.NewReasonf(cerrors.NotFound, driver.ELBReasonTrustStoreNotFound, "Trust store '%s' not found", arn)
 }
 
 // parseCABundle validates a CA bundle the way the ALB mutual-authentication page
@@ -195,21 +195,22 @@ const (
 )
 
 func invalidBundle(msg string) error {
-	return &driver.CodedError{Code: driver.ErrCodeInvalidCaBundle, Message: msg}
+	return cerrors.NewReason(cerrors.InvalidArgument, driver.ELBReasonInvalidCaBundle, msg)
 }
 
 func checkCACertificate(lines []string) error {
 	p, _ := pem.Decode([]byte(strings.Join(lines, "\n") + "\n"))
 	if p == nil || p.Type != "CERTIFICATE" {
-		return &driver.CodedError{Code: driver.ErrCodeInvalidCaBundle, Message: msgInvalidCACert}
+		return cerrors.NewReason(cerrors.InvalidArgument, driver.ELBReasonInvalidCaBundle, msgInvalidCACert)
 	}
 
 	if len(p.Bytes) > maxCACertificateSize {
-		return &driver.CodedError{Code: driver.ErrCodeInvalidCaBundle, Message: "A CA certificate exceeds the 16 KB size limit"}
+		return cerrors.NewReason(cerrors.InvalidArgument, driver.ELBReasonInvalidCaBundle,
+			"A CA certificate exceeds the 16 KB size limit")
 	}
 
 	if _, err := x509.ParseCertificate(p.Bytes); err != nil {
-		return &driver.CodedError{Code: driver.ErrCodeInvalidCaBundle, Message: msgInvalidCACert}
+		return cerrors.NewReason(cerrors.InvalidArgument, driver.ELBReasonInvalidCaBundle, msgInvalidCACert)
 	}
 
 	return nil
@@ -220,10 +221,8 @@ func checkCACertificate(lines []string) error {
 func (m *Mock) loadBundle(ctx context.Context, src driver.BundleSource) (version string, certs int, err error) {
 	data, version, err := m.readS3(ctx, src)
 	if err != nil {
-		return "", 0, &driver.CodedError{
-			Code:    driver.ErrCodeCaBundleNotFound,
-			Message: fmt.Sprintf("The CA certificates bundle s3://%s/%s does not exist", src.Bucket, src.Key),
-		}
+		return "", 0, cerrors.NewReasonf(cerrors.NotFound, driver.ELBReasonCaBundleNotFound,
+			"The CA certificates bundle s3://%s/%s does not exist", src.Bucket, src.Key)
 	}
 
 	n, err := parseCABundle(data)
@@ -258,18 +257,14 @@ func (m *Mock) CreateTrustStore(
 
 	for _, rec := range m.trustStores {
 		if rec.Info.Name == name {
-			return nil, &driver.CodedError{
-				Code:    driver.ErrCodeDuplicateTrustStoreName,
-				Message: fmt.Sprintf("A trust store with name '%s' already exists", name),
-			}
+			return nil, cerrors.NewReasonf(cerrors.AlreadyExists, driver.ELBReasonDuplicateTrustStoreName,
+				"A trust store with name '%s' already exists", name)
 		}
 	}
 
 	if len(m.trustStores) >= maxTrustStores {
-		return nil, &driver.CodedError{
-			Code:    driver.ErrCodeTooManyTrustStores,
-			Message: fmt.Sprintf("You have reached the limit of %d trust stores", maxTrustStores),
-		}
+		return nil, cerrors.NewReasonf(cerrors.ResourceExhausted, driver.ELBReasonTooManyTrustStores,
+			"You have reached the limit of %d trust stores", maxTrustStores)
 	}
 
 	version, n, err := m.loadBundle(ctx, src)
@@ -346,10 +341,8 @@ func (m *Mock) trustStoreByName(name string) *trustStoreRec {
 // trustStoreReady is TrustStoreNotReady while the store is still being created.
 func (m *Mock) trustStoreReady(rec *trustStoreRec) error {
 	if m.trustSettle.State(rec.Info.ARN, m.opts.Clock.Now(), driver.TrustStoreActive) != driver.TrustStoreActive {
-		return &driver.CodedError{
-			Code:    driver.ErrCodeTrustStoreNotReady,
-			Message: fmt.Sprintf("Trust store '%s' is not ready", rec.Info.ARN),
-		}
+		return cerrors.NewReasonf(cerrors.FailedPrecondition, driver.ELBReasonTrustStoreNotReady,
+			"Trust store '%s' is not ready", rec.Info.ARN)
 	}
 
 	return nil
@@ -439,10 +432,8 @@ func (m *Mock) DeleteTrustStore(_ context.Context, arn string) error {
 	}
 
 	if len(m.trustStoreListeners(arn)) > 0 {
-		return &driver.CodedError{
-			Code:    driver.ErrCodeTrustStoreInUse,
-			Message: fmt.Sprintf("Trust store '%s' is in use by a listener", arn),
-		}
+		return cerrors.NewReasonf(cerrors.FailedPrecondition, driver.ELBReasonTrustStoreInUse,
+			"Trust store '%s' is in use by a listener", arn)
 	}
 
 	delete(m.trustStores, arn)
@@ -491,27 +482,21 @@ func (m *Mock) DeleteSharedTrustStoreAssociation(_ context.Context, trustStoreAR
 
 	for _, lbARN := range m.trustStoreLoadBalancers(trustStoreARN) {
 		if lbARN == resourceARN {
-			return &driver.CodedError{
-				Code:    driver.ErrCodeDeleteAssociationSameAccount,
-				Message: "The association cannot be deleted because the resource is in the same account as the trust store",
-			}
+			return cerrors.NewReason(cerrors.FailedPrecondition, driver.ELBReasonDeleteAssociationSameAccount,
+				"The association cannot be deleted because the resource is in the same account as the trust store")
 		}
 	}
 
-	return &driver.CodedError{
-		Code:    driver.ErrCodeAssociationNotFound,
-		Message: fmt.Sprintf("No association between trust store '%s' and '%s'", trustStoreARN, resourceARN),
-	}
+	return cerrors.NewReasonf(cerrors.NotFound, driver.ELBReasonAssociationNotFound,
+		"No association between trust store '%s' and '%s'", trustStoreARN, resourceARN)
 }
 
 // GetResourcePolicy returns the resource policy of a trust store. Policies only
 // exist for stores shared through AWS RAM, which is not emulated, so every
 // resource reports ResourceNotFound.
 func (*Mock) GetResourcePolicy(_ context.Context, resourceARN string) (string, error) {
-	return "", &driver.CodedError{
-		Code:    driver.ErrCodeResourceNotFound,
-		Message: fmt.Sprintf("No resource policy found for '%s'", resourceARN),
-	}
+	return "", cerrors.NewReasonf(cerrors.NotFound, driver.ELBReasonResourceNotFound,
+		"No resource policy found for '%s'", resourceARN)
 }
 
 // addTrustStoreTags merges tags into a trust store; an unknown ARN is ignored,

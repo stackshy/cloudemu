@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"hash/crc32"
 	"maps"
-	"net/http"
 	"slices"
 	"sort"
 	"strconv"
@@ -614,7 +613,7 @@ func (m *Mock) checkWrite(
 }
 
 // checkPrecondition evaluates GCS write preconditions against the object
-// currently stored under the key, returning a *driver.GCSPreconditionError when
+// currently stored under the key, returning driver.GCSReasonConditionNotMet when
 // a condition is not met.
 func checkPrecondition(pre driver.GCSPrecondition, current *gcsObject, exists bool) error {
 	var gen, metagen int64
@@ -639,7 +638,7 @@ func checkGenerationMatch(want *int64, gen int64, exists bool) error {
 	}
 
 	if (*want == 0 && exists) || (*want != 0 && (!exists || gen != *want)) {
-		return &driver.GCSPreconditionError{Message: "conditionNotMet: ifGenerationMatch"}
+		return cerrors.NewReason(cerrors.FailedPrecondition, driver.GCSReasonConditionNotMet, "conditionNotMet: ifGenerationMatch")
 	}
 
 	return nil
@@ -651,7 +650,7 @@ func checkGenerationNotMatch(want *int64, gen int64, exists bool) error {
 	}
 
 	if (*want == 0 && !exists) || (exists && gen == *want) {
-		return &driver.GCSPreconditionError{Message: "conditionNotMet: ifGenerationNotMatch"}
+		return cerrors.NewReason(cerrors.FailedPrecondition, driver.GCSReasonConditionNotMet, "conditionNotMet: ifGenerationNotMatch")
 	}
 
 	return nil
@@ -659,11 +658,12 @@ func checkGenerationNotMatch(want *int64, gen int64, exists bool) error {
 
 func checkMetagenerationConditions(pre driver.GCSPrecondition, metagen int64, exists bool) error {
 	if want := pre.IfMetagenerationMatch; want != nil && (!exists || metagen != *want) {
-		return &driver.GCSPreconditionError{Message: "conditionNotMet: ifMetagenerationMatch"}
+		return cerrors.NewReason(cerrors.FailedPrecondition, driver.GCSReasonConditionNotMet, "conditionNotMet: ifMetagenerationMatch")
 	}
 
 	if want := pre.IfMetagenerationNotMatch; want != nil && exists && metagen == *want {
-		return &driver.GCSPreconditionError{Message: "conditionNotMet: ifMetagenerationNotMatch"}
+		return cerrors.NewReason(cerrors.FailedPrecondition, driver.GCSReasonConditionNotMet,
+			"conditionNotMet: ifMetagenerationNotMatch")
 	}
 
 	return nil
@@ -1194,7 +1194,7 @@ func (m *Mock) writeCopy(ctx context.Context, dstBkt *bucketMeta, dstKey string,
 // GeneratePresignedURL generates a mock presigned URL.
 // Note: expiry is tracked in the URL but not enforced on use, a mock limitation.
 func (m *Mock) GeneratePresignedURL(_ context.Context, req driver.PresignedURLRequest) (*driver.PresignedURL, error) {
-	if req.Method != http.MethodGet && req.Method != http.MethodPut {
+	if req.Method != driver.PresignedMethodGet && req.Method != driver.PresignedMethodPut {
 		return nil, cerrors.Newf(cerrors.InvalidArgument, "method must be GET or PUT, got %q", req.Method)
 	}
 
@@ -1662,7 +1662,7 @@ func (m *Mock) PutObjectGCS(
 
 // UpdateObjectGCS mutates an existing object's system properties and/or custom
 // metadata without touching its data, bumping metageneration. A failed pre
-// returns a *driver.GCSPreconditionError.
+// returns driver.GCSReasonConditionNotMet.
 //
 //nolint:gocritic // upd is passed by value to match the driver interface contract.
 func (m *Mock) UpdateObjectGCS(
@@ -1898,7 +1898,8 @@ func (m *Mock) CompareAndSetBucketIAMPolicy(_ context.Context, bucket, expectedE
 	err := m.editSettings(bucket, func(s *bucketSettings) error {
 		currentEtag := bucketIAMPolicyEtag(s.iamPolicy)
 		if expectedEtag != "" && expectedEtag != currentEtag {
-			return &driver.GCSPreconditionError{Message: "conditionNotMet: bucket IAM policy etag mismatch"}
+			return cerrors.NewReason(cerrors.FailedPrecondition, driver.GCSReasonConditionNotMet,
+				"conditionNotMet: bucket IAM policy etag mismatch")
 		}
 
 		if err := publicPolicyBlocked(s, policyJSON); err != nil {
