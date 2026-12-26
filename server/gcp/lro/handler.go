@@ -16,9 +16,9 @@
 // returned operation name still expects real-GCP behaviors the handler must
 // reproduce: the completed operation carries the typed result in its
 // `response`, an operation name that was never created is 404 NOT_FOUND (not
-// masked as done or fabricated success on cancel/delete), Cancel flips a done
-// operation's terminal state to canceled, and Delete removes the completed
-// operation's record so a later poll 404s. To do that the handler consults a
+// masked as done or fabricated success on cancel/delete), Cancel is accepted but
+// leaves the operation as it is because it already completed, and Delete removes
+// the completed operation's record so a later poll 404s. To do that the handler consults a
 // shared Registry that each service populates when it creates an operation. A
 // handler built without a Registry falls back to the legacy always-succeed
 // response on every verb, so standalone per-service package servers (which
@@ -39,25 +39,20 @@ const (
 	locationsSeg  = "locations"
 	operationsSeg = "operations"
 	cancelVerb    = "cancel"
-
-	// canceledCode is the numeric google.rpc.Code value (1) a canceled
-	// operation's error carries.
-	canceledCode = 1
 )
 
-// entry is the recorded state of one operation: the typed response a done
-// poll replays, and whether Cancel has since been called on it.
+// entry is the recorded state of one operation: the typed response and metadata
+// a done poll replays.
 type entry struct {
 	response any
 	metadata any
-	canceled bool
 }
 
 // Registry records the operations services create, keyed by the operation
 // resource name (e.g. "projects/p/locations/l/operations/op-1"), so the
 // shared poller can replay the typed response, 404 unknown names, and honor
 // Cancel/Delete against a real operation. It is safe for concurrent use:
-// services register operations while polls read and mutate them.
+// services register operations while polls read and delete them.
 type Registry struct {
 	mu  sync.RWMutex
 	ops map[string]entry
@@ -115,7 +110,7 @@ func (r *Registry) List(parent string, keep func(response any) bool) []map[strin
 
 	out := make([]map[string]any, 0, len(names))
 	for _, name := range names {
-		out = append(out, envelope(name, r.ops[name], r.ops[name].canceled))
+		out = append(out, envelope(name, r.ops[name]))
 	}
 
 	return out
@@ -129,25 +124,6 @@ func (r *Registry) lookup(name string) (e entry, found bool) {
 	e, found = r.ops[name]
 
 	return e, found
-}
-
-// cancel marks a recorded operation canceled, matching real GCP's
-// best-effort Operations.Cancel: since CloudEmu completes every mutation
-// synchronously, the operation is already done, so canceling only flips its
-// terminal state for a subsequent Get. Reports whether name was registered.
-func (r *Registry) cancel(name string) bool {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	e, ok := r.ops[name]
-	if !ok {
-		return false
-	}
-
-	e.canceled = true
-	r.ops[name] = e
-
-	return true
 }
 
 // delete removes a recorded operation, matching real GCP's Operations.Delete
@@ -251,15 +227,15 @@ func ServeGet(w http.ResponseWriter, reg *Registry, name string) {
 		return
 	}
 
-	writeDone(w, name, e, e.canceled)
+	writeDone(w, name, e)
 }
 
-// serveCancel implements Operations.Cancel. Real GCP makes a best-effort
-// cancel and returns an empty success body even when the operation has
-// already completed; CloudEmu's operations are always already complete, so
-// cancel just flips the terminal state a later Get reports.
+// serveCancel implements Operations.Cancel. Google makes a best effort to cancel
+// and answers an empty success body even when the operation has already
+// completed; the operation then keeps its result. Every operation here is
+// complete when it is registered, so there is nothing left to cancel.
 func (h *Handler) serveCancel(w http.ResponseWriter, name string) {
-	if !h.reg.cancel(name) {
+	if _, found := h.reg.lookup(name); !found {
 		notFound(w, name)
 		return
 	}
@@ -292,19 +268,19 @@ func writeLegacy(w http.ResponseWriter, name string, cancel bool, method string)
 		return
 	}
 
-	writeDone(w, name, entry{}, false)
+	writeDone(w, name, entry{})
 }
 
 // writeDone writes a completed operation.
-func writeDone(w http.ResponseWriter, name string, e entry, canceled bool) {
-	gcprest.WriteJSON(w, http.StatusOK, envelope(name, e, canceled))
+func writeDone(w http.ResponseWriter, name string, e entry) {
+	gcprest.WriteJSON(w, http.StatusOK, envelope(name, e))
 }
 
 // envelope builds a completed operation. It returns a superset that satisfies
 // both operation schemas served here: google.longrunning.Operation reads `done`
 // (artifactregistry, eventarc, memorystore, alloydb) while GKE's
 // container.Operation reads `status`.
-func envelope(name string, e entry, canceled bool) map[string]any {
+func envelope(name string, e entry) map[string]any {
 	body := map[string]any{
 		"name":   name,
 		"done":   true,
@@ -315,10 +291,7 @@ func envelope(name string, e entry, canceled bool) map[string]any {
 		body["metadata"] = e.metadata
 	}
 
-	switch {
-	case canceled:
-		body["error"] = map[string]any{"code": canceledCode, "message": "Operation was canceled"}
-	case e.response != nil:
+	if e.response != nil {
 		body["response"] = e.response
 	}
 

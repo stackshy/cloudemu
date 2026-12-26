@@ -93,16 +93,17 @@ func TestUnknownOperationDeleteIs404(t *testing.T) {
 	}
 }
 
-// TestCancelRegisteredOperationMarksCanceled verifies Cancel on a real,
-// registered operation succeeds and a subsequent Get reports it canceled.
-func TestCancelRegisteredOperationMarksCanceled(t *testing.T) {
+// TestCancelFinishedOperationKeepsResult: Cancel on a finished operation is
+// accepted, and the operation keeps its response and gets no error, because it
+// completed before the cancel arrived.
+func TestCancelFinishedOperationKeepsResult(t *testing.T) {
 	reg := lro.NewRegistry()
 	reg.Register("projects/p/locations/us/operations/op-1", map[string]any{"ok": true})
 	h := lro.New(reg)
 
 	code, body := do(t, h, http.MethodPost, cancelPath)
-	if code != http.StatusOK {
-		t.Fatalf("cancel: code=%d body=%s (want 200)", code, body)
+	if code != http.StatusOK || strings.TrimSpace(body) != "{}" {
+		t.Fatalf("cancel: code=%d body=%s (want 200 {})", code, body)
 	}
 
 	code, body = get(t, h, opPath)
@@ -110,14 +111,14 @@ func TestCancelRegisteredOperationMarksCanceled(t *testing.T) {
 		t.Fatalf("post-cancel get: code=%d body=%s (want 200)", code, body)
 	}
 
-	for _, want := range []string{`"done":true`, `"error"`} {
+	for _, want := range []string{`"done":true`, `"response":{"ok":true}`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("post-cancel get body %s missing %q", body, want)
 		}
 	}
 
-	if strings.Contains(body, `"response"`) {
-		t.Fatalf("canceled operation should not carry a response: %s", body)
+	if strings.Contains(body, `"error"`) {
+		t.Fatalf("finished operation should not carry an error: %s", body)
 	}
 }
 
