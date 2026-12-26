@@ -516,7 +516,7 @@ func TestCompartmentScope(t *testing.T) {
 
 	here := newVCN(t, m, vcnCIDR)
 	elsewhere := newVCN(t, m, "172.16.0.0/16")
-	m.SetScope(elsewhere.ID, scope.Scope{Compartment: otherCompartment})
+	require.NoError(t, m.ChangeCompartment(t.Context(), elsewhere.ID, otherCompartment))
 
 	assert.Equal(t, testCompartment, m.Scope(here.ID).Compartment, "creates land in the default compartment")
 	assert.Equal(t, otherCompartment, m.Scope(elsewhere.ID).Compartment)

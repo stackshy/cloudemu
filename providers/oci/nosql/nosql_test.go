@@ -236,7 +236,7 @@ func TestChangeOCITableCompartment(t *testing.T) {
 	m, _ := newMock(t)
 	createUsers(t, m)
 
-	require.NoError(t, m.ChangeOCITableCompartment(context.Background(), compartmentA, "users", compartmentB))
+	require.NoError(t, errOf(m.ChangeOCITableCompartment(context.Background(), compartmentA, "users", compartmentB)))
 
 	inA, err := m.ListOCITables(context.Background(), compartmentA, "")
 	require.NoError(t, err)
@@ -339,13 +339,13 @@ func TestDeleteOCITable(t *testing.T) {
 	m, _ := newMock(t)
 	table := createUsers(t, m)
 
-	require.NoError(t, m.DeleteOCITable(context.Background(), compartmentA, table.ID))
+	require.NoError(t, errOf(m.DeleteOCITable(context.Background(), compartmentA, table.ID, false)))
 
 	_, err := m.GetOCITable(context.Background(), compartmentA, "users")
 	assert.Equal(t, cerrors.NotFound, cerrors.GetCode(err))
 
 	assert.Equal(t, cerrors.NotFound,
-		cerrors.GetCode(m.DeleteOCITable(context.Background(), compartmentA, "users")))
+		cerrors.GetCode(errOf(m.DeleteOCITable(context.Background(), compartmentA, "users", false))))
 }
 
 func TestOCIRowRoundTrip(t *testing.T) {
@@ -979,7 +979,7 @@ func TestTableNamesScopePerCompartment(t *testing.T) {
 	require.Len(t, listA, 1)
 	assert.Equal(t, inA.ID, listA[0].ID)
 
-	require.NoError(t, m.DeleteOCITable(ctx, compartmentB, "users"))
+	require.NoError(t, errOf(m.DeleteOCITable(ctx, compartmentB, "users", false)))
 
 	_, err = m.GetOCITable(ctx, compartmentA, "users")
 	require.NoError(t, err)
@@ -1017,10 +1017,10 @@ func TestChangeOCITableCompartmentNameTaken(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	err = m.ChangeOCITableCompartment(ctx, compartmentA, "users", compartmentB)
+	err = errOf(m.ChangeOCITableCompartment(ctx, compartmentA, "users", compartmentB))
 	assert.Equal(t, cerrors.AlreadyExists, cerrors.GetCode(err))
 
-	require.Error(t, m.ChangeOCITableCompartment(ctx, compartmentA, "users", ""))
+	require.Error(t, errOf(m.ChangeOCITableCompartment(ctx, compartmentA, "users", "")))
 }
 
 // TestPortableAddressesTablesAcrossCompartments pins how the portable driver,
@@ -1976,3 +1976,6 @@ func TestJSONColumnKeepsLargeIntegersExact(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, int64(9007199254740993), item["j"].(map[string]any)["big"])
 }
+
+// errOf keeps the error of a call whose value a test does not read.
+func errOf[T any](_ T, err error) error { return err }

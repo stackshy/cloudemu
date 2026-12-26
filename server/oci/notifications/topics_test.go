@@ -12,9 +12,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/stackshy/cloudemu/v2/config"
-	notifprovider "github.com/stackshy/cloudemu/v2/providers/oci/notifications"
 	ocinotif "github.com/stackshy/cloudemu/v2/server/oci/notifications"
+	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
+	notifdriver "github.com/stackshy/cloudemu/v2/services/notification/driver"
 )
 
 func TestListTopicsSorts(t *testing.T) {
@@ -159,33 +159,6 @@ func TestChangeTopicCompartmentErrors(t *testing.T) {
 		"/20181201/topics/ocid1.onstopic.oc1..missing/actions/changeCompartment",
 		map[string]any{"compartmentId": otherCompartment})
 	assert.Equal(t, http.StatusNotFound, missing.Code, missing.Body.String())
-}
-
-// Deleting and moving a topic both record a work request, so a handler wired
-// without a store cannot serve them.
-func TestTopicWorkRequestPathsNeedAStore(t *testing.T) {
-	t.Parallel()
-
-	opts := config.NewOptions(config.WithRegion("us-ashburn-1"), config.WithCompartmentID(compartment))
-	mock := notifprovider.New(opts)
-	handler := ocinotif.New(mock, nil)
-
-	cases := map[string]struct{ method, target string }{
-		"delete": {http.MethodDelete, "/20181201/topics/ocid1.onstopic.oc1..x"},
-		"move":   {http.MethodPost, "/20181201/topics/ocid1.onstopic.oc1..x/actions/changeCompartment"},
-	}
-
-	for name, tc := range cases {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
-			r := httptest.NewRequest(tc.method, tc.target, strings.NewReader("{}"))
-			w := httptest.NewRecorder()
-			handler.ServeHTTP(w, r)
-
-			assert.Equal(t, http.StatusNotImplemented, w.Code, w.Body.String())
-		})
-	}
 }
 
 func TestDeleteUnknownTopic(t *testing.T) {
@@ -409,4 +382,20 @@ func TestListTopicsRejectsABadPageToken(t *testing.T) {
 		assert.Equal(t, http.StatusBadRequest, w.Code, token)
 		assert.Contains(t, w.Body.String(), "InvalidParameter", token)
 	}
+}
+
+// TestDeleteTopicWithoutARegistry: a server assembled without the operations
+// registry still serves the call, with no work request to poll.
+func TestDeleteTopicWithoutARegistry(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	f.handler = ocinotif.New(f.mock)
+
+	topic, err := f.mock.CreateTopic(t.Context(), notifdriver.TopicConfig{Name: "alerts"})
+	require.NoError(t, err)
+
+	w := f.do(http.MethodDelete, "/20181201/topics/"+topic.ID, nil)
+	assert.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+	assert.Empty(t, w.Header().Get(ocirest.HeaderWorkRequestID))
 }

@@ -8,6 +8,7 @@ import (
 	vcnprovider "github.com/stackshy/cloudemu/v2/providers/oci/vcn"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // Service gateways.
@@ -43,7 +44,8 @@ func (h *Handler) createServiceGateway(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	info, err := h.net.CreateVPCEndpoint(r.Context(), netdriver.VPCEndpointConfig{
+	ctx := scope.WithCompartment(r.Context(), req.CompartmentID)
+	info, err := h.net.CreateVPCEndpoint(ctx, netdriver.VPCEndpointConfig{
 		VPCID:        req.VCNID,
 		ServiceName:  req.Services[0].ServiceID,
 		EndpointType: vcnprovider.EndpointTypeGateway,
@@ -61,8 +63,6 @@ func (h *Handler) createServiceGateway(w http.ResponseWriter, r *http.Request) {
 		ocirest.WriteDriverError(w, r, err)
 		return
 	}
-
-	h.place(info.ID, req.CompartmentID)
 
 	ocirest.WriteJSON(w, r, http.StatusOK, h.toServiceGatewayResponse(info))
 }

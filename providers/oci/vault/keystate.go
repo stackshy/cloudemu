@@ -1,19 +1,25 @@
 package vault
 
 import (
+	"context"
+
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
 )
 
 // EnableKey returns a DISABLED key to ENABLED. Under AsyncSettle the key
 // reports ENABLING first.
-func (m *Mock) EnableKey(id, ifMatch string) (*KeyInfo, error) {
+//
+//cloudemu:operation workrequest
+func (m *Mock) EnableKey(_ context.Context, id, ifMatch string) (*KeyInfo, error) {
 	return m.switchKey(id, ifMatch, StateDisabled, StateEnabling, StateEnabled)
 }
 
 // DisableKey takes an ENABLED key out of use. Under AsyncSettle the key
 // reports DISABLING first.
-func (m *Mock) DisableKey(id, ifMatch string) (*KeyInfo, error) {
+//
+//cloudemu:operation workrequest
+func (m *Mock) DisableKey(_ context.Context, id, ifMatch string) (*KeyInfo, error) {
 	return m.switchKey(id, ifMatch, StateEnabled, StateDisabling, StateDisabled)
 }
 
@@ -100,7 +106,9 @@ func restoreKey(k *keyData) {
 // ScheduleKeyVersionDeletion marks one key version for deletion at the given
 // time, which must fall between 7 and 30 days out. The key's current version
 // is refused: the key would have nothing left to encrypt with.
-func (m *Mock) ScheduleKeyVersionDeletion(keyID, versionID, at, ifMatch string) (*KeyVersionInfo, error) {
+//
+//cloudemu:operation workrequest
+func (m *Mock) ScheduleKeyVersionDeletion(_ context.Context, keyID, versionID, at, ifMatch string) (*KeyVersionInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -145,7 +153,9 @@ func (m *Mock) setVersionDeletionLocked(id, when string) *KeyVersionInfo {
 
 // CancelKeyVersionDeletion returns a key version scheduled for deletion to
 // ENABLED.
-func (m *Mock) CancelKeyVersionDeletion(keyID, versionID, ifMatch string) (*KeyVersionInfo, error) {
+//
+//cloudemu:operation workrequest
+func (m *Mock) CancelKeyVersionDeletion(_ context.Context, keyID, versionID, ifMatch string) (*KeyVersionInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

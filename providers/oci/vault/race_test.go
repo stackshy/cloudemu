@@ -74,7 +74,7 @@ func TestConcurrentVersionWritesAndReads(t *testing.T) {
 		go func() {
 			defer wg.Done()
 
-			if _, err := m.CreateKeyVersion(s.KeyID); err != nil {
+			if _, err := m.CreateKeyVersion(t.Context(), s.KeyID); err != nil {
 				t.Errorf("CreateKeyVersion: %v", err)
 			}
 		}()
@@ -146,14 +146,14 @@ func TestConcurrentScheduleAndCancelDeletion(t *testing.T) {
 			defer wg.Done()
 
 			//nolint:errcheck // either order is legal; the test is for the race detector.
-			m.ScheduleOCISecretDeletion(s.ID, "", "")
+			m.ScheduleOCISecretDeletion(t.Context(), s.ID, "", "")
 		}()
 
 		go func() {
 			defer wg.Done()
 
 			//nolint:errcheck // either order is legal; the test is for the race detector.
-			m.CancelOCISecretDeletion(s.ID, "")
+			m.CancelOCISecretDeletion(t.Context(), s.ID, "")
 		}()
 
 		go func() {

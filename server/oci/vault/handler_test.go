@@ -17,9 +17,9 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/servetest/workrequests"
 	vaultprovider "github.com/stackshy/cloudemu/v2/providers/oci/vault"
 	ocivault "github.com/stackshy/cloudemu/v2/server/oci/vault"
-	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
@@ -37,7 +37,7 @@ type fixture struct {
 	t       *testing.T
 	handler *ocivault.Handler
 	mock    *vaultprovider.Mock
-	work    *workrequest.Store
+	work    *workrequests.Registry
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -49,9 +49,9 @@ func newFixture(t *testing.T) *fixture {
 		config.WithCompartmentID(compartment),
 	)
 	mock := vaultprovider.New(opts)
-	work := workrequest.New(opts)
+	work := workrequests.New(opts)
 
-	return &fixture{t: t, handler: ocivault.New(mock, work), mock: mock, work: work}
+	return &fixture{t: t, handler: ocivault.New(vaultprovider.NewAPI(mock, work.Chain, "vault")), mock: mock, work: work}
 }
 
 func (f *fixture) do(method, target string, body any) *httptest.ResponseRecorder {
@@ -69,7 +69,7 @@ func (f *fixture) do(method, target string, body any) *httptest.ResponseRecorder
 
 	r := httptest.NewRequest(method, target, reader)
 	w := httptest.NewRecorder()
-	f.handler.ServeHTTP(w, r)
+	workrequests.Serve(f.handler).ServeHTTP(w, r)
 
 	return w
 }
@@ -139,7 +139,7 @@ func (f *fixture) newSecret(vaultID, keyID, name, value string) string {
 }
 
 func TestMatches(t *testing.T) {
-	h := ocivault.New(vaultprovider.New(config.NewOptions()), nil)
+	h := ocivault.New(vaultprovider.New(config.NewOptions()))
 
 	tests := []struct {
 		name   string
@@ -196,10 +196,10 @@ func TestMatches(t *testing.T) {
 // A driver that implements only the portable interface gets a clean 501 rather
 // than a panic or a half-served response.
 func TestDriverWithoutExtrasIs501(t *testing.T) {
-	h := ocivault.New(portableOnly{}, nil)
+	h := ocivault.New(portableOnly{})
 
 	w := httptest.NewRecorder()
-	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/20180608/vaults?compartmentId="+compartment, nil))
+	workrequests.Serve(h).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/20180608/vaults?compartmentId="+compartment, nil))
 
 	assert.Equal(t, http.StatusNotImplemented, w.Code)
 	assert.Contains(t, w.Body.String(), "does not implement OCI Vault")
@@ -309,7 +309,7 @@ func TestMalformedBodyIsRejected(t *testing.T) {
 
 	r := httptest.NewRequest(http.MethodPost, "/20180608/vaults", bytes.NewReader([]byte("{")))
 	w := httptest.NewRecorder()
-	f.handler.ServeHTTP(w, r)
+	workrequests.Serve(f.handler).ServeHTTP(w, r)
 
 	assert.Equal(t, http.StatusBadRequest, w.Code)
 	assert.Equal(t, "InvalidParameter", decode(t, w)["code"])
@@ -1005,7 +1005,7 @@ type failingExtras struct {
 
 var errDriver = cerrors.New(cerrors.NotFound, "driver is unavailable")
 
-func (failingExtras) CreateVault(*vaultprovider.VaultSpec) (*vaultprovider.VaultInfo, error) {
+func (failingExtras) CreateVault(context.Context, *vaultprovider.VaultSpec) (*vaultprovider.VaultInfo, error) {
 	return nil, errDriver
 }
 func (failingExtras) GetVault(string) (*vaultprovider.VaultInfo, error) { return nil, errDriver }
@@ -1013,21 +1013,21 @@ func (failingExtras) ListVaults(string) ([]vaultprovider.VaultInfo, error) {
 	return nil, errDriver
 }
 
-func (failingExtras) UpdateVault(string, vaultprovider.Update) (*vaultprovider.VaultInfo, error) {
+func (failingExtras) UpdateVault(context.Context, string, vaultprovider.Update) (*vaultprovider.VaultInfo, error) {
 	return nil, errDriver
 }
 
-func (failingExtras) ScheduleVaultDeletion(string, string, string) (*vaultprovider.VaultInfo, error) {
+func (failingExtras) ScheduleVaultDeletion(context.Context, string, string, string) (*vaultprovider.VaultInfo, error) {
 	return nil, errDriver
 }
-func (failingExtras) CancelVaultDeletion(string, string) (*vaultprovider.VaultInfo, error) {
+func (failingExtras) CancelVaultDeletion(context.Context, string, string) (*vaultprovider.VaultInfo, error) {
 	return nil, errDriver
 }
-func (failingExtras) ChangeVaultCompartment(string, string, string) (string, error) {
+func (failingExtras) ChangeVaultCompartment(context.Context, string, string, string) (string, error) {
 	return "", errDriver
 }
 func (failingExtras) VaultIDByLabel(string) (string, bool) { return "", false }
-func (failingExtras) CreateKey(*vaultprovider.KeySpec) (*vaultprovider.KeyInfo, error) {
+func (failingExtras) CreateKey(context.Context, *vaultprovider.KeySpec) (*vaultprovider.KeyInfo, error) {
 	return nil, errDriver
 }
 func (failingExtras) GetKey(string) (*vaultprovider.KeyInfo, error) { return nil, errDriver }
@@ -1035,33 +1035,33 @@ func (failingExtras) ListKeys(string, string) ([]vaultprovider.KeyInfo, error) {
 	return nil, errDriver
 }
 
-func (failingExtras) UpdateKey(string, vaultprovider.Update) (*vaultprovider.KeyInfo, error) {
+func (failingExtras) UpdateKey(context.Context, string, vaultprovider.Update) (*vaultprovider.KeyInfo, error) {
 	return nil, errDriver
 }
 
-func (failingExtras) ScheduleKeyDeletion(string, string, string) (*vaultprovider.KeyInfo, error) {
+func (failingExtras) ScheduleKeyDeletion(context.Context, string, string, string) (*vaultprovider.KeyInfo, error) {
 	return nil, errDriver
 }
-func (failingExtras) CancelKeyDeletion(string, string) (*vaultprovider.KeyInfo, error) {
+func (failingExtras) CancelKeyDeletion(context.Context, string, string) (*vaultprovider.KeyInfo, error) {
 	return nil, errDriver
 }
-func (failingExtras) ChangeKeyCompartment(string, string, string) (string, error) {
+func (failingExtras) ChangeKeyCompartment(context.Context, string, string, string) (string, error) {
 	return "", errDriver
 }
-func (failingExtras) EnableKey(string, string) (*vaultprovider.KeyInfo, error) {
+func (failingExtras) EnableKey(context.Context, string, string) (*vaultprovider.KeyInfo, error) {
 	return nil, errDriver
 }
-func (failingExtras) DisableKey(string, string) (*vaultprovider.KeyInfo, error) {
+func (failingExtras) DisableKey(context.Context, string, string) (*vaultprovider.KeyInfo, error) {
 	return nil, errDriver
 }
-func (failingExtras) ScheduleKeyVersionDeletion(string, string, string, string) (
+func (failingExtras) ScheduleKeyVersionDeletion(context.Context, string, string, string, string) (
 	*vaultprovider.KeyVersionInfo, error) {
 	return nil, errDriver
 }
-func (failingExtras) CancelKeyVersionDeletion(string, string, string) (*vaultprovider.KeyVersionInfo, error) {
+func (failingExtras) CancelKeyVersionDeletion(context.Context, string, string, string) (*vaultprovider.KeyVersionInfo, error) {
 	return nil, errDriver
 }
-func (failingExtras) CreateKeyVersion(string) (*vaultprovider.KeyVersionInfo, error) {
+func (failingExtras) CreateKeyVersion(context.Context, string) (*vaultprovider.KeyVersionInfo, error) {
 	return nil, errDriver
 }
 
@@ -1072,7 +1072,7 @@ func (failingExtras) ListKeyVersions(string) ([]vaultprovider.KeyVersionInfo, er
 	return nil, errDriver
 }
 
-func (failingExtras) CreateOCISecret(*vaultprovider.SecretSpec) (*vaultprovider.SecretInfo, error) {
+func (failingExtras) CreateOCISecret(context.Context, *vaultprovider.SecretSpec) (*vaultprovider.SecretInfo, error) {
 	return nil, errDriver
 }
 func (failingExtras) GetOCISecret(string) (*vaultprovider.SecretInfo, error) { return nil, errDriver }
@@ -1080,18 +1080,18 @@ func (failingExtras) ListOCISecrets(string, string, string) ([]vaultprovider.Sec
 	return nil, errDriver
 }
 
-func (failingExtras) UpdateOCISecret(string, *vaultprovider.SecretUpdate) (
+func (failingExtras) UpdateOCISecret(context.Context, string, *vaultprovider.SecretUpdate) (
 	*vaultprovider.SecretInfo, error) {
 	return nil, errDriver
 }
 
-func (failingExtras) ScheduleOCISecretDeletion(string, string, string) (*vaultprovider.SecretInfo, error) {
+func (failingExtras) ScheduleOCISecretDeletion(context.Context, string, string, string) (*vaultprovider.SecretInfo, error) {
 	return nil, errDriver
 }
-func (failingExtras) CancelOCISecretDeletion(string, string) (*vaultprovider.SecretInfo, error) {
+func (failingExtras) CancelOCISecretDeletion(context.Context, string, string) (*vaultprovider.SecretInfo, error) {
 	return nil, errDriver
 }
-func (failingExtras) ChangeSecretCompartment(string, string, string) (string, error) {
+func (failingExtras) ChangeSecretCompartment(context.Context, string, string, string) (string, error) {
 	return "", errDriver
 }
 func (failingExtras) SecretCompartment(string) string { return "" }
@@ -1103,12 +1103,12 @@ func (failingExtras) GetOCISecretVersion(string, int64) (*vaultprovider.SecretVe
 	return nil, errDriver
 }
 
-func (failingExtras) ScheduleSecretVersionDeletion(string, int64, string, string) (
+func (failingExtras) ScheduleSecretVersionDeletion(context.Context, string, int64, string, string) (
 	*vaultprovider.SecretVersionInfo, error) {
 	return nil, errDriver
 }
 
-func (failingExtras) CancelSecretVersionDeletion(string, int64, string) (
+func (failingExtras) CancelSecretVersionDeletion(context.Context, string, int64, string) (
 	*vaultprovider.SecretVersionInfo, error) {
 	return nil, errDriver
 }
@@ -1148,7 +1148,7 @@ func (failingExtras) Verify(*vaultprovider.SignInput, []byte) (bool, error) { re
 // Every route surfaces a driver failure rather than swallowing it or writing a
 // half-formed success.
 func TestDriverErrorsAreSurfaced(t *testing.T) {
-	h := ocivault.New(failingExtras{}, workrequest.New(config.NewOptions()))
+	h := ocivault.New(failingExtras{})
 
 	tests := []struct {
 		name   string
@@ -1248,7 +1248,7 @@ func TestDriverErrorsAreSurfaced(t *testing.T) {
 			}
 
 			w := httptest.NewRecorder()
-			h.ServeHTTP(w, httptest.NewRequest(tc.method, tc.target, reader))
+			workrequests.Serve(h).ServeHTTP(w, httptest.NewRequest(tc.method, tc.target, reader))
 			assert.Equal(t, http.StatusNotFound, w.Code, w.Body.String())
 		})
 	}
@@ -1411,18 +1411,6 @@ func TestHandlerLevelInputRejections(t *testing.T) {
 	}
 }
 
-// Without a work request store the compartment moves cannot be served, and the
-// handler says so rather than moving the resource untracked.
-func TestChangeCompartmentWithoutWorkRequestsIs501(t *testing.T) {
-	h := ocivault.New(vaultprovider.New(config.NewOptions()), nil)
-
-	w := httptest.NewRecorder()
-	h.ServeHTTP(w, httptest.NewRequest(http.MethodPost,
-		"/20180608/vaults/v1/actions/changeCompartment", bytes.NewReader([]byte(`{"compartmentId":"c"}`))))
-
-	assert.Equal(t, http.StatusNotImplemented, w.Code, w.Body.String())
-}
-
 // Secrets management and KMS are separate OCI services sharing the /20180608
 // prefix, and they answer their deletion actions differently: a secret's is 204
 // with no body, a key's and a vault's are 200 carrying the entity. Pinned so
@@ -1468,7 +1456,7 @@ func (f *fixture) doOnHost(host, method, target string, body any) *httptest.Resp
 	req.Host = host
 
 	w := httptest.NewRecorder()
-	f.handler.ServeHTTP(w, req)
+	workrequests.Serve(f.handler).ServeHTTP(w, req)
 
 	return w
 }
@@ -1666,4 +1654,18 @@ func TestUpdateSecretRefusesKeyID(t *testing.T) {
 
 	w := f.do(http.MethodPut, "/20180608/secrets/"+secretID, map[string]any{"keyId": keyID})
 	assert.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+}
+
+// TestChangeVaultCompartmentWithoutARegistry: a server assembled without the operations
+// registry still serves the call, with no work request to poll.
+func TestChangeVaultCompartmentWithoutARegistry(t *testing.T) {
+	f := newFixture(t)
+	f.handler = ocivault.New(f.mock)
+
+	v, err := f.mock.CreateVault(t.Context(), &vaultprovider.VaultSpec{DisplayName: "v", CompartmentID: compartment})
+	require.NoError(t, err)
+
+	w := f.do(http.MethodPost, "/20180608/vaults/"+v.ID+"/actions/changeCompartment", map[string]any{"compartmentId": "c"})
+	assert.Less(t, w.Code, http.StatusBadRequest, w.Body.String())
+	assert.Empty(t, w.Header().Get(ocirest.HeaderWorkRequestID))
 }

@@ -9,6 +9,8 @@ import (
 )
 
 // CreateOCIIndex builds a secondary index from OCI's key list.
+//
+//cloudemu:operation workrequest
 func (m *Mock) CreateOCIIndex(
 	_ context.Context, compartmentID, nameOrID string, spec IndexSpec, ifNotExists bool,
 ) (*Index, error) {
@@ -82,6 +84,8 @@ func (m *Mock) ListOCIIndexes(_ context.Context, compartmentID, nameOrID, indexN
 
 // DeleteOCIIndex drops an index. isIfExists makes dropping a missing index a
 // no-op, as OCI's query parameter of that name does.
+//
+//cloudemu:operation workrequest
 func (m *Mock) DeleteOCIIndex(_ context.Context, compartmentID, nameOrID, indexName string, ifExists bool) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()

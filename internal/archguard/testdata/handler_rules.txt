@@ -165,6 +165,6 @@ server/oci/nosql	debt	G1	G1-def-server-rules	16
 server/oci/notifications	debt	G1	G1-def-server-rules	11
 server/oci/objectstorage	debt	G1	G1-def-server-rules	23
 server/oci/vault	debt	G1	G1-def-server-rules	32
-server/oci/vcn	debt	G1	G1-def-server-rules	43
+server/oci/vcn	debt	G1	G1-def-server-rules	42
 server/oci/workrequest	debt	G1	G1-def-server-rules
 server/openshift/ocm	debt	G1	G1-def-server-rules	2

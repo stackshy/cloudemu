@@ -4,8 +4,8 @@ import (
 	"net/http"
 
 	ocicompute "github.com/stackshy/cloudemu/v2/providers/oci/compute"
-	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 func (h *Handler) bootVolumeOps() crud {
@@ -42,7 +42,8 @@ func (h *Handler) createBootVolume(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	bv, err := h.extras.CreateBootVolume(r.Context(), ocicompute.BootVolume{
+	ctx := scope.WithCompartment(r.Context(), req.CompartmentID)
+	bv, err := h.extras.CreateBootVolume(ctx, ocicompute.BootVolume{
 		AvailabilityDomain: req.AvailabilityDomain,
 		DisplayName:        req.DisplayName,
 		SizeInGBs:          req.SizeInGBs,
@@ -55,8 +56,7 @@ func (h *Handler) createBootVolume(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.place(bv.ID, req.CompartmentID)
-	h.accept(w, "CREATE_BOOT_VOLUME", req.CompartmentID, "bootvolume", workrequest.ActionCreated, bv.ID)
+	ocirest.AcceptWorkRequest(w, r)
 	ocirest.WriteJSON(w, r, http.StatusOK, h.toBootVolumeResponse(bv))
 }
 
@@ -103,14 +103,14 @@ func (h *Handler) updateBootVolume(w http.ResponseWriter, r *http.Request, id st
 }
 
 func (h *Handler) deleteBootVolume(w http.ResponseWriter, r *http.Request, id string) {
-	compartmentID := h.compartmentOf(id)
+	ctx := scope.WithCompartment(r.Context(), h.compartmentOf(id))
 
-	if err := h.extras.DeleteBootVolume(r.Context(), id); err != nil {
+	if err := h.extras.DeleteBootVolume(ctx, id); err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
 	}
 
-	h.accept(w, "DELETE_BOOT_VOLUME", compartmentID, "bootvolume", workrequest.ActionDeleted, id)
+	ocirest.AcceptWorkRequest(w, r)
 	ocirest.WriteJSON(w, r, http.StatusNoContent, nil)
 }
 
@@ -162,9 +162,7 @@ func (h *Handler) attachBootVolume(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	compartmentID := h.compartmentOf(req.InstanceID)
-	h.place(att.ID, compartmentID)
-	h.accept(w, "ATTACH_BOOT_VOLUME", compartmentID, "bootvolumeattachment", workrequest.ActionCreated, att.ID)
+	ocirest.AcceptWorkRequest(w, r)
 	ocirest.WriteJSON(w, r, http.StatusOK, h.toBootVolumeAttachmentResponse(att))
 }
 
@@ -197,14 +195,14 @@ func (h *Handler) getBootVolumeAttachment(w http.ResponseWriter, r *http.Request
 }
 
 func (h *Handler) detachBootVolume(w http.ResponseWriter, r *http.Request, id string) {
-	compartmentID := h.compartmentOf(id)
+	ctx := scope.WithCompartment(r.Context(), h.compartmentOf(id))
 
-	if err := h.extras.DetachBootVolume(r.Context(), id); err != nil {
+	if err := h.extras.DetachBootVolume(ctx, id); err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
 	}
 
-	h.accept(w, "DETACH_BOOT_VOLUME", compartmentID, "bootvolumeattachment", workrequest.ActionDeleted, id)
+	ocirest.AcceptWorkRequest(w, r)
 	ocirest.WriteJSON(w, r, http.StatusNoContent, nil)
 }
 

@@ -85,14 +85,15 @@ func (m *Mock) seedImages() {
 			SizeInMBs:   defaultImageSizeMBs,
 			Platform:    true,
 		})
-		m.record(id)
+		m.record(id, m.opts.CompartmentID)
 	}
 }
 
 // CreateImage captures a custom image from an instance.
 //
+//cloudemu:operation workrequest
 //nolint:gocritic // hugeParam: the driver interface fixes the signature.
-func (m *Mock) CreateImage(_ context.Context, cfg driver.ImageConfig) (*driver.ImageInfo, error) {
+func (m *Mock) CreateImage(ctx context.Context, cfg driver.ImageConfig) (*driver.ImageInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -122,7 +123,7 @@ func (m *Mock) CreateImage(_ context.Context, cfg driver.ImageConfig) (*driver.I
 	}
 
 	m.images.Set(id, img)
-	m.record(id)
+	m.record(id, m.callCompartment(ctx))
 
 	info := toImageInfo(img)
 
@@ -131,6 +132,8 @@ func (m *Mock) CreateImage(_ context.Context, cfg driver.ImageConfig) (*driver.I
 
 // DeregisterImage deletes an image. OCI's own platform images cannot be
 // deleted.
+//
+//cloudemu:operation workrequest
 func (m *Mock) DeregisterImage(_ context.Context, id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()

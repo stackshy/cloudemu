@@ -7,6 +7,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	vcnprovider "github.com/stackshy/cloudemu/v2/providers/oci/vcn"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // Local peering gateways.
@@ -78,14 +79,13 @@ func (h *Handler) createLPG(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	info, err := h.extras.CreateLocalPeeringGateway(r.Context(), req.VCNID,
+	ctx := scope.WithCompartment(r.Context(), req.CompartmentID)
+	info, err := h.extras.CreateLocalPeeringGateway(ctx, req.VCNID,
 		withInternal(req.FreeformTags, tagDisplayName, req.DisplayName, tagRouteTable, req.RouteTableID))
 	if err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
 	}
-
-	h.place(info.ID, req.CompartmentID)
 
 	ocirest.WriteJSON(w, r, http.StatusOK, h.toLPGResponse(info))
 }

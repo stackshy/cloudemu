@@ -36,7 +36,6 @@ import (
 
 	nosqlprovider "github.com/stackshy/cloudemu/v2/providers/oci/nosql"
 	"github.com/stackshy/cloudemu/v2/server"
-	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
@@ -57,21 +56,6 @@ const (
 	actionChangeCompartment = "changeCompartment"
 	queryPrepare            = "prepare"
 	querySummarize          = "summarize"
-)
-
-// Work request operation types the asynchronous mutations record. NoSQL's
-// OperationTypeEnum has no index or compartment entries; those report as
-// UPDATE_TABLE.
-const (
-	opCreateTable = "CREATE_TABLE"
-	opUpdateTable = "UPDATE_TABLE"
-	opDeleteTable = "DELETE_TABLE"
-)
-
-// Entity types a work request reports against.
-const (
-	entityTable = "table"
-	entityIndex = "index"
 )
 
 // ListTables sort keys, sort orders and lifecycle states, as the SDK's
@@ -113,8 +97,8 @@ type Extras interface {
 	UpdateOCITable(
 		ctx context.Context, compartmentID, nameOrID string, upd nosqlprovider.TableUpdate,
 	) (*nosqlprovider.Table, error)
-	DeleteOCITable(ctx context.Context, compartmentID, nameOrID string) error
-	ChangeOCITableCompartment(ctx context.Context, compartmentID, nameOrID, toCompartmentID string) error
+	DeleteOCITable(ctx context.Context, compartmentID, nameOrID string, ifExists bool) (*nosqlprovider.Table, error)
+	ChangeOCITableCompartment(ctx context.Context, compartmentID, nameOrID, toCompartmentID string) (*nosqlprovider.Table, error)
 
 	CreateOCIIndex(
 		ctx context.Context, compartmentID, nameOrID string, spec nosqlprovider.IndexSpec, ifNotExists bool,
@@ -136,7 +120,6 @@ type Extras interface {
 // Handler serves OCI NoSQL Database against a database driver.
 type Handler struct {
 	extras            Extras
-	work              *workrequest.Store
 	compartmentExists func(id string) bool
 }
 
@@ -159,10 +142,10 @@ func (h *Handler) requireCompartment(w http.ResponseWriter, r *http.Request, com
 
 // New returns a NoSQL handler. work records the asynchronous table and index
 // mutations; a nil store leaves those paths unserved.
-func New(db dbdriver.Database, work *workrequest.Store) *Handler {
+func New(db dbdriver.Database) *Handler {
 	extras, _ := db.(Extras)
 
-	return &Handler{extras: extras, work: work}
+	return &Handler{extras: extras}
 }
 
 // route is a parsed NoSQL path.
@@ -289,23 +272,10 @@ func methodNotAllowed(w http.ResponseWriter, r *http.Request) {
 	ocirest.WriteError(w, r, http.StatusMethodNotAllowed, codeMethodNotAllowed, "method not allowed")
 }
 
-// accepted records a work request for an asynchronous mutation and answers
-// 202, which is what an SDK waiter polls on.
-func (h *Handler) accepted(w http.ResponseWriter, r *http.Request, operation, compartmentID string, res workrequest.Resource) {
-	id := h.work.Accept(operation, compartmentID, res)
-
-	ocirest.SetWorkRequestID(w, id)
+// accepted answers 202 with the work request an SDK waiter polls on.
+func accepted(w http.ResponseWriter, r *http.Request) {
+	ocirest.AcceptWorkRequest(w, r)
 	ocirest.WriteJSON(w, r, http.StatusAccepted, nil)
-}
-
-// requireWorkRequests reports whether the asynchronous paths can be served.
-func (h *Handler) requireWorkRequests(w http.ResponseWriter, r *http.Request) bool {
-	if h.work == nil {
-		ocirest.WriteError(w, r, http.StatusNotImplemented, codeNotImplemented, "work requests are not configured")
-		return false
-	}
-
-	return true
 }
 
 // parsePath splits /{version}/{collection}[/{id}[/{sub}[/{name}]]].

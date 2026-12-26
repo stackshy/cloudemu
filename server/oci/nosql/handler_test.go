@@ -14,9 +14,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/servetest/workrequests"
 	nosqlprovider "github.com/stackshy/cloudemu/v2/providers/oci/nosql"
 	ocinosql "github.com/stackshy/cloudemu/v2/server/oci/nosql"
-	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
@@ -42,10 +42,10 @@ func newHandler(t *testing.T) (*ocinosql.Handler, *nosqlprovider.Mock) {
 	)
 	mock := nosqlprovider.New(opts)
 
-	return ocinosql.New(mock, workrequest.New(opts)), mock
+	return ocinosql.New(nosqlprovider.NewAPI(mock, workrequests.New(opts).Chain, "nosql")), mock
 }
 
-func do(t *testing.T, h http.Handler, method, target string, body any) *httptest.ResponseRecorder {
+func do(t *testing.T, h *ocinosql.Handler, method, target string, body any) *httptest.ResponseRecorder {
 	t.Helper()
 
 	var reader io.Reader
@@ -58,13 +58,13 @@ func do(t *testing.T, h http.Handler, method, target string, body any) *httptest
 	}
 
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(method, target, reader))
+	workrequests.Serve(h).ServeHTTP(rec, httptest.NewRequest(method, target, reader))
 
 	return rec
 }
 
 // createTable puts a users table in compartmentA and returns its OCID.
-func createTable(t *testing.T, h http.Handler) string {
+func createTable(t *testing.T, h *ocinosql.Handler) string {
 	t.Helper()
 
 	rec := do(t, h, http.MethodPost, "/20190828/tables", map[string]any{
@@ -130,7 +130,7 @@ func TestMatches(t *testing.T) {
 // TestDriverWithoutExtrasIsNotImplemented covers the consumer-side capability
 // contract: a database driver that is not the OCI mock gets a clean 501.
 func TestDriverWithoutExtrasIsNotImplemented(t *testing.T) {
-	h := ocinosql.New(plainDriver{}, workrequest.New(config.NewOptions()))
+	h := ocinosql.New(plainDriver{})
 
 	rec := do(t, h, http.MethodGet, "/20190828/tables?compartmentId="+compartmentA, nil)
 
@@ -146,8 +146,8 @@ func TestDriverWithoutExtrasIsNotImplemented(t *testing.T) {
 // 202 plus an opc-work-request-id an SDK waiter can poll.
 func TestCreateTableRecordsWorkRequest(t *testing.T) {
 	opts := config.NewOptions(config.WithRegion("us-ashburn-1"), config.WithCompartmentID(compartmentA))
-	store := workrequest.New(opts)
-	h := ocinosql.New(nosqlprovider.New(opts), store)
+	store := workrequests.New(opts)
+	h := ocinosql.New(nosqlprovider.NewAPI(nosqlprovider.New(opts), store.Chain, "nosql"))
 
 	rec := do(t, h, http.MethodPost, "/20190828/tables", map[string]any{
 		"compartmentId": compartmentA,
@@ -167,7 +167,7 @@ func TestCreateTableRecordsWorkRequest(t *testing.T) {
 	assert.Equal(t, compartmentA, wr.CompartmentID)
 	require.Len(t, wr.Resources, 1)
 	assert.Equal(t, "table", wr.Resources[0].EntityType)
-	assert.Equal(t, workrequest.ActionCreated, wr.Resources[0].ActionType)
+	assert.Equal(t, "CREATED", wr.Resources[0].ActionType)
 	assert.Contains(t, wr.Resources[0].Identifier, "ocid1.nosqltable.")
 }
 
@@ -791,17 +791,20 @@ func TestChangeCompartmentRequiresDestination(t *testing.T) {
 	assert.Contains(t, body.Message, "toCompartmentId is required")
 }
 
-func TestWorkRequestsUnconfiguredIsNotImplemented(t *testing.T) {
-	h := ocinosql.New(nosqlprovider.New(config.NewOptions()), nil)
+// TestCreateTableWithoutARegistry: a server assembled without the operations
+// registry still serves the call, with no work request to poll.
+func TestCreateTableWithoutARegistry(t *testing.T) {
+	h := ocinosql.New(nosqlprovider.New(config.NewOptions()))
 
 	rec := do(t, h, http.MethodPost, "/20190828/tables", map[string]any{
 		"compartmentId": compartmentA,
 		"name":          "users",
 		"ddlStatement":  usersDDL,
-		"tableLimits":   map[string]any{"capacityMode": "ON_DEMAND"},
+		"tableLimits":   map[string]any{"capacityMode": "ON_DEMAND", "maxStorageInGBs": 1},
 	})
 
-	assert.Equal(t, http.StatusNotImplemented, rec.Code)
+	assert.Equal(t, http.StatusAccepted, rec.Code, rec.Body.String())
+	assert.Empty(t, rec.Header().Get(ocirest.HeaderWorkRequestID))
 }
 
 // plainDriver is a database driver that does not implement the OCI capability.
@@ -932,34 +935,6 @@ func TestChangeCompartmentScopesFromCompartment(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, got.Code)
 }
 
-// TestAsyncPathsNeedWorkRequests: every mutation real OCI runs asynchronously
-// reports the missing work request store rather than half-serving the request.
-func TestAsyncPathsNeedWorkRequests(t *testing.T) {
-	h := ocinosql.New(nosqlprovider.New(config.NewOptions()), nil)
-
-	tests := []struct {
-		name   string
-		method string
-		target string
-	}{
-		{name: "update table", method: http.MethodPut, target: "/20190828/tables/users"},
-		{name: "delete table", method: http.MethodDelete, target: "/20190828/tables/users"},
-		{name: "create index", method: http.MethodPost, target: "/20190828/tables/users/indexes"},
-		{name: "delete index", method: http.MethodDelete, target: "/20190828/tables/users/indexes/byName"},
-		{
-			name: "change compartment", method: http.MethodPost,
-			target: "/20190828/tables/users/actions/changeCompartment",
-		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			rec := do(t, h, tc.method, tc.target, map[string]any{})
-			assert.Equal(t, http.StatusNotImplemented, rec.Code)
-		})
-	}
-}
-
 // TestMalformedBodies refuses a body that is not the JSON the route models.
 func TestMalformedBodies(t *testing.T) {
 	h, _ := newHandler(t)
@@ -984,7 +959,7 @@ func TestMalformedBodies(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			rec := httptest.NewRecorder()
-			h.ServeHTTP(rec, httptest.NewRequest(tc.method, tc.target, strings.NewReader("{")))
+			workrequests.Serve(h).ServeHTTP(rec, httptest.NewRequest(tc.method, tc.target, strings.NewReader("{")))
 
 			assert.Equal(t, http.StatusBadRequest, rec.Code)
 		})
@@ -1307,8 +1282,8 @@ func TestDeleteTableIsIfExists(t *testing.T) {
 // UPDATE_CONFIGURATION; index and compartment changes report UPDATE_TABLE.
 func TestWorkRequestOperationTypesAreInTheNoSQLEnum(t *testing.T) {
 	opts := config.NewOptions(config.WithRegion("us-ashburn-1"), config.WithCompartmentID(compartmentA))
-	work := workrequest.New(opts)
-	h := ocinosql.New(nosqlprovider.New(opts), work)
+	work := workrequests.New(opts)
+	h := ocinosql.New(nosqlprovider.NewAPI(nosqlprovider.New(opts), work.Chain, "nosql"))
 
 	createTable(t, h)
 
@@ -1469,7 +1444,7 @@ func TestLongValuesAreExactOverTheWire(t *testing.T) {
 	require.Equal(t, http.StatusAccepted, rec.Code, rec.Body.String())
 
 	put := httptest.NewRecorder()
-	h.ServeHTTP(put, httptest.NewRequest(http.MethodPut, "/20190828/tables/ids/rows", strings.NewReader(
+	workrequests.Serve(h).ServeHTTP(put, httptest.NewRequest(http.MethodPut, "/20190828/tables/ids/rows", strings.NewReader(
 		`{"compartmentId":"`+compartmentA+`","value":{"id":9007199254740993,"v":"x"}}`)))
 	require.Equal(t, http.StatusOK, put.Code, put.Body.String())
 
@@ -1524,7 +1499,7 @@ func TestListTablesSortAndLifecycleState(t *testing.T) {
 	clock := config.NewFakeClock(time.Date(2026, 8, 21, 12, 0, 0, 0, time.UTC))
 	opts := config.NewOptions(config.WithClock(clock), config.WithRegion("us-ashburn-1"),
 		config.WithCompartmentID(compartmentA))
-	h := ocinosql.New(nosqlprovider.New(opts), workrequest.New(opts))
+	h := ocinosql.New(nosqlprovider.NewAPI(nosqlprovider.New(opts), workrequests.New(opts).Chain, "nosql"))
 
 	for _, name := range []string{"b", "c", "a"} {
 		rec := do(t, h, http.MethodPost, "/20190828/tables", map[string]any{
@@ -1638,7 +1613,7 @@ func TestRowDefaultsAndRangesOverTheWire(t *testing.T) {
 	assert.Contains(t, rec.Body.String(), `column \"k\" is missing`)
 
 	put := httptest.NewRecorder()
-	h.ServeHTTP(put, httptest.NewRequest(http.MethodPut, "/20190828/tables/notes/rows", strings.NewReader(
+	workrequests.Serve(h).ServeHTTP(put, httptest.NewRequest(http.MethodPut, "/20190828/tables/notes/rows", strings.NewReader(
 		`{"compartmentId":"`+compartmentA+`","value":{"id":9223372036854775808}}`)))
 	require.Equal(t, http.StatusBadRequest, put.Code, put.Body.String())
 }

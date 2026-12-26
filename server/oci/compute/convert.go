@@ -36,20 +36,6 @@ const (
 // launchModeParavirtualized is the launch mode CloudEmu's images report.
 const launchModeParavirtualized = "PARAVIRTUALIZED"
 
-// ocidPrefixParts is the number of dot-separated segments before an OCID's
-// resource type.
-const ocidPrefixParts = 2
-
-// ocidType returns the resource type segment of an OCID.
-func ocidType(id string) string {
-	parts := strings.SplitN(id, ".", ocidPrefixParts+1)
-	if len(parts) <= ocidPrefixParts {
-		return ""
-	}
-
-	return parts[1]
-}
-
 // instanceLifecycle maps a portable instance state onto OCI's.
 func instanceLifecycle(state string) string {
 	switch state {

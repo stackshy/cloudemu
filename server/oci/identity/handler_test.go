@@ -12,12 +12,12 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/servetest/workrequests"
 	gcpiam "github.com/stackshy/cloudemu/v2/providers/gcp/iam"
 	ociprovider "github.com/stackshy/cloudemu/v2/providers/oci"
 	ociidentity "github.com/stackshy/cloudemu/v2/providers/oci/identity"
 	ociserver "github.com/stackshy/cloudemu/v2/server/oci"
 	"github.com/stackshy/cloudemu/v2/server/oci/identity"
-	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
@@ -40,16 +40,14 @@ var (
 	_ iamdriver.OCIAPIKeys       = (*ociidentity.Mock)(nil)
 )
 
-func newHandler(drv iamdriver.IAM) *identity.Handler {
-	opts := config.NewOptions()
-
-	return identity.New(drv, workrequest.New(opts))
+func newHandler(mock *ociidentity.Mock) *identity.Handler {
+	return identity.New(ociidentity.NewAPI(mock, workrequests.New(config.NewOptions()).Chain, "identity"))
 }
 
 func newServer(t *testing.T) *httptest.Server {
 	t.Helper()
 
-	ts := httptest.NewServer(newHandler(ociidentity.New(config.NewOptions())))
+	ts := httptest.NewServer(workrequests.Serve(newHandler(ociidentity.New(config.NewOptions()))))
 	t.Cleanup(ts.Close)
 
 	return ts
@@ -534,7 +532,7 @@ func TestRequestIDIsEchoed(t *testing.T) {
 func TestDriverWithoutTheOCICapabilities(t *testing.T) {
 	// The GCP IAM mock satisfies driver.IAM but models none of the OCI-shaped
 	// capabilities, so every endpoint answers 501 rather than a wrong shape.
-	ts := httptest.NewServer(newHandler(gcpiam.New(config.NewOptions())))
+	ts := httptest.NewServer(identity.New(gcpiam.New(config.NewOptions())))
 	defer ts.Close()
 
 	for _, path := range []string{usersPath, "/20160918/groups", "/20160918/userGroupMemberships",
@@ -611,7 +609,7 @@ func TestMalformedPathIsRejected(t *testing.T) {
 	h := newHandler(ociidentity.New(config.NewOptions()))
 	rec := httptest.NewRecorder()
 
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/20160918/users/a/b", nil))
+	workrequests.Serve(h).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/20160918/users/a/b", nil))
 
 	assert.Equal(t, http.StatusBadRequest, rec.Code)
 }

@@ -10,9 +10,9 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	ocicompute "github.com/stackshy/cloudemu/v2/providers/oci/compute"
-	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // Instance actions OCI accepts on POST /instances/{id}?action=<action>.
@@ -85,21 +85,21 @@ func (h *Handler) launchInstance(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	instances, err := h.compute.RunInstances(r.Context(), launchConfig(&req, imageID, source), 1)
+	ctx := scope.WithCompartment(r.Context(), req.CompartmentID)
+	instances, err := h.compute.RunInstances(ctx, launchConfig(&req, imageID, source), 1)
 	if err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
 	}
 
 	inst := &instances[0]
-	h.placeInstance(inst.ID, req.CompartmentID)
 
 	if err := h.extras.SetInstanceDetails(inst.ID, launchDetails(&req, imageID, source)); err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
 	}
 
-	h.accept(w, "LAUNCH_INSTANCE", req.CompartmentID, "instance", workrequest.ActionCreated, inst.ID)
+	ocirest.AcceptWorkRequest(w, r)
 	ocirest.WriteJSON(w, r, http.StatusOK, h.toInstanceResponse(inst))
 }
 
@@ -189,7 +189,7 @@ func launchConfig(
 		ImageID:      imageID,
 		InstanceType: req.Shape,
 		Tags: withInternal(req.FreeformTags, tagDisplayName, req.DisplayName,
-			ocicompute.TagBootVolumeSizeInGBs, bootSize, ocicompute.TagCompartmentID, req.CompartmentID),
+			ocicompute.TagBootVolumeSizeInGBs, bootSize),
 		SubnetID: launchSubnet(req),
 		UserData: req.Metadata["user_data"],
 		Priority: "Regular",
@@ -421,7 +421,7 @@ func (h *Handler) updateInstance(w http.ResponseWriter, r *http.Request, id stri
 		return
 	}
 
-	h.accept(w, "UPDATE_INSTANCE", h.compartmentOf(id), "instance", workrequest.ActionUpdated, id)
+	ocirest.AcceptWorkRequest(w, r)
 	ocirest.WriteJSON(w, r, http.StatusOK, h.toInstanceResponse(updated))
 }
 
@@ -505,7 +505,7 @@ func (h *Handler) instanceAction(w http.ResponseWriter, r *http.Request, id stri
 		return
 	}
 
-	if err := run(r.Context(), []string{id}); err != nil {
+	if err := run(r.Context(), id); err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
 	}
@@ -516,21 +516,27 @@ func (h *Handler) instanceAction(w http.ResponseWriter, r *http.Request, id stri
 		return
 	}
 
-	h.accept(w, "INSTANCE_ACTION_"+action, h.compartmentOf(id), "instance", workrequest.ActionUpdated, id)
+	ocirest.AcceptWorkRequest(w, r)
 	ocirest.WriteJSON(w, r, http.StatusOK, h.toInstanceResponse(inst))
 }
 
 // actionFor maps an OCI instance action onto the driver call that performs it.
-// SOFTSTOP and SOFTRESET differ from STOP and RESET only in asking the guest
-// first, which a mock with no guest cannot distinguish.
-func (h *Handler) actionFor(action string) (func(context.Context, []string) error, bool) {
+func (h *Handler) actionFor(action string) (func(context.Context, string) error, bool) {
+	one := func(run func(context.Context, []string) error) (func(context.Context, string) error, bool) {
+		return func(ctx context.Context, id string) error { return run(ctx, []string{id}) }, true
+	}
+
 	switch action {
 	case actionStart:
-		return h.compute.StartInstances, true
-	case actionStop, actionSoftStop:
-		return h.compute.StopInstances, true
-	case actionReset, actionSoftReset:
-		return h.compute.RebootInstances, true
+		return one(h.compute.StartInstances)
+	case actionStop:
+		return one(h.compute.StopInstances)
+	case actionReset:
+		return one(h.compute.RebootInstances)
+	case actionSoftStop:
+		return h.extras.SoftStopInstance, true
+	case actionSoftReset:
+		return h.extras.SoftResetInstance, true
 	default:
 		return nil, false
 	}
@@ -538,14 +544,14 @@ func (h *Handler) actionFor(action string) (func(context.Context, []string) erro
 
 func (h *Handler) terminateInstance(w http.ResponseWriter, r *http.Request, id string) {
 	preserve := r.URL.Query().Get("preserveBootVolume") == "true"
-	compartmentID := h.compartmentOf(id)
+	ctx := scope.WithCompartment(r.Context(), h.compartmentOf(id))
 
-	if err := h.extras.TerminateInstance(r.Context(), id, preserve); err != nil {
+	if err := h.extras.TerminateInstance(ctx, id, preserve); err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
 	}
 
-	h.accept(w, "TERMINATE_INSTANCE", compartmentID, "instance", workrequest.ActionDeleted, id)
+	ocirest.AcceptWorkRequest(w, r)
 	ocirest.WriteJSON(w, r, http.StatusNoContent, nil)
 }
 

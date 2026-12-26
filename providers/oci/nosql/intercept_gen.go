@@ -9,6 +9,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/features/intercept"
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/database/driver"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
@@ -52,7 +53,7 @@ func (a *API) BatchPutItems(ctx context.Context, table string, items []map[strin
 		func(ctx context.Context) error { return a.Mock.BatchPutItems(ctx, table, items) })
 }
 
-func (a *API) ChangeOCITableCompartment(ctx context.Context, compartmentID string, nameOrID string, toCompartmentID string) error {
+func (a *API) ChangeOCITableCompartment(ctx context.Context, compartmentID string, nameOrID string, toCompartmentID string) (*Table, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -60,12 +61,15 @@ func (a *API) ChangeOCITableCompartment(ctx context.Context, compartmentID strin
 		return a.Mock.ChangeOCITableCompartment(ctx, compartmentID, nameOrID, toCompartmentID)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "ChangeOCITableCompartment", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "ChangeOCITableCompartment", CanFail: true, OpKind: "workrequest"},
 		func() map[string]any {
 			return map[string]any{"compartmentID": compartmentID, "nameOrID": nameOrID, "toCompartmentID": toCompartmentID}
 		},
-		func(ctx context.Context) error {
+		func(ctx context.Context) (*Table, error) {
 			return a.Mock.ChangeOCITableCompartment(ctx, compartmentID, nameOrID, toCompartmentID)
+		},
+		func(ctx context.Context, out *Table) (opdriver.Start, bool) {
+			return a.Mock.changeOCITableCompartmentOperation(ctx, compartmentID, nameOrID, toCompartmentID, out)
 		})
 }
 
@@ -90,12 +94,15 @@ func (a *API) CreateOCIIndex(ctx context.Context, compartmentID string, nameOrID
 		return a.Mock.CreateOCIIndex(ctx, compartmentID, nameOrID, spec, ifNotExists)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "CreateOCIIndex", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "CreateOCIIndex", CanFail: true, OpKind: "workrequest"},
 		func() map[string]any {
 			return map[string]any{"compartmentID": compartmentID, "nameOrID": nameOrID, "spec": spec, "ifNotExists": ifNotExists}
 		},
 		func(ctx context.Context) (*Index, error) {
 			return a.Mock.CreateOCIIndex(ctx, compartmentID, nameOrID, spec, ifNotExists)
+		},
+		func(ctx context.Context, out *Index) (opdriver.Start, bool) {
+			return a.Mock.createOCIIndexOperation(ctx, compartmentID, nameOrID, spec, ifNotExists, out)
 		})
 }
 
@@ -107,9 +114,12 @@ func (a *API) CreateOCITable(ctx context.Context, spec TableSpec) (*Table, error
 		return a.Mock.CreateOCITable(ctx, spec)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "CreateOCITable", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "CreateOCITable", CanFail: true, OpKind: "workrequest"},
 		func() map[string]any { return map[string]any{"spec": spec} },
-		func(ctx context.Context) (*Table, error) { return a.Mock.CreateOCITable(ctx, spec) })
+		func(ctx context.Context) (*Table, error) { return a.Mock.CreateOCITable(ctx, spec) },
+		func(ctx context.Context, out *Table) (opdriver.Start, bool) {
+			return a.Mock.createOCITableOperation(ctx, spec, out)
+		})
 }
 
 func (a *API) CreateTable(ctx context.Context, cfg driver.TableConfig) error {
@@ -159,12 +169,15 @@ func (a *API) DeleteOCIIndex(ctx context.Context, compartmentID string, nameOrID
 		return a.Mock.DeleteOCIIndex(ctx, compartmentID, nameOrID, indexName, ifExists)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "DeleteOCIIndex", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "DeleteOCIIndex", CanFail: true, OpKind: "workrequest"},
 		func() map[string]any {
 			return map[string]any{"compartmentID": compartmentID, "nameOrID": nameOrID, "indexName": indexName, "ifExists": ifExists}
 		},
 		func(ctx context.Context) error {
 			return a.Mock.DeleteOCIIndex(ctx, compartmentID, nameOrID, indexName, ifExists)
+		},
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.deleteOCIIndexOperation(ctx, compartmentID, nameOrID, indexName, ifExists)
 		})
 }
 
@@ -183,17 +196,24 @@ func (a *API) DeleteOCIRow(ctx context.Context, compartmentID string, nameOrID s
 		func(ctx context.Context) (bool, error) { return a.Mock.DeleteOCIRow(ctx, compartmentID, nameOrID, key) })
 }
 
-func (a *API) DeleteOCITable(ctx context.Context, compartmentID string, nameOrID string) error {
+func (a *API) DeleteOCITable(ctx context.Context, compartmentID string, nameOrID string, ifExists bool) (*Table, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
 	if a.chain == nil {
-		return a.Mock.DeleteOCITable(ctx, compartmentID, nameOrID)
+		return a.Mock.DeleteOCITable(ctx, compartmentID, nameOrID, ifExists)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "DeleteOCITable", CanFail: true},
-		func() map[string]any { return map[string]any{"compartmentID": compartmentID, "nameOrID": nameOrID} },
-		func(ctx context.Context) error { return a.Mock.DeleteOCITable(ctx, compartmentID, nameOrID) })
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "DeleteOCITable", CanFail: true, OpKind: "workrequest"},
+		func() map[string]any {
+			return map[string]any{"compartmentID": compartmentID, "nameOrID": nameOrID, "ifExists": ifExists}
+		},
+		func(ctx context.Context) (*Table, error) {
+			return a.Mock.DeleteOCITable(ctx, compartmentID, nameOrID, ifExists)
+		},
+		func(ctx context.Context, out *Table) (opdriver.Start, bool) {
+			return a.Mock.deleteOCITableOperation(ctx, compartmentID, nameOrID, ifExists, out)
+		})
 }
 
 func (a *API) DeleteTable(ctx context.Context, name string) error {
@@ -525,12 +545,15 @@ func (a *API) UpdateOCITable(ctx context.Context, compartmentID string, nameOrID
 		return a.Mock.UpdateOCITable(ctx, compartmentID, nameOrID, upd)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "UpdateOCITable", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "UpdateOCITable", CanFail: true, OpKind: "workrequest"},
 		func() map[string]any {
 			return map[string]any{"compartmentID": compartmentID, "nameOrID": nameOrID, "upd": upd}
 		},
 		func(ctx context.Context) (*Table, error) {
 			return a.Mock.UpdateOCITable(ctx, compartmentID, nameOrID, upd)
+		},
+		func(ctx context.Context, out *Table) (opdriver.Start, bool) {
+			return a.Mock.updateOCITableOperation(ctx, compartmentID, nameOrID, upd, out)
 		})
 }
 

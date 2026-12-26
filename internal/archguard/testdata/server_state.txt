@@ -131,10 +131,6 @@ server/azure/resourcegroups.Handler.ops	debt	C1	WS2-15
 server/azure/resourcegroups.Handler.opsMu	debt	C1	WS2-15
 server/gcp/lro.Registry.mu	debt	C1	WS2-09
 server/gcp/lro.Registry.ops	debt	C1	WS2-09
-server/oci/workrequest.Store.mu	debt	C1	WS2-14
-server/oci/workrequest.Store.order	debt	C1	WS2-14
-server/oci/workrequest.Store.requests	debt	C1	WS2-14
-server/oci/workrequest/workrequest.go:New:memstore.New	debt	C1	WS2-14
 server/serverkit.App.adminToken	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
 server/serverkit.App.exportMu	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
 server/serverkit.App.installMu	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring

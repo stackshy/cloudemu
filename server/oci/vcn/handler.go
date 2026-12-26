@@ -45,7 +45,6 @@ import (
 
 	vcnprovider "github.com/stackshy/cloudemu/v2/providers/oci/vcn"
 	"github.com/stackshy/cloudemu/v2/server"
-	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -112,13 +111,14 @@ const maxPathSegments = 5
 // 501 for every path this handler claims.
 type Extras interface {
 	Scope(id string) scope.Scope
-	SetScope(id string, s scope.Scope)
+	ChangeCompartment(ctx context.Context, id, compartmentID string) error
 	Created(id string) string
 	Defaults(vcnID string) vcnprovider.DefaultResources
 	SetTags(id string, tags map[string]string) error
 
 	VCNCIDRs(vcnID string) []string
 	AddVCNCIDR(ctx context.Context, vcnID, cidr string) error
+	AddVCNCIDRs(ctx context.Context, vcnID string, cidrs []string) error
 	RemoveVCNCIDR(ctx context.Context, vcnID, cidr string) error
 
 	ReplaceRoutes(ctx context.Context, routeTableID string, routes []netdriver.Route) error
@@ -154,7 +154,6 @@ type Extras interface {
 type Handler struct {
 	net    netdriver.Networking
 	extras Extras
-	work   *workrequest.Store
 	// compartmentExists reports whether a compartment OCID exists. It is nil
 	// unless SetCompartmentChecker wires it from Identity; a nil checker skips
 	// the check so handlers built without identity keep working.
@@ -163,10 +162,10 @@ type Handler struct {
 
 // New returns a VCN handler. work records the asynchronous compartment moves;
 // a nil store leaves those paths unserved.
-func New(n netdriver.Networking, work *workrequest.Store) *Handler {
+func New(n netdriver.Networking) *Handler {
 	extras, _ := n.(Extras)
 
-	return &Handler{net: n, extras: extras, work: work}
+	return &Handler{net: n, extras: extras}
 }
 
 // SetCompartmentChecker wires a compartment-existence check so a create into
@@ -380,11 +379,6 @@ func (h *Handler) changeCompartment(w http.ResponseWriter, r *http.Request, id s
 		return
 	}
 
-	if h.work == nil {
-		ocirest.WriteError(w, r, http.StatusNotImplemented, codeNotImplemented, "work requests are not configured")
-		return
-	}
-
 	var req changeCompartmentRequest
 
 	if !ocirest.DecodeJSON(w, r, &req) {
@@ -396,27 +390,13 @@ func (h *Handler) changeCompartment(w http.ResponseWriter, r *http.Request, id s
 		return
 	}
 
-	if h.extras.Created(id) == "" {
-		ocirest.WriteError(w, r, http.StatusNotFound, codeNotFound, "resource "+id+" not found")
+	if err := h.extras.ChangeCompartment(r.Context(), id, req.CompartmentID); err != nil {
+		ocirest.WriteDriverError(w, r, err)
 		return
 	}
 
-	h.extras.SetScope(id, scope.Scope{Compartment: req.CompartmentID})
-
-	entity := ocidType(id)
-	wrID := h.work.Accept("CHANGE_"+strings.ToUpper(entity)+"_COMPARTMENT", req.CompartmentID, workrequest.Resource{
-		EntityType: entity,
-		ActionType: workrequest.ActionUpdated,
-		Identifier: id,
-	})
-
-	ocirest.SetWorkRequestID(w, wrID)
+	ocirest.AcceptWorkRequest(w, r)
 	ocirest.WriteJSON(w, r, http.StatusAccepted, nil)
-}
-
-// place records the compartment a create call named and returns it.
-func (h *Handler) place(id, compartmentID string) {
-	h.extras.SetScope(id, scope.Scope{Compartment: compartmentID})
 }
 
 // inCompartment reports whether a resource is visible under a compartment filter.

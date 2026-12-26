@@ -243,11 +243,11 @@ func TestDeleteCompartmentRefusedWhileAnOCIDynamicGroupIsInIt(t *testing.T) {
 	dg, err := m.CreateOCIDynamicGroup(ctx, DynamicGroupSpec{CompartmentID: dev, Name: fleetName, MatchingRule: fleetRule})
 	require.NoError(t, err)
 
-	err = m.DeleteCompartment(ctx, dev)
+	err = errOf(m.DeleteCompartment(ctx, dev))
 	assert.Equal(t, cerrors.FailedPrecondition, cerrors.GetCode(err))
 
 	require.NoError(t, m.DeleteOCIDynamicGroup(ctx, dg.ID))
-	require.NoError(t, m.DeleteCompartment(ctx, dev))
+	require.NoError(t, errOf(m.DeleteCompartment(ctx, dev)))
 }
 
 // Every field the OCI surface sets survives a snapshot and restore under the

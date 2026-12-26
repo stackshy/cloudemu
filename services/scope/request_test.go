@@ -12,8 +12,11 @@ func TestWithProjectKeepsRegion(t *testing.T) {
 	ctx = WithProject(ctx, "p-a")
 	ctx = WithAccount(ctx, "acct")
 	ctx = WithCluster(ctx, "c1")
+	ctx = WithCompartment(ctx, "ocid1.compartment.oc1..a")
 
 	want := Request{Account: "acct", Region: "eu-west-1", Project: "p-a", Cluster: "c1"}
+	want.Scope.Compartment = "ocid1.compartment.oc1..a"
+
 	if got, ok := FromContext(ctx); !ok || got != want {
 		t.Fatalf("FromContext = %+v %v, want %+v", got, ok, want)
 	}
@@ -98,5 +101,18 @@ func TestAllProjects(t *testing.T) {
 
 	if !IsAllProjects(WithRegion(all, "eu-west-1")) {
 		t.Error("WithRegion dropped AllProjects")
+	}
+}
+
+// TestCompartmentOr: the compartment on the context wins, and an empty one is
+// never stored.
+func TestCompartmentOr(t *testing.T) {
+	if got := CompartmentOr(context.Background(), "def"); got != "def" {
+		t.Errorf("CompartmentOr without a compartment = %q, want def", got)
+	}
+
+	ctx := WithCompartment(context.Background(), "mine")
+	if got := CompartmentOr(WithCompartment(ctx, ""), "def"); got != "mine" {
+		t.Errorf("CompartmentOr after an empty WithCompartment = %q, want mine", got)
 	}
 }

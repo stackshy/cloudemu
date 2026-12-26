@@ -9,7 +9,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
-	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // TestSnapshotRestoreRoundTrip seeds a VCN, subnet, NSG, gateway and public IP,
@@ -38,7 +37,7 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 
 	// Move the subnet into a non-default compartment so the scopes store is
 	// exercised, not just the create-time default.
-	src.SetScope(subnet.ID, scope.Scope{Compartment: otherCompartment})
+	require.NoError(t, src.ChangeCompartment(t.Context(), subnet.ID, otherCompartment))
 
 	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	require.NoError(t, err)

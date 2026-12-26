@@ -5,21 +5,8 @@ import (
 	"net/http"
 
 	vaultprovider "github.com/stackshy/cloudemu/v2/providers/oci/vault"
-	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 )
-
-// Work request operations the vault mutations record.
-const (
-	opCreateVault            = "CREATE_VAULT"
-	opUpdateVault            = "UPDATE_VAULT"
-	opScheduleVaultDeletion  = "SCHEDULE_VAULT_DELETION"
-	opCancelVaultDeletion    = "CANCEL_VAULT_DELETION"
-	opChangeVaultCompartment = "CHANGE_VAULT_COMPARTMENT"
-)
-
-// entityVault is the resource kind a vault work request names.
-const entityVault = "vault"
 
 // serveVaults routes the vault collection.
 func (h *Handler) serveVaults(w http.ResponseWriter, r *http.Request, rt route) {
@@ -71,7 +58,7 @@ func (h *Handler) vaultAction(w http.ResponseWriter, r *http.Request, id, action
 	case actionCancelDeletion:
 		h.cancelVaultDeletion(w, r, id)
 	case actionChangeCompartment:
-		h.changeCompartment(w, r, id, opChangeVaultCompartment, entityVault, h.extras.ChangeVaultCompartment)
+		h.changeCompartment(w, r, id, h.extras.ChangeVaultCompartment)
 	default:
 		unknownAction(w, r, action)
 	}
@@ -97,14 +84,14 @@ func (h *Handler) createVault(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	info, err := h.extras.CreateVault(&vaultprovider.VaultSpec{
+	info, err := h.extras.CreateVault(r.Context(), &vaultprovider.VaultSpec{
 		CompartmentID: req.CompartmentID,
 		DisplayName:   deref(req.DisplayName),
 		VaultType:     req.VaultType,
 		FreeformTags:  req.FreeformTags,
 	})
 
-	h.writeVault(w, r, info, err, opCreateVault, workrequest.ActionCreated)
+	h.writeVault(w, r, info, err)
 }
 
 // validVaultRequest refuses the vault inputs CloudEmu does not model.
@@ -152,13 +139,13 @@ func (h *Handler) updateVault(w http.ResponseWriter, r *http.Request, id string)
 		return
 	}
 
-	info, err := h.extras.UpdateVault(id, vaultprovider.Update{
+	info, err := h.extras.UpdateVault(r.Context(), id, vaultprovider.Update{
 		DisplayName:  req.DisplayName,
 		FreeformTags: req.FreeformTags,
 		IfMatch:      ifMatch(r),
 	})
 
-	h.writeVault(w, r, info, err, opUpdateVault, workrequest.ActionUpdated)
+	h.writeVault(w, r, info, err)
 }
 
 func (h *Handler) scheduleVaultDeletion(w http.ResponseWriter, r *http.Request, id string) {
@@ -167,28 +154,28 @@ func (h *Handler) scheduleVaultDeletion(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 
-	info, err := h.extras.ScheduleVaultDeletion(id, at, ifMatch(r))
+	info, err := h.extras.ScheduleVaultDeletion(r.Context(), id, at, ifMatch(r))
 
-	h.writeVault(w, r, info, err, opScheduleVaultDeletion, workrequest.ActionUpdated)
+	h.writeVault(w, r, info, err)
 }
 
 func (h *Handler) cancelVaultDeletion(w http.ResponseWriter, r *http.Request, id string) {
-	info, err := h.extras.CancelVaultDeletion(id, ifMatch(r))
+	info, err := h.extras.CancelVaultDeletion(r.Context(), id, ifMatch(r))
 
-	h.writeVault(w, r, info, err, opCancelVaultDeletion, workrequest.ActionUpdated)
+	h.writeVault(w, r, info, err)
 }
 
 // writeVault records the work request for a vault mutation and writes the
 // vault it produced.
 func (h *Handler) writeVault(
-	w http.ResponseWriter, r *http.Request, info *vaultprovider.VaultInfo, err error, operation, actionType string,
+	w http.ResponseWriter, r *http.Request, info *vaultprovider.VaultInfo, err error,
 ) {
 	if err != nil {
 		writeDriverError(w, r, err)
 		return
 	}
 
-	h.accept(w, operation, info.CompartmentID, entityVault, actionType, info.ID)
+	ocirest.AcceptWorkRequest(w, r)
 	setEtag(w, info.Etag)
 	ocirest.WriteJSON(w, r, http.StatusOK, h.toVaultResponse(r, info))
 }

@@ -10,8 +10,6 @@ import (
 	"testing"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
-	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
 )
 
 // TestMatchesLeaveBodyIntact sends a body larger than any Matches peek limit
@@ -20,7 +18,6 @@ import (
 // truncates the body would let them see a different request.
 func TestMatchesLeaveBodyIntact(t *testing.T) {
 	d := DriversFrom(cloudemu.NewOCI())
-	d.WorkRequests = workrequest.New(config.NewOptions())
 
 	hs := handlers(d)
 

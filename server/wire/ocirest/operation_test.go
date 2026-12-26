@@ -1,7 +1,6 @@
 package ocirest_test
 
 import (
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -11,9 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
@@ -38,33 +35,12 @@ func TestWorkRequestOperationGolden(t *testing.T) {
 	assert.Equal(t, string(want), w.Body.String())
 }
 
-// TestWorkRequestOperationMatchesStore: a record renders as the work request
-// the OCI handlers' own store answers today.
-func TestWorkRequestOperationMatchesStore(t *testing.T) {
-	op := workRequestRecord()
-	store := workrequest.New(&config.Options{Clock: config.NewFakeClock(op.Created), Realm: "oc1", Region: "us-ashburn-1"})
-
-	op.Name = store.Accept(op.Type, op.Parent, workrequest.Resource{
-		EntityType: "vcn", ActionType: workrequest.ActionCreated, Identifier: "ocid1.vcn.oc1.iad.v", EntityURI: "/20160918/vcns/v",
-	})
-
-	today, ok := store.Get(op.Name)
-	require.True(t, ok)
-
-	want, err := json.Marshal(today)
-	require.NoError(t, err)
-
-	got, err := json.Marshal(ocirest.WorkRequest(op))
-	require.NoError(t, err)
-	assert.Equal(t, string(want), string(got))
-}
-
 func TestWorkRequestOperationStatus(t *testing.T) {
 	for want, op := range map[string]*opdriver.Operation{
-		workrequest.StatusSucceeded: {Service: "vcn"},
-		workrequest.StatusCompleted: {Service: "objectstorage"},
-		workrequest.StatusFailed:    {Service: "objectstorage", Err: &opdriver.Error{Code: cerrors.Internal}},
-		"CANCELED":                  {Service: "vcn", Canceled: true},
+		"SUCCEEDED": {Service: "vcn"},
+		"COMPLETED": {Service: "objectstorage"},
+		"FAILED":    {Service: "objectstorage", Err: &opdriver.Error{Code: cerrors.Internal}},
+		"CANCELED":  {Service: "vcn", Canceled: true},
 	} {
 		assert.Equal(t, want, ocirest.WorkRequest(op).Status)
 	}

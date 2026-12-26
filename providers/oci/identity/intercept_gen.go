@@ -10,6 +10,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/features/intercept"
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/iam/driver"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
@@ -115,9 +116,12 @@ func (a *API) CreateCompartment(ctx context.Context, spec CompartmentSpec) (*Com
 		return a.Mock.CreateCompartment(ctx, spec)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "CreateCompartment", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "CreateCompartment", CanFail: true, OpKind: "workrequest"},
 		func() map[string]any { return map[string]any{"spec": spec} },
-		func(ctx context.Context) (*CompartmentInfo, error) { return a.Mock.CreateCompartment(ctx, spec) })
+		func(ctx context.Context) (*CompartmentInfo, error) { return a.Mock.CreateCompartment(ctx, spec) },
+		func(ctx context.Context, out *CompartmentInfo) (opdriver.Start, bool) {
+			return a.Mock.createCompartmentOperation(ctx, spec, out)
+		})
 }
 
 func (a *API) CreateGroup(ctx context.Context, cfg driver.GroupConfig) (*driver.GroupInfo, error) {
@@ -297,7 +301,7 @@ func (a *API) DeleteAccessKey(ctx context.Context, userName string, accessKeyID 
 		func(ctx context.Context) error { return a.Mock.DeleteAccessKey(ctx, userName, accessKeyID) })
 }
 
-func (a *API) DeleteCompartment(ctx context.Context, id string) error {
+func (a *API) DeleteCompartment(ctx context.Context, id string) (*CompartmentInfo, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -305,9 +309,12 @@ func (a *API) DeleteCompartment(ctx context.Context, id string) error {
 		return a.Mock.DeleteCompartment(ctx, id)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "DeleteCompartment", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "DeleteCompartment", CanFail: true, OpKind: "workrequest"},
 		func() map[string]any { return map[string]any{"id": id} },
-		func(ctx context.Context) error { return a.Mock.DeleteCompartment(ctx, id) })
+		func(ctx context.Context) (*CompartmentInfo, error) { return a.Mock.DeleteCompartment(ctx, id) },
+		func(ctx context.Context, out *CompartmentInfo) (opdriver.Start, bool) {
+			return a.Mock.deleteCompartmentOperation(ctx, id, out)
+		})
 }
 
 func (a *API) DeleteGroup(ctx context.Context, name string) error {

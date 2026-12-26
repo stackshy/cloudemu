@@ -345,6 +345,7 @@ type CopySpec struct {
 // CopyObjectWith copies an object, honoring the source version, both sides'
 // ETag preconditions, and a replacement metadata set and storage tier.
 //
+//cloudemu:operation workrequest
 //nolint:gocritic // CopySpec is a request shape, passed by value like BucketSpec.
 func (m *Mock) CopyObjectWith(ctx context.Context, spec CopySpec) error {
 	if spec.StorageTier != "" && !validStorageTier(spec.StorageTier) {

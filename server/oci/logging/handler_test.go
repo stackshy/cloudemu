@@ -14,9 +14,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/servetest/workrequests"
 	logprovider "github.com/stackshy/cloudemu/v2/providers/oci/logging"
 	ocilogging "github.com/stackshy/cloudemu/v2/server/oci/logging"
-	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 )
@@ -37,13 +37,13 @@ func newOptions() *config.Options {
 	)
 }
 
-func newHandler(t *testing.T) (*ocilogging.Handler, *workrequest.Store) {
+func newHandler(t *testing.T) (*ocilogging.Handler, *workrequests.Registry) {
 	t.Helper()
 
 	opts := newOptions()
-	work := workrequest.New(opts)
+	work := workrequests.New(opts)
 
-	return ocilogging.New(logprovider.New(opts), work), work
+	return ocilogging.New(logprovider.NewAPI(logprovider.New(opts), work.Chain, "logging")), work
 }
 
 // do runs one request through the handler.
@@ -61,13 +61,13 @@ func do(t *testing.T, h *ocilogging.Handler, method, path string, body any) *htt
 	}
 
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(method, path, reader))
+	workrequests.Serve(h).ServeHTTP(rec, httptest.NewRequest(method, path, reader))
 
 	return rec
 }
 
 // createGroup creates a log group over the wire and returns its OCID.
-func createGroup(t *testing.T, h *ocilogging.Handler, work *workrequest.Store, name string) string {
+func createGroup(t *testing.T, h *ocilogging.Handler, work *workrequests.Registry, name string) string {
 	t.Helper()
 
 	rec := do(t, h, http.MethodPost, "/20200531/logGroups", map[string]any{
@@ -80,7 +80,7 @@ func createGroup(t *testing.T, h *ocilogging.Handler, work *workrequest.Store, n
 }
 
 // createLog creates a custom log over the wire and returns its OCID.
-func createLog(t *testing.T, h *ocilogging.Handler, work *workrequest.Store, groupID, name string) string {
+func createLog(t *testing.T, h *ocilogging.Handler, work *workrequests.Registry, groupID, name string) string {
 	t.Helper()
 
 	rec := do(t, h, http.MethodPost, "/20200531/logGroups/"+groupID+"/logs", map[string]any{
@@ -95,7 +95,7 @@ func createLog(t *testing.T, h *ocilogging.Handler, work *workrequest.Store, gro
 // resourceOf reads the created resource's OCID out of the work request a 202
 // stamps, which is the only place an asynchronous create reports it.
 func resourceOf(
-	t *testing.T, work *workrequest.Store, rec *httptest.ResponseRecorder, entityType string,
+	t *testing.T, work *workrequests.Registry, rec *httptest.ResponseRecorder, entityType string,
 ) string {
 	t.Helper()
 
@@ -106,7 +106,7 @@ func resourceOf(
 	require.True(t, ok, "the stamped work request must be pollable")
 	require.Len(t, wr.Resources, 1)
 	assert.Equal(t, entityType, wr.Resources[0].EntityType)
-	assert.Equal(t, workrequest.StatusSucceeded, wr.Status)
+	assert.Equal(t, "SUCCEEDED", wr.Status)
 
 	return wr.Resources[0].Identifier
 }
@@ -668,7 +668,7 @@ type portableOnly struct {
 }
 
 func TestDriverWithoutOCICapabilityIs501(t *testing.T) {
-	h := ocilogging.New(portableOnly{}, workrequest.New(newOptions()))
+	h := ocilogging.New(portableOnly{})
 
 	for _, path := range []string{
 		"/20200531/logGroups",
@@ -681,14 +681,6 @@ func TestDriverWithoutOCICapabilityIs501(t *testing.T) {
 			assert.Equal(t, "NotImplemented", codeOf(t, rec))
 		})
 	}
-}
-
-func TestWorkRequestsUnconfigured(t *testing.T) {
-	h := ocilogging.New(logprovider.New(newOptions()), nil)
-
-	rec := do(t, h, http.MethodPost, "/20200531/logGroups",
-		map[string]any{"compartmentId": compartmentA, "displayName": "x"})
-	assert.Equal(t, http.StatusNotImplemented, rec.Code)
 }
 
 // codeOf reads the OCI error code out of a response body.
@@ -1163,7 +1155,7 @@ func TestMalformedBodies(t *testing.T) {
 	for name, tc := range paths {
 		t.Run(name, func(t *testing.T) {
 			rec := httptest.NewRecorder()
-			h.ServeHTTP(rec, httptest.NewRequest(tc.method, tc.path, strings.NewReader("{not json")))
+			workrequests.Serve(h).ServeHTTP(rec, httptest.NewRequest(tc.method, tc.path, strings.NewReader("{not json")))
 			assert.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
 		})
 	}
@@ -1225,7 +1217,7 @@ var sdkOperationTypes = map[string]bool{
 
 // operationOf returns the operation type of the work request a 202 stamped,
 // asserting it is one the SDK defines.
-func operationOf(t *testing.T, work *workrequest.Store, rec *httptest.ResponseRecorder) string {
+func operationOf(t *testing.T, work *workrequests.Registry, rec *httptest.ResponseRecorder) string {
 	t.Helper()
 
 	require.Equal(t, http.StatusAccepted, rec.Code, rec.Body.String())
@@ -1466,4 +1458,15 @@ func TestSearchPaginates(t *testing.T) {
 		require.Equal(t, http.StatusBadRequest, res.Code)
 		assert.Contains(t, res.Body.String(), "is not a cursor")
 	})
+}
+
+// TestCreateLogGroupWithoutARegistry: a server assembled without the operations
+// registry still serves the call, with no work request to poll.
+func TestCreateLogGroupWithoutARegistry(t *testing.T) {
+	h := ocilogging.New(logprovider.New(newOptions()))
+
+	rec := do(t, h, http.MethodPost, "/20200531/logGroups",
+		map[string]any{"compartmentId": compartmentA, "displayName": "x"})
+	assert.Equal(t, http.StatusAccepted, rec.Code, rec.Body.String())
+	assert.Empty(t, rec.Header().Get(ocirest.HeaderWorkRequestID))
 }

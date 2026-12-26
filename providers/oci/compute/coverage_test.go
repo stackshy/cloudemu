@@ -54,6 +54,30 @@ func (f *fixture) bootVolumeOf(t *testing.T, instanceID string) string {
 	return d.BootVolumeID
 }
 
+// launchedIDs lists what a launch creates besides the instance.
+func (f *fixture) launchedIDs(t *testing.T, instanceID string) []string {
+	t.Helper()
+
+	compartment := f.compute.Scope(instanceID).Compartment
+	out := []string{f.bootVolumeOf(t, instanceID)}
+
+	boots, err := f.compute.ListBootVolumeAttachments(f.ctx, compartment, instanceID, "")
+	require.NoError(t, err)
+
+	for i := range boots {
+		out = append(out, boots[i].ID)
+	}
+
+	vnics, err := f.compute.ListVNICAttachments(f.ctx, compartment, instanceID, "")
+	require.NoError(t, err)
+
+	for i := range vnics {
+		out = append(out, vnics[i].ID)
+	}
+
+	return out
+}
+
 func TestBootVolumeCreateAndUpdate(t *testing.T) {
 	f := newFixture(t)
 	source := f.bootVolumeOf(t, f.launch(t).ID)
@@ -296,7 +320,7 @@ func TestInstanceMetricsReachMonitoring(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, metrics, 5, "the launch published every compute agent metric")
 
-	f.compute.SetScope(inst.ID, scope.Scope{Compartment: otherCompartment})
+	require.NoError(t, f.compute.ChangeCompartment(f.ctx, inst.ID, otherCompartment))
 	require.NoError(t, f.compute.StopInstances(f.ctx, []string{inst.ID}))
 
 	cpu, err := mon.SummarizeOCIMetrics(f.ctx, otherCompartment, ocimonitoring.OCIMetricQuery{
@@ -310,14 +334,12 @@ func TestInstanceMetricsReachMonitoring(t *testing.T) {
 	assert.Equal(t, inst.ID, cpu[0].Dimensions["resourceId"])
 	assert.Equal(t, []float64{0}, cpu[0].Values)
 
-	placed, err := f.compute.RunInstances(f.ctx, driver.InstanceConfig{
+	placed, err := f.compute.RunInstances(scope.WithCompartment(f.ctx, otherCompartment), driver.InstanceConfig{
 		ImageID: f.image, InstanceType: shape, SubnetID: f.subnet,
-		Tags: map[string]string{ocicompute.TagCompartmentID: otherCompartment},
 	}, 1)
 	require.NoError(t, err)
-	assert.NotContains(t, placed[0].Tags, ocicompute.TagCompartmentID)
 
-	for _, id := range append(f.compute.LaunchedResourceIDs(placed[0].ID), placed[0].ID) {
+	for _, id := range append(f.launchedIDs(t, placed[0].ID), placed[0].ID) {
 		assert.Equal(t, otherCompartment, f.compute.Scope(id).Compartment, id)
 	}
 
@@ -555,10 +577,9 @@ func TestInstanceDetailsAndModify(t *testing.T) {
 	inst := f.launch(t)
 	held, _ := f.compute.InstanceDetails(inst.ID)
 
-	launched := f.compute.LaunchedResourceIDs(inst.ID)
+	launched := f.launchedIDs(t, inst.ID)
 	assert.Len(t, launched, 3, "the boot volume and the boot-volume and VNIC attachments")
 	assert.Contains(t, launched, held.BootVolumeID)
-	assert.Empty(t, f.compute.LaunchedResourceIDs(missingInstance))
 
 	require.NoError(t, f.compute.SetInstanceDetails(inst.ID, ocicompute.InstanceDetails{
 		DisplayName: "renamed", AvailabilityDomain: "cloudemu:US-ASHBURN-1-AD-3",

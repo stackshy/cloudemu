@@ -18,7 +18,7 @@ type subnetData struct {
 
 // CreateSubnet creates a subnet inside a VCN. Real OCI requires the block to
 // sit inside the VCN's and not overlap a sibling subnet.
-func (m *Mock) CreateSubnet(_ context.Context, cfg driver.SubnetConfig) (*driver.SubnetInfo, error) {
+func (m *Mock) CreateSubnet(ctx context.Context, cfg driver.SubnetConfig) (*driver.SubnetInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -50,7 +50,7 @@ func (m *Mock) CreateSubnet(_ context.Context, cfg driver.SubnetConfig) (*driver
 	}
 
 	m.subnets.Set(id, s)
-	m.record(id)
+	m.record(ctx, id)
 
 	info := toSubnetInfo(s)
 

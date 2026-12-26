@@ -5,8 +5,8 @@ import (
 	"strings"
 
 	ocicompute "github.com/stackshy/cloudemu/v2/providers/oci/compute"
-	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // instanceTypeCompute is the only instance configuration source OCI defines.
@@ -58,16 +58,15 @@ func (h *Handler) createInstanceConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	cfg, err := h.extras.CreateInstanceConfiguration(r.Context(), req.DisplayName, launch,
+	ctx := scope.WithCompartment(r.Context(), req.CompartmentID)
+	cfg, err := h.extras.CreateInstanceConfiguration(ctx, req.DisplayName, launch,
 		freeformOf(req.FreeformTags))
 	if err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
 	}
 
-	h.place(cfg.ID, req.CompartmentID)
-	h.accept(w, "CREATE_INSTANCE_CONFIGURATION", req.CompartmentID, "instanceconfiguration",
-		workrequest.ActionCreated, cfg.ID)
+	ocirest.AcceptWorkRequest(w, r)
 	ocirest.WriteJSON(w, r, http.StatusOK, h.toInstanceConfigResponse(cfg))
 }
 
@@ -169,15 +168,14 @@ func (h *Handler) updateInstanceConfig(w http.ResponseWriter, r *http.Request, i
 }
 
 func (h *Handler) deleteInstanceConfig(w http.ResponseWriter, r *http.Request, id string) {
-	compartmentID := h.compartmentOf(id)
+	ctx := scope.WithCompartment(r.Context(), h.compartmentOf(id))
 
-	if err := h.extras.DeleteInstanceConfiguration(r.Context(), id); err != nil {
+	if err := h.extras.DeleteInstanceConfiguration(ctx, id); err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
 	}
 
-	h.accept(w, "DELETE_INSTANCE_CONFIGURATION", compartmentID, "instanceconfiguration",
-		workrequest.ActionDeleted, id)
+	ocirest.AcceptWorkRequest(w, r)
 	ocirest.WriteJSON(w, r, http.StatusNoContent, nil)
 }
 
@@ -225,8 +223,7 @@ func (h *Handler) launchFromConfig(w http.ResponseWriter, r *http.Request, id st
 		return
 	}
 
-	h.placeInstance(inst.ID, compartmentID)
-	h.accept(w, "LAUNCH_INSTANCE", compartmentID, "instance", workrequest.ActionCreated, inst.ID)
+	ocirest.AcceptWorkRequest(w, r)
 	ocirest.WriteJSON(w, r, http.StatusOK, h.toInstanceResponse(inst))
 }
 

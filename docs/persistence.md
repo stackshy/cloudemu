@@ -123,16 +123,10 @@ Details:
 
 ### Long-running operations
 
-A snapshot keeps the operations of the GCP services that record them in the
-provider: Compute Engine (with its networks and load balancers), Cloud Run,
-Cloud Functions, Cloud SQL, AlloyDB, Memorystore, Artifact Registry, Eventarc,
-Access Context Manager, API Gateway, Backup and DR, Certificate Manager, Cloud
-Deploy, Cloud IDS, Composer, Data Fusion, Dataplex, Datastream, Bigtable, Cloud
-DNS, Dataproc, GKE, Spanner, Vertex AI, Resource Manager, the Firestore Admin
-API, Filestore, Service Networking and Cloud Asset exports so far. A client that started one
-before a restart can still poll it afterwards, and list it where the API has a
-list. The provider keeps the newest 1,000 operations of each parent, such as a
-project's location.
+A snapshot keeps the OCI work requests and the operations of the GCP services.
+A client that started one before a restart can still poll it afterwards, and list
+it where the API has a list. The provider keeps the newest 1,000 operations of
+each parent of a GCP service, such as a project's location.
 
 ### A state file serve cannot read or write
 

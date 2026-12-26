@@ -37,7 +37,7 @@ func TestCompartmentCRUD(t *testing.T) {
 	assert.Equal(t, "development", updated.Name)
 	assert.Equal(t, "renamed", updated.Description)
 
-	require.NoError(t, m.DeleteCompartment(ctx, created.ID))
+	require.NoError(t, errOf(m.DeleteCompartment(ctx, created.ID)))
 
 	_, err = m.GetCompartment(ctx, created.ID)
 	assert.Equal(t, cerrors.NotFound, cerrors.GetCode(err))
@@ -93,12 +93,12 @@ func TestCompartmentErrors(t *testing.T) {
 		},
 		{
 			name: "delete unknown",
-			call: func() error { return m.DeleteCompartment(ctx, "ocid1.compartment.oc1..missing") },
+			call: func() error { return errOf(m.DeleteCompartment(ctx, "ocid1.compartment.oc1..missing")) },
 			code: cerrors.NotFound,
 		},
 		{
 			name: "delete occupied",
-			call: func() error { return m.DeleteCompartment(ctx, dev) },
+			call: func() error { return errOf(m.DeleteCompartment(ctx, dev)) },
 			code: cerrors.FailedPrecondition,
 		},
 		{
@@ -197,7 +197,7 @@ func TestDeleteCompartmentSeesADynamicGroup(t *testing.T) {
 		ID: "dg", Name: "fleet", Scope: scope.Scope{Compartment: dev},
 	})
 
-	err := m.DeleteCompartment(t.Context(), dev)
+	err := errOf(m.DeleteCompartment(t.Context(), dev))
 	assert.Equal(t, cerrors.FailedPrecondition, cerrors.GetCode(err))
 	assert.Contains(t, err.Error(), "dynamic group fleet")
 }
@@ -290,3 +290,6 @@ func TestResolvePathWalksNames(t *testing.T) {
 	_, ok = m.resolvePath(tenancy, "dev:missing")
 	assert.False(t, ok)
 }
+
+// errOf keeps the error of a call whose value a test does not read.
+func errOf[T any](_ T, err error) error { return err }

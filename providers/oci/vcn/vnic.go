@@ -72,7 +72,7 @@ type PrivateIP struct {
 // CreateNetworkInterface creates a VNIC in a subnet, along with the primary
 // private IP OCI gives every VNIC.
 func (m *Mock) CreateNetworkInterface(
-	_ context.Context, subnetID, description string, _ []string, tags map[string]string,
+	ctx context.Context, subnetID, description string, _ []string, tags map[string]string,
 ) (*driver.NetworkInterface, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -84,7 +84,7 @@ func (m *Mock) CreateNetworkInterface(
 
 	id := m.newOCID(typeVNIC)
 
-	if _, err := m.addPrivateIP(s, id, "", "", "", true); err != nil {
+	if _, err := m.addPrivateIP(ctx, s, id, "", "", "", true); err != nil {
 		return nil, err
 	}
 
@@ -101,7 +101,7 @@ func (m *Mock) CreateNetworkInterface(
 	}
 
 	m.vnics.Set(id, v)
-	m.record(id)
+	m.record(ctx, id)
 
 	info := toVNICInterface(v)
 
@@ -238,7 +238,7 @@ func (m *Mock) VNICsInNSG(_ context.Context, nsgID string) ([]VNIC, error) {
 }
 
 // CreatePrivateIP adds a secondary private IP to a VNIC.
-func (m *Mock) CreatePrivateIP(_ context.Context, vnicID, address, name, hostname string) (*PrivateIP, error) {
+func (m *Mock) CreatePrivateIP(ctx context.Context, vnicID, address, name, hostname string) (*PrivateIP, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -260,13 +260,13 @@ func (m *Mock) CreatePrivateIP(_ context.Context, vnicID, address, name, hostnam
 		}
 	}
 
-	return m.addPrivateIP(s, vnicID, address, name, hostname, false)
+	return m.addPrivateIP(ctx, s, vnicID, address, name, hostname, false)
 }
 
 // addPrivateIP stores a private IP, allocating the lowest free address in the
 // subnet when the caller names none.
 func (m *Mock) addPrivateIP(
-	s *subnetData, vnicID, address, name, hostname string, isPrimary bool,
+	ctx context.Context, s *subnetData, vnicID, address, name, hostname string, isPrimary bool,
 ) (*PrivateIP, error) {
 	if address == "" {
 		free, err := m.freeAddress(s)
@@ -289,7 +289,7 @@ func (m *Mock) addPrivateIP(
 	}
 
 	m.privateIPs.Set(id, p)
-	m.record(id)
+	m.record(ctx, id)
 
 	info := toPrivateIPInfo(p)
 

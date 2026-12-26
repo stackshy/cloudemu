@@ -30,7 +30,7 @@ type publicIPData struct {
 // lifetime, defaulting to RESERVED.
 //
 //nolint:gocritic // hugeParam: cfg is passed by value to satisfy the Networking driver interface.
-func (m *Mock) AllocateAddress(_ context.Context, cfg driver.ElasticIPConfig) (*driver.ElasticIP, error) {
+func (m *Mock) AllocateAddress(ctx context.Context, cfg driver.ElasticIPConfig) (*driver.ElasticIP, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -48,7 +48,7 @@ func (m *Mock) AllocateAddress(_ context.Context, cfg driver.ElasticIPConfig) (*
 	}
 
 	m.publicIPs.Set(id, ip)
-	m.record(id)
+	m.record(ctx, id)
 
 	info := toPublicIPInfo(ip)
 

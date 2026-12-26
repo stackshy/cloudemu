@@ -285,7 +285,7 @@ func TestCompartmentFiltering(t *testing.T) {
 	mine := f.launch(t)
 	theirs := f.launch(t)
 
-	f.compute.SetScope(theirs.ID, scope.Scope{Compartment: otherCompartment})
+	require.NoError(t, f.compute.ChangeCompartment(f.ctx, theirs.ID, otherCompartment))
 
 	assert.Equal(t, []string{mine.ID}, f.compute.InstancesInCompartment(f.compartment))
 	assert.Equal(t, []string{theirs.ID}, f.compute.InstancesInCompartment(otherCompartment))
@@ -736,8 +736,11 @@ func TestScopeAndCreatedAreRecorded(t *testing.T) {
 
 	assert.Equal(t, cerrors.NotFound, cerrors.GetCode(f.compute.SetTags("ocid1.instance.oc1.iad.x", nil)))
 
-	f.compute.SetScope(inst.ID, scope.Scope{})
-	assert.True(t, f.compute.Scope(inst.ID).IsZero())
+	assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(f.compute.ChangeCompartment(f.ctx, inst.ID, "")))
+	assert.Equal(t, cerrors.NotFound, cerrors.GetCode(f.compute.ChangeCompartment(f.ctx, missingInstance, otherCompartment)))
+
+	require.NoError(t, f.compute.ChangeCompartment(f.ctx, inst.ID, otherCompartment))
+	assert.Equal(t, scope.Scope{Compartment: otherCompartment}, f.compute.Scope(inst.ID))
 }
 
 func TestSecondaryVNICAttachment(t *testing.T) {

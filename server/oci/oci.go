@@ -37,6 +37,7 @@ import (
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 	notifdriver "github.com/stackshy/cloudemu/v2/services/notification/driver"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 	rdbdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
@@ -69,9 +70,8 @@ type Drivers struct {
 	K8sAPI *kubernetes.APIServer
 	// ResourceDiscovery backs OCI Resource Search. Leave nil to omit it.
 	ResourceDiscovery *resourcediscovery.Engine
-	// WorkRequests backs the shared work request poller. New creates one when
-	// it is nil, so handlers can always record asynchronous operations.
-	WorkRequests *workrequest.Store
+	// Operations backs the shared work request poller. Leave nil to omit it.
+	Operations opdriver.Operations
 
 	TenancyOCID   string
 	CompartmentID string
@@ -90,9 +90,8 @@ type Drivers struct {
 	// AdminToken is the bearer token that bootstraps the first user and API
 	// key under EnforceAuth. Empty leaves signatures as the only way in.
 	AdminToken string
-	// Clock is the provider's clock: work request times and the date a
-	// signature covers follow it. Nil uses the default clock of
-	// config.NewOptions.
+	// Clock is the provider's clock, which dates a request signature. Nil uses
+	// the default clock of config.NewOptions.
 	Clock config.Clock
 }
 
@@ -105,17 +104,12 @@ func New(d Drivers) *server.Server {
 }
 
 // assemble builds the server from d. A nil d.Clock (hand-built Drivers)
-// becomes the default clock here, the only default, and a nil d.WorkRequests
-// a store on d's identity and clock.
+// becomes the default clock here, the only default.
 //
 //nolint:gocritic // by-value Drivers like New.
 func assemble(d Drivers) *server.Server {
 	opts := config.NewOptions(d.options()...)
 	d.Clock = opts.Clock
-
-	if d.WorkRequests == nil {
-		d.WorkRequests = workrequest.New(opts)
-	}
 
 	srv := server.MustNew(server.Gates{Cloud: "oci"}, handlers(d)...)
 
@@ -132,18 +126,22 @@ func assemble(d Drivers) *server.Server {
 }
 
 // handlers returns the OCI handlers for every non-nil driver in d, in
-// dispatch order. d.WorkRequests must be set.
+// dispatch order.
 //
 //nolint:gocritic,gocyclo // Drivers is all interface fields, passed by value like New's; one if-per-driver grows with the bundle.
 func handlers(d Drivers) []server.Handler {
 	checker := compartmentChecker(d.Identity)
 
+	var hs []server.Handler
+
 	// First so it owns every work request poll uniformly, rather than a
 	// service handler greedily claiming polls it did not create.
-	hs := []server.Handler{workrequest.NewHandler(d.WorkRequests)}
+	if d.Operations != nil {
+		hs = append(hs, workrequest.NewHandler(d.Operations))
+	}
 
 	if d.Identity != nil {
-		hs = append(hs, identity.New(d.Identity, d.WorkRequests))
+		hs = append(hs, identity.New(d.Identity))
 	}
 
 	if d.Monitoring != nil {
@@ -151,21 +149,21 @@ func handlers(d Drivers) []server.Handler {
 	}
 
 	if d.Logging != nil {
-		logHandler := ocilogging.New(d.Logging, d.WorkRequests)
+		logHandler := ocilogging.New(d.Logging)
 		logHandler.SetCompartmentChecker(checker)
 
 		hs = append(hs, logHandler)
 	}
 
 	if d.ObjectStorage != nil {
-		osHandler := objectstorage.New(d.ObjectStorage, d.WorkRequests)
+		osHandler := objectstorage.New(d.ObjectStorage)
 		osHandler.SetCompartmentChecker(checker)
 
 		hs = append(hs, osHandler)
 	}
 
 	if d.VCN != nil {
-		vcnHandler := vcn.New(d.VCN, d.WorkRequests)
+		vcnHandler := vcn.New(d.VCN)
 		vcnHandler.SetCompartmentChecker(checker)
 
 		hs = append(hs, vcnHandler)
@@ -174,28 +172,28 @@ func handlers(d Drivers) []server.Handler {
 	// Compute shares VCN's /20160918 prefix; the two claim disjoint
 	// collections, so registration order between them does not matter.
 	if d.Compute != nil {
-		computeHandler := compute.New(d.Compute, d.WorkRequests)
+		computeHandler := compute.New(d.Compute)
 		computeHandler.SetCompartmentChecker(checker)
 
 		hs = append(hs, computeHandler)
 	}
 
 	if d.Notifications != nil {
-		notifHandler := notifications.New(d.Notifications, d.WorkRequests)
+		notifHandler := notifications.New(d.Notifications)
 		notifHandler.SetCompartmentChecker(checker)
 
 		hs = append(hs, notifHandler)
 	}
 
 	if d.NoSQL != nil {
-		nosqlHandler := nosql.New(d.NoSQL, d.WorkRequests)
+		nosqlHandler := nosql.New(d.NoSQL)
 		nosqlHandler.SetCompartmentChecker(checker)
 
 		hs = append(hs, nosqlHandler)
 	}
 
 	if d.Vault != nil {
-		vaultHandler := vault.New(d.Vault, d.WorkRequests)
+		vaultHandler := vault.New(d.Vault)
 		vaultHandler.SetEndpointDomain(d.KMSEndpointDomain)
 		vaultHandler.SetCompartmentChecker(checker)
 

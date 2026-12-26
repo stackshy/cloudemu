@@ -1,6 +1,8 @@
 package vault
 
 import (
+	"context"
+
 	vaultprovider "github.com/stackshy/cloudemu/v2/providers/oci/vault"
 )
 
@@ -9,13 +11,13 @@ import (
 //
 //nolint:revive // Management alone would not distinguish it from the key and secret surfaces.
 type VaultManagement interface {
-	CreateVault(spec *vaultprovider.VaultSpec) (*vaultprovider.VaultInfo, error)
+	CreateVault(ctx context.Context, spec *vaultprovider.VaultSpec) (*vaultprovider.VaultInfo, error)
 	GetVault(id string) (*vaultprovider.VaultInfo, error)
 	ListVaults(compartmentID string) ([]vaultprovider.VaultInfo, error)
-	UpdateVault(id string, upd vaultprovider.Update) (*vaultprovider.VaultInfo, error)
-	ScheduleVaultDeletion(id, at, ifMatch string) (*vaultprovider.VaultInfo, error)
-	CancelVaultDeletion(id, ifMatch string) (*vaultprovider.VaultInfo, error)
-	ChangeVaultCompartment(id, compartmentID, ifMatch string) (etag string, err error)
+	UpdateVault(ctx context.Context, id string, upd vaultprovider.Update) (*vaultprovider.VaultInfo, error)
+	ScheduleVaultDeletion(ctx context.Context, id, at, ifMatch string) (*vaultprovider.VaultInfo, error)
+	CancelVaultDeletion(ctx context.Context, id, ifMatch string) (*vaultprovider.VaultInfo, error)
+	ChangeVaultCompartment(ctx context.Context, id, compartmentID, ifMatch string) (etag string, err error)
 	VaultIDByLabel(label string) (string, bool)
 }
 
@@ -24,21 +26,21 @@ type VaultManagement interface {
 // two behind one service, so the portable driver models neither keys nor the
 // rotation that minting a key version performs.
 type KeyManagement interface {
-	CreateKey(spec *vaultprovider.KeySpec) (*vaultprovider.KeyInfo, error)
+	CreateKey(ctx context.Context, spec *vaultprovider.KeySpec) (*vaultprovider.KeyInfo, error)
 	GetKey(id string) (*vaultprovider.KeyInfo, error)
 	ListKeys(compartmentID, vaultID string) ([]vaultprovider.KeyInfo, error)
-	UpdateKey(id string, upd vaultprovider.Update) (*vaultprovider.KeyInfo, error)
-	EnableKey(id, ifMatch string) (*vaultprovider.KeyInfo, error)
-	DisableKey(id, ifMatch string) (*vaultprovider.KeyInfo, error)
-	ScheduleKeyDeletion(id, at, ifMatch string) (*vaultprovider.KeyInfo, error)
-	CancelKeyDeletion(id, ifMatch string) (*vaultprovider.KeyInfo, error)
-	ChangeKeyCompartment(id, compartmentID, ifMatch string) (etag string, err error)
+	UpdateKey(ctx context.Context, id string, upd vaultprovider.Update) (*vaultprovider.KeyInfo, error)
+	EnableKey(ctx context.Context, id, ifMatch string) (*vaultprovider.KeyInfo, error)
+	DisableKey(ctx context.Context, id, ifMatch string) (*vaultprovider.KeyInfo, error)
+	ScheduleKeyDeletion(ctx context.Context, id, at, ifMatch string) (*vaultprovider.KeyInfo, error)
+	CancelKeyDeletion(ctx context.Context, id, ifMatch string) (*vaultprovider.KeyInfo, error)
+	ChangeKeyCompartment(ctx context.Context, id, compartmentID, ifMatch string) (etag string, err error)
 
-	CreateKeyVersion(keyID string) (*vaultprovider.KeyVersionInfo, error)
+	CreateKeyVersion(ctx context.Context, keyID string) (*vaultprovider.KeyVersionInfo, error)
 	GetKeyVersion(keyID, versionID string) (*vaultprovider.KeyVersionInfo, error)
 	ListKeyVersions(keyID string) ([]vaultprovider.KeyVersionInfo, error)
-	ScheduleKeyVersionDeletion(keyID, versionID, at, ifMatch string) (*vaultprovider.KeyVersionInfo, error)
-	CancelKeyVersionDeletion(keyID, versionID, ifMatch string) (*vaultprovider.KeyVersionInfo, error)
+	ScheduleKeyVersionDeletion(ctx context.Context, keyID, versionID, at, ifMatch string) (*vaultprovider.KeyVersionInfo, error)
+	CancelKeyVersionDeletion(ctx context.Context, keyID, versionID, ifMatch string) (*vaultprovider.KeyVersionInfo, error)
 }
 
 // KeyCrypto is the KMS crypto endpoint. The portable KMS driver addresses keys
@@ -57,21 +59,20 @@ type KeyCrypto interface {
 // them to a compartment and a vault, only ever schedules a deletion, and
 // stages each version CURRENT, PENDING, PREVIOUS or DEPRECATED.
 type SecretManagement interface {
-	CreateOCISecret(spec *vaultprovider.SecretSpec) (*vaultprovider.SecretInfo, error)
+	CreateOCISecret(ctx context.Context, spec *vaultprovider.SecretSpec) (*vaultprovider.SecretInfo, error)
 	GetOCISecret(id string) (*vaultprovider.SecretInfo, error)
 	ListOCISecrets(compartmentID, vaultID, name string) ([]vaultprovider.SecretInfo, error)
-	UpdateOCISecret(id string, upd *vaultprovider.SecretUpdate) (*vaultprovider.SecretInfo, error)
-	ScheduleOCISecretDeletion(id, at, ifMatch string) (*vaultprovider.SecretInfo, error)
-	CancelOCISecretDeletion(id, ifMatch string) (*vaultprovider.SecretInfo, error)
-	ChangeSecretCompartment(id, compartmentID, ifMatch string) (etag string, err error)
-	SecretCompartment(id string) string
+	UpdateOCISecret(ctx context.Context, id string, upd *vaultprovider.SecretUpdate) (*vaultprovider.SecretInfo, error)
+	ScheduleOCISecretDeletion(ctx context.Context, id, at, ifMatch string) (*vaultprovider.SecretInfo, error)
+	CancelOCISecretDeletion(ctx context.Context, id, ifMatch string) (*vaultprovider.SecretInfo, error)
+	ChangeSecretCompartment(ctx context.Context, id, compartmentID, ifMatch string) (etag string, err error)
 
 	ListOCISecretVersions(secretID string) ([]vaultprovider.SecretVersionInfo, error)
 	GetOCISecretVersion(secretID string, number int64) (*vaultprovider.SecretVersionInfo, error)
 	ScheduleSecretVersionDeletion(
-		secretID string, number int64, at, ifMatch string,
+		ctx context.Context, secretID string, number int64, at, ifMatch string,
 	) (*vaultprovider.SecretVersionInfo, error)
-	CancelSecretVersionDeletion(secretID string, number int64, ifMatch string) (*vaultprovider.SecretVersionInfo, error)
+	CancelSecretVersionDeletion(ctx context.Context, secretID string, number int64, ifMatch string) (*vaultprovider.SecretVersionInfo, error)
 
 	GetSecretBundle(secretID string, sel vaultprovider.BundleSelector) (*vaultprovider.SecretBundle, error)
 	GetSecretBundleByName(vaultID, name string, sel vaultprovider.BundleSelector) (*vaultprovider.SecretBundle, error)
