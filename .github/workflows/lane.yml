@@ -12,8 +12,8 @@
   "actions": "read"
  },
  "jobs": {
-  "iaws": {
-   "name": "iaws",
+  "tfip": {
+   "name": "tfip",
    "runs-on": "ubuntu-latest",
    "timeout-minutes": 75,
    "steps": [
@@ -59,16 +59,22 @@
     },
     {
      "name": "make the tree equal to the lane",
-     "run": "cp -r .github/lane \"$RUNNER_TEMP/lane\"\ngit reset -q 011ce5eb13fc0580015310dde616c555420522cb\nrm -rf .github/lane .github/workflows/lane.yml\ngit status --short | head -60"
+     "run": "cp -r .github/lane \"$RUNNER_TEMP/lane\"\ngit reset -q 91df07d8eabc9c91f9032b0b366d31ab27efcbbb\nrm -rf .github/lane .github/workflows/lane.yml\ngit status --short | head -60"
+    },
+    {
+     "uses": "opentofu/setup-opentofu@v1",
+     "with": {
+      "tofu_wrapper": false
+     }
     },
     {
      "name": "run",
-     "run": "export PATH=\"$(go env GOPATH)/bin:$PATH\"\nbash \"$RUNNER_TEMP/lane/run.sh\" script \"$RUNNER_TEMP/lane/iaws.sh\""
+     "run": "export PATH=\"$(go env GOPATH)/bin:$PATH\"\nbash \"$RUNNER_TEMP/lane/run.sh\" script \"$RUNNER_TEMP/lane/tfip.sh\""
     }
    ]
   },
-  "iazure": {
-   "name": "iazure",
+  "c1": {
+   "name": "c1",
    "runs-on": "ubuntu-latest",
    "timeout-minutes": 75,
    "steps": [
@@ -114,16 +120,16 @@
     },
     {
      "name": "make the tree equal to the lane",
-     "run": "cp -r .github/lane \"$RUNNER_TEMP/lane\"\ngit reset -q 011ce5eb13fc0580015310dde616c555420522cb\nrm -rf .github/lane .github/workflows/lane.yml\ngit status --short | head -60"
+     "run": "cp -r .github/lane \"$RUNNER_TEMP/lane\"\ngit reset -q 91df07d8eabc9c91f9032b0b366d31ab27efcbbb\nrm -rf .github/lane .github/workflows/lane.yml\ngit status --short | head -60"
     },
     {
      "name": "run",
-     "run": "export PATH=\"$(go env GOPATH)/bin:$PATH\"\nbash \"$RUNNER_TEMP/lane/run.sh\" script \"$RUNNER_TEMP/lane/iazure.sh\""
+     "run": "export PATH=\"$(go env GOPATH)/bin:$PATH\"\nbash \"$RUNNER_TEMP/lane/run.sh\" script \"$RUNNER_TEMP/lane/c1.sh\""
     }
    ]
   },
-  "igcp": {
-   "name": "igcp",
+  "c2": {
+   "name": "c2",
    "runs-on": "ubuntu-latest",
    "timeout-minutes": 75,
    "steps": [
@@ -169,16 +175,16 @@
     },
     {
      "name": "make the tree equal to the lane",
-     "run": "cp -r .github/lane \"$RUNNER_TEMP/lane\"\ngit reset -q 011ce5eb13fc0580015310dde616c555420522cb\nrm -rf .github/lane .github/workflows/lane.yml\ngit status --short | head -60"
+     "run": "cp -r .github/lane \"$RUNNER_TEMP/lane\"\ngit reset -q 91df07d8eabc9c91f9032b0b366d31ab27efcbbb\nrm -rf .github/lane .github/workflows/lane.yml\ngit status --short | head -60"
     },
     {
      "name": "run",
-     "run": "export PATH=\"$(go env GOPATH)/bin:$PATH\"\nbash \"$RUNNER_TEMP/lane/run.sh\" script \"$RUNNER_TEMP/lane/igcp.sh\""
+     "run": "export PATH=\"$(go env GOPATH)/bin:$PATH\"\nbash \"$RUNNER_TEMP/lane/run.sh\" script \"$RUNNER_TEMP/lane/c2.sh\""
     }
    ]
   },
-  "iother": {
-   "name": "iother",
+  "final": {
+   "name": "final",
    "runs-on": "ubuntu-latest",
    "timeout-minutes": 75,
    "steps": [
@@ -208,11 +214,11 @@
      }
     },
     {
-     "name": "seed gocache",
+     "name": "seed gocache-race",
      "continue-on-error": true,
      "uses": "actions/download-artifact@v4",
      "with": {
-      "name": "gocache",
+      "name": "gocache-race",
       "path": "/tmp/seed",
       "run-id": "51916309101",
       "github-token": "${{ github.token }}"
@@ -224,11 +230,15 @@
     },
     {
      "name": "make the tree equal to the lane",
-     "run": "cp -r .github/lane \"$RUNNER_TEMP/lane\"\ngit reset -q 011ce5eb13fc0580015310dde616c555420522cb\nrm -rf .github/lane .github/workflows/lane.yml\ngit status --short | head -60"
+     "run": "cp -r .github/lane \"$RUNNER_TEMP/lane\"\ngit reset -q 91df07d8eabc9c91f9032b0b366d31ab27efcbbb\nrm -rf .github/lane .github/workflows/lane.yml\ngit status --short | head -60"
+    },
+    {
+     "name": "golangci-lint v2.16.0",
+     "run": "set -o pipefail\nfor i in 1 2 3; do curl -sSfL --retry 5 --retry-all-errors https://raw.githubusercontent.com/golangci/golangci-lint/v2.16.0/install.sh | sh -s -- -b \"$(go env GOPATH)/bin\" v2.16.0 && exit 0; sleep 10; done; exit 1"
     },
     {
      "name": "run",
-     "run": "export PATH=\"$(go env GOPATH)/bin:$PATH\"\nbash \"$RUNNER_TEMP/lane/run.sh\" script \"$RUNNER_TEMP/lane/iother.sh\""
+     "run": "export PATH=\"$(go env GOPATH)/bin:$PATH\"\nbash \"$RUNNER_TEMP/lane/run.sh\" lines \"$RUNNER_TEMP/lane/final.sh\""
     }
    ]
   }
