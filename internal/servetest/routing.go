@@ -374,8 +374,10 @@ func CheckRoutesNeedAuth(tb testing.TB, rows []RoutingRow, serve func(RoutingRow
 	tb.Helper()
 
 	for i := range rows {
-		for _, probe := range rows[i].uncredentialed() {
-			status := serve(probe)
+		probes := rows[i].uncredentialed()
+		for j := range probes {
+			probe := &probes[j]
+			status := serve(*probe)
 			refused := status == http.StatusUnauthorized || status == http.StatusForbidden
 
 			switch {
