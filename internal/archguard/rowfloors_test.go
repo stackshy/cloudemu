@@ -3,35 +3,18 @@ package archguard
 import (
 	"fmt"
 	"maps"
-	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
-
-	"github.com/stackshy/cloudemu/v2/internal/servetest"
 )
 
 // TestGuardRowFloorsOnlyRise keeps the minimum rows of every CI step from
 // going down: compared with the base branch, every step and leg of rows.txt
 // is still listed, with the same or a higher minimum. A lower minimum would
-// let a step pass with rows that stopped running. The Ratchets job runs it
-// with CLOUDEMU_RATCHET_BASE set.
+// let a step pass with rows that stopped running.
 func TestGuardRowFloorsOnlyRise(t *testing.T) {
-	base := os.Getenv(envRatchetBase)
-	if base == "" {
-		t.Skipf("%s is not set; the Ratchets CI job compares %s with the base branch", envRatchetBase, rowsFile)
-	}
-
-	root, err := servetest.RepoRoot()
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if out, err := exec.Command("git", "-C", root, "rev-parse", "--verify", "--quiet", base+"^{commit}").CombinedOutput(); err != nil {
-		t.Fatalf("%s=%s is not a commit of this checkout (fetch it, or check out with full history): %v %s", envRatchetBase, base, err, out)
-	}
+	root, base := baseRevision(t)
 
 	baseText, ok := gitShow(t, root, base, rowsFile)
 	if !ok {
@@ -40,7 +23,7 @@ func TestGuardRowFloorsOnlyRise(t *testing.T) {
 
 	baseRows, err := parseRowsText(baseText)
 	if err != nil {
-		t.Fatalf("%s at %s: %v", rowsFile, base, err)
+		t.Fatalf("%s on the base branch: %v", rowsFile, err)
 	}
 
 	head, err := readRows(filepath.Join(root, rowsFile))
@@ -49,7 +32,7 @@ func TestGuardRowFloorsOnlyRise(t *testing.T) {
 	}
 
 	for _, p := range loweredFloors(baseRows, head) {
-		t.Errorf("%s: %s, compared with %s", rowsFile, p, base)
+		t.Errorf("%s: %s, compared with the base branch", rowsFile, p)
 	}
 }
 
