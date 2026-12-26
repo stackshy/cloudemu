@@ -160,3 +160,24 @@ func TestFunctionOrderDirection(t *testing.T) {
 		assert.Equal(t, tc.desc, desc)
 	}
 }
+
+func TestApplyGen1Defaults(t *testing.T) {
+	m := New(config.NewOptions())
+	var settings driver.Gen1Settings
+
+	m.ApplyGen1Defaults("demo", "fn", &settings)
+	assert.Equal(t, driver.Gen1Settings{
+		EntryPoint: "fn", MemoryMB: 256, TimeoutSeconds: 60,
+		ServiceAccountEmail: "demo@appspot.gserviceaccount.com",
+		IngressSettings:     "ALLOW_ALL", DockerRegistry: "ARTIFACT_REGISTRY",
+	}, settings)
+
+	custom := driver.Gen1Settings{
+		EntryPoint: "handler", MemoryMB: 512, TimeoutSeconds: 120,
+		ServiceAccountEmail: "custom@demo.iam.gserviceaccount.com",
+		IngressSettings:     "ALLOW_INTERNAL_ONLY", DockerRegistry: "CONTAINER_REGISTRY",
+	}
+	settings = custom
+	m.ApplyGen1Defaults("demo", "fn", &settings)
+	assert.Equal(t, custom, settings)
+}

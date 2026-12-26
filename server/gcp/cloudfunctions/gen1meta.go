@@ -34,11 +34,9 @@ type gen1Meta struct {
 	vpcConnectorEgressSettings string
 }
 
-// newGen1Meta builds the initial metadata for a freshly created v1 function,
-// honoring any values the create body set and falling back to the defaults real
-// Cloud Functions assigns.
-func newGen1Meta(body *cloudFunction, project string) *gen1Meta {
-	m := &gen1Meta{
+// newGen1Meta builds metadata from a v1 function with defaults applied.
+func newGen1Meta(body *cloudFunction) *gen1Meta {
+	return &gen1Meta{
 		serviceAccountEmail:        body.ServiceAccountEmail,
 		ingressSettings:            body.IngressSettings,
 		dockerRegistry:             body.DockerRegistry,
@@ -54,34 +52,14 @@ func newGen1Meta(body *cloudFunction, project string) *gen1Meta {
 		vpcConnector:               body.VPCConnector,
 		vpcConnectorEgressSettings: body.VPCConnectorEgressSettings,
 	}
-
-	applyGen1Defaults(m, project)
-
-	return m
 }
 
-// applyGen1Defaults fills any unset gen1 metadata field with the value real
-// Cloud Functions defaults to.
-func applyGen1Defaults(m *gen1Meta, project string) {
-	if m.serviceAccountEmail == "" {
-		m.serviceAccountEmail = gen1ServiceAccount(project)
-	}
+// defaultGen1Meta supplies metadata for functions created through the Go API.
+func (h *Handler) defaultGen1Meta(project string) *gen1Meta {
+	var body cloudFunction
+	h.applyGen1Defaults(&body, functionPath{project: project})
 
-	if m.ingressSettings == "" {
-		m.ingressSettings = defaultIngress
-	}
-
-	if m.dockerRegistry == "" {
-		m.dockerRegistry = defaultDockerRegistry
-	}
-
-	if m.buildID == "" {
-		m.buildID = newBuildID()
-	}
-
-	if m.versionID == 0 {
-		m.versionID = 1
-	}
+	return newGen1Meta(&body)
 }
 
 // putGen1Meta stores freshly created metadata under the function's canonical name.
@@ -102,8 +80,7 @@ func (h *Handler) bumpGen1Meta(name string, body *cloudFunction, project string,
 
 	m := h.loadGen1(name)
 	if m == nil {
-		m = &gen1Meta{versionID: 1}
-		applyGen1Defaults(m, project)
+		m = h.defaultGen1Meta(project)
 	}
 
 	// serviceAccountEmail/ingressSettings/dockerRegistry always have a value in real
@@ -283,16 +260,7 @@ func (h *Handler) gen1MetaFor(name, project string) gen1Meta {
 		return *m
 	}
 
-	out := gen1Meta{versionID: 1}
-	applyGen1Defaults(&out, project)
-
-	return out
-}
-
-// gen1ServiceAccount is the App Engine default service account real gen1 Cloud
-// Functions runs a function as when none is specified.
-func gen1ServiceAccount(project string) string {
-	return project + "@appspot.gserviceaccount.com"
+	return *h.defaultGen1Meta(project)
 }
 
 // gen2ServiceAccount is the Compute Engine default service account real gen2

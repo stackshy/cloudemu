@@ -83,17 +83,9 @@ const (
 	// handler mints so its operation polls stay disjoint from Cloud Run's, which
 	// also matches /v2/projects/{p}/locations/{l}/operations/... paths.
 	gen2OpPrefix = "cf2-"
-	// gen1 defaults populated onto a v1 function's output-only metadata.
-	defaultIngress        = "ALLOW_ALL"
-	defaultDockerRegistry = "ARTIFACT_REGISTRY"
-	// gen1DefaultMemoryMb / gen1DefaultTimeoutSeconds are the values real gen1
-	// Cloud Functions assigns when create omits availableMemoryMb / timeout, so a
-	// client's Get reflects them (256MB, 60s) rather than a missing field.
-	gen1DefaultMemoryMb       = 256
-	gen1DefaultTimeoutSeconds = 60
-	// gen2ServiceAccountSuffix / gen1ServiceAccountSuffix are the default runtime
-	// service accounts real GCP assigns (compute default SA for gen2, App Engine
-	// default SA for gen1).
+	// Defaults for a v2 function.
+	defaultIngress         = "ALLOW_ALL"
+	defaultDockerRegistry  = "ARTIFACT_REGISTRY"
 	gen2DefaultMemory      = "256M"
 	gen2DefaultCPU         = "0.1666"
 	gen2DefaultTimeout     = 60
@@ -600,6 +592,8 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request, p functionPath)
 		return
 	}
 
+	h.applyGen1Defaults(&body, p)
+
 	scope := p
 	scope.name = name
 
@@ -612,8 +606,6 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request, p functionPath)
 		Environment: body.EnvVariables,
 		Timeout:     parseTimeoutSeconds(body.Timeout),
 	}
-
-	applyGen1CreateDefaults(&cfg)
 
 	// A source deploy carries the code out-of-band. gen1 functions run under the
 	// functions-framework request/response contract with a bare entrypoint, which
@@ -635,7 +627,7 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request, p functionPath)
 		return
 	}
 
-	h.putGen1Meta(scope.fullName(), newGen1Meta(&body, p.project))
+	h.putGen1Meta(scope.fullName(), newGen1Meta(&body))
 
 	resource := h.toCloudFunction(info, p)
 
@@ -707,18 +699,22 @@ func (h *Handler) validateGen1Update(p functionPath, body *cloudFunction, mask u
 	})
 }
 
-// applyGen1CreateDefaults fills availableMemoryMb and timeout with the values
-// real gen1 Cloud Functions assigns (256MB, 60s) when the create omits them, so a
-// client's Get reads the same values it would from cloudfunctions.googleapis.com
-// rather than a missing field that surfaces as drift on a Terraform refresh.
-func applyGen1CreateDefaults(cfg *sdrv.FunctionConfig) {
-	if cfg.Memory == 0 {
-		cfg.Memory = gen1DefaultMemoryMb
+// applyGen1Defaults translates the defaultable fields of a create or a masked
+// patch to the settings the provider uses.
+func (h *Handler) applyGen1Defaults(body *cloudFunction, p functionPath) {
+	settings := sdrv.Gen1Settings{
+		EntryPoint: body.EntryPoint, MemoryMB: int(body.AvailableMemory), TimeoutSeconds: parseTimeoutSeconds(body.Timeout),
+		ServiceAccountEmail: body.ServiceAccountEmail, IngressSettings: body.IngressSettings, DockerRegistry: body.DockerRegistry,
 	}
 
-	if cfg.Timeout == 0 {
-		cfg.Timeout = gen1DefaultTimeoutSeconds
-	}
+	h.functionRules().ApplyGen1Defaults(p.project, p.name, &settings)
+
+	body.EntryPoint = settings.EntryPoint
+	body.AvailableMemory = int32Field(settings.MemoryMB)
+	body.Timeout = strconv.Itoa(settings.TimeoutSeconds) + "s"
+	body.ServiceAccountEmail = settings.ServiceAccountEmail
+	body.IngressSettings = settings.IngressSettings
+	body.DockerRegistry = settings.DockerRegistry
 }
 
 func (h *Handler) get(w http.ResponseWriter, r *http.Request, p functionPath) {
@@ -848,7 +844,7 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request, p functionPath)
 	}
 
 	mask := parseUpdateMask(r.URL.Query())
-	maskGen1Patch(&body, mask, p)
+	h.maskGen1Patch(&body, mask, p)
 
 	if err := h.validateGen1Update(p, &body, mask); err != nil {
 		writeErr(w, err)

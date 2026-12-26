@@ -1,7 +1,5 @@
 package cloudfunctions
 
-import "strconv"
-
 const (
 	fieldRuntime          = "runtime"
 	fieldIngressSettings  = "ingressSettings"
@@ -15,47 +13,40 @@ const (
 // outside the mask is dropped, and a named one the body leaves out takes the
 // value a function created without it has. What is left are the values to write.
 // Without a mask the body stays as it is and only its non-empty fields apply.
-func maskGen1Patch(body *cloudFunction, mask updateMask, p functionPath) {
+func (h *Handler) maskGen1Patch(body *cloudFunction, mask updateMask, p functionPath) {
 	if !mask.explicit() {
 		return
 	}
 
+	h.applyGen1Defaults(body, p)
+
 	for _, f := range []struct {
-		field    string
-		value    *string
-		fallback string
+		field string
+		value *string
 	}{
-		{field: fieldRuntime, value: &body.Runtime},
-		{field: "entryPoint", value: &body.EntryPoint, fallback: p.name},
-		{field: "timeout", value: &body.Timeout, fallback: strconv.Itoa(gen1DefaultTimeoutSeconds) + "s"},
-		{field: "serviceAccountEmail", value: &body.ServiceAccountEmail, fallback: gen1ServiceAccount(p.project)},
-		{field: fieldIngressSettings, value: &body.IngressSettings, fallback: defaultIngress},
-		{field: fieldDockerRegistry, value: &body.DockerRegistry, fallback: defaultDockerRegistry},
-		{field: fieldSourceArchive, value: &body.SourceArchiveURL},
-		{field: fieldSourceUpload, value: &body.SourceUploadURL},
+		{fieldRuntime, &body.Runtime},
+		{"entryPoint", &body.EntryPoint},
+		{"timeout", &body.Timeout},
+		{"serviceAccountEmail", &body.ServiceAccountEmail},
+		{fieldIngressSettings, &body.IngressSettings},
+		{fieldDockerRegistry, &body.DockerRegistry},
+		{fieldSourceArchive, &body.SourceArchiveURL},
+		{fieldSourceUpload, &body.SourceUploadURL},
 	} {
-		*f.value = maskedValue(mask, f.field, *f.value, f.fallback)
+		if !mask.covers(f.field) {
+			*f.value = ""
+		}
 	}
 
-	body.AvailableMemory = maskedValue(mask, "availableMemoryMb", body.AvailableMemory, gen1DefaultMemoryMb)
+	if !mask.covers("availableMemoryMb") {
+		body.AvailableMemory = 0
+	}
+
 	body.Labels = maskedMap(mask, "labels", body.Labels)
 	body.EnvVariables = maskedMap(mask, "environmentVariables", body.EnvVariables)
 
 	if !mask.covers(fieldSourceRepository) && !mask.reachesInto(fieldSourceRepository) {
 		body.SourceRepository = nil
-	}
-}
-
-func maskedValue[T comparable](mask updateMask, field string, value, fallback T) T {
-	var zero T
-
-	switch {
-	case !mask.covers(field):
-		return zero
-	case value == zero:
-		return fallback
-	default:
-		return value
 	}
 }
 
