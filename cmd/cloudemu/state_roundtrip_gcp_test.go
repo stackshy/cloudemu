@@ -26,6 +26,7 @@ import (
 	cloudasset "google.golang.org/api/cloudasset/v1"
 	cloudbilling "google.golang.org/api/cloudbilling/v1"
 	cloudfunctions "google.golang.org/api/cloudfunctions/v1"
+	functionsv2 "google.golang.org/api/cloudfunctions/v2"
 	crm "google.golang.org/api/cloudresourcemanager/v3"
 	"google.golang.org/api/compute/v1"
 	"google.golang.org/api/container/v1"
@@ -33,6 +34,7 @@ import (
 	"google.golang.org/api/googleapi"
 	"google.golang.org/api/option"
 	"google.golang.org/api/pubsub/v1"
+	run "google.golang.org/api/run/v2"
 	servicenetworking "google.golang.org/api/servicenetworking/v1"
 	spanner "google.golang.org/api/spanner/v1"
 	"google.golang.org/api/sqladmin/v1"
@@ -67,6 +69,14 @@ func gcpRows() []servetest.Case {
 		{Name: "gcp/vpc/peering+range", Create: vpcPeeringCreate, Read: vpcPeeringRead, Want: vpcPeeringWant()},
 		{Name: "gcp/operation/gke", Create: gkeOpCreate, Read: gkeOpRead, Want: gkeOpWant()},
 		{Name: "gcp/operation/resourcemanager", Create: crmOpCreate, Read: crmOpRead, Want: crmOpWant()},
+		{
+			Name: "gcp/cloudrun/list-operations", Create: runOpsCreate, Read: runOpsRead, Want: runOpsWant(),
+			Gap: runOpsLost(),
+		},
+		{
+			Name: "gcp/operation/cancel-delete", Create: cancelDeleteCreate, Read: cancelDeleteRead, Check: cancelDeleteCheck,
+			Want: cancelDeleteWant(), Gap: runOpsLost(),
+		},
 		{Name: "gcp/operation/spanner", Create: spannerOpCreate, Read: spannerOpRead, Want: spannerOpWant()},
 		{
 			Name: "gcp/bigtable/table-grpc", Clouds: []servetest.Cloud{servetest.GCPGRPC},
@@ -932,6 +942,211 @@ func crmOpRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetes
 	obs := servetest.Observed{}
 
 	return obs, observe(obs, "operation", op)
+}
+
+// Cloud Run keeps its operations in serve's handler, so no snapshot has them.
+func runOpsLost() *servetest.Gap {
+	return &servetest.Gap{Issues: []string{"C1"}, Symptom: `operation .*404`}
+}
+
+const (
+	// s102Parent is a location no other row uses, so its list holds only what
+	// this row made.
+	s102Parent = "projects/" + gcpProject + "/locations/europe-west4"
+	s107Parent = "projects/" + gcpProject + "/locations/" + gcpRegion
+)
+
+// runCreateService creates a Cloud Run service and returns its operation.
+func runCreateService(ctx context.Context, svc *run.Service, parent, id string) (string, error) {
+	op, err := svc.Projects.Locations.Services.Create(parent, &run.GoogleCloudRunV2Service{
+		Description: "rt " + id, Labels: map[string]string{"env": "prod"}, Ingress: "INGRESS_TRAFFIC_INTERNAL_ONLY",
+		Template: &run.GoogleCloudRunV2RevisionTemplate{
+			ServiceAccount: "rt@" + gcpProject + ".iam.gserviceaccount.com", Timeout: "120s",
+			Containers: []*run.GoogleCloudRunV2Container{{
+				Image: "us-docker.pkg.dev/cloudrun/container/hello", Env: []*run.GoogleCloudRunV2EnvVar{{Name: "MODE", Value: "rt"}},
+			}},
+		},
+	}).ServiceId(id).Context(ctx).Do()
+	if err != nil {
+		return "", err
+	}
+
+	return op.Name, nil
+}
+
+// runOpsCreate makes two Cloud Run operations and, in the same location, the
+// one of a 2nd gen function, which Cloud Run does not list.
+func runOpsCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	if err := gcpEnsureProject(ctx, e.Inst, gcpProject); err != nil {
+		return nil, err
+	}
+
+	svc, err := run.NewService(ctx, gcpOpts(e.Inst, "/")...)
+	if err != nil {
+		return nil, err
+	}
+
+	r := servetest.Ref{}
+
+	for _, id := range []string{"rt-ops-b", "rt-ops-a"} {
+		if r[id], err = runCreateService(ctx, svc, s102Parent, id); err != nil {
+			return nil, err
+		}
+	}
+
+	fns, err := functionsv2.NewService(ctx, gcpOpts(e.Inst, "/")...)
+	if err != nil {
+		return nil, err
+	}
+
+	op, err := fns.Projects.Locations.Functions.Create(s102Parent, &functionsv2.Function{
+		BuildConfig: &functionsv2.BuildConfig{Runtime: "python312", EntryPoint: "hello"},
+	}).FunctionId("rt-ops-fn").Context(ctx).Do()
+	if err != nil {
+		return nil, err
+	}
+
+	r["function"] = op.Name
+
+	return r, nil
+}
+
+func runOpsWant() servetest.Observed {
+	return servetest.Observed{
+		"function.response.name":                    `"` + s102Parent + `/functions/rt-ops-fn"`,
+		"list.count":                                "2",
+		"list.operations.0.response.name":           `"` + s102Parent + `/services/rt-ops-b"`,
+		"list.operations.1.response.name":           `"` + s102Parent + `/services/rt-ops-a"`,
+		"operation.done":                            "true",
+		"operation.response.labels.env":             `"prod"`,
+		"service.description":                       `"rt rt-ops-b"`,
+		"service.ingress":                           `"INGRESS_TRAFFIC_INTERNAL_ONLY"`,
+		"service.labels.env":                        `"prod"`,
+		"service.template.timeout":                  `"120s"`,
+		"service.template.serviceAccount":           `"rt@` + gcpProject + `.iam.gserviceaccount.com"`,
+		"service.template.containers.0.image":       `"us-docker.pkg.dev/cloudrun/container/hello"`,
+		"service.template.containers.0.env.0.value": `"rt"`,
+	}
+}
+
+func runOpsRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	svc, err := run.NewService(ctx, gcpOpts(e.Inst, "/")...)
+	if err != nil {
+		return nil, err
+	}
+
+	service, err := svc.Projects.Locations.Services.Get(s102Parent + "/services/rt-ops-b").Context(ctx).Do()
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	op, err := svc.Projects.Locations.Operations.Get(r["rt-ops-b"]).Context(ctx).Do()
+	if err != nil {
+		return nil, notFound(fmt.Errorf("operation %s: %w", r["rt-ops-b"], err))
+	}
+
+	fns, err := functionsv2.NewService(ctx, gcpOpts(e.Inst, "/")...)
+	if err != nil {
+		return nil, err
+	}
+
+	fnOp, err := fns.Projects.Locations.Operations.Get(r["function"]).Context(ctx).Do()
+	if err != nil {
+		return nil, notFound(fmt.Errorf("operation %s: %w", r["function"], err))
+	}
+
+	list, err := svc.Projects.Locations.Operations.List(s102Parent).Context(ctx).Do()
+	if err != nil {
+		return nil, err
+	}
+
+	obs := servetest.Observed{"list.count": strconv.Itoa(len(list.Operations))}
+
+	for prefix, v := range map[string]any{"service": service, "operation": op, "function": fnOp, "list": list} {
+		if err := observe(obs, prefix, v); err != nil {
+			return nil, err
+		}
+	}
+
+	return obs, nil
+}
+
+// cancelDeleteCreate cancels one Cloud Run operation and deletes another,
+// through the operations API every location-scoped service shares.
+func cancelDeleteCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	if err := gcpEnsureProject(ctx, e.Inst, gcpProject); err != nil {
+		return nil, err
+	}
+
+	svc, err := run.NewService(ctx, gcpOpts(e.Inst, "/")...)
+	if err != nil {
+		return nil, err
+	}
+
+	r := servetest.Ref{}
+
+	for _, id := range []string{"rt-op-canceled", "rt-op-deleted"} {
+		if r[id], err = runCreateService(ctx, svc, s107Parent, id); err != nil {
+			return nil, err
+		}
+	}
+
+	ops, err := locationOperations(ctx, e)
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := ops.Cancel(r["rt-op-canceled"], &file.CancelOperationRequest{}).Context(ctx).Do(); err != nil {
+		return nil, err
+	}
+
+	_, err = ops.Delete(r["rt-op-deleted"]).Context(ctx).Do()
+
+	return r, err
+}
+
+func locationOperations(ctx context.Context, e *servetest.Env) (*file.ProjectsLocationsOperationsService, error) {
+	svc, err := file.NewService(ctx, gcpOpts(e.Inst, "/")...)
+	if err != nil {
+		return nil, err
+	}
+
+	return svc.Projects.Locations.Operations, nil
+}
+
+func cancelDeleteWant() servetest.Observed {
+	return servetest.Observed{"operation.done": "true", "operation.error.code": "1"}
+}
+
+func cancelDeleteRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	ops, err := locationOperations(ctx, e)
+	if err != nil {
+		return nil, err
+	}
+
+	op, err := ops.Get(r["rt-op-canceled"]).Context(ctx).Do()
+	if err != nil {
+		return nil, notFound(fmt.Errorf("operation %s: %w", r["rt-op-canceled"], err))
+	}
+
+	obs := servetest.Observed{}
+
+	return obs, observe(obs, "operation", op)
+}
+
+// cancelDeleteCheck: the round trip does not bring back a deleted operation.
+func cancelDeleteCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) error {
+	ops, err := locationOperations(ctx, e)
+	if err != nil {
+		return err
+	}
+
+	_, err = ops.Get(r["rt-op-deleted"]).Context(ctx).Do()
+	if err := notFound(err); !errors.Is(err, servetest.ErrNotFound) {
+		return fmt.Errorf("%w: deleted operation: %v, want 404", errMismatch, err)
+	}
+
+	return nil
 }
 
 func spannerOpCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
