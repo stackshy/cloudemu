@@ -420,8 +420,8 @@ func TestAzureOperationPollSurvivesRestore(t *testing.T) {
 	}
 }
 
-// TestServiceBusSurvivesRestore checks namespaces and their entities, which
-// live in the wire handler, come back with the messages in their stores.
+// TestServiceBusSurvivesRestore checks namespaces and their entities come back
+// with the messages in their stores.
 func TestServiceBusSurvivesRestore(t *testing.T) {
 	const (
 		rg     = "/subscriptions/00000000-0000-0000-0000-0000000000ab/resourceGroups/rg1"

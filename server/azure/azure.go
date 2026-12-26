@@ -180,7 +180,7 @@ type Drivers struct {
 	Network          netdriver.Networking
 	Monitor          mondriver.Monitoring
 	Functions        sdrv.Serverless
-	ServiceBus       mqdriver.MessageQueue
+	ServiceBus       servicebus.Backend
 	SQL              rdbdriver.RelationalDB
 	PostgresFlex     rdbdriver.RelationalDB
 	MySQLFlex        rdbdriver.RelationalDB
@@ -1182,9 +1182,7 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 	}
 
 	if d.ServiceBus != nil {
-		sbHandler := servicebus.New(d.ServiceBus)
-		persistHandlerState(d.HandlerState, "azure/servicebus", sbHandler)
-		hs = append(hs, joined.purging(sbHandler))
+		hs = append(hs, joined.purging(servicebus.New(d.ServiceBus)))
 	}
 
 	// Event Hubs claims Microsoft.EventHub/namespaces (and their eventhubs,

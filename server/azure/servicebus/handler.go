@@ -1,7 +1,8 @@
 // Package servicebus serves Azure Service Bus ARM control-plane requests
 // (Microsoft.ServiceBus/namespaces and their queues, topics, subscriptions,
 // rules, and authorization rules) plus a raw-HTTP data plane for
-// send/receive/peek-lock against a CloudEmu messagequeue driver.
+// send/receive/peek-lock. The Service Bus provider holds all state; this
+// package only translates the protocol.
 //
 // Real azure-sdk-for-go armservicebus clients drive the ARM control plane.
 // The data-plane azservicebus SDK uses AMQP exclusively and is out of scope;
@@ -23,9 +24,8 @@ package servicebus
 import (
 	"net/http"
 	"strings"
-	"sync"
 
-	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
@@ -50,16 +50,39 @@ const (
 	sbHost = ".servicebus.windows.net"
 )
 
-// Handler serves ARM Service Bus + raw-HTTP data-plane requests.
-type Handler struct {
-	mq         mqdriver.MessageQueue
-	mu         sync.RWMutex
-	namespaces *memstore.Store[*namespaceState]
+// Segment-count landmarks for the topics/subscriptions/rules subtree, counted
+// from the first segment after the namespace name.
+const (
+	depthTopics   = 1
+	depthTopic    = 2
+	depthSubColl  = 3
+	depthSub      = 4
+	depthRuleColl = 5
+	depthRule     = 6
+)
+
+// Backend is the Service Bus provider the handler serves: message queues plus
+// the Azure namespace entities that own them.
+type Backend interface {
+	mqdriver.MessageQueue
+	mqdriver.AzureSessionQueue
+	mqdriver.AzureNamespaces
+	mqdriver.AzureNamespaceQueues
+	mqdriver.AzureTopics
+	mqdriver.AzureSubscriptions
+	mqdriver.AzureSubscriptionRules
+	mqdriver.AzureAuthorizationRules
+	mqdriver.AzureEntityResolver
 }
 
-// New returns a Service Bus handler backed by mq for message storage.
-func New(mq mqdriver.MessageQueue) *Handler {
-	return &Handler{mq: mq, namespaces: memstore.New[*namespaceState]()}
+// Handler serves ARM Service Bus + raw-HTTP data-plane requests.
+type Handler struct {
+	sb Backend
+}
+
+// New returns a Service Bus handler backed by sb.
+func New(sb Backend) *Handler {
+	return &Handler{sb: sb}
 }
 
 // sbPath is a parsed Service Bus ARM URL. segs holds the path segments that
@@ -71,6 +94,11 @@ type sbPath struct {
 	rg        string
 	namespace string
 	segs      []string
+}
+
+// ref names the namespace the path addresses.
+func (sp sbPath) ref() mqdriver.AzureNamespaceRef {
+	return mqdriver.AzureNamespaceRef{Subscription: sp.sub, ResourceGroup: sp.rg, Name: sp.namespace}
 }
 
 // pathKind classifies a parsed Service Bus path.
@@ -236,27 +264,15 @@ func (h *Handler) claimsSessionPlane(p string) bool {
 // entity: a subscription's parent topic when sub is set, else a flat queue or
 // topic of that name.
 func (h *Handler) holdsEntity(namespace, entity, sub string) bool {
-	if sub != "" {
-		_, _, ok := h.resolveTopicSubURLs(namespace, entity)
-
-		return ok
+	if sub == "" {
+		if _, ok := h.sb.ResolveQueue(namespace, entity); ok {
+			return true
+		}
 	}
 
-	if _, ok := h.resolveQueue(namespace, entity); ok {
-		return true
-	}
-
-	_, _, isTopic := h.resolveTopicSubURLs(namespace, entity)
+	_, isTopic := h.sb.ResolveTopic(namespace, entity)
 
 	return isTopic
-}
-
-// holdsNamespace reports whether a namespace of that name exists.
-func (h *Handler) holdsNamespace(name string) bool {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-
-	return h.namespaces.Has(nsKey(name))
 }
 
 // isStorageRequest reports whether a request carries the version marker every
@@ -291,7 +307,7 @@ func (h *Handler) claimsDataPlane(r *http.Request) bool {
 		return false
 	}
 
-	if tgt.namespace != "" && h.holdsNamespace(tgt.namespace) {
+	if tgt.namespace != "" && h.sb.HasNamespace(tgt.namespace) {
 		return true
 	}
 
@@ -354,47 +370,48 @@ func (h *Handler) serveChild(w http.ResponseWriter, r *http.Request, sp sbPath) 
 	}
 }
 
-// listChildren renders a namespace-scoped child collection: it enforces GET,
-// resolves the namespace (404 when absent), and paginates whatever collect
-// returns. collect runs under the read lock.
-func (h *Handler) listChildren(w http.ResponseWriter, r *http.Request, sp sbPath,
-	collect func(*namespaceState) []any) {
+// list renders a child collection: it enforces GET and paginates what fetch
+// returns, each item through render.
+func list[T any](w http.ResponseWriter, r *http.Request, render func(*T) any, fetch func() ([]T, error)) {
 	if r.Method != http.MethodGet {
 		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
 		return
 	}
 
-	h.mu.RLock()
-
-	ns, ok := h.getNS(sp)
-	if !ok {
-		h.mu.RUnlock()
-		writeNSNotFound(w, sp.namespace)
-
+	items, err := fetch()
+	if err != nil {
+		writeErr(w, err)
 		return
 	}
 
-	resources := collect(ns)
-	h.mu.RUnlock()
+	resources := make([]any, 0, len(items))
+	for i := range items {
+		resources = append(resources, render(&items[i]))
+	}
 
 	azurearm.WriteJSON(w, http.StatusOK, paginate(r, resources))
 }
 
-// nsKey normalizes a namespace name to its store key. Service Bus namespace
-// names map 1:1 to a DNS host (<name>.servicebus.windows.net) and real Azure
-// treats them case-insensitively for uniqueness and lookup.
-func nsKey(name string) string { return strings.ToLower(name) }
+// writeDeleted answers a DELETE: 200 when the resource existed, 204 when it was
+// already gone.
+func writeDeleted(w http.ResponseWriter, existed bool, err error) {
+	switch {
+	case err != nil:
+		writeErr(w, err)
+	case existed:
+		w.WriteHeader(http.StatusOK)
+	default:
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
 
-// getNS returns the namespace state if it exists and matches the request scope.
-func (h *Handler) getNS(sp sbPath) (*namespaceState, bool) {
-	ns, ok := h.namespaces.Get(nsKey(sp.namespace))
-	if !ok {
-		return nil, false
+// writeErr answers a provider error. Service Bus names a rejected value
+// BadRequest, where other ARM providers use InvalidParameter.
+func writeErr(w http.ResponseWriter, err error) {
+	if cerrors.IsInvalidArgument(err) {
+		azurearm.WriteError(w, http.StatusBadRequest, "BadRequest", cerrors.Message(err))
+		return
 	}
 
-	if !strings.EqualFold(ns.Subscription, sp.sub) || !strings.EqualFold(ns.ResourceGroup, sp.rg) {
-		return nil, false
-	}
-
-	return ns, true
+	azurearm.WriteCErr(w, err)
 }

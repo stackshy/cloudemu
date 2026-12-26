@@ -14217,6 +14217,102 @@
     ],
     "optionalCapabilities": [
       {
+        "name": "AzureAuthorizationRules",
+        "doc": "AzureAuthorizationRules is the optional Service Bus shared access policy",
+        "operations": [
+          {
+            "name": "DeleteAuthorizationRule",
+            "doc": "DeleteAuthorizationRule reports whether the rule existed."
+          },
+          {
+            "name": "GetAuthorizationRule"
+          },
+          {
+            "name": "ListAuthorizationRules"
+          },
+          {
+            "name": "PutAuthorizationRule",
+            "doc": "PutAuthorizationRule creates a rule with generated keys, or replaces the"
+          },
+          {
+            "name": "RegenerateAuthorizationKey",
+            "doc": "RegenerateAuthorizationKey replaces the PrimaryKey or SecondaryKey with"
+          }
+        ]
+      },
+      {
+        "name": "AzureEntityResolver",
+        "doc": "AzureEntityResolver finds the Service Bus entity a data-plane address names.",
+        "operations": [
+          {
+            "name": "HasNamespace"
+          },
+          {
+            "name": "ResolveQueue"
+          },
+          {
+            "name": "ResolveSubscription"
+          },
+          {
+            "name": "ResolveTopic",
+            "doc": "ResolveTopic reports whether the topic exists and its maximum message size."
+          }
+        ]
+      },
+      {
+        "name": "AzureNamespaceQueues",
+        "doc": "AzureNamespaceQueues is the optional Service Bus queue surface.",
+        "operations": [
+          {
+            "name": "DeleteNamespaceQueue",
+            "doc": "DeleteNamespaceQueue reports whether the queue existed."
+          },
+          {
+            "name": "GetNamespaceQueue"
+          },
+          {
+            "name": "ListNamespaceQueues"
+          },
+          {
+            "name": "PutNamespaceQueue"
+          }
+        ]
+      },
+      {
+        "name": "AzureNamespaces",
+        "doc": "AzureNamespaces is the optional Azure Service Bus namespace surface, found",
+        "operations": [
+          {
+            "name": "CheckNamespaceName"
+          },
+          {
+            "name": "DeleteNamespace",
+            "doc": "DeleteNamespace reports whether the namespace existed."
+          },
+          {
+            "name": "GetNamespace"
+          },
+          {
+            "name": "ListNamespaces",
+            "doc": "ListNamespaces lists a subscription's namespaces by name, or one resource"
+          },
+          {
+            "name": "PurgeResourceGroup",
+            "doc": "PurgeResourceGroup deletes every namespace of a resource group."
+          },
+          {
+            "name": "PutNamespace",
+            "doc": "PutNamespace creates or replaces a namespace. A new one gets the"
+          },
+          {
+            "name": "SetNetworkRuleSet"
+          },
+          {
+            "name": "UpdateNamespace"
+          }
+        ]
+      },
+      {
         "name": "AzureQueueStorage",
         "doc": "AzureQueueStorage is the Azure-specific Queue Storage data-plane surface,",
         "operations": [
@@ -14260,6 +14356,68 @@
           },
           {
             "name": "SetSessionState"
+          }
+        ]
+      },
+      {
+        "name": "AzureSubscriptionRules",
+        "doc": "AzureSubscriptionRules is the optional Service Bus subscription rule surface.",
+        "operations": [
+          {
+            "name": "DeleteRule",
+            "doc": "DeleteRule reports whether the rule existed."
+          },
+          {
+            "name": "GetRule"
+          },
+          {
+            "name": "ListRules"
+          },
+          {
+            "name": "PutRule"
+          }
+        ]
+      },
+      {
+        "name": "AzureSubscriptions",
+        "doc": "AzureSubscriptions is the optional Service Bus topic subscription surface.",
+        "operations": [
+          {
+            "name": "DeleteSubscription",
+            "doc": "DeleteSubscription reports whether the subscription existed."
+          },
+          {
+            "name": "GetSubscription"
+          },
+          {
+            "name": "ListSubscriptions"
+          },
+          {
+            "name": "PutSubscription",
+            "doc": "PutSubscription creates or updates a subscription. A new one gets the"
+          }
+        ]
+      },
+      {
+        "name": "AzureTopics",
+        "doc": "AzureTopics is the optional Service Bus topic surface. Deleting a topic",
+        "operations": [
+          {
+            "name": "DeleteTopic",
+            "doc": "DeleteTopic reports whether the topic existed."
+          },
+          {
+            "name": "GetTopic"
+          },
+          {
+            "name": "ListTopics"
+          },
+          {
+            "name": "PublishToTopic",
+            "doc": "PublishToTopic sends one message to every subscription of the topic whose"
+          },
+          {
+            "name": "PutTopic"
           }
         ]
       }

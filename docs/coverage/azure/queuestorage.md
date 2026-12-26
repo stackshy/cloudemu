@@ -26,6 +26,55 @@ Azure's `messagequeue` service · portable interface `driver.MessageQueue` · [A
 
 Discovered by type assertion; only some providers implement these.
 
+### AzureAuthorizationRules
+
+AzureAuthorizationRules is the optional Service Bus shared access policy
+
+| Operation | Description |
+| --- | --- |
+| `DeleteAuthorizationRule` | DeleteAuthorizationRule reports whether the rule existed. |
+| `GetAuthorizationRule` |  |
+| `ListAuthorizationRules` |  |
+| `PutAuthorizationRule` | PutAuthorizationRule creates a rule with generated keys, or replaces the |
+| `RegenerateAuthorizationKey` | RegenerateAuthorizationKey replaces the PrimaryKey or SecondaryKey with |
+
+### AzureEntityResolver
+
+AzureEntityResolver finds the Service Bus entity a data-plane address names.
+
+| Operation | Description |
+| --- | --- |
+| `HasNamespace` |  |
+| `ResolveQueue` |  |
+| `ResolveSubscription` |  |
+| `ResolveTopic` | ResolveTopic reports whether the topic exists and its maximum message size. |
+
+### AzureNamespaceQueues
+
+AzureNamespaceQueues is the optional Service Bus queue surface.
+
+| Operation | Description |
+| --- | --- |
+| `DeleteNamespaceQueue` | DeleteNamespaceQueue reports whether the queue existed. |
+| `GetNamespaceQueue` |  |
+| `ListNamespaceQueues` |  |
+| `PutNamespaceQueue` |  |
+
+### AzureNamespaces
+
+AzureNamespaces is the optional Azure Service Bus namespace surface, found
+
+| Operation | Description |
+| --- | --- |
+| `CheckNamespaceName` |  |
+| `DeleteNamespace` | DeleteNamespace reports whether the namespace existed. |
+| `GetNamespace` |  |
+| `ListNamespaces` | ListNamespaces lists a subscription's namespaces by name, or one resource |
+| `PurgeResourceGroup` | PurgeResourceGroup deletes every namespace of a resource group. |
+| `PutNamespace` | PutNamespace creates or replaces a namespace. A new one gets the |
+| `SetNetworkRuleSet` |  |
+| `UpdateNamespace` |  |
+
 ### AzureQueueStorage
 
 AzureQueueStorage is the Azure-specific Queue Storage data-plane surface,
@@ -48,6 +97,40 @@ AzureSessionQueue is the optional Azure Service Bus session surface, discovered
 | `ReceiveSession` | ReceiveSession returns up to maxMessages currently-visible messages for a |
 | `RenewSessionLock` | RenewSessionLock extends the session lock held by lockOwner. |
 | `SetSessionState` |  |
+
+### AzureSubscriptionRules
+
+AzureSubscriptionRules is the optional Service Bus subscription rule surface.
+
+| Operation | Description |
+| --- | --- |
+| `DeleteRule` | DeleteRule reports whether the rule existed. |
+| `GetRule` |  |
+| `ListRules` |  |
+| `PutRule` |  |
+
+### AzureSubscriptions
+
+AzureSubscriptions is the optional Service Bus topic subscription surface.
+
+| Operation | Description |
+| --- | --- |
+| `DeleteSubscription` | DeleteSubscription reports whether the subscription existed. |
+| `GetSubscription` |  |
+| `ListSubscriptions` |  |
+| `PutSubscription` | PutSubscription creates or updates a subscription. A new one gets the |
+
+### AzureTopics
+
+AzureTopics is the optional Service Bus topic surface. Deleting a topic
+
+| Operation | Description |
+| --- | --- |
+| `DeleteTopic` | DeleteTopic reports whether the topic existed. |
+| `GetTopic` |  |
+| `ListTopics` |  |
+| `PublishToTopic` | PublishToTopic sends one message to every subscription of the topic whose |
+| `PutTopic` |  |
 
 ## Not in scope
 

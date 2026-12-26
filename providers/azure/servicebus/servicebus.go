@@ -127,7 +127,7 @@ type FunctionTriggerSink interface {
 // Service Bus topic/subscription delivery: a serviceBusTrigger binding may bind
 // a (topicName, subscriptionName) pair instead of a queueName, and a message
 // published to the topic is fanned out to each subscription's own backing
-// store (see server/azure/servicebus's topic send). dispatchFunctionTrigger
+// store (see PublishToTopic). dispatchFunctionTrigger
 // type-asserts for this interface, so a sink that only implements
 // FunctionTriggerSink (e.g. a queue-only test double) keeps working unchanged.
 type TopicFunctionTriggerSink interface {
@@ -136,7 +136,10 @@ type TopicFunctionTriggerSink interface {
 
 // Mock is an in-memory mock implementation of the Azure Service Bus service.
 type Mock struct {
-	queues     *memstore.Store[*queueData]
+	queues *memstore.Store[*queueData]
+	// namespaces are keyed by namespaceKey. Their queues and subscriptions name
+	// stores in queues.
+	namespaces *memstore.Store[*namespaceState]
 	opts       *config.Options
 	mu         sync.RWMutex
 	triggers   map[string]FunctionTrigger // queueURL -> trigger
@@ -188,9 +191,10 @@ func metricUnit(name string) string {
 // New creates a new Service Bus mock with the given configuration options.
 func New(opts *config.Options) *Mock {
 	return &Mock{
-		queues:   memstore.New[*queueData](),
-		opts:     opts,
-		triggers: make(map[string]FunctionTrigger),
+		queues:     memstore.New[*queueData](),
+		namespaces: memstore.New[*namespaceState](),
+		opts:       opts,
+		triggers:   make(map[string]FunctionTrigger),
 	}
 }
 
@@ -498,21 +502,21 @@ func (m *Mock) dispatchFunctionTrigger(ctx context.Context, queueName string, ms
 	sink.DeliverFunctionTrigger(ctx, bindingType, queueName, []byte(msg.Body))
 }
 
-// subscriptionEntitySegments is the segment count of the
-// "{namespace}/{topic}/subscriptions/{sub}" entity name a topic subscription's
-// backing queue is created with (see server/azure/servicebus's
-// subStoreConfig), used by subscriptionEntity to recognize it.
-const subscriptionEntitySegments = 4
+// The "{namespace}/{topic}/subscriptions/{sub}" entity name a topic
+// subscription's backing queue is created with (see PutSubscription), which
+// subscriptionEntity recognizes.
+const (
+	subscriptionSegment        = "subscriptions"
+	subscriptionEntitySegments = 4
+)
 
 // subscriptionEntity reports whether name is a topic subscription's backing
 // queue name and, if so, the topic and subscription it belongs to. Service Bus
 // namespace, topic and subscription names cannot contain "/", so the 4-segment
 // shape unambiguously identifies this internal addressing convention.
 func subscriptionEntity(name string) (topic, sub string, ok bool) {
-	const subSegment = "subscriptions"
-
 	segs := strings.Split(name, "/")
-	if len(segs) != subscriptionEntitySegments || segs[2] != subSegment {
+	if len(segs) != subscriptionEntitySegments || segs[2] != subscriptionSegment {
 		return "", "", false
 	}
 
@@ -1181,7 +1185,7 @@ func applyQueueAttributes(qd *queueData, attrs map[string]int) {
 		qd.delaySeconds = v
 	}
 
-	if v, ok := attrs["VisibilityTimeout"]; ok {
+	if v, ok := attrs[attrVisibilityTimeout]; ok {
 		qd.visibilityTimeout = v
 	}
 
@@ -1196,7 +1200,7 @@ func applyQueueAttributes(qd *queueData, attrs map[string]int) {
 	// MaxDeliveryCount reconfigures the dead-letter threshold (Service Bus
 	// maxDeliveryCount): lowering it dead-letters already-enqueued messages at the
 	// new threshold on their next delivery attempt.
-	if v, ok := attrs["MaxDeliveryCount"]; ok && qd.dlqConfig != nil {
+	if v, ok := attrs[attrMaxDeliveryCount]; ok && qd.dlqConfig != nil {
 		qd.dlqConfig.MaxReceiveCount = v
 	}
 
@@ -1205,21 +1209,21 @@ func applyQueueAttributes(qd *queueData, attrs map[string]int) {
 
 // applyEntityAttributes applies the settings only Service Bus entities have.
 func applyEntityAttributes(qd *queueData, attrs map[string]int) {
-	if v, ok := attrs["RequiresSession"]; ok {
+	if v, ok := attrs[propRequiresSession]; ok {
 		qd.requiresSession = v != 0
 	}
 
-	if v, ok := attrs["RequiresDuplicateDetection"]; ok {
+	if v, ok := attrs[propRequiresDupDetect]; ok {
 		qd.requiresDupDetection = v != 0
 	}
 
-	if v := attrs["DuplicateDetectionWindow"]; v > 0 {
+	if v := attrs[attrDupDetectionWindow]; v > 0 {
 		qd.dupDetectionWindow = seconds(v)
 	}
 
 	// DeadLetterOnExpiration toggles Service Bus'
 	// deadLetteringOnMessageExpiration (encoded 0/1 over the int-only map).
-	if v, ok := attrs["DeadLetterOnExpiration"]; ok {
+	if v, ok := attrs[attrDeadLetterOnExpiration]; ok {
 		qd.deadLetterOnExpiration = v != 0
 	}
 }

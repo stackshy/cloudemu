@@ -126,135 +126,135 @@ Content-Type: application/json
   }
 }
 
-## writeRequestError NotFound
-status: 400
+## writeErr NotFound
+status: 404
 Content-Type: application/json
 
 {
   "error": {
-    "code": "BadRequest",
-    "message": "NotFound: golden \"msg\" & <tag>"
+    "code": "ResourceNotFound",
+    "message": "golden \"msg\" & <tag>"
   }
 }
 
-## writeRequestError AlreadyExists
-status: 400
+## writeErr AlreadyExists
+status: 409
 Content-Type: application/json
 
 {
   "error": {
-    "code": "BadRequest",
-    "message": "AlreadyExists: golden \"msg\" & <tag>"
+    "code": "Conflict",
+    "message": "golden \"msg\" & <tag>"
   }
 }
 
-## writeRequestError InvalidArgument
+## writeErr InvalidArgument
 status: 400
 Content-Type: application/json
 
 {
   "error": {
     "code": "BadRequest",
-    "message": "InvalidArgument: golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>"
   }
 }
 
-## writeRequestError FailedPrecondition
-status: 400
+## writeErr FailedPrecondition
+status: 409
 Content-Type: application/json
 
 {
   "error": {
-    "code": "BadRequest",
-    "message": "FailedPrecondition: golden \"msg\" & <tag>"
+    "code": "PreconditionFailed",
+    "message": "golden \"msg\" & <tag>"
   }
 }
 
-## writeRequestError PermissionDenied
-status: 400
+## writeErr PermissionDenied
+status: 500
 Content-Type: application/json
 
 {
   "error": {
-    "code": "BadRequest",
-    "message": "PermissionDenied: golden \"msg\" & <tag>"
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
   }
 }
 
-## writeRequestError Throttled
-status: 400
+## writeErr Throttled
+status: 500
 Content-Type: application/json
 
 {
   "error": {
-    "code": "BadRequest",
-    "message": "Throttled: golden \"msg\" & <tag>"
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
   }
 }
 
-## writeRequestError Internal
-status: 400
+## writeErr Internal
+status: 500
 Content-Type: application/json
 
 {
   "error": {
-    "code": "BadRequest",
-    "message": "Internal: golden \"msg\" & <tag>"
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
   }
 }
 
-## writeRequestError Unimplemented
-status: 400
+## writeErr Unimplemented
+status: 500
 Content-Type: application/json
 
 {
   "error": {
-    "code": "BadRequest",
-    "message": "Unimplemented: golden \"msg\" & <tag>"
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
   }
 }
 
-## writeRequestError ResourceExhausted
+## writeErr ResourceExhausted
 status: 400
 Content-Type: application/json
 
 {
   "error": {
-    "code": "BadRequest",
-    "message": "ResourceExhausted: golden \"msg\" & <tag>"
+    "code": "InvalidParameter",
+    "message": "golden \"msg\" & <tag>"
   }
 }
 
-## writeRequestError Unavailable
-status: 400
+## writeErr Unavailable
+status: 500
 Content-Type: application/json
 
 {
   "error": {
-    "code": "BadRequest",
-    "message": "Unavailable: golden \"msg\" & <tag>"
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
   }
 }
 
-## writeRequestError Unauthenticated
-status: 400
+## writeErr Unauthenticated
+status: 500
 Content-Type: application/json
 
 {
   "error": {
-    "code": "BadRequest",
-    "message": "Unauthenticated: golden \"msg\" & <tag>"
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
   }
 }
 
-## writeRequestError Aborted
-status: 400
+## writeErr Aborted
+status: 500
 Content-Type: application/json
 
 {
   "error": {
-    "code": "BadRequest",
-    "message": "Aborted: golden \"msg\" & <tag>"
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
   }
 }
 

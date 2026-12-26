@@ -15,7 +15,6 @@ server/azure/azure.go:handlers:azure/eventgrid	debt	A1	WS2-45	2
 server/azure/azure.go:handlers:azure/eventhub	debt	A1	WS2-17	2
 server/azure/azure.go:handlers:azure/kusto	debt	A2	WS2-19	2
 server/azure/azure.go:handlers:azure/resourcegroup-operations	debt	C1	WS2-15	2
-server/azure/azure.go:handlers:azure/servicebus	debt	A1	WS2-44	2
 server/azure/azure.go:handlers:azure/synapse	debt	A1	WS2-18	2
 server/azure/azure.go:persistHandlerState	debt	A1	WS2-46	2
 server/gcp/firestore/admin.go:NewAdmin:RegisterAdminState	debt	A1	WS2-47
