@@ -55,14 +55,30 @@ type gen2BuildConfig struct {
 	WorkerPool           string            `json:"workerPool,omitempty"`
 }
 
+// gen2Source is the buildConfig.source union: one of the fields is set. gitUri
+// is only valid for a 1st gen function.
 type gen2Source struct {
 	StorageSource *gen2StorageSource `json:"storageSource,omitempty"`
+	RepoSource    *gen2RepoSource    `json:"repoSource,omitempty"`
+	GitURI        string             `json:"gitUri,omitempty"`
+}
+
+// gen2RepoSource is a source in Cloud Source Repositories.
+type gen2RepoSource struct {
+	ProjectID  string `json:"projectId,omitempty"`
+	RepoName   string `json:"repoName,omitempty"`
+	BranchName string `json:"branchName,omitempty"`
+	TagName    string `json:"tagName,omitempty"`
+	CommitSHA  string `json:"commitSha,omitempty"`
+	Dir        string `json:"dir,omitempty"`
 }
 
 type gen2StorageSource struct {
 	Bucket     string `json:"bucket,omitempty"`
 	Object     string `json:"object,omitempty"`
 	Generation int64  `json:"generation,omitempty"`
+	// SourceUploadURL is the upload URL a 1st gen function was deployed from.
+	SourceUploadURL string `json:"sourceUploadUrl,omitempty"`
 }
 
 type gen2ServiceConfig struct {
@@ -126,6 +142,8 @@ type gen2EventTrigger struct {
 	PubsubTopic         string            `json:"pubsubTopic,omitempty"`
 	ServiceAccountEmail string            `json:"serviceAccountEmail,omitempty"`
 	RetryPolicy         string            `json:"retryPolicy,omitempty"`
+	// Service is the hostname of the event source of a 1st gen function.
+	Service string `json:"service,omitempty"`
 }
 
 // gen2EventFilter is one eventTrigger.eventFilters entry: a non-Pub/Sub gen2
@@ -307,7 +325,7 @@ func (h *Handler) serveV2Action(w http.ResponseWriter, r *http.Request, p v2Path
 func (h *Handler) serveV2Resource(w http.ResponseWriter, r *http.Request, p v2Path) {
 	switch r.Method {
 	case http.MethodGet:
-		h.getV2(w, p)
+		h.getV2(w, r, p)
 	case http.MethodPatch:
 		h.patchV2(w, r, p)
 	case http.MethodDelete:
@@ -391,13 +409,18 @@ func (h *Handler) createV2(w http.ResponseWriter, r *http.Request, p v2Path) {
 	h.finishV2LRO(w, p, resp, opCreate())
 }
 
-func (h *Handler) getV2(w http.ResponseWriter, p v2Path) {
-	h.mu.RLock()
-	fn := h.loadGen2(p.fullName())
-	h.mu.RUnlock()
+func (h *Handler) getV2(w http.ResponseWriter, r *http.Request, p v2Path) {
+	fn, err := h.functionForV2(r.Context(), p)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
 
-	if fn == nil {
-		writeError(w, http.StatusNotFound, "NOT_FOUND", "function "+p.name+" not found")
+	// revision is only valid for a 1st gen function. Only its current version is
+	// kept.
+	rev := r.URL.Query().Get("revision")
+	if rev != "" && fn.Environment == environmentGen1 && rev != fn.ServiceConfig.Revision {
+		writeError(w, http.StatusNotFound, "NOT_FOUND", "revision "+rev+" of function "+p.name+" not found")
 		return
 	}
 
@@ -410,9 +433,13 @@ func (h *Handler) listV2(w http.ResponseWriter, r *http.Request, p v2Path) {
 		return
 	}
 
-	h.mu.RLock()
+	fns, err := h.gen1ListForV2(r.Context(), p)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
 
-	var fns []gen2Function
+	h.mu.RLock()
 
 	for _, name := range h.gen2Names() {
 		if fn := h.loadGen2(name); fn != nil && inListScope(name, p) {

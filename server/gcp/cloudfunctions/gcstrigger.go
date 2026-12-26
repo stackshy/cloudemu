@@ -155,7 +155,7 @@ func gen1StorageTriggerMatches(et *eventTrigger, bucket, gen2EventType string) b
 	parts := strings.Split(et.Resource, "/")
 
 	return len(parts) == gen1BucketResourceParts &&
-		parts[0] == "projects" &&
+		parts[0] == projectsSeg &&
 		parts[2] == "buckets" &&
 		parts[3] == bucket
 }
