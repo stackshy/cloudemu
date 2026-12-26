@@ -48,6 +48,13 @@ type cliRestartRow struct {
 	after  [][]string
 	want   string
 	gap    *servetest.Gap
+
+	// enforceAuth starts serve with --enforce-auth; the aws CLI then signs
+	// with seededAWSKey.
+	enforceAuth bool
+	// handOver may change the tools for the after calls, given the output of
+	// the last before call.
+	handOver func(out string, tools map[string]cli) error
 }
 
 // TestCLIRestart holds the rows that use a real CLI, restart serve with
@@ -108,8 +115,36 @@ func TestCLIRestart(t *testing.T) {
 			},
 			want: `(?m)^1$`,
 		},
+		{
+			name: "aws-assume-role", leg: servetest.LegAWS, tools: []string{"aws"}, enforceAuth: true,
+			before: [][]string{
+				{"aws", "iam", "create-role", "--role-name", stsRowRole, "--assume-role-policy-document", stsRowTrust},
+				{
+					"aws", "sts", "assume-role", "--role-arn", stsRowRoleARN, "--role-session-name", "cli",
+					"--query", "Credentials", "--output", "json",
+				},
+			},
+			handOver: cliUseSession,
+			after:    [][]string{{"aws", "sts", "get-caller-identity", "--query", "Arn", "--output", "text"}},
+			want:     `(?m)^arn:aws:sts::000000000000:assumed-role/rt-sts-role/cli$`,
+			gap:      &servetest.Gap{Issues: []string{"A7"}, Symptom: "InvalidClientTokenId"},
+		},
 		cliLayerRow(t),
 	})
+}
+
+// cliUseSession makes the aws CLI sign with the credentials assume-role
+// printed.
+func cliUseSession(out string, tools map[string]cli) error {
+	var creds struct{ AccessKeyId, SecretAccessKey, SessionToken string }
+	if err := json.Unmarshal([]byte(out), &creds); err != nil {
+		return fmt.Errorf("assume-role printed %q: %w", out, err)
+	}
+
+	tools["aws"] = tools["aws"].withEnv("AWS_ACCESS_KEY_ID="+creds.AccessKeyId,
+		"AWS_SECRET_ACCESS_KEY="+creds.SecretAccessKey, "AWS_SESSION_TOKEN="+creds.SessionToken)
+
+	return nil
 }
 
 // cliLayerRow publishes a layer, restarts, then creates and invokes a function
@@ -194,7 +229,12 @@ func runCLIRestartRows(t *testing.T, rows []cliRestartRow) {
 				t.Fatal(err)
 			}
 
-			inst := servetest.Start(t, servetest.WithLeg(r.leg), servetest.WithProviders(clouds...), servetest.WithPersist("scheduled"))
+			opts := []servetest.Option{servetest.WithLeg(r.leg), servetest.WithProviders(clouds...), servetest.WithPersist("scheduled")}
+			if r.enforceAuth {
+				opts = append(opts, servetest.WithEnforceAuth(""))
+			}
+
+			inst := servetest.Start(t, opts...)
 
 			servetest.Expect(t, r.gap, r.name, func() error { return runCLIRestart(t, inst, r) })
 		})
@@ -210,8 +250,13 @@ type cliTool struct {
 
 func cliRestartTools() map[string]cliTool {
 	return map[string]cliTool{
-		"aws": {cloud: servetest.AWS, setup: func(_ context.Context, t *testing.T, inst *servetest.Instance) (cli, error) {
-			return awsCLI(t, inst), nil
+		"aws": {cloud: servetest.AWS, setup: func(ctx context.Context, t *testing.T, inst *servetest.Instance) (cli, error) {
+			c := awsCLI(t, inst)
+			if inst.AdminToken == "" {
+				return c, nil
+			}
+
+			return c.withEnv("AWS_ACCESS_KEY_ID="+seededAWSKey.id, "AWS_SECRET_ACCESS_KEY="+seededAWSKey.secret), seedAWSKey(ctx, inst)
 		}},
 		"az": {cloud: servetest.Azure, setup: func(ctx context.Context, t *testing.T, inst *servetest.Instance) (cli, error) {
 			if err := ensureAzureSubscription(ctx, inst, azureSub); err != nil {
@@ -267,13 +312,20 @@ func runCLIRestart(t *testing.T, inst *servetest.Instance, r cliRestartRow) erro
 		return err
 	}
 
-	if _, err := runCLISteps(ctx, tools, r.before); err != nil {
+	out, err := runCLISteps(ctx, tools, r.before)
+	if err != nil {
 		return err
+	}
+
+	if r.handOver != nil {
+		if err := r.handOver(out, tools); err != nil {
+			return err
+		}
 	}
 
 	inst.Restart(servetest.StopGraceful)
 
-	out, err := runCLISteps(ctx, tools, r.after)
+	out, err = runCLISteps(ctx, tools, r.after)
 	if err != nil {
 		return fmt.Errorf("after the restart: %w", err)
 	}
@@ -341,6 +393,11 @@ func runTool(ctx context.Context, env []string, path string, args ...string) (cl
 type cli struct {
 	path string
 	env  []string
+}
+
+// withEnv returns c with extra environment, which wins over what c has.
+func (c cli) withEnv(kv ...string) cli {
+	return cli{path: c.path, env: slices.Concat(c.env, kv)}
 }
 
 func (c cli) ok(ctx context.Context, args ...string) (string, error) {
