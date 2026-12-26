@@ -223,3 +223,75 @@ func TestSDKGen1UpdateMaskClears(t *testing.T) {
 		t.Fatalf("description = %q after unrelated patch, want 'keep me' preserved", got.Description)
 	}
 }
+
+// TestSDKGen2FieldRoundTrip checks that get returns every settable v2 field a
+// create sets.
+func TestSDKGen2FieldRoundTrip(t *testing.T) {
+	svc := newGCPV2Service(t)
+
+	want := &cloudfunctions2.Function{
+		KmsKeyName: "projects/p/locations/us-central1/keyRings/k/cryptoKeys/c",
+		BuildConfig: &cloudfunctions2.BuildConfig{
+			Runtime: "nodejs22", EntryPoint: "h", SourceToken: "tok",
+			OnDeployUpdatePolicy: &cloudfunctions2.OnDeployUpdatePolicy{},
+			Source: &cloudfunctions2.Source{RepoSource: &cloudfunctions2.RepoSource{
+				ProjectId: "p", RepoName: "r", BranchName: "main", Dir: "src",
+			}},
+		},
+		ServiceConfig: &cloudfunctions2.ServiceConfig{
+			BinaryAuthorizationPolicy: "projects/p/platforms/cloudRun/policies/x",
+			SecurityLevel:             "SECURE_ALWAYS",
+			DirectVpcEgress:           "VPC_EGRESS_ALL_TRAFFIC",
+			DirectVpcNetworkInterface: []*cloudfunctions2.DirectVpcNetworkInterface{
+				{Network: "n", Subnetwork: "s", Tags: []string{"t"}},
+			},
+		},
+		EventTrigger: &cloudfunctions2.EventTrigger{
+			EventType:   "google.cloud.pubsub.topic.v1.messagePublished",
+			PubsubTopic: "projects/demo/topics/t",
+			Channel:     "projects/p/locations/us-central1/channels/c",
+			Service:     "pubsub.googleapis.com",
+		},
+	}
+
+	if _, err := svc.Projects.Locations.Functions.Create(runParent, want).FunctionId("full").Do(); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	got := getGen2(t, svc, "full")
+
+	if repo := got.BuildConfig.Source.RepoSource; repo == nil || repo.RepoName != "r" || repo.BranchName != "main" ||
+		repo.ProjectId != "p" || repo.Dir != "src" {
+		t.Errorf("repoSource = %+v", repo)
+	}
+
+	if bc := got.BuildConfig; bc.OnDeployUpdatePolicy == nil || bc.AutomaticUpdatePolicy != nil || bc.SourceToken != "tok" {
+		t.Errorf("buildConfig = %+v", bc)
+	}
+
+	sc, ws := got.ServiceConfig, want.ServiceConfig
+	if sc.BinaryAuthorizationPolicy != ws.BinaryAuthorizationPolicy || sc.SecurityLevel != ws.SecurityLevel ||
+		sc.DirectVpcEgress != ws.DirectVpcEgress {
+		t.Errorf("serviceConfig = %+v", sc)
+	}
+
+	if nics := sc.DirectVpcNetworkInterface; len(nics) != 1 || nics[0].Network != "n" || nics[0].Subnetwork != "s" ||
+		len(nics[0].Tags) != 1 {
+		t.Errorf("directVpcNetworkInterface = %+v", nics)
+	}
+
+	if et := got.EventTrigger; et.Channel != want.EventTrigger.Channel || et.Service != want.EventTrigger.Service {
+		t.Errorf("eventTrigger = %+v", et)
+	}
+}
+
+func getGen2(t *testing.T, svc *cloudfunctions2.Service, id string) *cloudfunctions2.Function {
+	t.Helper()
+
+	got, err := svc.Projects.Locations.Functions.Get(runParent + "/functions/" + id).Do()
+	if err != nil {
+		t.Fatalf("Get %s: %v", id, err)
+	}
+
+	return got
+}

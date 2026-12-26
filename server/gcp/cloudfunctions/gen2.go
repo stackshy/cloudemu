@@ -53,6 +53,11 @@ type gen2BuildConfig struct {
 	EnvironmentVariables map[string]string `json:"environmentVariables,omitempty"`
 	ServiceAccount       string            `json:"serviceAccount,omitempty"`
 	WorkerPool           string            `json:"workerPool,omitempty"`
+	SourceToken          string            `json:"sourceToken,omitempty"`
+	// At most one of the update policies is set. onDeployUpdatePolicy holds only
+	// an output-only runtimeVersion, which the emulator does not resolve.
+	AutomaticUpdatePolicy *struct{} `json:"automaticUpdatePolicy,omitempty"`
+	OnDeployUpdatePolicy  *struct{} `json:"onDeployUpdatePolicy,omitempty"`
 }
 
 // gen2Source is the buildConfig.source union: one of the fields is set. gitUri
@@ -113,6 +118,18 @@ type gen2ServiceConfig struct {
 	SecretVolumes              []gen2SecretVolume `json:"secretVolumes,omitempty"`
 	VPCConnector               string             `json:"vpcConnector,omitempty"`
 	VPCConnectorEgressSettings string             `json:"vpcConnectorEgressSettings,omitempty"`
+
+	BinaryAuthorizationPolicy string                 `json:"binaryAuthorizationPolicy,omitempty"`
+	SecurityLevel             string                 `json:"securityLevel,omitempty"`
+	DirectVPCEgress           string                 `json:"directVpcEgress,omitempty"`
+	DirectVPCNetworkInterface []gen2NetworkInterface `json:"directVpcNetworkInterface,omitempty"`
+}
+
+// gen2NetworkInterface is one serviceConfig.directVpcNetworkInterface entry.
+type gen2NetworkInterface struct {
+	Network    string   `json:"network,omitempty"`
+	Subnetwork string   `json:"subnetwork,omitempty"`
+	Tags       []string `json:"tags,omitempty"`
 }
 
 // gen2SecretEnv is one serviceConfig.secretEnvironmentVariables entry.
@@ -144,6 +161,8 @@ type gen2EventTrigger struct {
 	RetryPolicy         string            `json:"retryPolicy,omitempty"`
 	// Service is the hostname of the event source of a 1st gen function.
 	Service string `json:"service,omitempty"`
+	// Channel is the Eventarc channel that carries partner events.
+	Channel string `json:"channel,omitempty"`
 }
 
 // gen2EventFilter is one eventTrigger.eventFilters entry: a non-Pub/Sub gen2
