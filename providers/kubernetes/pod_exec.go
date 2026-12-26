@@ -50,7 +50,7 @@ func (s *ClusterState) exec(ctx context.Context, req *ExecRequest, open func() (
 	s.mu.RUnlock()
 
 	if !ok {
-		return notFound("k8s api: pod not found: " + key)
+		return objectNotFound("", resourcePods, req.Pod)
 	}
 
 	streams, err := open()
