@@ -34,7 +34,7 @@ resource "azurerm_cosmosdb_sql_container" "items" {
   account_name        = azurerm_cosmosdb_account.account.name
   database_name       = azurerm_cosmosdb_sql_database.db.name
   partition_key_paths = ["/pk"]
-  default_ttl         = 3600
+  default_ttl         = var.tag_value == "v1" ? 3600 : 7200
 
   unique_key {
     paths = ["/email"]
