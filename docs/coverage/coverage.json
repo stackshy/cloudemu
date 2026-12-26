@@ -20489,6 +20489,26 @@
         "name": "UpdateFunction"
       }
     ],
+    "optionalCapabilities": [
+      {
+        "name": "SourceUploads",
+        "doc": "SourceUploads holds function source between generateUploadUrl and create.",
+        "operations": [
+          {
+            "name": "GenerateUploadURL",
+            "doc": "GenerateUploadURL opens an empty upload slot and returns its token."
+          },
+          {
+            "name": "PutUpload",
+            "doc": "PutUpload stores the uploaded source, replacing an earlier upload."
+          },
+          {
+            "name": "TakeUpload",
+            "doc": "TakeUpload returns the uploaded source and closes the slot."
+          }
+        ]
+      }
+    ],
     "providers": {
       "aws": "Lambda",
       "azure": "Functions",

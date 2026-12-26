@@ -22,16 +22,18 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 // The registered Go handlers (funcData.handler and m.handlers), the wired
 // monitoring/opts deps, and the mutex are intentionally not serialized: a
 // restored function reports its stored config and versions, and a Go handler is
-// re-registered by the host process. Uploaded deployment-package bytes are not
+// re-registered by the host process. The bytes of a deployed package are not
 // stored in this mock at all (they are pushed to the configured FunctionEngine on
-// deploy), so what survives is the function configuration and per-version
-// CodeSHA, not raw code bytes.
+// deploy), so what survives of a function is its configuration and per-version
+// CodeSHA. Only a source upload no create has used yet keeps its bytes.
 type funcsSnapshot struct {
 	Funcs    map[string]*funcSnapshot  `json:"funcs,omitempty"`
 	Layers   map[string]*layerSnapshot `json:"layers,omitempty"`
 	Mappings json.RawMessage           `json:"mappings,omitempty"`
 	// Documents are the API resources kept alongside the functions.
 	Documents json.RawMessage `json:"documents,omitempty"`
+	// Uploads are the open source upload slots, oldest first.
+	Uploads []uploadSnapshot `json:"uploads,omitempty"`
 }
 
 // funcSnapshot mirrors funcData, promoting its unexported info/versions/aliases
@@ -66,9 +68,8 @@ type layerSnapshot struct {
 	NextVer  int             `json:"nextVer,omitempty"`
 }
 
-// Snapshot captures every function, layer, and mapping as JSON. IncludeBodies is
-// unused: see the funcsSnapshot note on deployment bytes.
-func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
+// Snapshot captures every function, layer, mapping and open source upload.
+func (m *Mock) Snapshot(_ context.Context, o snapshot.Options) (snapshot.Frozen, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -85,7 +86,13 @@ func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen,
 		return nil, fmt.Errorf("cloudfunctions: snapshot documents: %w", err)
 	}
 
-	return snapshot.Encoded(snap)
+	// The state is encoded after mu is released, so it must not share the maps
+	// of a stored function.
+	snap, _ = memstore.CloneTree(snap).(funcsSnapshot)
+	bodies := &snapshot.Bodies{Options: o}
+	snap.Uploads = m.uploads.snapshot(bodies)
+
+	return bodies.Frozen(snap), nil
 }
 
 // snapshotFuncs promotes every funcData into its exported form. The caller holds
@@ -156,8 +163,17 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 		return fmt.Errorf("cloudfunctions: parse snapshot: %w", err)
 	}
 
+	uploads, err := restoreUploads(seg, snap.Uploads)
+	if err != nil {
+		return err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
+	for _, u := range uploads {
+		m.uploads.put(u)
+	}
 
 	m.restoreFuncs(snap.Funcs)
 	m.restoreLayers(snap.Layers)
@@ -175,6 +191,23 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	}
 
 	return nil
+}
+
+// restoreUploads returns the saved upload slots. One whose bytes were left out
+// of the snapshot is open and empty, so the client can upload again.
+func restoreUploads(seg snapshot.Segment, saved []uploadSnapshot) ([]sourceUpload, error) {
+	out := make([]sourceUpload, 0, len(saved))
+
+	for _, u := range saved {
+		code, _, err := seg.Body(*u.Code)
+		if err != nil {
+			return nil, fmt.Errorf("cloudfunctions: restore source upload: %w", err)
+		}
+
+		out = append(out, sourceUpload{token: u.Token, code: code})
+	}
+
+	return out, nil
 }
 
 // restoreFuncs reinstates each promoted funcData. The handler stays nil until the

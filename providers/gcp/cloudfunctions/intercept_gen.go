@@ -107,6 +107,16 @@ func (a *API) DeleteLayerVersion(ctx context.Context, name string, version int) 
 		func(ctx context.Context) error { return a.Mock.DeleteLayerVersion(ctx, name, version) })
 }
 
+func (a *API) GenerateUploadURL(ctx context.Context) (string, error) {
+	if a.chain == nil {
+		return a.Mock.GenerateUploadURL(ctx)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "serverless", Native: a.native, Operation: "GenerateUploadURL", CanFail: true},
+		nil,
+		func(ctx context.Context) (string, error) { return a.Mock.GenerateUploadURL(ctx) })
+}
+
 func (a *API) GetAlias(ctx context.Context, functionName string, aliasName string) (*driver.Alias, error) {
 	if a.chain == nil {
 		return a.Mock.GetAlias(ctx, functionName, aliasName)
@@ -267,6 +277,26 @@ func (a *API) PutFunctionConcurrency(ctx context.Context, cfg driver.Concurrency
 	return intercept.CallE(ctx, a.chain, config.Op{Service: "serverless", Native: a.native, Operation: "PutFunctionConcurrency", CanFail: true},
 		func() map[string]any { return map[string]any{"cfg": cfg} },
 		func(ctx context.Context) error { return a.Mock.PutFunctionConcurrency(ctx, cfg) })
+}
+
+func (a *API) PutUpload(ctx context.Context, token string, code []byte) error {
+	if a.chain == nil {
+		return a.Mock.PutUpload(ctx, token, code)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "serverless", Native: a.native, Operation: "PutUpload", CanFail: true},
+		func() map[string]any { return map[string]any{"token": token, "code": code} },
+		func(ctx context.Context) error { return a.Mock.PutUpload(ctx, token, code) })
+}
+
+func (a *API) TakeUpload(ctx context.Context, token string) ([]byte, error) {
+	if a.chain == nil {
+		return a.Mock.TakeUpload(ctx, token)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "serverless", Native: a.native, Operation: "TakeUpload", CanFail: true},
+		func() map[string]any { return map[string]any{"token": token} },
+		func(ctx context.Context) ([]byte, error) { return a.Mock.TakeUpload(ctx, token) })
 }
 
 func (a *API) UpdateAlias(ctx context.Context, cfg driver.AliasConfig) (*driver.Alias, error) {

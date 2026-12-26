@@ -35,6 +35,20 @@ GCP's `serverless` service · portable interface `driver.Serverless` · [GCP ind
 | `UpdateEventSourceMapping` |  |
 | `UpdateFunction` |  |
 
+## Optional capabilities
+
+Discovered by type assertion; only some providers implement these.
+
+### SourceUploads
+
+SourceUploads holds function source between generateUploadUrl and create.
+
+| Operation | Description |
+| --- | --- |
+| `GenerateUploadURL` | GenerateUploadURL opens an empty upload slot and returns its token. |
+| `PutUpload` | PutUpload stores the uploaded source, replacing an earlier upload. |
+| `TakeUpload` | TakeUpload returns the uploaded source and closes the slot. |
+
 ## Not in scope
 
 _Not documented yet. See the [emulator boundary](../../../README.md) for cloudemu-wide non-goals._

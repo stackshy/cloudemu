@@ -161,9 +161,6 @@ server/gcp/cloudasset.Handler.mu	debt	C1	WS2-27
 server/gcp/cloudasset.Handler.operations	debt	C1	WS2-27
 server/gcp/clouddns.Handler.opSeq	debt	A3	WS2-10
 server/gcp/cloudfunctions.Handler.mu	lock	G1	WS2-64
-server/gcp/cloudfunctions.uploadStaging.byID	debt	A6	WS2-43
-server/gcp/cloudfunctions.uploadStaging.mu	debt	A6	WS2-43
-server/gcp/cloudfunctions.uploadStaging.seq	debt	A6	WS2-43
 server/gcp/cloudsql.Handler.mu	debt	C1	WS2-13
 server/gcp/cloudsql.Handler.opSeq	debt	C1	WS2-13
 server/gcp/cloudsql.Handler.ops	debt	C1	WS2-13

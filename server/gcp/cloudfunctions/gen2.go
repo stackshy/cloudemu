@@ -622,24 +622,15 @@ func (h *Handler) generateUploadURLV2(w http.ResponseWriter, r *http.Request, p 
 		return
 	}
 
-	token, err := newUploadToken()
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "INTERNAL", "mint upload token: "+err.Error())
+	uploadURL, token, ok := h.mintUploadURL(w, r, p.project, p.location)
+	if !ok {
 		return
 	}
-
-	// Stage a slot so a subsequent PUT to the returned URL (handled by the shared
-	// v1 uploadSource endpoint) is accepted; gen2 code is not executed, so the
-	// staged bytes are only ever consumed to satisfy the upload handshake.
-	h.uploads.stage(token, nil)
-
-	uploadURL := requestScheme(r) + "://" + r.Host + pathPrefix + p.project + "/" + locationsSeg + "/" + p.location +
-		"/" + functionsSeg + ":" + actionUploadSource + "?token=" + token
 
 	writeJSON(w, http.StatusOK, gen2UploadURLResponse{
 		UploadURL: uploadURL,
 		StorageSource: &gen2StorageSource{
-			Bucket: "gcf-v2-uploads-" + p.project,
+			Bucket: gen2UploadBucketPrefix + p.project,
 			Object: token + ".zip",
 		},
 	})

@@ -70,6 +70,7 @@ type Mock struct {
 	monitoring mondriver.Monitoring
 	logs       logdriver.Logging // optional: Cloud Logging sink for invocation logs
 	mu         sync.Mutex        // guards PublishVersion read-modify-write on funcData
+	uploads    sourceUploads
 }
 
 // SetMonitoring sets the monitoring backend for auto-metric generation.

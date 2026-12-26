@@ -67,28 +67,21 @@ func mergeGen2Env(build, service map[string]string) map[string]string {
 	return out
 }
 
-// gen2SourceCode returns the deployment bytes staged for a gen2 source upload, or
-// nil when the function's storageSource does not name one this server staged (a
-// gs:// object the client uploaded elsewhere, or no source at all). It lets the
-// real FunctionEngine run gen2 code deployed via generateUploadUrl while the
-// default (unstaged) path falls back to the echo stub. Best-effort: an
-// unresolvable token is not an error.
-func (h *Handler) gen2SourceCode(fn *gen2Function) []byte {
+// gen2SourceCode returns the source uploaded through generateUploadUrl for fn,
+// so a FunctionEngine can run it. It returns nothing when the storageSource is
+// an object the client put in a bucket of its own, or was used already; the
+// function then gets the echo stub.
+func (h *Handler) gen2SourceCode(ctx context.Context, fn *gen2Function) ([]byte, error) {
 	if fn.BuildConfig == nil || fn.BuildConfig.Source == nil || fn.BuildConfig.Source.StorageSource == nil {
-		return nil
+		return nil, nil
 	}
 
-	token := strings.TrimSuffix(fn.BuildConfig.Source.StorageSource.Object, ".zip")
-	if token == "" {
-		return nil
+	src := fn.BuildConfig.Source.StorageSource
+	if !strings.HasPrefix(src.Bucket, gen2UploadBucketPrefix) {
+		return nil, nil
 	}
 
-	code, ok := h.uploads.take(token)
-	if !ok {
-		return nil
-	}
-
-	return code
+	return h.takeUpload(ctx, strings.TrimSuffix(src.Object, ".zip"))
 }
 
 // registerGen2Driver creates the driver-backed function for a freshly created
@@ -97,12 +90,18 @@ func (h *Handler) gen2SourceCode(fn *gen2Function) []byte {
 // uses its error as the authority before touching the gen2 map.
 func (h *Handler) registerGen2Driver(ctx context.Context, name string, fn *gen2Function) error {
 	cfg := gen2DriverConfig(name, fn)
-	if code := h.gen2SourceCode(fn); len(code) > 0 {
+
+	code, err := h.gen2SourceCode(ctx, fn)
+	if err != nil {
+		return err
+	}
+
+	if len(code) > 0 {
 		cfg.Code = code
 		cfg.Framework = frameworkHTTP
 	}
 
-	_, err := h.fn.CreateFunction(ctx, cfg)
+	_, err = h.fn.CreateFunction(ctx, cfg)
 
 	return err
 }
@@ -119,12 +118,18 @@ func (h *Handler) registerGen2Driver(ctx context.Context, name string, fn *gen2F
 // propagated unchanged for patchV2 to surface.
 func (h *Handler) syncGen2Driver(ctx context.Context, name string, fn *gen2Function) error {
 	cfg := gen2DriverConfig(name, fn)
-	if code := h.gen2SourceCode(fn); len(code) > 0 {
+
+	code, err := h.gen2SourceCode(ctx, fn)
+	if err != nil {
+		return err
+	}
+
+	if len(code) > 0 {
 		cfg.Code = code
 		cfg.Framework = frameworkHTTP
 	}
 
-	_, err := h.fn.UpdateFunction(ctx, name, cfg)
+	_, err = h.fn.UpdateFunction(ctx, name, cfg)
 
 	return err
 }

@@ -19,12 +19,9 @@ package cloudfunctions
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
-	"net/url"
 	"slices"
 	"sort"
 	"strconv"
@@ -58,8 +55,6 @@ const (
 	maxBodyBytes    = 5 << 20
 	// maxUploadBytes bounds a source-zip PUT; real gen1 caps uploads at 100 MiB.
 	maxUploadBytes = 100 << 20
-	// uploadTokenBytes is the entropy of an upload token.
-	uploadTokenBytes = 16
 	// frameworkHTTP marks an engine deployment as using the functions-framework
 	// request/response contract (GCP Cloud Functions gen1).
 	frameworkHTTP = "http"
@@ -112,10 +107,9 @@ type ObjectStore interface {
 // driver.
 type Handler struct {
 	fn sdrv.Serverless
-	// uploads stages source zips between generateUploadUrl (which mints a token)
-	// and create (which consumes the staged bytes into the function's Code). It
-	// is bounded and FIFO-evicting so an abandoned deploy can't grow memory.
-	uploads *uploadStaging
+	// uploads holds source zips between generateUploadUrl and create; nil when
+	// the backend has no upload slots.
+	uploads sdrv.SourceUploads
 	// objects fetches a sourceArchiveUrl (gs://...) deployment package from the
 	// in-process GCS backend. Nil when no GCS backend is wired; an archive deploy
 	// then fails loudly rather than silently falling back to the echo stub.
@@ -153,9 +147,10 @@ func WithObjectStore(s ObjectStore) Option {
 
 // New returns a Cloud Functions handler backed by fn.
 func New(fn sdrv.Serverless, opts ...Option) *Handler {
+	uploads, _ := fn.(sdrv.SourceUploads)
 	h := &Handler{
 		fn:      fn,
-		uploads: newUploadStaging(),
+		uploads: uploads,
 		iam:     resourceiam.New(),
 		ops:     lro.NewRegistry(),
 	}
@@ -356,93 +351,6 @@ func (h *Handler) serveCollection(w http.ResponseWriter, r *http.Request, p func
 	}
 }
 
-// generateUploadURL answers functions:generateUploadUrl, the first step of a
-// source-upload deploy. Real Cloud Functions returns a signed GCS URL the
-// client PUTs the source zip to; the emulator mints a token, stages a pending
-// slot, and returns a URL that points BACK at this same server's
-// functions:uploadSource action so the PUT lands here.
-func (h *Handler) generateUploadURL(w http.ResponseWriter, r *http.Request, p functionPath) {
-	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
-		return
-	}
-
-	token, err := newUploadToken()
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "INTERNAL", "mint upload token: "+err.Error())
-		return
-	}
-
-	// Stage a pending (empty) slot so a token is only ever consumed once and an
-	// upload against an unknown token is rejected.
-	h.uploads.stage(token, nil)
-
-	uploadURL := requestScheme(r) + "://" + r.Host + pathPrefix + p.project + "/" + locationsSeg + "/" + p.location +
-		"/" + functionsSeg + ":" + actionUploadSource + "?token=" + token
-
-	writeJSON(w, http.StatusOK, map[string]string{"uploadUrl": uploadURL})
-}
-
-// requestScheme returns the URL scheme the request arrived on.
-func requestScheme(r *http.Request) string {
-	if r.TLS != nil {
-		return "https"
-	}
-
-	return "http"
-}
-
-// uploadSource accepts the PUT of a source zip to a generated upload URL and
-// stores the raw bytes under the URL's token for create to consume. It mirrors
-// the signed-URL PUT clients make to GCS: no Authorization, content-type
-// application/zip.
-func (h *Handler) uploadSource(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPut {
-		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
-		return
-	}
-
-	token := r.URL.Query().Get("token")
-	if token == "" || !h.uploads.has(token) {
-		writeError(w, http.StatusNotFound, "NOT_FOUND", "unknown or expired upload token")
-		return
-	}
-
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxUploadBytes))
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "read upload body: "+err.Error())
-		return
-	}
-
-	h.uploads.stage(token, body)
-
-	// GCS answers a signed-URL PUT with 200 and an empty body.
-	w.WriteHeader(http.StatusOK)
-}
-
-// consumeUpload pulls the staged source zip named by uploadURL's token into
-// cfg.Code and marks the deployment as using the http framework, then removes
-// the one-time staging entry. It returns an error when the URL carries no token
-// this server minted, or the token resolves to no staged bytes (unknown, already
-// consumed, or PUT skipped). This lets create reject it rather than silently
-// producing a function that never runs the intended code.
-func (h *Handler) consumeUpload(uploadURL string, cfg *sdrv.FunctionConfig) error {
-	token := uploadToken(uploadURL)
-	if token == "" {
-		return errUnresolvedUpload
-	}
-
-	code, ok := h.uploads.take(token)
-	if !ok || len(code) == 0 {
-		return errUnresolvedUpload
-	}
-
-	cfg.Code = code
-	cfg.Framework = frameworkHTTP
-
-	return nil
-}
-
 // loadSource pulls a source deploy's code into cfg from whichever source the
 // request names: the staged upload (generateUploadUrl → PUT) or a gs:// archive
 // fetched from the in-process GCS backend. It writes the error response and
@@ -450,8 +358,8 @@ func (h *Handler) consumeUpload(uploadURL string, cfg *sdrv.FunctionConfig) erro
 // that never runs the intended code.
 func (h *Handler) loadSource(w http.ResponseWriter, r *http.Request, body *cloudFunction, cfg *sdrv.FunctionConfig) bool {
 	if body.SourceUploadURL != "" {
-		if err := h.consumeUpload(body.SourceUploadURL, cfg); err != nil {
-			writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "unknown or already-consumed sourceUploadUrl")
+		if err := h.consumeUpload(r.Context(), body.SourceUploadURL, cfg); err != nil {
+			writeErr(w, err)
 			return false
 		}
 
@@ -513,27 +421,6 @@ func parseGCSURL(raw string) (bucket, object string, ok bool) {
 	}
 
 	return rest[:i], rest[i+1:], true
-}
-
-// uploadToken extracts the ?token= value from a generated upload URL. It returns
-// "" when the URL is not one this server minted.
-func uploadToken(uploadURL string) string {
-	u, err := url.Parse(uploadURL)
-	if err != nil {
-		return ""
-	}
-
-	return u.Query().Get("token")
-}
-
-// newUploadToken returns a random, single-use upload token.
-func newUploadToken() (string, error) {
-	b := make([]byte, uploadTokenBytes)
-	if _, err := rand.Read(b); err != nil {
-		return "", err
-	}
-
-	return hex.EncodeToString(b), nil
 }
 
 // serveOperation answers GET /v1/operations/{name} with the recorded

@@ -86,7 +86,7 @@ func gcpRows() []servetest.Case {
 		{Name: "gcp/cloudasset/feed", Create: assetFeedCreate, Read: assetFeedRead, Want: assetFeedWant()},
 		{
 			Name: "gcp/cloudfunctions/upload-url", Create: uploadURLCreate, Read: uploadURLRead, Check: uploadURLCheck,
-			Want: uploadURLWant(), Gap: &servetest.Gap{Issues: []string{"A6"}, Symptom: "404"},
+			Want: uploadURLWant(),
 		},
 	}
 }
