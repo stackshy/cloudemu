@@ -1,11 +1,9 @@
 server/aws/resourcegroupstaggingapi	allow	-	reads every resource through the services/resourcediscovery engine, which holds the drivers
 server/azure/databricks/dbfs	debt	G1	WS2-31..36
 server/azure/databricks/gitcredentials	debt	G1	WS2-31..36
-server/azure/databricks/pipelines	debt	G1	WS2-31..36
 server/azure/databricks/queryhistory	debt	G1	WS2-31..36
 server/azure/databricks/repos	debt	G1	WS2-31..36
 server/azure/databricks/secrets	debt	G1	WS2-31..36
-server/azure/databricks/serving	debt	G1	WS2-31..36
 server/azure/databricks/sqlwarehouses	debt	G1	WS2-31..36
 server/azure/databricks/token	debt	G1	WS2-31..36
 server/azure/databricks/wsfs	debt	G1	WS2-31..36

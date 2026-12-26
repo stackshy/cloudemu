@@ -2841,7 +2841,7 @@ AWS-only. Backs the real `aws-sdk-go-v2/service/bedrock` and `.../bedrockruntime
 **Driver interfaces:** `services/databricks/driver/driver.go` (control plane), `services/databricks/driver/dataplane.go` (data plane)
 **AWS:** none | **Azure:** `databricks` | **GCP:** none
 
-Azure-only. The control plane backs the real `armdatabricks` SDK; the data plane backs the real `databricks-sdk-go` WorkspaceClient. The SDK-compat-only workspace families (secrets, tokens, git credentials, repos, DBFS, workspace files, SQL warehouses, pipelines, serving endpoints) have no portable Go API; see [sdk-server.md](sdk-server.md).
+Azure-only. The control plane backs the real `armdatabricks` SDK; the data plane backs the real `databricks-sdk-go` WorkspaceClient. The SDK-compat-only workspace families (secrets, tokens, git credentials, repos, DBFS, workspace files, SQL warehouses) have no portable Go API; see [sdk-server.md](sdk-server.md).
 
 ### Workspace Operations (control plane)
 
@@ -2890,6 +2890,8 @@ Optional interfaces, which `cp.Databricks` implements and other code finds by ty
 | `UnityCatalogs` | `unitycatalog.go` | catalogs, schemas and tables of a metastore |
 | `UCStorage` | `ucstorage.go` | storage credentials, external locations and volumes of a metastore |
 | `Identities` | `scim.go` | users, groups and service principals of a workspace |
+| `Pipelines` | `pipelines.go` | Delta Live Tables pipelines of a workspace |
+| `ServingEndpoints` | `serving.go` | model serving endpoints of a workspace |
 
 ### Instance Pool Operations
 

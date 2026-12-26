@@ -1426,16 +1426,18 @@ func databricksDataPlane(d *Drivers) []server.Handler {
 	warehousesHandler := sqlwarehouses.New()
 	persistHandlerState(d.HandlerState, "azure/databricks/sqlwarehouses", warehousesHandler)
 
-	pipelinesHandler := pipelines.New()
-	persistHandlerState(d.HandlerState, "azure/databricks/pipelines", pipelinesHandler)
-
-	servingHandler := serving.New()
-	persistHandlerState(d.HandlerState, "azure/databricks/serving", servingHandler)
-
 	hs := []server.Handler{
 		databricks.NewDataPlane(d.DatabricksDataPlane), hostmeta.New(callers), queryhistory.New(),
 		secretsHandler, tokenHandler, gitCredHandler, reposHandler, dbfsHandler, wsfsHandler,
-		warehousesHandler, pipelinesHandler, servingHandler,
+		warehousesHandler,
+	}
+
+	if p, ok := d.DatabricksDataPlane.(dbxdriver.Pipelines); ok {
+		hs = append(hs, pipelines.New(p))
+	}
+
+	if ep, ok := d.DatabricksDataPlane.(dbxdriver.ServingEndpoints); ok {
+		hs = append(hs, serving.New(ep))
 	}
 
 	if ids, ok := d.DatabricksDataPlane.(scim.Backend); ok {

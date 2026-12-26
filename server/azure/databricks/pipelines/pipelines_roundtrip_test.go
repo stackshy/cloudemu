@@ -9,6 +9,7 @@ import (
 	"github.com/databricks/databricks-sdk-go/config"
 	"github.com/databricks/databricks-sdk-go/service/pipelines"
 
+	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/server"
 	pipelineshandler "github.com/stackshy/cloudemu/v2/server/azure/databricks/pipelines"
 )
@@ -16,7 +17,7 @@ import (
 func newPipelineClient(t *testing.T) *databricks.WorkspaceClient {
 	t.Helper()
 
-	srv := server.MustNew(server.Gates{Cloud: "azure"}, pipelineshandler.New())
+	srv := server.MustNew(server.Gates{Cloud: "azure"}, pipelineshandler.New(cloudemu.NewAzure().Databricks))
 
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)

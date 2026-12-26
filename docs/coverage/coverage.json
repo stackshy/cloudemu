@@ -8430,6 +8430,60 @@
         ]
       },
       {
+        "name": "Pipelines",
+        "doc": "Pipelines holds the Delta Live Tables pipelines of a workspace.",
+        "operations": [
+          {
+            "name": "CreatePipeline"
+          },
+          {
+            "name": "DeletePipeline"
+          },
+          {
+            "name": "EditPipeline",
+            "doc": "EditPipeline replaces the whole spec."
+          },
+          {
+            "name": "GetPipeline"
+          },
+          {
+            "name": "ListPipelines"
+          },
+          {
+            "name": "StartPipelineUpdate"
+          },
+          {
+            "name": "StopPipeline"
+          }
+        ]
+      },
+      {
+        "name": "ServingEndpoints",
+        "doc": "ServingEndpoints holds the model serving endpoints of a workspace, by name.",
+        "operations": [
+          {
+            "name": "CreateServingEndpoint"
+          },
+          {
+            "name": "DeleteServingEndpoint"
+          },
+          {
+            "name": "GetServingEndpoint"
+          },
+          {
+            "name": "ListServingEndpoints"
+          },
+          {
+            "name": "PatchServingTags",
+            "doc": "PatchServingTags sets and removes tags and returns the ones left."
+          },
+          {
+            "name": "UpdateServingConfig",
+            "doc": "UpdateServingConfig replaces what the endpoint serves."
+          }
+        ]
+      },
+      {
         "name": "UCStorage",
         "doc": "UCStorage manages the storage credentials, external locations and volumes of",
         "operations": [

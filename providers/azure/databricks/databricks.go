@@ -61,6 +61,9 @@ type Mock struct {
 	scimMu     sync.Mutex // held by every write to principals
 	principals *memstore.Store[*driver.Principal]
 
+	pipelines *memstore.Store[*driver.Pipeline]
+	serving   *memstore.Store[*driver.ServingEndpoint]
+
 	// Extended ARM control-plane resources (issue #209).
 	accessConnectors *memstore.Store[*driver.AccessConnector]
 	privateEndpoints *memstore.Store[*driver.PrivateEndpointConnection]
@@ -88,6 +91,8 @@ func New(opts *config.Options) *Mock {
 		uc: newUnityCatalog(),
 
 		principals: memstore.New[*driver.Principal](),
+		pipelines:  memstore.New[*driver.Pipeline](),
+		serving:    memstore.New[*driver.ServingEndpoint](),
 
 		accessConnectors: memstore.New[*driver.AccessConnector](),
 		privateEndpoints: memstore.New[*driver.PrivateEndpointConnection](),

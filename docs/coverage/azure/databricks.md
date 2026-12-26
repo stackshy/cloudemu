@@ -151,6 +151,33 @@ Metastores manages the Unity Catalog metastores of the account and which
 | `UnassignMetastore` |  |
 | `UpdateMetastore` |  |
 
+### Pipelines
+
+Pipelines holds the Delta Live Tables pipelines of a workspace.
+
+| Operation | Description |
+| --- | --- |
+| `CreatePipeline` |  |
+| `DeletePipeline` |  |
+| `EditPipeline` | EditPipeline replaces the whole spec. |
+| `GetPipeline` |  |
+| `ListPipelines` |  |
+| `StartPipelineUpdate` |  |
+| `StopPipeline` |  |
+
+### ServingEndpoints
+
+ServingEndpoints holds the model serving endpoints of a workspace, by name.
+
+| Operation | Description |
+| --- | --- |
+| `CreateServingEndpoint` |  |
+| `DeleteServingEndpoint` |  |
+| `GetServingEndpoint` |  |
+| `ListServingEndpoints` |  |
+| `PatchServingTags` | PatchServingTags sets and removes tags and returns the ones left. |
+| `UpdateServingConfig` | UpdateServingConfig replaces what the endpoint serves. |
+
 ### UCStorage
 
 UCStorage manages the storage credentials, external locations and volumes of

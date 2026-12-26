@@ -26,7 +26,6 @@ func TestErrorsGolden(t *testing.T) {
 	}
 
 	pair("methodNotAllowed", func(w http.ResponseWriter, r *http.Request) { methodNotAllowed(w) })
-	pair("notFound", func(w http.ResponseWriter, r *http.Request) { notFound(w, "id") })
 	pair("writeErr 400 INVALID_PARAMETER_VALUE", func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "INVALID_PARAMETER_VALUE", servetest.ErrorGoldenMessage)
 	})

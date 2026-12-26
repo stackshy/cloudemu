@@ -1742,6 +1742,19 @@ services/databricks/driver.Metastores.ListMetastores(context.Context, string) ([
 services/databricks/driver.Metastores.MetastoreSummary(context.Context, string) (*Metastore, error)
 services/databricks/driver.Metastores.UnassignMetastore(context.Context, string, string, string) error
 services/databricks/driver.Metastores.UpdateMetastore(context.Context, string, string, MetastoreUpdate) (*Metastore, error)
+services/databricks/driver.Pipelines.CreatePipeline(context.Context, string, PipelineSpec) (*Pipeline, error)
+services/databricks/driver.Pipelines.DeletePipeline(context.Context, string, string) error
+services/databricks/driver.Pipelines.EditPipeline(context.Context, string, string, PipelineSpec) error
+services/databricks/driver.Pipelines.GetPipeline(context.Context, string, string) (*Pipeline, error)
+services/databricks/driver.Pipelines.ListPipelines(context.Context, string) ([]Pipeline, error)
+services/databricks/driver.Pipelines.StartPipelineUpdate(context.Context, string, string) (*PipelineUpdate, error)
+services/databricks/driver.Pipelines.StopPipeline(context.Context, string, string) error
+services/databricks/driver.ServingEndpoints.CreateServingEndpoint(context.Context, string, ServingEndpointConfig) (*ServingEndpoint, error)
+services/databricks/driver.ServingEndpoints.DeleteServingEndpoint(context.Context, string, string) error
+services/databricks/driver.ServingEndpoints.GetServingEndpoint(context.Context, string, string) (*ServingEndpoint, error)
+services/databricks/driver.ServingEndpoints.ListServingEndpoints(context.Context, string) ([]ServingEndpoint, error)
+services/databricks/driver.ServingEndpoints.PatchServingTags(context.Context, string, string, []ServingTag, []string) ([]ServingTag, error)
+services/databricks/driver.ServingEndpoints.UpdateServingConfig(context.Context, string, string, ServingConfig) (*ServingEndpoint, error)
 services/databricks/driver.UCStorage.CreateExternalLocation(context.Context, string, ExternalLocationConfig) (*ExternalLocation, error)
 services/databricks/driver.UCStorage.CreateStorageCredential(context.Context, string, StorageCredentialConfig) (*StorageCredential, error)
 services/databricks/driver.UCStorage.CreateVolume(context.Context, string, VolumeConfig) (*Volume, error)
