@@ -205,6 +205,7 @@ gcp/vpc
 gcp/vpcaccess
 gcp/workflows
 kubernetes/dataplane
+kubernetes/pki
 oci/compute
 oci/identity
 oci/logging

@@ -58,7 +58,7 @@ func TestGoldenStateRestores(t *testing.T) {
 
 // freshGoldenState reads the golden without its meta, which an export of the
 // admin endpoint does not have, and with its times moved from meta.createdAt to
-// now, by whole minutes: metric points are kept at the start of a minute.
+// now, by whole minutes: metric points are kept at the start of a minute. The cluster CA is a new one, because the golden holds no private key.
 func freshGoldenState(t *testing.T) []byte {
 	t.Helper()
 
@@ -77,6 +77,10 @@ func freshGoldenState(t *testing.T) []byte {
 	}
 
 	snap.Meta = nil
+
+	if snap.Providers["kubernetes"].Services["pki"], err = servetest.FreshClusterCA(taken); err != nil {
+		t.Fatal(err)
+	}
 
 	b, err := json.Marshal(snap)
 	if err != nil {

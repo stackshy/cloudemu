@@ -2,6 +2,7 @@ package serverkit
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -15,6 +16,9 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	kubeserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
 )
+
+// clusterCAService is the snapshot name of kubernetes.Targets.PKI.
+const clusterCAService = "pki"
 
 // installDrain is how long an install waits for running requests, calls and
 // ticks to end or park before it gives up and changes nothing.
@@ -32,12 +36,7 @@ func (a *App) install(fill func(context.Context, *providerSet) error) (warnings 
 
 	ctx := context.Background()
 
-	var k8s *kubernetes.APIServer
-	if a.k8sBackend != nil {
-		k8s = a.newDataPlane()
-	}
-
-	fresh, err := a.buildSet(a.sel, k8s, &a.engines)
+	fresh, err := a.buildSet(a.sel, a.newDataPlane(a.k8sBackend != nil), &a.engines)
 	if err == nil && fill != nil {
 		err = fill(ctx, fresh)
 	}
@@ -89,16 +88,18 @@ func (a *App) installSet(ctx context.Context, fresh *providerSet, filled bool) (
 	return warnings, nil
 }
 
-// buildSet builds the providers sel around the data plane k8s, with their own
-// view of engines. On an error it returns the set too, for discardSet.
-func (a *App) buildSet(sel []string, k8s *kubernetes.APIServer, engines *Engines) (*providerSet, error) {
+// buildSet builds the providers sel around the data plane and CA of kube, with
+// their own view of engines. On an error it returns the set too, for discardSet.
+func (a *App) buildSet(sel []string, kube kubernetes.Targets, engines *Engines) (*providerSet, error) {
 	set := &providerSet{
-		k8s:         k8s,
+		k8s:         kube.DataPlane,
+		pki:         kube.PKI,
 		snapTargets: make(map[string]persist.Services, len(sel)),
 		engineSet:   newEngineSet(engines),
 	}
 
 	opts := append(slices.Clone(a.baseOpts), set.engineSet.options()...)
+	opts = append(opts, config.WithClusterCA(set.pki))
 	// Each cloud registers how it verifies the Kubernetes tokens it issues.
 	k8sVerifiers := &kubeserver.Verifiers{}
 
@@ -123,7 +124,7 @@ func (a *App) buildSet(sel []string, k8s *kubernetes.APIServer, engines *Engines
 		}
 	}
 
-	if k8s != nil {
+	if k8s := set.k8s; k8s != nil {
 		set.running = append(set.running, a.k8sBackendFor(k8s, a.k8sHandler(k8s, k8sVerifiers)))
 	}
 
@@ -310,7 +311,33 @@ func (a *App) dropStopped(snap *persist.Snapshot) (dropped map[string]persist.Pr
 		}
 	}
 
+	keepClusterCA(snap, dropped)
+
 	return dropped
+}
+
+// keepClusterCA puts the CA of a dropped Kubernetes section back into snap:
+// the clusters advertise it also when the data plane is off.
+func keepClusterCA(snap *persist.Snapshot, dropped map[string]persist.ProviderState) {
+	ps, ok := dropped[backendK8s]
+	if !ok {
+		return
+	}
+
+	ca, ok := ps.Services[clusterCAService]
+	if !ok {
+		return
+	}
+
+	rest := maps.Clone(ps.Services)
+	delete(rest, clusterCAService)
+
+	kept := ps
+	kept.Services = map[string]json.RawMessage{clusterCAService: ca}
+	snap.Providers[backendK8s] = kept
+
+	ps.Services = rest
+	dropped[backendK8s] = ps
 }
 
 // restoreFailures returns what persist.Apply reported, one error per part.
