@@ -6,18 +6,17 @@ import (
 	"fmt"
 
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/services/cloudbilling/driver"
 )
-
-var _ snapshot.Snapshottable = (*Mock)(nil)
 
 // billingSnapshot is the saved state. The catalog is static and not saved;
 // the seeded account is, like any other, so a deleted or renamed seed stays
 // that way.
 type billingSnapshot struct {
-	Accounts    map[string]*BillingAccount     `json:"accounts,omitempty"`
-	ProjectInfo map[string]*ProjectBillingInfo `json:"projectInfo,omitempty"`
-	Budgets     map[string]*Budget             `json:"budgets,omitempty"`
-	AccountSeq  uint64                         `json:"accountSeq,omitempty"`
+	Accounts    map[string]*driver.BillingAccount     `json:"accounts,omitempty"`
+	ProjectInfo map[string]*driver.ProjectBillingInfo `json:"projectInfo,omitempty"`
+	Budgets     map[string]*driver.Budget             `json:"budgets,omitempty"`
+	AccountSeq  uint64                                `json:"accountSeq,omitempty"`
 }
 
 // Snapshot captures accounts, project links, budgets and the id counter.
@@ -27,9 +26,9 @@ func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen,
 	defer m.mu.RUnlock()
 
 	snap := billingSnapshot{
-		Accounts:    make(map[string]*BillingAccount, len(m.accounts)),
-		ProjectInfo: make(map[string]*ProjectBillingInfo, len(m.projectInfo)),
-		Budgets:     make(map[string]*Budget, len(m.budgets)),
+		Accounts:    make(map[string]*driver.BillingAccount, len(m.accounts)),
+		ProjectInfo: make(map[string]*driver.ProjectBillingInfo, len(m.projectInfo)),
+		Budgets:     make(map[string]*driver.Budget, len(m.budgets)),
 		AccountSeq:  m.accountSeq,
 	}
 
@@ -44,7 +43,7 @@ func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen,
 	}
 
 	for k, b := range m.budgets {
-		snap.Budgets[k] = b.clone()
+		snap.Budgets[k] = b.Clone()
 	}
 
 	return snapshot.Encoded(snap)
@@ -57,7 +56,7 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 		return fmt.Errorf("cloudbilling: parse snapshot: %w", err)
 	}
 
-	accounts := make(map[string]*BillingAccount, len(snap.Accounts))
+	accounts := make(map[string]*driver.BillingAccount, len(snap.Accounts))
 
 	for id, a := range snap.Accounts {
 		if a != nil {
@@ -66,7 +65,7 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 		}
 	}
 
-	info := make(map[string]*ProjectBillingInfo, len(snap.ProjectInfo))
+	info := make(map[string]*driver.ProjectBillingInfo, len(snap.ProjectInfo))
 
 	for p, pi := range snap.ProjectInfo {
 		if pi != nil {
@@ -75,11 +74,11 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 		}
 	}
 
-	budgets := make(map[string]*Budget, len(snap.Budgets))
+	budgets := make(map[string]*driver.Budget, len(snap.Budgets))
 
 	for k, b := range snap.Budgets {
 		if b != nil {
-			budgets[k] = b.clone()
+			budgets[k] = b.Clone()
 		}
 	}
 
