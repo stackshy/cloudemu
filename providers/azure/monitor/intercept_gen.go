@@ -121,6 +121,30 @@ func (a *API) GetNotificationChannel(ctx context.Context, id string) (*driver.No
 		})
 }
 
+func (a *API) ListActivityLogEvents(ctx context.Context, q driver.ActivityLogQuery) ([]driver.ActivityLogEvent, error) {
+	if a.chain == nil {
+		return a.Mock.ListActivityLogEvents(ctx, q)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "monitoring", Native: a.native, Operation: "ListActivityLogEvents", CanFail: true},
+		func() map[string]any { return map[string]any{"q": q} },
+		func(ctx context.Context) ([]driver.ActivityLogEvent, error) {
+			return a.Mock.ListActivityLogEvents(ctx, q)
+		})
+}
+
+func (a *API) ListMetricDefinitions(ctx context.Context, namespace string) ([]driver.MetricDefinition, error) {
+	if a.chain == nil {
+		return a.Mock.ListMetricDefinitions(ctx, namespace)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "monitoring", Native: a.native, Operation: "ListMetricDefinitions", CanFail: true},
+		func() map[string]any { return map[string]any{"namespace": namespace} },
+		func(ctx context.Context) ([]driver.MetricDefinition, error) {
+			return a.Mock.ListMetricDefinitions(ctx, namespace)
+		})
+}
+
 func (a *API) ListMetrics(ctx context.Context, namespace string) ([]string, error) {
 	if a.chain == nil {
 		return a.Mock.ListMetrics(ctx, namespace)

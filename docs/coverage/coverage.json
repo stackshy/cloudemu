@@ -1301,33 +1301,6 @@
     }
   },
   {
-    "service": "appinsights",
-    "interface": "provider-native",
-    "operations": [
-      {
-        "name": "CreateOrUpdate"
-      },
-      {
-        "name": "Delete"
-      },
-      {
-        "name": "Get"
-      },
-      {
-        "name": "List"
-      },
-      {
-        "name": "ListByResourceGroup"
-      },
-      {
-        "name": "UpdateTags"
-      }
-    ],
-    "providers": {
-      "azure": "Appinsights"
-    }
-  },
-  {
     "service": "applicationgateway",
     "interface": "AzureApplicationGateways",
     "operations": [
@@ -11822,6 +11795,182 @@
     }
   },
   {
+    "service": "insights",
+    "interface": "Insights",
+    "operations": [
+      {
+        "name": "CreateOrUpdateDiagnosticSetting",
+        "doc": "CreateOrUpdateDiagnosticSetting reports whether the setting is new."
+      },
+      {
+        "name": "CreateOrUpdateResource",
+        "doc": "CreateOrUpdateResource validates res, fills in the fields Azure computes"
+      },
+      {
+        "name": "CreateTestNotification",
+        "doc": "CreateTestNotification runs a test notification for an action group."
+      },
+      {
+        "name": "DeleteDiagnosticSetting",
+        "doc": "DeleteDiagnosticSetting reports whether the setting existed."
+      },
+      {
+        "name": "DeleteResource",
+        "doc": "DeleteResource reports whether the resource existed. An action group that"
+      },
+      {
+        "name": "GetDiagnosticSetting"
+      },
+      {
+        "name": "GetResource"
+      },
+      {
+        "name": "GetTestNotification"
+      },
+      {
+        "name": "ListDiagnosticSettings"
+      },
+      {
+        "name": "ListDiagnosticSettingsCategories",
+        "doc": "ListDiagnosticSettingsCategories lists the categories the type of"
+      },
+      {
+        "name": "ListResources",
+        "doc": "ListResources lists one type in a subscription, narrowed to one resource"
+      },
+      {
+        "name": "PurgeResourceGroup",
+        "doc": "PurgeResourceGroup deletes every resource and diagnostic setting of a"
+      },
+      {
+        "name": "UpdateResource",
+        "doc": "UpdateResource merges update over the stored resource and stores the"
+      }
+    ],
+    "optionalCapabilities": [
+      {
+        "name": "DiagnosticSettings",
+        "doc": "DiagnosticSettings is the diagnostic settings surface. resourceURI is the id",
+        "operations": [
+          {
+            "name": "CreateOrUpdateDiagnosticSetting",
+            "doc": "CreateOrUpdateDiagnosticSetting reports whether the setting is new."
+          },
+          {
+            "name": "DeleteDiagnosticSetting",
+            "doc": "DeleteDiagnosticSetting reports whether the setting existed."
+          },
+          {
+            "name": "GetDiagnosticSetting"
+          },
+          {
+            "name": "ListDiagnosticSettings"
+          },
+          {
+            "name": "ListDiagnosticSettingsCategories",
+            "doc": "ListDiagnosticSettingsCategories lists the categories the type of"
+          }
+        ]
+      },
+      {
+        "name": "Resources",
+        "doc": "Resources is the ARM resource surface.",
+        "operations": [
+          {
+            "name": "CreateOrUpdateResource",
+            "doc": "CreateOrUpdateResource validates res, fills in the fields Azure computes"
+          },
+          {
+            "name": "DeleteResource",
+            "doc": "DeleteResource reports whether the resource existed. An action group that"
+          },
+          {
+            "name": "GetResource"
+          },
+          {
+            "name": "ListResources",
+            "doc": "ListResources lists one type in a subscription, narrowed to one resource"
+          },
+          {
+            "name": "PurgeResourceGroup",
+            "doc": "PurgeResourceGroup deletes every resource and diagnostic setting of a"
+          },
+          {
+            "name": "UpdateResource",
+            "doc": "UpdateResource merges update over the stored resource and stores the"
+          }
+        ]
+      },
+      {
+        "name": "TestNotifications",
+        "doc": "TestNotifications is the action group test-notification surface.",
+        "operations": [
+          {
+            "name": "CreateTestNotification",
+            "doc": "CreateTestNotification runs a test notification for an action group."
+          },
+          {
+            "name": "GetTestNotification"
+          }
+        ]
+      }
+    ],
+    "providers": {
+      "azure": "Insights"
+    }
+  },
+  {
+    "service": "insightscomponents",
+    "interface": "Components",
+    "operations": [
+      {
+        "name": "CreateAPIKey"
+      },
+      {
+        "name": "CreateOrUpdateComponent",
+        "doc": "CreateOrUpdateComponent replaces the writable part of a component. The"
+      },
+      {
+        "name": "DeleteAPIKey",
+        "doc": "DeleteAPIKey returns the deleted key."
+      },
+      {
+        "name": "DeleteComponent",
+        "doc": "DeleteComponent reports whether the component existed."
+      },
+      {
+        "name": "GetAPIKey"
+      },
+      {
+        "name": "GetBillingFeatures"
+      },
+      {
+        "name": "GetComponent"
+      },
+      {
+        "name": "ListAPIKeys"
+      },
+      {
+        "name": "ListComponents",
+        "doc": "ListComponents lists a subscription's components, narrowed to one resource"
+      },
+      {
+        "name": "PurgeResourceGroup",
+        "doc": "PurgeResourceGroup deletes every component of a resource group."
+      },
+      {
+        "name": "UpdateBillingFeatures"
+      },
+      {
+        "name": "UpdateComponent",
+        "doc": "UpdateComponent merges in over an existing component: an empty Location or"
+      }
+    ],
+    "providers": {
+      "azure": "AppInsights"
+    }
+  },
+  {
     "service": "iothub",
     "interface": "provider-native",
     "operations": [
@@ -14866,6 +15015,16 @@
           },
           {
             "name": "GCPWriteTimeSeries"
+          }
+        ]
+      },
+      {
+        "name": "MetricDefinitionLister",
+        "doc": "MetricDefinitionLister is an OPTIONAL capability, discovered by type",
+        "operations": [
+          {
+            "name": "ListMetricDefinitions",
+            "doc": "ListMetricDefinitions returns the platform metrics of namespace (a"
           }
         ]
       }

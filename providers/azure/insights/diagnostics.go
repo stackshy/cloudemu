@@ -1,63 +1,36 @@
 package insights
 
 import (
+	"context"
 	"sort"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/services/insights/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // maxDiagnosticSettings is how many diagnostic settings one resource can have.
 const maxDiagnosticSettings = 5
 
-// DiagnosticSetting is one diagnostic setting on one resource.
-type DiagnosticSetting struct {
-	ResourceURI string         `json:"resourceUri"`
-	Name        string         `json:"name"`
-	Properties  map[string]any `json:"properties"`
-}
-
 // sinkFields are the destination fields of a diagnostic setting.
-const fieldEventHubRule = "eventHubAuthorizationRuleId"
-
 func sinkFields() []string {
-	return append(resourceSinkFields(), "marketplacePartnerId")
-}
-
-// resourceSinkFields are the destination fields that name ARM resources.
-func resourceSinkFields() []string {
-	return []string{"workspaceId", "storageAccountId", fieldEventHubRule}
-}
-
-// NormalizeURI returns uri with exactly one leading slash and no trailing one.
-func NormalizeURI(uri string) string {
-	return "/" + strings.Trim(uri, "/")
+	return []string{"workspaceId", "storageAccountId", driver.FieldEventHubRule, "marketplacePartnerId"}
 }
 
 func diagKey(uri, name string) string {
-	return strings.ToLower(NormalizeURI(uri)) + "|" + strings.ToLower(name)
+	return strings.ToLower(driver.NormalizeURI(uri)) + "|" + strings.ToLower(name)
 }
 
-// DestinationIDs returns the resource ids a diagnostic setting sends to that
-// name ARM resources (workspace, storage account, event hub rule).
-func DestinationIDs(props map[string]any) []string {
-	var out []string
+// CreateOrUpdateDiagnosticSetting validates and stores a diagnostic setting on
+// uri. It reports whether the setting is new.
+func (m *Mock) CreateOrUpdateDiagnosticSetting(
+	_ context.Context, uri, name string, properties map[string]any,
+) (*driver.DiagnosticSetting, bool, error) {
+	uri = driver.NormalizeURI(uri)
 
-	for _, f := range resourceSinkFields() {
-		if v := str(props, f); v != "" {
-			out = append(out, v)
-		}
-	}
-
-	return out
-}
-
-// PutDiagnosticSetting validates and stores a diagnostic setting on uri. It
-// reports whether the setting is new.
-func (m *Mock) PutDiagnosticSetting(uri, name string, props map[string]any) (*DiagnosticSetting, bool, error) {
-	uri = NormalizeURI(uri)
-
+	props, _ := memstore.CloneTree(properties).(map[string]any)
 	if props == nil {
 		props = map[string]any{}
 	}
@@ -67,13 +40,13 @@ func (m *Mock) PutDiagnosticSetting(uri, name string, props map[string]any) (*Di
 			"or marketplacePartnerId) must be set.")
 	}
 
-	for _, id := range DestinationIDs(props) {
+	for _, id := range driver.DestinationIDs(props) {
 		if !wellFormedID(id) {
 			return nil, false, cerrors.Newf(cerrors.InvalidArgument, "The destination '%s' is not a valid resource id.", id)
 		}
 	}
 
-	cats, known := Categories(uri)
+	cats, known := categories(uri)
 	if known {
 		if err := validateCategories(cats, props); err != nil {
 			return nil, false, err
@@ -84,7 +57,7 @@ func (m *Mock) PutDiagnosticSetting(uri, name string, props map[string]any) (*Di
 	defer m.mu.Unlock()
 
 	_, existed := m.diagnostics.Get(diagKey(uri, name))
-	others := m.ListDiagnosticSettings(uri)
+	others := m.settingsOf(uri)
 
 	if !existed && len(others) >= maxDiagnosticSettings {
 		return nil, false, badRequest("Resource '%s' already has the maximum of %d diagnostic settings.", uri, maxDiagnosticSettings)
@@ -94,33 +67,54 @@ func (m *Mock) PutDiagnosticSetting(uri, name string, props map[string]any) (*Di
 		return nil, false, err
 	}
 
-	ds := &DiagnosticSetting{ResourceURI: uri, Name: name, Properties: props}
+	ds := driver.DiagnosticSetting{ResourceURI: uri, Name: name, Properties: props}
 	m.diagnostics.Set(diagKey(uri, name), ds)
 
-	return ds, !existed, nil
+	out := ds.Clone()
+
+	return &out, !existed, nil
 }
 
 // wellFormedID reports whether id is a subscription-scoped provider resource
 // id (/subscriptions/{sub}/.../providers/{ns}/{type}/{name}).
 func wellFormedID(id string) bool {
-	return strings.HasPrefix(strings.ToLower(NormalizeURI(id)), "/subscriptions/") && resourceTypeOf(id) != ""
+	return strings.HasPrefix(strings.ToLower(driver.NormalizeURI(id)), "/subscriptions/") && resourceTypeOf(id) != ""
 }
 
 // GetDiagnosticSetting returns the named setting on uri.
-func (m *Mock) GetDiagnosticSetting(uri, name string) (*DiagnosticSetting, bool) {
-	return m.diagnostics.Get(diagKey(uri, name))
+func (m *Mock) GetDiagnosticSetting(_ context.Context, uri, name string) (*driver.DiagnosticSetting, error) {
+	ds, ok := m.diagnostics.Get(diagKey(uri, name))
+	if !ok {
+		return nil, cerrors.Newf(cerrors.NotFound, "The diagnostic setting '%s' doesn't exist.", name)
+	}
+
+	out := ds.Clone()
+
+	return &out, nil
 }
 
 // DeleteDiagnosticSetting removes the named setting, reporting whether it existed.
-func (m *Mock) DeleteDiagnosticSetting(uri, name string) bool {
-	return m.diagnostics.Delete(diagKey(uri, name))
+func (m *Mock) DeleteDiagnosticSetting(_ context.Context, uri, name string) (bool, error) {
+	return m.diagnostics.Delete(diagKey(uri, name)), nil
 }
 
 // ListDiagnosticSettings returns uri's settings sorted by name.
-func (m *Mock) ListDiagnosticSettings(uri string) []*DiagnosticSetting {
-	prefix := strings.ToLower(NormalizeURI(uri)) + "|"
+func (m *Mock) ListDiagnosticSettings(_ context.Context, uri string) ([]driver.DiagnosticSetting, error) {
+	stored := m.settingsOf(uri)
 
-	var out []*DiagnosticSetting
+	out := make([]driver.DiagnosticSetting, 0, len(stored))
+	for _, ds := range stored {
+		out = append(out, ds.Clone())
+	}
+
+	return out, nil
+}
+
+// settingsOf returns the stored settings of uri, sorted by name: read only.
+func (m *Mock) settingsOf(uri string) []driver.DiagnosticSetting {
+	prefix := strings.ToLower(driver.NormalizeURI(uri)) + "|"
+
+	var out []driver.DiagnosticSetting
 
 	for k, ds := range m.diagnostics.All() {
 		if strings.HasPrefix(k, prefix) {
@@ -151,15 +145,15 @@ func (m *Mock) MoveDiagnostics(mv scope.Move) {
 		}
 
 		m.diagnostics.Delete(k)
-		m.diagnostics.Set(diagKey(moved, ds.Name), &DiagnosticSetting{ResourceURI: moved, Name: ds.Name, Properties: ds.Properties})
+		m.diagnostics.Set(diagKey(moved, ds.Name), driver.DiagnosticSetting{ResourceURI: moved, Name: ds.Name, Properties: ds.Properties})
 	}
 }
 
-func validateCategories(cats []Category, props map[string]any) error {
+func validateCategories(cats []driver.DiagnosticSettingsCategory, props map[string]any) error {
 	for _, raw := range list(props, "logs") {
 		entry, _ := raw.(map[string]any)
 
-		if c := str(entry, "category"); c != "" && !findCategory(cats, c, CategoryLogs) {
+		if c := str(entry, "category"); c != "" && !findCategory(cats, c, driver.CategoryLogs) {
 			return badRequest("Category '%s' is not supported.", c)
 		}
 
@@ -171,7 +165,7 @@ func validateCategories(cats []Category, props map[string]any) error {
 	for _, raw := range list(props, "metrics") {
 		entry, _ := raw.(map[string]any)
 
-		if c := str(entry, "category"); c != "" && !findCategory(cats, c, CategoryMetrics) {
+		if c := str(entry, "category"); c != "" && !findCategory(cats, c, driver.CategoryMetrics) {
 			return badRequest("Category '%s' is not supported.", c)
 		}
 	}
@@ -190,7 +184,7 @@ func sinks(props map[string]any) []string {
 			continue
 		}
 
-		if f == fieldEventHubRule {
+		if f == driver.FieldEventHubRule {
 			v += "|" + str(props, "eventHubName")
 		}
 
@@ -203,7 +197,7 @@ func sinks(props map[string]any) []string {
 // enabledCategories returns the category names a setting sends, with category
 // groups expanded through the catalog. For an uncataloged type a group stands
 // for itself.
-func enabledCategories(props map[string]any, cats []Category) map[string]string {
+func enabledCategories(props map[string]any, cats []driver.DiagnosticSettingsCategory) map[string]string {
 	out := map[string]string{}
 
 	for _, key := range []string{"logs", "metrics"} {
@@ -224,7 +218,7 @@ func enabledCategories(props map[string]any, cats []Category) map[string]string 
 	return out
 }
 
-func addGroup(out map[string]string, group string, cats []Category) {
+func addGroup(out map[string]string, group string, cats []driver.DiagnosticSettingsCategory) {
 	if group == "" {
 		return
 	}
@@ -241,7 +235,9 @@ func addGroup(out map[string]string, group string, cats []Category) {
 
 // sinkConflict rejects a setting that sends a category to a destination another
 // setting on the same resource already sends that category to.
-func sinkConflict(uri, name string, props map[string]any, others []*DiagnosticSetting, cats []Category) error {
+func sinkConflict(
+	uri, name string, props map[string]any, others []driver.DiagnosticSetting, cats []driver.DiagnosticSettingsCategory,
+) error {
 	mine := sinks(props)
 	myCats := enabledCategories(props, cats)
 

@@ -6,9 +6,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
+	"github.com/stackshy/cloudemu/v2/services/insights/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
@@ -18,8 +20,26 @@ const (
 	ws  = "/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.OperationalInsights/workspaces/ws1"
 )
 
-func res(typ, name string, props map[string]any) *Resource {
-	return &Resource{Subscription: sub, ResourceGroup: rg, Type: typ, Name: name, Location: "eastus", Properties: props}
+func res(typ, name string, props map[string]any) *driver.Resource {
+	return &driver.Resource{Subscription: sub, ResourceGroup: rg, Type: typ, Name: name, Location: "eastus", Properties: props}
+}
+
+func ref(typ, name string) driver.ResourceRef {
+	return driver.ResourceRef{Subscription: sub, ResourceGroup: rg, Type: typ, Name: name}
+}
+
+// newWithActionGroup returns a store that holds the action group ag.
+func newWithActionGroup(t *testing.T, opts *config.Options) (*Mock, driver.ResourceRef) {
+	t.Helper()
+
+	m := New(opts)
+	if _, _, err := m.CreateOrUpdateResource(
+		t.Context(), res(driver.TypeActionGroups, "ag", map[string]any{"groupShortName": "ag"}), "",
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	return m, ref(driver.TypeActionGroups, "ag")
 }
 
 func wantBadRequest(t *testing.T, err error, code, contains string) {
@@ -33,8 +53,8 @@ func wantBadRequest(t *testing.T, err error, code, contains string) {
 		t.Fatalf("error %v is not InvalidArgument", err)
 	}
 
-	if got := ARMCode(err); got != code {
-		t.Fatalf("ARM code = %q, want %q (%v)", got, code, err)
+	if got := cerrors.ReasonOf(err); got != code {
+		t.Fatalf("reason = %q, want %q (%v)", got, code, err)
 	}
 
 	if !strings.Contains(err.Error(), contains) {
@@ -51,50 +71,50 @@ func TestValidationRejects(t *testing.T) {
 
 	cases := []struct {
 		name     string
-		res      *Resource
+		res      *driver.Resource
 		code     string
 		contains string
 	}{
-		{"short name too long", res(TypeActionGroups, "ag", map[string]any{"groupShortName": "thirteenchars"}), CodeBadRequest, "too long"},
-		{"short name missing", res(TypeActionGroups, "ag", map[string]any{}), CodeBadRequest, "required"},
-		{"severity", res(TypeMetricAlerts, "ma", map[string]any{"severity": float64(5)}), CodeBadRequest, "Severity"},
-		{"frequency", res(TypeMetricAlerts, "ma", map[string]any{"evaluationFrequency": "PT2M"}), CodeBadRequest, "Evaluation frequency"},
-		{"window", res(TypeMetricAlerts, "ma", map[string]any{"windowSize": "PT2H"}), CodeBadRequest, "Window size"},
+		{"short name too long", res(driver.TypeActionGroups, "ag", map[string]any{"groupShortName": "thirteenchars"}), driver.ReasonInvalidDefinition, "too long"},
+		{"short name missing", res(driver.TypeActionGroups, "ag", map[string]any{}), driver.ReasonInvalidDefinition, "required"},
+		{"severity", res(driver.TypeMetricAlerts, "ma", map[string]any{"severity": float64(5)}), driver.ReasonInvalidDefinition, "Severity"},
+		{"frequency", res(driver.TypeMetricAlerts, "ma", map[string]any{"evaluationFrequency": "PT2M"}), driver.ReasonInvalidDefinition, "Evaluation frequency"},
+		{"window", res(driver.TypeMetricAlerts, "ma", map[string]any{"windowSize": "PT2H"}), driver.ReasonInvalidDefinition, "Window size"},
 		{
 			"window shorter than frequency",
-			res(TypeMetricAlerts, "ma", map[string]any{"evaluationFrequency": "PT15M", "windowSize": "PT5M"}),
-			CodeBadRequest, "greater than or equal",
+			res(driver.TypeMetricAlerts, "ma", map[string]any{"evaluationFrequency": "PT15M", "windowSize": "PT5M"}),
+			driver.ReasonInvalidDefinition, "greater than or equal",
 		},
-		{"no profiles", res(TypeAutoscaleSettings, "as", map[string]any{}), CodeBadRequest, "at least one profile"},
-		{"min above max", res(TypeAutoscaleSettings, "as", capacity("3", "2", "2")), CodeBadRequest, "capacity is not valid"},
-		{"default above max", res(TypeAutoscaleSettings, "as", capacity("1", "2", "5")), CodeBadRequest, "capacity is not valid"},
-		{"sqr no scopes", res(TypeScheduledQueryRules, "q", map[string]any{}), CodeBadRequest, "scope"},
+		{"no profiles", res(driver.TypeAutoscaleSettings, "as", map[string]any{}), driver.ReasonInvalidDefinition, "at least one profile"},
+		{"min above max", res(driver.TypeAutoscaleSettings, "as", capacity("3", "2", "2")), driver.ReasonInvalidDefinition, "capacity is not valid"},
+		{"default above max", res(driver.TypeAutoscaleSettings, "as", capacity("1", "2", "5")), driver.ReasonInvalidDefinition, "capacity is not valid"},
+		{"sqr no scopes", res(driver.TypeScheduledQueryRules, "q", map[string]any{}), driver.ReasonInvalidDefinition, "scope"},
 		{
 			"sqr no criteria",
-			res(TypeScheduledQueryRules, "q", map[string]any{"scopes": []any{ws}}),
-			CodeBadRequest, "criteria",
+			res(driver.TypeScheduledQueryRules, "q", map[string]any{"scopes": []any{ws}}),
+			driver.ReasonInvalidDefinition, "criteria",
 		},
 		{
 			"dcr undeclared destination",
-			res(TypeDataCollectionRules, "d", map[string]any{
+			res(driver.TypeDataCollectionRules, "d", map[string]any{
 				"destinations": map[string]any{"logAnalytics": []any{map[string]any{"name": "la"}}},
 				"dataFlows":    []any{map[string]any{"streams": []any{"Microsoft-Syslog"}, "destinations": []any{"other"}}},
 			}),
-			CodeInvalidPayload, "'other'",
+			driver.ReasonInvalidDataFlow, "'other'",
 		},
-		{"webtest no locations", res(TypeWebTests, "w", map[string]any{"SyntheticMonitorId": "w", "Name": "w", "Kind": "ping"}), CodeBadRequest, "location"},
+		{"webtest no locations", res(driver.TypeWebTests, "w", map[string]any{"SyntheticMonitorId": "w", "Name": "w", "Kind": "ping"}), driver.ReasonInvalidDefinition, "location"},
 		{
 			"webtest frequency",
-			res(TypeWebTests, "w", map[string]any{
+			res(driver.TypeWebTests, "w", map[string]any{
 				"SyntheticMonitorId": "w", "Name": "w", "Kind": "standard", "Locations": []any{map[string]any{"Id": "x"}}, "Frequency": float64(60),
 			}),
-			CodeBadRequest, "frequency",
+			driver.ReasonInvalidDefinition, "frequency",
 		},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, _, err := New(nil).Put(tc.res, "2023-01-01")
+			_, _, err := New(nil).CreateOrUpdateResource(t.Context(), tc.res, "2023-01-01")
 			wantBadRequest(t, err, tc.code, tc.contains)
 		})
 	}
@@ -103,14 +123,14 @@ func TestValidationRejects(t *testing.T) {
 func TestSolutionRequiresPlanAndWorkspace(t *testing.T) {
 	m := New(nil)
 
-	r := res(TypeSolutions, "ContainerInsights(ws1)", map[string]any{"workspaceResourceId": ws})
-	if _, _, err := m.Put(r, ""); !cerrors.IsInvalidArgument(err) {
+	r := res(driver.TypeSolutions, "ContainerInsights(ws1)", map[string]any{"workspaceResourceId": ws})
+	if _, _, err := m.CreateOrUpdateResource(t.Context(), r, ""); !cerrors.IsInvalidArgument(err) {
 		t.Fatalf("Put without plan = %v, want InvalidArgument", err)
 	}
 
 	r.Extra = map[string]any{"plan": map[string]any{"name": "ContainerInsights(ws1)", "publisher": "Microsoft", "product": "OMSGallery/ContainerInsights"}}
 
-	stored, created, err := m.Put(r, "")
+	stored, created, err := m.CreateOrUpdateResource(t.Context(), r, "")
 	if err != nil || !created || stored.Properties["provisioningState"] != "Succeeded" {
 		t.Fatalf("Put = %v created=%v props=%v", err, created, stored.Properties)
 	}
@@ -125,7 +145,7 @@ func TestComputedFieldsFixedAtCreate(t *testing.T) {
 		}
 	}
 
-	first, created, err := m.Put(res(TypeDataCollectionRules, "dcr", props()), "2023-03-11")
+	first, created, err := m.CreateOrUpdateResource(t.Context(), res(driver.TypeDataCollectionRules, "dcr", props()), "2023-03-11")
 	if err != nil || !created {
 		t.Fatalf("create: %v %v", err, created)
 	}
@@ -135,29 +155,29 @@ func TestComputedFieldsFixedAtCreate(t *testing.T) {
 		t.Fatalf("immutableId = %q", id)
 	}
 
-	second, created, err := m.Put(res(TypeDataCollectionRules, "dcr", props()), "2023-03-11")
+	second, created, err := m.CreateOrUpdateResource(t.Context(), res(driver.TypeDataCollectionRules, "dcr", props()), "2023-03-11")
 	if err != nil || created || second.Properties["immutableId"] != id {
 		t.Fatalf("update: err=%v created=%v id=%v want %s", err, created, second.Properties["immutableId"], id)
 	}
 
-	sqr := func() *Resource {
-		return res(TypeScheduledQueryRules, "q", map[string]any{
+	sqr := func() *driver.Resource {
+		return res(driver.TypeScheduledQueryRules, "q", map[string]any{
 			"scopes": []any{ws}, "criteria": map[string]any{"allOf": []any{map[string]any{"query": "Heartbeat"}}},
 		})
 	}
 
-	if _, _, err := m.Put(sqr(), "2023-03-15-preview"); err != nil {
+	if _, _, err := m.CreateOrUpdateResource(t.Context(), sqr(), "2023-03-15-preview"); err != nil {
 		t.Fatal(err)
 	}
 
-	got, _, err := m.Put(sqr(), "2024-01-01-preview")
+	got, _, err := m.CreateOrUpdateResource(t.Context(), sqr(), "2024-01-01-preview")
 	if err != nil || got.Properties["createdWithApiVersion"] != "2023-03-15-preview" || got.Extra["kind"] != "LogAlert" {
 		t.Fatalf("update: %v props=%v extra=%v", err, got.Properties, got.Extra)
 	}
 }
 
 func TestMetricAlertDefaults(t *testing.T) {
-	got, _, err := New(nil).Put(res(TypeMetricAlerts, "ma", map[string]any{"severity": float64(3)}), "")
+	got, _, err := New(nil).CreateOrUpdateResource(t.Context(), res(driver.TypeMetricAlerts, "ma", map[string]any{"severity": float64(3)}), "")
 	if err != nil || got.Properties["autoMitigate"] != true || got.Properties["provisioningState"] != "Succeeded" {
 		t.Fatalf("Put = %v %v", err, got.Properties)
 	}
@@ -166,29 +186,34 @@ func TestMetricAlertDefaults(t *testing.T) {
 func TestListAndPurge(t *testing.T) {
 	m := New(nil)
 
-	for _, r := range []*Resource{
-		res(TypeActionGroups, "b", map[string]any{"groupShortName": "b"}),
-		res(TypeActionGroups, "a", map[string]any{"groupShortName": "a"}),
-		{Subscription: sub, ResourceGroup: "other", Type: TypeActionGroups, Name: "c", Properties: map[string]any{"groupShortName": "c"}},
+	for _, r := range []*driver.Resource{
+		res(driver.TypeActionGroups, "b", map[string]any{"groupShortName": "b"}),
+		res(driver.TypeActionGroups, "a", map[string]any{"groupShortName": "a"}),
+		{Subscription: sub, ResourceGroup: "other", Type: driver.TypeActionGroups, Name: "c", Properties: map[string]any{"groupShortName": "c"}},
 	} {
-		if _, _, err := m.Put(r, ""); err != nil {
+		if _, _, err := m.CreateOrUpdateResource(t.Context(), r, ""); err != nil {
 			t.Fatal(err)
 		}
 	}
 
-	if got := m.List(sub, rg, TypeActionGroups); len(got) != 2 || got[0].Name != "a" {
+	if got, _ := m.ListResources(t.Context(), sub, rg, driver.TypeActionGroups); len(got) != 2 || got[0].Name != "a" {
 		t.Fatalf("List rg = %v", got)
 	}
 
-	if got := m.List(sub, "", TypeActionGroups); len(got) != 3 {
+	if got, _ := m.ListResources(t.Context(), sub, "", driver.TypeActionGroups); len(got) != 3 {
 		t.Fatalf("List sub = %d, want 3", len(got))
 	}
 
-	if removed := m.PurgeResourceGroup(sub, "RG-1"); len(removed) != 2 {
-		t.Fatalf("purged %d, want 2", len(removed))
+	if err := m.PurgeResourceGroup(t.Context(), sub, "RG-1"); err != nil {
+		t.Fatal(err)
 	}
 
-	if _, ok := m.Get(sub, "other", TypeActionGroups, "C"); !ok {
+	if got, _ := m.ListResources(t.Context(), sub, "", driver.TypeActionGroups); len(got) != 1 {
+		t.Fatalf("%d action groups after the purge, want 1", len(got))
+	}
+
+	other := driver.ResourceRef{Subscription: sub, ResourceGroup: "other", Type: driver.TypeActionGroups, Name: "C"}
+	if _, err := m.GetResource(t.Context(), other); err != nil {
 		t.Fatal("other group's action group was purged or lookup is case-sensitive")
 	}
 }
@@ -205,27 +230,27 @@ func TestDiagnosticSettingRules(t *testing.T) {
 		return out
 	}
 
-	if _, _, err := m.PutDiagnosticSetting(ws, "none", map[string]any{}); err == nil {
+	if _, _, err := m.CreateOrUpdateDiagnosticSetting(t.Context(), ws, "none", map[string]any{}); err == nil {
 		t.Fatal("setting with no destination accepted")
 	}
 
-	_, _, err := m.PutDiagnosticSetting(ws, "bad", map[string]any{"workspaceId": ws, "logs": logs(map[string]any{"category": "Nope", "enabled": true})})
-	wantBadRequest(t, err, CodeBadRequest, "Category 'Nope'")
+	_, _, err := m.CreateOrUpdateDiagnosticSetting(t.Context(), ws, "bad", map[string]any{"workspaceId": ws, "logs": logs(map[string]any{"category": "Nope", "enabled": true})})
+	wantBadRequest(t, err, driver.ReasonInvalidDefinition, "Category 'Nope'")
 
-	ds, created, err := m.PutDiagnosticSetting(strings.TrimPrefix(ws, "/"), "ds1", map[string]any{
+	ds, created, err := m.CreateOrUpdateDiagnosticSetting(t.Context(), strings.TrimPrefix(ws, "/"), "ds1", map[string]any{
 		"workspaceId": ws, "logs": logs(map[string]any{"categoryGroup": "allLogs", "enabled": true}),
 	})
 	if err != nil || !created || ds.ResourceURI != ws {
 		t.Fatalf("Put ds1 = %v created=%v uri=%q", err, created, ds.ResourceURI)
 	}
 
-	_, _, err = m.PutDiagnosticSetting(ws, "ds2", map[string]any{
+	_, _, err = m.CreateOrUpdateDiagnosticSetting(t.Context(), ws, "ds2", map[string]any{
 		"workspaceId": strings.ToUpper(ws), "logs": logs(map[string]any{"category": "Audit", "enabled": true}),
 	})
-	wantBadRequest(t, err, CodeBadRequest, "is already used in diagnostic setting 'ds1' for category 'Audit'")
+	wantBadRequest(t, err, driver.ReasonInvalidDefinition, "is already used in diagnostic setting 'ds1' for category 'Audit'")
 
 	// A different sink for the same category is fine.
-	if _, _, err := m.PutDiagnosticSetting(ws, "ds2", map[string]any{
+	if _, _, err := m.CreateOrUpdateDiagnosticSetting(t.Context(), ws, "ds2", map[string]any{
 		"storageAccountId": sa, "logs": logs(map[string]any{"category": "Audit", "enabled": true}),
 	}); err != nil {
 		t.Fatalf("other sink rejected: %v", err)
@@ -233,16 +258,16 @@ func TestDiagnosticSettingRules(t *testing.T) {
 
 	for i := 3; i <= maxDiagnosticSettings; i++ {
 		name := "ds" + string(rune('0'+i))
-		if _, _, err := m.PutDiagnosticSetting(ws, name, map[string]any{"marketplacePartnerId": "p" + name}); err != nil {
+		if _, _, err := m.CreateOrUpdateDiagnosticSetting(t.Context(), ws, name, map[string]any{"marketplacePartnerId": "p" + name}); err != nil {
 			t.Fatalf("Put %s: %v", name, err)
 		}
 	}
 
-	_, _, err = m.PutDiagnosticSetting(ws, "ds6", map[string]any{"marketplacePartnerId": "p6"})
-	wantBadRequest(t, err, CodeBadRequest, "maximum")
+	_, _, err = m.CreateOrUpdateDiagnosticSetting(t.Context(), ws, "ds6", map[string]any{"marketplacePartnerId": "p6"})
+	wantBadRequest(t, err, driver.ReasonInvalidDefinition, "maximum")
 
 	// Updating an existing setting is not a sixth one.
-	if _, created, err := m.PutDiagnosticSetting(ws, "DS5", map[string]any{"marketplacePartnerId": "p5b"}); err != nil || created {
+	if _, created, err := m.CreateOrUpdateDiagnosticSetting(t.Context(), ws, "DS5", map[string]any{"marketplacePartnerId": "p5b"}); err != nil || created {
 		t.Fatalf("update ds5 = %v created=%v", err, created)
 	}
 }
@@ -251,56 +276,58 @@ func TestDiagnosticSettingsMoveAndPurge(t *testing.T) {
 	m := New(nil)
 	vm := "/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Compute/virtualMachines/vm1"
 
-	if _, _, err := m.PutDiagnosticSetting(vm, "d", map[string]any{"workspaceId": ws}); err != nil {
+	if _, _, err := m.CreateOrUpdateDiagnosticSetting(t.Context(), vm, "d", map[string]any{"workspaceId": ws}); err != nil {
 		t.Fatal(err)
 	}
 
 	m.MoveDiagnostics(scope.Move{ResourceID: vm, OldRoot: "/subscriptions/sub-1/resourceGroups/rg-1", NewRoot: "/subscriptions/sub-1/resourceGroups/rg-2"})
 
 	moved := strings.Replace(vm, "rg-1", "rg-2", 1)
-	if _, ok := m.GetDiagnosticSetting(moved, "d"); !ok {
+	if _, err := m.GetDiagnosticSetting(t.Context(), moved, "d"); err != nil {
 		t.Fatal("setting did not move")
 	}
 
-	m.PurgeResourceGroup(sub, "rg-2")
+	if err := m.PurgeResourceGroup(t.Context(), sub, "rg-2"); err != nil {
+		t.Fatal(err)
+	}
 
-	if got := m.ListDiagnosticSettings(moved); len(got) != 0 {
+	if got, _ := m.ListDiagnosticSettings(t.Context(), moved); len(got) != 0 {
 		t.Fatalf("settings after purge = %d", len(got))
 	}
 }
 
 func TestCategories(t *testing.T) {
-	cats, known := Categories(ws)
-	if !known || !findCategory(cats, "Audit", CategoryLogs) || !findCategory(cats, "AllMetrics", CategoryMetrics) {
+	cats, known := categories(ws)
+	if !known || !findCategory(cats, "Audit", driver.CategoryLogs) || !findCategory(cats, "AllMetrics", driver.CategoryMetrics) {
 		t.Fatalf("workspace categories = %+v", cats)
 	}
 
-	if audit := expandGroup(cats, GroupAudit); len(audit) != 1 || audit[0] != "Audit" {
+	if audit := expandGroup(cats, groupAudit); len(audit) != 1 || audit[0] != "Audit" {
 		t.Fatalf("audit group = %v", audit)
 	}
 
 	blob := "/subscriptions/s/resourceGroups/r/providers/Microsoft.Storage/storageAccounts/sa/blobServices/default"
-	if cats, known := Categories(blob); !known || !findCategory(cats, "StorageWrite", CategoryLogs) {
+	if cats, known := categories(blob); !known || !findCategory(cats, "StorageWrite", driver.CategoryLogs) {
 		t.Fatalf("blob categories = %+v", cats)
 	}
 
-	if cats, known := Categories("/subscriptions/s/resourceGroups/r/providers/Contoso.X/things/t"); known || len(cats) != 1 {
+	if cats, known := categories("/subscriptions/s/resourceGroups/r/providers/Contoso.X/things/t"); known || len(cats) != 1 {
 		t.Fatalf("unknown type categories = %+v known=%v", cats, known)
 	}
 }
 
 func TestTestNotifications(t *testing.T) {
-	m := New(nil)
+	m, ag := newWithActionGroup(t, nil)
 
-	if _, err := m.CreateTestNotification("ag", map[string]any{"emailReceivers": []any{map[string]any{"name": "e"}}}); err == nil {
+	if _, err := m.CreateTestNotification(t.Context(), ag, map[string]any{"emailReceivers": []any{map[string]any{"name": "e"}}}); err == nil {
 		t.Fatal("missing alertType accepted")
 	}
 
-	if _, err := m.CreateTestNotification("ag", map[string]any{"alertType": "budget"}); err == nil {
+	if _, err := m.CreateTestNotification(t.Context(), ag, map[string]any{"alertType": "budget"}); err == nil {
 		t.Fatal("no receivers accepted")
 	}
 
-	n, err := m.CreateTestNotification("ag", map[string]any{
+	n, err := m.CreateTestNotification(t.Context(), ag, map[string]any{
 		"alertType":        "budget",
 		"emailReceivers":   []any{map[string]any{"name": "e"}},
 		"webhookReceivers": []any{map[string]any{"name": "w"}},
@@ -309,24 +336,20 @@ func TestTestNotifications(t *testing.T) {
 		t.Fatalf("notification = %+v %v", n, err)
 	}
 
-	if got, ok := m.TestNotificationByID(n.ID); !ok || got.ActionGroupID != "ag" {
-		t.Fatalf("lookup = %+v %v", got, ok)
+	if got, err := m.GetTestNotification(t.Context(), ag, n.ID); err != nil || got.ActionGroupID != actionGroupID(ag) {
+		t.Fatalf("lookup = %+v %v", got, err)
 	}
 }
 
 func TestSnapshotRoundTrip(t *testing.T) {
 	ctx := context.Background()
-	src := New(nil)
+	src, ag := newWithActionGroup(t, nil)
 
-	if _, _, err := src.Put(res(TypeActionGroups, "ag", map[string]any{"groupShortName": "ag"}), ""); err != nil {
+	if _, _, err := src.CreateOrUpdateDiagnosticSetting(t.Context(), ws, "d", map[string]any{"workspaceId": ws}); err != nil {
 		t.Fatal(err)
 	}
 
-	if _, _, err := src.PutDiagnosticSetting(ws, "d", map[string]any{"workspaceId": ws}); err != nil {
-		t.Fatal(err)
-	}
-
-	n, err := src.CreateTestNotification("ag", map[string]any{"alertType": "x", "smsReceivers": []any{map[string]any{"name": "s"}}})
+	n, err := src.CreateTestNotification(ctx, ag, map[string]any{"alertType": "x", "smsReceivers": []any{map[string]any{"name": "s"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -341,15 +364,15 @@ func TestSnapshotRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, ok := dst.Get(sub, rg, TypeActionGroups, "ag"); !ok {
+	if _, err := dst.GetResource(ctx, ag); err != nil {
 		t.Error("action group lost")
 	}
 
-	if _, ok := dst.GetDiagnosticSetting(ws, "d"); !ok {
+	if _, err := dst.GetDiagnosticSetting(ctx, ws, "d"); err != nil {
 		t.Error("diagnostic setting lost")
 	}
 
-	if _, ok := dst.TestNotificationByID(n.ID); !ok {
+	if _, err := dst.GetTestNotification(ctx, ag, n.ID); err != nil {
 		t.Error("test notification lost")
 	}
 
@@ -366,13 +389,13 @@ func TestParseDuration(t *testing.T) {
 	}
 
 	for in, want := range cases {
-		if got, ok := ParseDuration(in); !ok || got != want {
+		if got, ok := driver.ParseDuration(in); !ok || got != want {
 			t.Errorf("ParseDuration(%q) = %v %v, want %v", in, got, ok, want)
 		}
 	}
 
 	for _, bad := range []string{"", "5M", "PT", "PTXM", "P", "PT5Q"} {
-		if _, ok := ParseDuration(bad); ok {
+		if _, ok := driver.ParseDuration(bad); ok {
 			t.Errorf("ParseDuration(%q) ok, want false", bad)
 		}
 	}

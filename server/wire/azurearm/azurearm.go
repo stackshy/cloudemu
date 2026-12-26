@@ -203,9 +203,21 @@ func WriteCErr(w http.ResponseWriter, err error) {
 // DecodeJSON reads a JSON request body into v. Returns false (and writes a
 // 400) on decode error.
 func DecodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
+	return DecodeJSONFor(w, r, v, func() bool { return true })
+}
+
+// DecodeJSONFor is DecodeJSON for an operation on a resource that must exist.
+// Azure answers 404 for a missing resource whatever the body holds, so on a
+// decode error exists runs first: it reports whether the resource is there, and
+// writes the answer when it is not.
+func DecodeJSONFor(w http.ResponseWriter, r *http.Request, v any, exists func() bool) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, MaxBodyBytes)
 
 	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
+		if !exists() {
+			return false
+		}
+
 		WriteError(w, http.StatusBadRequest, "InvalidRequestContent", err.Error())
 		return false
 	}
