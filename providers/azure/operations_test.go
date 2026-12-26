@@ -163,7 +163,9 @@ func TestContainerAppsOperations(t *testing.T) {
 				return errOf2(m.CreateOrUpdateApp(ctx, opSub, opRG, "app", &containerapps.AppInput{Location: west, EnvironmentID: envID}))
 			}, "create", west, statusOnly, "/containerApps/app"},
 			{"job", func(ctx context.Context) error {
-				return errOf2(m.CreateOrUpdateJob(ctx, opSub, opRG, "job", &containerapps.JobInput{EnvironmentID: envID}))
+				return errOf2(m.CreateOrUpdateJob(ctx, opSub, opRG, "job", &containerapps.JobInput{
+					EnvironmentID: envID, Configuration: containerapps.JobConfiguration{ReplicaTimeout: 60},
+				}))
 			}, "create", "eastus", statusOnly, "/jobs/job"},
 		}
 	})
@@ -172,8 +174,8 @@ func TestContainerAppsOperations(t *testing.T) {
 func TestAPIManagementOperations(t *testing.T) {
 	checkOperations(t, "Microsoft.ApiManagement", func(e opEnv) []opStep {
 		m := apimanagement.NewAPI(apimanagement.New(e.opts), e.chain, "apimanagement")
-		sku := "Developer"
-		in := &apimanagement.ServiceInput{SkuName: &sku}
+		sku, capacity := "Developer", int32(1)
+		in := &apimanagement.ServiceInput{SkuName: &sku, SkuCapacity: &capacity}
 		create := func(ctx context.Context) error {
 			return errOf2(m.CreateOrUpdateService(ctx, opSub, opRG, "api", west, in))
 		}
@@ -294,11 +296,11 @@ func TestSQLVirtualMachineOperations(t *testing.T) {
 func TestMessagingNamespaceOperations(t *testing.T) {
 	checkOperations(t, "Microsoft.ServiceBus", func(e opEnv) []opStep {
 		m := servicebus.NewAPI(servicebus.New(e.opts), e.chain, "servicebus")
-		ref := mqdriver.AzureNamespaceRef{Subscription: opSub, ResourceGroup: opRG, Name: "ns"}
+		ref := mqdriver.AzureNamespaceRef{Subscription: opSub, ResourceGroup: opRG, Name: "ops-ns"}
 
 		return []opStep{{"put", func(ctx context.Context) error {
 			return errOf2(m.PutNamespace(ctx, ref, &mqdriver.AzureNamespaceInput{Location: west}))
-		}, "createOrUpdate", west, statusOnly, "/namespaces/ns"}}
+		}, "createOrUpdate", west, statusOnly, "/namespaces/ops-ns"}}
 	})
 
 	checkOperations(t, "Microsoft.EventHub", func(e opEnv) []opStep {
@@ -504,7 +506,9 @@ func TestNetworkOperations(t *testing.T) {
 				return err
 			}),
 			put("nic", west, "/networkInterfaces/nic", func(ctx context.Context) error {
-				return errOf(m.CreateOrUpdateNetworkInterface(ctx, opRG, "nic", netdriver.AzureNICConfig{Location: west}))
+				return errOf(m.CreateOrUpdateNetworkInterface(ctx, opRG, "nic", netdriver.AzureNICConfig{
+					Location: west, IPConfigs: []netdriver.AzureIPConfig{{Name: "ip", SubnetID: subnet, Primary: true}},
+				}))
 			}),
 			remove("nic", "/networkInterfaces/nic", func(ctx context.Context) error { return m.DeleteNetworkInterface(ctx, opRG, "nic") }),
 			put("gateway", west, "/virtualNetworkGateways/gw", func(ctx context.Context) error {
@@ -599,6 +603,7 @@ func TestComputeOperations(t *testing.T) {
 			put("gallery image", "eastus", "/galleries/g/images/i", func(ctx context.Context) error {
 				return errOf(m.PutGalleryImage(ctx, computedriver.AzureGalleryImage{
 					Name: "i", Subscription: opSub, ResourceGroup: opRG, Gallery: "g", Location: west,
+					Publisher: "p", Offer: "o", SKU: "s",
 				}))
 			}),
 			remove("gallery image", "/galleries/g/images/i", func(ctx context.Context) error {

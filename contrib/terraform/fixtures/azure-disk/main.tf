@@ -11,7 +11,6 @@ resource "azurerm_managed_disk" "disk" {
   storage_account_type = "Standard_LRS"
   create_option        = "Empty"
   disk_size_gb         = 8
-  tags                 = { env = var.tag_value }
 }
 
 resource "azurerm_snapshot" "snap" {

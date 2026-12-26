@@ -21,12 +21,14 @@ func operation(ref driver.ClusterRef, location, verb, child string) opdriver.Sta
 		idgen.AzureID(ref.Subscription, ref.ResourceGroup, providerNamespace, "clusters", ref.Name)+child)
 }
 
+//nolint:gocritic // hugeParam: a describe function takes the parameters of its method.
 func (*Mock) createOrUpdateClusterOperation(
 	_ context.Context, ref driver.ClusterRef, _ driver.ClusterInput, out *driver.Cluster, _ bool,
 ) (opdriver.Start, bool) {
 	return operation(ref, out.Location, "createOrUpdate", ""), true
 }
 
+//nolint:gocritic // hugeParam: a describe function takes the parameters of its method.
 func (*Mock) updateClusterOperation(
 	_ context.Context, ref driver.ClusterRef, _ driver.ClusterInput, out *driver.Cluster,
 ) (opdriver.Start, bool) {

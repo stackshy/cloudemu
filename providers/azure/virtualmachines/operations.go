@@ -113,10 +113,12 @@ func (m *Mock) assessPatchesOperation(ctx context.Context, instanceID string, _ 
 	return m.acceptedOperation(ctx, "assessPatches", m.instanceTarget(instanceID)), true
 }
 
+//nolint:gocritic // hugeParam: a describe function takes the parameters of its method.
 func (m *Mock) createVolumeOperation(ctx context.Context, _ driver.VolumeConfig, out *driver.VolumeInfo) (opdriver.Start, bool) {
 	return m.acceptedOperation(ctx, "createOrUpdate", out.ID), true
 }
 
+//nolint:gocritic // hugeParam: a describe function takes the parameters of its method.
 func (m *Mock) updateVolumeOperation(
 	ctx context.Context, _ string, _ driver.VolumeConfig, out *driver.VolumeInfo,
 ) (opdriver.Start, bool) {
@@ -196,30 +198,37 @@ func (m *Mock) deleteCapacityReservationOperation(
 		resourceID(subscription, resourceGroup, typeReservationGroups, group, "capacityReservations", name)), true
 }
 
+//nolint:gocritic // hugeParam: a describe function takes the parameters of its method.
 func (m *Mock) putGalleryOperation(ctx context.Context, _ driver.AzureGallery, out *driver.AzureGallery) (opdriver.Start, bool) {
 	return m.putOperation(ctx, resourceID(out.Subscription, out.ResourceGroup, typeGalleries, out.Name)), true
 }
 
+//nolint:gocritic // hugeParam: a describe function takes the parameters of its method.
 func (m *Mock) putGalleryImageOperation(
 	ctx context.Context, _ driver.AzureGalleryImage, out *driver.AzureGalleryImage,
 ) (opdriver.Start, bool) {
 	return m.putOperation(ctx, resourceID(out.Subscription, out.ResourceGroup, typeGalleries, out.Gallery, "images", out.Name)), true
 }
 
+//nolint:gocritic // hugeParam: a describe function takes the parameters of its method.
 func (m *Mock) putGalleryImageVersionOperation(
 	ctx context.Context, _ driver.AzureGalleryImageVersion, out *driver.AzureGalleryImageVersion,
 ) (opdriver.Start, bool) {
-	return m.putOperation(ctx, resourceID(out.Subscription, out.ResourceGroup, typeGalleries, out.Gallery, "images", out.Image, "versions", out.Name)), true
+	return m.putOperation(ctx, resourceID(out.Subscription, out.ResourceGroup, typeGalleries, out.Gallery,
+		"images", out.Image, "versions", out.Name)), true
 }
 
+//nolint:gocritic // hugeParam: a describe function takes the parameters of its method.
 func (m *Mock) putDedicatedHostOperation(
 	ctx context.Context, _ driver.AzureDedicatedHost, out *driver.AzureDedicatedHost,
 ) (opdriver.Start, bool) {
 	return m.putOperation(ctx, resourceID(out.Subscription, out.ResourceGroup, typeHostGroups, out.HostGroup, "hosts", out.Name)), true
 }
 
+//nolint:gocritic // hugeParam: a describe function takes the parameters of its method.
 func (m *Mock) putCapacityReservationOperation(
 	ctx context.Context, _ driver.AzureCapacityReservation, out *driver.AzureCapacityReservation,
 ) (opdriver.Start, bool) {
-	return m.putOperation(ctx, resourceID(out.Subscription, out.ResourceGroup, typeReservationGroups, out.Group, "capacityReservations", out.Name)), true
+	return m.putOperation(ctx, resourceID(out.Subscription, out.ResourceGroup, typeReservationGroups, out.Group,
+		"capacityReservations", out.Name)), true
 }

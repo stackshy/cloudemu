@@ -99,6 +99,7 @@ func (m *Mock) putAzureNSGMetadataOperation(ctx context.Context, id string, meta
 	return m.putOperation(ctx, meta.Location, id), true
 }
 
+//nolint:gocritic // hugeParam: a describe function takes the parameters of its method.
 func (m *Mock) upsertAzureNSGRuleOperation(
 	ctx context.Context, id string, rule driver.AzureNSGRule, out driver.AzureNSGMetadata,
 ) (opdriver.Start, bool) {
@@ -123,44 +124,52 @@ func (m *Mock) upsertAzureRouteOperation(
 	return m.putOperation(ctx, out.Location, id+"/routes/"+route.Name), true
 }
 
+//nolint:gocritic // hugeParam: a describe function takes the parameters of its method.
 func (m *Mock) upsertAzureVNetPeeringOperation(
 	ctx context.Context, vnetID string, _, out driver.AzureVNetPeering,
 ) (opdriver.Start, bool) {
 	return m.putOperation(ctx, m.vnetLocation(vnetID), vnetID+"/virtualNetworkPeerings/"+out.Name), true
 }
 
+//nolint:gocritic // hugeParam: a describe function takes the parameters of its method.
 func (m *Mock) allocateAddressOperation(ctx context.Context, _ driver.ElasticIPConfig, out *driver.ElasticIP) (opdriver.Start, bool) {
 	return m.putOperation(ctx, out.Location, out.AllocationID), true
 }
 
+//nolint:gocritic // hugeParam: a describe function takes the parameters of its method.
 func (m *Mock) updateAzurePublicIPOperation(
 	ctx context.Context, allocationID string, cfg driver.ElasticIPConfig,
 ) (opdriver.Start, bool) {
 	return m.putOperation(ctx, cfg.Location, allocationID), true
 }
 
+//nolint:gocritic // hugeParam: a describe function takes the parameters of its method.
 func (m *Mock) createNATGatewayOperation(
 	ctx context.Context, cfg driver.NATGatewayConfig, out *driver.NATGateway,
 ) (opdriver.Start, bool) {
 	return m.putOperation(ctx, cfg.Location, out.ID), true
 }
 
+//nolint:gocritic // hugeParam: a describe function takes the parameters of its method.
 func (m *Mock) updateAzureNATGatewayOperation(ctx context.Context, id string, cfg driver.NATGatewayConfig) (opdriver.Start, bool) {
 	return m.putOperation(ctx, cfg.Location, id), true
 }
 
+//nolint:gocritic // hugeParam: a describe function takes the parameters of its method.
 func (m *Mock) putAzureVirtualNetworkGatewayOperation(
 	ctx context.Context, _, out driver.AzureVirtualNetworkGateway,
 ) (opdriver.Start, bool) {
 	return m.putOperation(ctx, out.Location, m.resourceID(ctx, out.ResourceGroup, "virtualNetworkGateways", out.Name)), true
 }
 
+//nolint:gocritic // hugeParam: a describe function takes the parameters of its method.
 func (m *Mock) putAzureLocalNetworkGatewayOperation(
 	ctx context.Context, _, out driver.AzureLocalNetworkGateway,
 ) (opdriver.Start, bool) {
 	return m.putOperation(ctx, out.Location, m.resourceID(ctx, out.ResourceGroup, "localNetworkGateways", out.Name)), true
 }
 
+//nolint:gocritic // hugeParam: a describe function takes the parameters of its method.
 func (m *Mock) putAzureVirtualNetworkGatewayConnectionOperation(
 	ctx context.Context, _, out driver.AzureVirtualNetworkGatewayConnection,
 ) (opdriver.Start, bool) {
@@ -177,6 +186,7 @@ func (m *Mock) putAzurePrivateEndpointOperation(ctx context.Context, _, out driv
 	return m.putOperation(ctx, out.Location, m.resourceID(ctx, out.ResourceGroup, "privateEndpoints", out.Name)), true
 }
 
+//nolint:gocritic // hugeParam: a describe function takes the parameters of its method.
 func (m *Mock) putAzurePrivateLinkServiceOperation(ctx context.Context, _, out driver.AzurePrivateLinkService) (opdriver.Start, bool) {
 	return m.putOperation(ctx, out.Location, m.resourceID(ctx, out.ResourceGroup, "privateLinkServices", out.Name)), true
 }
@@ -191,6 +201,7 @@ func (m *Mock) putAzureApplicationSecurityGroupOperation(
 	return m.putOperation(ctx, out.Location, m.resourceID(ctx, out.ResourceGroup, "applicationSecurityGroups", out.Name)), true
 }
 
+//nolint:gocritic // hugeParam: a describe function takes the parameters of its method.
 func (m *Mock) putAzureNetworkResourceOperation(
 	ctx context.Context, _, out driver.AzureNetworkResource, _ bool,
 ) (opdriver.Start, bool) {
@@ -200,7 +211,9 @@ func (m *Mock) putAzureNetworkResourceOperation(
 func (m *Mock) putAzurePrivateDNSZoneGroupOperation(
 	ctx context.Context, resourceGroup, endpoint string, _, out driver.AzurePrivateDNSZoneGroup, _ bool,
 ) (opdriver.Start, bool) {
-	return m.putOperation(ctx, m.endpointLocation(resourceGroup, endpoint), m.resourceID(ctx, resourceGroup, "privateEndpoints", endpoint)+"/privateDnsZoneGroups/"+out.Name), true
+	target := m.resourceID(ctx, resourceGroup, "privateEndpoints", endpoint) + "/privateDnsZoneGroups/" + out.Name
+
+	return m.putOperation(ctx, m.endpointLocation(resourceGroup, endpoint), target), true
 }
 
 func (m *Mock) deleteVPCOperation(ctx context.Context, id string) (opdriver.Start, bool) {

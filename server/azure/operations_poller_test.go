@@ -65,6 +65,9 @@ func TestAzureSDKPollers(t *testing.T) {
 				Publisher: to.Ptr("Canonical"), Offer: to.Ptr("0001-com-ubuntu-server-jammy"),
 				SKU: to.Ptr("22_04-lts"), Version: to.Ptr("latest"),
 			}},
+			NetworkProfile: &armcompute.NetworkProfile{NetworkInterfaces: []*armcompute.NetworkInterfaceReference{
+				{ID: to.Ptr("/subscriptions/" + pollerSub + "/resourceGroups/rg/providers/Microsoft.Network/networkInterfaces/nic")},
+			}},
 			OSProfile: &armcompute.OSProfile{
 				ComputerName: to.Ptr("vm"), AdminUsername: to.Ptr("u"), AdminPassword: to.Ptr("Passw0rd!x"),
 			},

@@ -24,18 +24,21 @@ func (m *Mock) operation(ctx context.Context, verb, target string) (opdriver.Sta
 	return opdriver.ARMStart(path, armProvider, verb, target), true
 }
 
+//nolint:gocritic // hugeParam: a describe function takes the parameters of its method.
 func (m *Mock) createInstanceOperation(
 	ctx context.Context, _ rdsdriver.InstanceConfig, out *rdsdriver.Instance,
 ) (opdriver.Start, bool) {
 	return m.operation(ctx, "create", out.ARN)
 }
 
+//nolint:gocritic // hugeParam: a describe function takes the parameters of its method.
 func (m *Mock) modifyInstanceOperation(
 	ctx context.Context, _ string, _ rdsdriver.ModifyInstanceInput, out *rdsdriver.Instance,
 ) (opdriver.Start, bool) {
 	return m.operation(ctx, "update", out.ARN)
 }
 
+//nolint:gocritic // hugeParam: a describe function takes the parameters of its method.
 func (m *Mock) restoreInstanceFromSnapshotOperation(
 	ctx context.Context, _ rdsdriver.RestoreInstanceInput, out *rdsdriver.Instance,
 ) (opdriver.Start, bool) {
@@ -62,6 +65,7 @@ func (m *Mock) rebootInstanceOperation(ctx context.Context, id string) (opdriver
 	return m.operation(ctx, "restart", m.serverID(id))
 }
 
+//nolint:gocritic // hugeParam: a describe function takes the parameters of its method.
 func (m *Mock) createDatabaseOperation(
 	ctx context.Context, _ rdsdriver.DatabaseConfig, out *rdsdriver.Database,
 ) (opdriver.Start, bool) {

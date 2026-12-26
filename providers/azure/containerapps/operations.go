@@ -23,6 +23,7 @@ func createOperation(sub, location, target string) opdriver.Start {
 	return opdriver.ARMStart(idgen.AzureOperationPath(sub, loc, providerNamespace, idgen.UUID()), providerNamespace, "create", target)
 }
 
+//nolint:gocritic // hugeParam: a describe function takes the parameters of its method.
 func (*Mock) createOrUpdateEnvironmentOperation(
 	_ context.Context, _, _, _ string, _ EnvironmentInput, out Environment, created bool,
 ) (opdriver.Start, bool) {
@@ -33,6 +34,7 @@ func (*Mock) createOrUpdateEnvironmentOperation(
 	return createOperation(out.Subscription, out.Location, out.ARMID()), true
 }
 
+//nolint:gocritic // hugeParam: a describe function takes the parameters of its method.
 func (*Mock) createOrUpdateAppOperation(
 	_ context.Context, _, _, _ string, _ *AppInput, out ContainerApp, created bool,
 ) (opdriver.Start, bool) {
@@ -43,6 +45,7 @@ func (*Mock) createOrUpdateAppOperation(
 	return createOperation(out.Subscription, out.Location, out.ARMID()), true
 }
 
+//nolint:gocritic // hugeParam: a describe function takes the parameters of its method.
 func (*Mock) createOrUpdateJobOperation(_ context.Context, _, _, _ string, _ *JobInput, out Job, created bool) (opdriver.Start, bool) {
 	if !created {
 		return opdriver.Start{}, false

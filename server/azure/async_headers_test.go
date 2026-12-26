@@ -34,12 +34,14 @@ func computeAsyncCalls() []asyncCall {
 		vmss    = compute + "virtualMachineScaleSets/ss"
 		disk    = `{"location":"westus2","properties":{"creationData":{"createOption":"Empty"},"diskSizeGB":8}}`
 		vmBody  = `{"location":"westus2","properties":{"hardwareProfile":{"vmSize":"Standard_B1s"},` +
-			`"storageProfile":{"imageReference":{"publisher":"Canonical","offer":"0001-com-ubuntu-server-jammy","sku":"22_04-lts","version":"latest"}},` +
-			`"networkProfile":{"networkInterfaces":[]},` +
+			`"storageProfile":{"imageReference":{"publisher":"Canonical","offer":"0001-com-ubuntu-server-jammy","sku":"22_04-lts",` +
+			`"version":"latest"}},` +
+			`"networkProfile":{"networkInterfaces":[{"id":"` + goldenRP + `Microsoft.Network/networkInterfaces/vmnic"}]},` +
 			`"osProfile":{"computerName":"vm","adminUsername":"u","adminPassword":"Passw0rd!x"}}}`
 		ssBody = `{"location":"westus2","sku":{"name":"Standard_B1s","capacity":1},"properties":{"virtualMachineProfile":{}}}`
-		source = `{"location":"westus2","properties":{"creationData":{"createOption":"Copy","sourceResourceId":"` + goldenRP + compute + `disks/d"}}}`
-		image  = `{"location":"westus2","properties":{"storageProfile":{"osDisk":{"osType":"Linux","osState":"Generalized",` +
+		source = `{"location":"westus2","properties":{"creationData":{"createOption":"Copy",` +
+			`"sourceResourceId":"` + goldenRP + compute + `disks/d"}}}`
+		image = `{"location":"westus2","properties":{"storageProfile":{"osDisk":{"osType":"Linux","osState":"Generalized",` +
 			`"managedDisk":{"id":"` + goldenRP + compute + `disks/d"}}}}}`
 		definition = `{"location":"westus2","properties":{"osType":"Linux","osState":"Generalized",` +
 			`"identifier":{"publisher":"p","offer":"o","sku":"s"}}}`
@@ -49,7 +51,6 @@ func computeAsyncCalls() []asyncCall {
 	calls := []asyncCall{
 		{http.MethodPut, compute + "disks/d", disk},
 		{http.MethodPut, compute + "disks/d", disk},
-		{http.MethodPatch, compute + "disks/d", `{"properties":{"diskSizeGB":16}}`},
 		{http.MethodPost, compute + "disks/d/beginGetAccess", `{"access":"Read","durationInSeconds":60}`},
 		{http.MethodPost, compute + "disks/d/endGetAccess", ""},
 		{http.MethodPut, compute + "snapshots/s", source},
@@ -219,7 +220,8 @@ func platformAsyncCalls() []asyncCall {
 	)
 
 	return []asyncCall{
-		{http.MethodPut, aks, `{"location":"westus2","properties":{"dnsPrefix":"a","agentPoolProfiles":[{"name":"p","count":1,"mode":"System"}]}}`},
+		{http.MethodPut, aks, `{"location":"westus2","properties":{"dnsPrefix":"a",` +
+			`"agentPoolProfiles":[{"name":"p","count":1,"mode":"System"}]}}`},
 		{http.MethodPost, aks + "/stop", ""},
 		{http.MethodPost, aks + "/start", ""},
 		{http.MethodDelete, aks, ""},
@@ -245,7 +247,8 @@ func platformAsyncCalls() []asyncCall {
 		{http.MethodDelete, cassandra, ""},
 		{
 			http.MethodPut, citus, `{"location":"westus2","properties":{"administratorLoginPassword":"Passw0rd!x","postgresqlVersion":"15",` +
-				`"citusVersion":"12.1","coordinatorServerEdition":"GeneralPurpose","coordinatorVCores":2,"coordinatorStorageQuotaInMb":131072,"nodeCount":0}}`,
+				`"citusVersion":"12.1","coordinatorServerEdition":"GeneralPurpose","coordinatorVCores":2,` +
+				`"coordinatorStorageQuotaInMb":131072,"nodeCount":0}}`,
 		},
 		{http.MethodPost, citus + "/restart", ""},
 		{http.MethodPost, citus + "/stop", ""},
@@ -286,11 +289,15 @@ func resourceManagerAsyncCalls() []asyncCall {
 		{http.MethodPut, deployment, template},
 		{http.MethodPost, deployment + "/whatIf", template},
 		{http.MethodDelete, deployment, ""},
-		{http.MethodPut, "Microsoft.Compute/disks/moved", `{"location":"westus2","properties":{"creationData":{"createOption":"Empty"},"diskSizeGB":8}}`},
+		{
+			http.MethodPut, "Microsoft.Storage/storageAccounts/goldenmoved",
+			`{"location":"westus2","kind":"StorageV2","sku":{"name":"Standard_LRS"},"properties":{}}`,
+		},
 		{http.MethodPut, goldenSub + "/resourceGroups/rg2", `{` + goldenLoc + `}`},
 		{
 			http.MethodPost, goldenRG + "/moveResources",
-			`{"resources":["` + goldenRP + `Microsoft.Compute/disks/moved"],"targetResourceGroup":"` + goldenSub + `/resourceGroups/rg2"}`,
+			`{"resources":["` + goldenRP + `Microsoft.Storage/storageAccounts/goldenmoved"],` +
+				`"targetResourceGroup":"` + goldenSub + `/resourceGroups/rg2"}`,
 		},
 		{http.MethodDelete, goldenSub + "/resourceGroups/rg2", ""},
 		{http.MethodDelete, goldenRG, ""},

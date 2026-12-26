@@ -17,10 +17,12 @@ func operation(sub, location, verb, target string) opdriver.Start {
 	return opdriver.ARMStart(idgen.AzureOperationPath(sub, loc, providerNamespace, idgen.UUID()), providerNamespace, verb, target)
 }
 
+//nolint:gocritic // hugeParam: a describe function takes the parameters of its method.
 func (*Mock) createOrUpdateOperation(_ context.Context, _, _, _ string, _ *Input, out Record, _ bool) (opdriver.Start, bool) {
 	return operation(out.Subscription, out.Location, "createOrUpdate", out.ARMID()), true
 }
 
+//nolint:gocritic // hugeParam: a describe function takes the parameters of its method.
 func (*Mock) updateTagsOperation(_ context.Context, _, _, _ string, _ map[string]string, out Record) (opdriver.Start, bool) {
 	return operation(out.Subscription, out.Location, "update", out.ARMID()), true
 }

@@ -539,12 +539,14 @@ PUT Microsoft.ServiceBus/namespaces/sb-golden
   Retry-After: 0
 DELETE Microsoft.ServiceBus/namespaces/sb-golden
   200
-PUT Microsoft.KeyVault/vaults/kv
-  400
-DELETE Microsoft.KeyVault/vaults/kv
-  404
-POST /providers/Microsoft.KeyVault/locations/westus2/deletedVaults/kv/purge
-  404
+PUT Microsoft.KeyVault/vaults/golden-kv
+  201
+DELETE Microsoft.KeyVault/vaults/golden-kv
+  200
+POST /providers/Microsoft.KeyVault/locations/westus2/deletedVaults/golden-kv/purge
+  202
+  Location: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.KeyVault/locations/westus2/operationResults/{id}
+  Retry-After: 0
 PUT /resourceGroups/rg/providers/Microsoft.Resources/deployments/dep
   201
   Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/resourcegroups/rg/providers/Microsoft.Resources/deployments/dep/operationStatuses/{id}

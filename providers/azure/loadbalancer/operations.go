@@ -31,6 +31,7 @@ func (m *Mock) putOperation(ctx context.Context, lb *driver.AzureLoadBalancer, c
 		idgen.AzureID(sub, lb.ResourceGroup, providerNamespace, "loadBalancers", lb.Name)+child)
 }
 
+//nolint:gocritic // hugeParam: a describe function takes the parameters of its method.
 func (m *Mock) createOrUpdateAzureLoadBalancerOperation(
 	ctx context.Context, _, _ string, _ driver.AzureLoadBalancer, out *driver.AzureLoadBalancer,
 ) (opdriver.Start, bool) {
@@ -43,6 +44,7 @@ func (m *Mock) upsertAzureLBBackendPoolOperation(
 	return m.putOperation(ctx, out, "/backendAddressPools/"+poolName), true
 }
 
+//nolint:gocritic // hugeParam: a describe function takes the parameters of its method.
 func (m *Mock) upsertAzureLBNatRuleOperation(
 	ctx context.Context, _, _, natRuleName string, _ driver.AzureLBNatRule, out *driver.AzureLoadBalancer,
 ) (opdriver.Start, bool) {
