@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"cloud.google.com/go/bigtable"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
@@ -16,6 +17,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 )
 
@@ -53,6 +55,11 @@ func TestServeLatency(t *testing.T) {
 		{
 			Name: "serve/latency-k8s", Leg: servetest.LegOther,
 			Opts: []servetest.Option{wide, servetest.WithProviders(servetest.AWS, servetest.K8s)}, Run: serveLatencyK8s,
+		},
+		{
+			Name: "serve/latency-grpc", Leg: servetest.LegGCP,
+			Opts: []servetest.Option{latency, servetest.WithProviders(servetest.GCP, servetest.GCPGRPC)},
+			Gap:  &servetest.Gap{Issues: []string{"H2"}, Symptom: `took 0s`}, Run: serveLatencyGRPC,
 		},
 	})
 }
@@ -255,4 +262,39 @@ func serveLatencyK8s(t *testing.T, inst *servetest.Instance) error {
 			return fmt.Errorf("%w: List ConfigMaps has no %s: %d items", errUnexpected, latencyK8sConfigMap, len(list.Items))
 		}},
 	})
+}
+
+// serveLatencyGRPC is C03b: with --latency 50ms, a Bigtable Admin call to the
+// gRPC listener takes at least 50 ms. The fastest of a few calls counts, so
+// dialing and a busy runner do not look like the delay. The error prints the
+// whole delays seen: 0s when none was added.
+func serveLatencyGRPC(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+
+	ia, err := bigtable.NewInstanceAdminClient(ctx, defaultProject, sdkconfig.GCPGRPC(inst.URL[servetest.GCPGRPC], "")...)
+	if err != nil {
+		return err
+	}
+	defer ia.Close()
+
+	fastest := time.Duration(-1)
+
+	for range adminTries {
+		start := time.Now()
+
+		if _, err := ia.Instances(ctx); err != nil {
+			return err
+		}
+
+		if d := time.Since(start); fastest < 0 || d < fastest {
+			fastest = d
+		}
+	}
+
+	if fastest < serveLatencyFlag {
+		return fmt.Errorf("%w: bigtable ListInstances took %v, want >= %v", errUnexpected,
+			fastest.Truncate(serveLatencyFlag), serveLatencyFlag)
+	}
+
+	return nil
 }
