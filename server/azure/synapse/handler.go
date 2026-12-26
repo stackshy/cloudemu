@@ -1,6 +1,6 @@
 // Package synapse serves the Azure Synapse Analytics ARM control-plane API
-// (Microsoft.Synapse/workspaces and their sqlPools, bigDataPools and
-// integrationRuntimes). Real azure-sdk-for-go armsynapse clients drive this
+// (Microsoft.Synapse/workspaces and their sqlPools, bigDataPools,
+// integrationRuntimes and managedIdentitySqlControlSettings). Real azure-sdk-for-go armsynapse clients drive this
 // surface the same way they hit management.azure.com.
 //
 // Workspaces own their child pools and runtimes; deleting a workspace cascades
@@ -34,14 +34,16 @@ const (
 	childSQLPools   = "sqlPools"
 	childBigData    = "bigDataPools"
 	childIntRuntime = "integrationRuntimes"
+	childSQLControl = "managedIdentitySqlControlSettings"
 
 	actionPause  = "pause"
 	actionResume = "resume"
 	actionStart  = "start"
 	actionStop   = "stop"
 
-	childMaxDepth    = 3 // workspaces/{w}/{child}/{name}
-	childActionDepth = 4 // ... /{name}/{action}
+	childMaxDepth       = 3 // workspaces/{w}/{child}/{name}
+	childActionDepth    = 4 // ... /{name}/{action}
+	sqlPoolSettingDepth = 5 // workspaces/{w}/sqlPools/{p}/{setting}/{settingName}
 )
 
 // Handler serves ARM Synapse requests.
@@ -92,8 +94,14 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // serveChild dispatches the child-resource routes under a workspace.
 func (h *Handler) serveChild(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
-	// {child}/{name}/{action} is the deepest workspace route.
-	if azurearm.TooDeep(w, r, rp, childActionDepth) {
+	// {child}/{name}/{action} is the deepest workspace route, except for the
+	// settings of a SQL pool.
+	maxDepth := childActionDepth
+	if _, ok := findSQLPoolSetting(rp); ok {
+		maxDepth = sqlPoolSettingDepth
+	}
+
+	if azurearm.TooDeep(w, r, rp, maxDepth) {
 		return
 	}
 
@@ -104,6 +112,8 @@ func (h *Handler) serveChild(w http.ResponseWriter, r *http.Request, rp *azurear
 		h.serveBigDataPool(w, r, rp)
 	case strings.EqualFold(rp.SubResource, childIntRuntime):
 		h.serveIntRuntime(w, r, rp)
+	case strings.EqualFold(rp.SubResource, childSQLControl):
+		h.serveSQLControl(w, r, rp)
 	default:
 		azurearm.WriteUnknownType(w, r, rp)
 	}
