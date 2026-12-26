@@ -36,13 +36,11 @@ func TestCLICost(t *testing.T) {
 		{
 			Name: "cli/cost-object-storage", Leg: servetest.LegOther,
 			Opts: []servetest.Option{servetest.WithProviders(servetest.AWS, servetest.Azure, servetest.GCP, servetest.OCI)},
-			Gap:  &servetest.Gap{Issues: []string{"H3"}, Symptom: `no line`},
 			Run:  cliCostObjectStorage,
 		},
 		{
 			Name: "cli/cost-oci-compute", Leg: servetest.LegOther,
 			Opts: []servetest.Option{servetest.WithProviders(servetest.AWS, servetest.OCI)},
-			Gap:  &servetest.Gap{Issues: []string{"H3"}, Symptom: `no line`},
 			Run:  cliCostOCI,
 		},
 	})

@@ -162,6 +162,10 @@ type Instance struct {
 	// LicenseType is a bring-your-own-license / hybrid-benefit marker
 	// ("Windows_Server"/"RHEL_BYOS"), when set.
 	LicenseType string
+	// OCPUs and MemoryInGBs are the size of the instance (OCI, where a flexible
+	// shape does not fix it). Zero when the instance type says it all.
+	OCPUs       float64
+	MemoryInGBs float64
 	// Zones are the availability zones the instance occupies, when known.
 	Zones []string
 	// Region / ResourceGroup echo where the instance lives (Azure location and
