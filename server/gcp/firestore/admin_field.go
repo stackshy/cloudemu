@@ -117,8 +117,6 @@ func (h *AdminHandler) getField(w http.ResponseWriter, p *adminPath) {
 // listFields implements FirestoreAdmin.ListFields for a collection group. Only
 // fields with an explicit (non-default) configuration are stored, which matches
 // the real API's default of listing fields that have been configured.
-//
-//nolint:dupl // structurally parallel to listIndexes (prefix scan of a distinct store); merging would couple unrelated resources.
 func (h *AdminHandler) listFields(w http.ResponseWriter, p *adminPath) {
 	prefix := "projects/" + p.project + "/databases/" + p.database +
 		"/collectionGroups/" + p.collGroup + "/fields/"
@@ -135,7 +133,12 @@ func (h *AdminHandler) listFields(w http.ResponseWriter, p *adminPath) {
 		}
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, map[string]any{"fields": out})
+	resp := map[string]any{}
+	if len(out) > 0 {
+		resp["fields"] = out
+	}
+
+	gcprest.WriteJSON(w, http.StatusOK, resp)
 }
 
 // patchField implements FirestoreAdmin.UpdateField (an LRO). The database must
@@ -154,7 +157,11 @@ func (h *AdminHandler) patchField(w http.ResponseWriter, r *http.Request, p *adm
 		return
 	}
 
-	mask := splitMask(r.URL.Query().Get("updateMask"))
+	mask, err := parseUpdateMask(r.URL.Query()["updateMask"], fieldMaskFields, fieldMaskReadOnly, fieldMaskSupported)
+	if err != nil {
+		gcprest.WriteCErr(w, err)
+		return
+	}
 
 	key := fieldKey(p.project, p.database, p.collGroup, p.field)
 
@@ -197,8 +204,8 @@ func (h *AdminHandler) applyFieldPatch(
 func patchFieldRecord(cur *fieldRecord, body map[string]any, mask map[string]bool) (fieldRecord, error) {
 	next := *cur
 
-	if maskWants(mask, "indexConfig", body) {
-		if cfg, ok := body["indexConfig"].(map[string]any); ok {
+	if maskWants(mask, jsonIndexConfig, body) {
+		if cfg, ok := body[jsonIndexConfig].(map[string]any); ok {
 			idxs, err := parseFieldIndexes(cfg["indexes"])
 			if err != nil {
 				return fieldRecord{}, err
@@ -213,8 +220,8 @@ func patchFieldRecord(cur *fieldRecord, body map[string]any, mask map[string]boo
 		}
 	}
 
-	if maskWants(mask, "ttlConfig", body) {
-		raw, present := body["ttlConfig"]
+	if maskWants(mask, jsonTTLConfig, body) {
+		raw, present := body[jsonTTLConfig]
 		next.ttlEnabled = present && raw != nil
 	}
 
@@ -264,7 +271,7 @@ func parseFieldIndexes(raw any) ([]fieldIndexRec, error) {
 // indexConfig reports that it inherits the ancestor (__default__) config.
 func renderField(rec *fieldRecord) map[string]any {
 	out := map[string]any{
-		"name": fieldKey(rec.project, rec.database, rec.collGroup, rec.fieldPath),
+		jsonName: fieldKey(rec.project, rec.database, rec.collGroup, rec.fieldPath),
 	}
 
 	if rec.hasIndexConfig {
@@ -273,19 +280,19 @@ func renderField(rec *fieldRecord) map[string]any {
 			idxs = append(idxs, renderFieldIndex(&rec.indexes[i]))
 		}
 
-		out["indexConfig"] = map[string]any{
+		out[jsonIndexConfig] = map[string]any{
 			"indexes":            idxs,
 			"usesAncestorConfig": false,
 		}
 	} else {
-		out["indexConfig"] = map[string]any{
+		out[jsonIndexConfig] = map[string]any{
 			"usesAncestorConfig": true,
 			"ancestorField":      fieldKey(rec.project, rec.database, defaultCollectionGroup, defaultFieldPath),
 		}
 	}
 
 	if rec.ttlEnabled {
-		out["ttlConfig"] = map[string]any{"state": ttlStateActive}
+		out[jsonTTLConfig] = map[string]any{jsonState: ttlStateActive}
 	}
 
 	return out
@@ -298,7 +305,7 @@ func renderFieldIndex(fi *fieldIndexRec) map[string]any {
 	return map[string]any{
 		"queryScope": fi.queryScope,
 		"fields":     renderIndexFields(fi.fields),
-		"state":      indexStateReady,
+		jsonState:    indexStateReady,
 	}
 }
 

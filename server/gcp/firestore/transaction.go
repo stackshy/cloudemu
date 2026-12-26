@@ -193,7 +193,7 @@ type listCollectionIDsRequest struct {
 
 // listCollectionIDsResponse mirrors ListCollectionIdsResponse.
 type listCollectionIDsResponse struct {
-	CollectionIDs []string `json:"collectionIds"`
+	CollectionIDs []string `json:"collectionIds,omitempty"`
 	NextPageToken string   `json:"nextPageToken,omitempty"`
 }
 

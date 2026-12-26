@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -32,6 +33,36 @@ const (
 
 	deleteProtectionEnabled  = "DELETE_PROTECTION_ENABLED"
 	deleteProtectionDisabled = "DELETE_PROTECTION_DISABLED"
+
+	realtimeUpdatesEnabled  = "REALTIME_UPDATES_MODE_ENABLED"
+	realtimeUpdatesDisabled = "REALTIME_UPDATES_MODE_DISABLED"
+
+	dataAccessEnabled  = "DATA_ACCESS_MODE_ENABLED"
+	dataAccessDisabled = "DATA_ACCESS_MODE_DISABLED"
+)
+
+// JSON names of the Database, Field and Index properties, used as request body keys,
+// canonical updateMask paths and response keys.
+const (
+	jsonName                     = "name"
+	jsonUID                      = "uid"
+	jsonType                     = "type"
+	jsonEtag                     = "etag"
+	jsonLocationID               = "locationId"
+	jsonConcurrencyMode          = "concurrencyMode"
+	jsonAppEngineIntegrationMode = "appEngineIntegrationMode"
+	jsonPointInTimeRecovery      = "pointInTimeRecoveryEnablement"
+	jsonDeleteProtectionState    = "deleteProtectionState"
+	jsonRealtimeUpdatesMode      = "realtimeUpdatesMode"
+	jsonFirestoreDataAccessMode  = "firestoreDataAccessMode"
+	jsonMongodbDataAccessMode    = "mongodbCompatibleDataAccessMode"
+	jsonVersionRetentionPeriod   = "versionRetentionPeriod"
+	jsonEarliestVersionTime      = "earliestVersionTime"
+	jsonCreateTime               = "createTime"
+	jsonUpdateTime               = "updateTime"
+	jsonIndexConfig              = "indexConfig"
+	jsonTTLConfig                = "ttlConfig"
+	jsonState                    = "state"
 )
 
 //nolint:gochecknoglobals // static enum lookup tables (int→name) shared by request normalization.
@@ -47,17 +78,59 @@ var (
 	pitrByInt = map[int32]string{1: pitrEnabled, 2: pitrDisabled}
 
 	deleteProtectionByInt = map[int32]string{1: deleteProtectionDisabled, 2: deleteProtectionEnabled}
+
+	realtimeUpdatesByInt = map[int32]string{1: realtimeUpdatesEnabled, 2: realtimeUpdatesDisabled}
+
+	dataAccessByInt = map[int32]string{1: dataAccessEnabled, 2: dataAccessDisabled}
 )
 
+// Database ID validation patterns from firestore_admin.proto.
+var (
+	databaseIDPattern = regexp.MustCompile(`^[a-z][a-z0-9-]{2,61}[a-z0-9]$`)
+	uuidLikeDBID      = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+)
+
+// validateDatabaseID enforces the Firestore database ID rules from
+// google.firestore.admin.v1.CreateDatabaseRequest: "(default)" or 4-63
+// lowercase letters, digits, and hyphens starting with a letter, ending with
+// a letter or digit, and not UUID-like.
+func validateDatabaseID(id string) error {
+	if id == defaultDatabaseID {
+		return nil
+	}
+
+	if !databaseIDPattern.MatchString(id) {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"databaseId %q must be %q or 4-63 lowercase letters, digits, or hyphens, "+
+				"starting with a letter and ending with a letter or digit",
+			id, defaultDatabaseID)
+	}
+
+	if uuidLikeDBID.MatchString(id) {
+		return cerrors.Newf(cerrors.InvalidArgument, "databaseId %q must not be UUID-like", id)
+	}
+
+	return nil
+}
+
 // buildDBRecord constructs a new database record from a create body, filling
-// defaults for omitted fields and validating enum values.
+// defaults for omitted fields and validating id, locationId, and enum values.
 func buildDBRecord(project, databaseID string, body map[string]any) (dbRecord, error) {
+	if err := validateDatabaseID(databaseID); err != nil {
+		return dbRecord{}, err
+	}
+
+	locationID := strings.TrimSpace(stringField(body, jsonLocationID))
+	if locationID == "" {
+		return dbRecord{}, cerrors.New(cerrors.InvalidArgument, "locationId is required")
+	}
+
 	now := time.Now().UTC()
 
 	rec := dbRecord{
 		project:             project,
 		databaseID:          databaseID,
-		locationID:          stringField(body, "locationId"),
+		locationID:          locationID,
 		dbType:              dbTypeNative,
 		concurrencyMode:     concurrencyOptimistic,
 		appEngineMode:       appEngineDisabled,
@@ -79,14 +152,25 @@ func buildDBRecord(project, databaseID string, body map[string]any) (dbRecord, e
 
 // patchDBRecord applies body (guided by mask, or all present fields when mask is
 // nil) to a copy of cur and returns it. Only mutable configuration fields are
-// honored; identity/timestamp fields are ignored.
-func patchDBRecord(cur *dbRecord, body map[string]any, mask map[string]bool) (dbRecord, error) {
+// honored; a mismatched etag, or a type change when the database is not empty,
+// is rejected with FailedPrecondition.
+func patchDBRecord(cur *dbRecord, body map[string]any, mask map[string]bool, empty bool) (dbRecord, error) {
+	if etag := stringField(body, jsonEtag); etag != "" && etag != cur.etag {
+		return dbRecord{}, cerrors.Newf(cerrors.FailedPrecondition,
+			"database %q etag mismatch: provided %q does not match current etag", cur.databaseID, etag)
+	}
+
 	next := *cur
 
-	if maskWants(mask, "type", body) {
-		v, err := enumValue(body["type"], dbTypeByInt, "type")
+	if maskWants(mask, jsonType, body) {
+		v, err := enumValue(body[jsonType], dbTypeByInt, jsonType)
 		if err != nil {
 			return dbRecord{}, err
+		}
+
+		if v != cur.dbType && !empty {
+			return dbRecord{}, cerrors.Newf(cerrors.FailedPrecondition,
+				"cannot change type of database %q from %q to %q: the database is not empty", cur.databaseID, cur.dbType, v)
 		}
 
 		next.dbType = v
@@ -96,24 +180,33 @@ func patchDBRecord(cur *dbRecord, body map[string]any, mask map[string]bool) (db
 		return dbRecord{}, err
 	}
 
+	// An etag-only mask checks the revision without changing it.
+	if next == *cur {
+		return next, nil
+	}
+
 	next.updateTime = time.Now().UTC()
 	next.etag = newEtag()
 
 	return next, nil
 }
 
-// patchModes applies the concurrency / delete-protection / PITR / app-engine
-// enum fields of a patch, keeping patchDBRecord within complexity limits.
+// patchModes applies the concurrency / delete-protection / PITR / app-engine /
+// realtime-updates / data-access enum fields of a patch, keeping patchDBRecord
+// within complexity limits.
 func patchModes(next *dbRecord, body map[string]any, mask map[string]bool) error {
 	fields := []struct {
 		key   string
 		table map[int32]string
 		dst   *string
 	}{
-		{"concurrencyMode", concurrencyByInt, &next.concurrencyMode},
-		{"appEngineIntegrationMode", appEngineByInt, &next.appEngineMode},
-		{"pointInTimeRecoveryEnablement", pitrByInt, &next.pointInTimeRecovery},
-		{"deleteProtectionState", deleteProtectionByInt, &next.deleteProtection},
+		{jsonConcurrencyMode, concurrencyByInt, &next.concurrencyMode},
+		{jsonAppEngineIntegrationMode, appEngineByInt, &next.appEngineMode},
+		{jsonPointInTimeRecovery, pitrByInt, &next.pointInTimeRecovery},
+		{jsonDeleteProtectionState, deleteProtectionByInt, &next.deleteProtection},
+		{jsonRealtimeUpdatesMode, realtimeUpdatesByInt, &next.realtimeUpdates},
+		{jsonFirestoreDataAccessMode, dataAccessByInt, &next.firestoreAccess},
+		{jsonMongodbDataAccessMode, dataAccessByInt, &next.mongodbDataAccess},
 	}
 
 	for _, f := range fields {
@@ -139,11 +232,14 @@ func assignEnums(rec *dbRecord, body map[string]any) error {
 		table map[int32]string
 		dst   *string
 	}{
-		{"type", dbTypeByInt, &rec.dbType},
-		{"concurrencyMode", concurrencyByInt, &rec.concurrencyMode},
-		{"appEngineIntegrationMode", appEngineByInt, &rec.appEngineMode},
-		{"pointInTimeRecoveryEnablement", pitrByInt, &rec.pointInTimeRecovery},
-		{"deleteProtectionState", deleteProtectionByInt, &rec.deleteProtection},
+		{jsonType, dbTypeByInt, &rec.dbType},
+		{jsonConcurrencyMode, concurrencyByInt, &rec.concurrencyMode},
+		{jsonAppEngineIntegrationMode, appEngineByInt, &rec.appEngineMode},
+		{jsonPointInTimeRecovery, pitrByInt, &rec.pointInTimeRecovery},
+		{jsonDeleteProtectionState, deleteProtectionByInt, &rec.deleteProtection},
+		{jsonRealtimeUpdatesMode, realtimeUpdatesByInt, &rec.realtimeUpdates},
+		{jsonFirestoreDataAccessMode, dataAccessByInt, &rec.firestoreAccess},
+		{jsonMongodbDataAccessMode, dataAccessByInt, &rec.mongodbDataAccess},
 	}
 
 	for _, a := range assignments {
@@ -187,21 +283,33 @@ func versionRetention(rec *dbRecord) (string, time.Time) {
 func renderDatabase(rec *dbRecord) map[string]any {
 	retentionPeriod, earliest := versionRetention(rec)
 
-	return map[string]any{
-		"name":                          dbKey(rec.project, rec.databaseID),
-		"uid":                           rec.uid,
-		"type":                          rec.dbType,
-		"concurrencyMode":               rec.concurrencyMode,
-		"appEngineIntegrationMode":      rec.appEngineMode,
-		"pointInTimeRecoveryEnablement": rec.pointInTimeRecovery,
-		"deleteProtectionState":         rec.deleteProtection,
-		"locationId":                    rec.locationID,
-		"versionRetentionPeriod":        retentionPeriod,
-		"earliestVersionTime":           earliest.Format(time.RFC3339Nano),
-		"createTime":                    rec.createTime.Format(time.RFC3339Nano),
-		"updateTime":                    rec.updateTime.Format(time.RFC3339Nano),
-		"etag":                          rec.etag,
+	out := map[string]any{
+		jsonName:                     dbKey(rec.project, rec.databaseID),
+		jsonUID:                      rec.uid,
+		jsonType:                     rec.dbType,
+		jsonConcurrencyMode:          rec.concurrencyMode,
+		jsonAppEngineIntegrationMode: rec.appEngineMode,
+		jsonPointInTimeRecovery:      rec.pointInTimeRecovery,
+		jsonDeleteProtectionState:    rec.deleteProtection,
+		jsonLocationID:               rec.locationID,
+		jsonVersionRetentionPeriod:   retentionPeriod,
+		jsonEarliestVersionTime:      earliest.Format(time.RFC3339Nano),
+		jsonCreateTime:               rec.createTime.Format(time.RFC3339Nano),
+		jsonUpdateTime:               rec.updateTime.Format(time.RFC3339Nano),
+		jsonEtag:                     rec.etag,
 	}
+
+	for key, mode := range map[string]string{
+		jsonRealtimeUpdatesMode:     rec.realtimeUpdates,
+		jsonFirestoreDataAccessMode: rec.firestoreAccess,
+		jsonMongodbDataAccessMode:   rec.mongodbDataAccess,
+	} {
+		if mode != "" {
+			out[key] = mode
+		}
+	}
+
+	return out
 }
 
 // databaseAnyResponse wraps a rendered database as a google.longrunning

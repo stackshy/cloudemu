@@ -176,14 +176,19 @@ func (h *AdminHandler) importDocuments(
 func transferMetadata(kind, uriField, uri string, collections []string, start time.Time) map[string]any {
 	stamp := start.Format(time.RFC3339Nano)
 
-	return map[string]any{
+	out := map[string]any{
 		keyType:          adminTypePrefix + kind,
 		uriField:         uri,
-		"collectionIds":  collections,
 		"operationState": stateSuccessful,
 		"startTime":      stamp,
 		"endTime":        stamp,
 	}
+
+	if len(collections) > 0 {
+		out["collectionIds"] = collections
+	}
+
+	return out
 }
 
 func wantCollection(ids []string, collection string) bool {

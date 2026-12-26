@@ -48,7 +48,7 @@ func (op *writeOp) target() string {
 }
 
 type commitResponse struct {
-	WriteResults []writeResult `json:"writeResults"`
+	WriteResults []writeResult `json:"writeResults,omitempty"`
 	CommitTime   string        `json:"commitTime"`
 }
 
@@ -139,8 +139,8 @@ type batchWriteRequest struct {
 }
 
 type batchWriteResponse struct {
-	WriteResults []writeResult `json:"writeResults"`
-	Status       []rpcStatus   `json:"status"`
+	WriteResults []writeResult `json:"writeResults,omitempty"`
+	Status       []rpcStatus   `json:"status,omitempty"`
 }
 
 // batchWrite handles POST .../documents:batchWrite. Writes are independent:

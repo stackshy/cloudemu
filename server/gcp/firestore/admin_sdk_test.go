@@ -2,7 +2,10 @@ package firestore_test
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	gcpfirestore "cloud.google.com/go/firestore"
@@ -53,7 +56,7 @@ func TestSDKFirestoreAdminDatabaseLifecycle(t *testing.T) {
 
 	op, err := client.CreateDatabase(ctx, &adminpb.CreateDatabaseRequest{
 		Parent:     "projects/p1",
-		DatabaseId: "db1",
+		DatabaseId: "dbone",
 		Database: &adminpb.Database{
 			Type:       adminpb.Database_FIRESTORE_NATIVE,
 			LocationId: "us-central1",
@@ -68,7 +71,7 @@ func TestSDKFirestoreAdminDatabaseLifecycle(t *testing.T) {
 		t.Fatalf("CreateDatabase Wait: %v", err)
 	}
 
-	if db.GetName() != "projects/p1/databases/db1" {
+	if db.GetName() != "projects/p1/databases/dbone" {
 		t.Errorf("name=%q", db.GetName())
 	}
 
@@ -90,7 +93,7 @@ func TestSDKFirestoreAdminDatabaseLifecycle(t *testing.T) {
 	}
 
 	// Get.
-	got, err := client.GetDatabase(ctx, &adminpb.GetDatabaseRequest{Name: "projects/p1/databases/db1"})
+	got, err := client.GetDatabase(ctx, &adminpb.GetDatabaseRequest{Name: "projects/p1/databases/dbone"})
 	if err != nil {
 		t.Fatalf("GetDatabase: %v", err)
 	}
@@ -99,13 +102,32 @@ func TestSDKFirestoreAdminDatabaseLifecycle(t *testing.T) {
 		t.Errorf("uid mismatch: get=%q create=%q", got.GetUid(), db.GetUid())
 	}
 
+	// An etag is a precondition. Masking it alone must preserve the revision.
+	check, err := client.UpdateDatabase(ctx, &adminpb.UpdateDatabaseRequest{
+		Database:   &adminpb.Database{Name: got.GetName(), Etag: got.GetEtag()},
+		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"etag"}},
+	})
+	if err != nil {
+		t.Fatalf("UpdateDatabase etag: %v", err)
+	}
+
+	unchanged, err := check.Wait(ctx)
+	if err != nil {
+		t.Fatalf("UpdateDatabase etag Wait: %v", err)
+	}
+
+	if unchanged.GetEtag() != got.GetEtag() || !unchanged.GetUpdateTime().AsTime().Equal(got.GetUpdateTime().AsTime()) {
+		t.Errorf("etag-only patch changed revision from %q at %v to %q at %v",
+			got.GetEtag(), got.GetUpdateTime(), unchanged.GetEtag(), unchanged.GetUpdateTime())
+	}
+
 	// List.
 	list, err := client.ListDatabases(ctx, &adminpb.ListDatabasesRequest{Parent: "projects/p1"})
 	if err != nil {
 		t.Fatalf("ListDatabases: %v", err)
 	}
 
-	if len(list.GetDatabases()) != 1 || list.GetDatabases()[0].GetName() != "projects/p1/databases/db1" {
+	if len(list.GetDatabases()) != 1 || list.GetDatabases()[0].GetName() != "projects/p1/databases/dbone" {
 		t.Fatalf("list=%v", list.GetDatabases())
 	}
 
@@ -114,7 +136,7 @@ func TestSDKFirestoreAdminDatabaseLifecycle(t *testing.T) {
 
 	// Delete is now blocked.
 	if _, err := client.DeleteDatabase(ctx, &adminpb.DeleteDatabaseRequest{
-		Name: "projects/p1/databases/db1",
+		Name: "projects/p1/databases/dbone",
 	}); err == nil {
 		t.Fatal("DeleteDatabase should be blocked by delete protection")
 	}
@@ -122,7 +144,7 @@ func TestSDKFirestoreAdminDatabaseLifecycle(t *testing.T) {
 	// Disable protection, then delete succeeds.
 	patchDeleteProtection(t, client, adminpb.Database_DELETE_PROTECTION_DISABLED)
 
-	delOp, err := client.DeleteDatabase(ctx, &adminpb.DeleteDatabaseRequest{Name: "projects/p1/databases/db1"})
+	delOp, err := client.DeleteDatabase(ctx, &adminpb.DeleteDatabaseRequest{Name: "projects/p1/databases/dbone"})
 	if err != nil {
 		t.Fatalf("DeleteDatabase: %v", err)
 	}
@@ -131,12 +153,12 @@ func TestSDKFirestoreAdminDatabaseLifecycle(t *testing.T) {
 		t.Fatalf("DeleteDatabase Wait: %v", err)
 	}
 
-	if _, err := client.GetDatabase(ctx, &adminpb.GetDatabaseRequest{Name: "projects/p1/databases/db1"}); err == nil {
+	if _, err := client.GetDatabase(ctx, &adminpb.GetDatabaseRequest{Name: "projects/p1/databases/dbone"}); err == nil {
 		t.Fatal("GetDatabase after delete should 404")
 	}
 }
 
-// patchDeleteProtection updates db1's delete-protection state via UpdateDatabase.
+// patchDeleteProtection updates dbone's delete-protection state via UpdateDatabase.
 func patchDeleteProtection(t *testing.T, client *admin.FirestoreAdminClient, state adminpb.Database_DeleteProtectionState) {
 	t.Helper()
 
@@ -144,7 +166,7 @@ func patchDeleteProtection(t *testing.T, client *admin.FirestoreAdminClient, sta
 
 	op, err := client.UpdateDatabase(ctx, &adminpb.UpdateDatabaseRequest{
 		Database: &adminpb.Database{
-			Name:                  "projects/p1/databases/db1",
+			Name:                  "projects/p1/databases/dbone",
 			DeleteProtectionState: state,
 		},
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"delete_protection_state"}},
@@ -178,7 +200,7 @@ func TestSDKFirestoreAdminVersionRetention(t *testing.T) {
 
 	// PITR disabled -> 1 hour.
 	op, err := client.CreateDatabase(ctx, &adminpb.CreateDatabaseRequest{
-		Parent: "projects/rp", DatabaseId: "off",
+		Parent: "projects/rp", DatabaseId: "pitr-off",
 		Database: &adminpb.Database{Type: adminpb.Database_FIRESTORE_NATIVE, LocationId: "nam5"},
 	})
 	if err != nil {
@@ -202,7 +224,7 @@ func TestSDKFirestoreAdminVersionRetention(t *testing.T) {
 
 	// PITR enabled -> 7 days.
 	op2, err := client.CreateDatabase(ctx, &adminpb.CreateDatabaseRequest{
-		Parent: "projects/rp", DatabaseId: "on",
+		Parent: "projects/rp", DatabaseId: "pitr-on",
 		Database: &adminpb.Database{
 			Type:                          adminpb.Database_FIRESTORE_NATIVE,
 			LocationId:                    "nam5",
@@ -248,7 +270,7 @@ func TestSDKFirestoreAdminAndDataPlaneCoexist(t *testing.T) {
 	t.Cleanup(func() { _ = adminClient.Close() })
 
 	op, err := adminClient.CreateDatabase(ctx, &adminpb.CreateDatabaseRequest{
-		Parent: "projects/p1", DatabaseId: "db1",
+		Parent: "projects/p1", DatabaseId: "dbone",
 		Database: &adminpb.Database{Type: adminpb.Database_FIRESTORE_NATIVE, LocationId: "us-central1"},
 	})
 	if err != nil {
@@ -283,7 +305,7 @@ func TestSDKFirestoreAdminAndDataPlaneCoexist(t *testing.T) {
 	}
 
 	// And the admin database is still gettable (data-plane traffic didn't shadow it).
-	if _, err := adminClient.GetDatabase(ctx, &adminpb.GetDatabaseRequest{Name: "projects/p1/databases/db1"}); err != nil {
+	if _, err := adminClient.GetDatabase(ctx, &adminpb.GetDatabaseRequest{Name: "projects/p1/databases/dbone"}); err != nil {
 		t.Fatalf("GetDatabase after doc ops: %v", err)
 	}
 }
@@ -296,7 +318,7 @@ func TestSDKFirestoreAdminIndexLifecycle(t *testing.T) {
 
 	// A database must exist for the index create.
 	dbOp, err := client.CreateDatabase(ctx, &adminpb.CreateDatabaseRequest{
-		Parent: "projects/p1", DatabaseId: "db1",
+		Parent: "projects/p1", DatabaseId: "dbone",
 		Database: &adminpb.Database{Type: adminpb.Database_FIRESTORE_NATIVE, LocationId: "us-central1"},
 	})
 	if err != nil {
@@ -308,7 +330,7 @@ func TestSDKFirestoreAdminIndexLifecycle(t *testing.T) {
 	}
 
 	idxOp, err := client.CreateIndex(ctx, &adminpb.CreateIndexRequest{
-		Parent: "projects/p1/databases/db1/collectionGroups/cities",
+		Parent: "projects/p1/databases/dbone/collectionGroups/cities",
 		Index: &adminpb.Index{
 			QueryScope: adminpb.Index_COLLECTION,
 			Fields: []*adminpb.Index_IndexField{
@@ -346,7 +368,7 @@ func TestSDKFirestoreAdminIndexLifecycle(t *testing.T) {
 
 	// List.
 	it := client.ListIndexes(ctx, &adminpb.ListIndexesRequest{
-		Parent: "projects/p1/databases/db1/collectionGroups/cities",
+		Parent: "projects/p1/databases/dbone/collectionGroups/cities",
 	})
 
 	first, err := it.Next()
@@ -377,7 +399,7 @@ func TestSDKFirestoreAdminFieldLifecycle(t *testing.T) {
 	ctx := context.Background()
 
 	dbOp, err := client.CreateDatabase(ctx, &adminpb.CreateDatabaseRequest{
-		Parent: "projects/p1", DatabaseId: "db1",
+		Parent: "projects/p1", DatabaseId: "dbone",
 		Database: &adminpb.Database{Type: adminpb.Database_FIRESTORE_NATIVE, LocationId: "us-central1"},
 	})
 	if err != nil {
@@ -388,7 +410,7 @@ func TestSDKFirestoreAdminFieldLifecycle(t *testing.T) {
 		t.Fatalf("CreateDatabase Wait: %v", err)
 	}
 
-	name := "projects/p1/databases/db1/collectionGroups/chatrooms/fields/basic"
+	name := "projects/p1/databases/dbone/collectionGroups/chatrooms/fields/basic"
 
 	fieldOp, err := client.UpdateField(ctx, &adminpb.UpdateFieldRequest{
 		Field: &adminpb.Field{
@@ -440,7 +462,7 @@ func TestSDKFirestoreAdminFieldLifecycle(t *testing.T) {
 
 	// List returns the explicitly configured field.
 	it := client.ListFields(ctx, &adminpb.ListFieldsRequest{
-		Parent: "projects/p1/databases/db1/collectionGroups/chatrooms",
+		Parent: "projects/p1/databases/dbone/collectionGroups/chatrooms",
 	})
 
 	first, err := it.Next()
@@ -495,5 +517,327 @@ func assertFieldConfigured(t *testing.T, fld *adminpb.Field) {
 
 	if fld.GetTtlConfig().GetState() != adminpb.Field_TtlConfig_ACTIVE {
 		t.Errorf("ttlConfig state=%v want ACTIVE", fld.GetTtlConfig().GetState())
+	}
+}
+
+// TestSDKFirestoreAdminListOperations checks GET .../databases/{db}/operations
+// (projects.databases.operations.list): returns 200 with the database's LROs,
+// scopes results to the requested database, and rejects non-GET methods.
+func TestSDKFirestoreAdminListOperations(t *testing.T) {
+	ts, _ := newAdminTestServer(t)
+
+	// Create two databases so each database's operations list must be isolated.
+	expectREST(t, ts, http.MethodPost, "/v1/projects/opproj/databases?databaseId=dbone",
+		`{"locationId":"us-central1"}`, http.StatusOK, `"done":true`)
+	expectREST(t, ts, http.MethodPatch, "/v1/projects/opproj/databases/dbone?updateMask=deleteProtectionState",
+		`{"deleteProtectionState":"DELETE_PROTECTION_ENABLED"}`, http.StatusOK, `"done":true`)
+	expectREST(t, ts, http.MethodPost, "/v1/projects/opproj/databases?databaseId=dbtwo",
+		`{"locationId":"us-central1"}`, http.StatusOK, `"done":true`)
+
+	code, body := rest(t, ts, http.MethodGet, "/v1/projects/opproj/databases/dbone/operations", "")
+	if code != http.StatusOK {
+		t.Fatalf("GET operations status=%d want 200: %s", code, body)
+	}
+
+	var list struct {
+		Operations []struct {
+			Name string `json:"name"`
+			Done bool   `json:"done"`
+		} `json:"operations"`
+	}
+	if err := json.Unmarshal([]byte(body), &list); err != nil {
+		t.Fatalf("decode operations list: %v (body=%s)", err, body)
+	}
+
+	if len(list.Operations) != 2 {
+		t.Fatalf("len(operations)=%d want 2: %s", len(list.Operations), body)
+	}
+
+	for _, op := range list.Operations {
+		if !strings.HasPrefix(op.Name, "projects/opproj/databases/dbone/operations/") {
+			t.Errorf("unexpected operation name %q", op.Name)
+		}
+
+		if !op.Done {
+			t.Errorf("operation %q done=false want true", op.Name)
+		}
+	}
+
+	// Non-GET on the operations collection is rejected.
+	expectREST(t, ts, http.MethodPost, "/v1/projects/opproj/databases/dbone/operations", `{}`,
+		http.StatusMethodNotAllowed, "method not allowed")
+}
+
+// TestSDKFirestoreAdminUpdateMaskValidation checks that databases.patch and
+// collectionGroups.fields.patch normalize snake_case FieldMask paths and reject
+// unknown or immutable paths with 400 INVALID_ARGUMENT without mutating state.
+func TestSDKFirestoreAdminUpdateMaskValidation(t *testing.T) {
+	ts, _ := newAdminTestServer(t)
+
+	const dbPath = "/v1/projects/maskproj/databases/dbone"
+
+	expectREST(t, ts, http.MethodPost, "/v1/projects/maskproj/databases?databaseId=dbone",
+		`{"locationId":"us-central1"}`, http.StatusOK, `"done":true`)
+
+	// Unknown mask paths on databases.patch fail with 400 "invalid updateMask path".
+	for _, mask := range []string{"bogusField", "bogusField.kmsKeyName", "delete_protection_state,bogus"} {
+		out := expectREST(t, ts, http.MethodPatch, dbPath+"?updateMask="+mask,
+			`{"deleteProtectionState":"DELETE_PROTECTION_ENABLED"}`,
+			http.StatusBadRequest, "INVALID_ARGUMENT")
+		if !strings.Contains(out, "invalid updateMask path") {
+			t.Errorf("mask=%q expected invalid updateMask path message, got %s", mask, out)
+		}
+	}
+
+	// Known output-only and immutable schema fields fail with 400, explaining
+	// why they cannot be updated rather than claiming the path does not exist.
+	for _, mask := range []string{
+		"locationId", "location_id", "databaseEdition", "database_edition",
+		"tags", "cmekConfig", "cmek_config", "cmekConfig.kmsKeyName", "cmek_config.kms_key_name",
+		"uid", "createTime", "create_time",
+		"updateTime", "update_time", "deleteTime", "delete_time",
+		"versionRetentionPeriod", "version_retention_period",
+		"earliestVersionTime", "earliest_version_time",
+		"keyPrefix", "key_prefix", "previousId", "previous_id",
+		"sourceInfo", "source_info", "freeTier", "free_tier",
+	} {
+		out := expectREST(t, ts, http.MethodPatch, dbPath+"?updateMask="+mask,
+			`{"deleteProtectionState":"DELETE_PROTECTION_ENABLED"}`,
+			http.StatusBadRequest, "INVALID_ARGUMENT")
+		if strings.Contains(out, "invalid updateMask path") {
+			t.Errorf("mask=%q should not say invalid updateMask path: %s", mask, out)
+		}
+
+		if !strings.Contains(out, "cannot update field") {
+			t.Errorf("mask=%q expected cannot update field message, got %s", mask, out)
+		}
+	}
+
+	// Database must remain unchanged after rejected patches.
+	expectREST(t, ts, http.MethodGet, dbPath, "", http.StatusOK, `"deleteProtectionState":"DELETE_PROTECTION_DISABLED"`)
+
+	// etag in updateMask is accepted without failing as an invalid path and
+	// changes nothing by itself.
+	expectREST(t, ts, http.MethodPatch, dbPath+"?updateMask=etag",
+		`{}`, http.StatusOK, `"deleteProtectionState":"DELETE_PROTECTION_DISABLED"`)
+
+	// The URL already names the database, so a mask with name does not need the
+	// name in the body. A different name in the body is still refused.
+	expectREST(t, ts, http.MethodPatch, dbPath+"?updateMask=name,type",
+		`{"type":"DATASTORE_MODE"}`, http.StatusOK, `"type":"DATASTORE_MODE"`)
+	expectREST(t, ts, http.MethodGet, dbPath, "", http.StatusOK, `"type":"DATASTORE_MODE"`)
+	expectREST(t, ts, http.MethodPatch, dbPath+"?updateMask=name",
+		`{"name":"projects/maskproj/databases/other"}`, http.StatusBadRequest, `cannot update field \"name\"`)
+
+	// Valid snake_case mask path is honored on databases.patch.
+	expectREST(t, ts, http.MethodPatch, dbPath+"?updateMask=delete_protection_state",
+		`{"deleteProtectionState":"DELETE_PROTECTION_ENABLED"}`,
+		http.StatusOK, `"deleteProtectionState":"DELETE_PROTECTION_ENABLED"`)
+
+	// Valid snake_case mask path on collectionGroups.fields.patch is honored,
+	// while unknown paths fail as invalid and name fails as not updatable.
+	const fieldPath = dbPath + "/collectionGroups/chatrooms/fields/ttlField"
+
+	for _, mask := range []string{"bogusField", "ttl_config,bogus"} {
+		out := expectREST(t, ts, http.MethodPatch, fieldPath+"?updateMask="+mask,
+			`{"ttlConfig":{}}`, http.StatusBadRequest, "INVALID_ARGUMENT")
+		if !strings.Contains(out, "invalid updateMask path") {
+			t.Errorf("field mask=%q expected invalid updateMask path message, got %s", mask, out)
+		}
+	}
+
+	nameOut := expectREST(t, ts, http.MethodPatch, fieldPath+"?updateMask=name",
+		`{"ttlConfig":{}}`, http.StatusBadRequest, "INVALID_ARGUMENT")
+	if strings.Contains(nameOut, "invalid updateMask path") || !strings.Contains(nameOut, "cannot update field") {
+		t.Errorf("field mask=name expected cannot update field message, got %s", nameOut)
+	}
+
+	expectREST(t, ts, http.MethodPatch, fieldPath+"?updateMask=ttl_config",
+		`{"ttlConfig":{}}`, http.StatusOK, `"ttlConfig":{"state":"ACTIVE"}`)
+}
+
+// TestSDKFirestoreAdminDatabasePatchEtagAndType checks that databases.patch
+// rejects a mismatched etag, and a type change on a database that holds
+// documents, with 400 FAILED_PRECONDITION without mutating the stored database.
+// An empty database may change type.
+func TestSDKFirestoreAdminDatabasePatchEtagAndType(t *testing.T) {
+	ts := newParityServer(t)
+
+	const dbPath = "/v1/projects/etagproj/databases/dbone"
+
+	created := expectREST(t, ts, http.MethodPost, "/v1/projects/etagproj/databases?databaseId=dbone",
+		`{"locationId":"us-central1","type":"FIRESTORE_NATIVE"}`, http.StatusOK, `"done":true`)
+
+	var op struct {
+		Response struct {
+			Etag string `json:"etag"`
+		} `json:"response"`
+	}
+	if err := json.Unmarshal([]byte(created), &op); err != nil {
+		t.Fatalf("decode create op: %v", err)
+	}
+
+	if op.Response.Etag == "" {
+		t.Fatal("create returned empty etag")
+	}
+
+	// Wrong etag must fail with 400 FAILED_PRECONDITION and leave state untouched.
+	expectREST(t, ts, http.MethodPatch, dbPath+"?updateMask=deleteProtectionState",
+		`{"etag":"wrong","deleteProtectionState":"DELETE_PROTECTION_ENABLED"}`,
+		http.StatusBadRequest, "FAILED_PRECONDITION")
+	expectREST(t, ts, http.MethodGet, dbPath, "", http.StatusOK, `"deleteProtectionState":"DELETE_PROTECTION_DISABLED"`)
+
+	// Matching etag succeeds and updates state.
+	expectREST(t, ts, http.MethodPatch, dbPath+"?updateMask=deleteProtectionState",
+		`{"etag":"`+op.Response.Etag+`","deleteProtectionState":"DELETE_PROTECTION_ENABLED"}`,
+		http.StatusOK, `"deleteProtectionState":"DELETE_PROTECTION_ENABLED"`)
+
+	// Wrong etag together with a type change fails and leaves type untouched.
+	expectREST(t, ts, http.MethodPatch, dbPath+"?updateMask=type",
+		`{"etag":"wrong","type":"DATASTORE_MODE"}`,
+		http.StatusBadRequest, "FAILED_PRECONDITION")
+	expectREST(t, ts, http.MethodGet, dbPath, "", http.StatusOK, `"type":"FIRESTORE_NATIVE"`)
+
+	// An empty database may switch type and back.
+	for _, typ := range []string{"DATASTORE_MODE", "FIRESTORE_NATIVE"} {
+		expectREST(t, ts, http.MethodPatch, dbPath+"?updateMask=type",
+			`{"type":"`+typ+`"}`, http.StatusOK, `"type":"`+typ+`"`)
+		expectREST(t, ts, http.MethodGet, dbPath, "", http.StatusOK, `"type":"`+typ+`"`)
+	}
+
+	// Once the database holds a document, a type change fails.
+	expectREST(t, ts, http.MethodPost, dbPath+"/documents/cities?documentId=sf", `{}`, http.StatusOK, "createTime")
+	expectREST(t, ts, http.MethodPatch, dbPath+"?updateMask=type",
+		`{"type":"DATASTORE_MODE"}`, http.StatusBadRequest, "FAILED_PRECONDITION")
+	expectREST(t, ts, http.MethodPatch, dbPath,
+		`{"type":"DATASTORE_MODE"}`, http.StatusBadRequest, "FAILED_PRECONDITION")
+	expectREST(t, ts, http.MethodGet, dbPath, "", http.StatusOK, `"type":"FIRESTORE_NATIVE"`)
+
+	// Patching type with the unchanged value is accepted as a no-op.
+	expectREST(t, ts, http.MethodPatch, dbPath+"?updateMask=type",
+		`{"type":"FIRESTORE_NATIVE"}`, http.StatusOK, `"type":"FIRESTORE_NATIVE"`)
+
+	// After deletion, gcloud includes the unchanged name in the type mask.
+	expectREST(t, ts, http.MethodDelete, dbPath+"/documents/cities/sf", "", http.StatusOK, "")
+	expectREST(t, ts, http.MethodPatch, dbPath+"?updateMask=name,type",
+		`{"name":"projects/etagproj/databases/other","type":"DATASTORE_MODE"}`, http.StatusBadRequest, "INVALID_ARGUMENT")
+	expectREST(t, ts, http.MethodGet, dbPath, "", http.StatusOK, `"type":"FIRESTORE_NATIVE"`)
+	expectREST(t, ts, http.MethodPatch, dbPath+"?updateMask=name,type",
+		`{"name":"projects/etagproj/databases/dbone","type":"DATASTORE_MODE"}`, http.StatusOK, `"type":"DATASTORE_MODE"`)
+	expectREST(t, ts, http.MethodGet, dbPath, "", http.StatusOK, `"type":"DATASTORE_MODE"`)
+}
+
+// TestSDKFirestoreAdminAccessModes checks that the data access and realtime
+// update modes, which gcloud sets through databases.patch, are stored and
+// returned, by enum name and by the integer the Go SDK sends.
+func TestSDKFirestoreAdminAccessModes(t *testing.T) {
+	ts, _ := newAdminTestServer(t)
+
+	const dbPath = "/v1/projects/modeproj/databases/dbone"
+
+	created := expectREST(t, ts, http.MethodPost, "/v1/projects/modeproj/databases?databaseId=dbone",
+		`{"locationId":"us-central1","realtimeUpdatesMode":"REALTIME_UPDATES_MODE_ENABLED"}`,
+		http.StatusOK, `"realtimeUpdatesMode":"REALTIME_UPDATES_MODE_ENABLED"`)
+	if strings.Contains(created, "DataAccessMode") {
+		t.Errorf("unset data access modes should be omitted: %s", created)
+	}
+
+	for _, tc := range []struct{ mask, body, want string }{
+		{"realtimeUpdatesMode", `{"realtimeUpdatesMode":2}`, `"realtimeUpdatesMode":"REALTIME_UPDATES_MODE_DISABLED"`},
+		{
+			"firestore_data_access_mode", `{"firestoreDataAccessMode":"DATA_ACCESS_MODE_ENABLED"}`,
+			`"firestoreDataAccessMode":"DATA_ACCESS_MODE_ENABLED"`,
+		},
+		{
+			"mongodbCompatibleDataAccessMode", `{"mongodbCompatibleDataAccessMode":"DATA_ACCESS_MODE_DISABLED"}`,
+			`"mongodbCompatibleDataAccessMode":"DATA_ACCESS_MODE_DISABLED"`,
+		},
+	} {
+		expectREST(t, ts, http.MethodPatch, dbPath+"?updateMask="+tc.mask, tc.body, http.StatusOK, tc.want)
+		expectREST(t, ts, http.MethodGet, dbPath, "", http.StatusOK, tc.want)
+	}
+
+	expectREST(t, ts, http.MethodPatch, dbPath+"?updateMask=realtimeUpdatesMode",
+		`{"realtimeUpdatesMode":"BOGUS"}`, http.StatusBadRequest, "BOGUS")
+}
+
+// TestSDKFirestoreAdminPatchMissingDatabaseMessage checks that patching a
+// missing database returns a 404 naming the requested database id.
+func TestSDKFirestoreAdminPatchMissingDatabaseMessage(t *testing.T) {
+	ts, _ := newAdminTestServer(t)
+
+	expectREST(t, ts, http.MethodPatch, "/v1/projects/missproj/databases/does-not-exist-b12",
+		`{}`, http.StatusNotFound, `database \"does-not-exist-b12\" not found`)
+}
+
+// TestSDKFirestoreAdminCreateDatabaseValidation checks that databases.create
+// enforces the Firestore databaseId format (or "(default)"), rejects UUID-like
+// IDs, and requires locationId.
+func TestSDKFirestoreAdminCreateDatabaseValidation(t *testing.T) {
+	ts, _ := newAdminTestServer(t)
+
+	invalidIDs := []string{
+		"BAD_ID!!",
+		"ab",
+		"abc",
+		"1abc",
+		"abc-",
+		"a" + strings.Repeat("b", 63),
+		"abcdef12-3456-7890-abcd-ef1234567890",
+	}
+
+	for _, id := range invalidIDs {
+		expectREST(t, ts, http.MethodPost, "/v1/projects/valproj/databases?databaseId="+id,
+			`{"locationId":"us-central1"}`, http.StatusBadRequest, "INVALID_ARGUMENT")
+	}
+
+	// Missing or blank locationId must be rejected even for a valid databaseId.
+	for _, body := range []string{`{}`, `{"locationId":"   "}`} {
+		expectREST(t, ts, http.MethodPost, "/v1/projects/valproj/databases?databaseId=good-db",
+			body, http.StatusBadRequest, "locationId is required")
+	}
+
+	// Valid boundary IDs with locationId succeed.
+	validIDs := []string{
+		"(default)",
+		"abcd",
+		"a1-b",
+		"a" + strings.Repeat("b", 61) + "9",
+	}
+
+	for _, id := range validIDs {
+		expectREST(t, ts, http.MethodPost, "/v1/projects/valproj/databases?databaseId="+id,
+			`{"locationId":"us-central1"}`, http.StatusOK, `"done":true`)
+	}
+}
+
+// TestSDKFirestoreOmitEmptyRepeatedFields verifies proto3 JSON behavior: empty
+// repeated fields are omitted rather than emitted as JSON null.
+func TestSDKFirestoreOmitEmptyRepeatedFields(t *testing.T) {
+	ts := newParityServer(t)
+
+	const base = "/v1/projects/emptyproj/databases"
+
+	for _, tc := range []struct {
+		name, method, path, body, forbidden string
+	}{
+		{"databases", http.MethodGet, base, "", "databases"},
+		{"indexes", http.MethodGet, base + "/(default)/collectionGroups/empty-cg/indexes", "", "indexes"},
+		{"fields", http.MethodGet, base + "/(default)/collectionGroups/empty-cg/fields", "", "fields"},
+		{"operations", http.MethodGet, base + "/(default)/operations", "", "operations"},
+		{"collectionIds", http.MethodPost, base + "/(default)/documents:listCollectionIds", `{}`, "collectionIds"},
+		{"commit", http.MethodPost, base + "/(default)/documents:commit", `{"writes":[]}`, "writeResults"},
+		{"batchWrite", http.MethodPost, base + "/(default)/documents:batchWrite", `{"writes":[]}`, "writeResults"},
+		{"export", http.MethodPost, base + "/(default):exportDocuments",
+			`{"outputUriPrefix":"gs://exports/empty-run"}`, "collectionIds"},
+	} {
+		out := expectREST(t, ts, tc.method, tc.path, tc.body, http.StatusOK, "")
+		if strings.Contains(out, "null") {
+			t.Errorf("%s emitted JSON null: %s", tc.name, out)
+		}
+
+		if strings.Contains(out, `"`+tc.forbidden+`"`) {
+			t.Errorf("%s should omit empty %q field: %s", tc.name, tc.forbidden, out)
+		}
 	}
 }

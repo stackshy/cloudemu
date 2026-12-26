@@ -24,6 +24,7 @@ func TestAdminMatchesDisambiguation(t *testing.T) {
 		{http.MethodGet, "/v1/projects/p/databases/db1", true},
 		{http.MethodPatch, "/v1/projects/p/databases/db1", true},
 		{http.MethodDelete, "/v1/projects/p/databases/db1", true},
+		{http.MethodGet, "/v1/projects/p/databases/db1/operations", true},
 		{http.MethodGet, "/v1/projects/p/databases/db1/operations/op-1", true},
 		{http.MethodPost, "/v1/projects/p/databases/db1/collectionGroups/cities/indexes", true},
 		{http.MethodGet, "/v1/projects/p/databases/db1/collectionGroups/cities/indexes/idx-1", true},

@@ -12,6 +12,7 @@
 //	PATCH  /v1/projects/{p}/databases/{db}?updateMask=...                 : patch database (LRO)
 //	DELETE /v1/projects/{p}/databases/{db}?etag=...                       : delete database (LRO)
 //	GET/DELETE /v1/projects/{p}/databases/{db}/operations/{op}            : poll/delete LRO
+//	GET    /v1/projects/{p}/databases/{db}/operations                     : list LROs
 //	POST   /v1/projects/{p}/databases/{db}/collectionGroups/{cg}/indexes  : create index (LRO)
 //	GET    /v1/projects/{p}/databases/{db}/collectionGroups/{cg}/indexes[/{i}] : list/get index
 //	DELETE /v1/projects/{p}/databases/{db}/collectionGroups/{cg}/indexes/{i}   : delete index
@@ -25,10 +26,12 @@
 package firestore
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -73,6 +76,11 @@ type dbRecord struct {
 	etag                string
 	createTime          time.Time
 	updateTime          time.Time
+
+	// Empty when never set; the database then reports no value for them.
+	realtimeUpdates   string
+	firestoreAccess   string
+	mongodbDataAccess string
 }
 
 // operationRec is a completed long-running operation: the typed response a poll
@@ -170,6 +178,7 @@ type adminPath struct {
 	isFieldColl  bool   // .../collectionGroups/{cg}/fields (collection)
 	isDatabase   bool   // .../databases/{db} (resource, no sub-collection)
 	isDatabases  bool   // .../databases (collection)
+	isOpColl     bool   // .../operations (collection)
 	isOperations bool   // .../operations/{op}
 }
 
@@ -219,6 +228,11 @@ func parseAdminSubPath(parts []string, p *adminPath) bool {
 
 	switch parts[idxSub] {
 	case segOperations:
+		if len(parts) == idxSub+1 {
+			p.isOpColl = true
+			return true
+		}
+
 		if len(parts) != opNameLen {
 			return false
 		}
@@ -299,6 +313,8 @@ func (h *AdminHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.serveDatabasesCollection(w, r, &p)
 	case p.isDatabase:
 		h.serveDatabaseResource(w, r, &p)
+	case p.isOpColl:
+		h.serveOperationsCollection(w, r, &p)
 	case p.isOperations:
 		h.serveOperation(w, r, &p)
 	case p.isIndexColl:
@@ -355,7 +371,7 @@ func (h *AdminHandler) createDatabase(w http.ResponseWriter, r *http.Request, p 
 
 	databaseID := r.URL.Query().Get("databaseId")
 	if databaseID == "" {
-		databaseID = stringField(body, "name") // fall back to a name segment if present
+		databaseID = stringField(body, jsonName) // fall back to a name segment if present
 	}
 
 	if databaseID == "" {
@@ -408,7 +424,12 @@ func (h *AdminHandler) listDatabases(w http.ResponseWriter, p *adminPath) {
 		}
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, map[string]any{"databases": out})
+	resp := map[string]any{}
+	if len(out) > 0 {
+		resp["databases"] = out
+	}
+
+	gcprest.WriteJSON(w, http.StatusOK, resp)
 }
 
 // patchDatabase implements FirestoreAdmin.UpdateDatabase (an LRO). Fields named
@@ -420,34 +441,91 @@ func (h *AdminHandler) patchDatabase(w http.ResponseWriter, r *http.Request, p *
 		return
 	}
 
-	mask := splitMask(r.URL.Query().Get("updateMask"))
+	mask, err := parseUpdateMask(r.URL.Query()["updateMask"], databaseMaskFields, databaseMaskReadOnly, databaseMaskSupported)
+	if err != nil {
+		gcprest.WriteCErr(w, err)
+		return
+	}
 
-	key := dbKey(p.project, p.database)
+	// gcloud includes the resource name in updateMask even though it cannot change.
+	// The URL already names the database, so the body may leave the name out.
+	if name := stringField(body, jsonName); mask[jsonName] && name != "" && name != dbKey(p.project, p.database) {
+		gcprest.WriteCErr(w, cerrors.Newf(cerrors.InvalidArgument,
+			"cannot update field %q: resource name %q must match %q", jsonName, name, dbKey(p.project, p.database)))
+		return
+	}
 
-	updated, applyErr := h.applyDatabasePatch(key, body, mask)
+	// Only a type change depends on the documents, so scan them only then.
+	empty := false
+
+	if maskWants(mask, jsonType, body) {
+		if empty, err = h.databaseEmpty(r.Context(), p); err != nil {
+			gcprest.WriteCErr(w, err)
+			return
+		}
+	}
+
+	updated, applyErr := h.applyDatabasePatch(p, body, mask, empty)
 	if applyErr != nil {
-		gcprest.WriteCErr(w, applyErr)
+		writeAdminErr(w, applyErr)
 		return
 	}
 
 	h.writeDoneOperation(w, p.project, p.database, databaseAnyResponse(&updated))
 }
 
-// applyDatabasePatch mutates the stored record under key per body+mask and
-// returns the new record. It is a single store Update so concurrent patches
-// don't lose writes.
-func (h *AdminHandler) applyDatabasePatch(key string, body map[string]any, mask map[string]bool) (dbRecord, error) {
-	current, ok := h.databases.Get(key)
-	if !ok {
-		return dbRecord{}, cerrors.Newf(cerrors.NotFound, "database %q not found", current.databaseID)
+// writeAdminErr writes a Firestore Admin error response. FailedPrecondition
+// maps to HTTP 400 per google.rpc.Code (matching the data plane), while other
+// codes delegate to gcprest.WriteCErr.
+func writeAdminErr(w http.ResponseWriter, err error) {
+	if cerrors.IsFailedPrecondition(err) {
+		gcprest.WriteError(w, http.StatusBadRequest, "failedPrecondition", cerrors.Message(err))
+		return
 	}
 
-	next, err := patchDBRecord(&current, body, mask)
-	if err != nil {
-		return dbRecord{}, err
+	gcprest.WriteCErr(w, err)
+}
+
+// databaseEmpty reports whether a database holds no documents.
+func (h *AdminHandler) databaseEmpty(ctx context.Context, p *adminPath) (bool, error) {
+	if h.data == nil {
+		return true, nil
 	}
 
-	h.databases.Set(key, next)
+	docs, err := h.data.exportedDocuments(ctx, p, nil)
+
+	return len(docs) == 0, err
+}
+
+// applyDatabasePatch mutates the stored record of p's database per body+mask
+// and returns the new record; empty says whether it holds no documents. It is
+// a single store Update so concurrent patches don't lose writes.
+func (h *AdminHandler) applyDatabasePatch(
+	p *adminPath, body map[string]any, mask map[string]bool, empty bool,
+) (dbRecord, error) {
+	var (
+		next     dbRecord
+		patchErr error
+	)
+
+	found := h.databases.Update(dbKey(p.project, p.database), func(cur dbRecord) dbRecord {
+		updated, err := patchDBRecord(&cur, body, mask, empty)
+		if err != nil {
+			patchErr = err
+			return cur
+		}
+
+		next = updated
+
+		return updated
+	})
+	if !found {
+		return dbRecord{}, cerrors.Newf(cerrors.NotFound, "database %q not found", p.database)
+	}
+
+	if patchErr != nil {
+		return dbRecord{}, patchErr
+	}
 
 	return next, nil
 }
@@ -502,6 +580,46 @@ func (h *AdminHandler) dropDatabaseRecords(database string) {
 			h.fields.Delete(key)
 		}
 	}
+}
+
+// serveOperationsCollection handles GET on a database's operations collection
+// (projects.databases.operations.list).
+func (h *AdminHandler) serveOperationsCollection(w http.ResponseWriter, r *http.Request, p *adminPath) {
+	if r.Method != http.MethodGet {
+		gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+		return
+	}
+
+	h.listOperations(w, p)
+}
+
+// listOperations implements google.longrunning.Operations.ListOperations for a
+// database. Results are sorted by operation name and omitted when empty per
+// proto3 JSON rules.
+func (h *AdminHandler) listOperations(w http.ResponseWriter, p *adminPath) {
+	prefix := "projects/" + p.project + "/databases/" + p.database + "/" + segOperations + "/"
+
+	keys := h.ops.Keys()
+	sort.Strings(keys)
+
+	var ops []map[string]any
+
+	for _, key := range keys {
+		if !strings.HasPrefix(key, prefix) {
+			continue
+		}
+
+		if rec, ok := h.ops.Get(key); ok {
+			ops = append(ops, doneOperationJSON(key, rec.response, rec.metadata))
+		}
+	}
+
+	out := map[string]any{}
+	if len(ops) > 0 {
+		out[segOperations] = ops
+	}
+
+	gcprest.WriteJSON(w, http.StatusOK, out)
 }
 
 // serveOperation handles GET (poll) and DELETE on an admin operation name.
@@ -595,23 +713,132 @@ func decodeAdminBody(w http.ResponseWriter, r *http.Request) (map[string]any, bo
 	return body, true
 }
 
-// splitMask parses a comma-separated updateMask into a set. An empty mask
-// returns nil, which patch treats as "apply every field present in the body".
-func splitMask(raw string) map[string]bool {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return nil
+const (
+	databaseMaskSupported = "name, type, concurrencyMode, appEngineIntegrationMode, pointInTimeRecoveryEnablement, " +
+		"deleteProtectionState, realtimeUpdatesMode, firestoreDataAccessMode, mongodbCompatibleDataAccessMode, etag"
+	fieldMaskSupported = "indexConfig, ttlConfig"
+
+	maskReasonOutputOnly = "output-only"
+	maskReasonImmutable  = "immutable"
+	maskReasonIdentifier = "resource name cannot be changed"
+)
+
+//nolint:gochecknoglobals // static updateMask lookup tables mapping camelCase and snake_case paths to canonical camelCase.
+var (
+	databaseMaskFields = map[string]string{
+		jsonName:                              jsonName,
+		jsonType:                              jsonType,
+		jsonConcurrencyMode:                   jsonConcurrencyMode,
+		"concurrency_mode":                    jsonConcurrencyMode,
+		jsonAppEngineIntegrationMode:          jsonAppEngineIntegrationMode,
+		"app_engine_integration_mode":         jsonAppEngineIntegrationMode,
+		jsonPointInTimeRecovery:               jsonPointInTimeRecovery,
+		"point_in_time_recovery_enablement":   jsonPointInTimeRecovery,
+		jsonDeleteProtectionState:             jsonDeleteProtectionState,
+		"delete_protection_state":             jsonDeleteProtectionState,
+		jsonRealtimeUpdatesMode:               jsonRealtimeUpdatesMode,
+		"realtime_updates_mode":               jsonRealtimeUpdatesMode,
+		jsonFirestoreDataAccessMode:           jsonFirestoreDataAccessMode,
+		"firestore_data_access_mode":          jsonFirestoreDataAccessMode,
+		jsonMongodbDataAccessMode:             jsonMongodbDataAccessMode,
+		"mongodb_compatible_data_access_mode": jsonMongodbDataAccessMode,
+		jsonEtag:                              jsonEtag,
 	}
 
-	out := map[string]bool{}
+	// Known Database schema fields that cannot be updated via databases.patch.
+	// cmekConfig is fixed at creation: "You can't enable CMEK on existing
+	// databases" (https://cloud.google.com/firestore/native/docs/cmek).
+	databaseMaskReadOnly = map[string]string{
+		jsonLocationID:             maskReasonImmutable,
+		"location_id":              maskReasonImmutable,
+		"databaseEdition":          maskReasonImmutable,
+		"database_edition":         maskReasonImmutable,
+		"tags":                     maskReasonImmutable,
+		"cmekConfig":               maskReasonImmutable,
+		"cmek_config":              maskReasonImmutable,
+		jsonUID:                    maskReasonOutputOnly,
+		jsonCreateTime:             maskReasonOutputOnly,
+		"create_time":              maskReasonOutputOnly,
+		jsonUpdateTime:             maskReasonOutputOnly,
+		"update_time":              maskReasonOutputOnly,
+		"deleteTime":               maskReasonOutputOnly,
+		"delete_time":              maskReasonOutputOnly,
+		jsonVersionRetentionPeriod: maskReasonOutputOnly,
+		"version_retention_period": maskReasonOutputOnly,
+		jsonEarliestVersionTime:    maskReasonOutputOnly,
+		"earliest_version_time":    maskReasonOutputOnly,
+		"keyPrefix":                maskReasonOutputOnly,
+		"key_prefix":               maskReasonOutputOnly,
+		"previousId":               maskReasonOutputOnly,
+		"previous_id":              maskReasonOutputOnly,
+		"sourceInfo":               maskReasonOutputOnly,
+		"source_info":              maskReasonOutputOnly,
+		"freeTier":                 maskReasonOutputOnly,
+		"free_tier":                maskReasonOutputOnly,
+	}
 
-	for _, f := range strings.Split(raw, ",") {
-		if f = strings.TrimSpace(f); f != "" {
-			out[f] = true
+	fieldMaskFields = map[string]string{
+		jsonIndexConfig: jsonIndexConfig,
+		"index_config":  jsonIndexConfig,
+		jsonTTLConfig:   jsonTTLConfig,
+		"ttl_config":    jsonTTLConfig,
+	}
+
+	fieldMaskReadOnly = map[string]string{
+		jsonName: maskReasonIdentifier,
+	}
+)
+
+// parseUpdateMask parses updateMask query values (comma-separated or repeated)
+// against allowed field names (camelCase and snake_case), normalizing each to
+// its canonical camelCase name. An empty mask returns nil, which patch treats
+// as "apply every supported field present in the body". Known output-only or
+// immutable paths fail with InvalidArgument explaining why they cannot be
+// updated; unknown paths fail with InvalidArgument as invalid per
+// google.protobuf.FieldMask rules.
+func parseUpdateMask(values []string, allowed, readOnly map[string]string, supported string) (map[string]bool, error) {
+	var out map[string]bool
+
+	for _, raw := range values {
+		for _, f := range strings.Split(raw, ",") {
+			f = strings.TrimSpace(f)
+			if f == "" {
+				continue
+			}
+
+			canonical, err := resolveMaskField(f, allowed, readOnly, supported)
+			if err != nil {
+				return nil, err
+			}
+
+			if out == nil {
+				out = map[string]bool{}
+			}
+
+			out[canonical] = true
 		}
 	}
 
-	return out
+	return out, nil
+}
+
+// resolveMaskField maps one updateMask path to its canonical name, returning a
+// descriptive InvalidArgument error for known non-updatable schema fields or an
+// invalid-path error for unknown ones.
+func resolveMaskField(field string, allowed, readOnly map[string]string, supported string) (string, error) {
+	if canonical, ok := allowed[field]; ok {
+		return canonical, nil
+	}
+
+	// A nested path (cmekConfig.kmsKeyName) is as fixed as the field that holds it.
+	root, _, _ := strings.Cut(field, ".")
+	if reason, ok := readOnly[root]; ok {
+		return "", cerrors.Newf(cerrors.InvalidArgument,
+			"cannot update field %q: %s; supported paths: %s", field, reason, supported)
+	}
+
+	return "", cerrors.Newf(cerrors.InvalidArgument,
+		"invalid updateMask path %q; supported paths: %s", field, supported)
 }
 
 // randHex returns 8 random hex characters for operation/uid suffixes.

@@ -146,19 +146,22 @@ func TestParityDatabaseMustExist(t *testing.T) {
 	expectREST(t, ts, http.MethodGet, "/v1/projects/par/databases/(default)/collectionGroups/-/indexes", "",
 		http.StatusOK, "/collectionGroups/c/indexes/")
 
-	expectREST(t, ts, http.MethodPost, "/v1/projects/par/databases?databaseId=other", `{}`, http.StatusOK, `"done":true`)
+	expectREST(t, ts, http.MethodPost, "/v1/projects/par/databases?databaseId=other",
+		`{"locationId":"us-central1"}`, http.StatusOK, `"done":true`)
 	expectREST(t, ts, http.MethodPost, named+"?documentId=d", `{}`, http.StatusOK, "createTime")
 	expectREST(t, ts, http.MethodDelete, "/v1/projects/par/databases/other", "", http.StatusOK, `"done":true`)
 	expectREST(t, ts, http.MethodGet, named+"/d", "", http.StatusNotFound, "does not exist")
 
 	// A recreated database starts empty.
-	expectREST(t, ts, http.MethodPost, "/v1/projects/par/databases?databaseId=other", `{}`, http.StatusOK, `"done":true`)
+	expectREST(t, ts, http.MethodPost, "/v1/projects/par/databases?databaseId=other",
+		`{"locationId":"us-central1"}`, http.StatusOK, `"done":true`)
 	expectREST(t, ts, http.MethodGet, named+"/d", "", http.StatusNotFound, "not found")
 }
 
 func TestParityDatabaseCreateUnspecifiedEnum(t *testing.T) {
-	expectREST(t, newParityServer(t), http.MethodPost, "/v1/projects/par/databases?databaseId=gc",
-		`{"pointInTimeRecoveryEnablement":"POINT_IN_TIME_RECOVERY_ENABLEMENT_UNSPECIFIED"}`, http.StatusOK, `"done":true`)
+	expectREST(t, newParityServer(t), http.MethodPost, "/v1/projects/par/databases?databaseId=gcdb",
+		`{"locationId":"us-central1","pointInTimeRecoveryEnablement":"POINT_IN_TIME_RECOVERY_ENABLEMENT_UNSPECIFIED"}`,
+		http.StatusOK, `"done":true`)
 }
 
 func TestParityBulkWriter(t *testing.T) {
