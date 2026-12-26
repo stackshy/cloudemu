@@ -142,8 +142,8 @@ func (h *Handler) claims(r *http.Request) bool {
 func (h *Handler) Routes() []server.Route {
 	return server.WithCodec(gcprest.OnePlatform,
 		append(sharedpath.ProjectRoutes(sharedpath.Spanner, h.claims, segInstanceConfigs, segConfigOperations),
-		sharedpath.ProjectInstances().Choose(sharedpath.Spanner, h.claims),
-	))
+			sharedpath.ProjectInstances().Choose(sharedpath.Spanner, h.claims),
+		))
 }
 
 // matchesItem claims an instance or sub-resource path only when this Spanner

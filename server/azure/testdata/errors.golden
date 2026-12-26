@@ -87,15 +87,3 @@ Content-Type: application/json
   }
 }
 
-## writeAuthError
-status: 401
-Content-Type: application/json
-Www-Authenticate: Bearer authorization_uri="https://login.microsoftonline.com/common"
-
-{
-  "error": {
-    "code": "InvalidAuthenticationToken",
-    "message": "golden \"msg\" & <tag>"
-  }
-}
-

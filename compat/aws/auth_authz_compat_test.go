@@ -254,8 +254,8 @@ func TestCompatAWSAuthorizationCrossServiceBypassClosed(t *testing.T) {
 	defer resp.Body.Close()
 
 	raw, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != http.StatusForbidden {
-		t.Fatalf("cross-service bypass not closed: want 403, got %d (%s)", resp.StatusCode, raw)
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("cross-service bypass not closed: want 400, got %d (%s)", resp.StatusCode, raw)
 	}
 
 	var errBody struct {

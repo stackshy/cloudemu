@@ -425,9 +425,6 @@ func TestErrorsGolden(t *testing.T) {
 	reason("writePutImageErr apiError{code=InvalidArgument exception=LimitExceededException}", func(w http.ResponseWriter, r *http.Request) {
 		writePutImageErr(w, &errorsGoldenECRException{code: cerrors.InvalidArgument, r0: "LimitExceededException"})
 	})
-	pair("DataPlane.WriteAccessDenied", func(w http.ResponseWriter, r *http.Request) {
-		new(DataPlane).WriteAccessDenied(w, r, servetest.ErrorGoldenMessage)
-	})
 	pair("awsjson.WriteError 400 EmptyUploadException", func(w http.ResponseWriter, r *http.Request) {
 		awsjson.WriteError(w, 400, "EmptyUploadException", servetest.ErrorGoldenMessage)
 	})

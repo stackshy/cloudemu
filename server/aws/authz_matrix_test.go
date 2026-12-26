@@ -154,10 +154,20 @@ func wantDenied(t *testing.T, status int, body, shape string) {
 	}
 }
 
+// wantDeniedRPC is wantDenied for a JSON-RPC service, whose refusals are a 400
+// that only the exception name tells from a bad request.
+func wantDeniedRPC(t *testing.T, status int, body, shape string) {
+	t.Helper()
+
+	if status != http.StatusBadRequest || !strings.Contains(body, accessDeny) || !strings.Contains(body, shape) {
+		t.Fatalf("status %d, body %s; want 400 %s with %s", status, body, accessDeny, shape)
+	}
+}
+
 func wantNotDenied(t *testing.T, status int, body string) {
 	t.Helper()
 
-	if status == http.StatusForbidden {
+	if status == http.StatusForbidden || strings.Contains(body, accessDeny) {
 		t.Fatalf("denied: %s", body)
 	}
 }
@@ -717,9 +727,9 @@ func TestAuthzMatrixBootstrap(t *testing.T) {
 				}
 			}
 
-			status, _ := signedJSONRPC(t, ts, creds, "cloudtrail", "com.amazonaws.cloudtrail.v20131101.CloudTrail_20131101.DescribeTrails")
-			if status != http.StatusForbidden {
-				t.Fatalf("unmapped JSON-RPC target: status %d, want 403", status)
+			status, typ := signedJSONRPC(t, ts, creds, "cloudtrail", "com.amazonaws.cloudtrail.v20131101.CloudTrail_20131101.DescribeTrails")
+			if status != http.StatusBadRequest || typ != accessDeny {
+				t.Fatalf("unmapped JSON-RPC target: %d %s, want 400 %s", status, typ, accessDeny)
 			}
 		})
 	}

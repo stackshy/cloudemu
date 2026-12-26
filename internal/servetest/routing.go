@@ -351,6 +351,23 @@ func Claims(h server.Handler, r *http.Request) bool {
 	return claimedBy(h, r) != nil
 }
 
+// Public reports whether the route of h that claims r serves it without
+// credentials.
+func Public(h server.Handler, r *http.Request) bool {
+	route := claimedBy(h, r)
+
+	return route != nil && route.Public != nil && route.Public(r)
+}
+
+// Refuse returns how the route of h that claims r writes err, an error raised
+// before the handler runs.
+func Refuse(h server.Handler, r *http.Request, err error) *httptest.ResponseRecorder {
+	rec := httptest.NewRecorder()
+	claimedBy(h, r).Codec.WriteError(rec, r, err)
+
+	return rec
+}
+
 // claimedBy returns the route of h that claims r, or nil.
 func claimedBy(h server.Handler, r *http.Request) *server.Route {
 	rt, err := server.NewRouter([]server.Handler{h}, parseForm)

@@ -22,9 +22,9 @@ import (
 // in the Resource Manager's JSON.
 // https://learn.microsoft.com/en-us/rest/api/storageservices/status-and-error-codes2
 func TestAuthErrorIsStorageXML(t *testing.T) {
-	gap := &servetest.Gap{Issues: []string{"F2"}, Symptom: "application/json"}
-
-	servetest.Expect(t, gap, "bad SharedKey", func() error { return badSharedKey(t) })
+	if err := badSharedKey(t); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func badSharedKey(t *testing.T) error {

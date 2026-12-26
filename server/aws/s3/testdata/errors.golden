@@ -896,13 +896,6 @@ Content-Type: application/xml
 <Error><Code>NoSuchBucket</Code><Message>bucket </Message></Error>
 
 [pairs]
-## Handler.WriteAccessDenied
-status: 403
-Content-Type: application/xml
-
-<?xml version="1.0" encoding="UTF-8"?>
-<Error><Code>AccessDenied</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
-
 ## writeError 400 BadDigest
 status: 400
 Content-Type: application/xml

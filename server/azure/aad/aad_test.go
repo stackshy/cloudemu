@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	aadprov "github.com/stackshy/cloudemu/v2/providers/azure/aad"
+	"github.com/stackshy/cloudemu/v2/server"
 )
 
 const testTenant = "11111111-1111-1111-1111-111111111111"
@@ -268,10 +270,10 @@ func TestTenantForRequest(t *testing.T) {
 	}
 }
 
-// TestIsBootstrapRequest: a request is exempt from the auth gate only when an
-// AAD handler will serve it (same method and path as its Matches). Any other
+// TestBootstrapRoutesArePublic: a request is exempt from the auth gate only when
+// an AAD handler will serve it (same method and path as its routes). Any other
 // method on these paths can reach the blob fallback, so it must not be exempt.
-func TestIsBootstrapRequest(t *testing.T) {
+func TestBootstrapRoutesArePublic(t *testing.T) {
 	cases := []struct {
 		method, path string
 		want         bool
@@ -304,9 +306,14 @@ func TestIsBootstrapRequest(t *testing.T) {
 		{http.MethodPost, "/mycontainer/oauth2/v2.0/devicecode", false},
 	}
 
+	hs := []server.Handler{&MetadataHandler{}, &TokenHandler{}, &OpenIDHandler{}, &UnsupportedFlowHandler{}}
+
 	for _, c := range cases {
-		if got := IsBootstrapRequest(httptest.NewRequest(c.method, c.path, nil)); got != c.want {
-			t.Errorf("IsBootstrapRequest(%s %s) = %v, want %v", c.method, c.path, got, c.want)
+		got := slices.ContainsFunc(hs, func(h server.Handler) bool {
+			return servetest.Public(h, httptest.NewRequest(c.method, c.path, nil))
+		})
+		if got != c.want {
+			t.Errorf("%s %s public = %v, want %v", c.method, c.path, got, c.want)
 		}
 	}
 }

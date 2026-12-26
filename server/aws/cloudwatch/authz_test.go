@@ -8,8 +8,11 @@ import (
 	"strings"
 	"testing"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsauthz"
 	"github.com/stackshy/cloudemu/v2/server/wire/awscbor"
+	"github.com/stackshy/cloudemu/v2/server/wire/sigv4"
 )
 
 const monitoringAuth = "AWS4-HMAC-SHA256 Credential=AKID/20260101/us-east-1/monitoring/aws4_request, SignedHeaders=host, Signature=0"
@@ -77,24 +80,26 @@ func TestIAMChecksFollowsDispatch(t *testing.T) {
 	}
 }
 
-func TestWriteAccessDeniedPerProtocol(t *testing.T) {
+// TestDenialPerProtocol: an IAM denial answers in the protocol of the request.
+func TestDenialPerProtocol(t *testing.T) {
 	h := New(nil)
 
 	for name, tc := range map[string]struct {
-		req   *http.Request
-		ctype string
-		code  string
+		req    *http.Request
+		status int
+		ctype  string
+		code   string
 	}{
-		"query": {cwRequest("/", formContentTypeForTest, "Action=PutMetricData", nil), "text/xml", "<Code>AccessDenied</Code>"},
+		"query": {cwRequest("/", formContentTypeForTest, "Action=PutMetricData", map[string]string{"Authorization": "AWS4-HMAC-SHA256 Credential=AK/20260101/us-east-1/monitoring/aws4_request, SignedHeaders=host, Signature=x"}),
+			http.StatusForbidden, "text/xml", "<Code>AccessDenied</Code>"},
 		"json": {cwRequest("/", "application/x-amz-json-1.0", "{}", map[string]string{jsonTargetHeader: jsonTargetPrefix + "PutMetricData"}),
-			jsonContentType, "AccessDeniedException"},
+			http.StatusBadRequest, jsonContentType, "AccessDeniedException"},
 		"cbor": {cwRequest(pathPrefix+"GraniteServiceVersion20100801/operation/PutMetricData", "application/cbor", "",
-			map[string]string{awscbor.ProtocolHeader: awscbor.Protocol}), "application/cbor", "AccessDeniedException"},
+			map[string]string{awscbor.ProtocolHeader: awscbor.Protocol}), http.StatusForbidden, "application/cbor", "AccessDeniedException"},
 	} {
-		rec := httptest.NewRecorder()
-		h.WriteAccessDenied(rec, tc.req, "denied")
+		rec := servetest.Refuse(h, tc.req, cerrors.NewReason(cerrors.PermissionDenied, sigv4.ReasonAccessDenied, "denied"))
 
-		if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), tc.code) ||
+		if rec.Code != tc.status || !strings.Contains(rec.Body.String(), tc.code) ||
 			!strings.HasPrefix(rec.Header().Get("Content-Type"), tc.ctype) {
 			t.Errorf("%s: %d %q %q", name, rec.Code, rec.Header().Get("Content-Type"), rec.Body)
 		}

@@ -13,6 +13,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/authctx"
 	stssrv "github.com/stackshy/cloudemu/v2/server/aws/sts"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsauthz"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	"github.com/stackshy/cloudemu/v2/server/wire/sigv4"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
@@ -70,12 +71,6 @@ func newAuthGate(g *gateConfig) func(http.ResponseWriter, *http.Request) (*http.
 
 		probe, route, h, parsed := probeRoute(r, body, g.resolve)
 
-		// A request no route claims is answered as not implemented, which needs
-		// no caller.
-		if h == nil {
-			return r, true
-		}
-
 		if parsed && route != nil && route.Public != nil && route.Public(probe) {
 			return r, true
 		}
@@ -123,14 +118,21 @@ func newAuthGate(g *gateConfig) func(http.ResponseWriter, *http.Request) (*http.
 	}
 }
 
-// codecFor returns the codec of route. Every AWS route declares one, so the
-// query protocol answers only for a handler that has no route.
+// codecFor returns the codec of route, or for a request no route claims the one
+// of the RPC protocol it is written in. A service cloudemu does not have still
+// refuses an unsigned caller before it says so.
 func codecFor(route *server.Route) server.Codec {
-	if route == nil || route.Codec == nil {
-		return awsquery.Query("", awsquery.QueryErrors())
+	if route != nil && route.Codec != nil {
+		return route.Codec
 	}
 
-	return route.Codec
+	return server.PickCodec(func(r *http.Request) server.Codec {
+		if r.Header.Get("X-Amz-Target") != "" {
+			return awsjson.RPC(awsjson.Errors())
+		}
+
+		return awsquery.Query("", awsquery.QueryErrors())
+	})
 }
 
 // verifyTempCredential authenticates an STS temporary (ASIA) credential. It

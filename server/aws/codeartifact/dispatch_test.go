@@ -6,8 +6,10 @@ import (
 	"strings"
 	"testing"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/server/aws/codeartifact"
+	"github.com/stackshy/cloudemu/v2/server/wire/sigv4"
 )
 
 // TestMatches verifies the handler claims exactly the CodeArtifact path shapes,
@@ -79,12 +81,13 @@ func TestMatchesIgnoresS3VirtualHostedRequests(t *testing.T) {
 	}
 }
 
-// TestWriteAccessDeniedIsRestJSON proves the 403 keeps the restJson1 shape.
-func TestWriteAccessDeniedIsRestJSON(t *testing.T) {
+// TestDenialIsRestJSON proves the 403 keeps the restJson1 shape.
+func TestDenialIsRestJSON(t *testing.T) {
 	h := codeartifact.New(nil)
-	w := httptest.NewRecorder()
+	r := httptest.NewRequest(http.MethodGet, "/v1/domain?domain=d", nil)
+	r.Header.Set("Authorization", "AWS4-HMAC-SHA256 Credential=AK/20260101/us-east-1/codeartifact/aws4_request, SignedHeaders=host, Signature=x")
 
-	h.WriteAccessDenied(w, httptest.NewRequest(http.MethodGet, "/v1/domain?domain=d", nil), "nope")
+	w := servetest.Refuse(h, r, cerrors.NewReason(cerrors.PermissionDenied, sigv4.ReasonAccessDenied, "nope"))
 
 	if w.Code != http.StatusForbidden || w.Header().Get("X-Amzn-Errortype") != "AccessDeniedException" {
 		t.Fatalf("status=%d errortype=%q", w.Code, w.Header().Get("X-Amzn-Errortype"))

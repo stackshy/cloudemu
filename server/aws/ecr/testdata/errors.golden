@@ -2382,20 +2382,6 @@ X-Amzn-Errortype: LimitExceededException
 }
 
 [pairs]
-## DataPlane.WriteAccessDenied
-status: 403
-Content-Type: application/json; charset=utf-8
-Docker-Distribution-Api-Version: registry/2.0
-
-{
-  "errors": [
-    {
-      "code": "DENIED",
-      "message": "golden \"msg\" & <tag>"
-    }
-  ]
-}
-
 ## awsjson.WriteError 400 EmptyUploadException
 status: 400
 Content-Type: application/x-amz-json-1.0

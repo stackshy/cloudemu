@@ -71,8 +71,10 @@ var servicePrefix = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 type planKind int
 
 const (
+	// planNoHandler: no handler serves the request; dispatch answers 501.
+	planNoHandler planKind = iota
 	// planChecks: the handler (or the JSON-RPC table) named the IAM checks.
-	planChecks planKind = iota
+	planChecks
 	// planUnknownOp: the handler cannot name the operation and will answer
 	// with an error, so only unrestricted callers are let through to it.
 	planUnknownOp
@@ -104,6 +106,10 @@ type authzPlan struct {
 func (g *gateConfig) resolvePlan(probe *http.Request, h server.Handler, parsed bool) authzPlan {
 	if !parsed {
 		return authzPlan{kind: planUnmapped}
+	}
+
+	if h == nil {
+		return authzPlan{kind: planNoHandler}
 	}
 
 	if plan, ok := g.resolverPlan(probe, h); ok {
@@ -224,7 +230,7 @@ func rawOperation(probe *http.Request) string {
 func (g *gateConfig) authorize(
 	r *http.Request, h server.Handler, plan authzPlan, p *authctx.Principal, kind stssrv.SessionKind,
 ) (out *http.Request, denied string) {
-	if plan.kind == planAuthnOnly {
+	if plan.kind == planNoHandler || plan.kind == planAuthnOnly {
 		return withPrincipal(r, *p), ""
 	}
 
@@ -265,7 +271,7 @@ func (g *gateConfig) decide(r *http.Request, p *authctx.Principal, plan authzPla
 		if !shortcut {
 			msg = denyMessage(p, plan.action, "", false)
 		}
-	case planAuthnOnly, planJSONDeny: // decided before the policies are read
+	case planNoHandler, planAuthnOnly, planJSONDeny: // decided before the policies are read
 	}
 
 	return msg

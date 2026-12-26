@@ -84,13 +84,6 @@ Content-Type: application/xml
 <ErrorResponse><Error><Type>Sender</Type><Code>OperationAborted</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
 
 [pairs]
-## Handler.WriteAccessDenied
-status: 403
-Content-Type: application/xml
-
-<?xml version="1.0" encoding="UTF-8"?>
-<ErrorResponse><Error><Type>Sender</Type><Code>AccessDenied</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
-
 ## writeError 400 InvalidRequest
 status: 400
 Content-Type: application/xml

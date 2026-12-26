@@ -266,8 +266,8 @@ func (h *Handler) claims(r *http.Request) bool {
 func (h *Handler) Routes() []server.Route {
 	return server.WithCodec(gcprest.OnePlatform,
 		append(sharedpath.LocationRoutes(serviceLabel, h.claims, certificatesColl, certMapsColl, dnsAuthsColl),
-		sharedpath.LocationOperations().Choose(serviceLabel, h.claims),
-	))
+			sharedpath.LocationOperations().Choose(serviceLabel, h.claims),
+		))
 }
 
 // ServeHTTP routes on the parsed path and method.
