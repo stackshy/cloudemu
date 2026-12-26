@@ -218,6 +218,17 @@ func TestCLIRestart(t *testing.T) {
 			after:  [][]string{{"gcloud", "storage", "ls"}},
 			want:   `(?m)^gs://cli-token-bucket/$`,
 		},
+		{
+			name: "gcloud-vpc-peerings", leg: servetest.LegGCP, tools: []string{"gcloud"},
+			before: [][]string{{
+				"gcloud", "services", "vpc-peerings", "connect", "--network=cli-peering", "--ranges=cli-range-a,cli-range-b",
+			}},
+			after: [][]string{{
+				"gcloud", "services", "vpc-peerings", "list", "--network=cli-peering",
+				"--format=value(peering,reservedPeeringRanges.list())",
+			}},
+			want: `(?m)^servicenetworking-googleapis-com\s+cli-range-a,cli-range-b$`,
+		},
 	})
 }
 
@@ -1152,7 +1163,8 @@ func azCLI(ctx context.Context, t *testing.T, inst *servetest.Instance) (cli, er
 }
 
 // gcloudCLI returns gcloud aimed at inst: a private config dir on every call,
-// a fake token and an endpoint override per API the rows use.
+// a fake token and an endpoint override per API the rows use. An API without
+// an override goes through a proxy that ends at inst.
 func gcloudCLI(ctx context.Context, t *testing.T, inst *servetest.Instance) (cli, error) {
 	t.Helper()
 
@@ -1162,8 +1174,10 @@ func gcloudCLI(ctx context.Context, t *testing.T, inst *servetest.Instance) (cli
 		"CLOUDSDK_API_ENDPOINT_OVERRIDES_STORAGE="+gcp+"/storage/v1/",
 		"CLOUDSDK_API_ENDPOINT_OVERRIDES_IAM="+gcp+"/",
 		"CLOUDSDK_API_ENDPOINT_OVERRIDES_CLOUDBILLING="+gcp+"/",
+		"CLOUDSDK_API_ENDPOINT_OVERRIDES_CLOUDRESOURCEMANAGER="+gcp+"/",
 		"CLOUDSDK_CORE_DISABLE_USAGE_REPORTING=true",
 		"CLOUDSDK_COMPONENT_MANAGER_DISABLE_UPDATE_CHECK=true")}
+	gcloud.env = append(gcloud.env, servetest.GcloudProxyEnv(t, inst)...)
 
 	// The config dir is private, so it holds no account; stop if it does.
 	account, err := gcloud.ok(ctx, "config", "list", "--format=value(core.account)")
