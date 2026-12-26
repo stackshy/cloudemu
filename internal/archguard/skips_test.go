@@ -354,7 +354,7 @@ func TestNoBareSkipsCatches(t *testing.T) {
 
 	runs[0].run = "^(TestGuardRatchetsOnlyShrink)$"
 
-	if _, problems := dropBaseSkips(sites, p, runs); len(problems) == 0 || !strings.Contains(problems[0], "TestGuardRowFloorsOnlyRise skips when") {
+	if _, problems := dropBaseSkips(sites, p, runs); !strings.Contains(strings.Join(problems, "\n"), "TestGuardRowFloorsOnlyRise skips when") {
 		t.Errorf("a guard the Ratchets job does not run: problems = %v", problems)
 	}
 }

@@ -849,7 +849,7 @@ func armInjectedUnavailable(ctx context.Context, inst *servetest.Instance, c *ca
 		return fmt.Errorf("setup: %w", err)
 	}
 
-	if err := inst.Admin().Inject(ctx, servetest.Fault{Native: "vnet", Code: "Unavailable", Message: "injected outage"}); err != nil {
+	if err := inst.Admin().Inject(ctx, &servetest.Fault{Native: "vnet", Code: "Unavailable", Message: "injected outage"}); err != nil {
 		return err
 	}
 
@@ -864,7 +864,7 @@ func dnsInjectedThrottled(ctx context.Context, inst *servetest.Instance, c *capt
 		return err
 	}
 
-	if err := inst.Admin().Inject(ctx, servetest.Fault{Native: "clouddns", Code: "Throttled", Message: "injected throttle"}); err != nil {
+	if err := inst.Admin().Inject(ctx, &servetest.Fault{Native: "clouddns", Code: "Throttled", Message: "injected throttle"}); err != nil {
 		return err
 	}
 
@@ -881,7 +881,7 @@ func ociInjectedUnauthenticated(ctx context.Context, inst *servetest.Instance, c
 
 	vn.HTTPClient = c
 
-	f := servetest.Fault{Native: "vcn", Code: "Unauthenticated", Message: "injected credential failure"}
+	f := &servetest.Fault{Native: "vcn", Code: "Unauthenticated", Message: "injected credential failure"}
 	if err := inst.Admin().Inject(ctx, f); err != nil {
 		return err
 	}
@@ -941,7 +941,7 @@ func snsInjectedThrottled(ctx context.Context, inst *servetest.Instance, c *capt
 		return fmt.Errorf("setup: %w", err)
 	}
 
-	if err := inst.Admin().Inject(ctx, servetest.Fault{Native: "sns", Code: "Throttled", Message: "injected throttle"}); err != nil {
+	if err := inst.Admin().Inject(ctx, &servetest.Fault{Native: "sns", Code: "Throttled", Message: "injected throttle"}); err != nil {
 		return err
 	}
 

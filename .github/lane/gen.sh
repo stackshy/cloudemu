@@ -1,7 +1,7 @@
 set -x
 go generate ./... ; echo "generate exit $?"
 go test -count=1 -run 'TestGuardDriverMethodsOnlyGrow' ./internal/archguard -update 2>&1 | tail -3
-go test -count=1 -timeout=30m -run . ./internal/archguard -update 2>&1 | tail -60 | cut -c1-250
+go test -count=1 -timeout=30m -run . ./internal/archguard -update 2>&1 | grep -v "stale line\|lower the count" | tail -60 | cut -c1-250 || true
 go test -count=1 -run TestMarkersGolden ./internal/interceptgen -update 2>&1 | tail -3
 go run ./internal/compatgen; echo "compatgen exit $?"
 go vet ./cmd/cloudemu ./persist || exit 1
