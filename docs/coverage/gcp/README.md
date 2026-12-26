@@ -14,7 +14,7 @@ Services cloudemu emulates for GCP, by native name. Back to the [cross-provider 
 | [Bigtable](./bigtable.md) | `bigtable` | 38 |
 | [BinaryAuthorization](./binaryauthorization.md) | `binaryauthorization` | 10 |
 | [CertificateManager](./certificatemanager.md) | `certificatemanager` | 21 |
-| [CloudAsset](./cloudasset.md) | (provider-native) | 11 |
+| [CloudAsset](./cloudasset.md) | `cloudasset` | 6 |
 | [CloudBilling](./cloudbilling.md) | (provider-native) | 14 |
 | [CloudDNS](./clouddns.md) | `dns` | 16 |
 | [CloudDeploy](./clouddeploy.md) | `clouddeploy` | 11 |
