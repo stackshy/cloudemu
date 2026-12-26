@@ -145,10 +145,7 @@ func lifecycleRows() []lifecycleRow {
 		{Name: "databricks-core", Leg: legAzure, Backends: serve},
 		{Name: "ecr", Leg: legAWS, Backends: both},
 		{Name: "gcp-cloudbilling", Leg: legGCP, Backends: serve},
-		{
-			Name: "gcp-cloudasset", Leg: legGCP, Backends: serve, Steps: stepsWithoutImport(),
-			Gaps: map[step]*servetest.Gap{stepApply: {Issues: []string{"A2"}, Symptom: `feedId is required`}},
-		},
+		{Name: "gcp-cloudasset", Leg: legGCP, Backends: serve, Steps: stepsWithoutImport()},
 		{Name: "gcp-core", Leg: legGCP, Backends: serve},
 		{Name: "gcp-filestore", Leg: legGCP, Backends: serve},
 		{Name: "gcp-lro-services", Leg: legGCP, Backends: serve},
