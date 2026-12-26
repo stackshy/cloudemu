@@ -1,5 +1,4 @@
 server/aws/aws.go:Drivers	allow	-	the cloud's driver set handed to each handler at assembly, not a handler
-server/aws/cloudwatch/handler.go:Handler	debt	G1	G1-def-server-rules
 server/aws/ec2/handler.go:Handler	allow	-	one cloud API: EC2 serves instances and VPC networking
 server/azure/azure.go:Drivers	allow	-	the cloud's driver set handed to each handler at assembly, not a handler
 server/azure/loadbalancer/handler.go:Handler	debt	G1	G1-def-server-rules

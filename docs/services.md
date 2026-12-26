@@ -904,7 +904,7 @@ IPAM is fully covered (~69 operations). Cross-account/organization and live-netw
 
 ### IPAM metrics (`AWS/IPAM` CloudWatch namespace)
 
-IPAM publishes derived metrics through the CloudWatch service (ListMetrics / GetMetricStatistics): `TotalActiveIpCount`; pool `PercentAllocated`/`PercentAssigned`/`PercentAvailable`/`Compliant`/`NoncompliantResourceCidrs`; scope `Managed`/`Unmanaged`/`Overlapping`/`Compliant`/`NoncompliantResourceCidrs`; public-IP insight counts; and resource utilization `VpcIPUsage`/`SubnetIPUsage`. Values are computed live from IPAM + VPC/subnet/EIP state.
+IPAM publishes derived metrics through the CloudWatch service (ListMetrics, GetMetricStatistics, GetMetricData and alarms), on the wire and in the Go library: `TotalActiveIpCount`; pool `PercentAllocated`/`PercentAssigned`/`PercentAvailable`/`Compliant`/`NoncompliantResourceCidrs`; scope `Managed`/`Unmanaged`/`Overlapping`/`Compliant`/`NoncompliantResourceCidrs`; public-IP insight counts; and resource utilization `VpcIPUsage`/`SubnetIPUsage`. Values are computed live from IPAM + VPC/subnet/EIP state, so there is no history: a query returns one datapoint with the current value, and an alarm compares that value in every period.
 
 ---
 

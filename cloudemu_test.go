@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"github.com/stackshy/cloudemu/v2/services/scope"
+	"slices"
 	"sort"
 	"sync/atomic"
 	"testing"
@@ -9577,3 +9578,59 @@ func TestSageMakerEndpointLifecycle(t *testing.T) {
 
 // weightPtr returns a pointer to a variant weight (the driver field is a pointer: nil means "omitted").
 func weightPtr(v float64) *float64 { return &v }
+
+// TestIPAMMetricsFromLibrary reads the AWS/IPAM metrics through the driver,
+// without a wire server, and puts an alarm on one.
+func TestIPAMMetricsFromLibrary(t *testing.T) {
+	ctx := t.Context()
+	clock := config.NewFakeClock(time.Date(2026, time.March, 4, 12, 0, 30, 0, time.UTC))
+	p := NewAWS(config.WithClock(clock))
+
+	v, err := p.VPC.CreateVPC(ctx, netdriver.VPCConfig{CIDRBlock: "10.0.0.0/16"})
+	if err != nil {
+		t.Fatalf("CreateVPC: %v", err)
+	}
+
+	if _, err := p.VPC.CreateSubnet(ctx, netdriver.SubnetConfig{VPCID: v.ID, CIDRBlock: "10.0.0.0/17"}); err != nil {
+		t.Fatalf("CreateSubnet: %v", err)
+	}
+
+	if _, err := p.VPC.CreateIpam(ctx, netdriver.IpamConfig{}); err != nil {
+		t.Fatalf("CreateIpam: %v", err)
+	}
+
+	names, err := p.CloudWatch.ListMetrics(ctx, netdriver.IpamMetricNamespace)
+	if err != nil {
+		t.Fatalf("ListMetrics: %v", err)
+	}
+
+	if !slices.Contains(names, "VpcIPUsage") || !slices.Contains(names, "TotalActiveIpCount") {
+		t.Errorf("ListMetrics = %v, want VpcIPUsage and TotalActiveIpCount", names)
+	}
+
+	dims := map[string]string{"VpcID": v.ID, "AddressFamily": "IPv4", "Region": "us-east-1"}
+
+	res, err := p.CloudWatch.GetMetricData(ctx, mondriver.GetMetricInput{
+		Namespace: netdriver.IpamMetricNamespace, MetricName: "VpcIPUsage", Dimensions: dims,
+		StartTime: clock.Now().Add(-time.Hour), EndTime: clock.Now(), Period: 60, Stat: "Average",
+	})
+	if err != nil {
+		t.Fatalf("GetMetricData: %v", err)
+	}
+
+	if len(res.Values) != 1 || res.Values[0] != 50 || res.Unit != "Percent" {
+		t.Errorf("GetMetricData = %+v, want one datapoint of 50 Percent", res)
+	}
+
+	if err := p.CloudWatch.CreateAlarm(ctx, mondriver.AlarmConfig{
+		Name: "vpc-full", Namespace: netdriver.IpamMetricNamespace, MetricName: "VpcIPUsage", Dimensions: dims,
+		ComparisonOperator: "GreaterThanThreshold", Threshold: 40, Period: 60, EvaluationPeriods: 2, Stat: "Average",
+	}); err != nil {
+		t.Fatalf("CreateAlarm: %v", err)
+	}
+
+	alarms, err := p.CloudWatch.DescribeAlarms(ctx, []string{"vpc-full"})
+	if err != nil || len(alarms) != 1 || alarms[0].State != "ALARM" {
+		t.Errorf("DescribeAlarms = %+v, %v, want vpc-full in ALARM", alarms, err)
+	}
+}
