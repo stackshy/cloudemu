@@ -63,6 +63,10 @@ type Case struct {
 	// (WithDefaultTLS); such rows share an instance only with each other.
 	DefaultTLS bool
 
+	// EnforceAuth starts serve with --enforce-auth and a fixed admin token;
+	// such rows share an instance only with each other.
+	EnforceAuth bool
+
 	Create func(ctx context.Context, e *Env) (Ref, error)
 	Read   func(ctx context.Context, e *Env, r Ref) (Observed, error) // ErrNotFound when gone
 	Check  func(ctx context.Context, e *Env, r Ref) error             // optional, after the round trip
@@ -84,6 +88,10 @@ const (
 	tenancyOCID       = "ocid1.tenancy.oc1..aaaaaaaacloudemulocaltenancy" // config.DefaultTenancyOCID
 	minNameSegments   = 2
 )
+
+// roundTripAdminToken is the admin token of the EnforceAuth rows. It is fixed
+// because the volume mode cannot read a generated one.
+const roundTripAdminToken = "servetest-admin-token"
 
 // Run runs every row through every mode: per mode, one subtest
 // <mode>/<Case.Name> per row. Without modes it runs the five non-Docker modes
@@ -144,11 +152,12 @@ type runner struct {
 }
 
 type group struct {
-	leg        Leg
-	flags      []string
-	defaultTLS bool
-	clouds     []Cloud
-	rows       []*row
+	leg         Leg
+	flags       []string
+	defaultTLS  bool
+	enforceAuth bool
+	clouds      []Cloud
+	rows        []*row
 }
 
 type row struct {
@@ -322,11 +331,12 @@ func (r *runner) plan(m Mode) (groups []*group, otherLeg []Case) {
 
 		flags := slices.Clone(c.Flags)
 		slices.Sort(flags)
-		key := string(leg) + "\x00" + strconv.FormatBool(c.DefaultTLS) + "\x00" + strings.Join(flags, "\x00")
+		key := string(leg) + "\x00" + strconv.FormatBool(c.DefaultTLS) + "\x00" + strconv.FormatBool(c.EnforceAuth) + "\x00" +
+			strings.Join(flags, "\x00")
 
 		g := byKey[key]
 		if g == nil {
-			g = &group{leg: leg, flags: flags, defaultTLS: c.DefaultTLS}
+			g = &group{leg: leg, flags: flags, defaultTLS: c.DefaultTLS, enforceAuth: c.EnforceAuth}
 			byKey[key] = g
 			groups = append(groups, g)
 		}
@@ -511,6 +521,10 @@ func startStand(t *testing.T, m Mode, g *group, extra ...Option) stand {
 		opts = append(opts, WithDefaultTLS())
 	}
 
+	if g.enforceAuth {
+		opts = append(opts, WithEnforceAuth(roundTripAdminToken))
+	}
+
 	switch m {
 	case ModeGraceful:
 		opts = append(opts, WithPersist("on-shutdown"))
@@ -621,12 +635,20 @@ func (s *instanceStand) cli(ctx context.Context, args ...string) error {
 
 // sentinel makes one write that always changes provider state, so the state
 // file is saved after every row's Create: an S3 bucket tag, else an Azure
-// resource group tag, else a GCS bucket, else an OCI VCN.
+// resource group tag, else a GCS bucket, else an OCI VCN. Under --enforce-auth
+// it seeds an IAM user instead of the S3 tag, and the GCS bucket is written
+// with the admin token.
 func (s *instanceStand) sentinel(ctx context.Context) error {
 	i := s.inst
 	stamp := strconv.FormatInt(time.Now().UnixNano(), 10)
 
 	switch {
+	case i.AdminToken != "" && i.URL[AWS] != "":
+		if err := i.Admin().Seed(ctx, map[string]any{"iamUsers": []map[string]string{{"name": sentinelName + "-" + stamp}}}); err != nil {
+			return fmt.Errorf("%w: %w", errSentinel, err)
+		}
+
+		return nil
 	case i.URL[AWS] != "":
 		bucket := i.URL[AWS] + "/" + sentinelName
 		if err := s.send(ctx, http.MethodPut, bucket, "", http.StatusOK, http.StatusConflict); err != nil {
@@ -672,6 +694,10 @@ func (s *instanceStand) send(ctx context.Context, method, url, body string, want
 		req.Header.Set("Content-Type", "application/xml")
 	case body != "":
 		req.Header.Set("Content-Type", "application/json")
+	}
+
+	if s.inst.AdminToken != "" {
+		req.Header.Set("Authorization", "Bearer "+s.inst.AdminToken)
 	}
 
 	resp, err := s.inst.HTTPClient().Do(req)
@@ -897,8 +923,8 @@ func SnapshotChanges(t *testing.T, cases []Case, leg Leg) map[string]bool {
 
 // CreateExport starts one instance with every listener the rows need, runs
 // each row's Create in order and returns the admin export: WS1's golden state.
-// Rows that need their own serve flags or certificate (Flags, DefaultTLS)
-// cannot share the instance and are left out. Case.Modes is ignored.
+// Rows that need their own serve flags or certificate (Flags, DefaultTLS,
+// EnforceAuth) cannot share the instance and are left out. Case.Modes is ignored.
 func CreateExport(t *testing.T, cases []Case) []byte {
 	t.Helper()
 
@@ -926,11 +952,11 @@ func CreateExport(t *testing.T, cases []Case) []byte {
 }
 
 // sharedRows returns the rows that can share one instance (no Flags, no
-// DefaultTLS) and every listener they need.
+// DefaultTLS, no EnforceAuth) and every listener they need.
 func sharedRows(cases []Case) (rows []Case, clouds []Cloud) {
 	for i := range cases {
 		c := cases[i]
-		if len(c.Flags) > 0 || c.DefaultTLS {
+		if len(c.Flags) > 0 || c.DefaultTLS || c.EnforceAuth {
 			continue
 		}
 
