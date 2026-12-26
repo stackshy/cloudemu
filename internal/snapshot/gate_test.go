@@ -2,8 +2,10 @@ package snapshot
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -281,4 +283,264 @@ func BenchmarkGateScope(b *testing.B) {
 			exit()
 		}
 	})
+}
+
+// timerClock is a clock whose After is real time, for the tests where a Pause
+// waits for a writer.
+type timerClock struct{}
+
+func (timerClock) Now() time.Time                         { return time.Now() }
+func (timerClock) After(d time.Duration) <-chan time.Time { return time.After(d) }
+
+const drainTime = 10 * time.Second
+
+// wantBlocked fails when ch closes within a short wait.
+func wantBlocked(t *testing.T, ch <-chan struct{}, what string) {
+	t.Helper()
+
+	select {
+	case <-ch:
+		t.Fatalf("%s did not wait for the pause", what)
+	case <-time.After(30 * time.Millisecond):
+	}
+}
+
+func wantDone(t *testing.T, ch <-chan struct{}, what string) {
+	t.Helper()
+
+	select {
+	case <-ch:
+	case <-time.After(drainTime):
+		t.Fatalf("%s still waits", what)
+	}
+}
+
+// async runs fn on a goroutine and returns a channel closed when it is done.
+func async(fn func()) <-chan struct{} {
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+
+		fn()
+	}()
+
+	return done
+}
+
+func mustPause(t *testing.T, g *Gate) (resume func()) {
+	t.Helper()
+
+	resume, err := g.Pause(t.Context(), drainTime)
+	if err != nil {
+		t.Fatalf("Pause: %v", err)
+	}
+
+	return resume
+}
+
+func TestPauseWaitsForActiveWriter(t *testing.T) {
+	g := NewGate(timerClock{})
+	_, exit := g.EnterContext(t.Context(), "writer")
+
+	var resume func()
+
+	paused := async(func() { resume = mustPause(t, g) })
+	wantBlocked(t, paused, "Pause with a running writer")
+	exit()
+	wantDone(t, paused, "Pause")
+
+	entered := async(func() {
+		_, exit := g.EnterContext(t.Context(), "next")
+		exit()
+	})
+	wantBlocked(t, entered, "a new writer")
+	resume()
+	wantDone(t, entered, "the new writer")
+	wantNoScopes(t, g)
+}
+
+func TestPauseIgnoresParkedWriter(t *testing.T) {
+	g := NewGate(timerClock{})
+	ctx, exit := g.EnterContext(t.Context(), "long poll")
+	unpark := Park(ctx)
+
+	resume := mustPause(t, g)
+
+	back := async(unpark)
+	wantBlocked(t, back, "a parked writer")
+	resume()
+	wantDone(t, back, "the parked writer")
+	wantWriters(t, g, "long poll")
+	exit()
+	wantNoScopes(t, g)
+}
+
+// A writer that parks while Pause waits lets it go on.
+func TestPauseSeesWriterPark(t *testing.T) {
+	g := NewGate(timerClock{})
+	ctx, exit := g.EnterContext(t.Context(), "writer")
+
+	defer exit()
+
+	paused := async(func() { mustPause(t, g)() })
+	wantBlocked(t, paused, "Pause with a running writer")
+
+	_ = Park(ctx)
+
+	wantDone(t, paused, "Pause")
+}
+
+func TestPauseBusyErrorLabels(t *testing.T) {
+	g, clock := newTestGate()
+	_, exitA := g.EnterContext(t.Context(), "first")
+
+	clock.advance(time.Second)
+
+	_, exitB := g.EnterContext(t.Context(), "second")
+	parked, exitC := g.EnterContext(t.Context(), "parked")
+	_ = Park(parked)
+
+	clock.advance(time.Second)
+
+	_, err := g.Pause(t.Context(), 0)
+
+	var busy *BusyError
+	if !errors.As(err, &busy) {
+		t.Fatalf("Pause = %v, want a BusyError", err)
+	}
+
+	if got, want := busy.Error(), "writers busy: first (2s), second (1s)"; got != want {
+		t.Fatalf("BusyError = %q, want %q", got, want)
+	}
+
+	// The refused pause holds nobody.
+	_, exitD := g.EnterContext(t.Context(), "after")
+
+	for _, exit := range []func(){exitA, exitB, exitC, exitD} {
+		exit()
+	}
+
+	mustPause(t, g)()
+}
+
+func TestPauseOneAtATime(t *testing.T) {
+	g := NewGate(timerClock{})
+	resume := mustPause(t, g)
+
+	if _, err := g.Pause(t.Context(), time.Millisecond); err == nil || !strings.Contains(err.Error(), "another snapshot or restore") {
+		t.Fatalf("second Pause = %v, want a BusyError naming the other one", err)
+	}
+
+	second := async(func() { mustPause(t, g)() })
+	wantBlocked(t, second, "a second pause")
+	resume()
+	wantDone(t, second, "the second pause")
+}
+
+// Retire lets the work of the replaced state end during the pause, and later
+// pauses do not wait for it.
+func TestRetireReleasesParkedWriters(t *testing.T) {
+	g := NewGate(timerClock{})
+	ctx, exit := g.EnterContext(t.Context(), "old request")
+	unpark := Park(ctx)
+	resume := mustPause(t, g)
+
+	back := async(unpark)
+	wantBlocked(t, back, "a parked writer")
+	g.Retire()
+	wantDone(t, back, "a retired writer")
+
+	entered := async(func() {
+		_, exit := g.EnterContext(t.Context(), "new request")
+		exit()
+	})
+	wantBlocked(t, entered, "a new writer after Retire")
+	resume()
+	wantDone(t, entered, "the new writer")
+
+	mustPause(t, g)() // the old request still runs and holds nothing
+	exit()
+	wantNoScopes(t, g)
+}
+
+// The owner of a pool cancels its goroutines and waits for them during an
+// install; a request whose client left still waits.
+func TestEnterOwnedStopsWaitingWhenCanceled(t *testing.T) {
+	g := NewGate(timerClock{})
+	resume := mustPause(t, g)
+	ctx, cancel := context.WithCancel(t.Context())
+
+	owned := async(func() {
+		_, exit := g.EnterOwned(ctx, "pool job")
+		exit()
+	})
+	request := async(func() {
+		_, exit := g.EnterContext(ctx, "request")
+		exit()
+	})
+
+	wantBlocked(t, owned, "a pool job")
+	cancel()
+	wantDone(t, owned, "a pool job of a closed pool")
+	wantBlocked(t, request, "a request whose client left")
+	resume()
+	wantDone(t, request, "the request")
+}
+
+// Pauses race writers that park, resume and end: no writer runs in a pause.
+func TestPauseExcludesWritersRace(t *testing.T) {
+	g := NewGate(timerClock{})
+
+	var (
+		wg   sync.WaitGroup
+		held int // written by scopes, read in pauses: -race finds an overlap
+		mu   sync.Mutex
+	)
+
+	write := func() {
+		mu.Lock()
+		defer mu.Unlock()
+
+		held++
+	}
+
+	stop := make(chan struct{})
+
+	for range 8 {
+		wg.Go(func() {
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+
+				ctx, exit := g.EnterContext(context.Background(), "writer")
+				write()
+
+				unpark := Park(ctx)
+				unpark()
+				write()
+				exit()
+			}
+		})
+	}
+
+	for range 200 {
+		resume := mustPause(t, g)
+		before := held
+
+		time.Sleep(10 * time.Microsecond)
+
+		if held != before {
+			t.Error("a writer ran during a pause")
+		}
+
+		resume()
+	}
+
+	close(stop)
+	wg.Wait()
+	wantNoScopes(t, g)
 }
