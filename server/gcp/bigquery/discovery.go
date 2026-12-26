@@ -1,0 +1,48 @@
+package bigquery
+
+import (
+	_ "embed"
+	"encoding/json"
+	"net/http"
+
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+)
+
+// The Discovery document path is the same for every Google API; the version
+// tells the BigQuery one apart.
+const (
+	discoveryPath    = "/$discovery/rest"
+	discoveryVersion = "v2"
+	servicePath      = "/bigquery/v2/"
+)
+
+// discoveryDoc is Google's BigQuery v2 Discovery document, an unchanged copy of
+// bigquery/v2/bigquery-api.json in google.golang.org/api v0.291.0.
+//
+//go:embed discovery_v2.json
+var discoveryDoc []byte
+
+// isDiscovery reports whether r asks for the BigQuery v2 Discovery document. A
+// request addressed to another API by host name or path alias is not BigQuery's.
+func isDiscovery(r *http.Request) bool {
+	return r.Method == http.MethodGet && r.URL.Path == discoveryPath &&
+		r.URL.Query().Get("version") == discoveryVersion && sharedpath.API(r) == ""
+}
+
+// serveDiscovery answers with the Discovery document. Its URLs name this
+// server, because a client sends its calls to the URLs the document gives.
+func serveDiscovery(w http.ResponseWriter, r *http.Request) {
+	var doc map[string]any
+	if err := json.Unmarshal(discoveryDoc, &doc); err != nil {
+		gcprest.WriteError(w, http.StatusInternalServerError, "internalError", err.Error())
+		return
+	}
+
+	host := reqHost(r)
+	doc["rootUrl"] = host + "/"
+	doc["mtlsRootUrl"] = host + "/"
+	doc["baseUrl"] = host + servicePath
+
+	gcprest.WriteJSON(w, http.StatusOK, doc)
+}

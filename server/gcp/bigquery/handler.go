@@ -8,6 +8,7 @@
 //
 // Coverage (v2 REST, all synchronous: BigQuery metadata has no LRO):
 //
+//	GET    /$discovery/rest?version=v2                             : Discovery document
 //	POST   /bigquery/v2/projects/{p}/datasets                       : Insert dataset
 //	GET    /bigquery/v2/projects/{p}/datasets/{d}                   : Get dataset
 //	GET    /bigquery/v2/projects/{p}/datasets                       : List datasets
@@ -123,14 +124,24 @@ func parseTablesTail(parts []string, rt route) (route, bool) {
 	}
 }
 
-// Matches claims /bigquery/v2/projects/{p}/datasets[...] paths.
+// Matches claims /bigquery/v2/projects/{p}/datasets[...] paths and the BigQuery
+// Discovery document.
 func (*Handler) Matches(r *http.Request) bool {
+	if isDiscovery(r) {
+		return true
+	}
+
 	rt, ok := parseRoute(r.URL.Path)
 	return ok && rt.project != ""
 }
 
 // ServeHTTP routes on the parsed path and method.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if isDiscovery(r) {
+		serveDiscovery(w, r)
+		return
+	}
+
 	rt, ok := parseRoute(r.URL.Path)
 	if !ok {
 		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unrecognized BigQuery path")
