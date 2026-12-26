@@ -406,7 +406,7 @@ func (h *Handler) listTopicSubscriptions(w http.ResponseWriter, r *http.Request,
 	topicKey := h.keyFor(project, topicShort)
 
 	for subKey, meta := range h.subs {
-		if meta.topic == topicKey && meta.end == nil {
+		if meta.topic == topicKey && meta.end == nil && !meta.cfg.Detached {
 			subProject, subName, _ := projectctx.Split(subKey)
 			names = append(names, subscriptionName(subProject, subName))
 		}
