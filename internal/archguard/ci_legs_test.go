@@ -80,8 +80,8 @@ const (
 	terraformLegName  = "Terraform (${{ matrix.leg }})"
 	buildJobName      = "Build"
 	nightlyJobName    = "Real-user nightly (${{ matrix.leg }})"
-	raceJobName       = "Race"
-	nightlyRaceRun    = "go test -race -count=1 -timeout 40m ./..."
+	raceJobName       = "Race (${{ matrix.shard }}/${{ strategy.job-total }})"
+	nightlyRaceRun    = "go test -race -count=1 -timeout 40m $tree"
 	changesJobName    = "Detect changes"
 	ratchetJobName    = "Ratchets"
 	serveGuards       = "guards" // CLOUDEMU_SERVE value: serve starts only for guards
