@@ -375,6 +375,7 @@ const (
 	codeUnimplemented      = "UNIMPLEMENTED"
 	codeUnavailable        = "UNAVAILABLE"
 	codeInternal           = "INTERNAL"
+	codeUnauthenticated    = "UNAUTHENTICATED"
 )
 
 // canonicalStatus maps a Google JSON-API error `reason` (the camelCase token
@@ -437,7 +438,7 @@ func isCanonicalCode(s string) bool {
 		codeNotFound, codeAlreadyExists, codePermissionDenied, codeResourceExhausted,
 		codeFailedPrecondition, codeAborted, "OUT_OF_RANGE", codeUnimplemented,
 
-		codeInternal, codeUnavailable, "DATA_LOSS", "UNAUTHENTICATED":
+		codeInternal, codeUnavailable, "DATA_LOSS", codeUnauthenticated:
 		return true
 	default:
 		return false
@@ -448,44 +449,63 @@ func isCanonicalCode(s string) bool {
 // JSON-API camelCase token surfaced in errors[].reason; the top-level `status`
 // field carries the canonical google.rpc.Code NAME derived from it.
 func WriteError(w http.ResponseWriter, status int, reason, msg string) {
-	wire.NoteError(w, canonicalStatus(reason), msg)
-	WriteJSON(w, status, errorEnvelope{
-		Error: errorBody{
-			Code:    status,
-			Message: msg,
-			Status:  canonicalStatus(reason),
-			Errors:  []errorDetail{{Message: msg, Reason: reason}},
-		},
-	})
+	writeEntry(w, Entry{HTTP: status, Status: canonicalStatus(reason), Reason: reason}, msg)
 }
 
 // reasonIPSpaceExhausted is the reason Compute gives, with HTTP 400, when a
 // subnetwork has no free IP left.
 const reasonIPSpaceExhausted = "IP_SPACE_EXHAUSTED"
 
-// WriteCErr maps a CloudEmu canonical error to the matching GCP HTTP status
-// and reason. The wire message is cerrors.Message(err): the error's
-// human-readable text without the canonical code prefix (e.g. "instance x not
-// found", not "NotFound: instance x not found"), matching every other cloud's
-// wire handlers, which never leak the internal error-taxonomy name into the
-// message an SDK surfaces to the caller.
-func WriteCErr(w http.ResponseWriter, err error) {
-	msg := cerrors.Message(err)
+// Entry is how a Google REST API answers one error: the HTTP status, the
+// google.rpc.Code name and the reason token of errors[0].
+type Entry struct {
+	HTTP   int
+	Status string
+	Reason string
+}
 
-	switch {
-	case cerrors.IsNotFound(err):
-		WriteError(w, http.StatusNotFound, "notFound", msg)
-	case cerrors.IsAlreadyExists(err):
-		WriteError(w, http.StatusConflict, "alreadyExists", msg)
-	case cerrors.IsInvalidArgument(err):
-		WriteError(w, http.StatusBadRequest, "invalid", msg)
-	case cerrors.IsFailedPrecondition(err):
-		WriteError(w, http.StatusConflict, "conditionNotMet", msg)
-	case cerrors.ReasonOf(err) == reasonIPSpaceExhausted:
-		WriteError(w, http.StatusBadRequest, reasonIPSpaceExhausted, msg)
-	default:
-		WriteError(w, http.StatusInternalServerError, "internalError", msg)
+// errorTable holds the answer of every cerrors code.
+// https://cloud.google.com/apis/design/errors
+func errorTable() wire.Table[Entry] {
+	return wire.Table[Entry]{
+		Codes: map[cerrors.Code]Entry{
+			cerrors.NotFound:           {http.StatusNotFound, codeNotFound, "notFound"},
+			cerrors.AlreadyExists:      {http.StatusConflict, codeAlreadyExists, "alreadyExists"},
+			cerrors.InvalidArgument:    {http.StatusBadRequest, codeInvalidArgument, "invalid"},
+			cerrors.FailedPrecondition: {http.StatusConflict, codeFailedPrecondition, "conditionNotMet"},
+			cerrors.PermissionDenied:   {http.StatusForbidden, codePermissionDenied, "forbidden"},
+			cerrors.Throttled:          {http.StatusTooManyRequests, codeResourceExhausted, "rateLimitExceeded"},
+			cerrors.Internal:           {http.StatusInternalServerError, codeInternal, "internalError"},
+			cerrors.Unimplemented:      {http.StatusNotImplemented, codeUnimplemented, "notImplemented"},
+			cerrors.ResourceExhausted:  {http.StatusTooManyRequests, codeResourceExhausted, "rateLimitExceeded"},
+			cerrors.Unavailable:        {http.StatusServiceUnavailable, codeUnavailable, "backendError"},
+			cerrors.Unauthenticated:    {http.StatusUnauthorized, codeUnauthenticated, "authError"},
+			cerrors.Aborted:            {http.StatusConflict, codeAborted, "aborted"},
+		},
+		Reasons: map[string]Entry{
+			reasonIPSpaceExhausted: {http.StatusBadRequest, codeResourceExhausted, reasonIPSpaceExhausted},
+		},
 	}
+}
+
+// WriteCErr maps a CloudEmu canonical error to the matching GCP HTTP status,
+// google.rpc.Code and reason. The message is cerrors.Message(err), without
+// the canonical code prefix.
+func WriteCErr(w http.ResponseWriter, err error) {
+	e := errorTable().Resolve(err)
+	writeEntry(w, e, cerrors.Message(err))
+}
+
+func writeEntry(w http.ResponseWriter, e Entry, msg string) {
+	wire.NoteError(w, e.Status, msg)
+	WriteJSON(w, e.HTTP, errorEnvelope{
+		Error: errorBody{
+			Code:    e.HTTP,
+			Message: msg,
+			Status:  e.Status,
+			Errors:  []errorDetail{{Message: msg, Reason: e.Reason}},
+		},
+	})
 }
 
 // DecodeJSON reads a JSON request body into v. Returns false (and writes a

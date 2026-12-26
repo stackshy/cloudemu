@@ -104,12 +104,12 @@ func TestServeWireErrors(t *testing.T) {
 		{Label: "x20", Name: "oci/error/not-authorized-or-not-found", Code: "NotAuthorizedOrNotFound", Status: http.StatusNotFound,
 			Opts: []servetest.Option{servetest.WithProviders(servetest.OCI)}, Call: ociNotFound},
 		{Label: "injected-unavailable", Name: "azure/error/injected-unavailable", Code: "ServiceUnavailable",
-			Status: http.StatusServiceUnavailable, Gap: f1Gap(`SDK code "InternalError"`), Call: armInjectedUnavailable},
+			Status: http.StatusServiceUnavailable, Call: armInjectedUnavailable},
 		{Label: "injected-throttled", Name: "gcp/error/injected-throttled", Code: "rateLimitExceeded",
-			Status: http.StatusTooManyRequests, Gap: f1Gap(`SDK code "internalError"`), Call: dnsInjectedThrottled},
+			Status: http.StatusTooManyRequests, Call: dnsInjectedThrottled},
 		{Label: "injected-unauthenticated", Name: "oci/error/injected-unauthenticated", Code: "NotAuthenticated",
-			Status: http.StatusUnauthorized, Gap: f1Gap(`SDK code "InternalServerError"`),
-			Opts: []servetest.Option{servetest.WithProviders(servetest.OCI)}, Call: ociInjectedUnauthenticated},
+			Status: http.StatusUnauthorized,
+			Opts:   []servetest.Option{servetest.WithProviders(servetest.OCI)}, Call: ociInjectedUnauthenticated},
 	}
 
 	serveRows := make([]serveRow, 0, len(rows))
@@ -123,11 +123,6 @@ func TestServeWireErrors(t *testing.T) {
 	}
 
 	runServeRows(t, serveRows)
-}
-
-// f1Gap marks a row whose codec does not map the error code yet.
-func f1Gap(symptom string) *servetest.Gap {
-	return &servetest.Gap{Issues: []string{"F1"}, Symptom: symptom}
 }
 
 func (r wireErrorRow) serveRow() serveRow {
@@ -271,14 +266,14 @@ func faultCells() []faultCell {
 			throttled: wireAnswer{"ThrottlingException", http.StatusBadRequest, `SDK code "InternalServiceError"`},
 		},
 		"azure-arm": {
-			wireAnswer{"TooManyRequests", http.StatusTooManyRequests, `SDK code "InternalError"`},
-			wireAnswer{"AuthorizationFailed", http.StatusForbidden, `SDK code "InternalError"`},
+			wireAnswer{"TooManyRequests", http.StatusTooManyRequests, ""},
+			wireAnswer{"AuthorizationFailed", http.StatusForbidden, ""},
 		},
 		// The Compute client reads the reason of errors[0]; the google.rpc
 		// status is in the golden.
 		"gcp-oneplatform": {
-			wireAnswer{"rateLimitExceeded", http.StatusTooManyRequests, `SDK code "internalError"`},
-			wireAnswer{"forbidden", http.StatusForbidden, `SDK code "internalError"`},
+			wireAnswer{"rateLimitExceeded", http.StatusTooManyRequests, ""},
+			wireAnswer{"forbidden", http.StatusForbidden, ""},
 		},
 		"oci": {
 			wireAnswer{"TooManyRequests", http.StatusTooManyRequests, ""},

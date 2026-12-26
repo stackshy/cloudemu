@@ -1,2 +1,2 @@
 go build -o /tmp/cloudemu ./cmd/cloudemu
-CLOUDEMU_BIN=/tmp/cloudemu go test -count=1 -v ./cmd/cloudemu -run "TestServeWireErrors/(azure|gcp|oci)/error/injected"
+CLOUDEMU_BIN=/tmp/cloudemu go test -count=1 ./cmd/cloudemu -run "TestServeWireErrors|TestServeInject"

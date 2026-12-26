@@ -49,8 +49,7 @@ func checkEtag(want, have string) error {
 		return nil
 	}
 
-	return fmt.Errorf("%w: %w", driver.ErrAborted, cerrors.New(cerrors.FailedPrecondition,
-		"etag does not match the current resource; re-read it and retry"))
+	return cerrors.New(cerrors.Aborted, "etag does not match the current resource; re-read it and retry")
 }
 
 func notFound(kind, name string) error {

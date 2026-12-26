@@ -20,9 +20,6 @@ const (
 	HeaderRetryToken    = "opc-retry-token" //nolint:gosec // header name, not a credential
 )
 
-// codeInternalServerError is OCI's error code for an unmapped failure.
-const codeInternalServerError = "InternalServerError"
-
 // Page size bounds. Real OCI caps a page at 1000 regardless of what the
 // caller asks for.
 const (
@@ -63,42 +60,39 @@ func WriteError(w http.ResponseWriter, r *http.Request, status int, code, messag
 	})
 }
 
-// WriteDriverError maps a driver error onto OCI's status and error code.
-func WriteDriverError(w http.ResponseWriter, r *http.Request, err error) {
-	status, code := statusFor(cerrors.GetCode(err))
-	WriteError(w, r, status, code, cerrors.Message(err))
+// Entry is how OCI answers one error: the HTTP status and the error code.
+type Entry struct {
+	Status int
+	Code   string
 }
 
-// statusFor maps a canonical error code onto OCI's HTTP status and error code.
+// errorTable holds the OCI answer of every cerrors code.
+// https://docs.oracle.com/en-us/iaas/Content/API/References/apierrors.htm
 //
 // NotFound and PermissionDenied both yield 404 NotAuthorizedOrNotFound: OCI
 // does not distinguish them, so a caller cannot probe for a resource's
 // existence across a compartment boundary.
-func statusFor(code cerrors.Code) (status int, ociCode string) {
-	switch code {
-	case cerrors.OK:
-		return http.StatusOK, ""
-	case cerrors.NotFound, cerrors.PermissionDenied:
-		return http.StatusNotFound, "NotAuthorizedOrNotFound"
-	case cerrors.AlreadyExists:
-		return http.StatusConflict, "Conflict"
-	case cerrors.InvalidArgument:
-		return http.StatusBadRequest, "InvalidParameter"
-	case cerrors.FailedPrecondition:
-		return http.StatusConflict, "IncorrectState"
-	case cerrors.Throttled, cerrors.ResourceExhausted:
-		return http.StatusTooManyRequests, "TooManyRequests"
-	case cerrors.Unimplemented:
-		return http.StatusNotImplemented, "NotImplemented"
-	case cerrors.Unavailable:
-		return http.StatusServiceUnavailable, "ServiceUnavailable"
-	case cerrors.Internal, cerrors.Unauthenticated, cerrors.Aborted:
-		// Unauthenticated and Aborted keep the 500 they had before the codes
-		// existed until the OCI error table maps them.
-		return http.StatusInternalServerError, codeInternalServerError
-	default:
-		return http.StatusInternalServerError, codeInternalServerError
-	}
+func errorTable() wire.Table[Entry] {
+	return wire.Table[Entry]{Codes: map[cerrors.Code]Entry{
+		cerrors.NotFound:           {http.StatusNotFound, "NotAuthorizedOrNotFound"},
+		cerrors.AlreadyExists:      {http.StatusConflict, "Conflict"},
+		cerrors.InvalidArgument:    {http.StatusBadRequest, "InvalidParameter"},
+		cerrors.FailedPrecondition: {http.StatusConflict, "IncorrectState"},
+		cerrors.PermissionDenied:   {http.StatusNotFound, "NotAuthorizedOrNotFound"},
+		cerrors.Throttled:          {http.StatusTooManyRequests, "TooManyRequests"},
+		cerrors.Internal:           {http.StatusInternalServerError, "InternalServerError"},
+		cerrors.Unimplemented:      {http.StatusNotImplemented, "NotImplemented"},
+		cerrors.ResourceExhausted:  {http.StatusTooManyRequests, "TooManyRequests"},
+		cerrors.Unavailable:        {http.StatusServiceUnavailable, "ServiceUnavailable"},
+		cerrors.Unauthenticated:    {http.StatusUnauthorized, "NotAuthenticated"},
+		cerrors.Aborted:            {http.StatusPreconditionFailed, "NoEtagMatch"},
+	}}
+}
+
+// WriteDriverError maps a driver error onto OCI's status and error code.
+func WriteDriverError(w http.ResponseWriter, r *http.Request, err error) {
+	e := errorTable().Resolve(err)
+	WriteError(w, r, e.Status, e.Code, cerrors.Message(err))
 }
 
 // DecodeJSON reads a JSON request body into v, writing an error response and

@@ -16,7 +16,6 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/features/inject"
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
-	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -25,25 +24,22 @@ var errInjectedShape = errors.New("wrong answer to an injected error")
 // TestErrorsInjected: each error code a provider call returns reaches the SDK
 // as the status and error code ARM documents, with a Retry-After on a 429.
 func TestErrorsInjected(t *testing.T) {
-	gap := &servetest.Gap{Issues: []string{"F1"}, Symptom: `status 500 InternalError`}
-
 	for _, tt := range []struct {
 		code   cerrors.Code
 		status int
 		want   string
-		gap    *servetest.Gap
 	}{
-		{cerrors.Unavailable, http.StatusServiceUnavailable, "ServiceUnavailable", gap},
-		{cerrors.Throttled, http.StatusTooManyRequests, "TooManyRequests", gap},
-		{cerrors.PermissionDenied, http.StatusForbidden, "AuthorizationFailed", nil},
-		{cerrors.Unauthenticated, http.StatusUnauthorized, "InvalidAuthenticationToken", gap},
-		{cerrors.Unimplemented, http.StatusNotImplemented, "NotImplemented", gap},
-		{cerrors.Aborted, http.StatusPreconditionFailed, "PreconditionFailed", gap},
+		{cerrors.Unavailable, http.StatusServiceUnavailable, "ServiceUnavailable"},
+		{cerrors.Throttled, http.StatusTooManyRequests, "TooManyRequests"},
+		{cerrors.PermissionDenied, http.StatusForbidden, "AuthorizationFailed"},
+		{cerrors.Unauthenticated, http.StatusUnauthorized, "InvalidAuthenticationToken"},
+		{cerrors.Unimplemented, http.StatusNotImplemented, "NotImplemented"},
+		{cerrors.Aborted, http.StatusPreconditionFailed, "PreconditionFailed"},
 	} {
 		t.Run(tt.code.String(), func(t *testing.T) {
-			servetest.Expect(t, tt.gap, tt.code.String(), func() error {
-				return injectedVNetGet(t, tt.code, tt.status, tt.want)
-			})
+			if err := injectedVNetGet(t, tt.code, tt.status, tt.want); err != nil {
+				t.Fatal(err)
+			}
 		})
 	}
 }
@@ -59,6 +55,7 @@ func injectedVNetGet(t *testing.T, code cerrors.Code, status int, want string) e
 	cloud := cloudemu.NewAzure(config.WithInterceptors(inj))
 	ts := httptest.NewTLSServer(azureserver.New(azureserver.Drivers{Network: cloud.VNet}))
 	t.Cleanup(ts.Close)
+	ensureRG(t, ts, "sub-1", "rg-1")
 
 	client, err := armnetwork.NewVirtualNetworksClient("sub-1", sdkconfig.AzureCredential(), sdkconfig.AzureClientOptions(ts.URL, ts.Client()))
 	if err != nil {

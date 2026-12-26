@@ -12,7 +12,6 @@
 package azurearm
 
 import (
-	"cmp"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -175,29 +174,51 @@ func WriteParentNotFound(w http.ResponseWriter, err error) {
 	WriteError(w, http.StatusNotFound, "ParentResourceNotFound", cerrors.Message(err))
 }
 
+// Entry is how ARM answers one error: the HTTP status, the error code, and
+// whether the answer tells the client when to try again.
+type Entry struct {
+	Status     int
+	Code       string
+	RetryAfter bool
+}
+
+// errorTable holds the ARM answer of every cerrors code.
+// https://learn.microsoft.com/en-us/azure/azure-resource-manager/troubleshooting/common-deployment-errors
+func errorTable() wire.Table[Entry] {
+	return wire.Table[Entry]{
+		Codes: map[cerrors.Code]Entry{
+			cerrors.NotFound:           {Status: http.StatusNotFound, Code: "ResourceNotFound"},
+			cerrors.AlreadyExists:      {Status: http.StatusConflict, Code: "Conflict"},
+			cerrors.InvalidArgument:    {Status: http.StatusBadRequest, Code: "InvalidParameter"},
+			cerrors.FailedPrecondition: {Status: http.StatusConflict, Code: "PreconditionFailed"},
+			cerrors.PermissionDenied:   {Status: http.StatusForbidden, Code: "AuthorizationFailed"},
+			cerrors.Throttled:          {Status: http.StatusTooManyRequests, Code: "TooManyRequests", RetryAfter: true},
+			cerrors.Internal:           {Status: http.StatusInternalServerError, Code: "InternalError"},
+			cerrors.Unimplemented:      {Status: http.StatusNotImplemented, Code: "NotImplemented"},
+			// e.g. a subnet with no free private IP.
+			cerrors.ResourceExhausted: {Status: http.StatusBadRequest, Code: "InvalidParameter"},
+			cerrors.Unavailable:       {Status: http.StatusServiceUnavailable, Code: "ServiceUnavailable"},
+			cerrors.Unauthenticated:   {Status: http.StatusUnauthorized, Code: "InvalidAuthenticationToken"},
+			cerrors.Aborted:           {Status: http.StatusPreconditionFailed, Code: "PreconditionFailed"},
+		},
+		Reasons: map[string]Entry{
+			"LinkedAuthorizationFailed": {Status: http.StatusForbidden, Code: "LinkedAuthorizationFailed"},
+		},
+	}
+}
+
+// throttleRetryAfter is the wait, in seconds, a throttled client is told.
+const throttleRetryAfter = "1"
+
 // WriteCErr maps a CloudEmu canonical error to the matching ARM HTTP status
 // and code. Used by handlers so error mapping is consistent across services.
 func WriteCErr(w http.ResponseWriter, err error) {
-	msg := cerrors.Message(err)
-
-	switch {
-	case cerrors.IsNotFound(err):
-		WriteError(w, http.StatusNotFound, "ResourceNotFound", msg)
-	case cerrors.IsAlreadyExists(err):
-		WriteError(w, http.StatusConflict, "Conflict", msg)
-	case cerrors.IsInvalidArgument(err):
-		WriteError(w, http.StatusBadRequest, "InvalidParameter", msg)
-	case cerrors.IsFailedPrecondition(err):
-		WriteError(w, http.StatusConflict, "PreconditionFailed", msg)
-	case cerrors.IsPermissionDenied(err):
-		// The reason is the documented ARM code, such as LinkedAuthorizationFailed.
-		WriteError(w, http.StatusForbidden, cmp.Or(cerrors.ReasonOf(err), "AuthorizationFailed"), msg)
-	case cerrors.GetCode(err) == cerrors.ResourceExhausted:
-		// e.g. a subnet with no free private IP: ARM answers 400, not 500.
-		WriteError(w, http.StatusBadRequest, "InvalidParameter", msg)
-	default:
-		WriteError(w, http.StatusInternalServerError, "InternalError", msg)
+	e := errorTable().Resolve(err)
+	if e.RetryAfter {
+		w.Header().Set(retryAfterHeader, throttleRetryAfter)
 	}
+
+	WriteError(w, e.Status, e.Code, cerrors.Message(err))
 }
 
 // DecodeJSON reads a JSON request body into v. Returns false (and writes a
