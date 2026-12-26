@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/savingsplans/driver"
 )
 
 func TestCreateRejectsOutOfRangeCommitment(t *testing.T) {
@@ -16,7 +17,7 @@ func TestCreateRejectsOutOfRangeCommitment(t *testing.T) {
 	}
 	for _, c := range bad {
 		t.Run(c, func(t *testing.T) {
-			_, err := s.Create(&CreateInput{OfferingID: storeTestOffering, Commitment: c})
+			_, err := s.CreateSavingsPlan(t.Context(), &driver.CreateInput{OfferingID: storeTestOffering, Commitment: c})
 			if !cerrors.IsInvalidArgument(err) {
 				t.Fatalf("commitment %q: err = %v, want InvalidArgument", c, err)
 			}
@@ -26,7 +27,7 @@ func TestCreateRejectsOutOfRangeCommitment(t *testing.T) {
 	good := []string{"0.001", "1", "1.500", "0.12345", "1000000", "123.456"}
 	for _, c := range good {
 		t.Run("ok_"+c, func(t *testing.T) {
-			if _, err := s.Create(&CreateInput{OfferingID: storeTestOffering, Commitment: c}); err != nil {
+			if _, err := s.CreateSavingsPlan(t.Context(), &driver.CreateInput{OfferingID: storeTestOffering, Commitment: c}); err != nil {
 				t.Fatalf("commitment %q: unexpected error %v", c, err)
 			}
 		})
@@ -36,7 +37,7 @@ func TestCreateRejectsOutOfRangeCommitment(t *testing.T) {
 func TestTagsRejectInvalidKeys(t *testing.T) {
 	s, _ := newTestStore(t)
 
-	_, err := s.Create(&CreateInput{
+	_, err := s.CreateSavingsPlan(t.Context(), &driver.CreateInput{
 		OfferingID: storeTestOffering,
 		Commitment: "1",
 		Tags:       map[string]string{"": "v"},
@@ -45,11 +46,11 @@ func TestTagsRejectInvalidKeys(t *testing.T) {
 		t.Fatalf("create with empty tag key: err = %v, want InvalidArgument", err)
 	}
 
-	if _, err := s.Create(&CreateInput{OfferingID: storeTestOffering, Commitment: "1"}); err != nil {
+	if _, err := s.CreateSavingsPlan(t.Context(), &driver.CreateInput{OfferingID: storeTestOffering, Commitment: "1"}); err != nil {
 		t.Fatalf("create: %v", err)
 	}
 
-	arn := s.Describe(&PlanFilter{})[0].ARN
+	arn := describe(t, s)[0].ARN
 
 	cases := map[string]map[string]string{
 		"empty key":  {"": "v"},
@@ -60,16 +61,16 @@ func TestTagsRejectInvalidKeys(t *testing.T) {
 		"Aws: key":   {"Aws:Team": "v"},
 	}
 	for name, tags := range cases {
-		if err := s.Tag(arn, tags); !cerrors.IsInvalidArgument(err) {
+		if err := s.TagResource(t.Context(), arn, tags); !cerrors.IsInvalidArgument(err) {
 			t.Fatalf("%s: err = %v, want InvalidArgument", name, err)
 		}
 	}
 
-	if tags, _ := s.Tags(arn); len(tags) != 0 {
+	if tags, _ := s.ListTagsForResource(t.Context(), arn); len(tags) != 0 {
 		t.Fatalf("rejected tags must not be stored: %v", tags)
 	}
 
-	if err := s.Tag(arn, map[string]string{"k": ""}); err != nil {
+	if err := s.TagResource(t.Context(), arn, map[string]string{"k": ""}); err != nil {
 		t.Fatalf("empty tag value is valid: %v", err)
 	}
 }
@@ -78,7 +79,7 @@ func TestDescribeOfferingsRejectsUnknownFilterNameStore(t *testing.T) {
 	s, _ := newTestStore(t)
 
 	for _, name := range []string{"instancefamily", "Region", "bogus", ""} {
-		_, err := s.DescribeOfferings(&OfferingFilter{Attrs: []Filter{{Name: name, Values: []string{"x"}}}})
+		_, err := s.DescribeSavingsPlansOfferings(t.Context(), &driver.OfferingFilter{Attrs: []driver.Filter{{Name: name, Values: []string{"x"}}}})
 		if !cerrors.IsInvalidArgument(err) {
 			t.Fatalf("filter name %q: err = %v, want InvalidArgument", name, err)
 		}
@@ -88,8 +89,8 @@ func TestDescribeOfferingsRejectsUnknownFilterNameStore(t *testing.T) {
 func TestDescribeOfferingsFilters(t *testing.T) {
 	s, _ := newTestStore(t)
 
-	ids := func(f *OfferingFilter) []string {
-		matched, err := s.DescribeOfferings(f)
+	ids := func(f *driver.OfferingFilter) []string {
+		matched, err := s.DescribeSavingsPlansOfferings(t.Context(), f)
 		if err != nil {
 			t.Fatalf("describeOfferings: %v", err)
 		}
@@ -104,25 +105,25 @@ func TestDescribeOfferingsFilters(t *testing.T) {
 
 	cases := []struct {
 		name string
-		f    *OfferingFilter
+		f    *driver.OfferingFilter
 		want []string
 	}{
-		{"productType SageMaker", &OfferingFilter{ProductType: "SageMaker"}, []string{"sp-offering-sagemaker-1yr-no"}},
-		{"productType Fargate", &OfferingFilter{ProductType: "Fargate"},
+		{"productType SageMaker", &driver.OfferingFilter{ProductType: "SageMaker"}, []string{"sp-offering-sagemaker-1yr-no"}},
+		{"productType Fargate", &driver.OfferingFilter{ProductType: "Fargate"},
 			[]string{"sp-offering-compute-1yr-no", "sp-offering-compute-3yr-all"}},
-		{"productType RDS", &OfferingFilter{ProductType: "RDS"}, nil},
-		{"instanceFamily m5", &OfferingFilter{Attrs: []Filter{{Name: "instanceFamily", Values: []string{"m5"}}}},
+		{"productType RDS", &driver.OfferingFilter{ProductType: "RDS"}, nil},
+		{"instanceFamily m5", &driver.OfferingFilter{Attrs: []driver.Filter{{Name: "instanceFamily", Values: []string{"m5"}}}},
 			[]string{"sp-offering-ec2-1yr-partial"}},
-		{"instanceFamily c5", &OfferingFilter{Attrs: []Filter{{Name: "instanceFamily", Values: []string{"c5"}}}}, nil},
-		{"region match", &OfferingFilter{Attrs: []Filter{{Name: "region", Values: []string{storeTestRegion}}}},
+		{"instanceFamily c5", &driver.OfferingFilter{Attrs: []driver.Filter{{Name: "instanceFamily", Values: []string{"c5"}}}}, nil},
+		{"region match", &driver.OfferingFilter{Attrs: []driver.Filter{{Name: "region", Values: []string{storeTestRegion}}}},
 			[]string{"sp-offering-ec2-1yr-partial"}},
-		{"region miss", &OfferingFilter{Attrs: []Filter{{Name: "region", Values: []string{"eu-west-1"}}}}, nil},
-		{"paymentOptions", &OfferingFilter{PaymentOptions: []string{paymentAllUpfront}},
+		{"region miss", &driver.OfferingFilter{Attrs: []driver.Filter{{Name: "region", Values: []string{"eu-west-1"}}}}, nil},
+		{"paymentOptions", &driver.OfferingFilter{PaymentOptions: []string{paymentAllUpfront}},
 			[]string{"sp-offering-compute-3yr-all"}},
-		{"durations", &OfferingFilter{Durations: []int64{termThreeYear}},
+		{"durations", &driver.OfferingFilter{Durations: []int64{termThreeYear}},
 			[]string{"sp-offering-compute-3yr-all"}},
-		{"currencies EUR", &OfferingFilter{Currencies: []string{"EUR"}}, nil},
-		{"serviceCodes", &OfferingFilter{ServiceCodes: []string{"AmazonSageMaker"}},
+		{"currencies EUR", &driver.OfferingFilter{Currencies: []string{"EUR"}}, nil},
+		{"serviceCodes", &driver.OfferingFilter{ServiceCodes: []string{"AmazonSageMaker"}},
 			[]string{"sp-offering-sagemaker-1yr-no"}},
 	}
 

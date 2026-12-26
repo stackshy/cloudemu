@@ -156,6 +156,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 	route53resolverdriver "github.com/stackshy/cloudemu/v2/services/route53resolver/driver"
 	sagemakerdriver "github.com/stackshy/cloudemu/v2/services/sagemaker/driver"
+	savingsplansdriver "github.com/stackshy/cloudemu/v2/services/savingsplans/driver"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 	sesv2driver "github.com/stackshy/cloudemu/v2/services/sesv2/driver"
@@ -166,14 +167,6 @@ import (
 	vpclatticedriver "github.com/stackshy/cloudemu/v2/services/vpclattice/driver"
 	wafv2driver "github.com/stackshy/cloudemu/v2/services/wafv2/driver"
 )
-
-// SavingsPlansStore is the account's Savings Plans as the server uses them:
-// the Savings Plans handler's store and Cost Explorer's commitment source. The
-// provider's *savingsplans.API satisfies it.
-type SavingsPlansStore interface {
-	savingsplanssrv.Store
-	cost.RangeCommitments
-}
 
 // Drivers bundles the driver interfaces the AWS server can expose. Leave a
 // field nil to omit that service; the server returns 501 Not Implemented for
@@ -408,7 +401,7 @@ type Drivers struct {
 	// Plans REST-JSON API (path-based operation dispatch, api 2019-06-28) and
 	// read by Cost Explorer's Savings Plans coverage and utilization. Leave nil
 	// to omit the handler.
-	SavingsPlans SavingsPlansStore
+	SavingsPlans savingsplansdriver.SavingsPlans
 	// K8sAPI is the shared in-memory Kubernetes data-plane API server. It is
 	// shared with azureserver.Drivers.K8sAPI and gcpserver.Drivers.K8sAPI so a
 	// kubeconfig issued by any provider's control plane (EKS/AKS/GKE) reaches
@@ -993,7 +986,7 @@ func handlers(d Drivers) ([]server.Handler, authzSets) {
 	if d.CostExplorer != nil {
 		var ceOpts []costexplorersrv.Option
 		if d.SavingsPlans != nil {
-			ceOpts = append(ceOpts, costexplorersrv.WithSavingsPlans(d.SavingsPlans, d.AccountID, d.Clock))
+			ceOpts = append(ceOpts, costexplorersrv.WithSavingsPlans(d.SavingsPlans, d.AccountID))
 		}
 
 		hs = append(hs, rpc(costexplorersrv.New(d.CostExplorer, ceOpts...)))
