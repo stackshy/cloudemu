@@ -172,6 +172,7 @@ const (
 	stateCreating = "CREATING"
 	stateUpdating = "UPDATING"
 	httpGET       = "GET"
+	httpHEAD      = "HEAD"
 	httpPOST      = "POST"
 	httpPUT       = "PUT"
 )
