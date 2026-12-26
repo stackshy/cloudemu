@@ -68,6 +68,10 @@ func azureRows() []servetest.Case {
 		{Name: "azure/servicebus/namespace+queue", Create: azServiceBusCreate, Read: azServiceBusRead, Want: azServiceBusWant()},
 		{Name: "azure/cosmosdb/account+db+container+document", Create: azCosmosCreate, Read: azCosmosRead, Want: azCosmosWant()},
 		{Name: "azure/cosmosdb/etag", Create: azEtagCreate, Read: azEtagRead, Check: azEtagCheck, Want: azEtagWant()},
+		{
+			Name: "azure/cosmosdb/ttl", Create: azTTLCreate, Read: azTTLRead, Check: azTTLCheck, Want: azTTLWant(),
+			Gap: &servetest.Gap{Issues: []string{"A4"}, Symptom: "200 after ttl"},
+		},
 		{Name: "azure/async-operation", Create: azDiskCreate, Read: azDiskRead, Check: azDiskCheck, Want: azDiskWant()},
 		{Name: "azure/rg-delete-location", Create: azGroupDeleteCreate, Read: azGroupDeleteRead, Want: azGroupDeleteWant()},
 		{
@@ -564,6 +568,37 @@ func azCosmosClient(ctx context.Context, inst *servetest.Instance, group, accoun
 	})
 }
 
+// azCosmosNewContainer creates an account with a database and a container
+// partitioned on /pk, and returns the client of the container.
+func azCosmosNewContainer(
+	ctx context.Context, inst *servetest.Instance, group, account, database string, props azcosmos.ContainerProperties,
+) (*azcosmos.ContainerClient, error) {
+	if err := azCosmosAccount(ctx, inst, group, account); err != nil {
+		return nil, err
+	}
+
+	client, err := azCosmosClient(ctx, inst, group, account)
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := client.CreateDatabase(ctx, azcosmos.DatabaseProperties{ID: database}, nil); err != nil {
+		return nil, err
+	}
+
+	db, err := client.NewDatabase(database)
+	if err != nil {
+		return nil, err
+	}
+
+	props.PartitionKeyDefinition = azcosmos.PartitionKeyDefinition{Paths: []string{"/pk"}}
+	if _, err := db.CreateContainer(ctx, props, nil); err != nil {
+		return nil, err
+	}
+
+	return client.NewContainer(database, props.ID)
+}
+
 func azCosmosRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
 	f, err := armcosmos.NewClientFactory(azureSubscription, sdkCred(), azureOpts(e.Inst))
 	if err != nil {
@@ -644,31 +679,7 @@ func azEtagBody(n int) []byte {
 
 // azEtagCreate writes a document and keeps the etag of the write.
 func azEtagCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
-	if err := azCosmosAccount(ctx, e.Inst, s39Group, s39Account); err != nil {
-		return nil, err
-	}
-
-	client, err := azCosmosClient(ctx, e.Inst, s39Group, s39Account)
-	if err != nil {
-		return nil, err
-	}
-
-	if _, err := client.CreateDatabase(ctx, azcosmos.DatabaseProperties{ID: s39Database}, nil); err != nil {
-		return nil, err
-	}
-
-	db, err := client.NewDatabase(s39Database)
-	if err != nil {
-		return nil, err
-	}
-
-	if _, err := db.CreateContainer(ctx, azcosmos.ContainerProperties{
-		ID: s39Container, PartitionKeyDefinition: azcosmos.PartitionKeyDefinition{Paths: []string{"/pk"}},
-	}, nil); err != nil {
-		return nil, err
-	}
-
-	cc, err := azEtagContainer(ctx, e.Inst)
+	cc, err := azCosmosNewContainer(ctx, e.Inst, s39Group, s39Account, s39Database, azcosmos.ContainerProperties{ID: s39Container})
 	if err != nil {
 		return nil, err
 	}
@@ -725,6 +736,118 @@ func azEtagCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) error {
 		if !errors.As(err, &respErr) || respErr.StatusCode != http.StatusPreconditionFailed {
 			return fmt.Errorf("%w: 412 not returned: replace %d with the etag from before: %v", errMismatch, n, err)
 		}
+	}
+
+	return nil
+}
+
+const (
+	s40Group     = "rt-rg-cosmos-ttl"
+	s40Account   = "rtcosmosttl"
+	s40Database  = "rtttldb"
+	s40Container = "rtttl"
+	s40Document  = "doc-ttl"
+	s40Kept      = "doc-kept"
+	s40PK        = "p1"
+	// s40TTL is the default TTL of the container in seconds; a document is
+	// gone once s40Wait has passed since its write.
+	s40TTL  = 2
+	s40Wait = 3 * time.Second
+)
+
+// azTTLCreate writes a document that expires with the container's default TTL
+// and one that opts out of it.
+func azTTLCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	cc, err := azCosmosNewContainer(ctx, e.Inst, s40Group, s40Account, s40Database,
+		azcosmos.ContainerProperties{ID: s40Container, DefaultTimeToLive: to.Ptr[int32](s40TTL)})
+	if err != nil {
+		return nil, err
+	}
+
+	pk := azcosmos.NewPartitionKeyString(s40PK)
+
+	for _, body := range []string{
+		fmt.Sprintf(`{"id":%q,"pk":%q}`, s40Document, s40PK),
+		fmt.Sprintf(`{"id":%q,"pk":%q,"ttl":-1}`, s40Kept, s40PK),
+	} {
+		if _, err := cc.CreateItem(ctx, pk, []byte(body), nil); err != nil {
+			return nil, err
+		}
+	}
+
+	return servetest.Ref{"written": time.Now().Format(time.RFC3339Nano)}, nil
+}
+
+// azTTLWant is what azTTLCreate wrote and does not expire, as azTTLRead
+// reports it.
+func azTTLWant() servetest.Observed {
+	return servetest.Observed{
+		"container.defaultTtl": strconv.Itoa(s40TTL),
+		"document.id":          strconv.Quote(s40Kept),
+		"document.pk":          strconv.Quote(s40PK),
+		"document.ttl":         "-1",
+	}
+}
+
+func azTTLContainer(ctx context.Context, inst *servetest.Instance) (*azcosmos.ContainerClient, error) {
+	client, err := azCosmosClient(ctx, inst, s40Group, s40Account)
+	if err != nil {
+		return nil, err
+	}
+
+	return client.NewContainer(s40Database, s40Container)
+}
+
+func azTTLRead(ctx context.Context, e *servetest.Env, _ servetest.Ref) (servetest.Observed, error) {
+	cc, err := azTTLContainer(ctx, e.Inst)
+	if err != nil {
+		return nil, err
+	}
+
+	props, err := cc.Read(ctx, nil)
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	item, err := cc.ReadItem(ctx, azcosmos.NewPartitionKeyString(s40PK), s40Kept, nil)
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	obs := servetest.Observed{}
+	if err := observe(obs, "container", map[string]any{"defaultTtl": props.ContainerProperties.DefaultTimeToLive}); err != nil {
+		return nil, err
+	}
+
+	return obs, observe(obs, "document", json.RawMessage(item.Value))
+}
+
+// azTTLCheck runs after the round trip: once the TTL has passed since the
+// write, the document must be gone.
+func azTTLCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) error {
+	written, err := time.Parse(time.RFC3339Nano, r["written"])
+	if err != nil {
+		return err
+	}
+
+	select {
+	case <-time.After(time.Until(written.Add(s40Wait))):
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+
+	cc, err := azTTLContainer(ctx, e.Inst)
+	if err != nil {
+		return err
+	}
+
+	_, err = cc.ReadItem(ctx, azcosmos.NewPartitionKeyString(s40PK), s40Document, nil)
+	if err == nil {
+		return fmt.Errorf("%w: 200 after ttl: a document with a TTL of %d s is still there", errMismatch, s40TTL)
+	}
+
+	if !errors.Is(notFound(err), servetest.ErrNotFound) {
+		return err
 	}
 
 	return nil
