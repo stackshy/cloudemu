@@ -83,6 +83,11 @@ const (
 // dbxWorkspaceHost creates the rows' workspace through ARM (a second call
 // updates it) and returns its workspace URL host.
 func dbxWorkspaceHost(ctx context.Context, inst *servetest.Instance, name string) (string, error) {
+	return dbxWorkspaceIn(ctx, inst, name, azLocation)
+}
+
+// dbxWorkspaceIn is dbxWorkspaceHost for a workspace in another region.
+func dbxWorkspaceIn(ctx context.Context, inst *servetest.Instance, name, location string) (string, error) {
 	if err := azGroup(ctx, inst, dbxGroup, nil); err != nil {
 		return "", err
 	}
@@ -93,7 +98,7 @@ func dbxWorkspaceHost(ctx context.Context, inst *servetest.Instance, name string
 	}
 
 	p, err := c.BeginCreateOrUpdate(ctx, dbxGroup, name, armdatabricks.Workspace{
-		Location: to.Ptr(azLocation),
+		Location: to.Ptr(location),
 		SKU:      &armdatabricks.SKU{Name: to.Ptr("premium")},
 		Properties: &armdatabricks.WorkspaceProperties{
 			ManagedResourceGroupID: to.Ptr(azGroupID(dbxGroup + "-managed")),
