@@ -23,14 +23,13 @@ import (
 	"net/http"
 	"slices"
 	"strings"
-	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	rxprov "github.com/stackshy/cloudemu/v2/providers/aws/resourceexplorer2"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
+	"github.com/stackshy/cloudemu/v2/services/resourceexplorer2/driver"
 )
 
 // AWS service identifiers used in Resource Explorer ResourceType strings
@@ -87,7 +86,7 @@ type ResourceLister interface {
 // Handler serves Resource Explorer 2 REST-JSON requests.
 type Handler struct {
 	engine    ResourceLister
-	rx        *rxprov.Mock
+	rx        driver.ResourceExplorer
 	accountID string
 }
 
@@ -95,7 +94,7 @@ type Handler struct {
 // indexes in rx. engine is the inventory it queries: a per-region
 // *resourcediscovery.Engine, or a cross-region aggregator. accountID is the
 // view owner.
-func New(engine ResourceLister, rx *rxprov.Mock, accountID string) *Handler {
+func New(engine ResourceLister, rx driver.ResourceExplorer, accountID string) *Handler {
 	return &Handler{engine: engine, rx: rx, accountID: accountID}
 }
 
@@ -204,88 +203,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (h *Handler) createView(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		ViewName string            `json:"ViewName"`
-		Tags     map[string]string `json:"Tags"`
-		Filters  struct {
-			FilterString string `json:"FilterString"`
-		} `json:"Filters"`
-		IncludedProperties []includedProperty `json:"IncludedProperties"`
-	}
-
-	if !wire.DecodeJSON(w, r, &req) {
-		return
-	}
-
-	v, err := h.rx.CreateView(req.ViewName, req.Filters.FilterString, propertyNames(req.IncludedProperties), req.Tags)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	wire.WriteJSON(w, map[string]any{
-		"View": viewToWire(v, h.accountID),
-	})
-}
-
-func (h *Handler) deleteView(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		ViewArn string `json:"ViewArn"`
-	}
-
-	if !wire.DecodeJSON(w, r, &req) {
-		return
-	}
-
-	if err := h.rx.DeleteView(req.ViewArn); err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	wire.WriteJSON(w, map[string]any{"ViewArn": req.ViewArn})
-}
-
-func (h *Handler) listViews(w http.ResponseWriter, _ *http.Request) {
-	wire.WriteJSON(w, map[string]any{"Views": h.rx.ListViews()})
-}
-
-func (h *Handler) getView(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		ViewArn string `json:"ViewArn"`
-	}
-
-	if !wire.DecodeJSON(w, r, &req) {
-		return
-	}
-
-	v, err := h.rx.GetView(req.ViewArn)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	wire.WriteJSON(w, map[string]any{
-		"View": viewToWire(v, h.accountID),
-		"Tags": v.Tags,
-	})
-}
-
-// viewQuery joins a view's FilterString with the request's query. Real
-// Resource Explorer treats them as additive AND.
-func (h *Handler) viewQuery(viewARN, query string) (string, error) {
-	if viewARN == "" {
-		return query, nil
-	}
-
-	v, err := h.rx.GetView(viewARN)
-	if err != nil {
-		return "", err
-	}
-
-	return strings.TrimSpace(v.QueryString + " " + query), nil
-}
-
 func (h *Handler) search(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		QueryString string `json:"QueryString"`
@@ -298,7 +215,7 @@ func (h *Handler) search(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	query, err := h.viewQuery(req.ViewArn, req.QueryString)
+	query, err := h.viewQuery(r.Context(), req.ViewArn, req.QueryString)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -333,7 +250,7 @@ func (h *Handler) listResources(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	query, err := h.viewQuery(req.ViewArn, req.Filters.FilterString)
+	query, err := h.viewQuery(r.Context(), req.ViewArn, req.Filters.FilterString)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -351,87 +268,6 @@ func (h *Handler) listResources(w http.ResponseWriter, r *http.Request) {
 	}
 
 	wire.WriteJSON(w, map[string]any{"Resources": out})
-}
-
-func (h *Handler) listIndexes(w http.ResponseWriter, _ *http.Request) {
-	indexes := h.rx.Indexes()
-
-	out := make([]map[string]any, 0, len(indexes))
-	for _, idx := range indexes {
-		out = append(out, map[string]any{
-			"Arn":    idx.ARN,
-			"Region": idx.Region,
-			"Type":   idx.Type,
-		})
-	}
-
-	wire.WriteJSON(w, map[string]any{"Indexes": out})
-}
-
-func (h *Handler) getIndex(w http.ResponseWriter, _ *http.Request) {
-	idx, err := h.rx.GetIndex()
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	wire.WriteJSON(w, map[string]any{
-		"Arn":         idx.ARN,
-		"Region":      idx.Region,
-		"Type":        idx.Type,
-		"State":       "ACTIVE",
-		"CreatedAt":   idx.CreatedAt.Format(time.RFC3339),
-		"LastUpdated": idx.CreatedAt.Format(time.RFC3339),
-		"Tags":        idx.Tags,
-	})
-}
-
-// createIndex creates the LOCAL index for the calling region. Real Resource
-// Explorer requires this before Search; the provider makes one up front, so
-// this is idempotent: it returns the existing index rather than erroring.
-func (h *Handler) createIndex(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Tags map[string]string `json:"Tags"`
-	}
-
-	if !wire.DecodeJSON(w, r, &req) {
-		return
-	}
-
-	idx, err := h.rx.CreateIndex(req.Tags)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	wire.WriteJSON(w, map[string]any{
-		"Arn":       idx.ARN,
-		"State":     "CREATING",
-		"CreatedAt": idx.CreatedAt.Format(time.RFC3339),
-	})
-}
-
-// getDefaultView returns the region's default view. With none the ViewArn is
-// empty, which real Resource Explorer also returns.
-func (h *Handler) getDefaultView(w http.ResponseWriter, _ *http.Request) {
-	wire.WriteJSON(w, map[string]any{"ViewArn": h.rx.DefaultView()})
-}
-
-func viewToWire(v *rxprov.View, owner string) map[string]any {
-	props := make([]map[string]any, 0, len(v.Included))
-	for _, n := range v.Included {
-		props = append(props, map[string]any{"Name": n})
-	}
-
-	return map[string]any{
-		"ViewArn":            v.ARN,
-		"ViewName":           v.Name,
-		"Filters":            map[string]any{"FilterString": v.QueryString},
-		"IncludedProperties": props,
-		"LastUpdatedAt":      v.UpdatedAt.Format(time.RFC3339),
-		"Owner":              owner,
-		"Scope":              "arn:aws:iam::" + owner + ":root",
-	}
 }
 
 func resourceToWire(r *resourcediscovery.Resource) map[string]any {

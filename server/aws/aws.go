@@ -13,7 +13,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/features/quota"
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
 	eksdriver "github.com/stackshy/cloudemu/v2/providers/aws/eks/driver"
-	rxprov "github.com/stackshy/cloudemu/v2/providers/aws/resourceexplorer2"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	"github.com/stackshy/cloudemu/v2/server"
 	acmsrv "github.com/stackshy/cloudemu/v2/server/aws/acm"
@@ -154,6 +153,7 @@ import (
 	ssmdriver "github.com/stackshy/cloudemu/v2/services/parameterstore/driver"
 	rdbdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
+	rxdriver "github.com/stackshy/cloudemu/v2/services/resourceexplorer2/driver"
 	route53resolverdriver "github.com/stackshy/cloudemu/v2/services/route53resolver/driver"
 	sagemakerdriver "github.com/stackshy/cloudemu/v2/services/sagemaker/driver"
 	savingsplansdriver "github.com/stackshy/cloudemu/v2/services/savingsplans/driver"
@@ -420,7 +420,7 @@ type Drivers struct {
 	// ResourceExplorer holds the region's Resource Explorer views and indexes.
 	// The Resource Explorer handler is mounted only when it and
 	// ResourceDiscovery are both set.
-	ResourceExplorer *rxprov.Mock
+	ResourceExplorer rxdriver.ResourceExplorer
 	// ServiceQuotas serves the AWS Service Quotas JSON 1.1 protocol (X-Amz-Target
 	// prefix "ServiceQuotasV20190624.") against a provider-agnostic quota registry
 	// (features/quota). It reports quota values and increase-request history only;
