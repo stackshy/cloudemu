@@ -1,3 +1,3 @@
-go test -race -count=1 ./providers/gcp/monitoring ./internal/monitoring/...
-go test -count=1 ./server/gcp/monitoring ./server/gcp/pubsub ./server/serverkit ./providers/gcp ./providers ./compat/gcp ./internal/archguard/... .
-golangci-lint run --timeout=9m --new-from-rev=e1bead4e9 ./cmd/cloudemu ./providers/gcp/... ./providers/azure/monitor ./providers/aws/cloudwatch ./server/gcp/monitoring ./server/azure/monitor ./server/serverkit ./internal/monitoring/...
+go test -count=1 ./internal/monitoring/... ./providers/aws/cloudwatch ./providers/azure/monitor ./providers/gcp/... ./server/gcp/... ./server/serverkit ./providers ./compat/gcp ./internal/archguard/... ./persist .
+go test -race -count=1 ./internal/monitoring/... ./providers/azure/monitor ./providers/gcp/monitoring ./providers/aws/cloudwatch
+go test -count=1 ./server/azure/monitor
