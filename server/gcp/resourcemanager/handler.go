@@ -11,15 +11,15 @@
 //	     POST /v1/organizations/{org}:{getIamPolicy|setIamPolicy|testIamPermissions}
 //
 // Deleting a project moves it to DELETE_REQUESTED and keeps its id reserved. A
-// project id nobody created is still reported ACTIVE by get, because every other
-// GCP service in the emulator accepts any project id.
+// project nobody created answers 403, as real GCP does not tell it from one the
+// caller may not see.
 //
 // These are the endpoints Terraform's google_project_iam_* and
 // google_organization_iam_* resources drive via read-modify-write with an
 // etag, and the ones google.golang.org/api/cloudresourcemanager/v1 clients call.
 //
-// The emulator accepts every project and organization id, the same stance the
-// iam handler takes for organization custom roles. Policies live in the shared
+// The emulator accepts every organization id, the same stance the iam handler
+// takes for organization custom roles. Policies live in the shared
 // resource IAM driver under "projects/{p}" and "organizations/{o}", so etag,
 // updateMask and conditional-binding rules match every other GCP resource
 // policy.

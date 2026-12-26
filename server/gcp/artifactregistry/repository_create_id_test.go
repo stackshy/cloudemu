@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	ar "google.golang.org/api/artifactregistry/v1"
 	"google.golang.org/api/option"
@@ -22,7 +23,7 @@ import (
 // `repositoryId`, so every Terraform-driven create 400'd with
 // "repository name is required". Both aliases must now create the repository.
 func TestCreateRepositoryIDParamAliases(t *testing.T) {
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("demo"))
 	srv := gcpserver.New(gcpserver.Drivers{ArtifactRegistry: cloud.ArtifactRegistry, Operations: cloud.Operations})
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)

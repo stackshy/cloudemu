@@ -11,6 +11,7 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -38,7 +39,7 @@ func newSDKMachineTypesClient(t *testing.T, ts *httptest.Server) *gcpcompute.Mac
 func newMachineTypesTestServer(t *testing.T) *httptest.Server {
 	t.Helper()
 
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects(testProject))
 	srv := gcpserver.New(gcpserver.Drivers{Compute: cloudP.GCE, Operations: cloudP.Operations})
 
 	ts := httptest.NewServer(srv)

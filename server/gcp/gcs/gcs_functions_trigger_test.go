@@ -17,6 +17,7 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/recursionguard"
 	gcpprov "github.com/stackshy/cloudemu/v2/providers/gcp"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
@@ -55,7 +56,7 @@ type fnTriggerEnv struct {
 func newFnTriggerEnv(t *testing.T) *fnTriggerEnv {
 	t.Helper()
 
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(fnTriggerProject))
 	ts := httptest.NewServer(gcpserver.NewFromProvider(cloud))
 	t.Cleanup(ts.Close)
 

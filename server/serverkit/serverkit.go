@@ -49,6 +49,7 @@ import (
 	azureprovider "github.com/stackshy/cloudemu/v2/providers/azure"
 	gcpprovider "github.com/stackshy/cloudemu/v2/providers/gcp"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
+	ociprovider "github.com/stackshy/cloudemu/v2/providers/oci"
 	"github.com/stackshy/cloudemu/v2/seed"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/admin"
@@ -678,6 +679,7 @@ func (a *App) buildProvider(
 				Closer:    cloud,
 				Seed: &seed.Target{
 					Storage: cloud.GCS.Mock, Database: cloud.Firestore.Mock, Secrets: cloud.SecretManager.Mock, Compute: cloud.GCE.Mock,
+					Projects: cloud.ResourceManager,
 				},
 			},
 			snap: snap,
@@ -705,14 +707,9 @@ func (a *App) buildProvider(
 			snap: snap,
 		}, nil
 	case providerOCI:
-		cloud := cloudemu.NewOCI(opts...)
-		d := ociserver.DriversFrom(cloud)
-		d.K8sServer = k8s.server
+		// The provider is closed like the others, which stops any background work.
+		cloud, d := a.newOCI(k8s, opts)
 
-		d.KMSEndpointDomain = a.cfg.OCIKMSEndpointDomain
-		d.AdminToken = a.adminToken
-		// OCI has no managed-Kubernetes service, so no SetK8sAPI here. Its
-		// provider is closed like the others, which stops any background work.
 		snap, err := cloud.SnapshotServices()
 		if err != nil {
 			return builtProvider{backend: Backend{Closer: cloud}}, err
@@ -770,6 +767,19 @@ func (a *App) newAzure(k8s kubeFront, opts []config.Option) (*azureprovider.Prov
 
 	d := azureserver.DriversFrom(cloud)
 	d.K8sServer = k8s.server
+
+	return cloud, d
+}
+
+// newOCI builds the OCI provider and its server drivers. OCI has no
+// managed-Kubernetes service, so only the server gets the Kubernetes data plane.
+func (a *App) newOCI(k8s kubeFront, opts []config.Option) (*ociprovider.Provider, ociserver.Drivers) {
+	cloud := cloudemu.NewOCI(opts...)
+
+	d := ociserver.DriversFrom(cloud)
+	d.K8sServer = k8s.server
+	d.KMSEndpointDomain = a.cfg.OCIKMSEndpointDomain
+	d.AdminToken = a.adminToken
 
 	return cloud, d
 }

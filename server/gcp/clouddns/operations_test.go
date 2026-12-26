@@ -18,7 +18,7 @@ import (
 // clock's time at create, on the create response and on later reads.
 func TestCreationTimeFollowsClock(t *testing.T) {
 	fc := config.NewFakeClock(time.Date(2020, 10, 11, 12, 13, 14, 0, time.UTC))
-	cloud := cloudemu.NewGCP(config.WithClock(fc))
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(testProject), config.WithClock(fc))
 	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{CloudDNS: cloud.CloudDNS, Clock: fc}))
 	t.Cleanup(ts.Close)
 

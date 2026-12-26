@@ -31,7 +31,7 @@ func newKMSService(t *testing.T) (*cloudkms.Service, time.Time) {
 	t.Helper()
 
 	base := time.Date(2026, 9, 6, 12, 0, 0, 0, time.UTC)
-	cloud := cloudemu.NewGCP(config.WithClock(config.NewFakeClock(base)))
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("demo"), config.WithClock(config.NewFakeClock(base)))
 	srv := gcpserver.New(gcpserver.Drivers{KMS: cloud.KMS, ResourceIAM: cloud.ResourceIAM})
 
 	ts := httptest.NewServer(srv)
@@ -208,7 +208,7 @@ func TestKMSListVersionsToleratesDoubledV1Prefix(t *testing.T) {
 	// request and assert the handler resolves it (200) rather than 501/404, so a
 	// real `terraform destroy` of a crypto key completes.
 	base := time.Date(2026, 9, 6, 12, 0, 0, 0, time.UTC)
-	cloud := cloudemu.NewGCP(config.WithClock(config.NewFakeClock(base)))
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("demo"), config.WithClock(config.NewFakeClock(base)))
 	srv := gcpserver.New(gcpserver.Drivers{KMS: cloud.KMS, ResourceIAM: cloud.ResourceIAM})
 
 	ts := httptest.NewServer(srv)

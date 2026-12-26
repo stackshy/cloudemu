@@ -53,7 +53,7 @@ func injectedZonesList(t *testing.T, code cerrors.Code, status int, want string)
 	inj := inject.NewInjector()
 	inj.Set(inject.Rule{Native: "clouddns"}, cerrors.New(code, "injected fault"), inject.Always{})
 
-	cloud := cloudemu.NewGCP(config.WithInterceptors(inj))
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(testProject), config.WithInterceptors(inj))
 	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{CloudDNS: cloud.CloudDNS}))
 	t.Cleanup(ts.Close)
 

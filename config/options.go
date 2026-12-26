@@ -43,6 +43,9 @@ type Options struct {
 	// AzureSubscriptions are Azure subscriptions that exist next to AccountID,
 	// the provider's own.
 	AzureSubscriptions []string
+	// GCPProjects are GCP projects that exist next to ProjectID, the provider's
+	// own.
+	GCPProjects []string
 	// OCI identity. TenancyOCID is the root compartment; CompartmentID is
 	// where resources land when a caller names none, and defaults to it.
 	TenancyOCID   string
@@ -350,6 +353,15 @@ func WithAzureSubscriptions(ids ...string) Option {
 func WithProjectID(id string) Option {
 	return func(o *Options) {
 		o.ProjectID = id
+	}
+}
+
+// WithGCPProjects adds GCP projects that exist from the start, next to the one of
+// WithProjectID. A call in any other project is refused until Resource Manager
+// creates it.
+func WithGCPProjects(ids ...string) Option {
+	return func(o *Options) {
+		o.GCPProjects = append(o.GCPProjects, ids...)
 	}
 }
 

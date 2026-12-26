@@ -134,6 +134,11 @@ roles are scoped this way today. Resources created through the Go API and
 or `--project-id` on `cloudemu serve`, default `cloudemu-local`). Set it to the
 project your provider or SDK uses.
 
+A project has to exist, as in real GCP. That one and Google's public image
+projects do from the start. Name others with `config.WithGCPProjects("team-a")`
+or `--gcp-project team-a`, or create them through Resource Manager. A call in a
+project that does not exist, or that was deleted and not restored, is refused.
+
 ## Quick start (Databricks)
 
 The Azure server also speaks the `databricks-sdk-go` `WorkspaceClient` wire protocol. Wire the same provider field (`cp.Databricks`) into both `Databricks` (ARM workspace control plane) and `DatabricksDataPlane` (the `/api/2.x` workspace data plane).

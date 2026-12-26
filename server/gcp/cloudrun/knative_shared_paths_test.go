@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	crdriver "github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
 )
@@ -42,7 +43,7 @@ func call(t *testing.T, method, url, host, body string) (int, string) {
 // TestV1SharedPathsAreNotHijacked checks that a Run job or service whose name
 // matches a Scheduler job or Metastore service changes nothing on their paths.
 func TestV1SharedPathsAreNotHijacked(t *testing.T) {
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(project, "other"))
 	drivers := gcpserver.Drivers{
 		CloudRun: cloud.CloudRun, Scheduler: cloud.Scheduler, Metastore: cloud.Metastore, ResourceIAM: cloud.ResourceIAM,
 	}
@@ -136,7 +137,7 @@ func TestV1SharedPathsAreNotHijacked(t *testing.T) {
 // TestV1CreateRegion checks the region a v1 create records, and that unhinted
 // IAM reaches a service whose create named none.
 func TestV1CreateRegion(t *testing.T) {
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(project, "other"))
 	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{
 		CloudRun: cloud.CloudRun, Metastore: cloud.Metastore, ResourceIAM: cloud.ResourceIAM,
 	}))

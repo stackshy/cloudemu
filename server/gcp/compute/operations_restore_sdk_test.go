@@ -52,7 +52,7 @@ func TestComputeOperationsAfterRestore(t *testing.T) {
 	const project = "demo"
 
 	ctx := t.Context()
-	src, dst := cloudemu.NewGCP(), cloudemu.NewGCP()
+	src, dst := cloudemu.NewGCP(config.WithGCPProjects("demo")), cloudemu.NewGCP(config.WithGCPProjects("demo"))
 	before := computeServiceOf(t, src)
 
 	var made []*compute.Operation
@@ -120,7 +120,7 @@ func path(link string) string {
 // clock's time.
 func TestComputeOperationTimesFollowClock(t *testing.T) {
 	at := time.Date(2031, 2, 3, 4, 5, 6, 0, time.UTC)
-	svc := computeServiceOf(t, cloudemu.NewGCP(config.WithClock(config.NewFakeClock(at))))
+	svc := computeServiceOf(t, cloudemu.NewGCP(config.WithGCPProjects("demo"), config.WithClock(config.NewFakeClock(at))))
 
 	op, err := svc.Networks.Insert("demo", &compute.Network{Name: "net", AutoCreateSubnetworks: true}).Context(t.Context()).Do()
 	if err != nil {

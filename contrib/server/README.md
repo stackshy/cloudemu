@@ -181,6 +181,7 @@ Flag names and defaults mirror `cloudemu serve`.
 | `--azure-subscription`| `00000000-0000-0000-0000-000000000000`   | Azure subscription id that exists (GUID), repeatable |
 | `--region`            | `us-east-1`                              | default region                             |
 | `--project-id`        | `cloudemu-local`                         | GCP project id                             |
+| `--gcp-project`       | *(none)*                                 | another GCP project that exists from the start (repeatable) |
 | `--latency`           | `0`                                      | artificial latency added to every emulated call (e.g. `20ms`) |
 | `--tls-cert`          | *(self-signed)*                          | PEM cert file for the Azure HTTPS endpoint |
 | `--tls-key`           | *(self-signed)*                          | PEM key file matching `--tls-cert`         |

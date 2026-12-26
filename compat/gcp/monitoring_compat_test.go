@@ -11,6 +11,7 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/compat"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
@@ -25,7 +26,7 @@ import (
 func TestCloudMonitoringCompat(t *testing.T) {
 	const displayName = "compat-high-cpu"
 
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(compat.GCPProject))
 	sess := compat.BootGCP(t, gcpserver.Drivers{Monitoring: cloud.CloudMonitoring})
 	ctx := context.Background()
 
@@ -88,7 +89,7 @@ func TestCloudMonitoringCompat(t *testing.T) {
 func TestGCEInstanceMonitoredResourceLabels(t *testing.T) {
 	const zone = "us-central1-a"
 
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(compat.GCPProject))
 	sess := compat.BootGCP(t, gcpserver.Drivers{Compute: cloud.GCE, Monitoring: cloud.CloudMonitoring, Operations: cloud.Operations})
 	ctx := context.Background()
 
@@ -168,7 +169,7 @@ func TestGCEInstanceMonitoredResourceLabels(t *testing.T) {
 // TestNotificationChannelPatch proves notificationChannels.patch updates a
 // channel's displayName/labels in place (keeping its name), rather than 405.
 func TestNotificationChannelPatch(t *testing.T) {
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(compat.GCPProject))
 	sess := compat.BootGCP(t, gcpserver.Drivers{Monitoring: cloud.CloudMonitoring})
 	ctx := context.Background()
 
@@ -218,7 +219,7 @@ func TestNotificationChannelPatch(t *testing.T) {
 func TestMetricDescriptorDelete(t *testing.T) {
 	const mtype = "custom.googleapis.com/compat/widgets"
 
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(compat.GCPProject))
 	sess := compat.BootGCP(t, gcpserver.Drivers{Monitoring: cloud.CloudMonitoring})
 	ctx := context.Background()
 

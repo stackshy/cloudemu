@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -25,7 +26,7 @@ func zonesPath(suffix string) string {
 func newGCPTestServer(t *testing.T) *httptest.Server {
 	t.Helper()
 
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(testProject))
 	srv := gcpserver.New(gcpserver.Drivers{Compute: cloud.GCE, Operations: cloud.Operations})
 
 	ts := httptest.NewServer(srv)

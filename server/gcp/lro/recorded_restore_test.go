@@ -103,7 +103,7 @@ func checkResource(t *testing.T, raw []byte, typeURL, name string) {
 // TestRootOperationAfterRestore polls an Access Context Manager operation,
 // which has no project and which its own handler answers.
 func TestRootOperationAfterRestore(t *testing.T) {
-	src := gcp.New()
+	src := gcp.New(config.WithGCPProjects("demo"))
 
 	policy, op, err := src.AccessContextManager.CreatePolicy(t.Context(), &acmdriver.PolicyConfig{
 		Fields: map[string]json.RawMessage{"parent": json.RawMessage(`"organizations/1"`), "title": json.RawMessage(`"p"`)},
@@ -129,7 +129,7 @@ func TestRootOperationAfterRestore(t *testing.T) {
 // TestBetaOperationAfterRestore polls an API Gateway operation at the base
 // path of the google-beta provider, whose responses are v1beta messages.
 func TestBetaOperationAfterRestore(t *testing.T) {
-	src := gcp.New()
+	src := gcp.New(config.WithGCPProjects("demo"))
 
 	_, op, err := src.APIGateway.CreateAPI(t.Context(), &agdriver.Config{Project: "demo", Location: "global", ID: "a"})
 	if err != nil {

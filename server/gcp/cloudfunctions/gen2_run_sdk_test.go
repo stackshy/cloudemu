@@ -16,6 +16,7 @@ import (
 	run "google.golang.org/api/run/v2"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -24,7 +25,7 @@ const runParent = "projects/demo/locations/us-central1"
 func newFunctionsAndRun(t *testing.T) (*cloudfunctions2.Service, *run.Service, *httptest.Server) {
 	t.Helper()
 
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("demo"))
 	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{
 		CloudFunctions: cloud.CloudFunctions,
 		CloudRun:       cloud.CloudRun,

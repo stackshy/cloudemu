@@ -48,7 +48,7 @@ func checkOperationsAfterRestore(t *testing.T, service, metadataType string, cal
 		t.Fatal(err)
 	}
 
-	src := gcp.New(config.WithClock(config.NewFakeClock(at)), config.WithProjectID("demo"), config.WithRegion("us-central1"))
+	src := gcp.New(config.WithGCPProjects("demo"), config.WithClock(config.NewFakeClock(at)), config.WithProjectID("demo"), config.WithRegion("us-central1"))
 	names := make([]string, len(calls))
 
 	for i, c := range calls {
@@ -127,7 +127,7 @@ func restoredProvider(t *testing.T, src *gcp.Provider) *gcp.Provider {
 		t.Fatal(err)
 	}
 
-	dst := gcp.New()
+	dst := gcp.New(config.WithGCPProjects("demo"))
 	if err := dst.Operations.Restore(t.Context(), seg); err != nil {
 		t.Fatal(err)
 	}

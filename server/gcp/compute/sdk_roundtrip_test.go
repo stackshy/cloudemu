@@ -11,6 +11,7 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -41,7 +42,7 @@ func newSDKInstancesClient(t *testing.T, ts *httptest.Server) *gcpcompute.Instan
 // get → list → start/stop/reset → delete) using a real cloud.google.com/go
 // InstancesClient so we know the wire shapes are SDK-compatible end to end.
 func TestSDKGCEInstanceRoundTrip(t *testing.T) {
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects(testProject))
 	srv := gcpserver.New(gcpserver.Drivers{Compute: cloudP.GCE, Operations: cloudP.Operations})
 
 	ts := httptest.NewServer(srv)
@@ -213,7 +214,7 @@ func TestSDKGCEInstanceNICRoundTrip(t *testing.T) {
 // require a pre-existing instance (GCP images come from disks/snapshots, not
 // instances). This creates an image with no instances present.
 func TestSDKGCEImageFromScratch(t *testing.T) {
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects(testProject))
 	srv := gcpserver.New(gcpserver.Drivers{Compute: cloudP.GCE, Operations: cloudP.Operations})
 
 	ts := httptest.NewServer(srv)

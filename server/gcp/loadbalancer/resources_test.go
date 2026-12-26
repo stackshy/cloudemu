@@ -20,7 +20,7 @@ import (
 // at insert, not the wall clock.
 func TestCreationTimestampFollowsProviderClock(t *testing.T) {
 	fc := config.NewFakeClock(time.Date(2024, 3, 4, 5, 6, 7, 0, time.UTC))
-	cloudP := cloudemu.NewGCP(config.WithClock(fc))
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects(testProject), config.WithClock(fc))
 	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{LB: cloudP.LB, Compute: cloudP.GCE, Clock: fc, Operations: cloudP.Operations}))
 	t.Cleanup(ts.Close)
 

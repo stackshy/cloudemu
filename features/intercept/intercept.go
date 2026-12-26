@@ -36,9 +36,9 @@ func New(o *config.Options, cloud string, opts ...ChainOption) *Chain {
 		opt(c)
 	}
 
-	list := make([]config.Interceptor, 0, len(o.Interceptors))
+	list := make([]config.Interceptor, 0, len(o.Interceptors)+len(c.list))
 
-	for _, in := range o.Interceptors {
+	for _, in := range slices.Concat(o.Interceptors, c.list) {
 		if in != nil {
 			list = append(list, in)
 		}
@@ -62,6 +62,12 @@ func New(o *config.Options, cloud string, opts ...ChainOption) *Chain {
 // idle reports whether the options give a chain nothing to do.
 func idle(o *config.Options, opts []ChainOption) bool {
 	return len(o.Interceptors) == 0 && len(opts) == 0 && o.Latency <= 0
+}
+
+// WithInterceptor adds an interceptor of the provider itself. It runs after the
+// configured ones of its stage.
+func WithInterceptor(in config.Interceptor) ChainOption {
+	return func(c *Chain) { c.list = append(c.list, in) }
 }
 
 func stageOf(in config.Interceptor) config.Stage {

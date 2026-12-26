@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/persist"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
@@ -32,7 +33,7 @@ const everyFirestoreValue = `{"fields":{
 }}`
 
 func TestGCPFirestoreTypesAndAdminRecordsPersist(t *testing.T) {
-	src, dst := cloudemu.NewGCP(), cloudemu.NewGCP()
+	src, dst := cloudemu.NewGCP(config.WithGCPProjects("p")), cloudemu.NewGCP(config.WithGCPProjects("p"))
 	before := gcpserver.New(gcpserver.Drivers{Firestore: src.Firestore})
 	after := gcpserver.New(gcpserver.Drivers{Firestore: dst.Firestore})
 

@@ -10,6 +10,7 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -24,7 +25,7 @@ func ptrInt32(i int32) *int32 { return &i }
 func newGCPNetServer(t *testing.T) *httptest.Server {
 	t.Helper()
 
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects(testProject, "proj-a", "proj-b"))
 	// Register Compute too so the shared operations-polling endpoint is wired
 	// up. Networks return Operation envelopes the SDK polls there.
 	srv := gcpserver.New(gcpserver.Drivers{Networking: cloudP.VPC, Compute: cloudP.GCE, Operations: cloudP.Operations})

@@ -12,13 +12,14 @@ import (
 	sqladmin "google.golang.org/api/sqladmin/v1"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
 func newSDKClient(t *testing.T) (*sqladmin.Service, string) {
 	t.Helper()
 
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("demo", "proj"))
 	srv := gcpserver.New(gcpserver.Drivers{
 		CloudSQL:   cloud.CloudSQL,
 		Operations: cloud.Operations,

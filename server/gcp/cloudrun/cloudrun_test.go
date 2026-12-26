@@ -57,7 +57,7 @@ func jobsURL(base string) string {
 func newServer(t *testing.T, eng config.ContainerEngine) *httptest.Server {
 	t.Helper()
 
-	cloud := cloudemu.NewGCP(config.WithContainerEngine(eng))
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(project), config.WithContainerEngine(eng))
 	srv := httptest.NewServer(gcpserver.New(gcpserver.Drivers{CloudRun: cloud.CloudRun, Operations: cloud.Operations}))
 	t.Cleanup(srv.Close)
 

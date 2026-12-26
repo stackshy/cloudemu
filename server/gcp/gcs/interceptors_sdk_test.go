@@ -22,7 +22,7 @@ import (
 // SDK, and the recorder on the same provider holds the call with that error.
 func TestSDKInterceptorsOnProvider(t *testing.T) {
 	rec, inj := recorder.New(config.RealClock{}), inject.NewInjector()
-	cloud := cloudemu.NewGCP(config.WithInterceptors(rec, inj))
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("p1"), config.WithInterceptors(rec, inj))
 
 	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{Storage: cloud.GCS}))
 	t.Cleanup(ts.Close)

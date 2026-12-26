@@ -28,9 +28,7 @@ func TestBucketInUnknownProject(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = client.Close() })
 
-	gap := &servetest.Gap{Issues: []string{"D3"}, Symptom: "created"}
-
-	servetest.Expect(t, gap, "bucket in an unknown project", func() error {
+	servetest.Expect(t, nil, "bucket in an unknown project", func() error {
 		err := client.Bucket("lost-bucket").Create(t.Context(), "nope-project", nil)
 		if err == nil {
 			return errors.New("the bucket was created")

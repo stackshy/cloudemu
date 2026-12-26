@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -23,7 +24,7 @@ func functionsURL() string {
 }
 
 func TestMatchesAcceptsLocationsFunctions(t *testing.T) {
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(project))
 	srv := httptest.NewServer(gcpserver.New(gcpserver.Drivers{CloudFunctions: cloud.CloudFunctions}))
 	t.Cleanup(srv.Close)
 
@@ -40,7 +41,7 @@ func TestMatchesAcceptsLocationsFunctions(t *testing.T) {
 }
 
 func TestMatchesRejectsFirestorePath(t *testing.T) {
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(project))
 	srv := httptest.NewServer(gcpserver.New(gcpserver.Drivers{
 		CloudFunctions: cloud.CloudFunctions,
 		Firestore:      cloud.Firestore,
@@ -67,7 +68,7 @@ func TestMatchesRejectsFirestorePath(t *testing.T) {
 }
 
 func TestCreateGetDeleteRoundTrip(t *testing.T) {
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(project))
 	srv := httptest.NewServer(gcpserver.New(gcpserver.Drivers{CloudFunctions: cloud.CloudFunctions}))
 	t.Cleanup(srv.Close)
 
@@ -166,7 +167,7 @@ func TestCreateGetDeleteRoundTrip(t *testing.T) {
 }
 
 func TestList(t *testing.T) {
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(project))
 	srv := httptest.NewServer(gcpserver.New(gcpserver.Drivers{CloudFunctions: cloud.CloudFunctions}))
 	t.Cleanup(srv.Close)
 
@@ -202,7 +203,7 @@ func TestList(t *testing.T) {
 }
 
 func TestCallInvokesHandler(t *testing.T) {
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(project))
 	srv := httptest.NewServer(gcpserver.New(gcpserver.Drivers{CloudFunctions: cloud.CloudFunctions}))
 	t.Cleanup(srv.Close)
 
@@ -254,7 +255,7 @@ func TestCallInvokesHandler(t *testing.T) {
 // minted, response included, and a name that was never minted is 404, as
 // real Cloud Functions answers.
 func TestOperationPoll(t *testing.T) {
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(project))
 	srv := httptest.NewServer(gcpserver.New(gcpserver.Drivers{CloudFunctions: cloud.CloudFunctions, Operations: cloud.Operations}))
 	t.Cleanup(srv.Close)
 

@@ -12,6 +12,7 @@ import (
 	"cloud.google.com/go/compute/apiv1/computepb"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -22,7 +23,7 @@ const altZone = "europe-west1-b"
 func newInstancesEnv(t *testing.T) (*gcpcompute.InstancesClient, *httptest.Server, context.Context) {
 	t.Helper()
 
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects(testProject))
 	srv := gcpserver.New(gcpserver.Drivers{Compute: cloudP.GCE, Operations: cloudP.Operations})
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)

@@ -54,7 +54,7 @@ func injectedTableInfo(t *testing.T, code cerrors.Code, want codes.Code) error {
 	inj := inject.NewInjector()
 	inj.Set(inject.Rule{Native: "bigtable"}, cerrors.New(code, "injected fault"), inject.Always{})
 
-	cloud := cloudemu.NewGCP(config.WithInterceptors(inj))
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("p1"), config.WithInterceptors(inj))
 	srv := cgrpc.New()
 	bigtableadmin.Register(srv, func() btdriver.Admin { return cloud.Bigtable })
 

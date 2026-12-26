@@ -56,7 +56,7 @@ func (l *callLog) seen() []string {
 // fault for one call reaches the client and is not used up by routing.
 func TestSharedPathCallsOneDriver(t *testing.T) {
 	log := &callLog{}
-	srv := gcpserver.New(gcpserver.DriversFrom(cloudemu.NewGCP(config.WithInterceptors(log))))
+	srv := gcpserver.New(gcpserver.DriversFrom(cloudemu.NewGCP(config.WithGCPProjects("demo", "p"), config.WithInterceptors(log))))
 
 	send := func(method, path, body string) int {
 		rec := httptest.NewRecorder()
@@ -91,7 +91,7 @@ func TestSharedPathCallsOneDriver(t *testing.T) {
 // driver call that could use the fault up.
 func TestChooseUsesProbesOnly(t *testing.T) {
 	log := &callLog{}
-	d := gcpserver.DriversFrom(cloudemu.NewGCP(config.WithInterceptors(log)))
+	d := gcpserver.DriversFrom(cloudemu.NewGCP(config.WithGCPProjects("demo", "p"), config.WithInterceptors(log)))
 	srv := gcpserver.New(d)
 
 	for _, seed := range []struct{ path, body string }{

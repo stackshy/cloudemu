@@ -52,7 +52,7 @@ func injectedInstancesList(t *testing.T, code cerrors.Code, status int, want str
 	inj := inject.NewInjector()
 	inj.Set(inject.Rule{Service: "compute"}, cerrors.New(code, "injected fault"), inject.Always{})
 
-	cloud := cloudemu.NewGCP(config.WithInterceptors(inj))
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("p1"), config.WithInterceptors(inj))
 	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{Compute: cloud.GCE}))
 	t.Cleanup(ts.Close)
 

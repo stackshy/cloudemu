@@ -10,6 +10,7 @@ import (
 	"google.golang.org/api/pubsub/v1"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	"github.com/stackshy/cloudemu/v2/persist"
 	"github.com/stackshy/cloudemu/v2/persist/persisttest"
@@ -22,7 +23,8 @@ import (
 // The answers are the same bytes. They are read without an SDK, which would
 // hide the difference between null and an absent field.
 func TestRestoredResourcesKeepUnsetFieldsAbsent(t *testing.T) {
-	src, dst := cloudemu.NewGCP(), cloudemu.NewGCP()
+	p := config.WithGCPProjects("p")
+	src, dst := cloudemu.NewGCP(p), cloudemu.NewGCP(p)
 	before := serveProvider(t, src)
 	opts := sdkconfig.GCP(before.URL+"/", before.Client(), "")
 

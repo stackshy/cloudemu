@@ -12,9 +12,9 @@ const (
 	StateActive          = "ACTIVE"
 	StateDeleteRequested = "DELETE_REQUESTED"
 
-	// ImplicitProjectNumber is the number of every project nobody created. GCS
+	// DefaultProjectNumber is the number of the provider's own project. GCS
 	// reports the same one on its buckets.
-	ImplicitProjectNumber = "123456789012"
+	DefaultProjectNumber = "123456789012"
 )
 
 // ResourceID names a node of the resource hierarchy: a project, a folder or an
@@ -83,7 +83,7 @@ type ListProjectsInput struct {
 }
 
 // ResourceManager is the project lifecycle. An id may be a project id or a
-// project number. A project id nobody created is implicit: it reads ACTIVE.
+// project number, and a project that does not exist is ReasonProjectNotFound.
 // Every change leaves an operation, which GetOperation reads.
 //
 //cloudemu:primary

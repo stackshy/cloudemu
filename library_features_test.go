@@ -596,7 +596,7 @@ func libGen2ProviderClock(t *testing.T, ctx context.Context) {
 		t.Fatal(err)
 	}
 
-	ts := httptest.NewServer(gcpserver.NewFromProvider(NewGCP(config.WithClock(config.NewFakeClock(at)))))
+	ts := httptest.NewServer(gcpserver.NewFromProvider(NewGCP(config.WithGCPProjects("p"), config.WithClock(config.NewFakeClock(at)))))
 	t.Cleanup(ts.Close)
 
 	c, err := functions.NewFunctionRESTClient(ctx, sdkconfig.GCP(ts.URL, ts.Client(), "")...)

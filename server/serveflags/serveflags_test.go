@@ -27,7 +27,7 @@ func noEnv(string) string { return "" }
 var commonFlagNames = []string{
 	"account-id", "admin", "admin-token", "admin-token-file", "advertise-host", "async-settle",
 	"aws-port", "azure-cert-file", "azure-port", "azure-subscription",
-	"endpoints-file", "enforce-auth", "gcp-grpc-port", "gcp-port", "host", "init-dir", "k8s-nodes", "k8s-port",
+	"endpoints-file", "enforce-auth", "gcp-grpc-port", "gcp-port", "gcp-project", "host", "init-dir", "k8s-nodes", "k8s-port",
 	"k8s-progression", "k8s-progression-interval", "latency", "log-requests", "oci-kms-endpoint-domain",
 	"oci-port", "oci-tenancy",
 	"persist", "persist-interval", "persist-metadata-only", "persist-strategy", "project-id",

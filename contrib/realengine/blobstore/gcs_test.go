@@ -54,7 +54,7 @@ func TestGCSBlobstoreEngineE2E(t *testing.T) {
 	eng := blobstore.New("")
 	t.Cleanup(func() { _ = eng.Close() })
 
-	cloud := cloudemu.NewGCP(config.WithStorageEngine(eng))
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(gcsProject), config.WithStorageEngine(eng))
 	ts := httptest.NewServer(gcpserver.New(gcpserver.DriversFrom(cloud)))
 	t.Cleanup(ts.Close)
 
@@ -193,7 +193,7 @@ func assertEngineFileMatches(t *testing.T, eng *blobstore.Store, bucket, key str
 func TestGCSKeysKeepTheirBytes(t *testing.T) {
 	ctx := t.Context()
 
-	cloud := cloudemu.NewGCP(config.WithStorageEngine(blobstore.New(t.TempDir())))
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(gcsProject), config.WithStorageEngine(blobstore.New(t.TempDir())))
 	ts := httptest.NewServer(gcpserver.New(gcpserver.DriversFrom(cloud)))
 	t.Cleanup(ts.Close)
 

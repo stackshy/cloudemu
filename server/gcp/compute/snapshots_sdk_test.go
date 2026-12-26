@@ -10,6 +10,7 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -55,7 +56,7 @@ func newDisksSDKClientForSnap(t *testing.T, ts *httptest.Server) *gcpcompute.Dis
 // sourceDisk URL verbatim (previously a fabricated driver self-link) and
 // returns a creationTimestamp.
 func TestSDKSnapshotSourceDiskEcho(t *testing.T) {
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects(testProject))
 	srv := gcpserver.New(gcpserver.Drivers{Compute: cloudP.GCE, Operations: cloudP.Operations})
 
 	ts := httptest.NewServer(srv)
@@ -111,7 +112,7 @@ func TestSDKSnapshotSourceDiskEcho(t *testing.T) {
 }
 
 func TestSDKSnapshotRoundTripGCP(t *testing.T) {
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects(testProject))
 	srv := gcpserver.New(gcpserver.Drivers{Compute: cloudP.GCE, Operations: cloudP.Operations})
 
 	ts := httptest.NewServer(srv)

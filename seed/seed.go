@@ -24,6 +24,7 @@ import (
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
+	crmdriver "github.com/stackshy/cloudemu/v2/services/resourcemanager/driver"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 	subscriptionsdriver "github.com/stackshy/cloudemu/v2/services/subscriptions/driver"
@@ -39,6 +40,8 @@ type Fixtures struct {
 	IAMUsers  []IAMUser  `json:"iamUsers,omitempty"`
 	// AzureSubscriptions are the ids of Azure subscriptions to create.
 	AzureSubscriptions []string `json:"azureSubscriptions,omitempty"`
+	// GCPProjects are the ids of GCP projects to create.
+	GCPProjects []string `json:"gcpProjects,omitempty"`
 }
 
 // IAMUser is an IAM user plus access keys whose id and secret the fixture sets.
@@ -104,6 +107,9 @@ type Target struct {
 
 	// Subscriptions is where Azure keeps the subscriptions that exist.
 	Subscriptions subscriptionsdriver.Subscriptions
+
+	// Projects is where GCP keeps the projects that exist.
+	Projects crmdriver.ResourceManager
 }
 
 // Load parses fixtures from JSON bytes.
@@ -148,7 +154,7 @@ func (f Fixtures) ResourceCount() int {
 		n += 1 + len(u.AccessKeys)
 	}
 
-	return n + len(f.AzureSubscriptions)
+	return n + len(f.AzureSubscriptions) + len(f.GCPProjects)
 }
 
 // Validate checks that every fixture has the fields it needs and that a driver
@@ -198,6 +204,10 @@ func (f Fixtures) Validate(t Target) error {
 	}
 
 	if err := validateSubscriptions(f.AzureSubscriptions, t.Subscriptions); err != nil {
+		return err
+	}
+
+	if err := validateProjects(f.GCPProjects, t.Projects); err != nil {
 		return err
 	}
 
@@ -287,7 +297,7 @@ func IgnoreExisting() Option {
 }
 
 // Apply validates the whole fixture set, then writes it through t's drivers in
-// a fixed order (subscriptions, buckets, tables, secrets, instances, IAM users). Validation runs first so
+// a fixed order (subscriptions, projects, buckets, tables, secrets, instances, IAM users). Validation runs first so
 // an invalid fixture is rejected before anything is created. Writes are not
 // transactional: on a mid-write failure (e.g. seeding a backend that isn't
 // empty), earlier resources remain. Reset and retry against a fresh backend,
@@ -309,6 +319,10 @@ func Apply(ctx context.Context, f Fixtures, t Target, opts ...Option) error {
 	defer done()
 
 	if err := applySubscriptions(ctx, f.AzureSubscriptions, t.Subscriptions, o.ignoreExisting); err != nil {
+		return err
+	}
+
+	if err := applyProjects(ctx, f.GCPProjects, t.Projects, o.ignoreExisting); err != nil {
 		return err
 	}
 

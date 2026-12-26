@@ -13,6 +13,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/persist"
 	"github.com/stackshy/cloudemu/v2/persist/persisttest"
 	"github.com/stackshy/cloudemu/v2/providers/gcp"
@@ -41,7 +42,7 @@ func TestAdminOperationsAfterRestore(t *testing.T) {
 	const database = "projects/demo/databases/db"
 
 	ctx := t.Context()
-	src, dst := cloudemu.NewGCP(), cloudemu.NewGCP()
+	src, dst := cloudemu.NewGCP(config.WithGCPProjects("demo")), cloudemu.NewGCP(config.WithGCPProjects("demo"))
 	before := adminClientOf(t, src)
 
 	createDB, err := before.CreateDatabase(ctx, &adminpb.CreateDatabaseRequest{

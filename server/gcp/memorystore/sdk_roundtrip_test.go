@@ -11,6 +11,7 @@ import (
 	redis "google.golang.org/api/redis/v1"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -22,7 +23,7 @@ const (
 func newRedisService(t *testing.T) *redis.Service {
 	t.Helper()
 
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(testProject))
 	srv := gcpserver.New(gcpserver.Drivers{
 		Memorystore: cloud.Memorystore,
 		Operations:  cloud.Operations,

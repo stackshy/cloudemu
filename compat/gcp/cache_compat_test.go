@@ -9,6 +9,7 @@ import (
 	redis "google.golang.org/api/redis/v1"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/compat"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
@@ -20,7 +21,7 @@ import (
 // control plane has a cloud-SDK surface; the driver's Redis data-plane methods
 // (Set/Get/Incr/...) are unrouted gaps.
 func TestGCPCacheCompat(t *testing.T) {
-	provider := cloudemu.NewGCP()
+	provider := cloudemu.NewGCP(config.WithGCPProjects(compat.GCPProject))
 	sess := compat.BootGCP(t, gcpserver.Drivers{Memorystore: provider.Memorystore, Operations: provider.Operations})
 	ctx := context.Background()
 

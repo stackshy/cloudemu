@@ -72,7 +72,14 @@ func validateName(n string) *apiError {
 
 // writeCErr writes a driver error. A project in the wrong lifecycle state is
 // HTTP 400 here, not the 409 of the shared mapping.
+//
+// A missing project answers as one the caller may not see.
+// https://cloud.google.com/iam/docs/permission-error-messages
 func writeCErr(w http.ResponseWriter, err error) {
+	if cerrors.ReasonOf(err) == driver.ReasonProjectNotFound {
+		err = cerrors.New(cerrors.PermissionDenied, "The caller does not have permission")
+	}
+
 	if cerrors.IsFailedPrecondition(err) {
 		gcprest.WriteError(w, http.StatusBadRequest, reasonCondition, cerrors.Message(err))
 		return

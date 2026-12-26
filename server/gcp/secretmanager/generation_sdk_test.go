@@ -8,6 +8,7 @@ import (
 	sm "google.golang.org/api/secretmanager/v1"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
@@ -15,7 +16,7 @@ import (
 // TestGenerationMovesOnWireWrite: a secret, a version and a delete over the SDK
 // move the generation, so the next save writes them; a get does not.
 func TestGenerationMovesOnWireWrite(t *testing.T) {
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("demo"))
 
 	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{SecretManager: cloud.SecretManager}))
 	t.Cleanup(ts.Close)

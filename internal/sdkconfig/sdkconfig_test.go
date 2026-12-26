@@ -142,7 +142,7 @@ func testAzureResourceGroups(t *testing.T) {
 func testGCS(t *testing.T) {
 	ctx := testContext(t)
 
-	ts := httptest.NewServer(gcpserver.NewFromProvider(cloudemu.NewGCP()))
+	ts := httptest.NewServer(gcpserver.NewFromProvider(cloudemu.NewGCP(config.WithGCPProjects("sdkconfig-project"))))
 	t.Cleanup(ts.Close)
 
 	client, err := storage.NewClient(ctx, sdkconfig.GCP(ts.URL+"/storage/v1/", ts.Client(), "")...)

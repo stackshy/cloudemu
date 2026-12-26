@@ -12,6 +12,7 @@ import (
 	monitoring "google.golang.org/api/monitoring/v3"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
@@ -336,8 +337,8 @@ func serviceAndSnooze(t *testing.T, svc *monitoring.Service) {
 
 // TestResourcesSurviveSnapshot checks that written state survives a restore.
 func TestResourcesSurviveSnapshot(t *testing.T) {
-	src := cloudemu.NewGCP()
-	dst := cloudemu.NewGCP()
+	src := cloudemu.NewGCP(config.WithGCPProjects("p1"))
+	dst := cloudemu.NewGCP(config.WithGCPProjects("p1"))
 
 	serve := func(h http.Handler) *monitoring.Service {
 		ts := httptest.NewServer(h)

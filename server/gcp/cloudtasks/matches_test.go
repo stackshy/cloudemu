@@ -9,13 +9,14 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	"github.com/stackshy/cloudemu/v2/server/gcp/cloudtasks"
 )
 
 func TestMatchesClaimsOnlyQueues(t *testing.T) {
-	h := cloudtasks.New(cloudemu.NewGCP().CloudTasks)
+	h := cloudtasks.New(cloudemu.NewGCP(config.WithGCPProjects("p")).CloudTasks)
 
 	cases := []struct {
 		path string
@@ -44,7 +45,7 @@ func TestMatchesClaimsOnlyQueues(t *testing.T) {
 // protojson integer (GAPIC clients marshal enums as numbers), and confirms the
 // stored + echoed value is the canonical string name.
 func TestIntEnumTolerance(t *testing.T) {
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("p"))
 	srv := gcpserver.New(gcpserver.Drivers{CloudTasks: cloud.CloudTasks})
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)

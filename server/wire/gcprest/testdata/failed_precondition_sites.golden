@@ -4,6 +4,8 @@
 # A stale etag is Aborted (409). A failed precondition is a 400 unless its reason
 # has another documented status. Check a new line against the API reference, then
 # rewrite the file with: go test ./server/wire/gcprest -run TestFailedPreconditionSitesGolden -update
+internal/containers Validate | FailedPrecondition |  | 400 failedPrecondition | resources without a container: %s
+internal/containers empty | FailedPrecondition |  | 400 failedPrecondition | the container still holds %s
 internal/statemachine Transition | FailedPrecondition |  | 400 failedPrecondition | transition from %s to %s not allowed for resource %s
 providers/gcp/alloydb CreateSecondaryCluster | FailedPrecondition |  | 400 failedPrecondition | cluster %q is not a PRIMARY; cannot create a secondary from it
 providers/gcp/alloydb DeleteAlloyDBCluster | FailedPrecondition |  | 400 failedPrecondition | cluster %q contains instances; delete them first or set force=true to delete them with the cluster
@@ -117,6 +119,7 @@ providers/gcp/pubsub CreateSnapshot | FailedPrecondition |  | 400 failedPrecondi
 providers/gcp/pubsub DeleteSchemaRevision | FailedPrecondition |  | 400 failedPrecondition | cannot delete the only revision of a schema; delete the schema instead
 providers/gcp/pubsub Pull | FailedPrecondition |  | 400 failedPrecondition | subscription %s is detached
 providers/gcp/pubsub SeekToSnapshot | FailedPrecondition |  | 400 failedPrecondition | the snapshot's topic does not match the subscription's topic
+providers/gcp/pubsub Pull | FailedPrecondition |  | 400 failedPrecondition | subscription %s is detached
 providers/gcp/pubsub checkConforms | FailedPrecondition |  | 400 failedPrecondition | a schema revision the topic is pinned to has been deleted
 providers/gcp/pubsub checkConforms | FailedPrecondition |  | 400 failedPrecondition | the topic's schema has been deleted
 providers/gcp/pubsub nextPolicy | Aborted | ABORTED | 409 aborted | there were concurrent policy changes; please retry the whole read-modify-write with the new etag
@@ -159,6 +162,8 @@ server/gcp/eventarc patchTrigger | Aborted |  | 409 aborted | etag mismatch for 
 server/gcp/gcs checkBucketMetagenerationPrecondition | FailedPrecondition | conditionNotMet | table of server/gcp/gcs | conditionNotMet: ifMetagenerationMatch
 server/gcp/gcs checkBucketMetagenerationPrecondition | FailedPrecondition | conditionNotMet | table of server/gcp/gcs | conditionNotMet: ifMetagenerationNotMatch
 server/gcp/loadbalancer var | FailedPrecondition | conditionNotMet | 412 conditionNotMet | stale fingerprint
+server/gcp/pubsub addSnapshot | FailedPrecondition |  | 400 failedPrecondition | the subscription's backlog is too old: the snapshot would expire in less than 1 hour
+server/gcp/pubsub applySeek | FailedPrecondition |  | 400 failedPrecondition | the snapshot's topic does not match the subscription's topic
 services/backupdr/driver var | Aborted | etagMismatch | 409 aborted | etag does not match the current backup vault etag
 services/iam/driver Unwrap | Aborted |  | 409 aborted | role %s was modified since it was read
 services/kms/driver var | FailedPrecondition |  | 400 failedPrecondition | key is disabled
@@ -170,6 +175,8 @@ services/resourcediscovery tagDynamoDB | FailedPrecondition |  | 400 failedPreco
 services/resourcediscovery tagEC2Network | FailedPrecondition |  | 400 failedPrecondition | networking driver not configured on engine
 services/resourcediscovery tagS3 | FailedPrecondition |  | 400 failedPrecondition | storage driver not configured on engine
 services/resourceiam/driver StaleEtag | Aborted |  | 409 aborted | there were concurrent policy changes; please retry the whole read-modify-write with the new etag
+services/resourceiam/driver StaleEtag | Aborted |  | 409 aborted | there were concurrent policy changes; please retry the whole read-modify-write with the new etag
+services/resourcemanager/driver CheckProject | FailedPrecondition | ProjectPendingDeletion | 400 failedPrecondition | Project '%s' has been deleted.
 services/securesourcemanager/driver var | Aborted | etagMismatch | 409 aborted | etag does not match the current branch rule; re-read and retry
 services/storage/driver var | FailedPrecondition |  | 400 failedPrecondition | Object restore is already in progress
 services/storage/driver var | FailedPrecondition |  | 400 failedPrecondition | This action is not allowed against this storage tier.

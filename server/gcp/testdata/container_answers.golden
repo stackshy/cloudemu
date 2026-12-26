@@ -1,0 +1,404 @@
+# What each API answers in a project that does not exist or is pending deletion.
+# go test ./server/gcp -run TestContainerAnswers -update rewrites it.
+
+*alloydb.Handler
+POST /v1/projects/never-created/locations/us-central1/clusters?clusterId=a9
+  403 {"error":{"code":403,"message":"Permission denied on resource project never-created.","errors":[{"message":"Permission denied on resource project never-created.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/never-created","service":"alloydb.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+POST /v1/projects/deleted-project/locations/us-central1/clusters?clusterId=a9
+  403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/deleted-project","service":"alloydb.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+
+*apigateway.Handler
+GET /v1/projects/never-created/locations/us-central1/apis
+  403 {"error":{"code":403,"message":"Permission denied on resource project never-created.","errors":[{"message":"Permission denied on resource project never-created.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/never-created","service":"apigateway.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+GET /v1/projects/deleted-project/locations/us-central1/apis
+  403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/deleted-project","service":"apigateway.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+
+*artifactregistry.Handler
+GET /v1/projects/never-created/locations/us-central1/repositories/nope:getIamPolicy
+  403 {"error":{"code":403,"message":"Permission denied on resource project never-created.","errors":[{"message":"Permission denied on resource project never-created.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/never-created","service":"artifactregistry.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+GET /v1/projects/deleted-project/locations/us-central1/repositories/nope:getIamPolicy
+  403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/deleted-project","service":"artifactregistry.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+
+*backupdr.Handler
+POST /v1/projects/never-created/locations/us-central1/backupPlans?backupPlanId=x
+  403 {"error":{"code":403,"message":"Permission denied on resource project never-created.","errors":[{"message":"Permission denied on resource project never-created.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/never-created","service":"gkebackup.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+POST /v1/projects/deleted-project/locations/us-central1/backupPlans?backupPlanId=x
+  403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/deleted-project","service":"gkebackup.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+
+*bigquery.Handler
+GET /bigquery/v2/projects/never-created/datasets
+  403 {"error":{"code":403,"message":"Permission denied on resource project never-created.","errors":[{"message":"Permission denied on resource project never-created.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/never-created","service":"bigquery.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+GET /bigquery/v2/projects/deleted-project/datasets
+  403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/deleted-project","service":"bigquery.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+
+*bigtable.Handler
+GET /v2/projects/never-created/instances
+  403 {"error":{"code":403,"message":"Permission denied on resource project never-created.","errors":[{"message":"Permission denied on resource project never-created.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/never-created","service":"bigtableadmin.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+GET /v2/projects/deleted-project/instances
+  403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/deleted-project","service":"bigtableadmin.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+
+*binaryauthorization.Handler
+GET /v1/projects/never-created/policy
+  403 {"error":{"code":403,"message":"Permission denied on resource project never-created.","errors":[{"message":"Permission denied on resource project never-created.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/never-created","service":"binaryauthorization.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+GET /v1/projects/deleted-project/policy
+  403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/deleted-project","service":"binaryauthorization.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+
+*certificatemanager.Handler
+GET /v1/projects/never-created/locations/us-central1/certificates
+  403 {"error":{"code":403,"message":"Permission denied on resource project never-created.","errors":[{"message":"Permission denied on resource project never-created.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/never-created","service":"certificatemanager.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+GET /v1/projects/deleted-project/locations/us-central1/certificates
+  403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/deleted-project","service":"certificatemanager.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+
+*cloudasset.Handler
+GET /v1/projects/never-created/feeds
+  403 {"error":{"code":403,"message":"Permission denied on resource project never-created.","errors":[{"message":"Permission denied on resource project never-created.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/never-created","service":"cloudasset.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+GET /v1/projects/deleted-project/feeds
+  403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/deleted-project","service":"cloudasset.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+
+*cloudasset.OperationsHandler
+GET /v1/projects/never-created/operations/cloudemu-export-x
+  403 {"error":{"code":403,"message":"Permission denied on resource project never-created.","errors":[{"message":"Permission denied on resource project never-created.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/never-created","service":"cloudasset.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+GET /v1/projects/deleted-project/operations/cloudemu-export-x
+  403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/deleted-project","service":"cloudasset.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+
+*cloudbilling.Handler
+GET /v1/projects/never-created/billingInfo
+  403 {"error":{"code":403,"message":"Permission denied on resource project never-created.","errors":[{"message":"Permission denied on resource project never-created.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/never-created","service":"cloudbilling.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+GET /v1/projects/deleted-project/billingInfo
+  403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/deleted-project","service":"cloudbilling.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+
+*clouddeploy.Handler
+GET /v1/projects/never-created/locations/us-central1/deliveryPipelines
+  403 {"error":{"code":403,"message":"Permission denied on resource project never-created.","errors":[{"message":"Permission denied on resource project never-created.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/never-created","service":"clouddeploy.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+GET /v1/projects/deleted-project/locations/us-central1/deliveryPipelines
+  403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/deleted-project","service":"clouddeploy.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+
+*clouddns.Handler
+GET /dns/v1/projects/never-created/managedZones
+  403 {"error":{"code":403,"message":"Permission denied on resource project never-created.","errors":[{"message":"Permission denied on resource project never-created.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/never-created","service":"dns.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+GET /dns/v1/projects/deleted-project/managedZones
+  403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/deleted-project","service":"dns.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+
+*cloudfunctions.Handler
+GET /v1/projects/never-created/locations/us-central1/functions
+  403 {"error":{"code":403,"message":"Permission denied on resource project never-created.","errors":[{"message":"Permission denied on resource project never-created.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/never-created","service":"cloudfunctions.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+GET /v1/projects/deleted-project/locations/us-central1/functions
+  403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/deleted-project","service":"cloudfunctions.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+
+*cloudfunctions.OperationsHandler
+GET /v2/projects/never-created/locations/us-central1/operations/cf2-nope
+  403 {"error":{"code":403,"message":"Permission denied on resource project never-created.","errors":[{"message":"Permission denied on resource project never-created.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/never-created","service":"cloudfunctions.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+GET /v2/projects/deleted-project/locations/us-central1/operations/cf2-nope
+  403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/deleted-project","service":"cloudfunctions.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+
+*cloudids.Handler
+POST /v1/projects/never-created/locations/us-central1/endpoints?endpointId=x
+  403 {"error":{"code":403,"message":"Permission denied on resource project never-created.","errors":[{"message":"Permission denied on resource project never-created.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/never-created","service":"vertexai.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+POST /v1/projects/deleted-project/locations/us-central1/endpoints?endpointId=x
+  403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/deleted-project","service":"vertexai.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+
+*cloudlogging.Handler
+GET /v2/projects/never-created/sinks
+  403 {"error":{"code":403,"message":"Permission denied on resource project never-created.","errors":[{"message":"Permission denied on resource project never-created.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/never-created","service":"logging.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+GET /v2/projects/deleted-project/sinks
+  403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/deleted-project","service":"logging.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+
+*cloudrun.Handler
+GET /v2/projects/never-created/locations/us-central1/services
+  403 {"error":{"code":403,"message":"Permission denied on resource project never-created.","errors":[{"message":"Permission denied on resource project never-created.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/never-created","service":"run.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+GET /v2/projects/deleted-project/locations/us-central1/services
+  403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/deleted-project","service":"run.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+
+*cloudrun.OperationsHandler
+GET /v2/projects/never-created/locations/us-central1/operations
+  403 {"error":{"code":403,"message":"Permission denied on resource project never-created.","errors":[{"message":"Permission denied on resource project never-created.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/never-created","service":"run.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+GET /v2/projects/deleted-project/locations/us-central1/operations
+  403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/deleted-project","service":"run.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+
+*cloudsql.Handler
+POST /v1/projects/never-created/instances/nope/databases
+  403 {"error":{"code":403,"message":"Permission denied on resource project never-created.","errors":[{"message":"Permission denied on resource project never-created.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/never-created","service":"cloudsql.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+POST /v1/projects/deleted-project/instances/nope/databases
+  403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/deleted-project","service":"cloudsql.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+
+*cloudsql.OperationsHandler
+GET /v1/projects/never-created/operations
+  403 {"error":{"code":403,"message":"Permission denied on resource project never-created.","errors":[{"message":"Permission denied on resource project never-created.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/never-created","service":"cloudsql.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+GET /v1/projects/deleted-project/operations
+  403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/deleted-project","service":"cloudsql.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+
+*cloudtasks.Handler
+GET /v2/projects/never-created/locations/us-central1/queues
+  403 {"error":{"code":403,"message":"Permission denied on resource project never-created.","errors":[{"message":"Permission denied on resource project never-created.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/never-created","service":"cloudtasks.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+GET /v2/projects/deleted-project/locations/us-central1/queues
+  403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/deleted-project","service":"cloudtasks.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+
+*composer.Handler
+GET /v1/projects/never-created/locations/us-central1/environments
+  403 {"error":{"code":403,"message":"Permission denied on resource project never-created.","errors":[{"message":"Permission denied on resource project never-created.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/never-created","service":"composer.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+GET /v1/projects/deleted-project/locations/us-central1/environments
+  403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/deleted-project","service":"composer.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+
+*compute.Fallback
+GET /compute/v1/projects/never-created/global/frobs
+  404 {"error":{"code":404,"message":"The resource 'projects/never-created' was not found","errors":[{"message":"The resource 'projects/never-created' was not found","domain":"global","reason":"notFound"}]}}
+GET /compute/v1/projects/deleted-project/global/frobs
+  403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}]}}
+
+*compute.Handler
+GET /compute/v1/projects/never-created/zones/us-central1-a/instances
+  404 {"error":{"code":404,"message":"The resource 'projects/never-created' was not found","errors":[{"message":"The resource 'projects/never-created' was not found","domain":"global","reason":"notFound"}]}}
+GET /compute/v1/projects/deleted-project/zones/us-central1-a/instances
+  403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}]}}
+
+*compute.OperationsHandler
+GET /compute/v1/projects/never-created/global/operations/op-1
+  404 {"error":{"code":404,"message":"The resource 'projects/never-created' was not found","errors":[{"message":"The resource 'projects/never-created' was not found","domain":"global","reason":"notFound"}]}}
+GET /compute/v1/projects/deleted-project/global/operations/op-1
+  403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}]}}
+
+*datacatalog.Handler
+GET /v1/projects/never-created/locations/us-central1/entryGroups
+  403 {"error":{"code":403,"message":"Permission denied on resource project never-created.","errors":[{"message":"Permission denied on resource project never-created.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/never-created","service":"datacatalog.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+GET /v1/projects/deleted-project/locations/us-central1/entryGroups
+  403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/deleted-project","service":"datacatalog.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+
+*dataform.Handler
+POST /v1/projects/never-created/locations/us-central1/repositories?repositoryId=x
+  403 {"error":{"code":403,"message":"Permission denied on resource project never-created.","errors":[{"message":"Permission denied on resource project never-created.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/never-created","service":"artifactregistry.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+POST /v1/projects/deleted-project/locations/us-central1/repositories?repositoryId=x
+  403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/deleted-project","service":"artifactregistry.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+
+*datafusion.Handler
+POST /v1/projects/never-created/locations/us-central1/instances?instanceId=x
+  403 {"error":{"code":403,"message":"Permission denied on resource project never-created.","errors":[{"message":"Permission denied on resource project never-created.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/never-created","service":"securesourcemanager.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+POST /v1/projects/deleted-project/locations/us-central1/instances?instanceId=x
+  403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/deleted-project","service":"securesourcemanager.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+
+*dataplex.Handler
+GET /v1/projects/never-created/locations/us-central1/lakes
+  403 {"error":{"code":403,"message":"Permission denied on resource project never-created.","errors":[{"message":"Permission denied on resource project never-created.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/never-created","service":"dataplex.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+GET /v1/projects/deleted-project/locations/us-central1/lakes
+  403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/deleted-project","service":"dataplex.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+
+*dataproc.Handler
+GET /v1/projects/never-created/regions/us-central1/clusters
+  403 {"error":{"code":403,"message":"Permission denied on resource project never-created.","errors":[{"message":"Permission denied on resource project never-created.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/never-created","service":"dataproc.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+GET /v1/projects/deleted-project/regions/us-central1/clusters
+  403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/deleted-project","service":"dataproc.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+
+*datastream.Handler
+GET /v1/projects/never-created/locations/us-central1/streams
+  403 {"error":{"code":403,"message":"Permission denied on resource project never-created.","errors":[{"message":"Permission denied on resource project never-created.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/never-created","service":"datastream.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+GET /v1/projects/deleted-project/locations/us-central1/streams
+  403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/deleted-project","service":"datastream.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+
+*eventarc.Handler
+GET /v1/projects/never-created/locations/us-central1/triggers
+  403 {"error":{"code":403,"message":"Permission denied on resource project never-created.","errors":[{"message":"Permission denied on resource project never-created.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/never-created","service":"eventarc.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+GET /v1/projects/deleted-project/locations/us-central1/triggers
+  403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/deleted-project","service":"eventarc.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+
+*fcm.Handler
+POST /v1/projects/never-created/messages:send
+  403 {"error":{"code":403,"message":"Permission denied on resource project never-created.","errors":[{"message":"Permission denied on resource project never-created.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/never-created","service":"fcm.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+POST /v1/projects/deleted-project/messages:send
+  403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/deleted-project","service":"fcm.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+
+*filestore.Handler
+GET /v1/projects/never-created/locations/us-central1-a/instances
+  403 {"error":{"code":403,"message":"Permission denied on resource project never-created.","errors":[{"message":"Permission denied on resource project never-created.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/never-created","service":"filestore.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+GET /v1/projects/deleted-project/locations/us-central1-a/instances
+  403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/deleted-project","service":"filestore.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+
+*firestore.AdminHandler
+GET /v1/projects/never-created/databases
+  403 {"error":{"code":403,"message":"Permission denied on resource project never-created.","errors":[{"message":"Permission denied on resource project never-created.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/never-created","service":"firestore.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+GET /v1/projects/deleted-project/databases
+  403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/deleted-project","service":"firestore.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+
+*firestore.Handler
+GET /v1/projects/never-created/locations/us-central1/supportedDatabaseFlags
+  403 {"error":{"code":403,"message":"Permission denied on resource project never-created.","errors":[{"message":"Permission denied on resource project never-created.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/never-created","service":"firestore.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+GET /v1/projects/deleted-project/locations/us-central1/supportedDatabaseFlags
+  403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/deleted-project","service":"firestore.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+
+*firestore.OperationsHandler
+GET /v1/projects/never-created/databases/db/operations/op-1
+  403 {"error":{"code":403,"message":"Permission denied on resource project never-created.","errors":[{"message":"Permission denied on resource project never-created.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/never-created","service":"firestore.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+GET /v1/projects/deleted-project/databases/db/operations/op-1
+  403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/deleted-project","service":"firestore.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+
+*gke.Handler
+GET /v1/projects/never-created/locations/us-central1/clusters
+  403 {"error":{"code":403,"message":"Permission denied on resource project never-created.","errors":[{"message":"Permission denied on resource project never-created.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/never-created","service":"container.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+GET /v1/projects/deleted-project/locations/us-central1/clusters
+  403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/deleted-project","service":"container.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+
+*gkebackup.Handler
+GET /v1/projects/never-created/locations/us-central1/backupPlans
+  403 {"error":{"code":403,"message":"Permission denied on resource project never-created.","errors":[{"message":"Permission denied on resource project never-created.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/never-created","service":"gkebackup.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+GET /v1/projects/deleted-project/locations/us-central1/backupPlans
+  403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/deleted-project","service":"gkebackup.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+
+*gkehub.Handler
+GET /v1/projects/never-created/locations/us-central1/memberships
+  403 {"error":{"code":403,"message":"Permission denied on resource project never-created.","errors":[{"message":"Permission denied on resource project never-created.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/never-created","service":"gkehub.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+GET /v1/projects/deleted-project/locations/us-central1/memberships
+  403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/deleted-project","service":"gkehub.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+
+*iam.Handler
+GET /v1/projects/never-created/serviceAccounts
+  403 {"error":{"code":403,"message":"Permission denied on resource project never-created.","errors":[{"message":"Permission denied on resource project never-created.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/never-created","service":"iam.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+GET /v1/projects/deleted-project/serviceAccounts
+  403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/deleted-project","service":"iam.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+
+*kms.Handler
+GET /v1/projects/never-created/locations/us-central1/keyRings
+  403 {"error":{"code":403,"message":"Permission denied on resource project never-created.","errors":[{"message":"Permission denied on resource project never-created.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/never-created","service":"cloudkms.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+GET /v1/projects/deleted-project/locations/us-central1/keyRings
+  403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/deleted-project","service":"cloudkms.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+
+*loadbalancer.Handler
+GET /compute/v1/projects/never-created/global/backendServices
+  404 {"error":{"code":404,"message":"The resource 'projects/never-created' was not found","errors":[{"message":"The resource 'projects/never-created' was not found","domain":"global","reason":"notFound"}]}}
+GET /compute/v1/projects/deleted-project/global/backendServices
+  403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}]}}
+
+*lro.Handler
+GET /v1/projects/never-created/locations/us-central1/operations/nope
+  403 {"error":{"code":403,"message":"Permission denied on resource project never-created.","errors":[{"message":"Permission denied on resource project never-created.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/never-created","service":"lro.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+GET /v1/projects/deleted-project/locations/us-central1/operations/nope
+  403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/deleted-project","service":"lro.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+
+*managedkafka.Handler
+POST /v1/projects/never-created/locations/us-central1/clusters?clusterId=k9
+  403 {"error":{"code":403,"message":"Permission denied on resource project never-created.","errors":[{"message":"Permission denied on resource project never-created.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/never-created","service":"alloydb.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+POST /v1/projects/deleted-project/locations/us-central1/clusters?clusterId=k9
+  403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/deleted-project","service":"alloydb.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+
+*memorystore.Handler
+GET /v1/projects/never-created/locations/us-central1/instances
+  403 {"error":{"code":403,"message":"Permission denied on resource project never-created.","errors":[{"message":"Permission denied on resource project never-created.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/never-created","service":"redis.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+GET /v1/projects/deleted-project/locations/us-central1/instances
+  403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/deleted-project","service":"redis.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+
+*metastore.Handler
+GET /v1/projects/never-created/locations/us-central1/services
+  403 {"error":{"code":403,"message":"Permission denied on resource project never-created.","errors":[{"message":"Permission denied on resource project never-created.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/never-created","service":"metastore.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+GET /v1/projects/deleted-project/locations/us-central1/services
+  403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/deleted-project","service":"metastore.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+
+*monitoring.Handler
+GET /v3/projects/never-created/metricDescriptors
+  403 {"error":{"code":403,"message":"Permission denied on resource project never-created.","errors":[{"message":"Permission denied on resource project never-created.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/never-created","service":"monitoring.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+GET /v3/projects/deleted-project/metricDescriptors
+  403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/deleted-project","service":"monitoring.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+
+*networkconnectivity.Handler
+GET /v1/projects/never-created/locations/global/hubs
+  403 {"error":{"code":403,"message":"Permission denied on resource project never-created.","errors":[{"message":"Permission denied on resource project never-created.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/never-created","service":"networkconnectivity.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+GET /v1/projects/deleted-project/locations/global/hubs
+  403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/deleted-project","service":"networkconnectivity.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+
+*privateca.Handler
+GET /v1/projects/never-created/locations/us-central1/caPools
+  403 {"error":{"code":403,"message":"Permission denied on resource project never-created.","errors":[{"message":"Permission denied on resource project never-created.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/never-created","service":"privateca.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+GET /v1/projects/deleted-project/locations/us-central1/caPools
+  403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/deleted-project","service":"privateca.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+
+*pubsub.Handler
+GET /v1/projects/never-created/topics
+  404 {"error":{"code":404,"message":"Requested project not found or user does not have access to it (project=never-created). Make sure to specify the unique project identifier and not the Google Cloud Console display name.","errors":[{"message":"Requested project not found or user does not have access to it (project=never-created). Make sure to specify the unique project identifier and not the Google Cloud Console display name.","reason":"notFound"}],"status":"NOT_FOUND"}}
+GET /v1/projects/deleted-project/topics
+  404 {"error":{"code":404,"message":"Requested project not found or user does not have access to it (project=deleted-project). Make sure to specify the unique project identifier and not the Google Cloud Console display name.","errors":[{"message":"Requested project not found or user does not have access to it (project=deleted-project). Make sure to specify the unique project identifier and not the Google Cloud Console display name.","reason":"notFound"}],"status":"NOT_FOUND"}}
+
+*scheduler.Handler
+GET /v1/projects/never-created/locations/us-central1/jobs
+  403 {"error":{"code":403,"message":"Permission denied on resource project never-created.","errors":[{"message":"Permission denied on resource project never-created.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/never-created","service":"cloudscheduler.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+GET /v1/projects/deleted-project/locations/us-central1/jobs
+  403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/deleted-project","service":"cloudscheduler.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+
+*secretmanager.Handler
+GET /v1/projects/never-created/secrets
+  403 {"error":{"code":403,"message":"Permission denied on resource project never-created.","errors":[{"message":"Permission denied on resource project never-created.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/never-created","service":"secretmanager.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+GET /v1/projects/deleted-project/secrets
+  403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/deleted-project","service":"secretmanager.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+
+*securesourcemanager.Handler
+POST /v1/projects/never-created/locations/us-central1/instances?instanceId=x
+  403 {"error":{"code":403,"message":"Permission denied on resource project never-created.","errors":[{"message":"Permission denied on resource project never-created.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/never-created","service":"securesourcemanager.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+POST /v1/projects/deleted-project/locations/us-central1/instances?instanceId=x
+  403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/deleted-project","service":"securesourcemanager.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+
+*servicedirectory.Handler
+GET /v1/projects/never-created/locations/us-central1/namespaces
+  403 {"error":{"code":403,"message":"Permission denied on resource project never-created.","errors":[{"message":"Permission denied on resource project never-created.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/never-created","service":"servicedirectory.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+GET /v1/projects/deleted-project/locations/us-central1/namespaces
+  403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/deleted-project","service":"servicedirectory.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+
+*spanner.Handler
+GET /v1/projects/never-created/instances?pageSize=10
+  403 {"error":{"code":403,"message":"Permission denied on resource project never-created.","errors":[{"message":"Permission denied on resource project never-created.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/never-created","service":"spanner.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+GET /v1/projects/deleted-project/instances?pageSize=10
+  403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/deleted-project","service":"spanner.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+
+*vertexai.Handler
+GET /v1/projects/never-created/locations/us-central1/endpoints
+  403 {"error":{"code":403,"message":"Permission denied on resource project never-created.","errors":[{"message":"Permission denied on resource project never-created.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/never-created","service":"vertexai.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+GET /v1/projects/deleted-project/locations/us-central1/endpoints
+  403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/deleted-project","service":"vertexai.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+
+*vpc.Handler
+GET /compute/v1/projects/never-created/global/networks
+  404 {"error":{"code":404,"message":"The resource 'projects/never-created' was not found","errors":[{"message":"The resource 'projects/never-created' was not found","domain":"global","reason":"notFound"}]}}
+GET /compute/v1/projects/deleted-project/global/networks
+  403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}]}}
+
+*vpcaccess.Handler
+GET /v1/projects/never-created/locations/us-central1/connectors
+  403 {"error":{"code":403,"message":"Permission denied on resource project never-created.","errors":[{"message":"Permission denied on resource project never-created.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/never-created","service":"vpcaccess.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+GET /v1/projects/deleted-project/locations/us-central1/connectors
+  403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/deleted-project","service":"vpcaccess.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+
+*workflows.Handler
+GET /v1/projects/never-created/locations/us-central1/workflows
+  403 {"error":{"code":403,"message":"Permission denied on resource project never-created.","errors":[{"message":"Permission denied on resource project never-created.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/never-created","service":"workflows.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+GET /v1/projects/deleted-project/locations/us-central1/workflows
+  403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/deleted-project","service":"workflows.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+
+<nil>
+GET /v1beta1/projects/never-created/locations/us-central1/operations
+  501 {"error":{"code":501,"message":"cloudemu does not implement GET /v1beta1/projects/never-created/locations/us-central1/operations.","errors":[{"message":"cloudemu does not implement GET /v1beta1/projects/never-created/locations/us-central1/operations.","reason":"notImplemented"}],"status":"UNIMPLEMENTED"}}
+GET /v1beta1/projects/deleted-project/locations/us-central1/operations
+  501 {"error":{"code":501,"message":"cloudemu does not implement GET /v1beta1/projects/deleted-project/locations/us-central1/operations.","errors":[{"message":"cloudemu does not implement GET /v1beta1/projects/deleted-project/locations/us-central1/operations.","reason":"notImplemented"}],"status":"UNIMPLEMENTED"}}
+
+buckets
+GET /storage/v1/b?project=never-created
+  400 {"error":{"code":400,"message":"Unknown project id: never-created","errors":[{"message":"Unknown project id: never-created","domain":"global","reason":"invalid"}]}}
+GET /storage/v1/b?project=deleted-project
+  403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}]}}
+GET /storage/v1/b/deleted-bucket
+  403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}]}}
+GET /storage/v1/b/deleted-bucket/o
+  403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}]}}
+
+Resource Manager: get, list and undelete answer for the project themselves
+GET /v3/projects/never-created
+  403 {"error":{"code":403,"message":"The caller does not have permission","errors":[{"message":"The caller does not have permission","reason":"forbidden"}],"status":"PERMISSION_DENIED"}}
+GET /v3/projects/deleted-project
+  200 -
+GET /v1/projects/deleted-project
+  200 -
+GET /v3/projects:search
+  200 -
+GET /v1/projects
+  200 -
+POST /v3/projects/never-created:getIamPolicy
+  403 {"error":{"code":403,"message":"The caller does not have permission","errors":[{"message":"The caller does not have permission","reason":"forbidden"}],"status":"PERMISSION_DENIED"}}
+POST /v3/projects/deleted-project:getIamPolicy
+  403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/deleted-project","service":"cloudresourcemanager.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+POST /v3/projects/never-created:undelete
+  403 {"error":{"code":403,"message":"The caller does not have permission","errors":[{"message":"The caller does not have permission","reason":"forbidden"}],"status":"PERMISSION_DENIED"}}
+POST /v3/projects/deleted-project:undelete
+  200 -

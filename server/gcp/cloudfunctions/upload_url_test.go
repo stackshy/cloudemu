@@ -24,7 +24,7 @@ func TestUploadURLAfterRestore(t *testing.T) {
 
 	ctx := context.Background()
 	eng := newRecordingEngine()
-	src, dst := cloudemu.NewGCP(), cloudemu.NewGCP(config.WithFunctionEngine(eng))
+	src, dst := cloudemu.NewGCP(config.WithGCPProjects("p1")), cloudemu.NewGCP(config.WithGCPProjects("p1"), config.WithFunctionEngine(eng))
 
 	serve := func(p *gcpprovider.Provider) (*httptest.Server, *cloudfunctions2.Service) {
 		ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{CloudFunctions: p.CloudFunctions}))

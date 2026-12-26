@@ -23,7 +23,7 @@ import (
 func newRunWithURL(t *testing.T) (*run.Service, string) {
 	t.Helper()
 
-	cloud := cloudemu.NewGCP(config.WithContainerEngine(nil))
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(project), config.WithContainerEngine(nil))
 	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{
 		CloudRun: cloud.CloudRun, ResourceIAM: cloud.ResourceIAM, Operations: cloud.Operations,
 	}))

@@ -12,6 +12,7 @@ import (
 	pubsubv1 "google.golang.org/api/pubsub/v1"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/gcp/pubsub"
@@ -28,7 +29,7 @@ const (
 func newScopedService(t *testing.T) (*pubsubv1.Service, *pubsub.Handler) {
 	t.Helper()
 
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(project, projA, projB))
 	h := pubsub.New(cloud.PubSub, projA)
 
 	ts := httptest.NewServer(server.MustNew(servetest.OpenGates("gcp"), h))

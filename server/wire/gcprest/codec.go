@@ -34,6 +34,11 @@ func (c Codec) WriteError(w http.ResponseWriter, _ *http.Request, err error) {
 		w = Legacy(w)
 	}
 
+	if denied, ok := cerrors.DetailOf[DeniedConsumer](err); ok {
+		writeProjectDenied(w, denied, cerrors.Message(err))
+		return
+	}
+
 	WriteCErr(w, err)
 }
 

@@ -43,7 +43,7 @@ func TestOperationPollReplaysOrIs404(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			ts := httptest.NewServer(tt.handler(cloudemu.NewGCP(config.WithContainerEngine(nil))))
+			ts := httptest.NewServer(tt.handler(cloudemu.NewGCP(config.WithGCPProjects("demo-project"), config.WithContainerEngine(nil))))
 			t.Cleanup(ts.Close)
 
 			svc, err := run.NewService(context.Background(), option.WithEndpoint(ts.URL), option.WithoutAuthentication())
@@ -86,7 +86,7 @@ func TestOperationPollReplaysOrIs404(t *testing.T) {
 // TestRunOperationsAfterRestore: operations are polled and listed, in creation
 // order, from a server on the restored state.
 func TestRunOperationsAfterRestore(t *testing.T) {
-	src := cloudemu.NewGCP(config.WithContainerEngine(nil))
+	src := cloudemu.NewGCP(config.WithGCPProjects("demo-project"), config.WithContainerEngine(nil))
 	services := runServices(t, src)
 
 	var names []string
@@ -131,7 +131,7 @@ func runServices(t *testing.T, p *gcpprovider.Provider) *run.ProjectsLocationsSe
 func restored(t *testing.T, src *gcpprovider.Provider) *gcpprovider.Provider {
 	t.Helper()
 
-	dst := cloudemu.NewGCP()
+	dst := cloudemu.NewGCP(config.WithGCPProjects("demo-project"))
 
 	from, err := src.SnapshotServices()
 	if err != nil {

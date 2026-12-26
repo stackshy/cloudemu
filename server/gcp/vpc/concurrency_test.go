@@ -14,6 +14,7 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -30,7 +31,7 @@ const (
 func frontEnds(t *testing.T, n int) []*computev1.Service {
 	t.Helper()
 
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects(testProject))
 	out := make([]*computev1.Service, 0, n)
 
 	for range n {

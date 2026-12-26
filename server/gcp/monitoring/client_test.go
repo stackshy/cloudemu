@@ -13,6 +13,7 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpmonitoring "github.com/stackshy/cloudemu/v2/providers/gcp/monitoring"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
@@ -62,7 +63,7 @@ func testCondition() *monitoring.Condition {
 // RunInstances must be readable via timeSeries.list (was 501: the only wire
 // read path for every metric).
 func TestTimeSeriesListAutoMetrics(t *testing.T) {
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects("p1"))
 
 	if _, err := cloudP.GCE.RunInstances(context.Background(),
 		computedriver.InstanceConfig{ImageID: "debian-12", InstanceType: "e2-medium"}, 1); err != nil {
@@ -113,7 +114,7 @@ func TestTimeSeriesListAutoMetrics(t *testing.T) {
 // TestTimeSeriesCreate guards the BLOCKER: custom-metric ingestion via
 // timeSeries.create (was 501), and that the ingested point reads back.
 func TestTimeSeriesCreate(t *testing.T) {
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects("p1"))
 	srv := gcpserver.New(gcpserver.Drivers{Monitoring: cloudP.CloudMonitoring})
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
@@ -159,7 +160,7 @@ func TestTimeSeriesCreate(t *testing.T) {
 // TestMetricDescriptors guards the HIGH finding: metricDescriptors list/get/
 // create (was 501).
 func TestMetricDescriptors(t *testing.T) {
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects("p1"))
 	srv := gcpserver.New(gcpserver.Drivers{Monitoring: cloudP.CloudMonitoring})
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
@@ -211,7 +212,7 @@ func TestMetricDescriptors(t *testing.T) {
 // TestNotificationChannels guards the HIGH finding: notificationChannels
 // create/list/get (was 501) so alert policies can reference real channels.
 func TestNotificationChannels(t *testing.T) {
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects("p1"))
 	srv := gcpserver.New(gcpserver.Drivers{Monitoring: cloudP.CloudMonitoring})
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
@@ -264,7 +265,7 @@ func TestNotificationChannels(t *testing.T) {
 // two policies with the same displayName must not collapse (opaque numeric id),
 // and creationRecord / condition names must be populated.
 func TestAlertPolicyOpaqueIDAndRecords(t *testing.T) {
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects("p1"))
 	srv := gcpserver.New(gcpserver.Drivers{Monitoring: cloudP.CloudMonitoring})
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
@@ -314,7 +315,7 @@ func TestAlertPolicyOpaqueIDAndRecords(t *testing.T) {
 // TestAlertPolicyPatch guards the patch finding: alertPolicies.patch edits a
 // policy (was POST/GET/DELETE only), applying only the masked field.
 func TestAlertPolicyPatch(t *testing.T) {
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects("p1"))
 	srv := gcpserver.New(gcpserver.Drivers{Monitoring: cloudP.CloudMonitoring})
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
@@ -353,7 +354,7 @@ func TestAlertPolicyPatch(t *testing.T) {
 // preserving the alarm's current state/history; an unrelated patch (displayName)
 // must leave the channels untouched.
 func TestAlertPolicyPatchResyncsChannels(t *testing.T) {
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects("p1"))
 	srv := gcpserver.New(gcpserver.Drivers{Monitoring: cloudP.CloudMonitoring})
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
@@ -463,7 +464,7 @@ func equalStrings(a, b []string) bool {
 func newMonServer(t *testing.T) (*monitoring.Service, *httptest.Server) {
 	t.Helper()
 
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects("p1"))
 	srv := gcpserver.New(gcpserver.Drivers{Monitoring: cloudP.CloudMonitoring})
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)

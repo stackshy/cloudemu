@@ -128,6 +128,7 @@ cmd/cloudemu:TestServeStateRoundTrip/admin-restore/gcp/operation/servicenetworki
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/gcp/operation/spanner
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/gcp/operation/sql
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/gcp/privateca/pool+authority+certificate
+cmd/cloudemu:TestServeStateRoundTrip/admin-restore/gcp/project/delete-requested
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/gcp/pubsub/ack-id-after-restore
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/gcp/pubsub/dead-letter
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/gcp/pubsub/schema
@@ -204,6 +205,7 @@ cmd/cloudemu:TestServeStateRoundTrip/crash/gcp/operation/servicenetworking
 cmd/cloudemu:TestServeStateRoundTrip/crash/gcp/operation/spanner
 cmd/cloudemu:TestServeStateRoundTrip/crash/gcp/operation/sql
 cmd/cloudemu:TestServeStateRoundTrip/crash/gcp/privateca/pool+authority+certificate
+cmd/cloudemu:TestServeStateRoundTrip/crash/gcp/project/delete-requested
 cmd/cloudemu:TestServeStateRoundTrip/crash/gcp/pubsub/ack-id-after-restore
 cmd/cloudemu:TestServeStateRoundTrip/crash/gcp/pubsub/dead-letter
 cmd/cloudemu:TestServeStateRoundTrip/crash/gcp/pubsub/schema
@@ -280,6 +282,7 @@ cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/gcp/operation/service
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/gcp/operation/spanner
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/gcp/operation/sql
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/gcp/privateca/pool+authority+certificate
+cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/gcp/project/delete-requested
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/gcp/pubsub/ack-id-after-restore
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/gcp/pubsub/dead-letter
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/gcp/pubsub/schema
@@ -356,6 +359,7 @@ cmd/cloudemu:TestServeStateRoundTrip/graceful/gcp/operation/servicenetworking
 cmd/cloudemu:TestServeStateRoundTrip/graceful/gcp/operation/spanner
 cmd/cloudemu:TestServeStateRoundTrip/graceful/gcp/operation/sql
 cmd/cloudemu:TestServeStateRoundTrip/graceful/gcp/privateca/pool+authority+certificate
+cmd/cloudemu:TestServeStateRoundTrip/graceful/gcp/project/delete-requested
 cmd/cloudemu:TestServeStateRoundTrip/graceful/gcp/pubsub/ack-id-after-restore
 cmd/cloudemu:TestServeStateRoundTrip/graceful/gcp/pubsub/dead-letter
 cmd/cloudemu:TestServeStateRoundTrip/graceful/gcp/pubsub/schema
@@ -432,6 +436,7 @@ cmd/cloudemu:TestServeStateRoundTrip/rewind/gcp/operation/servicenetworking
 cmd/cloudemu:TestServeStateRoundTrip/rewind/gcp/operation/spanner
 cmd/cloudemu:TestServeStateRoundTrip/rewind/gcp/operation/sql
 cmd/cloudemu:TestServeStateRoundTrip/rewind/gcp/privateca/pool+authority+certificate
+cmd/cloudemu:TestServeStateRoundTrip/rewind/gcp/project/delete-requested
 cmd/cloudemu:TestServeStateRoundTrip/rewind/gcp/pubsub/ack-id-after-restore
 cmd/cloudemu:TestServeStateRoundTrip/rewind/gcp/pubsub/dead-letter
 cmd/cloudemu:TestServeStateRoundTrip/rewind/gcp/pubsub/schema

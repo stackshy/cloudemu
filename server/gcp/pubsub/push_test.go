@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/providers/gcp"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
@@ -34,7 +35,7 @@ type pushBody struct {
 func newServerWithFunctions(t *testing.T) (*httptest.Server, *gcp.Provider) {
 	t.Helper()
 
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(project))
 	srv := httptest.NewServer(gcpserver.New(gcpserver.Drivers{
 		PubSub:         cloud.PubSub,
 		CloudFunctions: cloud.CloudFunctions,

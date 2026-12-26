@@ -477,6 +477,9 @@ it through the cloud's API, and save it again.
   or move it away and start empty. A file of a newer format stops start the same
   way, and an admin restore or `cloudemu snapshot load` of another format answers
   with the same error.
+- A GCP project has to exist, also after a restore. A state file saved when any
+  project id was accepted keeps its resources, but the projects it does not hold
+  must be created or named with `--gcp-project` before their resources can be read.
 - The golden state `cmd/cloudemu/testdata/state_golden.json` holds every state
   row's resources in format 6, and `TestGoldenStateRestores` restores it on every
   run, with its times moved from `meta.createdAt` to now so nothing in it has

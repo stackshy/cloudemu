@@ -23,7 +23,7 @@ import (
 // the server clock, not the wall clock.
 func TestTimeCreatedFollowsClock(t *testing.T) {
 	fc := config.NewFakeClock(time.Date(2022, 6, 7, 8, 9, 10, 0, time.UTC))
-	cloud := cloudemu.NewGCP(config.WithClock(fc))
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("p1"), config.WithClock(fc))
 	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{Storage: cloud.GCS, PubSub: cloud.PubSub, Clock: fc}))
 	t.Cleanup(ts.Close)
 

@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	resourceiamdriver "github.com/stackshy/cloudemu/v2/services/resourceiam/driver"
 )
@@ -14,7 +15,7 @@ import (
 func TestGCPResourceIAMPoliciesSurviveRestore(t *testing.T) {
 	const res = "projects/p/datasets/d"
 
-	src := cloudemu.NewGCP()
+	src := cloudemu.NewGCP(config.WithGCPProjects("p"))
 
 	if _, err := src.ResourceIAM.SetIamPolicy(t.Context(), res, resourceiamdriver.Policy{
 		Bindings: []resourceiamdriver.Binding{{Role: "roles/viewer", Members: []string{"user:a@x.com"}}},
@@ -30,7 +31,7 @@ func TestGCPResourceIAMPoliciesSurviveRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	dst := cloudemu.NewGCP()
+	dst := cloudemu.NewGCP(config.WithGCPProjects("p"))
 	roundTrip(t, "gcp", snapServices(t, src), snapServices(t, dst))
 
 	got, err := dst.ResourceIAM.GetIamPolicy(t.Context(), res)

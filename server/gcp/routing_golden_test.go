@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	"github.com/stackshy/cloudemu/v2/server"
@@ -63,7 +64,7 @@ func goldenSeed(t *testing.T, srv *server.Server) {
 // goldenDrivers returns the GCP drivers the way serve wires them: with the
 // shared Kubernetes data plane and an admin token.
 func goldenDrivers() gcpserver.Drivers {
-	d := gcpserver.DriversFrom(cloudemu.NewGCP())
+	d := gcpserver.DriversFrom(cloudemu.NewGCP(config.WithGCPProjects("demo")))
 	d.K8sAPI = kubernetes.NewAPIServer()
 	d.AdminToken = "routing-golden-admin-token"
 

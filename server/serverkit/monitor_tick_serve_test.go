@@ -45,7 +45,7 @@ func startTickServe(t *testing.T, provider string, tick time.Duration) *tickServ
 		Host:         "127.0.0.1",
 		Ports:        map[string]string{provider: "0"},
 		TickInterval: tick,
-		BaseOptions:  []config.Option{config.WithClock(clock)},
+		BaseOptions:  []config.Option{config.WithClock(clock), config.WithGCPProjects("p1")},
 
 		AzureSubscriptions: []string{"00000000-0000-0000-0000-000000000000"},
 		Out:                io.Discard,

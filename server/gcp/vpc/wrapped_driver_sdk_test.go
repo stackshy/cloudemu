@@ -22,7 +22,7 @@ import (
 // the chain, and must take its faults.
 func TestWrappedDriverKeepsGCPCollections(t *testing.T) {
 	engine := chaos.New(config.RealClock{})
-	cloudP := cloudemu.NewGCP(config.WithInterceptors(engine))
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects(testProject), config.WithInterceptors(engine))
 
 	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{Networking: cloudP.VPC, Compute: cloudP.GCE, Operations: cloudP.Operations}))
 	t.Cleanup(ts.Close)

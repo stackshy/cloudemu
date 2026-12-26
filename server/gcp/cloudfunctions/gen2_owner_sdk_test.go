@@ -15,6 +15,7 @@ import (
 	run "google.golang.org/api/run/v2"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/persist"
 	"github.com/stackshy/cloudemu/v2/persist/persisttest"
 	gcpprov "github.com/stackshy/cloudemu/v2/providers/gcp"
@@ -92,7 +93,7 @@ func TestSDKGen2LeavesOtherOwnersServiceAlone(t *testing.T) {
 
 func TestSDKGen2SurvivesRestartAndAdoptsService(t *testing.T) {
 	ctx := context.Background()
-	src := cloudemu.NewGCP()
+	src := cloudemu.NewGCP(config.WithGCPProjects("demo"))
 	fns, _, ts := serveFunctionsAndRun(t, src)
 	name := runParent + "/functions/kept"
 
@@ -210,7 +211,7 @@ func TestSDKV1ListFirstGenOnly(t *testing.T) {
 }
 
 func TestSDKGen2RunSideEffects(t *testing.T) {
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("demo"))
 	fns, runs, ts := serveFunctionsAndRun(t, cloud)
 	ctx := context.Background()
 	long := "f" + strings.Repeat("a", 62)
@@ -309,7 +310,7 @@ func TestSDKGen2ServiceNameTakenInAnotherRegion(t *testing.T) {
 func restored(t *testing.T, src *gcpprov.Provider) *gcpprov.Provider {
 	t.Helper()
 
-	dst := cloudemu.NewGCP()
+	dst := cloudemu.NewGCP(config.WithGCPProjects("demo"))
 
 	from, err := src.SnapshotServices()
 	if err != nil {

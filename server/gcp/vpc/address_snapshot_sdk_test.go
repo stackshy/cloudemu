@@ -10,6 +10,7 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/gcp"
@@ -40,7 +41,7 @@ func serveGCPNet(t *testing.T, cloudP *gcp.Provider) *computev1.Service {
 // allocator does not hand a restored address's IP out again.
 func TestSDKAddressLabelsSurviveSnapshotRestore(t *testing.T) {
 	ctx := context.Background()
-	src := cloudemu.NewGCP()
+	src := cloudemu.NewGCP(config.WithGCPProjects(testProject))
 	svc := serveGCPNet(t, src)
 
 	if _, err := svc.GlobalAddresses.Insert(testProject, &computev1.Address{Name: "psa-range"}).Context(ctx).Do(); err != nil {
@@ -68,7 +69,7 @@ func TestSDKAddressLabelsSurviveSnapshotRestore(t *testing.T) {
 		t.Fatalf("Snapshot: %v", err)
 	}
 
-	dst := cloudemu.NewGCP()
+	dst := cloudemu.NewGCP(config.WithGCPProjects(testProject))
 	if err := dst.VPC.Restore(ctx, data); err != nil {
 		t.Fatalf("Restore: %v", err)
 	}

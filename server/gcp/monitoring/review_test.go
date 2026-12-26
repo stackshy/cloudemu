@@ -14,6 +14,7 @@ import (
 	monitoring "google.golang.org/api/monitoring/v3"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
@@ -34,7 +35,7 @@ func listSeries(t *testing.T, svc *monitoring.Service, project, filter string) [
 
 func TestEmittedMetricsHaveTheirMonitoredResource(t *testing.T) {
 	ctx := context.Background()
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects("p"))
 	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{Monitoring: cloudP.CloudMonitoring}))
 	t.Cleanup(ts.Close)
 
@@ -322,7 +323,7 @@ func TestDistributionAlignersAndRegexFilter(t *testing.T) {
 // Writing 200 series on top of a long history must not rescan it per series.
 func TestManySeriesOnLongHistory(t *testing.T) {
 	ctx := context.Background()
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects("p"))
 	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{Monitoring: cloudP.CloudMonitoring}))
 	t.Cleanup(ts.Close)
 

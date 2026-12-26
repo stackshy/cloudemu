@@ -10,6 +10,7 @@ import (
 	file "google.golang.org/api/file/v1"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/persist"
 	"github.com/stackshy/cloudemu/v2/persist/persisttest"
 	gcpprovider "github.com/stackshy/cloudemu/v2/providers/gcp"
@@ -33,7 +34,7 @@ func restoredServer(t *testing.T, p *gcpprovider.Provider) *httptest.Server {
 		t.Fatalf("export: %v", err)
 	}
 
-	fresh := cloudemu.NewGCP()
+	fresh := cloudemu.NewGCP(config.WithGCPProjects("demo"))
 	freshServices, err := fresh.SnapshotServices()
 	if err != nil {
 		t.Fatal(err)
@@ -55,7 +56,7 @@ func restoredServer(t *testing.T, p *gcpprovider.Provider) *httptest.Server {
 // Memorystore shares the instances path.
 func TestFilestoreSurvivesProviderRestore(t *testing.T) {
 	ctx := context.Background()
-	p := cloudemu.NewGCP()
+	p := cloudemu.NewGCP(config.WithGCPProjects("demo"))
 
 	ts := httptest.NewServer(gcpserver.NewFromProvider(p))
 	t.Cleanup(ts.Close)
@@ -99,7 +100,7 @@ func TestFilestoreSurvivesProviderRestore(t *testing.T) {
 // from the first one, and a delete's response is empty.
 func TestFilestoreOperationAfterRestore(t *testing.T) {
 	ctx := t.Context()
-	p := cloudemu.NewGCP()
+	p := cloudemu.NewGCP(config.WithGCPProjects("demo"))
 
 	ts := httptest.NewServer(gcpserver.NewFromProvider(p))
 	t.Cleanup(ts.Close)

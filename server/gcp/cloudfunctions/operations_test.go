@@ -11,6 +11,7 @@ import (
 	cloudfunctions2 "google.golang.org/api/cloudfunctions/v2"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 )
 
 // TestGapicGen2OperationResume pins GCF-04: a functions/apiv2 client that
@@ -55,7 +56,7 @@ func TestGapicGen2OperationResume(t *testing.T) {
 // polled from a server on the restored state, with the same answer.
 func TestFunctionsOperationsAfterRestore(t *testing.T) {
 	ctx := context.Background()
-	src := cloudemu.NewGCP()
+	src := cloudemu.NewGCP(config.WithGCPProjects("demo"))
 	fns, _, ts := serveFunctionsAndRun(t, src)
 
 	gen1, err := v1Client(t, ts.URL).Projects.Locations.Functions.Create(runParent, &cloudfunctions.CloudFunction{

@@ -48,10 +48,7 @@ func TestCLI(t *testing.T) {
 		{Name: "CL5", Leg: servetest.LegGCP, Run: cliGcloud},
 		{Name: "CL5/storage-ls-missing", Leg: servetest.LegGCP, Run: cliGcloudMissingBucket},
 		{Name: "CL5/disk-delete-attached", Leg: servetest.LegGCP, Run: cliGcloudDeleteAttachedDisk},
-		{
-			Name: "CL5/topic-unknown-project", Leg: servetest.LegGCP, Run: cliGcloudTopicUnknownProject,
-			Gap: &servetest.Gap{Issues: []string{"D3"}, Symptom: "Created topic"},
-		},
+		{Name: "CL5/topic-unknown-project", Leg: servetest.LegGCP, Run: cliGcloudTopicUnknownProject},
 	})
 }
 
@@ -239,7 +236,10 @@ func TestCLIRestart(t *testing.T) {
 			// gcloud has no endpoint override for budgets, so the row uses a
 			// project link; TestServeStateRoundTrip covers the budget.
 			name: "gcloud-billing-project", leg: servetest.LegGCP, tools: []string{"gcloud"},
-			before: [][]string{{"gcloud", "billing", "projects", "link", "cli-billing", "--billing-account=012345-567890-ABCDEF"}},
+			before: [][]string{
+				{"gcloud", "projects", "create", "cli-billing", "--no-enable-cloud-apis"},
+				{"gcloud", "billing", "projects", "link", "cli-billing", "--billing-account=012345-567890-ABCDEF"},
+			},
 			after: [][]string{{
 				"gcloud", "billing", "projects", "describe", "cli-billing", "--format=value(billingAccountName,billingEnabled)",
 			}},

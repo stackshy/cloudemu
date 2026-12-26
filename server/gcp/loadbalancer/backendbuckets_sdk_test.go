@@ -13,6 +13,7 @@ import (
 	"google.golang.org/api/iterator"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -24,7 +25,7 @@ const gcsBucket = "static-assets"
 func newCDNServer(t *testing.T, buckets ...string) *httptest.Server {
 	t.Helper()
 
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects(testProject, "p-a", "p-b", "producer-proj"))
 
 	for _, b := range buckets {
 		if err := cloudP.GCS.CreateBucket(context.Background(), b); err != nil {

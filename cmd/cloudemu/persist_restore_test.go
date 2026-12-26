@@ -158,7 +158,7 @@ func restoreStoppedProviders(t *testing.T, on servetest.Option) error {
 		return err
 	}
 
-	if err := gcpStorage(t, src).Bucket("p14-bucket").Create(ctx, "demo-project", nil); err != nil {
+	if err := gcpStorage(t, src).Bucket("p14-bucket").Create(ctx, defaultProject, nil); err != nil {
 		return err
 	}
 
@@ -632,7 +632,7 @@ func sameBodyStoredOnce(t *testing.T) error {
 	}
 
 	gcs := gcpStorage(t, inst).Bucket(sameBodyBucket)
-	if err := gcs.Create(ctx, "demo-project", nil); err != nil {
+	if err := gcs.Create(ctx, defaultProject, nil); err != nil {
 		return err
 	}
 

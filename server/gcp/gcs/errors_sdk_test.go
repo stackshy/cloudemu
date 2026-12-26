@@ -51,7 +51,7 @@ func injectedAttrs(t *testing.T, code cerrors.Code, status int, want string) err
 	inj := inject.NewInjector()
 	inj.Set(inject.Rule{Native: "gcs"}, cerrors.New(code, "injected fault"), inject.Always{})
 
-	cloud := cloudemu.NewGCP(config.WithInterceptors(inj))
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("p1"), config.WithInterceptors(inj))
 	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{Storage: cloud.GCS}))
 	t.Cleanup(ts.Close)
 

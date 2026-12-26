@@ -1,9 +1,8 @@
 // Package resourcemanager holds the Cloud Resource Manager project records.
 // The operations of project changes go to the provider's operation registry.
 //
-// A project id nobody created is implicit: it reads ACTIVE, because every
-// other GCP service in the emulator accepts any project id. A lifecycle change
-// on an implicit project stores it so the change sticks.
+// A project exists once it is created. The provider's own project, the ones of
+// config.WithGCPProjects and the public image projects exist from the start.
 package resourcemanager
 
 import (
@@ -19,15 +18,17 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 	"github.com/stackshy/cloudemu/v2/services/resourcemanager/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
 	// numberBase seeds generated project numbers so they look like real
-	// 12-digit numbers and never collide with the implicit project's number.
+	// 12-digit numbers and never collide with a preset project's number.
 	numberBase = 549260000000
 )
 
@@ -39,17 +40,24 @@ type state struct {
 
 // Mock is the project store.
 type Mock struct {
-	clock config.Clock
-	ops   opdriver.Store
+	opts    *config.Options
+	clock   config.Clock
+	ops     opdriver.Store
+	members *containers.Registry
 
 	mu sync.RWMutex
 	st state
 }
 
-// New returns an empty store that stamps projects with clock and keeps the
-// operations of project changes in ops.
-func New(clock config.Clock, ops opdriver.Store) *Mock {
-	return &Mock{clock: clock, ops: ops, st: newState()}
+// New returns a store that holds the projects of o and keeps the operations of
+// project changes in ops.
+func New(o *config.Options, ops opdriver.Store) *Mock {
+	m := &Mock{
+		opts: o, clock: o.Clock, ops: ops, members: containers.NewRegistry(containers.SoftDelete), st: newState(),
+	}
+	m.addPresets(&m.st)
+
+	return m
 }
 
 func newState() state {
@@ -82,15 +90,28 @@ func copyProject(p *driver.Project) *driver.Project {
 	return &cp
 }
 
-func (m *Mock) implicit(id string) *driver.Project {
-	t := m.clock.Now()
+// lookup resolves an id or a project number of a project that exists. Caller
+// holds the lock.
+func (m *Mock) lookup(idOrNumber string) (*driver.Project, error) {
+	p := m.stored(idOrNumber)
+	if p == nil {
+		p = imageProject(idOrNumber)
+	}
 
-	return &driver.Project{ID: id, Number: driver.ImplicitProjectNumber, Name: id, State: driver.StateActive, Created: t, Updated: t}
+	if p == nil || m.expired(p) {
+		return nil, driver.ProjectNotFound(idOrNumber)
+	}
+
+	return p, nil
 }
 
-// lookup resolves an id or a project number. Caller holds the lock.
-func (m *Mock) lookup(idOrNumber string) *driver.Project {
+func (m *Mock) stored(idOrNumber string) *driver.Project {
 	if p, ok := m.st.Projects[idOrNumber]; ok {
+		return p
+	}
+
+	// A saved project can share the number of the provider's own, which goes first.
+	if p := m.st.Projects[m.opts.ProjectID]; p != nil && p.Number == idOrNumber {
 		return p
 	}
 
@@ -100,15 +121,20 @@ func (m *Mock) lookup(idOrNumber string) *driver.Project {
 		}
 	}
 
-	return m.implicit(idOrNumber)
+	return nil
 }
 
-// GetProject returns the project, synthesizing an ACTIVE one for an unknown id.
+// GetProject returns the project, also while it is pending deletion.
 func (m *Mock) GetProject(_ context.Context, id string) (*driver.Project, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	return copyProject(m.lookup(id)), nil
+	p, err := m.lookup(id)
+	if err != nil {
+		return nil, err
+	}
+
+	return copyProject(p), nil
 }
 
 // GetAncestry returns the project and its parent, bottom up.
@@ -116,7 +142,11 @@ func (m *Mock) GetAncestry(_ context.Context, id string) ([]driver.ResourceID, e
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	p := m.lookup(id)
+	p, err := m.lookup(id)
+	if err != nil {
+		return nil, err
+	}
+
 	out := []driver.ResourceID{{Type: "project", ID: p.ID}}
 
 	if p.Parent != nil {
@@ -127,24 +157,25 @@ func (m *Mock) GetAncestry(_ context.Context, id string) ([]driver.ResourceID, e
 }
 
 // NumberForID returns the project number of id, for the services that name a
-// project by its number.
+// project by its number, or "" when there is no such project.
 func (m *Mock) NumberForID(id string) string {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	return m.lookup(id).Number
+	if p := m.stored(id); p != nil {
+		return p.Number
+	}
+
+	return ""
 }
 
 // IDForNumber returns the ID of a stored project with the given project number.
-// Implicit projects are not stored and are not matched here.
 func (m *Mock) IDForNumber(number string) (string, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	for _, p := range m.st.Projects {
-		if p.Number == number {
-			return p.ID, true
-		}
+	if p := m.stored(number); p != nil && p.Number == number {
+		return p.ID, true
 	}
 
 	return "", false
@@ -158,7 +189,7 @@ func (m *Mock) CreateProject(_ context.Context, in *driver.CreateProjectInput) (
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if _, ok := m.st.Projects[in.ID]; ok {
+	if _, ok := m.st.Projects[in.ID]; ok || imageProject(in.ID) != nil {
 		return nil, cerrors.New(cerrors.AlreadyExists, "project "+in.ID+" already exists")
 	}
 
@@ -176,16 +207,6 @@ func (m *Mock) CreateProject(_ context.Context, in *driver.CreateProjectInput) (
 	m.st.Projects[in.ID] = copyProject(p)
 
 	return copyProject(p), nil
-}
-
-// materialize stores the implicit project so a lifecycle change can stick.
-func (m *Mock) materialize(id string) *driver.Project {
-	p := m.lookup(id)
-	if _, ok := m.st.Projects[p.ID]; !ok {
-		m.st.Projects[p.ID] = p
-	}
-
-	return p
 }
 
 // UpdateProject changes the name and labels of an ACTIVE project.
@@ -215,7 +236,11 @@ func (m *Mock) change(id string, apply func(*driver.Project)) (*driver.Project, 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	p := m.materialize(id)
+	p, err := m.mutable(id)
+	if err != nil {
+		return nil, err
+	}
+
 	if p.State != driver.StateActive {
 		return nil, cerrors.New(cerrors.FailedPrecondition, "project "+p.ID+" is not ACTIVE: "+p.State)
 	}
@@ -229,18 +254,21 @@ func (m *Mock) change(id string, apply func(*driver.Project)) (*driver.Project, 
 // DeleteProject moves the project to DELETE_REQUESTED. It is idempotent.
 //
 //cloudemu:operation lro
-func (m *Mock) DeleteProject(_ context.Context, id string) (*driver.Project, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+func (m *Mock) DeleteProject(ctx context.Context, id string) (*driver.Project, error) {
+	var out *driver.Project
 
-	p := m.materialize(id)
-	if p.State == driver.StateActive {
-		p.State = driver.StateDeleteRequested
-		p.Deleted = m.clock.Now()
-		p.Updated = p.Deleted
+	err := m.members.Delete(ctx, scope.Scope{Project: id}, func(st scope.State) error {
+		var err error
+
+		out, err = m.requestDelete(id, st)
+
+		return err
+	})
+	if err != nil {
+		return nil, err
 	}
 
-	return copyProject(p), nil
+	return out, nil
 }
 
 // UndeleteProject restores a DELETE_REQUESTED project to ACTIVE.
@@ -250,7 +278,11 @@ func (m *Mock) UndeleteProject(_ context.Context, id string) (*driver.Project, e
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	p := m.materialize(id)
+	p, err := m.mutable(id)
+	if err != nil {
+		return nil, err
+	}
+
 	if p.State != driver.StateDeleteRequested {
 		return nil, cerrors.New(cerrors.FailedPrecondition, "project "+p.ID+" is not in DELETE_REQUESTED state")
 	}
@@ -293,7 +325,7 @@ func (m *Mock) list(keep func(*driver.Project) bool) []*driver.Project {
 	out := make([]*driver.Project, 0, len(m.st.Projects))
 
 	for _, p := range m.st.Projects {
-		if keep(p) {
+		if !m.expired(p) && keep(p) {
 			out = append(out, copyProject(p))
 		}
 	}
@@ -311,7 +343,8 @@ func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen,
 	return snapshot.Encoded(m.st)
 }
 
-// Restore loads state captured by Snapshot.
+// Restore loads state captured by Snapshot. A preset project the snapshot does
+// not know is added, so the provider's own project always exists.
 func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	st := newState()
 	if err := json.Unmarshal(seg.State, &st); err != nil {
@@ -321,6 +354,8 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	if st.Projects == nil {
 		st.Projects = map[string]*driver.Project{}
 	}
+
+	m.addPresets(&st)
 
 	m.mu.Lock()
 	m.st = st

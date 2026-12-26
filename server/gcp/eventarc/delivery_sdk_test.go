@@ -42,7 +42,7 @@ func newDeliveryEnv(t *testing.T) *deliveryEnv {
 	t.Helper()
 
 	ctx := context.Background()
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(testProject))
 	ts := httptest.NewServer(gcpserver.New(gcpserver.DriversFrom(cloud)))
 	t.Cleanup(ts.Close)
 	t.Cleanup(func() { _ = cloud.PubSub.Close() })
@@ -454,7 +454,7 @@ func (brokenTransport) CreateManagedSubscription(_ context.Context, _, topic, _ 
 // TestTriggerCreateTransportFailure: the client gets the transport's error and
 // no trigger is left.
 func TestTriggerCreateTransportFailure(t *testing.T) {
-	h := eventarcsrv.New(cloudemu.NewGCP().Eventarc, config.RealClock{})
+	h := eventarcsrv.New(cloudemu.NewGCP(config.WithGCPProjects(testProject)).Eventarc, config.RealClock{})
 	h.SetTransport(brokenTransport{})
 
 	ts := httptest.NewServer(h)

@@ -31,7 +31,7 @@ func newServer(t *testing.T) *httptest.Server {
 	t.Helper()
 
 	clock := config.NewFakeClock(time.Date(2026, 9, 6, 12, 0, 0, 0, time.UTC))
-	cloud := cloudemu.NewGCP(config.WithClock(clock))
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(testProject), config.WithClock(clock))
 	srv := gcpserver.New(gcpserver.Drivers{
 		Filestore:   cloud.Filestore,
 		Memorystore: cloud.Memorystore,

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 	ar "google.golang.org/api/artifactregistry/v1"
@@ -23,7 +24,7 @@ const (
 func newARService(t *testing.T) (*ar.Service, crdriver.ContainerRegistry) {
 	t.Helper()
 
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("demo"))
 	srv := gcpserver.New(gcpserver.Drivers{
 		ArtifactRegistry: cloud.ArtifactRegistry, ResourceIAM: cloud.ResourceIAM, Operations: cloud.Operations,
 	})

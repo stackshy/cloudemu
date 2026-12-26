@@ -40,14 +40,8 @@ func TestServeContainers(t *testing.T) {
 		{Name: "aws/container/dependency-errors", Run: awsDependencyErrors},
 		{Name: "azure/container/missing-parent", Run: azureMissingParent},
 		{Name: "azure/container/rg-lists", Run: azureResourceGroupLists},
-		{
-			Name: "gcp/container/never-created-project", Run: gcpNeverCreatedProject,
-			Gap: &servetest.Gap{Issues: []string{"D3"}, Symptom: "answered 200"},
-		},
-		{
-			Name: "gcp/container/pending-deletion", Run: gcpPendingDeletion,
-			Gap: &servetest.Gap{Issues: []string{"D3"}, Symptom: "answered 200"},
-		},
+		{Name: "gcp/container/never-created-project", Run: gcpNeverCreatedProject},
+		{Name: "gcp/container/pending-deletion", Run: gcpPendingDeletion},
 	})
 }
 

@@ -12,6 +12,7 @@ import (
 	"cloud.google.com/go/storage"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	"github.com/stackshy/cloudemu/v2/persist"
 	gcpprovider "github.com/stackshy/cloudemu/v2/providers/gcp"
@@ -25,7 +26,7 @@ func TestResumableAfterRestore(t *testing.T) {
 	const chunk = 256 * 1024
 
 	ctx := context.Background()
-	src := cloudemu.NewGCP()
+	src := cloudemu.NewGCP(config.WithGCPProjects("p1", e2eProject))
 
 	// The address stays the same over the restore, as it does for serve.
 	var backend atomic.Pointer[http.Handler]

@@ -19,6 +19,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -117,7 +118,7 @@ func TestFullServerRealOperationsStillResolveAfterFix(t *testing.T) {
 // which can't be enabled alongside GKE in fullServer (identical REST paths),
 // so it gets its own minimal server via DriversFromWithAlloyDB.
 func TestAlloyDBServerOperationOwnership(t *testing.T) {
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("demo"))
 	srv := gcpserver.New(gcpserver.DriversFromWithAlloyDB(cloud))
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
@@ -248,7 +249,7 @@ func TestFullServerManagedKafkaSharesClustersWithGKE(t *testing.T) {
 // AlloyDB's list survives a Kafka create, and neither service can take an id
 // the other already uses.
 func TestFullServerManagedKafkaSharesClustersWithAlloyDB(t *testing.T) {
-	ts := httptest.NewServer(gcpserver.New(gcpserver.DriversFromWithAlloyDB(cloudemu.NewGCP())))
+	ts := httptest.NewServer(gcpserver.New(gcpserver.DriversFromWithAlloyDB(cloudemu.NewGCP(config.WithGCPProjects("demo")))))
 	t.Cleanup(ts.Close)
 
 	const base = "/v1/projects/demo/locations/us-central1/clusters"

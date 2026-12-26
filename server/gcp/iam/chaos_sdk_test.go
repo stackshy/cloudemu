@@ -21,7 +21,7 @@ func TestChaosWrappedIAMKeepsGCPOperations(t *testing.T) {
 	engine := chaos.New(config.RealClock{})
 	t.Cleanup(engine.Stop)
 
-	cloud := cloudemu.NewGCP(config.WithInterceptors(engine))
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(testProject), config.WithInterceptors(engine))
 	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{IAM: cloud.IAM}))
 	t.Cleanup(ts.Close)
 

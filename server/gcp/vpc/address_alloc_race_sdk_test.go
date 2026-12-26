@@ -15,6 +15,7 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -28,7 +29,7 @@ func newRaceEnv(t *testing.T) *computev1.Service {
 	t.Helper()
 
 	ctx := context.Background()
-	p := cloudemu.NewGCP()
+	p := cloudemu.NewGCP(config.WithGCPProjects(testProject))
 
 	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{Networking: p.VPC, Compute: p.GCE, LB: p.LB, Operations: p.Operations}))
 	t.Cleanup(ts.Close)

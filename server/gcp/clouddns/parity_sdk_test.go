@@ -194,7 +194,7 @@ func newRawDNS(t *testing.T, d dnsdriver.DNS) string {
 }
 
 func TestRoutingZeroValuesAreEmitted(t *testing.T) {
-	base := newRawDNS(t, cloudemu.NewGCP().CloudDNS)
+	base := newRawDNS(t, cloudemu.NewGCP(config.WithGCPProjects(testProject)).CloudDNS)
 	rawCall(t, http.MethodPost, base, `{"name":"z","dnsName":"ex.com."}`)
 
 	for name, policy := range map[string]string{
@@ -256,7 +256,7 @@ func TestWrappedDriverRejectedChangeKeepsRecords(t *testing.T) {
 	engine := chaos.New(config.RealClock{})
 	defer engine.Stop()
 
-	base := newRawDNS(t, cloudemu.NewGCP(config.WithInterceptors(engine)).CloudDNS)
+	base := newRawDNS(t, cloudemu.NewGCP(config.WithGCPProjects(testProject), config.WithInterceptors(engine)).CloudDNS)
 	rawCall(t, http.MethodPost, base, `{"name":"z","dnsName":"ex.com."}`)
 
 	old := `{"name":"a.ex.com.","type":"A","ttl":1,"rrdatas":["1.1.1.1"]}`
@@ -292,7 +292,7 @@ func TestWrappedDriverRejectedChangeKeepsRecords(t *testing.T) {
 // provider as one unit, so a driver that hides that answers 501 and the zone
 // keeps its records.
 func TestPlainDriverChangeNotImplemented(t *testing.T) {
-	d := cloudemu.NewGCP().CloudDNS
+	d := cloudemu.NewGCP(config.WithGCPProjects(testProject)).CloudDNS
 	base := newRawDNS(t, plainDNS{d})
 	rawCall(t, http.MethodPost, base, `{"name":"z","dnsName":"ex.com."}`)
 

@@ -11,6 +11,7 @@ import (
 	"google.golang.org/api/option"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/compat"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
@@ -30,7 +31,7 @@ import (
 // DisableRule) are not routed by the handler and stay amber in the matrix
 // rather than being asserted here.
 func TestEventarcCompat(t *testing.T) {
-	provider := cloudemu.NewGCP()
+	provider := cloudemu.NewGCP(config.WithGCPProjects(compat.GCPProject))
 	sess := compat.BootGCP(t, gcpserver.Drivers{Eventarc: provider.Eventarc, Operations: provider.Operations})
 	ctx := context.Background()
 

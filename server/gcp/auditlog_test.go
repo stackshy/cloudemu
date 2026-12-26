@@ -21,7 +21,7 @@ const auditLogName = "cloudaudit.googleapis.com/activity"
 // auto-recorded as a Cloud Audit Log entry in Cloud Logging, the GCP analogue
 // of AWS CloudTrail LookupEvents reflecting a mutating call.
 func TestAuditLogRecordsMutatingOp(t *testing.T) {
-	p := cloudemu.NewGCP()
+	p := cloudemu.NewGCP(config.WithGCPProjects("demo", "other"))
 	srv := gcpserver.New(gcpserver.DriversFrom(p))
 
 	ts := httptest.NewServer(srv)
@@ -59,7 +59,7 @@ func TestAuditLogRecordsMutatingOp(t *testing.T) {
 // deterministic.
 func TestAuditLogUsesInjectedClock(t *testing.T) {
 	fixed := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
-	p := cloudemu.NewGCP(config.WithClock(config.NewFakeClock(fixed)))
+	p := cloudemu.NewGCP(config.WithGCPProjects("demo", "other"), config.WithClock(config.NewFakeClock(fixed)))
 	srv := gcpserver.New(gcpserver.DriversFrom(p))
 
 	ts := httptest.NewServer(srv)
@@ -90,7 +90,7 @@ func TestAuditLogUsesInjectedClock(t *testing.T) {
 // TestAuditLogSkipsReads verifies a read-only (GET) operation is not recorded:
 // Admin Activity audit logs record writes/deletes/actions, not reads.
 func TestAuditLogSkipsReads(t *testing.T) {
-	p := cloudemu.NewGCP()
+	p := cloudemu.NewGCP(config.WithGCPProjects("demo", "other"))
 	srv := gcpserver.New(gcpserver.DriversFrom(p))
 
 	ts := httptest.NewServer(srv)
@@ -112,7 +112,7 @@ func TestAuditLogSkipsReads(t *testing.T) {
 // TestAuditLogEntryShape checks the entry matches a Cloud Audit Log: severity
 // NOTICE, a protoPayload, a per-service name and the project's own log.
 func TestAuditLogEntryShape(t *testing.T) {
-	p := cloudemu.NewGCP()
+	p := cloudemu.NewGCP(config.WithGCPProjects("demo", "other"))
 	ts := httptest.NewServer(gcpserver.New(gcpserver.DriversFrom(p)))
 	t.Cleanup(ts.Close)
 

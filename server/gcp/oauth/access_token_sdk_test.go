@@ -30,7 +30,7 @@ const (
 func newAuthServer(t *testing.T) (*gcpprovider.Provider, string) {
 	t.Helper()
 
-	p := cloudemu.NewGCP(config.WithProjectID(project), config.WithEnforceAuth())
+	p := cloudemu.NewGCP(config.WithGCPProjects(project), config.WithProjectID(project), config.WithEnforceAuth())
 	d := gcpserver.DriversFrom(p)
 	d.AdminToken = adminToken
 

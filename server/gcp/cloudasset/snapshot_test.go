@@ -51,7 +51,7 @@ func restored(t *testing.T, p *gcp.Provider) *gcp.Provider {
 		t.Fatal(err)
 	}
 
-	fresh := cloudemu.NewGCP()
+	fresh := cloudemu.NewGCP(config.WithGCPProjects("demo"))
 
 	freshServices, err := fresh.SnapshotServices()
 	if err != nil {
@@ -77,7 +77,7 @@ func feedRequest() *cloudasset.CreateFeedRequest {
 // TestFeedSurvivesProviderRestore: a feed made before a provider snapshot
 // reads back the same from a server over the restored provider.
 func TestFeedSurvivesProviderRestore(t *testing.T) {
-	p := cloudemu.NewGCP()
+	p := cloudemu.NewGCP(config.WithGCPProjects("demo"))
 
 	created, err := client(t, p).Feeds.Create("projects/demo", feedRequest()).Context(t.Context()).Do()
 	if err != nil {
@@ -98,7 +98,7 @@ func TestFeedSurvivesProviderRestore(t *testing.T) {
 // TestCreateFeedIDInQuery: Terraform sends the id of a new feed as a query
 // parameter; a create without an id is refused.
 func TestCreateFeedIDInQuery(t *testing.T) {
-	svc := client(t, cloudemu.NewGCP())
+	svc := client(t, cloudemu.NewGCP(config.WithGCPProjects("demo")))
 	req := feedRequest()
 	req.FeedId = ""
 
@@ -119,7 +119,7 @@ func TestCreateFeedIDInQuery(t *testing.T) {
 // reads it under the number Resource Manager reports, for the provider's own
 // project and for a created one.
 func TestFeedByProjectNumber(t *testing.T) {
-	p := cloudemu.NewGCP()
+	p := cloudemu.NewGCP(config.WithGCPProjects("demo"))
 
 	made, err := p.ResourceManager.CreateProject(t.Context(), &rmdriver.CreateProjectInput{ID: "made"})
 	if err != nil {
@@ -145,7 +145,7 @@ func TestFeedByProjectNumber(t *testing.T) {
 // from a server on the restored state, with the assets of the time of the
 // export.
 func TestExportOperationSurvivesProviderRestore(t *testing.T) {
-	p := cloudemu.NewGCP()
+	p := cloudemu.NewGCP(config.WithGCPProjects("demo"))
 	if err := p.GCS.CreateBucket(t.Context(), "exported"); err != nil {
 		t.Fatal(err)
 	}
@@ -185,7 +185,7 @@ func TestChaosReachesCloudAsset(t *testing.T) {
 	engine := chaos.New(config.RealClock{})
 	t.Cleanup(engine.Stop)
 
-	svc := client(t, cloudemu.NewGCP(config.WithInterceptors(engine)))
+	svc := client(t, cloudemu.NewGCP(config.WithGCPProjects("demo"), config.WithInterceptors(engine)))
 	outage := engine.Apply(chaos.ServiceOutage("cloudasset", time.Hour))
 
 	_, createErr := svc.Feeds.Create("projects/demo", feedRequest()).Context(t.Context()).Do()

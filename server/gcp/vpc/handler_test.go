@@ -21,7 +21,7 @@ import (
 // router keeps it across an update.
 func TestCreationTimestampFollowsClock(t *testing.T) {
 	fc := config.NewFakeClock(time.Date(2021, 1, 2, 3, 4, 5, 0, time.UTC))
-	cloudP := cloudemu.NewGCP(config.WithClock(fc))
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects(testProject), config.WithClock(fc))
 	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{
 		Networking: cloudP.VPC, Compute: cloudP.GCE, Clock: fc, Operations: cloudP.Operations,
 	}))

@@ -18,7 +18,7 @@ import (
 // as its readTime.
 func TestListReadTimeFollowsClock(t *testing.T) {
 	fc := config.NewFakeClock(time.Date(2019, 4, 5, 6, 7, 8, 0, time.UTC))
-	cloudP := cloudemu.NewGCP(config.WithClock(fc))
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects("clock-project"), config.WithClock(fc))
 	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{
 		Storage: cloudP.GCS, ResourceDiscovery: cloudP.ResourceDiscovery, CloudAsset: cloudP.CloudAsset, Operations: cloudP.Operations,
 		ProjectID: "clock-project", Clock: fc,

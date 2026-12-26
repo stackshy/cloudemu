@@ -95,7 +95,7 @@ func TestRecordReadErrorIsAnswered(t *testing.T) {
 func TestRecordedOperationSDK(t *testing.T) {
 	ctx := t.Context()
 
-	before := gcp.New()
+	before := gcp.New(config.WithGCPProjects("p"))
 	recordOp(t, before.Operations, opdriver.Start{Service: "redis"})
 
 	seg, err := snapshottest.Take(ctx, before.Operations, snapshot.Options{})
@@ -103,7 +103,7 @@ func TestRecordedOperationSDK(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	p := gcp.New()
+	p := gcp.New(config.WithGCPProjects("p"))
 	if err := p.Operations.Restore(ctx, seg); err != nil {
 		t.Fatal(err)
 	}

@@ -24,7 +24,7 @@ func newClockServer(t *testing.T) (*httptest.Server, *monitoring.Service, *confi
 	t.Helper()
 
 	clk := config.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 10, 0, time.UTC))
-	ts := httptest.NewServer(gcpserver.NewFromProvider(cloudemu.NewGCP(config.WithClock(clk), config.WithProjectID("p1"))))
+	ts := httptest.NewServer(gcpserver.NewFromProvider(cloudemu.NewGCP(config.WithGCPProjects("p1"), config.WithClock(clk), config.WithProjectID("p1"))))
 	t.Cleanup(ts.Close)
 
 	return ts, newClient(t, ts), clk

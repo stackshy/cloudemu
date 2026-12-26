@@ -141,7 +141,7 @@ func mustWire(t *testing.T, h http.Handler, calls []wireCall) {
 func TestPubSubHandlerStateSurvivesRestore(t *testing.T) {
 	const base = "/v1/projects/p1/"
 
-	src := cloudemu.NewGCP()
+	src := cloudemu.NewGCP(config.WithGCPProjects("p1"))
 	srcSrv := gcpserver.NewFromProvider(src)
 
 	mustWire(t, srcSrv, []wireCall{
@@ -176,7 +176,7 @@ func TestPubSubHandlerStateSurvivesRestore(t *testing.T) {
 	}
 
 	t.Run("server before restore", func(t *testing.T) {
-		dst := cloudemu.NewGCP()
+		dst := cloudemu.NewGCP(config.WithGCPProjects("p1"))
 		dstSrv := gcpserver.NewFromProvider(dst)
 		roundTrip(t, "gcp", snapServices(t, src), snapServices(t, dst))
 		assertSameReads(t, srcSrv, dstSrv, reads)
@@ -189,7 +189,7 @@ func TestPubSubHandlerStateSurvivesRestore(t *testing.T) {
 	})
 
 	t.Run("server after restore", func(t *testing.T) {
-		dst := cloudemu.NewGCP()
+		dst := cloudemu.NewGCP(config.WithGCPProjects("p1"))
 		roundTrip(t, "gcp", snapServices(t, src), snapServices(t, dst))
 		assertSameReads(t, srcSrv, gcpserver.NewFromProvider(dst), reads)
 	})
@@ -777,7 +777,9 @@ func azureLeg(w libraryWrite[*azure.Provider]) func(*testing.T, libraryRow) {
 }
 
 func gcpLeg(w libraryWrite[*gcp.Provider]) func(*testing.T, libraryRow) {
-	return libraryLeg("gcp", cloudemu.NewGCP, w)
+	return libraryLeg("gcp", func(opts ...config.Option) *gcp.Provider {
+		return cloudemu.NewGCP(append(opts, config.WithGCPProjects(libProject))...)
+	}, w)
 }
 
 func ociLeg(w libraryWrite[*oci.Provider]) func(*testing.T, libraryRow) {

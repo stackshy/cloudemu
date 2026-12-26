@@ -242,7 +242,7 @@ func TestGCPOperationCapPerParent(t *testing.T) {
 	)
 
 	clock := config.NewFakeClock(time.Date(2025, 6, 1, 12, 0, 0, 0, time.UTC))
-	p := gcp.New(config.WithClock(clock))
+	p := gcp.New(config.WithClock(clock), config.WithGCPProjects("p"))
 	srv := gcpserver.NewFromProvider(p)
 
 	record := func(parent string, n int) string {

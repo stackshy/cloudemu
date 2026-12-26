@@ -11,6 +11,7 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -37,7 +38,7 @@ func newImagesSDKClient(t *testing.T, ts *httptest.Server) *gcpcompute.ImagesCli
 // and diskSizeGb (resolved from the source disk) plus a creationTimestamp,
 // all previously dropped.
 func TestSDKImageSourceDiskFields(t *testing.T) {
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects(testProject))
 	srv := gcpserver.New(gcpserver.Drivers{Compute: cloudP.GCE, Operations: cloudP.Operations})
 
 	ts := httptest.NewServer(srv)
@@ -110,7 +111,7 @@ func TestSDKImageSourceDiskFields(t *testing.T) {
 }
 
 func TestSDKImageRoundTripGCP(t *testing.T) {
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects(testProject))
 	srv := gcpserver.New(gcpserver.Drivers{Compute: cloudP.GCE, Operations: cloudP.Operations})
 
 	ts := httptest.NewServer(srv)

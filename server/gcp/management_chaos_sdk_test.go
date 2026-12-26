@@ -24,7 +24,7 @@ func TestChaosReachesManagementServices(t *testing.T) {
 	engine := chaos.New(config.RealClock{})
 	t.Cleanup(engine.Stop)
 
-	ts := httptest.NewServer(gcpserver.NewFromProvider(cloudemu.NewGCP(config.WithInterceptors(engine))))
+	ts := httptest.NewServer(gcpserver.NewFromProvider(cloudemu.NewGCP(config.WithGCPProjects("chaos-proj"), config.WithInterceptors(engine))))
 	t.Cleanup(ts.Close)
 
 	ctx := context.Background()
@@ -103,7 +103,7 @@ func TestLatencyReachesManagementServices(t *testing.T) {
 	engine := chaos.New(config.RealClock{})
 	t.Cleanup(engine.Stop)
 
-	ts := httptest.NewServer(gcpserver.NewFromProvider(cloudemu.NewGCP(config.WithInterceptors(engine))))
+	ts := httptest.NewServer(gcpserver.NewFromProvider(cloudemu.NewGCP(config.WithGCPProjects("chaos-proj"), config.WithInterceptors(engine))))
 	t.Cleanup(ts.Close)
 
 	projects, err := crm3.NewService(context.Background(), option.WithEndpoint(ts.URL), option.WithoutAuthentication())

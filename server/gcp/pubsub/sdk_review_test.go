@@ -309,7 +309,7 @@ func TestSDKPubSubAvroLargeValidBinary(t *testing.T) {
 // The serve scheduler's Tick forwards a lapsed last attempt with no pull.
 func TestSDKPubSubDeadLetterTick(t *testing.T) {
 	clock := config.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
-	cloud := cloudemu.NewGCP(config.WithClock(clock))
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("demo"), config.WithClock(clock))
 	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{PubSub: cloud.PubSub}))
 	t.Cleanup(ts.Close)
 

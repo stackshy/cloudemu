@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -42,7 +43,7 @@ func TestKMSKeysSurviveRestore(t *testing.T) {
 		sig  = ring + "/cryptoKeys/sig/cryptoKeyVersions/1"
 	)
 
-	src := cloudemu.NewGCP()
+	src := cloudemu.NewGCP(config.WithGCPProjects("p1"))
 	srcSrv := gcpserver.NewFromProvider(src)
 
 	mustWire(t, srcSrv, []wireCall{
@@ -63,7 +64,7 @@ func TestKMSKeysSurviveRestore(t *testing.T) {
 		`{"digest":{"sha256":"` + base64.StdEncoding.EncodeToString(digest[:]) + `"}}`})
 	pubBefore := kmsCall(t, srcSrv, wireCall{http.MethodGet, sig + "/publicKey", ""})
 
-	dst := cloudemu.NewGCP()
+	dst := cloudemu.NewGCP(config.WithGCPProjects("p1"))
 	roundTrip(t, "gcp", snapServices(t, src), snapServices(t, dst))
 	dstSrv := gcpserver.NewFromProvider(dst)
 

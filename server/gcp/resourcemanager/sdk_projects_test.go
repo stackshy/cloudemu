@@ -3,6 +3,7 @@ package resourcemanager_test
 import (
 	"context"
 	"errors"
+	"net/http"
 	"net/http/httptest"
 	"testing"
 
@@ -196,13 +197,15 @@ func TestSDKV1ProjectLifecycle(t *testing.T) {
 	}
 }
 
-// TestUnknownProjectStaysActive guards the implicit-project stance: ids nobody
-// created keep reporting ACTIVE so services that accept any project id work.
-func TestUnknownProjectStaysActive(t *testing.T) {
+// TestUnknownProjectIsRefused: like real GCP, the answer does not tell a project
+// that does not exist from one the caller may not see.
+func TestUnknownProjectIsRefused(t *testing.T) {
 	_, s1 := newV3(t)
 
-	p, err := s1.Projects.Get("never-created").Context(context.Background()).Do()
-	if err != nil || p.LifecycleState != "ACTIVE" {
-		t.Fatalf("get unknown = %+v, %v", p, err)
+	_, err := s1.Projects.Get("never-created").Context(t.Context()).Do()
+
+	var gerr *googleapi.Error
+	if !errors.As(err, &gerr) || gerr.Code != http.StatusForbidden {
+		t.Fatalf("get of an unknown project = %v, want 403", err)
 	}
 }

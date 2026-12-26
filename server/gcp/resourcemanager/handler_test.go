@@ -12,7 +12,9 @@ import (
 	rmprov "github.com/stackshy/cloudemu/v2/providers/gcp/resourcemanager"
 )
 
-func newHandler() *Handler { return New(rmprov.New(config.RealClock{}, nil), resourceiam.New()) }
+func newHandler() *Handler {
+	return New(rmprov.New(config.NewOptions(config.WithProjectID("demo")), nil), resourceiam.New())
+}
 
 // TestGetProject: projects.get reports the project ACTIVE with a number, which
 // Terraform's google_service_networking_connection resolves before it builds

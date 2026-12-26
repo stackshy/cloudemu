@@ -42,7 +42,7 @@ func TestComputeGCESerialPortOutputE2E(t *testing.T) {
 	eng := compute.New()
 	t.Cleanup(func() { _ = eng.Close() })
 
-	cloud := cloudemu.NewGCP(config.WithComputeEngine(eng))
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(gceProject), config.WithComputeEngine(eng))
 	ts := httptest.NewServer(gcpserver.New(gcpserver.DriversFrom(cloud)))
 	t.Cleanup(ts.Close)
 

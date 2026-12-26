@@ -168,7 +168,7 @@ func toProjectResponse(project, host string, st *gcecompute.ProjectSettings) pro
 			{Metric: "SUBNETWORKS", Limit: 100},
 		},
 		SelfLink:              strings.TrimSuffix(host, "/") + "/compute/v1/projects/" + project,
-		DefaultServiceAccount: resourcemanagerdriver.ImplicitProjectNumber + "-compute@developer.gserviceaccount.com",
+		DefaultServiceAccount: resourcemanagerdriver.DefaultProjectNumber + "-compute@developer.gserviceaccount.com",
 		XpnProjectStatus:      xpnProjectNone,
 		DefaultNetworkTier:    st.NetworkTier,
 	}

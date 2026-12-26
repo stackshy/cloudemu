@@ -9,6 +9,7 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/compat"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
@@ -27,7 +28,7 @@ func TestLoadBalancerCompat(t *testing.T) {
 		lbName      = "compat-lb"
 	)
 
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(compat.GCPProject))
 	sess := compat.BootGCP(t, gcpserver.Drivers{LB: cloud.LB, Compute: cloud.GCE, Operations: cloud.Operations})
 	ctx := context.Background()
 
@@ -139,7 +140,7 @@ func TestLoadBalancerCompat(t *testing.T) {
 func TestBackendServiceGetHealth(t *testing.T) {
 	const backendName = "compat-health-backend"
 
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(compat.GCPProject))
 	sess := compat.BootGCP(t, gcpserver.Drivers{LB: cloud.LB, Compute: cloud.GCE, Operations: cloud.Operations})
 	ctx := context.Background()
 

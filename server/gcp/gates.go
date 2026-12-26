@@ -25,9 +25,9 @@ func newGates(d *Drivers, auth *oauth.Authenticator) server.Gates {
 		DefaultAuth:    authBearer,
 		Authenticators: map[server.AuthScheme]server.Authenticator{authBearer: newBearerAuthenticator(auth)},
 		Admit:          server.NoAdmission{},
-		Scope:          newScopeResolver(),
+		Scope:          newScopeResolver(d),
 		Authorize:      server.AuthorizationNotModeled{Deferral: "D1-def-authz"},
-		Containers:     server.NoContainers{},
+		Containers:     newContainerChecker(d),
 		Locks:          server.NoLocks{},
 		Audit:          newAuditor(d),
 	}

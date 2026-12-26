@@ -25,7 +25,7 @@ func TestChaosReachesCloudBilling(t *testing.T) {
 	engine := chaos.New(config.RealClock{})
 	t.Cleanup(engine.Stop)
 
-	ts := httptest.NewServer(gcpserver.NewFromProvider(cloudemu.NewGCP(config.WithInterceptors(engine))))
+	ts := httptest.NewServer(gcpserver.NewFromProvider(cloudemu.NewGCP(config.WithGCPProjects("demo"), config.WithInterceptors(engine))))
 	t.Cleanup(ts.Close)
 
 	svc := newBillingService(t, ts.URL)

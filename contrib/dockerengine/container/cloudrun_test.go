@@ -28,7 +28,7 @@ func TestCloudRunJobE2E(t *testing.T) {
 	eng := container.New()
 	t.Cleanup(func() { _ = eng.Close() })
 
-	cloud := cloudemu.NewGCP(config.WithContainerEngine(eng))
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("my-project"), config.WithContainerEngine(eng))
 	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{CloudRun: cloud.CloudRun}))
 	t.Cleanup(ts.Close)
 

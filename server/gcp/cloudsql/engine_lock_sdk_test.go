@@ -19,7 +19,7 @@ import (
 func TestSDKListWhileEngineRuns(t *testing.T) {
 	ctx := context.Background()
 	rec := &enginetest.Recorder{}
-	cloud := cloudemu.NewGCP(config.WithDatabaseEngine(rec.Database()))
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("demo"), config.WithDatabaseEngine(rec.Database()))
 
 	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{CloudSQL: cloud.CloudSQL}))
 	t.Cleanup(ts.Close)

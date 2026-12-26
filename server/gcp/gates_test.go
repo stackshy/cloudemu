@@ -19,7 +19,7 @@ func TestGuardStagesPerCloudGCP(t *testing.T) {
 		server.StageAdmit:        "server.NoAdmission",
 		server.StageScope:        "gcp.scopeResolver",
 		server.StageAuthorize:    "server.AuthorizationNotModeled",
-		server.StageContainers:   "server.NoContainers",
+		server.StageContainers:   "gcp.containerChecker",
 		server.StageLocks:        "server.NoLocks",
 		"audit":                  "*gcp.auditor",
 	})

@@ -16,7 +16,7 @@ import (
 // way gke-gcloud-auth-plugin does and calls a GKE cluster's data plane with
 // the access token.
 func TestGKEClusterTakesIssuedAccessToken(t *testing.T) {
-	cloud := cloudemu.NewGCP(config.WithProjectID(authProject), config.WithEnforceAuth())
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(authProject), config.WithProjectID(authProject), config.WithEnforceAuth())
 	verifiers := &kubeserver.Verifiers{}
 
 	api := k8s.NewAPIServer()

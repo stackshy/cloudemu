@@ -21,7 +21,7 @@ const parent = "projects/" + project + "/locations/" + location
 func newRun(t *testing.T, eng config.ContainerEngine) *run.Service {
 	t.Helper()
 
-	cloud := cloudemu.NewGCP(config.WithContainerEngine(eng))
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(project), config.WithContainerEngine(eng))
 	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{
 		CloudRun: cloud.CloudRun, ResourceIAM: cloud.ResourceIAM, Operations: cloud.Operations,
 	}))

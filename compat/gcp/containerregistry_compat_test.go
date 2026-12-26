@@ -9,6 +9,7 @@ import (
 	"google.golang.org/api/option"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/compat"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
@@ -24,7 +25,7 @@ import (
 // have no REST surface, so those coverage ops are gaps for GCP and are not
 // asserted here.
 func TestGCPContainerRegistryCompat(t *testing.T) {
-	provider := cloudemu.NewGCP()
+	provider := cloudemu.NewGCP(config.WithGCPProjects(compat.GCPProject))
 	sess := compat.BootGCP(t, gcpserver.Drivers{ArtifactRegistry: provider.ArtifactRegistry, Operations: provider.Operations})
 	ctx := context.Background()
 
@@ -134,7 +135,7 @@ func TestArtifactRegistryPackageVersionDelete(t *testing.T) {
 		imageSz  = 2048
 	)
 
-	provider := cloudemu.NewGCP()
+	provider := cloudemu.NewGCP(config.WithGCPProjects(compat.GCPProject))
 	sess := compat.BootGCP(t, gcpserver.Drivers{ArtifactRegistry: provider.ArtifactRegistry, Operations: provider.Operations})
 	ctx := context.Background()
 

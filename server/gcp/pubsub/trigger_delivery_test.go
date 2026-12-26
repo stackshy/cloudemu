@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/recursionguard"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
@@ -76,7 +77,7 @@ func newTriggerEnv(t *testing.T, fake *fakeTrigger) *triggerEnv {
 	t.Helper()
 
 	ctx := context.Background()
-	ps := cloudemu.NewGCP().PubSub
+	ps := cloudemu.NewGCP(config.WithGCPProjects(project, "p")).PubSub
 	h := pubsubsrv.New(ps, project)
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
@@ -248,7 +249,7 @@ func waitAttempts(t *testing.T, f *fakeTrigger, n int) {
 // delivery depth to the trigger.
 func TestTriggerSubscriptionRetriesThenDeadLetters(t *testing.T) {
 	ctx := context.Background()
-	ps := cloudemu.NewGCP().PubSub
+	ps := cloudemu.NewGCP(config.WithGCPProjects(project, "p")).PubSub
 	t.Cleanup(func() { _ = ps.Close() })
 
 	h := pubsubsrv.New(ps, project)

@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
@@ -50,7 +51,7 @@ func TestGuardLocationOperationRenderers(t *testing.T) {
 		t.Fatalf("the scan found only %v", services)
 	}
 
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("p"))
 	ts := httptest.NewServer(gcpserver.New(gcpserver.DriversFrom(cloud)))
 	t.Cleanup(ts.Close)
 
