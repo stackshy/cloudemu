@@ -33,8 +33,10 @@ type funcsSnapshot struct {
 	Funcs    map[string]*funcSnapshot  `json:"funcs,omitempty"`
 	Layers   map[string]*layerSnapshot `json:"layers,omitempty"`
 	Mappings json.RawMessage           `json:"mappings,omitempty"`
-	// Documents are the API resources kept alongside the functions.
-	Documents json.RawMessage `json:"documents,omitempty"`
+	// Gen1 and Gen2 hold what the API reports of a function besides Funcs, by
+	// resource name.
+	Gen1 json.RawMessage `json:"gen1,omitempty"`
+	Gen2 json.RawMessage `json:"gen2,omitempty"`
 	// Uploads are the open source upload slots, oldest first.
 	Uploads []uploadSnapshot `json:"uploads,omitempty"`
 }
@@ -89,8 +91,12 @@ func (m *Mock) Snapshot(_ context.Context, o snapshot.Options) (snapshot.Frozen,
 
 	snap.Mappings = mappings
 
-	if snap.Documents, err = m.docs.Snapshot(); err != nil {
-		return nil, fmt.Errorf("cloudfunctions: snapshot documents: %w", err)
+	if snap.Gen1, err = m.gen1.Snapshot(); err != nil {
+		return nil, fmt.Errorf("cloudfunctions: snapshot gen1 metadata: %w", err)
+	}
+
+	if snap.Gen2, err = m.gen2.Snapshot(); err != nil {
+		return nil, fmt.Errorf("cloudfunctions: snapshot gen2 functions: %w", err)
 	}
 
 	// The state is encoded after mu is released, so it must not share the maps
@@ -196,9 +202,21 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 
 	m.restoreLayers(snap.Layers)
 
-	if len(snap.Documents) > 0 {
-		if err := m.docs.LoadSnapshot(snap.Documents); err != nil {
-			return fmt.Errorf("cloudfunctions: restore documents: %w", err)
+	return m.restoreStores(&snap)
+}
+
+// restoreStores reinstates the gen1 metadata, the gen2 functions and the event
+// source mappings.
+func (m *Mock) restoreStores(snap *funcsSnapshot) error {
+	if len(snap.Gen1) > 0 {
+		if err := m.gen1.LoadSnapshot(snap.Gen1); err != nil {
+			return fmt.Errorf("cloudfunctions: restore gen1 metadata: %w", err)
+		}
+	}
+
+	if len(snap.Gen2) > 0 {
+		if err := m.gen2.LoadSnapshot(snap.Gen2); err != nil {
+			return fmt.Errorf("cloudfunctions: restore gen2 functions: %w", err)
 		}
 	}
 

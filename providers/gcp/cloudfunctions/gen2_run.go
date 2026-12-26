@@ -3,14 +3,14 @@ package cloudfunctions
 import (
 	"context"
 	"maps"
-	"net/http"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	rundrv "github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
+	"github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
 // A 2nd gen function is a Cloud Run service that Cloud Functions builds and
@@ -36,9 +36,9 @@ type RunServices interface {
 	DeleteService(ctx context.Context, name string) error
 }
 
-// SetRunServices makes gen2 deploys create, update and delete the Cloud Run
-// service behind each function.
-func (h *Handler) SetRunServices(r RunServices) { h.run = r }
+// SetRun makes the deploys of 2nd gen functions create, update and delete the
+// Cloud Run service behind each one.
+func (m *Mock) SetRun(r RunServices) { m.run = r }
 
 // runServiceID is the Cloud Run service name of a function: service names are
 // lowercase and take no underscores.
@@ -57,10 +57,10 @@ type backingService struct {
 	elsewhere bool
 }
 
-// lookupRunService finds the service of p's name and decides whose it is. Only
-// an owned service is ever updated or deleted.
-func (h *Handler) lookupRunService(ctx context.Context, p v2Path) (backingService, error) {
-	svc, err := h.run.GetService(ctx, runServiceID(p.name))
+// lookupRun finds the service of the function's name and decides whose it is.
+// Only an owned service is ever updated or deleted.
+func (m *Mock) lookupRun(ctx context.Context, id functionID) (backingService, error) {
+	svc, err := m.run.GetService(ctx, runServiceID(id.function))
 	if cerrors.IsNotFound(err) {
 		return backingService{}, nil
 	}
@@ -69,26 +69,26 @@ func (h *Handler) lookupRunService(ctx context.Context, p v2Path) (backingServic
 		return backingService{}, err
 	}
 
-	here := svc.Location == p.location && (svc.Project == "" || svc.Project == p.project)
-	owned := here && svc.Annotations[rundrv.AnnotationFunctionID] == p.name
+	here := svc.Location == id.location && (svc.Project == "" || svc.Project == id.project)
+	owned := here && svc.Annotations[rundrv.AnnotationFunctionID] == id.function
 
 	return backingService{svc: svc, owned: owned, elsewhere: !here}, nil
 }
 
-// deployRunService creates or redeploys the service of a function and records
-// it on fn. A service the function already owns, left over from an earlier
-// deploy, is adopted. Another owner's service of the same name in the same
-// region fails the deploy untouched.
+// deployRun creates or redeploys the service of a function and records it on
+// fn. A service the function already owns, left over from an earlier deploy, is
+// adopted. Another owner's service of the same name in the same region fails
+// the deploy untouched. The caller holds the function's deploy key and no lock.
 //
 // Real service names are unique per region, but Cloud Run here keys them by
 // name alone, so a same-named service in another region fails the deploy too:
 // the function must not resolve to it.
-func (h *Handler) deployRunService(ctx context.Context, p v2Path, fn *gen2Function) error {
-	if h.run == nil {
+func (m *Mock) deployRun(ctx context.Context, id functionID, fn *driver.Gen2Function) error {
+	if m.run == nil {
 		return nil
 	}
 
-	found, err := h.lookupRunService(ctx, p)
+	found, err := m.lookupRun(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -97,88 +97,72 @@ func (h *Handler) deployRunService(ctx context.Context, p v2Path, fn *gen2Functi
 
 	switch {
 	case found.svc == nil:
-		svc, err = h.run.CreateService(ctx, runServiceConfig(p, fn))
+		svc, err = m.run.CreateService(ctx, runConfig(id, fn))
 	case found.owned:
 		// The etag keeps a concurrent replacement of the service safe.
-		fn.revisionSeq = max(fn.revisionSeq, int(found.svc.Generation)+1)
-		cfg := runServiceConfig(p, fn)
+		fn.Revision = max(fn.Revision, int(found.svc.Generation)+1)
+		cfg := runConfig(id, fn)
 		cfg.Etag = found.svc.Etag
-		svc, err = h.run.UpdateService(ctx, cfg)
+		svc, err = m.run.UpdateService(ctx, cfg)
 	default:
-		return runNameTaken(p)
+		return runNameTaken(id)
 	}
 
 	if cerrors.IsAlreadyExists(err) {
-		return runNameTaken(p)
+		return runNameTaken(id)
 	}
 
 	if err != nil {
 		return err
 	}
 
-	bindRunService(p, fn, svc)
+	bindRun(id, fn, svc)
 
 	return nil
 }
 
-func runNameTaken(p v2Path) error {
+func runNameTaken(id functionID) error {
 	return cerrors.Newf(cerrors.AlreadyExists,
 		"Could not create Cloud Run service %s. A Cloud Run service with this name already exists. "+
-			"Please redeploy the function with a different name.", runServiceID(p.name))
+			"Please redeploy the function with a different name.", runServiceID(id.function))
 }
 
-// deleteRunService removes the service of a deleted function and its IAM
-// bindings, leaving alone a same-named service the function does not own.
-func (h *Handler) deleteRunService(ctx context.Context, p v2Path) error {
-	if h.run == nil {
-		return nil
+// deleteRun removes the service of a deleted function. ours is false, and
+// nothing is removed, when the name belongs to a service in the same region
+// that the function does not own.
+func (m *Mock) deleteRun(ctx context.Context, id functionID) (ours bool, err error) {
+	if m.run == nil {
+		return true, nil
 	}
 
-	found, err := h.lookupRunService(ctx, p)
-	if err != nil || (found.svc != nil && !found.owned && !found.elsewhere) {
-		return err
+	found, err := m.lookupRun(ctx, id)
+	if err != nil {
+		return false, err
 	}
-
-	id := runServiceID(p.name)
 
 	if found.owned {
-		if err := h.run.DeleteService(ctx, id); err != nil {
-			return err
-		}
+		return true, m.run.DeleteService(ctx, runServiceID(id.function))
 	}
 
-	gcpiam.DeletePolicies(ctx, h.iam, "projects/"+p.project+"/locations/"+p.location+"/services/"+id)
-
-	return nil
+	return found.svc == nil || found.elsewhere, nil
 }
 
-// writeDeployErr reports a failed Cloud Run deploy. A precondition failure,
-// such as a concurrent change to the service, is a 400 like other Google APIs.
-func writeDeployErr(w http.ResponseWriter, err error) {
-	if cerrors.IsFailedPrecondition(err) {
-		writeError(w, http.StatusBadRequest, "FAILED_PRECONDITION", cerrors.Message(err))
-		return
-	}
-
-	writeErr(w, err)
-}
-
-func bindRunService(p v2Path, fn *gen2Function, svc *rundrv.Service) {
+func bindRun(id functionID, fn *driver.Gen2Function, svc *rundrv.Service) {
 	sc := fn.ServiceConfig
-	sc.Service = "projects/" + p.project + "/locations/" + p.location + "/services/" + svc.Name
-	sc.Revision = lastSegment(svc.LatestReadyRevision)
+	sc.Service = id.parent() + "/services/" + svc.Name
+	sc.Revision = path.Base(svc.LatestReadyRevision)
 	sc.URI = svc.URI
 	fn.URL = svc.URI
 }
 
-// runServiceConfig translates a function into the service Cloud Functions
-// deploys for it. The image tag carries the deploy generation, so every
-// redeploy cuts a new revision.
-func runServiceConfig(p v2Path, fn *gen2Function) rundrv.ServiceConfig {
+// runConfig translates a function into the service Cloud Functions deploys for
+// it. The image tag carries the deploy count, so every redeploy cuts a new
+// revision.
+func runConfig(id functionID, fn *driver.Gen2Function) rundrv.ServiceConfig {
 	sc := fn.ServiceConfig
-	id := runServiceID(p.name)
-	image := p.location + "-docker.pkg.dev/" + p.project + "/" + gcfArtifactsRepo + "/" + id +
-		":version_" + strconv.Itoa(fn.revisionSeq)
+	service := runServiceID(id.function)
+	image := id.location + "-docker.pkg.dev/" + id.project + "/" + gcfArtifactsRepo + "/" + service +
+		":version_" + strconv.Itoa(fn.Revision)
 
 	labels := maps.Clone(fn.Labels)
 	if labels == nil {
@@ -188,13 +172,13 @@ func runServiceConfig(p v2Path, fn *gen2Function) rundrv.ServiceConfig {
 	labels[labelManagedBy] = managedByFuncs
 
 	return rundrv.ServiceConfig{
-		Name:     id,
-		Location: p.location,
-		Project:  p.project,
+		Name:     service,
+		Location: id.location,
+		Project:  id.project,
 		Ingress:  runIngress(sc.IngressSettings),
 		Containers: []rundrv.Container{{
 			Image: image,
-			Env:   runEnv(fn),
+			Env:   runEnv(sc),
 			Resources: &rundrv.ResourceRequirements{
 				Limits: map[string]string{"cpu": sc.AvailableCPU, "memory": sc.AvailableMemory},
 			},
@@ -207,14 +191,13 @@ func runServiceConfig(p v2Path, fn *gen2Function) rundrv.ServiceConfig {
 			MaxInstanceCount: sc.MaxInstanceCount,
 		},
 		Labels:      labels,
-		Annotations: map[string]string{rundrv.AnnotationFunctionID: p.name},
+		Annotations: map[string]string{rundrv.AnnotationFunctionID: id.function},
 
 		FunctionDeploy: true,
 	}
 }
 
-func runEnv(fn *gen2Function) []rundrv.EnvVar {
-	sc := fn.ServiceConfig
+func runEnv(sc *driver.Gen2ServiceConfig) []rundrv.EnvVar {
 	env := make([]rundrv.EnvVar, 0, len(sc.EnvironmentVariables)+len(sc.SecretEnvironmentVariables))
 
 	for _, k := range slices.Sorted(maps.Keys(sc.EnvironmentVariables)) {

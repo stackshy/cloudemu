@@ -89,3 +89,67 @@ func (x CodeSigningConfig) Clone() CodeSigningConfig {
 
 	return x
 }
+
+// Clone returns a deep copy of x.
+func (x Gen1FailurePolicy) Clone() Gen1FailurePolicy {
+	x.Retry, _ = memstore.CloneTree(x.Retry).(map[string]any)
+
+	return x
+}
+
+// Clone returns a deep copy of x.
+func (x Gen1Metadata) Clone() Gen1Metadata {
+	if x.EventTrigger != nil {
+		p1 := *x.EventTrigger
+		if p1.FailurePolicy != nil {
+			p2 := p1.FailurePolicy.Clone()
+			p1.FailurePolicy = &p2
+		}
+		x.EventTrigger = &p1
+	}
+	if x.SourceRepository != nil {
+		p3 := *x.SourceRepository
+		x.SourceRepository = &p3
+	}
+
+	return x
+}
+
+// Clone returns a deep copy of x.
+func (x Gen2Function) Clone() Gen2Function {
+	x.Labels = maps.Clone(x.Labels)
+	if x.BuildConfig != nil {
+		p1 := *x.BuildConfig
+		if p1.Source != nil {
+			p2 := *p1.Source
+			if p2.StorageSource != nil {
+				p3 := *p2.StorageSource
+				p2.StorageSource = &p3
+			}
+			p1.Source = &p2
+		}
+		p1.EnvironmentVariables = maps.Clone(p1.EnvironmentVariables)
+		x.BuildConfig = &p1
+	}
+	if x.ServiceConfig != nil {
+		p4 := *x.ServiceConfig
+		p4.EnvironmentVariables = maps.Clone(p4.EnvironmentVariables)
+		if p4.AllTrafficOnLatestRevision != nil {
+			p5 := *p4.AllTrafficOnLatestRevision
+			p4.AllTrafficOnLatestRevision = &p5
+		}
+		p4.SecretEnvironmentVariables = slices.Clone(p4.SecretEnvironmentVariables)
+		p4.SecretVolumes = slices.Clone(p4.SecretVolumes)
+		for i6 := range p4.SecretVolumes {
+			p4.SecretVolumes[i6].Versions = slices.Clone(p4.SecretVolumes[i6].Versions)
+		}
+		x.ServiceConfig = &p4
+	}
+	if x.EventTrigger != nil {
+		p7 := *x.EventTrigger
+		p7.EventFilters = slices.Clone(p7.EventFilters)
+		x.EventTrigger = &p7
+	}
+
+	return x
+}

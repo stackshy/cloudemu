@@ -14,9 +14,6 @@ import (
 )
 
 const (
-	verbCreate = "create"
-	verbUpdate = "update"
-
 	v1OperationsPrefix = "/v1/operations/"
 
 	gen1FunctionTypeURL  = "type.googleapis.com/google.cloud.functions.v1.CloudFunction"
@@ -110,12 +107,21 @@ func (OperationRenderer) RenderOperationResult(op *opdriver.Operation) (response
 	case op.Result == nil:
 		response = opmeta.Empty()
 	case detail.Generation == sdrv.FunctionGen2:
-		response, err = gcprest.TypedAny(decodeGen2(op.Result), gen2FunctionTypeURL)
+		response, err = gen2Response(op)
 	default:
 		response, err = gen1Response(op)
 	}
 
 	return response, metadata, err
+}
+
+func gen2Response(op *opdriver.Operation) (json.RawMessage, error) {
+	var fn sdrv.Gen2Function
+	if err := json.Unmarshal(op.Result, &fn); err != nil {
+		return nil, err
+	}
+
+	return gcprest.TypedAny(gen2FunctionOf(&fn), gen2FunctionTypeURL)
 }
 
 func gen1Response(op *opdriver.Operation) (json.RawMessage, error) {
@@ -125,24 +131,11 @@ func gen1Response(op *opdriver.Operation) (json.RawMessage, error) {
 	}
 
 	scope, ok := parseFunctionsPath("/v1/" + op.Target)
-	meta := decodeGen1(res.Document)
-
-	if !ok || meta == nil {
-		return nil, cerrors.Newf(cerrors.Internal, "operation %s: unreadable result", op.Name)
+	if !ok {
+		return nil, cerrors.Newf(cerrors.Internal, "operation %s: unreadable target", op.Name)
 	}
 
-	return gcprest.TypedAny(cloudFunctionOf(&res.Info, scope, *meta), gen1FunctionTypeURL)
-}
-
-// deployStages are the stages of a deploy or delete of fn. gcloud reads them
-// to draw its progress display and fails on an operation that has none.
-func deployStages(fn *gen2Function) []string {
-	stages := []string{"BUILD", "SERVICE"}
-	if fn.EventTrigger != nil {
-		stages = append(stages, "TRIGGER")
-	}
-
-	return stages
+	return gcprest.TypedAny(cloudFunctionOf(&res.Info, scope, &res.Metadata), gen1FunctionTypeURL)
 }
 
 // operationStage is one OperationMetadata.stages entry.
