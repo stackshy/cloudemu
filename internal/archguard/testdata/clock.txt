@@ -2,7 +2,6 @@ config/options.go:NewOptions	allow	-	the default clock of every Options; callers
 features/metrics/collector.go:Collector.Counter	debt	G2	WS4-06c
 features/metrics/collector.go:Collector.Gauge	debt	G2	WS4-06c
 features/metrics/collector.go:Collector.Histogram	debt	G2	WS4-06c
-features/quota/quota.go:New	debt	G2	WS2-54
 features/ratelimit/limiter.go:New	debt	G2	WS4-06c
 features/recorder/recorder.go:Recorder.Record	debt	G2	WS4-06c
 features/timetravel/timetravel.go:New	debt	G2	WS1-P16

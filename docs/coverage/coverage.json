@@ -21050,25 +21050,35 @@
   },
   {
     "service": "servicequotas",
-    "interface": "provider-native",
+    "interface": "ServiceQuotas",
     "operations": [
       {
-        "name": "GetAWSDefaultServiceQuota"
+        "name": "GetAWSDefaultServiceQuota",
+        "doc": "GetAWSDefaultServiceQuota returns a quota with its AWS default value."
       },
       {
-        "name": "GetServiceQuota"
+        "name": "GetRequestedServiceQuotaChange",
+        "doc": "GetRequestedServiceQuotaChange returns one request by its id."
       },
       {
-        "name": "ListAWSDefaultServiceQuotas"
+        "name": "GetServiceQuota",
+        "doc": "GetServiceQuota returns a quota with the value applied to the account."
       },
       {
-        "name": "ListRequestedServiceQuotaChangeHistory"
+        "name": "ListAWSDefaultServiceQuotas",
+        "doc": "ListAWSDefaultServiceQuotas is ListServiceQuotas with the AWS default"
       },
       {
-        "name": "ListServiceQuotas"
+        "name": "ListRequestedServiceQuotaChangeHistory",
+        "doc": "ListRequestedServiceQuotaChangeHistory returns the requests, newest"
       },
       {
-        "name": "RequestServiceQuotaIncrease"
+        "name": "ListServiceQuotas",
+        "doc": "ListServiceQuotas returns a service's quotas with their applied values,"
+      },
+      {
+        "name": "RequestServiceQuotaIncrease",
+        "doc": "RequestServiceQuotaIncrease records a request to raise a quota. The"
       }
     ],
     "providers": {

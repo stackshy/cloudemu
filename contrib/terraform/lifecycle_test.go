@@ -129,7 +129,7 @@ func lifecycleRows() []lifecycleRow {
 		{Name: "aws-lambda-layer", Leg: legAWS, Backends: both, Steps: layerSteps()},
 		{Name: "aws-resourceexplorer", Leg: legAWS, Backends: both},
 		{Name: "aws-security-management", Leg: legAWS, Backends: both},
-		{Name: "aws-servicequotas", Leg: legAWS, Backends: both, Steps: quotaSteps(), Gaps: quotaRequestUnread()},
+		{Name: "aws-servicequotas", Leg: legAWS, Backends: both, Steps: quotaSteps()},
 		{Name: "azure-aro", Leg: legAzure, Backends: serve},
 		{Name: "azure-containers-events", Leg: legAzure, Backends: serve},
 		{Name: "azure-core", Leg: legAzure, Backends: serve},
@@ -165,16 +165,6 @@ func layerSteps() []step {
 // an import after it finds the quota. All three are the same on real AWS.
 func quotaSteps() []step {
 	return []step{stepInit, stepApply, stepPlan, stepSnapshotRestore, stepPersistRestart, stepDestroy}
-}
-
-// quotaRequestUnread is A2: the quota requests are in no provider, and the
-// call Terraform reads its request back with is missing.
-func quotaRequestUnread() map[step]*servetest.Gap {
-	gap := &servetest.Gap{Issues: []string{"A2"}, Symptom: `GetRequestedServiceQuotaChange`}
-
-	return map[step]*servetest.Gap{
-		stepApply: gap, stepPlan: gap, stepSnapshotRestore: gap, stepPersistRestart: gap, stepDestroy: gap,
-	}
 }
 
 // caChangesOnRestart is A12: serve makes a new Kubernetes serving CA on every
