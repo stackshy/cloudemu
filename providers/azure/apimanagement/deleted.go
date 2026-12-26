@@ -116,6 +116,8 @@ func (m *Mock) ListDeletedServices(_ context.Context, sub string) ([]DeletedServ
 
 // PurgeDeletedService permanently removes a soft-deleted service, freeing its
 // name. It is a NotFound error when nothing by that name is soft-deleted there.
+//
+//cloudemu:operation arm
 func (m *Mock) PurgeDeletedService(_ context.Context, sub, location, name string) (DeletedService, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

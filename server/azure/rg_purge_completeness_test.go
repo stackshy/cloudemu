@@ -48,6 +48,7 @@ var rgPurgeExempt = map[string]exemption{
 	"server/azure/aad.UnsupportedFlowHandler":           {Reason: noARMState},
 	"server/azure/locks.Handler":                        {Reason: "the lock gate blocks a group delete while any lock exists at or below it"},
 	"server/azure/resourcegroups.Handler":               {Reason: "owns the cascade itself"},
+	"server/azure/operations.Handler":                   {Reason: "the records of a deleted group still answer its polls"},
 	"server/azure/monitor.MetricsHandler":               {Reason: "read-only metrics over other resources"},
 	"server/azure/monitor.ActivityLogHandler":           {Reason: "read-only activity log"},
 	"server/azure/disks.Handler":                        {Reason: "shares the compute driver", PurgedBy: vmPurger},
@@ -60,7 +61,7 @@ var rgPurgeExempt = map[string]exemption{
 	"server/azure/eventgrid.PublishHandler":             {Reason: "event publish data plane"},
 	"server/azure/eventgrid.NamespaceDataPlaneHandler":  {Reason: "namespace publish and receive data plane", PurgedBy: "server/azure/eventgrid.Handler"},
 	"server/azure/notificationhubs.RegistrationHandler": {Reason: "device registration data plane"},
-	"server/azure/kusto.DataPlaneHandler":               {Reason: "query data plane is a separate instance (deferred, plan A.9)"},
+	"server/azure/kusto.DataPlaneHandler":               {Reason: "tables are keyed by query host, not by resource group"},
 	"server/azure/databricks.DataPlaneHandler":          {Reason: databricksDP},
 	"server/azure/databricks/hostmeta.Handler":          {Reason: databricksDP},
 	"server/azure/databricks/secrets.Handler":           {Reason: databricksDP},
@@ -141,14 +142,9 @@ func dispatcherOf(t *testing.T, h http.Handler) *server.Server {
 		t.Fatal("New no longer returns the overlay handler")
 	}
 
-	next := oh.next
-	if ops, isOps := next.(*asyncOps); isOps {
-		next = ops.next
-	}
-
-	srv, ok := next.(*server.Server)
+	srv, ok := oh.next.(*server.Server)
 	if !ok {
-		t.Fatalf("overlay wraps %T, want *server.Server", next)
+		t.Fatalf("overlay wraps %T, want *server.Server", oh.next)
 	}
 
 	return srv

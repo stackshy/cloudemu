@@ -70,9 +70,6 @@ server/aws/kendra.Handler.routes	static	-	route table built once when the handle
 server/aws/sts.SessionStore.mu	debt	A7	WS2-39
 server/aws/sts.SessionStore.sessions	debt	A7	WS2-39
 server/aws/timestreamwrite.Handler.routes	static	-	route table built once when the handler is assembled
-server/azure.asyncOps.mu	debt	C1	WS2-15
-server/azure.asyncOps.order	debt	C1	WS2-15
-server/azure.asyncOps.seen	debt	C1	WS2-15
 server/azure/cosmosdb.Handler.etagSeq	debt	A3	WS2-37
 server/azure/cosmosdb.attrsStore.expiry	debt	A4	WS2-38
 server/azure/cosmosdb.attrsStore.mu	debt	A4	WS2-38
@@ -122,27 +119,13 @@ server/azure/databricks/unitycatalog.Handler.tables	debt	A5	WS2-34
 server/azure/databricks/wsfs.Handler.mu	debt	A5	WS2-32
 server/azure/databricks/wsfs.Handler.nextID	debt	A5	WS2-32
 server/azure/databricks/wsfs.Handler.objects	debt	A5	WS2-32
-server/azure/deployments.Handler.mu	lock	G1	WS2-65
-server/azure/deployments.Handler.whatIf	debt	C1	WS2-15
-server/azure/deployments.Handler.whatIfKeys	debt	C1	WS2-15
 server/azure/eventgrid.Handler.domains	debt	A1	WS2-45
 server/azure/eventgrid.Handler.mu	debt	A1	WS2-45
 server/azure/eventgrid.Handler.scopedSubs	debt	A1	WS2-45
 server/azure/eventgrid.Handler.systemTopics	debt	A1	WS2-45
 server/azure/eventgrid.Handler.topicKeyGens	debt	A1	WS2-45
-server/azure/kusto.Handler.clusters	debt	A2	WS2-19
-server/azure/kusto.Handler.mu	debt	A2	WS2-19
-server/azure/kusto.dataStore.mu	debt	A2	WS2-19
-server/azure/kusto.dataStore.stores	debt	A2	WS2-19
-server/azure/kusto.tableStore.mu	debt	A2	WS2-19
-server/azure/kusto.tableStore.tables	debt	A2	WS2-19
-server/azure/kusto/handler.go:New:memstore.New	debt	A2	WS2-19
-server/azure/managedcassandra.Handler.invokeResults	debt	C1	WS2-15
-server/azure/managedcassandra.Handler.opCounter	debt	C1	WS2-15
 server/azure/resourcegroups.Handler.moveMu	lock	G1	WS3-35c
 server/azure/resourcegroups.Handler.mu	lock	G1	WS3-35
-server/azure/resourcegroups.Handler.ops	debt	C1	WS2-15
-server/azure/resourcegroups.Handler.opsMu	debt	C1	WS2-15
 server/gcp/apigateway.Handler.mu	debt	C1	WS2-08
 server/gcp/apigateway.Handler.responses	debt	C1	WS2-08
 server/gcp/clouddns.Handler.opSeq	debt	A3	WS2-10

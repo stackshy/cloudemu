@@ -49,12 +49,6 @@ server/azure/databricks/ucstorage/volumes.go:Handler.updateVolume	debt	G1	WS2-30
 server/azure/deployments/handler.go:New	debt	G1	WS2-65
 server/azure/eventgrid/namespace_dataplane.go:NamespaceDataPlaneHandler.ServeHTTP	debt	G1	WS3-33
 server/azure/eventgrid/publish.go:PublishHandler.ServeHTTP	debt	G1	WS3-33
-server/azure/kusto/cluster.go:Handler.createCluster	debt	G1	WS2-19
-server/azure/kusto/cluster.go:Handler.setClusterState	debt	G1	WS2-19
-server/azure/kusto/cluster.go:Handler.updateCluster	debt	G1	WS2-19
-server/azure/kusto/database.go:Handler.createDatabase	debt	G1	WS2-19
-server/azure/kusto/database.go:Handler.updateDatabase	debt	G1	WS2-19
-server/azure/resourcegroups/handler.go:NewWithStore	debt	G1	WS2-15
 server/gcp/alloydb/handler.go:New	debt	G1	WS2-07
 server/gcp/artifactregistry/handler.go:New	debt	G1	WS2-07
 server/gcp/clouddns/operations.go:Handler.commitChange	debt	G1	WS2-10

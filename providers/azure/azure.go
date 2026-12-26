@@ -47,6 +47,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/azure/insightscomponents"
 	"github.com/stackshy/cloudemu/v2/providers/azure/iothub"
 	"github.com/stackshy/cloudemu/v2/providers/azure/keyvault"
+	"github.com/stackshy/cloudemu/v2/providers/azure/kusto"
 	"github.com/stackshy/cloudemu/v2/providers/azure/loadbalancer"
 	"github.com/stackshy/cloudemu/v2/providers/azure/loadtesting"
 	"github.com/stackshy/cloudemu/v2/providers/azure/loganalytics"
@@ -80,6 +81,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/azure/virtualmachines"
 	"github.com/stackshy/cloudemu/v2/providers/azure/vnet"
 	"github.com/stackshy/cloudemu/v2/providers/azure/webpubsub"
+	"github.com/stackshy/cloudemu/v2/providers/operations"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
@@ -198,6 +200,7 @@ type Provider struct {
 	EventGrid          *eventgrid.API           `snapshot:"eventgrid"`
 	EventHub           *eventhub.API            `snapshot:"eventhub"`
 	Synapse            *synapse.API             `snapshot:"synapse"`
+	Kusto              *kusto.API               `snapshot:"kusto"`
 	SQL                *sql.API                 `snapshot:"sql"`
 	PostgresFlex       *postgresflex.API        `snapshot:"postgresflex"`
 	MySQLFlex          *mysqlflex.API           `snapshot:"mysqlflex"`
@@ -219,7 +222,7 @@ type Provider struct {
 	AppInsights        *insightscomponents.Mock `snapshot:"appinsights"`
 	Insights           *insights.Mock           `snapshot:"insights"`
 	ManagementLocks    *managementlocks.Mock    `snapshot:"managementlocks"`
-	ARMDeployments     *armdeployments.Mock     `snapshot:"armdeployments"`
+	ARMDeployments     *armdeployments.API      `snapshot:"armdeployments"`
 	ScopeTags          *tagsatscope.API         `snapshot:"scopetags"`
 	PredefinedTags     *predefinedtags.Mock     `snapshot:"predefinedtags"`
 	RPRegistration     *rpregistration.Mock     `snapshot:"rpregistration"`
@@ -239,7 +242,8 @@ type Provider struct {
 	Logic              *logic.API               `snapshot:"logic"`
 	HealthcareApis     *healthcareapis.API      `snapshot:"healthcareapis"`
 	APIManagement      *apimanagement.API       `snapshot:"apimanagement"`
-	ResourceGroups     *resourcegroups.Mock     `snapshot:"resourcegroups"`
+	ResourceGroups     *resourcegroups.API      `snapshot:"resourcegroups"`
+	Operations         *operations.API          `snapshot:"operations"`
 	PropertyOverlay    *armoverlay.Mock         `snapshot:"propertyoverlay"`
 
 	ResourceDiscovery *resourcediscovery.Engine
@@ -262,10 +266,15 @@ type Provider struct {
 	Clock config.Clock
 }
 
+// maxOperations caps the operation records of the provider; the oldest go
+// first.
+const maxOperations = 50000
+
 // New creates a new Azure provider with all mock services.
 func New(opts ...config.Option) *Provider {
 	o := config.NewOptions(opts...)
-	chain := intercept.New(o, "azure")
+	ops := operations.New(o.Clock, operations.Limits{Total: maxOperations})
+	chain := intercept.New(o, "azure", intercept.WithOperations(ops))
 	p := &Provider{
 		BlobStorage:        blobstorage.NewAPI(blobstorage.New(o), chain, "blobstorage"),
 		VirtualMachines:    virtualmachines.NewAPI(virtualmachines.New(o), chain, "virtualmachines"),
@@ -295,6 +304,7 @@ func New(opts ...config.Option) *Provider {
 		EventGrid:          eventgrid.NewAPI(eventgrid.New(o), chain, "eventgrid"),
 		EventHub:           eventhub.NewAPI(eventhub.New(o), chain, "eventhub"),
 		Synapse:            synapse.NewAPI(synapse.New(), chain, "synapse"),
+		Kusto:              kusto.NewAPI(kusto.New(o), chain, "kusto"),
 		SQL:                sql.NewAPI(sql.New(o), chain, "sql"),
 		PostgresFlex:       postgresflex.NewAPI(postgresflex.New(o), chain, "postgresflex"),
 		MySQLFlex:          mysqlflex.NewAPI(mysqlflex.New(o), chain, "mysqlflex"),
@@ -316,7 +326,7 @@ func New(opts ...config.Option) *Provider {
 		AppInsights:        insightscomponents.New(o.Clock),
 		Insights:           insights.New(o),
 		ManagementLocks:    managementlocks.New(),
-		ARMDeployments:     armdeployments.New(),
+		ARMDeployments:     armdeployments.NewAPI(armdeployments.New(), chain, "armdeployments"),
 		ScopeTags:          tagsatscope.NewAPI(tagsatscope.New(), chain, "tagsatscope"),
 		PredefinedTags:     predefinedtags.New(),
 		RPRegistration:     rpregistration.New(),
@@ -336,7 +346,8 @@ func New(opts ...config.Option) *Provider {
 		Logic:              logic.NewAPI(logic.New(o), chain, "logic"),
 		HealthcareApis:     healthcareapis.NewAPI(healthcareapis.New(o), chain, "healthcareapis"),
 		APIManagement:      apimanagement.NewAPI(apimanagement.New(o), chain, "apimanagement"),
-		ResourceGroups:     resourcegroups.New(o),
+		ResourceGroups:     resourcegroups.NewAPI(resourcegroups.New(o), chain, "resourcegroups"),
+		Operations:         operations.NewAPI(ops, chain, "operations"),
 		PropertyOverlay:    armoverlay.New(o),
 		SubscriptionID:     o.AccountID,
 		Region:             o.Region,

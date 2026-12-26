@@ -30,7 +30,7 @@ func (a *API) CancelOperation(ctx context.Context, name string) (*opdriver.Opera
 		return a.Mock.CancelOperation(ctx, name)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "operations", Native: a.native, Operation: "CancelOperation", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "operations-azure", Native: a.native, Operation: "CancelOperation", CanFail: true},
 		func() map[string]any { return map[string]any{"name": name} },
 		func(ctx context.Context) (*opdriver.Operation, error) { return a.Mock.CancelOperation(ctx, name) })
 }
@@ -40,7 +40,7 @@ func (a *API) DeleteOperation(ctx context.Context, name string) error {
 		return a.Mock.DeleteOperation(ctx, name)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "operations", Native: a.native, Operation: "DeleteOperation", CanFail: true},
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "operations-azure", Native: a.native, Operation: "DeleteOperation", CanFail: true},
 		func() map[string]any { return map[string]any{"name": name} },
 		func(ctx context.Context) error { return a.Mock.DeleteOperation(ctx, name) })
 }
@@ -50,7 +50,7 @@ func (a *API) GetOperation(ctx context.Context, name string) (*opdriver.Operatio
 		return a.Mock.GetOperation(ctx, name)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "operations", Native: a.native, Operation: "GetOperation", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "operations-azure", Native: a.native, Operation: "GetOperation", CanFail: true},
 		func() map[string]any { return map[string]any{"name": name} },
 		func(ctx context.Context) (*opdriver.Operation, error) { return a.Mock.GetOperation(ctx, name) })
 }
@@ -60,7 +60,7 @@ func (a *API) ListOperations(ctx context.Context, parent string, f opdriver.Filt
 		return a.Mock.ListOperations(ctx, parent, f)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "operations", Native: a.native, Operation: "ListOperations", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "operations-azure", Native: a.native, Operation: "ListOperations", CanFail: true},
 		func() map[string]any { return map[string]any{"parent": parent, "f": f} },
 		func(ctx context.Context) ([]opdriver.Operation, error) { return a.Mock.ListOperations(ctx, parent, f) })
 }

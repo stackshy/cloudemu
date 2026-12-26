@@ -191,6 +191,7 @@ func (m *Mock) hostsOf(subscription, resourceGroup, group string) []driver.Azure
 // sits in the group's location, its fault domain must exist in the group, and
 // its SKU and fault domain are fixed at creation.
 //
+//cloudemu:operation arm
 //nolint:gocritic // host mirrors the interface's by-value request payload.
 func (m *Mock) PutDedicatedHost(_ context.Context, host driver.AzureDedicatedHost) (*driver.AzureDedicatedHost, error) {
 	m.treeMu.Lock()
@@ -303,11 +304,24 @@ func (m *Mock) ListDedicatedHosts(
 }
 
 // DeleteDedicatedHost removes a host.
+//
+//cloudemu:operation arm
 func (m *Mock) DeleteDedicatedHost(_ context.Context, subscription, resourceGroup, group, name string) error {
 	m.treeMu.Lock()
 	defer m.treeMu.Unlock()
 
 	if !m.dedicatedHosts.Delete(childKey(subscription, resourceGroup, group, name)) {
+		return cerrors.Newf(cerrors.NotFound, "dedicated host %q not found", name)
+	}
+
+	return nil
+}
+
+// RedeployDedicatedHost moves a host to another node, which leaves it as it is.
+//
+//cloudemu:operation arm
+func (m *Mock) RedeployDedicatedHost(_ context.Context, subscription, resourceGroup, group, name string) error {
+	if !m.dedicatedHosts.Has(childKey(subscription, resourceGroup, group, name)) {
 		return cerrors.Newf(cerrors.NotFound, "dedicated host %q not found", name)
 	}
 

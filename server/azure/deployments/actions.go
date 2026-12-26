@@ -119,32 +119,3 @@ func (h *Handler) operations(w http.ResponseWriter, r *http.Request, rt *route) 
 
 	azurearm.WriteJSON(w, http.StatusOK, out)
 }
-
-// statusBody is the Azure-AsyncOperation poll response.
-type statusBody struct {
-	Status string     `json:"status"`
-	Error  *errorBody `json:"error,omitempty"`
-}
-
-// operationStatus answers the Azure-AsyncOperation poll. A deployment runs to
-// completion inside its PUT, so the status is always terminal; a delete
-// operation (id "del-...") reports Succeeded whether or not the record is gone.
-func (h *Handler) operationStatus(w http.ResponseWriter, _ *http.Request, rt *route) {
-	if strings.HasPrefix(rt.id, "del-") {
-		azurearm.WriteJSON(w, http.StatusOK, statusBody{Status: stateSucceeded})
-		return
-	}
-
-	d, ok := h.store.Get(rt.sub, rt.rg, rt.name)
-	if !ok {
-		notFound(w, rt)
-		return
-	}
-
-	out := statusBody{Status: d.ProvisioningState}
-	if d.ErrorCode != "" {
-		out.Error = &errorBody{Code: d.ErrorCode, Message: d.ErrorMessage, Details: renderDetails(d.ErrorDetails)}
-	}
-
-	azurearm.WriteJSON(w, http.StatusOK, out)
-}

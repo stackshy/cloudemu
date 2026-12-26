@@ -8,6 +8,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/features/intercept"
+	azrg "github.com/stackshy/cloudemu/v2/providers/azure/resourcegroups"
+	"github.com/stackshy/cloudemu/v2/providers/operations"
+	"github.com/stackshy/cloudemu/v2/server"
+	operationssrv "github.com/stackshy/cloudemu/v2/server/azure/operations"
 	"github.com/stackshy/cloudemu/v2/server/azure/resourcegroups"
 )
 
@@ -27,6 +33,31 @@ func (p countingPurger) PurgeResourceGroup(context.Context, string, string) erro
 	return nil
 }
 
+// groupServer is the resource group handler served next to the operations
+// handler, which answers its polls.
+type groupServer struct {
+	*resourcegroups.Handler
+	srv http.Handler
+}
+
+func (s *groupServer) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.srv.ServeHTTP(w, r) }
+
+func serveGroups(t *testing.T, purgers ...resourcegroups.ResourceGroupPurger) *groupServer {
+	t.Helper()
+
+	o := config.NewOptions()
+	records := operations.New(o.Clock, operations.Limits{Total: 100})
+	store := azrg.NewAPI(azrg.New(o), intercept.New(o, "azure", intercept.WithOperations(records)), "resourcegroups")
+	h := resourcegroups.NewWithStore(store, nil, purgers...)
+
+	srv, err := server.New(server.Gates{Cloud: "azure"}, operationssrv.New(records, nil), h)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return &groupServer{Handler: h, srv: srv}
+}
+
 func send(h http.Handler, method, path, body string) *httptest.ResponseRecorder {
 	req := httptest.NewRequestWithContext(context.Background(), method, path, strings.NewReader(body))
 	rec := httptest.NewRecorder()
@@ -41,7 +72,7 @@ func send(h http.Handler, method, path, body string) *httptest.ResponseRecorder 
 func TestResourceGroupDeleteReportsPurgeFailure(t *testing.T) {
 	var failed, later bool
 
-	h := resourcegroups.New(nil, failingPurger{&failed}, countingPurger{&later})
+	h := serveGroups(t, failingPurger{&failed}, countingPurger{&later})
 	group := "/subscriptions/s1/resourcegroups/rg1"
 
 	send(h, http.MethodPut, group, `{"location":"eastus"}`)
@@ -68,7 +99,7 @@ func TestResourceGroupDeleteReportsPurgeFailure(t *testing.T) {
 func TestResourceGroupDeletePollSucceeds(t *testing.T) {
 	var ran bool
 
-	h := resourcegroups.New(nil, countingPurger{&ran})
+	h := serveGroups(t, countingPurger{&ran})
 	group := "/subscriptions/s1/resourcegroups/rg2"
 
 	send(h, http.MethodPut, group, `{"location":"eastus"}`)

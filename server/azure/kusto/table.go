@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/stackshy/cloudemu/v2/server/azure/kusto/kql"
+	"github.com/stackshy/cloudemu/v2/services/kusto/driver"
 )
 
 // dataContentType is the JSON content type every Kusto data-plane response uses.
@@ -33,7 +33,7 @@ type v1Column struct {
 
 // encodeV1 renders result tables into the v1 {Tables:[...]} envelope. A Kusto v1
 // table name defaults to Table_<ordinal> when the result carries none.
-func encodeV1(tables []kql.Table) v1Response {
+func encodeV1(tables []driver.Table) v1Response {
 	out := v1Response{Tables: make([]v1Table, 0, len(tables))}
 
 	for i, t := range tables {
@@ -52,7 +52,7 @@ func encodeV1(tables []kql.Table) v1Response {
 	return out
 }
 
-func encodeColumns(cols []kql.Column) []v1Column {
+func encodeColumns(cols []driver.Column) []v1Column {
 	out := make([]v1Column, len(cols))
 	for i, c := range cols {
 		out[i] = v1Column{ColumnName: c.Name, DataType: c.Type.DataType(), ColumnType: string(c.Type)}
@@ -72,7 +72,7 @@ func normalizeRows(rows [][]any) [][]any {
 }
 
 // writeV1 writes result tables as a v1 response with a 200 status.
-func writeV1(w http.ResponseWriter, tables []kql.Table) {
+func writeV1(w http.ResponseWriter, tables []driver.Table) {
 	writeJSON(w, http.StatusOK, encodeV1(tables))
 }
 
@@ -96,4 +96,54 @@ type oneAPIError struct {
 
 func writeDataError(w http.ResponseWriter, status int, code, message string) {
 	writeJSON(w, status, oneAPIErrorResponse{Error: oneAPIError{Code: code, Message: message}})
+}
+
+// primaryResult is the kind and the name of the table that holds the rows of
+// a query.
+const primaryResult = "PrimaryResult"
+
+// v2Header is the first frame of a v2 response.
+type v2Header struct {
+	FrameType     string `json:"FrameType"`
+	IsProgressive bool   `json:"IsProgressive"`
+	Version       string `json:"Version"`
+}
+
+type v2Table struct {
+	FrameType string     `json:"FrameType"`
+	TableID   int        `json:"TableId"`
+	TableKind string     `json:"TableKind"`
+	TableName string     `json:"TableName"`
+	Columns   []v2Column `json:"Columns"`
+	Rows      [][]any    `json:"Rows"`
+}
+
+type v2Column struct {
+	ColumnName string `json:"ColumnName"`
+	ColumnType string `json:"ColumnType"`
+}
+
+// v2Completion is the last frame of a v2 response.
+type v2Completion struct {
+	FrameType string `json:"FrameType"`
+	HasErrors bool   `json:"HasErrors"`
+	Cancelled bool   `json:"Cancelled"` //nolint:misspell // the name on the wire
+}
+
+// writeV2 writes a query result as the frames of a non-progressive v2
+// response.
+func writeV2(w http.ResponseWriter, t *driver.Table) {
+	columns := make([]v2Column, len(t.Columns))
+	for i, c := range t.Columns {
+		columns[i] = v2Column{ColumnName: c.Name, ColumnType: string(c.Type)}
+	}
+
+	writeJSON(w, http.StatusOK, []any{
+		v2Header{FrameType: "DataSetHeader", Version: "v2.0"},
+		v2Table{
+			FrameType: "DataTable", TableKind: primaryResult, TableName: primaryResult,
+			Columns: columns, Rows: normalizeRows(t.Rows),
+		},
+		v2Completion{FrameType: "DataSetCompletion"},
+	})
 }

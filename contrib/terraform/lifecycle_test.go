@@ -132,7 +132,9 @@ func lifecycleRows() []lifecycleRow {
 		{Name: "azure-aro", Leg: legAzure, Backends: serve},
 		{Name: "azure-containers-events", Leg: legAzure, Backends: serve},
 		{Name: "azure-core", Leg: legAzure, Backends: serve},
+		{Name: "azure-disk", Leg: legAzure, Backends: serve, Steps: stepsWithoutImport()},
 		{Name: "azure-eventhub", Leg: legAzure, Backends: serve},
+		{Name: "azure-kusto", Leg: legAzure, Backends: serve},
 		{Name: "basic", Leg: legAWS, Backends: both},
 		{Name: "cloudwatch-alarms", Leg: legAWS, Backends: both},
 		{Name: "cloudwatch-logs", Leg: legAWS, Backends: both},
@@ -158,7 +160,8 @@ func lifecycleRows() []lifecycleRow {
 // stepsWithoutImport are the steps of a row whose resource has an argument
 // that an import cannot read back and that forces a new resource, so the plan
 // after an import is never empty, on the real cloud too: the filename of a
-// Lambda layer version, the feed_id and billing_project of an asset feed.
+// Lambda layer version, the feed_id and billing_project of an asset feed, the
+// source of an Azure snapshot.
 func stepsWithoutImport() []step {
 	return slices.DeleteFunc(allSteps(), func(s step) bool { return s == stepImport })
 }

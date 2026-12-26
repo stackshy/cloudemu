@@ -44,7 +44,7 @@ Services cloudemu emulates for Azure, by native name. Back to the [cross-provide
 | [Images](./images.md) | (provider-native) | 5 |
 | [IoTHub](./iothub.md) | (provider-native) | 15 |
 | [KeyVault](./keyvault.md) | `secrets` | 7 |
-| [Kusto](./kusto.md) | (provider-native) | 14 |
+| [Kusto](./kusto.md) | `kusto` | 15 |
 | [LB](./lb.md) | `loadbalancer` | 19 |
 | [LoadTesting](./loadtesting.md) | (provider-native) | 8 |
 | [Locks](./locks.md) | (provider-native) | 4 |
@@ -58,6 +58,7 @@ Services cloudemu emulates for Azure, by native name. Back to the [cross-provide
 | [Monitor](./monitor.md) | `monitoring` | 12 |
 | [MySQLFlex](./mysqlflex.md) | `relationaldb` | 21 |
 | [NotificationHubs](./notificationhubs.md) | `notification` | 9 |
+| [Operations](./operations.md) | (provider-native) | 0 |
 | [PostgresFlex](./postgresflex.md) | (provider-native) | 21 |
 | [PrivateDNS](./privatedns.md) | `privatedns` | 13 |
 | [Providers](./providers.md) | (provider-native) | 4 |
