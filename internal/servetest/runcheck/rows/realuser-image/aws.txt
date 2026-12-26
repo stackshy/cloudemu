@@ -38,6 +38,7 @@ cmd/cloudemu:TestMetadataOnlyRestoreIsConsistent
 cmd/cloudemu:TestParseSnapshotFlags
 cmd/cloudemu:TestPersistDockerVolumeRestart
 cmd/cloudemu:TestPersistRestartPolicy/P04
+cmd/cloudemu:TestPersistRestartPolicy/P08b
 cmd/cloudemu:TestPersistRestartPolicy/P15
 cmd/cloudemu:TestPersistRestartPolicy/P16
 cmd/cloudemu:TestPollTCP
@@ -70,6 +71,7 @@ cmd/cloudemu:TestServeEnginesImage/auth/aws/auth/query-forms
 cmd/cloudemu:TestServeEnginesImage/auth/aws/auth/seeded-key
 cmd/cloudemu:TestServeEnginesImage/auth/aws/auth/unsigned
 cmd/cloudemu:TestServeEnginesImage/persist/P04
+cmd/cloudemu:TestServeEnginesImage/persist/P08b
 cmd/cloudemu:TestServeEnginesImage/persist/P15
 cmd/cloudemu:TestServeEnginesImage/persist/P16
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/aws/acm/certificate
