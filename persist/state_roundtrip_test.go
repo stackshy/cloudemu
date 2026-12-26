@@ -301,8 +301,8 @@ func TestAzureDeploymentSnapshotHoldsNoSecureParameter(t *testing.T) {
 }
 
 // TestAzureDriverlessHandlerStateSurvivesRestore covers the handlers that keep
-// their state with no driver behind them: Kusto clusters and databases,
-// diagnostic settings, Event Grid system topics, domains and scope-bound event
+// their state with no driver behind them, and Kusto clusters and databases,
+// which used to be one of them: diagnostic settings, Event Grid system topics, domains and scope-bound event
 // subscriptions, and Azure Monitor action groups. Both restore orders run: into
 // a server that already exists and into one built afterwards.
 func TestAzureDriverlessHandlerStateSurvivesRestore(t *testing.T) {
