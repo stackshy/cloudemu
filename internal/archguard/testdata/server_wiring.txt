@@ -1,7 +1,6 @@
 server/aws/elasticache/events.go:parseEventFilter:providers/aws/elasticache.NewFault	allow	-	builds a provider error value for request validation; it holds no state
 server/aws/elasticache/paging.go:paramValueError:providers/aws/elasticache.NewFault	allow	-	builds a provider error value for request validation; it holds no state
 server/aws/emr/handler.go:New:providers/aws/emr.New	debt	G1	G1-def-server-rules
-server/azure/azure.go:assemble:providers/azure/insightscomponents.New	debt	G1	G1-def-server-rules
 server/azure/azure.go:handlers:providers/azure/tagsatscope.New	debt	G1	G1-def-server-rules
 server/azure/cosmosaccount/handler.go:New:providers/azure/cosmosdb.NewMeta	debt	G1	G1-def-server-rules
 server/azure/cosmosdb/handler.go:New:providers/azure/cosmosdb.NewMeta	debt	G1	G1-def-server-rules
@@ -9,8 +8,6 @@ server/azure/deployments/handler.go:New:providers/azure/armdeployments.New	debt	
 server/azure/echo_properties.go:newPropertyOverlay:providers/azure/armoverlay.New	debt	G1	G1-def-server-rules
 server/azure/locks/locks.go:New:providers/azure/managementlocks.New	debt	G1	G1-def-server-rules
 server/azure/loganalytics/handler.go:New:providers/azure/loganalytics.NewARMState	debt	G1	G1-def-server-rules
-server/azure/monitor/diagnostic_settings.go:NewDiagnosticSettingsHandler:providers/azure/insights.New	debt	G1	G1-def-server-rules
-server/azure/monitor/handler.go:New:providers/azure/insights.New	debt	G1	G1-def-server-rules
 server/azure/providers/handler.go:New:providers/azure/rpregistration.New	debt	G1	G1-def-server-rules
 server/azure/resourcegraph/resources.go:NewResources:providers/azure/predefinedtags.New	debt	G1	G1-def-server-rules
 server/azure/resourcegroups/handler.go:NewWithStore:providers/azure/resourcegroups.New	debt	G1	G1-def-server-rules

@@ -13,7 +13,7 @@ Services cloudemu emulates for Azure, by native name. Back to the [cross-provide
 | [Aad](./aad.md) | (provider-native) | 2 |
 | [AppConfiguration](./appconfiguration.md) | (provider-native) | 9 |
 | [AppGateway](./appgateway.md) | `applicationgateway` | 5 |
-| [Appinsights](./appinsights.md) | (provider-native) | 6 |
+| [AppInsights](./appinsights.md) | `insightscomponents` | 12 |
 | [Bastion](./bastion.md) | `bastion` | 4 |
 | [Batch](./batch.md) | (provider-native) | 17 |
 | [BlobStorage](./blobstorage.md) | `storage` | 35 |
@@ -42,6 +42,7 @@ Services cloudemu emulates for Azure, by native name. Back to the [cross-provide
 | [HealthcareApis](./healthcareapis.md) | (provider-native) | 16 |
 | [IAM](./iam.md) | `iam` | 40 |
 | [Images](./images.md) | (provider-native) | 5 |
+| [Insights](./insights.md) | `insights` | 13 |
 | [IoTHub](./iothub.md) | (provider-native) | 15 |
 | [KeyVault](./keyvault.md) | `secrets` | 7 |
 | [Kusto](./kusto.md) | `kusto` | 15 |
