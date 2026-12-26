@@ -49,9 +49,9 @@ func TestIAMChecksSplitsAutoScaling(t *testing.T) {
 func TestWriteAccessDeniedShape(t *testing.T) {
 	h := New(nil, nil, "123456789012")
 
-	for body, code := range map[string]string{
-		"Action=RunInstances":           "<Code>UnauthorizedOperation</Code>",
-		"Action=CreateAutoScalingGroup": "<Code>AccessDenied</Code>",
+	for body, want := range map[string]string{
+		"Action=RunInstances":           "<Response><Errors><Error><Code>UnauthorizedOperation</Code>",
+		"Action=CreateAutoScalingGroup": "<ErrorResponse xmlns=\"" + asgNamespace + "\"><Error><Type>Sender</Type><Code>AccessDenied</Code>",
 	} {
 		// The gate passes the request IAMChecks already parsed.
 		req := queryRequest(body)
@@ -62,9 +62,8 @@ func TestWriteAccessDeniedShape(t *testing.T) {
 		rec := httptest.NewRecorder()
 		h.WriteAccessDenied(rec, req, "User: u is not authorized")
 
-		if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), code) ||
-			!strings.Contains(rec.Body.String(), "<Response><Errors><Error>") {
-			t.Errorf("%s: %d %s, want 403 %s in the EC2 envelope", body, rec.Code, rec.Body, code)
+		if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("%s: %d %s, want 403 with %s", body, rec.Code, rec.Body, want)
 		}
 	}
 }

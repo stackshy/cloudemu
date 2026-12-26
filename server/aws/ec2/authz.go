@@ -29,12 +29,12 @@ func (h *Handler) IAMChecks(r *http.Request, _ awsauthz.Scope) ([]awsauthz.Check
 }
 
 // WriteAccessDenied writes the 403 for a call IAM denies: EC2's
-// UnauthorizedOperation, or AccessDenied for an Auto Scaling action, in the
-// query error envelope.
+// UnauthorizedOperation, or AccessDenied in Auto Scaling's own envelope for one
+// of its actions.
 func (*Handler) WriteAccessDenied(w http.ResponseWriter, r *http.Request, msg string) {
 	// The gate hands over the request IAMChecks already parsed.
 	if r.Form != nil && autoScalingRoutes[r.Form.Get("Action")] != nil {
-		awsquery.WriteEC2Error(w, http.StatusForbidden, "AccessDenied", msg)
+		awsquery.WriteQueryError(w, asgNamespace, http.StatusForbidden, "AccessDenied", msg)
 		return
 	}
 
