@@ -86,14 +86,14 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	uid, rest, ok := clusterPath(r.URL.Path)
 	if !ok {
-		k8sstatus.WriteError(w, cerrors.New(cerrors.NotFound, "k8s api: cluster UID missing from path"))
+		k8sstatus.WriteError(w, cerrors.New(cerrors.NotFound, "cluster UID missing from path"))
 
 		return
 	}
 
 	cluster, known := h.api.Credentials(uid)
 	if !known {
-		k8sstatus.WriteError(w, cerrors.New(cerrors.NotFound, "k8s api: unknown cluster "+uid))
+		k8sstatus.WriteError(w, cerrors.New(cerrors.NotFound, "unknown cluster "+uid))
 
 		return
 	}

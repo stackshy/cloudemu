@@ -35,7 +35,7 @@ func TestCLI(t *testing.T) {
 		{Name: "CL1/s3-head-missing", Leg: servetest.LegAWS, Run: cliS3HeadMissing},
 		{Name: "CL2", Leg: servetest.LegOther, Opts: []servetest.Option{servetest.WithProviders(servetest.AWS, servetest.K8s)}, Run: cliKubectl},
 		{Name: "CL2/get-missing-configmap", Leg: servetest.LegOther, Opts: []servetest.Option{servetest.WithProviders(servetest.AWS, servetest.K8s)},
-			Gap: f1Gap(`k8s api: configmap not found`), Run: cliKubectlMissingConfigMap},
+			Run: cliKubectlMissingConfigMap},
 		{Name: "CL4", Leg: servetest.LegAzure, Run: cliAz},
 		{Name: "CL4/vnet-show-unavailable", Leg: servetest.LegAzure, Run: cliAzVNetUnavailable},
 		{Name: "CL5", Leg: servetest.LegGCP, Run: cliGcloud},
