@@ -128,7 +128,6 @@ github.com/stackshy/cloudemu/v2/providers/aws/wafv2.*ipSetData
 github.com/stackshy/cloudemu/v2/providers/aws/wafv2.*regexSetData
 github.com/stackshy/cloudemu/v2/providers/aws/wafv2.*ruleGroupData
 github.com/stackshy/cloudemu/v2/providers/aws/wafv2.*webACLData
-github.com/stackshy/cloudemu/v2/providers/azure/kusto.clusterData
 github.com/stackshy/cloudemu/v2/providers/azure/acr.*imageData
 github.com/stackshy/cloudemu/v2/providers/azure/acr.*registryData
 github.com/stackshy/cloudemu/v2/providers/azure/acr.*repoData
@@ -153,6 +152,7 @@ github.com/stackshy/cloudemu/v2/providers/azure/keyvault.*certData
 github.com/stackshy/cloudemu/v2/providers/azure/keyvault.*keyData
 github.com/stackshy/cloudemu/v2/providers/azure/keyvault.*secretData
 github.com/stackshy/cloudemu/v2/providers/azure/keyvault.keyVersion
+github.com/stackshy/cloudemu/v2/providers/azure/kusto.clusterData
 github.com/stackshy/cloudemu/v2/providers/azure/loganalytics.*logGroup
 github.com/stackshy/cloudemu/v2/providers/azure/loganalytics.*logStream
 github.com/stackshy/cloudemu/v2/providers/azure/monitor.*alarmData
