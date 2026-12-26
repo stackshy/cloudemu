@@ -132,6 +132,8 @@ func (m *Mock) editNamespace(ref driver.AzureNamespaceRef, fn func(ns *namespace
 
 // PutNamespace creates or replaces a namespace. Names are global, so a name
 // another scope owns is rejected.
+//
+//cloudemu:operation arm
 func (m *Mock) PutNamespace(
 	_ context.Context, ref driver.AzureNamespaceRef, in *driver.AzureNamespaceInput,
 ) (ns *driver.AzureNamespace, created bool, err error) {

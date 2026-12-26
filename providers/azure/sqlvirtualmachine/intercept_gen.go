@@ -7,6 +7,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
@@ -29,9 +30,12 @@ func (a *API) CreateOrUpdate(ctx context.Context, sub string, rg string, name st
 		return a.Mock.CreateOrUpdate(ctx, sub, rg, name, in)
 	}
 
-	return intercept.Call2(ctx, a.chain, config.Op{Service: "sqlvirtualmachine", Native: a.native, Operation: "CreateOrUpdate", CanFail: true},
+	return intercept.Call2Op(ctx, a.chain, config.Op{Service: "sqlvirtualmachine", Native: a.native, Operation: "CreateOrUpdate", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name, "in": in} },
-		func(ctx context.Context) (Record, bool, error) { return a.Mock.CreateOrUpdate(ctx, sub, rg, name, in) })
+		func(ctx context.Context) (Record, bool, error) { return a.Mock.CreateOrUpdate(ctx, sub, rg, name, in) },
+		func(ctx context.Context, out Record, out2 bool) (opdriver.Start, bool) {
+			return a.Mock.createOrUpdateOperation(ctx, sub, rg, name, in, out, out2)
+		})
 }
 
 func (a *API) Delete(ctx context.Context, sub string, rg string, name string) (bool, error) {
@@ -39,9 +43,12 @@ func (a *API) Delete(ctx context.Context, sub string, rg string, name string) (b
 		return a.Mock.Delete(ctx, sub, rg, name)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "sqlvirtualmachine", Native: a.native, Operation: "Delete", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "sqlvirtualmachine", Native: a.native, Operation: "Delete", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name} },
-		func(ctx context.Context) (bool, error) { return a.Mock.Delete(ctx, sub, rg, name) })
+		func(ctx context.Context) (bool, error) { return a.Mock.Delete(ctx, sub, rg, name) },
+		func(ctx context.Context, out bool) (opdriver.Start, bool) {
+			return a.Mock.deleteOperation(ctx, sub, rg, name, out)
+		})
 }
 
 func (a *API) DiscoverSQLVirtualMachines(ctx context.Context) ([]Record, error) {
@@ -99,7 +106,10 @@ func (a *API) UpdateTags(ctx context.Context, sub string, rg string, name string
 		return a.Mock.UpdateTags(ctx, sub, rg, name, tags)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "sqlvirtualmachine", Native: a.native, Operation: "UpdateTags", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "sqlvirtualmachine", Native: a.native, Operation: "UpdateTags", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name, "tags": tags} },
-		func(ctx context.Context) (Record, error) { return a.Mock.UpdateTags(ctx, sub, rg, name, tags) })
+		func(ctx context.Context) (Record, error) { return a.Mock.UpdateTags(ctx, sub, rg, name, tags) },
+		func(ctx context.Context, out Record) (opdriver.Start, bool) {
+			return a.Mock.updateTagsOperation(ctx, sub, rg, name, tags, out)
+		})
 }

@@ -652,16 +652,22 @@ func listChildren[T any](store *memstore.Store[T], rg, cluster string, keyOf fun
 }
 
 // RestartCluster restarts a running cluster (must be Ready).
+//
+//cloudemu:operation arm
 func (m *Mock) RestartCluster(_ context.Context, rg, name string) error {
 	return m.transitionState(rg, name, "Ready", "Ready")
 }
 
 // StartCluster starts a stopped cluster (must be Stopped → Ready).
+//
+//cloudemu:operation arm
 func (m *Mock) StartCluster(_ context.Context, rg, name string) error {
 	return m.transitionState(rg, name, "Stopped", "Ready")
 }
 
 // StopCluster stops a running cluster (must be Ready → Stopped).
+//
+//cloudemu:operation arm
 func (m *Mock) StopCluster(_ context.Context, rg, name string) error {
 	return m.transitionState(rg, name, "Ready", "Stopped")
 }
@@ -691,6 +697,8 @@ func (m *Mock) transitionState(rg, name, want, next string) error {
 
 // PromoteReadReplica detaches a replica from its source, making it an
 // independent cluster.
+//
+//cloudemu:operation arm
 func (m *Mock) PromoteReadReplica(_ context.Context, rg, name string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()

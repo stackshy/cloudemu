@@ -11,6 +11,8 @@ import (
 )
 
 // CreateOrUpdateDatabase creates or replaces a database.
+//
+//cloudemu:operation arm
 func (m *Mock) CreateOrUpdateDatabase(
 	_ context.Context, cluster driver.ClusterRef, name string, in driver.DatabaseInput,
 ) (db *driver.Database, created bool, err error) {
@@ -48,6 +50,8 @@ func (m *Mock) CreateOrUpdateDatabase(
 }
 
 // UpdateDatabase replaces the settings in given.
+//
+//cloudemu:operation arm
 func (m *Mock) UpdateDatabase(
 	_ context.Context, cluster driver.ClusterRef, name string, in driver.DatabaseInput,
 ) (*driver.Database, error) {
@@ -108,6 +112,8 @@ func (m *Mock) ListDatabases(_ context.Context, cluster driver.ClusterRef) ([]dr
 }
 
 // DeleteDatabase deletes a database.
+//
+//cloudemu:operation arm
 func (m *Mock) DeleteDatabase(_ context.Context, cluster driver.ClusterRef, name string) (existed bool, err error) {
 	err = m.mutateDatabases(cluster, func(d *clusterData) error {
 		_, existed = d.Databases[databaseKey(name)]

@@ -39,6 +39,8 @@ func (d *namespaceData) in(ref driver.NamespaceRef) bool {
 }
 
 // CreateOrUpdateNamespace creates or replaces a namespace.
+//
+//cloudemu:operation arm
 func (m *Mock) CreateOrUpdateNamespace(
 	_ context.Context, ref driver.NamespaceRef, in driver.NamespaceInput,
 ) (*driver.Namespace, bool, error) {
@@ -207,6 +209,8 @@ func (m *Mock) GetNamespace(_ context.Context, ref driver.NamespaceRef) (*driver
 }
 
 // DeleteNamespace deletes a namespace with everything in it.
+//
+//cloudemu:operation arm
 func (m *Mock) DeleteNamespace(_ context.Context, ref driver.NamespaceRef) (bool, error) {
 	return m.deleteIf(namespaceKey(ref.Name), func(d *namespaceData) bool { return d.in(ref) }), nil
 }
