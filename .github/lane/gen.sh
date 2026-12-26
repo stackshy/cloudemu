@@ -1,3 +1,4 @@
+set +e +o pipefail
 set -x
 go generate ./... ; echo "generate exit $?"
 go test -count=1 -run 'TestGuardDriverMethodsOnlyGrow' ./internal/archguard -update 2>&1 | tail -3

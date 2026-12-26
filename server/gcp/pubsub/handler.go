@@ -25,6 +25,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
@@ -45,7 +46,6 @@ const (
 	reasonMethodNotAllowed   = "METHOD_NOT_ALLOWED"
 	reasonAlreadyExists      = "ALREADY_EXISTS"
 	reasonFailedPrecondition = "FAILED_PRECONDITION"
-	reasonInternal           = "INTERNAL"
 
 	contentTypeJSON = "application/json"
 	maxBodyBytes    = 5 << 20
@@ -289,18 +289,6 @@ func writeError(w http.ResponseWriter, status int, reason, msg string, details .
 // which never leak the internal error-taxonomy name into the message an SDK
 // surfaces to the caller.
 func writeErr(w http.ResponseWriter, err error) {
-	msg := cerrors.Message(err)
-
-	switch {
-	case cerrors.IsNotFound(err):
-		writeError(w, http.StatusNotFound, reasonNotFound, msg)
-	case cerrors.IsAlreadyExists(err):
-		writeError(w, http.StatusConflict, reasonAlreadyExists, msg)
-	case cerrors.IsInvalidArgument(err):
-		writeError(w, http.StatusBadRequest, reasonInvalidArgument, msg)
-	case cerrors.IsFailedPrecondition(err):
-		writeError(w, http.StatusBadRequest, reasonFailedPrecondition, msg)
-	default:
-		writeError(w, http.StatusInternalServerError, reasonInternal, msg)
-	}
+	e := gcprest.RPCErrors().Resolve(err)
+	writeError(w, e.HTTP, e.Status, cerrors.Message(err))
 }

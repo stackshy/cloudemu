@@ -118,7 +118,7 @@ func (m *Mock) reconcileCluster(ctx context.Context, key string) error {
 	m.mu.RLock()
 	c, ok := m.clusters.Get(key)
 	password, backed := m.adminPasswords.Get(key)
-	// A snapshot of an older version has the host and no password.
+	// A host without a password was backed too.
 	backed = ok && (backed || m.coordinatorHosts[key] != "")
 	m.mu.RUnlock()
 

@@ -109,7 +109,7 @@ func (m *Mock) ReconcileEngines(ctx context.Context) error {
 		inst, ok := m.instances.Get(id)
 		password, backed := m.adminPasswords.Get(id)
 
-		// A snapshot of an older version has no password: the endpoint tells.
+		// Without a password, the endpoint tells whether an engine backed it.
 		if !ok || (!backed && inst.Endpoint == id+endpointSuffix) {
 			return nil
 		}

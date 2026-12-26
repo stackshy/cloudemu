@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/xml"
 	"errors"
 	"flag"
 	"fmt"
@@ -19,6 +20,7 @@ import (
 	"testing"
 
 	"cloud.google.com/go/bigtable"
+	"cloud.google.com/go/storage"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
@@ -34,8 +36,10 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	ddbtypes "github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
+	"github.com/aws/aws-sdk-go-v2/service/ecr"
 	"github.com/aws/aws-sdk-go-v2/service/iam"
 	"github.com/aws/aws-sdk-go-v2/service/lambda"
+	lambdatypes "github.com/aws/aws-sdk-go-v2/service/lambda/types"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/aws/aws-sdk-go-v2/service/sns"
@@ -48,6 +52,7 @@ import (
 	dns "google.golang.org/api/dns/v1"
 	"google.golang.org/api/googleapi"
 	pubsub "google.golang.org/api/pubsub/v1"
+	"google.golang.org/api/secretmanager/v1"
 	"google.golang.org/grpc/status"
 	corev1 "k8s.io/api/core/v1"
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
@@ -95,6 +100,12 @@ func TestServeWireErrors(t *testing.T) {
 			Call: sqsInjectedThrottled},
 		{Label: "injected-dynamodb-unavailable", Name: "aws/error/dynamodb-unavailable", Code: "ServiceUnavailable",
 			Status: http.StatusServiceUnavailable, Call: dynamoDBInjectedUnavailable},
+		{Label: "x07", Name: "aws/error/lambda-not-found", Code: "ResourceNotFoundException", Status: http.StatusNotFound, Call: lambdaNotFound},
+		{Label: "x08", Name: "aws/error/lambda-conflict", Code: "ResourceConflictException", Status: http.StatusConflict, Call: lambdaConflict},
+		{Label: "injected-lambda-throttled", Name: "aws/error/lambda-throttled", Code: "TooManyRequestsException",
+			Status: http.StatusTooManyRequests, Call: lambdaInjectedThrottled},
+		{Label: "ecr-manifest-unknown", Name: "aws/error/ecr-registry-manifest-unknown", Code: "MANIFEST_UNKNOWN", Status: http.StatusNotFound,
+			Call: ecrManifestUnknown},
 		{Label: "x05", Name: "aws/error/s3-nosuchkey", Code: "NoSuchKey", Status: http.StatusNotFound, Call: s3NoSuchKey},
 		{Label: "x06a", Name: "aws/error/s3-bucket-already-owned", Code: "BucketAlreadyOwnedByYou", Status: http.StatusConflict,
 			Call: s3BucketAlreadyOwned},
@@ -120,6 +131,16 @@ func TestServeWireErrors(t *testing.T) {
 		{Label: "x11b", Name: "azure/error/cosmos-not-found", Code: "404 Not Found", Status: http.StatusNotFound, Call: cosmosNotFound},
 		{Label: "x12a", Name: "gcp/error/pubsub-not-found", Code: "NOT_FOUND", Status: http.StatusNotFound, Call: pubsubNotFound},
 		{Label: "x12b", Name: "gcp/error/pubsub-already-exists", Code: "ALREADY_EXISTS", Status: http.StatusConflict, Call: pubsubAlreadyExists},
+		{Label: "x13a", Name: "gcp/error/gcs-json-not-found", Code: "notFound", Status: http.StatusNotFound,
+			Call: gcsObjectNotFound},
+		{Label: "x18", Name: "gcp/error/gcs-xml-nosuchbucket", Code: "NoSuchBucket", Status: http.StatusNotFound,
+			Call: gcsXMLNoSuchBucket},
+		{Label: "injected-gcs-throttled", Name: "gcp/error/gcs-throttled", Code: "rateLimitExceeded", Status: http.StatusTooManyRequests,
+			Call: gcsInjectedThrottled},
+		{Label: "compute-legacy-shape", Name: "gcp/error/compute-legacy-shape", Code: "notFound", Status: http.StatusNotFound,
+			Call: computeInstanceNotFound},
+		{Label: "injected-grpc-unauthenticated", Name: "gcp/error/grpc-unauthenticated", Code: "Unauthenticated",
+			Opts: []servetest.Option{servetest.WithProviders(servetest.GCP, servetest.GCPGRPC)}, Call: bigtableInjectedUnauthenticated},
 		{Label: "x13b", Name: "gcp/error/bigtable-grpc-not-found", Code: "NotFound",
 			Opts: []servetest.Option{servetest.WithProviders(servetest.GCP, servetest.GCPGRPC)}, Call: bigtableNotFound},
 		{Label: "x20", Name: "oci/error/not-authorized-or-not-found", Code: "NotAuthorizedOrNotFound", Status: http.StatusNotFound,
@@ -257,7 +278,7 @@ func faultCells() []faultCell {
 		{Codec: "azure-arm", Leg: servetest.LegAzure, Clouds: onAzure, Fault: servetest.Fault{Native: "vnet", Operation: "DescribeVPCs"},
 			Call: armListVNets},
 		{Codec: "gcp-oneplatform", Leg: servetest.LegGCP, Clouds: onGCP,
-			Fault: servetest.Fault{Cloud: "gcp", Service: "compute", Operation: "DescribeInstances"}, Call: gcpListInstances},
+			Fault: servetest.Fault{Cloud: "gcp", Native: "secretmanager", Operation: "ListSecrets"}, Call: gcpListSecrets},
 		{Codec: "oci", Leg: servetest.LegOther, Clouds: onOCI, Fault: servetest.Fault{Native: "objectstorage", Operation: "ListBucketsIn"},
 			Call: ociListBuckets},
 		{Codec: "k8s", Leg: servetest.LegOther, Clouds: onK8s, Fault: servetest.Fault{Cloud: "kubernetes"}, Call: k8sGetConfigMap},
@@ -279,10 +300,7 @@ func faultCells() []faultCell {
 			wireAnswer{"AuthorizationError", http.StatusForbidden, ""},
 		},
 		"lambda-restjson": {
-			throttled: wireAnswer{
-				"TooManyRequestsException", http.StatusTooManyRequests,
-				`"Reason": "ReservedFunctionConcurrentInvocationLimitExceeded"`,
-			},
+			throttled: wireAnswer{"TooManyRequestsException", http.StatusTooManyRequests, ""},
 		},
 		"cbor": {
 			throttled: wireAnswer{"ThrottlingException", http.StatusBadRequest, ""},
@@ -291,7 +309,7 @@ func faultCells() []faultCell {
 			wireAnswer{"TooManyRequests", http.StatusTooManyRequests, ""},
 			wireAnswer{"AuthorizationFailed", http.StatusForbidden, ""},
 		},
-		// The Compute client reads the reason of errors[0]; the google.rpc
+		// The Secret Manager client reads the reason of errors[0]; the google.rpc
 		// status is in the golden.
 		"gcp-oneplatform": {
 			wireAnswer{"rateLimitExceeded", http.StatusTooManyRequests, ""},
@@ -832,6 +850,103 @@ func pubsubAlreadyExists(ctx context.Context, inst *servetest.Instance, c *captu
 	return err
 }
 
+// gcsCaptured is the Cloud Storage client over c. It does not retry.
+func gcsCaptured(ctx context.Context, inst *servetest.Instance, c *capture) (*storage.Client, error) {
+	client, err := storage.NewClient(ctx, sdkconfig.GCP(inst.URL[servetest.GCP]+"/storage/v1/", c.client(), "")...)
+	if err != nil {
+		return nil, err
+	}
+
+	client.SetRetry(storage.WithPolicy(storage.RetryNever))
+
+	return client, nil
+}
+
+func gcsObjectNotFound(ctx context.Context, inst *servetest.Instance, c *capture) error {
+	client, err := gcsCaptured(ctx, inst, c)
+	if err != nil {
+		return err
+	}
+	defer client.Close()
+
+	if err := client.Bucket("x13a-bucket").Create(ctx, defaultProject, nil); err != nil {
+		return fmt.Errorf("setup: %w", err)
+	}
+
+	_, err = client.Bucket("x13a-bucket").Object("missing").Attrs(ctx)
+
+	return err
+}
+
+func gcsInjectedThrottled(ctx context.Context, inst *servetest.Instance, c *capture) error {
+	client, err := gcsCaptured(ctx, inst, c)
+	if err != nil {
+		return err
+	}
+	defer client.Close()
+
+	if err := inst.Admin().Inject(ctx, servetest.Fault{Native: "gcs", Code: "Throttled", Message: "injected throttle"}); err != nil {
+		return err
+	}
+
+	_, err = client.Bucket("throttled").Attrs(ctx)
+
+	return err
+}
+
+// gcsXMLNoSuchBucket reads an object of a missing bucket through the XML API.
+func gcsXMLNoSuchBucket(ctx context.Context, inst *servetest.Instance, c *capture) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, inst.URL[servetest.GCP]+"/missing-bucket/obj", http.NoBody)
+	if err != nil {
+		return err
+	}
+
+	resp, err := c.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+
+	if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "application/xml") {
+		return fmt.Errorf("%w: the XML API answers %s", errUnexpected, ct)
+	}
+
+	var body struct{ Code, Message string }
+	if err := xml.NewDecoder(resp.Body).Decode(&body); err != nil {
+		return err
+	}
+
+	return &smithy.GenericAPIError{Code: body.Code, Message: body.Message}
+}
+
+func computeInstanceNotFound(ctx context.Context, inst *servetest.Instance, c *capture) error {
+	svc, err := compute.NewService(ctx, sdkconfig.GCP(inst.URL[servetest.GCP]+"/compute/v1/", c.client(), "")...)
+	if err != nil {
+		return err
+	}
+
+	_, err = svc.Instances.Get(defaultProject, "us-central1-a", "missing").Context(ctx).Do()
+
+	return err
+}
+
+func bigtableInjectedUnauthenticated(ctx context.Context, inst *servetest.Instance, _ *capture) error {
+	ac, err := bigtable.NewAdminClient(ctx, defaultProject, "inst", sdkconfig.GCPGRPC(inst.URL[servetest.GCPGRPC], "")...)
+	if err != nil {
+		return err
+	}
+	defer ac.Close()
+
+	fault := servetest.Fault{Native: "bigtable", Code: "Unauthenticated", Message: "injected credentials error"}
+	if err := inst.Admin().Inject(ctx, fault); err != nil {
+		return err
+	}
+
+	_, err = ac.TableInfo(ctx, "t")
+
+	return err
+}
+
 func bigtableNotFound(ctx context.Context, inst *servetest.Instance, _ *capture) error {
 	addr := inst.URL[servetest.GCPGRPC]
 	if err := createBigtableInstance(ctx, addr, "", "x13b"); err != nil {
@@ -1040,6 +1155,90 @@ func snsPublish(ctx context.Context, inst *servetest.Instance, c *capture) (func
 	}, nil
 }
 
+func lambdaNotFound(ctx context.Context, inst *servetest.Instance, c *capture) error {
+	_, err := lambda.NewFromConfig(awsCaptured(inst, awsRegion, c)).GetFunction(ctx, &lambda.GetFunctionInput{FunctionName: aws.String("x07-missing")})
+
+	return err
+}
+
+func lambdaConflict(ctx context.Context, inst *servetest.Instance, c *capture) error {
+	client := lambda.NewFromConfig(awsCaptured(inst, awsRegion, c))
+
+	if err := lambdaCreate(ctx, client, "x08"); err != nil {
+		return fmt.Errorf("setup: %w", err)
+	}
+
+	return lambdaCreate(ctx, client, "x08")
+}
+
+func lambdaCreate(ctx context.Context, client *lambda.Client, name string) error {
+	_, err := client.CreateFunction(ctx, &lambda.CreateFunctionInput{
+		FunctionName: aws.String(name), Runtime: lambdatypes.RuntimePython312, Handler: aws.String("index.handler"),
+		Role: aws.String("arn:aws:iam::000000000000:role/" + name), Code: &lambdatypes.FunctionCode{ZipFile: []byte("code")},
+	})
+
+	return err
+}
+
+func lambdaInjectedThrottled(ctx context.Context, inst *servetest.Instance, c *capture) error {
+	client := lambda.NewFromConfig(awsCaptured(inst, awsRegion, c))
+
+	if err := lambdaCreate(ctx, client, "throttled"); err != nil {
+		return fmt.Errorf("setup: %w", err)
+	}
+
+	if err := inst.Admin().Inject(ctx, servetest.Fault{Native: "lambda", Operation: "Invoke", Code: "Throttled", Message: "injected throttle"}); err != nil {
+		return err
+	}
+
+	_, err := client.Invoke(ctx, &lambda.InvokeInput{FunctionName: aws.String("throttled")})
+
+	return err
+}
+
+// ecrManifestUnknown reads a missing manifest the way docker does: over the
+// registry host, with the Basic credential GetAuthorizationToken issues.
+func ecrManifestUnknown(ctx context.Context, inst *servetest.Instance, c *capture) error {
+	client := ecr.NewFromConfig(awsCaptured(inst, awsRegion, c))
+
+	if _, err := client.CreateRepository(ctx, &ecr.CreateRepositoryInput{RepositoryName: aws.String("app")}); err != nil {
+		return fmt.Errorf("setup: %w", err)
+	}
+
+	token, err := client.GetAuthorizationToken(ctx, &ecr.GetAuthorizationTokenInput{})
+	if err != nil {
+		return fmt.Errorf("setup: %w", err)
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, inst.URL[servetest.AWS]+"/v2/app/manifests/nope", http.NoBody)
+	if err != nil {
+		return err
+	}
+
+	req.Host = "000000000000.dkr.ecr." + awsRegion + ".amazonaws.com"
+	req.Header.Set("Authorization", "Basic "+aws.ToString(token.AuthorizationData[0].AuthorizationToken))
+
+	resp, err := c.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+
+	var body struct {
+		Errors []struct{ Code, Message string } `json:"errors"`
+	}
+
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		return err
+	}
+
+	if len(body.Errors) != 1 {
+		return fmt.Errorf("%w: %d registry errors, want 1", errUnexpected, len(body.Errors))
+	}
+
+	return &smithy.GenericAPIError{Code: body.Errors[0].Code, Message: body.Errors[0].Message}
+}
+
 func lambdaListFunctions(ctx context.Context, inst *servetest.Instance, c *capture) (func() error, error) {
 	client := lambda.NewFromConfig(awsCaptured(inst, awsRegion, c))
 
@@ -1096,6 +1295,16 @@ func gcpListInstances(ctx context.Context, inst *servetest.Instance, c *capture)
 
 	return func() error {
 		_, err := svc.Instances.List(defaultProject, "us-central1-a").Context(ctx).Do()
+
+		return err
+	}, err
+}
+
+func gcpListSecrets(ctx context.Context, inst *servetest.Instance, c *capture) (func() error, error) {
+	svc, err := secretmanager.NewService(ctx, sdkconfig.GCP(inst.URL[servetest.GCP], c.client(), "")...)
+
+	return func() error {
+		_, err := svc.Projects.Secrets.List("projects/" + defaultProject).Context(ctx).Do()
 
 		return err
 	}, err

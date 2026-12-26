@@ -145,7 +145,7 @@ func (m *Mock) ReconcileEngines(ctx context.Context) error {
 		cluster, ok := m.clusters.Get(id)
 		db, backed := m.engineDatabases.Get(id)
 
-		// A snapshot of an older version has no entry: the endpoint tells.
+		// Without an entry, the endpoint tells whether an engine backed it.
 		if !ok || (!backed && cluster.Endpoint == endpointFor(id)) {
 			return nil
 		}

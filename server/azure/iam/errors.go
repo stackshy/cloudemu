@@ -1,7 +1,6 @@
 package iam
 
 import (
-	"cmp"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -12,14 +11,20 @@ import (
 // errorTable holds the ARM codes of err that differ from the shared ones. The
 // reason of an error that has one is its ARM error code.
 func errorTable(err error) wire.Table[azurearm.Entry] {
-	reason := cerrors.ReasonOf(err)
+	codes := map[cerrors.Code]azurearm.Entry{
+		cerrors.NotFound:           {Status: http.StatusNotFound, Code: "ResourceNotFound"},
+		cerrors.AlreadyExists:      {Status: http.StatusConflict, Code: "ResourceAlreadyExists"},
+		cerrors.InvalidArgument:    {Status: http.StatusBadRequest, Code: "InvalidArgument"},
+		cerrors.FailedPrecondition: {Status: http.StatusConflict, Code: "Conflict"},
+	}
 
-	return azurearm.Errors().With(wire.Table[azurearm.Entry]{Codes: map[cerrors.Code]azurearm.Entry{
-		cerrors.NotFound:           {Status: http.StatusNotFound, Code: cmp.Or(reason, "ResourceNotFound")},
-		cerrors.AlreadyExists:      {Status: http.StatusConflict, Code: cmp.Or(reason, "ResourceAlreadyExists")},
-		cerrors.InvalidArgument:    {Status: http.StatusBadRequest, Code: cmp.Or(reason, "InvalidArgument")},
-		cerrors.FailedPrecondition: {Status: http.StatusConflict, Code: cmp.Or(reason, "Conflict")},
-	}})
+	code := cerrors.GetCode(err)
+	if e, own := codes[code]; own && cerrors.ReasonOf(err) != "" {
+		e.Code = cerrors.ReasonOf(err)
+		codes[code] = e
+	}
+
+	return azurearm.Errors().With(wire.Table[azurearm.Entry]{Codes: codes})
 }
 
 // roleAssignmentPutErrors holds the codes of a rejected role assignment PUT.

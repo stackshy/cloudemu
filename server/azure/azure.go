@@ -215,8 +215,8 @@ type Drivers struct {
 	// autoscale, query rules, data collection rules, web tests, solutions) and
 	// diagnostic settings.
 	Insights insightsdriver.Insights
-	// ScopeTags is the persisted store behind the always-on tags-at-scope handler.
-	// Nil gives the handler a private, unpersisted one.
+	// ScopeTags is the persisted store behind the tags-at-scope handler. Leave nil
+	// to omit it.
 	ScopeTags tagssrv.Backend
 	// PredefinedTags serves the subscription's predefined tag names and values
 	// (PUT/DELETE tagNames).
@@ -499,7 +499,9 @@ func assemble(d Drivers) http.Handler {
 
 	// The Tags API reads and writes resource and resource-group tags on the
 	// resource itself, through the full router so locks and overlays apply.
-	tagsHandler.SetRouter(router)
+	if tagsHandler != nil {
+		tagsHandler.SetRouter(router)
+	}
 
 	if wired.deployments != nil {
 		wireDeployments(&wired, router)
@@ -545,7 +547,6 @@ type wiring struct {
 	deployments *deploymentssrv.Handler
 	iam         *iam.Handler
 	routed      []interface{ SetRouter(router http.Handler) }
-	scopeTags   tagssrv.Backend
 	hooks
 }
 
@@ -967,10 +968,13 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 	// /providers/Microsoft.Resources/tags/default is disjoint from the
 	// resource-group paths above and the Microsoft.ResourceGraph/generic-resources
 	// listings, so registration order is unconstrained.
-	tagsHandler := tagssrv.New(d.ScopeTags)
-	hs = append(hs, joined.purging(tagsHandler))
-	joined.evicters = append(joined.evicters, tagsHandler)
-	joined.rekeyers = append(joined.rekeyers, tagsHandler)
+	var tagsHandler *tagssrv.Handler
+	if d.ScopeTags != nil {
+		tagsHandler = tagssrv.New(d.ScopeTags)
+		hs = append(hs, joined.purging(tagsHandler))
+		joined.evicters = append(joined.evicters, tagsHandler)
+		joined.rekeyers = append(joined.rekeyers, tagsHandler)
+	}
 
 	// ARM deployments (Microsoft.Resources/deployments) at resource-group and subscription scope.
 	// The path is disjoint from every other handler's; deployed resources are

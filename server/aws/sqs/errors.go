@@ -48,11 +48,13 @@ func writeErr(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, mqdriver.ErrMissingParameter), errors.Is(err, mqdriver.ErrMissingMessageGroupID):
 		awsjson.WriteError(w, http.StatusBadRequest, "MissingParameter", cerrors.Message(err))
+		return
 	case errors.Is(err, mqdriver.ErrInvalidMessageContents):
 		awsjson.WriteError(w, http.StatusBadRequest, "InvalidMessageContents", cerrors.Message(err))
-	default:
-		awsjson.WriteCErr(w, errorTable(), err)
+		return
 	}
+
+	awsjson.WriteCErr(w, errorTable(), err)
 }
 
 // writeMoveTaskErr maps canonical errors to the SQS message-move error codes.

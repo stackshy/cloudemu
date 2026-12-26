@@ -30,7 +30,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
-	"github.com/stackshy/cloudemu/v2/services/scope"
+	armscope "github.com/stackshy/cloudemu/v2/services/scope"
 	"github.com/stackshy/cloudemu/v2/services/tagsatscope/driver"
 )
 
@@ -58,7 +58,7 @@ type Backend interface {
 	driver.TagsAtScope
 	Get(scope string) map[string]string
 	Delete(scope string)
-	MoveTree(mv scope.Move)
+	MoveTree(mv armscope.Move)
 	EvictTree(id string)
 }
 

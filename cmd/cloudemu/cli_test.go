@@ -35,6 +35,8 @@ func TestCLI(t *testing.T) {
 		{Name: "CL1/iam-missing-user", Leg: servetest.LegAWS, Run: cliAWSError("NoSuchEntity", "iam", "get-user", "--user-name", "nope")},
 		{Name: "CL1/sqs-throttled", Leg: servetest.LegAWS, Run: cliSQSThrottled},
 		{Name: "CL1/s3-head-missing", Leg: servetest.LegAWS, Run: cliS3HeadMissing},
+		{Name: "CL1/lambda-missing-function", Leg: servetest.LegAWS,
+			Run: cliAWSError("ResourceNotFoundException", "lambda", "get-function", "--function-name", "nope")},
 		{Name: "CL2", Leg: servetest.LegOther, Opts: []servetest.Option{servetest.WithProviders(servetest.AWS, servetest.K8s)}, Run: cliKubectl},
 		{Name: "CL2/get-missing-configmap", Leg: servetest.LegOther, Opts: []servetest.Option{servetest.WithProviders(servetest.AWS, servetest.K8s)},
 			Run: cliKubectlMissingConfigMap},
@@ -42,6 +44,7 @@ func TestCLI(t *testing.T) {
 		{Name: "CL4/vnet-show-unavailable", Leg: servetest.LegAzure, Run: cliAzVNetUnavailable},
 		{Name: "CL4/keyvault-secret-missing", Leg: servetest.LegAzure, Run: cliAzKeyVaultSecretMissing},
 		{Name: "CL5", Leg: servetest.LegGCP, Run: cliGcloud},
+		{Name: "CL5/storage-ls-missing", Leg: servetest.LegGCP, Run: cliGcloudMissingBucket},
 	})
 }
 
@@ -1265,6 +1268,26 @@ func gcloudCLI(ctx context.Context, t *testing.T, inst *servetest.Instance) (cli
 	}
 
 	return gcloud, nil
+}
+
+// cliGcloudMissingBucket lists a bucket that does not exist: gcloud reads the
+// 404 and names the bucket.
+func cliGcloudMissingBucket(t *testing.T, inst *servetest.Instance) error {
+	gcloud, err := gcloudCLI(t.Context(), t, inst)
+	if err != nil {
+		return err
+	}
+
+	r, err := gcloud.fails(t.Context(), "storage", "ls", "gs://nope")
+	if err != nil {
+		return err
+	}
+
+	if !strings.Contains(r.errOut, "gs://nope not found: 404") {
+		return fmt.Errorf("%w: gcloud storage ls exited %d: %s", errUnexpected, r.code, r.errOut)
+	}
+
+	return nil
 }
 
 // cliGcloud is CL5: gcloud creates and lists Pub/Sub topics and Cloud Storage
