@@ -216,15 +216,12 @@ func knList[T any](w http.ResponseWriter, r *http.Request, apiVersion, kind stri
 	})
 }
 
-// matchesSelector evaluates the equality-based "k=v,k2!=v2" selector form.
+// matchesSelector evaluates a label selector: comma-separated terms that must
+// all match.
 func matchesSelector(labels map[string]string, selector string) bool {
-	for _, term := range strings.Split(selector, ",") {
+	for _, term := range selectorTerm.FindAllString(selector, -1) {
 		term = strings.TrimSpace(term)
-		if term == "" {
-			continue
-		}
-
-		if !matchesTerm(labels, term) {
+		if term != "" && !matchesTerm(labels, term) {
 			return false
 		}
 	}
@@ -232,8 +229,25 @@ func matchesSelector(labels map[string]string, selector string) bool {
 	return true
 }
 
-// matchesTerm evaluates one selector term; gcloud writes "k = v" with spaces.
+// selectorTerm is one term of a selector. A comma ends it unless the comma is
+// inside the parentheses of a set.
+var selectorTerm = regexp.MustCompile(`[^,(]+(\([^)]*\))?`)
+
+// setTerm is the set-based selector form: key in (a,b) or key notin (a,b).
+var setTerm = regexp.MustCompile(`^(\S+)\s+(in|notin|notIn)\s*\(([^()]*)\)$`)
+
+// matchesTerm evaluates one selector term: k=v, k!=v, k (exists) or a setTerm.
+// gcloud writes "k = v" with spaces.
 func matchesTerm(labels map[string]string, term string) bool {
+	if m := setTerm.FindStringSubmatch(term); m != nil {
+		value, present := labels[m[1]]
+		listed := present && slices.ContainsFunc(strings.Split(m[3], ","), func(v string) bool {
+			return strings.TrimSpace(v) == value
+		})
+
+		return listed == (m[2] == "in")
+	}
+
 	if k, v, ok := strings.Cut(term, "!="); ok {
 		return labels[strings.TrimSpace(k)] != strings.TrimSpace(v)
 	}

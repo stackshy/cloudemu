@@ -366,6 +366,16 @@ func (h *Handler) knExecutionWrite(w http.ResponseWriter, r *http.Request, k *kn
 	writeJSON(w, http.StatusOK, executionToV1(k, e))
 }
 
+// runningState is the v1 name of a task's state. It differs from the stored one
+// only in the spelling of Cancelled.
+func runningState(t *driver.Task) string {
+	if t.State == taskStateCanceled {
+		return "Cancelled"
+	}
+
+	return t.State
+}
+
 func taskToV1(k *knRequest, t *driver.Task, e *driver.Execution) knTask {
 	at := formatTime(e.CompletionTime)
 	v2 := toTaskResource(t, e, k.path(e.Location))
@@ -378,7 +388,8 @@ func taskToV1(k *knRequest, t *driver.Task, e *driver.Execution) knTask {
 			Name: t.Name, Namespace: k.project, UID: v2.UID, Generation: 1,
 			SelfLink:          runPrefix + k.project + "/tasks/" + t.Name,
 			CreationTimestamp: formatTime(e.CreateTime),
-			Labels:            withLabels(nil, labelExecution, e.Name, labelJob, e.JobName, labelLocation, e.Location),
+			Labels: withLabels(nil, labelExecution, e.Name, labelJob, e.JobName, labelLocation, e.Location,
+				labelRunningState, runningState(t)),
 		},
 		Spec: knTaskSpec{TimeoutSeconds: quotedInt(timeoutSeconds(e.Timeout)), Containers: containersToV1(e.Containers)},
 		Status: knTaskStatus{

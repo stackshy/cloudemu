@@ -34,6 +34,8 @@ const (
 	labelJob       = "run.googleapis.com/job"
 	labelExecution = "run.googleapis.com/execution"
 
+	labelRunningState = "run.googleapis.com/runningState"
+
 	execEnvPrefix = "EXECUTION_ENVIRONMENT_"
 	ingressPrefix = "INGRESS_TRAFFIC_"
 	trueValue     = "true"

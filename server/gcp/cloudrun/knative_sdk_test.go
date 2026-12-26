@@ -251,3 +251,46 @@ func TestSDKKnativeAcceptsSystemMetadata(t *testing.T) {
 		t.Fatalf("v2 patch job: %v", err)
 	}
 }
+
+// TestSDKKnativeTaskRunningState pins GCP-147: a v1 task carries its state in
+// the run.googleapis.com/runningState label, and labelSelector finds tasks by it
+// in the documented form and in the "in (...)" form gcloud sends.
+func TestSDKKnativeTaskRunningState(t *testing.T) {
+	v2, url := newRunWithURL(t)
+	v1 := v1Client(t, url)
+	ctx := context.Background()
+
+	if _, err := v2.Projects.Locations.Jobs.Create(parent, jobWith(2, 0, "busybox")).JobId("batch").Context(ctx).Do(); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := v2.Projects.Locations.Jobs.Run(parent+"/jobs/batch", &run.GoogleCloudRunV2RunJobRequest{}).Context(ctx).Do(); err != nil {
+		t.Fatal(err)
+	}
+
+	const state = "run.googleapis.com/runningState"
+
+	for selector, want := range map[string]int{
+		"":                                   2,
+		state + "=Succeeded":                 2,
+		state + "=Failed":                    0,
+		state + " in (Succeeded)":            2,
+		state + " in (Failed,Cancelled)":     0,
+		state + " notin (Succeeded, Failed)": 0,
+		state + " notIn (Failed)":            2,
+		"run.googleapis.com/job = batch," + state + " in (Succeeded,Failed,Cancelled)":  2,
+		"run.googleapis.com/job = absent," + state + " in (Succeeded,Failed,Cancelled)": 0,
+	} {
+		list, err := v1.Namespaces.Tasks.List("namespaces/" + project).LabelSelector(selector).Context(ctx).Do()
+		if err != nil || len(list.Items) != want {
+			t.Errorf("tasks for %q = %+v err=%v, want %d", selector, list, err, want)
+			continue
+		}
+
+		for _, task := range list.Items {
+			if got := task.Metadata.Labels[state]; got != "Succeeded" {
+				t.Errorf("task %s label %s = %q, want Succeeded", task.Metadata.Name, state, got)
+			}
+		}
+	}
+}
