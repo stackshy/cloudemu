@@ -8,21 +8,14 @@ import (
 	"strings"
 
 	rolecatalog "github.com/stackshy/cloudemu/v2/providers/gcp/iam/catalog"
+	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
 const (
 	globalRolesPath       = "/v1/roles"
 	queryGrantablePath    = "/v1/roles:queryGrantableRoles"
 	queryTestablePath     = "/v1/permissions:queryTestablePermissions"
-	viewBasic             = "BASIC"
-	viewFull              = "FULL"
 	predefinedRoleEtag    = "AA=="
-	defaultGrantablePage  = 300
-	maxGrantablePage      = 2000
-	defaultTestablePage   = 100
-	maxTestablePage       = 1000
-	defaultRolesListPage  = 300
-	maxRolesListPage      = 1000
 	fullResourceNameField = "fullResourceName"
 	showDeletedParam      = "showDeleted"
 )
@@ -93,7 +86,7 @@ func (h *Handler) listGlobalRoles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	full, ok := wantsFullView(w, q.Get("view"))
+	full, ok := h.wantsFullView(w, q.Get("view"))
 	if !ok {
 		return
 	}
@@ -106,7 +99,7 @@ func (h *Handler) listGlobalRoles(w http.ResponseWriter, r *http.Request) {
 
 	key := listKey(globalRolesPath, strconv.FormatBool(full), strconv.FormatBool(showDeleted))
 
-	window, ok := queryPage(w, r, key, defaultRolesListPage, maxRolesListPage)
+	window, ok := h.queryPage(w, r, iamdriver.GCPListRoles, key)
 	if !ok {
 		return
 	}
@@ -149,14 +142,14 @@ func (h *Handler) queryGrantableRoles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	full, ok := wantsFullView(w, in.View)
+	full, ok := h.wantsFullView(w, in.View)
 	if !ok {
 		return
 	}
 
 	key := listKey(queryGrantablePath, in.FullResourceName, strconv.FormatBool(full))
 
-	window, ok := newPageRequest(w, key, in.PageSize, in.PageToken, defaultGrantablePage, maxGrantablePage)
+	window, ok := h.newPageRequest(w, iamdriver.GCPQueryGrantableRoles, key, in.PageSize, in.PageToken)
 	if !ok {
 		return
 	}
@@ -199,7 +192,7 @@ type queryPermissionsResponse struct {
 
 // queryTestablePermissions answers permissions:queryTestablePermissions with
 // the permissions of the catalog.
-func (*Handler) queryTestablePermissions(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) queryTestablePermissions(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "queryTestablePermissions requires POST")
 		return
@@ -216,7 +209,7 @@ func (*Handler) queryTestablePermissions(w http.ResponseWriter, r *http.Request)
 
 	key := listKey(queryTestablePath, in.FullResourceName)
 
-	window, ok := newPageRequest(w, key, in.PageSize, in.PageToken, defaultTestablePage, maxTestablePage)
+	window, ok := h.newPageRequest(w, iamdriver.GCPQueryTestablePermissions, key, in.PageSize, in.PageToken)
 	if !ok {
 		return
 	}

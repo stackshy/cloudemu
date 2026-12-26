@@ -45,11 +45,9 @@ const (
 	keyAlgRSA1024      = "KEY_ALG_RSA_1024"
 	stageAlpha         = "ALPHA"
 
-	defaultAccountsPage = 20
-	maxAccountsPage     = 100
-	pageSizeBits        = 32 // page_size is a proto int32
-	listKeyBytes        = 9
-	pageTokenSep        = ":"
+	pageSizeBits = 32 // page_size is a proto int32
+	listKeyBytes = 9
+	pageTokenSep = ":"
 )
 
 // --- ServiceAccounts ---
@@ -126,7 +124,7 @@ func (h *Handler) getServiceAccount(w http.ResponseWriter, r *http.Request, proj
 // can see". We treat it as match-all because there's no concept of caller
 // identity in the emulator.
 func (h *Handler) listServiceAccounts(w http.ResponseWriter, r *http.Request, project string) {
-	window, ok := queryPage(w, r, listKey(serviceAccountsSeg, project), defaultAccountsPage, maxAccountsPage)
+	window, ok := h.queryPage(w, r, iamdriver.GCPListServiceAccounts, listKey(serviceAccountsSeg, project))
 	if !ok {
 		return
 	}
@@ -341,7 +339,7 @@ func (h *Handler) getRole(w http.ResponseWriter, r *http.Request, project, roleI
 func (h *Handler) listRoles(w http.ResponseWriter, r *http.Request, project string) {
 	q := r.URL.Query()
 
-	full, ok := wantsFullView(w, q.Get("view"))
+	full, ok := h.wantsFullView(w, q.Get("view"))
 	if !ok {
 		return
 	}
@@ -353,7 +351,7 @@ func (h *Handler) listRoles(w http.ResponseWriter, r *http.Request, project stri
 
 	key := listKey(rolesSeg, project, strconv.FormatBool(full), strconv.FormatBool(showDeleted))
 
-	window, ok := queryPage(w, r, key, defaultRolesListPage, maxRolesListPage)
+	window, ok := h.queryPage(w, r, iamdriver.GCPListRoles, key)
 	if !ok {
 		return
 	}
@@ -1133,7 +1131,7 @@ func listKey(method string, args ...string) string {
 
 // queryPage reads the pageSize and pageToken query parameters. It writes a 400
 // and returns false for an invalid one.
-func queryPage(w http.ResponseWriter, r *http.Request, key string, def, limit int) (pageRequest, bool) {
+func (h *Handler) queryPage(w http.ResponseWriter, r *http.Request, list iamdriver.GCPList, key string) (pageRequest, bool) {
 	q := r.URL.Query()
 	size := int64(0)
 
@@ -1146,26 +1144,28 @@ func queryPage(w http.ResponseWriter, r *http.Request, key string, def, limit in
 		}
 	}
 
-	return newPageRequest(w, key, int32(size), q.Get("pageToken"), def, limit)
+	return h.newPageRequest(w, list, key, int32(size), q.Get("pageToken"))
 }
 
-// newPageRequest applies the default to a zero size and the limit to a larger
-// one. It writes a 400 and returns false for a negative size, a token this
+// newPageRequest returns the window that size and token ask for in list. It
+// writes a 400 and returns false for a size the provider refuses, a token this
 // server did not issue, or a token of a list other than key.
-func newPageRequest(w http.ResponseWriter, key string, size int32, token string, def, limit int) (pageRequest, bool) {
-	if size < 0 {
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT",
-			"Invalid value for page_size: "+strconv.Itoa(int(size))+". It must not be negative.")
+func (h *Handler) newPageRequest(
+	w http.ResponseWriter, list iamdriver.GCPList, key string, size int32, token string,
+) (pageRequest, bool) {
+	s, ok := h.store(w)
+	if !ok {
 		return pageRequest{}, false
 	}
 
-	n := int(size)
-	if n == 0 {
-		n = def
+	n, err := s.ListPageSize(list, int(size))
+	if err != nil {
+		writeCErr(w, err)
+		return pageRequest{}, false
 	}
 
 	if token == "" {
-		return pageRequest{key: key, size: min(n, limit)}, true
+		return pageRequest{key: key, size: n}, true
 	}
 
 	tokenKey, offset, ok := decodePageToken(token)
@@ -1175,13 +1175,12 @@ func newPageRequest(w http.ResponseWriter, key string, size int32, token string,
 		return pageRequest{}, false
 	}
 
-	if tokenKey != key {
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Invalid value for page_token: "+strconv.Quote(token)+
-			". Except for page_size, all arguments must match the call that returned the token.")
+	if err = s.CheckPageToken(token, tokenKey, key); err != nil {
+		writeCErr(w, err)
 		return pageRequest{}, false
 	}
 
-	return pageRequest{key: key, size: min(n, limit), offset: offset}, true
+	return pageRequest{key: key, size: n, offset: offset}, true
 }
 
 // encodePageToken/decodePageToken carry a listKey and a slice offset as an
