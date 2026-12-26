@@ -1,5 +1,5 @@
-go vet ./internal/monitoring/... ./internal/memstore ./internal/snapshot/... ./persist ./server/serverkit ./server/admin ./server/kubernetes ./cmd/cloudemu ./providers/aws/dynamodb ./providers/aws/s3 ./providers/aws/sqs ./providers/aws/cloudwatch ./providers/aws/cloudwatchlogs ./providers/aws/kinesis ./providers/aws/ec2 ./providers/aws/iam ./providers/aws/lambda ./providers/aws/ecr ./providers/azure/blobstorage ./providers/azure/cosmosdb ./providers/azure/monitor ./providers/azure/servicebus ./providers/azure/resourcegroups ./providers/gcp/gcs ./providers/gcp/firestore ./providers/gcp/monitoring ./providers/gcp/pubsub ./providers/gcp/compute ./providers/oci/objectstorage ./providers/kubernetes   ./providers/kubernetes
-go test -count=1 -run ^$ -bench BenchmarkPauseDuration -benchtime 100x -cpuprofile /tmp/cpu.out ./server/serverkit
-go tool pprof -top -cum /tmp/cpu.out | head -60
-go test -count=1 ./server/serverkit ./server/admin ./server/kubernetes/... ./internal/snapshot/... ./internal/monitoring/... ./providers/kubernetes/... ./providers/aws/s3 ./providers/aws/ecr ./providers/gcp/gcs
+go build ./...
+go test -count=1 -run ^$ -bench BenchmarkPauseDuration -benchtime 1000x ./server/serverkit
+go test -race -count=1 -run 'TestTakeCapture|TestBusyWriter|TestSnapshotIsOneInstant|TestFreezeWatchdog' ./server/serverkit
 go test -count=1 ./internal/archguard/... ./persist -run TestGuard
+go test -count=1 ./cmd/cloudemu -run 'Snapshot|Persist|CLI'

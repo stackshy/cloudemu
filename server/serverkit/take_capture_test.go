@@ -424,7 +424,8 @@ const (
 )
 
 // BenchmarkPauseDuration measures how long writers wait for one capture of
-// 100,000 DynamoDB items and 50,000 S3 objects. The p99 must stay under 50 ms.
+// 100,000 DynamoDB items and 50,000 S3 objects. The p99 must stay under 50 ms;
+// run it with -benchtime 1000x.
 func BenchmarkPauseDuration(b *testing.B) {
 	app, err := New(persistConfig(filepath.Join(b.TempDir(), "state.json")))
 	if err != nil {
@@ -455,7 +456,7 @@ func BenchmarkPauseDuration(b *testing.B) {
 	b.ReportMetric(float64(p99.Microseconds()), "p99-us")
 
 	if p99 > pauseBudget {
-		b.Errorf("p99 pause %s, want at most %s", p99, pauseBudget)
+		b.Errorf("p99 pause %s (median %s), want at most %s", p99, took[len(took)/2], pauseBudget)
 	}
 }
 

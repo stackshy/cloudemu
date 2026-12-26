@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/persist"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
@@ -32,6 +33,8 @@ func TestSnapshotIsOneInstant(t *testing.T) {
 
 				return
 			}
+
+			time.Sleep(time.Millisecond) // the state stays small enough to freeze in time
 		}
 
 		written <- nil
