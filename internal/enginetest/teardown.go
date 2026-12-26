@@ -2,6 +2,7 @@ package enginetest
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -12,6 +13,13 @@ import (
 
 // errTeardown is what Deprovision returns after a DeleteDespiteFailure.
 var errTeardown = cerrors.New(cerrors.Internal, "enginetest: the engine cannot stop the server")
+
+// The outcomes DeleteDespiteFailure reports.
+var (
+	errDeprovisions = errors.New("want one Deprovision")
+	errRecordKept   = errors.New("the record is still there after the delete")
+	errNotLogged    = errors.New("the failure is not logged and counted")
+)
 
 func (r *Recorder) deprovisionErr() error {
 	r.mu.Lock()
@@ -47,15 +55,15 @@ func (r *Recorder) DeleteDespiteFailure(tb testing.TB, del func() error, exists 
 	}
 
 	if r.Count("database.Deprovision")+r.Count("cache.Deprovision") != 1 {
-		return fmt.Errorf("engine calls = %v, want one Deprovision", r.Calls())
+		return fmt.Errorf("engine calls = %v: %w", r.Calls(), errDeprovisions)
 	}
 
 	if exists() {
-		return fmt.Errorf("the record is still there after the delete")
+		return errRecordKept
 	}
 
 	if !strings.Contains(logs.String(), "engine teardown failed") || !strings.Contains(logs.String(), "failures=1") {
-		return fmt.Errorf("the failure is not logged and counted: %q", logs.String())
+		return fmt.Errorf("%w: %q", errNotLogged, logs.String())
 	}
 
 	return nil

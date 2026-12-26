@@ -1866,6 +1866,7 @@ services/eventbus/driver.EventarcResources.EventarcProviders(context.Context) []
 services/eventbus/driver.EventarcResources.GetEventarcResource(context.Context, EventarcRef) (*EventarcResource, error)
 services/eventbus/driver.EventarcResources.ListEventarcResources(context.Context, EventarcRef) ([]EventarcResource, error)
 services/eventbus/driver.EventarcResources.UpdateEventarcResource(context.Context, EventarcRef, map[string]any, []string, bool) (*EventarcResource, error)
+services/eventbus/driver.EventarcTriggers.CreateEventarcTrigger(context.Context, *EventarcTriggerConfig) (*Rule, error)
 services/eventhub/driver.AuthorizationRules.CreateOrUpdateAuthorizationRule(context.Context, RuleOwner, string, []string) (*AuthorizationRule, error)
 services/eventhub/driver.AuthorizationRules.DeleteAuthorizationRule(context.Context, RuleOwner, string) (bool, error)
 services/eventhub/driver.AuthorizationRules.GetAuthorizationRule(context.Context, RuleOwner, string) (*AuthorizationRule, error)

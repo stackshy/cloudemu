@@ -1,0 +1,2 @@
+go test -race -count=1 ./config ./internal/enginetest ./internal/interceptgen ./internal/lifecycle ./seed ./server/gcp/eventarc ./server/serverkit ./services/cache/cacheengine ./services/eventbus/driver ./services/relationaldb/dbengine 
+go test -race -count=1 ./providers/aws/rds ./providers/aws/redshift ./providers/aws/memorydb ./providers/aws/cloudformation ./providers/gcp/memorystore ./providers/gcp/cloudsql ./providers/gcp/alloydb ./providers/azure/postgresflex ./providers/azure/mysqlflex ./providers/azure/cosmospostgresql ./providers/gcp/eventarc

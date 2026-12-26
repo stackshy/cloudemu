@@ -67,5 +67,5 @@ func (m *Mock) CreateEventarcTrigger(ctx context.Context, cfg *driver.EventarcTr
 // removeRule removes rd unless another create or an update stored a newer one
 // under its name.
 func removeRule(bd *busData, rd *ruleData) {
-	bd.rules.UpdateOrDelete(rd.rule.Name, func(cur *ruleData) (*ruleData, bool) { return cur, cur != rd })
+	_, _ = bd.rules.DeleteWhere(func(_ string, cur *ruleData) (bool, error) { return cur == rd, nil })
 }

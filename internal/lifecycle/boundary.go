@@ -2,7 +2,8 @@ package lifecycle
 
 import (
 	"context"
-	"sync"
+
+	"github.com/stackshy/cloudemu/v2/internal/memstore"
 )
 
 type boundaryKey struct{}
@@ -11,7 +12,6 @@ type boundaryKey struct{}
 // it empty, so a ctx that outlives its call does not collect effects nobody
 // would run.
 type effects struct {
-	mu     sync.Mutex
 	list   []effect
 	closed bool
 }
@@ -26,13 +26,13 @@ type effect struct {
 // inside an open one is a no-op, so only the outermost flushes. An effect may
 // call Defer again: that effect runs at the end of the same flush.
 func Boundary(ctx context.Context) (scoped context.Context, done func()) {
-	if e, ok := ctx.Value(boundaryKey{}).(*effects); ok && e.open() {
+	if e, ok := ctx.Value(boundaryKey{}).(*memstore.Cell[effects]); ok && !e.Load().closed {
 		return ctx, func() {}
 	}
 
-	e := &effects{}
+	e := memstore.NewCell(effects{})
 
-	return context.WithValue(ctx, boundaryKey{}, e), e.flush
+	return context.WithValue(ctx, boundaryKey{}, e), func() { flush(e) }
 }
 
 // Defer hands fn, a side effect on another service, to the boundary of ctx.
@@ -40,59 +40,49 @@ func Boundary(ctx context.Context) (scoped context.Context, done func()) {
 // is held. Without a boundary fn runs at once: raw Mock calls from outside the
 // factory skip the interceptors and the boundary.
 func Defer(ctx context.Context, fn func(ctx context.Context)) {
-	if e, ok := ctx.Value(boundaryKey{}).(*effects); ok && e.add(effect{ctx: ctx, run: fn}) {
+	if e, ok := ctx.Value(boundaryKey{}).(*memstore.Cell[effects]); ok && add(e, effect{ctx: ctx, run: fn}) {
 		return
 	}
 
 	fn(ctx)
 }
 
-func (e *effects) open() bool {
-	e.mu.Lock()
-	defer e.mu.Unlock()
+// add appends f to the open list in e. It reports false when the list is
+// closed.
+func add(e *memstore.Cell[effects], f effect) (added bool) {
+	_ = e.Mutate(func(l *effects) error {
+		if added = !l.closed; added {
+			l.list = append(l.list, f)
+		}
 
-	return !e.closed
-}
+		return nil
+	})
 
-// add appends an effect. It reports false when the list is closed.
-func (e *effects) add(f effect) bool {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-
-	if e.closed {
-		return false
-	}
-
-	e.list = append(e.list, f)
-
-	return true
+	return added
 }
 
 // flush runs the effects oldest first until none is left, and closes the list.
-func (e *effects) flush() {
+func flush(e *memstore.Cell[effects]) {
 	for {
-		f, ok := e.next()
-		if !ok {
+		batch := take(e)
+		if len(batch) == 0 {
 			return
 		}
 
-		f.run(f.ctx)
+		for _, f := range batch {
+			f.run(f.ctx)
+		}
 	}
 }
 
-func (e *effects) next() (effect, bool) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
+// take empties the list, or closes it when it is empty already.
+func take(e *memstore.Cell[effects]) (batch []effect) {
+	_ = e.Mutate(func(l *effects) error {
+		batch, l.list = l.list, nil
+		l.closed = len(batch) == 0
 
-	if len(e.list) == 0 {
-		e.closed = true
+		return nil
+	})
 
-		return effect{}, false
-	}
-
-	f := e.list[0]
-	e.list[0] = effect{}
-	e.list = e.list[1:]
-
-	return f, true
+	return batch
 }

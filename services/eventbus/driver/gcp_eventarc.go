@@ -110,8 +110,8 @@ type EventarcTriggerConfig struct {
 	Transport func(ctx context.Context) error
 }
 
-// EventarcTriggers creates GCP Eventarc triggers. AWS and Azure event buses do
-// not implement it.
+// EventarcTriggers creates GCP Eventarc triggers.
+// AWS and Azure event buses do not implement it.
 type EventarcTriggers interface {
 	// CreateEventarcTrigger stores a trigger whose name is free on its bus.
 	// Of concurrent creates of one name exactly one succeeds; the others get
