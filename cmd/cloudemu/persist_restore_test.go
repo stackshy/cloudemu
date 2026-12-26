@@ -210,6 +210,59 @@ func dataPlaneIsARegularTarget(t *testing.T) error {
 	return nil
 }
 
+// TestRestoreInstallsClusterCA: a bundle exported from one server and loaded
+// into another takes the cluster CA along, so client-go with the CA from the
+// first server connects to the second.
+func TestRestoreInstallsClusterCA(t *testing.T) {
+	servetest.SkipInShort(t, "builds and execs a binary")
+
+	gap := &servetest.Gap{Issues: []string{"A12"}, Symptom: "x509"}
+
+	servetest.Expect(t, gap, "restore-installs-cluster-ca", func() error {
+		return restoreInstallsClusterCA(t)
+	})
+}
+
+func restoreInstallsClusterCA(t *testing.T) error {
+	t.Helper()
+
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+
+	on := []servetest.Option{servetest.WithLeg(servetest.LegOther), servetest.WithProviders(servetest.AWS, servetest.K8s)}
+	src, dst := servetest.Start(t, on...), servetest.Start(t, on...)
+
+	if err := caEKSCreate(ctx, src); err != nil {
+		return err
+	}
+
+	was, err := caEKSAccess(ctx, src)
+	if err != nil {
+		return err
+	}
+
+	bundle, err := src.Admin().Export(ctx)
+	if err != nil {
+		return err
+	}
+
+	code, body, err := dst.Admin().Restore(ctx, bundle)
+	if err != nil {
+		return err
+	}
+
+	if code != http.StatusOK {
+		return fmt.Errorf("%w: restore into the second server = %d: %s, want 200", errStatus, code, body)
+	}
+
+	is, err := caEKSAccess(ctx, dst)
+	if err != nil {
+		return err
+	}
+
+	return verifyDataPlane(is.endpoint, was.caPEM)
+}
+
 const (
 	sameBodyBucket = "same-body"
 	sameBodySize   = 1 << 20
