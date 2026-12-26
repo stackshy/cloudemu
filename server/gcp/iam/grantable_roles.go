@@ -33,37 +33,67 @@ func permissionService(api string) string {
 
 // childTypes maps a resource type to the types that live below it, for the types
 // whose allow policy also covers other types. allChildTypes stands for every type
-// of the service. A type that is not listed has no children.
+// of the service. The permission names do not show which type is below which, so
+// the table follows the resource paths of each API. A type that is not listed
+// matches only the permissions for itself.
 // https://cloud.google.com/iam/docs/resource-types-with-policies
 func childTypes() map[string]string {
 	return map[string]string{
+		"aiplatform.reasoningEngines": "memories memoryRevisions reasoningEngineRuntimeRevisions " +
+			"sandboxEnvironments sessionEvents sessions",
+		"analyticshub.dataExchanges": "listings queryTemplates",
+		"apigateway.apis":            "apiconfigs",
 		"artifactregistry.repositories": "aptartifacts attachments dockerimages files kfpartifacts mavenartifacts " +
 			"npmpackages packages pythonpackages rules tags versions yumartifacts",
-		"bigquery.datasets": "models routines rowAccessPolicies tables",
-		"bigquery.tables":   "rowAccessPolicies",
+		"beyondcorp.securityGateways": "sgApplications",
+		"bigquery.datasets":           "models routines rowAccessPolicies tables",
+		"bigquery.tables":             "rowAccessPolicies",
 		"bigtable.instances": "appProfiles authorizedViews backups clusters hotTablets keyvisualizer logicalViews " +
 			"materializedViews memoryLayers schemaBundles tables",
-		"bigtable.tables":             "authorizedViews schemaBundles",
-		"cloudkms.cryptoKeys":         "cryptoKeyVersions",
-		"cloudkms.keyRings":           "cryptoKeyVersions cryptoKeys importJobs",
-		"cloudsql.instances":          "backupRuns databases schemas sslCerts users",
-		"cloudtasks.queues":           "tasks",
-		"container.clusters":          allChildTypes,
-		"datastore.databases":         allChildTypes,
-		"dns.managedZones":            "changes dnsKeys managedZoneOperations resourceRecordSets",
-		"healthcare.datasets":         allChildTypes,
-		"iam.serviceAccounts":         "serviceAccountApiKeyBindings serviceAccountKeys",
+		"bigtable.tables":               "authorizedViews schemaBundles",
+		"cloudbuild.connections":        "repositories",
+		"clouddeploy.deliveryPipelines": "automationRuns automations jobRuns releases rollouts",
+		"cloudkms.cryptoKeys":           "cryptoKeyVersions",
+		"cloudkms.keyRings":             "cryptoKeyVersions cryptoKeys importJobs",
+		"cloudsql.instances":            "backupRuns databases schemas sslCerts users",
+		"cloudtasks.queues":             "tasks",
+		"connectors.connections":        "actions entities entityTypes eventSubscriptions",
+		"container.clusters":            allChildTypes,
+		"datacatalog.entryGroups":       "entries",
+		"datacatalog.taxonomies":        "categories",
+		"dataform.repositories": "commentThreads comments compilationResults releaseConfigs workflowConfigs " +
+			"workflowInvocations workspaces",
+		"dataplex.entryGroups": "entries entryLinks",
+		"dataplex.lakes": "assetActions assets content entities environments lakeActions partitions tasks " +
+			"zoneActions zones",
+		"dataplex.zones":      "assetActions assets entities partitions zoneActions",
+		"datastore.databases": allChildTypes,
+		"dns.managedZones":    "changes dnsKeys managedZoneOperations resourceRecordSets",
+		"healthcare.datasets": allChildTypes,
+		"iam.serviceAccounts": "serviceAccountApiKeyBindings serviceAccountKeys",
+		"iam.workforcePools": "workforcePoolInstalledApps workforcePoolProviderKeys " +
+			"workforcePoolProviderScimGroups workforcePoolProviderScimUsers workforcePoolProviders " +
+			"workforcePoolSubjects",
+		"logging.buckets":             "links views",
+		"metastore.databases":         "tables",
+		"metastore.services":          "backups databases imports migrations tables",
+		"networkconnectivity.hubs":    "groups hubRouteTables hubRoutes",
 		"privateca.caPools":           "certificateAuthorities certificateRevocationLists certificates",
 		"run.jobs":                    "executions tasks",
 		"run.services":                "configurations revisions routes",
 		"secretmanager.secrets":       "versions",
+		"securitycenter.sources":      "findingexternalsystems findings findingsecuritymarks",
 		"servicedirectory.namespaces": "endpoints services",
 		"servicedirectory.services":   "endpoints",
 		"spanner.databases":           "backupSchedules databaseOperations databaseRoles sessions",
 		"spanner.instances": "backupOperations backupSchedules backups databaseOperations databaseRoles databases " +
 			"instanceOperations instancePartitionOperations instancePartitions sessions",
-		"storage.buckets":        "anywhereCaches bucketOperations folders managedFolders multipartUploads objects",
-		"storage.managedFolders": "folders multipartUploads objects",
+		"storage.buckets":                  "anywhereCaches bucketOperations folders managedFolders multipartUploads objects",
+		"storage.managedFolders":           "folders multipartUploads objects",
+		"visionai.clusters":                "analyses events series streams",
+		"workflows.workflows":              "callbacks executions stepEntries",
+		"workstations.workstationClusters": "workstationConfigs workstations",
+		"workstations.workstationConfigs":  "workstations",
 	}
 }
 

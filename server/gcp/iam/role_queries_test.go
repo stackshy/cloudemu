@@ -283,6 +283,91 @@ func TestQueryGrantableRolesMatchesResourceType(t *testing.T) {
 			[]string{objectViewer, instances, saUser},
 			[]string{saRole},
 		},
+		{
+			"//dataplex.googleapis.com/" + parent + "/locations/us-central1/lakes/lake",
+			[]string{"roles/dataplex.dataReader", "roles/dataplex.metadataReader", "roles/dataplex.developer"},
+			[]string{"roles/dataplex.contentViewer", "roles/storage.objectViewer"},
+		},
+		{
+			"//dataplex.googleapis.com/" + parent + "/locations/us-central1/lakes/lake/zones/raw",
+			[]string{"roles/dataplex.dataReader", "roles/dataplex.metadataReader"},
+			[]string{"roles/dataplex.developer"},
+		},
+		{
+			"//datacatalog.googleapis.com/" + parent + "/locations/us-central1/taxonomies/42",
+			[]string{"roles/datacatalog.categoryFineGrainedReader", "roles/datacatalog.categoryAdmin"},
+			[]string{"roles/datacatalog.tagTemplateViewer"},
+		},
+		{
+			"//datacatalog.googleapis.com/" + parent + "/locations/us-central1/entryGroups/eg",
+			[]string{"roles/datacatalog.glossaryUser"},
+			[]string{"roles/datacatalog.categoryFineGrainedReader"},
+		},
+		{
+			"//logging.googleapis.com/" + parent + "/locations/us-central1/buckets/logs",
+			[]string{"roles/logging.viewAccessor", "roles/logging.linkViewer", "roles/logging.bucketWriter"},
+			[]string{"roles/logging.logWriter"},
+		},
+		{
+			"//workflows.googleapis.com/" + parent + "/locations/us-central1/workflows/wf",
+			[]string{"roles/workflows.invoker", "roles/workflows.viewer"},
+			[]string{"roles/run.invoker"},
+		},
+		{
+			"//clouddeploy.googleapis.com/" + parent + "/locations/us-central1/deliveryPipelines/web",
+			[]string{"roles/clouddeploy.approver"},
+			[]string{"roles/clouddeploy.policyAdmin"},
+		},
+		{
+			"//beyondcorp.googleapis.com/" + parent + "/locations/us-central1/securityGateways/gw",
+			[]string{"roles/beyondcorp.sgApplicationUser", "roles/beyondcorp.upstreamAccess"},
+			[]string{"roles/beyondcorp.subscriptionViewer"},
+		},
+		{
+			"//aiplatform.googleapis.com/" + parent + "/locations/us-central1/reasoningEngines/7",
+			[]string{"roles/aiplatform.sessionUser", "roles/aiplatform.memoryUser"},
+			[]string{"roles/aiplatform.tensorboardWebAppUser"},
+		},
+		{
+			"//connectors.googleapis.com/" + parent + "/locations/us-central1/connections/c",
+			[]string{"roles/connectors.eventSubscriptionAdmin"},
+			[]string{"roles/connectors.managedZoneViewer"},
+		},
+		{
+			"//dataform.googleapis.com/" + parent + "/locations/us-central1/repositories/r",
+			[]string{"roles/dataform.codeScheduler"},
+			[]string{"roles/dataform.teamFolderCreator"},
+		},
+		{
+			"//visionai.googleapis.com/" + parent + "/locations/us-central1/clusters/c",
+			[]string{"roles/visionai.streamViewer", "roles/visionai.analysisViewer"},
+			[]string{"roles/visionai.operatorViewer"},
+		},
+		{
+			"//workstations.googleapis.com/" + parent + "/locations/us-central1/workstationClusters/c",
+			[]string{"roles/workstations.policyAdmin"},
+			[]string{"roles/workstations.operationViewer"},
+		},
+		{
+			"//workstations.googleapis.com/" + parent + "/locations/us-central1/workstationClusters/c/workstationConfigs/w",
+			[]string{"roles/workstations.policyAdmin", "roles/workstations.user"},
+			[]string{"roles/workstations.operationViewer"},
+		},
+		{
+			"//networkconnectivity.googleapis.com/" + parent + "/locations/global/hubs/h",
+			[]string{"roles/networkconnectivity.groupUser"},
+			[]string{"roles/networkconnectivity.serviceClassUser"},
+		},
+		{
+			"//iam.googleapis.com/locations/global/workforcePools/staff",
+			[]string{"roles/iam.scimSyncer"},
+			[]string{"roles/iam.oauthClientViewer"},
+		},
+		{
+			"//securitycenter.googleapis.com/organizations/475012345678/sources/5",
+			[]string{"roles/securitycenter.externalSystemsEditor", "roles/securitycenter.findingsStateSetter"},
+			[]string{"roles/securitycenter.muteConfigsViewer"},
+		},
 	} {
 		got := grantableOn(t, svc, tc.resource)
 
