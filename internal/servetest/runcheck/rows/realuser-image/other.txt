@@ -28,6 +28,7 @@ cmd/cloudemu:TestDockerDocumentedCommands/plain/-v_cloudemu-data:/data_serve_--h
 cmd/cloudemu:TestDockerDocumentedCommands/plain/no_arguments
 cmd/cloudemu:TestDockerDocumentedCommands/plain/serve_--host_0.0.0.0_--providers_aws,azure,gcp,oci
 cmd/cloudemu:TestDockerLine
+cmd/cloudemu:TestEKSClusterAndDataPlaneOneInstant
 cmd/cloudemu:TestEnginesHintSharedBetweenServeAndDoctor
 cmd/cloudemu:TestGoldenStateRestores
 cmd/cloudemu:TestGuardEveryListenerEnforcesAuth/aws
@@ -53,6 +54,7 @@ cmd/cloudemu:TestLeanBinaryHasNoEngineDeps
 cmd/cloudemu:TestLeanBinaryHasNoServicePB
 cmd/cloudemu:TestLongRequestsDoNotBlockSnapshot
 cmd/cloudemu:TestParseSnapshotFlags
+cmd/cloudemu:TestPersistConsistency/P10
 cmd/cloudemu:TestPersistRestartPolicy/P01
 cmd/cloudemu:TestPersistRestartPolicy/P02
 cmd/cloudemu:TestPersistRestartPolicy/P03
@@ -163,6 +165,7 @@ cmd/cloudemu:TestServeRouter/k8s/router/openapi-v3
 cmd/cloudemu:TestServeRouter/k8s/router/openapi-v3-group
 cmd/cloudemu:TestServeRouter/k8s/router/unknown-cluster
 cmd/cloudemu:TestServeRouter/k8s/router/unknown-group
+cmd/cloudemu:TestServeScale/J09
 cmd/cloudemu:TestServeScope/oci/scope/compartment
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/k8s/deployment
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/oci/compartment
@@ -211,6 +214,8 @@ cmd/cloudemu:TestServeWireErrors/x17/k8s/shape
 cmd/cloudemu:TestServeWireErrors/x17/oci/reached
 cmd/cloudemu:TestServeWireErrors/x17/oci/shape
 cmd/cloudemu:TestServeWorkers/serve/k8s-ticks-independent
+cmd/cloudemu:TestSnapshotNeverHoldsChildWithoutParent/with_persist
+cmd/cloudemu:TestSnapshotNeverHoldsChildWithoutParent/without_persist
 cmd/cloudemu:TestSnapshotSaveDaemonDown
 cmd/cloudemu:TestSnapshotSaveListLoadDelete
 cmd/cloudemu:TestSplitHomeFlag
