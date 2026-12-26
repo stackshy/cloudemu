@@ -7624,6 +7624,19 @@
     }
   },
   {
+    "service": "cost",
+    "interface": "CostManagement",
+    "operations": [
+      {
+        "name": "QueryUsage",
+        "doc": "QueryUsage prices the resources that exist. scope is the ARM id the query"
+      }
+    ],
+    "providers": {
+      "azure": "CostManagement"
+    }
+  },
+  {
     "service": "costexplorer",
     "interface": "provider-native",
     "operations": [
@@ -7651,18 +7664,6 @@
     ],
     "providers": {
       "aws": "CostExplorer"
-    }
-  },
-  {
-    "service": "costmanagement",
-    "interface": "provider-native",
-    "operations": [
-      {
-        "name": "Usage"
-      }
-    ],
-    "providers": {
-      "azure": "Costmanagement"
     }
   },
   {

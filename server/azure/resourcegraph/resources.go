@@ -157,7 +157,7 @@ func (h *ResourcesHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	value := make([]map[string]any, 0, len(all))
 
 	for i := range all {
-		if !h.countsIn(&all[i], sub) || group != "" && !strings.EqualFold(resourceGroupOrDefault(all[i].ARN), group) {
+		if !h.countsIn(&all[i], sub) || group != "" && !strings.EqualFold(resourcediscovery.AzureResourceGroupOf(all[i].ARN), group) {
 			continue
 		}
 

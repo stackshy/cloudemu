@@ -118,6 +118,7 @@ func DriversFrom(p *azureprovider.Provider) Drivers {
 		Operations:        p.Operations,
 		PropertyOverlay:   p.PropertyOverlay,
 		ResourceDiscovery: p.ResourceDiscovery,
+		CostManagement:    p.CostManagement,
 		SubscriptionID:    p.SubscriptionID,
 		EnforceAuth:       p.EnforceAuth,
 		Clock:             p.Clock,
