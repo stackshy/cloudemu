@@ -1,3 +1,4 @@
+go run ./internal/gcpenumgen
 go build -o /tmp/cloudemu ./cmd/cloudemu
 export HOME=/tmp/h; mkdir -p $HOME
 /tmp/cloudemu serve -providers=gcp -gcp-port 58902 > /tmp/serve.log 2>&1 &
