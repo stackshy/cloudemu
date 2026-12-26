@@ -214,11 +214,6 @@ func (rt *route) base(groupWord string) string {
 	return scopePath(rt.sub, rt.rg, groupWord) + "/providers/" + deploymentType + "/" + rt.name
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts deployments requests at resource-group and subscription
 // scope, but for the polls of their operations, which are not the handler's.
 func (*Handler) claims(r *http.Request) bool {

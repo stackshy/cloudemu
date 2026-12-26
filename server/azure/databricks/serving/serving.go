@@ -85,11 +85,6 @@ func New() *Handler {
 	return &Handler{items: make(map[string]*endpoint)}
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts paths whose 3rd segment is "serving-endpoints".
 func (*Handler) claims(r *http.Request) bool {
 	parts := splitPath(r.URL.Path)
@@ -435,7 +430,7 @@ func itoa(v int64) string {
 }
 
 // splitPath strips the leading/trailing "/" and returns the path segments,
-// keeping "api" at index 0 for the Matches/ServeHTTP guards.
+// keeping "api" at index 0 for the route and ServeHTTP guards.
 func splitPath(p string) []string {
 	trimmed := strings.Trim(p, "/")
 	if trimmed == "" {

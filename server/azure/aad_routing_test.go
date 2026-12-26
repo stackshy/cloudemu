@@ -11,8 +11,12 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/stackshy/cloudemu/v2"
+	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
 func TestMetadataEndpointRoutesToAAD(t *testing.T) {
@@ -112,4 +116,14 @@ func TestTokenEndpointRoutesToAAD(t *testing.T) {
 	if parts := strings.Split(tok.AccessToken, "."); len(parts) != 3 {
 		t.Fatalf("access_token has %d segments, want a 3-part JWT", len(parts))
 	}
+}
+
+func fullAzureServer(t *testing.T) *httptest.Server {
+	t.Helper()
+
+	srv := azureserver.NewFromProvider(cloudemu.NewAzure())
+	ts := httptest.NewServer(srv)
+	t.Cleanup(ts.Close)
+
+	return ts
 }

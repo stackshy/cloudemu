@@ -73,11 +73,6 @@ func New() *Handler {
 	return &Handler{tokens: make(map[string]tokenInfo)}
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts /api/{ver}/token/... paths.
 func (*Handler) claims(r *http.Request) bool {
 	parts := split(r.URL.Path)

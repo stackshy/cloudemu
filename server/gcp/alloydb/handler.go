@@ -23,7 +23,7 @@
 //	GET/DELETE /v1/projects/{p}/locations/{l}/backups[/{b}]                 : Get/List/Delete backup
 //	GET    /v1/projects/{p}/locations/{l}/operations/{op}                   : poll (always done)
 //
-// The /v1/projects/ prefix is shared; Matches narrows to
+// The /v1/projects/ prefix is shared; the route narrows to
 // .../locations/{l}/{clusters|backups|operations} so Vertex AI, Cloud SQL,
 // Pub/Sub, etc. fall through.
 package alloydb
@@ -89,11 +89,6 @@ func New(db rdsdriver.RelationalDB) *Handler {
 // SetOperationRegistry wires the shared LRO poller so created operations are
 // resolvable (with their response) through the full server's operations host.
 func (h *Handler) SetOperationRegistry(reg *lro.Registry) { h.ops = reg }
-
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
 
 // claims accepts /v1/projects/{p}/locations/{l}/{clusters|backups|operations}
 // paths. Everything else under /v1/projects/ falls through to other GCP

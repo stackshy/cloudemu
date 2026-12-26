@@ -10,8 +10,7 @@
 // data-plane publish endpoint is served separately by PublishHandler.
 //
 // This handler claims Microsoft.EventGrid/topics only; it is disjoint from
-// every other Azure ARM provider, so registration order relative to them is
-// unconstrained. It must register before the permissive BlobStorage fallback.
+// every other Azure ARM provider.
 //
 // Coverage:
 //
@@ -143,14 +142,8 @@ func (h *Handler) writeIfResourceMissing(w http.ResponseWriter, r *http.Request,
 	return missing
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts ARM URLs targeting Microsoft.EventGrid topics, systemTopics,
-// and domains. Disjoint from every other Azure ARM provider, so registration
-// order is unconstrained. Registered before the BlobStorage fallback.
+// and domains. Disjoint from every other Azure ARM provider.
 func (*Handler) claims(r *http.Request) bool {
 	// Scope-bound event subscriptions are an extension resource that can hang
 	// off any scope (subscription, resource group, or an arbitrary resource of

@@ -6,7 +6,7 @@
 // enable and disable complete in-line, so there is no long-running-operation
 // plumbing to wire. Of the trigger sub-resources only
 // POST .../triggers/{trigger}/listCallbackUrl is served; the other trigger,
-// run and version URLs are not claimed by Matches (see
+// run and version URLs are not claimed by the route (see
 // docs/coverage/nongoals/logic.md).
 package logic
 
@@ -64,11 +64,6 @@ type Handler struct {
 // New returns a Logic Apps workflows handler backed by store.
 func New(store Store) *Handler {
 	return &Handler{store: store}
-}
-
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
 }
 
 // claims reports whether r targets a workflows ARM URL: the collection, a

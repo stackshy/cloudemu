@@ -7,8 +7,7 @@
 // SSM uses the AWS JSON 1.1 wire shape (POST + JSON body, dispatched on the
 // X-Amz-Target header "AmazonSSM.<Operation>"), the same family as DynamoDB,
 // SQS, EventBridge, CloudWatch Logs, ECR, SageMaker, and Secrets Manager. The
-// "AmazonSSM." target prefix is disjoint from all of those, so registration
-// order relative to them is unconstrained.
+// "AmazonSSM." target prefix is disjoint from all of those.
 package ssm
 
 import (
@@ -64,12 +63,6 @@ func parameterOps() map[string]handlerFunc {
 		"UpdateServiceSetting":  (*Handler).updateServiceSetting,
 		"ResetServiceSetting":   (*Handler).resetServiceSetting,
 	}
-}
-
-// Matches returns true for SSM-shaped requests, identified by an X-Amz-Target
-// header of "AmazonSSM.<Operation>".
-func (*Handler) Matches(r *http.Request) bool {
-	return strings.HasPrefix(r.Header.Get("X-Amz-Target"), targetPrefix)
 }
 
 // signingName is the SigV4 signing name of the service.

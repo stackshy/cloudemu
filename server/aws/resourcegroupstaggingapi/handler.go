@@ -45,11 +45,6 @@ func New(engine *resourcediscovery.Engine) *Handler {
 	return &Handler{engine: engine}
 }
 
-// Matches returns true for an X-Amz-Target of "ResourceGroupsTaggingAPI_20170126.<Op>".
-func (*Handler) Matches(r *http.Request) bool {
-	return strings.HasPrefix(r.Header.Get("X-Amz-Target"), targetPrefix)
-}
-
 // Routes declares the X-Amz-Target prefix of the service's JSON protocol.
 func (*Handler) Routes() []server.Route {
 	return []server.Route{{Service: "tagging", Match: server.Match{TargetPrefix: targetPrefix}}}

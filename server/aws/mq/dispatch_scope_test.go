@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/server/aws/mq"
 )
 
@@ -39,7 +40,7 @@ func TestMatchesDeclinesForeignCredentialScope(t *testing.T) {
 				r.Header.Set("Authorization", authHeader(tc.service))
 			}
 
-			if got := h.Matches(r); got != tc.want {
+			if got := servetest.Claims(h, r); got != tc.want {
 				t.Fatalf("Matches(/v1/configurations, scope=%q) = %v, want %v", tc.service, got, tc.want)
 			}
 		})

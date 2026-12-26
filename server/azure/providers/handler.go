@@ -224,11 +224,6 @@ func actionKind(method, namespace, action string) (k kind, ns string) {
 	return kindNone, ""
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts the providers list, a single-namespace get, its resource
 // types and the register / unregister actions. Deeper provider paths
 // (/providers/{namespace}/{resourceType}/...) belong to the service handlers.

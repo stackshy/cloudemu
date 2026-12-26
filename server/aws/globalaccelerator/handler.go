@@ -46,12 +46,6 @@ func New(d gadriver.GlobalAccelerator) *Handler {
 	return h
 }
 
-// Matches returns true for Global Accelerator requests (X-Amz-Target of
-// "GlobalAccelerator_V20180706.<Operation>").
-func (*Handler) Matches(r *http.Request) bool {
-	return strings.HasPrefix(r.Header.Get("X-Amz-Target"), TargetPrefix)
-}
-
 // signingName is the SigV4 signing name of the service.
 const signingName = "globalaccelerator"
 

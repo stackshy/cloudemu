@@ -5,7 +5,7 @@
 // against an in-memory driver.
 //
 // OpenSearch uses path + HTTP-method routing under the fixed API-version prefix
-// /2021-01-01/. Matches claims only that prefix, so it never shadows the S3
+// /2021-01-01/. The route claims only that prefix, so it never shadows the S3
 // catch-all (no real bucket path begins with /2021-01-01/); ServeHTTP
 // dispatches on the path shape below the prefix.
 package opensearch
@@ -48,13 +48,6 @@ type Handler struct {
 // New returns an OpenSearch handler backed by d.
 func New(d driver.OpenSearch) *Handler {
 	return &Handler{os: d}
-}
-
-// Matches claims requests under the OpenSearch API-version prefix whose first
-// segment is a known OpenSearch collection root. The version prefix makes this
-// unambiguous with the S3 catch-all.
-func (*Handler) Matches(r *http.Request) bool {
-	return claimsRequest(r)
 }
 
 // signingName is the SigV4 signing name of the service.

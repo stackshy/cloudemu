@@ -91,13 +91,6 @@ func (h *Handler) senderID(r *http.Request) string {
 	return h.identities.Resolve(r).UserID
 }
 
-// Matches identifies SQS requests by their X-Amz-Target header. SQS shares
-// the same content-type as DynamoDB (application/x-amz-json-1.0) so the
-// header prefix is the only reliable discriminator.
-func (*Handler) Matches(r *http.Request) bool {
-	return strings.HasPrefix(r.Header.Get("X-Amz-Target"), targetPrefix)
-}
-
 // Routes declares the X-Amz-Target prefix of the service's JSON protocol. The
 // AWS server's query router sends the query protocol here before the routes
 // are tried.

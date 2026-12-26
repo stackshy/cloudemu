@@ -12,10 +12,6 @@
 //     layer accepts any credentials (the signature is never verified), so the
 //     only requirement is that the client SUCCESSFULLY OBTAINS a token whose
 //     claims it can decode.
-//
-// Neither endpoint lives under /subscriptions/, so both are registered on the
-// Azure server ahead of the permissive blob-storage fallback; their exact-path
-// and path-suffix matches are disjoint from every ARM and data-plane handler.
 package aad
 
 import (
@@ -43,13 +39,13 @@ const contentTypeJSON = "application/json"
 // requests from bearer-token enforcement: a caller cannot present a token to the
 // endpoint that issues tokens, and discovery precedes auth.
 //
-// It uses the handlers' own Matches, so the method counts as well as the path.
+// It uses the handlers' own claims, so the method counts as well as the path.
 // A request on one of these paths with another method (PUT /{container}/oauth2/
 // token, for example) is not served by an AAD handler and would reach the blob
 // fallback, so it must go through the gate like any other request.
 func IsBootstrapRequest(r *http.Request) bool {
-	return (&MetadataHandler{}).Matches(r) || (&TokenHandler{}).Matches(r) || (&OpenIDHandler{}).Matches(r) ||
-		(&UnsupportedFlowHandler{}).Matches(r)
+	return (&MetadataHandler{}).claims(r) || (&TokenHandler{}).claims(r) || (&OpenIDHandler{}).claims(r) ||
+		(&UnsupportedFlowHandler{}).claims(r)
 }
 
 // MetadataHandler serves GET /metadata/endpoints. It returns an Azure
@@ -61,11 +57,6 @@ type MetadataHandler struct{}
 // NewMetadata returns a metadata-endpoints handler.
 func NewMetadata() *MetadataHandler {
 	return &MetadataHandler{}
-}
-
-// Matches reports whether the handler serves r.
-func (h *MetadataHandler) Matches(r *http.Request) bool {
-	return h.claims(r)
 }
 
 // claims accepts GET /metadata/endpoints. The path is cleaned first because

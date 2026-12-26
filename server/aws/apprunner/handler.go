@@ -52,12 +52,6 @@ func New(d ardriver.AppRunner) *Handler {
 	return h
 }
 
-// Matches returns true for App Runner requests (X-Amz-Target of
-// "AppRunner.<Operation>").
-func (*Handler) Matches(r *http.Request) bool {
-	return strings.HasPrefix(r.Header.Get("X-Amz-Target"), TargetPrefix)
-}
-
 // signingName is the SigV4 signing name of the service.
 const signingName = "apprunner"
 

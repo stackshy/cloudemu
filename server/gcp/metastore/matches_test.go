@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	metastoreprovider "github.com/stackshy/cloudemu/v2/providers/gcp/metastore"
 	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
 )
@@ -44,8 +45,8 @@ func TestMatchesNarrowing(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := h.Matches(request(http.MethodGet, tc.path)); got != tc.want {
-				t.Fatalf("Matches(%s) = %v, want %v", tc.path, got, tc.want)
+			if got := servetest.Claims(h, request(http.MethodGet, tc.path)); got != tc.want {
+				t.Fatalf("claims(%s) = %v, want %v", tc.path, got, tc.want)
 			}
 		})
 	}
@@ -59,14 +60,14 @@ func TestMatchesOperationsYieldToPoller(t *testing.T) {
 	standalone := newHandler()
 
 	opPath := "/v1/projects/p/locations/us-central1/operations/op-1"
-	if !standalone.Matches(request(http.MethodGet, opPath)) {
+	if !servetest.Claims(standalone, request(http.MethodGet, opPath)) {
 		t.Fatalf("standalone handler should claim its own operation polls")
 	}
 
 	shared := newHandler()
 	shared.SetOperationRegistry(lro.NewRegistry())
 
-	if shared.Matches(request(http.MethodGet, opPath)) {
+	if servetest.Claims(shared, request(http.MethodGet, opPath)) {
 		t.Fatalf("handler with shared registry must yield operation polls to the poller")
 	}
 }

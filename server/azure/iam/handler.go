@@ -102,11 +102,6 @@ func New(drv Driver) *Handler {
 	return &Handler{iam: drv}
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts any path containing /providers/Microsoft.Authorization/
 // followed by roleDefinitions or roleAssignments. Comparisons are
 // case-insensitive because Azure SDK URL templates sometimes lower-case the

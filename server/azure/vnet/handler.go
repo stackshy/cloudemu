@@ -141,11 +141,6 @@ func New(n netdriver.Networking) *Handler {
 	return &Handler{net: n}
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims returns true for ARM URLs targeting Microsoft.Network/virtualNetworks
 // or another type the handler serves.
 func (*Handler) claims(r *http.Request) bool {

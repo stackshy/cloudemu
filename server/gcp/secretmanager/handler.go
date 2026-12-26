@@ -144,11 +144,6 @@ func parseRoute(urlPath string) (route, bool) {
 	return rt, true
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts /v1/projects/{p}/secrets[...] paths, disjoint from IAM
 // (serviceAccounts|roles), Artifact Registry (locations/...), and Cloud Asset
 // among the /v1/projects/ family. Registered before Firestore's permissive

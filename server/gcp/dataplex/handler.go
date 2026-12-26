@@ -34,7 +34,7 @@
 //
 // Location-scoped operations: Dataplex's operations live under
 // /v1/projects/{p}/locations/{l}/operations, the same space the shared GCP LRO
-// poller owns. Matches returns false for operation paths when a shared registry
+// poller owns. The route returns false for operation paths when a shared registry
 // is wired, letting that poller win; a standalone package server serves its own
 // polls. The lakes resource-segment guard keeps this handler disjoint from every
 // other /v1/projects/ handler (Composer's environments, Cloud Deploy's pipelines,
@@ -246,11 +246,6 @@ func parseAssetTail(rt *route, rest []string) bool {
 
 // serviceLabel is the googleapis host label of the API.
 const serviceLabel = "dataplex"
-
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
 
 // claims accepts the Dataplex lakes/zones/assets hierarchy and operations space.
 // The lakes resource-segment guard keeps it disjoint from every other

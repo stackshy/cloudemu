@@ -111,12 +111,6 @@ func New(d wafdriver.WAFV2) *Handler {
 	return h
 }
 
-// Matches returns true for WAFv2-shaped requests (X-Amz-Target of
-// "AWSWAF_20190729.<Operation>").
-func (*Handler) Matches(r *http.Request) bool {
-	return strings.HasPrefix(r.Header.Get("X-Amz-Target"), targetPrefix)
-}
-
 // signingName is the SigV4 signing name of the service.
 const signingName = "wafv2"
 

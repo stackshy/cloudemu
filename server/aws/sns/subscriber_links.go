@@ -19,20 +19,6 @@ func isSigningCertPath(path string) bool {
 	return strings.HasPrefix(path, signingCertPrefix) && strings.HasSuffix(path, signingCertSuffix)
 }
 
-// matchesSubscriberLink claims the two GET requests SNS hands subscribers: the
-// SubscribeURL (Action=ConfirmSubscription in the query) and the SigningCertURL.
-func matchesSubscriberLink(r *http.Request) bool {
-	if isSigningCertPath(r.URL.Path) {
-		return true
-	}
-
-	if err := r.ParseForm(); err != nil {
-		return false
-	}
-
-	return r.Form.Get("Action") == actionConfirmSubscription
-}
-
 func (h *Handler) serveSigningCert(w http.ResponseWriter) {
 	ex, ok := h.extras(w)
 	if !ok {

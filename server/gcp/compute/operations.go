@@ -59,11 +59,6 @@ type OperationsHandler struct {
 // NewOperations returns the compute operations handler over ops.
 func NewOperations(ops opdriver.Operations) *OperationsHandler { return &OperationsHandler{ops: ops} }
 
-// Matches reports whether the handler serves r.
-func (h *OperationsHandler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts the operations collections below /compute/v1/.
 func (*OperationsHandler) claims(r *http.Request) bool {
 	if strings.HasPrefix(r.URL.Path, orgOperationsPath) {

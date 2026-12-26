@@ -30,5 +30,5 @@ func TestGuardNoCatchAllGCP(t *testing.T) {
 		"project-collection":  req(http.MethodPost, "/v1/projects/demo/cloudemuNoSuchThings"),
 		"global-collection":   req(http.MethodGet, "/v1/cloudemuNoSuchThings"),
 		"api-path":            req(http.MethodGet, "/cloudemu-no-such-api/v1/things"),
-	})
+	}, "api-path")
 }

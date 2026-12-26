@@ -69,11 +69,6 @@ func NewKeys(s secretsdriver.Secrets) *KeysHandler {
 	return &KeysHandler{kv: kv}
 }
 
-// Matches reports whether the handler serves r.
-func (h *KeysHandler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts /keys and /deletedkeys data-plane requests. Disjoint from ARM
 // (/subscriptions/…) and from the secrets surface (/secrets, /deletedsecrets).
 func (*KeysHandler) claims(r *http.Request) bool {

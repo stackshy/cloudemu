@@ -5,12 +5,10 @@
 // against an in-memory loadbalancer driver.
 //
 // ELBv2 shares the AWS query wire shape with EC2 and RDS (POST + form-encoded
-// body, XML response). To keep dispatch unambiguous, this handler's Matches
+// body, XML response). To keep dispatch unambiguous, this handler's route
 // predicate parses the form body once and only claims requests whose Action is
-// one of the known ELBv2 operations. The EC2 handler is the catch-all for all
-// other query-protocol actions, so this handler MUST register before EC2. Its
-// action set is disjoint from RDS/IAM/Redshift, so ordering relative to those
-// is unconstrained.
+// one of the known ELBv2 operations. Its action set is disjoint from
+// RDS/IAM/Redshift, so ordering relative to those is unconstrained.
 package elbv2
 
 import (
@@ -28,11 +26,7 @@ import (
 // Namespace is the XML namespace for AWS ELBv2 responses.
 const Namespace = "http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"
 
-const (
-	maxFormBodyBytes = 1 << 20
-)
-
-// elbActions is the set of Action values this handler recognizes. Matches uses
+// elbActions is the set of Action values this handler recognizes. The route uses
 // it to decide whether to claim a request.
 var elbActions = map[string]struct{}{ //nolint:gochecknoglobals // static lookup table
 	"CreateLoadBalancer":             {},
@@ -110,23 +104,6 @@ var sharedQueryActions = map[string]struct{}{
 	opGetResourcePolicy:           {},
 }
 
-// Matches returns true if the request looks like an AWS ELBv2 query-protocol
-// call (POST + form-encoded body whose Action is one of the known ELBv2
-// operations). Calling ParseForm here caches the parsed form on the request so
-// ServeHTTP can use it without re-reading the body.
-func (*Handler) Matches(r *http.Request) bool {
-	if !awsquery.IsFormPost(r) {
-		return false
-	}
-
-	r.Body = http.MaxBytesReader(nil, r.Body, maxFormBodyBytes)
-	if err := r.ParseForm(); err != nil {
-		return false
-	}
-
-	return claimsQuery(r)
-}
-
 // signingName is the SigV4 signing name of the service.
 const signingName = "elasticloadbalancing"
 
@@ -164,7 +141,7 @@ func claimsQuery(r *http.Request) bool {
 	return true
 }
 
-// ServeHTTP dispatches on Action. The form has already been parsed by Matches.
+// ServeHTTP dispatches on Action. The query normalizer has parsed the form.
 //
 //nolint:gocyclo // one case per action; the switch grows with the surface for one-shot dispatch; splitting into sub-routers would be more complex than the switch.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {

@@ -19,7 +19,7 @@
 //
 // Location-scoped operations: an endpoint's operations live under
 // /v1/projects/{p}/locations/{l}/operations, the same space the shared GCP LRO
-// poller owns. Matches returns false for operation paths when a shared registry
+// poller owns. The route returns false for operation paths when a shared registry
 // is wired, letting that poller win; a standalone package server (no registry)
 // serves its own polls. The endpoints resource-type guard keeps this handler
 // disjoint from every other /v1/projects/ handler (Composer's environments,
@@ -119,11 +119,6 @@ func parseRoute(urlPath string) (route, bool) {
 // knownResource reports whether seg is a resource collection this handler serves.
 func knownResource(seg string) bool {
 	return seg == endpointsColl || seg == operationsSeg
-}
-
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
 }
 
 // claims accepts /v1/projects/{p}/locations/{l}/{endpoints|operations}[/…] paths.

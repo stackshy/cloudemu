@@ -147,11 +147,6 @@ func parseScope(parts []string, providerIdx int) ehPath {
 	return ep
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts Event Hubs ARM paths.
 func (*Handler) claims(r *http.Request) bool {
 	_, _, ok := parseEHPath(r.URL.Path)

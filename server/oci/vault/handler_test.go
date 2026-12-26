@@ -17,6 +17,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	vaultprovider "github.com/stackshy/cloudemu/v2/providers/oci/vault"
 	ocivault "github.com/stackshy/cloudemu/v2/server/oci/vault"
 	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
@@ -188,7 +189,7 @@ func TestMatches(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.expect, h.Matches(httptest.NewRequest(http.MethodGet, tc.path, nil)))
+			assert.Equal(t, tc.expect, servetest.Claims(h, httptest.NewRequest(http.MethodGet, tc.path, nil)))
 		})
 	}
 }

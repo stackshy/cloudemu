@@ -97,11 +97,6 @@ func (h *Handler) store(w http.ResponseWriter) (iamdriver.GCPExtras, bool) {
 	return s, ok
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims recognizes IAM resources and public keys addressed by account email.
 func (*Handler) claims(r *http.Request) bool {
 	if isGlobalPath(r.URL.Path) || IsPublicKeyPath(r.URL.Path) {

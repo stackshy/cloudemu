@@ -10,7 +10,7 @@
 // Location routes by HTTP verb + path under versioned roots (POST
 // /maps/v0/maps, GET /maps/v0/maps/{MapName}, POST /places/v0/indexes,
 // POST /geofencing/v0/collections, POST /tracking/v0/trackers, …); there is no
-// X-Amz-Target header. Matches claims those versioned roots (distinctive to
+// X-Amz-Target header. The route claims those versioned roots (distinctive to
 // Location) and the shared /tags/{ResourceArn} path only when
 // the ARN is a Location (:geo:) ARN, so it runs before the S3 catch-all and
 // never shadows another service's tag operations.
@@ -84,12 +84,6 @@ func (h *Handler) isVersionedRoot(segs []string) bool {
 	}
 
 	return segs[2] == res.coll || segs[2] == res.listPath
-}
-
-// Matches claims the Location path shapes. The versioned roots are unique to
-// Location; the /tags root is shared, so it is claimed only for a Location ARN.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claimsRequest(r)
 }
 
 // signingName is the SigV4 signing name of the service.

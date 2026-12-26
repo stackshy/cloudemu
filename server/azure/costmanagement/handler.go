@@ -81,11 +81,6 @@ func New(inv cost.Inventory, clock config.Clock) *Handler {
 	return &Handler{est: engineEstimator{inv: inv}, clock: clock}
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts POST requests whose path ends with the Cost Management query
 // suffix, at any scope.
 func (*Handler) claims(r *http.Request) bool {
@@ -172,9 +167,9 @@ type column struct {
 	Type string `json:"type"`
 }
 
-// Compile-time check that Handler implements the Matches+ServeHTTP pair the
+// Compile-time check that Handler implements the Routes and ServeHTTP pair the
 // dispatch chain expects.
 var _ interface {
-	Matches(*http.Request) bool
+	Routes() []server.Route
 	http.Handler
 } = (*Handler)(nil)

@@ -62,11 +62,6 @@ func New(s secretsdriver.Secrets) *Handler {
 	return &Handler{kv: kv}
 }
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts /secrets and /deletedsecrets data-plane requests. Disjoint
 // from ARM (/subscriptions/…) and the Databricks secrets API (/api/{ver}/…).
 func (*Handler) claims(r *http.Request) bool {
@@ -343,7 +338,7 @@ func firstSegment(path string) string {
 // vaultFromRequest returns the vault name that scopes secret/key/certificate
 // isolation for r, so a secret created in one vault is never visible through
 // another. It delegates to vaultScope; operation handlers call it only after
-// Matches has confirmed the request is a Key Vault data-plane request, so the
+// The route has confirmed the request is a Key Vault data-plane request, so the
 // scope always resolves. The "default" fallback is unreachable in that path and
 // kept only as a defensive value.
 func vaultFromRequest(r *http.Request) string {

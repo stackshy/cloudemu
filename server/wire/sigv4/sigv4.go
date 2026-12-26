@@ -101,12 +101,28 @@ func Region(r *http.Request) string {
 // (e.g. APS and Grafana both rooting workspace CRUD at POST /workspaces)
 // disambiguate on it, since each real SDK signs under its own service name.
 func Service(r *http.Request) string {
-	in, err := parseInputs(r)
-	if err != nil {
+	if in, err := parseInputs(r); err == nil {
+		return in.service
+	}
+
+	return scopeService(r.Header.Get("Authorization"))
+}
+
+// scopeService reads the service from the credential scope of an incomplete
+// Authorization header, such as one without a date. Verify rejects such a
+// request; routing still knows the service it names.
+func scopeService(auth string) string {
+	_, cred, _ := strings.Cut(auth, "Credential=")
+	cred, _, _ = strings.Cut(cred, ",")
+
+	const serviceField = 3
+
+	scope := strings.Split(strings.TrimSpace(cred), "/")
+	if len(scope) != credScopeParts {
 		return ""
 	}
 
-	return in.service
+	return scope[serviceField]
 }
 
 // Verify checks the request's SigV4 signature against the secret resolved for

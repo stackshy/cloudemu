@@ -46,7 +46,7 @@
 // for the Wave-2 deferral note.
 //
 // The /v1/projects/{p}/locations/{l}/ prefix is shared with Cloud Functions
-// (functions/) and Cloud SQL (/v1/projects/{p}/instances). Matches narrows on
+// (functions/) and Cloud SQL (/v1/projects/{p}/instances). The route narrows on
 // the 4th segment so this handler claims ONLY clusters/operations URLs.
 package gke
 
@@ -155,11 +155,6 @@ type Handler struct {
 // New returns a GKE handler backed by m.
 func New(m Backend) *Handler {
 	return &Handler{gke: m}
-}
-
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
 }
 
 // claims accepts /v1/projects/{p}/locations/{l}/{clusters|operations|

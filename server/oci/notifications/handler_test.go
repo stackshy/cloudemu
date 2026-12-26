@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	notifprovider "github.com/stackshy/cloudemu/v2/providers/oci/notifications"
 	ocinotif "github.com/stackshy/cloudemu/v2/server/oci/notifications"
 	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
@@ -212,7 +213,7 @@ func TestMatches(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			r := httptest.NewRequest(http.MethodGet, tc.path, nil)
-			assert.Equal(t, tc.expect, f.handler.Matches(r))
+			assert.Equal(t, tc.expect, servetest.Claims(f.handler, r))
 		})
 	}
 }
@@ -678,7 +679,7 @@ func TestDriverWithoutExtrasAnswers501(t *testing.T) {
 	r := httptest.NewRequest(http.MethodGet, "/20181201/topics?compartmentId="+compartment, nil)
 	w := httptest.NewRecorder()
 
-	require.True(t, h.Matches(r))
+	require.True(t, servetest.Claims(h, r))
 	h.ServeHTTP(w, r)
 
 	require.Equal(t, http.StatusNotImplemented, w.Code)

@@ -38,17 +38,17 @@ const pathPrefix = "/2015-03-31/functions"
 
 // tagsPrefix is the Lambda tagging API prefix (TagResource / UntagResource /
 // ListTags). It's a different version prefix than the function control plane,
-// so it needs its own Matches clause. Otherwise tag requests fall through to
+// so it needs its own route. Otherwise tag requests fall through to
 // the S3 catch-all and return a 405 HTML body the SDK can't deserialize.
 const tagsPrefix = "/2017-03-31/tags"
 
 // esmPrefix is the Lambda event-source-mapping API prefix (SQS/DynamoDB-stream
-// -> Lambda triggers). Its own version prefix, so it needs a Matches clause.
+// -> Lambda triggers). Its own version prefix, so it needs a route.
 const esmPrefix = "/2015-03-31/event-source-mappings"
 
 // Reserved-concurrency prefixes. AWS versions Put/DeleteFunctionConcurrency
 // under 2017-10-31 and GetFunctionConcurrency under 2019-09-30, all on the
-// {name}/concurrency sub-resource. Each needs its own Matches clause.
+// {name}/concurrency sub-resource. Each needs its own route.
 const (
 	concurrencyWritePrefix = "/2017-10-31/functions" // Put + Delete
 	concurrencyReadPrefix  = "/2019-09-30/functions" // Get
@@ -61,7 +61,7 @@ const layersPrefix = "/2018-10-31/layers"
 
 // functionURLPrefix is the Lambda Function URL API prefix. The URL config is a
 // function sub-resource (.../{name}/url and .../{name}/urls) but versioned under
-// 2021-10-31, so it needs its own Matches clause.
+// 2021-10-31, so it needs its own route.
 const functionURLPrefix = "/2021-10-31/functions"
 
 // functionURLHostMarker identifies an inbound request as an invoke through a
@@ -90,7 +90,7 @@ func requestHost(host string) string {
 
 // Function code-signing-config sub-resource (GetFunctionCodeSigningConfig et al).
 // Versioned under 2020-06-30 on the {name}/code-signing-config sub-resource, so
-// it needs its own Matches clause. Otherwise the REST-JSON request falls through
+// it needs its own route. Otherwise the REST-JSON request falls through
 // to the S3 catch-all, which returns XML the Lambda client can't parse. Terraform
 // reads it on every function refresh.
 const (
@@ -267,13 +267,6 @@ func New(fn sdrv.Serverless, opts ...Option) *Handler {
 	}
 
 	return h
-}
-
-// Matches returns true for any URL under /2015-03-31/functions (the
-// Lambda control-plane prefix the SDK uses for every operation in our MVP),
-// plus a request addressed to a generated Function URL host.
-func (*Handler) Matches(r *http.Request) bool {
-	return claimsRequest(r)
 }
 
 // Routes declares the Lambda REST API, one route per versioned prefix, and

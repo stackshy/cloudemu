@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	logprovider "github.com/stackshy/cloudemu/v2/providers/oci/logging"
 	ocilogging "github.com/stackshy/cloudemu/v2/server/oci/logging"
 	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
@@ -167,7 +168,7 @@ func TestMatches(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			req := httptest.NewRequest(tc.method, tc.path, nil)
-			assert.Equal(t, tc.expect, h.Matches(req))
+			assert.Equal(t, tc.expect, servetest.Claims(h, req))
 		})
 	}
 }
@@ -1270,7 +1271,7 @@ func TestSDKContract(t *testing.T) {
 
 	t.Run("PutLogs at the ingestion client's base path", func(t *testing.T) {
 		path := sdkIngestionBase + "/logs/" + logID + "/actions/push"
-		require.True(t, h.Matches(httptest.NewRequest(http.MethodPost, path, nil)))
+		require.True(t, servetest.Claims(h, httptest.NewRequest(http.MethodPost, path, nil)))
 
 		// PutLogsDetails / LogEntryBatch / LogEntry, every mandatory field set.
 		rec := do(t, h, http.MethodPost, path, map[string]any{
@@ -1293,7 +1294,7 @@ func TestSDKContract(t *testing.T) {
 	})
 
 	t.Run("the retired ingestion version is not claimed", func(t *testing.T) {
-		assert.False(t, h.Matches(httptest.NewRequest(http.MethodPost, "/20200601/logs/"+logID+"/actions/push", nil)))
+		assert.False(t, servetest.Claims(h, httptest.NewRequest(http.MethodPost, "/20200601/logs/"+logID+"/actions/push", nil)))
 	})
 
 	t.Run("ChangeLogLogGroup moves a log and records MOVE_LOG", func(t *testing.T) {

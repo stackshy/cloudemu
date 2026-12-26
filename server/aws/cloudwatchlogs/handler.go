@@ -6,8 +6,7 @@
 // CloudWatch Logs uses the AWS JSON 1.1 wire shape (POST + JSON body,
 // dispatched on the X-Amz-Target header), the same family as DynamoDB, SQS, and
 // Secrets Manager. Its target prefix "Logs_20140328." is disjoint from every
-// other JSON-RPC AWS handler, so registration order relative to them is
-// unconstrained.
+// other JSON-RPC AWS handler.
 //
 // Coverage (Logs_20140328):
 //
@@ -53,14 +52,6 @@ type Handler struct {
 // New returns a CloudWatch Logs handler backed by l.
 func New(l logdriver.Logging) *Handler {
 	return &Handler{logs: l}
-}
-
-// Matches returns true for CloudWatch Logs-shaped requests, identified by an
-// X-Amz-Target header of "Logs_20140328.<Operation>". The prefix is disjoint
-// from DynamoDB (DynamoDB_20120810.), SQS (AmazonSQS.), Secrets Manager
-// (secretsmanager.), and SageMaker (SageMaker.), so no shadowing occurs.
-func (*Handler) Matches(r *http.Request) bool {
-	return strings.HasPrefix(r.Header.Get("X-Amz-Target"), targetPrefix)
 }
 
 // signingName is the SigV4 signing name of the service.

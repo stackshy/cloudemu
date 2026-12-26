@@ -25,11 +25,6 @@ type OperationsHandler struct {
 // NewOperations returns the Cloud Run operations handler over ops.
 func NewOperations(ops opdriver.Operations) *OperationsHandler { return &OperationsHandler{ops: ops} }
 
-// Matches reports whether the handler serves r.
-func (h *OperationsHandler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts /v2/projects/{p}/locations/{l}/operations[/{op}[:wait]].
 func (*OperationsHandler) claims(r *http.Request) bool {
 	p, ok := parsePath(r.URL.Path)

@@ -50,11 +50,6 @@ func (h *ControlHandler) PurgeResourceGroup(ctx context.Context, subscription, r
 	return azurearm.PurgeVia(ctx, h.svc, subscription, resourceGroup)
 }
 
-// Matches reports whether the handler serves r.
-func (h *ControlHandler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts Microsoft.Search/searchServices ARM paths.
 func (*ControlHandler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)

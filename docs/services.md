@@ -2022,7 +2022,7 @@ portable model carries. Its value types live in `providers/oci/logging`.
 **Provider:** `providers/oci/logging` | **Wire:** `server/oci/logging`
 
 OCI publishes the service on three API surfaces, each at its own version
-prefix. They collapse onto one CloudEmu server, so `Matches` claims each
+prefix. They collapse onto one CloudEmu server, so the handler's routes claim each
 prefix's collections exactly. A top-level `/logs` collection belongs to the
 ingestion plane alone; the control plane nests logs under their log group.
 

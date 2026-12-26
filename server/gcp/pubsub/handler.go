@@ -59,11 +59,6 @@ const (
 	partsNested   = 4 // /v1/projects/{p}/{type}/{name}/{subtype}
 )
 
-// Matches reports whether the handler serves r.
-func (h *Handler) Matches(r *http.Request) bool {
-	return h.claims(r)
-}
-
 // claims accepts /v1/projects/{p}/{topics|subscriptions|snapshots}[...].
 func (*Handler) claims(r *http.Request) bool {
 	if !strings.HasPrefix(r.URL.Path, pathPrefix) {

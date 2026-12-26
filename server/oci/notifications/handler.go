@@ -157,17 +157,6 @@ type route struct {
 	Action     string
 }
 
-// Matches claims the two ONS collections under /20181201, and nothing else
-// sharing that prefix.
-func (*Handler) Matches(r *http.Request) bool {
-	rt, ok := parsePath(r.URL.Path)
-	if !ok {
-		return false
-	}
-
-	return rt.Collection == segTopics || rt.Collection == segSubscriptions
-}
-
 // Routes declares the two ONS collections under /20181201, each with its
 // items, sub-collections and actions.
 func (*Handler) Routes() []server.Route {

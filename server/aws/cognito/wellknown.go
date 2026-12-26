@@ -31,11 +31,6 @@ func NewWellKnown(keys cognitodriver.KeySetProvider) *WellKnown {
 	return &WellKnown{keys: keys}
 }
 
-// Matches claims GET requests for a pool's .well-known documents.
-func (*WellKnown) Matches(r *http.Request) bool {
-	return claimsRequest(r)
-}
-
 // Routes declares the user pool's public OpenID documents, which callers
 // fetch unsigned.
 func (*WellKnown) Routes() []server.Route {
@@ -54,8 +49,8 @@ func claimsRequest(r *http.Request) bool {
 }
 
 // PublicRequest reports that the .well-known documents need no credentials.
-// It answers true only for the exact routes Matches claims.
-func (w *WellKnown) PublicRequest(r *http.Request) bool { return w.Matches(r) }
+// It answers true only for the exact routes this handler declares.
+func (*WellKnown) PublicRequest(r *http.Request) bool { return claimsRequest(r) }
 
 // IAMService returns the IAM service prefix of the user-pool documents. They
 // are public, so no request reaches IAM authorization.
