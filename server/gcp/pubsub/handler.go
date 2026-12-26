@@ -9,7 +9,9 @@
 //	             topics.subscriptions.list, topics.snapshots.list
 //	subscriptions create/get/list/delete, pull/acknowledge/modifyAckDeadline/
 //	             modifyPushConfig/seek, getIamPolicy/setIamPolicy/testIamPermissions
-//	snapshots    create/get/list/delete
+//	snapshots    create/get/list/delete, getIamPolicy/setIamPolicy/testIamPermissions
+//	schemas      create/get/list/delete, validate/validateMessage, commit/rollback/
+//	             listRevisions/deleteRevision, getIamPolicy/setIamPolicy/testIamPermissions
 //
 // Topic existence and labels are backed by the portable messagequeue driver;
 // Pub/Sub-native delivery (independent fan-out per subscription, publish-time

@@ -41,6 +41,7 @@ type schemaState struct {
 	// deleted maps a deleted revision's id to its seq: a topic's revision range
 	// may still name it.
 	deleted map[string]int
+	iam     *iamPolicy
 }
 
 // schema is the Pub/Sub Schema resource shape.
@@ -71,6 +72,12 @@ func (h *Handler) serveSchemas(w http.ResponseWriter, r *http.Request, project s
 	}
 
 	name, action := splitColon(parts[2])
+
+	switch action {
+	case verbGetIamPolicy, verbSetIamPolicy, verbTestIamPermissions:
+		h.serveIam(w, r, resSchemas, name, action)
+		return
+	}
 
 	switch r.Method {
 	case http.MethodGet:
@@ -468,6 +475,7 @@ type wireSchema struct {
 	Revisions []wireSchemaRevision `json:"revisions"`
 	Counter   int                  `json:"counter"`
 	Deleted   map[string]int       `json:"deleted,omitempty"`
+	IAM       *iamPolicy           `json:"iam,omitempty"`
 }
 
 type wireSchemaRevision struct {
@@ -489,7 +497,7 @@ func exportSchemas(src map[string]*schemaState) map[string]*wireSchema {
 	out := make(map[string]*wireSchema, len(src))
 
 	for _, k := range keys {
-		ws := &wireSchema{Counter: src[k].counter, Deleted: src[k].deleted}
+		ws := &wireSchema{Counter: src[k].counter, Deleted: src[k].deleted, IAM: src[k].iam}
 		for _, rv := range src[k].revisions {
 			ws.Revisions = append(ws.Revisions, wireSchemaRevision{
 				ID: rv.id, Seq: rv.seq, Type: rv.typ, Definition: rv.definition, CreateTime: rv.createTime,
@@ -506,7 +514,7 @@ func importSchemas(src map[string]*wireSchema) map[string]*schemaState {
 	out := make(map[string]*schemaState, len(src))
 
 	for k, ws := range src {
-		st := &schemaState{counter: ws.Counter, deleted: ws.Deleted}
+		st := &schemaState{counter: ws.Counter, deleted: ws.Deleted, iam: ws.IAM}
 
 		for i, rv := range ws.Revisions {
 			// State saved before revisions carried a seq is in commit order.

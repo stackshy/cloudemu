@@ -247,8 +247,10 @@ func TestIamVerbMethods(t *testing.T) {
 	doRequest(t, srv, http.MethodPut, subURL("iam-verbs"), `{"topic":"projects/`+project+`/topics/iam-verbs"}`)
 	doRequest(t, srv, http.MethodPut, "/v1/projects/"+project+"/snapshots/iam-verbs",
 		`{"subscription":"projects/`+project+`/subscriptions/iam-verbs"}`)
+	doRequest(t, srv, http.MethodPost, "/v1/projects/"+project+"/schemas?schemaId=iam-verbs",
+		`{"type":"AVRO","definition":"{\"type\":\"string\"}"}`)
 
-	for _, res := range []string{"topics", "subscriptions", "snapshots"} {
+	for _, res := range []string{"topics", "subscriptions", "snapshots", "schemas"} {
 		for _, tc := range []struct {
 			method, verb, body string
 			want               int
