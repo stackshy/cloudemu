@@ -114,7 +114,7 @@ func created(item any) string {
 		InsertTime        string `json:"insertTime"`
 	}
 
-	if err := json.Unmarshal(raw, &times); err != nil {
+	if err = json.Unmarshal(raw, &times); err != nil {
 		return ""
 	}
 
