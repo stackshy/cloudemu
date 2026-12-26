@@ -22,6 +22,8 @@ func (e *extensions) PurgeTree(_ context.Context, id string) error {
 	return e.err
 }
 
+func (*extensions) MoveTree(context.Context, scope.Move) error { return nil }
+
 func newReporter(e *extensions) (*Registry, Extensions) {
 	r := NewRegistry(Cascade)
 	r.Register(e)

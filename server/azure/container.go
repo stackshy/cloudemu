@@ -9,31 +9,36 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
-// writeIntoDeleting refuses a write into a resource group whose delete is
-// running, as ARM does: the resource would outlive its group. Reads go on, and
-// so do deletes, which only finish what the group delete does.
-func writeIntoDeleting(method, group string, st scope.State) error {
-	if st != scope.StateDeleting {
-		return nil
-	}
-
+// refuseContainerWrite refuses a write into a resource group whose delete is
+// running or that a move uses, as ARM does. Reads go on. So do deletes in a
+// group being deleted, which only finish what the group delete does.
+func refuseContainerWrite(method, group string, st scope.State) error {
 	switch method {
 	case http.MethodPut, http.MethodPatch, http.MethodPost:
-		return driver.BeingDeleted(group)
+		if st == scope.StateDeleting {
+			return driver.BeingDeleted(group)
+		}
+	case http.MethodDelete:
 	default:
 		return nil
 	}
+
+	if st == scope.StateMoving {
+		return driver.BeingMoved(group)
+	}
+
+	return nil
 }
 
-// admitContainerWrite answers r when writeIntoDeleting refuses it and reports
+// admitContainerWrite answers r when refuseContainerWrite refuses it and reports
 // whether r may go on.
 func admitContainerWrite(w http.ResponseWriter, r *http.Request, group string, st scope.State) bool {
-	err := writeIntoDeleting(r.Method, group, st)
+	err := refuseContainerWrite(r.Method, group, st)
 	if err == nil {
 		return true
 	}
 
-	azurearm.WriteError(w, http.StatusConflict, cerrors.ReasonOf(err), cerrors.Message(err))
+	resourcegroups.WriteErr(w, err)
 
 	return false
 }

@@ -3,6 +3,7 @@ package resourcegroups_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -12,9 +13,17 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/network/armnetwork"
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resources/armresources"
+
+	"github.com/stackshy/cloudemu/v2"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
-	"github.com/stackshy/cloudemu/v2/server/azure/resourcegroups"
+	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
+	lockdriver "github.com/stackshy/cloudemu/v2/services/managementlocks/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
@@ -47,22 +56,24 @@ func newFakeMover(ids ...string) *fakeMover {
 	return f
 }
 
-func (f *fakeMover) CheckMove(_ context.Context, id string, _ resourcegroups.MoveTarget) (bool, error) {
+func (f *fakeMover) CheckMove(_ context.Context, mv scope.Move) error {
 	f.mu.RLock()
 	defer f.mu.RUnlock()
 
-	if !f.owned[strings.ToLower(id)] {
-		return false, nil
+	if !f.owned[strings.ToLower(mv.ResourceID)] {
+		return cerrors.Newf(cerrors.NotFound, "no thing %q", mv.ResourceID)
 	}
 
-	if strings.EqualFold(id, f.reject) {
-		return true, cerrors.Newf(cerrors.AlreadyExists, "a thing named %q already exists", id)
+	if strings.EqualFold(mv.ResourceID, f.reject) {
+		return cerrors.Newf(cerrors.AlreadyExists, "a thing named %q already exists", mv.ResourceID)
 	}
 
-	return true, nil
+	return nil
 }
 
-func (f *fakeMover) MoveResource(_ context.Context, id string, _ resourcegroups.MoveTarget) error {
+func (f *fakeMover) Move(_ context.Context, mv scope.Move) error {
+	id := mv.ResourceID
+
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
@@ -132,7 +143,8 @@ func TestMoveDispatchesToOwningMovers(t *testing.T) {
 	h := newMoveHandler(t, "src", "dst")
 	a := newFakeMover(thing("src", "a"))
 	b := newFakeMover(thing("src", "b"))
-	h.SetMovers([]resourcegroups.ResourceMover{a, b})
+	h.registry.Register(a)
+	h.registry.Register(b)
 
 	body := moveReq(groupPath("dst"), thing("src", "a"), thing("src", "b"))
 
@@ -171,7 +183,7 @@ func TestMoveStopsAtFirstFailure(t *testing.T) {
 	h := newMoveHandler(t, "src", "dst")
 	m := newFakeMover(thing("src", "a"), thing("src", "b"), thing("src", "c"))
 	m.failOn = thing("src", "b")
-	h.SetMovers([]resourcegroups.ResourceMover{m})
+	h.registry.Register(m)
 
 	code, out, _ := call(t, h, http.MethodPost, groupPath("src")+"/moveResources",
 		moveReq(groupPath("dst"), thing("src", "a"), thing("src", "b"), thing("src", "c")))
@@ -189,7 +201,7 @@ func TestMoveRejectionsMoveNothing(t *testing.T) {
 	h := newMoveHandler(t, "src", "dst")
 	m := newFakeMover(thing("src", "a"), thing("src", "taken"))
 	m.reject = thing("src", "taken")
-	h.SetMovers([]resourcegroups.ResourceMover{m})
+	h.registry.Register(m)
 
 	tooMany := make([]string, 801)
 	for i := range tooMany {
@@ -252,7 +264,7 @@ func TestMoveRejectionsMoveNothing(t *testing.T) {
 func TestMoveRoutes(t *testing.T) {
 	h := newMoveHandler(t, "src", "dst")
 	m := newFakeMover(thing("src", "a"))
-	h.SetMovers([]resourcegroups.ResourceMover{m})
+	h.registry.Register(m)
 
 	for _, method := range []string{http.MethodGet, http.MethodPut, http.MethodDelete} {
 		if code, _, _ := call(t, h, method, groupPath("src")+"/moveResources", ""); code != http.StatusMethodNotAllowed {
@@ -292,7 +304,7 @@ func TestConcurrentMovesAreSerialized(t *testing.T) {
 	}
 
 	m := newFakeMover(ids...)
-	h.SetMovers([]resourcegroups.ResourceMover{m})
+	h.registry.Register(m)
 
 	var wg sync.WaitGroup
 
@@ -319,14 +331,16 @@ func TestConcurrentMovesAreSerialized(t *testing.T) {
 // fakeLocks blocks writes under any scope it holds.
 type fakeLocks struct{ locked []string }
 
-func (f fakeLocks) Enforce(path, method string) (string, string, bool) {
+func (f fakeLocks) Covering(path string) []lockdriver.Lock {
+	var out []lockdriver.Lock
+
 	for _, l := range f.locked {
-		if method == http.MethodPut && strings.HasPrefix(strings.ToLower(path), strings.ToLower(l)) {
-			return l, "ReadOnly", true
+		if strings.HasPrefix(strings.ToLower(path), strings.ToLower(l)) {
+			out = append(out, lockdriver.Lock{Scope: l, Level: lockdriver.LevelReadOnly})
 		}
 	}
 
-	return "", "", false
+	return out
 }
 
 // TestMoveHonorsLocks: a write-blocking lock on the target group rejects the
@@ -335,8 +349,8 @@ func (f fakeLocks) Enforce(path, method string) (string, string, bool) {
 func TestMoveHonorsLocks(t *testing.T) {
 	h := newMoveHandler(t, "src", "dst", "free")
 	m := newFakeMover(thing("src", "a"), thing("src", "b"))
-	h.SetMovers([]resourcegroups.ResourceMover{m})
-	h.SetLockChecker(fakeLocks{locked: []string{groupPath("dst"), thing("src", "b")}})
+	h.registry.Register(m)
+	h.groups.SetLocks(fakeLocks{locked: []string{groupPath("dst"), thing("src", "b")}})
 
 	for _, action := range []string{"/validateMoveResources", "/moveResources"} {
 		code, out, _ := call(t, h, http.MethodPost, groupPath("src")+action, moveReq(groupPath("dst"), thing("src", "a")))
@@ -355,8 +369,17 @@ func TestMoveHonorsLocks(t *testing.T) {
 	}
 }
 
-// TestMoveObserverGetsOldAndNewIDs: after each resource moves, the observer is
-// told its old and new id, across subscriptions too, and not for a resource
+// moveRecorder keeps state by resource id and records the moves it is told of.
+type moveRecorder struct{ moves []scope.Move }
+
+func (m *moveRecorder) MoveTree(_ context.Context, mv scope.Move) error {
+	m.moves = append(m.moves, mv)
+
+	return nil
+}
+
+// TestMoveObserverGetsOldAndNewIDs: after each resource moves, a service that
+// keeps state by its id is told its old and new id, across subscriptions too, and not for a resource
 // whose move failed.
 func TestMoveObserverGetsOldAndNewIDs(t *testing.T) {
 	h := newMoveHandler(t, "src")
@@ -370,11 +393,10 @@ func TestMoveObserverGetsOldAndNewIDs(t *testing.T) {
 
 	m := newFakeMover(thing("src", "a"), thing("src", "b"))
 	m.failOn = thing("src", "b")
-	h.SetMovers([]resourcegroups.ResourceMover{m})
+	h.registry.Register(m)
 
-	var seen []scope.Move
-
-	h.SetMoveObserver(func(mv scope.Move) { seen = append(seen, mv) })
+	seen := &moveRecorder{}
+	h.registry.Register(seen)
 
 	call(t, h, http.MethodPost, groupPath("src")+"/moveResources",
 		moveReq("/subscriptions/"+otherSub+"/resourceGroups/dst", thing("src", "a"), thing("src", "b")))
@@ -384,25 +406,25 @@ func TestMoveObserverGetsOldAndNewIDs(t *testing.T) {
 		OldRoot:    groupPath("src"),
 		NewRoot:    "/subscriptions/" + otherSub + "/resourceGroups/dst",
 	}
-	if len(seen) != 1 || seen[0] != want {
-		t.Fatalf("observer saw %v, want [%v]", seen, want)
+	if len(seen.moves) != 1 || seen.moves[0] != want {
+		t.Fatalf("the extension member saw %v, want [%v]", seen.moves, want)
 	}
 }
 
 // faultyMover fails CheckMove with a backend fault.
 type faultyMover struct{}
 
-func (faultyMover) CheckMove(context.Context, string, resourcegroups.MoveTarget) (bool, error) {
-	return false, cerrors.Newf(cerrors.Internal, "backend unavailable")
+func (faultyMover) CheckMove(context.Context, scope.Move) error {
+	return cerrors.Newf(cerrors.Internal, "backend unavailable")
 }
 
-func (faultyMover) MoveResource(context.Context, string, resourcegroups.MoveTarget) error { return nil }
+func (faultyMover) Move(context.Context, scope.Move) error { return nil }
 
 // TestMoveBackendFaultIsNotAValidationRefusal: a mover's backend fault is
 // answered as a server error, not as ResourceMoveProviderValidationFailed.
 func TestMoveBackendFaultIsNotAValidationRefusal(t *testing.T) {
 	h := newMoveHandler(t, "src", "dst")
-	h.SetMovers([]resourcegroups.ResourceMover{faultyMover{}})
+	h.registry.Register(faultyMover{})
 
 	code, out, _ := call(t, h, http.MethodPost, groupPath("src")+"/validateMoveResources",
 		moveReq(groupPath("dst"), thing("src", "a")))
@@ -411,17 +433,15 @@ func TestMoveBackendFaultIsNotAValidationRefusal(t *testing.T) {
 	}
 }
 
-// blockingMover holds MoveResource until release is closed.
+// blockingMover holds Move until release is closed.
 type blockingMover struct {
 	started chan struct{}
 	release chan struct{}
 }
 
-func (blockingMover) CheckMove(context.Context, string, resourcegroups.MoveTarget) (bool, error) {
-	return true, nil
-}
+func (blockingMover) CheckMove(context.Context, scope.Move) error { return nil }
 
-func (b blockingMover) MoveResource(context.Context, string, resourcegroups.MoveTarget) error {
+func (b blockingMover) Move(context.Context, scope.Move) error {
 	close(b.started)
 	<-b.release
 
@@ -433,7 +453,7 @@ func (b blockingMover) MoveResource(context.Context, string, resourcegroups.Move
 func TestGroupDeleteWaitsForMove(t *testing.T) {
 	h := newMoveHandler(t, "src", "dst")
 	b := blockingMover{started: make(chan struct{}), release: make(chan struct{})}
-	h.SetMovers([]resourcegroups.ResourceMover{b})
+	h.registry.Register(b)
 
 	moved := make(chan int, 1)
 
@@ -465,5 +485,93 @@ func TestGroupDeleteWaitsForMove(t *testing.T) {
 
 	if code := <-deleted; code != http.StatusAccepted {
 		t.Errorf("delete after the move: %d, want 202", code)
+	}
+}
+
+// TestConcurrentWriteDuringMove: while resources move between two groups, a write
+// and a delete in either group get 409 ResourcesBeingMoved and a read shows the
+// state.
+func TestConcurrentWriteDuringMove(t *testing.T) {
+	cloud := cloudemu.NewAzure()
+	slow := blockingMover{started: make(chan struct{}), release: make(chan struct{})}
+	registry := containers.NewRegistry(containers.Cascade)
+	registry.Register(slow)
+	cloud.ResourceGroups.SetMembers(registry)
+
+	ts := httptest.NewTLSServer(azureserver.NewFromProvider(cloud))
+	t.Cleanup(ts.Close)
+
+	ctx, opts := t.Context(), armOpts(ts)
+
+	groups, err := armresources.NewResourceGroupsClient(subID, fakeCred{}, opts)
+	mustDo(t, err)
+
+	resources, err := armresources.NewClient(subID, fakeCred{}, opts)
+	mustDo(t, err)
+
+	networks, err := armnetwork.NewVirtualNetworksClient(subID, fakeCred{}, opts)
+	mustDo(t, err)
+
+	network := armnetwork.VirtualNetwork{
+		Location: to.Ptr("eastus"),
+		Properties: &armnetwork.VirtualNetworkPropertiesFormat{
+			AddressSpace: &armnetwork.AddressSpace{AddressPrefixes: []*string{to.Ptr("10.0.0.0/16")}},
+		},
+	}
+	create := func(group, name string) error {
+		poller, err := networks.BeginCreateOrUpdate(ctx, group, name, network, nil)
+		if err == nil {
+			_, err = poller.PollUntilDone(ctx, nil)
+		}
+
+		return err
+	}
+
+	for _, g := range []string{"from", "into"} {
+		_, err = groups.CreateOrUpdate(ctx, g, armresources.ResourceGroup{Location: to.Ptr("eastus")}, nil)
+		mustDo(t, err)
+		mustDo(t, create(g, "kept"))
+	}
+
+	group := "/subscriptions/" + subID + "/resourceGroups/"
+	moved := make(chan error, 1)
+
+	go func() {
+		poller, err := resources.BeginMoveResources(ctx, "from", armresources.MoveInfo{
+			Resources:           []*string{to.Ptr(group + "from" + mvPrefix + "a")},
+			TargetResourceGroup: to.Ptr(group + "into"),
+		}, nil)
+		if err == nil {
+			_, err = poller.PollUntilDone(ctx, nil)
+		}
+
+		moved <- err
+	}()
+
+	<-slow.started
+
+	for _, g := range []string{"from", "into"} {
+		_, delErr := networks.BeginDelete(ctx, g, "kept", nil)
+
+		for call, err := range map[string]error{"create": create(g, "late"), "delete": delErr} {
+			var respErr *azcore.ResponseError
+			if !errors.As(err, &respErr) || respErr.StatusCode != http.StatusConflict || respErr.ErrorCode != "ResourcesBeingMoved" {
+				t.Errorf("%s in %s during the move = %v, want 409 ResourcesBeingMoved", call, g, err)
+			}
+		}
+
+		got, err := groups.Get(ctx, g, nil)
+		if err != nil || got.Properties == nil || *got.Properties.ProvisioningState != "MovingResources" {
+			t.Errorf("group %s during the move = %+v, %v; want MovingResources", g, got.ResourceGroup, err)
+		}
+	}
+
+	close(slow.release)
+	mustDo(t, <-moved)
+
+	for _, g := range []string{"from", "into"} {
+		if err := create(g, "after"); err != nil {
+			t.Errorf("create in %s after the move: %v", g, err)
+		}
 	}
 }

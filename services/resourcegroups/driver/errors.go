@@ -9,6 +9,17 @@ const (
 	ReasonBeingDeleted = "ResourceGroupBeingDeleted"
 	// ReasonInvalidLocation is for a group that exists in another location.
 	ReasonInvalidLocation = "InvalidResourceGroupLocation"
+	// ReasonBeingMoved is for a write to a group, or into one, that a move uses.
+	ReasonBeingMoved = "ResourcesBeingMoved"
+)
+
+// The reasons ARM refuses a move of resources with.
+const (
+	ReasonInvalidMove      = "InvalidResourceMoveRequest"
+	ReasonMoveNotSupported = "ResourceMoveNotSupported"
+	ReasonMoveValidation   = "ResourceMoveProviderValidationFailed"
+	ReasonResourceNotFound = "ResourceNotFound"
+	ReasonScopeLocked      = "ScopeLocked"
 )
 
 // BeingDeleted is the error of a write into the group name while its delete is
@@ -16,4 +27,11 @@ const (
 func BeingDeleted(name string) error {
 	return cerrors.NewReasonf(cerrors.FailedPrecondition, ReasonBeingDeleted,
 		"The resource group '%s' is in deprovisioning state and cannot perform this operation.", name)
+}
+
+// BeingMoved is the error of a write into the group name while a move takes
+// resources out of it or brings some in.
+func BeingMoved(name string) error {
+	return cerrors.NewReasonf(cerrors.FailedPrecondition, ReasonBeingMoved,
+		"The resource group '%s' is being updated and cannot perform this operation.", name)
 }

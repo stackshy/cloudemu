@@ -1,14 +1,12 @@
 package eventgrid
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
-	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -242,16 +240,6 @@ func (h *Handler) listScopedEventSubscriptions(w http.ResponseWriter, r *http.Re
 	}
 
 	azurearm.WriteJSON(w, http.StatusOK, eventSubscriptionListResult{Value: out})
-}
-
-// MoveTree moves the event subscriptions scoped on a resource that moved to
-// another resource group, or on anything nested under it, along with it. Azure
-// moves an event subscription with the resource it is scoped on, so it answers
-// at the resource's new id and is gone from the old one.
-func (h *Handler) MoveTree(mv scope.Move) {
-	if h.grid != nil {
-		_ = h.grid.MoveScopedSubscriptions(context.Background(), mv)
-	}
 }
 
 // isResourceScoped reports whether id is a regional resource-extension scope

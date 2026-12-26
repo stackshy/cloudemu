@@ -26,9 +26,10 @@ type ResourceGroups interface {
 	// whether the delete started. When a resource cannot be deleted the group stays
 	// and the operation of the delete says why.
 	DeleteResourceGroup(ctx context.Context, subscription, name string) (existed bool, err error)
-	// RecordMove is called once resources of the group moved, or were checked for a
-	// move.
-	RecordMove(ctx context.Context, subscription, name string) error
+	// Move moves the resources with the ARM ids resources out of the group into the
+	// group with the ARM id target. validateOnly checks the request and moves
+	// nothing.
+	Move(ctx context.Context, subscription, name, target string, resources []string, validateOnly bool) error
 	// ListResourceGroups lists a subscription's groups, ordered by name.
 	ListResourceGroups(ctx context.Context, subscription string) ([]map[string]any, error)
 }

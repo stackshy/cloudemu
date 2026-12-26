@@ -68,7 +68,6 @@ server/aws/glue.Handler.routes	static	-	route table built once when the handler 
 server/aws/healthlake.Handler.routes	static	-	route table built once when the handler is assembled
 server/aws/kendra.Handler.routes	static	-	route table built once when the handler is assembled
 server/aws/timestreamwrite.Handler.routes	static	-	route table built once when the handler is assembled
-server/azure/resourcegroups.Handler.moveMu	lock	G1	WS3-35c
 server/serverkit.App.adminToken	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
 server/serverkit.App.exportMu	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
 server/serverkit.App.installMu	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring

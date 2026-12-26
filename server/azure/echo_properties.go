@@ -9,7 +9,6 @@ import (
 
 	azureprovider "github.com/stackshy/cloudemu/v2/providers/azure"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
-	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // propertyOverlay remembers the request properties an ARM handler did not model
@@ -30,7 +29,6 @@ type propertyOverlay struct {
 type PropertyStore interface {
 	Capture(id string, props map[string]any)
 	Lookup(id string) map[string]any
-	MoveTree(mv scope.Move)
 }
 
 // newPropertyOverlay returns an overlay over store; a nil store gets a private
@@ -83,14 +81,6 @@ func normalizeOverlayKey(id string) string {
 	end += start
 
 	return id[:start] + strings.ToLower(id[start:end]) + id[end:]
-}
-
-// moveTree re-keys the entries of a resource that moved to another group, so
-// its unmodeled properties answer at the new id. The new root is normalized
-// the way capture keys entries.
-func (o *propertyOverlay) moveTree(mv scope.Move) {
-	mv.NewRoot = normalizeOverlayKey(mv.NewRoot)
-	o.store.MoveTree(mv)
 }
 
 // echoUnmodeledProperties wraps next so that unmodeled properties on ARM

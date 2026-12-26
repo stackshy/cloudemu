@@ -12,7 +12,7 @@ Azure's `resourcegroups` service Â· portable interface `driver.ResourceGroups` Â
 | `DeleteResourceGroup` | DeleteResourceGroup deletes the group record, not the resources in it, and |
 | `GetResourceGroup` |  |
 | `ListResourceGroups` | ListResourceGroups lists a subscription's groups, ordered by name. |
-| `RecordMove` | RecordMove is called once resources of the group moved, or were checked for a |
+| `Move` | Move moves the resources with the ARM ids resources out of the group into the |
 | `UpdateResourceGroup` | UpdateResourceGroup sets the top-level members of an existing group that |
 
 ## Optional capabilities

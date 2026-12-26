@@ -22,11 +22,13 @@ func TestMoveTree(t *testing.T) {
 	m.Set("subscriptions/s/resourceGroups/rg1/providers/P/t/a/c/x", map[string]string{"k": "child"})
 	m.Set("subscriptions/s/resourceGroups/rg1/providers/P/t/ab", map[string]string{"k": "ab"})
 
-	m.MoveTree(scope.Move{
+	if err := m.MoveTree(t.Context(), scope.Move{
 		ResourceID: "/subscriptions/s/resourceGroups/RG1/providers/P/t/A",
 		OldRoot:    "/subscriptions/s/resourceGroups/RG1",
 		NewRoot:    "/subscriptions/s/resourceGroups/rg2",
-	})
+	}); err != nil {
+		t.Fatal(err)
+	}
 
 	if got := m.Get("subscriptions/s/resourceGroups/rg2/providers/P/t/a"); got["k"] != "a" {
 		t.Errorf("moved scope = %v", got)

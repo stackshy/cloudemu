@@ -20,9 +20,7 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
-	"sync"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	azrg "github.com/stackshy/cloudemu/v2/providers/azure/resourcegroups"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/azure/resourcegraph"
@@ -68,23 +66,6 @@ type Handler struct {
 	// from. Nil disables exportTemplate's resource enumeration (it still
 	// returns a valid, empty template): callers that don't wire discovery.
 	engine *resourcediscovery.Engine
-	// movers re-scope the resources a moveResources request lists into the
-	// target group.
-	movers []ResourceMover
-	// moveObserver re-keys server-side state kept by resource id after a
-	// resource moves. Nil skips it.
-	moveObserver MoveObserver
-	// locks are the management locks a move checks on its target group (and,
-	// through it, the target subscription). Nil checks none.
-	locks LockChecker
-	// moveMu serializes move requests, so a move's check and re-scope see the
-	// same inventory, and a group delete waits for a move in progress. Unlike
-	// Azure, writes to resources inside the source and target groups are not
-	// held off during a move; a move runs in memory and is over in
-	// microseconds, and a write that does land in between can make a later
-	// resource of the move fail, which leaves the move partial as a provider
-	// failure does in Azure.
-	moveMu sync.RWMutex
 }
 
 // New returns a resource-group handler. engine is the cross-service inventory
@@ -268,7 +249,7 @@ func (h *Handler) put(w http.ResponseWriter, r *http.Request, sub, name string) 
 
 	existed, err := h.store.CreateOrUpdateResourceGroup(r.Context(), sub, name, group)
 	if err != nil {
-		writeErr(w, err)
+		WriteErr(w, err)
 		return
 	}
 
@@ -305,7 +286,7 @@ func (h *Handler) patch(w http.ResponseWriter, r *http.Request, sub, name string
 
 	group, err := h.store.UpdateResourceGroup(r.Context(), sub, name, changes)
 	if err != nil {
-		writeErr(w, err)
+		WriteErr(w, err)
 		return
 	}
 
@@ -315,28 +296,11 @@ func (h *Handler) patch(w http.ResponseWriter, r *http.Request, sub, name string
 func (h *Handler) get(w http.ResponseWriter, r *http.Request, sub, name string) {
 	group, err := h.store.GetResourceGroup(r.Context(), sub, name)
 	if err != nil {
-		writeErr(w, err)
+		WriteErr(w, err)
 		return
 	}
 
 	azurearm.WriteJSON(w, http.StatusOK, group)
-}
-
-// writeErr writes a driver error. A missing group has its own ARM code, and a
-// refused write is the conflict its reason names.
-func writeErr(w http.ResponseWriter, err error) {
-	switch reason := cerrors.ReasonOf(err); reason {
-	case driver.ReasonBeingDeleted, driver.ReasonInvalidLocation:
-		azurearm.WriteError(w, http.StatusConflict, reason, cerrors.Message(err))
-		return
-	}
-
-	if cerrors.IsNotFound(err) {
-		azurearm.WriteError(w, http.StatusNotFound, "ResourceGroupNotFound", cerrors.Message(err))
-		return
-	}
-
-	azurearm.WriteCErr(w, err)
 }
 
 // checkExistence answers a HEAD request (armresources'

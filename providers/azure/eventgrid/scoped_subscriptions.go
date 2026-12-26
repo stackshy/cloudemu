@@ -12,6 +12,8 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
+var _ scope.ExtensionMember = (*Mock)(nil)
+
 // scopedKey is the key of an extension event subscription and the name of its
 // delivery rule. Several scopes can share a delivery bus, so it holds the scope.
 func scopedKey(scopeID, name string) string {
@@ -166,6 +168,13 @@ func (m *Mock) dropScopedWhere(match func(scopeID string) bool) {
 //cloudemu:nointercept part of the delete of a resource, not an event subscription operation
 func (m *Mock) PurgeTree(ctx context.Context, armID string) error {
 	return m.DeleteScopedSubscriptionsUnder(ctx, armID)
+}
+
+// MoveTree moves the event subscriptions of a resource that moved, as Azure does.
+//
+//cloudemu:nointercept part of a resource move, not an event subscription operation
+func (m *Mock) MoveTree(ctx context.Context, mv scope.Move) error {
+	return m.MoveScopedSubscriptions(ctx, mv)
 }
 
 // MoveScopedSubscriptions moves the event subscriptions of a resource that

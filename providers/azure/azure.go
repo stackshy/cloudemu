@@ -375,7 +375,7 @@ func New(opts ...config.Option) *Provider {
 		m.list(drivers)
 	}
 
-	registry.Register(p.ManagementLocks.Mock)
+	registry.Register(lockTrees{p.ManagementLocks.Mock})
 	registry.Register(p.PropertyOverlay)
 
 	for _, r := range p.reporters() {
@@ -383,10 +383,26 @@ func New(opts ...config.Option) *Provider {
 	}
 
 	p.ResourceGroups.SetMembers(registry)
+	p.ResourceGroups.SetLocks(p.ManagementLocks.Mock)
 	p.ResourceDiscovery = resourcediscovery.New(resourcediscovery.ProviderAzure, o.AccountID, o.Region, drivers)
 	p.CostManagement = costmanagement.NewAPI(costmanagement.New(p.ResourceDiscovery, o.Clock), chain, "costmanagement")
+	p.ResourceGroups.SetInventory(resourceIDs(p.ResourceDiscovery))
 
 	return p
+}
+
+// resourceIDs lists the ARM ids of all resources e knows.
+func resourceIDs(e *resourcediscovery.Engine) func(ctx context.Context) ([]string, error) {
+	return func(ctx context.Context) ([]string, error) {
+		all, err := e.ListAll(ctx)
+
+		ids := make([]string, 0, len(all))
+		for i := range all {
+			ids = append(ids, all[i].ARN)
+		}
+
+		return ids, err
+	}
 }
 
 // member is one service that keeps resources in resource groups: they go when
@@ -495,6 +511,16 @@ func (p *Provider) members() []member {
 		{p.ScopeTags.Mock, unlisted},
 		{p.IAM.Mock, func(d *resourcediscovery.Drivers) { d.IAM = p.IAM.Mock }},
 	}
+}
+
+// lockTrees is the lock store as an extension member: the locks on a resource go
+// and move with it.
+type lockTrees struct{ *managementlocks.Mock }
+
+func (l lockTrees) MoveTree(_ context.Context, mv scope.Move) error {
+	l.Mock.MoveTree(mv)
+
+	return nil
 }
 
 // reporter is a service that tells the registry which ARM resources it deletes.

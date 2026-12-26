@@ -19975,8 +19975,8 @@
         "doc": "ListResourceGroups lists a subscription's groups, ordered by name."
       },
       {
-        "name": "RecordMove",
-        "doc": "RecordMove is called once resources of the group moved, or were checked for a"
+        "name": "Move",
+        "doc": "Move moves the resources with the ARM ids resources out of the group into the"
       },
       {
         "name": "UpdateResourceGroup",

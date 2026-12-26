@@ -11,6 +11,8 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
+var _ scope.ExtensionMember = (*Mock)(nil)
+
 // maxDiagnosticSettings is how many diagnostic settings one resource can have.
 const maxDiagnosticSettings = 5
 
@@ -150,6 +152,15 @@ func (m *Mock) PurgeTree(_ context.Context, armID string) error {
 			m.diagnostics.Delete(k)
 		}
 	}
+
+	return nil
+}
+
+// MoveTree moves the diagnostic settings of a resource that moved, as Azure does.
+//
+//cloudemu:nointercept part of a resource move, not a diagnostic settings operation
+func (m *Mock) MoveTree(_ context.Context, mv scope.Move) error {
+	m.MoveDiagnostics(mv)
 
 	return nil
 }

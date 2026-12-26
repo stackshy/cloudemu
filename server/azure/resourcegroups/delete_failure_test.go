@@ -23,7 +23,9 @@ import (
 // handler, which answers its polls.
 type groupServer struct {
 	*resourcegroups.Handler
-	srv http.Handler
+	srv      http.Handler
+	groups   *azrg.Mock
+	registry *containers.Registry
 }
 
 func (s *groupServer) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.srv.ServeHTTP(w, r) }
@@ -50,7 +52,7 @@ func serveGroups(t *testing.T, members ...scope.Member) *groupServer {
 		t.Fatal(err)
 	}
 
-	return &groupServer{Handler: h, srv: srv}
+	return &groupServer{Handler: h, srv: srv, groups: groups, registry: registry}
 }
 
 func send(h http.Handler, method, path, body string) *httptest.ResponseRecorder {

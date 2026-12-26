@@ -34,6 +34,15 @@ func mtHandler(t *testing.T, scopes ...string) *Handler {
 	return New(m)
 }
 
+// mtMove re-roots the subscriptions as a resource move does.
+func mtMove(t *testing.T, h *Handler, mv scope.Move) {
+	t.Helper()
+
+	if err := h.grid.MoveScopedSubscriptions(t.Context(), mv); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // mtGet reads the subscription es at a scope.
 func mtGet(h *Handler, sc string) (*driver.EventGridScopedSubscription, error) {
 	return h.grid.GetScopedSubscription(context.Background(), sc, "es")
@@ -45,7 +54,7 @@ func mtGet(h *Handler, sc string) (*driver.EventGridScopedSubscription, error) {
 func TestMoveTreeReRootsScopedSubscriptions(t *testing.T) {
 	h := mtHandler(t, mtAcct, mtNested, mtOther, mtGroup)
 
-	h.MoveTree(scope.Move{
+	mtMove(t, h, scope.Move{
 		// The request spelled the id in another casing.
 		ResourceID: "/SUBSCRIPTIONS/S1/resourcegroups/SRC/providers/microsoft.storage/storageaccounts/A1",
 		OldRoot:    "/subscriptions/S1/resourceGroups/SRC",
@@ -72,7 +81,7 @@ func TestMoveTreeReRootsScopedSubscriptions(t *testing.T) {
 func TestMoveTreeIgnoresOtherResources(t *testing.T) {
 	h := mtHandler(t, mtAcct)
 
-	h.MoveTree(scope.Move{ResourceID: mtOther, OldRoot: mtGroup, NewRoot: "/subscriptions/s1/resourceGroups/dst"})
+	mtMove(t, h, scope.Move{ResourceID: mtOther, OldRoot: mtGroup, NewRoot: "/subscriptions/s1/resourceGroups/dst"})
 
 	if _, err := mtGet(h, mtAcct); err != nil {
 		t.Fatalf("subscription changed: %v", err)
@@ -112,8 +121,8 @@ func TestMoveTreeRacesReads(t *testing.T) {
 	}()
 
 	for range 300 {
-		h.MoveTree(there)
-		h.MoveTree(back)
+		mtMove(t, h, there)
+		mtMove(t, h, back)
 	}
 
 	<-done

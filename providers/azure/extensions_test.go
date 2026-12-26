@@ -30,6 +30,8 @@ func (p *purgedIDs) PurgeTree(_ context.Context, id string) error {
 	return nil
 }
 
+func (*purgedIDs) MoveTree(context.Context, scope.Move) error { return nil }
+
 // TestDeletesReportTheARMID covers the services whose records do not have the
 // ARM id of the resource: it comes from the tags of the wire handlers or from
 // the scope of the record or its parent.

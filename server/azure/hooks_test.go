@@ -81,8 +81,6 @@ func handlerKey(h server.Handler) string {
 func TestEveryHookHandlerIsWired(t *testing.T) {
 	listed, wired := handlers(driversWithEverything(t))
 
-	checkJoined(t, listed, wired.movers)
-	checkJoined(t, listed, wired.rekeyers)
 	checkJoined(t, listed, wired.observers)
 }
 

@@ -645,14 +645,18 @@ func TestResourceManagerOperations(t *testing.T) {
 		m := resourcegroups.NewAPI(resourcegroups.New(e.opts), e.chain, "resourcegroups")
 		inner := vnet.NewAPI(vnet.New(e.opts), e.chain, "vnet")
 		m.Put(opSub, opRG, map[string]any{"location": west})
+		m.Put(opSub, "target", map[string]any{"location": west})
+
+		const movedID = "/subscriptions/" + opSub + "/resourceGroups/" + opRG + "/providers/Microsoft.Fake/things/a"
 
 		registry := containers.NewRegistry(containers.Cascade)
+		registry.Register(anyMover{})
 		registry.Register(networkMaker{inner})
 		m.SetMembers(registry)
 
 		return []opStep{
 			{"move", func(ctx context.Context) error {
-				return m.RecordMove(ctx, opSub, opRG)
+				return m.Move(ctx, opSub, opRG, "/subscriptions/"+opSub+"/resourceGroups/target", []string{movedID}, false)
 			}, resourcegroups.OperationMove, "", locationOnly, "/resourceGroups/" + opRG},
 			// The deletes of what is in the group leave the request the group's
 			// own operation.
@@ -662,6 +666,13 @@ func TestResourceManagerOperations(t *testing.T) {
 		}
 	})
 }
+
+// anyMover moves every resource.
+type anyMover struct{}
+
+func (anyMover) CheckMove(context.Context, scope.Move) error { return nil }
+
+func (anyMover) Move(context.Context, scope.Move) error { return nil }
 
 // networkMaker is a member whose purge is itself a long-running call.
 type networkMaker struct{ *vnet.API }

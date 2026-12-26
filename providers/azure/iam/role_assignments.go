@@ -10,7 +10,10 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
-var _ driver.AzureRoleAssignments = (*Mock)(nil)
+var (
+	_ driver.AzureRoleAssignments = (*Mock)(nil)
+	_ scope.TreeMover             = (*Mock)(nil)
+)
 
 const (
 	// defaultPrincipalType is what Azure records when principalType is omitted.
@@ -209,6 +212,16 @@ func (m *Mock) Purge(_ context.Context, in scope.Scope) error {
 			delete(m.roleAssignments, id)
 		}
 	}
+
+	return nil
+}
+
+// MoveTree drops the role assignments on a resource that moved. Azure does not
+// move them with it.
+//
+//cloudemu:nointercept part of a resource move, not a role assignment operation
+func (m *Mock) MoveTree(_ context.Context, mv scope.Move) error {
+	m.DeleteRoleAssignmentsUnder(mv.ResourceID)
 
 	return nil
 }

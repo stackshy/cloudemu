@@ -34,6 +34,8 @@ type Registry struct {
 	members    []scope.Member
 	validators []scope.Validator
 	extensions []scope.ExtensionMember
+	movers     []scope.Mover
+	treeMovers []scope.TreeMover
 	owner      scope.Containers
 }
 
@@ -41,8 +43,8 @@ type Registry struct {
 func NewRegistry(p Policy) *Registry { return &Registry{policy: p} }
 
 // Register adds m in every role it implements: the owner of the containers
-// (scope.Containers), a scope.Member, a scope.ExtensionMember or a
-// scope.Validator.
+// (scope.Containers), a scope.Member, a scope.Mover, a scope.ExtensionMember, a
+// scope.TreeMover or a scope.Validator.
 func (r *Registry) Register(m any) {
 	if o, ok := m.(scope.Containers); ok {
 		r.owner = o
@@ -54,6 +56,14 @@ func (r *Registry) Register(m any) {
 
 	if e, ok := m.(scope.ExtensionMember); ok {
 		r.extensions = append(r.extensions, e)
+	}
+
+	if mv, ok := m.(scope.Mover); ok {
+		r.movers = append(r.movers, mv)
+	}
+
+	if t, ok := m.(scope.TreeMover); ok {
+		r.treeMovers = append(r.treeMovers, t)
 	}
 
 	if mb, ok := m.(scope.Member); ok {

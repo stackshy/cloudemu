@@ -34,17 +34,29 @@ func (m *Mock) State(_ context.Context, s scope.Scope) (scope.State, bool) {
 		return scope.StateDeleted, false
 	case m.deleting[k]:
 		return scope.StateDeleting, true
+	case m.moving[k]:
+		return scope.StateMoving, true
 	default:
 		return scope.StateActive, true
 	}
 }
 
-// writable refuses a write to a group whose delete is running. The caller
-// holds m.mu.
+// writable refuses a write to a group whose delete is running or that a move
+// uses. The caller holds m.mu.
 func (m *Mock) writable(k, name string) error {
-	if !m.deleting[k] {
+	switch {
+	case m.deleting[k]:
+		return driver.BeingDeleted(name)
+	case m.moving[k]:
+		return driver.BeingMoved(name)
+	default:
 		return nil
 	}
+}
 
-	return driver.BeingDeleted(name)
+func (m *Mock) registry() *containers.Registry {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	return m.members
 }

@@ -10244,3 +10244,65 @@ func TestAzureDeleteRemovesExtensions(t *testing.T) {
 		t.Errorf("diagnostic settings of the deleted zone = %v, %v", got, err)
 	}
 }
+
+// TestAzureMoveResources: a library user moves a storage account to another
+// resource group. Its tags, locks, settings and properties follow it, and a
+// resource whose type cannot move is refused.
+func TestAzureMoveResources(t *testing.T) {
+	const account = "libmove1"
+
+	ctx := context.Background()
+	p := NewAzure()
+	root := "/subscriptions/" + p.SubscriptionID + "/resourceGroups/"
+	was := root + "rg-from/providers/Microsoft.Storage/storageAccounts/" + account
+	now := root + "rg-into/providers/Microsoft.Storage/storageAccounts/" + account
+
+	for _, g := range []string{"rg-from", "rg-into"} {
+		p.ResourceGroups.Put(p.SubscriptionID, g, map[string]any{"location": "eastus"})
+	}
+
+	if _, err := p.BlobStorage.CreateStorageAccount(ctx, storagedriver.StorageAccountRef{
+		Name: account, Subscription: p.SubscriptionID, ResourceGroup: "rg-from",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	p.ScopeTags.Set(was, map[string]string{"team": "a"})
+	p.PropertyOverlay.Capture(was, map[string]any{"extra": "x"})
+
+	if _, _, err := p.ManagementLocks.CreateOrUpdateLock(ctx, lockdriver.Lock{Scope: was, Name: "l", Level: "CanNotDelete"}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, _, err := p.PrivateDNS.CreateOrUpdatePrivateZone(ctx, "rg-from", "stay.test", pddriver.PrivateZone{Location: "global"}); err != nil {
+		t.Fatal(err)
+	}
+
+	zone := root + "rg-from/providers/Microsoft.Network/privateDnsZones/stay.test"
+	if err := p.ResourceGroups.Move(ctx, p.SubscriptionID, "rg-from", root+"rg-into", []string{was, zone}, false); !cerrors.IsFailedPrecondition(err) {
+		t.Errorf("move of a private zone = %v, want FailedPrecondition", err)
+	}
+
+	for _, validateOnly := range []bool{true, false} {
+		if err := p.ResourceGroups.Move(ctx, p.SubscriptionID, "rg-from", root+"rg-into", []string{was}, validateOnly); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	got, err := p.BlobStorage.GetStorageAccount(ctx, account)
+	if err != nil || got.ResourceGroup != "rg-into" {
+		t.Errorf("account after the move = %+v, %v", got, err)
+	}
+
+	if tags := p.ScopeTags.Get(now); tags["team"] != "a" || len(p.ScopeTags.Get(was)) != 0 {
+		t.Errorf("tags after the move = %v, at the old id %v", tags, p.ScopeTags.Get(was))
+	}
+
+	if props := p.PropertyOverlay.Lookup(now); props["extra"] != "x" {
+		t.Errorf("properties after the move = %v", props)
+	}
+
+	if locks, err := p.ManagementLocks.ListLocksAtScope(ctx, now); err != nil || len(locks) != 1 {
+		t.Errorf("locks after the move = %v, %v", locks, err)
+	}
+}

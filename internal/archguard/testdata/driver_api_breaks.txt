@@ -70,6 +70,7 @@ services/monitoring/driver.ActivityLogRecorder.ListActivityLogEvents(ActivityLog
 services/purview/driver.Purview.PurgeResourceGroup(context.Context, string, string) error	OD-8	WS3-35
 services/recoveryservices/driver.RecoveryServices.PurgeResourceGroup(context.Context, string, string) error	OD-8	WS3-35
 services/redisenterprise/driver.RedisEnterprise.PurgeResourceGroup(context.Context, string, string) error	OD-8	WS3-35
+services/resourcegroups/driver.ResourceGroups.RecordMove(context.Context, string, string) error	OD-8	WS3-35c
 services/signalr/driver.SignalRService.PurgeResourceGroup(context.Context, string, string) error	OD-8	WS3-35
 services/sqlvirtualmachine/driver.SQLVirtualMachines.PurgeResourceGroup(context.Context, string, string) error	OD-8	WS3-35
 services/storage/driver.AzureStorageAccounts.PurgeResourceGroup(context.Context, string, string) error	OD-8	WS3-35

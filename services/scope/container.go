@@ -8,8 +8,10 @@ type State string
 
 // The states of a container. The names are the ones GCP and OCI report.
 const (
-	StateActive          State = "ACTIVE"
-	StateDeleting        State = "DELETING"
+	StateActive   State = "ACTIVE"
+	StateDeleting State = "DELETING"
+	// StateMoving is a resource group that resources move out of or into.
+	StateMoving          State = "MOVING"
 	StateDeleteRequested State = "DELETE_REQUESTED"
 	StateDeleted         State = "DELETED"
 )
@@ -29,10 +31,29 @@ type Member interface {
 	Purge(ctx context.Context, s Scope) error
 }
 
+// Mover is a Member whose resources can move to another resource group, which
+// changes their ids and nothing else.
+type Mover interface {
+	// CheckMove reports why the resource of mv cannot move to its new group. It
+	// is NotFound when the service has no such resource.
+	CheckMove(ctx context.Context, mv Move) error
+	// Move moves the resource. CheckMove has accepted it.
+	Move(ctx context.Context, mv Move) error
+}
+
+// TreeMover is a service that keeps state on the resources of other services by
+// their ARM id and follows a resource that moves.
+type TreeMover interface {
+	// MoveTree handles what the service keeps on the moved resource and on every
+	// id under it.
+	MoveTree(ctx context.Context, mv Move) error
+}
+
 // ExtensionMember is a service that keeps state on the resources of other
 // services by their ARM id: tags at scope, event subscriptions, locks,
 // diagnostic settings, unmodeled properties.
 type ExtensionMember interface {
+	TreeMover
 	// PurgeTree deletes what the service keeps on armID and on every id under
 	// it, compared case-insensitively.
 	PurgeTree(ctx context.Context, armID string) error

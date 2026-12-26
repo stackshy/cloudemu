@@ -48,16 +48,26 @@ type Mock struct {
 	// outlives the request, so no snapshot holds them.
 	deleting map[string]bool
 	failures map[string]*opdriver.Error
+	// moving holds the groups a move uses, and moved wakes who waits for one.
+	moving map[string]bool
+	moved  *sync.Cond
+	// locks and inventory are what a move reads of other services.
+	locks     Locks
+	inventory func(ctx context.Context) ([]string, error)
 }
 
 // New returns an empty resource-group store.
 func New(_ *config.Options) *Mock {
-	return &Mock{
+	m := &Mock{
 		store:    memstore.New[map[string]any](),
 		members:  containers.NewRegistry(containers.Cascade),
 		deleting: make(map[string]bool),
 		failures: make(map[string]*opdriver.Error),
+		moving:   make(map[string]bool),
 	}
+	m.moved = sync.NewCond(&m.mu)
+
+	return m
 }
 
 func key(sub, name string) string {
@@ -97,12 +107,21 @@ func (m *Mock) Get(sub, name string) (map[string]any, bool) {
 }
 
 // view returns the body a client sees of the group at k: a group reads
-// Deleting while its delete runs. The caller holds m.mu.
+// Deleting while its delete runs and MovingResources during a move. The caller
+// holds m.mu.
 func (m *Mock) view(k string, stored map[string]any) map[string]any {
-	body := clone(stored)
-	if m.deleting[k] {
-		body["properties"] = map[string]any{"provisioningState": stateDeleting}
+	body, state := clone(stored), ""
+
+	switch {
+	case m.deleting[k]:
+		state = stateDeleting
+	case m.moving[k]:
+		state = stateMoving
+	default:
+		return body
 	}
+
+	body["properties"] = map[string]any{"provisioningState": state}
 
 	return body
 }

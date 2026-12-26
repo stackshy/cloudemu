@@ -21,12 +21,6 @@ const (
 	OperationMove   = "move"
 )
 
-// RecordMove is called once the resources of the group sub/name moved, or were
-// checked for a move.
-//
-//cloudemu:operation arm
-func (*Mock) RecordMove(_ context.Context, _, _ string) error { return nil }
-
 // deleteResourceGroupOperation describes the delete under the group's name, so
 // the delete of a group that was created again replaces the record.
 func (m *Mock) deleteResourceGroupOperation(_ context.Context, sub, name string, existed bool) (opdriver.Start, bool) {
@@ -36,8 +30,8 @@ func (m *Mock) deleteResourceGroupOperation(_ context.Context, sub, name string,
 	return s, existed
 }
 
-func (*Mock) recordMoveOperation(_ context.Context, sub, name string) (opdriver.Start, bool) {
-	return operation(sub, OperationMove, name, "move-"+idgen.UUID()), true
+func (*Mock) moveOperation(_ context.Context, sub, src, _ string, _ []string, _ bool) (opdriver.Start, bool) {
+	return operation(sub, OperationMove, src, "move-"+idgen.UUID()), true
 }
 
 // operation describes an operation ARM reports with Location only.

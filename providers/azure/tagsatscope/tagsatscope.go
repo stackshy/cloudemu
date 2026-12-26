@@ -17,6 +17,8 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/tagsatscope/driver"
 )
 
+var _ scope.ExtensionMember = (*Mock)(nil)
+
 // Mock is the tag-set store keyed by the normalized scope.
 type Mock struct {
 	store *memstore.Store[map[string]string]
@@ -94,7 +96,9 @@ func (m *Mock) PurgeTree(_ context.Context, id string) error {
 // MoveTree re-keys the tag set of a resource that moved to another resource
 // group, and of every scope nested under it, into the new group. Only the
 // group root of each key changes (see scope.Move.Apply).
-func (m *Mock) MoveTree(mv scope.Move) {
+//
+//cloudemu:nointercept part of a resource move, not a tag operation
+func (m *Mock) MoveTree(_ context.Context, mv scope.Move) error {
 	for _, key := range m.store.Keys() {
 		moved, ok := mv.Apply(key)
 		if !ok || moved == key {
@@ -105,6 +109,8 @@ func (m *Mock) MoveTree(mv scope.Move) {
 		m.store.Delete(key)
 		m.store.Set(moved, tags)
 	}
+
+	return nil
 }
 
 // Apply changes the tag set at scopeID by op in one store step and returns a

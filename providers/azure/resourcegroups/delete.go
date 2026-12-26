@@ -58,6 +58,11 @@ func (m *Mock) mark(k, name string, st scope.State) error {
 
 	switch st {
 	case scope.StateDeleting:
+		// The delete then also reaches what the move brings in.
+		for m.moving[k] {
+			m.moved.Wait()
+		}
+
 		if err := m.writable(k, name); err != nil {
 			return err
 		}
@@ -70,7 +75,7 @@ func (m *Mock) mark(k, name string, st scope.State) error {
 	case scope.StateDeleted:
 		m.store.Delete(k)
 		delete(m.deleting, k)
-	case scope.StateActive, scope.StateDeleteRequested:
+	case scope.StateActive, scope.StateDeleteRequested, scope.StateMoving:
 		delete(m.deleting, k)
 	}
 

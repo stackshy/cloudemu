@@ -729,6 +729,8 @@ Behaviour this PR changes on purpose, for the release notes. The commit that mak
 - Go library: the `PurgeResourceGroup(ctx, subscription, resourceGroup)` methods of the Azure services, and `PurgeComputeResourceGroup`, are now `Purge(ctx, scope.Scope)`, and the driver interfaces no longer have them. `resourcegroups.ResourceGroupPurger` and `Handler.SetPurgers` are gone (WS3-35).
 - Go library: deleting an Azure resource also deletes the tags, management locks, event subscriptions, diagnostic settings and unmodeled properties on it and on what is under it. The server used to drop the tags, event subscriptions and properties when it answered the delete, and kept the locks and diagnostic settings (WS3-35b).
 - Go library: `cosmosdb.Mock.PurgeAccount` takes a context. `EvictTree` of the property overlay and of the tags at scope is `PurgeTree(ctx, id)` (WS3-35b).
+- Azure: while resources move between two resource groups, a create, update, action or delete in either group gets 409 `ResourcesBeingMoved` and the groups show `MovingResources`; such a write used to go through. A move into a group whose delete is running gets 409 `ResourceGroupBeingDeleted` (WS3-35c).
+- Go library: `ResourceGroups.Move(ctx, subscription, group, targetID, ids, validateOnly)` moves resources without a server, and replaces `RecordMove`. `resourcegroups.ResourceMover`, `IDRekeyer`, `SetMovers`, `SetMoveObserver` and `SetLockChecker` are gone. `MoveTree` of the tags at scope and of the property overlay takes a context and returns an error. A server built from a partial `Drivers` needs `Drivers.ResourceGroups` of the same provider for a move (WS3-35c).
 
 ## Testing like a real user
 

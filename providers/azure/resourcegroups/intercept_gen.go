@@ -96,18 +96,22 @@ func (a *API) ListResourceGroups(ctx context.Context, sub string) ([]map[string]
 		func(ctx context.Context) ([]map[string]any, error) { return a.Mock.ListResourceGroups(ctx, sub) })
 }
 
-func (a *API) RecordMove(ctx context.Context, arg1 string, arg2 string) error {
+func (a *API) Move(ctx context.Context, sub string, src string, dst string, ids []string, validateOnly bool) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
 	if a.chain == nil {
-		return a.Mock.RecordMove(ctx, arg1, arg2)
+		return a.Mock.Move(ctx, sub, src, dst, ids, validateOnly)
 	}
 
-	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "resourcegroups", Native: a.native, Operation: "RecordMove", CanFail: true, OpKind: "arm"},
-		func() map[string]any { return map[string]any{"arg1": arg1, "arg2": arg2} },
-		func(ctx context.Context) error { return a.Mock.RecordMove(ctx, arg1, arg2) },
-		func(ctx context.Context) (opdriver.Start, bool) { return a.Mock.recordMoveOperation(ctx, arg1, arg2) })
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "resourcegroups", Native: a.native, Operation: "Move", CanFail: true, OpKind: "arm"},
+		func() map[string]any {
+			return map[string]any{"sub": sub, "src": src, "dst": dst, "ids": ids, "validateOnly": validateOnly}
+		},
+		func(ctx context.Context) error { return a.Mock.Move(ctx, sub, src, dst, ids, validateOnly) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.moveOperation(ctx, sub, src, dst, ids, validateOnly)
+		})
 }
 
 func (a *API) UpdateResourceGroup(ctx context.Context, sub string, name string, changes map[string]any) (map[string]any, error) {

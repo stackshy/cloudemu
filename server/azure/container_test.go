@@ -8,7 +8,11 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
-func TestWriteIntoDeleting(t *testing.T) {
+func TestRefuseContainerWrite(t *testing.T) {
+	reasons := map[scope.State]string{
+		scope.StateDeleting: "ResourceGroupBeingDeleted", scope.StateMoving: "ResourcesBeingMoved",
+	}
+
 	for _, tc := range []struct {
 		method  string
 		state   scope.State
@@ -21,14 +25,19 @@ func TestWriteIntoDeleting(t *testing.T) {
 		{http.MethodHead, scope.StateDeleting, false},
 		{http.MethodDelete, scope.StateDeleting, false},
 		{http.MethodPut, scope.StateActive, false},
+		{http.MethodDelete, scope.StateActive, false},
+		{http.MethodPut, scope.StateMoving, true},
+		{http.MethodPost, scope.StateMoving, true},
+		{http.MethodDelete, scope.StateMoving, true},
+		{http.MethodGet, scope.StateMoving, false},
 	} {
-		err := writeIntoDeleting(tc.method, "rg", tc.state)
+		err := refuseContainerWrite(tc.method, "rg", tc.state)
 		if (err != nil) != tc.refused {
 			t.Errorf("%s into a group in state %s = %v, want refused %v", tc.method, tc.state, err, tc.refused)
 		}
 
-		if err != nil && cerrors.ReasonOf(err) != "ResourceGroupBeingDeleted" {
-			t.Errorf("reason = %q, want ResourceGroupBeingDeleted", cerrors.ReasonOf(err))
+		if err != nil && cerrors.ReasonOf(err) != reasons[tc.state] {
+			t.Errorf("reason = %q, want %q", cerrors.ReasonOf(err), reasons[tc.state])
 		}
 	}
 }

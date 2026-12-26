@@ -37,7 +37,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	"github.com/stackshy/cloudemu/v2/services/managementlocks/driver"
-	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -91,73 +90,22 @@ func (h *Handler) Enforce(resourcePath, method string) (lockedScope, level strin
 
 	switch strings.ToUpper(method) {
 	case http.MethodDelete:
-		if l, ok := mostSpecificBlocking(h.store.Covering(path), blocksDelete); ok {
+		if l, ok := driver.BlockingDelete(h.store.Covering(path)); ok {
 			return l.Scope, l.Level, true
 		}
 
 		// A delete of a container (RG/subscription/parent resource) is blocked
 		// if any lock sits at or below the target; reuse the downward list.
-		if l, ok := mostSpecificBlocking(h.store.Under(path), blocksDelete); ok {
+		if l, ok := driver.BlockingDelete(h.store.Under(path)); ok {
 			return l.Scope, l.Level, true
 		}
 	case http.MethodPut, http.MethodPatch, http.MethodPost:
-		if l, ok := mostSpecificBlocking(h.store.Covering(path), blocksWrite); ok {
+		if l, ok := driver.BlockingWrite(h.store.Covering(path)); ok {
 			return l.Scope, l.Level, true
 		}
 	}
 
 	return "", "", false
-}
-
-// blocksDelete reports whether a lock of the given level blocks a DELETE. Both
-// levels do.
-func blocksDelete(level string) bool {
-	return strings.EqualFold(level, driver.LevelCanNotDelete) || strings.EqualFold(level, driver.LevelReadOnly)
-}
-
-// blocksWrite reports whether a lock of the given level blocks a
-// PUT/PATCH/POST. Only ReadOnly does.
-func blocksWrite(level string) bool {
-	return strings.EqualFold(level, driver.LevelReadOnly)
-}
-
-// mostSpecificBlocking returns the blocking lock with the longest scope (ties
-// broken by scope then name for determinism) among those whose level satisfies
-// the predicate. The longest scope is the tightest lock, giving the most
-// faithful error message.
-func mostSpecificBlocking(candidates []driver.Lock, blocks func(string) bool) (driver.Lock, bool) {
-	var (
-		best  driver.Lock
-		found bool
-	)
-
-	for _, l := range candidates {
-		if !blocks(l.Level) {
-			continue
-		}
-
-		if !found || moreSpecific(l, best) {
-			best = l
-			found = true
-		}
-	}
-
-	return best, found
-}
-
-// moreSpecific reports whether lock a should be preferred over b as the named
-// blocking lock: a longer scope wins; equal-length scopes break to the
-// lexicographically smaller (scope, name) so the choice is stable.
-func moreSpecific(a, b driver.Lock) bool {
-	if len(a.Scope) != len(b.Scope) {
-		return len(a.Scope) > len(b.Scope)
-	}
-
-	if a.Scope != b.Scope {
-		return a.Scope < b.Scope
-	}
-
-	return a.Name < b.Name
 }
 
 // claims accepts any path carrying the /providers/Microsoft.Authorization/locks
@@ -346,10 +294,4 @@ func normalizeScope(raw string) string {
 // defines.
 func isAtScopeFilter(filter string) bool {
 	return strings.EqualFold(strings.ReplaceAll(filter, " ", ""), "atScope()")
-}
-
-// MoveTree moves the locks on a resource that moved to another resource group,
-// and on anything nested under it, along with it (resourcegroups.IDRekeyer).
-func (h *Handler) MoveTree(mv scope.Move) {
-	h.store.MoveTree(mv)
 }
