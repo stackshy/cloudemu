@@ -3,13 +3,13 @@
 
 Azure's `synapse` service · portable interface `driver.Synapse` · [Azure index](./README.md)
 
-## Operations (23)
+## Operations (27)
 
 | Operation | Description |
 | --- | --- |
 | `CreateOrUpdateBigDataPool` | CreateOrUpdateBigDataPool creates or replaces a Spark pool. |
 | `CreateOrUpdateIntegrationRuntime` | CreateOrUpdateIntegrationRuntime creates or replaces an integration runtime. |
-| `CreateOrUpdateSQLPool` | CreateOrUpdateSQLPool creates or replaces a SQL pool. A replace keeps its run state. |
+| `CreateOrUpdateSQLPool` | CreateOrUpdateSQLPool creates or replaces a SQL pool. A replace keeps its run state, |
 | `CreateOrUpdateWorkspace` | CreateOrUpdateWorkspace creates or replaces a workspace and keeps its children. |
 | `DeleteBigDataPool` | DeleteBigDataPool deletes a Spark pool. |
 | `DeleteIntegrationRuntime` | DeleteIntegrationRuntime deletes an integration runtime. |
@@ -17,6 +17,7 @@ Azure's `synapse` service · portable interface `driver.Synapse` · [Azure index
 | `DeleteWorkspace` | DeleteWorkspace deletes a workspace with its pools and integration runtimes. |
 | `GetBigDataPool` | GetBigDataPool returns one Spark pool. |
 | `GetIntegrationRuntime` | GetIntegrationRuntime returns one integration runtime. |
+| `GetSQLControl` | GetSQLControl returns the setting. |
 | `GetSQLPool` | GetSQLPool returns one SQL pool. |
 | `GetWorkspace` | GetWorkspace returns one workspace. |
 | `ListBigDataPools` | ListBigDataPools returns the Spark pools of a workspace, ordered by name. |
@@ -26,6 +27,9 @@ Azure's `synapse` service · portable interface `driver.Synapse` · [Azure index
 | `PauseSQLPool` | PauseSQLPool pauses a SQL pool. |
 | `PurgeResourceGroup` | PurgeResourceGroup deletes every workspace of a resource group. |
 | `ResumeSQLPool` | ResumeSQLPool brings a paused SQL pool online. |
+| `SetSQLControl` | SetSQLControl sets the desired state. |
+| `SetSQLPoolEncryption` | SetSQLPoolEncryption turns transparent data encryption of a SQL pool on or off. |
+| `SetSQLPoolGeoBackup` | SetSQLPoolGeoBackup turns geo backups of a SQL pool on or off. |
 | `StartIntegrationRuntime` | StartIntegrationRuntime starts an integration runtime and returns its status. |
 | `StopIntegrationRuntime` | StopIntegrationRuntime stops an integration runtime. |
 | `UpdateSQLPool` | UpdateSQLPool changes only the fields the input sets. |
@@ -59,18 +63,29 @@ IntegrationRuntimes manages the integration runtimes of a workspace.
 | `StartIntegrationRuntime` | StartIntegrationRuntime starts an integration runtime and returns its status. |
 | `StopIntegrationRuntime` | StopIntegrationRuntime stops an integration runtime. |
 
+### SQLControls
+
+SQLControls manages whether a workspace's managed identity may control its
+
+| Operation | Description |
+| --- | --- |
+| `GetSQLControl` | GetSQLControl returns the setting. |
+| `SetSQLControl` | SetSQLControl sets the desired state. |
+
 ### SQLPools
 
 SQLPools manages the dedicated SQL pools of a workspace.
 
 | Operation | Description |
 | --- | --- |
-| `CreateOrUpdateSQLPool` | CreateOrUpdateSQLPool creates or replaces a SQL pool. A replace keeps its run state. |
+| `CreateOrUpdateSQLPool` | CreateOrUpdateSQLPool creates or replaces a SQL pool. A replace keeps its run state, |
 | `DeleteSQLPool` | DeleteSQLPool deletes a SQL pool. |
 | `GetSQLPool` | GetSQLPool returns one SQL pool. |
 | `ListSQLPools` | ListSQLPools returns the SQL pools of a workspace, ordered by name. |
 | `PauseSQLPool` | PauseSQLPool pauses a SQL pool. |
 | `ResumeSQLPool` | ResumeSQLPool brings a paused SQL pool online. |
+| `SetSQLPoolEncryption` | SetSQLPoolEncryption turns transparent data encryption of a SQL pool on or off. |
+| `SetSQLPoolGeoBackup` | SetSQLPoolGeoBackup turns geo backups of a SQL pool on or off. |
 | `UpdateSQLPool` | UpdateSQLPool changes only the fields the input sets. |
 
 ### Workspaces
