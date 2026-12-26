@@ -69,8 +69,6 @@ type Workflows interface {
 	// It is stable across calls and a restart. A missing workflow, or a
 	// definition without that trigger, is NotFound.
 	ListCallbackURL(ctx context.Context, sub, rg, name, trigger string) (CallbackURL, error)
-	// PurgeResourceGroup deletes every workflow under sub/rg, so a resource-group delete cascades into its workflows.
-	PurgeResourceGroup(ctx context.Context, sub, rg string) error
 }
 
 // UserAssignedValue is the pair of ids Azure mints for a user-assigned identity

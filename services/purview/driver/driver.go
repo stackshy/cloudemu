@@ -44,8 +44,6 @@ type Purview interface {
 	ListByResourceGroup(ctx context.Context, sub, rg string) ([]Account, error)
 	// ListBySubscription returns every resource in the subscription, sorted by name.
 	ListBySubscription(ctx context.Context, sub string) ([]Account, error)
-	// PurgeResourceGroup deletes every Purview account under sub/rg.
-	PurgeResourceGroup(ctx context.Context, sub, rg string) error
 }
 
 // UserAssignedValue is the pair of ids Azure mints for a user-assigned identity

@@ -19,8 +19,6 @@ type Workspaces interface {
 	DeleteWorkspace(ctx context.Context, ref WorkspaceRef) (existed bool, err error)
 	// ListWorkspaces returns a resource group's workspaces, or a subscription's when resourceGroup is empty.
 	ListWorkspaces(ctx context.Context, subscription, resourceGroup string) ([]Workspace, error)
-	// PurgeResourceGroup deletes every workspace of a resource group.
-	PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error
 }
 
 // WorkspaceRef names a workspace in its resource group.

@@ -6,6 +6,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/enginetest"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // TestEngineCallDoesNotHoldServiceLock stops each operation in the middle of
@@ -40,7 +41,7 @@ func TestEngineCallDoesNotHoldServiceLock(t *testing.T) {
 			return m.DeleteContainerGroup(ctx, testSub, testRG, "cg1")
 		}},
 		{"delete resource group", "container.Stop", func(m *Mock) error {
-			return m.PurgeResourceGroup(ctx, testSub, testRG)
+			return m.Purge(ctx, scope.Scope{Subscription: testSub, ResourceGroup: testRG})
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

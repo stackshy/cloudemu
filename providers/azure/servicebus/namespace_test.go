@@ -16,6 +16,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 var testNS = driver.AzureNamespaceRef{Subscription: "sub-1", ResourceGroup: "rg-1", Name: "orders-ns"} //nolint:gochecknoglobals // test fixture
@@ -289,7 +290,7 @@ func TestNamespaceDeletesDropMessageStores(t *testing.T) {
 
 	deletes := map[string]func(m *Mock) error{
 		"namespace": func(m *Mock) error { _, err := m.DeleteNamespace(ctx, testNS); return err },
-		"group":     func(m *Mock) error { return m.PurgeResourceGroup(ctx, "SUB-1", "RG-1") },
+		"group":     func(m *Mock) error { return m.Purge(ctx, scope.Scope{Subscription: "SUB-1", ResourceGroup: "RG-1"}) },
 		"children": func(m *Mock) error {
 			if _, err := m.DeleteNamespaceQueue(ctx, testNS, "q"); err != nil {
 				return err
@@ -317,7 +318,7 @@ func TestNamespaceDeletesDropMessageStores(t *testing.T) {
 		require.NoError(t, err)
 		assert.Len(t, queues, 6, name)
 
-		require.NoError(t, m.PurgeResourceGroup(ctx, "sub-1", "other"))
+		require.NoError(t, m.Purge(ctx, scope.Scope{Subscription: "sub-1", ResourceGroup: "other"}))
 		require.NoError(t, del(m))
 
 		queues, err = m.ListQueues(ctx, "")

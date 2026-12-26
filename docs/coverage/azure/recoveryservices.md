@@ -3,7 +3,7 @@
 
 Azure's `recoveryservices` service · portable interface `driver.RecoveryServices` · [Azure index](./README.md)
 
-## Operations (15)
+## Operations (14)
 
 | Operation | Description |
 | --- | --- |
@@ -18,7 +18,6 @@ Azure's `recoveryservices` service · portable interface `driver.RecoveryService
 | `ListPolicies` | ListPolicies returns every backup policy under a vault, sorted by name. |
 | `ListVaultsByResourceGroup` | ListVaultsByResourceGroup returns every vault in the group, sorted by name. |
 | `ListVaultsBySubscription` | ListVaultsBySubscription returns every vault in the subscription, sorted by name. |
-| `PurgeResourceGroup` | PurgeResourceGroup deletes every vault, policy and config under sub/rg. |
 | `UpdateStorageConfig` | UpdateStorageConfig merges the supplied properties onto the vault's storage config. |
 | `UpdateVault` | UpdateVault applies an ARM PATCH. |
 | `UpdateVaultConfig` | UpdateVaultConfig merges the supplied properties onto the vault's backup config (its defaults when unset). |

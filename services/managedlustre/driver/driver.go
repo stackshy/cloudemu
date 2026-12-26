@@ -51,8 +51,6 @@ type ManagedLustre interface {
 	ListByResourceGroup(ctx context.Context, sub, rg string) ([]AmlFilesystem, error)
 	// ListBySubscription returns every resource in the subscription, sorted by name.
 	ListBySubscription(ctx context.Context, sub string) ([]AmlFilesystem, error)
-	// PurgeResourceGroup deletes every amlFilesystem under sub/rg, so a resource-group delete cascades into its file systems.
-	PurgeResourceGroup(ctx context.Context, sub, rg string) error
 }
 
 // Sku is the pricing tier of an amlFilesystem. Only Name is carried; real Azure

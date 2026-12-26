@@ -3,7 +3,7 @@
 
 Azure's `webpubsub` service · portable interface `driver.WebPubSubService` · [Azure index](./README.md)
 
-## Operations (6)
+## Operations (5)
 
 | Operation | Description |
 | --- | --- |
@@ -12,7 +12,6 @@ Azure's `webpubsub` service · portable interface `driver.WebPubSubService` · [
 | `Get` | Get returns the resource, or a NotFound error. |
 | `ListByResourceGroup` | ListByResourceGroup returns every resource in the group, sorted by name. |
 | `ListBySubscription` | ListBySubscription returns every resource in the subscription, sorted by name. |
-| `PurgeResourceGroup` | PurgeResourceGroup deletes every webPubSub resource under sub/rg. |
 
 ## Not in scope
 

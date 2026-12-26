@@ -7,6 +7,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -205,7 +206,7 @@ func TestPurgeResourceGroupMatchesGroupExactly(t *testing.T) {
 	mustPutContainerBlob(t, m, "inrg1/ctr", "x")
 	mustPutContainerBlob(t, m, "inrg10/ctr", "y")
 
-	if err := m.PurgeResourceGroup(ctx, "sub", "rg1"); err != nil {
+	if err := m.Purge(ctx, scope.Scope{Subscription: "sub", ResourceGroup: "rg1"}); err != nil {
 		t.Fatalf("PurgeResourceGroup: %v", err)
 	}
 
@@ -238,7 +239,7 @@ func TestDefaultAccountNameIsReserved(t *testing.T) {
 
 	mustPutContainerBlob(t, m, "bare", "x")
 
-	if err := m.PurgeResourceGroup(ctx, "sub", "rg"); err != nil {
+	if err := m.Purge(ctx, scope.Scope{Subscription: "sub", ResourceGroup: "rg"}); err != nil {
 		t.Fatalf("PurgeResourceGroup: %v", err)
 	}
 

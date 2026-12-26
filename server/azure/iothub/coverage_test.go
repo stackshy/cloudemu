@@ -10,6 +10,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/providers/azure/iothub"
 	iothubsrv "github.com/stackshy/cloudemu/v2/server/azure/iothub"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 func TestMatches(t *testing.T) {
@@ -41,7 +42,7 @@ func TestPurgeResourceGroupCascade(t *testing.T) {
 
 	createHub(t, srv)
 
-	if err := h.PurgeResourceGroup(context.Background(), "sub1", "rg1"); err != nil {
+	if err := mock.Purge(context.Background(), scope.Scope{Subscription: "sub1", ResourceGroup: "rg1"}); err != nil {
 		t.Fatalf("purge: %v", err)
 	}
 

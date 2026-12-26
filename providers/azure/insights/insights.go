@@ -18,6 +18,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/insights/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 var _ driver.Insights = (*Mock)(nil)
@@ -284,12 +285,12 @@ func (m *Mock) filter(keep func(*driver.Resource) bool) []driver.Resource {
 	return out
 }
 
-// PurgeResourceGroup deletes every resource and diagnostic setting in sub/rg.
+// Purge deletes every resource and diagnostic setting in sub/rg.
 // The in-use check of an action group does not apply: the alerts of the group
 // go with it.
-func (m *Mock) PurgeResourceGroup(ctx context.Context, sub, rg string) error {
+func (m *Mock) Purge(ctx context.Context, in scope.Scope) error {
 	removed := m.filter(func(r *driver.Resource) bool {
-		return strings.EqualFold(r.Subscription, sub) && strings.EqualFold(r.ResourceGroup, rg)
+		return strings.EqualFold(r.Subscription, in.Subscription) && strings.EqualFold(r.ResourceGroup, in.ResourceGroup)
 	})
 
 	for i := range removed {
@@ -301,7 +302,7 @@ func (m *Mock) PurgeResourceGroup(ctx context.Context, sub, rg string) error {
 		m.unwire(ctx, &removed[i])
 	}
 
-	m.purgeDiagnostics(sub, rg)
+	m.purgeDiagnostics(in.Subscription, in.ResourceGroup)
 
 	return nil
 }

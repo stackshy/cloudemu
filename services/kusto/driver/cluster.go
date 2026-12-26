@@ -25,8 +25,6 @@ type Clusters interface {
 	StartCluster(ctx context.Context, ref ClusterRef) error
 	// StopCluster sets a cluster to Stopped.
 	StopCluster(ctx context.Context, ref ClusterRef) error
-	// PurgeResourceGroup deletes every cluster of a resource group.
-	PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error
 }
 
 // Run states of a cluster.

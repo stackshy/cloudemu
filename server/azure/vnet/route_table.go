@@ -234,35 +234,6 @@ func (h *Handler) findRouteTableInGroup(ctx context.Context, rg, name string) (*
 	return nil, cerrors.Newf(cerrors.NotFound, "routeTable %s not found", name)
 }
 
-// purgeRouteTables deletes every route table (with its metadata) in the resource
-// group, returning the first delete error encountered.
-//
-//nolint:dupl // mirrors purgeNSGs over a distinct resource type and store by design
-func (h *Handler) purgeRouteTables(ctx context.Context, resourceGroup string) error {
-	rts, err := h.net.DescribeRouteTables(ctx, nil)
-	if err != nil {
-		return err
-	}
-
-	var firstErr error
-
-	for i := range rts {
-		if !strings.EqualFold(tagOr(rts[i].Tags, armRouteTableRGTag, ""), resourceGroup) {
-			continue
-		}
-
-		if meta, ok := h.azureMeta(); ok {
-			meta.DeleteAzureRouteTableMetadata(ctx, rts[i].ID)
-		}
-
-		if derr := h.net.DeleteRouteTable(ctx, rts[i].ID); derr != nil && firstErr == nil {
-			firstErr = derr
-		}
-	}
-
-	return firstErr
-}
-
 // Response shaping.
 
 //nolint:gocritic // rp is a request-scoped value

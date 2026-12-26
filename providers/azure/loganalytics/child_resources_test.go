@@ -137,7 +137,7 @@ func TestPurgeResourceGroupDropsWorkspaces(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := m.PurgeResourceGroup(ctx, "S", "RG"); err != nil {
+	if err := m.Purge(ctx, scope.Scope{Subscription: "S", ResourceGroup: "RG"}); err != nil {
 		t.Fatal(err)
 	}
 

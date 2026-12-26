@@ -191,11 +191,11 @@ func (m *Mock) ListWorkspaces(_ context.Context, subscription, resourceGroup str
 	return out, nil
 }
 
-// PurgeResourceGroup deletes every workspace of a resource group.
-func (m *Mock) PurgeResourceGroup(_ context.Context, subscription, resourceGroup string) error {
+// Purge deletes every workspace of a resource group.
+func (m *Mock) Purge(_ context.Context, in scope.Scope) error {
 	for key, d := range m.workspaces.All() {
 		sc := scope.Scope{Subscription: d.Workspace.Subscription, ResourceGroup: d.Workspace.ResourceGroup}
-		if sc.InResourceGroup(subscription, resourceGroup) {
+		if sc.InResourceGroup(in.Subscription, in.ResourceGroup) {
 			m.workspaces.Delete(key)
 		}
 	}

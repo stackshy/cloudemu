@@ -19,8 +19,6 @@ type AzureRoleAssignments interface {
 	DeleteRoleAssignment(ctx context.Context, id string) (*RoleAssignmentInfo, error)
 	// ListRoleAssignments returns every assignment, ordered by id.
 	ListRoleAssignments(ctx context.Context) ([]RoleAssignmentInfo, error)
-	// PurgeResourceGroup deletes the assignments at or under a resource group.
-	PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error
 }
 
 // RoleAssignmentConfig is the input to PutRoleAssignment: an Azure RBAC

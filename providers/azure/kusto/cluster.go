@@ -207,14 +207,14 @@ func (m *Mock) dropCluster(c *driver.Cluster) error {
 	return m.purgeTables(clusterPrefix(queryName(c)))
 }
 
-// PurgeResourceGroup deletes every cluster of a resource group.
-func (m *Mock) PurgeResourceGroup(_ context.Context, subscription, resourceGroup string) error {
+// Purge deletes every cluster of a resource group.
+func (m *Mock) Purge(_ context.Context, in scope.Scope) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	for _, d := range m.clusters.All() { //nolint:gocritic // rangeValCopy: a map of a few clusters
 		sc := scope.Scope{Subscription: d.Cluster.Subscription, ResourceGroup: d.Cluster.ResourceGroup}
-		if sc.InResourceGroup(subscription, resourceGroup) {
+		if sc.InResourceGroup(in.Subscription, in.ResourceGroup) {
 			if err := m.dropCluster(&d.Cluster); err != nil {
 				return err
 			}

@@ -38,6 +38,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/recoveryservices/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -226,19 +227,19 @@ func (m *Mock) DiscoverVaults(_ context.Context) ([]driver.Vault, error) {
 	return m.filterVaults(func(*driver.Vault) bool { return true }), nil
 }
 
-// PurgeResourceGroup deletes every vault, policy and config under sub/rg, so a
+// Purge deletes every vault, policy and config under sub/rg, so a
 // resource-group delete cascades into its Recovery Services resources.
-func (m *Mock) PurgeResourceGroup(_ context.Context, sub, rg string) error {
+func (m *Mock) Purge(_ context.Context, in scope.Scope) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	for k, v := range m.vaults.All() {
-		if strings.EqualFold(v.Subscription, sub) && strings.EqualFold(v.ResourceGroup, rg) {
+		if strings.EqualFold(v.Subscription, in.Subscription) && strings.EqualFold(v.ResourceGroup, in.ResourceGroup) {
 			m.vaults.Delete(k)
 		}
 	}
 
-	m.purgeChildStores(sub, rg)
+	m.purgeChildStores(in.Subscription, in.ResourceGroup)
 
 	return nil
 }

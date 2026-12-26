@@ -94,8 +94,6 @@ type AzureNamespaces interface {
 	ListNamespaces(ctx context.Context, subscription, resourceGroup string) ([]AzureNamespace, error)
 	// DeleteNamespace reports whether the namespace existed.
 	DeleteNamespace(ctx context.Context, ref AzureNamespaceRef) (existed bool, err error)
-	// PurgeResourceGroup deletes every namespace of a resource group.
-	PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error
 	CheckNamespaceName(ctx context.Context, name string) (*AzureNameAvailability, error)
 	SetNetworkRuleSet(ctx context.Context, ref AzureNamespaceRef, rules *AzureNetworkRuleSet) (*AzureNamespace, error)
 }

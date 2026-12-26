@@ -29,8 +29,6 @@ type AzureLogging interface {
 	ListWorkspaces(ctx context.Context, filter scope.Scope) ([]Workspace, error)
 	// DeleteWorkspace deletes a workspace with its child resources.
 	DeleteWorkspace(ctx context.Context, subscription, resourceGroup, name string) error
-	// PurgeResourceGroup deletes every workspace of a resource group.
-	PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error
 
 	// PutWorkspaceChild creates or replaces a child of a workspace.
 	PutWorkspaceChild(ctx context.Context, subscription, resourceGroup, workspace string, child *ChildResource) (*ChildResource, error)

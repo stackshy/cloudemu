@@ -7,6 +7,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 	"github.com/stackshy/cloudemu/v2/services/synapse/driver"
 )
 
@@ -75,7 +76,7 @@ func TestSQLControlGoneWithWorkspace(t *testing.T) {
 			_, err := m.DeleteWorkspace(ctx, wsRef())
 			return err
 		},
-		"group delete": func(m *Mock) error { return m.PurgeResourceGroup(ctx, "sub", "rg") },
+		"group delete": func(m *Mock) error { return m.Purge(ctx, scope.Scope{Subscription: "sub", ResourceGroup: "rg"}) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			m := newWithWorkspace(t)

@@ -10,6 +10,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/kusto/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 func newTestMock() (*Mock, *config.FakeClock) {
@@ -152,7 +153,7 @@ func TestClusterStartStopListDelete(t *testing.T) {
 		t.Fatalf("second delete = %v, %v", existed, err)
 	}
 
-	if err := m.PurgeResourceGroup(ctx, "sub", "RG1"); err != nil {
+	if err := m.Purge(ctx, scope.Scope{Subscription: "sub", ResourceGroup: "RG1"}); err != nil {
 		t.Fatal(err)
 	}
 

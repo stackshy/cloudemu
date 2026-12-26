@@ -43,8 +43,6 @@ type SQLVirtualMachines interface {
 	ListByResourceGroup(ctx context.Context, sub, rg string) ([]Record, error)
 	// ListBySubscription returns every SQL virtual machine in the subscription, sorted by name.
 	ListBySubscription(ctx context.Context, sub string) ([]Record, error)
-	// PurgeResourceGroup deletes every record under sub/rg.
-	PurgeResourceGroup(ctx context.Context, sub, rg string) error
 }
 
 // Properties holds the SQL-virtual-machine properties block. The scalar fields

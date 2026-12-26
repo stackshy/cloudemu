@@ -199,19 +199,6 @@ func (a *API) ListJobsBySubscription(ctx context.Context, sub string) ([]driver.
 		})
 }
 
-func (a *API) PurgeResourceGroup(ctx context.Context, sub string, rg string) error {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
-	if a.chain == nil {
-		return a.Mock.PurgeResourceGroup(ctx, sub, rg)
-	}
-
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "streamanalytics", Native: a.native, Operation: "PurgeResourceGroup", CanFail: true},
-		func() map[string]any { return map[string]any{"sub": sub, "rg": rg} },
-		func(ctx context.Context) error { return a.Mock.PurgeResourceGroup(ctx, sub, rg) })
-}
-
 func (a *API) ScaleJob(ctx context.Context, sub string, rg string, name string, streamingUnits *int) (driver.StreamingJob, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

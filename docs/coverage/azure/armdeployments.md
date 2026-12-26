@@ -3,7 +3,7 @@
 
 Azure's `armdeployments` service · portable interface `driver.Deployments` · [Azure index](./README.md)
 
-## Operations (6)
+## Operations (5)
 
 | Operation | Description |
 | --- | --- |

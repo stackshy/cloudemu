@@ -73,12 +73,6 @@ func (h *Handler) SetRouter(router http.Handler) {
 	h.router = router
 }
 
-// PurgeResourceGroup drops the tag sets at and under subscription/
-// resourceGroup, backing the resource-group cascade delete.
-func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	return h.store.PurgeResourceGroup(ctx, subscription, resourceGroup)
-}
-
 // EvictTree drops the tag sets at and under a deleted ARM id.
 func (h *Handler) EvictTree(id string) {
 	h.store.EvictTree(id)

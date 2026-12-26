@@ -10,28 +10,14 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	azrg "github.com/stackshy/cloudemu/v2/providers/azure/resourcegroups"
 	"github.com/stackshy/cloudemu/v2/providers/operations"
 	"github.com/stackshy/cloudemu/v2/server"
 	operationssrv "github.com/stackshy/cloudemu/v2/server/azure/operations"
 	"github.com/stackshy/cloudemu/v2/server/azure/resourcegroups"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
-
-type failingPurger struct{ ran *bool }
-
-func (p failingPurger) PurgeResourceGroup(context.Context, string, string) error {
-	*p.ran = true
-
-	return errors.New("storage account 'a' is locked")
-}
-
-type countingPurger struct{ ran *bool }
-
-func (p countingPurger) PurgeResourceGroup(context.Context, string, string) error {
-	*p.ran = true
-
-	return nil
-}
 
 // groupServer is the resource group handler served next to the operations
 // handler, which answers its polls.
@@ -42,13 +28,22 @@ type groupServer struct {
 
 func (s *groupServer) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.srv.ServeHTTP(w, r) }
 
-func serveGroups(t *testing.T, purgers ...resourcegroups.ResourceGroupPurger) *groupServer {
+func serveGroups(t *testing.T, members ...scope.Member) *groupServer {
 	t.Helper()
 
 	o := config.NewOptions()
 	records := operations.New(o.Clock, operations.Limits{Total: 100})
-	store := azrg.NewAPI(azrg.New(o), intercept.New(o, "azure", intercept.WithOperations(records)), "resourcegroups")
-	h := resourcegroups.NewWithStore(store, nil, purgers...)
+	groups := azrg.New(o)
+	registry := containers.NewRegistry(containers.Cascade)
+
+	for _, m := range members {
+		registry.Register(m)
+	}
+
+	groups.SetMembers(registry)
+
+	store := azrg.NewAPI(groups, intercept.New(o, "azure", intercept.WithOperations(records)), "resourcegroups")
+	h := resourcegroups.NewWithStore(store, nil)
 
 	srv, err := server.New(server.Gates{Cloud: "azure"}, operationssrv.New(records, nil), h)
 	if err != nil {
@@ -66,13 +61,15 @@ func send(h http.Handler, method, path, body string) *httptest.ResponseRecorder 
 	return rec
 }
 
-// A purger that fails must not be invisible: the delete poll reports
-// ResourceGroupDeletionBlocked, the group is rolled back, and the purgers after
+// A member that fails must not be invisible: the delete poll reports
+// ResourceGroupDeletionBlocked, the group is rolled back, and the members after
 // the failing one still run.
 func TestResourceGroupDeleteReportsPurgeFailure(t *testing.T) {
-	var failed, later bool
+	var log []string
 
-	h := serveGroups(t, failingPurger{&failed}, countingPurger{&later})
+	h := serveGroups(t,
+		&stubMember{name: "failing", err: errors.New("storage account 'a' is locked"), log: &log},
+		&stubMember{name: "later", log: &log})
 	group := "/subscriptions/s1/resourcegroups/rg1"
 
 	send(h, http.MethodPut, group, `{"location":"eastus"}`)
@@ -87,8 +84,8 @@ func TestResourceGroupDeleteReportsPurgeFailure(t *testing.T) {
 		t.Fatalf("poll = %d %s, want 409 ResourceGroupDeletionBlocked", poll.Code, poll.Body.String())
 	}
 
-	if !failed || !later {
-		t.Errorf("purgers ran failing=%v later=%v, want both", failed, later)
+	if len(log) != 2 {
+		t.Errorf("members run = %v, want both", log)
 	}
 
 	if got := send(h, http.MethodGet, group, ""); got.Code != http.StatusOK {
@@ -97,9 +94,7 @@ func TestResourceGroupDeleteReportsPurgeFailure(t *testing.T) {
 }
 
 func TestResourceGroupDeletePollSucceeds(t *testing.T) {
-	var ran bool
-
-	h := serveGroups(t, countingPurger{&ran})
+	h := serveGroups(t, &stubMember{name: "ok", log: new([]string)})
 	group := "/subscriptions/s1/resourcegroups/rg2"
 
 	send(h, http.MethodPut, group, `{"location":"eastus"}`)

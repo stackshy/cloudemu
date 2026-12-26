@@ -14,6 +14,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/armdeployments/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 var (
@@ -107,9 +108,9 @@ func (m *Mock) ListDeployments(_ context.Context, sub, rg string) ([]driver.Depl
 	return out, nil
 }
 
-// PurgeResourceGroup removes every deployment of a resource group.
-func (m *Mock) PurgeResourceGroup(_ context.Context, sub, rg string) error {
-	prefix := key(sub, rg, "")
+// Purge removes every deployment of a resource group.
+func (m *Mock) Purge(_ context.Context, in scope.Scope) error {
+	prefix := key(in.Subscription, in.ResourceGroup, "")
 
 	for k := range m.store.All() {
 		if strings.HasPrefix(k, prefix) {

@@ -37,8 +37,6 @@ type ManagedIdentities interface {
 	ListByResourceGroup(ctx context.Context, sub, rg string) ([]Identity, error)
 	// ListBySubscription returns every identity in the subscription, sorted by name.
 	ListBySubscription(ctx context.Context, sub string) ([]Identity, error)
-	// PurgeResourceGroup deletes every identity under sub/rg, so a resource-group delete cascades into its identities.
-	PurgeResourceGroup(ctx context.Context, sub, rg string) error
 	// CreateOrUpdateFIC creates or replaces a credential under an existing identity, reporting whether it was created.
 	// A missing identity is NotFound; a second credential with the same issuer and
 	// subject is AlreadyExists.

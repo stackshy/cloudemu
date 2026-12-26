@@ -207,14 +207,14 @@ func (m *Mock) DeleteCache(ctx context.Context, name string) error {
 	return nil
 }
 
-// PurgeResourceGroup deletes every cache recorded under the resource group,
+// Purge deletes every cache recorded under the resource group,
 // tearing down any engine backing it. It backs the ARM resource-group delete
 // cascade. An unscoped cache is never selected.
-func (m *Mock) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
+func (m *Mock) Purge(ctx context.Context, in scope.Scope) error {
 	var errs []error
 
 	for _, name := range m.caches.Keys() {
-		if cd, ok := m.caches.Get(name); ok && cd.info.Scope.InResourceGroup(subscription, resourceGroup) {
+		if cd, ok := m.caches.Get(name); ok && cd.info.Scope.InResourceGroup(in.Subscription, in.ResourceGroup) {
 			if err := m.DeleteCache(ctx, name); err != nil && !errors.IsNotFound(err) {
 				errs = append(errs, err)
 			}

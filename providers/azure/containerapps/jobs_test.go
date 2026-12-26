@@ -16,6 +16,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/azure/containerapps"
 	"github.com/stackshy/cloudemu/v2/services/containerapps/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const jobNm = "job-1"
@@ -138,7 +139,7 @@ func TestPurgeKeepsEnvironmentUsedElsewhere(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := m.PurgeResourceGroup(ctx, sub, rg); err == nil {
+	if err := m.Purge(ctx, scope.Scope{Subscription: sub, ResourceGroup: rg}); err == nil {
 		t.Fatal("purge should report the environment another group uses")
 	}
 
@@ -146,11 +147,11 @@ func TestPurgeKeepsEnvironmentUsedElsewhere(t *testing.T) {
 		t.Errorf("job after purge: %v", err)
 	}
 
-	if err := m.PurgeResourceGroup(ctx, sub, "rg-2"); err != nil {
+	if err := m.Purge(ctx, scope.Scope{Subscription: sub, ResourceGroup: "rg-2"}); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := m.PurgeResourceGroup(ctx, sub, rg); err != nil {
+	if err := m.Purge(ctx, scope.Scope{Subscription: sub, ResourceGroup: rg}); err != nil {
 		t.Fatalf("purge once unused: %v", err)
 	}
 }

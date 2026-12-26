@@ -8,6 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/providers/azure/sqlvirtualmachine"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 	"github.com/stackshy/cloudemu/v2/services/sqlvirtualmachine/driver"
 )
 
@@ -238,7 +239,7 @@ func TestDeleteAndPurge(t *testing.T) {
 		t.Fatalf("create p2: %v", err)
 	}
 
-	if err := m.PurgeResourceGroup(ctx, sub, rg); err != nil {
+	if err := m.Purge(ctx, scope.Scope{Subscription: sub, ResourceGroup: rg}); err != nil {
 		t.Fatalf("purge: %v", err)
 	}
 

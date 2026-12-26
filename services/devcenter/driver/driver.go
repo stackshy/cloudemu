@@ -38,8 +38,6 @@ type DevCenters interface {
 	ListByResourceGroup(ctx context.Context, sub, rg string) ([]DevCenter, error)
 	// ListBySubscription returns every resource in the subscription, sorted by name.
 	ListBySubscription(ctx context.Context, sub string) ([]DevCenter, error)
-	// PurgeResourceGroup deletes every dev center under sub/rg, so a resource-group delete cascades into its dev centers.
-	PurgeResourceGroup(ctx context.Context, sub, rg string) error
 }
 
 // UserAssignedValue is the pair of ids Azure mints for a user-assigned identity

@@ -1,13 +1,11 @@
 package loganalytics
 
 import (
-	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/providers/aws/cloudwatchlogs"
 )
 
@@ -23,9 +21,5 @@ func TestDriverWithoutWorkspaces(t *testing.T) {
 
 	if rec.Code != http.StatusNotImplemented {
 		t.Fatalf("status = %d, want 501", rec.Code)
-	}
-
-	if err := h.PurgeResourceGroup(context.Background(), "s", "rg"); cerrors.GetCode(err) != cerrors.Unimplemented {
-		t.Fatalf("purge = %v, want Unimplemented", err)
 	}
 }

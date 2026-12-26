@@ -40,10 +40,10 @@ func TestStoreIsCaseInsensitiveAndCopies(t *testing.T) {
 		t.Fatalf("List(sub) = %v, want [alpha MyRG]", list)
 	}
 
-	first, _ := m.DeleteResourceGroup(t.Context(), "sub", "MYRG")
-	second, _ := m.DeleteResourceGroup(t.Context(), "sub", "myrg")
+	_, first := m.DeleteResourceGroup(t.Context(), "sub", "MYRG")
+	_, second := m.DeleteResourceGroup(t.Context(), "sub", "myrg")
 
-	if !first || second || m.Exists("sub", "myrg") {
+	if first != nil || !cerrors.IsNotFound(second) || m.Exists("sub", "myrg") {
 		t.Fatal("DeleteResourceGroup did not remove the group exactly once")
 	}
 }

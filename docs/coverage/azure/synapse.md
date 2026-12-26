@@ -3,7 +3,7 @@
 
 Azure's `synapse` service · portable interface `driver.Synapse` · [Azure index](./README.md)
 
-## Operations (27)
+## Operations (26)
 
 | Operation | Description |
 | --- | --- |
@@ -25,7 +25,6 @@ Azure's `synapse` service · portable interface `driver.Synapse` · [Azure index
 | `ListSQLPools` | ListSQLPools returns the SQL pools of a workspace, ordered by name. |
 | `ListWorkspaces` | ListWorkspaces returns a resource group's workspaces, or a subscription's when resourceGroup is empty. |
 | `PauseSQLPool` | PauseSQLPool pauses a SQL pool. |
-| `PurgeResourceGroup` | PurgeResourceGroup deletes every workspace of a resource group. |
 | `ResumeSQLPool` | ResumeSQLPool brings a paused SQL pool online. |
 | `SetSQLControl` | SetSQLControl sets the desired state. |
 | `SetSQLPoolEncryption` | SetSQLPoolEncryption turns transparent data encryption of a SQL pool on or off. |
@@ -98,7 +97,6 @@ Workspaces manages the workspaces.
 | `DeleteWorkspace` | DeleteWorkspace deletes a workspace with its pools and integration runtimes. |
 | `GetWorkspace` | GetWorkspace returns one workspace. |
 | `ListWorkspaces` | ListWorkspaces returns a resource group's workspaces, or a subscription's when resourceGroup is empty. |
-| `PurgeResourceGroup` | PurgeResourceGroup deletes every workspace of a resource group. |
 | `UpdateWorkspace` | UpdateWorkspace changes only the fields the input sets. |
 
 ## Not in scope

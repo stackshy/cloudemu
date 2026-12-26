@@ -39,8 +39,6 @@ type ElasticSans interface {
 	ListByResourceGroup(ctx context.Context, sub, rg string) ([]ElasticSan, error)
 	// ListBySubscription returns every resource in the subscription, sorted by name.
 	ListBySubscription(ctx context.Context, sub string) ([]ElasticSan, error)
-	// PurgeResourceGroup deletes every Elastic SAN under sub/rg, so a resource-group delete cascades into its Elastic SANs.
-	PurgeResourceGroup(ctx context.Context, sub, rg string) error
 }
 
 // Sku is the pricing tier of an Elastic SAN. Name is required (Premium_LRS or

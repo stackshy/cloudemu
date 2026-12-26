@@ -11,6 +11,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/azure/iothub"
 	"github.com/stackshy/cloudemu/v2/services/iothub/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 func newMock() *iothub.Mock { return iothub.New(config.NewOptions()) }
@@ -328,7 +329,7 @@ func TestPurgeResourceGroup(t *testing.T) {
 		t.Fatalf("create sibling: %v", err)
 	}
 
-	if err := m.PurgeResourceGroup(context.Background(), "sub", "rg"); err != nil {
+	if err := m.Purge(context.Background(), scope.Scope{Subscription: "sub", ResourceGroup: "rg"}); err != nil {
 		t.Fatalf("purge: %v", err)
 	}
 

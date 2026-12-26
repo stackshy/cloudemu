@@ -5,6 +5,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/armdeployments/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 func put(t *testing.T, m *Mock, d *driver.Deployment) (existed bool) {
@@ -94,7 +95,7 @@ func TestPurgeResourceGroup(t *testing.T) {
 		put(t, m, &driver.Deployment{Subscription: "s", ResourceGroup: rg, Name: "d"})
 	}
 
-	if err := m.PurgeResourceGroup(t.Context(), "S", "RG"); err != nil {
+	if err := m.Purge(t.Context(), scope.Scope{Subscription: "S", ResourceGroup: "RG"}); err != nil {
 		t.Fatal(err)
 	}
 

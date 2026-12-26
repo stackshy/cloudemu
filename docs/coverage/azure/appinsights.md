@@ -3,7 +3,7 @@
 
 Azure's `insightscomponents` service · portable interface `driver.Components` · [Azure index](./README.md)
 
-## Operations (12)
+## Operations (11)
 
 | Operation | Description |
 | --- | --- |
@@ -16,7 +16,6 @@ Azure's `insightscomponents` service · portable interface `driver.Components` �
 | `GetComponent` |  |
 | `ListAPIKeys` |  |
 | `ListComponents` | ListComponents lists a subscription's components, narrowed to one resource |
-| `PurgeResourceGroup` | PurgeResourceGroup deletes every component of a resource group. |
 | `UpdateBillingFeatures` |  |
 | `UpdateComponent` | UpdateComponent merges in over an existing component: an empty Location or |
 

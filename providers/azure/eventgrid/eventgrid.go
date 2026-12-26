@@ -261,25 +261,25 @@ func (m *Mock) DeleteEventBus(_ context.Context, name string) error {
 	return nil
 }
 
-// PurgeResourceGroup deletes everything created in subscription/resourceGroup:
+// Purge deletes everything created in subscription/resourceGroup:
 // topics, namespaces, domains, system topics and event subscriptions on the
 // group or its resources. It backs the ARM resource-group delete cascade; an
 // unscoped topic is never selected.
-func (m *Mock) PurgeResourceGroup(_ context.Context, subscription, resourceGroup string) error {
+func (m *Mock) Purge(_ context.Context, in scope.Scope) error {
 	for name, bd := range m.buses.All() {
-		if bd.info.Scope.InResourceGroup(subscription, resourceGroup) {
+		if bd.info.Scope.InResourceGroup(in.Subscription, in.ResourceGroup) {
 			m.buses.Delete(name)
 		}
 	}
 
-	m.purgeNamespaces(subscription, resourceGroup)
-	m.dropScopedWhere(func(id string) bool { return scope.IDInResourceGroup(id, subscription, resourceGroup) })
+	m.purgeNamespaces(in.Subscription, in.ResourceGroup)
+	m.dropScopedWhere(func(id string) bool { return scope.IDInResourceGroup(id, in.Subscription, in.ResourceGroup) })
 
 	m.resourceMu.Lock()
 	defer m.resourceMu.Unlock()
 
-	m.purgeDomains(subscription, resourceGroup)
-	m.purgeSystemTopics(subscription, resourceGroup)
+	m.purgeDomains(in.Subscription, in.ResourceGroup)
+	m.purgeSystemTopics(in.Subscription, in.ResourceGroup)
 
 	return nil
 }

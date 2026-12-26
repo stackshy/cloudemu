@@ -35,8 +35,6 @@ type TagsAtScope interface {
 	ApplyToResource(
 		ctx context.Context, scope string, op Op, tags map[string]string, res ResourceTags,
 	) (map[string]string, error)
-	// PurgeResourceGroup drops the tag sets of a resource group and of everything in it.
-	PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error
 }
 
 // ResourceTags reads and writes the tags of one resource, in whichever

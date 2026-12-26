@@ -20,6 +20,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/managedidentity/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // Mock is the in-memory backend for user-assigned managed identities.
@@ -127,14 +128,14 @@ func (m *Mock) DiscoverIdentities(_ context.Context) ([]driver.Identity, error) 
 	return m.filter(func(driver.Identity) bool { return true }), nil
 }
 
-// PurgeResourceGroup deletes every identity under sub/rg, so a resource-group
+// Purge deletes every identity under sub/rg, so a resource-group
 // delete cascades into its identities.
-func (m *Mock) PurgeResourceGroup(_ context.Context, sub, rg string) error {
+func (m *Mock) Purge(_ context.Context, in scope.Scope) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	for k, id := range m.store.All() {
-		if strings.EqualFold(id.Subscription, sub) && strings.EqualFold(id.ResourceGroup, rg) {
+		if strings.EqualFold(id.Subscription, in.Subscription) && strings.EqualFold(id.ResourceGroup, in.ResourceGroup) {
 			m.deleteFICsUnder(k)
 			m.store.Delete(k)
 		}

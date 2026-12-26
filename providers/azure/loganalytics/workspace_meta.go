@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -136,31 +135,6 @@ func (m *Mock) DeleteWorkspace(ctx context.Context, subscription, resourceGroup,
 	m.arm.DeleteWorkspace(m.groupKey(scope.Scope{Subscription: subscription, ResourceGroup: resourceGroup}, name))
 
 	return nil
-}
-
-// PurgeResourceGroup deletes every workspace of the resource group with its
-// metadata and child resources. A log group without a scope, such as the
-// FunctionAppLogs sink, belongs to no resource group and stays.
-func (m *Mock) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	infos, err := m.ListLogGroups(ctx, scope.Scope{})
-	if err != nil {
-		return err
-	}
-
-	var errs []error
-
-	for i := range infos {
-		sc := infos[i].Scope
-		if !sc.InResourceGroup(subscription, resourceGroup) {
-			continue
-		}
-
-		if err := m.DeleteWorkspace(ctx, sc.Subscription, sc.ResourceGroup, infos[i].Name); err != nil && !cerrors.IsNotFound(err) {
-			errs = append(errs, err)
-		}
-	}
-
-	return errors.Join(errs...)
 }
 
 // UpsertMeta records a workspace's metadata on create/update. The customerId

@@ -2,7 +2,11 @@
 // (Microsoft.Resources/resourceGroups).
 package driver
 
-import "context"
+import (
+	"context"
+
+	"github.com/stackshy/cloudemu/v2/services/scope"
+)
 
 // ResourceGroups is the resource group API. A group is its ARM JSON body, named
 // by subscription and name in any casing; the body keeps the original casing.
@@ -18,9 +22,10 @@ type ResourceGroups interface {
 	GetResourceGroup(ctx context.Context, subscription, name string) (map[string]any, error)
 	// CheckResourceGroupExistence reports whether the group exists.
 	CheckResourceGroupExistence(ctx context.Context, subscription, name string) (bool, error)
-	// DeleteResourceGroup deletes the group record, not the resources in it, and
-	// reports whether the group existed.
-	DeleteResourceGroup(ctx context.Context, subscription, name string) (bool, error)
+	// DeleteResourceGroup deletes the group with everything in it and reports
+	// whether the delete started. When a resource cannot be deleted the group stays
+	// and the operation of the delete says why.
+	DeleteResourceGroup(ctx context.Context, subscription, name string) (existed bool, err error)
 	// RecordMove is called once resources of the group moved, or were checked for a
 	// move.
 	RecordMove(ctx context.Context, subscription, name string) error
@@ -32,6 +37,9 @@ type ResourceGroups interface {
 // operation: every resource request checks its group. It takes no context: a
 // fault on the group operations must not reach those requests.
 type Membership interface {
+	// State reports the state of the group s names, and false when it does not
+	// exist.
+	scope.Containers
 	// Get returns a copy of the group's body.
 	Get(subscription, name string) (map[string]any, bool)
 	Exists(subscription, name string) bool

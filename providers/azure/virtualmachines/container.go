@@ -1,18 +1,80 @@
 package virtualmachines
 
 import (
+	"cmp"
 	"context"
 	"errors"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
+const computeProvider = "Microsoft.Compute"
+
+// Holds returns the id of a compute resource in the resource group in, or "".
+func (m *Mock) Holds(_ context.Context, in scope.Scope) (string, error) {
+	return cmp.Or(m.heldPortable(in), m.heldNative(in)), nil
+}
+
+func group(sub, rg, name string) (at scope.Scope, resource string) {
+	return scope.Scope{Subscription: sub, ResourceGroup: rg}, name
+}
+
+// heldPortable looks at the resources the portable model has: VMs, disks,
+// snapshots, images and SSH keys.
+func (m *Mock) heldPortable(in scope.Scope) string {
+	return cmp.Or(
+		containers.Held(m.instances, in, computeProvider, "virtualMachines",
+			func(v *instanceData) (scope.Scope, string) { return group(v.Tags[subTag], v.ResourceGroup, v.ID) }),
+		containers.Held(m.volumes, in, computeProvider, "disks",
+			func(v *driver.VolumeInfo) (scope.Scope, string) { return group(v.Tags[subTag], v.Tags[rgTag], v.ID) }),
+		containers.Held(m.snapshots, in, computeProvider, "snapshots",
+			func(v *driver.SnapshotInfo) (scope.Scope, string) { return group(v.Tags[subTag], v.Tags[rgTag], v.ID) }),
+		containers.Held(m.images, in, computeProvider, "images",
+			func(v *driver.ImageInfo) (scope.Scope, string) { return group(v.Tags[subTag], v.Tags[rgTag], v.ID) }),
+		containers.Held(m.keyPairs, in, computeProvider, "sshPublicKeys",
+			func(v *driver.KeyPairInfo) (scope.Scope, string) { return group(v.Tags[subTag], v.Tags[rgTag], v.Name) }),
+	)
+}
+
+// heldNative looks at the resources that only Azure has.
+func (m *Mock) heldNative(in scope.Scope) string {
+	return cmp.Or(
+		containers.Held(m.scaleSets, in, computeProvider, "virtualMachineScaleSets",
+			func(v *driver.ScaleSet) (scope.Scope, string) { return group(v.Subscription, v.ResourceGroup, v.Name) }),
+		containers.Held(m.availabilitySets, in, computeProvider, "availabilitySets",
+			func(v *driver.AzureAvailabilitySet) (scope.Scope, string) {
+				return group(v.Subscription, v.ResourceGroup, v.Name)
+			}),
+		containers.Held(m.proximityPlacementGroups, in, computeProvider, "proximityPlacementGroups",
+			func(v *driver.AzureProximityPlacementGroup) (scope.Scope, string) {
+				return group(v.Subscription, v.ResourceGroup, v.Name)
+			}),
+		containers.Held(m.diskEncryptionSets, in, computeProvider, "diskEncryptionSets",
+			func(v *driver.AzureDiskEncryptionSet) (scope.Scope, string) {
+				return group(v.Subscription, v.ResourceGroup, v.Name)
+			}),
+		containers.Held(m.hostGroups, in, computeProvider, "hostGroups",
+			func(v *driver.AzureDedicatedHostGroup) (scope.Scope, string) {
+				return group(v.Subscription, v.ResourceGroup, v.Name)
+			}),
+		containers.Held(m.reservationGroups, in, computeProvider, "capacityReservationGroups",
+			func(v *driver.AzureCapacityReservationGroup) (scope.Scope, string) {
+				return group(v.Subscription, v.ResourceGroup, v.Name)
+			}),
+		containers.Held(m.galleries, in, computeProvider, "galleries",
+			func(v *driver.AzureGallery) (scope.Scope, string) {
+				return group(v.Subscription, v.ResourceGroup, v.Name)
+			}),
+	)
+}
+
 var (
-	_ driver.AzureVMDeleter           = (*Mock)(nil)
-	_ driver.AzureResourceGroupPurger = (*Mock)(nil)
+	_ driver.AzureVMDeleter = (*Mock)(nil)
+	_ scope.Member          = (*Mock)(nil)
 )
 
 // rgTag and subTag mirror the tag keys the ARM wire handlers for disks,
@@ -62,8 +124,10 @@ func (m *Mock) DeleteInstances(ctx context.Context, instanceIDs []string) error 
 	return err
 }
 
-// PurgeComputeResourceGroup tears down every compute resource recorded under
-// resourceGroup of subscription, in dependency order: VMs (which detach their
+// PurgePhase implements scope.PurgePhaser.
+func (*Mock) PurgePhase() int { return scope.PurgePhaseCompute }
+
+// Purge tears down every compute resource recorded under the resource group in, in dependency order: VMs (which detach their
 // NICs and settle their disks), scale sets, managed disks, snapshots, images
 // and SSH public keys. Membership is a case-insensitive match on the resource
 // group and the recorded subscription, so a same-named group in another
@@ -71,7 +135,9 @@ func (m *Mock) DeleteInstances(ctx context.Context, instanceIDs []string) error 
 // through the portable API) matches on the group alone. A disk in another
 // group that was attached to a VM here keeps its own group and survives,
 // detached.
-func (m *Mock) PurgeComputeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
+func (m *Mock) Purge(ctx context.Context, in scope.Scope) error {
+	subscription, resourceGroup := in.Subscription, in.ResourceGroup
+
 	var errs []error
 
 	var vmIDs []string

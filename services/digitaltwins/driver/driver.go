@@ -38,8 +38,6 @@ type DigitalTwins interface {
 	ListByResourceGroup(ctx context.Context, sub, rg string) ([]Instance, error)
 	// ListBySubscription returns every resource in the subscription, sorted by name.
 	ListBySubscription(ctx context.Context, sub string) ([]Instance, error)
-	// PurgeResourceGroup deletes every Digital Twins instance under sub/rg, so a resource-group delete cascades into its instances.
-	PurgeResourceGroup(ctx context.Context, sub, rg string) error
 }
 
 // UserAssignedValue is the pair of ids Azure mints for a user-assigned identity

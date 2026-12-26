@@ -41,6 +41,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/redisenterprise/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -213,20 +214,20 @@ func (m *Mock) DiscoverClusters(_ context.Context) ([]driver.Cluster, error) {
 	return m.filterClusters(func(*driver.Cluster) bool { return true }), nil
 }
 
-// PurgeResourceGroup deletes every cluster and database under sub/rg, so a
+// Purge deletes every cluster and database under sub/rg, so a
 // resource-group delete cascades into its redisEnterprise resources.
-func (m *Mock) PurgeResourceGroup(_ context.Context, sub, rg string) error {
+func (m *Mock) Purge(_ context.Context, in scope.Scope) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	for k, c := range m.clusters.All() {
-		if strings.EqualFold(c.Subscription, sub) && strings.EqualFold(c.ResourceGroup, rg) {
+		if strings.EqualFold(c.Subscription, in.Subscription) && strings.EqualFold(c.ResourceGroup, in.ResourceGroup) {
 			m.clusters.Delete(k)
 		}
 	}
 
 	for k, d := range m.databases.All() {
-		if strings.EqualFold(d.Subscription, sub) && strings.EqualFold(d.ResourceGroup, rg) {
+		if strings.EqualFold(d.Subscription, in.Subscription) && strings.EqualFold(d.ResourceGroup, in.ResourceGroup) {
 			m.databases.Delete(k)
 		}
 	}

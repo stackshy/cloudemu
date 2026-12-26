@@ -1,7 +1,6 @@
 package monitor
 
 import (
-	"context"
 	"net/http"
 	"strings"
 
@@ -36,12 +35,6 @@ func NewDiagnosticSettingsHandler(d insightsdriver.DiagnosticSettings) *Diagnost
 // and the destinations of a setting exist.
 func (h *DiagnosticSettingsHandler) SetRouter(router http.Handler) {
 	h.router = router
-}
-
-// PurgeResourceGroup is a no-op: the insights driver drops the settings in a
-// group when the monitor handler purges it.
-func (*DiagnosticSettingsHandler) PurgeResourceGroup(context.Context, string, string) error {
-	return nil
 }
 
 // diagnosticMover is the optional driver capability MoveTree uses.

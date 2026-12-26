@@ -40,8 +40,6 @@ type ManagedGrafana interface {
 	ListByResourceGroup(ctx context.Context, sub, rg string) ([]Grafana, error)
 	// ListBySubscription returns every resource in the subscription, sorted by name.
 	ListBySubscription(ctx context.Context, sub string) ([]Grafana, error)
-	// PurgeResourceGroup deletes every grafana resource under sub/rg, so a resource-group delete cascades into its grafana resources.
-	PurgeResourceGroup(ctx context.Context, sub, rg string) error
 }
 
 // UserAssignedValue is the pair of ids Azure mints for a user-assigned identity

@@ -665,19 +665,6 @@ func (a *API) ListSynonymMaps(ctx context.Context, service string) ([]driver.Syn
 		func(ctx context.Context) ([]driver.SynonymMap, error) { return a.Mock.ListSynonymMaps(ctx, service) })
 }
 
-func (a *API) PurgeResourceGroup(ctx context.Context, arg1 string, resourceGroup string) error {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
-	if a.chain == nil {
-		return a.Mock.PurgeResourceGroup(ctx, arg1, resourceGroup)
-	}
-
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "azuresearch", Native: a.native, Operation: "PurgeResourceGroup", CanFail: true},
-		func() map[string]any { return map[string]any{"arg1": arg1, "resourceGroup": resourceGroup} },
-		func(ctx context.Context) error { return a.Mock.PurgeResourceGroup(ctx, arg1, resourceGroup) })
-}
-
 func (a *API) PutPrivateEndpointConnection(ctx context.Context, resourceGroup string, name string, connName string, status string) (*driver.PrivateEndpointConnection, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

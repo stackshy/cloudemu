@@ -236,21 +236,6 @@ func (a *API) Publish(ctx context.Context, input driver.PublishInput) (*driver.P
 		func(ctx context.Context) (*driver.PublishOutput, error) { return a.Mock.Publish(ctx, input) })
 }
 
-func (a *API) PurgeResourceGroup(ctx context.Context, subscription string, resourceGroup string) error {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
-	if a.chain == nil {
-		return a.Mock.PurgeResourceGroup(ctx, subscription, resourceGroup)
-	}
-
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "notification", Native: a.native, Operation: "PurgeResourceGroup", CanFail: true},
-		func() map[string]any {
-			return map[string]any{"subscription": subscription, "resourceGroup": resourceGroup}
-		},
-		func(ctx context.Context) error { return a.Mock.PurgeResourceGroup(ctx, subscription, resourceGroup) })
-}
-
 func (a *API) PutSASRule(ctx context.Context, resourceKey string, ruleName string, rule driver.AzureSASRule) (driver.AzureSASRule, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

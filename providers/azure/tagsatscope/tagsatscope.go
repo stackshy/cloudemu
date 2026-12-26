@@ -55,12 +55,12 @@ func (m *Mock) Delete(scope string) {
 	m.store.Delete(scope)
 }
 
-// PurgeResourceGroup drops the tag set of the resource group and of every
+// Purge drops the tag set of the resource group and of every
 // resource inside it, so a resource-group delete leaves no tags behind for a
 // later group or resource of the same name.
-func (m *Mock) PurgeResourceGroup(_ context.Context, subscription, resourceGroup string) error {
+func (m *Mock) Purge(_ context.Context, in scope.Scope) error {
 	for _, k := range m.store.Keys() {
-		if scope.IDInResourceGroup(k, subscription, resourceGroup) {
+		if scope.IDInResourceGroup(k, in.Subscription, in.ResourceGroup) {
 			m.store.Delete(k)
 		}
 	}

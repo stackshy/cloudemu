@@ -15,10 +15,11 @@ const MarkerNoIntercept = "nointercept"
 var ErrNoInterceptReason = errors.New("//cloudemu:nointercept needs a reason")
 
 // LifecycleMethod reports the Mock methods that are lifecycle plumbing, not
-// driver calls, so they are never wrapped whatever their signature.
+// driver calls, so they are never wrapped whatever their signature. Holds and
+// Purge are the scope.Member calls of a container delete.
 func LifecycleMethod(name string) bool {
 	switch name {
-	case "Snapshot", "Restore", "Close", "Tick", "Generation", "ReconcileEngines":
+	case "Snapshot", "Restore", "Close", "Tick", "Generation", "ReconcileEngines", "Holds", "Purge":
 		return true
 	default:
 		return false

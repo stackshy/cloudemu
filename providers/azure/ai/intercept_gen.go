@@ -1274,19 +1274,6 @@ func (a *API) ListRegistries(ctx context.Context, resourceGroup string) ([]drive
 		func(ctx context.Context) ([]driver.Registry, error) { return a.Mock.ListRegistries(ctx, resourceGroup) })
 }
 
-func (a *API) PurgeResourceGroup(ctx context.Context, arg1 string, resourceGroup string) error {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
-	if a.chain == nil {
-		return a.Mock.PurgeResourceGroup(ctx, arg1, resourceGroup)
-	}
-
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "azureai", Native: a.native, Operation: "PurgeResourceGroup", CanFail: true},
-		func() map[string]any { return map[string]any{"arg1": arg1, "resourceGroup": resourceGroup} },
-		func(ctx context.Context) error { return a.Mock.PurgeResourceGroup(ctx, arg1, resourceGroup) })
-}
-
 func (a *API) PutPrivateEndpointConnection(ctx context.Context, resourceGroup string, account string, name string, status string) (*driver.PrivateEndpointConnection, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

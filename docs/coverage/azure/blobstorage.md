@@ -190,7 +190,6 @@ AzureStorageAccounts is an OPTIONAL Azure-only capability, discovered by type
 | `GetStorageAccount` |  |
 | `ListAccountContainers` | ListAccountContainers lists the containers of one account by bare name. |
 | `ListStorageAccounts` |  |
-| `PurgeResourceGroup` | PurgeResourceGroup deletes every account recorded under sub/rg. |
 | `SetContainerEncryptionScope` |  |
 
 ### AzureVersionedBlob

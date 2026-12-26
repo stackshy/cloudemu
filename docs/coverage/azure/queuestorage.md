@@ -70,7 +70,6 @@ AzureNamespaces is the optional Azure Service Bus namespace surface, found
 | `DeleteNamespace` | DeleteNamespace reports whether the namespace existed. |
 | `GetNamespace` |  |
 | `ListNamespaces` | ListNamespaces lists a subscription's namespaces by name, or one resource |
-| `PurgeResourceGroup` | PurgeResourceGroup deletes every namespace of a resource group. |
 | `PutNamespace` | PutNamespace creates or replaces a namespace. A new one gets the |
 | `SetNetworkRuleSet` |  |
 | `UpdateNamespace` |  |

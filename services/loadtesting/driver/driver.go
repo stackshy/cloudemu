@@ -38,8 +38,6 @@ type LoadTests interface {
 	ListByResourceGroup(ctx context.Context, sub, rg string) ([]LoadTest, error)
 	// ListBySubscription returns every resource in the subscription, sorted by name.
 	ListBySubscription(ctx context.Context, sub string) ([]LoadTest, error)
-	// PurgeResourceGroup deletes every load-test resource under sub/rg, so a resource-group delete cascades into its load tests.
-	PurgeResourceGroup(ctx context.Context, sub, rg string) error
 }
 
 // EncryptionIdentity selects the managed identity used for a customer-managed

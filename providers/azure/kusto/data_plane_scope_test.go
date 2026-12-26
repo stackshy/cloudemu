@@ -8,6 +8,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/kusto/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 func assertNoTables(t *testing.T, m *Mock) {
@@ -104,7 +105,7 @@ func TestDeleteTakesTheTables(t *testing.T) {
 			_, err := m.DeleteCluster(ctx, ref("RG", "ADX"))
 			return err
 		},
-		"resource group": func(m *Mock) error { return m.PurgeResourceGroup(ctx, "sub", "RG") },
+		"resource group": func(m *Mock) error { return m.Purge(ctx, scope.Scope{Subscription: "sub", ResourceGroup: "RG"}) },
 	}
 
 	for name, del := range deletes {

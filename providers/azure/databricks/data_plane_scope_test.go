@@ -11,6 +11,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/databricks/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 func newWorkspace(t *testing.T, m *Mock, name string) *driver.Workspace {
@@ -169,7 +170,7 @@ func TestDeletedWorkspaceLosesItsDataPlane(t *testing.T) {
 	remove := map[string]func(m *Mock) error{
 		"delete": func(m *Mock) error { return m.DeleteWorkspace(context.Background(), "rg-1", "ws-one") },
 		"resource group": func(m *Mock) error {
-			return m.PurgeResourceGroup(context.Background(), "sub-1", "rg-1")
+			return m.Purge(context.Background(), scope.Scope{Subscription: "sub-1", ResourceGroup: "rg-1"})
 		},
 	}
 

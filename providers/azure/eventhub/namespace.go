@@ -251,13 +251,13 @@ func (m *Mock) CheckNamespaceName(_ context.Context, name string) (bool, error) 
 	return !m.namespaces.Has(namespaceKey(name)), nil
 }
 
-// PurgeResourceGroup deletes every namespace of a resource group.
-func (m *Mock) PurgeResourceGroup(_ context.Context, subscription, resourceGroup string) error {
+// Purge deletes every namespace of a resource group.
+func (m *Mock) Purge(_ context.Context, in scope.Scope) error {
 	for _, key := range m.namespaces.Keys() {
 		m.deleteIf(key, func(d *namespaceData) bool {
 			sc := scope.Scope{Subscription: d.Namespace.Subscription, ResourceGroup: d.Namespace.ResourceGroup}
 
-			return sc.InResourceGroup(subscription, resourceGroup)
+			return sc.InResourceGroup(in.Subscription, in.ResourceGroup)
 		})
 	}
 

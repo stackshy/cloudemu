@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/config"
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/providers/operations"
@@ -20,10 +19,6 @@ const (
 	// has no body to answer.
 	OperationDelete = "delete"
 	OperationMove   = "move"
-
-	// reasonDeletionBlocked is the reason ARM reports when part of a resource
-	// group could not be deleted.
-	reasonDeletionBlocked = "ResourceGroupDeletionBlocked"
 )
 
 // RecordMove is called once the resources of the group sub/name moved, or were
@@ -32,26 +27,13 @@ const (
 //cloudemu:operation arm
 func (*Mock) RecordMove(_ context.Context, _, _ string) error { return nil }
 
-// RecordDelete is called once the delete of the group sub/name and of what is
-// in it ran. failure is why a resource could not be deleted; the group stays
-// then.
-//
-//cloudemu:operation arm
-func (*Mock) RecordDelete(_ context.Context, _, _ string, _ error) error { return nil }
-
-// recordDeleteOperation describes the delete under the group's name, so the
-// delete of a group that was created again replaces the record.
-func (*Mock) recordDeleteOperation(_ context.Context, sub, name string, failure error) (opdriver.Start, bool) {
+// deleteResourceGroupOperation describes the delete under the group's name, so
+// the delete of a group that was created again replaces the record.
+func (m *Mock) deleteResourceGroupOperation(_ context.Context, sub, name string, existed bool) (opdriver.Start, bool) {
 	s := operation(sub, OperationDelete, name, name)
-	if failure != nil {
-		s.Err = &opdriver.Error{
-			Code: cerrors.FailedPrecondition, Reason: reasonDeletionBlocked,
-			Message: "Deletion of resource group '" + name + "' failed as resources in it could not be deleted: " +
-				failure.Error() + ". The provisioning state of the resource group will be rolled back.",
-		}
-	}
+	s.Err = m.takeFailure(sub, name)
 
-	return s, true
+	return s, existed
 }
 
 func (*Mock) recordMoveOperation(_ context.Context, sub, name string) (opdriver.Start, bool) {

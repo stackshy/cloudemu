@@ -16,6 +16,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/insightscomponents/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // creationDateFormat is the offset form Azure emits for CreationDate and an API
@@ -194,10 +195,10 @@ func (m *Mock) ListComponents(_ context.Context, subscription, resourceGroup str
 	return out, nil
 }
 
-// PurgeResourceGroup deletes every component of a resource group.
-func (m *Mock) PurgeResourceGroup(_ context.Context, subscription, resourceGroup string) error {
+// Purge deletes every component of a resource group.
+func (m *Mock) Purge(_ context.Context, in scope.Scope) error {
 	_, err := m.store.DeleteWhere(func(_ string, c driver.Component) (bool, error) {
-		return strings.EqualFold(c.Subscription, subscription) && strings.EqualFold(c.ResourceGroup, resourceGroup), nil
+		return strings.EqualFold(c.Subscription, in.Subscription) && strings.EqualFold(c.ResourceGroup, in.ResourceGroup), nil
 	})
 
 	return err

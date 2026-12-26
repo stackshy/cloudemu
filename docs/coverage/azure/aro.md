@@ -3,18 +3,19 @@
 
 provider-native `aro` wire service (Azure-only) · no portable driver · [Azure index](./README.md)
 
-## Operations (9)
+## Operations (10)
 
 | Operation | Description |
 | --- | --- |
 | `CreateOrUpdateCluster` |  |
 | `DeleteCluster` |  |
 | `GetCluster` |  |
+| `Holds` |  |
 | `Kubeconfig` |  |
 | `ListAllClusters` |  |
 | `ListClusters` |  |
 | `ListClustersByResourceGroup` |  |
-| `PurgeResourceGroup` |  |
+| `Purge` |  |
 | `UpdateCluster` |  |
 
 ## Not in scope

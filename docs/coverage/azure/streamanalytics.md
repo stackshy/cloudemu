@@ -3,7 +3,7 @@
 
 Azure's `streamanalytics` service · portable interface `driver.StreamAnalytics` · [Azure index](./README.md)
 
-## Operations (15)
+## Operations (14)
 
 | Operation | Description |
 | --- | --- |
@@ -17,7 +17,6 @@ Azure's `streamanalytics` service · portable interface `driver.StreamAnalytics`
 | `ListChildren` | ListChildren returns every child of the given kind under a job, sorted by name. |
 | `ListJobsByResourceGroup` | ListJobsByResourceGroup returns every job in the group, sorted by name. |
 | `ListJobsBySubscription` | ListJobsBySubscription returns every job in the subscription, sorted by name. |
-| `PurgeResourceGroup` | PurgeResourceGroup deletes every job and child under sub/rg. |
 | `ScaleJob` | ScaleJob adjusts the streaming units of a running job's transformation. |
 | `StartJob` | StartJob transitions a job into the Running state. |
 | `StopJob` | StopJob transitions a running job into the Stopped state. |

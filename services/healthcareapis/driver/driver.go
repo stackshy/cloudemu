@@ -45,9 +45,6 @@ type HealthcareAPIs interface {
 	ListWorkspacesByResourceGroup(ctx context.Context, sub, rg string) ([]Workspace, error)
 	// ListWorkspacesBySubscription returns every workspace in the subscription, sorted by name.
 	ListWorkspacesBySubscription(ctx context.Context, sub string) ([]Workspace, error)
-	// PurgeResourceGroup deletes every workspace and child service under sub/rg.
-	// A resource-group delete calls it.
-	PurgeResourceGroup(ctx context.Context, sub, rg string) error
 	// CreateOrUpdateFhir creates a new FHIR service or updates an existing one under its parent workspace.
 	// The parent workspace must exist: otherwise it returns a NotFound error. The
 	// computed etag, provisioningState, identity ids and authentication defaults

@@ -346,23 +346,23 @@ func (a *API) DeleteAvailabilitySet(ctx context.Context, subscription string, re
 		})
 }
 
-func (a *API) DeleteCapacityReservation(ctx context.Context, subscription string, resourceGroup string, group string, name string) error {
+func (a *API) DeleteCapacityReservation(ctx context.Context, subscription string, resourceGroup string, arg3 string, name string) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
 	if a.chain == nil {
-		return a.Mock.DeleteCapacityReservation(ctx, subscription, resourceGroup, group, name)
+		return a.Mock.DeleteCapacityReservation(ctx, subscription, resourceGroup, arg3, name)
 	}
 
 	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "DeleteCapacityReservation", CanFail: true, OpKind: "arm"},
 		func() map[string]any {
-			return map[string]any{"subscription": subscription, "resourceGroup": resourceGroup, "group": group, "name": name}
+			return map[string]any{"subscription": subscription, "resourceGroup": resourceGroup, "group": arg3, "name": name}
 		},
 		func(ctx context.Context) error {
-			return a.Mock.DeleteCapacityReservation(ctx, subscription, resourceGroup, group, name)
+			return a.Mock.DeleteCapacityReservation(ctx, subscription, resourceGroup, arg3, name)
 		},
 		func(ctx context.Context) (opdriver.Start, bool) {
-			return a.Mock.deleteCapacityReservationOperation(ctx, subscription, resourceGroup, group, name)
+			return a.Mock.deleteCapacityReservationOperation(ctx, subscription, resourceGroup, arg3, name)
 		})
 }
 
@@ -383,23 +383,23 @@ func (a *API) DeleteCapacityReservationGroup(ctx context.Context, subscription s
 		})
 }
 
-func (a *API) DeleteDedicatedHost(ctx context.Context, subscription string, resourceGroup string, group string, name string) error {
+func (a *API) DeleteDedicatedHost(ctx context.Context, subscription string, resourceGroup string, arg3 string, name string) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
 	if a.chain == nil {
-		return a.Mock.DeleteDedicatedHost(ctx, subscription, resourceGroup, group, name)
+		return a.Mock.DeleteDedicatedHost(ctx, subscription, resourceGroup, arg3, name)
 	}
 
 	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "DeleteDedicatedHost", CanFail: true, OpKind: "arm"},
 		func() map[string]any {
-			return map[string]any{"subscription": subscription, "resourceGroup": resourceGroup, "group": group, "name": name}
+			return map[string]any{"subscription": subscription, "resourceGroup": resourceGroup, "group": arg3, "name": name}
 		},
 		func(ctx context.Context) error {
-			return a.Mock.DeleteDedicatedHost(ctx, subscription, resourceGroup, group, name)
+			return a.Mock.DeleteDedicatedHost(ctx, subscription, resourceGroup, arg3, name)
 		},
 		func(ctx context.Context) (opdriver.Start, bool) {
-			return a.Mock.deleteDedicatedHostOperation(ctx, subscription, resourceGroup, group, name)
+			return a.Mock.deleteDedicatedHostOperation(ctx, subscription, resourceGroup, arg3, name)
 		})
 }
 
@@ -862,20 +862,20 @@ func (a *API) GetAvailabilitySet(ctx context.Context, subscription string, resou
 		})
 }
 
-func (a *API) GetCapacityReservation(ctx context.Context, subscription string, resourceGroup string, group string, name string) (*driver.AzureCapacityReservation, error) {
+func (a *API) GetCapacityReservation(ctx context.Context, subscription string, resourceGroup string, arg3 string, name string) (*driver.AzureCapacityReservation, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
 	if a.chain == nil {
-		return a.Mock.GetCapacityReservation(ctx, subscription, resourceGroup, group, name)
+		return a.Mock.GetCapacityReservation(ctx, subscription, resourceGroup, arg3, name)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "GetCapacityReservation", CanFail: true},
 		func() map[string]any {
-			return map[string]any{"subscription": subscription, "resourceGroup": resourceGroup, "group": group, "name": name}
+			return map[string]any{"subscription": subscription, "resourceGroup": resourceGroup, "group": arg3, "name": name}
 		},
 		func(ctx context.Context) (*driver.AzureCapacityReservation, error) {
-			return a.Mock.GetCapacityReservation(ctx, subscription, resourceGroup, group, name)
+			return a.Mock.GetCapacityReservation(ctx, subscription, resourceGroup, arg3, name)
 		})
 }
 
@@ -909,20 +909,20 @@ func (a *API) GetConsoleOutput(ctx context.Context, instanceID string) ([]byte, 
 		func(ctx context.Context) ([]byte, error) { return a.Mock.GetConsoleOutput(ctx, instanceID) })
 }
 
-func (a *API) GetDedicatedHost(ctx context.Context, subscription string, resourceGroup string, group string, name string) (*driver.AzureDedicatedHost, error) {
+func (a *API) GetDedicatedHost(ctx context.Context, subscription string, resourceGroup string, arg3 string, name string) (*driver.AzureDedicatedHost, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
 	if a.chain == nil {
-		return a.Mock.GetDedicatedHost(ctx, subscription, resourceGroup, group, name)
+		return a.Mock.GetDedicatedHost(ctx, subscription, resourceGroup, arg3, name)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "GetDedicatedHost", CanFail: true},
 		func() map[string]any {
-			return map[string]any{"subscription": subscription, "resourceGroup": resourceGroup, "group": group, "name": name}
+			return map[string]any{"subscription": subscription, "resourceGroup": resourceGroup, "group": arg3, "name": name}
 		},
 		func(ctx context.Context) (*driver.AzureDedicatedHost, error) {
-			return a.Mock.GetDedicatedHost(ctx, subscription, resourceGroup, group, name)
+			return a.Mock.GetDedicatedHost(ctx, subscription, resourceGroup, arg3, name)
 		})
 }
 
@@ -1171,20 +1171,20 @@ func (a *API) ListCapacityReservationGroups(ctx context.Context, subscription st
 		})
 }
 
-func (a *API) ListCapacityReservations(ctx context.Context, subscription string, resourceGroup string, group string) ([]driver.AzureCapacityReservation, error) {
+func (a *API) ListCapacityReservations(ctx context.Context, subscription string, resourceGroup string, arg3 string) ([]driver.AzureCapacityReservation, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
 	if a.chain == nil {
-		return a.Mock.ListCapacityReservations(ctx, subscription, resourceGroup, group)
+		return a.Mock.ListCapacityReservations(ctx, subscription, resourceGroup, arg3)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "ListCapacityReservations", CanFail: true},
 		func() map[string]any {
-			return map[string]any{"subscription": subscription, "resourceGroup": resourceGroup, "group": group}
+			return map[string]any{"subscription": subscription, "resourceGroup": resourceGroup, "group": arg3}
 		},
 		func(ctx context.Context) ([]driver.AzureCapacityReservation, error) {
-			return a.Mock.ListCapacityReservations(ctx, subscription, resourceGroup, group)
+			return a.Mock.ListCapacityReservations(ctx, subscription, resourceGroup, arg3)
 		})
 }
 
@@ -1205,20 +1205,20 @@ func (a *API) ListDedicatedHostGroups(ctx context.Context, subscription string, 
 		})
 }
 
-func (a *API) ListDedicatedHosts(ctx context.Context, subscription string, resourceGroup string, group string) ([]driver.AzureDedicatedHost, error) {
+func (a *API) ListDedicatedHosts(ctx context.Context, subscription string, resourceGroup string, arg3 string) ([]driver.AzureDedicatedHost, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
 	if a.chain == nil {
-		return a.Mock.ListDedicatedHosts(ctx, subscription, resourceGroup, group)
+		return a.Mock.ListDedicatedHosts(ctx, subscription, resourceGroup, arg3)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "ListDedicatedHosts", CanFail: true},
 		func() map[string]any {
-			return map[string]any{"subscription": subscription, "resourceGroup": resourceGroup, "group": group}
+			return map[string]any{"subscription": subscription, "resourceGroup": resourceGroup, "group": arg3}
 		},
 		func(ctx context.Context) ([]driver.AzureDedicatedHost, error) {
-			return a.Mock.ListDedicatedHosts(ctx, subscription, resourceGroup, group)
+			return a.Mock.ListDedicatedHosts(ctx, subscription, resourceGroup, arg3)
 		})
 }
 
@@ -1445,23 +1445,6 @@ func (a *API) PowerScaleSetVM(ctx context.Context, subscription string, resource
 		})
 }
 
-func (a *API) PurgeComputeResourceGroup(ctx context.Context, subscription string, resourceGroup string) error {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
-	if a.chain == nil {
-		return a.Mock.PurgeComputeResourceGroup(ctx, subscription, resourceGroup)
-	}
-
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "PurgeComputeResourceGroup", CanFail: true},
-		func() map[string]any {
-			return map[string]any{"subscription": subscription, "resourceGroup": resourceGroup}
-		},
-		func(ctx context.Context) error {
-			return a.Mock.PurgeComputeResourceGroup(ctx, subscription, resourceGroup)
-		})
-}
-
 func (a *API) PutAvailabilitySet(ctx context.Context, set driver.AzureAvailabilitySet) (*driver.AzureAvailabilitySet, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -1495,18 +1478,18 @@ func (a *API) PutCapacityReservation(ctx context.Context, res driver.AzureCapaci
 		})
 }
 
-func (a *API) PutCapacityReservationGroup(ctx context.Context, group driver.AzureCapacityReservationGroup) (*driver.AzureCapacityReservationGroup, error) {
+func (a *API) PutCapacityReservationGroup(ctx context.Context, arg1 driver.AzureCapacityReservationGroup) (*driver.AzureCapacityReservationGroup, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
 	if a.chain == nil {
-		return a.Mock.PutCapacityReservationGroup(ctx, group)
+		return a.Mock.PutCapacityReservationGroup(ctx, arg1)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "PutCapacityReservationGroup", CanFail: true},
-		func() map[string]any { return map[string]any{"group": group} },
+		func() map[string]any { return map[string]any{"group": arg1} },
 		func(ctx context.Context) (*driver.AzureCapacityReservationGroup, error) {
-			return a.Mock.PutCapacityReservationGroup(ctx, group)
+			return a.Mock.PutCapacityReservationGroup(ctx, arg1)
 		})
 }
 
@@ -1528,18 +1511,18 @@ func (a *API) PutDedicatedHost(ctx context.Context, host driver.AzureDedicatedHo
 		})
 }
 
-func (a *API) PutDedicatedHostGroup(ctx context.Context, group driver.AzureDedicatedHostGroup) (*driver.AzureDedicatedHostGroup, error) {
+func (a *API) PutDedicatedHostGroup(ctx context.Context, arg1 driver.AzureDedicatedHostGroup) (*driver.AzureDedicatedHostGroup, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
 	if a.chain == nil {
-		return a.Mock.PutDedicatedHostGroup(ctx, group)
+		return a.Mock.PutDedicatedHostGroup(ctx, arg1)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "PutDedicatedHostGroup", CanFail: true},
-		func() map[string]any { return map[string]any{"group": group} },
+		func() map[string]any { return map[string]any{"group": arg1} },
 		func(ctx context.Context) (*driver.AzureDedicatedHostGroup, error) {
-			return a.Mock.PutDedicatedHostGroup(ctx, group)
+			return a.Mock.PutDedicatedHostGroup(ctx, arg1)
 		})
 }
 
@@ -1683,23 +1666,23 @@ func (a *API) RebootInstances(ctx context.Context, instanceIDs []string) error {
 		})
 }
 
-func (a *API) RedeployDedicatedHost(ctx context.Context, subscription string, resourceGroup string, group string, name string) error {
+func (a *API) RedeployDedicatedHost(ctx context.Context, subscription string, resourceGroup string, arg3 string, name string) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
 	if a.chain == nil {
-		return a.Mock.RedeployDedicatedHost(ctx, subscription, resourceGroup, group, name)
+		return a.Mock.RedeployDedicatedHost(ctx, subscription, resourceGroup, arg3, name)
 	}
 
 	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "RedeployDedicatedHost", CanFail: true, OpKind: "arm"},
 		func() map[string]any {
-			return map[string]any{"subscription": subscription, "resourceGroup": resourceGroup, "group": group, "name": name}
+			return map[string]any{"subscription": subscription, "resourceGroup": resourceGroup, "group": arg3, "name": name}
 		},
 		func(ctx context.Context) error {
-			return a.Mock.RedeployDedicatedHost(ctx, subscription, resourceGroup, group, name)
+			return a.Mock.RedeployDedicatedHost(ctx, subscription, resourceGroup, arg3, name)
 		},
 		func(ctx context.Context) (opdriver.Start, bool) {
-			return a.Mock.redeployDedicatedHostOperation(ctx, subscription, resourceGroup, group, name)
+			return a.Mock.redeployDedicatedHostOperation(ctx, subscription, resourceGroup, arg3, name)
 		})
 }
 

@@ -168,6 +168,9 @@
         "name": "GetMaintenanceConfig"
       },
       {
+        "name": "Holds"
+      },
+      {
         "name": "Kubeconfig"
       },
       {
@@ -183,7 +186,7 @@
         "name": "ListMaintenanceConfigs"
       },
       {
-        "name": "PurgeResourceGroup"
+        "name": "Purge"
       },
       {
         "name": "RotateClusterCertificates"
@@ -1125,6 +1128,9 @@
         "name": "GetTenantAccess"
       },
       {
+        "name": "Holds"
+      },
+      {
         "name": "ListAPIs"
       },
       {
@@ -1143,10 +1149,10 @@
         "name": "ListServicesBySubscription"
       },
       {
-        "name": "PurgeDeletedService"
+        "name": "Purge"
       },
       {
-        "name": "PurgeResourceGroup"
+        "name": "PurgeDeletedService"
       },
       {
         "name": "PutPolicy"
@@ -1188,13 +1194,16 @@
         "name": "Get"
       },
       {
+        "name": "Holds"
+      },
+      {
         "name": "ListByResourceGroup"
       },
       {
         "name": "ListBySubscription"
       },
       {
-        "name": "PurgeResourceGroup"
+        "name": "Purge"
       }
     ],
     "providers": {
@@ -1856,6 +1865,9 @@
         "name": "GetCluster"
       },
       {
+        "name": "Holds"
+      },
+      {
         "name": "Kubeconfig"
       },
       {
@@ -1868,7 +1880,7 @@
         "name": "ListClustersByResourceGroup"
       },
       {
-        "name": "PurgeResourceGroup"
+        "name": "Purge"
       },
       {
         "name": "UpdateCluster"
@@ -3323,6 +3335,9 @@
         "name": "GetPool"
       },
       {
+        "name": "Holds"
+      },
+      {
         "name": "ListAccountsByResourceGroup"
       },
       {
@@ -3335,7 +3350,7 @@
         "name": "ListPoolsByAccount"
       },
       {
-        "name": "PurgeResourceGroup"
+        "name": "Purge"
       },
       {
         "name": "RegenerateKey"
@@ -4663,13 +4678,16 @@
         "name": "Get"
       },
       {
+        "name": "Holds"
+      },
+      {
         "name": "ListByResourceGroup"
       },
       {
         "name": "ListBySubscription"
       },
       {
-        "name": "PurgeResourceGroup"
+        "name": "Purge"
       }
     ],
     "providers": {
@@ -6092,13 +6110,16 @@
         "name": "Get"
       },
       {
+        "name": "Holds"
+      },
+      {
         "name": "ListByResourceGroup"
       },
       {
         "name": "ListBySubscription"
       },
       {
-        "name": "PurgeResourceGroup"
+        "name": "Purge"
       }
     ],
     "providers": {
@@ -6469,15 +6490,6 @@
           {
             "name": "PutProximityPlacementGroup",
             "doc": "PutProximityPlacementGroup creates or replaces the group. An unknown"
-          }
-        ]
-      },
-      {
-        "name": "AzureResourceGroupPurger",
-        "doc": "AzureResourceGroupPurger is an optional Azure-only capability that tears down",
-        "operations": [
-          {
-            "name": "PurgeComputeResourceGroup"
           }
         ]
       },
@@ -7210,6 +7222,9 @@
         "name": "GetRevision"
       },
       {
+        "name": "Holds"
+      },
+      {
         "name": "ListAppSecrets"
       },
       {
@@ -7246,7 +7261,7 @@
         "name": "ListRevisions"
       },
       {
-        "name": "PurgeResourceGroup"
+        "name": "Purge"
       },
       {
         "name": "PutDaprComponent"
@@ -8278,45 +8293,7 @@
         "operations": [
           {
             "name": "CurrentUser",
-            "doc": "CurrentUser returns the caller as a user of a workspace."
-          }
-        ]
-      },
-      {
-        "name": "DBFS",
-        "doc": "DBFS is the Databricks file system of a workspace. Paths are absolute, and",
-        "operations": [
-          {
-            "name": "AppendDBFSStream"
-          },
-          {
-            "name": "CloseDBFSStream"
-          },
-          {
-            "name": "DeleteDBFS"
-          },
-          {
-            "name": "GetDBFSStatus"
-          },
-          {
-            "name": "ListDBFS",
-            "doc": "ListDBFS lists what is directly in a directory, or the one file at path."
-          },
-          {
-            "name": "MakeDBFSDirs",
-            "doc": "MakeDBFSDirs creates a directory with its missing parents."
-          },
-          {
-            "name": "OpenDBFSStream",
-            "doc": "OpenDBFSStream starts an upload in blocks. The file appears when the"
-          },
-          {
-            "name": "PutDBFSFile",
-            "doc": "PutDBFSFile writes a file and creates its missing parents."
-          },
-          {
-            "name": "ReadDBFSFile",
-            "doc": "ReadDBFSFile returns up to length bytes from offset, or the rest of the"
+            "doc": "CurrentUser returns the caller as a user of the workspace at a host."
           }
         ]
       },
@@ -8401,397 +8378,6 @@
           },
           {
             "name": "UpdateWorkspaceTags"
-          }
-        ]
-      },
-      {
-        "name": "GitCredentials",
-        "doc": "GitCredentials is the Git credentials of a workspace.",
-        "operations": [
-          {
-            "name": "CreateGitCredential"
-          },
-          {
-            "name": "DeleteGitCredential"
-          },
-          {
-            "name": "GetGitCredential"
-          },
-          {
-            "name": "ListGitCredentials"
-          },
-          {
-            "name": "UpdateGitCredential",
-            "doc": "UpdateGitCredential replaces the provider and the user name."
-          }
-        ]
-      },
-      {
-        "name": "Identities",
-        "doc": "Identities holds the users, groups and service principals of a workspace.",
-        "operations": [
-          {
-            "name": "CreatePrincipal"
-          },
-          {
-            "name": "DeletePrincipal"
-          },
-          {
-            "name": "GetPrincipal"
-          },
-          {
-            "name": "ListPrincipals"
-          },
-          {
-            "name": "PatchPrincipal",
-            "doc": "PatchPrincipal applies every change or none."
-          },
-          {
-            "name": "ReplacePrincipal",
-            "doc": "ReplacePrincipal overwrites everything but the id and the groups."
-          }
-        ]
-      },
-      {
-        "name": "Metastores",
-        "doc": "Metastores manages the Unity Catalog metastores of the account and which",
-        "operations": [
-          {
-            "name": "AssignMetastore",
-            "doc": "AssignMetastore gives the target workspace a metastore of its region, in"
-          },
-          {
-            "name": "CreateMetastore",
-            "doc": "CreateMetastore makes the metastore of a region, by default the region of"
-          },
-          {
-            "name": "CurrentMetastore",
-            "doc": "CurrentMetastore returns the assignment of the calling workspace, and"
-          },
-          {
-            "name": "DeleteMetastore",
-            "doc": "DeleteMetastore deletes a metastore and unassigns its workspaces. One that"
-          },
-          {
-            "name": "GetMetastore"
-          },
-          {
-            "name": "ListMetastores"
-          },
-          {
-            "name": "MetastoreSummary"
-          },
-          {
-            "name": "UnassignMetastore"
-          },
-          {
-            "name": "UpdateMetastore"
-          }
-        ]
-      },
-      {
-        "name": "Pipelines",
-        "doc": "Pipelines holds the Delta Live Tables pipelines of a workspace.",
-        "operations": [
-          {
-            "name": "CreatePipeline"
-          },
-          {
-            "name": "DeletePipeline"
-          },
-          {
-            "name": "EditPipeline",
-            "doc": "EditPipeline replaces the whole spec."
-          },
-          {
-            "name": "GetPipeline"
-          },
-          {
-            "name": "ListPipelines"
-          },
-          {
-            "name": "StartPipelineUpdate"
-          },
-          {
-            "name": "StopPipeline"
-          }
-        ]
-      },
-      {
-        "name": "Repos",
-        "doc": "Repos is the Git folders of a workspace.",
-        "operations": [
-          {
-            "name": "CreateRepo"
-          },
-          {
-            "name": "DeleteRepo"
-          },
-          {
-            "name": "GetRepo"
-          },
-          {
-            "name": "ListRepos",
-            "doc": "ListRepos lists the repos in path order."
-          },
-          {
-            "name": "UpdateRepo",
-            "doc": "UpdateRepo checks out a branch or a tag and returns the repo."
-          }
-        ]
-      },
-      {
-        "name": "SQLWarehouses",
-        "doc": "SQLWarehouses is the SQL warehouses of a workspace.",
-        "operations": [
-          {
-            "name": "CreateSQLWarehouse",
-            "doc": "CreateSQLWarehouse creates a warehouse that runs at once."
-          },
-          {
-            "name": "DeleteSQLWarehouse"
-          },
-          {
-            "name": "EditSQLWarehouse"
-          },
-          {
-            "name": "GetSQLWarehouse"
-          },
-          {
-            "name": "ListSQLWarehouses"
-          },
-          {
-            "name": "StartSQLWarehouse"
-          },
-          {
-            "name": "StopSQLWarehouse"
-          }
-        ]
-      },
-      {
-        "name": "Secrets",
-        "doc": "Secrets is the secret scopes of a workspace with their secrets and ACLs.",
-        "operations": [
-          {
-            "name": "CreateSecretScope"
-          },
-          {
-            "name": "DeleteSecret"
-          },
-          {
-            "name": "DeleteSecretACL"
-          },
-          {
-            "name": "DeleteSecretScope",
-            "doc": "DeleteSecretScope deletes a scope with its secrets and ACLs."
-          },
-          {
-            "name": "GetSecret"
-          },
-          {
-            "name": "GetSecretACL"
-          },
-          {
-            "name": "ListSecretACLs"
-          },
-          {
-            "name": "ListSecretScopes"
-          },
-          {
-            "name": "ListSecrets"
-          },
-          {
-            "name": "PutSecret",
-            "doc": "PutSecret creates a secret or replaces its value."
-          },
-          {
-            "name": "PutSecretACL",
-            "doc": "PutSecretACL creates the ACL of a principal or replaces its permission."
-          }
-        ]
-      },
-      {
-        "name": "ServingEndpoints",
-        "doc": "ServingEndpoints holds the model serving endpoints of a workspace, by name.",
-        "operations": [
-          {
-            "name": "CreateServingEndpoint"
-          },
-          {
-            "name": "DeleteServingEndpoint"
-          },
-          {
-            "name": "GetServingEndpoint"
-          },
-          {
-            "name": "ListServingEndpoints"
-          },
-          {
-            "name": "PatchServingTags",
-            "doc": "PatchServingTags sets and removes tags and returns the ones left."
-          },
-          {
-            "name": "UpdateServingConfig",
-            "doc": "UpdateServingConfig replaces what the endpoint serves."
-          }
-        ]
-      },
-      {
-        "name": "Tokens",
-        "doc": "Tokens is the personal access tokens of a workspace.",
-        "operations": [
-          {
-            "name": "CreateToken",
-            "doc": "CreateToken returns a new token with its value, which no later call"
-          },
-          {
-            "name": "DeleteToken"
-          },
-          {
-            "name": "ListTokens"
-          }
-        ]
-      },
-      {
-        "name": "UCStorage",
-        "doc": "UCStorage manages the storage credentials, external locations and volumes of",
-        "operations": [
-          {
-            "name": "CreateExternalLocation"
-          },
-          {
-            "name": "CreateStorageCredential"
-          },
-          {
-            "name": "CreateVolume"
-          },
-          {
-            "name": "DeleteExternalLocation"
-          },
-          {
-            "name": "DeleteStorageCredential",
-            "doc": "DeleteStorageCredential deletes a credential. One that external locations"
-          },
-          {
-            "name": "DeleteVolume"
-          },
-          {
-            "name": "GetExternalLocation"
-          },
-          {
-            "name": "GetStorageCredential"
-          },
-          {
-            "name": "GetVolume"
-          },
-          {
-            "name": "ListExternalLocations"
-          },
-          {
-            "name": "ListStorageCredentials"
-          },
-          {
-            "name": "ListVolumes",
-            "doc": "ListVolumes lists the volumes of a catalog and schema; \"\" is any."
-          },
-          {
-            "name": "UpdateExternalLocation"
-          },
-          {
-            "name": "UpdateStorageCredential"
-          },
-          {
-            "name": "UpdateVolume"
-          }
-        ]
-      },
-      {
-        "name": "UnityCatalogs",
-        "doc": "UnityCatalogs manages the catalogs, schemas and tables of the metastore that",
-        "operations": [
-          {
-            "name": "CreateCatalog",
-            "doc": "CreateCatalog also makes the catalog's schema \"default\"."
-          },
-          {
-            "name": "CreateSchema"
-          },
-          {
-            "name": "CreateTable"
-          },
-          {
-            "name": "DeleteCatalog",
-            "doc": "DeleteCatalog deletes a catalog. One that has schemas is"
-          },
-          {
-            "name": "DeleteSchema",
-            "doc": "DeleteSchema deletes a schema. One that has tables or volumes is"
-          },
-          {
-            "name": "DeleteTable"
-          },
-          {
-            "name": "GetCatalog"
-          },
-          {
-            "name": "GetSchema"
-          },
-          {
-            "name": "GetTable"
-          },
-          {
-            "name": "ListCatalogs"
-          },
-          {
-            "name": "ListSchemas",
-            "doc": "ListSchemas lists the schemas of a catalog, or all for \"\"."
-          },
-          {
-            "name": "ListTables",
-            "doc": "ListTables lists the tables of a catalog and schema; \"\" is any."
-          },
-          {
-            "name": "UpdateCatalog"
-          },
-          {
-            "name": "UpdateSchema"
-          }
-        ]
-      },
-      {
-        "name": "WorkspaceFiles",
-        "doc": "WorkspaceFiles is the tree of notebooks, files and directories of a",
-        "operations": [
-          {
-            "name": "DeleteWorkspaceObject"
-          },
-          {
-            "name": "ExportWorkspaceObject",
-            "doc": "ExportWorkspaceObject returns the content of a notebook or a file."
-          },
-          {
-            "name": "GetWorkspaceObject"
-          },
-          {
-            "name": "ImportWorkspaceObject"
-          },
-          {
-            "name": "ListWorkspaceObjects",
-            "doc": "ListWorkspaceObjects lists what is directly in a directory."
-          },
-          {
-            "name": "MakeWorkspaceDirs",
-            "doc": "MakeWorkspaceDirs creates a directory with its missing parents."
-          }
-        ]
-      },
-      {
-        "name": "WorkspaceResolver",
-        "doc": "WorkspaceResolver finds the workspace a data-plane request belongs to.",
-        "operations": [
-          {
-            "name": "ResolveWorkspace",
-            "doc": "ResolveWorkspace returns the workspace id the DataPlane methods take."
           }
         ]
       }
@@ -10210,10 +9796,6 @@
             "doc": "PublishResourceEvents raises the event of a completed Resource Manager"
           },
           {
-            "name": "PurgeResourceGroup",
-            "doc": "PurgeResourceGroup deletes everything a resource group holds."
-          },
-          {
             "name": "PutDomainTopic",
             "doc": "PutDomainTopic makes sure the domain has a topic of that name."
           },
@@ -10537,10 +10119,6 @@
         "doc": "ListNamespaces returns a resource group's namespaces, or a subscription's when resourceGroup is empty."
       },
       {
-        "name": "PurgeResourceGroup",
-        "doc": "PurgeResourceGroup deletes every namespace of a resource group."
-      },
-      {
         "name": "PutNetworkRuleSet",
         "doc": "PutNetworkRuleSet replaces the network rule set of a namespace."
       },
@@ -10655,10 +10233,6 @@
           {
             "name": "ListNamespaces",
             "doc": "ListNamespaces returns a resource group's namespaces, or a subscription's when resourceGroup is empty."
-          },
-          {
-            "name": "PurgeResourceGroup",
-            "doc": "PurgeResourceGroup deletes every namespace of a resource group."
           },
           {
             "name": "PutNetworkRuleSet",
@@ -12931,10 +12505,6 @@
         "doc": "ListResources lists one type in a subscription, narrowed to one resource"
       },
       {
-        "name": "PurgeResourceGroup",
-        "doc": "PurgeResourceGroup deletes every resource and diagnostic setting of a"
-      },
-      {
         "name": "UpdateResource",
         "doc": "UpdateResource merges update over the stored resource and stores the"
       }
@@ -12982,10 +12552,6 @@
           {
             "name": "ListResources",
             "doc": "ListResources lists one type in a subscription, narrowed to one resource"
-          },
-          {
-            "name": "PurgeResourceGroup",
-            "doc": "PurgeResourceGroup deletes every resource and diagnostic setting of a"
           },
           {
             "name": "UpdateResource",
@@ -13045,10 +12611,6 @@
       {
         "name": "ListComponents",
         "doc": "ListComponents lists a subscription's components, narrowed to one resource"
-      },
-      {
-        "name": "PurgeResourceGroup",
-        "doc": "PurgeResourceGroup deletes every component of a resource group."
       },
       {
         "name": "UpdateBillingFeatures"
@@ -14343,14 +13905,6 @@
         "doc": "ListDatabases returns the databases of a cluster, ordered by name."
       },
       {
-        "name": "PurgeResourceGroup",
-        "doc": "PurgeResourceGroup deletes every cluster of a resource group."
-      },
-      {
-        "name": "ResolveCluster",
-        "doc": "ResolveCluster finds the cluster a query host names, such as adx.eastus."
-      },
-      {
         "name": "RunControlCommand",
         "doc": "RunControlCommand runs a control command, such as .create table or"
       },
@@ -14397,10 +13951,6 @@
             "doc": "ListClusters returns the clusters of a subscription, or of one resource"
           },
           {
-            "name": "PurgeResourceGroup",
-            "doc": "PurgeResourceGroup deletes every cluster of a resource group."
-          },
-          {
             "name": "StartCluster",
             "doc": "StartCluster sets a cluster to Running."
           },
@@ -14444,10 +13994,6 @@
         "name": "Tables",
         "doc": "Tables is the query data plane.",
         "operations": [
-          {
-            "name": "ResolveCluster",
-            "doc": "ResolveCluster finds the cluster a query host names, such as adx.eastus."
-          },
           {
             "name": "RunControlCommand",
             "doc": "RunControlCommand runs a control command, such as .create table or"
@@ -16010,10 +15556,6 @@
           {
             "name": "ListNamespaces",
             "doc": "ListNamespaces lists a subscription's namespaces by name, or one resource"
-          },
-          {
-            "name": "PurgeResourceGroup",
-            "doc": "PurgeResourceGroup deletes every namespace of a resource group."
           },
           {
             "name": "PutNamespace",
@@ -19293,10 +18835,6 @@
       {
         "name": "ListKeys",
         "doc": "ListKeys returns the deterministic Atlas Kafka connection strings for the account, or a NotFound error."
-      },
-      {
-        "name": "PurgeResourceGroup",
-        "doc": "PurgeResourceGroup deletes every Purview account under sub/rg."
       }
     ],
     "providers": {
@@ -19455,10 +18993,6 @@
         "doc": "ListVaultsBySubscription returns every vault in the subscription, sorted by name."
       },
       {
-        "name": "PurgeResourceGroup",
-        "doc": "PurgeResourceGroup deletes every vault, policy and config under sub/rg."
-      },
-      {
         "name": "UpdateStorageConfig",
         "doc": "UpdateStorageConfig merges the supplied properties onto the vault's storage config."
       },
@@ -19514,10 +19048,6 @@
       {
         "name": "ListDatabasesByCluster",
         "doc": "ListDatabasesByCluster returns every database under the cluster, sorted by name."
-      },
-      {
-        "name": "PurgeResourceGroup",
-        "doc": "PurgeResourceGroup deletes every cluster and database under sub/rg."
       }
     ],
     "providers": {
@@ -24026,10 +23556,6 @@
       {
         "name": "ListBySubscription",
         "doc": "ListBySubscription returns every resource in the subscription, sorted by name."
-      },
-      {
-        "name": "PurgeResourceGroup",
-        "doc": "PurgeResourceGroup deletes every signalR resource under sub/rg."
       }
     ],
     "providers": {
@@ -24275,10 +23801,6 @@
       {
         "name": "ListBySubscription",
         "doc": "ListBySubscription returns every SQL virtual machine in the subscription, sorted by name."
-      },
-      {
-        "name": "PurgeResourceGroup",
-        "doc": "PurgeResourceGroup deletes every record under sub/rg."
       },
       {
         "name": "UpdateTags",
@@ -24733,10 +24255,6 @@
           },
           {
             "name": "ListStorageAccounts"
-          },
-          {
-            "name": "PurgeResourceGroup",
-            "doc": "PurgeResourceGroup deletes every account recorded under sub/rg."
           },
           {
             "name": "SetContainerEncryptionScope"
@@ -25404,10 +24922,6 @@
         "doc": "ListJobsBySubscription returns every job in the subscription, sorted by name."
       },
       {
-        "name": "PurgeResourceGroup",
-        "doc": "PurgeResourceGroup deletes every job and child under sub/rg."
-      },
-      {
         "name": "ScaleJob",
         "doc": "ScaleJob adjusts the streaming units of a running job's transformation."
       },
@@ -25554,10 +25068,6 @@
       {
         "name": "PauseSQLPool",
         "doc": "PauseSQLPool pauses a SQL pool."
-      },
-      {
-        "name": "PurgeResourceGroup",
-        "doc": "PurgeResourceGroup deletes every workspace of a resource group."
       },
       {
         "name": "ResumeSQLPool",
@@ -25722,10 +25232,6 @@
             "doc": "ListWorkspaces returns a resource group's workspaces, or a subscription's when resourceGroup is empty."
           },
           {
-            "name": "PurgeResourceGroup",
-            "doc": "PurgeResourceGroup deletes every workspace of a resource group."
-          },
-          {
             "name": "UpdateWorkspace",
             "doc": "UpdateWorkspace changes only the fields the input sets."
           }
@@ -25805,10 +25311,6 @@
       {
         "name": "ApplyToResource",
         "doc": "ApplyToResource changes the tags a resource holds itself and returns the new set."
-      },
-      {
-        "name": "PurgeResourceGroup",
-        "doc": "PurgeResourceGroup drops the tag sets of a resource group and of everything in it."
       }
     ],
     "optionalCapabilities": [
@@ -27112,10 +26614,6 @@
       {
         "name": "ListBySubscription",
         "doc": "ListBySubscription returns every resource in the subscription, sorted by name."
-      },
-      {
-        "name": "PurgeResourceGroup",
-        "doc": "PurgeResourceGroup deletes every webPubSub resource under sub/rg."
       }
     ],
     "providers": {

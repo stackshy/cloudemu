@@ -71,13 +71,6 @@ func (h *Handler) deleteWorkspace(w http.ResponseWriter, r *http.Request, rp *az
 	w.WriteHeader(http.StatusOK)
 }
 
-// PurgeResourceGroup deletes every workspace of the resource group, backing the
-// resource-group cascade. A driver without the Azure capability is reported as
-// an error rather than silently skipped.
-func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	return azurearm.PurgeVia(ctx, h.logs, subscription, resourceGroup)
-}
-
 func (h *Handler) listWorkspaces(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	items, err := h.logs.ListWorkspaces(r.Context(),
 		scope.Scope{Subscription: rp.Subscription, ResourceGroup: rp.ResourceGroup})

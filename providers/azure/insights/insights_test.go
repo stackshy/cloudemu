@@ -204,7 +204,7 @@ func TestListAndPurge(t *testing.T) {
 		t.Fatalf("List sub = %d, want 3", len(got))
 	}
 
-	if err := m.PurgeResourceGroup(t.Context(), sub, "RG-1"); err != nil {
+	if err := m.Purge(t.Context(), scope.Scope{Subscription: sub, ResourceGroup: "RG-1"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -287,7 +287,7 @@ func TestDiagnosticSettingsMoveAndPurge(t *testing.T) {
 		t.Fatal("setting did not move")
 	}
 
-	if err := m.PurgeResourceGroup(t.Context(), sub, "rg-2"); err != nil {
+	if err := m.Purge(t.Context(), scope.Scope{Subscription: sub, ResourceGroup: "rg-2"}); err != nil {
 		t.Fatal(err)
 	}
 

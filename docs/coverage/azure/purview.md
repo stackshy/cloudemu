@@ -3,7 +3,7 @@
 
 Azure's `purview` service · portable interface `driver.Purview` · [Azure index](./README.md)
 
-## Operations (7)
+## Operations (6)
 
 | Operation | Description |
 | --- | --- |
@@ -13,7 +13,6 @@ Azure's `purview` service · portable interface `driver.Purview` · [Azure index
 | `ListByResourceGroup` | ListByResourceGroup returns every resource in the group, sorted by name. |
 | `ListBySubscription` | ListBySubscription returns every resource in the subscription, sorted by name. |
 | `ListKeys` | ListKeys returns the deterministic Atlas Kafka connection strings for the account, or a NotFound error. |
-| `PurgeResourceGroup` | PurgeResourceGroup deletes every Purview account under sub/rg. |
 
 ## Not in scope
 

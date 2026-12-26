@@ -10,7 +10,6 @@
 package managedlustre
 
 import (
-	"context"
 	"net/http"
 	"strings"
 
@@ -89,12 +88,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
 	}
-}
-
-// PurgeResourceGroup deletes every amlFilesystem under sub/rg so a
-// resource-group delete cascades into its file systems.
-func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	return h.store.PurgeResourceGroup(ctx, subscription, resourceGroup)
 }
 
 // serveAction routes the POST sub-resource actions on a named amlFilesystem.

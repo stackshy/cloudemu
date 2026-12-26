@@ -106,8 +106,6 @@ type Deployments interface {
 	// WhatIf predicts what a deployment would change, without changing
 	// anything, and starts the operation that keeps the result.
 	WhatIf(ctx context.Context, in *WhatIfInput) (*WhatIfResult, error)
-	// PurgeResourceGroup deletes every deployment of a resource group.
-	PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error
 }
 
 // History is what the template engine reads while it runs another operation. It

@@ -305,21 +305,6 @@ func (a *API) Persist(ctx context.Context, cacheName string, key string) error {
 		func(ctx context.Context) error { return a.Mock.Persist(ctx, cacheName, key) })
 }
 
-func (a *API) PurgeResourceGroup(ctx context.Context, subscription string, resourceGroup string) error {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
-	if a.chain == nil {
-		return a.Mock.PurgeResourceGroup(ctx, subscription, resourceGroup)
-	}
-
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "cache", Native: a.native, Operation: "PurgeResourceGroup", CanFail: true},
-		func() map[string]any {
-			return map[string]any{"subscription": subscription, "resourceGroup": resourceGroup}
-		},
-		func(ctx context.Context) error { return a.Mock.PurgeResourceGroup(ctx, subscription, resourceGroup) })
-}
-
 func (a *API) PutFirewallRule(ctx context.Context, cache string, rule driver.FirewallRule) (bool, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

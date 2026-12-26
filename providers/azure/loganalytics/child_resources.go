@@ -48,7 +48,9 @@ func (m *Mock) GetWorkspaceChild(
 // existed.
 func (m *Mock) DeleteWorkspaceChild(
 	ctx context.Context, subscription, resourceGroup, workspace, kind, name string,
-) (bool, error) {
+) (existed bool, err error) {
+	defer m.Extensions().Deleted(ctx, &err, subscription, resourceGroup, "Microsoft.OperationalInsights/workspaces/"+kind, workspace, name)
+
 	key, err := m.existingWorkspace(ctx, subscription, resourceGroup, workspace)
 	if err != nil {
 		return false, err

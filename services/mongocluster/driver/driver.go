@@ -56,8 +56,6 @@ type MongoClusters interface {
 	ListFirewallRules(ctx context.Context, sub, rg, cluster string) ([]FirewallRule, error)
 	// DeleteFirewallRule removes a rule, reporting whether it existed.
 	DeleteFirewallRule(ctx context.Context, sub, rg, cluster, name string) (bool, error)
-	// PurgeResourceGroup deletes every cluster under sub/rg, so a resource-group delete cascades into its mongo clusters.
-	PurgeResourceGroup(ctx context.Context, sub, rg string) error
 }
 
 // Compute is the compute tier of a mongo cluster (properties.compute).

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/services/aks/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 func TestPurgeResourceGroup(t *testing.T) {
@@ -22,7 +23,7 @@ func TestPurgeResourceGroup(t *testing.T) {
 		}
 	}
 
-	if err := m.PurgeResourceGroup(ctx, "s1", "cas1"); err != nil {
+	if err := m.Purge(ctx, scope.Scope{Subscription: "s1", ResourceGroup: "cas1"}); err != nil {
 		t.Fatalf("PurgeResourceGroup: %v", err)
 	}
 
@@ -56,7 +57,7 @@ func TestPurgeResourceGroupStaysInSubscription(t *testing.T) {
 		}
 	}
 
-	if err := m.PurgeResourceGroup(ctx, "SUB-A", "Shared"); err != nil {
+	if err := m.Purge(ctx, scope.Scope{Subscription: "SUB-A", ResourceGroup: "Shared"}); err != nil {
 		t.Fatalf("PurgeResourceGroup: %v", err)
 	}
 

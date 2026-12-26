@@ -34,6 +34,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/settle"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -631,20 +632,20 @@ func (m *Mock) DeleteCluster(_ context.Context, id string) error {
 	return nil
 }
 
-// PurgeResourceGroup deletes every logical server recorded under the resource
+// Purge deletes every logical server recorded under the resource
 // group, cascading to its databases, firewall and vnet rules, elastic pools,
 // failover groups, AAD admin, TDE and retention policies and connection
 // policy, and every managed instance with its databases. It backs the ARM
 // resource-group delete cascade. An unscoped server or instance is never
 // selected.
-func (m *Mock) PurgeResourceGroup(_ context.Context, subscription, resourceGroup string) error {
+func (m *Mock) Purge(_ context.Context, in scope.Scope) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	m.purgeManagedInstancesLocked(subscription, resourceGroup)
+	m.purgeManagedInstancesLocked(in.Subscription, in.ResourceGroup)
 
 	for _, id := range m.clusters.Keys() {
-		if cluster, ok := m.clusters.Get(id); ok && cluster.Scope.InResourceGroup(subscription, resourceGroup) {
+		if cluster, ok := m.clusters.Get(id); ok && cluster.Scope.InResourceGroup(in.Subscription, in.ResourceGroup) {
 			m.deleteClusterLocked(id, &cluster)
 		}
 	}

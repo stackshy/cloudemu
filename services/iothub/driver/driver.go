@@ -49,8 +49,6 @@ type IoTHubs interface {
 	ListKeys(ctx context.Context, sub, rg, name string) ([]SharedAccessPolicy, error)
 	// GetKeysForKeyName returns a single shared-access policy by key name.
 	GetKeysForKeyName(ctx context.Context, sub, rg, name, keyName string) (SharedAccessPolicy, error)
-	// PurgeResourceGroup deletes every hub and consumer group under sub/rg, so a resource-group delete cascades into its IoT Hub resources.
-	PurgeResourceGroup(ctx context.Context, sub, rg string) error
 	// CreateOrUpdateConsumerGroup creates a consumer group under a hub.
 	// The parent hub must exist: otherwise it returns a NotFound error. The etag
 	// is minted once at create and preserved. It returns the stored consumer group

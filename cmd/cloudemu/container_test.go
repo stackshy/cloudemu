@@ -37,10 +37,7 @@ func TestServeContainers(t *testing.T) {
 		{Name: "azure/container/rg-cascade", Run: azureResourceGroupCascade},
 		{Name: "aws/container/dependency-errors", Run: awsDependencyErrors},
 		{Name: "azure/container/missing-parent", Run: azureMissingParent},
-		{
-			Name: "azure/container/rg-lists", Run: azureResourceGroupLists,
-			Gap: &servetest.Gap{Issues: []string{"A9"}, Symptom: "missing from list"},
-		},
+		{Name: "azure/container/rg-lists", Run: azureResourceGroupLists},
 	})
 }
 

@@ -119,7 +119,7 @@ func TestConcurrentGridResources(t *testing.T) {
 	wg.Wait()
 
 	for _, rg := range []string{"rg1", "rg2"} {
-		if err := m.PurgeResourceGroup(ctx, "s1", rg); err != nil {
+		if err := m.Purge(ctx, scope.Scope{Subscription: "s1", ResourceGroup: rg}); err != nil {
 			t.Fatalf("purge: %v", err)
 		}
 	}

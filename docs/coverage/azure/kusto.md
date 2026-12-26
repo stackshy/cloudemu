@@ -3,7 +3,7 @@
 
 Azure's `kusto` service · portable interface `driver.Kusto` · [Azure index](./README.md)
 
-## Operations (16)
+## Operations (14)
 
 | Operation | Description |
 | --- | --- |
@@ -15,8 +15,6 @@ Azure's `kusto` service · portable interface `driver.Kusto` · [Azure index](./
 | `GetDatabase` | GetDatabase returns one database. |
 | `ListClusters` | ListClusters returns the clusters of a subscription, or of one resource |
 | `ListDatabases` | ListDatabases returns the databases of a cluster, ordered by name. |
-| `PurgeResourceGroup` | PurgeResourceGroup deletes every cluster of a resource group. |
-| `ResolveCluster` | ResolveCluster finds the cluster a query host names, such as adx.eastus. |
 | `RunControlCommand` | RunControlCommand runs a control command, such as .create table or |
 | `RunQuery` | RunQuery runs a query on a database. A query the emulator cannot run is |
 | `StartCluster` | StartCluster sets a cluster to Running. |
@@ -38,7 +36,6 @@ Clusters manages Kusto clusters.
 | `DeleteCluster` | DeleteCluster deletes a cluster with its databases. |
 | `GetCluster` | GetCluster returns one cluster. |
 | `ListClusters` | ListClusters returns the clusters of a subscription, or of one resource |
-| `PurgeResourceGroup` | PurgeResourceGroup deletes every cluster of a resource group. |
 | `StartCluster` | StartCluster sets a cluster to Running. |
 | `StopCluster` | StopCluster sets a cluster to Stopped. |
 | `UpdateCluster` | UpdateCluster replaces the settings in given and keeps the others. |
@@ -61,7 +58,6 @@ Tables is the query data plane.
 
 | Operation | Description |
 | --- | --- |
-| `ResolveCluster` | ResolveCluster finds the cluster a query host names, such as adx.eastus. |
 | `RunControlCommand` | RunControlCommand runs a control command, such as .create table or |
 | `RunQuery` | RunQuery runs a query on a database. A query the emulator cannot run is |
 
