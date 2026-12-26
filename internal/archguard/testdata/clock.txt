@@ -7,8 +7,6 @@ features/ratelimit/limiter.go:New	debt	G2	WS4-06c
 features/recorder/recorder.go:Recorder.Record	debt	G2	WS4-06c
 features/timetravel/timetravel.go:New	debt	G2	WS1-P16
 features/vcr/vcr.go:New	debt	G2	WS1-P16
-internal/k8spki/pki.go:ServingTLSConfig	debt	A12	WS1-P15a	2
-internal/k8spki/pki.go:initCA	debt	A12	WS1-P15a	2
 providers/aws/cloudfront/cloudfront.go:Mock.now	debt	G2	WS3-16
 providers/aws/emr/emr.go:New	debt	G2	WS3-16
 providers/aws/eventbridge/api_destination_delivery.go:Mock.callOnce	debt	G2	WS3-16

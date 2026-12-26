@@ -5219,6 +5219,7 @@ formatVersion: 6
 /providers/azure/services/aks/clusters/*/ProvisioningState string
 /providers/azure/services/aks/clusters/*/ResourceGroup string
 /providers/azure/services/aks/clusters/*/Subscription string
+/providers/azure/services/aks/clusters/*/Tags null
 /providers/azure/services/aks/clusters/*/Tags object
 /providers/azure/services/aks/clusters/*/Tags/env string
 /providers/azure/services/aks/clusters/*/Tags/row string
@@ -5262,6 +5263,7 @@ formatVersion: 6
 /providers/azure/services/aks/pools/*/Mode string
 /providers/azure/services/aks/pools/*/Name string
 /providers/azure/services/aks/pools/*/NodeImageVersion string
+/providers/azure/services/aks/pools/*/NodeLabels null
 /providers/azure/services/aks/pools/*/NodeLabels object
 /providers/azure/services/aks/pools/*/NodeLabels/tier string
 /providers/azure/services/aks/pools/*/NodePublicIPPrefixID string
@@ -11492,6 +11494,9 @@ formatVersion: 6
 /providers/kubernetes/services/dataplane/clusters/*/services/*/status object
 /providers/kubernetes/services/dataplane/clusters/*/services/*/status/loadBalancer object
 /providers/kubernetes/services/dataplane/clusters/*/token string
+/providers/kubernetes/services/pki object
+/providers/kubernetes/services/pki/certificate string
+/providers/kubernetes/services/pki/privateKey string
 /providers/oci object
 /providers/oci/idCounter number
 /providers/oci/services object

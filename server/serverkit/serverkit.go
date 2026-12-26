@@ -39,10 +39,10 @@ import (
 	"github.com/stackshy/cloudemu/v2/features/timetravel"
 	"github.com/stackshy/cloudemu/v2/features/topology"
 	"github.com/stackshy/cloudemu/v2/features/vcr"
+	"github.com/stackshy/cloudemu/v2/internal/k8spki"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/persist"
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
-	eksprov "github.com/stackshy/cloudemu/v2/providers/aws/eks"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	"github.com/stackshy/cloudemu/v2/seed"
 	"github.com/stackshy/cloudemu/v2/server/admin"
@@ -250,7 +250,10 @@ type App struct {
 type providerSet struct {
 	// k8s is the shared Kubernetes data plane, nil when it is off. The
 	// progression ticker reads it each tick.
-	k8s         *kubernetes.APIServer
+	k8s *kubernetes.APIServer
+	// pki is the CA the Kubernetes listener serves with and every cluster
+	// advertises. It is there also when the data plane is off.
+	pki         *kubernetes.PKI
 	targets     map[string]seed.Target
 	snapTargets map[string]persist.Services // NON-AWS providers; AWS is expanded per region from awsMux
 	netEngine   *topology.Engine
@@ -583,14 +586,17 @@ func (a *App) closeEngines(ctx context.Context, set *engineSet) {
 }
 
 // newDataPlane builds a fresh shared Kubernetes data-plane API server for a
-// rebuild, applying the opt-in staged-lifecycle and multi-node settings. It
-// returns nil when the data plane is disabled. The caller holds rebuildMu.
-func (a *App) newDataPlane() *kubernetes.APIServer {
-	if a.k8sBackend == nil {
-		return nil
+// rebuild, applying the opt-in staged-lifecycle and multi-node settings, and the
+// CA it is served with. DataPlane is nil when the data plane is disabled. The
+// caller holds rebuildMu.
+func (a *App) newDataPlane() kubernetes.Targets {
+	fresh := kubernetes.NewTargets(a.k8sBackend != nil, a.baseOpts...)
+
+	k8s := fresh.DataPlane
+	if k8s == nil {
+		return fresh
 	}
 
-	k8s := kubernetes.NewAPIServer(a.baseOpts...)
 	// Tell the data plane the address it is reachable on, so the
 	// managed-Kubernetes control planes can advertise an endpoint that actually
 	// answers. https, because the listener is served with a cert signed by the CA
@@ -609,7 +615,17 @@ func (a *App) newDataPlane() *kubernetes.APIServer {
 		k8s.SetNodeCount(a.cfg.K8sNodes)
 	}
 
-	return k8s
+	return fresh
+}
+
+// k8sCertificate returns the certificate the Kubernetes listener presents for
+// hosts and serverName, signed by the CA of the current provider set.
+func (a *App) k8sCertificate(hosts []string, serverName string) (*tls.Certificate, error) {
+	a.rebuildMu.Lock()
+	pki := a.pki
+	a.rebuildMu.Unlock()
+
+	return pki.ServingCertificate(hosts, serverName)
 }
 
 // swapFresh builds a fresh provider set and its handlers, swaps them in under
@@ -622,8 +638,10 @@ func (a *App) swapFresh() (*providerSet, error) {
 	a.rebuildMu.Lock()
 	defer a.rebuildMu.Unlock()
 
+	kube := a.newDataPlane()
 	fresh := &providerSet{
-		k8s:         a.newDataPlane(),
+		k8s:         kube.DataPlane,
+		pki:         kube.PKI,
 		targets:     make(map[string]seed.Target, len(a.sel)),
 		snapTargets: make(map[string]persist.Services, len(a.sel)),
 		discovery:   make(map[string]*resourcediscovery.Engine, len(a.sel)),
@@ -631,6 +649,7 @@ func (a *App) swapFresh() (*providerSet, error) {
 	}
 
 	opts := append(slices.Clone(a.baseOpts), fresh.engineSet.options()...)
+	opts = append(opts, config.WithClusterCA(fresh.pki))
 	handlers := make(map[string]http.Handler, len(a.sel))
 	// Each cloud registers how it verifies the Kubernetes tokens it issues.
 	k8sVerifiers := &kubeserver.Verifiers{}
@@ -975,8 +994,8 @@ func (a *App) snapTargetsLocked() (map[string]persist.Services, error) {
 		out[k] = v
 	}
 
-	if a.k8s != nil {
-		_, services, err := snapshot.Discover(kubernetes.Targets{DataPlane: a.k8s})
+	if a.pki != nil {
+		services, err := kubernetes.Targets{DataPlane: a.k8s, PKI: a.pki}.Services()
 		if err != nil {
 			return nil, err
 		}
@@ -1377,19 +1396,22 @@ func (a *App) buildServers() ([]listenerServer, endpointSet, error) {
 		addr := net.JoinHostPort(a.cfg.Host, a.k8sPort)
 
 		// The cert must certify the advertised host (what clients dial), plus the
-		// loopback names, plus any extra --tls-host SANs. k8s uses its own eksprov
-		// cert; the --tls-cert override applies only to the Azure listener.
-		k8sTLS, err := eksprov.ServingTLSConfig(k8sCertHosts(a.advertiseHost, a.cfg.TLSHosts))
-		if err != nil {
+		// loopback names, plus any extra --tls-host SANs. It is signed by the
+		// cluster CA; the --tls-cert override applies only to the Azure listener.
+		// Making the first one now reports a CA that cannot be made at the start.
+		hosts := k8sCertHosts(a.advertiseHost, a.cfg.TLSHosts)
+		if _, err := a.k8sCertificate(hosts, ""); err != nil {
 			return nil, eps, fmt.Errorf("kubernetes data-plane TLS: %w", err)
 		}
 
 		servers = append(servers, &httpServer{
 			label: "kubernetes",
 			srv: &http.Server{
-				Addr:              addr,
-				Handler:           a.handlerFor(a.k8sBackend, nil),
-				TLSConfig:         k8sTLS,
+				Addr:    addr,
+				Handler: a.handlerFor(a.k8sBackend, nil),
+				TLSConfig: k8spki.TLSConfig(func(serverName string) (*tls.Certificate, error) {
+					return a.k8sCertificate(hosts, serverName)
+				}),
 				ReadHeaderTimeout: serverReadHeaderTimeout,
 			},
 			tls: true,

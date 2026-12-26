@@ -227,21 +227,14 @@ func TestK8sTLSWithDescribeClusterCA(t *testing.T) {
 		t.Fatalf("certificateAuthority.data: %v", err)
 	}
 
-	presented, err := inst.K8sPresentedCA(t.Context())
-	if err != nil {
-		t.Fatal(err)
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(advertised) {
+		t.Fatal("the advertised CA is not PEM")
 	}
 
-	for name, ca := range map[string][]byte{"advertised": advertised, "presented": presented} {
-		pool := x509.NewCertPool()
-		if !pool.AppendCertsFromPEM(ca) {
-			t.Fatalf("%s CA is not PEM", name)
-		}
-
-		k8s := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}}}
-		if code := do(t, k8s, http.MethodGet, out.Cluster.Endpoint+"/version", nil); code != http.StatusOK {
-			t.Fatalf("GET /version trusting the %s CA = %d, want 200", name, code)
-		}
+	k8s := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}}}
+	if code := do(t, k8s, http.MethodGet, out.Cluster.Endpoint+"/version", nil); code != http.StatusOK {
+		t.Fatalf("GET /version trusting the advertised CA = %d, want 200", code)
 	}
 }
 
