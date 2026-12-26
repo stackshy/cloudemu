@@ -92,6 +92,13 @@ type AzureLBOutboundRule struct {
 	IdleTimeoutMin         int
 }
 
+// AzureLBPoolMember names one NIC ipConfiguration that joined a backend pool.
+type AzureLBPoolMember struct {
+	ResourceGroup    string
+	NetworkInterface string
+	IPConfiguration  string
+}
+
 // AzureLoadBalancer is the natively-stored ARM load balancer.
 type AzureLoadBalancer struct {
 	Name              string
@@ -109,6 +116,11 @@ type AzureLoadBalancer struct {
 	Tags              map[string]string
 	ProvisioningState string
 	ETag              string
+
+	// PoolMembers lists the NIC ipConfigurations in each backend pool, keyed by
+	// pool name. It is computed from the network interfaces on read and ignored
+	// on write.
+	PoolMembers map[string][]AzureLBPoolMember `json:",omitempty"`
 }
 
 // AzureLoadBalancers is an OPTIONAL, type-asserted capability. The Azure
