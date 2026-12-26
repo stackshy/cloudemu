@@ -6,9 +6,11 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/providers/gcp"
+	assetdriver "github.com/stackshy/cloudemu/v2/services/cloudasset/driver"
 	rundriver "github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 	fndriver "github.com/stackshy/cloudemu/v2/services/serverless/driver"
+	sndriver "github.com/stackshy/cloudemu/v2/services/servicenetworking/driver"
 )
 
 // TestFactoryBuildsOperations: the factory gives the registry the provider's
@@ -55,11 +57,24 @@ func TestFactoryRecordsMarkedOperations(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	const network = "projects/p/global/networks/n"
+	if _, err := p.ServiceNetworking.Connect(t.Context(), sndriver.ConnectionConfig{
+		Service: "servicenetworking.googleapis.com", Network: network,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := p.CloudAsset.ExportAssets(t.Context(), &assetdriver.ExportRequest{Parent: "projects/p"}); err != nil {
+		t.Fatal(err)
+	}
+
 	for service, target := range map[string]string{
+		assetdriver.OperationService:      "projects/p",
+		sndriver.OperationService:         network,
 		rundriver.OperationService:        parent + "/services/web",
 		fndriver.FunctionOperationService: parent + "/functions/f",
 	} {
-		ops, err := p.Operations.ListOperations(t.Context(), parent, opdriver.Filter{Service: service})
+		ops, err := p.Operations.ListOperations(t.Context(), "projects/p", opdriver.Filter{Service: service, ParentPrefix: true})
 		if err != nil || len(ops) != 1 || ops[0].Target != target || ops[0].Kind != opdriver.KindLRO {
 			t.Errorf("%s operations = %+v, %v; want one on %s", service, ops, err, target)
 		}

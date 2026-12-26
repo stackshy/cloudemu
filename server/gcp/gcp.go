@@ -11,14 +11,12 @@ import (
 	"net/http"
 
 	"github.com/stackshy/cloudemu/v2/config"
-	cloudassetprov "github.com/stackshy/cloudemu/v2/providers/gcp/cloudasset"
 	cloudbillingprov "github.com/stackshy/cloudemu/v2/providers/gcp/cloudbilling"
 	filestoreprov "github.com/stackshy/cloudemu/v2/providers/gcp/filestore"
 	kmsprov "github.com/stackshy/cloudemu/v2/providers/gcp/kms"
 	gcpmon "github.com/stackshy/cloudemu/v2/providers/gcp/monitoring"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
 	resourcemanagerprov "github.com/stackshy/cloudemu/v2/providers/gcp/resourcemanager"
-	servicenetworkingprov "github.com/stackshy/cloudemu/v2/providers/gcp/servicenetworking"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	"github.com/stackshy/cloudemu/v2/server"
 	acmsrv "github.com/stackshy/cloudemu/v2/server/gcp/accesscontextmanager"
@@ -90,6 +88,7 @@ import (
 	badriver "github.com/stackshy/cloudemu/v2/services/binaryauthorization/driver"
 	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
 	certmanagerdriver "github.com/stackshy/cloudemu/v2/services/certificatemanager/driver"
+	cloudassetdriver "github.com/stackshy/cloudemu/v2/services/cloudasset/driver"
 	clouddeploydriver "github.com/stackshy/cloudemu/v2/services/clouddeploy/driver"
 	cloudidsdriver "github.com/stackshy/cloudemu/v2/services/cloudids/driver"
 	cloudrundriver "github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
@@ -126,6 +125,7 @@ import (
 	securesourcemanagerdriver "github.com/stackshy/cloudemu/v2/services/securesourcemanager/driver"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 	sddriver "github.com/stackshy/cloudemu/v2/services/servicedirectory/driver"
+	sndriver "github.com/stackshy/cloudemu/v2/services/servicenetworking/driver"
 	spannerdriver "github.com/stackshy/cloudemu/v2/services/spanner/driver"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 	vertexaidriver "github.com/stackshy/cloudemu/v2/services/vertexai/driver"
@@ -399,13 +399,13 @@ type Drivers struct {
 	// empty the engine's own AccountID (GCP project ID for GCP engines)
 	// is used as the fallback.
 	ResourceDiscovery *resourcediscovery.Engine
-	// CloudAsset holds the Cloud Asset feeds. Leave nil to omit the handler.
-	CloudAsset *cloudassetprov.Mock
+	// CloudAsset holds the Cloud Asset feeds and exports. Leave nil to omit the handler.
+	CloudAsset cloudassetdriver.CloudAsset
 	// Filestore, CloudBilling and ServiceNetworking hold those services'
 	// state. Leave one nil to omit its handler.
 	Filestore         *filestoreprov.Mock
 	CloudBilling      *cloudbillingprov.Mock
-	ServiceNetworking *servicenetworkingprov.Mock
+	ServiceNetworking sndriver.ServiceNetworking
 	ProjectID         string
 	// Clock is the provider's clock: the auth gate, the token store and the
 	// time-stamped request observers (the Cloud Audit Log recorder) follow it.
@@ -610,9 +610,11 @@ func handlers(d Drivers) ([]server.Handler, *oauth.Store, *iam.Handler) {
 	// Service Networking: a private-services connection is a provider record,
 	// and nothing in the emulator routes the peering it stands for.
 	if d.ServiceNetworking != nil {
-		snH := servicenetworking.New(d.ServiceNetworking)
-		snH.SetOperationRegistry(opsReg)
-		hs = append(hs, snH)
+		hs = append(hs, servicenetworking.New(d.ServiceNetworking))
+
+		if d.Operations != nil {
+			hs = append(hs, servicenetworking.NewOperations(d.Operations))
+		}
 	}
 
 	// Cloud Load Balancing shares the /compute/v1/projects/… URL space with the
@@ -769,6 +771,12 @@ func handlers(d Drivers) ([]server.Handler, *oauth.Store, *iam.Handler) {
 		}
 
 		hs = append(hs, spannerH)
+	}
+
+	// The polls of Cloud Asset exports, /v1/{scope}/operations/cloudemu-export-{id}.
+	// Cloud SQL below serves every other operation of a project.
+	if d.CloudAsset != nil && d.Operations != nil {
+		hs = append(hs, cloudasset.NewOperations(d.Operations))
 	}
 
 	if d.CloudSQL != nil {

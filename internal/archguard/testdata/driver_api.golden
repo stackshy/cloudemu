@@ -953,6 +953,12 @@ services/certificatemanager/driver.CertificateManager.PatchCertificate(context.C
 services/certificatemanager/driver.CertificateManager.PatchCertificateMap(context.Context, *Config, []string) (*Resource, *Operation, error)
 services/certificatemanager/driver.CertificateManager.PatchCertificateMapEntry(context.Context, *Config, []string) (*Resource, *Operation, error)
 services/certificatemanager/driver.CertificateManager.PatchDNSAuthorization(context.Context, *Config, []string) (*Resource, *Operation, error)
+services/cloudasset/driver.CloudAsset.CreateFeed(context.Context, *Feed) (*Feed, error)
+services/cloudasset/driver.CloudAsset.DeleteFeed(context.Context, string) error
+services/cloudasset/driver.CloudAsset.ExportAssets(context.Context, *ExportRequest) (*ExportResult, error)
+services/cloudasset/driver.CloudAsset.GetFeed(context.Context, string) (*Feed, error)
+services/cloudasset/driver.CloudAsset.ListFeeds(context.Context, string) ([]Feed, error)
+services/cloudasset/driver.CloudAsset.UpdateFeed(context.Context, string, *FeedPatch) (*Feed, error)
 services/clouddeploy/driver.CloudDeploy.CreatePipeline(context.Context, *Config) (*Resource, *Operation, error)
 services/clouddeploy/driver.CloudDeploy.CreateTarget(context.Context, *Config) (*Resource, *Operation, error)
 services/clouddeploy/driver.CloudDeploy.DeletePipeline(context.Context, string, string, string) (*Operation, error)
@@ -3802,6 +3808,10 @@ services/servicedirectory/driver.ServiceDirectory.ListServices(context.Context, 
 services/servicedirectory/driver.ServiceDirectory.PatchEndpoint(context.Context, *EndpointConfig, []string) (*Endpoint, error)
 services/servicedirectory/driver.ServiceDirectory.PatchNamespace(context.Context, *NamespaceConfig, []string) (*Namespace, error)
 services/servicedirectory/driver.ServiceDirectory.PatchService(context.Context, *ServiceConfig, []string) (*Service, error)
+services/servicenetworking/driver.ServiceNetworking.Connect(context.Context, ConnectionConfig) (*Connection, error)
+services/servicenetworking/driver.ServiceNetworking.DeleteConnection(context.Context, string) error
+services/servicenetworking/driver.ServiceNetworking.ListConnections(context.Context, string) ([]Connection, error)
+services/servicenetworking/driver.ServiceNetworking.UpdateConnection(context.Context, ConnectionConfig) (*Connection, error)
 services/sesv2/driver.SESV2.BatchGetMetricData(context.Context, []string) (map[string][]int64, error)
 services/sesv2/driver.SESV2.CancelExportJob(context.Context, string) error
 services/sesv2/driver.SESV2.CreateConfigurationSet(context.Context, CreateConfigurationSetInput) error
