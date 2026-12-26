@@ -51,15 +51,20 @@ A cloud answers a slow call with an operation the client polls: a `google.longru
 
 ```mermaid
 flowchart LR
-    H["Wire handler"] -->|"driver call"| P["Provider"]
-    P -->|"Recorder.Record(Start)"| R[("providers/operations<br/>one registry per provider")]
-    P -.->|"Slot in the request context"| C["Codec<br/>server/wire/*/operation.go"]
+    H["Wire handler"] -->|"driver call"| S["Operation stage<br/>features/intercept"]
+    S -->|"marked method"| P["Provider"]
+    P -.->|"describe function"| S
+    S -->|"Recorder.Record(Start)"| R[("providers/operations<br/>one registry per provider")]
+    S -.->|"Slot in the request context"| C["Codec<br/>server/wire/*/operation.go"]
     H --> C
     POLL["Poll handler"] -->|"Operations.GetOperation"| R
     POLL --> C
 ```
 
 - `services/operations/driver` is the contract. `Operation` is the neutral record, `Recorder` its write side, `Operations` the read side and the only one a handler holds.
+- A provider marks a long-running method `//cloudemu:operation <kind>` and writes a describe function beside it: `CreateInstance` has `createInstanceOperation`, which takes the same parameters and the result and returns an `opdriver.Start`, or false for a call the cloud answers without an operation. `internal/interceptgen` wires both into the generated API and refuses an unknown kind, a missing or wrong describe function and a method that returns its operation itself. Such a method records it in the provider, through a `Recorder` it gets in its constructor.
+- The operation stage (`config.StageOperation`) is the innermost step of the interceptor chain. It runs after the provider returned success, so a call that failed, in the provider or through inject or chaos, leaves no record. A record the registry refuses is logged, and the call still succeeds.
+- The factory gives the chain its registry with `intercept.WithOperations`. Without one a marker is inert: the method behaves as if it had none. A chain with a registry is never nil, so every call of the GCP Go library runs through the chain, which costs one closure per call.
 - `providers/operations` keeps the records: in the provider's snapshot under `operations`, stamped by its clock, listed in creation order. Its `Limits` cap the records per parent and in total and drop the oldest first. A record's `Result` and `Detail` hold the JSON of provider or driver types, never wire JSON.
 - `Server.ServeHTTP` puts an empty `Slot` in the context of every request it dispatches, a request dispatched inside another one included. The first operation of the request fills it, and the handler's codec renders it: `gcprest.LongRunning` and `gcprest.ComputeOperation`, `azurearm.AcceptAsync`, `ocirest.WorkRequest` and `ocirest.AcceptWorkRequest`. A library call has no slot.
 - A poll reads the record and renders it with the same codec. The shared GCP poller (`server/gcp/lro`) maps the record's `Service` to that service's `gcprest.ResultRenderer`.
@@ -315,6 +320,9 @@ Ratchet guards read a file in `internal/archguard/testdata/` (`TestGuardSnapshot
 | `TestGuardNoWriteThroughGet` | in `providers/**` and `services/**`, nothing writes through a value a `memstore.Store` or `memstore.Cell` hands out (a `Get`, `All`, `Filter`, `SortedValues` or `Page` result, a `Cell.Load` result, the value parameter of an `Any`, `Filter`, `RangeFrom`, `RangeBefore`, `RangeViewFrom` or `RangeViewBefore` callback, or what a same-package function returns from one of those): no assignment, `++`, `--`, `delete`, `clear`, `copy`, `maps.Copy`, in-place sort or `json.Unmarshal` that reaches the stored object, or a map, slice or pointer inside a value-store copy, and no call of a same-package function or method that writes the parameter or receiver it is handed; a variable bound from `Get` or `Load` is not read after an `Update` or `Mutate` of the same store in the same function. Ratchet `testdata/memstore_get.txt`, keyed `path:Func`, each line naming its migration commit (WS4-22 to WS4-26) | `internal/archguard/memstore_get_test.go` | W0-07 |
 | `TestGuardOneErrorMapperPerCodec` | outside `server/wire/**`, no map literal keyed by a `cerrors` code, no switch with a `cerrors` code case and no chain of two or more `cerrors.Is`/`cerrors.Is<Code>` checks in `server/**`. Ratchet `testdata/error_mapper.txt` | `internal/archguard/error_mapper_test.go` | W0-06 |
 | `TestGuardOneServeLauncher` | tests start serve only through `servetest.Start`: no `"serve"` as the first element of a `[]string` literal or the first argument after the binary in `exec.Command`/`exec.CommandContext` (except `internal/servetest`, `contrib/testcontainers`, `contrib/server`) | `internal/archguard/launcher_test.go` | W0-03 |
+| `TestGuardOperationMarkersHaveRecorder` | a factory that calls `NewAPI` of a package with `//cloudemu:operation` markers passes a chain that the same function sets from `intercept.New` with `intercept.WithOperations`. Ratchet `testdata/operation_recorder.txt`, one line per factory file | `internal/archguard/operation_test.go` | WS4-37 |
+| `TestGuardOperationMarkersNotPathP` | no method with a `//cloudemu:operation` marker returns an `Operation`: its provider records that one itself | `internal/archguard/operation_test.go` | WS4-37 |
+| `TestGuardOperationSlotSites` | `opdriver.WithSlot` is called only in `server/server.go`, and `Slot.Fill` only in `features/intercept` | `internal/archguard/operation_test.go` | WS4-37 |
 | `TestGuardOperationStores` | outside `providers/operations`, no struct field or package variable is a map or `memstore.Store` of a type named `*Operation`, `*Op`, `*WorkRequest` (and the record names), and no struct field named `ops`, `operations`, `workRequests` or ending in `Ops` holds one; no `server/**` file names `opdriver.Recorder` or `opdriver.Start`. Ratchet `testdata/operation_store.txt` | `internal/archguard/operation_test.go` | W0-07 |
 | `TestGuardOutboundOnlyThroughOutbound` | no `http.Client{}`, `http.Transport{}`, `http.DefaultClient`, `http.DefaultTransport`, `http.Get` or `http.Post` outside `internal/outbound` in `providers/**`, `services/**`, `server/**`, `features/**` and `internal/**`. Ratchet `testdata/outbound.txt` | `internal/archguard/outbound_test.go` | W0-06 |
 | `TestGuardPackageState` | no package variable in non-test code holds process-wide state: an atomic, `sync.Map`, mutex, `sync.Pool` or channel, a variable written outside `init` and its declaration, or a `sync.Once` value computed from `crypto/rand`, `time.Now` or `idgen`. Ratchet `testdata/package_state.txt`, keyed `path:name` | `internal/archguard/package_state_test.go` | W0-07 |
@@ -364,7 +372,7 @@ A new line of a guard's owner-edited allow-list (its row in [Rules and guards](#
 Guards that later commits add. This list is not parsed. Each guard moves to the table above in the commit that adds it.
 
 - W0-Z1: `TestGuardOneFakeCredential`. W0-Z2: `TestGuardIssueTableClosed`, `TestGuardRowsRunInEveryMode`.
-- Operation guards, all in `internal/archguard/operation_test.go`: `TestGuardOperationSlotSites`, `TestGuardOperationMarkersNotPathP` and `TestGuardOperationMarkersHaveRecorder` (ratchet `testdata/operation_recorder.txt`) from WS4-37; the async header and poll path guards of WS2-15.
+- Operation guards in `internal/archguard/operation_test.go`: the async header and poll path guards of WS2-15.
 - WS1: `TestGuardRestoreAllOrNothing`, `TestGuardEncodeIsDeterministic`, `TestGuardNoWholeSnapshotBuffering`, `TestGuardBrokenStateNeverLoadsOrChanges`, `TestGuardReferenceNeverOverwritten`, `TestGuardVersionedHoldsOnlyTrackedState`, `TestGuardVersionedGenerationTracksEveryChange`.
 - WS2: `TestGuardDataPlaneHostResolution`, `TestGuardDatabricksRoutesUseWorkspace`.
 - WS3: `TestGuardCodecCoversEveryCode`, `TestGuardErrorStatusThroughCodec`, `TestGuardServerErrorsAsLocal`, `TestGuardStagesPerCloud`, `TestGuardGatesHoldNoServiceKnowledge`, `TestGuardAzureMembersRegistered`, `TestGuardContainersPerCloud`.

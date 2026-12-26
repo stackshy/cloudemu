@@ -188,7 +188,8 @@ type Provider struct {
 // New creates a new GCP provider with all mock services.
 func New(opts ...config.Option) *Provider {
 	o := config.NewOptions(opts...)
-	chain := intercept.New(o, "gcp")
+	ops := operations.New(o.Clock, operations.Limits{})
+	chain := intercept.New(o, "gcp", intercept.WithOperations(ops))
 	p := &Provider{
 		GCS:                  gcs.NewAPI(gcs.New(o), chain, "gcs"),
 		GCE:                  compute.NewAPI(compute.New(o), chain, "compute"),
@@ -247,7 +248,7 @@ func New(opts ...config.Option) *Provider {
 		CloudAsset:           cloudassetprov.New(),
 		ResourceIAM:          resourceiam.New(),
 		ResourceManager:      resourcemanagerprov.New(),
-		Operations:           operations.NewAPI(operations.New(o.Clock, operations.Limits{}), chain, "operations"),
+		Operations:           operations.NewAPI(ops, chain, "operations"),
 		ProjectID:            o.ProjectID,
 		Region:               o.Region,
 		Clock:                o.Clock,
