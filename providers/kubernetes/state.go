@@ -207,10 +207,6 @@ func newClusterState(
 	clock config.Clock, admissionEnabled bool, admissionClient *http.Client, lifecycleProgression bool, nodeCount int,
 	flavor Flavor,
 ) *ClusterState {
-	if clock == nil {
-		clock = config.RealClock{}
-	}
-
 	if admissionClient == nil {
 		admissionClient = &http.Client{Timeout: defaultAdmissionTimeout}
 	}

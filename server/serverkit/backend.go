@@ -16,7 +16,8 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
 
-// backendK8s names the Backend of the Kubernetes data plane.
+// backendK8s names the Kubernetes data plane: its Backend and its snapshot key.
+// It is not one of the --providers.
 const backendK8s = "kubernetes"
 
 // Backend is what serve runs behind one listener: the wire handler and the

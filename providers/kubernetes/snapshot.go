@@ -29,10 +29,8 @@ var errIncompleteSnapshot = errors.New("kubernetes: incomplete cluster snapshot"
 // /k8s/<uid> endpoint answers with the same pods/deployments/CRDs it did before
 // the restart, instead of 404-ing on an unknown cluster.
 //
-// The APIServer implements snapshot.Snapshottable so the logic lives next to the
-// state it owns, but it is wired specially by serverkit (attached to the
-// top-level Snapshot.Kubernetes field, not through the provider-keyed
-// ExportAll/RestoreAll) because the data plane is shared across every cloud.
+// The APIServer is the service dataplane of the provider kubernetes (Targets),
+// because the data plane is shared across every cloud.
 
 var _ snapshot.Snapshottable = (*APIServer)(nil)
 

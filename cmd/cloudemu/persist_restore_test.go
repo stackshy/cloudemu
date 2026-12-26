@@ -111,15 +111,12 @@ func TestRestoreEmptyDataPlaneSection(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var shape struct {
-		Kubernetes json.RawMessage `json:"kubernetes"`
-	}
-
-	if err := json.Unmarshal(bundle, &shape); err != nil {
+	snap, err := persist.Decode(bundle)
+	if err != nil {
 		t.Fatal(err)
 	}
 
-	if len(shape.Kubernetes) == 0 {
+	if len(snap.Providers["kubernetes"].Services["dataplane"]) == 0 {
 		t.Fatal("the export of a server with the data plane has no kubernetes section; the test needs one")
 	}
 
@@ -147,9 +144,7 @@ const dataPlaneConfigMap = "in-the-data-plane"
 func TestDataPlaneIsARegularTarget(t *testing.T) {
 	servetest.SkipInShort(t, "builds and execs a binary")
 
-	gap := &servetest.Gap{Issues: []string{"A12"}, Symptom: "providers.kubernetes.dataplane missing"}
-
-	servetest.Expect(t, gap, "data-plane-target", func() error {
+	servetest.Expect(t, nil, "data-plane-target", func() error {
 		return dataPlaneIsARegularTarget(t)
 	})
 }
