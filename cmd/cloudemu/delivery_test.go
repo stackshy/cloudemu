@@ -44,10 +44,7 @@ const (
 // Azure Monitor action-group webhook is TestServeMetrics/serve/azure-metric-alert-fires.
 func TestServeDelivery(t *testing.T) {
 	runServeRows(t, []serveRow{
-		{
-			Name: "serve/eventgrid-publish-not-blocked", Leg: servetest.LegAzure, Run: eventGridPublishNotBlocked,
-			Gap: &servetest.Gap{Issues: []string{"I1"}, Symptom: `PublishEvents took`},
-		},
+		{Name: "serve/eventgrid-publish-not-blocked", Leg: servetest.LegAzure, Run: eventGridPublishNotBlocked},
 		{Name: "serve/eventgrid-webhook-delivers", Leg: servetest.LegAzure, Run: eventGridWebhookDelivers},
 		{Name: "serve/eventarc-http-delivers", Leg: servetest.LegGCP, Run: eventarcHTTPDelivers},
 		{
