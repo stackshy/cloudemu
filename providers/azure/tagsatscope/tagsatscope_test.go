@@ -288,3 +288,22 @@ func TestApplyToResourceWaits(t *testing.T) {
 		t.Fatalf("change after a refused write: %v", err)
 	}
 }
+
+// TestPurgeTree clears the tags of a deleted resource and its children, and
+// keeps those of a sibling that only shares a name prefix.
+func TestPurgeTree(t *testing.T) {
+	m := New()
+	for _, id := range []string{"a", "a/c/x", "ab"} {
+		m.Set("subscriptions/s/resourceGroups/rg1/providers/P/t/"+id, map[string]string{"k": id})
+	}
+
+	if err := m.PurgeTree(t.Context(), "/subscriptions/s/resourceGroups/RG1/providers/P/t/A"); err != nil {
+		t.Fatal(err)
+	}
+
+	for id, want := range map[string]int{"a": 0, "a/c/x": 0, "ab": 1} {
+		if got := m.Get("subscriptions/s/resourceGroups/rg1/providers/P/t/" + id); len(got) != want {
+			t.Errorf("tags of %s = %v, want %d", id, got, want)
+		}
+	}
+}

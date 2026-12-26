@@ -157,3 +157,13 @@ func TestMoveScopedSubscriptions(t *testing.T) {
 	assert.True(t, existed)
 	assert.Zero(t, publishBlobEvent(t, m), "the old delivery rule outlived the move")
 }
+
+// TestPurgeTree: the event subscriptions of a deleted resource go with it, also
+// those below it.
+func TestPurgeTree(t *testing.T) {
+	m, _ := newTestMock()
+	putScoped(t, m, accountID, nestedID, siblingID, groupID)
+
+	require.NoError(t, m.PurgeTree(context.Background(), accountID))
+	assert.ElementsMatch(t, []string{siblingID, groupID}, scopesOf(t, m))
+}

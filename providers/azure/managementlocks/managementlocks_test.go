@@ -50,3 +50,24 @@ func TestMoveTree(t *testing.T) {
 		t.Error("group lock l4 moved")
 	}
 }
+
+// TestPurgeTree deletes the locks of a deleted resource and its children, and
+// keeps those of a sibling and of the group.
+func TestPurgeTree(t *testing.T) {
+	const group = "/subscriptions/s/resourceGroups/rg1"
+
+	m := New()
+	put(t, m, group+"/providers/P/t/a", "l", "CanNotDelete")
+	put(t, m, group+"/providers/P/t/a/c/x", "l", "ReadOnly")
+	put(t, m, group+"/providers/P/t/ab", "l", "ReadOnly")
+	put(t, m, group, "l", "CanNotDelete")
+
+	if err := m.PurgeTree(t.Context(), "/subscriptions/s/resourcegroups/RG1/providers/P/t/a"); err != nil {
+		t.Fatal(err)
+	}
+
+	left := m.Under(group)
+	if len(left) != 2 || left[0].Scope != group || left[1].Scope != group+"/providers/P/t/ab" {
+		t.Errorf("locks left = %+v, want those of the group and of ab", left)
+	}
+}

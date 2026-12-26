@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/stackshy/cloudemu/v2/services/scope"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -21,38 +20,38 @@ import (
 	"github.com/stackshy/cloudemu/v2/features/metrics"
 	"github.com/stackshy/cloudemu/v2/features/ratelimit"
 	"github.com/stackshy/cloudemu/v2/features/recorder"
+	"github.com/stackshy/cloudemu/v2/features/topology"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/providers/gcp"
 	gcpcompute "github.com/stackshy/cloudemu/v2/providers/gcp/compute"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
+	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
 	assetdriver "github.com/stackshy/cloudemu/v2/services/cloudasset/driver"
 	rundriver "github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
+	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 	"github.com/stackshy/cloudemu/v2/services/cost"
 	"github.com/stackshy/cloudemu/v2/services/database/driver"
 	dnsdriver "github.com/stackshy/cloudemu/v2/services/dns/driver"
+	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
+	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
+	loggingdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
+	lockdriver "github.com/stackshy/cloudemu/v2/services/managementlocks/driver"
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
-	serverlessdriver "github.com/stackshy/cloudemu/v2/services/serverless/driver"
-	sndriver "github.com/stackshy/cloudemu/v2/services/servicenetworking/driver"
-	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
-
-	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
-
-	"github.com/stackshy/cloudemu/v2/features/topology"
-	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
-	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
-	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
-	loggingdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 	notifdriver "github.com/stackshy/cloudemu/v2/services/notification/driver"
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 	pddriver "github.com/stackshy/cloudemu/v2/services/privatedns/driver"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 	sagemakerdriver "github.com/stackshy/cloudemu/v2/services/sagemaker/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
+	serverlessdriver "github.com/stackshy/cloudemu/v2/services/serverless/driver"
+	sndriver "github.com/stackshy/cloudemu/v2/services/servicenetworking/driver"
+	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
 func TestStorageLifecycle(t *testing.T) {
@@ -10051,5 +10050,55 @@ func TestAzureResourceGroupCascade(t *testing.T) {
 	vnets, err := p.VNet.DescribeVPCs(ctx, nil)
 	if err != nil || len(vnets) != 1 || vnets[0].Tags["cloudemu:azureVNetResourceGroup"] != "rg-kept" {
 		t.Errorf("networks after the delete = %+v, %v; want the one of rg-kept", vnets, err)
+	}
+}
+
+// A library user who deletes a resource loses what other services kept on it, as
+// over HTTP: its tags at scope, locks, diagnostic settings and event
+// subscriptions.
+func TestAzureDeleteRemovesExtensions(t *testing.T) {
+	const rg, zone = "rg-ext", "ext.test"
+
+	ctx := context.Background()
+	p := NewAzure()
+	group := "/subscriptions/" + p.SubscriptionID + "/resourceGroups/" + rg
+	id := group + "/providers/Microsoft.Network/privateDnsZones/" + zone
+	workspace := group + "/providers/Microsoft.OperationalInsights/workspaces/w"
+
+	p.ResourceGroups.Put(p.SubscriptionID, rg, map[string]any{"location": "eastus"})
+
+	if _, _, err := p.PrivateDNS.CreateOrUpdatePrivateZone(ctx, rg, zone, pddriver.PrivateZone{Location: "global"}); err != nil {
+		t.Fatal(err)
+	}
+
+	p.ScopeTags.Set(id, map[string]string{"team": "a"})
+	p.PropertyOverlay.Capture(id, map[string]any{"extra": "x"})
+
+	if _, _, err := p.ManagementLocks.CreateOrUpdateLock(ctx, lockdriver.Lock{Scope: id, Name: "l", Level: "CanNotDelete"}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, _, err := p.Insights.CreateOrUpdateDiagnosticSetting(ctx, id, "d", map[string]any{"workspaceId": workspace}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := p.PrivateDNS.DeletePrivateZone(ctx, rg, zone); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := p.ScopeTags.Get(id); len(got) != 0 {
+		t.Errorf("tags at the deleted zone = %v", got)
+	}
+
+	if got := p.PropertyOverlay.Lookup(id); got != nil {
+		t.Errorf("properties of the deleted zone = %v", got)
+	}
+
+	if got, err := p.ManagementLocks.ListLocksAtScope(ctx, id); err != nil || len(got) != 0 {
+		t.Errorf("locks on the deleted zone = %v, %v", got, err)
+	}
+
+	if got, err := p.Insights.ListDiagnosticSettings(ctx, id); err != nil || len(got) != 0 {
+		t.Errorf("diagnostic settings of the deleted zone = %v, %v", got, err)
 	}
 }

@@ -357,7 +357,7 @@ func (c *captureWriter) rewrite(
 
 	respProps, _ := resource["properties"].(map[string]any)
 
-	unmodeled := captureUnmodeled(r, id, reqProps, respProps, overlay)
+	unmodeled := captureUnmodeled(r, c.status, id, reqProps, respProps, overlay)
 
 	if len(unmodeled) == 0 {
 		return false
@@ -432,8 +432,14 @@ func (c *captureWriter) rewriteList(
 // unmodeled keys over the stored ones, so a partial update keeps earlier
 // preserved keys it did not resend.
 func captureUnmodeled(
-	r *http.Request, id string, reqProps, respProps map[string]any, overlay *propertyOverlay,
+	r *http.Request, status int, id string, reqProps, respProps map[string]any, overlay *propertyOverlay,
 ) map[string]any {
+	// A new resource has nothing of an earlier one with its id. The provider
+	// does not know a private overlay, so it cannot clear that on a delete.
+	if r.Method == http.MethodPut && status == http.StatusCreated {
+		overlay.capture(id, nil)
+	}
+
 	stored := overlay.lookup(id)
 	if len(reqProps) == 0 {
 		return stored

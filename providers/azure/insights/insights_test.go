@@ -400,3 +400,27 @@ func TestParseDuration(t *testing.T) {
 		}
 	}
 }
+
+// TestPurgeTree deletes the diagnostic settings of a deleted resource, and
+// keeps those of a sibling that only shares a name prefix.
+func TestPurgeTree(t *testing.T) {
+	const vm = "/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Compute/virtualMachines/vm1"
+
+	m := New(nil)
+
+	for _, id := range []string{vm, vm + "0"} {
+		if _, _, err := m.CreateOrUpdateDiagnosticSetting(t.Context(), id, "d", map[string]any{"workspaceId": ws}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := m.PurgeTree(t.Context(), strings.ToUpper(vm)); err != nil {
+		t.Fatal(err)
+	}
+
+	for id, want := range map[string]int{vm: 0, vm + "0": 1} {
+		if got, err := m.ListDiagnosticSettings(t.Context(), id); err != nil || len(got) != want {
+			t.Errorf("settings of %s = %v, %v, want %d", id, got, err, want)
+		}
+	}
+}

@@ -2,7 +2,13 @@ package azure
 
 import (
 	"context"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"path/filepath"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -96,4 +102,140 @@ func TestEmptyGroupHoldsNothing(t *testing.T) {
 			t.Errorf("%T purge: %v", m.Member, err)
 		}
 	}
+}
+
+// notReported are the deletes of members that report no ARM id, by reason. A
+// delete goes with its parent's id when the resource below it has no ARM id of
+// its own.
+func notReported() map[string][]string {
+	return map[string][]string{}
+}
+
+// TestGuardAzureDeletesReported: every delete of a member reports the ARM id, so
+// the tags, locks, event subscriptions and diagnostic settings on the resource
+// go with it. A delete without a report must be in notReported with its reason.
+func TestGuardAzureDeletesReported(t *testing.T) {
+	allowed := map[string]bool{}
+
+	for _, names := range notReported() {
+		for _, n := range names {
+			allowed[n] = true
+		}
+	}
+
+	for _, m := range New().members() {
+		if _, ok := m.Member.(reporter); !ok && reflect.TypeOf(m.Member) != reflect.TypeOf(New().ScopeTags.Mock) {
+			t.Errorf("%T does not embed containers.Reporter", m.Member)
+		}
+	}
+
+	dirs, err := filepath.Glob("*/container.go")
+	if err != nil || len(dirs) == 0 {
+		t.Fatalf("no provider package found: %v", err)
+	}
+
+	for _, file := range dirs {
+		pkg := filepath.Dir(file)
+		for name, reports := range deleteMethods(t, pkg) {
+			key := pkg + "." + name
+
+			switch {
+			case !reports && !allowed[key]:
+				t.Errorf("%s reports no deleted ARM id: defer m.Deleted or m.DeletedID as its first statement", key)
+			case reports && allowed[key]:
+				t.Errorf("%s reports its id now: delete it from notReported", key)
+			}
+
+			delete(allowed, key)
+		}
+	}
+
+	for key := range allowed {
+		t.Errorf("notReported names %s, which is no delete of a member", key)
+	}
+}
+
+// deleteMethods returns the exported deletes of the Mock in dir and whether each
+// one reports: itself, or through the method of the Mock it calls.
+func deleteMethods(t *testing.T, dir string) map[string]bool {
+	t.Helper()
+
+	files, err := filepath.Glob(filepath.Join(dir, "*.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	calls := map[string][]string{}
+
+	for _, f := range files {
+		if strings.HasSuffix(f, "_test.go") || strings.HasSuffix(f, "_gen.go") {
+			continue
+		}
+
+		parsed, err := parser.ParseFile(token.NewFileSet(), f, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		for _, d := range parsed.Decls {
+			if fn, ok := d.(*ast.FuncDecl); ok && fn.Recv != nil && receiver(fn) == "Mock" {
+				calls[fn.Name.Name] = callsOf(fn)
+			}
+		}
+	}
+
+	out := map[string]bool{}
+
+	for name := range calls {
+		if strings.HasPrefix(name, "Delete") || strings.HasPrefix(name, "Release") || strings.HasPrefix(name, "Deregister") {
+			out[name] = reports(calls, name, map[string]bool{})
+		}
+	}
+
+	return out
+}
+
+func receiver(fn *ast.FuncDecl) string {
+	star, ok := fn.Recv.List[0].Type.(*ast.StarExpr)
+	if !ok {
+		return ""
+	}
+
+	id, _ := star.X.(*ast.Ident)
+	if id == nil {
+		return ""
+	}
+
+	return id.Name
+}
+
+// callsOf returns the names of the methods fn calls.
+func callsOf(fn *ast.FuncDecl) []string {
+	var out []string
+
+	ast.Inspect(fn, func(n ast.Node) bool {
+		if c, ok := n.(*ast.CallExpr); ok {
+			if sel, ok := c.Fun.(*ast.SelectorExpr); ok {
+				out = append(out, sel.Sel.Name)
+			}
+		}
+
+		return true
+	})
+
+	return out
+}
+
+func reports(calls map[string][]string, name string, seen map[string]bool) bool {
+	if name == "Deleted" || name == "DeletedID" {
+		return true
+	}
+
+	if seen[name] {
+		return false
+	}
+
+	seen[name] = true
+
+	return slices.ContainsFunc(calls[name], func(c string) bool { return reports(calls, c, seen) })
 }
