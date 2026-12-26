@@ -110,11 +110,11 @@ func (m *Mock) ListFirestoreDatabases(_ context.Context, project string) ([]driv
 	return dbs, nil
 }
 
-// under returns the records whose name starts with prefix.
+// under returns the records whose name starts with prefix, in name order.
 func under[V any](s *memstore.Store[V], prefix string) []V {
 	var out []V
 
-	for _, name := range s.Keys() {
+	for _, name := range slices.Sorted(slices.Values(s.Keys())) {
 		if !strings.HasPrefix(name, prefix) {
 			continue
 		}
@@ -260,6 +260,7 @@ func (m *Mock) DeleteFirestoreIndex(_ context.Context, name string) error {
 	return nil
 }
 
+//nolint:gocritic // hugeParam: f is the copy it returns.
 func copyField(f driver.FirestoreField) *driver.FirestoreField {
 	f.Indexes = copyFieldIndexes(f.Indexes)
 
@@ -332,6 +333,7 @@ func (m *Mock) UpdateFirestoreField(
 // FinishFirestoreTransfer implements driver.FirestoreAdmin.
 //
 //cloudemu:operation lro
+//nolint:gocritic // hugeParam: the transfer is a value like every other driver input.
 func (m *Mock) FinishFirestoreTransfer(_ context.Context, t driver.FirestoreTransfer) error {
 	if !m.DatabaseExists(t.Project, t.Database) {
 		return databaseNotFound(t.Database)

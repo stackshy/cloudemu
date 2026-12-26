@@ -68,6 +68,7 @@ func (m *Mock) updateFirestoreFieldOperation(
 	return m.operation(driver.FirestoreDatabaseName(out.Project, out.Database), driver.FirestoreUpdateField, out.Name(), out, nil)
 }
 
+//nolint:gocritic // hugeParam: a describe function takes the parameters of its method.
 func (m *Mock) finishFirestoreTransferOperation(_ context.Context, t driver.FirestoreTransfer) (opdriver.Start, bool) {
 	opType := driver.FirestoreExportDocuments
 	if t.Import {

@@ -86,7 +86,7 @@ func (h *AdminHandler) serveTransfer(w http.ResponseWriter, r *http.Request, p *
 	t := dbdriver.FirestoreTransfer{
 		Project: p.project, Database: p.database, Import: verb == verbImport, URI: uri, CollectionIDs: req.CollectionIDs,
 	}
-	if err := h.admin.FinishFirestoreTransfer(r.Context(), t); err != nil {
+	if err := h.admin().FinishFirestoreTransfer(r.Context(), t); err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
@@ -111,7 +111,7 @@ func splitGCSPrefix(uri, field string) (bucket, prefix string, err error) {
 func (h *AdminHandler) exportDocuments(
 	ctx context.Context, p *adminPath, req *transferRequest,
 ) (string, error) {
-	bucket, prefix, err := splitGCSPrefix(req.OutputURIPrefix, "outputUriPrefix")
+	bucket, prefix, err := splitGCSPrefix(req.OutputURIPrefix, keyOutputURI)
 	if err != nil {
 		return "", err
 	}

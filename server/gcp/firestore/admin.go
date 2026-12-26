@@ -44,9 +44,8 @@ const (
 // AdminHandler serves the Firestore Admin API over the driver's
 // dbdriver.FirestoreAdmin.
 type AdminHandler struct {
-	admin   dbdriver.FirestoreAdmin // nil when the driver has no admin API
-	data    *Handler                // document plane, source and target of export/import
-	objects storagedriver.Bucket    // destination of exports, source of imports
+	data    *Handler             // document plane, source and target of export/import
+	objects storagedriver.Bucket // destination of exports, source of imports
 }
 
 // AdminOption configures an AdminHandler.
@@ -70,11 +69,18 @@ func NewAdmin(opts ...AdminOption) *AdminHandler {
 		o(h)
 	}
 
-	if h.data != nil {
-		h.admin, _ = h.data.db.(dbdriver.FirestoreAdmin)
+	return h
+}
+
+// admin is the admin API of the document plane's driver, nil without one.
+func (h *AdminHandler) admin() dbdriver.FirestoreAdmin {
+	if h.data == nil {
+		return nil
 	}
 
-	return h
+	a, _ := h.data.db.(dbdriver.FirestoreAdmin)
+
+	return a
 }
 
 // adminPath is a parsed Firestore Admin URL.
@@ -181,7 +187,7 @@ func lastSegment(urlPath string) string {
 
 // ServeHTTP dispatches an admin request by parsed shape and method.
 func (h *AdminHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if h.admin == nil {
+	if h.admin() == nil {
 		gcprest.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "this backend has no Firestore Admin API"))
 		return
 	}
@@ -251,7 +257,7 @@ func (h *AdminHandler) createDatabase(w http.ResponseWriter, r *http.Request, p 
 
 	databaseID := r.URL.Query().Get("databaseId")
 	if databaseID == "" {
-		databaseID = stringField(body, "name") // fall back to a name segment if present
+		databaseID = stringField(body, keyName) // fall back to a name segment if present
 	}
 
 	cfg, err := databaseConfig(p.project, databaseID, body)
@@ -260,13 +266,13 @@ func (h *AdminHandler) createDatabase(w http.ResponseWriter, r *http.Request, p 
 		return
 	}
 
-	db, err := h.admin.CreateFirestoreDatabase(r.Context(), cfg)
+	db, err := h.admin().CreateFirestoreDatabase(r.Context(), cfg)
 	writeDatabaseOperation(w, r, db, err)
 }
 
 // getDatabase implements FirestoreAdmin.GetDatabase.
 func (h *AdminHandler) getDatabase(w http.ResponseWriter, r *http.Request, p *adminPath) {
-	db, err := h.admin.GetFirestoreDatabase(r.Context(), p.project, p.database)
+	db, err := h.admin().GetFirestoreDatabase(r.Context(), p.project, p.database)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
@@ -277,7 +283,7 @@ func (h *AdminHandler) getDatabase(w http.ResponseWriter, r *http.Request, p *ad
 
 // listDatabases implements FirestoreAdmin.ListDatabases.
 func (h *AdminHandler) listDatabases(w http.ResponseWriter, r *http.Request, p *adminPath) {
-	dbs, err := h.admin.ListFirestoreDatabases(r.Context(), p.project)
+	dbs, err := h.admin().ListFirestoreDatabases(r.Context(), p.project)
 	writeList(w, "databases", dbs, err, renderDatabase)
 }
 
@@ -311,14 +317,14 @@ func (h *AdminHandler) patchDatabase(w http.ResponseWriter, r *http.Request, p *
 		return
 	}
 
-	db, err := h.admin.UpdateFirestoreDatabase(r.Context(), p.project, p.database, update)
+	db, err := h.admin().UpdateFirestoreDatabase(r.Context(), p.project, p.database, update)
 	writeDatabaseOperation(w, r, db, err)
 }
 
 // deleteDatabase implements FirestoreAdmin.DeleteDatabase (an LRO), whose
 // response is the deleted Database.
 func (h *AdminHandler) deleteDatabase(w http.ResponseWriter, r *http.Request, p *adminPath) {
-	db, err := h.admin.DeleteFirestoreDatabase(r.Context(), p.project, p.database, r.URL.Query().Get("etag"))
+	db, err := h.admin().DeleteFirestoreDatabase(r.Context(), p.project, p.database, r.URL.Query().Get("etag"))
 	writeDatabaseOperation(w, r, db, err)
 }
 

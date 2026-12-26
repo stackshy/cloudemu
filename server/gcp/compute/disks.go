@@ -18,6 +18,9 @@ import (
 // the underlying compute driver, since the driver indexes by its own ID.
 const gcpDiskNameTag = gcecompute.DiskNameTag
 
+// gcpSnapshotNameTag is the tag we round-trip the snapshot name through.
+const gcpSnapshotNameTag = gcecompute.SnapshotNameTag
+
 // gcpDiskSourceImageTag round-trips the sourceImage URL the caller created the
 // disk from, so a read echoes it (real GCP retains sourceImage/sourceImageId).
 const gcpDiskSourceImageTag = "cloudemu:gcpDiskSourceImage"

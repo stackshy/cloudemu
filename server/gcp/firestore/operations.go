@@ -69,7 +69,8 @@ func (h *OperationsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if r.Method == http.MethodDelete {
-		if err := h.ops.DeleteOperation(r.Context(), name); err != nil {
+		err = h.ops.DeleteOperation(r.Context(), name)
+		if err != nil {
 			gcprest.WriteCErr(w, err)
 			return
 		}
@@ -97,7 +98,7 @@ func (OperationRenderer) RenderOperationResult(op *opdriver.Operation) (response
 	case dbdriver.FirestoreCreateIndex:
 		// The server picks the index id: Terraform reads the name from here.
 		metadata, err = gcprest.TypedAny(
-			map[string]any{"index": op.Target, "state": indexStateReady}, adminTypePrefix+"IndexOperationMetadata")
+			map[string]any{"index": op.Target, keyState: indexStateReady}, adminTypePrefix+"IndexOperationMetadata")
 		if err == nil {
 			response, err = renderResult(op.Result, renderIndex, typeIndex)
 		}
@@ -127,11 +128,12 @@ func renderResult[T any](raw json.RawMessage, render func(*T) map[string]any, ty
 
 func renderTransfer(op *opdriver.Operation) (response, metadata json.RawMessage, err error) {
 	var t dbdriver.FirestoreTransfer
-	if err = json.Unmarshal(op.Detail, &t); err != nil {
+	err = json.Unmarshal(op.Detail, &t)
+	if err != nil {
 		return nil, nil, err
 	}
 
-	kind, uriField := "ExportDocumentsMetadata", "outputUriPrefix"
+	kind, uriField := "ExportDocumentsMetadata", keyOutputURI
 	if t.Import {
 		kind, uriField = "ImportDocumentsMetadata", "inputUriPrefix"
 	}
@@ -159,7 +161,7 @@ func transferResponse(t *dbdriver.FirestoreTransfer) (body map[string]any, typeU
 		return map[string]any{}, "type.googleapis.com/google.protobuf.Empty"
 	}
 
-	return map[string]any{"outputUriPrefix": t.URI}, adminTypePrefix + "ExportDocumentsResponse"
+	return map[string]any{keyOutputURI: t.URI}, adminTypePrefix + "ExportDocumentsResponse"
 }
 
 // writeOperation answers a finished call with the operation it recorded. A

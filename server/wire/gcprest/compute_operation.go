@@ -48,7 +48,7 @@ func ComputeVerb(method, action string) string {
 func WriteComputeOperation(w http.ResponseWriter, r *http.Request, host string) {
 	op, ok := opdriver.SlotFrom(r.Context()).Operation()
 	if !ok {
-		op = opdriver.Operation{Progress: 100} //nolint:mnd // percent
+		op = opdriver.Operation{Progress: 100}
 
 		if c, found := computeop.Request(r.Context()); found {
 			op.Parent, op.Type, op.Target = c.Parent(), c.Type, c.Target()

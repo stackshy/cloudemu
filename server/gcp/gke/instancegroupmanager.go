@@ -8,7 +8,6 @@ import (
 
 	gcecompute "github.com/stackshy/cloudemu/v2/providers/gcp/compute"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/gke"
-	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
 // InstanceGroupManagerRegistrar is the compute-side capability the GKE handler
@@ -64,15 +63,14 @@ func (h *Handler) syncNodePoolMIG(project string, np *gke.NodePool) {
 }
 
 // removeNodePoolMIG deletes a node pool's backing MIG from each of zones. A
-// no-op when no registrar is wired. The compute operation of a MIG is not the
-// one the GKE request answers with, so it gets a slot of its own.
+// no-op when no registrar is wired.
 func (h *Handler) removeNodePoolMIG(ctx context.Context, project string, zones []string, location, cluster, pool string) {
 	if h.migs == nil {
 		return
 	}
 
 	for _, zone := range zones {
-		_ = h.migs.DeleteInstanceGroupManagerGCP(opdriver.WithSlot(ctx), project, zone, migName(location, cluster, pool))
+		_ = h.migs.DeleteInstanceGroupManagerGCP(ctx, project, zone, migName(location, cluster, pool))
 	}
 }
 

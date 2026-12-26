@@ -7,14 +7,10 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	gcecompute "github.com/stackshy/cloudemu/v2/providers/gcp/compute"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
-
-// gcpSnapshotNameTag is the tag we round-trip the snapshot name through.
-const gcpSnapshotNameTag = gcecompute.SnapshotNameTag
 
 // gcpSnapshotSourceDiskTag round-trips the caller's sourceDisk URL so a read
 // echoes it verbatim (real GCP returns the source disk the caller passed,

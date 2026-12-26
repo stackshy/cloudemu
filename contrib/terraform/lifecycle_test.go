@@ -860,6 +860,8 @@ func importIgnore() map[string][]string {
 		"azurerm_redhat_openshift_cluster": {"service_principal.0.client_secret"},
 		"google_cloud_run_v2_service":      {"deletion_protection"},
 		"google_container_cluster":         {"deletion_protection"},
+		"google_firestore_database":        {"deletion_policy"},
+		"google_project":                   {"deletion_policy"},
 		"google_sql_database_instance":     {"deletion_protection"},
 		"google_storage_bucket":            {"force_destroy"},
 		"kubernetes_deployment_v1":         {"wait_for_rollout"},

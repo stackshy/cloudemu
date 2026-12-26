@@ -235,23 +235,11 @@ func (m *Mock) create(in *Project) (*Project, error) {
 		in.Name = in.ID
 	}
 
-	in.Number = m.freeNumber()
+	in.Number = nextNumber(numberBase)
 	in.State, in.Created, in.Updated = StateActive, t, t
 	m.st.Projects[in.ID] = copyProject(in)
 
 	return in, nil
-}
-
-// freeNumber returns a project number no project has. A snapshot written before
-// the numbers moved to the shared id counter can hold one the counter has yet
-// to reach.
-func (m *Mock) freeNumber() string {
-	for {
-		n := nextNumber(numberBase)
-		if m.lookup(n).Number != n {
-			return n
-		}
-	}
 }
 
 // materialize stores the implicit project so a lifecycle change can stick.

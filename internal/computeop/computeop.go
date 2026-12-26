@@ -113,7 +113,7 @@ func (c Change) Target() string {
 	return c.Parent() + "/" + c.Collection + "/" + c.Name
 }
 
-var zoneName = regexp.MustCompile(`^[a-z]+-[a-z]+[0-9]+-[a-z]$`)
+var zoneName = regexp.MustCompile(`^[a-z]+-[a-z]+\d+-[a-z]$`)
 
 // ScopeOf is the Scope of a zone or region name, or of "global" and "".
 func ScopeOf(location string) string {

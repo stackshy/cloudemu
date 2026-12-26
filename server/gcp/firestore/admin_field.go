@@ -83,7 +83,7 @@ func (h *AdminHandler) serveFieldResource(w http.ResponseWriter, r *http.Request
 // its own is not an error: real Firestore shows that it inherits the ancestor
 // (__default__) config.
 func (h *AdminHandler) getField(w http.ResponseWriter, r *http.Request, p *adminPath) {
-	field, err := h.admin.GetFirestoreField(r.Context(), p.fieldRef())
+	field, err := h.admin().GetFirestoreField(r.Context(), p.fieldRef())
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
@@ -95,8 +95,8 @@ func (h *AdminHandler) getField(w http.ResponseWriter, r *http.Request, p *admin
 // listFields implements FirestoreAdmin.ListFields for a collection group. Only
 // configured fields are listed, the real API's default.
 func (h *AdminHandler) listFields(w http.ResponseWriter, r *http.Request, p *adminPath) {
-	fields, err := h.admin.ListFirestoreFields(r.Context(), p.project, p.database, p.collGroup)
-	writeList(w, "fields", fields, err, renderField)
+	fields, err := h.admin().ListFirestoreFields(r.Context(), p.project, p.database, p.collGroup)
+	writeList(w, segFields, fields, err, renderField)
 }
 
 // patchField implements FirestoreAdmin.UpdateField (an LRO). The database must
@@ -116,7 +116,7 @@ func (h *AdminHandler) patchField(w http.ResponseWriter, r *http.Request, p *adm
 		return
 	}
 
-	field, err := h.admin.UpdateFirestoreField(r.Context(), p.fieldRef(), update)
+	field, err := h.admin().UpdateFirestoreField(r.Context(), p.fieldRef(), update)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
@@ -167,8 +167,8 @@ func parseFieldIndexes(raw any) ([]dbdriver.FirestoreFieldIndex, error) {
 
 		fi := dbdriver.FirestoreFieldIndex{QueryScope: queryScopeCollection}
 
-		if rawScope, present := m["queryScope"]; present {
-			v, err := enumValue(rawScope, queryScopeByInt, "queryScope")
+		if rawScope, present := m[keyQueryScope]; present {
+			v, err := enumValue(rawScope, queryScopeByInt, keyQueryScope)
 			if err != nil {
 				return nil, err
 			}
@@ -176,7 +176,7 @@ func parseFieldIndexes(raw any) ([]dbdriver.FirestoreFieldIndex, error) {
 			fi.QueryScope = v
 		}
 
-		fields, err := parseIndexFields(m["fields"])
+		fields, err := parseIndexFields(m[segFields])
 		if err != nil {
 			return nil, err
 		}
@@ -192,7 +192,7 @@ func parseFieldIndexes(raw any) ([]dbdriver.FirestoreFieldIndex, error) {
 // indexConfig reports that it inherits the ancestor (__default__) config.
 func renderField(field *dbdriver.FirestoreField) map[string]any {
 	out := map[string]any{
-		"name": field.Name(),
+		keyName: field.Name(),
 	}
 
 	if field.HasIndexConfig {
@@ -216,7 +216,7 @@ func renderField(field *dbdriver.FirestoreField) map[string]any {
 	}
 
 	if field.TTLEnabled {
-		out["ttlConfig"] = map[string]any{"state": ttlStateActive}
+		out["ttlConfig"] = map[string]any{keyState: ttlStateActive}
 	}
 
 	return out
@@ -227,8 +227,8 @@ func renderField(field *dbdriver.FirestoreField) map[string]any {
 // synchronously).
 func renderFieldIndex(fi *dbdriver.FirestoreFieldIndex) map[string]any {
 	return map[string]any{
-		"queryScope": fi.QueryScope,
-		"fields":     renderIndexFields(fi.Fields),
-		"state":      indexStateReady,
+		keyQueryScope: fi.QueryScope,
+		segFields:     renderIndexFields(fi.Fields),
+		keyState:      indexStateReady,
 	}
 }

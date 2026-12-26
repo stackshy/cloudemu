@@ -9,6 +9,19 @@ import (
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
 
+// JSON fields of the admin messages.
+const (
+	keyName             = "name"
+	keyType             = "type"
+	keyState            = "state"
+	keyQueryScope       = "queryScope"
+	keyOutputURI        = "outputUriPrefix"
+	keyConcurrency      = "concurrencyMode"
+	keyAppEngine        = "appEngineIntegrationMode"
+	keyPITR             = "pointInTimeRecoveryEnablement"
+	keyDeleteProtection = "deleteProtectionState"
+)
+
 // Database enum canonical names and their protobuf integer values. The Admin
 // GAPIC REST client sends enums as integers ($alt=json;enum-encoding=int),
 // while the discovery/Terraform client sends the string names, so requests are
@@ -50,11 +63,11 @@ var (
 // databaseEnums are the enum fields of a Database body.
 func databaseEnums(u *dbdriver.FirestoreDatabaseUpdate) []enumField {
 	return []enumField{
-		{"type", dbTypeByInt, &u.Type},
-		{"concurrencyMode", concurrencyByInt, &u.ConcurrencyMode},
-		{"appEngineIntegrationMode", appEngineByInt, &u.AppEngineMode},
-		{"pointInTimeRecoveryEnablement", pitrByInt, &u.PointInTimeRecovery},
-		{"deleteProtectionState", deleteProtectionByInt, &u.DeleteProtection},
+		{keyType, dbTypeByInt, &u.Type},
+		{keyConcurrency, concurrencyByInt, &u.ConcurrencyMode},
+		{keyAppEngine, appEngineByInt, &u.AppEngineMode},
+		{keyPITR, pitrByInt, &u.PointInTimeRecovery},
+		{keyDeleteProtection, deleteProtectionByInt, &u.DeleteProtection},
 	}
 }
 
@@ -124,19 +137,19 @@ func databaseUpdate(body map[string]any, mask map[string]bool) (dbdriver.Firesto
 // their canonical string names.
 func renderDatabase(db *dbdriver.FirestoreDatabase) map[string]any {
 	return map[string]any{
-		"name":                          db.Name(),
-		"uid":                           db.UID,
-		"type":                          db.Type,
-		"concurrencyMode":               db.ConcurrencyMode,
-		"appEngineIntegrationMode":      db.AppEngineMode,
-		"pointInTimeRecoveryEnablement": db.PointInTimeRecovery,
-		"deleteProtectionState":         db.DeleteProtection,
-		"locationId":                    db.LocationID,
-		"versionRetentionPeriod":        strconv.Itoa(int(db.VersionRetention.Seconds())) + "s",
-		"earliestVersionTime":           db.EarliestVersion.Format(time.RFC3339Nano),
-		"createTime":                    db.CreateTime.Format(time.RFC3339Nano),
-		"updateTime":                    db.UpdateTime.Format(time.RFC3339Nano),
-		"etag":                          db.Etag,
+		keyName:                  db.Name(),
+		"uid":                    db.UID,
+		keyType:                  db.Type,
+		keyConcurrency:           db.ConcurrencyMode,
+		keyAppEngine:             db.AppEngineMode,
+		keyPITR:                  db.PointInTimeRecovery,
+		keyDeleteProtection:      db.DeleteProtection,
+		"locationId":             db.LocationID,
+		"versionRetentionPeriod": strconv.Itoa(int(db.VersionRetention.Seconds())) + "s",
+		"earliestVersionTime":    db.EarliestVersion.Format(time.RFC3339Nano),
+		"createTime":             db.CreateTime.Format(time.RFC3339Nano),
+		"updateTime":             db.UpdateTime.Format(time.RFC3339Nano),
+		"etag":                   db.Etag,
 	}
 }
 

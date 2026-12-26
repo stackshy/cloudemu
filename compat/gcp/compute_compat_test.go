@@ -29,7 +29,7 @@ func i64Ptr(v int64) *int64   { return &v }
 // server and records one compat result per portable compute op.
 func TestGCEComputeCompat(t *testing.T) {
 	cloudP := cloudemu.NewGCP()
-	sess := compat.BootGCP(t, gcpserver.Drivers{Compute: cloudP.GCE})
+	sess := compat.BootGCP(t, gcpserver.Drivers{Compute: cloudP.GCE, Operations: cloudP.Operations})
 
 	ctx := context.Background()
 	opts := []option.ClientOption{
@@ -324,7 +324,7 @@ func errNotFound(msg string) error {
 // operation (minted by an instance delete) still resolves, so op.Wait succeeds.
 func TestComputeOperationsGetUnknown404(t *testing.T) {
 	cloudP := cloudemu.NewGCP()
-	sess := compat.BootGCP(t, gcpserver.Drivers{Compute: cloudP.GCE})
+	sess := compat.BootGCP(t, gcpserver.Drivers{Compute: cloudP.GCE, Operations: cloudP.Operations})
 	ctx := context.Background()
 
 	opts := []option.ClientOption{

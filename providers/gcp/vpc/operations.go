@@ -12,12 +12,14 @@ import (
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
+const collNetworks = "networks"
+
 func (m *Mock) operation(ctx context.Context, c computeop.Change) (opdriver.Start, bool) { //nolint:gocritic // passed on as is
 	return computeop.Describe(ctx, m.opts.Clock.Now(), c)
 }
 
 func (m *Mock) networkOperation(ctx context.Context, id, opType string) (opdriver.Start, bool) {
-	c := computeop.Change{Scope: computeop.ScopeGlobal, Collection: "networks", TargetID: idgen.GCPNumericID(id), Type: opType}
+	c := computeop.Change{Scope: computeop.ScopeGlobal, Collection: collNetworks, TargetID: idgen.GCPNumericID(id), Type: opType}
 
 	if v, ok := m.vpcs.Get(id); ok {
 		c.Project, c.Name = m.ownerOf(v.Tags), cmp.Or(v.Tags[NetworkNameTag], path.Base(id))
@@ -28,12 +30,12 @@ func (m *Mock) networkOperation(ctx context.Context, id, opType string) (opdrive
 
 func (m *Mock) namedNetworkOperation(ctx context.Context, project, network, opType string) (opdriver.Start, bool) {
 	return m.operation(ctx, computeop.Change{
-		Project: project, Scope: computeop.ScopeGlobal, Collection: "networks", Name: network, Type: opType,
+		Project: project, Scope: computeop.ScopeGlobal, Collection: collNetworks, Name: network, Type: opType,
 	})
 }
 
 func (m *Mock) subnetOperation(ctx context.Context, id, opType string) (opdriver.Start, bool) {
-	c := computeop.Change{Collection: "subnetworks", TargetID: idgen.GCPNumericID(id), Type: opType}
+	c := computeop.Change{Collection: fieldSubnets, TargetID: idgen.GCPNumericID(id), Type: opType}
 
 	if s, ok := m.subnets.Get(id); ok {
 		c.Project, c.Scope = m.ownerOf(s.Tags), "regions/"+cmp.Or(s.AvailabilityZone, m.opts.Region)
@@ -98,7 +100,6 @@ func ruleVerb(firewall, mirroring string, isMirroring bool) string {
 	return firewall
 }
 
-//nolint:gocritic // the signature of the method it describes
 func (m *Mock) createVPCOperation(ctx context.Context, _ driver.VPCConfig, out *driver.VPCInfo) (opdriver.Start, bool) {
 	return m.networkOperation(ctx, out.ID, "insert")
 }
@@ -115,7 +116,6 @@ func (m *Mock) removeVPCTagsOperation(ctx context.Context, id string, _ []string
 	return m.networkOperation(ctx, id, "patch")
 }
 
-//nolint:gocritic // the signature of the method it describes
 func (m *Mock) createSubnetOperation(ctx context.Context, _ driver.SubnetConfig, out *driver.SubnetInfo) (opdriver.Start, bool) {
 	return m.subnetOperation(ctx, out.ID, "insert")
 }
@@ -132,7 +132,6 @@ func (m *Mock) removeSubnetTagsOperation(ctx context.Context, id string, _ []str
 	return m.subnetOperation(ctx, id, "patch")
 }
 
-//nolint:gocritic // the signature of the method it describes
 func (m *Mock) patchGCPSubnetOperation(ctx context.Context, id string, _ driver.GCPSubnetPatch) (opdriver.Start, bool) {
 	return m.subnetOperation(ctx, id, "patch")
 }
@@ -161,7 +160,7 @@ func (m *Mock) addGCPPeeringOperation(
 	return m.namedNetworkOperation(ctx, project, network, "addPeering")
 }
 
-func (m *Mock) removeGCPPeeringOperation(ctx context.Context, project string, network string, _ string) (opdriver.Start, bool) {
+func (m *Mock) removeGCPPeeringOperation(ctx context.Context, project, network, _ string) (opdriver.Start, bool) {
 	return m.namedNetworkOperation(ctx, project, network, "removePeering")
 }
 
@@ -176,7 +175,7 @@ func (m *Mock) insertGCPAddressOperation(ctx context.Context, addr driver.GCPAdd
 	return m.addressOperation(ctx, addr.Project, addr.Scope, addr.Name, "insert")
 }
 
-func (m *Mock) deleteGCPAddressOperation(ctx context.Context, project string, addrScope string, name string) (opdriver.Start, bool) {
+func (m *Mock) deleteGCPAddressOperation(ctx context.Context, project, addrScope, name string) (opdriver.Start, bool) {
 	return m.addressOperation(ctx, project, addrScope, name, "delete")
 }
 
@@ -198,7 +197,7 @@ func (m *Mock) putGCPNetResourceOperation(ctx context.Context, key driver.GCPNet
 }
 
 func (m *Mock) patchGCPNetResourceOperation(
-	ctx context.Context, key driver.GCPNetKey, patch json.RawMessage, _ *driver.GCPNetResource,
+	ctx context.Context, key driver.GCPNetKey, _ json.RawMessage, _ *driver.GCPNetResource,
 ) (opdriver.Start, bool) {
 	return m.netOperation(ctx, key, "patch")
 }

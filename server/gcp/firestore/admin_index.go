@@ -111,7 +111,7 @@ func (h *AdminHandler) createIndex(w http.ResponseWriter, r *http.Request, p *ad
 		return
 	}
 
-	created, err := h.admin.CreateFirestoreIndex(r.Context(), index)
+	created, err := h.admin().CreateFirestoreIndex(r.Context(), index)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
@@ -122,7 +122,7 @@ func (h *AdminHandler) createIndex(w http.ResponseWriter, r *http.Request, p *ad
 
 // getIndex implements FirestoreAdmin.GetIndex.
 func (h *AdminHandler) getIndex(w http.ResponseWriter, r *http.Request, p *adminPath) {
-	index, err := h.admin.GetFirestoreIndex(r.Context(), p.indexName())
+	index, err := h.admin().GetFirestoreIndex(r.Context(), p.indexName())
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
@@ -134,14 +134,14 @@ func (h *AdminHandler) getIndex(w http.ResponseWriter, r *http.Request, p *admin
 // listIndexes implements FirestoreAdmin.ListIndexes for a collection group; the
 // group "-" stands for all of them (gcloud).
 func (h *AdminHandler) listIndexes(w http.ResponseWriter, r *http.Request, p *adminPath) {
-	indexes, err := h.admin.ListFirestoreIndexes(r.Context(), p.project, p.database, p.collGroup)
+	indexes, err := h.admin().ListFirestoreIndexes(r.Context(), p.project, p.database, p.collGroup)
 	writeList(w, "indexes", indexes, err, renderIndex)
 }
 
 // deleteIndex implements FirestoreAdmin.DeleteIndex. Real DeleteIndex returns an
 // empty body (google.protobuf.Empty), not an operation.
 func (h *AdminHandler) deleteIndex(w http.ResponseWriter, r *http.Request, p *adminPath) {
-	if err := h.admin.DeleteFirestoreIndex(r.Context(), p.indexName()); err != nil {
+	if err := h.admin().DeleteFirestoreIndex(r.Context(), p.indexName()); err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
@@ -156,8 +156,8 @@ func indexOf(p *adminPath, body map[string]any) (dbdriver.FirestoreIndex, error)
 		QueryScope: queryScopeCollection, APIScope: apiScopeAny,
 	}
 
-	if raw, present := body["queryScope"]; present {
-		v, err := enumValue(raw, queryScopeByInt, "queryScope")
+	if raw, present := body[keyQueryScope]; present {
+		v, err := enumValue(raw, queryScopeByInt, keyQueryScope)
 		if err != nil {
 			return dbdriver.FirestoreIndex{}, err
 		}
@@ -174,7 +174,7 @@ func indexOf(p *adminPath, body map[string]any) (dbdriver.FirestoreIndex, error)
 		index.APIScope = v
 	}
 
-	fields, err := parseIndexFields(body["fields"])
+	fields, err := parseIndexFields(body[segFields])
 	if err != nil {
 		return dbdriver.FirestoreIndex{}, err
 	}
@@ -259,10 +259,10 @@ func renderIndexFields(fields []dbdriver.FirestoreIndexField) []map[string]any {
 // renderIndex builds the JSON map for an Index resource.
 func renderIndex(index *dbdriver.FirestoreIndex) map[string]any {
 	return map[string]any{
-		"name":       index.Name(),
-		"queryScope": index.QueryScope,
-		"apiScope":   index.APIScope,
-		"fields":     renderIndexFields(index.Fields),
-		"state":      indexStateReady,
+		keyName:       index.Name(),
+		keyQueryScope: index.QueryScope,
+		"apiScope":    index.APIScope,
+		segFields:     renderIndexFields(index.Fields),
+		keyState:      indexStateReady,
 	}
 }

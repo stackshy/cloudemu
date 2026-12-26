@@ -77,6 +77,7 @@ func (m *Mock) patchGCPForwardingRuleOperation(ctx context.Context, name string,
 	return m.ruleOperation(ctx, name, "", "patch")
 }
 
+//nolint:gocritic // hugeParam: a describe function takes the parameters of its method.
 func (m *Mock) createTargetGroupOperation(
 	ctx context.Context, _ driver.TargetGroupConfig, out *driver.TargetGroupInfo,
 ) (opdriver.Start, bool) {
@@ -102,7 +103,7 @@ func (m *Mock) updateGCPResourceOperation(
 	return m.resourceOperation(ctx, collection, scope, name, "patch")
 }
 
-func (m *Mock) deleteGCPResourceOperation(ctx context.Context, collection string, scope string, name string) (opdriver.Start, bool) {
+func (m *Mock) deleteGCPResourceOperation(ctx context.Context, collection, scope, name string) (opdriver.Start, bool) {
 	return m.resourceOperation(ctx, collection, scope, name, "delete")
 }
 
@@ -132,7 +133,7 @@ func (m *Mock) updateGCPServiceAttachmentOperation(
 	return m.resourceOperation(ctx, driver.GCPServiceAttachmentCollection, region, name, "patch")
 }
 
-func (m *Mock) deleteGCPServiceAttachmentOperation(ctx context.Context, region string, name string) (opdriver.Start, bool) {
+func (m *Mock) deleteGCPServiceAttachmentOperation(ctx context.Context, region, name string) (opdriver.Start, bool) {
 	return m.resourceOperation(ctx, driver.GCPServiceAttachmentCollection, region, name, "delete")
 }
 
@@ -160,6 +161,6 @@ func (m *Mock) patchGCPSecurityPolicyRuleOperation(
 	return m.resourceOperation(ctx, collSecurityPolicies, scope, policy, "patchRule")
 }
 
-func (m *Mock) removeGCPSecurityPolicyRuleOperation(ctx context.Context, scope string, policy string, _ int) (opdriver.Start, bool) {
+func (m *Mock) removeGCPSecurityPolicyRuleOperation(ctx context.Context, scope, policy string, _ int) (opdriver.Start, bool) {
 	return m.resourceOperation(ctx, collSecurityPolicies, scope, policy, "removeRule")
 }

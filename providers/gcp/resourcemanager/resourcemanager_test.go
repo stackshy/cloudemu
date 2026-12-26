@@ -2,7 +2,6 @@ package resourcemanager
 
 import (
 	"encoding/json"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -105,29 +104,5 @@ func TestProjectSnapshot(t *testing.T) {
 	next, _, err := dst.Create(&Project{ID: "proj-2"}, OperationCreate)
 	if err != nil || next.Number == want.Number {
 		t.Errorf("next project = %+v, %v; want a new number", next, err)
-	}
-}
-
-// TestNumberFreeAfterOldSnapshot: a snapshot from before the numbers moved to
-// the shared id counter can hold the counter's next number. A new project
-// skips it.
-func TestNumberFreeAfterOldSnapshot(t *testing.T) {
-	m, _, _ := newTestMock()
-
-	n, err := strconv.ParseUint(nextNumber(numberBase), 10, 64)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	taken := strconv.FormatUint(n+1, 10)
-	old := `{"projects":{"old-proj":{"ID":"old-proj","Number":"` + taken + `","State":"ACTIVE"}},"ops":{},"seq":1}`
-
-	if err := m.Restore(t.Context(), snapshot.Segment{State: []byte(old)}); err != nil {
-		t.Fatal(err)
-	}
-
-	p, _, err := m.Create(&Project{ID: "new-proj"}, OperationCreate)
-	if err != nil || p.Number == taken {
-		t.Errorf("new project = %+v, %v; want a number other than %s", p, err, taken)
 	}
 }

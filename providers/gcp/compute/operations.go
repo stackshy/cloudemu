@@ -107,6 +107,7 @@ func (m *Mock) projectOperation(ctx context.Context, project, opType string) (op
 	})
 }
 
+//nolint:gocritic // hugeParam: a describe function takes the parameters of its method.
 func (m *Mock) runInstancesOperation(ctx context.Context, _ driver.InstanceConfig, _ int, out []driver.Instance) (opdriver.Start, bool) {
 	if len(out) == 0 {
 		return opdriver.Start{}, false
@@ -171,22 +172,23 @@ func (m *Mock) simulateMaintenanceEventGCPOperation(ctx context.Context, instanc
 	return m.instanceOperation(ctx, instanceID, "simulateMaintenanceEvent")
 }
 
-func (m *Mock) setDiskAutoDeleteGCPOperation(ctx context.Context, _ string, instanceID string, _ bool) (opdriver.Start, bool) {
+func (m *Mock) setDiskAutoDeleteGCPOperation(ctx context.Context, _, instanceID string, _ bool) (opdriver.Start, bool) {
 	return m.instanceOperation(ctx, instanceID, "setDiskAutoDelete")
 }
 
-func (m *Mock) attachVolumeOperation(ctx context.Context, _ string, instanceID string, _ string) (opdriver.Start, bool) {
+func (m *Mock) attachVolumeOperation(ctx context.Context, _, instanceID, _ string) (opdriver.Start, bool) {
 	return m.instanceOperation(ctx, instanceID, "attachDisk")
 }
 
-func (m *Mock) attachDiskGCPOperation(ctx context.Context, instanceID string, _ string, _ string, _ bool) (opdriver.Start, bool) {
+func (m *Mock) attachDiskGCPOperation(ctx context.Context, instanceID, _, _ string, _ bool) (opdriver.Start, bool) {
 	return m.instanceOperation(ctx, instanceID, "attachDisk")
 }
 
-func (m *Mock) detachVolumeOperation(ctx context.Context, _ string, a2 string, _ string) (opdriver.Start, bool) {
-	return m.instanceOperation(ctx, a2, "detachDisk")
+func (m *Mock) detachVolumeOperation(ctx context.Context, _, instanceID, _ string) (opdriver.Start, bool) {
+	return m.instanceOperation(ctx, instanceID, "detachDisk")
 }
 
+//nolint:gocritic // hugeParam: a describe function takes the parameters of its method.
 func (m *Mock) createVolumeOperation(ctx context.Context, _ driver.VolumeConfig, out *driver.VolumeInfo) (opdriver.Start, bool) {
 	return m.diskOperation(ctx, out.ID, "insert")
 }
@@ -217,6 +219,7 @@ func (m *Mock) setSnapshotLabelsGCPOperation(
 	return m.snapshotOperation(ctx, snapshotID, "setLabels")
 }
 
+//nolint:gocritic // hugeParam: a describe function takes the parameters of its method.
 func (m *Mock) createImageOperation(ctx context.Context, _ driver.ImageConfig, out *driver.ImageInfo) (opdriver.Start, bool) {
 	return m.imageOperation(ctx, out.ID, "insert")
 }
@@ -273,6 +276,6 @@ func (m *Mock) setCommonInstanceMetadataGCPOperation(
 	return m.projectOperation(ctx, project, "setCommonInstanceMetadata")
 }
 
-func (m *Mock) setDefaultNetworkTierGCPOperation(ctx context.Context, project string, _ string) (opdriver.Start, bool) {
+func (m *Mock) setDefaultNetworkTierGCPOperation(ctx context.Context, project, _ string) (opdriver.Start, bool) {
 	return m.projectOperation(ctx, project, "setDefaultNetworkTier")
 }

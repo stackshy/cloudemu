@@ -45,6 +45,7 @@ func templateScopeLabel(region, name string) string {
 // CreateInstanceTemplateGCP stores a template, rejecting a duplicate name.
 //
 //cloudemu:operation compute
+//nolint:gocritic // hugeParam: value struct is the natural record shape here.
 func (m *Mock) CreateInstanceTemplateGCP(_ context.Context, t InstanceTemplate) error {
 	if t.Name == "" {
 		return cerrors.New(cerrors.InvalidArgument, "instance template name is required")
