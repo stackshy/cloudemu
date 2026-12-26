@@ -23,6 +23,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/iam"
 	"github.com/aws/aws-sdk-go-v2/service/route53"
 	r53types "github.com/aws/aws-sdk-go-v2/service/route53/types"
+	"github.com/aws/aws-sdk-go-v2/service/savingsplans"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 	"github.com/oracle/oci-go-sdk/v65/common"
 	"github.com/oracle/oci-go-sdk/v65/core"
@@ -42,6 +43,7 @@ func TestServeScope(t *testing.T) {
 		{Name: "aws/scope/region", Run: awsRegionScope},
 		{Name: "aws/scope/iam-global", Run: awsIAMGlobal},
 		{Name: "aws/route53/cross-region-batch", Run: awsRoute53CrossRegionBatch},
+		{Name: "aws/savingsplans/cross-region", Run: awsSavingsPlansCrossRegion},
 		{
 			Name: "azure/scope/subscription",
 			Opts: []servetest.Option{servetest.WithFlags("--azure-subscription", scopeSubA, "--azure-subscription", scopeSubB)},
@@ -106,6 +108,56 @@ func awsIAMGlobal(t *testing.T, inst *servetest.Instance) error {
 		if aws.ToString(out.Role.RoleName) != "g21a-role" {
 			return fmt.Errorf("%w: GetRole through %s = %q", errUnexpected, region, aws.ToString(out.Role.RoleName))
 		}
+	}
+
+	return nil
+}
+
+// awsSavingsPlansCrossRegion is G21b: Savings Plans belong to the account, so
+// a plan bought through us-east-1 is the same plan through any region, and a
+// tag written through one region is read through the other.
+func awsSavingsPlansCrossRegion(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+	east, west := awsSavingsPlans(inst, "us-east-1"), awsSavingsPlans(inst, "eu-west-1")
+
+	plan, err := east.CreateSavingsPlan(ctx, &savingsplans.CreateSavingsPlanInput{
+		SavingsPlanOfferingId: aws.String(spRowOffering), Commitment: aws.String("2.25"),
+	})
+	if err != nil {
+		return fmt.Errorf("CreateSavingsPlan: %w", err)
+	}
+
+	find := func(c *savingsplans.Client) (string, map[string]string, error) {
+		out, err := c.DescribeSavingsPlans(ctx, &savingsplans.DescribeSavingsPlansInput{SavingsPlanIds: []string{aws.ToString(plan.SavingsPlanId)}})
+		if err != nil {
+			return "", nil, fmt.Errorf("DescribeSavingsPlans: %w", err)
+		}
+
+		if len(out.SavingsPlans) != 1 {
+			return "", nil, fmt.Errorf("%w: savings plan %s not found", errUnexpected, aws.ToString(plan.SavingsPlanId))
+		}
+
+		return aws.ToString(out.SavingsPlans[0].SavingsPlanArn), out.SavingsPlans[0].Tags, nil
+	}
+
+	arn, _, err := find(west)
+	if err != nil {
+		return fmt.Errorf("through eu-west-1: %w", err)
+	}
+
+	if _, err := west.TagResource(ctx, &savingsplans.TagResourceInput{
+		ResourceArn: aws.String(arn), Tags: map[string]string{"owner": "west"},
+	}); err != nil {
+		return fmt.Errorf("TagResource through eu-west-1: %w", err)
+	}
+
+	homeARN, tags, err := find(east)
+	if err != nil {
+		return fmt.Errorf("through us-east-1: %w", err)
+	}
+
+	if homeARN != arn || tags["owner"] != "west" {
+		return fmt.Errorf("%w: us-east-1 reads %s with tags %v, want %s tagged through eu-west-1", errUnexpected, homeARN, tags, arn)
 	}
 
 	return nil
