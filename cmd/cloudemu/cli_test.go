@@ -208,7 +208,6 @@ func TestCLIRestart(t *testing.T) {
 			before: [][]string{{"gcloud", "storage", "buckets", "create", "gs://cli-token-bucket"}},
 			after:  [][]string{{"gcloud", "storage", "ls"}},
 			want:   `(?m)^gs://cli-token-bucket/$`,
-			gap:    &servetest.Gap{Issues: []string{"A7"}, Symptom: "UNAUTHENTICATED"},
 		},
 	})
 }

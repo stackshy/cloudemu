@@ -35,12 +35,12 @@ type preDispatch = func(http.ResponseWriter, *http.Request) (*http.Request, bool
 // newPreDispatch builds the single pre-dispatch hook: the opt-in auth gate (only
 // under EnforceAuth, so the default request path is unchanged) followed by the
 // shared-path alias rewrite.
-func newPreDispatch(d *Drivers, tokens *oauth.Store, iamH *iam.Handler) preDispatch {
+func newPreDispatch(d *Drivers, iamH *iam.Handler) preDispatch {
 	if !d.EnforceAuth {
 		return sharedpath.Rewrite
 	}
 
-	gate := newAuthGate(newAuthenticator(d, tokens, iamH))
+	gate := newAuthGate(newAuthenticator(d, iamH))
 
 	return func(w http.ResponseWriter, r *http.Request) (*http.Request, bool) {
 		r, ok := gate(w, r)
@@ -52,15 +52,15 @@ func newPreDispatch(d *Drivers, tokens *oauth.Store, iamH *iam.Handler) preDispa
 	}
 }
 
-// newAuthenticator resolves bearer tokens: the admin token, tokens issued by
-// the token endpoint, and self-signed service-account JWTs checked against IAM.
-func newAuthenticator(d *Drivers, tokens *oauth.Store, iamH *iam.Handler) *oauth.Authenticator {
+// newAuthenticator resolves bearer tokens: the admin token, access tokens the
+// provider issued, and self-signed service-account JWTs checked against IAM.
+func newAuthenticator(d *Drivers, iamH *iam.Handler) *oauth.Authenticator {
 	var dir oauth.Directory
 	if iamH != nil {
 		dir = iamH
 	}
 
-	return oauth.NewAuthenticator(tokens, dir, d.AdminToken, d.Clock)
+	return oauth.NewAuthenticator(d.OAuth, dir, d.AdminToken, d.Clock)
 }
 
 // newAuthGate authenticates each request's bearer token and attaches the caller
