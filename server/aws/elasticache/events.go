@@ -62,7 +62,7 @@ type eventsResult struct {
 // describeEvents checks the inputs and returns the events the driver recorded.
 func (h *Handler) describeEvents(w http.ResponseWriter, r *http.Request) {
 	if msg := validateDescribeEvents(r); msg != "" {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidParameterValue", msg)
+		awsquery.WriteQueryError(w, Namespace, http.StatusBadRequest, "InvalidParameterValue", msg)
 		return
 	}
 

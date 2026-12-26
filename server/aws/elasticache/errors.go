@@ -6,6 +6,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	ecprovider "github.com/stackshy/cloudemu/v2/providers/aws/elasticache"
+	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 )
 
@@ -35,31 +36,25 @@ func faultStatus(code string) int {
 	}
 }
 
-// writeErr maps cloudemu errors to ElastiCache XML error responses.
-//
-// A typed fault carries its wire code; the message is written without any code
-// token, since a real ElastiCache <Message> never begins with one. Errors with
-// no fault code (request parsing, unsupported capabilities) fall back to a
-// code chosen by the canonical error kind.
-func writeErr(w http.ResponseWriter, err error) {
-	msg := cerrors.Message(err)
+// errorTable holds the codes of an error without a fault code, such as a request
+// that does not parse.
+func errorTable() wire.Table[awsquery.Entry] {
+	return awsquery.QueryErrors().With(wire.Table[awsquery.Entry]{Codes: map[cerrors.Code]awsquery.Entry{
+		cerrors.NotFound:           {Status: http.StatusNotFound, Code: ecprovider.FaultCacheClusterNotFound},
+		cerrors.AlreadyExists:      {Status: http.StatusBadRequest, Code: ecprovider.FaultCacheClusterAlreadyExists},
+		cerrors.InvalidArgument:    {Status: http.StatusBadRequest, Code: "InvalidParameterValue"},
+		cerrors.FailedPrecondition: {Status: http.StatusBadRequest, Code: ecprovider.FaultInvalidCacheClusterState},
+	}})
+}
 
+// writeErr writes err as ElastiCache answers it. A typed fault carries its wire
+// code; the message never begins with a code.
+func writeErr(w http.ResponseWriter, err error) {
 	var f awsFaulter
 	if errors.As(err, &f) {
-		awsquery.WriteXMLError(w, faultStatus(f.AWSFault()), f.AWSFault(), msg)
+		awsquery.WriteQueryError(w, Namespace, faultStatus(f.AWSFault()), f.AWSFault(), cerrors.Message(err))
 		return
 	}
 
-	switch {
-	case cerrors.IsNotFound(err):
-		awsquery.WriteXMLError(w, http.StatusNotFound, ecprovider.FaultCacheClusterNotFound, msg)
-	case cerrors.IsAlreadyExists(err):
-		awsquery.WriteXMLError(w, http.StatusBadRequest, ecprovider.FaultCacheClusterAlreadyExists, msg)
-	case cerrors.IsInvalidArgument(err):
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidParameterValue", msg)
-	case cerrors.IsFailedPrecondition(err):
-		awsquery.WriteXMLError(w, http.StatusBadRequest, ecprovider.FaultInvalidCacheClusterState, msg)
-	default:
-		awsquery.WriteXMLError(w, http.StatusInternalServerError, "InternalFailure", msg)
-	}
+	awsquery.WriteQueryCErr(w, Namespace, errorTable(), err)
 }

@@ -258,7 +258,7 @@ func refusedUnderEnforceAuth(w http.ResponseWriter, r *http.Request, action, unt
 		return false
 	}
 
-	awsquery.WriteXMLError(w, http.StatusForbidden, "AccessDenied",
+	awsquery.WriteQueryError(w, Namespace, http.StatusForbidden, "AccessDenied",
 		action+" is not available under --enforce-auth until "+until)
 
 	return true

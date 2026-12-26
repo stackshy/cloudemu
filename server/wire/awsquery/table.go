@@ -1,0 +1,68 @@
+package awsquery
+
+import (
+	"net/http"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire"
+)
+
+// Entry is how a query service answers one error: the HTTP status and the
+// error code. The fault type of the envelope follows from the status.
+type Entry struct {
+	Status int
+	Code   string
+}
+
+// QueryErrors holds the answers every awsQuery service shares. A service
+// replaces the codes its own API reference documents.
+// https://docs.aws.amazon.com/IAM/latest/APIReference/CommonErrors.html
+func QueryErrors() wire.Table[Entry] {
+	return wire.Table[Entry]{Codes: map[cerrors.Code]Entry{
+		cerrors.NotFound:           {http.StatusNotFound, "ResourceNotFound"},
+		cerrors.AlreadyExists:      {http.StatusBadRequest, "AlreadyExists"},
+		cerrors.InvalidArgument:    {http.StatusBadRequest, "ValidationError"},
+		cerrors.FailedPrecondition: {http.StatusBadRequest, "ValidationError"},
+		cerrors.PermissionDenied:   {http.StatusForbidden, "AccessDenied"},
+		cerrors.Throttled:          {http.StatusBadRequest, "Throttling"},
+		cerrors.Internal:           {http.StatusInternalServerError, "InternalFailure"},
+		cerrors.Unimplemented:      {http.StatusBadRequest, "InvalidAction"},
+		cerrors.ResourceExhausted:  {http.StatusBadRequest, "LimitExceeded"},
+		cerrors.Unavailable:        {http.StatusServiceUnavailable, "ServiceUnavailable"},
+		cerrors.Unauthenticated:    {http.StatusForbidden, "InvalidClientTokenId"},
+		cerrors.Aborted:            {http.StatusConflict, "ConcurrentModification"},
+	}}
+}
+
+// EC2Errors holds the EC2 answers. The caller replaces the codes that name a
+// resource type, such as InvalidVpcID.NotFound.
+// https://docs.aws.amazon.com/AWSEC2/latest/APIReference/errors-overview.html
+func EC2Errors() wire.Table[Entry] {
+	return wire.Table[Entry]{Codes: map[cerrors.Code]Entry{
+		cerrors.NotFound:           {http.StatusBadRequest, "InvalidID"},
+		cerrors.AlreadyExists:      {http.StatusBadRequest, "ResourceAlreadyExists"},
+		cerrors.InvalidArgument:    {http.StatusBadRequest, "InvalidParameterValue"},
+		cerrors.FailedPrecondition: {http.StatusBadRequest, "IncorrectState"},
+		cerrors.PermissionDenied:   {http.StatusForbidden, "UnauthorizedOperation"},
+		cerrors.Throttled:          {http.StatusServiceUnavailable, "RequestLimitExceeded"},
+		cerrors.Internal:           {http.StatusInternalServerError, "InternalError"},
+		cerrors.Unimplemented:      {http.StatusBadRequest, "InvalidAction"},
+		cerrors.ResourceExhausted:  {http.StatusBadRequest, "ResourceLimitExceeded"},
+		cerrors.Unavailable:        {http.StatusServiceUnavailable, "Unavailable"},
+		cerrors.Unauthenticated:    {http.StatusUnauthorized, "AuthFailure"},
+		cerrors.Aborted:            {http.StatusBadRequest, "IncorrectState"},
+	}}
+}
+
+// WriteEC2CErr writes the answer errs holds for err as an EC2 error.
+func WriteEC2CErr(w http.ResponseWriter, errs wire.Table[Entry], err error) {
+	e := errs.Resolve(err)
+	WriteEC2Error(w, e.Status, e.Code, cerrors.Message(err))
+}
+
+// WriteQueryCErr writes the answer errs holds for err as an awsQuery error in
+// the service's XML namespace.
+func WriteQueryCErr(w http.ResponseWriter, namespace string, errs wire.Table[Entry], err error) {
+	e := errs.Resolve(err)
+	WriteQueryError(w, namespace, e.Status, e.Code, cerrors.Message(err))
+}

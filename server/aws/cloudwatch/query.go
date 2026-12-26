@@ -14,7 +14,6 @@ import (
 	"strings"
 	"time"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
@@ -849,32 +848,6 @@ func writeQueryResponse(w http.ResponseWriter, root string, result any) {
 	w.Header().Set("Content-Type", "text/xml")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write([]byte(buf.String()))
-}
-
-func writeQueryError(w http.ResponseWriter, status int, code, msg string) {
-	w.Header().Set("Content-Type", "text/xml")
-	w.WriteHeader(status)
-	_, _ = w.Write([]byte(`<?xml version="1.0"?><ErrorResponse xmlns="` + queryNamespace +
-		`"><Error><Type>Sender</Type><Code>` + code + `</Code><Message>` + xmlEscape(msg) +
-		`</Message></Error><RequestId>` + queryRequestID + `</RequestId></ErrorResponse>`))
-}
-
-func writeQueryDriverErr(w http.ResponseWriter, err error) {
-	if we, ok := asWireError(err); ok {
-		writeQueryError(w, we.status, we.code, we.msg)
-		return
-	}
-
-	code, status := "InternalFailure", http.StatusInternalServerError
-
-	switch {
-	case cerrors.IsNotFound(err):
-		code, status = errResourceNotFound, http.StatusNotFound
-	case cerrors.IsInvalidArgument(err):
-		code, status = "InvalidParameterValue", http.StatusBadRequest
-	}
-
-	writeQueryError(w, status, code, err.Error())
 }
 
 func xmlEscape(s string) string {

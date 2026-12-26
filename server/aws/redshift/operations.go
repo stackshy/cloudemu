@@ -199,7 +199,7 @@ func (h *Handler) modifyCluster(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) modifyClusterIamRoles(w http.ResponseWriter, r *http.Request) {
 	mod, ok := h.db.(clusterIAMRoleModifier)
 	if !ok {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidAction", "ModifyClusterIamRoles is not supported")
+		awsquery.WriteQueryError(w, Namespace, http.StatusBadRequest, "InvalidAction", "ModifyClusterIamRoles is not supported")
 		return
 	}
 
@@ -253,7 +253,7 @@ func (h *Handler) deleteCluster(w http.ResponseWriter, r *http.Request) {
 	if !formBool(r.Form.Get("SkipFinalClusterSnapshot")) {
 		finalID = r.Form.Get("FinalClusterSnapshotIdentifier")
 		if finalID == "" {
-			awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidParameterCombination",
+			awsquery.WriteQueryError(w, Namespace, http.StatusBadRequest, "InvalidParameterCombination",
 				"FinalClusterSnapshotIdentifier is required unless SkipFinalClusterSnapshot is true")
 
 			return
@@ -438,7 +438,7 @@ func (h *Handler) describeLoggingStatus(w http.ResponseWriter, r *http.Request) 
 func (h *Handler) pauseCluster(w http.ResponseWriter, r *http.Request) {
 	pauser, ok := h.db.(clusterPauser)
 	if !ok {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidAction", "PauseCluster is not supported")
+		awsquery.WriteQueryError(w, Namespace, http.StatusBadRequest, "InvalidAction", "PauseCluster is not supported")
 		return
 	}
 
@@ -461,7 +461,7 @@ func (h *Handler) pauseCluster(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) resumeCluster(w http.ResponseWriter, r *http.Request) {
 	pauser, ok := h.db.(clusterPauser)
 	if !ok {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidAction", "ResumeCluster is not supported")
+		awsquery.WriteQueryError(w, Namespace, http.StatusBadRequest, "InvalidAction", "ResumeCluster is not supported")
 		return
 	}
 
@@ -483,7 +483,7 @@ func (h *Handler) resumeCluster(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) modifyClusterSnapshot(w http.ResponseWriter, r *http.Request) {
 	mod, ok := h.db.(snapshotModifier)
 	if !ok {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidAction", "ModifyClusterSnapshot is not supported")
+		awsquery.WriteQueryError(w, Namespace, http.StatusBadRequest, "InvalidAction", "ModifyClusterSnapshot is not supported")
 		return
 	}
 

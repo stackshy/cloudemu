@@ -14,11 +14,9 @@
 package elbv2
 
 import (
-	"errors"
 	"net/http"
 	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsauthz"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
@@ -272,37 +270,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "DescribeTargetHealth":
 		h.describeTargetHealth(w, r)
 	default:
-		awsquery.WriteXMLError(w, http.StatusBadRequest,
+		awsquery.WriteQueryError(w, Namespace, http.StatusBadRequest,
 			"InvalidAction", "unknown ELBv2 action: "+action)
-	}
-}
-
-// writeErr maps cloudemu errors to ELBv2 XML error responses. The <Message> is
-// the human-readable text only: real AWS never leaks an internal error-taxonomy
-// name into it, so cerrors.Message strips the canonical code prefix that
-// err.Error() would otherwise prepend (e.g. "NotFound: load balancer ...").
-func writeErr(w http.ResponseWriter, err error) {
-	var coded *lbdriver.CodedError
-	if errors.As(err, &coded) {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, coded.Code, coded.Message)
-		return
-	}
-
-	msg := cerrors.Message(err)
-
-	switch {
-	case cerrors.IsNotFound(err):
-		awsquery.WriteXMLError(w, http.StatusBadRequest, notFoundCode(err), msg)
-	case cerrors.IsAlreadyExists(err):
-		awsquery.WriteXMLError(w, http.StatusBadRequest, duplicateNameCode(err), msg)
-	case cerrors.IsInvalidArgument(err):
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "ValidationError", msg)
-	case cerrors.IsFailedPrecondition(err):
-		awsquery.WriteXMLError(w, http.StatusBadRequest, failedPreconditionCode(err), msg)
-	case cerrors.GetCode(err) == cerrors.ResourceExhausted:
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "TooManyCertificates", msg)
-	default:
-		awsquery.WriteXMLError(w, http.StatusInternalServerError, "InternalFailure", msg)
 	}
 }
 
