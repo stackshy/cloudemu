@@ -13,11 +13,9 @@ import (
 
 // TestServeAPIVersion holds the Azure api-version rows.
 func TestServeAPIVersion(t *testing.T) {
-	d4 := func(symptom string) *servetest.Gap { return &servetest.Gap{Issues: []string{"D4"}, Symptom: symptom} }
-
 	runServeRows(t, []serveRow{
-		{Name: "azure/api-version/missing", Gap: d4("status 200"), Run: azureStorageAccountMissingAPIVersion},
-		{Name: "azure/api-version/too-old", Gap: d4("status 201"), Run: azureTooOldVNetAPIVersion},
+		{Name: "azure/api-version/missing", Run: azureStorageAccountMissingAPIVersion},
+		{Name: "azure/api-version/too-old", Run: azureTooOldVNetAPIVersion},
 		{Name: "azure/api-version/resources-missing", Run: azureResourcesMissingAPIVersion},
 		{Name: "azure/api-version/newer-vnet", Run: azureNewerVNetAPIVersion},
 		{Name: "azure/operations/api-version-location", Run: azurePollURLsCarryAPIVersion},

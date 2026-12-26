@@ -54,7 +54,23 @@ type Route struct {
 	// Auth is the scheme the callers of the route authenticate with. Empty
 	// uses Gates.DefaultAuth.
 	Auth AuthScheme
+	// APIVersion says which api-version an Azure route asks for.
+	APIVersion APIVersionRule
 }
+
+// APIVersionRule says what the api-version query parameter of a request must
+// look like.
+type APIVersionRule uint8
+
+const (
+	// APIVersionUnchecked asks for none.
+	APIVersionUnchecked APIVersionRule = iota
+	// APIVersionDated asks for a date with an optional preview suffix, as every
+	// Azure Resource Manager path does.
+	APIVersionDated
+	// APIVersionPresent asks for any value, as the Key Vault data plane does.
+	APIVersionPresent
+)
 
 // LockRule says whether a management lock can block a request.
 type LockRule uint8
@@ -123,7 +139,7 @@ type ARMType struct {
 }
 
 // ARMRoutes declares one route per resource type of an Azure Resource Manager
-// namespace, each narrowed by owns, with ARM's errors. A type may be nested
+// namespace, each narrowed by owns, with ARM's errors and api-version. A type may be nested
 // (see ARMType).
 func ARMRoutes(namespace string, owns func(*http.Request) bool, types ...string) []Route {
 	routes := make([]Route, 0, len(types))
@@ -131,6 +147,7 @@ func ARMRoutes(namespace string, owns func(*http.Request) bool, types ...string)
 	for _, t := range types {
 		routes = append(routes, Route{
 			Service: namespace, Match: Match{ARM: &ARMType{Namespace: namespace, Type: t}}, Owns: owns, Codec: azurearm.ARM,
+			APIVersion: APIVersionDated,
 		})
 	}
 

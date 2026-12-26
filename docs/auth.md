@@ -35,7 +35,7 @@ Every cloud checks a request in the same order (see [the request pipeline](archi
 | Stage | AWS | Azure | GCP | OCI | Kubernetes |
 |---|---|---|---|---|---|
 | Authenticate | SigV4 | bearer token claims | bearer token | request signature | cluster token |
-| Admit | none | api-version of Resource Manager calls | none | none | none |
+| Admit | none | api-version of Resource Manager and Key Vault calls | none | none | none |
 | Scope | region | subscription, resource group | project | compartment of a list | none |
 | Authorize | IAM policies | not modeled (`D1-def-authz`) | not modeled (`D1-def-authz`) | not modeled (`D1-def-authz`) | not modeled (`D1-def-authz`) |
 | Containers | none | provider registration, resource group | none | none | none |

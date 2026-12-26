@@ -68,16 +68,21 @@ func (*Handler) Routes() []server.Route {
 	return server.WithCodec(azurearm.DataPlane(errorTable("SecretNotFound")), vaultRoutes(pathPrefix, deletedPrefix))
 }
 
-// vaultRoutes declares the data-plane collections under prefixes.
+// vaultRoutes declares the data-plane collections under prefixes. The REST
+// reference marks api-version as required on each of them.
 func vaultRoutes(prefixes ...string) []server.Route {
 	routes := make([]server.Route, 0, 2*len(prefixes)) //nolint:mnd // a host route and a path route per prefix
 
 	for _, p := range prefixes {
 		routes = append(routes,
-			server.Route{Service: vaultProviderName, DataPlane: scope.DataPlaneKeyVault,
-				Match: server.Match{Hosts: vaultHosts(), Template: p + "/**"}},
-			server.Route{Service: vaultProviderName, DataPlane: scope.DataPlaneKeyVault,
-				Match: server.Match{Template: "/{vault}" + p + "/**"}, Owns: ownsVaultPath},
+			server.Route{
+				Service: vaultProviderName, DataPlane: scope.DataPlaneKeyVault, APIVersion: server.APIVersionPresent,
+				Match: server.Match{Hosts: vaultHosts(), Template: p + "/**"},
+			},
+			server.Route{
+				Service: vaultProviderName, DataPlane: scope.DataPlaneKeyVault, APIVersion: server.APIVersionPresent,
+				Match: server.Match{Template: "/{vault}" + p + "/**"}, Owns: ownsVaultPath,
+			},
 		)
 	}
 

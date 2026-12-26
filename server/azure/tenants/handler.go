@@ -40,6 +40,7 @@ func (*Handler) claims(r *http.Request) bool {
 func (h *Handler) Routes() []server.Route {
 	return server.WithCodec(azurearm.ARM, []server.Route{{
 		Service: "Microsoft.Resources", Match: server.Match{Template: basePath, Methods: []string{http.MethodGet}}, Owns: h.claims,
+		APIVersion: server.APIVersionDated,
 	}})
 }
 

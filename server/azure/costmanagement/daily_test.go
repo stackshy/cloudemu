@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
@@ -212,7 +213,8 @@ func TestQueryUsage_MonthlyStaysSingleRow(t *testing.T) {
 		`"dataset":{"granularity":"Monthly","aggregation":{"totalCost":{"name":"Cost","function":"Sum"}}}}`
 
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost,
-		url+"/"+subscriptionScope+"/providers/Microsoft.CostManagement/query", bytes.NewBufferString(body))
+		sdkconfig.WithAPIVersion(url+"/"+subscriptionScope+"/providers/Microsoft.CostManagement/query", "2021-10-01"),
+		bytes.NewBufferString(body))
 	require.NoError(t, err)
 	req.Header.Set("Content-Type", "application/json")
 

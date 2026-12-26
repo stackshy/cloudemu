@@ -674,3 +674,21 @@ func TestEnsureAzureSubscriptionSeedsOn404(t *testing.T) {
 		t.Fatalf("seed Authorization = %q, want Bearer admin-token", f.auth[0])
 	}
 }
+
+// TestWithAPIVersion: a raw Azure request gets the api-version the test names,
+// and a URL that carries one stays as it is.
+func TestWithAPIVersion(t *testing.T) {
+	const v = "2021-04-01"
+
+	for in, want := range map[string]string{
+		"/subscriptions/s":                            "/subscriptions/s?api-version=" + v,
+		"https://127.0.0.1:1/providers?$expand=x":     "https://127.0.0.1:1/providers?$expand=x&api-version=" + v,
+		"/subscriptions/s?api-version=1999-01-01":     "/subscriptions/s?api-version=1999-01-01",
+		"/subscriptions/s?$top=1&api-version=7.4":     "/subscriptions/s?$top=1&api-version=7.4",
+		"/subscriptions/s?old-api-version=1999-01-01": "/subscriptions/s?old-api-version=1999-01-01&api-version=" + v,
+	} {
+		if got := sdkconfig.WithAPIVersion(in, v); got != want {
+			t.Errorf("WithAPIVersion(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

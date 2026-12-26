@@ -200,7 +200,7 @@ func (*Handler) claims(r *http.Request) bool {
 // declared order.
 func (h *Handler) Routes() []server.Route {
 	return server.WithCodec(azurearm.ARM, append(server.ARMRoutes(providerNamespace, h.claims, "deployments"),
-		server.Route{Service: providerNamespace, Owns: h.claims}))
+		server.Route{Service: providerNamespace, Owns: h.claims, APIVersion: server.APIVersionDated}))
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {

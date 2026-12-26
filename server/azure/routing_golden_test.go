@@ -77,6 +77,33 @@ func TestRouteCodecs(t *testing.T) {
 	servetest.CheckCodecs(t, hs)
 }
 
+// TestGuardARMRoutesAskForVersion checks that every ARM route asks for an api-version:
+// each route with an ARM resource type, and the route of each golden row whose
+// path is under an ARM root.
+func TestGuardARMRoutesAskForVersion(t *testing.T) {
+	srv, _, hs := goldenAssemble(t)
+
+	for _, h := range hs {
+		for _, route := range h.Routes() {
+			if route.Match.ARM != nil && route.APIVersion != server.APIVersionDated {
+				t.Errorf("%T: the route of %s has no APIVersion: server.APIVersionDated", h, route.Service)
+			}
+		}
+	}
+
+	rows, err := servetest.ReadRoutingGolden("testdata/routing_golden.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, row := range rows {
+		r := row.Request()
+		if _, route, h := srv.Resolve(r); route != nil && isARMPath(r.URL.Path) && route.APIVersion != server.APIVersionDated {
+			t.Errorf("%s: %T serves an ARM path on a route without APIVersion: server.APIVersionDated", row.Name(), h)
+		}
+	}
+}
+
 // Marker bodies of the seeded same-name storage.
 const (
 	markerAccount = "account"

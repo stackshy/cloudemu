@@ -105,7 +105,9 @@ func (h *ResourcesHandler) claims(r *http.Request) bool {
 // keywords compare case-insensitively, so the route is a shape the router
 // tries in declared order.
 func (h *ResourcesHandler) Routes() []server.Route {
-	return server.WithCodec(azurearm.ARM, []server.Route{{Service: "Microsoft.Resources", Owns: h.claims}})
+	return server.WithCodec(azurearm.ARM, []server.Route{{
+		Service: "Microsoft.Resources", Owns: h.claims, APIVersion: server.APIVersionDated,
+	}})
 }
 
 func (h *ResourcesHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {

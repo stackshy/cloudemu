@@ -254,7 +254,9 @@ func (h *Handler) claims(r *http.Request) bool {
 // scope. They sit beside the resource paths of every namespace, so the route
 // is a shape the router tries in declared order.
 func (h *Handler) Routes() []server.Route {
-	return server.WithCodec(azurearm.ARM, []server.Route{{Service: "Microsoft.Resources", Owns: h.claims}})
+	return server.WithCodec(azurearm.ARM, []server.Route{{
+		Service: "Microsoft.Resources", Owns: h.claims, APIVersion: server.APIVersionDated,
+	}})
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {

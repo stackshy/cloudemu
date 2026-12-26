@@ -21,6 +21,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -108,7 +109,7 @@ func do(t *testing.T, method, url string, body any) map[string]any {
 		rdr = bytes.NewReader(b)
 	}
 
-	req, err := http.NewRequest(method, url, rdr)
+	req, err := http.NewRequest(method, sdkconfig.WithAPIVersion(url, "2025-06-01"), rdr)
 	require.NoError(t, err)
 	req.Header.Set("Content-Type", "application/json")
 
@@ -234,7 +235,7 @@ func TestDeploymentsAndChildren(t *testing.T) {
 func TestAccountNotFound(t *testing.T) {
 	url := newServer(t)
 
-	req, _ := http.NewRequest(http.MethodGet, url+base()+"/ghost", nil)
+	req, _ := http.NewRequest(http.MethodGet, sdkconfig.WithAPIVersion(url+base()+"/ghost", "2025-06-01"), nil)
 	resp, err := http.DefaultClient.Do(req)
 	require.NoError(t, err)
 	defer resp.Body.Close()

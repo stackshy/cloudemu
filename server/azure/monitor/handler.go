@@ -108,6 +108,7 @@ func (h *Handler) Routes() []server.Route {
 	for _, st := range types {
 		routes = append(routes, server.Route{
 			Service: st.armNS, Match: server.Match{ARM: &server.ARMType{Namespace: st.armNS, Type: st.typ}}, Owns: h.claims,
+			APIVersion: server.APIVersionDated,
 		})
 	}
 

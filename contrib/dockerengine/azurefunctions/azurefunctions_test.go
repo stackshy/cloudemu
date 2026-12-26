@@ -86,7 +86,7 @@ func TestAzureFunctionsE2E(t *testing.T) {
 
 	// 2. Deploy the code (Kudu zipdeploy PUT of the real app zip). This drives the
 	//    engine's Deploy: extract the zip, start the host container, wait READY.
-	doAzureReq(t, client, ts.URL, http.MethodPut, siteURL+"/extensions/zipdeploy",
+	doAzureReq(t, client, ts.URL, http.MethodPut, siteURL+"/extensions/zipdeploy"+apiVer,
 		bytes.NewReader(functionAppZip(t)), http.StatusOK)
 
 	// 3. Invoke the function through the modeled invoke path with {"n":21}.
