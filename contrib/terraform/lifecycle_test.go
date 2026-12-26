@@ -135,6 +135,7 @@ func lifecycleRows() []lifecycleRow {
 		{Name: "azure-containers-events", Leg: legAzure, Backends: serve},
 		{Name: "azure-core", Leg: legAzure, Backends: serve},
 		{Name: "azure-cosmosdb", Leg: legAzure, Backends: serve},
+		{Name: "azure-deployment", Leg: legAzure, Backends: serve},
 		{Name: "azure-disk", Leg: legAzure, Backends: serve, Steps: stepsWithoutImport()},
 		{Name: "azure-eventhub", Leg: legAzure, Backends: serve},
 		{Name: "azure-synapse", Leg: legAzure, Backends: serve},
