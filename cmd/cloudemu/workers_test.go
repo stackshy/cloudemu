@@ -19,6 +19,7 @@ import (
 	awseb "github.com/aws/aws-sdk-go-v2/service/eventbridge"
 	ebtypes "github.com/aws/aws-sdk-go-v2/service/eventbridge/types"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"google.golang.org/api/pubsub/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
@@ -61,6 +62,11 @@ func TestServeWorkers(t *testing.T) {
 				servetest.WithFlags("--tick-interval", "0", "--k8s-progression"),
 			},
 			Run: serveK8sTicksIndependent,
+		},
+		{
+			Name: "gcp/pubsub/push-after-reset", Leg: servetest.LegGCP,
+			Gap: &servetest.Gap{Issues: []string{"I1"}, Symptom: "delivery after reset"},
+			Run: pubsubPushAfterReset,
 		},
 	})
 }
@@ -293,6 +299,78 @@ func serveWorkersFullQueueCountsDrops(t *testing.T, inst *servetest.Instance) er
 	return sink.checkPeak()
 }
 
+// Pub/Sub push row: the messages one publish sends and how long the endpoint
+// holds each.
+const (
+	pushTopic    = "projects/" + gcpProject + "/topics/push-reset"
+	pushSub      = "projects/" + gcpProject + "/subscriptions/push-reset-sub"
+	pushMessages = 40
+)
+
+// pubsubPushAfterReset pushes to an endpoint on 127.0.0.1: the first message
+// arrives. A second publish has most of its messages waiting when
+// /_cloudemu/reset runs, and none of them reaches the endpoint after it.
+func pubsubPushAfterReset(t *testing.T, inst *servetest.Instance) error {
+	inst.SkipInDocker(t, "the push endpoint listens on the test's 127.0.0.1")
+
+	ctx := t.Context()
+	sink := newSlowSink(t, sinkHoldShort)
+
+	svc, err := pubsub.NewService(ctx, gcpOpts(inst, "/")...)
+	if err != nil {
+		return err
+	}
+
+	if _, err := svc.Projects.Topics.Create(pushTopic, &pubsub.Topic{}).Context(ctx).Do(); err != nil {
+		return fmt.Errorf("create topic: %w", err)
+	}
+
+	if _, err := svc.Projects.Subscriptions.Create(pushSub, &pubsub.Subscription{
+		Topic: pushTopic, PushConfig: &pubsub.PushConfig{PushEndpoint: sink.url()},
+	}).Context(ctx).Do(); err != nil {
+		return fmt.Errorf("create push subscription: %w", err)
+	}
+
+	if err := pubsubPublish(ctx, svc, pushTopic, "first"); err != nil {
+		return fmt.Errorf("publish: %w", err)
+	}
+
+	if err := sink.waitArrival(firstArrivalWait); err != nil {
+		return err
+	}
+
+	backlog := &pubsub.PublishRequest{}
+	for range pushMessages {
+		backlog.Messages = append(backlog.Messages, &pubsub.PubsubMessage{Data: "YmFja2xvZw=="})
+	}
+
+	since := time.Now()
+
+	// The publish may still run when the reset comes, so its answer is not checked.
+	var wg sync.WaitGroup
+	defer wg.Wait()
+
+	wg.Go(func() { _, _ = svc.Projects.Topics.Publish(pushTopic, backlog).Context(ctx).Do() })
+
+	if err := sink.waitArrivalSince(since, firstArrivalWait); err != nil {
+		return err
+	}
+
+	if err := inst.Admin().Reset(ctx); err != nil {
+		return fmt.Errorf("reset: %w", err)
+	}
+
+	resetAt := time.Now()
+
+	time.Sleep(afterResetWait)
+
+	if n := sink.arrivedAfter(resetAt.Add(resetGrace)); n > 0 {
+		return fmt.Errorf("%w: delivery after reset: %d messages reached the endpoint", errUnexpected, n)
+	}
+
+	return nil
+}
+
 // failedInvocations sums the AWS/Events FailedInvocations metric of the rules.
 func failedInvocations(ctx context.Context, inst *servetest.Instance, rules ...string) (float64, error) {
 	cw := awscw.NewFromConfig(sdkconfig.AWS(inst.URL[servetest.AWS], "us-east-1", "test", "test", ""))
@@ -400,7 +478,7 @@ func putWorkerEvents(ctx context.Context, eb *awseb.Client, n int) error {
 	return nil
 }
 
-// slowSink is an API destination endpoint on 127.0.0.1 that holds every call
+// slowSink is a user endpoint on 127.0.0.1 that holds every call
 // for hold, or until the caller gives up. It records when each call arrived
 // and the most calls it had open at once.
 type slowSink struct {
@@ -468,7 +546,7 @@ func (s *slowSink) waitArrivalSince(since time.Time, limit time.Duration) error 
 		}
 	}
 
-	return fmt.Errorf("%w: no API destination call reached the sink within %v", errUnexpected, limit)
+	return fmt.Errorf("%w: no call reached the sink within %v", errUnexpected, limit)
 }
 
 // waitIdle waits up to limit for the sink to have no open call and returns
