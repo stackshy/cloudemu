@@ -11,15 +11,13 @@ import (
 	"net/http"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	armdeployprov "github.com/stackshy/cloudemu/v2/providers/azure/armdeployments"
-	"github.com/stackshy/cloudemu/v2/providers/azure/handlerstate"
 	insightsprov "github.com/stackshy/cloudemu/v2/providers/azure/insights"
 	aiprov "github.com/stackshy/cloudemu/v2/providers/azure/insightscomponents"
 	lockprov "github.com/stackshy/cloudemu/v2/providers/azure/managementlocks"
 	"github.com/stackshy/cloudemu/v2/providers/azure/predefinedtags"
 	"github.com/stackshy/cloudemu/v2/providers/azure/rpregistration"
-	"github.com/stackshy/cloudemu/v2/providers/azure/tagsatscope"
-	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/azure/aad"
 	"github.com/stackshy/cloudemu/v2/server/azure/acr"
@@ -172,7 +170,9 @@ type Drivers struct {
 	// TableStorage serves the Azure Table Storage data-plane REST API against
 	// the tablestorage driver.
 	TableStorage tabledriver.TableStorage
-	CosmosDB     dbdriver.Database
+	// CosmosDB must also carry the Cosmos resource state (cosmosdb.Store), as
+	// the provider's CosmosDB does; a driver without it is not served.
+	CosmosDB dbdriver.Database
 	// ManagedCassandra serves Microsoft.DocumentDB/cassandraClusters (Azure
 	// Managed Instance for Apache Cassandra) via the ARM protocol.
 	ManagedCassandra mcdriver.ManagedCassandra
@@ -210,7 +210,7 @@ type Drivers struct {
 	// (alerts, action groups, autoscale, query rules, data collection rules, web
 	// tests, solutions) and diagnostic settings. Nil gives a private one.
 	Insights  *insightsprov.Mock
-	ScopeTags ScopeTagStore
+	ScopeTags tagssrv.Store
 	// PredefinedTags holds the subscription's predefined tag names and values
 	// (PUT/DELETE tagNames). Nil gives the handler a private store.
 	PredefinedTags *predefinedtags.Mock
@@ -220,7 +220,7 @@ type Drivers struct {
 	// HandlerState persists the state of the handlers with no driver of their own
 	// (Kusto, diagnostic settings, Event Grid system topics and domains, alerts).
 	// Nil leaves that state in memory only.
-	HandlerState *handlerstate.Mock
+	HandlerState HandlerStateStore
 	// ARMDeployments holds Microsoft.Resources/deployments records; nil gives the
 	// deployments handler a private, unpersisted store.
 	ARMDeployments *armdeployprov.Mock
@@ -342,7 +342,7 @@ type Drivers struct {
 	// shared with awsserver.Drivers.K8sAPI and gcpserver.Drivers.K8sAPI so a
 	// kubeconfig issued by any provider's control plane (EKS/AKS/GKE) reaches
 	// the same backend. Leave nil to disable Kubernetes data-plane support.
-	K8sAPI *kubernetes.APIServer
+	K8sAPI k8sserver.API
 	// ResourceGroups stores ARM resource groups. Leave nil for a private
 	// in-memory store that is not part of any snapshot.
 	ResourceGroups resourcegroups.Store
@@ -387,13 +387,10 @@ type Drivers struct {
 // verifying an account always sees a well-formed tenant GUID.
 const defaultTenantID = "11111111-1111-1111-1111-111111111111"
 
-// ScopeTagStore is the tags-at-scope store as the server uses it: the tags
-// handler's reads and writes, plus the move and delete cascades. The
-// provider's *tagsatscope.API satisfies it.
-type ScopeTagStore interface {
-	tagssrv.Store
-	MoveTree(mv scope.Move)
-	EvictTree(id string)
+// HandlerStateStore keeps the state of the wire handlers in the provider's
+// snapshot. The provider's *handlerstate.Mock satisfies it.
+type HandlerStateStore interface {
+	Register(name string, p snapshot.Persister) error
 }
 
 // New returns a server that speaks the Azure ARM JSON wire protocol for every
@@ -433,7 +430,7 @@ func assemble(d Drivers) http.Handler {
 	hs, wired := handlers(d)
 	providersHandler, rgHandler, locksHandler := wired.providers, wired.rg, wired.locks
 	tagsHandler, deploymentsHandler, iamHandler := wired.tags, wired.deployments, wired.iam
-	routed, scopeTags := wired.routed, wired.scopeTags
+	routed := wired.routed
 
 	// Pre-dispatch chokepoint. Two hooks share the single slot, composed so both
 	// run before handler matching (and before the unmodeled-property overlay
@@ -485,15 +482,13 @@ func assemble(d Drivers) http.Handler {
 	// unmodeled properties, its management locks and its scope tags.
 	rgHandler.SetMoveObserver(func(mv scope.Move) {
 		overlay.moveTree(mv)
-		scopeTags.MoveTree(mv)
 
 		for _, k := range wired.rekeyers {
 			k.MoveTree(mv)
 		}
 	})
 
-	router := echoUnmodeledProperties(ops, overlay,
-		append([]treeEvicter{scopeTags}, wired.evicters...), wired.observers)
+	router := echoUnmodeledProperties(ops, overlay, wired.evicters, wired.observers)
 
 	// The Tags API reads and writes resource and resource-group tags on the
 	// resource itself, through the full router so locks and overlays apply.
@@ -528,7 +523,6 @@ type wiring struct {
 	deployments *deploymentssrv.Handler
 	iam         *iam.Handler
 	routed      []interface{ SetRouter(router http.Handler) }
-	scopeTags   ScopeTagStore
 	hooks
 }
 
@@ -971,13 +965,10 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 	// /providers/Microsoft.Resources/tags/default is disjoint from the
 	// resource-group paths above and the Microsoft.ResourceGraph/generic-resources
 	// listings, so registration order is unconstrained.
-	scopeTags := d.ScopeTags
-	if scopeTags == nil {
-		scopeTags = tagsatscope.New()
-	}
-
-	tagsHandler := tagssrv.New(scopeTags)
+	tagsHandler := tagssrv.New(d.ScopeTags)
 	hs = append(hs, joined.purging(tagsHandler))
+	joined.evicters = append(joined.evicters, tagsHandler)
+	joined.rekeyers = append(joined.rekeyers, tagsHandler)
 
 	// ARM deployments (Microsoft.Resources/deployments) at resource-group and subscription scope.
 	// The path is disjoint from every other handler's; deployed resources are
@@ -1027,8 +1018,8 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 
 	// Cosmos DB matches on /dbs/* paths; register before the catch-all
 	// blob handler.
-	if d.CosmosDB != nil {
-		cosmosDataPlane := cosmosdb.New(d.CosmosDB)
+	if cosmosDB, ok := d.CosmosDB.(cosmosdb.Store); ok {
+		cosmosDataPlane := cosmosdb.New(cosmosDB)
 		hs = append(hs, cosmosDataPlane)
 		// Cosmos SQL-API ARM control plane (sqlDatabases / containers /
 		// throughputSettings). Shares cosmosDataPlane's state so a control-plane
@@ -1050,7 +1041,7 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 		// managedcassandra (cassandraClusters), so order is unconstrained. Account
 		// DELETE is delegated to the data-plane handler so the account is torn
 		// down fully (tables, attributes and data-plane bookkeeping).
-		hs = append(hs, joined.purging(cosmosaccount.New(d.CosmosDB, cosmosDataPlane)))
+		hs = append(hs, joined.purging(cosmosaccount.New(cosmosDB, cosmosDataPlane)))
 	}
 
 	// Managed Cassandra matches ARM Microsoft.DocumentDB/cassandraClusters paths
@@ -1564,7 +1555,6 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 		deployments: deploymentsHandler,
 		iam:         iamHandler,
 		routed:      routed,
-		scopeTags:   scopeTags,
 		hooks:       joined,
 	}
 }
@@ -1629,7 +1619,7 @@ func databricksDataPlane(d *Drivers) []server.Handler {
 // persistHandlerState registers h with the handler-state store so a snapshot
 // carries its state. A nil store leaves h in memory only; a restore that cannot
 // be applied leaves h empty rather than failing server construction.
-func persistHandlerState(store *handlerstate.Mock, name string, h handlerstate.Persister) {
+func persistHandlerState(store HandlerStateStore, name string, h snapshot.Persister) {
 	if store == nil {
 		return
 	}

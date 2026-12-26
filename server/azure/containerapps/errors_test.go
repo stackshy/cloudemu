@@ -7,8 +7,8 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
-	"github.com/stackshy/cloudemu/v2/providers/azure/containerapps"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/containerapps/driver"
 )
 
 var updateErrorsGolden = flag.Bool("update", false, "rewrite testdata/errors.golden from what today's error writers answer")
@@ -48,9 +48,9 @@ func TestErrorsGolden(t *testing.T) {
 	})
 	codes("writePutErr", func(w http.ResponseWriter, r *http.Request, err error) { writePutErr(w, err) })
 	reason("writeEnvironmentErr containerapps.ErrLocationMismatch", func(w http.ResponseWriter, r *http.Request) {
-		writeEnvironmentErr(w, containerapps.ErrLocationMismatch)
+		writeEnvironmentErr(w, driver.ErrLocationMismatch)
 	})
-	reason("writePutErr containerapps.ErrLocationMismatch", func(w http.ResponseWriter, r *http.Request) { writePutErr(w, containerapps.ErrLocationMismatch) })
+	reason("writePutErr containerapps.ErrLocationMismatch", func(w http.ResponseWriter, r *http.Request) { writePutErr(w, driver.ErrLocationMismatch) })
 	pair("azurearm.WriteError 400 InvalidPath", func(w http.ResponseWriter, r *http.Request) {
 		azurearm.WriteError(w, 400, "InvalidPath", servetest.ErrorGoldenMessage)
 	})

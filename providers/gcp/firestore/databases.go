@@ -16,6 +16,8 @@ func databaseKey(project, database string) string { return project + tableSep + 
 
 // RegisterDatabase records that a named database was created through the admin
 // API, so the data plane serves it.
+//
+//cloudemu:nointercept the Firestore admin handler records its database here; not a database driver call
 func (m *Mock) RegisterDatabase(project, database string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -45,6 +47,8 @@ func (m *Mock) DropDatabase(project, database string) {
 
 // DatabaseExists reports whether the data plane may serve a database. The
 // (default) database always exists; a named one must have been created.
+//
+//cloudemu:nointercept a lookup of the data plane; not a database driver call
 func (m *Mock) DatabaseExists(project, database string) bool {
 	if database == defaultDatabaseID {
 		return true

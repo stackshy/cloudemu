@@ -7,6 +7,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/services/containerapps/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
@@ -36,38 +37,40 @@ func (a *API) ActivateRevision(ctx context.Context, sub string, rg string, appNa
 		func(ctx context.Context) error { return a.Mock.ActivateRevision(ctx, sub, rg, appName, revName) })
 }
 
-func (a *API) CreateOrUpdateApp(ctx context.Context, sub string, rg string, name string, in *AppInput) (ContainerApp, bool, error) {
+func (a *API) CreateOrUpdateApp(ctx context.Context, sub string, rg string, name string, in *driver.AppInput) (driver.ContainerApp, bool, error) {
 	if a.chain == nil {
 		return a.Mock.CreateOrUpdateApp(ctx, sub, rg, name, in)
 	}
 
 	return intercept.Call2(ctx, a.chain, config.Op{Service: "containerapps", Native: a.native, Operation: "CreateOrUpdateApp", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name, "in": in} },
-		func(ctx context.Context) (ContainerApp, bool, error) {
+		func(ctx context.Context) (driver.ContainerApp, bool, error) {
 			return a.Mock.CreateOrUpdateApp(ctx, sub, rg, name, in)
 		})
 }
 
-func (a *API) CreateOrUpdateEnvironment(ctx context.Context, sub string, rg string, name string, in EnvironmentInput) (Environment, bool, error) {
+func (a *API) CreateOrUpdateEnvironment(ctx context.Context, sub string, rg string, name string, in driver.EnvironmentInput) (driver.Environment, bool, error) {
 	if a.chain == nil {
 		return a.Mock.CreateOrUpdateEnvironment(ctx, sub, rg, name, in)
 	}
 
 	return intercept.Call2(ctx, a.chain, config.Op{Service: "containerapps", Native: a.native, Operation: "CreateOrUpdateEnvironment", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name, "in": in} },
-		func(ctx context.Context) (Environment, bool, error) {
+		func(ctx context.Context) (driver.Environment, bool, error) {
 			return a.Mock.CreateOrUpdateEnvironment(ctx, sub, rg, name, in)
 		})
 }
 
-func (a *API) CreateOrUpdateJob(ctx context.Context, sub string, rg string, name string, in *JobInput) (Job, bool, error) {
+func (a *API) CreateOrUpdateJob(ctx context.Context, sub string, rg string, name string, in *driver.JobInput) (driver.Job, bool, error) {
 	if a.chain == nil {
 		return a.Mock.CreateOrUpdateJob(ctx, sub, rg, name, in)
 	}
 
 	return intercept.Call2(ctx, a.chain, config.Op{Service: "containerapps", Native: a.native, Operation: "CreateOrUpdateJob", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name, "in": in} },
-		func(ctx context.Context) (Job, bool, error) { return a.Mock.CreateOrUpdateJob(ctx, sub, rg, name, in) })
+		func(ctx context.Context) (driver.Job, bool, error) {
+			return a.Mock.CreateOrUpdateJob(ctx, sub, rg, name, in)
+		})
 }
 
 func (a *API) DeactivateRevision(ctx context.Context, sub string, rg string, appName string, revName string) error {
@@ -132,89 +135,93 @@ func (a *API) DeleteJob(ctx context.Context, sub string, rg string, name string)
 		func(ctx context.Context) (bool, error) { return a.Mock.DeleteJob(ctx, sub, rg, name) })
 }
 
-func (a *API) DiscoverApps(ctx context.Context) ([]ContainerApp, error) {
+func (a *API) DiscoverApps(ctx context.Context) ([]driver.ContainerApp, error) {
 	if a.chain == nil {
 		return a.Mock.DiscoverApps(ctx)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "containerapps", Native: a.native, Operation: "DiscoverApps", CanFail: true},
 		nil,
-		func(ctx context.Context) ([]ContainerApp, error) { return a.Mock.DiscoverApps(ctx) })
+		func(ctx context.Context) ([]driver.ContainerApp, error) { return a.Mock.DiscoverApps(ctx) })
 }
 
-func (a *API) DiscoverEnvironments(ctx context.Context) ([]Environment, error) {
+func (a *API) DiscoverEnvironments(ctx context.Context) ([]driver.Environment, error) {
 	if a.chain == nil {
 		return a.Mock.DiscoverEnvironments(ctx)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "containerapps", Native: a.native, Operation: "DiscoverEnvironments", CanFail: true},
 		nil,
-		func(ctx context.Context) ([]Environment, error) { return a.Mock.DiscoverEnvironments(ctx) })
+		func(ctx context.Context) ([]driver.Environment, error) { return a.Mock.DiscoverEnvironments(ctx) })
 }
 
-func (a *API) DiscoverJobs(ctx context.Context) ([]Job, error) {
+func (a *API) DiscoverJobs(ctx context.Context) ([]driver.Job, error) {
 	if a.chain == nil {
 		return a.Mock.DiscoverJobs(ctx)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "containerapps", Native: a.native, Operation: "DiscoverJobs", CanFail: true},
 		nil,
-		func(ctx context.Context) ([]Job, error) { return a.Mock.DiscoverJobs(ctx) })
+		func(ctx context.Context) ([]driver.Job, error) { return a.Mock.DiscoverJobs(ctx) })
 }
 
-func (a *API) GetApp(ctx context.Context, sub string, rg string, name string) (ContainerApp, error) {
+func (a *API) GetApp(ctx context.Context, sub string, rg string, name string) (driver.ContainerApp, error) {
 	if a.chain == nil {
 		return a.Mock.GetApp(ctx, sub, rg, name)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "containerapps", Native: a.native, Operation: "GetApp", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name} },
-		func(ctx context.Context) (ContainerApp, error) { return a.Mock.GetApp(ctx, sub, rg, name) })
+		func(ctx context.Context) (driver.ContainerApp, error) { return a.Mock.GetApp(ctx, sub, rg, name) })
 }
 
-func (a *API) GetDaprComponent(ctx context.Context, sub string, rg string, env string, name string) (DaprComponent, error) {
+func (a *API) GetDaprComponent(ctx context.Context, sub string, rg string, env string, name string) (driver.DaprComponent, error) {
 	if a.chain == nil {
 		return a.Mock.GetDaprComponent(ctx, sub, rg, env, name)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "containerapps", Native: a.native, Operation: "GetDaprComponent", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "env": env, "name": name} },
-		func(ctx context.Context) (DaprComponent, error) {
+		func(ctx context.Context) (driver.DaprComponent, error) {
 			return a.Mock.GetDaprComponent(ctx, sub, rg, env, name)
 		})
 }
 
-func (a *API) GetEnvStorage(ctx context.Context, sub string, rg string, env string, name string) (EnvStorage, error) {
+func (a *API) GetEnvStorage(ctx context.Context, sub string, rg string, env string, name string) (driver.EnvStorage, error) {
 	if a.chain == nil {
 		return a.Mock.GetEnvStorage(ctx, sub, rg, env, name)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "containerapps", Native: a.native, Operation: "GetEnvStorage", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "env": env, "name": name} },
-		func(ctx context.Context) (EnvStorage, error) { return a.Mock.GetEnvStorage(ctx, sub, rg, env, name) })
+		func(ctx context.Context) (driver.EnvStorage, error) {
+			return a.Mock.GetEnvStorage(ctx, sub, rg, env, name)
+		})
 }
 
-func (a *API) GetEnvironment(ctx context.Context, sub string, rg string, name string) (Environment, error) {
+func (a *API) GetEnvironment(ctx context.Context, sub string, rg string, name string) (driver.Environment, error) {
 	if a.chain == nil {
 		return a.Mock.GetEnvironment(ctx, sub, rg, name)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "containerapps", Native: a.native, Operation: "GetEnvironment", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name} },
-		func(ctx context.Context) (Environment, error) { return a.Mock.GetEnvironment(ctx, sub, rg, name) })
+		func(ctx context.Context) (driver.Environment, error) {
+			return a.Mock.GetEnvironment(ctx, sub, rg, name)
+		})
 }
 
-func (a *API) GetJob(ctx context.Context, sub string, rg string, name string) (Job, error) {
+func (a *API) GetJob(ctx context.Context, sub string, rg string, name string) (driver.Job, error) {
 	if a.chain == nil {
 		return a.Mock.GetJob(ctx, sub, rg, name)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "containerapps", Native: a.native, Operation: "GetJob", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name} },
-		func(ctx context.Context) (Job, error) { return a.Mock.GetJob(ctx, sub, rg, name) })
+		func(ctx context.Context) (driver.Job, error) { return a.Mock.GetJob(ctx, sub, rg, name) })
 }
 
-func (a *API) GetJobExecution(ctx context.Context, sub string, rg string, name string, execution string) (JobExecution, error) {
+func (a *API) GetJobExecution(ctx context.Context, sub string, rg string, name string, execution string) (driver.JobExecution, error) {
 	if a.chain == nil {
 		return a.Mock.GetJobExecution(ctx, sub, rg, name, execution)
 	}
@@ -223,12 +230,12 @@ func (a *API) GetJobExecution(ctx context.Context, sub string, rg string, name s
 		func() map[string]any {
 			return map[string]any{"sub": sub, "rg": rg, "name": name, "execution": execution}
 		},
-		func(ctx context.Context) (JobExecution, error) {
+		func(ctx context.Context) (driver.JobExecution, error) {
 			return a.Mock.GetJobExecution(ctx, sub, rg, name, execution)
 		})
 }
 
-func (a *API) GetRevision(ctx context.Context, sub string, rg string, appName string, revName string) (Revision, error) {
+func (a *API) GetRevision(ctx context.Context, sub string, rg string, appName string, revName string) (driver.Revision, error) {
 	if a.chain == nil {
 		return a.Mock.GetRevision(ctx, sub, rg, appName, revName)
 	}
@@ -237,133 +244,149 @@ func (a *API) GetRevision(ctx context.Context, sub string, rg string, appName st
 		func() map[string]any {
 			return map[string]any{"sub": sub, "rg": rg, "appName": appName, "revName": revName}
 		},
-		func(ctx context.Context) (Revision, error) { return a.Mock.GetRevision(ctx, sub, rg, appName, revName) })
+		func(ctx context.Context) (driver.Revision, error) {
+			return a.Mock.GetRevision(ctx, sub, rg, appName, revName)
+		})
 }
 
-func (a *API) ListAppSecrets(ctx context.Context, sub string, rg string, name string) ([]AppSecret, error) {
+func (a *API) ListAppSecrets(ctx context.Context, sub string, rg string, name string) ([]driver.AppSecret, error) {
 	if a.chain == nil {
 		return a.Mock.ListAppSecrets(ctx, sub, rg, name)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "containerapps", Native: a.native, Operation: "ListAppSecrets", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name} },
-		func(ctx context.Context) ([]AppSecret, error) { return a.Mock.ListAppSecrets(ctx, sub, rg, name) })
+		func(ctx context.Context) ([]driver.AppSecret, error) {
+			return a.Mock.ListAppSecrets(ctx, sub, rg, name)
+		})
 }
 
-func (a *API) ListAppsByResourceGroup(ctx context.Context, sub string, rg string) ([]ContainerApp, error) {
+func (a *API) ListAppsByResourceGroup(ctx context.Context, sub string, rg string) ([]driver.ContainerApp, error) {
 	if a.chain == nil {
 		return a.Mock.ListAppsByResourceGroup(ctx, sub, rg)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "containerapps", Native: a.native, Operation: "ListAppsByResourceGroup", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg} },
-		func(ctx context.Context) ([]ContainerApp, error) { return a.Mock.ListAppsByResourceGroup(ctx, sub, rg) })
+		func(ctx context.Context) ([]driver.ContainerApp, error) {
+			return a.Mock.ListAppsByResourceGroup(ctx, sub, rg)
+		})
 }
 
-func (a *API) ListAppsBySubscription(ctx context.Context, sub string) ([]ContainerApp, error) {
+func (a *API) ListAppsBySubscription(ctx context.Context, sub string) ([]driver.ContainerApp, error) {
 	if a.chain == nil {
 		return a.Mock.ListAppsBySubscription(ctx, sub)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "containerapps", Native: a.native, Operation: "ListAppsBySubscription", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub} },
-		func(ctx context.Context) ([]ContainerApp, error) { return a.Mock.ListAppsBySubscription(ctx, sub) })
+		func(ctx context.Context) ([]driver.ContainerApp, error) {
+			return a.Mock.ListAppsBySubscription(ctx, sub)
+		})
 }
 
-func (a *API) ListDaprComponents(ctx context.Context, sub string, rg string, env string) ([]DaprComponent, error) {
+func (a *API) ListDaprComponents(ctx context.Context, sub string, rg string, env string) ([]driver.DaprComponent, error) {
 	if a.chain == nil {
 		return a.Mock.ListDaprComponents(ctx, sub, rg, env)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "containerapps", Native: a.native, Operation: "ListDaprComponents", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "env": env} },
-		func(ctx context.Context) ([]DaprComponent, error) {
+		func(ctx context.Context) ([]driver.DaprComponent, error) {
 			return a.Mock.ListDaprComponents(ctx, sub, rg, env)
 		})
 }
 
-func (a *API) ListEnvStorages(ctx context.Context, sub string, rg string, env string) ([]EnvStorage, error) {
+func (a *API) ListEnvStorages(ctx context.Context, sub string, rg string, env string) ([]driver.EnvStorage, error) {
 	if a.chain == nil {
 		return a.Mock.ListEnvStorages(ctx, sub, rg, env)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "containerapps", Native: a.native, Operation: "ListEnvStorages", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "env": env} },
-		func(ctx context.Context) ([]EnvStorage, error) { return a.Mock.ListEnvStorages(ctx, sub, rg, env) })
+		func(ctx context.Context) ([]driver.EnvStorage, error) {
+			return a.Mock.ListEnvStorages(ctx, sub, rg, env)
+		})
 }
 
-func (a *API) ListEnvironmentsByResourceGroup(ctx context.Context, sub string, rg string) ([]Environment, error) {
+func (a *API) ListEnvironmentsByResourceGroup(ctx context.Context, sub string, rg string) ([]driver.Environment, error) {
 	if a.chain == nil {
 		return a.Mock.ListEnvironmentsByResourceGroup(ctx, sub, rg)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "containerapps", Native: a.native, Operation: "ListEnvironmentsByResourceGroup", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg} },
-		func(ctx context.Context) ([]Environment, error) {
+		func(ctx context.Context) ([]driver.Environment, error) {
 			return a.Mock.ListEnvironmentsByResourceGroup(ctx, sub, rg)
 		})
 }
 
-func (a *API) ListEnvironmentsBySubscription(ctx context.Context, sub string) ([]Environment, error) {
+func (a *API) ListEnvironmentsBySubscription(ctx context.Context, sub string) ([]driver.Environment, error) {
 	if a.chain == nil {
 		return a.Mock.ListEnvironmentsBySubscription(ctx, sub)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "containerapps", Native: a.native, Operation: "ListEnvironmentsBySubscription", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub} },
-		func(ctx context.Context) ([]Environment, error) {
+		func(ctx context.Context) ([]driver.Environment, error) {
 			return a.Mock.ListEnvironmentsBySubscription(ctx, sub)
 		})
 }
 
-func (a *API) ListJobExecutions(ctx context.Context, sub string, rg string, name string) ([]JobExecution, error) {
+func (a *API) ListJobExecutions(ctx context.Context, sub string, rg string, name string) ([]driver.JobExecution, error) {
 	if a.chain == nil {
 		return a.Mock.ListJobExecutions(ctx, sub, rg, name)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "containerapps", Native: a.native, Operation: "ListJobExecutions", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name} },
-		func(ctx context.Context) ([]JobExecution, error) { return a.Mock.ListJobExecutions(ctx, sub, rg, name) })
+		func(ctx context.Context) ([]driver.JobExecution, error) {
+			return a.Mock.ListJobExecutions(ctx, sub, rg, name)
+		})
 }
 
-func (a *API) ListJobSecrets(ctx context.Context, sub string, rg string, name string) ([]AppSecret, error) {
+func (a *API) ListJobSecrets(ctx context.Context, sub string, rg string, name string) ([]driver.AppSecret, error) {
 	if a.chain == nil {
 		return a.Mock.ListJobSecrets(ctx, sub, rg, name)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "containerapps", Native: a.native, Operation: "ListJobSecrets", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name} },
-		func(ctx context.Context) ([]AppSecret, error) { return a.Mock.ListJobSecrets(ctx, sub, rg, name) })
+		func(ctx context.Context) ([]driver.AppSecret, error) {
+			return a.Mock.ListJobSecrets(ctx, sub, rg, name)
+		})
 }
 
-func (a *API) ListJobsByResourceGroup(ctx context.Context, sub string, rg string) ([]Job, error) {
+func (a *API) ListJobsByResourceGroup(ctx context.Context, sub string, rg string) ([]driver.Job, error) {
 	if a.chain == nil {
 		return a.Mock.ListJobsByResourceGroup(ctx, sub, rg)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "containerapps", Native: a.native, Operation: "ListJobsByResourceGroup", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg} },
-		func(ctx context.Context) ([]Job, error) { return a.Mock.ListJobsByResourceGroup(ctx, sub, rg) })
+		func(ctx context.Context) ([]driver.Job, error) { return a.Mock.ListJobsByResourceGroup(ctx, sub, rg) })
 }
 
-func (a *API) ListJobsBySubscription(ctx context.Context, sub string) ([]Job, error) {
+func (a *API) ListJobsBySubscription(ctx context.Context, sub string) ([]driver.Job, error) {
 	if a.chain == nil {
 		return a.Mock.ListJobsBySubscription(ctx, sub)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "containerapps", Native: a.native, Operation: "ListJobsBySubscription", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub} },
-		func(ctx context.Context) ([]Job, error) { return a.Mock.ListJobsBySubscription(ctx, sub) })
+		func(ctx context.Context) ([]driver.Job, error) { return a.Mock.ListJobsBySubscription(ctx, sub) })
 }
 
-func (a *API) ListRevisions(ctx context.Context, sub string, rg string, appName string) ([]Revision, error) {
+func (a *API) ListRevisions(ctx context.Context, sub string, rg string, appName string) ([]driver.Revision, error) {
 	if a.chain == nil {
 		return a.Mock.ListRevisions(ctx, sub, rg, appName)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "containerapps", Native: a.native, Operation: "ListRevisions", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "appName": appName} },
-		func(ctx context.Context) ([]Revision, error) { return a.Mock.ListRevisions(ctx, sub, rg, appName) })
+		func(ctx context.Context) ([]driver.Revision, error) {
+			return a.Mock.ListRevisions(ctx, sub, rg, appName)
+		})
 }
 
 func (a *API) PurgeResourceGroup(ctx context.Context, sub string, rg string) error {
@@ -376,24 +399,28 @@ func (a *API) PurgeResourceGroup(ctx context.Context, sub string, rg string) err
 		func(ctx context.Context) error { return a.Mock.PurgeResourceGroup(ctx, sub, rg) })
 }
 
-func (a *API) PutDaprComponent(ctx context.Context, sub string, rg string, env string, c *DaprComponent) (DaprComponent, error) {
+func (a *API) PutDaprComponent(ctx context.Context, sub string, rg string, env string, c *driver.DaprComponent) (driver.DaprComponent, error) {
 	if a.chain == nil {
 		return a.Mock.PutDaprComponent(ctx, sub, rg, env, c)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "containerapps", Native: a.native, Operation: "PutDaprComponent", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "env": env, "c": c} },
-		func(ctx context.Context) (DaprComponent, error) { return a.Mock.PutDaprComponent(ctx, sub, rg, env, c) })
+		func(ctx context.Context) (driver.DaprComponent, error) {
+			return a.Mock.PutDaprComponent(ctx, sub, rg, env, c)
+		})
 }
 
-func (a *API) PutEnvStorage(ctx context.Context, sub string, rg string, env string, s *EnvStorage) (EnvStorage, error) {
+func (a *API) PutEnvStorage(ctx context.Context, sub string, rg string, env string, s *driver.EnvStorage) (driver.EnvStorage, error) {
 	if a.chain == nil {
 		return a.Mock.PutEnvStorage(ctx, sub, rg, env, s)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "containerapps", Native: a.native, Operation: "PutEnvStorage", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "env": env, "s": s} },
-		func(ctx context.Context) (EnvStorage, error) { return a.Mock.PutEnvStorage(ctx, sub, rg, env, s) })
+		func(ctx context.Context) (driver.EnvStorage, error) {
+			return a.Mock.PutEnvStorage(ctx, sub, rg, env, s)
+		})
 }
 
 func (a *API) RestartRevision(ctx context.Context, sub string, rg string, appName string, revName string) error {
@@ -408,24 +435,26 @@ func (a *API) RestartRevision(ctx context.Context, sub string, rg string, appNam
 		func(ctx context.Context) error { return a.Mock.RestartRevision(ctx, sub, rg, appName, revName) })
 }
 
-func (a *API) StartJob(ctx context.Context, sub string, rg string, name string, override *JobTemplate) (JobExecution, error) {
+func (a *API) StartJob(ctx context.Context, sub string, rg string, name string, override *driver.JobTemplate) (driver.JobExecution, error) {
 	if a.chain == nil {
 		return a.Mock.StartJob(ctx, sub, rg, name, override)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "containerapps", Native: a.native, Operation: "StartJob", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name, "override": override} },
-		func(ctx context.Context) (JobExecution, error) { return a.Mock.StartJob(ctx, sub, rg, name, override) })
+		func(ctx context.Context) (driver.JobExecution, error) {
+			return a.Mock.StartJob(ctx, sub, rg, name, override)
+		})
 }
 
-func (a *API) StopJob(ctx context.Context, sub string, rg string, name string) ([]JobExecution, error) {
+func (a *API) StopJob(ctx context.Context, sub string, rg string, name string) ([]driver.JobExecution, error) {
 	if a.chain == nil {
 		return a.Mock.StopJob(ctx, sub, rg, name)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "containerapps", Native: a.native, Operation: "StopJob", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name} },
-		func(ctx context.Context) ([]JobExecution, error) { return a.Mock.StopJob(ctx, sub, rg, name) })
+		func(ctx context.Context) ([]driver.JobExecution, error) { return a.Mock.StopJob(ctx, sub, rg, name) })
 }
 
 func (a *API) StopJobExecution(ctx context.Context, sub string, rg string, name string, execution string) error {
@@ -440,34 +469,36 @@ func (a *API) StopJobExecution(ctx context.Context, sub string, rg string, name 
 		func(ctx context.Context) error { return a.Mock.StopJobExecution(ctx, sub, rg, name, execution) })
 }
 
-func (a *API) UpdateApp(ctx context.Context, sub string, rg string, name string, change func(ContainerApp) (*AppInput, error)) (ContainerApp, error) {
+func (a *API) UpdateApp(ctx context.Context, sub string, rg string, name string, change func(driver.ContainerApp) (*driver.AppInput, error)) (driver.ContainerApp, error) {
 	if a.chain == nil {
 		return a.Mock.UpdateApp(ctx, sub, rg, name, change)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "containerapps", Native: a.native, Operation: "UpdateApp", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name, "change": change} },
-		func(ctx context.Context) (ContainerApp, error) { return a.Mock.UpdateApp(ctx, sub, rg, name, change) })
+		func(ctx context.Context) (driver.ContainerApp, error) {
+			return a.Mock.UpdateApp(ctx, sub, rg, name, change)
+		})
 }
 
-func (a *API) UpdateEnvironment(ctx context.Context, sub string, rg string, name string, change func(Environment) (EnvironmentInput, error)) (Environment, error) {
+func (a *API) UpdateEnvironment(ctx context.Context, sub string, rg string, name string, change func(driver.Environment) (driver.EnvironmentInput, error)) (driver.Environment, error) {
 	if a.chain == nil {
 		return a.Mock.UpdateEnvironment(ctx, sub, rg, name, change)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "containerapps", Native: a.native, Operation: "UpdateEnvironment", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name, "change": change} },
-		func(ctx context.Context) (Environment, error) {
+		func(ctx context.Context) (driver.Environment, error) {
 			return a.Mock.UpdateEnvironment(ctx, sub, rg, name, change)
 		})
 }
 
-func (a *API) UpdateJob(ctx context.Context, sub string, rg string, name string, change func(Job) (*JobInput, error)) (Job, error) {
+func (a *API) UpdateJob(ctx context.Context, sub string, rg string, name string, change func(driver.Job) (*driver.JobInput, error)) (driver.Job, error) {
 	if a.chain == nil {
 		return a.Mock.UpdateJob(ctx, sub, rg, name, change)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "containerapps", Native: a.native, Operation: "UpdateJob", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name, "change": change} },
-		func(ctx context.Context) (Job, error) { return a.Mock.UpdateJob(ctx, sub, rg, name, change) })
+		func(ctx context.Context) (driver.Job, error) { return a.Mock.UpdateJob(ctx, sub, rg, name, change) })
 }

@@ -131,13 +131,10 @@ github.com/stackshy/cloudemu/v2/providers/aws/wafv2.*webACLData
 github.com/stackshy/cloudemu/v2/providers/azure/acr.*imageData
 github.com/stackshy/cloudemu/v2/providers/azure/acr.*registryData
 github.com/stackshy/cloudemu/v2/providers/azure/acr.*repoData
-github.com/stackshy/cloudemu/v2/providers/azure/apimanagement.*ChildResource
-github.com/stackshy/cloudemu/v2/providers/azure/apimanagement.*Children
 github.com/stackshy/cloudemu/v2/providers/azure/blobstorage.*blobMultipartUpload
 github.com/stackshy/cloudemu/v2/providers/azure/blobstorage.*blobObject
 github.com/stackshy/cloudemu/v2/providers/azure/blobstorage.*blockStaging
 github.com/stackshy/cloudemu/v2/providers/azure/blobstorage.*containerMeta
-github.com/stackshy/cloudemu/v2/providers/azure/containerapps.ContainerApp
 github.com/stackshy/cloudemu/v2/providers/azure/containerinstances.*groupData
 github.com/stackshy/cloudemu/v2/providers/azure/eventgrid.*busData
 github.com/stackshy/cloudemu/v2/providers/azure/eventgrid.*ruleData
@@ -197,6 +194,8 @@ github.com/stackshy/cloudemu/v2/providers/gcp/vpc.*vpcData
 github.com/stackshy/cloudemu/v2/services/accesscontextmanager/driver.Child
 github.com/stackshy/cloudemu/v2/services/accesscontextmanager/driver.Policy
 github.com/stackshy/cloudemu/v2/services/apigatewaygcp/driver.Resource
+github.com/stackshy/cloudemu/v2/services/apimanagement/driver.*ChildResource
+github.com/stackshy/cloudemu/v2/services/apimanagement/driver.*Children
 github.com/stackshy/cloudemu/v2/services/apprunner/driver.AutoScalingConfiguration
 github.com/stackshy/cloudemu/v2/services/apprunner/driver.Connection
 github.com/stackshy/cloudemu/v2/services/apprunner/driver.ObservabilityConfiguration
@@ -247,6 +246,7 @@ github.com/stackshy/cloudemu/v2/services/compute/driver.ScalingPolicy
 github.com/stackshy/cloudemu/v2/services/configservice/driver.*OrganizationConfigRule
 github.com/stackshy/cloudemu/v2/services/configservice/driver.*OrganizationConformancePack
 github.com/stackshy/cloudemu/v2/services/configservice/driver.*StoredQuery
+github.com/stackshy/cloudemu/v2/services/containerapps/driver.ContainerApp
 github.com/stackshy/cloudemu/v2/services/containerregistry/driver.*AzureRegistry
 github.com/stackshy/cloudemu/v2/services/containerregistry/driver.*AzureReplication
 github.com/stackshy/cloudemu/v2/services/containerregistry/driver.*AzureWebhook

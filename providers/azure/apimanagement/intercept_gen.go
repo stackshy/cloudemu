@@ -8,6 +8,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/services/apimanagement/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
@@ -25,17 +26,17 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 	return &API{Mock: m, chain: chain, native: native}
 }
 
-func (a *API) CheckNameAvailability(ctx context.Context, name string) NameAvailability {
+func (a *API) CheckNameAvailability(ctx context.Context, name string) driver.NameAvailability {
 	if a.chain == nil {
 		return a.Mock.CheckNameAvailability(ctx, name)
 	}
 
 	return intercept.Call1N(ctx, a.chain, config.Op{Service: "apimanagement", Native: a.native, Operation: "CheckNameAvailability"},
 		func() map[string]any { return map[string]any{"name": name} },
-		func(ctx context.Context) NameAvailability { return a.Mock.CheckNameAvailability(ctx, name) })
+		func(ctx context.Context) driver.NameAvailability { return a.Mock.CheckNameAvailability(ctx, name) })
 }
 
-func (a *API) CreateOrUpdateService(ctx context.Context, sub string, rg string, name string, location string, in *ServiceInput) (Service, bool, error) {
+func (a *API) CreateOrUpdateService(ctx context.Context, sub string, rg string, name string, location string, in *driver.ServiceInput) (driver.Service, bool, error) {
 	if a.chain == nil {
 		return a.Mock.CreateOrUpdateService(ctx, sub, rg, name, location, in)
 	}
@@ -44,7 +45,7 @@ func (a *API) CreateOrUpdateService(ctx context.Context, sub string, rg string, 
 		func() map[string]any {
 			return map[string]any{"sub": sub, "rg": rg, "name": name, "location": location, "in": in}
 		},
-		func(ctx context.Context) (Service, bool, error) {
+		func(ctx context.Context) (driver.Service, bool, error) {
 			return a.Mock.CreateOrUpdateService(ctx, sub, rg, name, location, in)
 		})
 }
@@ -131,73 +132,75 @@ func (a *API) DeleteServiceIfMatch(ctx context.Context, sub string, rg string, n
 		})
 }
 
-func (a *API) DiscoverServices(ctx context.Context) ([]Service, error) {
+func (a *API) DiscoverServices(ctx context.Context) ([]driver.Service, error) {
 	if a.chain == nil {
 		return a.Mock.DiscoverServices(ctx)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "apimanagement", Native: a.native, Operation: "DiscoverServices", CanFail: true},
 		nil,
-		func(ctx context.Context) ([]Service, error) { return a.Mock.DiscoverServices(ctx) })
+		func(ctx context.Context) ([]driver.Service, error) { return a.Mock.DiscoverServices(ctx) })
 }
 
-func (a *API) GetAPI(ctx context.Context, sub string, rg string, svc string, apiID string) (ChildResource, error) {
+func (a *API) GetAPI(ctx context.Context, sub string, rg string, svc string, apiID string) (driver.ChildResource, error) {
 	if a.chain == nil {
 		return a.Mock.GetAPI(ctx, sub, rg, svc, apiID)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "apimanagement", Native: a.native, Operation: "GetAPI", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "svc": svc, "apiID": apiID} },
-		func(ctx context.Context) (ChildResource, error) { return a.Mock.GetAPI(ctx, sub, rg, svc, apiID) })
+		func(ctx context.Context) (driver.ChildResource, error) {
+			return a.Mock.GetAPI(ctx, sub, rg, svc, apiID)
+		})
 }
 
-func (a *API) GetDeletedService(ctx context.Context, sub string, location string, name string) (DeletedService, error) {
+func (a *API) GetDeletedService(ctx context.Context, sub string, location string, name string) (driver.DeletedService, error) {
 	if a.chain == nil {
 		return a.Mock.GetDeletedService(ctx, sub, location, name)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "apimanagement", Native: a.native, Operation: "GetDeletedService", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "location": location, "name": name} },
-		func(ctx context.Context) (DeletedService, error) {
+		func(ctx context.Context) (driver.DeletedService, error) {
 			return a.Mock.GetDeletedService(ctx, sub, location, name)
 		})
 }
 
-func (a *API) GetPolicy(ctx context.Context, sub string, rg string, svc string) (ChildResource, error) {
+func (a *API) GetPolicy(ctx context.Context, sub string, rg string, svc string) (driver.ChildResource, error) {
 	if a.chain == nil {
 		return a.Mock.GetPolicy(ctx, sub, rg, svc)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "apimanagement", Native: a.native, Operation: "GetPolicy", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "svc": svc} },
-		func(ctx context.Context) (ChildResource, error) { return a.Mock.GetPolicy(ctx, sub, rg, svc) })
+		func(ctx context.Context) (driver.ChildResource, error) { return a.Mock.GetPolicy(ctx, sub, rg, svc) })
 }
 
-func (a *API) GetPortalSetting(ctx context.Context, sub string, rg string, svc string, name string) (ChildResource, error) {
+func (a *API) GetPortalSetting(ctx context.Context, sub string, rg string, svc string, name string) (driver.ChildResource, error) {
 	if a.chain == nil {
 		return a.Mock.GetPortalSetting(ctx, sub, rg, svc, name)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "apimanagement", Native: a.native, Operation: "GetPortalSetting", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "svc": svc, "name": name} },
-		func(ctx context.Context) (ChildResource, error) {
+		func(ctx context.Context) (driver.ChildResource, error) {
 			return a.Mock.GetPortalSetting(ctx, sub, rg, svc, name)
 		})
 }
 
-func (a *API) GetProduct(ctx context.Context, sub string, rg string, svc string, productID string) (ChildResource, error) {
+func (a *API) GetProduct(ctx context.Context, sub string, rg string, svc string, productID string) (driver.ChildResource, error) {
 	if a.chain == nil {
 		return a.Mock.GetProduct(ctx, sub, rg, svc, productID)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "apimanagement", Native: a.native, Operation: "GetProduct", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "svc": svc, "productID": productID} },
-		func(ctx context.Context) (ChildResource, error) {
+		func(ctx context.Context) (driver.ChildResource, error) {
 			return a.Mock.GetProduct(ctx, sub, rg, svc, productID)
 		})
 }
 
-func (a *API) GetResource(ctx context.Context, sub string, rg string, svc string, key string, name string) (ChildResource, error) {
+func (a *API) GetResource(ctx context.Context, sub string, rg string, svc string, key string, name string) (driver.ChildResource, error) {
 	if a.chain == nil {
 		return a.Mock.GetResource(ctx, sub, rg, svc, key, name)
 	}
@@ -206,103 +209,111 @@ func (a *API) GetResource(ctx context.Context, sub string, rg string, svc string
 		func() map[string]any {
 			return map[string]any{"sub": sub, "rg": rg, "svc": svc, "key": key, "name": name}
 		},
-		func(ctx context.Context) (ChildResource, error) {
+		func(ctx context.Context) (driver.ChildResource, error) {
 			return a.Mock.GetResource(ctx, sub, rg, svc, key, name)
 		})
 }
 
-func (a *API) GetService(ctx context.Context, sub string, rg string, name string) (Service, error) {
+func (a *API) GetService(ctx context.Context, sub string, rg string, name string) (driver.Service, error) {
 	if a.chain == nil {
 		return a.Mock.GetService(ctx, sub, rg, name)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "apimanagement", Native: a.native, Operation: "GetService", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name} },
-		func(ctx context.Context) (Service, error) { return a.Mock.GetService(ctx, sub, rg, name) })
+		func(ctx context.Context) (driver.Service, error) { return a.Mock.GetService(ctx, sub, rg, name) })
 }
 
-func (a *API) GetTenantAccess(ctx context.Context, sub string, rg string, svc string, name string) (TenantAccess, error) {
+func (a *API) GetTenantAccess(ctx context.Context, sub string, rg string, svc string, name string) (driver.TenantAccess, error) {
 	if a.chain == nil {
 		return a.Mock.GetTenantAccess(ctx, sub, rg, svc, name)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "apimanagement", Native: a.native, Operation: "GetTenantAccess", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "svc": svc, "name": name} },
-		func(ctx context.Context) (TenantAccess, error) {
+		func(ctx context.Context) (driver.TenantAccess, error) {
 			return a.Mock.GetTenantAccess(ctx, sub, rg, svc, name)
 		})
 }
 
-func (a *API) ListAPIs(ctx context.Context, sub string, rg string, svc string) ([]ChildResource, error) {
+func (a *API) ListAPIs(ctx context.Context, sub string, rg string, svc string) ([]driver.ChildResource, error) {
 	if a.chain == nil {
 		return a.Mock.ListAPIs(ctx, sub, rg, svc)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "apimanagement", Native: a.native, Operation: "ListAPIs", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "svc": svc} },
-		func(ctx context.Context) ([]ChildResource, error) { return a.Mock.ListAPIs(ctx, sub, rg, svc) })
+		func(ctx context.Context) ([]driver.ChildResource, error) { return a.Mock.ListAPIs(ctx, sub, rg, svc) })
 }
 
-func (a *API) ListDeletedServices(ctx context.Context, sub string) ([]DeletedService, error) {
+func (a *API) ListDeletedServices(ctx context.Context, sub string) ([]driver.DeletedService, error) {
 	if a.chain == nil {
 		return a.Mock.ListDeletedServices(ctx, sub)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "apimanagement", Native: a.native, Operation: "ListDeletedServices", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub} },
-		func(ctx context.Context) ([]DeletedService, error) { return a.Mock.ListDeletedServices(ctx, sub) })
+		func(ctx context.Context) ([]driver.DeletedService, error) {
+			return a.Mock.ListDeletedServices(ctx, sub)
+		})
 }
 
-func (a *API) ListProducts(ctx context.Context, sub string, rg string, svc string) ([]ChildResource, error) {
+func (a *API) ListProducts(ctx context.Context, sub string, rg string, svc string) ([]driver.ChildResource, error) {
 	if a.chain == nil {
 		return a.Mock.ListProducts(ctx, sub, rg, svc)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "apimanagement", Native: a.native, Operation: "ListProducts", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "svc": svc} },
-		func(ctx context.Context) ([]ChildResource, error) { return a.Mock.ListProducts(ctx, sub, rg, svc) })
+		func(ctx context.Context) ([]driver.ChildResource, error) {
+			return a.Mock.ListProducts(ctx, sub, rg, svc)
+		})
 }
 
-func (a *API) ListResources(ctx context.Context, sub string, rg string, svc string, key string) ([]ChildResource, error) {
+func (a *API) ListResources(ctx context.Context, sub string, rg string, svc string, key string) ([]driver.ChildResource, error) {
 	if a.chain == nil {
 		return a.Mock.ListResources(ctx, sub, rg, svc, key)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "apimanagement", Native: a.native, Operation: "ListResources", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "svc": svc, "key": key} },
-		func(ctx context.Context) ([]ChildResource, error) {
+		func(ctx context.Context) ([]driver.ChildResource, error) {
 			return a.Mock.ListResources(ctx, sub, rg, svc, key)
 		})
 }
 
-func (a *API) ListServicesByResourceGroup(ctx context.Context, sub string, rg string) ([]Service, error) {
+func (a *API) ListServicesByResourceGroup(ctx context.Context, sub string, rg string) ([]driver.Service, error) {
 	if a.chain == nil {
 		return a.Mock.ListServicesByResourceGroup(ctx, sub, rg)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "apimanagement", Native: a.native, Operation: "ListServicesByResourceGroup", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg} },
-		func(ctx context.Context) ([]Service, error) { return a.Mock.ListServicesByResourceGroup(ctx, sub, rg) })
+		func(ctx context.Context) ([]driver.Service, error) {
+			return a.Mock.ListServicesByResourceGroup(ctx, sub, rg)
+		})
 }
 
-func (a *API) ListServicesBySubscription(ctx context.Context, sub string) ([]Service, error) {
+func (a *API) ListServicesBySubscription(ctx context.Context, sub string) ([]driver.Service, error) {
 	if a.chain == nil {
 		return a.Mock.ListServicesBySubscription(ctx, sub)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "apimanagement", Native: a.native, Operation: "ListServicesBySubscription", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub} },
-		func(ctx context.Context) ([]Service, error) { return a.Mock.ListServicesBySubscription(ctx, sub) })
+		func(ctx context.Context) ([]driver.Service, error) {
+			return a.Mock.ListServicesBySubscription(ctx, sub)
+		})
 }
 
-func (a *API) PurgeDeletedService(ctx context.Context, sub string, location string, name string) (DeletedService, error) {
+func (a *API) PurgeDeletedService(ctx context.Context, sub string, location string, name string) (driver.DeletedService, error) {
 	if a.chain == nil {
 		return a.Mock.PurgeDeletedService(ctx, sub, location, name)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "apimanagement", Native: a.native, Operation: "PurgeDeletedService", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "location": location, "name": name} },
-		func(ctx context.Context) (DeletedService, error) {
+		func(ctx context.Context) (driver.DeletedService, error) {
 			return a.Mock.PurgeDeletedService(ctx, sub, location, name)
 		})
 }
@@ -317,7 +328,7 @@ func (a *API) PurgeResourceGroup(ctx context.Context, sub string, rg string) err
 		func(ctx context.Context) error { return a.Mock.PurgeResourceGroup(ctx, sub, rg) })
 }
 
-func (a *API) PutPolicy(ctx context.Context, sub string, rg string, svc string, value string, format string, ifMatch string) (ChildResource, bool, error) {
+func (a *API) PutPolicy(ctx context.Context, sub string, rg string, svc string, value string, format string, ifMatch string) (driver.ChildResource, bool, error) {
 	if a.chain == nil {
 		return a.Mock.PutPolicy(ctx, sub, rg, svc, value, format, ifMatch)
 	}
@@ -326,12 +337,12 @@ func (a *API) PutPolicy(ctx context.Context, sub string, rg string, svc string, 
 		func() map[string]any {
 			return map[string]any{"sub": sub, "rg": rg, "svc": svc, "value": value, "format": format, "ifMatch": ifMatch}
 		},
-		func(ctx context.Context) (ChildResource, bool, error) {
+		func(ctx context.Context) (driver.ChildResource, bool, error) {
 			return a.Mock.PutPolicy(ctx, sub, rg, svc, value, format, ifMatch)
 		})
 }
 
-func (a *API) PutPortalSetting(ctx context.Context, sub string, rg string, svc string, name string, props json.RawMessage, ifMatch string) (ChildResource, error) {
+func (a *API) PutPortalSetting(ctx context.Context, sub string, rg string, svc string, name string, props json.RawMessage, ifMatch string) (driver.ChildResource, error) {
 	if a.chain == nil {
 		return a.Mock.PutPortalSetting(ctx, sub, rg, svc, name, props, ifMatch)
 	}
@@ -340,12 +351,12 @@ func (a *API) PutPortalSetting(ctx context.Context, sub string, rg string, svc s
 		func() map[string]any {
 			return map[string]any{"sub": sub, "rg": rg, "svc": svc, "name": name, "props": props, "ifMatch": ifMatch}
 		},
-		func(ctx context.Context) (ChildResource, error) {
+		func(ctx context.Context) (driver.ChildResource, error) {
 			return a.Mock.PutPortalSetting(ctx, sub, rg, svc, name, props, ifMatch)
 		})
 }
 
-func (a *API) PutResource(ctx context.Context, sub string, rg string, svc string, key string, name string, props json.RawMessage, ifMatch string, merge bool) (ChildResource, bool, error) {
+func (a *API) PutResource(ctx context.Context, sub string, rg string, svc string, key string, name string, props json.RawMessage, ifMatch string, merge bool) (driver.ChildResource, bool, error) {
 	if a.chain == nil {
 		return a.Mock.PutResource(ctx, sub, rg, svc, key, name, props, ifMatch, merge)
 	}
@@ -354,7 +365,7 @@ func (a *API) PutResource(ctx context.Context, sub string, rg string, svc string
 		func() map[string]any {
 			return map[string]any{"sub": sub, "rg": rg, "svc": svc, "key": key, "name": name, "props": props, "ifMatch": ifMatch, "merge": merge}
 		},
-		func(ctx context.Context) (ChildResource, bool, error) {
+		func(ctx context.Context) (driver.ChildResource, bool, error) {
 			return a.Mock.PutResource(ctx, sub, rg, svc, key, name, props, ifMatch, merge)
 		})
 }
@@ -373,17 +384,17 @@ func (a *API) ResourceSecrets(ctx context.Context, sub string, rg string, svc st
 		})
 }
 
-func (a *API) UpdateService(ctx context.Context, sub string, rg string, name string, in *ServiceInput) (Service, error) {
+func (a *API) UpdateService(ctx context.Context, sub string, rg string, name string, in *driver.ServiceInput) (driver.Service, error) {
 	if a.chain == nil {
 		return a.Mock.UpdateService(ctx, sub, rg, name, in)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "apimanagement", Native: a.native, Operation: "UpdateService", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name, "in": in} },
-		func(ctx context.Context) (Service, error) { return a.Mock.UpdateService(ctx, sub, rg, name, in) })
+		func(ctx context.Context) (driver.Service, error) { return a.Mock.UpdateService(ctx, sub, rg, name, in) })
 }
 
-func (a *API) UpdateTenantAccess(ctx context.Context, sub string, rg string, svc string, name string, enabled *bool, ifMatch string) (TenantAccess, error) {
+func (a *API) UpdateTenantAccess(ctx context.Context, sub string, rg string, svc string, name string, enabled *bool, ifMatch string) (driver.TenantAccess, error) {
 	if a.chain == nil {
 		return a.Mock.UpdateTenantAccess(ctx, sub, rg, svc, name, enabled, ifMatch)
 	}
@@ -392,7 +403,7 @@ func (a *API) UpdateTenantAccess(ctx context.Context, sub string, rg string, svc
 		func() map[string]any {
 			return map[string]any{"sub": sub, "rg": rg, "svc": svc, "name": name, "enabled": enabled, "ifMatch": ifMatch}
 		},
-		func(ctx context.Context) (TenantAccess, error) {
+		func(ctx context.Context) (driver.TenantAccess, error) {
 			return a.Mock.UpdateTenantAccess(ctx, sub, rg, svc, name, enabled, ifMatch)
 		})
 }

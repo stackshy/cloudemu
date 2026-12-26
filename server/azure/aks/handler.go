@@ -42,9 +42,9 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/providers/azure/aks"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/aks/driver"
 )
 
 const providerName = "Microsoft.ContainerService"
@@ -52,28 +52,28 @@ const providerName = "Microsoft.ContainerService"
 // Backend is the minimal AKS surface the handler needs. *aks.Mock satisfies
 // it; tests can swap a fake by satisfying the same methods.
 type Backend interface {
-	CreateOrUpdateCluster(ctx context.Context, input aks.ClusterInput) (*aks.ManagedCluster, error)
-	GetCluster(ctx context.Context, rg, name string) (*aks.ManagedCluster, error)
-	UpdateClusterTags(ctx context.Context, rg, name string, tags map[string]string) (*aks.ManagedCluster, error)
+	CreateOrUpdateCluster(ctx context.Context, input driver.ClusterInput) (*driver.ManagedCluster, error)
+	GetCluster(ctx context.Context, rg, name string) (*driver.ManagedCluster, error)
+	UpdateClusterTags(ctx context.Context, rg, name string, tags map[string]string) (*driver.ManagedCluster, error)
 	DeleteCluster(ctx context.Context, rg, name string) error
-	ListClustersByResourceGroup(ctx context.Context, rg string) ([]aks.ManagedCluster, error)
-	ListClusters(ctx context.Context) ([]aks.ManagedCluster, error)
+	ListClustersByResourceGroup(ctx context.Context, rg string) ([]driver.ManagedCluster, error)
+	ListClusters(ctx context.Context) ([]driver.ManagedCluster, error)
 	RotateClusterCertificates(ctx context.Context, rg, name string) error
 
-	StartCluster(ctx context.Context, rg, name string) (*aks.ManagedCluster, error)
-	StopCluster(ctx context.Context, rg, name string) (*aks.ManagedCluster, error)
+	StartCluster(ctx context.Context, rg, name string) (*driver.ManagedCluster, error)
+	StopCluster(ctx context.Context, rg, name string) (*driver.ManagedCluster, error)
 
-	CreateOrUpdateAgentPool(ctx context.Context, rg, cluster string, in aks.AgentPoolInput) (*aks.AgentPool, error)
-	GetAgentPool(ctx context.Context, rg, cluster, pool string) (*aks.AgentPool, error)
+	CreateOrUpdateAgentPool(ctx context.Context, rg, cluster string, in driver.AgentPoolInput) (*driver.AgentPool, error)
+	GetAgentPool(ctx context.Context, rg, cluster, pool string) (*driver.AgentPool, error)
 	DeleteAgentPool(ctx context.Context, rg, cluster, pool string) error
-	ListAgentPools(ctx context.Context, rg, cluster string) ([]aks.AgentPool, error)
+	ListAgentPools(ctx context.Context, rg, cluster string) ([]driver.AgentPool, error)
 
 	CreateOrUpdateMaintenanceConfig(
 		ctx context.Context, rg, cluster, name string, props map[string]any,
-	) (*aks.MaintenanceConfig, error)
-	GetMaintenanceConfig(ctx context.Context, rg, cluster, name string) (*aks.MaintenanceConfig, error)
+	) (*driver.MaintenanceConfig, error)
+	GetMaintenanceConfig(ctx context.Context, rg, cluster, name string) (*driver.MaintenanceConfig, error)
 	DeleteMaintenanceConfig(ctx context.Context, rg, cluster, name string) error
-	ListMaintenanceConfigs(ctx context.Context, rg, cluster string) ([]aks.MaintenanceConfig, error)
+	ListMaintenanceConfigs(ctx context.Context, rg, cluster string) ([]driver.MaintenanceConfig, error)
 
 	Kubeconfig(rg, name string) []byte
 }
