@@ -26,7 +26,7 @@ func (m *Mock) GetSecretIAMPolicy(ctx context.Context, name string) (*driver.GCP
 
 // SetSecretIAMPolicy stores the secret's IAM policy and returns it with a
 // refreshed etag. An empty etag is a blind overwrite; an etag that no longer
-// matches the stored policy is resourceiam.ErrAborted (real 409 ABORTED).
+// matches the stored policy is cerrors.Aborted (409 ABORTED).
 func (m *Mock) SetSecretIAMPolicy(ctx context.Context, name string, policy driver.GCPIAMPolicy) (*driver.GCPIAMPolicy, error) {
 	_, ok := m.lookup(ctx, name)
 	if !ok {
@@ -51,7 +51,7 @@ func (m *Mock) SetSecretIAMPolicy(ctx context.Context, name string, policy drive
 		}
 
 		if policy.Etag != "" && policy.Etag != cur {
-			return resourceiam.ErrAborted
+			return resourceiam.StaleEtag()
 		}
 
 		stored.Etag = resourceiam.NextEtag(cur)

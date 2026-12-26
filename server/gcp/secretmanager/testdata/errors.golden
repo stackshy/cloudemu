@@ -132,38 +132,38 @@ Content-Type: application/json
 }
 
 ## writeSecretErr PermissionDenied
-status: 500
+status: 403
 Content-Type: application/json
 
 {
   "error": {
-    "code": 500,
+    "code": 403,
     "errors": [
       {
         "message": "golden \"msg\" & <tag>",
-        "reason": "internalError"
+        "reason": "forbidden"
       }
     ],
     "message": "golden \"msg\" & <tag>",
-    "status": "INTERNAL"
+    "status": "PERMISSION_DENIED"
   }
 }
 
 ## writeSecretErr Throttled
-status: 500
+status: 429
 Content-Type: application/json
 
 {
   "error": {
-    "code": 500,
+    "code": 429,
     "errors": [
       {
         "message": "golden \"msg\" & <tag>",
-        "reason": "internalError"
+        "reason": "rateLimitExceeded"
       }
     ],
     "message": "golden \"msg\" & <tag>",
-    "status": "INTERNAL"
+    "status": "RESOURCE_EXHAUSTED"
   }
 }
 
@@ -186,92 +186,92 @@ Content-Type: application/json
 }
 
 ## writeSecretErr Unimplemented
-status: 500
+status: 501
 Content-Type: application/json
 
 {
   "error": {
-    "code": 500,
+    "code": 501,
     "errors": [
       {
         "message": "golden \"msg\" & <tag>",
-        "reason": "internalError"
+        "reason": "notImplemented"
       }
     ],
     "message": "golden \"msg\" & <tag>",
-    "status": "INTERNAL"
+    "status": "UNIMPLEMENTED"
   }
 }
 
 ## writeSecretErr ResourceExhausted
-status: 500
+status: 429
 Content-Type: application/json
 
 {
   "error": {
-    "code": 500,
+    "code": 429,
     "errors": [
       {
         "message": "golden \"msg\" & <tag>",
-        "reason": "internalError"
+        "reason": "rateLimitExceeded"
       }
     ],
     "message": "golden \"msg\" & <tag>",
-    "status": "INTERNAL"
+    "status": "RESOURCE_EXHAUSTED"
   }
 }
 
 ## writeSecretErr Unavailable
-status: 500
+status: 503
 Content-Type: application/json
 
 {
   "error": {
-    "code": 500,
+    "code": 503,
     "errors": [
       {
         "message": "golden \"msg\" & <tag>",
-        "reason": "internalError"
+        "reason": "backendError"
       }
     ],
     "message": "golden \"msg\" & <tag>",
-    "status": "INTERNAL"
+    "status": "UNAVAILABLE"
   }
 }
 
 ## writeSecretErr Unauthenticated
-status: 500
+status: 401
 Content-Type: application/json
 
 {
   "error": {
-    "code": 500,
+    "code": 401,
     "errors": [
       {
         "message": "golden \"msg\" & <tag>",
-        "reason": "internalError"
+        "reason": "authError"
       }
     ],
     "message": "golden \"msg\" & <tag>",
-    "status": "INTERNAL"
+    "status": "UNAUTHENTICATED"
   }
 }
 
 ## writeSecretErr Aborted
-status: 500
+status: 409
 Content-Type: application/json
 
 {
   "error": {
-    "code": 500,
+    "code": 409,
     "errors": [
       {
         "message": "golden \"msg\" & <tag>",
-        "reason": "internalError"
+        "reason": "aborted"
       }
     ],
     "message": "golden \"msg\" & <tag>",
-    "status": "INTERNAL"
+    "status": "ABORTED"
   }
 }
 

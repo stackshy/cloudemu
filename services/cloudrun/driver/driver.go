@@ -13,17 +13,12 @@ package driver
 
 import (
 	"context"
-	"errors"
 	"time"
 )
 
-// ErrAborted marks a concurrency conflict: the caller's etag no longer matches
-// the stored resource. It maps to google.rpc.Code ABORTED (HTTP 409).
-var ErrAborted = errors.New("aborted")
-
 // DeleteOptions carries the delete request's concurrency and dry-run controls.
 type DeleteOptions struct {
-	Etag         string // when set it must match the stored etag
+	Etag         string // when set it must match the stored etag, else the error is cerrors.Aborted
 	ValidateOnly bool
 }
 

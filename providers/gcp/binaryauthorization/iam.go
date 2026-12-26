@@ -30,7 +30,7 @@ func (m *Mock) GetIamPolicy(_ context.Context, name string) (*driver.IAMPolicy, 
 
 // SetIamPolicy stores the attestor's IAM policy and returns it with a refreshed
 // etag. An empty etag is a blind overwrite; an etag that no longer matches the
-// stored policy is resourceiam.ErrAborted (real 409 ABORTED).
+// stored policy is cerrors.Aborted (409 ABORTED).
 func (m *Mock) SetIamPolicy(_ context.Context, name string, policy driver.IAMPolicy) (*driver.IAMPolicy, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -46,7 +46,7 @@ func (m *Mock) SetIamPolicy(_ context.Context, name string, policy driver.IAMPol
 	}
 
 	if policy.Etag != "" && policy.Etag != cur {
-		return nil, resourceiam.ErrAborted
+		return nil, resourceiam.StaleEtag()
 	}
 
 	stored := policy.Clone()
