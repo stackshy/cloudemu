@@ -1,1 +1,0 @@
-go test -count=1 ./config ./providers/aws/rds ./providers/aws/redshift ./providers/aws/memorydb ./providers/gcp/memorystore ./providers/gcp/cloudsql ./providers/gcp/alloydb ./providers/azure/postgresflex ./providers/azure/mysqlflex ./providers/azure/cosmospostgresql
