@@ -141,6 +141,10 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 		return fmt.Errorf("eventbridge: parse snapshot: %w", err)
 	}
 
+	// The API destination calls queued or in flight belong to the state being
+	// replaced.
+	m.deliveries.Reset()
+
 	for name, bs := range snap.Buses {
 		bd, err := restoreBus(bs)
 		if err != nil {

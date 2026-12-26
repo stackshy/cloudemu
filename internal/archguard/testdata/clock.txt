@@ -6,8 +6,6 @@ internal/k8spki/pki.go:ServingTLSConfig	debt	A12	WS1-P15a	2
 internal/k8spki/pki.go:initCA	debt	A12	WS1-P15a	2
 providers/aws/cloudfront/cloudfront.go:Mock.now	debt	G2	WS3-16
 providers/aws/emr/emr.go:New	debt	G2	WS3-16
-providers/aws/eventbridge/api_destination_delivery.go:Mock.callOnce	debt	G2	WS3-16
-providers/aws/eventbridge/api_destination_delivery.go:Mock.dispatchAPIDestination	debt	G2	WS3-16	2
 providers/aws/eventbridge/oauth_token.go:Mock.fetchOAuthToken	debt	G2	WS3-16
 providers/aws/eventbridge/oauth_token.go:Mock.oauthToken	debt	G2	WS3-16
 providers/aws/wafv2/apikey.go:Mock.CreateAPIKey	debt	G2	WS3-16

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	cfn "github.com/stackshy/cloudemu/v2/services/cloudformation"
 )
@@ -178,6 +179,9 @@ func (m *Mock) settle(ctx context.Context) {
 func (m *Mock) Tick(ctx context.Context, now time.Time) bool {
 	return m.settleAt(ctx, now)
 }
+
+// TickPhase settles the stacks after the services their resources belong to.
+func (*Mock) TickPhase() int { return config.TickPhaseSettle }
 
 func (m *Mock) settleAt(ctx context.Context, now time.Time) bool {
 	changed := false

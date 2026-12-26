@@ -12,9 +12,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/endpointctx"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/services/notification/driver"
 )
 
@@ -80,8 +82,8 @@ type httpState struct {
 	signerErr  error
 }
 
-func newHTTPState() httpState {
-	return httpState{httpClient: defaultHTTPClient()}
+func newHTTPState(o *config.Options) httpState {
+	return httpState{httpClient: defaultHTTPClient(), disp: newDispatcherRef(o)}
 }
 
 func isHTTPProtocol(p string) bool { return p == protocolHTTP || p == protocolHTTPS }
@@ -128,6 +130,10 @@ type httpDelivery struct {
 // post makes one attempt. retry reports whether a failure is retryable (network
 // error, 5xx or 429); every other non-2xx status is a permanent failure.
 func (m *Mock) post(ctx context.Context, d *httpDelivery) (retry, ok bool) {
+	// The subscriber may take its time, and the call changes no state.
+	unpark := snapshot.Park(ctx)
+	defer unpark()
+
 	ctx, cancel := context.WithTimeout(ctx, httpDeliveryTimeout)
 	defer cancel()
 

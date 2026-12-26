@@ -5,11 +5,14 @@ import (
 	"fmt"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/logging/driver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -303,4 +306,71 @@ func TestLiveTailEndsOnClose(t *testing.T) {
 	_, err = m.StartLiveTail(context.Background(), in)
 	require.Error(t, err)
 	assert.Equal(t, errors.Unavailable, errors.GetCode(err))
+}
+
+// TestLiveTailEndsOnRestore: a Restore ends the sessions of the state it
+// replaces, and the restored provider takes new ones.
+func TestLiveTailEndsOnRestore(t *testing.T) {
+	m, _ := newLiveTailMock(t)
+	ctx := context.Background()
+	in := &driver.StartLiveTailInput{LogGroupIdentifiers: []string{liveTailTestARN + "lt-a"}}
+
+	state, err := snapshottest.Take(ctx, m, snapshot.Options{})
+	require.NoError(t, err)
+
+	for range maxLiveTailSessions {
+		_, err = m.StartLiveTail(ctx, in)
+		require.NoError(t, err)
+	}
+
+	old, err := m.StartLiveTail(ctx, in)
+	require.Error(t, err, "the quota is used up: %v", old)
+
+	require.NoError(t, m.Restore(ctx, state))
+
+	m.liveTailMu.Lock()
+	open := len(m.liveTails)
+	m.liveTailMu.Unlock()
+	assert.Zero(t, open, "a restored provider keeps no session of the old state")
+
+	sess, err := m.StartLiveTail(ctx, in)
+	require.NoError(t, err)
+	require.NoError(t, m.Close())
+	waitEnded(t, sess)
+}
+
+// TestLiveTailConcurrentCloseAndStart: sessions that start while the provider
+// restores or closes all end, whichever comes first.
+func TestLiveTailConcurrentCloseAndStart(t *testing.T) {
+	m, _ := newLiveTailMock(t)
+	in := &driver.StartLiveTailInput{LogGroupIdentifiers: []string{liveTailTestARN + "lt-a"}}
+
+	var (
+		wg      sync.WaitGroup
+		mu      sync.Mutex
+		started []driver.LiveTailSession
+	)
+
+	for range 8 {
+		wg.Go(func() {
+			for range 50 {
+				if s, err := m.StartLiveTail(context.Background(), in); err == nil {
+					mu.Lock()
+					started = append(started, s)
+					mu.Unlock()
+				}
+			}
+		})
+	}
+
+	for range 20 {
+		m.sessions.Reset()
+	}
+
+	require.NoError(t, m.Close())
+	wg.Wait()
+
+	for _, s := range started {
+		waitEnded(t, s)
+	}
 }

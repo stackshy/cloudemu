@@ -112,7 +112,7 @@ func (h *Handler) pushSubscription(
 	tick := time.NewTicker(h.subscriptionPoll)
 	defer tick.Stop()
 
-	shutdown := wire.ShutdownSignal(ctx)
+	shutdown := wire.Shutdown(ctx).Done()
 
 	for awaitTick(ctx, shutdown, lifetime.C, tick.C) {
 		res, err := h.kinesis.SubscribeToShard(ctx, kinesisdriver.SubscribeToShardInput{

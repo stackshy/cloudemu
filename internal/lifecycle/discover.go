@@ -4,31 +4,45 @@ import (
 	"errors"
 	"io"
 	"reflect"
+	"slices"
+
+	"github.com/stackshy/cloudemu/v2/config"
 )
 
+// Parts are the services of a provider that have a life of their own.
+type Parts struct {
+	// Closers run background work that Close stops.
+	Closers []io.Closer
+	// Tickables do time-driven work on the serve ticker.
+	Tickables []config.Tickable
+}
+
 // Discover returns the exported fields of the struct p points to that
-// implement io.Closer, each value once, in field order. A provider's Close
-// closes them, the way snapshot.Discover finds what it saves, so a service
-// that starts background work is stopped with no hand-kept list.
-func Discover(p any) []io.Closer {
+// implement io.Closer or config.Tickable, in field order. A provider closes
+// and ticks what it finds here, the way snapshot.Discover finds what it saves,
+// so a new service needs no hand-kept list. Engines are not among them: a
+// provider has no engine field, and an engine belongs to whoever passed it in.
+func Discover(p any) Parts {
 	v := structValue(reflect.ValueOf(p))
 	if !v.IsValid() {
-		return nil
+		return Parts{}
 	}
 
-	var out []io.Closer
-
-	seen := map[io.Closer]bool{}
+	var out Parts
 
 	for i := range v.NumField() {
-		c, ok := fieldCloser(v, i)
-		if !ok || seen[c] {
+		fv := v.Field(i)
+		if !v.Type().Field(i).IsExported() || isNil(fv) {
 			continue
 		}
 
-		seen[c] = true
+		if c, ok := fv.Interface().(io.Closer); ok {
+			out.Closers = append(out.Closers, c)
+		}
 
-		out = append(out, c)
+		if t, ok := fv.Interface().(config.Tickable); ok {
+			out.Tickables = append(out.Tickables, t)
+		}
 	}
 
 	return out
@@ -51,31 +65,17 @@ func structValue(v reflect.Value) reflect.Value {
 	return v
 }
 
-// fieldCloser returns field i of v when it is exported, set, implements
-// io.Closer and can key a map.
-func fieldCloser(v reflect.Value, i int) (io.Closer, bool) {
-	if !v.Type().Field(i).IsExported() {
-		return nil, false
-	}
-
-	fv := v.Field(i)
-	if (fv.Kind() == reflect.Pointer || fv.Kind() == reflect.Interface) && fv.IsNil() {
-		return nil, false
-	}
-
-	c, ok := fv.Interface().(io.Closer)
-	if !ok || !hashable(fv) {
-		return nil, false
-	}
-
-	return c, true
+func isNil(v reflect.Value) bool {
+	return (v.Kind() == reflect.Pointer || v.Kind() == reflect.Interface) && v.IsNil()
 }
 
-// CloseAll closes every closer, even when one fails, and joins the errors.
-func CloseAll(closers ...io.Closer) error {
+// CloseAll closes each distinct closer of lists once, last found first, even
+// when one fails, and joins the errors. The regions of a cloud share their
+// global services, so a list per region may hold the same closer.
+func CloseAll(lists ...[]io.Closer) error {
 	var errs []error
 
-	for _, c := range closers {
+	for _, c := range slices.Backward(distinct(lists)) {
 		if err := c.Close(); err != nil {
 			errs = append(errs, err)
 		}
@@ -84,11 +84,42 @@ func CloseAll(closers ...io.Closer) error {
 	return errors.Join(errs...)
 }
 
-// hashable reports whether the field's dynamic value can key a map.
-func hashable(fv reflect.Value) bool {
-	if fv.Kind() == reflect.Interface {
-		fv = fv.Elem()
+// Ticks returns each distinct Tickable of lists once, ordered by phase (see
+// config.TickPhaser), and within a phase as found.
+func Ticks(lists ...[]config.Tickable) []config.Tickable {
+	out := distinct(lists)
+
+	slices.SortStableFunc(out, func(a, b config.Tickable) int { return tickPhase(a) - tickPhase(b) })
+
+	return out
+}
+
+func tickPhase(t config.Tickable) int {
+	if p, ok := t.(config.TickPhaser); ok {
+		return p.TickPhase()
 	}
 
-	return fv.Comparable()
+	return config.TickPhaseProduce
+}
+
+// distinct joins lists and keeps the first of equal values. A value that
+// cannot be compared, such as a func, equals none.
+func distinct[T any](lists [][]T) []T {
+	var out []T
+
+	seen := map[any]bool{}
+
+	for _, v := range slices.Concat(lists...) {
+		if reflect.ValueOf(v).Comparable() {
+			if seen[v] {
+				continue
+			}
+
+			seen[v] = true
+		}
+
+		out = append(out, v)
+	}
+
+	return out
 }

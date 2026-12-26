@@ -6,6 +6,7 @@ import (
 	"io"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
@@ -61,7 +62,7 @@ func (s *ClusterState) exec(ctx context.Context, req *ExecRequest, open func() (
 	// open, so the request's write scope stays parked to the end.
 	_ = snapshot.Park(ctx)
 
-	runSyntheticExecSession(req, &streams)
+	runSyntheticExecSession(ctx, req, &streams)
 
 	return nil
 }
@@ -71,11 +72,17 @@ func (s *ClusterState) exec(ctx context.Context, req *ExecRequest, open func() (
 // (mirroring the pods/log synthetic marker) and, for exec, the echoed command
 // on stdout, so the session is visibly emulated rather than passing as a real
 // container exec. The bytes written are identical on every run.
-func runSyntheticExecSession(req *ExecRequest, streams *Streams) {
+func runSyntheticExecSession(ctx context.Context, req *ExecRequest, streams *Streams) {
 	// Drain stdin and resize so an interactive client isn't blocked; there is no
-	// container to receive them. Both end when the caller closes the streams.
-	go func() { _, _ = io.Copy(io.Discard, streams.Stdin) }()
-	go func() { _, _ = io.Copy(io.Discard, streams.Resize) }()
+	// container to receive them. Both end when the caller closes the streams,
+	// before the request does.
+	drains := lifecycle.NewGroup()
+
+	context.AfterFunc(ctx, func() { _ = drains.Close() })
+
+	for _, in := range []io.Reader{streams.Stdin, streams.Resize} {
+		drains.Start(func(context.Context) { _, _ = io.Copy(io.Discard, in) })
+	}
 
 	session := subresourcePodExec
 	if req.Attach {

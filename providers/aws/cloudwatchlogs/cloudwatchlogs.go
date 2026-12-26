@@ -92,8 +92,9 @@ type Mock struct {
 	// Sessions are ephemeral and never persisted.
 	liveTails  map[string]*liveTail
 	liveTailMu sync.Mutex
-	// sessions runs the Live Tail session goroutines; Close ends them.
-	sessions *lifecycle.Group
+	// sessions runs the Live Tail sessions, one worker each and none waiting,
+	// so its size is the session quota. Close and Restore end them.
+	sessions *lifecycle.Pool
 }
 
 // SetMonitoring sets the monitoring backend for auto-metric generation.
@@ -129,7 +130,7 @@ func New(opts *config.Options) *Mock {
 
 		accountPolicies: map[string]*accountPolicy{},
 		liveTails:       map[string]*liveTail{},
-		sessions:        lifecycle.NewGroup(),
+		sessions:        lifecycle.NewPool(opts, "cloudwatchlogs live tail", maxLiveTailSessions, 0, lifecycle.ReadOnly()),
 	}
 }
 
