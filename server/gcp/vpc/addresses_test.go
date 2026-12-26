@@ -71,3 +71,32 @@ func TestSDKGlobalAddressAllocatesIP(t *testing.T) {
 		t.Errorf("purpose=%q prefixLength=%d want VPC_PEERING/16", got.GetPurpose(), got.GetPrefixLength())
 	}
 }
+
+// TestAddressListIdentity checks the id and selfLink of the regional and global
+// address lists, empty or not.
+func TestAddressListIdentity(t *testing.T) {
+	ts := newGCPNetServer(t)
+
+	for _, scope := range []string{"regions/" + testRegion, "global"} {
+		path := scope + "/addresses"
+		relative := "projects/" + testProject + "/" + path
+
+		for _, state := range []string{"empty", "one address"} {
+			st, b := rawCall(t, ts, "GET", path, "")
+			wantCode(t, "list "+path, st, 200, b)
+
+			if b["id"] != relative {
+				t.Errorf("%s (%s): id = %v, want %s", path, state, b["id"], relative)
+			}
+
+			if want := ts.URL + "/compute/v1/" + relative; b["selfLink"] != want {
+				t.Errorf("%s (%s): selfLink = %v, want %s", path, state, b["selfLink"], want)
+			}
+
+			if state == "empty" {
+				st, b = rawCall(t, ts, "POST", path, `{"name":"a1"}`)
+				wantCode(t, "insert into "+path, st, 200, b)
+			}
+		}
+	}
+}

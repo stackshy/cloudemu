@@ -373,6 +373,70 @@ func applyNatDefaults(body map[string]any) {
 	}
 }
 
+// natGateway holds the fields of a router's nat block that name subnetworks.
+type natGateway struct {
+	Subnetworks      []natSubnetwork `json:"subnetworks"`
+	Nat64Subnetworks []natSubnetwork `json:"nat64Subnetworks"`
+	Rules            []struct {
+		Action struct {
+			SourceNatActiveRanges []string `json:"sourceNatActiveRanges"`
+			SourceNatDrainRanges  []string `json:"sourceNatDrainRanges"`
+		} `json:"action"`
+	} `json:"rules"`
+}
+
+type natSubnetwork struct {
+	Name string `json:"name"`
+}
+
+// subnetRefs returns every subnetwork reference of the gateway: those it
+// translates and, for Private NAT, those its rules take NAT addresses from.
+func (n *natGateway) subnetRefs() []string {
+	refs := make([]string, 0, len(n.Subnetworks))
+
+	for _, s := range n.Subnetworks {
+		refs = append(refs, s.Name)
+	}
+
+	for _, s := range n.Nat64Subnetworks {
+		refs = append(refs, s.Name)
+	}
+
+	for i := range n.Rules {
+		refs = append(refs, n.Rules[i].Action.SourceNatActiveRanges...)
+		refs = append(refs, n.Rules[i].Action.SourceNatDrainRanges...)
+	}
+
+	return refs
+}
+
+// natRouterOfSubnet returns the name of the first router with a Cloud NAT
+// gateway that names the subnetwork, or "". A gateway open to all subnetworks
+// names none, so it holds none back. Only the subnetwork's own project is
+// scanned: a router lives in the project of its network.
+func (h *Handler) natRouterOfSubnet(project, name, region string) string {
+	for _, raw := range h.routers.list(project, region) {
+		var router struct {
+			Name string       `json:"name"`
+			Nats []natGateway `json:"nats"`
+		}
+
+		if json.Unmarshal(raw, &router) != nil {
+			continue
+		}
+
+		for i := range router.Nats {
+			for _, ref := range router.Nats[i].subnetRefs() {
+				if subnetRefMatches(ref, name, region) && refProject(ref, project) == project {
+					return router.Name
+				}
+			}
+		}
+	}
+
+	return ""
+}
+
 // setDefaultInt assigns v to m[key] only when the key is absent or holds the
 // zero value, so a caller that sent an explicit timeout keeps it.
 func setDefaultInt(m map[string]any, key string, v int) {

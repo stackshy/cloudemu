@@ -25,6 +25,12 @@ const (
 
 	peeringStateActive   = "ACTIVE"
 	peeringStateInactive = "INACTIVE"
+
+	dualStackType = "IPV4_IPV6"
+
+	updateStrategyIndependent = "INDEPENDENT"
+	updateStrategyConsensus   = "CONSENSUS"
+	updateStrategyUnspecified = "UNSPECIFIED"
 )
 
 // networkPeering is one entry of a network's peerings[].
@@ -173,9 +179,19 @@ func (h *Handler) applyPeering(ctx context.Context, rp gcprest.ResourcePath, pee
 		return nil, cerrors.New(cerrors.InvalidArgument, "peering name required")
 	}
 
+	if rp.Action != removePeeringAction {
+		if err := checkPeeringEnums(p); err != nil {
+			return nil, err
+		}
+	}
+
 	idx := slices.IndexFunc(peerings, func(e networkPeering) bool { return e.Name == p.Name })
 
 	if rp.Action == addPeeringAction {
+		if err := checkPeeringName(req, p.Name); err != nil {
+			return nil, err
+		}
+
 		if err := h.validateNewPeering(ctx, rp, p, peerings); err != nil {
 			return nil, err
 		}
@@ -209,6 +225,44 @@ func requestedPeering(req *peeringRequest) *networkPeering {
 	}
 
 	return p
+}
+
+// checkPeeringName requires the name of a new peering to comply with RFC1035.
+func checkPeeringName(req *peeringRequest, name string) error {
+	if validResourceName(name) {
+		return nil
+	}
+
+	field := "networkPeering.name"
+	if req.NetworkPeering == nil {
+		field = "name"
+	}
+
+	return invalidPeeringField(field, name, "Must be a match of regex '"+nameRegexText+"'")
+}
+
+// checkPeeringEnums rejects a stackType or updateStrategy that the compute API
+// does not define.
+func checkPeeringEnums(p *networkPeering) error {
+	switch p.StackType {
+	case "", defaultStackType, dualStackType:
+	default:
+		return invalidPeeringField("networkPeering.stackType", p.StackType, "Must be IPV4_ONLY or IPV4_IPV6.")
+	}
+
+	switch p.UpdateStrategy {
+	case "", updateStrategyUnspecified, updateStrategyIndependent, updateStrategyConsensus:
+	default:
+		return invalidPeeringField("networkPeering.updateStrategy", p.UpdateStrategy, "Must be INDEPENDENT or CONSENSUS.")
+	}
+
+	return nil
+}
+
+// invalidPeeringField returns InvalidArgument in the wording compute uses for a
+// rejected field value.
+func invalidPeeringField(field, value, detail string) error {
+	return cerrors.Newf(cerrors.InvalidArgument, "Invalid value for field '%s': '%s'. %s", field, value, detail)
 }
 
 // validateNewPeering rejects an addPeering, with 400 as the compute API does,
@@ -349,7 +403,8 @@ func (h *Handler) networkRanges(ctx context.Context, vpcID string) ([]*net.IPNet
 
 // newPeering stores a peering with the defaults GCP applies: routes are always
 // exchanged for subnets, subnet routes with public IPs are exported unless the
-// caller opts out, and the stack is IPv4 only.
+// caller opts out, the stack is IPv4 only and the update strategy is
+// INDEPENDENT.
 func newPeering(p *networkPeering, project string) networkPeering {
 	out := *p
 	out.Network = "projects/" + refProject(p.Network, project) + "/global/networks/" + lastSegment(p.Network)
@@ -364,6 +419,10 @@ func newPeering(p *networkPeering, project string) networkPeering {
 
 	if out.StackType == "" {
 		out.StackType = defaultStackType
+	}
+
+	if out.UpdateStrategy == "" || out.UpdateStrategy == updateStrategyUnspecified {
+		out.UpdateStrategy = updateStrategyIndependent
 	}
 
 	return out
@@ -397,7 +456,7 @@ func mergePeeringUpdate(dst, src *networkPeering) {
 		dst.StackType = src.StackType
 	}
 
-	if src.UpdateStrategy != "" {
+	if src.UpdateStrategy != "" && src.UpdateStrategy != updateStrategyUnspecified {
 		dst.UpdateStrategy = src.UpdateStrategy
 	}
 }

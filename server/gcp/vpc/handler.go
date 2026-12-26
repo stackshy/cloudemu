@@ -84,8 +84,11 @@ const (
 	defaultStackType     = "IPV4_ONLY"
 	internalNetCIDR      = "10.0.0.0/16"
 
-	defaultFirewallDirection = "INGRESS"
+	directionIngress         = "INGRESS"
+	directionEgress          = "EGRESS"
+	defaultFirewallDirection = directionIngress
 	defaultFirewallPriority  = 1000
+	defaultFirewallNetwork   = "global/networks/default"
 
 	// A modern (non-legacy) GCP network always reads back a routing mode and an
 	// MTU: a network created without them defaults to REGIONAL dynamic routing
@@ -250,7 +253,7 @@ func (h *Handler) routeNetworks(w http.ResponseWriter, r *http.Request, rp gcpre
 	switch r.Method {
 	case http.MethodGet:
 		h.getNetwork(w, r, rp)
-	case http.MethodPatch, http.MethodPut:
+	case http.MethodPatch:
 		h.patchNetwork(w, r, rp)
 	case http.MethodDelete:
 		h.deleteNetwork(w, r, rp)
@@ -388,7 +391,7 @@ func (h *Handler) insertNetwork(w http.ResponseWriter, r *http.Request, rp gcpre
 		return
 	}
 
-	if !checkResourceName(w, req.Name) || !checkNetworkFields(w, &req) {
+	if !checkResourceName(w, req.Name) || !checkNotLegacyNetwork(w, &req) || !checkNetworkFields(w, &req) {
 		return
 	}
 
@@ -399,10 +402,10 @@ func (h *Handler) insertNetwork(w http.ResponseWriter, r *http.Request, rp gcpre
 		return
 	}
 
-	cidr, tags := networkStorage(&req)
+	tags := networkTags(&req)
 
 	cfg := netdriver.VPCConfig{
-		CIDRBlock: cidr,
+		CIDRBlock: internalNetCIDR,
 		Tags:      tags,
 	}
 
@@ -425,28 +428,18 @@ func (h *Handler) insertNetwork(w http.ResponseWriter, r *http.Request, rp gcpre
 	gcprest.WriteJSON(w, http.StatusOK, op)
 }
 
-// networkStorage derives the internal CIDR and the tag set persisted for a
-// network insert. A network with an explicit IPv4Range is a (deprecated) legacy
-// network; only those carry an IPv4Range on the wire. Auto/custom-mode networks
-// must not report one. The driver still needs a non-empty CIDR internally, so a
-// placeholder is stored but hidden from the response unless legacy.
+// networkTags derives the tag set persisted for a network insert.
 // description/routingMode/mtu have no first-class VPC slots, so they ride in
 // tags and are reconstructed on read (else Terraform shows a perpetual diff).
-func networkStorage(req *networkRequest) (cidr string, tags map[string]string) {
-	cidr = internalNetCIDR
-	tags = map[string]string{netNameTag: req.Name, createdAtTag: nowRFC3339()}
-
-	if req.IPv4Range != "" {
-		cidr = req.IPv4Range
-		tags[legacyNetTag] = trueValue
-	}
+func networkTags(req *networkRequest) map[string]string {
+	tags := map[string]string{netNameTag: req.Name, createdAtTag: nowRFC3339()}
 
 	if req.AutoCreateSubnetworks != nil && *req.AutoCreateSubnetworks {
 		tags[autoSubnetTag] = trueValue
 	}
 
-	if req.Description != "" {
-		tags[netDescTag] = req.Description
+	if desc := derefStr(req.Description); desc != "" {
+		tags[netDescTag] = desc
 	}
 
 	if req.RoutingConfig != nil && req.RoutingConfig.RoutingMode != "" {
@@ -461,7 +454,7 @@ func networkStorage(req *networkRequest) (cidr string, tags map[string]string) {
 		tags[netFwOrderTag] = req.NetworkFirewallPolicyEnforcementOrder
 	}
 
-	return cidr, tags
+	return tags
 }
 
 //nolint:gocritic // rp is a request-scoped value
@@ -518,6 +511,10 @@ func (h *Handler) listNetworks(w http.ResponseWriter, r *http.Request, rp gcpres
 
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) deleteNetwork(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
+	// Held to the end so no peering is added between the check and the delete.
+	h.peeringMu.Lock()
+	defer h.peeringMu.Unlock()
+
 	v, err := findNetByName(r.Context(), h.net, rp.ResourceName)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
@@ -532,7 +529,7 @@ func (h *Handler) deleteNetwork(w http.ResponseWriter, r *http.Request, rp gcpre
 	// re-derive the child's user-facing name so the message names the resource the
 	// caller typed, not the provider error's internal driver id. An auto mode
 	// network's own subnetworks go with it.
-	if user := h.networkUser(r.Context(), rp.Project, rp.ResourceName); user != "" {
+	if user := h.networkUser(r.Context(), rp.Project, rp.ResourceName, v.Tags); user != "" {
 		gcprest.WriteError(w, http.StatusBadRequest, "resourceInUseByAnotherResource",
 			"The network resource 'projects/"+rp.Project+"/global/networks/"+rp.ResourceName+
 				"' is already being used by '"+user+"'")
@@ -564,8 +561,9 @@ func (h *Handler) deleteNetwork(w http.ResponseWriter, r *http.Request, rp gcpre
 }
 
 // patchNetwork applies GCP merge-patch semantics to the mutable network fields
-// (description, routingConfig.routingMode, mtu). Only fields present in the
-// patch body are updated; the rest ride unchanged in the network's tag set.
+// (description, routingConfig.routingMode, mtu,
+// networkFirewallPolicyEnforcementOrder). Only fields present in the patch body
+// are updated; the rest ride unchanged in the network's tag set.
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) patchNetwork(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
@@ -589,11 +587,10 @@ func (h *Handler) patchNetwork(w http.ResponseWriter, r *http.Request, rp gcpres
 		return
 	}
 
-	if tags := networkPatchTags(&req); len(tags) > 0 {
-		if err := h.net.UpdateVPCTags(r.Context(), v.ID, tags); err != nil {
-			gcprest.WriteCErr(w, err)
-			return
-		}
+	set, remove := networkPatchTags(&req)
+	if err := h.writeNetworkTags(r.Context(), v.ID, set, remove); err != nil {
+		gcprest.WriteCErr(w, err)
+		return
 	}
 
 	op := h.ops.RecordDone(hostOf(r), rp.Project, gcprest.ScopeGlobal, "",
@@ -602,24 +599,48 @@ func (h *Handler) patchNetwork(w http.ResponseWriter, r *http.Request, rp gcpres
 	gcprest.WriteJSON(w, http.StatusOK, op)
 }
 
-// networkPatchTags translates the mutable fields a network patch carries into
-// the tags that store them.
-func networkPatchTags(req *networkRequest) map[string]string {
-	tags := map[string]string{}
+// writeNetworkTags sets and removes a network's tags.
+func (h *Handler) writeNetworkTags(ctx context.Context, id string, set map[string]string, remove []string) error {
+	if len(set) > 0 {
+		if err := h.net.UpdateVPCTags(ctx, id, set); err != nil {
+			return err
+		}
+	}
 
-	if req.Description != "" {
-		tags[netDescTag] = req.Description
+	if len(remove) > 0 {
+		return h.net.RemoveVPCTags(ctx, id, remove)
+	}
+
+	return nil
+}
+
+// networkPatchTags translates the mutable fields a network patch carries into
+// the tags to set and the tag keys to remove (an explicit empty description
+// removes netDescTag).
+func networkPatchTags(req *networkRequest) (set map[string]string, remove []string) {
+	set = map[string]string{}
+
+	if req.Description != nil {
+		if *req.Description == "" {
+			remove = append(remove, netDescTag)
+		} else {
+			set[netDescTag] = *req.Description
+		}
 	}
 
 	if req.RoutingConfig != nil && req.RoutingConfig.RoutingMode != "" {
-		tags[netRoutingModeTag] = req.RoutingConfig.RoutingMode
+		set[netRoutingModeTag] = req.RoutingConfig.RoutingMode
 	}
 
 	if req.Mtu > 0 {
-		tags[netMtuTag] = strconv.Itoa(int(req.Mtu))
+		set[netMtuTag] = strconv.Itoa(int(req.Mtu))
 	}
 
-	return tags
+	if req.NetworkFirewallPolicyEnforcementOrder != "" {
+		set[netFwOrderTag] = req.NetworkFirewallPolicyEnforcementOrder
+	}
+
+	return set, remove
 }
 
 // checkNetworkModeUnchanged rejects a patch that tries to flip the subnet
@@ -795,9 +816,9 @@ func (h *Handler) deleteSubnetwork(w http.ResponseWriter, r *http.Request, rp gc
 	}
 
 	// Real GCP refuses to delete a subnetwork that still has instances or
-	// reserved internal addresses in it, returning 400
-	// resourceInUseByAnotherResource (mirrors the network delete guard against
-	// live subnets above); delete succeeds once empty.
+	// reserved internal addresses in it, or that a Cloud NAT gateway uses,
+	// returning 400 resourceInUseByAnotherResource (mirrors the network delete
+	// guard against live subnets above); delete succeeds once empty.
 	host := hostOf(r)
 	if inst, scanErr := h.subnetUser(r.Context(), host, rp.Project, rp.ResourceName, rp.ScopeName); scanErr != nil {
 		gcprest.WriteCErr(w, scanErr)
@@ -867,7 +888,14 @@ func (h *Handler) patchSubnetwork(w http.ResponseWriter, r *http.Request, rp gcp
 // fingerprint must be current (412 otherwise), the role valid for the purpose,
 // and any new secondary ranges free of overlap.
 func (h *Handler) checkSubnetPatch(w http.ResponseWriter, r *http.Request, s *netdriver.SubnetInfo, req *subnetworkRequest) bool {
-	if req.Fingerprint != "" && !netdriver.GCPSameFingerprint(req.Fingerprint, subnetFingerprint(s)) {
+	if req.Fingerprint == "" {
+		gcprest.WriteError(w, http.StatusPreconditionFailed, "conditionNotMet",
+			"Invalid value for field 'resource.fingerprint': ''. Fingerprint is required.")
+
+		return false
+	}
+
+	if !netdriver.GCPSameFingerprint(req.Fingerprint, subnetFingerprint(s)) {
 		gcprest.WriteError(w, http.StatusPreconditionFailed, "conditionNotMet", "Precondition Failed")
 		return false
 	}
@@ -959,8 +987,10 @@ func subnetPatchTags(req *subnetworkRequest) (set map[string]string, remove []st
 		}
 	}
 
-	if len(req.SecondaryIPRanges) > 0 {
-		if b, err := json.Marshal(req.SecondaryIPRanges); err == nil {
+	if req.SecondaryIPRanges != nil {
+		if len(req.SecondaryIPRanges) == 0 {
+			remove = append(remove, subnetSecondaryTag)
+		} else if b, err := json.Marshal(req.SecondaryIPRanges); err == nil {
 			set[subnetSecondaryTag] = string(b)
 		}
 	}
@@ -1146,7 +1176,7 @@ func (h *Handler) insertFirewall(w http.ResponseWriter, r *http.Request, rp gcpr
 		return
 	}
 
-	if !checkResourceName(w, req.Name) || !checkFirewallRules(w, req.Allowed, req.Denied) {
+	if !checkFirewallInsert(w, &req) {
 		return
 	}
 
@@ -1162,11 +1192,14 @@ func (h *Handler) insertFirewall(w http.ResponseWriter, r *http.Request, rp gcpr
 
 	applyFirewallDefaults(&req)
 
+	if req.Network == "" {
+		req.Network = defaultFirewallNetwork
+	}
+
 	// Firewalls map onto driver SecurityGroups; the driver requires a VPC ID.
-	// A supplied network must exist. Real GCP rejects a firewall insert that
-	// references an unknown network. Propagate the resolve error (404) rather
-	// than fabricating a phantom VPC that would then leak into networks.list.
-	vpcID, err := h.firewallVPC(r.Context(), req.Network)
+	// Real GCP defaults an omitted network to global/networks/default and
+	// rejects an unknown network with 404 rather than fabricating a VPC.
+	vpcID, err := resolveNetwork(r.Context(), h.net, req.Network)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
@@ -1198,28 +1231,6 @@ func (h *Handler) insertFirewall(w http.ResponseWriter, r *http.Request, rp gcpr
 		"firewalls", req.Name, numericID(sg.ID), "insert")
 
 	gcprest.WriteJSON(w, http.StatusOK, op)
-}
-
-// firewallVPC resolves the network a firewall attaches to. With no network
-// supplied GCP defaults to the project's network, so any existing one is used,
-// or the default is created.
-func (h *Handler) firewallVPC(ctx context.Context, ref string) (string, error) {
-	vpcID, err := resolveNetwork(ctx, h.net, ref)
-	if err != nil || vpcID != "" {
-		return vpcID, err
-	}
-
-	vpcs, _ := h.net.DescribeVPCs(ctx, nil)
-	if len(vpcs) > 0 {
-		return vpcs[0].ID, nil
-	}
-
-	v, err := h.net.CreateVPC(ctx, netdriver.VPCConfig{CIDRBlock: "10.0.0.0/16"})
-	if err != nil {
-		return "", err
-	}
-
-	return v.ID, nil
 }
 
 //nolint:gocritic // rp is a request-scoped value
@@ -1311,7 +1322,8 @@ func (h *Handler) patchFirewall(w http.ResponseWriter, r *http.Request, rp gcpre
 
 // updateFirewall implements firewalls.update (PUT): the body replaces the whole
 // rule, so fields it omits fall back to their GCP defaults rather than keeping
-// the old values. The network is immutable and is kept when the body omits it.
+// the old values. The network and direction are immutable and are kept when the
+// body omits them.
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) updateFirewall(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
@@ -1321,13 +1333,12 @@ func (h *Handler) updateFirewall(w http.ResponseWriter, r *http.Request, rp gcpr
 // replaceFirewallSpec overwrites spec with the full PUT body.
 func replaceFirewallSpec(spec *firewallSpec, req *firewallRequest) {
 	network := spec.Network
+	req.Direction = spec.Direction
 
 	applyFirewallDefaults(req)
 
 	*spec = specFromFirewallRequest(req)
-	if spec.Network == "" {
-		spec.Network = network
-	}
+	spec.Network = network
 
 	desc := derefStr(req.Description)
 	spec.Description = &desc
@@ -1351,12 +1362,12 @@ func (h *Handler) writeFirewall(w http.ResponseWriter, r *http.Request, rp gcpre
 		return
 	}
 
-	spec, _ := unmarshalFirewallSpec(f.Tags[firewallSpecTag])
-	if spec.Description == nil {
-		// Rules stored before the description moved into the spec keep it on
-		// the security group; seed the spec so a merge patch preserves it.
-		desc := f.Description
-		spec.Description = &desc
+	spec := h.storedFirewallSpec(r.Context(), f)
+
+	if !checkFirewallFields(w, &req) ||
+		!checkFirewallNetworkUnchanged(w, rp.Project, spec.Network, req.Network) ||
+		!checkFirewallDirectionUnchanged(w, spec.Direction, req.Direction) {
+		return
 	}
 
 	apply(&spec, &req)
@@ -1383,12 +1394,72 @@ func (h *Handler) writeFirewall(w http.ResponseWriter, r *http.Request, rp gcpre
 	gcprest.WriteJSON(w, http.StatusOK, op)
 }
 
+// storedFirewallSpec returns the stored spec of a firewall, with the fields that
+// a rule may have been stored without filled in from the security group.
+func (h *Handler) storedFirewallSpec(ctx context.Context, f *netdriver.SecurityGroupInfo) firewallSpec {
+	spec, _ := unmarshalFirewallSpec(f.Tags[firewallSpecTag])
+	if spec.Description == nil {
+		// Rules stored before the description moved into the spec keep it on
+		// the security group; seed the spec so a merge patch preserves it.
+		desc := f.Description
+		spec.Description = &desc
+	}
+
+	if spec.Network == "" {
+		// Rules stored without a network in the spec still belong to one.
+		spec.Network = h.networkRef(ctx, f.VPCID)
+	}
+
+	if spec.Direction == "" {
+		// Rules stored without a direction in the spec have the default one.
+		spec.Direction = defaultFirewallDirection
+	}
+
+	return spec
+}
+
+// networkRef returns the partial URL of the network with the given driver id, or
+// "" when it does not exist.
+func (h *Handler) networkRef(ctx context.Context, vpcID string) string {
+	vpcs, err := h.net.DescribeVPCs(ctx, []string{vpcID})
+	if err != nil || len(vpcs) == 0 {
+		return ""
+	}
+
+	return "global/networks/" + tagOr(vpcs[0].Tags, netNameTag, vpcs[0].ID)
+}
+
 // mergeFirewallPatch overwrites only the spec fields the patch actually
 // carries. Scalars merge when non-empty; slices and pointers merge when
-// present (non-nil), matching GCP's JSON merge-patch handling.
+// present (non-nil); a null clears the field, matching GCP's JSON merge-patch
+// handling.
 func mergeFirewallPatch(spec *firewallSpec, req *firewallRequest) {
 	mergeFirewallScalars(spec, req)
 	mergeFirewallCollections(spec, req)
+	clearNullFirewallFields(spec, req.nulls)
+}
+
+// clearNullFirewallFields resets the mutable fields a patch sets to null to
+// their unset values. A null for the immutable network or direction is ignored.
+func clearNullFirewallFields(spec *firewallSpec, nulls map[string]bool) {
+	for name, reset := range map[string]func(){
+		"description":           func() { spec.Description = new(string) },
+		"priority":              func() { spec.Priority = defaultFirewallPriority },
+		"allowed":               func() { spec.Allowed = nil },
+		"denied":                func() { spec.Denied = nil },
+		"sourceRanges":          func() { spec.SourceRanges = nil },
+		"destinationRanges":     func() { spec.DestinationRanges = nil },
+		"sourceTags":            func() { spec.SourceTags = nil },
+		"targetTags":            func() { spec.TargetTags = nil },
+		"sourceServiceAccounts": func() { spec.SourceServiceAccounts = nil },
+		"targetServiceAccounts": func() { spec.TargetServiceAccounts = nil },
+		"logConfig":             func() { spec.LogConfig = nil },
+		"disabled":              func() { spec.Disabled = nil },
+	} {
+		if nulls[name] {
+			reset()
+		}
+	}
 }
 
 // mergeFirewallScalars merges the scalar and single-value firewall fields.
@@ -1396,14 +1467,6 @@ func mergeFirewallScalars(spec *firewallSpec, req *firewallRequest) {
 	if req.Description != nil {
 		desc := *req.Description
 		spec.Description = &desc
-	}
-
-	if req.Network != "" {
-		spec.Network = req.Network
-	}
-
-	if req.Direction != "" {
-		spec.Direction = req.Direction
 	}
 
 	if req.Priority != nil {
@@ -1690,8 +1753,9 @@ func toNetworkResponse(info *netdriver.VPCInfo, rp gcprest.ResourcePath, host st
 		NetworkFirewallPolicyEnforcementOrder: fwPolicyOrderOr(info.Tags[netFwOrderTag]),
 	}
 
-	// IPv4Range belongs only to a legacy network; a modern auto/custom network
-	// omits it (emitting it would wrongly read as legacy and conflict with
+	// IPv4Range belongs only to a legacy network. None can be created any more,
+	// but a snapshot saved by an older version can hold one. A modern auto/custom
+	// network omits it (emitting it would wrongly read as legacy and conflict with
 	// autoCreateSubnetworks). Legacy networks predate routingConfig/mtu, so they
 	// carry neither; a modern network always reads back both, defaulting to
 	// REGIONAL routing and a 1460-byte MTU when the insert omitted them. Real

@@ -102,6 +102,7 @@ func TestCompatGCPNetworkingVPC(t *testing.T) {
 			Project: proj,
 			FirewallResource: &computepb.Firewall{
 				Name:      &[]string{fwName}[0],
+				Network:   &[]string{"global/networks/" + netName}[0],
 				Direction: &[]string{"INGRESS"}[0],
 				Allowed: []*computepb.Allowed{{
 					IPProtocol: &[]string{"tcp"}[0],

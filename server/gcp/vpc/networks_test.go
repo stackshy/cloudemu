@@ -3,6 +3,7 @@ package vpc_test
 import (
 	"context"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	gcpcompute "cloud.google.com/go/compute/apiv1"
@@ -258,6 +259,7 @@ func TestSDKFirewallMissingNetworkRejected(t *testing.T) {
 func TestSDKFirewallRoundTrip(t *testing.T) {
 	ts := newGCPNetServer(t)
 	ctx := context.Background()
+	insertNet(t, ctx, newNetClient(t, ts.URL, ts.Client()), "default")
 
 	client, err := gcpcompute.NewFirewallsRESTClient(ctx,
 		option.WithEndpoint(ts.URL),
@@ -373,5 +375,66 @@ func TestSDKNetworkFirewallPolicyEnforcementOrderDefault(t *testing.T) {
 	if got.GetNetworkFirewallPolicyEnforcementOrder() != "AFTER_CLASSIC_FIREWALL" {
 		t.Errorf("networkFirewallPolicyEnforcementOrder=%q want AFTER_CLASSIC_FIREWALL",
 			got.GetNetworkFirewallPolicyEnforcementOrder())
+	}
+}
+
+// TestSDKFirewallDefaultsToDefaultNetwork verifies that firewalls.insert
+// without network resolves global/networks/default: it returns 404 (without
+// creating a phantom VPC or picking another network) when default is absent,
+// and attaches to default when present.
+func TestSDKFirewallDefaultsToDefaultNetwork(t *testing.T) {
+	ts := newGCPNetServer(t)
+	ctx := t.Context()
+
+	netClient := newNetClient(t, ts.URL, ts.Client())
+	fwClient := newFwClient(t, ts.URL, ts.Client())
+
+	_, err := fwClient.Insert(ctx, &computepb.InsertFirewallRequest{
+		Project: testProject,
+		FirewallResource: &computepb.Firewall{
+			Name:    ptrStr("fw-no-net"),
+			Allowed: []*computepb.Allowed{{IPProtocol: ptrStr("tcp"), Ports: []string{"22"}}},
+		},
+	})
+	if err == nil || !strings.Contains(err.Error(), "404") {
+		t.Fatalf("insert without default network: err = %v, want 404", err)
+	}
+
+	st, body := rawCall(t, ts, "GET", "global/networks", "")
+	wantCode(t, "list networks after 404", st, 200, body)
+
+	if items, _ := body["items"].([]any); len(items) != 0 {
+		t.Fatalf("networks.list after 404 = %v, want empty", items)
+	}
+
+	insertNet(t, ctx, netClient, "other")
+
+	_, err = fwClient.Insert(ctx, &computepb.InsertFirewallRequest{
+		Project: testProject,
+		FirewallResource: &computepb.Firewall{
+			Name:    ptrStr("fw-no-net-2"),
+			Allowed: []*computepb.Allowed{{IPProtocol: ptrStr("tcp"), Ports: []string{"22"}}},
+		},
+	})
+	if err == nil || !strings.Contains(err.Error(), "404") {
+		t.Fatalf("insert with only non-default network: err = %v, want 404", err)
+	}
+
+	insertNet(t, ctx, netClient, "default")
+
+	op, err := fwClient.Insert(ctx, &computepb.InsertFirewallRequest{
+		Project: testProject,
+		FirewallResource: &computepb.Firewall{
+			Name:    ptrStr("fw-default"),
+			Allowed: []*computepb.Allowed{{IPProtocol: ptrStr("tcp"), Ports: []string{"22"}}},
+		},
+	})
+	waitFwOp(t, ctx, op, err)
+
+	got := getFw(t, ctx, fwClient, "fw-default")
+	wantSuffix := "/compute/v1/projects/" + testProject + "/global/networks/default"
+
+	if !strings.HasSuffix(got.GetNetwork(), wantSuffix) {
+		t.Fatalf("firewall network = %q, want suffix %q", got.GetNetwork(), wantSuffix)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strings"
 	"sync"
 	"testing"
 
@@ -135,4 +136,95 @@ func TestPartialUpdatePeeringKeepsOmittedFlags(t *testing.T) {
 		t.Errorf("export=%v import=%v exportPublic=%v want all true",
 			p.ExportCustomRoutes, p.ImportCustomRoutes, p.ExportSubnetRoutesWithPublicIp)
 	}
+}
+
+// TestAddPeeringNameValidation (GCP-108): a peering name must comply with
+// RFC1035, in networkPeering and in the older top-level field.
+func TestAddPeeringNameValidation(t *testing.T) {
+	ts := newGCPNetServer(t)
+
+	for _, n := range []string{"pn-a", "pn-b"} {
+		st, b := rawCall(t, ts, "POST", "global/networks", `{"name":"`+n+`","autoCreateSubnetworks":false}`)
+		wantCode(t, "seed "+n, st, http.StatusOK, b)
+	}
+
+	const add = "global/networks/pn-a/addPeering"
+
+	for _, name := range []string{"BAD_NAME", "1abc", "abc-", strings.Repeat("a", 64)} {
+		for field, body := range map[string]string{
+			"networkPeering.name": `{"networkPeering":{"name":"` + name + `","network":"global/networks/pn-b"}}`,
+			"name":                `{"name":"` + name + `","peerNetwork":"global/networks/pn-b"}`,
+		} {
+			st, b := rawCall(t, ts, "POST", add, body)
+			wantCode(t, body, st, http.StatusBadRequest, b)
+
+			if want := "'" + field + "': '" + name + "'"; !strings.Contains(errMessage(b), want) {
+				t.Errorf("%s: message %q, want it to contain %q", body, errMessage(b), want)
+			}
+		}
+	}
+
+	st, b := rawCall(t, ts, "POST", add,
+		`{"networkPeering":{"name":"`+strings.Repeat("a", 63)+`","network":"global/networks/pn-b"}}`)
+	wantCode(t, "63-character name", st, http.StatusOK, b)
+}
+
+// TestPeeringEnumValidation (GCP-109): addPeering and updatePeering accept only
+// the documented stackType and updateStrategy values, and an unspecified
+// update strategy is INDEPENDENT.
+func TestPeeringEnumValidation(t *testing.T) {
+	ts := newGCPNetServer(t)
+
+	for _, n := range []string{"pe-a", "pe-b"} {
+		st, b := rawCall(t, ts, "POST", "global/networks", `{"name":"`+n+`","autoCreateSubnetworks":false}`)
+		wantCode(t, "seed "+n, st, http.StatusOK, b)
+	}
+
+	call := func(method, action, fields string) (int, map[string]any) {
+		return rawCall(t, ts, method, "global/networks/pe-a/"+action,
+			`{"networkPeering":{"name":"p1","network":"global/networks/pe-b"`+fields+`}}`)
+	}
+
+	reject := func(method, action string) {
+		t.Helper()
+
+		for _, field := range []string{"stackType", "updateStrategy"} {
+			st, b := call(method, action, `,"`+field+`":"BOGUS"`)
+			wantCode(t, action+" "+field, st, http.StatusBadRequest, b)
+
+			if want := "'networkPeering." + field + "': 'BOGUS'"; !strings.Contains(errMessage(b), want) {
+				t.Errorf("%s %s: message %q, want it to contain %q", action, field, errMessage(b), want)
+			}
+		}
+	}
+
+	want := func(stackType, updateStrategy string) {
+		t.Helper()
+
+		st, b := rawCall(t, ts, "GET", "global/networks/pe-a", "")
+		wantCode(t, "get", st, http.StatusOK, b)
+
+		p := b["peerings"].([]any)[0].(map[string]any)
+		if p["stackType"] != stackType || p["updateStrategy"] != updateStrategy {
+			t.Errorf("stackType=%v updateStrategy=%v, want %s and %s",
+				p["stackType"], p["updateStrategy"], stackType, updateStrategy)
+		}
+	}
+
+	reject("POST", "addPeering")
+
+	st, b := call("POST", "addPeering", `,"updateStrategy":"UNSPECIFIED"`)
+	wantCode(t, "addPeering", st, http.StatusOK, b)
+	want("IPV4_ONLY", "INDEPENDENT")
+
+	reject("PATCH", "updatePeering")
+	want("IPV4_ONLY", "INDEPENDENT")
+
+	st, b = call("PATCH", "updatePeering", `,"stackType":"IPV4_IPV6","updateStrategy":"CONSENSUS"`)
+	wantCode(t, "updatePeering", st, http.StatusOK, b)
+	want("IPV4_IPV6", "CONSENSUS")
+
+	st, b = call("PATCH", "updatePeering", `,"updateStrategy":"UNSPECIFIED"`)
+	wantCode(t, "updatePeering UNSPECIFIED", st, http.StatusOK, b)
+	want("IPV4_IPV6", "CONSENSUS")
 }

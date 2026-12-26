@@ -133,7 +133,14 @@ type exchangedPeeringRoute struct {
 	NextHopRegion string `json:"nextHopRegion,omitempty"`
 	Priority      int    `json:"priority"`
 	Imported      bool   `json:"imported"`
+	// peering names the peering the route is exchanged over. The API does not
+	// return it, but it tells equal ranges of different peers apart.
+	peering string
 }
+
+// pageKey orders routes by destRange. Subnet ranges are unique within a
+// network, so the range and the peering name identify a route.
+func (e *exchangedPeeringRoute) pageKey() string { return e.DestRange + " " + e.peering }
 
 type exchangedPeeringRoutesList struct {
 	Kind          string                  `json:"kind"`
@@ -168,7 +175,7 @@ func (h *Handler) listPeeringRoutes(w http.ResponseWriter, r *http.Request, rp g
 	host := hostOf(r)
 	items := h.exchangedRoutes(r.Context(), v, rp.Project, host, direction, r.URL.Query().Get("peeringName"))
 
-	page, next, ok := gcplist.FilterPage(w, r, items, func(e exchangedPeeringRoute) string { return e.DestRange })
+	page, next, ok := gcplist.FilterPage(w, r, items, func(e exchangedPeeringRoute) string { return e.pageKey() })
 	if !ok {
 		return
 	}
@@ -197,13 +204,13 @@ func (h *Handler) exchangedRoutes(ctx context.Context, v *netdriver.VPCInfo, pro
 		}
 
 		if direction == directionOutgoing {
-			items = append(items, h.subnetPeeringRoutes(ctx, v.ID, false)...)
+			items = append(items, h.subnetPeeringRoutes(ctx, v.ID, p.Name, false)...)
 			continue
 		}
 
 		peerCtx := projectctx.WithProject(ctx, refProject(p.Network, project))
 		if peer, err := findNetByName(peerCtx, h.net, lastSegment(p.Network)); err == nil {
-			items = append(items, h.subnetPeeringRoutes(peerCtx, peer.ID, true)...)
+			items = append(items, h.subnetPeeringRoutes(peerCtx, peer.ID, p.Name, true)...)
 		}
 	}
 
@@ -211,8 +218,8 @@ func (h *Handler) exchangedRoutes(ctx context.Context, v *netdriver.VPCInfo, pro
 }
 
 // subnetPeeringRoutes lists the ranges of a network's subnetworks as exchanged
-// subnet routes.
-func (h *Handler) subnetPeeringRoutes(ctx context.Context, vpcID string, imported bool) []exchangedPeeringRoute {
+// subnet routes of the named peering.
+func (h *Handler) subnetPeeringRoutes(ctx context.Context, vpcID, peering string, imported bool) []exchangedPeeringRoute {
 	subnets, err := h.net.DescribeSubnets(ctx, nil)
 	if err != nil {
 		return nil
@@ -237,7 +244,7 @@ func (h *Handler) subnetPeeringRoutes(ctx context.Context, vpcID string, importe
 
 		for _, cidr := range ranges {
 			out = append(out, exchangedPeeringRoute{
-				DestRange: cidr, Type: peeringRouteSubnet, NextHopRegion: subnets[i].AvailabilityZone, Imported: imported,
+				DestRange: cidr, Type: peeringRouteSubnet, NextHopRegion: subnets[i].AvailabilityZone, Imported: imported, peering: peering,
 			})
 		}
 	}
@@ -290,10 +297,15 @@ func (h *Handler) switchToCustomMode(w http.ResponseWriter, r *http.Request, rp 
 
 // networkUser returns the project-relative path of the first resource that
 // still depends on the network and is not a subnetwork or firewall (those are
-// guarded by the provider): a stored route, a router, a VPN gateway, packet
-// mirroring, firewall policy association or VPC_PEERING address. It returns ""
-// when none does.
-func (h *Handler) networkUser(ctx context.Context, project, netName string) string {
+// guarded by the provider): one of the peerings in the network's tags, a stored
+// route, a router, a VPN gateway, packet mirroring, firewall policy association
+// or VPC_PEERING address. It returns "" when none does. A peering that only the
+// peer network still has does not count: it goes INACTIVE.
+func (h *Handler) networkUser(ctx context.Context, project, netName string, tags map[string]string) string {
+	if peerings := decodePeerings(tags); len(peerings) > 0 {
+		return "projects/" + project + "/global/networks/" + netName + "/peerings/" + peerings[0].Name
+	}
+
 	for _, raw := range h.routes.list(project, gcprest.ScopeGlobal) {
 		var b routeBody
 		if json.Unmarshal(raw, &b) == nil && lastSegment(b.Network) == netName {
