@@ -3747,6 +3747,7 @@ services/securesourcemanager/driver.SecureSourceManager.ListRepositories(context
 services/securesourcemanager/driver.SecureSourceManager.PatchBranchRule(context.Context, *Config, []string, bool) (*Resource, *Operation, error)
 services/securesourcemanager/driver.SecureSourceManager.PatchRepository(context.Context, *Config, []string) (*Resource, *Operation, error)
 services/serverless/driver.LayerContents.GetLayerVersionContent(context.Context, string, int) ([]byte, error)
+services/serverless/driver.LayerLocations.OpenLayerLocation(context.Context, LayerLocation) ([]byte, error)
 services/serverless/driver.Serverless.CreateAlias(context.Context, AliasConfig) (*Alias, error)
 services/serverless/driver.Serverless.CreateEventSourceMapping(context.Context, EventSourceMappingConfig) (*EventSourceMappingInfo, error)
 services/serverless/driver.Serverless.CreateFunction(context.Context, FunctionConfig) (*FunctionInfo, error)

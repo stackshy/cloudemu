@@ -199,7 +199,6 @@ func cliLayerDownloadRow(t *testing.T) cliRestartRow {
 			},
 		},
 		want: "^" + regexp.QuoteMeta(base64.StdEncoding.EncodeToString(sum[:])) + `\s*$`,
-		gap:  &servetest.Gap{Issues: []string{"def-lambda-layer-location"}, Symptom: "curl .*cloudemu-mock.* exited"},
 	}
 }
 
