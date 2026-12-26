@@ -89,7 +89,7 @@ func gen1InV2(cf *cloudFunction) gen2Function {
 		},
 		ServiceConfig: &gen2ServiceConfig{
 			ServiceAccountEmail:        cf.ServiceAccountEmail,
-			TimeoutSeconds:             parseTimeoutSeconds(cf.Timeout),
+			TimeoutSeconds:             int32Field(parseTimeoutSeconds(cf.Timeout)),
 			IngressSettings:            cf.IngressSettings,
 			EnvironmentVariables:       cf.EnvVariables,
 			Revision:                   cf.VersionID,
@@ -103,7 +103,7 @@ func gen1InV2(cf *cloudFunction) gen2Function {
 	}
 
 	if cf.AvailableMemory > 0 {
-		out.ServiceConfig.AvailableMemory = strconv.Itoa(cf.AvailableMemory) + "M"
+		out.ServiceConfig.AvailableMemory = strconv.Itoa(int(cf.AvailableMemory)) + "M"
 	}
 
 	if cf.HTTPSTrigger != nil {

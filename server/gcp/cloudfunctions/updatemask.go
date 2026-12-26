@@ -109,7 +109,7 @@ func applyMaskedStr(m updateMask, field string, cur *string, val string) {
 }
 
 // applyMaskedInt is applyMaskedStr for an int field, treating zero as empty.
-func applyMaskedInt(m updateMask, field string, cur *int, val int) {
+func applyMaskedInt(m updateMask, field string, cur *int32Field, val int32Field) {
 	if !m.covers(field) {
 		return
 	}

@@ -74,9 +74,9 @@ type gen2RepoSource struct {
 }
 
 type gen2StorageSource struct {
-	Bucket     string `json:"bucket,omitempty"`
-	Object     string `json:"object,omitempty"`
-	Generation int64  `json:"generation,omitempty"`
+	Bucket     string     `json:"bucket,omitempty"`
+	Object     string     `json:"object,omitempty"`
+	Generation int64Field `json:"generation,omitempty"`
 	// SourceUploadURL is the upload URL a 1st gen function was deployed from.
 	SourceUploadURL string `json:"sourceUploadUrl,omitempty"`
 }
@@ -87,17 +87,17 @@ type gen2ServiceConfig struct {
 	ServiceAccountEmail  string            `json:"serviceAccountEmail,omitempty"`
 	AvailableMemory      string            `json:"availableMemory,omitempty"`
 	AvailableCPU         string            `json:"availableCpu,omitempty"`
-	TimeoutSeconds       int               `json:"timeoutSeconds,omitempty"`
+	TimeoutSeconds       int32Field        `json:"timeoutSeconds,omitempty"`
 	IngressSettings      string            `json:"ingressSettings,omitempty"`
 	EnvironmentVariables map[string]string `json:"environmentVariables,omitempty"`
 	Revision             string            `json:"revision,omitempty"`
-	MaxInstanceCount     int               `json:"maxInstanceCount,omitempty"`
-	MinInstanceCount     int               `json:"minInstanceCount,omitempty"`
+	MaxInstanceCount     int32Field        `json:"maxInstanceCount,omitempty"`
+	MinInstanceCount     int32Field        `json:"minInstanceCount,omitempty"`
 	// MaxInstanceRequestConcurrency is the per-instance concurrent-request cap real
 	// gen2 defaults to 1; a client (terraform max_instance_request_concurrency) that
 	// sets it must read it back, and it must be present on GET so an unset value is
 	// the real default rather than a missing field.
-	MaxInstanceRequestConcurrency int `json:"maxInstanceRequestConcurrency,omitempty"`
+	MaxInstanceRequestConcurrency int32Field `json:"maxInstanceRequestConcurrency,omitempty"`
 	// AllTrafficOnLatestRevision reports whether 100% of traffic routes to the newest
 	// revision. Real gen2 defaults it to true, and terraform's
 	// service_config.all_traffic_on_latest_revision defaults to true too. Omitting

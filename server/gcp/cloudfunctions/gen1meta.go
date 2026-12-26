@@ -28,8 +28,8 @@ type gen1Meta struct {
 	sourceRepository           *sourceRepository
 	sourceArchiveURL           string
 	sourceUploadURL            string
-	maxInstances               int
-	minInstances               int
+	maxInstances               int32Field
+	minInstances               int32Field
 	vpcConnector               string
 	vpcConnectorEgressSettings string
 }

@@ -1,0 +1,82 @@
+package cloudfunctions
+
+import (
+	"encoding/json"
+	"math"
+	"reflect"
+	"strconv"
+)
+
+// int32Field and int64Field decode the integers of a request body. The protobuf
+// JSON mapping accepts a number or a string for both. It writes an int32 as a
+// number and an int64 as a decimal string.
+type (
+	int32Field int
+	int64Field int64
+)
+
+const (
+	int32Bits = 32
+	int64Bits = 64
+)
+
+// UnmarshalJSON accepts 512 and "512".
+func (n *int32Field) UnmarshalJSON(b []byte) error {
+	v, err := parseJSONInt(b, int32Bits, reflect.TypeFor[int32]())
+	if err != nil {
+		return err
+	}
+
+	*n = int32Field(v)
+
+	return nil
+}
+
+// UnmarshalJSON accepts 512 and "512".
+func (n *int64Field) UnmarshalJSON(b []byte) error {
+	v, err := parseJSONInt(b, int64Bits, reflect.TypeFor[int64]())
+	if err != nil {
+		return err
+	}
+
+	*n = int64Field(v)
+
+	return nil
+}
+
+// MarshalJSON writes the value as a decimal string.
+func (n int64Field) MarshalJSON() ([]byte, error) {
+	return []byte(strconv.Quote(strconv.FormatInt(int64(n), 10))), nil
+}
+
+// parseJSONInt reads an integer of the given size from a JSON number or string.
+// Like the protobuf mapping it takes any notation of an integral value, such as
+// 5.0 or 1e3, and reads null as the zero value. The error carries the Go type
+// so the decoder can name the field.
+func parseJSONInt(b []byte, bits int, typ reflect.Type) (int64, error) {
+	invalid := &json.UnmarshalTypeError{Value: "value " + string(b), Type: typ}
+
+	// A json.Number decodes from a number and from a string that holds one.
+	var n json.Number
+	if json.Unmarshal(b, &n) != nil {
+		return 0, invalid
+	}
+
+	if n == "" {
+		return 0, nil
+	}
+
+	if v, err := strconv.ParseInt(n.String(), 10, bits); err == nil {
+		return v, nil
+	}
+
+	// The first value out of range is a power of two, which a float64 holds exactly.
+	limit := math.Ldexp(1, bits-1)
+
+	f, err := n.Float64()
+	if err != nil || f != math.Trunc(f) || f < -limit || f >= limit {
+		return 0, invalid
+	}
+
+	return int64(f), nil
+}

@@ -14,9 +14,9 @@ type cloudFunction struct {
 	EntryPoint                 string            `json:"entryPoint,omitempty"`
 	Runtime                    string            `json:"runtime,omitempty"`
 	Timeout                    string            `json:"timeout,omitempty"`
-	AvailableMemory            int               `json:"availableMemoryMb,omitempty"`
-	MaxInstances               int               `json:"maxInstances,omitempty"`
-	MinInstances               int               `json:"minInstances,omitempty"`
+	AvailableMemory            int32Field        `json:"availableMemoryMb,omitempty"`
+	MaxInstances               int32Field        `json:"maxInstances,omitempty"`
+	MinInstances               int32Field        `json:"minInstances,omitempty"`
 	VPCConnector               string            `json:"vpcConnector,omitempty"`
 	VPCConnectorEgressSettings string            `json:"vpcConnectorEgressSettings,omitempty"`
 	Labels                     map[string]string `json:"labels,omitempty"`

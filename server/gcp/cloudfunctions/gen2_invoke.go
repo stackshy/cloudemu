@@ -39,7 +39,7 @@ func gen2DriverConfig(name string, fn *gen2Function) sdrv.FunctionConfig {
 	}
 
 	if fn.ServiceConfig != nil {
-		cfg.Timeout = fn.ServiceConfig.TimeoutSeconds
+		cfg.Timeout = int(fn.ServiceConfig.TimeoutSeconds)
 		serviceEnv = fn.ServiceConfig.EnvironmentVariables
 	}
 
