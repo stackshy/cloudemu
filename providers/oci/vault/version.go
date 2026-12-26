@@ -1,6 +1,7 @@
 package vault
 
 import (
+	"context"
 	"slices"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -115,8 +116,10 @@ func (m *Mock) GetOCISecretVersion(secretID string, number int64) (*SecretVersio
 
 // ScheduleSecretVersionDeletion marks one version for deletion. OCI refuses to
 // schedule the CURRENT version, which would leave the secret unreadable.
+//
+//cloudemu:operation workrequest
 func (m *Mock) ScheduleSecretVersionDeletion(
-	secretID string, number int64, at, ifMatch string,
+	_ context.Context, secretID string, number int64, at, ifMatch string,
 ) (*SecretVersionInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -155,7 +158,9 @@ func (m *Mock) ScheduleSecretVersionDeletion(
 }
 
 // CancelSecretVersionDeletion clears a version's scheduled deletion.
-func (m *Mock) CancelSecretVersionDeletion(secretID string, number int64, ifMatch string) (*SecretVersionInfo, error) {
+//
+//cloudemu:operation workrequest
+func (m *Mock) CancelSecretVersionDeletion(_ context.Context, secretID string, number int64, ifMatch string) (*SecretVersionInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

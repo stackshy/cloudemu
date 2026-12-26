@@ -29,10 +29,7 @@ func ociRows() []servetest.Case {
 	return []servetest.Case{
 		{Name: "oci/vcn", Create: ociVCNCreate, Read: ociVCNRead, Want: ociVCNWant()},
 		{Name: "oci/compartment", Create: ociCompartmentCreate, Read: ociCompartmentRead, Want: ociCompartmentWant()},
-		{
-			Name: "oci/work-request", Create: ociWorkRequestCreate, Read: ociWorkRequestRead, Want: ociWorkRequestWant(),
-			Gap: &servetest.Gap{Issues: []string{"C1"}, Symptom: `work request .*404`},
-		},
+		{Name: "oci/work-request", Create: ociWorkRequestCreate, Read: ociWorkRequestRead, Want: ociWorkRequestWant()},
 		{Name: "oci/objectstorage/bucket+object", Create: ociObjectStorageCreate, Read: ociObjectStorageRead, Want: ociObjectStorageWant()},
 		{
 			Name: "oci/compute/iscsi-attachment", Create: iscsiCreate, Read: iscsiRead, Check: iscsiCheck, Want: iscsiWant(),

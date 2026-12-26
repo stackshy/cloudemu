@@ -8,6 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
@@ -30,12 +31,15 @@ func (a *API) AttachBootVolume(ctx context.Context, instanceID string, bootVolum
 		return a.Mock.AttachBootVolume(ctx, instanceID, bootVolumeID, displayName)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "AttachBootVolume", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "AttachBootVolume", CanFail: true, OpKind: "workrequest"},
 		func() map[string]any {
 			return map[string]any{"instanceID": instanceID, "bootVolumeID": bootVolumeID, "displayName": displayName}
 		},
 		func(ctx context.Context) (*BootVolumeAttachment, error) {
 			return a.Mock.AttachBootVolume(ctx, instanceID, bootVolumeID, displayName)
+		},
+		func(ctx context.Context, out *BootVolumeAttachment) (opdriver.Start, bool) {
+			return a.Mock.attachBootVolumeOperation(ctx, instanceID, bootVolumeID, displayName, out)
 		})
 }
 
@@ -44,12 +48,15 @@ func (a *API) AttachVNIC(ctx context.Context, instanceID string, subnetID string
 		return a.Mock.AttachVNIC(ctx, instanceID, subnetID, displayName, hostname, nsgIDs)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "AttachVNIC", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "AttachVNIC", CanFail: true, OpKind: "workrequest"},
 		func() map[string]any {
 			return map[string]any{"instanceID": instanceID, "subnetID": subnetID, "displayName": displayName, "hostname": hostname, "nsgIDs": nsgIDs}
 		},
 		func(ctx context.Context) (*VNICAttachment, error) {
 			return a.Mock.AttachVNIC(ctx, instanceID, subnetID, displayName, hostname, nsgIDs)
+		},
+		func(ctx context.Context, out *VNICAttachment) (opdriver.Start, bool) {
+			return a.Mock.attachVNICOperation(ctx, instanceID, subnetID, displayName, hostname, nsgIDs, out)
 		})
 }
 
@@ -70,9 +77,12 @@ func (a *API) AttachVolumeToInstance(ctx context.Context, spec VolumeAttachment)
 		return a.Mock.AttachVolumeToInstance(ctx, spec)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "AttachVolumeToInstance", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "AttachVolumeToInstance", CanFail: true, OpKind: "workrequest"},
 		func() map[string]any { return map[string]any{"spec": spec} },
-		func(ctx context.Context) (*VolumeAttachment, error) { return a.Mock.AttachVolumeToInstance(ctx, spec) })
+		func(ctx context.Context) (*VolumeAttachment, error) { return a.Mock.AttachVolumeToInstance(ctx, spec) },
+		func(ctx context.Context, out *VolumeAttachment) (opdriver.Start, bool) {
+			return a.Mock.attachVolumeToInstanceOperation(ctx, spec, out)
+		})
 }
 
 func (a *API) CancelSpotRequests(ctx context.Context, requestIDs []string) error {
@@ -83,6 +93,19 @@ func (a *API) CancelSpotRequests(ctx context.Context, requestIDs []string) error
 	return intercept.CallE(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "CancelSpotRequests", CanFail: true},
 		func() map[string]any { return map[string]any{"requestIDs": requestIDs} },
 		func(ctx context.Context) error { return a.Mock.CancelSpotRequests(ctx, requestIDs) })
+}
+
+func (a *API) ChangeCompartment(ctx context.Context, id string, compartmentID string) error {
+	if a.chain == nil {
+		return a.Mock.ChangeCompartment(ctx, id, compartmentID)
+	}
+
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "ChangeCompartment", CanFail: true, OpKind: "workrequest"},
+		func() map[string]any { return map[string]any{"id": id, "compartmentID": compartmentID} },
+		func(ctx context.Context) error { return a.Mock.ChangeCompartment(ctx, id, compartmentID) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.changeCompartmentOperation(ctx, id, compartmentID)
+		})
 }
 
 func (a *API) CreateAutoScalingGroup(ctx context.Context, cfg driver.AutoScalingGroupConfig) (*driver.AutoScalingGroup, error) {
@@ -102,9 +125,12 @@ func (a *API) CreateBootVolume(ctx context.Context, spec BootVolume) (*BootVolum
 		return a.Mock.CreateBootVolume(ctx, spec)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "CreateBootVolume", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "CreateBootVolume", CanFail: true, OpKind: "workrequest"},
 		func() map[string]any { return map[string]any{"spec": spec} },
-		func(ctx context.Context) (*BootVolume, error) { return a.Mock.CreateBootVolume(ctx, spec) })
+		func(ctx context.Context) (*BootVolume, error) { return a.Mock.CreateBootVolume(ctx, spec) },
+		func(ctx context.Context, out *BootVolume) (opdriver.Start, bool) {
+			return a.Mock.createBootVolumeOperation(ctx, spec, out)
+		})
 }
 
 func (a *API) CreateImage(ctx context.Context, cfg driver.ImageConfig) (*driver.ImageInfo, error) {
@@ -112,9 +138,12 @@ func (a *API) CreateImage(ctx context.Context, cfg driver.ImageConfig) (*driver.
 		return a.Mock.CreateImage(ctx, cfg)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "CreateImage", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "CreateImage", CanFail: true, OpKind: "workrequest"},
 		func() map[string]any { return map[string]any{"cfg": cfg} },
-		func(ctx context.Context) (*driver.ImageInfo, error) { return a.Mock.CreateImage(ctx, cfg) })
+		func(ctx context.Context) (*driver.ImageInfo, error) { return a.Mock.CreateImage(ctx, cfg) },
+		func(ctx context.Context, out *driver.ImageInfo) (opdriver.Start, bool) {
+			return a.Mock.createImageOperation(ctx, cfg, out)
+		})
 }
 
 func (a *API) CreateInstanceConfiguration(ctx context.Context, displayName string, launch LaunchSpec, tags map[string]string) (*InstanceConfiguration, error) {
@@ -122,12 +151,15 @@ func (a *API) CreateInstanceConfiguration(ctx context.Context, displayName strin
 		return a.Mock.CreateInstanceConfiguration(ctx, displayName, launch, tags)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "CreateInstanceConfiguration", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "CreateInstanceConfiguration", CanFail: true, OpKind: "workrequest"},
 		func() map[string]any {
 			return map[string]any{"displayName": displayName, "launch": launch, "tags": tags}
 		},
 		func(ctx context.Context) (*InstanceConfiguration, error) {
 			return a.Mock.CreateInstanceConfiguration(ctx, displayName, launch, tags)
+		},
+		func(ctx context.Context, out *InstanceConfiguration) (opdriver.Start, bool) {
+			return a.Mock.createInstanceConfigurationOperation(ctx, displayName, launch, tags, out)
 		})
 }
 
@@ -136,12 +168,15 @@ func (a *API) CreateInstancePool(ctx context.Context, displayName string, config
 		return a.Mock.CreateInstancePool(ctx, displayName, configurationID, size, placements, tags)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "CreateInstancePool", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "CreateInstancePool", CanFail: true, OpKind: "workrequest"},
 		func() map[string]any {
 			return map[string]any{"displayName": displayName, "configurationID": configurationID, "size": size, "placements": placements, "tags": tags}
 		},
 		func(ctx context.Context) (*InstancePool, error) {
 			return a.Mock.CreateInstancePool(ctx, displayName, configurationID, size, placements, tags)
+		},
+		func(ctx context.Context, out *InstancePool) (opdriver.Start, bool) {
+			return a.Mock.createInstancePoolOperation(ctx, displayName, configurationID, size, placements, tags, out)
 		})
 }
 
@@ -182,9 +217,12 @@ func (a *API) CreateVolume(ctx context.Context, cfg driver.VolumeConfig) (*drive
 		return a.Mock.CreateVolume(ctx, cfg)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "CreateVolume", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "CreateVolume", CanFail: true, OpKind: "workrequest"},
 		func() map[string]any { return map[string]any{"cfg": cfg} },
-		func(ctx context.Context) (*driver.VolumeInfo, error) { return a.Mock.CreateVolume(ctx, cfg) })
+		func(ctx context.Context) (*driver.VolumeInfo, error) { return a.Mock.CreateVolume(ctx, cfg) },
+		func(ctx context.Context, out *driver.VolumeInfo) (opdriver.Start, bool) {
+			return a.Mock.createVolumeOperation(ctx, cfg, out)
+		})
 }
 
 func (a *API) CreateVolumeBackup(ctx context.Context, volumeID string, displayName string, backupType string, boot bool, tags map[string]string) (*driver.SnapshotInfo, error) {
@@ -192,12 +230,15 @@ func (a *API) CreateVolumeBackup(ctx context.Context, volumeID string, displayNa
 		return a.Mock.CreateVolumeBackup(ctx, volumeID, displayName, backupType, boot, tags)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "CreateVolumeBackup", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "CreateVolumeBackup", CanFail: true, OpKind: "workrequest"},
 		func() map[string]any {
 			return map[string]any{"volumeID": volumeID, "displayName": displayName, "backupType": backupType, "boot": boot, "tags": tags}
 		},
 		func(ctx context.Context) (*driver.SnapshotInfo, error) {
 			return a.Mock.CreateVolumeBackup(ctx, volumeID, displayName, backupType, boot, tags)
+		},
+		func(ctx context.Context, out *driver.SnapshotInfo) (opdriver.Start, bool) {
+			return a.Mock.createVolumeBackupOperation(ctx, volumeID, displayName, backupType, boot, tags, out)
 		})
 }
 
@@ -206,10 +247,13 @@ func (a *API) CreateVolumeFrom(ctx context.Context, cfg driver.VolumeConfig, sou
 		return a.Mock.CreateVolumeFrom(ctx, cfg, source)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "CreateVolumeFrom", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "CreateVolumeFrom", CanFail: true, OpKind: "workrequest"},
 		func() map[string]any { return map[string]any{"cfg": cfg, "source": source} },
 		func(ctx context.Context) (*driver.VolumeInfo, error) {
 			return a.Mock.CreateVolumeFrom(ctx, cfg, source)
+		},
+		func(ctx context.Context, out *driver.VolumeInfo) (opdriver.Start, bool) {
+			return a.Mock.createVolumeFromOperation(ctx, cfg, source, out)
 		})
 }
 
@@ -218,9 +262,12 @@ func (a *API) CreateVolumeGroup(ctx context.Context, spec VolumeGroup) (*VolumeG
 		return a.Mock.CreateVolumeGroup(ctx, spec)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "CreateVolumeGroup", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "CreateVolumeGroup", CanFail: true, OpKind: "workrequest"},
 		func() map[string]any { return map[string]any{"spec": spec} },
-		func(ctx context.Context) (*VolumeGroup, error) { return a.Mock.CreateVolumeGroup(ctx, spec) })
+		func(ctx context.Context) (*VolumeGroup, error) { return a.Mock.CreateVolumeGroup(ctx, spec) },
+		func(ctx context.Context, out *VolumeGroup) (opdriver.Start, bool) {
+			return a.Mock.createVolumeGroupOperation(ctx, spec, out)
+		})
 }
 
 func (a *API) DeleteAutoScalingGroup(ctx context.Context, name string, forceDelete bool) error {
@@ -238,9 +285,10 @@ func (a *API) DeleteBootVolume(ctx context.Context, id string) error {
 		return a.Mock.DeleteBootVolume(ctx, id)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "DeleteBootVolume", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "DeleteBootVolume", CanFail: true, OpKind: "workrequest"},
 		func() map[string]any { return map[string]any{"id": id} },
-		func(ctx context.Context) error { return a.Mock.DeleteBootVolume(ctx, id) })
+		func(ctx context.Context) error { return a.Mock.DeleteBootVolume(ctx, id) },
+		func(ctx context.Context) (opdriver.Start, bool) { return a.Mock.deleteBootVolumeOperation(ctx, id) })
 }
 
 func (a *API) DeleteInstanceConfiguration(ctx context.Context, id string) error {
@@ -248,9 +296,12 @@ func (a *API) DeleteInstanceConfiguration(ctx context.Context, id string) error 
 		return a.Mock.DeleteInstanceConfiguration(ctx, id)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "DeleteInstanceConfiguration", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "DeleteInstanceConfiguration", CanFail: true, OpKind: "workrequest"},
 		func() map[string]any { return map[string]any{"id": id} },
-		func(ctx context.Context) error { return a.Mock.DeleteInstanceConfiguration(ctx, id) })
+		func(ctx context.Context) error { return a.Mock.DeleteInstanceConfiguration(ctx, id) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.deleteInstanceConfigurationOperation(ctx, id)
+		})
 }
 
 func (a *API) DeleteKeyPair(ctx context.Context, arg1 string) error {
@@ -288,9 +339,10 @@ func (a *API) DeleteSnapshot(ctx context.Context, id string) error {
 		return a.Mock.DeleteSnapshot(ctx, id)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "DeleteSnapshot", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "DeleteSnapshot", CanFail: true, OpKind: "workrequest"},
 		func() map[string]any { return map[string]any{"id": id} },
-		func(ctx context.Context) error { return a.Mock.DeleteSnapshot(ctx, id) })
+		func(ctx context.Context) error { return a.Mock.DeleteSnapshot(ctx, id) },
+		func(ctx context.Context) (opdriver.Start, bool) { return a.Mock.deleteSnapshotOperation(ctx, id) })
 }
 
 func (a *API) DeleteVolume(ctx context.Context, id string) error {
@@ -298,9 +350,10 @@ func (a *API) DeleteVolume(ctx context.Context, id string) error {
 		return a.Mock.DeleteVolume(ctx, id)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "DeleteVolume", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "DeleteVolume", CanFail: true, OpKind: "workrequest"},
 		func() map[string]any { return map[string]any{"id": id} },
-		func(ctx context.Context) error { return a.Mock.DeleteVolume(ctx, id) })
+		func(ctx context.Context) error { return a.Mock.DeleteVolume(ctx, id) },
+		func(ctx context.Context) (opdriver.Start, bool) { return a.Mock.deleteVolumeOperation(ctx, id) })
 }
 
 func (a *API) DeleteVolumeGroup(ctx context.Context, id string) error {
@@ -308,9 +361,10 @@ func (a *API) DeleteVolumeGroup(ctx context.Context, id string) error {
 		return a.Mock.DeleteVolumeGroup(ctx, id)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "DeleteVolumeGroup", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "DeleteVolumeGroup", CanFail: true, OpKind: "workrequest"},
 		func() map[string]any { return map[string]any{"id": id} },
-		func(ctx context.Context) error { return a.Mock.DeleteVolumeGroup(ctx, id) })
+		func(ctx context.Context) error { return a.Mock.DeleteVolumeGroup(ctx, id) },
+		func(ctx context.Context) (opdriver.Start, bool) { return a.Mock.deleteVolumeGroupOperation(ctx, id) })
 }
 
 func (a *API) DeregisterImage(ctx context.Context, id string) error {
@@ -318,9 +372,10 @@ func (a *API) DeregisterImage(ctx context.Context, id string) error {
 		return a.Mock.DeregisterImage(ctx, id)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "DeregisterImage", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "DeregisterImage", CanFail: true, OpKind: "workrequest"},
 		func() map[string]any { return map[string]any{"id": id} },
-		func(ctx context.Context) error { return a.Mock.DeregisterImage(ctx, id) })
+		func(ctx context.Context) error { return a.Mock.DeregisterImage(ctx, id) },
+		func(ctx context.Context) (opdriver.Start, bool) { return a.Mock.deregisterImageOperation(ctx, id) })
 }
 
 func (a *API) DescribeImages(ctx context.Context, ids []string) ([]driver.ImageInfo, error) {
@@ -394,9 +449,12 @@ func (a *API) DetachBootVolume(ctx context.Context, attachmentID string) error {
 		return a.Mock.DetachBootVolume(ctx, attachmentID)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "DetachBootVolume", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "DetachBootVolume", CanFail: true, OpKind: "workrequest"},
 		func() map[string]any { return map[string]any{"attachmentID": attachmentID} },
-		func(ctx context.Context) error { return a.Mock.DetachBootVolume(ctx, attachmentID) })
+		func(ctx context.Context) error { return a.Mock.DetachBootVolume(ctx, attachmentID) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.detachBootVolumeOperation(ctx, attachmentID)
+		})
 }
 
 func (a *API) DetachVNIC(ctx context.Context, attachmentID string) error {
@@ -404,9 +462,10 @@ func (a *API) DetachVNIC(ctx context.Context, attachmentID string) error {
 		return a.Mock.DetachVNIC(ctx, attachmentID)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "DetachVNIC", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "DetachVNIC", CanFail: true, OpKind: "workrequest"},
 		func() map[string]any { return map[string]any{"attachmentID": attachmentID} },
-		func(ctx context.Context) error { return a.Mock.DetachVNIC(ctx, attachmentID) })
+		func(ctx context.Context) error { return a.Mock.DetachVNIC(ctx, attachmentID) },
+		func(ctx context.Context) (opdriver.Start, bool) { return a.Mock.detachVNICOperation(ctx, attachmentID) })
 }
 
 func (a *API) DetachVolume(ctx context.Context, volumeID string, instanceID string, device string) error {
@@ -426,9 +485,12 @@ func (a *API) DetachVolumeAttachment(ctx context.Context, attachmentID string) e
 		return a.Mock.DetachVolumeAttachment(ctx, attachmentID)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "DetachVolumeAttachment", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "DetachVolumeAttachment", CanFail: true, OpKind: "workrequest"},
 		func() map[string]any { return map[string]any{"attachmentID": attachmentID} },
-		func(ctx context.Context) error { return a.Mock.DetachVolumeAttachment(ctx, attachmentID) })
+		func(ctx context.Context) error { return a.Mock.DetachVolumeAttachment(ctx, attachmentID) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.detachVolumeAttachmentOperation(ctx, attachmentID)
+		})
 }
 
 func (a *API) ExecuteScalingPolicy(ctx context.Context, asgName string, policyName string) error {
@@ -564,9 +626,12 @@ func (a *API) InstancePoolAction(ctx context.Context, id string, action string) 
 		return a.Mock.InstancePoolAction(ctx, id, action)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "InstancePoolAction", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "InstancePoolAction", CanFail: true, OpKind: "workrequest"},
 		func() map[string]any { return map[string]any{"id": id, "action": action} },
-		func(ctx context.Context) (*InstancePool, error) { return a.Mock.InstancePoolAction(ctx, id, action) })
+		func(ctx context.Context) (*InstancePool, error) { return a.Mock.InstancePoolAction(ctx, id, action) },
+		func(ctx context.Context, out *InstancePool) (opdriver.Start, bool) {
+			return a.Mock.instancePoolActionOperation(ctx, id, action, out)
+		})
 }
 
 func (a *API) LaunchFromInstanceConfiguration(ctx context.Context, id string, overrides *LaunchSpec) (*driver.Instance, error) {
@@ -574,10 +639,13 @@ func (a *API) LaunchFromInstanceConfiguration(ctx context.Context, id string, ov
 		return a.Mock.LaunchFromInstanceConfiguration(ctx, id, overrides)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "LaunchFromInstanceConfiguration", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "LaunchFromInstanceConfiguration", CanFail: true, OpKind: "workrequest"},
 		func() map[string]any { return map[string]any{"id": id, "overrides": overrides} },
 		func(ctx context.Context) (*driver.Instance, error) {
 			return a.Mock.LaunchFromInstanceConfiguration(ctx, id, overrides)
+		},
+		func(ctx context.Context, out *driver.Instance) (opdriver.Start, bool) {
+			return a.Mock.launchFromInstanceConfigurationOperation(ctx, id, overrides, out)
 		})
 }
 
@@ -724,9 +792,12 @@ func (a *API) ModifyInstance(ctx context.Context, instanceID string, input drive
 		return a.Mock.ModifyInstance(ctx, instanceID, input)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "ModifyInstance", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "ModifyInstance", CanFail: true, OpKind: "workrequest"},
 		func() map[string]any { return map[string]any{"instanceID": instanceID, "input": input} },
-		func(ctx context.Context) error { return a.Mock.ModifyInstance(ctx, instanceID, input) })
+		func(ctx context.Context) error { return a.Mock.ModifyInstance(ctx, instanceID, input) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.modifyInstanceOperation(ctx, instanceID, input)
+		})
 }
 
 func (a *API) PutScalingPolicy(ctx context.Context, policy driver.ScalingPolicy) error {
@@ -744,9 +815,12 @@ func (a *API) RebootInstances(ctx context.Context, instanceIDs []string) error {
 		return a.Mock.RebootInstances(ctx, instanceIDs)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "RebootInstances", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "RebootInstances", CanFail: true, OpKind: "workrequest"},
 		func() map[string]any { return map[string]any{"instanceIDs": instanceIDs} },
-		func(ctx context.Context) error { return a.Mock.RebootInstances(ctx, instanceIDs) })
+		func(ctx context.Context) error { return a.Mock.RebootInstances(ctx, instanceIDs) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.rebootInstancesOperation(ctx, instanceIDs)
+		})
 }
 
 func (a *API) RequestSpotInstances(ctx context.Context, cfg driver.SpotRequestConfig) ([]driver.SpotInstanceRequest, error) {
@@ -766,9 +840,12 @@ func (a *API) RunInstances(ctx context.Context, cfg driver.InstanceConfig, count
 		return a.Mock.RunInstances(ctx, cfg, count)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "RunInstances", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "RunInstances", CanFail: true, OpKind: "workrequest"},
 		func() map[string]any { return map[string]any{"cfg": cfg, "count": count} },
-		func(ctx context.Context) ([]driver.Instance, error) { return a.Mock.RunInstances(ctx, cfg, count) })
+		func(ctx context.Context) ([]driver.Instance, error) { return a.Mock.RunInstances(ctx, cfg, count) },
+		func(ctx context.Context, out []driver.Instance) (opdriver.Start, bool) {
+			return a.Mock.runInstancesOperation(ctx, cfg, count, out)
+		})
 }
 
 func (a *API) SetDesiredCapacity(ctx context.Context, name string, desired int) error {
@@ -781,14 +858,39 @@ func (a *API) SetDesiredCapacity(ctx context.Context, name string, desired int) 
 		func(ctx context.Context) error { return a.Mock.SetDesiredCapacity(ctx, name, desired) })
 }
 
+func (a *API) SoftResetInstance(ctx context.Context, id string) error {
+	if a.chain == nil {
+		return a.Mock.SoftResetInstance(ctx, id)
+	}
+
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "SoftResetInstance", CanFail: true, OpKind: "workrequest"},
+		func() map[string]any { return map[string]any{"id": id} },
+		func(ctx context.Context) error { return a.Mock.SoftResetInstance(ctx, id) },
+		func(ctx context.Context) (opdriver.Start, bool) { return a.Mock.softResetInstanceOperation(ctx, id) })
+}
+
+func (a *API) SoftStopInstance(ctx context.Context, id string) error {
+	if a.chain == nil {
+		return a.Mock.SoftStopInstance(ctx, id)
+	}
+
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "SoftStopInstance", CanFail: true, OpKind: "workrequest"},
+		func() map[string]any { return map[string]any{"id": id} },
+		func(ctx context.Context) error { return a.Mock.SoftStopInstance(ctx, id) },
+		func(ctx context.Context) (opdriver.Start, bool) { return a.Mock.softStopInstanceOperation(ctx, id) })
+}
+
 func (a *API) StartInstances(ctx context.Context, instanceIDs []string) error {
 	if a.chain == nil {
 		return a.Mock.StartInstances(ctx, instanceIDs)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "StartInstances", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "StartInstances", CanFail: true, OpKind: "workrequest"},
 		func() map[string]any { return map[string]any{"instanceIDs": instanceIDs} },
-		func(ctx context.Context) error { return a.Mock.StartInstances(ctx, instanceIDs) })
+		func(ctx context.Context) error { return a.Mock.StartInstances(ctx, instanceIDs) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.startInstancesOperation(ctx, instanceIDs)
+		})
 }
 
 func (a *API) StopInstances(ctx context.Context, instanceIDs []string) error {
@@ -796,9 +898,12 @@ func (a *API) StopInstances(ctx context.Context, instanceIDs []string) error {
 		return a.Mock.StopInstances(ctx, instanceIDs)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "StopInstances", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "StopInstances", CanFail: true, OpKind: "workrequest"},
 		func() map[string]any { return map[string]any{"instanceIDs": instanceIDs} },
-		func(ctx context.Context) error { return a.Mock.StopInstances(ctx, instanceIDs) })
+		func(ctx context.Context) error { return a.Mock.StopInstances(ctx, instanceIDs) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.stopInstancesOperation(ctx, instanceIDs)
+		})
 }
 
 func (a *API) TerminateInstance(ctx context.Context, id string, preserveBootVolume bool) error {
@@ -806,9 +911,12 @@ func (a *API) TerminateInstance(ctx context.Context, id string, preserveBootVolu
 		return a.Mock.TerminateInstance(ctx, id, preserveBootVolume)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "TerminateInstance", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "TerminateInstance", CanFail: true, OpKind: "workrequest"},
 		func() map[string]any { return map[string]any{"id": id, "preserveBootVolume": preserveBootVolume} },
-		func(ctx context.Context) error { return a.Mock.TerminateInstance(ctx, id, preserveBootVolume) })
+		func(ctx context.Context) error { return a.Mock.TerminateInstance(ctx, id, preserveBootVolume) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.terminateInstanceOperation(ctx, id, preserveBootVolume)
+		})
 }
 
 func (a *API) TerminateInstancePool(ctx context.Context, id string) error {
@@ -816,9 +924,12 @@ func (a *API) TerminateInstancePool(ctx context.Context, id string) error {
 		return a.Mock.TerminateInstancePool(ctx, id)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "TerminateInstancePool", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "TerminateInstancePool", CanFail: true, OpKind: "workrequest"},
 		func() map[string]any { return map[string]any{"id": id} },
-		func(ctx context.Context) error { return a.Mock.TerminateInstancePool(ctx, id) })
+		func(ctx context.Context) error { return a.Mock.TerminateInstancePool(ctx, id) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.terminateInstancePoolOperation(ctx, id)
+		})
 }
 
 func (a *API) TerminateInstances(ctx context.Context, instanceIDs []string) error {
@@ -826,9 +937,12 @@ func (a *API) TerminateInstances(ctx context.Context, instanceIDs []string) erro
 		return a.Mock.TerminateInstances(ctx, instanceIDs)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "TerminateInstances", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "TerminateInstances", CanFail: true, OpKind: "workrequest"},
 		func() map[string]any { return map[string]any{"instanceIDs": instanceIDs} },
-		func(ctx context.Context) error { return a.Mock.TerminateInstances(ctx, instanceIDs) })
+		func(ctx context.Context) error { return a.Mock.TerminateInstances(ctx, instanceIDs) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.terminateInstancesOperation(ctx, instanceIDs)
+		})
 }
 
 func (a *API) UpdateAutoScalingGroup(ctx context.Context, name string, desired int, minSize int, maxSize int) error {
@@ -900,9 +1014,12 @@ func (a *API) UpdateInstancePool(ctx context.Context, id string, upd Update, siz
 		return a.Mock.UpdateInstancePool(ctx, id, upd, size)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "UpdateInstancePool", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "UpdateInstancePool", CanFail: true, OpKind: "workrequest"},
 		func() map[string]any { return map[string]any{"id": id, "upd": upd, "size": size} },
-		func(ctx context.Context) (*InstancePool, error) { return a.Mock.UpdateInstancePool(ctx, id, upd, size) })
+		func(ctx context.Context) (*InstancePool, error) { return a.Mock.UpdateInstancePool(ctx, id, upd, size) },
+		func(ctx context.Context, out *InstancePool) (opdriver.Start, bool) {
+			return a.Mock.updateInstancePoolOperation(ctx, id, upd, size, out)
+		})
 }
 
 func (a *API) UpdateVolumeBackup(ctx context.Context, id string, upd Update) (*driver.SnapshotInfo, error) {

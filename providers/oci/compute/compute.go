@@ -65,10 +65,6 @@ const (
 	// TagBootVolumeSizeInGBs carries a launch's sourceDetails.bootVolumeSizeInGBs
 	// to the boot volume it creates. It is not kept on the instance.
 	TagBootVolumeSizeInGBs = internalTagPrefix + "ociBootVolumeSizeInGBs"
-	// TagCompartmentID places a launch, and everything it creates, in a
-	// compartment before its metrics are published. It is not kept on the
-	// instance.
-	TagCompartmentID = internalTagPrefix + "ociCompartmentId"
 )
 
 // ipSegmentSize splits the fallback private address counter into octets.
@@ -165,18 +161,24 @@ func (m *Mock) Scope(id string) scope.Scope {
 	return s
 }
 
-// SetScope records the compartment a resource belongs to, replacing the
-// default recorded at create time. Deleting the resource forgets it.
-func (m *Mock) SetScope(id string, s scope.Scope) {
+// ChangeCompartment moves a resource to another compartment.
+//
+//cloudemu:operation workrequest
+func (m *Mock) ChangeCompartment(_ context.Context, id, compartmentID string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if s.IsZero() {
-		m.scopes.Delete(id)
-		return
+	if compartmentID == "" {
+		return cerrors.New(cerrors.InvalidArgument, "compartmentId is required")
 	}
 
-	m.scopes.Set(id, s)
+	if !m.created.Has(id) {
+		return cerrors.Newf(cerrors.NotFound, "resource %q not found", id)
+	}
+
+	m.scopes.Set(id, scope.Scope{Compartment: compartmentID})
+
+	return nil
 }
 
 // Created returns the OCI timestamp a resource was created at, or the empty
@@ -223,12 +225,24 @@ func (m *Mock) now() string {
 	return m.opts.Clock.Now().UTC().Format(timeFormat)
 }
 
-// record stamps a newly created resource with its creation time and the
-// default compartment. A wire caller naming another compartment overwrites the
-// latter with SetScope.
-func (m *Mock) record(id string) {
-	m.scopes.Set(id, scope.Scope{Compartment: m.opts.CompartmentID})
+// record stamps a newly created resource with its creation time and its
+// compartment. The caller holds m.mu.
+func (m *Mock) record(id, compartmentID string) {
+	m.scopes.Set(id, scope.Scope{Compartment: compartmentID})
 	m.created.Set(id, m.now())
+}
+
+// callCompartment is the compartment a call creates in: the one ctx names,
+// or the default.
+func (m *Mock) callCompartment(ctx context.Context) string {
+	return scope.CompartmentOr(ctx, m.opts.CompartmentID)
+}
+
+// compartmentLocked is compartmentOf for a caller holding m.mu.
+func (m *Mock) compartmentLocked(id string) string {
+	s, _ := m.scopes.Get(id)
+
+	return s.Compartment
 }
 
 // forget drops the scope and creation time of a deleted resource.
@@ -432,9 +446,7 @@ func (m *Mock) compartmentOf(id string) string {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	s, _ := m.scopes.Get(id)
-
-	return s.Compartment
+	return m.compartmentLocked(id)
 }
 
 // monitoring returns the wired monitoring driver under the read lock, so a

@@ -7,6 +7,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -84,9 +85,10 @@ func (a *API) CopyObjectWith(ctx context.Context, spec CopySpec) error {
 		return a.Mock.CopyObjectWith(ctx, spec)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "CopyObjectWith", CanFail: true},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "CopyObjectWith", CanFail: true, OpKind: "workrequest"},
 		func() map[string]any { return map[string]any{"spec": spec} },
-		func(ctx context.Context) error { return a.Mock.CopyObjectWith(ctx, spec) })
+		func(ctx context.Context) error { return a.Mock.CopyObjectWith(ctx, spec) },
+		func(ctx context.Context) (opdriver.Start, bool) { return a.Mock.copyObjectWithOperation(ctx, spec) })
 }
 
 func (a *API) CreateBucket(ctx context.Context, name string) error {

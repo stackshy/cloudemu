@@ -17,6 +17,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/oci/objectstorage"
 	vaultprovider "github.com/stackshy/cloudemu/v2/providers/oci/vault"
 	vcnprovider "github.com/stackshy/cloudemu/v2/providers/oci/vcn"
+	"github.com/stackshy/cloudemu/v2/providers/operations"
 	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 	dnsdriver "github.com/stackshy/cloudemu/v2/services/dns/driver"
@@ -27,6 +28,9 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 	serverlessdriver "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
+
+// operationsPerCompartment caps the finished work requests of one compartment.
+const operationsPerCompartment = 1000
 
 // Provider holds all OCI services. An implemented service is its API: every
 // driver call made through it runs the provider's interceptor chain. A
@@ -52,6 +56,9 @@ type Provider struct {
 
 	ResourceDiscovery *resourcediscovery.Engine
 
+	// Operations keeps the work requests, one registry for every OCI service.
+	Operations *operations.API `snapshot:"operations"`
+
 	// Identity this provider was created with, so callers (e.g. a standalone
 	// server) can wire them without re-reading the options.
 	TenancyOCID   string
@@ -72,7 +79,12 @@ type Provider struct {
 // never runs the interceptor chain.
 func New(opts ...config.Option) *Provider {
 	o := config.NewOptions(opts...)
-	chain := intercept.New(o, "oci")
+
+	// One registry keeps the work requests of the whole provider, in the
+	// compartment each is listed in. The chain records every marked method
+	// in it.
+	ops := operations.New(o.Clock, operations.Limits{PerParent: operationsPerCompartment})
+	chain := intercept.New(o, "oci", intercept.WithOperations(ops))
 
 	// Built in this order so generated ids stay as they were.
 	identityMock := identity.New(o)
@@ -95,6 +107,7 @@ func New(opts ...config.Option) *Provider {
 		Vault:         vaultprovider.NewAPI(vaultMock, chain, "vault"),
 		Logging:       logprovider.NewAPI(loggingMock, chain, "logging"),
 		Notifications: notifprovider.NewAPI(notificationsMock, chain, "notifications"),
+		Operations:    operations.NewAPI(ops, chain, "operations"),
 		TenancyOCID:   o.TenancyOCID,
 		CompartmentID: o.CompartmentID,
 		Realm:         o.Realm,

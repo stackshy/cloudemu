@@ -47,7 +47,6 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	osprovider "github.com/stackshy/cloudemu/v2/providers/oci/objectstorage"
 	"github.com/stackshy/cloudemu/v2/server"
-	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
@@ -92,9 +91,6 @@ const (
 	codeNotAuthorized    = "NotAuthenticated"
 	codeInvalidRange     = "InvalidRange"
 )
-
-// operationCopy is the work request a copyObject records.
-const operationCopy = "COPY_OBJECT"
 
 // Extras is the OCI-only surface the portable storage driver cannot express:
 // the tenancy namespace, compartments, OCI's bucket settings, object rename
@@ -160,7 +156,6 @@ type Handler struct {
 	store     driver.Bucket
 	extras    Extras
 	versioned driver.VersionedBucket
-	work      *workrequest.Store
 
 	// compartmentExists reports whether a compartment OCID exists. It is nil
 	// unless SetCompartmentChecker wires it from Identity; a nil checker skips
@@ -170,11 +165,11 @@ type Handler struct {
 
 // New returns an Object Storage handler. work records the asynchronous copy;
 // a nil store leaves that path unserved.
-func New(b driver.Bucket, work *workrequest.Store) *Handler {
+func New(b driver.Bucket) *Handler {
 	extras, _ := b.(Extras)
 	versioned, _ := b.(driver.VersionedBucket)
 
-	return &Handler{store: b, extras: extras, versioned: versioned, work: work}
+	return &Handler{store: b, extras: extras, versioned: versioned}
 }
 
 // SetCompartmentChecker wires a compartment-existence check so a bucket created

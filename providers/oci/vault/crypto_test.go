@@ -27,10 +27,10 @@ var (
 func newKeyOf(t *testing.T, m *Mock, shape KeyShape) *KeyInfo {
 	t.Helper()
 
-	v, err := m.CreateVault(&VaultSpec{CompartmentID: testCompartment, DisplayName: "v"})
+	v, err := m.CreateVault(t.Context(), &VaultSpec{CompartmentID: testCompartment, DisplayName: "v"})
 	require.NoError(t, err)
 
-	k, err := m.CreateKey(&KeySpec{
+	k, err := m.CreateKey(t.Context(), &KeySpec{
 		CompartmentID: testCompartment, VaultID: v.ID, DisplayName: "k", Shape: shape,
 	})
 	require.NoError(t, err)
@@ -125,7 +125,7 @@ func TestDecryptAfterRotation(t *testing.T) {
 			k := newKeyOf(t, m, shape)
 			old := seal(t, m, k.ID, "before")
 
-			rotated, err := m.CreateKeyVersion(k.ID)
+			rotated, err := m.CreateKeyVersion(t.Context(), k.ID)
 			require.NoError(t, err)
 
 			dec, err := m.Decrypt(&DecryptInput{
@@ -187,7 +187,7 @@ func TestRSANeedsItsAlgorithmAndVersion(t *testing.T) {
 	require.NoError(t, decErr)
 
 	for _, id := range []string{k.ID, aesKey.ID} {
-		_, err := m.CreateKeyVersion(id)
+		_, err := m.CreateKeyVersion(t.Context(), id)
 		require.NoError(t, err)
 	}
 
@@ -391,7 +391,7 @@ func TestVerifyAfterRotationNeedsTheSigningVersion(t *testing.T) {
 	signed, err := m.Sign(in)
 	require.NoError(t, err)
 
-	rotated, err := m.CreateKeyVersion(k.ID)
+	rotated, err := m.CreateKeyVersion(t.Context(), k.ID)
 	require.NoError(t, err)
 
 	for version, want := range map[string]bool{signed.KeyVersionID: true, rotated.ID: false} {
@@ -424,21 +424,21 @@ func cryptoCalls(m *Mock, k *KeyInfo, sealed []byte) map[string]error {
 func TestCryptoNeedsAUsableKey(t *testing.T) {
 	blocks := map[string]func(*testing.T, *Mock, *KeyInfo){
 		"disabled": func(t *testing.T, m *Mock, k *KeyInfo) {
-			_, err := m.DisableKey(k.ID, "")
+			_, err := m.DisableKey(t.Context(), k.ID, "")
 			require.NoError(t, err)
 		},
 		"key pending deletion": func(t *testing.T, m *Mock, k *KeyInfo) {
-			_, err := m.ScheduleKeyDeletion(k.ID, "", "")
+			_, err := m.ScheduleKeyDeletion(t.Context(), k.ID, "", "")
 			require.NoError(t, err)
 		},
 		"vault pending deletion": func(t *testing.T, m *Mock, k *KeyInfo) {
-			_, err := m.ScheduleVaultDeletion(k.VaultID, "", "")
+			_, err := m.ScheduleVaultDeletion(t.Context(), k.VaultID, "", "")
 			require.NoError(t, err)
 		},
 		"key restored in a pending vault": func(t *testing.T, m *Mock, k *KeyInfo) {
-			_, err := m.ScheduleVaultDeletion(k.VaultID, "", "")
+			_, err := m.ScheduleVaultDeletion(t.Context(), k.VaultID, "", "")
 			require.NoError(t, err)
-			_, err = m.CancelKeyDeletion(k.ID, "")
+			_, err = m.CancelKeyDeletion(t.Context(), k.ID, "")
 			require.NoError(t, err)
 		},
 	}
@@ -473,15 +473,15 @@ func TestCryptoRefusesAVersionPendingDeletion(t *testing.T) {
 	k := newKeyOf(t, m, aesShape)
 	old := seal(t, m, k.ID, "x").Ciphertext
 
-	_, err := m.CreateKeyVersion(k.ID)
+	_, err := m.CreateKeyVersion(t.Context(), k.ID)
 	require.NoError(t, err)
-	_, err = m.ScheduleKeyVersionDeletion(k.ID, k.CurrentKeyVersion, "", "")
+	_, err = m.ScheduleKeyVersionDeletion(t.Context(), k.ID, k.CurrentKeyVersion, "", "")
 	require.NoError(t, err)
 
 	_, err = m.Decrypt(&DecryptInput{KeyID: k.ID, Ciphertext: old})
 	assert.Equal(t, cerrors.FailedPrecondition, cerrors.GetCode(err))
 
-	_, err = m.CancelKeyVersionDeletion(k.ID, k.CurrentKeyVersion, "")
+	_, err = m.CancelKeyVersionDeletion(t.Context(), k.ID, k.CurrentKeyVersion, "")
 	require.NoError(t, err)
 
 	_, err = m.Decrypt(&DecryptInput{KeyID: k.ID, Ciphertext: old})
@@ -490,11 +490,11 @@ func TestCryptoRefusesAVersionPendingDeletion(t *testing.T) {
 
 func TestCreateKeyChecksTheCurveAgainstTheLength(t *testing.T) {
 	m := newTestMock()
-	v, err := m.CreateVault(&VaultSpec{CompartmentID: testCompartment, DisplayName: "v"})
+	v, err := m.CreateVault(t.Context(), &VaultSpec{CompartmentID: testCompartment, DisplayName: "v"})
 	require.NoError(t, err)
 
 	for _, curve := range []string{CurveP384, "secp256k1"} {
-		_, err = m.CreateKey(&KeySpec{
+		_, err = m.CreateKey(t.Context(), &KeySpec{
 			VaultID: v.ID, DisplayName: "k", Shape: KeyShape{Algorithm: AlgorithmECDSA, Length: 32, CurveID: curve},
 		})
 		assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err), curve)
@@ -506,7 +506,7 @@ func TestSnapshotKeepsKeyMaterial(t *testing.T) {
 	aesKey, ecKey, rsaKey := newKeyOf(t, src, aesShape), newKeyOf(t, src, p256Shape), newKeyOf(t, src, rsaShape)
 	old, wrapped := seal(t, src, aesKey.ID, "before"), seal(t, src, rsaKey.ID, "wrapped")
 
-	_, err := src.CreateKeyVersion(aesKey.ID)
+	_, err := src.CreateKeyVersion(t.Context(), aesKey.ID)
 	require.NoError(t, err)
 
 	in := &SignInput{KeyID: ecKey.ID, Algorithm: "ECDSA_SHA_256", Message: []byte("m")}
@@ -569,7 +569,7 @@ func TestConcurrentCryptoAndRotation(t *testing.T) {
 
 	wg.Go(func() {
 		for range rounds {
-			_, err := m.CreateKeyVersion(k.ID)
+			_, err := m.CreateKeyVersion(t.Context(), k.ID)
 			assert.True(t, allowed(err), "%v", err)
 			_, err = snapshottest.Take(t.Context(), m, snapshot.Options{})
 			assert.NoError(t, err)
@@ -578,9 +578,9 @@ func TestConcurrentCryptoAndRotation(t *testing.T) {
 
 	wg.Go(func() {
 		for range rounds {
-			_, err := m.DisableKey(k.ID, "")
+			_, err := m.DisableKey(t.Context(), k.ID, "")
 			assert.NoError(t, err)
-			_, err = m.EnableKey(k.ID, "")
+			_, err = m.EnableKey(t.Context(), k.ID, "")
 			assert.NoError(t, err)
 		}
 	})

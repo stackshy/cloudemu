@@ -7,6 +7,8 @@ import (
 )
 
 // CreateLog creates a log inside a log group.
+//
+//cloudemu:operation workrequest
 func (m *Mock) CreateLog(_ context.Context, groupID string, spec LogSpec) (*Log, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -184,6 +186,8 @@ func matchesAll(pairs ...string) bool {
 }
 
 // UpdateLog replaces the mutable fields of a log.
+//
+//cloudemu:operation workrequest
 func (m *Mock) UpdateLog(_ context.Context, groupID, logID string, u LogUpdate) (*Log, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -259,30 +263,34 @@ func (m *Mock) validateLogUpdate(
 
 // MoveLog moves a log, with its entries, into another log group. The log takes
 // the target group's compartment.
-func (m *Mock) MoveLog(_ context.Context, groupID, logID, targetGroupID string) error {
+//
+//cloudemu:operation workrequest
+func (m *Mock) MoveLog(_ context.Context, groupID, logID, targetGroupID string) (*Log, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	if err := requireName(targetGroupID, "targetLogGroupId"); err != nil {
-		return err
+		return nil, err
 	}
 
 	rec, err := m.findLog(groupID, logID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	target, ok := m.groups.Get(targetGroupID)
 	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "log group %q not found", targetGroupID)
+		return nil, cerrors.Newf(cerrors.NotFound, "log group %q not found", targetGroupID)
 	}
 
 	if targetGroupID == groupID {
-		return nil
+		out := rec.Log.clone()
+
+		return &out, nil
 	}
 
 	if _, taken := m.logByName(targetGroupID, rec.Log.DisplayName); taken {
-		return cerrors.Newf(cerrors.AlreadyExists,
+		return nil, cerrors.Newf(cerrors.AlreadyExists,
 			"log %q already exists in log group %q", rec.Log.DisplayName, targetGroupID)
 	}
 
@@ -296,21 +304,29 @@ func (m *Mock) MoveLog(_ context.Context, groupID, logID, targetGroupID string) 
 		rec.Log.Configuration = &cfg
 	}
 
-	return nil
+	out := rec.Log.clone()
+
+	return &out, nil
 }
 
-// DeleteLog deletes a log and the entries ingested into it.
-func (m *Mock) DeleteLog(_ context.Context, groupID, logID string) error {
+// DeleteLog deletes a log and the entries ingested into it, and
+// returns the log.
+//
+//cloudemu:operation workrequest
+func (m *Mock) DeleteLog(_ context.Context, groupID, logID string) (*Log, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if _, err := m.findLog(groupID, logID); err != nil {
-		return err
+	rec, err := m.findLog(groupID, logID)
+	if err != nil {
+		return nil, err
 	}
 
 	m.logs.Delete(logID)
 
-	return nil
+	out := rec.Log.clone()
+
+	return &out, nil
 }
 
 // findLog resolves a log by OCID and checks it belongs to the named group.

@@ -77,6 +77,19 @@ func WithCluster(ctx context.Context, cluster string) context.Context {
 	return WithRequest(ctx, req)
 }
 
+// WithCompartment returns a copy of ctx whose Request is scoped to an OCI
+// compartment and keeps every other field. An empty compartment is not stored.
+func WithCompartment(ctx context.Context, compartment string) context.Context {
+	if compartment == "" {
+		return ctx
+	}
+
+	req, _ := FromContext(ctx)
+	req.Scope.Compartment = compartment
+
+	return WithRequest(ctx, req)
+}
+
 // WithRegion returns a copy of ctx whose Request carries region and keeps every
 // other field. An empty region is not stored, so RegionOr falls back to the
 // caller's default.
@@ -97,6 +110,17 @@ func WithRegion(ctx context.Context, region string) context.Context {
 func ProjectOr(ctx context.Context, fallback string) string {
 	if req, ok := FromContext(ctx); ok && req.Project != "" {
 		return req.Project
+	}
+
+	return fallback
+}
+
+// CompartmentOr returns the compartment on ctx, or fallback when none was
+// stamped. OCI providers whose driver has no compartment parameter pass their
+// configured default compartment.
+func CompartmentOr(ctx context.Context, fallback string) string {
+	if req, ok := FromContext(ctx); ok && req.Scope.Compartment != "" {
+		return req.Scope.Compartment
 	}
 
 	return fallback

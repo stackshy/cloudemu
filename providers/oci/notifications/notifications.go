@@ -221,6 +221,7 @@ func (m *Mock) UpdateTopic(_ context.Context, cfg driver.TopicConfig) (*driver.T
 // against the stored etag under the same lock as the write. An empty ifMatch
 // is unconditional.
 //
+//cloudemu:operation workrequest
 //nolint:gocritic // hugeParam: mirrors UpdateTopic's by-value TopicConfig.
 func (m *Mock) UpdateTopicIfMatch(
 	_ context.Context, cfg driver.TopicConfig, ifMatch string,
@@ -281,12 +282,16 @@ func (m *Mock) DeleteTopic(_ context.Context, id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	return m.deleteTopic(id, "")
+	_, err := m.deleteTopic(id, "")
+
+	return err
 }
 
 // DeleteTopicIfMatch is DeleteTopic under an if-match precondition. An empty
-// ifMatch is unconditional.
-func (m *Mock) DeleteTopicIfMatch(_ context.Context, id, ifMatch string) error {
+// ifMatch is unconditional. It returns the topic it deleted.
+//
+//cloudemu:operation workrequest
+func (m *Mock) DeleteTopicIfMatch(_ context.Context, id, ifMatch string) (*driver.TopicInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -294,16 +299,17 @@ func (m *Mock) DeleteTopicIfMatch(_ context.Context, id, ifMatch string) error {
 }
 
 // deleteTopic removes a topic and its subscriptions. The caller holds mu.
-func (m *Mock) deleteTopic(id, ifMatch string) error {
+func (m *Mock) deleteTopic(id, ifMatch string) (*driver.TopicInfo, error) {
 	td, ok := m.topics.Get(id)
 	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "topic %q not found", id)
+		return nil, cerrors.Newf(cerrors.NotFound, "topic %q not found", id)
 	}
 
 	if err := checkEtag(td.Etag, ifMatch); err != nil {
-		return err
+		return nil, err
 	}
 
+	info := m.topicInfo(td)
 	m.topics.Delete(id)
 
 	for subID, sub := range m.subs.All() {
@@ -313,7 +319,7 @@ func (m *Mock) deleteTopic(id, ifMatch string) error {
 		}
 	}
 
-	return nil
+	return info, nil
 }
 
 // TopicDetails returns the OCI-only state of a topic. It is an OPTIONAL
