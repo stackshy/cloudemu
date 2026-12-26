@@ -19,6 +19,12 @@ func (h *Handler) composeObject(w http.ResponseWriter, r *http.Request, bucket, 
 		return
 	}
 
+	pre, err := objectPrecondition(r.URL.Query())
+	if err != nil {
+		writePreconditionOrErr(w, err)
+		return
+	}
+
 	var body composeRequest
 	if !decodeJSON(w, r, &body) {
 		return
@@ -54,7 +60,7 @@ func (h *Handler) composeObject(w http.ResponseWriter, r *http.Request, bucket, 
 	prev, replaced := h.objectResourceForEvent(r, bucket, dstKey, nil)
 
 	info, err := h.composer.ComposeWithAttrsGCS(
-		r.Context(), bucket, dstKey, srcs, contentType, metadata, attrs, parsePrecondition(r.URL.Query()),
+		r.Context(), bucket, dstKey, srcs, contentType, metadata, attrs, pre,
 	)
 	if err != nil {
 		writePreconditionOrErr(w, err)

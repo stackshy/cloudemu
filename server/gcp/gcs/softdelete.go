@@ -42,7 +42,12 @@ func (h *Handler) softDeletedGeneration(w http.ResponseWriter, r *http.Request) 
 		return 0, false
 	}
 
-	gen := parseGeneration(r.URL.Query())
+	gen, err := objectGeneration(r.URL.Query())
+	if err != nil {
+		writePreconditionOrErr(w, err)
+		return 0, false
+	}
+
 	if gen == nil {
 		writeError(w, http.StatusBadRequest, "required", "Required parameter: generation")
 		return 0, false
@@ -81,9 +86,15 @@ func (h *Handler) restoreObject(w http.ResponseWriter, r *http.Request, bucket, 
 		return
 	}
 
+	pre, err := objectPrecondition(r.URL.Query())
+	if err != nil {
+		writePreconditionOrErr(w, err)
+		return
+	}
+
 	prev, replaced := h.objectResourceForEvent(r, bucket, key, nil)
 
-	info, err := h.softDelete.RestoreObjectGCS(r.Context(), bucket, key, gen, parsePrecondition(r.URL.Query()))
+	info, err := h.softDelete.RestoreObjectGCS(r.Context(), bucket, key, gen, pre)
 	if err != nil {
 		writePreconditionOrErr(w, err)
 		return

@@ -1248,15 +1248,21 @@ func (h *Handler) upload(w http.ResponseWriter, r *http.Request, rest string) {
 		return
 	}
 
+	pre, err := objectPrecondition(q)
+	if err != nil {
+		writePreconditionOrErr(w, err)
+		return
+	}
+
 	uploadType := q.Get("uploadType")
 
 	switch uploadType {
 	case uploadTypeMedia:
-		h.uploadMedia(w, r, bucket, q.Get("name"))
+		h.uploadMedia(w, r, bucket, q.Get("name"), pre)
 	case uploadTypeMultipart:
-		h.uploadMultipart(w, r, bucket)
+		h.uploadMultipart(w, r, bucket, pre)
 	case uploadTypeResumable:
-		h.initResumable(w, r, bucket)
+		h.initResumable(w, r, bucket, pre)
 	default:
 		writeError(w, http.StatusBadRequest, "invalid",
 			"only uploadType=media, multipart or resumable supported (got "+uploadType+")")
@@ -1267,7 +1273,7 @@ func (h *Handler) upload(w http.ResponseWriter, r *http.Request, rest string) {
 // and insert-time metadata from the POST (JSON body and/or query + upload
 // headers), mints a session id, and returns 200 with a Location header giving
 // the session URI the client PUTs chunks to.
-func (h *Handler) initResumable(w http.ResponseWriter, r *http.Request, bucket string) {
+func (h *Handler) initResumable(w http.ResponseWriter, r *http.Request, bucket string, pre storagedriver.GCSPrecondition) {
 	meta := h.readResumableInitMetadata(r)
 
 	// The `name` query parameter overrides the metadata name when both are
@@ -1301,7 +1307,7 @@ func (h *Handler) initResumable(w http.ResponseWriter, r *http.Request, bucket s
 		contentType: contentType,
 		metadata:    meta.Metadata,
 		attrs:       objectACLAttrs(attrs, r.URL.Query().Get("predefinedAcl"), meta.ACL),
-		pre:         parsePrecondition(r.URL.Query()),
+		pre:         pre,
 	}
 	h.resumableMu.Unlock()
 
@@ -1538,68 +1544,6 @@ func firstNonEmpty(vals ...string) string {
 	return ""
 }
 
-// parsePrecondition extracts the GCS write preconditions from the request query
-// (ifGenerationMatch/ifGenerationNotMatch/ifMetagenerationMatch/
-// ifMetagenerationNotMatch). Each is a nil pointer when absent.
-func parsePrecondition(q url.Values) storagedriver.GCSPrecondition {
-	return storagedriver.GCSPrecondition{
-		IfGenerationMatch:        parseInt64Ptr(q.Get("ifGenerationMatch")),
-		IfGenerationNotMatch:     parseInt64Ptr(q.Get("ifGenerationNotMatch")),
-		IfMetagenerationMatch:    parseInt64Ptr(q.Get("ifMetagenerationMatch")),
-		IfMetagenerationNotMatch: parseInt64Ptr(q.Get("ifMetagenerationNotMatch")),
-	}
-}
-
-func parseInt64Ptr(s string) *int64 {
-	if s == "" {
-		return nil
-	}
-
-	n, err := strconv.ParseInt(s, 10, 64)
-	if err != nil {
-		return nil
-	}
-
-	return &n
-}
-
-// readPrecondition extracts the conditional-read preconditions. The Go client
-// sends them on the JSON metadata request as query params but on the media
-// download as x-goog-if-* headers, so both are consulted (query wins).
-func readPrecondition(r *http.Request) storagedriver.GCSPrecondition {
-	q := r.URL.Query()
-	h := r.Header
-
-	return storagedriver.GCSPrecondition{
-		IfGenerationMatch:        firstInt64Ptr(q.Get("ifGenerationMatch"), h.Get("X-Goog-If-Generation-Match")),
-		IfGenerationNotMatch:     firstInt64Ptr(q.Get("ifGenerationNotMatch"), h.Get("X-Goog-If-Generation-Not-Match")),
-		IfMetagenerationMatch:    firstInt64Ptr(q.Get("ifMetagenerationMatch"), h.Get("X-Goog-If-Metageneration-Match")),
-		IfMetagenerationNotMatch: firstInt64Ptr(q.Get("ifMetagenerationNotMatch"), h.Get("X-Goog-If-Metageneration-Not-Match")),
-	}
-}
-
-// firstInt64Ptr returns the first parseable int64 pointer among its args.
-func firstInt64Ptr(vals ...string) *int64 {
-	for _, v := range vals {
-		if p := parseInt64Ptr(v); p != nil {
-			return p
-		}
-	}
-
-	return nil
-}
-
-// parseGeneration extracts the ?generation object-revision selector; nil (and a
-// meaningless generation=0) select the live object.
-func parseGeneration(q url.Values) *int64 {
-	g := parseInt64Ptr(q.Get("generation"))
-	if g != nil && *g == 0 {
-		return nil
-	}
-
-	return g
-}
-
 // evalReadPrecondition evaluates the conditional-read preconditions against the
 // object being returned. It reports the HTTP status the response must be
 // short-circuited with (412 for a failed Match, 304 for a satisfied NotMatch)
@@ -1707,7 +1651,9 @@ func (h *Handler) storeObject(
 	h.emitWritten(r, bucket, &resource, &prev, replaced)
 }
 
-func (h *Handler) uploadMedia(w http.ResponseWriter, r *http.Request, bucket, name string) {
+func (h *Handler) uploadMedia(
+	w http.ResponseWriter, r *http.Request, bucket, name string, pre storagedriver.GCSPrecondition,
+) {
 	if name == "" {
 		writeError(w, http.StatusBadRequest, "invalid", "name query parameter required")
 		return
@@ -1735,12 +1681,12 @@ func (h *Handler) uploadMedia(w http.ResponseWriter, r *http.Request, bucket, na
 	withDeclaredHashes(r, attrs)
 
 	h.storeObject(w, r, bucket, name, contentType, data, nil,
-		objectACLAttrs(attrs, r.URL.Query().Get("predefinedAcl"), nil), parsePrecondition(r.URL.Query()))
+		objectACLAttrs(attrs, r.URL.Query().Get("predefinedAcl"), nil), pre)
 }
 
 // uploadMultipart parses a multipart/related body where the first part is a
 // JSON metadata object and the second part is the binary payload.
-func (h *Handler) uploadMultipart(w http.ResponseWriter, r *http.Request, bucket string) {
+func (h *Handler) uploadMultipart(w http.ResponseWriter, r *http.Request, bucket string, pre storagedriver.GCSPrecondition) {
 	contentType := r.Header.Get("Content-Type")
 
 	boundary := extractBoundary(contentType)
@@ -1789,7 +1735,7 @@ func (h *Handler) uploadMultipart(w http.ResponseWriter, r *http.Request, bucket
 	withDeclaredHashes(r, attrs)
 
 	h.storeObject(w, r, bucket, name, payloadCT, payload, meta.Metadata,
-		objectACLAttrs(attrs, r.URL.Query().Get("predefinedAcl"), meta.ACL), parsePrecondition(r.URL.Query()))
+		objectACLAttrs(attrs, r.URL.Query().Get("predefinedAcl"), meta.ACL), pre)
 }
 
 func (h *Handler) listObjects(w http.ResponseWriter, r *http.Request, bucket string) {
@@ -1906,6 +1852,12 @@ func (h *Handler) updateObject(w http.ResponseWriter, r *http.Request, bucket, k
 		return
 	}
 
+	pre, err := objectPrecondition(r.URL.Query())
+	if err != nil {
+		writePreconditionOrErr(w, err)
+		return
+	}
+
 	var body objectPatchBody
 	if !decodeJSON(w, r, &body) {
 		return
@@ -1928,7 +1880,7 @@ func (h *Handler) updateObject(w http.ResponseWriter, r *http.Request, bucket, k
 		return
 	}
 
-	info, err := h.ext.UpdateObjectGCS(r.Context(), bucket, key, upd, parsePrecondition(r.URL.Query()))
+	info, err := h.ext.UpdateObjectGCS(r.Context(), bucket, key, upd, pre)
 	if err != nil {
 		writePreconditionOrErr(w, err)
 		return
@@ -1947,15 +1899,19 @@ func (h *Handler) updateObject(w http.ResponseWriter, r *http.Request, bucket, k
 }
 
 func (h *Handler) getObjectMetadata(w http.ResponseWriter, r *http.Request, bucket, key string) {
-	q := r.URL.Query()
+	gen, pre, err := readSelector(r)
+	if err != nil {
+		writePreconditionOrErr(w, err)
+		return
+	}
 
-	info, err := h.headObject(r, bucket, key, parseGeneration(q))
+	info, err := h.headObject(r, bucket, key, gen)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	if status, short := evalReadPrecondition(readPrecondition(r), info.Generation, info.Metageneration); short {
+	if status, short := evalReadPrecondition(pre, info.Generation, info.Metageneration); short {
 		writeConditionalRead(w, status)
 		return
 	}
@@ -1977,15 +1933,19 @@ func (h *Handler) getObjectMetadata(w http.ResponseWriter, r *http.Request, buck
 }
 
 func (h *Handler) downloadObject(w http.ResponseWriter, r *http.Request, bucket, key string) {
-	q := r.URL.Query()
+	gen, pre, err := readSelector(r)
+	if err != nil {
+		writePreconditionOrErr(w, err)
+		return
+	}
 
-	obj, err := h.fetchObject(r, bucket, key, parseGeneration(q))
+	obj, err := h.fetchObject(r, bucket, key, gen)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	if status, short := evalReadPrecondition(readPrecondition(r), obj.Info.Generation, obj.Info.Metageneration); short {
+	if status, short := evalReadPrecondition(pre, obj.Info.Generation, obj.Info.Metageneration); short {
 		writeConditionalRead(w, status)
 		return
 	}
@@ -2195,14 +2155,25 @@ func (h *Handler) fetchObject(r *http.Request, bucket, key string, gen *int64) (
 
 func (h *Handler) deleteObject(w http.ResponseWriter, r *http.Request, bucket, key string) {
 	q := r.URL.Query()
-	gen := parseGeneration(q)
+
+	gen, err := objectGeneration(q)
+	if err != nil {
+		writePreconditionOrErr(w, err)
+		return
+	}
+
+	pre, err := objectPrecondition(q)
+	if err != nil {
+		writePreconditionOrErr(w, err)
+		return
+	}
 
 	// Capture the object resource for the OBJECT_DELETE event before it is
 	// removed (best-effort: skip the event when it can't be read).
 	deletedRes, haveRes := h.objectResourceForEvent(r, bucket, key, gen)
 
 	if h.ext != nil {
-		if err := h.ext.DeleteObjectGCS(r.Context(), bucket, key, gen, parsePrecondition(q)); err != nil {
+		if err := h.ext.DeleteObjectGCS(r.Context(), bucket, key, gen, pre); err != nil {
 			writePreconditionOrErr(w, err)
 			return
 		}
@@ -2265,13 +2236,19 @@ func (h *Handler) directMedia(w http.ResponseWriter, r *http.Request) {
 // headMedia answers HEAD /{bucket}/{object} with the headers of the matching
 // GET: the same ?generation selector and read preconditions apply.
 func (h *Handler) headMedia(w http.ResponseWriter, r *http.Request, bucket, key string) {
-	info, err := h.headObject(r, bucket, key, parseGeneration(r.URL.Query()))
+	gen, pre, err := readSelector(r)
+	if err != nil {
+		writePreconditionOrErr(w, err)
+		return
+	}
+
+	info, err := h.headObject(r, bucket, key, gen)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	if status, short := evalReadPrecondition(readPrecondition(r), info.Generation, info.Metageneration); short {
+	if status, short := evalReadPrecondition(pre, info.Generation, info.Metageneration); short {
 		writeConditionalRead(w, status)
 		return
 	}

@@ -321,3 +321,84 @@ func TestHeadHidesHashesWithoutKey(t *testing.T) {
 		t.Error("X-Goog-Hash with key missing")
 	}
 }
+
+// TestObjectMalformedInt64Parameters checks that a generation or precondition
+// that is not an integer fails the request instead of being ignored, which
+// would run a guarded write or delete unconditionally.
+func TestObjectMalformedInt64Parameters(t *testing.T) {
+	g := newRawGCS(t)
+	g.createBucket("int-params")
+	g.upload("int-params", "k", "original")
+
+	const (
+		object  = "/storage/v1/b/int-params/o/k"
+		upload  = "/upload/storage/v1/b/int-params/o?name=k&uploadType="
+		rewrite = object + "/rewriteTo/b/int-params/o/copy"
+		compose = "/storage/v1/b/int-params/o/k/compose"
+	)
+
+	check := func(method, path, param, body string) {
+		t.Helper()
+
+		sep := "?"
+		if strings.Contains(path, "?") {
+			sep = "&"
+		}
+
+		status, _, resp := g.do(method, path+sep+param+"=abc", body)
+		if status != http.StatusBadRequest || !strings.Contains(resp, `"reason":"invalidParameter"`) ||
+			!strings.Contains(resp, param) || !strings.Contains(resp, "'abc'") {
+			t.Errorf("%s %s %s=abc: got %d %s, want 400 invalidParameter", method, path, param, status, resp)
+		}
+	}
+
+	conditions := []string{"ifGenerationMatch", "ifGenerationNotMatch", "ifMetagenerationMatch", "ifMetagenerationNotMatch"}
+
+	for _, param := range conditions {
+		check(http.MethodPost, upload+"media", param, "changed")
+		check(http.MethodPost, upload+"multipart", param, "changed")
+		check(http.MethodPost, upload+"resumable", param, "")
+		check(http.MethodPost, rewrite, param, "")
+		check(http.MethodPost, compose, param, `{"sourceObjects":[{"name":"k"},{"name":"k"}]}`)
+		check(http.MethodPost, object+"/restore?generation=1", param, "")
+		check(http.MethodPatch, object, param, `{"contentType":"text/changed"}`)
+	}
+
+	for _, param := range append(conditions, "generation") {
+		check(http.MethodGet, object, param, "")
+		check(http.MethodGet, object+"?alt=media", param, "")
+		check(http.MethodDelete, object, param, "")
+	}
+
+	check(http.MethodGet, object+"?softDeleted=true", "generation", "")
+	check(http.MethodPost, object+"/restore", "generation", "")
+
+	for _, param := range []string{
+		"ifSourceGenerationMatch", "ifSourceGenerationNotMatch", "ifSourceMetagenerationMatch",
+		"ifSourceMetagenerationNotMatch", "sourceGeneration", "maxBytesRewrittenPerCall",
+	} {
+		check(http.MethodPost, rewrite, param, "")
+	}
+
+	resp, body := g.send(http.MethodGet, "/int-params/k", map[string]string{"X-Goog-If-Generation-Match": "abc"})
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(strings.ToLower(body), "x-goog-if-generation-match") {
+		t.Errorf("malformed header: got %d %s, want 400 naming the header", resp.StatusCode, body)
+	}
+
+	if resp, _ = g.send(http.MethodHead, "/int-params/k?generation=abc", nil); resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("HEAD generation=abc: got %d, want 400", resp.StatusCode)
+	}
+
+	// Nothing above touched the object, and well-formed conditions still work.
+	if status, _, data := g.do(http.MethodGet, object+"?alt=media&ifMetagenerationMatch=1", ""); status != http.StatusOK || data != "original" {
+		t.Errorf("object after the rejected requests: %d %q, want 200 original", status, data)
+	}
+
+	if status, _, resp := g.do(http.MethodPost, upload+"media&ifGenerationMatch=0", "x"); status != http.StatusPreconditionFailed {
+		t.Errorf("ifGenerationMatch=0 on a present object: got %d %s, want 412", status, resp)
+	}
+
+	if status, _, resp := g.do(http.MethodDelete, object+"?ifMetagenerationMatch=1", ""); status != http.StatusNoContent {
+		t.Errorf("met delete condition: got %d %s, want 204", status, resp)
+	}
+}
