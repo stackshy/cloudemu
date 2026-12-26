@@ -54,8 +54,8 @@ func (m *Mock) addConfig(
 		ID:        id,
 		Name:      name,
 		Version:   1,
-		Config:    cfg,
-		Launch:    launch,
+		Config:    cfg.Clone(),
+		Launch:    launch.Clone(),
 		CreatedAt: m.now(),
 		Tags:      copyTags(tags),
 	}
@@ -202,6 +202,8 @@ func (m *Mock) UpdateInstanceConfiguration(
 		return nil, configNotFound(id)
 	}
 
+	var out InstanceConfiguration
+
 	m.configs.Update(id, func(c *configData) *configData {
 		if upd.DisplayName != nil {
 			c.Name = *upd.DisplayName
@@ -212,11 +214,10 @@ func (m *Mock) UpdateInstanceConfiguration(
 			c.Tags = replaceTags(c.Tags, upd.Tags)
 		}
 
+		out = toInstanceConfiguration(c)
+
 		return c
 	})
-
-	updated, _ := m.configs.Get(id)
-	out := toInstanceConfiguration(updated)
 
 	return &out, nil
 }
@@ -272,7 +273,7 @@ func (m *Mock) launchConfigOf(id string, overrides *LaunchSpec) (driver.Instance
 //
 //nolint:gocritic // hugeParam: LaunchSpec is the value type being merged.
 func mergeSpec(base, over LaunchSpec) LaunchSpec {
-	out := base
+	out := base.Clone()
 
 	for _, pair := range []struct {
 		dst *string
@@ -328,7 +329,7 @@ func toInstanceConfiguration(c *configData) InstanceConfiguration {
 		ID:           c.ID,
 		DisplayName:  c.Name,
 		InstanceType: instanceTypeCompute,
-		Launch:       c.Launch,
+		Launch:       c.Launch.Clone(),
 		TimeCreated:  c.CreatedAt,
 		Tags:         copyTags(c.Tags),
 	}
@@ -339,7 +340,7 @@ func toLaunchTemplate(c *configData) driver.LaunchTemplate {
 		ID:             c.ID,
 		Name:           c.Name,
 		Version:        c.Version,
-		InstanceConfig: c.Config,
+		InstanceConfig: c.Config.Clone(),
 		CreatedAt:      c.CreatedAt,
 	}
 }

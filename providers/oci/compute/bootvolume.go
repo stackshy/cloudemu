@@ -43,13 +43,14 @@ func (m *Mock) newBootVolume(ad, imageID, displayName string, sizeInGBs int) str
 
 // attachBootVolume ties a boot volume to the instance booting from it. The
 // caller holds m.mu.
-func (m *Mock) attachBootVolume(instanceID, bootVolumeID, ad string) string {
+func (m *Mock) attachBootVolume(instanceID, bootVolumeID, ad, displayName string) *BootVolumeAttachment {
 	id := m.newOCID(typeBootVolumeAttachment)
 	a := &BootVolumeAttachment{
 		ID:                 id,
 		InstanceID:         instanceID,
 		BootVolumeID:       bootVolumeID,
 		AvailabilityDomain: ad,
+		DisplayName:        displayName,
 		LifecycleState:     StateAttached,
 		TimeCreated:        m.now(),
 	}
@@ -57,14 +58,14 @@ func (m *Mock) attachBootVolume(instanceID, bootVolumeID, ad string) string {
 	m.bootAttach.Set(id, a)
 	m.record(id)
 
-	return id
+	return a
 }
 
 // addVNICAttachment records the attachment holding the VNIC the VCN service
 // created for an instance. The caller holds m.mu.
 //
 //nolint:gocritic // hugeParam: placement is the value type being recorded.
-func (m *Mock) addVNICAttachment(instanceID string, at placement, displayName string) string {
+func (m *Mock) addVNICAttachment(instanceID string, at placement, displayName string, nicIndex int) *VNICAttachment {
 	id := at.AttachmentID
 	if id == "" {
 		id = m.newOCID(typeVNICAttachment)
@@ -83,6 +84,7 @@ func (m *Mock) addVNICAttachment(instanceID string, at placement, displayName st
 		SubnetID:           at.SubnetID,
 		AvailabilityDomain: ad,
 		DisplayName:        displayName,
+		NICIndex:           nicIndex,
 		LifecycleState:     StateAttached,
 		TimeCreated:        m.now(),
 	}
@@ -90,7 +92,7 @@ func (m *Mock) addVNICAttachment(instanceID string, at placement, displayName st
 	m.vnicAttach.Set(id, a)
 	m.record(id)
 
-	return id
+	return a
 }
 
 // CreateBootVolume creates a standalone boot volume, cloned from another boot
@@ -132,9 +134,7 @@ func (m *Mock) CreateBootVolume(_ context.Context, spec BootVolume) (*BootVolume
 	m.bootVolumes.Set(id, &bv)
 	m.record(id)
 
-	out := bv
-
-	return &out, nil
+	return bv.Clone(), nil
 }
 
 // validateBootSource checks a boot volume's source exists. The caller holds m.mu.
@@ -171,9 +171,7 @@ func (m *Mock) GetBootVolume(_ context.Context, id string) (*BootVolume, error) 
 		return nil, bootVolumeNotFound(id)
 	}
 
-	out := *bv
-
-	return &out, nil
+	return bv.Clone(), nil
 }
 
 // ListBootVolumes returns the boot volumes in a compartment.
@@ -208,6 +206,8 @@ func (m *Mock) UpdateBootVolume(_ context.Context, id string, upd Update, sizeIn
 		}
 	}
 
+	var out *BootVolume
+
 	m.bootVolumes.Update(id, func(v *BootVolume) *BootVolume {
 		if upd.DisplayName != nil {
 			v.DisplayName = *upd.DisplayName
@@ -225,13 +225,12 @@ func (m *Mock) UpdateBootVolume(_ context.Context, id string, upd Update, sizeIn
 			v.VpusPerGB = vpusPerGB
 		}
 
+		out = v.Clone()
+
 		return v
 	})
 
-	updated, _ := m.bootVolumes.Get(id)
-	out := *updated
-
-	return &out, nil
+	return out, nil
 }
 
 // DeleteBootVolume deletes a boot volume, refusing while an instance is
@@ -282,9 +281,7 @@ func (m *Mock) GetBootVolumeAttachment(_ context.Context, id string) (*BootVolum
 		return nil, notFoundf("boot volume attachment %q not found", id)
 	}
 
-	out := *a
-
-	return &out, nil
+	return a.Clone(), nil
 }
 
 // AttachBootVolume attaches a boot volume to a stopped instance.
@@ -320,12 +317,7 @@ func (m *Mock) AttachBootVolume(_ context.Context, instanceID, bootVolumeID, dis
 		}
 	}
 
-	id := m.attachBootVolume(instanceID, bootVolumeID, inst.AD)
-	a, _ := m.bootAttach.Get(id)
-	a.DisplayName = displayName
-	out := *a
-
-	return &out, nil
+	return m.attachBootVolume(instanceID, bootVolumeID, inst.AD, displayName).Clone(), nil
 }
 
 // DetachBootVolume detaches a boot volume attachment.
@@ -374,9 +366,7 @@ func (m *Mock) GetVNICAttachment(_ context.Context, id string) (*VNICAttachment,
 		return nil, notFoundf("VNIC attachment %q not found", id)
 	}
 
-	out := *a
-
-	return &out, nil
+	return a.Clone(), nil
 }
 
 // AttachVNIC adds a secondary VNIC to an instance, creating it in the VCN
@@ -421,12 +411,7 @@ func (m *Mock) recordVNICAttachment(instanceID string, at placement, displayName
 		return nil, instanceNotFound(instanceID)
 	}
 
-	id := m.addVNICAttachment(instanceID, at, displayName)
-	a, _ := m.vnicAttach.Get(id)
-	a.NICIndex = m.nextNICIndex(instanceID)
-	out := *a
-
-	return &out, nil
+	return m.addVNICAttachment(instanceID, at, displayName, m.nextNICIndex(instanceID)).Clone(), nil
 }
 
 // DetachVNIC detaches a secondary VNIC and deletes it. The primary VNIC only
@@ -474,7 +459,7 @@ func (m *Mock) nextNICIndex(instanceID string) int {
 		}
 	}
 
-	return n - 1
+	return n
 }
 
 // instanceAD returns an instance's availability domain, or a not-found error.

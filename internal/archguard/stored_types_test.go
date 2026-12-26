@@ -3,7 +3,6 @@ package archguard
 import (
 	"go/ast"
 	"maps"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -26,21 +25,16 @@ func storageScope() []string { return []string{"providers/", "services/"} }
 // write, and a clone of a lock or a running handle is a bug: runtime handles
 // live in provider-level maps tagged state:"transient". Lines are path:Type
 // of the struct (or of the type holding the store field, when the stored
-// type itself is a func or a channel), each with the migration commit that
-// removes it.
+// type itself is a func or a channel), allow lines only.
 func TestGuardStoredTypesHoldNoLock(t *testing.T) {
 	s := repo(t)
-	sites, groups := storedLockSites(s.packages(t, prodFiles(s.files, storageScope())))
+	sites := storedLockSites(s.packages(t, prodFiles(s.files, storageScope())))
 
-	checkStorageRatchet(t, "stored_types", sites, groups)
+	checkRatchetClasses(t, "stored_types", sites, classAllow)
 }
 
 func TestStoredTypesHoldNoLockFixtures(t *testing.T) {
-	pkgFixtures(t, "storedlock", func(pkgs []*goPkg) []site {
-		sites, _ := storedLockSites(pkgs)
-
-		return sites
-	})
+	pkgFixtures(t, "storedlock", storedLockSites)
 }
 
 // typeWalk follows the types reachable from the stored types.
@@ -49,8 +43,6 @@ type typeWalk struct {
 	seen   map[string]bool   // dir.Type of each struct already walked
 	onPath map[string]bool   // dir.Type of the named non-struct types being walked
 	sites  []site
-	groups map[string]string // site key -> migration commit of the first stored type that reaches it
-	group  string
 }
 
 // holder is where a bad field is reported: the struct that declares it.
@@ -65,14 +57,12 @@ type storeRoot struct {
 	file  *ast.File
 	elem  ast.Expr
 	owner holder
-	group string
 }
 
 // storedLockSites returns a site for every bad field reachable from a
-// stored type, and the migration commit of each site key. Roots are walked
-// in migration order, so a type several groups reach belongs to the first.
-func storedLockSites(pkgs []*goPkg) ([]site, map[string]string) {
-	w := &typeWalk{byPath: map[string]*goPkg{}, seen: map[string]bool{}, onPath: map[string]bool{}, groups: map[string]string{}}
+// stored type.
+func storedLockSites(pkgs []*goPkg) []site {
+	w := &typeWalk{byPath: map[string]*goPkg{}, seen: map[string]bool{}, onPath: map[string]bool{}}
 
 	var roots []storeRoot
 
@@ -83,27 +73,21 @@ func storedLockSites(pkgs []*goPkg) ([]site, map[string]string) {
 			for _, f := range fields(p.structType(name)) {
 				if _, elem, ok := memstoreType(p.file(name), f.typ); ok {
 					roots = append(roots, storeRoot{p: p, file: p.file(name), elem: elem,
-						owner: holder{key: p.typeFile[name] + ":" + name, pos: p.pos(f.node)}, group: migrationGroup(p.dir)})
+						owner: holder{key: p.typeFile[name] + ":" + name, pos: p.pos(f.node)}})
 				}
 			}
 		}
 	}
 
-	slices.SortStableFunc(roots, func(a, b storeRoot) int { return strings.Compare(a.group, b.group) })
-
 	for _, r := range roots {
-		w.group = r.group
 		w.walk(r.p, r.file, r.elem, r.owner)
 	}
 
-	return w.sites, w.groups
+	return w.sites
 }
 
 func (w *typeWalk) report(h holder) {
-	w.sites = append(w.sites, site{key: h.key, pos: h.pos})
-	if _, ok := w.groups[h.key]; !ok {
-		w.groups[h.key] = w.group
-	}
+	w.sites = append(w.sites, site(h))
 }
 
 // walk follows type expression e of package p, written in file f, and
@@ -221,66 +205,4 @@ func importPath(f *ast.File, name string) string {
 	}
 
 	return ""
-}
-
-// AWS packages migrated by WS4-22 (compute, storage, networking and
-// messaging); every other AWS package is WS4-23 (analytics, databases,
-// security and management).
-func awsFirstGroup() []string {
-	return []string{
-		"apprunner", "batch", "dynamodb", "ec2", "ecr", "ecs", "efs", "eks", "eventbridge", "kinesis", "lambda",
-		"networkfirewall", "route53resolver", "s3", "sesv2", "sfn", "sns", "sqs", "vpc", "vpclattice",
-	}
-}
-
-// migrationGroup is the commit that migrates the stores of package dir.
-func migrationGroup(dir string) string {
-	parts := strings.Split(dir, "/")
-	if len(parts) < 2 || parts[0] != "providers" {
-		return "WS4-26"
-	}
-
-	switch parts[1] {
-	case "aws":
-		if len(parts) > 2 && slices.Contains(awsFirstGroup(), parts[2]) {
-			return "WS4-22"
-		}
-
-		return "WS4-23"
-	case "azure":
-		return "WS4-24"
-	case "gcp":
-		return "WS4-25"
-	}
-
-	return "WS4-26"
-}
-
-// checkStorageRatchet is checkRatchet for the storage guards, whose debt
-// lines are grouped by the migration commit that removes them: each line's
-// note is the commit groups gives its key, or the commit of its package.
-func checkStorageRatchet(t *testing.T, rule string, sites []site, groups map[string]string) {
-	t.Helper()
-
-	checkRatchet(t, rule, sites)
-
-	lines, err := readRatchet(filepath.Join("testdata", rule+".txt"))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	for _, l := range lines {
-		if l.Class != classDebt {
-			continue
-		}
-
-		want, ok := groups[l.Path]
-		if !ok {
-			want = migrationGroup(filepath.ToSlash(filepath.Dir(strings.SplitN(l.Path, ":", 2)[0])))
-		}
-
-		if l.Issue != "A10" || l.Note != want {
-			t.Errorf("testdata/%s.txt:%d: %s: want issue A10 and note %s, the commit that migrates it", rule, l.Line, l.Path, want)
-		}
-	}
 }

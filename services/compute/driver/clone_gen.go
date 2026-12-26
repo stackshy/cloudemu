@@ -40,18 +40,7 @@ func (x *LaunchTemplate) Clone() *LaunchTemplate {
 	}
 
 	c := *x
-	c.InstanceConfig.Tags = maps.Clone(c.InstanceConfig.Tags)
-	c.InstanceConfig.SecurityGroups = slices.Clone(c.InstanceConfig.SecurityGroups)
-	c.InstanceConfig.Zones = slices.Clone(c.InstanceConfig.Zones)
-	if c.InstanceConfig.Identity != nil {
-		c.InstanceConfig.Identity = c.InstanceConfig.Identity.Clone()
-	}
-	if c.InstanceConfig.Plan != nil {
-		p1 := *c.InstanceConfig.Plan
-		c.InstanceConfig.Plan = &p1
-	}
-	c.InstanceConfig.NetworkInterfaces = slices.Clone(c.InstanceConfig.NetworkInterfaces)
-	c.InstanceConfig.BlockDeviceMappings = slices.Clone(c.InstanceConfig.BlockDeviceMappings)
+	c.InstanceConfig = c.InstanceConfig.Clone()
 	c.Tags = maps.Clone(c.Tags)
 
 	return &c
@@ -64,18 +53,7 @@ func (x *LaunchTemplateVersion) Clone() *LaunchTemplateVersion {
 	}
 
 	c := *x
-	c.InstanceConfig.Tags = maps.Clone(c.InstanceConfig.Tags)
-	c.InstanceConfig.SecurityGroups = slices.Clone(c.InstanceConfig.SecurityGroups)
-	c.InstanceConfig.Zones = slices.Clone(c.InstanceConfig.Zones)
-	if c.InstanceConfig.Identity != nil {
-		c.InstanceConfig.Identity = c.InstanceConfig.Identity.Clone()
-	}
-	if c.InstanceConfig.Plan != nil {
-		p1 := *c.InstanceConfig.Plan
-		c.InstanceConfig.Plan = &p1
-	}
-	c.InstanceConfig.NetworkInterfaces = slices.Clone(c.InstanceConfig.NetworkInterfaces)
-	c.InstanceConfig.BlockDeviceMappings = slices.Clone(c.InstanceConfig.BlockDeviceMappings)
+	c.InstanceConfig = c.InstanceConfig.Clone()
 
 	return &c
 }
@@ -137,18 +115,7 @@ func (x *SpotInstanceRequest) Clone() *SpotInstanceRequest {
 	}
 
 	c := *x
-	c.InstanceConfig.Tags = maps.Clone(c.InstanceConfig.Tags)
-	c.InstanceConfig.SecurityGroups = slices.Clone(c.InstanceConfig.SecurityGroups)
-	c.InstanceConfig.Zones = slices.Clone(c.InstanceConfig.Zones)
-	if c.InstanceConfig.Identity != nil {
-		c.InstanceConfig.Identity = c.InstanceConfig.Identity.Clone()
-	}
-	if c.InstanceConfig.Plan != nil {
-		p1 := *c.InstanceConfig.Plan
-		c.InstanceConfig.Plan = &p1
-	}
-	c.InstanceConfig.NetworkInterfaces = slices.Clone(c.InstanceConfig.NetworkInterfaces)
-	c.InstanceConfig.BlockDeviceMappings = slices.Clone(c.InstanceConfig.BlockDeviceMappings)
+	c.InstanceConfig = c.InstanceConfig.Clone()
 
 	return &c
 }
@@ -185,6 +152,24 @@ func (x Instance) Clone() Instance {
 		p3 := *x.Plan
 		x.Plan = &p3
 	}
+
+	return x
+}
+
+// Clone returns a deep copy of x.
+func (x InstanceConfig) Clone() InstanceConfig {
+	x.Tags = maps.Clone(x.Tags)
+	x.SecurityGroups = slices.Clone(x.SecurityGroups)
+	x.Zones = slices.Clone(x.Zones)
+	if x.Identity != nil {
+		x.Identity = x.Identity.Clone()
+	}
+	if x.Plan != nil {
+		p1 := *x.Plan
+		x.Plan = &p1
+	}
+	x.NetworkInterfaces = slices.Clone(x.NetworkInterfaces)
+	x.BlockDeviceMappings = slices.Clone(x.BlockDeviceMappings)
 
 	return x
 }

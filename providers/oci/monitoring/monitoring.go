@@ -64,6 +64,7 @@ type alarmRecord struct {
 
 // Mock is an in-memory mock implementation of the OCI Monitoring service.
 type Mock struct {
+	// mu makes an alarm's display-name check and the write after it one step.
 	mu       sync.RWMutex
 	series   *memstore.Store[*metricSeries]
 	alarms   *memstore.Store[*alarmRecord]
@@ -215,7 +216,7 @@ func (m *Mock) DescribeAlarms(_ context.Context, names []string) ([]driver.Alarm
 			continue
 		}
 
-		a := m.snapshot(rec)
+		a := rec.info()
 		if len(wanted) > 0 && !wanted[a.Spec.DisplayName] {
 			continue
 		}
@@ -233,7 +234,7 @@ func (m *Mock) SetAlarmState(_ context.Context, name, state, reason string) erro
 		return err
 	}
 
-	m.transition(a, ociStatus(state), reason)
+	m.transition(a.id, ociStatus(state), reason)
 
 	return nil
 }
@@ -256,7 +257,7 @@ func (m *Mock) CreateNotificationChannel(
 
 	m.channels.Set(ch.ID, ch)
 
-	return ch, nil
+	return ch.Clone(), nil
 }
 
 // DeleteNotificationChannel deletes the notification topic with the given OCID.
@@ -275,7 +276,7 @@ func (m *Mock) GetNotificationChannel(_ context.Context, id string) (*driver.Not
 		return nil, cerrors.Newf(cerrors.NotFound, "notification channel %q not found", id)
 	}
 
-	return ch, nil
+	return ch.Clone(), nil
 }
 
 // ListNotificationChannels returns every notification topic.
@@ -284,7 +285,7 @@ func (m *Mock) ListNotificationChannels(_ context.Context) ([]driver.Notificatio
 	out := make([]driver.NotificationChannelInfo, 0, len(all))
 
 	for _, ch := range all {
-		out = append(out, *ch)
+		out = append(out, *ch.Clone())
 	}
 
 	return out, nil
