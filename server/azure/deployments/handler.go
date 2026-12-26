@@ -52,9 +52,19 @@ const (
 	pageSize = 100
 )
 
+// Store keeps the deployment records and starts the operations of the calls
+// that run one. providers/azure/armdeployments implements it.
+type Store interface {
+	Put(d *armdeployments.Deployment) (existed bool)
+	Get(sub, rg, name string) (armdeployments.Deployment, bool)
+	List(sub, rg string) []armdeployments.Deployment
+	Delete(sub, rg, name string) (existed bool)
+	DeleteGroup(sub, rg string)
+}
+
 // Handler serves resource-group deployments.
 type Handler struct {
-	store  *armdeployments.API
+	store  Store
 	tenant string
 	router http.Handler
 	now    func() time.Time
@@ -70,9 +80,9 @@ type Handler struct {
 
 // New returns a deployments handler over store. A nil store gives the handler a
 // private one. tenantID is what subscription().tenantId evaluates to.
-func New(store *armdeployments.API, tenantID string) *Handler {
+func New(store Store, tenantID string) *Handler {
 	if store == nil {
-		store = armdeployments.NewAPI(armdeployments.New(), nil, "armdeployments")
+		store = armdeployments.New()
 	}
 
 	return &Handler{store: store, tenant: tenantID, now: time.Now, whatIf: map[string]armdeployments.WhatIfResult{}}

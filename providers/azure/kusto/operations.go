@@ -67,5 +67,5 @@ func (m *Mock) deleteDatabaseOperation(
 func (m *Mock) location(ref driver.ClusterRef) string {
 	c, _ := m.clusters.Get(clusterKey(ref))
 
-	return c.Location
+	return c.Cluster.Location
 }

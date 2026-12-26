@@ -106,5 +106,5 @@ func (m *Mock) location(ref driver.WorkspaceRef) string {
 		return ""
 	}
 
-	return ws.Location
+	return ws.Workspace.Location
 }

@@ -11,7 +11,6 @@ import (
 	"net/http"
 
 	"github.com/stackshy/cloudemu/v2/config"
-	armdeployprov "github.com/stackshy/cloudemu/v2/providers/azure/armdeployments"
 	"github.com/stackshy/cloudemu/v2/providers/azure/handlerstate"
 	insightsprov "github.com/stackshy/cloudemu/v2/providers/azure/insights"
 	aiprov "github.com/stackshy/cloudemu/v2/providers/azure/insightscomponents"
@@ -224,7 +223,7 @@ type Drivers struct {
 	HandlerState *handlerstate.Mock
 	// ARMDeployments holds Microsoft.Resources/deployments records; nil gives the
 	// deployments handler a private, unpersisted store.
-	ARMDeployments *armdeployprov.API
+	ARMDeployments deploymentssrv.Store
 	// DevCenter serves Microsoft.DevCenter/devcenters.
 	DevCenter devcentersrv.Store
 	// Purview serves Microsoft.Purview/accounts.
