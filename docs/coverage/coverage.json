@@ -10075,6 +10075,9 @@
         "name": "CancelOperation"
       },
       {
+        "name": "ClusterCA"
+      },
+      {
         "name": "CompleteIPRotation"
       },
       {

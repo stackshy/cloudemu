@@ -64,7 +64,9 @@ func TestGuardSnapshotCompleteness(t *testing.T) {
 		}
 	}
 
-	for key, p := range map[string]any{"aws/ocm": ocm.New(config.NewOptions()), "kubernetes": kubernetes.NewAPIServer()} {
+	for key, p := range map[string]any{
+		"aws/ocm": ocm.New(config.NewOptions()), "kubernetes": kubernetes.NewAPIServer(), "kubernetes/pki": kubernetes.NewPKI(),
+	} {
 		if typ := reflect.TypeOf(p); holdsState(typ, 0) && !typ.Implements(snapshottable) {
 			missing[key] = typ.String()
 		}

@@ -2,6 +2,7 @@ package servetest
 
 import (
 	"bytes"
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"reflect"
@@ -9,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/stackshy/cloudemu/v2/internal/k8spki"
 )
 
 // maxShown bounds a value quoted in a Contains difference.
@@ -222,6 +225,18 @@ func fieldName(k string) bool {
 	}
 
 	return true
+}
+
+// FreshClusterCA returns the saved state of a new Kubernetes cluster CA. The
+// golden state holds no private key, so a test puts this in the place of its
+// kubernetes/pki section before it restores the golden.
+func FreshClusterCA(now time.Time) (json.RawMessage, error) {
+	ca, err := k8spki.NewAuthority(now, rand.Reader)
+	if err != nil {
+		return nil, err
+	}
+
+	return json.Marshal(ca)
 }
 
 // ShiftTimes moves the times of a snapshot taken at from to to, so state that

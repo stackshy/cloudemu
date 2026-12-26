@@ -104,7 +104,10 @@ func TestOCM_SnapshotRoundTrip(t *testing.T) {
 	k8s := kubernetes.NewAPIServer()
 	k8s.SetBaseURL("https://127.0.0.1:4566")
 
-	src := ocm.New(config.NewOptions())
+	// Both mocks advertise the CA of the one data plane, as serve sets it.
+	ca := config.WithClusterCA(kubernetes.NewPKI())
+
+	src := ocm.New(config.NewOptions(ca))
 	src.SetK8sAPI(k8s)
 
 	c, err := src.CreateCluster(ctx, ocmdriver.ClusterInput{
@@ -135,7 +138,7 @@ func TestOCM_SnapshotRoundTrip(t *testing.T) {
 		t.Fatalf("Snapshot: %v", err)
 	}
 
-	dst := ocm.New(config.NewOptions())
+	dst := ocm.New(config.NewOptions(ca))
 	dst.SetK8sAPI(k8s)
 
 	if err := dst.Restore(ctx, data); err != nil {

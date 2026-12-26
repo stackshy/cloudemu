@@ -1,8 +1,6 @@
 config/options.go:NewOptions	allow	-	the default clock of every Options; callers override it with config.WithClock
 features/timetravel/timetravel.go:New	debt	G2	WS1-P16
 features/vcr/vcr.go:New	debt	G2	WS1-P16
-internal/k8spki/pki.go:ServingTLSConfig	debt	A12	WS1-P15a	2
-internal/k8spki/pki.go:initCA	debt	A12	WS1-P15a	2
 providers/aws/cloudfront/cloudfront.go:Mock.now	debt	G2	WS3-16
 providers/aws/emr/emr.go:New	debt	G2	WS3-16
 providers/aws/eventbridge/oauth_token.go:Mock.fetchOAuthToken	debt	G2	WS3-16

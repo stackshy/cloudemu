@@ -1422,12 +1422,7 @@ func k8sConfigMapNotFound(ctx context.Context, inst *servetest.Instance, c *capt
 
 // k8sCaptured is client-go for a new EKS cluster, with c on the wire.
 func k8sCaptured(ctx context.Context, inst *servetest.Instance, cluster string, c *capture) (*kubernetes.Clientset, error) {
-	endpoint, err := eksCluster(ctx, inst, cluster)
-	if err != nil {
-		return nil, err
-	}
-
-	cfg, err := k8sConfig(ctx, inst, endpoint, "")
+	cfg, err := eksCluster(ctx, inst, cluster)
 	if err != nil {
 		return nil, err
 	}

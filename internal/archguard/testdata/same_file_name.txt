@@ -212,7 +212,6 @@ providers/aws/eks/auth_mode.go	drift	-	predates the rule; docs/STRUCTURE.md sect
 providers/aws/eks/node_access_entries.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/aws/eks/nodegroup_nodes.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/aws/eks/subnet_resolver.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
-providers/aws/eks/tls.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/aws/elasticache/cluster_settings.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/aws/elasticache/describe_helper.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/aws/elasticache/metrics.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line

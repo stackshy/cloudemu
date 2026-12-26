@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/k8spki"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/gke"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
@@ -681,9 +680,9 @@ func int64Ptr(v int64) *int64 { return &v }
 // toClusterResource converts a provider Cluster into the wire shape. The
 // endpoint argument is what the Mock reported via Endpoint(location, name),
 // either the in-memory K8s data-plane URL when a data plane is wired, or the
-// cluster's synthesized control-plane IP.
+// cluster's synthesized control-plane IP. caData is the CA it is served with.
 func toClusterResource(
-	c *gke.Cluster, ref apiRef, endpoint string, pools []gke.NodePool, igmURLsFor func(np *gke.NodePool) []string,
+	c *gke.Cluster, ref apiRef, endpoint, caData string, pools []gke.NodePool, igmURLsFor func(np *gke.NodePool) []string,
 ) gkeCluster {
 	// A pool's node count is per zone; the cluster reports the total.
 	var currentNodes int64
@@ -712,10 +711,10 @@ func toClusterResource(
 		Endpoint:          endpoint,
 		MasterAuth: &gkeMasterAuth{
 			Username: c.MasterUsername,
-			// Advertise the real shared CA the data plane is served with, so
+			// Advertise the CA the data plane is served with, so
 			// gcloud/client-go can validate the endpoint (the previous dummy
 			// blob failed to parse and broke the TLS handshake).
-			ClusterCaCertificate: k8spki.CertificatePEM(),
+			ClusterCaCertificate: caData,
 		},
 		Status:           c.Status,
 		CurrentMasterVer: versionOr(c.MasterVersion),

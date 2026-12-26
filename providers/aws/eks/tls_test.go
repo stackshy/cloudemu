@@ -9,22 +9,34 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/stackshy/cloudemu/v2/config"
+	eksdriver "github.com/stackshy/cloudemu/v2/providers/aws/eks/driver"
+	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 )
 
-// advertisedCAPool builds the trust store a caller assembles from a cluster
-// description: base64 PEM in, CertPool out. Anything client-go can do with
-// the advertised CA, it can do with this.
-func advertisedCAPool(t *testing.T) *x509.CertPool {
+// advertisedPKI returns the CA of an EKS service and the trust store a caller
+// assembles from the description of one of its clusters: base64 PEM in,
+// CertPool out. Anything client-go can do with the advertised CA, it can do
+// with this.
+func advertisedPKI(t *testing.T) (*kubernetes.PKI, *x509.CertPool) {
 	t.Helper()
 
-	advertised := stubCertificate()
-	if advertised == "" {
-		t.Fatal("cluster advertises an empty certificate authority")
+	pki := kubernetes.NewPKI()
+	m := New(config.NewOptions(config.WithClusterCA(pki)))
+
+	if _, err := m.CreateCluster(t.Context(), eksdriver.ClusterConfig{Name: "c", RoleArn: "arn:aws:iam::123456789012:role/eks"}); err != nil {
+		t.Fatal(err)
 	}
 
-	raw, err := base64.StdEncoding.DecodeString(advertised)
+	cl, err := m.DescribeCluster(t.Context(), "c")
 	if err != nil {
-		t.Fatalf("advertised CA is not valid base64: %v", err)
+		t.Fatal(err)
+	}
+
+	raw, err := base64.StdEncoding.DecodeString(cl.CertificateAuthority)
+	if err != nil || len(raw) == 0 {
+		t.Fatalf("advertised CA is not valid base64: %q, %v", raw, err)
 	}
 
 	pool := x509.NewCertPool()
@@ -32,7 +44,7 @@ func advertisedCAPool(t *testing.T) *x509.CertPool {
 		t.Fatal("advertised CA is not a usable PEM certificate")
 	}
 
-	return pool
+	return pki, pool
 }
 
 // TestServingTLSConfig_ChainsToAdvertisedCA is the end-to-end version of the
@@ -43,10 +55,8 @@ func advertisedCAPool(t *testing.T) *x509.CertPool {
 func TestServingTLSConfig_ChainsToAdvertisedCA(t *testing.T) {
 	t.Parallel()
 
-	tlsCfg, err := ServingTLSConfig([]string{"127.0.0.1", "localhost"})
-	if err != nil {
-		t.Fatalf("ServingTLSConfig: %v", err)
-	}
+	pki, pool := advertisedPKI(t)
+	tlsCfg := pki.ServingTLSConfig([]string{"127.0.0.1", "localhost"})
 
 	srv := httptest.NewUnstartedServer(http.HandlerFunc(
 		func(w http.ResponseWriter, _ *http.Request) {
@@ -60,7 +70,7 @@ func TestServingTLSConfig_ChainsToAdvertisedCA(t *testing.T) {
 	client := &http.Client{Transport: &http.Transport{
 		TLSClientConfig: &tls.Config{
 			MinVersion: tls.VersionTLS12,
-			RootCAs:    advertisedCAPool(t),
+			RootCAs:    pool,
 		},
 	}}
 
@@ -82,18 +92,20 @@ func TestServingTLSConfig_ChainsToAdvertisedCA(t *testing.T) {
 func TestServingTLSConfig_LeafCoversRequestedHosts(t *testing.T) {
 	t.Parallel()
 
-	tlsCfg, err := ServingTLSConfig([]string{"127.0.0.1", "kubernetes.default"})
+	pki, pool := advertisedPKI(t)
+
+	cert, err := pki.ServingCertificate([]string{"127.0.0.1", "kubernetes.default"}, "")
 	if err != nil {
-		t.Fatalf("ServingTLSConfig: %v", err)
+		t.Fatalf("ServingCertificate: %v", err)
 	}
 
-	leaf, err := x509.ParseCertificate(tlsCfg.Certificates[0].Certificate[0])
+	leaf, err := x509.ParseCertificate(cert.Certificate[0])
 	if err != nil {
 		t.Fatalf("parse serving leaf: %v", err)
 	}
 
 	opts := x509.VerifyOptions{
-		Roots:     advertisedCAPool(t),
+		Roots:     pool,
 		KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 	}
 	if _, err := leaf.Verify(opts); err != nil {
@@ -124,12 +136,14 @@ func TestServingTLSConfig_LeafCoversRequestedHosts(t *testing.T) {
 func TestServingTLSConfig_RejectsUntrustedRoot(t *testing.T) {
 	t.Parallel()
 
-	tlsCfg, err := ServingTLSConfig([]string{"127.0.0.1"})
+	pki, _ := advertisedPKI(t)
+
+	cert, err := pki.ServingCertificate([]string{"127.0.0.1"}, "")
 	if err != nil {
-		t.Fatalf("ServingTLSConfig: %v", err)
+		t.Fatalf("ServingCertificate: %v", err)
 	}
 
-	leaf, err := x509.ParseCertificate(tlsCfg.Certificates[0].Certificate[0])
+	leaf, err := x509.ParseCertificate(cert.Certificate[0])
 	if err != nil {
 		t.Fatalf("parse serving leaf: %v", err)
 	}

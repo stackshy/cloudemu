@@ -7,6 +7,7 @@ package aks_test
 
 import (
 	"context"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -23,7 +24,7 @@ import (
 	"k8s.io/client-go/tools/clientcmd"
 
 	"github.com/stackshy/cloudemu/v2"
-	"github.com/stackshy/cloudemu/v2/internal/k8spki"
+	"github.com/stackshy/cloudemu/v2/config"
 	cloudkube "github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
@@ -42,7 +43,8 @@ import (
 //
 //nolint:funlen // single end-to-end scenario across many resource kinds.
 func TestSDKAKSDataPlane_FullWorkloadStack(t *testing.T) {
-	cloudP := cloudemu.NewAzure()
+	pki := cloudkube.NewPKI()
+	cloudP := cloudemu.NewAzure(config.WithClusterCA(pki))
 
 	k8sAPI := cloudkube.NewAPIServer()
 	cloudP.AKS.SetK8sAPI(k8sAPI)
@@ -52,17 +54,15 @@ func TestSDKAKSDataPlane_FullWorkloadStack(t *testing.T) {
 		K8sAPI: k8sAPI,
 	})
 
-	// Serve the data plane with the shared k8spki serving certificate so the CA
+	// Serve the data plane with the PKI's serving certificate so the CA
 	// the AKS kubeconfig advertises actually validates the endpoint: the real
 	// end-to-end TLS path, no skip-verify.
 	ts := httptest.NewUnstartedServer(srv)
-	tlsCfg, err := k8spki.ServingTLSConfig([]string{"127.0.0.1", "localhost"})
-	if err != nil {
-		t.Fatalf("k8spki.ServingTLSConfig: %v", err)
-	}
-	ts.TLS = tlsCfg
+	ts.TLS = pki.ServingTLSConfig([]string{"127.0.0.1", "localhost"})
 	ts.StartTLS()
-
+	// ts.Client trusts httptest's own certificate; the control plane is served
+	// with the cluster CA here too.
+	ts.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs.AppendCertsFromPEM(pki.CertPEM())
 	t.Cleanup(ts.Close)
 
 	k8sAPI.SetBaseURL(ts.URL)
@@ -236,7 +236,7 @@ func newAKSClusterClient(t *testing.T, ts *httptest.Server) *armcontainerservice
 
 // mustClientsetFromKubeconfig parses kubeconfig YAML and returns a Clientset
 // ready to drive the in-memory K8s server. The kubeconfig advertises the shared
-// k8spki CA, and the data plane is served with a cert that CA signs, so
+// cluster CA, and the data plane is served with a cert that CA signs, so
 // client-go validates the endpoint end-to-end (no skip-verify).
 func mustClientsetFromKubeconfig(t *testing.T, kubeconfig []byte) *kubernetes.Clientset {
 	t.Helper()

@@ -7,6 +7,7 @@ import (
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/persist"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
@@ -14,7 +15,8 @@ import (
 
 // goldenSnapshot reads the golden state
 // (cmd/cloudemu/testdata/state_golden.json) and returns it with a clock that
-// stands at the time it was taken, so nothing in it has expired.
+// stands at the time it was taken, so nothing in it has expired, and with a
+// cluster CA that has its private key.
 func goldenSnapshot(t *testing.T) (*persist.Snapshot, config.Clock) {
 	t.Helper()
 
@@ -26,6 +28,10 @@ func goldenSnapshot(t *testing.T) (*persist.Snapshot, config.Clock) {
 	taken, err := time.Parse(time.RFC3339, snap.Meta.CreatedAt)
 	if err != nil {
 		t.Fatalf("golden state: meta.createdAt: %v", err)
+	}
+
+	if snap.Providers["kubernetes"].Services["pki"], err = servetest.FreshClusterCA(taken); err != nil {
+		t.Fatal(err)
 	}
 
 	return &snap, config.NewFakeClock(taken)
@@ -51,7 +57,7 @@ func goldenTargets(t *testing.T, snap *persist.Snapshot, opts ...config.Option) 
 		t.Fatal(err)
 	}
 
-	_, dataPlane, err := snapshot.Discover(kubernetes.Targets{DataPlane: kubernetes.NewAPIServer(opts...)})
+	k8s, err := kubernetes.NewTargets(true, opts...).Services()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +67,7 @@ func goldenTargets(t *testing.T, snap *persist.Snapshot, opts ...config.Option) 
 		"aws@us-east-1": regional,
 		"azure":         snapServices(t, azure),
 		"gcp":           snapServices(t, gcp),
-		"kubernetes":    dataPlane,
+		"kubernetes":    k8s,
 		"oci":           snapServices(t, oci),
 	}
 

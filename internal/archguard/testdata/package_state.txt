@@ -1,4 +1,3 @@
 internal/idgen/idgen.go:counter	allow	-	the shared id counter; every snapshot saves it and restore moves it forward (persist/idcounter.go)
-internal/k8spki/pki.go:loadCA	debt	A12	WS1-P15a
 internal/vtl/eval.go:renderSlots	allow	-	process-wide bound on concurrent template renders, no resource state
 internal/vtl/limits.go:inFlightBytes	allow	-	process-wide memory budget of template renders, no resource state

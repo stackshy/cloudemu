@@ -131,6 +131,8 @@ const updateStatusInProgress = "InProgress"
 
 // New creates a new AWS EKS mock.
 func New(opts *config.Options) *Mock {
+	kubernetes.EnsureClusterCA(opts)
+
 	return &Mock{
 		clusters:        memstore.New[eksdriver.Cluster](),
 		nodegroups:      memstore.New[eksdriver.Nodegroup](),
@@ -179,27 +181,6 @@ func fargateKey(clusterName, profileName string) string {
 func addonKey(clusterName, addonName string) string {
 	return clusterName + "/" + addonName
 }
-
-// stubCertificate returns the base64 PEM CA blob DescribeCluster advertises.
-//
-// It is a REAL self-signed certificate, not a placeholder string. The previous
-// stub assumed "SDK clients only base64-decode it for the kubeconfig", which
-// holds for the raw SDK but not for anything that then builds a TLS config:
-// client-go calls AppendCertsFromPEM and fails with "unable to parse bytes as
-// PEM block", an error raised at kubernetes.NewForConfig, far from EKS, that
-// gives no hint the CA was synthetic. Any tool deriving a kubeconfig from
-// DescribeCluster (which is the documented way to reach an EKS cluster) hits
-// this immediately.
-//
-// Generated once per process and cached: certificate generation is not free,
-// and a stable CA across calls matches real EKS, where a cluster's CA does not
-// change between DescribeCluster invocations.
-
-// generateSelfSignedCA builds a throwaway CA certificate and returns it
-// base64-encoded, matching the shape real EKS returns. Failure falls back to
-// an empty string rather than panicking: an empty CA makes client-go use the
-// system roots, which is a recoverable state, whereas a panic would take down
-// an emulator whose whole purpose is to keep tests running.
 
 func newUpdateID() string {
 	var b [16]byte
@@ -774,15 +755,14 @@ func (m *Mock) CreateCluster(ctx context.Context, cfg eksdriver.ClusterConfig) (
 
 	region := regionctx.RegionOr(ctx, m.opts.Region)
 	cluster := eksdriver.Cluster{
-		Name:                 cfg.Name,
-		ARN:                  m.clusterARN(region, cfg.Name),
-		Version:              version,
-		PlatformVersion:      defaultPlatformVersion,
-		RoleArn:              cfg.RoleArn,
-		Endpoint:             wavePlaceholderEndpoint,
-		CertificateAuthority: stubCertificate(),
-		Status:               eksdriver.ClusterStatusActive,
-		OIDCIssuer:           m.oidcIssuer(region, cfg.Name),
+		Name:            cfg.Name,
+		ARN:             m.clusterARN(region, cfg.Name),
+		Version:         version,
+		PlatformVersion: defaultPlatformVersion,
+		RoleArn:         cfg.RoleArn,
+		Endpoint:        wavePlaceholderEndpoint,
+		Status:          eksdriver.ClusterStatusActive,
+		OIDCIssuer:      m.oidcIssuer(region, cfg.Name),
 		VPCConfig: eksdriver.VPCConfig{
 			SubnetIDs:              copyStrings(cfg.VPCConfig.SubnetIDs),
 			SecurityGroupIDs:       copyStrings(cfg.VPCConfig.SecurityGroupIDs),
@@ -832,7 +812,8 @@ func (m *Mock) CreateCluster(ctx context.Context, cfg eksdriver.ClusterConfig) (
 	return &out, nil
 }
 
-// withK8sEndpoint mutates c.Endpoint in place to point at the per-cluster
+// withK8sEndpoint sets the CA the cluster advertises, which is never stored,
+// and mutates c.Endpoint in place to point at the per-cluster
 // Kubernetes data-plane URL when a shared APIServer is wired and the cluster
 // has an associated UID. Falls back to the Wave 1 sentinel otherwise so
 // existing test fixtures keep working.
@@ -841,6 +822,8 @@ func (m *Mock) CreateCluster(ctx context.Context, cfg eksdriver.ClusterConfig) (
 // eksdriver.Cluster is a heavy struct (slice + map fields); the caller
 // usually wraps this with `out := <local copy>; m.withK8sEndpoint(&out)`.
 func (m *Mock) withK8sEndpoint(c *eksdriver.Cluster) {
+	c.CertificateAuthority = m.opts.ClusterCAData()
+
 	if m.k8sAPI == nil {
 		return
 	}
@@ -856,9 +839,6 @@ func (m *Mock) withK8sEndpoint(c *eksdriver.Cluster) {
 	}
 
 	c.Endpoint = base + "/k8s/" + uid
-
-	// The advertised CA certifies this endpoint when the data plane is served
-	// with ServingTLSConfig, so a caller can validate what it dials.
 }
 
 // clusterStatusLocked returns c's current status, overlaid with any active

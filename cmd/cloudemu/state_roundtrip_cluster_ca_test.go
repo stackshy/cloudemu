@@ -15,6 +15,7 @@ import (
 	awseks "github.com/aws/aws-sdk-go-v2/service/eks"
 	"google.golang.org/api/container/v1"
 	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
 
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
@@ -34,12 +35,6 @@ const (
 
 var errNoCredentials = errors.New("the cluster lists no admin credentials")
 
-// clusterAccess is what a cluster's own cloud API gives a Kubernetes client.
-type clusterAccess struct {
-	endpoint string
-	caPEM    []byte
-}
-
 func clusterCARows() []servetest.Case {
 	return []servetest.Case{
 		clusterCARow("eks", servetest.AWS, caEKSCreate, caEKSAccess),
@@ -51,7 +46,7 @@ func clusterCARows() []servetest.Case {
 
 func clusterCARow(
 	flavour string, cloud servetest.Cloud, create func(context.Context, *servetest.Instance) error,
-	access func(context.Context, *servetest.Instance) (clusterAccess, error),
+	access func(context.Context, *servetest.Instance) (*rest.Config, error),
 ) servetest.Case {
 	return servetest.Case{
 		Name: "k8s/cluster-ca/" + flavour, Clouds: []servetest.Cloud{cloud, servetest.K8s},
@@ -65,7 +60,7 @@ func clusterCARow(
 				return nil, err
 			}
 
-			return servetest.Ref{"ca": base64.StdEncoding.EncodeToString(a.caPEM)}, nil
+			return servetest.Ref{"ca": base64.StdEncoding.EncodeToString(a.CAData)}, nil
 		},
 		Read: func(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
 			a, err := access(ctx, e.Inst)
@@ -78,19 +73,13 @@ func clusterCARow(
 				return nil, err
 			}
 
-			if err := verifyDataPlane(a.endpoint, before); err != nil {
+			if err := verifyDataPlane(a.Host, before); err != nil {
 				return nil, fmt.Errorf("with the CA advertised at create: %w", err)
 			}
 
-			return servetest.Observed{"advertised": string(a.caPEM), "reached": "true"}, nil
+			return servetest.Observed{"advertised": string(a.CAData), "reached": "true"}, nil
 		},
 		Want: servetest.Observed{"reached": "true"},
-		Gap: &servetest.Gap{
-			Issues: []string{"A12"}, Symptom: "verify 19|x509",
-			Modes: []servetest.Mode{
-				servetest.ModeCrossProcessRestore, servetest.ModeGraceful, servetest.ModeCrash, servetest.ModeVolume,
-			},
-		},
 	}
 }
 
@@ -106,31 +95,19 @@ func verifyDataPlane(endpoint string, caPEM []byte) error {
 	return err
 }
 
-// kubeconfigAccess is the endpoint and CA of a kubeconfig's current context.
-func kubeconfigAccess(kubeconfig []byte) (clusterAccess, error) {
-	cfg, err := clientcmd.RESTConfigFromKubeConfig(kubeconfig)
-	if err != nil {
-		return clusterAccess{}, err
-	}
-
-	return clusterAccess{endpoint: cfg.Host, caPEM: cfg.CAData}, nil
-}
-
 func caEKSCreate(ctx context.Context, inst *servetest.Instance) error {
 	_, err := eksCluster(ctx, inst, caCluster)
 
 	return err
 }
 
-func caEKSAccess(ctx context.Context, inst *servetest.Instance) (clusterAccess, error) {
+func caEKSAccess(ctx context.Context, inst *servetest.Instance) (*rest.Config, error) {
 	out, err := awsEKS(inst).DescribeCluster(ctx, &awseks.DescribeClusterInput{Name: aws.String(caCluster)})
 	if err != nil {
-		return clusterAccess{}, err
+		return nil, err
 	}
 
-	ca, err := base64.StdEncoding.DecodeString(aws.ToString(out.Cluster.CertificateAuthority.Data))
-
-	return clusterAccess{endpoint: aws.ToString(out.Cluster.Endpoint), caPEM: ca}, err
+	return eksConfig(out.Cluster)
 }
 
 func caAKSCreate(ctx context.Context, inst *servetest.Instance) error {
@@ -158,22 +135,22 @@ func caAKSCreate(ctx context.Context, inst *servetest.Instance) error {
 	return azWait(ctx, p, err)
 }
 
-func caAKSAccess(ctx context.Context, inst *servetest.Instance) (clusterAccess, error) {
+func caAKSAccess(ctx context.Context, inst *servetest.Instance) (*rest.Config, error) {
 	c, err := armcontainerservice.NewManagedClustersClient(azureSubscription, sdkCred(), azureOpts(inst))
 	if err != nil {
-		return clusterAccess{}, err
+		return nil, err
 	}
 
 	out, err := c.ListClusterAdminCredentials(ctx, caAKSGroup, caCluster, nil)
 	if err != nil {
-		return clusterAccess{}, err
+		return nil, err
 	}
 
 	if len(out.Kubeconfigs) == 0 {
-		return clusterAccess{}, errNoCredentials
+		return nil, errNoCredentials
 	}
 
-	return kubeconfigAccess(out.Kubeconfigs[0].Value)
+	return clientcmd.RESTConfigFromKubeConfig(out.Kubeconfigs[0].Value)
 }
 
 func caAROCreate(ctx context.Context, inst *servetest.Instance) error {
@@ -196,23 +173,23 @@ func caAROCreate(ctx context.Context, inst *servetest.Instance) error {
 	return azWait(ctx, p, err)
 }
 
-func caAROAccess(ctx context.Context, inst *servetest.Instance) (clusterAccess, error) {
+func caAROAccess(ctx context.Context, inst *servetest.Instance) (*rest.Config, error) {
 	c, err := armredhatopenshift.NewOpenShiftClustersClient(azureSubscription, sdkCred(), azureOpts(inst))
 	if err != nil {
-		return clusterAccess{}, err
+		return nil, err
 	}
 
 	out, err := c.ListAdminCredentials(ctx, caAROGroup, caCluster, nil)
 	if err != nil {
-		return clusterAccess{}, err
+		return nil, err
 	}
 
 	kubeconfig, err := base64.StdEncoding.DecodeString(deref(out.Kubeconfig))
 	if err != nil {
-		return clusterAccess{}, err
+		return nil, err
 	}
 
-	return kubeconfigAccess(kubeconfig)
+	return clientcmd.RESTConfigFromKubeConfig(kubeconfig)
 }
 
 func caGKECreate(ctx context.Context, inst *servetest.Instance) error {
@@ -232,18 +209,21 @@ func caGKECreate(ctx context.Context, inst *servetest.Instance) error {
 	return err
 }
 
-func caGKEAccess(ctx context.Context, inst *servetest.Instance) (clusterAccess, error) {
+func caGKEAccess(ctx context.Context, inst *servetest.Instance) (*rest.Config, error) {
 	svc, err := container.NewService(ctx, gcpOpts(inst, "/")...)
 	if err != nil {
-		return clusterAccess{}, err
+		return nil, err
 	}
 
 	cl, err := svc.Projects.Locations.Clusters.Get(caGKEName).Context(ctx).Do()
 	if err != nil {
-		return clusterAccess{}, err
+		return nil, err
 	}
 
 	ca, err := base64.StdEncoding.DecodeString(cl.MasterAuth.ClusterCaCertificate)
+	if err != nil {
+		return nil, err
+	}
 
-	return clusterAccess{endpoint: "https://" + cl.Endpoint, caPEM: ca}, err
+	return sdkconfig.K8s("https://"+cl.Endpoint, ca, ""), nil
 }

@@ -23,6 +23,7 @@ import (
 	"google.golang.org/api/pubsub/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes"
 
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
@@ -132,12 +133,12 @@ func serveOCIAlarmTicks(t *testing.T, inst *servetest.Instance) error {
 func serveK8sTicksIndependent(t *testing.T, inst *servetest.Instance) error {
 	ctx := t.Context()
 
-	endpoint, err := eksCluster(ctx, inst, "ticks")
+	cfg, err := eksCluster(ctx, inst, "ticks")
 	if err != nil {
 		return err
 	}
 
-	cs, err := k8sClientset(ctx, inst, endpoint, "")
+	cs, err := kubernetes.NewForConfig(cfg)
 	if err != nil {
 		return err
 	}

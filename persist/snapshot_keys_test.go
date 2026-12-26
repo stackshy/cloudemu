@@ -70,7 +70,7 @@ func TestGuardSnapshotKeys(t *testing.T) {
 // snapshotKeys derives the keys the way serve writes them, from the snapshot
 // tags on the provider structs: the AWS global services (OCM among them) under
 // "aws" and the regional ones under "aws@<region>", as the region mux splits
-// them, the Azure, GCP and OCI services, the Kubernetes data plane, and the
+// them, the Azure, GCP and OCI services, the Kubernetes data plane and its CA, and the
 // top-level sections of persist.Snapshot other than the header and the provider map.
 func snapshotKeys(t *testing.T) []string {
 	t.Helper()
@@ -94,12 +94,12 @@ func snapshotKeys(t *testing.T) []string {
 	add("gcp", snapServices(t, cloudemu.NewGCP()))
 	add("oci", snapServices(t, cloudemu.NewOCI()))
 
-	_, dataPlane, err := snapshot.Discover(kubernetes.Targets{DataPlane: kubernetes.NewAPIServer()})
+	k8s, err := kubernetes.NewTargets(true).Services()
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	add("kubernetes", dataPlane)
+	add("kubernetes", k8s)
 
 	st := reflect.TypeFor[persist.Snapshot]()
 	for i := range st.NumField() {

@@ -234,6 +234,8 @@ type Mock struct {
 // New creates a new GKE mock. The operations it returns are recorded in ops and
 // read back from it.
 func New(opts *config.Options, ops opdriver.Store) *Mock {
+	kubernetes.EnsureClusterCA(opts)
+
 	return &Mock{
 		clusters:       memstore.New[Cluster](),
 		nodePools:      memstore.New[NodePool](),
@@ -285,6 +287,10 @@ func (m *Mock) SetK8sAPI(api *kubernetes.APIServer) {
 		api.OnRestore(m.resyncAllNodes)
 	}
 }
+
+// ClusterCA returns the CA a cluster advertises in
+// masterAuth.clusterCaCertificate: base64 of the PEM certificate.
+func (m *Mock) ClusterCA() string { return m.opts.ClusterCAData() }
 
 // Endpoint returns the data-plane URL clients should target for a given
 // cluster. If a Kubernetes APIServer is wired and the cluster has a

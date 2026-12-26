@@ -199,13 +199,6 @@ func presentedCA(ctx context.Context, rawURL string) ([]byte, error) {
 	return pem.EncodeToMemory(&pem.Block{Type: pemCertificate, Bytes: certs[len(certs)-1].Raw}), nil
 }
 
-// K8sPresentedCA returns the issuer of the chain the Kubernetes listener
-// presents. Call it again after every restart: the serving CA changes on each
-// start until A12 is fixed.
-func (i *Instance) K8sPresentedCA(ctx context.Context) ([]byte, error) {
-	return presentedCA(ctx, i.URL[K8s])
-}
-
 // HTTPClient returns the client for the instance's listeners. It trusts
 // AzureCA for the HTTPS Azure listener and is rebuilt on every start, since
 // serve's default certificate changes on each start.

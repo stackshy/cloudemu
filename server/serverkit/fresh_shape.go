@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/persist"
-	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 )
 
 // errNotRunning means a bundle holds resources of a provider serve does not
@@ -64,18 +63,12 @@ func (a *App) freshShape(ctx context.Context, key string) (map[string]string, er
 
 // freshServices exports a provider built for it, without engines.
 func (a *App) freshServices(ctx context.Context, key string) (map[string]json.RawMessage, error) {
-	var (
-		sel []string
-		k8s *kubernetes.APIServer
-	)
-
-	if key == backendK8s {
-		k8s = a.newDataPlane()
-	} else {
+	var sel []string
+	if key != backendK8s {
 		sel = []string{sectionOf(key)}
 	}
 
-	set, err := a.buildSet(sel, k8s, &Engines{})
+	set, err := a.buildSet(sel, a.newDataPlane(key == backendK8s), &Engines{})
 	defer a.discardSet(set)
 
 	if err != nil {
