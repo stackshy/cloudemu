@@ -314,6 +314,7 @@ GET - /v1/projects/demo/regions/us-central1/clusters -> *dataproc.Handler
 POST - /v1/projects/demo/messages:send body={} -> *fcm.Handler
 GET - /compute/v1/projects/demo/global/backendServices -> *loadbalancer.Handler
 POST - /batch/compute/v1 -> *gcp.batchHandler
+GET - /compute/v1/projects/demo/zones/us-central1-a/autoscalers -> *compute.Handler
 GET - /compute/v1/projects/demo/global/frobs -> *compute.Fallback
 POST - /token Content-Type:application/x-www-form-urlencoded body=grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer -> *oauth.Handler
 GET - /k8s/x1/api/v1/namespaces -> *kubernetes.APIServer
