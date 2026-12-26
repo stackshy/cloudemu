@@ -150,7 +150,8 @@ guarantee on darwin.
 
 ### Kubernetes data-plane
 
-The shared Kubernetes data plane is persisted too. Everything a client created
+The shared Kubernetes data plane is persisted too, as the service `dataplane` of
+the provider `kubernetes`, next to the clouds under `providers`. Everything a client created
 through an EKS/AKS/GKE cluster's kubeconfig endpoint survives a stop/start and a
 crash: Namespaces, Pods, Deployments, Services and their Endpoints,
 ConfigMaps/Secrets, every registry-backed kind (ReplicaSets, Jobs, Ingresses, …),

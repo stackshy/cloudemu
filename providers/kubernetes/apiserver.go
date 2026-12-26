@@ -74,8 +74,8 @@ func (s *APIServer) OnRestore(fn func()) {
 }
 
 // NewAPIServer returns an empty APIServer with no registered clusters.
-func NewAPIServer() *APIServer {
-	return &APIServer{clusters: make(map[string]*ClusterState), clock: config.RealClock{}}
+func NewAPIServer(opts ...config.Option) *APIServer {
+	return &APIServer{clusters: make(map[string]*ClusterState), clock: config.NewOptions(opts...).Clock}
 }
 
 // SetClock sets the clock handed to ClusterStates registered from now on. Wire

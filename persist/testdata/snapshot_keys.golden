@@ -200,7 +200,7 @@ gcp/vertexai
 gcp/vpc
 gcp/vpcaccess
 gcp/workflows
-kubernetes
+kubernetes/dataplane
 oci/compute
 oci/identity
 oci/logging
