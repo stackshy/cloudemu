@@ -48,7 +48,7 @@ func (m *Mock) createLog(groupID string, spec LogSpec) (*Log, error) {
 	}
 
 	now := m.now()
-	l := Log{
+	l := &Log{
 		ID:                m.newOCID(typeLog),
 		TenancyID:         m.opts.TenancyOCID,
 		LogGroupID:        groupID,
@@ -64,11 +64,9 @@ func (m *Mock) createLog(groupID string, spec LogSpec) (*Log, error) {
 		FreeformTags:      copyTags(spec.FreeformTags),
 	}
 
-	m.logs.Set(l.ID, &logRecord{Log: l})
+	m.logs.Set(l.ID, &logRecord{Log: *l})
 
-	out := l.clone()
-
-	return &out, nil
+	return l.Clone(), nil
 }
 
 // normalizeLogType defaults an unset log type to CUSTOM and rejects anything
@@ -126,9 +124,7 @@ func (m *Mock) GetLog(_ context.Context, groupID, logID string) (*Log, error) {
 		return nil, err
 	}
 
-	out := rec.Log.clone()
-
-	return &out, nil
+	return rec.Log.Clone(), nil
 }
 
 // ListLogs returns the logs in a group. OCI takes no compartmentId here — the
@@ -148,7 +144,7 @@ func (m *Mock) ListLogs(_ context.Context, groupID string, f LogFilter) ([]Log, 
 
 	for _, rec := range recs {
 		if matchesLogFilter(&rec.Log, f) {
-			out = append(out, rec.Log.clone())
+			out = append(out, *rec.Log.Clone())
 		}
 	}
 
@@ -200,31 +196,43 @@ func (m *Mock) UpdateLog(_ context.Context, groupID, logID string, u LogUpdate) 
 		return nil, err
 	}
 
-	if rename {
-		rec.Log.DisplayName = *u.DisplayName
-	}
+	return m.changeLog(logID, func(l *Log) {
+		if rename {
+			l.DisplayName = *u.DisplayName
+		}
 
-	if u.IsEnabled != nil {
-		rec.Log.IsEnabled = *u.IsEnabled
-	}
+		if u.IsEnabled != nil {
+			l.IsEnabled = *u.IsEnabled
+		}
 
-	if u.RetentionDuration != nil {
-		rec.Log.RetentionDuration = *u.RetentionDuration
-	}
+		if u.RetentionDuration != nil {
+			l.RetentionDuration = *u.RetentionDuration
+		}
 
-	if cfg != nil {
-		rec.Log.Configuration = cfg
-	}
+		if cfg != nil {
+			l.Configuration = cfg
+		}
 
-	if u.FreeformTags != nil {
-		rec.Log.FreeformTags = copyTags(u.FreeformTags)
-	}
+		if u.FreeformTags != nil {
+			l.FreeformTags = copyTags(u.FreeformTags)
+		}
+	}), nil
+}
 
-	rec.Log.TimeLastModified = m.now()
+// changeLog edits the log stored under id, stamps it as modified and returns
+// it. The caller holds mu and has found the log.
+func (m *Mock) changeLog(id string, fn func(*Log)) *Log {
+	var out *Log
 
-	out := rec.Log.clone()
+	m.logs.Update(id, func(rec *logRecord) *logRecord {
+		fn(&rec.Log)
+		rec.Log.TimeLastModified = m.now()
+		out = rec.Log.Clone()
 
-	return &out, nil
+		return rec
+	})
+
+	return out
 }
 
 // validateLogUpdate checks an update against the log it applies to, reporting
@@ -286,15 +294,10 @@ func (m *Mock) MoveLog(_ context.Context, groupID, logID, targetGroupID string) 
 			"log %q already exists in log group %q", rec.Log.DisplayName, targetGroupID)
 	}
 
-	rec.Log.LogGroupID = targetGroupID
-	rec.Log.CompartmentID = target.CompartmentID
-	rec.Log.TimeLastModified = m.now()
-
-	if rec.Log.Configuration != nil {
-		cfg := *rec.Log.Configuration
-		cfg.CompartmentID = target.CompartmentID
-		rec.Log.Configuration = &cfg
-	}
+	m.changeLog(logID, func(l *Log) {
+		l.LogGroupID = targetGroupID
+		l.moveTo(target.CompartmentID)
+	})
 
 	return nil
 }

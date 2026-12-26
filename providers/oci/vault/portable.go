@@ -86,7 +86,9 @@ func (m *Mock) DeleteSecret(_ context.Context, name string) error {
 		return err
 	}
 
-	return scheduleSecret(s, m.earliestDeletion(minSecretDeletionDays))
+	_, err = m.scheduleSecretLocked(s.ID, m.earliestDeletion(minSecretDeletionDays))
+
+	return err
 }
 
 // GetSecret retrieves secret metadata by name.
@@ -138,9 +140,15 @@ func (m *Mock) PutSecretValue(_ context.Context, name string, value []byte) (*dr
 		return nil, err
 	}
 
-	v := m.addVersionLocked(s, value, "", StageCurrent)
+	var out *driver.SecretVersion
 
-	return toPortableVersion(v, s.CurrentVersion), nil
+	m.secrets.Update(s.ID, func(s *secretData) *secretData {
+		out = toPortableVersion(m.addVersionLocked(s, value, "", StageCurrent), s.CurrentVersion)
+
+		return s
+	})
+
+	return out, nil
 }
 
 // GetSecretValue reads one version of a secret. An empty versionID reads the
