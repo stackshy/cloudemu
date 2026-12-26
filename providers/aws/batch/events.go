@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/awsevents"
 	"github.com/stackshy/cloudemu/v2/services/batch/driver"
 )
@@ -181,6 +182,9 @@ func (m *Mock) publishJobEvents(ctx context.Context, now time.Time) bool {
 func (m *Mock) Tick(_ context.Context, now time.Time) bool {
 	return m.publishJobEvents(context.Background(), now)
 }
+
+// TickPhase publishes the job events after the alarms.
+func (*Mock) TickPhase() int { return config.TickPhaseSettle }
 
 // eventDetail renders j as it stood in status: times not yet reached in that
 // status are dropped.

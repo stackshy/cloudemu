@@ -344,7 +344,7 @@ type Mock struct {
 	// deployment a code update retired is removed only once they have finished.
 	pins *deployPins
 	// drains runs the removals that wait for those invocations; Close stops them.
-	drains *lifecycle.Group
+	drains *lifecycle.Pool
 }
 
 // SetMonitoring sets the monitoring backend for auto-metric generation.
@@ -398,7 +398,7 @@ func New(opts *config.Options) *Mock {
 		updateSettle: settle.NewSet(),
 		cscs:         memstore.New[driver.CodeSigningConfig](),
 		pins:         newDeployPins(),
-		drains:       lifecycle.NewGroup(),
+		drains:       lifecycle.NewPool(opts, "lambda drain", maxDrains, lifecycle.DefaultQueue),
 	}
 }
 

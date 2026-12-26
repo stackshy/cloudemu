@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/serverless/driver"
@@ -186,6 +187,35 @@ func TestCloseEndsWaitingDrain(t *testing.T) {
 
 	if keys := f.eng.keys(); !slices.Contains(keys, "real-fn") {
 		t.Fatalf("a closed provider removed the deployment: %v", keys)
+	}
+}
+
+// TestDrainQueueFullLeavesDeploymentRetired: a removal the full drain queue
+// refuses is not lost. The deployment stays listed as retired and the next code
+// update removes it.
+func TestDrainQueueFullLeavesDeploymentRetired(t *testing.T) {
+	f := newDrainFixture(t)
+
+	stop := make(chan struct{})
+	f.m.drains = lifecycle.NewPool(f.m.opts, "test", 1, 0)
+	f.m.drains.Submit(func(context.Context) { <-stop })
+
+	updateCode(t, f.m, "v3")
+	f.advance()
+	waitDrained(t, f.m)
+
+	if fd, _ := f.m.funcs.Get("real-fn"); !slices.Contains(fd.retired, "real-fn") {
+		t.Fatalf("retired keys = %v, want the deployment whose removal was refused", fd.retired)
+	}
+
+	close(stop)
+	f.finish(t)
+	updateCode(t, f.m, "v4")
+	f.advance()
+	waitDrained(t, f.m)
+
+	if keys := f.eng.keys(); slices.Contains(keys, "real-fn") {
+		t.Fatalf("deployments = %v, want the retired one removed", keys)
 	}
 }
 

@@ -213,10 +213,10 @@ func (m *Mock) newPending(spec asl.CallbackSpec) *pendingTask {
 	}
 
 	m.tasksMu.Lock()
-	m.pending[t.token] = t
+	m.runs.tasks.pending[t.token] = t
 
 	if t.activityArn != "" {
-		m.activityQueue[t.activityArn] = append(m.activityQueue[t.activityArn], t)
+		m.runs.tasks.queued[t.activityArn] = append(m.runs.tasks.queued[t.activityArn], t)
 		close(m.wake)
 		m.wake = make(chan struct{})
 	}
@@ -266,11 +266,11 @@ func (m *Mock) closeToken(token, execArn string) {
 	m.tasksMu.Lock()
 	defer m.tasksMu.Unlock()
 
-	if t, ok := m.pending[token]; ok && t.activityArn != "" {
+	if t, ok := m.runs.tasks.pending[token]; ok && t.activityArn != "" {
 		m.dequeueActivityLocked(t)
 	}
 
-	delete(m.pending, token)
+	delete(m.runs.tasks.pending, token)
 
 	now := m.now()
 	m.closedTokens[token] = closedToken{Execution: execArn, ClosedAt: now}
@@ -282,7 +282,7 @@ func (m *Mock) closeToken(token, execArn string) {
 
 // dequeueActivityLocked removes t from its activity's poll queue.
 func (m *Mock) dequeueActivityLocked(t *pendingTask) {
-	q := m.activityQueue[t.activityArn]
+	q := m.runs.tasks.queued[t.activityArn]
 
 	for i, e := range q {
 		if e == t {
@@ -292,11 +292,11 @@ func (m *Mock) dequeueActivityLocked(t *pendingTask) {
 	}
 
 	if len(q) == 0 {
-		delete(m.activityQueue, t.activityArn)
+		delete(m.runs.tasks.queued, t.activityArn)
 		return
 	}
 
-	m.activityQueue[t.activityArn] = q
+	m.runs.tasks.queued[t.activityArn] = q
 }
 
 // pruneClosedLocked drops expired tokens, then the oldest ones past the cap.
@@ -374,7 +374,7 @@ func awaitActivity(ctx context.Context, wake <-chan struct{}, deadline <-chan ti
 
 // popActivityLocked dequeues the oldest still-open task for the activity.
 func (m *Mock) popActivityLocked(activityArn string) *pendingTask {
-	q := m.activityQueue[activityArn]
+	q := m.runs.tasks.queued[activityArn]
 
 	for len(q) > 0 {
 		t := q[0]
@@ -385,12 +385,12 @@ func (m *Mock) popActivityLocked(activityArn string) *pendingTask {
 		t.mu.Unlock()
 
 		if open {
-			m.activityQueue[activityArn] = q
+			m.runs.tasks.queued[activityArn] = q
 			return t
 		}
 	}
 
-	delete(m.activityQueue, activityArn)
+	delete(m.runs.tasks.queued, activityArn)
 
 	return nil
 }
@@ -447,7 +447,7 @@ func (m *Mock) lookupToken(token string) (*pendingTask, error) {
 	m.tasksMu.RLock()
 	defer m.tasksMu.RUnlock()
 
-	if t, ok := m.pending[token]; ok {
+	if t, ok := m.runs.tasks.pending[token]; ok {
 		return t, nil
 	}
 

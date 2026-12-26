@@ -64,15 +64,13 @@ type Mock struct {
 	aliases    *memstore.Store[*aliasData]
 	mapRuns    *memstore.Store[*mapRunData]
 
-	// tasksMu guards the callback/activity bookkeeping: live tokens, closed
-	// tokens (token -> execution, so a late answer is TaskTimedOut), the
-	// per-activity poll queues and the broadcast channel that wakes pollers.
-	tasksMu       sync.RWMutex
-	pending       map[string]*pendingTask
-	closedTokens  map[string]closedToken
-	activityQueue map[string][]*pendingTask
-	wake          chan struct{}
-	activityPoll  time.Duration
+	// tasksMu guards the callback/activity bookkeeping: the open tasks
+	// (runs.tasks), closed tokens (token -> execution, so a late answer is
+	// TaskTimedOut) and the broadcast channel that wakes pollers.
+	tasksMu      sync.RWMutex
+	closedTokens map[string]closedToken
+	wake         chan struct{}
+	activityPoll time.Duration
 
 	// runs holds the background interpreter goroutines; Close and Restore
 	// cancel and drain them.
@@ -148,18 +146,16 @@ type mapRunData struct {
 // New creates a new Step Functions mock with the given configuration options.
 func New(opts *config.Options) *Mock {
 	return &Mock{
-		machines:      memstore.New[*smData](),
-		executions:    memstore.New[*execData](),
-		activities:    memstore.New[*actData](),
-		aliases:       memstore.New[*aliasData](),
-		mapRuns:       memstore.New[*mapRunData](),
-		pending:       make(map[string]*pendingTask),
-		closedTokens:  make(map[string]closedToken),
-		activityQueue: make(map[string][]*pendingTask),
-		wake:          make(chan struct{}),
-		runs:          newRunSet(),
-		activityPoll:  defaultActivityPoll,
-		opts:          opts,
+		machines:     memstore.New[*smData](),
+		executions:   memstore.New[*execData](),
+		activities:   memstore.New[*actData](),
+		aliases:      memstore.New[*aliasData](),
+		mapRuns:      memstore.New[*mapRunData](),
+		closedTokens: make(map[string]closedToken),
+		wake:         make(chan struct{}),
+		runs:         newRunSet(),
+		activityPoll: defaultActivityPoll,
+		opts:         opts,
 	}
 }
 

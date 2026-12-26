@@ -3,6 +3,8 @@ package ssm
 import (
 	"context"
 	"time"
+
+	"github.com/stackshy/cloudemu/v2/config"
 )
 
 // eventPolicyAction is the EventBridge detail-type Parameter Store uses when
@@ -36,6 +38,9 @@ func (m *Mock) Tick(_ context.Context, now time.Time) bool {
 
 	return m.flushOutputs(context.Background(), now) || changed
 }
+
+// TickPhase runs the parameter policies after the alarms.
+func (*Mock) TickPhase() int { return config.TickPhaseSettle }
 
 // evaluateAllPolicies runs the due policies of every parameter.
 func (m *Mock) evaluateAllPolicies(ctx context.Context, now time.Time) bool {

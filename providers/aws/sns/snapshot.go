@@ -72,7 +72,7 @@ func snapshotTopic(td *topicData) (*topicSnapshot, error) {
 // (under their original ids), message log, and unsubscribe counter intact.
 func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	// Deliveries queued or in flight belong to the state being replaced.
-	m.disp.reset(false)
+	m.disp.reset()
 
 	var snap snsSnapshot
 	if err := json.Unmarshal(seg.State, &snap); err != nil {

@@ -142,6 +142,9 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 		return fmt.Errorf("cloudwatchlogs: parse snapshot: %w", err)
 	}
 
+	// The open Live Tail sessions tail the state being replaced.
+	m.sessions.Reset()
+
 	m.mu.Lock()
 	m.queryResultKmsKey = snap.QueryResultKmsKey
 
