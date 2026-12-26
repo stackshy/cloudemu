@@ -73,7 +73,7 @@ Services cloudemu emulates for AWS, by native name. Back to the [cross-provider 
 | [SSM](./ssm.md) | `parameterstore` | 9 |
 | [STS](./sts.md) | (provider-native) | 8 |
 | [SageMaker](./sagemaker.md) | `sagemaker` | 207 |
-| [SavingsPlans](./savingsplans.md) | (provider-native) | 9 |
+| [SavingsPlans](./savingsplans.md) | `savingsplans` | 10 |
 | [Scheduler](./scheduler.md) | `eventbridgescheduler` | 12 |
 | [SecretsManager](./secretsmanager.md) | `secrets` | 7 |
 | [ServiceQuotas](./servicequotas.md) | (provider-native) | 6 |

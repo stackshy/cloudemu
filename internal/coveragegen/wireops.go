@@ -53,12 +53,6 @@ var nativeWireOperations = map[string][]string{ //nolint:gochecknoglobals // gen
 	"aws/s3control": {
 		opListTagsForResource, opTagResource, opUntagResource,
 	},
-	"aws/savingsplans": {
-		"CreateSavingsPlan", "DeleteQueuedSavingsPlan", "DescribeSavingsPlanRates",
-		"DescribeSavingsPlans", "DescribeSavingsPlansOfferingRates",
-		"DescribeSavingsPlansOfferings", opListTagsForResource, opTagResource,
-		opUntagResource,
-	},
 
 	// Azure: ARM handlers, routed on HTTP method + resource path shape.
 	"azure/aad": {
