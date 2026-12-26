@@ -357,3 +357,59 @@ func TestResumableInitUnknownBucket(t *testing.T) {
 		}
 	}
 }
+
+// TestResumableChunkMustMatchContentRange: a chunk whose body is not as long as
+// its Content-Range says is refused and stores nothing, so the session can go on.
+func TestResumableChunkMustMatchContentRange(t *testing.T) {
+	g := newRawGCS(t)
+	g.createBucket("len-bucket")
+
+	_, hdr, _ := g.do(http.MethodPost, "/upload/storage/v1/b/len-bucket/o?uploadType=resumable&name=f.bin", "{}")
+	session := hdr.Get("Location")
+
+	steps := []struct {
+		contentRange, body string
+		status             int
+		stored             string // Range header of the answer
+	}{
+		{"bytes 0-9/10", "01234", http.StatusBadRequest, ""},
+		{"bytes */10", "0123456789", http.StatusBadRequest, ""},
+		{"bytes 0-10/10", "0123456789X", http.StatusBadRequest, ""},
+		{"bytes */10", "", http.StatusPermanentRedirect, ""},
+		{"bytes 0-4/10", "01234", http.StatusPermanentRedirect, "bytes=0-4"},
+		{"bytes 5-9/10", "56789XYZ", http.StatusBadRequest, ""},
+		{"bytes */3", "", http.StatusBadRequest, ""},
+		{"bytes */10", "", http.StatusPermanentRedirect, "bytes=0-4"},
+		{"bytes 5-9/10", "56789", http.StatusOK, ""},
+	}
+
+	for _, s := range steps {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodPut, session, strings.NewReader(s.body))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		req.Header.Set("Content-Range", s.contentRange)
+
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		raw, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+
+		if resp.StatusCode != s.status || resp.Header.Get("Range") != s.stored {
+			t.Fatalf("%s with %d bytes: %d Range %q (%s), want %d %q",
+				s.contentRange, len(s.body), resp.StatusCode, resp.Header.Get("Range"), raw, s.status, s.stored)
+		}
+
+		if s.status == http.StatusBadRequest && !strings.Contains(string(raw), s.contentRange) {
+			t.Errorf("%s: error does not name the range: %s", s.contentRange, raw)
+		}
+	}
+
+	if _, _, got := g.do(http.MethodGet, "/storage/v1/b/len-bucket/o/f.bin?alt=media", ""); got != "0123456789" {
+		t.Errorf("stored object = %q, want 0123456789", got)
+	}
+}

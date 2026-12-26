@@ -1346,16 +1346,22 @@ func (h *Handler) uploadResumableChunk(w http.ResponseWriter, r *http.Request, s
 		return
 	}
 
-	// end is intentionally ignored: finality is decided by the buffered length
-	// reaching the declared total, never by a chunk claiming to carry the last
-	// byte (which could arrive after a gap and truncate the object).
-	start, _, total, ok := parseContentRange(r.Header.Get("Content-Range"))
-	if !ok {
-		writeError(w, http.StatusBadRequest, "invalid", "malformed Content-Range")
+	contentRange := r.Header.Get("Content-Range")
+
+	start, total, problem := chunkRange(contentRange, int64(len(data)))
+	if problem != "" {
+		writeError(w, http.StatusBadRequest, "invalid", problem)
 		return
 	}
 
 	buffered, contiguous := sess.appendChunk(start, data)
+
+	if total != rangeTotalUnknown && buffered > total {
+		writeError(w, http.StatusBadRequest, "invalid", fmt.Sprintf(
+			"Invalid request. The upload already holds %d byte(s), more than Content-Range %q declares.", buffered, contentRange))
+
+		return
+	}
 
 	// The upload commits only once the buffer holds the full declared size and no
 	// gap was left behind. Gating finality on a chunk claiming the last byte would
@@ -1366,6 +1372,23 @@ func (h *Handler) uploadResumableChunk(w http.ResponseWriter, r *http.Request, s
 	}
 
 	h.commitResumable(w, r, sessionID, sess)
+}
+
+// chunkRange reads a chunk's Content-Range and checks it against the size of the
+// request body: ranges are inclusive, and "bytes */total" carries no bytes. A
+// non-empty problem is the message for the 400 answer.
+func chunkRange(header string, size int64) (start, total int64, problem string) {
+	start, end, total, ok := parseContentRange(header)
+	if !ok {
+		return 0, 0, fmt.Sprintf("malformed Content-Range %q", header)
+	}
+
+	if want := end - start + 1; size != want {
+		return 0, 0, fmt.Sprintf("Invalid request. There were %d byte(s) in the request body. "+
+			"There should have been %d byte(s) according to the Content-Range header %q.", size, want, header)
+	}
+
+	return start, total, ""
 }
 
 // appendChunk appends a contiguous chunk's bytes and reports the resulting
@@ -1428,7 +1451,8 @@ func (h *Handler) commitResumable(w http.ResponseWriter, r *http.Request, sessio
 // parseContentRange parses a resumable-upload Content-Range: "bytes start-end/
 // total", "bytes start-end/*" (total unknown), or "bytes */total" (a size probe
 // with no bytes). total is rangeTotalUnknown for "*"; end is -1 when the range
-// numerator is "*". ok is false on a malformed header.
+// numerator is "*". ok is false on a malformed header, including a range that
+// ends past the total.
 func parseContentRange(header string) (start, end, total int64, ok bool) {
 	const prefix = "bytes "
 
@@ -1468,7 +1492,7 @@ func parseContentRange(header string) (start, end, total int64, ok bool) {
 	}
 
 	end, ok = parseNonNegInt64(rangePart[dash+1:])
-	if !ok || end < start {
+	if !ok || end < start || (total != rangeTotalUnknown && end >= total) {
 		return 0, 0, 0, false
 	}
 
