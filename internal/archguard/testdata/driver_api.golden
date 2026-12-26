@@ -1299,6 +1299,11 @@ services/compute/driver.LaunchTemplateVersioner.GetLaunchTemplateData(context.Co
 services/compute/driver.PlacementGroups.CreatePlacementGroup(context.Context, PlacementGroupConfig) (*PlacementGroup, error)
 services/compute/driver.PlacementGroups.DeletePlacementGroup(context.Context, string) error
 services/compute/driver.PlacementGroups.DescribePlacementGroups(context.Context, []string, []string) ([]PlacementGroup, error)
+services/compute/driver.ReservedInstances.DescribeReservedInstances(context.Context) ([]ReservedInstance, error)
+services/compute/driver.ReservedInstances.DescribeReservedInstancesModifications(context.Context, []string, []string) ([]ReservedInstancesModification, error)
+services/compute/driver.ReservedInstances.DescribeReservedInstancesOfferings(context.Context) ([]ReservedInstancesOffering, error)
+services/compute/driver.ReservedInstances.ModifyReservedInstances(context.Context, ModifyReservedInstancesInput) (string, error)
+services/compute/driver.ReservedInstances.PurchaseReservedInstancesOffering(context.Context, PurchaseReservedInstancesOfferingInput) (string, error)
 services/compute/driver.SnapshotAttributeModifier.DescribeSnapshotVolumePermissions(context.Context, string) ([]SnapshotCreateVolumePermission, error)
 services/compute/driver.SnapshotAttributeModifier.ModifySnapshotAttribute(context.Context, ModifySnapshotAttributeInput) error
 services/compute/driver.SnapshotCopier.CopySnapshot(context.Context, CopySnapshotInput) (*SnapshotInfo, error)

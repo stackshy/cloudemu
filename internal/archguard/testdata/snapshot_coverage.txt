@@ -36,8 +36,6 @@ providers/aws/dynamodb.tableData.order	derived	-	Restore rebuilds it from the sa
 providers/aws/ec2.Mock.clientTokenInflight	transient	-	launches in flight
 providers/aws/ec2.Mock.sm	derived	-	restoreInstances sets each state
 providers/aws/ec2.Mock.volSettle	transient	-	settle window; a restored resource reports its settled state
-providers/aws/ec2.ReservedInstances.offerings	static	-	built-in offering catalog
-providers/aws/ec2.ReservedInstances.region	static	-	set from options at construction
 providers/aws/ec2.instanceData.disableAPIStop	debt	A2	WS2-02
 providers/aws/ec2.instanceData.settle	transient	-	settle window; a restored resource reports its settled state
 providers/aws/ec2.instanceData.shutdownBehavior	debt	A2	WS2-02

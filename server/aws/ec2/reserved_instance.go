@@ -6,8 +6,8 @@ import (
 	"strconv"
 	"time"
 
-	ec2prov "github.com/stackshy/cloudemu/v2/providers/aws/ec2"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
 // timeLayout is the RFC3339 layout EC2 uses for reservation timestamps.
@@ -32,24 +32,25 @@ const (
 
 // routeReservedInstances dispatches the Reserved Instance billing actions. It is
 // additive: it claims only RI actions and returns false for everything else, so
-// the rest of the EC2 handler is unaffected. A handler built without the
-// region's Reserved Instance state claims none of them.
+// the rest of the EC2 handler is unaffected. A compute driver without the
+// capability claims none of them.
 func (h *Handler) routeReservedInstances(w http.ResponseWriter, r *http.Request, action string) bool {
-	if h.ri == nil {
+	ri, ok := h.compute.(computedriver.ReservedInstances)
+	if !ok {
 		return false
 	}
 
 	switch action {
 	case "DescribeReservedInstancesOfferings":
-		h.describeReservedInstancesOfferings(w, r)
+		h.describeReservedInstancesOfferings(w, r, ri)
 	case "PurchaseReservedInstancesOffering":
-		h.purchaseReservedInstancesOffering(w, r)
+		h.purchaseReservedInstancesOffering(w, r, ri)
 	case "DescribeReservedInstances":
-		h.describeReservedInstances(w, r)
+		h.describeReservedInstances(w, r, ri)
 	case "ModifyReservedInstances":
-		h.modifyReservedInstances(w, r)
+		h.modifyReservedInstances(w, r, ri)
 	case "DescribeReservedInstancesModifications":
-		h.describeReservedInstancesModifications(w, r)
+		h.describeReservedInstancesModifications(w, r, ri)
 	default:
 		return false
 	}
@@ -65,16 +66,14 @@ type riFilter struct {
 	attrs []awsquery.Filter
 }
 
-// matches reports whether ri satisfies the filter. state is the reservation's
-// clock-derived effective state (passed in rather than read from a stored field)
-// so the state filter matches the live lifecycle.
-func (f riFilter) matches(ri *ec2prov.ReservedInstance, state string) bool {
+// matches reports whether ri satisfies the filter.
+func (f riFilter) matches(ri *computedriver.ReservedInstance) bool {
 	if len(f.ids) > 0 && !containsString(f.ids, ri.ID) {
 		return false
 	}
 
 	for _, attr := range f.attrs {
-		if !riAttrMatches(ri, state, attr) {
+		if !riAttrMatches(ri, attr) {
 			return false
 		}
 	}
@@ -84,7 +83,7 @@ func (f riFilter) matches(ri *ec2prov.ReservedInstance, state string) bool {
 
 // riAttrMatches reports whether ri satisfies one attribute filter. An unknown
 // filter name is tolerated (matches), mirroring the permissive real API.
-func riAttrMatches(ri *ec2prov.ReservedInstance, state string, attr awsquery.Filter) bool {
+func riAttrMatches(ri *computedriver.ReservedInstance, attr awsquery.Filter) bool {
 	var got string
 
 	switch attr.Name {
@@ -95,7 +94,7 @@ func riAttrMatches(ri *ec2prov.ReservedInstance, state string, attr awsquery.Fil
 	case riFilterProductDescription:
 		got = ri.ProductDescription
 	case filterState:
-		got = state
+		got = ri.State
 	case riFilterInstanceType:
 		got = ri.InstanceType
 	case riFilterScope:
@@ -115,14 +114,20 @@ func riAttrMatches(ri *ec2prov.ReservedInstance, state string, attr awsquery.Fil
 
 // --- DescribeReservedInstancesOfferings -----------------------------------
 
-func (h *Handler) describeReservedInstancesOfferings(w http.ResponseWriter, r *http.Request) {
+func (*Handler) describeReservedInstancesOfferings(w http.ResponseWriter, r *http.Request, ri computedriver.ReservedInstances) {
 	offeringIDs := awsquery.ListStrings(r.Form, "ReservedInstancesOfferingId")
 	instanceType := r.Form.Get("InstanceType")
 	offeringClass := r.Form.Get("OfferingClass")
 	offeringType := r.Form.Get("OfferingType")
 	filters := awsquery.Filters(r.Form)
 
-	offerings := h.ri.Offerings()
+	offerings, err := ri.DescribeReservedInstancesOfferings(r.Context())
+	if err != nil {
+		writeRIErr(w, err)
+
+		return
+	}
+
 	out := make([]riOfferingXML, 0, len(offerings))
 
 	for i := range offerings {
@@ -149,7 +154,7 @@ func (h *Handler) describeReservedInstancesOfferings(w http.ResponseWriter, r *h
 // offeringMatches applies the DescribeReservedInstancesOfferings scalar
 // parameters and Filter.N predicates to one offering.
 func offeringMatches(
-	o *ec2prov.RIOffering, instanceType, offeringClass, offeringType string, filters []awsquery.Filter,
+	o *computedriver.ReservedInstancesOffering, instanceType, offeringClass, offeringType string, filters []awsquery.Filter,
 ) bool {
 	if instanceType != "" && o.InstanceType != instanceType {
 		return false
@@ -172,7 +177,7 @@ func offeringMatches(
 	return true
 }
 
-func offeringAttrMatches(o *ec2prov.RIOffering, filter awsquery.Filter) bool {
+func offeringAttrMatches(o *computedriver.ReservedInstancesOffering, filter awsquery.Filter) bool {
 	var got string
 
 	switch filter.Name {
@@ -195,8 +200,8 @@ func offeringAttrMatches(o *ec2prov.RIOffering, filter awsquery.Filter) bool {
 
 // --- PurchaseReservedInstancesOffering ------------------------------------
 
-func (h *Handler) purchaseReservedInstancesOffering(w http.ResponseWriter, r *http.Request) {
-	in := &ec2prov.RIPurchaseInput{
+func (*Handler) purchaseReservedInstancesOffering(w http.ResponseWriter, r *http.Request, ri computedriver.ReservedInstances) {
+	in := computedriver.PurchaseReservedInstancesOfferingInput{
 		OfferingID:    r.Form.Get("ReservedInstancesOfferingId"),
 		InstanceCount: parseInt32(r.Form.Get("InstanceCount")),
 	}
@@ -213,7 +218,7 @@ func (h *Handler) purchaseReservedInstancesOffering(w http.ResponseWriter, r *ht
 		}
 	}
 
-	id, err := h.ri.Purchase(in)
+	id, err := ri.PurchaseReservedInstancesOffering(r.Context(), in)
 	if err != nil {
 		writeRIErr(w, err)
 
@@ -229,20 +234,24 @@ func (h *Handler) purchaseReservedInstancesOffering(w http.ResponseWriter, r *ht
 
 // --- DescribeReservedInstances --------------------------------------------
 
-func (h *Handler) describeReservedInstances(w http.ResponseWriter, r *http.Request) {
+func (*Handler) describeReservedInstances(w http.ResponseWriter, r *http.Request, ri computedriver.ReservedInstances) {
 	f := riFilter{
 		ids:   awsquery.ListStrings(r.Form, "ReservedInstancesId"),
 		attrs: withScalarFilters(awsquery.Filters(r.Form), r.Form.Get("OfferingClass"), r.Form.Get("OfferingType")),
 	}
 
-	reservations, now := h.ri.List()
+	reservations, err := ri.DescribeReservedInstances(r.Context())
+	if err != nil {
+		writeRIErr(w, err)
+
+		return
+	}
 
 	out := make([]reservedInstanceXML, 0, len(reservations))
 
-	for _, ri := range reservations {
-		state := ri.EffectiveState(now)
-		if f.matches(ri, state) {
-			out = append(out, toReservedInstanceXML(ri, state))
+	for i := range reservations {
+		if f.matches(&reservations[i]) {
+			out = append(out, toReservedInstanceXML(&reservations[i]))
 		}
 	}
 
@@ -270,17 +279,17 @@ func withScalarFilters(filters []awsquery.Filter, offeringClass, offeringType st
 
 // --- ModifyReservedInstances ----------------------------------------------
 
-func (h *Handler) modifyReservedInstances(w http.ResponseWriter, r *http.Request) {
-	in := &ec2prov.RIModifyInput{
-		ClientToken: r.Form.Get("ClientToken"),
-		ReservedIDs: awsquery.ListStrings(r.Form, "ReservedInstancesId"),
+func (*Handler) modifyReservedInstances(w http.ResponseWriter, r *http.Request, ri computedriver.ReservedInstances) {
+	in := computedriver.ModifyReservedInstancesInput{
+		ClientToken:          r.Form.Get("ClientToken"),
+		ReservedInstancesIDs: awsquery.ListStrings(r.Form, "ReservedInstancesId"),
 	}
 
 	for _, idx := range awsquery.CollectIndices(r.Form, "ReservedInstancesConfigurationSetItemType") {
-		in.TargetConfigs = append(in.TargetConfigs, parseTargetConfig(r, idx))
+		in.Targets = append(in.Targets, parseTargetConfig(r, idx))
 	}
 
-	id, err := h.ri.Modify(in)
+	id, err := ri.ModifyReservedInstances(r.Context(), in)
 	if err != nil {
 		writeRIErr(w, err)
 
@@ -295,10 +304,10 @@ func (h *Handler) modifyReservedInstances(w http.ResponseWriter, r *http.Request
 }
 
 // parseTargetConfig reads one ReservedInstancesConfigurationSetItemType.N group.
-func parseTargetConfig(r *http.Request, idx int) ec2prov.RITargetConfig {
+func parseTargetConfig(r *http.Request, idx int) computedriver.ReservedInstancesConfiguration {
 	base := "ReservedInstancesConfigurationSetItemType." + strconv.Itoa(idx)
 
-	return ec2prov.RITargetConfig{
+	return computedriver.ReservedInstancesConfiguration{
 		AvailabilityZone: r.Form.Get(base + ".AvailabilityZone"),
 		InstanceType:     r.Form.Get(base + ".InstanceType"),
 		Platform:         r.Form.Get(base + ".Platform"),
@@ -320,15 +329,20 @@ func parseInt32(s string) int32 {
 
 // --- DescribeReservedInstancesModifications --------------------------------
 
-func (h *Handler) describeReservedInstancesModifications(w http.ResponseWriter, r *http.Request) {
+func (*Handler) describeReservedInstancesModifications(w http.ResponseWriter, r *http.Request, ri computedriver.ReservedInstances) {
 	ids := awsquery.ListStrings(r.Form, "ReservedInstancesModificationId")
 	clientTokens := filterValues(awsquery.Filters(r.Form), riFilterClientToken)
 
-	mods := h.ri.Modifications(ids, clientTokens)
+	mods, err := ri.DescribeReservedInstancesModifications(r.Context(), ids, clientTokens)
+	if err != nil {
+		writeRIErr(w, err)
+
+		return
+	}
 
 	out := make([]riModificationXML, 0, len(mods))
-	for _, m := range mods {
-		out = append(out, toRIModificationXML(m))
+	for i := range mods {
+		out = append(out, toRIModificationXML(&mods[i]))
 	}
 
 	awsquery.WriteXMLResponse(w, describeRIModificationsResponse{
@@ -464,7 +478,7 @@ type describeRIModificationsResponse struct {
 
 // --- converters ------------------------------------------------------------
 
-func toRIOfferingXML(o *ec2prov.RIOffering) riOfferingXML {
+func toRIOfferingXML(o *computedriver.ReservedInstancesOffering) riOfferingXML {
 	out := riOfferingXML{
 		ReservedInstancesOfferingID: o.ID,
 		InstanceType:                o.InstanceType,
@@ -474,7 +488,7 @@ func toRIOfferingXML(o *ec2prov.RIOffering) riOfferingXML {
 		UsagePrice:                  o.UsagePrice,
 		ProductDescription:          o.ProductDescription,
 		InstanceTenancy:             o.InstanceTenancy,
-		CurrencyCode:                ec2prov.RICurrencyUSD,
+		CurrencyCode:                o.CurrencyCode,
 		OfferingType:                o.OfferingType,
 		OfferingClass:               o.OfferingClass,
 		Scope:                       o.Scope,
@@ -492,7 +506,7 @@ func toRIOfferingXML(o *ec2prov.RIOffering) riOfferingXML {
 	return out
 }
 
-func toReservedInstanceXML(ri *ec2prov.ReservedInstance, state string) reservedInstanceXML {
+func toReservedInstanceXML(ri *computedriver.ReservedInstance) reservedInstanceXML {
 	out := reservedInstanceXML{
 		ReservedInstancesID: ri.ID,
 		InstanceType:        ri.InstanceType,
@@ -504,7 +518,7 @@ func toReservedInstanceXML(ri *ec2prov.ReservedInstance, state string) reservedI
 		FixedPrice:          ri.FixedPrice,
 		InstanceCount:       ri.InstanceCount,
 		ProductDescription:  ri.ProductDescription,
-		State:               state,
+		State:               ri.State,
 		InstanceTenancy:     ri.InstanceTenancy,
 		CurrencyCode:        ri.CurrencyCode,
 		OfferingType:        ri.OfferingType,
@@ -523,7 +537,7 @@ func toReservedInstanceXML(ri *ec2prov.ReservedInstance, state string) reservedI
 	return out
 }
 
-func toRIModificationXML(m *ec2prov.RIModification) riModificationXML {
+func toRIModificationXML(m *computedriver.ReservedInstancesModification) riModificationXML {
 	out := riModificationXML{
 		ReservedInstancesModificationID: m.ID,
 		ClientToken:                     m.ClientToken,

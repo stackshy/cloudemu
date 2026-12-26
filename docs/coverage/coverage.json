@@ -6702,6 +6702,32 @@
         ]
       },
       {
+        "name": "ReservedInstances",
+        "doc": "ReservedInstances is an optional AWS-only capability for EC2 Reserved Instances.",
+        "operations": [
+          {
+            "name": "DescribeReservedInstances",
+            "doc": "DescribeReservedInstances returns every reservation in id order."
+          },
+          {
+            "name": "DescribeReservedInstancesModifications",
+            "doc": "DescribeReservedInstancesModifications returns modifications in id order."
+          },
+          {
+            "name": "DescribeReservedInstancesOfferings",
+            "doc": "DescribeReservedInstancesOfferings returns the offering catalog."
+          },
+          {
+            "name": "ModifyReservedInstances",
+            "doc": "ModifyReservedInstances returns the modification's id."
+          },
+          {
+            "name": "PurchaseReservedInstancesOffering",
+            "doc": "PurchaseReservedInstancesOffering returns the new reservation's id."
+          }
+        ]
+      },
+      {
         "name": "SnapshotAttributeModifier",
         "doc": "SnapshotAttributeModifier is an optional AWS-only capability for the EC2",
         "operations": [

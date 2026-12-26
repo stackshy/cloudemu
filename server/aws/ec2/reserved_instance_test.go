@@ -3,6 +3,7 @@ package ec2_test
 import (
 	"context"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,25 +14,34 @@ import (
 	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
 
 	cloudconfig "github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/features/intercept"
 	ec2prov "github.com/stackshy/cloudemu/v2/providers/aws/ec2"
 	"github.com/stackshy/cloudemu/v2/server"
 	ec2srv "github.com/stackshy/cloudemu/v2/server/aws/ec2"
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	"github.com/stackshy/cloudemu/v2/services/cost"
 )
 
-// newRIClient wires a standalone EC2 handler (no compute/VPC driver: the
-// Reserved Instance surface needs neither) over Reserved Instance state with a
+// newRIClient wires a standalone EC2 handler over an EC2 provider with a
 // FakeClock the test controls, and returns a real aws-sdk-go-v2 EC2 client plus
-// that state and clock. The state is returned so tests can read its
-// cost.Commitments feed directly, the seam the Cost Explorer reservation
-// consumer uses.
-func newRIClient(t *testing.T) (*awsec2.Client, *ec2prov.ReservedInstances, *cloudconfig.FakeClock) {
+// the provider's cost.Commitments feed and the clock. The feed is the seam the
+// Cost Explorer reservation consumer uses.
+func newRIClient(t *testing.T) (*awsec2.Client, cost.Commitments, *cloudconfig.FakeClock) {
 	t.Helper()
 
 	fc := cloudconfig.NewFakeClock(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
-	ri := ec2prov.NewReservedInstances(cloudconfig.NewOptions(cloudconfig.WithClock(fc), cloudconfig.WithRegion("us-east-1")))
+	m := ec2prov.New(cloudconfig.NewOptions(cloudconfig.WithClock(fc), cloudconfig.WithRegion("us-east-1")))
 
-	srv := server.MustNew(server.Gates{Cloud: "aws"}, ec2srv.New(nil, nil, "000000000000", ec2srv.WithReservedInstances(ri)))
+	return riClientOver(t, m), m, fc
+}
+
+// riClientOver serves c on a standalone EC2 handler and returns a real
+// aws-sdk-go-v2 EC2 client pointed at it.
+func riClientOver(t *testing.T, c computedriver.Compute) *awsec2.Client {
+	t.Helper()
+
+	srv := server.MustNew(server.Gates{Cloud: "aws"}, ec2srv.New(c, nil, "000000000000"))
 
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
@@ -46,7 +56,44 @@ func newRIClient(t *testing.T) (*awsec2.Client, *ec2prov.ReservedInstances, *clo
 
 	cfg.BaseEndpoint = aws.String(ts.URL)
 
-	return awsec2.NewFromConfig(cfg), ri, fc
+	return awsec2.NewFromConfig(cfg)
+}
+
+// denyPurchase is an interceptor that refuses Reserved Instance purchases.
+type denyPurchase struct{}
+
+func (denyPurchase) Intercept(ctx context.Context, c *cloudconfig.Call, next func(context.Context) error) error {
+	if c.Operation == "PurchaseReservedInstancesOffering" {
+		return cerrors.New(cerrors.FailedPrecondition, "denied by the interceptor")
+	}
+
+	return next(ctx)
+}
+
+// TestReservedInstancesPassTheInterceptorChain proves a wire call reaches the
+// provider through the compute driver, so an interceptor sees it and can fail
+// it like any other EC2 operation.
+func TestReservedInstancesPassTheInterceptorChain(t *testing.T) {
+	ctx := context.Background()
+	chain := intercept.New(cloudconfig.NewOptions(cloudconfig.WithInterceptors(denyPurchase{})), "aws")
+	client := riClientOver(t, ec2prov.NewAPI(ec2prov.New(cloudconfig.NewOptions()), chain, "ec2"))
+
+	_, err := client.PurchaseReservedInstancesOffering(ctx, &awsec2.PurchaseReservedInstancesOfferingInput{
+		ReservedInstancesOfferingId: aws.String("649fd0c8-1yr-std-noupfront"),
+		InstanceCount:               aws.Int32(1),
+	})
+	if err == nil || !strings.Contains(err.Error(), "denied by the interceptor") {
+		t.Fatalf("purchase error = %v, want the interceptor's", err)
+	}
+
+	out, err := client.DescribeReservedInstances(ctx, &awsec2.DescribeReservedInstancesInput{})
+	if err != nil {
+		t.Fatalf("DescribeReservedInstances: %v", err)
+	}
+
+	if len(out.ReservedInstances) != 0 {
+		t.Fatalf("a denied purchase left %d reservations", len(out.ReservedInstances))
+	}
 }
 
 // TestReservedInstancesOfferingsAndPurchase exercises the offering catalog, an

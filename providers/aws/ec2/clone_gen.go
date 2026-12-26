@@ -56,3 +56,15 @@ func (x *instanceData) Clone() *instanceData {
 
 	return &c
 }
+
+// Clone returns a deep copy of x.
+func (x *reservedInstance) Clone() *reservedInstance {
+	if x == nil {
+		return nil
+	}
+
+	c := *x
+	c.ReservedInstance.Tags = maps.Clone(c.ReservedInstance.Tags)
+
+	return &c
+}

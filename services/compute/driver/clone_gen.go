@@ -105,6 +105,19 @@ func (x *PlacementGroup) Clone() *PlacementGroup {
 }
 
 // Clone returns a deep copy of x.
+func (x *ReservedInstancesModification) Clone() *ReservedInstancesModification {
+	if x == nil {
+		return nil
+	}
+
+	c := *x
+	c.SourceIDs = slices.Clone(c.SourceIDs)
+	c.Results = slices.Clone(c.Results)
+
+	return &c
+}
+
+// Clone returns a deep copy of x.
 func (x *SnapshotInfo) Clone() *SnapshotInfo {
 	if x == nil {
 		return nil

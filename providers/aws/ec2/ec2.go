@@ -267,7 +267,7 @@ type asgData struct {
 type Mock struct {
 	// reservedInstances is the region's Reserved Instance state, saved inside
 	// the EC2 snapshot.
-	reservedInstances *ReservedInstances
+	reservedInstances *reservedInstances
 
 	instances    *memstore.Store[*instanceData]
 	asgs         *memstore.Store[*asgData]
@@ -428,7 +428,7 @@ func (m *Mock) emitLifecycleMetrics(ctx context.Context, instanceID string, valu
 // New creates a new EC2 mock.
 func New(opts *config.Options) *Mock {
 	return &Mock{
-		reservedInstances:      NewReservedInstances(opts),
+		reservedInstances:      newReservedInstances(),
 		instances:              memstore.New[*instanceData](),
 		asgs:                   memstore.New[*asgData](),
 		spotRequests:           memstore.New[*driver.SpotInstanceRequest](),

@@ -137,6 +137,18 @@ PlacementGroups is an optional AWS-only capability for EC2 placement groups
 | `DeletePlacementGroup` |  |
 | `DescribePlacementGroups` |  |
 
+### ReservedInstances
+
+ReservedInstances is an optional AWS-only capability for EC2 Reserved Instances.
+
+| Operation | Description |
+| --- | --- |
+| `DescribeReservedInstances` | DescribeReservedInstances returns every reservation in id order. |
+| `DescribeReservedInstancesModifications` | DescribeReservedInstancesModifications returns modifications in id order. |
+| `DescribeReservedInstancesOfferings` | DescribeReservedInstancesOfferings returns the offering catalog. |
+| `ModifyReservedInstances` | ModifyReservedInstances returns the modification's id. |
+| `PurchaseReservedInstancesOffering` | PurchaseReservedInstancesOffering returns the new reservation's id. |
+
 ### SnapshotAttributeModifier
 
 SnapshotAttributeModifier is an optional AWS-only capability for the EC2

@@ -4,10 +4,12 @@ package ec2
 
 import (
 	"context"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
+	"github.com/stackshy/cloudemu/v2/services/cost"
 )
 
 // API is Mock with every exported ctx-first method sent through the
@@ -355,6 +357,42 @@ func (a *API) DescribePlacementGroups(ctx context.Context, names []string, ids [
 		})
 }
 
+func (a *API) DescribeReservedInstances(ctx context.Context) ([]driver.ReservedInstance, error) {
+	if a.chain == nil {
+		return a.Mock.DescribeReservedInstances(ctx)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "DescribeReservedInstances", CanFail: true},
+		nil,
+		func(ctx context.Context) ([]driver.ReservedInstance, error) {
+			return a.Mock.DescribeReservedInstances(ctx)
+		})
+}
+
+func (a *API) DescribeReservedInstancesModifications(ctx context.Context, ids []string, clientTokens []string) ([]driver.ReservedInstancesModification, error) {
+	if a.chain == nil {
+		return a.Mock.DescribeReservedInstancesModifications(ctx, ids, clientTokens)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "DescribeReservedInstancesModifications", CanFail: true},
+		func() map[string]any { return map[string]any{"ids": ids, "clientTokens": clientTokens} },
+		func(ctx context.Context) ([]driver.ReservedInstancesModification, error) {
+			return a.Mock.DescribeReservedInstancesModifications(ctx, ids, clientTokens)
+		})
+}
+
+func (a *API) DescribeReservedInstancesOfferings(ctx context.Context) ([]driver.ReservedInstancesOffering, error) {
+	if a.chain == nil {
+		return a.Mock.DescribeReservedInstancesOfferings(ctx)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "DescribeReservedInstancesOfferings", CanFail: true},
+		nil,
+		func(ctx context.Context) ([]driver.ReservedInstancesOffering, error) {
+			return a.Mock.DescribeReservedInstancesOfferings(ctx)
+		})
+}
+
 func (a *API) DescribeSnapshotVolumePermissions(ctx context.Context, snapshotID string) ([]driver.SnapshotCreateVolumePermission, error) {
 	if a.chain == nil {
 		return a.Mock.DescribeSnapshotVolumePermissions(ctx, snapshotID)
@@ -497,6 +535,16 @@ func (a *API) ImportKeyPair(ctx context.Context, in driver.ImportKeyPairInput) (
 		func(ctx context.Context) (*driver.KeyPairInfo, error) { return a.Mock.ImportKeyPair(ctx, in) })
 }
 
+func (a *API) ListActive(ctx context.Context, at time.Time) ([]cost.Commitment, error) {
+	if a.chain == nil {
+		return a.Mock.ListActive(ctx, at)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "ListActive", CanFail: true},
+		func() map[string]any { return map[string]any{"at": at} },
+		func(ctx context.Context) ([]cost.Commitment, error) { return a.Mock.ListActive(ctx, at) })
+}
+
 func (a *API) ListAutoScalingGroups(ctx context.Context) ([]driver.AutoScalingGroup, error) {
 	if a.chain == nil {
 		return a.Mock.ListAutoScalingGroups(ctx)
@@ -561,6 +609,16 @@ func (a *API) ModifyLaunchTemplate(ctx context.Context, input driver.ModifyLaunc
 		})
 }
 
+func (a *API) ModifyReservedInstances(ctx context.Context, in driver.ModifyReservedInstancesInput) (string, error) {
+	if a.chain == nil {
+		return a.Mock.ModifyReservedInstances(ctx, in)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "ModifyReservedInstances", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in} },
+		func(ctx context.Context) (string, error) { return a.Mock.ModifyReservedInstances(ctx, in) })
+}
+
 func (a *API) ModifySnapshotAttribute(ctx context.Context, input driver.ModifySnapshotAttributeInput) error {
 	if a.chain == nil {
 		return a.Mock.ModifySnapshotAttribute(ctx, input)
@@ -579,6 +637,16 @@ func (a *API) ModifyVolume(ctx context.Context, in driver.ModifyVolumeInput) (*d
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "ModifyVolume", CanFail: true},
 		func() map[string]any { return map[string]any{"in": in} },
 		func(ctx context.Context) (*driver.VolumeModification, error) { return a.Mock.ModifyVolume(ctx, in) })
+}
+
+func (a *API) PurchaseReservedInstancesOffering(ctx context.Context, in driver.PurchaseReservedInstancesOfferingInput) (string, error) {
+	if a.chain == nil {
+		return a.Mock.PurchaseReservedInstancesOffering(ctx, in)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "PurchaseReservedInstancesOffering", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in} },
+		func(ctx context.Context) (string, error) { return a.Mock.PurchaseReservedInstancesOffering(ctx, in) })
 }
 
 func (a *API) PutScalingPolicy(ctx context.Context, policy driver.ScalingPolicy) error {

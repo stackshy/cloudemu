@@ -29,6 +29,7 @@ github.com/stackshy/cloudemu/v2/providers/aws/configservice.*ruleData
 github.com/stackshy/cloudemu/v2/providers/aws/ec2.*asgData
 github.com/stackshy/cloudemu/v2/providers/aws/ec2.*iamProfileAssociation
 github.com/stackshy/cloudemu/v2/providers/aws/ec2.*instanceData
+github.com/stackshy/cloudemu/v2/providers/aws/ec2.*reservedInstance
 github.com/stackshy/cloudemu/v2/providers/aws/ecr.*imageData
 github.com/stackshy/cloudemu/v2/providers/aws/ecr.*repoData
 github.com/stackshy/cloudemu/v2/providers/aws/ecr.*uploadSession
@@ -147,6 +148,7 @@ github.com/stackshy/cloudemu/v2/services/compute/driver.*LaunchTemplate
 github.com/stackshy/cloudemu/v2/services/compute/driver.*LaunchTemplateVersion
 github.com/stackshy/cloudemu/v2/services/compute/driver.*ManagedIdentity
 github.com/stackshy/cloudemu/v2/services/compute/driver.*PlacementGroup
+github.com/stackshy/cloudemu/v2/services/compute/driver.*ReservedInstancesModification
 github.com/stackshy/cloudemu/v2/services/compute/driver.*SnapshotInfo
 github.com/stackshy/cloudemu/v2/services/compute/driver.*SpotInstanceRequest
 github.com/stackshy/cloudemu/v2/services/compute/driver.*VolumeInfo

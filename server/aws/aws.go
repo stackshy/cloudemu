@@ -12,7 +12,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/quota"
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
-	ec2prov "github.com/stackshy/cloudemu/v2/providers/aws/ec2"
 	eksdriver "github.com/stackshy/cloudemu/v2/providers/aws/eks/driver"
 	rxprov "github.com/stackshy/cloudemu/v2/providers/aws/resourceexplorer2"
 	spprov "github.com/stackshy/cloudemu/v2/providers/aws/savingsplans"
@@ -398,9 +397,6 @@ type Drivers struct {
 	// EMR serves the Amazon EMR JSON 1.1 protocol (X-Amz-Target prefix
 	// "ElasticMapReduce.") against the emr driver.
 	EMR emrdriver.EMR
-	// ReservedInstances holds the region's EC2 Reserved Instances. Leave nil to
-	// leave the Reserved Instance actions unserved.
-	ReservedInstances *ec2prov.ReservedInstances
 	// SavingsPlans holds the account's Savings Plans, served by the Savings
 	// Plans REST-JSON API (path-based operation dispatch, api 2019-06-28) and
 	// read by Cost Explorer's Savings Plans coverage and utilization. Leave nil
@@ -580,7 +576,6 @@ func DriversFrom(p *awsprovider.Provider) Drivers {
 		SFN:                 p.SFN,
 		STS:                 true,
 		EMR:                 p.EMR,
-		ReservedInstances:   p.EC2.ReservedInstances(),
 		SavingsPlans:        p.SavingsPlans,
 		K8sAPI:              nil, // injected by the caller when a shared cluster is desired
 		ResourceDiscovery:   p.ResourceDiscovery,
@@ -1289,12 +1284,7 @@ func handlers(d Drivers) ([]server.Handler, authzSets) {
 	}
 
 	if d.EC2 != nil || d.VPC != nil {
-		// The Reserved Instance actions read and write the region's provider
-		// store (d.ReservedInstances). Its purchased reservations also implement
-		// cost.Commitments: union them with the Savings Plans source via
-		// cost.Combine for the CE reservation coverage/utilization consumer.
-		hs = append(hs, query(ec2.New(d.EC2, d.VPC, d.AccountID, ec2.WithReservedInstances(d.ReservedInstances)),
-			queryEC2, queryAutoScaling))
+		hs = append(hs, query(ec2.New(d.EC2, d.VPC, d.AccountID), queryEC2, queryAutoScaling))
 	}
 
 	if d.Lambda != nil {

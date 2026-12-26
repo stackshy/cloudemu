@@ -1,11 +1,8 @@
-server/aws/aws.go:import providers/aws/ec2	debt	H1	WS4-02c
 server/aws/aws.go:import providers/aws/eks/driver	debt	H1	WS4-02c
 server/aws/aws.go:import providers/aws/resourceexplorer2	debt	H1	WS4-02c
 server/aws/aws.go:import providers/aws/savingsplans	debt	H1	WS4-02c
 server/aws/aws.go:import providers/kubernetes	debt	H1	WS4-02c
 server/aws/dynamodb/streams.go:import providers/aws/dynamodb	debt	H1	WS4-02c
-server/aws/ec2/handler.go:import providers/aws/ec2	debt	H1	WS4-02c
-server/aws/ec2/reserved_instances.go:import providers/aws/ec2	debt	H1	WS4-02c
 server/aws/eks/access_entries.go:import providers/aws/eks/driver	debt	H1	WS4-02c
 server/aws/eks/addon_versions.go:import providers/aws/eks/driver	debt	H1	WS4-02c
 server/aws/eks/handler.go:import providers/aws/eks/driver	debt	H1	WS4-02c

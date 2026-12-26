@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	ec2prov "github.com/stackshy/cloudemu/v2/providers/aws/ec2"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
@@ -45,40 +44,22 @@ type Handler struct {
 	// rest of the AWS server (STS/IAM/SQS/...) reports. Defaults to
 	// defaultAccountID when the caller passes an empty string.
 	accountID string
-	// ri is the region's Reserved Instance state (a billing instrument, so no
-	// compute-driver method backs it). Nil leaves the RI actions unserved.
-	ri *ec2prov.ReservedInstances
-}
-
-// Option configures optional Handler behavior.
-type Option func(*Handler)
-
-// WithReservedInstances serves the Reserved Instance actions from the region's
-// state in ri.
-func WithReservedInstances(ri *ec2prov.ReservedInstances) Option {
-	return func(h *Handler) { h.ri = ri }
 }
 
 // New returns an EC2 handler backed by c and v. Either may be nil if only
 // one service is being emulated, though most workflows need both together.
 // accountID is the owner account echoed on resources; an empty string falls
-// back to defaultAccountID. Options add the optional Reserved Instance surface.
-func New(c computedriver.Compute, v netdriver.Networking, accountID string, opts ...Option) *Handler {
+// back to defaultAccountID.
+func New(c computedriver.Compute, v netdriver.Networking, accountID string) *Handler {
 	if accountID == "" {
 		accountID = defaultAccountID
 	}
 
-	h := &Handler{
+	return &Handler{
 		compute:   c,
 		vpc:       v,
 		accountID: accountID,
 	}
-
-	for _, opt := range opts {
-		opt(h)
-	}
-
-	return h
 }
 
 // Matches returns true for EC2-shaped requests. EC2 uses the AWS query
