@@ -4,9 +4,34 @@ import (
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/sagemaker/driver"
 )
+
+// errorTable holds the SageMaker exceptions that differ from the shared ones.
+func errorTable() wire.Table[awsjson.Entry] {
+	return awsjson.Errors().With(wire.Table[awsjson.Entry]{Codes: map[cerrors.Code]awsjson.Entry{
+		cerrors.NotFound:           {Status: http.StatusBadRequest, Type: driver.ExResourceNotFound},
+		cerrors.AlreadyExists:      {Status: http.StatusBadRequest, Type: driver.ExValidation},
+		cerrors.FailedPrecondition: {Status: http.StatusBadRequest, Type: driver.ExValidation},
+		cerrors.ResourceExhausted:  {Status: http.StatusBadRequest, Type: driver.ExResourceLimitExceeded},
+		cerrors.Aborted:            {Status: http.StatusBadRequest, Type: driver.ExConflict},
+	}})
+}
+
+// runtimeErrorTable holds the exceptions of the runtime endpoint, which
+// answers every caller fault about the endpoint as a ValidationError.
+func runtimeErrorTable() wire.Table[awsjson.Entry] {
+	validation := awsjson.Entry{Status: http.StatusBadRequest, Type: "ValidationError"}
+
+	return awsjson.Errors().With(wire.Table[awsjson.Entry]{Codes: map[cerrors.Code]awsjson.Entry{
+		cerrors.NotFound:           validation,
+		cerrors.AlreadyExists:      validation,
+		cerrors.InvalidArgument:    validation,
+		cerrors.FailedPrecondition: validation,
+	}})
+}
 
 // writeDriverError maps a driver error to the closest SageMaker exception and
 // HTTP status. SageMaker uses awsJson1_1, so the SDK keys off X-Amzn-ErrorType
@@ -23,24 +48,11 @@ func writeDriverError(w http.ResponseWriter, err error) {
 		return
 	}
 
-	switch {
-	case cerrors.IsNotFound(err):
-		if _, ok := w.(notFoundAsValidation); ok {
-			writeNotFoundAsValidation(w, err)
+	if _, ok := w.(notFoundAsValidation); ok && cerrors.IsNotFound(err) {
+		writeNotFoundAsValidation(w, err)
 
-			return
-		}
-
-		awsjson.WriteError(w, http.StatusBadRequest, "ResourceNotFound", cerrors.Message(err))
-	case cerrors.IsAlreadyExists(err):
-		awsjson.WriteError(w, http.StatusBadRequest, driver.ExValidation, cerrors.Message(err))
-	case cerrors.GetCode(err) == cerrors.ResourceExhausted:
-		awsjson.WriteError(w, http.StatusBadRequest, driver.ExResourceLimitExceeded, cerrors.Message(err))
-	case cerrors.IsInvalidArgument(err):
-		awsjson.WriteError(w, http.StatusBadRequest, "ValidationException", cerrors.Message(err))
-	case cerrors.IsFailedPrecondition(err):
-		awsjson.WriteError(w, http.StatusBadRequest, "ValidationException", cerrors.Message(err))
-	default:
-		awsjson.WriteError(w, http.StatusInternalServerError, "InternalFailure", cerrors.Message(err))
+		return
 	}
+
+	awsjson.WriteCErr(w, errorTable(), err)
 }

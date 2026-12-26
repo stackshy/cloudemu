@@ -10,11 +10,9 @@
 package eventbridge
 
 import (
-	"errors"
 	"net/http"
 	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
@@ -113,35 +111,6 @@ func (h *Handler) serveExtendedOp(w http.ResponseWriter, r *http.Request, op str
 
 	awsjson.WriteError(w, http.StatusBadRequest,
 		"UnknownOperationException", "unknown EventBridge operation: "+op)
-}
-
-// writeErr maps canonical cloudemu errors to EventBridge JSON error responses.
-// EventBridge returns errors as HTTP 400 with a "__type" body the SDK maps to a
-// typed exception.
-func writeErr(w http.ResponseWriter, err error) {
-	// Message strips the internal "<Code>: " prefix Error() prepends, so the wire
-	// message carries only the human text. Real AWS never leaks a taxonomy name,
-	// and the deliberately-verbatim DeleteRule wording must arrive intact.
-	msg := cerrors.Message(err)
-
-	switch {
-	case errors.Is(err, ebdriver.ErrInvalidEventPattern):
-		awsjson.WriteError(w, http.StatusBadRequest, "InvalidEventPatternException", msg)
-	case errors.Is(err, ebdriver.ErrIllegalStatus):
-		awsjson.WriteError(w, http.StatusBadRequest, "IllegalStatusException", msg)
-	case cerrors.IsNotFound(err):
-		awsjson.WriteError(w, http.StatusBadRequest, "ResourceNotFoundException", msg)
-	case cerrors.IsAlreadyExists(err):
-		awsjson.WriteError(w, http.StatusBadRequest, "ResourceAlreadyExistsException", msg)
-	case cerrors.IsInvalidArgument(err):
-		awsjson.WriteError(w, http.StatusBadRequest, "ValidationException", msg)
-	case cerrors.IsFailedPrecondition(err):
-		awsjson.WriteError(w, http.StatusBadRequest, "InvalidStateException", msg)
-	case cerrors.GetCode(err) == cerrors.ResourceExhausted:
-		awsjson.WriteError(w, http.StatusBadRequest, "LimitExceededException", msg)
-	default:
-		awsjson.WriteError(w, http.StatusInternalServerError, "InternalException", msg)
-	}
 }
 
 // IAMService returns the IAM service prefix of the operations this handler

@@ -17,7 +17,6 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/features/inject"
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
-	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
 
@@ -28,25 +27,22 @@ var errInjectedShape = errors.New("wrong answer to an injected error")
 // https://docs.aws.amazon.com/AWSSimpleQueueService/latest/APIReference/API_SendMessage.html
 // and CommonErrors.html.
 func TestErrorsInjected(t *testing.T) {
-	gap := &servetest.Gap{Issues: []string{"F1"}, Symptom: `status 500 InternalError`}
-
 	for _, tt := range []struct {
 		code   cerrors.Code
 		status int
 		want   string
-		gap    *servetest.Gap
 	}{
-		{cerrors.Throttled, http.StatusBadRequest, "RequestThrottled", gap},
-		{cerrors.PermissionDenied, http.StatusBadRequest, "AccessDeniedException", gap},
-		{cerrors.Unauthenticated, http.StatusBadRequest, "UnrecognizedClientException", gap},
-		{cerrors.Unavailable, http.StatusServiceUnavailable, "ServiceUnavailable", gap},
-		{cerrors.Unimplemented, http.StatusBadRequest, "AWS.SimpleQueueService.UnsupportedOperation", gap},
-		{cerrors.NotFound, http.StatusBadRequest, "AWS.SimpleQueueService.NonExistentQueue", nil},
+		{cerrors.Throttled, http.StatusBadRequest, "RequestThrottled"},
+		{cerrors.PermissionDenied, http.StatusBadRequest, "AccessDeniedException"},
+		{cerrors.Unauthenticated, http.StatusBadRequest, "UnrecognizedClientException"},
+		{cerrors.Unavailable, http.StatusServiceUnavailable, "ServiceUnavailable"},
+		{cerrors.Unimplemented, http.StatusBadRequest, "AWS.SimpleQueueService.UnsupportedOperation"},
+		{cerrors.NotFound, http.StatusBadRequest, "AWS.SimpleQueueService.NonExistentQueue"},
 	} {
 		t.Run(tt.code.String(), func(t *testing.T) {
-			servetest.Expect(t, tt.gap, tt.code.String(), func() error {
-				return injectedSend(t, tt.code, tt.status, tt.want)
-			})
+			if err := injectedSend(t, tt.code, tt.status, tt.want); err != nil {
+				t.Fatal(err)
+			}
 		})
 	}
 }
