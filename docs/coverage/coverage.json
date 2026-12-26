@@ -4839,7 +4839,7 @@
   },
   {
     "service": "cloudformation",
-    "interface": "provider-native",
+    "interface": "API",
     "operations": [
       {
         "name": "CancelUpdateStack"

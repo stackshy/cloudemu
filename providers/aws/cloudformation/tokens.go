@@ -2,7 +2,7 @@ package cloudformation
 
 import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	cfn "github.com/stackshy/cloudemu/v2/services/cloudformation"
+	cfndriver "github.com/stackshy/cloudemu/v2/services/cloudformation/driver"
 )
 
 // Actions a ClientRequestToken is recorded under.
@@ -33,8 +33,8 @@ func (sd *stackData) checkToken(token, action string) (retry bool, err error) {
 	}
 
 	if used != action {
-		return false, cfn.NewException(cfn.ExceptionTokenAlreadyExists,
-			cerrors.Newf(cerrors.FailedPrecondition, msgTokenExists, token, sd.stack.Name))
+		return false, cerrors.NewReasonf(cerrors.FailedPrecondition, cfndriver.ExceptionTokenAlreadyExists,
+			msgTokenExists, token, sd.stack.Name)
 	}
 
 	return true, nil

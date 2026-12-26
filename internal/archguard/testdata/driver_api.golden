@@ -991,6 +991,32 @@ services/clouddeploy/driver.CloudDeploy.ListPipelines(context.Context, string, s
 services/clouddeploy/driver.CloudDeploy.ListTargets(context.Context, string, string) ([]Resource, error)
 services/clouddeploy/driver.CloudDeploy.PatchPipeline(context.Context, *Config, []string) (*Resource, *Operation, error)
 services/clouddeploy/driver.CloudDeploy.PatchTarget(context.Context, *Config, []string) (*Resource, *Operation, error)
+services/cloudformation/driver.API.CancelUpdateStack(context.Context, *CancelUpdateStackInput) error
+services/cloudformation/driver.API.ContinueUpdateRollback(context.Context, *ContinueUpdateRollbackInput) error
+services/cloudformation/driver.API.CreateChangeSet(context.Context, *CreateChangeSetInput) (*ChangeSet, error)
+services/cloudformation/driver.API.CreateStack(context.Context, *CreateStackInput) (*Stack, error)
+services/cloudformation/driver.API.DeleteChangeSet(context.Context, *DeleteChangeSetInput) error
+services/cloudformation/driver.API.DeleteStack(context.Context, *DeleteStackInput) error
+services/cloudformation/driver.API.DescribeAccountLimits(context.Context, string) ([]AccountLimit, error)
+services/cloudformation/driver.API.DescribeChangeSet(context.Context, *DescribeChangeSetInput) (*ChangeSet, error)
+services/cloudformation/driver.API.DescribeStackEvents(context.Context, string) ([]StackEvent, error)
+services/cloudformation/driver.API.DescribeStackResources(context.Context, string) ([]StackResource, error)
+services/cloudformation/driver.API.DescribeStacks(context.Context, string) ([]Stack, error)
+services/cloudformation/driver.API.EstimateTemplateCost(context.Context, *EstimateTemplateCostInput) (string, error)
+services/cloudformation/driver.API.ExecuteChangeSet(context.Context, *ExecuteChangeSetInput) error
+services/cloudformation/driver.API.GetStackPolicy(context.Context, string) (string, error)
+services/cloudformation/driver.API.GetTemplate(context.Context, string) (string, error)
+services/cloudformation/driver.API.GetTemplateSummary(context.Context, *GetTemplateSummaryInput) (*TemplateSummary, error)
+services/cloudformation/driver.API.ListChangeSets(context.Context, *ListChangeSetsInput) (*ChangeSetList, error)
+services/cloudformation/driver.API.ListExports(context.Context, string) (*ExportList, error)
+services/cloudformation/driver.API.ListImports(context.Context, *ListImportsInput) (*ImportList, error)
+services/cloudformation/driver.API.ListStackResources(context.Context, string) ([]StackResource, error)
+services/cloudformation/driver.API.ListStacks(context.Context, []string) ([]StackSummary, error)
+services/cloudformation/driver.API.RollbackStack(context.Context, *RollbackStackInput) (string, error)
+services/cloudformation/driver.API.SetStackPolicy(context.Context, *SetStackPolicyInput) error
+services/cloudformation/driver.API.UpdateStack(context.Context, *UpdateStackInput) (*Stack, error)
+services/cloudformation/driver.API.UpdateTerminationProtection(context.Context, *UpdateTerminationProtectionInput) (string, error)
+services/cloudformation/driver.API.ValidateTemplate(context.Context, *ValidateTemplateInput) (*TemplateSummary, error)
 services/cloudfront/driver.CloudFront.CreateCachePolicy(context.Context, *PolicyInput) (*Policy, error)
 services/cloudfront/driver.CloudFront.CreateDistribution(context.Context, *CreateDistributionInput) (*Distribution, error)
 services/cloudfront/driver.CloudFront.CreateEntity(context.Context, string, *EntityInput) (*Entity, error)

@@ -2,7 +2,6 @@ package cloudformation
 
 import (
 	"context"
-	"errors"
 	"strings"
 	"testing"
 
@@ -10,6 +9,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	cfn "github.com/stackshy/cloudemu/v2/services/cloudformation"
+	cfndriver "github.com/stackshy/cloudemu/v2/services/cloudformation/driver"
 )
 
 // paramProv is a fake Parameter Store: names are unique, so creating a name
@@ -545,16 +545,13 @@ func TestCapabilitiesEnforced(t *testing.T) {
 			continue
 		}
 
-		var ex *cfn.ExceptionError
-		if !errors.As(err, &ex) || ex.Exception() != cfn.ExceptionInsufficientCapabilities || cerrors.Message(err) != c.want {
+		if cerrors.ReasonOf(err) != cfndriver.ExceptionInsufficientCapabilities || cerrors.Message(err) != c.want {
 			t.Fatalf("case %d: err = %v", i, err)
 		}
 	}
 
 	_, err := m.UpdateStack(ctx, &cfn.UpdateStackInput{StackName: "sc", TemplateBody: named})
-
-	var ex *cfn.ExceptionError
-	if !errors.As(err, &ex) {
+	if cerrors.ReasonOf(err) != cfndriver.ExceptionInsufficientCapabilities {
 		t.Fatalf("UpdateStack must check capabilities too, got %v", err)
 	}
 }
