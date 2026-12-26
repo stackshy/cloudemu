@@ -49,7 +49,7 @@ func readDeleteOptions(r *http.Request, route *resourceRoute) (metav1.DeleteOpti
 
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
-		return opts, badRequest("k8s api: read body: " + err.Error())
+		return opts, badRequest("read body: " + err.Error())
 	}
 
 	if len(body) == 0 {
@@ -62,7 +62,7 @@ func readDeleteOptions(r *http.Request, route *resourceRoute) (metav1.DeleteOpti
 
 	if strings.Contains(r.Header.Get("Content-Type"), "yaml") {
 		if body, err = yaml.ToJSON(body); err != nil {
-			return opts, badRequest("k8s api: decode body: " + err.Error())
+			return opts, badRequest("decode body: " + err.Error())
 		}
 	}
 
@@ -96,7 +96,7 @@ func decodeOptions(body []byte, v any) error {
 	}
 
 	if err := json.Unmarshal(body, v); err != nil {
-		return badRequest("k8s api: decode body: " + err.Error())
+		return badRequest("decode body: " + err.Error())
 	}
 
 	return nil
@@ -115,7 +115,7 @@ func queryDeleteOptions(q url.Values) (metav1.DeleteOptions, error) {
 	if v := q.Get("gracePeriodSeconds"); v != "" {
 		n, err := strconv.ParseInt(v, 10, 64)
 		if err != nil {
-			return opts, badRequest("k8s api: gracePeriodSeconds: " + err.Error())
+			return opts, badRequest("gracePeriodSeconds: " + err.Error())
 		}
 
 		opts.GracePeriodSeconds = &n
@@ -124,7 +124,7 @@ func queryDeleteOptions(q url.Values) (metav1.DeleteOptions, error) {
 	if v := q.Get("orphanDependents"); v != "" {
 		b, err := strconv.ParseBool(v)
 		if err != nil {
-			return opts, badRequest("k8s api: orphanDependents: " + err.Error())
+			return opts, badRequest("orphanDependents: " + err.Error())
 		}
 
 		opts.OrphanDependents = &b //nolint:staticcheck // SA1019: the apiserver still honors orphanDependents.

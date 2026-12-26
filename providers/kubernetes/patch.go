@@ -32,7 +32,7 @@ const (
 func patchTyped[T any](req *Request, current *T) (*T, error) {
 	curBytes, err := json.Marshal(current)
 	if err != nil {
-		return nil, badRequest("k8s api: marshal current object: " + err.Error())
+		return nil, badRequest("marshal current object: " + err.Error())
 	}
 
 	merged, err := applyPatchBytes(req.PatchType, curBytes, req.Body, current)
@@ -42,7 +42,7 @@ func patchTyped[T any](req *Request, current *T) (*T, error) {
 
 	var patched T
 	if err := json.Unmarshal(merged, &patched); err != nil {
-		return nil, badRequest("k8s api: decode patched object: " + err.Error())
+		return nil, badRequest("decode patched object: " + err.Error())
 	}
 
 	return &patched, nil
@@ -56,7 +56,7 @@ func applyPatchBytes[T any](ct string, curBytes, patch []byte, dataStruct *T) ([
 	case "", contentTypeJSON, contentTypeJSONMergePatch, contentTypeApplyPatch:
 		merged, err := mergePatch(curBytes, patch)
 		if err != nil {
-			return nil, badRequest("k8s api: apply merge patch: " + err.Error())
+			return nil, badRequest("apply merge patch: " + err.Error())
 		}
 
 		return merged, nil
@@ -64,7 +64,7 @@ func applyPatchBytes[T any](ct string, curBytes, patch []byte, dataStruct *T) ([
 	case contentTypeStrategicMerge:
 		merged, err := strategicpatch.StrategicMergePatch(curBytes, patch, dataStruct)
 		if err != nil {
-			return nil, badRequest("k8s api: apply strategic-merge patch: " + err.Error())
+			return nil, badRequest("apply strategic-merge patch: " + err.Error())
 		}
 
 		return merged, nil
@@ -72,18 +72,18 @@ func applyPatchBytes[T any](ct string, curBytes, patch []byte, dataStruct *T) ([
 	case contentTypeJSONPatch:
 		p, err := jsonpatch.DecodePatch(patch)
 		if err != nil {
-			return nil, badRequest("k8s api: decode json patch: " + err.Error())
+			return nil, badRequest("decode json patch: " + err.Error())
 		}
 
 		merged, err := p.Apply(curBytes)
 		if err != nil {
-			return nil, badRequest("k8s api: apply json patch: " + err.Error())
+			return nil, badRequest("apply json patch: " + err.Error())
 		}
 
 		return merged, nil
 
 	default:
-		return nil, badRequest("k8s api: unsupported patch content-type: " + ct)
+		return nil, badRequest("unsupported patch content-type: " + ct)
 	}
 }
 
