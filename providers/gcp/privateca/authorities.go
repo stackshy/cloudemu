@@ -42,7 +42,8 @@ func (m *Mock) PatchCertificateAuthority(_ context.Context, cfg *pcadriver.Confi
 
 // DeleteCertificateAuthority soft-deletes a certificate authority, transitioning
 // it to DELETED (recoverable via :undelete within the real grace window) rather
-// than removing it, matching real CA Service.
+// than removing it, matching real CA Service. The operation carries the deleted
+// authority.
 func (m *Mock) DeleteCertificateAuthority(_ context.Context, project, location, caPool, id string) (
 	*pcadriver.Operation, error,
 ) {
@@ -64,7 +65,13 @@ func (m *Mock) DeleteCertificateAuthority(_ context.Context, project, location, 
 	r.UpdateTime = m.opts.Clock.Now().UTC()
 	m.authorities.Set(key, r)
 
-	return m.newOp(project, location, "delete", key), nil
+	op := m.newOp(project, location, "delete", key)
+	op.Resource = &r
+	m.operations.Set(op.Name, cloneOperation(op))
+
+	out := cloneOperation(op)
+
+	return &out, nil
 }
 
 // EnableCertificateAuthority transitions a DISABLED or STAGED CA to ENABLED.

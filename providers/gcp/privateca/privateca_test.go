@@ -223,6 +223,63 @@ func TestSubordinateCAActivateAndUndelete(t *testing.T) {
 	}
 }
 
+// TestDeleteAuthorityOperationKeepsDeletedAuthority: the delete operation holds
+// the authority as the delete left it. A later undelete, a caller that changes
+// its copy, and a snapshot round trip do not alter that record.
+func TestDeleteAuthorityOperationKeepsDeletedAuthority(t *testing.T) {
+	m := newMock(t)
+	ctx := context.Background()
+	mustCreatePool(t, m, "pool")
+
+	if _, _, err := m.CreateCertificateAuthority(ctx, &pcadriver.Config{
+		Project: "p", Location: "us-central1", CaPool: "pool", ID: "root",
+		Fields: rawFields(map[string]string{"type": "SELF_SIGNED"}),
+	}); err != nil {
+		t.Fatalf("CreateCertificateAuthority: %v", err)
+	}
+
+	op, err := m.DeleteCertificateAuthority(ctx, "p", "us-central1", "pool", "root")
+	if err != nil {
+		t.Fatalf("DeleteCertificateAuthority: %v", err)
+	}
+
+	if op.Resource == nil || op.Resource.ID != "root" || caField(t, op.Resource, "state") != stateDeleted {
+		t.Fatalf("delete operation resource = %+v, want root in state DELETED", op.Resource)
+	}
+
+	op.Resource.Fields["state"] = json.RawMessage(`"CHANGED"`)
+
+	if _, _, err := m.UndeleteCertificateAuthority(ctx, "p", "us-central1", "pool", "root"); err != nil {
+		t.Fatalf("Undelete: %v", err)
+	}
+
+	snap, err := m.Snapshot(ctx, false)
+	if err != nil {
+		t.Fatalf("Snapshot: %v", err)
+	}
+
+	restored := newMock(t)
+	if err := restored.Restore(ctx, snap); err != nil {
+		t.Fatalf("Restore: %v", err)
+	}
+
+	for name, mock := range map[string]*Mock{"original": m, "restored": restored} {
+		// The second poll reads what the first caller changed only if the record is shared.
+		for range 2 {
+			polled, err := mock.GetOperation(ctx, op.Name)
+			if err != nil || polled.Resource == nil {
+				t.Fatalf("%s GetOperation = %+v, %v, want the deleted authority", name, polled, err)
+			}
+
+			if got := caField(t, polled.Resource, "state"); got != stateDeleted {
+				t.Errorf("%s operation state = %q, want DELETED", name, got)
+			}
+
+			polled.Resource.Fields["state"] = json.RawMessage(`"CHANGED"`)
+		}
+	}
+}
+
 func TestCreateCAInMissingPoolIsNotFound(t *testing.T) {
 	m := newMock(t)
 

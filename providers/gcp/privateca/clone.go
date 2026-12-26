@@ -16,6 +16,18 @@ func cloneResource(r *pcadriver.Resource) pcadriver.Resource {
 	return out
 }
 
+// cloneOperation returns a deep copy of op, including the resource it carries.
+func cloneOperation(op *pcadriver.Operation) pcadriver.Operation {
+	out := *op
+
+	if op.Resource != nil {
+		res := cloneResource(op.Resource)
+		out.Resource = &res
+	}
+
+	return out
+}
+
 // cloneRawMap deep-copies an opaque body passthrough map, copying each
 // json.RawMessage's bytes so a mutation of one never aliases the stored copy.
 func cloneRawMap(in map[string]json.RawMessage) map[string]json.RawMessage {

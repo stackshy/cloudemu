@@ -75,6 +75,10 @@ type Operation struct {
 	TargetName string    // the resource the operation acted on
 	Type       string    // create | update | delete | enable | disable | undelete | activate
 	CreateTime time.Time // when the operation ran; it finished at the same moment
+	// Resource is the certificate authority a certificateAuthorities delete
+	// soft-deleted, which is that operation's result. It is nil for every other
+	// operation.
+	Resource *Resource
 }
 
 // PrivateCA is the control-plane interface a provider implements. The four

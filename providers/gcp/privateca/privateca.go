@@ -343,7 +343,7 @@ func (m *Mock) GetOperation(_ context.Context, name string) (*pcadriver.Operatio
 		return &pcadriver.Operation{Name: name, Done: true}, nil
 	}
 
-	out := op
+	out := cloneOperation(&op)
 
 	return &out, nil
 }

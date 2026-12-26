@@ -217,7 +217,9 @@ func (h *Handler) lroPatch(ctx context.Context, coll string, cfg *pcadriver.Conf
 
 // deleteResource handles DELETE .../{collection}/{id}. Certificates cannot be
 // deleted in the real API (they expire or are revoked), so a delete there is
-// rejected. The others return a completed LRO with an empty response.
+// rejected. The others return a completed LRO: a certificate authority's carries
+// the soft-deleted authority, a CA pool's and a certificate template's
+// google.protobuf.Empty.
 func (h *Handler) deleteResource(w http.ResponseWriter, r *http.Request, rt *route) {
 	if rt.coll == certificatesColl {
 		gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed",
@@ -236,7 +238,31 @@ func (h *Handler) deleteResource(w http.ResponseWriter, r *http.Request, rt *rou
 		h.iam.Delete(iamName(rt))
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op, opmeta.Empty()))
+	resp, err := recordedResponse(op)
+	if err != nil {
+		gcprest.WriteError(w, http.StatusInternalServerError, "internalError", err.Error())
+		return
+	}
+
+	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op, resp))
+}
+
+// recordedResponse returns the response that op alone determines: the
+// CertificateAuthority a certificateAuthorities delete carries,
+// google.protobuf.Empty for any other delete, and nil for the other types.
+func recordedResponse(op *pcadriver.Operation) (json.RawMessage, error) {
+	if op.Resource == nil {
+		return opmeta.PolledResponse(op.Type), nil
+	}
+
+	m := metas()[authoritiesColl]
+
+	raw, err := m.toResourceJSON(op.Resource)
+	if err != nil {
+		return nil, err
+	}
+
+	return m.responseAny(raw), nil
 }
 
 // driverDelete dispatches a delete to the collection's driver method.
@@ -268,8 +294,14 @@ func (h *Handler) serveOperation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	resp, err := recordedResponse(op)
+	if err != nil {
+		gcprest.WriteError(w, http.StatusInternalServerError, "internalError", err.Error())
+		return
+	}
+
 	gcprest.WriteJSON(w, http.StatusOK, operationJSON{
-		Name: op.Name, Done: true, Metadata: operationMetadata(op), Response: opmeta.PolledResponse(op.Type),
+		Name: op.Name, Done: true, Metadata: operationMetadata(op), Response: resp,
 	})
 }
 

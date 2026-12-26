@@ -88,9 +88,10 @@ func NewRegistry() *Registry {
 }
 
 // Register records a completed operation under its resource name together with
-// the typed response a poller reads off the done operation (nil for operations
-// whose result is empty, e.g. deletes). A nil registry is a no-op, so a service
-// wired without the shared poller (a standalone package server) is unaffected.
+// the typed response a poller reads off the done operation. A method that returns
+// no data, such as most deletes, registers google.protobuf.Empty; nil leaves the
+// response out of the poll. A nil registry is a no-op, so a service wired without
+// the shared poller (a standalone package server) is unaffected.
 func (r *Registry) Register(name string, response any) {
 	if r == nil {
 		return
