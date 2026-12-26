@@ -74,7 +74,7 @@ func (h *Handler) serveSiteSubResource(w http.ResponseWriter, r *http.Request, r
 //
 //nolint:gocritic // rp travels the dispatch chain once per request.
 func (*Handler) serveSiteState(
-	w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store azureFunctionApps, state string,
+	w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store sdrv.FunctionApps, state string,
 ) {
 	if r.Method != http.MethodPost {
 		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "start/stop requires POST")
@@ -90,7 +90,7 @@ func (*Handler) serveSiteState(
 }
 
 //nolint:gocritic // rp travels the dispatch chain once per request.
-func listAppSettings(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store azureFunctionApps) {
+func listAppSettings(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store sdrv.FunctionApps) {
 	meta, err := store.GetSiteMeta(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
@@ -116,7 +116,7 @@ func listAppSettings(w http.ResponseWriter, r *http.Request, rp azurearm.Resourc
 // entire settings map (not a merge) and echoes it back in the response.
 //
 //nolint:gocritic // rp travels the dispatch chain once per request.
-func updateAppSettings(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store azureFunctionApps) {
+func updateAppSettings(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store sdrv.FunctionApps) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxControlBytes)
 
 	var req stringDictionary
@@ -142,7 +142,7 @@ func updateAppSettings(w http.ResponseWriter, r *http.Request, rp azurearm.Resou
 
 //nolint:gocritic // rp travels the dispatch chain once per request.
 func (*Handler) serveHostKeys(
-	w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store azureFunctionApps,
+	w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store sdrv.FunctionApps,
 ) {
 	if rp.SubResourceName != hostNameDefault || rp.SubResourceAction != actionListKeys || r.Method != http.MethodPost {
 		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "unsupported host route")

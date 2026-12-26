@@ -14,7 +14,7 @@ import (
 //
 //nolint:gocritic // rp travels the dispatch chain once per request.
 func (*Handler) serveFunctions(
-	w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store azureFunctionApps,
+	w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store sdrv.FunctionApps,
 ) {
 	switch {
 	case rp.SubResourceName == "":
@@ -30,7 +30,7 @@ func (*Handler) serveFunctions(
 
 //nolint:gocritic // rp travels the dispatch chain once per request.
 func serveFunctionResource(
-	w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store azureFunctionApps,
+	w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store sdrv.FunctionApps,
 ) {
 	switch r.Method {
 	case http.MethodGet:
@@ -45,7 +45,7 @@ func serveFunctionResource(
 }
 
 //nolint:gocritic // rp travels the dispatch chain once per request.
-func listFunctions(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store azureFunctionApps) {
+func listFunctions(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store sdrv.FunctionApps) {
 	if r.Method != http.MethodGet {
 		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
 		return
@@ -66,7 +66,7 @@ func listFunctions(w http.ResponseWriter, r *http.Request, rp azurearm.ResourceP
 }
 
 //nolint:gocritic // rp travels the dispatch chain once per request.
-func getFunction(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store azureFunctionApps) {
+func getFunction(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store sdrv.FunctionApps) {
 	fn, err := store.GetSiteFunction(r.Context(), rp.ResourceName, rp.SubResourceName)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
@@ -77,7 +77,7 @@ func getFunction(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePat
 }
 
 //nolint:gocritic // rp travels the dispatch chain once per request.
-func createFunction(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store azureFunctionApps) {
+func createFunction(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store sdrv.FunctionApps) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxControlBytes)
 
 	var req createFunctionRequest
@@ -108,7 +108,7 @@ func createFunction(w http.ResponseWriter, r *http.Request, rp azurearm.Resource
 }
 
 //nolint:gocritic // rp travels the dispatch chain once per request.
-func deleteFunction(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store azureFunctionApps) {
+func deleteFunction(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store sdrv.FunctionApps) {
 	if err := store.DeleteSiteFunction(r.Context(), rp.ResourceName, rp.SubResourceName); err != nil {
 		azurearm.WriteCErr(w, err)
 		return
@@ -118,7 +118,7 @@ func deleteFunction(w http.ResponseWriter, r *http.Request, rp azurearm.Resource
 }
 
 //nolint:gocritic // rp travels the dispatch chain once per request.
-func listFunctionKeys(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store azureFunctionApps) {
+func listFunctionKeys(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store sdrv.FunctionApps) {
 	if r.Method != http.MethodPost {
 		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "listkeys requires POST")
 		return

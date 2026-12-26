@@ -31,7 +31,7 @@ type publishingPolicyProps struct {
 // [/{ftp|scm}]: GET and PUT of the basic-auth allow flag, which defaults to true.
 //
 //nolint:gocritic // rp travels the dispatch chain once per request.
-func servePublishingPolicies(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store azureFunctionApps) {
+func servePublishingPolicies(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store sdrv.FunctionApps) {
 	kind := strings.ToLower(rp.SubResourceName)
 
 	meta, err := store.GetSiteMeta(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName)
@@ -61,7 +61,7 @@ func servePublishingPolicies(w http.ResponseWriter, r *http.Request, rp azurearm
 
 //nolint:gocritic // rp travels the dispatch chain once per request.
 func putPublishingPolicy(
-	w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store azureFunctionApps, kind string,
+	w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store sdrv.FunctionApps, kind string,
 ) {
 	var req publishingPolicy
 	if !azurearm.DecodeJSON(w, r, &req) {

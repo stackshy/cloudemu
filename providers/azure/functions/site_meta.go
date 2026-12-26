@@ -165,7 +165,7 @@ func (m *Mock) UpsertSiteMeta(_ context.Context, in SiteMeta) (*SiteMeta, error)
 	defer m.sitesMu.Unlock()
 
 	if cur, ok := m.sites.Get(in.Name); ok {
-		if !cur.inScope(in.Subscription, in.ResourceGroup) {
+		if !siteInScope(cur, in.Subscription, in.ResourceGroup) {
 			return nil, siteNameTakenErr(in.Name)
 		}
 
@@ -391,10 +391,12 @@ func (m *Mock) SiteNameOwnedElsewhere(_ context.Context, subscription, resourceG
 
 	meta, ok := m.sites.Get(name)
 
-	return ok && !meta.inScope(subscription, resourceGroup)
+	return ok && !siteInScope(meta, subscription, resourceGroup)
 }
 
-func (s *SiteMeta) inScope(subscription, resourceGroup string) bool {
+// siteInScope reports whether a site belongs to the subscription and resource
+// group.
+func siteInScope(s *SiteMeta, subscription, resourceGroup string) bool {
 	return s.Subscription == subscription && strings.EqualFold(s.ResourceGroup, resourceGroup)
 }
 

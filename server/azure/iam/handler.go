@@ -19,9 +19,7 @@
 //
 // RoleDefinitions back through iamdriver.AzureRoleDefinitions, which owns the
 // built-in roles, the write rules and the times. RoleAssignments back through
-// the Azure IAM mock's RoleAssignment* methods (see Driver below): Azure's
-// RoleAssignment shape (principal + role + scope) does not map onto the
-// AWS-shaped driver interface, so those methods live on the concrete mock.
+// iamdriver.AzureRoleAssignments.
 package iam
 
 import (
@@ -35,19 +33,11 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
-// Driver is what this handler needs from its backing IAM mock: the role
-// definition capability plus the role assignment methods, which no driver
-// interface has yet. The only production implementation is
-// *azureiam.Mock (providers/azure/iam), which persists role assignments
-// alongside every other IAM state so they survive a snapshot/restore.
+// Driver is what this handler needs from its IAM backend: Azure role
+// definitions and role assignments. providers/azure/iam implements it.
 type Driver interface {
 	iamdriver.AzureRoleDefinitions
-
-	PutRoleAssignment(ctx context.Context, cfg *azureiam.RoleAssignmentConfig) (*azureiam.RoleAssignmentInfo, bool, error)
-	GetRoleAssignment(ctx context.Context, id string) (*azureiam.RoleAssignmentInfo, error)
-	DeleteRoleAssignment(ctx context.Context, id string) (*azureiam.RoleAssignmentInfo, error)
-	ListRoleAssignments(ctx context.Context) ([]azureiam.RoleAssignmentInfo, error)
-	PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error
+	iamdriver.AzureRoleAssignments
 }
 
 // PurgeResourceGroup deletes every role assignment scoped at or under

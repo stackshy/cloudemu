@@ -75,7 +75,7 @@ func (m *Mock) mutateSite(subscription, resourceGroup, name string, fn func(*Sit
 	defer m.sitesMu.Unlock()
 
 	cur, ok := m.sites.Get(name)
-	if !ok || !cur.inScope(subscription, resourceGroup) {
+	if !ok || !siteInScope(cur, subscription, resourceGroup) {
 		return nil, cerrors.Newf(cerrors.NotFound, "site %s not found", name)
 	}
 
