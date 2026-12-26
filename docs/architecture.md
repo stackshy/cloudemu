@@ -175,7 +175,7 @@ The architecture audit found the issues below. `internal/servetest` parses this 
 | A3 | open | - | WS2-37 | Counters restart after restore |
 | A4 | open | - | WS2-38 | Cosmos TTL never expires after restore |
 | A5 | open | - | WS2-36 | Databricks data shared by every workspace |
-| A6 | open | - | WS2-43 | Uploads in progress dropped |
+| A6 | open | - | WS2-42 | Uploads in progress dropped |
 | A7 | open | - | WS2-40 | STS and GCP OAuth credentials die on restart |
 | A8 | open | - | WS2-20 | Savings Plans per region |
 | A9 | open | - | WS3-35 | Handler-held data missing from resource lists |
@@ -413,6 +413,8 @@ Behaviour this PR changes on purpose, for the release notes. The commit that mak
 - Go library: `server/azure.Drivers.ScopeTags` is the `ScopeTagStore` interface and `server/gcp.Drivers.GKE` the `gke.Backend` interface; `server/azure/tags.New`, `server/gcp/gke.New` and `server/aws/savingsplans.New` take interfaces. Each accepts the provider's API or the raw mock (WS4-02c).
 - Go library: `server/aws.Drivers` gains `Authorizer`, the IAM backend of the `--enforce-auth` gate. Nil uses `IAM` (WS4-02c).
 - Go library: the 20 `chaos.Wrap*` functions are gone. Pass the engine to the provider with `config.WithInterceptors(engine)`: it covers every driver call that can fail, not the subset each wrapper listed, so an outage also fails calls the wrappers let through. `chaos.New` panics without a clock instead of using the real one. A custom `Scenario` implements `EffectOn(now, *config.Call)`, and `Engine.Check` takes a `*config.Call`. `Throttle` is a token bucket that refills continuously; it used to reset at each full second. A batch of DNS record changes is one `ApplyRecordChanges` (or Cloud DNS `ApplyChange`) call; a fault on `CreateRecord`, `UpdateRecord` or `DeleteRecord` no longer reaches it (WS4-05).
+- Go library: `server.Server.Register` and `Server.Handlers` are gone, and `server.New` takes the gates and every handler and returns an error. Build a server with `server.New(server.Gates{Cloud: "aws"}, handlers...)`, or with `server.MustNew`, which panics instead (WS3-20a).
+- Go library: `Kubeconfig` of the ROSA cluster service (`OCM`) takes a `context.Context` first, so a request for cluster credentials runs the interceptors like every other cluster call (WS4-03a).
 - Wire: a page token of a Cosmos DB query (one without ORDER BY, DISTINCT, TOP, OFFSET or an aggregate), of a Firestore `ListDocuments` without `orderBy` and of an OCI NoSQL query names the last item of its page, so an item written or deleted between two pages no longer makes the next page skip or repeat one. A token the emulator did not issue answers 400; Cosmos DB and OCI NoSQL used to start over (WS4-36).
 - Go library: `Query` of the Cosmos DB, Firestore and OCI NoSQL mocks matches the partition value by type, as DynamoDB does: the string `"5"` no longer finds an item whose key is the number 5, unless the OCI table declares the column numeric. `ExclusiveStartKey` may name an item that is gone. The OCI NoSQL mock's `QueryOCI` takes a page token and also returns the next one. `PageOrdered`, `PageByKey` and `SortByFields` of the database driver package are gone (WS4-36).
 - Internal: `memstore` `Update`, `UpdateOrDelete` and `Mutate` give the callback a clone when the stored type is a `Cloner` (the types in `internal/clonegen/types.txt`), so a write through a value from `Get` is lost at the next update; `TestGuardCloneStoresNoWriteThroughGet` fails such a write (WS4-20).

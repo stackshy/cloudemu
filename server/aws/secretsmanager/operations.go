@@ -496,7 +496,7 @@ func (h *Handler) listSecretVersionIDs(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Only the current version carries AWSCURRENT and only the immediately
-	// superseded one carries AWSPREVIOUS; older versions are deprecated (no
+	// superseded one carries AWSPREVIOUS; earlier versions are deprecated (no
 	// staging labels) and are omitted unless IncludeDeprecated is set.
 	stageMap := h.versionStages(r, name)
 
