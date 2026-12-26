@@ -184,7 +184,7 @@ func writeCreateSGErr(w http.ResponseWriter, err error) {
 	}
 
 	if cerrors.IsAlreadyExists(err) {
-		awsquery.WriteEC2Error(w, http.StatusBadRequest, "InvalidGroup.Duplicate", cerrors.Message(err))
+		writeErr(w, cerrors.NewReason(cerrors.AlreadyExists, "InvalidGroup.Duplicate", cerrors.Message(err)))
 		return
 	}
 
@@ -207,7 +207,7 @@ func (h *Handler) deleteSecurityGroup(w http.ResponseWriter, r *http.Request) {
 		// appears only in this case (the in-use/referenced case says "is in
 		// use by", not "cannot be deleted").
 		if cerrors.IsFailedPrecondition(err) && strings.Contains(err.Error(), "cannot be deleted") {
-			awsquery.WriteEC2Error(w, http.StatusBadRequest, "Client.CannotDelete", cerrors.Message(err))
+			writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "Client.CannotDelete", cerrors.Message(err)))
 			return
 		}
 
@@ -558,8 +558,7 @@ func (h *Handler) applyRules(w http.ResponseWriter, r *http.Request, spec ruleAp
 	}
 
 	if spec.existing != nil && h.hasDuplicateRule(r.Context(), groupID, rules, spec.existing) {
-		awsquery.WriteEC2Error(w, http.StatusBadRequest, "InvalidPermission.Duplicate",
-			"the specified rule already exists")
+		writeErr(w, cerrors.NewReason(cerrors.AlreadyExists, "InvalidPermission.Duplicate", "the specified rule already exists"))
 		return
 	}
 
@@ -1073,7 +1072,7 @@ func writeSimpleSGResponse(w http.ResponseWriter, rootName string) {
 func writeSGErr(w http.ResponseWriter, err error) {
 	var missing *missingParamError
 	if errors.As(err, &missing) {
-		awsquery.WriteEC2Error(w, http.StatusBadRequest, "MissingParameter", missing.Error())
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "MissingParameter", missing.Error()))
 		return
 	}
 
@@ -1370,7 +1369,7 @@ func parseRuleDescriptions(form url.Values) []ruleDescription {
 // group-level SG error mapping for everything else.
 func writeSGRuleErr(w http.ResponseWriter, err error) {
 	if cerrors.IsNotFound(err) && strings.Contains(err.Error(), "rule") {
-		awsquery.WriteEC2Error(w, http.StatusBadRequest, "InvalidSecurityGroupRuleId.NotFound", cerrors.Message(err))
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "InvalidSecurityGroupRuleId.NotFound", cerrors.Message(err)))
 		return
 	}
 

@@ -3,8 +3,8 @@ package ec2
 import (
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsauthz"
-	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 )
 
 // autoScalingService is the IAM prefix of the Auto Scaling actions this
@@ -34,10 +34,9 @@ func (h *Handler) IAMChecks(r *http.Request, _ awsauthz.Scope) ([]awsauthz.Check
 func (*Handler) WriteAccessDenied(w http.ResponseWriter, r *http.Request, msg string) {
 	// The gate hands over the request IAMChecks already parsed.
 	if r.Form != nil && autoScalingRoutes[r.Form.Get("Action")] != nil {
-		awsquery.WriteEC2Error(w, http.StatusForbidden, "AccessDenied", msg)
+		writeErr(w, cerrors.NewReason(cerrors.PermissionDenied, "AccessDenied", msg))
 		return
 	}
 
-	awsquery.WriteEC2Error(w, http.StatusForbidden, "UnauthorizedOperation",
-		"You are not authorized to perform this operation. "+msg)
+	writeErr(w, cerrors.New(cerrors.PermissionDenied, "You are not authorized to perform this operation. "+msg))
 }

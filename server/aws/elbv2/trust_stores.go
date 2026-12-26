@@ -132,7 +132,7 @@ func (h *Handler) createTrustStore(w http.ResponseWriter, r *http.Request) {
 
 	form := r.Form
 	if dup := duplicateTagKey(form, "Tags.member"); dup != "" {
-		writeCoded(w, "DuplicateTagKeys", "Tag key '"+dup+"' was specified more than once")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, codeDuplicateTagKeys, "Tag key '"+dup+"' was specified more than once"))
 		return
 	}
 
@@ -498,11 +498,6 @@ func pageSizeOrErr(w http.ResponseWriter, r *http.Request) (int, bool) {
 	}
 
 	return n, true
-}
-
-// writeCoded writes an ELBv2 error with an explicit code (HTTP 400).
-func writeCoded(w http.ResponseWriter, code, msg string) {
-	awsquery.WriteQueryError(w, Namespace, http.StatusBadRequest, code, msg)
 }
 
 // duplicateTagKey returns a tag key that appears more than once, or "".

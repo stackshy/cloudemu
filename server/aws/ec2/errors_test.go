@@ -348,133 +348,134 @@ func TestErrorsGolden(t *testing.T) {
 		new(Handler).WriteAccessDenied(w, r, servetest.ErrorGoldenMessage)
 	})
 	pair("awsquery.WriteErrorResponse 400 http://autoscaling.amazonaws.com/doc/2011-01-01/ Sender InvalidAction", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteErrorResponse(w, 400, "http://autoscaling.amazonaws.com/doc/2011-01-01/", "Sender", "InvalidAction", servetest.ErrorGoldenMessage)
+		writeASGErr(w, cerrors.New(cerrors.Unimplemented, servetest.ErrorGoldenMessage))
 	})
 	pair("awsquery.WriteEC2Error 400 Client.CannotDelete", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteEC2Error(w, 400, "Client.CannotDelete", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "Client.CannotDelete", servetest.ErrorGoldenMessage))
 	})
 	pair("awsquery.WriteEC2Error 400 IncorrectInstanceState", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteEC2Error(w, 400, "IncorrectInstanceState", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.FailedPrecondition, servetest.ErrorGoldenMessage))
 	})
 	pair("awsquery.WriteEC2Error 400 InvalidAMIName.Duplicate", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteEC2Error(w, 400, "InvalidAMIName.Duplicate", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.AlreadyExists, "InvalidAMIName.Duplicate", servetest.ErrorGoldenMessage))
 	})
 	pair("awsquery.WriteEC2Error 400 InvalidAction", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteEC2Error(w, 400, "InvalidAction", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.Unimplemented, servetest.ErrorGoldenMessage))
 	})
 	pair("awsquery.WriteEC2Error 400 InvalidAllocationID.NotFound", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteEC2Error(w, 400, "InvalidAllocationID.NotFound", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "InvalidAllocationID.NotFound", servetest.ErrorGoldenMessage))
 	})
 	pair("awsquery.WriteEC2Error 400 InvalidAttachment.NotFound", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteEC2Error(w, 400, "InvalidAttachment.NotFound", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "InvalidAttachment.NotFound", servetest.ErrorGoldenMessage))
 	})
 	pair("awsquery.WriteEC2Error 400 InvalidGroup.Duplicate", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteEC2Error(w, 400, "InvalidGroup.Duplicate", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.AlreadyExists, "InvalidGroup.Duplicate", servetest.ErrorGoldenMessage))
 	})
 	pair("awsquery.WriteEC2Error 400 InvalidInstanceID.NotFound", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteEC2Error(w, 400, "InvalidInstanceID.NotFound", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "InvalidInstanceID.NotFound", servetest.ErrorGoldenMessage))
 	})
 	pair("awsquery.WriteEC2Error 400 InvalidInstanceType", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteEC2Error(w, 400, "InvalidInstanceType", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidInstanceType", servetest.ErrorGoldenMessage))
 	})
 	pair("awsquery.WriteEC2Error 400 InvalidKeyPair.Duplicate", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteEC2Error(w, 400, "InvalidKeyPair.Duplicate", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.AlreadyExists, "InvalidKeyPair.Duplicate", servetest.ErrorGoldenMessage))
 	})
 	pair("awsquery.WriteEC2Error 400 InvalidLaunchTemplateName.AlreadyExistsException", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteEC2Error(w, 400, "InvalidLaunchTemplateName.AlreadyExistsException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.AlreadyExists, "InvalidLaunchTemplateName.AlreadyExistsException",
+			servetest.ErrorGoldenMessage))
 	})
 	pair("awsquery.WriteEC2Error 400 InvalidNetworkAclEntry.NotFound", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteEC2Error(w, 400, "InvalidNetworkAclEntry.NotFound", servetest.ErrorGoldenMessage)
+		writeErrWithNotFound(w, cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage), "InvalidNetworkAclEntry.NotFound", "DependencyViolation")
 	})
 	pair("awsquery.WriteEC2Error 400 InvalidNetworkAclID.NotFound", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteEC2Error(w, 400, "InvalidNetworkAclID.NotFound", servetest.ErrorGoldenMessage)
+		writeNetworkACLErr(w, cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage))
 	})
 	pair("awsquery.WriteEC2Error 400 InvalidNetworkInterface.InUse", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteEC2Error(w, 400, "InvalidNetworkInterface.InUse", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "InvalidNetworkInterface.InUse", servetest.ErrorGoldenMessage))
 	})
 	pair("awsquery.WriteEC2Error 400 InvalidNetworkInterfaceID.NotFound", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteEC2Error(w, 400, "InvalidNetworkInterfaceID.NotFound", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "InvalidNetworkInterfaceID.NotFound", servetest.ErrorGoldenMessage))
 	})
 	pair("awsquery.WriteEC2Error 400 InvalidParameterCombination", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteEC2Error(w, 400, "InvalidParameterCombination", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidParameterCombination", servetest.ErrorGoldenMessage))
 	})
 	pair("awsquery.WriteEC2Error 400 InvalidParameterValue", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteEC2Error(w, 400, "InvalidParameterValue", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage))
 	})
 	pair("awsquery.WriteEC2Error 400 InvalidPermission.Duplicate", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteEC2Error(w, 400, "InvalidPermission.Duplicate", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.AlreadyExists, "InvalidPermission.Duplicate", servetest.ErrorGoldenMessage))
 	})
 	pair("awsquery.WriteEC2Error 400 InvalidPlacementGroup.Duplicate", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteEC2Error(w, 400, "InvalidPlacementGroup.Duplicate", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.AlreadyExists, "InvalidPlacementGroup.Duplicate", servetest.ErrorGoldenMessage))
 	})
 	pair("awsquery.WriteEC2Error 400 InvalidRequest", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteEC2Error(w, 400, "InvalidRequest", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidRequest", servetest.ErrorGoldenMessage))
 	})
 	pair("awsquery.WriteEC2Error 400 InvalidRoute.NotFound", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteEC2Error(w, 400, "InvalidRoute.NotFound", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "InvalidRoute.NotFound", servetest.ErrorGoldenMessage))
 	})
 	pair("awsquery.WriteEC2Error 400 InvalidRouteTableID.NotFound", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteEC2Error(w, 400, "InvalidRouteTableID.NotFound", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "InvalidRouteTableID.NotFound", servetest.ErrorGoldenMessage))
 	})
 	pair("awsquery.WriteEC2Error 400 InvalidSecurityGroupRuleId.NotFound", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteEC2Error(w, 400, "InvalidSecurityGroupRuleId.NotFound", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "InvalidSecurityGroupRuleId.NotFound", servetest.ErrorGoldenMessage))
 	})
 	pair("awsquery.WriteEC2Error 400 InvalidSnapshot.InUse", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteEC2Error(w, 400, "InvalidSnapshot.InUse", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "InvalidSnapshot.InUse", servetest.ErrorGoldenMessage))
 	})
 	pair("awsquery.WriteEC2Error 400 InvalidSubnet.Conflict", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteEC2Error(w, 400, "InvalidSubnet.Conflict", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "InvalidSubnet.Conflict", servetest.ErrorGoldenMessage))
 	})
 	pair("awsquery.WriteEC2Error 400 InvalidSubnet.Range", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteEC2Error(w, 400, "InvalidSubnet.Range", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidSubnet.Range", servetest.ErrorGoldenMessage))
 	})
 	pair("awsquery.WriteEC2Error 400 InvalidSubnetID.NotFound", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteEC2Error(w, 400, "InvalidSubnetID.NotFound", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "InvalidSubnetID.NotFound", servetest.ErrorGoldenMessage))
 	})
 	pair("awsquery.WriteEC2Error 400 InvalidVolume.ZoneMismatch", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteEC2Error(w, 400, "InvalidVolume.ZoneMismatch", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "InvalidVolume.ZoneMismatch", servetest.ErrorGoldenMessage))
 	})
 	pair("awsquery.WriteEC2Error 400 InvalidVpcID.NotFound", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteEC2Error(w, 400, "InvalidVpcID.NotFound", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "InvalidVpcID.NotFound", servetest.ErrorGoldenMessage))
 	})
 	pair("awsquery.WriteEC2Error 400 InvalidVpcRange", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteEC2Error(w, 400, "InvalidVpcRange", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidVpcRange", servetest.ErrorGoldenMessage))
 	})
 	pair("awsquery.WriteEC2Error 400 MissingParameter", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteEC2Error(w, 400, "MissingParameter", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "MissingParameter", servetest.ErrorGoldenMessage))
 	})
 	pair("awsquery.WriteEC2Error 400 NetworkAclEntryAlreadyExists", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteEC2Error(w, 400, "NetworkAclEntryAlreadyExists", servetest.ErrorGoldenMessage)
+		writeNetworkACLEntryErr(w, cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage))
 	})
 	pair("awsquery.WriteEC2Error 400 OperationNotPermitted", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteEC2Error(w, 400, "OperationNotPermitted", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "OperationNotPermitted", servetest.ErrorGoldenMessage))
 	})
 	pair("awsquery.WriteEC2Error 400 Resource.AlreadyAssociated", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteEC2Error(w, 400, "Resource.AlreadyAssociated", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "Resource.AlreadyAssociated", servetest.ErrorGoldenMessage))
 	})
 	pair("awsquery.WriteEC2Error 400 ResourceAlreadyExists", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteEC2Error(w, 400, "ResourceAlreadyExists", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage))
 	})
 	pair("awsquery.WriteEC2Error 400 RouteAlreadyExists", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteEC2Error(w, 400, "RouteAlreadyExists", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.AlreadyExists, "RouteAlreadyExists", servetest.ErrorGoldenMessage))
 	})
 	pair("awsquery.WriteEC2Error 400 TagLimitExceeded", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteEC2Error(w, 400, "TagLimitExceeded", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.ResourceExhausted, "TagLimitExceeded", servetest.ErrorGoldenMessage))
 	})
 	pair("awsquery.WriteEC2Error 400 ValidationError", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteEC2Error(w, 400, "ValidationError", servetest.ErrorGoldenMessage)
+		awsquery.WriteEC2CErr(w, asgErrorTable(), cerrors.NewReason(cerrors.InvalidArgument, "ValidationError", servetest.ErrorGoldenMessage))
 	})
 	pair("awsquery.WriteEC2Error 400 VolumeInUse", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteEC2Error(w, 400, "VolumeInUse", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "VolumeInUse", servetest.ErrorGoldenMessage))
 	})
 	pair("awsquery.WriteEC2Error 403 AccessDenied", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteEC2Error(w, 403, "AccessDenied", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.PermissionDenied, "AccessDenied", servetest.ErrorGoldenMessage))
 	})
 	pair("awsquery.WriteEC2Error 403 UnauthorizedOperation", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteEC2Error(w, 403, "UnauthorizedOperation", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.PermissionDenied, servetest.ErrorGoldenMessage))
 	})
 	pair("awsquery.WriteEC2Error 500 InternalError", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteEC2Error(w, 500, "InternalError", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.Internal, servetest.ErrorGoldenMessage))
 	})
 	pair("writeUnsupportedENI", func(w http.ResponseWriter, r *http.Request) { writeUnsupportedENI(w) })
 

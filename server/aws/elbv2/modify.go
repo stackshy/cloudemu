@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strconv"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 )
@@ -14,8 +15,7 @@ import (
 // extension interface an operation needs. It maps to a generic ELBv2 error so
 // the SDK sees a real API error rather than a silent success.
 func writeUnsupported(w http.ResponseWriter, op string) {
-	awsquery.WriteQueryError(w, Namespace, http.StatusBadRequest,
-		"UnsupportedProtocol", "operation not supported by this backend: "+op)
+	writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, codeUnsupportedProtocol, "operation not supported by this backend: "+op))
 }
 
 // --- ModifyListener ---
