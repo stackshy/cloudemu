@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/recursionguard"
 	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
@@ -62,24 +63,40 @@ type runSet struct {
 	// generation handed out.
 	live    map[uint64]*runHandle
 	lastGen uint64
+
+	// tasks are the callback and activity tasks the live runs wait on. The
+	// mock's tasksMu guards them, not mu.
+	tasks liveTasks
+}
+
+// liveTasks are the open tasks by token, and the ones no worker took yet by
+// activity ARN. A run closes its task when it ends, so they never outlive it.
+type liveTasks struct {
+	pending map[string]*pendingTask
+	queued  map[string][]*pendingTask
 }
 
 // runGroup is the runs one Close or Restore stops together: every run's
-// context derives from ctx and wg tracks the goroutines.
+// context derives from ctx, wg counts the runs, inline ones included, and
+// loops owns the interpreter goroutines.
 type runGroup struct {
 	ctx    context.Context
 	cancel context.CancelCauseFunc
 	wg     sync.WaitGroup
+	loops  *lifecycle.Group
 }
 
 func newRunSet() *runSet {
-	return &runSet{group: newRunGroup(), live: map[uint64]*runHandle{}}
+	return &runSet{
+		group: newRunGroup(), live: map[uint64]*runHandle{},
+		tasks: liveTasks{pending: map[string]*pendingTask{}, queued: map[string][]*pendingTask{}},
+	}
 }
 
 func newRunGroup() *runGroup {
 	ctx, cancel := context.WithCancelCause(context.Background())
 
-	return &runGroup{ctx: ctx, cancel: cancel}
+	return &runGroup{ctx: ctx, cancel: cancel, loops: lifecycle.NewGroup()}
 }
 
 // runHandle is one run (generation) of one execution: its own context, cancel
@@ -163,6 +180,7 @@ func (r *runSet) cancelAll() {
 
 	old.cancel(errMockClosed)
 	old.wg.Wait()
+	_ = old.loops.Close()
 }
 
 // Close stops every background execution and waits for their goroutines.
@@ -230,7 +248,8 @@ func (m *Mock) launch(ctx context.Context, ed *execData, h *runHandle, spec *run
 	in.Now = m.now
 	announce := m.streamHistory(context.WithoutCancel(ctx), ed, h, &in, func() { close(first) })
 
-	go func() {
+	// h still counts in its group, so the group's loops are open.
+	h.group.loops.Start(func(context.Context) {
 		defer m.runs.end(h)
 		defer announce()
 
@@ -238,7 +257,7 @@ func (m *Mock) launch(ctx context.Context, ed *execData, h *runHandle, spec *run
 
 		announce()
 		m.finishBackground(context.WithoutCancel(ctx), ed.exec.ARN, h, res, prefix)
-	}()
+	})
 
 	return first
 }

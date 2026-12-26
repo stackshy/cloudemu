@@ -327,7 +327,7 @@ func isNativeOperation(name string, takesContext bool) bool {
 	}
 
 	switch name {
-	case "Snapshot", "Restore", "Tick", "Clone":
+	case "Snapshot", "Restore", "Tick", "TickPhase", "Clone":
 		return false
 	}
 

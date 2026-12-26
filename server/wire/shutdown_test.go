@@ -7,26 +7,25 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/wire"
 )
 
-func TestShutdownSignal(t *testing.T) {
-	if ch := wire.ShutdownSignal(context.Background()); ch != nil {
-		t.Fatalf("ShutdownSignal without a notifier = %v, want nil", ch)
+func TestShutdown(t *testing.T) {
+	if done := wire.Shutdown(context.Background()).Done(); done != nil {
+		t.Fatalf("Shutdown of a plain context ends (%v), want one that never does", done)
 	}
 
-	n := wire.NewShutdownNotifier()
-	ch := wire.ShutdownSignal(n.Context(context.Background()))
+	shutdown, begin := context.WithCancel(context.Background())
+	req := wire.WithShutdown(context.Background(), shutdown)
 
-	select {
-	case <-ch:
-		t.Fatal("signal fired before Notify")
-	default:
+	if err := wire.Shutdown(req).Err(); err != nil {
+		t.Fatalf("Shutdown ended before the shutdown began: %v", err)
 	}
 
-	n.Notify()
-	n.Notify() // idempotent
+	begin()
 
-	select {
-	case <-ch:
-	default:
-		t.Fatal("signal did not fire after Notify")
+	if wire.Shutdown(req).Err() == nil {
+		t.Fatal("Shutdown did not end when the shutdown began")
+	}
+
+	if req.Err() != nil {
+		t.Fatal("the shutdown canceled the request context")
 	}
 }

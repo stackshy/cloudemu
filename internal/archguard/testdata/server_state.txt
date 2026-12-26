@@ -23,11 +23,11 @@ internal/idempotency.Keys.held	building-block	-	keyed lock building block; it or
 internal/idempotency.Keys.mu	building-block	-	keyed lock building block; it orders the calls running now and holds no saved state
 internal/idempotency.Store.entries	building-block	-	storage building block; the provider that holds it saves it
 internal/idempotency.keyLock.mu	building-block	-	keyed lock building block; it orders the calls running now and holds no saved state
-internal/lifecycle.Group.closed	building-block	-	lifecycle building block; the provider service that holds it closes it
+internal/lifecycle.Group.cur	building-block	-	lifecycle building block; the provider service that holds it closes it
 internal/lifecycle.Group.mu	building-block	-	lifecycle building block; the provider service that holds it closes it
-internal/lifecycle.Group.wg	building-block	-	lifecycle building block; the provider service that holds it closes it
 internal/lifecycle.Pool.queue	building-block	-	lifecycle building block; the provider service that holds it closes it
-internal/lifecycle.Pool.started	building-block	-	lifecycle building block; the provider service that holds it closes it
+internal/lifecycle.Pool.running	building-block	-	lifecycle building block; the provider service that holds it closes it
+internal/lifecycle.generation.wg	building-block	-	lifecycle building block; the provider service that holds it closes it
 internal/memstore.Cell.mu	building-block	-	storage building block; the provider that holds it saves it
 internal/memstore.Cell.v	building-block	-	storage building block; the provider that holds it saves it
 internal/memstore.Store.idx	building-block	-	storage building block; the ordered indexes of items, rebuilt from them
@@ -206,8 +206,6 @@ server/serverkit/serverkit.go:New:chaos.New	process	-	serve process: listeners, 
 server/serverkit/serverkit.go:New:inject.NewInjector	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
 server/serverkit/serverkit.go:New:snapshot.NewGate	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
 server/serverkit/serverkit.go:New:timetravel.New	process	-	serve process: listeners, persistence schedule, rebuild and admin wiring
-server/wire.ShutdownNotifier.ch	process	-	shutdown signal of the serve process
-server/wire.ShutdownNotifier.once	process	-	shutdown signal of the serve process
 server/wire/awsidentity.Resolver.minted	debt	A7	WS2-39
 server/wire/awsidentity.Resolver.mu	debt	A7	WS2-39
 server/wire/gcprest.OperationRegistry.buckets	debt	C1	WS2-12

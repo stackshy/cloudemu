@@ -127,12 +127,20 @@ func New(opts ...config.Option) *Provider {
 	return p
 }
 
+// Tickables returns the services that do time-driven work, found by
+// lifecycle.Discover, in the order one tick runs them: the monitoring service
+// after the services that publish metrics (see config.TickPhaser). The serve
+// background ticker calls each one on its interval.
+func (p *Provider) Tickables() []config.Tickable {
+	return lifecycle.Ticks(lifecycle.Discover(p).Tickables)
+}
+
 // Close stops the background work of every service, found by
 // lifecycle.Discover like the snapshot services. A reset, a restore and
 // shutdown call it on the provider they replace. It is safe to call more than
 // once.
 func (p *Provider) Close() error {
-	return lifecycle.CloseAll(lifecycle.Discover(p)...)
+	return lifecycle.CloseAll(lifecycle.Discover(p).Closers)
 }
 
 // SnapshotServices returns every service the provider snapshots, keyed by the

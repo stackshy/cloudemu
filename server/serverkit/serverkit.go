@@ -41,6 +41,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/features/timetravel"
 	"github.com/stackshy/cloudemu/v2/features/topology"
 	"github.com/stackshy/cloudemu/v2/features/vcr"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/persist"
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
@@ -733,7 +734,7 @@ type builtProvider struct {
 	provider  closer                    // nil for aws (the mux is the closer)
 	bigtable  btdriver.Admin            // non-nil only for gcp (gRPC BigtableAdmin store)
 	mux       *awsserver.RegionMux      // non-nil only for aws (per-region dispatch + enumeration)
-	tickables []config.Tickable         // azure and gcp; aws regions are ticked through the mux
+	tickables []config.Tickable         // azure, gcp and oci; aws regions are ticked through the mux
 }
 
 // k8sHandler is the Kubernetes listener's handler: the data plane, behind the
@@ -887,8 +888,9 @@ func (a *App) buildProvider(
 				Storage: cloud.ObjectStorage.Mock, Database: cloud.NoSQL.Mock,
 				Secrets: cloud.Vault.Mock, Compute: cloud.Compute.Mock,
 			},
-			snap:     snap,
-			provider: cloud,
+			snap:      snap,
+			provider:  cloud,
+			tickables: cloud.Tickables(),
 		}, nil
 	}
 
@@ -1393,7 +1395,7 @@ func (a *App) buildServers() ([]listenerServer, endpointSet, error) {
 
 		servers = append(servers, &httpServer{
 			label: p,
-			srv: withShutdownSignal(&http.Server{
+			srv: withShutdown(&http.Server{
 				Addr:              addr,
 				Handler:           a.handlerFor(a.backends[p], a.seedFor(p)),
 				TLSConfig:         tlsCfg,
@@ -1554,23 +1556,21 @@ func (a *App) k8sTickables() []config.Tickable {
 	return []config.Tickable{tickFunc(func(ctx context.Context, _ time.Time) bool { return k8s.TickAll(ctx) })}
 }
 
-// serviceTickables returns the Tickables of the Azure and GCP providers and
-// of every live AWS region.
+// serviceTickables returns the Tickables of the Azure, GCP and OCI providers
+// and of every live AWS region, each once, in the order one tick runs them.
 func (a *App) serviceTickables() []config.Tickable {
 	a.rebuildMu.Lock()
 	mux := a.awsMux
-	out := append([]config.Tickable(nil), a.tickables...)
+	lists := [][]config.Tickable{a.tickables}
 	a.rebuildMu.Unlock()
 
-	if mux == nil {
-		return out
+	if mux != nil {
+		for _, prov := range mux.LiveProviders() {
+			lists = append(lists, prov.Tickables())
+		}
 	}
 
-	for _, prov := range mux.LiveProviders() {
-		out = append(out, prov.Tickables()...)
-	}
-
-	return out
+	return lifecycle.Ticks(lists...)
 }
 
 // listenerServer is one endpoint's serve/shutdown lifecycle, independent of the
@@ -1609,15 +1609,15 @@ func (h *httpServer) serve(ln net.Listener) error {
 
 func (h *httpServer) shutdown(ctx context.Context) error { return h.srv.Shutdown(ctx) }
 
-// withShutdownSignal gives every request srv serves a wire.ShutdownSignal that
-// closes the moment srv.Shutdown begins, so long-lived responses (Kinesis
+// withShutdown gives every request srv serves a wire.Shutdown context that
+// ends the moment srv.Shutdown begins, so long-lived responses (Kinesis
 // SubscribeToShard event streams) end promptly rather than holding a graceful
 // shutdown open until its timeout. Ordinary requests are unaffected: the
 // request context itself is not canceled.
-func withShutdownSignal(srv *http.Server) *http.Server {
-	n := wire.NewShutdownNotifier()
-	srv.BaseContext = func(net.Listener) context.Context { return n.Context(context.Background()) }
-	srv.RegisterOnShutdown(n.Notify)
+func withShutdown(srv *http.Server) *http.Server {
+	shutdown, begin := context.WithCancel(context.Background())
+	srv.BaseContext = func(net.Listener) context.Context { return wire.WithShutdown(context.Background(), shutdown) }
+	srv.RegisterOnShutdown(begin)
 
 	return srv
 }
