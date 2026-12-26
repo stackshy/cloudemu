@@ -207,6 +207,8 @@ func runServiceConfig(p v2Path, fn *gen2Function) rundrv.ServiceConfig {
 		},
 		Labels:      labels,
 		Annotations: map[string]string{rundrv.AnnotationFunctionID: p.name},
+
+		FunctionDeploy: true,
 	}
 }
 

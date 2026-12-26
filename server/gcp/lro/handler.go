@@ -30,7 +30,6 @@ package lro
 import (
 	"encoding/json"
 	"net/http"
-	"slices"
 	"strings"
 	"sync"
 
@@ -96,30 +95,6 @@ func (r *Registry) RegisterWithMetadata(name string, response, metadata any) {
 	defer r.mu.Unlock()
 
 	r.ops[name] = entry{response: response, metadata: metadata}
-}
-
-// List returns the Operation envelopes registered under parent (a
-// "projects/{p}/locations/{l}" prefix) that keep accepts, ordered by name.
-func (r *Registry) List(parent string, keep func(response any) bool) []map[string]any {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-
-	var names []string
-
-	for name, e := range r.ops {
-		if strings.HasPrefix(name, parent+"/operations/") && keep(e.response) {
-			names = append(names, name)
-		}
-	}
-
-	slices.Sort(names)
-
-	out := make([]map[string]any, 0, len(names))
-	for _, name := range names {
-		out = append(out, envelope(name, r.ops[name]))
-	}
-
-	return out
 }
 
 // lookup returns the recorded entry for name and whether it was registered.

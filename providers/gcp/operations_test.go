@@ -6,7 +6,9 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/providers/gcp"
+	rundriver "github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
+	fndriver "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
 // TestFactoryBuildsOperations: the factory gives the registry the provider's
@@ -31,5 +33,35 @@ func TestFactoryBuildsOperations(t *testing.T) {
 
 	if !op.Created.Equal(clock.Now()) {
 		t.Errorf("Created = %v, want the provider clock's %v", op.Created, clock.Now())
+	}
+}
+
+// TestFactoryRecordsMarkedOperations: a marked method called through the
+// factory's API leaves its record.
+func TestFactoryRecordsMarkedOperations(t *testing.T) {
+	const parent = "projects/p/locations/us-central1"
+
+	p := gcp.New(config.WithContainerEngine(nil))
+
+	if _, err := p.CloudRun.CreateService(t.Context(), rundriver.ServiceConfig{
+		Name: "web", Project: "p", Location: "us-central1", Containers: []rundriver.Container{{Image: "img"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := p.CloudFunctions.WriteFunctionDocument(t.Context(), fndriver.FunctionDocumentWrite{
+		Generation: fndriver.FunctionGen2, Name: parent + "/functions/f", Verb: "create", Document: []byte(`{}`),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	for service, target := range map[string]string{
+		rundriver.OperationService:        parent + "/services/web",
+		fndriver.FunctionOperationService: parent + "/functions/f",
+	} {
+		ops, err := p.Operations.ListOperations(t.Context(), parent, opdriver.Filter{Service: service})
+		if err != nil || len(ops) != 1 || ops[0].Target != target || ops[0].Kind != opdriver.KindLRO {
+			t.Errorf("%s operations = %+v, %v; want one on %s", service, ops, err, target)
+		}
 	}
 }

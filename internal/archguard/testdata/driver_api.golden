@@ -1035,6 +1035,7 @@ services/cloudrun/driver.CloudRun.DeleteExecution(context.Context, string) (*Exe
 services/cloudrun/driver.CloudRun.DeleteJob(context.Context, string) error
 services/cloudrun/driver.CloudRun.DeleteJobWithOptions(context.Context, string, DeleteOptions) (*Job, error)
 services/cloudrun/driver.CloudRun.DeleteRevision(context.Context, string) error
+services/cloudrun/driver.CloudRun.DeleteRevisionWithOptions(context.Context, string, DeleteOptions) (*Revision, error)
 services/cloudrun/driver.CloudRun.DeleteService(context.Context, string) error
 services/cloudrun/driver.CloudRun.DeleteServiceWithOptions(context.Context, string, DeleteOptions) (*Service, error)
 services/cloudrun/driver.CloudRun.GetExecution(context.Context, string) (*Execution, error)
@@ -3816,6 +3817,10 @@ services/securesourcemanager/driver.SecureSourceManager.ListInstances(context.Co
 services/securesourcemanager/driver.SecureSourceManager.ListRepositories(context.Context, string, string) ([]Resource, error)
 services/securesourcemanager/driver.SecureSourceManager.PatchBranchRule(context.Context, *Config, []string, bool) (*Resource, *Operation, error)
 services/securesourcemanager/driver.SecureSourceManager.PatchRepository(context.Context, *Config, []string) (*Resource, *Operation, error)
+services/serverless/driver.FunctionDocuments.DeleteFunctionDocument(context.Context, FunctionDocumentDelete) error
+services/serverless/driver.FunctionDocuments.Document(string) (json.RawMessage, bool)
+services/serverless/driver.FunctionDocuments.DocumentKeys(string) []string
+services/serverless/driver.FunctionDocuments.WriteFunctionDocument(context.Context, FunctionDocumentWrite) error
 services/serverless/driver.LayerContents.GetLayerVersionContent(context.Context, string, int) ([]byte, error)
 services/serverless/driver.LayerLocations.OpenLayerLocation(context.Context, LayerLocation) ([]byte, error)
 services/serverless/driver.Serverless.CreateAlias(context.Context, AliasConfig) (*Alias, error)
