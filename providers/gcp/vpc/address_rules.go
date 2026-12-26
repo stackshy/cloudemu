@@ -126,7 +126,7 @@ func checkPeeringAddress(body map[string]any) error {
 	}
 
 	if str(body, fieldNetwork) == "" {
-		return &driver.GCPRequiredFieldError{Field: "resource.network"}
+		return missingNetwork()
 	}
 
 	if p, ok := num(body, fieldPrefixLength); !ok || p < minPeeringPrefix || p > maxPeeringPrefix {

@@ -36,11 +36,11 @@ func (*Mock) CheckGCPRouterInsert(_ context.Context, name string, body json.RawM
 		return err
 	}
 
-	if err := checkName(name); err != nil {
+	if err = checkName(name); err != nil {
 		return err
 	}
 
-	if err := checkRouterFields(b); err != nil {
+	if err = checkRouterFields(b); err != nil {
 		return err
 	}
 
@@ -58,7 +58,7 @@ func (*Mock) CheckGCPRouterChange(_ context.Context, project string, prior, body
 		return err
 	}
 
-	if err := checkRouterFields(b); err != nil {
+	if err = checkRouterFields(b); err != nil {
 		return err
 	}
 
@@ -74,11 +74,16 @@ func (*Mock) CheckGCPRouterChange(_ context.Context, project string, prior, body
 	return nil
 }
 
+// missingNetwork reports a body that leaves out its required network.
+func missingNetwork() error {
+	return &driver.GCPRequiredFieldError{Field: "resource.network"}
+}
+
 // requiredNetwork returns the network of a body, which must name one.
 func requiredNetwork(body json.RawMessage) (string, error) {
 	network := bodyNetwork(body)
 	if network == "" {
-		return "", &driver.GCPRequiredFieldError{Field: "resource.network"}
+		return "", missingNetwork()
 	}
 
 	return network, nil

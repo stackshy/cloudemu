@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
 const (
@@ -47,7 +46,7 @@ func (*Mock) CheckGCPRouteInsert(_ context.Context, name string, body json.RawMe
 	}
 
 	if b.Network == "" {
-		return 0, &driver.GCPRequiredFieldError{Field: "resource.network"}
+		return 0, missingNetwork()
 	}
 
 	if b.Priority == nil {
@@ -57,8 +56,7 @@ func (*Mock) CheckGCPRouteInsert(_ context.Context, name string, body json.RawMe
 	return *b.Priority, nil
 }
 
-// checkRouteFields validates destRange, priority, the single next hop, and its
-// IP address or gateway.
+// checkRouteFields validates destRange, priority and the next hop.
 func checkRouteFields(b *routeBody) error {
 	if _, ok := networkCIDR(b.DestRange); !ok {
 		return invalidField("resource.destRange", b.DestRange,
@@ -69,6 +67,12 @@ func checkRouteFields(b *routeBody) error {
 		return invalidField("resource.priority", strconv.Itoa(*b.Priority), "Must be between 0 and 65535.")
 	}
 
+	return checkNextHop(b)
+}
+
+// checkNextHop requires exactly one next hop, with a valid IP address or gateway
+// when it is one of those.
+func checkNextHop(b *routeBody) error {
 	hops := 0
 
 	for _, v := range []string{b.NextHopInstance, b.NextHopIP, b.NextHopGateway, b.NextHopVPN, b.NextHopILB} {

@@ -157,6 +157,7 @@ func (h *Handler) patchRouter(w http.ResponseWriter, r *http.Request, rp gcprest
 	}
 
 	merged := mergeRouterPatch(prior, body)
+
 	if err := h.checkRules(func(rules netdriver.GCPNetworkRules) error {
 		return rules.CheckGCPRouterChange(r.Context(), rp.Project, prior, body, merged)
 	}); err != nil {
