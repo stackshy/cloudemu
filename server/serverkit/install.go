@@ -48,15 +48,16 @@ func (a *App) install(fill func(context.Context, *providerSet) error) (warnings 
 		return nil, err
 	}
 
-	return a.installSet(ctx, fresh)
+	return a.installSet(ctx, fresh, fill != nil)
 }
 
 // installSet pauses the writers, makes fresh the current set and retires the
-// one it replaces. The writers stay paused until the old set is closed and the
-// engines are empty, so nothing the fresh set makes is lost, but not longer
-// than the shutdown timeout. An export in progress ends first, and none starts
-// before the install is done.
-func (a *App) installSet(ctx context.Context, fresh *providerSet) (warnings []string, err error) {
+// one it replaces. The writers stay paused until the old set is closed, the
+// engines are empty and, when fresh was filled, its resources are back in them,
+// so nothing the fresh set makes is lost, but not longer than the shutdown
+// timeout. An export in progress ends first, and none starts before the install
+// is done.
+func (a *App) installSet(ctx context.Context, fresh *providerSet, filled bool) (warnings []string, err error) {
 	a.exportMu.Lock()
 	defer a.exportMu.Unlock()
 
@@ -72,7 +73,20 @@ func (a *App) installSet(ctx context.Context, fresh *providerSet) (warnings []st
 	// Every scope that is left is parked and writes to the old set.
 	a.gate.Retire()
 
-	return a.retireSet(ctx, old), nil
+	ctx, cancel := context.WithTimeout(ctx, a.shutdownTimeout())
+	defer cancel()
+
+	warnings = a.retireSet(ctx, old)
+	if filled {
+		warnings = append(warnings, reconcileSet(ctx, fresh)...)
+	}
+
+	for _, w := range warnings {
+		a.installWarnings++
+		fmt.Fprintf(a.out, "warning: install: %s (%d since start)\n", w, a.installWarnings)
+	}
+
+	return warnings, nil
 }
 
 // buildSet builds the providers sel around the data plane k8s, with their own
@@ -136,17 +150,14 @@ func (a *App) swap(fresh *providerSet) *providerSet {
 }
 
 // retireSet closes the replaced set, waits for its background work and its
-// engine calls, and empties the engines, all within the shutdown timeout. It
-// returns one warning per step that failed or still runs then. Engines whose
-// calls still run are not emptied: that would drop what the fresh set makes.
+// engine calls, and empties the engines, until ctx ends. It returns one warning
+// per step that failed or still runs then. Engines whose calls still run are not
+// emptied: that would drop what the fresh set makes.
 // Boot replaces a set with no engine view, and leaves the engines alone.
 func (a *App) retireSet(ctx context.Context, old *providerSet) (warnings []string) {
 	if old.engineSet == nil {
 		return nil
 	}
-
-	ctx, cancel := context.WithTimeout(ctx, a.shutdownTimeout())
-	defer cancel()
 
 	steps := make([]installStep, 0, len(old.running))
 
@@ -166,15 +177,41 @@ func (a *App) retireSet(ctx context.Context, old *providerSet) (warnings []strin
 		}
 	}
 
+	return append(warnings, waitSteps(ctx, steps)...)
+}
+
+// reconcileSet has every service of set back its engine resources again. It
+// returns one warning per service that failed or still runs when ctx ends. A
+// service that still runs then goes on in the background: each of its engine
+// calls ends in a commit that checks the resource is still there.
+func reconcileSet(ctx context.Context, set *providerSet) (warnings []string) {
+	targets, err := set.persistTargets()
+	if err != nil {
+		return []string{fmt.Sprintf("the engine resources were not started: %v", err)}
+	}
+
+	work := context.WithoutCancel(ctx)
+
+	var steps []installStep
+
+	for _, p := range slices.Sorted(maps.Keys(targets)) {
+		for _, name := range slices.Sorted(maps.Keys(targets[p])) {
+			if r, ok := targets[p][name].(config.EngineReconciler); ok {
+				steps = append(steps, startStep("starting the engine resources of "+p+"/"+name,
+					func() error { return r.ReconcileEngines(work) }))
+			}
+		}
+	}
+
+	return waitSteps(ctx, steps)
+}
+
+// waitSteps waits for steps and returns their warnings.
+func waitSteps(ctx context.Context, steps []installStep) (warnings []string) {
 	for _, wait := range steps {
 		if w := wait(ctx); w != "" {
 			warnings = append(warnings, w)
 		}
-	}
-
-	for _, w := range warnings {
-		a.installWarnings++
-		fmt.Fprintf(a.out, "warning: install: %s (%d since start)\n", w, a.installWarnings)
 	}
 
 	return warnings

@@ -108,6 +108,8 @@ func (m *Mock) CreateDBInstanceReadReplica(ctx context.Context, cfg rdsdriver.Re
 		ReadReplicaSource:    cfg.SourceInstanceID,
 	}
 	m.instances.Set(cfg.ID, replica)
+	// A replica has the credentials of its source, also once it is promoted.
+	m.rootPasswords[cfg.ID] = m.rootPasswords[cfg.SourceInstanceID]
 
 	src.ReadReplicaTargets = append(src.ReadReplicaTargets, cfg.ID)
 	m.instances.Set(src.ID, src)
@@ -141,6 +143,8 @@ func (m *Mock) PromoteReadReplica(_ context.Context, id string) (*rdsdriver.Inst
 
 	replica.ReadReplicaSource = ""
 	m.instances.Set(id, replica)
+	// It still reads the source's database; the next one it gets is its own.
+	m.engineDBNames[id] = id
 
 	out := replica
 
