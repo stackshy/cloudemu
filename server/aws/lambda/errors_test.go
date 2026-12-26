@@ -84,9 +84,9 @@ func TestErrorsGolden(t *testing.T) {
 		writeError(w, 501, "InvalidRequestException", servetest.ErrorGoldenMessage)
 	})
 	pair("writeFunctionURLForbidden", func(w http.ResponseWriter, r *http.Request) { writeFunctionURLForbidden(w) })
-	pair("writeThrottle", func(w http.ResponseWriter, r *http.Request) { 
+	pair("writeThrottle", func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, cerrors.NewReason(cerrors.Throttled, "ReservedFunctionConcurrentInvocationLimitExceeded", servetest.ErrorGoldenMessage))
-	 })
+	})
 
 	servetest.CheckErrorsGolden(t, "testdata/errors.golden", *updateErrorsGolden, cases)
 }

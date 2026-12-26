@@ -273,20 +273,9 @@ func (sw *stagedWrite) stamped(
 
 // errFromDriver converts a driver error to its Firestore wire form.
 func errFromDriver(err error) *apiError {
-	msg := cerrors.Message(err)
+	e := gcprest.RPCErrors().Resolve(err)
 
-	switch {
-	case cerrors.IsNotFound(err):
-		return &apiError{http.StatusNotFound, statusNotFound, msg}
-	case cerrors.IsAlreadyExists(err):
-		return &apiError{http.StatusConflict, statusAlreadyExists, msg}
-	case cerrors.IsInvalidArgument(err):
-		return invalidArgument(msg)
-	case cerrors.IsFailedPrecondition(err):
-		return &apiError{http.StatusBadRequest, statusFailedPrecondition, msg}
-	default:
-		return &apiError{http.StatusInternalServerError, statusInternal, msg}
-	}
+	return &apiError{code: e.HTTP, status: e.Status, msg: cerrors.Message(err)}
 }
 
 // requestScope is the project and database an action URL addresses.
