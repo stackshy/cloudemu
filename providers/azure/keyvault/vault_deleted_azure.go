@@ -144,6 +144,8 @@ func (m *Mock) ListDeletedVaults(_ context.Context, subscription string) ([]driv
 
 // PurgeDeletedVault permanently removes a soft-deleted vault. A vault with purge
 // protection cannot be purged before its scheduled purge date.
+//
+//cloudemu:operation arm
 func (m *Mock) PurgeDeletedVault(_ context.Context, subscription, location, name string) error {
 	dv, err := m.findDeleted(subscription, location, name)
 	if err != nil {

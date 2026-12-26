@@ -279,11 +279,15 @@ func (m *Mock) DeleteCluster(_ context.Context, rg, name string) error {
 }
 
 // DeallocateCluster stops the cluster and its datacenters.
+//
+//cloudemu:operation arm
 func (m *Mock) DeallocateCluster(_ context.Context, rg, name string) (*mcdriver.Cluster, error) {
 	return m.setClusterDeallocated(rg, name, true)
 }
 
 // StartCluster restarts a deallocated cluster and its datacenters.
+//
+//cloudemu:operation arm
 func (m *Mock) StartCluster(_ context.Context, rg, name string) (*mcdriver.Cluster, error) {
 	return m.setClusterDeallocated(rg, name, false)
 }
@@ -321,6 +325,8 @@ func (m *Mock) setClusterDeallocated(rg, name string, deallocated bool) (*mcdriv
 
 // InvokeCommand runs a command on the cluster and returns its stdout. The mock
 // echoes the request rather than executing anything.
+//
+//cloudemu:operation arm
 func (m *Mock) InvokeCommand(_ context.Context, rg, name, command, host string) (string, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()

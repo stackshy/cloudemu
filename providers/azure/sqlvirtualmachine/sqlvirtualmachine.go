@@ -125,6 +125,8 @@ func key(sub, rg, name string) string {
 // provisioning state settles to Succeeded immediately, and the two documented
 // defaults are filled in when the caller omits them. It returns the stored
 // record and whether it was newly created.
+//
+//cloudemu:operation arm
 func (m *Mock) CreateOrUpdate(_ context.Context, sub, rg, name string, in *Input) (Record, bool, error) {
 	if strings.TrimSpace(in.Properties.VirtualMachineResourceID) == "" {
 		return Record{}, false, cerrors.New(cerrors.InvalidArgument,
@@ -178,6 +180,8 @@ func (m *Mock) Get(_ context.Context, sub, rg, name string) (Record, error) {
 // UpdateTags replaces the record's tag set wholesale (ARM PATCH UpdateTags is a
 // full replace, not a merge; a nil/empty map clears every tag) and leaves the
 // properties untouched. Updating a missing record is a NotFound error.
+//
+//cloudemu:operation arm
 func (m *Mock) UpdateTags(_ context.Context, sub, rg, name string, tags map[string]string) (Record, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -197,6 +201,8 @@ func (m *Mock) UpdateTags(_ context.Context, sub, rg, name string, tags map[stri
 
 // Delete removes the SQL virtual machine, reporting whether it existed. The
 // paired compute VM is a separate resource and is left untouched.
+//
+//cloudemu:operation arm
 func (m *Mock) Delete(_ context.Context, sub, rg, name string) (bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

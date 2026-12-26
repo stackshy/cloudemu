@@ -1010,6 +1010,8 @@ func (m *Mock) RotateClusterCertificates(_ context.Context, rg, name string) err
 // (Microsoft.ContainerService/.../start), restoring the control plane and
 // every agent pool's VMs to Running. Idempotent: starting an already-running
 // cluster succeeds and leaves it unchanged.
+//
+//cloudemu:operation arm
 func (m *Mock) StartCluster(_ context.Context, rg, name string) (*ManagedCluster, error) {
 	return m.setClusterPower(rg, name, clusterPowerRunning, poolPowerRunning)
 }
@@ -1019,6 +1021,8 @@ func (m *Mock) StartCluster(_ context.Context, rg, name string) (*ManagedCluster
 // cluster and workload state: real AKS does not bill a stopped cluster.
 // Idempotent: stopping an already-stopped cluster succeeds and leaves it
 // unchanged.
+//
+//cloudemu:operation arm
 func (m *Mock) StopCluster(_ context.Context, rg, name string) (*ManagedCluster, error) {
 	return m.setClusterPower(rg, name, clusterPowerStopped, poolPowerStopped)
 }
