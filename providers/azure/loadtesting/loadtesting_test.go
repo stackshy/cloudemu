@@ -8,21 +8,22 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/providers/azure/loadtesting"
+	"github.com/stackshy/cloudemu/v2/services/loadtesting/driver"
 )
 
 func newMock() *loadtesting.Mock {
 	return loadtesting.New(config.NewOptions())
 }
 
-func sysAssigned() *loadtesting.Identity {
-	return &loadtesting.Identity{Type: "SystemAssigned"}
+func sysAssigned() *driver.Identity {
+	return &driver.Identity{Type: "SystemAssigned"}
 }
 
 func TestCreateComputesStableFields(t *testing.T) {
 	ctx := context.Background()
 	m := newMock()
 
-	in := loadtesting.Input{
+	in := driver.Input{
 		Location:    "East US",
 		Description: "perf tests",
 		Tags:        map[string]string{"env": "dev"},
@@ -51,7 +52,7 @@ func TestCreateComputesStableFields(t *testing.T) {
 	}
 
 	// Update (change description + tags) must preserve every computed field.
-	upd := loadtesting.Input{
+	upd := driver.Input{
 		Location:    "West US", // immutable: must be ignored
 		Description: "changed",
 		Tags:        map[string]string{"env": "prod"},
@@ -86,7 +87,7 @@ func TestGetReturnsStableComputedFields(t *testing.T) {
 	m := newMock()
 
 	created, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "lt1",
-		loadtesting.Input{Location: "eastus", Identity: sysAssigned()})
+		driver.Input{Location: "eastus", Identity: sysAssigned()})
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -112,7 +113,7 @@ func TestReturnedCopiesAreIsolated(t *testing.T) {
 	m := newMock()
 
 	created, _, _ := m.CreateOrUpdate(ctx, "sub", "rg", "lt1",
-		loadtesting.Input{Location: "eastus", Tags: map[string]string{"a": "1"}})
+		driver.Input{Location: "eastus", Tags: map[string]string{"a": "1"}})
 
 	created.Tags["a"] = "mutated"
 
@@ -127,7 +128,7 @@ func TestNoIdentityStaysNil(t *testing.T) {
 	m := newMock()
 
 	got, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "lt1",
-		loadtesting.Input{Location: "eastus", Identity: &loadtesting.Identity{Type: "None"}})
+		driver.Input{Location: "eastus", Identity: &driver.Identity{Type: "None"}})
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -142,11 +143,11 @@ func TestUserAssignedIdentityMintsIDs(t *testing.T) {
 	m := newMock()
 
 	uaID := "/subscriptions/sub/resourceGroups/rg/providers/Microsoft.ManagedIdentity/userAssignedIdentities/uai1"
-	in := loadtesting.Input{
+	in := driver.Input{
 		Location: "eastus",
-		Identity: &loadtesting.Identity{
+		Identity: &driver.Identity{
 			Type:         "UserAssigned",
-			UserAssigned: map[string]loadtesting.UserAssignedValue{uaID: {}},
+			UserAssigned: map[string]driver.UserAssignedValue{uaID: {}},
 		},
 	}
 
@@ -170,11 +171,11 @@ func TestEncryptionRoundTrips(t *testing.T) {
 	ctx := context.Background()
 	m := newMock()
 
-	in := loadtesting.Input{
+	in := driver.Input{
 		Location: "eastus",
-		Encryption: &loadtesting.Encryption{
+		Encryption: &driver.Encryption{
 			KeyURL:   "https://vault.vault.azure.net/keys/k/1",
-			Identity: &loadtesting.EncryptionIdentity{Type: "SystemAssigned"},
+			Identity: &driver.EncryptionIdentity{Type: "SystemAssigned"},
 		},
 	}
 
@@ -192,9 +193,9 @@ func TestListAndDelete(t *testing.T) {
 	ctx := context.Background()
 	m := newMock()
 
-	_, _, _ = m.CreateOrUpdate(ctx, "sub", "rg", "a", loadtesting.Input{Location: "eastus"})
-	_, _, _ = m.CreateOrUpdate(ctx, "sub", "rg", "b", loadtesting.Input{Location: "eastus"})
-	_, _, _ = m.CreateOrUpdate(ctx, "sub", "rg2", "c", loadtesting.Input{Location: "eastus"})
+	_, _, _ = m.CreateOrUpdate(ctx, "sub", "rg", "a", driver.Input{Location: "eastus"})
+	_, _, _ = m.CreateOrUpdate(ctx, "sub", "rg", "b", driver.Input{Location: "eastus"})
+	_, _, _ = m.CreateOrUpdate(ctx, "sub", "rg2", "c", driver.Input{Location: "eastus"})
 
 	byRG, _ := m.ListByResourceGroup(ctx, "sub", "rg")
 	if len(byRG) != 2 || byRG[0].Name != "a" || byRG[1].Name != "b" {
@@ -231,7 +232,7 @@ func TestValidation(t *testing.T) {
 	ctx := context.Background()
 	m := newMock()
 
-	_, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "lt1", loadtesting.Input{})
+	_, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "lt1", driver.Input{})
 	if !cerrors.IsInvalidArgument(err) {
 		t.Fatalf("missing location err = %v, want InvalidArgument", err)
 	}
@@ -241,8 +242,8 @@ func TestPurgeResourceGroup(t *testing.T) {
 	ctx := context.Background()
 	m := newMock()
 
-	_, _, _ = m.CreateOrUpdate(ctx, "sub", "rg", "a", loadtesting.Input{Location: "eastus"})
-	_, _, _ = m.CreateOrUpdate(ctx, "sub", "rg2", "b", loadtesting.Input{Location: "eastus"})
+	_, _, _ = m.CreateOrUpdate(ctx, "sub", "rg", "a", driver.Input{Location: "eastus"})
+	_, _, _ = m.CreateOrUpdate(ctx, "sub", "rg2", "b", driver.Input{Location: "eastus"})
 
 	if err := m.PurgeResourceGroup(ctx, "sub", "rg"); err != nil {
 		t.Fatalf("purge: %v", err)

@@ -12,9 +12,9 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/providers/azure/devcenter"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/devcenter/driver"
 )
 
 const (
@@ -23,26 +23,13 @@ const (
 	armType      = providerName + "/" + resourceType
 )
 
-// Store is the minimal dev center backend the handler needs.
-// *devcenter.Mock satisfies it.
-type Store interface {
-	CreateOrUpdate(
-		ctx context.Context, sub, rg, name, location string, in *devcenter.Input,
-	) (devcenter.DevCenter, bool, error)
-	Get(ctx context.Context, sub, rg, name string) (devcenter.DevCenter, error)
-	Delete(ctx context.Context, sub, rg, name string) (bool, error)
-	ListByResourceGroup(ctx context.Context, sub, rg string) ([]devcenter.DevCenter, error)
-	ListBySubscription(ctx context.Context, sub string) ([]devcenter.DevCenter, error)
-	PurgeResourceGroup(ctx context.Context, sub, rg string) error
-}
-
 // Handler serves Microsoft.DevCenter/devcenters ARM requests.
 type Handler struct {
-	store Store
+	store driver.DevCenters
 }
 
 // New returns a dev center handler backed by store.
-func New(store Store) *Handler {
+func New(store driver.DevCenters) *Handler {
 	return &Handler{store: store}
 }
 
@@ -195,7 +182,7 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, rp *azurearm.Reso
 	}
 
 	var (
-		items []devcenter.DevCenter
+		items []driver.DevCenter
 		err   error
 	)
 
@@ -222,8 +209,8 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, rp *azurearm.Reso
 // fields are carried through verbatim so an absent field falls back to the
 // stored (or default) value in the driver, which makes a PATCH body, where
 // every field is optional, merge correctly on its own.
-func inputFromRequest(req *devCenterRequest) devcenter.Input {
-	in := devcenter.Input{
+func inputFromRequest(req *devCenterRequest) driver.Input {
+	in := driver.Input{
 		Tags:     req.Tags,
 		Identity: toDriverIdentity(req.Identity),
 	}

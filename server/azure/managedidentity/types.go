@@ -1,6 +1,6 @@
 package managedidentity
 
-import "github.com/stackshy/cloudemu/v2/providers/azure/managedidentity"
+import "github.com/stackshy/cloudemu/v2/services/managedidentity/driver"
 
 // identityRequest is the ARM PUT/PATCH body. Only location and tags are
 // writable; the properties block is read-only and ignored on input.
@@ -33,7 +33,7 @@ type listResponse struct {
 }
 
 // toResponse projects a stored identity onto its ARM wire representation.
-func toResponse(id *managedidentity.Identity) identityResponse {
+func toResponse(id *driver.Identity) identityResponse {
 	return identityResponse{
 		ID:       id.ARMID(),
 		Name:     id.Name,

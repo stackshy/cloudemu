@@ -7,11 +7,11 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
-	"github.com/stackshy/cloudemu/v2/providers/azure/managedidentity"
+	"github.com/stackshy/cloudemu/v2/services/managedidentity/driver"
 )
 
-func ficIn(subject string) managedidentity.FICInput {
-	return managedidentity.FICInput{Issuer: "https://issuer.example", Subject: subject,
+func ficIn(subject string) driver.FICInput {
+	return driver.FICInput{Issuer: "https://issuer.example", Subject: subject,
 		Audiences: []string{"api://AzureADTokenExchange"}}
 }
 
@@ -20,7 +20,7 @@ func TestFICLifecycleAndBoundedCascade(t *testing.T) {
 	m := newMock()
 
 	for _, id := range []string{"id1", "id10"} {
-		if _, _, err := m.CreateOrUpdate(ctx, "sub", "rg", id, managedidentity.Input{Location: "eastus"}); err != nil {
+		if _, _, err := m.CreateOrUpdate(ctx, "sub", "rg", id, driver.Input{Location: "eastus"}); err != nil {
 			t.Fatal(err)
 		}
 
@@ -66,7 +66,7 @@ func TestFICSnapshotRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	m := newMock()
 
-	if _, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "id1", managedidentity.Input{Location: "eastus"}); err != nil {
+	if _, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "id1", driver.Input{Location: "eastus"}); err != nil {
 		t.Fatal(err)
 	}
 

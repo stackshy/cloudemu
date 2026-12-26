@@ -11,9 +11,9 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/providers/azure/loadtesting"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/loadtesting/driver"
 )
 
 const (
@@ -22,24 +22,13 @@ const (
 	armType      = providerName + "/" + resourceType
 )
 
-// Store is the minimal load-testing backend the handler needs.
-// *loadtesting.Mock satisfies it.
-type Store interface {
-	CreateOrUpdate(ctx context.Context, sub, rg, name string, in loadtesting.Input) (loadtesting.LoadTest, bool, error)
-	Get(ctx context.Context, sub, rg, name string) (loadtesting.LoadTest, error)
-	Delete(ctx context.Context, sub, rg, name string) (bool, error)
-	ListByResourceGroup(ctx context.Context, sub, rg string) ([]loadtesting.LoadTest, error)
-	ListBySubscription(ctx context.Context, sub string) ([]loadtesting.LoadTest, error)
-	PurgeResourceGroup(ctx context.Context, sub, rg string) error
-}
-
 // Handler serves Microsoft.LoadTestService/loadTests ARM requests.
 type Handler struct {
-	store Store
+	store driver.LoadTests
 }
 
 // New returns a load-testing handler backed by store.
-func New(store Store) *Handler {
+func New(store driver.LoadTests) *Handler {
 	return &Handler{store: store}
 }
 
@@ -115,7 +104,7 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp *azu
 		return
 	}
 
-	in := loadtesting.Input{
+	in := driver.Input{
 		Location:   req.Location,
 		Tags:       req.Tags,
 		Identity:   toDriverIdentity(req.Identity),
@@ -168,8 +157,8 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request, rp *azurearm.Re
 // mergePatch overlays the fields present in req onto the stored resource,
 // producing the Input for a create-or-update that preserves everything the PATCH
 // did not mention. Location is immutable and always taken from the stored value.
-func mergePatch(existing *loadtesting.LoadTest, req *loadTestRequest) loadtesting.Input {
-	in := loadtesting.Input{
+func mergePatch(existing *driver.LoadTest, req *loadTestRequest) driver.Input {
+	in := driver.Input{
 		Location:    existing.Location,
 		Tags:        existing.Tags,
 		Description: existing.Description,
@@ -230,7 +219,7 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, rp *azurearm.Reso
 	}
 
 	var (
-		items []loadtesting.LoadTest
+		items []driver.LoadTest
 		err   error
 	)
 
@@ -263,7 +252,7 @@ func descriptionOf(p *propertiesRequest) *string {
 }
 
 // encryptionOf returns the driver encryption from a properties block, or nil.
-func encryptionOf(p *propertiesRequest) *loadtesting.Encryption {
+func encryptionOf(p *propertiesRequest) *driver.Encryption {
 	if p == nil {
 		return nil
 	}
@@ -274,17 +263,17 @@ func encryptionOf(p *propertiesRequest) *loadtesting.Encryption {
 // identityInputFrom rebuilds a create/update identity input from a stored
 // identity, so a PATCH that omits identity preserves it. Only the type and the
 // user-assigned id keys are carried; the mock re-mints the ids deterministically.
-func identityInputFrom(in *loadtesting.Identity) *loadtesting.Identity {
+func identityInputFrom(in *driver.Identity) *driver.Identity {
 	if in == nil {
 		return nil
 	}
 
-	out := &loadtesting.Identity{Type: in.Type}
+	out := &driver.Identity{Type: in.Type}
 
 	if len(in.UserAssigned) > 0 {
-		out.UserAssigned = make(map[string]loadtesting.UserAssignedValue, len(in.UserAssigned))
+		out.UserAssigned = make(map[string]driver.UserAssignedValue, len(in.UserAssigned))
 		for id := range in.UserAssigned {
-			out.UserAssigned[id] = loadtesting.UserAssignedValue{}
+			out.UserAssigned[id] = driver.UserAssignedValue{}
 		}
 	}
 
