@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/managementlocks/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateOrUpdateLock(ctx context.Context, lock driver.Lock) (*driver.Lock, bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateOrUpdateLock(ctx, lock)
 	}
@@ -36,6 +40,9 @@ func (a *API) CreateOrUpdateLock(ctx context.Context, lock driver.Lock) (*driver
 }
 
 func (a *API) DeleteLock(ctx context.Context, lockScope string, name string) (bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteLock(ctx, lockScope, name)
 	}
@@ -46,6 +53,9 @@ func (a *API) DeleteLock(ctx context.Context, lockScope string, name string) (bo
 }
 
 func (a *API) GetLock(ctx context.Context, lockScope string, name string) (*driver.Lock, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetLock(ctx, lockScope, name)
 	}
@@ -56,6 +66,9 @@ func (a *API) GetLock(ctx context.Context, lockScope string, name string) (*driv
 }
 
 func (a *API) ListLocks(ctx context.Context, lockScope string) ([]driver.Lock, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListLocks(ctx, lockScope)
 	}
@@ -66,6 +79,9 @@ func (a *API) ListLocks(ctx context.Context, lockScope string) ([]driver.Lock, e
 }
 
 func (a *API) ListLocksAtScope(ctx context.Context, lockScope string) ([]driver.Lock, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListLocksAtScope(ctx, lockScope)
 	}

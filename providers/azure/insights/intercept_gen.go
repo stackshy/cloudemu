@@ -7,12 +7,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/insights/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -26,6 +27,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateOrUpdateDiagnosticSetting(ctx context.Context, uri string, name string, properties map[string]any) (*driver.DiagnosticSetting, bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateOrUpdateDiagnosticSetting(ctx, uri, name, properties)
 	}
@@ -38,6 +42,9 @@ func (a *API) CreateOrUpdateDiagnosticSetting(ctx context.Context, uri string, n
 }
 
 func (a *API) CreateOrUpdateResource(ctx context.Context, arg1 *driver.Resource, apiVersion string) (*driver.Resource, bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateOrUpdateResource(ctx, arg1, apiVersion)
 	}
@@ -50,6 +57,9 @@ func (a *API) CreateOrUpdateResource(ctx context.Context, arg1 *driver.Resource,
 }
 
 func (a *API) CreateTestNotification(ctx context.Context, actionGroup driver.ResourceRef, body map[string]any) (*driver.TestNotification, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateTestNotification(ctx, actionGroup, body)
 	}
@@ -62,6 +72,9 @@ func (a *API) CreateTestNotification(ctx context.Context, actionGroup driver.Res
 }
 
 func (a *API) DeleteDiagnosticSetting(ctx context.Context, uri string, name string) (bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteDiagnosticSetting(ctx, uri, name)
 	}
@@ -72,6 +85,9 @@ func (a *API) DeleteDiagnosticSetting(ctx context.Context, uri string, name stri
 }
 
 func (a *API) DeleteResource(ctx context.Context, arg1 driver.ResourceRef) (bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteResource(ctx, arg1)
 	}
@@ -82,6 +98,9 @@ func (a *API) DeleteResource(ctx context.Context, arg1 driver.ResourceRef) (bool
 }
 
 func (a *API) GetDiagnosticSetting(ctx context.Context, uri string, name string) (*driver.DiagnosticSetting, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetDiagnosticSetting(ctx, uri, name)
 	}
@@ -94,6 +113,9 @@ func (a *API) GetDiagnosticSetting(ctx context.Context, uri string, name string)
 }
 
 func (a *API) GetResource(ctx context.Context, arg1 driver.ResourceRef) (*driver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetResource(ctx, arg1)
 	}
@@ -104,6 +126,9 @@ func (a *API) GetResource(ctx context.Context, arg1 driver.ResourceRef) (*driver
 }
 
 func (a *API) GetTestNotification(ctx context.Context, actionGroup driver.ResourceRef, id string) (*driver.TestNotification, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetTestNotification(ctx, actionGroup, id)
 	}
@@ -116,6 +141,9 @@ func (a *API) GetTestNotification(ctx context.Context, actionGroup driver.Resour
 }
 
 func (a *API) ListDiagnosticSettings(ctx context.Context, uri string) ([]driver.DiagnosticSetting, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListDiagnosticSettings(ctx, uri)
 	}
@@ -128,6 +156,9 @@ func (a *API) ListDiagnosticSettings(ctx context.Context, uri string) ([]driver.
 }
 
 func (a *API) ListDiagnosticSettingsCategories(ctx context.Context, uri string) ([]driver.DiagnosticSettingsCategory, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListDiagnosticSettingsCategories(ctx, uri)
 	}
@@ -140,6 +171,9 @@ func (a *API) ListDiagnosticSettingsCategories(ctx context.Context, uri string) 
 }
 
 func (a *API) ListResources(ctx context.Context, arg1 string, arg2 string, typ string) ([]driver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListResources(ctx, arg1, arg2, typ)
 	}
@@ -152,6 +186,9 @@ func (a *API) ListResources(ctx context.Context, arg1 string, arg2 string, typ s
 }
 
 func (a *API) PurgeResourceGroup(ctx context.Context, arg1 string, arg2 string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.PurgeResourceGroup(ctx, arg1, arg2)
 	}
@@ -162,6 +199,9 @@ func (a *API) PurgeResourceGroup(ctx context.Context, arg1 string, arg2 string) 
 }
 
 func (a *API) UpdateResource(ctx context.Context, arg1 driver.ResourceRef, update *driver.ResourceUpdate, apiVersion string) (*driver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateResource(ctx, arg1, update, apiVersion)
 	}
