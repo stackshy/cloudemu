@@ -127,7 +127,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	awsjson.WriteError(w, http.StatusBadRequest, "ValidationException", "unsupported operation: "+r.URL.Path)
+	awsjson.WriteError(w, http.StatusBadRequest, typeValidation, "unsupported operation: "+r.URL.Path)
 }
 
 func (h *Handler) createSavingsPlan(w http.ResponseWriter, r *http.Request) {

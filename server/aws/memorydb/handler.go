@@ -116,7 +116,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		awsjson.WriteError(w, http.StatusBadRequest, "InvalidParameterValueException", "unknown MemoryDB operation: "+op)
+		awsjson.WriteError(w, http.StatusBadRequest, typeInvalidParameterValue, "unknown MemoryDB operation: "+op)
 	}
 }
 

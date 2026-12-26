@@ -202,7 +202,7 @@ func Errors() wire.Table[Entry] {
 			cerrors.PermissionDenied:   {Status: http.StatusForbidden, Code: "AuthorizationFailed"},
 			cerrors.Throttled:          {Status: http.StatusTooManyRequests, Code: "TooManyRequests", RetryAfter: true},
 			cerrors.Internal:           {Status: http.StatusInternalServerError, Code: "InternalError"},
-			cerrors.Unimplemented:      {Status: http.StatusNotImplemented, Code: "NotImplemented"},
+			cerrors.Unimplemented:      {Status: http.StatusNotImplemented, Code: codeNotImplemented},
 			// e.g. a subnet with no free private IP.
 			cerrors.ResourceExhausted: {Status: http.StatusBadRequest, Code: codeInvalidParameter},
 			cerrors.Unavailable:       {Status: http.StatusServiceUnavailable, Code: "ServiceUnavailable"},

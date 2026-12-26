@@ -10,13 +10,16 @@ import (
 	kinesisdriver "github.com/stackshy/cloudemu/v2/services/kinesis/driver"
 )
 
+// typeResourceInUse answers more than one error.
+const typeResourceInUse = "ResourceInUseException"
+
 // errorTable holds the Kinesis exceptions that differ from the shared ones.
 func errorTable() wire.Table[awsjson.Entry] {
 	return awsjson.Errors().With(wire.Table[awsjson.Entry]{Codes: map[cerrors.Code]awsjson.Entry{
-		cerrors.AlreadyExists:      {Status: http.StatusBadRequest, Type: "ResourceInUseException"},
+		cerrors.AlreadyExists:      {Status: http.StatusBadRequest, Type: typeResourceInUse},
 		cerrors.InvalidArgument:    {Status: http.StatusBadRequest, Type: kinesisdriver.ExInvalidArgument},
-		cerrors.FailedPrecondition: {Status: http.StatusBadRequest, Type: "ResourceInUseException"},
-		cerrors.Aborted:            {Status: http.StatusBadRequest, Type: "ResourceInUseException"},
+		cerrors.FailedPrecondition: {Status: http.StatusBadRequest, Type: typeResourceInUse},
+		cerrors.Aborted:            {Status: http.StatusBadRequest, Type: typeResourceInUse},
 	}})
 }
 

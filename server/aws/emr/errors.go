@@ -10,13 +10,16 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/emr/driver"
 )
 
+// typeInvalidRequest answers more than one error.
+const typeInvalidRequest = "InvalidRequestException"
+
 // errorTable holds the EMR exceptions that differ from the shared ones.
 func errorTable() wire.Table[awsjson.Entry] {
 	return awsjson.Errors().With(wire.Table[awsjson.Entry]{Codes: map[cerrors.Code]awsjson.Entry{
-		cerrors.NotFound:           {Status: http.StatusBadRequest, Type: "InvalidRequestException"},
-		cerrors.AlreadyExists:      {Status: http.StatusBadRequest, Type: "InvalidRequestException"},
-		cerrors.InvalidArgument:    {Status: http.StatusBadRequest, Type: "InvalidRequestException"},
-		cerrors.FailedPrecondition: {Status: http.StatusBadRequest, Type: "InvalidRequestException"},
+		cerrors.NotFound:           {Status: http.StatusBadRequest, Type: typeInvalidRequest},
+		cerrors.AlreadyExists:      {Status: http.StatusBadRequest, Type: typeInvalidRequest},
+		cerrors.InvalidArgument:    {Status: http.StatusBadRequest, Type: typeInvalidRequest},
+		cerrors.FailedPrecondition: {Status: http.StatusBadRequest, Type: typeInvalidRequest},
 	}})
 }
 

@@ -9,6 +9,9 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 )
 
+// typeInvalidParameter answers more than one error.
+const typeInvalidParameter = "InvalidParameterException"
+
 // ecsExceptioner is implemented by driver errors that carry a precise ECS
 // exception name (e.g. ClusterNotFoundException vs ServiceNotFoundException).
 // The server prefers that name over the generic code-based mapping so the SDK
@@ -21,9 +24,9 @@ type ecsExceptioner interface {
 func errorTable() wire.Table[awsjson.Entry] {
 	return awsjson.Errors().With(wire.Table[awsjson.Entry]{Codes: map[cerrors.Code]awsjson.Entry{
 		cerrors.NotFound:           {Status: http.StatusBadRequest, Type: "ClientException"},
-		cerrors.AlreadyExists:      {Status: http.StatusBadRequest, Type: "InvalidParameterException"},
-		cerrors.InvalidArgument:    {Status: http.StatusBadRequest, Type: "InvalidParameterException"},
-		cerrors.FailedPrecondition: {Status: http.StatusBadRequest, Type: "InvalidParameterException"},
+		cerrors.AlreadyExists:      {Status: http.StatusBadRequest, Type: typeInvalidParameter},
+		cerrors.InvalidArgument:    {Status: http.StatusBadRequest, Type: typeInvalidParameter},
+		cerrors.FailedPrecondition: {Status: http.StatusBadRequest, Type: typeInvalidParameter},
 		cerrors.Internal:           {Status: http.StatusInternalServerError, Type: "ServerException"},
 		cerrors.Aborted:            {Status: http.StatusBadRequest, Type: "ConflictException"},
 	}})

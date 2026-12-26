@@ -8,10 +8,13 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 )
 
+// typeInternalServer answers more than one error.
+const typeInternalServer = "InternalServerException"
+
 // errorTable holds the Keyspaces exceptions that differ from the shared ones.
 func errorTable() wire.Table[awsjson.Entry] {
 	return awsjson.Errors().With(wire.Table[awsjson.Entry]{Codes: map[cerrors.Code]awsjson.Entry{
-		cerrors.Internal:          {Status: http.StatusInternalServerError, Type: "InternalServerException"},
+		cerrors.Internal:          {Status: http.StatusInternalServerError, Type: typeInternalServer},
 		cerrors.ResourceExhausted: {Status: http.StatusBadRequest, Type: "ServiceQuotaExceededException"},
 		cerrors.Aborted:           {Status: http.StatusBadRequest, Type: "ConflictException"},
 	}})

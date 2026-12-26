@@ -9,11 +9,14 @@ import (
 	nfdriver "github.com/stackshy/cloudemu/v2/services/networkfirewall/driver"
 )
 
+// typeInvalidRequest answers more than one error.
+const typeInvalidRequest = "InvalidRequestException"
+
 // errorTable holds the Network Firewall exceptions that differ from the shared ones.
 func errorTable() wire.Table[awsjson.Entry] {
 	return awsjson.Errors().With(wire.Table[awsjson.Entry]{Codes: map[cerrors.Code]awsjson.Entry{
-		cerrors.AlreadyExists:      {Status: http.StatusBadRequest, Type: "InvalidRequestException"},
-		cerrors.InvalidArgument:    {Status: http.StatusBadRequest, Type: "InvalidRequestException"},
+		cerrors.AlreadyExists:      {Status: http.StatusBadRequest, Type: typeInvalidRequest},
+		cerrors.InvalidArgument:    {Status: http.StatusBadRequest, Type: typeInvalidRequest},
 		cerrors.FailedPrecondition: {Status: http.StatusBadRequest, Type: nfdriver.ExInvalidOperation},
 		cerrors.Internal:           {Status: http.StatusInternalServerError, Type: "InternalServerError"},
 		cerrors.Aborted:            {Status: http.StatusBadRequest, Type: nfdriver.ExInvalidToken},

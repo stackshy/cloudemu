@@ -33,7 +33,8 @@ func writeErr(w http.ResponseWriter, err error) {
 				items[i] = map[string]string{"QueryText": c.QueryText, "SetName": c.SetName, "SetId": c.SetID}
 			}
 
-			awsjson.WriteErrorFields(w, statusFor(apiErr.Exception), apiErr.Exception, cerrors.Message(err), map[string]any{"ConflictingItems": items})
+			awsjson.WriteErrorFields(w, statusFor(apiErr.Exception), apiErr.Exception, cerrors.Message(err),
+				map[string]any{"ConflictingItems": items})
 
 			return
 		}

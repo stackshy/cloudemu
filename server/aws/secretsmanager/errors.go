@@ -10,14 +10,17 @@ import (
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
+// typeInvalidRequest answers more than one error.
+const typeInvalidRequest = "InvalidRequestException"
+
 // errorTable holds the Secrets Manager exceptions that differ from the shared ones.
 func errorTable() wire.Table[awsjson.Entry] {
 	return awsjson.Errors().With(wire.Table[awsjson.Entry]{Codes: map[cerrors.Code]awsjson.Entry{
 		cerrors.AlreadyExists:      {Status: http.StatusBadRequest, Type: "ResourceExistsException"},
 		cerrors.InvalidArgument:    {Status: http.StatusBadRequest, Type: "InvalidParameterException"},
-		cerrors.FailedPrecondition: {Status: http.StatusBadRequest, Type: "InvalidRequestException"},
+		cerrors.FailedPrecondition: {Status: http.StatusBadRequest, Type: typeInvalidRequest},
 		cerrors.Internal:           {Status: http.StatusInternalServerError, Type: "InternalServiceError"},
-		cerrors.Aborted:            {Status: http.StatusBadRequest, Type: "InvalidRequestException"},
+		cerrors.Aborted:            {Status: http.StatusBadRequest, Type: typeInvalidRequest},
 	}})
 }
 

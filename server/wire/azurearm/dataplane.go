@@ -26,12 +26,18 @@ type JSONDataPlaneEntry struct {
 
 // Data-plane codes that answer more than one error.
 const (
-	codeConflict           = "Conflict"
-	codeTooManyRequests    = "TooManyRequests"
-	codeServiceUnavailable = "ServiceUnavailable"
-	codeInvalidState       = "INVALID_STATE"
-	fieldErrorCode         = "error_code"
-	fieldCode              = "code"
+	codeNotFound            = "NotFound"
+	codeBadRequest          = "BadRequest"
+	codeForbidden           = "Forbidden"
+	codeInternalServerError = "InternalServerError"
+	codeNotImplemented      = "NotImplemented"
+	codeUnauthorized        = "Unauthorized"
+	codeConflict            = "Conflict"
+	codeTooManyRequests     = "TooManyRequests"
+	codeServiceUnavailable  = "ServiceUnavailable"
+	codeInvalidState        = "INVALID_STATE"
+	fieldErrorCode          = "error_code"
+	fieldCode               = "code"
 )
 
 // DataPlaneErrors holds the answers the data planes with a nested error share.
@@ -39,17 +45,17 @@ const (
 // https://github.com/microsoft/api-guidelines/blob/vNext/azure/Guidelines.md#handling-errors
 func DataPlaneErrors() wire.Table[DataPlaneEntry] {
 	return wire.Table[DataPlaneEntry]{Codes: map[cerrors.Code]DataPlaneEntry{
-		cerrors.NotFound:           {Status: http.StatusNotFound, Code: "NotFound"},
+		cerrors.NotFound:           {Status: http.StatusNotFound, Code: codeNotFound},
 		cerrors.AlreadyExists:      {Status: http.StatusConflict, Code: codeConflict},
-		cerrors.InvalidArgument:    {Status: http.StatusBadRequest, Code: "BadRequest"},
+		cerrors.InvalidArgument:    {Status: http.StatusBadRequest, Code: codeBadRequest},
 		cerrors.FailedPrecondition: {Status: http.StatusConflict, Code: codeConflict},
-		cerrors.PermissionDenied:   {Status: http.StatusForbidden, Code: "Forbidden"},
+		cerrors.PermissionDenied:   {Status: http.StatusForbidden, Code: codeForbidden},
 		cerrors.Throttled:          {Status: http.StatusTooManyRequests, Code: codeTooManyRequests},
-		cerrors.Internal:           {Status: http.StatusInternalServerError, Code: "InternalServerError"},
-		cerrors.Unimplemented:      {Status: http.StatusNotImplemented, Code: "NotImplemented"},
+		cerrors.Internal:           {Status: http.StatusInternalServerError, Code: codeInternalServerError},
+		cerrors.Unimplemented:      {Status: http.StatusNotImplemented, Code: codeNotImplemented},
 		cerrors.ResourceExhausted:  {Status: http.StatusTooManyRequests, Code: codeTooManyRequests},
 		cerrors.Unavailable:        {Status: http.StatusServiceUnavailable, Code: codeServiceUnavailable},
-		cerrors.Unauthenticated:    {Status: http.StatusUnauthorized, Code: "Unauthorized"},
+		cerrors.Unauthenticated:    {Status: http.StatusUnauthorized, Code: codeUnauthorized},
 		cerrors.Aborted:            {Status: http.StatusPreconditionFailed, Code: codePreconditionFailed},
 	}}
 }
@@ -58,17 +64,17 @@ func DataPlaneErrors() wire.Table[DataPlaneEntry] {
 // https://learn.microsoft.com/en-us/rest/api/cosmos-db/http-status-codes-for-cosmosdb
 func CosmosErrors() wire.Table[JSONDataPlaneEntry] {
 	return wire.Table[JSONDataPlaneEntry]{Codes: map[cerrors.Code]JSONDataPlaneEntry{
-		cerrors.NotFound:           {Status: http.StatusNotFound, Code: "NotFound", Field: fieldCode},
+		cerrors.NotFound:           {Status: http.StatusNotFound, Code: codeNotFound, Field: fieldCode},
 		cerrors.AlreadyExists:      {Status: http.StatusConflict, Code: codeConflict, Field: fieldCode},
-		cerrors.InvalidArgument:    {Status: http.StatusBadRequest, Code: "BadRequest", Field: fieldCode},
+		cerrors.InvalidArgument:    {Status: http.StatusBadRequest, Code: codeBadRequest, Field: fieldCode},
 		cerrors.FailedPrecondition: {Status: http.StatusPreconditionFailed, Code: codePreconditionFailed, Field: fieldCode},
-		cerrors.PermissionDenied:   {Status: http.StatusForbidden, Code: "Forbidden", Field: fieldCode},
-		cerrors.Throttled:          {Status: http.StatusTooManyRequests, Code: "TooManyRequests", Field: fieldCode},
-		cerrors.Internal:           {Status: http.StatusInternalServerError, Code: "InternalServerError", Field: fieldCode},
-		cerrors.Unimplemented:      {Status: http.StatusNotImplemented, Code: "NotImplemented", Field: fieldCode},
-		cerrors.ResourceExhausted:  {Status: http.StatusForbidden, Code: "Forbidden", Field: fieldCode},
+		cerrors.PermissionDenied:   {Status: http.StatusForbidden, Code: codeForbidden, Field: fieldCode},
+		cerrors.Throttled:          {Status: http.StatusTooManyRequests, Code: codeTooManyRequests, Field: fieldCode},
+		cerrors.Internal:           {Status: http.StatusInternalServerError, Code: codeInternalServerError, Field: fieldCode},
+		cerrors.Unimplemented:      {Status: http.StatusNotImplemented, Code: codeNotImplemented, Field: fieldCode},
+		cerrors.ResourceExhausted:  {Status: http.StatusForbidden, Code: codeForbidden, Field: fieldCode},
 		cerrors.Unavailable:        {Status: http.StatusServiceUnavailable, Code: codeServiceUnavailable, Field: fieldCode},
-		cerrors.Unauthenticated:    {Status: http.StatusUnauthorized, Code: "Unauthorized", Field: fieldCode},
+		cerrors.Unauthenticated:    {Status: http.StatusUnauthorized, Code: codeUnauthorized, Field: fieldCode},
 		cerrors.Aborted:            {Status: http.StatusPreconditionFailed, Code: codePreconditionFailed, Field: fieldCode},
 	}}
 }
