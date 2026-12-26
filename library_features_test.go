@@ -50,6 +50,7 @@ func TestLibraryFeatures(t *testing.T) {
 		{"library/metrics", libMetrics},
 		{"library/rate-limit", libRateLimit},
 		{"library/inject", libInject},
+		{"library/injected-code-survives", libInjectedCodeSurvives},
 		{"library/chaos", libChaos},
 		{"library/latency-portable", libLatencyPortable},
 		{"library/long-running-method", libLongRunningMethod},
@@ -127,6 +128,18 @@ func libInject(t *testing.T, ctx context.Context) {
 
 	if err := b.CreateBucket(ctx, "lib-inject"); !errors.Is(err, injected) {
 		t.Fatalf("CreateBucket: %v, want the injected error", err)
+	}
+}
+
+// libInjectedCodeSurvives: an error code injected into a provider is the code
+// a Go caller reads back, on a cloud whose wire codec maps it too.
+func libInjectedCodeSurvives(t *testing.T, ctx context.Context) {
+	inj := inject.NewInjector()
+	inj.Set(inject.Rule{Native: "vnet"}, cerrors.New(cerrors.Unavailable, "injected outage"), inject.Always{})
+
+	_, err := NewAzure(config.WithInterceptors(inj)).VNet.DescribeVPCs(ctx, nil)
+	if code := cerrors.GetCode(err); code != cerrors.Unavailable {
+		t.Fatalf("DescribeVPCs: %v with code %s, want Unavailable", err, code)
 	}
 }
 
