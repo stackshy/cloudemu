@@ -39,18 +39,13 @@ type stackSnapshot struct {
 
 // Snapshot captures every stack's state under its own name so a restore
 // preserves stack ids, resource mappings, outputs, and events. Each stack
-// is read under its operation lock, so a phase still running is captured
-// before or after it, never halfway.
+// is captured before or after a running operation, never halfway, and
+// Snapshot does not wait for it (see wholeStack).
 func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	snap := mockSnapshot{Stacks: map[string]*stackSnapshot{}}
 
-	for name, seen := range m.stacks.All() {
-		unlock := m.ref(seen).lockOp()
-		sd, ok := m.stacks.Get(name)
-
-		unlock()
-
-		if ok {
+	for _, name := range m.stacks.Keys() {
+		if sd, ok := m.wholeStack(name); ok {
 			snap.Stacks[name] = sd.toSnapshot()
 		}
 	}

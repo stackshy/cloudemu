@@ -598,7 +598,7 @@ func (m *Mock) ExecuteChangeSet(ctx context.Context, in *cfn.ExecuteChangeSetInp
 
 	sd := m.ref(found)
 
-	unlock := sd.lockOp()
+	unlock := sd.lockOp(ctx)
 	defer unlock()
 
 	// Another operation may have run it or deleted it until now.
