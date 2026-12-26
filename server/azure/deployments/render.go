@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/providers/azure/armdeployments"
+	"github.com/stackshy/cloudemu/v2/services/armdeployments/driver"
 )
 
 const timeLayout = "2006-01-02T15:04:05.0000000Z"
@@ -118,7 +118,7 @@ type page[T any] struct {
 	NextLink string `json:"nextLink,omitempty"`
 }
 
-func deploymentID(d *armdeployments.Deployment) string {
+func deploymentID(d *driver.Deployment) string {
 	return scopePath(d.Subscription, d.ResourceGroup, "resourceGroups") + "/providers/" + deploymentType + "/" + d.Name
 }
 
@@ -128,7 +128,7 @@ func duration(ms int64) string {
 }
 
 // render builds the ARM deployment resource for a stored record.
-func render(d *armdeployments.Deployment) resourceBody {
+func render(d *driver.Deployment) resourceBody {
 	props := propertiesBody{
 		TemplateHash:      d.TemplateHash,
 		Parameters:        renderParameters(d.ResolvedParameters),
@@ -163,7 +163,7 @@ func render(d *armdeployments.Deployment) resourceBody {
 	}
 }
 
-func renderDetails(details []armdeployments.ErrorDetail) []detailBody {
+func renderDetails(details []driver.ErrorDetail) []detailBody {
 	out := make([]detailBody, 0, len(details))
 	for _, d := range details {
 		out = append(out, detailBody{Code: d.Code, Message: d.Message, Target: d.Target})
@@ -174,7 +174,7 @@ func renderDetails(details []armdeployments.ErrorDetail) []detailBody {
 
 // renderParameters reports each resolved parameter. A secure parameter's value
 // is never echoed, as in ARM.
-func renderParameters(params map[string]armdeployments.Parameter) map[string]paramBody {
+func renderParameters(params map[string]driver.Parameter) map[string]paramBody {
 	out := make(map[string]paramBody, len(params))
 
 	for name, p := range params {
@@ -202,7 +202,7 @@ func renderIDs(ids []string) []idBody {
 
 // renderProviders groups the deployed resource types by resource provider
 // namespace, as the deployment's providers list does.
-func renderProviders(ops []armdeployments.Operation) []providerBody {
+func renderProviders(ops []driver.Operation) []providerBody {
 	byNS := map[string][]string{}
 
 	for i := range ops {
@@ -249,8 +249,8 @@ func contains(list []string, s string) bool {
 
 // renderDependencies lists each template resource with the resources it
 // depended on.
-func renderDependencies(deps []armdeployments.Dependency) []dependencyBody {
-	byID := map[string]armdeployments.Dependency{}
+func renderDependencies(deps []driver.Dependency) []dependencyBody {
+	byID := map[string]driver.Dependency{}
 	for _, d := range deps {
 		byID[d.ID] = d
 	}
@@ -276,7 +276,7 @@ func renderDependencies(deps []armdeployments.Dependency) []dependencyBody {
 }
 
 // renderOperation builds one DeploymentOperation.
-func renderOperation(d *armdeployments.Deployment, op *armdeployments.Operation) operationBody {
+func renderOperation(d *driver.Deployment, op *driver.Operation) operationBody {
 	provisioning := op.ProvisioningOperation
 	if provisioning == "" {
 		provisioning = provisioningCreate

@@ -19,6 +19,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/stackshy/cloudemu/v2"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -33,7 +34,9 @@ func (fakeCred) GetToken(_ context.Context, _ policy.TokenRequestOptions) (azcor
 func newClient(t *testing.T) *armresources.ProvidersClient {
 	t.Helper()
 
-	ts := httptest.NewTLSServer(azureserver.New(azureserver.Drivers{SubscriptionID: subID}))
+	ts := httptest.NewTLSServer(azureserver.New(azureserver.Drivers{
+		SubscriptionID: subID, RPRegistration: cloudemu.NewAzure().RPRegistration,
+	}))
 	t.Cleanup(ts.Close)
 
 	opts := &arm.ClientOptions{ClientOptions: azcore.ClientOptions{
