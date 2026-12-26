@@ -97,13 +97,7 @@ func (h *Handler) serveSessionPlane(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	sess, ok := h.mq.(mqdriver.AzureSessionQueue)
-	if !ok {
-		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented", "session data plane not supported")
-		return
-	}
-
-	url, lockSecs, ok := h.resolveSessionEntity(&tgt)
+	ep, ok := h.resolveSessionEntity(&tgt)
 	if !ok {
 		azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound", "entity not found: "+tgt.entity)
 		return
@@ -111,34 +105,24 @@ func (h *Handler) serveSessionPlane(w http.ResponseWriter, r *http.Request) {
 
 	switch {
 	case tgt.state:
-		serveSessionState(w, r, sess, url, tgt.sessionID)
+		serveSessionState(w, r, h.sb, ep.URL, tgt.sessionID)
 	case tgt.head:
-		serveSessionReceive(w, r, sess, url, tgt.sessionID, lockSecs)
+		serveSessionReceive(w, r, h.sb, ep.URL, tgt.sessionID, ep.LockSeconds)
 	case tgt.sessionID != "" && r.Method == http.MethodPost:
-		renewSessionLock(w, r, sess, url, tgt.sessionID)
+		renewSessionLock(w, r, h.sb, ep.URL, tgt.sessionID)
 	default:
 		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
 	}
 }
 
-// resolveSessionEntity resolves the backing store URL and lock duration for a
-// session-addressed queue or topic subscription.
-func (h *Handler) resolveSessionEntity(tgt *sessionTarget) (url string, lockSecs int, ok bool) {
+// resolveSessionEntity resolves a session-addressed queue or topic
+// subscription.
+func (h *Handler) resolveSessionEntity(tgt *sessionTarget) (mqdriver.AzureEntityEndpoint, bool) {
 	if tgt.sub != "" {
-		cfg, found := h.resolveSubscription(tgt.namespace, tgt.entity, tgt.sub)
-		if !found {
-			return "", 0, false
-		}
-
-		return cfg.url, cfg.lockSecs, true
+		return h.sb.ResolveSubscription(tgt.namespace, tgt.entity, tgt.sub)
 	}
 
-	cfg, found := h.resolveQueue(tgt.namespace, tgt.entity)
-	if !found {
-		return "", 0, false
-	}
-
-	return cfg.url, cfg.lockSecs, true
+	return h.sb.ResolveQueue(tgt.namespace, tgt.entity)
 }
 
 // serveSessionReceive handles POST (peek-lock) / DELETE (receive-and-delete) on

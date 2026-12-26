@@ -1,40 +1,17 @@
 package servicebus
 
 import (
-	"context"
 	"net/http"
-	"time"
 
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 )
 
-const defaultRuleName = "$Default"
-
 func (h *Handler) serveSubCollection(w http.ResponseWriter, r *http.Request, sp sbPath, topic string) {
-	if r.Method != http.MethodGet {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
-		return
-	}
-
-	h.mu.RLock()
-
-	t, ok := h.lookupTopic(sp, topic)
-	if !ok {
-		h.mu.RUnlock()
-		writeTopicNotFound(w, topic)
-
-		return
-	}
-
-	resources := make([]any, 0, len(t.Subs))
-	for _, n := range sortedKeys(t.Subs) {
-		resources = append(resources, h.toSubResource(sp, topic, t.Subs[n]))
-	}
-
-	h.mu.RUnlock()
-
-	azurearm.WriteJSON(w, http.StatusOK, paginate(r, resources))
+	list(w, r, func(s *mqdriver.AzureSubscription) any { return toSubResource(sp, topic, s) },
+		func() ([]mqdriver.AzureSubscription, error) {
+			return h.sb.ListSubscriptions(r.Context(), sp.ref(), topic)
+		})
 }
 
 func (h *Handler) serveSubscription(w http.ResponseWriter, r *http.Request, sp sbPath, topic, name string) {
@@ -42,9 +19,16 @@ func (h *Handler) serveSubscription(w http.ResponseWriter, r *http.Request, sp s
 	case http.MethodPut:
 		h.createSubscription(w, r, sp, topic, name)
 	case http.MethodGet:
-		h.getSubscription(w, sp, topic, name)
+		s, err := h.sb.GetSubscription(r.Context(), sp.ref(), topic, name)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+
+		azurearm.WriteJSON(w, http.StatusOK, toSubResource(sp, topic, s))
 	case http.MethodDelete:
-		h.deleteSubscription(w, sp, topic, name)
+		existed, err := h.sb.DeleteSubscription(r.Context(), sp.ref(), topic, name)
+		writeDeleted(w, existed, err)
 	default:
 		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
 	}
@@ -56,243 +40,31 @@ func (h *Handler) createSubscription(w http.ResponseWriter, r *http.Request, sp 
 		return
 	}
 
-	h.mu.Lock()
+	settings := mqdriver.AzureSubscriptionSettings(req.Properties)
 
-	t, ok := h.lookupTopic(sp, topic)
-	if !ok {
-		h.mu.Unlock()
-		writeTopicNotFound(w, topic)
-
-		return
-	}
-
-	rec, existed := t.Subs[name]
-
-	if err := checkSubscriptionLimits(&req.Properties, rec); err != nil {
-		h.mu.Unlock()
-		writeRequestError(w, err)
-
-		return
-	}
-
-	now := time.Now().UTC()
-	cfg := subStoreConfig(sp.namespace+"/"+topic+"/"+segSubs+"/"+name, &req.Properties, t)
-	maxDelivery := effectiveSubMaxDeliveryCount(&req.Properties)
-
-	var err error
-
-	if !existed {
-		rec = &subscriptionRecord{Name: name, Rules: map[string]*ruleRecord{defaultRuleName: defaultRule()}, CreatedAt: now}
-		rec.DriverURL, rec.DLQURL, err = h.createEntityStores(r.Context(), cfg, maxDelivery)
-	} else {
-		err = h.updateEntityStores(r.Context(), rec.DriverURL, rec.DLQURL, cfg, maxDelivery)
-	}
-
+	s, err := h.sb.PutSubscription(r.Context(), sp.ref(), topic, name, &settings)
 	if err != nil {
-		h.mu.Unlock()
-		azurearm.WriteCErr(w, err)
-
+		writeErr(w, err)
 		return
 	}
 
-	t.Subs[name] = rec
-	rec.Props = buildSubProps(&req.Properties, rec.CreatedAt, now)
-	rec.UpdatedAt = now
-
-	resource := h.toSubResource(sp, topic, rec)
-	h.mu.Unlock()
-
-	azurearm.WriteJSON(w, http.StatusOK, resource)
+	azurearm.WriteJSON(w, http.StatusOK, toSubResource(sp, topic, s))
 }
 
-func (h *Handler) getSubscription(w http.ResponseWriter, sp sbPath, topic, name string) {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-
-	rec, ok := h.lookupSub(sp, topic, name)
-	if !ok {
-		azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound", "subscription not found: "+name)
-		return
-	}
-
-	azurearm.WriteJSON(w, http.StatusOK, h.toSubResource(sp, topic, rec))
-}
-
-func (h *Handler) deleteSubscription(w http.ResponseWriter, sp sbPath, topic, name string) {
-	h.mu.Lock()
-
-	t, ok := h.lookupTopic(sp, topic)
-	if !ok {
-		h.mu.Unlock()
-		writeTopicNotFound(w, topic)
-
-		return
-	}
-
-	rec, ok := t.Subs[name]
-	if !ok {
-		h.mu.Unlock()
-		w.WriteHeader(http.StatusNoContent)
-
-		return
-	}
-
-	url := rec.DriverURL
-	dlqURL := rec.DLQURL
-
-	delete(t.Subs, name)
-	h.mu.Unlock()
-
-	h.deleteBackingQueue(url)
-	h.deleteBackingQueue(dlqURL)
-	w.WriteHeader(http.StatusOK)
-}
-
-// subStoreConfig is the backing-store configuration of a subscription.
-// Duplicate detection is a topic-level property: the store inherits it, so a
-// MessageId published twice to the topic arrives once per subscription.
-func subStoreConfig(name string, p *subscriptionProperties, t *topicRecord) *mqdriver.QueueConfig {
-	return &mqdriver.QueueConfig{
-		Name:                       name,
-		VisibilityTimeout:          lockDurationSeconds(p.LockDuration),
-		DeadLetterOnExpiration:     p.DeadLetteringOnExpiration,
-		RequiresDuplicateDetection: t.Props.RequiresDuplicateDetection,
-		DuplicateDetectionWindow:   dupDetectionWindow(t.Props.DuplicateDetectionHistoryTimeWindow),
-		RequiresSession:            p.RequiresSession,
-	}
-}
-
-// effectiveSubMaxDeliveryCount mirrors effectiveMaxDeliveryCount for a
-// subscription's MaxDeliveryCount.
-func effectiveSubMaxDeliveryCount(p *subscriptionProperties) int {
-	if p.MaxDeliveryCount > 0 {
-		return int(p.MaxDeliveryCount)
-	}
-
-	return defaultMaxDeliveryCount
-}
-
-// lookupTopic returns the topic record; caller must hold h.mu.
-func (h *Handler) lookupTopic(sp sbPath, topic string) (*topicRecord, bool) {
-	ns, ok := h.getNS(sp)
-	if !ok {
-		return nil, false
-	}
-
-	t, ok := ns.Topics[topic]
-
-	return t, ok
-}
-
-// lookupSub returns the subscription record; caller must hold h.mu.
-func (h *Handler) lookupSub(sp sbPath, topic, name string) (*subscriptionRecord, bool) {
-	t, ok := h.lookupTopic(sp, topic)
-	if !ok {
-		return nil, false
-	}
-
-	s, ok := t.Subs[name]
-
-	return s, ok
-}
-
-func buildSubProps(in *subscriptionProperties, created, updated time.Time) subscriptionProperties {
-	out := *in
-
-	if out.LockDuration == "" {
-		out.LockDuration = defaultLockDuration
-	}
-
-	if out.DefaultMessageTimeToLive == "" {
-		out.DefaultMessageTimeToLive = maxTimeToLive
-	}
-
-	if out.MaxDeliveryCount == 0 {
-		out.MaxDeliveryCount = defaultMaxDeliveryCount
-	}
-
-	if out.AutoDeleteOnIdle == "" {
-		out.AutoDeleteOnIdle = maxTimeToLive
-	}
-
-	if out.EnableBatchedOperations == nil {
-		out.EnableBatchedOperations = defaultBatchedOps()
-	}
-
-	// deadLetteringOnFilterEvaluationExceptions defaults to true in real Service
-	// Bus; a pointer keeps an explicit "false" from being overwritten.
-	if out.DeadLetteringOnFilterError == nil {
-		on := true
-		out.DeadLetteringOnFilterError = &on
-	}
-
-	out.CountDetails = &countDetails{}
-	out.CreatedAt = &created
-	out.UpdatedAt = &updated
-	out.AccessedAt = &updated
-
-	return out
-}
-
-// toSubResource renders a subscription's ARM shape, refreshing its live message
-// counts from the backing stores (mirroring toQueueResource).
-func (h *Handler) toSubResource(sp sbPath, topic string, rec *subscriptionRecord) subscriptionResource {
-	props := rec.Props
-	props.MessageCount, props.CountDetails = h.entityCounts(rec.DriverURL, rec.DLQURL)
+func toSubResource(sp sbPath, topic string, s *mqdriver.AzureSubscription) subscriptionResource {
+	total, details := toCounts(s.Counts)
 
 	return subscriptionResource{
-		ID: azurearm.BuildResourceID(sp.sub, sp.rg, providerName, resourceType, sp.namespace) +
-			"/topics/" + topic + "/subscriptions/" + rec.Name,
-		Name:       rec.Name,
-		Type:       providerName + "/Namespaces/Topics/Subscriptions",
-		Properties: props,
+		ID:   nsIDPrefix(sp) + "/topics/" + topic + "/subscriptions/" + s.Name,
+		Name: s.Name,
+		Type: providerName + "/Namespaces/Topics/Subscriptions",
+		Properties: subscriptionProperties{
+			subscriptionSettings: subscriptionSettings(s.Settings),
+			MessageCount:         total,
+			CountDetails:         details,
+			CreatedAt:            s.CreatedAt,
+			UpdatedAt:            s.UpdatedAt,
+			AccessedAt:           s.UpdatedAt,
+		},
 	}
-}
-
-// entityCounts reads an entity's live message counts from its backing store
-// and its $DeadLetterQueue store. Active messages are the deliverable and the
-// locked ones; scheduled messages are those not yet enqueued; messageCount is
-// the total of active, dead-lettered and scheduled messages, as Service Bus
-// reports it.
-func (h *Handler) entityCounts(url, dlqURL string) (int64, *countDetails) {
-	cd := &countDetails{}
-
-	if a := h.storeAttributes(url); a != nil {
-		cd.ScheduledMessageCount = int64(a.ApproximateDelayedCount)
-		cd.ActiveMessageCount = int64(a.ApproximateMessageCount + a.ApproximateNotVisibleCount - a.ApproximateDelayedCount)
-	}
-
-	if a := h.storeAttributes(dlqURL); a != nil {
-		cd.DeadLetterMessageCount = int64(a.ApproximateMessageCount + a.ApproximateNotVisibleCount)
-	}
-
-	return cd.ActiveMessageCount + cd.DeadLetterMessageCount + cd.ScheduledMessageCount, cd
-}
-
-// storeAttributes returns a backing store's attributes, or nil when the URL is
-// empty or the store is unavailable.
-func (h *Handler) storeAttributes(url string) *mqdriver.QueueAttributes {
-	if url == "" {
-		return nil
-	}
-
-	a, err := h.mq.GetQueueAttributes(context.Background(), url)
-	if err != nil {
-		return nil
-	}
-
-	return a
-}
-
-// boolToInt encodes a bool as 0/1 for the int-only SetQueueAttributes map.
-func boolToInt(b bool) int {
-	if b {
-		return 1
-	}
-
-	return 0
-}
-
-func writeTopicNotFound(w http.ResponseWriter, name string) {
-	azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound", "topic not found: "+name)
 }

@@ -13,13 +13,15 @@ import (
 var _ snapshot.Snapshottable = (*Mock)(nil)
 
 // serviceBusSnapshot is the full serialized state of the Service Bus mock: every
-// queue keyed by its URL. queueData is built almost entirely from unexported
+// message store keyed by its URL, and every namespace keyed by its name.
+// namespaceState is saved as it is: its fields are exported. queueData is built almost entirely from unexported
 // fields, so it is promoted to an exported snapshot form (its message elements,
 // sbMessage, are already all-exported and serialize directly). The mutexes, the
 // wired function triggers, the monitoring backend, and *config.Options are
 // intentionally not captured.
 type serviceBusSnapshot struct {
-	Queues map[string]*queueSnapshot `json:"queues,omitempty"`
+	Queues     map[string]*queueSnapshot  `json:"queues,omitempty"`
+	Namespaces map[string]*namespaceState `json:"namespaces,omitempty"`
 }
 
 // queueSnapshot mirrors queueData, promoting its unexported attribute fields,
@@ -48,7 +50,10 @@ type queueSnapshot struct {
 // Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // Service Bus message bodies are the queue state, not bulk object assets.
 func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
-	snap := serviceBusSnapshot{Queues: make(map[string]*queueSnapshot, m.queues.Len())}
+	snap := serviceBusSnapshot{
+		Queues:     make(map[string]*queueSnapshot, m.queues.Len()),
+		Namespaces: m.namespaces.All(),
+	}
 
 	for url, qd := range m.queues.All() {
 		snap.Queues[url] = snapshotQueue(qd)
@@ -108,7 +113,7 @@ func cloneSessions(in map[string]*sessionState) map[string]*sessionState {
 }
 
 // Restore rebuilds every queue under its original URL with its messages,
-// attributes, and dedup state intact.
+// attributes, and dedup state intact, and replaces every namespace.
 func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap serviceBusSnapshot
 	if err := json.Unmarshal(seg.State, &snap); err != nil {
@@ -124,6 +129,13 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	// Dead-letter links are derived, not saved, so they are rebuilt here.
 	for _, qd := range restored {
 		m.linkDeadLetter(qd)
+	}
+
+	m.namespaces.Clear()
+
+	for key, ns := range snap.Namespaces {
+		ns.fillMaps()
+		m.namespaces.Set(key, ns)
 	}
 
 	return nil
@@ -155,4 +167,33 @@ func restoreQueue(qs *queueSnapshot) *queueData {
 	}
 
 	return qd
+}
+
+// fillMaps allocates the child maps a snapshot leaves out, so a restored
+// namespace takes new children.
+func (ns *namespaceState) fillMaps() {
+	ns.Queues = orEmpty(ns.Queues)
+	ns.Topics = orEmpty(ns.Topics)
+	ns.AuthRules = orEmpty(ns.AuthRules)
+
+	for _, q := range ns.Queues {
+		q.AuthRules = orEmpty(q.AuthRules)
+	}
+
+	for _, t := range ns.Topics {
+		t.Subs = orEmpty(t.Subs)
+		t.AuthRules = orEmpty(t.AuthRules)
+
+		for _, s := range t.Subs {
+			s.Rules = orEmpty(s.Rules)
+		}
+	}
+}
+
+func orEmpty[V any](m map[string]V) map[string]V {
+	if m == nil {
+		return map[string]V{}
+	}
+
+	return m
 }

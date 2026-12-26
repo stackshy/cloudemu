@@ -1,0 +1,36 @@
+package driver
+
+import "context"
+
+// AzureAuthorizationScope is what an authorization rule belongs to: the
+// namespace, or one of its queues or topics when that name is set.
+type AzureAuthorizationScope struct {
+	Namespace AzureNamespaceRef
+	Queue     string
+	Topic     string
+}
+
+// AzureAuthorizationRule is a shared access policy with its two keys. Location
+// is that of its namespace.
+type AzureAuthorizationRule struct {
+	Name         string
+	Location     string
+	Rights       []string
+	PrimaryKey   string
+	SecondaryKey string
+}
+
+// AzureAuthorizationRules is the optional Service Bus shared access policy
+// surface.
+type AzureAuthorizationRules interface {
+	// PutAuthorizationRule creates a rule with generated keys, or replaces the
+	// rights of an existing one and keeps its keys.
+	PutAuthorizationRule(ctx context.Context, scope *AzureAuthorizationScope, name string, rights []string) (*AzureAuthorizationRule, error)
+	GetAuthorizationRule(ctx context.Context, scope *AzureAuthorizationScope, name string) (*AzureAuthorizationRule, error)
+	ListAuthorizationRules(ctx context.Context, scope *AzureAuthorizationScope) ([]AzureAuthorizationRule, error)
+	// DeleteAuthorizationRule reports whether the rule existed.
+	DeleteAuthorizationRule(ctx context.Context, scope *AzureAuthorizationScope, name string) (existed bool, err error)
+	// RegenerateAuthorizationKey replaces the PrimaryKey or SecondaryKey with
+	// key, or with a new random key when key is empty.
+	RegenerateAuthorizationKey(ctx context.Context, scope *AzureAuthorizationScope, name, keyType, key string) (*AzureAuthorizationRule, error)
+}

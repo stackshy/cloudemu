@@ -9,10 +9,13 @@ import (
 	"testing"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/servicebus/armservicebus/v2"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azqueue"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/persist"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
@@ -69,13 +72,97 @@ func TestServiceBusAndQueueStorageBothRestore(t *testing.T) {
 		t.Fatalf("storage queue after restore = %+v, want store-msg", deq.Messages)
 	}
 
-	// The namespace lives in the handler and is not saved yet, so it is made
-	// again; its queue takes over the restored message store.
-	createSBQueue(t, ts2, "sb-q")
-
 	if got := sbCall(t, ts2, http.MethodDelete, "/"+nsName+"/sb-q/messages/head", "", http.StatusOK); got != "sb-msg" {
 		t.Fatalf("service bus queue after restore = %q, want sb-msg", got)
 	}
+}
+
+// TestServiceBusAfterRestore restores only the Service Bus provider into a new
+// cloud, as a library user does, and drives it with the ARM SDK and the message
+// data plane: the namespace, its queue, topic, subscription, rule and keys are
+// the provider's state and need no wire handler to come back.
+func TestServiceBusAfterRestore(t *testing.T) {
+	ctx := context.Background()
+
+	src := cloudemu.NewAzure()
+	ts := httptest.NewTLSServer(azureserver.NewFromProvider(src))
+	t.Cleanup(ts.Close)
+
+	createSBQueue(t, ts, "orders")
+
+	cf := newClientFactory(t, ts)
+
+	if _, err := cf.NewTopicsClient().CreateOrUpdate(ctx, rgName, nsName, "events", armservicebus.SBTopic{}, nil); err != nil {
+		t.Fatalf("create topic: %v", err)
+	}
+
+	for _, sub := range []string{"all", "eu"} {
+		if _, err := cf.NewSubscriptionsClient().CreateOrUpdate(ctx, rgName, nsName, "events", sub, armservicebus.SBSubscription{}, nil); err != nil {
+			t.Fatalf("create subscription %s: %v", sub, err)
+		}
+	}
+
+	rules := cf.NewRulesClient()
+	if _, err := rules.CreateOrUpdate(ctx, rgName, nsName, "events", "eu", "only-eu", armservicebus.Rule{
+		Properties: &armservicebus.Ruleproperties{SQLFilter: &armservicebus.SQLFilter{SQLExpression: to.Ptr("sys.Label='eu'")}},
+	}, nil); err != nil {
+		t.Fatalf("create rule: %v", err)
+	}
+
+	if _, err := rules.Delete(ctx, rgName, nsName, "events", "eu", "$Default", nil); err != nil {
+		t.Fatalf("delete default rule: %v", err)
+	}
+
+	sbCall(t, ts, http.MethodPost, "/"+nsName+"/orders/messages", "before", http.StatusCreated)
+
+	keys, err := cf.NewNamespacesClient().ListKeys(ctx, rgName, nsName, "RootManageSharedAccessKey", nil)
+	if err != nil {
+		t.Fatalf("list keys: %v", err)
+	}
+
+	seg, err := snapshottest.Take(ctx, src.ServiceBus, snapshot.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	dst := cloudemu.NewAzure()
+	if err := dst.ServiceBus.Restore(ctx, seg); err != nil {
+		t.Fatal(err)
+	}
+
+	ts2 := httptest.NewTLSServer(azureserver.NewFromProvider(dst))
+	t.Cleanup(ts2.Close)
+	ensureRG(t, ts2, subID, rgName)
+
+	got, err := newClientFactory(t, ts2).NewNamespacesClient().ListKeys(ctx, rgName, nsName, "RootManageSharedAccessKey", nil)
+	if err != nil {
+		t.Fatalf("list keys after restore: %v", err)
+	}
+
+	if *got.PrimaryConnectionString != *keys.PrimaryConnectionString {
+		t.Fatalf("connection string after restore = %s, want %s", *got.PrimaryConnectionString, *keys.PrimaryConnectionString)
+	}
+
+	const (
+		orders = "/" + nsName + "/orders/messages"
+		events = "/" + nsName + "/events"
+	)
+
+	sbCall(t, ts2, http.MethodPost, orders, "after", http.StatusCreated)
+
+	for _, want := range []string{"before", "after"} {
+		if body := sbCall(t, ts2, http.MethodDelete, orders+"/head", "", http.StatusOK); body != want {
+			t.Fatalf("receive after restore = %q, want %q", body, want)
+		}
+	}
+
+	sbCall(t, ts2, http.MethodPost, events+"/messages", "published", http.StatusCreated)
+
+	if body := sbCall(t, ts2, http.MethodDelete, events+"/subscriptions/all/messages/head", "", http.StatusOK); body != "published" {
+		t.Fatalf("subscription receive after restore = %q", body)
+	}
+
+	sbCall(t, ts2, http.MethodDelete, events+"/subscriptions/eu/messages/head", "", http.StatusNoContent)
 }
 
 // createSBQueue makes the resource group, namespace and queue through the

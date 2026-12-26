@@ -37,6 +37,18 @@ func (a *API) ChangeVisibility(ctx context.Context, queueURL string, receiptHand
 		func(ctx context.Context) error { return a.Mock.ChangeVisibility(ctx, queueURL, receiptHandle, timeout) })
 }
 
+func (a *API) CheckNamespaceName(ctx context.Context, name string) (*driver.AzureNameAvailability, error) {
+	if a.chain == nil {
+		return a.Mock.CheckNamespaceName(ctx, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "CheckNamespaceName", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name} },
+		func(ctx context.Context) (*driver.AzureNameAvailability, error) {
+			return a.Mock.CheckNamespaceName(ctx, name)
+		})
+}
+
 func (a *API) CreateQueue(ctx context.Context, cfg driver.QueueConfig) (*driver.QueueInfo, error) {
 	if a.chain == nil {
 		return a.Mock.CreateQueue(ctx, cfg)
@@ -45,6 +57,16 @@ func (a *API) CreateQueue(ctx context.Context, cfg driver.QueueConfig) (*driver.
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "CreateQueue", CanFail: true},
 		func() map[string]any { return map[string]any{"cfg": cfg} },
 		func(ctx context.Context) (*driver.QueueInfo, error) { return a.Mock.CreateQueue(ctx, cfg) })
+}
+
+func (a *API) DeleteAuthorizationRule(ctx context.Context, scope *driver.AzureAuthorizationScope, name string) (bool, error) {
+	if a.chain == nil {
+		return a.Mock.DeleteAuthorizationRule(ctx, scope, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "DeleteAuthorizationRule", CanFail: true},
+		func() map[string]any { return map[string]any{"scope": scope, "name": name} },
+		func(ctx context.Context) (bool, error) { return a.Mock.DeleteAuthorizationRule(ctx, scope, name) })
 }
 
 func (a *API) DeleteMessage(ctx context.Context, queueURL string, receiptHandle string) error {
@@ -69,6 +91,26 @@ func (a *API) DeleteMessageBatch(ctx context.Context, queue string, entries []dr
 		})
 }
 
+func (a *API) DeleteNamespace(ctx context.Context, ref driver.AzureNamespaceRef) (bool, error) {
+	if a.chain == nil {
+		return a.Mock.DeleteNamespace(ctx, ref)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "DeleteNamespace", CanFail: true},
+		func() map[string]any { return map[string]any{"ref": ref} },
+		func(ctx context.Context) (bool, error) { return a.Mock.DeleteNamespace(ctx, ref) })
+}
+
+func (a *API) DeleteNamespaceQueue(ctx context.Context, ns driver.AzureNamespaceRef, name string) (bool, error) {
+	if a.chain == nil {
+		return a.Mock.DeleteNamespaceQueue(ctx, ns, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "DeleteNamespaceQueue", CanFail: true},
+		func() map[string]any { return map[string]any{"ns": ns, "name": name} },
+		func(ctx context.Context) (bool, error) { return a.Mock.DeleteNamespaceQueue(ctx, ns, name) })
+}
+
 func (a *API) DeleteQueue(ctx context.Context, url string) error {
 	if a.chain == nil {
 		return a.Mock.DeleteQueue(ctx, url)
@@ -77,6 +119,36 @@ func (a *API) DeleteQueue(ctx context.Context, url string) error {
 	return intercept.CallE(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "DeleteQueue", CanFail: true},
 		func() map[string]any { return map[string]any{"url": url} },
 		func(ctx context.Context) error { return a.Mock.DeleteQueue(ctx, url) })
+}
+
+func (a *API) DeleteRule(ctx context.Context, sub *driver.AzureSubscriptionRef, name string) (bool, error) {
+	if a.chain == nil {
+		return a.Mock.DeleteRule(ctx, sub, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "DeleteRule", CanFail: true},
+		func() map[string]any { return map[string]any{"sub": sub, "name": name} },
+		func(ctx context.Context) (bool, error) { return a.Mock.DeleteRule(ctx, sub, name) })
+}
+
+func (a *API) DeleteSubscription(ctx context.Context, ns driver.AzureNamespaceRef, topic string, name string) (bool, error) {
+	if a.chain == nil {
+		return a.Mock.DeleteSubscription(ctx, ns, topic, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "DeleteSubscription", CanFail: true},
+		func() map[string]any { return map[string]any{"ns": ns, "topic": topic, "name": name} },
+		func(ctx context.Context) (bool, error) { return a.Mock.DeleteSubscription(ctx, ns, topic, name) })
+}
+
+func (a *API) DeleteTopic(ctx context.Context, ns driver.AzureNamespaceRef, name string) (bool, error) {
+	if a.chain == nil {
+		return a.Mock.DeleteTopic(ctx, ns, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "DeleteTopic", CanFail: true},
+		func() map[string]any { return map[string]any{"ns": ns, "name": name} },
+		func(ctx context.Context) (bool, error) { return a.Mock.DeleteTopic(ctx, ns, name) })
 }
 
 func (a *API) DeliverExternal(ctx context.Context, name string, body string) error {
@@ -101,6 +173,38 @@ func (a *API) DequeueMessages(ctx context.Context, queueURL string, maxMessages 
 		func(ctx context.Context) ([]driver.Message, error) {
 			return a.Mock.DequeueMessages(ctx, queueURL, maxMessages, visibilityTimeout)
 		})
+}
+
+func (a *API) GetAuthorizationRule(ctx context.Context, scope *driver.AzureAuthorizationScope, name string) (*driver.AzureAuthorizationRule, error) {
+	if a.chain == nil {
+		return a.Mock.GetAuthorizationRule(ctx, scope, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "GetAuthorizationRule", CanFail: true},
+		func() map[string]any { return map[string]any{"scope": scope, "name": name} },
+		func(ctx context.Context) (*driver.AzureAuthorizationRule, error) {
+			return a.Mock.GetAuthorizationRule(ctx, scope, name)
+		})
+}
+
+func (a *API) GetNamespace(ctx context.Context, ref driver.AzureNamespaceRef) (*driver.AzureNamespace, error) {
+	if a.chain == nil {
+		return a.Mock.GetNamespace(ctx, ref)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "GetNamespace", CanFail: true},
+		func() map[string]any { return map[string]any{"ref": ref} },
+		func(ctx context.Context) (*driver.AzureNamespace, error) { return a.Mock.GetNamespace(ctx, ref) })
+}
+
+func (a *API) GetNamespaceQueue(ctx context.Context, ns driver.AzureNamespaceRef, name string) (*driver.AzureQueue, error) {
+	if a.chain == nil {
+		return a.Mock.GetNamespaceQueue(ctx, ns, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "GetNamespaceQueue", CanFail: true},
+		func() map[string]any { return map[string]any{"ns": ns, "name": name} },
+		func(ctx context.Context) (*driver.AzureQueue, error) { return a.Mock.GetNamespaceQueue(ctx, ns, name) })
 }
 
 func (a *API) GetQueueAttributes(ctx context.Context, queue string) (*driver.QueueAttributes, error) {
@@ -137,6 +241,16 @@ func (a *API) GetQueueMetadata(ctx context.Context, queueURL string) (driver.Azu
 		})
 }
 
+func (a *API) GetRule(ctx context.Context, sub *driver.AzureSubscriptionRef, name string) (*driver.AzureRule, error) {
+	if a.chain == nil {
+		return a.Mock.GetRule(ctx, sub, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "GetRule", CanFail: true},
+		func() map[string]any { return map[string]any{"sub": sub, "name": name} },
+		func(ctx context.Context) (*driver.AzureRule, error) { return a.Mock.GetRule(ctx, sub, name) })
+}
+
 func (a *API) GetSessionState(ctx context.Context, queueURL string, sessionID string) (string, error) {
 	if a.chain == nil {
 		return a.Mock.GetSessionState(ctx, queueURL, sessionID)
@@ -147,6 +261,64 @@ func (a *API) GetSessionState(ctx context.Context, queueURL string, sessionID st
 		func(ctx context.Context) (string, error) { return a.Mock.GetSessionState(ctx, queueURL, sessionID) })
 }
 
+func (a *API) GetSubscription(ctx context.Context, ns driver.AzureNamespaceRef, topic string, name string) (*driver.AzureSubscription, error) {
+	if a.chain == nil {
+		return a.Mock.GetSubscription(ctx, ns, topic, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "GetSubscription", CanFail: true},
+		func() map[string]any { return map[string]any{"ns": ns, "topic": topic, "name": name} },
+		func(ctx context.Context) (*driver.AzureSubscription, error) {
+			return a.Mock.GetSubscription(ctx, ns, topic, name)
+		})
+}
+
+func (a *API) GetTopic(ctx context.Context, ns driver.AzureNamespaceRef, name string) (*driver.AzureTopic, error) {
+	if a.chain == nil {
+		return a.Mock.GetTopic(ctx, ns, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "GetTopic", CanFail: true},
+		func() map[string]any { return map[string]any{"ns": ns, "name": name} },
+		func(ctx context.Context) (*driver.AzureTopic, error) { return a.Mock.GetTopic(ctx, ns, name) })
+}
+
+func (a *API) ListAuthorizationRules(ctx context.Context, scope *driver.AzureAuthorizationScope) ([]driver.AzureAuthorizationRule, error) {
+	if a.chain == nil {
+		return a.Mock.ListAuthorizationRules(ctx, scope)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "ListAuthorizationRules", CanFail: true},
+		func() map[string]any { return map[string]any{"scope": scope} },
+		func(ctx context.Context) ([]driver.AzureAuthorizationRule, error) {
+			return a.Mock.ListAuthorizationRules(ctx, scope)
+		})
+}
+
+func (a *API) ListNamespaceQueues(ctx context.Context, ns driver.AzureNamespaceRef) ([]driver.AzureQueue, error) {
+	if a.chain == nil {
+		return a.Mock.ListNamespaceQueues(ctx, ns)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "ListNamespaceQueues", CanFail: true},
+		func() map[string]any { return map[string]any{"ns": ns} },
+		func(ctx context.Context) ([]driver.AzureQueue, error) { return a.Mock.ListNamespaceQueues(ctx, ns) })
+}
+
+func (a *API) ListNamespaces(ctx context.Context, subscription string, resourceGroup string) ([]driver.AzureNamespace, error) {
+	if a.chain == nil {
+		return a.Mock.ListNamespaces(ctx, subscription, resourceGroup)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "ListNamespaces", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"subscription": subscription, "resourceGroup": resourceGroup}
+		},
+		func(ctx context.Context) ([]driver.AzureNamespace, error) {
+			return a.Mock.ListNamespaces(ctx, subscription, resourceGroup)
+		})
+}
+
 func (a *API) ListQueues(ctx context.Context, prefix string) ([]driver.QueueInfo, error) {
 	if a.chain == nil {
 		return a.Mock.ListQueues(ctx, prefix)
@@ -155,6 +327,38 @@ func (a *API) ListQueues(ctx context.Context, prefix string) ([]driver.QueueInfo
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "ListQueues", CanFail: true},
 		func() map[string]any { return map[string]any{"prefix": prefix} },
 		func(ctx context.Context) ([]driver.QueueInfo, error) { return a.Mock.ListQueues(ctx, prefix) })
+}
+
+func (a *API) ListRules(ctx context.Context, sub *driver.AzureSubscriptionRef) ([]driver.AzureRule, error) {
+	if a.chain == nil {
+		return a.Mock.ListRules(ctx, sub)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "ListRules", CanFail: true},
+		func() map[string]any { return map[string]any{"sub": sub} },
+		func(ctx context.Context) ([]driver.AzureRule, error) { return a.Mock.ListRules(ctx, sub) })
+}
+
+func (a *API) ListSubscriptions(ctx context.Context, ns driver.AzureNamespaceRef, topic string) ([]driver.AzureSubscription, error) {
+	if a.chain == nil {
+		return a.Mock.ListSubscriptions(ctx, ns, topic)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "ListSubscriptions", CanFail: true},
+		func() map[string]any { return map[string]any{"ns": ns, "topic": topic} },
+		func(ctx context.Context) ([]driver.AzureSubscription, error) {
+			return a.Mock.ListSubscriptions(ctx, ns, topic)
+		})
+}
+
+func (a *API) ListTopics(ctx context.Context, ns driver.AzureNamespaceRef) ([]driver.AzureTopic, error) {
+	if a.chain == nil {
+		return a.Mock.ListTopics(ctx, ns)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "ListTopics", CanFail: true},
+		func() map[string]any { return map[string]any{"ns": ns} },
+		func(ctx context.Context) ([]driver.AzureTopic, error) { return a.Mock.ListTopics(ctx, ns) })
 }
 
 func (a *API) PeekMessages(ctx context.Context, queueURL string, maxMessages int) ([]driver.AzureQueueMessage, error) {
@@ -169,6 +373,16 @@ func (a *API) PeekMessages(ctx context.Context, queueURL string, maxMessages int
 		})
 }
 
+func (a *API) PublishToTopic(ctx context.Context, namespace string, topic string, input *driver.SendMessageInput) error {
+	if a.chain == nil {
+		return a.Mock.PublishToTopic(ctx, namespace, topic, input)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "PublishToTopic", CanFail: true},
+		func() map[string]any { return map[string]any{"namespace": namespace, "topic": topic, "input": input} },
+		func(ctx context.Context) error { return a.Mock.PublishToTopic(ctx, namespace, topic, input) })
+}
+
 func (a *API) PurgeQueue(ctx context.Context, queue string) error {
 	if a.chain == nil {
 		return a.Mock.PurgeQueue(ctx, queue)
@@ -177,6 +391,86 @@ func (a *API) PurgeQueue(ctx context.Context, queue string) error {
 	return intercept.CallE(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "PurgeQueue", CanFail: true},
 		func() map[string]any { return map[string]any{"queue": queue} },
 		func(ctx context.Context) error { return a.Mock.PurgeQueue(ctx, queue) })
+}
+
+func (a *API) PurgeResourceGroup(ctx context.Context, subscription string, resourceGroup string) error {
+	if a.chain == nil {
+		return a.Mock.PurgeResourceGroup(ctx, subscription, resourceGroup)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "PurgeResourceGroup", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"subscription": subscription, "resourceGroup": resourceGroup}
+		},
+		func(ctx context.Context) error { return a.Mock.PurgeResourceGroup(ctx, subscription, resourceGroup) })
+}
+
+func (a *API) PutAuthorizationRule(ctx context.Context, scope *driver.AzureAuthorizationScope, name string, rights []string) (*driver.AzureAuthorizationRule, error) {
+	if a.chain == nil {
+		return a.Mock.PutAuthorizationRule(ctx, scope, name, rights)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "PutAuthorizationRule", CanFail: true},
+		func() map[string]any { return map[string]any{"scope": scope, "name": name, "rights": rights} },
+		func(ctx context.Context) (*driver.AzureAuthorizationRule, error) {
+			return a.Mock.PutAuthorizationRule(ctx, scope, name, rights)
+		})
+}
+
+func (a *API) PutNamespace(ctx context.Context, ref driver.AzureNamespaceRef, in *driver.AzureNamespaceInput) (*driver.AzureNamespace, bool, error) {
+	if a.chain == nil {
+		return a.Mock.PutNamespace(ctx, ref, in)
+	}
+
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "PutNamespace", CanFail: true},
+		func() map[string]any { return map[string]any{"ref": ref, "in": in} },
+		func(ctx context.Context) (*driver.AzureNamespace, bool, error) {
+			return a.Mock.PutNamespace(ctx, ref, in)
+		})
+}
+
+func (a *API) PutNamespaceQueue(ctx context.Context, ns driver.AzureNamespaceRef, name string, in *driver.AzureQueueSettings) (*driver.AzureQueue, error) {
+	if a.chain == nil {
+		return a.Mock.PutNamespaceQueue(ctx, ns, name, in)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "PutNamespaceQueue", CanFail: true},
+		func() map[string]any { return map[string]any{"ns": ns, "name": name, "in": in} },
+		func(ctx context.Context) (*driver.AzureQueue, error) {
+			return a.Mock.PutNamespaceQueue(ctx, ns, name, in)
+		})
+}
+
+func (a *API) PutRule(ctx context.Context, sub *driver.AzureSubscriptionRef, name string, in *driver.AzureRuleSettings) (*driver.AzureRule, error) {
+	if a.chain == nil {
+		return a.Mock.PutRule(ctx, sub, name, in)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "PutRule", CanFail: true},
+		func() map[string]any { return map[string]any{"sub": sub, "name": name, "in": in} },
+		func(ctx context.Context) (*driver.AzureRule, error) { return a.Mock.PutRule(ctx, sub, name, in) })
+}
+
+func (a *API) PutSubscription(ctx context.Context, ns driver.AzureNamespaceRef, topic string, name string, in *driver.AzureSubscriptionSettings) (*driver.AzureSubscription, error) {
+	if a.chain == nil {
+		return a.Mock.PutSubscription(ctx, ns, topic, name, in)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "PutSubscription", CanFail: true},
+		func() map[string]any { return map[string]any{"ns": ns, "topic": topic, "name": name, "in": in} },
+		func(ctx context.Context) (*driver.AzureSubscription, error) {
+			return a.Mock.PutSubscription(ctx, ns, topic, name, in)
+		})
+}
+
+func (a *API) PutTopic(ctx context.Context, ns driver.AzureNamespaceRef, name string, in *driver.AzureTopicSettings) (*driver.AzureTopic, error) {
+	if a.chain == nil {
+		return a.Mock.PutTopic(ctx, ns, name, in)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "PutTopic", CanFail: true},
+		func() map[string]any { return map[string]any{"ns": ns, "name": name, "in": in} },
+		func(ctx context.Context) (*driver.AzureTopic, error) { return a.Mock.PutTopic(ctx, ns, name, in) })
 }
 
 func (a *API) ReceiveMessages(ctx context.Context, input driver.ReceiveMessageInput) ([]driver.Message, error) {
@@ -215,6 +509,20 @@ func (a *API) ReceiveSession(ctx context.Context, queueURL string, sessionID str
 		})
 }
 
+func (a *API) RegenerateAuthorizationKey(ctx context.Context, scope *driver.AzureAuthorizationScope, name string, keyType string, key string) (*driver.AzureAuthorizationRule, error) {
+	if a.chain == nil {
+		return a.Mock.RegenerateAuthorizationKey(ctx, scope, name, keyType, key)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "RegenerateAuthorizationKey", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"scope": scope, "name": name, "keyType": keyType, "key": key}
+		},
+		func(ctx context.Context) (*driver.AzureAuthorizationRule, error) {
+			return a.Mock.RegenerateAuthorizationKey(ctx, scope, name, keyType, key)
+		})
+}
+
 func (a *API) RenewSessionLock(ctx context.Context, queueURL string, sessionID string, lockOwner string, lockSecs int) error {
 	if a.chain == nil {
 		return a.Mock.RenewSessionLock(ctx, queueURL, sessionID, lockOwner, lockSecs)
@@ -248,6 +556,18 @@ func (a *API) SendMessageBatch(ctx context.Context, queue string, entries []driv
 		func() map[string]any { return map[string]any{"queue": queue, "entries": entries} },
 		func(ctx context.Context) (*driver.BatchSendResult, error) {
 			return a.Mock.SendMessageBatch(ctx, queue, entries)
+		})
+}
+
+func (a *API) SetNetworkRuleSet(ctx context.Context, ref driver.AzureNamespaceRef, rules *driver.AzureNetworkRuleSet) (*driver.AzureNamespace, error) {
+	if a.chain == nil {
+		return a.Mock.SetNetworkRuleSet(ctx, ref, rules)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "SetNetworkRuleSet", CanFail: true},
+		func() map[string]any { return map[string]any{"ref": ref, "rules": rules} },
+		func(ctx context.Context) (*driver.AzureNamespace, error) {
+			return a.Mock.SetNetworkRuleSet(ctx, ref, rules)
 		})
 }
 
@@ -295,4 +615,14 @@ func (a *API) UpdateMessage(ctx context.Context, queueURL string, messageID stri
 		func(ctx context.Context) (driver.AzureUpdateMessageResult, error) {
 			return a.Mock.UpdateMessage(ctx, queueURL, messageID, popReceipt, visibilityTimeout, body)
 		})
+}
+
+func (a *API) UpdateNamespace(ctx context.Context, ref driver.AzureNamespaceRef, in *driver.AzureNamespaceInput) (*driver.AzureNamespace, error) {
+	if a.chain == nil {
+		return a.Mock.UpdateNamespace(ctx, ref, in)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "UpdateNamespace", CanFail: true},
+		func() map[string]any { return map[string]any{"ref": ref, "in": in} },
+		func(ctx context.Context) (*driver.AzureNamespace, error) { return a.Mock.UpdateNamespace(ctx, ref, in) })
 }

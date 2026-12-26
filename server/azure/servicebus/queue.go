@@ -1,13 +1,7 @@
 package servicebus
 
 import (
-	"cmp"
-	"context"
-	"encoding/json"
-	"io"
 	"net/http"
-	"sort"
-	"time"
 
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
@@ -31,8 +25,10 @@ func (h *Handler) serveQueue(w http.ResponseWriter, r *http.Request, sp sbPath) 
 	// the queue).
 	if len(sp.segs) > namePairLen {
 		if eq(sp.segs[2], segAuthRules) {
-			h.authRuleDispatch(w, r, sp.segs[3:], func() (authTarget, bool) {
-				return h.queueAuthTargetLocked(sp, name)
+			h.authRuleDispatch(w, r, sp.segs[3:], &authTarget{
+				scope:    mqdriver.AzureAuthorizationScope{Namespace: sp.ref(), Queue: name},
+				idPrefix: nsIDPrefix(sp) + "/queues/" + name,
+				typeStr:  providerName + "/Namespaces/Queues/AuthorizationRules",
 			})
 
 			return
@@ -47,235 +43,66 @@ func (h *Handler) serveQueue(w http.ResponseWriter, r *http.Request, sp sbPath) 
 	case http.MethodPut:
 		h.createQueue(w, r, sp, name)
 	case http.MethodGet:
-		h.getQueue(w, sp, name)
+		q, err := h.sb.GetNamespaceQueue(r.Context(), sp.ref(), name)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+
+		azurearm.WriteJSON(w, http.StatusOK, toQueueResource(sp, q))
 	case http.MethodDelete:
-		h.deleteQueue(w, sp, name)
+		existed, err := h.sb.DeleteNamespaceQueue(r.Context(), sp.ref(), name)
+		writeDeleted(w, existed, err)
 	default:
 		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
 	}
 }
 
 func (h *Handler) createQueue(w http.ResponseWriter, r *http.Request, sp sbPath, name string) {
-	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
-
 	var req createQueueRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && err != io.EOF {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidRequestContent", err.Error())
+	if !decodeBody(w, r, &req) {
 		return
 	}
 
-	h.mu.Lock()
+	settings := mqdriver.AzureQueueSettings(req.Properties)
 
-	ns, ok := h.getNS(sp)
-	if !ok {
-		h.mu.Unlock()
-		writeNSNotFound(w, sp.namespace)
-
-		return
-	}
-
-	rec, existed := ns.Queues[name]
-
-	if err := cmp.Or(checkQueueTier(ns, &req.Properties), checkQueueLimits(&req.Properties, rec)); err != nil {
-		h.mu.Unlock()
-		writeRequestError(w, err)
-
-		return
-	}
-
-	now := time.Now().UTC()
-	cfg := queueStoreConfig(sp.namespace+"/"+name, &req.Properties)
-	maxDelivery := effectiveMaxDeliveryCount(&req.Properties)
-
-	var err error
-
-	if !existed {
-		rec = &queueRecord{Name: name, AuthRules: map[string]*authRuleRecord{}, CreatedAt: now}
-		rec.DriverURL, rec.DLQURL, err = h.createEntityStores(r.Context(), cfg, maxDelivery)
-	} else {
-		err = h.updateEntityStores(r.Context(), rec.DriverURL, rec.DLQURL, cfg, maxDelivery)
-	}
-
+	q, err := h.sb.PutNamespaceQueue(r.Context(), sp.ref(), name, &settings)
 	if err != nil {
-		h.mu.Unlock()
-		azurearm.WriteCErr(w, err)
-
+		writeErr(w, err)
 		return
 	}
 
-	ns.Queues[name] = rec
-	rec.Props = buildQueueProps(&req.Properties, rec.CreatedAt, now)
-	rec.UpdatedAt = now
-
-	resource := h.toQueueResource(sp, rec)
-	h.mu.Unlock()
-
-	azurearm.WriteJSON(w, http.StatusOK, resource)
-}
-
-func (h *Handler) getQueue(w http.ResponseWriter, sp sbPath, name string) {
-	h.mu.RLock()
-
-	ns, ok := h.getNS(sp)
-	if !ok {
-		h.mu.RUnlock()
-		writeNSNotFound(w, sp.namespace)
-
-		return
-	}
-
-	rec, ok := ns.Queues[name]
-	if !ok {
-		h.mu.RUnlock()
-		azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound", "queue not found: "+name)
-
-		return
-	}
-
-	resource := h.toQueueResource(sp, rec)
-	h.mu.RUnlock()
-
-	azurearm.WriteJSON(w, http.StatusOK, resource)
+	azurearm.WriteJSON(w, http.StatusOK, toQueueResource(sp, q))
 }
 
 func (h *Handler) listQueues(w http.ResponseWriter, r *http.Request, sp sbPath) {
-	h.listChildren(w, r, sp, func(ns *namespaceState) []any {
-		out := make([]any, 0, len(ns.Queues))
-		for _, n := range sortedKeys(ns.Queues) {
-			out = append(out, h.toQueueResource(sp, ns.Queues[n]))
-		}
-
-		return out
+	list(w, r, func(q *mqdriver.AzureQueue) any { return toQueueResource(sp, q) }, func() ([]mqdriver.AzureQueue, error) {
+		return h.sb.ListNamespaceQueues(r.Context(), sp.ref())
 	})
 }
 
-func (h *Handler) deleteQueue(w http.ResponseWriter, sp sbPath, name string) {
-	h.mu.Lock()
-
-	ns, ok := h.getNS(sp)
-	if !ok {
-		h.mu.Unlock()
-		writeNSNotFound(w, sp.namespace)
-
-		return
-	}
-
-	rec, ok := ns.Queues[name]
-	if !ok {
-		h.mu.Unlock()
-		w.WriteHeader(http.StatusNoContent)
-
-		return
-	}
-
-	url := rec.DriverURL
-	dlqURL := rec.DLQURL
-
-	delete(ns.Queues, name)
-	h.mu.Unlock()
-
-	if url != "" {
-		_ = h.mq.DeleteQueue(context.Background(), url)
-	}
-
-	h.deleteBackingQueue(dlqURL)
-
-	w.WriteHeader(http.StatusOK)
-}
-
-// queueStoreConfig is the backing-store configuration of a queue.
-func queueStoreConfig(name string, p *queueProperties) *mqdriver.QueueConfig {
-	return &mqdriver.QueueConfig{
-		Name:                       name,
-		VisibilityTimeout:          lockDurationSeconds(p.LockDuration),
-		DeadLetterOnExpiration:     p.DeadLetteringOnExpiration,
-		RequiresDuplicateDetection: p.RequiresDuplicateDetection,
-		DuplicateDetectionWindow:   dupDetectionWindow(p.DuplicateDetectionHistoryTimeWindow),
-		RequiresSession:            p.RequiresSession,
-	}
-}
-
-// effectiveMaxDeliveryCount is the delivery-attempt ceiling after which a
-// message dead-letters, defaulting to Service Bus' documented 10.
-func effectiveMaxDeliveryCount(p *queueProperties) int {
-	if p.MaxDeliveryCount > 0 {
-		return int(p.MaxDeliveryCount)
-	}
-
-	return defaultMaxDeliveryCount
-}
-
-// buildQueueProps synthesizes the server-computed fields and defaults a real
-// Service Bus queue reports when the client omits them.
-func buildQueueProps(in *queueProperties, created, updated time.Time) queueProperties {
-	out := *in
-
-	if out.LockDuration == "" {
-		out.LockDuration = defaultLockDuration
-	}
-
-	if out.DefaultMessageTimeToLive == "" {
-		out.DefaultMessageTimeToLive = maxTimeToLive
-	}
-
-	if out.MaxDeliveryCount == 0 {
-		out.MaxDeliveryCount = defaultMaxDeliveryCount
-	}
-
-	if out.MaxSizeInMegabytes == 0 {
-		out.MaxSizeInMegabytes = defaultMaxSizeMB
-	}
-
-	if out.AutoDeleteOnIdle == "" {
-		out.AutoDeleteOnIdle = maxTimeToLive
-	}
-
-	if out.DuplicateDetectionHistoryTimeWindow == "" {
-		out.DuplicateDetectionHistoryTimeWindow = defaultDupDetectionISO
-	}
-
-	if out.EnableBatchedOperations == nil {
-		out.EnableBatchedOperations = defaultBatchedOps()
-	}
-
-	out.CountDetails = &countDetails{}
-	out.CreatedAt = &created
-	out.UpdatedAt = &updated
-	out.AccessedAt = &updated
-
-	return out
-}
-
-// defaultBatchedOps returns a pointer to Service Bus' enableBatchedOperations
-// default (true), used when a create request omits the field. A pointer keeps an
-// explicit "false" from being overwritten by the default.
-func defaultBatchedOps() *bool {
-	v := true
-
-	return &v
-}
-
-func (h *Handler) toQueueResource(sp sbPath, rec *queueRecord) queueResource {
-	props := rec.Props
-
-	props.MessageCount, props.CountDetails = h.entityCounts(rec.DriverURL, rec.DLQURL)
+func toQueueResource(sp sbPath, q *mqdriver.AzureQueue) queueResource {
+	total, details := toCounts(q.Counts)
 
 	return queueResource{
-		ID: azurearm.BuildResourceID(sp.sub, sp.rg, providerName, resourceType, sp.namespace) +
-			"/queues/" + rec.Name,
-		Name:       rec.Name,
-		Type:       providerName + "/Namespaces/Queues",
-		Properties: props,
+		ID:   nsIDPrefix(sp) + "/queues/" + q.Name,
+		Name: q.Name,
+		Type: providerName + "/Namespaces/Queues",
+		Properties: queueProperties{
+			queueSettings: queueSettings(q.Settings),
+			MessageCount:  total,
+			CountDetails:  details,
+			CreatedAt:     q.CreatedAt,
+			UpdatedAt:     q.UpdatedAt,
+			AccessedAt:    q.UpdatedAt,
+		},
 	}
 }
 
-func sortedKeys[V any](m map[string]V) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
+// toCounts renders live message counts. messageCount is the total of active,
+// dead-lettered and scheduled messages, as Service Bus reports it.
+func toCounts(c mqdriver.AzureMessageCounts) (total int64, details *countDetails) {
+	return c.Active + c.DeadLetter + c.Scheduled, &countDetails{
+		ActiveMessageCount: c.Active, DeadLetterMessageCount: c.DeadLetter, ScheduledMessageCount: c.Scheduled,
 	}
-
-	sort.Strings(keys)
-
-	return keys
 }
