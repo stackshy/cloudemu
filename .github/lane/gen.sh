@@ -1,3 +1,4 @@
+set +e; set +o pipefail
 set -x; mkdir -p /tmp/e
 go build ./... || exit 1
 go generate ./... || exit 1
