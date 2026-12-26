@@ -14,7 +14,7 @@ import (
 	sqtypes "github.com/aws/aws-sdk-go-v2/service/servicequotas/types"
 
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
-	"github.com/stackshy/cloudemu/v2/internal/snapshottest"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )

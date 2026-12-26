@@ -1,0 +1,13 @@
+rc=0
+B=e1bead4e9
+s(){ echo "== $*"; "$@" > /tmp/o 2>&1; r=$?; [ $r = 0 ] || { rc=1; grep -v downloading /tmp/o | tail -40 | cut -c1-300; }; echo "exit $r: $*"; }
+s go build ./...
+s go vet ./...
+s bash -c "cd contrib/terraform && go vet ./..."
+s golangci-lint run --timeout=20m --new-from-rev=$B ./services/... ./providers/aws/... ./server/aws/... ./internal/coveragegen/... ./internal/clonegen/... ./internal/archguard/... ./cmd/cloudemu/... ./persist/...
+s test -z "$(gofmt -l providers/aws server/aws services cmd/cloudemu contrib/terraform internal/coveragegen)"
+s go generate ./...
+s git diff --exit-code --stat -- docs internal providers server services
+s go run ./internal/compatgen
+s git diff --exit-code --stat -- docs
+exit $rc

@@ -22,11 +22,13 @@ const (
 	paymentNoUpfront      = "No Upfront"
 )
 
-// Catalog values shared by the Compute offerings.
+// Catalog values that offerings and rates share.
 const (
 	serviceCodeComputeSP = "ComputeSavingsPlans"
 	operationHourly      = "Hourly"
 	productEC2           = "EC2"
+	serviceCodeEC2       = "AmazonEC2"
+	operationRun         = "RunInstances"
 )
 
 // Term durations in seconds: a one-year and a three-year commitment.
@@ -60,8 +62,8 @@ func seedOfferings(region string) []driver.Offering {
 		{
 			ID: "sp-offering-ec2-1yr-partial", Description: "EC2 Instance Savings Plan, 1 year, Partial Upfront",
 			DurationSecs: termOneYear, PaymentOption: paymentPartialUpfront, PlanType: planTypeEC2Instance,
-			ProductTypes: []string{productEC2}, ServiceCode: "AmazonEC2", UsageType: "EC2SP:1yrPartialUpfront",
-			Operation: "RunInstances", EC2Family: "m5", Region: region,
+			ProductTypes: []string{productEC2}, ServiceCode: serviceCodeEC2, UsageType: "EC2SP:1yrPartialUpfront",
+			Operation: operationRun, EC2Family: "m5", Region: region,
 		},
 		{
 			ID: "sp-offering-sagemaker-1yr-no", Description: "SageMaker Savings Plan, 1 year, No Upfront",

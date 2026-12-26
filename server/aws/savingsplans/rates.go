@@ -34,7 +34,7 @@ func (h *Handler) describeOfferingRates(w http.ResponseWriter, r *http.Request) 
 		out = append(out, offeringRateToWire(&rates[i]))
 	}
 
-	wire.WriteJSON(w, map[string]any{"searchResults": out})
+	wire.WriteJSON(w, map[string]any{keySearchResults: out})
 }
 
 func (h *Handler) describePlanRates(w http.ResponseWriter, r *http.Request) {
@@ -61,7 +61,7 @@ func (h *Handler) describePlanRates(w http.ResponseWriter, r *http.Request) {
 		out = append(out, rate)
 	}
 
-	wire.WriteJSON(w, map[string]any{"savingsPlanId": req.SavingsPlanID, "searchResults": out})
+	wire.WriteJSON(w, map[string]any{keySavingsPlanID: req.SavingsPlanID, keySearchResults: out})
 }
 
 // rateToWire renders the members SavingsPlanRate and SavingsPlanOfferingRate

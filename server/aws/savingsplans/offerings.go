@@ -62,7 +62,7 @@ func (h *Handler) describeOfferings(w http.ResponseWriter, r *http.Request) {
 		out = append(out, offeringToWire(&offerings[i]))
 	}
 
-	writePage(w, "searchResults", out, next)
+	writePage(w, keySearchResults, out, next)
 }
 
 // offeringToWire renders a catalog offering in the wire (SavingsPlanOffering)
@@ -70,11 +70,11 @@ func (h *Handler) describeOfferings(w http.ResponseWriter, r *http.Request) {
 func offeringToWire(o *driver.Offering) map[string]any {
 	out := map[string]any{
 		keyOfferingID:      o.ID,
-		"description":      o.Description,
+		keyDescription:     o.Description,
 		keyDurationSeconds: o.DurationSecs,
 		keyPaymentOption:   o.PaymentOption,
 		keyPlanType:        o.PlanType,
-		"productTypes":     o.ProductTypes,
+		keyProductTypes:    o.ProductTypes,
 		keyCurrency:        driver.CurrencyUSD,
 		keyServiceCode:     o.ServiceCode,
 		keyUsageType:       o.UsageType,

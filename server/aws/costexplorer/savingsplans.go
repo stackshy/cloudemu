@@ -176,11 +176,13 @@ func (h *Handler) prepare(
 		return nil, err
 	}
 
-	if err = validateSort(sortBy, sortKeys); err != nil {
+	err = validateSort(sortBy, sortKeys)
+	if err != nil {
 		return nil, err
 	}
 
-	if err = parseFilter(f, filterDims, q.filter); err != nil {
+	err = parseFilter(f, filterDims, q.filter)
+	if err != nil {
 		return nil, err
 	}
 

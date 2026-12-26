@@ -20,8 +20,7 @@ var _ driver.ServiceQuotas = (*Mock)(nil)
 
 // Mock is the Service Quotas state of one region.
 type Mock struct {
-	opts     *config.Options
-	defaults map[string]driver.Quota // the built-in quotas, by quotaKey
+	opts *config.Options
 
 	mu       sync.RWMutex
 	custom   map[string]driver.Quota // quotas set over the built-in ones, by quotaKey
@@ -30,14 +29,7 @@ type Mock struct {
 
 // New returns a region with the AWS default quotas and no requests.
 func New(opts *config.Options) *Mock {
-	defaults := map[string]driver.Quota{}
-
-	for _, q := range defaultQuotas() {
-		q.Value = q.DefaultValue
-		defaults[quotaKey(q.ServiceCode, q.QuotaCode)] = q
-	}
-
-	return &Mock{opts: opts, defaults: defaults, custom: map[string]driver.Quota{}}
+	return &Mock{opts: opts, custom: map[string]driver.Quota{}}
 }
 
 func quotaKey(serviceCode, quotaCode string) string { return serviceCode + "/" + quotaCode }
@@ -106,7 +98,7 @@ func (m *Mock) ListServiceQuotas(_ context.Context, serviceCode string) ([]drive
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	out := make([]driver.Quota, 0, len(m.defaults)+len(m.custom))
+	var out []driver.Quota
 
 	add := func(q driver.Quota) {
 		if serviceCode == "" || q.ServiceCode == serviceCode {
@@ -115,8 +107,8 @@ func (m *Mock) ListServiceQuotas(_ context.Context, serviceCode string) ([]drive
 		}
 	}
 
-	for key, q := range m.defaults {
-		if _, replaced := m.custom[key]; !replaced {
+	for _, q := range defaultQuotas() {
+		if _, replaced := m.custom[quotaKey(q.ServiceCode, q.QuotaCode)]; !replaced {
 			add(q)
 		}
 	}
@@ -150,14 +142,14 @@ func (m *Mock) ListAWSDefaultServiceQuotas(ctx context.Context, serviceCode stri
 
 // quota returns the quota in force. The caller holds mu.
 func (m *Mock) quota(serviceCode, quotaCode string) (driver.Quota, error) {
-	key := quotaKey(serviceCode, quotaCode)
-
-	if q, ok := m.custom[key]; ok {
+	if q, ok := m.custom[quotaKey(serviceCode, quotaCode)]; ok {
 		return q, nil
 	}
 
-	if q, ok := m.defaults[key]; ok {
-		return q, nil
+	for _, q := range defaultQuotas() {
+		if q.ServiceCode == serviceCode && q.QuotaCode == quotaCode {
+			return q, nil
+		}
 	}
 
 	return driver.Quota{}, cerrors.Newf(cerrors.NotFound, "no quota %s for service %s", quotaCode, serviceCode)
@@ -177,60 +169,75 @@ func (m *Mock) quotaARN(serviceCode, quotaCode string) string {
 	return idgen.AWSARN("servicequotas", m.opts.Region, m.opts.AccountID, quotaKey(serviceCode, quotaCode))
 }
 
+const (
+	codeEC2 = "ec2"
+	codeVPC = "vpc"
+	nameEC2 = "Amazon Elastic Compute Cloud (Amazon EC2)"
+	nameVPC = "Amazon Virtual Private Cloud (Amazon VPC)"
+
+	unitNone = "None" // a plain count
+)
+
 // defaultQuotas is a set of well-known AWS quotas with their real codes and
 // default values. AWS has thousands; these cover the services an application
 // is likely to ask about (EC2, VPC, Lambda, S3, DynamoDB, IAM, KMS).
 func defaultQuotas() []driver.Quota {
-	return []driver.Quota{
+	quotas := []driver.Quota{
 		{
-			ServiceCode: "ec2", ServiceName: "Amazon Elastic Compute Cloud (Amazon EC2)",
+			ServiceCode: codeEC2, ServiceName: nameEC2,
 			QuotaCode: "L-1216C47A", QuotaName: "Running On-Demand Standard (A, C, D, H, I, M, R, T, Z) instances",
-			Unit: "None", DefaultValue: 5, Adjustable: true,
+			Unit: unitNone, DefaultValue: 5, Adjustable: true,
 		},
 		{
-			ServiceCode: "ec2", ServiceName: "Amazon Elastic Compute Cloud (Amazon EC2)",
+			ServiceCode: codeEC2, ServiceName: nameEC2,
 			QuotaCode: "L-0263D0A3", QuotaName: "EC2-VPC Elastic IPs",
-			Unit: "None", DefaultValue: 5, Adjustable: true,
+			Unit: unitNone, DefaultValue: 5, Adjustable: true,
 		},
 		{
-			ServiceCode: "vpc", ServiceName: "Amazon Virtual Private Cloud (Amazon VPC)",
+			ServiceCode: codeVPC, ServiceName: nameVPC,
 			QuotaCode: "L-F678F1CE", QuotaName: "VPCs per Region",
-			Unit: "None", DefaultValue: 5, Adjustable: true,
+			Unit: unitNone, DefaultValue: 5, Adjustable: true,
 		},
 		{
-			ServiceCode: "vpc", ServiceName: "Amazon Virtual Private Cloud (Amazon VPC)",
+			ServiceCode: codeVPC, ServiceName: nameVPC,
 			QuotaCode: "L-407747CB", QuotaName: "Subnets per VPC",
-			Unit: "None", DefaultValue: 200, Adjustable: true,
+			Unit: unitNone, DefaultValue: 200, Adjustable: true,
 		},
 		{
-			ServiceCode: "vpc", ServiceName: "Amazon Virtual Private Cloud (Amazon VPC)",
+			ServiceCode: codeVPC, ServiceName: nameVPC,
 			QuotaCode: "L-E79EC296", QuotaName: "VPC security groups per Region",
-			Unit: "None", DefaultValue: 2500, Adjustable: true,
+			Unit: unitNone, DefaultValue: 2500, Adjustable: true,
 		},
 		{
 			ServiceCode: "lambda", ServiceName: "AWS Lambda",
 			QuotaCode: "L-B99A9384", QuotaName: "Concurrent executions",
-			Unit: "None", DefaultValue: 1000, Adjustable: true,
+			Unit: unitNone, DefaultValue: 1000, Adjustable: true,
 		},
 		{
 			ServiceCode: "s3", ServiceName: "Amazon Simple Storage Service (Amazon S3)",
 			QuotaCode: "L-DC2B2D3D", QuotaName: "General purpose buckets",
-			Unit: "None", DefaultValue: 100, Adjustable: true,
+			Unit: unitNone, DefaultValue: 100, Adjustable: true,
 		},
 		{
 			ServiceCode: "dynamodb", ServiceName: "Amazon DynamoDB",
 			QuotaCode: "L-F98FE922", QuotaName: "Maximum number of tables",
-			Unit: "None", DefaultValue: 2500, Adjustable: true,
+			Unit: unitNone, DefaultValue: 2500, Adjustable: true,
 		},
 		{
 			ServiceCode: "iam", ServiceName: "AWS Identity and Access Management (IAM)",
 			QuotaCode: "L-FE177D64", QuotaName: "Roles per account",
-			Unit: "None", DefaultValue: 1000, Adjustable: true, GlobalQuota: true,
+			Unit: unitNone, DefaultValue: 1000, Adjustable: true, GlobalQuota: true,
 		},
 		{
 			ServiceCode: "kms", ServiceName: "AWS Key Management Service (AWS KMS)",
 			QuotaCode: "L-C2F1777E", QuotaName: "Customer managed keys",
-			Unit: "None", DefaultValue: 100000, Adjustable: true,
+			Unit: unitNone, DefaultValue: 100000, Adjustable: true,
 		},
 	}
+
+	for i := range quotas {
+		quotas[i].Value = quotas[i].DefaultValue
+	}
+
+	return quotas
 }

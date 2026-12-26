@@ -51,8 +51,8 @@ func (s *Mock) DescribeSavingsPlanRates(_ context.Context, id string) ([]driver.
 	}
 
 	return []driver.Rate{{
-		Currency: p.Currency, Operation: "RunInstances", ProductType: firstProduct(p.ProductTypes), Rate: sampleRate,
-		ServiceCode: "AmazonEC2", Unit: rateUnitHours, UsageType: "BoxUsage:" + sampleInstanceType,
+		Currency: p.Currency, Operation: operationRun, ProductType: firstProduct(p.ProductTypes), Rate: sampleRate,
+		ServiceCode: serviceCodeEC2, Unit: rateUnitHours, UsageType: "BoxUsage:" + sampleInstanceType,
 		Properties: []driver.Property{
 			{Name: driver.PropInstanceType, Value: sampleInstanceType},
 			{Name: driver.PropRegion, Value: p.Region},

@@ -149,7 +149,7 @@ func (h *Handler) createSavingsPlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	wire.WriteJSON(w, map[string]any{"savingsPlanId": id})
+	wire.WriteJSON(w, map[string]any{keySavingsPlanID: id})
 }
 
 func (h *Handler) deleteQueuedSavingsPlan(w http.ResponseWriter, r *http.Request) {

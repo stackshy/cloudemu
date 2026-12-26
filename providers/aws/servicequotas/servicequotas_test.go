@@ -79,8 +79,8 @@ func TestListServiceQuotas(t *testing.T) {
 	all, err := m.ListServiceQuotas(t.Context(), "")
 	requireNoError(t, err)
 
-	if len(all) != len(m.defaults)+1 {
-		t.Fatalf("all quotas = %d, want %d", len(all), len(m.defaults)+1)
+	if len(all) != len(defaultQuotas())+1 {
+		t.Fatalf("all quotas = %d, want %d", len(all), len(defaultQuotas())+1)
 	}
 
 	if !slices.IsSortedFunc(all, func(a, b driver.Quota) int {

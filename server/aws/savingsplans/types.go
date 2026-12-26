@@ -23,6 +23,10 @@ const (
 	keyPlanType        = "planType"
 	keyDurationSeconds = "durationSeconds"
 	keyCurrency        = "currency"
+	keyDescription     = "description"
+	keyProductTypes    = "productTypes"
+	keySavingsPlanID   = "savingsPlanId"
+	keySearchResults   = "searchResults"
 )
 
 // wireFilter is one {"name", "values"} filter element, which
@@ -55,16 +59,16 @@ func propertiesToWire(props []driver.Property) []map[string]any {
 // aws-sdk-go-v2 client deserializes. Times are RFC3339 strings, matching AWS.
 func planToWire(p *driver.Plan) map[string]any {
 	out := map[string]any{
-		"savingsPlanId":         p.ID,
+		keySavingsPlanID:        p.ID,
 		"savingsPlanArn":        p.ARN,
 		keyOfferingID:           p.OfferingID,
 		"commitment":            p.Commitment,
 		keyCurrency:             p.Currency,
 		"savingsPlanType":       p.PlanType,
 		keyPaymentOption:        p.PaymentOption,
-		"productTypes":          p.ProductTypes,
+		keyProductTypes:         p.ProductTypes,
 		"region":                p.Region,
-		"description":           p.Description,
+		keyDescription:          p.Description,
 		"termDurationInSeconds": p.TermSeconds,
 		"start":                 p.Start.Format(time.RFC3339),
 		"end":                   p.End.Format(time.RFC3339),

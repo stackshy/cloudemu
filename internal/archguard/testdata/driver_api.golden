@@ -3637,6 +3637,16 @@ services/sagemaker/driver.SageMaker embeds trialComponentAPI
 services/sagemaker/driver.SageMaker embeds workforceAPI
 services/sagemaker/driver.Service embeds Runtime
 services/sagemaker/driver.Service embeds SageMaker
+services/savingsplans/driver.SavingsPlans.CreateSavingsPlan(context.Context, *CreateInput) (string, error)
+services/savingsplans/driver.SavingsPlans.DeleteQueuedSavingsPlan(context.Context, string) error
+services/savingsplans/driver.SavingsPlans.DescribeSavingsPlanRates(context.Context, string) ([]Rate, error)
+services/savingsplans/driver.SavingsPlans.DescribeSavingsPlans(context.Context, *PlanFilter) ([]Plan, error)
+services/savingsplans/driver.SavingsPlans.DescribeSavingsPlansOfferingRates(context.Context, []string) ([]OfferingRate, error)
+services/savingsplans/driver.SavingsPlans.DescribeSavingsPlansOfferings(context.Context, *OfferingFilter) ([]Offering, error)
+services/savingsplans/driver.SavingsPlans.ListReportCommitments(context.Context, time.Time, time.Time) ([]cost.Commitment, error)
+services/savingsplans/driver.SavingsPlans.ListTagsForResource(context.Context, string) (map[string]string, error)
+services/savingsplans/driver.SavingsPlans.TagResource(context.Context, string, map[string]string) error
+services/savingsplans/driver.SavingsPlans.UntagResource(context.Context, string, []string) error
 services/scheduler/driver.Scheduler.CreateJob(context.Context, JobConfig) (*Job, error)
 services/scheduler/driver.Scheduler.DeleteJob(context.Context, string) error
 services/scheduler/driver.Scheduler.GetJob(context.Context, string) (*Job, error)
@@ -3792,6 +3802,13 @@ services/servicedirectory/driver.ServiceDirectory.ListServices(context.Context, 
 services/servicedirectory/driver.ServiceDirectory.PatchEndpoint(context.Context, *EndpointConfig, []string) (*Endpoint, error)
 services/servicedirectory/driver.ServiceDirectory.PatchNamespace(context.Context, *NamespaceConfig, []string) (*Namespace, error)
 services/servicedirectory/driver.ServiceDirectory.PatchService(context.Context, *ServiceConfig, []string) (*Service, error)
+services/servicequotas/driver.ServiceQuotas.GetAWSDefaultServiceQuota(context.Context, string, string) (*Quota, error)
+services/servicequotas/driver.ServiceQuotas.GetRequestedServiceQuotaChange(context.Context, string) (*ChangeRequest, error)
+services/servicequotas/driver.ServiceQuotas.GetServiceQuota(context.Context, string, string) (*Quota, error)
+services/servicequotas/driver.ServiceQuotas.ListAWSDefaultServiceQuotas(context.Context, string) ([]Quota, error)
+services/servicequotas/driver.ServiceQuotas.ListRequestedServiceQuotaChangeHistory(context.Context, string, string) ([]ChangeRequest, error)
+services/servicequotas/driver.ServiceQuotas.ListServiceQuotas(context.Context, string) ([]Quota, error)
+services/servicequotas/driver.ServiceQuotas.RequestServiceQuotaIncrease(context.Context, string, string, float64) (*ChangeRequest, error)
 services/sesv2/driver.SESV2.BatchGetMetricData(context.Context, []string) (map[string][]int64, error)
 services/sesv2/driver.SESV2.CancelExportJob(context.Context, string) error
 services/sesv2/driver.SESV2.CreateConfigurationSet(context.Context, CreateConfigurationSetInput) error

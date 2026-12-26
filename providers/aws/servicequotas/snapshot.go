@@ -19,7 +19,7 @@ type sqSnapshot struct {
 }
 
 // Snapshot captures the quotas set over the built-in ones and every request.
-// New rebuilds the built-in quotas.
+// The built-in quotas are not state.
 func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
