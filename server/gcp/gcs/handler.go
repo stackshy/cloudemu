@@ -917,11 +917,16 @@ func readBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
 // ifMetagenerationMatch/ifMetagenerationNotMatch query preconditions against
 // the bucket's current metageneration, mirroring the 412 conditionNotMet
 // semantics real GCS applies to bucket updates (the object write path already
-// enforces the equivalent generation/metageneration preconditions).
+// enforces the equivalent generation/metageneration preconditions). A bucket
+// that does not exist is a NotFound error, whatever the condition.
 func (h *Handler) checkBucketMetagenerationPrecondition(r *http.Request, name string) error {
 	pre, err := bucketPrecondition(r.URL.Query())
 	if err != nil {
 		return err
+	}
+
+	if !h.bucketExists(r, name) {
+		return cerrors.Newf(cerrors.NotFound, "bucket %s not found", name)
 	}
 
 	metageneration := h.bucketMetageneration(r.Context(), name)
@@ -1009,11 +1014,9 @@ func (h *Handler) applyBucketConfig(ctx context.Context, name string, body *buck
 }
 
 func (h *Handler) deleteBucket(w http.ResponseWriter, r *http.Request, name string) {
-	if h.bucketExists(r, name) {
-		if err := h.checkBucketMetagenerationPrecondition(r, name); err != nil {
-			writePreconditionOrErr(w, err)
-			return
-		}
+	if err := h.checkBucketMetagenerationPrecondition(r, name); err != nil {
+		writePreconditionOrErr(w, err)
+		return
 	}
 
 	if err := h.bucket.DeleteBucket(r.Context(), name); err != nil {

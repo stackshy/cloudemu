@@ -409,3 +409,29 @@ func TestStorageClassAnyCase(t *testing.T) {
 		}
 	}
 }
+
+// TestBucketConditionOnMissingBucket checks that a conditional request on a
+// bucket that does not exist answers 404, not 412.
+func TestBucketConditionOnMissingBucket(t *testing.T) {
+	g := newRawGCS(t)
+	g.createBucket("cond-present")
+
+	for _, method := range []string{http.MethodGet, http.MethodPatch, http.MethodPut, http.MethodDelete} {
+		for _, query := range []string{"ifMetagenerationMatch=99", "ifMetagenerationMatch=1", "ifMetagenerationNotMatch=1"} {
+			status, _, body := g.do(method, "/storage/v1/b/cond-missing?"+query, "{}")
+			if status != http.StatusNotFound || !strings.Contains(body, `"reason":"notFound"`) ||
+				!strings.Contains(body, "cond-missing") {
+				t.Errorf("%s ?%s: got %d %s, want 404 notFound", method, query, status, body)
+			}
+		}
+	}
+
+	if status, _, body := g.do(http.MethodPatch, "/storage/v1/b/cond-present?ifMetagenerationMatch=99", "{}"); status !=
+		http.StatusPreconditionFailed {
+		t.Errorf("unmet condition on a present bucket: got %d %s, want 412", status, body)
+	}
+
+	if status, _, body := g.do(http.MethodPatch, "/storage/v1/b/cond-present?ifMetagenerationMatch=1", "{}"); status != http.StatusOK {
+		t.Errorf("met condition on a present bucket: got %d %s, want 200", status, body)
+	}
+}
