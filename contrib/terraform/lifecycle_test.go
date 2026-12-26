@@ -1131,6 +1131,8 @@ func importMissingErrors() map[string]string {
 		// The importer waits for the cluster to be at rest before the read and
 		// reports the API's error.
 		"google_container_cluster": "googleapi: Error 404: cluster",
+		// The provider has no importer for it (see notImportable).
+		"google_workflows_workflow": "doesn't support import",
 	}
 }
 

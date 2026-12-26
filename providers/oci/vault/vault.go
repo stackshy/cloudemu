@@ -377,6 +377,7 @@ func (m *Mock) CancelVaultDeletion(_ context.Context, id, ifMatch string) (*Vaul
 // It returns the vault's new etag.
 //
 //cloudemu:operation workrequest
+//nolint:dupl // keys and vaults move alike but are records of different types.
 func (m *Mock) ChangeVaultCompartment(_ context.Context, id, compartmentID, ifMatch string) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
