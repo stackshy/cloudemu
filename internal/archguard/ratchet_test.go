@@ -373,8 +373,7 @@ func TestRatchetFormat(t *testing.T) {
 const envRatchetBase = "CLOUDEMU_RATCHET_BASE"
 
 // debtLine is one line of a file that only shrinks. site identifies it;
-// group is the issue it belongs to (with the class for a ratchet line, and
-// the file for a line with issue "-");
+// group is the issue it belongs to (with the class for a ratchet line);
 // class is the ratchet class ("" in the site-issue formats); count is the
 // number of sites the line covers. A moved or renamed site keeps its group.
 type debtLine struct {
@@ -427,9 +426,7 @@ func shrinkFiles(t *testing.T, root string) []shrinkFile {
 
 // ratchetDebts reads every line of a ratchet file, whatever its class: a new
 // allow line lets a site stay as surely as a new debt line, so both only
-// shrink. Lines are grouped by class and issue, and a line with issue "-"
-// also by its file: a fixed allow site must not pay for a new one in another
-// file or layer.
+// shrink. Lines are grouped by class and issue.
 func ratchetDebts(name, text string) ([]debtLine, error) {
 	lines, err := parseRatchet(name, text)
 	if err != nil {
@@ -439,33 +436,10 @@ func ratchetDebts(name, text string) ([]debtLine, error) {
 	out := make([]debtLine, 0, len(lines))
 
 	for _, l := range lines {
-		group := l.Class + " " + l.Issue
-		if l.Issue == "-" {
-			group += " " + siteFile(l.Path)
-		}
-
-		out = append(out, debtLine{site: l.Path, group: group, class: l.Class, line: l.Line, count: l.Count, text: l.text()})
+		out = append(out, debtLine{site: l.Path, group: l.Class + " " + l.Issue, class: l.Class, line: l.Line, count: l.Count, text: l.text()})
 	}
 
 	return out, nil
-}
-
-// siteFile is the file of a ratchet key: the path of a path:Func key, a file
-// key itself, and the package directory of a <dir>.<Type>.<field> or package
-// directory key.
-func siteFile(key string) string {
-	if p, _, ok := strings.Cut(key, ":"); ok {
-		return p
-	}
-
-	if strings.HasSuffix(key, ".go") {
-		return key
-	}
-
-	slash := strings.LastIndex(key, "/") + 1
-	pkg, _, _ := strings.Cut(key[slash:], ".")
-
-	return key[:slash] + pkg
 }
 
 // ownerAllowSection is the docs/architecture.md section whose table lists the
@@ -544,15 +518,16 @@ func fieldDebts(sep string) func(name, text string) ([]debtLine, error) {
 	}
 }
 
-// grownDebt returns the debt lines of head that are new or count more sites
-// than in base, for every group whose added sites outnumber the sites head
-// dropped from it (removed lines and lowered counts). A moved or renamed site
-// drops one line and adds one in the same group, so it passes; a new
-// violation, as a new line or as a higher count on a listed line, fails.
+// grownDebt returns the lines of head that are new or count more sites than
+// in base and that nothing pays for.
 //
-// An allow-class line whose package or file moved to another directory keeps
-// its approval: see takeMoved. moved is nil where nothing can have moved.
-func grownDebt(base, head []debtLine, moved func(from, to string) bool) []debtLine {
+// Debt and lock lines pay within their group, the issue: a group's added
+// sites are new only when they outnumber the sites head dropped from it
+// (removed lines and lowered counts), so a moved or renamed site passes.
+//
+// An allow-class line is an approval of one site, so a dropped line pays only
+// for the line of that same site after a move or a rename: see payApproved.
+func grownDebt(base, head []debtLine, was siteHistory) []debtLine {
 	key := func(l debtLine) string { return l.group + "\x00" + l.site }
 
 	inBase, inHead := map[string]int{}, map[string]int{}
@@ -564,12 +539,12 @@ func grownDebt(base, head []debtLine, moved func(from, to string) bool) []debtLi
 		inHead[key(l)] = l.count
 	}
 
-	takeMoved(base, head, moved, func(from, to debtLine) { inBase[key(to)] = from.count })
+	payApproved(base, head, was, func(from, to debtLine) { inBase[key(to)] = from.count })
 
 	dropped, added := map[string]int{}, map[string]int{}
 
 	for _, l := range base {
-		if n := inHead[key(l)]; n < l.count {
+		if n := inHead[key(l)]; n < l.count && !isApproval(l) {
 			dropped[l.group] += l.count - n
 		}
 	}
@@ -596,62 +571,6 @@ func grownDebt(base, head []debtLine, moved func(from, to string) bool) []debtLi
 	return out
 }
 
-// takeMoved calls pay for each allow-class line of head that base has under
-// another directory: the same class, the same site (moveKey) and a base line
-// that head no longer has, when moved reports that the place itself moved.
-// Each base line pays for one head line. Debt and lock lines need no such
-// rule: their group is the issue, not the file.
-func takeMoved(base, head []debtLine, moved func(from, to string) bool, pay func(from, to debtLine)) {
-	if moved == nil {
-		return
-	}
-
-	id := func(l debtLine) string { return l.class + "\x00" + l.site }
-
-	inBase, inHead := map[string]bool{}, map[string]bool{}
-	for _, l := range base {
-		inBase[id(l)] = true
-	}
-
-	for _, l := range head {
-		inHead[id(l)] = true
-	}
-
-	gone := map[string]debtLine{}
-
-	for _, l := range base {
-		if slices.Contains(allowClasses(), l.class) && !inHead[id(l)] {
-			gone[l.class+"\x00"+moveKey(l.site)] = l
-		}
-	}
-
-	for _, l := range head {
-		k := l.class + "\x00" + moveKey(l.site)
-
-		from, ok := gone[k]
-		if !ok || inBase[id(l)] || !moved(siteFile(from.site), siteFile(l.site)) {
-			continue
-		}
-
-		delete(gone, k)
-		pay(from, l)
-	}
-}
-
-// moveKey is a ratchet key without the directories above its package:
-// <pkg>.<Type>.<field>, <pkg>/<file>.go:<Func> or <pkg>. It is what a moved
-// package or file keeps.
-func moveKey(key string) string {
-	place := siteFile(key)
-
-	dir := strings.LastIndex(place, "/")
-	if strings.HasSuffix(place, ".go") && dir >= 0 {
-		dir = strings.LastIndex(place[:dir], "/")
-	}
-
-	return key[dir+1:]
-}
-
 // ratchetRev is one revision of a ratchet file: its name in messages, its
 // text, and the text of docs/architecture.md at that revision, which only the
 // base revision needs.
@@ -660,8 +579,8 @@ type ratchetRev struct{ name, ratchet, doc string }
 // shrinkViolations returns the lines of a ratchet file that grew from base
 // to head and that no owner row approves. Only the base revision's rows
 // count: a row approves a line once it is on the base branch, so a pull
-// request cannot approve its own line. moved is as in grownDebt.
-func shrinkViolations(f shrinkFile, base, head ratchetRev, moved func(from, to string) bool) ([]debtLine, error) {
+// request cannot approve its own line. was is as in grownDebt.
+func shrinkViolations(f shrinkFile, base, head ratchetRev, was siteHistory) ([]debtLine, error) {
 	baseDebts, err := f.debts(base.name, base.ratchet)
 	if err != nil {
 		return nil, err
@@ -677,18 +596,17 @@ func shrinkViolations(f shrinkFile, base, head ratchetRev, moved func(from, to s
 		return nil, fmt.Errorf("%s: %w", base.name, err)
 	}
 
-	return unapproved(f.path, grownDebt(baseDebts, headDebts, moved), approved), nil
+	return unapproved(f.path, grownDebt(baseDebts, headDebts, was), approved), nil
 }
 
 // TestGuardRatchetsOnlyShrink compares every ratchet file with the base
 // revision in CLOUDEMU_RATCHET_BASE (the Ratchets CI job sets the pull
 // request's base branch): a line of any class is never added and its site
 // count never raised, except for a moved or renamed site that keeps its class
-// and issue (and, for an allow-class line, its file, or its package and name
-// when the file or package itself moved), so a new violation
-// cannot pass by adding its own line, allow lines included, or counting
-// itself into a listed declaration (owner decision 17: ratchets only
-// shrink). The one exception is a line of an owner-edited allow-list whose
+// and issue (an allow-class line follows only its own site: see payApproved),
+// so a new violation cannot pass by adding its own line, allow lines
+// included, or counting itself into a listed declaration (owner decision 17:
+// ratchets only shrink). The one exception is a line of an owner-edited allow-list whose
 // row is in the base revision's docs/architecture.md. A file the base does
 // not have starts a new ratchet. Unset, the test skips:
 // the Test job's checkout has no history.
@@ -723,39 +641,29 @@ func TestGuardRatchetsOnlyShrink(t *testing.T) {
 		}
 
 		grown, err := shrinkViolations(f, ratchetRev{base + ":" + f.path, baseText, baseDoc},
-			ratchetRev{name: f.path, ratchet: string(b)}, movedSince(root, base))
+			ratchetRev{name: f.path, ratchet: string(b)}, gitHistory{root, base})
 		if err != nil {
 			t.Fatal(err)
 		}
 
 		for _, l := range grown {
-			t.Errorf("%s:%d: new line or higher site count %q: the %s lines grew compared with %s. Fix the site "+
-				"instead; a ratchet only shrinks, allow lines included, a moved or renamed site keeps its class and "+
-				"issue, and an allow-class site stays in its file unless the whole file or package moved. A line of an owner-edited allow-list passes once "+
-				"its row in %q of %s is on the base branch",
-				f.path, l.line, l.text, l.group, base, ownerAllowSection, servetest.ArchitectureDoc)
+			t.Errorf("%s:%d: new line or higher site count %q, compared with %s. %s",
+				f.path, l.line, l.text, base, growthFix(l))
 		}
 	}
 }
 
-// movedSince reports whether a file or package directory moved since base:
-// from is gone from the checkout, and base does not have to yet. A line that
-// goes from one place to another that both stay is a new site, not a move.
-func movedSince(root, base string) func(from, to string) bool {
-	return func(from, to string) bool {
-		if exec.Command("git", "-C", root, "cat-file", "-e", base+":"+to).Run() == nil {
-			return false
-		}
-
-		path := filepath.Join(root, filepath.FromSlash(from))
-		if !strings.HasSuffix(from, ".go") {
-			path = filepath.Join(path, "*.go")
-		}
-
-		left, err := filepath.Glob(path)
-
-		return err == nil && len(left) == 0
+// growthFix says what to do about a line that grew.
+func growthFix(l debtLine) string {
+	if !isApproval(l) {
+		return "This is a new violation: fix it in the code and remove the line. A site you only moved or renamed passes " +
+			"when its old line goes in the same pull request."
 	}
+
+	return fmt.Sprintf("A %s line approves one site, so a new one needs the owner: change the code so that the line is "+
+		"not needed, or ask the owner to merge its row in %q of %s first. A plain move or rename of an approved site "+
+		"passes when its old line goes and only its file, its type or its field changed, in the same layer.",
+		l.class, ownerAllowSection, servetest.ArchitectureDoc)
 }
 
 // gitShow returns a file at rev, or false when rev does not have it.
@@ -778,14 +686,15 @@ func gitShow(t *testing.T, root, rev, path string) (string, bool) {
 // any class (debt, lock, drift, allow or a guard's own class), a raised site
 // count, an allow line turned into debt, a debt line turned into an allow
 // line, a site moved to another issue, an allow-class line moved to another
-// file and an owner row that only the head has, and passes a removed line, a
-// lowered count, a renamed or moved debt site of the same class and issue, an
-// allow-class site renamed within its file, a changed note and an owner row
-// on the base, in the ratchet format and the site-issue formats.
+// layer or replaced by other state of its package and an owner row that only
+// the head has, and passes a removed line, a lowered count, a renamed or
+// moved debt site of the same class and issue, an allow-class site whose type
+// or field was renamed, a changed note and an owner row on the base, in the
+// ratchet format and the site-issue formats.
 func TestRatchetsOnlyShrinkCatches(t *testing.T) {
-	// Even when every place counts as moved, only a line that keeps its
-	// package and name is a move.
-	anyMove := func(string, string) bool { return true }
+	// Even when the history confirms every move and rename, only a line that
+	// changed in one place is one.
+	anyMove := historyFunc(func(string, string) bool { return true })
 
 	const base = "a.go:F\tdebt\tA1\tWS-1\nb.go:G\tdebt\tA1\tWS-1\nc.go\tallow\t-\treason\nm.go\tdrift\t-\treason\n" +
 		"n.go:N\tdebt\tA2\tWS-2\t3\np.go:P\tallow\t-\treason\ns/x.T.f\ttransient\t-\treason\n"
@@ -805,8 +714,10 @@ func TestRatchetsOnlyShrinkCatches(t *testing.T) {
 		"allow-renamed": {strings.Replace(base, "p.go:P", "p.go:Q", 1), nil},
 		"allow-to-file": {strings.Replace(base, "p.go:P", "q.go:P", 1), []string{"q.go:P"}},
 		"allow-swapped": {strings.Replace(base, "c.go\tallow\t-\treason\n", "", 1) + "d.go:H\tallow\t-\treason\n", []string{"d.go:H"}},
-		"field-renamed": {strings.Replace(base, "s/x.T.f", "s/x.U.g", 1), nil},
-		"field-to-pkg":  {strings.Replace(base, "s/x.T.f", "s/y.T.f", 1), []string{"s/y.T.f"}},
+		"field-renamed": {strings.Replace(base, "s/x.T.f", "s/x.T.g", 1), nil},
+		"type-renamed":  {strings.Replace(base, "s/x.T.f", "s/x.U.f", 1), nil},
+		"other-state":   {strings.Replace(base, "s/x.T.f", "s/x.U.g", 1), []string{"s/x.U.g"}},
+		"other-layer":   {strings.Replace(base, "s/x.T.f", "q/x.T.f", 1), []string{"q/x.T.f"}},
 		"reason-edited": {strings.Replace(base, "c.go\tallow\t-\treason", "c.go\tallow\t-\tother reason", 1), nil},
 		"debt-to-allow": {strings.Replace(base, "b.go:G\tdebt\tA1\tWS-1", "b.go:G\tallow\t-\treason", 1), []string{"b.go:G"}},
 		"lower-count":   {strings.Replace(base, "WS-2\t3", "WS-2\t2", 1), nil},
@@ -872,122 +783,6 @@ func TestRatchetsOnlyShrinkCatches(t *testing.T) {
 	}
 
 	ownerRowsCount(t)
-}
-
-// TestRatchetsFollowMovedPackage proves an allow-class line passes when its
-// package or file moved to another directory, and fails when it is a copy
-// (the old line or the old place is still there), when it changed its class
-// or its site, when the new place was already on the base, and when one base
-// line would pay for two.
-func TestRatchetsFollowMovedPackage(t *testing.T) {
-	const (
-		field = "services/a/math.Eval.memo\tbuilding-block\t-\treason\n"
-		fn    = "server/x/one/h.go:New\tprocess\t-\treason\n"
-	)
-
-	for name, tc := range map[string]struct {
-		base, head string
-		stays      string // a place of the base that the head still has
-		onBase     string // a new place that the base already has
-		want       []string
-	}{
-		"moved-package": {base: field, head: "internal/a/math.Eval.memo\tbuilding-block\t-\treason\n"},
-		"moved-file":    {base: fn, head: "server/y/one/h.go:New\tprocess\t-\treason\n"},
-		"copy": {base: field, head: "internal/a/math.Eval.memo\tbuilding-block\t-\treason\n" + field, stays: "services/a/math",
-			want: []string{"internal/a/math.Eval.memo"}},
-		"line-gone-package-stays": {base: field, head: "internal/a/math.Eval.memo\tbuilding-block\t-\treason\n", stays: "services/a/math",
-			want: []string{"internal/a/math.Eval.memo"}},
-		"into-existing-package": {base: field, head: "internal/a/math.Eval.memo\tbuilding-block\t-\treason\n", onBase: "internal/a/math",
-			want: []string{"internal/a/math.Eval.memo"}},
-		"other-class": {base: field, head: "internal/a/math.Eval.memo\tprocess\t-\treason\n", want: []string{"internal/a/math.Eval.memo"}},
-		"to-debt":     {base: field, head: "internal/a/math.Eval.memo\tdebt\tA1\tWS-1\n", want: []string{"internal/a/math.Eval.memo"}},
-		"from-debt": {base: "services/a/math.Eval.memo\tdebt\tA1\tWS-1\n", head: "internal/a/math.Eval.memo\tbuilding-block\t-\treason\n",
-			want: []string{"internal/a/math.Eval.memo"}},
-		"other-field":   {base: field, head: "internal/a/math.Eval.more\tbuilding-block\t-\treason\n", want: []string{"internal/a/math.Eval.more"}},
-		"other-package": {base: field, head: "internal/a/calc.Eval.memo\tbuilding-block\t-\treason\n", want: []string{"internal/a/calc.Eval.memo"}},
-		"other-file":    {base: fn, head: "server/y/one/i.go:New\tprocess\t-\treason\n", want: []string{"server/y/one/i.go:New"}},
-		"higher-count": {base: fn, head: "server/y/one/h.go:New\tprocess\t-\treason\t2\n",
-			want: []string{"server/y/one/h.go:New"}},
-		"moved-and-new-field": {base: field, head: "internal/a/math.Eval.memo\tbuilding-block\t-\treason\n" +
-			"internal/a/math.Eval.more\tbuilding-block\t-\treason\n", want: []string{"internal/a/math.Eval.more"}},
-		"one-line-pays-once": {base: field, head: "internal/a/math.Eval.memo\tbuilding-block\t-\treason\n" +
-			"internal/b/math.Eval.memo\tbuilding-block\t-\treason\n", want: []string{"internal/b/math.Eval.memo"}},
-	} {
-		t.Run(name, func(t *testing.T) {
-			moved := func(from, to string) bool { return from != tc.stays && to != tc.onBase }
-
-			got, err := shrinkViolations(shrinkFile{"r.txt", ratchetDebts}, ratchetRev{"base", tc.base, ""},
-				ratchetRev{"head", tc.head, ""}, moved)
-			if err != nil {
-				t.Fatal(err)
-			}
-
-			var sites []string
-			for _, l := range got {
-				sites = append(sites, l.site)
-			}
-
-			if !slices.Equal(sites, tc.want) {
-				t.Fatalf("new lines = %v, want %v", sites, tc.want)
-			}
-		})
-	}
-}
-
-// TestMovedSince proves a package or file counts as moved only when its old
-// place is gone from the checkout and its new place was not on the base.
-func TestMovedSince(t *testing.T) {
-	root := t.TempDir()
-
-	git := func(args ...string) {
-		t.Helper()
-
-		args = append([]string{"-C", root, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"}, args...)
-		if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v %s", args, err, out)
-		}
-	}
-
-	write := func(path string) {
-		t.Helper()
-
-		full := filepath.Join(root, filepath.FromSlash(path))
-		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil { //nolint:gosec // a test directory
-			t.Fatal(err)
-		}
-
-		if err := os.WriteFile(full, []byte("package p\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	git("init", "-q")
-
-	for _, f := range []string{"old/math/eval.go", "old/kept/eval.go", "new/kept/eval.go"} {
-		write(f)
-		git("add", f)
-	}
-
-	git("commit", "-q", "-m", "base")
-	git("mv", "old/math", "new/math")
-	write("new/copy/eval.go")
-
-	moved := movedSince(root, "HEAD")
-
-	for _, tc := range []struct {
-		from, to string
-		want     bool
-	}{
-		{"old/math", "new/math", true},
-		{"old/math/eval.go", "new/math/eval.go", true},
-		{"old/kept", "new/copy", false},                 // the old package is still there
-		{"old/kept/eval.go", "new/copy/eval.go", false}, // so is the old file
-		{"old/math", "new/kept", false},                 // the new package was on the base
-	} {
-		if got := moved(tc.from, tc.to); got != tc.want {
-			t.Errorf("moved(%s, %s) = %v, want %v", tc.from, tc.to, got, tc.want)
-		}
-	}
 }
 
 // ownerRowsCount proves an owner row approves a new line of an owner-edited
