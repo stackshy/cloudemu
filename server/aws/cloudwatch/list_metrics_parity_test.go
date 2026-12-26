@@ -61,7 +61,7 @@ type cwWire struct {
 
 type cwProtocol struct {
 	name  string
-	build func(t *testing.T, ipam netdriver.IPAMMetrics) cwWire
+	build func(t *testing.T, ipam cwprovider.MetricSource) cwWire
 }
 
 func cwProtocols() []cwProtocol {
@@ -69,24 +69,25 @@ func cwProtocols() []cwProtocol {
 }
 
 // fakeIPAM is a fixed AWS/IPAM metrics source.
-type fakeIPAM []netdriver.IpamMetric
+type fakeIPAM []cwprovider.SourceMetric
 
-func (f fakeIPAM) IpamMetrics(context.Context) []netdriver.IpamMetric { return f }
+func (f fakeIPAM) Metrics(context.Context) []cwprovider.SourceMetric { return f }
 
-func newWireServer(t *testing.T, ipam netdriver.IPAMMetrics) (*cwprovider.Mock, *httptest.Server) {
+func newWireServer(t *testing.T, ipam cwprovider.MetricSource) (*cwprovider.Mock, *httptest.Server) {
 	t.Helper()
 
 	p := cwprovider.New(config.NewOptions())
-	h := cwserver.New(p)
-	h.SetIPAMMetrics(ipam)
+	if ipam != nil {
+		p.SetMetricSource(netdriver.IpamMetricNamespace, ipam)
+	}
 
-	ts := httptest.NewServer(h)
+	ts := httptest.NewServer(cwserver.New(p))
 	t.Cleanup(ts.Close)
 
 	return p, ts
 }
 
-func newCBORWire(t *testing.T, ipam netdriver.IPAMMetrics) cwWire {
+func newCBORWire(t *testing.T, ipam cwprovider.MetricSource) cwWire {
 	t.Helper()
 
 	p, ts := newWireServer(t, ipam)
@@ -240,7 +241,7 @@ func newCBORWire(t *testing.T, ipam netdriver.IPAMMetrics) cwWire {
 	}
 }
 
-func newQueryWire(t *testing.T, ipam netdriver.IPAMMetrics) cwWire {
+func newQueryWire(t *testing.T, ipam cwprovider.MetricSource) cwWire {
 	t.Helper()
 
 	p, ts := newWireServer(t, ipam)
@@ -645,7 +646,7 @@ func TestListMetricsParity(t *testing.T) {
 // on both protocols. The query path used to return none.
 func TestListMetricsIPAMParity(t *testing.T) {
 	ipam := fakeIPAM{{
-		Namespace: netdriver.IpamMetricNamespace, MetricName: "VpcIPUsage", Value: 3, Unit: "Percent",
+		MetricName: "VpcIPUsage", Value: 3, Unit: "Percent",
 		Dimensions: map[string]string{"IpamId": "ipam-1"},
 	}}
 
