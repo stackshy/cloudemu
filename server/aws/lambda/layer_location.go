@@ -9,6 +9,7 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/sigv4"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
