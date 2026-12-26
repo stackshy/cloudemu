@@ -32,7 +32,6 @@ import (
 	"sync"
 	"time"
 
-	"google.golang.org/grpc"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
@@ -206,6 +205,9 @@ type App struct {
 	// the providers enters the same Gate.
 	gate *snapshot.Gate
 
+	// clock is the options clock --latency waits on.
+	clock config.Clock
+
 	// ticker runs the background ticks: the opt-in Kubernetes progression and
 	// the services' Tick. Built in New, started in Serve, stopped in shutdown.
 	ticker *scheduler
@@ -311,6 +313,7 @@ func New(cfg *Config) (*App, error) {
 		sel:           cfg.Providers,
 		baseOpts:      append(baseOpts, config.WithStateGate(gate), config.WithInterceptors(engine, injector)),
 		gate:          gate,
+		clock:         o.Clock,
 		chaos:         engine,
 		injector:      injector,
 		engines:       cfg.Engines,
@@ -472,15 +475,13 @@ func (a *App) persistBanner() persistInfo {
 	}
 }
 
-// baseOptsFor clones Config.BaseOptions and appends the latency/auth/settle options, so
+// baseOptsFor clones Config.BaseOptions and appends the auth/settle options, so
 // the caller's slice is never mutated and newAzure's copy starts from
-// a stable base.
+// a stable base. Config.Latency is left out: the listeners delay each request
+// once (wrapLatency, latencyUnary), and a driver call a handler makes on a ctx of
+// its own must not wait again.
 func baseOptsFor(cfg *Config) []config.Option {
 	baseOpts := append([]config.Option(nil), cfg.BaseOptions...)
-
-	if cfg.Latency > 0 {
-		baseOpts = append(baseOpts, config.WithLatency(cfg.Latency))
-	}
 
 	if cfg.EnforceAuth {
 		baseOpts = append(baseOpts, config.WithEnforceAuth())
@@ -1249,7 +1250,7 @@ func (a *App) buildServers() ([]listenerServer, endpointSet, error) {
 	// services (BIGTABLE_EMULATOR_HOST etc.) are layered on next.
 	if a.cfg.GCPGRPCPort != "" {
 		addr := net.JoinHostPort(a.cfg.Host, a.cfg.GCPGRPCPort)
-		gs := cgrpc.New(grpc.ChainUnaryInterceptor(a.scopeUnary), grpc.ChainStreamInterceptor(a.scopeStream))
+		gs := cgrpc.New(a.grpcOptions()...)
 		a.registerGRPCServices(gs)
 		servers = append(servers, &grpcServer{label: "gcp_grpc", bind: addr, srv: gs})
 		eps.GCPGRPC = addr

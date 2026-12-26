@@ -4,6 +4,8 @@ import (
 	"log"
 	"net/http"
 	"time"
+
+	"github.com/stackshy/cloudemu/v2/features/intercept"
 )
 
 // wrap optionally decorates a provider handler with request logging. When
@@ -33,17 +35,10 @@ func (a *App) wrapListener(h http.Handler, label string) http.Handler {
 	return a.wrapLatency(a.wrapVCR(a.wrapStateScope(wrap(h, label, a.cfg.LogRequests), label), label))
 }
 
-// wrapLatency delays every emulated wire request by the configured --latency
-// duration, so the standalone/Docker path honors the same artificial-latency
-// simulation the typed library's portable layer applies per op. It is applied
-// inside the backend swap chain, outside the state scope so the sleep never
-// holds a write scope, and BEFORE the admin Control fronts the backend, so the
-// /_cloudemu control plane (health/reset/snapshot/...) is never delayed. Latency simulation is for the emulated cloud APIs, not the
-// control plane. When latency is unset (0) the handler is returned unchanged, so
-// there is zero overhead on the hot path. The sleep is a real per-request
-// time.Sleep, the point of latency simulation, and it honors request
-// cancellation so a client that gives up doesn't pin the goroutine for the full
-// delay.
+// wrapLatency delays every emulated request once by --latency, error answers,
+// gate refusals and unknown routes included. It sits inside the admin Control,
+// so /_cloudemu is never delayed, and outside the state scope. A request whose client goes away stops waiting and is still handled.
+// Without a latency the handler is returned unchanged.
 func (a *App) wrapLatency(h http.Handler) http.Handler {
 	d := a.cfg.Latency
 	if d <= 0 {
@@ -51,12 +46,9 @@ func (a *App) wrapLatency(h http.Handler) http.Handler {
 	}
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		select {
-		case <-time.After(d):
-		case <-r.Context().Done():
-		}
+		ctx, _ := intercept.Delay(r.Context(), a.clock, d)
 
-		h.ServeHTTP(w, r)
+		h.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
 

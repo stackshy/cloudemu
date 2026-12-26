@@ -167,9 +167,7 @@ var errNoDelay = errors.New("no delay")
 func libLatencyPortable(t *testing.T, ctx context.Context) {
 	const latency = 50 * time.Millisecond
 
-	gap := &servetest.Gap{Issues: []string{"H2"}, Symptom: `took .*, want >= `}
-
-	servetest.Expect(t, gap, "library/latency-portable", func() error {
+	servetest.Expect(t, nil, "library/latency-portable", func() error {
 		b := NewAWS(config.WithLatency(latency)).S3
 		start := time.Now()
 
