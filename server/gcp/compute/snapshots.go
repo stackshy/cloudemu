@@ -78,7 +78,7 @@ func (h *Handler) insertSnapshot(w http.ResponseWriter, r *http.Request, rp gcpr
 		}
 	}
 
-	driverDiskID, err := h.resolveSourceDiskID(r.Context(), req.SourceDisk)
+	driverDiskID, err := h.resolveSourceDiskID(r.Context(), rp.Project, req.SourceDisk)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
@@ -208,9 +208,10 @@ func findSnapshotByName(ctx context.Context, c computedriver.Compute, name strin
 	return nil, cerrors.Newf(cerrors.NotFound, "snapshot %s not found", name)
 }
 
-// resolveSourceDiskID maps an SDK-supplied sourceDisk URL (a self-link of a
-// disk) to the driver-internal volume ID by matching on the disk-name tag.
-func (h *Handler) resolveSourceDiskID(ctx context.Context, sourceDisk string) (string, error) {
+// resolveSourceDiskID maps a sourceDisk URL to the driver-internal volume ID of
+// the disk in the project and zone the URL names. A URL without a project means
+// a disk of the caller's project.
+func (h *Handler) resolveSourceDiskID(ctx context.Context, project, sourceDisk string) (string, error) {
 	if sourceDisk == "" {
 		return "", cerrors.New(cerrors.InvalidArgument, "sourceDisk is required")
 	}
@@ -220,23 +221,25 @@ func (h *Handler) resolveSourceDiskID(ctx context.Context, sourceDisk string) (s
 		return sourceDisk, nil
 	}
 
-	name := sourceDisk[idx+len("/disks/"):]
-	if i := strings.Index(name, "/"); i >= 0 {
-		name = name[:i]
+	// Only zonal disks exist here, so a regional disk URL names no disk.
+	zone := zoneFromDiskURL(sourceDisk)
+	if zone == "" {
+		return "", resourceNotFound(sourceDisk)
 	}
 
-	vols, err := h.compute.DescribeVolumes(ctx, nil)
+	name := sourceDisk[idx+len("/disks/"):]
+	diskCtx, owner := refScope(ctx, project, sourceDisk)
+
+	vol, err := findDiskByName(diskCtx, h.compute, name, zone)
+	if cerrors.IsNotFound(err) {
+		return "", resourceNotFound("projects/" + owner + "/zones/" + zone + "/disks/" + name)
+	}
+
 	if err != nil {
 		return "", err
 	}
 
-	for i := range vols {
-		if tagOr(vols[i].Tags, gcpDiskNameTag, "") == name {
-			return vols[i].ID, nil
-		}
-	}
-
-	return "", cerrors.Newf(cerrors.NotFound, "source disk %s not found", name)
+	return vol.ID, nil
 }
 
 //nolint:gocritic // rp is a request-scoped value

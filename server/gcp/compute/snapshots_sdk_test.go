@@ -2,7 +2,9 @@ package compute_test
 
 import (
 	"context"
+	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	gcpcompute "cloud.google.com/go/compute/apiv1"
@@ -193,5 +195,39 @@ func TestSDKSnapshotRoundTripGCP(t *testing.T) {
 
 	if err := delOp.Wait(ctx); err != nil {
 		t.Errorf("Delete wait: %v", err)
+	}
+}
+
+// TestGCESnapshotSourceDiskProjectAndZone verifies snapshots.insert resolves
+// sourceDisk within the named project and zone, returning 404 when the disk
+// does not exist there (even if a same-named disk exists elsewhere).
+func TestGCESnapshotSourceDiskProjectAndZone(t *testing.T) {
+	ts := newGCPServer(t)
+
+	expectCode(t, ts, http.StatusOK, http.MethodPost,
+		"/compute/v1/projects/cloudemu/zones/us-central1-a/disks",
+		`{"name":"b03-disk","sizeGb":"10"}`)
+
+	for _, tc := range []struct {
+		name, source string
+		want         int
+		wantSub      string
+	}{
+		{"wrong-proj-and-zone", "projects/other-proj/zones/europe-west1-b/disks/b03-disk", http.StatusNotFound, "projects/other-proj/zones/europe-west1-b/disks/b03-disk"},
+		{"wrong-proj", "projects/other-proj/zones/us-central1-a/disks/b03-disk", http.StatusNotFound, "projects/other-proj/zones/us-central1-a/disks/b03-disk"},
+		{"wrong-zone", "projects/cloudemu/zones/europe-west1-b/disks/b03-disk", http.StatusNotFound, "projects/cloudemu/zones/europe-west1-b/disks/b03-disk"},
+		{"valid", "projects/cloudemu/zones/us-central1-a/disks/b03-disk", http.StatusOK, ""},
+		{"valid-full-url", "https://www.googleapis.com/compute/v1/projects/cloudemu/zones/us-central1-a/disks/b03-disk", http.StatusOK, ""},
+		{"regional", "projects/cloudemu/regions/us-central1/disks/b03-disk", http.StatusNotFound, "projects/cloudemu/regions/us-central1/disks/b03-disk"},
+		{"valid-zone-rel", "zones/us-central1-a/disks/b03-disk", http.StatusOK, ""},
+	} {
+		out := expectCode(t, ts, tc.want, http.MethodPost,
+			"/compute/v1/projects/cloudemu/global/snapshots",
+			`{"name":"snap-`+tc.name+`","sourceDisk":"`+tc.source+`"}`)
+		if tc.wantSub != "" {
+			if msg := errorMessage(out); !strings.Contains(msg, tc.wantSub) {
+				t.Errorf("%s: message=%q, want it to contain %q", tc.name, msg, tc.wantSub)
+			}
+		}
 	}
 }
