@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/stackshy/cloudemu/v2/providers/azure/devcenter"
+	"github.com/stackshy/cloudemu/v2/services/devcenter/driver"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
 
@@ -22,7 +23,7 @@ func (d devCenterDiscovery) DiscoverResources(
 		return nil, err
 	}
 
-	return projectDiscovery(items, func(s *devcenter.DevCenter) resourcediscovery.DiscoveredResource {
+	return projectDiscovery(items, func(s *driver.DevCenter) resourcediscovery.DiscoveredResource {
 		return resourcediscovery.DiscoveredResource{
 			Service: resourcediscovery.ServiceDevCenter,
 			Type:    resourcediscovery.TypeDevCenter,
@@ -38,7 +39,7 @@ func (d devCenterDiscovery) DiscoverResources(
 // devCenterProps projects a dev center resource's provisioning state into its
 // inventory row's properties bag. Returns nil when unset so an empty properties
 // block is omitted.
-func devCenterProps(s *devcenter.DevCenter) map[string]any {
+func devCenterProps(s *driver.DevCenter) map[string]any {
 	if s.ProvisioningState == "" {
 		return nil
 	}

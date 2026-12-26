@@ -58,10 +58,10 @@ func TestDeliverCosmosFunctionTriggerSkipsDisabledFunction(t *testing.T) {
 	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "disabled-app", Runtime: "node"})
 	assert.NoError(t, err)
 
-	_, err = m.UpsertSiteMeta(ctx, SiteMeta{Name: "disabled-app", Subscription: "sub", ResourceGroup: "rg"})
+	_, err = m.UpsertSiteMeta(ctx, driver.SiteMeta{Name: "disabled-app", Subscription: "sub", ResourceGroup: "rg"})
 	assert.NoError(t, err)
 
-	_, _, err = m.CreateSiteFunction(ctx, "disabled-app", SiteFunction{
+	_, _, err = m.CreateSiteFunction(ctx, "disabled-app", driver.SiteFunction{
 		Name: "fn1", Config: cosmosTriggerConfig("orders-db", "orders"), IsDisabled: true,
 	})
 	assert.NoError(t, err)

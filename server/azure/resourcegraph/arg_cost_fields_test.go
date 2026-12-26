@@ -21,7 +21,6 @@ import (
 	"github.com/stackshy/cloudemu/v2"
 	azureprovider "github.com/stackshy/cloudemu/v2/providers/azure"
 	"github.com/stackshy/cloudemu/v2/providers/azure/aks"
-	"github.com/stackshy/cloudemu/v2/providers/azure/functions"
 	"github.com/stackshy/cloudemu/v2/providers/azure/virtualmachines"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
@@ -29,6 +28,7 @@ import (
 	dbxdriver "github.com/stackshy/cloudemu/v2/services/databricks/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
+	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -575,7 +575,7 @@ func TestARGCostFields_AppServicePlan(t *testing.T) {
 	ctx := context.Background()
 	cloudP := cloudemu.NewAzure()
 
-	_, err := cloudP.Functions.CreateAppServicePlan(ctx, functions.AppServicePlan{
+	_, err := cloudP.Functions.CreateAppServicePlan(ctx, sdrv.AppServicePlan{
 		Name:     "plan1",
 		SKUName:  "P1v3",
 		SKUTier:  "PremiumV3",

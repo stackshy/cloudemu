@@ -38,18 +38,10 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/services/healthcareapis/driver"
 )
 
 const (
-	// providerNamespace is the ARM provider namespace.
-	providerNamespace = "Microsoft.HealthcareApis"
-	// workspaceType is the ARM workspace resource type segment.
-	workspaceType = "workspaces"
-	// fhirType is the ARM fhirservices child resource type segment.
-	fhirType = "fhirservices"
-	// dicomType is the ARM dicomservices child resource type segment.
-	dicomType = "dicomservices"
-
 	// stateSucceeded is the terminal provisioning state a synchronous ARM PUT
 	// reaches immediately.
 	stateSucceeded = "Succeeded"
@@ -71,71 +63,13 @@ const (
 	dicomDefaultAudience = "https://dicom.azurehealthcareapis.azure.com"
 )
 
-// UserAssignedValue is the pair of ids Azure mints for a user-assigned identity
-// once it is attached to a resource.
-type UserAssignedValue struct {
-	PrincipalID string `json:"principalId"`
-	ClientID    string `json:"clientId"`
-}
-
-// Identity is a managed identity attached to a FHIR or DICOM service. Type is one
-// of None, SystemAssigned, UserAssigned or "SystemAssigned,UserAssigned".
-// PrincipalID and TenantID are populated only for a system-assigned identity.
-type Identity struct {
-	Type         string                       `json:"type"`
-	PrincipalID  string                       `json:"principalId,omitempty"`
-	TenantID     string                       `json:"tenantId,omitempty"`
-	UserAssigned map[string]UserAssignedValue `json:"userAssignedIdentities,omitempty"`
-}
-
-// Cors is the CORS configuration of a FHIR or DICOM service. It round-trips
-// verbatim; the pointer fields distinguish an explicit 0/false from an absent
-// value.
-type Cors struct {
-	Origins          []string `json:"origins,omitempty"`
-	Headers          []string `json:"headers,omitempty"`
-	Methods          []string `json:"methods,omitempty"`
-	MaxAge           *int     `json:"maxAge,omitempty"`
-	AllowCredentials *bool    `json:"allowCredentials,omitempty"`
-}
-
-// Workspace is a stored Microsoft.HealthcareApis/workspaces resource. Subscription,
-// ResourceGroup and Name preserve the caller's casing; the computed fields are
-// minted at create and never regenerated on a read.
-type Workspace struct {
-	Subscription  string            `json:"subscription"`
-	ResourceGroup string            `json:"resourceGroup"`
-	Name          string            `json:"name"`
-	Location      string            `json:"location"`
-	Tags          map[string]string `json:"tags,omitempty"`
-
-	PublicNetworkAccess string `json:"publicNetworkAccess"`
-
-	// Computed, stable fields.
-	Etag              string `json:"etag"`
-	ProvisioningState string `json:"provisioningState"`
-}
-
-// ARMID returns the fully-qualified ARM resource id of the workspace.
-func (w *Workspace) ARMID() string {
-	return idgen.AzureID(w.Subscription, w.ResourceGroup, providerNamespace, workspaceType, w.Name)
-}
-
-// WorkspaceInput carries the mutable fields of a workspace create/update request.
-// A nil pointer/map means "not supplied": the stored value is preserved, so a
-// PATCH overlays only what it names.
-type WorkspaceInput struct {
-	Tags                map[string]string
-	PublicNetworkAccess *string
-}
-
 // Mock is the in-memory backend for healthcareapis workspaces and their nested
 // FHIR and DICOM services.
 type Mock struct {
 	mu         sync.RWMutex
-	workspaces *memstore.Store[*Workspace]
-	fhir       *memstore.Store[*FhirService]
-	dicom      *memstore.Store[*DicomService]
+	workspaces *memstore.Store[*driver.Workspace]
+	fhir       *memstore.Store[*driver.FhirService]
+	dicom      *memstore.Store[*driver.DicomService]
 
 	// tenantID is the single AAD tenant this estate belongs to; every
 	// system-assigned identity and default authority reports it. Deterministic,
@@ -146,16 +80,16 @@ type Mock struct {
 // New creates an empty healthcareapis mock.
 func New(_ *config.Options) *Mock {
 	return &Mock{
-		workspaces: memstore.New[*Workspace](),
-		fhir:       memstore.New[*FhirService](),
-		dicom:      memstore.New[*DicomService](),
+		workspaces: memstore.New[*driver.Workspace](),
+		fhir:       memstore.New[*driver.FhirService](),
+		dicom:      memstore.New[*driver.DicomService](),
 		tenantID:   idgen.SyntheticGUID("cloudemu/azure/tenant"),
 	}
 }
 
 // workspaceKey is the case-insensitive store key for a workspace.
 func workspaceKey(sub, rg, name string) string {
-	return strings.ToLower(idgen.AzureID(sub, rg, providerNamespace, workspaceType, name))
+	return strings.ToLower(idgen.AzureID(sub, rg, driver.ProviderNamespace, driver.WorkspaceType, name))
 }
 
 // childKey is the case-insensitive store key for a child service under a
@@ -169,10 +103,10 @@ func childKey(sub, rg, workspace, childType, name string) string {
 // preserved across updates. Location is immutable in real Azure and is preserved
 // on update. It returns the stored workspace and whether it was newly created.
 func (m *Mock) CreateOrUpdateWorkspace(
-	_ context.Context, sub, rg, name, location string, in *WorkspaceInput,
-) (Workspace, bool, error) {
+	_ context.Context, sub, rg, name, location string, in *driver.WorkspaceInput,
+) (driver.Workspace, bool, error) {
 	if err := validateWorkspace(sub, rg, name, location); err != nil {
-		return Workspace{}, false, err
+		return driver.Workspace{}, false, err
 	}
 
 	m.mu.Lock()
@@ -183,7 +117,7 @@ func (m *Mock) CreateOrUpdateWorkspace(
 	existing, existed := m.workspaces.Get(k)
 	created := !existed
 
-	var w Workspace
+	var w driver.Workspace
 	if existed {
 		w = *existing
 	} else {
@@ -198,8 +132,8 @@ func (m *Mock) CreateOrUpdateWorkspace(
 
 // newWorkspace seeds a fresh workspace with its immutable identity and its
 // computed, stable fields.
-func newWorkspace(sub, rg, name, location string) Workspace {
-	return Workspace{
+func newWorkspace(sub, rg, name, location string) driver.Workspace {
+	return driver.Workspace{
 		Subscription:        sub,
 		ResourceGroup:       rg,
 		Name:                name,
@@ -212,7 +146,7 @@ func newWorkspace(sub, rg, name, location string) Workspace {
 
 // applyWorkspaceInput overlays the mutable request fields onto w, leaving the
 // immutable location and computed fields untouched.
-func applyWorkspaceInput(w *Workspace, in *WorkspaceInput) {
+func applyWorkspaceInput(w *driver.Workspace, in *driver.WorkspaceInput) {
 	if in.Tags != nil {
 		w.Tags = maps.Clone(in.Tags)
 	}
@@ -227,13 +161,13 @@ func applyWorkspaceInput(w *Workspace, in *WorkspaceInput) {
 }
 
 // GetWorkspace returns the workspace, or a NotFound error.
-func (m *Mock) GetWorkspace(_ context.Context, sub, rg, name string) (Workspace, error) {
+func (m *Mock) GetWorkspace(_ context.Context, sub, rg, name string) (driver.Workspace, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	w, ok := m.workspaces.Get(workspaceKey(sub, rg, name))
 	if !ok {
-		return Workspace{}, cerrors.Newf(cerrors.NotFound, "healthcareapis workspace %q not found", name)
+		return driver.Workspace{}, cerrors.Newf(cerrors.NotFound, "healthcareapis workspace %q not found", name)
 	}
 
 	return cloneWorkspace(w), nil
@@ -255,14 +189,14 @@ func (m *Mock) DeleteWorkspace(_ context.Context, sub, rg, name string) (bool, e
 // deleteChildrenUnder removes every FHIR and DICOM service nested under the named
 // workspace. The caller holds the write lock.
 func (m *Mock) deleteChildrenUnder(sub, rg, workspace string) {
-	fhirPrefix := workspaceKey(sub, rg, workspace) + "/" + fhirType + "/"
+	fhirPrefix := workspaceKey(sub, rg, workspace) + "/" + driver.FhirType + "/"
 	for k := range m.fhir.All() {
 		if strings.HasPrefix(k, fhirPrefix) {
 			m.fhir.Delete(k)
 		}
 	}
 
-	dicomPrefix := workspaceKey(sub, rg, workspace) + "/" + dicomType + "/"
+	dicomPrefix := workspaceKey(sub, rg, workspace) + "/" + driver.DicomType + "/"
 	for k := range m.dicom.All() {
 		if strings.HasPrefix(k, dicomPrefix) {
 			m.dicom.Delete(k)
@@ -272,23 +206,23 @@ func (m *Mock) deleteChildrenUnder(sub, rg, workspace string) {
 
 // ListWorkspacesByResourceGroup returns every workspace in the group, sorted by
 // name.
-func (m *Mock) ListWorkspacesByResourceGroup(_ context.Context, sub, rg string) ([]Workspace, error) {
-	return m.filterWorkspaces(func(w *Workspace) bool {
+func (m *Mock) ListWorkspacesByResourceGroup(_ context.Context, sub, rg string) ([]driver.Workspace, error) {
+	return m.filterWorkspaces(func(w *driver.Workspace) bool {
 		return strings.EqualFold(w.Subscription, sub) && strings.EqualFold(w.ResourceGroup, rg)
 	}), nil
 }
 
 // ListWorkspacesBySubscription returns every workspace in the subscription, sorted
 // by name.
-func (m *Mock) ListWorkspacesBySubscription(_ context.Context, sub string) ([]Workspace, error) {
-	return m.filterWorkspaces(func(w *Workspace) bool {
+func (m *Mock) ListWorkspacesBySubscription(_ context.Context, sub string) ([]driver.Workspace, error) {
+	return m.filterWorkspaces(func(w *driver.Workspace) bool {
 		return strings.EqualFold(w.Subscription, sub)
 	}), nil
 }
 
 // DiscoverWorkspaces returns every stored workspace, for the inventory walk.
-func (m *Mock) DiscoverWorkspaces(_ context.Context) ([]Workspace, error) {
-	return m.filterWorkspaces(func(*Workspace) bool { return true }), nil
+func (m *Mock) DiscoverWorkspaces(_ context.Context) ([]driver.Workspace, error) {
+	return m.filterWorkspaces(func(*driver.Workspace) bool { return true }), nil
 }
 
 // PurgeResourceGroup deletes every workspace and child service under sub/rg, so a
@@ -319,11 +253,11 @@ func (m *Mock) PurgeResourceGroup(_ context.Context, sub, rg string) error {
 }
 
 // filterWorkspaces returns the workspaces matching pred, sorted by name.
-func (m *Mock) filterWorkspaces(pred func(*Workspace) bool) []Workspace {
+func (m *Mock) filterWorkspaces(pred func(*driver.Workspace) bool) []driver.Workspace {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	var out []Workspace
+	var out []driver.Workspace
 
 	for _, w := range m.workspaces.All() {
 		if pred(w) {
@@ -402,12 +336,12 @@ func listChildren[T any](
 // resolveIdentity normalizes an incoming managed identity, synthesizing the
 // deterministic ids Azure mints on assignment. A nil or "None" identity resolves
 // to nil. The seed folds the resource id so two services never share ids.
-func (m *Mock) resolveIdentity(in *Identity, resourceID string) *Identity {
+func (m *Mock) resolveIdentity(in *driver.Identity, resourceID string) *driver.Identity {
 	if in == nil || in.Type == "" || strings.EqualFold(in.Type, "None") {
 		return nil
 	}
 
-	out := &Identity{Type: in.Type}
+	out := &driver.Identity{Type: in.Type}
 
 	if strings.Contains(strings.ToLower(in.Type), "systemassigned") {
 		out.PrincipalID = idgen.SyntheticGUID("principal/" + resourceID)
@@ -415,9 +349,9 @@ func (m *Mock) resolveIdentity(in *Identity, resourceID string) *Identity {
 	}
 
 	if len(in.UserAssigned) > 0 {
-		out.UserAssigned = make(map[string]UserAssignedValue, len(in.UserAssigned))
+		out.UserAssigned = make(map[string]driver.UserAssignedValue, len(in.UserAssigned))
 		for id := range in.UserAssigned {
-			out.UserAssigned[id] = UserAssignedValue{
+			out.UserAssigned[id] = driver.UserAssignedValue{
 				PrincipalID: idgen.SyntheticGUID("ua-principal/" + strings.ToLower(id)),
 				ClientID:    idgen.SyntheticGUID("ua-client/" + strings.ToLower(id)),
 			}
@@ -468,7 +402,7 @@ func validateChild(sub, rg, workspace, name string) error {
 
 // cloneWorkspace deep-copies a stored workspace so callers never alias the backing
 // store.
-func cloneWorkspace(w *Workspace) Workspace {
+func cloneWorkspace(w *driver.Workspace) driver.Workspace {
 	out := *w
 	out.Tags = maps.Clone(w.Tags)
 
@@ -477,7 +411,7 @@ func cloneWorkspace(w *Workspace) Workspace {
 
 // cloneIdentity deep-copies an identity block so callers never alias the backing
 // store.
-func cloneIdentity(in *Identity) *Identity {
+func cloneIdentity(in *driver.Identity) *driver.Identity {
 	if in == nil {
 		return nil
 	}
@@ -489,12 +423,12 @@ func cloneIdentity(in *Identity) *Identity {
 }
 
 // cloneCors deep-copies a CORS block so callers never alias the backing store.
-func cloneCors(in *Cors) *Cors {
+func cloneCors(in *driver.Cors) *driver.Cors {
 	if in == nil {
 		return nil
 	}
 
-	out := &Cors{
+	out := &driver.Cors{
 		Origins: append([]string(nil), in.Origins...),
 		Headers: append([]string(nil), in.Headers...),
 		Methods: append([]string(nil), in.Methods...),

@@ -8,7 +8,6 @@ server/azure/cosmosdb/handler.go:New:providers/azure/cosmosdb.NewMeta	debt	G1	G1
 server/azure/deployments/handler.go:New:providers/azure/armdeployments.New	debt	G1	G1-def-server-rules
 server/azure/echo_properties.go:newPropertyOverlay:providers/azure/armoverlay.New	debt	G1	G1-def-server-rules
 server/azure/locks/locks.go:New:providers/azure/managementlocks.New	debt	G1	G1-def-server-rules
-server/azure/loganalytics/handler.go:New:providers/azure/loganalytics.NewARMState	debt	G1	G1-def-server-rules
 server/azure/monitor/diagnostic_settings.go:NewDiagnosticSettingsHandler:providers/azure/insights.New	debt	G1	G1-def-server-rules
 server/azure/monitor/handler.go:New:providers/azure/insights.New	debt	G1	G1-def-server-rules
 server/azure/providers/handler.go:New:providers/azure/rpregistration.New	debt	G1	G1-def-server-rules

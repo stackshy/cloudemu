@@ -7,6 +7,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/services/iothub/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
@@ -24,19 +25,19 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 	return &API{Mock: m, chain: chain, native: native}
 }
 
-func (a *API) CreateOrUpdateConsumerGroup(ctx context.Context, sub string, rg string, hub string, name string) (ConsumerGroup, bool, error) {
+func (a *API) CreateOrUpdateConsumerGroup(ctx context.Context, sub string, rg string, hub string, name string) (driver.ConsumerGroup, bool, error) {
 	if a.chain == nil {
 		return a.Mock.CreateOrUpdateConsumerGroup(ctx, sub, rg, hub, name)
 	}
 
 	return intercept.Call2(ctx, a.chain, config.Op{Service: "iothub", Native: a.native, Operation: "CreateOrUpdateConsumerGroup", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "hub": hub, "name": name} },
-		func(ctx context.Context) (ConsumerGroup, bool, error) {
+		func(ctx context.Context) (driver.ConsumerGroup, bool, error) {
 			return a.Mock.CreateOrUpdateConsumerGroup(ctx, sub, rg, hub, name)
 		})
 }
 
-func (a *API) CreateOrUpdateHub(ctx context.Context, sub string, rg string, name string, location string, in *HubInput) (Hub, bool, error) {
+func (a *API) CreateOrUpdateHub(ctx context.Context, sub string, rg string, name string, location string, in *driver.HubInput) (driver.Hub, bool, error) {
 	if a.chain == nil {
 		return a.Mock.CreateOrUpdateHub(ctx, sub, rg, name, location, in)
 	}
@@ -45,7 +46,7 @@ func (a *API) CreateOrUpdateHub(ctx context.Context, sub string, rg string, name
 		func() map[string]any {
 			return map[string]any{"sub": sub, "rg": rg, "name": name, "location": location, "in": in}
 		},
-		func(ctx context.Context) (Hub, bool, error) {
+		func(ctx context.Context) (driver.Hub, bool, error) {
 			return a.Mock.CreateOrUpdateHub(ctx, sub, rg, name, location, in)
 		})
 }
@@ -70,90 +71,92 @@ func (a *API) DeleteHub(ctx context.Context, sub string, rg string, name string)
 		func(ctx context.Context) (bool, error) { return a.Mock.DeleteHub(ctx, sub, rg, name) })
 }
 
-func (a *API) DiscoverHubs(ctx context.Context) ([]Hub, error) {
+func (a *API) DiscoverHubs(ctx context.Context) ([]driver.Hub, error) {
 	if a.chain == nil {
 		return a.Mock.DiscoverHubs(ctx)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "iothub", Native: a.native, Operation: "DiscoverHubs", CanFail: true},
 		nil,
-		func(ctx context.Context) ([]Hub, error) { return a.Mock.DiscoverHubs(ctx) })
+		func(ctx context.Context) ([]driver.Hub, error) { return a.Mock.DiscoverHubs(ctx) })
 }
 
-func (a *API) GetConsumerGroup(ctx context.Context, sub string, rg string, hub string, name string) (ConsumerGroup, error) {
+func (a *API) GetConsumerGroup(ctx context.Context, sub string, rg string, hub string, name string) (driver.ConsumerGroup, error) {
 	if a.chain == nil {
 		return a.Mock.GetConsumerGroup(ctx, sub, rg, hub, name)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "iothub", Native: a.native, Operation: "GetConsumerGroup", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "hub": hub, "name": name} },
-		func(ctx context.Context) (ConsumerGroup, error) {
+		func(ctx context.Context) (driver.ConsumerGroup, error) {
 			return a.Mock.GetConsumerGroup(ctx, sub, rg, hub, name)
 		})
 }
 
-func (a *API) GetHub(ctx context.Context, sub string, rg string, name string) (Hub, error) {
+func (a *API) GetHub(ctx context.Context, sub string, rg string, name string) (driver.Hub, error) {
 	if a.chain == nil {
 		return a.Mock.GetHub(ctx, sub, rg, name)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "iothub", Native: a.native, Operation: "GetHub", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name} },
-		func(ctx context.Context) (Hub, error) { return a.Mock.GetHub(ctx, sub, rg, name) })
+		func(ctx context.Context) (driver.Hub, error) { return a.Mock.GetHub(ctx, sub, rg, name) })
 }
 
-func (a *API) GetKeysForKeyName(ctx context.Context, sub string, rg string, name string, keyName string) (SharedAccessPolicy, error) {
+func (a *API) GetKeysForKeyName(ctx context.Context, sub string, rg string, name string, keyName string) (driver.SharedAccessPolicy, error) {
 	if a.chain == nil {
 		return a.Mock.GetKeysForKeyName(ctx, sub, rg, name, keyName)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "iothub", Native: a.native, Operation: "GetKeysForKeyName", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name, "keyName": keyName} },
-		func(ctx context.Context) (SharedAccessPolicy, error) {
+		func(ctx context.Context) (driver.SharedAccessPolicy, error) {
 			return a.Mock.GetKeysForKeyName(ctx, sub, rg, name, keyName)
 		})
 }
 
-func (a *API) ListConsumerGroups(ctx context.Context, sub string, rg string, hub string) ([]ConsumerGroup, error) {
+func (a *API) ListConsumerGroups(ctx context.Context, sub string, rg string, hub string) ([]driver.ConsumerGroup, error) {
 	if a.chain == nil {
 		return a.Mock.ListConsumerGroups(ctx, sub, rg, hub)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "iothub", Native: a.native, Operation: "ListConsumerGroups", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "hub": hub} },
-		func(ctx context.Context) ([]ConsumerGroup, error) {
+		func(ctx context.Context) ([]driver.ConsumerGroup, error) {
 			return a.Mock.ListConsumerGroups(ctx, sub, rg, hub)
 		})
 }
 
-func (a *API) ListHubsByResourceGroup(ctx context.Context, sub string, rg string) ([]Hub, error) {
+func (a *API) ListHubsByResourceGroup(ctx context.Context, sub string, rg string) ([]driver.Hub, error) {
 	if a.chain == nil {
 		return a.Mock.ListHubsByResourceGroup(ctx, sub, rg)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "iothub", Native: a.native, Operation: "ListHubsByResourceGroup", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg} },
-		func(ctx context.Context) ([]Hub, error) { return a.Mock.ListHubsByResourceGroup(ctx, sub, rg) })
+		func(ctx context.Context) ([]driver.Hub, error) { return a.Mock.ListHubsByResourceGroup(ctx, sub, rg) })
 }
 
-func (a *API) ListHubsBySubscription(ctx context.Context, sub string) ([]Hub, error) {
+func (a *API) ListHubsBySubscription(ctx context.Context, sub string) ([]driver.Hub, error) {
 	if a.chain == nil {
 		return a.Mock.ListHubsBySubscription(ctx, sub)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "iothub", Native: a.native, Operation: "ListHubsBySubscription", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub} },
-		func(ctx context.Context) ([]Hub, error) { return a.Mock.ListHubsBySubscription(ctx, sub) })
+		func(ctx context.Context) ([]driver.Hub, error) { return a.Mock.ListHubsBySubscription(ctx, sub) })
 }
 
-func (a *API) ListKeys(ctx context.Context, sub string, rg string, name string) ([]SharedAccessPolicy, error) {
+func (a *API) ListKeys(ctx context.Context, sub string, rg string, name string) ([]driver.SharedAccessPolicy, error) {
 	if a.chain == nil {
 		return a.Mock.ListKeys(ctx, sub, rg, name)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "iothub", Native: a.native, Operation: "ListKeys", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name} },
-		func(ctx context.Context) ([]SharedAccessPolicy, error) { return a.Mock.ListKeys(ctx, sub, rg, name) })
+		func(ctx context.Context) ([]driver.SharedAccessPolicy, error) {
+			return a.Mock.ListKeys(ctx, sub, rg, name)
+		})
 }
 
 func (a *API) PurgeResourceGroup(ctx context.Context, sub string, rg string) error {
