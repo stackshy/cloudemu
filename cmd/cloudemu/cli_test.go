@@ -251,7 +251,6 @@ func TestCLIRestart(t *testing.T) {
 				"gcloud", "sql", "operations", "list", "--instance=cli-sql-ops", "--format=value(operationType,status)",
 			}},
 			want: `(?m)^CREATE\s+DONE$`,
-			gap:  &servetest.Gap{Issues: []string{"C1"}, Symptom: `operations list .*printed ""`},
 		},
 	})
 }

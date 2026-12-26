@@ -6,6 +6,8 @@ import (
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
+	"github.com/stackshy/cloudemu/v2/services/resourcemanager/driver"
 )
 
 // TestGCPResourceManagerProjectsSurviveRestore covers Cloud Resource Manager
@@ -22,9 +24,12 @@ func TestGCPResourceManagerProjectsSurviveRestore(t *testing.T) {
 		{http.MethodPatch, "/v3/projects/keep-me-1?updateMask=labels", `{"labels":{"env":"prod"}}`},
 	})
 
-	reads := []string{
-		"/v1/projects/keep-me-1", "/v1/projects/drop-me-1", "/v3/projects/keep-me-1", "/v1/operations/pc.1000000002",
+	ops, err := src.Operations.ListOperations(t.Context(), "", opdriver.Filter{Type: driver.OperationV1Create})
+	if err != nil || len(ops) != 2 {
+		t.Fatalf("v1 create operations = %+v, %v; want 2", ops, err)
 	}
+
+	reads := []string{"/v1/projects/keep-me-1", "/v1/projects/drop-me-1", "/v3/projects/keep-me-1", "/v1/" + ops[0].Name}
 
 	for _, attachFirst := range []bool{true, false} {
 		dst := cloudemu.NewGCP()

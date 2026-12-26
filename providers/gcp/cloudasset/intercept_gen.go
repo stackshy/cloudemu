@@ -7,13 +7,14 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/cloudasset/driver"
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
 // provider's interceptor chain. A call one Mock method makes to another stays
-// on Mock.
+// on Mock. Effects the call defers (lifecycle.Defer) run when it returns.
 type API struct {
 	*Mock
 	chain  *intercept.Chain
@@ -27,6 +28,9 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 }
 
 func (a *API) CreateFeed(ctx context.Context, arg1 *driver.Feed) (*driver.Feed, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.CreateFeed(ctx, arg1)
 	}
@@ -37,6 +41,9 @@ func (a *API) CreateFeed(ctx context.Context, arg1 *driver.Feed) (*driver.Feed, 
 }
 
 func (a *API) DeleteFeed(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.DeleteFeed(ctx, name)
 	}
@@ -47,6 +54,9 @@ func (a *API) DeleteFeed(ctx context.Context, name string) error {
 }
 
 func (a *API) ExportAssets(ctx context.Context, req *driver.ExportRequest) (*driver.ExportResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ExportAssets(ctx, req)
 	}
@@ -60,6 +70,9 @@ func (a *API) ExportAssets(ctx context.Context, req *driver.ExportRequest) (*dri
 }
 
 func (a *API) GetFeed(ctx context.Context, name string) (*driver.Feed, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.GetFeed(ctx, name)
 	}
@@ -70,6 +83,9 @@ func (a *API) GetFeed(ctx context.Context, name string) (*driver.Feed, error) {
 }
 
 func (a *API) ListFeeds(ctx context.Context, parent string) ([]driver.Feed, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.ListFeeds(ctx, parent)
 	}
@@ -80,6 +96,9 @@ func (a *API) ListFeeds(ctx context.Context, parent string) ([]driver.Feed, erro
 }
 
 func (a *API) UpdateFeed(ctx context.Context, name string, patch *driver.FeedPatch) (*driver.Feed, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	if a.chain == nil {
 		return a.Mock.UpdateFeed(ctx, name, patch)
 	}

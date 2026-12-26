@@ -14,7 +14,7 @@ Services cloudemu emulates for GCP, by native name. Back to the [cross-provider 
 | [Bigtable](./bigtable.md) | `bigtable` | 38 |
 | [BinaryAuthorization](./binaryauthorization.md) | `binaryauthorization` | 10 |
 | [CertificateManager](./certificatemanager.md) | `certificatemanager` | 21 |
-| [CloudAsset](./cloudasset.md) | (provider-native) | 11 |
+| [CloudAsset](./cloudasset.md) | `cloudasset` | 6 |
 | [CloudBilling](./cloudbilling.md) | `cloudbilling` | 14 |
 | [CloudDNS](./clouddns.md) | `dns` | 16 |
 | [CloudDeploy](./clouddeploy.md) | `clouddeploy` | 11 |
@@ -53,7 +53,7 @@ Services cloudemu emulates for GCP, by native name. Back to the [cross-provider 
 | [PrivateCA](./privateca.md) | `privateca` | 26 |
 | [PubSub](./pubsub.md) | `messagequeue` | 14 |
 | [ResourceIAM](./resourceiam.md) | `resourceiam` | 4 |
-| [ResourceManager](./resourcemanager.md) | `resourcemanager` | 11 |
+| [ResourceManager](./resourcemanager.md) | `resourcemanager` | 9 |
 | [Scheduler](./scheduler.md) | `scheduler` | 8 |
 | [SecretManager](./secretmanager.md) | `secrets` | 7 |
 | [SecureSourceManager](./securesourcemanager.md) | `securesourcemanager` | 15 |
