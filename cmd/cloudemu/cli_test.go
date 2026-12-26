@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/md5"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
@@ -15,6 +16,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -48,6 +50,10 @@ type cliRestartRow struct {
 	want   string
 	gap    *servetest.Gap
 }
+
+// cliBeforeOutput in an after call stands for what the last before call
+// printed, such as the id of an upload.
+const cliBeforeOutput = "{before}"
 
 // TestCLIRestart holds the rows that use a real CLI, restart serve with
 // --persist, and use the CLI again. Each row runs on its own instance.
@@ -108,6 +114,7 @@ func TestCLIRestart(t *testing.T) {
 			want: `(?m)^1$`,
 		},
 		cliLayerRow(t),
+		cliMultipartRow(t),
 	})
 }
 
@@ -157,6 +164,39 @@ func cliLayerRow(t *testing.T) cliRestartRow {
 			},
 		},
 		want: "^" + regexp.QuoteMeta(base64.StdEncoding.EncodeToString(sum[:])) + `\s+` + strconv.Itoa(len(zips["layer.zip"])) + `\s*$`,
+	}
+}
+
+// cliMultipartRow starts a multipart upload, restarts, then sends the part and
+// completes the upload.
+func cliMultipartRow(t *testing.T) cliRestartRow {
+	t.Helper()
+
+	const body = "one part sent after the restart"
+
+	file := filepath.Join(t.TempDir(), "part.bin")
+	if err := os.WriteFile(file, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	obj := []string{"--bucket", "cli-multipart", "--key", "big.bin"}
+	s3api := func(op string, args ...string) []string {
+		return slices.Concat([]string{"aws", "s3api", op}, obj, args)
+	}
+
+	return cliRestartRow{
+		name: "aws-s3-multipart", leg: servetest.LegAWS, tools: []string{"aws"},
+		before: [][]string{
+			{"aws", "s3api", "create-bucket", "--bucket", "cli-multipart"},
+			s3api("create-multipart-upload", "--query", "UploadId", "--output", "text"),
+		},
+		after: [][]string{
+			s3api("upload-part", "--upload-id", cliBeforeOutput, "--part-number", "1", "--body", file),
+			s3api("complete-multipart-upload", "--upload-id", cliBeforeOutput, "--multipart-upload",
+				fmt.Sprintf(`{"Parts":[{"PartNumber":1,"ETag":"%x"}]}`, md5.Sum([]byte(body)))),
+			s3api("head-object", "--query", "ContentLength", "--output", "text"),
+		},
+		want: `(?m)^` + strconv.Itoa(len(body)) + `$`,
 	}
 }
 
@@ -266,13 +306,22 @@ func runCLIRestart(t *testing.T, inst *servetest.Instance, r cliRestartRow) erro
 		return err
 	}
 
-	if _, err := runCLISteps(ctx, tools, r.before); err != nil {
+	started, err := runCLISteps(ctx, tools, r.before)
+	if err != nil {
 		return err
 	}
 
 	inst.Restart(servetest.StopGraceful)
 
-	out, err := runCLISteps(ctx, tools, r.after)
+	after := make([][]string, len(r.after))
+	for i, step := range r.after {
+		after[i] = slices.Clone(step)
+		for j, arg := range step {
+			after[i][j] = strings.ReplaceAll(arg, cliBeforeOutput, strings.TrimSpace(started))
+		}
+	}
+
+	out, err := runCLISteps(ctx, tools, after)
 	if err != nil {
 		return fmt.Errorf("after the restart: %w", err)
 	}

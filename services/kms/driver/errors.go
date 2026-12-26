@@ -23,6 +23,8 @@ const (
 	ExXksProxyVpcEndpointServiceInUse = "XksProxyVpcEndpointServiceInUseException"
 	ExXksKeyAlreadyInUse              = "XksKeyAlreadyInUseException"
 	ExUnsupportedOperation            = "UnsupportedOperationException"
+	ExInvalidImportToken              = "InvalidImportTokenException"
+	ExExpiredImportToken              = "ExpiredImportTokenException"
 	ExKMSInvalidState                 = "KMSInvalidStateException"
 )
 

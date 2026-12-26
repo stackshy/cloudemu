@@ -126,6 +126,7 @@ func lifecycleRows() []lifecycleRow {
 
 	return []lifecycleRow{
 		{Name: "aws-compute-messaging", Leg: legAWS, Backends: both},
+		{Name: "aws-kms-external", Leg: legAWS, Backends: both, Steps: externalKeySteps()},
 		{Name: "aws-lambda-layer", Leg: legAWS, Backends: both, Steps: layerSteps()},
 		{Name: "aws-resourceexplorer", Leg: legAWS, Backends: both},
 		{Name: "aws-security-management", Leg: legAWS, Backends: both},
@@ -154,6 +155,13 @@ func lifecycleRows() []lifecycleRow {
 // back a layer version's filename, which forces a new layer version, so the
 // plan after an import is never empty, on real AWS too.
 func layerSteps() []step {
+	return slices.DeleteFunc(allSteps(), func(s step) bool { return s == stepImport })
+}
+
+// externalKeySteps are the steps of the aws-kms-external row. An import cannot
+// read back key material, which forces a new key, so the plan after an import
+// is never empty, on real AWS too.
+func externalKeySteps() []step {
 	return slices.DeleteFunc(allSteps(), func(s step) bool { return s == stepImport })
 }
 

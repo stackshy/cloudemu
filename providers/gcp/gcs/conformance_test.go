@@ -15,3 +15,11 @@ func TestBucketConformance(t *testing.T) {
 		return newTestMock()
 	})
 }
+
+// TestMultipartSnapshotConformance checks that a multipart upload in progress
+// survives a snapshot and restore.
+func TestMultipartSnapshotConformance(t *testing.T) {
+	drivertest.RunMultipartSnapshotConformance(t, func() drivertest.SnapshotBucket {
+		return newTestMock()
+	})
+}

@@ -14,15 +14,14 @@ import (
 var _ snapshot.Snapshottable = (*Mock)(nil)
 
 // s3Snapshot is the full serialized state of the S3 mock: every bucket keyed by
-// name, plus the object-event sequence counter. In-progress multipart uploads
-// are transient and intentionally not captured.
+// name, plus the object-event sequence counter.
 type s3Snapshot struct {
 	Buckets  map[string]*bucketSnapshot `json:"buckets,omitempty"`
 	EventSeq uint64                     `json:"eventSeq,omitempty"`
 }
 
 // bucketSnapshot captures a bucket's metadata, configuration sub-resources,
-// current objects, and full version history. Object keys and version ids are
+// current objects, full version history and open multipart uploads. Object keys and version ids are
 // preserved so a restore is transparent to clients.
 type bucketSnapshot struct {
 	Name          string                        `json:"name"`
@@ -40,8 +39,21 @@ type bucketSnapshot struct {
 	Objects       map[string]*objectSnapshot    `json:"objects,omitempty"`
 	Versions      map[string][]*versionSnapshot `json:"versions,omitempty"`
 
+	// Multiparts are the uploads in progress, by upload id.
+	Multiparts map[string]*multipartSnapshot `json:"multiparts,omitempty"`
+
 	// ObjectLockDefault is the bucket's default Object Lock retention.
 	ObjectLockDefault *lockDefaultSnapshot `json:"objectLockDefault,omitempty"`
+}
+
+// multipartSnapshot is an upload in progress. Parts holds the bytes by part
+// number, only when the snapshot includes bodies.
+type multipartSnapshot struct {
+	Key         string                       `json:"key"`
+	ContentType string                       `json:"contentType,omitempty"`
+	Tags        map[string]string            `json:"tags,omitempty"`
+	Parts       map[string]*snapshot.BodyRef `json:"parts,omitempty"`
+	CreatedAt   string                       `json:"createdAt,omitempty"`
 }
 
 // objectSnapshot is a current object. Body is nil when the StorageEngine holds
@@ -223,8 +235,23 @@ func snapshotBucket(bkt *bucketMeta, bodies *snapshot.Bodies) *bucketSnapshot {
 
 	snapshotBucketVersions(bkt.vers.Load(), bs, bodies)
 	snapshotBucketRawConfigs(cfg.rawConfigs, bs)
+	snapshotMultiparts(bkt, bs, bodies)
 
 	return bs
+}
+
+func snapshotMultiparts(bkt *bucketMeta, bs *bucketSnapshot, bodies *snapshot.Bodies) {
+	if bkt.multiparts.Len() == 0 {
+		return
+	}
+
+	bs.Multiparts = make(map[string]*multipartSnapshot, bkt.multiparts.Len())
+
+	for id, mp := range bkt.multiparts.All() {
+		bs.Multiparts[id] = &multipartSnapshot{
+			Key: mp.key, ContentType: mp.contentType, Tags: mp.tags, Parts: bodies.Pieces(mp.parts), CreatedAt: mp.createdAt,
+		}
+	}
 }
 
 func snapshotBucketVersions(vs versionState, bs *bucketSnapshot, bodies *snapshot.Bodies) {
@@ -279,7 +306,7 @@ func bodyRef(bodies *snapshot.Bodies, data memstore.Body, size int64) *snapshot.
 }
 
 // Restore rebuilds every bucket under its original name with its objects,
-// version history, and configuration intact.
+// version history, configuration and open multipart uploads intact.
 func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap s3Snapshot
 	if err := json.Unmarshal(seg.State, &snap); err != nil {
@@ -359,7 +386,22 @@ func restoreBucket(seg snapshot.Segment, bs *bucketSnapshot) (*bucketMeta, error
 
 	bkt.vers = memstore.NewCell(vs)
 
-	return bkt, nil
+	return bkt, restoreMultiparts(seg, bkt, bs)
+}
+
+func restoreMultiparts(seg snapshot.Segment, bkt *bucketMeta, bs *bucketSnapshot) error {
+	for id, mp := range bs.Multiparts {
+		parts, err := seg.Pieces(mp.Parts)
+		if err != nil {
+			return fmt.Errorf("upload %s: %w", id, err)
+		}
+
+		bkt.multiparts.Set(id, &multipartUpload{
+			id: id, key: mp.Key, contentType: mp.ContentType, tags: mp.Tags, parts: parts, createdAt: mp.CreatedAt,
+		})
+	}
+
+	return nil
 }
 
 func restoreBucketVersions(seg snapshot.Segment, vs *versionState, bs *bucketSnapshot) error {
