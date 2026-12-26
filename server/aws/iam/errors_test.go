@@ -39,26 +39,26 @@ func TestErrorsGolden(t *testing.T) {
 	}
 
 	codes("writeErr", func(w http.ResponseWriter, r *http.Request, err error) { writeErr(w, err) })
-	pair("awsquery.WriteXMLError 400 InvalidAction", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 400, "InvalidAction", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteQueryError 400 InvalidAction", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteQueryError(w, Namespace, 400, "InvalidAction", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 400 InvalidInput", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 400, "InvalidInput", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteQueryError 400 InvalidInput", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteQueryError(w, Namespace, 400, "InvalidInput", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 400 MalformedPolicyDocument", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 400, "MalformedPolicyDocument", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteQueryError 400 MalformedPolicyDocument", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteQueryError(w, Namespace, 400, "MalformedPolicyDocument", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 400 ValidationError", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 400, "ValidationError", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteQueryError 400 ValidationError", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteQueryError(w, Namespace, 400, "ValidationError", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 409 DeleteConflict", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 409, "DeleteConflict", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteQueryError 409 DeleteConflict", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteQueryError(w, Namespace, 409, "DeleteConflict", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 409 LimitExceeded", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 409, "LimitExceeded", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteQueryError 409 LimitExceeded", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteQueryError(w, Namespace, 409, "LimitExceeded", servetest.ErrorGoldenMessage)
 	})
-	pair("awsquery.WriteXMLError 500 InternalFailure", func(w http.ResponseWriter, r *http.Request) {
-		awsquery.WriteXMLError(w, 500, "InternalFailure", servetest.ErrorGoldenMessage)
+	pair("awsquery.WriteQueryError 500 InternalFailure", func(w http.ResponseWriter, r *http.Request) {
+		awsquery.WriteQueryError(w, Namespace, 500, "InternalFailure", servetest.ErrorGoldenMessage)
 	})
 
 	servetest.CheckErrorsGolden(t, "testdata/errors.golden", *updateErrorsGolden, cases)
