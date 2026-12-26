@@ -44,3 +44,13 @@ resource "google_pubsub_subscription" "orders" {
     max_delivery_attempts = 10
   }
 }
+
+resource "google_pubsub_subscription" "push" {
+  name  = "cloudemu-tf-orders-push"
+  topic = google_pubsub_topic.orders.id
+
+  push_config {
+    push_endpoint = "https://push.example.com/${var.tag_value}"
+    attributes    = { "x-goog-version" = "v1" }
+  }
+}
