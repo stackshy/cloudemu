@@ -38,6 +38,8 @@ func key(sub, rg, name string) string {
 }
 
 // CreateOrUpdateDeployment stores a deployment, reporting whether it replaced one.
+//
+//cloudemu:operation arm
 func (m *Mock) CreateOrUpdateDeployment(_ context.Context, d *driver.Deployment) (existed bool, err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -74,6 +76,8 @@ func (m *Mock) Recorded(sub, rg, name string) (*driver.Deployment, bool) {
 }
 
 // DeleteDeployment removes a deployment, reporting whether it existed.
+//
+//cloudemu:operation arm
 func (m *Mock) DeleteDeployment(_ context.Context, sub, rg, name string) (bool, error) {
 	return m.store.Delete(key(sub, rg, name)), nil
 }

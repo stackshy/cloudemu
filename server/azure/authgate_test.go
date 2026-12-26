@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/runtime"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resources/armresources"
 
 	"github.com/stackshy/cloudemu/v2/config"
@@ -565,5 +567,47 @@ func TestAuthGateFollowsProviderClock(t *testing.T) {
 
 	if code, err := listResourceGroups(ctx, ts, p.SubscriptionID, token); err != nil || code != http.StatusUnauthorized {
 		t.Fatalf("token expired on the provider clock: status %d, err %v, want 401", code, err)
+	}
+}
+
+// TestUnknownOperationNeedsToken: under EnforceAuth the SDK's poll of an
+// operation nobody issued gets the gate's 401 with a token the emulator does
+// not accept, and ARM's 404 with one it does.
+func TestUnknownOperationNeedsToken(t *testing.T) {
+	srv := New(Drivers{EnforceAuth: true, Tokens: realTokens(), Operations: azureprovider.New().Operations})
+	ts := httptest.NewTLSServer(srv)
+	t.Cleanup(ts.Close)
+
+	for _, tc := range []struct {
+		name, token, code string
+		status            int
+	}{
+		{"refused token", "garbage", invalidTokenCode, http.StatusUnauthorized},
+		{"accepted token", emulatorToken(t, srv, ts.Listener.Addr().String()), "NotFound", http.StatusNotFound},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client, err := arm.NewClient("operationpoll", "v1.0.0", sdkconfig.AzureTokenCredential(tc.token),
+				sdkconfig.AzureClientOptions(ts.URL, ts.Client()))
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			req, err := runtime.NewRequest(t.Context(), http.MethodGet, runtime.JoinPaths(client.Endpoint(), "/subscriptions/s1",
+				"/providers/Microsoft.Compute/locations/eastus/operationStatuses/nope")+"?api-version=2023-09-01")
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			resp, err := client.Pipeline().Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+
+			var respErr *azcore.ResponseError
+			if !errors.As(runtime.NewResponseError(resp), &respErr) || respErr.StatusCode != tc.status || respErr.ErrorCode != tc.code {
+				t.Errorf("poll = %v, want %d %s", respErr, tc.status, tc.code)
+			}
+		})
 	}
 }

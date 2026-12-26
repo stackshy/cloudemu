@@ -3,15 +3,17 @@
 
 Azure's `resourcegroups` service · portable interface `driver.ResourceGroups` · [Azure index](./README.md)
 
-## Operations (6)
+## Operations (8)
 
 | Operation | Description |
 | --- | --- |
+| `BeginDeleteResourceGroup` | BeginDeleteResourceGroup is a client's delete: it deletes the group and |
 | `CheckResourceGroupExistence` | CheckResourceGroupExistence reports whether the group exists. |
 | `CreateOrUpdateResourceGroup` | CreateOrUpdateResourceGroup stores body as the group and reports whether it |
 | `DeleteResourceGroup` | DeleteResourceGroup deletes the group record, not the resources in it, and |
 | `GetResourceGroup` |  |
 | `ListResourceGroups` | ListResourceGroups lists a subscription's groups, ordered by name. |
+| `RecordMove` | RecordMove starts the operation of a finished move of the group's |
 | `UpdateResourceGroup` | UpdateResourceGroup sets the top-level members of an existing group that |
 
 ## Optional capabilities

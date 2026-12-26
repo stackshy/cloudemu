@@ -25,7 +25,6 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	azrg "github.com/stackshy/cloudemu/v2/providers/azure/resourcegroups"
 	"github.com/stackshy/cloudemu/v2/server"
@@ -52,7 +51,6 @@ const (
 	partsCollection = 3 // /subscriptions/{sub}/resourcegroups
 	partsGroup      = 4 // /subscriptions/{sub}/resourcegroups/{name}
 	partsExport     = 5 // /subscriptions/{sub}/resourcegroups/{name}/{exportTemplate|moveResources|validateMoveResources}
-	partsOperation  = 4 // /subscriptions/{sub}/operationresults/{id}
 )
 
 // ResourceGroupPurger deletes every resource one service handler owns in a given
@@ -147,10 +145,6 @@ type Handler struct {
 	// resource of the move fail, which leaves the move partial as a provider
 	// failure does in Azure.
 	moveMu sync.RWMutex
-	// ops records the outcome of deletes for the Location poll.
-	opsMu sync.Mutex
-	ops   map[string]operation
-	clock config.Clock
 }
 
 // New returns a resource-group handler. engine is the cross-service inventory
@@ -167,10 +161,10 @@ func New(engine *resourcediscovery.Engine, purgers ...ResourceGroupPurger) *Hand
 // gets a private in-memory one.
 func NewWithStore(store Backend, engine *resourcediscovery.Engine, purgers ...ResourceGroupPurger) *Handler {
 	if store == nil {
-		store = azrg.New(nil)
+		store = azrg.NewDefault()
 	}
 
-	return &Handler{store: store, engine: engine, purgers: purgers, ops: map[string]operation{}, clock: config.RealClock{}}
+	return &Handler{store: store, engine: engine, purgers: purgers}
 }
 
 // SetPurgers replaces the purgers a group delete cascades into. The server
@@ -190,7 +184,6 @@ const (
 	kindCollection             // /subscriptions/{sub}/resourcegroups
 	kindGroup                  // /subscriptions/{sub}/resourcegroups/{name}
 	kindExport                 // /subscriptions/{sub}/resourcegroups/{name}/exportTemplate
-	kindOperation              // /subscriptions/{sub}/operationresults/{id}
 	kindMove                   // /subscriptions/{sub}/resourcegroups/{name}/moveResources
 	kindValidateMove           // /subscriptions/{sub}/resourcegroups/{name}/validateMoveResources
 )
@@ -204,11 +197,6 @@ func parse(urlPath string) (kind routeKind, sub, name string) {
 	}
 
 	sub = parts[1]
-
-	// Async operation-result poll for a resource-group delete.
-	if len(parts) == partsOperation && strings.EqualFold(parts[2], "operationresults") {
-		return kindOperation, sub, parts[3]
-	}
 
 	if !strings.EqualFold(parts[2], "resourcegroups") {
 		return kindNone, "", ""
@@ -245,7 +233,7 @@ func (h *Handler) Matches(r *http.Request) bool {
 	return h.claims(r)
 }
 
-// claims accepts resource-group requests and the delete operation-result poll.
+// claims accepts resource-group requests.
 // A path that continues into /providers/... is a resource inside the group (and
 // a .../resources path is the generic resources list); both belong elsewhere.
 func (*Handler) claims(r *http.Request) bool {
@@ -275,11 +263,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.serveMove(w, r, sub, name, true)
 	case kindValidateMove:
 		h.serveMove(w, r, sub, name, false)
-	case kindOperation:
-		// The operation (a delete or a move) already ran synchronously; the
-		// poll is always terminal. A move's poll answers 204, as Azure
-		// documents.
-		h.pollOperation(w, sub, name)
 	case kindNone:
 		azurearm.WriteError(w, http.StatusNotFound, "NotFound", "unknown resource-group path")
 	}
@@ -475,50 +458,34 @@ func (h *Handler) remove(w http.ResponseWriter, r *http.Request, sub, name strin
 	h.moveMu.RLock()
 	defer h.moveMu.RUnlock()
 
+	// Real ARM answers a delete of a group that does not exist with 404
+	// ResourceGroupNotFound (az group delete fails with it); the SDK delete
+	// poller surfaces that as an error. Otherwise the answer is 202, and the
+	// poll reports whether the resources in the group could be deleted.
+	//
+	// The lock keeps a PATCH from writing the group back; the cascade runs
+	// without it.
 	h.mu.Lock()
-	group, _ := h.store.Get(sub, name)
-	existed, err := h.store.DeleteResourceGroup(r.Context(), sub, name)
-	h.mu.Unlock()
+	unlock := sync.OnceFunc(h.mu.Unlock)
+
+	defer unlock()
+
+	_, err := h.store.BeginDeleteResourceGroup(r.Context(), sub, name, func(ctx context.Context) error {
+		unlock()
+
+		return h.cascade(ctx, sub, name)
+	})
+	if cerrors.IsNotFound(err) {
+		azurearm.WriteError(w, http.StatusNotFound, "ResourceGroupNotFound", cerrors.Message(err))
+		return
+	}
 
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
 	}
 
-	// Real ARM answers a delete of a group that does not exist with 404
-	// ResourceGroupNotFound (az group delete fails with it); the SDK delete
-	// poller surfaces that as an error.
-	if !existed {
-		azurearm.WriteError(w, http.StatusNotFound, "ResourceGroupNotFound",
-			"Resource group '"+name+"' could not be found.")
-
-		return
-	}
-
-	// Cascade: a resource group is a container, so deleting it deletes every
-	// resource created under it. Each purger tears down its own service's
-	// resources in this group. A purger that fails does not stop the others, and
-	// the failure is reported on the operation poll.
-	op := operation{status: http.StatusOK}
-
-	if err := h.cascade(r.Context(), sub, name); err != nil {
-		// Real ARM rolls the group back when part of it could not be deleted.
-		h.mu.Lock()
-		h.store.Put(sub, name, group)
-		h.mu.Unlock()
-
-		op.code = codeDeletionBlocked
-		op.message = "Deletion of resource group '" + name + "' failed as resources in it could not be deleted: " +
-			err.Error() + ". The provisioning state of the resource group will be rolled back."
-	}
-
-	h.recordOp(sub, strings.ToLower(name), op)
-
-	// Real ARM deletes a resource group asynchronously: 202 with a Location the
-	// SDK polls until it returns a terminal status. The delete already ran in
-	// memory, so the poll endpoint reports the outcome immediately.
-	w.Header().Set("Location", absoluteURL(r, "/subscriptions/"+sub+"/operationresults/"+strings.ToLower(name)))
-	w.Header().Set("Retry-After", "0")
+	azurearm.AcceptAsync(w, r)
 	w.WriteHeader(http.StatusAccepted)
 }
 
@@ -812,15 +779,4 @@ func (h *Handler) Tags(sub string) []map[string]string {
 
 func azureGroupID(sub, name string) string {
 	return "/subscriptions/" + sub + "/resourceGroups/" + name
-}
-
-// absoluteURL builds an absolute URL for path from the incoming request, so a
-// Location header the SDK poller follows resolves correctly.
-func absoluteURL(r *http.Request, path string) string {
-	scheme := "http"
-	if r.TLS != nil {
-		scheme = "https"
-	}
-
-	return scheme + "://" + r.Host + path
 }

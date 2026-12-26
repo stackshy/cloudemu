@@ -9,6 +9,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/features/intercept"
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/armdeployments/driver"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
@@ -34,9 +35,12 @@ func (a *API) CreateOrUpdateDeployment(ctx context.Context, d *driver.Deployment
 		return a.Mock.CreateOrUpdateDeployment(ctx, d)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "armdeployments", Native: a.native, Operation: "CreateOrUpdateDeployment", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "armdeployments", Native: a.native, Operation: "CreateOrUpdateDeployment", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"d": d} },
-		func(ctx context.Context) (bool, error) { return a.Mock.CreateOrUpdateDeployment(ctx, d) })
+		func(ctx context.Context) (bool, error) { return a.Mock.CreateOrUpdateDeployment(ctx, d) },
+		func(ctx context.Context, out bool) (opdriver.Start, bool) {
+			return a.Mock.createOrUpdateDeploymentOperation(ctx, d, out)
+		})
 }
 
 func (a *API) DeleteDeployment(ctx context.Context, sub string, rg string, name string) (bool, error) {
@@ -47,9 +51,12 @@ func (a *API) DeleteDeployment(ctx context.Context, sub string, rg string, name 
 		return a.Mock.DeleteDeployment(ctx, sub, rg, name)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "armdeployments", Native: a.native, Operation: "DeleteDeployment", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "armdeployments", Native: a.native, Operation: "DeleteDeployment", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name} },
-		func(ctx context.Context) (bool, error) { return a.Mock.DeleteDeployment(ctx, sub, rg, name) })
+		func(ctx context.Context) (bool, error) { return a.Mock.DeleteDeployment(ctx, sub, rg, name) },
+		func(ctx context.Context, out bool) (opdriver.Start, bool) {
+			return a.Mock.deleteDeploymentOperation(ctx, sub, rg, name, out)
+		})
 }
 
 func (a *API) GetDeployment(ctx context.Context, sub string, rg string, name string) (*driver.Deployment, error) {
@@ -89,4 +96,20 @@ func (a *API) PurgeResourceGroup(ctx context.Context, sub string, rg string) err
 	return intercept.CallE(ctx, a.chain, config.Op{Service: "armdeployments", Native: a.native, Operation: "PurgeResourceGroup", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg} },
 		func(ctx context.Context) error { return a.Mock.PurgeResourceGroup(ctx, sub, rg) })
+}
+
+func (a *API) RecordWhatIf(ctx context.Context, arg1 string, res *driver.WhatIfResult) (*driver.WhatIfResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.RecordWhatIf(ctx, arg1, res)
+	}
+
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "armdeployments", Native: a.native, Operation: "RecordWhatIf", CanFail: true, OpKind: "arm"},
+		func() map[string]any { return map[string]any{"arg1": arg1, "res": res} },
+		func(ctx context.Context) (*driver.WhatIfResult, error) { return a.Mock.RecordWhatIf(ctx, arg1, res) },
+		func(ctx context.Context, out *driver.WhatIfResult) (opdriver.Start, bool) {
+			return a.Mock.recordWhatIfOperation(ctx, arg1, res, out)
+		})
 }

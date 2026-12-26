@@ -102,6 +102,8 @@ func azureRows() []servetest.Case {
 			Want: azSynapseWant(),
 		},
 		{Name: "azure/synapse/msi-sql-control", Create: azSQLControlCreate, Read: azSQLControlRead, Want: azSQLControlWant()},
+		{Name: "azure/deployments/what-if", Create: azWhatIfCreate, Read: azOperationRead, Want: azWhatIfWant()},
+		{Name: "azure/managedcassandra/invoke-command", Create: azInvokeCreate, Read: azOperationRead, Want: azInvokeWant()},
 		{Name: "azure/iam/role-definition", Create: azRoleCreate, Read: azRoleRead, Check: azRoleCheck, Want: azRoleWant()},
 	}
 }
@@ -2456,4 +2458,113 @@ func azStagedCheck(ctx context.Context, e *servetest.Env, _ servetest.Ref) error
 	}
 
 	return nil
+}
+
+const (
+	whatIfGroup    = "rt-rg-whatif"
+	invokeGroup    = "rt-rg-invoke"
+	invokeCluster  = "rt-cassandra"
+	invokePassword = "Kept-Passw0rd!"
+)
+
+// azWhatIfCreate is S43: it starts a what-if preview and keeps the URL its
+// result is read from.
+func azWhatIfCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	if err := azGroup(ctx, e.Inst, whatIfGroup, nil); err != nil {
+		return nil, err
+	}
+
+	c, err := armresources.NewDeploymentsClient(azureSubscription, sdkCred(), azureOpts(e.Inst))
+	if err != nil {
+		return nil, err
+	}
+
+	var first *http.Response
+
+	_, err = c.BeginWhatIf(runtime.WithCaptureResponse(ctx, &first), whatIfGroup, "preview", armresources.DeploymentWhatIf{
+		Properties: &armresources.DeploymentWhatIfProperties{
+			Mode: to.Ptr(armresources.DeploymentModeIncremental),
+			Template: json.RawMessage(`{
+				"$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+				"contentVersion": "1.0.0.0",
+				"resources": [{
+					"type": "Microsoft.Network/virtualNetworks", "apiVersion": "2023-09-01", "name": "previewed", "location": "eastus",
+					"properties": {"addressSpace": {"addressPrefixes": ["10.70.0.0/16"]}}
+				}]
+			}`),
+		},
+	}, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return azOperationRef(first)
+}
+
+func azWhatIfWant() servetest.Observed {
+	return servetest.Observed{
+		"result.status":                          `"Succeeded"`,
+		"result.properties.changes.0.changeType": `"Create"`,
+		"result.properties.changes.0.after.name": `"previewed"`,
+	}
+}
+
+// azInvokeCreate is S47: it runs a nodetool command on a Managed Cassandra
+// cluster and keeps the URL its output is read from.
+func azInvokeCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	if err := azGroup(ctx, e.Inst, invokeGroup, nil); err != nil {
+		return nil, err
+	}
+
+	c, err := armcosmos.NewCassandraClustersClient(azureSubscription, sdkCred(), azureOpts(e.Inst))
+	if err != nil {
+		return nil, err
+	}
+
+	p, err := c.BeginCreateUpdate(ctx, invokeGroup, invokeCluster, armcosmos.ClusterResource{
+		Location: to.Ptr(azLocation),
+		Properties: &armcosmos.ClusterResourceProperties{
+			CassandraVersion:              to.Ptr("4.0"),
+			InitialCassandraAdminPassword: to.Ptr(invokePassword),
+			DelegatedManagementSubnetID: to.Ptr(azGroupID(invokeGroup) +
+				"/providers/Microsoft.Network/virtualNetworks/v/subnets/s"),
+		},
+	}, nil)
+	if err := azWait(ctx, p, err); err != nil {
+		return nil, err
+	}
+
+	var first *http.Response
+
+	if _, err := c.BeginInvokeCommand(runtime.WithCaptureResponse(ctx, &first), invokeGroup, invokeCluster,
+		armcosmos.CommandPostBody{Command: to.Ptr("nodetool status"), Host: to.Ptr("10.0.0.4")}, nil); err != nil {
+		return nil, err
+	}
+
+	return azOperationRef(first)
+}
+
+func azInvokeWant() servetest.Observed {
+	return servetest.Observed{"result.commandOutput": `"executed \"nodetool status\" on 10.0.0.4"`}
+}
+
+func azOperationRef(first *http.Response) (servetest.Ref, error) {
+	loc := first.Header.Get("Location")
+	if first.StatusCode != http.StatusAccepted || loc == "" {
+		return nil, fmt.Errorf("%w: answered %d, Location %q; want 202 and a Location", errMismatch, first.StatusCode, loc)
+	}
+
+	return servetest.Ref{"location": loc}, nil
+}
+
+// azOperationRead reads the result of an operation from its Location.
+func azOperationRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	b, err := restCall(ctx, e.Inst.HTTPClient(), http.MethodGet, r["location"], "", http.StatusOK)
+	if err != nil {
+		return nil, err
+	}
+
+	obs := servetest.Observed{}
+
+	return obs, observe(obs, "result", json.RawMessage(b))
 }

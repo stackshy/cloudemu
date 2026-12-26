@@ -18,6 +18,8 @@ const maxDNSZoneConfigs = 5
 // private endpoint and writes the endpoint's A record into its zones. Each
 // config names an existing private DNS zone, config names are unique in the
 // group, and a group holds at most five configs.
+//
+//cloudemu:operation arm
 func (m *Mock) PutAzurePrivateDNSZoneGroup(
 	ctx context.Context, resourceGroup, endpoint string, group driver.AzurePrivateDNSZoneGroup,
 ) (driver.AzurePrivateDNSZoneGroup, bool, error) {
@@ -94,6 +96,8 @@ func (m *Mock) GetAzurePrivateDNSZoneGroup(
 
 // DeleteAzurePrivateDNSZoneGroup removes one DNS zone group of an endpoint and
 // the records it wrote.
+//
+//cloudemu:operation arm
 func (m *Mock) DeleteAzurePrivateDNSZoneGroup(ctx context.Context, resourceGroup, endpoint, name string) error {
 	prev, err := m.changeZoneGroup(ctx, resourceGroup, endpoint, name, nil)
 	if err != nil {

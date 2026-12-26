@@ -9,9 +9,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 )
 
-// maxWhatIfResults bounds how many finished what-if results stay pollable.
-const maxWhatIfResults = 100
-
 // What-if change and property-change types, see
 // https://learn.microsoft.com/en-us/rest/api/resources/deployments/what-if.
 const (
@@ -24,22 +21,6 @@ const (
 
 	resultFormatIDOnly = "ResourceIdOnly"
 )
-
-// whatIfResult is the WhatIfOperationResult a what-if poll returns.
-type whatIfResult struct {
-	Status     string `json:"status"`
-	Properties struct {
-		Changes []whatIfChange `json:"changes"`
-	} `json:"properties"`
-}
-
-type whatIfChange struct {
-	ResourceID string           `json:"resourceId"`
-	ChangeType string           `json:"changeType"`
-	Before     map[string]any   `json:"before,omitempty"`
-	After      map[string]any   `json:"after,omitempty"`
-	Delta      []propertyChange `json:"delta,omitempty"`
-}
 
 // startWhatIf previews a deployment. Each template resource is Create when it
 // does not exist, and otherwise NoChange or Modify by comparing the template's
@@ -88,11 +69,12 @@ func (h *Handler) startWhatIf(w http.ResponseWriter, r *http.Request, rt *route)
 		}
 	}
 
-	id := newGUID()
-	h.keepWhatIf(id, res)
+	if _, err := h.store.RecordWhatIf(r.Context(), rt.base("resourcegroups"), &res); err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
 
-	w.Header().Set("Location", absoluteURL(r)+rt.base("resourcegroups")+"/whatIfOperationResults/"+id+"?api-version="+apiVersion(r))
-	w.Header().Set("Retry-After", "0")
+	azurearm.AcceptAsync(w, r)
 	w.WriteHeader(http.StatusAccepted)
 }
 
@@ -159,33 +141,4 @@ func (h *Handler) previewUndeclared(r *http.Request, rt *route, p *prepared, tre
 	}
 
 	return out
-}
-
-// keepWhatIf stores a result for polling, evicting the oldest past the bound.
-func (h *Handler) keepWhatIf(id string, res whatIfResult) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	h.whatIf[id] = res
-	h.whatIfKeys = append(h.whatIfKeys, id)
-
-	if len(h.whatIfKeys) > maxWhatIfResults {
-		delete(h.whatIf, h.whatIfKeys[0])
-		h.whatIfKeys = h.whatIfKeys[1:]
-	}
-}
-
-func (h *Handler) whatIfPoll(w http.ResponseWriter, _ *http.Request, rt *route) {
-	h.mu.Lock()
-	res, ok := h.whatIf[strings.ToLower(rt.id)]
-	h.mu.Unlock()
-
-	if !ok {
-		azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound",
-			"The what-if operation '"+rt.id+"' could not be found.")
-
-		return
-	}
-
-	azurearm.WriteJSON(w, http.StatusOK, res)
 }

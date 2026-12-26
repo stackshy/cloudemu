@@ -6,7 +6,7 @@ server/azure/cosmosaccount/handler.go:New:providers/azure/cosmosdb.NewMeta	debt	
 server/azure/cosmosdb/handler.go:New:providers/azure/cosmosdb.NewMeta	debt	G1	G1-def-server-rules
 server/azure/echo_properties.go:newPropertyOverlay:providers/azure/armoverlay.New	debt	G1	G1-def-server-rules
 server/azure/loganalytics/handler.go:New:providers/azure/loganalytics.NewARMState	debt	G1	G1-def-server-rules
-server/azure/resourcegroups/handler.go:NewWithStore:providers/azure/resourcegroups.New	debt	G1	G1-def-server-rules
+server/azure/resourcegroups/handler.go:NewWithStore:providers/azure/resourcegroups.NewDefault	debt	G1	G1-def-server-rules
 server/gcp/cloudfunctions/handler.go:New:providers/gcp/cloudfunctions.NewDocuments	debt	G1	G1-def-server-rules
 server/serverkit/serverkit.go:App.buildAWSMux:providers/aws.NewRegional	allow	-	serve composition root: it builds the providers the listeners serve
 server/serverkit/serverkit.go:App.buildProvider:.Mock	allow	-	seed.Target takes the raw mocks, so seeding is never recorded, injected or throttled	17

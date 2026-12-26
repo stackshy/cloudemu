@@ -81,6 +81,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/azure/virtualmachines"
 	"github.com/stackshy/cloudemu/v2/providers/azure/vnet"
 	"github.com/stackshy/cloudemu/v2/providers/azure/webpubsub"
+	"github.com/stackshy/cloudemu/v2/providers/operations"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
@@ -242,6 +243,7 @@ type Provider struct {
 	HealthcareApis     *healthcareapis.API     `snapshot:"healthcareapis"`
 	APIManagement      *apimanagement.API      `snapshot:"apimanagement"`
 	ResourceGroups     *resourcegroups.API     `snapshot:"resourcegroups"`
+	Operations         *operations.API         `snapshot:"operations"`
 	PropertyOverlay    *armoverlay.Mock        `snapshot:"propertyoverlay"`
 
 	ResourceDiscovery *resourcediscovery.Engine
@@ -264,10 +266,15 @@ type Provider struct {
 	Clock config.Clock
 }
 
+// maxOperations caps the operation records of the provider; the oldest go
+// first.
+const maxOperations = 50000
+
 // New creates a new Azure provider with all mock services.
 func New(opts ...config.Option) *Provider {
 	o := config.NewOptions(opts...)
-	chain := intercept.New(o, "azure")
+	ops := operations.New(o.Clock, operations.Limits{Total: maxOperations})
+	chain := intercept.New(o, "azure", intercept.WithOperations(ops))
 	p := &Provider{
 		BlobStorage:        blobstorage.NewAPI(blobstorage.New(o), chain, "blobstorage"),
 		VirtualMachines:    virtualmachines.NewAPI(virtualmachines.New(o), chain, "virtualmachines"),
@@ -340,6 +347,7 @@ func New(opts ...config.Option) *Provider {
 		HealthcareApis:     healthcareapis.NewAPI(healthcareapis.New(o), chain, "healthcareapis"),
 		APIManagement:      apimanagement.NewAPI(apimanagement.New(o), chain, "apimanagement"),
 		ResourceGroups:     resourcegroups.NewAPI(resourcegroups.New(o), chain, "resourcegroups"),
+		Operations:         operations.NewAPI(ops, chain, "operations"),
 		PropertyOverlay:    armoverlay.New(o),
 		SubscriptionID:     o.AccountID,
 		Region:             o.Region,

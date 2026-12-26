@@ -3772,11 +3772,13 @@ services/resourcegroups/driver.Membership.Exists(string, string) bool
 services/resourcegroups/driver.Membership.Get(string, string) (map[string]any, bool)
 services/resourcegroups/driver.Membership.List(string) []map[string]any
 services/resourcegroups/driver.Membership.Put(string, string, map[string]any) bool
+services/resourcegroups/driver.ResourceGroups.BeginDeleteResourceGroup(context.Context, string, string, func(context.Context) error) (*Deletion, error)
 services/resourcegroups/driver.ResourceGroups.CheckResourceGroupExistence(context.Context, string, string) (bool, error)
 services/resourcegroups/driver.ResourceGroups.CreateOrUpdateResourceGroup(context.Context, string, string, map[string]any) (bool, error)
 services/resourcegroups/driver.ResourceGroups.DeleteResourceGroup(context.Context, string, string) (bool, error)
 services/resourcegroups/driver.ResourceGroups.GetResourceGroup(context.Context, string, string) (map[string]any, error)
 services/resourcegroups/driver.ResourceGroups.ListResourceGroups(context.Context, string) ([]map[string]any, error)
+services/resourcegroups/driver.ResourceGroups.RecordMove(context.Context, string, string) error
 services/resourcegroups/driver.ResourceGroups.UpdateResourceGroup(context.Context, string, string, map[string]any) (map[string]any, error)
 services/resourceiam/driver.ResourceIAM.DeleteIamPolicies(context.Context, string)
 services/resourceiam/driver.ResourceIAM.GetIamPolicy(context.Context, string) (Policy, error)

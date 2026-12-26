@@ -19,14 +19,10 @@ server/azure/databricks/unitycatalog.catalog	debt	A5	WS2-34	2
 server/azure/databricks/unitycatalog.schema	debt	A5	WS2-34	3
 server/azure/databricks/unitycatalog.table	debt	A5	WS2-34	4
 server/azure/databricks/wsfs.object	debt	A5	WS2-32	4
-server/azure/deployments.propertyChange	debt	C1	WS2-15	5
-server/azure/deployments.whatIfChange	debt	C1	WS2-15	5
-server/azure/deployments.whatIfResult	debt	C1	WS2-15	3
 server/azure/eventgrid.domainRecord	debt	A1	WS2-45	10
 server/azure/eventgrid.scopedSubRecord	debt	A1	WS2-45	5
 server/azure/eventgrid.systemTopicRecord	debt	A1	WS2-45	8
 server/azure/eventgrid.topicKeyGens	debt	A1	WS2-45	2
-server/azure/resourcegroups.operation	debt	C1	WS2-15	4
 server/gcp/firestore.txnRead	debt	G1	WS2-63	2
 server/gcp/firestore.txnState	debt	G1	WS2-63	3
 server/gcp/lro.entry	debt	C1	WS2-09	3
