@@ -69,7 +69,9 @@ func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen,
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	snap := dynamoSnapshot{Tables: make(map[string]*tableSnapshot, len(m.tables))}
+	f := frozenState{items: make(map[string]memstore.View[item], len(m.tables))}
+	snap := &f.dynamoSnapshot
+	snap.Tables = make(map[string]*tableSnapshot, len(m.tables))
 
 	for name, td := range m.tables {
 		// Writers edit the table's fields in place, and replace items and stream
@@ -78,7 +80,6 @@ func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen,
 
 		snap.Tables[name] = &tableSnapshot{
 			Config:        cfg,
-			Items:         td.items.All(),
 			TTLConfig:     td.ttlConfig,
 			StreamConfig:  td.streamConfig,
 			StreamRecords: slices.Clip(td.streamRecords),
@@ -88,6 +89,7 @@ func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen,
 			KinesisDests:  maps.Clone(td.kinesisDests),
 			CI:            ciToSnapshot(td.ci),
 		}
+		f.items[name] = td.items.View()
 	}
 
 	if len(m.txIdempotency) > 0 {
@@ -113,7 +115,27 @@ func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen,
 		}
 	}
 
-	return snapshot.Value(snap), nil
+	return &f, nil
+}
+
+// frozenState is the state at the moment of a Snapshot, with the items of the
+// tables apart: they go into the tables when it is encoded.
+type frozenState struct {
+	dynamoSnapshot
+	items map[string]memstore.View[item]
+}
+
+func (f *frozenState) Encode(ctx context.Context, e *snapshot.Encoder) error {
+	snap := f.dynamoSnapshot
+	snap.Tables = make(map[string]*tableSnapshot, len(f.Tables))
+
+	for name, frozen := range f.Tables {
+		table := *frozen
+		table.Items = maps.Collect(f.items[name].All())
+		snap.Tables[name] = &table
+	}
+
+	return snapshot.Value(snap).Encode(ctx, e)
 }
 
 // Restore rebuilds every table under its original name and item keys, retyping

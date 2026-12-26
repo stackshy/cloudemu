@@ -203,7 +203,7 @@ func (m *Mock) Snapshot(_ context.Context, o snapshot.Options) (snapshot.Frozen,
 	f := &frozenState{options: o, eventSeq: m.eventSeq.Load()}
 
 	for _, bkt := range m.buckets.All() {
-		fb := frozenBucket{bucketMeta: bkt, config: bkt.config.Load(), vers: bkt.vers.Load(), objects: bkt.objects.All()}
+		fb := frozenBucket{bucketMeta: bkt, config: bkt.config.Load(), vers: bkt.vers.Load(), objects: bkt.objects.View()}
 
 		for _, mp := range bkt.multiparts.All() {
 			fb.multiparts = append(fb.multiparts, frozenUpload{multipartUpload: mp, parts: mp.parts.All()})
@@ -228,7 +228,7 @@ type frozenBucket struct {
 	*bucketMeta
 	config     bucketConfig
 	vers       versionState
-	objects    map[string]*s3Object
+	objects    memstore.View[*s3Object]
 	multiparts []frozenUpload
 }
 
@@ -255,10 +255,10 @@ func snapshotBucket(bkt *frozenBucket, bodies *snapshot.Bodies) *bucketSnapshot 
 		Name: bkt.Name, Region: bkt.Region, CreatedAt: bkt.CreatedAt,
 		Tags: cfg.tags, Lifecycle: cfg.lifecycle, Policy: cfg.policy,
 		CORS: cfg.corsConfig, Encryption: cfg.encryption, Notifications: cfg.notifications,
-		Objects: make(map[string]*objectSnapshot, len(bkt.objects)),
+		Objects: make(map[string]*objectSnapshot, bkt.objects.Len()),
 	}
 
-	for key, obj := range bkt.objects {
+	for key, obj := range bkt.objects.All() {
 		bs.Objects[key] = &objectSnapshot{
 			Key: obj.Key, Body: bodyRef(bodies, obj.Data, obj.Size), Size: obj.Size,
 			ContentType: obj.ContentType, ETag: obj.ETag, LastModified: obj.LastModified,

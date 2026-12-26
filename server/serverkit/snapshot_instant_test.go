@@ -3,11 +3,11 @@ package serverkit
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/stackshy/cloudemu/v2/persist"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
@@ -23,42 +23,34 @@ func TestSnapshotIsOneInstant(t *testing.T) {
 
 	uid, _ := app.k8s.RegisterCluster()
 
-	ctx, cancel := context.WithCancel(t.Context())
-	written := make(chan error, 1)
+	const (
+		snapshots = 30
+		writes    = 50 // while each snapshot is taken
+	)
 
-	go func() {
-		for i := 0; ctx.Err() == nil; i++ {
-			if err := writeEverywhere(app, uid, fmt.Sprintf("instant-%06d", i)); err != nil {
-				written <- err
+	for i := range snapshots {
+		written := make(chan error, 1)
 
-				return
+		go func() {
+			for w := range writes {
+				if err := writeEverywhere(app, uid, fmt.Sprintf("instant-%06d", i*writes+w)); err != nil {
+					written <- err
+
+					return
+				}
 			}
 
-			time.Sleep(time.Millisecond) // the state stays small enough to freeze in time
-		}
+			written <- nil
+		}()
 
-		written <- nil
-	}()
-
-	for range 50 {
 		data, err := app.snapshot()
-		if err != nil {
-			t.Error(err)
-
-			break
+		if err == nil {
+			err = sameNames(data)
 		}
 
-		if err := sameNames(data); err != nil {
-			t.Error(err)
-
-			break
+		if err := errors.Join(err, <-written); err != nil {
+			t.Fatalf("snapshot %d: %v", i, err)
 		}
-	}
-
-	cancel()
-
-	if err := <-written; err != nil {
-		t.Fatal(err)
 	}
 }
 

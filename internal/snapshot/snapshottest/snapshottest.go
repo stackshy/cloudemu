@@ -48,18 +48,18 @@ func Isolated(ctx context.Context, s snapshot.Snapshottable, write func() error)
 
 	for done := false; !done; {
 		select {
-		case err := <-written:
-			if err != nil {
-				return fmt.Errorf("write: %w", err)
+		case writeErr := <-written:
+			if writeErr != nil {
+				return fmt.Errorf("write: %w", writeErr)
 			}
 
 			done = true
 		default:
 		}
 
-		seg, err := snapshot.Encode(ctx, frozen, snapshot.BodyTable{})
-		if err != nil {
-			return err
+		seg, encodeErr := snapshot.Encode(ctx, frozen, snapshot.BodyTable{})
+		if encodeErr != nil {
+			return encodeErr
 		}
 
 		if !bytes.Equal(seg.State, before.State) {

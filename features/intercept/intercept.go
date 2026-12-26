@@ -27,7 +27,7 @@ type Chain struct {
 // interceptor and no latency is configured and no option gives it work.
 // Interceptors are sorted stably by stage; one with no stage is StageObserve.
 func New(o *config.Options, cloud string, opts ...ChainOption) *Chain {
-	if o == nil {
+	if o == nil || (len(o.Interceptors) == 0 && len(opts) == 0 && o.Latency <= 0) {
 		return nil
 	}
 
