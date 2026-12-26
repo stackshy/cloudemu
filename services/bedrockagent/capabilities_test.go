@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/features/inject"
 	"github.com/stackshy/cloudemu/v2/features/recorder"
@@ -15,7 +16,7 @@ import (
 type primaryOnly struct{ driver.BedrockAgent }
 
 func TestServiceCapabilitiesDelegate(t *testing.T) {
-	rec := recorder.New()
+	rec := recorder.New(config.RealClock{})
 	svc := newService()
 	svc.recorder = rec
 	ctx := context.Background()
@@ -65,7 +66,7 @@ func TestServiceCapabilityMissing(t *testing.T) {
 func TestServiceCapabilityErrorInjection(t *testing.T) {
 	inj := inject.NewInjector()
 	boom := errors.New("injected")
-	inj.Set(service, "ValidateFlowDefinition", boom, inject.Always{})
+	inj.Set(inject.Rule{Service: service, Operation: "ValidateFlowDefinition"}, boom, inject.Always{})
 
 	svc := newService()
 	svc.injector = inj

@@ -77,8 +77,8 @@ func TestServiceCrossCuttingConcerns(t *testing.T) {
 	ctx := context.Background()
 	fc := config.NewFakeClock(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
 	drv := provider.New(config.NewOptions(config.WithClock(fc), config.WithRegion("us-east-1")))
-	rec := recorder.New()
-	mc := metrics.NewCollector()
+	rec := recorder.New(config.RealClock{})
+	mc := metrics.NewCollector(config.RealClock{})
 	svc := NewBedrockAgentRuntime(drv, WithRecorder(rec), WithMetrics(mc), WithLatency(time.Nanosecond))
 
 	calls := func(b *BedrockAgentRuntime) map[string]error {
@@ -106,7 +106,7 @@ func TestServiceCrossCuttingConcerns(t *testing.T) {
 
 	inj := inject.NewInjector()
 	for _, op := range []string{"InvokeAgent", "Retrieve", "RetrieveAndGenerate"} {
-		inj.Set("bedrockagentruntime", op, errors.New("injected"), inject.Always{})
+		inj.Set(inject.Rule{Service: "bedrockagentruntime", Operation: op}, errors.New("injected"), inject.Always{})
 	}
 
 	for op, err := range calls(NewBedrockAgentRuntime(drv, WithErrorInjection(inj), WithMetrics(mc), WithRecorder(rec))) {

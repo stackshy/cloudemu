@@ -64,7 +64,7 @@ func TestLifecycle(t *testing.T) {
 }
 
 func TestWithRecorder(t *testing.T) {
-	rec := recorder.New()
+	rec := recorder.New(config.RealClock{})
 	b := newTestDatabricks(WithRecorder(rec))
 
 	_, err := b.CreateWorkspace(context.Background(), validConfig())
@@ -77,7 +77,7 @@ func TestWithRecorder(t *testing.T) {
 }
 
 func TestWithMetrics(t *testing.T) {
-	mc := metrics.NewCollector()
+	mc := metrics.NewCollector(config.RealClock{})
 	b := newTestDatabricks(WithMetrics(mc))
 
 	_, err := b.ListWorkspaces(context.Background())
@@ -91,7 +91,7 @@ func TestWithErrorInjection(t *testing.T) {
 	inj := inject.NewInjector()
 	b := newTestDatabricks(WithErrorInjection(inj))
 
-	inj.Set("databricks", "ListWorkspaces", fmt.Errorf("injected failure"), inject.Always{})
+	inj.Set(inject.Rule{Service: "databricks", Operation: "ListWorkspaces"}, fmt.Errorf("injected failure"), inject.Always{})
 
 	_, err := b.ListWorkspaces(context.Background())
 	require.Error(t, err)

@@ -1,10 +1,5 @@
 config/options.go:NewOptions	allow	-	the default clock of every Options; callers override it with config.WithClock
-features/metrics/collector.go:Collector.Counter	debt	G2	WS4-06c
-features/metrics/collector.go:Collector.Gauge	debt	G2	WS4-06c
-features/metrics/collector.go:Collector.Histogram	debt	G2	WS4-06c
 features/quota/quota.go:New	debt	G2	WS2-54
-features/ratelimit/limiter.go:New	debt	G2	WS4-06c
-features/recorder/recorder.go:Recorder.Record	debt	G2	WS4-06c
 features/timetravel/timetravel.go:New	debt	G2	WS1-P16
 features/vcr/vcr.go:New	debt	G2	WS1-P16
 internal/k8spki/pki.go:ServingTLSConfig	debt	A12	WS1-P15a	2

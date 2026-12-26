@@ -5,6 +5,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/inject"
 	"github.com/stackshy/cloudemu/v2/features/metrics"
 	"github.com/stackshy/cloudemu/v2/features/ratelimit"
@@ -12,6 +13,9 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/dns/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
+
+// serviceLabel is the service label of the recorded, metered and injected calls.
+const serviceLabel = "dns"
 
 type DNS struct {
 	driver   driver.DNS
@@ -43,7 +47,7 @@ func (d *DNS) do(_ context.Context, op string, input any, fn func() (any, error)
 	start := time.Now()
 
 	if d.injector != nil {
-		if err := d.injector.Check("dns", op); err != nil {
+		if err := d.injector.Check(&config.Call{Op: config.Op{Service: serviceLabel, Operation: op, CanFail: true}}); err != nil {
 			d.rec(op, input, nil, err, time.Since(start))
 			return nil, err
 		}
@@ -64,7 +68,7 @@ func (d *DNS) do(_ context.Context, op string, input any, fn func() (any, error)
 	dur := time.Since(start)
 
 	if d.metrics != nil {
-		labels := map[string]string{"service": "dns", "operation": op}
+		labels := map[string]string{"service": serviceLabel, "operation": op}
 		d.metrics.Counter("calls_total", 1, labels)
 		d.metrics.Histogram("call_duration", dur, labels)
 
@@ -80,7 +84,9 @@ func (d *DNS) do(_ context.Context, op string, input any, fn func() (any, error)
 
 func (d *DNS) rec(op string, input, output any, err error, dur time.Duration) {
 	if d.recorder != nil {
-		d.recorder.Record("dns", op, input, output, err, dur)
+		d.recorder.Record(&recorder.Call{
+			Service: serviceLabel, Operation: op, Input: input, Output: output, Error: err, Duration: dur,
+		})
 	}
 }
 

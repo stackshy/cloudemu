@@ -264,8 +264,8 @@ func ratchetRules() map[string]string {
 		"handler_gate_stages": "a handler runs no gate stage of its own; the listener's gate chain authenticates, " +
 			"authorizes, checks the parent and locks and records the audit event (contract 1). Return a cerrors " +
 			"code and let the gate and the codec answer",
-		"interceptors": "interceptors run once per driver, in the portable wrapper services/<svc> (contract 1). " +
-			"Call the driver through the wrapper and drop the feature or the latency wait",
+		"interceptors": "the latency of a driver call is added in one place (contract 1). " +
+			"Call the driver and drop the wait",
 		"metrics_store": "a monitoring provider keeps metric data in internal/monitoring/metricstore, which bounds it by " +
 			"the cloud's retention. Put it there and read it with Query",
 		"provider_errors": "a provider error carries a cerrors code and a message, never an HTTP status or a wire " +

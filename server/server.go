@@ -13,6 +13,8 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+
+	"github.com/stackshy/cloudemu/v2/features/intercept"
 )
 
 // Handler is a self-contained protocol handler served by a Server. Matches
@@ -150,8 +152,11 @@ func (s *Server) SetRouter(fn func(*http.Request) (h Handler, decided bool)) {
 }
 
 // ServeHTTP dispatches to the first handler whose Matches returns true, or
-// responds 501 Not Implemented if no handler matches.
+// responds 501 Not Implemented if no handler matches. It marks the request, so
+// an interceptor can tell the driver calls of one request from another's.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	r = r.WithContext(intercept.WithRequest(r.Context()))
+
 	if s.preDispatch != nil {
 		var proceed bool
 		if r, proceed = s.preDispatch(w, r); !proceed {

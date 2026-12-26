@@ -226,7 +226,7 @@ func TestGetLogEvents(t *testing.T) {
 
 func TestWithRecorder(t *testing.T) {
 	ctx := context.Background()
-	rec := recorder.New()
+	rec := recorder.New(config.RealClock{})
 	l := newTestLogging(WithRecorder(rec))
 
 	_, err := l.CreateLogGroup(ctx, driver.LogGroupConfig{Name: "rec-grp"})
@@ -244,7 +244,7 @@ func TestWithRecorder(t *testing.T) {
 
 func TestWithRecorderRecordsErrors(t *testing.T) {
 	ctx := context.Background()
-	rec := recorder.New()
+	rec := recorder.New(config.RealClock{})
 	l := newTestLogging(WithRecorder(rec))
 
 	_, err := l.GetLogGroup(ctx, "nonexistent")
@@ -257,7 +257,7 @@ func TestWithRecorderRecordsErrors(t *testing.T) {
 
 func TestWithRecorderMultipleOps(t *testing.T) {
 	ctx := context.Background()
-	rec := recorder.New()
+	rec := recorder.New(config.RealClock{})
 	l := newTestLogging(WithRecorder(rec))
 
 	_, err := l.CreateLogGroup(ctx, driver.LogGroupConfig{Name: "grp"})
@@ -276,7 +276,7 @@ func TestWithRecorderMultipleOps(t *testing.T) {
 
 func TestWithMetrics(t *testing.T) {
 	ctx := context.Background()
-	mc := metrics.NewCollector()
+	mc := metrics.NewCollector(config.RealClock{})
 	l := newTestLogging(WithMetrics(mc))
 
 	_, err := l.CreateLogGroup(ctx, driver.LogGroupConfig{Name: "m-grp"})
@@ -299,7 +299,7 @@ func TestWithMetrics(t *testing.T) {
 
 func TestWithMetricsRecordsErrors(t *testing.T) {
 	ctx := context.Background()
-	mc := metrics.NewCollector()
+	mc := metrics.NewCollector(config.RealClock{})
 	l := newTestLogging(WithMetrics(mc))
 
 	_ = l.DeleteLogGroup(ctx, "nonexistent")
@@ -319,7 +319,7 @@ func TestWithErrorInjection(t *testing.T) {
 	l := newTestLogging(WithErrorInjection(inj))
 
 	injectedErr := fmt.Errorf("injected failure")
-	inj.Set("logging", "CreateLogGroup", injectedErr, inject.Always{})
+	inj.Set(inject.Rule{Service: "logging", Operation: "CreateLogGroup"}, injectedErr, inject.Always{})
 
 	_, err := l.CreateLogGroup(ctx, driver.LogGroupConfig{Name: "fail"})
 	require.Error(t, err)
@@ -333,7 +333,7 @@ func TestWithErrorInjectionSelectiveOp(t *testing.T) {
 	l := newTestLogging(WithErrorInjection(inj))
 
 	injectedErr := fmt.Errorf("injected")
-	inj.Set("logging", "DeleteLogGroup", injectedErr, inject.Always{})
+	inj.Set(inject.Rule{Service: "logging", Operation: "DeleteLogGroup"}, injectedErr, inject.Always{})
 
 	_, err := l.CreateLogGroup(ctx, driver.LogGroupConfig{Name: "ok-grp"})
 	require.NoError(t, err)
@@ -348,7 +348,7 @@ func TestWithErrorInjectionCountdown(t *testing.T) {
 	l := newTestLogging(WithErrorInjection(inj))
 
 	injectedErr := fmt.Errorf("countdown error")
-	inj.Set("logging", "ListLogGroups", injectedErr, inject.NewCountdown(1))
+	inj.Set(inject.Rule{Service: "logging", Operation: "ListLogGroups"}, injectedErr, inject.NewCountdown(1))
 
 	_, err := l.ListLogGroups(ctx)
 	require.Error(t, err)
@@ -361,12 +361,12 @@ func TestWithErrorInjectionCountdown(t *testing.T) {
 
 func TestWithErrorInjectionRecorded(t *testing.T) {
 	ctx := context.Background()
-	rec := recorder.New()
+	rec := recorder.New(config.RealClock{})
 	inj := inject.NewInjector()
 	l := newTestLogging(WithRecorder(rec), WithErrorInjection(inj))
 
 	injectedErr := fmt.Errorf("injected")
-	inj.Set("logging", "CreateLogGroup", injectedErr, inject.Always{})
+	inj.Set(inject.Rule{Service: "logging", Operation: "CreateLogGroup"}, injectedErr, inject.Always{})
 
 	_, _ = l.CreateLogGroup(ctx, driver.LogGroupConfig{Name: "fail"})
 
@@ -377,8 +377,8 @@ func TestWithErrorInjectionRecorded(t *testing.T) {
 
 func TestWithMetricsAndRecorderCombined(t *testing.T) {
 	ctx := context.Background()
-	rec := recorder.New()
-	mc := metrics.NewCollector()
+	rec := recorder.New(config.RealClock{})
+	mc := metrics.NewCollector(config.RealClock{})
 	l := newTestLogging(WithRecorder(rec), WithMetrics(mc))
 
 	_, err := l.CreateLogGroup(ctx, driver.LogGroupConfig{Name: "combo"})
@@ -394,7 +394,7 @@ func TestWithMetricsAndRecorderCombined(t *testing.T) {
 
 func TestAllOperationsRecorded(t *testing.T) {
 	ctx := context.Background()
-	rec := recorder.New()
+	rec := recorder.New(config.RealClock{})
 	l := newTestLogging(WithRecorder(rec))
 	baseTime := time.Date(2024, 12, 31, 21, 0, 0, 0, time.UTC) // 3h before the mock clock, inside the ingest window
 
@@ -444,7 +444,7 @@ func TestWithRateLimiterRecorded(t *testing.T) {
 	ctx := context.Background()
 	fc := config.NewFakeClock(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
 	limiter := ratelimit.New(1, 1, fc)
-	rec := recorder.New()
+	rec := recorder.New(config.RealClock{})
 	l := newTestLogging(WithRateLimiter(limiter), WithRecorder(rec))
 
 	_, _ = l.CreateLogGroup(ctx, driver.LogGroupConfig{Name: "grp1"})
@@ -617,7 +617,7 @@ func TestDescribeMetricFiltersPortable(t *testing.T) {
 
 func TestAllOperationsMetrics(t *testing.T) {
 	ctx := context.Background()
-	mc := metrics.NewCollector()
+	mc := metrics.NewCollector(config.RealClock{})
 	l := newTestLogging(WithMetrics(mc))
 	baseTime := time.Date(2024, 12, 31, 21, 0, 0, 0, time.UTC) // 3h before the mock clock, inside the ingest window
 

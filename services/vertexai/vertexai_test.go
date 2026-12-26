@@ -25,8 +25,8 @@ func newPortable(opts ...vertexai.Option) *vertexai.VertexAI {
 }
 
 func TestPortableRecordsAndCountsCalls(t *testing.T) {
-	rec := recorder.New()
-	col := metrics.NewCollector()
+	rec := recorder.New(config.RealClock{})
+	col := metrics.NewCollector(config.RealClock{})
 	v := newPortable(vertexai.WithRecorder(rec), vertexai.WithMetrics(col))
 	ctx := context.Background()
 
@@ -40,7 +40,7 @@ func TestPortableRecordsAndCountsCalls(t *testing.T) {
 func TestPortableErrorInjection(t *testing.T) {
 	inj := inject.NewInjector()
 	boom := errors.New("injected")
-	inj.Set("vertexai", "UploadModel", boom, inject.Always{})
+	inj.Set(inject.Rule{Service: "vertexai", Operation: "UploadModel"}, boom, inject.Always{})
 
 	v := newPortable(vertexai.WithErrorInjection(inj))
 

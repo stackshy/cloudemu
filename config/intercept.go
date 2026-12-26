@@ -46,6 +46,15 @@ type Call struct {
 	Err error
 }
 
+// Matches reports whether the call carries the given labels. An empty label
+// matches any call.
+func (c *Call) Matches(cloud, service, native, operation string) bool {
+	return (cloud == "" || cloud == c.Cloud) &&
+		(service == "" || service == c.Service) &&
+		(native == "" || native == c.Native) &&
+		(operation == "" || operation == c.Operation)
+}
+
 // Interceptor wraps a driver call. It calls next to continue the chain, or
 // returns without calling it to answer for the provider.
 type Interceptor interface {

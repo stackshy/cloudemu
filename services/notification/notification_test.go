@@ -201,7 +201,7 @@ func TestPublishPortableError(t *testing.T) {
 }
 
 func TestWithRecorder(t *testing.T) {
-	rec := recorder.New()
+	rec := recorder.New(config.RealClock{})
 	n := newTestNotification(WithRecorder(rec))
 	ctx := context.Background()
 
@@ -216,7 +216,7 @@ func TestWithRecorder(t *testing.T) {
 }
 
 func TestWithRecorderMultipleOps(t *testing.T) {
-	rec := recorder.New()
+	rec := recorder.New(config.RealClock{})
 	n := newTestNotification(WithRecorder(rec))
 	ctx := context.Background()
 
@@ -235,7 +235,7 @@ func TestWithRecorderMultipleOps(t *testing.T) {
 }
 
 func TestWithRecorderRecordsErrors(t *testing.T) {
-	rec := recorder.New()
+	rec := recorder.New(config.RealClock{})
 	n := newTestNotification(WithRecorder(rec))
 
 	_, _ = n.CreateTopic(context.Background(), driver.TopicConfig{})
@@ -246,7 +246,7 @@ func TestWithRecorderRecordsErrors(t *testing.T) {
 }
 
 func TestWithMetrics(t *testing.T) {
-	mc := metrics.NewCollector()
+	mc := metrics.NewCollector(config.RealClock{})
 	n := newTestNotification(WithMetrics(mc))
 	ctx := context.Background()
 
@@ -268,7 +268,7 @@ func TestWithMetrics(t *testing.T) {
 }
 
 func TestWithMetricsRecordsErrors(t *testing.T) {
-	mc := metrics.NewCollector()
+	mc := metrics.NewCollector(config.RealClock{})
 	n := newTestNotification(WithMetrics(mc))
 
 	_, _ = n.CreateTopic(context.Background(), driver.TopicConfig{})
@@ -283,7 +283,7 @@ func TestWithMetricsRecordsErrors(t *testing.T) {
 }
 
 func TestWithMetricsNoErrorMetricOnSuccess(t *testing.T) {
-	mc := metrics.NewCollector()
+	mc := metrics.NewCollector(config.RealClock{})
 	n := newTestNotification(WithMetrics(mc))
 
 	_, _ = n.CreateTopic(context.Background(), driver.TopicConfig{Name: "ok"})
@@ -300,7 +300,7 @@ func TestWithMetricsNoErrorMetricOnSuccess(t *testing.T) {
 func TestWithErrorInjection(t *testing.T) {
 	inj := inject.NewInjector()
 	injectedErr := fmt.Errorf("injected failure")
-	inj.Set("notification", "CreateTopic", injectedErr, inject.Always{})
+	inj.Set(inject.Rule{Service: "notification", Operation: "CreateTopic"}, injectedErr, inject.Always{})
 
 	n := newTestNotification(WithErrorInjection(inj))
 
@@ -312,7 +312,7 @@ func TestWithErrorInjection(t *testing.T) {
 func TestWithErrorInjectionSelectiveOps(t *testing.T) {
 	inj := inject.NewInjector()
 	injectedErr := fmt.Errorf("publish broken")
-	inj.Set("notification", "Publish", injectedErr, inject.Always{})
+	inj.Set(inject.Rule{Service: "notification", Operation: "Publish"}, injectedErr, inject.Always{})
 
 	n := newTestNotification(WithErrorInjection(inj))
 	ctx := context.Background()
@@ -332,9 +332,9 @@ func TestWithErrorInjectionSelectiveOps(t *testing.T) {
 
 func TestWithErrorInjectionRecorded(t *testing.T) {
 	inj := inject.NewInjector()
-	rec := recorder.New()
+	rec := recorder.New(config.RealClock{})
 	injectedErr := fmt.Errorf("injected")
-	inj.Set("notification", "GetTopic", injectedErr, inject.Always{})
+	inj.Set(inject.Rule{Service: "notification", Operation: "GetTopic"}, injectedErr, inject.Always{})
 
 	n := newTestNotification(WithErrorInjection(inj), WithRecorder(rec))
 
@@ -347,9 +347,9 @@ func TestWithErrorInjectionRecorded(t *testing.T) {
 
 func TestWithErrorInjectionAndMetrics(t *testing.T) {
 	inj := inject.NewInjector()
-	mc := metrics.NewCollector()
+	mc := metrics.NewCollector(config.RealClock{})
 	injectedErr := fmt.Errorf("injected")
-	inj.Set("notification", "DeleteTopic", injectedErr, inject.Always{})
+	inj.Set(inject.Rule{Service: "notification", Operation: "DeleteTopic"}, injectedErr, inject.Always{})
 
 	n := newTestNotification(WithErrorInjection(inj), WithMetrics(mc))
 
@@ -380,8 +380,8 @@ func TestWithLatency(t *testing.T) {
 }
 
 func TestAllOptionsComposed(t *testing.T) {
-	rec := recorder.New()
-	mc := metrics.NewCollector()
+	rec := recorder.New(config.RealClock{})
+	mc := metrics.NewCollector(config.RealClock{})
 	inj := inject.NewInjector()
 
 	n := newTestNotification(
@@ -406,7 +406,7 @@ func TestAllOptionsComposed(t *testing.T) {
 }
 
 func TestSubscribeViaPortableAllPaths(t *testing.T) {
-	rec := recorder.New()
+	rec := recorder.New(config.RealClock{})
 	n := newTestNotification(WithRecorder(rec))
 	ctx := context.Background()
 

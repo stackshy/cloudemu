@@ -99,7 +99,7 @@ func TestBasicListVersions(t *testing.T) {
 }
 
 func TestWithRecorder(t *testing.T) {
-	rec := recorder.New()
+	rec := recorder.New(config.RealClock{})
 	s := newTestSecrets(WithRecorder(rec))
 
 	createViaPortable(t, s, "rec-secret", "val")
@@ -117,7 +117,7 @@ func TestWithRecorder(t *testing.T) {
 }
 
 func TestWithRecorderRecordsAllOps(t *testing.T) {
-	rec := recorder.New()
+	rec := recorder.New(config.RealClock{})
 	s := newTestSecrets(WithRecorder(rec))
 	ctx := context.Background()
 
@@ -145,7 +145,7 @@ func TestWithRecorderRecordsAllOps(t *testing.T) {
 }
 
 func TestWithMetrics(t *testing.T) {
-	mc := metrics.NewCollector()
+	mc := metrics.NewCollector(config.RealClock{})
 	s := newTestSecrets(WithMetrics(mc))
 
 	createViaPortable(t, s, "met-secret", "val")
@@ -163,7 +163,7 @@ func TestWithMetrics(t *testing.T) {
 }
 
 func TestWithMetricsRecordsErrors(t *testing.T) {
-	mc := metrics.NewCollector()
+	mc := metrics.NewCollector(config.RealClock{})
 	s := newTestSecrets(WithMetrics(mc))
 
 	_, err := s.GetSecret(context.Background(), "nonexistent")
@@ -175,7 +175,7 @@ func TestWithMetricsRecordsErrors(t *testing.T) {
 }
 
 func TestWithMetricsHistogram(t *testing.T) {
-	mc := metrics.NewCollector()
+	mc := metrics.NewCollector(config.RealClock{})
 	s := newTestSecrets(WithMetrics(mc))
 
 	createViaPortable(t, s, "hist-secret", "val")
@@ -191,7 +191,7 @@ func TestWithErrorInjection(t *testing.T) {
 	s := newTestSecrets(WithErrorInjection(inj))
 
 	injErr := fmt.Errorf("injected failure")
-	inj.Set("secrets", "CreateSecret", injErr, inject.Always{})
+	inj.Set(inject.Rule{Service: "secrets", Operation: "CreateSecret"}, injErr, inject.Always{})
 
 	cfg := driver.SecretConfig{Name: "inj-secret"}
 	_, err := s.CreateSecret(context.Background(), cfg, []byte("val"))
@@ -206,7 +206,7 @@ func TestWithErrorInjectionSelectiveOps(t *testing.T) {
 	createViaPortable(t, s, "sel-secret", "val")
 
 	injErr := fmt.Errorf("get fails")
-	inj.Set("secrets", "GetSecret", injErr, inject.Always{})
+	inj.Set(inject.Rule{Service: "secrets", Operation: "GetSecret"}, injErr, inject.Always{})
 
 	_, err := s.GetSecret(context.Background(), "sel-secret")
 	require.Error(t, err)
@@ -221,7 +221,7 @@ func TestWithErrorInjectionCountdown(t *testing.T) {
 	s := newTestSecrets(WithErrorInjection(inj))
 
 	injErr := fmt.Errorf("countdown error")
-	inj.Set("secrets", "ListSecrets", injErr, inject.NewCountdown(1))
+	inj.Set(inject.Rule{Service: "secrets", Operation: "ListSecrets"}, injErr, inject.NewCountdown(1))
 
 	_, err := s.ListSecrets(context.Background())
 	require.Error(t, err)
@@ -231,8 +231,8 @@ func TestWithErrorInjectionCountdown(t *testing.T) {
 }
 
 func TestWithRecorderAndMetricsCombined(t *testing.T) {
-	rec := recorder.New()
-	mc := metrics.NewCollector()
+	rec := recorder.New(config.RealClock{})
+	mc := metrics.NewCollector(config.RealClock{})
 	s := newTestSecrets(WithRecorder(rec), WithMetrics(mc))
 
 	createViaPortable(t, s, "combo-secret", "val")
@@ -243,12 +243,12 @@ func TestWithRecorderAndMetricsCombined(t *testing.T) {
 }
 
 func TestWithErrorInjectionAndRecorder(t *testing.T) {
-	rec := recorder.New()
+	rec := recorder.New(config.RealClock{})
 	inj := inject.NewInjector()
 	s := newTestSecrets(WithRecorder(rec), WithErrorInjection(inj))
 
 	injErr := fmt.Errorf("injected")
-	inj.Set("secrets", "CreateSecret", injErr, inject.Always{})
+	inj.Set(inject.Rule{Service: "secrets", Operation: "CreateSecret"}, injErr, inject.Always{})
 
 	cfg := driver.SecretConfig{Name: "fail"}
 	_, err := s.CreateSecret(context.Background(), cfg, []byte("val"))
@@ -302,7 +302,7 @@ func TestListSecretVersionsNotFoundThroughPortable(t *testing.T) {
 }
 
 func TestWithMetricsLabels(t *testing.T) {
-	mc := metrics.NewCollector()
+	mc := metrics.NewCollector(config.RealClock{})
 	s := newTestSecrets(WithMetrics(mc))
 
 	createViaPortable(t, s, "label-secret", "val")
@@ -352,7 +352,7 @@ func TestWithRateLimiterAndRecorder(t *testing.T) {
 	fc := config.NewFakeClock(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
 	o := config.NewOptions(config.WithClock(fc), config.WithRegion("us-east-1"))
 	lim := ratelimit.New(1, 1, fc)
-	rec := recorder.New()
+	rec := recorder.New(config.RealClock{})
 	s := NewSecrets(secretsmanager.New(o), WithRateLimiter(lim), WithRecorder(rec))
 
 	createViaPortable(t, s, "rlr-secret", "val")

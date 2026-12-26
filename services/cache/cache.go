@@ -5,6 +5,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/inject"
 	"github.com/stackshy/cloudemu/v2/features/metrics"
 	"github.com/stackshy/cloudemu/v2/features/ratelimit"
@@ -12,6 +13,9 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/cache/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
+
+// serviceLabel is the service label of the recorded, metered and injected calls.
+const serviceLabel = "cache"
 
 // Cache is the portable cache type wrapping a driver with cross-cutting concerns.
 type Cache struct {
@@ -55,7 +59,7 @@ func (c *Cache) do(_ context.Context, op string, input any, fn func() (any, erro
 	start := time.Now()
 
 	if c.injector != nil {
-		if err := c.injector.Check("cache", op); err != nil {
+		if err := c.injector.Check(&config.Call{Op: config.Op{Service: serviceLabel, Operation: op, CanFail: true}}); err != nil {
 			c.rec(op, input, nil, err, time.Since(start))
 			return nil, err
 		}
@@ -76,7 +80,7 @@ func (c *Cache) do(_ context.Context, op string, input any, fn func() (any, erro
 	dur := time.Since(start)
 
 	if c.metrics != nil {
-		labels := map[string]string{"service": "cache", "operation": op}
+		labels := map[string]string{"service": serviceLabel, "operation": op}
 		c.metrics.Counter("calls_total", 1, labels)
 		c.metrics.Histogram("call_duration", dur, labels)
 
@@ -92,7 +96,9 @@ func (c *Cache) do(_ context.Context, op string, input any, fn func() (any, erro
 
 func (c *Cache) rec(op string, input, output any, err error, dur time.Duration) {
 	if c.recorder != nil {
-		c.recorder.Record("cache", op, input, output, err, dur)
+		c.recorder.Record(&recorder.Call{
+			Service: serviceLabel, Operation: op, Input: input, Output: output, Error: err, Duration: dur,
+		})
 	}
 }
 

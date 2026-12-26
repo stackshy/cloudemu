@@ -5,6 +5,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/features/inject"
 	"github.com/stackshy/cloudemu/v2/features/metrics"
@@ -12,6 +13,9 @@ import (
 	"github.com/stackshy/cloudemu/v2/features/recorder"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
+
+// serviceLabel is the service label of the recorded, metered and injected calls.
+const serviceLabel = "networking"
 
 // Networking is the portable networking type wrapping a driver.
 type Networking struct {
@@ -44,7 +48,7 @@ func (n *Networking) do(_ context.Context, op string, input any, fn func() (any,
 	start := time.Now()
 
 	if n.injector != nil {
-		if err := n.injector.Check("networking", op); err != nil {
+		if err := n.injector.Check(&config.Call{Op: config.Op{Service: serviceLabel, Operation: op, CanFail: true}}); err != nil {
 			n.record(op, input, nil, err, time.Since(start))
 			return nil, err
 		}
@@ -65,7 +69,7 @@ func (n *Networking) do(_ context.Context, op string, input any, fn func() (any,
 	dur := time.Since(start)
 
 	if n.metrics != nil {
-		labels := map[string]string{"service": "networking", "operation": op}
+		labels := map[string]string{"service": serviceLabel, "operation": op}
 		n.metrics.Counter("calls_total", 1, labels)
 		n.metrics.Histogram("call_duration", dur, labels)
 
@@ -81,7 +85,9 @@ func (n *Networking) do(_ context.Context, op string, input any, fn func() (any,
 
 func (n *Networking) record(op string, input, output any, err error, dur time.Duration) {
 	if n.recorder != nil {
-		n.recorder.Record("networking", op, input, output, err, dur)
+		n.recorder.Record(&recorder.Call{
+			Service: serviceLabel, Operation: op, Input: input, Output: output, Error: err, Duration: dur,
+		})
 	}
 }
 

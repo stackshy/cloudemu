@@ -54,10 +54,7 @@ type Filter struct {
 }
 
 func (f Filter) matches(c *config.Call) bool {
-	return (f.Cloud == "" || f.Cloud == c.Cloud) &&
-		(f.Service == "" || f.Service == c.Service) &&
-		(f.Native == "" || f.Native == c.Native) &&
-		(f.Operation == "" || f.Operation == c.Operation)
+	return c.Matches(f.Cloud, f.Service, f.Native, f.Operation)
 }
 
 // only applies the inner scenario to the calls the filter matches.

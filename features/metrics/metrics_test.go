@@ -4,12 +4,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 func TestCollector_Counter(t *testing.T) {
-	c := NewCollector()
+	c := NewCollector(config.RealClock{})
 	c.Counter("requests_total", 1, map[string]string{"service": "s3"})
 	c.Counter("requests_total", 1, map[string]string{"service": "ec2"})
 
@@ -22,7 +23,7 @@ func TestCollector_Counter(t *testing.T) {
 }
 
 func TestCollector_Gauge(t *testing.T) {
-	c := NewCollector()
+	c := NewCollector(config.RealClock{})
 	c.Gauge("cpu_usage", 75.5, map[string]string{"instance": "i-1"})
 
 	all := c.All()
@@ -32,7 +33,7 @@ func TestCollector_Gauge(t *testing.T) {
 }
 
 func TestCollector_Histogram(t *testing.T) {
-	c := NewCollector()
+	c := NewCollector(config.RealClock{})
 	c.Histogram("request_duration", 250*time.Millisecond, map[string]string{"op": "get"})
 
 	all := c.All()
@@ -43,7 +44,7 @@ func TestCollector_Histogram(t *testing.T) {
 }
 
 func TestCollector_All_ReturnsCopy(t *testing.T) {
-	c := NewCollector()
+	c := NewCollector(config.RealClock{})
 	c.Counter("m1", 1, nil)
 
 	all1 := c.All()
@@ -58,7 +59,7 @@ func TestCollector_All_ReturnsCopy(t *testing.T) {
 }
 
 func TestCollector_Reset(t *testing.T) {
-	c := NewCollector()
+	c := NewCollector(config.RealClock{})
 	c.Counter("m1", 1, nil)
 	c.Gauge("m2", 2, nil)
 	require.Len(t, c.All(), 2)
@@ -68,12 +69,12 @@ func TestCollector_Reset(t *testing.T) {
 }
 
 func TestCollector_Empty(t *testing.T) {
-	c := NewCollector()
+	c := NewCollector(config.RealClock{})
 	assert.Empty(t, c.All())
 }
 
 func TestCollector_NilLabels(t *testing.T) {
-	c := NewCollector()
+	c := NewCollector(config.RealClock{})
 	c.Counter("m", 1, nil)
 
 	all := c.All()
@@ -82,7 +83,7 @@ func TestCollector_NilLabels(t *testing.T) {
 }
 
 func TestQuery_ByName(t *testing.T) {
-	c := NewCollector()
+	c := NewCollector(config.RealClock{})
 	c.Counter("a", 1, nil)
 	c.Counter("b", 2, nil)
 	c.Counter("a", 3, nil)
@@ -93,7 +94,7 @@ func TestQuery_ByName(t *testing.T) {
 }
 
 func TestQuery_ByType(t *testing.T) {
-	c := NewCollector()
+	c := NewCollector(config.RealClock{})
 	c.Counter("c1", 1, nil)
 	c.Gauge("g1", 2, nil)
 	c.Counter("c2", 3, nil)
@@ -109,7 +110,7 @@ func TestQuery_ByType(t *testing.T) {
 }
 
 func TestQuery_ByLabel(t *testing.T) {
-	c := NewCollector()
+	c := NewCollector(config.RealClock{})
 	c.Counter("req", 1, map[string]string{"env": "prod", "service": "s3"})
 	c.Counter("req", 1, map[string]string{"env": "staging", "service": "s3"})
 	c.Counter("req", 1, map[string]string{"env": "prod", "service": "ec2"})
@@ -125,7 +126,7 @@ func TestQuery_ByLabel(t *testing.T) {
 }
 
 func TestQuery_Chaining(t *testing.T) {
-	c := NewCollector()
+	c := NewCollector(config.RealClock{})
 	c.Counter("req", 10, map[string]string{"env": "prod"})
 	c.Gauge("cpu", 50, map[string]string{"env": "prod"})
 	c.Counter("req", 20, map[string]string{"env": "staging"})
@@ -136,7 +137,7 @@ func TestQuery_Chaining(t *testing.T) {
 }
 
 func TestQuery_Results(t *testing.T) {
-	c := NewCollector()
+	c := NewCollector(config.RealClock{})
 	c.Counter("m1", 1, nil)
 	c.Counter("m2", 2, nil)
 
@@ -145,13 +146,13 @@ func TestQuery_Results(t *testing.T) {
 }
 
 func TestQuery_Sum_Empty(t *testing.T) {
-	c := NewCollector()
+	c := NewCollector(config.RealClock{})
 	q := NewQuery(c)
 	assert.Equal(t, float64(0), q.Sum())
 }
 
 func TestQuery_Count_Empty(t *testing.T) {
-	c := NewCollector()
+	c := NewCollector(config.RealClock{})
 	q := NewQuery(c)
 	assert.Equal(t, 0, q.Count())
 }

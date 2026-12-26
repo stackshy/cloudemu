@@ -174,7 +174,7 @@ func TestScanPortable(t *testing.T) {
 }
 
 func TestWithRecorder(t *testing.T) {
-	rec := recorder.New()
+	rec := recorder.New(config.RealClock{})
 	db, _ := newTestDatabase(WithRecorder(rec))
 	ctx := context.Background()
 
@@ -201,7 +201,7 @@ func TestWithRecorder(t *testing.T) {
 }
 
 func TestWithRecorderOnError(t *testing.T) {
-	rec := recorder.New()
+	rec := recorder.New(config.RealClock{})
 	db, _ := newTestDatabase(WithRecorder(rec))
 	ctx := context.Background()
 
@@ -216,7 +216,7 @@ func TestWithRecorderOnError(t *testing.T) {
 }
 
 func TestWithMetrics(t *testing.T) {
-	mc := metrics.NewCollector()
+	mc := metrics.NewCollector(config.RealClock{})
 	db, _ := newTestDatabase(WithMetrics(mc))
 	ctx := context.Background()
 
@@ -239,7 +239,7 @@ func TestWithMetrics(t *testing.T) {
 }
 
 func TestWithMetricsOnError(t *testing.T) {
-	mc := metrics.NewCollector()
+	mc := metrics.NewCollector(config.RealClock{})
 	db, _ := newTestDatabase(WithMetrics(mc))
 	ctx := context.Background()
 
@@ -257,7 +257,7 @@ func TestWithErrorInjection(t *testing.T) {
 	ctx := context.Background()
 
 	injectedErr := fmt.Errorf("injected failure")
-	inj.Set("database", "CreateTable", injectedErr, inject.Always{})
+	inj.Set(inject.Rule{Service: "database", Operation: "CreateTable"}, injectedErr, inject.Always{})
 
 	err := db.CreateTable(ctx, driver.TableConfig{Name: "fail-table", PartitionKey: "pk"})
 	require.Error(t, err)
@@ -265,13 +265,13 @@ func TestWithErrorInjection(t *testing.T) {
 }
 
 func TestWithErrorInjectionRecorded(t *testing.T) {
-	rec := recorder.New()
+	rec := recorder.New(config.RealClock{})
 	inj := inject.NewInjector()
 	db, _ := newTestDatabase(WithErrorInjection(inj), WithRecorder(rec))
 	ctx := context.Background()
 
 	injectedErr := fmt.Errorf("boom")
-	inj.Set("database", "PutItem", injectedErr, inject.Always{})
+	inj.Set(inject.Rule{Service: "database", Operation: "PutItem"}, injectedErr, inject.Always{})
 
 	err := db.CreateTable(ctx, driver.TableConfig{Name: "inj-table", PartitionKey: "pk"})
 	require.NoError(t, err)
@@ -290,12 +290,12 @@ func TestWithErrorInjectionRemoved(t *testing.T) {
 	ctx := context.Background()
 
 	injectedErr := fmt.Errorf("fail")
-	inj.Set("database", "CreateTable", injectedErr, inject.Always{})
+	inj.Set(inject.Rule{Service: "database", Operation: "CreateTable"}, injectedErr, inject.Always{})
 
 	err := db.CreateTable(ctx, driver.TableConfig{Name: "test", PartitionKey: "pk"})
 	require.Error(t, err)
 
-	inj.Remove("database", "CreateTable")
+	inj.Remove(inject.Rule{Service: "database", Operation: "CreateTable"})
 
 	err = db.CreateTable(ctx, driver.TableConfig{Name: "test", PartitionKey: "pk"})
 	require.NoError(t, err)
@@ -330,8 +330,8 @@ func TestWithLatency(t *testing.T) {
 }
 
 func TestAllOptionsComposed(t *testing.T) {
-	rec := recorder.New()
-	mc := metrics.NewCollector()
+	rec := recorder.New(config.RealClock{})
+	mc := metrics.NewCollector(config.RealClock{})
 	inj := inject.NewInjector()
 	latency := 1 * time.Millisecond
 

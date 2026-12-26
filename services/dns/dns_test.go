@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/inject"
 	"github.com/stackshy/cloudemu/v2/features/metrics"
 	"github.com/stackshy/cloudemu/v2/features/recorder"
@@ -437,7 +438,7 @@ func TestUpdateRecord(t *testing.T) {
 }
 
 func TestDNSWithRecorder(t *testing.T) {
-	rec := recorder.New()
+	rec := recorder.New(config.RealClock{})
 	d := newTestDNS(WithRecorder(rec))
 	ctx := context.Background()
 
@@ -452,7 +453,7 @@ func TestDNSWithRecorder(t *testing.T) {
 }
 
 func TestDNSWithRecorderOnError(t *testing.T) {
-	rec := recorder.New()
+	rec := recorder.New(config.RealClock{})
 	d := newTestDNS(WithRecorder(rec))
 	ctx := context.Background()
 
@@ -467,7 +468,7 @@ func TestDNSWithRecorderOnError(t *testing.T) {
 }
 
 func TestDNSWithMetrics(t *testing.T) {
-	mc := metrics.NewCollector()
+	mc := metrics.NewCollector(config.RealClock{})
 	d := newTestDNS(WithMetrics(mc))
 	ctx := context.Background()
 
@@ -487,7 +488,7 @@ func TestDNSWithMetrics(t *testing.T) {
 }
 
 func TestDNSWithMetricsOnError(t *testing.T) {
-	mc := metrics.NewCollector()
+	mc := metrics.NewCollector(config.RealClock{})
 	d := newTestDNS(WithMetrics(mc))
 	ctx := context.Background()
 
@@ -505,7 +506,7 @@ func TestDNSWithErrorInjection(t *testing.T) {
 	ctx := context.Background()
 
 	injectedErr := fmt.Errorf("injected failure")
-	inj.Set("dns", "CreateZone", injectedErr, inject.Always{})
+	inj.Set(inject.Rule{Service: "dns", Operation: "CreateZone"}, injectedErr, inject.Always{})
 
 	_, err := d.CreateZone(ctx, driver.ZoneConfig{Name: "fail.example.com"})
 	require.Error(t, err)
@@ -513,13 +514,13 @@ func TestDNSWithErrorInjection(t *testing.T) {
 }
 
 func TestDNSWithErrorInjectionRecorded(t *testing.T) {
-	rec := recorder.New()
+	rec := recorder.New(config.RealClock{})
 	inj := inject.NewInjector()
 	d := newTestDNS(WithErrorInjection(inj), WithRecorder(rec))
 	ctx := context.Background()
 
 	injectedErr := fmt.Errorf("boom")
-	inj.Set("dns", "GetZone", injectedErr, inject.Always{})
+	inj.Set(inject.Rule{Service: "dns", Operation: "GetZone"}, injectedErr, inject.Always{})
 
 	_, err := d.CreateZone(ctx, driver.ZoneConfig{Name: "inj.example.com"})
 	require.NoError(t, err)
@@ -538,12 +539,12 @@ func TestDNSWithErrorInjectionRemoved(t *testing.T) {
 	ctx := context.Background()
 
 	injectedErr := fmt.Errorf("fail")
-	inj.Set("dns", "CreateZone", injectedErr, inject.Always{})
+	inj.Set(inject.Rule{Service: "dns", Operation: "CreateZone"}, injectedErr, inject.Always{})
 
 	_, err := d.CreateZone(ctx, driver.ZoneConfig{Name: "test.example.com"})
 	require.Error(t, err)
 
-	inj.Remove("dns", "CreateZone")
+	inj.Remove(inject.Rule{Service: "dns", Operation: "CreateZone"})
 
 	_, err = d.CreateZone(ctx, driver.ZoneConfig{Name: "test.example.com"})
 	require.NoError(t, err)
@@ -560,8 +561,8 @@ func TestDNSWithLatency(t *testing.T) {
 }
 
 func TestDNSAllOptionsComposed(t *testing.T) {
-	rec := recorder.New()
-	mc := metrics.NewCollector()
+	rec := recorder.New(config.RealClock{})
+	mc := metrics.NewCollector(config.RealClock{})
 	inj := inject.NewInjector()
 	latency := 1 * time.Millisecond
 
