@@ -4896,6 +4896,9 @@
         "name": "SetStackPolicy"
       },
       {
+        "name": "TickPhase"
+      },
+      {
         "name": "UpdateStack"
       },
       {
@@ -6638,6 +6641,16 @@
         "operations": [
           {
             "name": "ModifyInstanceMetadataOptions"
+          }
+        ]
+      },
+      {
+        "name": "InstanceResolver",
+        "doc": "InstanceResolver is an optional capability: finding an instance by any id",
+        "operations": [
+          {
+            "name": "ResolveInstance",
+            "doc": "ResolveInstance returns the driver id of the instance ref names, for use"
           }
         ]
       },
