@@ -19,6 +19,8 @@ import (
 	awseb "github.com/aws/aws-sdk-go-v2/service/eventbridge"
 	ebtypes "github.com/aws/aws-sdk-go-v2/service/eventbridge/types"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
@@ -26,6 +28,10 @@ import (
 
 // shutdownTimeout is the --shutdown-timeout of the backlog row.
 const shutdownTimeout = 3 * time.Second
+
+// k8sTickTimeout is how long a pod may take to run on the default one second
+// Kubernetes tick.
+const k8sTickTimeout = 30 * time.Second
 
 // TestServeWorkers holds the background work rows: serve's own work stops
 // when serve stops.
@@ -48,7 +54,58 @@ func TestServeWorkers(t *testing.T) {
 			Name: "serve/workers-full-queue-counts-drops", Leg: servetest.LegAWS,
 			Run: serveWorkersFullQueueCountsDrops,
 		},
+		{
+			Name: "serve/k8s-ticks-independent", Leg: servetest.LegOther,
+			Opts: []servetest.Option{
+				servetest.WithProviders(servetest.AWS, servetest.K8s),
+				servetest.WithFlags("--tick-interval", "0", "--k8s-progression"),
+			},
+			Run: serveK8sTicksIndependent,
+		},
 	})
+}
+
+// serveK8sTicksIndependent runs serve with the service ticks off: a pod made
+// with client-go starts Pending and still reaches Running, because the
+// Kubernetes data plane ticks on its own interval.
+func serveK8sTicksIndependent(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+
+	endpoint, err := eksCluster(ctx, inst, "ticks")
+	if err != nil {
+		return err
+	}
+
+	cs, err := k8sClientset(ctx, inst, endpoint, "")
+	if err != nil {
+		return err
+	}
+
+	pods := cs.CoreV1().Pods(metav1.NamespaceDefault)
+
+	pod, err := pods.Create(ctx, &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: "ticked"},
+		Spec:       corev1.PodSpec{Containers: []corev1.Container{{Name: "app", Image: "nginx"}}},
+	}, metav1.CreateOptions{})
+	if err != nil {
+		return err
+	}
+
+	if pod.Status.Phase != corev1.PodPending {
+		return fmt.Errorf("%w: a new pod is %s, want Pending", errUnexpected, pod.Status.Phase)
+	}
+
+	for deadline := time.Now().Add(k8sTickTimeout); time.Now().Before(deadline); time.Sleep(podsPoll) {
+		if pod, err = pods.Get(ctx, "ticked", metav1.GetOptions{}); err != nil {
+			return err
+		}
+
+		if pod.Status.Phase == corev1.PodRunning {
+			return nil
+		}
+	}
+
+	return fmt.Errorf("%w: the pod is still %s after %v", errUnexpected, pod.Status.Phase, k8sTickTimeout)
 }
 
 // backlogRequests is how many slow requests are in flight when serve stops.
