@@ -20939,16 +20939,6 @@
         ]
       },
       {
-        "name": "LayerLocations",
-        "doc": "LayerLocations opens the links in LayerVersion.Location. It is an optional",
-        "operations": [
-          {
-            "name": "OpenLayerLocation",
-            "doc": "OpenLayerLocation returns a copy of the zip loc links to. An altered or"
-          }
-        ]
-      },
-      {
         "name": "SourceUploads",
         "doc": "SourceUploads holds function source between generateUploadUrl and create.",
         "operations": [

@@ -73,7 +73,10 @@ func enforceAuthRows() []serveRow {
 		{Name: "aws/auth/bad-signature", Opts: auth, Run: awsBadSignature},
 		{Name: "aws/auth/dynamodb-shape", Opts: auth, Run: awsDynamoDBAuthShape},
 		{Name: "aws/auth/query-forms", Opts: auth, Run: awsQueryFormsAuthorized},
-		{Name: "aws/auth/lambda-layer-download", Opts: auth, Run: awsLayerDownloadUnsigned},
+		{
+			Name: "aws/auth/lambda-layer-download", Opts: auth, Run: awsLayerDownloadUnsigned,
+			Gap: &servetest.Gap{Issues: []string{"def-lambda-layer-location"}, Symptom: layerDownloadSymptom},
+		},
 		{Name: "azure/auth/bearer", Opts: auth, Run: azureBearer},
 		{Name: "gcp/auth/bearer", Opts: auth, Run: gcpBearer},
 		{

@@ -77,10 +77,10 @@ func everyPath(*http.Request) bool { return true }
 // matching cluster. Unknown UIDs return 404 in the Kubernetes Status shape so
 // client-go decodes the error correctly.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	// OpenAPI requests may arrive without the /k8s/<uid> prefix, so answer them
-	// here before the UID dispatch (which would 404 on the missing cluster
-	// segment).
-	if h.serveOpenAPI(w, r) {
+	// OpenAPI is cluster-independent and its v3 serverRelativeURL follow-ups
+	// arrive without the /k8s/<uid> prefix, so answer them here before the UID
+	// dispatch (which would 404 on the missing cluster segment).
+	if serveOpenAPI(w, r, h.openAPIVersion(r.URL.Path)) {
 		return
 	}
 

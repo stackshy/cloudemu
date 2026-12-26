@@ -163,9 +163,6 @@ type LayerVersion struct {
 	LicenseInfo string
 	CreatedAt   string
 	ARN         string
-	// Location is a new link to the zip on every PublishLayerVersion and
-	// GetLayerVersion. It is never stored, and only AWS Lambda sets it.
-	Location LayerLocation `json:"-"`
 }
 
 // LayerPermissionStatement is one statement of a layer version's resource-based

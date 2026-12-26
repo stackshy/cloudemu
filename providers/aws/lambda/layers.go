@@ -55,7 +55,6 @@ func (m *Mock) PublishLayerVersion(ctx context.Context, cfg driver.LayerConfig) 
 	}
 
 	result := *lv
-	result.Location = m.layerLocation(ctx, &result)
 
 	return &result, nil
 }
@@ -87,15 +86,10 @@ func (ld *layerData) publish(lv *driver.LayerVersion, content memstore.Body, reg
 }
 
 // GetLayerVersion retrieves a specific version of a layer.
-func (m *Mock) GetLayerVersion(ctx context.Context, name string, version int) (*driver.LayerVersion, error) {
+func (m *Mock) GetLayerVersion(_ context.Context, name string, version int) (*driver.LayerVersion, error) {
 	lv, _, err := m.layerVersion(name, version)
-	if err != nil {
-		return nil, err
-	}
 
-	lv.Location = m.layerLocation(ctx, lv)
-
-	return lv, nil
+	return lv, err
 }
 
 // layerVersion returns a copy of a layer version and its zip.

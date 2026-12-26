@@ -276,18 +276,18 @@ func (*Handler) Matches(r *http.Request) bool {
 	return claimsRequest(r)
 }
 
-// Routes declares the Lambda REST API, one route per versioned prefix,
-// invocations through a function URL host, and layer downloads.
+// Routes declares the Lambda REST API, one route per versioned prefix, and
+// invocations through a function URL host.
 func (*Handler) Routes() []server.Route {
 	prefixes := []string{
 		pathPrefix, tagsPrefix, esmPrefix, concurrencyWritePrefix, concurrencyReadPrefix, layersPrefix,
 		functionURLPrefix, eventInvokeConfigPrefix, codeSigningConfigsPrefix, accountSettingsPath, codeSigningPrefix,
 	}
 
-	routes := []server.Route{
-		{Service: serviceName, Match: server.Match{Hosts: []string{"*" + functionURLHostMarker + "*"}}, Owns: claimsRequest},
-		{Service: serviceName, Match: server.Match{Template: layerLocationTemplate}, Owns: claimsRequest},
-	}
+	routes := make([]server.Route, 0, len(prefixes)+1)
+	routes = append(routes, server.Route{
+		Service: serviceName, Match: server.Match{Hosts: []string{"*" + functionURLHostMarker + "*"}}, Owns: claimsRequest,
+	})
 
 	for _, p := range prefixes {
 		routes = append(routes, server.Route{Service: serviceName, Match: server.Match{PathPrefix: p}, Owns: claimsRequest})
@@ -298,10 +298,6 @@ func (*Handler) Routes() []server.Route {
 
 // claimsRequest reports whether r is a request this handler serves.
 func claimsRequest(r *http.Request) bool {
-	if _, ok := layerLocationPath(r); ok {
-		return true
-	}
-
 	return isFunctionURLHost(r.Host) ||
 		strings.HasPrefix(r.URL.Path, pathPrefix) ||
 		strings.HasPrefix(r.URL.Path, tagsPrefix) ||
@@ -340,8 +336,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.serveEventSourceMappings(w, r, op, a.item)
 	case routeLayers:
 		h.serveLayers(w, r, op, &a)
-	case routeLayerLocation:
-		h.serveLayerLocation(w, r, op, &a)
 	case routeFunctionURL:
 		h.serveFunctionURL(w, r, op, &a)
 	case routeEventInvokeConfig:

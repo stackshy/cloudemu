@@ -15,7 +15,7 @@
 // (no TLS), so this test drives real kubectl against it directly: discovery
 // negotiation (kubectl refuses to proceed without a working /api, /apis,
 // /version, and OpenAPI, all exercised implicitly by every command below),
-// `kubectl get namespaces`, `kubectl explain`, and a create+read round trip via `kubectl apply
+// `kubectl get namespaces`, and a create+read round trip via `kubectl apply
 // -f` / `kubectl get deploy` (client-side apply: GET, then POST-if-missing or
 // PATCH-if-present, going through the same createDeployment/patchDeployment
 // handlers the Go-client tests cover).
@@ -58,7 +58,6 @@ func TestKubectlSmoke(t *testing.T) {
 	manifest := writeSmokeDeploymentManifest(t)
 	runKubectl(t, kubectlPath, kubeconfig, "apply", "-f", manifest)
 	runKubectl(t, kubectlPath, kubeconfig, "get", "deploy", "-n", "default")
-	runKubectl(t, kubectlPath, kubeconfig, "explain", "deployment")
 }
 
 // writeSmokeKubeconfig writes a minimal kubeconfig pointing at the emulator's

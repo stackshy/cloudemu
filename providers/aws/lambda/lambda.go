@@ -30,9 +30,8 @@ import (
 )
 
 var (
-	_ driver.Serverless     = (*Mock)(nil)
-	_ driver.LayerContents  = (*Mock)(nil)
-	_ driver.LayerLocations = (*Mock)(nil)
+	_ driver.Serverless    = (*Mock)(nil)
+	_ driver.LayerContents = (*Mock)(nil)
 )
 
 // initialVersion is the starting version number for published versions.
@@ -346,9 +345,6 @@ type Mock struct {
 	pins *deployPins
 	// drains runs the removals that wait for those invocations; Close stops them.
 	drains *lifecycle.Group
-	// locationKey signs the links to layer zips (see layer_location.go). It is
-	// set once by New.
-	locationKey []byte
 }
 
 // SetMonitoring sets the monitoring backend for auto-metric generation.
@@ -403,7 +399,6 @@ func New(opts *config.Options) *Mock {
 		cscs:         memstore.New[driver.CodeSigningConfig](),
 		pins:         newDeployPins(),
 		drains:       lifecycle.NewGroup(),
-		locationKey:  newLocationKey(),
 	}
 }
 

@@ -597,16 +597,6 @@ func (a *API) ListVersions(ctx context.Context, functionName string) ([]driver.F
 		})
 }
 
-func (a *API) OpenLayerLocation(ctx context.Context, loc driver.LayerLocation) ([]byte, error) {
-	if a.chain == nil {
-		return a.Mock.OpenLayerLocation(ctx, loc)
-	}
-
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "serverless", Native: a.native, Operation: "OpenLayerLocation", CanFail: true},
-		func() map[string]any { return map[string]any{"loc": loc} },
-		func(ctx context.Context) ([]byte, error) { return a.Mock.OpenLayerLocation(ctx, loc) })
-}
-
 func (a *API) PolicyStatements(ctx context.Context, functionName string, qualifier string) (string, []driver.PermissionStatement, error) {
 	if a.chain == nil {
 		return a.Mock.PolicyStatements(ctx, functionName, qualifier)

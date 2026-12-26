@@ -76,10 +76,10 @@ func layerARN(lv *sdrv.LayerVersion) string {
 	return strings.TrimSuffix(lv.ARN, ":"+strconv.Itoa(lv.Version))
 }
 
-func toLayerVersionResponse(r *http.Request, lv *sdrv.LayerVersion) layerVersionResponse {
+func toLayerVersionResponse(lv *sdrv.LayerVersion) layerVersionResponse {
 	return layerVersionResponse{
 		Content: &layerContentOutput{
-			Location:   layerLocationURL(r, &lv.Location),
+			Location:   "https://cloudemu-mock/layers/" + lv.Name + "/" + strconv.Itoa(lv.Version),
 			CodeSha256: lv.ContentSHA256,
 			CodeSize:   lv.ContentSize,
 		},
@@ -228,7 +228,7 @@ func (h *Handler) publishLayerVersion(w http.ResponseWriter, r *http.Request, na
 		return
 	}
 
-	writeJSON(w, http.StatusCreated, toLayerVersionResponse(r, lv))
+	writeJSON(w, http.StatusCreated, toLayerVersionResponse(lv))
 }
 
 // listLayerVersions handles GET .../layers/{name}/versions (ListLayerVersions),
@@ -303,7 +303,7 @@ func (h *Handler) serveLayerVersion(w http.ResponseWriter, r *http.Request, op o
 			return
 		}
 
-		writeJSON(w, http.StatusOK, toLayerVersionResponse(r, lv))
+		writeJSON(w, http.StatusOK, toLayerVersionResponse(lv))
 	case opDeleteLayerVersion:
 		if derr := h.fn.DeleteLayerVersion(r.Context(), name, version); derr != nil {
 			writeErr(w, derr)
@@ -347,7 +347,7 @@ func (h *Handler) getLayerVersionByArn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, toLayerVersionResponse(r, lv))
+	writeJSON(w, http.StatusOK, toLayerVersionResponse(lv))
 }
 
 // listLayers handles GET /2018-10-31/layers (ListLayers), returning the latest
