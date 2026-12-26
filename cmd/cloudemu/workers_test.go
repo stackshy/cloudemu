@@ -8,11 +8,15 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/eventgrid/armeventgrid/v2"
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resources/armresources"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awscw "github.com/aws/aws-sdk-go-v2/service/cloudwatch"
 	cwtypes "github.com/aws/aws-sdk-go-v2/service/cloudwatch/types"
@@ -47,6 +51,10 @@ func TestServeWorkers(t *testing.T) {
 		{
 			Name: "serve/workers-full-queue-counts-drops", Leg: servetest.LegAWS,
 			Run: serveWorkersFullQueueCountsDrops,
+		},
+		{
+			Name: "azure/eventgrid/resource-event-after-reset", Leg: servetest.LegAzure,
+			Run: eventGridResourceEventAfterReset,
 		},
 	})
 }
@@ -185,6 +193,95 @@ func serveWorkersStopOnRepeatedReset(t *testing.T, inst *servetest.Instance) err
 	}
 
 	return sink.checkPeak()
+}
+
+// resourceEventWrites is how many resource group writes the resource event row
+// makes: more than Event Grid delivers at once, so some of their events still
+// wait when the reset comes.
+const resourceEventWrites = 200
+
+// eventGridResourceEventAfterReset subscribes an endpoint that answers after
+// 1 s to the write events of a resource group, writes the group 200 times and
+// resets. No event reaches the endpoint after the reset.
+func eventGridResourceEventAfterReset(t *testing.T, inst *servetest.Instance) error {
+	inst.SkipInDocker(t, "the webhook listens on the test's 127.0.0.1")
+
+	const group = "w-resource-events"
+
+	ctx := t.Context()
+	sink := newSlowSink(t, sinkHoldShort)
+
+	if err := azGroup(ctx, inst, group, nil); err != nil {
+		return fmt.Errorf("create resource group: %w", err)
+	}
+
+	if err := subscribeGroupWrites(ctx, inst, group, sink.url()); err != nil {
+		return err
+	}
+
+	groups, err := armresources.NewResourceGroupsClient(azureSubscription, sdkCred(), azureOpts(inst))
+	if err != nil {
+		return err
+	}
+
+	for i := range resourceEventWrites {
+		in := armresources.ResourceGroup{Location: to.Ptr(azLocation), Tags: map[string]*string{"n": to.Ptr(strconv.Itoa(i))}}
+		if _, err := groups.CreateOrUpdate(ctx, group, in, nil); err != nil {
+			return fmt.Errorf("write resource group: %w", err)
+		}
+	}
+
+	if err := sink.waitArrival(firstArrivalWait); err != nil {
+		return err
+	}
+
+	if err := inst.Admin().Reset(ctx); err != nil {
+		return fmt.Errorf("reset: %w", err)
+	}
+
+	resetAt := time.Now()
+
+	time.Sleep(afterResetWait)
+
+	if n := sink.arrivedAfter(resetAt.Add(resetGrace)); n > 0 {
+		return fmt.Errorf("%w: delivery after reset: %d events reached the sink", errUnexpected, n)
+	}
+
+	if n := sink.arrivedAfter(time.Time{}); n >= resourceEventWrites {
+		return fmt.Errorf("%w: all %d events were delivered before the reset, so the row proves nothing", errUnexpected, n)
+	}
+
+	return nil
+}
+
+// subscribeGroupWrites sends the resource write events of a resource group to
+// the webhook url.
+func subscribeGroupWrites(ctx context.Context, inst *servetest.Instance, group, url string) error {
+	subs, err := armeventgrid.NewEventSubscriptionsClient(azureSubscription, sdkCred(), azureOpts(inst))
+	if err != nil {
+		return err
+	}
+
+	p, err := subs.BeginCreateOrUpdate(ctx, azGroupID(group), "hook", armeventgrid.EventSubscription{
+		Properties: &armeventgrid.EventSubscriptionProperties{
+			Destination: &armeventgrid.WebHookEventSubscriptionDestination{
+				EndpointType: to.Ptr(armeventgrid.EndpointTypeWebHook),
+				Properties:   &armeventgrid.WebHookEventSubscriptionDestinationProperties{EndpointURL: to.Ptr(url)},
+			},
+			Filter: &armeventgrid.EventSubscriptionFilter{
+				IncludedEventTypes: []*string{to.Ptr("Microsoft.Resources.ResourceWriteSuccess")},
+			},
+		},
+	}, nil)
+	if err != nil {
+		return fmt.Errorf("create event subscription: %w", err)
+	}
+
+	if _, err := p.PollUntilDone(ctx, azPollOpts()); err != nil {
+		return fmt.Errorf("create event subscription: %w", err)
+	}
+
+	return nil
 }
 
 // The full queue row: every event has overflowTargets API destination targets,
