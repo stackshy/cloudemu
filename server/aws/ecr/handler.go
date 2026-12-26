@@ -9,6 +9,7 @@ package ecr
 
 import (
 	"context"
+	stderrors "errors"
 	"net/http"
 	"net/url"
 	"strings"
@@ -216,6 +217,38 @@ func writePutImageErr(w http.ResponseWriter, err error) {
 	}
 
 	writeErr(w, err)
+}
+
+// writeErr maps canonical cloudemu errors to ECR JSON error responses. ECR
+// returns errors as HTTP 400 with a "__type" body the SDK maps to a typed
+// exception.
+func writeErr(w http.ResponseWriter, err error) {
+	// A provider error may carry a precise ECR exception name (e.g.
+	// ImageNotFoundException vs ScanNotFoundException vs
+	// RepositoryPolicyNotFoundException), which the generic code-based mapping
+	// below would otherwise collapse to RepositoryNotFoundException.
+	msg := cerrors.Message(err)
+
+	var ex interface{ ECRException() string }
+	if stderrors.As(err, &ex) {
+		awsjson.WriteError(w, http.StatusBadRequest, ex.ECRException(), msg)
+		return
+	}
+
+	switch {
+	case cerrors.IsNotFound(err):
+		awsjson.WriteError(w, http.StatusBadRequest, "RepositoryNotFoundException", msg)
+	case cerrors.IsAlreadyExists(err):
+		awsjson.WriteError(w, http.StatusBadRequest, "RepositoryAlreadyExistsException", msg)
+	case cerrors.IsInvalidArgument(err):
+		awsjson.WriteError(w, http.StatusBadRequest, "InvalidParameterException", msg)
+	case cerrors.IsFailedPrecondition(err):
+		awsjson.WriteError(w, http.StatusBadRequest, "RepositoryNotEmptyException", msg)
+	case cerrors.GetCode(err) == cerrors.ResourceExhausted:
+		awsjson.WriteError(w, http.StatusBadRequest, "LimitExceededException", msg)
+	default:
+		awsjson.WriteError(w, http.StatusInternalServerError, "ServerException", msg)
+	}
 }
 
 // IAMService returns the IAM service prefix of the operations this handler

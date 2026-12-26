@@ -16,6 +16,7 @@ var updateErrorsGolden = flag.Bool("update", false, "rewrite testdata/errors.gol
 type errorsGoldenEKSException struct {
 	code cerrors.Code
 	r0   string
+	r1   int
 }
 
 func (e *errorsGoldenEKSException) Error() string {
@@ -26,7 +27,7 @@ func (e *errorsGoldenEKSException) Unwrap() error {
 	return cerrors.New(e.code, servetest.ErrorGoldenMessage)
 }
 
-func (e *errorsGoldenEKSException) EKSException() string { return e.r0 }
+func (e *errorsGoldenEKSException) EKSException() (string, int) { return e.r0, e.r1 }
 
 // TestErrorsGolden pins what this package's error writers answer today:
 // every cerrors code through each writer that takes an error, every reason,
@@ -58,11 +59,11 @@ func TestErrorsGolden(t *testing.T) {
 	}
 
 	codes("writeErr", func(w http.ResponseWriter, r *http.Request, err error) { writeErr(w, err) })
-	reason("writeErr apiError{code=FailedPrecondition exception=InvalidStateException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenEKSException{code: cerrors.FailedPrecondition, r0: "InvalidStateException"})
+	reason("writeErr apiError{code=FailedPrecondition exception=InvalidStateException status=400}", func(w http.ResponseWriter, r *http.Request) {
+		writeErr(w, &errorsGoldenEKSException{code: cerrors.FailedPrecondition, r0: "InvalidStateException", r1: 400})
 	})
-	reason("writeErr apiError{code=FailedPrecondition exception=ResourceInUseException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &errorsGoldenEKSException{code: cerrors.FailedPrecondition, r0: "ResourceInUseException"})
+	reason("writeErr apiError{code=FailedPrecondition exception=ResourceInUseException status=409}", func(w http.ResponseWriter, r *http.Request) {
+		writeErr(w, &errorsGoldenEKSException{code: cerrors.FailedPrecondition, r0: "ResourceInUseException", r1: 409})
 	})
 	pair("methodNotAllowed", func(w http.ResponseWriter, r *http.Request) { methodNotAllowed(w) })
 	pair("writeError 400 InvalidParameterException", func(w http.ResponseWriter, r *http.Request) {

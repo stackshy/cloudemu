@@ -24,9 +24,9 @@ func TestExceptionForKindsOverrideCanonicalClass(t *testing.T) {
 	}
 
 	for _, tc := range tests {
-		e := errorTable().With(kindErrors(tc.kind)).Resolve(tc.err)
-		if e.Status != tc.status || e.Type != tc.typ {
-			t.Errorf("%s: got %d %s, want %d %s", tc.name, e.Status, e.Type, tc.status, tc.typ)
+		status, typ := exceptionFor(tc.kind, tc.err)
+		if status != tc.status || typ != tc.typ {
+			t.Errorf("%s: got %d %s, want %d %s", tc.name, status, typ, tc.status, tc.typ)
 		}
 	}
 }

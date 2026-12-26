@@ -44,25 +44,25 @@ X-Amzn-Errortype: FileSystemInUse
 }
 
 ## writeErr PermissionDenied
-status: 403
+status: 500
 Content-Type: application/json
-X-Amzn-Errortype: AccessDeniedException
+X-Amzn-Errortype: InternalServerError
 
 {
-  "ErrorCode": "AccessDeniedException",
+  "ErrorCode": "InternalServerError",
   "Message": "golden \"msg\" & <tag>",
-  "__type": "AccessDeniedException"
+  "__type": "InternalServerError"
 }
 
 ## writeErr Throttled
-status: 429
+status: 500
 Content-Type: application/json
-X-Amzn-Errortype: TooManyRequests
+X-Amzn-Errortype: InternalServerError
 
 {
-  "ErrorCode": "TooManyRequests",
+  "ErrorCode": "InternalServerError",
   "Message": "golden \"msg\" & <tag>",
-  "__type": "TooManyRequests"
+  "__type": "InternalServerError"
 }
 
 ## writeErr Internal
@@ -77,58 +77,58 @@ X-Amzn-Errortype: InternalServerError
 }
 
 ## writeErr Unimplemented
-status: 404
+status: 500
 Content-Type: application/json
-X-Amzn-Errortype: UnknownOperationException
+X-Amzn-Errortype: InternalServerError
 
 {
-  "ErrorCode": "UnknownOperationException",
+  "ErrorCode": "InternalServerError",
   "Message": "golden \"msg\" & <tag>",
-  "__type": "UnknownOperationException"
+  "__type": "InternalServerError"
 }
 
 ## writeErr ResourceExhausted
-status: 403
+status: 500
 Content-Type: application/json
-X-Amzn-Errortype: FileSystemLimitExceeded
+X-Amzn-Errortype: InternalServerError
 
 {
-  "ErrorCode": "FileSystemLimitExceeded",
+  "ErrorCode": "InternalServerError",
   "Message": "golden \"msg\" & <tag>",
-  "__type": "FileSystemLimitExceeded"
+  "__type": "InternalServerError"
 }
 
 ## writeErr Unavailable
-status: 503
+status: 500
 Content-Type: application/json
-X-Amzn-Errortype: ServiceUnavailableException
+X-Amzn-Errortype: InternalServerError
 
 {
-  "ErrorCode": "ServiceUnavailableException",
+  "ErrorCode": "InternalServerError",
   "Message": "golden \"msg\" & <tag>",
-  "__type": "ServiceUnavailableException"
+  "__type": "InternalServerError"
 }
 
 ## writeErr Unauthenticated
-status: 403
+status: 500
 Content-Type: application/json
-X-Amzn-Errortype: UnrecognizedClientException
+X-Amzn-Errortype: InternalServerError
 
 {
-  "ErrorCode": "UnrecognizedClientException",
+  "ErrorCode": "InternalServerError",
   "Message": "golden \"msg\" & <tag>",
-  "__type": "UnrecognizedClientException"
+  "__type": "InternalServerError"
 }
 
 ## writeErr Aborted
-status: 409
+status: 500
 Content-Type: application/json
-X-Amzn-Errortype: ConflictException
+X-Amzn-Errortype: InternalServerError
 
 {
-  "ErrorCode": "ConflictException",
+  "ErrorCode": "InternalServerError",
   "Message": "golden \"msg\" & <tag>",
-  "__type": "ConflictException"
+  "__type": "InternalServerError"
 }
 
 [reasons]

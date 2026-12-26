@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/server/wire/distribution"
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 )
 
@@ -75,7 +74,7 @@ func (d *DataPlane) serveManifest(w http.ResponseWriter, r *http.Request, rt rou
 // conversion is implemented.
 func (d *DataPlane) getManifest(w http.ResponseWriter, r *http.Request, rt route) {
 	if !validReference(rt.ref) {
-		distribution.WriteError(w, http.StatusBadRequest, distribution.CodeManifestInvalid, "invalid manifest reference "+strconv.Quote(rt.ref))
+		writeOCIError(w, http.StatusBadRequest, codeManifestInvalid, "invalid manifest reference "+strconv.Quote(rt.ref), nil)
 		return
 	}
 
@@ -86,8 +85,8 @@ func (d *DataPlane) getManifest(w http.ResponseWriter, r *http.Request, rt route
 	}
 
 	if digestPattern.MatchString(rt.ref) && !acceptsManifest(r.Header.Values(headerAccept), img.MediaType) {
-		distribution.WriteError(w, http.StatusNotFound, distribution.CodeManifestUnknown, "manifest "+strconv.Quote(rt.ref)+
-			" has media type "+strconv.Quote(img.MediaType)+", which is not accepted by the request")
+		writeOCIError(w, http.StatusNotFound, codeManifestUnknown, "manifest "+strconv.Quote(rt.ref)+
+			" has media type "+strconv.Quote(img.MediaType)+", which is not accepted by the request", nil)
 		return
 	}
 
@@ -162,12 +161,12 @@ func acceptEntryMatches(entry, mediaType string) bool {
 func (d *DataPlane) putManifest(w http.ResponseWriter, r *http.Request, rt route) {
 	body, err := io.ReadAll(io.LimitReader(r.Body, maxManifestBytes+1))
 	if err != nil {
-		distribution.WriteError(w, http.StatusBadRequest, distribution.CodeManifestInvalid, "reading manifest: "+err.Error())
+		writeOCIError(w, http.StatusBadRequest, codeManifestInvalid, "reading manifest: "+err.Error(), nil)
 		return
 	}
 
 	if len(body) > maxManifestBytes {
-		distribution.WriteError(w, http.StatusRequestEntityTooLarge, distribution.CodeSizeInvalid, "manifest exceeds the 4 MiB limit")
+		writeOCIError(w, http.StatusRequestEntityTooLarge, codeSizeInvalid, "manifest exceeds the 4 MiB limit", nil)
 		return
 	}
 
@@ -213,8 +212,8 @@ func (d *DataPlane) putManifest(w http.ResponseWriter, r *http.Request, rt route
 // repository is TAG_INVALID with the message real ECR returns.
 func writePutErr(w http.ResponseWriter, err error, repo, tag string) {
 	if cerrors.IsFailedPrecondition(err) {
-		distribution.WriteError(w, http.StatusBadRequest, distribution.CodeTagInvalid, "The image tag '"+tag+"' already exists in the '"+repo+
-			"' repository and cannot be overwritten because the repository is immutable.")
+		writeOCIError(w, http.StatusBadRequest, codeTagInvalid, "The image tag '"+tag+"' already exists in the '"+repo+
+			"' repository and cannot be overwritten because the repository is immutable.", nil)
 
 		return
 	}
@@ -228,8 +227,8 @@ func writePutErr(w http.ResponseWriter, err error, repo, tag string) {
 func pushTag(w http.ResponseWriter, reference, digest string) (string, bool) {
 	if strings.Contains(reference, ":") {
 		if reference != digest {
-			distribution.WriteError(w, http.StatusBadRequest, distribution.CodeDigestInvalid,
-				"manifest digest "+digest+" does not match the reference "+reference)
+			writeOCIError(w, http.StatusBadRequest, codeDigestInvalid,
+				"manifest digest "+digest+" does not match the reference "+reference, nil)
 
 			return "", false
 		}
@@ -238,7 +237,7 @@ func pushTag(w http.ResponseWriter, reference, digest string) (string, bool) {
 	}
 
 	if !tagPattern.MatchString(reference) {
-		distribution.WriteError(w, http.StatusBadRequest, distribution.CodeTagInvalid, "invalid tag "+strconv.Quote(reference))
+		writeOCIError(w, http.StatusBadRequest, codeTagInvalid, "invalid tag "+strconv.Quote(reference), nil)
 		return "", false
 	}
 
@@ -251,13 +250,13 @@ func pushTag(w http.ResponseWriter, reference, digest string) (string, bool) {
 func parseManifest(w http.ResponseWriter, contentType string, body []byte) (*manifestDoc, string, bool) {
 	var doc manifestDoc
 	if err := json.Unmarshal(body, &doc); err != nil {
-		distribution.WriteError(w, http.StatusBadRequest, distribution.CodeManifestInvalid, "manifest is not valid JSON: "+err.Error())
+		writeOCIError(w, http.StatusBadRequest, codeManifestInvalid, "manifest is not valid JSON: "+err.Error(), nil)
 		return nil, "", false
 	}
 
 	if doc.SchemaVersion != manifestSchemaVersion {
-		distribution.WriteError(w, http.StatusBadRequest, distribution.CodeManifestInvalid,
-			fmt.Sprintf("unsupported manifest schemaVersion %d", doc.SchemaVersion))
+		writeOCIError(w, http.StatusBadRequest, codeManifestInvalid,
+			fmt.Sprintf("unsupported manifest schemaVersion %d", doc.SchemaVersion), nil)
 
 		return nil, "", false
 	}
@@ -268,8 +267,8 @@ func parseManifest(w http.ResponseWriter, contentType string, body []byte) (*man
 	}
 
 	if doc.MediaType != "" && doc.MediaType != mediaType {
-		distribution.WriteError(w, http.StatusBadRequest, distribution.CodeManifestInvalid,
-			"manifest mediaType "+doc.MediaType+" does not match Content-Type "+mediaType)
+		writeOCIError(w, http.StatusBadRequest, codeManifestInvalid,
+			"manifest mediaType "+doc.MediaType+" does not match Content-Type "+mediaType, nil)
 
 		return nil, "", false
 	}
@@ -289,8 +288,8 @@ func (d *DataPlane) checkReferences(w http.ResponseWriter, r *http.Request, repo
 		for _, child := range doc.Manifests {
 			// LookupImage also resolves tags; an index names children by digest.
 			if !digestPattern.MatchString(child.Digest) {
-				distribution.WriteError(w, http.StatusBadRequest, distribution.CodeManifestInvalid,
-					"index entry digest "+strconv.Quote(child.Digest)+" is not a sha256 digest")
+				writeOCIError(w, http.StatusBadRequest, codeManifestInvalid,
+					"index entry digest "+strconv.Quote(child.Digest)+" is not a sha256 digest", nil)
 
 				return false
 			}
@@ -304,7 +303,7 @@ func (d *DataPlane) checkReferences(w http.ResponseWriter, r *http.Request, repo
 	}
 
 	if doc.Config == nil || doc.Config.Digest == "" {
-		distribution.WriteError(w, http.StatusBadRequest, distribution.CodeManifestInvalid, "image manifest has no config descriptor")
+		writeOCIError(w, http.StatusBadRequest, codeManifestInvalid, "image manifest has no config descriptor", nil)
 		return false
 	}
 
@@ -315,7 +314,7 @@ func (d *DataPlane) checkReferences(w http.ResponseWriter, r *http.Request, repo
 	}
 
 	if len(missing) > 0 {
-		distribution.WriteErrorDetail(w, http.StatusBadRequest, distribution.CodeManifestBlobUnknown,
+		writeOCIError(w, http.StatusBadRequest, codeManifestBlobUnknown,
 			"blob "+missing[0]+" is not in the repository", digestDetail{Digest: missing[0]})
 
 		return false
@@ -328,7 +327,7 @@ func (d *DataPlane) checkReferences(w http.ResponseWriter, r *http.Request, repo
 // repository is reported as such.
 func refuseReference(w http.ResponseWriter, err error, digest string) bool {
 	if isException(err, excImageNotFound) {
-		distribution.WriteErrorDetail(w, http.StatusBadRequest, distribution.CodeManifestBlobUnknown,
+		writeOCIError(w, http.StatusBadRequest, codeManifestBlobUnknown,
 			"manifest "+digest+" is not in the repository", digestDetail{Digest: digest})
 
 		return false
@@ -388,7 +387,7 @@ func (d *DataPlane) deleteManifest(w http.ResponseWriter, r *http.Request, rt ro
 	// manifest disappearing under a concurrent delete.
 	if err := d.reg.DeleteImage(r.Context(), rt.name, rt.ref); err != nil {
 		if cerrors.IsNotFound(err) {
-			distribution.WriteError(w, http.StatusNotFound, distribution.CodeManifestUnknown, cerrors.Message(err))
+			writeOCIError(w, http.StatusNotFound, codeManifestUnknown, cerrors.Message(err), nil)
 			return
 		}
 

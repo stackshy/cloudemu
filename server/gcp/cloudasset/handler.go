@@ -16,7 +16,6 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	assetprov "github.com/stackshy/cloudemu/v2/providers/gcp/cloudasset"
 	"github.com/stackshy/cloudemu/v2/server/wire"
-	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
 
@@ -989,8 +988,16 @@ func writeError(w http.ResponseWriter, status int, code, msg string) {
 }
 
 func writeCErr(w http.ResponseWriter, err error) {
-	e := gcprest.RPCErrors().Resolve(err)
-	writeError(w, e.HTTP, e.Status, cerrors.Message(err))
+	msg := cerrors.Message(err)
+
+	switch {
+	case cerrors.IsNotFound(err):
+		writeError(w, http.StatusNotFound, "NOT_FOUND", msg)
+	case cerrors.IsInvalidArgument(err):
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", msg)
+	default:
+		writeError(w, http.StatusInternalServerError, "INTERNAL", msg)
+	}
 }
 
 // Compile-time check the handler implements the dispatch interface.

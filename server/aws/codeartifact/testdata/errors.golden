@@ -27,27 +27,27 @@ X-Amzn-Errortype: ValidationException
 }
 
 ## writeErr FailedPrecondition
-status: 409
+status: 500
 Content-Type: application/json
-X-Amzn-Errortype: ConflictException
+X-Amzn-Errortype: InternalServerException
 
 {
   "message": "golden \"msg\" & <tag>"
 }
 
 ## writeErr PermissionDenied
-status: 403
+status: 500
 Content-Type: application/json
-X-Amzn-Errortype: AccessDeniedException
+X-Amzn-Errortype: InternalServerException
 
 {
   "message": "golden \"msg\" & <tag>"
 }
 
 ## writeErr Throttled
-status: 429
+status: 500
 Content-Type: application/json
-X-Amzn-Errortype: ThrottlingException
+X-Amzn-Errortype: InternalServerException
 
 {
   "message": "golden \"msg\" & <tag>"
@@ -63,45 +63,45 @@ X-Amzn-Errortype: InternalServerException
 }
 
 ## writeErr Unimplemented
-status: 404
+status: 500
 Content-Type: application/json
-X-Amzn-Errortype: UnknownOperationException
+X-Amzn-Errortype: InternalServerException
 
 {
   "message": "golden \"msg\" & <tag>"
 }
 
 ## writeErr ResourceExhausted
-status: 402
+status: 500
 Content-Type: application/json
-X-Amzn-Errortype: ServiceQuotaExceededException
+X-Amzn-Errortype: InternalServerException
 
 {
   "message": "golden \"msg\" & <tag>"
 }
 
 ## writeErr Unavailable
-status: 503
+status: 500
 Content-Type: application/json
-X-Amzn-Errortype: ServiceUnavailableException
+X-Amzn-Errortype: InternalServerException
 
 {
   "message": "golden \"msg\" & <tag>"
 }
 
 ## writeErr Unauthenticated
-status: 403
+status: 500
 Content-Type: application/json
-X-Amzn-Errortype: UnrecognizedClientException
+X-Amzn-Errortype: InternalServerException
 
 {
   "message": "golden \"msg\" & <tag>"
 }
 
 ## writeErr Aborted
-status: 409
+status: 500
 Content-Type: application/json
-X-Amzn-Errortype: ConflictException
+X-Amzn-Errortype: InternalServerException
 
 {
   "message": "golden \"msg\" & <tag>"
@@ -136,27 +136,27 @@ X-Amzn-Errortype: ValidationException
 }
 
 ## writeErrNoNotFound FailedPrecondition
-status: 409
+status: 500
 Content-Type: application/json
-X-Amzn-Errortype: ConflictException
+X-Amzn-Errortype: InternalServerException
 
 {
   "message": "golden \"msg\" & <tag>"
 }
 
 ## writeErrNoNotFound PermissionDenied
-status: 403
+status: 500
 Content-Type: application/json
-X-Amzn-Errortype: AccessDeniedException
+X-Amzn-Errortype: InternalServerException
 
 {
   "message": "golden \"msg\" & <tag>"
 }
 
 ## writeErrNoNotFound Throttled
-status: 429
+status: 500
 Content-Type: application/json
-X-Amzn-Errortype: ThrottlingException
+X-Amzn-Errortype: InternalServerException
 
 {
   "message": "golden \"msg\" & <tag>"
@@ -172,45 +172,45 @@ X-Amzn-Errortype: InternalServerException
 }
 
 ## writeErrNoNotFound Unimplemented
-status: 404
+status: 500
 Content-Type: application/json
-X-Amzn-Errortype: UnknownOperationException
+X-Amzn-Errortype: InternalServerException
 
 {
   "message": "golden \"msg\" & <tag>"
 }
 
 ## writeErrNoNotFound ResourceExhausted
-status: 402
+status: 500
 Content-Type: application/json
-X-Amzn-Errortype: ServiceQuotaExceededException
+X-Amzn-Errortype: InternalServerException
 
 {
   "message": "golden \"msg\" & <tag>"
 }
 
 ## writeErrNoNotFound Unavailable
-status: 503
+status: 500
 Content-Type: application/json
-X-Amzn-Errortype: ServiceUnavailableException
+X-Amzn-Errortype: InternalServerException
 
 {
   "message": "golden \"msg\" & <tag>"
 }
 
 ## writeErrNoNotFound Unauthenticated
-status: 403
+status: 500
 Content-Type: application/json
-X-Amzn-Errortype: UnrecognizedClientException
+X-Amzn-Errortype: InternalServerException
 
 {
   "message": "golden \"msg\" & <tag>"
 }
 
 ## writeErrNoNotFound Aborted
-status: 409
+status: 500
 Content-Type: application/json
-X-Amzn-Errortype: ConflictException
+X-Amzn-Errortype: InternalServerException
 
 {
   "message": "golden \"msg\" & <tag>"

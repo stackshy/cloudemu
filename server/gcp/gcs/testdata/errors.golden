@@ -13,7 +13,8 @@ Content-Type: application/json
         "reason": "notFound"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "notFound"
   }
 }
 
@@ -31,7 +32,8 @@ Content-Type: application/json
         "reason": "conflict"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "conflict"
   }
 }
 
@@ -49,7 +51,8 @@ Content-Type: application/json
         "reason": "invalid"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "invalid"
   }
 }
 
@@ -67,43 +70,46 @@ Content-Type: application/json
         "reason": "conflict"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "conflict"
   }
 }
 
 ## writeErr PermissionDenied
-status: 403
+status: 500
 Content-Type: application/json
 
 {
   "error": {
-    "code": 403,
+    "code": 500,
     "errors": [
       {
         "domain": "global",
         "message": "golden \"msg\" & <tag>",
-        "reason": "forbidden"
+        "reason": "internalError"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "internalError"
   }
 }
 
 ## writeErr Throttled
-status: 429
+status: 500
 Content-Type: application/json
 
 {
   "error": {
-    "code": 429,
+    "code": 500,
     "errors": [
       {
-        "domain": "usageLimits",
+        "domain": "global",
         "message": "golden \"msg\" & <tag>",
-        "reason": "rateLimitExceeded"
+        "reason": "internalError"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "internalError"
   }
 }
 
@@ -121,97 +127,103 @@ Content-Type: application/json
         "reason": "internalError"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "internalError"
   }
 }
 
 ## writeErr Unimplemented
-status: 501
+status: 500
 Content-Type: application/json
 
 {
   "error": {
-    "code": 501,
+    "code": 500,
     "errors": [
       {
         "domain": "global",
         "message": "golden \"msg\" & <tag>",
-        "reason": "notImplemented"
+        "reason": "internalError"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "internalError"
   }
 }
 
 ## writeErr ResourceExhausted
-status: 429
+status: 500
 Content-Type: application/json
 
 {
   "error": {
-    "code": 429,
+    "code": 500,
     "errors": [
       {
-        "domain": "usageLimits",
+        "domain": "global",
         "message": "golden \"msg\" & <tag>",
-        "reason": "rateLimitExceeded"
+        "reason": "internalError"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "internalError"
   }
 }
 
 ## writeErr Unavailable
-status: 503
+status: 500
 Content-Type: application/json
 
 {
   "error": {
-    "code": 503,
+    "code": 500,
     "errors": [
       {
         "domain": "global",
         "message": "golden \"msg\" & <tag>",
-        "reason": "backendError"
+        "reason": "internalError"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "internalError"
   }
 }
 
 ## writeErr Unauthenticated
-status: 401
+status: 500
 Content-Type: application/json
 
 {
   "error": {
-    "code": 401,
+    "code": 500,
     "errors": [
       {
         "domain": "global",
         "message": "golden \"msg\" & <tag>",
-        "reason": "authError"
+        "reason": "internalError"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "internalError"
   }
 }
 
 ## writeErr Aborted
-status: 409
+status: 500
 Content-Type: application/json
 
 {
   "error": {
-    "code": 409,
+    "code": 500,
     "errors": [
       {
         "domain": "global",
         "message": "golden \"msg\" & <tag>",
-        "reason": "conflict"
+        "reason": "internalError"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "internalError"
   }
 }
 
@@ -229,7 +241,8 @@ Content-Type: application/json
         "reason": "notFound"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "notFound"
   }
 }
 
@@ -247,7 +260,8 @@ Content-Type: application/json
         "reason": "conflict"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "conflict"
   }
 }
 
@@ -265,7 +279,8 @@ Content-Type: application/json
         "reason": "invalid"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "invalid"
   }
 }
 
@@ -283,43 +298,46 @@ Content-Type: application/json
         "reason": "conflict"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "conflict"
   }
 }
 
 ## writePreconditionOrErr PermissionDenied
-status: 403
+status: 500
 Content-Type: application/json
 
 {
   "error": {
-    "code": 403,
+    "code": 500,
     "errors": [
       {
         "domain": "global",
         "message": "golden \"msg\" & <tag>",
-        "reason": "forbidden"
+        "reason": "internalError"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "internalError"
   }
 }
 
 ## writePreconditionOrErr Throttled
-status: 429
+status: 500
 Content-Type: application/json
 
 {
   "error": {
-    "code": 429,
+    "code": 500,
     "errors": [
       {
-        "domain": "usageLimits",
+        "domain": "global",
         "message": "golden \"msg\" & <tag>",
-        "reason": "rateLimitExceeded"
+        "reason": "internalError"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "internalError"
   }
 }
 
@@ -337,192 +355,107 @@ Content-Type: application/json
         "reason": "internalError"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "internalError"
   }
 }
 
 ## writePreconditionOrErr Unimplemented
-status: 501
+status: 500
 Content-Type: application/json
 
 {
   "error": {
-    "code": 501,
+    "code": 500,
     "errors": [
       {
         "domain": "global",
         "message": "golden \"msg\" & <tag>",
-        "reason": "notImplemented"
+        "reason": "internalError"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "internalError"
   }
 }
 
 ## writePreconditionOrErr ResourceExhausted
-status: 429
+status: 500
 Content-Type: application/json
 
 {
   "error": {
-    "code": 429,
+    "code": 500,
     "errors": [
       {
-        "domain": "usageLimits",
+        "domain": "global",
         "message": "golden \"msg\" & <tag>",
-        "reason": "rateLimitExceeded"
+        "reason": "internalError"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "internalError"
   }
 }
 
 ## writePreconditionOrErr Unavailable
-status: 503
+status: 500
 Content-Type: application/json
 
 {
   "error": {
-    "code": 503,
+    "code": 500,
     "errors": [
       {
         "domain": "global",
         "message": "golden \"msg\" & <tag>",
-        "reason": "backendError"
+        "reason": "internalError"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "internalError"
   }
 }
 
 ## writePreconditionOrErr Unauthenticated
-status: 401
+status: 500
 Content-Type: application/json
 
 {
   "error": {
-    "code": 401,
+    "code": 500,
     "errors": [
       {
         "domain": "global",
         "message": "golden \"msg\" & <tag>",
-        "reason": "authError"
+        "reason": "internalError"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "internalError"
   }
 }
 
 ## writePreconditionOrErr Aborted
-status: 409
+status: 500
 Content-Type: application/json
 
 {
   "error": {
-    "code": 409,
+    "code": 500,
     "errors": [
       {
         "domain": "global",
         "message": "golden \"msg\" & <tag>",
-        "reason": "conflict"
+        "reason": "internalError"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "internalError"
   }
 }
 
-## writeXMLErr NotFound
-status: 404
-Content-Type: application/xml
-
-<?xml version="1.0" encoding="UTF-8"?>
-<Error><Code>NoSuchKey</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
-
-## writeXMLErr AlreadyExists
-status: 409
-Content-Type: application/xml
-
-<?xml version="1.0" encoding="UTF-8"?>
-<Error><Code>OperationAborted</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
-
-## writeXMLErr InvalidArgument
-status: 400
-Content-Type: application/xml
-
-<?xml version="1.0" encoding="UTF-8"?>
-<Error><Code>InvalidArgument</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
-
-## writeXMLErr FailedPrecondition
-status: 412
-Content-Type: application/xml
-
-<?xml version="1.0" encoding="UTF-8"?>
-<Error><Code>PreconditionFailed</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
-
-## writeXMLErr PermissionDenied
-status: 403
-Content-Type: application/xml
-
-<?xml version="1.0" encoding="UTF-8"?>
-<Error><Code>AccessDenied</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
-
-## writeXMLErr Throttled
-status: 429
-Content-Type: application/xml
-
-<?xml version="1.0" encoding="UTF-8"?>
-<Error><Code>SlowDown</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
-
-## writeXMLErr Internal
-status: 500
-Content-Type: application/xml
-
-<?xml version="1.0" encoding="UTF-8"?>
-<Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
-
-## writeXMLErr Unimplemented
-status: 501
-Content-Type: application/xml
-
-<?xml version="1.0" encoding="UTF-8"?>
-<Error><Code>NotImplemented</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
-
-## writeXMLErr ResourceExhausted
-status: 429
-Content-Type: application/xml
-
-<?xml version="1.0" encoding="UTF-8"?>
-<Error><Code>SlowDown</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
-
-## writeXMLErr Unavailable
-status: 503
-Content-Type: application/xml
-
-<?xml version="1.0" encoding="UTF-8"?>
-<Error><Code>SlowDown</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
-
-## writeXMLErr Unauthenticated
-status: 401
-Content-Type: application/xml
-
-<?xml version="1.0" encoding="UTF-8"?>
-<Error><Code>AuthenticationRequired</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
-
-## writeXMLErr Aborted
-status: 409
-Content-Type: application/xml
-
-<?xml version="1.0" encoding="UTF-8"?>
-<Error><Code>OperationAborted</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
-
 [reasons]
-## writeXMLErr NoSuchBucket
-status: 404
-Content-Type: application/xml
-
-<?xml version="1.0" encoding="UTF-8"?>
-<Error><Code>NoSuchBucket</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
-
 ## writeErr GCSAPIError{Cause=InvalidArgument Status=400}
 status: 400
 Content-Type: application/json
@@ -555,7 +488,8 @@ Content-Type: application/json
         "reason": "conditionNotMet"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "conditionNotMet"
   }
 }
 
@@ -573,7 +507,8 @@ Content-Type: application/json
         "reason": "objectNotSoftDeleted"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "objectNotSoftDeleted"
   }
 }
 
@@ -591,7 +526,8 @@ Content-Type: application/json
         "reason": "softDeletePolicyNotSet"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "softDeletePolicyNotSet"
   }
 }
 
@@ -609,7 +545,8 @@ Content-Type: application/json
         "reason": "forbidden"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "forbidden"
   }
 }
 
@@ -627,7 +564,8 @@ Content-Type: application/json
         "reason": "customerEncryptionAlgorithmIsInvalid"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "customerEncryptionAlgorithmIsInvalid"
   }
 }
 
@@ -645,7 +583,8 @@ Content-Type: application/json
         "reason": "customerEncryptionKeyFormatIsInvalid"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "customerEncryptionKeyFormatIsInvalid"
   }
 }
 
@@ -663,7 +602,8 @@ Content-Type: application/json
         "reason": "customerEncryptionKeySha256IsInvalid"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "customerEncryptionKeySha256IsInvalid"
   }
 }
 
@@ -699,7 +639,8 @@ Content-Type: application/json
         "reason": "conditionNotMet"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "conditionNotMet"
   }
 }
 
@@ -717,7 +658,8 @@ Content-Type: application/json
         "reason": "objectNotSoftDeleted"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "objectNotSoftDeleted"
   }
 }
 
@@ -735,7 +677,8 @@ Content-Type: application/json
         "reason": "softDeletePolicyNotSet"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "softDeletePolicyNotSet"
   }
 }
 
@@ -753,7 +696,8 @@ Content-Type: application/json
         "reason": "forbidden"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "forbidden"
   }
 }
 
@@ -771,7 +715,8 @@ Content-Type: application/json
         "reason": "customerEncryptionAlgorithmIsInvalid"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "customerEncryptionAlgorithmIsInvalid"
   }
 }
 
@@ -789,7 +734,8 @@ Content-Type: application/json
         "reason": "customerEncryptionKeyFormatIsInvalid"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "customerEncryptionKeyFormatIsInvalid"
   }
 }
 
@@ -807,7 +753,8 @@ Content-Type: application/json
         "reason": "customerEncryptionKeySha256IsInvalid"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "customerEncryptionKeySha256IsInvalid"
   }
 }
 
@@ -825,7 +772,8 @@ Content-Type: application/json
         "reason": "objectUnderActiveHold"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "objectUnderActiveHold"
   }
 }
 
@@ -843,7 +791,8 @@ Content-Type: application/json
         "reason": "retentionPolicyNotMet"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "retentionPolicyNotMet"
   }
 }
 
@@ -861,7 +810,8 @@ Content-Type: application/json
         "reason": "conditionNotMet"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "conditionNotMet"
   }
 }
 
@@ -880,7 +830,8 @@ Content-Type: application/json
         "reason": "invalid"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "invalid"
   }
 }
 
@@ -898,7 +849,8 @@ Content-Type: application/json
         "reason": "parseError"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "parseError"
   }
 }
 
@@ -916,7 +868,8 @@ Content-Type: application/json
         "reason": "required"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "required"
   }
 }
 
@@ -934,7 +887,8 @@ Content-Type: application/json
         "reason": "notFound"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "notFound"
   }
 }
 
@@ -952,7 +906,8 @@ Content-Type: application/json
         "reason": "methodNotAllowed"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "methodNotAllowed"
   }
 }
 
@@ -970,7 +925,8 @@ Content-Type: application/json
         "reason": "conflict"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "conflict"
   }
 }
 
@@ -988,7 +944,8 @@ Content-Type: application/json
         "reason": "notEmpty"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "notEmpty"
   }
 }
 
@@ -1006,7 +963,8 @@ Content-Type: application/json
         "reason": "conditionNotMet"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "conditionNotMet"
   }
 }
 
@@ -1024,7 +982,8 @@ Content-Type: application/json
         "reason": "requestedRangeNotSatisfiable"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "requestedRangeNotSatisfiable"
   }
 }
 
@@ -1042,7 +1001,8 @@ Content-Type: application/json
         "reason": "internalError"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "internalError"
   }
 }
 
@@ -1060,7 +1020,8 @@ Content-Type: application/json
         "reason": "notImplemented"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "notImplemented"
   }
 }
 

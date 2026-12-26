@@ -143,7 +143,7 @@ func (h *Handler) serveRestAPIImport(w http.ResponseWriter, r *http.Request, id 
 
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodyBytes))
 	if err != nil {
-		writeError(w, http.StatusRequestEntityTooLarge, excBadRequest, err.Error())
+		writeError(w, http.StatusRequestEntityTooLarge, "BadRequestException", err.Error())
 		return
 	}
 

@@ -25,6 +25,7 @@ import (
 	"strings"
 	"time"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	rxprov "github.com/stackshy/cloudemu/v2/providers/aws/resourceexplorer2"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
@@ -484,6 +485,21 @@ func portableToAWSService(s string) string {
 		return awsServiceRedshift
 	default:
 		return s
+	}
+}
+
+func writeErr(w http.ResponseWriter, err error) {
+	msg := cerrors.Message(err)
+
+	switch {
+	case cerrors.IsNotFound(err):
+		awsjson.WriteError(w, http.StatusNotFound, "ResourceNotFoundException", msg)
+	case cerrors.IsAlreadyExists(err):
+		awsjson.WriteError(w, http.StatusConflict, "ConflictException", msg)
+	case cerrors.IsInvalidArgument(err):
+		awsjson.WriteError(w, http.StatusBadRequest, "ValidationException", msg)
+	default:
+		awsjson.WriteError(w, http.StatusInternalServerError, "InternalServerException", msg)
 	}
 }
 

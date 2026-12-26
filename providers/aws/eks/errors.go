@@ -1,11 +1,13 @@
 package eks
 
 import (
+	"net/http"
+
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
 
 // apiError pairs a canonical cloudemu error with the precise EKS exception name
-// the server should surface. It unwraps to the underlying
+// and HTTP status the server should surface. It unwraps to the underlying
 // *cerrors.Error so the cerrors.IsX predicates keep classifying it, while
 // exposing EKSException() for the server's error mapper.
 //
@@ -16,13 +18,14 @@ import (
 type apiError struct {
 	err       *cerrors.Error
 	exception string
+	status    int
 }
 
 // Error implements the error interface.
 func (e *apiError) Error() string { return e.err.Error() }
 
-// EKSException returns the AWS exception name for this error.
-func (e *apiError) EKSException() string { return e.exception }
+// EKSException returns the AWS exception name and HTTP status for this error.
+func (e *apiError) EKSException() (exception string, status int) { return e.exception, e.status }
 
 // Unwrap exposes the canonical error so errors.As(&*cerrors.Error) matches and
 // cerrors.GetCode reads the right code.
@@ -34,6 +37,7 @@ func invalidStateErrf(format string, args ...any) error {
 	return &apiError{
 		err:       cerrors.Newf(cerrors.FailedPrecondition, format, args...),
 		exception: "InvalidStateException",
+		status:    http.StatusBadRequest,
 	}
 }
 
@@ -43,5 +47,6 @@ func resourceInUseErrf(format string, args ...any) error {
 	return &apiError{
 		err:       cerrors.Newf(cerrors.FailedPrecondition, format, args...),
 		exception: "ResourceInUseException",
+		status:    http.StatusConflict,
 	}
 }

@@ -7,8 +7,6 @@ import (
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/server/wire"
-	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/kafka/driver"
 )
 
@@ -26,35 +24,63 @@ type errorBody struct {
 
 // writeError writes a restJson1 error response with the given exception type.
 func writeError(w http.ResponseWriter, status int, errType, msg string) {
-	awsjson.WriteRESTError(w, status, errType, msg, errorBody{Type: errType, Message: msg})
+	w.Header().Set("Content-Type", contentTypeJSON)
+	w.Header().Set("X-Amzn-Errortype", errType)
+	w.WriteHeader(status)
+
+	_ = json.NewEncoder(w).Encode(errorBody{Type: errType, Message: msg})
 }
 
-// errorTable holds the MSK exceptions that differ from the shared ones.
-// https://docs.aws.amazon.com/msk/1.0/apireference/clusters.html
-func errorTable() wire.Table[awsjson.Entry] {
-	shared := awsjson.RESTErrors()
-
-	return awsjson.ByType(shared.With(wire.Table[awsjson.Entry]{Codes: map[cerrors.Code]awsjson.Entry{
-		cerrors.NotFound:           {Status: http.StatusNotFound, Type: driver.ExNotFound},
-		cerrors.InvalidArgument:    {Status: http.StatusBadRequest, Type: driver.ExBadRequest},
-		cerrors.FailedPrecondition: {Status: http.StatusBadRequest, Type: driver.ExBadRequest},
-		cerrors.PermissionDenied:   shared.Codes[cerrors.PermissionDenied].Named(driver.ExForbidden),
-		cerrors.Throttled:          {Status: http.StatusTooManyRequests, Type: driver.ExTooManyRequests},
-		cerrors.Internal:           {Status: http.StatusInternalServerError, Type: driver.ExInternalServer},
-		cerrors.ResourceExhausted:  {Status: http.StatusBadRequest, Type: driver.ExBadRequest},
-		cerrors.Unauthenticated:    awsjson.Unauthorized(),
-	}}))
+// statusForException returns the HTTP status for an MSK exception name.
+func statusForException(exception string) int {
+	switch exception {
+	case driver.ExNotFound:
+		return http.StatusNotFound
+	case driver.ExConflict:
+		return http.StatusConflict
+	case driver.ExBadRequest:
+		return http.StatusBadRequest
+	case driver.ExUnauthorized, driver.ExForbidden:
+		return http.StatusForbidden
+	case driver.ExTooManyRequests:
+		return http.StatusTooManyRequests
+	case driver.ExServiceUnavailable:
+		return http.StatusServiceUnavailable
+	default:
+		return http.StatusInternalServerError
+	}
 }
 
-// writeErr writes err as MSK answers it.
+// exceptionForCode maps a canonical cloudemu code to an MSK exception name for
+// errors that did not carry an explicit driver.APIError tag.
+func exceptionForCode(err error) (status int, errType string) {
+	switch {
+	case cerrors.IsNotFound(err):
+		return http.StatusNotFound, driver.ExNotFound
+	case cerrors.IsAlreadyExists(err):
+		return http.StatusConflict, driver.ExConflict
+	case cerrors.IsInvalidArgument(err):
+		return http.StatusBadRequest, driver.ExBadRequest
+	default:
+		return http.StatusInternalServerError, driver.ExInternalServer
+	}
+}
+
+// writeErr maps a driver error to the precise MSK exception. Tagged
+// driver.APIError values are honored first so the exact exception name is
+// preserved; untagged errors fall back to the canonical-code mapping.
 func writeErr(w http.ResponseWriter, err error) {
+	msg := cerrors.Message(err)
+
 	var apiErr *driver.APIError
 	if errors.As(err, &apiErr) {
-		err = wire.WithReason(err, apiErr.Exception)
+		writeError(w, statusForException(apiErr.Exception), apiErr.Exception, msg)
+
+		return
 	}
 
-	e := errorTable().Resolve(err)
-	writeError(w, e.Status, e.Type, cerrors.Message(err))
+	status, errType := exceptionForCode(err)
+	writeError(w, status, errType, msg)
 }
 
 func notFoundPath(w http.ResponseWriter, path string) {

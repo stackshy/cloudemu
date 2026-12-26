@@ -358,7 +358,6 @@ type errorBody struct {
 
 type errorDetail struct {
 	Message string `json:"message"`
-	Domain  string `json:"domain,omitempty"`
 	Reason  string `json:"reason"`
 }
 
@@ -415,7 +414,7 @@ func camelReasonToCode(reason string) string {
 		return codeAborted
 	case "forbidden":
 		return codePermissionDenied
-	case reasonRateLimit, reasonIPSpaceExhausted:
+	case "rateLimitExceeded", reasonIPSpaceExhausted:
 		return codeResourceExhausted
 	case "notImplemented":
 		return codeUnimplemented
@@ -453,9 +452,6 @@ func WriteError(w http.ResponseWriter, status int, reason, msg string) {
 	writeEntry(w, Entry{HTTP: status, Status: canonicalStatus(reason), Reason: reason}, msg)
 }
 
-// reasonRateLimit is the reason of a throttled call.
-const reasonRateLimit = "rateLimitExceeded"
-
 // reasonIPSpaceExhausted is the reason Compute gives, with HTTP 400, when a
 // subnetwork has no free IP left.
 const reasonIPSpaceExhausted = "IP_SPACE_EXHAUSTED"
@@ -468,9 +464,9 @@ type Entry struct {
 	Reason string
 }
 
-// Errors holds the answer of every cerrors code.
+// errorTable holds the answer of every cerrors code.
 // https://cloud.google.com/apis/design/errors
-func Errors() wire.Table[Entry] {
+func errorTable() wire.Table[Entry] {
 	return wire.Table[Entry]{
 		Codes: map[cerrors.Code]Entry{
 			cerrors.NotFound:           {http.StatusNotFound, codeNotFound, "notFound"},
@@ -478,10 +474,10 @@ func Errors() wire.Table[Entry] {
 			cerrors.InvalidArgument:    {http.StatusBadRequest, codeInvalidArgument, "invalid"},
 			cerrors.FailedPrecondition: {http.StatusConflict, codeFailedPrecondition, "conditionNotMet"},
 			cerrors.PermissionDenied:   {http.StatusForbidden, codePermissionDenied, "forbidden"},
-			cerrors.Throttled:          {http.StatusTooManyRequests, codeResourceExhausted, reasonRateLimit},
+			cerrors.Throttled:          {http.StatusTooManyRequests, codeResourceExhausted, "rateLimitExceeded"},
 			cerrors.Internal:           {http.StatusInternalServerError, codeInternal, "internalError"},
 			cerrors.Unimplemented:      {http.StatusNotImplemented, codeUnimplemented, "notImplemented"},
-			cerrors.ResourceExhausted:  {http.StatusTooManyRequests, codeResourceExhausted, reasonRateLimit},
+			cerrors.ResourceExhausted:  {http.StatusTooManyRequests, codeResourceExhausted, "rateLimitExceeded"},
 			cerrors.Unavailable:        {http.StatusServiceUnavailable, codeUnavailable, "backendError"},
 			cerrors.Unauthenticated:    {http.StatusUnauthorized, codeUnauthenticated, "authError"},
 			cerrors.Aborted:            {http.StatusConflict, codeAborted, "aborted"},
@@ -492,28 +488,15 @@ func Errors() wire.Table[Entry] {
 	}
 }
 
-// RPCErrors is Errors for the APIs that answer FAILED_PRECONDITION with 400, as
-// google.rpc.Code documents it.
-func RPCErrors() wire.Table[Entry] {
-	return Errors().With(wire.Table[Entry]{Codes: map[cerrors.Code]Entry{
-		cerrors.FailedPrecondition: {http.StatusBadRequest, codeFailedPrecondition, "failedPrecondition"},
-	}})
-}
-
 // WriteCErr maps a CloudEmu canonical error to the matching GCP HTTP status,
 // google.rpc.Code and reason. The message is cerrors.Message(err), without
 // the canonical code prefix.
 func WriteCErr(w http.ResponseWriter, err error) {
-	e := Errors().Resolve(err)
+	e := errorTable().Resolve(err)
 	writeEntry(w, e, cerrors.Message(err))
 }
 
 func writeEntry(w http.ResponseWriter, e Entry, msg string) {
-	if _, ok := w.(legacyWriter); ok {
-		writeLegacyEntry(w, e, msg)
-		return
-	}
-
 	wire.NoteError(w, e.Status, msg)
 	WriteJSON(w, e.HTTP, errorEnvelope{
 		Error: errorBody{

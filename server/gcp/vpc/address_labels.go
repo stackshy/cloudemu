@@ -42,12 +42,16 @@ func (h *Handler) setAddressLabels(w http.ResponseWriter, r *http.Request, rp gc
 	err := h.addresses.store.SetGCPAddressLabels(r.Context(), rp.Project, scopeOf(rp), rp.ResourceName,
 		req.Labels, req.LabelFingerprint)
 
-	if cerrors.IsNotFound(err) {
-		err = cerrors.Newf(cerrors.NotFound, "address %s not found", rp.ResourceName)
-	}
-
-	if err != nil {
-		writeNetError(w, err, false)
+	switch {
+	case err == nil:
+	case cerrors.IsNotFound(err):
+		gcprest.WriteError(w, http.StatusNotFound, "notFound", "address "+rp.ResourceName+" not found")
+		return
+	case cerrors.IsFailedPrecondition(err):
+		gcprest.WriteError(w, http.StatusPreconditionFailed, "conditionNotMet", cerrors.Message(err))
+		return
+	default:
+		writeAddressErr(w, err)
 		return
 	}
 

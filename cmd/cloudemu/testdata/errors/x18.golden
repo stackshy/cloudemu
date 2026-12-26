@@ -1,6 +1,0 @@
-# https://cloud.google.com/storage/docs/xml-api/reference-status
-status: 404
-Content-Type: application/xml
-
-<?xml version="1.0" encoding="UTF-8"?>
-<Error><Code>NoSuchBucket</Code><Message>bucket &#34;missing-bucket&#34; not found</Message></Error>

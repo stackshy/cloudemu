@@ -40,23 +40,23 @@ X-Amzn-Errortype: RepositoryNotEmptyException
 }
 
 ## Handler.writeLayerPartErr PermissionDenied
-status: 400
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: AccessDeniedException
+X-Amzn-Errortype: ServerException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "AccessDeniedException"
+  "__type": "ServerException"
 }
 
 ## Handler.writeLayerPartErr Throttled
-status: 400
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: ThrottlingException
+X-Amzn-Errortype: ServerException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "ThrottlingException"
+  "__type": "ServerException"
 }
 
 ## Handler.writeLayerPartErr Internal
@@ -70,13 +70,13 @@ X-Amzn-Errortype: ServerException
 }
 
 ## Handler.writeLayerPartErr Unimplemented
-status: 400
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: UnknownOperationException
+X-Amzn-Errortype: ServerException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "UnknownOperationException"
+  "__type": "ServerException"
 }
 
 ## Handler.writeLayerPartErr ResourceExhausted
@@ -90,33 +90,33 @@ X-Amzn-Errortype: LimitExceededException
 }
 
 ## Handler.writeLayerPartErr Unavailable
-status: 503
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: ServiceUnavailable
+X-Amzn-Errortype: ServerException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "ServiceUnavailable"
+  "__type": "ServerException"
 }
 
 ## Handler.writeLayerPartErr Unauthenticated
-status: 400
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: UnrecognizedClientException
+X-Amzn-Errortype: ServerException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "UnrecognizedClientException"
+  "__type": "ServerException"
 }
 
 ## Handler.writeLayerPartErr Aborted
-status: 400
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: ConflictException
+X-Amzn-Errortype: ServerException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "ConflictException"
+  "__type": "ServerException"
 }
 
 ## refuseReference NotFound
@@ -134,14 +134,14 @@ Docker-Distribution-Api-Version: registry/2.0
 }
 
 ## refuseReference AlreadyExists
-status: 409
+status: 500
 Content-Type: application/json; charset=utf-8
 Docker-Distribution-Api-Version: registry/2.0
 
 {
   "errors": [
     {
-      "code": "DENIED",
+      "code": "UNKNOWN",
       "message": "golden \"msg\" & <tag>"
     }
   ]
@@ -176,28 +176,28 @@ Docker-Distribution-Api-Version: registry/2.0
 }
 
 ## refuseReference PermissionDenied
-status: 403
+status: 500
 Content-Type: application/json; charset=utf-8
 Docker-Distribution-Api-Version: registry/2.0
 
 {
   "errors": [
     {
-      "code": "DENIED",
+      "code": "UNKNOWN",
       "message": "golden \"msg\" & <tag>"
     }
   ]
 }
 
 ## refuseReference Throttled
-status: 429
+status: 500
 Content-Type: application/json; charset=utf-8
 Docker-Distribution-Api-Version: registry/2.0
 
 {
   "errors": [
     {
-      "code": "TOOMANYREQUESTS",
+      "code": "UNKNOWN",
       "message": "golden \"msg\" & <tag>"
     }
   ]
@@ -218,63 +218,63 @@ Docker-Distribution-Api-Version: registry/2.0
 }
 
 ## refuseReference Unimplemented
-status: 405
+status: 500
 Content-Type: application/json; charset=utf-8
 Docker-Distribution-Api-Version: registry/2.0
 
 {
   "errors": [
     {
-      "code": "UNSUPPORTED",
+      "code": "UNKNOWN",
       "message": "golden \"msg\" & <tag>"
     }
   ]
 }
 
 ## refuseReference ResourceExhausted
-status: 403
+status: 500
 Content-Type: application/json; charset=utf-8
 Docker-Distribution-Api-Version: registry/2.0
 
 {
   "errors": [
     {
-      "code": "DENIED",
+      "code": "UNKNOWN",
       "message": "golden \"msg\" & <tag>"
     }
   ]
 }
 
 ## refuseReference Unavailable
-status: 503
+status: 500
 Content-Type: application/json; charset=utf-8
 Docker-Distribution-Api-Version: registry/2.0
 
 {
   "errors": [
     {
-      "code": "UNAVAILABLE",
+      "code": "UNKNOWN",
       "message": "golden \"msg\" & <tag>"
     }
   ]
 }
 
 ## refuseReference Unauthenticated
-status: 401
+status: 500
 Content-Type: application/json; charset=utf-8
 Docker-Distribution-Api-Version: registry/2.0
 
 {
   "errors": [
     {
-      "code": "UNAUTHORIZED",
+      "code": "UNKNOWN",
       "message": "golden \"msg\" & <tag>"
     }
   ]
 }
 
 ## refuseReference Aborted
-status: 409
+status: 500
 Content-Type: application/json; charset=utf-8
 Docker-Distribution-Api-Version: registry/2.0
 
@@ -302,14 +302,14 @@ Docker-Distribution-Api-Version: registry/2.0
 }
 
 ## writeBackendErr AlreadyExists
-status: 409
+status: 500
 Content-Type: application/json; charset=utf-8
 Docker-Distribution-Api-Version: registry/2.0
 
 {
   "errors": [
     {
-      "code": "DENIED",
+      "code": "UNKNOWN",
       "message": "golden \"msg\" & <tag>"
     }
   ]
@@ -344,28 +344,28 @@ Docker-Distribution-Api-Version: registry/2.0
 }
 
 ## writeBackendErr PermissionDenied
-status: 403
+status: 500
 Content-Type: application/json; charset=utf-8
 Docker-Distribution-Api-Version: registry/2.0
 
 {
   "errors": [
     {
-      "code": "DENIED",
+      "code": "UNKNOWN",
       "message": "golden \"msg\" & <tag>"
     }
   ]
 }
 
 ## writeBackendErr Throttled
-status: 429
+status: 500
 Content-Type: application/json; charset=utf-8
 Docker-Distribution-Api-Version: registry/2.0
 
 {
   "errors": [
     {
-      "code": "TOOMANYREQUESTS",
+      "code": "UNKNOWN",
       "message": "golden \"msg\" & <tag>"
     }
   ]
@@ -386,63 +386,63 @@ Docker-Distribution-Api-Version: registry/2.0
 }
 
 ## writeBackendErr Unimplemented
-status: 405
+status: 500
 Content-Type: application/json; charset=utf-8
 Docker-Distribution-Api-Version: registry/2.0
 
 {
   "errors": [
     {
-      "code": "UNSUPPORTED",
+      "code": "UNKNOWN",
       "message": "golden \"msg\" & <tag>"
     }
   ]
 }
 
 ## writeBackendErr ResourceExhausted
-status: 403
+status: 500
 Content-Type: application/json; charset=utf-8
 Docker-Distribution-Api-Version: registry/2.0
 
 {
   "errors": [
     {
-      "code": "DENIED",
+      "code": "UNKNOWN",
       "message": "golden \"msg\" & <tag>"
     }
   ]
 }
 
 ## writeBackendErr Unavailable
-status: 503
+status: 500
 Content-Type: application/json; charset=utf-8
 Docker-Distribution-Api-Version: registry/2.0
 
 {
   "errors": [
     {
-      "code": "UNAVAILABLE",
+      "code": "UNKNOWN",
       "message": "golden \"msg\" & <tag>"
     }
   ]
 }
 
 ## writeBackendErr Unauthenticated
-status: 401
+status: 500
 Content-Type: application/json; charset=utf-8
 Docker-Distribution-Api-Version: registry/2.0
 
 {
   "errors": [
     {
-      "code": "UNAUTHORIZED",
+      "code": "UNKNOWN",
       "message": "golden \"msg\" & <tag>"
     }
   ]
 }
 
 ## writeBackendErr Aborted
-status: 409
+status: 500
 Content-Type: application/json; charset=utf-8
 Docker-Distribution-Api-Version: registry/2.0
 
@@ -496,23 +496,23 @@ X-Amzn-Errortype: RepositoryNotEmptyException
 }
 
 ## writeErr PermissionDenied
-status: 400
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: AccessDeniedException
+X-Amzn-Errortype: ServerException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "AccessDeniedException"
+  "__type": "ServerException"
 }
 
 ## writeErr Throttled
-status: 400
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: ThrottlingException
+X-Amzn-Errortype: ServerException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "ThrottlingException"
+  "__type": "ServerException"
 }
 
 ## writeErr Internal
@@ -526,13 +526,13 @@ X-Amzn-Errortype: ServerException
 }
 
 ## writeErr Unimplemented
-status: 400
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: UnknownOperationException
+X-Amzn-Errortype: ServerException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "UnknownOperationException"
+  "__type": "ServerException"
 }
 
 ## writeErr ResourceExhausted
@@ -546,33 +546,33 @@ X-Amzn-Errortype: LimitExceededException
 }
 
 ## writeErr Unavailable
-status: 503
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: ServiceUnavailable
+X-Amzn-Errortype: ServerException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "ServiceUnavailable"
+  "__type": "ServerException"
 }
 
 ## writeErr Unauthenticated
-status: 400
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: UnrecognizedClientException
+X-Amzn-Errortype: ServerException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "UnrecognizedClientException"
+  "__type": "ServerException"
 }
 
 ## writeErr Aborted
-status: 400
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: ConflictException
+X-Amzn-Errortype: ServerException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "ConflictException"
+  "__type": "ServerException"
 }
 
 ## writePresignedErr NotFound
@@ -611,11 +611,11 @@ Content-Type: application/xml
 <Error><Code>AccessDenied</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
 
 ## writePresignedErr Throttled
-status: 503
+status: 500
 Content-Type: application/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Error><Code>SlowDown</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+<Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
 
 ## writePresignedErr Internal
 status: 500
@@ -639,11 +639,11 @@ Content-Type: application/xml
 <Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
 
 ## writePresignedErr Unavailable
-status: 503
+status: 500
 Content-Type: application/xml
 
 <?xml version="1.0" encoding="UTF-8"?>
-<Error><Code>ServiceUnavailable</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+<Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
 
 ## writePresignedErr Unauthenticated
 status: 500
@@ -674,14 +674,14 @@ Docker-Distribution-Api-Version: registry/2.0
 }
 
 ## writePutErr AlreadyExists
-status: 409
+status: 500
 Content-Type: application/json; charset=utf-8
 Docker-Distribution-Api-Version: registry/2.0
 
 {
   "errors": [
     {
-      "code": "DENIED",
+      "code": "UNKNOWN",
       "message": "golden \"msg\" & <tag>"
     }
   ]
@@ -716,28 +716,28 @@ Docker-Distribution-Api-Version: registry/2.0
 }
 
 ## writePutErr PermissionDenied
-status: 403
+status: 500
 Content-Type: application/json; charset=utf-8
 Docker-Distribution-Api-Version: registry/2.0
 
 {
   "errors": [
     {
-      "code": "DENIED",
+      "code": "UNKNOWN",
       "message": "golden \"msg\" & <tag>"
     }
   ]
 }
 
 ## writePutErr Throttled
-status: 429
+status: 500
 Content-Type: application/json; charset=utf-8
 Docker-Distribution-Api-Version: registry/2.0
 
 {
   "errors": [
     {
-      "code": "TOOMANYREQUESTS",
+      "code": "UNKNOWN",
       "message": "golden \"msg\" & <tag>"
     }
   ]
@@ -758,63 +758,63 @@ Docker-Distribution-Api-Version: registry/2.0
 }
 
 ## writePutErr Unimplemented
-status: 405
+status: 500
 Content-Type: application/json; charset=utf-8
 Docker-Distribution-Api-Version: registry/2.0
 
 {
   "errors": [
     {
-      "code": "UNSUPPORTED",
+      "code": "UNKNOWN",
       "message": "golden \"msg\" & <tag>"
     }
   ]
 }
 
 ## writePutErr ResourceExhausted
-status: 403
+status: 500
 Content-Type: application/json; charset=utf-8
 Docker-Distribution-Api-Version: registry/2.0
 
 {
   "errors": [
     {
-      "code": "DENIED",
+      "code": "UNKNOWN",
       "message": "golden \"msg\" & <tag>"
     }
   ]
 }
 
 ## writePutErr Unavailable
-status: 503
+status: 500
 Content-Type: application/json; charset=utf-8
 Docker-Distribution-Api-Version: registry/2.0
 
 {
   "errors": [
     {
-      "code": "UNAVAILABLE",
+      "code": "UNKNOWN",
       "message": "golden \"msg\" & <tag>"
     }
   ]
 }
 
 ## writePutErr Unauthenticated
-status: 401
+status: 500
 Content-Type: application/json; charset=utf-8
 Docker-Distribution-Api-Version: registry/2.0
 
 {
   "errors": [
     {
-      "code": "UNAUTHORIZED",
+      "code": "UNKNOWN",
       "message": "golden \"msg\" & <tag>"
     }
   ]
 }
 
 ## writePutErr Aborted
-status: 409
+status: 500
 Content-Type: application/json; charset=utf-8
 Docker-Distribution-Api-Version: registry/2.0
 
@@ -868,23 +868,23 @@ X-Amzn-Errortype: ImageTagAlreadyExistsException
 }
 
 ## writePutImageErr PermissionDenied
-status: 400
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: AccessDeniedException
+X-Amzn-Errortype: ServerException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "AccessDeniedException"
+  "__type": "ServerException"
 }
 
 ## writePutImageErr Throttled
-status: 400
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: ThrottlingException
+X-Amzn-Errortype: ServerException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "ThrottlingException"
+  "__type": "ServerException"
 }
 
 ## writePutImageErr Internal
@@ -898,13 +898,13 @@ X-Amzn-Errortype: ServerException
 }
 
 ## writePutImageErr Unimplemented
-status: 400
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: UnknownOperationException
+X-Amzn-Errortype: ServerException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "UnknownOperationException"
+  "__type": "ServerException"
 }
 
 ## writePutImageErr ResourceExhausted
@@ -918,33 +918,33 @@ X-Amzn-Errortype: LimitExceededException
 }
 
 ## writePutImageErr Unavailable
-status: 503
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: ServiceUnavailable
+X-Amzn-Errortype: ServerException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "ServiceUnavailable"
+  "__type": "ServerException"
 }
 
 ## writePutImageErr Unauthenticated
-status: 400
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: UnrecognizedClientException
+X-Amzn-Errortype: ServerException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "UnrecognizedClientException"
+  "__type": "ServerException"
 }
 
 ## writePutImageErr Aborted
-status: 400
+status: 500
 Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: ConflictException
+X-Amzn-Errortype: ServerException
 
 {
   "Message": "golden \"msg\" & <tag>",
-  "__type": "ConflictException"
+  "__type": "ServerException"
 }
 
 [reasons]
@@ -1296,42 +1296,42 @@ Docker-Distribution-Api-Version: registry/2.0
 }
 
 ## refuseReference apiError{code=AlreadyExists exception=ImageAlreadyExistsException}
-status: 409
+status: 500
 Content-Type: application/json; charset=utf-8
 Docker-Distribution-Api-Version: registry/2.0
 
 {
   "errors": [
     {
-      "code": "DENIED",
+      "code": "UNKNOWN",
       "message": "golden \"msg\" & <tag>"
     }
   ]
 }
 
 ## refuseReference apiError{code=AlreadyExists exception=PullThroughCacheRuleAlreadyExistsException}
-status: 409
+status: 500
 Content-Type: application/json; charset=utf-8
 Docker-Distribution-Api-Version: registry/2.0
 
 {
   "errors": [
     {
-      "code": "DENIED",
+      "code": "UNKNOWN",
       "message": "golden \"msg\" & <tag>"
     }
   ]
 }
 
 ## refuseReference apiError{code=AlreadyExists exception=TemplateAlreadyExistsException}
-status: 409
+status: 500
 Content-Type: application/json; charset=utf-8
 Docker-Distribution-Api-Version: registry/2.0
 
 {
   "errors": [
     {
-      "code": "DENIED",
+      "code": "UNKNOWN",
       "message": "golden \"msg\" & <tag>"
     }
   ]
@@ -1576,42 +1576,42 @@ Docker-Distribution-Api-Version: registry/2.0
 }
 
 ## writeBackendErr apiError{code=AlreadyExists exception=ImageAlreadyExistsException}
-status: 409
+status: 500
 Content-Type: application/json; charset=utf-8
 Docker-Distribution-Api-Version: registry/2.0
 
 {
   "errors": [
     {
-      "code": "DENIED",
+      "code": "UNKNOWN",
       "message": "golden \"msg\" & <tag>"
     }
   ]
 }
 
 ## writeBackendErr apiError{code=AlreadyExists exception=PullThroughCacheRuleAlreadyExistsException}
-status: 409
+status: 500
 Content-Type: application/json; charset=utf-8
 Docker-Distribution-Api-Version: registry/2.0
 
 {
   "errors": [
     {
-      "code": "DENIED",
+      "code": "UNKNOWN",
       "message": "golden \"msg\" & <tag>"
     }
   ]
 }
 
 ## writeBackendErr apiError{code=AlreadyExists exception=TemplateAlreadyExistsException}
-status: 409
+status: 500
 Content-Type: application/json; charset=utf-8
 Docker-Distribution-Api-Version: registry/2.0
 
 {
   "errors": [
     {
-      "code": "DENIED",
+      "code": "UNKNOWN",
       "message": "golden \"msg\" & <tag>"
     }
   ]
@@ -2056,42 +2056,42 @@ Docker-Distribution-Api-Version: registry/2.0
 }
 
 ## writePutErr apiError{code=AlreadyExists exception=ImageAlreadyExistsException}
-status: 409
+status: 500
 Content-Type: application/json; charset=utf-8
 Docker-Distribution-Api-Version: registry/2.0
 
 {
   "errors": [
     {
-      "code": "DENIED",
+      "code": "UNKNOWN",
       "message": "golden \"msg\" & <tag>"
     }
   ]
 }
 
 ## writePutErr apiError{code=AlreadyExists exception=PullThroughCacheRuleAlreadyExistsException}
-status: 409
+status: 500
 Content-Type: application/json; charset=utf-8
 Docker-Distribution-Api-Version: registry/2.0
 
 {
   "errors": [
     {
-      "code": "DENIED",
+      "code": "UNKNOWN",
       "message": "golden \"msg\" & <tag>"
     }
   ]
 }
 
 ## writePutErr apiError{code=AlreadyExists exception=TemplateAlreadyExistsException}
-status: 409
+status: 500
 Content-Type: application/json; charset=utf-8
 Docker-Distribution-Api-Version: registry/2.0
 
 {
   "errors": [
     {
-      "code": "DENIED",
+      "code": "UNKNOWN",
       "message": "golden \"msg\" & <tag>"
     }
   ]
@@ -2536,7 +2536,7 @@ X-Amzn-Errortype: InvalidLayerPartException
   "__type": "InvalidLayerPartException"
 }
 
-## distribution.WriteError 400 BLOB_UPLOAD_INVALID
+## writeOCIError 400 BLOB_UPLOAD_INVALID
 status: 400
 Content-Type: application/json; charset=utf-8
 Docker-Distribution-Api-Version: registry/2.0
@@ -2550,7 +2550,7 @@ Docker-Distribution-Api-Version: registry/2.0
   ]
 }
 
-## distribution.WriteError 400 DIGEST_INVALID
+## writeOCIError 400 DIGEST_INVALID
 status: 400
 Content-Type: application/json; charset=utf-8
 Docker-Distribution-Api-Version: registry/2.0
@@ -2564,7 +2564,7 @@ Docker-Distribution-Api-Version: registry/2.0
   ]
 }
 
-## distribution.WriteError 400 MANIFEST_BLOB_UNKNOWN
+## writeOCIError 400 MANIFEST_BLOB_UNKNOWN
 status: 400
 Content-Type: application/json; charset=utf-8
 Docker-Distribution-Api-Version: registry/2.0
@@ -2578,7 +2578,7 @@ Docker-Distribution-Api-Version: registry/2.0
   ]
 }
 
-## distribution.WriteError 400 MANIFEST_INVALID
+## writeOCIError 400 MANIFEST_INVALID
 status: 400
 Content-Type: application/json; charset=utf-8
 Docker-Distribution-Api-Version: registry/2.0
@@ -2592,7 +2592,7 @@ Docker-Distribution-Api-Version: registry/2.0
   ]
 }
 
-## distribution.WriteError 400 PAGINATION_NUMBER_INVALID
+## writeOCIError 400 PAGINATION_NUMBER_INVALID
 status: 400
 Content-Type: application/json; charset=utf-8
 Docker-Distribution-Api-Version: registry/2.0
@@ -2606,7 +2606,7 @@ Docker-Distribution-Api-Version: registry/2.0
   ]
 }
 
-## distribution.WriteError 400 TAG_INVALID
+## writeOCIError 400 TAG_INVALID
 status: 400
 Content-Type: application/json; charset=utf-8
 Docker-Distribution-Api-Version: registry/2.0
@@ -2620,7 +2620,7 @@ Docker-Distribution-Api-Version: registry/2.0
   ]
 }
 
-## distribution.WriteError 400 UNKNOWN
+## writeOCIError 400 UNKNOWN
 status: 400
 Content-Type: application/json; charset=utf-8
 Docker-Distribution-Api-Version: registry/2.0
@@ -2634,7 +2634,7 @@ Docker-Distribution-Api-Version: registry/2.0
   ]
 }
 
-## distribution.WriteError 401 UNAUTHORIZED
+## writeOCIError 401 UNAUTHORIZED
 status: 401
 Content-Type: application/json; charset=utf-8
 Docker-Distribution-Api-Version: registry/2.0
@@ -2648,7 +2648,7 @@ Docker-Distribution-Api-Version: registry/2.0
   ]
 }
 
-## distribution.WriteError 403 DENIED
+## writeOCIError 403 DENIED
 status: 403
 Content-Type: application/json; charset=utf-8
 Docker-Distribution-Api-Version: registry/2.0
@@ -2662,7 +2662,7 @@ Docker-Distribution-Api-Version: registry/2.0
   ]
 }
 
-## distribution.WriteError 404 MANIFEST_UNKNOWN
+## writeOCIError 404 MANIFEST_UNKNOWN
 status: 404
 Content-Type: application/json; charset=utf-8
 Docker-Distribution-Api-Version: registry/2.0
@@ -2676,7 +2676,7 @@ Docker-Distribution-Api-Version: registry/2.0
   ]
 }
 
-## distribution.WriteError 404 NAME_UNKNOWN
+## writeOCIError 404 NAME_UNKNOWN
 status: 404
 Content-Type: application/json; charset=utf-8
 Docker-Distribution-Api-Version: registry/2.0
@@ -2690,7 +2690,7 @@ Docker-Distribution-Api-Version: registry/2.0
   ]
 }
 
-## distribution.WriteError 404 UNSUPPORTED
+## writeOCIError 404 UNSUPPORTED
 status: 404
 Content-Type: application/json; charset=utf-8
 Docker-Distribution-Api-Version: registry/2.0
@@ -2704,7 +2704,7 @@ Docker-Distribution-Api-Version: registry/2.0
   ]
 }
 
-## distribution.WriteError 405 UNSUPPORTED
+## writeOCIError 405 UNSUPPORTED
 status: 405
 Content-Type: application/json; charset=utf-8
 Docker-Distribution-Api-Version: registry/2.0
@@ -2718,7 +2718,7 @@ Docker-Distribution-Api-Version: registry/2.0
   ]
 }
 
-## distribution.WriteError 413 SIZE_INVALID
+## writeOCIError 413 SIZE_INVALID
 status: 413
 Content-Type: application/json; charset=utf-8
 Docker-Distribution-Api-Version: registry/2.0
@@ -2732,7 +2732,7 @@ Docker-Distribution-Api-Version: registry/2.0
   ]
 }
 
-## distribution.WriteError 416 BLOB_UPLOAD_INVALID
+## writeOCIError 416 BLOB_UPLOAD_INVALID
 status: 416
 Content-Type: application/json; charset=utf-8
 Docker-Distribution-Api-Version: registry/2.0

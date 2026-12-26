@@ -704,15 +704,10 @@ func defaultObjectStorageClass(bkt *bucketMeta, explicit string) string {
 	return gcsDefaultStorageClass
 }
 
-// errNoSuchBucket is the error of an object read from a missing bucket.
-func errNoSuchBucket(bucket string) error {
-	return cerrors.NewReasonf(cerrors.NotFound, driver.GCSReasonNoSuchBucket, "bucket %q not found", bucket)
-}
-
 func (m *Mock) GetObject(ctx context.Context, bucket, key string) (*driver.Object, error) {
 	bkt, ok := m.buckets.Get(bucket)
 	if !ok {
-		return nil, errNoSuchBucket(bucket)
+		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
 	obj, ok := bkt.objects.Get(key)
@@ -920,7 +915,7 @@ func (m *Mock) purgeIfGone(ctx context.Context, bkt *bucketMeta, key string) {
 func (m *Mock) GetObjectGCS(ctx context.Context, bucket, key string, generation *int64) (*driver.Object, error) {
 	bkt, ok := m.buckets.Get(bucket)
 	if !ok {
-		return nil, errNoSuchBucket(bucket)
+		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
 	obj, ok := findGeneration(bkt, key, generation)
@@ -948,7 +943,7 @@ func (m *Mock) GetObjectGCS(ctx context.Context, bucket, key string, generation 
 func (m *Mock) HeadObjectGCS(_ context.Context, bucket, key string, generation *int64) (*driver.ObjectInfo, error) {
 	bkt, ok := m.buckets.Get(bucket)
 	if !ok {
-		return nil, errNoSuchBucket(bucket)
+		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
 	obj, ok := findGeneration(bkt, key, generation)
@@ -988,7 +983,7 @@ func findGeneration(bkt *bucketMeta, key string, generation *int64) (*gcsObject,
 func (m *Mock) HeadObject(_ context.Context, bucket, key string) (*driver.ObjectInfo, error) {
 	bkt, ok := m.buckets.Get(bucket)
 	if !ok {
-		return nil, errNoSuchBucket(bucket)
+		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
 	obj, ok := bkt.objects.Get(key)

@@ -32,13 +32,10 @@ func TestCLI(t *testing.T) {
 		{Name: "CL1", Leg: servetest.LegAWS, Run: cliAWS},
 		{Name: "CL1/ec2-missing-vpc", Leg: servetest.LegAWS, Run: cliAWSError("InvalidVpcID.NotFound", "ec2", "describe-vpcs", "--vpc-ids", "vpc-nope")},
 		{Name: "CL1/iam-missing-user", Leg: servetest.LegAWS, Run: cliAWSError("NoSuchEntity", "iam", "get-user", "--user-name", "nope")},
-		{Name: "CL1/lambda-missing-function", Leg: servetest.LegAWS,
-			Run: cliAWSError("ResourceNotFoundException", "lambda", "get-function", "--function-name", "nope")},
 		{Name: "CL2", Leg: servetest.LegOther, Opts: []servetest.Option{servetest.WithProviders(servetest.AWS, servetest.K8s)}, Run: cliKubectl},
 		{Name: "CL4", Leg: servetest.LegAzure, Run: cliAz},
 		{Name: "CL4/vnet-show-unavailable", Leg: servetest.LegAzure, Run: cliAzVNetUnavailable},
 		{Name: "CL5", Leg: servetest.LegGCP, Run: cliGcloud},
-		{Name: "CL5/storage-ls-missing", Leg: servetest.LegGCP, Run: cliGcloudMissingBucket},
 	})
 }
 
@@ -823,40 +820,18 @@ func azCLI(ctx context.Context, t *testing.T, inst *servetest.Instance) (cli, er
 	return az, nil
 }
 
-// gcloudCLI is gcloud with a private config folder and its APIs on inst.
-func gcloudCLI(t *testing.T, inst *servetest.Instance) cli {
-	gcp := inst.URL[servetest.GCP]
-
-	return cli{path: servetest.RequireTool(t, "gcloud"), env: append(servetest.CLIEnv(t, inst, servetest.GCP),
-		"CLOUDSDK_API_ENDPOINT_OVERRIDES_PUBSUB="+gcp+"/",
-		"CLOUDSDK_API_ENDPOINT_OVERRIDES_STORAGE="+gcp+"/storage/v1/",
-		"CLOUDSDK_API_ENDPOINT_OVERRIDES_IAM="+gcp+"/",
-		"CLOUDSDK_CORE_DISABLE_USAGE_REPORTING=true",
-		"CLOUDSDK_COMPONENT_MANAGER_DISABLE_UPDATE_CHECK=true")}
-}
-
-// cliGcloudMissingBucket lists a bucket that does not exist: gcloud reads the
-// 404 and names the bucket.
-func cliGcloudMissingBucket(t *testing.T, inst *servetest.Instance) error {
-	r, err := gcloudCLI(t, inst).fails(t.Context(), "storage", "ls", "gs://nope")
-	if err != nil {
-		return err
-	}
-
-	if !strings.Contains(r.errOut, "gs://nope not found: 404") {
-		return fmt.Errorf("%w: gcloud storage ls exited %d: %s", errUnexpected, r.code, r.errOut)
-	}
-
-	return nil
-}
-
 // cliGcloud is CL5: gcloud with a private config dir on every call, a fake
 // token and endpoint overrides creates and lists Pub/Sub topics and Cloud
 // Storage buckets in the default project, and updates a custom IAM role.
 func cliGcloud(t *testing.T, inst *servetest.Instance) error {
 	ctx := t.Context()
 	gcp := inst.URL[servetest.GCP]
-	gcloud := gcloudCLI(t, inst)
+	gcloud := cli{path: servetest.RequireTool(t, "gcloud"), env: append(servetest.CLIEnv(t, inst, servetest.GCP),
+		"CLOUDSDK_API_ENDPOINT_OVERRIDES_PUBSUB="+gcp+"/",
+		"CLOUDSDK_API_ENDPOINT_OVERRIDES_STORAGE="+gcp+"/storage/v1/",
+		"CLOUDSDK_API_ENDPOINT_OVERRIDES_IAM="+gcp+"/",
+		"CLOUDSDK_CORE_DISABLE_USAGE_REPORTING=true",
+		"CLOUDSDK_COMPONENT_MANAGER_DISABLE_UPDATE_CHECK=true")}
 
 	// The config dir is private, so it holds no account; stop if it does.
 	account, err := gcloud.ok(ctx, "config", "list", "--format=value(core.account)")
