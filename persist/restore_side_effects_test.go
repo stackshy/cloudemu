@@ -6,12 +6,14 @@ import (
 	"os"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/enginetest"
+	"github.com/stackshy/cloudemu/v2/internal/outbound"
 	"github.com/stackshy/cloudemu/v2/persist"
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
 	"github.com/stackshy/cloudemu/v2/seed"
@@ -24,7 +26,7 @@ import (
 
 // TestGuardRestoreHasNoSideEffects keeps Restore a pure state load: restoring
 // resources that are backed by engines, and the golden state of every cloud,
-// calls no engine and starts no goroutine. serve restores into a provider set
+// calls no engine, sends no request and starts no goroutine. serve restores into a provider set
 // before it serves anything; an engine call or a goroutine from Restore would
 // act on that set while the old one still runs.
 func TestGuardRestoreHasNoSideEffects(t *testing.T) {
@@ -94,13 +96,48 @@ func restoreEngineBackedHasNoSideEffects(t *testing.T) {
 	checkNoNewGoroutines(t, before)
 }
 
+// recordingClient is an outbound.Client that sends nothing and counts the calls.
+type recordingClient struct{ calls atomic.Int64 }
+
+func (c *recordingClient) Do(context.Context, outbound.Request) (outbound.Response, error) {
+	c.calls.Add(1)
+
+	return outbound.Response{Status: 200}, nil
+}
+
+// setHTTPClients gives c to every service of targets that takes a client:
+// API Gateway, EventBridge and SNS.
+func setHTTPClients(t *testing.T, targets map[string]persist.Services, c outbound.Client) {
+	t.Helper()
+
+	n := 0
+
+	for _, services := range targets {
+		for _, svc := range services {
+			if s, ok := svc.(interface{ SetHTTPClient(outbound.Client) }); ok {
+				s.SetHTTPClient(c)
+
+				n++
+			}
+		}
+	}
+
+	if n < 3 {
+		t.Fatalf("%d services take an outbound client, want at least 3", n)
+	}
+}
+
 // restoreGoldenHasNoSideEffects restores the golden state into fresh AWS,
-// Azure, GCP and OCI providers built with recording engines.
+// Azure, GCP and OCI providers built with recording engines and clients.
 func restoreGoldenHasNoSideEffects(t *testing.T) {
 	var rec enginetest.Recorder
 
 	snap, clock := goldenSnapshot(t)
 	targets := goldenTargets(t, snap, append(rec.Options(), config.WithClock(clock))...)
+
+	var client recordingClient
+
+	setHTTPClients(t, targets, &client)
 
 	before := moduleGoroutines()
 
@@ -110,6 +147,10 @@ func restoreGoldenHasNoSideEffects(t *testing.T) {
 
 	if calls := rec.Calls(); len(calls) != 0 {
 		t.Errorf("Restore called the engines: %v", calls)
+	}
+
+	if n := client.calls.Load(); n != 0 {
+		t.Errorf("Restore sent %d requests", n)
 	}
 
 	checkNoNewGoroutines(t, before)

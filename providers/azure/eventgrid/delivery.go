@@ -1,16 +1,14 @@
 package eventgrid
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
-	"io"
-	"net/http"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/internal/outbound"
 	"github.com/stackshy/cloudemu/v2/internal/recursionguard"
 	"github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 )
@@ -317,27 +315,14 @@ func (m *Mock) postWebhook(ctx context.Context, url string, body []byte, content
 		return
 	}
 
-	reqCtx, cancel := context.WithTimeout(ctx, webhookDeliveryTimeout)
-	defer cancel()
-
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, url, bytes.NewReader(body))
-	if err != nil {
-		return
-	}
-
-	req.Header.Set("Content-Type", contentType)
-	req.Header.Set("Aeg-Event-Type", "Notification")
+	header := outbound.Header{}
+	header.Set("Content-Type", contentType)
+	header.Set("Aeg-Event-Type", "Notification")
 	// Carry the incremented depth across the webhook round-trip so a publish
 	// endpoint that re-enters PutEvents keeps counting toward the cap.
-	req.Header.Set(recursionguard.DepthHeader, strconv.Itoa(depth+1))
+	header.Set(recursionguard.DepthHeader, strconv.Itoa(depth+1))
 
-	resp, err := m.httpClient.Do(req)
-	if err != nil {
-		return
-	}
-	defer resp.Body.Close()
-
-	_, _ = io.Copy(io.Discard, resp.Body)
+	_, _ = m.httpClient.Do(ctx, outbound.Request{Method: outbound.MethodPost, URL: url, Header: header, Body: body})
 }
 
 func eventDataOrEmpty(detail string) json.RawMessage {
