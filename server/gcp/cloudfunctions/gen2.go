@@ -193,7 +193,8 @@ type gen2DownloadURLResponse struct {
 }
 
 // v2Path holds the parsed components of a /v2/projects/... Cloud Functions URL.
-// For an operation poll, name carries the operation id.
+// For an operation poll, name carries the operation id; it is empty for the
+// operations list.
 type v2Path struct {
 	project     string
 	location    string
@@ -211,11 +212,16 @@ func (p v2Path) fullName() string {
 // It claims the functions collection/resource unconditionally, but only claims
 // an operation poll whose id carries the gen2OpPrefix. Cloud Run also matches
 // /v2/projects/{p}/locations/{l}/operations/... and is registered after this
-// handler, so the prefix keeps the two disjoint.
-func matchesV2(path string) bool {
+// handler, so the prefix keeps the two disjoint. The operations list is the same
+// URL in both APIs: it is claimed unless the client is known to call Cloud Run.
+func matchesV2(r *http.Request, path string) bool {
 	p, ok := parseV2Path(path)
 	if !ok {
 		return false
+	}
+
+	if p.isOperation && p.name == "" {
+		return r.Method == http.MethodGet && !callsCloudRun(r)
 	}
 
 	if p.isOperation {
@@ -231,6 +237,7 @@ func matchesV2(path string) bool {
 //	/v2/projects/{p}/locations/{l}/functions/{name}
 //	/v2/projects/{p}/locations/{l}/functions/{name}:{action}
 //	/v2/projects/{p}/locations/{l}/functions:{action}
+//	/v2/projects/{p}/locations/{l}/operations
 //	/v2/projects/{p}/locations/{l}/operations/{op}
 func parseV2Path(path string) (v2Path, bool) {
 	rest := strings.TrimPrefix(path, v2PathPrefix)
@@ -257,10 +264,6 @@ func parseV2Path(path string) (v2Path, bool) {
 
 		return out, len(parts) == idxName
 	case operationsSeg:
-		if len(parts) <= idxName {
-			return v2Path{}, false
-		}
-
 		out.isOperation = true
 		out.name = strings.Join(parts[idxName:], "/")
 
@@ -673,6 +676,11 @@ func operationMetadata(p v2Path, fn *gen2Function, kind opKind) map[string]any {
 func (h *Handler) serveV2Operation(w http.ResponseWriter, r *http.Request, p v2Path) {
 	if r.Method != http.MethodGet {
 		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
+		return
+	}
+
+	if p.name == "" {
+		h.listOperationsV2(w, r, p)
 		return
 	}
 

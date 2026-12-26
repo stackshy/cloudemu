@@ -202,7 +202,7 @@ func (*Handler) Matches(r *http.Request) bool {
 	}
 
 	if strings.HasPrefix(path, v2PathPrefix) {
-		return matchesV2(path)
+		return matchesV2(r, path)
 	}
 
 	if !strings.HasPrefix(path, pathPrefix) {

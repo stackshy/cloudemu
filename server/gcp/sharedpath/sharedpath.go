@@ -42,6 +42,7 @@ const (
 	Dataform            = "dataform"
 	ArtifactRegistry    = "artifactregistry"
 	CloudRun            = "run"
+	CloudFunctions      = "cloudfunctions"
 	CloudScheduler      = "cloudscheduler"
 	Metastore           = "metastore"
 	SecretManager       = "secretmanager"
@@ -190,7 +191,7 @@ func known(label string) bool {
 	switch label {
 	case AlloyDB, Container, ManagedKafka, Spanner, SQLAdmin, AIPlatform, IntrusionDetection,
 		File, Redis, SecureSourceManager, DataFusion, GKEBackup, BackupDR, Dataform, ArtifactRegistry, CloudRun,
-		CloudScheduler, Metastore, SecretManager:
+		CloudFunctions, CloudScheduler, Metastore, SecretManager:
 		return true
 	default:
 		return false
