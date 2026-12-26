@@ -12,10 +12,12 @@ import (
 
 const tidyJobName = "Tidy"
 
-// engineModules are the contrib modules whose tests run real engines; their
-// test step is a runcheck step named contrib-<module>, so a skipped engine
-// (no Docker, say) fails it.
-func engineModules() []string { return []string{"realengine", "dockerengine"} }
+// runcheckModules are the contrib modules that run every test through runcheck
+// in a step named contrib-<module>, so a skipped test (no Docker, say) or a
+// lost one fails it. contrib/terraform has its own legs (checkTerraformCI).
+func runcheckModules() []string {
+	return []string{"dockerengine", "realengine", "server", "testcontainers"}
+}
 
 // TestGuardEveryModuleChecked keeps every Go module of the repository under
 // CI: the Tidy step, run in a copy of the module layout with a fake go,
@@ -23,7 +25,8 @@ func engineModules() []string { return []string{"realengine", "dockerengine"} }
 // go.mod or go.sum; and every contrib module has a job, checked out with
 // full history, whose steps build, vet, lint with --new-from-rev and test it
 // on every run (no condition but matrix legs).
-// The engine modules run every test through runcheck.
+// Every module but contrib/terraform, whose legs run it, runs every test
+// through runcheck.
 func TestGuardEveryModuleChecked(t *testing.T) {
 	t.Parallel()
 
@@ -137,9 +140,9 @@ func tidiedAll(calls []string, repoDir string, modules []string) []string {
 func checkModuleJob(wf ciWorkflow, m string) []string {
 	dir := "contrib/" + m
 
-	var build, lint, test bool
+	var build, lint, test, whole bool
 
-	var out []string
+	var out, partial []string
 
 	for _, id := range slices.Sorted(maps.Keys(wf.Jobs)) {
 		j := wf.Jobs[id]
@@ -161,9 +164,19 @@ func checkModuleJob(wf ciWorkflow, m string) []string {
 			case strings.Contains(st.Run, "go test -count=1"):
 				test = true
 
-				out = append(out, checkModuleTest(j, st, m)...)
+				if p := checkModuleTest(j, st, m); len(p) > 0 {
+					partial = append(partial, p...)
+				} else {
+					whole = true
+				}
 			}
 		}
+	}
+
+	// Another job may run some of the module's tests too (the engine rows of
+	// contrib/server in the Real-user job), as long as one runs them all.
+	if !whole {
+		out = append(out, partial...)
 	}
 
 	if !build || !lint || !test {
@@ -173,9 +186,9 @@ func checkModuleJob(wf ciWorkflow, m string) []string {
 	return out
 }
 
-// checkModuleTest wants an engine module's tests run whole through runcheck.
+// checkModuleTest wants a module's tests run whole through runcheck.
 func checkModuleTest(j ciJob, st ciStep, m string) []string {
-	if !slices.Contains(engineModules(), m) {
+	if !slices.Contains(runcheckModules(), m) {
 		return nil
 	}
 
@@ -191,9 +204,10 @@ func checkModuleTest(j ciJob, st ciStep, m string) []string {
 var legCondition = regexp.MustCompile(`^matrix\.leg == '[a-z0-9-]+'( \|\| matrix\.leg == '[a-z0-9-]+')*$`)
 
 // runsOnEveryPR reports whether a step runs on every run of its job: it has
-// no condition, or one that only picks legs of the job's matrix.
+// no condition, also runs after a red step (!cancelled()), or only picks legs
+// of the job's matrix.
 func runsOnEveryPR(j ciJob, st ciStep) bool {
-	if st.If == "" {
+	if st.If == "" || st.If == gateIf {
 		return true
 	}
 
@@ -286,6 +300,18 @@ func TestEveryModuleCheckedCatches(t *testing.T) {
 				editRunSteps(j, "go test", func(st *ciStep) { st.Run = strings.Replace(st.Run, "-json", "-json -run TestRDS", 1) })
 			})
 		}, "no -run, -skip or -short"},
+		"testcontainers-filtered": {func(wf *ciWorkflow) {
+			editJob(wf, "Contrib (testcontainers)", func(j *ciJob) {
+				editRunSteps(j, "go test", func(st *ciStep) {
+					st.Run = strings.Replace(st.Run, "-json", "-json -run TestWithEnforceAuthAppendsCmd", 1)
+				})
+			})
+		}, "\"contrib-testcontainers/all\""},
+		"server-without-runcheck": {func(wf *ciWorkflow) {
+			editJob(wf, "Contrib (server)", func(j *ciJob) {
+				editRunSteps(j, "go test", func(st *ciStep) { st.Run = "go test -count=1 ./...\n" })
+			})
+		}, "\"contrib-server/all\""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			wf := readCI(t, path)

@@ -23,9 +23,7 @@ import (
 // cloud account). succeededCount==1 proves the real container ran to completion
 // with exit 0.
 func TestCloudRunJobE2E(t *testing.T) {
-	if !dtest.DockerUp() {
-		t.Skip("docker daemon not available")
-	}
+	dtest.RequireDocker(t)
 
 	eng := container.New()
 	t.Cleanup(func() { _ = eng.Close() })
