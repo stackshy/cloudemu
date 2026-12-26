@@ -56,11 +56,7 @@ func TestServeScale(t *testing.T) {
 			Opts: []servetest.Option{servetest.WithFlags("--tick-interval", j05Tick)},
 		},
 		{Name: "J04-blob", Leg: servetest.LegAzure, Run: scaleBlobMetricState},
-		{
-			Name: "J04-gcs", Leg: servetest.LegGCP, Run: scaleGCSMetricState,
-			// Cloud Monitoring keeps every point for ever.
-			Gap: &servetest.Gap{Issues: []string{"J1"}, Symptom: "over budget"},
-		},
+		{Name: "J04-gcs", Leg: servetest.LegGCP, Run: scaleGCSMetricState},
 	})
 }
 

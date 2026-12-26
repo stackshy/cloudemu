@@ -137,33 +137,26 @@ func (m *Mock) builtinDescriptors(project string) map[string]map[string]any {
 	out := map[string]map[string]any{}
 	labels := map[string]map[string]bool{}
 
-	m.mu.RLock()
-	defer m.mu.RUnlock()
+	for _, stored := range m.metrics.Match("", "", nil) {
+		s := m.seriesOf(&stored)
+		if s.project != project {
+			continue
+		}
 
-	for key, data := range m.metrics {
-		mtype := key.Namespace + "/" + key.MetricName
-
-		for i := range data {
-			s := m.seriesOf(mtype, &data[i])
-			if s.project != project {
-				continue
+		if out[s.metricType] == nil {
+			out[s.metricType] = map[string]any{
+				fieldName: descriptorName(project, s.metricType), fieldType: s.metricType,
+				fieldMetricKind: s.metricKind, fieldValueType: s.valueType,
 			}
+			labels[s.metricType] = map[string]bool{}
 
-			if out[mtype] == nil {
-				out[mtype] = map[string]any{
-					fieldName: descriptorName(project, mtype), fieldType: mtype,
-					fieldMetricKind: s.metricKind, fieldValueType: s.valueType,
-				}
-				labels[mtype] = map[string]bool{}
-
-				if data[i].Unit != "" {
-					out[mtype]["unit"] = data[i].Unit
-				}
+			if stored.Unit != "" {
+				out[s.metricType]["unit"] = stored.Unit
 			}
+		}
 
-			for k := range s.metricLabels {
-				labels[mtype][k] = true
-			}
+		for k := range s.metricLabels {
+			labels[s.metricType][k] = true
 		}
 	}
 
@@ -204,27 +197,10 @@ func (m *Mock) deleteDescriptorLocked(name string) error {
 // dropSeries removes a deleted metric's data from one project.
 func (m *Mock) dropSeries(project, mtype string) {
 	ns, metric := splitMetricType(mtype)
-	key := metricKey{Namespace: ns, MetricName: metric}
 
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	delete(m.latest, key)
-
-	data := m.metrics[key]
-	kept := data[:0:0]
-
-	for i := range data {
-		if m.seriesOf(mtype, &data[i]).project != project {
-			kept = append(kept, data[i])
+	for _, s := range m.metrics.Match(ns, metric, nil) {
+		if id := m.seriesOf(&s); id.project == project {
+			m.metrics.Delete(s.Key)
 		}
 	}
-
-	if len(kept) == 0 {
-		delete(m.metrics, key)
-
-		return
-	}
-
-	m.metrics[key] = kept
 }

@@ -45,6 +45,9 @@ type Series struct {
 	Dimensions map[string]string
 	// Received is when data was last put.
 	Received time.Time
+	// Newest is the time of the newest datapoint and Unit its unit.
+	Newest time.Time
+	Unit   string
 }
 
 // Store holds series under one policy. It is safe for concurrent use.
@@ -65,6 +68,7 @@ type Store struct {
 type series struct {
 	dims     map[string]string
 	received time.Time
+	rules    []Tier
 	tiers    []tier
 }
 
@@ -79,15 +83,19 @@ func New(clock config.Clock, p Policy) *Store {
 // Put adds a datum to its bucket. Data past the retention is dropped, and so
 // is a new series of OriginInternal once the store holds MaxSeries.
 func (s *Store) Put(d *driver.MetricDatum, origin Origin) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.putLocked(d, origin)
+}
+
+func (s *Store) putLocked(d *driver.MetricDatum, origin Origin) {
 	now := s.clock.Now()
 
-	i, at, ok := s.policy.place(d.Timestamp, now)
+	i, at, ok := place(s.policy.tiersOf(d.Namespace), d.Timestamp, now)
 	if !ok {
 		return
 	}
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
 
 	ser := s.seriesFor(d, origin)
 	if ser == nil {
@@ -113,7 +121,7 @@ func (s *Store) seriesFor(d *driver.MetricDatum, origin Origin) *series {
 		return nil
 	}
 
-	ser := s.policy.emptySeries(d.Dimensions)
+	ser := s.policy.emptySeries(d.Namespace, d.Dimensions)
 	s.series[k] = ser
 
 	if len(s.series) == s.policy.MaxSeries {
@@ -124,8 +132,10 @@ func (s *Store) seriesFor(d *driver.MetricDatum, origin Origin) *series {
 	return ser
 }
 
-func (p *Policy) emptySeries(dims map[string]string) *series {
-	return &series{dims: maps.Clone(dims), tiers: make([]tier, len(p.Tiers))}
+func (p *Policy) emptySeries(namespace string, dims map[string]string) *series {
+	rules := p.tiersOf(namespace)
+
+	return &series{dims: maps.Clone(dims), rules: rules, tiers: make([]tier, len(rules))}
 }
 
 // bucketAt returns the bucket that starts at at, created when it is new. The
@@ -162,7 +172,7 @@ func (s *Store) roll(ser *series, now time.Time) bool {
 		for ; due < len(bs); due++ {
 			b := &bs[due]
 
-			to, at, ok := s.policy.place(b.at, now)
+			to, at, ok := place(ser.rules, b.at, now)
 			if ok && to <= i {
 				break
 			}
@@ -181,14 +191,17 @@ func (s *Store) roll(ser *series, now time.Time) bool {
 	return moved
 }
 
-func (ser *series) empty() bool {
+func (ser *series) empty() bool { return ser.newest() == nil }
+
+// newest returns the bucket with the newest data, or nil without any.
+func (ser *series) newest() *bucket {
 	for _, bs := range ser.tiers {
 		if len(bs) > 0 {
-			return false
+			return &bs[len(bs)-1]
 		}
 	}
 
-	return true
+	return nil
 }
 
 // Query returns the buckets of k that start in [from, to), oldest first. Data
@@ -211,7 +224,7 @@ func (s *Store) Query(k SeriesKey, from, to time.Time, period time.Duration) []d
 	var out []driver.MetricDatum
 
 	for t, bs := range slices.Backward(ser.tiers) {
-		if s.policy.Tiers[t].Resolution > period {
+		if ser.rules[t].Resolution > period {
 			continue
 		}
 
@@ -225,10 +238,10 @@ func (s *Store) Query(k SeriesKey, from, to time.Time, period time.Duration) []d
 	return out
 }
 
-// Align rounds the start of a query down to the resolution data of that age is
-// kept at, so the query sees the whole of its first bucket.
-func (s *Store) Align(from time.Time) time.Time {
-	_, start, _ := s.policy.place(from, s.clock.Now())
+// Align rounds the start of a query of a namespace down to the resolution data
+// of that age is kept at, so the query sees the whole of its first bucket.
+func (s *Store) Align(namespace string, from time.Time) time.Time {
+	_, start, _ := place(s.policy.tiersOf(namespace), from, s.clock.Now())
 
 	return start
 }
@@ -245,7 +258,11 @@ func (s *Store) Match(namespace, name string, dims map[string]string) []Series {
 
 	for k, ser := range s.series {
 		if (namespace == "" || k.Namespace == namespace) && (name == "" || k.Name == name) && hasDims(ser.dims, dims) && s.settle(k, now) {
-			out = append(out, Series{Key: k, Dimensions: maps.Clone(ser.dims), Received: ser.received})
+			b := ser.newest()
+
+			out = append(out, Series{
+				Key: k, Dimensions: maps.Clone(ser.dims), Received: ser.received, Newest: b.time(), Unit: b.unit,
+			})
 		}
 	}
 
@@ -270,6 +287,18 @@ func (s *Store) settle(k SeriesKey, now time.Time) bool {
 	}
 
 	return true
+}
+
+// Delete removes a series.
+func (s *Store) Delete(k SeriesKey) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if _, ok := s.series[k]; ok {
+		delete(s.series, k)
+
+		s.gen++
+	}
 }
 
 // Compact applies the retention to every series, also those nothing writes or
