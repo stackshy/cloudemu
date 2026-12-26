@@ -294,7 +294,7 @@ func (m *Mock) MoveLog(_ context.Context, groupID, logID, targetGroupID string) 
 	if targetGroupID == groupID {
 		out := rec.Log.Clone()
 
-		return &out, nil
+		return out, nil
 	}
 
 	if _, taken := m.logByName(targetGroupID, rec.Log.DisplayName); taken {
@@ -309,7 +309,7 @@ func (m *Mock) MoveLog(_ context.Context, groupID, logID, targetGroupID string) 
 
 	out := rec.Log.Clone()
 
-	return &out, nil
+	return out, nil
 }
 
 // DeleteLog deletes a log and the entries ingested into it, and
@@ -329,7 +329,7 @@ func (m *Mock) DeleteLog(_ context.Context, groupID, logID string) (*Log, error)
 
 	out := rec.Log.Clone()
 
-	return &out, nil
+	return out, nil
 }
 
 // findLog resolves a log by OCID and checks it belongs to the named group.

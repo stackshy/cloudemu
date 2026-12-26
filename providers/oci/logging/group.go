@@ -166,7 +166,7 @@ func (m *Mock) DeleteGroup(_ context.Context, id string) (*LogGroup, error) {
 
 	out := g.Clone()
 
-	return &out, nil
+	return out, nil
 }
 
 // MoveGroup moves a log group and its logs to another compartment.

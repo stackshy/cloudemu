@@ -20,6 +20,7 @@ import (
 	"sync"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/features/intercept"
 )
 
 // PathPrefix is the URL segment that namespaces every cluster's data plane.
@@ -61,6 +62,9 @@ type APIServer struct {
 	// clusters into the multi-node first-fit scheduler.
 	nodeCount int
 
+	// chain runs the interceptors around the engine calls (see intercept.go).
+	chain *intercept.Chain
+
 	// restoreHooks run after Restore has installed the snapshot (see OnRestore).
 	restoreHooks []func()
 }
@@ -73,9 +77,12 @@ func (s *APIServer) OnRestore(fn func()) {
 	s.mu.Unlock()
 }
 
-// NewAPIServer returns an empty APIServer with no registered clusters.
+// NewAPIServer returns an empty APIServer with no registered clusters. The
+// interceptors of opts run around every Do, Watch, Exec and Discovery.
 func NewAPIServer(opts ...config.Option) *APIServer {
-	return &APIServer{clusters: make(map[string]*ClusterState), clock: config.NewOptions(opts...).Clock}
+	o := config.NewOptions(opts...)
+
+	return &APIServer{clusters: make(map[string]*ClusterState), clock: o.Clock, chain: intercept.New(o, interceptName)}
 }
 
 // SetClock sets the clock handed to ClusterStates registered from now on. Wire
@@ -148,6 +155,8 @@ func (s *APIServer) SetNodeCount(n int) {
 // part does work. It returns true when any cluster actually changed this tick, so
 // the serve ticker can mark persistence state dirty only on a real change.
 // ctx carries the tick's write scope.
+//
+//cloudemu:nointercept the ticker's own work, not a caller's request
 func (s *APIServer) TickAll(ctx context.Context) bool {
 	s.mu.RLock()
 

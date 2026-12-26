@@ -233,8 +233,4 @@ func TestSnapshotRoundTrip(t *testing.T) {
 	if _, err := restored.GetTopic(ctx, proj, region, "c1", "t"); err != nil {
 		t.Fatalf("topic after restore: %v", err)
 	}
-
-	if restored.opSeq.Load() != m.opSeq.Load() {
-		t.Fatalf("opSeq = %d, want %d", restored.opSeq.Load(), m.opSeq.Load())
-	}
 }

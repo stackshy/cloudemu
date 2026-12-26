@@ -31,6 +31,8 @@ func factoryFiles() []string {
 // Mock method is a method of the generated API, lifecycle plumbing, or
 // marked //cloudemu:nointercept with a reason. No field of a factory's
 // Provider or GlobalServices holds the Mock of a package that has an API.
+// The Kubernetes engine has no generated API: its context-first methods run
+// the chain themselves.
 func TestGuardEveryDriverCallIsIntercepted(t *testing.T) {
 	s := repo(t)
 
@@ -57,6 +59,8 @@ func TestGuardEveryDriverCallIsIntercepted(t *testing.T) {
 			st.pos, st.key))
 	}
 
+	problems = append(problems, engineProblems(t, s)...)
+
 	slices.Sort(problems)
 
 	for _, p := range problems {
@@ -64,12 +68,102 @@ func TestGuardEveryDriverCallIsIntercepted(t *testing.T) {
 	}
 }
 
+const (
+	engineDir  = "providers/kubernetes"
+	engineName = "APIServer"
+)
+
+// engineProblems returns the exported context-first methods of the Kubernetes
+// engine that neither run its interceptor chain nor are lifecycle plumbing or
+// marked //cloudemu:nointercept.
+func engineProblems(t *testing.T, s *source) []string {
+	t.Helper()
+
+	markers, err := driverscan.MethodMarkers(filepath.Join(s.root, filepath.FromSlash(engineDir)))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	marked := map[string]bool{}
+
+	for _, m := range markers {
+		if m.Recv == engineName && m.Kind == driverscan.MarkerNoIntercept && m.Arg != "" {
+			marked[m.Method] = true
+		}
+	}
+
+	var (
+		out     []string
+		onChain int
+	)
+
+	for _, rel := range s.filesWith(t, prodFiles(s.files, []string{engineDir + "/"}), "*"+engineName+")") {
+		f, err := s.parse(rel)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		for _, d := range f.Decls {
+			fn, ok := d.(*ast.FuncDecl)
+			if !ok || !engineCall(fn) || driverscan.LifecycleMethod(fn.Name.Name) || marked[fn.Name.Name] {
+				continue
+			}
+
+			if usesChain(fn.Body) {
+				onChain++
+				continue
+			}
+
+			out = append(out, fmt.Sprintf("%s: %s.%s does not run the interceptor chain: add it to intercept.go, "+
+				"or mark it //cloudemu:nointercept <reason>", rel, engineName, fn.Name.Name))
+		}
+	}
+
+	if onChain == 0 {
+		out = append(out, engineDir+": no "+engineName+" method runs the interceptor chain")
+	}
+
+	return out
+}
+
+// engineCall reports an exported APIServer method whose first parameter is a
+// context.Context.
+func engineCall(fn *ast.FuncDecl) bool {
+	if fn.Recv == nil || !fn.Name.IsExported() || recvType(fn.Recv.List[0].Type) != engineName || len(fn.Type.Params.List) == 0 {
+		return false
+	}
+
+	sel, ok := fn.Type.Params.List[0].Type.(*ast.SelectorExpr)
+
+	return ok && sel.Sel.Name == "Context"
+}
+
+// usesChain reports whether body passes the receiver's chain to a call.
+func usesChain(body *ast.BlockStmt) bool {
+	found := false
+
+	ast.Inspect(body, func(n ast.Node) bool {
+		if call, ok := n.(*ast.CallExpr); ok {
+			found = found || slices.ContainsFunc(call.Args, func(arg ast.Expr) bool {
+				sel, ok := arg.(*ast.SelectorExpr)
+
+				return ok && sel.Sel.Name == "chain"
+			})
+		}
+
+		return !found
+	})
+
+	return found
+}
+
 func TestEveryDriverCallIsInterceptedFixtures(t *testing.T) {
 	checkFixtures(t, "intercept", mockFieldSites(repo(t).root))
 }
 
 // mockDirs returns the package directories of the cloud providers that
-// declare a Mock. The Kubernetes engine joins the rule when it gets its API.
+// declare a Mock. TestGuardEveryDriverCallIsIntercepted checks the Kubernetes
+// engine, which has no Mock, on its own.
 func mockDirs(t *testing.T, s *source) []string {
 	t.Helper()
 

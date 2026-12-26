@@ -1,1 +1,1 @@
-go vet ./providers/gcp/... ./server/gcp/... ./providers/oci/logging ./server/wire/gcprest
+go vet ./providers/gcp/... ./server/gcp/... ./providers/oci/... ./server/oci/... ./server/wire/gcprest ./providers/kubernetes ./server/kubernetes ./server/serverkit ./internal/archguard ./persist ./cmd/cloudemu
