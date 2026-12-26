@@ -26,10 +26,10 @@ import (
 const (
 	maxBodyBytes = 1 << 20
 
-	saUniqueIDDigits = 21 // real GCP service-account uniqueIds are 21-digit numerics
-	keyValidityYears = 10 // X.509 certificate validity window
-	// neverExpireTime is the validBeforeTime Google assigns to user-managed
-	// service account keys created without an expiry policy.
+	saUniqueIDDigits       = 21 // real GCP service-account uniqueIds are 21-digit numerics
+	systemKeyValidityYears = 10 // Google-managed key validity window
+	// neverExpireTime is the end of validity of a user-managed key: without an
+	// expiry policy these keys never expire.
 	neverExpireTime = "9999-12-31T23:59:59Z"
 	decimalBase     = 10 // base for the uniqueId digit-range math
 
@@ -717,6 +717,7 @@ func (h *Handler) keyJSON(project, email string, k *iamdriver.AccessKeyInfo, pri
 
 	out.KeyType = keyTypeOf(k.SecretAccessKey)
 	out.KeyAlgorithm = keyAlgorithmOf(k.SecretAccessKey)
+	out.ValidBeforeTime = keyValidBefore(out.KeyType, out.ValidAfterTime)
 
 	return out
 }
@@ -967,13 +968,12 @@ func toKeyJSON(project, email, keyID, private, createdAt string, disabled bool) 
 	out := serviceAccountKey{
 		Name: "projects/" + project + "/serviceAccounts/" + email +
 			"/keys/" + keyID,
-		PrivateKeyType:  privateKeyTypeJSON,
-		KeyAlgorithm:    keyAlgRSA2048,
-		PrivateKeyData:  private,
-		ValidAfterTime:  validAfter,
-		ValidBeforeTime: neverExpireTime,
-		KeyOrigin:       "GOOGLE_PROVIDED",
-		Disabled:        disabled,
+		PrivateKeyType: privateKeyTypeJSON,
+		KeyAlgorithm:   keyAlgRSA2048,
+		PrivateKeyData: private,
+		ValidAfterTime: validAfter,
+		KeyOrigin:      "GOOGLE_PROVIDED",
+		Disabled:       disabled,
 	}
 
 	if disabled {
@@ -981,6 +981,21 @@ func toKeyJSON(project, email, keyID, private, createdAt string, disabled bool) 
 	}
 
 	return out
+}
+
+// keyValidBefore returns the end of validity of a key of keyType that is valid
+// from validAfter. Google rotates its own keys, so only those have an end.
+func keyValidBefore(keyType, validAfter string) string {
+	if keyType != keyTypeSystemManaged {
+		return neverExpireTime
+	}
+
+	start, err := time.Parse(time.RFC3339, validAfter)
+	if err != nil {
+		return validAfter
+	}
+
+	return start.AddDate(systemKeyValidityYears, 0, 0).UTC().Format(time.RFC3339)
 }
 
 // clientID is the OAuth2 client id of the account, its uniqueId.

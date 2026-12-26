@@ -2,12 +2,15 @@ package iam_test
 
 import (
 	"context"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"regexp"
 	"testing"
+	"time"
 
 	"google.golang.org/api/googleapi"
 	iamv1 "google.golang.org/api/iam/v1"
@@ -609,6 +612,58 @@ func assertSameKeys(t *testing.T, what string, want, got map[string]bool) {
 	for k := range want {
 		if !got[k] {
 			t.Fatalf("%s: %q missing from paged union", what, k)
+		}
+	}
+}
+
+// TestSDKGCPIAMKeyExpiryMatchesCertificate pins that a key's validBeforeTime is
+// the end of its certificate, and that only user-managed keys never expire.
+func TestSDKGCPIAMKeyExpiryMatchesCertificate(t *testing.T) {
+	svc := newSDKService(t)
+	sa := newSA(t, svc, "expiry-sa")
+
+	if _, err := svc.Projects.ServiceAccounts.Keys.Create(sa.Name, &iamv1.CreateServiceAccountKeyRequest{}).Do(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Signing creates the Google-managed key.
+	if _, err := svc.Projects.ServiceAccounts.SignBlob(sa.Name, &iamv1.SignBlobRequest{BytesToSign: "aGk="}).Do(); err != nil {
+		t.Fatal(err)
+	}
+
+	list, err := svc.Projects.ServiceAccounts.Keys.List(sa.Name).Do()
+	if err != nil || len(list.Keys) != 2 {
+		t.Fatalf("list keys = %+v, %v, want 2 keys", list, err)
+	}
+
+	for _, k := range list.Keys {
+		neverExpires := k.ValidBeforeTime == "9999-12-31T23:59:59Z"
+		if neverExpires != (k.KeyType == "USER_MANAGED") {
+			t.Errorf("%s key validBeforeTime = %q", k.KeyType, k.ValidBeforeTime)
+		}
+
+		got, err := svc.Projects.ServiceAccounts.Keys.Get(k.Name).PublicKeyType("TYPE_X509_PEM_FILE").Do()
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		raw, err := base64.StdEncoding.DecodeString(got.PublicKeyData)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		block, _ := pem.Decode(raw)
+		if block == nil {
+			t.Fatalf("publicKeyData is not PEM: %q", raw)
+		}
+
+		cert, err := x509.ParseCertificate(block.Bytes)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if end := cert.NotAfter.UTC().Format(time.RFC3339); end != k.ValidBeforeTime {
+			t.Errorf("%s certificate ends %s, validBeforeTime %s", k.KeyType, end, k.ValidBeforeTime)
 		}
 	}
 }
