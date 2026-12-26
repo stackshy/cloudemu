@@ -1835,6 +1835,10 @@
       {
         "name": "PurgeResourceGroup",
         "doc": "PurgeResourceGroup deletes every deployment of a resource group."
+      },
+      {
+        "name": "WhatIf",
+        "doc": "WhatIf predicts what a deployment would change, without changing"
       }
     ],
     "optionalCapabilities": [
