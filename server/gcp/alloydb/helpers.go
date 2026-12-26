@@ -40,20 +40,8 @@ func writeError(w http.ResponseWriter, status int, gcpStatus, msg string) {
 
 // writeCErr maps a CloudEmu canonical error to the matching GCP HTTP status.
 func writeCErr(w http.ResponseWriter, err error) {
-	msg := cerrors.Message(err)
-
-	switch {
-	case cerrors.IsNotFound(err):
-		writeError(w, http.StatusNotFound, "NOT_FOUND", msg)
-	case cerrors.IsAlreadyExists(err):
-		writeError(w, http.StatusConflict, "ALREADY_EXISTS", msg)
-	case cerrors.IsInvalidArgument(err):
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", msg)
-	case cerrors.IsFailedPrecondition(err):
-		writeError(w, http.StatusBadRequest, "FAILED_PRECONDITION", msg)
-	default:
-		writeError(w, http.StatusInternalServerError, "INTERNAL", msg)
-	}
+	e := gcprest.RPCErrors().Resolve(err)
+	writeError(w, e.HTTP, e.Status, cerrors.Message(err))
 }
 
 // decodeJSON reads a JSON request body into v; writes a 400 and returns false

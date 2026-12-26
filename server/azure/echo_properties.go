@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/providers/azure/armoverlay"
+	azureprovider "github.com/stackshy/cloudemu/v2/providers/azure"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -38,7 +38,7 @@ type PropertyStore interface {
 // in-memory one.
 func newPropertyOverlay(store PropertyStore) *propertyOverlay {
 	if store == nil {
-		store = armoverlay.New(nil)
+		store = azureprovider.NewPropertyOverlay()
 	}
 
 	return &propertyOverlay{store: store}

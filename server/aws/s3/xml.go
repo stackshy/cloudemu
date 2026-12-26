@@ -2,13 +2,6 @@ package s3
 
 import "encoding/xml"
 
-// errorXML is the XML error response format used by S3.
-type errorXML struct {
-	XMLName xml.Name `xml:"Error"`
-	Code    string   `xml:"Code"`
-	Message string   `xml:"Message"`
-}
-
 // listAllMyBucketsResult is the XML response for ListBuckets.
 type listAllMyBucketsResult struct {
 	XMLName xml.Name    `xml:"ListAllMyBucketsResult"`

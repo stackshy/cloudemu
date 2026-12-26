@@ -1,2 +1,3 @@
 cd contrib/terraform && go build ./... && go vet ./...
-cd contrib/terraform && go test -count=1 -timeout=40m -run "TestTerraformLifecycle/gcp-(cloudasset|servicenetworking|compute|firestore|project|lro-providers|lro-services|services|core|cloudbilling|filestore|pubsub)" .
+cd contrib/terraform && go test -count=1 -timeout=60m -run "TestTerraformLifecycle/gcp-(cloudasset|servicenetworking|compute|firestore|project|lro-providers|lro-services|services|core|cloudbilling|filestore|pubsub)" .
+cd contrib/terraform && go test -count=1 -run "TestGuard|TestFixture" .

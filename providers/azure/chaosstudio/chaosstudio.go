@@ -31,13 +31,10 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/services/chaosstudio/driver"
 )
 
 const (
-	// providerNamespace is the ARM provider namespace.
-	providerNamespace = "Microsoft.Chaos"
-	// resourceType is the ARM resource type segment.
-	resourceType = "experiments"
 	// stateSucceeded is the terminal provisioning state a synchronous ARM PUT
 	// reaches immediately.
 	stateSucceeded = "Succeeded"
@@ -47,62 +44,10 @@ const (
 // create omits them, so the wire response always carries a valid JSON array.
 func emptyArray() json.RawMessage { return json.RawMessage("[]") }
 
-// UserAssignedValue is the pair of ids Azure mints for a user-assigned identity
-// once it is attached to a resource.
-type UserAssignedValue struct {
-	PrincipalID string `json:"principalId"`
-	ClientID    string `json:"clientId"`
-}
-
-// Identity is a managed identity attached to an experiment. Type is one of
-// SystemAssigned, UserAssigned or "SystemAssigned,UserAssigned". PrincipalID and
-// TenantID are populated only for a system-assigned identity.
-type Identity struct {
-	Type         string                       `json:"type"`
-	PrincipalID  string                       `json:"principalId,omitempty"`
-	TenantID     string                       `json:"tenantId,omitempty"`
-	UserAssigned map[string]UserAssignedValue `json:"userAssignedIdentities,omitempty"`
-}
-
-// Experiment is a stored Microsoft.Chaos/experiments resource. Subscription,
-// ResourceGroup and Name preserve the caller's casing; the computed fields are
-// minted at create and never regenerated on a read. Selectors and Steps are held
-// verbatim as raw JSON so the nested blocks round-trip exactly.
-type Experiment struct {
-	Subscription  string            `json:"subscription"`
-	ResourceGroup string            `json:"resourceGroup"`
-	Name          string            `json:"name"`
-	Location      string            `json:"location"`
-	Tags          map[string]string `json:"tags,omitempty"`
-	Identity      *Identity         `json:"identity,omitempty"`
-
-	// Writable properties, carried verbatim as raw JSON arrays.
-	Selectors json.RawMessage `json:"selectors,omitempty"`
-	Steps     json.RawMessage `json:"steps,omitempty"`
-
-	// Computed, stable field.
-	ProvisioningState string `json:"provisioningState"`
-}
-
-// ARMID returns the fully-qualified ARM resource id.
-func (s *Experiment) ARMID() string {
-	return idgen.AzureID(s.Subscription, s.ResourceGroup, providerNamespace, resourceType, s.Name)
-}
-
-// Input carries the mutable fields of a create/update request. A nil pointer or
-// nil raw message means "not supplied" (preserve existing), so a PATCH overlays
-// only what it names.
-type Input struct {
-	Tags      map[string]string
-	Identity  *Identity
-	Selectors json.RawMessage
-	Steps     json.RawMessage
-}
-
 // Mock is the in-memory backend for experiment resources.
 type Mock struct {
 	mu    sync.RWMutex
-	store *memstore.Store[*Experiment]
+	store *memstore.Store[*driver.Experiment]
 
 	// tenantID is the single AAD tenant this estate belongs to; every
 	// system-assigned identity reports it. Deterministic, so it survives a
@@ -113,23 +58,23 @@ type Mock struct {
 // New creates an empty experiment mock.
 func New(_ *config.Options) *Mock {
 	return &Mock{
-		store:    memstore.New[*Experiment](),
+		store:    memstore.New[*driver.Experiment](),
 		tenantID: idgen.SyntheticGUID("cloudemu/azure/tenant"),
 	}
 }
 
 // key is the case-insensitive store key for a resource.
 func key(sub, rg, name string) string {
-	return strings.ToLower(idgen.AzureID(sub, rg, providerNamespace, resourceType, name))
+	return strings.ToLower(idgen.AzureID(sub, rg, driver.ProviderNamespace, driver.ResourceType, name))
 }
 
 // CreateOrUpdate creates a new experiment or updates an existing one. The
 // computed fields (identity ids) are minted deterministically so they stay
 // stable across updates. Location is immutable and preserved on update. It
 // returns the stored resource and whether it was newly created.
-func (m *Mock) CreateOrUpdate(_ context.Context, sub, rg, name, location string, in *Input) (Experiment, bool, error) {
+func (m *Mock) CreateOrUpdate(_ context.Context, sub, rg, name, location string, in *driver.Input) (driver.Experiment, bool, error) {
 	if err := validate(sub, rg, name); err != nil {
-		return Experiment{}, false, err
+		return driver.Experiment{}, false, err
 	}
 
 	m.mu.Lock()
@@ -140,7 +85,7 @@ func (m *Mock) CreateOrUpdate(_ context.Context, sub, rg, name, location string,
 	existing, existed := m.store.Get(k)
 	created := !existed
 
-	var s Experiment
+	var s driver.Experiment
 	if existed {
 		s = *existing
 	} else {
@@ -164,8 +109,8 @@ func (m *Mock) CreateOrUpdate(_ context.Context, sub, rg, name, location string,
 
 // newExperiment seeds a fresh resource with its immutable identity, location and
 // empty (but valid) required arrays.
-func newExperiment(sub, rg, name, location string) Experiment {
-	return Experiment{
+func newExperiment(sub, rg, name, location string) driver.Experiment {
+	return driver.Experiment{
 		Subscription:      sub,
 		ResourceGroup:     rg,
 		Name:              name,
@@ -177,13 +122,13 @@ func newExperiment(sub, rg, name, location string) Experiment {
 }
 
 // Get returns the resource, or a NotFound error.
-func (m *Mock) Get(_ context.Context, sub, rg, name string) (Experiment, error) {
+func (m *Mock) Get(_ context.Context, sub, rg, name string) (driver.Experiment, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	s, ok := m.store.Get(key(sub, rg, name))
 	if !ok {
-		return Experiment{}, cerrors.Newf(cerrors.NotFound, "chaos experiment %q not found", name)
+		return driver.Experiment{}, cerrors.Newf(cerrors.NotFound, "chaos experiment %q not found", name)
 	}
 
 	return clone(s), nil
@@ -198,22 +143,22 @@ func (m *Mock) Delete(_ context.Context, sub, rg, name string) (bool, error) {
 }
 
 // ListByResourceGroup returns every resource in the group, sorted by name.
-func (m *Mock) ListByResourceGroup(_ context.Context, sub, rg string) ([]Experiment, error) {
-	return m.filter(func(s *Experiment) bool {
+func (m *Mock) ListByResourceGroup(_ context.Context, sub, rg string) ([]driver.Experiment, error) {
+	return m.filter(func(s *driver.Experiment) bool {
 		return strings.EqualFold(s.Subscription, sub) && strings.EqualFold(s.ResourceGroup, rg)
 	}), nil
 }
 
 // ListBySubscription returns every resource in the subscription, sorted by name.
-func (m *Mock) ListBySubscription(_ context.Context, sub string) ([]Experiment, error) {
-	return m.filter(func(s *Experiment) bool {
+func (m *Mock) ListBySubscription(_ context.Context, sub string) ([]driver.Experiment, error) {
+	return m.filter(func(s *driver.Experiment) bool {
 		return strings.EqualFold(s.Subscription, sub)
 	}), nil
 }
 
 // DiscoverExperiments returns every stored resource, for the inventory walk.
-func (m *Mock) DiscoverExperiments(_ context.Context) ([]Experiment, error) {
-	return m.filter(func(*Experiment) bool { return true }), nil
+func (m *Mock) DiscoverExperiments(_ context.Context) ([]driver.Experiment, error) {
+	return m.filter(func(*driver.Experiment) bool { return true }), nil
 }
 
 // PurgeResourceGroup deletes every experiment under sub/rg, so a resource-group
@@ -232,11 +177,11 @@ func (m *Mock) PurgeResourceGroup(_ context.Context, sub, rg string) error {
 }
 
 // filter returns the resources matching pred, sorted by name for a stable order.
-func (m *Mock) filter(pred func(*Experiment) bool) []Experiment {
+func (m *Mock) filter(pred func(*driver.Experiment) bool) []driver.Experiment {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	var out []Experiment
+	var out []driver.Experiment
 
 	for _, s := range m.store.All() {
 		if pred(s) {
@@ -252,7 +197,7 @@ func (m *Mock) filter(pred func(*Experiment) bool) []Experiment {
 // applyInput overlays the mutable request fields onto s, leaving the computed
 // field and the immutable location untouched. A nil pointer / nil raw message
 // means "not supplied": the stored value is preserved.
-func applyInput(s *Experiment, in *Input) {
+func applyInput(s *driver.Experiment, in *driver.Input) {
 	if in.Tags != nil {
 		s.Tags = maps.Clone(in.Tags)
 	}
@@ -269,23 +214,23 @@ func applyInput(s *Experiment, in *Input) {
 // resolveIdentity normalizes an incoming managed identity, synthesizing the
 // deterministic ids Azure mints on assignment. A nil or "None" identity resolves
 // to nil.
-func (m *Mock) resolveIdentity(in *Identity, sub, rg, name string) *Identity {
+func (m *Mock) resolveIdentity(in *driver.Identity, sub, rg, name string) *driver.Identity {
 	if in == nil || in.Type == "" || strings.EqualFold(in.Type, "None") {
 		return nil
 	}
 
-	out := &Identity{Type: in.Type}
+	out := &driver.Identity{Type: in.Type}
 
 	if strings.Contains(strings.ToLower(in.Type), "systemassigned") {
-		id := strings.ToLower(idgen.AzureID(sub, rg, providerNamespace, resourceType, name))
+		id := strings.ToLower(idgen.AzureID(sub, rg, driver.ProviderNamespace, driver.ResourceType, name))
 		out.PrincipalID = idgen.SyntheticGUID("principal/" + id)
 		out.TenantID = m.tenantID
 	}
 
 	if len(in.UserAssigned) > 0 {
-		out.UserAssigned = make(map[string]UserAssignedValue, len(in.UserAssigned))
+		out.UserAssigned = make(map[string]driver.UserAssignedValue, len(in.UserAssigned))
 		for id := range in.UserAssigned {
-			out.UserAssigned[id] = UserAssignedValue{
+			out.UserAssigned[id] = driver.UserAssignedValue{
 				PrincipalID: idgen.SyntheticGUID("ua-principal/" + strings.ToLower(id)),
 				ClientID:    idgen.SyntheticGUID("ua-client/" + strings.ToLower(id)),
 			}
@@ -310,7 +255,7 @@ func validate(sub, rg, name string) error {
 }
 
 // clone deep-copies a stored resource so callers never alias the backing store.
-func clone(s *Experiment) Experiment {
+func clone(s *driver.Experiment) driver.Experiment {
 	out := *s
 	out.Tags = maps.Clone(s.Tags)
 	out.Selectors = cloneRaw(s.Selectors)

@@ -1,0 +1,145 @@
+[codes]
+## NotFound
+status: 404
+Content-Type: application/json
+
+{
+  "code": "CLUSTERS-MGMT-404",
+  "href": "/api/clusters_mgmt/v1/errors/404",
+  "id": "404",
+  "kind": "Error",
+  "reason": "golden \"msg\" & <tag>"
+}
+
+## AlreadyExists
+status: 409
+Content-Type: application/json
+
+{
+  "code": "CLUSTERS-MGMT-409",
+  "href": "/api/clusters_mgmt/v1/errors/409",
+  "id": "409",
+  "kind": "Error",
+  "reason": "golden \"msg\" & <tag>"
+}
+
+## InvalidArgument
+status: 400
+Content-Type: application/json
+
+{
+  "code": "CLUSTERS-MGMT-400",
+  "href": "/api/clusters_mgmt/v1/errors/400",
+  "id": "400",
+  "kind": "Error",
+  "reason": "golden \"msg\" & <tag>"
+}
+
+## FailedPrecondition
+status: 409
+Content-Type: application/json
+
+{
+  "code": "CLUSTERS-MGMT-409",
+  "href": "/api/clusters_mgmt/v1/errors/409",
+  "id": "409",
+  "kind": "Error",
+  "reason": "golden \"msg\" & <tag>"
+}
+
+## PermissionDenied
+status: 403
+Content-Type: application/json
+
+{
+  "code": "CLUSTERS-MGMT-403",
+  "href": "/api/clusters_mgmt/v1/errors/403",
+  "id": "403",
+  "kind": "Error",
+  "reason": "golden \"msg\" & <tag>"
+}
+
+## Throttled
+status: 429
+Content-Type: application/json
+
+{
+  "code": "CLUSTERS-MGMT-429",
+  "href": "/api/clusters_mgmt/v1/errors/429",
+  "id": "429",
+  "kind": "Error",
+  "reason": "golden \"msg\" & <tag>"
+}
+
+## Internal
+status: 500
+Content-Type: application/json
+
+{
+  "code": "CLUSTERS-MGMT-500",
+  "href": "/api/clusters_mgmt/v1/errors/500",
+  "id": "500",
+  "kind": "Error",
+  "reason": "golden \"msg\" & <tag>"
+}
+
+## Unimplemented
+status: 501
+Content-Type: application/json
+
+{
+  "code": "CLUSTERS-MGMT-501",
+  "href": "/api/clusters_mgmt/v1/errors/501",
+  "id": "501",
+  "kind": "Error",
+  "reason": "golden \"msg\" & <tag>"
+}
+
+## ResourceExhausted
+status: 403
+Content-Type: application/json
+
+{
+  "code": "CLUSTERS-MGMT-403",
+  "href": "/api/clusters_mgmt/v1/errors/403",
+  "id": "403",
+  "kind": "Error",
+  "reason": "golden \"msg\" & <tag>"
+}
+
+## Unavailable
+status: 503
+Content-Type: application/json
+
+{
+  "code": "CLUSTERS-MGMT-503",
+  "href": "/api/clusters_mgmt/v1/errors/503",
+  "id": "503",
+  "kind": "Error",
+  "reason": "golden \"msg\" & <tag>"
+}
+
+## Unauthenticated
+status: 401
+Content-Type: application/json
+
+{
+  "code": "CLUSTERS-MGMT-401",
+  "href": "/api/clusters_mgmt/v1/errors/401",
+  "id": "401",
+  "kind": "Error",
+  "reason": "golden \"msg\" & <tag>"
+}
+
+## Aborted
+status: 409
+Content-Type: application/json
+
+{
+  "code": "CLUSTERS-MGMT-409",
+  "href": "/api/clusters_mgmt/v1/errors/409",
+  "id": "409",
+  "kind": "Error",
+  "reason": "golden \"msg\" & <tag>"
+}
+

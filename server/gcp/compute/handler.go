@@ -118,6 +118,8 @@ func isScopeResource(rp *gcprest.ResourcePath) bool {
 
 // ServeHTTP routes the parsed path to the matching operation.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	w = gcprest.Legacy(w)
+
 	if project, scope, ok := isScopeList(r.URL.Path); ok {
 		serveScopeList(w, r, project, scope)
 		return

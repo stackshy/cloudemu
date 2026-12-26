@@ -12,14 +12,14 @@ Content-Type: application/json
 }
 
 ## writeCErr AlreadyExists
-status: 500
+status: 409
 Content-Type: application/json
 
 {
   "error": {
-    "code": 500,
-    "message": "INTERNAL: golden \"msg\" & <tag>",
-    "status": "INTERNAL"
+    "code": 409,
+    "message": "ALREADY_EXISTS: golden \"msg\" & <tag>",
+    "status": "ALREADY_EXISTS"
   }
 }
 
@@ -36,38 +36,38 @@ Content-Type: application/json
 }
 
 ## writeCErr FailedPrecondition
-status: 500
+status: 400
 Content-Type: application/json
 
 {
   "error": {
-    "code": 500,
-    "message": "INTERNAL: golden \"msg\" & <tag>",
-    "status": "INTERNAL"
+    "code": 400,
+    "message": "FAILED_PRECONDITION: golden \"msg\" & <tag>",
+    "status": "FAILED_PRECONDITION"
   }
 }
 
 ## writeCErr PermissionDenied
-status: 500
+status: 403
 Content-Type: application/json
 
 {
   "error": {
-    "code": 500,
-    "message": "INTERNAL: golden \"msg\" & <tag>",
-    "status": "INTERNAL"
+    "code": 403,
+    "message": "PERMISSION_DENIED: golden \"msg\" & <tag>",
+    "status": "PERMISSION_DENIED"
   }
 }
 
 ## writeCErr Throttled
-status: 500
+status: 429
 Content-Type: application/json
 
 {
   "error": {
-    "code": 500,
-    "message": "INTERNAL: golden \"msg\" & <tag>",
-    "status": "INTERNAL"
+    "code": 429,
+    "message": "RESOURCE_EXHAUSTED: golden \"msg\" & <tag>",
+    "status": "RESOURCE_EXHAUSTED"
   }
 }
 
@@ -84,62 +84,62 @@ Content-Type: application/json
 }
 
 ## writeCErr Unimplemented
-status: 500
+status: 501
 Content-Type: application/json
 
 {
   "error": {
-    "code": 500,
-    "message": "INTERNAL: golden \"msg\" & <tag>",
-    "status": "INTERNAL"
+    "code": 501,
+    "message": "UNIMPLEMENTED: golden \"msg\" & <tag>",
+    "status": "UNIMPLEMENTED"
   }
 }
 
 ## writeCErr ResourceExhausted
-status: 500
+status: 429
 Content-Type: application/json
 
 {
   "error": {
-    "code": 500,
-    "message": "INTERNAL: golden \"msg\" & <tag>",
-    "status": "INTERNAL"
+    "code": 429,
+    "message": "RESOURCE_EXHAUSTED: golden \"msg\" & <tag>",
+    "status": "RESOURCE_EXHAUSTED"
   }
 }
 
 ## writeCErr Unavailable
-status: 500
+status: 503
 Content-Type: application/json
 
 {
   "error": {
-    "code": 500,
-    "message": "INTERNAL: golden \"msg\" & <tag>",
-    "status": "INTERNAL"
+    "code": 503,
+    "message": "UNAVAILABLE: golden \"msg\" & <tag>",
+    "status": "UNAVAILABLE"
   }
 }
 
 ## writeCErr Unauthenticated
-status: 500
+status: 401
 Content-Type: application/json
 
 {
   "error": {
-    "code": 500,
-    "message": "INTERNAL: golden \"msg\" & <tag>",
-    "status": "INTERNAL"
+    "code": 401,
+    "message": "UNAUTHENTICATED: golden \"msg\" & <tag>",
+    "status": "UNAUTHENTICATED"
   }
 }
 
 ## writeCErr Aborted
-status: 500
+status: 409
 Content-Type: application/json
 
 {
   "error": {
-    "code": 500,
-    "message": "INTERNAL: golden \"msg\" & <tag>",
-    "status": "INTERNAL"
+    "code": 409,
+    "message": "ABORTED: golden \"msg\" & <tag>",
+    "status": "ABORTED"
   }
 }
 

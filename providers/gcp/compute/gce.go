@@ -126,6 +126,9 @@ type instanceData struct {
 	// instance, so delete deprovisions it and console output is read from the
 	// engine rather than synthesized.
 	engineBacked bool
+	// bootScript is what the engine ran at launch, to run it again after a
+	// restore. Set only with an engine.
+	bootScript string
 	// LeasedIP is the subnet IP the instance holds under LeaseHolder, freed when
 	// the instance goes.
 	LeasedIP    string
@@ -413,6 +416,7 @@ func (m *Mock) RunInstances(ctx context.Context, cfg driver.InstanceConfig, coun
 
 			inst.PrivateIP = di.PrivateIP
 			inst.engineBacked = true
+			inst.bootScript = cfg.UserData
 		}
 
 		// Settle to Running on the record BEFORE publishing it to the store, so a

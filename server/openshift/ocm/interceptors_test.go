@@ -12,6 +12,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
+	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 	ocmserver "github.com/stackshy/cloudemu/v2/server/openshift/ocm"
 )
@@ -40,6 +41,13 @@ func (l *callLog) Intercept(ctx context.Context, c *config.Call, next func(conte
 	return next(ctx)
 }
 
+func (l *callLog) setDeny(operation string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	l.deny = operation
+}
+
 func (l *callLog) take() []string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -58,6 +66,10 @@ func TestOCMInterceptorsAcrossRegions(t *testing.T) {
 	log := &callLog{}
 	east := awsprovider.New(config.WithRegion("us-east-1"), config.WithInterceptors(log))
 	west := awsprovider.NewRegional(east.Globals(), config.WithRegion("us-west-2"), config.WithInterceptors(log))
+
+	k8s := kubernetes.NewAPIServer()
+	k8s.SetBaseURL("https://127.0.0.1:4570")
+	east.OCM.SetK8sAPI(k8s)
 
 	serve := func(p *awsprovider.Provider) string {
 		d := awsserver.DriversFrom(p)
@@ -99,13 +111,26 @@ func TestOCMInterceptorsAcrossRegions(t *testing.T) {
 
 	wantCalls("describe", "openshift ocm.GetCluster")
 
-	log.mu.Lock()
-	log.deny = "GetCluster"
-	log.mu.Unlock()
+	if got := do(t, http.MethodGet, eastURL+"/"+cluster.ID+"/credentials", ""); got.status != http.StatusOK {
+		t.Fatalf("credentials: %d %s", got.status, got.body)
+	}
+
+	wantCalls("credentials", "openshift ocm.Kubeconfig")
+
+	log.setDeny("GetCluster")
 
 	if got := do(t, http.MethodGet, westURL+"/"+cluster.ID, ""); got.status != http.StatusNotFound || !strings.Contains(got.body, "injected") {
 		t.Fatalf("describe with an injected NotFound: %d %s", got.status, got.body)
 	}
 
 	wantCalls("denied describe", "openshift ocm.GetCluster")
+
+	log.setDeny("Kubeconfig")
+
+	got := do(t, http.MethodGet, westURL+"/"+cluster.ID+"/credentials", "")
+	if got.status != http.StatusNotFound || !strings.Contains(got.body, "injected") {
+		t.Fatalf("credentials with an injected NotFound: %d %s", got.status, got.body)
+	}
+
+	wantCalls("denied credentials", "openshift ocm.Kubeconfig")
 }

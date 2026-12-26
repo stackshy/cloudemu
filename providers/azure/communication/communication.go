@@ -37,13 +37,10 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/services/communication/driver"
 )
 
 const (
-	// providerNamespace is the ARM provider namespace.
-	providerNamespace = "Microsoft.Communication"
-	// resourceType is the ARM resource type segment.
-	resourceType = "communicationServices"
 	// stateSucceeded is the terminal provisioning state a synchronous ARM PUT
 	// reaches immediately.
 	stateSucceeded = "Succeeded"
@@ -58,75 +55,10 @@ const (
 	defaultVersion = "1.0.0"
 )
 
-// UserAssignedValue is the pair of ids Azure mints for a user-assigned identity
-// once it is attached to a resource.
-type UserAssignedValue struct {
-	PrincipalID string `json:"principalId"`
-	ClientID    string `json:"clientId"`
-}
-
-// Identity is a managed identity attached to a communicationServices resource.
-// Type is one of SystemAssigned, UserAssigned or "SystemAssigned,UserAssigned".
-// PrincipalID and TenantID are populated only for a system-assigned identity.
-type Identity struct {
-	Type         string                       `json:"type"`
-	PrincipalID  string                       `json:"principalId,omitempty"`
-	TenantID     string                       `json:"tenantId,omitempty"`
-	UserAssigned map[string]UserAssignedValue `json:"userAssignedIdentities,omitempty"`
-}
-
-// Communication is a stored Microsoft.Communication/communicationServices
-// resource. Subscription, ResourceGroup and Name preserve the caller's casing;
-// the computed fields are minted at create and never regenerated on a read.
-type Communication struct {
-	Subscription  string            `json:"subscription"`
-	ResourceGroup string            `json:"resourceGroup"`
-	Name          string            `json:"name"`
-	Location      string            `json:"location"`
-	Tags          map[string]string `json:"tags,omitempty"`
-	Identity      *Identity         `json:"identity,omitempty"`
-
-	DataLocation      string   `json:"dataLocation"`
-	NotificationHubID string   `json:"notificationHubId,omitempty"`
-	LinkedDomains     []string `json:"linkedDomains,omitempty"`
-
-	HostName            string `json:"hostName"`
-	ImmutableResourceID string `json:"immutableResourceId"`
-	Version             string `json:"version"`
-	ProvisioningState   string `json:"provisioningState"`
-	PrimaryKey          string `json:"primaryKey"`
-	SecondaryKey        string `json:"secondaryKey"`
-}
-
-// ARMID returns the fully-qualified ARM resource id.
-func (s *Communication) ARMID() string {
-	return idgen.AzureID(s.Subscription, s.ResourceGroup, providerNamespace, resourceType, s.Name)
-}
-
-// PrimaryConnectionString is the connection string built from the primary key.
-func (s *Communication) PrimaryConnectionString() string {
-	return connectionString(s.HostName, s.PrimaryKey)
-}
-
-// SecondaryConnectionString is the connection string built from the secondary key.
-func (s *Communication) SecondaryConnectionString() string {
-	return connectionString(s.HostName, s.SecondaryKey)
-}
-
-// Input carries the mutable fields of a create/update request. DataLocation is
-// consumed only at create (it is immutable) and ignored on update.
-type Input struct {
-	Tags              map[string]string
-	Identity          *Identity
-	DataLocation      string
-	NotificationHubID string
-	LinkedDomains     []string
-}
-
 // Mock is the in-memory backend for communicationServices resources.
 type Mock struct {
 	mu    sync.RWMutex
-	store *memstore.Store[*Communication]
+	store *memstore.Store[*driver.Communication]
 
 	// tenantID is the single AAD tenant this estate belongs to; every
 	// system-assigned identity reports it. Deterministic, so it survives a
@@ -137,14 +69,14 @@ type Mock struct {
 // New creates an empty communicationServices mock.
 func New(_ *config.Options) *Mock {
 	return &Mock{
-		store:    memstore.New[*Communication](),
+		store:    memstore.New[*driver.Communication](),
 		tenantID: idgen.SyntheticGUID("cloudemu/azure/tenant"),
 	}
 }
 
 // key is the case-insensitive store key for a resource.
 func key(sub, rg, name string) string {
-	return strings.ToLower(idgen.AzureID(sub, rg, providerNamespace, resourceType, name))
+	return strings.ToLower(idgen.AzureID(sub, rg, driver.ProviderNamespace, driver.ResourceType, name))
 }
 
 // CreateOrUpdate creates a new communicationServices resource or updates an
@@ -153,9 +85,9 @@ func key(sub, rg, name string) string {
 // stay stable. Location is always "global" and dataLocation is immutable: both
 // are preserved on update. It returns the stored resource and whether it was
 // newly created.
-func (m *Mock) CreateOrUpdate(_ context.Context, sub, rg, name string, in *Input) (Communication, bool, error) {
+func (m *Mock) CreateOrUpdate(_ context.Context, sub, rg, name string, in *driver.Input) (driver.Communication, bool, error) {
 	if err := validate(sub, rg, name, in); err != nil {
-		return Communication{}, false, err
+		return driver.Communication{}, false, err
 	}
 
 	m.mu.Lock()
@@ -166,7 +98,7 @@ func (m *Mock) CreateOrUpdate(_ context.Context, sub, rg, name string, in *Input
 	existing, existed := m.store.Get(k)
 	created := !existed
 
-	s := Communication{Subscription: sub, ResourceGroup: rg, Name: name}
+	s := driver.Communication{Subscription: sub, ResourceGroup: rg, Name: name}
 	if existed {
 		s = *existing
 	} else {
@@ -187,13 +119,13 @@ func (m *Mock) CreateOrUpdate(_ context.Context, sub, rg, name string, in *Input
 }
 
 // Get returns the resource, or a NotFound error.
-func (m *Mock) Get(_ context.Context, sub, rg, name string) (Communication, error) {
+func (m *Mock) Get(_ context.Context, sub, rg, name string) (driver.Communication, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	s, ok := m.store.Get(key(sub, rg, name))
 	if !ok {
-		return Communication{}, cerrors.Newf(cerrors.NotFound, "communicationServices %q not found", name)
+		return driver.Communication{}, cerrors.Newf(cerrors.NotFound, "communicationServices %q not found", name)
 	}
 
 	return clone(s), nil
@@ -208,22 +140,22 @@ func (m *Mock) Delete(_ context.Context, sub, rg, name string) (bool, error) {
 }
 
 // ListByResourceGroup returns every resource in the group, sorted by name.
-func (m *Mock) ListByResourceGroup(_ context.Context, sub, rg string) ([]Communication, error) {
-	return m.filter(func(s *Communication) bool {
+func (m *Mock) ListByResourceGroup(_ context.Context, sub, rg string) ([]driver.Communication, error) {
+	return m.filter(func(s *driver.Communication) bool {
 		return strings.EqualFold(s.Subscription, sub) && strings.EqualFold(s.ResourceGroup, rg)
 	}), nil
 }
 
 // ListBySubscription returns every resource in the subscription, sorted by name.
-func (m *Mock) ListBySubscription(_ context.Context, sub string) ([]Communication, error) {
-	return m.filter(func(s *Communication) bool {
+func (m *Mock) ListBySubscription(_ context.Context, sub string) ([]driver.Communication, error) {
+	return m.filter(func(s *driver.Communication) bool {
 		return strings.EqualFold(s.Subscription, sub)
 	}), nil
 }
 
 // DiscoverCommunication returns every stored resource, for the inventory walk.
-func (m *Mock) DiscoverCommunication(_ context.Context) ([]Communication, error) {
-	return m.filter(func(*Communication) bool { return true }), nil
+func (m *Mock) DiscoverCommunication(_ context.Context) ([]driver.Communication, error) {
+	return m.filter(func(*driver.Communication) bool { return true }), nil
 }
 
 // PurgeResourceGroup deletes every communicationServices resource under sub/rg,
@@ -242,11 +174,11 @@ func (m *Mock) PurgeResourceGroup(_ context.Context, sub, rg string) error {
 }
 
 // filter returns the resources matching pred, sorted by name for a stable order.
-func (m *Mock) filter(pred func(*Communication) bool) []Communication {
+func (m *Mock) filter(pred func(*driver.Communication) bool) []driver.Communication {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	var out []Communication
+	var out []driver.Communication
 
 	for _, s := range m.store.All() {
 		if pred(s) {
@@ -261,15 +193,15 @@ func (m *Mock) filter(pred func(*Communication) bool) []Communication {
 
 // applyInput overlays the mutable request fields onto s, leaving the computed
 // fields and the immutable dataLocation untouched.
-func applyInput(s *Communication, in *Input) {
+func applyInput(s *driver.Communication, in *driver.Input) {
 	s.Tags = maps.Clone(in.Tags)
 	s.NotificationHubID = in.NotificationHubID
 	s.LinkedDomains = slices.Clone(in.LinkedDomains)
 }
 
 // mintComputed fills the stable, service-minted fields once, at create.
-func mintComputed(s *Communication, sub, rg, name string) {
-	id := strings.ToLower(idgen.AzureID(sub, rg, providerNamespace, resourceType, name))
+func mintComputed(s *driver.Communication, sub, rg, name string) {
+	id := strings.ToLower(idgen.AzureID(sub, rg, driver.ProviderNamespace, driver.ResourceType, name))
 	s.HostName = strings.ToLower(name) + "." + hostNameSuffix
 	s.ImmutableResourceID = idgen.SyntheticGUID("immutable/" + id)
 	s.Version = defaultVersion
@@ -281,23 +213,23 @@ func mintComputed(s *Communication, sub, rg, name string) {
 // resolveIdentity normalizes an incoming managed identity, synthesizing the
 // deterministic ids Azure mints on assignment. A nil or "None" identity resolves
 // to nil.
-func (m *Mock) resolveIdentity(in *Identity, sub, rg, name string) *Identity {
+func (m *Mock) resolveIdentity(in *driver.Identity, sub, rg, name string) *driver.Identity {
 	if in == nil || in.Type == "" || strings.EqualFold(in.Type, "None") {
 		return nil
 	}
 
-	out := &Identity{Type: in.Type}
+	out := &driver.Identity{Type: in.Type}
 
 	if strings.Contains(strings.ToLower(in.Type), "systemassigned") {
-		id := strings.ToLower(idgen.AzureID(sub, rg, providerNamespace, resourceType, name))
+		id := strings.ToLower(idgen.AzureID(sub, rg, driver.ProviderNamespace, driver.ResourceType, name))
 		out.PrincipalID = idgen.SyntheticGUID("principal/" + id)
 		out.TenantID = m.tenantID
 	}
 
 	if len(in.UserAssigned) > 0 {
-		out.UserAssigned = make(map[string]UserAssignedValue, len(in.UserAssigned))
+		out.UserAssigned = make(map[string]driver.UserAssignedValue, len(in.UserAssigned))
 		for id := range in.UserAssigned {
-			out.UserAssigned[id] = UserAssignedValue{
+			out.UserAssigned[id] = driver.UserAssignedValue{
 				PrincipalID: idgen.SyntheticGUID("ua-principal/" + strings.ToLower(id)),
 				ClientID:    idgen.SyntheticGUID("ua-client/" + strings.ToLower(id)),
 			}
@@ -305,13 +237,6 @@ func (m *Mock) resolveIdentity(in *Identity, sub, rg, name string) *Identity {
 	}
 
 	return out
-}
-
-// connectionString builds the Communication Services connection string for a
-// host and key, matching the real "endpoint=https://<host>/;accesskey=<key>"
-// shape.
-func connectionString(host, accessKey string) string {
-	return "endpoint=https://" + host + "/;accesskey=" + accessKey
 }
 
 // mintKey derives a stable, base64-encoded 32-byte access key from a seed, the
@@ -331,7 +256,7 @@ func mintKey(seed string) string {
 // validate rejects a create/update with missing required fields. dataLocation is
 // required: on create the client sends it; on update the merge carries the
 // immutable stored value forward.
-func validate(sub, rg, name string, in *Input) error {
+func validate(sub, rg, name string, in *driver.Input) error {
 	switch {
 	case sub == "":
 		return cerrors.New(cerrors.InvalidArgument, "subscription is required")
@@ -347,7 +272,7 @@ func validate(sub, rg, name string, in *Input) error {
 }
 
 // clone deep-copies a stored resource so callers never alias the backing store.
-func clone(s *Communication) Communication {
+func clone(s *driver.Communication) driver.Communication {
 	out := *s
 	out.Tags = maps.Clone(s.Tags)
 	out.LinkedDomains = slices.Clone(s.LinkedDomains)

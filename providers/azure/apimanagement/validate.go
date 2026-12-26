@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/apimanagement/driver"
 )
 
 const (
@@ -18,20 +19,6 @@ const (
 	// skuPremium is the only classic tier that can be deployed across
 	// availability zones.
 	skuPremium = "Premium"
-)
-
-// Sentinels the HTTP layer maps to APIM's specific ARM error codes. Each is
-// joined onto a canonical cerrors value, so cerrors.GetCode/Message still work.
-var (
-	// ErrNameNotAvailable: the service name (a global *.azure-api.net DNS
-	// label) is already used by another live service.
-	ErrNameNotAvailable = errors.New("api management service name not available")
-	// ErrSoftDeleted: the name belongs to a soft-deleted service that must be
-	// recovered (properties.restore) or purged first.
-	ErrSoftDeleted = errors.New("api management service is soft-deleted")
-	// ErrLocationMismatch: a PUT on an existing service names a different
-	// location, which is immutable.
-	ErrLocationMismatch = errors.New("api management service location is immutable")
 )
 
 // serviceNamePattern is Azure's service-name rule: starts with a letter, then
@@ -78,7 +65,7 @@ func canonicalSKU(name string) string {
 // validateCreate rejects a create/replace request with missing or malformed
 // required fields: the path identity, location, the SKU block, the zones and
 // the two publisher properties.
-func validateCreate(sub, rg, name, location string, in *ServiceInput) error {
+func validateCreate(sub, rg, name, location string, in *driver.ServiceInput) error {
 	switch {
 	case sub == "":
 		return invalid("subscription is required")

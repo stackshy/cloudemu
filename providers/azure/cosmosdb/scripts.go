@@ -4,49 +4,16 @@ import (
 	"sort"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/database/driver"
 )
 
-// ScriptKind names one of the three server-side script families of a
-// container.
-type ScriptKind string
-
-// Script kinds.
-const (
-	ScriptStoredProcedure ScriptKind = "sproc"
-	ScriptTrigger         ScriptKind = "trigger"
-	ScriptUDF             ScriptKind = "udf"
-)
-
-// Script is a stored procedure, trigger or user-defined function. The body is
-// stored, not executed.
-type Script struct {
-	ID               string `json:"id"`
-	Body             string `json:"body"`
-	TriggerType      string `json:"triggerType,omitempty"`
-	TriggerOperation string `json:"triggerOperation,omitempty"`
-	// Version increases on every write; the wire layer derives _etag from it.
-	Version int64 `json:"version"`
-	// TS is the Unix time of the last write.
-	TS int64 `json:"ts"`
-}
-
-// ScriptWrite selects create, replace or create-or-replace semantics.
-type ScriptWrite int
-
-// Script write modes.
-const (
-	ScriptCreate ScriptWrite = iota
-	ScriptReplace
-	ScriptUpsert
-)
-
-func scriptKey(kind ScriptKind, id string) string {
+func scriptKey(kind driver.CosmosScriptKind, id string) string {
 	return string(kind) + "/" + id
 }
 
 // validTrigger checks a trigger's type and operation against the values
 // Cosmos accepts.
-func validTrigger(sc *Script) error {
+func validTrigger(sc *driver.CosmosScript) error {
 	switch sc.TriggerType {
 	case "Pre", "Post":
 	default:
@@ -67,18 +34,20 @@ func validTrigger(sc *Script) error {
 
 // PutScript writes a script of container table, stamped with the write time.
 // It reports whether the script was created.
-func (s *Meta) PutScript(table string, kind ScriptKind, sc *Script, mode ScriptWrite) (Script, bool, error) {
+func (s *Meta) PutScript(
+	table string, kind driver.CosmosScriptKind, sc *driver.CosmosScript, mode driver.CosmosScriptWrite,
+) (driver.CosmosScript, bool, error) {
 	if sc.ID == "" {
-		return Script{}, false, missingProperty("id")
+		return driver.CosmosScript{}, false, missingProperty("id")
 	}
 
 	if sc.Body == "" {
-		return Script{}, false, missingProperty("body")
+		return driver.CosmosScript{}, false, missingProperty("body")
 	}
 
-	if kind == ScriptTrigger {
+	if kind == driver.CosmosScriptTrigger {
 		if err := validTrigger(sc); err != nil {
-			return Script{}, false, err
+			return driver.CosmosScript{}, false, err
 		}
 	}
 
@@ -87,7 +56,7 @@ func (s *Meta) PutScript(table string, kind ScriptKind, sc *Script, mode ScriptW
 
 	set := s.scripts[table]
 	if set == nil {
-		set = make(map[string]Script)
+		set = make(map[string]driver.CosmosScript)
 		s.scripts[table] = set
 	}
 
@@ -95,10 +64,10 @@ func (s *Meta) PutScript(table string, kind ScriptKind, sc *Script, mode ScriptW
 	prev, existed := set[key]
 
 	switch {
-	case mode == ScriptCreate && existed:
-		return Script{}, false, cerrors.New(cerrors.AlreadyExists, "Resource with specified id or name already exists.")
-	case mode == ScriptReplace && !existed:
-		return Script{}, false, cerrors.New(cerrors.NotFound, "Resource Not Found.")
+	case mode == driver.CosmosScriptCreate && existed:
+		return driver.CosmosScript{}, false, cerrors.New(cerrors.AlreadyExists, "Resource with specified id or name already exists.")
+	case mode == driver.CosmosScriptReplace && !existed:
+		return driver.CosmosScript{}, false, cerrors.New(cerrors.NotFound, "Resource Not Found.")
 	}
 
 	stored := *sc
@@ -115,7 +84,7 @@ func missingProperty(name string) error {
 }
 
 // GetScript returns one script of container table.
-func (s *Meta) GetScript(table string, kind ScriptKind, id string) (Script, error) {
+func (s *Meta) GetScript(table string, kind driver.CosmosScriptKind, id string) (driver.CosmosScript, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -123,16 +92,16 @@ func (s *Meta) GetScript(table string, kind ScriptKind, id string) (Script, erro
 		return sc, nil
 	}
 
-	return Script{}, cerrors.New(cerrors.NotFound, "Resource Not Found.")
+	return driver.CosmosScript{}, cerrors.New(cerrors.NotFound, "Resource Not Found.")
 }
 
 // ListScripts returns the scripts of one kind in container table, sorted by id.
-func (s *Meta) ListScripts(table string, kind ScriptKind) []Script {
+func (s *Meta) ListScripts(table string, kind driver.CosmosScriptKind) []driver.CosmosScript {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
 	prefix := string(kind) + "/"
-	out := make([]Script, 0)
+	out := make([]driver.CosmosScript, 0)
 
 	for k, sc := range s.scripts[table] {
 		if len(k) > len(prefix) && k[:len(prefix)] == prefix {
@@ -146,7 +115,7 @@ func (s *Meta) ListScripts(table string, kind ScriptKind) []Script {
 }
 
 // DeleteScript removes one script of container table.
-func (s *Meta) DeleteScript(table string, kind ScriptKind, id string) error {
+func (s *Meta) DeleteScript(table string, kind driver.CosmosScriptKind, id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 

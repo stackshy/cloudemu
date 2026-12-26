@@ -2,8 +2,9 @@ package apimanagement
 
 import (
 	"encoding/json"
-	"strings"
 	"time"
+
+	"github.com/stackshy/cloudemu/v2/services/apimanagement/driver"
 )
 
 const (
@@ -49,7 +50,7 @@ func defaultProperties() map[string]any {
 // The Consumption tier has only a gateway, so its regional gateway, portal,
 // management and SCM endpoints are absent. A computed value always overwrites
 // whatever the caller sent for that key.
-func (s *Service) computedProperties() map[string]any {
+func computedProperties(s *driver.Service) map[string]any {
 	out := map[string]any{
 		propProvisioningState:       s.ProvisioningState,
 		propTargetProvisioningState: "",
@@ -86,19 +87,13 @@ var computedKeys = []string{
 	propManagementAPIURL, propScmURL,
 }
 
-// RegionalGatewayURL renders the primary region's gateway endpoint,
-// https://<name>-<region>-01.regional.azure-api.net.
-func (s *Service) RegionalGatewayURL() string {
-	return "https://" + strings.ToLower(s.Name) + "-" + normalizeLocation(s.Location) + "-01.regional.azure-api.net"
-}
-
 // materializeProperties rebuilds s.Properties as the full block Azure returns:
 // the caller's writable properties, Azure's defaults for the writable fields
 // the caller left unset, and the computed read-only fields. It runs on every
 // write, so the Go library and the HTTP server hand back the same resource.
 // The restore flag is a request-only switch: it always reads back false, as
 // in Azure.
-func (s *Service) materializeProperties() {
+func materializeProperties(s *driver.Service) {
 	obj := map[string]any{}
 	if len(s.Properties) > 0 {
 		if err := json.Unmarshal(s.Properties, &obj); err != nil {
@@ -118,7 +113,7 @@ func (s *Service) materializeProperties() {
 		}
 	}
 
-	for k, v := range s.computedProperties() {
+	for k, v := range computedProperties(s) {
 		obj[k] = v
 	}
 
@@ -128,10 +123,4 @@ func (s *Service) materializeProperties() {
 	}
 
 	s.Properties = raw
-}
-
-// normalizeLocation folds an ARM location display name ("East US") to its
-// programmatic form ("eastus"), the form ARM compares locations in.
-func normalizeLocation(loc string) string {
-	return strings.ToLower(strings.ReplaceAll(loc, " ", ""))
 }

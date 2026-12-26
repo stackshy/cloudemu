@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"strconv"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/awsregions"
 	"github.com/stackshy/cloudemu/v2/providers/openshift/ocm"
 )
@@ -165,8 +164,8 @@ func (h *Handler) deleteCluster(w http.ResponseWriter, r *http.Request, id strin
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (h *Handler) getCredentials(w http.ResponseWriter, _ *http.Request, id string) {
-	kubeconfig, err := h.be.Kubeconfig(id)
+func (h *Handler) getCredentials(w http.ResponseWriter, r *http.Request, id string) {
+	kubeconfig, err := h.be.Kubeconfig(r.Context(), id)
 	if err != nil {
 		writeCErr(w, err)
 
@@ -192,32 +191,6 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	}
 
 	return true
-}
-
-// writeOCMError writes the OCM error envelope. Real OCM uses the numeric HTTP
-// status as the error id, builds the code from it (CLUSTERS-MGMT-404) and
-// links the error under /api/clusters_mgmt/v1/errors/{id}.
-func writeOCMError(w http.ResponseWriter, status int, reason string) {
-	id := strconv.Itoa(status)
-	writeJSON(w, status, ocmError{
-		Kind: "Error", ID: id, Href: ocmErrorsPath + id, Code: "CLUSTERS-MGMT-" + id, Reason: reason,
-	})
-}
-
-// writeCErr maps a cloudemu error to the OCM error envelope + HTTP status.
-func writeCErr(w http.ResponseWriter, err error) {
-	status := http.StatusInternalServerError
-
-	switch {
-	case cerrors.IsNotFound(err):
-		status = http.StatusNotFound
-	case cerrors.IsInvalidArgument(err):
-		status = http.StatusBadRequest
-	case cerrors.IsAlreadyExists(err):
-		status = http.StatusConflict
-	}
-
-	writeOCMError(w, status, err.Error())
 }
 
 // normalizeVersion strips OCM's "openshift-v" version-id prefix to a bare

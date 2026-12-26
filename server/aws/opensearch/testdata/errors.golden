@@ -1,6 +1,6 @@
 [codes]
 ## Handler.indexResult NotFound
-status: 404
+status: 409
 Content-Type: application/json
 X-Amzn-Errortype: ResourceNotFoundException
 
@@ -30,32 +30,32 @@ X-Amzn-Errortype: ValidationException
 }
 
 ## Handler.indexResult FailedPrecondition
-status: 500
+status: 409
 Content-Type: application/json
-X-Amzn-Errortype: InternalException
+X-Amzn-Errortype: ConflictException
 
 {
-  "__type": "InternalException",
+  "__type": "ConflictException",
   "message": "golden \"msg\" & <tag>"
 }
 
 ## Handler.indexResult PermissionDenied
-status: 500
+status: 403
 Content-Type: application/json
-X-Amzn-Errortype: InternalException
+X-Amzn-Errortype: AccessDeniedException
 
 {
-  "__type": "InternalException",
+  "__type": "AccessDeniedException",
   "message": "golden \"msg\" & <tag>"
 }
 
 ## Handler.indexResult Throttled
-status: 500
+status: 429
 Content-Type: application/json
-X-Amzn-Errortype: InternalException
+X-Amzn-Errortype: ThrottlingException
 
 {
-  "__type": "InternalException",
+  "__type": "ThrottlingException",
   "message": "golden \"msg\" & <tag>"
 }
 
@@ -70,57 +70,57 @@ X-Amzn-Errortype: InternalException
 }
 
 ## Handler.indexResult Unimplemented
-status: 500
+status: 404
 Content-Type: application/json
-X-Amzn-Errortype: InternalException
+X-Amzn-Errortype: UnknownOperationException
 
 {
-  "__type": "InternalException",
+  "__type": "UnknownOperationException",
   "message": "golden \"msg\" & <tag>"
 }
 
 ## Handler.indexResult ResourceExhausted
-status: 500
+status: 409
 Content-Type: application/json
-X-Amzn-Errortype: InternalException
+X-Amzn-Errortype: LimitExceededException
 
 {
-  "__type": "InternalException",
+  "__type": "LimitExceededException",
   "message": "golden \"msg\" & <tag>"
 }
 
 ## Handler.indexResult Unavailable
-status: 500
+status: 503
 Content-Type: application/json
-X-Amzn-Errortype: InternalException
+X-Amzn-Errortype: ServiceUnavailableException
 
 {
-  "__type": "InternalException",
+  "__type": "ServiceUnavailableException",
   "message": "golden \"msg\" & <tag>"
 }
 
 ## Handler.indexResult Unauthenticated
-status: 500
+status: 403
 Content-Type: application/json
-X-Amzn-Errortype: InternalException
+X-Amzn-Errortype: UnrecognizedClientException
 
 {
-  "__type": "InternalException",
+  "__type": "UnrecognizedClientException",
   "message": "golden \"msg\" & <tag>"
 }
 
 ## Handler.indexResult Aborted
-status: 500
+status: 409
 Content-Type: application/json
-X-Amzn-Errortype: InternalException
+X-Amzn-Errortype: ConflictException
 
 {
-  "__type": "InternalException",
+  "__type": "ConflictException",
   "message": "golden \"msg\" & <tag>"
 }
 
 ## writeErr NotFound
-status: 404
+status: 409
 Content-Type: application/json
 X-Amzn-Errortype: ResourceNotFoundException
 
@@ -150,32 +150,32 @@ X-Amzn-Errortype: ValidationException
 }
 
 ## writeErr FailedPrecondition
-status: 500
+status: 409
 Content-Type: application/json
-X-Amzn-Errortype: InternalException
+X-Amzn-Errortype: ConflictException
 
 {
-  "__type": "InternalException",
+  "__type": "ConflictException",
   "message": "golden \"msg\" & <tag>"
 }
 
 ## writeErr PermissionDenied
-status: 500
+status: 403
 Content-Type: application/json
-X-Amzn-Errortype: InternalException
+X-Amzn-Errortype: AccessDeniedException
 
 {
-  "__type": "InternalException",
+  "__type": "AccessDeniedException",
   "message": "golden \"msg\" & <tag>"
 }
 
 ## writeErr Throttled
-status: 500
+status: 429
 Content-Type: application/json
-X-Amzn-Errortype: InternalException
+X-Amzn-Errortype: ThrottlingException
 
 {
-  "__type": "InternalException",
+  "__type": "ThrottlingException",
   "message": "golden \"msg\" & <tag>"
 }
 
@@ -190,58 +190,58 @@ X-Amzn-Errortype: InternalException
 }
 
 ## writeErr Unimplemented
-status: 500
+status: 404
 Content-Type: application/json
-X-Amzn-Errortype: InternalException
+X-Amzn-Errortype: UnknownOperationException
 
 {
-  "__type": "InternalException",
+  "__type": "UnknownOperationException",
   "message": "golden \"msg\" & <tag>"
 }
 
 ## writeErr ResourceExhausted
-status: 500
+status: 409
 Content-Type: application/json
-X-Amzn-Errortype: InternalException
+X-Amzn-Errortype: LimitExceededException
 
 {
-  "__type": "InternalException",
+  "__type": "LimitExceededException",
   "message": "golden \"msg\" & <tag>"
 }
 
 ## writeErr Unavailable
-status: 500
+status: 503
 Content-Type: application/json
-X-Amzn-Errortype: InternalException
+X-Amzn-Errortype: ServiceUnavailableException
 
 {
-  "__type": "InternalException",
+  "__type": "ServiceUnavailableException",
   "message": "golden \"msg\" & <tag>"
 }
 
 ## writeErr Unauthenticated
-status: 500
+status: 403
 Content-Type: application/json
-X-Amzn-Errortype: InternalException
+X-Amzn-Errortype: UnrecognizedClientException
 
 {
-  "__type": "InternalException",
+  "__type": "UnrecognizedClientException",
   "message": "golden \"msg\" & <tag>"
 }
 
 ## writeErr Aborted
-status: 500
+status: 409
 Content-Type: application/json
-X-Amzn-Errortype: InternalException
+X-Amzn-Errortype: ConflictException
 
 {
-  "__type": "InternalException",
+  "__type": "ConflictException",
   "message": "golden \"msg\" & <tag>"
 }
 
 [reasons]
 ## Handler.indexResult APIError{Err=NotFound Exception=ResourceNotFoundException}
-status: 404
+status: 409
 Content-Type: application/json
 X-Amzn-Errortype: ResourceNotFoundException
 
@@ -281,7 +281,7 @@ X-Amzn-Errortype: ValidationException
 }
 
 ## Handler.indexResult APIError{Err=ResourceExhausted Exception=LimitExceededException}
-status: 429
+status: 409
 Content-Type: application/json
 X-Amzn-Errortype: LimitExceededException
 
@@ -291,7 +291,7 @@ X-Amzn-Errortype: LimitExceededException
 }
 
 ## writeErr APIError{Err=NotFound Exception=ResourceNotFoundException}
-status: 404
+status: 409
 Content-Type: application/json
 X-Amzn-Errortype: ResourceNotFoundException
 
@@ -331,7 +331,7 @@ X-Amzn-Errortype: ValidationException
 }
 
 ## writeErr APIError{Err=ResourceExhausted Exception=LimitExceededException}
-status: 429
+status: 409
 Content-Type: application/json
 X-Amzn-Errortype: LimitExceededException
 

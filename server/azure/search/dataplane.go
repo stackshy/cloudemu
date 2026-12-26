@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	srchdriver "github.com/stackshy/cloudemu/v2/services/azuresearch/driver"
@@ -305,16 +304,7 @@ func dpMethodNotAllowed(w http.ResponseWriter) {
 }
 
 func dpCErr(w http.ResponseWriter, err error) {
-	switch {
-	case errors.IsNotFound(err):
-		dpErr(w, http.StatusNotFound, errors.Message(err))
-	case errors.IsInvalidArgument(err):
-		dpErr(w, http.StatusBadRequest, errors.Message(err))
-	case errors.IsAlreadyExists(err), errors.IsFailedPrecondition(err):
-		dpErr(w, http.StatusConflict, errors.Message(err))
-	default:
-		dpErr(w, http.StatusInternalServerError, errors.Message(err))
-	}
+	azurearm.WriteDataPlaneCErr(w, azurearm.DataPlaneErrors(), err)
 }
 
 func dpDelete(w http.ResponseWriter, err error) {

@@ -195,7 +195,7 @@ func TestKeyAlgorithmSurvivesSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// A key from an older snapshot carries no algorithm.
+	// An imported key carries no algorithm.
 	if err = first.IAM.ImportAccessKey(ctx, sa.Email, "oldkey", "secret"); err != nil {
 		t.Fatal(err)
 	}
