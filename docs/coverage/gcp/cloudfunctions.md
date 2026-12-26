@@ -35,6 +35,19 @@ GCP's `serverless` service · portable interface `driver.Serverless` · [GCP ind
 | `UpdateEventSourceMapping` |  |
 | `UpdateFunction` |  |
 
+## Optional capabilities
+
+Discovered by type assertion; only some providers implement these.
+
+### CloudFunctionRules
+
+CloudFunctionRules is the optional GCP ruleset for Cloud Functions requests.
+
+| Operation | Description |
+| --- | --- |
+| `ApplyGen1Defaults` | ApplyGen1Defaults fills unset v1 deployment settings on create or a masked patch. |
+| `FunctionOrderDescending` | FunctionOrderDescending validates one v2 orderBy term and returns its direction. |
+
 ## Not in scope
 
 _Not documented yet. See the [emulator boundary](../../../README.md) for cloudemu-wide non-goals._

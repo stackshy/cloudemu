@@ -20363,6 +20363,22 @@
         "name": "UpdateFunction"
       }
     ],
+    "optionalCapabilities": [
+      {
+        "name": "CloudFunctionRules",
+        "doc": "CloudFunctionRules is the optional GCP ruleset for Cloud Functions requests.",
+        "operations": [
+          {
+            "name": "ApplyGen1Defaults",
+            "doc": "ApplyGen1Defaults fills unset v1 deployment settings on create or a masked patch."
+          },
+          {
+            "name": "FunctionOrderDescending",
+            "doc": "FunctionOrderDescending validates one v2 orderBy term and returns its direction."
+          }
+        ]
+      }
+    ],
     "providers": {
       "aws": "Lambda",
       "azure": "Functions",
