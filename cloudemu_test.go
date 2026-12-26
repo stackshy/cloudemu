@@ -9614,6 +9614,39 @@ func TestLibraryOperationsMatchServe(t *testing.T) {
 			},
 			want: `"done":true,"name":"` + gcpOp + `"`,
 		},
+		{
+			name: "run",
+			start: func(t *testing.T) (http.Handler, string) {
+				t.Helper()
+
+				p := NewGCP(config.WithContainerEngine(nil))
+				if _, err := p.CloudRun.CreateService(t.Context(), rundriver.ServiceConfig{
+					Name: "web", Project: "p", Location: "l", Containers: []rundriver.Container{{Image: "img"}},
+				}); err != nil {
+					t.Fatal(err)
+				}
+
+				return gcpserver.NewFromProvider(p), "/v2/" + onlyOperation(t, p)
+			},
+			want: `"name":"projects/p/locations/l/services/web"`,
+		},
+		{
+			name: "functions",
+			start: func(t *testing.T) (http.Handler, string) {
+				t.Helper()
+
+				p := NewGCP()
+				if err := p.CloudFunctions.WriteFunctionDocument(t.Context(), serverlessdriver.FunctionDocumentWrite{
+					Generation: serverlessdriver.FunctionGen2, Name: "projects/p/locations/l/functions/f", Verb: "create",
+					Document: []byte(`{"function":{"name":"projects/p/locations/l/functions/f"}}`),
+				}); err != nil {
+					t.Fatal(err)
+				}
+
+				return gcpserver.NewFromProvider(p), "/v2/" + onlyOperation(t, p)
+			},
+			want: `"name":"projects/p/locations/l/functions/f"`,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv, poll := tc.start(t)
@@ -9626,4 +9659,16 @@ func TestLibraryOperationsMatchServe(t *testing.T) {
 			}
 		})
 	}
+}
+
+// onlyOperation is the name of the one operation the calls on p left.
+func onlyOperation(t *testing.T, p *gcp.Provider) string {
+	t.Helper()
+
+	ops, err := p.Operations.ListOperations(t.Context(), "projects/p/locations/l", opdriver.Filter{})
+	if err != nil || len(ops) != 1 {
+		t.Fatalf("operations = %+v, %v; want one", ops, err)
+	}
+
+	return ops[0].Name
 }
