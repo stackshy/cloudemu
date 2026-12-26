@@ -908,7 +908,7 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 	// Cost Explorer's Savings Plans coverage/utilization operations read the
 	// account's plans.
 	if d.CostExplorer != nil {
-		var ceOpts []costexplorersrv.Option
+		ceOpts := []costexplorersrv.Option{costexplorersrv.WithAccountID(d.AccountID)}
 		if d.SavingsPlans != nil {
 			ceOpts = append(ceOpts, costexplorersrv.WithSavingsPlans(d.SavingsPlans, d.AccountID, d.Clock))
 		}

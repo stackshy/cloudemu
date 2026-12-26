@@ -88,6 +88,7 @@ type getCostAndUsageInput struct {
 	Granularity string            `json:"Granularity"`
 	Metrics     []string          `json:"Metrics"`
 	GroupBy     []groupDefinition `json:"GroupBy"`
+	Filter      *expression       `json:"Filter"`
 }
 
 // getCostAndUsageOutput mirrors the members of the SDK GetCostAndUsageOutput
@@ -103,6 +104,7 @@ type getCostForecastInput struct {
 	TimePeriod  *dateInterval `json:"TimePeriod"`
 	Metric      string        `json:"Metric"`
 	Granularity string        `json:"Granularity"`
+	Filter      *expression   `json:"Filter"`
 }
 
 // forecastResult mirrors the Cost Explorer ForecastResult.

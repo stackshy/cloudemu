@@ -1,20 +1,28 @@
 package costexplorer
 
-// expression mirrors the Cost Explorer Expression members the Savings Plans
-// operations read. Only AND of Dimensions is supported by these operations.
+// expression mirrors the Cost Explorer Expression members.
 type expression struct {
-	And            []expression    `json:"And"`
-	Or             []expression    `json:"Or"`
-	Not            *expression     `json:"Not"`
-	Dimensions     *dimensionValue `json:"Dimensions"`
-	Tags           *struct{}       `json:"Tags"`
-	CostCategories *struct{}       `json:"CostCategories"`
+	And               []expression    `json:"And"`
+	Or                []expression    `json:"Or"`
+	Not               *expression     `json:"Not"`
+	Dimensions        *dimensionValue `json:"Dimensions"`
+	Tags              *tagValues      `json:"Tags"`
+	CostCategories    *struct{}       `json:"CostCategories"`
+	ProductAttributes *struct{}       `json:"ProductAttributes"`
+}
+
+// tagValues mirrors TagValues inside an Expression.
+type tagValues struct {
+	Key          string   `json:"Key"`
+	Values       []string `json:"Values"`
+	MatchOptions []string `json:"MatchOptions"`
 }
 
 // dimensionValue mirrors DimensionValues inside an Expression.
 type dimensionValue struct {
-	Key    string   `json:"Key"`
-	Values []string `json:"Values"`
+	Key          string   `json:"Key"`
+	Values       []string `json:"Values"`
+	MatchOptions []string `json:"MatchOptions"`
 }
 
 // sortDefinition mirrors SortDefinition.

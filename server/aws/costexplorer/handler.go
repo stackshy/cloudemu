@@ -27,9 +27,10 @@ const targetPrefix = "AWSInsightsIndexService."
 
 // Handler serves Cost Explorer JSON-RPC requests backed by a cost inventory.
 type Handler struct {
-	inv    cost.Inventory
-	sp     *spSource
-	routes map[string]http.HandlerFunc
+	inv     cost.Inventory
+	account string
+	sp      *spSource
+	routes  map[string]http.HandlerFunc
 }
 
 // New returns a Cost Explorer handler backed by inv, the resource inventory the
