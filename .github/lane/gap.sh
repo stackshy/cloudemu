@@ -1,5 +1,5 @@
 set -e
-git worktree add -q /tmp/gap eaf3b2007d2a7aa40d5073d47a4aa77fdcd08c23
+git worktree add -q /tmp/gap eff4fa9dda687fc3c1e94ccf7b8443904bbc5e00
 cd /tmp/gap
 go build -o /tmp/cloudemu-gap ./cmd/cloudemu
 rc=0

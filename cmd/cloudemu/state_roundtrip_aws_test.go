@@ -1145,8 +1145,17 @@ func s3MultipartCheck(ctx context.Context, e *servetest.Env, r servetest.Ref) er
 		return err
 	}
 
-	got := fmt.Sprintf("%s, type %s, %d tags", body, aws.ToString(out.ContentType), aws.ToInt32(out.TagCount))
-	if want := s3UploadPart + ", type text/plain, 1 tags"; got != want {
+	tags, err := c.GetObjectTagging(ctx, &s3.GetObjectTaggingInput{Bucket: b, Key: k})
+	if err != nil {
+		return err
+	}
+
+	got := fmt.Sprintf("%s, type %s", body, aws.ToString(out.ContentType))
+	for _, tg := range tags.TagSet {
+		got += fmt.Sprintf(", tag %s=%s", aws.ToString(tg.Key), aws.ToString(tg.Value))
+	}
+
+	if want := s3UploadPart + ", type text/plain, tag env=prod"; got != want {
 		return fmt.Errorf("%w: object %q, want %q", errMismatch, got, want)
 	}
 
