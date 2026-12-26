@@ -13,7 +13,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	cloudassetprov "github.com/stackshy/cloudemu/v2/providers/gcp/cloudasset"
 	cloudbillingprov "github.com/stackshy/cloudemu/v2/providers/gcp/cloudbilling"
-	filestoreprov "github.com/stackshy/cloudemu/v2/providers/gcp/filestore"
 	kmsprov "github.com/stackshy/cloudemu/v2/providers/gcp/kms"
 	gcpmon "github.com/stackshy/cloudemu/v2/providers/gcp/monitoring"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
@@ -106,6 +105,7 @@ import (
 	datastreamdriver "github.com/stackshy/cloudemu/v2/services/datastream/driver"
 	dnsdriver "github.com/stackshy/cloudemu/v2/services/dns/driver"
 	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
+	filestoredriver "github.com/stackshy/cloudemu/v2/services/filestore/driver"
 	gkebackupdriver "github.com/stackshy/cloudemu/v2/services/gkebackup/driver"
 	gkehubdriver "github.com/stackshy/cloudemu/v2/services/gkehub/driver"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
@@ -403,7 +403,7 @@ type Drivers struct {
 	CloudAsset *cloudassetprov.Mock
 	// Filestore, CloudBilling and ServiceNetworking hold those services'
 	// state. Leave one nil to omit its handler.
-	Filestore         *filestoreprov.Mock
+	Filestore         filestoredriver.Filestore
 	CloudBilling      *cloudbillingprov.Mock
 	ServiceNetworking *servicenetworkingprov.Mock
 	ProjectID         string
@@ -569,6 +569,8 @@ func handlers(d Drivers) ([]server.Handler, *oauth.Store, *iam.Handler) {
 	lroH := lro.New(d.Operations, map[string]gcprest.ResultRenderer{
 		sdrv.FunctionOperationService:   cloudfunctions.OperationRenderer{},
 		cloudrundriver.OperationService: cloudrunsrv.OperationRenderer{},
+
+		filestoredriver.OperationService: filestoresrv.OperationRenderer{},
 	})
 	lroH.SetOperationRegistry(opsReg)
 	hs = append(hs, lroH)
@@ -1192,7 +1194,6 @@ func handlers(d Drivers) ([]server.Handler, *oauth.Store, *iam.Handler) {
 	// prefix.
 	if d.Filestore != nil {
 		filestoreH := filestoresrv.New(d.Filestore)
-		filestoreH.SetOperationRegistry(opsReg)
 
 		if d.Memorystore != nil {
 			filestoreH.SetSharedPath()

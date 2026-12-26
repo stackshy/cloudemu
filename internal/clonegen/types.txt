@@ -286,6 +286,7 @@ github.com/stackshy/cloudemu/v2/services/eventhub/driver.Namespace
 github.com/stackshy/cloudemu/v2/services/eventhub/driver.NamespaceSettings
 github.com/stackshy/cloudemu/v2/services/eventhub/driver.NetworkRuleSet
 github.com/stackshy/cloudemu/v2/services/eventhub/driver.SKU
+github.com/stackshy/cloudemu/v2/services/filestore/driver.Instance
 github.com/stackshy/cloudemu/v2/services/frontdoor/driver.AzureFrontDoorEndpoint
 github.com/stackshy/cloudemu/v2/services/frontdoor/driver.AzureFrontDoorOriginGroup
 github.com/stackshy/cloudemu/v2/services/frontdoor/driver.AzureFrontDoorProfile

@@ -91,10 +91,7 @@ func gcpRows() []servetest.Case {
 			Want: ipRestoreWant(),
 		},
 		{Name: "gcp/filestore/instance", Create: filestoreCreate, Read: filestoreRead, Want: filestoreWant()},
-		{
-			Name: "gcp/operation/filestore", Create: filestoreOpCreate, Read: filestoreOpRead, Want: filestoreOpWant(),
-			Gap: &servetest.Gap{Issues: []string{"C1"}, Symptom: `operation .*404`},
-		},
+		{Name: "gcp/operation/filestore", Create: filestoreOpCreate, Read: filestoreOpRead, Want: filestoreOpWant()},
 		{Name: "gcp/cloudbilling/account+budget+project", Create: billingCreate, Read: billingRead, Want: billingWant()},
 		{Name: "gcp/servicenetworking/connection", Create: snConnectionCreate, Read: snConnectionRead, Want: snConnectionWant()},
 		{Name: "gcp/cloudasset/feed", Create: assetFeedCreate, Read: assetFeedRead, Want: assetFeedWant()},

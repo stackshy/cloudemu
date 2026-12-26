@@ -1894,6 +1894,14 @@ services/eventhub/driver.Namespaces.ListNamespaces(context.Context, string, stri
 services/eventhub/driver.Namespaces.PurgeResourceGroup(context.Context, string, string) error
 services/eventhub/driver.Namespaces.PutNetworkRuleSet(context.Context, NamespaceRef, *NetworkRuleSet) (*NetworkRuleSet, error)
 services/eventhub/driver.Namespaces.UpdateNamespace(context.Context, NamespaceRef, NamespaceInput) (*Namespace, error)
+services/filestore/driver.Filestore.CreateInstance(context.Context, *InstanceConfig) (*Instance, error)
+services/filestore/driver.Filestore.DeleteInstance(context.Context, string) error
+services/filestore/driver.Filestore.GetInstance(context.Context, string) (*Instance, error)
+services/filestore/driver.Filestore.ListInstances(context.Context, string) ([]Instance, error)
+services/filestore/driver.Filestore.Owns(string) bool
+services/filestore/driver.Filestore.OwnsAnyIn(string) bool
+services/filestore/driver.Filestore.RestoreInstance(context.Context, RestoreConfig) (*Instance, error)
+services/filestore/driver.Filestore.UpdateInstance(context.Context, string, *InstancePatch) (*Instance, error)
 services/fis/driver.FIS.CreateExperimentTemplate(context.Context, *CreateExperimentTemplateInput) (*ExperimentTemplate, error)
 services/fis/driver.FIS.DeleteExperimentTemplate(context.Context, string) (*ExperimentTemplate, error)
 services/fis/driver.FIS.GetExperiment(context.Context, string) (*Experiment, error)
